@@ -733,7 +733,7 @@ function KnowledgeWorkspace({
       <GraphCallbacksContext.Provider value={callbacks}>
       <section
         ref={panelRef}
-        className={classNames("graph-panel", cursorClass, mobileView !== "graph" && "mobile-hidden")}
+        className={classNames("graph-panel", cursorClass, phone && "graph-panel--top-row", mobileView !== "graph" && "mobile-hidden")}
         onDrop={handleDrop}
         onDragOver={(e) => e.preventDefault()}
       >

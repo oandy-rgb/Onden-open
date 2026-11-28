@@ -1,8 +1,13 @@
 /* The bar of the selected card: docked at the top centre of the board (KnowledgeWorkspace), the same place as the
    several-card selection's bar, so it never lands on another card. */
-.board-selection-dock { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: var(--z-dropdown); max-width: calc(100% - 2 * var(--ac-space-5)); }
-/* A phone's board is full screen with its own row of buttons across the top (‹, undo, the title, 「顯示」): the bar goes under it. */
-@container board (max-width: 600px) { .board-selection-dock { top: 64px; } }
+.board-selection-dock { position: absolute; top: var(--board-bars-top); left: 50%; transform: translateX(-50%); z-index: var(--z-dropdown); max-width: calc(100% - 2 * var(--ac-space-5)); }
+/* The board's own row of buttons across the top (‹, undo, the title, 「顯示」; BoardCornerControls draws it in the phone
+   layout) takes the top edge: while it is there (KnowledgeWorkspace sets .graph-panel--top-row), the bar goes under it.
+   The offset follows the row, not a width: keyed to the board's width ≤600, a 900px tablet put the bar over the title. */
+.graph-panel { --board-bars-top: 10px; }
+.graph-panel--top-row { --board-bars-top: 64px; }
+/* The many-cards notice shares that top centre: while the bar is there, the notice goes under it. */
+.graph-panel:has(> .board-selection-dock) > .canvas-cap-banner { top: calc(var(--board-bars-top) + 48px); }
 .board-selection-bar {
   display: flex;
   align-items: center;

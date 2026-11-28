@@ -219,9 +219,9 @@ const theme = EditorView.baseTheme({
   ".cm-table-body table": { margin: "0" },
   ".cm-table-edit": {
     display: "block", width: "fit-content", margin: "0 0 4px auto", padding: "2px 8px", fontSize: "0.8em", fontFamily: "var(--ac-font-ui)",
-    color: "var(--ac-muted)", background: "var(--ac-elevated)", border: "1px solid var(--ac-line)", borderRadius: "6px", cursor: "pointer",
+    color: "var(--ac-muted)", background: "var(--ac-overlay-hover)", border: "1px solid transparent", borderRadius: "6px", cursor: "pointer",
   },
-  ".cm-table-edit:hover, .cm-table-edit:focus-visible": { color: "var(--ac-ink)" },
+  ".cm-table-edit:hover, .cm-table-edit:focus-visible": { color: "var(--ac-ink)", background: "var(--ac-overlay-selected)" },
 });
 
 /** The drawn tables for the note editor. `context` is read when a table draws (as for embeds). */

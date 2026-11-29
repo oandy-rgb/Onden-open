@@ -9,6 +9,7 @@ import fc from "fast-check";
 import { randomUUID } from "node:crypto";
 import { SimClient, simSubtreeIds, mergeIntervals, ownerSlot, type NoteView, type TaskRow, type InkStroke, type Card, type ViewOwnerKey } from "./client.js";
 import type { Fate, SimServer } from "./server.js";
+import { inSeedOrder } from "../distSim/rng.js";
 
 export type ClientIx = 0 | 1 | 2;
 export const DEVICE_COUNT = 3;
@@ -91,8 +92,13 @@ export class World {
   notes(client: SimClient): NoteView[] {
     return [...client.view().values()].sort((a, b) => (this.ordinal.get(a.id) ?? 0) - (this.ordinal.get(b.id) ?? 0));
   }
+  /** The tasks in the order the run made them; a task the server made (the next one of a repeating task: its id is random) after those, by title and day
+   *  (helpers/distSim/rng.ts inSeedOrder). */
   tasks(client: SimClient): TaskRow[] {
-    return [...client.taskView().values()].sort((a, b) => (this.taskOrdinal.get(a.id) ?? 0) - (this.taskOrdinal.get(b.id) ?? 0));
+    return inSeedOrder([...client.taskView().values()], (t) => {
+      const made = this.taskOrdinal.get(t.id);
+      return made === undefined ? `1 ${t.title}\u0000${t.when_date ?? ""}` : `0 ${String(made).padStart(6, "0")}`;
+    });
   }
   /** The cards a device's review queue shows, oldest note first ("the 2nd card"). */
   cardsOf(client: SimClient): string[] {
@@ -433,7 +439,8 @@ const OPS = {
       const c = w.clients[op.client];
       const board = w.pick(w.notes(c), op.board);
       if (!board) return;
-      const cards = [...(c.layouts.get(board.id)?.keys() ?? [])];
+      // in the order the run made the notes (the layout comes from the server, in its order)
+      const cards = inSeedOrder([...(c.layouts.get(board.id)?.keys() ?? [])], (id) => String(w.ordinal.get(id) ?? "?").padStart(6, "0"));
       const id = w.pick(cards, op.note);
       if (!id) return;
       w.boardOrdinal.set(board.id, w.boardOrdinal.size);

@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
-import { ALL_TABLES, admit, bundleFor, expectSame, exchange, exchangePassingResends, heldAt, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { inSeedOrder } from "./helpers/distSim/rng.js";
+import { ALL_TABLES, admit, bundleFor, expectSame, exchange, exchangePassingResends, heldAt, settleOver, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { withTransaction } from "../db.js";
 import { addFunction } from "../services/functionRefs.js";
 import { registerStandInFunction } from "./helpers/registerStandInFunction.js";
@@ -95,12 +96,13 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
   it("a third node that only exchanges with the first (star): after A↔B and A↔C rounds all three are the same", async () => {
     const { a, b, c } = await cluster(3);
     const rng = makeRng(33);
+    const star = [[b, a], [c, a], [a, b], [a, c]] as const;
     for (let round = 0; round < 2; round++) {
       await writeFor(a, rng, 20); await writeFor(b, rng, 20); await writeFor(c, rng, 20);
-      await exchange(b, a); await exchange(c, a);
-      await exchange(a, b); await exchange(a, c);
+      for (const [x, y] of star) await exchange(x, y);
     }
-    await exchange(a, b); await exchange(a, c);
+    // until a round stores nothing: a re-send written in a round reaches the node it came from only in the next (helpers/stampedBundleWorld.ts settleOver)
+    await settleOver([a, b, c], star);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
     expect(heldAt(await onNode(c.node, () => readHave(c.ws)), await nodeIdOf(b))).toBeGreaterThan(0); // C came to know B's origin through A, which vouches for it
   }, 400_000);
@@ -581,13 +583,17 @@ describe.skipIf(!isTestDb)("which writes move a note's updated_at besides the un
 describe.skipIf(!isTestDb)("slugs: the same writes, whatever the order they arrive in, give every node the same slug", () => {
   const TITLES = ["Same", "Other", "Third"]; // a pool of three: collisions are the rule, not the exception
   const slugsOf = (p: Peer) => onNode(p.node, async () => (await q<{ id: string; slug: string }>(`SELECT id::text, slug FROM content_nodes WHERE workspace_id = $1 AND source_type = 'manual' AND node_type = 'content' AND deleted_at IS NULL AND space_id = $2 ORDER BY id`, [p.ws, p.space])).rows.map((r) => `${r.id}=${r.slug}`));
-  /** `count` creates and renames drawn from the pool by `peer`. */
+  /** `count` creates and renames drawn from the pool by `peer`. A rename picks from a list the seed decides (helpers/distSim/rng.ts inSeedOrder): the live notes
+   *  there were at the start by title (still unique then; the world's ids are random), then the notes this call made, in the order it made them. */
   const collide = async (peer: Peer, rng: ReturnType<typeof makeRng>, count: number) => onNode(peer.node, async () => {
+    const made = inSeedOrder((await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND source_type = 'manual' AND node_type = 'content' AND deleted_at IS NULL`, [peer.ws])).rows, (n) => n.title).map((n) => n.id);
     for (let i = 0; i < count; i++) {
-      const live = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND source_type = 'manual' AND node_type = 'content' AND deleted_at IS NULL`, [peer.ws])).rows;
       try {
-        if (rng.chance(0.5) || live.length === 0) await peer.call("POST", "/api/nodes", { id: `${peer.name === "A" ? "a" : "b"}${String(i).padStart(7, "0")}-0000-4000-8000-${String(Math.floor(rng.next() * 1e12)).padStart(12, "0")}`, title: rng.pick(TITLES), markdown: "x", space_id: peer.space });
-        else await peer.call("PATCH", `/api/nodes/${rng.pick(live).id}`, { title: rng.pick(TITLES) });
+        if (rng.chance(0.5) || made.length === 0) {
+          const id = `${peer.name === "A" ? "a" : "b"}${String(i).padStart(7, "0")}-0000-4000-8000-${String(Math.floor(rng.next() * 1e12)).padStart(12, "0")}`;
+          await peer.call("POST", "/api/nodes", { id, title: rng.pick(TITLES), markdown: "x", space_id: peer.space });
+          made.push(id);
+        } else await peer.call("PATCH", `/api/nodes/${rng.pick(made)}`, { title: rng.pick(TITLES) });
       } catch { /* a route refusal is part of the run */ }
     }
   });

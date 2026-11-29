@@ -13,10 +13,11 @@ export type PinnedFinding = { why: string; allows: (d: Difference, all: readonly
 const stampOf = (d: Difference, table: string, field: string) => (d.kind === "stamp" || d.kind === "head") && d.item.table_name === table && d.item.field === field;
 const resendStored = (d: Difference, table: string, field?: string) =>
   d.kind === "stored" && d.step === "full resend" && d.unit !== null && d.unit.table === table && (field === undefined || d.unit.field === field);
-/** A note's value that differs from another node's only in `parent`, on a row whose `parent` stamp one node holds and the other not (the row the cleared parent is on). */
-const onlyParentDiffers = (d: Difference, all: readonly Difference[]): boolean => {
+/** A note's value that differs from another node's only in `parent`, on a row whose `parent` stamp one node holds and the other not (the row the cleared parent is on);
+ *  `stampToo: false`: the stamps are the same on both and only the value differs (a node that caught up later took the stamp, but its row kept the parent). */
+const onlyParentDiffers = (d: Difference, all: readonly Difference[], stampToo = true): boolean => {
   if (d.kind !== "value" || d.label !== "content_nodes") return false;
-  if (!all.some((o) => o.kind === "stamp" && stampOf(o, "content_nodes", "parent") && o.item.row_key === d.row)) return false;
+  if (stampToo && !all.some((o) => o.kind === "stamp" && stampOf(o, "content_nodes", "parent") && o.item.row_key === d.row)) return false;
   const other = all.find((o): o is Extract<Difference, { kind: "value" }> => o.kind === "value" && o.label === d.label && o.row === d.row && o.onlyOn === d.other && o.other === d.onlyOn);
   if (!other) return false;
   const rest = (text: string) => { const { parent, ...r } = JSON.parse(text) as Record<string, unknown>; return parent === undefined ? null : JSON.stringify(r); };
@@ -89,6 +90,8 @@ export const ENDING_FAILS: Record<string, PinnedFinding> = {
     TASK_COPY,
   "receivedDerivation.integration.test.ts > what a node records of a bundle it took (batch 4b) > a mirror client is told the same by the node that wrote and by the node that took the writes (random writes of every table, a tagged paragraph, a task line)":
     TASK_COPY,
+  "stampedBundle.integration.test.ts > change bundles between two nodes > after both wrote without exchanging: the same rows, stamps and heads; taking a bundle again changes nothing; a second round holds":
+    { why: "README 接上傳輸前必須完成: 外鍵清空的欄位，被指的那一列之後以同一個 id 再建 (rng 11: A purges the world's \"Soon gone\", B, not knowing, moves two notes under it, A makes it again under its id; on A the two are at the top, on C, which catches up only in the ending, under it; the stamps are the same)", allows: (d, all) => onlyParentDiffers(d, all, false) },
   "stampedBundle.integration.test.ts > what a body written on one node derives there, and what a node that takes it by bundle derives (item by item; equal ones are plain tests, differing ones are it.fails: links and block refs turned around in batch 4a, domain events in batch 4b) > *":
     { ...TASK_COPY, why: `${TASK_COPY.why}; the describe builds one world in whichever of its tests runs first (a module-level memo, \`probe\`): that test has the ending` },
   "stampedFieldCopyOfCreation.integration.test.ts > a paragraph row made with its task in one transaction: the writer keeps a copy of the creation stamp for `task`, the receiver does not > what differs today: A holds `*` and `task` under one (origin, number), B only `*`; the full resend stores nothing":

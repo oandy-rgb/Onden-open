@@ -44,6 +44,7 @@ import { joinDefaultSpace } from "../helpers/spaceFixtures.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
 import { checkAsync, PROPS_RUNS } from "../helpers/propsConfig.js";
 import { seedQ } from "../helpers/seedQ.js";
+import { inSeedOrder } from "../helpers/distSim/rng.js";
 import { boardCardProblems, boardSectionProblems } from "../helpers/structureReplay.js";
 
 vi.mock("../../auth.js", () => ({
@@ -293,7 +294,8 @@ class World {
     return viaCanvas;
   }
 
-  cardsOf(d: Device): Card[] { return [...d.layout.cards.values()]; }
+  /** The device's cards in the order the test made their notes (a pick by index must not follow the server's ids: helpers/distSim/rng.ts inSeedOrder). */
+  cardsOf(d: Device): Card[] { return inSeedOrder([...d.layout.cards.values()], (c) => String(this.noteIds.indexOf(c.nodeId)).padStart(6, "0")); }
 
   /** A device edits its layout; the change is sent now, or queued offline. */
   async edit(which: DeviceId, mutate: (layout: Layout) => void): Promise<void> {

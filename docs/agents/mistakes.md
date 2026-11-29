@@ -76,6 +76,7 @@
 | 環境差異靠各處各自猜 | 同一份程式跑在不同環境（有伺服器、只在這個瀏覽器），每個畫面各自從別的東西（有沒有登入、網址）猜自己在哪裡，沒有一個地方回答「這裡有沒有這件事」 |
 | 沒有被收下的東西被當成伺服器有的 | 只在這台的記憶體、佇列或投影裡、伺服器沒有確認（甚至拒絕）的值，被當成「伺服器現在存著的」來用：當合併的 base、當成已存好而丟掉救回副本 |
 | 交易裡用另一條連線寫同一張表 | 交易進行中，用另一條連線（`putBlob`、`queryOnSeparateConnection`）寫這個交易已經鎖住或刪掉的列：在真 Postgres 上自己等自己到逾時，在只有一條連線的 PGlite 上看不出來 |
+| 種子決定不了它挑什麼 | 隨機測試的產生器拿種子挑對象，卻從一個不是種子決定的順序裡挑（伺服器或 `randomUUID` 給的 id 排序、沒有 `ORDER BY` 的查詢、真的時鐘）；同一個種子兩次寫出不同的東西，紅的種子重播不出來，也釘不成固定案例 |
 | 儲存失敗被吞掉 | 一個儲存步驟（寫本機副本、清佇列、倒回游標、寫使用者的資料夾）失敗時，程式用空的 `catch` 繼續，好像什麼都沒發生；使用者以為存好了，或後面的步驟依賴的不變條件悄悄破掉 |
 
 ## 紀錄
@@ -1419,6 +1420,16 @@
 - **類別**：測試量不到它要擋的東西。
 - **機制**：〔第 1 層〕`test/stampedEndingSetup.ts` afterAll：每個跑過的檔，`ENDING_FAILS`／`ENDING_SKIPPED`／`ENDING_LONG_SETTLE` 裡屬於這個檔的鍵都要對得到它的一則測試（`helpers/stampedEndingNames.ts` `keysNamingNothing`，含被略過、被濾掉的測試）；`guards/stampedEndingReach.guard.test.ts`：每個鍵的檔名都是一個存在的測試檔，以及 `keysNamingNothing` 的對照。
 - **還沒擋住的**：一個整檔都被略過的檔（例如沒有資料庫時）不跑 afterAll，它的鍵只在有資料庫的那一輪被查。
+
+### 2026-11-28　隨機測試的種子重播不出來：產生器依伺服器給的隨機 id 挑寫入對象（#2036）
+- **發生了什麼**：`stampedBundleWorld.ts` 的 `writeFor`（約 30 個測試檔共用的隨機寫入）挑標籤、指標、取消標籤、移除屬性，以及直接寫的訂閱、靜音、行事曆、模組設定、函式參照的對象時，依 `ORDER BY id` 排再用 rng 挑；這些 id 是伺服器或 `randomUUID` 給的，世界的筆記也是 `randomUUID`。所以種子只決定「第幾個」，決定不了「哪一個」。盤點其他產生器又找到同一類：`canvasBoard`（同步後的卡片依伺服器的筆記 id 排）、`deletedTogether`（沒有 `ORDER BY`、依隨機 id）、`taskLineDeleteUndo`（沒有 `ORDER BY`）、`recurringTimeZone`（同一天的兩個重複任務沒有次序）、`personalStamps`（寫的值用 `Math.random`）、syncSim 的 `removeCard`（伺服器回的版面順序）、`stampedBundle` 的 slug 碰撞產生器（沒有 `ORDER BY`）、`snapshotBrought` 的「第一則筆記」（依隨機 id）、前端 `historyDeletedDay`（用真的時鐘）。
+- **證據**：`PROPS_SEED=98440707` 在 CI 紅、本機 PGlite 綠（#2032，PR #2035）。守門 `seedReplay.integration.test.ts` 把挑選改回依 id 排時，同一個種子（12345）兩次的寫入序列從第三筆起不同（`point "A pointer 3": "Grandchild" under "Root" → refused` 對 `"Root" under "Child (renamed)"`）；依名字排時兩次相同。
+- **發現者**：測試（調查 #2032 時發現）。
+- **為什麼沒擋到**：「種子都隨機，新種子紅了就修或釘成固定案例」這條規則假設紅的種子能重播，沒有任何測試檢查這個假設；產生器挑對象的程式只看「有沒有用 rng」，沒看「從什麼順序挑」。
+- **類別**：種子決定不了它挑什麼（新增）。
+- **機制**：〔第 1 層〕`helpers/distSim/rng.ts` 的 `inSeedOrder`：從資料庫讀回來的列，依這一輪自己取的名字（或產生器用 rng 做的 id）逐字元排，同名就報錯；上面每一處都改用它或測試自己依建立順序記的清單（`historyDeletedDay` 改由種子決定時鐘）。`seedReplay.integration.test.ts`：同一個種子在兩組新資料庫上各跑一次 `writeFor`（兩台交換、各種表），以名字寫出的寫入序列與結果必須相同。〔第 4 層〕`docs/agents/testing.md` 的「種子要能重播」。
+- **還沒擋住的**：守門只重跑 `writeFor`；其他產生器（fast-check 的屬性測試、syncSim、前端的同步故障模擬）沒有「跑兩次比序列」的守門，新的挑選寫成 `ORDER BY id` 仍只靠審查。產品自己依 id 排的地方（包的分頁、合併的同分處理）在兩次之間仍可能不同：一個只在某種 id 順序下才出現的缺陷，重播時不一定重現。前端 `syncFaultSimulation` 等著真的時間、共用一個工作區，反例只能算「很可能」重現。
+- **2026-11-30 同一批的另一個錯**：為了讓挑選依名字，把世界的標籤從 `tag-<亂數>` 改成固定的名字，只搜了 `tag-${` 與 `^tag-` 兩種寫法；`stampedSnapshot.property.integration.test.ts` 用 `title LIKE 'tag-%'` 找它，beforeAll 讀到空列而整檔失敗（公開 CI run 46186923355、46287085592 真 Postgres，PGlite 上同樣重現）。機制：名字改成 `stampedWorld.ts` 匯出的 `WORLD_TAG`，那個測試用它查；改測試資料的值時，讀它的地方要用匯出的常數而不是各自寫字面值——其他世界資料的名字（筆記標題等）尚無機制。
 
 ### 2026-11-28　負向對照照定義必然成立：連結成本上限的「加上注入就破」那一行不可能失敗（PR #2023 第 2、3 輪審查，issue #2021）
 - **發生了什麼**：#2021 的成本測試第 2 輪改成逐張連結表「讀的列少於每次讀一次整張表的一半」（`packages/backend/src/test/helpers/rowsRead.ts` `expectUnderHalfAWholeRead`），附一行叫「負向對照」的斷言：量到的列加上注入量必須破上限。注入量沒傳時是 `units × whole`，正好是上限 `units × whole / 2` 的兩倍；匯入那則傳的注入量也不小於上限。所以那一行對任何量到的值都成立，沒有驗到量測，也沒有驗到上限。第 2 輪必須改第 1 點（舊的負向對照比的是整表讀自己的倍數）是同一類，第 2 輪的修法又做了一次。同一輪收包大小那則的上限用測試裡的 `TARGETS_A_LOOK_UP = 50`，和產品的 `RELINK_BATCH` 沒有綁在一起：batch 改成 200、每批多讀一次邊（+4,010 列，共 6,011）仍低於上限 8,020。

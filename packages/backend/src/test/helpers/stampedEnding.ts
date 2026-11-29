@@ -40,7 +40,7 @@ import { snapshotScopeFor } from "../../services/readPolicy.js";
 import { withActorReadSnapshot } from "../../services/actorReadSnapshot.js";
 import type { ActorCtx } from "../../types.js";
 import { RealNode, currentNode, onNode } from "./distSim/realNode.js";
-import { admit, bundleFor, peerStateOf, resendAll, take, type Peer } from "./stampedBundleWorld.js";
+import { SETTLE_ROUNDS, admit, allowedRounds, bundleFor, peerStateOf, resendAll, settleOver, take, type Peer } from "./stampedBundleWorld.js";
 import { makeCaller } from "./stampedWorld.js";
 import { ENDING_FAILS, ENDING_LONG_SETTLE, ENDING_SKIPPED } from "./stampedEndingExceptions.js";
 import { exceptionEntryFor, fullName, type Difference, type Test } from "./stampedEndingNames.js";
@@ -58,8 +58,6 @@ let ending = false;
 const patched = new WeakSet<RealNode>();
 /** How many groups were ended (the negative control reads it). */
 export let groupsEnded = 0;
-/** Quiet within this many rounds, or the ending fails: a merge that does not settle is a finding of its own. Fewer than that is checked too (`allowedRounds`). */
-const SETTLE_ROUNDS = 6;
 /** The names of the tests whose ending failed as their ENDING_FAILS entry says (test/stampedEndingSetup.ts reads it: a pinned test whose ending never ran is red). */
 const pinnedFailed = ((globalThis as { __ondenPinnedFailed?: Set<string> }).__ondenPinnedFailed ??= new Set<string>());
 /** The names of the skipped tests that still needed it (their ending found something, could not go on, or had nothing to end with): stampedEndingSetup.ts reads it. */
@@ -316,24 +314,6 @@ function claimedQuiet(g: Group): Map<string, string> | null {
   if (g.events.slice(firstFinal).some((e) => e.stored !== 0 || (e.taken && e.kind !== "bundle"))) return null;
   return claimed;
 }
-/** How many rounds a group may take to settle: a write crosses one pair a round, so it reaches every node within the group's widest gap (the longest of the shortest
- *  paths between two of its nodes, over the pairs that exchanged), and one more round stores nothing. Two nodes: 2. A holder's re-send (`resent`: a node took a note
- *  made again over a delete it had not seen, and sent what hangs on it again, README of spine/stampedMerge 「筆記以同一個 id 重建時」) is a write made while taking a
- *  bundle: it leaves the latest within the first wave and crosses the group in a second one, and makes no node send anything (only a creation that is not a re-send
- *  does), so a group with one takes at most twice the widest gap, and one more round. More than that is still a merge answering its own merge. */
-function allowedRounds(peers: Peer[], pairs: readonly (readonly [Peer, Peer])[], resent = false): number {
-  let widest = 0;
-  for (const start of peers) {
-    const dist = new Map<Peer, number>([[start, 0]]);
-    for (const queue = [start]; queue.length;) {
-      const x = queue.shift()!;
-      for (const [from, to] of pairs) if (from === x && !dist.has(to)) { dist.set(to, dist.get(x)! + 1); queue.push(to); }
-    }
-    widest = Math.max(widest, ...dist.values());
-  }
-  return (resent ? 2 * widest : widest) + 1;
-}
-
 /** A direction of a group, by the peers' places in it (two peers of one group can have the same name). */
 const direction = (peers: Peer[], x: Peer, y: Peer): string => `${peers.indexOf(x)}>${peers.indexOf(y)}`;
 
@@ -393,11 +373,13 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
       if (report.resent) resent = true;
       if (stillClaimed) differences.push(...storedBy("claimed quiet", y, report));
     }
-    // the rounds until one stores nothing, that one included (a test that left the nodes quiet: 1)
+    // the rounds until one stores nothing, that one included (a test that left the nodes quiet: 1); how many it may take is judged by the caller (ENDING_LONG_SETTLE)
     let settleRounds = 1;
-    for (; stored > 0; settleRounds++) {
-      if (settleRounds >= SETTLE_ROUNDS) throw new Error(`still storing after ${SETTLE_ROUNDS} rounds`);
-      stored = await step("settling", exchangeOnce, null);
+    if (stored > 0) {
+      const settling = (x: Peer, y: Peer) => exchangeOnce(x, y).catch((e: unknown) => { throw refusal("settling", x, y, e); });
+      const more = await settleOver(peers, pairs, { maxRounds: SETTLE_ROUNDS - 1, judgeRounds: false, send: settling });
+      settleRounds += more.rounds;
+      if (more.resent) resent = true;
     }
     const before = await Promise.all(peers.map((p) => fingerprint(p)));
     await step("one more round", exchangeOnce, "one more round");

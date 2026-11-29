@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
+import { inSeedOrder } from "./helpers/distSim/rng.js";
 import { ALL_TABLES, bundleFor, nodeIdOf, take, exchange, makeRng, peerStateOf, resendAll, resetRowTurns, threePeers, writeAsOwner, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -24,8 +25,9 @@ const sawsOf = async (p: Peer) => { const st = await peerStateOf(p); return [JSO
 /** A note the generator made that both `x` and `y` hold alive: `y` makes a child under it and `x` deletes it for good (the product's way), before they exchange. When the
  *  delete reaches `y`, the foreign key empties the child's parent (its id kept on the stamp); later moves of the child write over that emptied column. */
 async function orphanOne(x: Peer, y: Peer, rng: ReturnType<typeof makeRng>): Promise<boolean> {
-  const liveOn = (p: Peer) => onNode(p.node, async () => (await q<{ id: string }>(
-    `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND deleted_at IS NULL AND node_type = 'content' AND title ~ '^[ABC] (title )?[0-9]+$' ORDER BY id`, [p.ws])).rows.map((r) => r.id));
+  // in the order of their titles (helpers/distSim/rng.ts inSeedOrder), the names the generator gave them
+  const liveOn = (p: Peer) => onNode(p.node, async () => inSeedOrder((await q<{ id: string; title: string }>(
+    `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND deleted_at IS NULL AND node_type = 'content' AND title ~ '^[ABC] (title )?[0-9]+$'`, [p.ws])).rows, (r) => r.title).map((r) => r.id));
   const onY = new Set(await liveOn(y));
   // only a note `x` can delete for good once it is in the trash: trashing takes the note's LIVE subtree and stops at a note already in the trash, and a live
   // note under one (what an exchange can leave: 4.9, a delete and a move made apart) is still live afterwards, so the purge rightly refuses (live_descendant)

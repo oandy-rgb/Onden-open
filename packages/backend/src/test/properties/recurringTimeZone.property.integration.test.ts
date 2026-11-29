@@ -45,6 +45,7 @@ import { setWorkspaceOwner } from "../helpers/setOwner.js";
 import { setModulesOn } from "../helpers/setModulesOn.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
 import { checkAsync } from "../helpers/propsConfig.js";
+import { inSeedOrder } from "../helpers/distSim/rng.js";
 
 const RUN_CAP = process.env.PROPS_RUNS ? Infinity : 10;
 const HOUR = 3_600_000;
@@ -96,12 +97,13 @@ describe.skipIf(!isTestDatabase())("repeating tasks across clock changes (proper
     mountModules(app, [tasksModule]);
   });
 
-  const occurrences = async (title: string) => (await q<{ id: string; status: string; when_date: string }>(
-    `SELECT t.id::text, s.value AS status, w.value AS when_date
+  // by date, two of one date in the order they were made (the server makes them, so their ids are random: helpers/distSim/rng.ts inSeedOrder)
+  const occurrences = async (title: string) => inSeedOrder((await q<{ id: string; status: string; when_date: string; made: string }>(
+    `SELECT t.id::text, s.value AS status, w.value AS when_date, to_char(t.created_at, 'YYYYMMDDHH24MISSUS') AS made
        FROM content_nodes t
        JOIN node_attributes s ON s.node_id = t.id AND s.key = '_task_status'
        JOIN node_attributes w ON w.node_id = t.id AND w.key = '_task_when'
-      WHERE t.workspace_id = $1 AND t.title = $2 AND t.deleted_at IS NULL ORDER BY w.value`, [WS, title])).rows;
+      WHERE t.workspace_id = $1 AND t.title = $2 AND t.deleted_at IS NULL`, [WS, title])).rows, (r) => `${r.when_date} ${r.made}`);
   const isOpen = (r: { status: string }) => r.status !== "done" && r.status !== "cancelled";
 
   it("T1–T5", async () => {

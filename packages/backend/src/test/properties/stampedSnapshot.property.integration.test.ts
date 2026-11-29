@@ -9,7 +9,7 @@ import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { q } from "../../db.js";
 import { RealNode, onNode } from "../helpers/distSim/realNode.js";
-import { buildSourceWorld, capture, digestAs, fillFrom, makeCaller, openNode, type SourceWorld } from "../helpers/stampedWorld.js";
+import { buildSourceWorld, capture, digestAs, fillFrom, makeCaller, openNode, WORLD_TAG, type SourceWorld } from "../helpers/stampedWorld.js";
 import { readStampedPages } from "../../services/stampedSnapshot.js";
 import { compareDigests } from "../../spine/snapshotSql.js";
 import { CARRIED_LABELS } from "../../spine/stampedMerge/index.js";
@@ -51,7 +51,7 @@ describe.skipIf(!isTestDb)("a stamped snapshot after random writes", { timeout: 
     src = await openNode("property-source");
     world = await buildSourceWorld(src);
     await onNode(src, async () => {
-      tagId = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE node_type = 'class_tag' AND title LIKE 'tag-%' LIMIT 1`)).rows[0]!.id;
+      tagId = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = $2`, [world.ws, WORLD_TAG])).rows[0]!.id;
       notes.push(...(await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'content' AND deleted_at IS NULL AND space_id = $2 ORDER BY title LIMIT 4`, [world.ws, world.spaceA])).rows.map((r) => r.id));
     });
   }, 120_000);

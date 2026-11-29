@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { gaps, report, workflowRuns } from "../../../../../scripts/ciReachLib.mjs";
+import { gaps, report, unreachedTests, workflowRuns } from "../../../../../scripts/ciReachLib.mjs";
 
 const ROOT = join(__dirname, "../../../../..");
 
@@ -128,6 +128,12 @@ describe("the guard reports what no job runs (a repository on disk)", () => {
     expect(report(gaps(scanToo, { baseline: {}, listVitest }))).toBe("");
     const scanOnly = repo({ ...files, ".github/workflows/ci.yml": ci("push", "npx vitest run && npm run test:fuzz && cd ../frontend && npm run e2e:scan") });
     expect(gaps(scanOnly, { baseline: {}, listVitest }).files.map((g: { file: string }) => g.file)).toEqual(["packages/frontend/e2e/fullstack/a.spec.ts"]);
+  });
+
+  it("unreachedTests names a test only its unrun config owns, a file that is not a test, and an untracked file; a test a job runs passes", () => {
+    const root = repo({ ...base, "packages/a/src/notes.md": "", ".github/workflows/ci.yml": ci("push", "npx vitest run") });
+    expect(unreachedTests(root, ["packages/a/src/unit.test.ts", "packages/a/src/parse.fuzz.test.ts", "packages/a/src/notes.md", "packages/a/src/new.test.ts"], { listVitest }))
+      .toEqual(["packages/a/src/parse.fuzz.test.ts", "packages/a/src/notes.md", "packages/a/src/new.test.ts"]);
   });
 
   it("follows cd, npm -w, and the shell scripts a step starts", () => {

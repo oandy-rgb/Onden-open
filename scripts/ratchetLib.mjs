@@ -14,6 +14,9 @@
 //   const FOO: Record<string, string> = { "a.ts": "原因", ... };   // 或 `prop: [...]` / `prop: {...}`
 // 標記下一行的 `=`（或沒有 `=` 時的 `:`）之後的字面值就是清單：物件取頂層鍵，陣列取元素；
 // 條目有 `count: N` 或 `"鍵": N` 時，N 是計數（只准減）。
+//
+// ASVS 對照表（docs/security/asvs-l2.json）：狀態是 gap、not-applicable、manual 的項目編號各是一份清單（asvsStatusGroups），
+// 任何一份多了項目都要 override（把 gap 改成「不適用」或「人工」不能當成修好）。
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,6 +40,25 @@ export const TS_FILES_EXTRA = [
   "packages/backend/src/test/crossWorkspaceWriteSweep.integration.test.ts",
 ];
 const isTsFile = (f) => TS_FILES.test(f) || TS_FILES_EXTRA.includes(f);
+export const ASVS_MAP = "docs/security/asvs-l2.json";
+
+/** The statuses whose id lists only shrink. "guarded" may grow: that is the work being done. */
+const ASVS_SHRINK_ONLY = ["gap", "not-applicable", "manual"];
+
+/**
+ * The ASVS map's ids per shrink-only status, one group each (`<file>::gap`, `<file>::not-applicable`, `<file>::manual`).
+ * A requirement newly marked with one of them is a new item, so it needs the owner's ratchet-override: marking a gap
+ * "not applicable" or "manual" is not closing it. Turning one into "guarded" is a deletion. A map that does not parse
+ * throws: the ratchet must not pass by reading nothing.
+ *   asvsStatusGroups(ASVS_MAP, '{"requirements":[{"id":"V1.1.1","status":"gap"}]}')
+ *     → Map { "…::gap" → Map { "V1.1.1" → 1 }, "…::not-applicable" → Map {}, "…::manual" → Map {} }
+ */
+export function asvsStatusGroups(file, text) {
+  let map;
+  try { map = JSON.parse(text); } catch (e) { throw new Error(`${file} 不是有效的 JSON，無法比對只准減少的清單：${e.message}`); }
+  if (!Array.isArray(map?.requirements)) throw new Error(`${file} 沒有 requirements 陣列，無法比對只准減少的清單`);
+  return new Map(ASVS_SHRINK_ONLY.map((status) => [`${file}::${status}`, new Map(map.requirements.filter((r) => r?.status === status).map((r) => [String(r.id), 1]))]));
+}
 export const MARKER = /\/\/\s*ratchet:list\s+(\S+)/;
 
 /** 一個條目：群組（一份清單或一條規則）、鍵、計數（沒有計數就是 1）。 */
@@ -227,11 +249,16 @@ function collect(cwd, base, problems = []) {
   const jsonTexts = new Map();
   for (const f of new Set(names)) {
     const isJson = JSON_FILES.some((re) => re.test(f));
-    if (!isJson && !isTsFile(f)) continue;
+    const isAsvs = f === ASVS_MAP;
+    if (!isJson && !isAsvs && !isTsFile(f)) continue;
     const text = read(f);
-    if (text === null || (!isJson && !text.includes("ratchet:list"))) continue;
+    if (text === null || (!isJson && !isAsvs && !text.includes("ratchet:list"))) continue;
     if (isJson) jsonTexts.set(f, text);
-    for (const [g, items] of (isJson ? jsonGroups(f, text, problems) : tsGroups(f, text))) groups.set(g, items);
+    let found;
+    // The ASVS map has its own reader, which throws on a map it cannot read: that is a format problem like a broken baseline.
+    if (isAsvs) { try { found = asvsStatusGroups(f, text); } catch (e) { problems.push(e.message); found = new Map(); } }
+    else found = isJson ? jsonGroups(f, text, problems) : tsGroups(f, text);
+    for (const [g, items] of found) groups.set(g, items);
   }
   return { groups, jsonTexts };
 }

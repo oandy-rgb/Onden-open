@@ -213,3 +213,94 @@ export function buildsHexColourRegExp(path: string, text: string): boolean {
   visit(parseSource(path, text));
   return found;
 }
+
+export type TestTitle = { title: string; skipped: boolean; fails: boolean };
+
+/** What may follow `it.` / `test.` and still declare a test (`test.describe` and `test.step` do not). A table test
+ *  (`it.each(rows)("title %s", …)`) is named by the title as written. */
+const TEST_MODIFIERS = new Set(["only", "skip", "todo", "fixme", "concurrent", "sequential", "fails", "skipIf", "runIf", "slow", "each", "for"]);
+
+/**
+ * The titles of the tests a file declares: the first argument of `it(…)` / `test(…)` (and `it.only`, `it.skip`,
+ * `test.concurrent`, `it.skipIf(c)(…)`, `it.each(rows)(…)`, …) when it is a plain string.
+ * `skipped`: the test, or a `describe` around it, is written `.skip`, `.todo` or `.fixme`, or `skipIf(true)` / `runIf(false)`
+ * with the literal written in: such a test never runs. A condition that is not a literal (`skipIf(!db)`) is not counted
+ * as a skip (the integration tests skip that way when no database is set, and CI sets one).
+ * `fails`: written `it.fails` / `test.fails`, so it passes only while its assertion fails: it records a hole, it guards nothing.
+ * Inside the test's own body, these are read too (whatever their condition, so a test that may skip itself never counts):
+ * `test.skip(…)` / `test.fixme(…)` / `it.skip()` with no title, `ctx.skip(…)` / `testInfo.skip(…)` on any parameter of the
+ * test function, or a `skip(…)` destructured from the first one → skipped; `test.fail(…)` with no title or `testInfo.fail(…)`
+ * → fails.
+ * Not seen: a skip or fail reached through another function the body calls, a parameter renamed again inside the body,
+ * a conditional `test.skip(cond)` written beside the tests in a describe (it skips the whole group), and anything decided
+ * at run time outside the file (an environment switch read by a helper, a config's grep or project).
+ *   testTitles("a.test.ts", 'describe.skip("x", () => { it("y", () => {}); });') → [{ title: "y", skipped: true, fails: false }]
+ */
+export function testTitles(path: string, text: string): TestTitle[] {
+  const file = parseSource(path, text);
+  const out: TestTitle[] = [];
+  /** The callee's root name (`it`, `test`, `describe`), the property names after it (`skip`, `each`, …), and whether a
+   *  literal condition turns it off (`it.skipIf(true)(…)`, `describe.runIf(false)(…)`). */
+  const chain = (callee: ts.Expression): { root: string; props: string[]; constOff: boolean } | null => {
+    if (ts.isIdentifier(callee)) return { root: callee.text, props: [], constOff: false };
+    if (ts.isPropertyAccessExpression(callee)) {
+      const inner = chain(callee.expression);
+      return inner && { ...inner, props: [...inner.props, callee.name.text] };
+    }
+    if (ts.isCallExpression(callee)) { // it.skipIf(cond)("title", …)
+      const inner = chain(callee.expression);
+      const last = inner?.props.at(-1);
+      const cond = callee.arguments[0]?.kind;
+      const off = (last === "skipIf" && cond === ts.SyntaxKind.TrueKeyword) || (last === "runIf" && cond === ts.SyntaxKind.FalseKeyword);
+      return inner && { ...inner, constOff: inner.constOff || off };
+    }
+    return null;
+  };
+  /** What a test's body does to itself: `test.skip()` / `ctx.skip()` / `skip()` (skips), `test.fail()` (fails). */
+  const bodyMarks = (fn: ts.ArrowFunction | ts.FunctionExpression | undefined): { skips: boolean; fails: boolean } => {
+    const marks = { skips: false, fails: false };
+    if (!fn) return marks;
+    const param = fn.parameters[0]?.name;
+    const ctxNames = new Set(fn.parameters.map((p) => p.name).filter(ts.isIdentifier).map((n) => n.text)); // vitest ctx, Playwright testInfo
+    const skipName = param && ts.isObjectBindingPattern(param)
+      ? param.elements.find((e) => (e.propertyName ?? e.name).getText(file) === "skip" && ts.isIdentifier(e.name))?.name.getText(file) ?? null
+      : null;
+    const look = (n: ts.Node) => {
+      if (ts.isCallExpression(n)) {
+        const c = chain(n.expression);
+        const untitled = title(n.arguments[0]) === null;
+        if (c && (c.root === "test" || c.root === "it") && untitled && c.props.length === 1) {
+          if (["skip", "fixme"].includes(c.props[0])) marks.skips = true;
+          if (c.props[0] === "fail") marks.fails = true;
+        }
+        if (c && ctxNames.has(c.root) && c.props.length === 1) {
+          if (["skip", "fixme"].includes(c.props[0])) marks.skips = true;
+          if (c.props[0] === "fail") marks.fails = true;
+        }
+        if (skipName && ts.isIdentifier(n.expression) && n.expression.text === skipName) marks.skips = true;
+      }
+      ts.forEachChild(n, look);
+    };
+    look(fn.body);
+    return marks;
+  };
+  const title = (e: ts.Expression | undefined): string | null => (e && (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) ? e.text : null);
+  const visit = (node: ts.Node, skippedAbove: boolean) => {
+    let skipped = skippedAbove;
+    if (ts.isCallExpression(node)) {
+      const c = chain(node.expression);
+      const off = !!c && (c.constOff || c.props.some((p) => p === "skip" || p === "todo" || p === "fixme"));
+      if (c && (c.root === "it" || c.root === "test") && c.props.every((p) => TEST_MODIFIERS.has(p))) {
+        const name = title(node.arguments[0]);
+        if (name !== null) {
+          const inside = bodyMarks(node.arguments.find((a): a is ts.ArrowFunction | ts.FunctionExpression => ts.isArrowFunction(a) || ts.isFunctionExpression(a)));
+          out.push({ title: name, skipped: skipped || off || inside.skips, fails: c.props.includes("fails") || inside.fails });
+        }
+      }
+      if (c && (c.root === "describe" || (c.root === "test" && c.props[0] === "describe"))) skipped = skipped || off;
+    }
+    ts.forEachChild(node, (child) => visit(child, skipped));
+  };
+  visit(file, false);
+  return out;
+}

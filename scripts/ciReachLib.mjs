@@ -28,6 +28,8 @@ const RUN_ALL = "packages/frontend/e2e/browser-app/run-all.mjs";
 /** vitest options whose value is the next word (so the word is not a file filter). */
 const VITEST_VALUE_FLAGS = new Set(["--project", "-t", "--testNamePattern", "--shard", "--reporter", "--outputFile", "--maxWorkers", "--minWorkers", "--pool", "--environment", "--dir", "--root", "-r"]);
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|\.perf\.ts$/;
+/** A file the reach guard counts as a test: a test file by name, or a browser-app script (run-all.mjs starts them). */
+const isTestFile = (f) => TEST_FILE.test(f) || /^packages\/frontend\/e2e\/browser-app\/[^/]+\.mjs$/.test(f);
 
 const rel = (root, p) => relative(root, p).split("\\").join("/") || ".";
 
@@ -289,7 +291,7 @@ export function gaps(root, { baseline = readBaseline(root), runs = workflowRuns(
   for (const c of vitestConfigs(root)) for (const f of listVitest(root, c)) own(f, { kind: "vitest", id: c, ran: vitestRan(r, c, f) });
   for (const c of trackedFiles(root).filter((f) => /(^|\/)playwright(\.[\w-]+)?\.config\.ts$/.test(f) && !f.includes("node_modules")))
     for (const f of playwrightFiles(root, c)) own(f, { kind: "playwright", id: c, ran: r.playwright.has(c) });
-  const tests = trackedFiles(root).filter((f) => !f.includes("node_modules/") && (TEST_FILE.test(f) || /^packages\/frontend\/e2e\/browser-app\/[^/]+\.mjs$/.test(f)));
+  const tests = trackedFiles(root).filter((f) => !f.includes("node_modules/") && isTestFile(f));
   const files = [];
   for (const f of tests) {
     const by = owned.get(f) ?? [];
@@ -365,4 +367,22 @@ export function report({ files, scripts, unproven = [], stale }) {
   if (stale.length) out.push(`scripts/ci-reach-baseline.json 裡已經不是缺口的項目（請刪掉）：`, ...stale.map((s) => `  ${s}`));
   if (out.length) out.push("", "讓它進 CI（.github/workflows/ci.yml 的工作或 scripts/guard-lane.sh），或在 scripts/ci-reach-baseline.json 寫明為什麼刻意不跑；那份清單只准減少。");
   return out.join("\n");
+}
+
+/** The package directory a repo path belongs to ("packages/backend/src/x.ts" → "packages/backend"; a root file → "."). */
+const packageOf = (path) => /^packages\/[^/]+/.exec(path)?.[0] ?? ".";
+
+/**
+ * Which of `files` (repo paths) no CI job runs: the file is not tracked, is not a test file, or no reached runner owns it.
+ * The same judgement as gaps(), but only the vitest configs of the packages these files live in are listed, so asking
+ * about a few files costs a fraction of the full guard. A file named in scripts/ci-reach-baseline.json still counts as
+ * not run: the baseline excuses a file from the reach guard, it does not make CI run it.
+ *   unreachedTests(ROOT, ["packages/backend/src/test/authSecret.test.ts", "README.md"]) → ["README.md"]
+ */
+export function unreachedTests(root, files, { runs = workflowRuns(root), listVitest = vitestFiles } = {}) {
+  const packages = new Set(files.map(packageOf));
+  const result = gaps(root, { baseline: {}, runs, listVitest: (r, config) => (packages.has(packageOf(config)) ? listVitest(r, config) : []) });
+  const notRun = new Set(result.files.map((g) => g.file));
+  const tracked = new Set(trackedFiles(root));
+  return files.filter((f) => !tracked.has(f) || !isTestFile(f) || notRun.has(f));
 }

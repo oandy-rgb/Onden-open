@@ -5,6 +5,8 @@ export function jsonGroups(file: string, text: string, problems?: string[]): Map
 export function tsGroups(file: string, text: string): Map<string, Map<string, number>>;
 export function resolveBase(cwd: string, mainRef?: string): { base: string } | { fail: string };
 export const OVERRIDE: RegExp;
+export const ASVS_MAP: string;
+export function asvsStatusGroups(file: string, text: string): Map<string, Map<string, number>>;
 export const JSON_FILES: RegExp[];
 export const KEYED_ROOT: RegExp[];
 export function jsonTypeChanges(file: string, baseText: string, headText: string): string[];

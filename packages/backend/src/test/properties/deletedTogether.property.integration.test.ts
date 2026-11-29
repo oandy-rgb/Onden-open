@@ -24,6 +24,7 @@ import { restoreEvent } from "../../services/eventRestore/restore.js";
 import { persistActor } from "../helpers/persistActor.js";
 import { makeSpace } from "../helpers/spaceFixtures.js";
 import { makeCaller } from "../helpers/stampedWorld.js";
+import { inSeedOrder } from "../helpers/distSim/rng.js";
 import { chainedTogether } from "../helpers/trashChain.js";
 import { seedQ } from "../helpers/seedQ.js";
 import { rerunMigration } from "../helpers/rerunMigration.js";
@@ -72,16 +73,17 @@ async function build(parents: Array<number | null>): Promise<World> {
   return { ws, owner, call, ids };
 }
 
-const stateOf = async (w: World) => (await q<{ id: string; deleted: boolean; parent: string | null }>(
-  `SELECT id::text, deleted_at IS NOT NULL AS deleted, parent_id::text AS parent FROM content_nodes WHERE id = ANY($1::uuid[])`, [w.ids])).rows;
+/** A command picks by index among rows in the order `build` made the notes (their ids are random: helpers/distSim/rng.ts inSeedOrder). */
+const madeOrder = (w: World) => (r: { id: string }) => String(w.ids.indexOf(r.id)).padStart(6, "0");
+const stateOf = async (w: World) => inSeedOrder((await q<{ id: string; deleted: boolean; parent: string | null }>(
+  `SELECT id::text, deleted_at IS NOT NULL AS deleted, parent_id::text AS parent FROM content_nodes WHERE id = ANY($1::uuid[])`, [w.ids])).rows, madeOrder(w));
 /** Deleted notes that can be deleted for good: every note under them is deleted too (a live one makes purgeDeleted refuse, and the
  *  commands never ask for a refusal: every refusal but the pinned one below is a failure). */
-const purgeable = async (w: World, gone: Array<{ id: string }>) => (await q<{ id: string }>(
+const purgeable = async (w: World, gone: Array<{ id: string }>) => inSeedOrder((await q<{ id: string }>(
   `WITH RECURSIVE below AS (SELECT n.id AS root, n.id FROM content_nodes n WHERE n.id = ANY($1::uuid[])
      UNION SELECT b.root, c.id FROM content_nodes c JOIN below b ON c.parent_id = b.id)
    SELECT r.id::text FROM content_nodes r WHERE r.id = ANY($1::uuid[])
-      AND NOT EXISTS (SELECT 1 FROM below b JOIN content_nodes c ON c.id = b.id WHERE b.root = r.id AND c.deleted_at IS NULL)
-    ORDER BY r.id`, [gone.map((g) => g.id)])).rows;
+      AND NOT EXISTS (SELECT 1 FROM below b JOIN content_nodes c ON c.id = b.id WHERE b.root = r.id AND c.deleted_at IS NULL)`, [gone.map((g) => g.id)])).rows, madeOrder(w));
 
 async function run(w: World, c: Command): Promise<void> {
   const rows = await stateOf(w);

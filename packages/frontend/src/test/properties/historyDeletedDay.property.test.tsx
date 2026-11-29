@@ -37,10 +37,9 @@ const dayBefore = (id: string) => { const d = new Date(`${id}T12:00:00Z`); d.set
 
 afterEach(() => { cleanup(); setWorkspaceTimeZoneSource(() => undefined); setLocalePref("system"); });
 
-async function labelFor(zone: string, hoursAgo: number) {
+async function labelFor(zone: string, hoursAgo: number, now = new Date()) {
   setWorkspaceTimeZoneSource(() => zone);
   setLocalePref("zh-TW");
-  const now = new Date();
   const deleted = new Date(now.getTime() - hoursAgo * 3_600_000);
   api.fetchActivity.mockResolvedValue(activityFixture());
   api.fetchFeed.mockResolvedValue(feedFixture());
@@ -57,10 +56,16 @@ async function labelFor(zone: string, hoursAgo: number) {
 
 describe("recently deleted: the day label", () => {
   it("is the workspace's day of the deletion, in any zone", async () => {
-    await fc.assert(fc.asyncProperty(fc.constantFrom(...ZONES), fc.integer({ min: 0, max: 60 * 60 }), async (zone, minutesAgo) => {
-      const { row, expected } = await labelFor(zone, minutesAgo / 60);
-      expect(row, `${zone}, ${minutesAgo} minutes ago`).toContain(expected);
-      cleanup();
+    // the clock is drawn too (a minute of 2024–2027): with the real one a seed would test another case at another hour, and a red could not be replayed
+    const minute = 60_000, from = Date.UTC(2024, 0, 1);
+    await fc.assert(fc.asyncProperty(fc.constantFrom(...ZONES), fc.integer({ min: 0, max: 60 * 60 }), fc.integer({ min: 0, max: 4 * 365 * 24 * 60 }), async (zone, minutesAgo, at) => {
+      const now = new Date(from + at * minute);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(now);
+      try {
+        const { row, expected } = await labelFor(zone, minutesAgo / 60, now);
+        expect(row, `${zone}, ${minutesAgo} minutes ago, now ${now.toISOString()}`).toContain(expected);
+      } finally { vi.useRealTimers(); cleanup(); }
     }), { seed: PROPS_SEED, numRuns: Math.min(PROPS_RUNS, 25) });
   }, 120_000);
 

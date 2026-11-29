@@ -11,7 +11,7 @@ import { admitSyncNode, applyChangeBundle } from "../../spine/stampedImport.js";
 import { compareDigests, type ChangeBundle, type TableDigest } from "../../spine/snapshotSql.js";
 import type { ActorCtx } from "../../types.js";
 import { onNode, type RealNode } from "./distSim/realNode.js";
-import { makeRng, type Rng } from "./distSim/rng.js";
+import { inSeedOrder, makeRng, type Rng } from "./distSim/rng.js";
 import { buildSourceWorld, capture, fillFrom, replicatedDigestAs, headsOfWorkspace, makeCaller, openNode, outOfScopeIds, stampsOfWorkspace } from "./stampedWorld.js";
 import { DERIVED_PER_NODE_COLUMNS, comparedSql, type DerivedColumns } from "../../spine/snapshotTables.js";
 import { setModulesOn } from "./setModulesOn.js";
@@ -28,13 +28,14 @@ export const peerOf = (name: string, node: RealNode | null, world: { ws: string;
   return p;
 };
 
-type Note = { id: string; parent_id: string | null; deleted: boolean; order_key: string | null; markdown: string };
+type Note = { id: string; title: string; parent_id: string | null; deleted: boolean; order_key: string | null; markdown: string };
 
-/** The live and trashed notes this peer holds that people made (not tags, not the system's). */
+/** The live and trashed notes this peer holds that people made (not tags, not the system's), in the order of their titles (inSeedOrder: every seeded pick
+ *  below chooses from rows ordered by a name the run gave them, never by an id the server made, so one seed replays the same writes). */
 async function notesOf(p: Peer): Promise<Note[]> {
-  return (await q<{ id: string; parent_id: string | null; deleted: boolean; order_key: string | null; markdown: string }>(
-    `SELECT id::text, parent_id::text, (deleted_at IS NOT NULL) AS deleted, order_key, markdown FROM content_nodes
-      WHERE workspace_id = $1 AND node_type = 'content' AND source_type = 'manual' ORDER BY created_at, title, id`, [p.ws])).rows;
+  return inSeedOrder((await q<Note>(
+    `SELECT id::text, title, parent_id::text, (deleted_at IS NOT NULL) AS deleted, order_key, markdown FROM content_nodes
+      WHERE workspace_id = $1 AND node_type = 'content' AND source_type = 'manual'`, [p.ws])).rows, (n) => n.title);
 }
 
 /** `Date.now()` of this process runs `offsetMs` ahead while `fn` runs (the stamps of a node whose clock is wrong). */
@@ -46,7 +47,9 @@ export async function withClockAhead<T>(offsetMs: number, fn: () => Promise<T>):
 
 const uuidFrom = (rng: Rng): string => { const hex = (n: number) => Array.from({ length: n }, () => Math.floor(rng.next() * 16).toString(16)).join(""); return `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`; };
 
-export type WriteOptions = { weights?: Partial<Record<Op, number>>; ids?: () => string };
+/** `trace`: each write is appended as one line naming what was picked by its name (never an id), with " → refused" when the route said no: the
+ *  sequence a seed draws, which two runs of one seed must repeat (seedReplay.integration.test.ts). */
+export type WriteOptions = { weights?: Partial<Record<Op, number>>; ids?: () => string; trace?: string[] };
 export type Op = "create" | "title" | "body" | "move" | "reorder" | "trash" | "undelete" | "purge" | "recreate"
   | "attr" | "unattr" | "tagMake" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row";
 /** The writes of the other tables (batch 2b-2a) are off by default, so a seed of an earlier test draws the same writes as before; `ALL_TABLES` turns them on. */
@@ -55,10 +58,18 @@ const DEFAULT_WEIGHTS: Record<Op, number> = { create: 18, title: 16, body: 16, m
 /** Weights that also write attributes (set, unset), tags (made, applied, removed, a key of a tag's schema set or removed: a JSON key unit) and pointers (made, removed). */
 export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16 };
 const ATTR_KEYS = ["status", "rating", "colour"];
-const purgedIds = new WeakMap<Peer, string[]>();
-/** Titles are unique per peer for the whole run (a slug is derived from a title and must stay unique among a space's notes; test stampedBundleSlugs covers a collision). */
-const counters = new WeakMap<Peer, number>();
-const nextN = (p: Peer): number => { const n = (counters.get(p) ?? 0) + 1; counters.set(p, n); return n; };
+/** The notes this peer purged, with the title each had: a recreate picks among them by title. */
+const purgedIds = new WeakMap<Peer, Array<{ id: string; title: string }>>();
+/** Titles are unique per peer name on each database for the whole run (a slug is derived from a title and must stay unique among a space's notes; test stampedBundleSlugs
+ *  covers a collision; and a seeded pick orders notes by title). Kept per database and name, not per Peer object: a test may make two Peers of one name on one node. */
+const counters = new Map<RealNode | null, Map<string, number>>();
+const nextN = (p: Peer): number => {
+  const mine = counters.get(p.node) ?? new Map<string, number>();
+  counters.set(p.node, mine);
+  const n = (mine.get(p.name) ?? 0) + 1;
+  mine.set(p.name, n);
+  return n;
+};
 /** The notes that existed when the world was built: set by `markWorld`. */
 const WORLD_NOTES = new Set<string>();
 /** The notes that have rows in tables a bundle does not carry yet (attributes, edges, pointers, positions, tags, blocks): the generator leaves them alone for the writes that would cascade or derive. */
@@ -77,6 +88,7 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
   const weights = { ...DEFAULT_WEIGHTS, ...options.weights };
   const bag = (Object.keys(weights) as Op[]).flatMap((op) => Array<Op>(weights[op] ?? 0).fill(op));
   const newId = options.ids ?? (() => uuidFrom(rng));
+  const say = (line: string) => { options.trace?.push(`${peer.name}: ${line}`); };
   await onNode(peer.node, async () => {
     for (let i = 0; i < count; i++) {
       const op = rng.pick(bag);
@@ -84,88 +96,137 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
       const live = notes.filter((n) => !n.deleted), trashed = notes.filter((n) => n.deleted && !WORLD_NOTES.has(n.id));
       // trash and purge only what the generator made: a note of the world has attributes, edges, pointers and positions, which cascade away with it, and a bundle carries no tombstones of those tables yet
       const mine = live.filter((n) => !WORLD_NOTES.has(n.id));
+      let line = "";
       try {
         if (op === "create" || (live.length === 0 && op !== "recreate")) {
           const parent = live.length && rng.chance(0.6) ? rng.pick(live) : null;
-          await peer.call("POST", "/api/nodes", { id: newId(), title: `${peer.name} ${nextN(peer)}`, markdown: `# ${peer.name} ${i}\n\nfirst`, space_id: peer.space, ...(parent ? { parent_id: parent.id } : {}) });
+          const title = `${peer.name} ${nextN(peer)}`;
+          line = `create "${title}" under ${parent ? `"${parent.title}"` : "the top"}`;
+          await peer.call("POST", "/api/nodes", { id: newId(), title, markdown: `# ${peer.name} ${i}\n\nfirst`, space_id: peer.space, ...(parent ? { parent_id: parent.id } : {}) });
           done.create++;
         } else if (op === "title" && mine.length) {
-          await peer.call("PATCH", `/api/nodes/${rng.pick(mine).id}`, { title: `${peer.name} title ${nextN(peer)}` });
+          const n = rng.pick(mine), title = `${peer.name} title ${nextN(peer)}`;
+          line = `title "${n.title}" → "${title}"`;
+          await peer.call("PATCH", `/api/nodes/${n.id}`, { title });
           done.title++;
         } else if (op === "body" && mine.length) {
           const n = rng.pick(mine);
+          line = `body "${n.title}"`;
           await peer.call("PATCH", `/api/nodes/${n.id}`, { markdown: `${n.markdown}\n${peer.name} line ${i}` });
           done.body++;
         } else if (op === "move" && mine.length && live.length > 1) {
           const n = rng.pick(mine), target = rng.chance(0.2) ? null : rng.pick(live.filter((x) => x.id !== n.id));
+          line = `move "${n.title}" under ${target ? `"${target.title}"` : "the top"}`;
           await peer.call("PATCH", `/api/nodes/${n.id}`, { parent_id: target?.id ?? null });
           done.move++;
         } else if (op === "reorder" && live.length > 1) {
           const n = rng.pick(live), other = rng.pick(live.filter((x) => x.id !== n.id));
+          line = `reorder "${n.title}" after "${other.title}"`;
           await peer.call("PATCH", `/api/nodes/${n.id}`, { order_key: keyBetween(other.order_key, null) });
           done.reorder++;
         } else if (op === "trash" && mine.length) {
-          await peer.call("DELETE", `/api/nodes/${rng.pick(mine).id}`);
+          const n = rng.pick(mine);
+          line = `trash "${n.title}"`;
+          await peer.call("DELETE", `/api/nodes/${n.id}`);
           done.trash++;
         } else if (op === "undelete" && trashed.length) {
-          await peer.call("POST", `/api/nodes/${rng.pick(trashed).id}/undelete`);
+          const n = rng.pick(trashed);
+          line = `undelete "${n.title}"`;
+          await peer.call("POST", `/api/nodes/${n.id}/undelete`);
           done.undelete++;
         } else if (op === "purge" && trashed.length) {
-          const id = rng.pick(trashed).id;
-          const preview = await peer.call("GET", `/api/nodes/${id}/purge-preview`);
-          const ids = (preview.ids ?? preview.notes?.map((x: { id: string }) => x.id) ?? [id]) as string[];
-          await peer.call("POST", `/api/nodes/${id}/purge`, { expected_ids: ids });
-          purgedIds.set(peer, [...(purgedIds.get(peer) ?? []), ...ids]);
+          const n = rng.pick(trashed);
+          line = `purge "${n.title}"`;
+          const preview = await peer.call("GET", `/api/nodes/${n.id}/purge-preview`);
+          const ids = (preview.ids ?? preview.notes?.map((x: { id: string }) => x.id) ?? [n.id]) as string[];
+          await peer.call("POST", `/api/nodes/${n.id}/purge`, { expected_ids: ids });
+          const titleOf = new Map(notes.map((x) => [x.id, x.title]));
+          purgedIds.set(peer, [...(purgedIds.get(peer) ?? []), ...ids.map((id) => ({ id, title: titleOf.get(id) ?? id }))]);
           done.purge++;
         } else if (op === "attr" && mine.length) {
-          await peer.call("PUT", `/api/nodes/${rng.pick(mine).id}/attributes/${rng.pick(ATTR_KEYS)}`, { value: `${peer.name} ${nextN(peer)}` });
+          const n = rng.pick(mine), key = rng.pick(ATTR_KEYS), value = `${peer.name} ${nextN(peer)}`;
+          line = `attr "${n.title}" ${key} = "${value}"`;
+          await peer.call("PUT", `/api/nodes/${n.id}/attributes/${key}`, { value });
           done.attr++;
         } else if (op === "unattr" && mine.length) {
-          const withAttr = await q<{ node_id: string; key: string }>(`SELECT node_id::text, key FROM node_attributes WHERE workspace_id = $1 AND source = 'ui' AND key = ANY($2::text[]) ORDER BY node_id, key`, [peer.ws, ATTR_KEYS]);
-          if (withAttr.rows.length) { const x = rng.pick(withAttr.rows); await peer.call("DELETE", `/api/nodes/${x.node_id}/attributes/${x.key}`); done.unattr++; }
+          const withAttr = inSeedOrder((await q<{ node_id: string; title: string; key: string }>(
+            `SELECT a.node_id::text, n.title, a.key FROM node_attributes a JOIN content_nodes n ON n.id = a.node_id WHERE a.workspace_id = $1 AND a.source = 'ui' AND a.key = ANY($2::text[])`,
+            [peer.ws, ATTR_KEYS])).rows, (x) => `${x.title}\n${x.key}`);
+          if (withAttr.length) {
+            const x = rng.pick(withAttr);
+            line = `unattr "${x.title}" ${x.key}`;
+            await peer.call("DELETE", `/api/nodes/${x.node_id}/attributes/${x.key}`);
+            done.unattr++;
+          }
         } else if (op === "tagMake") {
-          await peer.call("POST", "/api/tags", { name: `${peer.name}-tag-${nextN(peer)}` });
+          const name = `${peer.name}-tag-${nextN(peer)}`;
+          line = `tagMake "${name}"`;
+          await peer.call("POST", "/api/tags", { name });
           done.tagMake++;
         } else if ((op === "tag" || op === "untag" || op === "schemaKey") && mine.length) {
-          const tags = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title ~ '-tag-' AND deleted_at IS NULL ORDER BY id`, [peer.ws])).rows;
+          const tags = inSeedOrder((await q<{ id: string; title: string }>(
+            `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title ~ '-tag-' AND deleted_at IS NULL`, [peer.ws])).rows, (t) => t.title);
           if (tags.length) {
-            const tag = rng.pick(tags).id;
-            if (op === "tag") { await peer.call("PUT", `/api/nodes/${rng.pick(mine).id}/tags/${tag}`); done.tag++; }
-            else if (op === "untag") {
-              const on = (await q<{ node_id: string }>(`SELECT node_id::text FROM node_tags WHERE tag_id = $1 ORDER BY node_id`, [tag])).rows;
-              if (on.length) { await peer.call("DELETE", `/api/nodes/${rng.pick(on).node_id}/tags/${tag}`); done.untag++; }
+            const tag = rng.pick(tags);
+            if (op === "tag") {
+              const n = rng.pick(mine);
+              line = `tag "${n.title}" with "${tag.title}"`;
+              await peer.call("PUT", `/api/nodes/${n.id}/tags/${tag.id}`);
+              done.tag++;
+            } else if (op === "untag") {
+              const on = inSeedOrder((await q<{ node_id: string; title: string }>(
+                `SELECT nt.node_id::text, n.title FROM node_tags nt JOIN content_nodes n ON n.id = nt.node_id WHERE nt.tag_id = $1`, [tag.id])).rows, (x) => x.title);
+              if (on.length) {
+                const x = rng.pick(on);
+                line = `untag "${x.title}" of "${tag.title}"`;
+                await peer.call("DELETE", `/api/nodes/${x.node_id}/tags/${tag.id}`);
+                done.untag++;
+              }
             } else {
-              const schema = (await q<{ s: Record<string, unknown> | null }>(`SELECT tag_schema AS s FROM content_nodes WHERE id = $1`, [tag])).rows[0]?.s ?? {};
+              const schema = (await q<{ s: Record<string, unknown> | null }>(`SELECT tag_schema AS s FROM content_nodes WHERE id = $1`, [tag.id])).rows[0]?.s ?? {};
               const key = rng.pick(["due", "owner", "size"]);
               const next = { ...schema };
               // always a change (a write that changes nothing takes no stamp): remove the key, or give it the other type, or add it
               const was = (next[key] as { type?: string } | undefined)?.type;
               if (was && rng.chance(0.4)) delete next[key]; else next[key] = { type: was === "text" ? "number" : was === "number" ? "text" : rng.pick(["text", "number"]) };
+              line = `schemaKey "${tag.title}" ${key} = ${JSON.stringify(next[key] ?? null)}`;
               // a local write of the column (the json trigger stamps it key by key); the schema route takes only its own top-level keys, which is not what is driven here.
               // A person's write, as the route's mutate stamps it: a write outside every root has no author and may not settle a conflict (migration 221)
-              await withTransaction(() => withEventTransaction(peer.ws, async () => { await stampTransaction(peer.ws, peer.owner.id); await q(`UPDATE content_nodes SET tag_schema = $2::jsonb WHERE id = $1`, [tag, JSON.stringify(next)]); }));
+              await withTransaction(() => withEventTransaction(peer.ws, async () => { await stampTransaction(peer.ws, peer.owner.id); await q(`UPDATE content_nodes SET tag_schema = $2::jsonb WHERE id = $1`, [tag.id, JSON.stringify(next)]); }));
               done.schemaKey++;
             }
           }
         } else if (op === "point" && live.length > 1) {
-          const target = rng.pick(live), parent = rng.pick(live.filter((x) => x.id !== target.id));
-          await peer.call("POST", "/api/pointers", { target_id: target.id, parent_id: parent.id });
+          // the prefix names the pointer: an unpoint picks among pointers by it (their ids are the server's)
+          const target = rng.pick(live), parent = rng.pick(live.filter((x) => x.id !== target.id)), prefix = `${peer.name} pointer ${nextN(peer)}`;
+          line = `point "${prefix}": "${target.title}" under "${parent.title}"`;
+          await peer.call("POST", "/api/pointers", { target_id: target.id, parent_id: parent.id, display_prefix: prefix });
           done.point++;
         } else if (op === "unpoint") {
-          const ptrs = (await q<{ id: string }>(`SELECT id::text FROM note_pointers WHERE workspace_id = $1 ORDER BY id`, [peer.ws])).rows;
-          if (ptrs.length) { await peer.call("DELETE", `/api/pointers/${rng.pick(ptrs).id}`); done.unpoint++; }
+          const ptrs = inSeedOrder((await q<{ id: string; display_prefix: string | null }>(
+            `SELECT id::text, display_prefix FROM note_pointers WHERE workspace_id = $1`, [peer.ws])).rows, (x) => x.display_prefix ?? "");
+          if (ptrs.length) {
+            const x = rng.pick(ptrs);
+            line = `unpoint "${x.display_prefix ?? ""}"`;
+            await peer.call("DELETE", `/api/pointers/${x.id}`);
+            done.unpoint++;
+          }
         } else if (op === "row") {
-          if (await writeOtherRow(peer, rng, mine.map((n) => n.id))) done.row++;
+          line = `row ${await writeOtherRow(peer, rng, mine) ?? "nothing"}`;
+          if (!line.endsWith("nothing")) done.row++;
         } else if (op === "recreate" && (purgedIds.get(peer) ?? []).length) {
-          const id = rng.pick(purgedIds.get(peer)!);
-          await peer.call("POST", "/api/nodes", { id, title: `${peer.name} again ${nextN(peer)}`, markdown: `again ${i}`, space_id: peer.space });
-          purgedIds.set(peer, purgedIds.get(peer)!.filter((x) => x !== id));
+          const gone = rng.pick(inSeedOrder(purgedIds.get(peer)!, (x) => x.title)), title = `${peer.name} again ${nextN(peer)}`;
+          line = `recreate "${gone.title}" as "${title}"`;
+          await peer.call("POST", "/api/nodes", { id: gone.id, title, markdown: `again ${i}`, space_id: peer.space });
+          purgedIds.set(peer, purgedIds.get(peer)!.filter((x) => x.id !== gone.id));
           done.recreate++;
         }
+        if (line) say(line);
       } catch (error) {
         // the route refused it (a cycle, a note that is not in the trash, a parent that is gone): part of the run. Anything else is a broken generator, not a refusal
         // (a catch-all here hid for a round that the direct writes to the feeds and mutes all threw: PR #1778 round 2, docs/agents/mistakes.md)
         if (!/ → 4\d\d: /.test((error as Error).message)) throw error;
+        say(`${line} → refused`);
       }
     }
   });
@@ -178,23 +239,26 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
  * stamped transaction, which the table's stamp trigger stamps like any other (the service rules of these tables are not what is tested here). Returns whether it wrote.
  */
 /** One write of each of `ops` through the generator, as `peer`; returns what was done (a run that must reach every table asserts each is 1). */
-export async function writeEachOp(peer: Peer, rng: Rng, ops: readonly Op[]): Promise<Partial<Record<Op, number>>> {
+export async function writeEachOp(peer: Peer, rng: Rng, ops: readonly Op[], trace?: string[]): Promise<Partial<Record<Op, number>>> {
   const done: Partial<Record<Op, number>> = {};
   const none = Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map((k) => [k, 0])) as Record<Op, number>;
-  for (const op of ops) done[op] = (await writeFor(peer, rng, 1, { weights: { ...none, [op]: 1 } }))[op];
+  for (const op of ops) done[op] = (await writeFor(peer, rng, 1, { weights: { ...none, [op]: 1 }, trace }))[op];
   return done;
 }
 
 /** One direct row write of each kind (writeOtherRow), as `peer`: a run that must reach every table does this once besides its random writes. Returns the kinds that wrote nothing
  *  (a kind with nothing to change: no function reference, no second person). */
-export async function writeEachRowKind(peer: Peer, rng: Rng): Promise<string[]> {
+export async function writeEachRowKind(peer: Peer, rng: Rng, trace?: string[]): Promise<string[]> {
   return onNode(peer.node, async () => {
-    const own = async () => (await notesOf(peer)).filter((n) => !n.deleted && !WORLD_NOTES.has(n.id)).map((n) => n.id);
+    const own = async () => (await notesOf(peer)).filter((n) => !n.deleted && !WORLD_NOTES.has(n.id));
     // a card needs a live note of this node's own: when the random writes trashed them all, make one (through the route, like any other note)
     if (!(await own()).length) await peer.call("POST", "/api/nodes", { id: uuidFrom(rng), title: `${peer.name} ${nextN(peer)}`, markdown: "for a card", space_id: peer.space });
     const mine = await own();
     const idle: string[] = [];
-    for (const kind of ROW_KINDS) if (!(await writeOtherRow(peer, rng, mine, kind))) idle.push(kind);
+    for (const kind of ROW_KINDS) {
+      const what = await writeOtherRow(peer, rng, mine, kind);
+      if (what) trace?.push(`${peer.name}: row ${what}`); else idle.push(kind);
+    }
     return idle;
   });
 }
@@ -210,59 +274,76 @@ export const writeAsOwner = (peer: Peer, sql: string, params: unknown[]): Promis
   await stampTransaction(peer.ws, peer.owner.id);
   return (await q(sql, params)).rowCount ?? 0;
 }));
-async function writeOtherRow(peer: Peer, rng: Rng, mine: string[], only?: (typeof ROW_KINDS)[number]): Promise<boolean> {
+async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof ROW_KINDS)[number]): Promise<string | null> {
   const n = nextN(peer), owner = peer.owner.id;
-  const one = (sql: string, params: unknown[]) => writeAsOwner(peer, sql, params);
+  // what was written, named for a trace (WriteOptions.trace), or null when the statement touched no row
+  const one = async (what: string, sql: string, params: unknown[]) => ((await writeAsOwner(peer, sql, params)) > 0 ? what : null);
   // the kinds take turns (each peer goes through all ten every ten row writes), so a run with a handful of row writes per peer reaches every table; what is written is random
   const turn = ROW_TURNS.get(peer.name) ?? 0;
   if (!only) ROW_TURNS.set(peer.name, turn + 1);
   switch (only ?? ROW_KINDS[turn % ROW_KINDS.length]!) {
     case "position": {
-      if (!mine.length) return false;
+      if (!mine.length) return null;
       const node = rng.pick(mine);
-      const placed = (await q(`SELECT 1 FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [node])).rows.length > 0;
-      if (placed && rng.chance(0.2)) return (await one(`DELETE FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [node])) > 0; // a card that is placed is sometimes taken off
-      return (await one(`INSERT INTO node_positions (node_id, surface, x, y, workspace_id) VALUES ($1, 'scale-board', $2, $3, $4)
-                         ON CONFLICT (node_id, surface) DO UPDATE SET x = EXCLUDED.x, y = EXCLUDED.y`, [node, rng.int(500), rng.int(500), peer.ws])) > 0;
+      const placed = (await q(`SELECT 1 FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [node.id])).rows.length > 0;
+      if (placed && rng.chance(0.2)) return one(`position "${node.title}" off`, `DELETE FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [node.id]); // a card that is placed is sometimes taken off
+      const [x, y] = [rng.int(500), rng.int(500)];
+      return one(`position "${node.title}" ${x},${y}`, `INSERT INTO node_positions (node_id, surface, x, y, workspace_id) VALUES ($1, 'scale-board', $2, $3, $4)
+                         ON CONFLICT (node_id, surface) DO UPDATE SET x = EXCLUDED.x, y = EXCLUDED.y`, [node.id, x, y, peer.ws]);
     }
-    case "spaceName": return (await one(`UPDATE spaces SET name = $2 WHERE id = $1`, [peer.space, `${peer.name} space ${n}`])) > 0;
-    case "capability": return (await one(`UPDATE spaces SET capabilities = capabilities || jsonb_build_object($2::text, $3::boolean) WHERE id = $1`, [peer.space, rng.pick(["publish", "comments", "tasks"]), rng.chance(0.5)])) > 0;
+    case "spaceName": return one(`spaceName ${n}`, `UPDATE spaces SET name = $2 WHERE id = $1`, [peer.space, `${peer.name} space ${n}`]);
+    case "capability": {
+      const [cap, on] = [rng.pick(["publish", "comments", "tasks"]), rng.chance(0.5)];
+      return one(`capability ${cap} ${on}`, `UPDATE spaces SET capabilities = capabilities || jsonb_build_object($2::text, $3::boolean) WHERE id = $1`, [peer.space, cap, on]);
+    }
     case "member": {
-      const other = (await q<{ id: string }>(`SELECT id::text FROM actors WHERE workspace_id = $1 AND type = 'human' AND id <> $2 ORDER BY id LIMIT 1`, [peer.ws, owner])).rows[0];
-      if (!other) return false;
-      return (await one(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, $3) ON CONFLICT (space_id, actor_id) DO UPDATE SET permission = EXCLUDED.permission`,
-        [peer.space, other.id, rng.pick(["view", "suggest", "edit"])])) > 0;
+      const other = inSeedOrder((await q<{ id: string; name: string }>(`SELECT id::text, name FROM actors WHERE workspace_id = $1 AND type = 'human' AND id <> $2`, [peer.ws, owner])).rows, (a) => a.name)[0];
+      if (!other) return null;
+      const permission = rng.pick(["view", "suggest", "edit"]);
+      return one(`member "${other.name}" ${permission}`, `INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, $3) ON CONFLICT (space_id, actor_id) DO UPDATE SET permission = EXCLUDED.permission`,
+        [peer.space, other.id, permission]);
     }
     case "feed": {
-      const feeds = (await q<{ id: string }>(`SELECT id::text FROM rss_subscriptions WHERE workspace_id = $1 ORDER BY id`, [peer.ws])).rows;
-      if (feeds.length && rng.chance(0.6)) return (await one(`UPDATE rss_subscriptions SET title = $2 WHERE id = $1`, [rng.pick(feeds).id, `${peer.name} feed ${n}`])) > 0;
-      return (await one(`INSERT INTO rss_subscriptions (workspace_id, space_id, title, url) VALUES ($1, $2, $3, $4)`, [peer.ws, peer.space, `${peer.name} feed ${n}`, `https://feeds.example/${peer.name}/${n}`])) > 0;
+      const feeds = inSeedOrder((await q<{ id: string; title: string }>(`SELECT id::text, title FROM rss_subscriptions WHERE workspace_id = $1`, [peer.ws])).rows, (f) => f.title);
+      const title = `${peer.name} feed ${n}`;
+      if (feeds.length && rng.chance(0.6)) { const f = rng.pick(feeds); return one(`feed "${f.title}" → "${title}"`, `UPDATE rss_subscriptions SET title = $2 WHERE id = $1`, [f.id, title]); }
+      return one(`feed "${title}" made`, `INSERT INTO rss_subscriptions (workspace_id, space_id, title, url) VALUES ($1, $2, $3, $4)`, [peer.ws, peer.space, title, `https://feeds.example/${peer.name}/${n}`]);
     }
     case "mute": {
-      const mutes = (await q<{ id: string }>(`SELECT id::text FROM rss_mutes WHERE workspace_id = $1 ORDER BY id`, [peer.ws])).rows;
-      if (mutes.length && rng.chance(0.3)) return (await one(`DELETE FROM rss_mutes WHERE id = $1`, [rng.pick(mutes).id])) > 0;
-      return (await one(`INSERT INTO rss_mutes (workspace_id, actor_id, keyword, expires_at) VALUES ($1, $2, $3, now() + interval '30 days')`, [peer.ws, owner, `${peer.name}-word-${n}`])) > 0;
+      const mutes = inSeedOrder((await q<{ id: string; keyword: string }>(`SELECT id::text, keyword FROM rss_mutes WHERE workspace_id = $1`, [peer.ws])).rows, (m) => m.keyword);
+      if (mutes.length && rng.chance(0.3)) { const m = rng.pick(mutes); return one(`mute "${m.keyword}" off`, `DELETE FROM rss_mutes WHERE id = $1`, [m.id]); }
+      const keyword = `${peer.name}-word-${n}`;
+      return one(`mute "${keyword}"`, `INSERT INTO rss_mutes (workspace_id, actor_id, keyword, expires_at) VALUES ($1, $2, $3, now() + interval '30 days')`, [peer.ws, owner, keyword]);
     }
     case "calendar": {
-      const cals = (await q<{ id: string }>(`SELECT id::text FROM external_calendars WHERE workspace_id = $1 ORDER BY id`, [peer.ws])).rows;
-      if (cals.length && rng.chance(0.6)) return (await one(`UPDATE external_calendars SET name = $2, enabled = $3 WHERE id = $1`, [rng.pick(cals).id, `${peer.name} cal ${n}`, rng.chance(0.5)])) > 0;
-      return (await one(`INSERT INTO external_calendars (id, workspace_id, actor_id, name, color, url_ciphertext, url_host) VALUES (gen_random_uuid(), $1, $2, $3, '#336699', '\\x'::bytea, 'calendars.example')`,
-        [peer.ws, owner, `${peer.name} cal ${n}`])) > 0;
+      const cals = inSeedOrder((await q<{ id: string; name: string }>(`SELECT id::text, name FROM external_calendars WHERE workspace_id = $1`, [peer.ws])).rows, (c) => c.name);
+      const name = `${peer.name} cal ${n}`;
+      if (cals.length && rng.chance(0.6)) {
+        const c = rng.pick(cals), enabled = rng.chance(0.5);
+        return one(`calendar "${c.name}" → "${name}" ${enabled}`, `UPDATE external_calendars SET name = $2, enabled = $3 WHERE id = $1`, [c.id, name, enabled]);
+      }
+      return one(`calendar "${name}" made`, `INSERT INTO external_calendars (id, workspace_id, actor_id, name, color, url_ciphertext, url_host) VALUES (gen_random_uuid(), $1, $2, $3, '#336699', '\\x'::bytea, 'calendars.example')`,
+        [peer.ws, owner, name]);
     }
     case "moduleSettings": {
-      const tag = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND deleted_at IS NULL ORDER BY id LIMIT 1`, [peer.ws])).rows[0];
-      if (!tag) return false;
-      return (await one(`INSERT INTO actor_module_settings (actor_id, tag_id, settings) VALUES ($1, $2, $3::jsonb) ON CONFLICT (actor_id, tag_id) DO UPDATE SET settings = EXCLUDED.settings`,
-        [owner, tag.id, JSON.stringify({ size: rng.int(5), by: peer.name })])) > 0;
+      const tag = inSeedOrder((await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND deleted_at IS NULL`, [peer.ws])).rows, (t) => t.title)[0];
+      if (!tag) return null;
+      const size = rng.int(5);
+      return one(`moduleSettings "${tag.title}" ${size}`, `INSERT INTO actor_module_settings (actor_id, tag_id, settings) VALUES ($1, $2, $3::jsonb) ON CONFLICT (actor_id, tag_id) DO UPDATE SET settings = EXCLUDED.settings`,
+        [owner, tag.id, JSON.stringify({ size, by: peer.name })]);
     }
     case "config": {
-      const refs = (await q<{ id: string }>(`SELECT id::text FROM function_refs WHERE workspace_id = $1 ORDER BY id`, [peer.ws])).rows;
-      if (!refs.length) return false;
-      return (await one(`UPDATE function_refs SET config = config || jsonb_build_object($2::text, $3::text) WHERE id = $1`, [rng.pick(refs).id, rng.pick(["limit", "sort", "group"]), `${peer.name}${n}`])) > 0;
+      // a reference is named by its function, its instance and what holds it (a tag or note by title, a space or a block by kind: their names carry no seed)
+      const refs = inSeedOrder((await q<{ id: string; name: string }>(
+        `SELECT r.id::text, r.function_id || '/' || r.instance || '/' || COALESCE(h.title, CASE WHEN r.holder_space_id IS NOT NULL THEN 'space' ELSE 'block' END) AS name
+           FROM function_refs r LEFT JOIN content_nodes h ON h.id = r.holder_node_id WHERE r.workspace_id = $1`, [peer.ws])).rows, (r) => r.name);
+      if (!refs.length) return null;
+      const [r, key] = [rng.pick(refs), rng.pick(["limit", "sort", "group"])];
+      return one(`config "${r.name}" ${key}`, `UPDATE function_refs SET config = config || jsonb_build_object($2::text, $3::text) WHERE id = $1`, [r.id, key, `${peer.name}${n}`]);
     }
     case "moduleSwitch": {
       const id = rng.pick(["rss", "website", "calendar", "canvas"]);
-      return (await one(`UPDATE workspaces SET modules_off = CASE WHEN modules_off ? $2 THEN modules_off - $2 ELSE modules_off || to_jsonb($2::text) END WHERE id = $1`, [peer.ws, id])) > 0;
+      return one(`moduleSwitch ${id}`, `UPDATE workspaces SET modules_off = CASE WHEN modules_off ? $2 THEN modules_off - $2 ELSE modules_off || to_jsonb($2::text) END WHERE id = $1`, [peer.ws, id]);
     }
   }
 }
@@ -306,22 +387,72 @@ export async function exchange(from: Peer, to: Peer, options: { pageBytes?: numb
   return take(to, await bundleFor(from, to, options));
 }
 
+/** Quiet within this many rounds, or a settling fails: a merge that does not settle is a finding of its own. Fewer than that is checked too (`allowedRounds`). */
+export const SETTLE_ROUNDS = 6;
+
+/** How many rounds a group may take to settle: a write crosses one pair a round, so it reaches every node within the group's widest gap (the longest of the shortest
+ *  paths between two of its nodes, over the pairs that exchanged), and one more round stores nothing. Two nodes: 2. A holder's re-send (`resent`: a node took a note
+ *  made again over a delete it had not seen, and sent what hangs on it again, README of spine/stampedMerge 「筆記以同一個 id 重建時」) is a write made while taking a
+ *  bundle: it leaves the latest within the first wave and crosses the group in a second one, and makes no node send anything (only a creation that is not a re-send
+ *  does), so a group with one takes at most twice the widest gap, and one more round. More than that is still a merge answering its own merge. */
+export function allowedRounds(peers: Peer[], pairs: readonly (readonly [Peer, Peer])[], resent = false): number {
+  let widest = 0;
+  for (const start of peers) {
+    const dist = new Map<Peer, number>([[start, 0]]);
+    for (const queue = [start]; queue.length;) {
+      const x = queue.shift()!;
+      for (const [from, to] of pairs) if (from === x && !dist.has(to)) { dist.set(to, dist.get(x)! + 1); queue.push(to); }
+    }
+    widest = Math.max(widest, ...dist.values());
+  }
+  return (resent ? 2 * widest : widest) + 1;
+}
+
+type TakeReport = Awaited<ReturnType<typeof take>>;
+
 /**
- * `to` takes `from`'s bundle (`exchange`). When taking it made `to` send rows again (the report's `resent`: a note `to` held alive was made again over a delete it
- * had not seen, README of stampedMerge 「筆記以同一個 id 重建時」), those re-sends are new writes of `to` that no other node holds yet: each node of `next` (by
- * default `from`) takes them from `to` in one more bundle. Every node of `next` must take bundles from `to` already (it admitted `to`, or joined from it): the caller
- * admits beforehand, so what a node trusts never depends on whether a seed made a re-send. A re-send never makes another (only a creation that is no re-send does), so
- * that bundle must make none and be refused nowhere, or this throws. A test that compares `to` with one of them, or counts from here what a later bundle of `to`
- * changes on one of them, needs that. Returns the report of `from`'s bundle.
+ * The one place that decides how far a group exchanges before it is compared: over `pairs`, in their order, round after round until a round stores nothing (that
+ * round counted). A re-send (the report's `resent`: a note a node held alive was made again over a delete it had not seen, README of stampedMerge 「筆記以同一個
+ * id 重建時」) is a write made while taking a bundle, so it reaches the node it came from only in a later round; a fixed number of rounds misses one written in
+ * the last. More than `maxRounds` rounds still storing throws; more than `allowedRounds` gives these pairs throws too, unless `judgeRounds` is false (the ending
+ * of the bundle tests judges that itself, against its exception list). `send` is the exchange of one pair (default `exchange`). Returns the rounds and whether a
+ * take wrote a re-send.
+ *
+ *   await settleOver([a, b, c], [[b, a], [c, a], [a, b], [a, c]]); // a star around A
+ */
+export async function settleOver(peers: readonly Peer[], pairs: readonly (readonly [Peer, Peer])[],
+  options: { maxRounds?: number; judgeRounds?: boolean; send?: (x: Peer, y: Peer) => Promise<TakeReport> } = {}): Promise<{ rounds: number; resent: boolean }> {
+  const { maxRounds = SETTLE_ROUNDS, judgeRounds = true, send = exchange } = options;
+  let rounds = 0, resent = false;
+  for (let stored = 1; stored > 0; rounds++) {
+    if (rounds >= maxRounds) throw new Error(`still storing after ${maxRounds} rounds`);
+    stored = 0;
+    for (const [x, y] of pairs) { const report = await send(x, y); stored += report.stored; if (report.resent) resent = true; }
+  }
+  const allowed = allowedRounds([...peers], pairs, resent);
+  if (judgeRounds && rounds > allowed) throw new Error(`${rounds} exchange rounds to settle, more than the ${allowed} these ${peers.length} nodes need (one pair a round, a re-send twice that, then a round that stores nothing)`);
+  return { rounds, resent };
+}
+
+/**
+ * `to` takes `from`'s bundle (`exchange`); when that made `to` send rows again, `to` settles with each node of `next` (by default `from`): `settleOver`. Every
+ * node of `next` must take bundles from `to` already (it admitted `to`, or joined from it): the caller admits beforehand, so what a node trusts never depends on
+ * whether a seed made a re-send. A re-send never makes another (only a creation that is no re-send does), so those bundles must make none and be refused nowhere,
+ * or this throws. A test that compares `to` with one of them, or counts from here what a later bundle of `to` changes on one of them, needs that. Returns the
+ * report of `from`'s bundle.
  *
  *   const fromSource = await exchangePassingResends(a, c);   // a re-send C writes reaches A
  *   await exchangePassingResends(a, b, [a, c]);              // a re-send B writes reaches A and C
  */
 export async function exchangePassingResends(from: Peer, to: Peer, next: readonly Peer[] = [from]) {
   const report = await exchange(from, to);
-  if (report.resent) for (const n of next) {
-    const passed = await exchange(to, n);
-    if (passed.resent || passed.rejected.length) throw new Error(`${n.name} taking ${to.name}'s re-send: ${passed.resent} rows sent again, ${passed.rejected.length} refused (a re-send makes none and is refused nowhere)`);
+  if (report.resent) {
+    const passing = async (x: Peer, y: Peer) => {
+      const passed = await exchange(x, y);
+      if (passed.resent || passed.rejected.length) throw new Error(`${y.name} taking ${x.name}'s re-send: ${passed.resent} rows sent again, ${passed.rejected.length} refused (a re-send makes none and is refused nowhere)`);
+      return passed;
+    };
+    await settleOver([to, ...next], next.map((n) => [to, n] as const), { send: passing });
   }
   return report;
 }

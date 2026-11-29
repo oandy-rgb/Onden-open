@@ -20,6 +20,7 @@ import type { ActorCtx } from "../../types.js";
 import { persistActor } from "../helpers/persistActor.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
+import { inSeedOrder } from "../helpers/distSim/rng.js";
 
 let workspaceId = "";
 let admin: ActorCtx = { id: "task-line-prop-admin", name: "Tasks", role: "admin", type: "human" };
@@ -89,7 +90,8 @@ describe.skipIf(!isTestDatabase())("task line: delete then undo", () => {
       const created = await send("/nodes", "POST", { title: `屬性 ${randomUUID().slice(0, 6)}`, markdown: text });
       expect(created.status).toBe(201);
       const noteId = ((await created.json()) as { id: string }).id;
-      const taskIds = (await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes WHERE parent_id = $1 AND deleted_at IS NULL`, [noteId])).rows;
+      // in the order of their titles (任務<line>, made by render): the server made the ids (helpers/distSim/rng.ts inSeedOrder)
+      const taskIds = inSeedOrder((await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes WHERE parent_id = $1 AND deleted_at IS NULL`, [noteId])).rows, (t) => t.title);
       expect(taskIds.length).toBe(titles.length);
       // Every task line, one after the other: the whole note must be as it was after each round.
       for (const t of taskIds) {

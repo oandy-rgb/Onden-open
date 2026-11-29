@@ -54,7 +54,7 @@ describe.skipIf(!isTestDb)("personal writes keep stamps in step with data (rando
       const calendars: string[] = [], mutes: string[] = [];
       const gone: Array<{ table: string; id: string }> = [];
       const [seq0, bypass0, events0] = [await seqNow(), await countWritesWithoutStamp(ws), await eventsNow()];
-      for (const op of sequence) {
+      for (const [step, op] of sequence.entries()) {
         switch (op.kind) {
           case "addCalendar": {
             const id = randomUUID();
@@ -66,7 +66,7 @@ describe.skipIf(!isTestDb)("personal writes keep stamps in step with data (rando
             const id = calendars[op.pick % Math.max(calendars.length, 1)];
             if (!id) { await muteKeyword(ada, ws, `idle-${seq0}`).then((m) => { if (!mutes.includes(m)) mutes.push(m); }); break; }
             if (op.kind === "removeCalendar") { await removeCalendar(ws, ada, id); calendars.splice(calendars.indexOf(id), 1); gone.push({ table: "external_calendars", id }); }
-            else await changeCalendar(ws, ada, id, op.kind === "renameCalendar" ? { name: `n${Math.random()}` } : { enabled: Math.random() < 0.5 });
+            else await changeCalendar(ws, ada, id, op.kind === "renameCalendar" ? { name: `n${step}` } : { enabled: op.pick % 2 === 0 }); // from the seed, so a seed replays
             break;
           }
           case "mute": {

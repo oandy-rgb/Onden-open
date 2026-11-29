@@ -278,6 +278,12 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   已知問題以 `it.fails("KNOWN: …")` 留在檔尾，隨機測試預設繞開；`SIM_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
 - **重現**：失敗時 fast-check 印出種子與縮小後的反例；`PROPS_SEED=<種子> PROPS_RUNS=<次數> npm -w packages/<套件> exec vitest -- run <測試檔>`。
   預設種子固定（20261023），所以平常的 `npm test` 是確定的；夜間跑換新種子。
+- **種子要能重播**：用種子的產生器，一個種子只能寫出一串東西。從資料庫讀回來再挑對象時，挑選要依種子自己決定的順序：
+  `packages/backend/src/test/helpers/distSim/rng.ts` 的 `inSeedOrder`（依這一輪自己取的名字排，例如筆記或標籤的標題、指標的前綴、訂閱的標題，
+  或產生器用 rng 做出的 id；逐字元比較，所以 Postgres 與 PGlite 一樣；同名的兩列直接報錯），或測試自己依建立順序記的清單。
+  不依伺服器或 `randomUUID` 給的 id 排（`ORDER BY id`），也不用沒有 `ORDER BY` 的查詢、`Math.random`、真的時鐘。否則紅的種子重播不出來，也釘不成固定案例。
+  守門：`packages/backend/src/test/seedReplay.integration.test.ts`（同一個種子在兩組新資料庫上各跑一次 `stampedBundleWorld` 的 `writeFor`，
+  以名字寫出的寫入序列與結果必須相同；改回依 id 挑就紅）。
 - **找到反例怎麼處理**：小錯同一個 PR 修掉，並把種子與最小反例寫成同檔案的 `describe("regressions …")` 固定案例；會改變行為的，用 `it.fails("FINDING …")`
   寫下最小反例，另在 PR 列出讓擁有者決定。目前行為尚待決定的（全形／半形、零寬字元、排序語系）寫成「current behaviour」案例，改行為時它會變紅。
 - **截斷使用者文字一律走 `@onden/markdown` 的 `graphemes.ts`**（`cutToUnits`、`cutToGraphemes`、`cutToCodePoints`、`cutToBytes`、`ellipsize`）。

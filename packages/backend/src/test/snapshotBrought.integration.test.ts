@@ -28,6 +28,7 @@ import { admitSyncNode, applyChangeBundle } from "../spine/stampedImport.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 import type { StampedPage } from "../spine/snapshotSql.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
+import { inSeedOrder } from "./helpers/distSim/rng.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { buildSourceWorld, capture, fillFrom, openNode, outOfScopeIds, type Capture, type SourceWorld } from "./helpers/stampedWorld.js";
@@ -354,7 +355,8 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     // B writes an attribute, so A holds a write of B's under a label other than content_nodes whatever the seed drew (seed 896523: B's random writes were all of notes,
     // and the cut below had nothing past it to refuse)
     await onNode(b.node, async () => {
-      const note = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND space_id = $2 AND deleted_at IS NULL AND node_type = 'content' ORDER BY id LIMIT 1`, [b.ws, b.space])).rows[0]!.id;
+      // the first by title, not by id (the ids are random: helpers/distSim/rng.ts inSeedOrder)
+      const note = inSeedOrder((await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND space_id = $2 AND deleted_at IS NULL AND node_type = 'content'`, [b.ws, b.space])).rows, (n) => n.title)[0]!.id;
       await b.call("PUT", `/api/nodes/${note}/attributes/p4_probe`, { value: "from B" });
     });
     await exchange(b, a);

@@ -82,6 +82,10 @@ export async function exportAs(actor: ActorCtx): Promise<Response> {
   return snapshotApp(actor).request("/api/snapshot", { headers: { [FRESH_PROOF_HEADER]: ticket } });
 }
 
+/** The name of the world's tag: fixed (one world per database), since a seeded pick among tags orders them by name (helpers/distSim/rng.ts inSeedOrder); a test
+ *  that looks the tag up uses this. */
+export const WORLD_TAG = "world-tag";
+
 /** Everyday data on `node`: nested notes, tags and their use, attributes, links, board positions and sections, two spaces with a
  *  member, a deleted note, a purged note, and rows of the tables that have no stamp trigger yet. Runs on the node. */
 export function buildSourceWorld(node: RealNode | null): Promise<SourceWorld> {
@@ -99,7 +103,7 @@ export function buildSourceWorld(node: RealNode | null): Promise<SourceWorld> {
     const grandchild = await note("Grandchild", { parent_id: child, space_id: spaceB });
     await call("PATCH", `/api/nodes/${child}`, { title: "Child (renamed)" });
     await call("PATCH", `/api/nodes/${child}`, { markdown: `[[Root]] and a second line\n\n- [ ] one` });
-    const tag = (await call("POST", "/api/tags", { name: `tag-${randomUUID().slice(0, 6)}` })).id as string;
+    const tag = (await call("POST", "/api/tags", { name: WORLD_TAG })).id as string;
     await call("PATCH", `/api/nodes/${tag}`, { tag_schema: { priority: { type: "number" }, owner: { type: "text" } } });
     await call("PUT", `/api/nodes/${root}/tags/${tag}`);
     await call("PUT", `/api/nodes/${child}/attributes/priority`, { value: 3, value_type: "number" });

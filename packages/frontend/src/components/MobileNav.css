@@ -109,7 +109,7 @@
     background: var(--ac-surface);
   }
   .mobile-more-header .ui-sheet-header__title {
-    font-family: var(--font-display);
+    font-family: var(--ac-font-display);
     font-size: var(--ac-fs-lg);
     font-weight: 400;
   }

@@ -246,8 +246,12 @@ describe("look kinds: spacing, type, border, opacity, motion, control height, wi
   it("every rule of the shared detector is a rule of the guard, has a baseline slot, and a catalog entry that says what to use", () => {
     for (const rule of SHARED_LOOK_CSS_RULES) expect(CSS_RULES as readonly string[]).toContain(rule);
     const rules = [...SHARED_LOOK_CSS_RULES, ...TSX_LOOK_RULES].map((r) => `fe-${r}`);
+    const baseline = readBaseline();
     for (const rule of rules) {
-      expect(RATCHET_RULES.has(rule), `${rule} in RATCHET_RULES`).toBe(true);
+      // A kind still being cleared counts per file (RATCHET_RULES); one cleared to 0 leaves the set and is strict
+      // (docs/agents/appearance-rules.md §三): out of the set only with an empty baseline.
+      const cleared = Object.keys(baseline[rule] ?? {}).length === 0;
+      expect(RATCHET_RULES.has(rule) || cleared, `${rule} in RATCHET_RULES, or cleared to an empty baseline`).toBe(true);
       const result = compareToBaseline(rule, { "x.css": 1 }, { what: "x" }, { [rule]: {} });
       expect(result.errors[0], rule).toContain("請用：");
     }

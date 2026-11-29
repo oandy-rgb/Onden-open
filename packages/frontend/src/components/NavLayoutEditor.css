@@ -99,7 +99,7 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
   color: var(--ac-ink);
   box-shadow: var(--ac-shadow-modal);
 }
-.nav-swap-title { margin: 0 0 6px; font-family: var(--font-display); font-size: var(--ac-fs-lg); font-weight: 500; }
+.nav-swap-title { margin: 0 0 6px; font-family: var(--ac-font-display); font-size: var(--ac-fs-lg); font-weight: 500; }
 .nav-swap-hint { margin: 0 0 12px; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .nav-swap-options { display: grid; gap: 2px; margin: 0 0 12px; padding: 0; list-style: none; }
 .nav-swap-option {

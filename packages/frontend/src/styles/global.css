@@ -118,7 +118,7 @@ button:disabled {
   background: var(--ac-bg);
   color: var(--ac-muted);
   font-size: var(--ac-fs-ui-touch);
-  font-family: system-ui, sans-serif;
+  font-family: var(--ac-font-ui);
 }
 
 #app-initial-loading svg {
@@ -1061,7 +1061,7 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   text-align: center;
   font-size: var(--ac-fs-caption);
   opacity: 0.7;
-  font-family: ui-monospace, monospace;
+  font-family: var(--ac-font-mono);
 }
 
 /* History diff */
@@ -2043,7 +2043,7 @@ pre {
 .conflict-item-node:hover { color: var(--ac-accent); text-decoration: underline; }
 .conflict-item-node:disabled { color: var(--ac-muted); cursor: default; }
 .conflict-item-key {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--ac-font-mono);
   font-size: var(--ac-fs-xs);
   color: var(--ac-warning);
   background: color-mix(in srgb, var(--ac-warning) 15%, transparent);
@@ -2057,7 +2057,7 @@ pre {
   align-items: center;
   gap: 6px;
   font-size: var(--ac-fs-xs);
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--ac-font-mono);
   padding: 2px 0;
 }
 .conflict-item-prev { color: var(--ac-muted); }
@@ -2112,7 +2112,7 @@ pre {
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--ac-font-mono);
   font-size: var(--ac-fs-xs);
   color: var(--ac-ink);
 }

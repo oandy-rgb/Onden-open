@@ -20,6 +20,8 @@
 
 唯讀 iCal 外部行事曆。
 
+2026-11-29 加一個（尚未實作）：筆記上設的每週固定時段，顯示在週課表上，見[週課表存成筆記屬性](weekly-timetable-note-attribute.md)。
+
 ## 相關檔案與狀態備註
 
 - 時間軸只放計畫的部分已實作（changes/2026-10-31-timeline-plans-only.md）。

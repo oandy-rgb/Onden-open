@@ -25,6 +25,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise. One world for the file (the walk is one beforeAll).
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import { APP_CSP_REPORT_PATH } from "@onden/markdown/contract";
 import { q } from "../db.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { freshWorkspace } from "./helpers/roundTripWorld.js";
@@ -328,7 +329,8 @@ describe.skipIf(!isTestDatabase())("a temporary session's writes carry its id no
     o = await buildSweepObjects(D, "S");
     // every route's own fresh objects (the sweep's positive pass does the same), all made BEFORE the session is opened, so a space one of
     // them makes is among the ones the session is given
-    const writes = mountedRoutes(app, (m) => ["POST", "PUT", "PATCH", "DELETE"].includes(m)).filter((r) => !r.path.startsWith("/api/auth"));
+    // not the CSP report route: it takes browsers' reports from anyone and writes no row, only a log line (cspReport.test.ts)
+    const writes = mountedRoutes(app, (m) => ["POST", "PUT", "PATCH", "DELETE"].includes(m)).filter((r) => !r.path.startsWith("/api/auth") && r.path !== APP_CSP_REPORT_PATH);
     const planned: Array<{ route: string; method: string; path: string; content: NonNullable<typeof WRITE_CONTENT[string]>; own: SweepObjects }> = [];
     for (const r of writes) {
       const content = WRITE_CONTENT[keyOf(r)];

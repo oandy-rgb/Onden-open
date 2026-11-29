@@ -5,6 +5,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { LOOPBACK } from "./ports.mjs";
 
 const MIME = {
@@ -15,11 +16,27 @@ const MIME = {
   ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml", ".map": "application/json",
 };
 
+/** @typedef {{ headersFor(pathname: string, contentType: string): Record<string, string> }} AppCsp */
+
 /**
- * @param {{ webRoot: string, webPort: number, backendPort: number }} options
+ * App 頁面的內容安全政策（@onden/markdown 的 appCsp.ts，建置成 dist/appCsp.js），從打包進來的後端那份 @onden/markdown 讀：
+ * 跟伺服器版 nginx 送的是同一段文字，不在這裡另寫一份。
+ * 例：(await loadAppCsp(serverRoot)).headersFor("/", "text/html; charset=utf-8")
+ *   → { "content-security-policy-report-only": "default-src 'self'; …" }；其他路徑或檔案類型 → {}
+ * @param {string} serverRoot 打包進來的後端（stage/server，或 repo 根目錄：兩者都有 node_modules/@onden/markdown）
+ * @returns {Promise<AppCsp>}
+ */
+export async function loadAppCsp(serverRoot) {
+  const policy = await import(pathToFileURL(join(serverRoot, "node_modules/@onden/markdown/dist/appCsp.js")).href);
+  const { name, value } = policy.appCspHeader();
+  return { headersFor: (pathname, contentType) => (policy.appCspApplies(pathname, contentType) ? { [name.toLowerCase()]: value } : {}) };
+}
+
+/**
+ * @param {{ webRoot: string, webPort: number, backendPort: number, csp: AppCsp }} options
  * @returns {Promise<import("node:http").Server>}
  */
-export function startWebServer({ webRoot, webPort, backendPort }) {
+export function startWebServer({ webRoot, webPort, backendPort, csp }) {
   // DNS rebinding：別的網站把自己的網域指向 127.0.0.1 後，瀏覽器會帶那個網域當 Host。只接受自己的名稱。
   const allowedHosts = new Set([`${LOOPBACK}:${webPort}`, `localhost:${webPort}`]);
 
@@ -33,7 +50,7 @@ export function startWebServer({ webRoot, webPort, backendPort }) {
       proxy(req, res, backendPort);
       return;
     }
-    serveStatic(webRoot, url.pathname, req.method ?? "GET", res).catch(() => {
+    serveStatic(webRoot, url.pathname, req.method ?? "GET", res, csp).catch(() => {
       if (!res.headersSent) res.writeHead(500).end();
       else res.destroy();
     });
@@ -61,8 +78,8 @@ function proxy(req, res, backendPort) {
   req.pipe(upstream);
 }
 
-/** @param {string} webRoot @param {string} pathname @param {string} method @param {import("node:http").ServerResponse} res */
-async function serveStatic(webRoot, pathname, method, res) {
+/** @param {string} webRoot @param {string} pathname @param {string} method @param {import("node:http").ServerResponse} res @param {AppCsp} csp */
+async function serveStatic(webRoot, pathname, method, res, csp) {
   if (method !== "GET" && method !== "HEAD") {
     res.writeHead(405).end();
     return;
@@ -96,12 +113,14 @@ async function serveStatic(webRoot, pathname, method, res) {
     info = await stat(target);
   }
   const hashed = pathname.startsWith("/_astro/");
+  const contentType = MIME[/** @type {keyof typeof MIME} */ (extname(target).toLowerCase())] ?? "application/octet-stream";
   res.writeHead(200, {
-    "content-type": MIME[/** @type {keyof typeof MIME} */ (extname(target).toLowerCase())] ?? "application/octet-stream",
+    "content-type": contentType,
     "content-length": info.size,
     "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
+    ...csp.headersFor(pathname, contentType),
   });
   if (method === "HEAD") {
     res.end();

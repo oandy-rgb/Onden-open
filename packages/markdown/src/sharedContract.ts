@@ -264,6 +264,9 @@ export const EVENT_POSITION_HEADER = "X-Onden-Event-Position";
 // lib/data/serverTruth.ts) reads them, so they stay out of its boot JS.
 export { READ_HEAD_HEADER, READ_SERVER_HEADER } from "./readHeaders.js";
 
+// The app page's Content-Security-Policy lives in its own import-free module: the desktop app and Node scripts load that file alone.
+export { APP_CSP_MODE, APP_CSP_REPORT_PATH, appCspApplies, appCspHeader, type AppCspMode } from "./appCsp.js";
+
 /** Names the browser or install a write came from: one UUID per device, made once and never synced between devices
  *  or changed by signing in as someone else. The server records it on the write's event (`domain_events.device_id`)
  *  and never sends it back. A missing or malformed value is "no device" (MCP and API tokens have none); never a refusal. */

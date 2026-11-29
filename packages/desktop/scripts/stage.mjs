@@ -34,6 +34,8 @@ if (!noBuild) {
 const need = [
   "packages/backend/dist/server.js", "packages/frontend/dist/client/index.html",
   ...RUNTIME_PACKAGES.map((pkg) => `packages/${pkg}/dist/index.js`),
+  // 網頁伺服器從打包的 @onden/markdown 讀 App 頁面的內容安全政策（src/webServer.mjs loadAppCsp）。
+  "packages/markdown/dist/appCsp.js",
 ];
 for (const file of need) {
   if (!existsSync(join(root, file))) throw new Error(`${file} 還沒建好；先跑 npm run desktop:build（或不加 --no-build）`);

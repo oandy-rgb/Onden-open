@@ -4,12 +4,14 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
 import { dataLayout, ensureDataDirs, loadOrCreateSecrets, readSettings, writeSettings } from "../src/dataLayout.mjs";
 import { backendEnv } from "../src/backendProcess.mjs";
 import { freePort } from "../src/ports.mjs";
-import { startWebServer } from "../src/webServer.mjs";
+import { loadAppCsp, startWebServer } from "../src/webServer.mjs";
 
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const dirs = [];
 // one level down: a layout keeps <userData>.node-record.json NEXT TO the folder (dataLayout.mjs), inside this temporary one
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), "onden-desktop-test-")); dirs.push(d); const u = join(d, "u"); mkdirSync(u); return u; };
@@ -97,7 +99,8 @@ describe("靜態檔與後端代理", () => {
   it("起得來", async () => {
     await new Promise((r) => backend.listen(0, "127.0.0.1", r));
     port = await freePort();
-    web = await startWebServer({ webRoot: root, webPort: port, backendPort: backend.address().port });
+    // 跟打包後一樣從 node_modules/@onden/markdown/dist 讀政策（repo 根目錄也有這個資料夾；要先建好 markdown）。
+    web = await startWebServer({ webRoot: root, webPort: port, backendPort: backend.address().port, csp: await loadAppCsp(repoRoot) });
   });
   after(() => { web?.close(); backend.close(); });
   it("提供靜態檔、正確的 MIME、雜湊檔長快取", async () => {
@@ -123,6 +126,20 @@ describe("靜態檔與後端代理", () => {
     assert.equal(seen?.url, "/api/nodes?x=1");
     assert.equal(seen?.headers["x-real-ip"], "127.0.0.1");
     assert.equal((await get("/health")).status, 200);
+  });
+  it("App 頁面帶內容安全政策（@onden/markdown appCsp.ts 的同一段文字），其他檔案與 API 不帶", async () => {
+    const { appCspHeader } = await import(new URL("../../markdown/dist/appCsp.js", import.meta.url).href);
+    const { name, value } = appCspHeader();
+    for (const path of ["/", "/index.html", "/n/some-note"]) {
+      const page = await get(path);
+      assert.equal(page.headers[name.toLowerCase()], value, path);
+    }
+    for (const directive of ["default-src 'self'", "connect-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "report-uri /api/csp-report"]) {
+      assert.ok(value.split("; ").includes(directive), directive);
+    }
+    assert.ok(!/script-src[^;]*'unsafe-(inline|eval)'/.test(value));
+    assert.equal((await get("/_astro/a.js")).headers[name.toLowerCase()], undefined);
+    assert.equal((await get("/api/nodes")).headers[name.toLowerCase()], undefined);
   });
   it("Host 不是自己的名稱就拒絕（DNS rebinding）", async () => {
     assert.equal((await get("/", { host: "evil.example:80" })).status, 403);

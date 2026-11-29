@@ -1,6 +1,6 @@
 import { clientProtocolGate, serverProtocolHeader } from "./clientGate.js";
 import { DEVICE_ID_HEADER, isUuid, SERVER_PROTOCOL_HEADER } from "@onden/markdown";
-import { EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
+import { APP_CSP_REPORT_PATH, EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { buildHeader } from "./buildHeader.js";
@@ -43,6 +43,7 @@ import pointerRouter from "./routes/pointers.js";
 import queryRouter from "./routes/query.js";
 import { mountModules } from "./modules/index.js";
 import pushRouter from "./routes/push.js";
+import cspReportRouter from "./routes/cspReport.js";
 import type { ActorCtx, ActorType } from "./types.js";
 import { eventActorType } from "./types.js";
 import { resolveBearerActor, parseBearer } from "./services/agentTokens.js";
@@ -215,6 +216,10 @@ app.use("*", async (c, next) => {
 // declaration order); it's an anonymous-OK read (the guard allowlists /api/auth/*).
 app.get("/api/auth/providers", (c) => c.json({ providers: configuredSocialProviders }));
 app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+
+// Browsers post the app page's Content-Security-Policy reports here on their own, from the sign-in page as well:
+// before the guard below, so no session is needed (routes/cspReport.ts).
+app.route(APP_CSP_REPORT_PATH, cspReportRouter);
 
 // ── Actor resolution + auth guard ────────────────────────────────────────
 // Resolve the current actor, then require one for EVERY request — reads

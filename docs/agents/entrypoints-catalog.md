@@ -512,7 +512,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（123）
+## 共用邏輯（124）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1526,6 +1526,16 @@ export async function publishWithAnswer(publish: () => Promise<{ url: string }>)
 }`
 - 取代：每個畫面自己寫一句「處理中」、或按下後什麼都不顯示
 - 為什麼：一則提示先說「進行中」，完成時原地變成結果（含時間、檔名、動作鈕），失敗時變成原因；在對話框開著時也看得到。失敗已由寫入層回報時用 dismiss，不重複通知。
+
+### 要讓某個地方送出 App 頁面（HTML）時帶上內容安全政策，或改政策允許的來源
+
+- 入口：`markdown/src/appCsp.ts`（`appCspHeader`、`appCspApplies`、`APP_CSP_MODE`、`APP_INLINE_SCRIPT_HASHES`）　項目 `app-csp`
+- 寫法：`import { appCspApplies, appCspHeader } from "@onden/markdown/contract";
+const headers: Record<string, string> = {};
+const { name, value } = appCspHeader();
+if (appCspApplies("/", "text/html")) headers[name] = value;`
+- 取代：在 nginx、桌面版或測試伺服器各寫一份政策文字
+- 為什麼：伺服器（nginx.conf，後端測試逐字比對）、桌面版、e2e 轉發都送同一段政策；改成擋下只改 APP_CSP_MODE。原因與擋下前要看什麼：docs/decisions/app-content-security-policy.md。
 
 ## 功能模組接口（26）
 

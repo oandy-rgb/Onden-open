@@ -158,4 +158,4 @@ span.sb-tagtree-toggle { display: inline-flex; align-items: center; justify-cont
 }
 .sb-tagtree-hidden-line:hover { opacity: 1; color: var(--ac-ink); }
 .sb-tagtree-name:focus-visible, .sb-tagtree-toggle:focus-visible, .sb-tagtree-section-toggle:focus-visible,
-.sb-tagtree-hidden-line:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: -2px; }
+.sb-tagtree-hidden-line:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }

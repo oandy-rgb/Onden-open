@@ -238,8 +238,8 @@ button:disabled {
   background: var(--ac-accent-hover);
 }
 .membership-gate-card button:focus-visible {
-  outline: 2px solid var(--ac-accent);
-  outline-offset: 3px;
+  outline: var(--ac-focus-outline);
+  outline-offset: var(--ac-focus-offset);
 }
 .membership-gate-card button:disabled {
   opacity: 0.6;
@@ -1109,8 +1109,8 @@ button.md-checkbox--interactive:hover {
   border-color: var(--ac-accent);
 }
 button.md-checkbox--interactive:focus-visible {
-  outline: 2px solid var(--ac-accent);
-  outline-offset: 2px;
+  outline: var(--ac-focus-outline);
+  outline-offset: var(--ac-focus-offset);
 }
 /* GFM table */
 
@@ -1332,32 +1332,6 @@ button.wikilink-token {
   background: var(--ac-bg);
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md);
-}
-
-.segmented-control {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: var(--ac-raised);
-  border: 1px solid var(--ac-line);
-  border-radius: var(--ac-radius-md);
-}
-
-.segmented-control button {
-  border: 0;
-  border-radius: var(--ac-radius-md);
-  background: transparent;
-  color: var(--ac-muted);
-  padding: 4px 10px;
-  font-size: var(--ac-fs-small);
-  white-space: nowrap;
-}
-
-.segmented-control button.active {
-  background: var(--ac-surface);
-  color: var(--ac-accent-hover);
-  outline: 1px solid var(--ac-line);
-  outline-offset: -1px;
 }
 
 input,
@@ -2156,7 +2130,7 @@ pre {
 .login-connection-title { margin: 0; font-size: var(--ac-fs-lg); font-weight: 600; line-height: 1.5; color: var(--ac-ink); text-wrap: balance; }
 .login-connection-note { margin: 0; font-size: var(--ac-fs-small); line-height: 1.7; color: var(--ac-muted); }
 .login-connection .login-submit { min-height: 44px; }
-.login-submit:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: 3px; }
+.login-submit:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .login-form { display: flex; flex-direction: column; gap: 10px; }
 .login-field { display: flex; flex-direction: column; gap: 4px; }
 .login-label { font-size: var(--ac-fs-xs); font-weight: 500; color: var(--ac-muted); }

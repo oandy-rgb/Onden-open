@@ -66,7 +66,7 @@
 | 最大寬度 `max-width` | 320、400、560、640、720 | `fe-css-max-width`：**84 條／52 檔**（所有 `max-width`，分不出是不是文字欄，見 §五） | 53 種 |
 | 透明度 `opacity` | 0、0.5、0.7（1 是預設） | `fe-css-opacity`：**150 條／56 檔** | 15 種（0.25–0.96） |
 | 動畫時間 `transition-ms` | 120、200（0 即無動畫）；一種緩動 | `fe-css-duration`：**66 條／33 檔**；緩動 `fe-css-easing`：**29 條／19 檔** | 21 種時間；緩動 `--onden-motion-ease` 只有少數用 |
-| 焦點框 `focus-ring` | `--ac-focus-outline`：2px 實線，外距 2（會被裁切的列用內距 -2） | `fe-css-focus-ring`：**44 條／8 檔**（outline 的字面值，以及 `:focus` 規則裡不是焦點 token 的 box-shadow） | 44 處寫死的 outline／outline-offset |
+| 焦點框 `focus-ring` | `--ac-focus-outline`：2px 實線，外距 2（會被裁切的列用內距 -2） | `fe-css-focus-ring`：**8 條／4 檔**（2026-11-29 第十批從 44 降下來；剩下的是選取與滑過的框，以及提示訊息上跟著文字顏色的焦點框，因為提示的底色會變）（outline 的字面值，以及 `:focus` 規則裡不是焦點 token 的 box-shadow） | 8 處寫死的 outline／outline-offset（選取、滑過的框，提示訊息的焦點框） |
 | 斷點 `breakpoint` | 600、900、1280 | `fe-css-media-width`（只擋**寬度**條件） | 3 個；`height`、`orientation` 等沒人管 |
 | 固定位置 `position-fixed` | 只准 `components/ui` | `fe-css-position-fixed` | — |
 

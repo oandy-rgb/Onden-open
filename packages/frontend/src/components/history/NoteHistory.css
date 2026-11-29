@@ -96,7 +96,7 @@
 .nh-slider { display: grid; }
 .nh-track { position: relative; height: 44px; padding: 0 22px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; border-radius: var(--ac-radius-md); outline: none; }
 .nh-track[aria-disabled="true"] { cursor: default; opacity: 0.6; }
-.nh-track:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: 2px; }
+.nh-track:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .nh-rail { position: relative; height: 100%; }
 .nh-rail-line, .nh-rail-fill { position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: var(--ac-radius-full); }
 .nh-rail-line { right: 0; background: var(--ac-line); }
@@ -151,7 +151,7 @@
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: inherit; cursor: pointer;
 }
 .nh-open:hover:not(:disabled) { background: var(--ac-overlay-hover); }
-.nh-open:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: 2px; }
+.nh-open:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 @media (pointer: fine) { .nh-open { min-height: 36px; } }
 
 .nh-ink { padding: 8px 8px 12px; border-top: 1px solid var(--ac-line); }

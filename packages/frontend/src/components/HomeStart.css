@@ -61,7 +61,7 @@
 .home-start-streak-unit {
   font-weight: 400;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--onden-tracking-wide);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
 }
@@ -102,7 +102,7 @@
   font-family: var(--onden-font-mono, monospace);
   font-size: var(--ac-fs-xs);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: var(--onden-tracking-wide);
   color: var(--ac-muted);
   margin-bottom: 4px;
 }

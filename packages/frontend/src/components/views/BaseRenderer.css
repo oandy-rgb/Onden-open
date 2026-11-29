@@ -40,7 +40,7 @@
   font-weight: 600;
   color: var(--ac-muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: var(--onden-tracking-wide);
   background: var(--ac-surface);
 }
 
@@ -105,7 +105,7 @@
 
 .bases-card-meta-pair em {
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--onden-tracking-wide);
   font-style: normal;
   margin-right: 4px;
 }

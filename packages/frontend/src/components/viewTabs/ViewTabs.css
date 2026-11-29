@@ -97,7 +97,7 @@
 }
 .view-pane-title {
   margin: 0 0 12px; overflow-wrap: anywhere; color: var(--ac-ink);
-  font-family: var(--onden-font-display, serif); font-weight: 500; font-size: var(--ac-fs-title); letter-spacing: -0.015em;
+  font-family: var(--onden-font-display, serif); font-weight: 500; font-size: var(--ac-fs-title); letter-spacing: var(--onden-tracking-tight);
 }
 /* A pane that fills the note area (the 「手寫」 tab): the note column is a flex column under the tab strip, so the section
    takes what is left and the pane inside takes the section — no guessed subtraction from the viewport. */

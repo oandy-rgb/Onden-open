@@ -252,7 +252,7 @@ button:disabled {
 .app-boot-logo {
   font-size: var(--ac-fs-h3);
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: var(--onden-tracking-tight);
   color: var(--ac-ink);
   opacity: 0.8;
 }
@@ -321,7 +321,7 @@ button:disabled {
 .settings-content { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 24px; }
 .settings-section { display: flex; flex-direction: column; gap: 12px; }
 .settings-setting { display: contents; } /* SettingRow's named wrapper (no box) */
-.settings-section-title { font-size: var(--ac-fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--ac-muted); margin: 0; }
+.settings-section-title { font-size: var(--ac-fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); color: var(--ac-muted); margin: 0; }
 .settings-row { display: flex; align-items: center; gap: 10px; }
 .settings-row--actions { flex-wrap: wrap; }
 .settings-row--input { gap: 8px; }
@@ -1994,16 +1994,17 @@ pre {
 /* ── Pending versions (inbox) ── */
 .pending-section { margin-top: 8px; border-top: 1px solid var(--ac-line); padding-top: 6px; }
 .pending-section-label {
-  font-size: var(--ac-fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  font-size: var(--ac-fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: var(--onden-tracking-wide);
   color: var(--ac-muted); padding: 4px 10px;
   display: flex; align-items: center; gap: 6px;
 }
 .pending-section-selected {
   margin-left: auto;
   font-weight: 600;
-  letter-spacing: 0.02em;
   color: var(--ac-accent);
+  /* Inside the all-caps label: undo its case and its wide tracking. */
   text-transform: none;
+  letter-spacing: var(--onden-tracking-normal);
 }
 
 /* Sticky bulk action bar */
@@ -2125,7 +2126,7 @@ pre {
 .login-loading { display: flex; align-items: center; justify-content: center; height: 100dvh; color: var(--ac-muted); font-size: var(--ac-fs-small); }
 .login-gate { display: flex; align-items: center; justify-content: center; min-height: 100dvh; min-height: 100dvh; padding: 24px 16px; background: var(--ac-bg); }
 .login-card { width: 320px; max-width: 100%; display: flex; flex-direction: column; gap: 16px; padding: 32px; background: var(--ac-surface); border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); }
-.login-logo { font-size: var(--ac-fs-h3); font-weight: 700; color: var(--ac-ink); text-align: center; letter-spacing: -0.02em; }
+.login-logo { font-size: var(--ac-fs-h3); font-weight: 700; color: var(--ac-ink); text-align: center; letter-spacing: var(--onden-tracking-tight); }
 .login-connection { width: 380px; padding: clamp(24px, 5vw, 32px); }
 .login-connection-title { margin: 0; font-size: var(--ac-fs-lg); font-weight: 600; line-height: 1.5; color: var(--ac-ink); text-wrap: balance; }
 .login-connection-note { margin: 0; font-size: var(--ac-fs-small); line-height: 1.7; color: var(--ac-muted); }
@@ -2149,7 +2150,7 @@ pre {
 .login-social-btn { display: flex; align-items: center; justify-content: center; padding: 9px 12px; background: var(--ac-overlay-hover); color: var(--ac-ink); border: 1px solid transparent; border-radius: var(--ac-radius-md); font-size: var(--ac-fs-small); font-weight: 500; cursor: pointer; transition: background 0.15s; }
 .login-social-btn:hover:not(:disabled) { background: var(--ac-overlay-selected); }
 .login-social-btn:disabled { opacity: 0.6; cursor: default; }
-.login-divider { display: flex; align-items: center; gap: 10px; color: var(--ac-muted); font-size: var(--ac-fs-xs); text-transform: uppercase; letter-spacing: 0.04em; }
+.login-divider { display: flex; align-items: center; gap: 10px; color: var(--ac-muted); font-size: var(--ac-fs-xs); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); }
 .login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--ac-line); }
 
 /* ── Free-form attribute panel (NodeAttributesPanel) ─────────────────────
@@ -2340,7 +2341,7 @@ pre {
 .spaces-create input { flex: 1; min-width: 10rem; }
 .note-readonly-badge { font-size: var(--ac-fs-xs); color: var(--ac-muted); border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); padding: 0 6px; }
 /* Sidebar: a space's heading above its top-level notes (spaces on). */
-.sb-space-heading { position: relative; font-size: var(--ac-fs-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ac-muted); padding: 8px 8px 2px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sb-space-heading { position: relative; font-size: var(--ac-fs-xs); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); color: var(--ac-muted); padding: 8px 8px 2px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .sb-space-members { display: inline-flex; align-items: center; gap: 3px; border: 0; background: none; padding: 2px 4px; border-radius: var(--ac-radius-sm); font: inherit; font-size: var(--ac-fs-xs); text-transform: none; letter-spacing: 0; color: var(--ac-accent); cursor: pointer; white-space: nowrap; }
 .sb-space-members:hover { text-decoration: underline; }
 /* A narrow rail (English 「Members and permissions」 at 1280px) must not widen the list: the label and the

@@ -66,7 +66,7 @@
   font-weight: 700;
   text-transform: uppercase;
   font-size: var(--ac-fs-xs);
-  letter-spacing: 0.04em;
+  letter-spacing: var(--onden-tracking-wide);
 }
 
 /* Bulk decisions over the filtered set — approve breezes, reject arms first */

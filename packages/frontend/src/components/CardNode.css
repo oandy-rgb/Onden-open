@@ -148,7 +148,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  letter-spacing: 0.01em;
   border: none;
   background: transparent;
   outline: none;
@@ -301,7 +300,7 @@
   overflow: hidden;
 }
 .card-node-ai-badge {
-  font-size: var(--ac-fs-xs); font-weight: 700; letter-spacing: 0.04em;
+  font-size: var(--ac-fs-xs); font-weight: 700; letter-spacing: var(--onden-tracking-wide);
   padding: 0 5px; border-radius: var(--ac-radius-sm); line-height: 16px;
   background: color-mix(in srgb, var(--ac-info) 18%, transparent); color: var(--ac-info);
   flex-shrink: 0;

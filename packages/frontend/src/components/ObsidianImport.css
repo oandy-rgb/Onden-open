@@ -401,7 +401,7 @@
   font-family: var(--onden-font-display);
   font-size: var(--ac-fs-title);
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--onden-tracking-tight);
   line-height: 1.15;
   color: var(--ac-ink);
   padding: 2px 0;

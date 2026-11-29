@@ -41,15 +41,8 @@
 .settings-shortcut-kbd.is-recording { border-color: var(--ac-accent); color: var(--ac-accent); }
 .settings-shortcut-row .ui-error { flex-basis: 100%; }
 
-/* Danger zone */
-.settings-danger-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.settings-danger-item {
-  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--ac-radius-md);
-  border: 1px solid color-mix(in srgb, var(--ac-danger) 35%, var(--ac-line));
-}
+/* The warning icon on a system-status group. */
 .settings-danger-icon { flex: 0 0 auto; margin-top: 3px; color: var(--ac-danger); }
-.settings-danger-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.settings-danger-text strong { font-size: var(--ac-fs-small); color: var(--ac-ink); }
 
 /* Phone (useIsMobile, ≤900px): full screen, two levels — the category list,
    then one category. Only the phone markup carries these classes. */
@@ -129,7 +122,6 @@
 .settings-modal--phone .settings-hint { overflow-wrap: anywhere; }
 
 @media (max-width: 600px) {
-  .settings-danger-item { flex-wrap: wrap; }
   .settings-input { min-height: 44px; }
   .settings-modal .ui-btn { min-height: 44px; white-space: normal; }
   .settings-row { flex-wrap: wrap; }
@@ -207,7 +199,7 @@
 .settings-system-list, .settings-system-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .settings-system-group {
   display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--ac-radius-md);
-  border: 1px solid color-mix(in srgb, var(--ac-danger) 35%, var(--ac-line));
+  border: 1px solid transparent; background: var(--ac-danger-soft);
 }
 .settings-system-group-head { display: flex; align-items: center; gap: 8px; }
 .settings-system-kind { font-size: var(--ac-fs-small); color: var(--ac-ink); }
@@ -224,7 +216,8 @@
 .settings-system-chev { transition: transform 0.15s; }
 .settings-system-chev.open { transform: rotate(180deg); }
 .settings-system-rows { gap: 6px; margin-top: 6px; }
-.settings-system-row { display: flex; align-items: flex-start; gap: 8px; padding-top: 6px; border-top: 1px solid var(--ac-line); }
+/* On the group's red fill the plain line all but disappears: the separator is a darker red instead. */
+.settings-system-row { display: flex; align-items: flex-start; gap: 8px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--ac-danger) 25%, transparent); }
 .settings-system-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .settings-system-ok { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
 

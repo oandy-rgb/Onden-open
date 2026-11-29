@@ -8,7 +8,7 @@
 //   a missing text  PROBED on the real code: a row item that does not carry the text of a unit whose write wins (the receiver would write NULL).
 // Seeds are fresh every run and printed (STAMPED_PLANT_SEED replays). SAFETY: databases made from the migrated template; nothing shared is touched.
 import { randomInt, randomUUID } from "node:crypto";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const plant = vi.hoisted(() => ({ freshRoad: false }));
 vi.mock("../spine/stampedMerge/dbUnits.js", async (original) => {
@@ -20,7 +20,7 @@ vi.mock("../spine/stampedMerge/dbUnits.js", async (original) => {
 import { NODE_TITLE_MAX } from "../utils.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, expectSame, exchange, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, expectSame, exchange, exchangePassingResends, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import type { ChangeBundle } from "../spine/snapshotSql.js";
 import { q } from "../db.js";
 
@@ -29,7 +29,9 @@ const BASE = Number(process.env.STAMPED_PLANT_SEED ?? randomInt(1, 2 ** 30));
 console.info(`[stampedBundlePlanted] first seed ${BASE} (STAMPED_PLANT_SEED=${BASE} replays this run)`);
 
 const open: RealNode[] = [];
-afterEach(async () => { plant.freshRoad = false; for (const n of open.splice(0)) await n.close().catch(() => undefined); });
+// no test starts planted, whatever the one before it left
+beforeEach(() => { plant.freshRoad = false; });
+afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 afterAll(() => console.info(`[stampedBundlePlanted] first seed ${BASE}`));
 
 /** A holds the world and some shared notes; B joins by snapshot and A admits it (stampedBundle.integration.test.ts `cluster`, two nodes). */
@@ -53,11 +55,10 @@ async function writeAndExchange(seed: number): Promise<string | null> {
   try {
     for (let round = 0; round < 2; round++) {
       await writeFor(a, rng, 25); await writeFor(b, rng, 25);
-      const ab = await exchange(a, b), ba = await exchange(b, a);
-      if (ab.rejected.length || ba.rejected.length) return `round ${round}: a write was rejected`;
       // a node that took a note made again over a delete it had not seen sends what it holds on it again (README 「筆記以同一個 id 重建時」): when A did so while
       // taking B's bundle, its re-send goes to B in one more leg
-      if (ba.resent) await exchange(a, b);
+      const ab = await exchange(a, b), ba = await exchangePassingResends(b, a);
+      if (ab.rejected.length || ba.rejected.length) return `round ${round}: a write was rejected`;
       await expectSame(a, b, `round ${round}`);
     }
     return null;
@@ -110,7 +111,12 @@ describe.skipIf(!isTestDb)("the receive side catches a planted bug", () => {
   // writeAndExchange draws from ROW_TURNS, which is global, so what it writes depends on the tests before it, and an it.fails of it passed on ANY failure (review of
   // PR #1940, round 2, point 1).
   it("PLANTED fresh road (PR #1853 round 7, item 1): the write-back skips clearing the heads this node already holds; an exchange fails or the nodes differ", async () => {
+    // The plant is part of the nodes this test exchanges between, so it stays planted until the ending (helpers/stampedEnding.ts) has exchanged between them too:
+    // the ending's onTestFinished is registered later (at the test's first call into the engine, the join in `pair`), so it runs before this one. Whichever way a
+    // seed catches the plant, the ending then meets it as well: an exchange refused whole (23505: a head held already is written again; nothing is written, so on
+    // the real code the ending would deliver it cleanly and find nothing), or a node already left different (bundle_stamp_clash, or `expectSame`).
     plant.freshRoad = true;
+    onTestFinished(() => { plant.freshRoad = false; });
     const what = await writeAndExchange(BASE + 1);
     console.info(`[stampedBundlePlanted] fresh road caught after 1 seed: ${what}`);
     expect(what, "the planted fresh road went unnoticed").not.toBeNull();

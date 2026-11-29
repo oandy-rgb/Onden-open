@@ -306,6 +306,26 @@ export async function exchange(from: Peer, to: Peer, options: { pageBytes?: numb
   return take(to, await bundleFor(from, to, options));
 }
 
+/**
+ * `to` takes `from`'s bundle (`exchange`). When taking it made `to` send rows again (the report's `resent`: a note `to` held alive was made again over a delete it
+ * had not seen, README of stampedMerge 「筆記以同一個 id 重建時」), those re-sends are new writes of `to` that no other node holds yet: each node of `next` (by
+ * default `from`) takes them from `to` in one more bundle. Every node of `next` must take bundles from `to` already (it admitted `to`, or joined from it): the caller
+ * admits beforehand, so what a node trusts never depends on whether a seed made a re-send. A re-send never makes another (only a creation that is no re-send does), so
+ * that bundle must make none and be refused nowhere, or this throws. A test that compares `to` with one of them, or counts from here what a later bundle of `to`
+ * changes on one of them, needs that. Returns the report of `from`'s bundle.
+ *
+ *   const fromSource = await exchangePassingResends(a, c);   // a re-send C writes reaches A
+ *   await exchangePassingResends(a, b, [a, c]);              // a re-send B writes reaches A and C
+ */
+export async function exchangePassingResends(from: Peer, to: Peer, next: readonly Peer[] = [from]) {
+  const report = await exchange(from, to);
+  if (report.resent) for (const n of next) {
+    const passed = await exchange(to, n);
+    if (passed.resent || passed.rejected.length) throw new Error(`${n.name} taking ${to.name}'s re-send: ${passed.resent} rows sent again, ${passed.rejected.length} refused (a re-send makes none and is refused nowhere)`);
+  }
+  return report;
+}
+
 export const nodeIdOf = (p: Peer): Promise<string> => onNode(p.node, () => localNodeId());
 export const admit = (centre: Peer, other: Peer): Promise<void> => nodeIdOf(other).then((id) => onNode(centre.node, () => admitSyncNode(centre.ws, id)));
 

@@ -62,8 +62,9 @@ type JoinRow = { workspace_id: string; source_node: string; cut_seq: string; sou
  *  names (its source or sender, its former ids, the origins it holds): `sync_origins.vouched_by` also holds the words 'snapshot', 'admitted' and
  *  'self-restore', and a node named like one of them would make a row mean something else (applyChangeBundle: who may send; snapshotSourceNode: an id of
  *  this very node). Genesis is not a node id; it is dropped or allowed by name where it may appear. LOWER CASE only, as the database writes them (review round 1, B4:
- *  every comparison of ids is of text, so `A…` and `a…` would be two nodes, and a capitalised form of this node's id would pass as another origin). */
-const isNodeId = (id: unknown): id is string => typeof id === "string" && isUuid(id) && id === id.toLowerCase();
+ *  every comparison of ids is of text, so `A…` and `a…` would be two nodes, and a capitalised form of this node's id would pass as another origin).
+ *  The one test, for snapshots, bundles and a device's pairing request (services/peerAdmission.ts). */
+export const isNodeId = (id: unknown): id is string => typeof id === "string" && isUuid(id) && id === id.toLowerCase();
 
 /** How many former ids a snapshot may name. A server takes one more id each time it is restored from a backup (scripts/restore.sh), so the list is
  *  as long as the number of restores in its life; 32 restores is far past any server this is for, and the bound keeps a file from naming millions.

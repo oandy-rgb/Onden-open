@@ -120,6 +120,7 @@ function fillPath(path: string, g: Group, w: World): string {
       case "decision": return "approve";
       case "action": return "retry";
       case "functionId": return "skills";
+      case "requestId": return ZERO_UUID; // a device's request to be added: none has this id
       default:
         throw new Error(
           `writePermissionMatrix: no substitution for :${name} in ${path} — a new parameterized write route appeared; extend fillPath() deliberately`,
@@ -297,6 +298,11 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/tags/resolve-path": json(() => ({ path: `wpm/${STAMP}` })),
   "POST /api/workspace/owner-transfer": json((_g, w) => ({ to_actor_id: w.bystander, confirm_name: "wpm" })),
   "PUT /api/agent-sessions/runners/:actor_id": json(() => ({ handle: "wpm" })),
+  // the own-node transport (switched on below): what a device and the owner send
+  "POST /api/peer/pair/request": json(() => ({ node: randomUUID(), kind: "desktop", name: `wpm device ${STAMP}`, secretHash: "a".repeat(64) })),
+  "POST /api/peer/pair/collect": json(() => ({ requestId: ZERO_UUID, secret: "s".repeat(43) })),
+  "POST /api/peer/pair/:requestId/confirm": json(() => ({ code: "000000" })),
+  "POST /api/peer/joined": json(() => ({ cut: 0 })),
   "PUT /api/me/prefs/:key": json(() => ({ value: "x" })),
   "PUT /api/nodes/:id/attributes/:key": json(() => ({ value: "wpm", value_type: "text" })),
   "PUT /api/nodes/:id/position": json(() => ({ x: 1, y: 1 })),
@@ -319,6 +325,15 @@ const ALLOW: Record<string, Allow> = {
   "POST /api/auth/*": {
     reason: "better-auth's own public endpoints (sign-in / sign-up); the handler is mocked here",
     skip: ["anonymous", "viewer", "editor", "token"],
+  },
+  "POST /api/peer/pair/request": {
+    reason: "public while the own-node transport is on (app.ts PEER_PUBLIC_PATHS): a device that holds nothing yet asks to be added; it writes one request that runs out in 10 minutes and touches no note, space or member. A person may ask too (a token or a temporary session may not)",
+    skip: ["anonymous"],
+    may2xx: [...MEMBERS],
+  },
+  "POST /api/peer/pair/collect": {
+    reason: "public while the own-node transport is on (app.ts PEER_PUBLIC_PATHS): the device that holds a request's secret takes its credential; without that secret every caller is told the request is unknown (404)",
+    skip: ["anonymous"],
   },
   "POST /api/invites/claim": {
     reason: "a signed-in person claims their own invite; a member who already belongs gets 409",
@@ -567,6 +582,9 @@ describe.skipIf(!isTestDatabase())("write permission matrix (real app, DB)", () 
       [ws, `wpm-agent-${STAMP}`]);
     bearer = (await createToken(agent.rows[0]!.id, { name: "wpm-empty-scope", access: "write" })).plaintext;
 
+    // the own-node transport's routes answer (404 while it is off)
+    process.env.ONDEN_PEER_TRANSPORT = "1";
+
     // the full-text route fetches the article's page: answer it locally
     __setPageFetchForTests(async () => `<html><body><article><p>wpm fetched ${STAMP}</p></article></body></html>`);
 
@@ -575,6 +593,7 @@ describe.skipIf(!isTestDatabase())("write permission matrix (real app, DB)", () 
 
   afterAll(() => {
     __setPageFetchForTests(null);
+    delete process.env.ONDEN_PEER_TRANSPORT;
   });
 
   // ── helpers ──────────────────────────────────────────────────────────────
@@ -658,6 +677,12 @@ describe.skipIf(!isTestDatabase())("write permission matrix (real app, DB)", () 
     expect(stale, "BODY_FILL entries for routes that are no longer mounted").toEqual([]);
     const staleAllow = Object.keys(ALLOW).filter((k) => !routes.some((r) => key(r) === k));
     expect(staleAllow, "ALLOW entries for routes that are no longer mounted").toEqual([]);
+  });
+
+  // the other side of peerPairing.integration.test.ts, whose backend starts as a desktop's and has them
+  it("a server is a centre: the desktop's join screen (/api/peer/hub/*) is not mounted on it", () => {
+    expect(mountedRoutes(app, () => true).map((r) => `${r.method} ${r.path}`).filter((k) => k.includes("/api/peer/hub"))).toEqual([]);
+    expect(routes.some((r) => r.path === "/api/peer/pair/request"), "the centre's own peer routes are mounted").toBe(true);
   });
 
   it("(a) anonymous → 401 on every write route", async () => {

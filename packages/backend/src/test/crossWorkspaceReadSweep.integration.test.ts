@@ -146,6 +146,8 @@ type World = {
   restoredSpace: string; agent: string; invite: string; calendar: string; upload: string; job: string;
   /** the review tag (module on) both groups' notes carry, and the day A has a day note for */
   reviewTag: string; day: string; block: string;
+  /** a device's request to be added to A (waiting), and the device A admitted (transport batch 8) */
+  peerRequest: string;
   /** every needle A holds: canaries, slugs, media file, uuids of every object */
   allNeedles: string[];
   restrictedNeedles: string[];
@@ -368,6 +370,7 @@ function fillParam(path: string, name: string, g: Group, w: World): string {
     case "decision": return "approve";
     case "action": return "retry";
     case "functionId": return "skills";
+    case "requestId": return w.peerRequest;
     default:
       throw new Error(
         `crossWorkspaceReadSweep: no value for :${name} in ${path} — extend fillParam() so the sweep can aim this route at A's objects`,
@@ -610,31 +613,43 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     // a ticket of a fresh confirmation (services/freshProof.ts): the table is keyed by the person it was handed to
     await seedQ(`INSERT INTO fresh_proofs (ticket_hash, actor_id, purpose, expires_at) VALUES ($1, $2, 'snapshot_export', now() + interval '2 minutes')`, [canary("FreshProof"), A.owner.id]);
     await seedQ(`INSERT INTO fresh_proof_attempts (actor_id, failures) VALUES ($1, 1)`, [A.owner.id]);
+    // the own-node transport (switched on for this sweep, so its routes answer): a device that asks to be added to A, and one A admitted (its row holds
+    // the hash of a credential, never the credential)
+    process.env.ONDEN_PEER_TRANSPORT = "1";
+    const peerRequest = (await seedQ<{ id: string }>(
+      `INSERT INTO sync_peer_requests (workspace_id, node, kind, name, secret_hash, expires_at) VALUES ($1, gen_random_uuid()::text, 'desktop', $2, $3, now() + interval '1 hour') RETURNING id::text`,
+      [A.ws, canary("PeerAsking"), randomBytes(32).toString("hex")])).rows[0]!.id;
+    await seedQ(
+      `INSERT INTO sync_peers (workspace_id, peer_role, peer_node, own_node_at_pairing, name, kind, credential_hash) VALUES ($1, 'device', gen_random_uuid()::text, gen_random_uuid()::text, $2, 'desktop', $3)`,
+      [A.ws, canary("PeerDevice"), randomBytes(32).toString("hex")]);
     await mutatePersonal({ actor: A.owner, workspaceId: A.ws, apply: () => markSeen([article], A.owner.id, true) });
     await muteKeyword(A.owner, A.ws, canary("MutedWord"));
     await awaitAllDispatchers();
 
     const harvested = await harvestNeedles(A.ws);
     const canaries = [`SWEEPopen`, `SWEEPrestricted`, canary("Feed"), canary("feedurl"), canary("Article"), canary("Brand"), canary("Tagline"), canary("Member"), canary("Token"), canary("RestrictedSpace"),
-      ...["Agent", "ReviewTag", "DayNote", "Invitee", "PushEndpoint", "P256dh", "PushAuth", "Browser", "Calendar", "calurl", "CalEvent", "CalPlace", "CalDescription", "BackupNote", "BackupBody", "RestoredSpace", "Credential", "ApiKey", "LegacySummary", "LegacyReasoning", "BlockNote", "BlockPara", "ReviewNote", "RemovedMember", "MutedWord", "SnapshotTitle"].map(canary),
+      ...["Agent", "ReviewTag", "DayNote", "Invitee", "PushEndpoint", "P256dh", "PushAuth", "Browser", "Calendar", "calurl", "CalEvent", "CalPlace", "CalDescription", "BackupNote", "BackupBody", "RestoredSpace", "Credential", "ApiKey", "LegacySummary", "LegacyReasoning", "BlockNote", "BlockPara", "ReviewNote", "RemovedMember", "MutedWord", "SnapshotTitle", "PeerAsking", "PeerDevice"].map(canary),
       inviteEmail, invited.invite_url ?? ""].filter((n) => n.length >= 12);
     const attrKey = "sweepattr";
     const restrictedIds = [...await harvestRestricted(A.ws, restrictedSpace), ...await harvestRestricted(A.ws, restoredSpace)];
     W = {
-      A, B, C, open, restricted, restoredSpace, agent: agent.id, invite: invited.id, calendar: calendarId, upload, job: job.id, reviewTag, day, block, member: member.id, memberExternalId, memberToken, media: stored.filename, feed, article, space, restrictedSpace, attrKey,
+      A, B, C, open, restricted, restoredSpace, peerRequest, agent: agent.id, invite: invited.id, calendar: calendarId, upload, job: job.id, reviewTag, day, block, member: member.id, memberExternalId, memberToken, media: stored.filename, feed, article, space, restrictedSpace, attrKey,
       allNeedles: [...new Set([...canaries, ...harvested, stored.filename, temporary.sessionId, temporary.credential, temporaryActor])],
       // Tags are workspace-wide (not in a space), so their names are not secret from a member.
       restrictedNeedles: ["Title", "Body", "Para", "Item", "AttrValue", "Child", "ChildBody", "Task", "TaskBody", "Canvas", "NoteView",
         "Pointer", "MentionNote", "AgentPrompt", "AgentThought", "AgentMessage", "Proposed", "SuggestComment"]
         .map((what) => canary(`restricted${what}`))
         // What belongs to A's owner alone or to a space the member is not in: the owner's calendar and device, the invitation, the restored backup.
-        .concat(canary("RestrictedSpace"), canary("RestoredSpace"), canary("BackupNote"), canary("BackupBody"), canary("Calendar"), canary("CalEvent"), canary("PushEndpoint"), canary("PushAuth"), canary("Credential"), canary("ApiKey"), canary("RemovedMember"), canary("MutedWord"), inviteEmail, restrictedIds),
+        .concat(canary("PeerAsking"), canary("PeerDevice"), canary("RestrictedSpace"), canary("RestoredSpace"), canary("BackupNote"), canary("BackupBody"), canary("Calendar"), canary("CalEvent"), canary("PushEndpoint"), canary("PushAuth"), canary("Credential"), canary("ApiKey"), canary("RemovedMember"), canary("MutedWord"), inviteEmail, restrictedIds),
     };
     gets = mountedRoutes(app, (m) => m === "GET");
     writes = mountedRoutes(app, (m) => ["POST", "PUT", "PATCH", "DELETE"].includes(m));
   }, 120_000);
 
-  afterAll(async () => { workspaceSwitch.ws = ""; await renderer?.close(); });
+  afterAll(async () => {
+    workspaceSwitch.ws = ""; await renderer?.close();
+    delete process.env.ONDEN_PEER_TRANSPORT;
+  });
 
   it("the inventory is plausible and every parameter can be filled (completeness gate)", () => {
     expect(gets.length).toBeGreaterThanOrEqual(MIN_ROUTES);
@@ -693,6 +708,7 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     { kind: "publish snapshot", route: "/api/snapshots", needle: () => canary("SnapshotTitle") },
     { kind: "feed mute", route: "/api/rss/mutes", needle: () => canary("MutedWord") },
     { kind: "focus session", route: "/api/tasks/focus", needle: () => W.open.task },
+    { kind: "a device's request to be added", route: "/api/peer/pair/:requestId", needle: () => canary("PeerAsking") },
   ];
   it("every seeded kind is served by a GET route the sweep calls (A's owner reads it back)", async () => {
     const failures: string[] = [];

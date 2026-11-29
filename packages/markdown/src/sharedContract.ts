@@ -131,6 +131,9 @@ export const EXTERNAL_CALENDAR_NAME_MAX = 60;
 export const INK_PRESET_NAME_MAX = 24;
 /** An AI's name, and the name of one of its connections (a kept key's label, a connection code's name). */
 export const AI_NAME_MAX = 80;
+/** A device's name as the owner's phone shows it when it asks to be added, and as the device list keeps it (sync_peer_requests and sync_peers: the CHECK
+ *  of migrations 233 and 234 says the same, and peerPairing.integration.test.ts compares them). */
+export const DEVICE_NAME_MAX = 80;
 
 /** The fields a note row carries on its top level (everything else is an
  *  attribute). The saved-view filter, sort and column rules on the server

@@ -407,15 +407,15 @@
 ### 3.1 配對：共同的步驟
 
 1. 新裝置：「加入我的裝置」→ 輸入伺服器網址（使用者自己輸入的網址，可以顯示：AGENTS.md 的例外）。
-2. 新裝置產生一個 32 位元組的祕密 `S`，打 `POST /api/peer/pair/request`（不需登入）：帶它的節點編號、種類、名字、`S` 的雜湊。中心記一筆請求（10 分鐘到期、同時最多 3 筆、每來源限流），回 `requestId`。
+2. 新裝置產生一個 32 位元組的祕密 `S`，打 `POST /api/peer/pair/request`（不需登入）：帶它的節點編號、種類、名字、`S` 的雜湊。中心記一筆請求（10 分鐘到期、同時最多 3 筆、每個來源位址 10 分鐘最多 5 筆），回 `requestId`。來源位址是 nginx 寫進 `X-Real-IP` 的那個（`authClientIp.ts` `clientAddress`）；前面再隔一層 `tailscale serve` 時，nginx 看到的可能一律是 tailscale 代理的位址，那時「每個來源 5 筆」就是大家共用的 5 筆。
 3. 新裝置顯示 **QR**（內容：中心網址＋`requestId`；**不含 `S`**）與一組六位數（由 `requestId` 與 `S` 的雜湊導出，兩邊算得一樣）。
-4. 業主用**手機**（已登入伺服器的網頁）掃 QR → 手機打開伺服器的確認頁：「要把『辦公室的筆電（桌面版）』加入你的裝置嗎？」顯示同一組六位數。業主核對、輸入密碼（新鮮確認，用途 `admit_node`）、按「加入」。
-5. 中心：`admitSyncNode(工作區, 新裝置的節點編號)`（`stampedImport.ts:544`，唯一讓一台裝置成為寄件者的路），寫 `sync_peers` 一列，產生裝置憑證（只存雜湊，標 `unused`）與一次的加入額度。
+4. 業主用**手機**（已登入伺服器的網頁）掃 QR → 手機打開伺服器的確認頁：「要把『辦公室的筆電（桌面版）』加入你的裝置嗎？」。手機**拿不到**六位數：業主**輸入**裝置螢幕上的六位數、輸入密碼（新鮮確認，用途 `admit_node`）、按「加入」；中心比對。打錯一次記在那筆請求上，第三次打錯那筆請求作廢（業主 2026-11-28，見第 6.1 節）。
+5. 中心：`admitSyncNode(工作區, 新裝置的節點編號)`（`stampedImport.ts:544`，唯一讓一台裝置成為寄件者的路），寫 `sync_peers` 一列，產生裝置憑證（只存雜湊，標 `unused`）。比對、計次、作廢與接納都在同一個交易裡、鎖住那筆請求（同時送來的幾次打錯，一次一次比，最多比錯 3 次）。
 6. 新裝置每 2 秒問一次 `POST /api/peer/pair/collect`（帶 `requestId` 與 `S`），被確認後拿到憑證。**回應丟了可以再領**：只要憑證還是 `unused`，同一個 `S` 再領一次，中心換一把新的（舊的雜湊作廢）；第一次用過之後 `collect` 一律拒絕。
-7. 新裝置用憑證拉快照、加入（下一節），完成後 `POST /api/peer/joined`（帶切點），中心記 `joined_cut`、作廢加入額度。之後照第 2 節交換。
+7. 新裝置用憑證拉快照、加入（下一節；裝置報加入之前快照可以重拿），完成後 `POST /api/peer/joined`（帶切點），中心記 `joined_cut`，之後快照一律拒絕。同一個切點再報一次回成功、什麼都不改（裝置沒聽到第一次的回答）。之後照第 2 節交換。
 
 為什麼 QR 不放 `S`：拍到 QR 的人只拿到一個請求編號，沒有 `S` 就領不到憑證；而領憑證的那一台就是產生請求、顯示 QR 的那一台。六位數讓業主確認「手機上看到的請求就是螢幕上這台的」。
-配對重放：請求、確認、領取各只能成功一次，到期作廢；被移除的裝置由 `stampedImport.ts:628` 與 `revoked_at` 完全擋住（第 1 輪審查第 10 點也沒找到重放）。
+配對重放：請求、確認各只能成功一次，領取在憑證第一次使用前可以重領（每次換新，舊的作廢），到期或打錯三次作廢；被移除的裝置由 `stampedImport.ts:628` 與 `revoked_at` 完全擋住（第 1 輪審查第 10 點也沒找到重放）。
 
 ### 3.2 桌面版 ↔ 伺服器
 
@@ -502,13 +502,13 @@
 
 | 路由 | 誰能呼叫 | 能讀什麼 | 能寫什麼 |
 | --- | --- | --- | --- |
-| `POST /api/peer/pair/request` | 任何連得到中心的人（tailnet 上；`PUBLIC_PATHS`） | 什麼都不能讀 | 一筆 10 分鐘到期的請求；限流；同時最多 3 筆 |
-| `GET /api/peer/pair/:requestId` | 業主的登入 | 那筆請求的名字、種類、六位數 | — |
-| `POST /api/peer/pair/:requestId/confirm` | 業主的登入＋新鮮確認（`admit_node`） | — | `sync_peers` 一列、`sync_origins` 一列（`admitSyncNode`）、憑證雜湊、加入額度 |
-| 同上，「已加入」的確認（第 3.6 節路 甲） | 同上，而且中心自己的 `sync_join.source_node` 必須就是那台裝置 | — | 同上，但不發加入額度，`joined_from` ＝ 那台 |
-| `POST /api/peer/pair/collect` | 持有 `requestId` 與 `S` 的那一台（`PUBLIC_PATHS`） | 憑證明文；在憑證第一次使用前可重領（每次換新） | 換掉憑證雜湊 |
-| `GET /api/peer/snapshot` | `PeerCtx`＋未用的加入額度 | 整個工作區的快照（和 `GET /api/snapshot` 同一個串流） | 用掉加入額度 |
-| `POST /api/peer/joined` | `PeerCtx` | — | `joined_cut`、`joined_from` |
+| `POST /api/peer/pair/request` | 任何連得到中心的人（tailnet 上；開關開著時才公開：`app.ts` `PEER_PUBLIC_PATHS`）；權杖與臨時工作階段不行 | 什麼都不能讀 | 一筆 10 分鐘到期的請求；每個來源位址限流（第 3.1 節第 2 步）；同時最多 3 筆 |
+| `GET /api/peer/pair/:requestId` | 業主的登入 | 那筆請求的名字、種類、剩下的時間（**不含**六位數） | — |
+| `POST /api/peer/pair/:requestId/confirm` | 業主的登入＋業主輸入的六位數＋新鮮確認（`admit_node`） | — | `sync_peers` 一列、`sync_origins` 一列（`admitSyncNode`）、憑證雜湊；打錯時只有那筆請求的 `wrong_codes` |
+| 同上，「已加入」的確認（第 3.6 節路 甲；第 8 批沒做） | 同上，而且中心自己的 `sync_join.source_node` 必須就是那台裝置 | — | 同上，但 `joined_from` ＝ 那台 |
+| `POST /api/peer/pair/collect` | 持有 `requestId` 與 `S` 的那一台（同上，開關開著時才公開；權杖與臨時工作階段不行） | 憑證明文；在憑證第一次使用前可重領（每次換新） | 換掉憑證雜湊 |
+| `GET /api/peer/snapshot` | `PeerCtx`，裝置還沒報加入（可重拿），A6 與 A1 成立 | 整個工作區的快照（和 `GET /api/snapshot` 同一個串流） | 第一次拿時把憑證標成用過；拿到結尾時記下切點 `served_cut` |
+| `POST /api/peer/joined` | `PeerCtx`，切點必須等於 `served_cut` | — | `joined_cut`、`joined_from`（同一切點再報一次：什麼都不改） |
 | `GET /api/peer/have` | `PeerCtx` | 中心的編號、`have`、時鐘 | 輪替碼 |
 | `POST /api/peer/pull` | `PeerCtx`，通過第 4 節的假設檢查與輪替碼 | 整個工作區在 `have` 之上的修改（`readChangeBundle`，業主本人的範圍） | `sync_peers` 的狀態欄 |
 | `POST /api/peer/push` | `PeerCtx`，通過假設檢查與輪替碼，且**包的 `sender` 必須等於憑證那台的節點編號** | — | `applyChangeBundle` 能寫的一切 |
@@ -715,7 +715,7 @@
 | 5 | 8 張表跟著包走、`rss_staging` 宣告為衍生（N2、N6；`block_link_bindings` 第 8 節第 10 題已決定：先回答 5.3 第 4 題）＋逐標籤進度（N3）＋A6 的檢查與守門＋之後加標籤的「整份對齊」 | `dbUnits.ts` `UNIT_SOURCES`、各表的觸發器、`spine/stampedBundle.ts` `readHave`／`normalizeHave`、`spine/syncClasses.json` | 要（觸發器；`sync_labels`；`SYNC_DATA_SHAPE_VERSION` 升版） | 每張表的單位、合併、自然鍵、收件檢查各有測試；守門：快照帶的表＝包帶的表＋衍生清單；中心沒接好的表就拒絕加入（A6）；整份對齊：起始對起始相同不算衝突、不同留成衝突、多出來的列列出來；複習進度在兩台相同；AI 操作者的成員列到得了；裝置上建操作者被拒 | 同上 |
 | 6 | 分段收包（N7；第 5、6、21 項）：`sync_inbox` 收件匣、計畫（分段與 slug）、啟動時接著做、收尾 | `spine/stampedImport.ts`、`dbRows.ts`、啟動流程 | 要（`sync_inbox`，`node-local`） | 第 2.10 節的證明（任一段後殺掉收件那台、寄件那台不再回來，仍自己做完且逐位元相同；slug 跨段；收件匣不空時回 `peer_busy`）；第 5、6、21 項與收尾的數字在業主大小的資料上量 | 同上 |
 | 7 | 第 4、24、26、27 項（衝突的最小畫面、4.9 讀取、空間檢視重算、卡住的筆記） | `rules/trash.ts`、讀取、前端一個清單 | 可能 | 兩台情境＋手機鏡像看到正確結果；畫面桌面與手機尺寸 | 畫面只在有衝突時出現 |
-| 8 | `sync_peers`、`PeerCtx`、配對、加入（快照的門二選一）、`joined_cut`；桌面版先 | `routes/peer.ts`、`app.ts`、`services/peerAdmission.ts`、`services/stampedSnapshotStream.ts`、`services/freshProof.ts`、前端確認頁、桌面版加入畫面 | 要（`sync_peers`、`sync_peer_requests`） | 路由矩陣：每種憑證打每條路由，只有該准的准；`PeerCtx` 打一般 API 一律 401；配對、加入、中途斷線重來；QR 被拍到但沒有 `S` 領不到；`collect` 回應丟了可重領、用過後不行；六位數不同不能確認；請求 10 分鐘到期 | 開關 `ONDEN_PEER_TRANSPORT` 關；業主打開才出現「加入我的裝置」 |
+| 8 | **已做**（和上文不同的地方在第 6.1 節末）：`sync_peers`、`PeerCtx`、配對、加入（快照的門二選一）、`joined_cut`；桌面版先 | `routes/peer.ts`、`app.ts`、`services/peerAdmission.ts`、`services/stampedSnapshotStream.ts`、`services/freshProof.ts`、前端確認頁、桌面版加入畫面 | 要（`sync_peers`、`sync_peer_requests`） | 路由矩陣：每種憑證打每條路由，只有該准的准；`PeerCtx` 打一般 API 一律 401；配對、加入、中途斷線重來；QR 被拍到但沒有 `S` 領不到；`collect` 回應丟了可重領、用過後不行；六位數不同不能確認；請求 10 分鐘到期 | 開關 `ONDEN_PEER_TRANSPORT` 關；業主打開才出現「加入我的裝置」 |
 | 9 | 交換：`have`／`pull`／`push`、`services/peerExchange.ts`、A1–A6、`sender` 檢查、時鐘出口（N4）、分身偵測（N5：重發同一個碼、本機一次只跑一個交換）、值班節點（N8：`duty_node` 單位，非值班的節點不啟動那幾個工作）；只有手動「現在同步」 | `routes/peer.ts`、`services/peerExchange.ts`、`services/peerAdmission.ts`、`server.ts` 的工作啟動 | 要（`duty_node` 單位） | 全部故障注入；兩邊在分開時都寫；交換兩輪之後再交換一輪什麼都不變；`push` 的 `sender` 不符拒絕；每個假設不成立各一則、恢復後自動接著來；第 3.7 節與第 2.13 節的證明 | 開關關 |
 | 10 | 排程、退避、`before-quit` 推一次、狀態、「我的裝置」畫面、移除、重新加入（N9：整份留下、清空、換號、加入、列出不同的筆記）、中心還原後的狀態機（第 3.6 節：路 乙預設；路 甲帶警告、經快照檔、「已加入」的配對確認）、中心不見時把值班移到這台 | `backgroundJobs.ts` 的一個工作、`packages/desktop/src/main.mjs`、前端設定頁、`services/peerAdmission.ts` | 否 | 退避的時間表；移除之後那台的推被拒、資料庫不變；被移除的裝置重新加入用新編號；中心還原之後路 甲、路 乙各一則（三個行程）；路 甲的警告不確認就不能繼續；值班移動之後只有一台在跑 | 開關關 |
 | 11 | 瀏覽器版當節點（若第 8 節第 3 題答是） | 瀏覽器 worker、`CORS_ORIGIN` 設定說明 | 否 | 同第 9 批，裝置換成瀏覽器版；分頁中途關掉 | 開關關 |
@@ -723,6 +723,70 @@
 
 依賴（第 2 輪審查第 12 點、第 3 輪第 9 點）：4a 需要第 0 批（#1907，已合併；第 12 題已決定：(b)）；4b 需要 4a；4c 需要 4b（第 13 題已決定：甲）；第 7 批的鏡像證明需要 4b；第 6 批的進度存在它自己的 `sync_inbox`（原版放在第 8 批才建的 `sync_peers.partial`：改掉）；第 8 批（第一台加入）需要第 5 批（A6）。
 **資料形狀升兩次，不合成一次**：第 2 批改快照的第一行（多帶來源清單）並把 `have` 改成逐標籤，升一次；第 5 批多了 8 個標籤，包能帶的東西變了，舊版收不下（`bundle_scope`），再升一次。兩次的原因不同，而且第 2 批照寫可以先派（第 2 輪審查），不必等第 5 批。
+
+### 6.1 第 8 批留給第 9 批的介面（`PeerCtx`、`sync_peers`；第 8 批動工時先寫下，第 9 批照這個接）
+
+`PeerCtx`（`packages/backend/src/types.ts`）是中心解析一把裝置憑證得到的東西，**不是 `ActorCtx`**（沒有 `id`、`type`，任何要人的函式型別上就收不下它）：
+
+```ts
+type PeerCtx = {
+  readonly kind: "peer";
+  readonly peerId: string;      // 中心那一列 sync_peers.id
+  readonly peerNode: string;    // 那台裝置的節點編號（sync_peers.peer_node）；push 的 sender 必須等於它
+  readonly workspaceId: string; // 交換的工作區
+};
+// 路由裡：const peer = requirePeer(c.get("peer"), c.get("actor"));   // 什麼都沒帶 401；權杖、臨時工作階段、登入的人 403；c.get("actor") 對裝置的請求永遠是 null
+```
+
+`sync_peers`（migration 233，`node-local`，不跟著快照與包走）一張表兩種列，`peer_role` 說「這一列描述的是對方的什麼」：
+中心上每台裝置一列（`peer_role = 'device'`），裝置上只有一列（`peer_role = 'hub'`，它的中心；部分唯一索引保證最多一列）。
+
+| 欄 | 型別 | 中心的 `device` 列 | 裝置的 `hub` 列 |
+| --- | --- | --- | --- |
+| `id` | uuid | `PeerCtx.peerId` | — |
+| `workspace_id` | uuid，**沒有外鍵** | 這個工作區 | 中心的工作區（加入前裝置還是空殼，加入後兩邊相同；所以不掛外鍵） |
+| `peer_role` | `'device'` / `'hub'` | `device` | `hub` |
+| `peer_node`、`own_node_at_pairing` | text | 裝置的編號；配對時中心自己的編號 | 中心的編號；配對時裝置自己的編號 |
+| `name`、`kind` | text；`kind` ∈ `desktop`／`browser`／`server` | 業主看得到的名字與種類 | 同左 |
+| `hub_url` | text | null | 中心的網址（只准連它：`services/hubCall.ts`） |
+| `credential_hash`、`credential_used_at` | text 唯一；timestamptz | 憑證的 SHA-256；第一次用的時間（null＝還沒用，`collect` 才能重領） | null |
+| `credential` | text | null | 憑證明文（第 3.1 節寫桌面版放 `secrets.json`：改放這裡，理由見第 8 批的 PR） |
+| `served_cut` | bigint | 加入前最後一次給這台的快照切點；`joined` 報的切點必須等於它 | null |
+| `joined_cut`、`joined_from` | bigint；text（節點編號） | 加入的切點；快照的來源（中心自己） | 中心記下加入之後一起寫（切點；中心的編號）；兩者都有才算加入。在那之前，這台握有的切點是加入自己的紀錄（`sync_join`，`stampedSnapshotStream.ts` `joinedCut`）：匯入完成後停掉、或中心的回答丟了，重開之後只再報一次切點，不重拿快照 |
+| `turn`、`turn_pending` | text | 第 9 批（第 3.7 節）：`turn` 存帶回來的碼的雜湊，`turn_pending` 存碼本身（回應丟了時重發同一個碼；業主 2026-11-28 照第 9 批的做法定） | 第 9 批：手上的碼 |
+| `clone_suspected_at` | timestamptz | 第 9 批：看到一個兩者都不是的碼時寫上（兩份副本，或被倒回）；業主選「留這一台」時清空。有值時每一步都拒絕 | — |
+| `scope` | text，只能是 `all` | A1 | 同左 |
+| `last_success_at`、`last_attempt_at`、`last_refusal_code`、`last_refusal_at`、`last_peer_have`、`next_try_at`、`failures` | 第 2.3 節 | 第 9、10 批寫 | 同左 |
+| `revoked_at` | timestamptz | 有值就一律拒絕（解析憑證時就不認） | — |
+
+`sync_peer_requests`（migration 234，`node-local`，只在中心）：一筆配對請求（`id` 就是 QR 上的請求編號；`secret_hash` 是 `S` 的 SHA-256；10 分鐘到期；確認後 `peer_id` 指向它建的那一列 `sync_peers`）。第 9 批不需要讀它。
+
+第 9 批要用的入口：中心 `requirePeer`（`routes/peer.ts` 的路由一律先呼叫）與 `peerTransportOn()`（`services/peerAdmission.ts`；第 9 批的分支另寫了一份，兩批都進 main 時留一份）；
+裝置 `readHubLink()`（`services/peerJoin.ts`：這台的 `hub` 列，沒加入過是 null；第 8 批沒有外部呼叫者，所以還沒 export，第 9 批接上時加 `export`）與 `callHub(hubUrl, path, init)`（`services/hubCall.ts`：只打 `hub_url`、帶 `Bearer <credential>`、不跟轉址、`timeoutMs` 限制等回應的時間；沒有回應丟 `peer_unreachable`）。
+第 9 批的 `DeviceRecords`（中心的 `device` 列：`read`、同一列的鎖下讀改寫的 `change`、`note`）、`HubRecords`（裝置的 `hub` 列：`read`、提交之後才回傳的 `keepTurn`、`note`）、`HubTransport`（`callHub` 上的 have／pull／push）
+與 `routes/peer.ts` 的三條路由，等兩批都在 main 上再寫（每一個都只有十幾行）：第 8 批先寫會是沒有呼叫者的程式（`unused:check` 擋，基準只准減），而那三條路由要呼叫的 `answerHave`／`answerPull`／`takePush` 還不在 main 上。
+`turn`／`turn_pending`／`clone_suspected_at` 與退避欄位第 8 批建好但不寫；第 9 批若要多欄，另寫 migration，不改 233。
+
+#### 第 8 批：已做（PR「feat/peer-pairing-8」）
+
+照第 3.1、3.2、3.8 節與上表做；開關 `ONDEN_PEER_TRANSPORT` 預設關（關著時 `/api/peer/*` 一律 404／401，不解析裝置憑證，沒有公開路徑，畫面什麼都不出現）。和本文不同的地方：
+
+- **加入額度不是「用一次就沒」**：快照可以重拿，直到裝置報 `joined`（「中途斷線重來」要它）；每一次拿到結尾的快照記下切點（`served_cut`），`joined` 報的切點必須等於它，同一切點再報一次回成功、什麼都不改。第一次拿快照時憑證標成「用過了」，之後 `collect` 一律拒絕。
+- **裝置的切點從加入自己的紀錄讀**：`hub` 列的 `joined_cut` 與 `joined_from` 在中心記下之後才一起寫；在那之前切點從 `sync_join` 讀（`joinedCut`）。所以裝置匯入完成、還沒告訴中心就停掉，重開之後按一次「拿取筆記」只再報切點，不重拿快照（兩個行程的測試在那一刻停掉裝置再重開）。
+- **打錯數字在一個交易裡算**：鎖住那筆請求（`FOR UPDATE`，也在工作區的事件鎖下）比對、計次、第三次作廢、或接納，一起提交；打錯的那次先提交計次再回拒絕。同時送來很多個錯的數字，最多比錯 3 次，其餘直接回「已作廢」。
+- **請求結束的三種回答**：打錯三次作廢 `peer_request_voided`（409）、10 分鐘到了 `peer_request_expired`（410）、沒有這筆或已確認 `peer_request_unknown`（404）。業主的頁面和握有 `S` 的裝置看得到前兩種；沒有 `S` 的人一律只看到第三種。畫面上兩句不同的話。
+- **每個來源位址的限制**：來源位址是 nginx 寫進 `X-Real-IP` 的（`authClientIp.ts` `clientAddress`，和登入限流同一個標頭）；中心前面還有 `tailscale serve` 時它可能一律是同一個位址，那時「每個來源 5 筆」等於大家共用。便宜的檢查（輸入格式、是不是中心自己、名額）在拿事件鎖之前先做一次，鎖下再數一次名額。
+- **公開的兩步不給權杖與臨時工作階段**：開關開著時 `pair/request`、`pair/collect` 不用登入；帶了 AI 的權杖照樣只能打 `/api/mcp`（403 `token_scope`），臨時工作階段由「只給人」的規則拒絕（`requirePerson`）。
+- **A1 在讀快照的那個交易裡判斷**：拿快照前先查一次（不花憑證的第一次使用），讀快照的唯讀交易裡、讀第一列之前再查一次（`SnapshotGate.check`），判斷的就是交出去的那個狀態。
+- **憑證不放 `secrets.json`**：裝置的憑證放在它自己的 `hub` 列。資料庫本來就有全部筆記的明文，另一個檔案多擋不到什麼；交換讀的也是這一列。
+- **`S` 只在裝置的記憶體**：配對到一半重開 Onden 就重新開始（中心那筆請求 10 分鐘後自己失效）。
+- **六位數要業主親手輸入**（業主 2026-11-28；第 5.2 節的草圖是「比對」，改了）：數字由請求編號與 `S` 的雜湊導出，只有裝置的畫面顯示；手機的確認頁不拿到數字，只有說明與輸入框，中心比對業主輸入的值。打錯一次記在那筆請求上（`wrong_codes`，其他什麼都不變、確認票不花）；第三次打錯那筆請求立刻作廢（`peer_request_voided`），要在裝置上重新開始。
+- **A6** 寫成產品程式 `spine/carriedTables.ts` 的一個函式 `assertTablesCarried`（第 5 批的 PR #1992 把同一個檢查放在測試裡；兩者都進 main 時，後到的那一批刪掉重複的那份）。今天的 main 上它拒絕（列出還沒跟著包走的表），所以**真的加入今天做不到**，直到第 5 批。
+  兩個行程的測試要走完整個加入，只好在中心設 `ONDEN_TEST_PEER_TABLES_WAIVED=1`：只在 `NODE_ENV` 不是 `production` 時才認（正式映像檔與桌面版都是 `production`）。第 5 批之後 A6 成立，這個開關連同它的兩個使用處一起刪。
+- **A1 在加入時也查**（業主 2026-11-28）：工作區裡有業主讀不到的共用空間時，快照拒絕 `peer_assumption_scope`（和交換同一個代碼），回應帶 `spaces`（空間 id，給第 10 批的畫面列名字，不顯示 id）。別人的個人空間不在這裡查：那是 A2，交換時查。
+- **新資料庫不留沒用過的「受限」空間**（業主 2026-11-28）：從零遷移的資料庫（桌面版、瀏覽器版、沒有從 `db/schema.sql` 起的伺服器）都有一個 migration 094 做的「受限」空間；那時還沒有業主，所以它沒有成員、沒有內容、誰都讀不到，A1 因此擋住加入（「共用」空間本來就有業主）。migration 233 刪掉它，條件很嚴：094 做的（共用、不是預設、名字「受限」、沒有擁有者、沒有被刪過）、從沒被寫過（每個標記都是起始標記）、什麼都沒有（沒有成員、筆記、任何以欄位指向它的列或事件），而且它的編號不在任何 JSON 或文字值裡（標記的 meta 與 kept_value、筆記的 tag_schema／collection_views／presentation、屬性值、功能設定、AI 建議、發布快照、個人偏好與模組設定、事件的 payload 與 tx_meta）。有任何東西就不碰；檔頭有唯讀預覽查詢，並寫明測試查到哪裡（`space_id`／`*_space_id` 欄位對資料庫逐一比；JSON 與文字那份清單是手寫的，之後新加的這種欄位要自己加進去）。
+- **加入畫面只在桌面版**：後端啟動時看 `ONDEN_DESKTOP_DATA_DIR`（桌面版的外殼才設），有才掛 `/api/peer/hub/*`；伺服器是中心，根本沒有這幾條路由（`writePermissionMatrix` 斷言）。它們的權限矩陣在 `peerPairing.integration`（那個行程的後端以桌面版身分啟動），成功的路（配對、取消、領取、加入）在兩個行程的測試。
+- 手機上的確認是伺服器網頁的一個對話框：QR 的內容是 `<伺服器網址>/?pair=<請求編號>`，頁面在開機時讀一次、從網址列拿掉，登入之後問。
 
 每一批都在 PR 說明寫「實作提案：docs/architecture/proposals/own-node-transport-2026-11-22.md」，並把這份文件對應的段落改成「已做」。
 

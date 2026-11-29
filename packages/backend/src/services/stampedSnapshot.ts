@@ -52,6 +52,8 @@ type ReadStampedPagesOptions = {
   since: null;
   layer: "rows" | "history" | "blobs";
   pageBytes?: number;
+  /** Asked inside the read snapshot, as `actor` is there, before the first row is read: a refusal it throws is the read's, and nothing is read. */
+  before?: (actor: ActorCtx) => Promise<void>;
 };
 
 class SnapshotNotDone extends CodedStatusError {}
@@ -140,6 +142,7 @@ export async function readStampedPages(
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     await snapshotRows(`SELECT set_config('TimeZone', 'UTC', true)`);
     const node = await snapshotSourceNode(workspaceId);
+    await options.before?.(actor);
     const former = await formerIdsOf(workspaceId);
     const brought = broughtOf(await originRows(workspaceId));
     const cut = Number((await snapshotRows<{ next_seq: string }>(`SELECT next_seq FROM sync_clock WHERE workspace_id = $1`, [workspaceId])).rows[0]?.next_seq ?? 1) - 1;

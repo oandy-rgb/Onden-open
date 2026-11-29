@@ -1,0 +1,94 @@
+// The owner's answer to "add this computer to your devices?", on the server's own page: the phone scanned the QR code another computer shows
+// (lib/pairLink.ts kept its request id). This asks the server what the request says, asks the owner to TYPE the six digits that computer shows (the page is
+// never told them, so it cannot be admitted by pressing a button without looking), and admits it with the owner's password again
+// (components/ReconfirmDialog.tsx, purpose admit_node). The server compares the digits and decides everything (backend services/peerAdmission.ts); three
+// wrong numbers end the request. A server without the feature answers nothing here and the dialog shows nothing.
+
+import { useEffect, useState } from "react";
+import { ApiError } from "../lib/api";
+import { peerPairing, type PairingRequest } from "../lib/data";
+import { useT } from "../lib/i18n";
+import { forgetPairRequest } from "../lib/pairLink";
+import { ReconfirmDialog } from "./ReconfirmDialog";
+import { Button, FieldError, Modal, TextField } from "./ui";
+import "./PairConfirmDialog.css";
+
+type Step =
+  | { kind: "loading" }
+  | { kind: "nothing" }
+  | { kind: "asking"; request: PairingRequest }
+  | { kind: "added"; name: string }
+  | { kind: "gone"; message: string };
+
+/** The digits of what the owner typed (a space between the two halves, as the computer shows them, is fine). */
+const digitsOf = (typed: string) => typed.replace(/\D/g, "");
+
+export default function PairConfirmDialog({ requestId }: { requestId: string }) {
+  const tr = useT();
+  const [step, setStep] = useState<Step>({ kind: "loading" });
+  const [typed, setTyped] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    peerPairing.readRequest(requestId).then(
+      (request) => { if (live) setStep(request ? { kind: "asking", request } : { kind: "nothing" }); },
+      (error: unknown) => { if (live) setStep({ kind: "gone", message: error instanceof ApiError ? error.message : tr("This could not be checked right now. Try again in a moment.") }); },
+    );
+    return () => { live = false; };
+  }, [requestId, tr]);
+
+  const close = () => { forgetPairRequest(); setStep({ kind: "nothing" }); };
+  if (step.kind === "loading" || step.kind === "nothing") return null;
+
+  if (step.kind === "asking") {
+    const { request } = step;
+    const code = digitsOf(typed);
+    return (
+      <ReconfirmDialog
+        purpose="admit_node"
+        title={tr("Add “{name}” to your devices?", { name: request.name })}
+        confirmLabel={tr("Add this device")}
+        withoutPassword={false}
+        ready={code.length === 6}
+        onClose={close}
+        onProof={async (ticket) => {
+          try {
+            const added = await peerPairing.confirm(requestId, code, ticket);
+            setStep({ kind: "added", name: added.name });
+          } catch (error) {
+            // the request is over (three wrong numbers, it ran out, or it is gone): nothing left to answer here
+            if (error instanceof ApiError && (error.code === "peer_request_voided" || error.code === "peer_request_expired" || error.code === "peer_request_unknown")) {
+              setStep({ kind: "gone", message: error.message });
+              return;
+            }
+            throw error;
+          }
+        }}
+        explanation={(
+          <div className="pair-confirm">
+            <p>{tr("Kind: {kind}", { kind: request.kind === "desktop" ? tr("Desktop app") : request.kind === "browser" ? tr("Browser version") : tr("Server") })}</p>
+            <label className="pair-confirm-field">
+              <span>{tr("Type the six digits shown on that computer's screen")}</span>
+              <TextField className="pair-confirm-code" value={typed} inputMode="numeric" autoComplete="one-time-code" maxLength={7}
+                onChange={(event) => setTyped(event.target.value)} />
+            </label>
+            <p className="pair-confirm-fine">{tr("If you cannot see that computer's screen, do not add it. After three wrong numbers, start again on that computer.")}</p>
+            <p>{tr("Once added, that computer can take a copy of all your notes. Version history, pictures and files do not go along yet.")}</p>
+          </div>
+        )}
+      />
+    );
+  }
+
+  return (
+    <Modal label={tr("Add a device")} onClose={close}>
+      <div className="pair-confirm pair-confirm--box">
+        <h3 className="pair-confirm-title">{tr("Add a device")}</h3>
+        {step.kind === "added"
+          ? <p role="status">{tr("“{name}” is added. Now, on that computer, press “Take the notes”.", { name: step.name })}</p>
+          : <FieldError>{step.message}</FieldError>}
+        <div className="pair-confirm-actions"><Button type="button" onClick={close}>{tr("Done")}</Button></div>
+      </div>
+    </Modal>
+  );
+}

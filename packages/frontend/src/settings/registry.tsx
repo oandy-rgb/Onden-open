@@ -571,6 +571,18 @@ export const SETTINGS: SettingDef[] = [
     component: lazyWithReload(() => import("./BringSetting").then((m) => ({ default: m.BringSetting }))),
   },
   {
+    // The desktop app joins the owner's server. The row shows nothing where the server under the page has no join screen (not the desktop app, or the
+    // feature switched off: backend routes/peer.ts).
+    id: "data.join_devices",
+    tab: "data",
+    section: "Backup and export",
+    label: "",
+    keywords: ["join your devices", "devices", "server", "sync", "加入我的裝置", "我的裝置", "伺服器", "同步"],
+    ownerOnly: true,
+    type: "custom",
+    component: lazyWithReload(() => import("./JoinDevicesSetting").then((m) => ({ default: m.JoinDevicesSetting }))),
+  },
+  {
     id: "data.export",
     tab: "data",
     section: "Backup and export",

@@ -1,0 +1,324 @@
+// The centre's half of admitting the owner's own devices (docs/architecture/proposals/own-node-transport-2026-11-22.md §3.1, §3.8; batch 8). The device's half is
+// services/peerJoin.ts; routes/peer.ts is a thin call of each.
+//
+//   requestPairing        a device asks, anonymously, to be admitted: one request, 10 minutes                       POST /api/peer/pair/request
+//   readPairingRequest    the owner's page shows what the request says (never its six digits)                       GET  /api/peer/pair/:requestId
+//   confirmPairing        the owner, with a fresh confirmation, admits the device                                   POST /api/peer/pair/:requestId/confirm
+//   collectCredential     the device that holds the secret S takes its credential (again, while it is unused)       POST /api/peer/pair/collect
+//   resolvePeerCredential a request's bearer → PeerCtx (app.ts)
+//   requirePeer           a route that answers only a device's credential asks this first
+//   peerSnapshot          a device that has not joined reads the whole workspace (the owner's stream, another gate) GET  /api/peer/snapshot
+//   recordJoined          the device says it joined at the cut it was handed                                        POST /api/peer/joined
+//
+// WHAT A DEVICE CREDENTIAL IS: `ondp_` + 32 random bytes. Only its SHA-256 is stored (sync_peers.credential_hash); it is never logged, never in an event, never
+// in a URL. It is not a person: it resolves to a PeerCtx, which no route that reads `actor` accepts (app.ts), and it reaches only /api/peer/*. It can read the
+// whole workspace (a snapshot now, the exchange later), so it is handed only to a device the owner confirmed on a signed-in page with their password again.
+//
+// WHAT THE QR CODE CARRIES: the centre's address and the request id, never S. The request id alone collects nothing: collect needs S, whose hash only the
+// request row holds. The six digits are worked out from the request id and that hash; only the device shows them, and the owner TYPES them on the phone, so
+// a request the owner did not read off the device's screen cannot be admitted by pressing a button. Three wrong numbers void the request.
+//
+// A REQUEST THAT IS NOT OPEN answers one of three codes, to the owner's page and to the device that holds S (to anyone else every one is unknown):
+//   peer_request_voided    three wrong numbers were typed for it                                     409
+//   peer_request_expired   its 10 minutes ran out                                                     410
+//   peer_request_unknown   no such request, it was confirmed already, or (collect) not this S         404
+//
+// Every refusal here changes nothing in the database (decided before the first write, or inside the one transaction that would write), except wrong six
+// digits: that one counts the attempt on its request (sync_peer_requests.wrong_codes) and changes nothing else.
+
+import { randomBytes } from "node:crypto";
+import { sql } from "kysely";
+import { DEVICE_NAME_MAX, isUuid } from "@onden/markdown";
+import { config, isProduction } from "../config.js";
+import { withTransaction } from "../db.js";
+import { db } from "../dbKysely.js";
+import { log } from "../logger.js";
+import { UnauthorizedError } from "../spine/actor.js";
+import { AuthorityError, requireOwnerPerson, requirePerson } from "../spine/authority.js";
+import { assertTablesCarried } from "../spine/carriedTables.js";
+import { snapshotRows } from "../spine/snapshotSql.js";
+import { withEventTransaction } from "../spine/eventTransaction.js";
+import { admitSyncNode, isNodeId } from "../spine/stampedImport.js";
+import { localNodeId } from "../spine/stamps.js";
+import { CodedStatusError, type RefusalStatus } from "../statusError.js";
+import type { ActorCtx, PeerCtx } from "../types.js";
+import { sha256Hex } from "../utils.js";
+import { consumeFreshProof } from "./freshProof.js";
+import { snapshotScopeFor } from "./readPolicy.js";
+import { ownerOf } from "./receivedDerivation.js";
+import { exportSnapshotStream } from "./stampedSnapshotStream.js";
+import { getWorkspaceId } from "./workspaceId.js";
+
+const CREDENTIAL_PREFIX = "ondp_";
+const REQUEST_TTL_SECONDS = 10 * 60;
+/** Open requests (not expired, not confirmed) the centre holds at once, and requests one address may make in REQUEST_TTL_SECONDS. The address is the one
+ *  the proxy puts in X-Real-IP (authClientIp.ts clientAddress): behind `tailscale serve` it may be the same for every device, and then the 5 are shared. */
+const MAX_OPEN_REQUESTS = 3;
+const MAX_REQUESTS_PER_ADDRESS = 5;
+/** How many wrong six digits a request takes; the last of them voids it. */
+const MAX_WRONG_CODES = 3;
+export const PEER_KINDS = ["desktop", "browser", "server"] as const;
+type PeerKind = (typeof PEER_KINDS)[number];
+
+class PeerRefused extends CodedStatusError {}
+const refuse = (status: RefusalStatus, code: string, message: string) => new PeerRefused(status, code, message);
+const unknownRequest = () => refuse(404, "peer_request_unknown", "no such pairing request");
+const voidedRequest = () => refuse(409, "peer_request_voided", "three wrong numbers: this request is no longer good");
+const expiredRequest = () => refuse(410, "peer_request_expired", "this request's 10 minutes ran out");
+const requireOwner = (actor: ActorCtx) => requireOwnerPerson(actor, "peer_owner_only", "only the owner of the workspace adds devices");
+
+/** Whether the own-node transport is switched on (ONDEN_PEER_TRANSPORT=1). Read at every request: while it is off no /api/peer route answers (routes/peer.ts),
+ *  no device credential is resolved and no path is public (app.ts), so nothing of this file can be reached.
+ *    if (!peerTransportOn()) return c.notFound(); */
+export function peerTransportOn(): boolean {
+  return config.is("ONDEN_PEER_TRANSPORT", "1");
+}
+
+/** The six digits a device shows beside its QR code, which the owner types on the phone: worked out from the request id and the SHA-256 of the device's
+ *  secret (the device works them out itself, the centre from the request row), so another request has other digits.
+ *    pairingCode(requestId, sha256Hex(secret))   // "482913" */
+export function pairingCode(requestId: string, secretHash: string): string {
+  const n = BigInt(`0x${sha256Hex(`onden-pairing:${requestId}:${secretHash}`)}`) % 1_000_000n;
+  return n.toString().padStart(6, "0");
+}
+
+const isHash = (text: string) => /^[0-9a-f]{64}$/.test(text);
+
+type PairingRequestInput = { node: string; kind: PeerKind; name: string; secretHash: string };
+
+/** How many requests are open now, and how many `fromAddress` made in the last REQUEST_TTL_SECONDS; refuses at either limit. Reads only. */
+async function assertRoomForRequest(workspaceId: string, fromAddress: string | null): Promise<void> {
+  const counts = (await sql<{ open: string; mine: string }>`
+    SELECT count(*) FILTER (WHERE confirmed_at IS NULL AND expires_at > now() AND wrong_codes < ${MAX_WRONG_CODES})::text AS open,
+           count(*) FILTER (WHERE from_address IS NOT DISTINCT FROM ${fromAddress} AND created_at > now() - make_interval(secs => ${REQUEST_TTL_SECONDS}))::text AS mine
+      FROM sync_peer_requests WHERE workspace_id = ${workspaceId}::uuid`.execute(db)).rows[0]!;
+  if (Number(counts.open) >= MAX_OPEN_REQUESTS || Number(counts.mine) >= MAX_REQUESTS_PER_ADDRESS) {
+    throw refuse(409, "peer_requests_full", "too many pairing requests are waiting: try again in a few minutes");
+  }
+}
+
+/** Step 2 of §3.1, anonymous: a device asks to be admitted. Writes one request good for 10 minutes (by the database's clock) and answers its id, which the
+ *  device puts in its QR code. Refused, with nothing written, when the input is not what a device sends (400), when the node is this centre itself (409
+ *  `peer_node_is_self`), or when this centre holds 3 open requests or `fromAddress` made 5 in the last 10 minutes (409 `peer_requests_full`). Those checks run
+ *  once before the workspace's event lock is taken (a flood of requests does not queue behind it) and the limits again under it (two at once do not both pass).
+ *    const { requestId, expiresInSeconds } = await requestPairing({ node, kind: "desktop", name: "辦公室的筆電", secretHash }, clientAddress(c.req.raw.headers)) */
+export async function requestPairing(input: PairingRequestInput, fromAddress: string | null): Promise<{ requestId: string; expiresInSeconds: number }> {
+  const name = input.name.trim();
+  if (!isNodeId(input.node) || !PEER_KINDS.includes(input.kind) || name.length < 1 || name.length > DEVICE_NAME_MAX || !isHash(input.secretHash)) {
+    throw refuse(400, "peer_request_malformed", `a pairing request names a node id, a kind, a name of 1 to ${DEVICE_NAME_MAX} characters and the SHA-256 of a secret`);
+  }
+  if (input.node === (await localNodeId().catch(() => null))) throw refuse(409, "peer_node_is_self", "this server is not paired with itself");
+  const workspaceId = await getWorkspaceId();
+  await assertRoomForRequest(workspaceId, fromAddress);
+  return withEventTransaction(workspaceId, async () => {
+    await assertRoomForRequest(workspaceId, fromAddress);
+    const row = await db.insertInto("sync_peer_requests")
+      .values({ workspace_id: workspaceId, node: input.node, kind: input.kind, name, secret_hash: input.secretHash, from_address: fromAddress,
+        expires_at: sql<Date>`now() + make_interval(secs => ${REQUEST_TTL_SECONDS})` })
+      .returning("id").executeTakeFirstOrThrow();
+    return { requestId: row.id, expiresInSeconds: REQUEST_TTL_SECONDS };
+  });
+}
+
+type RequestRow = { id: string; node: string; kind: PeerKind; name: string; secret_hash: string; expires_in: number; wrong_codes: number; confirmed: boolean; live: boolean };
+
+/** The request `requestId` of this workspace as it is now; `lock` takes the row (FOR UPDATE) for the confirmation. Null for a malformed or unknown id. */
+async function requestRow(workspaceId: string, requestId: string, lock: boolean): Promise<RequestRow | null> {
+  if (!isUuid(requestId)) return null;
+  return (await sql<RequestRow>`
+    SELECT id::text, node, kind, name, secret_hash, ceil(extract(epoch FROM expires_at - now()))::int AS expires_in, wrong_codes,
+           confirmed_at IS NOT NULL AS confirmed, expires_at > now() AS live
+      FROM sync_peer_requests WHERE id = ${requestId}::uuid AND workspace_id = ${workspaceId}::uuid
+      ${lock ? sql`FOR UPDATE` : sql``}`.execute(db)).rows[0] ?? null;
+}
+
+/** `row` while it is open; else the refusal that says why not (see the top). A voided request is said to be voided though its time ran out too. */
+function requireOpen(row: RequestRow | null): RequestRow {
+  if (!row || row.confirmed) throw unknownRequest();
+  if (row.wrong_codes >= MAX_WRONG_CODES) throw voidedRequest();
+  if (!row.live) throw expiredRequest();
+  return row;
+}
+
+/** Step 4, for the owner's signed-in page: what the request says (the name and kind the device gave) and how long it is good for. Never its six digits: the
+ *  owner reads them on the device and types them. A request that is not open answers why (see the top); 403 for anyone but the owner. Changes nothing.
+ *    const { name, kind, expiresInSeconds } = await readPairingRequest(owner, requestId) */
+export async function readPairingRequest(actor: ActorCtx, requestId: string): Promise<{ name: string; kind: PeerKind; expiresInSeconds: number }> {
+  await requireOwner(actor);
+  const request = requireOpen(await requestRow(await getWorkspaceId(), requestId, false));
+  return { name: request.name, kind: request.kind, expiresInSeconds: request.expires_in };
+}
+
+/** Assumption A6 (spine/carriedTables.ts), asked before a device is admitted and before it is handed a snapshot. A test that drives a join end to end while
+ *  A6 does not hold yet (batch 5 of the proposal carries the last tables) sets ONDEN_TEST_PEER_TABLES_WAIVED=1, honoured only outside NODE_ENV=production; a
+ *  deployed server never skips it: the official image and the desktop app both run with NODE_ENV=production. */
+async function assertJoinable(): Promise<void> {
+  if (!isProduction() && config.is("ONDEN_TEST_PEER_TABLES_WAIVED", "1")) return;
+  await assertTablesCarried();
+}
+
+/** Step 5: the owner admits the device the request names. `code` is the six digits the owner typed, read off the device's screen. All of it runs in one
+ *  transaction under the workspace's event lock, with the request row locked, so attempts at once are taken one after another:
+ *    1. the request must be open (see the top); a voided one is not compared again
+ *    2. the digits are compared; other digits count one wrong attempt (the third voids the request) and that count is committed while the confirmation is
+ *       refused: 409 `peer_code_mismatch`, or `peer_request_voided` for the attempt that voided it. At most MAX_WRONG_CODES comparisons fail per request.
+ *    3. A6 (`peer_assumption_tables`), and a node already paired and used (`peer_already_paired`)
+ *    4. the fresh confirmation (purpose `admit_node`) is spent, so wrong digits or a refusal above never use it up
+ *    5. the node is admitted as a sender (spine/stampedImport.ts admitSyncNode, the one way a node becomes one), its sync_peers row is written with a credential
+ *       hash nobody holds (collect makes the credential), and the request is marked confirmed. A device paired before whose credential was never used is paired
+ *       again in place (its old row is replaced).
+ *    await confirmPairing(owner, requestId, "482913", c.req.header(FRESH_PROOF_HEADER)) */
+export async function confirmPairing(actor: ActorCtx, requestId: string, code: string, freshProofTicket: string | null | undefined): Promise<{ name: string; kind: PeerKind }> {
+  await requireOwner(actor);
+  const workspaceId = await getWorkspaceId();
+  const outcome = await withEventTransaction(workspaceId, async (): Promise<{ admitted: RequestRow } | { wrong: PeerRefused }> => {
+    const request = requireOpen(await requestRow(workspaceId, requestId, true));
+    if (pairingCode(request.id, request.secret_hash) !== code) {
+      const counted = await db.updateTable("sync_peer_requests").set({ wrong_codes: sql<number>`wrong_codes + 1` })
+        .where("id", "=", request.id).returning("wrong_codes").executeTakeFirstOrThrow();
+      return { wrong: counted.wrong_codes >= MAX_WRONG_CODES ? voidedRequest() : refuse(409, "peer_code_mismatch", "the six digits are not the ones the device shows") };
+    }
+    const paired = await db.selectFrom("sync_peers").select(["credential_used_at", "revoked_at"])
+      .where("workspace_id", "=", workspaceId).where("peer_role", "=", "device").where("peer_node", "=", request.node).executeTakeFirst();
+    if (paired && (paired.credential_used_at !== null || paired.revoked_at !== null)) {
+      throw refuse(409, "peer_already_paired", "this device was added before; to add it again it starts afresh");
+    }
+    await assertJoinable();
+    await consumeFreshProof(actor, "admit_node", freshProofTicket);
+    const own = await localNodeId();
+    await admitSyncNode(workspaceId, request.node);
+    // a hash nobody holds: the device's first collect replaces it with the hash of the credential it is handed
+    const unheld = sha256Hex(randomBytes(32).toString("base64url"));
+    const peer = await db.insertInto("sync_peers")
+      .values({ workspace_id: workspaceId, peer_role: "device", peer_node: request.node, own_node_at_pairing: own, name: request.name, kind: request.kind, credential_hash: unheld })
+      .onConflict((oc) => oc.columns(["workspace_id", "peer_role", "peer_node"]).doUpdateSet({ own_node_at_pairing: own, name: request.name, kind: request.kind, credential_hash: unheld, served_cut: null }))
+      .returning("id").executeTakeFirstOrThrow();
+    await db.updateTable("sync_peer_requests").set({ confirmed_at: sql<Date>`now()`, confirmed_by: actor.id, peer_id: peer.id }).where("id", "=", request.id).execute();
+    return { admitted: request };
+  });
+  if ("wrong" in outcome) throw outcome.wrong;
+  log.info("peer", "the owner added a device", { workspaceId, actorId: actor.id });
+  return { name: outcome.admitted.name, kind: outcome.admitted.kind };
+}
+
+/** Step 6, anonymous: the device that holds S takes its credential once the owner confirmed. Each call makes a NEW credential and stores only its hash, so a
+ *  credential whose answer was lost is collected again and the lost one opens nothing. Refused once the credential was first used (409
+ *  `peer_credential_used`), while the owner has not confirmed (409 `peer_not_confirmed`), for a voided or expired request (see the top), and as an unknown
+ *  request (404) for a wrong S or an unknown id: a photographed QR code (the id without S) learns nothing.
+ *    const { credential, hubNode, workspaceId } = await collectCredential(requestId, secret) */
+export async function collectCredential(requestId: string, secret: string): Promise<{ credential: string; hubNode: string; workspaceId: string }> {
+  if (!isUuid(requestId) || typeof secret !== "string" || secret.length < 32 || secret.length > 256) throw unknownRequest();
+  const workspaceId = await getWorkspaceId();
+  return withTransaction(async () => {
+    const row = (await sql<{ peer_id: string | null; confirmed: boolean; live: boolean; wrong_codes: number }>`
+      SELECT peer_id::text, confirmed_at IS NOT NULL AS confirmed, expires_at > now() AS live, wrong_codes FROM sync_peer_requests
+       WHERE id = ${requestId}::uuid AND workspace_id = ${workspaceId}::uuid AND secret_hash = ${sha256Hex(secret)} FOR UPDATE`.execute(db)).rows[0];
+    if (!row) throw unknownRequest();
+    if (!row.confirmed && row.wrong_codes >= MAX_WRONG_CODES) throw voidedRequest();
+    if (!row.live) throw expiredRequest();
+    if (!row.confirmed || !row.peer_id) throw refuse(409, "peer_not_confirmed", "the owner has not added this device yet");
+    const credential = CREDENTIAL_PREFIX + randomBytes(32).toString("base64url");
+    const updated = await db.updateTable("sync_peers").set({ credential_hash: sha256Hex(credential) })
+      .where("id", "=", row.peer_id).where("credential_used_at", "is", null).where("revoked_at", "is", null).returning("id").executeTakeFirst();
+    if (!updated) throw refuse(409, "peer_credential_used", "this device's credential was used already; to add it again it starts afresh");
+    return { credential, hubNode: await localNodeId(), workspaceId };
+  });
+}
+
+/** app.ts: a bearer that is a device credential of this workspace → its PeerCtx; null for any other text and for a removed device. Changes nothing (the
+ *  first USE is recorded where it is used, `joinablePeer`).
+ *    const peer = bearer.startsWith("ondp_") ? await resolvePeerCredential(bearer) : null */
+export async function resolvePeerCredential(bearer: string): Promise<PeerCtx | null> {
+  if (!bearer.startsWith(CREDENTIAL_PREFIX)) return null;
+  const workspaceId = await getWorkspaceId();
+  const row = await db.selectFrom("sync_peers").select(["id", "peer_node"])
+    .where("credential_hash", "=", sha256Hex(bearer)).where("peer_role", "=", "device").where("workspace_id", "=", workspaceId).where("revoked_at", "is", null)
+    .executeTakeFirst();
+  return row ? { kind: "peer", peerId: row.id, peerNode: row.peer_node, workspaceId } : null;
+}
+
+/** A route that answers only a device's credential calls this first. Nothing presented: 401. A token or a temporary session: requirePerson's refusal (403),
+ *  as every route a person alone may use answers them. A signed-in person: 403 `peer_device`, a person is not a device.
+ *    const peer = requirePeer(c.get("peer"), c.get("actor")) */
+export function requirePeer(peer: PeerCtx | null | undefined, actor: ActorCtx | null | undefined): PeerCtx {
+  if (peer) return peer;
+  if (!actor) throw new UnauthorizedError();
+  requirePerson(actor, "peer_device");
+  throw new AuthorityError("peer_device", "this answers only a device the owner added");
+}
+
+type PeerRow = { joined_cut: string | null; own_node_at_pairing: string; served_cut: string | null };
+
+/** The device's row, locked, while it may still join: not removed, paired with this centre as it is now (a centre restored since has another node id:
+ *  `peer_hub_restored`), not joined yet (`peer_already_joined`). The first use of the credential is recorded here: collect is refused from then on. */
+async function joinablePeer(peer: PeerCtx): Promise<PeerRow> {
+  const row = (await sql<PeerRow>`SELECT joined_cut::text, own_node_at_pairing, served_cut::text FROM sync_peers
+                                   WHERE id = ${peer.peerId}::uuid AND revoked_at IS NULL FOR UPDATE`.execute(db)).rows[0];
+  if (!row) throw new UnauthorizedError();
+  if (row.own_node_at_pairing !== (await localNodeId())) throw refuse(409, "peer_hub_restored", "this server was restored since the device was added; the device joins again");
+  if (row.joined_cut !== null) throw refuse(409, "peer_already_joined", "this device has joined already");
+  await db.updateTable("sync_peers").set({ credential_used_at: sql<Date>`COALESCE(credential_used_at, now())` }).where("id", "=", peer.peerId).execute();
+  return row;
+}
+
+/** A1 at the join refused: these live spaces of the workspace are outside what its owner reads, so the owner's snapshot would leave them out. The code is the
+ *  one the exchange uses for the same case (`peer_assumption_scope`); the answer carries the space ids (`spaces`) for the screen to name them, never to show. */
+export class PeerScopeRefused extends CodedStatusError {
+  constructor(readonly spaces: string[]) {
+    super(409, "peer_assumption_scope", `the owner does not read ${spaces.length} space(s) of this workspace, so a copy of it would leave them out`);
+  }
+}
+
+/** A1 (§4.1) as a join needs it: every live shared space of the workspace is one `owner`'s snapshot reads (services/readPolicy.ts snapshotScopeFor, the rule
+ *  the read itself uses: the system space is the owner's by that rule, not by membership). Another person's own space is not asked here: that person is A2's
+ *  matter, which the exchange checks before every step and which stops it until they leave (owner's decision 8 of the proposal). Reads only; run inside the
+ *  snapshot's own read (the gate's `check`), it judges the very state the device is handed.
+ *    await assertOwnerReadsEverySpace(workspaceId, owner) */
+async function assertOwnerReadsEverySpace(workspaceId: string, owner: ActorCtx): Promise<void> {
+  const live = (await db.selectFrom("spaces").select("id").where("workspace_id", "=", workspaceId).where("deleted_at", "is", null).where("kind", "<>", "personal")
+    .execute()).map((s) => s.id);
+  if (live.length === 0) return;
+  // the read rule's text takes the workspace as $1, as every snapshot read hands it; the ids go as one array literal
+  const params: unknown[] = [workspaceId, `{${live.join(",")}}`];
+  const readable = (await snapshotScopeFor(owner))(params).space("s.id");
+  const read = new Set((await snapshotRows<{ id: string }>(`SELECT s.id::text FROM spaces s WHERE s.id = ANY($2::uuid[]) AND (${readable})`, params)).rows.map((r) => r.id));
+  const outside = live.filter((id) => !read.has(id)).sort();
+  if (outside.length > 0) throw new PeerScopeRefused(outside);
+}
+
+/** GET /api/peer/snapshot: the whole workspace for a device that has not joined yet, through the owner's own stream (services/stampedSnapshotStream.ts), read
+ *  as the workspace's owner; only the gate differs. Refused before anything is read when A6 does not hold, when the owner does not read every space (A1,
+ *  `PeerScopeRefused`: asked first, and again inside the read itself), or when the device may not join (`joinablePeer`). A device may read it again until it
+ *  says it joined (a join cut midway starts again); each stream that reaches its end records its cut, which `recordJoined` then requires.
+ *    return new Response(await peerSnapshot(requirePeer(c.get("peer"), c.get("actor")))) */
+export async function peerSnapshot(peer: PeerCtx): Promise<ReadableStream<Uint8Array>> {
+  await assertJoinable();
+  const owner = await ownerOf(peer.workspaceId);
+  await assertOwnerReadsEverySpace(peer.workspaceId, owner);
+  return exportSnapshotStream(owner, peer.workspaceId, {
+    spend: () => withTransaction(async () => { await joinablePeer(peer); }),
+    check: (reader) => assertOwnerReadsEverySpace(peer.workspaceId, reader),
+    served: async (cut) => { await db.updateTable("sync_peers").set({ served_cut: String(cut) }).where("id", "=", peer.peerId).where("joined_cut", "is", null).execute(); },
+    reader: "an added device",
+  });
+}
+
+/** POST /api/peer/joined: the device finished its join at `cut`, which must be the cut of the last snapshot handed to it (`peer_cut_unknown` otherwise: a
+ *  device may not say it holds what it was not sent). Records joined_cut and joined_from (this centre); from then the snapshot route refuses the device.
+ *  The same cut told again once it is recorded is answered as done and changes nothing: the device did not hear the first answer (it stopped, or the answer
+ *  was lost). Another cut after the join is `peer_already_joined`.
+ *    await recordJoined(peer, 1042) */
+export async function recordJoined(peer: PeerCtx, cut: number): Promise<void> {
+  const recorded = await withTransaction(async () => {
+    const done = (await sql<{ joined_cut: string | null; joined_from: string | null }>`SELECT joined_cut::text, joined_from FROM sync_peers
+                                                                                     WHERE id = ${peer.peerId}::uuid AND revoked_at IS NULL FOR UPDATE`.execute(db)).rows[0];
+    if (done && done.joined_cut !== null && Number(done.joined_cut) === cut && done.joined_from === (await localNodeId())) return false;
+    const row = await joinablePeer(peer);
+    if (!Number.isSafeInteger(cut) || row.served_cut === null || Number(row.served_cut) !== cut) {
+      throw refuse(409, "peer_cut_unknown", "this is not the cut of the snapshot this device was given");
+    }
+    await db.updateTable("sync_peers").set({ joined_cut: String(cut), joined_from: await localNodeId() }).where("id", "=", peer.peerId).execute();
+    return true;
+  });
+  if (recorded) log.info("peer", "an added device finished joining", { workspaceId: peer.workspaceId });
+}

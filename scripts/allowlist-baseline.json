@@ -543,13 +543,7 @@
     "styles/global.css": 2,
     "styles/sidebar.css": 2
   },
-  "fe-css-font-family": {
-    "components/CardNode.css": 1,
-    "components/NodeAttributesPanel.css": 1,
-    "components/ObsidianImport.css": 1,
-    "settings/SettingsModal.css": 1,
-    "styles/global.css": 5
-  },
+  "fe-css-font-family": {},
   "fe-css-font-size": {},
   "fe-css-font-weight": {
     "browserApp/TrialNotice.css": 1,

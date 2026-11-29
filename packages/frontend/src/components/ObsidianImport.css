@@ -549,7 +549,7 @@
 .obsidian-preview--md u { text-decoration: underline; }
 .obsidian-preview--md mark { background: var(--ac-warning-soft); color: var(--ac-ink); border-radius: var(--ac-radius-xs); padding: 0 2px; }
 .obsidian-preview--md code {
-  font-family: ui-monospace, monospace;
+  font-family: var(--ac-font-mono);
   font-size: 0.85em;
   background: var(--ac-raised);
   border: 1px solid var(--ac-line);

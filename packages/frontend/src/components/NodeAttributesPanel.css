@@ -132,7 +132,7 @@
   font-weight: 500;
 }
 .attr-value--rollup {
-  font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
+  font-family: var(--ac-font-mono);
   color: var(--ac-ink);
   font-weight: 600;
 }

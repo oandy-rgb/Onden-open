@@ -36,7 +36,7 @@
 .settings-shortcut-label { flex: 1 1 180px; color: var(--ac-ink); }
 .settings-shortcut-kbd {
   min-width: 72px; padding: 3px 8px; text-align: center; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-sm);
-  background: var(--ac-surface); font-family: ui-monospace, Menlo, monospace; font-size: var(--ac-fs-caption); color: var(--ac-ink);
+  background: var(--ac-surface); font-family: var(--ac-font-mono); font-size: var(--ac-fs-caption); color: var(--ac-ink);
 }
 .settings-shortcut-kbd.is-recording { border-color: var(--ac-accent); color: var(--ac-accent); }
 .settings-shortcut-row .ui-error { flex-basis: 100%; }

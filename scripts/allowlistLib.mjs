@@ -17,7 +17,7 @@ export const BASELINE_FILE = join(root, "scripts/allowlist-baseline.json");
 export const RATCHET_RULES = new Set([
   "be-raw-sql", "fe-app-store-reach", "fe-store-inline-selector",
   // 外觀種類的守門（2026-11-17，docs/agents/appearance-rules.md）：今天的寫死值逐檔計數，只減不增；清到 0 就從這裡拿掉。
-  "fe-css-spacing", "fe-css-line-height", "fe-css-font-weight", "fe-css-letter-spacing", "fe-css-font-family", "fe-css-border-width",
+  "fe-css-spacing", "fe-css-line-height", "fe-css-font-weight", "fe-css-letter-spacing", "fe-css-border-width",
   "fe-css-opacity", "fe-css-duration", "fe-css-easing", "fe-css-control-height", "fe-css-max-width", "fe-css-focus-ring",
   "fe-icon-size", "fe-icon-stroke",
 ]);

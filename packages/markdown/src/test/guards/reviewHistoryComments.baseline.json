@@ -29,7 +29,6 @@
   "backend/src/services/wikilinkEdges.ts": 2,
   "backend/src/spine/authority.ts": 2,
   "backend/src/spine/currentActor.ts": 1,
-  "backend/src/spine/noteSlugs.ts": 1,
   "backend/src/spine/noteVersions.ts": 1,
   "backend/src/spine/receivedDerivation.ts": 1,
   "backend/src/spine/senderStatistics.ts": 2,

@@ -111,13 +111,20 @@ describe.skipIf(!enabled)("server search finds Chinese and Unicode text (PGroong
          VALUES ($1, 'manual', 'content', $2, $3, $4) RETURNING id::text`, [ws, "括號〈【筆記】〉", "uni-findings", "專線無ri很工法"])).rows[0]!.id;
     });
 
+    /** The notes of this workspace the PGroonga index answers for `text`. Refuses when the plan does not go through that index: any other index that leads with
+     *  workspace_id gives the planner a way to read the workspace's rows and test `&@~` on each, which matches like a substring search, and these examples would
+     *  then describe that search, not the index. */
     async function viaIndex(text: string): Promise<string[]> {
       const client = await pool.connect();
+      const sql = `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND (title &@~ $2 OR markdown &@~ $2)`;
       try {
         await client.query("BEGIN");
         await client.query("SET LOCAL enable_seqscan = off");
-        const rows = await client.query<{ id: string }>(
-          `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND (title &@~ $2 OR markdown &@~ $2)`, [ws, text]);
+        const plan = (await client.query<{ "QUERY PLAN": string }>(`EXPLAIN ${sql}`, [ws, text])).rows.map((r) => r["QUERY PLAN"]).join("\n");
+        // every index the plan reads is the text index (an Index Scan of another one, or a BitmapAnd with it, tests `&@~` on the rows that one gives)
+        const indexes = [...plan.matchAll(/Index (?:Only )?Scan (?:using|on) (\w+)/g)].map((m) => m[1]);
+        expect(indexes.length > 0 && indexes.every((i) => i === "content_nodes_pgroonga_idx"), `the search asks the PGroonga index only (${text}):\n${plan}`).toBe(true);
+        const rows = await client.query<{ id: string }>(sql, [ws, text]);
         await client.query("ROLLBACK");
         return rows.rows.map((r) => r.id);
       } finally { client.release(); }

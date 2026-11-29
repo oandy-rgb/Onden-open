@@ -33,6 +33,16 @@ async function namedState(p: Peer): Promise<Record<string, string[]>> {
       feeds: await rows(`SELECT title AS r FROM rss_subscriptions WHERE workspace_id = $1`),
       mutes: await rows(`SELECT keyword AS r FROM rss_mutes WHERE workspace_id = $1`),
       calendars: await rows(`SELECT name || ' ' || enabled::text AS r FROM external_calendars WHERE workspace_id = $1`),
+      // the tables batch 5 carries (migrations 236, 237), each named by what the run gave it
+      prefs: await rows(`SELECT p.key || ' = ' || p.value::text AS r FROM actor_prefs p WHERE p.workspace_id = $1`),
+      reviews: await rows(`SELECT n.title || ': ' || r.state AS r FROM review_states r JOIN content_nodes n ON n.id = r.node_id WHERE r.workspace_id = $1`),
+      focus: await rows(`SELECT COALESCE(f.note, '') || ' on ' || COALESCE(t.title, '-') || CASE WHEN f.ended_at IS NULL THEN ' (running)' ELSE '' END AS r
+                           FROM focus_sessions f LEFT JOIN content_nodes t ON t.id = f.task_id WHERE f.workspace_id = $1`),
+      suggestions: await rows(`SELECT s.proposal_hash || '/' || i.seq || ' on ' || n.title || ': ' || i.status AS r FROM ai_edit_suggestion_items i JOIN ai_edit_suggestions s ON s.id = i.suggestion_id
+                                 JOIN content_nodes n ON n.id = s.node_id WHERE s.workspace_id = $1`),
+      bindings: await rows(`SELECT n.title || ' "' || b.link_text || '" -> ' || b.anchor_id AS r FROM block_link_bindings b JOIN content_nodes n ON n.id = b.note_id WHERE b.workspace_id = $1`),
+      operators: await rows(`SELECT a.name || ' ' || a.write_mode || ' as ' || COALESCE(string_agg(m.permission, ',' ORDER BY m.permission), '-') AS r FROM actors a
+                               LEFT JOIN space_members m ON m.actor_id = a.id WHERE a.workspace_id = $1 AND a.type = 'agent' GROUP BY a.id, a.name, a.write_mode`),
     };
   });
 }
@@ -75,7 +85,8 @@ describe.skipIf(!isTestDb)("a seed decides what the generator picks (helpers/sta
     // the run reached picks among rows whose ids the server made (pointers, attributes, feeds, mutes, calendars, tags, actors): a pass is not an empty one.
     // These are reached whatever the seed (the last writes do each once); untag and recreate are counted, a seed may draw none that writes.
     const reached = (what: string) => first.trace.filter((line) => line.includes(`: ${what} `) && !line.endsWith("refused")).length;
-    for (const what of ["unpoint", "unattr", "row feed", "row mute", "row calendar", "row moduleSettings", "row config", "row member"]) {
+    for (const what of ["unpoint", "unattr", "row feed", "row mute", "row calendar", "row moduleSettings", "row config", "row member",
+      "row pref", "row review", "row focus", "row suggestion", "row binding", "row operator"]) {
       expect(reached(what), `no ${what} in\n${first.trace.join("\n")}`).toBeGreaterThan(0);
     }
     console.info(`[seedReplay] ${first.trace.length} writes; untag ${reached("untag")}, recreate ${reached("recreate")}, tag ${reached("tag")}`);

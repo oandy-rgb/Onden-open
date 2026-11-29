@@ -266,7 +266,9 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     const { caughtUp, fromThird, onB, onC } = await oneBundleFromThird(a, b, c, () => on(b, "PATCH", `/api/nodes/${other}`, { title: "Retitled by B" }).then(() => undefined));
     expect(caughtUp.resent, "B held the note alive: catching up from A, it sends it again").toBeGreaterThan(0);
     expect(fromThird.rejected).toEqual([]);
-    expect(onB, "B wrote one title after catching up").toEqual(new Set([`content_nodes|${other}|title`]));
+    // the rename gives the note another slug ("b-retitles-it" to "retitled-by-b"), and the slug a write chose is a unit of its own (migration 235), derived from the
+    // title by the same write: so B's one write is the title and its slug
+    expect(onB, "B wrote one title after catching up, and the slug it gives").toEqual(new Set([`content_nodes|${other}|title`, `content_nodes|${other}|slug`]));
     expect(onC).toEqual(onB);
     await expectSame(b, c, "B and C after one bundle from B");
   }, 300_000);

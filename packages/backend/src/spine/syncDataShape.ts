@@ -33,4 +33,9 @@
 // EVERY row the delete took with the note (its progress of each origin, not only the note's own units). A node of version 8 takes a re-send as a creation and ranks
 // it by its clock (a card another node deleted shows again there), and judges a row hanging on the note against the note's own units only: the two would show
 // different rows from the same writes, with nothing refused.
-export const SYNC_DATA_SHAPE_VERSION = 9;
+// 10 (own-node transport batch 5, migrations 235–237; the number after 9, as each change of the shape takes the next one): a note's
+// `slug` is a unit (written_slug, the slug its write chose; the slug a node shows is settled from the units, spine/noteSlugs.ts), and the seven tables a snapshot
+// carried with genesis stamps only travel by bundle too (ai_edit_suggestions and their items, actor_prefs, review_states, focus_sessions, block_link_bindings,
+// actors: stampedMerge/dbUnits.ts UNIT_SOURCES). Everything of 9 (`meta.resent`, the delete's `seen` of every row it took) holds for those tables too. A node of
+// version 9 would refuse those labels (`bundle_scope`) and read a bundle's slug as no unit.
+export const SYNC_DATA_SHAPE_VERSION = 10;

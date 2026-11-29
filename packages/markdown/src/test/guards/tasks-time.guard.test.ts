@@ -2,16 +2,17 @@
 // the day arithmetic live, so inside the package only these files may spell them. The consumers' halves
 // are in frontend and backend test/guards/tasks-time.guard.test.ts.
 import { describe, expect, it } from "vitest";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { code, overBaseline, sourceFiles } from "./sources";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-/** Non-test source files directly in src/, with comment lines blanked. */
-const FILES = readdirSync(SRC).filter((f) => f.endsWith(".ts") && !/\.(test|testing)\.ts$/.test(f)).map((name) => ({
-  name,
-  text: readFileSync(join(SRC, name), "utf8").split("\n").map((line) => (/^\s*(\/\/|\*|\/\*)/.test(line) ? "" : line)).join("\n"),
+/** Non-test .ts files directly in src/ (sources.ts `sourceFiles`, not its subfolders), without their whole-line comments (`code`). */
+const FILES = sourceFiles(SRC, { extensions: ["ts"] }).filter((path) => dirname(path) === SRC).map((path) => ({
+  name: basename(path),
+  text: code(readFileSync(path, "utf8")),
 }));
 
 function filesWith(pattern: RegExp): string[] {
@@ -57,23 +58,13 @@ const NATIVE_DATE_INPUT = /\btype=["'](?:date|datetime-local)["']/;
 const DEVICE_DAY = /\.(?:getDate|getFullYear|getMonth|getDay)\(\)|toISOString\(\)\.(?:slice|substring)\(\s*0\s*,\s*10\s*\)|\.toLocaleDateString\(|\.toDateString\(/g;
 const DAY_OWNER = "markdown/src/calendar.ts";
 
-function productionSources(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return ["node_modules", "dist", "test", "fixtures", "__snapshots__", "vendor"].includes(entry.name) ? [] : productionSources(path);
-    return /\.(ts|tsx|astro)$/.test(entry.name) && !/\.(test|spec|testing)\./.test(entry.name) ? [path] : [];
-  });
-}
-
-const codeOnly = (text: string) => text.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
-
 describe("the workspace's day, not the device's", () => {
   const nativeInputs: string[] = [];
   const deviceDays: Record<string, number> = {};
   for (const pkg of ["markdown", "site", "backend", "frontend"]) {
-    for (const file of productionSources(join(PACKAGES, pkg, "src"))) {
+    for (const file of sourceFiles(join(PACKAGES, pkg, "src"), { extensions: ["ts", "tsx", "astro"], skipDirs: ["vendor"] })) {
       const rel = relative(PACKAGES, file).split(sep).join("/");
-      const text = codeOnly(readFileSync(file, "utf8"));
+      const text = code(readFileSync(file, "utf8"));
       if (NATIVE_DATE_INPUT.test(text)) nativeInputs.push(rel);
       const hits = rel === DAY_OWNER ? 0 : (text.match(DEVICE_DAY) ?? []).length;
       if (hits > 0) deviceDays[rel] = hits;
@@ -87,7 +78,7 @@ describe("the workspace's day, not the device's", () => {
   });
 
   it("no file reads the device's calendar for a day beyond its baseline", () => {
-    const over = Object.entries(deviceDays).filter(([file, n]) => n > (baseline[file] ?? 0)).map(([file, n]) => `${file}: ${n} (baseline ${baseline[file] ?? 0})`);
+    const over = overBaseline(deviceDays, baseline);
     expect(over, "ask the workspace clock (lib/localDate todayId / dateIdAt, backend localDayId) or calendar.ts; raising the baseline needs a reason").toEqual([]);
   });
 

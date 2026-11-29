@@ -31,7 +31,7 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { buildSourceWorld, capture, fillFrom, openNode, outOfScopeIds, type Capture, type SourceWorld } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, exchange, expectSame, makeRng, markWorld, nodeIdOf, peerOf, resendAll, resetRowTurns, take, withOriginAt, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, exchange, exchangePassingResends, expectSame, makeRng, markWorld, nodeIdOf, peerOf, resendAll, resetRowTurns, take, withOriginAt, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { PROPS_SEED } from "./helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -146,6 +146,22 @@ async function hangingAttribute(a: Peer, b: Peer): Promise<string> {
   return n;
 }
 
+/**
+ * C holds what A holds and takes bundles from B: B catches up from A, `write` writes on B, and B sends C one bundle. Returns that bundle's report and the units that
+ * changed on B and on C since B caught up: the bundle stores on C exactly what B wrote when the two are equal. A re-send B writes while catching up (B held alive a
+ * note A made again over a delete) is a write of B's own from before that point: it reaches A and C first, so both counts start where C holds what B holds; a re-send
+ * C writes while taking B's bundle reaches B before the counts are read, so both hold it. A and C take bundles from B, and B from C, already (the caller admits).
+ *
+ *   const { fromThird, onB, onC } = await oneBundleFromThird(a, b, c, () => writeFor(b, makeRng(7), 10).then(() => undefined));
+ */
+async function oneBundleFromThird(a: Peer, b: Peer, c: Peer, write: () => Promise<void>) {
+  const caughtUp = await exchangePassingResends(a, b, [a, c]);
+  const bBefore = await everyStamp(b), cBefore = await everyStamp(c);
+  await write();
+  const fromThird = await exchangePassingResends(b, c);
+  return { caughtUp, fromThird, onB: changedUnits(bBefore, await everyStamp(b)), onC: changedUnits(cBefore, await everyStamp(c)) };
+}
+
 describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source of a snapshot (batch 2)", () => {
   it("P1: a node that joined from a source in a two-head state holds exactly the source's stamps and heads (saw, meta, kept values) and knows exactly what the source knew", async () => {
     const { world, a, b } = await hub(SEED + 10);
@@ -200,13 +216,13 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     await writeFor(a, makeRng(SEED + 21), 12, { weights: MIXED });
     await writeFor(b, makeRng(SEED + 22), 12, { weights: MIXED });
     await exchange(b, a);
-    const fromSource = await exchange(a, c);
+    // a note made again over a delete C had not seen (C joined while A held it alive): C sends again what it holds on it while taking the bundle (README 「筆記以同一個 id
+    // 重建時」), a write of C's own that reaches A in one more bundle: both counts and the comparison hold it. A takes bundles from C from here on, whatever the seed drew
+    await admit(a, c);
+    const fromSource = await exchangePassingResends(a, c);
     expect(fromSource.rejected).toEqual([]);
     expect(changedUnits(cBefore, await everyStamp(c))).toEqual(changedUnits(aBefore, await everyStamp(a)));
     expect(fromSource.stored).toBeGreaterThan(0);
-    // a note made again over a delete C had not seen (C joined while A held it alive): C sends again what it holds on it while taking the bundle (README 「筆記以同一個 id
-    // 重建時」), so its re-send reaches A one round later (seed 971300 of this file: compared before it, A lacked C's re-send head); A takes bundles from C once it admits it
-    if (fromSource.resent) { await admit(a, c); await exchange(c, a); }
     await expectSame(a, c, "A and C after one bundle from A");
     expect((await resendAll(a, c)).stored, "a full re-send from the source stores nothing").toBe(0);
 
@@ -217,17 +233,42 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     const row = (await originsOfNode(c)).find((o) => o.origin === bId)!;
     expect(row.vouched_by).toBe("admitted");
     expect(row.have).toEqual((await originsOfNode(a)).find((o) => o.origin === bId)!.have); // admitting kept what C holds of B
-    await exchange(a, b); // B holds what A holds
-    const bBefore = await everyStamp(b), cBefore2 = await everyStamp(c);
-    await writeFor(b, makeRng(SEED + 23), 10, { weights: MIXED });
-    const fromThird = await exchange(b, c);
+    await admit(b, c);
+    const { fromThird, onB, onC } = await oneBundleFromThird(a, b, c, () => writeFor(b, makeRng(SEED + 23), 10, { weights: MIXED }).then(() => undefined));
     expect(fromThird.rejected).toEqual([]);
-    expect(changedUnits(cBefore2, await everyStamp(c))).toEqual(changedUnits(bBefore, await everyStamp(b)));
-    if (fromThird.resent) { await admit(b, c); await exchange(c, b); } // as above
+    expect(onC).toEqual(onB);
     await expectSame(b, c, "B and C after one bundle from B");
     expect((await resendAll(b, c)).stored, "a full re-send from the third node stores nothing").toBe(0);
     expect((await resendAll(a, c)).stored).toBe(0);
   }, 900_000);
+
+  // P2's second half by hand, nothing random: A deletes for good a note B and C hold alive and makes it again under its id. C, taking that, sends the note again; so
+  // does B while it catches up from A, a write of B's own that C does not hold yet. The one bundle from B after B's next write stores on C exactly what B wrote.
+  it("P2, by hand: B and C each held alive a note A made again over a delete; after B catches up and writes, its one bundle stores on C exactly what B wrote", async () => {
+    const na = track(await openNode("a")), nb = track(await openNode("b"));
+    const world = await buildSourceWorld(na);
+    const a = peerOf("A", na, world);
+    await fillFrom(nb, world, await capture(na, world, 12_000));
+    const b = peerOf("B", nb, world);
+    await admit(a, b);
+    const [x, other] = [crypto.randomUUID(), crypto.randomUUID()];
+    await on(a, "POST", "/api/nodes", { id: x, title: "Made again", markdown: "first", space_id: a.space });
+    await on(a, "POST", "/api/nodes", { id: other, title: "B retitles it", markdown: "", space_id: a.space });
+    await exchange(a, b);
+    const { peer: c } = await joinFrom("c", a, world);
+    await on(a, "DELETE", `/api/nodes/${x}`);
+    await on(a, "POST", `/api/nodes/${x}/purge`, { expected_ids: [x] });
+    await on(a, "POST", "/api/nodes", { id: x, title: "Made again", markdown: "again", space_id: a.space });
+    await admit(a, c);
+    expect((await exchangePassingResends(a, c)).resent, "C held the note alive: it sends it again").toBeGreaterThan(0);
+    await admit(c, b); await admit(b, c);
+    const { caughtUp, fromThird, onB, onC } = await oneBundleFromThird(a, b, c, () => on(b, "PATCH", `/api/nodes/${other}`, { title: "Retitled by B" }).then(() => undefined));
+    expect(caughtUp.resent, "B held the note alive: catching up from A, it sends it again").toBeGreaterThan(0);
+    expect(fromThird.rejected).toEqual([]);
+    expect(onB, "B wrote one title after catching up").toEqual(new Set([`content_nodes|${other}|title`]));
+    expect(onC).toEqual(onB);
+    await expectSame(b, c, "B and C after one bundle from B");
+  }, 300_000);
 
   // Review of PR #1940 (CI, seed 142069), fixed by migration 232: `updated_at` of the stamped tables other than notes is a function of the row's counting stamps, as a
   // note's is (migrations 206 and 209): the node that writes and the node that takes the write back into a row it holds hold the same value. The smallest case: B sets an
@@ -295,15 +336,15 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     expect((await originsOfNode(c)).find((o) => o.origin === aId)!.vouched_by).toBe("admitted");
     await writeFor(c, makeRng(SEED + 33), 10, { weights: MIXED });
     for (let round = 0; round < 2; round++) {
-      expect((await exchange(a, c)).rejected).toEqual([]);
-      expect((await exchange(c, a)).rejected).toEqual([]);
+      expect((await exchangePassingResends(a, c)).rejected).toEqual([]);
+      expect((await exchangePassingResends(c, a)).rejected).toEqual([]);
     }
     // updated_at of every row is the same too (seeds 318921, 787109, 905894 went red on it before migration 232: review of PR #1965)
     await expectSame(a, c, "A and C");
     expect((await resendAll(a, c)).stored).toBe(0);
     expect((await resendAll(c, a)).stored).toBe(0);
-    // and B, which neither A nor C sent to in between, catches up from A and is the same too
-    await exchange(a, b);
+    // and B, which neither A nor C sent to in between, catches up from A and is the same too (a re-send B writes while catching up reaches A)
+    await exchangePassingResends(a, b);
     await expectSame(a, b, "A and B");
   }, 900_000);
 

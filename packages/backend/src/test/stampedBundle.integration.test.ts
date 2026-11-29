@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
-import { ALL_TABLES, admit, bundleFor, expectSame, exchange, heldAt, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { ALL_TABLES, admit, bundleFor, expectSame, exchange, exchangePassingResends, heldAt, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { withTransaction } from "../db.js";
 import { addFunction } from "../services/functionRefs.js";
 import { registerStandInFunction } from "./helpers/registerStandInFunction.js";
@@ -54,12 +54,11 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
     const rng = makeRng(11);
     for (let round = 0; round < 2; round++) {
       await writeFor(a, rng, 30); await writeFor(b, rng, 30);
-      const ab = await exchange(a, b), ba = await exchange(b, a);
-      expect(ab.rejected).toEqual([]);
-      expect(ba.rejected).toEqual([]);
       // a node that took a note made again over a delete it had not seen sends what it holds on it again (README of stampedMerge 「筆記以同一個 id 重建時」): when A
       // did so while taking B's bundle, the re-send goes to B in one more leg
-      if (ba.resent) await exchange(a, b);
+      const ab = await exchange(a, b), ba = await exchangePassingResends(b, a);
+      expect(ab.rejected).toEqual([]);
+      expect(ba.rejected).toEqual([]);
       await expectSame(a, b, `round ${round}`);
     }
     const before = await peerStateOf(b);

@@ -146,7 +146,7 @@ export const ENDING_SKIPPED: Record<string, string> = {
   "stampedBundle.integration.test.ts > writes that cannot be sent: the refusal, the numbers, and the state a screen can read > a clock that was 30 minutes ahead and is set right again still holds: the writes made after it carry the stored clock, the refusal says both numbers, and the state counts the writes":
     "the sender's stamps are 30 minutes ahead of the receiver's clock and are refused until it catches up (stamp_clock_ahead): the test does not wait half an hour",
   "stampedBundlePlanted.integration.test.ts > the receive side catches a planted bug > PLANTED fresh road (PR #1853 round 7, item 1): the write-back skips clearing the heads this node already holds; an exchange fails or the nodes differ":
-    "a bug planted on purpose in the receive side: the nodes are meant to differ (the test asserts that they do)",
+    "a bug planted on purpose in the receive side, and kept planted through the ending: the ending's exchanges meet it as the test's did (an exchange refused whole, or the nodes left different), whichever way a seed caught it",
   "stampedBundleTwoProcess.integration.test.ts > change bundles between three processes > A↔B and A↔C, twice: the same digest in all three; a bundle twice changes nothing; a sender nobody admitted is refused":
     "the exchanges happen in three worker processes, each with its own database (helpers/stampedBundleWorker.ts): this process cannot reach them to end them; the test itself compares the digests of all three after exchanging twice",
   "stampedSnapshotTwoProcess.integration.test.ts > (outside a test)":

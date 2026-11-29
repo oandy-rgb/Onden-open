@@ -203,8 +203,8 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 .tag-page-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 4px 0 10px; color: var(--ac-muted); font-size: var(--ac-fs-small); }
 /* 「已隱藏」 (D104): a hidden tag's page says so, with 取消隱藏. */
 .tag-page-hidden-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 8px; padding: 6px 10px; border-radius: var(--ac-radius-md); background: var(--ac-overlay-subtle); color: var(--ac-muted); font-size: var(--ac-fs-small); }
-.tag-page-hidden-note button { margin-left: auto; padding: 3px 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-caption); cursor: pointer; }
-.tag-page-hidden-note button:hover { border-color: var(--ac-accent); }
+.tag-page-hidden-note button { margin-left: auto; padding: 3px 10px; border: 1px solid transparent; border-radius: var(--ac-radius-md); background: var(--ac-overlay-hover); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-caption); cursor: pointer; }
+.tag-page-hidden-note button:hover { background: var(--ac-overlay-selected); }
 .tag-page-module-action { margin: 0 0 10px; }
 .tag-page-module-action .ui-btn { gap: 6px; }
 .tag-page-meta-item { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }

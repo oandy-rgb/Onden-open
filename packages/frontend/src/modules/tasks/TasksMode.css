@@ -12,15 +12,15 @@
 }
 button.tasks-reminder--cta {
   padding: 4px 10px;
-  border: 1px solid var(--ac-line);
+  border: 1px solid transparent;
   border-radius: var(--ac-radius-md);
-  background: var(--ac-surface);
+  background: var(--ac-overlay-hover);
   color: var(--ac-ink);
   cursor: pointer;
 }
 button.tasks-reminder--cta:hover,
 button.tasks-reminder--cta:focus-visible {
-  border-color: var(--ac-accent);
+  background: var(--ac-overlay-selected);
   color: var(--ac-accent);
 }
 .tasks-reminder-problem {
@@ -63,8 +63,8 @@ button.tasks-reminder--cta:focus-visible {
 .tk-unscheduled { border: 1px dashed var(--ac-line); border-radius: var(--ac-radius-lg); padding: 2px 10px 6px; }
 .tk-unscheduled-head { display: flex; align-items: center; gap: 6px; min-height: 36px; margin: 0; font: inherit; font-size: var(--ac-fs-small); font-weight: 400; color: var(--ac-muted); }
 
-/* 可以排進今天的: a solid card (late and due-soon tasks), its rows carry their own buttons. */
-.tk-candidates { border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface); padding: 2px 10px 4px; }
+/* 可以排進今天的: a filled card without a frame (late and due-soon tasks), its rows carry their own buttons. */
+.tk-candidates { border: 1px solid transparent; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-hover); padding: 2px 10px 4px; }
 .tk-candidates-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .tk-candidates-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--ac-fs-small); font-weight: 600; color: var(--ac-ink); }
 .tk-candidates-all { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-accent); cursor: pointer; }

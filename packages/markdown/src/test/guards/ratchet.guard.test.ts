@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { runRatchet, tsGroups } from "../../../../../scripts/ratchetLib.mjs";
+import { compareGroups, jsonGroups, jsonTypeChanges, runRatchet, tsGroups } from "../../../../../scripts/ratchetLib.mjs";
 
 describe("baselines and exception lists only shrink", () => {
   it("nothing grew since the merge-base with origin/main", () => {
@@ -124,6 +124,82 @@ describe("the ratchet itself", () => {
     expect(check(dir).ok).toBe(true);
     put(dir, file, after);
     expect(check(dir).ok).toBe(false);
+  });
+
+  it("a JSON baseline's top level: a description string is not an item, a number is, and an emptied {} still compares", () => {
+    const F = "scripts/tap-target-baseline.json";
+    const base = jsonGroups(F, JSON.stringify({ "fe-tap": { "a.tsx": 2 } }));
+    expect(compareGroups(base, jsonGroups(F, JSON.stringify({ about: "what this counts", "fe-tap": { "a.tsx": 2 } })))).toEqual([]);
+    expect(compareGroups(base, jsonGroups(F, JSON.stringify({ "說明": "x", "//": "y", "fe-tap": { "a.tsx": 2 } })))).toEqual([]);
+    expect(compareGroups(base, jsonGroups(F, JSON.stringify({ "b.tsx": 1, "fe-tap": { "a.tsx": 2 } })))).toEqual([`${F}::(根)｜b.tsx：新增項目（原本沒有，現在 1）`]);
+    const described = jsonGroups(F, JSON.stringify({ about: "old text", "a.tsx": 2 }));
+    expect(compareGroups(described, jsonGroups(F, JSON.stringify({ about: "new text", "a.tsx": 2 })))).toEqual([]);
+    expect(compareGroups(described, jsonGroups(F, JSON.stringify({ about: "old text", "a.tsx": 3 })))).toEqual([`${F}::(根)｜a.tsx：計數變大（原本 2，現在 3）`]);
+    const emptied = jsonGroups(F, "{}\n");
+    expect(compareGroups(emptied, jsonGroups(F, JSON.stringify({ about: "x" })))).toEqual([]);
+    expect(compareGroups(emptied, jsonGroups(F, JSON.stringify({ about: "x", "c.tsx": 1 })))).toEqual([`${F}::(根)｜c.tsx：新增項目（原本沒有，現在 1）`]);
+  });
+
+  it("a count that was a number and is now not a finite number is a format error, at the top level and nested", () => {
+    const F = "scripts/dup-baseline.json";
+    for (const bad of ["1e9", "Infinity", "0x5", "9", " 1e3", true, null, { count: 2 }, [2]]) {
+      expect(jsonTypeChanges(F, JSON.stringify({ "a.ts": 2 }), JSON.stringify({ "a.ts": bad })), `top ${JSON.stringify(bad)}`).toEqual([
+        `${F}｜a.ts：原本是數字 2，現在是 ${JSON.stringify(bad)}；計數要寫成有限的數字。要放設定值或說明，請放進巢狀物件，或在 ratchetLib.mjs 的 DESCRIPTION_KEYS 加一個鍵（要審）`,
+      ]);
+      expect(jsonTypeChanges(F, JSON.stringify({ rule: { deep: { "a.ts": 2 } } }), JSON.stringify({ rule: { deep: { "a.ts": bad } } })), `nested ${JSON.stringify(bad)}`).toHaveLength(1);
+    }
+    // Lower, removed or brand new: not a type change (the groups judge those).
+    expect(jsonTypeChanges(F, JSON.stringify({ "a.ts": 2, r: { "b.ts": 3 } }), JSON.stringify({ "a.ts": 1, "c.ts": "9", r: {} }))).toEqual([]);
+    // A value that was a string may become another string or a number: layout-audit's viewport.
+    const LAYOUT = "packages/frontend/e2e/layout-audit/baseline.json";
+    expect(jsonTypeChanges(LAYOUT, JSON.stringify({ violations: [{ rule: "R1" }], viewport: { width: "1100" } }), JSON.stringify({ violations: [{ rule: "R1" }], viewport: { width: "1200" } }))).toEqual([]);
+    expect(jsonTypeChanges(LAYOUT, JSON.stringify({ viewport: "1100" }), JSON.stringify({ viewport: "1200" }))).toEqual([]);
+    expect(jsonTypeChanges(F, "{ nope", "{}")).toEqual([]);
+  });
+
+  it("a description string is not an item; an unreadable file or a root that is not an object or an array is a problem, not a deletion", () => {
+    const F = "packages/markdown/src/test/guards/textCut.baseline.json";
+    const base = jsonGroups(F, JSON.stringify({ "a.ts": 2 }));
+    const fine: string[] = [];
+    expect(compareGroups(base, jsonGroups(F, JSON.stringify({ about: "what this counts", "說明": "x", "//": "y", "a.ts": 2 }), fine))).toEqual([]);
+    expect(fine).toEqual([]);
+    expect(compareGroups(base, jsonGroups(F, JSON.stringify({ "a.ts": 2, "c.ts": "reason" })))).toEqual([`${F}::(根)｜c.ts：新增項目（原本沒有，現在 1）`]);
+    for (const [text, message] of [["{ nope", `${F}：不是合法的 JSON，無法比對`], ["null", `${F}：根是 null，不是物件或陣列，無法比對`], ["7", `${F}：根是 7，不是物件或陣列，無法比對`], ['"x"', `${F}：根是 "x"，不是物件或陣列，無法比對`]]) {
+      const problems: string[] = [];
+      expect(() => jsonGroups(F, text, problems), text).not.toThrow();
+      expect(problems, text).toEqual([message]);
+    }
+  });
+
+  it("a top-level array: its values are items, a number-like string is not a problem", () => {
+    const F = "scripts/dup-near-baseline.json";
+    const problems: string[] = [];
+    const before = jsonGroups(F, JSON.stringify(["a", "5"]), problems);
+    expect(problems).toEqual([]);
+    expect(compareGroups(before, jsonGroups(F, JSON.stringify(["a", "5"])))).toEqual([]);
+    expect(compareGroups(before, jsonGroups(F, JSON.stringify(["a", "5", "b"])))).toEqual([`${F}::(根)｜2：新增項目（原本沒有，現在 1）`]);
+    expect(jsonTypeChanges(F, JSON.stringify(["a", 5]), JSON.stringify(["a", "5"]))).toEqual([]);
+  });
+
+  it("fails on a count turned into a string, nested or at the top, even with a ratchet-override trailer", () => {
+    const dir = repo();
+    put(dir, BASELINE, JSON.stringify({ "be-console": { "a.ts": "1e9" } }));
+    git(dir, "commit", "-q", "-am", "widen\n\nratchet-override: 試試看");
+    const result = check(dir);
+    expect(result.ok).toBe(false);
+    expect(result.errors.join("\n")).toContain(`${BASELINE}｜be-console › a.ts：原本是數字 2，現在是 "1e9"`);
+  });
+
+  it("a module-entry allowlist's top-level key is an entry: a new importer is a new item, not a new rule", () => {
+    for (const F of ["packages/frontend/eslint-rules/module-entry-allowlist.json", "packages/backend/eslint-rules/module-entry-allowlist.json"]) {
+      const base = jsonGroups(F, JSON.stringify({ "components/A": ["lib/x"] }));
+      expect(compareGroups(base, jsonGroups(F, JSON.stringify({ "components/A": ["lib/x"], "components/B": ["lib/y"] }))), F).toEqual([`${F}::(根)｜components/B：新增項目（原本沒有，現在 1）`]);
+      expect(compareGroups(base, jsonGroups(F, JSON.stringify({ "components/A": ["lib/x", "lib/z"] }))), F).toEqual([`${F}::components/A｜lib/z：新增項目（原本沒有，現在 1）`]);
+      expect(compareGroups(base, jsonGroups(F, JSON.stringify({}))), F).toEqual([]);
+      expect(compareGroups(jsonGroups(F, "{}"), jsonGroups(F, JSON.stringify({ "components/C": [] }))), F).toEqual([`${F}::(根)｜components/C：新增項目（原本沒有，現在 1）`]);
+    }
+    const RULES = "scripts/allowlist-baseline.json";
+    expect(compareGroups(jsonGroups(RULES, JSON.stringify({ "be-console": { "a.ts": 1 } })), jsonGroups(RULES, JSON.stringify({ "be-console": { "a.ts": 1 }, "be-new": { "z.ts": 1 } })))).toEqual([]);
   });
 
   it("reads keys, counts, comments and strings with brackets in a marked literal", () => {

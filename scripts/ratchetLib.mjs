@@ -3,6 +3,10 @@
 // 把工作樹和 `git merge-base HEAD origin/main` 那一版比較：
 //   失敗：既有鍵的計數變大、既有規則（群組）下多了鍵、例外清單多了項目
 //   允許：整組新規則（新的頂層鍵／新的 `// ratchet:list` 標籤）、刪除、改理由文字
+//   JSON 檔頂層的純量屬於 `(根)` 這一組；根是物件時這組一定在（清空成 `{}` 也是，見 jsonGroups），所以多一個頂層數值算新增項目；
+//   只有鍵是 `about`／`說明`／`//` 的說明字串不算項目
+//   格式錯誤（逃生門也不放行）：基準裡原本是數字的值換成了不是有限數字的值（jsonTypeChanges）、JSON 解析不了、根不是物件或陣列
+//   KEYED_ROOT 的檔（`{ 匯入者: [目標] }`）頂層每個鍵本身就是一筆例外，多一個鍵算新增項目
 // 逃生門：merge-base..HEAD 的任一 commit 訊息有 `ratchet-override: <原因>` 這一行。
 //
 // TS 例外清單的標記格式（選它而不是搬到 JSON 的理由見 PR 說明）：
@@ -47,18 +51,71 @@ function flattenJson(value, path, out) {
   else out.push([path, typeof value === "number" ? value : 1]);
 }
 
-export function jsonGroups(file, text) {
+/** 頂層每個鍵本身就是一筆例外的 JSON 檔（`{ 匯入者: [目標] }`）：新的鍵不是整組新規則，是多一筆例外。 */
+export const KEYED_ROOT = [/^packages\/[^/]+\/eslint-rules\/module-entry-allowlist\.json$/];
+
+/** 頂層這些鍵的字串值是說明文字，不是項目。 */
+const DESCRIPTION_KEYS = ["about", "說明", "//"];
+
+/**
+ * 一份 JSON 基準檔的群組：頂層是物件的鍵各自一組（`檔名::鍵`），頂層的純量放在 `檔名::(根)` 這一組（數值是計數，
+ * 其他值算 1）。根是物件時 `(根)` 一定在，空檔 `{}` 也是：基準清空之後這組照樣比，下一張 PR 再加一筆會算新增項目，
+ * 不會被當成整組新規則放行。鍵是 about／說明／`//` 的字串是說明，不算項目。KEYED_ROOT 的檔頂層的鍵也進 `(根)`。
+ * 解析不了、或根不是物件也不是陣列（`null`、純量）的檔推進 `problems`，回空的群組：比不出來，不能當成全部刪除。
+ * 計數換了型別（`2` → `"9"`）在這裡看不出來，由 jsonTypeChanges 比兩版。
+ *   jsonGroups("x.json", "{}") → Map { "x.json::(根)" → Map {} }
+ *   jsonGroups("x.json", '{ "about": "…", "a.ts": 2 }') → Map { "x.json::(根)" → Map { "a.ts" → 2 } }
+ *   jsonGroups("x.json", "null", problems) → Map {}，problems 多一條
+ */
+export function jsonGroups(file, text, problems = []) {
   const groups = new Map();
   let root;
-  try { root = JSON.parse(text); } catch { return groups; }
+  try { root = JSON.parse(text); } catch { problems.push(`${file}：不是合法的 JSON，無法比對`); return groups; }
+  if (typeof root !== "object" || root === null) { problems.push(`${file}：根是 ${JSON.stringify(root)}，不是物件或陣列，無法比對`); return groups; }
+  if (!Array.isArray(root)) groups.set(`${file}::(根)`, new Map());
+  const keyedRoot = KEYED_ROOT.some((re) => re.test(file));
   for (const [top, value] of Object.entries(root)) {
-    if (typeof value !== "object" || value === null) { entry(groups, `${file}::(根)`, top, typeof value === "number" ? value : 1); continue; }
+    if (typeof value !== "object" || value === null) {
+      if (typeof value === "string" && DESCRIPTION_KEYS.includes(top)) continue;
+      entry(groups, `${file}::(根)`, top, typeof value === "number" ? value : 1);
+      continue;
+    }
+    if (keyedRoot) entry(groups, `${file}::(根)`, top, 1);
     groups.set(`${file}::${top}`, new Map());
     const leaves = [];
     flattenJson(value, [], leaves);
     for (const [path, n] of leaves) entry(groups, `${file}::${top}`, path.join(" › "), n);
   }
   return groups;
+}
+
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * 兩版同一份 JSON 基準檔之間，原本是數字、現在不是有限數字的值（每一層的物件屬性都看）。計數一旦寫成 `"1e9"`、
+ * `"Infinity"`、`"9"`、`true` 或 `null`，群組只看得到「降成 1」，讀基準的程式卻會自動轉型，之後怎麼增加都比不出來，
+ * 所以這是格式錯誤，不是減少。路徑不見了是刪除、新的路徑由 compareGroups 算新增項目；原本就是字串的值（`"viewport": "1100"`）
+ * 換成別的值照舊放行；陣列的元素以內容為鍵，改了就是新項目，不在這裡看。任一版解析不了時回空（jsonGroups 會報）。
+ *   jsonTypeChanges("x.json", '{ "r": { "a.ts": 2 } }', '{ "r": { "a.ts": "9" } }') → ['x.json｜r › a.ts：原本是數字 2，現在是 "9"；…']
+ */
+export function jsonTypeChanges(file, baseText, headText) {
+  let base, head;
+  try { base = JSON.parse(baseText); head = JSON.parse(headText); } catch { return []; }
+  const out = [];
+  const walk = (before, after, path) => {
+    if (!isRecord(before) || !isRecord(after)) return;
+    for (const [key, was] of Object.entries(before)) {
+      if (!Object.hasOwn(after, key)) continue;
+      const now = after[key];
+      const at = [...path, key];
+      if (typeof was !== "number") { walk(was, now, at); continue; }
+      if (typeof now !== "number" || !Number.isFinite(now)) {
+        out.push(`${file}｜${at.join(" › ")}：原本是數字 ${was}，現在是 ${JSON.stringify(now)}；計數要寫成有限的數字。要放設定值或說明，請放進巢狀物件，或在 ratchetLib.mjs 的 DESCRIPTION_KEYS 加一個鍵（要審）`);
+      }
+    }
+  };
+  walk(base, head, []);
+  return out;
 }
 
 /** `text` 從 `start` 開始的字面值（[...] 或 {...}）的頂層條目原文；字串、樣板字串與註解不算括號。 */
@@ -160,21 +217,23 @@ export function resolveBase(cwd, mainRef = "origin/main") {
   return base ? { base } : { fail: `${mainRef} 與 HEAD 沒有共同祖先（歷史不完整），無法比對，所以不算通過：先 \`git fetch --unshallow origin main\`` };
 }
 
-/** 一個版本（`base` 為 commit，否則為工作樹）的所有群組。 */
-function collect(cwd, base) {
+/** 一個版本（`base` 為 commit，否則為工作樹）的所有群組與每份 JSON 基準檔的原文；JSON 的格式錯誤推進 `problems`。 */
+function collect(cwd, base, problems = []) {
   const names = base
     ? git(cwd, ["ls-tree", "-r", "--name-only", base]).split("\n")
     : git(cwd, ["ls-files", "-co", "--exclude-standard"]).split("\n");
   const read = (f) => { try { return base ? git(cwd, ["show", `${base}:${f}`]) : readFileSync(join(cwd, f), "utf8"); } catch { return null; } };
   const groups = new Map();
+  const jsonTexts = new Map();
   for (const f of new Set(names)) {
     const isJson = JSON_FILES.some((re) => re.test(f));
     if (!isJson && !isTsFile(f)) continue;
     const text = read(f);
     if (text === null || (!isJson && !text.includes("ratchet:list"))) continue;
-    for (const [g, items] of (isJson ? jsonGroups : tsGroups)(f, text)) groups.set(g, items);
+    if (isJson) jsonTexts.set(f, text);
+    for (const [g, items] of (isJson ? jsonGroups(f, text, problems) : tsGroups(f, text))) groups.set(g, items);
   }
-  return groups;
+  return { groups, jsonTexts };
 }
 
 export const OVERRIDE = /^ratchet-override:\s*\S+/im;
@@ -183,7 +242,13 @@ export const OVERRIDE = /^ratchet-override:\s*\S+/im;
 export function runRatchet({ cwd = process.cwd(), mainRef = "origin/main" } = {}) {
   const resolved = resolveBase(cwd, mainRef);
   if (resolved.fail) return { ok: false, errors: [resolved.fail], notes: [] };
-  const errors = compareGroups(collect(cwd, resolved.base), collect(cwd, null), (f) => { try { return readFileSync(join(cwd, f), "utf8"); } catch { return null; } });
+  const problems = [];
+  const before = collect(cwd, resolved.base);
+  const now = collect(cwd, null, problems);
+  for (const [f, text] of now.jsonTexts) if (before.jsonTexts.has(f)) problems.push(...jsonTypeChanges(f, before.jsonTexts.get(f), text));
+  const errors = compareGroups(before.groups, now.groups, (f) => { try { return readFileSync(join(cwd, f), "utf8"); } catch { return null; } });
+  // 格式錯誤不是放寬，是比不出來：逃生門不放行。
+  if (problems.length > 0) return { ok: false, errors: [...problems, ...errors], notes: [] };
   if (errors.length === 0) return { ok: true, errors, notes: [] };
   const trailer = (tryGit(cwd, ["log", `${resolved.base}..HEAD`, "--format=%B"]) ?? "").match(OVERRIDE);
   if (trailer) return { ok: true, errors: [], notes: [`放行：commit 訊息帶 ${trailer[0].trim()}（${errors.length} 條放寬）`, ...errors] };

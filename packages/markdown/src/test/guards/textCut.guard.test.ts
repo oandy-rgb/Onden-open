@@ -11,30 +11,21 @@
 // id raises the file's count in the baseline, in review. Removing cuts never fails
 // this; lower the baseline when it happens (it only ratchets down):
 // UPDATE_TEXTCUT_BASELINE=1 npx vitest run src/test/guards/textCut
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { code, overBaseline, sourceFiles } from "./sources";
 
 const PACKAGES = fileURLToPath(new URL("../../../../", import.meta.url));
 const BASELINE = fileURLToPath(new URL("./textCut.baseline.json", import.meta.url));
 const RAW_CUT = /\.(?:slice|substring)\(\s*0\s*,\s*(?:\d[\d_]*|[A-Z][A-Z0-9_]*)\s*\)/g;
 const OWNER = "markdown/src/graphemes.ts";
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return ["node_modules", "dist", "test", "fixtures", "__snapshots__", "vendor"].includes(entry.name) ? [] : sourceFiles(path);
-    return /\.(ts|tsx)$/.test(entry.name) && !/\.(test|spec|testing)\./.test(entry.name) ? [path] : [];
-  });
-}
-
-const code = (text: string) => text.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
-
 function counts(): Record<string, number> {
   const out: Record<string, number> = {};
   for (const pkg of ["markdown", "site", "backend", "frontend"]) {
-    for (const file of sourceFiles(join(PACKAGES, pkg, "src"))) {
+    for (const file of sourceFiles(join(PACKAGES, pkg, "src"), { skipDirs: ["vendor"] })) {
       const n = (code(readFileSync(file, "utf8")).match(RAW_CUT) ?? []).length;
       if (n > 0) out[relative(PACKAGES, file).split(sep).join("/")] = n;
     }
@@ -48,7 +39,7 @@ describe("text is cut with graphemes.ts, not String#slice", () => {
   const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, number>;
 
   it("no file has more raw cuts than its baseline", () => {
-    const over = Object.entries(found).filter(([file, n]) => n > (baseline[file] ?? 0)).map(([file, n]) => `${file}: ${n} (baseline ${baseline[file] ?? 0})`);
+    const over = overBaseline(found, baseline);
     expect(over, "cut a person's text with cutToUnits / cutToGraphemes / cutToBytes / ellipsize (@onden/markdown); if this is an id, a date or a list, raise the baseline").toEqual([]);
   });
 

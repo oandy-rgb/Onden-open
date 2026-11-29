@@ -38,7 +38,7 @@
   font-size: var(--ac-fs-xs);
   opacity: 0.6;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: var(--onden-tracking-wide);
 }
 
 .cv-layout-btn {
@@ -142,7 +142,7 @@
   font-size: var(--ac-fs-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: var(--onden-tracking-wide);
   color: var(--ac-muted);
 }
 .cv-builder-row {
@@ -231,7 +231,7 @@
   font-weight: 600;
   color: var(--ac-muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: var(--onden-tracking-wide);
   background: var(--ac-surface);
   position: sticky;
   top: 0;
@@ -330,7 +330,7 @@
 .cv-group-key {
   font-size: var(--ac-fs-xs);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: var(--onden-tracking-wide);
   color: var(--ac-muted);
 }
 .cv-group-val {
@@ -378,7 +378,7 @@
   font-weight: 600;
   color: var(--ac-ink);
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: var(--onden-tracking-wide);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -539,7 +539,7 @@
   font-size: var(--ac-fs-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: var(--onden-tracking-wide);
   color: var(--ac-muted);
   text-align: left;
 }

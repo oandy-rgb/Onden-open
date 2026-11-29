@@ -20,7 +20,7 @@
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--onden-tracking-wide);
 }
 .module-import-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .module-import-row { display: grid; grid-template-columns: 4.5em 1fr; gap: 10px; align-items: baseline; }

@@ -162,7 +162,6 @@
 .attr-panel-section-label {
   font-size: var(--ac-fs-xs);
   font-weight: 500;
-  letter-spacing: 0.02em;
   color: var(--ac-muted);
   margin: 0 0 6px;
   display: block;

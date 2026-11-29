@@ -7,7 +7,6 @@
   gap: 5px;
   font-family: var(--onden-font-mono, monospace);
   font-size: var(--ac-fs-xs);
-  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 button.tasks-reminder--cta {

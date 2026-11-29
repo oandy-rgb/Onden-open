@@ -39,7 +39,7 @@
   font-weight: 600;
   color: var(--ac-muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--onden-tracking-wide);
   margin-bottom: 6px;
 }
 /* The heading actions (the "+") sit on the right. */

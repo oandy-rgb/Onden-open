@@ -50,7 +50,7 @@
 | 字級 `font-size` | 12、13、14、16、20、24、34 | `fe-css-font-size`（只擋寫死的 px，`em`／`%` 放行，基準 0） | 13 種 token 與 `em` |
 | 字重 `font-weight` | 400、600、700 | `fe-css-font-weight`：**286 條／87 檔** | 6 種（100、400、500、600、700、900）；寫死 300 處 |
 | 行高 `line-height` | 1、1.3、1.5、1.8 | `fe-css-line-height`：**159 條／62 檔** | 21 種；寫死 171 處 |
-| 字距 `letter-spacing` | 0、0.04em、-0.02em | `fe-css-letter-spacing`：**35 條／19 檔** | 11 種 |
+| 字距 `letter-spacing` | 0、0.04em、-0.02em | `fe-css-letter-spacing`：**1 條／1 檔**（2026-11-29 第十二批從 35 降下來；剩與已發布網站共用的 `MarkdownRenderer.css`） | 1 種 |
 | 字體 `font-family` | sans、serif、mono、kai（都經 token） | `fe-css-font-family`：**嚴格（0 條）**（2026-11-29 第十一批清完，已從 `RATCHET_RULES` 拿掉） | 無 |
 | 間距 `spacing`（padding／margin／gap） | 2、4、8、12、16、24、32、48 | `fe-css-spacing`：**2294 條／143 檔** | 95 種 px；寫死約 2360 個值，用 token 只有 155 處 |
 | 圓角 `radius` | 4、8、12、膠囊 | `fe-css-radius`（只擋寫死，基準 0） | 6 種 token（2、4、6、12、16、膠囊） |
@@ -72,7 +72,7 @@
 
 **這 14 條基準是待清的存量，不是許可**（擁有者 2026-11-20 決定接受「凍住現況、只准減不准增」，不算違反「例外清單全部清空」）：每一條都要有往下減的負責人或批次，搬完一種就把基準降到 0 並從 `RATCHET_RULES` 拿掉。**目前還沒有指派負責人或批次**——14 條都是空缺，由擁有者排定第一批時填在這裡（規則 → 批次 → 負責人）。
 
-**進度（2026-11-29，外觀第十、十一批）**：14 條裡 `fe-css-font-family` 清到 0，已從 `RATCHET_RULES` 拿掉、變成嚴格模式，剩 13 條還在逐檔計數；其中 `fe-css-focus-ring` 已從 44 降到 8（剩下的理由見上表），另外 12 條還沒開始。字體也不再讀 Tailwind 的 `--font-*` 別名（app 裡有些根本沒定義，會落到 Georgia 或繼承），一律用 `--ac-font-*`；只有與已發布網站共用的 `MarkdownRenderer.css` 照舊。
+**進度（2026-11-29，外觀第十、十一批）**：14 條裡 `fe-css-font-family` 清到 0，已從 `RATCHET_RULES` 拿掉、變成嚴格模式，剩 13 條還在逐檔計數；其中 `fe-css-focus-ring` 已從 44 降到 8（剩下的理由見上表），`fe-css-letter-spacing` 35 → 1（第十二批）；另外 11 條還沒開始。字體也不再讀 Tailwind 的 `--font-*` 別名（app 裡有些根本沒定義，會落到 Georgia 或繼承），一律用 `--ac-font-*`；只有與已發布網站共用的 `MarkdownRenderer.css` 照舊。
 
 基準的數法：**一條宣告算一條**（`padding: 6px 10px` 是一條，不是兩個值），逐檔計數，記在 `scripts/allowlist-baseline.json`，只准減不准增（與 `be-raw-sql` 同一種棘輪）。新加的規則共 14 條（12 條 CSS、2 條 TSX）；`border-style`、`border-where` 沒有規則（原因見表）。**這 14 條都是「今天的數量不准再多」，不是「今天已經乾淨」**：基準以內的舊寫法照舊，要靠後續的分批搬到刻度上，每搬一批把基準降下來，降到 0 時從 `scripts/allowlistLib.mjs` 的 `RATCHET_RULES` 拿掉，變成和 `fe-css-color` 一樣的嚴格模式。
 
@@ -139,7 +139,7 @@ A 的做法：保留的名字少於今天；其餘併入。
 
 ### 4.5 字距 `letter-spacing`
 
-0（預設）、0.04em（全大寫的小標籤；中文介面很少用）、-0.02em（筆記標題）。其他 0.01–0.06em、0.5px 併入這三個。
+0（預設，`--onden-tracking-normal`）、0.04em（全大寫或極小的標籤，`--onden-tracking-wide`；原本是 0.06em，第十二批改成這份文件定的 0.04em）、-0.02em（標題，`--onden-tracking-tight`）。其他 0.01–0.06em、0.5px 併入這三個：第十二批把 0.03em 以上或全大寫的併入 wide，負值併入 tight，0.01–0.02em 的小寫字拿掉（回到 0）。
 
 **只能由普查看到**：繼承來的字距、`calc()` 算出的字距。
 

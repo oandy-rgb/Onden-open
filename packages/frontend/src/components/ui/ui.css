@@ -72,7 +72,7 @@
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: var(--onden-tracking-wide);
   text-transform: uppercase;
 }
 

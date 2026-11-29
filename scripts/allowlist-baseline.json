@@ -634,25 +634,7 @@
   },
   "fe-css-legacy-token": {},
   "fe-css-letter-spacing": {
-    "components/CardNode.css": 2,
-    "components/CommandPalette.css": 1,
-    "components/HomeStart.css": 2,
-    "components/InboxReview.css": 1,
-    "components/MarkdownRenderer.css": 1,
-    "components/ModuleImportConfirm.css": 1,
-    "components/NavLayoutEditor.css": 2,
-    "components/NodeAttributesPanel.css": 1,
-    "components/ObsidianImport.css": 1,
-    "components/OndenQueryBlock.css": 1,
-    "components/SchemaLens.css": 2,
-    "components/ShortcutsCheatsheet.css": 1,
-    "components/collections/CollectionView.css": 6,
-    "components/ui/ui.css": 1,
-    "components/viewTabs/ViewTabs.css": 1,
-    "components/views/BaseRenderer.css": 2,
-    "modules/tasks/TasksMode.css": 1,
-    "styles/global.css": 7,
-    "styles/sidebar.css": 1
+    "components/MarkdownRenderer.css": 1
   },
   "fe-css-line-height": {
     "browserApp/BrowserAppShell.css": 1,

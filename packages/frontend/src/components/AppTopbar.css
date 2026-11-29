@@ -177,7 +177,7 @@
     height: max(100%, var(--onden-tap));
     transform: translate(-50%, -50%);
   }
-  .app-topbar .user-chip:focus-visible { outline: 2px solid var(--ac-focus); outline-offset: 2px; }
+  .app-topbar .user-chip:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
   .app-topbar .user-badge { top: -2px; right: -2px; width: 10px; height: 10px; }
   /* The avatar's 44px touch area reaches 8px past its 28px circle, the 40px search button's 2px past its edge:
      10px apart keeps the two areas from overlapping (the layout audit measured 43px wide for search at 8px). */

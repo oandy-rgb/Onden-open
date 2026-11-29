@@ -65,7 +65,7 @@
   background: transparent; color: var(--ac-muted);
 }
 .settings-header-icon:active, .settings-back:active { background: var(--ac-overlay-hover); }
-.settings-header-icon:focus-visible, .settings-back:focus-visible { outline: 2px solid var(--ac-focus); outline-offset: -2px; }
+.settings-header-icon:focus-visible, .settings-back:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 /* Level 2: back (‹ 設定) | title, centred | close. */
 .settings-modal--phone .settings-header--phone-category {
   display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; padding-left: 4px;
@@ -99,7 +99,7 @@
   content: ""; position: absolute; top: 0; right: 0; left: 52px; border-top: 1px solid var(--ac-line);
 }
 .settings-list-row:active { background: var(--ac-raised); }
-.settings-list-row:focus-visible { outline: 2px solid var(--ac-focus); outline-offset: -2px; }
+.settings-list-row:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 .settings-list-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; color: var(--ac-muted); }
 .settings-list-icon svg { width: 20px; height: 20px; }
 .settings-list-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

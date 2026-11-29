@@ -146,11 +146,7 @@ describe("close buttons (item 6)", () => {
 // (outside) or --ac-focus-inset (rows that clip). `outline: none` only goes down.
 // ratchet:list OUTLINE_PENDING
 const OUTLINE_PENDING: Exceptions = {
-  "modules/tasks/tasks.css": PENDING,
-  "components/history/WorkspaceHistory.css": PENDING,
   "components/history/NoteHistory.css": PENDING,
-  "components/AppTopbar.css": PENDING,
-  "settings/SettingsModal.css": PENDING,
   "styles/global.css": PENDING,
   "styles/sidebar.css": PENDING,
   "modules/website/studio/StyleChoices.css": "the selected swatch draws a gap ring in the page colour, not a focus ring",
@@ -261,9 +257,7 @@ export function duplicateKeyframes(files: { file: string; css: string }[]): stri
   return [...seen].filter(([, where]) => where.length > 1).flatMap(([name, where]) => [...new Set(where)].map((f) => `${f}:${name}`));
 }
 // ratchet:list DEAD_CLASSES
-const DEAD_CLASSES: Exceptions = {
-  "styles/global.css": `${PENDING}; .segmented-control has no user (the real segmented groups are hand-made)`,
-};
+const DEAD_CLASSES: Exceptions = {};
 
 describe("keyframes and dead CSS (item 14)", () => {
   it("a @keyframes name is defined once across all stylesheets", () => {

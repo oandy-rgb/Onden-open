@@ -138,6 +138,9 @@ export const CENSUS_SOURCE = String.raw`
     const addColour = (c, el, prop, key) => { const v = colourName(c); if (v) add('colour', v, el, prop, key); };
     const BUTTONY = 'button, [role=button], [role=tab], [role=menuitem], [role=option], summary';
     const FIELD = 'input, textarea, select, [contenteditable=true], [role=textbox], [role=combobox], [role=searchbox]';
+    // Frames the owner kept on purpose (2026-11-29, docs/agents/appearance-rules.md §4.8 「例外」): content on a board,
+    // and the unscheduled-tasks box whose dashed line says "not a block on the timeline". Listed, not inferred.
+    const FRAME_EXCEPTIONS = [['.card-node', 'board-card'], ['.tk-unscheduled', 'unscheduled-box']];
     const SIDES = ['top', 'right', 'bottom', 'left'];
     const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
 
@@ -223,7 +226,9 @@ export const CENSUS_SOURCE = String.raw`
         const dashed = styles.has('dashed') || styles.has('dotted');
         const buttony = el.matches(BUTTONY);
         let where;
-        if (sides.length >= 3) {
+        const exception = FRAME_EXCEPTIONS.find(([sel]) => el.matches(sel));
+        if (exception) where = 'ok:exception-' + exception[1];
+        else if (sides.length >= 3) {
           where = el.matches(FIELD) ? 'ok:field-frame' : /^(TD|TH|TABLE)$/.test(tag) ? 'ok:table-grid' : dashed ? 'ok:dashed-drop-area'
             : buttony ? 'off:按鈕外面一圈框' : 'off:' + (sides.length === 4 ? '四邊' : '三邊') + '都有框（非欄位、非表格）';
         } else if (sides.length === 2) where = 'off:兩邊有框';

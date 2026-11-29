@@ -37,6 +37,11 @@ async function hangingEdges(p: Peer): Promise<{ table: string; column: string; o
   return all.filter((e) => hangs.has(e.on));
 }
 const hangingTables = async (p: Peer) => [...new Set((await hangingEdges(p)).map((e) => e.table))].sort();
+/** The cascading edges whose table a bundle writes before the table it hangs on, in `order` (tables in the order of UNIT_SOURCES). A merge works out every table before it
+ *  writes any and reads, as it writes each, whether its rows are still there (dbRows.ts withRowsGoneSincePlanned): a row the cascade of an earlier table took is seen
+ *  as gone only when the table it hangs on is written first. */
+const writtenBeforeTheirParent = (edges: readonly { table: string; on: string }[], order: readonly string[]): string[] =>
+  edges.filter((e) => e.table !== e.on && order.indexOf(e.on) >= order.indexOf(e.table)).map((e) => `${e.table} -> ${e.on}`);
 
 type OnNote = Record<string, { key: string; row: string }[]>;
 /** Every row of a carried table that hangs on one of `notes` on `p` (through rows that hang on rows), table by table: its key and its carried columns as JSON. */
@@ -156,6 +161,13 @@ async function everyTable(): Promise<{ a: Peer; b: Peer; c: Peer; notes: string[
     const paragraph = (await q<{ id: string }>(`SELECT id::text FROM block_nodes WHERE note_id = $1 AND text_cache LIKE 'B''s paragraph%'`, [DAY])).rows[0]!.id;
     await writeAsOwner(b!, `INSERT INTO function_refs (workspace_id, function_id, holder_block_id, config) VALUES ($1, 'review', $2, '{"due": "B"}'::jsonb)`, [b!.ws, paragraph]);
     await writeAsOwner(b!, `INSERT INTO actor_module_settings (actor_id, tag_id, settings) VALUES ($1, $2, '{"by": "B"}'::jsonb)`, [b!.owner.id, TAG_DAY]);
+    // the tables batch 5 carries that hang on a note (migration 236): a suggestion and its item, a link's binding written in the note, a person's progress on it
+    const agent = (await q<{ id: string }>(`SELECT id::text FROM actors WHERE workspace_id = $1 AND type = 'agent' ORDER BY id LIMIT 1`, [b!.ws])).rows[0]!.id;
+    const suggestion = (await q<{ s: string }>(`SELECT space_id::text AS s FROM content_nodes WHERE id = $1`, [DAY])).rows[0]!.s;
+    await writeAsOwner(b!, `INSERT INTO ai_edit_suggestions (id, workspace_id, space_id, node_id, agent_actor_id, base_markdown, base_title, proposal_hash) VALUES ('e5e5e5e5-0000-4e5e-8e5e-e5e5e5e5e5e5', $1, $2, $3, $4, 'the day', 'A day', 'b-remade')`, [b!.ws, suggestion, DAY, agent]);
+    await writeAsOwner(b!, `INSERT INTO ai_edit_suggestion_items (suggestion_id, seq, kind, base_text, new_text) VALUES ('e5e5e5e5-0000-4e5e-8e5e-e5e5e5e5e5e5', 0, 'replace', 'the day', 'B''s day')`, []);
+    await writeAsOwner(b!, `INSERT INTO block_link_bindings (workspace_id, note_id, link_text, anchor_id) VALUES ($1, $2, 'm/b link', 'anc-b')`, [b!.ws, DAY]);
+    await writeAsOwner(b!, `INSERT INTO review_states (workspace_id, node_id, actor_id, state) VALUES ($1, $2, $3, '{"by": "B"}')`, [b!.ws, DAY, b!.owner.id]);
   });
   const onB = await rowsOn(b!, [DAY, TAG_DAY]);
   return { a: a!, b: b!, c: c!, notes: [DAY, TAG_DAY], onB };
@@ -169,6 +181,19 @@ describe.skipIf(!isTestDatabase())("rows on a note made again under its id: the 
     for (const t of ["node_positions", "note_pointers", "block_anchors", "block_node_tags", "actor_module_settings"]) expect(tables, t).toContain(t);
     // and does not find what it must not: the notes themselves, the feeds' mutes (they hang on a feed), the workspace's tables
     for (const t of ["content_nodes", "rss_mutes", "spaces", "workspaces"]) expect(tables, t).not.toContain(t);
+  }, 600_000);
+
+  it("every table that hangs on a note is written after the table it hangs on (UNIT_SOURCES order), so a row the cascade took is seen as gone; swapping two names the edge", async () => {
+    const [a] = await threePeers(open);
+    const edges = await hangingEdges(a!);
+    const order = [...new Set(UNIT_SOURCES.map((s) => s.table))];
+    expect(edges.length).toBeGreaterThan(0);
+    expect(writtenBeforeTheirParent(edges, order)).toEqual([]);
+    // negative control: a paragraph row's tags put before the paragraph rows
+    const swapped = [...order];
+    const [i, j] = [swapped.indexOf("block_nodes"), swapped.indexOf("block_node_tags")];
+    [swapped[i], swapped[j]] = [swapped[j]!, swapped[i]!];
+    expect(writtenBeforeTheirParent(edges, swapped)).toContain("block_node_tags -> block_nodes");
   }, 600_000);
 
   it("every table that hangs on a note, and a chain: B's rows reach A and C; the paragraph A's delete had seen is on no node; everything settles", async () => {
@@ -311,10 +336,9 @@ describe.skipIf(!isTestDatabase())("rows on a note made again under its id: the 
     await expectSettled([a!, b!, c!], [DAY]);
   }, 900_000);
 
-  // Found by the order "ca, ba, cb" of the test above when B also changed D's TITLE (main has it too, without this batch: the same order and steps fail there on the
-  // same column): a note's slug is no unit (README 「slug」). A creation that wins `*` over a note that is here writes its carried columns, the slug among them
-  // (dbRows.ts carriedFrom `overwrite`), while this node's own later title stays the winner of `title`: on B the slug is then the creation's, under B's title; on A,
-  // which took B's title as the incoming winner, it is the title's. Pinned, not fixed here (the slug's rule, not the rows on the note).
+  // Found by the order "ca, ba, cb" of the test above when B also changed D's TITLE: while a note's slug was no unit, a creation that won `*` over a note that was
+  // here wrote its carried slug while this node's own later title stayed the winner of `title`, so two nodes ended with two slugs under one title. The slug is a
+  // unit since migration 235 (the slug a write chose, settled from the units on every node: spine/noteSlugs.ts settleReceivedSlugs), so both end with the same.
   async function slugOverRetitled(): Promise<{ a: Peer; b: Peer }> {
     const [a, b, c] = await threePeers(open);
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: DAY, title: "A day", markdown: "the day", space_id: a!.space }));
@@ -328,14 +352,7 @@ describe.skipIf(!isTestDatabase())("rows on a note made again under its id: the 
     return { a: a!, b: b! };
   }
   const slugAndTitle = (p: Peer) => onNode(p.node, async () => (await q<{ slug: string; title: string }>(`SELECT slug, title FROM content_nodes WHERE id = $1`, [DAY])).rows[0]);
-  it("the slug of a note made again, under a title another node changed: what differs today (the same title, two slugs)", async () => {
-    const { a, b } = await slugOverRetitled();
-    const [sa, sb] = [await slugAndTitle(a), await slugAndTitle(b)];
-    expect(sa?.title, "the same title").toBe(sb?.title);
-    expect(sb?.slug, "B: the slug of C's creation").toBe("the-same-day-again");
-    expect(sa?.slug, "A: the slug of B's title").not.toBe(sb?.slug);
-  }, 600_000);
-  it.fails("FINDING: the slug of a note made again, under a title another node changed: the same slug on both (fails today: the slug is no unit, so a creation that wins `*` writes its own slug under this node's later title; README 「slug」, fixed with the slug as a unit)", async () => {
+  it("the slug of a note made again, under a title another node changed: the same slug and title on both", async () => {
     const { a, b } = await slugOverRetitled();
     expect(await slugAndTitle(b)).toEqual(await slugAndTitle(a));
   }, 600_000);

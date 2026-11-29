@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { apiOnError } from "../../httpError.js";
 import { getWorkspaceId, q } from "../../db.js";
-import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS, comparedSql, type DerivedColumns } from "../../spine/snapshotTables.js";
+import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS, comparedSql, wholeWorkspace, type DerivedColumns } from "../../spine/snapshotTables.js";
 import stampedSnapshotRouter from "../../routes/stampedSnapshot.js";
 import { setSiteConfig } from "./siteConfigFixture.js";
 import { snapshotScope, snapshotScopeFor } from "../../services/readPolicy.js";
@@ -215,14 +215,25 @@ export function rowsOf(node: RealNode | null, world: Pick<SourceWorld, "ws" | "o
 
 export type StampRow = { table_name: string; row_key: string; field: string; origin: string; seq: string; hlc_wall: string; hlc_counter: number; author: string | null; device: string | null; deleted: boolean; saw: Record<string, number>; meta: unknown };
 
-/** The ids of notes and spaces of the workspace that `world.owner` cannot read (their stamps are not in the owner's snapshot). */
+/** The ids of notes, spaces and other people of the workspace whose rows `world.owner` cannot read, and the keys of every other row out of the owner's scope (their
+ *  stamps are not in the owner's snapshot, nor in a bundle to the owner). */
 export function outOfScopeIds(node: RealNode | null, world: Pick<SourceWorld, "ws" | "owner">): Promise<string[]> {
   return onNode(node, async () => {
     const noteParams: unknown[] = [world.ws];
     const notes = await q<{ id: string }>(`SELECT t.id::text FROM content_nodes t WHERE t.workspace_id = $1 AND NOT (${snapshotScope(world.owner, noteParams, true).nodeRow("t")})`, noteParams);
     const spaceParams: unknown[] = [world.ws];
     const spaces = await q<{ id: string }>(`SELECT t.id::text FROM spaces t WHERE t.workspace_id = $1 AND NOT (${snapshotScope(world.owner, spaceParams, true).space("t.id")})`, spaceParams);
-    return [...notes.rows, ...spaces.rows].map((r) => r.id);
+    // another person: their own rows (preferences, keyed by the person) are no one else's to read (snapshotTables.json `{person:…}`), so their stamps are not carried either
+    const people = await q<{ id: string }>(`SELECT id::text FROM actors WHERE workspace_id = $1 AND type = 'human' AND id <> $2`, [world.ws, world.owner.id]);
+    // and every other row the owner's scope leaves out whose key names none of those (a review card's id is derived from its card and person, a suggestion's is its
+    // own): a bundle to the owner withholds such a row and its stamps (spine/stampedBundle.ts), so a node that never held it holds none of them either
+    const rows: string[] = [];
+    for (const spec of SNAPSHOT_SPECS) for (const def of spec.stamps ?? []) {
+      const params: unknown[] = [world.ws];
+      const inScope = spec.where(snapshotScope(world.owner, params, true)), anywhere = spec.where(wholeWorkspace());
+      rows.push(...(await q<{ k: string }>(`SELECT ${def.rowKey} AS k FROM "${spec.table}" t WHERE (${anywhere}) AND NOT (${inScope})`, params)).rows.map((r) => r.k));
+    }
+    return [...notes.rows, ...spaces.rows, ...people.rows].map((r) => r.id).concat(rows);
   });
 }
 
@@ -272,7 +283,6 @@ export function notCarriedOnPurpose(world: Pick<SourceWorld, "secretNote" | "sec
     node_attributes: `t.source NOT IN ('ui', 'explicit', 'dispatcher') OR t.node_id::text = '${world.secretNote}'`,
     node_edges: `t.origin <> 'manual'`,
     actor_prefs: `t.actor_id::text = ${friend}`,
-    // a suggestion that was decided has nothing left to merge
-    ai_edit_suggestion_items: `t.status <> 'pending'`,
+    // (a decided suggestion item is carried since migration 236: its decision travels by bundle)
   };
 }

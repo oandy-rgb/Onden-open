@@ -150,7 +150,8 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
           done.attr++;
         } else if (op === "unattr" && mine.length) {
           const withAttr = inSeedOrder((await q<{ node_id: string; title: string; key: string }>(
-            `SELECT a.node_id::text, n.title, a.key FROM node_attributes a JOIN content_nodes n ON n.id = a.node_id WHERE a.workspace_id = $1 AND a.source = 'ui' AND a.key = ANY($2::text[])`,
+            // a value of a note that is not in the trash: the route refuses to change a trashed note's values, as `attr` writes only live notes' (`mine`)
+            `SELECT a.node_id::text, n.title, a.key FROM node_attributes a JOIN content_nodes n ON n.id = a.node_id WHERE a.workspace_id = $1 AND a.source = 'ui' AND a.key = ANY($2::text[]) AND n.deleted_at IS NULL`,
             [peer.ws, ATTR_KEYS])).rows, (x) => `${x.title}\n${x.key}`);
           if (withAttr.length) {
             const x = rng.pick(withAttr);
@@ -263,7 +264,9 @@ export async function writeEachRowKind(peer: Peer, rng: Rng, trace?: string[]): 
   });
 }
 
-const ROW_KINDS = ["position", "spaceName", "capability", "member", "feed", "mute", "calendar", "moduleSettings", "config", "moduleSwitch"] as const;
+const ROW_KINDS = ["position", "spaceName", "capability", "member", "feed", "mute", "calendar", "moduleSettings", "config", "moduleSwitch",
+  // the tables a snapshot carried with genesis stamps only (migrations 236, 237)
+  "pref", "review", "focus", "suggestion", "binding", "operator"] as const;
 const ROW_TURNS = new Map<string, number>();
 /** Forget whose turn each row kind is (ROW_TURNS is kept per peer NAME, across tests): a test that calls this first draws the same writes for a seed whatever ran before it
  *  in its file (the shuffled order otherwise changes them: review of the snapshot-source batch, round 1, A3). */
@@ -344,6 +347,71 @@ async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof 
     case "moduleSwitch": {
       const id = rng.pick(["rss", "website", "calendar", "canvas"]);
       return one(`moduleSwitch ${id}`, `UPDATE workspaces SET modules_off = CASE WHEN modules_off ? $2 THEN modules_off - $2 ELSE modules_off || to_jsonb($2::text) END WHERE id = $1`, [peer.ws, id]);
+    }
+    case "pref": {
+      const [key, value] = [rng.pick(["navLayout", "theme", "palette"]), `${peer.name}-${n}`];
+      return one(`pref ${key} ${value}`, `INSERT INTO actor_prefs (actor_id, key, value) VALUES ($1, $2, $3::jsonb) ON CONFLICT (actor_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+        [owner, key, JSON.stringify(value)]);
+    }
+    case "review": {
+      if (!mine.length) return null;
+      const [card, due] = [rng.pick(mine), `2026-12-${String(1 + rng.int(28)).padStart(2, "0")}`];
+      return one(`review "${card.title}" ${due}`, `INSERT INTO review_states (workspace_id, node_id, actor_id, state) VALUES ($1, $2, $3, $4)
+                         ON CONFLICT (node_id, actor_id) DO UPDATE SET previous_state = review_states.state, state = EXCLUDED.state, updated_at = now()`,
+        [peer.ws, card.id, owner, JSON.stringify({ due, by: peer.name, reps: n })]);
+    }
+    case "focus": {
+      // a running record is named by its sentence, which every record the generator starts is given (a record of the world is ended)
+      const running = inSeedOrder((await q<{ id: string; note: string }>(`SELECT id::text, COALESCE(note, '') AS note FROM focus_sessions WHERE actor_id = $1 AND ended_at IS NULL`, [owner])).rows, (f) => f.note)[0];
+      if (running) return one(`focus "${running.note}" ended`, `UPDATE focus_sessions SET ended_at = now(), note = $2, updated_at = now() WHERE id = $1`, [running.id, `${peer.name} focus ${n}`]);
+      const [task, note] = [mine.length ? rng.pick(mine) : null, `${peer.name} focus ${n} running`];
+      return one(`focus "${note}" on "${task?.title ?? "no task"}"`, `INSERT INTO focus_sessions (id, workspace_id, actor_id, task_id, started_at, note) VALUES ($1, $2, $3, $4, now() - interval '10 minutes', $5)`,
+        [uuidFrom(rng), peer.ws, owner, task?.id ?? null, note]);
+    }
+    case "suggestion": {
+      // an item is named by its suggestion's proposal and its place in it (the generator gives each proposal its own name)
+      const pending = inSeedOrder((await q<{ id: string; name: string }>(`SELECT i.id::text, s.proposal_hash || '/' || i.seq AS name FROM ai_edit_suggestion_items i JOIN ai_edit_suggestions s ON s.id = i.suggestion_id
+        WHERE s.workspace_id = $1 AND i.status = 'pending'`, [peer.ws])).rows, (i) => i.name);
+      if (pending.length && rng.chance(0.6)) {
+        const [item, status] = [rng.pick(pending), rng.pick(["accepted", "rejected"])];
+        return one(`suggestion "${item.name}" ${status}`, `UPDATE ai_edit_suggestion_items SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`, [item.id, status, owner]);
+      }
+      const agent = inSeedOrder((await q<{ id: string; name: string }>(`SELECT id::text, name FROM actors WHERE workspace_id = $1 AND type = 'agent'`, [peer.ws])).rows, (x) => x.name)[0];
+      if (!agent || !mine.length) return null;
+      const [sug, note, proposal] = [uuidFrom(rng), rng.pick(mine), `${peer.name}-${n}`];
+      await one(`suggestion "${proposal}"`, `INSERT INTO ai_edit_suggestions (id, workspace_id, space_id, node_id, agent_actor_id, base_markdown, base_title, proposal_hash)
+                 SELECT $1, $2, space_id, id, $4, markdown, title, $5 FROM content_nodes WHERE id = $3`, [sug, peer.ws, note.id, agent.id, proposal]);
+      return one(`suggestion "${proposal}" on "${note.title}" by "${agent.name}"`, `INSERT INTO ai_edit_suggestion_items (id, suggestion_id, seq, kind, base_text, new_text) VALUES ($1, $3, 0, 'replace', 'a', $4), ($2, $3, 1, 'comment', '', $4)`,
+        [uuidFrom(rng), uuidFrom(rng), sug, `${peer.name} ${n}`]);
+    }
+    case "binding": {
+      if (!mine.length) return null;
+      const [note, text] = [rng.pick(mine), `words ${rng.int(6)}`];
+      // a link text bound again names the new anchor (a person confirmed another paragraph): every pick writes
+      return one(`binding "${note.title}" "${text}"`, `INSERT INTO block_link_bindings (workspace_id, note_id, link_text, anchor_id) VALUES ($1, $2, $3, $4)
+                         ON CONFLICT (workspace_id, note_id, link_text) DO UPDATE SET anchor_id = EXCLUDED.anchor_id`,
+        [peer.ws, note.id, text, `anc-${peer.name}-${n}`]);
+    }
+    case "operator": {
+      // a person or AI operator is written on the main server only (migration 237): the node that never joined makes or renames one; a device changes what an AI
+      // operator may do in its space (its membership, a table of its own). Operators are named: the generator gives each its own name
+      const joined = (await q(`SELECT 1 FROM sync_join WHERE workspace_id = $1 AND state = 'done'`, [peer.ws])).rows.length > 0;
+      const agents = inSeedOrder((await q<{ id: string; name: string }>(`SELECT id::text, name FROM actors WHERE workspace_id = $1 AND type = 'agent'`, [peer.ws])).rows, (x) => x.name);
+      const helpers = agents.filter((x) => x.name.startsWith("Helper "));
+      if (!joined) {
+        if (helpers.length && rng.chance(0.5)) {
+          const [x, name, mode] = [rng.pick(helpers), `Helper ${peer.name} ${n}`, rng.pick(["suggest", "apply"])];
+          return one(`operator "${x.name}" → "${name}" ${mode}`, `UPDATE actors SET name = $2, write_mode = $3 WHERE id = $1`, [x.id, name, mode]);
+        }
+        const [id, name] = [uuidFrom(rng), `Helper ${peer.name} ${n}`];
+        await one(`operator "${name}" made`, `INSERT INTO actors (id, workspace_id, name, type, write_mode) VALUES ($1, $2, $3, 'agent', 'suggest')`, [id, peer.ws, name]);
+        return one(`operator "${name}" made, a member`, `INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'suggest')`, [peer.space, id]);
+      }
+      const pool = helpers.length ? helpers : agents;
+      if (!pool.length) return null;
+      const [x, permission] = [rng.pick(pool), rng.pick(["view", "suggest", "edit"])];
+      return one(`operator "${x.name}" ${permission}`, `INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, $3) ON CONFLICT (space_id, actor_id) DO UPDATE SET permission = EXCLUDED.permission`,
+        [peer.space, x.id, permission]);
     }
   }
 }

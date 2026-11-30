@@ -16,6 +16,8 @@ green_run_for_tree() {
     green=$(printf '%s\n' "$jobs" | awk -F'\t' '$1 == "success" { print $2 }' | grep -cE "$GREEN_RUN_REQUIRED" || true)
     all=$(printf '%s\n' "$jobs" | cut -f2 | grep -cE "$GREEN_RUN_REQUIRED" || true)
     if [ "$all" -eq "$GREEN_RUN_WANT" ] && [ "$green" -eq "$GREEN_RUN_WANT" ]; then echo "$id"; return 0; fi
-  done < <(gh api "repos/$repo/actions/workflows/ci.yml/runs?status=completed&per_page=60" \
-    --jq '.workflow_runs[] | "\(.id) \(.head_sha) \(.head_commit.tree_id)"' 2>/dev/null || true)
+  # Not `?status=completed`: GitHub leaves a run out of that filtered list once one of its jobs was re-run, even after the
+  # re-run finished green, so a run made green by a rerun was never found. The status is read from each run instead.
+  done < <(gh api "repos/$repo/actions/workflows/ci.yml/runs?per_page=100" \
+    --jq '.workflow_runs[] | select(.status == "completed") | "\(.id) \(.head_sha) \(.head_commit.tree_id)"' 2>/dev/null || true)
 }

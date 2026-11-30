@@ -43,20 +43,28 @@ import { DAY, HOUR, instantArb, offsetChangesNear, referenceDay, startHourArb, z
 const backendDay = (at: number, timeZone: string, dayStartHour: number) => localDayId(new Date(at), { timeZone, dayStartHour });
 const frontendDay = (at: number, timeZone: string, dayStartHour: number) => lib.dateIdAt(new Date(at), timeZone, dayStartHour);
 
-/** The last millisecond of `dateId` on the clock (zone, start hour): the next day's start less 1 ms,
- *  with the zone's offset applied twice so a day with a clock change lands on its own boundary. */
+/** The last millisecond of `dateId` on the clock (zone, start hour): the last instant whose reference day is
+ *  `dateId`, found from the zone's real offsets rather than computed from one. Around the next day's start
+ *  (wall midnight + start hour; the real instant is within about 14 h of it) it walks back in 15-minute steps
+ *  to the latest instant still on the day, then bisects the step after it. 15 minutes is below every offset
+ *  shift and every repeated stretch in the tz database (the shortest is 30 minutes), so a step holds at most
+ *  one boundary. That covers a skipped midnight, a clock set back over midnight (the day's last hour happens
+ *  twice) and 30-minute shifts alike. */
 function endOfDay(dateId: string, timeZone: string, dayStartHour: number): number {
-  const midnightAsUtc = Date.parse(`${lib.addDays(dateId, 1)}T00:00:00Z`) + dayStartHour * HOUR;
-  const fmt = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const offsetAt = (instant: number): number => {
-    const p = Object.fromEntries(fmt.formatToParts(new Date(instant)).map((part) => [part.type, part.value]));
-    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second)) - Math.floor(instant / 1000) * 1000;
-  };
-  // When the wall-clock midnight does not exist (a DST jump over 00:00) the two guesses differ: the later one
-  // is the first instant of the next day.
-  const first = midnightAsUtc - offsetAt(midnightAsUtc);
-  const second = midnightAsUtc - offsetAt(first);
-  return Math.max(first, second) - 1;
+  const STEP = 15 * 60_000;
+  const nextStartAsUtc = Date.parse(`${lib.addDays(dateId, 1)}T00:00:00Z`) + dayStartHour * HOUR;
+  const onDay = (instant: number) => referenceDay(instant, timeZone, dayStartHour) === dateId;
+  let lastOn = Math.floor((nextStartAsUtc + 14 * HOUR) / STEP) * STEP;
+  while (!onDay(lastOn)) {
+    lastOn -= STEP;
+    if (lastOn < nextStartAsUtc - 40 * HOUR) throw new Error(`no instant on ${dateId} in ${timeZone}`);
+  }
+  let lo = lastOn, hi = lastOn + STEP; // onDay(lo); the day ends before hi
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (onDay(mid)) lo = mid; else hi = mid;
+  }
+  return lo;
 }
 
 describe("calendar day: backend = frontend = reference", () => {
@@ -98,6 +106,26 @@ describe("calendar day: backend = frontend = reference", () => {
     for (const id of [backendDay, frontendDay]) {
       expect(id(end, zone, hour)).toBe(day);
       expect(id(end + 1, zone, hour)).toBe(lib.addDays(day, 1));
+    }
+  });
+
+  // Clock set back (Auckland 2026-04-05 and 2021-04-04, 03:00 -> 02:00) and a 30-minute shift (Lord Howe
+  // 2028-04-01, 02:00 -> 01:30), both over the end of a day or its repeated hours; plus Santiago's skipped midnight.
+  it.each([
+    ["Pacific/Auckland", "2026-04-05"],
+    ["Pacific/Auckland", "2021-04-04"],
+    ["Australia/Lord_Howe", "2028-04-01"],
+    ["America/Santiago", "2029-09-01"],
+  ])("%s %s (and its neighbours): end of day is the last instant on the day", (zone, date) => {
+    for (const hour of [0, 1, 2, 3, 6]) for (const offset of [-1, 0, 1]) {
+      const day = lib.addDays(date, offset);
+      const end = endOfDay(day, zone, hour);
+      for (const id of [backendDay, frontendDay]) {
+        expect(id(end, zone, hour)).toBe(day);
+        expect(id(end + 1, zone, hour)).toBe(lib.addDays(day, 1));
+      }
+      // nothing later on the day: the next 3 hours never come back to it
+      for (let t = end + 1; t <= end + 3 * HOUR; t += 5 * 60_000) expect(backendDay(t, zone, hour)).not.toBe(day);
     }
   });
 });

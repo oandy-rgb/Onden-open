@@ -3,11 +3,11 @@
 .move-to-dialog {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--ac-space-5);
   width: min(440px, 95vw);
   max-height: min(560px, calc(100dvh - var(--ac-space-8)));
   box-sizing: border-box;
-  padding: 14px;
+  padding: var(--ac-space-6);
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
@@ -29,7 +29,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.move-to-picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.move-to-picker { display: flex; flex-direction: column; gap: var(--ac-space-4); min-height: 0; flex: 1; }
 .move-to-options {
   list-style: none;
   margin: 0;
@@ -42,9 +42,9 @@
 .move-to-options [role="option"] {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   min-height: var(--ac-control-md);
-  padding: 6px 10px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border-radius: var(--ac-radius-md);
   cursor: pointer;
   color: var(--ac-ink);
@@ -63,16 +63,16 @@
 }
 .move-to-current {
   flex-shrink: 0;
-  padding: 1px 6px;
+  padding: var(--ac-space-1) var(--ac-space-4);
   border-radius: var(--ac-radius-full);
   border: var(--ac-border-thin) solid var(--ac-line);
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
 }
-.move-to-confirm { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
+.move-to-confirm { display: flex; flex-direction: column; gap: var(--ac-space-4); min-height: 0; overflow-y: auto; }
 .move-to-destination { margin: 0; font-size: var(--ac-fs-ui); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); overflow-wrap: anywhere; }
 .move-to-hint-line { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); }
-.move-to-empty, .move-to-more { margin: 0; padding: 6px 10px; color: var(--ac-muted); font-size: var(--ac-fs-small); }
+.move-to-empty, .move-to-more { margin: 0; padding: var(--ac-space-4) var(--ac-space-5); color: var(--ac-muted); font-size: var(--ac-fs-small); }
 
 @media (max-width: 600px) {
   .move-to-options [role="option"] { min-height: var(--ac-tap); font-size: var(--ac-fs-ui-touch); }

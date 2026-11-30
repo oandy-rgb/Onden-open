@@ -2,9 +2,9 @@
    space between ‹ and the right-hand buttons and never widens the bar. */
 .pnl { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
 .pnl-trail, .pnl-put {
-  min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 4px;
+  min-width: 0; max-width: 100%; display: flex; align-items: center; gap: var(--ac-space-2);
   border: 0; background: transparent; font: inherit; cursor: pointer; text-align: left;
-  min-height: 44px; padding: 0 6px;
+  min-height: 44px; padding: 0 var(--ac-space-4);
 }
 .pnl-trail { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 /* The grey far part gives way first; the parent stays as whole as it can. */
@@ -19,6 +19,6 @@
   color: var(--ac-ink); font-family: var(--ac-font-serif); font-weight: var(--ac-fw-bold); font-size: var(--ac-fs-ui-touch); line-height: var(--ac-lh-title);
 }
 .pnl-here { cursor: default; }
-.pnl-here-badge { margin-left: 8px; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
+.pnl-here-badge { margin-left: var(--ac-space-4); color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .pnl-picker { min-width: 0; }
-.pnl-sheet .ui-menu-item { padding-left: calc(16px + var(--pnl-depth, 0) * 14px); }
+.pnl-sheet .ui-menu-item { padding-left: calc(var(--ac-space-6) + var(--pnl-depth, 0) * var(--ac-space-6)); }

@@ -2,19 +2,19 @@
 .note-relations {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  margin-top: 40px;
-  padding-top: 18px;
+  gap: var(--ac-space-6);
+  margin-top: var(--ac-space-10);
+  padding-top: var(--ac-space-6);
   border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 /* Nothing related (no sub-notes, mentions, canvases or links): no divider
    with an empty area under the note. */
 .note-relations:empty { display: none; }
-.note-relations-section { display: flex; flex-direction: column; gap: 6px; }
+.note-relations-section { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .note-relations-heading {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   margin: 0;
   font-size: var(--ac-fs-small);
   font-weight: var(--ac-fw-semibold);
@@ -24,8 +24,8 @@
 .note-relations-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 4px 2px 0;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-1) var(--ac-space-2) var(--ac-space-1) 0;
   border: 0;
   background: transparent;
   font: inherit;
@@ -33,12 +33,12 @@
   cursor: pointer;
 }
 .note-relations-toggle:hover { color: var(--ac-ink); }
-.note-relations-body { display: flex; flex-direction: column; gap: 6px; }
+.note-relations-body { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .note-relations-subheading {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 6px 0 0;
+  gap: var(--ac-space-4);
+  margin: var(--ac-space-4) 0 0;
   font-size: var(--ac-fs-caption);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
@@ -46,7 +46,7 @@
 .note-relations-subheading .ov-panel-count { margin-left: 0; }
 .note-relations-more {
   align-self: flex-start;
-  padding: 3px 10px;
+  padding: var(--ac-space-2) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
@@ -58,7 +58,7 @@
 .note-relations-more:hover { color: var(--ac-ink); border-color: var(--ac-accent); }
 
 @media (max-width: 900px) {
-  .note-relations { margin-top: 28px; }
+  .note-relations { margin-top: var(--ac-space-8); }
   .note-relations-toggle,
   .note-relations-more { min-height: var(--ac-tap); }
 }

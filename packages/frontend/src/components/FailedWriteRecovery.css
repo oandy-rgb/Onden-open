@@ -13,7 +13,7 @@
   z-index: var(--z-notice-top); /* above toasts when no modal is open; under a modal it is portaled into the dialog (TopLayerPortal) */
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ac-space-4);
   width: min(440px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
   max-height: min(45dvh, calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
@@ -33,7 +33,7 @@
   border: var(--ac-border-thin) solid var(--ac-line);
   border-left: var(--ac-border-thick) solid var(--ac-accent);
   border-radius: var(--ac-radius-lg);
-  padding: 12px 14px;
+  padding: var(--ac-space-5) var(--ac-space-6);
   box-shadow: var(--ac-shadow-modal);
 }
 
@@ -41,7 +41,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ac-space-4);
 }
 
 .fwr-title {
@@ -59,7 +59,7 @@
   border: none;
   color: var(--ac-ink);
   cursor: pointer;
-  padding: 2px;
+  padding: var(--ac-space-1);
   min-width: 32px;
   min-height: 32px;
   flex-shrink: 0;
@@ -73,12 +73,12 @@
   font-size: var(--ac-fs-caption);
   color: var(--ac-ink);
   line-height: var(--ac-lh-ui);
-  margin: 6px 0 0;
+  margin: var(--ac-space-4) 0 0;
 }
 
 .fwr-content {
-  margin: 8px 0 0;
-  padding: 8px 10px;
+  margin: var(--ac-space-4) 0 0;
+  padding: var(--ac-space-4) var(--ac-space-5);
   background: var(--ac-raised);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
@@ -95,9 +95,9 @@
 .fwr-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--ac-space-4);
   flex-wrap: wrap;
-  margin-top: 12px;
+  margin-top: var(--ac-space-5);
 }
 
 .fwr-collapse { align-self: flex-end; flex-shrink: 0; }

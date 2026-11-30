@@ -69,8 +69,8 @@
 
 .pagebook-add {
   flex: none;
-  margin: 4px 0 var(--pagebook-gutter);
-  padding: 8px 18px;
+  margin: var(--ac-space-2) 0 var(--pagebook-gutter);
+  padding: var(--ac-space-4) var(--ac-space-6);
   min-height: 44px;
   border: var(--ac-border-thin) dashed var(--ac-line);
   border-radius: var(--ac-radius-full);
@@ -90,7 +90,7 @@
   z-index: var(--z-local-7);
   min-width: 44px;
   min-height: 32px;
-  padding: 4px 10px;
+  padding: var(--ac-space-2) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-surface);

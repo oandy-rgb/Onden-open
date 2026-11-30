@@ -4,13 +4,13 @@
 .create-sheet {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ac-space-4);
   width: min(360px, 95vw);
   /* The popover's room is the height that can be seen above the on-screen keyboard (usePopover). */
   max-height: min(560px, var(--popover-room, 80dvh));
   overflow-y: auto;
   box-sizing: border-box;
-  padding: 14px;
+  padding: var(--ac-space-6);
   background: var(--ac-surface);
   color: var(--ac-ink);
 }
@@ -24,25 +24,25 @@
 }
 .create-sheet-heading { font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
 .create-sheet-label { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.create-sheet-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.create-sheet-kinds { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 /* Buttons come from ui/Button; the sheet keeps its thumb-sized rows and chips. */
 .create-sheet .ui-btn:not(.create-sheet-capture-link) { min-height: var(--ac-tap); }
-.create-sheet-kind { gap: 6px; }
+.create-sheet-kind { gap: var(--ac-space-4); }
 .create-sheet-kind.is-selected { border-color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 /* 放在: one row — the label, where it goes now, and a chevron into the picker. */
-.create-sheet .create-sheet-place { display: flex; justify-content: flex-start; gap: 10px; text-align: left; }
+.create-sheet .create-sheet-place { display: flex; justify-content: flex-start; gap: var(--ac-space-5); text-align: left; }
 .create-sheet-place-label { flex: none; color: var(--ac-muted); }
-.create-sheet-place-name { display: flex; align-items: center; flex: 1; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.create-sheet-place-name { display: flex; align-items: center; flex: 1; gap: var(--ac-space-2); min-width: 0; overflow: hidden; white-space: nowrap; }
 .create-sheet-place-name > svg { flex: none; color: var(--ac-muted); }
 .create-sheet-place-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .create-sheet-place > svg { flex: none; color: var(--ac-muted); }
-.create-sheet .create-sheet-capture-link { align-self: center; padding: 2px 4px; border: 0; font-size: var(--ac-fs-caption); }
+.create-sheet .create-sheet-capture-link { align-self: center; padding: var(--ac-space-1) var(--ac-space-2); border: 0; font-size: var(--ac-fs-caption); }
 .create-sheet .create-sheet-capture-link:hover:not(:disabled) { background: none; color: var(--ac-ink); text-decoration: underline; }
 .create-sheet-name {
   box-sizing: border-box;
   width: 100%;
   min-height: 40px;
-  padding: 8px 10px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   font: inherit;
   font-size: var(--ac-fs-input); /* below 16px iOS zooms the page on focus */
   color: var(--ac-ink);
@@ -50,5 +50,5 @@
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
 }
-.create-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.create-sheet-actions { display: flex; justify-content: flex-end; gap: var(--ac-space-4); margin-top: var(--ac-space-2); }
 .create-sheet-actions .ui-btn--primary { font-weight: var(--ac-fw-semibold); }

@@ -8,13 +8,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   max-width: calc(100vw - 32px);
   pointer-events: none;
 }
 .device-notice {
   margin: 0;
-  padding: 6px 12px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border-radius: var(--ac-radius-full);
   font-size: var(--ac-fs-small);
   line-height: var(--ac-lh-ui);
@@ -27,7 +27,7 @@
 .device-notice--action { padding: 0; }
 .device-notice--action button {
   min-height: var(--ac-control-md);
-  padding: 6px 14px;
+  padding: var(--ac-space-4) var(--ac-space-6);
   border: 0;
   border-radius: inherit;
   font: inherit;
@@ -39,7 +39,7 @@
 .device-notice--wide { max-width: var(--ac-width-md); border-radius: var(--ac-radius-lg); }
 .device-notice-retry {
   min-height: 28px;
-  padding: 2px 10px;
+  padding: var(--ac-space-1) var(--ac-space-5);
   border: var(--ac-border-thin) solid currentColor;
   border-radius: var(--ac-radius-full);
   font: inherit;
@@ -56,7 +56,7 @@
   width: 360px;
   max-width: 100%;
   box-sizing: border-box;
-  padding: 10px 12px;
+  padding: var(--ac-space-5) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   font-size: var(--ac-fs-small);
@@ -66,7 +66,7 @@
   box-shadow: var(--ac-shadow-float);
   pointer-events: auto;
 }
-.device-notice-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.device-notice-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); }
 .device-notice-card-head h2 { margin: 0; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
-.device-notice-card ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 4px; }
-.device-notice-card .ui-btn--ghost { margin-top: 4px; }
+.device-notice-card ul { margin: var(--ac-space-2) 0 0; padding-left: var(--ac-space-6); list-style: disc; display: flex; flex-direction: column; gap: var(--ac-space-2); }
+.device-notice-card .ui-btn--ghost { margin-top: var(--ac-space-2); }

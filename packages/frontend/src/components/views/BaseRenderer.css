@@ -3,7 +3,7 @@
 .base-renderer-error {
   font-size: var(--ac-fs-small);
   color: var(--ac-muted);
-  padding: 12px 0;
+  padding: var(--ac-space-5) 0;
   text-align: center;
 }
 
@@ -11,7 +11,7 @@
   color: var(--ac-danger);
   background: var(--ac-danger-soft);
   border-radius: var(--ac-radius-md);
-  padding: 8px 12px;
+  padding: var(--ac-space-4) var(--ac-space-5);
 }
 
 /* ── Table ─────────────────────────────────────────────────────────── */
@@ -31,7 +31,7 @@
 .bases-table th,
 .bases-table td {
   text-align: left;
-  padding: 8px 12px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 
@@ -64,7 +64,7 @@
 .bases-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--ac-space-5);
 }
 
 @media (max-width: 900px) { .bases-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -74,11 +74,11 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: var(--ac-space-4);
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
-  padding: 12px;
+  padding: var(--ac-space-5);
   text-align: left;
   cursor: pointer;
   font: inherit;
@@ -98,7 +98,7 @@
 .bases-card-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--ac-space-4);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
 }
@@ -107,7 +107,7 @@
   text-transform: uppercase;
   letter-spacing: var(--onden-tracking-wide);
   font-style: normal;
-  margin-right: 4px;
+  margin-right: var(--ac-space-2);
 }
 
 /* ── List ──────────────────────────────────────────────────────────── */
@@ -118,14 +118,14 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ac-space-1);
 }
 
 .bases-list-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-4) var(--ac-space-5);
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 
@@ -148,8 +148,8 @@
 .bases-list-badge {
   display: inline-flex;
   align-items: baseline;
-  gap: 4px;
-  padding: 1px 6px;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-1) var(--ac-space-4);
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);

@@ -1,12 +1,12 @@
 /* This note's tags and what they bring (NoteTagCards / NoteTagsBlock). The
  * cards reuse NodeAttributesPanel's rows; here the panel's single box becomes
  * one card per tag. */
-.note-tag-cards { display: flex; flex-direction: column; gap: 8px; }
+.note-tag-cards { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .note-tag-cards .ov-panel-empty { margin: 0; }
 .note-tag-cards .attr-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--ac-space-4);
   margin: 0;
   padding: 0;
   border: 0;
@@ -14,7 +14,7 @@
 }
 .note-tag-cards .attr-panel-section.tag-card {
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-left: var(--ac-border-thick) solid var(--tag-color, var(--ac-line));
   border-radius: var(--ac-radius-md);
@@ -22,12 +22,12 @@
 }
 .note-tag-cards .tag-card--other { border-left-width: var(--ac-border-thin); }
 .note-tag-cards .tag-card .attr-panel-section {
-  margin-top: 8px;
-  padding-top: 6px;
+  margin-top: var(--ac-space-4);
+  padding-top: var(--ac-space-4);
   border-top: var(--ac-border-thin) dashed var(--ac-line);
 }
-.tag-card-top { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
-.tag-card-top-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tag-card-top { display: flex; flex-direction: column; gap: var(--ac-space-1); margin-bottom: var(--ac-space-2); }
+.tag-card-top-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ac-space-4); }
 .tag-card-count, .tag-card-brings { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .tag-card-brings { margin: 0; }
 .tag-card-page {
@@ -67,7 +67,7 @@
 /* 「編輯 #X 的欄位 →」 at a card's end (the owner only). */
 .tag-card-edit-fields {
   align-self: flex-start;
-  margin-top: 6px;
+  margin-top: var(--ac-space-4);
   padding: 0;
   border: 0;
   background: transparent;
@@ -93,7 +93,7 @@
  * area grows only up and down: sideways it would cover the end of the name and
  * a tap meant to open the card could remove the tag. */
 @media (pointer: coarse) {
-  .note-meta .prop-tag-remove { position: relative; padding-inline: 6px; }
+  .note-meta .prop-tag-remove { position: relative; padding-inline: var(--ac-space-4); }
   .note-meta .prop-tag-remove::after {
     content: "";
     position: absolute;

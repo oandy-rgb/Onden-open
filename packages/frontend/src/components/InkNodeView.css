@@ -13,7 +13,7 @@
 /* The pen's toolbar is docked at the bottom on every host (board, note, PDF). */
 .ink-note .ink-note-toolbar {
   order: 2;
-  margin-top: 10px;
+  margin-top: var(--ac-space-5);
 }
 
 /* The sheets, their scrolling and the zoom chip are the page book's (pagebook/PageBook.css); the
@@ -28,12 +28,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-4) var(--ac-space-5);
   font-size: var(--ac-fs-small);
   color: var(--ac-muted);
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 
 /* 「放大畫面」 (the shared .pane--expanded) leaves the page a little air. */
-.ink-note.pane--expanded { padding: 8px 12px; }
+.ink-note.pane--expanded { padding: var(--ac-space-4) var(--ac-space-5); }

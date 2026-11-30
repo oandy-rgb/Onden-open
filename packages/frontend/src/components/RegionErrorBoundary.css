@@ -4,10 +4,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--ac-space-5);
   min-height: 120px;
   height: 100%;
-  padding: 20px;
+  padding: var(--ac-space-8);
   color: var(--ac-ink);
   text-align: center;
 }

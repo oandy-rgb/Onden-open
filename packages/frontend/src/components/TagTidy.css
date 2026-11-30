@@ -48,4 +48,4 @@
 }
 
 /* Under 「關掉的」 in the module library, flush with the group. */
-.module-group > .tag-tidy { margin-top: 0; padding-left: 4px; }
+.module-group > .tag-tidy { margin-top: 0; padding-left: var(--ac-space-2); }

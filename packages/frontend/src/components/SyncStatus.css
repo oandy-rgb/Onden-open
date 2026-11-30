@@ -13,13 +13,13 @@
 .sync-status {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ac-space-2);
 }
 
 .sync-status .sync-pending-count {
   font-size: var(--ac-fs-xs);
   line-height: 1;
-  padding: 2px 5px;
+  padding: var(--ac-space-1) var(--ac-space-2);
   border-radius: var(--ac-radius-md);
   color: var(--ac-muted);
   background: var(--ac-overlay-subtle);
@@ -40,7 +40,7 @@
   background: transparent;
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
-  padding: 3px 8px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   cursor: pointer;
   font: inherit;
   color: var(--ac-muted);
@@ -66,10 +66,10 @@
 }
 
 .sync-control { min-width: 0; }
-.sync-control--expanded .sync-status { min-height: 44px; width: 100%; padding: 8px 12px; gap: 8px; }
+.sync-control--expanded .sync-status { min-height: 44px; width: 100%; padding: var(--ac-space-4) var(--ac-space-5); gap: var(--ac-space-4); }
 .sync-control--expanded .sync-status-label { display: block; white-space: normal; text-align: left; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); }
 .sync-status-action { margin-left: auto; flex-shrink: 0; font-size: var(--ac-fs-small); color: var(--ac-accent); }
-.sync-feedback { margin: 8px 0 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-ink); }
+.sync-feedback { margin: var(--ac-space-4) 0 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-ink); }
 
 /* A stuck queue head or an unsaved local copy stays on screen until it is
    dealt with: a toast would be gone before the user could act. */
@@ -77,8 +77,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  margin: 6px 0 0;
+  gap: var(--ac-space-4) var(--ac-space-5);
+  margin: var(--ac-space-4) 0 0;
   font-size: var(--ac-fs-caption);
   line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
@@ -86,7 +86,7 @@
 .sync-trouble p { margin: 0; }
 .sync-trouble-action {
   font: inherit;
-  padding: 3px 8px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;

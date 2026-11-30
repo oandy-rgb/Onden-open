@@ -10,7 +10,7 @@
 .palette-modal {
   width: 100%;
   max-width: var(--ac-width-lg);
-  margin: 0 16px;
+  margin: 0 var(--ac-space-6);
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
@@ -23,8 +23,8 @@
 .palette-trigger {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-2) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -37,7 +37,7 @@
 .palette-trigger kbd {
   margin-left: auto;
   font-size: var(--ac-fs-xs);
-  padding: 1px 5px;
+  padding: var(--ac-space-1) var(--ac-space-2);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-bg);
   border: var(--ac-border-thin) solid var(--ac-line);
@@ -48,7 +48,7 @@
   overflow-y: auto;
   /* Extra bottom padding so the last row clears the footer / isn't clipped
    * when scrollIntoView brings it into view. */
-  padding: 4px 4px 8px;
+  padding: var(--ac-space-2) var(--ac-space-2) var(--ac-space-4);
   min-height: 0;
 }
 .palette-item {
@@ -57,7 +57,7 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 9px 12px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border: none;
   border-radius: var(--ac-radius-md);
   background: transparent;
@@ -65,7 +65,7 @@
   font-size: var(--ac-fs-small);
   text-align: left;
   cursor: pointer;
-  gap: 8px;
+  gap: var(--ac-space-4);
 }
 /* Active / keyboard-selected row: stronger overlay fill + a 2px accent
  * left-bar so the selection is unmistakable in both light and dark themes. */
@@ -84,8 +84,8 @@
 }
 .palette-item:active { background: var(--ac-overlay-press); }
 .palette-item:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
-.ui-error.palette-retry-row { display: flex; align-items: center; gap: 12px; }
-.palette-list > .ui-error { margin: 0; padding: 12px; }
+.ui-error.palette-retry-row { display: flex; align-items: center; gap: var(--ac-space-5); }
+.palette-list > .ui-error { margin: 0; padding: var(--ac-space-5); }
 .palette-retry-row button { flex: 0 0 auto; min-width: 44px; min-height: var(--ac-tap); }
 .palette-item.disabled {
   opacity: var(--ac-opacity-disabled);
@@ -94,7 +94,7 @@
 .palette-item-content {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ac-space-1);
   min-width: 0;
   flex: 1;
 }
@@ -120,7 +120,7 @@
   background: color-mix(in srgb, var(--ac-accent) 25%, transparent);
   color: var(--ac-accent);
   border-radius: var(--ac-radius-xs);
-  padding: 0 1px;
+  padding: 0 var(--ac-space-1);
 }
 .palette-searching { opacity: var(--ac-opacity-disabled); }
 .palette-item-hint {
@@ -128,14 +128,14 @@
   color: var(--ac-muted);
   flex-shrink: 0;
   background: var(--ac-bg);
-  padding: 2px 6px;
+  padding: var(--ac-space-1) var(--ac-space-4);
   border-radius: var(--ac-radius-sm);
 }
 .palette-footer {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
+  gap: var(--ac-space-5);
+  padding: var(--ac-space-4) var(--ac-space-6);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
   border-top: var(--ac-border-thin) solid var(--ac-line);
@@ -156,19 +156,19 @@ button.palette-hint { width: 100%; border-width: var(--ac-border-thin) 0 0; font
   background: var(--ac-raised);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
-  padding: 0 4px;
-  margin-right: 2px;
+  padding: 0 var(--ac-space-2);
+  margin-right: var(--ac-space-1);
 }
 .palette-input-wrap { display: flex; align-items: center; gap: var(--ac-space-4); padding: var(--ac-space-4); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .palette-group { display: flex; flex-direction: column; }
-.palette-group-header { font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); color: var(--ac-muted); padding: 8px 14px 3px; }
+.palette-group-header { font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); color: var(--ac-muted); padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-2); }
 .palette-item-icon { flex-shrink: 0; color: var(--ac-muted); display: flex; }
-.palette-item-meta { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.palette-kbd { font-size: var(--ac-fs-xs); font-family: inherit; background: var(--ac-raised); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-sm); padding: 1px 5px; color: var(--ac-muted); }
-.palette-hl { background: color-mix(in srgb, var(--ac-accent) 22%, transparent); color: var(--ac-accent); border-radius: var(--ac-radius-xs); padding: 0 1px; }
+.palette-item-meta { display: flex; align-items: center; gap: var(--ac-space-4); flex-shrink: 0; }
+.palette-kbd { font-size: var(--ac-fs-xs); font-family: inherit; background: var(--ac-raised); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-sm); padding: var(--ac-space-1) var(--ac-space-2); color: var(--ac-muted); }
+.palette-hl { background: color-mix(in srgb, var(--ac-accent) 22%, transparent); color: var(--ac-accent); border-radius: var(--ac-radius-xs); padding: 0 var(--ac-space-1); }
 @media (max-width: 600px), (pointer: coarse) {
   .ui-modal.palette-backdrop { padding-top: 6dvh; }
-  .palette-modal { margin: 0 12px; max-height: 86dvh; }
+  .palette-modal { margin: 0 var(--ac-space-5); max-height: 86dvh; }
   .palette-item, button.palette-footer { min-height: var(--ac-tap); }
 }
 /* Touch has no keyboard to read these off: the key legend, the prefix hint and
@@ -178,7 +178,7 @@ button.palette-hint { width: 100%; border-width: var(--ac-border-thin) 0 0; font
 }
 .palette-offline-notice {
   margin: 0;
-  padding: 6px 14px 0;
+  padding: var(--ac-space-4) var(--ac-space-6) 0;
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
 }

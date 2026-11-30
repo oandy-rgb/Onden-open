@@ -5,7 +5,7 @@
 .inbox-review:empty { display: none; }
 
 .inbox-review {
-  margin: 4px 6px 10px;
+  margin: var(--ac-space-2) var(--ac-space-4) var(--ac-space-5);
   border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 30%, var(--ac-line));
   border-radius: var(--ac-radius-sm);
   background: color-mix(in srgb, var(--ac-accent) 6%, var(--ac-surface));
@@ -14,8 +14,8 @@
 .inbox-review-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-4) var(--ac-space-5);
   font-size: var(--ac-fs-xs);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
@@ -25,7 +25,7 @@
 .inbox-review-count {
   min-width: 18px;
   text-align: center;
-  padding: 0 5px;
+  padding: 0 var(--ac-space-2);
   border-radius: var(--ac-radius-lg);
   font-size: var(--ac-fs-xs);
   background: var(--ac-accent);
@@ -35,14 +35,14 @@
 .inbox-review-item {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 7px 10px;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-4) var(--ac-space-5);
 }
 .inbox-review-item + .inbox-review-item { border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-line) 60%, transparent); }
 
 /* card header: change-type icon + plain-English description */
-.inbox-review-top { display: flex; align-items: flex-start; gap: 6px; }
-.inbox-review-icon { color: var(--ac-accent); margin-top: 1px; flex-shrink: 0; display: inline-flex; }
+.inbox-review-top { display: flex; align-items: flex-start; gap: var(--ac-space-4); }
+.inbox-review-icon { color: var(--ac-accent); margin-top: var(--ac-space-1); flex-shrink: 0; display: inline-flex; }
 .inbox-review-desc { font-size: var(--ac-fs-caption); color: var(--ac-ink); line-height: var(--ac-lh-ui); }
 .inbox-review-verb { color: var(--ac-muted); }
 .inbox-review-target { font-weight: var(--ac-fw-semibold); }
@@ -52,13 +52,13 @@
    (styles/event-kinds.css, lib/eventKinds.ts). */
 .inbox-review-item[class*="event-kind-"] {
   border-left: var(--ac-border-thick) solid color-mix(in srgb, var(--event-color) 75%, transparent);
-  padding-left: 9px;
+  padding-left: var(--ac-space-4);
 }
 .inbox-review-item[class*="event-kind-"] .inbox-review-icon {
   color: var(--event-color);
   background: color-mix(in srgb, var(--event-color) 12%, transparent);
   border-radius: var(--ac-radius-sm);
-  padding: 2px;
+  padding: var(--ac-space-1);
   margin-top: 0;
 }
 .inbox-review-item[class*="event-kind-"] .inbox-review-verb {
@@ -74,15 +74,15 @@
   display: flex;
   flex-wrap: wrap; /* the sidebar rail is ~190px — buttons drop to a new row */
   align-items: center;
-  gap: 4px 6px;
-  padding: 5px 10px;
+  gap: var(--ac-space-2) var(--ac-space-4);
+  padding: var(--ac-space-2) var(--ac-space-5);
   border-bottom: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-line) 60%, transparent);
   background: color-mix(in srgb, var(--ac-surface) 60%, transparent);
 }
 .inbox-bulk-label { font-size: var(--ac-fs-xs); color: var(--ac-muted); flex-basis: 100%; }
 .inbox-bulk-btn {
-  display: inline-flex; align-items: center; gap: 4px;
-  font-size: var(--ac-fs-xs); padding: 3px 9px; border-radius: var(--ac-radius-md);
+  display: inline-flex; align-items: center; gap: var(--ac-space-2);
+  font-size: var(--ac-fs-xs); padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--ac-radius-md);
   border: var(--ac-border-thin) solid var(--ac-line); background: none; cursor: pointer; color: var(--ac-ink);
   white-space: nowrap;
   max-width: 100%;
@@ -96,8 +96,8 @@
 }
 
 /* actor + relative time — the "who / when" context the approval card needs */
-.inbox-review-meta { display: flex; align-items: center; gap: 8px; font-size: var(--ac-fs-xs); color: var(--ac-muted); }
-.inbox-review-actor { display: inline-flex; align-items: center; gap: 3px; color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
+.inbox-review-meta { display: flex; align-items: center; gap: var(--ac-space-4); font-size: var(--ac-fs-xs); color: var(--ac-muted); }
+.inbox-review-actor { display: inline-flex; align-items: center; gap: var(--ac-space-2); color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 .inbox-review-time { font-variant-numeric: tabular-nums; }
 
 /* inline EVIDENCE — what actually changed, so the card is a decision surface */
@@ -106,14 +106,14 @@
 .inbox-ev-link:hover { text-decoration: underline; }
 .inbox-ev-muted { font-size: var(--ac-fs-xs); color: var(--ac-muted); font-style: italic; }
 .inbox-ev-summary {
-  display: inline-flex; align-items: center; gap: 6px; border: none; background: none;
+  display: inline-flex; align-items: center; gap: var(--ac-space-4); border: none; background: none;
   cursor: pointer; padding: 0; font-size: var(--ac-fs-xs); font-variant-numeric: tabular-nums;
 }
 .inbox-ev-chev { transition: transform var(--onden-motion-fast); color: var(--ac-muted); }
 .inbox-ev-chev.open { transform: rotate(180deg); }
 .inbox-ev-warn { color: var(--ac-warning); font-weight: var(--ac-fw-semibold); }
-.inbox-cascade-wait { margin: 0 0 4px; line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
-.inbox-ev-diff { margin-top: 6px; min-width: 0; }
+.inbox-cascade-wait { margin: 0 0 var(--ac-space-2); line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
+.inbox-ev-diff { margin-top: var(--ac-space-4); min-width: 0; }
 
 /* Reveal-on-hover/focus — a long queue reads as a scannable feed, not a wall
    of buttons; Approve/Reject surface when a row is hovered or holds focus.
@@ -121,7 +121,7 @@
    wait for a hover (true blockers) keep their actions pinned, see below. */
 .inbox-review-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--ac-space-4);
   opacity: 0;
   transition: opacity var(--onden-motion-fast) var(--onden-motion-ease);
 }
@@ -139,8 +139,8 @@
 .inbox-review-reject {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-2) var(--ac-space-4);
   font-size: var(--ac-fs-xs);
   border-radius: var(--ac-radius-xs);
   border: var(--ac-border-thin) solid var(--ac-line);
@@ -165,19 +165,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px 6px;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-2) var(--ac-space-5) var(--ac-space-4);
 }
 .inbox-filter-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ac-space-2);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: transparent;
   color: var(--ac-ink);
   font-size: var(--ac-fs-xs);
-  padding: 2px 8px;
+  padding: var(--ac-space-1) var(--ac-space-4);
   cursor: pointer;
 }
 .inbox-filter-chip.active {
@@ -195,13 +195,13 @@
   background: var(--ac-surface);
   color: var(--ac-ink);
   font-size: var(--ac-fs-xs);
-  padding: 2px 4px;
+  padding: var(--ac-space-1) var(--ac-space-2);
   max-width: 140px;
 }
 .inbox-filter-clear {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--ac-space-1);
   border: 0;
   background: transparent;
   color: var(--ac-muted);
@@ -214,7 +214,7 @@
 .inbox-group-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ac-space-2);
   border: 0;
   background: transparent;
   color: var(--ac-muted);
@@ -229,14 +229,14 @@
 }
 .inbox-group-members {
   list-style: none;
-  margin: 2px 0 0;
-  padding: 0 0 0 14px;
+  margin: var(--ac-space-1) 0 0;
+  padding: 0 0 0 var(--ac-space-6);
   display: grid;
-  gap: 2px;
+  gap: var(--ac-space-1);
 }
 .inbox-group-member {
   display: flex;
-  gap: 6px;
+  gap: var(--ac-space-4);
   font-size: var(--ac-fs-xs);
   min-width: 0;
 }
@@ -254,7 +254,7 @@
 .failed-jobs-notice {
   display: block;
   width: 100%;
-  padding: 7px 10px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border: 0;
   background: transparent;
   color: var(--ac-warning);
@@ -269,9 +269,9 @@
 /* P1 cascade-preview notice on review cards */
 .inbox-cascade-list {
   list-style: none;
-  margin: 2px 0 0;
-  padding: 0 0 0 16px;
+  margin: var(--ac-space-1) 0 0;
+  padding: 0 0 0 var(--ac-space-6);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ac-space-1);
 }

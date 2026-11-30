@@ -11,20 +11,20 @@
 .board-selection-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--ac-space-1);
+  padding: var(--ac-space-2);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   background: var(--ac-surface);
   box-shadow: var(--ac-shadow-sm);
   white-space: nowrap;
 }
-.board-selection-bar .ui-btn { gap: 4px; }
+.board-selection-bar .ui-btn { gap: var(--ac-space-2); }
 /* Touch: each button's 44px press area (global.css) is wider than the drawn button; 8px apart, neighbours' areas don't overlap. */
 @media (pointer: coarse) {
-  .board-selection-bar { gap: 8px; }
+  .board-selection-bar { gap: var(--ac-space-4); }
 }
-.board-selection-colors { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; max-width: 220px; }
+.board-selection-colors { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); padding: var(--ac-space-5); max-width: 220px; }
 .board-selection-colors .canvas-color-swatch {
   width: 28px; height: 28px; border-radius: var(--ac-radius-full);
   border: var(--ac-border-thin) solid var(--ac-line); background: var(--swatch-bg, var(--ac-surface)); cursor: pointer;

@@ -3,7 +3,7 @@
 
 .md-embed-block {
   display: block;
-  margin: 8px 0;
+  margin: var(--ac-space-4) 0;
 }
 
 .md-drawing {
@@ -45,7 +45,7 @@
 }
 
 .md-drawing figcaption {
-  margin-top: 4px;
+  margin-top: var(--ac-space-2);
   text-align: right;
 }
 
@@ -53,7 +53,7 @@
 .md-embed-link {
   border: 0;
   background: none;
-  padding: 2px 0;
+  padding: var(--ac-space-1) 0;
   color: var(--ac-accent);
   font: inherit;
   font-size: var(--ac-fs-small);
@@ -74,21 +74,21 @@
    source line under it. */
 .md-transclusion {
   border-left: var(--ac-border-thick) solid var(--ac-line);
-  padding: 2px 0 2px 12px;
+  padding: var(--ac-space-1) 0 var(--ac-space-1) var(--ac-space-5);
 }
 .md-transclusion-body > :first-child { margin-top: 0; }
 .md-transclusion-body > :last-child { margin-bottom: 0; }
 .md-transclusion-footer {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 4px;
+  gap: var(--ac-space-2) var(--ac-space-6);
+  margin-top: var(--ac-space-2);
 }
 .md-embed-source,
 .md-embed-more {
   border: 0;
   background: none;
-  padding: 2px 0;
+  padding: var(--ac-space-1) 0;
   color: var(--ac-muted);
   font: inherit;
   font-size: var(--ac-fs-small);
@@ -103,11 +103,11 @@
   color: var(--ac-muted);
   font-size: var(--ac-fs-small);
   font-style: italic;
-  padding: 2px 0;
+  padding: var(--ac-space-1) 0;
 }
 /* 「這段已刪除 · 救回」 */
 .md-embed-restore {
-  min-height: 44px; padding: 0 12px;
+  min-height: 44px; padding: 0 var(--ac-space-5);
   border: none; background: none; cursor: pointer;
   color: var(--ac-accent); font: inherit; font-style: normal; text-decoration: underline;
 }
@@ -115,7 +115,7 @@
 /* A target that is not there reads as a missing embed, not as link text. */
 [data-embed-state="notFound"] > .md-embed-notice {
   border-left: var(--ac-border-thick) solid var(--ac-line);
-  padding: 4px 8px;
+  padding: var(--ac-space-2) var(--ac-space-4);
 }
 /* In the editor the excerpt sits inside .cm-content, whose pre-wrapped
    text and reset headings/lists would show it as raw lines: read it as the
@@ -152,9 +152,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--ac-space-2) var(--ac-space-4);
   min-height: 44px;
-  padding: 0 8px 0 0;
+  padding: 0 var(--ac-space-4) 0 0;
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -221,7 +221,7 @@
 }
 .md-task-chip {
   flex: none;
-  padding: 1px 8px;
+  padding: var(--ac-space-1) var(--ac-space-4);
   border-radius: var(--ac-radius-full);
   background: var(--ac-accent-muted);
   color: var(--ac-muted);

@@ -6,7 +6,7 @@
    editor's prose face and white space. The page lays itself out by its OWN
    width (container query) — the side column and the date column need room the
    window width alone does not promise next to the sidebar. */
-.journal-screen { grid-column: 2; width: 100%; max-width: var(--ac-list-max); margin: 0 auto; padding: 24px 16px 0; display: flex; flex-direction: column; box-sizing: border-box; }
+.journal-screen { grid-column: 2; width: 100%; max-width: var(--ac-list-max); margin: 0 auto; padding: var(--ac-space-8) var(--ac-space-6) 0; display: flex; flex-direction: column; box-sizing: border-box; }
 
 /* The day's words: prose face, roomy lines, headings no bigger than the date. */
 .journal-body { overflow-wrap: anywhere; font-family: var(--onden-ui-font-family-editor, var(--onden-font-body)); line-height: var(--ac-lh-quote); }

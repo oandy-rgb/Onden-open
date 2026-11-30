@@ -5,16 +5,16 @@
 .featured-fields {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 2px 0 14px;
+  gap: var(--ac-space-4);
+  margin: var(--ac-space-1) 0 var(--ac-space-6);
 }
 
 .ff-cell {
   display: inline-flex;
   align-items: baseline;
-  gap: 7px;
+  gap: var(--ac-space-4);
   max-width: 100%;
-  padding: 4px 10px;
+  padding: var(--ac-space-2) var(--ac-space-5);
   font: inherit;
   font-size: var(--ac-fs-caption);
   line-height: var(--ac-lh-title);
@@ -62,8 +62,8 @@
 .ff-cell--editing {
   display: inline-flex;
   align-items: baseline;
-  gap: 7px;
-  padding: 3px 8px;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-2) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);

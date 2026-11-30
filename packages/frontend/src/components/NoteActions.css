@@ -5,7 +5,7 @@
 .note-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
 }
 
 .note-actions-overflow {
@@ -46,11 +46,11 @@
 }
 .note-actions-submenu-caret { color: var(--ac-muted); }
 .note-actions-export-options {
-  margin: 4px 0 4px 10px;
-  padding-left: 8px;
+  margin: var(--ac-space-2) 0 var(--ac-space-2) var(--ac-space-5);
+  padding-left: var(--ac-space-4);
   border-left: var(--ac-border-thin) solid var(--ac-line);
 }
-.note-actions-export-help { padding: 4px 10px; margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }
+.note-actions-export-help { padding: var(--ac-space-2) var(--ac-space-5); margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }
 
 @media (max-width: 900px), (pointer: coarse) {
   .note-actions-pop .ui-menu-item { min-height: 44px; font-size: var(--ac-fs-ui); }
@@ -58,13 +58,13 @@
 
 /* Phone: the ⋯ is a bottom sheet (ui/Menu sheet). Tiles in one row, equal
    width, icon over text; then rounded blocks for the copy and for Delete. */
-.note-sheet-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.note-sheet-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--ac-space-4); }
 .note-actions-sheet .note-sheet-tile {
   flex-direction: column;
   justify-content: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   min-height: 72px;
-  padding: 10px 4px;
+  padding: var(--ac-space-5) var(--ac-space-2);
   border-radius: var(--ac-radius-lg);
   background: var(--ac-raised);
   color: var(--ac-ink);
@@ -74,9 +74,9 @@
 .note-actions-sheet .note-sheet-tile[aria-expanded="true"] { background: var(--ac-overlay-selected); }
 .note-sheet-group { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--ac-radius-lg); background: var(--ac-raised); }
 .note-sheet-group .ui-menu-item { min-height: 48px; }
-.note-sheet-export .note-actions-export-help { padding: 6px 14px 10px; }
+.note-sheet-export .note-actions-export-help { padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-5); }
 
 /* The top of ⋯: the note's length, and under it paragraphs, tasks and the day it was made. */
-.note-actions-stats { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px 10px; border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+.note-actions-stats { display: flex; flex-direction: column; gap: var(--ac-space-1); padding: var(--ac-space-4) var(--ac-space-5) var(--ac-space-5); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .note-actions-stats-main { font-size: var(--ac-fs-small); color: var(--ac-ink); }
 .note-actions-stats-sub { font-size: var(--ac-fs-caption); color: var(--ac-muted); }

@@ -8,10 +8,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: var(--ac-space-1);
   min-height: 36px;
   min-width: 0;
-  padding: 0 6px;
+  padding: 0 var(--ac-space-4);
   border: 0;
   border-radius: var(--ac-radius-md);
   background: transparent;
@@ -25,12 +25,12 @@
    moves; the layout audit, R7 pixel5, measured 37px). The sides keep their width: ‹ undo redo and 「顯示」 sit there. */
 @media (pointer: coarse) { .board-note-title::after { content: ""; position: absolute; inset: -4px 0; } }
 
-.board-note-sheet__body { display: flex; flex-direction: column; gap: 12px; padding: 0 16px 16px; }
+.board-note-sheet__body { display: flex; flex-direction: column; gap: var(--ac-space-5); padding: 0 var(--ac-space-6) var(--ac-space-6); }
 .board-note-sheet__tabs { overflow-x: auto; }
-.board-note-sheet__actions { display: flex; align-items: center; gap: 8px; }
+.board-note-sheet__actions { display: flex; align-items: center; gap: var(--ac-space-4); }
 /* The note's ⊟ ⋯ (NoteTabActions) sit in the sheet's flow here, not fixed at the screen's corner. */
 body .board-note-sheet__actions .note-tab-actions { position: static; height: auto; }
 /* The locked board hides the screen-corner ⊟ ⋯ (CanvasMode.css body.onden-board-locked); that rule reached this
    sheet's copy too (the sheet is portaled under body), so the title sheet had only the tabs. Show them here. */
 body.onden-board-locked .board-note-sheet__actions .note-tab-actions { display: flex; }
-.board-note-sheet__header { padding: 4px 16px 8px; }
+.board-note-sheet__header { padding: var(--ac-space-2) var(--ac-space-6) var(--ac-space-4); }

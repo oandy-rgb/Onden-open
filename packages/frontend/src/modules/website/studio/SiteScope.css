@@ -5,7 +5,7 @@
   background: var(--s-bg);
   color: var(--s-text);
   box-sizing: border-box;
-  padding: 24px 28px;
+  padding: var(--ac-space-8) var(--ac-space-8);
   min-height: 100%;
 }
 .hs-paper a { color: inherit; text-decoration-color: var(--s-accent); text-underline-offset: 0.2em; }

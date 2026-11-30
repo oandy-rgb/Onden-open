@@ -4,32 +4,32 @@
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 6px;
+  gap: var(--ac-space-4);
 }
 .settings-backup-modes label {
   display: flex;
-  gap: 8px;
+  gap: var(--ac-space-4);
   align-items: flex-start;
 }
 .settings-backup-counts,
 .settings-backup-list {
-  margin: 4px 0;
+  margin: var(--ac-space-2) 0;
   padding-left: 1.2em;
 }
 .settings-backup-progress {
   display: grid;
-  gap: 4px;
-  margin: 8px 0;
+  gap: var(--ac-space-2);
+  margin: var(--ac-space-4) 0;
 }
 .settings-backup-progress progress {
   width: 100%;
 }
 .settings-backup-history {
   display: flex;
-  gap: 10px;
+  gap: var(--ac-space-5);
   align-items: flex-start;
 }
 .settings-backup-history > span {
   display: grid;
-  gap: 2px;
+  gap: var(--ac-space-1);
 }

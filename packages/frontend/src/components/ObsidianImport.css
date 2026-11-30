@@ -10,7 +10,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
 }
 
 .obsidian-import-file-input { display: none; }
@@ -19,18 +19,18 @@
   font-size: var(--ac-fs-small);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 16px;
+  gap: var(--ac-space-2);
+  margin-bottom: var(--ac-space-6);
 }
 
 .obsidian-import-btn--done {
   width: 100%;
-  padding: 7px 20px;
+  padding: var(--ac-space-4) var(--ac-space-8);
 }
 
 .obsidian-import-btn--retry {
   width: auto;
-  padding: 7px 20px;
+  padding: var(--ac-space-4) var(--ac-space-8);
 }
 
 /* Obsidian-style page/group surfaces — used by import dialog + workspace
@@ -91,7 +91,7 @@
 /* The measure: a comfortable reading/writing column, not the wide editor max. */
 .obsidian-workspace.focus-mode .obsidian-main {
   max-width: var(--ac-prose-max);
-  padding-top: clamp(28px, 6vh, 72px);
+  padding-top: clamp(var(--ac-space-8), 6vh, 72px);
 }
 /* Prose font: switch the CodeMirror body off monospace onto the display serif.
    MarkdownEditor's inline EditorView.theme sets `&`/.cm-content to monospace;
@@ -108,8 +108,8 @@
   position: relative; /* anchors the PaneResizer */
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 18px 12px;
+  gap: var(--ac-space-5);
+  padding: var(--ac-space-6) var(--ac-space-5);
   height: calc(100dvh - 48px);
   min-height: 0;
   /* Was hardcoded rgba(255,255,255,.78) — never flipped in dark mode, so the
@@ -122,7 +122,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--ac-space-4);
 }
 .obsidian-page-row,
 .obsidian-group {
@@ -165,7 +165,7 @@
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
   text-align: right;
-  padding: 2px 2px 3px;
+  padding: var(--ac-space-1) var(--ac-space-1) var(--ac-space-2);
   /* "7 results" was clipping to "7 resu" — let the count size to its content
      and never wrap/clip. */
   white-space: nowrap;
@@ -176,13 +176,13 @@
   font-size: var(--ac-fs-caption);
   color: var(--ac-muted);
   text-align: center;
-  padding: 8px 0;
+  padding: var(--ac-space-4) 0;
 }
 .obsidian-search-snippet {
   display: block;
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
-  margin-top: 2px;
+  margin-top: var(--ac-space-1);
   line-height: var(--ac-lh-ui);
   white-space: nowrap;
   overflow: hidden;
@@ -193,14 +193,14 @@
 .obsidian-search-row .obsidian-page-button {
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
+  gap: var(--ac-space-1);
 }
 .obsidian-page-row--pointer .obsidian-page-button {
   font-style: italic;
   color: var(--ac-muted);
 }
 .obsidian-pointer-icon {
-  margin-right: 4px;
+  margin-right: var(--ac-space-2);
   font-size: 0.9em;
   opacity: var(--ac-opacity-dim);
 }
@@ -210,7 +210,7 @@
      longest title's full width (a group header cannot shrink below it), so
      the list panned sideways and cut titles on the left. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
+  gap: var(--ac-space-1);
   align-content: start;
   grid-auto-rows: max-content;
   /* Size to content (don't grow): a short note list shouldn't balloon to fill
@@ -225,13 +225,13 @@
      (scrollIntoView/focus would knock every title out of left alignment). */
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 2px 2px 10px;
+  padding: var(--ac-space-1) var(--ac-space-1) var(--ac-space-5);
   margin: 0 -2px;
 }
 .obsidian-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr); /* same rail bound as the list */
-  gap: 2px;
+  gap: var(--ac-space-1);
   align-content: start;
   border-radius: var(--ac-radius-md);
 }
@@ -302,13 +302,13 @@
 .obsidian-page-button {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   flex: 1;
   min-width: 0;
   border: none;
   border-radius: var(--ac-radius-md);
   background: transparent;
-  padding: 6px 8px;
+  padding: var(--ac-space-4) var(--ac-space-4);
   text-align: left;
   color: var(--ac-ink);
   overflow: hidden;
@@ -353,7 +353,7 @@
   width: 100%;
   max-width: 1200px;
   margin: 0 auto;
-  padding: 28px clamp(16px, 3vw, 40px) 72px;
+  padding: var(--ac-space-8) clamp(var(--ac-space-6), 3vw, var(--ac-space-10)) 72px;
   min-width: 0;
   /* Cap to the viewport (minus topbar) and scroll INTERNALLY — same as the
      right inspector (.overview-activity). Without this the editor + "on this
@@ -375,8 +375,8 @@
 .obsidian-prop-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: -6px 0 16px;
+  gap: var(--ac-space-4);
+  margin: -6px 0 var(--ac-space-6);
 }
 .obsidian-prop-strip .prop-tag {
   font-size: var(--ac-fs-caption);
@@ -385,7 +385,7 @@
   background: var(--ac-accent-tint-3);
   border: var(--ac-border-thin) solid var(--ac-accent-soft);
   border-radius: var(--ac-radius-full);
-  padding: 4px 9px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   cursor: pointer;
   transition: background var(--onden-motion-fast) var(--onden-motion-ease), border-color var(--onden-motion-fast) var(--onden-motion-ease);
 }
@@ -404,7 +404,7 @@
   letter-spacing: var(--onden-tracking-tight);
   line-height: 1.15;
   color: var(--ac-ink);
-  padding: 2px 0;
+  padding: var(--ac-space-1) 0;
 }
 .obsidian-title-input:hover,
 .obsidian-title-input:focus {
@@ -417,7 +417,7 @@
 .obsidian-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   flex-shrink: 0;
   margin-left: auto;
 }
@@ -460,7 +460,7 @@
 }
 .obsidian-transition-btn {
   height: var(--ac-control-sm);
-  padding: 0 10px;
+  padding: 0 var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
@@ -473,7 +473,7 @@
 .obsidian-transition-btn:hover { background: var(--ac-overlay-hover); border-color: var(--ac-accent); }
 .obsidian-transition-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .obsidian-history-button {
-  padding: 4px 10px; font-size: var(--ac-fs-caption); border-radius: var(--ac-radius-md);
+  padding: var(--ac-space-2) var(--ac-space-5); font-size: var(--ac-fs-caption); border-radius: var(--ac-radius-md);
   border: var(--ac-border-thin) solid var(--ac-line); background: var(--ac-surface); color: var(--ac-ink);
   cursor: pointer; opacity: var(--ac-opacity-dim); transition: opacity var(--onden-motion-fast);
 }
@@ -487,7 +487,7 @@
   border-top: var(--ac-border-thin) solid var(--ac-line);
   border-radius: 0;
   background: transparent;
-  padding: 20px 0 0;
+  padding: var(--ac-space-8) 0 0;
   color: var(--ac-ink);
   font-size: var(--ac-fs-ui-touch);
   line-height: var(--ac-lh-quote);
@@ -521,40 +521,40 @@
 }
 /* 「被引用 N 次」: the number is drawn from data-cited (OverviewPreview sets it); a tap in the
    44px at the paragraph's right edge opens the list of citing notes. */
-.obsidian-preview [data-cited] { position: relative; padding-right: 28px; }
+.obsidian-preview [data-cited] { position: relative; padding-right: var(--ac-space-8); }
 .obsidian-preview [data-cited]::after {
   content: attr(data-cited);
   position: absolute; right: 0; top: 0.15em;
-  min-width: 1.5em; padding: 0 4px; box-sizing: border-box;
+  min-width: 1.5em; padding: 0 var(--ac-space-2); box-sizing: border-box;
   border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg);
   color: var(--ac-muted); font-size: 0.75em; line-height: var(--ac-lh-ui); text-align: center; cursor: pointer;
 }
 .obsidian-preview h1,
 .obsidian-preview h2,
 .obsidian-preview h3 {
-  margin: 0 0 12px;
+  margin: 0 0 var(--ac-space-5);
   line-height: var(--ac-lh-title);
 }
 .obsidian-preview p,
 .obsidian-preview li {
-  margin: 0 0 10px;
+  margin: 0 0 var(--ac-space-5);
   line-height: var(--ac-lh-quote);
 }
-.obsidian-preview--md h4 { font-size: 1em; font-weight: var(--ac-fw-bold); margin: 0 0 8px; }
-.obsidian-preview--md h5 { font-size: 0.9em; font-weight: var(--ac-fw-bold); margin: 0 0 6px; }
-.obsidian-preview--md h6 { font-size: 0.85em; font-weight: var(--ac-fw-semibold); color: var(--ac-muted); margin: 0 0 6px; }
+.obsidian-preview--md h4 { font-size: 1em; font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
+.obsidian-preview--md h5 { font-size: 0.9em; font-weight: var(--ac-fw-bold); margin: 0 0 var(--ac-space-4); }
+.obsidian-preview--md h6 { font-size: 0.85em; font-weight: var(--ac-fw-semibold); color: var(--ac-muted); margin: 0 0 var(--ac-space-4); }
 .obsidian-preview--md strong { font-weight: var(--ac-fw-bold); }
 .obsidian-preview--md em { font-style: italic; }
 .obsidian-preview--md del { text-decoration: line-through; color: var(--ac-muted); }
 .obsidian-preview--md u { text-decoration: underline; }
-.obsidian-preview--md mark { background: var(--ac-warning-soft); color: var(--ac-ink); border-radius: var(--ac-radius-xs); padding: 0 2px; }
+.obsidian-preview--md mark { background: var(--ac-warning-soft); color: var(--ac-ink); border-radius: var(--ac-radius-xs); padding: 0 var(--ac-space-1); }
 .obsidian-preview--md code {
   font-family: var(--ac-font-mono);
   font-size: 0.85em;
   background: var(--ac-raised);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
-  padding: 1px 5px;
+  padding: var(--ac-space-1) var(--ac-space-2);
 }
 .obsidian-preview--md pre {
   font-size: var(--ac-fs-ui);
@@ -562,9 +562,9 @@
   background: var(--ac-raised);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
-  padding: 14px 16px;
+  padding: var(--ac-space-6) var(--ac-space-6);
   overflow-x: auto;
-  margin: 0 0 14px;
+  margin: 0 0 var(--ac-space-6);
 }
 .obsidian-preview--md pre code {
   background: none;
@@ -575,8 +575,8 @@
 }
 .obsidian-preview--md blockquote {
   border-left: var(--ac-border-thick) solid var(--ac-accent);
-  margin: 0 0 14px;
-  padding: 6px 14px;
+  margin: 0 0 var(--ac-space-6);
+  padding: var(--ac-space-4) var(--ac-space-6);
   color: var(--ac-muted);
   background: var(--ac-raised);
   border-radius: 0 var(--ac-radius-md) var(--ac-radius-md) 0;
@@ -584,17 +584,17 @@
 .obsidian-preview--md blockquote p { margin: 0; }
 .obsidian-preview--md ul,
 .obsidian-preview--md ol {
-  margin: 0 0 12px;
+  margin: 0 0 var(--ac-space-5);
   padding-left: 1.5em;
 }
 .obsidian-preview--md ul { list-style: disc; }
 .obsidian-preview--md ol { list-style: decimal; }
-.obsidian-preview--md li { margin: 0 0 4px; }
+.obsidian-preview--md li { margin: 0 0 var(--ac-space-2); }
 .obsidian-preview--md li > ul,
-.obsidian-preview--md li > ol { margin: 4px 0 0; }
+.obsidian-preview--md li > ol { margin: var(--ac-space-2) 0 0; }
 .obsidian-preview--md ul.contains-task-list { list-style: none; padding-left: 0.25em; }
-.obsidian-preview--md .task-list-item { display: flex; align-items: baseline; gap: 7px; }
-.obsidian-preview--md hr { border: none; border-top: var(--ac-border-thin) solid var(--ac-line); margin: 20px 0; }
+.obsidian-preview--md .task-list-item { display: flex; align-items: baseline; gap: var(--ac-space-4); }
+.obsidian-preview--md hr { border: none; border-top: var(--ac-border-thin) solid var(--ac-line); margin: var(--ac-space-8) 0; }
 .wikilink-token.known {
   border-color: color-mix(in srgb, var(--ac-accent) 28%, transparent);
   background: var(--ac-accent-soft);
@@ -602,45 +602,45 @@
 /* Centred in the note pane: .obsidian-main is a column flexbox, so a capped child sits at its left edge unless it says otherwise. */
 .obsidian-empty {
   display: grid;
-  gap: 14px;
+  gap: var(--ac-space-6);
   max-width: 360px;
   margin: 80px auto 0;
 }
 
 /* Tags under the title (TitleTagRow): applied tags carry a remove button;
    #words from the body are lighter; "+ Tag" opens a find-or-create input. */
-.obsidian-prop-strip.title-tag-row { align-items: center; position: relative; margin-bottom: 8px; }
+.obsidian-prop-strip.title-tag-row { align-items: center; position: relative; margin-bottom: var(--ac-space-4); }
 .obsidian-prop-strip .prop-tag--applied {
-  display: inline-flex; align-items: center; gap: 2px; padding: 0 4px 0 0; cursor: default;
+  display: inline-flex; align-items: center; gap: var(--ac-space-1); padding: 0 var(--ac-space-2) 0 0; cursor: default;
 }
 .prop-tag--applied .prop-tag-name {
-  font: inherit; color: inherit; background: none; border: 0; padding: 4px 2px 4px 9px; cursor: pointer;
+  font: inherit; color: inherit; background: none; border: 0; padding: var(--ac-space-2) var(--ac-space-1) var(--ac-space-2) var(--ac-space-4); cursor: pointer;
 }
 .prop-tag--applied .prop-tag-remove {
   display: inline-flex; color: inherit; background: none; border: 0; border-radius: var(--ac-radius-full);
-  padding: 2px; cursor: pointer; opacity: var(--ac-opacity-disabled);
+  padding: var(--ac-space-1); cursor: pointer; opacity: var(--ac-opacity-disabled);
 }
 .prop-tag--applied .prop-tag-remove:hover { opacity: 1; background: var(--ac-accent-soft); }
 .obsidian-prop-strip .prop-tag--add {
-  display: inline-flex; align-items: center; gap: 4px; color: var(--ac-ink);
+  display: inline-flex; align-items: center; gap: var(--ac-space-2); color: var(--ac-ink);
   background: transparent; border: var(--ac-border-thin) dashed var(--ac-line);
 }
 [data-theme="dark"] .obsidian-prop-strip .prop-tag--add { color: var(--ac-ink-2); }
 [data-theme="dark"] .title-tag-options { background: var(--ac-bg); }
 .title-tag-add { position: relative; display: inline-block; }
 .title-tag-input {
-  font-size: var(--ac-fs-caption); padding: 4px 9px; border-radius: var(--ac-radius-full); width: 160px;
+  font-size: var(--ac-fs-caption); padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--ac-radius-full); width: 160px;
   border: var(--ac-border-thin) solid var(--ac-accent-tint-38); background: var(--ac-accent-tint-3); color: inherit; outline: none;
 }
-.ui-popover.title-tag-popover { min-width: 200px; max-height: 240px; padding: 4px; font-size: var(--ac-fs-small); }
+.ui-popover.title-tag-popover { min-width: 200px; max-height: 240px; padding: var(--ac-space-2); font-size: var(--ac-fs-small); }
 .title-tag-options { margin: 0; padding: 0; list-style: none; }
-.title-tag-options li { padding: 6px 8px; border-radius: var(--ac-radius-md); cursor: pointer; }
+.title-tag-options li { padding: var(--ac-space-4) var(--ac-space-4); border-radius: var(--ac-radius-md); cursor: pointer; }
 .title-tag-options li.active, .title-tag-options li:hover { background: var(--ac-accent-tint-7); }
 .title-tag-options .title-tag-create { color: var(--ac-accent); }
-.title-tag-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--ac-fs-caption); }
+.title-tag-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); font-size: var(--ac-fs-caption); }
 .title-tag-confirm button {
   font: inherit; font-size: var(--ac-fs-caption); color: inherit; background: transparent; cursor: pointer;
-  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); padding: 3px 9px;
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); padding: var(--ac-space-2) var(--ac-space-4);
 }
 .title-tag-confirm button:first-of-type { color: var(--ac-accent); border-color: var(--ac-accent-tint-38); }
 
@@ -650,12 +650,12 @@
 .obsidian-save-notice { display: inline-flex; align-items: center; }
 .obsidian-save-notice:empty { position: absolute; }
 .obsidian-save-state {
-  display: inline-flex; align-items: center; padding: 0 6px;
+  display: inline-flex; align-items: center; padding: 0 var(--ac-space-4);
   font-size: var(--ac-fs-caption); color: var(--ac-muted); white-space: nowrap;
 }
 .search-offline-notice {
   margin: 0;
-  padding: 0 2px 3px;
+  padding: 0 var(--ac-space-1) var(--ac-space-2);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
 }

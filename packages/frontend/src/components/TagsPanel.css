@@ -13,7 +13,7 @@
   color: var(--ac-muted);
   font-style: var(--ac-hint-style);
   font-size: var(--ac-fs-caption);
-  margin: 6px 0;
+  margin: var(--ac-space-4) 0;
 }
 
 /* Single-tag detail rows, import dialog, chip list. */
@@ -34,7 +34,7 @@
   height: 7px;
   border-radius: var(--ac-radius-full);
   background: var(--dot-color, var(--ac-muted));
-  margin-right: 4px;
+  margin-right: var(--ac-space-2);
   flex-shrink: 0;
   vertical-align: middle;
 }
@@ -43,8 +43,8 @@
 .schema-field-default {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 4px;
+  gap: var(--ac-space-4);
+  margin-top: var(--ac-space-2);
 }
 .schema-field-default-label {
   font-size: var(--ac-fs-xs);
@@ -55,7 +55,7 @@
 
 /* De-jargon: plain one-line helper above the calculated-field config */
 .schema-field-rollup-help {
-  margin: 4px 0 6px;
+  margin: var(--ac-space-2) 0 var(--ac-space-4);
   font-size: var(--ac-fs-xs);
   line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
@@ -65,7 +65,7 @@
 .schema-field-usage {
   font-size: var(--ac-fs-xs);
   white-space: nowrap;
-  padding: 2px 6px;
+  padding: var(--ac-space-1) var(--ac-space-4);
   border-radius: var(--ac-radius-md);
   color: var(--ac-muted);
   background: var(--ac-overlay-subtle);
@@ -82,4 +82,4 @@
 
 /* A field named like one the tag inherits: refused, and not saved. */
 .schema-field-row.is-clash > .schema-field-grid input:first-child { border-color: var(--ac-danger); }
-.schema-field-clash { margin: 4px 0 0; font-size: var(--ac-fs-caption); color: var(--ac-danger); }
+.schema-field-clash { margin: var(--ac-space-2) 0 0; font-size: var(--ac-fs-caption); color: var(--ac-danger); }

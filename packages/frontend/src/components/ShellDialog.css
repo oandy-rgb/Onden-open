@@ -10,7 +10,7 @@
   color: var(--ac-ink);
   box-shadow: var(--ac-shadow-modal);
 }
-.shell-dialog-content { padding: 16px; }
+.shell-dialog-content { padding: var(--ac-space-6); }
 /* In a ui/Sheet the card's own bottom padding carries the safe area. */
-@media (max-width: 600px) { .ui-sheet > .shell-dialog-content { padding-bottom: 2px; } }
+@media (max-width: 600px) { .ui-sheet > .shell-dialog-content { padding-bottom: var(--ac-space-1); } }
 .shell-dialog button:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }

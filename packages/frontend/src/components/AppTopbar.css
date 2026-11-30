@@ -10,8 +10,8 @@
   min-width: 0;
 }
 .app-topbar .app-logo { flex-shrink: 0; }
-.app-topbar .app-topbar-right { flex-shrink: 0; gap: 8px; }
-.app-topbar .app-topbar-center { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.app-topbar .app-topbar-right { flex-shrink: 0; gap: var(--ac-space-4); }
+.app-topbar .app-topbar-center { display: flex; align-items: center; gap: var(--ac-space-4); min-width: 0; }
 @media (width > 900px) {
   /* `header.app-topbar`: outranks global.css's .app-topbar (a flex row) whichever stylesheet loads last. */
   header.app-topbar {
@@ -23,16 +23,16 @@
   .app-topbar .app-topbar-left,
   .app-topbar .app-topbar-center,
   .app-topbar .app-topbar-right { box-sizing: border-box; height: 100%; }
-  .app-topbar .app-topbar-left { flex: none; padding-inline: 16px; }
-  .app-topbar .app-topbar-center { padding-inline: 12px 16px; }
-  .app-topbar .app-topbar-right { justify-content: flex-end; padding-inline: 12px; }
+  .app-topbar .app-topbar-left { flex: none; padding-inline: var(--ac-space-6); }
+  .app-topbar .app-topbar-center { padding-inline: var(--ac-space-5) var(--ac-space-6); }
+  .app-topbar .app-topbar-right { justify-content: flex-end; padding-inline: var(--ac-space-5); }
 }
 /* The two-cell layout switch [◧｜◨]: one 56x34 group, each cell a column's switch. */
 .app-topbar .topbar-pane-switch { display: inline-flex; align-items: center; flex-shrink: 0; }
 .app-topbar .app-primary-nav {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   margin: 0;
   flex-shrink: 0;
   position: relative;
@@ -61,9 +61,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   min-height: var(--ac-control-md);
-  padding: 6px 9px;
+  padding: var(--ac-space-4) var(--ac-space-4);
   border: var(--ac-border-thin) solid transparent;
   border-radius: var(--ac-radius-md);
   color: var(--ac-muted);
@@ -108,19 +108,19 @@
    destinations and the right-hand controls need about 1160px plus the account
    name, so the full row overlapped at 1151px. */
 @media (width > 900px) and (width < 1280px) {
-  .app-topbar .app-primary-nav { margin: 0 8px; gap: 4px; }
-  .app-topbar .topbar-mode-btn { padding-inline: 7px; }
+  .app-topbar .app-primary-nav { margin: 0 var(--ac-space-4); gap: var(--ac-space-2); }
+  .app-topbar .topbar-mode-btn { padding-inline: var(--ac-space-4); }
   .app-topbar .topbar-mode-btn > svg:first-child { display: none; }
   /* The preview in Settings › 導覽列 is drawn the same way (AppNavigationPreview). */
-  .app-primary-nav--preview { gap: 4px; }
-  .app-primary-nav--preview .topbar-mode-btn { padding-inline: 7px; }
+  .app-primary-nav--preview { gap: var(--ac-space-2); }
+  .app-primary-nav--preview .topbar-mode-btn { padding-inline: var(--ac-space-4); }
   .app-primary-nav--preview .topbar-mode-btn > svg:first-child { display: none; }
-  .app-topbar .palette-trigger { min-width: 34px; width: 34px; padding: 8px; }
+  .app-topbar .palette-trigger { min-width: 34px; width: 34px; padding: var(--ac-space-4); }
   .app-topbar .palette-trigger span,
   .app-topbar .palette-trigger kbd,
   .app-topbar .user-name,
   .app-topbar .sync-status-label { display: none; }
-  .app-topbar .user-chip { padding: 3px; gap: 0; }
+  .app-topbar .user-chip { padding: var(--ac-space-2); gap: 0; }
 }
 
 @media (max-width: 900px) {
@@ -181,14 +181,14 @@
   .app-topbar .user-badge { top: -2px; right: -2px; width: 10px; height: 10px; }
   /* The avatar's 44px touch area reaches 8px past its 28px circle, the 40px search button's 2px past its edge:
      10px apart keeps the two areas from overlapping (the layout audit measured 43px wide for search at 8px). */
-  .app-topbar .app-topbar-right { gap: 10px; }
+  .app-topbar .app-topbar-right { gap: var(--ac-space-5); }
   /* The ui-btn display rule is defined after .topbar-desktop-only and wins by
      order; desktop-only controls must stay hidden on a phone. */
   .app-topbar .topbar-desktop-only { display: none; }
 }
 
 /* 「接下來」: the next timed thing today; one quiet line, shortened before it crowds the bar. */
-.topbar-next-up { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; min-height: 28px; padding: 0 10px; border: 0; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-subtle); color: var(--ac-muted); font: inherit; font-size: var(--ac-fs-caption); cursor: pointer; }
+.topbar-next-up { display: inline-flex; align-items: center; gap: var(--ac-space-4); max-width: 260px; min-height: 28px; padding: 0 var(--ac-space-5); border: 0; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-subtle); color: var(--ac-muted); font: inherit; font-size: var(--ac-fs-caption); cursor: pointer; }
 .topbar-next-up:hover { color: var(--ac-ink); }
 .topbar-next-up-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

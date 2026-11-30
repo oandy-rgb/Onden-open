@@ -1,25 +1,25 @@
 .welcome-banner {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  margin: 12px 16px 0;
-  padding: 14px 16px;
+  gap: var(--ac-space-5);
+  margin: var(--ac-space-5) var(--ac-space-6) 0;
+  padding: var(--ac-space-6) var(--ac-space-6);
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-left: var(--ac-border-thick) solid var(--ac-accent);
   border-radius: var(--ac-radius-lg);
   box-shadow: var(--ac-shadow-sm);
 }
-.welcome-banner-icon { color: var(--ac-accent); margin-top: 1px; flex-shrink: 0; }
+.welcome-banner-icon { color: var(--ac-accent); margin-top: var(--ac-space-1); flex-shrink: 0; }
 .welcome-banner-body { flex: 1; min-width: 0; }
 .welcome-banner-title {
-  margin: 0 0 4px;
+  margin: 0 0 var(--ac-space-2);
   font-size: var(--ac-fs-ui-touch);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
 }
 .welcome-banner-text {
-  margin: 0 0 10px;
+  margin: 0 0 var(--ac-space-5);
   font-size: var(--ac-fs-small);
   line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
@@ -27,19 +27,19 @@
 .welcome-banner-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--ac-space-4);
 }
 .welcome-banner-action {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   font-size: var(--ac-fs-small);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-accent-ink);
   background: var(--ac-accent);
   border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
-  padding: 6px 12px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   cursor: pointer;
 }
 .welcome-banner-action:hover { filter: brightness(1.05); }
@@ -53,7 +53,7 @@
 .welcome-banner-action--ghost:hover { background: var(--ac-overlay-hover); filter: none; }
 .welcome-banner-spin { animation: spin 0.8s linear infinite; }
 .welcome-banner-note {
-  margin: 10px 0 0;
+  margin: var(--ac-space-5) 0 0;
   font-size: var(--ac-fs-caption);
   line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
@@ -79,7 +79,7 @@
 }
 .welcome-banner-dismiss:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
 
-.welcome-banner-language { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; }
+.welcome-banner-language { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4) var(--ac-space-5); margin: 0 0 var(--ac-space-5); }
 .welcome-banner-language-label { font-size: var(--ac-fs-small); color: var(--ac-muted); }
-.welcome-banner-language-choices { display: flex; gap: 6px; }
+.welcome-banner-language-choices { display: flex; gap: var(--ac-space-4); }
 .welcome-banner-language-note { flex-basis: 100%; margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }

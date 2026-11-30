@@ -1,6 +1,6 @@
 /* PlacePicker: search, then places grouped by space. The card around it is
  * MoveToDialog's (move-to-dialog) or the create sheet's own. */
-.place-picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.place-picker { display: flex; flex-direction: column; gap: var(--ac-space-4); min-height: 0; flex: 1; }
 .place-picker-where { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .place-picker-options {
   list-style: none;
@@ -19,21 +19,21 @@
 .place-picker-heading {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 10px 4px;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-5) var(--ac-space-5) var(--ac-space-2);
   color: var(--ac-muted);
   font-size: var(--ac-fs-caption);
   font-weight: var(--ac-fw-semibold);
 }
-.place-picker-options > .place-picker-heading:first-child { padding-top: 2px; }
+.place-picker-options > .place-picker-heading:first-child { padding-top: var(--ac-space-1); }
 .place-picker-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   min-height: 44px;
-  padding-block: 6px;
-  padding-inline-end: 10px;
-  padding-inline-start: calc(10px + var(--depth, 0) * 20px); /* a level per step, to MAX_INDENT_DEPTH */
+  padding-block: var(--ac-space-4);
+  padding-inline-end: var(--ac-space-5);
+  padding-inline-start: calc(var(--ac-space-5) + var(--depth, 0) * var(--ac-space-8)); /* a level per step, to MAX_INDENT_DEPTH */
   border-radius: var(--ac-radius-md);
   cursor: pointer;
   color: var(--ac-ink);
@@ -51,4 +51,4 @@
   font-size: var(--ac-fs-xs);
 }
 .place-picker-row > svg { flex: none; color: var(--ac-accent); }
-.place-picker-more { margin: 0; padding: 6px 10px; color: var(--ac-muted); font-size: var(--ac-fs-small); }
+.place-picker-more { margin: 0; padding: var(--ac-space-4) var(--ac-space-5); color: var(--ac-muted); font-size: var(--ac-fs-small); }

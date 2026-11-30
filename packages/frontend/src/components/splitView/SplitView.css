@@ -43,7 +43,7 @@
 /* Side by side on a computer the fixed top bar (48px, global.css .app-topbar)
    spans the whole window, so the right side starts under it; otherwise the bar
    covers the side's name and buttons. */
-.split-root--on > .split-pane { top: 48px; margin-top: 48px; height: calc(100dvh - 48px); }
+.split-root--on > .split-pane { top: 48px; margin-top: var(--ac-space-10); height: calc(100dvh - 48px); }
 /* A sticky pane is its own stacking context, so an enlarged pane inside it (ExpandPaneButton.css, z-index
    --z-pane-expand) only competed with its neighbours and stayed under the fixed top bar. While one is enlarged the
    whole side takes the enlarged pane's level instead; the left side has no such context and needs nothing. */
@@ -52,20 +52,20 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   min-height: var(--ac-topbar-h);
-  padding: 0 10px;
+  padding: 0 var(--ac-space-5);
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 .split-pane-name { font-weight: var(--ac-fw-semibold); cursor: grab; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .split-pane-spacer { flex: 1; }
-.split-pane-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 14px 12px; }
+.split-pane-body { flex: 1; min-height: 0; overflow: auto; padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-5); }
 /* The note page's column (obsidian-main note-document) inside the pane: its type and measure,
    but the pane body is what scrolls. */
-.split-pane-body > .split-pane-text { height: auto; overflow: visible; padding-top: 8px; padding-bottom: 16px; }
+.split-pane-body > .split-pane-text { height: auto; overflow: visible; padding-top: var(--ac-space-4); padding-bottom: var(--ac-space-6); }
 /* A fill pane (the 「手寫」 tab) takes the body's height; the body still scrolls when the pane is at its minimum. */
 .split-pane-body > .view-pane-fill { height: 100%; box-sizing: border-box; }
-.split-quick { display: flex; gap: 6px; position: sticky; bottom: 0; padding: 8px 0; background: var(--ac-bg); }
+.split-quick { display: flex; gap: var(--ac-space-4); position: sticky; bottom: 0; padding: var(--ac-space-4) 0; background: var(--ac-bg); }
 .split-quick-input { flex: 1; min-width: 0; }
 
 /* The landing shown while something is dragged over the right half. */

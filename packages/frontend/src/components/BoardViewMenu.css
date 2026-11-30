@@ -6,22 +6,22 @@
   z-index: var(--board-chrome-z, 12);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
 }
 .board-view-controls .ui-btn { background: var(--ac-surface); }
 /* Floating on the board keeps its fill; a toggle that is on (full screen) still wears the pressed look. */
 .board-view-controls .ui-btn[aria-pressed="true"] { background: var(--ac-accent-soft); }
 
-.board-view-panel { display: flex; flex-direction: column; gap: 4px; min-width: 260px; padding: 10px 12px; }
-.board-view-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; font-size: var(--ac-fs-small); }
-.board-view-levels { display: flex; gap: 4px; }
+.board-view-panel { display: flex; flex-direction: column; gap: var(--ac-space-2); min-width: 260px; padding: var(--ac-space-5) var(--ac-space-5); }
+.board-view-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-6); min-height: 40px; font-size: var(--ac-fs-small); }
+.board-view-levels { display: flex; gap: var(--ac-space-2); }
 .board-view-levels .ui-btn { min-width: 36px; }
-.board-view-hint { margin: -2px 0 6px; color: var(--ac-muted); font-size: var(--ac-fs-xs); line-height: var(--ac-lh-ui); }
+.board-view-hint { margin: -2px 0 var(--ac-space-4); color: var(--ac-muted); font-size: var(--ac-fs-xs); line-height: var(--ac-lh-ui); }
 /* On a phone the panel is a bottom sheet: finger-sized rows and level buttons. */
-.board-view-panel.ui-menu--sheet { gap: 0; padding-inline: 16px; }
+.board-view-panel.ui-menu--sheet { gap: 0; padding-inline: var(--ac-space-6); }
 .board-view-panel.ui-menu--sheet .board-view-row { min-height: 56px; font-size: var(--ac-fs-ui-touch); }
 .board-view-panel.ui-menu--sheet .board-view-row + .board-view-row { border-top: var(--ac-border-thin) solid var(--ac-line); }
-.board-view-panel.ui-menu--sheet .board-view-levels { gap: 6px; }
+.board-view-panel.ui-menu--sheet .board-view-levels { gap: var(--ac-space-4); }
 .board-view-panel.ui-menu--sheet .board-view-levels .ui-btn { min-width: 44px; min-height: var(--ac-tap); }
 
 .board-view-controls--strip { position: static; }

@@ -7,8 +7,8 @@
 .canvas-tabbar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 6px 10px 0;
+  gap: var(--ac-space-1);
+  padding: var(--ac-space-4) var(--ac-space-5) 0;
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
   overflow-x: auto;
@@ -17,9 +17,9 @@
 .canvas-back-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  margin-right: 6px;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-2) var(--ac-space-5);
+  margin-right: var(--ac-space-4);
   background: color-mix(in srgb, var(--ac-accent) 12%, var(--ac-surface));
   border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 28%, var(--ac-line));
   border-radius: var(--ac-radius-full);
@@ -41,7 +41,7 @@
   z-index: var(--z-raised);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   background: var(--ac-surface);
   border-radius: var(--ac-radius-md);
   box-shadow: var(--ac-shadow-float);
@@ -54,7 +54,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   pointer-events: none;
   z-index: var(--z-sticky);
 }
@@ -64,7 +64,7 @@
 }
 .canvas-empty-hint kbd {
   display: inline-block;
-  padding: 1px 5px;
+  padding: var(--ac-space-1) var(--ac-space-2);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   font-size: var(--ac-fs-xs);
@@ -76,9 +76,9 @@
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 7px 14px;
+  gap: var(--ac-space-4);
+  margin-top: var(--ac-space-4);
+  padding: var(--ac-space-4) var(--ac-space-6);
   font-size: var(--ac-fs-small);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
@@ -94,9 +94,9 @@
   font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); background: transparent;
   border: none; outline: none; flex: 1; min-width: 0;
 }
-.canvas-title-input:focus { background: var(--ac-raised); border-radius: var(--ac-radius-md); padding: 2px 6px; }
+.canvas-title-input:focus { background: var(--ac-raised); border-radius: var(--ac-radius-md); padding: var(--ac-space-1) var(--ac-space-4); }
 .canvas-action-btn {
-  display: flex; align-items: center; gap: 5px; padding: 5px 10px;
+  display: flex; align-items: center; gap: var(--ac-space-2); padding: var(--ac-space-2) var(--ac-space-5);
   font-size: var(--ac-fs-caption); border-radius: var(--ac-radius-md); border: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface); color: var(--ac-ink); cursor: pointer; transition: background var(--onden-motion-fast);
 }
@@ -104,7 +104,7 @@
 .canvas-action-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 .canvas-empty {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 14px; color: var(--ac-muted); font-size: var(--ac-fs-ui);
+  gap: var(--ac-space-6); color: var(--ac-muted); font-size: var(--ac-fs-ui);
 }
 
 /* Soft-cap nudge banner (KnowledgeWorkspace): a thin, dismissible notice that a
@@ -114,8 +114,8 @@
   top: 8px; left: 50%; transform: translateX(-50%);
   z-index: var(--z-local-5);
   max-width: min(620px, 88%);
-  display: flex; align-items: center; gap: 10px;
-  padding: 7px 10px 7px 14px;
+  display: flex; align-items: center; gap: var(--ac-space-5);
+  padding: var(--ac-space-4) var(--ac-space-5) var(--ac-space-4) var(--ac-space-6);
   font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); color: var(--ac-ink);
   background: color-mix(in srgb, var(--ac-accent) 10%, var(--ac-surface));
   border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 35%, var(--ac-line));
@@ -146,10 +146,10 @@
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   box-shadow: var(--ac-shadow-float);
-  padding: 8px;
+  padding: var(--ac-space-4);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ac-space-4);
 }
 .canvas-add-popover > .ui-sheet-header { flex-shrink: 0; }
 .canvas-add-popover input {
@@ -157,7 +157,7 @@
   flex-shrink: 0;
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
-  padding: 6px 8px;
+  padding: var(--ac-space-4) var(--ac-space-4);
   font-size: var(--ac-fs-small);
   background: var(--ac-bg);
   color: var(--ac-ink);
@@ -169,7 +169,7 @@
   text-align: left;
   background: none;
   border: none;
-  padding: 7px 8px;
+  padding: var(--ac-space-4) var(--ac-space-4);
   border-radius: var(--ac-radius-md);
   font-size: var(--ac-fs-small);
   color: var(--ac-ink);
@@ -181,7 +181,7 @@
 .canvas-add-item:hover { background: var(--ac-overlay-hover); }
 .canvas-add-item:disabled { opacity: var(--ac-opacity-disabled); cursor: wait; }
 .canvas-add-popover button:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
-.canvas-add-status { font-size: var(--ac-fs-caption); color: var(--ac-muted); padding: 8px; }
+.canvas-add-status { font-size: var(--ac-fs-caption); color: var(--ac-muted); padding: var(--ac-space-4); }
 
 /* ⑦ align/distribute bar — appears with a multi-selection */
 .canvas-align-bar {
@@ -192,12 +192,12 @@
   z-index: var(--z-dropdown);
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--ac-space-1);
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   box-shadow: var(--ac-shadow-float);
-  padding: 4px;
+  padding: var(--ac-space-2);
 }
 .canvas-align-bar button {
   display: inline-flex;
@@ -213,8 +213,8 @@
 }
 .canvas-align-bar button:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
 .canvas-align-bar button:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
-.canvas-align-count { padding: 0 8px; color: var(--ac-muted); font-size: var(--ac-fs-caption); white-space: nowrap; }
-.canvas-align-sep { width: 1px; height: 16px; background: var(--ac-line); margin: 0 3px; }
+.canvas-align-count { padding: 0 var(--ac-space-4); color: var(--ac-muted); font-size: var(--ac-fs-caption); white-space: nowrap; }
+.canvas-align-sep { width: 1px; height: 16px; background: var(--ac-line); margin: 0 var(--ac-space-2); }
 /* Batch colour swatches — a small circle each; override the 28×28 icon button. */
 .canvas-align-bar button.canvas-color-swatch {
   width: 18px;
@@ -266,12 +266,12 @@ body.onden-board-locked .board-toolbar { bottom: calc(8px + env(safe-area-inset-
   transform: translateX(-50%);
   z-index: var(--board-chrome-z, 12);
   display: flex;
-  gap: 6px;
+  gap: var(--ac-space-4);
   max-width: calc(100% - 200px);
 }
 .canvas-edge-bar button {
   min-height: var(--ac-tap);
-  padding: 8px 12px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -288,7 +288,7 @@ body.onden-board-locked .board-toolbar { bottom: calc(8px + env(safe-area-inset-
   .canvas-edge-bar { top: 64px; left: 12px; right: 12px; transform: none; max-width: none; flex-wrap: wrap; }
   .canvas-cap-banner { top: 64px; max-width: calc(100% - 24px); }
   /* Centred in what is left between the top buttons and the tool bar. */
-  .canvas-empty-hint { padding: 64px 16px 96px; text-align: center; }
+  .canvas-empty-hint { padding: 64px var(--ac-space-6) 96px; text-align: center; }
   .canvas-align-bar {
     top: 64px;
     left: 12px;

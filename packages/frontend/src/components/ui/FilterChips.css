@@ -1,7 +1,7 @@
 /* FilterChips (components/ui/FilterChips.tsx): one scrolling row of filter tags. */
-.ui-filter-chips { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ui-filter-chips { display: flex; align-items: center; gap: var(--ac-space-2); min-width: 0; }
 .ui-filter-chips__row {
-  display: flex; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none;
+  display: flex; gap: var(--ac-space-4); flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none;
   --chips-fade: 24px;
 }
 .ui-filter-chips__row::-webkit-scrollbar { display: none; }
@@ -12,7 +12,7 @@
   mask-image: linear-gradient(to right, transparent, var(--ac-ink) var(--chips-fade), var(--ac-ink) calc(100% - var(--chips-fade)), transparent);
 }
 .ui-filter-chip {
-  flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 14em; min-height: var(--ac-control-md); padding: 0 12px;
+  flex: none; display: inline-flex; align-items: center; gap: var(--ac-space-4); max-width: 14em; min-height: var(--ac-control-md); padding: 0 var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-muted);
   font-size: var(--ac-fs-caption); white-space: nowrap; cursor: pointer;
 }

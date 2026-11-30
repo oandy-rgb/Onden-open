@@ -6,7 +6,7 @@
   z-index: var(--z-local-5);
   min-width: 80px;
   height: var(--ac-control-md);
-  padding: 0 12px;
+  padding: 0 var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-xl);
   background: var(--ac-surface);

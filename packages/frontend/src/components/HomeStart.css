@@ -1,7 +1,7 @@
 /* D5 — the home node's auto-content strip, above its markdown. Compact and
    paper-quiet: this is an orientation surface, not a dashboard. */
 .home-start {
-  padding: 18px 40px 4px;
+  padding: var(--ac-space-6) var(--ac-space-10) var(--ac-space-2);
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
 }
@@ -14,15 +14,15 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--ac-space-4);
+  margin-bottom: var(--ac-space-5);
 }
 .home-start-today {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   font-size: var(--ac-fs-caption);
-  padding: 5px 12px;
+  padding: var(--ac-space-2) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-raised);
@@ -33,9 +33,9 @@
 .home-start-tag {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--ac-space-2);
   font-size: var(--ac-fs-caption);
-  padding: 4px 10px;
+  padding: var(--ac-space-2) var(--ac-space-5);
   border: var(--ac-border-thin) solid color-mix(in srgb, var(--pin-color, var(--ac-accent)) 45%, transparent);
   border-radius: var(--ac-radius-full);
   background: transparent;
@@ -48,11 +48,11 @@
 .home-start-streak {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--ac-space-2);
   font-family: var(--onden-font-mono, monospace);
   font-size: var(--ac-fs-caption);
   font-weight: var(--ac-fw-semibold);
-  padding: 4px 11px;
+  padding: var(--ac-space-2) var(--ac-space-5);
   border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 40%, transparent);
   border-radius: var(--ac-radius-full);
   background: color-mix(in srgb, var(--ac-accent) 8%, transparent);
@@ -70,8 +70,8 @@
 .home-start-mood {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px 4px;
+  gap: var(--ac-space-1);
+  padding: var(--ac-space-1) var(--ac-space-2);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-raised);
@@ -82,7 +82,7 @@
   cursor: pointer;
   font-size: var(--ac-fs-ui-touch);
   line-height: 1;
-  padding: 2px 3px;
+  padding: var(--ac-space-1) var(--ac-space-2);
   border-radius: var(--ac-radius-full);
   filter: grayscale(0.7);
   opacity: var(--ac-opacity-disabled);
@@ -94,17 +94,17 @@
   opacity: 1;
   background: color-mix(in srgb, var(--ac-accent) 14%, transparent);
 }
-.home-start-section { margin-bottom: 12px; }
+.home-start-section { margin-bottom: var(--ac-space-5); }
 .home-start-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--ac-space-2);
   font-family: var(--onden-font-mono, monospace);
   font-size: var(--ac-fs-xs);
   text-transform: uppercase;
   letter-spacing: var(--onden-tracking-wide);
   color: var(--ac-muted);
-  margin-bottom: 4px;
+  margin-bottom: var(--ac-space-2);
 }
 .home-start-list {
   list-style: none;
@@ -115,9 +115,9 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--ac-space-5);
   width: 100%;
-  padding: 3px 0;
+  padding: var(--ac-space-2) 0;
   border: 0;
   background: none;
   text-align: left;

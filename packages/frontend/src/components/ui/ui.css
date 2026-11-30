@@ -23,7 +23,7 @@
   max-width: calc(100vw - 16px);
   max-height: min(calc(100dvh - 16px), var(--popover-room, 100dvh));
   overflow-y: auto;
-  padding: 4px;
+  padding: var(--ac-space-2);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-elevated);
@@ -42,9 +42,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   width: 100%;
-  padding: 6px 10px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border: none;
   border-radius: var(--ac-radius-sm);
   background: transparent;
@@ -63,12 +63,12 @@
 .ui-menu-item--checked { font-weight: var(--ac-fw-semibold); background: var(--ac-overlay-selected); }
 /* The ✓ only draws what aria-checked already says: empty alternative text keeps it out of the item's
    name (「Full width」, not 「Full width ✓」); the first declaration is for browsers without alt text. */
-.ui-menu-item--checked::after { content: "✓"; content: "✓" / ""; margin-left: auto; padding-left: 12px; color: var(--ac-accent); }
+.ui-menu-item--checked::after { content: "✓"; content: "✓" / ""; margin-left: auto; padding-left: var(--ac-space-5); color: var(--ac-accent); }
 
-.ui-menu-separator { height: 1px; margin: 3px 0; background: var(--ac-line); }
+.ui-menu-separator { height: 1px; margin: var(--ac-space-2) 0; background: var(--ac-line); }
 
 .ui-menu-label {
-  padding: 2px 10px 3px;
+  padding: var(--ac-space-1) var(--ac-space-5) var(--ac-space-2);
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
   font-weight: var(--ac-fw-semibold);
@@ -79,14 +79,14 @@
 .ui-menu-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   max-width: 280px;
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 .ui-menu-heading > span {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   color: var(--ac-muted);
   font-size: var(--ac-fs-caption);
   overflow-wrap: anywhere;
@@ -107,7 +107,7 @@
 
 @media (max-width: 900px), (hover: none) {
   .ui-menu { width: min(280px, calc(100vw - 16px)); }
-  .ui-menu-item { min-height: 44px; padding: 10px 14px; font-size: var(--ac-fs-ui-touch); }
+  .ui-menu-item { min-height: 44px; padding: var(--ac-space-5) var(--ac-space-6); font-size: var(--ac-fs-ui-touch); }
 }
 
 /* The phone's bottom sheet, one look for both ways in: <Menu sheet> and
@@ -134,8 +134,8 @@
   width: 100%;
   max-width: 100%;
   max-height: var(--ui-sheet-max-height);
-  gap: 8px;
-  padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-4) var(--ac-space-5) calc(var(--ac-space-5) + env(safe-area-inset-bottom, 0px));
   border-width: var(--ac-border-thin) 0 0;
   border-radius: var(--ui-sheet-radius);
   animation: var(--ui-sheet-animation);
@@ -151,7 +151,7 @@
   flex-shrink: 0;
   position: relative;
   height: 28px;
-  margin: -8px -12px 0;
+  margin: calc(-1 * var(--ac-space-4)) calc(-1 * var(--ac-space-5)) 0;
   touch-action: none;
   cursor: grab;
 }
@@ -187,7 +187,7 @@
     max-height: var(--ui-sheet-room);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--ac-space-6) + env(safe-area-inset-bottom, 0px));
     border: var(--ac-border-thin) solid var(--ac-line);
     border-width: var(--ac-border-thin) 0 0;
     border-radius: var(--ui-sheet-radius);
@@ -197,7 +197,7 @@
     animation: var(--ui-sheet-animation);
   }
   /* With the keyboard up the sheet sits above the home indicator's area. */
-  .ui-modal.ui-sheet-layer > .ui-sheet[data-keyboard] { padding-bottom: 14px; }
+  .ui-modal.ui-sheet-layer > .ui-sheet[data-keyboard] { padding-bottom: var(--ac-space-6); }
   .ui-sheet > .ui-sheet-handle { display: block; margin: 0; }  /* a sheet card has no padding of its own */
   /* Steady: a fixed height; the list inside takes the rest and scrolls. The
      height is the content's own when it opened (ui/Sheet measures it while
@@ -235,12 +235,12 @@
 /* The bottom navigation is hidden while the editor's keyboard row shows; and the keyboard covers it while typing here. */
 body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui-dock-nav: 0px; }
 .ui-sheet-dock > .ui-sheet-handle { margin: 0; }
-.ui-sheet-dock .ui-sheet-header { flex-shrink: 0; padding: 0 8px 0 16px; }
+.ui-sheet-dock .ui-sheet-header { flex-shrink: 0; padding: 0 var(--ac-space-4) 0 var(--ac-space-6); }
 .ui-sheet-dock[data-height="bar"] > .ui-sheet-handle { height: 14px; }
 .ui-sheet-dock[data-height="bar"] > .ui-sheet-handle::before { top: 6px; }
 .ui-sheet-dock[data-height="half"] { height: min(50dvh, var(--ui-dock-room)); }
 .ui-sheet-dock[data-height="full"], .ui-sheet-dock[data-typing]:not([data-height="bar"]) { height: var(--ui-dock-room); }
-.ui-sheet-dock__bar { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px 0 12px; }
+.ui-sheet-dock__bar { display: flex; align-items: center; gap: var(--ac-space-2); min-height: 44px; padding: 0 var(--ac-space-2) 0 var(--ac-space-5); }
 .ui-sheet-dock__body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .ui-sheet-dock__body[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) { .ui-sheet-dock { transition: height var(--ac-duration-panel) var(--onden-motion-ease), transform var(--ac-duration-panel) var(--onden-motion-ease); } }
@@ -253,9 +253,9 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   box-sizing: border-box;
-  padding: 6px 12px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -270,7 +270,7 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 }
 .ui-btn:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .ui-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
-.ui-btn--sm { padding: 3px 10px; border-radius: var(--ac-radius-sm); font-size: var(--ac-fs-caption); }
+.ui-btn--sm { padding: var(--ac-space-2) var(--ac-space-5); border-radius: var(--ac-radius-sm); font-size: var(--ac-fs-caption); }
 
 /* A secondary button is a soft wash with no line around it (appearance rules §4.8): see-through ink,
    so it shows on the page, a side panel or a card alike; hover darkens the same wash. */
@@ -312,7 +312,7 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
   height: 100%;
   max-height: none;
   margin: 0;
-  padding: 24px;
+  padding: var(--ac-space-8);
   border: 0;
   background: transparent;
   color: var(--ac-ink);
@@ -323,7 +323,7 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 .ui-modal::backdrop { background: var(--ac-scrim); animation: onden-fade-in var(--onden-motion-fast) var(--onden-motion-ease); }
 .ui-modal > * { animation: onden-pop-in var(--onden-motion-base) var(--onden-motion-ease); }
 .ui-modal:focus { outline: none; }
-@media (max-width: 600px) { .ui-modal { padding: 12px; } }
+@media (max-width: 600px) { .ui-modal { padding: var(--ac-space-5); } }
 
 /* Drag handle on the inner edge of a desktop side pane or a page's list column (components/ui/PaneHandle).
  * The line is invisible until hover, keyboard focus or a drag. */
@@ -397,23 +397,23 @@ body.onden-zen .pane-resizer { display: none; }
 /* DatePicker (ui/DatePicker.tsx): a text box, quick picks and a MonthGrid. The
    phone shows it as a bottom sheet (<Popover sheet>), where the panel takes the
    sheet's width. */
-.ui-datepicker-trigger { gap: 6px; min-height: 36px; }
-.ui-datepicker { display: flex; flex-direction: column; gap: 6px; padding: 8px; width: 308px; max-width: 100%; box-sizing: content-box; }
-.ui-menu--sheet .ui-datepicker { width: auto; padding: 4px 4px 0; box-sizing: border-box; }
-.ui-datepicker-input { width: 100%; box-sizing: border-box; min-height: var(--ac-control-md); padding: 6px 10px; font: inherit; font-size: var(--ac-fs-ui-touch); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
+.ui-datepicker-trigger { gap: var(--ac-space-4); min-height: 36px; }
+.ui-datepicker { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-4); width: 308px; max-width: 100%; box-sizing: content-box; }
+.ui-menu--sheet .ui-datepicker { width: auto; padding: var(--ac-space-2) var(--ac-space-2) 0; box-sizing: border-box; }
+.ui-datepicker-input { width: 100%; box-sizing: border-box; min-height: var(--ac-control-md); padding: var(--ac-space-4) var(--ac-space-5); font: inherit; font-size: var(--ac-fs-ui-touch); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
 .ui-datepicker-input[aria-invalid="true"] { border-color: var(--ac-danger); }
 .ui-datepicker-hint { margin: 0; min-height: 1.2em; font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .ui-datepicker-hint .ui-error { margin: 0; font-size: inherit; }
-.ui-datepicker-quick { display: flex; flex-wrap: wrap; gap: 6px; }
-.ui-datepicker > .ui-month { margin-top: 2px; }
+.ui-datepicker-quick { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
+.ui-datepicker > .ui-month { margin-top: var(--ac-space-1); }
 /* MonthGrid (ui/MonthGrid.tsx): one month of days, in DatePicker and under the
    diary's week strip. Seven equal columns of the width it gets; 44px cells. */
-.ui-month { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ui-month-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ui-month { display: flex; flex-direction: column; gap: var(--ac-space-4); min-width: 0; }
+.ui-month-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); }
 .ui-month-title { font-family: var(--onden-font-display); font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); }
 .ui-month-grid { display: flex; flex-direction: column; }
 .ui-month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.ui-month-weekday { font-size: var(--ac-fs-xs); color: var(--ac-muted); text-align: center; padding-bottom: 2px; }
+.ui-month-weekday { font-size: var(--ac-fs-xs); color: var(--ac-muted); text-align: center; padding-bottom: var(--ac-space-1); }
 .ui-month-day { position: relative; display: grid; place-items: center; justify-self: center; width: 44px; max-width: 100%; height: 44px; padding: 0; border: 0; border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-small); font-variant-numeric: tabular-nums; cursor: pointer; }
 .ui-month-day:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 .ui-month-day:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
@@ -421,7 +421,7 @@ body.onden-zen .pane-resizer { display: none; }
 .ui-month-day.is-today { box-shadow: var(--ac-inset-ring-thin); font-weight: var(--ac-fw-semibold); }
 .ui-month-day.is-picked { background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); }
 /* Dots: solid = something written, hollow = something scheduled (MonthDayCell; the journal's legend draws the same two). */
-.ui-month-dots { position: absolute; left: 0; right: 0; bottom: 5px; display: flex; justify-content: center; gap: 3px; pointer-events: none; }
+.ui-month-dots { position: absolute; left: 0; right: 0; bottom: 5px; display: flex; justify-content: center; gap: var(--ac-space-2); pointer-events: none; }
 .ui-month-dot { display: inline-block; box-sizing: border-box; flex: none; width: 5px; height: 5px; border-radius: var(--ac-radius-full); }
 .ui-month-dot.is-written { background: var(--ac-accent); }
 .ui-month-dot.is-planned { border: var(--ac-border-thin) solid var(--ac-accent); }
@@ -434,7 +434,7 @@ body.onden-zen .pane-resizer { display: none; }
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 1px 8px;
+  padding: var(--ac-space-1) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   color: var(--ac-muted);
@@ -448,9 +448,9 @@ body.onden-zen .pane-resizer { display: none; }
 
 
 /* Sheet / dialog header (ui/SheetHeader.tsx): the title, text actions and ✕ share one control height and frame. */
-.ui-sheet-header { --ui-sheet-header-control: 38px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ui-sheet-header { --ui-sheet-header-control: 38px; display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); }
 .ui-sheet-header__title { margin: 0; min-width: 0; font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); overflow-wrap: anywhere; }
-.ui-sheet-header__actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.ui-sheet-header__actions { display: inline-flex; align-items: center; gap: var(--ac-space-2); flex-shrink: 0; }
 .ui-sheet-header .ui-btn { box-sizing: border-box; height: var(--ui-sheet-header-control); min-height: var(--ui-sheet-header-control); border-color: transparent; background: transparent; }
 .ui-sheet-header .ui-btn--icon { width: var(--ui-sheet-header-control); min-width: var(--ui-sheet-header-control); }
 .ui-sheet-header .ui-btn:hover:not(:disabled) { background: var(--ac-overlay-hover); }

@@ -4,7 +4,7 @@
 .star-rating {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
+  gap: var(--ac-space-1);
   line-height: 1;
 }
 
@@ -12,7 +12,7 @@
   /* shared by the read-only <span> and the interactive <button> */
   background: none;
   border: none;
-  padding: 0 1px;
+  padding: 0 var(--ac-space-1);
   margin: 0;
   font-size: var(--ac-fs-ui-touch);
   line-height: 1;
@@ -39,8 +39,8 @@
 .star-clear {
   background: none;
   border: none;
-  margin-left: 4px;
-  padding: 0 2px;
+  margin-left: var(--ac-space-2);
+  padding: 0 var(--ac-space-1);
   font-size: var(--ac-fs-small);
   line-height: 1;
   color: var(--ac-muted);

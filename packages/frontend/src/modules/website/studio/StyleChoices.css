@@ -1,12 +1,12 @@
 /* The three style choices (StyleChoices.tsx): cards, swatches, a three-way
    switch. Touch targets are 44px so the phone studio can use them as they are. */
-.sc-group { margin-top: 14px; }
+.sc-group { margin-top: var(--ac-space-6); }
 .sc-group:first-child { margin-top: 0; }
-.sc-title { margin: 0 0 6px; font-size: var(--ac-fs-caption); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
+.sc-title { margin: 0 0 var(--ac-space-4); font-size: var(--ac-fs-caption); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 
-.sc-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sc-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ac-space-4); }
 .sc-preset {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 10px 12px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--ac-space-1); min-height: 64px; padding: var(--ac-space-5) var(--ac-space-5); box-sizing: border-box;
   border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit; text-align: start; cursor: pointer;
 }
@@ -15,14 +15,14 @@
 .sc-preset__name { font-family: var(--head-font); font-weight: var(--head-weight); font-size: 1.15em; line-height: var(--ac-lh-title); }
 .sc-preset__blurb { font-family: var(--body-font); font-size: var(--ac-fs-xs); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
 
-.sc-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sc-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
 .sc-swatch {
   box-sizing: border-box; width: 44px; height: 44px; padding: 0; border-radius: var(--ac-radius-full);
   background: var(--swatch); border: var(--ac-border-medium) solid var(--ac-line); cursor: pointer;
 }
 .sc-swatch[aria-pressed="true"] { border-color: var(--ac-ink); outline: 2px solid var(--ac-bg); outline-offset: -5px; }
 .sc-custom {
-  position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; box-sizing: border-box;
+  position: relative; display: inline-flex; align-items: center; gap: var(--ac-space-4); min-height: 44px; padding: 0 var(--ac-space-5); box-sizing: border-box;
   border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-xl); cursor: pointer; font-size: var(--ac-fs-caption);
 }
 .sc-custom[data-active] { border-color: var(--ac-accent); box-shadow: var(--ac-ring-thin); }
@@ -31,9 +31,9 @@
 .sc-custom__input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .sc-custom:focus-within { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 
-.sc-schemes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.sc-schemes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ac-space-4); }
 .sc-scheme {
-  min-height: 44px; padding: 4px 6px; box-sizing: border-box; font: inherit; font-size: var(--ac-fs-caption);
+  min-height: 44px; padding: var(--ac-space-2) var(--ac-space-4); box-sizing: border-box; font: inherit; font-size: var(--ac-fs-caption);
   border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit; cursor: pointer;
 }

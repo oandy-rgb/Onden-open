@@ -5,14 +5,14 @@
   z-index: var(--board-chrome-z, 12);
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--ac-space-1);
+  padding: var(--ac-space-2);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   background: var(--ac-surface);
   box-shadow: var(--ac-shadow-sm);
 }
-.board-corner-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--ac-line); }
+.board-corner-sep { width: 1px; height: 20px; margin: 0 var(--ac-space-2); background: var(--ac-line); }
 .board-corner-zoom { min-width: 44px; text-align: center; color: var(--ac-muted); font-size: var(--ac-fs-caption); font-variant-numeric: tabular-nums; }
 
 /* Where the corner sits is decided by the board's own width (the panel, not the window: a side bar or a
@@ -34,6 +34,6 @@
   z-index: var(--board-chrome-z, 12);
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
 }
 .board-history .ui-btn { background: var(--ac-surface); }

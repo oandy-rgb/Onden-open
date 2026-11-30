@@ -25,7 +25,7 @@
   --ac-fs-title-sm: calc(var(--onden-note-font) * 28 / 17);
   --ac-fs-title: calc(var(--onden-note-font) * 36 / 17);
   max-width: calc(var(--onden-note-measure, 41.18em) + 2 * var(--onden-note-gutter, 32px));
-  padding: 4px var(--onden-note-gutter, 32px) 64px;
+  padding: var(--ac-space-2) var(--onden-note-gutter, 32px) 64px;
 }
 .obsidian-main.note-document[data-wide="true"],
 .obsidian-main.note-document[data-media="true"] { max-width: none; }
@@ -35,12 +35,12 @@
 .note-document .note-topbar {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--ac-space-5);
   min-height: 34px;
 }
-.note-document .obsidian-actions { margin-left: auto; flex-wrap: nowrap; gap: 6px; min-height: 34px; }
+.note-document .obsidian-actions { margin-left: auto; flex-wrap: nowrap; gap: var(--ac-space-4); min-height: 34px; }
 /* 「離開寫作模式」 stays in the top row while writing mode hides the rest. */
-.note-document .obsidian-actions .editor-zen-toggle { width: auto; gap: 5px; padding: 0 10px; white-space: nowrap; }
+.note-document .obsidian-actions .editor-zen-toggle { width: auto; gap: var(--ac-space-2); padding: 0 var(--ac-space-5); white-space: nowrap; }
 .note-document .note-heading { min-width: 0; }
 .note-document .obsidian-title-input {
   --onden-input-size: calc(var(--onden-note-font) * var(--onden-note-title-scale, 38) / 17);
@@ -59,13 +59,13 @@
   box-sizing: border-box;
 }
 /* Who can see it · when it changed · tags ＋ — one line of grey words, not boxes. */
-.note-document .note-meta { margin: 2px 0 12px; }
+.note-document .note-meta { margin: var(--ac-space-1) 0 var(--ac-space-5); }
 .note-document .note-meta-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   /* 12px between wrapped rows: each word's 6px reach (below) meets the next row's, never covers it. */
-  gap: var(--ac-space-5) 16px;
+  gap: var(--ac-space-5) var(--ac-space-6);
   min-height: 24px;
   font-size: var(--ac-fs-caption);
   line-height: var(--ac-lh-ui);
@@ -73,7 +73,7 @@
   /* Clips sideways only, 5px outside the words (padding, taken back by the negative margin), so the
    * first and last word keep their touch area and focus ring; see the "·" below. clip-path, not
    * overflow-x: clip + overflow-clip-margin (Chromium ignores the margin on one axis, Safari lacks it). */
-  padding-inline: 5px;
+  padding-inline: var(--ac-space-2);
   margin-inline: -5px;
   clip-path: inset(-100vh 0);
 }
@@ -112,7 +112,7 @@
 .note-document .obsidian-prop-strip .prop-tag { border: 0; background: none; padding: 0; font-size: inherit; line-height: inherit; }
 .note-document .obsidian-prop-strip .prop-tag:hover { background: none; text-decoration: underline; }
 .note-document .obsidian-prop-strip .prop-tag--applied { padding: 0; gap: 0; border-radius: var(--ac-radius-sm); }
-.note-document .prop-tag--applied .prop-tag-name { padding: 0 2px 0 0; }
+.note-document .prop-tag--applied .prop-tag-name { padding: 0 var(--ac-space-1) 0 0; }
 .note-document .prop-tag--applied:has(.prop-tag-name[aria-expanded="true"]) { background: var(--ac-accent-tint-7); }
 .note-document .prop-tag-name[aria-expanded="true"] { text-decoration: none; }
 /* The empty row now holds the line's "·" before the button: folded to 0 wide it must not wrap
@@ -120,7 +120,7 @@
 .note-document .note-meta-line > .title-tag-row--empty { flex-wrap: nowrap; }
 /* nowrap: folded to max-width 0 (below), 「標籤」 would break a character per line and make
  * the line taller, so the note jumped each time the pointer came near the title. */
-.note-document .obsidian-prop-strip .prop-tag--add { color: var(--ac-muted); border: 0; gap: 3px; white-space: nowrap; font-family: inherit; }
+.note-document .obsidian-prop-strip .prop-tag--add { color: var(--ac-muted); border: 0; gap: var(--ac-space-2); white-space: nowrap; font-family: inherit; }
 @media (hover: hover) {
   .note-document .prop-tag--applied:not(:hover, :focus-within, :has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { opacity: 0; }
 }
@@ -172,8 +172,8 @@
     transform: none;
   }
 }
-.note-document .note-meta-cards { padding: 6px 0 4px; }
-.note-document .obsidian-save-button { width: auto; min-width: 64px; padding: 0 10px; }
+.note-document .note-meta-cards { padding: var(--ac-space-4) 0 var(--ac-space-2); }
+.note-document .obsidian-save-button { width: auto; min-width: 64px; padding: 0 var(--ac-space-5); }
 .note-document .obsidian-tiptap-wrap:not(.obsidian-tiptap-wrap--media) {
   flex: 0 0 auto;
   min-height: 0;
@@ -183,7 +183,7 @@
   overflow: visible;
 }
 .note-document .obsidian-preview {
-  padding: 16px 0 40px;
+  padding: var(--ac-space-6) 0 var(--ac-space-10);
   min-height: 0;
   font-size: var(--onden-note-font);
   line-height: var(--ac-lh-quote);
@@ -202,7 +202,7 @@
   line-height: var(--ac-lh-quote);
 }
 .note-document .md-editor-cm .cm-content {
-  padding: 16px 0 40px;
+  padding: var(--ac-space-6) 0 var(--ac-space-10);
   /* input-font.css floors contenteditable text with !important; say the note font is the size wanted */
   --onden-input-size: var(--onden-note-font);
 }
@@ -211,10 +211,10 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   width: calc(100% - 64px);
   font-size: var(--onden-note-font);
   max-width: var(--onden-note-measure, 41.18em);
-  margin: 16px auto 0;
+  margin: var(--ac-space-6) auto 0;
 }
 @media (max-width: 900px) {
-  .overview-workspace .obsidian-main.note-document { padding: 8px 20px 36px; }
+  .overview-workspace .obsidian-main.note-document { padding: var(--ac-space-4) var(--ac-space-8) var(--ac-space-9); }
   .note-document .obsidian-title-input { --onden-input-size: calc(var(--onden-ui-font-size-base, 14px) * 26 / 14); }
   .notes-center-wrap > .welcome-banner { width: calc(100% - 40px); }
 }
@@ -239,7 +239,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   min-width: 18px;
   border-radius: var(--ac-radius-full);
   background: var(--ac-line);
-  padding: 1px 6px;
+  padding: var(--ac-space-1) var(--ac-space-4);
   text-align: center;
   font-size: var(--ac-fs-xs);
   font-weight: var(--ac-fw-regular);
@@ -260,11 +260,11 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
 .ov-link-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   width: calc(100% + 12px);
   margin-inline: -6px;
   border-radius: var(--ac-radius-sm);
-  padding: 4px 6px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   text-align: left;
   font-size: var(--ac-fs-small);
   color: var(--ac-ink);
@@ -304,17 +304,17 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
 
 .node-list {
   display: grid;
-  gap: 8px;
+  gap: var(--ac-space-4);
 }
 .node-list-item {
   display: grid;
-  gap: 4px;
+  gap: var(--ac-space-2);
   width: 100%;
   text-align: left;
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-bg);
-  padding: 10px;
+  padding: var(--ac-space-5);
   cursor: grab;
 }
 .node-list-item:active { cursor: grabbing; }
@@ -360,14 +360,14 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
 @media (max-width: 900px) {
   .note-document .note-topbar { min-height: 0; }
   .note-document .obsidian-breadcrumb { min-height: 24px; }
-  .note-document .note-meta { margin: 4px 0 20px; }
+  .note-document .note-meta { margin: var(--ac-space-2) 0 var(--ac-space-8); }
   body.onden-note-detail .overview-mobile-tabs { padding-right: 120px; }
   body.onden-note-detail .note-document .obsidian-actions,
   body.onden-note-detail .note-tab-actions {
     z-index: var(--z-pane-float);
     top: env(safe-area-inset-top, 0px); right: max(8px, env(safe-area-inset-right, 0px));
     /* appearance-ok css-control-height: the whole action bar of a note tab, not a single control */
-    height: 41px; align-items: center; gap: 4px; padding: 0;
+    height: 41px; align-items: center; gap: var(--ac-space-2); padding: 0;
   }
   .note-document .note-actions-more-btn,
   .note-tab-actions .note-actions-more-btn {
@@ -375,7 +375,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   }
   .note-document .breadcrumb-move { padding: 0; border: 0; }
   .note-document .note-meta-cards .attr-panel-section.tag-card {
-    border: 0; border-radius: var(--ac-radius-md); background: var(--ac-accent-tint-3); padding: 8px 10px;
+    border: 0; border-radius: var(--ac-radius-md); background: var(--ac-accent-tint-3); padding: var(--ac-space-4) var(--ac-space-5);
   }
   .note-document .note-tag-cards :is(.tag-card-name, .tag-card-edit-fields) { min-height: 0; }
 }

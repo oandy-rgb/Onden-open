@@ -30,10 +30,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   min-height: var(--ac-control-md);
   max-width: 14rem;
-  padding: 6px 10px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   border: var(--ac-border-thin) solid transparent;
   border-radius: var(--ac-radius-md);
   background: transparent;
@@ -64,7 +64,7 @@
   pointer-events: none;
 }
 .view-tab--active::after { transform: scaleX(1); }
-.view-tab--add { padding: 6px 8px; }
+.view-tab--add { padding: var(--ac-space-4) var(--ac-space-4); }
 .view-tab--add:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .view-tab--dragging { opacity: var(--ac-opacity-disabled); }
 .view-tab--drop { box-shadow: var(--ac-bar-start-thin); }
@@ -72,7 +72,7 @@
   flex: none;
   width: 9rem;
   min-height: var(--ac-control-md);
-  padding: 4px 8px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -93,10 +93,10 @@
    content tab's (.schema-lens-title). */
 .view-pane {
   width: 100%; box-sizing: border-box; min-width: 0;
-  padding: 8px var(--ac-page-gutter) 32px var(--view-start);
+  padding: var(--ac-space-4) var(--ac-page-gutter) var(--ac-space-9) var(--view-start);
 }
 .view-pane-title {
-  margin: 0 0 12px; overflow-wrap: anywhere; color: var(--ac-ink);
+  margin: 0 0 var(--ac-space-5); overflow-wrap: anywhere; color: var(--ac-ink);
   font-family: var(--onden-font-display, serif); font-weight: var(--ac-fw-semibold); font-size: var(--ac-fs-title); letter-spacing: var(--onden-tracking-tight);
 }
 /* A pane that fills the note area (the 「手寫」 tab): the note column is a flex column under the tab strip, so the section
@@ -105,7 +105,7 @@
    --view-start like a table does, which put the handwriting page ~110 px further from the left edge than from the right: owner's Tab S9, 2026-11-20.) */
 .view-pane-fill { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 480px; padding-inline: var(--ac-page-gutter); padding-bottom: var(--ac-space-3); }
 .view-pane-fill > * { flex: 1 1 auto; min-height: 0; }
-@media (max-width: 900px) { .view-pane { padding: 8px 16px 32px; } .view-pane-title { font-size: var(--ac-fs-title-sm); } }
+@media (max-width: 900px) { .view-pane { padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-9); } .view-pane-title { font-size: var(--ac-fs-title-sm); } }
 /* On a phone the note column is not a viewport-high flex column (the page scrolls under a fixed bottom bar), so a fill
    pane gets the height by making the workspace one screen high above the bar's clearance (MobileNav.css) and dropping the
    scroll room the page otherwise reserves for the bar. */
@@ -123,8 +123,8 @@
    swipes stay in the row (no page-back gesture), and a swipe or a hold is told apart by lib/touchHold. */
 /* The first tab's icon sits on the title's left edge (the page's 20px at this width): the row starts one tab padding
    and border (11px) before it, so the open tab's background hangs out to the left. */
-.phone-view-tabs { flex: none; padding: 0 20px 0 9px; }
-.phone-view-tabs .view-tabs { gap: 2px; }
+.phone-view-tabs { flex: none; padding: 0 var(--ac-space-8) 0 var(--ac-space-4); }
+.phone-view-tabs .view-tabs { gap: var(--ac-space-1); }
 /* The list is what scrolls, and a scroller clips: the 2px above and below are inside it, so each tab's ::before (3px out)
    still reaches 44px instead of being cut at the 40px it is drawn (e2e noteViewTabs). */
 .phone-view-tabs .view-tabs-list { gap: var(--ac-space-1); padding-block: var(--ac-space-1); overscroll-behavior-x: contain; }

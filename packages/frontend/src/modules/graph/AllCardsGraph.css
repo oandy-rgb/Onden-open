@@ -18,8 +18,8 @@
   z-index: var(--z-sticky);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 10px;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-4) var(--ac-space-5);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
@@ -34,7 +34,7 @@
   bottom: 8px;
   left: 8px;
   z-index: var(--z-sticky);
-  padding: 4px 10px;
+  padding: var(--ac-space-2) var(--ac-space-5);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-line);
@@ -46,7 +46,7 @@
 .all-cards-graph-legend-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
 }
 
 /* Legend swatch — color injected via --legend-color custom prop */
@@ -84,9 +84,9 @@
 .all-cards-graph-display-button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   min-height: var(--ac-tap);
-  padding: 0 12px;
+  padding: 0 var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -105,5 +105,5 @@
   background: var(--ac-muted);
 }
 .all-cards-graph-legend-dot { border-radius: var(--ac-radius-full); }
-.all-cards-graph-legend-diamond { transform: rotate(45deg) scale(0.8); margin-left: 6px; background: var(--ac-ink); }
+.all-cards-graph-legend-diamond { transform: rotate(45deg) scale(0.8); margin-left: var(--ac-space-4); background: var(--ac-ink); }
 .all-cards-graph-legend-note { color: var(--ac-muted); }

@@ -1,8 +1,8 @@
 .function-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-1) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-surface);

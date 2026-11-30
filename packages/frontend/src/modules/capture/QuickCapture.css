@@ -4,10 +4,10 @@
 .quick-capture-sheet {
   width: 100%;
   max-width: var(--ac-width-lg);
-  padding: 16px;
+  padding: var(--ac-space-6);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--ac-space-5);
 }
 
 @media (width > 600px) {
@@ -18,7 +18,7 @@
 .quick-capture-place {
   align-self: flex-start;
   margin: -4px 0 -4px -4px;
-  padding: 6px 4px;
+  padding: var(--ac-space-4) var(--ac-space-2);
   border: none;
   background: transparent;
   font: inherit;
@@ -31,14 +31,14 @@
 
 .quick-capture-place:disabled { cursor: default; }
 
-.quick-capture-choosing { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+.quick-capture-choosing { display: flex; flex-direction: column; gap: var(--ac-space-5); flex: 1; min-height: 0; }
 
 .quick-capture-textarea {
   width: 100%;
   /* appearance-ok css-control-height: body room of a multi-line field, not the height of one control row */
   min-height: 120px;
   resize: vertical;
-  padding: 10px 12px;
+  padding: var(--ac-space-5) var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -51,10 +51,10 @@
 .quick-capture-footer {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
 }
 
-.quick-capture-kinds { display: flex; align-items: center; gap: 4px; }
+.quick-capture-kinds { display: flex; align-items: center; gap: var(--ac-space-2); }
 
 .quick-capture-kind {
   display: inline-flex;
@@ -73,7 +73,7 @@
 
 .quick-capture-more {
   margin-left: auto;
-  padding: 8px 6px;
+  padding: var(--ac-space-4) var(--ac-space-4);
   border: none;
   background: transparent;
   font: inherit;
@@ -89,7 +89,7 @@
 }
 
 .quick-capture-save {
-  padding: 8px 16px;
+  padding: var(--ac-space-4) var(--ac-space-6);
   background: var(--ac-accent);
   color: var(--ac-accent-ink);
   border: none;
@@ -116,7 +116,7 @@
    proof the capture is queued, not just a promise. */
 .quick-capture-pending {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--ac-space-2);
   font-size: var(--ac-fs-xs);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-accent);
@@ -125,14 +125,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--ac-space-2);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
 }
 .quick-capture-hint--kbd kbd {
   font-family: var(--onden-font-mono, ui-monospace, Menlo, monospace);
   font-size: var(--ac-fs-xs);
-  padding: 1px 5px;
+  padding: var(--ac-space-1) var(--ac-space-2);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-bottom-width: var(--ac-border-medium);
   border-radius: var(--ac-radius-sm);
@@ -145,7 +145,7 @@
 .quick-capture-images {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--ac-space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -170,7 +170,7 @@
 
 .quick-capture-image-name {
   display: block;
-  padding: 4px;
+  padding: var(--ac-space-2);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
   word-break: break-all;
@@ -195,7 +195,7 @@
 .quick-capture-skipped {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
 }
 
 .quick-capture-images-offline {
@@ -203,6 +203,6 @@
 }
 
 /* The picker view (CaptureWherePicker), here and in Settings. */
-.capture-where { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.capture-where { display: flex; flex-direction: column; gap: var(--ac-space-5); flex: 1; min-height: 0; }
 .capture-where-heading { font-weight: var(--ac-fw-semibold); font-size: var(--ac-fs-ui); }
-.capture-where-today { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.capture-where-today { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--ac-space-4); }

@@ -12,11 +12,11 @@
 .attr-relation-picker {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ac-space-2);
 }
 .attr-relation-clear {
   font-size: var(--ac-fs-xs);
-  padding: 2px 6px;
+  padding: var(--ac-space-1) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   background: transparent;
   color: var(--ac-muted);
@@ -38,7 +38,7 @@
   display: block;
   width: 100%;
   text-align: left;
-  padding: 4px 8px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   background: transparent;
   border: none;
   font-size: var(--ac-fs-caption);
@@ -48,12 +48,12 @@
 .attr-relation-option:hover { background: var(--ac-overlay-hover); }
 .attr-media-editor {
   display: flex;
-  gap: 4px;
+  gap: var(--ac-space-2);
   align-items: center;
 }
 .attr-media-editor .attr-input { flex: 1; }
 .attr-media-upload {
-  padding: 4px 8px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
   border-radius: var(--ac-radius-sm);
@@ -65,12 +65,12 @@
 .attr-multi-editor {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ac-space-2);
 }
 .attr-multi-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ac-space-2);
 }
 .attr-multi-slot {
   flex: 1;
@@ -83,7 +83,7 @@
   background: transparent;
   color: var(--ac-muted);
   cursor: pointer;
-  padding: 2px;
+  padding: var(--ac-space-1);
   border-radius: var(--ac-radius-sm);
 }
 .attr-multi-remove:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
@@ -91,8 +91,8 @@
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 8px;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-1) var(--ac-space-4);
   background: transparent;
   border: var(--ac-border-thin) dashed var(--ac-line);
   color: var(--ac-muted);
@@ -110,7 +110,7 @@
 }
 .attr-panel-inherited {
   border-top: var(--ac-border-thin) dashed var(--ac-line);
-  padding-top: 8px;
+  padding-top: var(--ac-space-4);
 }
 .attr-row--inherited {
   opacity: var(--ac-opacity-dim);
@@ -126,7 +126,7 @@
 }
 .attr-panel-rollup {
   border-top: var(--ac-border-thin) dashed var(--ac-line);
-  padding-top: 8px;
+  padding-top: var(--ac-space-4);
 }
 .attr-row--rollup .attr-key {
   font-weight: var(--ac-fw-semibold);
@@ -139,8 +139,8 @@
 .attr-panel {
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
-  padding: 8px 10px;
-  margin: 8px 0;
+  padding: var(--ac-space-4) var(--ac-space-5);
+  margin: var(--ac-space-4) 0;
   background: var(--ac-raised);
   font-size: var(--ac-fs-caption);
 }
@@ -151,8 +151,8 @@
   color: var(--ac-muted);
 }
 .attr-panel-section {
-  margin-top: 10px;
-  padding-top: 8px;
+  margin-top: var(--ac-space-5);
+  padding-top: var(--ac-space-4);
   border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 .attr-panel-section:first-of-type {
@@ -163,7 +163,7 @@
   font-size: var(--ac-fs-xs);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
-  margin: 0 0 6px;
+  margin: 0 0 var(--ac-space-4);
   display: block;
 }
 .attr-panel-loading,
@@ -175,16 +175,16 @@
 .attr-panel-error {
   color: var(--ac-danger);
   background: var(--ac-danger-soft);
-  padding: 4px 8px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   border-radius: var(--ac-radius-sm);
   font-size: var(--ac-fs-xs);
-  margin: 6px 0 0;
+  margin: var(--ac-space-4) 0 0;
 }
 /* Why the add button is off: the typed name is outside the key grammar. */
 .attr-panel-hint {
   color: var(--ac-danger);
   font-size: var(--ac-fs-xs);
-  margin: 4px 0 0;
+  margin: var(--ac-space-2) 0 0;
 }
 .attr-panel-list {
   list-style: none;
@@ -192,15 +192,15 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ac-space-2);
 }
 .attr-row {
   display: grid;
   grid-template-columns: 110px 1fr 70px 12px auto;
   align-items: center;
-  gap: 4px;
+  gap: var(--ac-space-2);
   font-size: var(--ac-fs-caption);
-  padding: 3px 6px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   border-radius: var(--ac-radius-sm);
 }
 .attr-row--derived {
@@ -215,7 +215,7 @@
   text-align: left;
   cursor: pointer;
   color: var(--ac-ink);
-  padding: 2px 4px;
+  padding: var(--ac-space-1) var(--ac-space-2);
   border-radius: var(--ac-radius-xs);
 }
 .attr-value:hover { background: var(--ac-overlay-hover); }
@@ -235,7 +235,7 @@
 .attr-save-btn:hover { color: var(--ac-accent-hover); }
 .attr-input {
   font-size: var(--ac-fs-xs);
-  padding: 3px 6px;
+  padding: var(--ac-space-2) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-xs);
   background: var(--ac-surface);
@@ -248,7 +248,7 @@
 .attr-inheritable-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--ac-space-1);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
 }
@@ -258,7 +258,7 @@
   color: var(--ac-accent-ink);
   border: none;
   border-radius: var(--ac-radius-xs);
-  padding: 3px 4px;
+  padding: var(--ac-space-2) var(--ac-space-2);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -273,8 +273,8 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 4px;
-  padding: 6px 0;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-4) 0;
   border-radius: 0;
 }
 .attr-row:not(.attr-row--custom) > .attr-key {
@@ -297,10 +297,10 @@
 .attr-fill { color: var(--ac-muted); font-style: normal; }
 
 /* Option chips; the chosen one has the theme-colour frame. */
-.attr-choices, .attr-date-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.attr-choices, .attr-date-picks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
 .attr-choice {
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -313,11 +313,11 @@
 .attr-choice--add { border-style: dashed; color: var(--ac-muted); }
 
 /* A date: the day, then its quick picks. */
-.attr-date { display: flex; flex-direction: column; gap: 6px; }
+.attr-date { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .attr-date-value {
   align-self: flex-start;
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--ac-space-5);
   text-align: left;
   background: var(--ac-overlay-subtle);
   border-color: transparent;
@@ -325,13 +325,13 @@
 }
 
 /* A linked note: a pill that opens it, and 「換一則」. */
-.attr-relation-linked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.attr-relation-linked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
 .attr-linked-note {
   display: inline-flex;
   align-items: center;
   min-height: 32px;
   max-width: 100%;
-  padding: 0 12px;
+  padding: 0 var(--ac-space-5);
   border: 0;
   border-radius: var(--ac-radius-full);
   background: var(--ac-overlay-subtle);
@@ -343,7 +343,7 @@ button.attr-linked-note { cursor: pointer; }
 button.attr-linked-note:hover { background: var(--ac-overlay-hover); }
 .attr-relation-change {
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--ac-space-4);
   border: 0;
   background: transparent;
   font-size: var(--ac-fs-xs);

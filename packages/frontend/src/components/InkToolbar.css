@@ -4,11 +4,11 @@
 .ink-note-toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--ac-space-5);
   /* One row at any width: the tools scroll sideways inside .ink-toolbar-scroll
      while undo / redo stay beside it, always in view. */
   flex-wrap: nowrap;
-  padding: 6px 8px;
+  padding: var(--ac-space-4) var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -17,7 +17,7 @@
 .ink-toolbar-scroll {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--ac-space-5);
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
@@ -28,7 +28,7 @@
   display: flex;
   align-items: center;
   flex: none;
-  gap: 2px;
+  gap: var(--ac-space-1);
 }
 
 .ink-toolbar-group--history {
@@ -38,7 +38,7 @@
 
 .ink-toolbar-group + .ink-toolbar-group {
   border-left: var(--ac-border-thin) solid var(--ac-line);
-  padding-left: 12px;
+  padding-left: var(--ac-space-5);
 }
 
 .ink-tool-btn {
@@ -123,33 +123,33 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 8px;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-4);
 }
 
-.ink-compact-panel .ink-toolbar-group { gap: 6px; }
+.ink-compact-panel .ink-toolbar-group { gap: var(--ac-space-4); }
 .ink-compact-panel .ink-toolbar-group + .ink-toolbar-group { border-left: none; padding-left: 0; }
 
 /* The shape tool's list: the eight shapes in two rows. */
 .ink-shape-panel {
   display: grid;
   grid-template-columns: repeat(4, auto);
-  gap: 2px;
-  padding: 6px;
+  gap: var(--ac-space-1);
+  padding: var(--ac-space-4);
 }
 
 /* The pen presets: a list of at most six rows, then the save button. */
-.ink-preset-panel { display: flex; flex-direction: column; gap: 4px; padding: 6px; width: 260px; max-width: calc(100vw - 16px); }
-.ink-preset-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-.ink-preset-row { display: flex; align-items: center; gap: 2px; }
+.ink-preset-panel { display: flex; flex-direction: column; gap: var(--ac-space-2); padding: var(--ac-space-4); width: 260px; max-width: calc(100vw - 16px); }
+.ink-preset-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--ac-space-1); }
+.ink-preset-row { display: flex; align-items: center; gap: var(--ac-space-1); }
 .ink-preset-use {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   min-width: 0;
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--ac-space-4);
   border: none;
   border-radius: var(--ac-radius-sm);
   background: transparent;
@@ -165,12 +165,12 @@
 .ink-preset-use.active { background: var(--ac-accent-soft); color: var(--ac-link); }
 .ink-preset-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ink-preset-swatch { flex: none; width: 18px; height: 18px; border-radius: var(--ac-radius-full); background: var(--ink-swatch-color); box-shadow: var(--ac-shadow-swatch-rim); }
-.ink-preset-row--editing { padding-inline-start: 8px; gap: 6px; }
+.ink-preset-row--editing { padding-inline-start: var(--ac-space-4); gap: var(--ac-space-4); }
 .ink-preset-name {
   flex: 1;
   min-width: 0;
   height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-surface);
@@ -180,9 +180,9 @@
 .ink-preset-save {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--ac-space-4);
   border: none;
   border-top: var(--ac-border-thin) solid var(--ac-line);
   border-radius: 0 0 var(--ac-radius-sm) var(--ac-radius-sm);
@@ -198,9 +198,9 @@
 .ink-shape-fill {
   grid-column: 1 / -1;
   display: flex;
-  gap: 4px;
-  margin-top: 4px;
-  padding-top: 6px;
+  gap: var(--ac-space-2);
+  margin-top: var(--ac-space-2);
+  padding-top: var(--ac-space-4);
   border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 .ink-shape-fill-btn {
@@ -208,9 +208,9 @@
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--ac-space-4);
   min-height: var(--ac-control-md);
-  padding: 0 10px;
+  padding: 0 var(--ac-space-5);
   border: none;
   border-radius: var(--ac-radius-sm);
   background: transparent;
@@ -225,20 +225,20 @@
 
 /* 「更多」: the full colour panel, in its own popover from the toolbar or
    unfolded inside the collapsed colour-and-size panel. */
-.ink-color-popover { padding: 10px; }
+.ink-color-popover { padding: var(--ac-space-5); }
 .ink-color-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--ac-space-5);
   width: 224px;
   max-width: 100%;
 }
 /* In the collapsed panel the quick colours wrap and 「更多」 unfolds under them. */
 .ink-compact-panel .ink-toolbar-group { flex-wrap: wrap; max-width: 100%; }
-.ink-color-inline { flex: 1 0 100%; padding-top: 8px; border-top: var(--ac-border-thin) solid var(--ac-line); }
+.ink-color-inline { flex: 1 0 100%; padding-top: var(--ac-space-4); border-top: var(--ac-border-thin) solid var(--ac-line); }
 .ink-color-inline .ink-color-panel { width: 100%; }
 .ink-color-section h3 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--ac-space-4);
   font-size: var(--ac-fs-xs);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
@@ -246,7 +246,7 @@
 .ink-palette-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
+  gap: var(--ac-space-4);
   justify-items: center;
 }
 .ink-color-panel .ink-swatch { width: 28px; height: 28px; box-shadow: var(--ac-shadow-swatch-rim); }
@@ -256,7 +256,7 @@
   flex: 1 1 auto;
   min-width: 0;
   height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-surface);
@@ -269,7 +269,7 @@
 /* The palette: a square for saturation (across) and brightness (up), a hue bar
    under it, then the colour code and the eyedropper. Sizes are for a pen or a
    finger: the square is at least 200 × 140, the hue bar's touch target 44 tall. */
-.ink-picker { display: flex; flex-direction: column; gap: 10px; }
+.ink-picker { display: flex; flex-direction: column; gap: var(--ac-space-5); }
 .ink-picker-square,
 .ink-picker-hue {
   position: relative;
@@ -314,7 +314,7 @@
 }
 .ink-picker-thumb { left: var(--pk-x); top: var(--pk-y); }
 .ink-picker-thumb--bar { top: 50%; }
-.ink-picker-row { display: flex; align-items: center; gap: 8px; }
+.ink-picker-row { display: flex; align-items: center; gap: var(--ac-space-4); }
 .ink-picker-preview { flex: none; width: 24px; height: 24px; border-radius: var(--ac-radius-full); background: var(--ink-swatch-color); box-shadow: var(--ac-shadow-swatch-rim); }
 .ink-picker-row .ink-color-code { height: 32px; min-width: 0; }
 
@@ -327,9 +327,9 @@ body[data-ink-eyedropper="on"] *:not(.ink-note-toolbar):not(.ink-note-toolbar *)
   z-index: var(--z-popover);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   max-width: calc(100vw - 24px);
-  padding: 6px 8px 6px 6px;
+  padding: var(--ac-space-4) var(--ac-space-4) var(--ac-space-4) var(--ac-space-4);
   transform: translateX(-50%);
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
@@ -341,7 +341,7 @@ body[data-ink-eyedropper="on"] *:not(.ink-note-toolbar):not(.ink-note-toolbar *)
 .ink-eyedropper-hint[data-ink-eyedropper-missed] { border-color: var(--ac-danger); }
 .ink-eyedropper-cancel {
   min-height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--ac-space-5);
   border: none;
   border-radius: var(--ac-radius-full);
   background: var(--ac-accent-wash);
@@ -357,7 +357,7 @@ body[data-ink-eyedropper="on"] *:not(.ink-note-toolbar):not(.ink-note-toolbar *)
   .ink-swatch { position: relative; width: 24px; height: 24px; }
   /* The dot stays small; the touch target around it is 44px. */
   .ink-swatch::after { content: ""; position: absolute; inset: -10px; }
-  .ink-compact-panel .ink-toolbar-group { gap: 20px; }
+  .ink-compact-panel .ink-toolbar-group { gap: var(--ac-space-8); }
   .ink-color-panel .ink-swatch { width: 36px; height: 36px; }
   .ink-color-panel .ink-swatch::after { inset: -4px; }
   .ink-shape-fill-btn { min-height: var(--ac-tap); }

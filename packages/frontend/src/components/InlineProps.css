@@ -5,14 +5,14 @@
 .inline-props {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 0 0 14px;
+  gap: var(--ac-space-2) var(--ac-space-6);
+  margin: 0 0 var(--ac-space-6);
 }
 
 .inline-prop {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--ac-space-4);
   max-width: 100%;
   font-size: var(--ac-fs-caption);
   line-height: var(--ac-lh-ui);
@@ -24,7 +24,7 @@
 }
 .inline-prop-label::after {
   content: ":";
-  margin-left: 1px;
+  margin-left: var(--ac-space-1);
 }
 
 .inline-prop-value {

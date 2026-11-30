@@ -9,7 +9,7 @@
   border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   width: min(440px, 95vw);
-  padding: 16px;
+  padding: var(--ac-space-6);
   box-shadow: var(--ac-shadow-modal);
 }
 
@@ -17,7 +17,7 @@
   font-size: var(--ac-fs-small);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
-  margin: 0 0 8px;
+  margin: 0 0 var(--ac-space-4);
 }
 
 .confirm-dialog-message {
@@ -32,9 +32,9 @@
 .confirm-dialog-check {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--ac-space-4);
   min-height: 44px;
-  margin-top: 4px;
+  margin-top: var(--ac-space-2);
   cursor: pointer;
 }
 .confirm-dialog-check input { flex: none; width: auto; margin: 0; }
@@ -42,7 +42,7 @@
 .confirm-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--ac-space-4);
+  margin-top: var(--ac-space-6);
 }
 

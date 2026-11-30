@@ -2,38 +2,38 @@
    centred on desktop, a bottom sheet on the phone. */
 .shell-dialog.rss-sheet { width: min(100%, 480px); }
 
-.rss-sheet-head { margin-bottom: 12px; }
+.rss-sheet-head { margin-bottom: var(--ac-space-5); }
 .rss-sheet-title { margin: 0; font-size: var(--ac-fs-prose); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-title); }
-.rss-sheet-sub { margin: 4px 0 0; color: var(--ac-muted); font-size: var(--ac-fs-small); overflow-wrap: anywhere; }
-.rss-sheet-section { padding: 12px 0; border-top: var(--ac-border-thin) solid var(--ac-line); }
+.rss-sheet-sub { margin: var(--ac-space-2) 0 0; color: var(--ac-muted); font-size: var(--ac-fs-small); overflow-wrap: anywhere; }
+.rss-sheet-section { padding: var(--ac-space-5) 0; border-top: var(--ac-border-thin) solid var(--ac-line); }
 .rss-sheet-section:first-of-type { border-top: 0; }
-.rss-sheet-label { display: block; margin: 0 0 6px; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
-.rss-sheet-hint { margin: 6px 0; color: var(--ac-muted); font-size: var(--ac-fs-ui); line-height: var(--ac-lh-ui); }
-.rss-sheet-error { margin: 8px 0 0; color: var(--ac-danger); font-size: var(--ac-fs-ui); }
-.rss-sheet-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.rss-sheet-label { display: block; margin: 0 0 var(--ac-space-4); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
+.rss-sheet-hint { margin: var(--ac-space-4) 0; color: var(--ac-muted); font-size: var(--ac-fs-ui); line-height: var(--ac-lh-ui); }
+.rss-sheet-error { margin: var(--ac-space-4) 0 0; color: var(--ac-danger); font-size: var(--ac-fs-ui); }
+.rss-sheet-actions { display: flex; gap: var(--ac-space-4); justify-content: flex-end; flex-wrap: wrap; }
 .rss-sheet-actions .ui-btn { min-height: var(--ac-tap); }
-.rss-sheet-foot { margin-top: 8px; }
+.rss-sheet-foot { margin-top: var(--ac-space-4); }
 .rss-sheet-danger .ui-btn { min-height: var(--ac-tap); }
-.rss-sheet-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--ac-fs-ui-touch); }
+.rss-sheet-check { display: flex; align-items: center; gap: var(--ac-space-5); min-height: 44px; font-size: var(--ac-fs-ui-touch); }
 .rss-sheet-check input { width: 18px; height: 18px; }
-.rss-sheet-select { width: 100%; min-height: var(--ac-tap); padding: 0 10px; font: inherit; font-size: var(--ac-fs-ui-touch); color: var(--ac-ink); background: var(--ac-bg); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
+.rss-sheet-select { width: 100%; min-height: var(--ac-tap); padding: 0 var(--ac-space-5); font: inherit; font-size: var(--ac-fs-ui-touch); color: var(--ac-ink); background: var(--ac-bg); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
 
 /* 「存到」 fields (RssDestinationFields): tag chips like the note's tag row,
    the parent note from the shared ParentPicker. */
-.rss-dest { display: flex; flex-direction: column; gap: 12px; }
-.rss-dest-row { display: flex; flex-direction: column; gap: 4px; }
+.rss-dest { display: flex; flex-direction: column; gap: var(--ac-space-5); }
+.rss-dest-row { display: flex; flex-direction: column; gap: var(--ac-space-2); }
 .rss-dest .obsidian-prop-strip.rss-dest-tags { margin: 0; align-items: center; }
 .rss-dest .title-tag-input { width: 150px; min-height: 32px; font-size: var(--ac-fs-small); }
-.rss-dest-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.rss-dest-quick { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 .rss-dest-chip {
   font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-muted); background: transparent; cursor: pointer;
-  border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-full); padding: 6px 10px; min-height: var(--ac-control-md);
+  border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-full); padding: var(--ac-space-4) var(--ac-space-5); min-height: var(--ac-control-md);
 }
 .rss-dest-chip:hover { color: var(--ac-ink); border-color: var(--ac-accent); }
-.rss-dest-parent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--ac-fs-ui-touch); }
+.rss-dest-parent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-2) var(--ac-space-5); font-size: var(--ac-fs-ui-touch); }
 .rss-dest-parent-value { font-weight: var(--ac-fw-regular); }
 .rss-dest-link {
-  font: inherit; font-size: var(--ac-fs-ui); color: var(--ac-accent); background: none; border: 0; padding: 6px 0;
+  font: inherit; font-size: var(--ac-fs-ui); color: var(--ac-accent); background: none; border: 0; padding: var(--ac-space-4) 0;
   cursor: pointer; min-height: 32px;
 }
 .rss-dest-link:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }

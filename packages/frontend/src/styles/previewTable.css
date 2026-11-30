@@ -3,13 +3,13 @@
 .obsidian-preview--md table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0 0 14px;
+  margin: 0 0 var(--ac-space-6);
   font-size: 0.9em;
 }
 .obsidian-preview--md th,
 .obsidian-preview--md td {
   border: var(--ac-border-thin) solid var(--ac-line);
-  padding: 6px 10px;
+  padding: var(--ac-space-4) var(--ac-space-5);
   text-align: left;
 }
 .obsidian-preview--md th { background: var(--ac-raised); font-weight: var(--ac-fw-semibold); }

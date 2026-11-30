@@ -1,5 +1,5 @@
 .space-filter {
-  display: inline-flex; align-items: center; gap: 4px; min-height: 36px; max-width: 45%; margin-left: 8px; padding: 0 8px;
+  display: inline-flex; align-items: center; gap: var(--ac-space-2); min-height: 36px; max-width: 45%; margin-left: var(--ac-space-4); padding: 0 var(--ac-space-4);
   background: transparent; border: 0; border-radius: var(--ac-radius-md); cursor: pointer; font: inherit;
   font-size: var(--ac-fs-caption); color: var(--ac-muted);
 }
@@ -8,9 +8,9 @@
 .space-filter:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 
 /* Phone: a small line under the bar, only while the list is narrowed. */
-.space-filter-note { padding: 4px 12px 0; }
+.space-filter-note { padding: var(--ac-space-2) var(--ac-space-5) 0; }
 .space-filter-note-clear {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 36px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: var(--ac-space-4); max-width: 100%; min-height: 36px; padding: 0 var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: var(--ac-overlay-hover);
   font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-ink); cursor: pointer;
 }

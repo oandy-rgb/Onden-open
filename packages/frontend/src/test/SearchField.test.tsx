@@ -4,11 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SearchField, type SearchNav } from "../components/ui";
 
-function Harness({ nav, onEscape, onEnter, shortcut }: { nav?: Omit<SearchNav, "active" | "onActive">; onEscape?: () => void; onEnter?: () => void; shortcut?: string }) {
+function Harness({ nav, onEscape, onEnter, shortcut, clearable }: { nav?: Omit<SearchNav, "active" | "onActive">; onEscape?: () => void; onEnter?: () => void; shortcut?: string; clearable?: boolean }) {
   const [value, setValue] = useState("");
   const [active, setActive] = useState(0);
   return <SearchField label="Search notes…" value={value} onValueChange={setValue} shortcut={shortcut}
-    nav={nav ? { ...nav, active, onActive: setActive } : undefined} onEscape={onEscape} onEnter={onEnter} />;
+    nav={nav ? { ...nav, active, onActive: setActive } : undefined} onEscape={onEscape} onEnter={onEnter} clearable={clearable} />;
 }
 const box = () => screen.getByRole("searchbox", { name: "Search notes…" });
 
@@ -30,6 +30,14 @@ describe("SearchField", () => {
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     expect(box()).toHaveValue("");
     expect(box()).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+  });
+
+  it("clearable={false} never shows the clear button, even with text", async () => {
+    const user = userEvent.setup();
+    render(<Harness clearable={false} />);
+    await user.type(box(), "abc");
+    expect(box()).toHaveValue("abc");
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   });
 

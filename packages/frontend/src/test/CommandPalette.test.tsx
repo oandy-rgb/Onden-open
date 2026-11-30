@@ -65,6 +65,14 @@ describe("CommandPalette", () => {
     expect(buttons[1]).toHaveClass("active");
   });
 
+  it("has one ✕ (the close button), and Esc empties a typed query before it closes", async () => {
+    const { onClose, onQueryChange } = renderPalette({ query: "abc" });
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    await userEvent.type(screen.getByRole("searchbox"), "{Escape}");
+    expect(onQueryChange).toHaveBeenCalledWith("");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("calls onClose on Escape", async () => {
     const { onClose } = renderPalette();
     const input = screen.getByRole("searchbox");

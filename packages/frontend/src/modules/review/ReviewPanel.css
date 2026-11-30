@@ -17,6 +17,9 @@
     min-height: calc(100dvh - 48px - 56px - env(safe-area-inset-bottom));
   }
 }
+/* The title row lines up with what is under it: the scope bar, the budget line and the card all keep a 16px gutter,
+   and the base .panel-header has none (same fix as the reader's header). The phone header has its own padding. */
+.review-panel > .panel-header:not(.panel-header--phone) { padding-inline: var(--ac-space-6); }
 .review-count {
   font-family: var(--onden-font-mono, monospace);
   font-size: var(--ac-fs-xs);

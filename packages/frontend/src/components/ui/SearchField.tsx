@@ -44,10 +44,13 @@ export interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElem
   /** Enter with no `nav` (a box that opens its first match). */
   onEnter?: () => void;
   onEscape?: () => void;
+  /** false: no clear button in the box — for a box whose dialog already has its own close button next to it
+   *  (the command palette), where two ✕ side by side read as the same thing. Esc or selecting the text clears it. */
+  clearable?: boolean;
 }
 
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField(
-  { label, value, onValueChange, size = "default", shortcut, nav, onEnter, onEscape, placeholder, className, onKeyDown, ...rest }, ref,
+  { label, value, onValueChange, size = "default", shortcut, nav, onEnter, onEscape, clearable = true, placeholder, className, onKeyDown, ...rest }, ref,
 ) {
   const t = useT();
   const own = useRef<HTMLInputElement | null>(null);
@@ -86,7 +89,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         placeholder={shortcut && keys ? `${shown} (${keys})` : shown}
         value={value} onChange={(e) => onValueChange(e.target.value)} onKeyDown={handleKey}
       />
-      {value && !rest.readOnly && !rest.disabled && (
+      {clearable && value && !rest.readOnly && !rest.disabled && (
         <Button variant="icon" size="sm" className="ui-search__clear" aria-label={t("Clear search")}
           onMouseDown={(e) => e.preventDefault()} // focus stays in the box, so a picker that closes on blur stays open
           onClick={() => { onValueChange(""); own.current?.focus(); }}>

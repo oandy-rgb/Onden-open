@@ -139,6 +139,10 @@ export default function CommandPalette({
             value={query}
             readOnly={busy}
             onValueChange={onQueryChange}
+            // The close button beside the box is the only ✕; Esc empties a non-empty box first and closes an empty one
+            // (with no onEscape the press reaches ui/Modal, which closes).
+            clearable={false}
+            onEscape={query && !busy ? () => onQueryChange("") : undefined}
             // No arrows or Enter while results load or an action runs. Arrows follow the displayed
             // group order, which can differ from the input array.
             nav={searching || busy ? undefined : {

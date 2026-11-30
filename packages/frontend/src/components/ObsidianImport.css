@@ -123,6 +123,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ac-space-4);
+  /* As tall as the search button whether or not a tab shows it, so switching 筆記 ↔ 收件匣 does not move the tabs. */
+  min-height: var(--ac-control-md);
 }
 .obsidian-page-row,
 .obsidian-group {
@@ -160,6 +162,7 @@
 .sidebar-search-toggle:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 @media (max-width: 900px), (pointer: coarse) {
   .sidebar-search-toggle { width: 44px; height: var(--ac-tap); }
+  .obsidian-sidebar-header { min-height: var(--ac-tap); }
 }
 .obsidian-search-count {
   font-size: var(--ac-fs-xs);

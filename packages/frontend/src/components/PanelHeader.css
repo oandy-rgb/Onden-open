@@ -20,7 +20,7 @@
   }
   .panel-header--phone .panel-header-title {
     font-size: var(--ac-fs-prose);
-    font-weight: 600;
+    font-weight: var(--ac-fw-semibold);
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;

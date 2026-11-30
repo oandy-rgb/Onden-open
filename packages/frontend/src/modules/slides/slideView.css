@@ -11,7 +11,7 @@
   --sv-size-cover: calc(var(--s-step3) * 1.25); --sv-size-statement: calc(var(--s-step3) * 1.3); --sv-size-figure: calc(var(--s-step3) * 1.9);
   --sv-title-gap: var(--s-space-4); gap: var(--sv-title-gap); /* the one title → content distance, every layout */
   --sv-size-pre: 0.7em; --sv-size-code: 0.9em;
-  font-weight: 400; white-space: normal; text-align: left; /* a slide inside a button (a thumbnail) does not inherit the button's */
+  font-weight: var(--ac-fw-regular); white-space: normal; text-align: left; /* a slide inside a button (a thumbnail) does not inherit the button's */
 }
 .sv-canvas.sv-shrunk { font-size: var(--s-step-1); }
 .sv-canvas.sv-shrunk-2 { font-size: var(--sv-min-body); } /* a table's last step: the smallest readable body size */
@@ -81,14 +81,14 @@
 .sv-center { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--s-space-3); }
 .sv-l-cover .sv-title { font-size: var(--sv-size-cover); }
 .sv-l-section .sv-title { font-size: var(--s-step3); }
-.sv-sub { font-size: var(--s-step1); opacity: 0.9; }
+.sv-sub { font-size: var(--s-step1); opacity: var(--ac-opacity-dim); }
 /* A cover or section line too long for the page steps down once with the rest (SlideView measures .sv-center). */
 .sv-canvas.sv-shrunk .sv-sub { font-size: var(--s-base); }
 .sv-canvas.sv-shrunk .sv-statement { font-size: var(--s-step2); }
 .sv-canvas.sv-shrunk.sv-l-cover .sv-title { font-size: var(--s-step3); }
 .sv-sub p, .sv-statement p { margin: 0; }
 .sv-l-quote .sv-kicker { color: var(--s-muted); }
-.sv-canvas .sv-kicker { font-family: var(--s-font-b); font-weight: 400; font-size: var(--s-step1); opacity: 0.85; margin: 0; }
+.sv-canvas .sv-kicker { font-family: var(--s-font-b); font-weight: var(--ac-fw-regular); font-size: var(--s-step1); opacity: var(--ac-opacity-dim); margin: 0; }
 .sv-statement { font-family: var(--s-font-h); font-weight: var(--s-weight-h); font-size: var(--sv-size-statement); line-height: 1.25; }
 
 /* One row as tall as the area: a row sized by its content would let a long text or table run past the page without the body measuring as overflowing. */

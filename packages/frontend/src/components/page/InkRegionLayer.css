@@ -109,7 +109,7 @@
   font: inherit;
   cursor: pointer;
 }
-.ink-region-copy { background: var(--ac-accent-soft); color: var(--ac-link); font-weight: 600; }
+.ink-region-copy { background: var(--ac-accent-soft); color: var(--ac-link); font-weight: var(--ac-fw-semibold); }
 .ink-region-note { color: var(--ac-muted); font-size: var(--ac-fs-small); }
 .ink-region-manual { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; color: var(--ac-muted); font-size: var(--ac-fs-small); }
 .ink-region-text {

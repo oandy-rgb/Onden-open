@@ -111,7 +111,7 @@
   .mobile-more-header .ui-sheet-header__title {
     font-family: var(--ac-font-display);
     font-size: var(--ac-fs-lg);
-    font-weight: 400;
+    font-weight: var(--ac-fw-regular);
   }
 
   .mobile-more-grid {
@@ -127,7 +127,7 @@
     padding: 0 8px;
     color: var(--ac-muted);
     font-size: var(--ac-fs-caption);
-    font-weight: 500;
+    font-weight: var(--ac-fw-semibold);
   }
 
   /* One column: a list of destinations, each a full-width 48px row. */

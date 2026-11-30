@@ -132,7 +132,7 @@
  * ＋ is always there, faint. */
 @media (hover: none), (max-width: 900px) {
   .note-document .prop-tag--applied:not(:has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { display: none; }
-  .note-document .title-tag-row--empty .prop-tag--add { opacity: 0.6; }
+  .note-document .title-tag-row--empty .prop-tag--add { opacity: var(--ac-opacity-disabled); }
 }
 /* Each clickable word of the grey line has a touch area of 32px (44px on a phone)
  * without growing the line: an invisible box around it, around it. */
@@ -193,7 +193,7 @@
 .note-document .obsidian-preview h1 { font-size: 1.65em; }
 .note-document .obsidian-preview h2 { font-size: 1.3em; }
 .note-document .obsidian-preview h3 { font-size: 1.15em; }
-.note-document .obsidian-preview :is(h1, h2, h3) { line-height: 1.4; margin: 1.3em 0 .6em; font-weight: 700; }
+.note-document .obsidian-preview :is(h1, h2, h3) { line-height: 1.4; margin: 1.3em 0 .6em; font-weight: var(--ac-fw-bold); }
 .note-document .obsidian-preview > :first-child { margin-top: 0; }
 .note-document .md-editor-cm .cm-editor { min-height: 260px; }
 .overview-workspace .note-document .md-editor-cm .cm-scroller,
@@ -242,7 +242,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   padding: 1px 6px;
   text-align: center;
   font-size: var(--ac-fs-xs);
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
   text-transform: none;
   letter-spacing: 0;
   color: var(--ac-muted);
@@ -271,7 +271,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   background: transparent;
   border: none;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition: background var(--onden-motion-fast), color var(--onden-motion-fast);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -282,7 +282,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   color: var(--ac-muted);
   flex-shrink: 0;
   opacity: 0;
-  transition: opacity 0.12s;
+  transition: opacity var(--onden-motion-fast);
 }
 .ov-link-row:hover {
   background: var(--ac-overlay-hover);

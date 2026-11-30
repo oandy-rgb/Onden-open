@@ -65,7 +65,7 @@
 }
 
 .ink-tool-btn:disabled {
-  opacity: 0.35;
+  opacity: var(--ac-opacity-disabled);
   cursor: default;
 }
 
@@ -192,7 +192,7 @@
   cursor: pointer;
 }
 .ink-preset-save:hover:not(:disabled) { background: var(--ac-overlay-hover); color: var(--ac-ink); }
-.ink-preset-save:disabled { opacity: 0.5; cursor: default; }
+.ink-preset-save:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 
 /* Fill or not, under the shapes. */
 .ink-shape-fill {
@@ -240,7 +240,7 @@
 .ink-color-section h3 {
   margin: 0 0 6px;
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
 }
 .ink-palette-grid {

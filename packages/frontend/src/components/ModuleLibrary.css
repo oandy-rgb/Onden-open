@@ -8,7 +8,7 @@
   line-height: 1.6;
 }
 .module-group { margin: 0 0 22px; }
-.module-group-title { margin: 0 0 8px 4px; color: var(--ac-muted); font-size: var(--ac-fs-small); font-weight: 600; }
+.module-group-title { margin: 0 0 8px 4px; color: var(--ac-muted); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
 .module-group-list {
   margin: 0;
   padding: 0 16px;
@@ -34,7 +34,7 @@
 /* A feature under another (skills under AI, external calendars under the journal and tasks). */
 .module-row.is-sub .module-row-open { padding-left: 28px; font-size: var(--ac-fs-small); }
 /* Off features stay in their group, quieter. */
-.module-row.is-off .module-row-open, .module-row.is-waiting .module-row-open { opacity: 0.55; }
+.module-row.is-off .module-row-open, .module-row.is-waiting .module-row-open { opacity: var(--ac-opacity-disabled); }
 .module-page-head { display: flex; align-items: center; gap: 12px; }
 .module-page-head .settings-module-title { flex: 1; min-width: 0; margin: 0; font-size: var(--ac-fs-h3); }
 .module-page-icon { flex-shrink: 0; color: var(--ac-accent); }
@@ -43,14 +43,14 @@
 .feature-preview--week { display: flex; justify-content: space-between; gap: 4px; }
 .feature-preview-day { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 6px 0; border-radius: var(--ac-radius-lg); }
 .feature-preview-day small { font-size: var(--ac-fs-xs); }
-.feature-preview-day b { font-weight: 600; color: var(--ac-ink); }
+.feature-preview-day b { font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
 .feature-preview-day.is-today { background: var(--ac-accent); color: var(--ac-accent-ink); }
 .feature-preview-day.is-today b { color: inherit; }
 .feature-preview--articles { display: flex; flex-direction: column; gap: 10px; }
 .feature-preview-article { display: flex; align-items: center; gap: 10px; }
 .feature-preview-lines { display: flex; flex-direction: column; gap: 5px; flex: 1; }
 .feature-preview-lines i { display: block; height: 7px; border-radius: var(--ac-radius-sm); background: var(--ac-line); }
-.feature-preview-lines i:first-child { width: 72%; background: var(--ac-muted); opacity: 0.6; }
+.feature-preview-lines i:first-child { width: 72%; background: var(--ac-muted); opacity: var(--ac-opacity-disabled); }
 /* The note ModuleSettingsPage puts above a module's settings. */
 .module-card-hint {
   margin: 0;
@@ -76,7 +76,7 @@
   color: var(--ac-ink);
   cursor: pointer;
 }
-.module-card-actions button:disabled { opacity: 0.5; cursor: default; }
+.module-card-actions button:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 @media (max-width: 600px) {
   .module-card-actions button { min-height: 44px; }
 }

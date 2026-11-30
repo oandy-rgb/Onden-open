@@ -188,7 +188,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
 }
 .obsidian-search-row .obsidian-page-button {
   flex-direction: column;
@@ -202,7 +202,7 @@
 .obsidian-pointer-icon {
   margin-right: 4px;
   font-size: 0.9em;
-  opacity: 0.7;
+  opacity: var(--ac-opacity-dim);
 }
 .obsidian-page-list {
   display: grid;
@@ -270,7 +270,7 @@
   color: var(--ac-accent);
 }
 .obsidian-group-title {
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   font-size: var(--ac-fs-small);
   color: var(--ac-ink);
   min-width: 0;
@@ -338,7 +338,7 @@
   background: transparent;
   color: var(--ac-muted);
   opacity: 0;
-  transition: opacity 0.1s, color 0.1s, background 0.1s;
+  transition: opacity var(--onden-motion-fast), color var(--onden-motion-fast), background var(--onden-motion-fast);
   cursor: pointer;
 }
 /* Keyboard focus must reveal the button it landed on. */
@@ -387,7 +387,7 @@
   border-radius: var(--ac-radius-full);
   padding: 4px 9px;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background var(--onden-motion-fast) var(--onden-motion-ease), border-color var(--onden-motion-fast) var(--onden-motion-ease);
 }
 .obsidian-prop-strip .prop-tag:hover {
   background: var(--ac-accent-tint-7);
@@ -400,7 +400,7 @@
   /* The document title is where the editorial serif earns its keep. */
   font-family: var(--onden-font-display);
   font-size: var(--ac-fs-title);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   letter-spacing: var(--onden-tracking-tight);
   line-height: 1.15;
   color: var(--ac-ink);
@@ -412,7 +412,7 @@
 }
 .obsidian-title-input::placeholder {
   color: var(--ac-muted);
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
 }
 .obsidian-actions {
   display: flex;
@@ -430,12 +430,12 @@
   color: var(--ac-muted);
   padding: 0;
   font-size: var(--ac-fs-caption);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   cursor: default;
-  transition: background 0.2s, border-color 0.2s, color 0.2s, opacity 0.2s;
+  transition: background var(--onden-motion-fast), border-color var(--onden-motion-fast), color var(--onden-motion-fast), opacity var(--onden-motion-fast);
 }
 .obsidian-save-button.saving {
-  opacity: 0.45;
+  opacity: var(--ac-opacity-disabled);
 }
 .obsidian-save-button.unsaved {
   border-color: var(--ac-accent);
@@ -466,19 +466,19 @@
   background: transparent;
   color: var(--ac-ink);
   font-size: var(--ac-fs-caption);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background var(--onden-motion-fast), border-color var(--onden-motion-fast);
 }
 .obsidian-transition-btn:hover { background: var(--ac-overlay-hover); border-color: var(--ac-accent); }
-.obsidian-transition-btn:disabled { opacity: 0.4; cursor: default; }
+.obsidian-transition-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .obsidian-history-button {
   padding: 4px 10px; font-size: var(--ac-fs-caption); border-radius: var(--ac-radius-md);
   border: 1px solid var(--ac-line); background: var(--ac-surface); color: var(--ac-ink);
-  cursor: pointer; opacity: 0.75; transition: opacity 0.15s;
+  cursor: pointer; opacity: var(--ac-opacity-dim); transition: opacity var(--onden-motion-fast);
 }
 .obsidian-history-button:hover:not(:disabled) { opacity: 1; }
-.obsidian-history-button:disabled { opacity: 0.4; cursor: not-allowed; }
+.obsidian-history-button:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 .obsidian-editor {
   width: 100%;
   flex: 1;
@@ -540,10 +540,10 @@
   margin: 0 0 10px;
   line-height: 1.7;
 }
-.obsidian-preview--md h4 { font-size: 1em; font-weight: 700; margin: 0 0 8px; }
-.obsidian-preview--md h5 { font-size: 0.9em; font-weight: 700; margin: 0 0 6px; }
-.obsidian-preview--md h6 { font-size: 0.85em; font-weight: 600; color: var(--ac-muted); margin: 0 0 6px; }
-.obsidian-preview--md strong { font-weight: 700; }
+.obsidian-preview--md h4 { font-size: 1em; font-weight: var(--ac-fw-bold); margin: 0 0 8px; }
+.obsidian-preview--md h5 { font-size: 0.9em; font-weight: var(--ac-fw-bold); margin: 0 0 6px; }
+.obsidian-preview--md h6 { font-size: 0.85em; font-weight: var(--ac-fw-semibold); color: var(--ac-muted); margin: 0 0 6px; }
+.obsidian-preview--md strong { font-weight: var(--ac-fw-bold); }
 .obsidian-preview--md em { font-style: italic; }
 .obsidian-preview--md del { text-decoration: line-through; color: var(--ac-muted); }
 .obsidian-preview--md u { text-decoration: underline; }
@@ -618,7 +618,7 @@
 }
 .prop-tag--applied .prop-tag-remove {
   display: inline-flex; color: inherit; background: none; border: 0; border-radius: var(--ac-radius-full);
-  padding: 2px; cursor: pointer; opacity: 0.55;
+  padding: 2px; cursor: pointer; opacity: var(--ac-opacity-disabled);
 }
 .prop-tag--applied .prop-tag-remove:hover { opacity: 1; background: var(--ac-accent-soft); }
 .obsidian-prop-strip .prop-tag--add {

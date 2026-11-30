@@ -1,6 +1,6 @@
 .shell-dialog.skill-run { width: min(640px, calc(100vw - 32px)); }
 .skill-run-title { margin: 0 0 12px; font-size: var(--ac-fs-lg); }
-.skill-run-name { font-weight: 600; }
+.skill-run-name { font-weight: var(--ac-fw-semibold); }
 .skill-run-hint { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .skill-run-result {
   white-space: pre-wrap; word-break: break-word; font: inherit; margin: 8px 0; padding: 10px;
@@ -21,7 +21,7 @@
 .skill-field { display: flex; flex-direction: column; gap: 4px; }
 .skill-field--switch { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
 .skill-field-text { display: flex; flex-direction: column; min-width: 0; }
-.skill-field-label { font-size: var(--onden-text-sm, 12px); font-weight: 600; }
+.skill-field-label { font-size: var(--onden-text-sm, 12px); font-weight: var(--ac-fw-semibold); }
 .skill-field-hint { color: var(--ac-muted); font-size: var(--onden-text-sm, 12px); }
 .skill-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .skill-tag-item { gap: 2px; }
@@ -29,7 +29,7 @@
 /* Settings › Features › Skills, and a tag page's 「用到的技能」 */
 .skills-page { display: flex; flex-direction: column; gap: 8px; }
 .skills-page-lead, .skills-page-note { margin: 0; color: var(--ac-muted); }
-.skills-page-heading { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: var(--onden-text-sm, 12px); font-weight: 600; color: var(--ac-muted); }
+.skills-page-heading { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: var(--onden-text-sm, 12px); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .skills-page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .skills-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .skills-row { display: flex; align-items: center; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--ac-line); }

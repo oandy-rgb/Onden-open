@@ -13,13 +13,13 @@
   color: var(--ac-ink);
   box-shadow: var(--ac-shadow-modal);
 }
-.module-import-title { margin: 0 0 6px; font-size: var(--ac-fs-lg); font-weight: 600; }
+.module-import-title { margin: 0 0 6px; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); }
 .module-import-lead { margin: 0 0 14px; color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: 1.55; }
 .module-import-heading {
   margin: 14px 0 6px;
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   letter-spacing: var(--onden-tracking-wide);
 }
 .module-import-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }

@@ -17,5 +17,5 @@
 .trial-dialog-note { font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .trial-dialog-line { color: var(--ac-ink-2); }
 .trial-help { max-height: min(80dvh, 640px); overflow-y: auto; }
-.trial-help h4 { margin: 0 0 4px; font-size: var(--ac-fs-base); font-weight: 600; }
+.trial-help h4 { margin: 0 0 4px; font-size: var(--ac-fs-base); font-weight: var(--ac-fw-semibold); }
 .trial-help section { display: flex; flex-direction: column; gap: 4px; }

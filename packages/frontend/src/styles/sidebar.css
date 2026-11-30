@@ -21,13 +21,13 @@
   gap: 4px;
   padding: 3px 8px;
   font-size: var(--onden-text-sm, 12px);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   border-radius: var(--ac-radius-md);
   background: none;
   border: none;
   color: var(--ac-muted);
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition: background var(--onden-motion-fast), color var(--onden-motion-fast);
 }
 .sidebar-tab:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
 .sidebar-tab.active { background: var(--ac-overlay-selected); color: var(--ac-accent); }
@@ -36,7 +36,7 @@
   align-items: center;
   justify-content: space-between;
   font-size: var(--onden-text-xs, 11px);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
   text-transform: uppercase;
   letter-spacing: var(--onden-tracking-wide);
@@ -57,7 +57,7 @@
   align-items: center;
 }
 .sidebar-tag-new:hover { color: var(--ac-accent); }
-.sidebar-tag-new:disabled { opacity: 0.5; cursor: default; }
+.sidebar-tag-new:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .sidebar-tag-new-input {
   width: 100%;
   margin-bottom: 6px;
@@ -93,7 +93,7 @@
 .sb-tagtree { padding: 0 0 16px; }
 .sb-tagtree-heading, .sb-tagtree-disclosure {
   display: flex; align-items: center; gap: 6px;
-  font-size: var(--onden-text-sm, 12px); font-weight: 600; color: var(--ac-muted); padding: 6px 4px;
+  font-size: var(--onden-text-sm, 12px); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); padding: 6px 4px;
 }
 .sb-tagtree-heading > span:first-child { margin-right: auto; padding-left: 0; }
 .sb-tagtree-heading .sidebar-tag-new { min-width: 44px; min-height: 36px; justify-content: center; }
@@ -104,7 +104,7 @@
 .sb-tagtree-disclosure { width: 100%; background: none; border: none; cursor: pointer; text-align: left; min-height: 44px; }
 .sb-tagtree-disclosure[aria-expanded="true"] .sb-tagtree-chevron,
 .sb-tagtree-toggle[aria-expanded="true"] .sb-tagtree-chevron { transform: rotate(90deg); }
-.sb-tagtree-chevron { flex: 0 0 auto; transition: transform 0.15s; }
+.sb-tagtree-chevron { flex: 0 0 auto; transition: transform var(--onden-motion-fast); }
 .sb-tagtree-list { list-style: none; margin: 0; padding: 0; }
 /* Between the 功能 block and the person's own tags. */
 /* Tag rows are note rows (.obsidian-page-row / .obsidian-page-button, the
@@ -114,15 +114,15 @@
 .sb-tagtree-toggle { flex: 0 0 auto; }
 span.sb-tagtree-toggle { display: inline-flex; align-items: center; justify-content: center; cursor: default; }
 .sb-tagtree-item .sb-tagtree-name { gap: 0; }
-.sb-tagtree-hash { margin-right: 1px; opacity: 0.7; }
+.sb-tagtree-hash { margin-right: 1px; opacity: var(--ac-opacity-dim); }
 .sb-tagtree-dot {
   flex: 0 0 6px; width: 6px; height: 6px; border-radius: var(--ac-radius-full);
-  background-color: var(--tag-color, var(--ac-muted)); opacity: 0.8;
+  background-color: var(--tag-color, var(--ac-muted)); opacity: var(--ac-opacity-dim);
 }
 .sb-tagtree-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sb-tagtree-pin { flex: 0 0 auto; margin-left: 6px; color: var(--ac-muted); }
-.sb-tagtree-count { margin-left: auto; padding-left: 12px; font-size: var(--onden-text-xs, 11px); font-variant-numeric: tabular-nums; color: var(--ac-muted); opacity: 0.7; }
-.sb-tagtree-disclosure .sb-tagtree-count { margin-left: 0; padding-left: 4px; font-weight: 400; }
+.sb-tagtree-count { margin-left: auto; padding-left: 12px; font-size: var(--onden-text-xs, 11px); font-variant-numeric: tabular-nums; color: var(--ac-muted); opacity: var(--ac-opacity-dim); }
+.sb-tagtree-disclosure .sb-tagtree-count { margin-left: 0; padding-left: 4px; font-weight: var(--ac-fw-regular); }
 .sb-tagtree-empty { font-size: var(--onden-text-sm2, 13px); color: var(--ac-muted); padding: 12px 4px; margin: 0; }
 
 /* The desktop section: a header that folds the list, rows at note-row size.
@@ -144,8 +144,8 @@ span.sb-tagtree-toggle { display: inline-flex; align-items: center; justify-cont
 .sb-tagtree--section .sb-tagtree-heading .sidebar-tag-new { min-width: 28px; min-height: 28px; }
 .sb-tagtree--section .sb-tagtree-disclosure { min-height: 28px; }
 /* Faint "#" and name, the count quieter still. */
-.sb-tagtree-hash { opacity: 0.55; }
-.sb-tagtree-item[data-sidebar-hidden] .sb-tagtree-name { opacity: 0.55; font-style: italic; }
+.sb-tagtree-hash { opacity: var(--ac-opacity-disabled); }
+.sb-tagtree-item[data-sidebar-hidden] .sb-tagtree-name { opacity: var(--ac-opacity-disabled); font-style: italic; }
 /* A note held over a row (it would take the tag), a tag held over a row (it would move under it). */
 .sb-tagtree-item[data-note-drop] .sb-tagtree-name,
 .sb-tagtree-item[data-tag-drop] .sb-tagtree-name {
@@ -154,7 +154,7 @@ span.sb-tagtree-toggle { display: inline-flex; align-items: center; justify-cont
 .sb-tagtree-item[draggable="true"] .sb-tagtree-name { cursor: pointer; }
 .sb-tagtree-hidden-line {
   display: block; width: 100%; margin-top: 2px; padding: 4px 6px; background: none; border: none; cursor: pointer;
-  text-align: left; font-size: var(--onden-text-sm, 12px); color: var(--ac-muted); opacity: 0.8;
+  text-align: left; font-size: var(--onden-text-sm, 12px); color: var(--ac-muted); opacity: var(--ac-opacity-dim);
 }
 .sb-tagtree-hidden-line:hover { opacity: 1; color: var(--ac-ink); }
 .sb-tagtree-name:focus-visible, .sb-tagtree-toggle:focus-visible, .sb-tagtree-section-toggle:focus-visible,

@@ -14,6 +14,6 @@
   cursor: pointer;
 }
 .note-decisions-line:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
-.note-decisions-chev { transition: transform 0.12s; transform: rotate(-90deg); }
+.note-decisions-chev { transition: transform var(--onden-motion-fast); transform: rotate(-90deg); }
 .note-decisions-chev.open { transform: none; }
 .note-decisions-panel { margin-top: 4px; }

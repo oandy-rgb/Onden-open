@@ -36,18 +36,18 @@
   font: inherit; font-size: var(--ac-fs-small); color: var(--ac-ink);
 }
 .tag-function-quick { cursor: pointer; }
-.tag-function-quick { border-left: 1px solid var(--ac-line); color: var(--ac-accent); font-weight: 500; }
+.tag-function-quick { border-left: 1px solid var(--ac-line); color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 .tag-function-quick:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 .schema-lens-title {
   font-family: var(--onden-font-display, serif);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   font-size: var(--ac-fs-title);
   letter-spacing: var(--onden-tracking-tight);
   margin: 0;
   color: var(--ac-ink);
 }
 .schema-lens-hash { color: var(--ac-accent); }
-.schema-lens-parent-path { color: var(--ac-muted); font-weight: 400; }
+.schema-lens-parent-path { color: var(--ac-muted); font-weight: var(--ac-fw-regular); }
 
 
 /* Functions and fields on the tag page (module library). */
@@ -55,12 +55,12 @@
 /* A function's settings (e.g. modules/review/ReviewSettings.tsx). */
 .function-settings { display: grid; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ac-line); }
 .function-settings label { display: grid; gap: 4px; font-size: var(--ac-fs-small); }
-.function-settings label > span { font-weight: 600; }
+.function-settings label > span { font-weight: var(--ac-fw-semibold); }
 .function-settings input { width: 8rem; max-width: 100%; padding: 4px 8px; font: inherit; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
 .function-settings small, .function-settings-note { color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: 1.5; margin: 0; }
 .function-settings-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .function-settings-actions button { padding: 4px 12px; border: 1px solid var(--ac-accent); border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-accent); font: inherit; font-size: var(--ac-fs-caption); cursor: pointer; }
-.function-settings-actions button:disabled { opacity: 0.5; cursor: default; }
+.function-settings-actions button:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 
 /* Advanced › inherit from other tags. */
 .tag-ability-identity { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: var(--ac-fs-small); color: var(--ac-accent); }
@@ -78,8 +78,8 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 .tag-module-review { margin-top: 18px; padding: 12px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); }
 .tag-member-count { color: var(--ac-muted); font: 12px var(--onden-font-ui, sans-serif); margin-left: 6px; }
 .tag-access { border: 0; margin: 0; padding: 0; min-width: 0; }
-.tag-access:disabled { opacity: 0.6; }
-.schema-lens button:disabled { opacity: .5; cursor: default; }
+.tag-access:disabled { opacity: var(--ac-opacity-disabled); }
+.schema-lens button:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .schema-lens-title { overflow-wrap: anywhere; min-width: 0; }
 .schema-lens-merge-select { max-width: 100%; min-width: 0; }
 .schema-lens-merge-pick, .schema-lens-delete-actions { flex-wrap: wrap; }
@@ -118,7 +118,7 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
   line-height: 1.6;
   margin: 0 0 22px;
 }
-.schema-lens-hint strong { color: var(--ac-accent); font-weight: 500; }
+.schema-lens-hint strong { color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 
 /* D6 — the lens now carries the WHOLE tag (fields / access / automation) so no
    form surface exists outside the tag node itself. */
@@ -126,7 +126,7 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 .schema-lens-section:first-of-type { margin-top: 18px; }
 .schema-lens-section-title {
   font-family: var(--onden-font-display, serif);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   font-size: var(--ac-fs-h3);
   margin: 0 0 4px;
   color: var(--ac-ink);
@@ -136,13 +136,13 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 /* Tagged-notes table — the Tana supertag-page instances view. */
 .schema-lens-instances { width: 100%; border-collapse: collapse; font-size: var(--ac-fs-caption); }
 .schema-lens-instances th {
-  text-align: left; padding: 6px 10px; color: var(--ac-muted); font-weight: 600;
+  text-align: left; padding: 6px 10px; color: var(--ac-muted); font-weight: var(--ac-fw-semibold);
   border-bottom: 1px solid var(--ac-line); font-size: var(--ac-fs-xs); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide);
 }
 .schema-lens-instances td { padding: 7px 10px; border-bottom: 1px solid color-mix(in srgb, var(--ac-line) 55%, transparent); }
 .schema-lens-instances tbody tr { cursor: pointer; }
 .schema-lens-instances tbody tr:hover { background: color-mix(in srgb, var(--ac-accent) 6%, transparent); }
-.schema-lens-instance-title { font-weight: 600; }
+.schema-lens-instance-title { font-weight: var(--ac-fw-semibold); }
 
 /* P2 tag merge — same look-before-you-leap family as safe-delete below;
    the headline/list/note/actions rows reuse the .schema-lens-delete-* classes
@@ -159,11 +159,11 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
   align-items: center;
   gap: 8px;
   font-size: var(--ac-fs-small);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
 }
 .schema-lens-merge-select {
   font: inherit;
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
   padding: 3px 6px;
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md);
@@ -173,7 +173,7 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 .schema-lens-merge-go { color: var(--ac-accent-ink); background: var(--ac-accent); }
 
 /* P2 safe-delete confirm panel */
-.schema-lens-delete-headline { font-weight: 600; margin: 0 0 6px; }
+.schema-lens-delete-headline { font-weight: var(--ac-fw-semibold); margin: 0 0 6px; }
 .schema-lens-delete-list { margin: 0 0 8px; padding-left: 18px; font-size: var(--ac-fs-small); }
 .schema-lens-delete-sample { color: var(--ac-muted); }
 .schema-lens-delete-note { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: 0 0 8px; }
@@ -187,7 +187,7 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 
 /* 「升級成欄位」: properties the tag's notes use, offered as fields. */
 .tag-promote { margin-top: 10px; }
-.tag-promote-title { margin: 0 0 2px; font-size: var(--ac-fs-small); font-weight: 600; }
+.tag-promote-title { margin: 0 0 2px; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
 
 
 /* The tag page opens on its notes. Its column is a note page's: same measure
@@ -209,7 +209,7 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
 .tag-page-module-action .ui-btn { gap: 6px; }
 .tag-page-meta-item { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .tag-page-meta-none { color: var(--ac-muted); }
-.tag-page-meta .schema-lens-parent-link { color: var(--ac-ink); font-weight: 500; }
+.tag-page-meta .schema-lens-parent-link { color: var(--ac-ink); font-weight: var(--ac-fw-regular); }
 .tag-page-functions .tag-function-chip, .tag-page-functions .tag-function-quick { padding: 2px 10px; font-size: var(--ac-fs-caption); }
 /* Quiet title row: pin and ⋯ are frameless 32px icon buttons. */
 /* The description: the tag's own body, edited in place by the owner. */

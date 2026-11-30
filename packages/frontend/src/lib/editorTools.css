@@ -16,18 +16,18 @@
   opacity: 0;
   cursor: pointer;
   white-space: nowrap;
-  transition: opacity 0.12s;
+  transition: opacity var(--onden-motion-fast);
 }
 .cm-fold-open::after { content: "▾"; }
-.cm-fold-closed::after { content: "▸"; opacity: 0.75; }
+.cm-fold-closed::after { content: "▸"; opacity: var(--ac-opacity-dim); }
 @media (hover: hover) {
-  .cm-fold-head:hover::after { opacity: 0.85; }
+  .cm-fold-head:hover::after { opacity: var(--ac-opacity-dim); }
 }
 /* No hover on a touch screen: keep the arrows faintly visible, with a finger-sized strip. */
 @media (hover: none), (pointer: coarse) {
   .cm-fold-head::after { width: 44px; }
-  .cm-fold-open::after { opacity: 0.45; }
-  .cm-fold-closed::after { opacity: 0.8; }
+  .cm-fold-open::after { opacity: var(--ac-opacity-disabled); }
+  .cm-fold-closed::after { opacity: var(--ac-opacity-dim); }
 }
 @media (prefers-reduced-motion: reduce) { .cm-fold-head::after { transition: none; } }
 

@@ -11,9 +11,9 @@
 .bh-note { margin: 0; color: var(--ac-muted); }
 .bh-nav { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
 .bh-step { display: inline-flex; align-items: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-ink); font: inherit; cursor: pointer; }
-.bh-step:disabled { opacity: 0.4; cursor: default; }
+.bh-step:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .bh-which { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; text-align: center; }
-.bh-when { font-weight: 600; }
+.bh-when { font-weight: var(--ac-fw-semibold); }
 .bh-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; font-size: var(--ac-fs-small); color: var(--ac-muted); }
 .bh-actor { padding: 0 6px; border-radius: var(--ac-radius-full); background: color-mix(in srgb, var(--ac-muted) 14%, transparent); }
 .bh-actor--self { background: color-mix(in srgb, var(--ac-accent) 16%, transparent); color: var(--ac-accent-hover); }

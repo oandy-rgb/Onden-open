@@ -19,11 +19,11 @@
 }
 
 .onden-query-label {
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
 }
 
 .onden-query-meta {
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
   text-transform: none;
   letter-spacing: 0;
 }

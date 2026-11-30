@@ -36,9 +36,9 @@
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: var(--ac-muted);
-  opacity: 0.5;
+  opacity: var(--ac-opacity-disabled);
   cursor: pointer;
-  transition: opacity 0.12s, background-color 0.12s;
+  transition: opacity var(--onden-motion-fast), background-color var(--onden-motion-fast);
 }
 .md-paragraph-handle:hover,
 .md-paragraph-handle:focus-visible,
@@ -53,7 +53,7 @@
 .paragraph-fn-desc { font-size: var(--ac-fs-caption); color: var(--ac-faint); white-space: normal; }
 .paragraph-fn-off { margin-left: 6px; font-size: var(--ac-fs-caption); color: var(--ac-faint); }
 .paragraph-panel-quiet { align-self: flex-start; min-height: 44px; color: var(--ac-faint); }
-.paragraph-example-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.paragraph-example-title { display: flex; align-items: center; gap: 8px; font-weight: var(--ac-fw-semibold); }
 .paragraph-example-text { margin: 0; font-size: var(--ac-fs-ui); }
 .paragraph-example-sample { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px dashed var(--ac-line); border-radius: var(--ac-radius-md); }
 .paragraph-example-sample-title { font-size: var(--ac-fs-ui); }

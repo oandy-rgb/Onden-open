@@ -4,10 +4,10 @@
  */
 
 .sb-dragging {
-  opacity: 0.25;
+  opacity: var(--ac-opacity-disabled);
 }
 
-.sb-version-strike { opacity: 0.5; }
+.sb-version-strike { opacity: var(--ac-opacity-disabled); }
 .sb-pointer-overlay {
   left: 0;
   top: 0;
@@ -21,7 +21,7 @@
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   box-shadow: var(--ac-shadow-float);
-  opacity: 0.96;
+  opacity: var(--ac-opacity-dim);
   pointer-events: none;
   padding: 6px 8px;
   will-change: transform;
@@ -34,7 +34,7 @@
   white-space: nowrap;
 }
 .sb-pointer-overlay--group {
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
 }
 .sb-drop-above::before,
 .sb-drop-below::after {
@@ -64,7 +64,7 @@
   transform: translateY(-50%);
   font-size: var(--ac-fs-xs);
   color: var(--ac-accent);
-  opacity: 0.8;
+  opacity: var(--ac-opacity-dim);
   pointer-events: none;
   z-index: var(--z-local-5);
 }
@@ -89,7 +89,7 @@
 @keyframes sb-spring-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
   .sb-drop-spring::before,
-  .sb-tagtree-item[data-spring]::after { animation: none; opacity: 0.6; }
+  .sb-tagtree-item[data-spring]::after { animation: none; opacity: var(--ac-opacity-disabled); }
 }
 .sb-group-children {
   position: relative;
@@ -126,8 +126,8 @@
 .sb-tag-hash {
   margin-right: 2px;
   color: var(--ac-muted);
-  opacity: 0.75;
-  font-weight: 500;
+  opacity: var(--ac-opacity-dim);
+  font-weight: var(--ac-fw-regular);
 }
 /* A note's colour and pin, set from its ⋯ menu (lib/noteMarks). */
 .sb-note-color {
@@ -163,17 +163,17 @@
   background: transparent;
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   font-family: inherit;
   line-height: 1;
   cursor: pointer;
-  transition: background 0.1s, border-color 0.1s, color 0.1s;
+  transition: background var(--onden-motion-fast), border-color var(--onden-motion-fast), color var(--onden-motion-fast);
   white-space: nowrap;
 }
 .sb-bar-btn:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
 /* Its menu is open (＋, 排序, phone ⋯): the frame used to say so; now the soft accent fill does. */
 .sb-bar-btn[aria-expanded="true"] { background: var(--ac-accent-soft); color: var(--ac-accent); }
-.sb-bar-btn:disabled { opacity: 0.4; cursor: default; }
+.sb-bar-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .sb-bar-btn--icon {
   display: inline-flex;
   align-items: center;

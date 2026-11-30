@@ -57,7 +57,7 @@
   padding: 0 10px;
   border-bottom: 1px solid var(--ac-line);
 }
-.split-pane-name { font-weight: var(--ac-fw-medium); cursor: grab; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.split-pane-name { font-weight: var(--ac-fw-semibold); cursor: grab; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .split-pane-spacer { flex: 1; }
 .split-pane-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 14px 12px; }
 /* The note page's column (obsidian-main note-document) inside the pane: its type and measure,
@@ -82,8 +82,8 @@
   border: 2px dashed var(--ac-accent);
   background: color-mix(in srgb, var(--ac-accent) 14%, transparent);
   color: var(--ac-accent);
-  font-weight: var(--ac-fw-medium);
-  opacity: 0.55;
+  font-weight: var(--ac-fw-semibold);
+  opacity: var(--ac-opacity-disabled);
 }
 .split-drop--right { right: 0; }
 .split-drop--left { left: 0; }

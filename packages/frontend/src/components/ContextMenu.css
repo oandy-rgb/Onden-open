@@ -52,4 +52,4 @@
   .ctx-color-swatch { width: 44px; height: 44px; }
 }
 
-.note-color-title { margin: 0 0 8px; font-size: var(--ac-fs-ui-touch); font-weight: 600; }
+.note-color-title { margin: 0 0 8px; font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); }

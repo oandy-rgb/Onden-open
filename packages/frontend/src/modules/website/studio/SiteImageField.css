@@ -1,5 +1,5 @@
 .hs-image { margin-top: 8px; }
-.hs-image__label { display: block; margin: 8px 0 4px; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-weight: 600; }
+.hs-image__label { display: block; margin: 8px 0 4px; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-weight: var(--ac-fw-semibold); }
 .hs-image__hint { margin: 0 0 4px; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .hs-image__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hs-image__thumb {

@@ -14,7 +14,7 @@
   color: var(--ac-ink);
   font-size: var(--ac-fs-ui);
 }
-.nav-reorder-row.is-dragging { opacity: 0.5; }
+.nav-reorder-row.is-dragging { opacity: var(--ac-opacity-disabled); }
 .nav-reorder-row.is-drop-target,
 .nav-reorder-divider.is-drop-target,
 .nav-reorder-end.is-drop-target { box-shadow: var(--ac-bar-top); }
@@ -76,7 +76,7 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
   margin: 16px 0 4px;
   color: var(--ac-muted);
   font-size: var(--ac-fs-caption);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
 }
 
 /* 「在「更多」裡」的分組小標題（時間／整理／功能），與手機「更多」相同。 */
@@ -85,7 +85,7 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
   padding-inline: 8px;
   color: var(--ac-muted);
   font-size: var(--onden-text-xs);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
 }
 
 /* 「導覽列已滿，要換掉哪一個？」 */
@@ -97,7 +97,7 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
   color: var(--ac-ink);
   box-shadow: var(--ac-shadow-modal);
 }
-.nav-swap-title { margin: 0 0 6px; font-family: var(--ac-font-display); font-size: var(--ac-fs-lg); font-weight: 500; }
+.nav-swap-title { margin: 0 0 6px; font-family: var(--ac-font-display); font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); }
 .nav-swap-hint { margin: 0 0 12px; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .nav-swap-options { display: grid; gap: 2px; margin: 0 0 12px; padding: 0; list-style: none; }
 .nav-swap-option {
@@ -127,7 +127,7 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
   padding: 0 4px;
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
 }
 
 /* The bar drawn as the phone shows it (NavBarPreview): equal slots in a card

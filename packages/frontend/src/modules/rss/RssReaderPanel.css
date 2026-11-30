@@ -47,7 +47,7 @@
   padding: 6px 10px;
   cursor: pointer;
 }
-.rss-subscribe-btn:disabled { opacity: 0.5; cursor: default; }
+.rss-subscribe-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .rss-subscribe-row { flex-wrap: wrap; }
 .rss-subscribe-dest-toggle {
   border: 0; background: transparent; color: var(--ac-accent); font: inherit; font-size: var(--ac-fs-caption);
@@ -100,7 +100,7 @@
     border: none;
     background: transparent;
     color: var(--ac-accent);
-    font-weight: 500;
+    font-weight: var(--ac-fw-semibold);
     cursor: pointer;
   }
 }
@@ -134,17 +134,17 @@
   border: 0; border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-muted); cursor: pointer;
 }
 .rss-source-refresh:hover, .rss-source-more:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
-.rss-source-refresh:disabled { opacity: 0.5; cursor: default; }
+.rss-source-refresh:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .rss-source-group + .rss-source-group { margin-top: 4px; }
 .rss-source-group-head {
-  padding: 8px 8px 2px; font-size: var(--ac-fs-xs); font-weight: 600; color: var(--ac-muted);
+  padding: 8px 8px 2px; font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* Day headings, the line where you left off, and 「上面有新的」 (RssItemList). */
-.rss-day { padding: 12px 14px 4px; font-size: var(--ac-fs-xs); font-weight: 600; color: var(--ac-muted); }
+.rss-day { padding: 12px 14px 4px; font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .rss-last-read {
-  display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: var(--ac-fs-xs); color: var(--ac-muted); opacity: 0.8;
+  display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: var(--ac-fs-xs); color: var(--ac-muted); opacity: var(--ac-opacity-dim);
 }
 .rss-last-read::before, .rss-last-read::after { content: ""; flex: 1; border-top: 1px solid var(--ac-line); }
 .rss-item-list { position: relative; }
@@ -206,17 +206,17 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.rss-item.read .rss-item-excerpt { opacity: 0.75; }
+.rss-item.read .rss-item-excerpt { opacity: var(--ac-opacity-dim); }
 .rss-item-thumb {
   width: 56px; height: 56px; object-fit: cover; border-radius: var(--ac-radius-md);
   background: var(--ac-raised);
 }
-.rss-item.read .rss-item-thumb { opacity: 0.6; }
-.rss-item.read .rss-item-title { color: var(--ac-muted); font-weight: 400; }
+.rss-item.read .rss-item-thumb { opacity: var(--ac-opacity-disabled); }
+.rss-item.read .rss-item-title { color: var(--ac-muted); font-weight: var(--ac-fw-regular); }
 .rss-item-title {
   font-size: var(--ac-fs-small);
   line-height: 1.35;
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -235,12 +235,12 @@
 .rss-article-toolbar { display: none; }
 /* Place in the list: a 2px bar under the toolbar (no numbers). */
 .rss-article-progress { flex: none; height: 2px; background: var(--ac-line); overflow: hidden; }
-.rss-article-progress > span { display: block; width: var(--rss-progress, 0%); height: 100%; background: var(--ac-accent); opacity: 0.7; transition: width 0.2s ease; }
+.rss-article-progress > span { display: block; width: var(--rss-progress, 0%); height: 100%; background: var(--ac-accent); opacity: var(--ac-opacity-dim); transition: width var(--ac-duration-panel) var(--onden-motion-ease); }
 @media (prefers-reduced-motion: reduce) { .rss-article-progress > span { transition: none; } }
 /* An article reached by a swipe or an end card slides in from that side. */
 @media (prefers-reduced-motion: no-preference) {
-  .rss-article-scroll[data-enter="next"] { animation: rss-enter-next 0.18s ease-out; }
-  .rss-article-scroll[data-enter="prev"] { animation: rss-enter-prev 0.18s ease-out; }
+  .rss-article-scroll[data-enter="next"] { animation: rss-enter-next var(--onden-motion-fast) var(--onden-motion-ease); }
+  .rss-article-scroll[data-enter="prev"] { animation: rss-enter-prev var(--onden-motion-fast) var(--onden-motion-ease); }
 }
 @keyframes rss-enter-next { from { transform: translateX(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @keyframes rss-enter-prev { from { transform: translateX(-24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
@@ -249,8 +249,8 @@
   font: inherit; color: var(--ac-accent); background: none; border: 0; padding: 0; cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; min-height: 32px;
 }
-.rss-fulltext-link:disabled { opacity: 0.5; cursor: default; }
-.rss-article-meta > * + *::before { content: "·"; margin-right: 12px; color: var(--ac-muted); opacity: 0.6; }
+.rss-fulltext-link:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
+.rss-article-meta > * + *::before { content: "·"; margin-right: 12px; color: var(--ac-muted); opacity: var(--ac-opacity-disabled); }
 .rss-article-meta { gap: 0 12px; }
 
 .rss-article-scroll {
@@ -276,7 +276,7 @@
   margin: 0;
   font-family: var(--onden-font-display, inherit);
   font-size: var(--ac-fs-title);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   line-height: 1.25;
 }
 .rss-article-meta {
@@ -311,17 +311,17 @@
    headings rendered identically to body text with no spacing. This is a
    READING surface, so restore an article scale + block rhythm (mirrors the
    in-app .obsidian-preview--md preview, scoped here). */
-.rss-article-body h1 { font-size: 1.55em; font-weight: 700; line-height: 1.25; margin: 4px 0 12px; }
-.rss-article-body h2 { font-size: 1.35em; font-weight: 700; line-height: 1.3;  margin: 32px 0 10px; }
-.rss-article-body h3 { font-size: 1.15em; font-weight: 700; line-height: 1.35; margin: 24px 0 8px; }
-.rss-article-body h4 { font-size: 1em;    font-weight: 700; margin: 14px 0 6px; }
+.rss-article-body h1 { font-size: 1.55em; font-weight: var(--ac-fw-bold); line-height: 1.25; margin: 4px 0 12px; }
+.rss-article-body h2 { font-size: 1.35em; font-weight: var(--ac-fw-bold); line-height: 1.3;  margin: 32px 0 10px; }
+.rss-article-body h3 { font-size: 1.15em; font-weight: var(--ac-fw-bold); line-height: 1.35; margin: 24px 0 8px; }
+.rss-article-body h4 { font-size: 1em;    font-weight: var(--ac-fw-bold); margin: 14px 0 6px; }
 .rss-article-body p  { margin: 0 0 16px; }
 .rss-article-body ul,
 .rss-article-body ol { margin: 0 0 12px; padding-left: 1.5em; }
 .rss-article-body ul { list-style: disc; }
 .rss-article-body ol { list-style: decimal; }
 .rss-article-body li { margin: 0 0 4px; }
-.rss-article-body strong { font-weight: 700; }
+.rss-article-body strong { font-weight: var(--ac-fw-bold); }
 .rss-article-body em { font-style: italic; }
 /* Links read as text with a soft underline; the accent shows on hover. */
 .rss-article-body a {
@@ -379,7 +379,7 @@
 }
 .rss-next-btn:hover { border-color: var(--ac-accent); }
 .rss-next-label { display: block; font-size: var(--ac-fs-xs); color: var(--ac-muted); margin-bottom: 3px; }
-.rss-next-title { display: block; font-size: var(--ac-fs-ui-touch); font-weight: 600; }
+.rss-next-title { display: block; font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); }
 .rss-end-note {
   display: block;
   margin: 12px 0 0;
@@ -561,7 +561,7 @@
 /* 「這週讀到的」 (RssWeekCard): quiet, above the list. */
 .rss-week { margin: 8px 10px; padding: 10px 12px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-raised); }
 .rss-week-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.rss-week-title { margin: 0; font-size: var(--ac-fs-caption); font-weight: 600; color: var(--ac-muted); }
+.rss-week-title { margin: 0; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .rss-week-list { margin: 6px 0; padding: 0; list-style: none; font-size: var(--ac-fs-caption); line-height: 1.5; }
 .rss-week-list li + li { margin-top: 4px; }
 .rss-week-from { color: var(--ac-muted); }
@@ -581,7 +581,7 @@
 .rss-item--image { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .rss-item-cover { display: block; width: 100%; min-width: 0; max-width: 100%; max-height: 320px; object-fit: cover; border-radius: var(--ac-radius-md); background: var(--ac-raised); }
 .rss-item--image .rss-item-title { font-size: var(--ac-fs-caption); }
-.rss-item.read .rss-item-cover { opacity: 0.6; }
+.rss-item.read .rss-item-cover { opacity: var(--ac-opacity-disabled); }
 .rss-item-play {
   display: inline-flex; align-items: center; gap: 6px; margin: 0 0 8px 14px; min-height: 32px; padding: 0 14px;
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-ink);

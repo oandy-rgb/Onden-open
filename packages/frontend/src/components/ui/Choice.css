@@ -9,7 +9,7 @@
   border: 2px solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-bg); color: var(--ac-ink);
   font-size: var(--ac-fs-lg); line-height: 1.2; font-family: var(--choice-sample-font, inherit);
 }
-.ui-choice-card[aria-checked="true"] { color: var(--ac-ink); font-weight: 600; }
+.ui-choice-card[aria-checked="true"] { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 .ui-choice-card[aria-checked="true"] .ui-choice-sample { border-color: var(--ac-accent); }
 .ui-choice-label { text-align: center; }
 
@@ -24,7 +24,7 @@
 }
 .ui-segment--icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 30px; padding: 0; }
 .ui-segment:hover:not([aria-checked="true"]) { background: var(--ac-overlay-hover); }
-.ui-segment[aria-checked="true"] { background: var(--ac-overlay-selected); color: var(--ac-ink); font-weight: 600; }
+.ui-segment[aria-checked="true"] { background: var(--ac-overlay-selected); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 
 .ui-preview-block {
   position: relative; padding: 16px; overflow: hidden;

@@ -47,7 +47,7 @@
 .fwr-title {
   overflow-wrap: anywhere;
   font-size: var(--ac-fs-small);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
 }
 
@@ -64,7 +64,7 @@
   min-height: 32px;
   flex-shrink: 0;
   border-radius: var(--ac-radius-sm);
-  opacity: 0.7;
+  opacity: var(--ac-opacity-dim);
 }
 .fwr-dismiss:hover { opacity: 1; background: var(--ac-overlay-hover); }
 

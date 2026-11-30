@@ -96,7 +96,7 @@ button:active:not(:disabled) {
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: var(--ac-opacity-disabled);
 }
 
 /* One precise focus ring across every interactive element. A crisp accent
@@ -242,7 +242,7 @@ button:disabled {
   outline-offset: var(--ac-focus-offset);
 }
 .membership-gate-card button:disabled {
-  opacity: 0.6;
+  opacity: var(--ac-opacity-disabled);
   cursor: wait;
 }
 .membership-gate-card p {
@@ -251,10 +251,10 @@ button:disabled {
 }
 .app-boot-logo {
   font-size: var(--ac-fs-h3);
-  font-weight: 700;
+  font-weight: var(--ac-fw-bold);
   letter-spacing: var(--onden-tracking-tight);
   color: var(--ac-ink);
-  opacity: 0.8;
+  opacity: var(--ac-opacity-dim);
 }
 .app-boot-spinner {
   width: 20px;
@@ -271,7 +271,7 @@ button:disabled {
    only ObsidianImport.css and would lose styling if these moved. */
 .server-setup-title {
   font-size: var(--ac-fs-lg);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
   margin: 0;
 }
@@ -279,16 +279,16 @@ button:disabled {
   width: 100%;
   padding: 9px;
   font-size: var(--ac-fs-small);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   background: var(--ac-accent);
   color: var(--ac-accent-ink);
   border: none;
   border-radius: var(--ac-radius-md);
   cursor: pointer;
-  transition: opacity 0.15s;
+  transition: opacity var(--onden-motion-fast);
 }
 .server-setup-btn:disabled {
-  opacity: 0.6;
+  opacity: var(--ac-opacity-disabled);
   cursor: default;
 }
 
@@ -305,7 +305,7 @@ button:disabled {
   display: flex; align-items: center; justify-content: space-between;
   padding: 14px 18px 14px 20px; border-bottom: 1px solid var(--ac-line); flex-shrink: 0;
 }
-.settings-title { font-size: var(--ac-fs-ui-touch); font-weight: 600; color: var(--ac-ink); }
+.settings-title { font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
 .settings-body { display: flex; flex: 1; overflow: hidden; min-height: 0; }
 .settings-sidebar {
   width: 140px; flex-shrink: 0; padding: 10px 8px;
@@ -317,11 +317,11 @@ button:disabled {
   border-radius: var(--ac-radius-md); cursor: pointer; text-align: left;
 }
 .settings-nav-item:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
-.settings-nav-item.active { background: var(--ac-surface); color: var(--ac-ink); font-weight: 500; }
+.settings-nav-item.active { background: var(--ac-surface); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 .settings-content { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 24px; }
 .settings-section { display: flex; flex-direction: column; gap: 12px; }
 .settings-setting { display: contents; } /* SettingRow's named wrapper (no box) */
-.settings-section-title { font-size: var(--ac-fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); color: var(--ac-muted); margin: 0; }
+.settings-section-title { font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); color: var(--ac-muted); margin: 0; }
 .settings-row { display: flex; align-items: center; gap: 10px; }
 .settings-row--actions { flex-wrap: wrap; }
 .settings-row--input { gap: 8px; }
@@ -487,7 +487,7 @@ h3 {
 /* Cards with a sub-canvas get a subtle left-border tint as a passive indicator
  * (the explicit "open sub-canvas" button in the header is the actionable cue). */
 .react-flow__edge-path {
-  transition: stroke 0.15s, stroke-width 0.15s, opacity 0.15s;
+  transition: stroke var(--onden-motion-fast), stroke-width var(--onden-motion-fast), opacity var(--onden-motion-fast);
 }
 
 /* ── Card Bubble Menu ── */
@@ -537,14 +537,14 @@ h3 {
   flex-shrink: 0;
   padding: 2px 6px;
   font-size: var(--ac-fs-caption);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-accent-muted);
   color: var(--ac-accent);
   border: none;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.15s, background 0.12s;
+  transition: opacity var(--onden-motion-fast), background var(--onden-motion-fast);
 }
 .inbox-promote-btn:hover { background: var(--ac-accent); color: var(--ac-accent-ink); }
 
@@ -597,7 +597,7 @@ h3 {
   border-radius: var(--ac-radius-md);
   box-shadow: var(--ac-shadow-float);
   pointer-events: all;
-  animation: bubble-in 0.1s ease;
+  animation: bubble-in var(--onden-motion-fast) var(--onden-motion-ease);
 }
 .tiptap-bubble-row { display: flex; align-items: center; gap: 1px; }
 @keyframes bubble-in {
@@ -640,7 +640,7 @@ h3 {
 
 /* A button of the selection bubble that says its name: an Onden action
    (ToolbarRow), next to the icon-only general formats. */
-.tiptap-bubble-menu button.tiptap-bubble-labeled { gap: 4px; padding: 0 8px; font-weight: 600; }
+.tiptap-bubble-menu button.tiptap-bubble-labeled { gap: 4px; padding: 0 8px; font-weight: var(--ac-fw-semibold); }
 
 /* Slash command menu */
 /* The surface is ui/Popover; the menu inside (.slash-menu) draws its own box. */
@@ -667,7 +667,7 @@ h3 {
   overflow-y: auto;
   /* A longer list or a short window still cuts it: the bar says more follows. */
   scrollbar-color: var(--ac-muted) transparent;
-  animation: bubble-in 0.1s ease;
+  animation: bubble-in var(--onden-motion-fast) var(--onden-motion-ease);
 }
 .slash-menu-item {
   display: flex;
@@ -695,7 +695,7 @@ h3 {
   border-radius: var(--ac-radius-sm);
   background: var(--ac-raised);
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
   flex-shrink: 0;
 }
@@ -722,7 +722,7 @@ h3 {
   border: 1px solid var(--ac-accent); border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-accent);
   font: inherit; font-size: var(--ac-fs-small); cursor: pointer;
 }
-.skill-handoff-btn:disabled { opacity: 0.55; cursor: default; }
+.skill-handoff-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .skill-handoff-away { position: relative; font-size: var(--ac-fs-small); }
 .skill-handoff-away > summary { display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; cursor: pointer; color: var(--ac-warning); }
 .skill-handoff-away > p {
@@ -755,15 +755,15 @@ h3 {
   font: inherit; cursor: pointer;
 }
 .cm-mention-card-btn:hover:not(:disabled) { background: var(--ac-overlay-selected); }
-.cm-mention-card-btn--send { background: var(--ac-accent-soft); color: var(--ac-accent); font-weight: 600; }
+.cm-mention-card-btn--send { background: var(--ac-accent-soft); color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 .cm-mention-card-btn--send:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-accent) 14%, var(--ac-accent-soft)); color: var(--ac-accent-hover); }
-.cm-mention-card-btn:disabled { opacity: 0.55; cursor: default; }
+.cm-mention-card-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 @media (pointer: coarse) {
   .cm-mention-card-btn { min-height: 44px; min-width: 44px; }
 }
 /* The [[Note# menu: headings and paragraphs of one note. */
 .slash-menu:has(.slash-menu-item--target) { min-width: min(300px, calc(100vw - 16px)); }
-.slash-menu-group { padding: 6px 8px 2px; font-size: var(--ac-fs-xs); font-weight: 600; color: var(--ac-muted); }
+.slash-menu-group { padding: 6px 8px 2px; font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .slash-menu-title--target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) {
   .slash-menu-item--target { min-height: 44px; }
@@ -783,7 +783,7 @@ h3 {
   background: transparent;
   color: var(--ac-muted);
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition: background var(--onden-motion-fast), color var(--onden-motion-fast);
 }
 .editor-zen-toggle:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
 .editor-zen-toggle.active { background: var(--ac-accent-soft); color: var(--ac-accent); }
@@ -946,9 +946,9 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   color: var(--ac-accent);
 }
 /* An Onden action on a bar: its icon and its words (ToolbarRow). */
-.md-mobile-tool--labeled { width: auto; padding: 0 12px; gap: 6px; font: inherit; font-size: var(--ac-fs-caption); font-weight: 600; white-space: nowrap; }
+.md-mobile-tool--labeled { width: auto; padding: 0 12px; gap: 6px; font: inherit; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); white-space: nowrap; }
 .md-mobile-tool--more { color: var(--ac-muted); }
-.md-mobile-tool:disabled { opacity: 0.45; }
+.md-mobile-tool:disabled { opacity: var(--ac-opacity-disabled); }
 .md-selection-bar { align-items: center; }
 /* The tools row inside the selection bar: the row scrolls, 「更多」 stays at its end. */
 .md-selection-bar--tools { flex: 1; display: flex; min-width: 0; }
@@ -1047,7 +1047,7 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   border: none;
   cursor: pointer;
   text-align: left;
-  transition: background 0.1s;
+  transition: background var(--onden-motion-fast);
 }
 
 .slash-menu button:hover,
@@ -1060,7 +1060,7 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   width: 22px;
   text-align: center;
   font-size: var(--ac-fs-caption);
-  opacity: 0.7;
+  opacity: var(--ac-opacity-dim);
   font-family: var(--ac-font-mono);
 }
 
@@ -1141,7 +1141,7 @@ button.md-checkbox--interactive:focus-visible {
   border-color: color-mix(in srgb, var(--ac-accent) 50%, transparent) !important;
 }
 .backlink-card-title {
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   font-size: var(--ac-fs-caption);
   color: var(--ac-accent-hover);
   line-height: 1.25;
@@ -1151,24 +1151,24 @@ button.md-checkbox--interactive:focus-visible {
   color: var(--ac-muted);
   line-height: 1.45;
   white-space: normal;
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
   /* Cap at 3 lines so a wall of text doesn't bury the next card */
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.backlink-card-snippet--muted { font-style: italic; opacity: 0.6; }
+.backlink-card-snippet--muted { font-style: italic; opacity: var(--ac-opacity-disabled); }
 .backlink-card-match {
   background: color-mix(in srgb, var(--ac-warning) 30%, transparent);
   color: var(--ac-ink);
   padding: 1px 0;
   border-radius: var(--ac-radius-xs);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
 }
 .backlink-card-ellipsis {
   color: var(--ac-muted);
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
 }
 
 .wikilink-token {
@@ -1621,7 +1621,7 @@ pre {
     flex: 1;
     padding: 10px 4px;
     font-size: var(--ac-fs-small);
-    font-weight: 500;
+    font-weight: var(--ac-fw-semibold);
     color: var(--ac-muted);
     border: none;
     background: transparent;
@@ -1643,7 +1643,7 @@ pre {
     line-height: 1;
     padding: 0 12px;
     color: var(--ac-accent);
-    font-weight: 500;
+    font-weight: var(--ac-fw-semibold);
     border-bottom-color: transparent;
   }
 
@@ -1832,18 +1832,12 @@ pre {
 
 /* ⑧ motion pass — shared entrance curves, token-driven (theme-tokens.css:
    "the instrument register"). One fade + one 98%-scale pop; nothing slides
-   across the screen. prefers-reduced-motion zeroes them all. */
+   across the screen. Reduced motion (the OS setting or ours) zeroes them all
+   in theme-tokens.css. */
 @keyframes onden-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes onden-pop-in {
   from { opacity: 0; transform: scale(0.98) translateY(-4px); }
   to   { opacity: 1; transform: scale(1) translateY(0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
 }
 
 .toast-stack {
@@ -1873,11 +1867,11 @@ pre {
   padding: 8px 10px;
   border-radius: var(--ac-radius-md);
   font-size: var(--ac-fs-small);
-  font-weight: 500;
+  font-weight: var(--ac-fw-regular);
   line-height: 1.5;
   white-space: normal;
   box-shadow: var(--ac-shadow-float);
-  animation: toast-in 0.18s ease;
+  animation: toast-in var(--onden-motion-fast) var(--onden-motion-ease);
   /* The .toast-stack container is pointer-events:none so it never blocks the
      page behind it — but each toast MUST re-enable pointer events or its Undo /
      dismiss buttons can't be tapped (taps fall through to the workspace below).
@@ -1931,23 +1925,7 @@ pre {
 }
 
 @media (max-width: 900px) {
-  /* ⑧ motion pass — shared entrance curves, token-driven (theme-tokens.css:
-   "the instrument register"). One fade + one 98%-scale pop; nothing slides
-   across the screen. prefers-reduced-motion zeroes them all. */
-@keyframes onden-fade-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes onden-pop-in {
-  from { opacity: 0; transform: scale(0.98) translateY(-4px); }
-  to   { opacity: 1; transform: scale(1) translateY(0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-.toast-stack {
+  .toast-stack {
     bottom: calc(var(--mobile-bottom-clearance, 70px) + 8px + env(safe-area-inset-bottom));
     max-height: 45dvh;
   }
@@ -1986,7 +1964,7 @@ pre {
 .user-menu-wrap { position: relative; }
 .user-chip { display: flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-xl); padding: 3px 10px 3px 4px; cursor: pointer; color: var(--ac-ink); font-size: var(--ac-fs-caption); }
 .user-chip:hover { background: var(--ac-overlay-hover); }
-.user-avatar { width: 22px; height: 22px; border-radius: var(--ac-radius-full); background: var(--ac-accent); color: var(--ac-accent-ink); display: flex; align-items: center; justify-content: center; font-size: var(--ac-fs-xs); font-weight: 700; flex-shrink: 0; }
+.user-avatar { width: 22px; height: 22px; border-radius: var(--ac-radius-full); background: var(--ac-accent); color: var(--ac-accent-ink); display: flex; align-items: center; justify-content: center; font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-bold); flex-shrink: 0; }
 .user-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Sandbox button states ── */
@@ -1994,13 +1972,13 @@ pre {
 /* ── Pending versions (inbox) ── */
 .pending-section { margin-top: 8px; border-top: 1px solid var(--ac-line); padding-top: 6px; }
 .pending-section-label {
-  font-size: var(--ac-fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: var(--onden-tracking-wide);
+  font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-bold); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide);
   color: var(--ac-muted); padding: 4px 10px;
   display: flex; align-items: center; gap: 6px;
 }
 .pending-section-selected {
   margin-left: auto;
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-accent);
   /* Inside the all-caps label: undo its case and its wide tracking. */
   text-transform: none;
@@ -2032,7 +2010,7 @@ pre {
   padding: 0;
   font: inherit;
   color: var(--ac-ink);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   cursor: pointer;
   text-align: left;
   overflow: hidden;
@@ -2075,7 +2053,7 @@ pre {
   align-items: center;
   gap: 3px;
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   padding: 3px 8px;
   border-radius: var(--ac-radius-sm);
   border: 1px solid transparent;
@@ -2084,7 +2062,7 @@ pre {
   cursor: pointer;
 }
 .conflict-item-revert:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-warning) 18%, transparent); }
-.conflict-item-revert:disabled { opacity: 0.4; cursor: default; }
+.conflict-item-revert:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .conflict-item-dismiss {
   display: inline-flex;
   align-items: center;
@@ -2126,30 +2104,30 @@ pre {
 .login-loading { display: flex; align-items: center; justify-content: center; height: 100dvh; color: var(--ac-muted); font-size: var(--ac-fs-small); }
 .login-gate { display: flex; align-items: center; justify-content: center; min-height: 100dvh; min-height: 100dvh; padding: 24px 16px; background: var(--ac-bg); }
 .login-card { width: 320px; max-width: 100%; display: flex; flex-direction: column; gap: 16px; padding: 32px; background: var(--ac-surface); border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); }
-.login-logo { font-size: var(--ac-fs-h3); font-weight: 700; color: var(--ac-ink); text-align: center; letter-spacing: var(--onden-tracking-tight); }
+.login-logo { font-size: var(--ac-fs-h3); font-weight: var(--ac-fw-bold); color: var(--ac-ink); text-align: center; letter-spacing: var(--onden-tracking-tight); }
 .login-connection { width: 380px; padding: clamp(24px, 5vw, 32px); }
-.login-connection-title { margin: 0; font-size: var(--ac-fs-lg); font-weight: 600; line-height: 1.5; color: var(--ac-ink); text-wrap: balance; }
+.login-connection-title { margin: 0; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); line-height: 1.5; color: var(--ac-ink); text-wrap: balance; }
 .login-connection-note { margin: 0; font-size: var(--ac-fs-small); line-height: 1.7; color: var(--ac-muted); }
 .login-connection .login-submit { min-height: 44px; }
 .login-submit:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .login-form { display: flex; flex-direction: column; gap: 10px; }
 .login-field { display: flex; flex-direction: column; gap: 4px; }
-.login-label { font-size: var(--ac-fs-xs); font-weight: 500; color: var(--ac-muted); }
+.login-label { font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .login-input { padding: 9px 12px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); color: var(--ac-ink); font-size: var(--ac-fs-small); outline: none; }
 .login-input:focus { border-color: var(--ac-accent); }
 .login-error { font-size: var(--ac-fs-caption); color: var(--ac-danger); margin: 0; }
 .login-hint { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: 4px 0 0; }
 /* Arrived through an invite link (D110). */
 .login-invite-note { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: 0; text-align: center; }
-.login-submit { padding: 9px; background: var(--ac-accent); color: var(--ac-accent-ink); border: none; border-radius: var(--ac-radius-md); font-size: var(--ac-fs-small); font-weight: 500; cursor: pointer; }
-.login-submit:disabled, .login-submit[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+.login-submit { padding: 9px; background: var(--ac-accent); color: var(--ac-accent-ink); border: none; border-radius: var(--ac-radius-md); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); cursor: pointer; }
+.login-submit:disabled, .login-submit[aria-disabled="true"] { opacity: var(--ac-opacity-disabled); cursor: default; }
 .login-toggle { background: none; border: none; color: var(--ac-muted); font-size: var(--ac-fs-caption); cursor: pointer; text-align: center; }
 .login-toggle:hover { color: var(--ac-ink); }
 /* OAuth social login — rendered only when the backend reports configured providers. */
 .login-social { display: flex; flex-direction: column; gap: 8px; }
-.login-social-btn { display: flex; align-items: center; justify-content: center; padding: 9px 12px; background: var(--ac-overlay-hover); color: var(--ac-ink); border: 1px solid transparent; border-radius: var(--ac-radius-md); font-size: var(--ac-fs-small); font-weight: 500; cursor: pointer; transition: background 0.15s; }
+.login-social-btn { display: flex; align-items: center; justify-content: center; padding: 9px 12px; background: var(--ac-overlay-hover); color: var(--ac-ink); border: 1px solid transparent; border-radius: var(--ac-radius-md); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); cursor: pointer; transition: background var(--onden-motion-fast); }
 .login-social-btn:hover:not(:disabled) { background: var(--ac-overlay-selected); }
-.login-social-btn:disabled { opacity: 0.6; cursor: default; }
+.login-social-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .login-divider { display: flex; align-items: center; gap: 10px; color: var(--ac-muted); font-size: var(--ac-fs-xs); text-transform: uppercase; letter-spacing: var(--onden-tracking-wide); }
 .login-divider::before, .login-divider::after { content: ""; flex: 1; height: 1px; background: var(--ac-line); }
 
@@ -2192,7 +2170,7 @@ pre {
   align-items: center;
   gap: 6px;
   font-size: var(--ac-fs-ui);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
 }
 .tasks-mode-count {
@@ -2235,7 +2213,7 @@ pre {
   color: var(--ac-muted);
   text-decoration: line-through;
 }
-.task-row--pending { opacity: 0.6; }
+.task-row--pending { opacity: var(--ac-opacity-disabled); }
 .task-row input[type="checkbox"] { cursor: pointer; }
 .task-title { flex: 1; }
 .task-source {
@@ -2277,7 +2255,7 @@ pre {
   background: color-mix(in srgb, currentColor 12%, transparent);
   color: inherit;
   font-size: var(--ac-fs-caption);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   cursor: pointer;
 }
 .toast-action:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
@@ -2373,7 +2351,7 @@ pre {
   background: var(--ac-overlay-selected);
   color: var(--ac-ink);
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   line-height: 18px;
   text-align: center;
 }
@@ -2409,7 +2387,7 @@ pre {
 /* Settings › Notes preview: one note page at about 80% of its real size. */
 .note-preview-page { width: 100%; max-width: calc(var(--onden-note-measure, 41.18em) * 0.45); min-width: 0; margin: 0 auto; }
 .note-preview-title {
-  margin: 0 0 6px; font-family: var(--onden-ui-font-family-editor); font-weight: 700; line-height: 1.25; color: var(--ac-ink);
+  margin: 0 0 6px; font-family: var(--onden-ui-font-family-editor); font-weight: var(--ac-fw-bold); line-height: 1.25; color: var(--ac-ink);
   --preview-size: calc(var(--onden-note-font) * var(--onden-note-title-scale, 38) / 17 * 0.8);
   font-size: var(--preview-size);
 }
@@ -2422,7 +2400,7 @@ pre {
 .settings-slider-block { display: flex; flex-direction: column; gap: 6px; }
 .settings-avatar {
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 40px; height: 40px;
-  border-radius: var(--ac-radius-full); background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: 600;
+  border-radius: var(--ac-radius-full); background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold);
 }
 .settings-account-identity { display: flex; align-items: center; gap: 12px; }
 .settings-account-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }

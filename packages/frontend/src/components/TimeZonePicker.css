@@ -9,14 +9,14 @@
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface);
 }
 .time-zone-heading {
-  padding: 8px 8px 4px; font-size: var(--ac-fs-xs); font-weight: 600; color: var(--ac-muted);
+  padding: 8px 8px 4px; font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted);
 }
 .time-zone-option {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--ac-radius-md); cursor: pointer;
   font-size: var(--ac-fs-small);
 }
 .time-zone-option.active { background: var(--ac-overlay-hover); }
-.time-zone-option.in-use .time-zone-option-label { font-weight: 600; }
+.time-zone-option.in-use .time-zone-option-label { font-weight: var(--ac-fw-semibold); }
 .time-zone-option-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .time-zone-option-label, .time-zone-option-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .time-zone-option-detail { font-size: var(--ac-fs-xs); color: var(--ac-muted); }

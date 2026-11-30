@@ -48,7 +48,7 @@
   background: transparent;
   font: inherit;
   font-size: var(--ac-fs-small);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--tag-color, var(--ac-ink));
   cursor: pointer;
   text-align: left;

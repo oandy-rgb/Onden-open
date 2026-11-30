@@ -43,7 +43,7 @@
 /* The underline is a shadow, not ::after: on touch screens the tab's
    .tap-target uses ::after for its invisible 44px hit area (global.css), and
    the two rules mixed into a 44px line through the middle of the label. */
-.info-panel-tab.is-active { color: var(--ac-ink); font-weight: 600; box-shadow: var(--ac-bar-bottom); }
+.info-panel-tab.is-active { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); box-shadow: var(--ac-bar-bottom); }
 .info-panel-quiet { margin: 16px 0 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 
 /* ── Tag cards ─────────────────────────────────────────────────────────── */
@@ -73,7 +73,7 @@
 .info-legacy-make { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .info-tag-muted { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .info-tag-near { margin-top: 12px; }
-.info-tag-near-title { margin: 0 0 2px; font-size: var(--ac-fs-xs); font-weight: 500; color: var(--ac-muted); }
+.info-tag-near-title { margin: 0 0 2px; font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .info-tag-near ul { margin: 0; padding: 0; list-style: none; }
 .info-tag-near-note {
   display: flex;
@@ -102,7 +102,7 @@
 }
 
 /* Old fields (not in any tag), below the cards. */
-.info-tag-cards .tag-card--other .attr-panel-section-label { font-size: var(--ac-fs-xs); font-weight: 500; color: var(--ac-muted); }
+.info-tag-cards .tag-card--other .attr-panel-section-label { font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .info-tag-cards .attr-row--custom { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .info-legacy-choices { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; }
 
@@ -132,7 +132,7 @@
 .links-relation-kind { flex: none; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .links-relation-row:hover .links-relation-title { color: var(--ac-accent); }
 .info-relations { display: flex; flex-direction: column; gap: 14px; }
-.info-relations-heading { margin: 0 0 4px; font-size: var(--ac-fs-xs); font-weight: 500; color: var(--ac-muted); }
+.info-relations-heading { margin: 0 0 4px; font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .info-relations-count { margin-left: 2px; }
 .info-relations .info-relations-fold {
   display: inline-flex; gap: 2px; margin-left: -2px; padding: 0; border: 0; background: transparent;
@@ -151,7 +151,7 @@
 
 /* ── Functions: what modules can do with this note ─────────────────────── */
 .info-functions { margin-top: 28px; }
-.info-functions-title { margin: 0 0 8px; font-size: var(--ac-fs-caption); font-weight: 600; color: var(--ac-muted); }
+.info-functions-title { margin: 0 0 8px; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .info-functions ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .info-function-row { display: flex; align-items: center; gap: 10px; min-height: 36px; }
 /* A module's own row (the website's publish status): the sentence, then its buttons under it. */

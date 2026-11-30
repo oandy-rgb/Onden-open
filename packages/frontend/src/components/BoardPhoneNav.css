@@ -17,7 +17,7 @@
   background: transparent;
   color: var(--ac-ink);
   font-size: var(--ac-fs-small);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
 }
 .board-note-title__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-note-title svg { flex: 0 0 auto; color: var(--ac-muted); }

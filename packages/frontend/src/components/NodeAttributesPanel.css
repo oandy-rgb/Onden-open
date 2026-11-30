@@ -61,7 +61,7 @@
   font-size: var(--ac-fs-caption);
 }
 .attr-media-upload:hover:not(:disabled) { background: var(--ac-overlay-hover); }
-.attr-media-upload:disabled { opacity: 0.5; cursor: not-allowed; }
+.attr-media-upload:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 .attr-multi-editor {
   display: flex;
   flex-direction: column;
@@ -113,7 +113,7 @@
   padding-top: 8px;
 }
 .attr-row--inherited {
-  opacity: 0.85;
+  opacity: var(--ac-opacity-dim);
 }
 .attr-value--inherited {
   font-style: italic;
@@ -129,12 +129,12 @@
   padding-top: 8px;
 }
 .attr-row--rollup .attr-key {
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
 }
 .attr-value--rollup {
   font-family: var(--ac-font-mono);
   color: var(--ac-ink);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
 }
 .attr-panel {
   border: 1px solid var(--ac-line);
@@ -161,7 +161,7 @@
 }
 .attr-panel-section-label {
   font-size: var(--ac-fs-xs);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
   margin: 0 0 6px;
   display: block;
@@ -204,10 +204,10 @@
   border-radius: var(--ac-radius-sm);
 }
 .attr-row--derived {
-  opacity: 0.85;
+  opacity: var(--ac-opacity-dim);
   background: var(--ac-overlay-subtle);
 }
-.attr-key { font-weight: 500; color: var(--ac-ink); }
+.attr-key { font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
 
 .attr-value {
   background: none;
@@ -264,7 +264,7 @@
   align-items: center;
 }
 .attr-add-btn:hover { background: var(--ac-accent-hover); }
-.attr-add-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.attr-add-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 
 
 /* ── Field rows: name above, value below, one per line ─────────────────────
@@ -279,7 +279,7 @@
 }
 .attr-row:not(.attr-row--custom) > .attr-key {
   font-size: var(--ac-fs-xs);
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
   color: var(--ac-muted);
 }
 .attr-row .attr-input--direct {
@@ -309,7 +309,7 @@
   cursor: pointer;
 }
 .attr-choice:hover { background: var(--ac-overlay-hover); }
-.attr-choice--on { border-color: var(--ac-accent); border-width: 2px; font-weight: 600; }
+.attr-choice--on { border-color: var(--ac-accent); border-width: 2px; font-weight: var(--ac-fw-semibold); }
 .attr-choice--add { border-style: dashed; color: var(--ac-muted); }
 
 /* A date: the day, then its quick picks. */

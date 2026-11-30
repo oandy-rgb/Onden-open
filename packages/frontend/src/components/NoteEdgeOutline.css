@@ -6,7 +6,7 @@
   position: relative; display: flex; align-items: center; justify-content: flex-end; min-height: 20px; padding: 0 6px;
   border: 0; background: transparent; cursor: pointer;
 }
-.note-edge-bar { display: block; height: 3px; width: 8px; border-radius: var(--ac-radius-xs); background: var(--ac-line); transition: background 0.12s; }
+.note-edge-bar { display: block; height: 3px; width: 8px; border-radius: var(--ac-radius-xs); background: var(--ac-line); transition: background var(--onden-motion-fast); }
 .note-edge-line--h1 .note-edge-bar { width: 18px; }
 .note-edge-line--h2 .note-edge-bar { width: 12px; }
 .note-edge-line.is-active .note-edge-bar,

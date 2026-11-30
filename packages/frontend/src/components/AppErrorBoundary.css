@@ -16,7 +16,7 @@
 .app-error-boundary h1 {
   font-family: var(--onden-font-display, inherit);
   font-size: var(--ac-fs-h3);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   margin: 0;
 }
 

@@ -35,7 +35,7 @@
   background: transparent;
   cursor: pointer;
 }
-.device-notice--action button:disabled { opacity: 0.6; cursor: default; }
+.device-notice--action button:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .device-notice--wide { max-width: 440px; border-radius: var(--ac-radius-lg); }
 .device-notice-retry {
   min-height: 28px;
@@ -47,7 +47,7 @@
   background: transparent;
   cursor: pointer;
 }
-.device-notice-retry:disabled { opacity: 0.6; cursor: default; }
+.device-notice-retry:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 /* 「這次更新」 sits under every dialog, sheet and palette (it is not in the top layer) and
    below the toast stack. */
 .device-notices--whats-new { z-index: var(--z-pane-float); }
@@ -67,6 +67,6 @@
   pointer-events: auto;
 }
 .device-notice-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.device-notice-card-head h2 { margin: 0; font-size: var(--ac-fs-small); font-weight: 600; }
+.device-notice-card-head h2 { margin: 0; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
 .device-notice-card ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 4px; }
 .device-notice-card .ui-btn--ghost { margin-top: 4px; }

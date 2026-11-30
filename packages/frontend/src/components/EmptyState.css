@@ -72,7 +72,7 @@
   gap: 6px;
   padding: 7px 16px;
   font-size: var(--ac-fs-small);
-  font-weight: var(--onden-weight-medium);
+  font-weight: var(--ac-fw-semibold);
   border: none;
   border-radius: var(--ac-radius-md);
   background: var(--ac-accent);
@@ -91,6 +91,6 @@
 }
 
 .onden-empty-state-cta:disabled {
-  opacity: 0.5;
+  opacity: var(--ac-opacity-disabled);
   cursor: default;
 }

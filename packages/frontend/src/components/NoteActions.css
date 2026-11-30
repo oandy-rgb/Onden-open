@@ -24,7 +24,7 @@
   background: transparent;
   color: var(--ac-muted);
   cursor: pointer;
-  transition: background 0.2s, color 0.2s, border-color 0.2s;
+  transition: background var(--onden-motion-fast), color var(--onden-motion-fast), border-color var(--onden-motion-fast);
 }
 .note-actions-more-btn:hover { background: var(--ac-overlay-hover); color: var(--ac-ink); }
 .note-actions-info-btn[aria-pressed="true"] { color: var(--ac-ink); background: var(--ac-overlay-hover); }

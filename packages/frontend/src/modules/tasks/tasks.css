@@ -51,15 +51,15 @@
   }
 }
 .tk-sheet-top { display: flex; gap: 8px; align-items: center; }
-.tk-sheet-title { flex: 1; min-width: 0; min-height: 44px; font: inherit; --onden-input-size: 1.1em; font-size: var(--onden-input-size); font-weight: 600; padding: 0 8px; border: 1px solid transparent; border-radius: var(--ac-radius-md); background: none; color: inherit; }
+.tk-sheet-title { flex: 1; min-width: 0; min-height: 44px; font: inherit; --onden-input-size: 1.1em; font-size: var(--onden-input-size); font-weight: var(--ac-fw-semibold); padding: 0 8px; border: 1px solid transparent; border-radius: var(--ac-radius-md); background: none; color: inherit; }
 .tk-sheet-title:focus { border-color: var(--ac-accent); outline: none; }
 .tk-sheet-title--static { display: flex; align-items: center; overflow-wrap: anywhere; }
 /* Where a note's task was written: a link to that line. */
 .tk-sheet-from { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin: 0 8px 4px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-accent); cursor: pointer; }
 .tk-sheet-source { margin: 4px 8px 12px; font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .tk-sheet-group { margin: 10px 0 4px; }
-.tk-sheet-label { font-weight: 600; font-size: var(--ac-fs-caption); margin: 0 0 4px 2px; }
-.tk-sheet-label small { font-weight: 400; margin-left: 8px; color: var(--ac-muted); }
+.tk-sheet-label { font-weight: var(--ac-fw-semibold); font-size: var(--ac-fs-caption); margin: 0 0 4px 2px; }
+.tk-sheet-label small { font-weight: var(--ac-fw-regular); margin-left: 8px; color: var(--ac-muted); }
 .tk-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .tk-pill {
   min-height: 44px; padding: 0 14px; border-radius: var(--ac-radius-full); font: inherit; cursor: pointer; box-sizing: border-box;

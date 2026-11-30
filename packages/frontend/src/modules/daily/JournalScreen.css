@@ -10,7 +10,7 @@
 
 /* The day's words: prose face, roomy lines, headings no bigger than the date. */
 .journal-body { overflow-wrap: anywhere; font-family: var(--onden-ui-font-family-editor, var(--onden-font-body)); line-height: 1.7; }
-.journal-screen .journal-body :is(h1, h2, h3, h4, h5, h6) { font-family: inherit; font-size: 1em; font-weight: 700; line-height: 1.5; margin: 1.1em 0 0.25em; }
+.journal-screen .journal-body :is(h1, h2, h3, h4, h5, h6) { font-family: inherit; font-size: 1em; font-weight: var(--ac-fw-bold); line-height: 1.5; margin: 1.1em 0 0.25em; }
 .journal-screen .journal-body h1 { font-size: 1.1em; }
 .journal-screen .journal-body > :first-child { margin-top: 0; }
 

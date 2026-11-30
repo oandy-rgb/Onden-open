@@ -16,18 +16,18 @@
 .settings-nav-item .settings-list-icon { flex: 0 0 18px; }
 .settings-nav-item .settings-list-icon svg { width: 16px; height: 16px; }
 .settings-nav-item .settings-avatar { width: 22px; height: 22px; font-size: var(--ac-fs-xs); }
-.settings-row-title { margin: 0; font-size: var(--ac-fs-small); font-weight: 600; color: var(--ac-ink); }
+.settings-row-title { margin: 0; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
 .settings-advanced-toggle { align-self: flex-start; }
 .settings-search-group { display: flex; flex-direction: column; gap: 12px; }
 .settings-search-tab {
   display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 0;
-  border: 0; background: none; cursor: pointer; font-size: var(--ac-fs-small); font-weight: 600; color: var(--ac-ink);
+  border: 0; background: none; cursor: pointer; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink);
 }
 .settings-search-tab:hover { color: var(--ac-accent); text-decoration: underline; }
-.settings-inline-link { display: inline; font-weight: 500; color: var(--ac-accent); }
+.settings-inline-link { display: inline; font-weight: var(--ac-fw-regular); color: var(--ac-accent); }
 
 /* A module's own page (listed under 「功能」). */
-.settings-module-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--ac-fs-ui-touch); font-weight: 600; color: var(--ac-ink); }
+.settings-module-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
 
 /* Keyboard shortcuts */
 .settings-shortcuts { display: flex; flex-direction: column; gap: 14px; }
@@ -54,7 +54,7 @@
 }
 .settings-modal--phone .settings-header { gap: 8px; min-height: 52px; padding: 4px 4px 4px 16px; }
 .settings-modal--phone .settings-title {
-  margin: 0; min-width: 0; font-size: var(--ac-fs-lg); font-weight: 600;
+  margin: 0; min-width: 0; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* A plain icon (no box), with a 44px touch target, as the app's other phone
@@ -114,7 +114,7 @@
 .settings-device-legend svg { flex-shrink: 0; margin-top: var(--ac-space-1); }
 .settings-new { flex-shrink: 0; }
 .settings-list-row--account { min-height: 64px; }
-.settings-list-row--account .settings-list-label { font-weight: 600; }
+.settings-list-row--account .settings-list-label { font-weight: var(--ac-fw-semibold); }
 .settings-list-label { flex: 1; min-width: 0; }
 .settings-nav-item .settings-list-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-nav-item .settings-list-value { max-width: 62%; }
@@ -205,7 +205,7 @@
 .settings-system-kind { font-size: var(--ac-fs-small); color: var(--ac-ink); }
 .settings-system-count {
   min-width: 20px; padding: 0 6px; border-radius: var(--ac-radius-lg); line-height: 20px; text-align: center;
-  font-size: var(--ac-fs-xs); font-weight: 600; color: var(--ac-ink);
+  font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-ink);
   background: color-mix(in srgb, var(--ac-danger) 18%, transparent);
 }
 .settings-system-error {
@@ -213,7 +213,7 @@
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .settings-system-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.settings-system-chev { transition: transform 0.15s; }
+.settings-system-chev { transition: transform var(--onden-motion-fast); }
 .settings-system-chev.open { transform: rotate(180deg); }
 .settings-system-rows { gap: 6px; margin-top: 6px; }
 /* On the group's red fill the plain line all but disappears: the separator is a darker red instead. */

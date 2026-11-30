@@ -4,7 +4,7 @@
 .day-pane.is-board, .day-pane.is-phone { position: static; }
 .day-pane-list, .day-pane-main { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .day-pane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.day-pane-title { margin: 0; font-family: var(--onden-font-display); font-size: var(--onden-text-xl, 22px); font-weight: 600; }
+.day-pane-title { margin: 0; font-family: var(--onden-font-display); font-size: var(--onden-text-xl, 22px); font-weight: var(--ac-fw-semibold); }
 .day-pane-date { color: var(--ac-muted); font-size: var(--onden-text-sm2, 13px); }
 .day-pane-ranges { margin-left: auto; }
 /* On a phone the segments are narrow: 「1 天」 broke at its space onto two lines. */
@@ -23,7 +23,7 @@
 .day-check { flex: none; width: 18px; height: 18px; margin-top: 2px; padding: 0; border: 1.5px solid var(--ac-muted); border-radius: var(--ac-radius-sm); background: transparent; cursor: pointer; position: relative; }
 .day-check[aria-checked="true"] { background: var(--ac-accent); border-color: var(--ac-accent); }
 .day-check[aria-checked="true"]::after { content: ""; position: absolute; left: 5px; top: 1px; width: 4px; height: 9px; border: solid var(--ac-accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.day-check--none { border-style: dotted; cursor: default; opacity: 0.5; }
+.day-check--none { border-style: dotted; cursor: default; opacity: var(--ac-opacity-disabled); }
 @media (hover: none) { .day-check { width: 22px; height: 22px; } .day-check[aria-checked="true"]::after { left: 7px; top: 2px; } }
 
 /* Timeline: an hour is HOUR_PX tall (DayTimeline.tsx), so a gap is a stretch of empty page. */
@@ -52,13 +52,13 @@
 /* 3 天 / 週 */
 .week-board { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
 .week-shelf { display: flex; flex-direction: column; gap: 8px; }
-.week-shelf-title { margin: 0; font-size: var(--onden-text-sm2, 13px); font-weight: 600; color: var(--ac-muted); }
+.week-shelf-title { margin: 0; font-size: var(--onden-text-sm2, 13px); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .week-columns { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; min-width: 0; }
 .week-column { min-width: 0; min-height: 240px; display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--ac-radius-lg); border: 1px solid transparent; }
 .week-column.is-selected { background: color-mix(in srgb, var(--ac-accent) 7%, transparent); }
 .week-column.is-over { border-color: var(--ac-accent); background: color-mix(in srgb, var(--ac-accent) 12%, transparent); }
 .week-column-head { display: flex; align-items: baseline; gap: 6px; border: 0; background: transparent; padding: 2px 4px; font: inherit; cursor: pointer; text-align: left; color: var(--ac-ink); }
-.week-column.is-today .week-column-num { color: var(--ac-accent); font-weight: 600; }
+.week-column.is-today .week-column-num { color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 .week-column-weekday { font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); }
 .week-column-num { font-size: var(--onden-text-lg, 18px); font-variant-numeric: lining-nums; }
 .week-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -79,7 +79,7 @@
 /* 日記 · 單天頁 */
 .day-page { min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-5); }
 .day-page-head { display: flex; align-items: center; gap: var(--ac-space-3); }
-.day-page-title { margin: 0; font-family: var(--ac-font-display); font-size: var(--ac-fs-title-sm); font-weight: var(--ac-fw-medium); line-height: var(--ac-lh-title); color: var(--ac-ink); }
+.day-page-title { margin: 0; font-family: var(--ac-font-display); font-size: var(--ac-fs-title-sm); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-title); color: var(--ac-ink); }
 .day-page-title.is-today { color: var(--ac-accent); }
 /* The big date reads as a heading: no frame or fill until it is hovered, focused or open. */
 .ui-btn.day-page-datebtn { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font: inherit; color: inherit; border-color: transparent; background: transparent; }
@@ -125,7 +125,7 @@
 .day-pane.is-phone .day-timeline-body.is-plannable { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .day-block-slot { position: absolute; top: var(--top); height: var(--h); left: 0; right: 0; box-sizing: border-box; padding: 3px 8px; border-radius: var(--onden-radius-md); pointer-events: none; z-index: var(--z-local-1); }
 .day-block-slot--draft { border: 1.5px dashed var(--ac-accent); background: var(--ac-accent-soft); }
-.day-block-slot--preview { border: 1.5px solid var(--ac-accent); background: var(--ac-accent-soft); opacity: 0.85; }
+.day-block-slot--preview { border: 1.5px solid var(--ac-accent); background: var(--ac-accent-soft); opacity: var(--ac-opacity-dim); }
 .day-plan { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 /* The width bounds are the desktop popover's; on a phone the form sits in a bottom sheet and spans it. */
 .day-plan-popover .day-plan { width: min(380px, 92vw); }
@@ -136,11 +136,11 @@
 .day-block.is-selected { border: 2px solid var(--ac-accent); }
 .day-block-grip { position: absolute; z-index: var(--z-local-2); top: calc(var(--top) + var(--h) - 8px); height: 14px; left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w))); width: calc((100% - var(--ext-w)) / var(--lanes) - 4px); cursor: ns-resize; display: flex; align-items: center; justify-content: center; }
 .day-block-grip::after { content: ""; width: 28px; height: 4px; border-radius: var(--ac-radius-xs); background: var(--ac-muted); opacity: 0; }
-.day-block-grip.is-shown::after { opacity: 0.8; }
+.day-block-grip.is-shown::after { opacity: var(--ac-opacity-dim); }
 /* Selected (held on a phone): a finger-sized target. */
 .day-block-grip.is-selected { touch-action: none; top: calc(var(--top) + var(--h) - 20px); height: 32px; }
 .day-live { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.week-card.is-lifted { opacity: 0.7; background: var(--ac-accent-soft); }
+.week-card.is-lifted { opacity: var(--ac-opacity-dim); background: var(--ac-accent-soft); }
 
 /* A folded empty stretch: one quiet line in the lanes' column, opened by a tap. */
 /* Above the lanes, which cover the whole day and are drawn after it: a tap must reach the fold, not the empty lane over it. */

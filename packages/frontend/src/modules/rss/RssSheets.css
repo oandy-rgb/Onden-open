@@ -3,11 +3,11 @@
 .shell-dialog.rss-sheet { width: min(100%, 480px); }
 
 .rss-sheet-head { margin-bottom: 12px; }
-.rss-sheet-title { margin: 0; font-size: var(--ac-fs-prose); font-weight: 600; line-height: 1.35; }
+.rss-sheet-title { margin: 0; font-size: var(--ac-fs-prose); font-weight: var(--ac-fw-semibold); line-height: 1.35; }
 .rss-sheet-sub { margin: 4px 0 0; color: var(--ac-muted); font-size: var(--ac-fs-small); overflow-wrap: anywhere; }
 .rss-sheet-section { padding: 12px 0; border-top: 1px solid var(--ac-line); }
 .rss-sheet-section:first-of-type { border-top: 0; }
-.rss-sheet-label { display: block; margin: 0 0 6px; font-size: var(--ac-fs-small); font-weight: 600; color: var(--ac-muted); }
+.rss-sheet-label { display: block; margin: 0 0 6px; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .rss-sheet-hint { margin: 6px 0; color: var(--ac-muted); font-size: var(--ac-fs-ui); line-height: 1.5; }
 .rss-sheet-error { margin: 8px 0 0; color: var(--ac-danger); font-size: var(--ac-fs-ui); }
 .rss-sheet-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
@@ -31,10 +31,10 @@
 }
 .rss-dest-chip:hover { color: var(--ac-ink); border-color: var(--ac-accent); }
 .rss-dest-parent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--ac-fs-ui-touch); }
-.rss-dest-parent-value { font-weight: 500; }
+.rss-dest-parent-value { font-weight: var(--ac-fw-regular); }
 .rss-dest-link {
   font: inherit; font-size: var(--ac-fs-ui); color: var(--ac-accent); background: none; border: 0; padding: 6px 0;
   cursor: pointer; min-height: 32px;
 }
-.rss-dest-link:disabled { opacity: 0.5; cursor: default; }
+.rss-dest-link:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .rss-dest .parent-picker { max-width: none; }

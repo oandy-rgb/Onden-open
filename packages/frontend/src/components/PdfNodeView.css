@@ -65,7 +65,7 @@
   background: var(--ac-surface);
   color: var(--ac-success);
   font-size: var(--ac-fs-caption);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
 }
 
 /* Lives inside the page's layers, floated just above the selection; its
@@ -93,7 +93,7 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--ac-fs-caption);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   white-space: nowrap;
 }
 .pdf-node-selection-mark {

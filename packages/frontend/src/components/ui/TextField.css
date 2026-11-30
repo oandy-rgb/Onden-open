@@ -12,7 +12,7 @@
 }
 .ui-text-field::placeholder { color: var(--ac-muted); }
 .ui-text-field:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
-.ui-text-field:disabled { opacity: 0.6; }
+.ui-text-field:disabled { opacity: var(--ac-opacity-disabled); }
 
 .ui-checkbox {
   display: flex;

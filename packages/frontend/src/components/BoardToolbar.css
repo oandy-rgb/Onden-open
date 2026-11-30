@@ -23,7 +23,7 @@
 .board-toolbar > * { flex: 0 0 auto; }
 .board-toolbar .board-tool { width: 40px; height: 40px; color: var(--ac-muted); }
 .board-toolbar .board-tool.board-tool--lit, .board-toolbar .board-tool.board-tool--lit:hover { border-color: var(--ac-accent); background: var(--ac-accent); color: var(--ac-accent-ink); }
-.board-tool[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.board-tool[aria-disabled="true"] { opacity: var(--ac-opacity-disabled); cursor: default; }
 .board-toolbar-sep { flex: 0 0 1px; width: 1px; height: 24px; margin: 0 4px; background: var(--ac-line); }
 
 /* A phone: the bar stays one row, scrolling sideways if it must; targets stay 44px. */

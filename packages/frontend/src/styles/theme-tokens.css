@@ -151,7 +151,14 @@ html[data-density="spacious"] { --onden-ui-density-scale: 1.15; --onden-ui-densi
 /* The phone layout keeps today's prose size, whatever the ratio setting. */
 @media (max-width: 900px) { :root { --onden-note-font: var(--onden-note-font-min); } }
 
-/* Motion preference — overrides the OS setting when explicit. */
+/* Reduced motion: the OS setting, or ours when it is switched on explicitly. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 html[data-reduce-motion="true"] *,
 html[data-reduce-motion="true"] *::before,
 html[data-reduce-motion="true"] *::after {

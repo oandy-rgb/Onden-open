@@ -2,7 +2,7 @@
    switch. Touch targets are 44px so the phone studio can use them as they are. */
 .sc-group { margin-top: 14px; }
 .sc-group:first-child { margin-top: 0; }
-.sc-title { margin: 0 0 6px; font-size: var(--ac-fs-caption); color: var(--ac-ink); font-weight: 600; }
+.sc-title { margin: 0 0 6px; font-size: var(--ac-fs-caption); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 
 .sc-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sc-preset {
@@ -38,4 +38,4 @@
   background: var(--ac-bg); color: inherit; cursor: pointer;
 }
 .sc-scheme:hover { background: var(--ac-overlay-hover); }
-.sc-scheme[aria-pressed="true"] { border-color: var(--ac-accent); background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: 600; }
+.sc-scheme[aria-pressed="true"] { border-color: var(--ac-accent); background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); }

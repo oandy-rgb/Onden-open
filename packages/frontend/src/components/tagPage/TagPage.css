@@ -12,7 +12,7 @@
 }
 button.tag-field-item { cursor: grab; }
 button.tag-field-item:hover { background: var(--ac-overlay-hover); }
-.tag-field-item.is-dragging { opacity: 0.5; }
+.tag-field-item.is-dragging { opacity: var(--ac-opacity-disabled); }
 .tag-field-item.is-over { border-color: var(--ac-accent); }
 .tag-field-item.is-clash { border-color: var(--ac-danger); }
 .tag-field-item.is-inherited { background: none; border-style: dashed; color: var(--ac-muted); }

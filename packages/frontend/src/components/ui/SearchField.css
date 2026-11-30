@@ -12,7 +12,7 @@
   border-radius: var(--ac-radius-md);
   background: var(--ac-overlay-subtle);
   color: var(--ac-muted);
-  transition: border-color 0.15s;
+  transition: border-color var(--onden-motion-fast);
 }
 .ui-search:focus-within { border-color: var(--ac-accent); }
 .ui-search--large { min-height: var(--ac-tap); padding: 0 var(--ac-space-5); }

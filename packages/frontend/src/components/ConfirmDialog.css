@@ -15,7 +15,7 @@
 
 .confirm-dialog-title {
   font-size: var(--ac-fs-small);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
   margin: 0 0 8px;
 }

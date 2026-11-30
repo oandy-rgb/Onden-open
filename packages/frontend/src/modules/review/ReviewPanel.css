@@ -46,10 +46,10 @@
   background: var(--ac-accent-tint-3);
   color: var(--ac-accent-tint-70);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   cursor: pointer;
 }
-.review-setup:disabled { opacity: 0.55; cursor: default; }
+.review-setup:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 
 /* As a full page (?view=review) the session reads as a column, not a strip
    pinned to the left edge. */
@@ -78,7 +78,7 @@
   margin-bottom: 8px;
 }
 .review-card-title {
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   font-size: var(--ac-fs-ui);
   color: var(--ac-ink);
 }
@@ -118,7 +118,7 @@
 .review-card-body ul { list-style: disc; }
 .review-card-body ol { list-style: decimal; }
 .review-card-body li { margin-block: 0.35em; }
-.review-card-body :is(h1, h2, h3, h4) { font-weight: 600; line-height: 1.35; margin: 1em 0 0.5em; }
+.review-card-body :is(h1, h2, h3, h4) { font-weight: var(--ac-fw-semibold); line-height: 1.35; margin: 1em 0 0.5em; }
 .review-card-body h1 { font-size: 1.5em; }
 .review-card-body h2 { font-size: 1.3em; }
 .review-card-body > :first-child { margin-top: 0; }
@@ -201,7 +201,7 @@
 .review-grade-name { display: inline-flex; align-items: center; gap: 6px; }
 .review-grade-next { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .review-grade:hover:not(:disabled) { border-color: var(--ac-accent); color: var(--ac-accent); }
-.review-grade:disabled { opacity: 0.5; cursor: default; }
+.review-grade:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .review-grade kbd {
   font-family: var(--onden-font-mono, monospace);
   font-size: var(--ac-fs-xs);
@@ -229,7 +229,7 @@
   line-height: 1.55;
 }
 .review-context p { margin: 0; }
-.review-context-source { font-weight: 600; color: var(--ac-ink); overflow-wrap: anywhere; }
+.review-context-source { font-weight: var(--ac-fw-semibold); color: var(--ac-ink); overflow-wrap: anywhere; }
 .review-context-near { color: var(--ac-muted); overflow-wrap: anywhere; }
 
 /* Open, edit, tomorrow, stop: all in sight, two by two on a phone. */

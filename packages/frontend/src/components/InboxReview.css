@@ -17,7 +17,7 @@
   gap: 6px;
   padding: 6px 10px;
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
   border-bottom: 1px solid color-mix(in srgb, var(--ac-accent) 18%, var(--ac-line));
 }
@@ -45,7 +45,7 @@
 .inbox-review-icon { color: var(--ac-accent); margin-top: 1px; flex-shrink: 0; display: inline-flex; }
 .inbox-review-desc { font-size: var(--ac-fs-caption); color: var(--ac-ink); line-height: 1.4; }
 .inbox-review-verb { color: var(--ac-muted); }
-.inbox-review-target { font-weight: 600; }
+.inbox-review-target { font-weight: var(--ac-fw-semibold); }
 
 /* Kind families — a long queue must scan by COLOR + edge, not by re-reading
    prose. The colour per kind is the one every event view uses
@@ -63,7 +63,7 @@
 }
 .inbox-review-item[class*="event-kind-"] .inbox-review-verb {
   color: var(--event-color);
-  font-weight: 700;
+  font-weight: var(--ac-fw-bold);
   text-transform: uppercase;
   font-size: var(--ac-fs-xs);
   letter-spacing: var(--onden-tracking-wide);
@@ -87,17 +87,17 @@
   white-space: nowrap;
   max-width: 100%;
 }
-.inbox-bulk-btn:disabled { opacity: 0.45; cursor: default; }
+.inbox-bulk-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .inbox-bulk-approve:hover:not(:disabled) { border-color: var(--ac-success); color: var(--ac-success); }
 .inbox-bulk-reject:hover:not(:disabled) { border-color: var(--ac-accent); color: var(--ac-accent); }
 .inbox-bulk-btn.inbox-bulk-reject.armed,
 .inbox-bulk-btn.inbox-bulk-reject.armed:hover:not(:disabled) {
-  border-color: var(--ac-danger); background: var(--ac-danger); color: var(--ac-bg); font-weight: 600;
+  border-color: var(--ac-danger); background: var(--ac-danger); color: var(--ac-bg); font-weight: var(--ac-fw-semibold);
 }
 
 /* actor + relative time — the "who / when" context the approval card needs */
 .inbox-review-meta { display: flex; align-items: center; gap: 8px; font-size: var(--ac-fs-xs); color: var(--ac-muted); }
-.inbox-review-actor { display: inline-flex; align-items: center; gap: 3px; color: var(--ac-accent); font-weight: 600; }
+.inbox-review-actor { display: inline-flex; align-items: center; gap: 3px; color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 .inbox-review-time { font-variant-numeric: tabular-nums; }
 
 /* inline EVIDENCE — what actually changed, so the card is a decision surface */
@@ -109,9 +109,9 @@
   display: inline-flex; align-items: center; gap: 6px; border: none; background: none;
   cursor: pointer; padding: 0; font-size: var(--ac-fs-xs); font-variant-numeric: tabular-nums;
 }
-.inbox-ev-chev { transition: transform 0.12s; color: var(--ac-muted); }
+.inbox-ev-chev { transition: transform var(--onden-motion-fast); color: var(--ac-muted); }
 .inbox-ev-chev.open { transform: rotate(180deg); }
-.inbox-ev-warn { color: var(--ac-warning); font-weight: 600; }
+.inbox-ev-warn { color: var(--ac-warning); font-weight: var(--ac-fw-semibold); }
 .inbox-cascade-wait { margin: 0 0 4px; line-height: 1.4; overflow-wrap: anywhere; }
 .inbox-ev-diff { margin-top: 6px; min-width: 0; }
 
@@ -123,7 +123,7 @@
   display: flex;
   gap: 6px;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--onden-motion-fast) var(--onden-motion-ease);
 }
 .inbox-review-item:hover .inbox-review-actions,
 .inbox-review-item:focus-within .inbox-review-actions {
@@ -152,7 +152,7 @@
 .inbox-review-approve:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-accent) 12%, var(--ac-surface)); }
 .inbox-review-reject:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-danger) 10%, var(--ac-surface)); }
 .inbox-review-approve:disabled,
-.inbox-review-reject:disabled { opacity: 0.45; cursor: not-allowed; }
+.inbox-review-reject:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 
 /* D7 approve-BEFORE-apply — the held-effect cards. Visually heavier than the
    applied-change cards: these are the queue's only true blockers. */
@@ -187,7 +187,7 @@
 }
 .inbox-filter-count {
   font-variant-numeric: tabular-nums;
-  opacity: 0.7;
+  opacity: var(--ac-opacity-dim);
 }
 .inbox-filter-type {
   border: 1px solid var(--ac-line);

@@ -17,7 +17,7 @@
   color: var(--ac-ink); background: transparent; border: 0; border-radius: var(--ac-radius-md); cursor: pointer; font: inherit;
 }
 .note-find-btn:hover:not(:disabled) { background: var(--ac-overlay-hover); }
-.note-find-btn:disabled { color: var(--ac-muted); cursor: default; opacity: 0.5; }
+.note-find-btn:disabled { color: var(--ac-muted); cursor: default; opacity: var(--ac-opacity-disabled); }
 .note-find-btn:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 @media (pointer: coarse), (max-width: 600px) {
   .note-find-input { min-height: 44px; }

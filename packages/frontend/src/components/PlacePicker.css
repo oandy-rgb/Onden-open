@@ -23,7 +23,7 @@
   padding: 10px 10px 4px;
   color: var(--ac-muted);
   font-size: var(--ac-fs-caption);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
 }
 .place-picker-options > .place-picker-heading:first-child { padding-top: 2px; }
 .place-picker-row {

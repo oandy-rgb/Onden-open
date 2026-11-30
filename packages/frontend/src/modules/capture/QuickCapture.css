@@ -68,7 +68,7 @@
   cursor: pointer;
 }
 
-.quick-capture-kind:disabled { opacity: 0.5; cursor: not-allowed; }
+.quick-capture-kind:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 
 .quick-capture-more {
   margin-left: auto;
@@ -94,11 +94,11 @@
   border: none;
   border-radius: var(--ac-radius-md);
   font-size: var(--ac-fs-ui);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   cursor: pointer;
 }
 
-.quick-capture-save:disabled { opacity: 0.5; cursor: not-allowed; }
+.quick-capture-save:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
 
 .quick-capture-hint {
   font-size: var(--ac-fs-caption);
@@ -117,7 +117,7 @@
   display: block;
   margin-top: 4px;
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-accent);
 }
 .quick-capture-hint--kbd {
@@ -203,5 +203,5 @@
 
 /* The picker view (CaptureWherePicker), here and in Settings. */
 .capture-where { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
-.capture-where-heading { font-weight: 600; font-size: var(--ac-fs-ui); }
+.capture-where-heading { font-weight: var(--ac-fw-semibold); font-size: var(--ac-fs-ui); }
 .capture-where-today { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }

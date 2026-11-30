@@ -3,9 +3,9 @@
 .tag-member-table-wrap { margin: 12px 0; max-height: 420px; overflow: auto; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); }
 .tag-member-table { border-collapse: collapse; width: 100%; font-size: var(--ac-fs-small); }
 .tag-member-table th, .tag-member-table td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ac-line); }
-.tag-member-table thead th { position: sticky; top: 0; background: var(--ac-surface); font-weight: 600; white-space: nowrap; z-index: var(--z-local-1); }
+.tag-member-table thead th { position: sticky; top: 0; background: var(--ac-surface); font-weight: var(--ac-fw-semibold); white-space: nowrap; z-index: var(--z-local-1); }
 .tag-member-table td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ac-ink); }
-.tag-member-table tbody th { min-width: 160px; font-weight: 500; }
+.tag-member-table tbody th { min-width: 160px; font-weight: var(--ac-fw-semibold); }
 .tag-member-table tbody th button { background: none; border: 0; padding: 0; font: inherit; color: var(--ac-ink); text-align: left; cursor: pointer; }
 .tag-member-table tbody th button:hover { text-decoration: underline; }
 .tag-member-list { list-style: none; padding: 0; margin: 12px 0; max-height: 360px; overflow-y: auto; }

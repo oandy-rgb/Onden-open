@@ -57,10 +57,10 @@
 }
 .ui-menu-item:hover { background: var(--ac-overlay-hover); }
 .ui-menu-item:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
-.ui-menu-item:disabled { opacity: 0.5; cursor: default; }
+.ui-menu-item:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .ui-menu-item--danger { color: var(--ac-danger); }
 .ui-menu-item--danger:hover { background: var(--ac-danger-soft); }
-.ui-menu-item--checked { font-weight: 600; background: var(--ac-overlay-selected); }
+.ui-menu-item--checked { font-weight: var(--ac-fw-semibold); background: var(--ac-overlay-selected); }
 /* The ✓ only draws what aria-checked already says: empty alternative text keeps it out of the item's
    name (「Full width」, not 「Full width ✓」); the first declaration is for browsers without alt text. */
 .ui-menu-item--checked::after { content: "✓"; content: "✓" / ""; margin-left: auto; padding-left: 12px; color: var(--ac-accent); }
@@ -71,7 +71,7 @@
   padding: 2px 10px 3px;
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   letter-spacing: var(--onden-tracking-wide);
   text-transform: uppercase;
 }
@@ -243,7 +243,7 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 .ui-sheet-dock__bar { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px 0 12px; }
 .ui-sheet-dock__body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .ui-sheet-dock__body[hidden] { display: none; }
-@media (prefers-reduced-motion: no-preference) { .ui-sheet-dock { transition: height 0.16s ease-out, transform 0.16s ease-out; } }
+@media (prefers-reduced-motion: no-preference) { .ui-sheet-dock { transition: height var(--ac-duration-panel) var(--onden-motion-ease), transform var(--ac-duration-panel) var(--onden-motion-ease); } }
 
 /* After the phone block, which sets the animation at the same specificity. */
 @media (prefers-reduced-motion: reduce) { .ui-menu--sheet, .ui-modal.ui-sheet-layer > .ui-sheet { animation: none; } }
@@ -262,14 +262,14 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
   color: var(--ac-ink);
   font: inherit;
   font-size: var(--ac-fs-small);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   line-height: 1.3;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition: background var(--onden-motion-fast), border-color var(--onden-motion-fast), color var(--onden-motion-fast);
 }
 .ui-btn:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
-.ui-btn:disabled { opacity: 0.5; cursor: default; }
+.ui-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .ui-btn--sm { padding: 3px 10px; border-radius: var(--ac-radius-sm); font-size: var(--ac-fs-caption); }
 
 /* A secondary button is a soft wash with no line around it (appearance rules §4.8): see-through ink,
@@ -360,8 +360,8 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 .pane-resizer:focus-visible::after,
 .pane-resizer[data-dragging]::after { background: var(--ac-accent); }
 /* Dragged past the minimum: letting go folds the pane. The line fades and the pane dims. */
-.pane-resizer[data-collapsing]::after { background: var(--ac-muted); opacity: 0.5; }
-:has(> .pane-resizer[data-collapsing]) { opacity: 0.5; }
+.pane-resizer[data-collapsing]::after { background: var(--ac-muted); opacity: var(--ac-opacity-disabled); }
+:has(> .pane-resizer[data-collapsing]) { opacity: var(--ac-opacity-disabled); }
 /* The info pane scrolls, so its handle sticks to the top of the scrollport and
  * takes no height of its own: the hit area is the ::before below. */
 .pane-resizer--inspector {
@@ -410,16 +410,16 @@ body.onden-zen .pane-resizer { display: none; }
    diary's week strip. Seven equal columns of the width it gets; 44px cells. */
 .ui-month { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ui-month-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.ui-month-title { font-family: var(--onden-font-display); font-size: var(--ac-fs-ui-touch); font-weight: 600; }
+.ui-month-title { font-family: var(--onden-font-display); font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); }
 .ui-month-grid { display: flex; flex-direction: column; }
 .ui-month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .ui-month-weekday { font-size: var(--ac-fs-xs); color: var(--ac-muted); text-align: center; padding-bottom: 2px; }
 .ui-month-day { position: relative; display: grid; place-items: center; justify-self: center; width: 44px; max-width: 100%; height: 44px; padding: 0; border: 0; border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-small); font-variant-numeric: tabular-nums; cursor: pointer; }
 .ui-month-day:hover:not(:disabled) { background: var(--ac-overlay-hover); }
-.ui-month-day:disabled { opacity: 0.35; cursor: not-allowed; }
-.ui-month-day.is-out { color: var(--ac-muted); opacity: 0.6; }
-.ui-month-day.is-today { box-shadow: var(--ac-inset-ring-thin); font-weight: 600; }
-.ui-month-day.is-picked { background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: 600; }
+.ui-month-day:disabled { opacity: var(--ac-opacity-disabled); cursor: not-allowed; }
+.ui-month-day.is-out { color: var(--ac-muted); opacity: var(--ac-opacity-disabled); }
+.ui-month-day.is-today { box-shadow: var(--ac-inset-ring-thin); font-weight: var(--ac-fw-semibold); }
+.ui-month-day.is-picked { background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); }
 /* Dots: solid = something written, hollow = something scheduled (MonthDayCell; the journal's legend draws the same two). */
 .ui-month-dots { position: absolute; left: 0; right: 0; bottom: 5px; display: flex; justify-content: center; gap: 3px; pointer-events: none; }
 .ui-month-dot { display: inline-block; box-sizing: border-box; flex: none; width: 5px; height: 5px; border-radius: var(--ac-radius-full); }
@@ -449,7 +449,7 @@ body.onden-zen .pane-resizer { display: none; }
 
 /* Sheet / dialog header (ui/SheetHeader.tsx): the title, text actions and ✕ share one control height and frame. */
 .ui-sheet-header { --ui-sheet-header-control: 38px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ui-sheet-header__title { margin: 0; min-width: 0; font-size: var(--ac-fs-ui); font-weight: 600; color: var(--ac-ink); overflow-wrap: anywhere; }
+.ui-sheet-header__title { margin: 0; min-width: 0; font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); overflow-wrap: anywhere; }
 .ui-sheet-header__actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .ui-sheet-header .ui-btn { box-sizing: border-box; height: var(--ui-sheet-header-control); min-height: var(--ui-sheet-header-control); border-color: transparent; background: transparent; }
 .ui-sheet-header .ui-btn--icon { width: var(--ui-sheet-header-control); min-width: var(--ui-sheet-header-control); }

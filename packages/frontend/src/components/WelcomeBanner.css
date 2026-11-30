@@ -15,7 +15,7 @@
 .welcome-banner-title {
   margin: 0 0 4px;
   font-size: var(--ac-fs-ui-touch);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
 }
 .welcome-banner-text {
@@ -34,7 +34,7 @@
   align-items: center;
   gap: 6px;
   font-size: var(--ac-fs-small);
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-accent-ink);
   background: var(--ac-accent);
   border: 1px solid var(--ac-accent);
@@ -43,7 +43,7 @@
   cursor: pointer;
 }
 .welcome-banner-action:hover { filter: brightness(1.05); }
-.welcome-banner-action:disabled { cursor: default; opacity: 0.7; filter: none; }
+.welcome-banner-action:disabled { cursor: default; opacity: var(--ac-opacity-dim); filter: none; }
 /* Secondary actions read as calm, equal-weight options — not a single CTA. */
 .welcome-banner-action--ghost {
   color: var(--ac-ink);
@@ -60,7 +60,7 @@
 }
 .welcome-banner-sitelink {
   color: var(--ac-accent);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   text-decoration: none;
 }
 .welcome-banner-sitelink:hover { text-decoration: underline; }

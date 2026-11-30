@@ -37,7 +37,7 @@
 
 .bases-table th {
   font-size: var(--ac-fs-xs);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
   text-transform: uppercase;
   letter-spacing: var(--onden-tracking-wide);
@@ -91,7 +91,7 @@
 
 .bases-card-title {
   font-size: var(--ac-fs-ui);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
 }
 

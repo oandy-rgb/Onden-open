@@ -34,5 +34,5 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ac-muted);
-  font-weight: 500;
+  font-weight: var(--ac-fw-regular);
 }

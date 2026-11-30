@@ -3,5 +3,5 @@
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--ac-row); padding: 0 10px;
   border-radius: var(--ac-radius-md); font-size: var(--ac-fs-base); color: var(--ac-ink); pointer-events: none;
 }
-.appearance-preview-row--selected { background: var(--ac-accent-muted); font-weight: 600; }
+.appearance-preview-row--selected { background: var(--ac-accent-muted); font-weight: var(--ac-fw-semibold); }
 .appearance-preview-app .ui-btn { margin-top: 8px; pointer-events: none; }

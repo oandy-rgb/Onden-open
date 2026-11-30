@@ -18,7 +18,7 @@
   line-height: 1;
   color: var(--ac-muted);
   cursor: default;
-  transition: color 0.08s ease, transform 0.08s ease;
+  transition: color var(--onden-motion-fast) var(--onden-motion-ease), transform var(--onden-motion-fast) var(--onden-motion-ease);
 }
 
 .star-rating .star--on {
@@ -45,7 +45,7 @@
   line-height: 1;
   color: var(--ac-muted);
   cursor: pointer;
-  opacity: 0.6;
+  opacity: var(--ac-opacity-disabled);
 }
 
 .star-clear:hover {

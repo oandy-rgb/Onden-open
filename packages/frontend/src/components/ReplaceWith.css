@@ -1,7 +1,7 @@
 /* ReplaceWith: the 「換成…」 list. On a desktop it is a column beside the content; on a phone the same list in a
    short bottom sheet whose backdrop does not dim what is being previewed above it. */
 .ui-replace { display: flex; flex-direction: column; gap: var(--ac-space-2); min-width: 0; }
-.ui-replace-title { margin: 0; font-size: var(--ac-fs-ui); font-weight: 600; }
+.ui-replace-title { margin: 0; font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-semibold); }
 .ui-replace-list { display: flex; flex-direction: column; gap: var(--ac-space-1); overflow-y: auto; max-height: 62dvh; }
 .ui-replace-item {
   display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--ac-space-2); align-items: center; text-align: left;

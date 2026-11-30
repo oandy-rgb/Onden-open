@@ -23,26 +23,26 @@
   background: var(--ac-bg); color: inherit; font: inherit; font-size: var(--ac-fs-caption);
   cursor: pointer;
 }
-.ph-btn:disabled { opacity: 0.5; cursor: default; }
-.ph-btn[aria-pressed="true"] { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); font-weight: 600; }
+.ph-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
+.ph-btn[aria-pressed="true"] { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); }
 .ph-btn--primary { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); }
 .ph-btn--danger { border-color: var(--ac-danger); color: var(--ac-danger); }
 .ph-btn--wide { width: 100%; margin-top: 8px; }
 .ph-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; background: none; border: 0; color: var(--ac-accent); font: inherit; text-decoration: underline; cursor: pointer; }
 
 .ph-section { margin-top: 16px; }
-.ph-h { margin: 0 0 8px; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-weight: 600; }
+.ph-h { margin: 0 0 8px; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-weight: var(--ac-fw-semibold); }
 .ph-hint, .ph-empty { margin: 4px 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .ph-empty { padding: 8px 0; }
 
 .ph-blocks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ph-block { padding: 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); }
 .ph-block__text { display: grid; gap: 2px; margin-bottom: 8px; min-width: 0; }
-.ph-block__title { font-weight: 600; overflow-wrap: anywhere; }
+.ph-block__title { font-weight: var(--ac-fw-semibold); overflow-wrap: anywhere; }
 .ph-block__detail { font-size: var(--ac-fs-caption); color: var(--ac-muted); overflow-wrap: anywhere; }
 .ph-block__actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.ph-label { display: block; margin: 12px 0 4px; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-weight: 600; }
+.ph-label { display: block; margin: 12px 0 4px; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-weight: var(--ac-fw-semibold); }
 .ph-input {
   box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 10px; font: inherit;
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);

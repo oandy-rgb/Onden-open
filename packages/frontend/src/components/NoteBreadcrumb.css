@@ -78,7 +78,7 @@
   font-size: var(--ac-fs-caption);
   line-height: 18px;
   color: color-mix(in srgb, var(--ac-ink) 70%, var(--ac-muted));
-  font-weight: 500;
+  font-weight: var(--ac-fw-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -87,7 +87,7 @@
    row, and for the keyboard that tabs into it. A touch screen and a phone have no
    hover, so there it stays. */
 @media (hover: hover) and (width > 900px) {
-  .breadcrumb-move { opacity: 0; transition: opacity 120ms ease; }
+  .breadcrumb-move { opacity: 0; transition: opacity var(--onden-motion-fast) var(--onden-motion-ease); }
   .breadcrumb-move[aria-expanded="true"],
   .note-topbar:hover .breadcrumb-move,
   .note-topbar:focus-within .breadcrumb-move { opacity: 1; }

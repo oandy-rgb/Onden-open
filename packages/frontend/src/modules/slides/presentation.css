@@ -33,7 +33,7 @@
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: transparent; color: inherit; cursor: pointer;
 }
-.presentation-bar button:disabled { opacity: 0.35; cursor: default; }
+.presentation-bar button:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .presentation-bar button:focus-visible, .presentation-sources button:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .presentation-count { min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; color: var(--ac-muted); }
 .presentation-exit { margin-left: auto; position: absolute; right: 16px; }

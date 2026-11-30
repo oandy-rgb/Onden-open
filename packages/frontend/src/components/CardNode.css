@@ -21,7 +21,7 @@
   border-radius: var(--ac-radius-sm);
   color: var(--ac-muted);
   cursor: pointer;
-  transition: background 120ms, color 120ms, border-color 120ms;
+  transition: background var(--onden-motion-fast), color var(--onden-motion-fast), border-color var(--onden-motion-fast);
 }
 .card-node-subcanvas-btn:hover {
   color: var(--ac-accent);
@@ -45,7 +45,7 @@
   display: flex;
   flex-direction: column;
   box-shadow: var(--ac-shadow-float);
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s, opacity 0.15s;
+  transition: border-color var(--onden-motion-fast), box-shadow var(--onden-motion-fast), transform var(--onden-motion-fast), opacity var(--onden-motion-fast);
   cursor: grab;
 }
 .card-node:active { cursor: grabbing; }
@@ -143,7 +143,7 @@
   flex: 1 1 auto;
   min-width: 0;
   font-size: var(--ac-fs-caption);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -213,14 +213,14 @@
 }
 .card-md-preview p { margin: 0 0 4px; }
 .card-md-preview h1, .card-md-preview h2, .card-md-preview h3 {
-  font-size: var(--ac-fs-caption); font-weight: 700; margin: 6px 0 2px; color: var(--ac-ink);
+  font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-bold); margin: 6px 0 2px; color: var(--ac-ink);
 }
 .card-md-preview ul, .card-md-preview ol { margin: 0 0 4px; padding-left: 16px; }
 .card-md-preview li { margin-bottom: 2px; }
 .card-md-preview code { font-family: var(--ac-font-mono); font-size: 0.85em; background: color-mix(in srgb, var(--ac-accent) 10%, transparent); border-radius: var(--ac-radius-sm); padding: 0 2px; }
-.card-md-preview strong { font-weight: 700; }
+.card-md-preview strong { font-weight: var(--ac-fw-bold); }
 .card-md-preview em { font-style: italic; }
-.card-md-preview s { text-decoration: line-through; opacity: 0.65; }
+.card-md-preview s { text-decoration: line-through; opacity: var(--ac-opacity-dim); }
 /* Excerpt cards (PDF highlight spawns) carry a `> quote` body — render it as
    a QUOTATION (warm left bar, serif italic), so the card reads as a captured
    passage instead of an empty gray box with a truncated title. */
@@ -255,7 +255,7 @@
   height: 14px;
   background: var(--ac-accent);
   border: 2px solid var(--ac-surface);
-  transition: opacity 0.15s;
+  transition: opacity var(--onden-motion-fast);
   opacity: 0;
   pointer-events: none;
   box-shadow: var(--ac-ring-halo);
@@ -288,7 +288,7 @@
   color: var(--ac-ink);
   font-size: var(--ac-fs-caption);
   cursor: pointer;
-  transition: background 0.1s;
+  transition: background var(--onden-motion-fast);
 }
 .card-bubble-menu button:hover { background: var(--ac-overlay-hover); }
 .card-bubble-menu button.active { background: color-mix(in srgb, var(--ac-accent) 15%, transparent); color: var(--ac-accent); }
@@ -300,7 +300,7 @@
   overflow: hidden;
 }
 .card-node-ai-badge {
-  font-size: var(--ac-fs-xs); font-weight: 700; letter-spacing: var(--onden-tracking-wide);
+  font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-bold); letter-spacing: var(--onden-tracking-wide);
   padding: 0 5px; border-radius: var(--ac-radius-sm); line-height: 16px;
   background: color-mix(in srgb, var(--ac-info) 18%, transparent); color: var(--ac-info);
   flex-shrink: 0;
@@ -432,7 +432,7 @@
   .card-node-fold-btn { margin-left: 4px; }
   .card-node-fold-btn::after { content: ""; position: absolute; inset: -10px; }
 }
-.card-node-fold-count { flex: 0 0 auto; color: var(--ac-muted); font-size: var(--ac-fs-xs); opacity: 0.8; white-space: nowrap; }
+.card-node-fold-count { flex: 0 0 auto; color: var(--ac-muted); font-size: var(--ac-fs-xs); opacity: var(--ac-opacity-dim); white-space: nowrap; }
 /* A folded card is its title bar and nothing else. */
 .card-node--folded .card-node-header { border-bottom: 0; }
 
@@ -479,7 +479,7 @@
   color: var(--ac-ink);
   font: inherit;
   font-size: var(--title-only-size, 14px);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   line-height: 1.25;
   text-align: left;
   overflow-wrap: anywhere;

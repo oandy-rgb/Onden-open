@@ -16,7 +16,7 @@
 .move-to-heading {
   flex: none;
   font-size: var(--ac-fs-small);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -70,7 +70,7 @@
   font-size: var(--ac-fs-xs);
 }
 .move-to-confirm { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
-.move-to-destination { margin: 0; font-size: var(--ac-fs-ui); color: var(--ac-ink); font-weight: 600; overflow-wrap: anywhere; }
+.move-to-destination { margin: 0; font-size: var(--ac-fs-ui); color: var(--ac-ink); font-weight: var(--ac-fw-semibold); overflow-wrap: anywhere; }
 .move-to-hint-line { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); }
 .move-to-empty, .move-to-more { margin: 0; padding: 6px 10px; color: var(--ac-muted); font-size: var(--ac-fs-small); }
 

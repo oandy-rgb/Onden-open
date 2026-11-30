@@ -17,7 +17,7 @@
   gap: 6px;
   margin: 0;
   font-size: var(--ac-fs-small);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
 }
 .note-relations-heading .ov-panel-count { margin-left: 0; }
@@ -40,7 +40,7 @@
   gap: 6px;
   margin: 6px 0 0;
   font-size: var(--ac-fs-caption);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
 }
 .note-relations-subheading .ov-panel-count { margin-left: 0; }

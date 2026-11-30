@@ -51,7 +51,7 @@
   gap: 5px;
   font-family: var(--onden-font-mono, monospace);
   font-size: var(--ac-fs-caption);
-  font-weight: 600;
+  font-weight: var(--ac-fw-semibold);
   padding: 4px 11px;
   border: 1px solid color-mix(in srgb, var(--ac-accent) 40%, transparent);
   border-radius: var(--ac-radius-full);
@@ -59,7 +59,7 @@
   color: var(--ac-accent);
 }
 .home-start-streak-unit {
-  font-weight: 400;
+  font-weight: var(--ac-fw-regular);
   text-transform: uppercase;
   letter-spacing: var(--onden-tracking-wide);
   font-size: var(--ac-fs-xs);
@@ -85,8 +85,8 @@
   padding: 2px 3px;
   border-radius: var(--ac-radius-full);
   filter: grayscale(0.7);
-  opacity: 0.55;
-  transition: filter 0.12s ease, opacity 0.12s ease, transform 0.08s ease;
+  opacity: var(--ac-opacity-disabled);
+  transition: filter var(--onden-motion-fast) var(--onden-motion-ease), opacity var(--onden-motion-fast) var(--onden-motion-ease), transform var(--onden-motion-fast) var(--onden-motion-ease);
 }
 .home-start-mood-btn:hover { filter: grayscale(0); opacity: 1; transform: scale(1.15); }
 .home-start-mood-btn.is-active {

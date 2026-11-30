@@ -16,7 +16,7 @@
   padding: 10px 16px 8px;
   border-bottom: 1px solid var(--ac-line);
 }
-.reading-hub-title { margin: 0; font-size: var(--ac-fs-lg); font-weight: 600; }
+.reading-hub-title { margin: 0; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); }
 .reading-hub-sections { display: flex; flex-wrap: wrap; gap: 4px; }
 .reading-hub-section {
   display: inline-flex;
@@ -33,7 +33,7 @@
   cursor: pointer;
 }
 .reading-hub-section:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
-.reading-hub-section.active { color: var(--ac-ink); font-weight: 500; background: var(--ac-overlay-selected); }
+.reading-hub-section.active { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); background: var(--ac-overlay-selected); }
 .reading-hub-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .reading-hub-body > .rss-reader { flex: 1; height: auto; min-height: 0; }
 

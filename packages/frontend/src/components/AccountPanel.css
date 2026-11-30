@@ -6,7 +6,7 @@
 .account-identity span { font-size: var(--ac-fs-small); line-height: 1.5; color: var(--ac-muted); }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .account-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; min-height: 44px; border-radius: var(--ac-radius-md); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-ui); cursor: pointer; }
-.account-actions button[aria-disabled="true"], .account-actions button:disabled { cursor: wait; opacity: .7; }
+.account-actions button[aria-disabled="true"], .account-actions button:disabled { cursor: wait; opacity: var(--ac-opacity-dim); }
 /* The phone's account sheet (the top-bar avatar): a bottom sheet with one
    column of 48px rows — sync status, Settings, Manage Users, Sign out. */
 .account-sync { margin: 14px 0 0; }

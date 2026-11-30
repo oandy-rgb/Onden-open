@@ -12,5 +12,5 @@
   padding: 6px 10px;
   text-align: left;
 }
-.obsidian-preview--md th { background: var(--ac-raised); font-weight: 600; }
+.obsidian-preview--md th { background: var(--ac-raised); font-weight: var(--ac-fw-semibold); }
 .obsidian-preview--md tr:nth-child(even) td { background: var(--ac-raised); }

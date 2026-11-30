@@ -15,6 +15,7 @@ import { runBackgroundWrite } from "./backgroundWrite";
 import { reservedTagIds } from "../systemNodes";
 import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
+import { drafts } from "./drafts";
 
 export function makeNodeMutations(ctx: DataCtx) {
   // online (and data) are read OFF ctx at call time, not destructured at
@@ -48,6 +49,11 @@ export function makeNodeMutations(ctx: DataCtx) {
     }
     // A task is not in the note list (only in `tasks`): its delete is the task writer's.
     const isTask = !nodeOf(ctx.data, id) && ctx.data.tasks.some((task) => task.id === id);
+    // The note's own edits go first: the delete takes it out of the store, and an edit still waiting for its autosave
+    // would then have no note to go to, so Undo would bring back the text as last saved. They enter the note's write
+    // order now and the delete right behind them, without waiting for their answers (drafts.sendEditsNow).
+    // A refused edit does not stop the delete: its text is in recovery.
+    if (!isTask) drafts.sendEditsNow(id);
     const result = await (isTask ? taskWriter.remove(id) : writer.remove(id)).catch(() => null);
     if (!result) return false;
     if (result.status === "queued") {

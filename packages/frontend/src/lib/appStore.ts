@@ -378,6 +378,11 @@ export function hasChildNote(id: string): boolean {
   return parentIdsOf(state.data.nodes).has(id);
 }
 
+/** Whether a newer version is out (set by lib/buildVersion; the 「有新版」 notice and the boot watchdog read it). */
+export function useNewVersionAvailable(): boolean {
+  return useAppSelector((s) => s.newVersionAvailable);
+}
+
 /** Whether the app can reach the server right now (the online write paths and 「需要連線」 states read this). */
 export function useOnline(): boolean {
   return useAppSelector((s) => s.online);

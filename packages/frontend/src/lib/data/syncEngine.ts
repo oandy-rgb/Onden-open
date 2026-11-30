@@ -38,7 +38,7 @@ import { reconcileMembership, type MembershipDigest, type MembershipPage, type M
 import { webCryptoSha256 } from "./membershipDigest";
 import { mergeAttributeRows, mergeBootstrapRelations } from "./bootRest";
 import { projectBootstrapForPaint, reconcilePersistedBootstrap } from "./bootPaint";
-import { isServerUnreachable } from "./writeErrors";
+import { isReadTimeout, isServerUnreachable } from "./writeErrors";
 import { currentProtocolBlock } from "../protocolGate";
 import { bindDeviceStatus } from "./deviceStatus";
 import { isBrowserOnline, prefersSavedData } from "../browserNetwork";
@@ -94,6 +94,11 @@ function pruneCanvasMirror({ queued }: { queued: readonly TargetedWrite[] | null
   if (!queued || !listedAt) return;
   void canvasWriter.pruneMirror(canvasList(getAppState().data.nodes), listedAt, queued).catch(() => null);
 }
+
+/** A bootstrap the boot waits on (the slim first paint, or the full one when nothing painted): it gets the read
+ *  deadline (readWithDeadline), and running out of it is the offline start, never an endless spinner. The background
+ *  full download after a slim paint has none: nothing waits on it. */
+const fetchBootstrapForBoot = (path: string) => readWithDeadline((signal) => fetchBootstrap(path, signal));
 
 /** GET a bootstrap in its lean shape (backend services/sync/bootstrap.ts: no
  *  attrs maps, no drawings; the compact encoding is decoded by
@@ -433,9 +438,9 @@ async function refreshOnReopen(big: boolean): Promise<void> {
 // try/catch (which decides the no-shell fallback) can react; the deferred
 // idle caller wraps it in its own catch (offline mid-idle is benign — the
 // slim shell and lazy hydrateNode keep working).
-export async function hydrateFullBootstrap(): Promise<string | undefined> {
+export async function hydrateFullBootstrap(fetchFull: (path: string) => Promise<Bootstrap> = fetchBootstrap): Promise<string | undefined> {
   const since = offlineEvents;
-  const next = await fetchBootstrap("/api/bootstrap");
+  const next = await fetchFull("/api/bootstrap");
   await landBootstrap(next);
   answeredOnline(since);
   return next.server_time;
@@ -1338,7 +1343,7 @@ async function runBoot(): Promise<{ endedOffline: boolean }> {
     const reopen = !!local && hasCursor;
     if (!reopen && (!local || localBig)) {
       try {
-        const slim = await fetchBootstrap("/api/bootstrap?bodies=none");
+        const slim = await fetchBootstrapForBoot("/api/bootstrap?bodies=none");
         await paintThenPersist(slim, () => { answeredOnline(since); setBootstrapped(true); });
         slimLanded = true;
         mirrorFilledThisSession = !local;
@@ -1350,7 +1355,9 @@ async function runBoot(): Promise<{ endedOffline: boolean }> {
         // cold start: the outer catch keeps the cache painted, stays
         // offline and lowers the gate. Treating it as a live slim session
         // flipped online and left "Checking your workspace…" up (GAP-20).
-        if (localBig) throw error;
+        // A slim read that ran out of time is not retried as the much larger full one: a slow but healthy
+        // connection would only wait another deadline for it. It is the same offline start.
+        if (localBig || isReadTimeout(error)) throw error;
         // No cache: fall through to the full fetch below.
       }
     }
@@ -1414,7 +1421,7 @@ async function runBoot(): Promise<{ endedOffline: boolean }> {
       // The offline drawing download follows, in the same idle slot.
       const reset = engineResets;
       if (slimLanded) onIdle(() => { if (reset === engineResets) void hydrateFullBootstrap().catch(() => null).then(() => downloadDrawingsForOffline()); });
-      else { bootServerTime = await hydrateFullBootstrap(); mirrorFilledThisSession = !local; }
+      else { bootServerTime = await hydrateFullBootstrap(fetchBootstrapForBoot); mirrorFilledThisSession = !local; }
       pruneCanvasMirror(mark, bootServerTime);
       // AWAIT: complete the cold-start full reconcile during boot (see above).
       releaseBootCursor();

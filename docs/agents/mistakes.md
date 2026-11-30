@@ -78,6 +78,7 @@
 | 交易裡用另一條連線寫同一張表 | 交易進行中，用另一條連線（`putBlob`、`queryOnSeparateConnection`）寫這個交易已經鎖住或刪掉的列：在真 Postgres 上自己等自己到逾時，在只有一條連線的 PGlite 上看不出來 |
 | 種子決定不了它挑什麼 | 隨機測試的產生器拿種子挑對象，卻從一個不是種子決定的順序裡挑（伺服器或 `randomUUID` 給的 id 排序、沒有 `ORDER BY` 的查詢、真的時鐘）；同一個種子兩次寫出不同的東西，紅的種子重播不出來，也釘不成固定案例 |
 | 儲存失敗被吞掉 | 一個儲存步驟（寫本機副本、清佇列、倒回游標、寫使用者的資料夾）失敗時，程式用空的 `catch` 繼續，好像什麼都沒發生；使用者以為存好了，或後面的步驟依賴的不變條件悄悄破掉 |
+| 後到的操作搶在同一個對象較早的修改前面 | 一個結束或取代某個對象的操作（刪除、換成別的內容）直接送出，那個對象還有一筆較早、還沒送出的修改（等自動存檔、排在後面）；修改之後找不到對象就沒送，或在操作之後才到 |
 
 ## 紀錄
 
@@ -1348,6 +1349,14 @@
 - **為什麼沒擋到**：#1938 為 220 加這個測試時只斷言時間，而且 5,000 則在本機只要一兩秒；平方要到更大的量或忙的機器才看得出來，看出來時又被說成 CI 慢。
 - **類別**：成本只看時間、不看做了多少事。
 - **機制**：〔第 1 層〕`versionCommitCost` 改成數列數（`test/helpers/statisticsOfEveryConnection.ts` 等齊計數），「線性」那則釘成 `it.fails`，修好時翻成 `it`；15 秒只在 bench 單獨量（`scripts/bench/run.ts` `backend.commit_5000_notes`）。延後檢查成本的修正另一批（動 migration 與匯入的交易）：尚未修。〔第 2 層〕新的成本測試一律數列數、不斷言時間：尚無機制，靠審查。
+
+### 2026-11-23　借用的共用函式在 main 上改了語意，PR 沒有在合併後重跑（開機看門狗 #1980）
+- **發生了什麼**：#1980 的 `reloadOnceForNewVersion()` 直接轉呼叫 `lazyWithReload` 裡 stale chunk 用的 `reloadForStaleChunk()`。main 之後把它改成「先探測失敗的檔案是不是真的從伺服器消失」才重新載入；沒有失敗檔案可探測時，看門狗的「新版本自動重新載入一次」就不會發生（測試環境裡變成一個被擋下的真網路請求）。分支上的測試全綠，在「main＋#1980」上 `bootWatchdog.test.tsx` 兩則紅。另外第一輪修正把 chunk 期限另寫成自己的計時器，沒有用 brief 指定的 `readWithDeadline`。
+- **證據**：PR #1980 審查留言 7110143306（必修 4 由排程任務轉述）；合併 main 後 `bootWatchdog.test.tsx` 2 則紅、修正後 5 則綠；`bootFlowWatchdog.test.tsx` 各核心改動拿掉後的紅綠輸出貼在 PR 留言。
+- **發現者**：審查。
+- **為什麼沒擋到**：分支只在自己的基底上測；轉呼叫的函式沒有寫明「借用者需要的是什麼」（守門＋存草稿，不要檔案探測），所以 main 改它的人看不到這個借用者。
+- **類別**：驗證範圍比改動的影響小（同 2026-11-22 那一條）。
+- **機制**：〔第 1 層〕新版重新載入與 stale chunk 現在共用 `reloadOnceIf(isDeploy)`，各自說明自己的證據；`bootFlowWatchdog.test.tsx` 走真的 `apiFetch` 與開機流程，探測被加回新版路徑就紅。〔第 2 層〕`scripts/guard-lane.sh` 的合併閘門自我測試已涵蓋「main 與 PR 改了同一檔卻沒衝突、合併結果沒測過」；這次正是那種情況（`lazyWithReload.ts` 兩邊都改、改在不同段），閘門在合併時會擋；但分支作者推之前沒有自動提醒先合 main 再測：尚無機制。
 ### 2026-11-23　重跑 migration 201 的測試偶爾紅：標籤有了版本之後，版本的位置與事件對照沒有跟著換 id（#2006）
 - **發生了什麼**：歷史第 8 批（#1982，migration 231）讓標籤也有版本之後，`derivedIdsHistory`「undoing history that was written before migration 201」在公開 CI 偶爾因 `note_version_positions` 的外鍵失敗。原因：201 的改寫從 `pg_constraint` 找出「指向筆記或空間的外鍵」並更新，`note_versions.note_id` 在其中；但 `note_version_positions`、`note_version_events` 是經 `note_versions` 的複合鍵指到 id，不在其中，也沒有延後檢查，於是版本列換了 id、位置還指著舊的。201 重跑會改寫**整個共用測試資料庫**裡每個工作區的候選列，所以只有在同一個分片裡，先前的測試檔恰好留下「id 不是推導值、又存過內容」的候選列時才紅，跟檔案順序有關。產品不受影響：正式升級時 201 一定在 220 之前跑，那時這兩張表還不存在；執行中也沒有任何路徑會改筆記或空間的 id。
 - **證據**：#2006；修前輸出（兩個測試檔各在建置時存一次舊 id 標籤的說明，未修的 201 必失敗）：`update or delete on table "note_versions" violates foreign key constraint "note_version_events_note_id_unit_version_key_fkey"`；修正後真 Postgres 上兩檔連跑 50 次、每次新種子。
@@ -1408,6 +1417,22 @@
 - **為什麼沒擋到**：掃描的守門測試只用自己寫的小檔案；真的建置結果只在部署當下才掃，而建置瀏覽器版需要的記憶體讓它常在部署時被跳過。
 - **類別**：守門的字串規則撞上第三方的原封檔案。
 - **機制**：〔第 1 層〕`scripts/browserReleaseScan.mjs` 的 `VENDORED`＋`isVendoredCopy`：發布路徑對應到套件原檔，和已安裝的原檔逐位元組相同才不掃，差一個位元組就照常掃；`browserRelease.guard.test.ts` 兩則（假原檔相同不報、改一個位元組全報、同內容換路徑照掃；真的 `public/pdf.worker.min.mjs` 與安裝的 pdfjs-dist 相同）。〔第 1 層〕每個 PR 的 CI（`ci.yml` 三宿主對照工作，必要工作之一）建好瀏覽器版後跑同一個掃描，真的建置結果不再只在部署時掃。
+- **還沒擋住的**：無。
+### 2026-11-24　剛刪掉一行就刪除筆記，再按「復原」，那一行又回來（分支 fix/deleted-line-reappears）
+- **發生了什麼**：編輯器的修改要等 1.5 秒才自動存檔。在這段時間內刪除那則筆記，刪除立刻把筆記從畫面的資料裡拿掉並送出 DELETE；之後那筆修改要送時找不到筆記，就沒有送出（連復原區也沒有）。按「復原」拿回的是上一次存檔的內容，使用者剛刪掉的行又出現。不是合併規則的問題：伺服器從沒收到那次修改，三方合併沒有參與。
+- **證據**：#1958 的留言串裡那串 `E2E_RANDOM_REPLAY`，origin/main 上 9 次紅 5 次，都是「刻意刪掉的 tk0k003z 又出現」；加上請求紀錄後看到第 10–19 步在 0.5 秒內做完，第 20 步只有 DELETE、整輪沒有任何帶著那次修改的 PATCH。修正前後的輸出在 PR 說明。
+- **發現者**：測試（隨機同步 e2e）。
+- **為什麼沒擋到**：刪除與復原的測試（`deleteUndo.spec.ts`、`deleteOpenNoteHistory.test.tsx`）都從存好的筆記開始；存檔的測試（`saveTiming`、`saveNeverLosesText`）只有切換筆記、重新整理、關頁，沒有「存檔等待中刪除」。
+- **類別**：後到的操作搶在同一個對象較早的修改前面。
+- **機制**：〔第 1 層〕刪除筆記的唯一入口 `nodeMutations.deleteNode` 先呼叫 `drafts.sendEditsNow(id)`：那則筆記還沒送出的修改在按下當下送進那則筆記的寫入順序，刪除緊接著排在它後面，不等回覆（見下一則：先等回覆的版本讓刪除晚了一個網路來回才排進佇列）。回歸：`test/deleteSendsUnsavedEdit.test.tsx`（PATCH 在 DELETE 前、帶著那次修改；別的筆記的修改不受影響），`e2e/fullstack/deleteUndo.spec.ts`「delete right after an edit, then Undo」（真瀏覽器、修正前 3/3 紅）。
+- **還沒擋住的**：（審查逐一查過：還原版本、拆段落／合併／抽卡片原本就先存，三處現在共用 `settleNoteSaves`；搬到別的空間不拿掉筆記，不丟字）① 刪除「上層」筆記時只等上層自己的修改，打開中的子筆記剛打的字會進復原區，按復原拿回的子筆記沒有那次修改；② 「複製筆記」用上次存好的內文，最後 1.5 秒內打的字不進副本。尚無機制，見 [issue #2116](https://github.com/oandy-rgb/Onden/issues/2116)（#2119 與它重複）。
+### 2026-11-30　刪除先等存檔回覆，晚了一個網路來回才排進佇列，中間斷線就沒刪到（issue #2155，分支 fix/deleted-line-reappears）
+- **發生了什麼**：上一則的第一版讓刪除先 `await` 那則筆記的存檔，等伺服器回覆後才把 DELETE 排進寫入佇列。改名後立刻刪除、接著斷線：刪除在這段時間裡還不在佇列裡，伺服器上筆記還在。
+- **證據**：公開 CI 的隨機同步 e2e（種子 1606509451 第 2 輪）「#3 在線上刪除、沒有復原，但伺服器上還在」；同一串重播在 main 上沒有 #3，在這個分支上有。單元測試「queues the delete the moment it is pressed…」修前紅（PATCH 還沒回覆時佇列裡只有 PATCH）。
+- **發現者**：測試（隨機同步 e2e，合併前的 train）。
+- **為什麼沒擋到**：上一則的單元測試讓 PATCH 立刻回覆，只看送出的順序，沒看「回覆之前刪除在不在佇列裡」；寫入的單一路線（`inWriteOrder`）本來就會排好順序，等回覆是多餘的，審查只確認了順序對。
+- **類別**：為了排順序而等待，把操作延後到使用者以為它已經發生之後。
+- **機制**：〔第 1 層〕`drafts.sendEditsNow` 是同步的：修改與刪除都在按下當下進入那則筆記的寫入順序。回歸：`test/deleteSendsUnsavedEdit.test.tsx`「queues the delete the moment it is pressed…」（PATCH 一直不回覆時，佇列已依序有 PATCH、DELETE）。
 - **還沒擋住的**：無。
 ### 2026-11-24　「沒改單位卻移動 updated_at」的缺口只列了五張表，筆記也有（issue #2020，分支 fix/merge-derived-updated-at-not-compared）
 - **發生了什麼**：#1994 在 README 記下這個缺口時寫「今天只有段落列會在日常碰到」，範圍是筆記以外的五張表。回答 #2020 時從程式推導清單，發現筆記也一樣：白板 PATCH 不帶標題（`services/canvasNodes.ts` `updateCanvas`）、搬卡片時碰白板筆記（`services/boardWrites.ts`）、改功能引用時碰標籤（`services/functionRefs.ts` `touchTag`）都只把筆記的 `updated_at` 移到 now()，沒有標記；收的那台留著舊值。筆記的時間有人看（白板清單的順序、「最近修改」、匯出），不能照甲宣告為衍生。

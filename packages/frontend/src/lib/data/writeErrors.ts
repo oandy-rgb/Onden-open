@@ -65,6 +65,12 @@ const GATEWAY_DOWN = new Set([502, 503, 504]);
 export function isServerUnreachable(error: unknown): boolean {
   if (error instanceof ApiError) return GATEWAY_DOWN.has(error.status) && !error.code;
   if (error instanceof TypeError) return true;
+  return isReadTimeout(error);
+}
+
+/** The read ran out of time (readWithDeadline, AbortSignal.timeout): no answer came, which may still be a slow but
+ *  working connection — unlike a refused connection. */
+export function isReadTimeout(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "TimeoutError";
 }
 

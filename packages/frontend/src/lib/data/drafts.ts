@@ -14,6 +14,8 @@ export const drafts = {
   get saveBody() { return actions.saveNoteBody; },
   /** Send the pending save now; resolves false if it could not be saved. */
   get flush() { return actions.flushPendingSave; },
+  /** Before deleting the note `nodeId`: its unsent edits enter the write order now, ahead of the delete (no waiting). */
+  get sendEditsNow() { return actions.sendNoteEditsNow; },
   /** Change the saved body of a note (open or not) through one edit function. */
   get editText() { return actions.editNoteText; },
   get beginRewrite() { return actions.beginBodyRewrite; },

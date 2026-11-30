@@ -11,7 +11,8 @@
 // disagree after a failure. Which subscriptions move is planMove.
 
 import { isUuid } from "@onden/markdown";
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { assertAuthority } from "../../spine/authority.js";
 import { requireActor } from "../../spine/mutate.js";
@@ -37,8 +38,7 @@ export class SourceSpaceError extends Error {
 export async function configuredSourceSpace(workspaceId: string): Promise<string | null> {
   const config = await findConfigNodeId(workspaceId);
   if (!config) return null;
-  const row = (await q<{ value: string }>(
-    `SELECT value FROM node_attributes WHERE node_id = $1 AND key = $2`, [config, SOURCE_SPACE_KEY])).rows[0];
+  const row = await db.selectFrom("node_attributes").select("value").where("node_id", "=", config).where("key", "=", SOURCE_SPACE_KEY).executeTakeFirst();
   const value = row?.value.trim() ?? "";
   return isUuid(value) ? value : null;
 }
@@ -67,22 +67,21 @@ type MovePlan = { move: string[]; skippedDuplicate: number };
  *  current owner. */
 async function planMove(owner: ActorCtx, workspaceId: string, toSpaceId: string): Promise<MovePlan> {
   const old = await configuredSourceSpace(workspaceId);
-  const params: unknown[] = [workspaceId, owner.id, toSpaceId, old];
+  const params: unknown[] = [];
   const scope = readableSpaceScopeSql(owner, "r", params);
-  const candidates = await q<{ id: string; url: string }>(
-    `SELECT r.id::text, r.url FROM rss_subscriptions r
-       JOIN spaces s ON s.id = r.space_id
-      WHERE r.workspace_id = $1 AND ${scope}
-        AND r.space_id IS DISTINCT FROM $3::uuid
-        AND ((r.space_id = $4::uuid AND r.created_by_actor_id::text = $2)
-             OR (s.kind = 'personal' AND s.owner_actor_id::text = $2))
-      ORDER BY r.created_at, r.id`, params);
+  const candidates = await db.selectFrom("rss_subscriptions as r").innerJoin("spaces as s", "s.id", "r.space_id")
+    .select([sql<string>`r.id::text`.as("id"), "r.url"])
+    .where("r.workspace_id", "=", workspaceId).where(numberedSql<boolean>(scope, params))
+    .where(sql<boolean>`r.space_id IS DISTINCT FROM ${toSpaceId}::uuid`)
+    .where(sql<boolean>`((r.space_id = ${old}::uuid AND r.created_by_actor_id::text = ${owner.id})
+             OR (s.kind = 'personal' AND s.owner_actor_id::text = ${owner.id}))`)
+    .orderBy("r.created_at").orderBy("r.id").execute();
   // Duplicate identity looks at every subscription in the target, whoever made it.
-  const taken = new Set((await q<{ url: string }>(
-    `SELECT url FROM rss_subscriptions WHERE workspace_id = $1 AND space_id = $2::uuid`, [workspaceId, toSpaceId]))
-    .rows.map((row) => feedUrlKey(row.url)).filter((key): key is string => key !== null));
+  const taken = new Set((await db.selectFrom("rss_subscriptions").select("url")
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`space_id = ${toSpaceId}::uuid`).execute())
+    .map((row) => feedUrlKey(row.url)).filter((key): key is string => key !== null));
   const plan: MovePlan = { move: [], skippedDuplicate: 0 };
-  for (const row of candidates.rows) {
+  for (const row of candidates) {
     const key = feedUrlKey(row.url);
     if (key !== null && taken.has(key)) { plan.skippedDuplicate++; continue; }
     if (key !== null) taken.add(key); // two movers of one feed: the first goes, the rest are duplicates
@@ -92,9 +91,9 @@ async function planMove(owner: ActorCtx, workspaceId: string, toSpaceId: string)
 }
 
 async function assertSharedSpace(workspaceId: string, spaceId: string): Promise<void> {
-  const r = await q(
-    `SELECT 1 FROM spaces WHERE id = $1 AND workspace_id = $2 AND kind = 'shared' AND deleted_at IS NULL`, [spaceId, workspaceId]);
-  if (!r.rows.length) throw new SourceSpaceError();
+  const found = await db.selectFrom("spaces").select(sql<number>`1`.as("one"))
+    .where("id", "=", spaceId).where("workspace_id", "=", workspaceId).where("kind", "=", "shared").where("deleted_at", "is", null).execute();
+  if (!found.length) throw new SourceSpaceError();
 }
 
 /** How many subscriptions changing the setting to `spaceId` would move, and

@@ -5,7 +5,9 @@
 // no history to restore). Writes run under the workspace event lock like the RSS
 // settings (spine/eventTransaction); the address is stored only as ciphertext.
 
-import { q, allowUnstampedWrite } from "../../db.js";
+import { sql } from "kysely";
+import { allowUnstampedWrite } from "../../db.js";
+import { db, numberedSql } from "../../dbKysely.js";
 import { mutatePersonal } from "../../spine/mutate.js";
 import { isTemporarySessionActor, personalDataOwnerId } from "../../spine/authority.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
@@ -20,7 +22,9 @@ export type CalendarRow = {
   last_fetched_at: string | null; last_error: string | null;
 };
 
-const COLS = `id::text, name, color, url_host AS host, enabled, last_fetched_at, last_error`;
+const calendarColumns = [sql<string>`id::text`.as("id"), "name", "color", "url_host as host", "enabled", "last_fetched_at", "last_error"] as const;
+// last_fetched_at is a Date from the driver; CalendarRow says string because the routes serialise it before anyone reads it.
+const toCalendar = (row: object): CalendarRow => row as CalendarRow;
 
 /** One person may keep this many calendars: each is a fetch every 15 minutes. */
 export const MAX_CALENDARS_PER_PERSON = 10;
@@ -41,13 +45,13 @@ function eventForReader(actor: ActorCtx, event: DayEvent): DayEvent {
 
 /** The calendars of the person the caller reads for (personalDataOwnerId: a session reads its person's). */
 export async function listCalendars(actor: ActorCtx): Promise<CalendarRow[]> {
-  const rows = (await q<CalendarRow>(`SELECT ${COLS} FROM external_calendars WHERE actor_id = $1 ORDER BY created_at, id`, [personalDataOwnerId(actor)])).rows;
+  const rows = (await db.selectFrom("external_calendars").select(calendarColumns).where("actor_id", "=", personalDataOwnerId(actor)).orderBy("created_at").orderBy("id").execute()).map(toCalendar);
   return rows.map((row) => forReader(actor, row));
 }
 
 export async function getCalendar(actor: ActorCtx, id: string): Promise<CalendarRow | null> {
-  const row = (await q<CalendarRow>(`SELECT ${COLS} FROM external_calendars WHERE actor_id = $1 AND id = $2`, [personalDataOwnerId(actor), id])).rows[0];
-  return row ? forReader(actor, row) : null;
+  const found = await db.selectFrom("external_calendars").select(calendarColumns).where("actor_id", "=", personalDataOwnerId(actor)).where("id", "=", id).executeTakeFirst();
+  return found ? forReader(actor, toCalendar(found)) : null;
 }
 
 export async function addCalendar(
@@ -55,17 +59,16 @@ export async function addCalendar(
   input: { id: string; name: string; color: string; href: string; host: string },
 ): Promise<CalendarRow | "limit"> {
   return mutatePersonal({ actor, workspaceId, apply: async ({ actor: current }) => {
-    const count = Number((await q<{ n: string }>(`SELECT count(*) AS n FROM external_calendars WHERE actor_id = $1`, [current.id])).rows[0]!.n);
+    const count = Number((await db.selectFrom("external_calendars").select(sql<string>`count(*)`.as("n")).where("actor_id", "=", current.id).executeTakeFirstOrThrow()).n);
     if (count >= MAX_CALENDARS_PER_PERSON) return "limit" as const;
-    const saved = (await q<CalendarRow>(
-      `INSERT INTO external_calendars (id, workspace_id, actor_id, name, color, url_ciphertext, url_host)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (id) DO UPDATE SET id = external_calendars.id WHERE external_calendars.actor_id = EXCLUDED.actor_id
-       RETURNING ${COLS}`,
-      [input.id, workspaceId, current.id, input.name, input.color, sealSecret("external-calendar", input.id, input.href), input.host])).rows[0];
+    const saved = await db.insertInto("external_calendars")
+      .values({ id: input.id, workspace_id: workspaceId, actor_id: current.id, name: input.name, color: input.color, url_ciphertext: sealSecret("external-calendar", input.id, input.href), url_host: input.host })
+      .onConflict((conflict) => conflict.column("id").doUpdateSet((eb) => ({ id: eb.ref("external_calendars.id") }))
+        .where((eb) => eb("external_calendars.actor_id", "=", eb.ref("excluded.actor_id"))))
+      .returning(calendarColumns).executeTakeFirst();
     // The id belongs to someone else's calendar: say nothing about it.
     if (!saved) throw new StatusError(404, "not_found");
-    return saved;
+    return toCalendar(saved);
   } });
 }
 
@@ -74,36 +77,37 @@ export async function changeCalendar(
   patch: { name?: string; color?: string; enabled?: boolean },
 ): Promise<CalendarRow | null> {
   return mutatePersonal({ actor, workspaceId, apply: async ({ actor: current }) => {
-    return (await q<CalendarRow>(
-      `UPDATE external_calendars SET name = COALESCE($3, name), color = COALESCE($4, color), enabled = COALESCE($5, enabled)
-        WHERE actor_id = $1 AND id = $2 RETURNING ${COLS}`,
-      [current.id, id, patch.name ?? null, patch.color ?? null, patch.enabled ?? null])).rows[0] ?? null;
+    const changed = await db.updateTable("external_calendars")
+      .set({ name: sql`COALESCE(${patch.name ?? null}, name)`, color: sql`COALESCE(${patch.color ?? null}, color)`, enabled: sql`COALESCE(${patch.enabled ?? null}, enabled)` })
+      .where("actor_id", "=", current.id).where("id", "=", id).returning(calendarColumns).executeTakeFirst();
+    return changed ? toCalendar(changed) : null;
   } });
 }
 
 export async function removeCalendar(workspaceId: string, actor: ActorCtx, id: string): Promise<boolean> {
   return mutatePersonal({ actor, workspaceId, apply: async ({ actor: current }) => {
-    return ((await q(`DELETE FROM external_calendars WHERE actor_id = $1 AND id = $2`, [current.id, id])).rowCount ?? 0) > 0;
+    const removed = await db.deleteFrom("external_calendars").where("actor_id", "=", current.id).where("id", "=", id).executeTakeFirst();
+    return Number(removed.numDeletedRows) > 0;
   } });
 }
 
 /** The saved address, for the fetch only. Never put its result in a response, a log or an event. */
 export async function loadCalendarUrl(id: string): Promise<string | null> {
-  const row = (await q<{ url_ciphertext: Buffer }>(`SELECT url_ciphertext FROM external_calendars WHERE id = $1`, [id])).rows[0];
+  const row = await db.selectFrom("external_calendars").select("url_ciphertext").where("id", "=", id).executeTakeFirst();
   return row ? openSecret("external-calendar", id, row.url_ciphertext) : null;
 }
 
 /** Calendars the 15-minute pass should fetch: switched on, not tried in the last `minAgeMs`. */
 export async function dueCalendars(minAgeMs: number): Promise<Array<{ id: string; workspace_id: string }>> {
-  return (await q<{ id: string; workspace_id: string }>(
-    `SELECT id::text, workspace_id::text FROM external_calendars
-      WHERE enabled AND (last_attempt_at IS NULL OR last_attempt_at <= now() - make_interval(secs => $1))
-      ORDER BY last_attempt_at NULLS FIRST LIMIT 200`, [minAgeMs / 1000])).rows;
+  return db.selectFrom("external_calendars").select([sql<string>`id::text`.as("id"), sql<string>`workspace_id::text`.as("workspace_id")])
+    .where("enabled", "=", true)
+    .where(sql<boolean>`(last_attempt_at IS NULL OR last_attempt_at <= now() - make_interval(secs => ${minAgeMs / 1000}))`)
+    .orderBy("last_attempt_at", (order) => order.nullsFirst()).limit(200).execute();
 }
 
 /** The calendar's owner and when it was last tried, for the manual-refresh cooldown. */
 export async function lastAttemptAt(actorId: string, id: string): Promise<Date | null | undefined> {
-  const row = (await q<{ t: Date | null }>(`SELECT last_attempt_at AS t FROM external_calendars WHERE actor_id = $1 AND id = $2`, [actorId, id])).rows[0];
+  const row = await db.selectFrom("external_calendars").select("last_attempt_at as t").where("actor_id", "=", actorId).where("id", "=", id).executeTakeFirst();
   return row ? row.t : undefined;
 }
 
@@ -117,24 +121,20 @@ const FETCH_STATE_REASON = "calendar fetch state belongs to the node that fetche
 export async function saveFetchResult(workspaceId: string, id: string, outcome: FetchOutcome): Promise<void> {
   await withEventTransaction(workspaceId, async () => {
     if (!outcome.ok) {
-      await allowUnstampedWrite(FETCH_STATE_REASON, () => q(`UPDATE external_calendars SET last_attempt_at = now(), last_error = $2 WHERE id = $1`, [id, outcome.reason]));
+      await allowUnstampedWrite(FETCH_STATE_REASON, () => db.updateTable("external_calendars").set({ last_attempt_at: sql`now()`, last_error: outcome.reason }).where("id", "=", id).execute());
       return;
     }
-    const alive = await allowUnstampedWrite(FETCH_STATE_REASON, () => q(`UPDATE external_calendars SET last_attempt_at = now(), last_fetched_at = now(), last_error = NULL WHERE id = $1 RETURNING id`, [id]));
-    if (!alive.rows.length) return; // deleted while the fetch ran
-    await q(`DELETE FROM external_calendar_events WHERE calendar_id = $1`, [id]);
+    const alive = await allowUnstampedWrite(FETCH_STATE_REASON, () => db.updateTable("external_calendars")
+      .set({ last_attempt_at: sql`now()`, last_fetched_at: sql`now()`, last_error: null }).where("id", "=", id).returning("id").execute());
+    if (!alive.length) return; // deleted while the fetch ran
+    await db.deleteFrom("external_calendar_events").where("calendar_id", "=", id).execute();
     const rows = outcome.instances;
     for (let i = 0; i < rows.length; i += 200) {
-      const chunk = rows.slice(i, i + 200);
-      const params: unknown[] = [id];
-      const values = chunk.map((e) => {
-        params.push(e.key, e.title, e.location, e.description, e.allDay, e.startsAt, e.endsAt, e.startDate, e.endDate);
-        const b = params.length - 8;
-        return `($1, $${b}, $${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}::timestamptz, $${b + 6}::timestamptz, $${b + 7}::date, $${b + 8}::date)`;
-      });
-      await q(
-        `INSERT INTO external_calendar_events (calendar_id, instance_key, title, location, description, all_day, starts_at, ends_at, start_date, end_date)
-         VALUES ${values.join(", ")} ON CONFLICT DO NOTHING`, params);
+      await db.insertInto("external_calendar_events").values(rows.slice(i, i + 200).map((e) => ({
+        calendar_id: id, instance_key: e.key, title: e.title, location: e.location, description: e.description, all_day: e.allDay,
+        starts_at: sql<Date>`${e.startsAt}::timestamptz`, ends_at: sql<Date>`${e.endsAt}::timestamptz`,
+        start_date: sql<Date | null>`${e.startDate}::date`, end_date: sql<Date | null>`${e.endDate}::date`,
+      }))).onConflict((conflict) => conflict.doNothing()).execute();
     }
   });
 }
@@ -149,17 +149,17 @@ export type DayEvent = {
 
 /** The caller's events that touch the workspace days from..to (inclusive), from calendars that are switched on (a session reads its person's). */
 export async function eventsBetween(actor: ActorCtx, from: string, to: string): Promise<DayEvent[]> {
-  const rows = (await q<{
-    calendar_id: string; instance_key: string; name: string; color: string; title: string; location: string; description: string;
-    all_day: boolean; starts_at: Date; ends_at: Date; start_date: string | null; end_date: string | null;
-  }>(
-    `SELECT e.calendar_id::text, e.instance_key, c.name, c.color, e.title, e.location, e.description, e.all_day, e.starts_at, e.ends_at,
-            to_char(e.start_date, 'YYYY-MM-DD') AS start_date, to_char(e.end_date, 'YYYY-MM-DD') AS end_date
-       FROM external_calendar_events e JOIN external_calendars c ON c.id = e.calendar_id
-      WHERE c.actor_id = $1 AND c.enabled
-        AND (CASE WHEN e.all_day THEN e.start_date <= $3::date AND e.end_date > $2::date
-                  ELSE e.starts_at < ${sqlDayStart("$3::date + 1")} AND e.ends_at >= ${sqlDayStart("$2::date")} END)
-      ORDER BY e.starts_at, e.instance_key`, [personalDataOwnerId(actor), from, to])).rows;
+  // The overlap test is written over its own two values: $1 is `from`, $2 is `to`.
+  const overlaps = numberedSql<boolean>(
+    `(CASE WHEN e.all_day THEN e.start_date <= $2::date AND e.end_date > $1::date
+           ELSE e.starts_at < ${sqlDayStart("$2::date + 1")} AND e.ends_at >= ${sqlDayStart("$1::date")} END)`, [from, to]);
+  const rows = await db.selectFrom("external_calendar_events as e").innerJoin("external_calendars as c", "c.id", "e.calendar_id")
+    .select([
+      sql<string>`e.calendar_id::text`.as("calendar_id"), "e.instance_key", "c.name", "c.color", "e.title", "e.location", "e.description", "e.all_day", "e.starts_at", "e.ends_at",
+      sql<string | null>`to_char(e.start_date, 'YYYY-MM-DD')`.as("start_date"), sql<string | null>`to_char(e.end_date, 'YYYY-MM-DD')`.as("end_date"),
+    ])
+    .where("c.actor_id", "=", personalDataOwnerId(actor)).where("c.enabled", "=", true).where(overlaps)
+    .orderBy("e.starts_at").orderBy("e.instance_key").execute();
   const clock = dayClock();
   return rows.map((r): DayEvent => {
     const startDay = r.all_day ? r.start_date! : localDayId(r.starts_at, clock);

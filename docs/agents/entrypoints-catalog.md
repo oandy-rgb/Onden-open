@@ -2020,12 +2020,12 @@ await withLeaderLock({ key: 4_242_044_044 }, async () => { /* 同時只有一個
 
 ### 要查詢資料庫（讀或寫資料表的資料列）
 
-- 入口：`backend/src/dbKysely.ts`（`db`）；`backend/src/db.ts`（`q`、`withTransaction`）；`backend/src/dbPglite.ts`（`PglitePool`）　項目 `be-typed-query`
+- 入口：`backend/src/dbKysely.ts`（`db`、`numberedSql`）；`backend/src/db.ts`（`q`、`withTransaction`）；`backend/src/dbPglite.ts`（`PglitePool`）　項目 `be-typed-query`
 - 寫法：`import { db } from "./dbKysely.js";
 const row = await db.selectFrom("workspaces").select(["time_zone", "day_start_hour"]).where("slug", "=", "default").executeTakeFirst();`
 - 取代：手寫 q() / client.query 的 SQL 字串與手寫的結果型別泛型
 - 守門：`be-raw-sql`
-- 為什麼：欄位名稱與型別由遷移產生（npm run db:types），欄位改名或改型別時編譯器會直接指出哪裡要改；db 走 q()，所以交易、PGlite 與其他檢查都跟 q() 一樣。手寫 SQL 的檔案逐檔只減不增（新檔案不准有）；權限判斷用的 SQL（readPolicy）先不搬。
+- 為什麼：欄位名稱與型別由遷移產生（npm run db:types），欄位改名或改型別時編譯器會直接指出哪裡要改；db 走 q()，所以交易、PGlite 與其他檢查都跟 q() 一樣。手寫 SQL 的檔案逐檔只減不增（新檔案不准有）；權限判斷用的 SQL（readPolicy）先不搬，但它產生的 `$n` 文字片段（readableScopeSql、readableSpaceScopeSql、seenSql）用 numberedSql(文字, params) 放進 db 查詢的 where。
 
 ### 要比對筆記文字、排序並取摘要關鍵字（搜尋）
 

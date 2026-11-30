@@ -24,8 +24,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, relative, sep } from "node:path";
 import { READ_GATE } from "../../eslint-rules/require-read-gate.js";
+import { kyselyCalls, WATCHED_READ_TABLES } from "../../eslint-rules/kyselyCalls.js";
+import { READERS_NOT_YET_CLASSIFIED, READ_SITES_NOT_YET_REVIEWED, REVIEWED_UNSCOPED_READS } from "./helpers/kyselySites.js";
 
-const { GATED, INTERNAL, DEFERRED, TYPED_GATED, readsNodes, EVENT_READS, readsEvents, usesGate } = READ_GATE;
+const { GATED, INTERNAL, DEFERRED, readsNodes, EVENT_READS, readsEvents, usesGate } = READ_GATE;
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -53,6 +55,11 @@ describe("read guard — files that read content_nodes are classified", () => {
   for (const { rel, src } of readers) {
     it(`${rel}: is classified (gated / internal / deferred)`, () => {
       const buckets = (GATED[rel] ? 1 : 0) + (INTERNAL[rel] ? 1 : 0) + (DEFERRED[rel] ? 1 : 0);
+      // A file that reads only through the typed builder and nobody has reviewed yet: listed (helpers/kyselySites.ts), classified when its be-raw-sql batch comes.
+      if (READERS_NOT_YET_CLASSIFIED.includes(rel)) {
+        expect(buckets, `${rel} is classified now: drop it from READERS_NOT_YET_CLASSIFIED (helpers/kyselySites.ts)`).toBe(0);
+        return;
+      }
       expect(
         buckets,
         `${rel} reads content_nodes (FROM/JOIN) but is in no bucket — GATE it (canReadNode / ` +
@@ -78,6 +85,65 @@ describe("read guard — files that read content_nodes are classified", () => {
   });
 });
 
+// ── Typed reads are judged one statement at a time ─────────────────────────────────────────────────────────────────────────────
+// A file's bucket says what the file as a whole does. It cannot say that the statement someone adds tomorrow is scoped, so each typed read of a
+// watched table (kyselyCalls.js: `db.selectFrom("content_nodes")`, a join, `from`) must either carry a read scope in its own statement (it calls
+// readableScopeSql / readableSpaceScopeSql / spaceScopeSql … , or passes numberedSql(…) text while its function builds one) or be listed with a
+// reason and an exact count (helpers/kyselySites.ts). One more unscoped read in a listed function fails here too.
+const unscopedReadsByFunction = (rel: string, source: string): Record<string, number> => {
+  const found: Record<string, number> = {};
+  for (const c of kyselyCalls(source, rel)) {
+    if (c.kind === "read" && WATCHED_READ_TABLES.has(c.table) && !c.scoped) found[`${rel}#${c.fn}`] = (found[`${rel}#${c.fn}`] ?? 0) + 1;
+  }
+  return found;
+};
+/** The functions of `rel` whose count of unscoped typed reads is not what was reviewed (or baselined). */
+const unreviewedReads = (rel: string, source: string): string[] => {
+  const reviewed = (key: string) => REVIEWED_UNSCOPED_READS[key]?.count ?? READ_SITES_NOT_YET_REVIEWED[key] ?? 0;
+  const found = unscopedReadsByFunction(rel, source);
+  const keys = new Set([...Object.keys(found), ...[...Object.keys(REVIEWED_UNSCOPED_READS), ...Object.keys(READ_SITES_NOT_YET_REVIEWED)].filter((k) => k.startsWith(`${rel}#`))]);
+  return [...keys].filter((key) => (found[key] ?? 0) !== reviewed(key)).sort();
+};
+
+describe("read guard — typed reads of content_nodes / rss_staging / rss_subscriptions are scoped or reviewed", () => {
+  const files = allSrcFiles(srcDir)
+    .map((full) => ({ rel: relative(srcDir, full).split(sep).join("/"), src: readFileSync(full, "utf8") }))
+    .filter(({ rel }) => !rel.startsWith("test/"));
+
+  it("every typed read of a watched table is scoped in its statement, or listed with its exact count", () => {
+    const wrong = files.flatMap(({ rel, src }) => unreviewedReads(rel, src));
+    expect(wrong, "scope the read (readableScopeSql / readableSpaceScopeSql …) or add the function with a reason to REVIEWED_UNSCOPED_READS (helpers/kyselySites.ts); a baselined function that now reads less: lower its count").toEqual([]);
+  });
+
+  it("a function is reviewed or baselined, not both, and the reviewed ones carry a reason", () => {
+    const both = Object.keys(REVIEWED_UNSCOPED_READS).filter((key) => key in READ_SITES_NOT_YET_REVIEWED);
+    expect(both).toEqual([]);
+    for (const [key, { why }] of Object.entries(REVIEWED_UNSCOPED_READS)) expect(why.length, key).toBeGreaterThan(20);
+  });
+
+  it("an unscoped typed read added to modules/rss/save.ts turns the check red; the file as it is does not", () => {
+    const save = files.find((f) => f.rel === "modules/rss/save.ts")!;
+    expect(unreviewedReads(save.rel, save.src)).toEqual([]);
+    const leak = `${save.src}\nexport async function leakEveryNote() { return db.selectFrom("content_nodes").selectAll().execute(); }\n`;
+    expect(unreviewedReads(save.rel, leak)).toEqual(["modules/rss/save.ts#leakEveryNote"]);
+    // The same read inside a function that is already reviewed raises its count.
+    const inside = save.src.replace("const nodeId = requestedNodeId ?? randomUUID();", 'const nodeId = requestedNodeId ?? randomUUID();\n  await db.selectFrom("rss_staging").selectAll().execute();');
+    expect(inside).not.toBe(save.src);
+    expect(unreviewedReads(save.rel, inside)).toEqual(["modules/rss/save.ts#saveItem"]);
+    // A statement that carries a scope is not flagged.
+    const scoped = `${save.src}\nexport async function mine(actor: ActorCtx | null) { const params: unknown[] = []; const scope = readableScopeSql(actor, "n", params); return db.selectFrom("content_nodes as n").selectAll().where(numberedSql(scope, params)).execute(); }\n`;
+    expect(unreviewedReads(save.rel, scoped)).toEqual([]);
+  });
+
+  it("the typed-builder reader of the other watched tables is seen too: a join and an UPDATE … FROM count as reads", () => {
+    const sample = `
+      export async function a() { return db.selectFrom("rss_subscriptions as r").innerJoin("content_nodes as n", "n.id", "r.id").selectAll().execute(); }
+      export async function b() { return db.updateTable("x").from("rss_staging as s").set({}).execute(); }
+      export async function c() { return db.selectFrom("spaces").selectAll().execute(); }`;
+    expect(unscopedReadsByFunction("x.ts", sample)).toEqual({ "x.ts#a": 2, "x.ts#b": 1 });
+  });
+});
+
 describe("read guard — files that read domain_events are classified", () => {
   const readers = allSrcFiles(srcDir)
     .map((full) => ({ rel: relative(srcDir, full).split(sep).join("/"), src: readFileSync(full, "utf8") }))
@@ -98,10 +164,10 @@ describe("read guard — files that read domain_events are classified", () => {
     }
   });
 
-  it("the typed-builder readers (TYPED_GATED) exist and still reference their read-policy primitive", () => {
-    for (const [rel, primitive] of Object.entries(TYPED_GATED)) {
-      const src = readFileSync(join(srcDir, rel), "utf8");
-      expect(usesGate(src, primitive), `${rel} is in TYPED_GATED but doesn't use ${primitive}`).toBe(true);
+  it("the files not classified yet still read these tables and are in no bucket (drop a stale line)", () => {
+    const live = new Set(allSrcFiles(srcDir).filter((full) => readsNodes(readFileSync(full, "utf8"))).map((full) => relative(srcDir, full).split(sep).join("/")));
+    for (const rel of READERS_NOT_YET_CLASSIFIED) {
+      expect(live.has(rel), `${rel} no longer reads these tables: drop it from READERS_NOT_YET_CLASSIFIED`).toBe(true);
     }
   });
 });

@@ -4351,7 +4351,8 @@
         {
           "file": "packages/backend/src/dbKysely.ts",
           "exports": [
-            "db"
+            "db",
+            "numberedSql"
           ]
         },
         {
@@ -4373,7 +4374,7 @@
       "rules": [
         "be-raw-sql"
       ],
-      "why": "欄位名稱與型別由遷移產生（npm run db:types），欄位改名或改型別時編譯器會直接指出哪裡要改；db 走 q()，所以交易、PGlite 與其他檢查都跟 q() 一樣。手寫 SQL 的檔案逐檔只減不增（新檔案不准有）；權限判斷用的 SQL（readPolicy）先不搬。"
+      "why": "欄位名稱與型別由遷移產生（npm run db:types），欄位改名或改型別時編譯器會直接指出哪裡要改；db 走 q()，所以交易、PGlite 與其他檢查都跟 q() 一樣。手寫 SQL 的檔案逐檔只減不增（新檔案不准有）；權限判斷用的 SQL（readPolicy）先不搬，但它產生的 `$n` 文字片段（readableScopeSql、readableSpaceScopeSql、seenSql）用 numberedSql(文字, params) 放進 db 查詢的 where。"
     },
     {
       "id": "be-text-search",

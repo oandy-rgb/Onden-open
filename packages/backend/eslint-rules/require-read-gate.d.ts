@@ -5,9 +5,10 @@ export declare const READ_GATE: {
   GATED: Record<string, RegExp>;
   INTERNAL: Record<string, string>;
   DEFERRED: Record<string, string>;
-  /** Typed-builder (Kysely) readers that serve notes: the read-policy primitive each must reference. */
-  TYPED_GATED: Record<string, RegExp>;
+  /** The file reads content_nodes / rss_staging / rss_subscriptions: FROM/JOIN text, or the typed builder's calls over those tables. */
   readsNodes: (src: string) => boolean;
+  /** The FROM/JOIN text only. */
+  readsNodesText: (src: string) => boolean;
   /** domain_events readers: RegExp = primitive the file must reference; string = why it is not served. */
   EVENT_READS: Record<string, RegExp | string>;
   readsEvents: (src: string) => boolean;

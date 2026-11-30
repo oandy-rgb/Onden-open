@@ -1,10 +1,12 @@
 // Finds the SQL writes in a source file and where they sit: which function holds
 // them, whether they run through pool.query (outside any transaction) and
 // whether they sit lexically inside a spine call (mutate(), mutatePersonal(), withEventTransaction(),
-// createNote(), runCascade()). test/spineGate.test.ts judges them. Working on the
+// createNote(), runCascade()). test/spineGate.test.ts judges them. A write is SQL text (INSERT INTO …) or a call of the typed builder
+// (db.insertInto("t"), .updateTable("t"), .deleteFrom("t"): eslint-rules/kyselyCalls.js), which has no SQL text to find. Working on the
 // syntax tree makes the unit the function, not the file, and ignores comments.
 import ts from "typescript";
 import { sqlWriteIn } from "../../../eslint-rules/no-route-writes.js";
+import { kyselyCalls, SPINE_CALLS } from "../../../eslint-rules/kyselyCalls.js";
 
 export type SqlWrite = {
   /** The function that holds the statement; "<module>" outside every function. */
@@ -15,8 +17,6 @@ export type SqlWrite = {
   /** The statement is lexically inside a call to the spine. */
   inSpineCall: boolean;
 };
-
-const SPINE_CALLS = new Set(["mutate", "mutatePersonal", "withEventTransaction", "createNote", "runCascade"]);
 
 function statementText(node: ts.Node): string | null {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
@@ -55,5 +55,8 @@ export function sqlWritesIn(file: string, source: string): SqlWrite[] {
     ts.forEachChild(node, (child) => visit(child, [...ancestors, node]));
   };
   visit(tree, []);
+  for (const c of kyselyCalls(source, file)) {
+    if (c.kind === "write") out.push({ fn: c.fn, line: c.line, viaPool: false, inSpineCall: c.inSpineCall });
+  }
   return out;
 }

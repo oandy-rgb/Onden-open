@@ -8,7 +8,8 @@
 // note back when saved again (one note per article, never two).
 
 import { randomUUID } from "node:crypto";
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { attachTagInTx } from "../../services/tagMembershipWrites.js";
 import { createNote, NoteCreateError } from "../../services/noteCreate.js";
@@ -73,20 +74,15 @@ export async function saveItem(
     const outcome = await mutatePersonal({ actor, workspaceId, apply: async ({ actor }) => { // the actor re-read under the lock
       // Under the event lock: a concurrent save of this article has committed
       // or waits, so two saves make one note.
-      const current = (await q<{ saved_node_id: string | null }>(
-        `SELECT ${LIVE_SAVED_SQL} AS saved_node_id FROM rss_staging WHERE id = $1 AND workspace_id = $2 FOR UPDATE`,
-        [id, workspaceId],
-      )).rows[0];
+      const current = await db.selectFrom("rss_staging").select(sql<string | null>`${sql.raw(LIVE_SAVED_SQL)}`.as("saved_node_id"))
+        .where("id", "=", id).where("workspace_id", "=", workspaceId).forUpdate().executeTakeFirst();
       // Someone else's private save is not this reader's: they get a note of their own.
       if (current?.saved_node_id && (await readableAmong(actor, workspaceId, [current.saved_node_id])).has(current.saved_node_id)) return { already: current.saved_node_id };
       // One note per article: when the article's saved note is in the trash, saving again
       // brings that note back (the undo path, same id and body) instead of making a second one.
       // A note this reader cannot read is not theirs to restore: they get a note of their own.
-      const trashed = (await q<{ saved_node_id: string | null }>(
-        `SELECT s.saved_node_id FROM rss_staging s JOIN content_nodes n ON n.id = s.saved_node_id
-          WHERE s.id = $1 AND s.workspace_id = $2 AND n.deleted_at IS NOT NULL`,
-        [id, workspaceId],
-      )).rows[0]?.saved_node_id;
+      const trashed = (await db.selectFrom("rss_staging as s").innerJoin("content_nodes as n", "n.id", "s.saved_node_id").select("s.saved_node_id")
+        .where("s.id", "=", id).where("s.workspace_id", "=", workspaceId).where("n.deleted_at", "is not", null).executeTakeFirst())?.saved_node_id;
       if (trashed && await canReadRetainedNode(actor, trashed)) {
         await undeleteNode(actor, workspaceId, trashed, { uiContext: "rss.save" });
         await markSeen([id], actor.id, true);
@@ -95,13 +91,12 @@ export async function saveItem(
       // Offline-drain replay: the note may exist from an attempt that died
       // between the create and the response. Re-link only the note that IS this
       // article's save (same guid and source); any other note's id is refused.
-      const existing = (await q<{ ws: string; trashed: boolean; guid: string | null; src: string | null }>(
-        `SELECT n.workspace_id::text AS ws, n.deleted_at IS NOT NULL AS trashed,
-                (SELECT value FROM node_attributes WHERE node_id = n.id AND key = $2) AS guid,
-                (SELECT value FROM node_attributes WHERE node_id = n.id AND key = $3) AS src
-           FROM content_nodes n WHERE n.id = $1`,
-        [nodeId, K.guid, K.source],
-      )).rows[0];
+      const existing = await db.selectFrom("content_nodes as n").select((eb) => [
+        sql<string>`n.workspace_id::text`.as("ws"),
+        sql<boolean>`n.deleted_at IS NOT NULL`.as("trashed"),
+        eb.selectFrom("node_attributes").select("value").whereRef("node_id", "=", "n.id").where("key", "=", K.guid).as("guid"),
+        eb.selectFrom("node_attributes").select("value").whereRef("node_id", "=", "n.id").where("key", "=", K.source).as("src"),
+      ]).where("n.id", "=", nodeId).executeTakeFirst();
       if (existing) {
         // A live note that is this article's save: re-link. Anything else
         // (another note, another workspace, or this save already in the

@@ -236,3 +236,13 @@ describe("the reload gate against random save outcomes", () => {
     }), cfg);
   }, LONG);
 });
+
+describe("what the nightly run found (expected to fail until fixed)", () => {
+  // FINDING (nightly, PROPS_SEED=20261023 PROPS_RUNS=2000, shrunk): a save that was accepted, the last one still in flight, a local copy
+  // that works but cannot flush: the gate says "local-queue" (2 waiting) although the latest text is durable and the scenario had nothing waiting.
+  it.fails("FINDING reload-gate-local-queue-with-durable-text: the gate blocks on a queue the scenario never filled", async () => {
+    const r = await runScenario({ waves: ["network", "accepted"], lastInFlight: true, copy: "ok", flushFails: true, waiting: 0, addQueueFails: false, storeRejectedFails: false, browserStorageFails: false, removed: [] } as Scenario, "reload");
+    expect(r.durable).toBe(true);
+    expect(r.gate?.kind).toBe("safe");
+  }, LONG);
+});

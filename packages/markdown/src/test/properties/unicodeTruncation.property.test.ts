@@ -173,3 +173,12 @@ describe("regressions found by the properties", () => {
     expect(hasLoneSurrogate(sn.text)).toBe(false);
   });
 });
+
+describe("snippetAround findings", () => {
+  // 夜間 2026-11-28，PROPS_SEED=20261128 PROPS_RUNS=5000：搜尋詞以組合字元（U+20E3）開頭時，
+  // 命中範圍從前一個字元（代理對）的中間開始，標示會切出孤立代理字元。修好時這個案例會轉紅。
+  it.fails("FINDING highlight range may start inside a surrogate pair when the term begins with a combining mark", () => {
+    const sn = snippetAround("𝒜⃣Ａ「", ["⃣Ａ「"], { before: 1, after: 1 })!;
+    for (const [s, e] of sn.ranges) expect(hasLoneSurrogate(sn.text.slice(s, e))).toBe(false);
+  });
+});

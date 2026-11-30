@@ -646,6 +646,12 @@ describe("what the property found (expected to fail until fixed)", () => {
     expect(await runCommands(true, [OpenSearchResult(0), FollowLink(1), FollowLink(0), Back(), DeleteOpen(), Forward(), OnScreenBack()], true)).toEqual([]);
   });
 
+  // FINDING (nightly, PROPS_SEED=20261023 PROPS_RUNS=2000, shrunk): after a note's 「內容」 tab is removed and added back,
+  // Back from the next opened note does not land on the page the model's stack names (the note opened first, not the list entry).
+  it.fails("FINDING removed-then-readded-content-tab: Back after removing and re-adding 「內容」 shows another page than the stack names", async () => {
+    expect(await runCommands(false, [OpenSearchResult(3), RemoveContentTab(3), AddContentTabBack(3), OpenSearchResult(0), Back(), OpenNote(0)], true)).toEqual([]);
+  });
+
   // A link to the note that is already open is nothing: no entry for a page that shows the same address.
   it("self-link-pushes: following a link to the note already open adds no entry", async () => {
     expect(await runCommands(false, [OpenNote(0), FollowLink(0), Back()], true)).toEqual([]);

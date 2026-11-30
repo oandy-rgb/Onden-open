@@ -24,6 +24,9 @@ export function createAiAnsweringController({ store, answerer, ownBaseUrl, toolC
   /** @type {import("../../../ai-answerer/src/adapters/index.mjs").Adapter | null} */
   let activeAdapter = null;
   const detectTool = () => answerer.detectAdapter({ command: toolCommand });
+  /** 網頁認得的原因。工具裝了、登入了，卻沒通過安全自我檢查（not_verified）時，網頁還沒有它自己的說法，先說「現在不能用」。
+   *  @param {{ reason: string }} result */
+  const refusalOf = (result) => (result.reason === "not_verified" ? "unavailable" : result.reason);
   const resolveAdapter = async () => {
     if (activeAdapter) return activeAdapter;
     const found = await detectTool();
@@ -75,7 +78,7 @@ export function createAiAnsweringController({ store, answerer, ownBaseUrl, toolC
   async function enableNow(key, { code, actorId, codeId, address }) {
     if (!store.available()) return { ok: false, reason: "no_secure_storage" };
     const tool = await detectTool();
-    if (!tool.ok) return { ok: false, reason: tool.reason };
+    if (!tool.ok) return { ok: false, reason: refusalOf(tool) };
     activeAdapter = tool.adapter;
     let baseUrl;
     if (key === "own") {
@@ -116,7 +119,7 @@ export function createAiAnsweringController({ store, answerer, ownBaseUrl, toolC
     async detect() {
       const result = await detectTool();
       if (result.ok) { activeAdapter = result.adapter; return { ok: true }; }
-      return { ok: false, reason: result.reason };
+      return { ok: false, reason: refusalOf(result) };
     },
 
     /** 打開一個對象：先確認工具與安全儲存，存下碼，開始回答。回 { ok: true } 或 { ok: false, reason }。同時只做一件。 @param {TargetKey} key @param {{ code: string, actorId?: string, codeId?: string, address?: string }} input */

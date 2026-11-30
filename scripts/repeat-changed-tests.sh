@@ -11,6 +11,12 @@
 # runs them), and anything outside packages/{backend,frontend,markdown,site,contract}. packages/frontend/test-astro
 # files run with their own config (vitest.astro.config.ts). vitest filters by substring, so `a.test.ts` also runs a
 # sibling `a.test.tsx`; the script says so when that happens.
+# Every run gets its own random shuffle seed (--sequence.seed), printed before the run and again when it fails, so a red
+# order can be replayed: `cd packages/<pkg> && npx vitest run <file> --sequence.seed=<seed>`. Tests that depend on each
+# other (one shared note, a counter) fail on some orders only; a fixed seed would keep running the one order that passes.
+# MAX_FILES=N (CI sets it): when more than N test files changed, run the N with the most changed lines and LIST the rest
+# (stdout, and $GITHUB_STEP_SUMMARY when set) - never skipped silently. Unset = run all.
+# REPEAT_FILES="a b" replaces the git lookup (used by scripts/repeat-changed-selftest.sh only).
 set -uo pipefail
 (( BASH_VERSINFO[0] >= 4 )) || { echo "bash 4 or newer is needed (mapfile); on macOS: brew install bash" >&2; exit 2; }
 cd "$(dirname "$0")/.."
@@ -19,8 +25,12 @@ runs=${1:-${REPEAT:-5}}
 base_ref=${BASE:-origin/main}
 base=$(git merge-base HEAD "$base_ref") || { echo "no merge base with $base_ref (git fetch origin?)" >&2; exit 2; }
 
-mapfile -t files < <({ git diff --name-only --diff-filter=AMR "$base"; git ls-files --others --exclude-standard; } \
-  | grep -E '^packages/(backend|frontend|markdown|site|contract)/.*\.test\.tsx?$' | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done)
+if [ -n "${REPEAT_FILES:-}" ]; then
+  read -r -a files <<< "$REPEAT_FILES"
+else
+  mapfile -t files < <({ git diff --name-only --diff-filter=AMR "$base"; git ls-files --others --exclude-standard; } \
+    | grep -E '^packages/(backend|frontend|markdown|site|contract)/.*\.test\.tsx?$' | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done)
+fi
 
 kept=()
 for f in "${files[@]}"; do
@@ -29,6 +39,30 @@ done
 files=("${kept[@]+"${kept[@]}"}")
 
 if [ ${#files[@]} -eq 0 ]; then echo "No test files changed since $base_ref; nothing to repeat."; exit 0; fi
+
+# Changed lines per file (added + removed; an untracked file counts its length), for choosing under MAX_FILES.
+changed_lines() {
+  local n; n=$(git diff --numstat "$base" -- "$1" | awk '{ s += $1 + $2 } END { print s + 0 }')
+  [ "$n" -gt 0 ] || n=$(wc -l < "$1")
+  echo "$n"
+}
+max_files=${MAX_FILES:-0}
+if [[ "$max_files" =~ ^[1-9][0-9]*$ ]] && [ ${#files[@]} -gt "$max_files" ]; then
+  mapfile -t ranked < <(for f in "${files[@]}"; do printf '%s\t%s\n' "$(changed_lines "$f")" "$f"; done | sort -t$'\t' -k1,1nr -k2,2)
+  kept=(); left_out=()
+  for i in "${!ranked[@]}"; do
+    f=${ranked[$i]#*$'\t'}
+    if [ "$i" -lt "$max_files" ]; then kept+=("$f"); else left_out+=("$f"); fi
+  done
+  files=("${kept[@]}")
+  note="NOT repeated (more than MAX_FILES=$max_files test files changed; the ones with the most changed lines were run): ${#left_out[@]} file(s)"
+  echo "$note"; printf '  %s\n' "${left_out[@]}"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    { echo "### Repeat changed tests: ${#left_out[@]} file(s) were not repeated"
+      echo "More than $max_files test files changed, so only the $max_files with the most changed lines ran $runs times. Not repeated:"
+      printf -- '- `%s`\n' "${left_out[@]}"; } >> "$GITHUB_STEP_SUMMARY"
+  fi
+fi
 echo "Repeating ${#files[@]} changed test file(s) $runs times each (base ${base:0:9})"
 
 export ONDEN_DB_DRIVER=${ONDEN_DB_DRIVER:-pglite}
@@ -39,9 +73,11 @@ for f in "${files[@]}"; do
   [[ "$rel" == test-astro/* ]] && config=(--config vitest.astro.config.ts)
   [ -f "${f}x" ] && echo "note: $rel also runs ${rel}x (vitest matches by substring)"
   for ((i = 1; i <= runs; i++)); do
-    echo "== $f  run $i/$runs"
-    if ! (cd "packages/$pkg" && npx vitest run "${config[@]+"${config[@]}"}" "$rel"); then
-      echo "FAILED: $f on run $i of $runs (passed $((i - 1)) before it) - a flaky test needs its cause found, not a rerun" >&2
+    seed=$(( (RANDOM << 15 | RANDOM) + 1 ))
+    echo "== $f  run $i/$runs  seed $seed"
+    if ! (cd "packages/$pkg" && npx vitest run "${config[@]+"${config[@]}"}" "$rel" --sequence.seed="$seed"); then
+      echo "FAILED: $f on run $i of $runs, seed $seed (passed $((i - 1)) before it) - replay: cd packages/$pkg && npx vitest run $rel --sequence.seed=$seed" >&2
+      echo "A flaky or order-dependent test needs its cause found, not a rerun." >&2
       exit 1
     fi
   done

@@ -44,7 +44,7 @@ chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" FAKE_GH="$work/gh"
 mkdir -p "$FAKE_GH"
 green() { for j in "Guard lane" "Pairing and relay" "Backend — lint" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
-  "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint" "Three-host parity" "Critical-path E2E"; do printf 'success\t%s\n' "$j"; done; }
+  "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint" "Three-host parity" "Critical-path E2E" "Repeat changed tests (5 runs, random seeds)"; do printf 'success\t%s\n' "$j"; done; }
 reset() {
   echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"
   printf '審查結論：可合併\n已知缺口：無\n' > "$FAKE_GH/comment"

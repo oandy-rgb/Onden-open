@@ -15,8 +15,15 @@ export function assemblePrompt(rendered) {
   return { system: rendered.system ?? "", prompt };
 }
 
+/** The events of a JSON-lines output (`--output-format stream-json`), or null when no line is JSON. @param {string} text */
+function jsonLines(text) {
+  const events = text.split(/\r?\n/).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
+  return events.length > 0 ? events : null;
+}
+
 /**
- * The Claude Code CLI prints one JSON object with `is_error` and `result`.
+ * The Claude Code CLI prints one JSON object with `is_error` and `result`, an array of events, or (`--output-format stream-json`) one
+ * event per line; the last `result` event is the answer.
  * @param {string} stdout
  * @returns {{ ok: true, text: string } | { ok: false, reason: "empty" | "not_json" | "tool_error" }}
  */
@@ -25,7 +32,8 @@ export function parseToolOutput(stdout) {
   if (!trimmed) return { ok: false, reason: "empty" };
   /** @type {any} */
   let value;
-  try { value = JSON.parse(trimmed); } catch { return { ok: false, reason: "not_json" }; }
+  try { value = JSON.parse(trimmed); } catch { value = jsonLines(trimmed); }
+  if (value === null) return { ok: false, reason: "not_json" };
   // Some versions print an array of events; the last `result` entry is the answer.
   if (Array.isArray(value)) value = [...value].reverse().find((v) => v?.type === "result") ?? null;
   if (!value || typeof value !== "object") return { ok: false, reason: "not_json" };

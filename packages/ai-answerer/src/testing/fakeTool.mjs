@@ -21,9 +21,25 @@ process.stdin.on("end", () => {
   }));
   const mode = process.env.FAKE_TOOL_MODE || "answer";
   if (mode === "hang") { setInterval(() => {}, 1000); return; }
-  if (mode === "error") { console.log(JSON.stringify({ is_error: true, result: "Not logged in" })); return; }
+  const send = (event) => console.log(JSON.stringify(event));
   if (mode === "garbage") { console.log("not json"); return; }
-  console.log(JSON.stringify({ type: "result", is_error: false, result: process.env.FAKE_TOOL_ANSWER || ("answer: " + stdin.split("\\n").pop()) }));
+  if (mode === "silent") return;
+  // The stream-json start event lists the tools the run has: only this run's Onden tools (from --allowedTools).
+  const a = args.indexOf("--allowedTools");
+  const server = a >= 0 ? args[a + 1] : "mcp__none";
+  if (mode === "offers-bash") send({ type: "system", subtype: "init", tools: ["Bash"] });
+  else if (mode === "no-init") { /* no start event */ }
+  else if (mode === "init-without-tools") send({ type: "system", subtype: "init" });
+  else send({ type: "system", subtype: "init", tools: [server + "__getNode"] });
+  if (mode === "error") { send({ type: "result", is_error: true, result: "Not logged in" }); return; }
+  if (mode === "garbage-after-init") console.log("not json");
+  // A tool result as large as a 5 MB attachment in base64: read and dropped, not part of the answer.
+  if (mode === "big-tool-result") {
+    send({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: server + "__getAttachment", input: {} }] } });
+    send({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "image", source: { type: "base64", data: "A".repeat(7000000) } }] }] } });
+  }
+  if (mode === "long-answer") { send({ type: "result", is_error: false, result: "x".repeat(5000001) }); return; }
+  send({ type: "result", is_error: false, result: process.env.FAKE_TOOL_ANSWER || ("answer: " + stdin.split("\\n").pop()) });
 });
 `;
 

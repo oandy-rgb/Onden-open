@@ -20,7 +20,6 @@
     ".:bench:seed": "建 _bench 資料庫的工具；npm run bench 第一次用到時自己會跑",
     ".:dup": "印重複報告的工具；檢查是 dup:check（covered）",
     ".:dup:near": "印近似重複報告的工具；檢查是 dup:near:check（covered）",
-    ".:test:repeat-changed": "在自己電腦上重複跑改過的測試、找不穩定的工具",
     ".:check": "本機一次跑完幾項檢查的捷徑；裡面每一項 CI 都另外在跑",
     ".:desktop:smoke": "開發模式的桌面版冒煙測試；CI 跑的是打包後的版本（desktop:check 裡的 smoke.mjs --app）",
     "packages/desktop:test:smoke": "同上：開發模式的冒煙測試，CI 跑打包後的版本",

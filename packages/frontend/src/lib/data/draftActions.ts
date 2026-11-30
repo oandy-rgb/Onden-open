@@ -28,8 +28,9 @@ import {
   getAppState, setAppState, setData, addToast,
   selectOverviewSelectedNode, getNode } from "../appStore";
 
-// The shared note writer (domainWriters: the one data context).
-const writer = noteWriter;
+// The shared note writer is domainWriters' `noteWriter` (the one data context). It is read where a save is sent, not
+// copied at load: domainWriters → nodeMutations → drafts → this module is an import cycle, and a copy taken while
+// domainWriters is still loading would be undefined.
 let draftRevision = 0;
 
 const autosave = createSaveDebounce(SAVE_DEBOUNCE_MS.overview);
@@ -82,8 +83,9 @@ const refusedText = new Map<string, { title: string; draft: string }>();
 // recovery; it is not kept for any other purpose.
 const failedTexts = new Map<string, { markdown: string; title?: string }>();
 // Saves that wait for the note's previous save before they are handed to the
-// writer. A page exit cannot wait: `sendWaitingNow` hands them over.
-const waitingSaves = new Set<(keepalive: boolean) => void>();
+// writer, keyed by their start function, with the note they save. A page exit cannot wait (flushPendingSave with
+// keepalive hands them all over), nor can a delete of the note (sendNoteEditsNow hands over that note's).
+const waitingSaves = new Map<(early: boolean, keepalive?: boolean) => void, string>();
 const activeSaves = new Map<string, Promise<boolean>>();
 // Per note: editor draft saves started and not yet settled (queued behind
 // another save or in flight). Their merge base is read when they are sent, so
@@ -98,6 +100,29 @@ let editorNodeId: string | null = null;
 // loaded again) bumps without any typing.
 const remoteSkipped = new Set<string>();
 
+
+/** Before an operation on one whole note that reads the server's copy first (restore a version of it, rewrite its
+ *  body): that note's own edits go first. Its unsaved edit is sent now, ahead of the operation, and this waits until
+ *  every save of the note is accepted, queued or refused; false when one was refused (or could not be stored). Another
+ *  note's edit is left to its autosave. `retryRejected`: send an input the server already refused once more.
+ *  A delete does not wait for answers: sendNoteEditsNow. */
+function settleNoteSaves(nodeId: string, opts: { retryRejected?: boolean } = {}): Promise<boolean> {
+  if (pendingSave?.node.id === nodeId) return flushPendingSave({ retryRejected: opts.retryRejected });
+  return activeSaves.get(nodeId) ?? Promise.resolve(true);
+}
+
+/** Before a delete of the note: its edits enter the write order now, synchronously, so the delete written next goes
+ *  behind them in the note's write lane (writeLifecycle.inWriteOrder) and in the offline queue. The unsent edit is
+ *  sent, and a save of the note still waiting for an earlier one is handed over now, built on that one's text. No
+ *  answer is awaited: waiting for one first would leave the delete outside the queue for a whole round trip, and a
+ *  connection lost meanwhile kept it off the server. An input the server already refused is not sent again (its text
+ *  is in recovery). Another note's edit is left to its autosave.
+ *  Without this, a delete took the note out of the store at once, the edit found no note to go to and was never sent,
+ *  and Undo brought back the text as last saved (test/deleteSendsUnsavedEdit.test.tsx). */
+export function sendNoteEditsNow(nodeId: string): void {
+  for (const [start, savedNote] of [...waitingSaves]) if (savedNote === nodeId) start(true, false);
+  if (pendingSave?.node.id === nodeId) void flushPendingSave({ now: true });
+}
 
 /** Replicates the old autosave effect: when dirty, snapshot the edit against
  *  the node it belongs to and (re)arm the 1.5s debounce. */
@@ -226,11 +251,11 @@ function keepAsRejected(pending: PendingSave, revision: number): void {
 
 /** False means a write was rejected or could not be persisted; its draft stays
  * recoverable. Also waits for the current node's already-started autosave. */
-export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: boolean } = {}): Promise<boolean> {
+export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: boolean; now?: boolean } = {}): Promise<boolean> {
   // The page may be gone before the saves queued behind an in-flight one are
   // sent: the writer must hold them now (it keeps a recovery copy until they
   // are acknowledged). Each builds on the text of the save before it.
-  if (opts.keepalive) for (const sendNow of [...waitingSaves]) sendNow(true);
+  if (opts.keepalive) for (const sendNow of [...waitingSaves.keys()]) sendNow(true);
   const unsent = pendingSave;
   if (!unsent || !isDirty) return activeSaves.get(editorNodeId ?? "") ?? Promise.resolve(true);
   if (unsent === rejectedSave && !opts.retryRejected) return Promise.resolve(false);
@@ -290,7 +315,7 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
       }
       const baseMarkdown = base?.markdown ?? pending.node.markdown ?? "";
       editorTaken = takeEditorChanges(nodeId, baseMarkdown.length, pending.draft.length);
-      const result = await writer.patch(nodeId, {
+      const result = await noteWriter.patch(nodeId, {
         ...(sendsTitle ? { title: pending.title } : {}), markdown: pending.draft,
       }, { baseMarkdown, keepalive, bodyChange: editorTaken?.body });
       saved = result.node;
@@ -347,16 +372,17 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
     }
     return true;
   };
-  const saving = !previous || opts.keepalive ? send(!!previous, !!opts.keepalive) : new Promise<boolean>((resolve) => {
+  // `now` (a delete of the note is next): handed to the writer at once, like a keepalive save but an ordinary request.
+  const saving = !previous || opts.keepalive || opts.now ? send(!!previous, !!opts.keepalive) : new Promise<boolean>((resolve) => {
     let started = false;
-    const start = (keepalive: boolean) => {
+    // `early`: released before the previous save settled (a page exit or a delete), so built on its text.
+    const start = (early: boolean, keepalive = early) => {
       if (started) return;
       started = true;
       waitingSaves.delete(start);
-      // Released by a page exit: built on the previous save's text, like a keepalive save.
-      resolve(send(keepalive, keepalive));
+      resolve(send(early, keepalive));
     };
-    waitingSaves.add(start);
+    waitingSaves.set(start, nodeId);
     void previous.then(() => start(false), () => start(false));
   });
   void saving.finally(() => {
@@ -448,7 +474,7 @@ export function editNoteText(nodeId: string, edit: (body: string) => string): Pr
     if (edited === base) return "applied";
     const markdown = edited;
     try {
-      const saved = await writer.patch(nodeId, { markdown }, { baseMarkdown: base });
+      const saved = await noteWriter.patch(nodeId, { markdown }, { baseMarkdown: base });
       failedTexts.delete(nodeId);
       if (bases.has(nodeId)) bases.set(nodeId, { markdown, title: saved.node.title ?? "" });
       return "applied";
@@ -470,9 +496,7 @@ export async function restoreOverviewDraft(nodeId: string, restore: () => Promis
   const editingTarget = before.shown();
   // The workspace history may restore a different note. Its operation must not
   // depend on saving an unrelated editor's draft (which may be rejected/offline).
-  const saved = pendingSave?.node.id === nodeId
-    ? await flushPendingSave({ retryRejected: true })
-    : await (activeSaves.get(nodeId) ?? Promise.resolve(true));
+  const saved = await settleNoteSaves(nodeId, { retryRejected: true });
   if (!saved) return false;
   if (editingTarget && !before.untouched()) {
     addToast(t("The draft changed while preparing the restore. Keep your edits and try again."), "info");
@@ -502,9 +526,7 @@ export type BodyRewrite = NoteSession & {
  *  rewrite.adopt(final);
  */
 export async function beginBodyRewrite(node: ContentNode): Promise<BodyRewrite | null> {
-  const saved = pendingSave?.node.id === node.id
-    ? await flushPendingSave({ retryRejected: true })
-    : await (activeSaves.get(node.id) ?? Promise.resolve(true));
+  const saved = await settleNoteSaves(node.id, { retryRejected: true });
   if (!saved) return null;
   const session = beginNoteSession(node.id);
   const body = readOverviewDraft(node.id)?.markdown
@@ -524,7 +546,7 @@ export function saveNoteBody(nodeId: string, markdown: string, base: string, opt
   // lane orders the requests anyway, and a page-exit (keepalive) save is
   // protected for exit only once the writer has it. The card brings its own
   // base, so it needs nothing from those saves.
-  const writing = writer.patch(nodeId, { markdown }, { baseMarkdown: base, keepalive: options.keepalive });
+  const writing = noteWriter.patch(nodeId, { markdown }, { baseMarkdown: base, keepalive: options.keepalive });
   const saving = (async () => {
     let saved: Awaited<typeof writing>;
     try { saved = await writing; }

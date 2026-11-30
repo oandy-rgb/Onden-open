@@ -62,3 +62,14 @@ describe("turning a value and its merge base into a patch is lib/data/patchedBod
     expect(findUses(files, /\bmakePatch\(/, ["lib/data/patchedBody.ts"])).toEqual([]);
   });
 });
+
+describe("\"this note's edits go first\" is draftActions' settleNoteSaves", () => {
+  // Restoring a version and rewriting the body each wrote "flush this note's pending edit, otherwise wait for its save
+  // on its way"; they share one function. A delete does not wait: it hands the edits over (sendNoteEditsNow).
+  it("nothing else waits on a note's activeSaves or flushes its pending save by hand", () => {
+    const own = readFileSync(`${SRC}/lib/data/draftActions.ts`, "utf8");
+    const byHand = own.match(/\?\s*await flushPendingSave\(|:\s*await \(activeSaves\.get\(/g) ?? [];
+    expect(byHand).toEqual([]);
+    expect(own.match(/settleNoteSaves\(/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+});

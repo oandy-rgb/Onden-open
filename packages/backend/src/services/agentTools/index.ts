@@ -6,7 +6,7 @@
 export { registerTool, gateCoreAgentTools, listTools, toolsAllowedFor, toolsOfferedIn, getTool, callTool, callPrompt, auditedToolArgs } from "./registry.js";
 export type { AgentTool, ToolAccess } from "./types.js";
 export { TOKEN_ACCESS_LEVELS, isTokenAccess, toolsForAccess } from "./templates.js";
-export { RateLimitError, PgRateLimiter, setRateLimiter, checkRateLimit } from "./rateLimit.js";
+export { RateLimitError, InMemoryRateLimiter, PgRateLimiter, setRateLimiter, checkRateLimit } from "./rateLimit.js";
 export { READ_ONLY_TOOL_NAMES } from "./readOnlyTools.js";
 export { mcpSafeError, isCallerFacingFailure } from "./safeError.js";
 export { readableNote, type ReadableNote } from "./readableNote.js";

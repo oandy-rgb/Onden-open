@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { ActorCtx } from "../../types.js";
 import type { ReviewRating } from "@onden/contract";
@@ -140,19 +140,21 @@ router.get("/settings/:tagId", async c => {
   return c.json({ mine: await review.personalSettings(c.get("actor"), tagId) });
 });
 
-router.put("/settings/:tagId", async c => {
-  const tagId = uuidParam(c, "tagId");
-  const parsed = review.settingsSchema.safeParse(await readJsonBody(c));
-  if (!parsed.success) return c.json({ error: review.SETTINGS_RANGE_MESSAGE }, 400);
-  return c.json({ mine: await review.replaceSettings(c.get("actor"), tagId, parsed.data) });
-});
+// PUT 與 PATCH 只差在驗證的形狀與寫入的領域操作；範圍不合同樣回 400。
+function writeSettings<T>(
+  schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } },
+  write: (actor: ActorCtx | null, tagId: string, data: T) => Promise<unknown>,
+) {
+  return async (c: Context<{ Variables: { actor: ActorCtx | null } }>) => {
+    const tagId = uuidParam(c, "tagId");
+    const parsed = schema.safeParse(await readJsonBody(c));
+    if (!parsed.success) return c.json({ error: review.SETTINGS_RANGE_MESSAGE }, 400);
+    return c.json({ mine: await write(c.get("actor"), tagId, parsed.data) });
+  };
+}
 
-router.patch("/settings/:tagId", async c => {
-  const tagId = uuidParam(c, "tagId");
-  const parsed = review.settingsPatchSchema.safeParse(await readJsonBody(c));
-  if (!parsed.success) return c.json({ error: review.SETTINGS_RANGE_MESSAGE }, 400);
-  return c.json({ mine: await review.patchSettings(c.get("actor"), tagId, parsed.data) });
-});
+router.put("/settings/:tagId", writeSettings(review.settingsSchema, review.replaceSettings));
+router.patch("/settings/:tagId", writeSettings(review.settingsPatchSchema, review.patchSettings));
 
 router.delete("/settings/:tagId", async c => {
   const tagId = uuidParam(c, "tagId");

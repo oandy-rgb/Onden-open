@@ -5840,6 +5840,26 @@
       "replaces": "每個畫面自己寫一句「處理中」、或按下後什麼都不顯示",
       "rules": [],
       "why": "一則提示先說「進行中」，完成時原地變成結果（含時間、檔名、動作鈕），失敗時變成原因；在對話框開著時也看得到。失敗已由寫入層回報時用 dismiss，不重複通知。"
+    },
+    {
+      "id": "app-csp",
+      "need": "要讓某個地方送出 App 頁面（HTML）時帶上內容安全政策，或改政策允許的來源",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/markdown/src/appCsp.ts",
+          "exports": [
+            "appCspHeader",
+            "appCspApplies",
+            "APP_CSP_MODE",
+            "APP_INLINE_SCRIPT_HASHES"
+          ]
+        }
+      ],
+      "use": "import { appCspApplies, appCspHeader } from \"@onden/markdown/contract\";\nconst headers: Record<string, string> = {};\nconst { name, value } = appCspHeader();\nif (appCspApplies(\"/\", \"text/html\")) headers[name] = value;",
+      "replaces": "在 nginx、桌面版或測試伺服器各寫一份政策文字",
+      "rules": [],
+      "why": "伺服器（nginx.conf，後端測試逐字比對）、桌面版、e2e 轉發都送同一段政策；改成擋下只改 APP_CSP_MODE。原因與擋下前要看什麼：docs/decisions/app-content-security-policy.md。"
     }
   ]
 }

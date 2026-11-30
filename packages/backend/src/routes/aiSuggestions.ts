@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import type { ActorCtx } from "../types.js";
@@ -12,7 +12,8 @@ import { parseBody, uuidParam, uuidQuery } from "./params.js";
 // pending places, accept or reject them. Agents file suggestions through their
 // tools, never here. A token cannot decide: only a person at the app can.
 
-const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
+type Env = { Variables: { actor: ActorCtx | null } };
+const router = new Hono<Env>();
 
 const UUID = z.string().uuid();
 const Decision = z.object({ item_ids: z.union([z.literal("all"), z.array(UUID).min(1).max(500)]) });
@@ -31,20 +32,18 @@ router.get("/", async (c) => {
   return c.json({ suggestions: found.suggestions, can_decide: found.canDecide });
 });
 
-router.post("/:id/accept", async (c) => {
-  const body = await parseBody(c, Decision);
-  const result = await acceptSuggestionItems(await getWorkspaceId(), {
-    actor: person(c.get("actor")), suggestionId: uuidParam(c, "id"), itemIds: body.item_ids,
-  });
-  return c.json(result);
-});
+// 接受與拒絕共用同一個請求形狀，只差在呼叫哪個領域操作。
+function decideItems(decide: typeof acceptSuggestionItems | typeof rejectSuggestionItems) {
+  return async (c: Context<Env>) => {
+    const body = await parseBody(c, Decision);
+    const result = await decide(await getWorkspaceId(), {
+      actor: person(c.get("actor")), suggestionId: uuidParam(c, "id"), itemIds: body.item_ids,
+    });
+    return c.json(result);
+  };
+}
 
-router.post("/:id/reject", async (c) => {
-  const body = await parseBody(c, Decision);
-  const result = await rejectSuggestionItems(await getWorkspaceId(), {
-    actor: person(c.get("actor")), suggestionId: uuidParam(c, "id"), itemIds: body.item_ids,
-  });
-  return c.json(result);
-});
+router.post("/:id/accept", decideItems(acceptSuggestionItems));
+router.post("/:id/reject", decideItems(rejectSuggestionItems));
 
 export default router;

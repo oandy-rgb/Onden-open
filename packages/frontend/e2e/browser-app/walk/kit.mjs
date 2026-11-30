@@ -47,6 +47,8 @@ export async function startWalk({ profile, dir = "dist-browser", prefix = "/", a
   const browser = await launch();
   const site = await startSite(dir, { prefix });
   const context = await browser.newContext(contextOptions(profile));
+  // Device preferences the profile starts with (layout-audit/env.mjs TABLET_PROFILES: the side panes' widths).
+  if (profile.storage) await context.addInitScript((entries) => { for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value); }, profile.storage);
   const page = await context.newPage();
   const problems = collectProblems(page, allowedProblems);
   const report = makeReport(log);
@@ -58,6 +60,22 @@ export async function startWalk({ profile, dir = "dist-browser", prefix = "/", a
     press: (locator) => (profile.touch ? locator.tap() : locator.click()),
     async close() { await context.close(); await browser.close(); site.close(); },
   };
+}
+
+/** Can a finger press `locator` where it is? It is visible, and the element at its centre is itself, one of its children, or its label —
+ *  not something laid over it. `{ ok, why }`; `why` names what is in the way. (The same test as layout-audit rule R1, for one control.) */
+export async function pressable(locator, { timeout = 10_000 } = {}) {
+  try { await locator.first().waitFor({ state: "visible", timeout }); } catch { return { ok: false, why: "看不到" }; }
+  return locator.first().evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return { ok: false, why: `中心 (${Math.round(x)},${Math.round(y)}) 在視窗外 ${innerWidth}×${innerHeight}` };
+    const hit = document.elementFromPoint(x, y);
+    const label = hit?.closest?.("label");
+    if (hit && (el === hit || el.contains(hit) || label?.control === el)) return { ok: true, why: "" };
+    const name = (n) => n ? `${n.tagName.toLowerCase()}${n.className && typeof n.className === "string" ? "." + n.className.trim().split(/\s+/).slice(0, 2).join(".") : ""}` : "沒有東西";
+    return { ok: false, why: `中心被 ${name(hit)} 蓋住` };
+  });
 }
 
 /** Resolves when `locator`'s box has not moved for `frames` animation frames (a popover that is still being placed has not settled). */

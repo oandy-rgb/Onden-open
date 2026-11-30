@@ -208,6 +208,33 @@ const articleWithPreview = (ogImage: string) =>
     .replace("</body>", `<a href="/site/a" data-note="a">甲</a><script type="application/json" id="s-previews">${PREVIEW_DATA}</script><script type="module">${PREVIEW_SCRIPT}</script></body>`);
 const sha = (inline: string) => `'sha256-${createHash("sha256").update(inline).digest("base64")}'`;
 
+describe("the chunks a script names", () => {
+  const withScript = (body: string) => site({
+    "/site/": { body: page("Home", `<script type="module" src="/_astro/d.js"></script>`) },
+    "/_astro/d.js": { type: "text/javascript", body },
+    "/_astro/chunk-1.js": { type: "text/javascript", body: "export default 1" },
+    "/_astro/Late.AbC.css": { type: "text/css", body: "body{color:red}" },
+  });
+
+  it("follows names with dots, hashes and `@`, and skips what is not a script, stylesheet or font", async () => {
+    const files = await run(withScript('import("./chunk-1.js");const c="Late.AbC.css",j="data.json",x="y.jsx";'));
+    const paths = files.map((f) => f.path);
+    expect(paths).toEqual(expect.arrayContaining(["_astro/chunk-1.js", "_astro/Late.AbC.css"]));
+    expect(paths.some((p) => p.endsWith(".json") || p.endsWith(".jsx"))).toBe(false);
+  });
+
+  // A bundled grammar or data table holds tens of KB of name characters with no extension in them. The scan
+  // used to start again at every position of such a run (quadratic: a 110 KB chunk took 5 s of the backend's
+  // event loop, which starved every other request while a site was being published).
+  it("scans a long run of name characters in linear time, and still finds the names after it", async () => {
+    const run200k = "a".repeat(200_000);
+    const started = performance.now();
+    const files = await run(withScript(`${run200k}.json ${run200k} import("./chunk-1.js")`));
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(files.map((f) => f.path)).toContain("_astro/chunk-1.js");
+  });
+});
+
 describe("link previews and the shared-link picture in the copy", () => {
   it("the CSP allows the preview script by hash, and the copy keeps its data and attributes", async () => {
     const files = await run(site({ "/site/文章-一/": { body: articleWithPreview("https://live.example/api/media/cover.png") } }));

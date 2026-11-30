@@ -20,5 +20,8 @@
 | 2026-11-01（收斂後） | 18 組／189 行 | 37 | 22 | 0 | 未統計 |
 | 2026-11-08 | 14 組／116 行（週初 16 組／136 行） | 35 | 20（週初 21） | 0（be-raw-sql 971／fe-app-store-reach 350 為只減不增的逐檔計數規則，未計入） | 24（`ratchet:list` 標記行數） |
 | 2026-11-15 | 14 組／115 行 | 35 | 10（週初 14） | 0（be-raw-sql 904／fe-app-store-reach 174 等為只減不增的逐檔計數規則，未計入） | 23（`ratchet:list` 標記行數） |
+| 2026-11-29 | 11 組／92 行（週初 13 組／106 行） | 4（週初 4；本週起腳本輸出名稱數） | 7（週初 10） | 4221（be-raw-sql 882／fe-app-store-reach 173 之外，其餘為 `fe-css-*`、`fe-icon-size`、`fe-store-inline-selector` 的逐檔計數規則，基準內非零） | 23（`ratchet:list` 標記行數） |
 
 2026-11-15 收掉：頁面文字框／圖片的編碼、合併、衝突復原（`jsonMerge.ts` 的 `*PagedItems`）；API 錯誤碼判斷（`hasApiErrorCode`）；墨水 undo／redo 的收尾步驟。
+
+2026-11-29 收掉：IndexedDB 快照寫入的交易外殼（`runSnapshotTx`）；AI 建議接受／拒絕（`decideItems`）；筆記套用／移除標籤路由（`tagMembershipRoute`）；複習設定 PUT／PATCH（`writeSettings`）。

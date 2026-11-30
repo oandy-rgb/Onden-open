@@ -43,7 +43,10 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 - 代理從 MCP 的 prompts 拿到技能（[harness](harness.md)），在使用者自己的電腦上讀程式碼、跑指令，結果用 MCP 的 createNode／updateNode 寫回。
 - Onden 這邊看到的是「某個 token 新增了一則筆記」。**結果怎麼生效看該角色的審核規則**（`actors.write_mode`，見 [AI 協作決定](../agents/decisions-ai-collaboration.md)）：
   新建立的角色預設 `suggest`，`updateNode` 變成待審建議、`createNode`／`applyTag`／`removeTag` 被拒絕（改用 `commentOnNote`）；既有角色維持 `apply`，寫入立即生效，收件匣事後列出供檢視，拒絕時會撤銷這次寫入。
-  只有「暫緩的副作用」（outbox 的 `pending_approval`，目前只有 `proposeTagPack` 的 `tag_pack`）是先核准才執行。代理沒有「發布網站」的工具：發布只有擁有者自己按「發布到網站」（`POST /api/publish`）；將來要讓 AI 發布會重新設計（2026-10-31 業主決定，不留相容層）。
+  只有「暫緩的副作用」（outbox 的 `pending_approval`，目前只有 `proposeTagPack` 的 `tag_pack`）是先核准才執行。
+  提出的 AI 被移除（`DELETE /api/actors/:id`）時，它還沒核准的提案在同一個交易裡撤回（`services/outbox.ts` `withdrawHeldEffectsOf`，業主 2026-11-23 決定）：
+  不再列在待核准清單，核准或拒絕都回 409 `proposal_withdrawn`，歷史裡記成 `EFFECT_REJECTED`、`reason: "requester_removed"`、由 `ACTOR_DELETED` 引起。
+  提案本身在事件鎖內、重讀 AI 之後才排進去，所以不會在移除之後才出現。只從某個空間拿掉座位不算移除：AI 還在工作區、還能提案，提案不撤回。代理沒有「發布網站」的工具：發布只有擁有者自己按「發布到網站」（`POST /api/publish`）；將來要讓 AI 發布會重新設計（2026-10-31 業主決定，不留相容層）。
 - 自動領工作：[ai-client-on-a-machine.md](../self-host/ai-client-on-a-machine.md)（放在某台機器上的 MCP 用戶端輪詢排隊中的工作並領取）。
 
 #### 代理可用的工具與讀附件

@@ -67,8 +67,16 @@ const SKIPPED_ASSET = /\.(?:woff|ttf|eot)$/i;
 const ASSET_REF = /\/_astro\/[\w.@-]+/g;
 // The app's own font files (public/fonts), which the site stylesheet names from the root.
 const FONT_REF = /\/fonts\/[\w.@-]+\.woff2\b/g;
-// Files a script or stylesheet may name (a lazy chunk, a font).
-const ASSET_NAME = /[\w.@-]+\.(?:m?js|css|woff2)\b/g;
+// Files a script or stylesheet may name (a lazy chunk, a font). The lookbehind makes a match start only at the
+// beginning of a run of name characters: without it every position of a long run (a bundled grammar or data table
+// can be tens of KB of them) scans to the run's end again, which is quadratic and held the event loop for seconds
+// per chunk.
+const ASSET_NAME = /(?<![\w.@-])[\w.@-]+\.(?:m?js|css|woff2)\b/g;
+
+/** The asset file names a script's text mentions (`name.hash.js`, `font.woff2`…). Linear in the text. */
+function assetNamesIn(script: string): string[] {
+  return script.match(ASSET_NAME) ?? [];
+}
 
 const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/");
 
@@ -243,7 +251,7 @@ export async function buildStaticSite(opts: StaticSiteOptions): Promise<StaticSi
         assets.set(path, { path: name, content: Buffer.from(localizeCss(css)) });
       } else if (/\.m?js$/i.test(path)) {
         const js = bytes.toString("utf8");
-        enqueue(js, ASSET_NAME, (m) => `/_astro/${m}`);
+        for (const file of assetNamesIn(js)) queue.add(`/_astro/${file}`);
         assets.set(path, { path: name, content: Buffer.from(localizeScript(js)) });
       } else {
         assets.set(path, { path: name, content: bytes });

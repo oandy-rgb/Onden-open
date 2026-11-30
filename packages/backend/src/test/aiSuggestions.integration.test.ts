@@ -430,6 +430,7 @@ describe.skipIf(!isTestDb)("accepting", () => {
       expect(String((err as Error)?.message)).toContain("storage failed");
     } finally {
       await q(`DROP TRIGGER ai_suggestion_test_fail ON ai_edit_suggestion_items`);
+      await q(`DROP FUNCTION ai_suggestion_test_fail()`); // a function left behind fails dbDefinitionsGuard.ts
     }
     expect((await noteBody(nodeId)).markdown).toBe(base);
     expect((await events("NODE_UPDATED", nodeId)).filter((e) => e.tx_meta.ui_context === "ai.suggestion.accept")).toEqual([]);

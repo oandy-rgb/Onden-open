@@ -20,7 +20,7 @@
     "routes/mcpSessions.ts": 5,
     "routes/me.ts": 2,
     "routes/media.ts": 2,
-    "routes/nodes.ts": 50,
+    "routes/nodes.ts": 48,
     "routes/skills.ts": 2,
     "routes/spaces.ts": 2,
     "routes/sync.ts": 8,

@@ -16,6 +16,8 @@ Electron 主程序（packages/desktop/src/main.mjs）
  │              資料庫＝PGlite（Postgres 的 WASM 版），存在 <userData>/pgdata
  └─ 小型網頁伺服器（webServer.mjs）  127.0.0.1:47821（被占用才換埠）
         / 與 /_astro/…   前端建置（packages/frontend/dist/client）的靜態檔，沒有副檔名的路徑回單頁應用
+                         HTML 頁面帶內容安全政策（只回報），文字讀自打包的 @onden/markdown appCsp.js，跟伺服器版 nginx 同一份
+                         （docs/decisions/app-content-security-policy.md）
         /api/*、/health   原樣轉給後端
 ```
 

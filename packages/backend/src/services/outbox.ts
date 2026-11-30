@@ -1,4 +1,8 @@
 import { q, pool, withLeaderLock } from "../db.js";
+import { sql } from "kysely";
+import { db } from "../dbKysely.js";
+import { mutate } from "../spine/mutate.js";
+import type { ActorCtx } from "../types.js";
 import { onBeforePoolEnd } from "../dbClose.js";
 import { log } from "../logger.js";
 import { startPeriodicJob } from "../backgroundJobs.js";
@@ -705,6 +709,13 @@ export async function approveHeldEffect(workspaceId: string, id: string): Promis
 /** Why a reviewer's rejection is recorded on its dead row. Such a row is a
  *  decision, not a failed delivery: it is never listed or requeued. */
 const REJECTED_BY_REVIEWER = "rejected_by_reviewer";
+/** Why a held intent was withdrawn because the operator who asked for it was
+ *  removed (withdrawHeldEffectsOf). A decision too, like a rejection. */
+const WITHDRAWN_REQUESTER_REMOVED = "withdrawn_requester_removed";
+/** The dead rows that record a decision rather than a failed delivery. */
+const DECIDED_NOT_FAILED = [REJECTED_BY_REVIEWER, WITHDRAWN_REQUESTER_REMOVED];
+/** SQL: `last_error` is not one of DECIDED_NOT_FAILED, bound as a text[] parameter. */
+const notDecided = (param: string) => `(last_error IS NULL OR last_error <> ALL(${param}::text[]))`;
 
 /** Reject a held intent: it is settled as dead with REJECTED_BY_REVIEWER.
  *  Status-guarded, so a concurrent decision wins; false when it was no
@@ -719,6 +730,81 @@ export async function rejectHeldEffect(workspaceId: string, id: string): Promise
   return upd.rows.length > 0;
 }
 
+// ── Withdrawn with their requester ─────────────────────────────────────────
+// A held intent waits for the owner to approve something an operator asked
+// for (today: an agent's proposed tag pack, whose payload names it as
+// `requestedByActorId`). Once that operator is removed, the request is
+// withdrawn: off the approval queue and never approvable (owner decision
+// 2026-11-23). Settled like a rejection (dead, a decision rather than a failed
+// delivery) and recorded as the same EFFECT_REJECTED, with reason
+// "requester_removed", so history tells it apart from the owner saying no.
+
+/** The payload key a held intent names its requester by (services/tagPacks.ts enqueueTagPackProposal). */
+const REQUESTER_KEY = "requestedByActorId";
+
+/** The event that records one withdrawal, for the caller's mutate(). */
+export function withdrawnHeldEffectEvent(id: string, effectKind: string) {
+  return {
+    type: "EFFECT_REJECTED", targetType: "outbox_effect", targetId: id,
+    payload: { effect_kind: effectKind, reason: "requester_removed" },
+  };
+}
+
+/** Settle held intent `id` as withdrawn. Status-guarded like rejectHeldEffect;
+ *  false when it was no longer held. Runs inside the caller's mutate(). */
+export async function withdrawHeldEffect(workspaceId: string, id: string): Promise<boolean> {
+  const row = await db.updateTable("outbox")
+    .set({ status: "dead", last_error: WITHDRAWN_REQUESTER_REMOVED, updated_at: sql`now()` })
+    .where("id", "=", id).where("workspace_id", "=", workspaceId).where("status", "=", "pending_approval")
+    .returning("id").executeTakeFirst();
+  return row !== undefined;
+}
+
+/** Withdraw every held intent `requesterId` asked for, each recorded as its
+ *  own EFFECT_REJECTED. Called inside the removal's mutate() (services/actors.ts
+ *  removeActor), so the withdrawals commit or roll back with the removal and
+ *  each record points at it (triggered_by). Returns how many were withdrawn. */
+export async function withdrawHeldEffectsOf(actor: ActorCtx, workspaceId: string, requesterId: string): Promise<number> {
+  const held = await db.selectFrom("outbox").select(["id", "effect_kind"])
+    .where("workspace_id", "=", workspaceId).where("status", "=", "pending_approval")
+    .where(sql<string>`payload->>${REQUESTER_KEY}`, "=", requesterId)
+    .orderBy("id").forUpdate().execute();
+  for (const row of held) {
+    await mutate({
+      actor, workspaceId, authority: { kind: "cascade" },
+      event: withdrawnHeldEffectEvent(String(row.id), row.effect_kind),
+      apply: async () => { await withdrawHeldEffect(workspaceId, String(row.id)); },
+    });
+  }
+  if (held.length > 0) afterCommit(() => notifyEffects());
+  return held.length;
+}
+
+/** True when `id` was withdrawn with its requester (a screen still showing it
+ *  can be answered why it cannot be approved). */
+export async function heldEffectWithdrawn(workspaceId: string, id: string): Promise<boolean> {
+  const row = await db.selectFrom("outbox").select("id")
+    .where("id", "=", id).where("workspace_id", "=", workspaceId)
+    .where("status", "=", "dead").where("last_error", "=", WITHDRAWN_REQUESTER_REMOVED)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/** True when held intent `id` names a requester who is no longer an operator
+ *  here: one queued before removals withdrew them, or one that slipped past
+ *  (the approval route refuses it). Read inside the deciding mutate(), which
+ *  holds the event lock a removal takes too. */
+export async function heldEffectRequesterRemoved(workspaceId: string, id: string): Promise<boolean> {
+  const row = await db.selectFrom("outbox as o").select("o.id")
+    .where("o.id", "=", id).where("o.workspace_id", "=", workspaceId).where("o.status", "=", "pending_approval")
+    .where(sql<boolean>`o.payload ? ${REQUESTER_KEY}`)
+    .where((eb) => eb.not(eb.exists(eb.selectFrom("actors as a").select("a.id")
+      .where("a.workspace_id", "=", workspaceId)
+      .where(sql<string>`a.id::text`, "=", sql<string>`o.payload->>${REQUESTER_KEY}`))))
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 /** A delivery that ran out of retries, as the owner's inbox lists it: what
  *  failed and why — never its payload (note text, possibly from spaces the
  *  viewer cannot read). */
@@ -728,10 +814,10 @@ export async function listDeadEffects(workspaceId: string, limit = 100): Promise
   const r = await pool.query<DeadEffect>(
     `SELECT id::text, effect_kind, attempts, last_error, updated_at AS failed_at
        FROM outbox
-      WHERE workspace_id = $1 AND status = 'dead' AND last_error IS DISTINCT FROM $2
+      WHERE workspace_id = $1 AND status = 'dead' AND ${notDecided("$2")}
       ORDER BY updated_at DESC
       LIMIT $3`,
-    [workspaceId, REJECTED_BY_REVIEWER, limit],
+    [workspaceId, DECIDED_NOT_FAILED, limit],
   );
   return r.rows;
 }
@@ -746,10 +832,10 @@ export async function listDeadEffectGroups(workspaceId: string): Promise<DeadEff
             (array_agg(last_error ORDER BY updated_at DESC, id DESC))[1] AS last_error,
             min(updated_at) AS oldest_at, max(updated_at) AS newest_at
        FROM outbox
-      WHERE workspace_id = $1 AND status = 'dead' AND last_error IS DISTINCT FROM $2
+      WHERE workspace_id = $1 AND status = 'dead' AND ${notDecided("$2")}
       GROUP BY effect_kind
       ORDER BY max(updated_at) DESC`,
-    [workspaceId, REJECTED_BY_REVIEWER],
+    [workspaceId, DECIDED_NOT_FAILED],
   );
   return r.rows;
 }
@@ -762,9 +848,9 @@ export async function listDeadEffectGroups(workspaceId: string): Promise<DeadEff
 export async function dismissDeadEffects(workspaceId: string, kind: string): Promise<number> {
   const r = await q<{ id: string }>(
     `UPDATE outbox SET status = 'dismissed', updated_at = now()
-      WHERE workspace_id = $1 AND effect_kind = $2 AND status = 'dead' AND last_error IS DISTINCT FROM $3
+      WHERE workspace_id = $1 AND effect_kind = $2 AND status = 'dead' AND ${notDecided("$3")}
       RETURNING id::text`,
-    [workspaceId, kind, REJECTED_BY_REVIEWER],
+    [workspaceId, kind, DECIDED_NOT_FAILED],
   );
   if (r.rows.length > 0) afterCommit(() => notifyEffects());
   return r.rows.length;
@@ -778,9 +864,9 @@ export async function requeueDeadEffectsOfKind(
 ): Promise<{ requeued: number; merged: number; superseded: number; performIds: string[] }> {
   const ids = await q<{ id: string }>(
     `SELECT id::text FROM outbox
-      WHERE workspace_id = $1 AND effect_kind = $2 AND status = 'dead' AND last_error IS DISTINCT FROM $3
+      WHERE workspace_id = $1 AND effect_kind = $2 AND status = 'dead' AND ${notDecided("$3")}
       ORDER BY outbox.id ASC`,
-    [workspaceId, kind, REJECTED_BY_REVIEWER],
+    [workspaceId, kind, DECIDED_NOT_FAILED],
   );
   const out = { requeued: 0, merged: 0, superseded: 0, performIds: [] as string[] };
   for (const { id } of ids.rows) {
@@ -805,9 +891,9 @@ export async function requeueDeadEffectsOfKind(
 export async function requeueDeadEffect(workspaceId: string, id: string): Promise<{ status: "requeued" | "merged" | "superseded"; performId: string } | null> {
   const dead = await q<{ dedup_key: string; payload: Record<string, unknown> }>(
     `SELECT dedup_key, payload FROM outbox
-      WHERE id = $1::bigint AND workspace_id = $2 AND status = 'dead' AND last_error IS DISTINCT FROM $3
+      WHERE id = $1::bigint AND workspace_id = $2 AND status = 'dead' AND ${notDecided("$3")}
       FOR UPDATE`,
-    [id, workspaceId, REJECTED_BY_REVIEWER],
+    [id, workspaceId, DECIDED_NOT_FAILED],
   );
   const row = dead.rows[0];
   if (!row) return null;

@@ -34,7 +34,8 @@ type Clock = { ws: string; next_seq: string; hlc_wall: string; hlc_counter: numb
 
 const rows = <T extends QueryResultRow,>(node: RealNode, text: string, params: unknown[] = []) => onNode(node, async () => (await q<T>(text, params)).rows);
 const renew = (node: RealNode) => rows<Renewal>(node, `SELECT * FROM sync_renew_node_id()`).then((r) => r[0]!);
-const nodeIdOf = (node: RealNode) => onNode(node, () => localNodeId());
+/** The id a database answers to, read from the database itself (helpers/stampedBundleWorld.ts `nodeIdOf` reads it from a Peer; a backup and its restore here are bare databases). */
+const nodeIdOn = (node: RealNode) => onNode(node, () => localNodeId());
 
 /** Everything a renewal must leave byte for byte as it was, and what it is allowed to change, of one database. */
 async function stateOf(node: RealNode) {
@@ -98,8 +99,8 @@ describe.skipIf(!isTestDb)("a database restored from a backup takes a new node i
     const lost = await stateOf(na);
     const restored = await copyOf("a-restored", backup);
 
-    const oldId = await nodeIdOf(restored);
-    expect(oldId).toBe(await nodeIdOf(na));
+    const oldId = await nodeIdOn(restored);
+    expect(oldId).toBe(await nodeIdOn(na));
     const before = await stateOf(restored);
     expect(before.events).toBeLessThan(lost.events); // event ids went back with the restore: only another identity tells a client so
     const renewal = await renew(restored);
@@ -108,7 +109,7 @@ describe.skipIf(!isTestDb)("a database restored from a backup takes a new node i
     expect(renewal.old_node_id).toBe(oldId);
     expect(renewal.new_node_id).not.toBe(oldId);
     expect(renewal.new_node_id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await nodeIdOf(restored)).toBe(renewal.new_node_id);
+    expect(await nodeIdOn(restored)).toBe(renewal.new_node_id);
     // nothing stored is rewritten: the old id's stamps stay under it, byte for byte
     expect(after.stamps).toEqual(before.stamps);
     expect(after.heads).toEqual(before.heads);
@@ -167,47 +168,84 @@ describe.skipIf(!isTestDb)("a database restored from a backup takes a new node i
   }, 300_000);
 
   it("no (origin, seq) pair is handed out twice across the two lives, whatever was written before the backup, after it, and after the restore (property)", async () => {
-    await checkAsync(fc.asyncProperty(fc.integer({ min: 0, max: 8 }), fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 1000 }),
-      async (beforeBackup, lostAfterBackup, afterRestore, seed) => {
-        try {
-          const na = track(await openNode("a"));
-          const world: SourceWorld = await buildSourceWorld(na);
-          const a = peerOf("A", na, world);
-          await markWorld(a);
-          const rng = makeRng(seed);
-          await writeFor(a, rng, beforeBackup);
-          const backup = await copyOf("backup", na);
-          await writeFor(a, rng, lostAfterBackup);
-          const restored = await copyOf("restored", backup);
-          const dumped = await pairsOf(restored);
-          const renewal = await renew(restored);
-          // the renewal itself issues nothing and rewrites nothing
-          expect(await pairsOf(restored)).toEqual(dumped);
-          await writeFor(peerAt(a, restored, "A restored"), rng, afterRestore);
-
-          // life 1 handed out the old id's numbers 1 .. next_seq - 1 of each of its workspaces (by the clock, which counts even the overwritten ones)
-          const life1 = new Map((await rows<{ ws: string; n: string }>(na, `SELECT workspace_id::text AS ws, next_seq::text AS n FROM sync_clock`)).map((r) => [r.ws, Number(r.n)]));
-          const issuedInLife1 = (origin: string, seq: number) => origin === renewal.old_node_id && [...life1.values()].some((n) => seq < n);
-          // life 2: what the restored database holds that the backup did not
-          const now = await pairsOf(restored);
-          const life2 = [...now].filter(([pair, versions]) => [...versions].some((v) => !dumped.get(pair)?.has(v))).map(([pair]) => pair);
-          expect(life2.length).toBeGreaterThan(0);
-          const nextOfNew = Math.max(...(await rows<{ n: string }>(restored, `SELECT next_seq::text AS n FROM sync_clock`)).map((r) => Number(r.n)));
-          for (const pair of life2) {
-            const [origin, seqText] = [pair.slice(0, pair.lastIndexOf(":")), pair.slice(pair.lastIndexOf(":") + 1)];
-            expect(origin).toBe(renewal.new_node_id);
-            expect(issuedInLife1(origin, Number(seqText))).toBe(false);
-            expect(Number(seqText)).toBeGreaterThanOrEqual(1);
-            expect(Number(seqText)).toBeLessThan(nextOfNew);
-          }
-          expect(life1.size).toBeGreaterThan(0);
-          expect([...(await pairsOf(na)).keys()].some((p) => p.startsWith(`${renewal.new_node_id}:`))).toBe(false);
-        } finally {
-          for (const n of open.splice(0)) await n.close().catch(() => undefined);
-        }
-      }), 4);
+    await checkAsync(fc.asyncProperty(fc.integer({ min: 0, max: 8 }), fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 1000 }), twoLives), 4);
   }, 900_000);
+
+  // the fresh-seed counterexample of 2026-11-18 (seed 1514797927): nothing written before the backup, so the restored database has no note of the generator's own,
+  // and the one write after the restore picks an operation with nothing to act on. The renewal still takes a new id; the new origin hands out no number, and the note
+  // created after it takes the new id's number 1
+  it("nothing written before the backup and a write after the restore that changes nothing: a new id all the same, no number handed out, then number 1 for the next note (fixed case)", async () => {
+    await twoLives(0, 1, 1, 1);
+  }, 300_000);
 });
+
+/**
+ * Two lives of one database: life 1 is `na` (its own writes, `beforeBackup` of them before the backup and `lostAfterBackup` after it), life 2 is the restored copy
+ * of the backup after its renewal (`afterRestore` writes). The rule: whatever life 2 hands out is the new id's, numbered from 1 below its clock, and no pair of life 1;
+ * life 2 hands out a number exactly when one of its writes changed something (a write the generator could not apply, or one that changes nothing, takes no number,
+ * so the new origin's clock stays at 1 and the database holds nothing the backup did not). One note created after the random writes always takes the new id's next number.
+ */
+async function twoLives(beforeBackup: number, lostAfterBackup: number, afterRestore: number, seed: number): Promise<void> {
+  try {
+    const na = track(await openNode("a"));
+    const world: SourceWorld = await buildSourceWorld(na);
+    const a = peerOf("A", na, world);
+    await markWorld(a);
+    const rng = makeRng(seed);
+    await writeFor(a, rng, beforeBackup);
+    const backup = await copyOf("backup", na);
+    await writeFor(a, rng, lostAfterBackup);
+    const restored = await copyOf("restored", backup);
+    const dumped = await pairsOf(restored);
+    const oldId = await nodeIdOn(restored);
+    const renewal = await renew(restored);
+    // a renewal whatever life 1 wrote: the backup's id becomes the old one, the database answers to a new one
+    expect(renewal.old_node_id).toBe(oldId);
+    expect(oldId).toBe(await nodeIdOn(na));
+    expect(renewal.new_node_id).not.toBe(oldId);
+    expect(await nodeIdOn(restored)).toBe(renewal.new_node_id);
+    // the renewal itself issues nothing and rewrites nothing
+    expect(await pairsOf(restored)).toEqual(dumped);
+    const ar = peerAt(a, restored, "A restored");
+    const done = await writeFor(ar, rng, afterRestore);
+
+    // life 1 handed out the old id's numbers 1 .. next_seq - 1 of each of its workspaces (by the clock, which counts even the overwritten ones)
+    const life1 = new Map((await rows<{ ws: string; n: string }>(na, `SELECT workspace_id::text AS ws, next_seq::text AS n FROM sync_clock`)).map((r) => [r.ws, Number(r.n)]));
+    expect(life1.size).toBeGreaterThan(0);
+    const issuedInLife1 = (origin: string, seq: number) => origin === renewal.old_node_id && [...life1.values()].some((n) => seq < n);
+    // life 2: what the restored database holds that the backup did not; every pair of it is the new id's, from 1 below its clock, and none of life 1
+    const lifeTwo = async () => {
+      const now = await pairsOf(restored);
+      const life2 = [...now].filter(([pair, versions]) => [...versions].some((v) => !dumped.get(pair)?.has(v))).map(([pair]) => pair);
+      const next = Math.max(...(await rows<{ n: string }>(restored, `SELECT next_seq::text AS n FROM sync_clock`)).map((r) => Number(r.n)));
+      for (const pair of life2) {
+        const [origin, seqText] = [pair.slice(0, pair.lastIndexOf(":")), pair.slice(pair.lastIndexOf(":") + 1)];
+        expect(origin).toBe(renewal.new_node_id);
+        expect(issuedInLife1(origin, Number(seqText))).toBe(false);
+        expect(Number(seqText)).toBeGreaterThanOrEqual(1);
+        expect(Number(seqText)).toBeLessThan(next);
+      }
+      return { now, life2, next };
+    };
+    const random = await lifeTwo();
+    // An assumption, not a written rule: a number handed out stays visible. It holds because the stamp trigger (db/migrations/190_sync_stamps.sql:187-199) writes the
+    // transaction's number on every insert, changed field and delete, and a delete keeps its '*' tombstone; a later write replaces a stamp only with a later number, and
+    // nothing comes after the last one (life 2 here is its own writes only, no merge). If a transaction ever took a number and stamped nothing, this line would fail first.
+    expect(random.life2.length > 0, `life 2 holds ${random.life2.length} new pairs, the new origin's clock reads ${random.next}; the writes did ${JSON.stringify(done)}`).toBe(random.next > 1);
+    // a note created always changes something, so it always takes a number
+    if (done.create > 0) expect(random.next).toBeGreaterThan(1);
+    if (random.next === 1) expect(random.now).toEqual(dumped);
+    // and one note created after them, whatever they did: it takes the new id's next number (number 1 when the random writes changed nothing), so every input checks a write.
+    // Straight through the route, at the top of the space: the generator may pick a parent the owner cannot see (the world's friend-only note), which the route refuses
+    await onNode(restored, () => ar.call("POST", "/api/nodes", { id: crypto.randomUUID(), title: `${ar.name} after the random writes`, markdown: "one more", space_id: ar.space }));
+    const created = await lifeTwo();
+    expect(created.next).toBeGreaterThan(random.next);
+    expect(created.life2.some((pair) => pair === `${renewal.new_node_id}:${random.next}`)).toBe(true);
+    expect([...(await pairsOf(na)).keys()].some((p) => p.startsWith(`${renewal.new_node_id}:`))).toBe(false);
+  } finally {
+    for (const n of open.splice(0)) await n.close().catch(() => undefined);
+  }
+}
 
 describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the change-bundle code as it is)", () => {
   it("a bundle read from the restored node names both of its origins: the old one up to the backup, the new one from 1", async () => {
@@ -216,7 +254,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
     await writeFor(a, rng, 10);
     await exchange(a, b);
     const restored = await copyOf("a-restored", await copyOf("a-backup", na));
-    const oldId = await nodeIdOf(restored);
+    const oldId = await nodeIdOn(restored);
     const backupClock = new Map((await rows<{ n: string }>(restored, `SELECT next_seq::text AS n FROM sync_clock WHERE workspace_id = $1`, [a.ws])).map((r) => ["n", Number(r.n)]));
     const dumpedOld = new Set((await rows<{ r: string }>(restored, `SELECT to_jsonb(s)::text AS r FROM sync_stamps s WHERE workspace_id = $1 AND origin = $2`, [a.ws, oldId])).map((r) => r.r));
     const { new_node_id: newId } = await renew(restored);
@@ -276,7 +314,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
     await exchange(a, b);
     const lastOfOld = Number((await rows<{ n: string }>(na, `SELECT next_seq::text AS n FROM sync_clock WHERE workspace_id = $1`, [a.ws]))[0]!.n) - 1;
     const restored = await copyOf("a-restored", backup);
-    const oldId = await nodeIdOf(restored);
+    const oldId = await nodeIdOn(restored);
     await renew(restored);
     const ar = peerAt(a, restored, "A restored");
     const report = await take(ar, await bundleFor(b, ar));
@@ -399,7 +437,7 @@ describe.skipIf(!isTestDb)("what a snapshot names as the former ids of its sourc
     const { world, restored } = await renewedServerWithSnapshot(30);
     const cap = await capture(restored, world);
     const shell = track(await openNode("shell"));
-    const own = await nodeIdOf(shell);
+    const own = await nodeIdOn(shell);
     const good = { workspaceId: world.ws, sourceNode: cap.summary.source, cutSeq: cap.summary.cut, personActorId: world.owner.id };
     const tooMany = Object.fromEntries(Array.from({ length: 33 }, () => [otherId(), 1]));
     const bad: [string, unknown][] = [
@@ -494,7 +532,7 @@ describe.skipIf(!isTestDb)("what a snapshot names as the former ids of its sourc
   // holds exactly what the restored server holds, and is a source in turn (the server's ids are origins the server brought to it, never its own).
   it("a renewed server that also holds a real foreign origin gives a snapshot (former + brought); a device that joined from a renewed server gives one too", async () => {
     const withForeign = await renewedServerWithSnapshot(34, { foreign: true });
-    const bId = await nodeIdOf(withForeign.b.node!);
+    const bId = await nodeIdOn(withForeign.b.node!);
     const cap = await capture(withForeign.restored, withForeign.world);
     expect(Object.keys(cap.summary.former)).toEqual([withForeign.oldId]);
     const broughtOrigins = new Set(Object.values(cap.summary.brought).flatMap((of) => Object.keys(of)));

@@ -57,8 +57,9 @@ describe.skipIf(!isTestDatabase())("the backend itself does not limit the size o
     } finally { signedInAs = null; }
   }, 120_000);
 
-  it("only the upload route has a limit of its own in the backend (a bodyLimit( call)", () => {
-    const users = sourceFiles(SRC).filter((file) => /\bbodyLimit\(/.test(readFileSync(file, "utf8"))).map((file) => relative(SRC, file).split("\\").join("/"));
-    expect(users).toEqual(["routes/media.ts"]);
+  it("only the upload route and the CSP report route have a limit of their own in the backend (a bodyLimit( call)", () => {
+    const users = sourceFiles(SRC).filter((file) => /\bbodyLimit\(/.test(readFileSync(file, "utf8"))).map((file) => relative(SRC, file).split("\\").join("/")).sort();
+    // routes/cspReport.ts: browsers post reports there with no session, so anyone can reach it; its 16 KB cap is not a limit on a person's request.
+    expect(users).toEqual(["routes/cspReport.ts", "routes/media.ts"]);
   });
 });

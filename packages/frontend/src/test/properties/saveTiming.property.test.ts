@@ -33,8 +33,8 @@
 //    pair, the note gone from the store; the generator types them, deletes the open note elsewhere, and reloads)
 //
 // STATUS (fix/save-in-flight-across-reload, 2026-11-19): the random property and the named cases are ordinary tests;
-// the one literal expected failure (`known`, it.fails) is "open (seed 432211385)" (a refused text typed again after a
-// reload is sent again, #6). The random property takes a fresh seed every run (printed; PROPS_SEED replays one).
+// the literal expected failures (`known`, it.fails) are "open (seed 432211385)" (a refused text typed again after a
+// reload is sent again, #6) and the nightly 2026-11-22 case (seed 697871, S3: a rename after a reload carries a replaced base). The random property takes a fresh seed every run (printed; PROPS_SEED replays one).
 // A reload is a real one (loadPage / reloadPage): the app's modules are loaded afresh, the old page's unanswered
 // requests are decided by the server and heard by nobody. Before this the simulated reload kept the old page's
 // memory, and seed 11 (S3) failed only there.
@@ -655,6 +655,13 @@ describe("save path under random timing", () => {
     C.longTitle(), C.type({ kind: "append", k: 0 }), C.reload(), C.longTitle(),
   ], /gone from note/);
 
+  // Nightly 2026-11-22, PROPS_SEED=697871 PROPS_RUNS=1000 (found at run 178), still open. Invariant S3: a save request never carries
+  // a base this device already replaced by an acknowledged save. Likely cause: after the reload, the version the keepalive flush
+  // got acknowledged does not reach the base the next title rename starts from.
+  regression("nightly 2026-11-22 (seed 697871): a rename after a reload carries a base already replaced by an acknowledged save", [
+    C.longTitle(), C.type({ kind: "append", k: 0 }), C.background(), C.rename(), C.reload(), C.rename(),
+  ], /#S3/, true);
+
   // Review #1: save in flight, type more, switch away and back — the draft is
   // rebuilt from the first save's text and the next save deletes the second.
   regression("review #1: switching away and back during a save, then typing", [
@@ -1160,3 +1167,4 @@ describe("save path under random timing", () => {
     }
   }, 120_000);
 });
+

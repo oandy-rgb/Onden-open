@@ -18,6 +18,13 @@
 這些責任可以共用資料表與交易，但不能互相代替。操作歷史不自動等於完整 Event Sourcing；
 新增紀錄需求不代表必須讓整個系統靠事件重播取得目前狀態。
 
+## App 頁面的內容安全政策
+
+政策只有一份：`packages/markdown/src/appCsp.ts`。伺服器由 `docker/nginx/nginx.conf` 送（同一段文字，`nginxSecurityHeaders.test.ts` 逐字比對），
+桌面版由 `packages/desktop/src/webServer.mjs` 讀打包的那份送；回報進 `POST /api/csp-report`（`routes/cspReport.ts`，掛在登入檢查之前，
+只記指令、來源 origin、檔案與行號，不記頁面網址與程式片段，每分鐘最多 30 筆）。改成擋下只改 `APP_CSP_MODE` 一處；
+每條的原因、擋下前要看什麼：[app-content-security-policy.md](../decisions/app-content-security-policy.md)。
+
 ## 權限規則
 
 - 集中定義與測試政策；領域操作宣告所需能力，入口不重寫角色、標籤、繼承與 scope 判斷。
@@ -49,7 +56,7 @@
   （`mutatePersonal` 使用，工作階段被拒）。它的存活與過期在事件鎖後由 `resolveCurrentActor` 重驗。
   `services/participantSessions.ts` 的兩個寫入函式登記在 `SERVICE_WRITE_HELPERS`（計數器寫入不在 spine 內，有登記才放行）。
   個人資料的**讀取**問「這是誰的列」只用一個函式：`spine/authority.ts` 的 `personalDataOwnerId(actor)`（工作階段＝開啟它的人，其他＝自己；寫入從不用它）。
-  每個個人資料讀取點都要問它；`src/test/guards/personalReads.guard.test.ts` 擋掉沒問的新讀取點。工作階段讀得到的比本人少（每個讀取點各自拿掉它用不到的東西），
+  每個個人資料讀取點都要問它；`packages/backend/src/test/guards/personalReads.guard.test.ts` 擋掉沒問的新讀取點。工作階段讀得到的比本人少（每個讀取點各自拿掉它用不到的東西），
   由 `isTemporarySessionActor(actor)` 判斷；清單與理由見 [工作階段讀開啟者的個人資料](../architecture/proposals/sessions-reads-own-2026-11-17.md)。
   工作階段的 id 不離開這一台：會被帶走的表裡「誰做的」欄位（`function_refs.created_by` 這類）由寫那一欄的函式填 `carriedActorId(actor)`（工作階段與 System 是 null，不是開啟者），
   欄位清單由 `carriedActorColumns.integration.test.ts` 從資料庫目錄核對，每個寫入點也由它從程式碼找出來核對。工作階段是**結束**、不是移除：它的 `actors` 列永遠留著

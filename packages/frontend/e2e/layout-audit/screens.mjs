@@ -2,6 +2,7 @@
 // (dialogs and menus stay open: the rules look at the topmost one). Screens a width does not have throw `Skip`.
 import { IDS } from "./seed.mjs";
 import { installHelpers } from "./env.mjs";
+import { makePdf } from "../browser-app/walk/pdf.mjs";
 
 export class Skip extends Error {}
 const skip = (why) => { throw new Skip(why); };
@@ -12,7 +13,11 @@ async function open(h, query, ready = (page) => page.getByRole("button", { name:
   await ready(h.page).first().waitFor({ timeout: 60_000 });
   await h.page.waitForTimeout(1100);
   await installHelpers(h.page);
+  await quietToasts(h);
 }
+/** The tablet set opens screens by address right after writing, and the app then says 「找回了頁面關閉前最後的 N 項修改」 (a toast that
+ *  would sit over every screen and be measured as part of it). It is the audit's own doing, not a screen: it is taken out of the picture. */
+async function quietToasts(h) { if (h.vp.tablet) await h.page.addStyleTag({ content: ".toast-stack { display: none !important; }" }).catch(() => {}); }
 const note = (id, lens = "editor") => `?view=notes&node=${id}&lens=${lens}`;
 const byName = (h, name, opts = {}) => h.page.getByRole(opts.role ?? "button", { name, exact: opts.exact ?? true });
 async function click(loc, what) {
@@ -20,7 +25,7 @@ async function click(loc, what) {
   try { await first.waitFor({ state: "visible", timeout: Number(process.env.AUDIT_CLICK_TIMEOUT_MS ?? 12_000) }); } catch { skip(`找不到「${what}」`); }
   await first.click();
 }
-async function settle(h, ms = 700) { await h.page.waitForTimeout(ms); await installHelpers(h.page); }
+async function settle(h, ms = 700) { await h.page.waitForTimeout(ms); await installHelpers(h.page); await quietToasts(h); }
 /** On a phone the sidebar tree is a page of its own; a note is opened from it. */
 /** On a phone: the notes list page, on its 「筆記」 tab. */
 async function goList(h) {
@@ -31,7 +36,7 @@ async function goList(h) {
 }
 
 export const SCREENS = [
-  { id: "note-long", name: "筆記：長內文、有標籤", go: (h) => open(h, note(IDS.long)) },
+  { id: "note-long", tablet: true, name: "筆記：長內文、有標籤", go: (h) => open(h, note(IDS.long)) },
   { id: "split-note-note", name: "並排：兩則筆記，左邊拖到 0.3", async go(h) {
     if (h.phone) skip("手機沒有並排");
     await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
@@ -39,7 +44,7 @@ export const SCREENS = [
     await settle(h, 500);
   } },
   { id: "note-children", name: "筆記：有子筆記", go: (h) => open(h, note(IDS.parent)) },
-  { id: "note-parent-picker", name: "筆記：打開「移到…」的上層清單（標題上方）", async go(h) {
+  { id: "note-parent-picker", tablet: true, name: "筆記：打開「移到…」的上層清單（標題上方）", async go(h) {
     await open(h, note(IDS.childB));
     if (h.phone) {
       await click(h.page.getByRole("button", { name: /^此筆記的位置/ }), "手機的位置列"); await settle(h, 500);
@@ -93,7 +98,7 @@ export const SCREENS = [
     await open(h, "?view=daily");
     await click(h.page.getByRole("button", { name: /\d{4}年\d{1,2}月\d{1,2}日/ }), "日記的日期按鈕"); await settle(h);
   } },
-  { id: "tasks", name: "任務", go: (h) => open(h, "?view=tasks") },
+  { id: "tasks", tablet: true, name: "任務", go: (h) => open(h, "?view=tasks") },
   { id: "inbox", name: "收件匣", async go(h) {
     await open(h, note(IDS.long));
     if (h.phone) await goList(h);
@@ -111,28 +116,76 @@ export const SCREENS = [
     else await h.page.keyboard.press("Control+k");
     await settle(h, 600); await h.page.keyboard.type("版面"); await settle(h, 1000);
   } },
-  { id: "settings", name: "設定", async go(h) { await openSettings(h); } },
+  { id: "settings", tablet: true, name: "設定", async go(h) { await openSettings(h); } },
   { id: "settings-more", name: "設定（其他分頁）", async go(h) { await openSettings(h, 2); } },
   // On a phone (900 wide and below) the board fills the screen and has no 筆記／任務 button: wait for its cards.
   { id: "canvas", name: "白板", go: (h) => open(h, note(IDS.parent, "canvas"), (page) => page.locator(".react-flow__node")) },
-  { id: "slides", name: "簡報檢視", async go(h) {
+  { id: "slides", tablet: true, name: "簡報檢視", async go(h) {
     await open(h, note(IDS.long));
     if (h.phone) { await click(h.page.getByRole("button", { name: "資訊" }), "資訊"); await settle(h); }
     const features = h.page.getByRole("tab", { name: "功能" }); // the info panel remembers its last tab
     if (await features.count()) { await features.first().click(); await settle(h, 400); }
     await click(h.page.getByRole("button", { name: /簡報/ }).or(h.page.getByRole("tab", { name: /簡報/ })), "簡報"); await settle(h, 1500);
   } },
-  { id: "history", name: "歷史", async go(h) {
+  { id: "history", tablet: true, name: "歷史", async go(h) {
     await open(h, note(IDS.long));
     await click(h.page.getByRole("button", { name: /打開這篇筆記的歷史/ }), "歷史"); await settle(h, 1200);
   } },
-  { id: "create-panel", name: "建立面板（＋）", async go(h) {
+  { id: "create-panel", tablet: true, name: "建立面板（＋）", async go(h) {
     await open(h, note(IDS.long));
     if (h.phone) { await click(h.page.getByRole("button", { name: "捕捉" }), "捕捉"); }
     else await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立");
     await settle(h);
   } },
 ];
+
+// ── Tablet-only screens (run.mjs --set tablet): the owner's tablet, 2026-11-17. Each leaves its surface open for the rules. ──
+const tabletNote = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+/** A note of its own with `layouts` as saved views (the tab row then has 1 + layouts.length tabs), made through the app's routes like the seed. */
+async function noteWithViews(h, id, title, layouts) {
+  await h.page.evaluate(async ({ id, title, layouts }) => {
+    const send = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    await send("/api/nodes", { id, title, markdown: "內文。\n\n- 一\n- 二\n" });
+    for (const [name, layout] of layouts) await send(`/api/nodes/${id}/views`, { name, layout });
+  }, { id, title, layouts });
+  await open(h, note(id));
+}
+const THREE_TABS = [["表格", "table"], ["看板", "kanban"]];
+const FIVE_TABS = [["表格", "table"], ["看板", "kanban"], ["白板", "canvas"], ["簡報", "slides"]];
+
+SCREENS.push(
+  { id: "view-tabs-3", tabletOnly: true, name: "筆記：檢視分頁列有 3 個分頁", async go(h) { await noteWithViews(h, tabletNote(301), "三個分頁的筆記", THREE_TABS); } },
+  { id: "view-tabs-5", tabletOnly: true, name: "筆記：檢視分頁列有 5 個分頁", async go(h) { await noteWithViews(h, tabletNote(302), "五個分頁的筆記", FIVE_TABS); } },
+  { id: "note-ink", tabletOnly: true, name: "筆記：手寫分頁", async go(h) {
+    await open(h, note(IDS.parent));
+    await click(h.page.getByRole("button", { name: "新增檢視" }), "新增檢視");
+    await click(h.page.locator("dialog[open], [role=dialog]").getByText("手寫", { exact: true }), "手寫");
+    await h.page.locator(".page-ink-surface").first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => skip("手寫頁沒有出現"));
+    await settle(h, 800);
+  } },
+  { id: "note-pdf", tabletOnly: true, name: "筆記：上傳的 PDF", async go(h) {
+    await open(h, note(IDS.long));
+    await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立");
+    const panel = h.page.locator(".create-sheet-popover");
+    await click(panel.getByRole("radio", { name: "上傳檔案", exact: true }), "上傳檔案");
+    const [chooser] = await Promise.all([h.page.waitForEvent("filechooser", { timeout: 12_000 }).catch(() => skip("沒有出現檔案選擇器")), panel.getByRole("button", { name: "建立", exact: true }).click()]);
+    await chooser.setFiles({ name: "layout-audit.pdf", mimeType: "application/pdf", buffer: makePdf() });
+    await h.page.waitForFunction(() => document.querySelector(".obsidian-title-input")?.value === "layout-audit", null, { timeout: 15_000 }).catch(() => skip("PDF 沒有開成筆記"));
+    // Drawn (a canvas with dark pixels) or the viewer's own failure text: either one ends the wait.
+    await h.page.waitForFunction(() => document.body.innerText.includes("無法載入這份 PDF") || [...document.querySelectorAll("canvas")].some((c) => !c.closest(".page-ink-surface") && c.width > 200 && c.height > 200), null, { timeout: 20_000 }).catch(() => {});
+    await settle(h, 800);
+  } },
+  { id: "slides-layouts", tabletOnly: true, name: "簡報：版型清單", async go(h) {
+    await noteWithViews(h, tabletNote(303), "簡報的筆記", [["簡報", "slides"]]);
+    await click(h.page.getByRole("tab", { name: "簡報" }), "簡報分頁"); await settle(h, 1200);
+    await click(h.page.getByRole("button", { name: /^版型/ }), "版型"); await settle(h, 700);
+  } },
+  { id: "create-place-picker", tabletOnly: true, name: "建立面板：選位置", async go(h) {
+    await open(h, note(IDS.long));
+    await click(h.page.getByRole("button", { name: "建立", exact: true }), "建立"); await settle(h, 600);
+    await click(h.page.locator(".create-sheet-popover").getByRole("button", { name: /^放在/ }), "放在"); await settle(h, 800);
+  } },
+);
 
 async function infoTab(h, name) {
   const toggle = h.page.getByRole("button", { name: "資訊", exact: true }).first();

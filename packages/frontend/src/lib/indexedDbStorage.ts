@@ -70,6 +70,21 @@ export async function idbIsStale(scope: string | null = null): Promise<boolean> 
  *  indicator. Dispatched on `self` (works in both window and worker contexts). */
 export const LOCAL_PERSIST_FAILED_EVENT = "onden:local-persist-failed";
 
+/** One read-write transaction on the snapshot store; resolves when it commits,
+ *  rejects when it errors or aborts. `body` queues the requests (and may reject early). */
+function runSnapshotTx(
+  db: IDBDatabase,
+  body: (store: IDBObjectStore, tx: IDBTransaction, reject: (reason: unknown) => void) => void,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new DOMException("Local snapshot transaction aborted", "AbortError"));
+    body(tx.objectStore(STORE), tx, reject);
+  });
+}
+
 /** `replace` stores over whatever is there (an import replaces the database on
  *  purpose); otherwise a snapshot this context never loaded is stored the same
  *  way, and a loaded one only over its own generation. */
@@ -79,12 +94,7 @@ export async function idbSave(buffer: ArrayBuffer, scope: string | null = null, 
   try {
     const db = await openIdb();
     try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE, "readwrite");
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error ?? new DOMException("Local snapshot transaction aborted", "AbortError"));
-        const store = tx.objectStore(STORE);
+      await runSnapshotTx(db, (store, tx, reject) => {
         const write = () => { store.put(buffer, key); store.put(next, generationKey(scope)); };
         if (replace || !knownGeneration.has(key)) return write();
         const stored = store.get(generationKey(scope));
@@ -117,12 +127,7 @@ export async function idbAdoptLegacy(buffer: ArrayBuffer, scope: string): Promis
   const next = randomUUID();
   const db = await openIdb();
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error ?? new DOMException("Local snapshot transaction aborted", "AbortError"));
-      const store = tx.objectStore(STORE);
+    await runSnapshotTx(db, store => {
       store.put(buffer, snapshotKey(scope));
       store.put(next, generationKey(scope));
       store.delete(snapshotKey(null));

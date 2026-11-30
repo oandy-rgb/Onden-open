@@ -66,6 +66,16 @@ const CASES = [
     html: `<div class="note-document" style="margin:20px;width:400px"><div style="height:34px"></div><textarea class="obsidian-title-input" style="width:380px;height:60px;display:block">筆記標題</textarea></div><div class="ui-popover" style="position:fixed;left:30px;top:40px;width:200px;height:120px;background:#fff;z-index:50"><ul role="listbox" style="margin:0;padding:4px;list-style:none"><li>清單一</li><li>清單二</li></ul></div>` },
   { rule: "R10", name: "浮層透明：底下的字穿過來", bad: true, vp: "desktop",
     html: `<div class="note-document" style="margin:20px;width:400px"><div style="height:34px"></div><textarea class="obsidian-title-input" style="width:380px;height:60px;display:block">筆記標題</textarea></div><div class="ui-popover" style="position:fixed;left:30px;top:40px;width:200px;height:120px;background:transparent;z-index:50"><ul role="listbox" style="margin:0;padding:4px;list-style:none"><li>清單一</li><li>清單二</li></ul></div>` },
+  { rule: "R12", name: "彈出清單的右邊出了視窗", bad: true, vp: "desktop",
+    html: `<div class="ui-popover" style="position:fixed;left:1180px;top:100px;width:200px;height:100px;background:#fff"><ul role="listbox" style="margin:0;padding:4px;list-style:none"><li>清單一</li></ul></div>` },
+  { rule: "R12", name: "鍵盤打開後對話框比視窗高、底下的按鈕出了視窗", bad: true, vp: "desktop",
+    html: `<div role="dialog" style="position:fixed;left:300px;top:40px;width:400px;height:900px;background:#fff"><button style="position:absolute;bottom:10px">確定</button></div>` },
+  { rule: "R12", name: "浮層整個在視窗內", bad: false, vp: "desktop",
+    html: `<div class="ui-popover" style="position:fixed;left:900px;top:100px;width:200px;height:100px;background:#fff"><ul role="listbox" style="margin:0;padding:4px;list-style:none"><li>清單一</li></ul></div>` },
+  { rule: "R13", name: "浮層寬 100px、內容 220px 被切掉", bad: true, vp: "desktop",
+    html: `<div class="ui-popover" style="position:fixed;left:100px;top:100px;width:100px;overflow:hidden;background:#fff"><div style="width:220px;white-space:nowrap">一行比浮層寬的選項文字</div></div>` },
+  { rule: "R13", name: "內容在浮層裡折行，不比浮層寬", bad: false, vp: "desktop",
+    html: `<div class="ui-popover" style="position:fixed;left:100px;top:100px;width:100px;overflow:hidden;background:#fff"><div>一行比浮層寬的選項文字會折行</div></div>` },
 ];
 
 const browser = await playwright.chromium.launch();

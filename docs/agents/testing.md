@@ -51,6 +51,34 @@
 - 完成時說明：哪些入口已遷移、呼叫者少理解哪些概念、保留了哪些行為、測試結果和剩餘限制。
   當本批使用案例已符合契約且驗證通過，停止擴大重構。
 
+## 測試種類一覽（2026-11-17）
+
+業主 2026-11-17：「根據目前有的測試種類添加適合的對應測試」。先看問題屬於哪一格，再把測試放進那一種；一個問題**類別**優先用一個機制（守門或共用測試）抓整類，不要每個畫面各寫一條。
+「抓不到」那一欄是這種測試的盲點：碰到那類問題，要換另一種測試或兩種一起用。
+
+| 種類 | 檔案在哪 | 怎麼跑 | 擅長抓 | 抓不到 |
+| --- | --- | --- | --- | --- |
+| 單元／元件／整合 | `packages/{backend,frontend,markdown,site,contract}/src/test/*.test.ts(x)`（前端 happy-dom；後端整合測試連隔離資料庫） | 各套件 `npm test -- <路徑>`；後端雲端用 `npm run test:pglite` | 單一函式、元件、路由的行為與權限允許／拒絕；交易、事件、復原的不變條件 | 真瀏覽器的版面與觸控；兩台裝置同時動作；建置後才出現的錯 |
+| 守門（guard） | `packages/*/src/test/guards/*.guard.test.ts`、`eslint-rules/`、`scripts/*baseline*.json`、`allowlist/owners.ts` | 前端與後端完整 vitest；`scripts/guard-lane.sh`；`npm run ratchet:check`、`dup:check`、`dup:names`、`dup:near:check` | 一整類的違規（誰能用平台全域物件、重複的工具函式、文件過時、根元素少了 `touch-action`）；基準只准減少 | 行為對不對；規則沒寫到的新種類 |
+| 性質（property） | `packages/*/src/test/properties/*.property.test.ts`（fast-check，`helpers/propsConfig.ts`） | `npm run test:props`；每晚 `test:props:long`（`PROPS_SEED` 重現） | 隨機輸入組合下的不變條件（合併不掉字、排序穩定、保存時序、手寫合併與順序無關） | 真實渲染、網路、瀏覽器的事件順序 |
+| 蛻變（metamorphic） | `searchPrefix.metamorphic*.test.ts`（前端與後端各一） | 同上，在各套件 `npm test` 內 | 沒有標準答案、但「輸入變一點、輸出關係固定」的功能（搜尋前綴變長，結果只會變少） | 絕對答案對不對 |
+| 模糊（fuzz）／變異（mutation） | `vitest.fuzz.config.ts`；`stryker.config.mjs` | `npm run test:fuzz`、`test:fuzz:long`；`npm run test:mutation` | 解析器與編輯指令吃到怪輸入不崩；測試本身有沒有牙齒 | 版面、同步、權限 |
+| 契約（contract） | `packages/contract`；`backend/src/test/apiContract.integration.test.ts`、`nodeContract.integration.test.ts`、`e2e/fullstack/hostContract.ts` | 後端 `npm test`；`npm run parity` | 前後端、三個宿主對同一支 API 的形狀與語意一致 | 畫面 |
+| 同步模擬（syncSimulator） | `backend/src/test/syncSimulator.integration.test.ts`＋`helpers/syncSim/`；`syncSimulatorMembers`；`distributedSyncSimulator.test.ts`；前端 `syncFaultSimulation.integration.property.test.ts` | `cd packages/backend && npm run test:pglite -- src/test/syncSimulator.integration.test.ts`；`SYNC_SIM_SEED`、`SYNC_SIM_RUNS`、`SYNC_SIM_REPLAY` | 多台裝置（含離線、回應遺失、延遲）對同一個空間寫入後，內容一致、不掉資料；「同時」＝兩個以同一個 base 出發的保存 | 真的用戶端程式（syncEngine、本機資料庫 worker）；畫面有沒有把別台的變動畫出來 |
+| 三宿主對照（parity） | `packages/frontend/e2e/parity/` | `npm run parity`（`--hosts node,desktop,browser`） | 同一份劇本在伺服器、桌面版、瀏覽器版的回應一致 | 畫面；多台裝置 |
+| 桌面版（desktop） | `packages/desktop/test`、`scripts/desktopCheck.mjs` | `npm run desktop:check` | 打包漏檔、桌面版啟動 | 版面 |
+| 全端 e2e | `packages/frontend/e2e/fullstack/*.spec.ts`（Playwright，兩個瀏覽器環境＝兩台裝置） | `npm run e2e:cloud-stack -- --run …`（見下節） | 真的伺服器＋真的前端、多台裝置、SSE 即時更新、真手指／筆事件 | 慢；PGlite 版抓不到真 Postgres 才有的差異 |
+| 瀏覽器版連續腳本 | `packages/frontend/e2e/browser-app/*.mjs`（`run-all.mjs`、`smoke.mjs`、`dayWalk.mjs`、`dayWalkTablet.mjs`；`run-all.mjs` 會跑它們，`npm run e2e:day-walk-tablet` 單跑） | 根目錄 `npm run build:browser` 後，在 `packages/frontend` 跑 `node e2e/browser-app/<腳本>` | 同一段使用流程不重置地走完（一路上每一步下一個控制項看得到、按得到）；觸控與平板尺寸 | 兩台裝置（瀏覽器版的後端在頁面 worker 裡，一個環境一個資料庫） |
+| 版面稽核（layout-audit） | `packages/frontend/e2e/layout-audit/`；平板組基準 `e2e/layout-audit-tablet.baseline.json` | `npm run layout:audit`；平板 `npm run layout:audit:tablet`（手動跑，沒有接進 CI 或 run-all）；規則自測 `npm run layout:audit:selftest` | 可按的東西被蓋住、重疊、文字被切、浮層出視窗、橫向捲軸、手機點擊目標 | 內容對錯、顏色、好不好看；WebKit 與真機 |
+| 無障礙（a11y） | `packages/frontend/src/test/a11y/`（axe、對比度、圖示按鈕名稱） | 前端 `npm test` | 缺名稱、對比不足 | 實際螢幕閱讀器 |
+| 效能 | `bench-budgets.json`、`scripts/bench/`、`vitest.perf.config.ts`、`packages/frontend/scripts/check-boot-bundle.mjs` | `npm run bench`、`npm run bench:check`；前端 `npm run build` | 開機 JS 大小、查詢耗時退步 | 真機的體感 |
+| 探針（probes） | `packages/frontend/e2e/probes/`、`fullstack/zz*.spec.ts` | `npm run e2e:probes` | 只印數值、找問題；不是驗收 | 保護（綠燈不代表受保護） |
+
+**預期失敗怎麼寫**（已知缺陷、修正在別的分支）：不 skip、不讓 CI 紅，各種測試用自己既有的寫法——vitest 用 `it.fails`（缺陷修好時反而變紅，提醒刪掉）、Playwright 用 `test.fail`、
+版面稽核用基準檔（修好的只提示請刪；新違規才失敗）、瀏覽器版連續腳本用 `report.expectFail`（印 XFAIL；轉綠時失敗，提醒刪掉）。每一條要在註解寫明實測日期與對應的修正，並證明它在缺陷存在時是因為缺陷而紅，不是寫錯。
+
+**尚未存在**：外觀普查（分支 `test/style-census`）還沒合併，這裡沒有它的一列；合併後補上。
+
 ## 驗收分層：每個 PR（雲端）／合併前（筆電）／每晚（雲端）
 
 業主筆電只有 7 GB，所有完整驗收排隊會超過一小時。能在雲端（沒有 docker、沒有真 Postgres）跑的都搬到雲端，筆電只留雲端做不到的。
@@ -64,7 +92,7 @@
 
 **每個測試都要有 CI 在跑**（擁有者 2026-11-22）：`packages/markdown/src/test/guards/ciReach.guard.test.ts`（在守門通道）用 `scripts/ciReachLib.mjs` 從會自己啟動的 workflow（push、pull_request、schedule）一路追 `npm run`、`cd`、`vitest`、`node`、`bash` 與它們啟動的腳本，找出沒有任何工作會跑的測試檔（vitest 由 `vitest list` 判斷歸屬）與檢查指令（`test`、`check`、`lint`、`e2e`… 開頭或 `:check` 結尾）。新加的測試或指令沒進 CI 就失敗：把它放進 `ci.yml` 的工作或 `scripts/guard-lane.sh`，或在 `scripts/ci-reach-baseline.json` 寫明刻意不跑的理由（只准減少）。`covered` 一欄是「同一個檢查在另一個測試裡跑」，守門會查那個測試真的有人跑、而且用到同一個模組。已知看不到的（note-91 審查 #1947）：工作的 `if:` 不看（`ci.yml` 裡的工作都算有在跑，刪掉 `scheduled.yml` 或寫 `if: false` 守門仍綠）；環境變數前綴不看（`test:pglite`、`test:fuzz:long` 和一般跑法算同一個）；Playwright 的 `--grep`、`--project` 與測試裡的 skip 不看，檔案歸屬從設定檔文字讀（守門環境沒裝 Playwright；`testMatch` 是算出來的設定不認領任何檔案，`run.sh --config <檔>` 算那份設定）。`vitest run <路徑>` 只算那個資料夾，用執行時才算出的清單（`$files`）的那一行什麼都不算。
 
-**手動、不在任何 CI 工作裡**：`packages/frontend/e2e/browser-app/run-all.mjs`（先 `npm run build:browser`）。它跑瀏覽器版冒煙之後的各個功能腳本，結尾是 `dayWalk.mjs`——一個學生的一天走成**一次連續的操作**（開站、建立面板、打字、傳 PDF、搜尋、手寫、放大、重新整理），桌面 1280 與平板橫向（`layout-audit/env.mjs` 的 `PROFILES`）各一輪；步驟在 `walk/steps.mjs`，新的一天是新的步驟清單。已知會紅的標 `XFAIL`（變綠會失敗）；沒有「時有時無就放行」這一類（見 PR #1830 的審查）。等瀏覽器版冒煙測試回到綠，再決定要不要給它一個 CI 工作。
+**手動、不在任何 CI 工作裡**：`packages/frontend/e2e/browser-app/run-all.mjs`（先 `npm run build:browser`）。它跑瀏覽器版冒煙之後的各個功能腳本，結尾是 `dayWalk.mjs`——一個學生的一天走成**一次連續的操作**（開站、建立面板、打字、傳 PDF、搜尋、手寫、放大、重新整理），桌面 1280 與平板 1204×714（`layout-audit/env.mjs` 的 `TABLET_PROFILES`）各一輪；步驟在 `walk/steps.mjs`，新的一天是新的步驟清單。已知會紅的標 `XFAIL`（變綠會失敗）；沒有「時有時無就放行」這一類（見 PR #1830 的審查）。等瀏覽器版冒煙測試回到綠，再決定要不要給它一個 CI 工作。
 `run-all.mjs` 也由每日排程的 `scheduled-browser` 跑，上面「手動」是指本機單獨跑的方式。觸控點擊的回歸腳本 `tapBelowLastLine.mjs`（點最後一行下面的空白：Pixel 5、平板、iPhone、桌面，鍵盤開著與從沒聚焦兩種起點；手指與手寫筆斷言有焦點、游標在文件尾、接著打的字出現在最後；滑鼠不變：只在編輯框內放游標）也在 `run-all.mjs` 裡；改編輯器的觸控或結尾空間時單獨跑 `node e2e/browser-app/tapBelowLastLine.mjs --profile pixel5`。
 
 **新增或修改測試後、合併前**：跑 `npm run test:repeat-changed`（`scripts/repeat-changed-tests.sh [次數]`，預設 5）。它找出相對 `git merge-base HEAD origin/main`
@@ -77,7 +105,7 @@ markdown 守門的 `test/guards/sources.ts` 的 `nameLengthLimitSites`／`builds
 讀取權限關卡（`eslint-rules/require-read-gate.js`）同理：`gateEvidence.js` 只認呼叫或使用，不認 import 或註解。守門自己要有「擋得住違規樣本、不誤擋擁有者」的測試，誤判過的寫法補進去。
 
 **每次合併前都要過守門通道**：`scripts/guard-lane.sh`（筆電約 3.5 分鐘，雲端也能跑）。公開庫的 CI 手動啟動時也會跑它（`gh workflow run ci.yml --repo oandy-rgb/Onden-open --ref <分支>`；PR 說明有「不需要更新說明」時加 `-f pr_body=不需要更新說明`），所以推公開庫的那一次同時是守門的那一次，不必在筆電另跑。它依序跑 markdown 套件完整測試（裡面的守門會掃前後端原始碼）、
-site 套件測試、後端與前端的 `src/test/guards/`、`ratchet:check`、`changes:check`、合併閘門的自我測試（`scripts/merge-gate-selftest.sh`）。只跑自己那個套件的 PR 仍可能弄壞這些：
+site 套件測試、後端與前端的 `src/test/guards/`、`ratchet:check`、`changes:check`、合併閘門的自我測試（`scripts/merge-gate-selftest.sh`）、`audit:check`（`scripts/audit.mjs`：正式出貨套件的安全公告以 GHSA 編號比對 `scripts/audit-baseline.json`，多了就擋、修掉的要刪掉；要連 npm 公告資料庫，查不到時以 2 結束）。只跑自己那個套件的 PR 仍可能弄壞這些：
 2026-11-10 的 main 同時帶著過期的資料庫型別檔、五個紅的 markdown 守門和一個紅的 site 測試，每個都是「自己的套件全綠」的 PR 合進來的。
 合併的人在 PR 分支（已併入最新 main）上跑，紅的不合併；雲端任務的驗證清單也要列這一條。它不取代完整套件。實際合併只經過合併閘門 `scripts/ci/mergeGate.sh`（2026-11-23；規則見 `scripts/public-mirror/README.md`）：它查公開 CI 對測過的那棵樹全綠、PR 測完沒再推、審查結論可合併。
 

@@ -22,6 +22,7 @@ import type { TestProject } from "vitest/node";
 import { databaseName, isTestDatabase } from "./helpers/testDatabase.js";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { dropNodeDatabases, runId } from "./helpers/distSim/nodeDatabaseNames.js";
+import { readDefinitions } from "./helpers/dbDefinitions.js";
 
 
 // Snapshot databases other work relies on: never drop or rebuild them.
@@ -53,12 +54,21 @@ async function buildPgliteTemplate(): Promise<void> {
   await pool.query(`UPDATE workspaces SET modules_confirmed = COALESCE(modules_confirmed, '[]'::jsonb) || '["ai"]'::jsonb
                     WHERE slug = 'default' AND NOT COALESCE(modules_confirmed, '[]'::jsonb) ? 'ai'`);
   const db = await pglite!.database();
+  saveDefinitions(await readDefinitions(db));
   const tar = Buffer.from(await (await db.dumpDataDir("none")).arrayBuffer());
   await pool.end();
   const file = resolve(templateDir(), "template.tar");
   writeFileSync(file, tar);
   process.env.ONDEN_PGLITE_SNAPSHOT = file;
   console.log(`[db] PGlite test template built in ${Date.now() - started} ms (${(tar.length / 1048576).toFixed(1)} MiB)`);
+}
+
+/** The functions, triggers and views as migration left them: test files are compared with this when they end (dbDefinitionsGuard.ts). */
+function saveDefinitions(definitions: Record<string, string>): void {
+  const file = resolve(templateDir(), "db-definitions.json");
+  writeFileSync(file, JSON.stringify(definitions));
+  process.env.ONDEN_DB_DEFINITIONS_FILE = file;
+  console.log(`[db] ${Object.keys(definitions).length} functions, triggers and views recorded; a test file that changes one fails`);
 }
 
 /** One temp directory per run, and every worker's `os.tmpdir()` points into it (env is inherited by the workers started
@@ -132,6 +142,7 @@ async function prepare(project: TestProject): Promise<void> {
     // The shared default workspace (the one getWorkspaceId() answers) has the ai module agreed to, like a
     // workspace that used AI before it became a module (migration 159): many files run agent tools and
     // MCP routes there at the same time, and none of them may depend on another having turned it on.
+    saveDefinitions(await readDefinitions(c));
     await c.query(`INSERT INTO workspaces (name, slug, modules_confirmed) VALUES ('Test', 'default', '["ai"]'::jsonb)
                    ON CONFLICT (slug) DO UPDATE SET modules_confirmed = COALESCE(workspaces.modules_confirmed, '[]'::jsonb) || '["ai"]'::jsonb
                    WHERE NOT COALESCE(workspaces.modules_confirmed, '[]'::jsonb) ? 'ai'`);

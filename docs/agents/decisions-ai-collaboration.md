@@ -1,7 +1,7 @@
 # AI 協作的決定：AI 的修改先是「待審建議」
 
 > 狀態：現行
-> 涵蓋：packages/backend/src/services/aiSuggestions.ts, packages/backend/src/services/aiSuggestionBlocks.ts, packages/backend/src/services/agentRuntime/**, packages/backend/src/services/agentSessionMemory.ts, packages/backend/src/services/aiRoles.ts, packages/backend/src/services/aiSetup.ts, packages/backend/src/services/selectionDelivery.ts, packages/backend/src/services/panelChat.ts, packages/backend/src/spine/toolScope.ts, packages/frontend/src/settings/ai/**, packages/frontend/src/components/infoAi/**
+> 涵蓋：packages/backend/src/services/aiSuggestions.ts, packages/backend/src/test/guards/aiDirectWriteDoors.ts, packages/backend/src/services/aiSuggestionBlocks.ts, packages/backend/src/services/agentRuntime/**, packages/backend/src/services/agentSessionMemory.ts, packages/backend/src/services/aiRoles.ts, packages/backend/src/services/aiSetup.ts, packages/backend/src/services/selectionDelivery.ts, packages/backend/src/services/panelChat.ts, packages/backend/src/spine/toolScope.ts, packages/frontend/src/settings/ai/**, packages/frontend/src/components/infoAi/**
 
 分批的範圍、被取代的做法與當時的進度在 [decisions-ai-collaboration-history.md](decisions-ai-collaboration-history.md)；本文只寫現在成立的規則。
 
@@ -19,6 +19,9 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 - **誰能提建議**：對該筆記有 `write_node` 才能提；新增筆記與標籤變更在 `suggest` 下被 `mutate` 拒絕（`suggest_only`），訊息指引改用留言。
 - **@ai 回覆**：`suggest` 角色完成時，回覆存在 session（`reply_markdown`），不寫筆記；使用者按「插入筆記」呼叫 `insertReplyAsSuggestion`，建一則 insert 建議。`apply` 的既有 agent 照舊把回覆寫進筆記。
 - **未處理的建議**：不刪除、不自動拒絕；超過 `OLDER_AFTER_DAYS`（30 天）標「較舊」（`suggestionsForNode` 回 `older`）。
+- **被移除的 AI，它的待核准提案一併撤回**（業主 2026-11-23）：移除 AI 時，它提出、還沒核准的標籤包（outbox `pending_approval`）在移除的同一個交易裡結束為「已撤回」，
+  不再出現在待核准清單、不能再被核准，歷史記 `EFFECT_REJECTED`（`reason: "requester_removed"`，由 `ACTOR_DELETED` 引起）。別的 AI 的提案不受影響。
+  以前留下的漏網提案在核准時被拒並撤回。入口：`services/outbox.ts` `withdrawHeldEffectsOf`；測試 `removedAgentProposals.integration.test.ts`。
 
 ## 已實作的契約
 
@@ -331,3 +334,10 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 - **空白狀態**：一句話（它是做什麼的；你同意之前 AI 不改任何內容）加三個可以直接點的開頭（摘要這則筆記、找相關筆記、建議怎麼改），點了就送出，輸入框裡打到一半的字不動。沒有插圖。
 - **AI 會讀的內容**：輸入框上方的小標籤：這則筆記（固定，沒有 ✕）、用 `@` 加進來的筆記與標籤（可以移除）。`ScopeBox` 改樣式，沒有重做。
 - **沒變的**：送到伺服器的內容、回答怎麼存、`write_mode`（一律只提建議）、離線時的行為都沒動。`onShowContent` 只剩「功能」分頁的導覽還在用，AI 這條手機路徑（先切回內容再跳轉）已移除。
+
+## 直接寫入的入口只減不增（2026-11-30，`test/ai-direct-write-doors`）
+
+只有測試，不改任何行為，也不改誰能寫什麼。`packages/backend/src/test/guards/aiDirectWriteDoors.ts` 列出「AI 能直接改筆記（`actors.write_mode = 'apply'`）」的所有入口，現在只有兩個：
+擁有者在設定 › AI 把某個 AI 切成「直接改」，以及建議功能出現之前就存在的舊 AI。`aiDirectWriteDoors.integration.test.ts` 用真正的 app 把每一條寫入路由都以擁有者身分試一遍，
+找到的入口集合必須和清單完全相同：多一個入口要先寫進清單（審查看得到），少一個要先從清單拿掉。清單由 `npm run ratchet:check`（`// ratchet:list`）保證只減不增。
+測試裡的「對照」案例確認探測本身看得到新出現的直接寫入者，且送出的請求都被接受（被拒絕的請求同樣看不到新入口，不能當成「沒有入口」）。

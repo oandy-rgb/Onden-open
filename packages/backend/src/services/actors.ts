@@ -36,6 +36,7 @@ import { mutate, requireActor, UnauthorizedError } from "../spine/mutate.js";
 import { isSessionActorType, isWorkspaceOwner } from "../spine/authority.js";
 import { createToken, revokeToken, setTokenAccess, revokeTokensIssuedBy } from "./agentTokens.js";
 import { endTemporarySessionsOpenedBy } from "./participantSessions.js";
+import { withdrawHeldEffectsOf } from "./outbox.js";
 import { TOKEN_ACCESS_LEVELS, isTokenAccess, toolsForAccess } from "./agentTools/index.js";
 import { recordMemberRemoval, liftMemberRemoval, endUserSessions, isMemberRemoved } from "./memberRemovals.js";
 import {
@@ -688,6 +689,9 @@ export async function removeActor(authenticated: ActorCtx | null, id: string): P
       await revokeTokensIssuedBy(workspaceId, id);
       // The same for the temporary sessions they opened: they end with the person.
       await endTemporarySessionsOpenedBy(workspaceId, id);
+      // What they asked the owner to approve (an agent's proposed tag pack) is
+      // withdrawn with them: off the approval queue, never installed.
+      await withdrawHeldEffectsOf(actor, workspaceId, id);
       // Their personal space becomes a shared space nobody is in, every
       // switch off — through the space service, so its SPACE_UPDATED is
       // recorded and the published site drops their pages (D118).

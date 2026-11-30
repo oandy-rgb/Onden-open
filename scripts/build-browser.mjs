@@ -7,22 +7,15 @@
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { browserAliases, checkBrowserAliases, findPackageDir } from "./browserAliases.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const backend = join(root, "packages/backend");
 const frontend = join(root, "packages/frontend");
 const outDir = join(frontend, "dist-browser");
-const nm = (name) => join(root, "node_modules", name);
-// The @better-auth/core that the backend's better-auth itself loads: npm may keep better-auth (and so its core) under
-// packages/backend/node_modules rather than at the root, and a root-relative path would then find nothing, or an older core.
-const betterAuthCoreDir = (() => {
-  const betterAuth = createRequire(join(backend, "package.json")).resolve("better-auth");
-  return dirname(dirname(createRequire(betterAuth).resolve("@better-auth/core"))); // <core>/dist/index.mjs → <core>
-})();
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 // Build parameters (docs/architecture/browser-app.md §13): --tag=<label> names the version in the help page's report;
 // --report-url=<address> adds a "where to report" link there (absent: nothing is shown).
@@ -37,27 +30,11 @@ const step = (name, fn) => (only && only !== name ? undefined : fn());
 const shims = join(backend, "browser-shims");
 const UNAVAILABLE_PACKAGES = /^(sharp|pg|simple-git|pagefind|web-push|rss-parser|@hono\/node-server|@octokit\/[^/]+|octokit-commit-multiple-files|@modelcontextprotocol\/sdk)(\/.*)?$/;
 const UNAVAILABLE_BUILTINS = /^(node:)?(http|https|http2|net|tls|dns|os|zlib|child_process|module|string_decoder|timers|assert|constants|readline|worker_threads|perf_hooks)$/;
-const ALIASES = {
-  "node:async_hooks": join(shims, "asyncHooks.mjs"), async_hooks: join(shims, "asyncHooks.mjs"),
-  "node:crypto": join(shims, "crypto.mjs"), crypto: join(shims, "crypto.mjs"),
-  "node:util": join(shims, "util.mjs"), util: join(shims, "util.mjs"),
-  "node:url": join(shims, "url.mjs"), url: join(shims, "url.mjs"),
-  "node:stream": join(shims, "stream.cjs"), stream: join(shims, "stream.cjs"),
-  archiver: join(shims, "archiver.mjs"),
-  // An in-memory file system (the staged backup upload lives there) and the zip reader over it: restoring a backup.
-  "node:fs": join(shims, "fs.mjs"), fs: join(shims, "fs.mjs"),
-  "node:fs/promises": join(shims, "fsPromises.mjs"), "fs/promises": join(shims, "fsPromises.mjs"),
-  "node:stream/promises": join(shims, "streamPromises.mjs"), "stream/promises": join(shims, "streamPromises.mjs"),
-  yauzl: join(shims, "yauzl.mjs"),
-  "node:path": nm("path-browserify/index.js"), path: nm("path-browserify/index.js"),
-  "node:events": nm("events/events.js"), events: nm("events/events.js"),
-  "node:buffer": nm("buffer/index.js"), buffer: nm("buffer/index.js"),
-  // Packages whose "browser" condition reaches for the DOM, which a worker does not have.
-  "decode-named-character-reference": nm("decode-named-character-reference/index.js"),
-  "hast-util-from-html-isomorphic": nm("hast-util-from-html-isomorphic/lib/index.js"),
-  // better-auth's browser build keeps one global where Node keeps one per request.
-  "@better-auth/core/async_hooks": join(betterAuthCoreDir, "dist/async_hooks/index.mjs"),
-};
+const browserAliasTable = browserAliases({ root, backend, shims });
+const ALIASES = browserAliasTable.aliases;
+// Before anything is built: an alias whose file is missing, or is another version than its user loads, stops here with its name.
+const aliasProblems = checkBrowserAliases(browserAliasTable, { shims });
+if (aliasProblems.length) throw new Error(`瀏覽器版建置的別名有問題，先不建置：\n- ${aliasProblems.join("\n- ")}`);
 
 /** esbuild's own alias matches by path prefix ("util" would also take "util/types"); these are whole specifiers. */
 function exactAliasPlugin(table) {
@@ -157,9 +134,9 @@ async function bundleWorker() {
   writeFileSync(workerPath, fixed);
   writeFileSync(join(outDir, "worker.meta.json"), JSON.stringify(result.metafile));
   // PGlite's engine, filesystem image and extensions are fetched by URL next to the worker.
-  const pg = nm("@electric-sql/pglite/dist");
+  const pg = join(findPackageDir("@electric-sql/pglite", backend), "dist");
   for (const f of ["pglite.wasm", "pglite.data", "pg_trgm.tar.gz", "pgcrypto.tar.gz"]) copyFileSync(join(pg, f), join(outDir, f));
-  copyFileSync(nm("@electric-sql/pglite-pgvector/dist/vector.tar.gz"), join(outDir, "vector.tar.gz"));
+  copyFileSync(join(findPackageDir("@electric-sql/pglite-pgvector", backend), "dist/vector.tar.gz"), join(outDir, "vector.tar.gz"));
   // initdb only runs for an empty data directory; the packaged snapshot means it never does.
   if (process.argv.includes("--with-initdb")) copyFileSync(join(pg, "initdb.wasm"), join(outDir, "initdb.wasm"));
 }

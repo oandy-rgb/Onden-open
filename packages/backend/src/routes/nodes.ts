@@ -3,7 +3,7 @@ import { READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { readStandpoint } from "../services/sync/index.js";
 import { StatusError } from "../statusError.js";
 import { readJsonBody, uuidParam } from "./params.js";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import { listInkVersionRows, listBodyHistoryRows, getNoteForExport, getLiveNodeRow, listNodeAttributeRows } from "../services/nodeReads.js";
@@ -47,7 +47,8 @@ import { findBlockHome } from "../services/blockRefLookup.js";
 import { listBlockCitations } from "../services/blockCitations.js";
 import { CLIENT_NOW_HEADER, editAgeMs } from "../services/clientClock.js";
 
-const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
+type Env = { Variables: { actor: ActorCtx | null } };
+const router = new Hono<Env>();
 
 // search must be registered before /:id
 //
@@ -626,21 +627,19 @@ router.put("/:id/position", async (c) => {
 
 // ── Tag apply / remove ──────────
 
-router.put("/:id/tags/:tagId", async (c) => {
-  const changed = await applyTagToNode({
-    workspaceId: await getWorkspaceId(), actor: requireActor(c.get("actor")),
-    nodeId: c.req.param("id"), tagId: c.req.param("tagId"),
-  });
-  return c.json(changed ? { ok: true } : { ok: true, noop: true });
-});
+// 套用與移除標籤共用同一個請求形狀；回 noop 表示本來就是那個狀態。
+function tagMembershipRoute(change: typeof applyTagToNode | typeof removeTagFromNode) {
+  return async (c: Context<Env, "/:id/tags/:tagId">) => {
+    const changed = await change({
+      workspaceId: await getWorkspaceId(), actor: requireActor(c.get("actor")),
+      nodeId: c.req.param("id"), tagId: c.req.param("tagId"),
+    });
+    return c.json(changed ? { ok: true } : { ok: true, noop: true });
+  };
+}
 
-router.delete("/:id/tags/:tagId", async (c) => {
-  const changed = await removeTagFromNode({
-    workspaceId: await getWorkspaceId(), actor: requireActor(c.get("actor")),
-    nodeId: c.req.param("id"), tagId: c.req.param("tagId"),
-  });
-  return c.json(changed ? { ok: true } : { ok: true, noop: true });
-});
+router.put("/:id/tags/:tagId", tagMembershipRoute(applyTagToNode));
+router.delete("/:id/tags/:tagId", tagMembershipRoute(removeTagFromNode));
 
 // ── 本篇的段落 (paragraph anchors) ──────────────────────────────────────────
 

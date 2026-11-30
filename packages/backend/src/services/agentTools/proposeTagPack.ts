@@ -7,6 +7,8 @@ import { attributeFieldSchema } from "../fieldSchema.js";
 import { assertFieldNamesAllowed, withoutAutomation } from "../tagWrites.js";
 import { eventActorType } from "../../types.js";
 import type { AgentTool } from "./types.js";
+import { withEventTransaction } from "../../spine/eventTransaction.js";
+import { resolveCurrentActor } from "../../spine/currentActor.js";
 
 // The AI-pack rail (⑥ #review groundwork): an agent can PROPOSE a tag pack —
 // schema fields + policy + module settings (what a module like #review reads) +
@@ -74,11 +76,17 @@ export const proposeTagPack: AgentTool<z.infer<typeof Args>, ProposeTagPackResul
     await assertFieldNamesAllowed(workspaceId, v.pack.fields, []);
     const note = "pack proposal filed; it installs only if the workspace owner approves it in the inbox";
     if (dryRun) return { status: "pending_approval", note: `[dry-run] ${note}` };
-    await enqueueTagPackProposal({
-      workspaceId,
-      pack,
-      requestedByActorId: actor.id,
-      requestedByActorType: eventActorType(actor.type),
+    // Filed under the event lock with the agent re-read, the same lock its
+    // removal takes (services/actors.ts removeActor withdraws what it asked
+    // for): a proposal cannot land after the removal and outlive it.
+    await withEventTransaction(workspaceId, async () => {
+      const current = await resolveCurrentActor(actor, workspaceId);
+      await enqueueTagPackProposal({
+        workspaceId,
+        pack,
+        requestedByActorId: current.id,
+        requestedByActorType: eventActorType(current.type),
+      });
     });
     return { status: "pending_approval", note };
   },

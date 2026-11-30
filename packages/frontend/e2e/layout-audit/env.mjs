@@ -21,12 +21,17 @@ export const VIEWPORTS = [
   { id: "1440-dark", label: "桌面 1440×900 深色", width: 1440, height: 900, dark: true },
 ];
 
-/** Named device profiles for scripts that are not part of the width audit (VIEWPORTS is what `layout:audit` walks, so a
- *  profile added there would change the audit's baseline). Same shape as a VIEWPORTS row; pass it to openApp().
- *  `tablet-landscape`: a tablet held sideways — 1280×800, 2 device pixels per CSS pixel, touch (e2e/browser-app/dayWalk.mjs). */
-export const PROFILES = {
-  "tablet-landscape": { id: "tablet-landscape", label: "平板橫向 1280×800 觸控", width: 1280, height: 800, deviceScaleFactor: 2, touch: true },
-};
+/** The tablet set (`run.mjs --set tablet`): the owner's Galaxy Tab S9, held sideways, measured 2026-11-17 — about 1204×714 CSS pixels, touch.
+ *  Kept apart from VIEWPORTS: the main audit's baseline only ever shrinks (scripts/ratchetLib.mjs), so a new width cannot join it.
+ *  `panes`: both side panes opened wide (the app's own saved widths, lib/paneWidths.ts), which leaves the note column about 435 px — the
+ *  "three columns open" the owner reported; at the default widths the note column is 664 px wide and none of those problems show.
+ *  The second row is the same width with the on-screen keyboard open (the window is 372 px high; the app reads visualViewport,
+ *  which Chromium shrinks the same way as the window). */
+const TABLET_PANES = { "onden.sidebarWidth": "400", "onden.inspectorWidth": "369" };
+export const TABLET_PROFILES = [
+  { id: "tablet-1204", label: "平板 1204×714 觸控，三欄都開", width: 1204, height: 714, deviceScaleFactor: 2, touch: true, tablet: true, storage: TABLET_PANES },
+  { id: "tablet-1204-kbd", label: "平板 1204×372 觸控，鍵盤打開", width: 1204, height: 372, deviceScaleFactor: 2, touch: true, tablet: true, storage: TABLET_PANES },
+];
 
 export const READY_TEXT = "歡迎來到 Onden 試用版";
 
@@ -48,6 +53,8 @@ export function startSite(dir = "dist-browser", options = {}) {
 /** Open the app in a fresh browser context (its own empty database), put the fixed data in, reload so the app shows it. */
 export async function openApp(browser, site, vp, { seed = true, extraSeed = null, beforeLoad = null } = {}) {
   const context = await browser.newContext(contextOptions(vp));
+  // Device preferences the profile starts with (the app reads them when it loads, so they go in before the first page does).
+  if (vp.storage) await context.addInitScript((entries) => { for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value); }, vp.storage);
   if (beforeLoad) await beforeLoad(context);
   const page = await context.newPage();
   const errors = [];

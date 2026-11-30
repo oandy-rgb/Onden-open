@@ -4038,6 +4038,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "That restore is not known here.": "找不到這次還原。",
   "The trial version doesn't have this feature.": "試用版沒有這項功能。",
   "No feature that is on can carry out this action any more.": "目前沒有開啟中的功能能執行這個動作。",
+  "The AI that suggested this was removed, so its suggestion was withdrawn.": "提出這項建議的 AI 已被移除，建議已撤回。",
   "A rewind can change at most 2000 notes at once. Uncheck some and try again.": "一次最多還原 2000 篇，請取消勾選一些再試。",
   "This rewind no longer exists, or you can't see it.": "這次還原已經不存在，或你看不到。",
   "That time zone or start hour isn't one Onden can use.": "這個時區或換日時間無法使用。",

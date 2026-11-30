@@ -320,6 +320,10 @@ const ALLOW: Record<string, Allow> = {
     reason: "better-auth's own public endpoints (sign-in / sign-up); the handler is mocked here",
     skip: ["anonymous", "viewer", "editor", "token"],
   },
+  "POST /api/csp-report": {
+    reason: "browsers' reports of the app page's CSP: taken from anyone, before the sign-in guard; writes no row, only a log line without page content (cspReport.test.ts)",
+    skip: ["anonymous", "viewer", "editor", "token"],
+  },
   "POST /api/invites/claim": {
     reason: "a signed-in person claims their own invite; a member who already belongs gets 409",
     may2xx: [...MEMBERS],

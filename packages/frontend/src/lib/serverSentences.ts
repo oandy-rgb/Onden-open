@@ -76,6 +76,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   name_collision: "Something with that name already exists.",
   already_reviewed: "This was already reviewed.",
   already_decided: "This was already decided.",
+  proposal_withdrawn: "The AI that suggested this was removed, so its suggestion was withdrawn.",
   owner_role_fixed: "The workspace owner's role can't be changed.",
   invalid_role: "That role doesn't exist.",
   email_required: "A person is invited by email.",

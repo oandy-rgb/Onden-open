@@ -6,6 +6,7 @@
 // server cannot be reached (offline, or the server is down).
 
 import { isCalendarDay } from "@onden/markdown";
+import { EXTERNAL_EVENT_NOTE_NAMESPACE, externalEventNoteIdName } from "@onden/markdown/contract";
 import { getPrefJson, setPrefJson, type Pref } from "./prefs";
 import { nameBasedUUID } from "./uuid";
 
@@ -45,11 +46,9 @@ export function eventsOnDay(events: readonly ExternalEvent[], date: string): Ext
     .sort((a, b) => Number(b.all_day) - Number(a.all_day) || a.starts_at.localeCompare(b.starts_at) || a.title.localeCompare(b.title));
 }
 
-const NOTE_NAMESPACE = "7c1f2a9e-5b3d-4e8a-9c46-2d0b1a8f6e53";
-
 /** The id of the note made from this event: the same everywhere, so opening the event again finds that note. */
 export function eventNoteId(event: Pick<ExternalEvent, "id">): string {
-  return nameBasedUUID(NOTE_NAMESPACE, `external-event:${event.id}`);
+  return nameBasedUUID(EXTERNAL_EVENT_NOTE_NAMESPACE, externalEventNoteIdName(event.id));
 }
 
 export function keepExternalEvents(answer: CachedExternalEvents): void {

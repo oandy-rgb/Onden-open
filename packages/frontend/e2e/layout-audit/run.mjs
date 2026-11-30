@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // 版面規則檢查：用程式量元素位置，檢查通用規則（不存基準截圖）。對象是瀏覽器版（npm run build:browser 的 dist-browser）。
 //   node e2e/layout-audit/run.mjs [--widths 1280,pixel5] [--screens note-long,daily] [--rules R1,R3] [--jobs 3]
-//        [--update-baseline] [--shots <dir>] [--json <file>] [--dir dist-browser]
+//        [--update-baseline] [--shots <dir>] [--json <file>] [--dir dist-browser] [--set tablet]
 // 結果與 baseline.json 比對：基準外的新違規 → exit 1；基準裡已修好的 → 提示刪掉那筆（不失敗）。
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { here, launch, startSite, openApp, VIEWPORTS } from "./env.mjs";
+import { here, launch, startSite, openApp, VIEWPORTS, TABLET_PROFILES } from "./env.mjs";
 import { SCREENS, Skip } from "./screens.mjs";
 import { RULES } from "./rules/index.mjs";
 import { baselineReason } from "./reasons.mjs";
@@ -13,12 +13,16 @@ import { baselineReason } from "./reasons.mjs";
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
 const flag = (name) => process.argv.includes(name);
 const list = (name) => arg(name)?.split(",").filter(Boolean) ?? null;
-const widths = VIEWPORTS.filter((v) => !list("--widths") || list("--widths").includes(v.id));
-const screens = SCREENS.filter((s) => !s.census).filter((s) => !list("--screens") || list("--screens").includes(s.id));
+// `--set tablet`: the tablet widths and the screens that carry `tablet` / `tabletOnly` (screens.mjs), against their own baseline file.
+// The main audit never sees `tabletOnly` screens or the tablet widths, so its baseline and numbers stay what they were.
+const tabletSet = arg("--set") === "tablet";
+const widths = (tabletSet ? TABLET_PROFILES : VIEWPORTS).filter((v) => !list("--widths") || list("--widths").includes(v.id));
+const screens = SCREENS.filter((s) => !s.census).filter((s) => (tabletSet ? s.tablet || s.tabletOnly : !s.tabletOnly)).filter((s) => !list("--screens") || list("--screens").includes(s.id));
 const rules = RULES.filter((r) => !list("--rules") || list("--rules").includes(r.id));
 const jobs = Number(arg("--jobs") ?? 3);
 const shotsDir = arg("--shots");
-const BASELINE = join(here, "baseline.json");
+// The tablet set's baseline is a file of its own (a new group for scripts/ratchetLib.mjs; it only shrinks from the day it is merged).
+const BASELINE = tabletSet ? join(here, "..", "layout-audit-tablet.baseline.json") : join(here, "baseline.json");
 const t0 = Date.now();
 
 if (flag("--rewrite-reasons")) { // 只改基準裡的原因（reasons.mjs 改過之後用），不跑審核

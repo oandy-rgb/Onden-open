@@ -81,6 +81,15 @@
 
 ## 紀錄
 
+### 2026-11-18　還原換號的隨機測試假設「還原後一定寫了東西」（測試的模型錯了；邊界沒走到）
+- **發生了什麼**：#1881 讓隨機測試每次換種子後，公開庫 CI 第 44290112339 次執行（後端、真 Postgres）紅在 `nodeRenewal.integration.test.ts` 的性質測試：反例 `[0,1,1,1]`（備份前寫 0 次、備份後 1 次、還原後 1 次、種子 1），`expected 0 to be greater than 0`。備份前沒寫，還原後的資料庫沒有產生器自己的筆記；還原後那一次產生器抽到「改標題／搬移／丟垃圾桶」這類沒有對象的操作，什麼都沒寫，新編號的時鐘停在 1。測試卻斷言「還原後一定多出新的（來源, 序號）」。產品沒有錯：`sync_renew_node_id`（`packages/backend/db/migrations/213_renew_node_id.sql:59`）不論之前寫過什麼都換號、把序號歸 1。
+- **證據**：本機真 Postgres 16（`PROPS_SEED=1514797927 PROPS_RUNS=4`）與 PGlite 都重現同一個反例；探針印出還原後的寫入結果為空、`next_seq` 為 1。修正後同一種子與另外五個新種子都通過（見 PR）。
+- **發現者**：測試（換種子後的第一次 CI）。
+- **為什麼沒擋到**：固定種子 20261023 剛好沒抽到「什麼都沒寫」這一格；「至少有一筆」原本是防止性質空轉的檢查，卻寫成了產品規則。
+- **類別**：測試的模型錯了；邊界沒走到。
+- **機制**：〔第 1 層〕性質改寫成兩種情況都成立的規則：還原後的資料庫多出新的（來源, 序號）**若且唯若**新編號的時鐘動過；時鐘沒動就和備份一模一樣；建了筆記就一定動；換號本身不論之前寫過什麼都發生。反例另寫成固定案例（「nothing written before the backup … (fixed case)」）。每次換種子（#1881）是讓這一類被找到的機制。
+- **還沒擋住的**：其他用 `writeFor` 的性質測試若有「一定寫了東西」的斷言，只有被新種子抽到才會被發現；尚無守門檢查「防空轉的斷言是否也接受合法的空輸入」。
+- 再次出現：2026-11-18，回應審查（note-ed 第 1 項）時在還原後補「一定建一則筆記」，用的是隨機產生器只開「建立」；產生器的父層從 `notesOf` 挑，而它列出了主人看不到的「Friend only」筆記（`helpers/stampedWorld.ts:135`），路由回 404 `parent not found`，`writeFor` 把 4xx 當成「沒做」吞掉，新斷言在三個新種子上紅（`expected 1 to be greater than 1`）。已推送的 `a11c95a` 只用 CI 那個種子跑過就推了；第一次猜原因（標題重複）也沒先看拒絕訊息就改，改完照樣紅。改為那一則直接走路由、不帶父層。往上一層（尚無機制）：`writeFor` 被限定只做一種操作而被拒絕時應丟錯而不是回報 0；推送前用新種子跑過，不只用失敗的那一個。
 ### 2026-11-23　資料夾副本寫入失敗、同步游標倒回失敗、被拒寫入清除失敗都被空的 catch 吃掉（儲存失敗被吞掉）
 - **發生了什麼**：外部程式碼審查指出三處：資料夾副本的匯出 `.catch(() => null)`（磁碟滿、資料夾被移走、權限被收回都不出聲，設定照樣說「本機資料庫副本會儲存到這個資料夾」）；頁面拒收一份回答時倒回副本游標 `.catch(() => {})`（倒不回去，那批列之後的增量不再帶來，畫面一直缺）；被拒寫入的清除 `.catch(() => {})`（那列留在佇列，下次照送、再被拒）。盤點時另找到開機時資料夾接不上（沒權限、找不到）同樣不出聲。
 - **證據**：分支 `fix/storage-failures-not-swallowed`；修正前 `refusedWriteClearFails.test.ts` 三則紅（`expected 3 to be 1`：被拒的刪除送了三次）、`syncStorageStepFails.test.tsx` 三則紅（設定裡找不到「沒能更新」那一句；`expected [] to deeply equal [ 'missed' ]`）。
@@ -213,8 +222,8 @@
 - **發現者**：審查。
 - **為什麼沒擋到**：每個套件的測試只用自己的 `node_modules` 解析；把三個套件接成瀏覽器版的那一步只有 `build:browser` 會走，而它不在守門通道裡，換套件的 PR 也沒有規定要跑。
 - **類別**：零件對、組裝錯。
-- **機制**：〔程式本身〕alias 改成從後端實際載入的 better-auth 出發解析 core（`build-browser.mjs` 的 `betterAuthCoreDir`），不管 npm 放在哪一層都拿到同一份。〔第 4 層〕換依賴的 PR 跑 `npm run build:browser` 與瀏覽器版冒煙。
-- **還沒擋住的**：`build:browser` 裡其他 `nm(...)` 寫死根目錄的 alias（`path-browserify`、`events`、`buffer`…）同樣依賴提升位置；往上一層是讓 `build-browser.mjs` 在 alias 指到不存在的檔或和使用者解析到的版本不同時直接失敗，並把 `build:browser` 放進換依賴時必跑的檢查。
+- **機制**：〔程式本身〕所有指到套件的 alias 都改成同一個做法：宣告「誰在用它」，從那個使用者出發用 Node 的方式解析（`scripts/browserAliases.mjs` 的 `browserAliases`／`findPackageDir`，`build-browser.mjs` 用它；better-auth core 也是其中一筆），不再寫死 `<root>/node_modules`。〔第 1 層〕建置一開始 `checkBrowserAliases` 檢查每個 alias：檔案存在、與使用者載入的是同一個版本、指到套件裡的路徑一定有宣告使用者；任一不符用白話訊息失敗並指名 alias。反例在 `packages/frontend/src/test/guards/browserAliases.guard.test.ts`（指到不存在的檔、指到另一個版本、沒宣告使用者、找不到套件，都要紅），在守門通道的前端 guard 跑。〔第 4 層〕換依賴的 PR 跑 `npm run build:browser` 與瀏覽器版冒煙；`build:browser` 本身在 `ci.yml` 的 Three-host parity 工作，每次 push 都跑，也是 `sameTreeReceipt.sh` 的必要工作。
+- **還沒擋住的**：PR（非 push）不跑 `build:browser`，只跑上面的 alias 檢查；其他在建置裡寫死的路徑（`UNAVAILABLE_PACKAGES` 之外的 vite／esbuild 設定）沒有同樣的核對；alias 檢查只比版本，不比內容，同版本被改過的檔不會被發現；在真實別名表上，「版本與使用者載入的相同」這一項不會紅（建置與檢查都用同一個 `findPackageDir` 算，兩邊必然一致），真實建置真正擋得住的只有「檔案存在」與「有宣告使用者」，版本核對只在手寫的壞表上有作用；巢狀安裝後打包到的版本變成使用者載入的那份，合併後要跑一次 `build:browser` 與瀏覽器版冒煙確認。
 ### 2026-11-18　模組自己的標籤在模組開著時能被刪掉，只有任務標籤受保護（只擋了一個案例、沒擋整類）
 - **發生了什麼**：擁有者回報「我不應該能刪掉收件夾的」。`reservedTags.assertTagDefinitionChange`（所有刪除、合併都經過）只認 `reserved_key` 與任務模組的標籤；擷取模組的 `收件匣`（`tag_schema.module = 'capture'`）與其他模組自己的標籤都能被刪或合併掉。刪掉之後下一次擷取：`createMemberModuleTag` 用 `newIdFor` 在衍生 id 被垃圾桶裡那一列佔用時改用隨機 id，於是**鑄出第二個收件匣**，舊的擷取筆記留在垃圾桶那一列上（node_tags 還在，但收件匣頁看不到）。
 - **證據**：`packages/backend/src/test/moduleTagNotDeletable.integration.test.ts`（修正前：刪除回 200、合併來源回 200、刪掉後再擷取回傳新 id，共 3 項紅；修正後 6 項綠）。
@@ -657,7 +666,10 @@
 - **發現者**：我（新測試第一次跑）。
 - **為什麼沒擋到**：`rerunMigration` 的標頭寫了這一類（194 在 199 之後重跑），但沒有東西擋測試繞過它；舊的觸發器在 209 之前與 205 版行為相同，所以這個重跑一直沒有後果。
 - **類別**：測試之間互相污染（共用資料庫上的定義被換回舊版）。
-- **機制**：尚無機制。往上一層：守門測試掃 `src/test`，讀進 `db/migrations/*.sql` 文字的檔案只准經 `rerunMigration` 或在會回滾的交易裡執行它。
+- **機制**：〔第 1 層〕檢查資料庫的行為，不掃測試的文字：migration 完成後記下 `public` 每個函式、觸發器、檢視的定義雜湊（`globalSetup.ts`，函式在 `src/test/helpers/dbDefinitions.ts`），
+  每個測試檔結束時（`src/test/dbDefinitionsGuard.ts`，vitest setupFile）再取一次，不同就讓該檔失敗並列出哪個物件變了。PGlite 每檔各有自己的資料庫（只看連線池自己從範本開的那個；測試自己建的節點、空的或舊的副本是它自己的世界，不在內），與範本比；真 Postgres 共用一個資料庫、檔案依序跑，與前一個檔結束時比（只在造成改變的那個檔報一次）。
+  刻意改函式的測試經 `rerunMigration` 或在回滾的交易裡做，結束後雜湊相同，所以沒有例外名單。反例：`dbDefinitionsGuard.integration.test.ts` 不回滾地重跑 199，檢查必須看見 `sync_stamp_attribute_trigger` 變了，並驗證 `rerunMigration` 與回滾兩種正當做法不留痕跡。
+- **還沒擋住的**：只看 `public` 的函式、觸發器、檢視（不含資料表欄位、索引、約束、資料列的改變，也不含擴充套件擁有的函式）；測試在同一檔內先改後復原、中間的順序污染不會被看見（只看檔案結束時的狀態）。
 
 ### 2026-11-16　「不是空轉」的斷言被測試世界自己的資料滿足，產生器的錯誤被全吞（對擁有者說錯）
 - **發生了什麼**：PR #1778 第 1 輪我回報「三台測試斷言這些標籤都有本輪的標記（不是空轉）」。第 2 輪查出：直接寫 RSS 訂閱與靜音的寫入每一筆都丟例外（`q() writes rss_subscriptions outside a stamped transaction`；靜音還缺 `expires_at`、外部行事曆缺 `id`），被產生器的 `catch {}` 當成「路由拒絕」吞掉；斷言查的是「有不是 genesis 的標記」，測試世界開局寫的列本來就有，所以照樣通過。修好寫入之後，三台測試第一次真的寫到每張表，馬上找到一個真的錯：`jsonb` 欄位（`actor_module_settings.settings`）寫回時被包成 JSON 字串，兩台位元組不同。另一個本來就存在、這批的測試沒看到的：第二台改同一列時，`updated_at` 各台留自己的（需要決定）。
@@ -1279,6 +1291,15 @@
 - **為什麼沒擋到**：說明裡的結論比測試多一步（「標記相同」沒有被任何斷言檢查）。
 - **類別**：文件的結論沒有測試支撐。
 - **機制**：〔第 1 層〕那個情境現在多了比對標記的釘住測試。〔第 2 層〕「釘住的情境寫進 README 時，每一句結論都要有一個斷言」：尚無機制，靠審查。
+
+### 2026-11-23　上線後沒有任何自動檢查：本機版網站登出卡死、開機先閃英文、部署後第一次打開一直轉圈，都是擁有者自己用才發現
+- **發生了什麼**：正式的本機版網站（瀏覽器版）登出後卡死、開機先閃英文、部署後第一次打開一直轉圈。合併前的 CI 很重，但上線之後的站沒有任何檢查。
+- **證據**：本批新增的 `packages/frontend/e2e/probe/prod-probe.mjs` 與它的自我測試（`npm run probe:prod:selftest`：英文閃過會被抓到、密鑰不存在就略過）；每日排程的 `scheduled-probe`。
+- **發現者**：擁有者使用。
+- **為什麼沒擋到**：所有檢查都跑在合併前、跑在自己建的版本上；沒有檢查看「現在部署出去的那一版」。
+- **類別**：驗證的不是要上線的那一版。
+- **機制**：〔第 1 層〕每日 `scheduled-probe`（`ci.yml`），結果進 scheduled-report；部署後手動跑 `npm run probe:prod`（`docs/agents/deploy.md`）。
+- **還沒擋住的**：伺服器段需要專用巡檢帳號與三個密鑰，建好之前報告會寫「略過：巡檢帳號未設定」；巡檢只有每天一次，部署後要自己跑一次；WebKit 是 Playwright 的建置，不是 iPhone 真機。
 ### 2026-11-23　PR 自己把一筆加進只准減少的基準（PR #1992，公開 CI 的 ratchet）
 - **發生了什麼**：A6 的檢查（`spine/carriedTables.ts`）現在只有測試在用，`unusedCode.guard` 紅了；我把它登記進 `scripts/unused-code-baseline.json` 的 `intentional.files`，引用擁有者先前對別的同步入口的同意。任務說明寫明「基準必須變大時不要改，在 PR 寫出檔名」。
 - **證據**：公開 run 45243721881，`ratchet:check` 指出 `intentional.files` 多了一筆。
@@ -1296,6 +1317,15 @@
 - **機制**：〔第 1 層〕`lib/hostCapabilities.ts` 的 `hostCan`（依殼在掛上 app 前的 `declareLocalOnlyHost`），閘門唯一的開關 `appStore.ts` `setMembershipGated` 與兩處登出都問它；`hostCapabilities.test.tsx`、`serverRolledBack.test.tsx` 的對照組、瀏覽器版功能腳本 `localEditionNoGate.mjs`（`run-all.mjs` 跑）。
 - **還沒擋住的**：成員、邀請、推播、伺服器網址、AI 連線碼等畫面還沒接上 `hostCan`（清單在 `docs/architecture/browser-app.md` §19）；成員確認在什麼情況下會永遠做不完，尚無重現，也尚無機制。
 
+### 2026-11-23　伺服器更新協定後，舊版頁面打開就停在「正在確認工作區資料…」，要重開幾次才進得去（正式站 2026-11-24 台灣 01:50，手機 PWA）
+- **發生了什麼**：11-22 部署把同步協定從 4 換成 5。手機上跑的還是上一版的頁面（為什麼還是舊頁面沒有查清，見「還沒擋住的」），伺服器每個回答都說「我是 5」，協定閘門（`lib/protocolGate.ts`）照規則把所有同步請求留在頁面上；開機的成員資格核對因此失敗，但被當成「伺服器拒絕」而不是「沒問到」，遮罩一直不降，直到第 4 次真的載入新版。伺服器紀錄裡沒有 digest、`POST /api/sync`、`/api/bootstrap`，每個請求都快、沒有錯誤，正是閘門留在頁面上的那幾種。擁有者以為和「今天的日記還不存在」有關；查證後日記不是原因（下面的端對端兩種都試了）。
+- **證據**：`e2e/fullstack/firstOpenOfDay.spec.ts` 第二則在修正前的建置紅（`.membership-gate` 一直在），修正後兩則都綠；上一版（b55bfa41）與 main 用同一個「伺服器說較新協定」的模擬都停在遮罩；`src/test/firstOpenAfterUpdate.test.tsx` 修正前 4 則紅、修正後 6 則綠；只拿掉重試的那一半，「不一直重連」那則紅（一分鐘內 48 次連線／遮罩切換）。
+- **發現者**：上線後（擁有者使用）。
+- **為什麼沒擋到**：閘門的測試只看「請求有沒有留在頁面上」，開機的測試只看「連不到」與「伺服器拒絕」兩種；沒有測試把兩者接起來，看「閘門關著時開機會怎樣」。
+- **類別**：零件對、組裝錯。
+- **機制**：〔第 1 層〕`syncEngine.serverNotReached` 把閘門擋下的同步（`SyncResult.heldForUpdate`）和連不到一樣看待（開機用本機副本、降遮罩），`connectivity.ts` 在閘門關著時不排 5 秒重試；`firstOpenAfterUpdate.test.tsx`（台灣跨午夜的兩個時刻，含開機一秒內到工作區、一分鐘內不重連、今天的日記在設定的位置）與 `firstOpenOfDay.spec.ts`（真瀏覽器：舊頁面＋新的一天，以及一般的新的一天）。
+- **還沒擋住的**：為什麼 11-24 手機上還是舊頁面沒有查清。我原本寫「手機從上一次部署後沒打開過」，和擁有者說的（部署後打開過）不符，是沒查證的推測。審查提出另一個假設：服務工作者對 `/` 是先問網路，真的冷開機會拿到新版，所以第 1–3 次可能不是冷開機，而是 Android 的 PWA 把舊頁面留著、活過了部署；部署時後端重啟讓頁面變離線，接著進入 5 秒重連迴圈（每次重連把狀態切成連線，列空間的元件就再問一次 `/api/spaces`），這也解釋了模擬裡沒重現的那個節奏。查法：前端 nginx 紀錄裡 17:50–17:51 有沒有 `GET /` 與 `/_astro/*`，沒有就不是冷開機。頁面知道自己太舊時不會自己重新載入、遮罩被別的訊號升起時沒有「重新載入」出口：尚無機制（審查建議，留給擁有者決定）。
+- 2026-11-23 補證據（正式站 nginx，PR #2005 留言）：第 1–3 次開機沒有任何 `GET /` 到伺服器，本機資料庫 worker 是不在現行建置裡的舊檔；第 4 次 `GET /?view=notes&lens=editor` 200 後才是新版。部署後將近一天內，同一支手機還開過三個**不同的**舊版、桌面也一次。最符合的是「導航請求失敗（PWA 剛喚醒、網路還沒通），服務工作者給了快取的離線殼」。`?view=…` 的網址路徑仍是 `/`，成功時會更新那份殼，所以「網址帶參數沒更新殼」不成立；為什麼殼會是那麼舊、而且不同版本，仍未查清。舊頁面反覆被打開：尚無機制，要另一張從根本修（離線殼跟著部署更新，或頁面知道自己太舊時重新載入一次）。沒有在實機上驗證。
 ### 2026-11-23　收包時在交易裡用另一條連線存內文，等的是自己的交易（PR #1997）
 - **發生了什麼**：收包寫事件時用 `putBlob`（自己的連線）存收進來的內文。同一包裡有一則被永久刪除、文字相同時，收尾先在包的交易裡刪了那一列 blob，`putBlob` 的連線就等這個交易，直到逾時，整包被拒（`bundle_derivation_failed`）；在 PGlite 上不逾時，但那段文字會被當成孤兒刪掉。
 - **證據**：公開 CI 的真 Postgres `stampedSawThreeNodes` 種子 171997（分支紅、main 綠）；`receivedDerivation.integration`「one bundle deletes a note for good and brings another with the same text」在真 Postgres 上修前逾時、修後通過。

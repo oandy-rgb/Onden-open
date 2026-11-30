@@ -1,0 +1,61 @@
+{
+  "about": "版面規則檢查的已知違規；只准變少（見 e2e/layout-audit/README.md）",
+  "violations": [
+    {
+      "rule": "R3",
+      "screen": "note-ink",
+      "viewport": "tablet-1204-kbd",
+      "element": "div.split-left > section.workspace-grid.inspector-open > section.overview-workspace.obsidian-workspace > div.notes-center-wrap",
+      "reason": "筆記欄在三欄都開（約 435px）時，內容超出欄框被裁掉：簡報分頁撐寬 21px（版型面板在這個寬度排不下）、手寫分頁在鍵盤打開（高 372px）時多出 208px。簡報的部分對應 fix/views-at-tablet-width。"
+    },
+    {
+      "rule": "R3",
+      "screen": "slides-layouts",
+      "viewport": "tablet-1204-kbd",
+      "element": "div.sp > div.sp-main > div.sp-side > ol[aria-label=\"簡報\"]",
+      "reason": "簡報分頁左側的頁面清單（ol）在筆記欄約 435px 時只有 29px 高、內容 42px，被裁掉 13px（簡報版面修過之後新量到的）。"
+    },
+    {
+      "rule": "R3",
+      "screen": "slides-layouts",
+      "viewport": "tablet-1204-kbd",
+      "element": "div.split-left > section.workspace-grid.inspector-open > section.overview-workspace.obsidian-workspace > div.notes-center-wrap",
+      "reason": "筆記欄在三欄都開（約 435px）時，內容超出欄框被裁掉：簡報分頁撐寬 21px（版型面板在這個寬度排不下）、手寫分頁在鍵盤打開（高 372px）時多出 208px。簡報的部分對應 fix/views-at-tablet-width。"
+    },
+    {
+      "rule": "R3",
+      "screen": "slides-layouts",
+      "viewport": "tablet-1204",
+      "element": "div.sp > div.sp-main > div.sp-side > ol[aria-label=\"簡報\"]",
+      "reason": "簡報分頁左側的頁面清單（ol）在筆記欄約 435px 時只有 29px 高、內容 42px，被裁掉 13px（簡報版面修過之後新量到的）。"
+    },
+    {
+      "rule": "R3",
+      "screen": "slides-layouts",
+      "viewport": "tablet-1204",
+      "element": "div.split-left > section.workspace-grid.inspector-open > section.overview-workspace.obsidian-workspace > div.notes-center-wrap",
+      "reason": "筆記欄在三欄都開（約 435px）時，內容超出欄框被裁掉：簡報分頁撐寬 21px（版型面板在這個寬度排不下）、手寫分頁在鍵盤打開（高 372px）時多出 208px。簡報的部分對應 fix/views-at-tablet-width。"
+    },
+    {
+      "rule": "R4",
+      "screen": "note-ink",
+      "viewport": "tablet-1204-kbd",
+      "element": "div.ink-note.ink-note--pen > div.pagebook > div.pagebook-scroll > div.pagebook-pages",
+      "reason": "手寫頁／PDF 的頁面捲動區捲到底後，最後一項（「新增一頁」或最後一頁）仍在可視範圍外：沒有替底部留空間（鍵盤打開時差 134～395px，一般高度的 PDF 差 53px）。"
+    },
+    {
+      "rule": "R4",
+      "screen": "note-pdf",
+      "viewport": "tablet-1204-kbd",
+      "element": "div.pdf-node-content > div.pagebook > div.pagebook-scroll > div.pagebook-pages",
+      "reason": "手寫頁／PDF 的頁面捲動區捲到底後，最後一項（「新增一頁」或最後一頁）仍在可視範圍外：沒有替底部留空間（鍵盤打開時差 134～395px，一般高度的 PDF 差 53px）。"
+    },
+    {
+      "rule": "R4",
+      "screen": "note-pdf",
+      "viewport": "tablet-1204",
+      "element": "div.pdf-node-content > div.pagebook > div.pagebook-scroll > div.pagebook-pages",
+      "reason": "手寫頁／PDF 的頁面捲動區捲到底後，最後一項（「新增一頁」或最後一頁）仍在可視範圍外：沒有替底部留空間（鍵盤打開時差 134～395px，一般高度的 PDF 差 53px）。"
+    }
+  ]
+}

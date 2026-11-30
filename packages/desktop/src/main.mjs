@@ -15,7 +15,7 @@ import { shellLocale, shellMessages } from "./messages.mjs";
 import { freePort, LOOPBACK } from "./ports.mjs";
 import { InsufficientSpaceError, listBackups, readBuildInfo, restoreFromBackup, stampLabel, startWithSafeUpdate, readVersionStamp } from "./safeUpdate.mjs";
 import { failureDialog, prepareUserDataAt, runStartup } from "./startup.mjs";
-import { startWebServer } from "./webServer.mjs";
+import { loadAppCsp, startWebServer } from "./webServer.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const startedAt = Date.now();
@@ -142,7 +142,7 @@ async function boot() {
   if (started.backup) log(`換版前已備份：${started.backup.name}`);
   log(`backend ready in ${Date.now() - t0} ms`);
 
-  web = await startWebServer({ webRoot, webPort, backendPort });
+  web = await startWebServer({ webRoot, webPort, backendPort, csp: await loadAppCsp(serverRoot) });
   const url = `http://${LOOPBACK}:${webPort}/`;
   guardNavigation(url);
   await mainWindow?.loadURL(url);

@@ -19,6 +19,12 @@ export const DAY_NOTE_NAMESPACE = "6f0b7a52-3c1e-4d5a-9a3e-2b8f4c7d1e60";
 /** What the id is derived from: the space and a day (YYYY-MM-DD) — or, for a
  *  space's note that holds tasks which have no day, `TASKS_NOTE_TITLE`. */
 export const dayNoteIdName = (spaceId: string, day: string): string => `${spaceId}/${day}`;
+
+/** The namespace the id of the note made from an external calendar event is derived in (uuid v5 of
+ *  `externalEventNoteIdName(eventId)`): the same on every device, so opening the event again finds that note. A random
+ *  v4, never change it or the namespace-and-name text below: every note already made from an event is found by this id. */
+export const EXTERNAL_EVENT_NOTE_NAMESPACE = "7c1f2a9e-5b3d-4e8a-9c46-2d0b1a8f6e53";
+export const externalEventNoteIdName = (eventId: string): string => `external-event:${eventId}`;
 /** The namespace the ids of things Onden makes by itself are derived in (migration 201): the capture and skills tags, the
  *  site-settings tag and note, a workspace's default and system spaces, a person's personal space, the next occurrence of
  *  a recurring task and an RSS article. uuid v5 of `derivedIdName(...)` here, the same mechanism as a day note's id
@@ -263,6 +269,9 @@ export const EVENT_POSITION_HEADER = "X-Onden-Event-Position";
 // The single note read's two headers live in their own module: only the app's lazily loaded read (frontend
 // lib/data/serverTruth.ts) reads them, so they stay out of its boot JS.
 export { READ_HEAD_HEADER, READ_SERVER_HEADER } from "./readHeaders.js";
+
+// The app page's Content-Security-Policy lives in its own import-free module: the desktop app and Node scripts load that file alone.
+export { APP_CSP_MODE, APP_CSP_REPORT_PATH, appCspApplies, appCspHeader, type AppCspMode } from "./appCsp.js";
 
 /** Names the browser or install a write came from: one UUID per device, made once and never synced between devices
  *  or changed by signing in as someone else. The server records it on the write's event (`domain_events.device_id`)

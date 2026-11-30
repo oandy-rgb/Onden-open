@@ -20,6 +20,7 @@ import { mkdtempSync, rmSync, existsSync, writeFileSync, createWriteStream, read
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appCspApplies, appCspHeader } from "../../../markdown/src/appCsp.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../../..");
@@ -62,7 +63,10 @@ async function waitFor(url, label, okCodes, timeoutMs = 180_000) {
 // 完整套件跑到後面常因此在建資料的 API 呼叫上看到 502（雲端堆疊的環境差異，不是產品）。
 const upstreamAgent = new Agent({ keepAlive: false });
 
-/** nginx.conf 的同源轉發：/api、/_astro、其餘 → 後端或前端。X-Real-IP／X-Forwarded-For 一律覆寫成連線位址。 */
+const APP_CSP = appCspHeader();
+
+/** nginx.conf 的同源轉發：/api、/_astro、其餘 → 後端或前端。X-Real-IP／X-Forwarded-For 一律覆寫成連線位址。
+ *  安全標頭也照 nginx.conf 加，含 App 頁面的內容安全政策（同一份 appCsp.ts）。 */
 function startProxy() {
   const server = createServer((req, res) => {
     const toBackend = (req.url ?? "").startsWith("/api/");
@@ -80,6 +84,7 @@ function startProxy() {
       if (out["x-frame-options"] === undefined) delete out["x-frame-options"];
       out["x-content-type-options"] = "nosniff";
       out["referrer-policy"] = "strict-origin-when-cross-origin";
+      if (appCspApplies(new URL(req.url ?? "/", BASE).pathname, up.headers["content-type"])) out[APP_CSP.name.toLowerCase()] = APP_CSP.value;
       res.writeHead(up.statusCode ?? 502, up.statusMessage, out);
       up.pipe(res);
     });

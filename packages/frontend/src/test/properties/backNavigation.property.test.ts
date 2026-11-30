@@ -693,3 +693,17 @@ describe("what the property found (expected to fail until fixed)", () => {
     expect(await runCommands(true, [OpenNote(0), SwitchTab(1), OpenNote(1), Back(), Reload(), Forward(), Reload(), Back()], true)).toEqual([]);
   });
 });
+
+// 隨機測試每晚新發現（2026-11-22，種子 697871）：已知缺陷，`it.fails`；修好後改成 `it`。
+// 破壞的不變條件：Back／畫面上的返回要回到前一頁（模型說是哪一頁就顯示哪一頁）。
+// 反例：把某篇筆記的「內容」分頁移除再加回，之後 Back 沒有回到上一篇，停在原筆記（entry depth 偏少）。
+// 可能原因：移除／加回分頁改了該筆記頁的網址歷史項目，之後的回溯棧與模型錯位。
+// 重現：PROPS_SEED=697871 PROPS_RUNS=1000 npx vitest run src/test/properties/backNavigation.property.test.ts
+describe("what the nightly run found (expected to fail until fixed)", () => {
+  it.fails("nightly 2026-11-22 seed 697871 (desktop): removing and re-adding the content tab, then Back, loses the previous page", async () => {
+    expect(await runCommands(false, [OpenNote(1), RemoveContentTab(1), AddContentTabBack(1), OpenNote(0), Back(), OpenSplit(0)], true)).toEqual([]);
+  });
+  it.fails("nightly 2026-11-22 seed 697871 (phone): removing and re-adding the content tab, then the on-screen back, shows the wrong page", async () => {
+    expect(await runCommands(true, [OpenNote(0), FollowLink(2), RemoveContentTab(2), OpenNote(0), AddContentTabBack(2), OnScreenBack(), Escape()], true)).toEqual([]);
+  });
+});

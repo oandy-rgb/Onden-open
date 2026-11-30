@@ -461,7 +461,7 @@ B 那邊每條也種了真的東西，名字放進清單（`NAME.deletedNote`、
 
 **發現**（第 3 輪已提）：後端自己沒有本文上限，只有 nginx 有（`docker/nginx/nginx.conf`：`/api/` 20m、`/api/media` 501m）。
 **【查過】** 直接打到後端（不經 nginx）、登入的人：`PUT /api/me/prefs/hintsSeen` 送 21 MiB 的 JSON（過了 nginx 的 20 MiB）→ 後端整個讀進來、解析、用形狀不對回 **400 `invalid_pref`**，不是 413。
-`grep -rn "bodyLimit(" packages/backend/src` 只有 `routes/media.ts`。意思：任何直接連到後端的人（沒有那層代理、設定錯的代理、同一台機器上的別的行程）可以送任意大小到任何寫入路由，伺服器在回答之前先讀完。
+`grep -rn "bodyLimit(" packages/backend/src` 只有 `routes/media.ts`（2026-11-29 起另有 `routes/cspReport.ts`：不用登入的內容安全政策回報，上限 16 KB，不是一般寫入路由）。意思：任何直接連到後端的人（沒有那層代理、設定錯的代理、同一台機器上的別的行程）可以送任意大小到任何寫入路由，伺服器在回答之前先讀完。
 **沒有改**（加上限會改變每一條路由接受什麼）；`requestBodyLimit.integration.test.ts` 釘住今天的行為，誰加上限，這個測試會變 413 而失敗，他要一起改它與這一節。
 若要加：`app.ts` 一個全站 `bodyLimit`（用同一對 `MAX_REQUEST_BYTES`／`MAX_MEDIA_REQUEST_BYTES`），工作階段的 `readTemporarySessionBody` 就只剩「剩餘額度」的比對。
 臨時工作階段不受影響：它的本文在後端有自己的上限（`readTemporarySessionBody`）。

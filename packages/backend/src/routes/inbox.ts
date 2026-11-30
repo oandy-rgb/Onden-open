@@ -4,7 +4,7 @@ import { reviewEvents, type ReviewDecision, type ReviewOutcome } from "../servic
 import type { ActorCtx } from "../types.js";
 import { mutate, requireActor } from "../spine/mutate.js";
 import { assertMayReachOut, isPerson, isWorkspaceOwner, reviewAuthority, type Authority } from "../spine/authority.js";
-import { drainOutbox, outboxEffectInstalled, approveHeldEffect, rejectHeldEffect, listDeadEffects, listHeldEffects, heldEffectKind, listDeadEffectGroups, requeueDeadEffect, requeueDeadEffectsOfKind, dismissDeadEffects } from "../services/outbox.js";
+import { drainOutbox, outboxEffectInstalled, approveHeldEffect, rejectHeldEffect, heldEffectRequesterRemoved, heldEffectWithdrawn, withdrawHeldEffect, withdrawnHeldEffectEvent, listDeadEffects, listHeldEffects, heldEffectKind, listDeadEffectGroups, requeueDeadEffect, requeueDeadEffectsOfKind, dismissDeadEffects } from "../services/outbox.js";
 import { inboxQueue, loadGroupMembers } from "../services/inboxQueue.js";
 import { parsePage } from "../services/paging.js";
 import { parseBigintId, readJsonBody } from "./params.js";
@@ -76,6 +76,10 @@ router.get("/approvals", async (c) => {
   return c.json({ approvals, count: approvals.length });
 });
 
+/** Approving a proposal whose requester was removed (services/outbox.ts withdrawHeldEffectsOf). */
+const proposalWithdrawn = (c: Context<Env>) =>
+  c.json({ error: "proposal_withdrawn", detail: "the operator who proposed this was removed, so the proposal was withdrawn" }, 409);
+
 router.post("/approvals/:id/:decision{approve|reject}", async (c) => {
   const id = c.req.param("id");
   const decision = c.req.param("decision") as "approve" | "reject";
@@ -87,14 +91,17 @@ router.post("/approvals/:id/:decision{approve|reject}", async (c) => {
   const workspaceId = await getWorkspaceId();
 
   const effectKind = await heldEffectKind(workspaceId, id);
-  if (effectKind === null) return c.json({ error: "not_found", detail: "no effect awaiting approval with that id" }, 404);
+  if (effectKind === null) {
+    if (await heldEffectWithdrawn(workspaceId, id)) return proposalWithdrawn(c); // approve or reject from a stale screen
+    return c.json({ error: "not_found", detail: "no effect awaiting approval with that id" }, 404);
+  }
   // An unregistered kind (its module removed) could not run, so approving it
   // would only strand it.
   if (!outboxEffectInstalled(effectKind)) {
     return c.json({ error: "effect_unavailable", detail: `no installed module performs ${effectKind}` }, 409);
   }
 
-  type DecidedThrow = Error & { already?: boolean };
+  type DecidedThrow = Error & { already?: boolean; requesterRemoved?: boolean };
   let approved: { performId: string; mergedInto?: string } | null = null;
   try {
     await mutate({
@@ -113,6 +120,12 @@ router.post("/approvals/:id/:decision{approve|reject}", async (c) => {
         // An approval folds into a pending row of the same key when one
         // already waits (approveHeldEffect), instead of a unique-index 500.
         let decided: boolean;
+        // A proposal whose requester was removed is withdrawn, not approvable
+        // (services/outbox.ts withdrawHeldEffectsOf). Checked under the event
+        // lock the removal takes too, so a removal cannot land in between.
+        if (decision === "approve" && await heldEffectRequesterRemoved(workspaceId, id)) {
+          const e = new Error("proposal_withdrawn") as DecidedThrow; e.requesterRemoved = true; throw e;
+        }
         if (decision === "approve") {
           approved = await approveHeldEffect(workspaceId, id);
           decided = approved !== null;
@@ -124,6 +137,21 @@ router.post("/approvals/:id/:decision{approve|reject}", async (c) => {
     });
   } catch (e) {
     if ((e as DecidedThrow).already) return c.json({ error: "already_decided", detail: "effect already approved or rejected" }, 409);
+    if ((e as DecidedThrow).requesterRemoved) {
+      // One queued before removals withdrew proposals: withdraw it now, so it
+      // leaves the queue, and say why it cannot be approved.
+      const withdrew = await mutate({
+        actor, workspaceId, authority: { kind: "review" },
+        event: withdrawnHeldEffectEvent(id, effectKind),
+        apply: async () => {
+          // Decided meanwhile: roll the record back with it.
+          if (!(await withdrawHeldEffect(workspaceId, id))) { const a = new Error("already_decided") as DecidedThrow; a.already = true; throw a; }
+          return true;
+        },
+      }).catch((a: DecidedThrow) => { if (a.already) return false; throw a; });
+      if (!withdrew) return c.json({ error: "already_decided", detail: "effect already approved or rejected" }, 409);
+      return proposalWithdrawn(c);
+    }
     throw e; // spine denials (401/403) map in the central onError handler
   }
 

@@ -3,20 +3,23 @@
 // open the site → create panel → write a note (at a person's pace, then as fast as the driver can) → upload a PDF → look at the
 // tasks page → search → handwriting tab with one stroke → enlarge it → reload. After each step it asserts what a person would
 // check with their eyes. The point is the assembly: every part has its own tests; this goes through them without resetting.
-// <profile>: `tablet-landscape` (1280×800, 2 device pixels, touch — layout-audit/env.mjs PROFILES) or a VIEWPORTS id such as `1280` (desktop).
+// <profile>: `tablet-1204` (the owner's tablet, 1204×714, 2 device pixels, touch, the side panes at their default widths — layout-audit/env.mjs TABLET_PROFILES;
+// dayWalkTablet.mjs is the same size with both panes opened wide) or a VIEWPORTS id such as `1280` (desktop).
 // Other days and other users are new lists of the same steps (walk/steps.mjs), not copies. Exit code 1 when a check fails.
 // Reading it: ok = passed, FAIL = failed, XFAIL = red today for the reason written next to it (the run still passes; it fails
 // when the line turns green so the expectation is deleted), SEE = written down, not judged.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
-import { PROFILES, VIEWPORTS } from "../layout-audit/env.mjs";
+import { TABLET_PROFILES, VIEWPORTS } from "../layout-audit/env.mjs";
 import { startWalk } from "./walk/kit.mjs";
 import { makePdf } from "./walk/pdf.mjs";
 import * as s from "./walk/steps.mjs";
 
 const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
-const profileId = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "tablet-landscape";
+const profileId = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "tablet-1204";
+// The tablet at default pane widths: the panes' saved widths belong to dayWalkTablet.mjs.
+const PROFILES = { "tablet-1204": { ...TABLET_PROFILES[0], storage: undefined, label: "平板 1204×714 觸控" } };
 const profile = PROFILES[profileId] ?? VIEWPORTS.find((v) => v.id === profileId && !v.mobile);
 if (!profile) { console.log(`unknown profile ${profileId}: ${[...Object.keys(PROFILES), ...VIEWPORTS.filter((v) => !v.mobile).map((v) => v.id)].join(", ")}`); process.exit(2); }
 const dir = arg("--dir") ?? "dist-browser";

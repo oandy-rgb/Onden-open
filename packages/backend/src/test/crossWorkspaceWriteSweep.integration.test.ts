@@ -15,6 +15,7 @@
 
 import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { APP_CSP_REPORT_PATH } from "@onden/markdown/contract";
 import { q } from "../db.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { getRestoreJob } from "../services/backupRestoreJobs.js";
@@ -57,7 +58,8 @@ const enabled = isTestDatabase();
 const STAMP = `${Date.now()}`;
 
 // /api/auth/* is better-auth's own (mocked here); the event stream is SSE.
-const SKIP = (path: string) => path.startsWith("/api/auth");
+// /api/csp-report takes browsers' CSP reports from anyone and writes no row, only a log line (cspReport.test.ts).
+const SKIP = (path: string) => path.startsWith("/api/auth") || path === APP_CSP_REPORT_PATH;
 const keyOf = (r: MountedRoute) => `${r.method} ${r.path}`;
 
 async function sideOf(label: string): Promise<SweepSide> {

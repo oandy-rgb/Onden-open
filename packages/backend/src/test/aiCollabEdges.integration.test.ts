@@ -111,6 +111,7 @@ describe.skipIf(!enabled)("suggestions: a failed write leaves the earlier ones a
       expect(failed).not.toBeNull();
     } finally {
       await seedQ(`DROP TRIGGER IF EXISTS edges_boom_trg ON ai_edit_suggestion_items`);
+      await seedQ(`DROP FUNCTION IF EXISTS edges_boom()`); // a function left behind fails dbDefinitionsGuard.ts
     }
     expect(await itemStatuses(nodeId)).toEqual(["pending"]);
     expect((await q<{ n: number }>(`SELECT count(*)::int AS n FROM domain_events WHERE target_id = $1 AND event_type = 'AI_SUGGESTION_CREATED'`, [nodeId])).rows[0]!.n).toBe(eventsBefore);

@@ -102,6 +102,17 @@ describe("editorFormat inline wraps", () => {
     }), params);
   }, TIMEOUT);
 
+  // nightly 2026-11-17, PROPS_SEED=20261117 PROPS_RUNS=5000: Inline code over a document that is all backticks (the selection is made only of marker characters; a narrow case, known limit).
+  it.fails("FINDING toggling Inline code twice over a selection of six backticks leaves the document as it was (nightly 2026-11-17)", () => {
+    const v = viewOf("``````", 0, 6, true);
+    const w = INLINE_WRAPS.find((x) => x.label === "Inline code")!;
+    toggleWrap(v, 0, 6, w.before, w.after);
+    const r = v.state.selection.main;
+    toggleWrap(v, r.from, r.to, w.before, w.after);
+    expect(textOf(v)).toBe("``````");
+    v.destroy();
+  });
+
   it("wrapping touches only the selection: text before and after it is unchanged, and the selection stays inside the document", () => {
     fc.assert(fc.property(wellFormedDoc, wrap, ({ doc, from, to }, w) => {
       const v = viewOf(doc, from, to);

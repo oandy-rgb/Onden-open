@@ -207,7 +207,8 @@ export const looksAtTasksPage = step("5 任務頁（只記錄，不判斷）", a
 export const searchFindsByBodyWord = ({ query, expectFailReason = null }) => step(`6 搜尋「${query}」`, async (w) => {
   const { page, report } = w;
   const title = w.notes.human.title;
-  await w.press(topbar(w).getByText("搜尋…").first());
+  // The search box is a text field on a wide window and a magnifier (named 「指令面板」) on a tablet.
+  await w.press(topbar(w).getByText("搜尋…").or(topbar(w).getByRole("button", { name: /指令面板|搜尋/ })).first());
   await page.waitForFunction(() => document.activeElement?.classList.contains("ui-search__input"), null, WAIT);
   await page.keyboard.type(query, { delay: 40 });
   // Either the note comes back with the body's sentence under it, or the palette keeps showing its recent list: both end the wait.
@@ -275,7 +276,10 @@ export const enlargesAndRestores = step("8 放大手寫頁，再按 Esc", async 
   await page.keyboard.press("Escape");
   await pane.waitFor({ state: "detached" });
   const after = await settledRect(surface);
-  report.check(["x", "y", "width", "height"].every((k) => Math.abs(after[k] - before[k]) < 1), "按 Esc 後，回到放大前的位置和大小", `前 ${Math.round(before.x)},${Math.round(before.y)} ${Math.round(before.width)}×${Math.round(before.height)}，後 ${Math.round(after.x)},${Math.round(after.y)} ${Math.round(after.width)}×${Math.round(after.height)}`);
+  const sameBox = ["x", "y", "width", "height"].every((k) => Math.abs(after[k] - before[k]) < 1);
+  const restored = "按 Esc 後，回到放大前的位置和大小";
+  if (w.profile.id === "tablet-1204") w.report.expectFail(sameBox, restored, "沒有對應分支（2026-11-18 改在 1204×714 走查時發現，每次都一樣）：放大再按 Esc 後，手寫頁的位置比放大前上移 5px；1280×800 不會");
+  else report.check(sameBox, restored, `前 ${Math.round(before.x)},${Math.round(before.y)} ${Math.round(before.width)}×${Math.round(before.height)}，後 ${Math.round(after.x)},${Math.round(after.y)} ${Math.round(after.width)}×${Math.round(after.height)}`);
   report.check(await barHit(), "按 Esc 後，上方列又點得到");
 });
 

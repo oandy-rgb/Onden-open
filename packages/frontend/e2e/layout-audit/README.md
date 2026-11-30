@@ -78,3 +78,19 @@ npm run layout:audit:selftest              # 規則自己的測試（假頁面�
 
 `baseline.json` 的每一筆：`rule`、`screen`、`viewport`、`element`（選擇器，不含文字）、`reason`。同一個選擇器在同一畫面出現多次只記一筆。
 新違規一律先修；真的要記下（例如已知、排進批次）才用 `--update-baseline`，並補上 `reason`。CI 目前只在擁有者指定時才跑，沒有加進自動流程。
+
+## 平板組（`--set tablet`，2026-11-17）
+
+業主的 Galaxy Tab S9 橫放：視窗約 1204×714 CSS 像素、觸控；另一列是同寬、高 372（螢幕鍵盤打開，Chromium 讓 `visualViewport` 跟著視窗縮）。
+兩側欄開寬（側欄 400、資訊欄 369，是 app 自己存的寬度偏好）時筆記欄約 435px，就是業主說的「三欄都開」；預設寬度下筆記欄有 664px，那些問題不會出現。
+
+```sh
+npm run layout:audit:tablet                     # 同上，2 個寬度 × 13 個畫面，約 1.5 分鐘；手動跑，沒有接進 CI 或 run-all
+npm run layout:audit -- --set tablet --update-baseline
+```
+
+- 寬度定義在 `env.mjs` 的 `TABLET_PROFILES`（不進 `VIEWPORTS`，主審核的基準與數字不動）；畫面帶 `tablet: true`（主審核與平板都跑）或 `tabletOnly: true`（只有平板）。
+- 基準是獨立的 `e2e/layout-audit-tablet.baseline.json`（`npm run ratchet:check` 對它也是只准減少）；新違規失敗，修好的只提示請刪。
+- 新規則 R12（浮層超出視窗）與 R13（浮層比內容窄）只在平板組跑（`when: vp.tablet`）：主審核的基準只准減少，不能讓它多出新規則的新違規。目前平板組沒有 R12／R13 的違規，規則靠 `selftest.mjs` 的壞／好例子證明會報。
+- 平板組自己的畫面：檢視分頁列 3 個與 5 個分頁、手寫分頁、上傳的 PDF、簡報版型清單、建立面板選位置；加上主審核的筆記、任務、設定、歷史、建立面板、簡報、移到…。
+- 這組開畫面前剛寫過資料，app 會跳「找回了頁面關閉前最後的 N 項修改」；那是審核自己造成的，所以平板組把提示隱藏（`screens.mjs` 的 `quietToasts`）。

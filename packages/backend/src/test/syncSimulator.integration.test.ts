@@ -30,11 +30,13 @@ import { isTestDatabase } from "./helpers/testDatabase.js";
 import { nativeOwnerActor } from "./helpers/persistActor.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { SimServer } from "./helpers/syncSim/server.js";
-import { World, opArbitrary, runOp, type Op } from "./helpers/syncSim/ops.js";
+import { World, opArbitrary, runOp, splitBody as splitLines, type Op } from "./helpers/syncSim/ops.js";
 import { plain, failureContext, resetReviewData } from "./helpers/syncSim/harness.js";
 import { checkInvariants, serverNotes, type Checks } from "./helpers/syncSim/invariants.js";
 import { REGRESSIONS } from "./helpers/syncSim/regressions.js";
 import { ensureConfigNode } from "./helpers/siteConfigFixture.js";
+import type { Fate } from "./helpers/syncSim/server.js";
+import { typeInto, pullUntil, countOf, type CaretAt } from "./helpers/syncSim/typing.js";
 
 let WS = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => WS }));
@@ -131,6 +133,116 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
     };
     expect(await bodyWhen(0)).toBe(await bodyWhen(1));
   }, 60_000);
+
+  // TWO PEOPLE TYPING INTO ONE NOTE (owner's tablet and laptop, 2026-11-17). Typing is a whole-draft save with the base it grew from;
+  // "at the same time" is two saves that grew from the same base. What the owner saw by hand, pinned here:
+  // whatever is typed stays, once, whole, and every device ends on what the server holds.
+  describe("two devices typing into one note", () => {
+    const BASE = "第一行 alpha\n第二行 beta\n第三行 gamma";
+
+    /** A note both devices hold, then `scene`, then everything delivered: returns the final text per place. */
+    async function twoDevices(scene: (w: World, id: string) => Promise<void>): Promise<{ w: World; id: string; server: string; shown: string[] }> {
+      const w = await freshWorld();
+      const id = randomUUID();
+      await w.clients[0]!.create(id, "同時打字", BASE, null, "deliver");
+      for (const other of w.clients.slice(1)) await other.comeOnline([]);
+      await scene(w, id);
+      await w.settle();
+      await awaitAllDispatchers();
+      const server = (await serverNotes(WS, [id])).get(id)!.markdown;
+      return { w, id, server, shown: w.clients.map((c) => c.view().get(id)!.markdown) };
+    }
+    const agree = (r: { server: string; shown: string[] }) => { for (const text of r.shown) expect(text).toBe(r.server); };
+
+    // A1
+    it("typing on different lines: both texts stay once, and both devices show the same note", async () => {
+      for (const firstDevice of [0, 1] as const) {
+        const r = await twoDevices(async (w, id) => {
+          const [a, b] = [w.clients[firstDevice]!, w.clients[1 - firstDevice]!];
+          await typeInto(a, id, { line: 0, at: "end" }, " 【平板的字】");
+          await typeInto(b, id, { line: 2, at: "end" }, " 【電腦的字】"); // grew from the same base: it knows nothing of the first
+        });
+        expect(countOf(r.server, "【平板的字】")).toBe(1);
+        expect(countOf(r.server, "【電腦的字】")).toBe(1);
+        agree(r);
+      }
+    }, 60_000);
+
+    // A2
+    it("typing at the end of the SAME line: both texts stay whole, not interleaved, and the order does not depend on who saved first", async () => {
+      const bodies: string[] = [];
+      for (const firstDevice of [0, 1] as const) {
+        const r = await twoDevices(async (w, id) => {
+          await typeInto(w.clients[firstDevice]!, id, { line: 1, at: "end" }, "【平板：一二三四五】");
+          await typeInto(w.clients[1 - firstDevice]!, id, { line: 1, at: "end" }, "【電腦：甲乙丙丁戊】");
+        });
+        expect(countOf(r.server, "【平板：一二三四五】")).toBe(1);
+        expect(countOf(r.server, "【電腦：甲乙丙丁戊】")).toBe(1);
+        expect(splitLines(r.server)[1]).toMatch(/^第二行 beta/); // still the same line, nothing moved
+        agree(r);
+        bodies.push(r.server);
+      }
+      expect(bodies[0]).toBe(bodies[1]);
+    }, 60_000);
+
+    // A3
+    it("one device offline typing, the other changing the same line and another line: after reconnecting all three texts are there", async () => {
+      const r = await twoDevices(async (w, id) => {
+        const [tablet, laptop] = [w.clients[0]!, w.clients[1]!];
+        tablet.goOffline();
+        await typeInto(tablet, id, { line: 1, at: "end" }, "【離線打的】");
+        await typeInto(laptop, id, { line: 1, at: "end" }, "【電腦同一行】");
+        await typeInto(laptop, id, { line: 2, at: "end" }, "【電腦另一行】");
+        await tablet.comeOnline([]);
+      });
+      for (const part of ["【離線打的】", "【電腦同一行】", "【電腦另一行】"]) expect(countOf(r.server, part)).toBe(1);
+      agree(r);
+    }, 60_000);
+
+    // A4: "eventually", not a number of seconds. A pull stands in for the push or the poll; the device must not need a reopen.
+    it("what one device types shows up on the other that has the note open, without reopening it", async () => {
+      const r = await twoDevices(async (w, id) => {
+        await typeInto(w.clients[0]!, id, { line: 0, at: "end" }, "【別台打的】");
+        expect(await pullUntil(w.clients[1]!, () => w.clients[1]!.textOf(id).draft.includes("【別台打的】"))).toBe(true);
+      });
+      expect(countOf(r.server, "【別台打的】")).toBe(1);
+      agree(r);
+    }, 60_000);
+
+    // The same three situations with the devices, lines, order, offline stretches and lost replies drawn at random.
+    type Burst = { client: 0 | 1; line: number; at: CaretAt["at"]; fate: Fate; goOffline: boolean; comeOnline: boolean };
+    const burst: fc.Arbitrary<Burst> = fc.record({
+      client: fc.constantFrom<0 | 1>(0, 1), line: fc.nat(3), at: fc.constantFrom<CaretAt["at"]>("end", "end", "newLine"),
+      fate: fc.constantFrom<Fate>("deliver", "deliver", "deliver", "lose_response", "lose_request", "delay"),
+      goOffline: fc.boolean(), comeOnline: fc.boolean(),
+    });
+    it("property: any interleaving of two devices typing (offline stretches, lost replies) ends equal everywhere with every typed text once and whole", async () => {
+      const runs = Number(process.env.SYNC_SIM_TYPING_RUNS ?? 25);
+      // A new seed each run (owner, 2026-11-18: seeds are random); a failure prints it, and SYNC_SIM_SEED replays it.
+      const seed = Number(process.env.SYNC_SIM_SEED ?? Math.floor(Math.random() * 2 ** 31));
+      try {
+        await fc.assert(fc.asyncProperty(fc.array(burst, { minLength: 2, maxLength: 12 }), async (bursts) => {
+          const tokens: string[] = [];
+          const r = await twoDevices(async (w, id) => {
+            for (const [i, b] of bursts.entries()) {
+              const c = w.clients[b.client]!;
+              if (b.goOffline) c.goOffline();
+              else if (b.comeOnline) await c.comeOnline([]);
+              const token = `【${c.name}${i}字詞${i}】`;
+              tokens.push(token);
+              await typeInto(c, id, { line: b.line, at: b.at }, token, b.fate);
+            }
+          });
+          for (const token of tokens) expect(countOf(r.server, token), `${token} in ${JSON.stringify(r.server)}`).toBe(1);
+          for (const base of splitLines(BASE)) expect(r.server).toContain(base.slice(0, 3)); // what was already there is still there
+          agree(r);
+        }), { seed, numRuns: runs, endOnFailure: false });
+      } catch (error) {
+        console.error(`\n[sync-sim typing] FAILED. Replay: SYNC_SIM_SEED=${seed} SYNC_SIM_TYPING_RUNS=${runs}`);
+        throw error;
+      }
+    }, 20 * 60_000);
+  });
 
   describe("fixed regression cases (shrunk sequences from earlier failures)", () => {
     for (const [name, c] of Object.entries(REGRESSIONS)) {

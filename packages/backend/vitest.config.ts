@@ -3,6 +3,8 @@ import { defineConfig } from "vitest/config";
 import { SkipGateReporter } from "../../scripts/lib/skipGateReporter.mjs";
 import { PGLITE_SKIPS, POSTGRES_SKIPS } from "./src/test/helpers/pgliteSkipList";
 
+const GUARD_TIMEOUT_SETUP = fileURLToPath(new URL("../../scripts/lib/guardTimeoutSetup.mjs", import.meta.url));
+
 // Limit vitest discovery to src/. Without this, compiled JS under dist/test/
 // gets picked up alongside the source TS, causing duplicate (and stale)
 // test runs against an out-of-date snapshot of the codebase.
@@ -55,7 +57,7 @@ export default defineConfig({
     })],
     // Report-only: ONDEN_REPORT_CORE_WRITES=<file> lists core writes outside mutate()/withEventTransaction().
     // stampedEndingSetup.ts: every bundle, join and unit merge a test makes is recorded for the ending every such test has (src/test/helpers/stampedEnding.ts).
-    setupFiles: ["src/test/reportCoreWrites.ts", "src/test/stampedEndingSetup.ts"],
+    setupFiles: ["src/test/reportCoreWrites.ts", "src/test/stampedEndingSetup.ts", GUARD_TIMEOUT_SETUP],
     // Files run one at a time already; this caps the pool too (7 GB RAM, 16
     // cores; see frontend vitest.config.ts). Widen with --maxWorkers=N.
     maxWorkers: 2,

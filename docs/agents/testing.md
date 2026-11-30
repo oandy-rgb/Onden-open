@@ -31,6 +31,9 @@
   - 時間：用「備援／退避／逾時」的真實時鐘斷言前，先把測試要看的值固定住（例如把 `next_attempt_at` 設到一小時後），
     或讓資料庫在同一個敘述裡算出兩端的差；背景的 fire-and-forget 作業（路由的 `void drainOutbox(...)`）可能在測試讀取前或後完成，
     要等「第 N 次失敗」而不是「再多一次」。
+  - 掃整個 repo 的守門不靠預設 5 秒：`test/guards/` 資料夾與 `*.guard.test.*` 的每個測試檔一律用 `scripts/lib/guardTimeout.mjs` 的時限（120 秒；各套件 `vitest.config.ts` 的 `setupFiles` 掛 `guardTimeoutSetup.mjs`），新守門不必自己記得加數字；
+    單一測試要更久仍可在 `it` 第三個參數寫自己的。掃檔時間跟檔案數與同時跑的守門數成正比（守門通道一次跑整個資料夾），時限是用來抓卡住，不是量速度。
+    守門：`packages/markdown/src/test/guards/guardTimeout.guard.test.ts`（有守門的套件沒掛、或守門檔實際時限不是這個值就失敗；非守門檔不受影響）。
   - 「接近線性」的測試：能計步就計步；正規表示式與第三方剖析器無法計步時，量這個執行緒的 CPU 時間
     （`packages/markdown/src/linearTiming.testing.ts` 的 `timed`／`fastestMs`；不是牆上時鐘，也不是整個行程的 CPU 時間），
     取最快的一批，比值的上限留足餘裕。

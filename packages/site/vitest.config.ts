@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+const GUARD_TIMEOUT_SETUP = fileURLToPath(new URL("../../scripts/lib/guardTimeoutSetup.mjs", import.meta.url));
 
 // Two workers and shuffled order, as in the markdown package.
 export default defineConfig({
@@ -13,6 +14,8 @@ export default defineConfig({
   esbuild: { jsx: "automatic" },
   test: {
     maxWorkers: 2,
+    // Repo-scanning guards get a longer time limit (scripts/lib/guardTimeout.mjs).
+    setupFiles: [GUARD_TIMEOUT_SETUP],
     sequence: { shuffle: { files: true, tests: true } },
   },
 });

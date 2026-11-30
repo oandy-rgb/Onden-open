@@ -208,6 +208,22 @@ export function queuedDraftOutcome(nodeId: string): "saved" | "rejected" {
   return "saved";
 }
 
+/** The server already refused exactly this title and text of the note (it is in recovery). */
+function wasRefused(nodeId: string, title: string, draft: string): boolean {
+  const refused = refusedText.get(nodeId);
+  return !!refused && refused.title === title && refused.draft === draft;
+}
+
+/** Hold a snapshot the server refused: dirty, not sent again by autosave, switch or pagehide, status "rejected".
+ *  Only while nothing newer was typed (`revision`) — a newer draft is not replaced. */
+function keepAsRejected(pending: PendingSave, revision: number): void {
+  if (draftRevision !== revision) return;
+  isDirty = true;
+  pendingSave = pending;
+  rejectedSave = pending;
+  if (editorNodeId === pending.node.id) setAppState({ saveStatus: "rejected" });
+}
+
 /** False means a write was rejected or could not be persisted; its draft stays
  * recoverable. Also waits for the current node's already-started autosave. */
 export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: boolean } = {}): Promise<boolean> {
@@ -220,9 +236,8 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
   if (unsent === rejectedSave && !opts.retryRejected) return Promise.resolve(false);
   rejectedSave = null;
   const pending = unsent;
-  const refused = refusedText.get(pending.node.id);
   if (opts.retryRejected) refusedText.delete(pending.node.id);
-  else if (refused && refused.title === pending.title && refused.draft === pending.draft) {
+  else if (wasRefused(pending.node.id, pending.title, pending.draft)) {
     // Same input the server already refused (it is in recovery): not sent again.
     autosave.cancel();
     rejectedSave = unsent;
@@ -248,6 +263,12 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
   sentText.set(nodeId, { markdown: pending.draft, title: pending.title });
   editorSaves.set(nodeId, (editorSaves.get(nodeId) ?? 0) + 1);
   const send = async (early: boolean, keepalive: boolean): Promise<boolean> => {
+    // The refusal of an earlier save of this note can arrive after this one was made (it waited behind it), so the
+    // check at flush time did not see it. A refusal is final for that exact text wherever it is held.
+    if (!opts.retryRejected && wasRefused(nodeId, pending.title, pending.draft)) {
+      keepAsRejected(pending, revision);
+      return false;
+    }
     const base = previous && early && earlier ? earlier : bases.get(nodeId);
     let saved: ContentNode;
     let queued: boolean;
@@ -281,12 +302,7 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
       if (editorTaken) restoreEditorChanges(nodeId, editorTaken.taken, editorTaken.body.carried_anchors);
       failedTexts.set(nodeId, { markdown: pending.draft, title: pending.title });
       if (classifyWriteFailure(error) === "rejected") refusedText.set(nodeId, { title: pending.title, draft: pending.draft });
-      if (draftRevision === revision) {
-        isDirty = true;
-        pendingSave = pending;
-        rejectedSave = pending;
-        if (stillVisible()) setAppState({ saveStatus: "rejected" });
-      }
+      keepAsRejected(pending, revision);
       return false;
     }
     // Only a server acknowledgement or a durable queue commit reaches here.

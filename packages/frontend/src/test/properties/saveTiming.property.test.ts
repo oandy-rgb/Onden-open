@@ -686,6 +686,23 @@ describe("save path under random timing", () => {
     C.type({ kind: "append", k: 0 }), C.tick(), C.failPermanent(), C.switchNote(), C.deliver(),
   ], /#6|#3/);
 
+  // Issue #2079 (seed 1176061146): the shrunk list as a fixed scenario. The refused save of note a must not reach
+  // the server again through the keepalive flush at pagehide.
+  regression("a refused save of the previous note is not sent again by the pagehide flush (issue #2079)", [
+    C.type({ kind: "append", k: 0 }), C.evict(), C.type({ kind: "prepend", k: 0 }), C.type({ kind: "delete", k: 0 }),
+    C.switchNote(), C.failPermanent(0), C.pagehide(),
+  ], /#6/);
+
+  // Same scenario without the pagehide: the waiting save is released by the refusal itself, and by a reconnect drain.
+  regression("a refused save is not sent again by the save waiting behind it (issue #2079)", [
+    C.type({ kind: "append", k: 0 }), C.evict(), C.type({ kind: "prepend", k: 0 }), C.type({ kind: "delete", k: 0 }),
+    C.switchNote(), C.failPermanent(0),
+  ], /#6/);
+  regression("a refused save is not sent again by the reconnect drain (issue #2079)", [
+    C.type({ kind: "append", k: 0 }), C.evict(), C.type({ kind: "prepend", k: 0 }), C.type({ kind: "delete", k: 0 }),
+    C.switchNote(), C.failPermanent(0), C.online(),
+  ], /#6/);
+
   // Review #3, second half: the body changed back to the original text counts
   // as "unchanged" to the same guard.
   regression("review #3: typing a line and deleting it again overwrites the other device's edit", [

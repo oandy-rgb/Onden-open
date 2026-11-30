@@ -3,6 +3,8 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { SkipGateReporter } from "../../scripts/lib/skipGateReporter.mjs";
 
+const GUARD_TIMEOUT_SETUP = fileURLToPath(new URL("../../scripts/lib/guardTimeoutSetup.mjs", import.meta.url));
+
 export default defineConfig({
   plugins: [react()],
   // @onden/markdown is read from source (the backend image alone builds its dist).
@@ -57,7 +59,7 @@ export default defineConfig({
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
     // *.fuzz.test.ts run by `npm run test:fuzz` (vitest.fuzz.config.ts).
     exclude: ["e2e/**", "node_modules/**", "dist/**", "src/**/*.fuzz.test.{ts,tsx}"],
-    setupFiles: ["./src/test/setup.ts"],
+    setupFiles: ["./src/test/setup.ts", GUARD_TIMEOUT_SETUP],
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],

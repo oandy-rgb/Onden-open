@@ -1531,3 +1531,17 @@
 - **類別**：測試的模型錯了（測試之間共用狀態）。
 - **機制**：〔第 1 層〕`Net.fetch` 第一行就讓關掉的分頁的請求永遠不回答，不算數、不碰任何鉤子，和另外兩個假伺服器同一個順序；上面的決定性測試。
 - **還沒擋住的**：新的假伺服器若又在擋關掉的分頁之前做事，沒有守門：尚無機制。
+
+### 2026-11-30　掃整個 repo 的守門用 vitest 預設 5 秒：守門通道的負載下 7.4 秒、單獨 2.9 秒（issue #2090）
+- **發生了什麼**：`testFileTeardown.guard.test.ts` 讀並解析每個測試檔，在 `scripts/guard-lane.sh` 那一輪 7,388 ms 而 `Test timed out in 5000ms`；單獨跑 2.9 秒、再跑一次整條通道也過。後端 `vitest.config.ts` 本機是 5 秒（CI 才 30 秒）。
+- **證據**：盤點（本機、後端守門資料夾單獨一輪）：`dbTypes` 5.8 秒（自己寫 60 秒）、`testFileTeardown` 2.2 秒、`personalReads` 0.8 秒、`routeInput` 0.5 秒，這三個沒有自己的時限；前端 `allowlistBoundaries` 29 秒（自己寫 180 秒）、`dup` 10.7 秒（自己寫 120 秒）、`imeKeys` 2.3 秒（自己寫 120 秒）。各守門的時限是各寫各的，沒寫的就是 5 秒。
+- **發現者**：note-b3 在本機跑守門通道。
+- **為什麼沒擋到**：時限逐測試手寫，靠作者記得；新的掃檔守門沒人提醒，時間又跟檔案數與同時跑的守門數成長，單獨跑看不出。
+- **類別**：守門本身不穩（時間跟負載成正比，卻用抓卡住的預設值）。
+- **機制**：〔第 1 層〕`scripts/lib/guardTimeout.mjs`：`test/guards/` 資料夾與 `*.guard.test.*` 的檔案一律 120 秒，各套件 `vitest.config.ts` 掛 `guardTimeoutSetup.mjs`；`packages/markdown/src/test/guards/guardTimeout.guard.test.ts` 檢查有守門的套件都有掛、守門檔實際拿到的時限是這個值、非守門檔不受影響（負向對照：拿掉 markdown 與 site 的設定就紅）。
+- **還沒擋住的**：放在 `test/guards/` 與 `*.guard.test.*` 以外、卻掃整個 repo 的測試（例如 `micromarkLinear.test.ts` 讀所有文件）仍靠自己寫時限；沒有機器判斷「這個測試掃了很多檔案」，尚無機制。
+
+### 2026-11-30　被伺服器拒絕（422）的存檔，被排在它後面的同文字存檔又送出一次（issue #2079，隨機種子 1176061146）
+- **類別**：「拒絕對那段文字是最終的」只在送出前（`flushPendingSave`）檢查，沒有在實際送出的那一刻檢查；排在前一次存檔後面等的存檔，在前一次被拒絕前就已建立，通過了檢查。
+- **機制**：〔第 1 層〕`draftActions.ts` 的 `send` 開頭再檢查一次本筆記被拒絕的文字（同一份 `refusedText`），符合就不送、維持「被拒絕」狀態與復原副本；`saveTiming.property.test.ts` 三則固定情境（pagehide、等候中的存檔、重新連線），修前都紅。
+- **還沒擋住的**：只涵蓋編輯器草稿這條路徑；其他重送入口的盤點見 PR 說明。

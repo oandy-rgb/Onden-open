@@ -632,21 +632,36 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Every job here is sized to finish well inside two hours, and has its own `timeout`: a job still running at 2:00:00 was
+  # cancelled with no log and no conclusion step (run of 2026-11-29: the three jobs that held a whole package's mutation
+  # run or all the long property runs), so nobody saw why. A timeout below that turns a hang into a red job with its log.
+  # Long property runs: one job per package, the backend (the most files, and the ones that need the database) in shards
+  # (`vitest --shard`). Backend mutation: Stryker runs one worker there, so the nine core files are shared out over three jobs
+  # (ONDEN_MUTATION_SHARD, packages/backend/stryker.config.mjs).
   scheduled-weekly:
     name: Scheduled weekly — ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'weekly'
-    timeout-minutes: 300
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "mutation (backend)", runner: ubuntu-latest, db: true, dir: packages/backend, cmd: "npm run test:mutation" }
-          - { name: "mutation (frontend)", runner: ubuntu-latest, db: false, dir: packages/frontend, cmd: "npm run test:mutation" }
-          - { name: "mutation (markdown)", runner: ubuntu-latest, db: false, dir: packages/markdown, cmd: "npm run test:mutation" }
-          - { name: "long property runs", runner: ubuntu-latest, db: true, dir: ".", cmd: "npm run test:props:long --workspaces --if-present" }
-          - { name: "style census", runner: ubuntu-24.04, db: false, dir: ".", cmd: "npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
-          - { name: "bench", runner: ubuntu-latest, db: true, dir: ".", cmd: "npm run bench && npm run bench:check" }
+          - { name: "mutation (backend 1/3)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "ONDEN_MUTATION_SHARD=1/3 npm run test:mutation" }
+          - { name: "mutation (backend 2/3)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "ONDEN_MUTATION_SHARD=2/3 npm run test:mutation" }
+          - { name: "mutation (backend 3/3)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "ONDEN_MUTATION_SHARD=3/3 npm run test:mutation" }
+          - { name: "mutation (frontend)", runner: ubuntu-latest, db: false, timeout: 100, dir: packages/frontend, cmd: "npm run test:mutation" }
+          - { name: "mutation (markdown)", runner: ubuntu-latest, db: false, timeout: 30, dir: packages/markdown, cmd: "npm run test:mutation" }
+          - { name: "long property runs (backend 1/6)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "npm run test:props:long -- --shard=1/6" }
+          - { name: "long property runs (backend 2/6)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "npm run test:props:long -- --shard=2/6" }
+          - { name: "long property runs (backend 3/6)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "npm run test:props:long -- --shard=3/6" }
+          - { name: "long property runs (backend 4/6)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "npm run test:props:long -- --shard=4/6" }
+          - { name: "long property runs (backend 5/6)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "npm run test:props:long -- --shard=5/6" }
+          - { name: "long property runs (backend 6/6)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/backend, cmd: "npm run test:props:long -- --shard=6/6" }
+          - { name: "long property runs (frontend)", runner: ubuntu-latest, db: true, timeout: 100, dir: packages/frontend, cmd: "npm run test:props:long" }
+          - { name: "long property runs (markdown)", runner: ubuntu-latest, db: false, timeout: 60, dir: packages/markdown, cmd: "npm run test:props:long" }
+          - { name: "style census", runner: ubuntu-24.04, db: false, timeout: 60, dir: ".", cmd: "npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
+          - { name: "bench", runner: ubuntu-latest, db: true, timeout: 90, dir: ".", cmd: "npm run bench && npm run bench:check" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

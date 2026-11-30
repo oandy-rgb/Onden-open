@@ -3,7 +3,10 @@
 // made again, and the other tables), exchange in random pairs, and settle. The property on every node: the same stamps with the same `saw` (a local write on an emptied
 // column computes its `saw` from what the node holds: the kept id on the stamp, not the empty column), the same heads with theirs, one more round stores nothing, a full
 // resend stores nothing and nothing is refused. A fresh seed each run (ONDEN_SAW_SEED replays one); a red from a new seed is a finding, not a flake.
-// Excluded on purpose: the content of a column a re-made row's id names (item 11, pinned in anchorsReplicated "round 10, 4"): the stamps compared here agree there.
+// Excluded on purpose: the content of a column a re-made row's id names (item 11, pinned in anchorsReplicated "round 10, 4"). Its stamps are compared and do NOT agree
+// yet (anchorsReplicated "round 10, 4 (stamps)", two and three nodes, it.fails; README 「接上傳輸前必須完成」, waiting for the owner's choice): a seed that empties a
+// parent and makes its row again under the same id before the child arrives somewhere is red here for that reason (seeds 989453, and 304781 on PR #2043's branch).
+// A red prints what each node holds that the other does not (whatDiffers), every unit of it, not the cut assertion message.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -21,6 +24,12 @@ beforeEach(() => resetRowTurns());
 /** Every carried stamp and head of the workspace the owner's scope holds, with its saw and meta, byte for byte (stampedBundleWorld peerStateOf: the rows of spaces the
  *  owner is not a member of never travel). Kept values and the columns are not compared (item 11). */
 const sawsOf = async (p: Peer) => { const st = await peerStateOf(p); return [JSON.stringify(st.stamps), JSON.stringify(st.heads)]; };
+/** The stamps and heads one node holds and the other does not, each in full: what a red says (the assertion's own message cuts them). Empty when they agree. */
+function whatDiffers(of: [string, string], against: [string, string]): string {
+  const only = (x: string, y: string) => { const ys = new Set((JSON.parse(y) as unknown[]).map((v) => JSON.stringify(v))); return (JSON.parse(x) as unknown[]).map((v) => JSON.stringify(v)).filter((v) => !ys.has(v)); };
+  const parts = (["stamps", "heads"] as const).flatMap((what, i) => [[`${what} only here`, only(of[i]!, against[i]!)], [`${what} only on the other`, only(against[i]!, of[i]!)]] as const).filter(([, l]) => l.length);
+  return parts.map(([label, l]) => `\n  ${label} (${l.length}):\n    ${l.join("\n    ")}`).join("");
+}
 
 /** A note the generator made that both `x` and `y` hold alive: `y` makes a child under it and `x` deletes it for good (the product's way), before they exchange. When the
  *  delete reaches `y`, the foreign key empties the child's parent (its id kept on the stamp); later moves of the child write over that emptied column. */
@@ -99,8 +108,8 @@ describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied col
       const kept = await Promise.all(peers.map((p) => onNode(p.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM sync_stamps WHERE workspace_id = $1 AND kept_value ? 'text'`, [p.ws])).rows[0]!.n))));
       console.log(`[saw] seed ${seed}: units keeping an emptied id on A, B, C: ${kept.join(", ")}`);
       const saws = await Promise.all(peers.map(sawsOf));
-      expect(saws[1], `seed ${seed}: B against A`).toEqual(saws[0]);
-      expect(saws[2], `seed ${seed}: C against A`).toEqual(saws[0]);
+      expect(saws[1], `seed ${seed}: B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+      expect(saws[2], `seed ${seed}: C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
       for (const x of peers) for (const y of peers) if (x !== y) {
         const again = await exchange(x, y);
         expect({ stored: again.stored, created: again.created, removed: again.removed }, `seed ${seed}: ${x.name} to ${y.name}, one more round`).toEqual({ stored: 0, created: 0, removed: 0 });

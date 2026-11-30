@@ -14,7 +14,7 @@ import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, exchange, peerOf, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, nodeIdOf, peerOf, peerStateOf, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -59,4 +59,50 @@ describe.skipIf(!isTestDatabase())("a note made again under its id over a field 
     const { a, b } = await recreatedOverADroppedTitle();
     expect(await unitsOf(b)).toEqual(await unitsOf(a));
   }, 300_000);
+});
+
+// Issue #2040 (stampedSawThreeNodes, seed 287650), shrunk to this. A creation value that says what the winner says was left out by storeUnit even beside a stamp row
+// of the field, but a field with a stamp row is never read from its creation (dbUnits.ts readUnit, the stamp trigger's `saw`): the creation value was a head on one node
+// and gone on another, and the next write there did not say it had seen it.
+//   1. A makes X and puts it in the trash; B and C take it.    2. A takes X out of the trash (A's `deleted` write), not sent yet.
+//   3. B deletes X for good and makes it again under its id (B's creation: its `deleted` value is "not deleted").
+//   4. B and A exchange (A sends X again: it held X alive and had not seen the delete). On A the creation is the winner, A's write a head beside it.
+//   5. C, not knowing, takes X out of the trash too (C's `deleted` write, later than B's creation); B and C exchange. On B and C, C's write wins; B's creation
+//      value says the same ("not deleted"): it was left out there, and nothing read it back.
+//   6. B puts X in the trash: its write said it had seen C's and A's writes but not its own creation, so A, which held the creation as a head, kept it as a
+//      conflict for ever; B and C held none.
+const X = "f9a8f9a8-f9a8-4f9a-8f9a-f9a8f9a8f988";
+const deletedUnitOf = (p: Peer) => onNode(p.node, async () => (await q<{ r: string }>(
+  `SELECT 's ' || origin || ':' || seq || ' ' || saw::text AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'deleted'
+   UNION ALL SELECT 'h ' || origin || ':' || seq || ' ' || saw::text || ' ' || COALESCE(value, '-') FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'deleted'
+   ORDER BY 1`, [p.ws, X])).rows.map((x) => x.r));
+
+describe.skipIf(!isTestDatabase())("a creation value beside a stamp row of its field, saying what the winner says", () => {
+  it("restored on A and on C without the delete for good, made again on B, trashed on B: the same stamps and heads on all three, and B's trash saw its creation", async () => {
+    const [a, b, c] = (await threePeers(open)) as Peer[] as [Peer, Peer, Peer];
+    const call = (p: Peer, method: string, path: string, body?: unknown) => onNode(p.node, () => p.call(method, path, body));
+    await call(a, "POST", "/api/nodes", { id: X, title: "X", markdown: "", space_id: a.space });
+    await call(a, "DELETE", `/api/nodes/${X}`);
+    await exchange(a, b); await exchange(a, c);
+    await call(a, "POST", `/api/nodes/${X}/undelete`);
+    const plan = (await call(b, "GET", `/api/nodes/${X}/purge-preview`)) as { ids: string[] };
+    await call(b, "POST", `/api/nodes/${X}/purge`, { expected_ids: plan.ids });
+    await call(b, "POST", "/api/nodes", { id: X, title: "X made again", markdown: "", space_id: b.space });
+    await exchange(b, a); await exchange(a, b);
+    await call(c, "POST", `/api/nodes/${X}/undelete`);
+    await exchange(b, c); await exchange(c, b);
+    await call(b, "DELETE", `/api/nodes/${X}`);
+    for (let r = 0; r < 3; r++) for (const [x, y] of [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]] as const) await exchange(x, y);
+    const bId = await nodeIdOf(b);
+    const onB = await deletedUnitOf(b);
+    expect(onB, "B's trash is the one write of X's `deleted` and it saw B's own creation").toHaveLength(1);
+    expect(JSON.parse(onB[0]!.split(" ").slice(2).join(" "))[bId], "B's trash saw its creation").toBeGreaterThan(0);
+    expect(await deletedUnitOf(a)).toEqual(onB);
+    expect(await deletedUnitOf(c)).toEqual(onB);
+    const [sa, sb, sc] = [await peerStateOf(a), await peerStateOf(b), await peerStateOf(c)];
+    expect(JSON.stringify(sb.heads), "B against A: heads").toBe(JSON.stringify(sa.heads));
+    expect(JSON.stringify(sc.heads), "C against A: heads").toBe(JSON.stringify(sa.heads));
+    expect(JSON.stringify(sb.stamps), "B against A: stamps").toBe(JSON.stringify(sa.stamps));
+    expect(JSON.stringify(sc.stamps), "C against A: stamps").toBe(JSON.stringify(sa.stamps));
+  }, 600_000);
 });

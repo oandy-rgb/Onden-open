@@ -918,6 +918,33 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     expect(await parentStamps(b, k)).toEqual(await parentStamps(a, k));
   }, 600_000);
 
+  // The same case on three nodes, as the random test found it again (stampedSawThreeNodes, seed 304781 of base 304780 on the branch of PR #2043, issue #2084): the
+  // node that makes P again is not the one that deleted it first, and the third node takes K while P is gone and the new P only later, from the merge. B makes K
+  // under P; A and C each delete P for good; C's delete reaches B (B's K loses its parent, the stamp row keeps P's id); B sends K to A, which holds no P (A keeps a
+  // stamp row too); C makes P again under its id; B sends K to C, which makes K under P (no stamp row: the field follows K's creation). Then every pair, until nothing
+  // moves: the new P reaches A and B, and neither drops its stamp row, because no exchange sends K's parent again (a copy of K's creation, below every `have`). The one
+  // missing stamp is that copy: on the node that holds P when K arrives it is never made. Not fixed here: the owner's choice of README 「接上傳輸前必須完成」 (issue #1974,
+  // item 2) decides what a node does when P appears again under its id. (What differs today is the two-node case's, asserted above.)
+  const emptiedOnTwoMadeAgainOnThird = async () => {
+    const { a, b, c } = await threeNodes(50);
+    const p = await newNote(a, "f9d3f9d3-f9d3-4f9d-8f9d-f9d3f9d3f9d3", "A day");
+    await exchange(a, b); await exchange(a, c);
+    const k = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made offline", markdown: "", space_id: b.space, parent_id: p })).id as string);
+    await purge(a, p);
+    await purge(c, p);
+    await exchange(c, b);
+    await exchange(b, a);
+    await newNote(c, p, "The same day again");
+    await exchange(b, c);
+    for (let r = 0; r < 3; r++) for (const [x, y] of [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]] as const) await exchange(x, y);
+    return { a, b, c, k, p };
+  };
+  it.fails("round 10, 4 (stamps, three nodes): a parent emptied on two nodes, made again on the third before the child arrives there: all three hold the same stamps of K's parent", async () => {
+    const { a, b, c, k } = await emptiedOnTwoMadeAgainOnThird();
+    expect(await parentStamps(a, k)).toEqual(await parentStamps(c, k));
+    expect(await parentStamps(b, k)).toEqual(await parentStamps(c, k));
+  }, 600_000);
+
   // Round 10, point 5 (pinned, before the transport): a row older than the stamps (genesis: every row on the production server today) whose task follows its creation. Moved
   // into C, with its task T under C, and both deleted for good: on the node where the database empties the task before it removes the row, sync_keep_emptied_id adds the
   // task's stamp row (a copy of the genesis creation, keeping T); where the row goes first, there is none. A genesis stamp is never above a `have`, so the exchange

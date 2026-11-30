@@ -157,6 +157,21 @@ export function canReuseWarmSession(prev, next) {
   return last?.role === "user" && prevAssistant?.role === "assistant" && prevAssistant.content.trim() === prev.lastAnswer;
 }
 
+/** A request that waited as long as it was allowed to. Its message stays "timeout": callers that map messages still see it. */
+class RequestTimedOut extends Error {
+  constructor() { super("timeout"); }
+}
+
+/**
+ * Whether a request failed because the turn's deadline arrived. Each request in a turn waits at most until the
+ * same deadline as the turn's own timer, and the two timers can fire in either order: whichever fires first,
+ * the turn ends the same way, as a timeout. Told by its type, not its message: a tool's own error may say "timeout".
+ * @param {unknown} err
+ */
+function reachedDeadline(err) {
+  return err instanceof RequestTimedOut;
+}
+
 /**
  * Open a low-level ACP JSON-RPC stdio transport to one subprocess.
  * @param {{ exe: string, args: string[], cwd: string, env: NodeJS.ProcessEnv }} spec
@@ -246,7 +261,7 @@ function openAcpTransport({ exe, args, cwd, env }) {
           fn();
         };
         if (timeoutMs !== undefined) {
-          timer = setTimeout(() => done(() => reject(new Error("timeout"))), Math.max(0, timeoutMs));
+          timer = setTimeout(() => done(() => reject(new RequestTimedOut())), Math.max(0, timeoutMs));
         }
         pending.set(id, {
           resolve: (v) => done(() => resolve(v)),
@@ -377,11 +392,13 @@ export function createWarmAcpRunner({ idleMs = DEFAULT_WARM_IDLE_MS } = {}) {
       if (activeSessionId) warm.transport.notify("session/cancel", { sessionId: activeSessionId });
       void dispose();
     };
-    const timer = setTimeout(() => {
+    const onDeadline = () => {
+      if (timedOut) return;
       timedOut = true;
       if (activeSessionId) warm.transport.notify("session/cancel", { sessionId: activeSessionId });
       void dispose();
-    }, remaining());
+    };
+    const timer = setTimeout(onDeadline, remaining());
 
     input.signal?.addEventListener("abort", onAbort, { once: true });
     warm.transport.setNotificationHandler((method, params) => {
@@ -450,7 +467,8 @@ export function createWarmAcpRunner({ idleMs = DEFAULT_WARM_IDLE_MS } = {}) {
         warm.transport.notify("session/close", { sessionId: activeSessionId });
       }
       return { ok: true, text };
-    } catch {
+    } catch (err) {
+      if (reachedDeadline(err)) onDeadline();
       if (warm) warm.lastSession = null;
       if (tooLong) return { ok: false, reason: "too_long" };
       if (cancelled) return { ok: false, reason: "cancelled" };
@@ -497,11 +515,13 @@ export async function runAcpSession({ exe, args, cwd, env, system, prompt, mcpUr
     if (activeSessionId) transport.notify("session/cancel", { sessionId: activeSessionId });
     transport.destroy();
   };
-  const timer = setTimeout(() => {
+  const onDeadline = () => {
+    if (timedOut) return;
     timedOut = true;
     if (activeSessionId) transport.notify("session/cancel", { sessionId: activeSessionId });
     transport.destroy();
-  }, remaining());
+  };
+  const timer = setTimeout(onDeadline, remaining());
 
   signal?.addEventListener("abort", onAbort, { once: true });
   transport.setNotificationHandler((method, params) => {
@@ -548,7 +568,8 @@ export async function runAcpSession({ exe, args, cwd, env, system, prompt, mcpUr
     const fallback = typeof promptResult?.text === "string" ? promptResult.text : "";
     const text = (chunks || fallback).trim();
     return text ? { ok: true, text } : { ok: false, reason: "empty" };
-  } catch {
+  } catch (err) {
+    if (reachedDeadline(err)) onDeadline();
     if (tooLong) return { ok: false, reason: "too_long" };
     if (cancelled) return { ok: false, reason: "cancelled" };
     if (timedOut) return { ok: false, reason: "timeout" };

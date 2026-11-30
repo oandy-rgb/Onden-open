@@ -135,10 +135,12 @@ class Net {
   fetch(tab: Tab | undefined, url: string, init: RequestInit = {}): Promise<Response> {
     const path = url.replace(/^https?:\/\/[^/]+/, "");
     const method = init.method ?? "GET";
+    // A page closed by an earlier run can still be finishing a request: it belongs to no run, so it reaches no hook,
+    // no count and no answer (its hook call once took the next run's network offline: issue #2080).
+    if (tab?.dead) return new Promise(() => {});
     this.requests += 1;
     this.beforeAnswer?.(path, tab);
     const note = (what: string) => this.log.push(`t=${this.clock} ${tab?.name ?? "?"} ${method} ${path} -> ${what}`);
-    if (tab?.dead) return new Promise(() => {});
     const failed = (): Promise<Response> => Promise.reject(new TypeError("Failed to fetch"));
     if (!this.browserOnline) { note("no network"); return failed(); }
     switch (this.mode) {
@@ -504,6 +506,22 @@ describe("the connection lifecycle against random server and browser states", ()
       { seed: PROPS_SEED, numRuns: RUNS, verbose: 0 },
     );
   }, Number(process.env.PROPS_TIMEOUT ?? 300_000));
+});
+
+// ── the fake server itself ───────────────────────────────────────────────────
+
+describe("the fake server", () => {
+  // Issue #2080: a request from a page an earlier run closed reached this run's hook, which took the whole network
+  // offline while this run's page still read as online; every later request failed and liveness failed three times.
+  it("a request from a closed page reaches no hook and no count, and leaves the network as it was", () => {
+    net.reset();
+    const hooked: string[] = [];
+    net.beforeAnswer = (path) => { hooked.push(path); net.browserOnline = false; };
+    const closed = { name: "P1", dead: true, online: true } as unknown as Tab;
+    void net.fetch(closed, "http://x/api/sync/membership?cursor=0");
+    expect({ hooked, requests: net.requests, browserOnline: net.browserOnline }).toEqual({ hooked: [], requests: 0, browserOnline: true });
+    net.reset();
+  });
 });
 
 // ── minimal reproductions of what the property found ─────────────────────────

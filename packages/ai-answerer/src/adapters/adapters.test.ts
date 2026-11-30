@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { canReuseWarmSession, extractOndenToolName } from "./acp.mjs";
 import { createAntigravityAdapter } from "./antigravity.mjs";
 import { createCodexAdapter } from "./codex.mjs";
@@ -195,12 +195,13 @@ function fakeAcpScript() {
         send({ id: msg.id, result: { protocolVersion: 1 } });
       } else if (msg.method === "session/new") {
         log.sessionNew = msg.params;
-        if (process.env.FAKE_MODE === "error") { send({ id: msg.id, error: { code: -32000, message: "auth required" } }); return; }
+        if (process.env.FAKE_MODE === "error") { send({ id: msg.id, error: { code: -32000, message: process.env.FAKE_ERROR_MESSAGE || "auth required" } }); return; }
+        if (process.env.FAKE_NEW_DELAY_MS) { setTimeout(() => send({ id: msg.id, result: { sessionId: "sess-1" } }), Number(process.env.FAKE_NEW_DELAY_MS)); return; }
         send({ id: msg.id, result: { sessionId: "sess-1" } });
       } else if (msg.method === "session/prompt") {
         log.prompt = msg.params;
         promptReqId = msg.id;
-        if (process.env.FAKE_MODE === "hang") return;
+        if (process.env.FAKE_MODE === "hang") { fs.writeFileSync(process.env.FAKE_RECORD, JSON.stringify(log)); return; }
         // Ask permission for a dangerous built-in shell call AND a valid Onden MCP call
         send({ id: 101, method: "session/request_permission", params: { sessionId: "sess-1", toolCall: { title: "shell", kind: "execute" }, options: [{ optionId: "allow", kind: "allow_once" }, { optionId: "deny", kind: "reject_always" }] } });
         send({ id: 102, method: "session/request_permission", params: { sessionId: "sess-1", toolCall: { _meta: { is_mcp_tool_call: true, mcp: { server: "onden", tool: "getNode" } } }, options: [{ optionId: "allow", kind: "allow_once" }, { optionId: "deny", kind: "reject_always" }] } });
@@ -249,6 +250,55 @@ describe("copilot adapter (ACP)", () => {
 
     expect(await createCopilotAdapter({ command: fakeCopilot, env: env({ FAKE_MODE: "error" }) }).run(baseInput())).toEqual({ ok: false, reason: "tool_error" });
     expect(await createCopilotAdapter({ command: fakeCopilot, env: env({ FAKE_MODE: "hang" }) }).run(baseInput({ deadline: Date.now() + 400 }))).toEqual({ ok: false, reason: "timeout" });
+  });
+});
+
+describe("ACP turn deadline", () => {
+  // Issue #2042: a turn and each of its requests wait until the same deadline, on two timers. On a real clock either
+  // can fire first; when the request's fired first the turn answered tool_error instead of timeout.
+  // Faking only the timers (Date stays real) makes the request's timer fire first every time: its delay was taken
+  // later, so it is shorter. The fake answers session/new 20 ms late, so "later" is never the same millisecond.
+  it("is a timeout when the request's own timer reaches it before the turn's timer, one-shot and warm", async () => {
+    const realSetTimeout = globalThis.setTimeout;
+    const fakeCopilot = await writeScript("copilot-deadline", fakeAcpScript());
+    for (const threadKey of [undefined, "thread-deadline"]) {
+      const record = join(dir, `deadline-record-${threadKey ?? "one-shot"}.json`);
+      await rm(record, { force: true });
+      const adapter = createCopilotAdapter({
+        command: fakeCopilot,
+        env: { ...process.env, ONDEN_SECRET: ROLE_CODE, FAKE_RECORD: record, FAKE_MODE: "hang", FAKE_NEW_DELAY_MS: "20" },
+      });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const turn = adapter.run(baseInput({ deadline: Date.now() + 60_000, threadKey, messages: threadKey ? [{ role: "user", content: "Q" }] : undefined }));
+        // The fake writes its record when the prompt arrives: by then the prompt request's timer is set.
+        for (let waited = 0; !existsSync(record); waited += 10) {
+          if (waited > 10_000) throw new Error("the fake never received the prompt");
+          await new Promise((r) => realSetTimeout(r, 10));
+        }
+        // Async: as on a real loop, promises settle after each timer, before the next one fires.
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(await turn).toEqual({ ok: false, reason: "timeout" });
+      } finally {
+        vi.useRealTimers();
+        await adapter.dispose?.();
+      }
+    }
+  });
+
+  // The other side of the same rule: the deadline is told by the request's own timer, not by an error's words.
+  it("is a tool error, not a timeout, when the tool itself answers with an error that says \"timeout\"", async () => {
+    const fakeCopilot = await writeScript("copilot-says-timeout", fakeAcpScript());
+    const adapter = createCopilotAdapter({
+      command: fakeCopilot,
+      env: { ...process.env, ONDEN_SECRET: ROLE_CODE, FAKE_RECORD: join(dir, "says-timeout.json"), FAKE_MODE: "error", FAKE_ERROR_MESSAGE: "timeout" },
+    });
+    try {
+      expect(await adapter.run(baseInput())).toEqual({ ok: false, reason: "tool_error" });
+      expect(await adapter.run(baseInput({ threadKey: "thread-says-timeout", messages: [{ role: "user", content: "Q" }] }))).toEqual({ ok: false, reason: "tool_error" });
+    } finally {
+      await adapter.dispose?.();
+    }
   });
 });
 

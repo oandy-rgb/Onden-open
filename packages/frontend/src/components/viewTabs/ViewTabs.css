@@ -31,7 +31,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: var(--ac-control-md);
   max-width: 14rem;
   padding: 6px 10px;
   border: 1px solid transparent;
@@ -40,7 +40,7 @@
   color: var(--ac-muted);
   font: inherit;
   font-size: var(--ac-fs-small);
-  line-height: 1.4;
+  line-height: var(--ac-lh-ui);
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
@@ -71,7 +71,7 @@
 .view-tab-rename {
   flex: none;
   width: 9rem;
-  min-height: 32px;
+  min-height: var(--ac-control-md);
   padding: 4px 8px;
   border: 1px solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
@@ -81,8 +81,8 @@
   font-size: var(--ac-fs-small);
 }
 @media (max-width: 900px), (pointer: coarse) {
-  .view-tab { min-height: 44px; min-width: 44px; }
-  .view-tab-rename { min-height: 44px; }
+  .view-tab { min-height: var(--ac-tap); min-width: 44px; }
+  .view-tab-rename { min-height: var(--ac-tap); }
 }
 @media (prefers-reduced-motion: reduce) {
   .view-tab::after { transition: none; }
@@ -128,7 +128,7 @@
 /* The list is what scrolls, and a scroller clips: the 2px above and below are inside it, so each tab's ::before (3px out)
    still reaches 44px instead of being cut at the 40px it is drawn (e2e noteViewTabs). */
 .phone-view-tabs .view-tabs-list { gap: var(--ac-space-1); padding-block: var(--ac-space-1); overscroll-behavior-x: contain; }
-.phone-view-tabs .view-tab { min-height: 40px; min-width: 40px; }
+.phone-view-tabs .view-tab { min-height: var(--ac-tap); min-width: 40px; }
 /* ::before is placed from the padding box: -3px reaches 2px past the tab's 1px border, a full 44px. */
 .phone-view-tabs .view-tab::before { content: ""; position: absolute; inset: -3px -1px; }
 /* The ＋ is the row's last tab and the row ends in 20px of padding: its reach grows 5px into it, so the 40px glyph button

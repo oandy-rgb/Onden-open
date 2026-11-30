@@ -12,8 +12,8 @@
 }
 .sc-preset:hover { background: var(--ac-overlay-hover); }
 .sc-preset[aria-pressed="true"] { border-color: var(--ac-accent); box-shadow: var(--ac-ring-thin); background: var(--ac-accent-tint-7); }
-.sc-preset__name { font-family: var(--head-font); font-weight: var(--head-weight); font-size: 1.15em; line-height: 1.3; }
-.sc-preset__blurb { font-family: var(--body-font); font-size: var(--ac-fs-xs); line-height: 1.4; color: var(--ac-muted); }
+.sc-preset__name { font-family: var(--head-font); font-weight: var(--head-weight); font-size: 1.15em; line-height: var(--ac-lh-title); }
+.sc-preset__blurb { font-family: var(--body-font); font-size: var(--ac-fs-xs); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
 
 .sc-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sc-swatch {

@@ -17,7 +17,7 @@
    touch screen the row itself is --onden-tap tall instead. */
 .tag-member-list--flat { margin: 4px 0; max-height: none; }
 .tag-member-list--flat li + li { border-top: 0; }
-.tag-member-list--flat button { min-height: 40px; padding: 0; display: flex; align-items: center; }
+.tag-member-list--flat button { min-height: var(--ac-control-md); padding: 0; display: flex; align-items: center; }
 @media (pointer: coarse) {
   .tag-member-list--flat button { min-height: var(--onden-tap, 44px); }
 }

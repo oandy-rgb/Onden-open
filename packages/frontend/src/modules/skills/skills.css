@@ -10,7 +10,7 @@
 .skill-import-field { display: grid; gap: 4px; font-size: var(--ac-fs-caption); }
 .skill-import-text { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; color: inherit; font: inherit; font-family: var(--onden-font-mono, monospace); resize: vertical; }
 .skill-new-form { display: grid; gap: 12px; }
-.skill-new-input { width: 100%; box-sizing: border-box; min-height: 36px; padding: 6px 8px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; color: inherit; font: inherit; }
+.skill-new-input { width: 100%; box-sizing: border-box; min-height: var(--ac-control-md); padding: 6px 8px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; color: inherit; font: inherit; }
 .skill-new-instructions { font-family: inherit; }
 .skill-new-output { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; border: 0; font-size: var(--ac-fs-caption); }
 .skill-new-output legend { padding: 0; margin-bottom: 4px; }

@@ -57,7 +57,7 @@
 .schema-field-rollup-help {
   margin: 4px 0 6px;
   font-size: var(--ac-fs-xs);
-  line-height: 1.4;
+  line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
 }
 

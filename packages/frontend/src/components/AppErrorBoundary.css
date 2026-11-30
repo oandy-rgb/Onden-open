@@ -28,7 +28,7 @@
 }
 
 .app-error-boundary details {
-  max-width: min(640px, 90vw);
+  max-width: min(var(--ac-prose-max), 90vw);
   font-size: var(--ac-fs-caption);
   color: var(--ac-muted);
 }

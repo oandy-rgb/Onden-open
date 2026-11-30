@@ -10,12 +10,12 @@
 .info-fn-icon { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--ac-radius-md); background: var(--ac-overlay-hover); color: var(--ac-muted); }
 .info-fn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .info-fn-name { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.info-fn-status { font-size: var(--ac-fs-small); color: var(--ac-ink); line-height: 1.5; }
+.info-fn-status { font-size: var(--ac-fs-small); color: var(--ac-ink); line-height: var(--ac-lh-ui); }
 .info-fn-count { flex-shrink: 0; }
 .info-fn-chevron { flex-shrink: 0; margin-top: 6px; color: var(--ac-muted); transition: transform var(--onden-motion-fast); }
 .info-fn-card.is-open .info-fn-chevron { transform: rotate(90deg); }
 .info-fn-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 50px; }
-.info-fn-detail { margin: 0; padding: 6px 10px; border-radius: var(--ac-radius-md); background: var(--ac-overlay-hover); font-size: var(--ac-fs-caption); line-height: 1.5; color: var(--ac-ink); }
+.info-fn-detail { margin: 0; padding: 6px 10px; border-radius: var(--ac-radius-md); background: var(--ac-overlay-hover); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); color: var(--ac-ink); }
 .info-fn-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .info-fn-more {
   display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px dashed var(--ac-line);

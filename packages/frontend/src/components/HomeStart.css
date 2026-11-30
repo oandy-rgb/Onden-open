@@ -6,7 +6,7 @@
   background: var(--ac-surface);
 }
 .home-start > * {
-  max-width: 760px;
+  max-width: var(--ac-list-max);
   margin-left: auto;
   margin-right: auto;
 }

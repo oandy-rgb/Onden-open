@@ -137,7 +137,7 @@ describe("TaskRow, three sources", () => {
   it("the checkbox and the pills are at least 44px in CSS terms", () => {
     const css = readFileSync("src/modules/tasks/tasks.css", "utf8");
     expect(css).toMatch(/\.tk-box\s*\{[^}]*width:\s*44px/);
-    expect(css).toMatch(/\.tk-pill\s*\{[^}]*min-height:\s*44px/);
+    expect(css).toMatch(/\.tk-pill\s*\{[^}]*min-height:\s*(44px|var\(--ac-tap\))/);
   });
 });
 

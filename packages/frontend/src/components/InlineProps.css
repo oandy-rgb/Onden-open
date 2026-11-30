@@ -15,7 +15,7 @@
   gap: 6px;
   max-width: 100%;
   font-size: var(--ac-fs-caption);
-  line-height: 1.4;
+  line-height: var(--ac-lh-ui);
 }
 
 .inline-prop-label {

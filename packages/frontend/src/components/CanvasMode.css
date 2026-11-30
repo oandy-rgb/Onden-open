@@ -116,7 +116,7 @@
   max-width: min(620px, 88%);
   display: flex; align-items: center; gap: 10px;
   padding: 7px 10px 7px 14px;
-  font-size: var(--ac-fs-caption); line-height: 1.45; color: var(--ac-ink);
+  font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); color: var(--ac-ink);
   background: color-mix(in srgb, var(--ac-accent) 10%, var(--ac-surface));
   border: 1px solid color-mix(in srgb, var(--ac-accent) 35%, var(--ac-line));
   border-radius: var(--ac-radius-sm);
@@ -132,7 +132,7 @@
 .canvas-cap-dismiss:hover { background: color-mix(in srgb, var(--ac-ink) 8%, transparent); color: var(--ac-ink); }
 .canvas-toolbar-btn {
   display: flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border-radius: var(--ac-radius-md); border: 1px solid var(--ac-line);
+  width: 26px; height: var(--ac-control-sm); border-radius: var(--ac-radius-md); border: 1px solid var(--ac-line);
   background: var(--ac-surface); cursor: pointer; color: var(--ac-ink); transition: background var(--onden-motion-fast);
 }
 .canvas-toolbar-btn:hover { background: var(--ac-overlay-hover); }
@@ -204,7 +204,7 @@
   align-items: center;
   justify-content: center;
   width: 28px;
-  height: 28px;
+  height: var(--ac-control-sm);
   border: none;
   border-radius: var(--ac-radius-md);
   background: transparent;
@@ -270,7 +270,7 @@ body.onden-board-locked .board-toolbar { bottom: calc(8px + env(safe-area-inset-
   max-width: calc(100% - 200px);
 }
 .canvas-edge-bar button {
-  min-height: 44px;
+  min-height: var(--ac-tap);
   padding: 8px 12px;
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md);
@@ -297,11 +297,11 @@ body.onden-board-locked .board-toolbar { bottom: calc(8px + env(safe-area-inset-
     overflow-x: auto;
     overflow-y: hidden;
   }
-  .canvas-align-bar button { flex: 0 0 44px; width: 44px; height: 44px; }
+  .canvas-align-bar button { flex: 0 0 44px; width: 44px; height: var(--ac-tap); }
   .canvas-align-sep { flex: 0 0 1px; }
   .canvas-align-bar button.canvas-color-swatch {
     width: 44px;
-    height: 44px;
+    height: var(--ac-tap);
     border-radius: var(--ac-radius-md);
     border: none;
     box-shadow: none;
@@ -320,7 +320,7 @@ body.onden-board-locked .board-toolbar { bottom: calc(8px + env(safe-area-inset-
   }
   .canvas-align-bar button.canvas-color-swatch:hover { transform: none; background: var(--ac-overlay-hover); }
   .canvas-add-popover { width: calc(100vw - 24px); max-height: calc(100dvh - 96px); }
-  .canvas-add-popover input { min-height: 44px; }
+  .canvas-add-popover input { min-height: var(--ac-tap); }
   .canvas-add-item { min-height: 44px; font-size: var(--ac-fs-ui); white-space: normal; overflow-wrap: anywhere; }
 }
 

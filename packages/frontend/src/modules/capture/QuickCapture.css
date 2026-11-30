@@ -3,7 +3,7 @@
    swallow Save). This is the card's content and its desktop look. */
 .quick-capture-sheet {
   width: 100%;
-  max-width: 480px;
+  max-width: var(--ac-width-lg);
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -35,6 +35,7 @@
 
 .quick-capture-textarea {
   width: 100%;
+  /* appearance-ok css-control-height: body room of a multi-line field, not the height of one control row */
   min-height: 120px;
   resize: vertical;
   padding: 10px 12px;
@@ -44,7 +45,7 @@
   color: var(--ac-ink);
   font-family: inherit;
   font-size: var(--ac-fs-ui-touch);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
 }
 
 .quick-capture-footer {

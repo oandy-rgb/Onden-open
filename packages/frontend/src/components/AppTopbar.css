@@ -62,7 +62,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: var(--ac-control-md);
   padding: 6px 9px;
   border: 1px solid transparent;
   border-radius: var(--ac-radius-md);
@@ -88,7 +88,7 @@
 @media (width > 900px) {
   .app-topbar .palette-trigger { height: 34px; box-sizing: border-box; padding-block: 0; margin-left: auto; border-color: transparent; background: transparent; }
   .app-topbar .palette-trigger:hover { border-color: transparent; background: var(--topbar-tint); }
-  .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm { width: 28px; height: 34px; border-radius: 0; border-color: transparent; background: transparent; color: var(--ac-muted); }
+  .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm { width: 28px; height: var(--ac-control-md); border-radius: 0; border-color: transparent; background: transparent; color: var(--ac-muted); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-radius: var(--ac-radius-md) 0 0 var(--ac-radius-md); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:last-child { border-radius: 0 var(--ac-radius-md) var(--ac-radius-md) 0; }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-inline-end: 1px solid var(--ac-line); }
@@ -96,10 +96,10 @@
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm[aria-pressed="true"] { color: var(--ac-ink); background: var(--topbar-tint); border-color: transparent; }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-inline-end-color: var(--ac-line); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:disabled { opacity: var(--ac-opacity-disabled); }
-  .app-topbar .topbar-settings.ui-btn--icon.ui-btn--sm { width: 34px; height: 34px; border-color: transparent; background: transparent; color: var(--ac-muted); }
+  .app-topbar .topbar-settings.ui-btn--icon.ui-btn--sm { width: 34px; height: var(--ac-control-md); border-color: transparent; background: transparent; color: var(--ac-muted); }
   .app-topbar .topbar-settings.ui-btn--icon.ui-btn--sm:hover { color: var(--ac-ink); background: var(--topbar-tint); }
   .app-topbar .ui-btn--icon.ui-btn--sm svg { width: 16px; height: 16px; }
-  .app-topbar .user-chip { height: 34px; box-sizing: border-box; position: relative; border-color: transparent; background: transparent; }
+  .app-topbar .user-chip { height: var(--ac-control-md); box-sizing: border-box; position: relative; border-color: transparent; background: transparent; }
   .app-topbar .user-chip:hover,
   .app-topbar .user-chip[aria-expanded="true"] { background: var(--topbar-tint); }
 }
@@ -154,7 +154,7 @@
   .app-topbar .user-chip {
     position: relative;
     width: 28px;
-    height: 28px;
+    height: var(--ac-control-sm);
     min-width: 0;
     min-height: 0;
     padding: 0;

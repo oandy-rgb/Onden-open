@@ -60,5 +60,5 @@
 @media (max-width: 900px) {
   .note-relations { margin-top: 28px; }
   .note-relations-toggle,
-  .note-relations-more { min-height: 44px; }
+  .note-relations-more { min-height: var(--ac-tap); }
 }

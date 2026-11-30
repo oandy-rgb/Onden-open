@@ -124,9 +124,9 @@ test("reading width adapts to desktop panels and full width survives reload with
     for (const width of [1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(preview).toBeVisible();
-      // Prose keeps its 1.7 line height at the note font of this window.
+      // Prose keeps its 1.8 line height (--ac-lh-quote) at the note font of this window.
       await expect(paragraph).toHaveCSS("font-size", `${noteFontAt(width)}px`);
-      await expect.poll(async () => paragraph.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight))).toBeCloseTo(noteFontAt(width) * 1.7, 1);
+      await expect.poll(async () => paragraph.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight))).toBeCloseTo(noteFontAt(width) * 1.8, 1);
       const text = (await paragraph.boundingBox())!;
       const rail = (await sidebar.boundingBox())!;
       expect(text.width, `readable prose at ${width}px`).toBeLessThanOrEqual(readableAt(width) + 0.5);

@@ -38,7 +38,7 @@
   color: var(--ac-muted);
   font: inherit;
   font-size: var(--ac-fs-caption);
-  line-height: 18px;
+  line-height: var(--ac-lh-ui);
   padding: 0;
   cursor: pointer;
 }
@@ -58,7 +58,7 @@
   color: var(--ac-muted);
   font: inherit;
   font-size: var(--ac-fs-caption);
-  line-height: 18px;
+  line-height: var(--ac-lh-ui);
   padding: 0;
   cursor: pointer;
 }
@@ -76,7 +76,7 @@
   min-width: 0;
   max-width: min(24ch, 60vw);
   font-size: var(--ac-fs-caption);
-  line-height: 18px;
+  line-height: var(--ac-lh-ui);
   color: color-mix(in srgb, var(--ac-ink) 70%, var(--ac-muted));
   font-weight: var(--ac-fw-semibold);
   overflow: hidden;

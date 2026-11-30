@@ -17,7 +17,7 @@ body.site-root { color: #111827; }
 .note-export .markdown-body {
   font-family: "Noto Serif TC Variable", "Noto Serif TC", "Source Han Serif TC", "Noto Serif CJK TC", "Songti TC", "PMingLiU", Georgia, "Times New Roman", serif;
   font-size: 11pt;
-  line-height: 1.85; /* Chinese text needs more air between lines than Latin */
+  line-height: var(--ac-lh-quote); /* Chinese text needs more air between lines than Latin */
   orphans: 3;
   widows: 3;
   overflow-wrap: anywhere;
@@ -25,7 +25,7 @@ body.site-root { color: #111827; }
 
 /* Headings stay with what follows them. */
 .note-export h1, .note-export h2, .note-export h3,
-.note-export h4, .note-export h5, .note-export h6 { break-after: avoid; break-inside: avoid; line-height: 1.4; }
+.note-export h4, .note-export h5, .note-export h6 { break-after: avoid; break-inside: avoid; line-height: var(--ac-lh-ui); }
 
 /* Things that read badly cut in two. */
 .note-export pre, .note-export blockquote, .note-export .callout,

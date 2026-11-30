@@ -64,6 +64,8 @@ function coarsePointerSizes(css: string): Map<string, Record<string, number>> {
     for (const rule of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const props: Record<string, number> = {};
       for (const d of rule[2].matchAll(/(width|height|min-width|min-height)\s*:\s*(\d+(?:\.\d+)?)px/g)) props[d[1]] = Number(d[2]);
+      // --ac-tap is the 44px touch target token.
+      for (const d of rule[2].matchAll(/(width|height|min-width|min-height)\s*:\s*var\(--ac-tap\)/g)) props[d[1]] = 44;
       for (const selector of rule[1].split(",").map((s) => s.trim())) sizes.set(selector, { ...sizes.get(selector), ...props });
     }
   }

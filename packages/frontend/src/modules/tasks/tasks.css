@@ -62,7 +62,7 @@
 .tk-sheet-label small { font-weight: var(--ac-fw-regular); margin-left: 8px; color: var(--ac-muted); }
 .tk-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .tk-pill {
-  min-height: 44px; padding: 0 14px; border-radius: var(--ac-radius-full); font: inherit; cursor: pointer; box-sizing: border-box;
+  min-height: var(--ac-tap); padding: 0 14px; border-radius: var(--ac-radius-full); font: inherit; cursor: pointer; box-sizing: border-box;
   border: 1px solid transparent; background: var(--ac-overlay-hover); color: var(--ac-ink);
 }
 .tk-pill:hover:not(.tk-pill--on) { background: var(--ac-overlay-selected); }
@@ -73,14 +73,14 @@
 .tk-sheet-rows + .tk-sheet-rows { margin-top: 0; border-top: 0; }
 .tk-sheet-rows > .tk-sheet-example { margin: 12px 2px; }
 .tk-pill--on { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); }
-.tk-sheet-input { min-height: 44px; padding: 0 10px; margin: 6px 0; font: inherit; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: inherit; box-sizing: border-box; }
+.tk-sheet-input { min-height: var(--ac-tap); padding: 0 10px; margin: 6px 0; font: inherit; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: inherit; box-sizing: border-box; }
 .tk-sheet-input--n { width: 72px; }
 .tk-sheet-custom { display: flex; align-items: center; gap: 8px; }
 .tk-sheet-example { margin: 4px 8px; font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 /* What can be done with the task, one per line with what it does; deleting is last and apart. */
 .tk-sheet-foot { display: flex; flex-direction: column; margin-top: 8px; }
-.tk-sheet-foot button { display: flex; align-items: center; flex-wrap: wrap; column-gap: 10px; min-height: 44px; padding: 4px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tk-sheet-foot button { display: flex; align-items: center; flex-wrap: wrap; column-gap: 10px; min-height: var(--ac-tap); padding: 4px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .tk-sheet-foot button small { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .tk-sheet-foot .tk-sheet-delete { margin-top: 4px; border-top: 1px solid var(--ac-line); color: var(--task-orange); }
 .tk-sheet-notes ul { margin: 0; padding: 0; list-style: none; }
-.tk-sheet-notes li button { width: 100%; min-height: 44px; text-align: left; border: 0; border-bottom: 1px solid var(--ac-line); background: none; color: inherit; font: inherit; cursor: pointer; }
+.tk-sheet-notes li button { width: 100%; min-height: var(--ac-tap); text-align: left; border: 0; border-bottom: 1px solid var(--ac-line); background: none; color: inherit; font: inherit; cursor: pointer; }

@@ -218,8 +218,8 @@
   .obsidian-sidebar .sb-bar-btn--icon {
     position: relative;
     width: var(--onden-tap, 44px);
-    height: 32px;
-    min-height: 32px;
+    height: var(--ac-control-md);
+    min-height: var(--ac-control-md);
     padding: 0;
     border-color: transparent;
     background: transparent;
@@ -242,7 +242,7 @@
   .obsidian-sidebar .obsidian-group-header { min-height: 40px; }
   .obsidian-sidebar .obsidian-page-button {
     position: relative;
-    min-height: 40px;
+    min-height: var(--ac-tap);
     padding-top: 0;
     padding-bottom: 0;
     /* The title is already clipped by .sb-item-title; the button must not

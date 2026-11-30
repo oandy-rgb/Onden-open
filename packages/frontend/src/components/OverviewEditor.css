@@ -68,7 +68,7 @@
   gap: var(--ac-space-5) 16px;
   min-height: 24px;
   font-size: var(--ac-fs-caption);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
   /* Clips sideways only, 5px outside the words (padding, taken back by the negative margin), so the
    * first and last word keep their touch area and focus ring; see the "·" below. clip-path, not
@@ -186,20 +186,20 @@
   padding: 16px 0 40px;
   min-height: 0;
   font-size: var(--onden-note-font);
-  line-height: 1.7;
+  line-height: var(--ac-lh-quote);
   overflow-wrap: anywhere;
 }
 .note-document .obsidian-preview > p { margin: 0 0 1em; }
 .note-document .obsidian-preview h1 { font-size: 1.65em; }
 .note-document .obsidian-preview h2 { font-size: 1.3em; }
 .note-document .obsidian-preview h3 { font-size: 1.15em; }
-.note-document .obsidian-preview :is(h1, h2, h3) { line-height: 1.4; margin: 1.3em 0 .6em; font-weight: var(--ac-fw-bold); }
+.note-document .obsidian-preview :is(h1, h2, h3) { line-height: var(--ac-lh-ui); margin: 1.3em 0 .6em; font-weight: var(--ac-fw-bold); }
 .note-document .obsidian-preview > :first-child { margin-top: 0; }
 .note-document .md-editor-cm .cm-editor { min-height: 260px; }
 .overview-workspace .note-document .md-editor-cm .cm-scroller,
 .overview-workspace .note-document .md-editor-cm .cm-content {
   font-size: var(--onden-note-font);
-  line-height: 1.7;
+  line-height: var(--ac-lh-quote);
 }
 .note-document .md-editor-cm .cm-content {
   padding: 16px 0 40px;
@@ -366,11 +366,12 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   body.onden-note-detail .note-tab-actions {
     z-index: var(--z-pane-float);
     top: env(safe-area-inset-top, 0px); right: max(8px, env(safe-area-inset-right, 0px));
+    /* appearance-ok css-control-height: the whole action bar of a note tab, not a single control */
     height: 41px; align-items: center; gap: 4px; padding: 0;
   }
   .note-document .note-actions-more-btn,
   .note-tab-actions .note-actions-more-btn {
-    width: 32px; height: 32px; padding: 0; justify-content: center; border: 0; background: none;
+    width: 32px; height: var(--ac-control-md); padding: 0; justify-content: center; border: 0; background: none;
   }
   .note-document .breadcrumb-move { padding: 0; border: 0; }
   .note-document .note-meta-cards .attr-panel-section.tag-card {

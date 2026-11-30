@@ -1,7 +1,7 @@
 /* Same as quick capture: ui/Sheet on a phone, a centred card on desktop. */
 .quick-add-sheet {
   width: 100%;
-  max-width: 480px;
+  max-width: var(--ac-width-lg);
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -14,7 +14,7 @@
 
 .quick-add-row { display: flex; gap: 8px; align-items: stretch; }
 .quick-add-input {
-  flex: 1; min-width: 0; min-height: 44px; padding: 0 12px;
+  flex: 1; min-width: 0; min-height: var(--ac-tap); padding: 0 12px;
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-surface); color: var(--ac-ink);
   font-family: inherit; font-size: var(--ac-fs-input); /* 16px+: iOS does not zoom the page on focus */
@@ -32,11 +32,11 @@
 .quick-add-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .quick-add-chip {
   display: inline-flex; align-items: center; gap: 6px;
-  min-height: 44px; padding: 0 12px; border-radius: var(--ac-radius-full);
+  min-height: var(--ac-tap); padding: 0 12px; border-radius: var(--ac-radius-full);
   border: 1px solid var(--ac-line); background: var(--ac-surface);
   color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-caption);
 }
-span.quick-add-chip { min-height: 32px; color: var(--ac-muted); }
+span.quick-add-chip { min-height: var(--ac-control-md); color: var(--ac-muted); }
 .quick-add-chip.is-removable { cursor: pointer; }
 .quick-add-chip.is-removable:hover { background: var(--ac-overlay-hover); }
 .quick-add-chip.is-removable:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
@@ -63,7 +63,7 @@ span.quick-add-chip { min-height: 32px; color: var(--ac-muted); }
 .quick-add-doubt > span { flex: 1 1 12em; min-width: 0; }
 
 /* # and @ lists under the box. */
-.ui-popover.quick-add-suggest-popover { min-width: 220px; max-width: min(360px, 92vw); max-height: 260px; padding: 4px; overflow-y: auto; }
+.ui-popover.quick-add-suggest-popover { min-width: 220px; max-width: min(var(--ac-width-md), 92vw); max-height: 260px; padding: 4px; overflow-y: auto; }
 .quick-add-suggest { margin: 0; padding: 0; list-style: none; }
 .quick-add-suggest-item { padding: 10px 10px; border-radius: var(--ac-radius-md); cursor: pointer; overflow-wrap: anywhere; font-size: var(--ac-fs-ui-touch); }
 .quick-add-suggest-item.is-active, .quick-add-suggest-item:hover { background: var(--ac-accent-tint-7); }
@@ -76,7 +76,7 @@ span.quick-add-chip { min-height: 32px; color: var(--ac-muted); }
 .quick-add-slot-length.is-selected { border-color: var(--ac-accent); background: var(--ac-accent-soft); }
 .quick-add-slot-clock { display: flex; flex-wrap: wrap; gap: 10px; }
 .quick-add-slot-part { display: flex; flex-direction: column; gap: 2px; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.quick-add-slot-clock select { min-height: 40px; padding: 0 8px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-input); }
+.quick-add-slot-clock select { min-height: var(--ac-control-md); padding: 0 8px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-input); }
 .quick-add-slot-tasks { display: flex; flex-direction: column; gap: 2px; }
 .quick-add-slot-tasks-title { margin: 4px 0 0; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .quick-add-slot-tasks ul { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow-y: auto; }

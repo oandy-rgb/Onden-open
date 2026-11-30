@@ -147,7 +147,7 @@ button:disabled {
   padding: 32px 24px;
   color: var(--ac-muted);
   font-size: var(--ac-fs-ui);
-  line-height: 1.6;
+  line-height: var(--ac-lh-ui);
   background: var(--ac-bg);
 }
 
@@ -222,11 +222,11 @@ button:disabled {
   gap: 14px;
   color: var(--ac-muted);
   font-size: var(--ac-fs-ui);
-  max-width: min(360px, calc(100vw - 40px));
+  max-width: min(var(--ac-width-md), calc(100vw - 40px));
   text-align: center;
 }
 .membership-gate-card button {
-  min-height: 44px;
+  min-height: var(--ac-tap);
   padding: 8px 20px;
   border: none;
   border-radius: var(--ac-radius-md);
@@ -247,7 +247,7 @@ button:disabled {
 }
 .membership-gate-card p {
   margin: 0;
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
 }
 .app-boot-logo {
   font-size: var(--ac-fs-h3);
@@ -327,7 +327,7 @@ button:disabled {
 .settings-row--input { gap: 8px; }
 .settings-label { font-size: var(--ac-fs-small); color: var(--ac-muted); min-width: 72px; }
 .settings-value { font-size: var(--ac-fs-small); color: var(--ac-ink); }
-.settings-hint { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: 0; line-height: 1.5; }
+.settings-hint { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: 0; line-height: var(--ac-lh-ui); }
 .settings-input {
   flex: 1; padding: 7px 10px; font-size: var(--ac-fs-small); border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); outline: none;
@@ -577,7 +577,7 @@ h3 {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
-  line-height: 1.3;
+  line-height: var(--ac-lh-title);
 }
 .search-hl {
   background: var(--ac-warning-soft);
@@ -609,7 +609,7 @@ h3 {
   align-items: center;
   justify-content: center;
   min-width: 26px;
-  height: 26px;
+  height: var(--ac-control-sm);
   padding: 0 6px;
   border: none;
   border-radius: var(--ac-radius-sm);
@@ -710,7 +710,7 @@ h3 {
 /* The @ menu: the AI to ask. A hint row (no AI yet) wraps; touch targets stay 44px. */
 .slash-menu:has(.slash-menu-item--mention) { min-width: min(280px, calc(100vw - 16px)); }
 .slash-menu-item--mention .slash-menu-source { white-space: normal; text-align: right; }
-.slash-menu-item--hint { align-items: flex-start; white-space: normal; line-height: 1.5; color: var(--ac-muted); cursor: default; }
+.slash-menu-item--hint { align-items: flex-start; white-space: normal; line-height: var(--ac-lh-ui); color: var(--ac-muted); cursor: default; }
 .slash-menu-item--hint .slash-menu-title { color: var(--ac-muted); white-space: normal; }
 .slash-menu-item--mention.is-unavailable .slash-menu-title { color: var(--ac-muted); }
 @media (pointer: coarse) {
@@ -718,19 +718,19 @@ h3 {
 }
 /* 「交給 AI：技能」 buttons in a note's header, and the skill-kept-away line (modules/skills). */
 .skill-handoff-btn {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--ac-control-md); padding: 0 10px;
   border: 1px solid var(--ac-accent); border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-accent);
   font: inherit; font-size: var(--ac-fs-small); cursor: pointer;
 }
 .skill-handoff-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .skill-handoff-away { position: relative; font-size: var(--ac-fs-small); }
-.skill-handoff-away > summary { display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; cursor: pointer; color: var(--ac-warning); }
+.skill-handoff-away > summary { display: inline-flex; align-items: center; min-height: var(--ac-control-md); padding: 0 8px; cursor: pointer; color: var(--ac-warning); }
 .skill-handoff-away > p {
   position: absolute; z-index: var(--z-local-5); right: 0; top: 100%; width: min(320px, calc(100vw - 32px)); margin: 4px 0 0; padding: 8px 10px;
-  border-radius: var(--ac-radius-md); background: var(--ac-warning-soft); color: var(--ac-warning); line-height: 1.5;
+  border-radius: var(--ac-radius-md); background: var(--ac-warning-soft); color: var(--ac-warning); line-height: var(--ac-lh-ui);
 }
 @media (pointer: coarse) {
-  .skill-handoff-btn, .skill-handoff-away > summary { min-height: 44px; min-width: 44px; }
+  .skill-handoff-btn, .skill-handoff-away > summary { min-height: var(--ac-tap); min-width: 44px; }
 }
 /* What sits under an @ai mention in the editor (lib/editorMentions.ts). */
 .cm-mention-card {
@@ -738,7 +738,7 @@ h3 {
   margin: 4px 0 8px; padding: 6px 10px;
   border-left: 3px solid var(--ac-line); border-radius: var(--ac-radius-sm);
   background: var(--ac-raised); color: var(--ac-muted);
-  font-size: var(--ac-fs-small); line-height: 1.5;
+  font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui);
 }
 .cm-mention-card--working { border-left-color: var(--ac-accent); color: var(--ac-ink); }
 .cm-mention-card--done { border-left-color: var(--ac-success); }
@@ -749,7 +749,7 @@ h3 {
   background: var(--ac-bg); color: var(--ac-ink); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .cm-mention-card-btn {
-  min-height: 36px; padding: 0 14px;
+  min-height: var(--ac-control-md); padding: 0 14px;
   border: 1px solid transparent; border-radius: var(--ac-radius-md);
   background: var(--ac-overlay-hover); color: var(--ac-ink);
   font: inherit; cursor: pointer;
@@ -759,7 +759,7 @@ h3 {
 .cm-mention-card-btn--send:hover:not(:disabled) { background: color-mix(in srgb, var(--ac-accent) 14%, var(--ac-accent-soft)); color: var(--ac-accent-hover); }
 .cm-mention-card-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 @media (pointer: coarse) {
-  .cm-mention-card-btn { min-height: 44px; min-width: 44px; }
+  .cm-mention-card-btn { min-height: var(--ac-tap); min-width: 44px; }
 }
 /* The [[Note# menu: headings and paragraphs of one note. */
 .slash-menu:has(.slash-menu-item--target) { min-width: min(300px, calc(100vw - 16px)); }
@@ -777,7 +777,7 @@ h3 {
   align-items: center;
   justify-content: center;
   width: 30px;
-  height: 30px;
+  height: var(--ac-control-sm);
   border-radius: var(--ac-radius-md);
   border: 1px solid transparent;
   background: transparent;
@@ -828,7 +828,7 @@ body.onden-zen .obsidian-main {
   flex: 1;
   min-height: 0;
   width: 100%;
-  max-width: 720px;
+  max-width: var(--ac-list-max);
   overflow-y: auto;
   overscroll-behavior: contain;
   margin: 0 auto;
@@ -955,7 +955,7 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
 .md-selection-bar .tiptap-bubble-sep { flex: 0 0 auto; width: 1px; height: 24px; margin: 0 2px; background: var(--ac-line); }
 .md-selection-bar .bubble-link-input {
   flex: 1 0 160px;
-  height: 40px;
+  height: var(--ac-control-md);
   margin: 0;
   padding: 0 10px;
   border: 1px solid var(--ac-line);
@@ -1144,12 +1144,12 @@ button.md-checkbox--interactive:focus-visible {
   font-weight: var(--ac-fw-semibold);
   font-size: var(--ac-fs-caption);
   color: var(--ac-accent-hover);
-  line-height: 1.25;
+  line-height: var(--ac-lh-title);
 }
 .backlink-card-snippet {
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
-  line-height: 1.45;
+  line-height: var(--ac-lh-ui);
   white-space: normal;
   font-weight: var(--ac-fw-regular);
   /* Cap at 3 lines so a wall of text doesn't bury the next card */
@@ -1366,9 +1366,10 @@ option:disabled {
 }
 
 textarea {
+  /* appearance-ok css-control-height: body room of a multi-line field, not the height of one control row */
   min-height: 190px;
   resize: vertical;
-  line-height: 1.55;
+  line-height: var(--ac-lh-ui);
 }
 
 .task-row {
@@ -1777,7 +1778,7 @@ pre {
     /* The avatar opens the account sheet (sync, Settings, sign-out): a full
        44px target around a 28px avatar. */
     min-width: 44px;
-    min-height: 44px;
+    min-height: var(--ac-tap);
     justify-content: center;
     border-color: transparent;
   }
@@ -1785,13 +1786,13 @@ pre {
 
   /* Larger touch targets */
   .obsidian-page-button {
-    min-height: 44px;
+    min-height: var(--ac-tap);
   }
 
   .obsidian-delete-btn,
   .inbox-promote-btn {
     min-width: 36px;
-    min-height: 36px;
+    min-height: var(--ac-control-md);
   }
   /* Graph panel full height on mobile */
   .graph-panel {
@@ -1868,7 +1869,7 @@ pre {
   border-radius: var(--ac-radius-md);
   font-size: var(--ac-fs-small);
   font-weight: var(--ac-fw-regular);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
   white-space: normal;
   box-shadow: var(--ac-shadow-float);
   animation: toast-in var(--onden-motion-fast) var(--onden-motion-ease);
@@ -2106,8 +2107,8 @@ pre {
 .login-card { width: 320px; max-width: 100%; display: flex; flex-direction: column; gap: 16px; padding: 32px; background: var(--ac-surface); border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); }
 .login-logo { font-size: var(--ac-fs-h3); font-weight: var(--ac-fw-bold); color: var(--ac-ink); text-align: center; letter-spacing: var(--onden-tracking-tight); }
 .login-connection { width: 380px; padding: clamp(24px, 5vw, 32px); }
-.login-connection-title { margin: 0; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); line-height: 1.5; color: var(--ac-ink); text-wrap: balance; }
-.login-connection-note { margin: 0; font-size: var(--ac-fs-small); line-height: 1.7; color: var(--ac-muted); }
+.login-connection-title { margin: 0; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-ui); color: var(--ac-ink); text-wrap: balance; }
+.login-connection-note { margin: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-quote); color: var(--ac-muted); }
 .login-connection .login-submit { min-height: 44px; }
 .login-submit:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .login-form { display: flex; flex-direction: column; gap: 10px; }
@@ -2140,7 +2141,7 @@ pre {
 .settings-hint {
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
-  line-height: 1.4;
+  line-height: var(--ac-lh-ui);
 }
 
 /* ── Tasks mode (workspace task list) ───────────────────────────────────── */
@@ -2262,7 +2263,7 @@ pre {
 .toast-action ~ .toast-dismiss { grid-column: 4; }
 
 @media (max-width: 900px), (hover: none) {
-  .obsidian-actions .editor-zen-toggle { height: 44px; min-height: 44px; flex-shrink: 0; }
+  .obsidian-actions .editor-zen-toggle { height: var(--ac-tap); min-height: var(--ac-tap); flex-shrink: 0; }
 }
 
 /* The page's title strip (components/viewTabs/ViewStrip): one full-width row at the top of the centre pane, the same
@@ -2299,7 +2300,7 @@ pre {
 /* Spaces (SpaceChip): the note's space next to its title, and its dialog. */
 .space-chip {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 0 7px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); line-height: 1.3;
+  padding: 0 7px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); line-height: var(--ac-lh-title);
   background: var(--ac-surface); color: var(--ac-muted); font-size: var(--ac-fs-xs); cursor: pointer;
 }
 .space-chip:hover { border-color: var(--ac-accent); color: var(--ac-ink); }
@@ -2307,7 +2308,7 @@ pre {
 .space-dialog-members span { color: var(--ac-muted); font-size: var(--ac-fs-caption); margin-left: 6px; }
 .space-dialog-manage { margin-top: 6px; }
 .space-dialog-move { display: grid; gap: 4px; margin-top: 10px; font-size: var(--ac-fs-caption); }
-.space-dialog-preview { margin-top: 10px; font-size: var(--ac-fs-small); line-height: 1.5; }
+.space-dialog-preview { margin-top: 10px; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); }
 .space-dialog-preview p { margin: 0 0 4px; }
 .space-dialog-warning { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 /* Settings › Spaces */
@@ -2387,12 +2388,12 @@ pre {
 /* Settings › Notes preview: one note page at about 80% of its real size. */
 .note-preview-page { width: 100%; max-width: calc(var(--onden-note-measure, 41.18em) * 0.45); min-width: 0; margin: 0 auto; }
 .note-preview-title {
-  margin: 0 0 6px; font-family: var(--onden-ui-font-family-editor); font-weight: var(--ac-fw-bold); line-height: 1.25; color: var(--ac-ink);
+  margin: 0 0 6px; font-family: var(--onden-ui-font-family-editor); font-weight: var(--ac-fw-bold); line-height: var(--ac-lh-title); color: var(--ac-ink);
   --preview-size: calc(var(--onden-note-font) * var(--onden-note-title-scale, 38) / 17 * 0.8);
   font-size: var(--preview-size);
 }
 .note-preview-body, .note-preview-list {
-  margin: 0; font-family: var(--onden-ui-font-family-editor); line-height: 1.7; color: var(--ac-ink);
+  margin: 0; font-family: var(--onden-ui-font-family-editor); line-height: var(--ac-lh-quote); color: var(--ac-ink);
   --preview-size: calc(var(--onden-note-font) * 0.8);
   font-size: var(--preview-size);
 }

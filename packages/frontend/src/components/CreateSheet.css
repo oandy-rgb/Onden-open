@@ -26,7 +26,7 @@
 .create-sheet-label { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .create-sheet-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Buttons come from ui/Button; the sheet keeps its thumb-sized rows and chips. */
-.create-sheet .ui-btn:not(.create-sheet-capture-link) { min-height: 44px; }
+.create-sheet .ui-btn:not(.create-sheet-capture-link) { min-height: var(--ac-tap); }
 .create-sheet-kind { gap: 6px; }
 .create-sheet-kind.is-selected { border-color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 /* 放在: one row — the label, where it goes now, and a chevron into the picker. */

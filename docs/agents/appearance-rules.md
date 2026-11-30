@@ -49,7 +49,7 @@
 | 顏色 `colour` | 見 §4.1：約 20 個 token | `fe-css-color`（只擋字面顏色，基準 0） | `--ac-*` 共 154 個名字（顏色只是一部分，另含尺寸與字體）；寫死 3 處 |
 | 字級 `font-size` | 12、13、14、16、20、24、34 | `fe-css-font-size`（只擋寫死的 px，`em`／`%` 放行，基準 0） | 13 種 token 與 `em` |
 | 字重 `font-weight` | 400、600、700 | `fe-css-font-weight`：**1 條／1 檔**（2026-11-30 第十五批從 279 降下來；剩與已發布網站共用的 `MarkdownRenderer.css`，網站外觀凍結；500 已全部併入 400 或 600，也不再用 `--ac-fw-medium`／`--onden-weight-medium`） | 6 種（100、400、500、600、700、900）；寫死 300 處 |
-| 行高 `line-height` | 1、1.3、1.5、1.8 | `fe-css-line-height`：**159 條／62 檔** | 21 種；寫死 171 處 |
+| 行高 `line-height` | 1、1.3、1.5、1.8 | `fe-css-line-height`：**25 條／16 檔**（2026-11-30 第十六批從 159 降下來；剩下的：筆記標題 1.25 一處（換成 `--ac-lh-title` 的 1.35 會讓標題高約 4px，超過「內文離標題不超過 200px」的閱讀版面限制，`navigationProportions.spec.ts`；等 token 的值對齊 §4.4 時一起看）；單行徽章與圖示按鈕用 `1`／`1.1`／`1.15` 17 處，沒有對應 token；固定 px 的小圓徽章 6 處（行高就是徽章高度，換成比值會讓數字上下位移）；與已發布網站共用的 `MarkdownRenderer.css` 1 處）| 21 種；寫死 171 處，第十六批後 24 處 |
 | 字距 `letter-spacing` | 0、0.04em、-0.02em | `fe-css-letter-spacing`：**1 條／1 檔**（2026-11-29 第十二批從 35 降下來；剩與已發布網站共用的 `MarkdownRenderer.css`） | 1 種 |
 | 字體 `font-family` | sans、serif、mono、kai（都經 token） | `fe-css-font-family`：**嚴格（0 條）**（2026-11-29 第十一批清完，已從 `RATCHET_RULES` 拿掉） | 無 |
 | 間距 `spacing`（padding／margin／gap） | 2、4、8、12、16、24、32、48 | `fe-css-spacing`：**2294 條／143 檔** | 95 種 px；寫死約 2360 個值，用 token 只有 155 處 |
@@ -58,12 +58,12 @@
 | 邊框樣式 `border-style` | solid、dashed | **沒有規則**：只有三種值、21 處寫死，沒有列入這一批；偵測寫法與其他規則相同，要加時再加 | solid、dashed、dotted |
 | 邊框出現的位置 `border-where` | 見 §4.8 | **沒有規則，也不能有**：要知道元素是按鈕還是輸入欄、有幾邊有框，靜態掃描做不到，只能由普查看到 | — |
 | 陰影 `shadow` | 無、float、modal、sheet ＋ 狀態標記 | `fe-css-shadow`（只擋寫死，基準 0） | 33 個陰影／光圈／邊條 token |
-| 控制項高度 `control-height`（畫出來的） | 桌面 28、32；觸控 44 | `fe-css-control-height`：**160 條／66 檔**（只看「選擇器像控制項」的 height／min-height，見 §五） | 24、26、28、30、32、34、36、40、44、48… 都有 |
+| 控制項高度 `control-height`（畫出來的） | 桌面 28、32；觸控 44 | `fe-css-control-height`：**11 條／10 檔**（2026-11-30 第十八批從 157 降下來；只看「選擇器像控制項」的 height／min-height，見 §五。剩下的是核取方塊與開關的圖形本身（14–22px，小於任何控制項高度）、色票與子白板按鈕的小方塊（18px）、手機底部列的項目（56px，刻意比觸控 44 高，等手機導覽列另外決定），以及與已發布網站共用的 `StepsFigure.css`） | 24、26、28、30、32、34、36、40、44、48… 都有 |
 | 觸控目標 `tap-target`（實際可點的大小） | 觸控螢幕（`pointer: coarse`）：可點的範圍寬與高**都** ≥ 44 | `scripts/tap-target-baseline.json`：只減不增（`npm run style:census -- --check-taps`，手動，需要瀏覽器） | 真機（業主的平板）：每個畫面 60–90% 的控制項不到 44 |
 | 圖示尺寸 `icon-size` | 12、16、20、24 | `fe-icon-size`：**345 處／133 檔**（lucide 圖示的 `size={n}`；**暫時只擋不在這四個數字上的**，見 §五） | `size={n}` 15 種（13、14、15、16 就占約 380 處） |
-| 圖示線寬 `icon-stroke` | 1.5 | `fe-icon-stroke`：**1 處／1 檔**（lucide 圖示的 `strokeWidth={n}`，不是 1.5 的）；沒寫 `strokeWidth` 的預設 2 只能由普查看到 | 預設 2＋少數 1.5、3 |
+| 圖示線寬 `icon-stroke` | 1.5 | `fe-icon-stroke`：**0 處**（2026-11-30 第十七批清到 0，已轉嚴格模式；lucide 圖示的 `strokeWidth={n}` 不是 1.5 就失敗）；沒寫 `strokeWidth` 的預設 2 只能由普查看到 | 預設 2＋少數 1.5、3 |
 | 層級 `z-index` | 15 個命名層（§4.13） | `fe-css-z-index`（只擋寫死，基準 0） | 28 個 `--z-*` 名字（含 `--z-local-1..7`；2026-11-19 對過 main） |
-| 最大寬度 `max-width` | 320、400、560、640、720 | `fe-css-max-width`：**84 條／52 檔**（所有 `max-width`，分不出是不是文字欄，見 §五） | 53 種 |
+| 最大寬度 `max-width` | 320、400、560、640、720 | `fe-css-max-width`：**63 條／41 檔**（2026-11-30 第十七批從 82 降下來；所有 `max-width`，分不出是不是文字欄，見 §五。剩下的不是那五種：視窗邊距的 `calc(100vw - n)`、`calc(100% - n)`、`min(…ch, …vw)` 護欄；頭像名稱、麵包屑、標籤膠囊、縮圖、選單說明、空狀態文字等小元件的截斷寬度；`ch`／`em` 限制一行字數的說明；寬於 720 的外框〔860、56rem、48rem、1200、1320〕） | 53 種 |
 | 透明度 `opacity` | 0、0.5、0.7（1 是預設） | `fe-css-opacity`：**8 條／4 檔**（2026-11-30 第十四批從 149 降下來；剩下 3 條是動畫中途的一格：`rss-enter-*` 進場的 0.4 與 `phone-ai-pulse` 呼吸的 0.35，換成 0.5 會讓動畫幾乎看不出變化；另 5 條在與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css`，網站外觀凍結） | 15 種（0.25–0.96）；剩 0.35、0.4（只在動畫裡） |
 | 動畫時間 `transition-ms` | 120、200（0 即無動畫）；一種緩動 | `fe-css-duration`：**10 條／7 檔**；緩動 `fe-css-easing`：**11 條／8 檔**（2026-11-30 第十三批從 66、29 降下來；剩下的是刻意拉長的提示：找到的字閃一下 1.8 秒、手寫範圍標記 2.4 秒、新加的行亮 1 秒、畫布樹淡出前停 4.6 秒、登入遮罩延遲 1.5 秒出現、側欄彈開的進度線用等速，以及與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css`） | 原本 21 種時間；現在互動一律 `--onden-motion-fast`，面板與展開 `--ac-duration-panel`，緩動 `--onden-motion-ease` |
 | 焦點框 `focus-ring` | `--ac-focus-outline`：2px 實線，外距 2（會被裁切的列用內距 -2） | `fe-css-focus-ring`：**8 條／4 檔**（2026-11-29 第十批從 44 降下來；剩下的是選取與滑過的框，以及提示訊息上跟著文字顏色的焦點框，因為提示的底色會變）（outline 的字面值，以及 `:focus` 規則裡不是焦點 token 的 box-shadow） | 8 處寫死的 outline／outline-offset（選取、滑過的框，提示訊息的焦點框） |
@@ -72,7 +72,7 @@
 
 **這 14 條基準是待清的存量，不是許可**（擁有者 2026-11-20 決定接受「凍住現況、只准減不准增」，不算違反「例外清單全部清空」）：每一條都要有往下減的負責人或批次，搬完一種就把基準降到 0 並從 `RATCHET_RULES` 拿掉。**目前還沒有指派負責人或批次**——14 條都是空缺，由擁有者排定第一批時填在這裡（規則 → 批次 → 負責人）。
 
-**進度（2026-11-30，外觀第十至十五批）**：14 條裡 `fe-css-font-family` 清到 0，已從 `RATCHET_RULES` 拿掉、變成嚴格模式，剩 13 條還在逐檔計數；其中 `fe-css-focus-ring` 已從 44 降到 8（剩下的理由見上表），`fe-css-letter-spacing` 35 → 1（第十二批），`fe-css-duration` 66 → 10、`fe-css-easing` 29 → 11（第十三批，剩下的理由見上表），`fe-css-opacity` 149 → 8（第十四批；其餘都換成 `--ac-opacity-disabled`／`--ac-opacity-dim`），`fe-css-font-weight` 279 → 1（第十五批，剩 `MarkdownRenderer.css` 與網站共用）；另外 7 條還沒開始。「減少動態」的規則原本在 `global.css` 寫了兩次（第二份誤落在手機版的 `@media` 裡），現在只有一份，和 app 自己的「減少動態」開關一起放在 `theme-tokens.css`。字體也不再讀 Tailwind 的 `--font-*` 別名（app 裡有些根本沒定義，會落到 Georgia 或繼承），一律用 `--ac-font-*`；只有與已發布網站共用的 `MarkdownRenderer.css` 照舊。
+**進度（2026-11-30，外觀第十至十八批）**：14 條裡 `fe-css-font-family`、`fe-icon-stroke` 清到 0，已從 `RATCHET_RULES` 拿掉、變成嚴格模式，剩 12 條還在逐檔計數；`fe-css-max-width` 82 → 63（第十七批；對話框、小對話框、頁面欄、文字欄換成 `--ac-width-*`、`--ac-list-max`、`--ac-prose-max`，不屬於五種的保留）、`fe-icon-stroke` 1 → 0（待辦勾選框的勾從 3 改 1.5）；其中 `fe-css-focus-ring` 已從 44 降到 8（剩下的理由見上表），`fe-css-letter-spacing` 35 → 1（第十二批），`fe-css-duration` 66 → 10、`fe-css-easing` 29 → 11（第十三批，剩下的理由見上表），`fe-css-opacity` 149 → 8（第十四批；其餘都換成 `--ac-opacity-disabled`／`--ac-opacity-dim`），`fe-css-font-weight` 279 → 1（第十五批，剩 `MarkdownRenderer.css` 與網站共用），`fe-css-line-height` 159 → 25（第十六批，寫死的行高換成 `--ac-lh-*`，剩下的理由見上表；token 的值與 §4.4 的 1.3／1.5 仍差一點，下一步再調），`fe-css-control-height` 157 → 11（第十八批：24–30 → `--ac-control-sm`、32–38 → `--ac-control-md`、觸控與手機版面的 40／44／48 → `--ac-tap`；無條件的 44 是手機面板與觸控優先的控制項，只換成 token、像素不變；名字像控制項的容器與多行文字欄的內容高度用 `appearance-ok` 放過 3 處）；另外 3 條還沒開始（間距、邊框粗細、圖示尺寸）。「減少動態」的規則原本在 `global.css` 寫了兩次（第二份誤落在手機版的 `@media` 裡），現在只有一份，和 app 自己的「減少動態」開關一起放在 `theme-tokens.css`。字體也不再讀 Tailwind 的 `--font-*` 別名（app 裡有些根本沒定義，會落到 Georgia 或繼承），一律用 `--ac-font-*`；只有與已發布網站共用的 `MarkdownRenderer.css` 照舊。
 
 基準的數法：**一條宣告算一條**（`padding: 6px 10px` 是一條，不是兩個值），逐檔計數，記在 `scripts/allowlist-baseline.json`，只准減不准增（與 `be-raw-sql` 同一種棘輪）。新加的規則共 14 條（12 條 CSS、2 條 TSX）；`border-style`、`border-where` 沒有規則（原因見表）。**這 14 條都是「今天的數量不准再多」，不是「今天已經乾淨」**：基準以內的舊寫法照舊，要靠後續的分批搬到刻度上，每搬一批把基準降下來，降到 0 時從 `scripts/allowlistLib.mjs` 的 `RATCHET_RULES` 拿掉，變成和 `fe-css-color` 一樣的嚴格模式。
 

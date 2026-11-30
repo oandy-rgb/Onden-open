@@ -22,7 +22,7 @@
 .note-ai-answer { display: flex; flex-direction: column; gap: 6px; }
 .note-ai-text.obsidian-preview { flex: none; min-height: 0; padding: 0; overflow: visible; }
 .note-ai-text h1, .note-ai-text h2, .note-ai-text h3 { font-size: var(--ac-fs-ui); margin-bottom: 6px; }
-.note-ai-text { min-width: 0; font-size: var(--ac-fs-small); line-height: 1.6; overflow-wrap: anywhere; }
+.note-ai-text { min-width: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
 .note-ai-text > :first-child { margin-top: 0; }
 .note-ai-text > :last-child { margin-bottom: 0; }
 .note-ai-step { margin: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
@@ -47,8 +47,8 @@
 .note-ai-scope-x { display: inline-flex; align-items: center; padding: 2px; border-radius: var(--ac-radius-lg); }
 .note-ai-compose { position: relative; display: flex; }
 .note-ai-input {
-  width: 100%; box-sizing: border-box; resize: none; overflow-y: auto; min-height: 40px;
-  padding: 9px 48px 9px 12px; font: inherit; font-size: var(--ac-fs-small); line-height: 1.5;
+  width: 100%; box-sizing: border-box; resize: none; overflow-y: auto; min-height: var(--ac-control-md);
+  padding: 9px 48px 9px 12px; font: inherit; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui);
 }
 .note-ai-send { position: absolute; right: 4px; bottom: 4px; width: 32px; height: 32px; min-width: 0; border-radius: var(--ac-radius-full); }
 .note-ai-send:not(:disabled) { background: var(--ac-accent); color: var(--ac-accent-ink); }
@@ -57,7 +57,7 @@
 /* A finger needs 44px: at phone widths whatever the pointer reports, and on any touch screen (a tablet is wide; the shared
    button rule already makes this button 44px there, and in a 40px box at 4px from the corner it stuck out over the top edge). */
 @media (max-width: 900px), (pointer: coarse) {
-  .note-ai-input { min-height: 44px; padding-right: 52px; }
+  .note-ai-input { min-height: var(--ac-tap); padding-right: 52px; }
   .note-ai-send { width: 44px; height: 44px; min-width: 44px; right: 0; bottom: 0; }
 }
 .note-ai-pick { position: absolute; left: 0; right: 0; bottom: 100%; z-index: var(--z-local-1); max-height: 220px; overflow-y: auto; margin: 0 0 4px; padding: 4px; list-style: none; background: var(--ac-bg); border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); }

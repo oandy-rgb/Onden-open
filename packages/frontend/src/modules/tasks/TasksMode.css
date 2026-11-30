@@ -47,7 +47,7 @@ button.tasks-reminder--cta:focus-visible {
 
 .tasks-tabs { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--ac-line); overflow-x: auto; }
 .tasks-tab {
-  flex: 1 0 auto; min-height: 44px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none;
+  flex: 1 0 auto; min-height: var(--ac-tap); padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none;
   color: var(--ac-muted); font: inherit; cursor: pointer; white-space: nowrap;
 }
 .tasks-tab--on { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); border-bottom-color: var(--ac-accent); }
@@ -104,7 +104,7 @@ button.tasks-reminder--cta:focus-visible {
 }
 /* A narrower page keeps the reading column it always had. */
 @container tasks-page (max-width: 999px) {
-  .tasks-mode > * { width: 100%; max-width: 760px; margin-inline: auto; box-sizing: border-box; }
+  .tasks-mode > * { width: 100%; max-width: var(--ac-list-max); margin-inline: auto; box-sizing: border-box; }
 }
 
 /* The row's own buttons (排到今天, 某天): they keep their height and line up with the 38px focus button at the top.

@@ -190,9 +190,9 @@
 
 @media (max-width: 900px) {
   .cv-root { padding-inline: 12px; }
-  .cv-view-chip, .cv-layout-btn { min-height: 44px; font-size: var(--ac-fs-small); }
+  .cv-view-chip, .cv-layout-btn { min-height: var(--ac-tap); font-size: var(--ac-fs-small); }
   .cv-view-chip-layout { font-size: var(--ac-fs-xs); }
-  .cv-builder-input { min-height: 44px; }
+  .cv-builder-input { min-height: var(--ac-tap); }
   .cv-builder-add, .cv-builder-del { min-height: 44px; min-width: 44px; }
   .cv-builder-check { min-height: 44px; }
 }
@@ -667,7 +667,7 @@
   font-size: var(--ac-fs-small);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
-  line-height: 1.3;
+  line-height: var(--ac-lh-title);
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;

@@ -43,7 +43,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: var(--ac-control-md);
   padding: 6px 10px;
   border-radius: var(--ac-radius-md);
   cursor: pointer;
@@ -75,5 +75,5 @@
 .move-to-empty, .move-to-more { margin: 0; padding: 6px 10px; color: var(--ac-muted); font-size: var(--ac-fs-small); }
 
 @media (max-width: 600px) {
-  .move-to-options [role="option"] { min-height: 44px; font-size: var(--ac-fs-ui-touch); }
+  .move-to-options [role="option"] { min-height: var(--ac-tap); font-size: var(--ac-fs-ui-touch); }
 }

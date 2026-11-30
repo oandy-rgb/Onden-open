@@ -39,7 +39,7 @@
 .focus-lengths { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); }
 /* A length of one's own: the question, then a short number box. */
 .focus-own { display: flex; align-items: center; gap: var(--ac-space-2); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.focus-own input { width: 88px; min-height: 44px; padding: 0 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; box-sizing: border-box; }
+.focus-own input { width: 88px; min-height: var(--ac-tap); padding: 0 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; box-sizing: border-box; }
 .focus-actions { display: flex; justify-content: flex-end; gap: var(--ac-space-2); flex-wrap: wrap; }
 
 /* Desktop full screen: the clock in the middle of its half, the note beside it. */

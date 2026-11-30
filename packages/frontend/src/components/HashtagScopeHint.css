@@ -13,7 +13,7 @@
   animation: bubble-in var(--onden-motion-fast) var(--onden-motion-ease);
 }
 .hashtag-hint button {
-  min-height: 32px;
+  min-height: var(--ac-control-md);
   padding: 0 8px;
   border: none;
   border-radius: var(--ac-radius-md);

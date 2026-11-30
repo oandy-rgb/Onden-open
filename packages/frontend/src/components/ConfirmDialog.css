@@ -23,7 +23,7 @@
 .confirm-dialog-message {
   font-size: var(--ac-fs-small);
   color: var(--ac-ink);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
   margin: 0;
   word-break: break-word;
 }

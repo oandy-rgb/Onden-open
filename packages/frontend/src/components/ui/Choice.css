@@ -7,7 +7,7 @@
 .ui-choice-sample {
   display: flex; align-items: center; justify-content: center; overflow: hidden; width: 100%; min-height: 52px;
   border: 2px solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-bg); color: var(--ac-ink);
-  font-size: var(--ac-fs-lg); line-height: 1.2; font-family: var(--choice-sample-font, inherit);
+  font-size: var(--ac-fs-lg); line-height: var(--ac-lh-title); font-family: var(--choice-sample-font, inherit);
 }
 .ui-choice-card[aria-checked="true"] { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
 .ui-choice-card[aria-checked="true"] .ui-choice-sample { border-color: var(--ac-accent); }

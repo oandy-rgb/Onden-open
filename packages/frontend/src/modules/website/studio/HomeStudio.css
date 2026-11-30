@@ -116,7 +116,7 @@
 
 .hs-button {
   display: inline-flex; align-items: center; gap: 4px;
-  box-sizing: border-box; height: 32px; padding: 0 12px;
+  box-sizing: border-box; height: var(--ac-control-md); padding: 0 12px;
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit; font: inherit; font-size: var(--ac-fs-caption);
   text-decoration: none; cursor: pointer; white-space: nowrap;
@@ -167,7 +167,7 @@
 .hs-entry:hover .hs-entry__icon, .hs-entry:focus-visible .hs-entry__icon { color: var(--ac-accent); }
 .hs-entry__main { grid-column: 2; min-width: 0; }
 .hs-entry:not([data-described]) .hs-entry__main { grid-column: 1 / -1; }
-.hs-entry__desc { grid-column: 2; font-size: var(--ac-fs-xs); line-height: 1.35; color: var(--ac-muted); }
+.hs-entry__desc { grid-column: 2; font-size: var(--ac-fs-xs); line-height: var(--ac-lh-title); color: var(--ac-muted); }
 .hs-entry:not(:has(.hs-entry__icon)) .hs-entry__desc { grid-column: 1 / -1; }
 .hs-wire { display: block; }
 .hs-entries--faint { opacity: var(--ac-opacity-dim); }

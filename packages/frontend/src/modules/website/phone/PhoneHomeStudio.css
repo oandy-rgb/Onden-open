@@ -18,7 +18,7 @@
 
 .ph-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  box-sizing: border-box; min-height: 44px; min-width: 44px; padding: 0 14px;
+  box-sizing: border-box; min-height: var(--ac-tap); min-width: 44px; padding: 0 14px;
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit; font: inherit; font-size: var(--ac-fs-caption);
   cursor: pointer;
@@ -44,7 +44,7 @@
 
 .ph-label { display: block; margin: 12px 0 4px; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-weight: var(--ac-fw-semibold); }
 .ph-input {
-  box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 10px; font: inherit;
+  box-sizing: border-box; width: 100%; min-height: var(--ac-tap); padding: 6px 10px; font: inherit;
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit;
 }

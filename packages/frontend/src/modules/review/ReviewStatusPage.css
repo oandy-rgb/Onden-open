@@ -25,7 +25,7 @@
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
 }
-.review-status-figure strong { font-size: var(--ac-fs-lg); line-height: 1.2; color: var(--ac-ink); }
+.review-status-figure strong { font-size: var(--ac-fs-lg); line-height: var(--ac-lh-title); color: var(--ac-ink); }
 .review-status-figure span { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .review-status-figure[data-kind="overdue"] strong { color: var(--ac-danger); }
 .review-status-figure[data-kind="overdue"][data-zero="true"] strong { color: var(--ac-ink); }
@@ -55,7 +55,7 @@
 .review-status-card-title { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; font-size: var(--ac-fs-caption); color: var(--ac-ink); }
 .review-status-card-meta { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .review-status-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.review-status-card-actions .ui-btn { min-height: 44px; }
+.review-status-card-actions .ui-btn { min-height: var(--ac-tap); }
 
 /* 分組: one row per tag or note; a row with nothing to do is listed last and quieter. */
 .review-groups-switch { align-self: flex-start; }

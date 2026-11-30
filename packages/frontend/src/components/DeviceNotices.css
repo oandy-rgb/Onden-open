@@ -17,7 +17,7 @@
   padding: 6px 12px;
   border-radius: var(--ac-radius-full);
   font-size: var(--ac-fs-small);
-  line-height: 1.4;
+  line-height: var(--ac-lh-ui);
   text-align: center;
   color: var(--ac-accent-ink);
   background: var(--ac-accent);
@@ -26,7 +26,7 @@
 }
 .device-notice--action { padding: 0; }
 .device-notice--action button {
-  min-height: 36px;
+  min-height: var(--ac-control-md);
   padding: 6px 14px;
   border: 0;
   border-radius: inherit;
@@ -36,7 +36,7 @@
   cursor: pointer;
 }
 .device-notice--action button:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
-.device-notice--wide { max-width: 440px; border-radius: var(--ac-radius-lg); }
+.device-notice--wide { max-width: var(--ac-width-md); border-radius: var(--ac-radius-lg); }
 .device-notice-retry {
   min-height: 28px;
   padding: 2px 10px;
@@ -60,7 +60,7 @@
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   font-size: var(--ac-fs-small);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
   color: var(--ac-ink);
   background: var(--ac-surface);
   box-shadow: var(--ac-shadow-float);

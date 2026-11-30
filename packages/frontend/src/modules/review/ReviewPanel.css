@@ -34,7 +34,7 @@
 .review-empty {
   padding: 24px 16px;
   font-size: var(--ac-fs-small);
-  line-height: 1.6;
+  line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
 }
 .review-done { color: var(--ac-ink); }
@@ -105,7 +105,7 @@
   min-height: 0;
   overflow-y: auto;
   font-size: var(--ac-fs-ui-touch);
-  line-height: 1.75;
+  line-height: var(--ac-lh-quote);
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   padding: clamp(16px, 2vw, 24px);
@@ -118,7 +118,7 @@
 .review-card-body ul { list-style: disc; }
 .review-card-body ol { list-style: decimal; }
 .review-card-body li { margin-block: 0.35em; }
-.review-card-body :is(h1, h2, h3, h4) { font-weight: var(--ac-fw-semibold); line-height: 1.35; margin: 1em 0 0.5em; }
+.review-card-body :is(h1, h2, h3, h4) { font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-title); margin: 1em 0 0.5em; }
 .review-card-body h1 { font-size: 1.5em; }
 .review-card-body h2 { font-size: 1.3em; }
 .review-card-body > :first-child { margin-top: 0; }
@@ -226,7 +226,7 @@
   background: var(--ac-overlay-subtle);
   border-radius: var(--ac-radius-md);
   font-size: var(--ac-fs-caption);
-  line-height: 1.55;
+  line-height: var(--ac-lh-ui);
 }
 .review-context p { margin: 0; }
 .review-context-source { font-weight: var(--ac-fw-semibold); color: var(--ac-ink); overflow-wrap: anywhere; }
@@ -239,7 +239,7 @@
   gap: 6px;
   margin-bottom: 12px;
 }
-.review-actions .ui-btn { min-height: 44px; justify-content: center; }
+.review-actions .ui-btn { min-height: var(--ac-tap); justify-content: center; }
 
 @media (max-width: 900px) {
   .review-grade kbd, .review-reveal kbd { display: none; }

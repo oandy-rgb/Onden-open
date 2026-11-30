@@ -93,7 +93,7 @@
 .settings-list-row {
   position: relative; display: flex; align-items: center; gap: 16px; width: 100%; min-height: 48px;
   padding: 10px 12px 10px 16px; border: 0; background: none; color: var(--ac-ink);
-  font: inherit; font-size: var(--ac-fs-prose); line-height: 1.35; text-align: left; cursor: pointer;
+  font: inherit; font-size: var(--ac-fs-prose); line-height: var(--ac-lh-title); text-align: left; cursor: pointer;
 }
 .settings-list > li + li > .settings-list-row::before {
   content: ""; position: absolute; top: 0; right: 0; left: 52px; border-top: 1px solid var(--ac-line);
@@ -122,13 +122,13 @@
 .settings-modal--phone .settings-hint { overflow-wrap: anywhere; }
 
 @media (max-width: 600px) {
-  .settings-input { min-height: 44px; }
-  .settings-modal .ui-btn { min-height: 44px; white-space: normal; }
+  .settings-input { min-height: var(--ac-tap); }
+  .settings-modal .ui-btn { min-height: var(--ac-tap); white-space: normal; }
   .settings-row { flex-wrap: wrap; }
 }
 
 .settings-hint--with-margin { margin-bottom: 12px; }
-.settings-hint.settings-storage-notice { font-size: var(--ac-fs-ui); line-height: 1.65; overflow-wrap: anywhere; color: var(--ac-warning); }
+.settings-hint.settings-storage-notice { font-size: var(--ac-fs-ui); line-height: var(--ac-lh-quote); overflow-wrap: anywhere; color: var(--ac-warning); }
 .settings-hint--checkbox { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 
 /* Hint doubling as a checkbox label (e.g. Obsidian-import upsert toggle). */
@@ -151,12 +151,12 @@
 .settings-folder-import .settings-hint,
 .settings-folder-import .settings-import-result-list {
   font-size: var(--ac-fs-small);
-  line-height: 1.65;
+  line-height: var(--ac-lh-quote);
   overflow-wrap: anywhere;
 }
 .settings-folder-import .settings-row { flex-wrap: wrap; }
 .settings-folder-import .settings-hint--checkbox {
-  min-height: 44px;
+  min-height: var(--ac-tap);
   width: auto;
   flex: 1 1 220px;
 }
@@ -188,8 +188,8 @@
 
 .settings-import-review { display: grid; gap: 12px; min-width: 0; }
 .settings-import-field { display: grid; gap: 6px; font-size: var(--ac-fs-ui); min-width: 0; }
-.settings-import-field input, .settings-import-field select { width: 100%; min-width: 0; min-height: 44px; font: inherit; }
-.settings-import-conflicts { font-size: var(--ac-fs-ui); line-height: 1.65; }
+.settings-import-field input, .settings-import-field select { width: 100%; min-width: 0; min-height: var(--ac-tap); font: inherit; }
+.settings-import-conflicts { font-size: var(--ac-fs-ui); line-height: var(--ac-lh-quote); }
 .settings-import-conflicts summary { cursor: pointer; padding: 10px 0; }
 .settings-import-conflicts ul { margin: 4px 0; padding-left: 20px; }
 .settings-import-conflicts li { margin: 8px 0; overflow-wrap: anywhere; }

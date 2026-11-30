@@ -21,7 +21,7 @@
 .welcome-banner-text {
   margin: 0 0 10px;
   font-size: var(--ac-fs-small);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
 }
 .welcome-banner-actions {
@@ -55,7 +55,7 @@
 .welcome-banner-note {
   margin: 10px 0 0;
   font-size: var(--ac-fs-caption);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
 }
 .welcome-banner-sitelink {

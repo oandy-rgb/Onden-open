@@ -8,5 +8,5 @@
 .pe-progress { font-variant-numeric: tabular-nums; }
 .pe-stage { position: absolute; left: -100000px; top: 0; width: 1920px; pointer-events: none; }
 @media (max-width: 600px) {
-  .pe-actions .ui-btn { min-height: 44px; }
+  .pe-actions .ui-btn { min-height: var(--ac-tap); }
 }

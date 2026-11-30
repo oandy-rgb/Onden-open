@@ -8,4 +8,4 @@
   background: var(--ac-bg);
 }
 /* Look comes from ui/Button; this only keeps the touch target. */
-.hs-image__button { min-height: 44px; min-width: 44px; }
+.hs-image__button { min-height: var(--ac-tap); min-width: 44px; }

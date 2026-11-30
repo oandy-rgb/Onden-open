@@ -43,7 +43,7 @@
 /* card header: change-type icon + plain-English description */
 .inbox-review-top { display: flex; align-items: flex-start; gap: 6px; }
 .inbox-review-icon { color: var(--ac-accent); margin-top: 1px; flex-shrink: 0; display: inline-flex; }
-.inbox-review-desc { font-size: var(--ac-fs-caption); color: var(--ac-ink); line-height: 1.4; }
+.inbox-review-desc { font-size: var(--ac-fs-caption); color: var(--ac-ink); line-height: var(--ac-lh-ui); }
 .inbox-review-verb { color: var(--ac-muted); }
 .inbox-review-target { font-weight: var(--ac-fw-semibold); }
 
@@ -112,7 +112,7 @@
 .inbox-ev-chev { transition: transform var(--onden-motion-fast); color: var(--ac-muted); }
 .inbox-ev-chev.open { transform: rotate(180deg); }
 .inbox-ev-warn { color: var(--ac-warning); font-weight: var(--ac-fw-semibold); }
-.inbox-cascade-wait { margin: 0 0 4px; line-height: 1.4; overflow-wrap: anywhere; }
+.inbox-cascade-wait { margin: 0 0 4px; line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
 .inbox-ev-diff { margin-top: 6px; min-width: 0; }
 
 /* Reveal-on-hover/focus — a long queue reads as a scannable feed, not a wall

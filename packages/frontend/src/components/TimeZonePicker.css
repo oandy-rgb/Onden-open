@@ -37,5 +37,5 @@
 @media (max-width: 900px), (pointer: coarse) {
   .time-zone-chevron { top: 15px; }
   .time-zone-option { min-height: 44px; padding: 8px 10px; font-size: var(--ac-fs-ui-touch); }
-  .time-zone-more button { min-height: 44px; padding: 0 12px; }
+  .time-zone-more button { min-height: var(--ac-tap); padding: 0 12px; }
 }

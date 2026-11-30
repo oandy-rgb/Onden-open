@@ -15,7 +15,7 @@
   box-shadow: var(--ac-shadow-float);
   font-size: var(--ac-fs-small);
 }
-.time-zone-ask-text { margin: 0; line-height: 1.5; }
+.time-zone-ask-text { margin: 0; line-height: var(--ac-lh-ui); }
 .time-zone-ask-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 600px) {
   /* Above the phone's bottom navigation bar. */

@@ -39,7 +39,7 @@
 .standing--edit, .standing--view, .standing--owner { color: var(--ac-ink); }
 .standing-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 7.5rem; min-height: 36px; padding: 0 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-small); cursor: pointer; }
 .standing-trigger:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
-.standing-menu:not(.ui-menu--sheet) { min-width: 16rem; max-width: min(22rem, calc(100vw - 16px)); }
+.standing-menu:not(.ui-menu--sheet) { min-width: 16rem; max-width: min(var(--ac-width-sm), calc(100vw - 16px)); }
 .standing-menu-item { display: grid; gap: 1px; text-align: start; }
 .standing-menu-item small { font-size: var(--ac-fs-caption); color: var(--ac-muted); white-space: normal; }
 
@@ -91,4 +91,4 @@
 
 /* Narrow content area: one column, and room for a thumb. */
 [data-layout="narrow"] .sm-row-detail { padding-inline-start: 10px; }
-[data-layout="narrow"] .standing-trigger, [data-layout="narrow"] .sm-row .ui-button { min-height: 44px; }
+[data-layout="narrow"] .standing-trigger, [data-layout="narrow"] .sm-row .ui-button { min-height: var(--ac-tap); }

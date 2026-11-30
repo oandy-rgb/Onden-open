@@ -7,7 +7,7 @@
 .tl-publish-link::before { content: "·"; margin-inline-end: 8px; color: var(--ac-muted); }
 .tl-publish-link:hover { text-decoration: underline; }
 .tl-publish-header .timeline-snapshot-btn {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; box-sizing: border-box;
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--ac-tap); padding: 0 16px; box-sizing: border-box;
   border: 1px solid var(--ac-accent); border-radius: var(--ac-radius-md);
   background: var(--ac-accent); color: var(--ac-accent-ink); font: inherit; font-weight: var(--ac-fw-semibold); cursor: pointer;
 }

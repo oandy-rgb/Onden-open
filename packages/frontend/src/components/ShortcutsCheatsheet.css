@@ -10,7 +10,7 @@
 
 .shortcuts-modal {
   width: 100%;
-  max-width: 560px;
+  max-width: var(--ac-width-lg);
   max-height: 80vh;
   margin: 0 16px;
   background: var(--ac-surface);

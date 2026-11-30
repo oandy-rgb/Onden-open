@@ -31,7 +31,7 @@
   border-radius: var(--ac-radius-sm);
   color: var(--ptb-color);
   font-size: var(--ptb-size);
-  line-height: 1.35;
+  line-height: var(--ac-lh-title);
   text-align: var(--ptb-align);
   outline: none;
   pointer-events: none;

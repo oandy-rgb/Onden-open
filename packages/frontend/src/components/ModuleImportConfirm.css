@@ -14,7 +14,7 @@
   box-shadow: var(--ac-shadow-modal);
 }
 .module-import-title { margin: 0 0 6px; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); }
-.module-import-lead { margin: 0 0 14px; color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: 1.55; }
+.module-import-lead { margin: 0 0 14px; color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }
 .module-import-heading {
   margin: 14px 0 6px;
   color: var(--ac-muted);
@@ -24,7 +24,7 @@
 }
 .module-import-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .module-import-row { display: grid; grid-template-columns: 4.5em 1fr; gap: 10px; align-items: baseline; }
-.module-import-row { font-size: var(--ac-fs-caption); line-height: 1.5; }
+.module-import-row { font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }
 .module-import-kind { color: var(--ac-muted); }
 .module-import-pin { display: flex; gap: 8px; align-items: flex-start; margin-top: 16px; font-size: var(--ac-fs-caption); cursor: pointer; }
 .module-import-pin input { margin-top: 3px; }

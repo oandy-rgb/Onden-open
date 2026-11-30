@@ -18,7 +18,7 @@
   align-items: center;
   justify-content: center;
   width: 34px;
-  height: 34px;
+  height: var(--ac-control-md);
   border: 1px solid transparent;
   border-radius: var(--ac-radius-md);
   background: transparent;
@@ -50,7 +50,7 @@
   padding-left: 8px;
   border-left: 1px solid var(--ac-line);
 }
-.note-actions-export-help { padding: 4px 10px; margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: 1.6; }
+.note-actions-export-help { padding: 4px 10px; margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }
 
 @media (max-width: 900px), (pointer: coarse) {
   .note-actions-pop .ui-menu-item { min-height: 44px; font-size: var(--ac-fs-ui); }

@@ -5,7 +5,7 @@
   margin: 0 0 14px;
   color: var(--ac-muted);
   font-size: var(--ac-fs-small);
-  line-height: 1.6;
+  line-height: var(--ac-lh-ui);
 }
 .module-group { margin: 0 0 22px; }
 .module-group-title { margin: 0 0 8px 4px; color: var(--ac-muted); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
@@ -30,7 +30,7 @@
 .module-row-icon, .module-row-chevron { flex-shrink: 0; color: var(--ac-muted); }
 .module-row-chevron.is-none { visibility: hidden; }
 .module-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.module-row-blurb { color: var(--ac-muted); font-size: var(--ac-fs-small); line-height: 1.4; }
+.module-row-blurb { color: var(--ac-muted); font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); }
 /* A feature under another (skills under AI, external calendars under the journal and tasks). */
 .module-row.is-sub .module-row-open { padding-left: 28px; font-size: var(--ac-fs-small); }
 /* Off features stay in their group, quieter. */
@@ -55,7 +55,7 @@
 .module-card-hint {
   margin: 0;
   font-size: var(--ac-fs-caption);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
 }
 /* Turning a function off asks first. */
@@ -63,7 +63,7 @@
   display: grid;
   gap: 8px;
   font-size: var(--ac-fs-caption);
-  line-height: 1.5;
+  line-height: var(--ac-lh-ui);
 }
 .module-card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .module-card-actions button {
@@ -78,7 +78,7 @@
 }
 .module-card-actions button:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 @media (max-width: 600px) {
-  .module-card-actions button { min-height: 44px; }
+  .module-card-actions button { min-height: var(--ac-tap); }
 }
 
 /* A module screen opened while its module is not imported (ModuleNotImported). */

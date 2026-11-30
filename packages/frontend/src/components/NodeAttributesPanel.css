@@ -285,7 +285,7 @@
 .attr-row .attr-input--direct {
   width: 100%;
   box-sizing: border-box;
-  min-height: 32px;
+  min-height: var(--ac-control-md);
   border-color: transparent;
   background: var(--ac-overlay-subtle);
   font-size: var(--ac-fs-caption);
@@ -353,5 +353,5 @@ button.attr-linked-note:hover { background: var(--ac-overlay-hover); }
 .attr-relation-change:hover { color: var(--ac-ink); text-decoration: underline; }
 
 @media (max-width: 900px) {
-  .attr-choice, .attr-linked-note, .attr-relation-change, .attr-date-value, .attr-row .attr-input--direct { min-height: 44px; }
+  .attr-choice, .attr-linked-note, .attr-relation-change, .attr-date-value, .attr-row .attr-input--direct { min-height: var(--ac-tap); }
 }

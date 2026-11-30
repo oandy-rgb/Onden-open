@@ -3,7 +3,7 @@
      alone shrank the page to its content and pushed it off the left edge. */
   width: 100%;
   box-sizing: border-box;
-  max-width: 640px;
+  max-width: var(--ac-prose-max);
   margin: 0 auto;
   padding: 16px;
   display: flex;

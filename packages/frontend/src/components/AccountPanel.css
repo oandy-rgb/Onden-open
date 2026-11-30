@@ -3,9 +3,9 @@
 .account-panel { min-width: 0; padding: 8px 0; }
 .account-identity { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .account-identity strong { font-size: var(--ac-fs-ui-touch); }
-.account-identity span { font-size: var(--ac-fs-small); line-height: 1.5; color: var(--ac-muted); }
+.account-identity span { font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.account-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; min-height: 44px; border-radius: var(--ac-radius-md); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-ui); cursor: pointer; }
+.account-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; min-height: var(--ac-tap); border-radius: var(--ac-radius-md); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-ui); cursor: pointer; }
 .account-actions button[aria-disabled="true"], .account-actions button:disabled { cursor: wait; opacity: var(--ac-opacity-dim); }
 /* The phone's account sheet (the top-bar avatar): a bottom sheet with one
    column of 48px rows — sync status, Settings, Manage Users, Sign out. */
@@ -16,7 +16,7 @@
 .account-row svg { flex: 0 0 auto; color: var(--ac-muted); }
 .account-row:active { background: var(--ac-overlay-press); }
 .account-rows .account-actions { flex-direction: column; flex-wrap: nowrap; gap: 0; margin-top: 0; }
-.account-rows .account-actions button { width: 100%; min-height: 48px; justify-content: flex-start; gap: 12px; padding: 10px 8px; border: 0; background: transparent; font-size: var(--ac-fs-ui-touch); }
+.account-rows .account-actions button { width: 100%; min-height: var(--ac-tap); justify-content: flex-start; gap: 12px; padding: 10px 8px; border: 0; background: transparent; font-size: var(--ac-fs-ui-touch); }
 .account-rows .account-actions button svg { width: 18px; height: 18px; color: var(--ac-muted); }
 /* Rows, not buttons: no resting or hover wash (a phone keeps :hover after a tap), only the press. */
 .account-rows .account-actions button:hover { background: transparent; }

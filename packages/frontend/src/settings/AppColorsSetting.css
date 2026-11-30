@@ -11,7 +11,7 @@
 .app-colors__swatch:focus-visible { outline: none; box-shadow: var(--ac-focus-ring); }
 /* The chip shows the preset's own paper with its accent as a dot, whatever theme the app is in. */
 .app-colors__chip {
-  position: relative; width: 36px; height: 36px; border-radius: var(--ac-radius-full);
+  position: relative; width: 36px; height: var(--ac-control-md); border-radius: var(--ac-radius-full);
   background: var(--chip-paper); border: 1px solid var(--ac-line);
 }
 .app-colors__chip::after {
@@ -20,7 +20,7 @@
 .app-colors__custom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-6); }
 .app-colors__pick { display: flex; align-items: center; gap: var(--ac-space-3); font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .app-colors__pick input[type="color"] {
-  width: 40px; height: 32px; padding: 0; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-sm);
+  width: 40px; height: var(--ac-control-md); padding: 0; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-sm);
   background: transparent; cursor: pointer;
 }
 @media (max-width: 600px) {

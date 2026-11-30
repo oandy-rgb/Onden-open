@@ -199,7 +199,7 @@
 .rss-item-text { display: grid; gap: 3px; min-width: 0; }
 .rss-item-excerpt {
   font-size: var(--ac-fs-xs);
-  line-height: 1.45;
+  line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
   overflow: hidden;
   display: -webkit-box;
@@ -215,7 +215,7 @@
 .rss-item.read .rss-item-title { color: var(--ac-muted); font-weight: var(--ac-fw-regular); }
 .rss-item-title {
   font-size: var(--ac-fs-small);
-  line-height: 1.35;
+  line-height: var(--ac-lh-title);
   font-weight: var(--ac-fw-semibold);
   overflow: hidden;
   display: -webkit-box;
@@ -244,7 +244,7 @@
 }
 @keyframes rss-enter-next { from { transform: translateX(24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @keyframes rss-enter-prev { from { transform: translateX(-24px); opacity: 0.4; } to { transform: none; opacity: 1; } }
-.rss-fulltext-fallback { max-width: 720px; margin: 8px auto 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.rss-fulltext-fallback { max-width: var(--ac-list-max); margin: 8px auto 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
 .rss-fulltext-link {
   font: inherit; color: var(--ac-accent); background: none; border: 0; padding: 0; cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; min-height: 32px;
@@ -263,7 +263,7 @@
 .rss-article-head,
 .rss-article-body,
 .rss-article-end {
-  max-width: 720px;
+  max-width: var(--ac-list-max);
   margin-left: auto;
   margin-right: auto;
 }
@@ -277,7 +277,7 @@
   font-family: var(--onden-font-display, inherit);
   font-size: var(--ac-fs-title);
   font-weight: var(--ac-fw-semibold);
-  line-height: 1.25;
+  line-height: var(--ac-lh-title);
 }
 .rss-article-meta {
   display: flex;
@@ -296,7 +296,7 @@
 
 .rss-article-body {
   font-size: var(--ac-fs-prose);
-  line-height: 1.85;
+  line-height: var(--ac-lh-quote);
   padding-bottom: 8px;
 }
 .rss-article-body img { max-width: 100%; height: auto; border-radius: var(--ac-radius-md); margin: 6px 0; }
@@ -304,16 +304,16 @@
    picture too, so the caption does not sit centred under a left-aligned image. */
 .rss-article-body figure,
 .rss-article-body div:has(> figcaption) { margin: 0 0 16px; text-align: center; }
-.rss-article-body figcaption { display: block; font-size: 0.85em; line-height: 1.5; color: var(--ac-muted); text-align: center; margin: 2px 0 0; }
+.rss-article-body figcaption { display: block; font-size: 0.85em; line-height: var(--ac-lh-ui); color: var(--ac-muted); text-align: center; margin: 2px 0 0; }
 
 /* Article typography. The global h1–h3 defaults are sized for UI CHROME
    (15/14px, unbold, margin:0 — see global.css), so a feed article's real <h2>
    headings rendered identically to body text with no spacing. This is a
    READING surface, so restore an article scale + block rhythm (mirrors the
    in-app .obsidian-preview--md preview, scoped here). */
-.rss-article-body h1 { font-size: 1.55em; font-weight: var(--ac-fw-bold); line-height: 1.25; margin: 4px 0 12px; }
-.rss-article-body h2 { font-size: 1.35em; font-weight: var(--ac-fw-bold); line-height: 1.3;  margin: 32px 0 10px; }
-.rss-article-body h3 { font-size: 1.15em; font-weight: var(--ac-fw-bold); line-height: 1.35; margin: 24px 0 8px; }
+.rss-article-body h1 { font-size: 1.55em; font-weight: var(--ac-fw-bold); line-height: var(--ac-lh-title); margin: 4px 0 12px; }
+.rss-article-body h2 { font-size: 1.35em; font-weight: var(--ac-fw-bold); line-height: var(--ac-lh-title);  margin: 32px 0 10px; }
+.rss-article-body h3 { font-size: 1.15em; font-weight: var(--ac-fw-bold); line-height: var(--ac-lh-title); margin: 24px 0 8px; }
 .rss-article-body h4 { font-size: 1em;    font-weight: var(--ac-fw-bold); margin: 14px 0 6px; }
 .rss-article-body p  { margin: 0 0 16px; }
 .rss-article-body ul,
@@ -368,7 +368,7 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--ac-tap);
   text-align: left;
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md);
@@ -413,7 +413,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 36px;
+  min-height: var(--ac-control-md);
   border: 1px solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
@@ -428,7 +428,7 @@
   .rss-quote-bar { flex-wrap: wrap; }
   .rss-quote-preview { flex-basis: 100%; }
   .rss-quote-options { justify-content: flex-start; }
-  .rss-quote-bar button { min-height: 44px; }
+  .rss-quote-bar button { min-height: var(--ac-tap); }
 }
 
 .rss-empty-article { margin: auto; }
@@ -526,9 +526,9 @@
    caption that drops under them only when it does not fit; 寫點什麼's two
    choices open below the row without moving it. */
 .rss-end-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
-.rss-end-btn { min-height: 36px; white-space: nowrap; }
+.rss-end-btn { min-height: var(--ac-control-md); white-space: nowrap; }
 .rss-write-choice { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.rss-write-choice .ui-btn { min-height: 36px; }
+.rss-write-choice .ui-btn { min-height: var(--ac-control-md); }
 .rss-write-hint { flex-basis: 100%; margin: 2px 0 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 
 /* 存成筆記 (RssSaveControl): its root dissolves into the row; ▾ joins the verb
@@ -551,7 +551,7 @@
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  line-height: 1.35;
+  line-height: var(--ac-lh-title);
   overflow-wrap: anywhere;
 }
 @media (max-width: 900px) {
@@ -562,7 +562,7 @@
 .rss-week { margin: 8px 10px; padding: 10px 12px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-raised); }
 .rss-week-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rss-week-title { margin: 0; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
-.rss-week-list { margin: 6px 0; padding: 0; list-style: none; font-size: var(--ac-fs-caption); line-height: 1.5; }
+.rss-week-list { margin: 6px 0; padding: 0; list-style: none; font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }
 .rss-week-list li + li { margin-top: 4px; }
 .rss-week-from { color: var(--ac-muted); }
 @media (max-width: 900px) { .rss-week-hide { min-width: 44px; min-height: 44px; } }
@@ -593,9 +593,9 @@
 
 /* The 來源 sheet's subscribe form: the address on its own line, then the choices. */
 .rss-sources-sheet .rss-subscribe-row { flex-direction: column; align-items: stretch; flex-wrap: nowrap; padding: 4px 0 12px; gap: 8px; }
-.rss-sources-sheet .rss-subscribe-input { flex: none; min-height: 44px; font-size: var(--ac-fs-ui-touch); }
-.rss-sources-sheet .rss-subscribe-btn { justify-content: center; min-height: 44px; font-size: var(--ac-fs-ui-touch); }
-.rss-sources-sheet .rss-subscribe-dest-toggle { align-self: flex-start; min-height: 44px; font-size: var(--ac-fs-ui); }
+.rss-sources-sheet .rss-subscribe-input { flex: none; min-height: var(--ac-tap); font-size: var(--ac-fs-ui-touch); }
+.rss-sources-sheet .rss-subscribe-btn { justify-content: center; min-height: var(--ac-tap); font-size: var(--ac-fs-ui-touch); }
+.rss-sources-sheet .rss-subscribe-dest-toggle { align-self: flex-start; min-height: var(--ac-tap); font-size: var(--ac-fs-ui); }
 .rss-sources-sheet .rss-subscribe-voice { display: flex; flex-direction: column; gap: 4px; }
 
 /* A page of the same feed opened from a link (RssLinkedPage) is shown over the article, which keeps its place below. */

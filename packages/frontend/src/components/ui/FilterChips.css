@@ -12,7 +12,7 @@
   mask-image: linear-gradient(to right, transparent, var(--ac-ink) var(--chips-fade), var(--ac-ink) calc(100% - var(--chips-fade)), transparent);
 }
 .ui-filter-chip {
-  flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 14em; min-height: 32px; padding: 0 12px;
+  flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 14em; min-height: var(--ac-control-md); padding: 0 12px;
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-muted);
   font-size: var(--ac-fs-caption); white-space: nowrap; cursor: pointer;
 }
@@ -20,5 +20,5 @@
 .ui-filter-chip[aria-pressed="true"] { background: var(--ac-ink); border-color: var(--ac-ink); color: var(--ac-surface); }
 .ui-filter-chip__count { font-size: var(--ac-fs-xs); font-variant-numeric: tabular-nums; opacity: var(--ac-opacity-dim); }
 @media (max-width: 900px) {
-  .ui-filter-chip { min-height: 44px; }
+  .ui-filter-chip { min-height: var(--ac-tap); }
 }

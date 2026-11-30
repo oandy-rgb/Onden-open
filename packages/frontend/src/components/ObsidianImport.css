@@ -2,7 +2,7 @@
 @import "../styles/previewTable.css";
 
 .obsidian-import-modal {
-  max-width: 420px;
+  max-width: var(--ac-width-md);
 }
 
 .obsidian-import-btn--block {
@@ -90,7 +90,7 @@
 }
 /* The measure: a comfortable reading/writing column, not the wide editor max. */
 .obsidian-workspace.focus-mode .obsidian-main {
-  max-width: 680px;
+  max-width: var(--ac-prose-max);
   padding-top: clamp(28px, 6vh, 72px);
 }
 /* Prose font: switch the CodeMirror body off monospace onto the display serif.
@@ -147,7 +147,7 @@
   place-items: center;
   flex-shrink: 0;
   width: 32px;
-  height: 32px;
+  height: var(--ac-control-md);
   padding: 0;
   border: 0;
   border-radius: var(--ac-radius-md);
@@ -159,7 +159,7 @@
 .sidebar-search-toggle[aria-expanded="true"] { color: var(--ac-ink); background: var(--ac-raised); }
 .sidebar-search-toggle:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 @media (max-width: 900px), (pointer: coarse) {
-  .sidebar-search-toggle { width: 44px; height: 44px; }
+  .sidebar-search-toggle { width: 44px; height: var(--ac-tap); }
 }
 .obsidian-search-count {
   font-size: var(--ac-fs-xs);
@@ -183,7 +183,7 @@
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
   margin-top: 2px;
-  line-height: 1.4;
+  line-height: var(--ac-lh-ui);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -423,7 +423,7 @@
 }
 .obsidian-save-button {
   width: 64px;
-  height: 30px;
+  height: var(--ac-control-sm);
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
@@ -459,7 +459,7 @@
   color: var(--ac-accent-ink);
 }
 .obsidian-transition-btn {
-  height: 30px;
+  height: var(--ac-control-sm);
   padding: 0 10px;
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md);
@@ -490,7 +490,7 @@
   padding: 20px 0 0;
   color: var(--ac-ink);
   font-size: var(--ac-fs-ui-touch);
-  line-height: 1.75;
+  line-height: var(--ac-lh-quote);
   font-family: inherit;
   outline: none;
   resize: none;
@@ -527,18 +527,18 @@
   position: absolute; right: 0; top: 0.15em;
   min-width: 1.5em; padding: 0 4px; box-sizing: border-box;
   border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg);
-  color: var(--ac-muted); font-size: 0.75em; line-height: 1.4; text-align: center; cursor: pointer;
+  color: var(--ac-muted); font-size: 0.75em; line-height: var(--ac-lh-ui); text-align: center; cursor: pointer;
 }
 .obsidian-preview h1,
 .obsidian-preview h2,
 .obsidian-preview h3 {
   margin: 0 0 12px;
-  line-height: 1.2;
+  line-height: var(--ac-lh-title);
 }
 .obsidian-preview p,
 .obsidian-preview li {
   margin: 0 0 10px;
-  line-height: 1.7;
+  line-height: var(--ac-lh-quote);
 }
 .obsidian-preview--md h4 { font-size: 1em; font-weight: var(--ac-fw-bold); margin: 0 0 8px; }
 .obsidian-preview--md h5 { font-size: 0.9em; font-weight: var(--ac-fw-bold); margin: 0 0 6px; }
@@ -558,7 +558,7 @@
 }
 .obsidian-preview--md pre {
   font-size: var(--ac-fs-ui);
-  line-height: 1.7;
+  line-height: var(--ac-lh-quote);
   background: var(--ac-raised);
   border: 1px solid var(--ac-line);
   border-radius: var(--ac-radius-md);
@@ -571,7 +571,7 @@
   border: none;
   padding: 0;
   font-size: inherit;
-  line-height: 1.6;
+  line-height: var(--ac-lh-ui);
 }
 .obsidian-preview--md blockquote {
   border-left: 3px solid var(--ac-accent);

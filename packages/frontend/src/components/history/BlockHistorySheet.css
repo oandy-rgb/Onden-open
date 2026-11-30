@@ -7,7 +7,7 @@
 .bh-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .bh-title { margin: 0; font-size: var(--ac-fs-lg); }
 .bh-sub { margin: 2px 0 0; font-size: var(--ac-fs-small); color: var(--ac-muted); overflow-wrap: anywhere; }
-.bh-head .ui-btn { min-height: 44px; }
+.bh-head .ui-btn { min-height: var(--ac-tap); }
 .bh-note { margin: 0; color: var(--ac-muted); }
 .bh-nav { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
 .bh-step { display: inline-flex; align-items: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-ink); font: inherit; cursor: pointer; }
@@ -20,9 +20,9 @@
 .bh-actor--agent { background: color-mix(in srgb, var(--ac-accent) 14%, transparent); color: var(--ac-accent); }
 .bh-actor--member { background: color-mix(in srgb, var(--ac-warning) 16%, transparent); color: var(--ac-ink); }
 .bh-created { color: var(--ac-accent-hover); }
-.bh-change { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.bh-change { margin: 0; line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
 .bh-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.bh-actions .ui-btn { min-height: 44px; }
+.bh-actions .ui-btn { min-height: var(--ac-tap); }
 @media (width > 600px) {
   .shell-dialog-layer:has(> .block-history-sheet) { justify-content: flex-end; }
   .shell-dialog.block-history-sheet { height: 100%; max-height: 100%; }

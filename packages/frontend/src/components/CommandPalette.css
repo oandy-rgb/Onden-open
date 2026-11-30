@@ -9,7 +9,7 @@
 .ui-modal.palette-backdrop[open] { align-items: flex-start; }
 .palette-modal {
   width: 100%;
-  max-width: 560px;
+  max-width: var(--ac-width-lg);
   margin: 0 16px;
   background: var(--ac-surface);
   border: 1px solid var(--ac-line);
@@ -86,7 +86,7 @@
 .palette-item:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 .ui-error.palette-retry-row { display: flex; align-items: center; gap: 12px; }
 .palette-list > .ui-error { margin: 0; padding: 12px; }
-.palette-retry-row button { flex: 0 0 auto; min-width: 44px; min-height: 44px; }
+.palette-retry-row button { flex: 0 0 auto; min-width: 44px; min-height: var(--ac-tap); }
 .palette-item.disabled {
   opacity: var(--ac-opacity-disabled);
   cursor: not-allowed;
@@ -113,7 +113,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.4;
+  line-height: var(--ac-lh-ui);
 }
 .palette-item-snippet mark,
 .palette-item-snippet span.keyword {
@@ -169,7 +169,7 @@ button.palette-hint { width: 100%; border-width: 1px 0 0; font: inherit; font-si
 @media (max-width: 600px), (pointer: coarse) {
   .ui-modal.palette-backdrop { padding-top: 6dvh; }
   .palette-modal { margin: 0 12px; max-height: 86dvh; }
-  .palette-item, button.palette-footer { min-height: 44px; }
+  .palette-item, button.palette-footer { min-height: var(--ac-tap); }
 }
 /* Touch has no keyboard to read these off: the key legend, the prefix hint and
    each row's shortcut chord are dropped. */

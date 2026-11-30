@@ -46,7 +46,7 @@
   align-items: center;
   justify-content: center;
   width: 28px;
-  height: 28px;
+  height: var(--ac-control-sm);
   border: none;
   border-radius: var(--ac-radius-sm);
   background: transparent;
@@ -89,7 +89,7 @@
   align-items: center;
   justify-content: center;
   width: 28px;
-  height: 28px;
+  height: var(--ac-control-sm);
   border: none;
   border-radius: var(--ac-radius-sm);
   background: transparent;
@@ -209,7 +209,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: var(--ac-control-md);
   padding: 0 10px;
   border: none;
   border-radius: var(--ac-radius-sm);
@@ -353,14 +353,14 @@ body[data-ink-eyedropper="on"] *:not(.ink-note-toolbar):not(.ink-note-toolbar *)
 /* Touch: finger-sized targets (the row scrolls, so the width is free). */
 @media (pointer: coarse) {
   .ink-tool-btn,
-  .ink-size-btn { width: 44px; height: 44px; }
+  .ink-size-btn { width: 44px; height: var(--ac-tap); }
   .ink-swatch { position: relative; width: 24px; height: 24px; }
   /* The dot stays small; the touch target around it is 44px. */
   .ink-swatch::after { content: ""; position: absolute; inset: -10px; }
   .ink-compact-panel .ink-toolbar-group { gap: 20px; }
   .ink-color-panel .ink-swatch { width: 36px; height: 36px; }
   .ink-color-panel .ink-swatch::after { inset: -4px; }
-  .ink-shape-fill-btn { min-height: 44px; }
+  .ink-shape-fill-btn { min-height: var(--ac-tap); }
   .ink-preset-use, .ink-preset-save, .ink-preset-name { min-height: 44px; height: 44px; }
   .ink-color-code, .ink-picker-row .ink-color-code { height: 44px; }
   .ink-color-panel { width: 260px; }

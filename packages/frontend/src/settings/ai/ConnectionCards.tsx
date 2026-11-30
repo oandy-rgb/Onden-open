@@ -44,7 +44,7 @@ export function KeyCard({ keyConnection, data, online, onDelete }: {
       <p className="ai-card-line">{users.length === 0 ? t("No AI is using it yet.") : t("Used by {names}", { names: users.map((r) => r.name).join(t(", ")) })}</p>
       <div className="ai-card-actions">
         <Button variant="secondary" size="sm" className="ai-touch" disabled={!online || test.result === "testing"} onClick={() => void test.run()}>{t("Test")}</Button>
-        <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Delete the key “{name}”", { name: keyConnection.label })} onClick={onDelete}><Trash2 size={13} aria-hidden="true" /> {t("Delete")}</Button>
+        <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Delete the key “{name}”", { name: keyConnection.label })} onClick={onDelete}><Trash2 size={16} aria-hidden="true" /> {t("Delete")}</Button>
         <KeyTestResult result={test.result} />
       </div>
     </li>
@@ -68,7 +68,7 @@ export function CodeCard({ code, data, online, onRevoke }: { code: CodeConnectio
       <p className="ai-card-line">{owner ? t("Used by {names}", { names: owner.name }) : t("No AI is using it yet.")}</p>
       <div className="ai-card-actions">
         <Button variant="secondary" size="sm" className="ai-touch" aria-expanded={how} onClick={() => setHow(!how)}>{t("How to connect")}</Button>
-        <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Revoke the connection code “{name}”", { name: code.name || t("Code without a name") })} onClick={onRevoke}><Unplug size={13} aria-hidden="true" /> {t("Revoke code")}</Button>
+        <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Revoke the connection code “{name}”", { name: code.name || t("Code without a name") })} onClick={onRevoke}><Unplug size={16} aria-hidden="true" /> {t("Revoke code")}</Button>
       </div>
       {how && <ConnectionCodeSteps />}
     </li>

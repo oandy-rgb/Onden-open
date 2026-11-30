@@ -39,7 +39,7 @@
   min-height: 120px;
   resize: vertical;
   padding: 10px 12px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -62,7 +62,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
   color: var(--ac-ink);
   border-radius: var(--ac-radius-md);
@@ -133,8 +133,8 @@
   font-family: var(--onden-font-mono, ui-monospace, Menlo, monospace);
   font-size: var(--ac-fs-xs);
   padding: 1px 5px;
-  border: 1px solid var(--ac-line);
-  border-bottom-width: 2px;
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-bottom-width: var(--ac-border-medium);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-surface);
   color: var(--ac-muted);
@@ -155,7 +155,7 @@
   position: relative;
   width: 64px;
   height: 64px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   overflow: hidden;
   background: var(--ac-surface);

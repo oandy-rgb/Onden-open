@@ -83,7 +83,7 @@ export default function QuickAddRow({ source, onCreated }: Props) {
     return (
       <div className="cv-quickadd cv-quickadd--slim">
         <Pressable type="button" className="cv-quickadd-open" onClick={() => setOpen(true)}>
-          <Plus size={13} aria-hidden="true" /> {t("New sub-note")}
+          <Plus size={16} aria-hidden="true" /> {t("New sub-note")}
         </Pressable>
       </div>
     );
@@ -91,7 +91,7 @@ export default function QuickAddRow({ source, onCreated }: Props) {
   return (
     <div className={slim ? "cv-quickadd cv-quickadd--slim" : "cv-quickadd"}>
       <div className="cv-quickadd-input-wrap">
-        <Plus size={13} className="cv-quickadd-icon" aria-hidden />
+        <Plus size={16} className="cv-quickadd-icon" aria-hidden />
         <TextField
           ref={inputRef}
           className="cv-quickadd-input"

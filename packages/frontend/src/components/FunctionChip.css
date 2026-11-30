@@ -3,7 +3,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-surface);
   color: var(--ac-ink);

@@ -74,7 +74,7 @@ export default function InfoFunctions({ node, rows }: Props) {
         <>
           <Pressable type="button" className="info-fn-more tap-target" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>
             <span className="info-fn-more-text">{t("Also usable here: {names}", { names: more.map((row) => row.name).join(", ") })}</span>
-            {moreOpen ? <Minus size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+            {moreOpen ? <Minus size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
           </Pressable>
           {moreOpen && (
             <ul className="info-fn-list">

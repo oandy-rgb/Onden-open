@@ -20,7 +20,7 @@
   line-height: var(--ac-lh-title);
   color: var(--ac-ink);
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   cursor: text;
   text-align: left;
@@ -64,7 +64,7 @@
   align-items: baseline;
   gap: 7px;
   padding: 3px 8px;
-  border: 1px solid var(--ac-accent);
+  border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
 }

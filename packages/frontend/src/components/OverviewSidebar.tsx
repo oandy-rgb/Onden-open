@@ -514,7 +514,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
     <Pressable type="button" ref={createPopover.anchor as React.RefObject<HTMLButtonElement>} className="sb-bar-btn sb-bar-btn--icon"
       aria-label={t("Create")} title={t("Create")} aria-haspopup="dialog" aria-expanded={sheet !== null}
       onClick={() => setSheet(sheet ? null : { kind: tagsTab ? "tag" : "note" })}>
-      <Plus size={14} aria-hidden="true" />
+      <Plus size={16} aria-hidden="true" />
     </Pressable>
   );
   const sheetEl = sheet && <Suspense fallback={null}><CreateSheet create={create} request={sheet} presentation={mobileLayout ? "sheet" : "popover"} popover={createPopover} onClose={() => setSheet(null)} /></Suspense>;
@@ -523,7 +523,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
     <div className="sidebar-sort-dropdown" ref={moreMenu.anchor}>
       <Pressable type="button" className="sb-bar-btn sb-bar-btn--icon" aria-label={t("More")} title={t("More")}
         aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
-        <MoreHorizontal size={14} aria-hidden="true" />
+        <MoreHorizontal size={16} aria-hidden="true" />
       </Pressable>
       {moreOpen && (
         <Menu popover={moreMenu} className="sidebar-sort-menu" label={t("More")}>
@@ -608,14 +608,14 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
             aria-label={t("Search notes")} title={searchKeys ? t("Search notes ({keys})", { keys: searchKeys }) : t("Search notes")}
             aria-expanded={searchOpen} aria-controls={searchId}
             onClick={() => searchOpen ? closeSearch() : openOverviewSearch()}>
-            <Search size={15} aria-hidden="true" />
+            <Search size={16} aria-hidden="true" />
           </Pressable>
         )}
         {overviewPane === "tags" && (
           <>
             <Pressable type="button" className="sidebar-search-toggle" aria-label={t("Search tags…")} title={t("Search tags…")}
               aria-expanded={tagFilterOpen} onClick={() => setTagFilterOpen((o) => !o)}>
-              <Search size={15} aria-hidden="true" />
+              <Search size={16} aria-hidden="true" />
             </Pressable>
           </>
         )}
@@ -763,7 +763,7 @@ function NoteTitle({ item, isTagNode }: { item: ContentNode; isTagNode: boolean 
       {color && <span className="sb-note-color" style={{ "--note-color": color } as React.CSSProperties} aria-hidden />}
       {isTagNode && <span className="sb-tag-hash" aria-hidden>#</span>}
       {label === untitledTitle() ? <span className="sb-untitled">{label}</span> : label}
-      {isPinned(item) && <Pin size={11} className="sb-note-pin" aria-label={t("Pinned")} />}
+      {isPinned(item) && <Pin size={12} className="sb-note-pin" aria-label={t("Pinned")} />}
     </span>
   );
 }

@@ -134,7 +134,7 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
    that never scrolls sideways. */
 .nav-bar-preview {
   display: flex; align-items: stretch; gap: 4px; margin: 0; padding: 8px; list-style: none;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface); overflow: hidden;
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface); overflow: hidden;
 }
 .nav-bar-preview-slot {
   display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
@@ -147,12 +147,12 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
   border-radius: var(--ac-radius-full); background: var(--ac-accent); color: var(--ac-accent-ink);
 }
-.nav-bar-preview-slot.is-free { border: 1px dashed var(--ac-line); }
+.nav-bar-preview-slot.is-free { border: var(--ac-border-thin) dashed var(--ac-line); }
 
 /* The computer's top bar (AppNavigation preview), in a card: it measures this
    box, so the entries it cannot fit fold into 更多 ▾ as they would in the bar. */
 .nav-desktop-preview {
-  padding: 8px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface);
+  padding: 8px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface);
 }
 .app-primary-nav--preview { display: flex; align-items: center; gap: 6px; margin: 0; position: relative; pointer-events: none; }
 .app-primary-nav--preview .topbar-mode-btn { white-space: nowrap; flex-shrink: 0; }

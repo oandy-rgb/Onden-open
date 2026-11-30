@@ -251,7 +251,7 @@ function MenuContents({
             {actions.has("duplicate") && <MenuItem onSelect={() => void nodeActions.duplicate(node.id)}>{t(actions.label("duplicate"))}</MenuItem>}
             {actions.has("new-inside") && onCreateInside && (
               <MenuItem keepOpen onSelect={() => onPickInside(node.id)}>
-                {t(actions.label("new-inside"))} <ChevronRight size={13} aria-hidden="true" />
+                {t(actions.label("new-inside"))} <ChevronRight size={16} aria-hidden="true" />
               </MenuItem>
             )}
             {/* Pin and colour left the note's ⋯ menu; the list still offers them. */}

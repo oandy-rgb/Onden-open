@@ -219,7 +219,7 @@ function NotesMobileTabs({ mobileTab, ui, nav, onAssignGroup, onCloseInfo }: Pic
         onClick={back.onBack}
         aria-label={back.label}
       >
-        <ChevronLeft size={22} aria-hidden="true" />
+        <ChevronLeft size={20} aria-hidden="true" />
         {back.infoOpen && <span>{t("Content")}</span>}
       </Pressable>
       {showLocation && (

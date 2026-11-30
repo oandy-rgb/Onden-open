@@ -52,7 +52,7 @@ export default function InkPresetButton({ pen, onApply }: {
         aria-label={label}
         title={label}
         data-ink-presets=""
-      ><Bookmark size={15} /></Pressable>
+      ><Bookmark size={16} /></Pressable>
       {open && (
         <Popover popover={pop} label={label} className="ink-preset-panel">
           {presets.length === 0 && <EmptyState size="inline" title={t("No presets yet. Set up a pen, then save it here.")} />}
@@ -76,7 +76,7 @@ export default function InkPresetButton({ pen, onApply }: {
             onClick={saveCurrent}
             disabled={full}
             data-ink-preset-save=""
-          ><Plus size={15} />{full ? t("Up to {n} presets", { n: MAX_PRESETS }) : t("Save the current pen as a preset")}</Pressable>
+          ><Plus size={16} />{full ? t("Up to {n} presets", { n: MAX_PRESETS }) : t("Save the current pen as a preset")}</Pressable>
         </Popover>
       )}
     </>
@@ -110,8 +110,8 @@ function PresetRow({ preset, current, editing, onEdit, onApply, onRename, onRemo
             onEnter(() => { e.stopPropagation(); onRename(e.currentTarget.value); onEdit(false); })(e);
           }}
         />
-        <Pressable type="button" className="ink-tool-btn" onClick={onRemove} aria-label={t("Delete preset")} title={t("Delete preset")}><Trash2 size={15} /></Pressable>
-        <Pressable type="button" className="ink-tool-btn" onClick={() => onEdit(false)} aria-label={t("Done")} title={t("Done")}><Check size={15} /></Pressable>
+        <Pressable type="button" className="ink-tool-btn" onClick={onRemove} aria-label={t("Delete preset")} title={t("Delete preset")}><Trash2 size={16} /></Pressable>
+        <Pressable type="button" className="ink-tool-btn" onClick={() => onEdit(false)} aria-label={t("Done")} title={t("Done")}><Check size={16} /></Pressable>
       </li>
     );
   }
@@ -130,7 +130,7 @@ function PresetRow({ preset, current, editing, onEdit, onApply, onRename, onRemo
         <ToolIcon size={14} aria-hidden="true" />
         <span className={`ink-size-dot ink-size-dot--${preset.sizeId}`} aria-hidden="true" />
       </Pressable>
-      <Pressable type="button" className="ink-tool-btn" onClick={() => onEdit(true)} aria-label={t("Rename or delete preset")} title={t("Rename or delete preset")}><Ellipsis size={15} /></Pressable>
+      <Pressable type="button" className="ink-tool-btn" onClick={() => onEdit(true)} aria-label={t("Rename or delete preset")} title={t("Rename or delete preset")}><Ellipsis size={16} /></Pressable>
     </li>
   );
 }

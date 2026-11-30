@@ -5,7 +5,7 @@
 .rss-sheet-head { margin-bottom: 12px; }
 .rss-sheet-title { margin: 0; font-size: var(--ac-fs-prose); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-title); }
 .rss-sheet-sub { margin: 4px 0 0; color: var(--ac-muted); font-size: var(--ac-fs-small); overflow-wrap: anywhere; }
-.rss-sheet-section { padding: 12px 0; border-top: 1px solid var(--ac-line); }
+.rss-sheet-section { padding: 12px 0; border-top: var(--ac-border-thin) solid var(--ac-line); }
 .rss-sheet-section:first-of-type { border-top: 0; }
 .rss-sheet-label { display: block; margin: 0 0 6px; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .rss-sheet-hint { margin: 6px 0; color: var(--ac-muted); font-size: var(--ac-fs-ui); line-height: var(--ac-lh-ui); }
@@ -16,7 +16,7 @@
 .rss-sheet-danger .ui-btn { min-height: var(--ac-tap); }
 .rss-sheet-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--ac-fs-ui-touch); }
 .rss-sheet-check input { width: 18px; height: 18px; }
-.rss-sheet-select { width: 100%; min-height: var(--ac-tap); padding: 0 10px; font: inherit; font-size: var(--ac-fs-ui-touch); color: var(--ac-ink); background: var(--ac-bg); border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); }
+.rss-sheet-select { width: 100%; min-height: var(--ac-tap); padding: 0 10px; font: inherit; font-size: var(--ac-fs-ui-touch); color: var(--ac-ink); background: var(--ac-bg); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
 
 /* 「存到」 fields (RssDestinationFields): tag chips like the note's tag row,
    the parent note from the shared ParentPicker. */
@@ -27,7 +27,7 @@
 .rss-dest-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .rss-dest-chip {
   font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-muted); background: transparent; cursor: pointer;
-  border: 1px dashed var(--ac-line); border-radius: var(--ac-radius-full); padding: 6px 10px; min-height: var(--ac-control-md);
+  border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-full); padding: 6px 10px; min-height: var(--ac-control-md);
 }
 .rss-dest-chip:hover { color: var(--ac-ink); border-color: var(--ac-accent); }
 .rss-dest-parent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--ac-fs-ui-touch); }

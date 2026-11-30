@@ -109,7 +109,7 @@ export default function SpaceDeleteDialog({ space, onClose }: Props) {
             {choice === "purge" && (
               <>
                 <p className="purge-dialog-warning">
-                  <AlertTriangle size={14} aria-hidden="true" />
+                  <AlertTriangle size={16} aria-hidden="true" />
                   <span>{t("This cannot be undone from History.")}</span>
                 </p>
                 <p className="purge-dialog-note">{t("Copies can stay in backups for a while: the server's local git backup, the nightly database and file backups until they rotate out, and any external git/GitHub or GitHub Pages history.")}</p>

@@ -11,7 +11,7 @@
 }
 button.tasks-reminder--cta {
   padding: 4px 10px;
-  border: 1px solid transparent;
+  border: var(--ac-border-thin) solid transparent;
   border-radius: var(--ac-radius-md);
   background: var(--ac-overlay-hover);
   color: var(--ac-ink);
@@ -45,9 +45,9 @@ button.tasks-reminder--cta:focus-visible {
 .tasks-mode-header .tasks-reminder + .tasks-add { margin-left: 8px; }
 .tasks-mode-header .tasks-mode-title + .tasks-add { margin-left: auto; }
 
-.tasks-tabs { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--ac-line); overflow-x: auto; }
+.tasks-tabs { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: var(--ac-border-thin) solid var(--ac-line); overflow-x: auto; }
 .tasks-tab {
-  flex: 1 0 auto; min-height: var(--ac-tap); padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none;
+  flex: 1 0 auto; min-height: var(--ac-tap); padding: 0 14px; border: 0; border-bottom: var(--ac-border-thick) solid transparent; background: none;
   color: var(--ac-muted); font: inherit; cursor: pointer; white-space: nowrap;
 }
 .tasks-tab--on { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); border-bottom-color: var(--ac-accent); }
@@ -59,11 +59,11 @@ button.tasks-reminder--cta:focus-visible {
 
 
 /* 還沒排時間: a dashed frame, so it is not mistaken for a block on the timeline. */
-.tk-unscheduled { border: 1px dashed var(--ac-line); border-radius: var(--ac-radius-lg); padding: 2px 10px 6px; }
+.tk-unscheduled { border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-lg); padding: 2px 10px 6px; }
 .tk-unscheduled-head { display: flex; align-items: center; gap: 6px; min-height: 36px; margin: 0; font: inherit; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-regular); color: var(--ac-muted); }
 
 /* 可以排進今天的: a filled card without a frame (late and due-soon tasks), its rows carry their own buttons. */
-.tk-candidates { border: 1px solid transparent; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-hover); padding: 2px 10px 4px; }
+.tk-candidates { border: var(--ac-border-thin) solid transparent; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-hover); padding: 2px 10px 4px; }
 .tk-candidates-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .tk-candidates-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
 .tk-candidates-all { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-accent); cursor: pointer; }
@@ -113,7 +113,7 @@ button.tasks-reminder--cta:focus-visible {
 
 /* 接下來 as an agenda: the week row stays in view while the days scroll under it; a day with
    nothing is one grey line; 「之後」 has its date on the left. */
-.tk-agenda-week { position: sticky; top: 0; z-index: var(--z-local-2); padding-bottom: 4px; background: var(--ac-bg); border-bottom: 1px solid var(--ac-line); }
+.tk-agenda-week { position: sticky; top: 0; z-index: var(--z-local-2); padding-bottom: 4px; background: var(--ac-bg); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .tk-agenda-day { margin-top: 12px; scroll-margin-top: 84px; }
 .tk-agenda-title { margin-bottom: 2px; font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
 .tk-agenda-quiet { margin: 10px 0 0; padding: 4px 2px; font-size: var(--ac-fs-caption); color: var(--ac-muted); scroll-margin-top: 84px; }

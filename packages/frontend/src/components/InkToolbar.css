@@ -9,7 +9,7 @@
      while undo / redo stay beside it, always in view. */
   flex-wrap: nowrap;
   padding: 6px 8px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
 }
@@ -37,7 +37,7 @@
 }
 
 .ink-toolbar-group + .ink-toolbar-group {
-  border-left: 1px solid var(--ac-line);
+  border-left: var(--ac-border-thin) solid var(--ac-line);
   padding-left: 12px;
 }
 
@@ -73,7 +73,7 @@
   width: 20px;
   height: 20px;
   border-radius: var(--ac-radius-full);
-  border: 2px solid transparent;
+  border: var(--ac-border-medium) solid transparent;
   background: var(--ink-swatch-color);
   cursor: pointer;
   padding: 0;
@@ -171,7 +171,7 @@
   min-width: 0;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -184,7 +184,7 @@
   min-height: 32px;
   padding: 0 8px;
   border: none;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
   border-radius: 0 0 var(--ac-radius-sm) var(--ac-radius-sm);
   background: transparent;
   color: var(--ac-muted);
@@ -201,7 +201,7 @@
   gap: 4px;
   margin-top: 4px;
   padding-top: 6px;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 .ink-shape-fill-btn {
   display: inline-flex;
@@ -235,7 +235,7 @@
 }
 /* In the collapsed panel the quick colours wrap and 「更多」 unfolds under them. */
 .ink-compact-panel .ink-toolbar-group { flex-wrap: wrap; max-width: 100%; }
-.ink-color-inline { flex: 1 0 100%; padding-top: 8px; border-top: 1px solid var(--ac-line); }
+.ink-color-inline { flex: 1 0 100%; padding-top: 8px; border-top: var(--ac-border-thin) solid var(--ac-line); }
 .ink-color-inline .ink-color-panel { width: 100%; }
 .ink-color-section h3 {
   margin: 0 0 6px;
@@ -257,7 +257,7 @@
   min-width: 0;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -306,7 +306,7 @@
   width: 22px;
   height: 22px;
   margin: -11px 0 0 -11px;
-  border: 3px solid var(--ac-pure-white);
+  border: var(--ac-border-thick) solid var(--ac-pure-white);
   border-radius: var(--ac-radius-full);
   background: var(--ink-swatch-color);
   box-shadow: var(--ac-shadow-picker-thumb);
@@ -331,7 +331,7 @@ body[data-ink-eyedropper="on"] *:not(.ink-note-toolbar):not(.ink-note-toolbar *)
   max-width: calc(100vw - 24px);
   padding: 6px 8px 6px 6px;
   transform: translateX(-50%);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-elevated);
   color: var(--ac-ink);

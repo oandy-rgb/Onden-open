@@ -100,7 +100,7 @@ export default function HandToAiMenu({ popover, hand, text, at, label }: {
       <div className="hand-ai-target">
         <span className="hand-ai-line">{target ? targetLine(target) : t("Looking for an AI…")}</span>
         <Button variant="icon" size="sm" aria-label={t("Change who runs this")} title={t("Change who runs this")}
-          disabled={hand.roles.length === 0} onClick={() => setView("target")}><MoreHorizontal size={14} aria-hidden="true" /></Button>
+          disabled={hand.roles.length === 0} onClick={() => setView("target")}><MoreHorizontal size={16} aria-hidden="true" /></Button>
       </div>
       {actions.map((action) => (
         <MenuItem key={action.id} onSelect={() => go(action.id, t(action.label))}><Sparkles size={16} aria-hidden="true" />{t(action.label)}</MenuItem>

@@ -29,9 +29,9 @@ export default function BoardSelectionBar({ onOpen, onColor, onCenter, branch, f
   return (
     // nodrag / nopan: a press on the bar is not a drag of the card or a pan of the board.
     <div className="board-selection-bar nodrag nopan" role="toolbar" aria-label={t("Selected card")}>
-      <Button variant="ghost" size="sm" aria-label={t("Open card")} title={t("Open card")} onClick={onOpen}><ExternalLink size={15} /> <span className="board-selection-label">{t("Open card")}</span></Button>
+      <Button variant="ghost" size="sm" aria-label={t("Open card")} title={t("Open card")} onClick={onOpen}><ExternalLink size={16} /> <span className="board-selection-label">{t("Open card")}</span></Button>
       <Button variant="ghost" size="sm" ref={pop.anchor} aria-haspopup="dialog" aria-expanded={colorOpen} aria-label={t("Colour")} title={t("Colour")} onClick={() => setColorOpen((open) => !open)}>
-        <Palette size={15} /> <span className="board-selection-label">{t("Colour")}</span>
+        <Palette size={16} /> <span className="board-selection-label">{t("Colour")}</span>
       </Button>
       {colorOpen && (
         <Popover popover={pop} label={t("Colour")} className="board-selection-colors" role="group">
@@ -39,13 +39,13 @@ export default function BoardSelectionBar({ onOpen, onColor, onCenter, branch, f
         </Popover>
       )}
       <Button variant="ghost" size="sm" aria-label={foldLabel} title={foldLabel} onClick={fold.onToggle}>
-        {fold.folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />} <span className="board-selection-label">{foldLabel}</span>
+        {fold.folded ? <ChevronRight size={16} /> : <ChevronDown size={16} />} <span className="board-selection-label">{foldLabel}</span>
       </Button>
-      {onResetSize && <Button variant="ghost" size="sm" aria-label={t("Reset size")} title={t("Reset size")} onClick={onResetSize}><Maximize size={15} /> <span className="board-selection-label">{t("Reset size")}</span></Button>}
-      {onCenter && <Button variant="ghost" size="sm" aria-label={t("Centre here")} title={t("Centre here")} onClick={onCenter}><Crosshair size={15} /> <span className="board-selection-label">{t("Centre here")}</span></Button>}
+      {onResetSize && <Button variant="ghost" size="sm" aria-label={t("Reset size")} title={t("Reset size")} onClick={onResetSize}><Maximize size={16} /> <span className="board-selection-label">{t("Reset size")}</span></Button>}
+      {onCenter && <Button variant="ghost" size="sm" aria-label={t("Centre here")} title={t("Centre here")} onClick={onCenter}><Crosshair size={16} /> <span className="board-selection-label">{t("Centre here")}</span></Button>}
       {branch && (
         <Button variant="ghost" size="sm" aria-label={branchLabel} title={branchLabel} onClick={branch.onToggle}>
-          {branch.expanded ? <ChevronsDownUp size={15} /> : <ChevronsUpDown size={15} />} <span className="board-selection-label">{branchLabel}</span>
+          {branch.expanded ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />} <span className="board-selection-label">{branchLabel}</span>
         </Button>
       )}
       <Button variant="icon" size="sm" aria-label={t("Card actions")} aria-haspopup="menu"

@@ -56,7 +56,7 @@ export default function PublishedSnapshots({ online, onRefresh }: PublishedSnaps
           disabled={!online || review.loading || review.publishing}
           title={t("Publish the site as it is saved — you see what will go out first")}
         >
-          <Send size={13} />
+          <Send size={16} />
           {review.loading ? "…" : t("Publish…")}
         </Pressable>
       </div>

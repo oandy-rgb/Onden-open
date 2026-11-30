@@ -11,10 +11,10 @@ export default function AppearancePreview() {
   return (
     <PreviewBlock label={t("Preview")} className="appearance-preview">
       <div className="appearance-preview-app" aria-hidden="true">
-        <div className="appearance-preview-row"><Folder size={14} />{t("Projects")}</div>
-        <div className="appearance-preview-row appearance-preview-row--selected"><FileText size={14} />{t("A quiet morning")}</div>
-        <div className="appearance-preview-row"><FileText size={14} />{t("Reading list")}</div>
-        <Button variant="primary" size="sm" tabIndex={-1}><Plus size={14} />{t("New note")}</Button>
+        <div className="appearance-preview-row"><Folder size={16} />{t("Projects")}</div>
+        <div className="appearance-preview-row appearance-preview-row--selected"><FileText size={16} />{t("A quiet morning")}</div>
+        <div className="appearance-preview-row"><FileText size={16} />{t("Reading list")}</div>
+        <Button variant="primary" size="sm" tabIndex={-1}><Plus size={16} />{t("New note")}</Button>
       </div>
     </PreviewBlock>
   );

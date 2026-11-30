@@ -174,11 +174,11 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
         <Button className="create-sheet-place" disabled={busy} onClick={() => setPicking(true)}>
           <span className="create-sheet-place-label">{t("Put it in")}</span>
           <span className="create-sheet-place-name">
-            {space && (space.kind === "personal" ? <Lock size={13} aria-hidden="true" /> : <Users size={13} aria-hidden="true" />)}
+            {space && (space.kind === "personal" ? <Lock size={16} aria-hidden="true" /> : <Users size={16} aria-hidden="true" />)}
             {space && <>{spaceLabel(space)} › </>}
             <span className="create-sheet-place-title">{current?.title ?? t("Top level")}</span>
           </span>
-          <ChevronRight size={14} aria-hidden="true" />
+          <ChevronRight size={16} aria-hidden="true" />
         </Button>
       )}
       <div className="create-sheet-actions">

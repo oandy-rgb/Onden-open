@@ -78,7 +78,7 @@ export default function RssWeekCard({ today, destination, onOpenDraft }: Props) 
       <div className="rss-week-head">
         <h4 className="rss-week-title">{t("Read this week")}</h4>
         <Button variant="ghost" size="sm" className="rss-week-hide" title={t("Hide until next week")} aria-label={t("Hide until next week")}
-          onClick={() => { setPref(PREFS.rssWeekCardClosed, week); setClosed(true); }}><X size={14} aria-hidden="true" /></Button>
+          onClick={() => { setPref(PREFS.rssWeekCardClosed, week); setClosed(true); }}><X size={16} aria-hidden="true" /></Button>
       </div>
       <ul className="rss-week-list">
         {found.filter((_, i) => i < SHOWN).map((f) => (

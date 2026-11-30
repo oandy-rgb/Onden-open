@@ -55,6 +55,6 @@
 .paragraph-panel-quiet { align-self: flex-start; min-height: 44px; color: var(--ac-faint); }
 .paragraph-example-title { display: flex; align-items: center; gap: 8px; font-weight: var(--ac-fw-semibold); }
 .paragraph-example-text { margin: 0; font-size: var(--ac-fs-ui); }
-.paragraph-example-sample { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px dashed var(--ac-line); border-radius: var(--ac-radius-md); }
+.paragraph-example-sample { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-md); }
 .paragraph-example-sample-title { font-size: var(--ac-fs-ui); }
 .paragraph-example-actions { display: flex; justify-content: flex-end; gap: 8px; }

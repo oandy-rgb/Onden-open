@@ -21,4 +21,4 @@
 /* Rows, not buttons: no resting or hover wash (a phone keeps :hover after a tap), only the press. */
 .account-rows .account-actions button:hover { background: transparent; }
 .account-rows .account-actions button:active { background: var(--ac-overlay-press); }
-.account-rows .account-actions button:last-child { border-top: 1px solid var(--ac-line); border-radius: 0; margin-top: 8px; }
+.account-rows .account-actions button:last-child { border-top: var(--ac-border-thin) solid var(--ac-line); border-radius: 0; margin-top: 8px; }

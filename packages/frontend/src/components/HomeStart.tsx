@@ -66,11 +66,11 @@ export default function HomeStart({ homeNodeId, nodes, tasks, pinnedTags, onOpen
     <div className="home-start">
       <div className="home-start-row">
         {dailyOn && <Pressable className="home-start-today" onClick={onOpenToday}>
-          <CalendarDays size={14} /> {t("Open today's note")}
+          <CalendarDays size={16} /> {t("Open today's note")}
         </Pressable>}
         {dailyOn && streak > 0 && (
           <span className="home-start-streak" title={t("Consecutive days with a note")}>
-            <Flame size={13} /> {streak}
+            <Flame size={16} /> {streak}
             <span className="home-start-streak-unit">{tn("day", "days", streak)}</span>
           </span>
         )}
@@ -98,14 +98,14 @@ export default function HomeStart({ homeNodeId, nodes, tasks, pinnedTags, onOpen
             style={t.color ? ({ "--pin-color": t.color } as React.CSSProperties) : undefined}
             onClick={() => onOpenTagView(t.id)}
           >
-            <Hash size={11} />{t.name}
+            <Hash size={12} />{t.name}
           </Pressable>
         ))}
       </div>
 
       {recent.length > 0 && (
         <div className="home-start-section">
-          <span className="home-start-label"><Clock3 size={11} /> {t("Recent")}</span>
+          <span className="home-start-label"><Clock3 size={12} /> {t("Recent")}</span>
           <ul className="home-start-list">
             {recent.map((n) => (
               <li key={n.id}>
@@ -128,7 +128,7 @@ export default function HomeStart({ homeNodeId, nodes, tasks, pinnedTags, onOpen
 
       {looseEnds.length > 0 && (
         <div className="home-start-section">
-          <span className="home-start-label"><ListTodo size={11} /> {t("Loose ends")}</span>
+          <span className="home-start-label"><ListTodo size={12} /> {t("Loose ends")}</span>
           <ul className="home-start-list">
             {looseEnds.map((task) => (
               <li key={task.id}>

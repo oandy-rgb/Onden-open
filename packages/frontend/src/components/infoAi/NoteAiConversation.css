@@ -60,7 +60,7 @@
   .note-ai-input { min-height: var(--ac-tap); padding-right: 52px; }
   .note-ai-send { width: 44px; height: 44px; min-width: 44px; right: 0; bottom: 0; }
 }
-.note-ai-pick { position: absolute; left: 0; right: 0; bottom: 100%; z-index: var(--z-local-1); max-height: 220px; overflow-y: auto; margin: 0 0 4px; padding: 4px; list-style: none; background: var(--ac-bg); border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); }
+.note-ai-pick { position: absolute; left: 0; right: 0; bottom: 100%; z-index: var(--z-local-1); max-height: 220px; overflow-y: auto; margin: 0 0 4px; padding: 4px; list-style: none; background: var(--ac-bg); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
 .note-ai-pick-row { display: flex; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; font-size: var(--ac-fs-small); }
 .note-ai-pick-row:hover { background: var(--ac-hover); }
 .note-ai-pick-kind { flex: none; color: var(--ac-muted); font-size: var(--ac-fs-caption); }

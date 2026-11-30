@@ -35,10 +35,10 @@ export function ReviewActions({ paragraph, online, busy, onOpen, onEdit, onTomor
   const t = useT();
   return (
     <div className="review-actions">
-      <Button type="button" variant="ghost" onClick={onOpen}><ExternalLink size={14} aria-hidden="true" /> {t(paragraph ? "Open this paragraph" : "Open the note")}</Button>
-      <Button type="button" variant="ghost" disabled={!online} onClick={onEdit}><Pencil size={14} aria-hidden="true" /> {t(paragraph ? "Edit this paragraph" : "Edit this note")}</Button>
-      <Button type="button" variant="ghost" disabled={busy || !online} onClick={onTomorrow}><CalendarClock size={14} aria-hidden="true" /> {t("Tomorrow")}</Button>
-      <Button type="button" variant="ghost" disabled={busy || !online} onClick={onStop}><EyeOff size={14} aria-hidden="true" /> {t("Stop reviewing this")}</Button>
+      <Button type="button" variant="ghost" onClick={onOpen}><ExternalLink size={16} aria-hidden="true" /> {t(paragraph ? "Open this paragraph" : "Open the note")}</Button>
+      <Button type="button" variant="ghost" disabled={!online} onClick={onEdit}><Pencil size={16} aria-hidden="true" /> {t(paragraph ? "Edit this paragraph" : "Edit this note")}</Button>
+      <Button type="button" variant="ghost" disabled={busy || !online} onClick={onTomorrow}><CalendarClock size={16} aria-hidden="true" /> {t("Tomorrow")}</Button>
+      <Button type="button" variant="ghost" disabled={busy || !online} onClick={onStop}><EyeOff size={16} aria-hidden="true" /> {t("Stop reviewing this")}</Button>
     </div>
   );
 }

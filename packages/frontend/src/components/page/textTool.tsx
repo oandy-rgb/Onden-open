@@ -6,6 +6,6 @@ import type { InkToolEntry } from "../InkToolbar";
 export const TEXT_TOOL: InkToolEntry<"text"> = {
   id: "text",
   label: "Text",
-  icon: <Type size={15} />,
+  icon: <Type size={16} />,
   hint: "Tap the page to add a text box",
 };

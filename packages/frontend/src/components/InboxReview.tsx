@@ -125,7 +125,7 @@ function Evidence({ e, onOpenNode }: { e: InboxEvent; onOpenNode?: (id: string) 
     return (
       <div className="inbox-ev">
         <Pressable className="inbox-ev-summary" onClick={() => setOpen((o) => !o)} title={t("Show what changed")}>
-          <ChevronDown size={11} className={open ? "inbox-ev-chev open" : "inbox-ev-chev"} />
+          <ChevronDown size={12} className={open ? "inbox-ev-chev open" : "inbox-ev-chev"} />
           <span className={changed ? "" : "inbox-ev-muted"}>{changed ? t("Text changed") : t("no body change")}</span>
           {!p.can_apply_cleanly && <span className="inbox-ev-warn" title={t("The text changed again after this, so sending it back may not apply cleanly")}>{t("diverged")}</span>}
         </Pressable>
@@ -173,7 +173,7 @@ function CascadeNotice({ eventId }: { eventId: string }) {
     <div className="inbox-ev inbox-cascade">
       {bigUndo && <p className="inbox-ev-warn inbox-cascade-wait">{t("This undoes a lot of changes and may take a few seconds. Other edits will save a little later.")}</p>}
       <Pressable className="inbox-ev-summary" onClick={() => setOpen((o) => !o)} title={t("Rejecting also restores these triggered changes")}>
-        <ChevronDown size={11} className={open ? "inbox-ev-chev open" : "inbox-ev-chev"} />
+        <ChevronDown size={12} className={open ? "inbox-ev-chev open" : "inbox-ev-chev"} />
         <span className="inbox-ev-warn">{t("reject also restores {n} triggered change(s)", { n: preview.count })}{preview.truncated ? "+" : ""}</span>
       </Pressable>
       {open && (
@@ -230,12 +230,12 @@ function GroupCard({ group, events, busyId, online, canReview, onGroupDecide }: 
         <span className="inbox-review-desc"><span className="inbox-review-verb">{headline}</span></span>
       </div>
       <div className="inbox-review-meta">
-        <span className="inbox-review-actor"><Bot size={10} /> {who}</span>
+        <span className="inbox-review-actor"><Bot size={12} /> {who}</span>
         <time className="inbox-review-time">{relTime(group.latest_created_at)}</time>
       </div>
       {group.sample_titles.length > 0 && (
         <Pressable className="inbox-group-toggle" onClick={() => setOpen((o) => !o)}>
-          <ChevronDown size={11} className={open ? "inbox-ev-chev open" : "inbox-ev-chev"} />
+          <ChevronDown size={12} className={open ? "inbox-ev-chev open" : "inbox-ev-chev"} />
           {group.sample_titles.slice(0, 2).join(" · ")}{group.count > 3 ? " · …" : ""}
         </Pressable>
       )}
@@ -259,7 +259,7 @@ function GroupCard({ group, events, busyId, online, canReview, onGroupDecide }: 
           onClick={() => onGroupDecide(group.root_event_id, "approve")}
           title={t("Keep everything in this batch")}
         >
-          <Check size={13} /> {t("Approve all")}
+          <Check size={16} /> {t("Approve all")}
         </Pressable>
         <Pressable
           className="inbox-review-reject"
@@ -267,7 +267,7 @@ function GroupCard({ group, events, busyId, online, canReview, onGroupDecide }: 
           onClick={() => onGroupDecide(group.root_event_id, "reject")}
           title={t("Undo the whole batch")}
         >
-          <Ban size={13} /> {t("Dismiss all")}
+          <Ban size={16} /> {t("Dismiss all")}
         </Pressable>
       </div>}
     </li>
@@ -313,7 +313,7 @@ function FilterBar({ facets, filters, onChange }: {
       )}
       {hasFilters && (
         <Pressable className="inbox-filter-clear" onClick={() => onChange({ actorId: null, eventType: null })} title={t("Clear filters")}>
-          <X size={11} /> {t("clear")}
+          <X size={12} /> {t("clear")}
         </Pressable>
       )}
     </div>
@@ -358,7 +358,7 @@ export default function InboxReview({
       {approvals.length > 0 && (
         <>
           <header className="inbox-review-head inbox-review-head-held">
-            <Globe size={13} />
+            <Globe size={16} />
             <span className="inbox-review-title">{t("Waiting for your approval")}</span>
             <span className="inbox-review-count">{approvals.length}</span>
           </header>
@@ -368,11 +368,11 @@ export default function InboxReview({
               return (
                 <li key={`held-${a.id}`} className="inbox-review-item inbox-review-item-held">
                   <div className="inbox-review-top">
-                    <span className="inbox-review-icon"><Globe size={13} /></span>
+                    <span className="inbox-review-icon"><Globe size={16} /></span>
                     <span className="inbox-review-desc"><span className="inbox-review-verb">{d.what}</span></span>
                   </div>
                   <div className="inbox-review-meta">
-                    <span className="inbox-review-actor"><Bot size={10} /> {t("requested by AI")}</span>
+                    <span className="inbox-review-actor"><Bot size={12} /> {t("requested by AI")}</span>
                     <time className="inbox-review-time">{relTime(a.created_at)}</time>
                   </div>
                   <span className="inbox-ev-muted">{t("Hasn’t run yet —")} {d.detail}.</span>
@@ -383,7 +383,7 @@ export default function InboxReview({
                       onClick={() => onDecideHeld?.(a.id, "approve")}
                       title={t("Run it now")}
                     >
-                      <Check size={13} /> {t("Approve & run")}
+                      <Check size={16} /> {t("Approve & run")}
                     </Pressable>
                     <Pressable
                       className="inbox-review-reject"
@@ -391,7 +391,7 @@ export default function InboxReview({
                       onClick={() => onDecideHeld?.(a.id, "reject")}
                       title={t("It never runs")}
                     >
-                      <Ban size={13} /> {t("Reject")}
+                      <Ban size={16} /> {t("Reject")}
                     </Pressable>
                   </div>}
                 </li>
@@ -403,7 +403,7 @@ export default function InboxReview({
       {events.length === 0 && !hasFilterState ? null : (
       <>
       <header className="inbox-review-head">
-        <Bot size={13} />
+        <Bot size={16} />
         <span className="inbox-review-title">{t("Agent changes awaiting review")}</span>
         <span className="inbox-review-count">{events.length}</span>
       </header>
@@ -476,7 +476,7 @@ export default function InboxReview({
                 </span>
               </div>
               <div className="inbox-review-meta">
-                <span className="inbox-review-actor"><Bot size={10} /> {aiLabel()}</span>
+                <span className="inbox-review-actor"><Bot size={12} /> {aiLabel()}</span>
                 <time className="inbox-review-time">{relTime(e.created_at)}</time>
               </div>
               <Evidence e={e} onOpenNode={onOpenNode} />
@@ -488,7 +488,7 @@ export default function InboxReview({
                   onClick={() => onApprove(e.id)}
                   title={t("Keep this change")}
                 >
-                  <Check size={13} /> {t("Approve")}
+                  <Check size={16} /> {t("Approve")}
                 </Pressable>
                 <Pressable
                   className="inbox-review-reject"
@@ -496,7 +496,7 @@ export default function InboxReview({
                   onClick={() => { setRejectingId(e.id); onReject(e.id); }}
                   title={e.restorable ? t("Undo this change") : t("Can't be auto-undone (external side effect) — approve to acknowledge")}
                 >
-                  <Undo2 size={13} /> {busyId === e.id && rejectingId === e.id ? t("Undoing…") : t("Reject")}
+                  <Undo2 size={16} /> {busyId === e.id && rejectingId === e.id ? t("Undoing…") : t("Reject")}
                 </Pressable>
               </div>}
             </li>

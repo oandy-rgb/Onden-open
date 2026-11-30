@@ -58,7 +58,7 @@ export default function ModuleLibrary({ online, onChanged, onOpenPage }: Props) 
             </span>
           </Pressable>
           <FeatureSwitch id={id} name={name} state={state} />
-          <ChevronRight size={18} aria-hidden="true" className={`module-row-chevron${canOpen ? "" : " is-none"}`} />
+          <ChevronRight size={20} aria-hidden="true" className={`module-row-chevron${canOpen ? "" : " is-none"}`} />
         </div>
         <TurnOffConfirm id={id} name={name} state={state} />
       </li>

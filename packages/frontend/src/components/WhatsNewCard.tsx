@@ -23,7 +23,7 @@ export default function WhatsNewCard({ unseen, onSeen, compact = false }: { unse
   return <section className="device-notice-card" aria-label={t("What's new")}>
     <header className="device-notice-card-head">
       <h2>{t("What's new")}</h2>
-      <Button variant="icon" size="sm" aria-label={t("Dismiss")} onClick={onSeen}><X size={14} /></Button>
+      <Button variant="icon" size="sm" aria-label={t("Dismiss")} onClick={onSeen}><X size={16} /></Button>
     </header>
     <ul>
       {shown.map((change) => <li key={change.id}>{changeText(change, locale)}</li>)}

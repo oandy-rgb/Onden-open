@@ -19,7 +19,7 @@
 .ph-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   box-sizing: border-box; min-height: var(--ac-tap); min-width: 44px; padding: 0 14px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit; font: inherit; font-size: var(--ac-fs-caption);
   cursor: pointer;
 }
@@ -36,7 +36,7 @@
 .ph-empty { padding: 8px 0; }
 
 .ph-blocks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.ph-block { padding: 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); }
+.ph-block { padding: 10px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); }
 .ph-block__text { display: grid; gap: 2px; margin-bottom: 8px; min-width: 0; }
 .ph-block__title { font-weight: var(--ac-fw-semibold); overflow-wrap: anywhere; }
 .ph-block__detail { font-size: var(--ac-fs-caption); color: var(--ac-muted); overflow-wrap: anywhere; }
@@ -45,22 +45,22 @@
 .ph-label { display: block; margin: 12px 0 4px; font-size: var(--ac-fs-caption); color: var(--ac-muted); font-weight: var(--ac-fw-semibold); }
 .ph-input {
   box-sizing: border-box; width: 100%; min-height: var(--ac-tap); padding: 6px 10px; font: inherit;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit;
 }
 
-.ph-pick-list { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; max-height: 45dvh; overflow: auto; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); }
+.ph-pick-list { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; max-height: 45dvh; overflow: auto; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
 .ph-pick { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
 .ph-pick:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 .ph-pick__note { color: var(--ac-muted); font-size: var(--ac-fs-caption); flex: none; }
 /* A ui/Sheet on the screen edge at every width (the studio is the phone's). */
-.shell-dialog.ph-sheet { width: 100%; border-width: 1px 0 0; }
+.shell-dialog.ph-sheet { width: 100%; border-width: var(--ac-border-thin) 0 0; }
 .shell-dialog-layer:has(> .ph-sheet) { padding: 0; }
 .ph-sheet__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ph-sheet__title { margin: 0; font-size: var(--ac-fs-ui-touch); }
 .ph-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 
 /* The page itself: a phone-width frame, the site's own styles inside. */
-.ph-preview { overflow: hidden; max-width: 100%; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); }
+.ph-preview { overflow: hidden; max-width: 100%; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); }
 .ph-preview[data-empty] { padding: 8px 12px; border-style: dashed; }
 .ph-preview .hs-paper { padding: 16px; }

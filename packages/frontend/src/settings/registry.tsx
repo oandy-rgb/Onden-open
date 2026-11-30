@@ -47,39 +47,39 @@ import { APPEARANCE_SETTINGS } from "./appearance";
 // sit on that feature's page, opened from the 功能 tab.
 export const TABS: TabSpec[] = [
   // Who is signed in, whether saving works, which server (and signing out).
-  { id: "account",    label: "Account",    icon: <UserRound size={14} />, listSection: "profile" },
+  { id: "account",    label: "Account",    icon: <UserRound size={16} />, listSection: "profile" },
   // The app itself: theme, colours, interface size, motion.
-  { id: "appearance", label: "Appearance", icon: <Palette size={14} />, listSection: "look", deviceOnly: true },
+  { id: "appearance", label: "Appearance", icon: <Palette size={16} />, listSection: "look", deviceOnly: true },
   // How note text looks (font, text size, width) and the editor's toolbar. A note's
   // 「文字樣式」 changes the same preferences.
-  { id: "notes",      label: "Notes",      icon: <NotebookPen size={14} />, listSection: "look", deviceOnly: true },
+  { id: "notes",      label: "Notes",      icon: <NotebookPen size={16} />, listSection: "look", deviceOnly: true },
   // How things are put in: where a quick capture goes, and the pen. Both are always on, so they
   // are not in the feature list (功能).
-  { id: "capture",    label: "Quick capture", icon: <Zap size={14} />, listSection: "look" },
-  { id: "handwriting", label: "Handwriting", icon: <PenLine size={14} />, listSection: "look" },
+  { id: "capture",    label: "Quick capture", icon: <Zap size={16} />, listSection: "look" },
+  { id: "handwriting", label: "Handwriting", icon: <PenLine size={16} />, listSection: "look" },
   // What sits directly in the navigation bar (「釘到導覽列」, lib/navLayout), kept with the
   // account, and what the app opens on (this device's).
-  { id: "navigation", label: "Navigation bar", icon: <PanelBottom size={14} />, listSection: "look" },
+  { id: "navigation", label: "Navigation bar", icon: <PanelBottom size={16} />, listSection: "look" },
   // Reminders sent to this device; the home for every notification kind to come.
-  { id: "notifications", label: "Notifications", icon: <Bell size={14} />, listSection: "look", deviceOnly: true },
-  { id: "shortcuts",  label: "Keyboard shortcuts", icon: <Keyboard size={14} />, listSection: "look", desktopOnly: true },
+  { id: "notifications", label: "Notifications", icon: <Bell size={16} />, listSection: "look", deviceOnly: true },
+  { id: "shortcuts",  label: "Keyboard shortcuts", icon: <Keyboard size={16} />, listSection: "look", desktopOnly: true },
   // Who can see which notes (docs/architecture/spaces.md).
-  { id: "spaces",     label: "Spaces and members", icon: <Users size={14} />, listSection: "workspace" },
+  { id: "spaces",     label: "Spaces and members", icon: <Users size={16} />, listSection: "workspace" },
   // The owner's AI: connections (API keys, connection codes) and the AIs that use them. Visible even while the
   // AI feature is off: it is where it is turned on.
-  { id: "ai",         label: "AI",         icon: <Bot size={14} />, listSection: "workspace", ownerOnly: true },
+  { id: "ai",         label: "AI",         icon: <Bot size={16} />, listSection: "workspace", ownerOnly: true },
   // The feature list: what this workspace has on, and each feature's own page
   // (docs/architecture/module-library.md).
-  { id: "modules",    label: "Features",   icon: <Blocks size={14} />, listSection: "workspace" },
-  { id: "language",   label: "Language",   icon: <Languages size={14} />, listSection: "locale", deviceOnly: true },
+  { id: "modules",    label: "Features",   icon: <Blocks size={16} />, listSection: "workspace" },
+  { id: "language",   label: "Language",   icon: <Languages size={16} />, listSection: "locale", deviceOnly: true },
   // The zone the workspace's days are cut in and the hour a day starts at: shared by
   // everyone in the workspace, changed by its owner.
-  { id: "time",       label: "Date and time", icon: <Clock size={14} />, listSection: "locale" },
+  { id: "time",       label: "Date and time", icon: <Clock size={16} />, listSection: "locale" },
   // Export, import and backup: the standing home for getting data in and out
   // (Standard Notes "Backups" / Capacities "Full Export" pattern).
-  { id: "data",       label: "Data and backup", icon: <Shield size={14} />, listSection: "data" },
+  { id: "data",       label: "Data and backup", icon: <Shield size={16} />, listSection: "data" },
   // Update history, the owner's failed background jobs, the version.
-  { id: "about",      label: "About Onden", icon: <Info size={14} />, listSection: "data" },
+  { id: "about",      label: "About Onden", icon: <Info size={16} />, listSection: "data" },
 ];
 
 /** The list's blocks in order. They have no names on screen. */

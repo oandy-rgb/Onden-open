@@ -18,7 +18,7 @@ export default function NoteAiButton({ node }: { node: ContentNode; readOnly?: b
   return (
     <Pressable type="button" className="note-actions-more-btn note-actions-ai-btn tap-target" aria-pressed={open}
       aria-label={t("Ask AI about this note")} title={t("Ask AI about this note")} onClick={() => toggleNoteAi(node.id)}>
-      <Sparkles size={18} aria-hidden="true" />
+      <Sparkles size={20} aria-hidden="true" />
     </Pressable>
   );
 }

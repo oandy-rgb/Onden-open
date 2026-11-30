@@ -45,7 +45,7 @@ function RemoveButton({ person, online, actions }: { person: RosterPerson; onlin
   return (
     <Button variant="ghost" size="sm" className="member-remove" disabled={!online}
       aria-label={t("Remove {name}", { name: person.name })} onClick={() => void actions.remove(person)}>
-      <Trash2 size={13} aria-hidden="true" /> {t("Move out of the workspace…")}
+      <Trash2 size={16} aria-hidden="true" /> {t("Move out of the workspace…")}
     </Button>
   );
 }

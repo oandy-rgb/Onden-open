@@ -105,7 +105,7 @@ export default function FieldChips({ tag, draft, fieldModel, tree, canManage }: 
         })}
         {canManage && (
           <Pressable type="button" className="tag-field-add" onClick={(event) => open(null, event.currentTarget)}>
-            <Plus size={13} aria-hidden="true" />{t("Add field")}
+            <Plus size={16} aria-hidden="true" />{t("Add field")}
           </Pressable>
         )}
       </div>
@@ -116,7 +116,7 @@ export default function FieldChips({ tag, draft, fieldModel, tree, canManage }: 
             {promotable.map(({ key, notes, sample }) => (
               <Pressable key={key} type="button" className="tag-field-add" title={tn("1 note", "{n} notes", notes)}
                 aria-label={t("Make “{key}” a field of #{name}", { key, name: tag.name })} onClick={() => promoteProperty(key, sample)}>
-                <Plus size={13} aria-hidden="true" />{key}
+                <Plus size={16} aria-hidden="true" />{key}
               </Pressable>
             ))}
           </div>

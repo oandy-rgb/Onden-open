@@ -27,14 +27,14 @@
 .sv-canvas a { color: var(--s-link); }
 .sv-canvas img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--s-radius); }
 .sv-canvas pre, .sv-canvas code { font-family: var(--ac-font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace); }
-.sv-canvas pre { font-size: var(--sv-size-pre); padding: var(--s-space-3); background: var(--s-surface); border: 1px solid var(--s-border); border-radius: var(--s-radius); overflow: hidden; }
+.sv-canvas pre { font-size: var(--sv-size-pre); padding: var(--s-space-3); background: var(--s-surface); border: var(--ac-border-thin) solid var(--s-border); border-radius: var(--s-radius); overflow: hidden; }
 .sv-canvas blockquote { margin-left: 0; padding-left: var(--s-space-3); border-left: 6px solid var(--s-accent); color: var(--s-muted); }
 /* A table: the whole width of the content area, snug cells, a header that reads as one. Its size is the page's (the ladder
    in SlideView shrinks the whole table, text and padding together, since the padding is in em). A short cell never wraps
    (sv-nowrap, set by SlideView); a column that cannot fit then makes the page step down instead of breaking a word apart. */
 .sv-canvas table { border-collapse: collapse; width: 100%; line-height: var(--ac-lh-title); }
-.sv-canvas th, .sv-canvas td { padding: var(--sv-cell-pad, 0.25em) 0.7em; border: 1px solid var(--s-border); text-align: left; }
-.sv-canvas th { background: var(--s-surface); font-weight: var(--s-weight-h); border-bottom: 2px solid var(--s-accent); }
+.sv-canvas th, .sv-canvas td { padding: var(--sv-cell-pad, 0.25em) 0.7em; border: var(--ac-border-thin) solid var(--s-border); text-align: left; }
+.sv-canvas th { background: var(--s-surface); font-weight: var(--s-weight-h); border-bottom: var(--ac-border-medium) solid var(--s-accent); }
 /* The cell padding steps down with the font, so a long table gives its rows back to its words. */
 .sv-canvas.sv-shrunk { --sv-cell-pad: 0.18em; }
 .sv-canvas.sv-shrunk-2 { --sv-cell-pad: 0.12em; }
@@ -115,11 +115,11 @@
 /* One row as tall as the area, boxes that count their border in it: a row sized by its content (the default) can be one pixel taller than the area,
    which the 1px measuring tolerance lets pass and the clipped area cuts through the column's bottom border. */
 .sv-cols { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-space-5); }
-.sv-col { box-sizing: border-box; min-height: 0; padding: var(--s-space-4); border: 1px solid var(--s-border); border-radius: var(--s-radius); }
+.sv-col { box-sizing: border-box; min-height: 0; padding: var(--s-space-4); border: var(--ac-border-thin) solid var(--s-border); border-radius: var(--s-radius); }
 .sv-col > :last-child { margin-bottom: 0; }
 
 .sv-cards, .sv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: var(--s-space-4); align-content: start; }
-.sv-card { font-size: 1.25em; padding: var(--s-space-3); border-radius: var(--s-radius); background: var(--s-surface); border: 1px solid var(--s-border); }
+.sv-card { font-size: 1.25em; padding: var(--s-space-3); border-radius: var(--s-radius); background: var(--s-surface); border: var(--ac-border-thin) solid var(--s-border); }
 .sv-card p { margin: 0; }
 .sv-card-n { font-size: 0.8em; display: inline-grid; place-items: center; width: 2em; height: 2em; margin-bottom: var(--s-space-2); border-radius: var(--ac-radius-full); background: var(--s-button); color: var(--s-button-text); font-weight: var(--s-weight-h); }
 .sv-stat { padding: var(--s-space-4); text-align: center; }

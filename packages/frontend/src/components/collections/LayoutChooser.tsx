@@ -121,7 +121,7 @@ export default function LayoutChooser({ choices, fields, ownerKind, busy, submit
   return (
     <form className="cv-add-view-form" onSubmit={(event) => { event.preventDefault(); onChoose(choice, field); }}>
       <Pressable type="button" className="cv-add-view-back" onClick={() => (onBack ? onBack() : setChoice(null))} aria-label={t("Back")}>
-        <ArrowLeft size={14} aria-hidden="true" /><choice.Icon size={15} aria-hidden="true" />{t(choice.title)}
+        <ArrowLeft size={16} aria-hidden="true" /><choice.Icon size={16} aria-hidden="true" />{t(choice.title)}
       </Pressable>
       {hint && <p className="cv-add-view-note" role="note">{t(hint)}</p>}
       {choiceOptions.length === 0 && !param.optional ? (

@@ -95,7 +95,7 @@ export default function WelcomeBanner({ onCreateNote, onOpenToday, onInstallStar
 
   return (
     <div className="welcome-banner" role="note">
-      <div className="welcome-banner-icon"><Sparkles size={18} /></div>
+      <div className="welcome-banner-icon"><Sparkles size={20} /></div>
       <div className="welcome-banner-body">
         <h2 className="welcome-banner-title">{t("Welcome to Onden")}</h2>
         {!languageOnly && <p className="welcome-banner-text">
@@ -104,10 +104,10 @@ export default function WelcomeBanner({ onCreateNote, onOpenToday, onInstallStar
         <LanguageChoice />
         {!languageOnly && <div className="welcome-banner-actions">
           <Pressable className="welcome-banner-action" onClick={onCreateNote}>
-            <PenLine size={14} /> {t("Write your first note")}
+            <PenLine size={16} /> {t("Write your first note")}
           </Pressable>
           <Pressable className="welcome-banner-action welcome-banner-action--ghost" onClick={onOpenToday}>
-            <CalendarDays size={14} /> {t("Open today's note")}
+            <CalendarDays size={16} /> {t("Open today's note")}
           </Pressable>
           {FIRST_RUN_PACK && (
             <Pressable
@@ -119,10 +119,10 @@ export default function WelcomeBanner({ onCreateNote, onOpenToday, onInstallStar
                 : t("Adds one example tag so you can see Onden in use. Remove it any time.")}
             >
               {installed
-                ? <><Check size={14} /> {t("Added a starter tag")}</>
+                ? <><Check size={16} /> {t("Added a starter tag")}</>
                 : installing
-                  ? <><Loader2 size={14} className="welcome-banner-spin" /> {t("Adding…")}</>
-                  : <><Boxes size={14} /> {t("Add a starter tag to see it in use")}</>}
+                  ? <><Loader2 size={16} className="welcome-banner-spin" /> {t("Adding…")}</>
+                  : <><Boxes size={16} /> {t("Add a starter tag to see it in use")}</>}
             </Pressable>
           )}
           <Pressable
@@ -134,10 +134,10 @@ export default function WelcomeBanner({ onCreateNote, onOpenToday, onInstallStar
               : t("Turns a few interlinked intro notes into a real published website — the fastest way to see what Onden does. Edit or delete them any time.")}
           >
             {siteUrl
-              ? <><Check size={14} /> {t("Your site is live")}</>
+              ? <><Check size={16} /> {t("Your site is live")}</>
               : building
-                ? <><Loader2 size={14} className="welcome-banner-spin" /> {t("Building your site…")}</>
-                : <><BookOpen size={14} /> {t("Build your first website")}</>}
+                ? <><Loader2 size={16} className="welcome-banner-spin" /> {t("Building your site…")}</>
+                : <><BookOpen size={16} /> {t("Build your first website")}</>}
           </Pressable>
         </div>}
         {siteUrl && (
@@ -155,7 +155,7 @@ export default function WelcomeBanner({ onCreateNote, onOpenToday, onInstallStar
         )}
       </div>
       <Pressable className="welcome-banner-dismiss" title={t("Dismiss")} aria-label={t("Dismiss")} onClick={onDismiss}>
-        <X size={15} />
+        <X size={16} />
       </Pressable>
     </div>
   );

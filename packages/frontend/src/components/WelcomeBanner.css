@@ -5,8 +5,8 @@
   margin: 12px 16px 0;
   padding: 14px 16px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
-  border-left: 3px solid var(--ac-accent);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-left: var(--ac-border-thick) solid var(--ac-accent);
   border-radius: var(--ac-radius-lg);
   box-shadow: var(--ac-shadow-sm);
 }
@@ -37,7 +37,7 @@
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-accent-ink);
   background: var(--ac-accent);
-  border: 1px solid var(--ac-accent);
+  border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
   padding: 6px 12px;
   cursor: pointer;

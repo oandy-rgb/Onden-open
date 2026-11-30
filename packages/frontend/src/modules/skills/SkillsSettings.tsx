@@ -82,16 +82,16 @@ export default function SkillsSettings({ ctx }: { ctx: SettingContext }) {
       <div className="skills-page-actions">
         <Button variant="secondary" size="sm" disabled={!online}
           onClick={() => openModuleDialog((close) => <NewSkillDialog onClose={() => { close(); invalidateQueries("/api/skills"); void refresh(); }} onOpenNode={(id) => open?.(id)} />)}>
-          <Plus size={14} aria-hidden="true" /> {t("New skill")}
+          <Plus size={16} aria-hidden="true" /> {t("New skill")}
         </Button>
         <Button variant="secondary" size="sm" disabled={!online}
           onClick={() => openModuleDialog((close) => <ImportSkillDialog onClose={() => { close(); invalidateQueries("/api/skills"); void refresh(); }} onOpenNode={(id) => open?.(id)} />)}>
-          <FileUp size={14} aria-hidden="true" /> {t("Import SKILL.md")}
+          <FileUp size={16} aria-hidden="true" /> {t("Import SKILL.md")}
         </Button>
       </div>
       {builtin.length > 0 && (
         <>
-          <h5 className="skills-page-heading"><Sparkles size={14} aria-hidden="true" /> {t("Built in")}</h5>
+          <h5 className="skills-page-heading"><Sparkles size={16} aria-hidden="true" /> {t("Built in")}</h5>
           <ul className="skills-list">{builtin.map(row)}</ul>
         </>
       )}

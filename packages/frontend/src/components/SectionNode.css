@@ -7,7 +7,7 @@
       color-mix(in srgb, var(--section-color) 7%, transparent),
       color-mix(in srgb, var(--section-color) 3%, transparent)
     );
-  border: 1.5px dashed color-mix(in srgb, var(--section-color) 48%, transparent);
+  border: var(--ac-border-thin) dashed color-mix(in srgb, var(--section-color) 48%, transparent);
   border-radius: var(--ac-radius-lg);
   box-sizing: border-box;
   position: relative;
@@ -27,8 +27,8 @@
   padding: 0 8px;
   box-sizing: border-box;
   transform-origin: top left;
-  border: 1px solid color-mix(in srgb, var(--section-color) 50%, var(--ac-line));
-  border-left: 3px solid var(--section-color);
+  border: var(--ac-border-thin) solid color-mix(in srgb, var(--section-color) 50%, var(--ac-line));
+  border-left: var(--ac-border-thick) solid var(--section-color);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);

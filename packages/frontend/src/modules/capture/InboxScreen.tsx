@@ -77,7 +77,7 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
       <DecideSection onOpenNode={onOpenNode} />
 
       {waiting.length === 0 ? (
-        <EmptyState icon={<Inbox size={28} strokeWidth={1.5} aria-hidden="true" />} title={t("Nothing waiting. What you jot down without a place lands here.")}
+        <EmptyState icon={<Inbox size={24} strokeWidth={1.5} aria-hidden="true" />} title={t("Nothing waiting. What you jot down without a place lands here.")}
           ctaLabel={t("Quick capture")} onCta={openQuickCapture} />
       ) : (
         <ul className="capture-inbox-list">
@@ -93,15 +93,15 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
                 </Pressable>
                 <div className="capture-inbox-actions">
                   <Button size="sm" disabled={rowBusy} onClick={() => setMoving(node)} aria-label={t("Move “{title}” to…", { title })}>
-                    <FolderInput size={14} aria-hidden="true" /> {t("Move to…")}
+                    <FolderInput size={16} aria-hidden="true" /> {t("Move to…")}
                   </Button>
                   {tasksOn && (
                     <Button size="sm" disabled={rowBusy} onClick={() => void run(node, () => makeTask(node))} aria-label={t("Make “{title}” a task", { title })}>
-                      <ListChecks size={14} aria-hidden="true" /> {t("Make a task")}
+                      <ListChecks size={16} aria-hidden="true" /> {t("Make a task")}
                     </Button>
                   )}
                   <Button size="sm" disabled={rowBusy} onClick={() => void run(node, () => nodeActions.delete(node.id))} aria-label={t("Delete “{title}”", { title })}>
-                    <Trash2 size={14} aria-hidden="true" /> {t("Delete")}
+                    <Trash2 size={16} aria-hidden="true" /> {t("Delete")}
                   </Button>
                 </div>
                 {/* Tags are added here, with the note's own tag row (＋ Tag). The inbox's

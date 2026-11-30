@@ -134,10 +134,10 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
         )}
         <span className="split-pane-spacer" />
         <Button variant="icon" size="sm" aria-label={t("Swap sides")} title={t("Swap sides")} onClick={onSwap}>
-          <ArrowLeftRight size={15} aria-hidden="true" />
+          <ArrowLeftRight size={16} aria-hidden="true" />
         </Button>
         <Button variant="icon" size="sm" aria-label={t("Close the right side")} title={t("Close the right side")} onClick={onClose}>
-          <X size={15} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </Button>
       </header>
       <div className="split-pane-body">{body}</div>

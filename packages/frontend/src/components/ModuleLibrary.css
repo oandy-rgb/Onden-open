@@ -18,7 +18,7 @@
 }
 .module-group-list + * { margin-top: 12px; }
 .module-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.module-row + .module-row { border-top: 1px solid var(--ac-line); }
+.module-row + .module-row { border-top: var(--ac-border-thin) solid var(--ac-line); }
 .module-row-head { display: flex; align-items: center; gap: 12px; min-height: 48px; }
 /* The whole name side of the row opens the feature's page. */
 .module-row-open {
@@ -39,7 +39,7 @@
 .module-page-head .settings-module-title { flex: 1; min-width: 0; margin: 0; font-size: var(--ac-fs-h3); }
 .module-page-icon { flex-shrink: 0; color: var(--ac-accent); }
 /* Settings › Features › <feature>: a small drawing of the feature. */
-.feature-preview { padding: 12px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface); color: var(--ac-muted); }
+.feature-preview { padding: 12px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface); color: var(--ac-muted); }
 .feature-preview--week { display: flex; justify-content: space-between; gap: 4px; }
 .feature-preview-day { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 6px 0; border-radius: var(--ac-radius-lg); }
 .feature-preview-day small { font-size: var(--ac-fs-xs); }
@@ -70,7 +70,7 @@
   font: inherit;
   font-size: var(--ac-fs-caption);
   padding: 4px 12px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: var(--ac-ink);

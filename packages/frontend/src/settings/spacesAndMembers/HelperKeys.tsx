@@ -65,7 +65,7 @@ export default function HelperKeys({ person, online, onChanged }: { person: Rost
 
   return (
     <section className="member-keys" aria-label={t("Keys of {name}", { name: person.name })}>
-      <h4><KeyRound size={13} aria-hidden="true" /> {t("Keys")}</h4>
+      <h4><KeyRound size={16} aria-hidden="true" /> {t("Keys")}</h4>
       {fresh && <FreshKey name={fresh.name} plaintext={fresh.plaintext} onDone={() => setFresh(null)} />}
       {loadFailed && <LoadError online={online} onRetry={() => void load()} failed={t("Couldn't load the keys.")} />}
       {keys === null ? (loadFailed ? null : <p className="setting-note">{t("Loading…")}</p>) : keys.length === 0 ? (

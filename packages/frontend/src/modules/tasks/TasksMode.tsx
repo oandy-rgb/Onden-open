@@ -129,7 +129,7 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
           {spaces.length >= 2 && <SpaceFilterButton {...spaceFilter} />}
           <ReminderToggle permission={reminderPermission} onEnable={onEnableReminders} />
           <Pressable type="button" className="tasks-add" onClick={() => openQuickAddTask()} aria-label={t("Add task")} title={t("Add task")}>
-            <Plus size={22} />
+            <Plus size={20} />
           </Pressable>
         </header>
       )}

@@ -62,7 +62,7 @@ export default function RemovedModuleTags({ moduleId, openTag }: { moduleId: str
                 {count === 0 && (
                   <Button variant="ghost" size="sm" className="tag-tidy-delete"
                     aria-label={t("Delete #{name}", { name: tag.name })} onClick={() => void nodeActions.delete(tag.id, tag.name)}>
-                    <Trash2 size={14} aria-hidden="true" /> {t("Delete")}
+                    <Trash2 size={16} aria-hidden="true" /> {t("Delete")}
                   </Button>
                 )}
               </li>

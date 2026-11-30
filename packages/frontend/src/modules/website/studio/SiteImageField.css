@@ -4,7 +4,7 @@
 .hs-image__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hs-image__thumb {
   box-sizing: border-box; width: 44px; height: 44px; object-fit: contain; padding: 2px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg);
 }
 /* Look comes from ui/Button; this only keeps the touch target. */

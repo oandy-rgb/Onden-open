@@ -41,7 +41,7 @@ export default function CaptureWherePicker({ online, nodes, current, journalOn, 
       <div className="capture-where-heading">{t("Where it goes")}</div>
       {journalOn && (
         <Button className="capture-where-today" aria-pressed={current.kind === "today"} onClick={() => onPick({ kind: "today" })}>
-          <BookOpen size={14} aria-hidden="true" /> {t("Today's journal")}
+          <BookOpen size={16} aria-hidden="true" /> {t("Today's journal")}
         </Button>
       )}
       <PlacePicker groups={groups} topLabel={t("Inbox")} searchLabel={t("Search notes…")}

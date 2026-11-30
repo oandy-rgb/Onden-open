@@ -159,7 +159,7 @@ export default function TextBoxLayer({ controller, doc, pageKey, pageWidth, mode
             aria-label={t("Delete text box")}
             title={t("Delete text box")}
             onClick={() => controller.removeBox(pageKey, selectedBox.id)}
-          ><Trash2 size={15} /></Pressable>
+          ><Trash2 size={16} /></Pressable>
         </div>
       )}
     </div>

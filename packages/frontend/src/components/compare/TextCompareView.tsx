@@ -181,8 +181,8 @@ export default function TextCompareView({ before, after, beforeLabel, afterLabel
         {found.length > 0 ? (
           <span className="text-compare-nav">
             <span className="text-compare-count" aria-live="polite">{T("Place {n} of {total}", { n: current + 1, total: found.length })}</span>
-            <Button size="sm" variant="ghost" onClick={() => go(-1)} aria-label={T("Previous place")} disabled={found.length < 2}><ChevronUp size={14} /></Button>
-            <Button size="sm" variant="ghost" onClick={() => go(1)} aria-label={T("Next place")} disabled={found.length < 2}><ChevronDown size={14} /></Button>
+            <Button size="sm" variant="ghost" onClick={() => go(-1)} aria-label={T("Previous place")} disabled={found.length < 2}><ChevronUp size={16} /></Button>
+            <Button size="sm" variant="ghost" onClick={() => go(1)} aria-label={T("Next place")} disabled={found.length < 2}><ChevronDown size={16} /></Button>
           </span>
         ) : <span className="text-compare-count">{T("No differences.")}</span>}
       </div>

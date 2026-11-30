@@ -348,7 +348,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
           onClick={(e) => { e.stopPropagation(); onToggleBranch(id); }}
           onDoubleClick={(e) => e.stopPropagation()}
         >
-          {branch.expanded ? <ChevronLeft size={14} /> : <>{branch.below}<ChevronRight size={14} /></>}
+          {branch.expanded ? <ChevronLeft size={16} /> : <>{branch.below}<ChevronRight size={16} /></>}
         </Pressable>
       )}
 
@@ -394,7 +394,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
             title={tr("Open nested whiteboard")}
             aria-label={tr("Open nested whiteboard")}
           >
-            <LayoutDashboard size={11} />
+            <LayoutDashboard size={12} />
           </Pressable>
         ) : ((selected || hovered) && (
           <Pressable
@@ -404,7 +404,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
             title={tr("Create nested whiteboard")}
             aria-label={tr("Create nested whiteboard")}
           >
-            <Plus size={11} />
+            <Plus size={12} />
           </Pressable>
         ))}
         <Pressable
@@ -416,7 +416,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
           onClick={(e) => { e.stopPropagation(); onSetFolded(id, !folded); }}
           onMouseDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-        >{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</Pressable>
+        >{folded ? <ChevronRight size={16} /> : <ChevronDown size={16} />}</Pressable>
       </div>
 
       {draft.status !== "idle" && (
@@ -442,7 +442,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
           {!isEditing && bareUrl && (
             <div className="card-node-webembed nodrag">
               <div className="card-node-webembed-bar">
-                <Globe size={11} />
+                <Globe size={12} />
                 <span>{bareUrlHost ?? bareUrl}</span>
                 <Link
                   href={bareUrl}
@@ -450,7 +450,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
                   rel="noopener noreferrer"
                   title={tr("Open in new tab")}
                   onMouseDown={(e) => e.stopPropagation()}
-                ><ExternalLink size={11} /></Link>
+                ><ExternalLink size={12} /></Link>
               </div>
               {trustedEmbedSrc ? (
                 <iframe

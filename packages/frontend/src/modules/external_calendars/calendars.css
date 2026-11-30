@@ -2,7 +2,7 @@
 .cal-title { margin: 0; font-size: var(--onden-text-md, 15px); font-weight: var(--ac-fw-semibold); }
 .cal-help, .cal-note { margin: 0; color: var(--ac-muted); font-size: var(--onden-text-sm2, 13px); }
 .cal-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.cal-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); }
+.cal-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); }
 .cal-row-main { display: flex; align-items: center; gap: 10px; }
 .cal-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cal-row-name { overflow-wrap: anywhere; }
@@ -11,6 +11,6 @@
 .cal-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .cal-edit, .cal-add { display: flex; flex-direction: column; gap: 8px; }
 .cal-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
-.cal-swatch { background: var(--ext-color); width: 28px; height: 28px; padding: 0; border: 2px solid transparent; border-radius: var(--ac-radius-full); cursor: pointer; }
+.cal-swatch { background: var(--ext-color); width: 28px; height: 28px; padding: 0; border: var(--ac-border-medium) solid transparent; border-radius: var(--ac-radius-full); cursor: pointer; }
 .cal-swatch[data-on="true"] { border-color: var(--ac-ink); }
 @media (hover: none) { .cal-swatch { width: 32px; height: 32px; } }

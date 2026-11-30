@@ -1,6 +1,6 @@
 .onden-query-block {
-  border: 1px solid var(--ac-line);
-  border-left: 3px solid var(--ac-accent);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-left: var(--ac-border-thick) solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
   padding: 8px 12px;
   margin: 12px 0;

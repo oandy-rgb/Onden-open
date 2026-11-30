@@ -53,7 +53,7 @@ function FocusMarkButton({ label, startedAt, runMinutes }: { label: string; star
   return (
     <div className="focus-mark-slot">
       <Button size="sm" variant="secondary" className="focus-mark" aria-label={label} onClick={() => setFocusExpanded(true)}>
-        <Timer size={14} aria-hidden="true" /> {focusClockText(startedAt, minutes, now)}
+        <Timer size={16} aria-hidden="true" /> {focusClockText(startedAt, minutes, now)}
       </Button>
     </div>
   );

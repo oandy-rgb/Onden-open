@@ -149,20 +149,20 @@ export default function NoteActions(props: Props) {
   const tiles = (
     <div className="note-sheet-tiles">
       {phoneEditor?.onFind && (
-        <MenuItem className="note-sheet-tile" onSelect={phoneEditor.onFind}><Search size={22} aria-hidden="true" /><span>{t("Find")}</span></MenuItem>
+        <MenuItem className="note-sheet-tile" onSelect={phoneEditor.onFind}><Search size={20} aria-hidden="true" /><span>{t("Find")}</span></MenuItem>
       )}
       {phoneEditor?.view && (
         <MenuItem className="note-sheet-tile" onSelect={() => phoneEditor.onSetView(otherView(phoneEditor.view!))}>
-          {phoneEditor.view === "edit" ? <Eye size={22} aria-hidden="true" /> : <Pencil size={22} aria-hidden="true" />}
+          {phoneEditor.view === "edit" ? <Eye size={20} aria-hidden="true" /> : <Pencil size={20} aria-hidden="true" />}
           <span>{phoneEditor.view === "edit" ? t("Preview") : t("Edit")}</span>
         </MenuItem>
       )}
       {showHistory && (
-        <MenuItem className="note-sheet-tile" onSelect={props.onVersionHistory!}><History size={22} aria-hidden="true" /><span>{t("History")}</span></MenuItem>
+        <MenuItem className="note-sheet-tile" onSelect={props.onVersionHistory!}><History size={20} aria-hidden="true" /><span>{t("History")}</span></MenuItem>
       )}
       {showExport && (
         <MenuItem keepOpen className="note-sheet-tile" aria-haspopup="menu" aria-expanded={exportOpen} onSelect={() => setExportOpen((v) => !v)}>
-          <Download size={22} aria-hidden="true" /><span>{t("Export")}</span>
+          <Download size={20} aria-hidden="true" /><span>{t("Export")}</span>
         </MenuItem>
       )}
     </div>
@@ -181,7 +181,7 @@ export default function NoteActions(props: Props) {
           aria-label={t("Info")}
           title={t("Info")}
         >
-          <PanelRight size={18} aria-hidden="true" />
+          <PanelRight size={20} aria-hidden="true" />
         </Pressable>
       )}
 
@@ -193,7 +193,7 @@ export default function NoteActions(props: Props) {
           aria-expanded={menuOpen}
           aria-label={t("More actions")} title={t("More actions")}
         >
-          <MoreHorizontal size={18} />
+          <MoreHorizontal size={20} />
         </Pressable>
         {menuOpen && phone && (
           <Menu popover={actionMenu} sheet className="note-actions-sheet" label={t("More actions")}>
@@ -231,7 +231,7 @@ export default function NoteActions(props: Props) {
                   className="note-actions-submenu-trigger"
                   onSelect={() => setExportOpen((v) => !v)}
                 >
-                  {t(actions.label("export"))}<ChevronRight size={13} className="note-actions-submenu-caret" />
+                  {t(actions.label("export"))}<ChevronRight size={16} className="note-actions-submenu-caret" />
                 </MenuItem>
                 {exportOpen && <div className="note-actions-export-options" role="menu" aria-label={t("Export as")}>{exportRows}</div>}
               </div>
@@ -245,7 +245,7 @@ export default function NoteActions(props: Props) {
                   className="note-actions-submenu-trigger"
                   onSelect={() => setDisplayOpen((v) => !v)}
                 >
-                  {t(actions.label("display"))}<ChevronRight size={13} className="note-actions-submenu-caret" />
+                  {t(actions.label("display"))}<ChevronRight size={16} className="note-actions-submenu-caret" />
                 </MenuItem>
                 {displayOpen && (
                   <div className="note-actions-export-options" role="menu" aria-label={t("Display")}>

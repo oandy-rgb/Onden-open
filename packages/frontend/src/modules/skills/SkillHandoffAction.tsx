@@ -46,7 +46,7 @@ export function SkillHandoffView({ offered, offline, onHandOff, keptAwayIn }: {
         <Pressable key={skill.id} type="button" className="skill-handoff-btn tap-target" disabled={offline}
           title={offline ? t("Sending needs a connection.") : skill.description || undefined}
           onClick={() => onHandOff(skill)}>
-          <Sparkles size={14} aria-hidden="true" />
+          <Sparkles size={16} aria-hidden="true" />
           <span>{t("Hand to AI: {name}", { name: skill.name })}</span>
         </Pressable>
       ))}

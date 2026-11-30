@@ -71,7 +71,7 @@
   top: var(--ink-sel-y);
   width: var(--ink-sel-w);
   height: var(--ink-sel-h);
-  border: 1px dashed var(--ac-accent);
+  border: var(--ac-border-thin) dashed var(--ac-accent);
   background: color-mix(in srgb, var(--ac-accent) 8%, transparent);
   pointer-events: auto;
   cursor: move;

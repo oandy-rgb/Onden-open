@@ -4,7 +4,7 @@
   gap: 4px;
   max-width: calc(100vw - 16px);
   padding: 2px 4px 2px 10px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);

@@ -18,7 +18,7 @@ export default function RssLinkedPage({ page, sourceTitle, resolveImage }: {
   const t = useT();
   const original = (
     <Link href={page.url} target="_blank" rel="noreferrer noopener" className="rss-article-link">
-      <ExternalLink size={11} /> {t(page.status === "page" ? "original" : "Open in the browser")}
+      <ExternalLink size={12} /> {t(page.status === "page" ? "original" : "Open in the browser")}
     </Link>
   );
   if (page.status !== "page") {

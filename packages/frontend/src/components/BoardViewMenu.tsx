@@ -35,7 +35,7 @@ export default function BoardViewMenu(props: BoardViewMenuProps) {
     <ViewStripEnd slot="tools">
     <div className={inStrip ? "board-view-controls board-view-controls--strip" : "board-view-controls"}>
       <Button variant="secondary" size="sm" ref={pop.anchor} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <SlidersHorizontal size={15} /> {t("Display")}
+        <SlidersHorizontal size={16} /> {t("Display")}
       </Button>
       {onFullscreen && <Button variant="icon" size="sm" aria-pressed={fullscreen} aria-label={fullscreen ? t("Exit full screen") : t("Full screen")}
         title={fullscreen ? t("Exit full screen (Esc)") : t("Full screen")} onClick={onFullscreen}>

@@ -29,7 +29,7 @@
 }
 .ink-region-frame {
   box-sizing: border-box;
-  border: 2px solid var(--ac-link);
+  border: var(--ac-border-medium) solid var(--ac-link);
   background: var(--ac-accent-soft);
   border-radius: var(--ac-radius-sm);
   pointer-events: none;
@@ -53,7 +53,7 @@
   width: 12px;
   height: 12px;
   margin: -6px 0 0 -6px;
-  border: 2px solid var(--ac-link);
+  border: var(--ac-border-medium) solid var(--ac-link);
   border-radius: var(--ac-radius-full);
   background: var(--ac-elevated);
 }
@@ -64,7 +64,7 @@
 
 .ink-region-mark {
   box-sizing: border-box;
-  border: 3px solid var(--ac-link);
+  border: var(--ac-border-thick) solid var(--ac-link);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-accent-soft);
   animation: ink-region-mark 2.4s ease-out forwards;
@@ -89,7 +89,7 @@
   gap: 4px 8px;
   max-width: calc(100% - 8px);
   padding: 4px 6px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-elevated);
   box-shadow: var(--ac-shadow-sm);
@@ -117,7 +117,7 @@
   min-height: 32px;
   box-sizing: border-box;
   padding: 0 8px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-surface);
   color: var(--ac-ink);

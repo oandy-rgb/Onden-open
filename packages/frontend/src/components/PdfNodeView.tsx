@@ -79,7 +79,7 @@ const EMPTY_PAGE_DOC = emptyPageDoc();
 
 const PDF_TOOL_ATTR = "data-pdf-tool";
 const SELECT_TOOLS: Array<InkToolEntry<PdfExtraTool>> = [{
-  id: "select", label: "Select", dataAttr: PDF_TOOL_ATTR, icon: <MousePointer2 size={15} />,
+  id: "select", label: "Select", dataAttr: PDF_TOOL_ATTR, icon: <MousePointer2 size={16} />,
   hint: "Select text, then Mark it or → Card saves it as a note · Alt+drag selects an area",
 }];
 

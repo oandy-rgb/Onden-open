@@ -20,9 +20,9 @@
 .day-strip-legend { display: flex; justify-content: center; gap: var(--ac-space-5); margin: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .day-strip-legend > span { display: inline-flex; align-items: center; gap: var(--ac-space-1); }
 
-.day-check { flex: none; width: 18px; height: 18px; margin-top: 2px; padding: 0; border: 1.5px solid var(--ac-muted); border-radius: var(--ac-radius-sm); background: transparent; cursor: pointer; position: relative; }
+.day-check { flex: none; width: 18px; height: 18px; margin-top: 2px; padding: 0; border: var(--ac-border-thin) solid var(--ac-muted); border-radius: var(--ac-radius-sm); background: transparent; cursor: pointer; position: relative; }
 .day-check[aria-checked="true"] { background: var(--ac-accent); border-color: var(--ac-accent); }
-.day-check[aria-checked="true"]::after { content: ""; position: absolute; left: 5px; top: 1px; width: 4px; height: 9px; border: solid var(--ac-accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.day-check[aria-checked="true"]::after { content: ""; position: absolute; left: 5px; top: 1px; width: 4px; height: 9px; border: solid var(--ac-accent-ink); border-width: 0 var(--ac-border-medium) var(--ac-border-medium) 0; transform: rotate(45deg); }
 .day-check--none { border-style: dotted; cursor: default; opacity: var(--ac-opacity-disabled); }
 @media (hover: none) { .day-check { width: 22px; height: 22px; } .day-check[aria-checked="true"]::after { left: 7px; top: 2px; } }
 
@@ -31,21 +31,21 @@
 .day-pane.is-phone .day-timeline { max-height: calc(100dvh - 360px); min-height: 240px; }
 /* The hour labels sit half above their line: room above the first one (00:00) and below the last keeps them from being clipped by the scroller. */
 .day-timeline-body { --day-gutter: 56px; position: relative; height: var(--h); margin-block: 8px; }
-.day-hour { position: absolute; top: var(--top); left: 0; right: 0; height: 0; border-top: 1px solid color-mix(in srgb, var(--ac-muted) 22%, transparent); }
+.day-hour { position: absolute; top: var(--top); left: 0; right: 0; height: 0; border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-muted) 22%, transparent); }
 .day-hour-label { position: absolute; top: -8px; left: 0; width: calc(var(--day-gutter) - 8px); box-sizing: border-box; padding-left: 2px; white-space: nowrap; overflow: visible; font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); font-variant-numeric: tabular-nums; background: var(--ac-bg); }
 .day-lanes { position: absolute; top: 0; bottom: 0; left: var(--day-gutter); right: 4px; --ext-w: 0px; }
 /* Subscribed-calendar events take the right part of the lanes (external_calendars/day/external.css). */
 .day-lanes.has-ext { --ext-w: 38%; }
 .day-block { position: absolute; top: var(--top); height: var(--h); left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w))); width: calc((100% - var(--ext-w)) / var(--lanes) - 4px); display: flex; flex-direction: row; align-items: baseline; box-sizing: border-box; padding: 3px 8px; overflow: hidden; border-radius: var(--ac-radius-md); flex-wrap: wrap; align-content: flex-start; column-gap: 8px; font: inherit; font-size: var(--onden-text-sm2, 13px); text-align: left; cursor: pointer; color: var(--ac-ink); z-index: var(--z-local-1); }
 .day-block:disabled { cursor: default; }
-.day-block.is-past { background: color-mix(in srgb, var(--ac-accent) 12%, var(--ac-bg)); border: 1px solid transparent; color: var(--ac-muted); }
-.day-block.is-coming { background: var(--ac-bg); border: 1.5px solid color-mix(in srgb, var(--ac-accent) 70%, transparent); }
+.day-block.is-past { background: color-mix(in srgb, var(--ac-accent) 12%, var(--ac-bg)); border: var(--ac-border-thin) solid transparent; color: var(--ac-muted); }
+.day-block.is-coming { background: var(--ac-bg); border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 70%, transparent); }
 .day-block--edit.is-past, .day-block--created.is-past, .day-block--capture.is-past, .day-block--agent.is-past { background: var(--ac-overlay-subtle); }
 .day-block.is-compact { flex-wrap: nowrap; align-items: center; padding-top: 0; padding-bottom: 0; column-gap: 6px; font-size: var(--onden-text-xs, 11px); line-height: var(--ac-lh-title); }
 .day-block-time { font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .day-block-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day-block-detail { flex-basis: 100%; font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.day-now { position: absolute; top: var(--top); left: calc(-1 * var(--day-gutter)); right: -4px; height: 0; border-top: 2px solid var(--ac-danger); pointer-events: none; }
+.day-now { position: absolute; top: var(--top); left: calc(-1 * var(--day-gutter)); right: -4px; height: 0; border-top: var(--ac-border-medium) solid var(--ac-danger); pointer-events: none; }
 /* The line has no z-index of its own (blocks sit above it); only the time pill rides on top. */
 .day-now span { z-index: var(--z-local-3); position: absolute; left: 0; top: -9px; padding: 0 4px; border-radius: var(--ac-radius-sm); background: var(--ac-danger); color: var(--ac-accent-ink); font-size: var(--onden-text-xs, 11px); font-variant-numeric: tabular-nums; }
 
@@ -54,7 +54,7 @@
 .week-shelf { display: flex; flex-direction: column; gap: 8px; }
 .week-shelf-title { margin: 0; font-size: var(--onden-text-sm2, 13px); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .week-columns { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; min-width: 0; }
-.week-column { min-width: 0; min-height: 240px; display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--ac-radius-lg); border: 1px solid transparent; }
+.week-column { min-width: 0; min-height: 240px; display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--ac-radius-lg); border: var(--ac-border-thin) solid transparent; }
 .week-column.is-selected { background: color-mix(in srgb, var(--ac-accent) 7%, transparent); }
 .week-column.is-over { border-color: var(--ac-accent); background: color-mix(in srgb, var(--ac-accent) 12%, transparent); }
 .week-column-head { display: flex; align-items: baseline; gap: 6px; border: 0; background: transparent; padding: 2px 4px; font: inherit; cursor: pointer; text-align: left; color: var(--ac-ink); }
@@ -85,7 +85,7 @@
 .ui-btn.day-page-datebtn { display: inline-flex; align-items: center; gap: 4px; min-height: var(--ac-tap); font: inherit; color: inherit; border-color: transparent; background: transparent; }
 .ui-btn.day-page-datebtn:hover:not(:disabled), .ui-btn.day-page-datebtn:focus-visible, .ui-btn.day-page-datebtn[aria-expanded="true"] { border-color: var(--ac-line); background: var(--ac-overlay-hover); }
 /* 今天 beside the date: a small pill in the place 「回到今天」 takes on another day. */
-.day-page-word { margin: 0; padding: 2px 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
+.day-page-word { margin: 0; padding: 2px 10px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
 .ui-btn.day-page-back { color: var(--ac-accent); }
 .day-page-note { min-width: 0; }
 .day-page-body { position: relative; cursor: pointer; padding-right: var(--ac-space-9); }
@@ -113,7 +113,7 @@
 .ui-btn.journal-placeholder { color: var(--ac-faint); }
 /* Focus records (lib/focus/focusDayItems): a solid block; the one still running has a heavier edge. */
 .day-block--focus.is-past { background: var(--ac-accent-soft); }
-.day-block--focus.is-live { border: 2px solid var(--ac-accent); }
+.day-block--focus.is-live { border: var(--ac-border-medium) solid var(--ac-accent); }
 /* The small timer button inside the right end of a task's block (begins a focus on it): 36px wide, as tall as the
    block up to 36px, so a short block's whole right side is the target; the block leaves it room (has-focus). */
 .day-block.has-focus { padding-right: 44px; }
@@ -124,16 +124,16 @@
 .day-timeline-body.is-plannable { cursor: cell; }
 .day-pane.is-phone .day-timeline-body.is-plannable { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .day-block-slot { position: absolute; top: var(--top); height: var(--h); left: 0; right: 0; box-sizing: border-box; padding: 3px 8px; border-radius: var(--onden-radius-md); pointer-events: none; z-index: var(--z-local-1); }
-.day-block-slot--draft { border: 1.5px dashed var(--ac-accent); background: var(--ac-accent-soft); }
-.day-block-slot--preview { border: 1.5px solid var(--ac-accent); background: var(--ac-accent-soft); opacity: var(--ac-opacity-dim); }
+.day-block-slot--draft { border: var(--ac-border-thin) dashed var(--ac-accent); background: var(--ac-accent-soft); }
+.day-block-slot--preview { border: var(--ac-border-thin) solid var(--ac-accent); background: var(--ac-accent-soft); opacity: var(--ac-opacity-dim); }
 .day-plan { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 /* The width bounds are the desktop popover's; on a phone the form sits in a bottom sheet and spans it. */
 .day-plan-popover .day-plan { width: min(380px, 92vw); }
 
 /* Moving a planned block and pulling its lower edge (useBlockDrag). Only open tasks the reader may write get these. */
 .day-block.is-movable { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.day-block.is-dragging { cursor: grabbing; z-index: var(--z-local-2); border: 2px solid var(--ac-accent); background: var(--ac-accent-soft); color: var(--ac-ink); }
-.day-block.is-selected { border: 2px solid var(--ac-accent); }
+.day-block.is-dragging { cursor: grabbing; z-index: var(--z-local-2); border: var(--ac-border-medium) solid var(--ac-accent); background: var(--ac-accent-soft); color: var(--ac-ink); }
+.day-block.is-selected { border: var(--ac-border-medium) solid var(--ac-accent); }
 .day-block-grip { position: absolute; z-index: var(--z-local-2); top: calc(var(--top) + var(--h) - 8px); height: 14px; left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w))); width: calc((100% - var(--ext-w)) / var(--lanes) - 4px); cursor: ns-resize; display: flex; align-items: center; justify-content: center; }
 .day-block-grip::after { content: ""; width: 28px; height: 4px; border-radius: var(--ac-radius-xs); background: var(--ac-muted); opacity: 0; }
 .day-block-grip.is-shown::after { opacity: var(--ac-opacity-dim); }
@@ -144,7 +144,7 @@
 
 /* A folded empty stretch: one quiet line in the lanes' column, opened by a tap. */
 /* Above the lanes, which cover the whole day and are drawn after it: a tap must reach the fold, not the empty lane over it. */
-.day-fold { position: absolute; top: var(--top); height: var(--h); left: var(--day-gutter); right: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 8px; border: 1px dashed var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-muted); cursor: pointer; font-variant-numeric: tabular-nums; z-index: var(--z-local-1); }
+.day-fold { position: absolute; top: var(--top); height: var(--h); left: var(--day-gutter); right: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 8px; border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-muted); cursor: pointer; font-variant-numeric: tabular-nums; z-index: var(--z-local-1); }
 .day-fold:hover, .day-fold:focus-visible { color: var(--ac-ink); border-style: solid; }
 
 /* Touch: the fold bar (a stretch of empty hours) is at least a finger tall. */

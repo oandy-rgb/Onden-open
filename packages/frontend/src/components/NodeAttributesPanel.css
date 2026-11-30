@@ -17,7 +17,7 @@
 .attr-relation-clear {
   font-size: var(--ac-fs-xs);
   padding: 2px 6px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   background: transparent;
   color: var(--ac-muted);
   border-radius: var(--ac-radius-sm);
@@ -30,7 +30,7 @@
   margin: 0;
   max-height: 160px;
   overflow-y: auto;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-bg);
 }
@@ -54,7 +54,7 @@
 .attr-media-editor .attr-input { flex: 1; }
 .attr-media-upload {
   padding: 4px 8px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
   border-radius: var(--ac-radius-sm);
   cursor: pointer;
@@ -94,7 +94,7 @@
   gap: 3px;
   padding: 2px 8px;
   background: transparent;
-  border: 1px dashed var(--ac-line);
+  border: var(--ac-border-thin) dashed var(--ac-line);
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
   border-radius: var(--ac-radius-sm);
@@ -109,7 +109,7 @@
   color: var(--ac-muted);
 }
 .attr-panel-inherited {
-  border-top: 1px dashed var(--ac-line);
+  border-top: var(--ac-border-thin) dashed var(--ac-line);
   padding-top: 8px;
 }
 .attr-row--inherited {
@@ -125,7 +125,7 @@
   color: var(--ac-muted);
 }
 .attr-panel-rollup {
-  border-top: 1px dashed var(--ac-line);
+  border-top: var(--ac-border-thin) dashed var(--ac-line);
   padding-top: 8px;
 }
 .attr-row--rollup .attr-key {
@@ -137,7 +137,7 @@
   font-weight: var(--ac-fw-semibold);
 }
 .attr-panel {
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   padding: 8px 10px;
   margin: 8px 0;
@@ -153,7 +153,7 @@
 .attr-panel-section {
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 .attr-panel-section:first-of-type {
   border-top: none;
@@ -236,7 +236,7 @@
 .attr-input {
   font-size: var(--ac-fs-xs);
   padding: 3px 6px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-xs);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -301,7 +301,7 @@
 .attr-choice {
   min-height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   font-size: var(--ac-fs-caption);
@@ -309,7 +309,7 @@
   cursor: pointer;
 }
 .attr-choice:hover { background: var(--ac-overlay-hover); }
-.attr-choice--on { border-color: var(--ac-accent); border-width: 2px; font-weight: var(--ac-fw-semibold); }
+.attr-choice--on { border-color: var(--ac-accent); border-width: var(--ac-border-medium); font-weight: var(--ac-fw-semibold); }
 .attr-choice--add { border-style: dashed; color: var(--ac-muted); }
 
 /* A date: the day, then its quick picks. */

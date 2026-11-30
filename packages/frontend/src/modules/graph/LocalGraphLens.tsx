@@ -57,10 +57,10 @@ export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onS
         {center ? (
           <div className="node-lens-actions">
             <Pressable type="button" className="node-lens-action" onClick={() => onSelectNode(center.id)}>
-              <ArrowLeft size={14} aria-hidden="true" /><span>{t("Back to note")}</span>
+              <ArrowLeft size={16} aria-hidden="true" /><span>{t("Back to note")}</span>
             </Pressable>
             <Pressable type="button" className="node-lens-action" onClick={() => onSelectNode(center.id)}>
-              <ExternalLink size={14} aria-hidden="true" /><span>{t("Open this one")}</span>
+              <ExternalLink size={16} aria-hidden="true" /><span>{t("Open this one")}</span>
             </Pressable>
           </div>
         ) : <span className="node-lens-sub">{t("every note and how they connect")}</span>}

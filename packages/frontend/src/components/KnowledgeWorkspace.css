@@ -31,7 +31,7 @@
 /* Bird's-eye MiniMap — palette-token chrome so it reads as part of the board
    surface, not React Flow's default white card. */
 .kw-canvas-minimap {
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   overflow: hidden;
   box-shadow: var(--ac-shadow-float);
@@ -51,7 +51,7 @@
   align-self: center;
   max-width: 260px;
   padding: 6px 10px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-muted);
@@ -72,7 +72,7 @@
   z-index: var(--z-local-5);
   max-width: calc(100% - 96px);
   padding: 8px 14px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-muted);
@@ -113,7 +113,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -137,7 +137,7 @@
   inset: 0;
   z-index: var(--z-local-5);
   pointer-events: none;
-  border: 2px solid color-mix(in srgb, var(--ac-accent) 55%, transparent);
+  border: var(--ac-border-medium) solid color-mix(in srgb, var(--ac-accent) 55%, transparent);
 }
 
 /* Far zoom (titles only): lines keep a readable thickness on screen whatever the zoom. */

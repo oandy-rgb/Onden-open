@@ -117,10 +117,10 @@ export default function AiEditor({ role, connection, state, spaces, online, onCh
       <div className="ai-flow-actions">
         {runner && (
           <Button variant="secondary" className="ai-touch" disabled={!online || busy} onClick={() => void togglePause()}>
-            {runner.enabled ? <><Pause size={13} aria-hidden="true" /> {t("Pause")}</> : <><Play size={13} aria-hidden="true" /> {t("Resume")}</>}
+            {runner.enabled ? <><Pause size={16} aria-hidden="true" /> {t("Pause")}</> : <><Play size={16} aria-hidden="true" /> {t("Resume")}</>}
           </Button>
         )}
-        <Button variant="ghost" className="ai-touch settings-text-danger" disabled={!online || busy} onClick={() => void remove()}><Trash2 size={13} aria-hidden="true" /> {t("Remove this AI")}</Button>
+        <Button variant="ghost" className="ai-touch settings-text-danger" disabled={!online || busy} onClick={() => void remove()}><Trash2 size={16} aria-hidden="true" /> {t("Remove this AI")}</Button>
       </div>
     </div>
   );

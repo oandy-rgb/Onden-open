@@ -78,7 +78,7 @@ export function ReplaceWith({ title, applyLabel, options, current, onPreview, on
             {option.thumb && <span className="ui-replace-thumb" aria-hidden="true" inert>{option.thumb}</span>}
             <span className="ui-replace-name">
               {option.label}
-              {option.id === current && <Check size={14} aria-hidden="true" />}
+              {option.id === current && <Check size={16} aria-hidden="true" />}
             </span>
           </Pressable>
         ))}

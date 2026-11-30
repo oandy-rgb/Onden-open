@@ -58,7 +58,7 @@ export default function ReviewStatusPage({ online, scope = { kind: "all" }, onBa
   return (
     <div className="review-panel review-status-panel">
       <PanelHeader icon={<GraduationCap size={16} />} title={t("Review status")}>
-        <Button type="button" variant="ghost" size="sm" className="review-status-link" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" /> {t("Back to review")}</Button>
+        <Button type="button" variant="ghost" size="sm" className="review-status-link" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {t("Back to review")}</Button>
       </PanelHeader>
       {!status ? (
         <EmptyState size="inline" title={online ? t("Loading…") : t("Review status needs a connection.")} />

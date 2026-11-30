@@ -6,9 +6,9 @@ import { Pressable } from "./ui";
 type Variant = "empty" | "noResults" | "notFound";
 
 const DEFAULT_ICON: Record<Variant, ReactNode> = {
-  empty: <FileText size={28} strokeWidth={1.5} aria-hidden />,
-  noResults: <SearchX size={28} strokeWidth={1.5} aria-hidden />,
-  notFound: <Compass size={28} strokeWidth={1.5} aria-hidden />,
+  empty: <FileText size={24} strokeWidth={1.5} aria-hidden />,
+  noResults: <SearchX size={24} strokeWidth={1.5} aria-hidden />,
+  notFound: <Compass size={24} strokeWidth={1.5} aria-hidden />,
 };
 
 type Props = {

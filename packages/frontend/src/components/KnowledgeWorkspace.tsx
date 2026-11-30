@@ -762,7 +762,7 @@ function KnowledgeWorkspace({
                 {t("This canvas has {count} cards — large boards get heavy. Consider splitting part of it into a sub-canvas (open a card → “Create sub-canvas”); each sub-canvas loads independently.", { count: cardCount })}
               </span>
               <Pressable className="canvas-cap-dismiss" onClick={() => setCapDismissed(true)} aria-label={t("Dismiss")}>
-                <X size={13} />
+                <X size={16} />
               </Pressable>
             </div>
           );
@@ -869,29 +869,29 @@ function KnowledgeWorkspace({
           <div className="canvas-align-bar">
             <span className="canvas-align-count">{t("{n} cards selected", { n: multiSel.length })}</span>
             <Button variant="ghost" size="sm" onClick={() => setCardsFolded(multiSel, !allFolded(multiSel))}>
-              {allFolded(multiSel) ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+              {allFolded(multiSel) ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
               {allFolded(multiSel) ? t("Expand card") : t("Fold card")}
             </Button>
             {hasOwnSize(multiSel) && <Button variant="ghost" size="sm" onClick={() => onResetCardSize(multiSel)}>{t("Reset size")}</Button>}
             <span className="canvas-align-sep" />
-            <Button variant="icon" size="sm" onClick={() => alignSelected("left")} aria-label={t("Align left")} title={t("Align left")}><AlignStartVertical size={14} /></Button>
-            <Button variant="icon" size="sm" onClick={() => alignSelected("centerX")} aria-label={t("Align horizontal centers")} title={t("Align horizontal centers")}><AlignCenterVertical size={14} /></Button>
-            <Button variant="icon" size="sm" onClick={() => alignSelected("right")} aria-label={t("Align right")} title={t("Align right")}><AlignEndVertical size={14} /></Button>
+            <Button variant="icon" size="sm" onClick={() => alignSelected("left")} aria-label={t("Align left")} title={t("Align left")}><AlignStartVertical size={16} /></Button>
+            <Button variant="icon" size="sm" onClick={() => alignSelected("centerX")} aria-label={t("Align horizontal centers")} title={t("Align horizontal centers")}><AlignCenterVertical size={16} /></Button>
+            <Button variant="icon" size="sm" onClick={() => alignSelected("right")} aria-label={t("Align right")} title={t("Align right")}><AlignEndVertical size={16} /></Button>
             <span className="canvas-align-sep" />
-            <Button variant="icon" size="sm" onClick={() => alignSelected("top")} aria-label={t("Align top")} title={t("Align top")}><AlignStartHorizontal size={14} /></Button>
-            <Button variant="icon" size="sm" onClick={() => alignSelected("middleY")} aria-label={t("Align vertical centers")} title={t("Align vertical centers")}><AlignCenterHorizontal size={14} /></Button>
-            <Button variant="icon" size="sm" onClick={() => alignSelected("bottom")} aria-label={t("Align bottom")} title={t("Align bottom")}><AlignEndHorizontal size={14} /></Button>
+            <Button variant="icon" size="sm" onClick={() => alignSelected("top")} aria-label={t("Align top")} title={t("Align top")}><AlignStartHorizontal size={16} /></Button>
+            <Button variant="icon" size="sm" onClick={() => alignSelected("middleY")} aria-label={t("Align vertical centers")} title={t("Align vertical centers")}><AlignCenterHorizontal size={16} /></Button>
+            <Button variant="icon" size="sm" onClick={() => alignSelected("bottom")} aria-label={t("Align bottom")} title={t("Align bottom")}><AlignEndHorizontal size={16} /></Button>
             {multiSel.length >= 3 && (
               <>
                 <span className="canvas-align-sep" />
-                <Button variant="icon" size="sm" onClick={() => alignSelected("distH")} aria-label={t("Distribute horizontally")} title={t("Distribute horizontally")}><Columns3 size={14} /></Button>
-                <Button variant="icon" size="sm" onClick={() => alignSelected("distV")} aria-label={t("Distribute vertically")} title={t("Distribute vertically")}><Rows3 size={14} /></Button>
+                <Button variant="icon" size="sm" onClick={() => alignSelected("distH")} aria-label={t("Distribute horizontally")} title={t("Distribute horizontally")}><Columns3 size={16} /></Button>
+                <Button variant="icon" size="sm" onClick={() => alignSelected("distV")} aria-label={t("Distribute vertically")} title={t("Distribute vertically")}><Rows3 size={16} /></Button>
               </>
             )}
             {onGroupSelection && (
               <>
                 <span className="canvas-align-sep" />
-                <Button variant="icon" size="sm" onClick={() => onGroupSelection(multiSel)} aria-label={t("Group selection")} title={t("Group selection")}><Group size={14} /></Button>
+                <Button variant="icon" size="sm" onClick={() => onGroupSelection(multiSel)} aria-label={t("Group selection")} title={t("Group selection")}><Group size={16} /></Button>
               </>
             )}
             {onSetNodesColor && (
@@ -1069,7 +1069,7 @@ function KnowledgeWorkspace({
               className="canvas-empty-add"
               onClick={() => setAddCanvasId(activeCanvasId)}
             >
-              <FilePlus2 size={14} /> {t("Add a note from your library")}
+              <FilePlus2 size={16} /> {t("Add a note from your library")}
             </Pressable>
           </div>
         )}

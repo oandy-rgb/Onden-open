@@ -110,8 +110,8 @@ function AddRow({ roster, online, defaultSpaceId, onInvite, onAiCreated }: {
       )}
       {aiOn && open && (
         <Menu popover={menu} label={t("Invite a member or add an AI")}>
-          <MenuItem onSelect={() => setAdding("person")}><UserPlus size={14} aria-hidden="true" /> {t("Invite a person")}</MenuItem>
-          <MenuItem onSelect={() => setAdding("ai")}><Bot size={14} aria-hidden="true" /> {t("Add an AI role")}</MenuItem>
+          <MenuItem onSelect={() => setAdding("person")}><UserPlus size={16} aria-hidden="true" /> {t("Invite a person")}</MenuItem>
+          <MenuItem onSelect={() => setAdding("ai")}><Bot size={16} aria-hidden="true" /> {t("Add an AI role")}</MenuItem>
         </Menu>
       )}
     </li>

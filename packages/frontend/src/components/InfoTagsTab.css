@@ -21,7 +21,7 @@
   margin: 0 -16px 8px;
   padding: 0 16px;
   background: var(--ac-bg);
-  border-bottom: 1px solid var(--ac-line);
+  border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 .info-panel-tab {
   position: relative;
@@ -98,7 +98,7 @@
 .info-tag-cards .attr-fill {
   font-style: normal;
   color: var(--ac-muted);
-  border-bottom: 1px dashed var(--ac-line);
+  border-bottom: var(--ac-border-thin) dashed var(--ac-line);
 }
 
 /* Old fields (not in any tag), below the cards. */
@@ -165,7 +165,7 @@
 .info-function-run {
   flex-shrink: 0;
   padding: 3px 12px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   font: inherit;

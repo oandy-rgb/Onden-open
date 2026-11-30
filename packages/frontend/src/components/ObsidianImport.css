@@ -78,7 +78,7 @@
 }
 .overview-workspace > .obsidian-sidebar {
   /* Keep the divider on the actual grid edge, including when rails hide. */
-  border-inline-end: 1px solid var(--ac-line);
+  border-inline-end: var(--ac-border-thin) solid var(--ac-line);
 }
 .obsidian-workspace.focus-mode {
   grid-template-columns: minmax(0, 1fr);
@@ -242,7 +242,7 @@
   min-height: 36px;
   padding: 0;
   border-radius: var(--ac-radius-md);
-  border: 1px solid transparent;
+  border: var(--ac-border-thin) solid transparent;
 }
 .obsidian-group-header:hover {
   background: var(--ac-overlay-hover);
@@ -289,7 +289,7 @@
   align-items: stretch;
   min-height: 34px;
   border-radius: var(--ac-radius-md);
-  border: 1px solid transparent;
+  border: var(--ac-border-thin) solid transparent;
   gap: 0;
 }
 .obsidian-page-row:hover {
@@ -383,7 +383,7 @@
   line-height: 1;
   color: var(--ac-accent);
   background: var(--ac-accent-tint-3);
-  border: 1px solid var(--ac-accent-soft);
+  border: var(--ac-border-thin) solid var(--ac-accent-soft);
   border-radius: var(--ac-radius-full);
   padding: 4px 9px;
   cursor: pointer;
@@ -424,7 +424,7 @@
 .obsidian-save-button {
   width: 64px;
   height: var(--ac-control-sm);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: var(--ac-muted);
@@ -461,7 +461,7 @@
 .obsidian-transition-btn {
   height: var(--ac-control-sm);
   padding: 0 10px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: var(--ac-ink);
@@ -474,7 +474,7 @@
 .obsidian-transition-btn:disabled { opacity: var(--ac-opacity-disabled); cursor: default; }
 .obsidian-history-button {
   padding: 4px 10px; font-size: var(--ac-fs-caption); border-radius: var(--ac-radius-md);
-  border: 1px solid var(--ac-line); background: var(--ac-surface); color: var(--ac-ink);
+  border: var(--ac-border-thin) solid var(--ac-line); background: var(--ac-surface); color: var(--ac-ink);
   cursor: pointer; opacity: var(--ac-opacity-dim); transition: opacity var(--onden-motion-fast);
 }
 .obsidian-history-button:hover:not(:disabled) { opacity: 1; }
@@ -484,7 +484,7 @@
   flex: 1;
   min-height: calc(100dvh - 280px);
   border: none;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
   border-radius: 0;
   background: transparent;
   padding: 20px 0 0;
@@ -526,7 +526,7 @@
   content: attr(data-cited);
   position: absolute; right: 0; top: 0.15em;
   min-width: 1.5em; padding: 0 4px; box-sizing: border-box;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg);
   color: var(--ac-muted); font-size: 0.75em; line-height: var(--ac-lh-ui); text-align: center; cursor: pointer;
 }
 .obsidian-preview h1,
@@ -552,7 +552,7 @@
   font-family: var(--ac-font-mono);
   font-size: 0.85em;
   background: var(--ac-raised);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   padding: 1px 5px;
 }
@@ -560,7 +560,7 @@
   font-size: var(--ac-fs-ui);
   line-height: var(--ac-lh-quote);
   background: var(--ac-raised);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   padding: 14px 16px;
   overflow-x: auto;
@@ -574,7 +574,7 @@
   line-height: var(--ac-lh-ui);
 }
 .obsidian-preview--md blockquote {
-  border-left: 3px solid var(--ac-accent);
+  border-left: var(--ac-border-thick) solid var(--ac-accent);
   margin: 0 0 14px;
   padding: 6px 14px;
   color: var(--ac-muted);
@@ -594,7 +594,7 @@
 .obsidian-preview--md li > ol { margin: 4px 0 0; }
 .obsidian-preview--md ul.contains-task-list { list-style: none; padding-left: 0.25em; }
 .obsidian-preview--md .task-list-item { display: flex; align-items: baseline; gap: 7px; }
-.obsidian-preview--md hr { border: none; border-top: 1px solid var(--ac-line); margin: 20px 0; }
+.obsidian-preview--md hr { border: none; border-top: var(--ac-border-thin) solid var(--ac-line); margin: 20px 0; }
 .wikilink-token.known {
   border-color: color-mix(in srgb, var(--ac-accent) 28%, transparent);
   background: var(--ac-accent-soft);
@@ -623,14 +623,14 @@
 .prop-tag--applied .prop-tag-remove:hover { opacity: 1; background: var(--ac-accent-soft); }
 .obsidian-prop-strip .prop-tag--add {
   display: inline-flex; align-items: center; gap: 4px; color: var(--ac-ink);
-  background: transparent; border: 1px dashed var(--ac-line);
+  background: transparent; border: var(--ac-border-thin) dashed var(--ac-line);
 }
 [data-theme="dark"] .obsidian-prop-strip .prop-tag--add { color: var(--ac-ink-2); }
 [data-theme="dark"] .title-tag-options { background: var(--ac-bg); }
 .title-tag-add { position: relative; display: inline-block; }
 .title-tag-input {
   font-size: var(--ac-fs-caption); padding: 4px 9px; border-radius: var(--ac-radius-full); width: 160px;
-  border: 1px solid var(--ac-accent-tint-38); background: var(--ac-accent-tint-3); color: inherit; outline: none;
+  border: var(--ac-border-thin) solid var(--ac-accent-tint-38); background: var(--ac-accent-tint-3); color: inherit; outline: none;
 }
 .ui-popover.title-tag-popover { min-width: 200px; max-height: 240px; padding: 4px; font-size: var(--ac-fs-small); }
 .title-tag-options { margin: 0; padding: 0; list-style: none; }
@@ -640,7 +640,7 @@
 .title-tag-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--ac-fs-caption); }
 .title-tag-confirm button {
   font: inherit; font-size: var(--ac-fs-caption); color: inherit; background: transparent; cursor: pointer;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); padding: 3px 9px;
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); padding: 3px 9px;
 }
 .title-tag-confirm button:first-of-type { color: var(--ac-accent); border-color: var(--ac-accent-tint-38); }
 

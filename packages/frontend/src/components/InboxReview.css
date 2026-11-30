@@ -6,7 +6,7 @@
 
 .inbox-review {
   margin: 4px 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--ac-accent) 30%, var(--ac-line));
+  border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 30%, var(--ac-line));
   border-radius: var(--ac-radius-sm);
   background: color-mix(in srgb, var(--ac-accent) 6%, var(--ac-surface));
   overflow: hidden;
@@ -19,7 +19,7 @@
   font-size: var(--ac-fs-xs);
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-ink);
-  border-bottom: 1px solid color-mix(in srgb, var(--ac-accent) 18%, var(--ac-line));
+  border-bottom: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 18%, var(--ac-line));
 }
 .inbox-review-title { flex: 1; }
 .inbox-review-count {
@@ -38,7 +38,7 @@
   gap: 5px;
   padding: 7px 10px;
 }
-.inbox-review-item + .inbox-review-item { border-top: 1px solid color-mix(in srgb, var(--ac-line) 60%, transparent); }
+.inbox-review-item + .inbox-review-item { border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-line) 60%, transparent); }
 
 /* card header: change-type icon + plain-English description */
 .inbox-review-top { display: flex; align-items: flex-start; gap: 6px; }
@@ -51,7 +51,7 @@
    prose. The colour per kind is the one every event view uses
    (styles/event-kinds.css, lib/eventKinds.ts). */
 .inbox-review-item[class*="event-kind-"] {
-  border-left: 3px solid color-mix(in srgb, var(--event-color) 75%, transparent);
+  border-left: var(--ac-border-thick) solid color-mix(in srgb, var(--event-color) 75%, transparent);
   padding-left: 9px;
 }
 .inbox-review-item[class*="event-kind-"] .inbox-review-icon {
@@ -76,14 +76,14 @@
   align-items: center;
   gap: 4px 6px;
   padding: 5px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--ac-line) 60%, transparent);
+  border-bottom: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-line) 60%, transparent);
   background: color-mix(in srgb, var(--ac-surface) 60%, transparent);
 }
 .inbox-bulk-label { font-size: var(--ac-fs-xs); color: var(--ac-muted); flex-basis: 100%; }
 .inbox-bulk-btn {
   display: inline-flex; align-items: center; gap: 4px;
   font-size: var(--ac-fs-xs); padding: 3px 9px; border-radius: var(--ac-radius-md);
-  border: 1px solid var(--ac-line); background: none; cursor: pointer; color: var(--ac-ink);
+  border: var(--ac-border-thin) solid var(--ac-line); background: none; cursor: pointer; color: var(--ac-ink);
   white-space: nowrap;
   max-width: 100%;
 }
@@ -143,7 +143,7 @@
   padding: 3px 9px;
   font-size: var(--ac-fs-xs);
   border-radius: var(--ac-radius-xs);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
   color: var(--ac-ink);
   cursor: pointer;
@@ -157,7 +157,7 @@
 /* D7 approve-BEFORE-apply — the held-effect cards. Visually heavier than the
    applied-change cards: these are the queue's only true blockers. */
 .inbox-review-head-held { color: var(--ac-accent); }
-.inbox-review-item-held { border-left: 2px solid var(--ac-accent); }
+.inbox-review-item-held { border-left: var(--ac-border-medium) solid var(--ac-accent); }
 
 /* ── Filters + batch groups (feed-traffic upgrade) ───────────────────────── */
 
@@ -172,7 +172,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: transparent;
   color: var(--ac-ink);
@@ -190,7 +190,7 @@
   opacity: var(--ac-opacity-dim);
 }
 .inbox-filter-type {
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -209,7 +209,7 @@
   cursor: pointer;
 }
 .inbox-review-item-group {
-  border-left: 2px solid var(--ac-line);
+  border-left: var(--ac-border-medium) solid var(--ac-line);
 }
 .inbox-group-toggle {
   display: inline-flex;
@@ -264,7 +264,7 @@
   cursor: pointer;
 }
 .failed-jobs-notice:hover { color: var(--ac-ink); text-decoration: underline; }
-.failed-jobs-notice + .inbox-review-head { border-top: 1px solid var(--ac-line); }
+.failed-jobs-notice + .inbox-review-head { border-top: var(--ac-border-thin) solid var(--ac-line); }
 
 /* P1 cascade-preview notice on review cards */
 .inbox-cascade-list {

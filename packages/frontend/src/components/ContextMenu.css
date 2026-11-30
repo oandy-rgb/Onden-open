@@ -31,7 +31,7 @@
   box-sizing: border-box;
   border-radius: var(--ac-radius-full);
   background: var(--swatch-bg, var(--ac-raised));
-  border: 2px solid var(--swatch-border, var(--ac-line));
+  border: var(--ac-border-medium) solid var(--swatch-border, var(--ac-line));
 }
 .ctx-color-swatch:hover { background: var(--ac-overlay-hover); }
 .ctx-color-swatch:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }

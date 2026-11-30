@@ -43,7 +43,7 @@ export default function PermissionControl({ label, name, value, readOnly = false
     <>
       <Pressable ref={menu.anchor} className="standing-trigger" aria-haspopup="menu" aria-expanded={open} aria-label={aria}
         disabled={busy} onClick={() => setOpen(!open)}>
-        {standingLabel(value)} <ChevronDown size={13} aria-hidden="true" />
+        {standingLabel(value)} <ChevronDown size={16} aria-hidden="true" />
       </Pressable>
       {open && (
         <Menu popover={menu} label={label} className="standing-menu" sheet={phone}>

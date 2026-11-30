@@ -51,7 +51,7 @@ export default function FunctionsRow({ tag, online, canManage, fns, tree, openPa
               {fn.settings && source && <FunctionSettingsButton fn={fn} tag={tag} source={source} online={online} canManage={canManage} onSaved={onSaved} />}
               {removable(id) && (
                 <Pressable type="button" className="tag-fn-entry-remove" aria-label={t("Remove “{function}” from #{tag}", { function: t(title), tag: tag.name })}
-                  onClick={() => onRemove(id)}><X size={13} aria-hidden="true" /></Pressable>
+                  onClick={() => onRemove(id)}><X size={16} aria-hidden="true" /></Pressable>
               )}
             </span>
           );
@@ -64,7 +64,7 @@ export default function FunctionsRow({ tag, online, canManage, fns, tree, openPa
             )}
             {removable(id) && (
               <Pressable type="button" className="tag-fn-entry-remove" aria-label={t("Remove “{function}” from #{tag}", { function: t(title), tag: tag.name })}
-                onClick={() => onRemove(id)}><X size={13} aria-hidden="true" /></Pressable>
+                onClick={() => onRemove(id)}><X size={16} aria-hidden="true" /></Pressable>
             )}
           </span>
         ))}
@@ -87,7 +87,7 @@ function FunctionSettingsButton({ fn, tag, source, online, canManage, onSaved }:
     <>
       <Pressable ref={popover.anchor} type="button" className="tag-fn-entry-remove" aria-haspopup="dialog" aria-expanded={open}
         aria-label={t("Settings of “{function}”", { function: t(fn.title) })} onClick={() => setOpen((o) => !o)}>
-        <Settings2 size={13} aria-hidden="true" />
+        <Settings2 size={16} aria-hidden="true" />
       </Pressable>
       {open && (
         <Popover popover={popover} label={t("Settings of “{function}”", { function: t(fn.title) })} className="tag-fn-settings">

@@ -648,7 +648,7 @@ export default function OverviewEditor({
             <div className={phone ? `${layerClass.narrow} obsidian-actions` : "obsidian-actions"}>
               {zen && <Pressable className="editor-zen-toggle active tap-target" onClick={toggleZen} title={t("Exit writing mode (Esc)")}
                 aria-label={t("Exit writing mode (Esc)")} aria-pressed={true}>
-                <Minimize2 size={14} /><span>{t("Exit writing mode")}</span>
+                <Minimize2 size={16} /><span>{t("Exit writing mode")}</span>
               </Pressable>}
               {/* 編輯｜並排｜預覽 and the ⋯ sit at the right of the page's title strip (docs/agents/decisions-ui.md);
                   where there is none, here. A phone flips edit ⇄ preview in ⋯. */}

@@ -50,7 +50,7 @@ export default function BodyConflictList({ conflicts, nodes, onOpenNode, onResol
               <time className="conflict-item-time">{`${dayLabel(e.created_at)} ${timeLabel(e.created_at)}`}</time>
               <Pressable className="conflict-item-dismiss" onClick={() => onDismiss(e.id)}
                 aria-label={t("Dismiss — keep the note as it is")} title={t("Dismiss — keep the note as it is")}>
-                <X size={11} />
+                <X size={12} />
               </Pressable>
             </div>
             {regions.length === 0 && (

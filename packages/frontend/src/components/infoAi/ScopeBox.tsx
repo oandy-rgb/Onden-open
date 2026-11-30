@@ -100,7 +100,7 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
         />
         <Button variant="icon" className="note-ai-send" aria-label={t("Send question")} title={t("Send question")}
           disabled={!canSend} aria-busy={sending || undefined} onClick={onSend}>
-          <ArrowUp size={18} aria-hidden="true" />
+          <ArrowUp size={20} aria-hidden="true" />
         </Button>
       </div>
       {rows.length > 0 && (

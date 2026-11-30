@@ -57,7 +57,7 @@ export default function MergePanel({ tagName, merge, pathOf }: {
           <div className="schema-lens-delete-actions">
             <Pressable className="schema-lens-action" onClick={merge.close}>{t("Cancel")}</Pressable>
             <Pressable className="schema-lens-action schema-lens-merge-go" disabled={merge.merging} onClick={() => void merge.confirm()}>
-              <Merge size={13} /> {t("Merge into #{target}", { target: mergePreview.target.name })}
+              <Merge size={16} /> {t("Merge into #{target}", { target: mergePreview.target.name })}
             </Pressable>
           </div>
         </div>

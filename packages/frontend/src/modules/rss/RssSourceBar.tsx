@@ -41,7 +41,7 @@ export default function RssSourceBar({ sources, active, counts, onPick, onOpenSo
       onChange={(value) => onPick(value === ALL ? null : value)}
       trailing={(
         <Pressable className="rss-sources-open" onClick={onOpenSources} title={t("Manage feeds")} aria-label={t("Manage feeds")}>
-          <Rss size={15} aria-hidden />
+          <Rss size={16} aria-hidden />
         </Pressable>
       )} />
   );

@@ -16,7 +16,7 @@ export default function FocusBreakMark({ run }: { run: FocusRun }) {
   return (
     <div className="focus-mark-slot">
       <Button size="sm" variant="secondary" className="focus-mark focus-mark--break" aria-label={t("Back to the focus screen")} onClick={() => setFocusExpanded(true)}>
-        <Coffee size={14} aria-hidden="true" /> {run.phase === "asking" ? t("Break is over") : `${rest.title} · ${t("{time} left", { time: formatFocusClock(Math.max(0, rest.leftMs), "up") })}`}
+        <Coffee size={16} aria-hidden="true" /> {run.phase === "asking" ? t("Break is over") : `${rest.title} · ${t("{time} left", { time: formatFocusClock(Math.max(0, rest.leftMs), "up") })}`}
       </Button>
     </div>
   );

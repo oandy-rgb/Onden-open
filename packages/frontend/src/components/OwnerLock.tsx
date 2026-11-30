@@ -5,5 +5,5 @@ import { useT } from "../lib/i18n";
  *  shown disabled): a lock, with its meaning for screen readers, no sentence. */
 export default function OwnerLock() {
   const t = useT();
-  return <Lock size={14} role="img" aria-label={t("Only the owner can change this")} className="settings-owner-lock" />;
+  return <Lock size={16} role="img" aria-label={t("Only the owner can change this")} className="settings-owner-lock" />;
 }

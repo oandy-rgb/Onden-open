@@ -145,7 +145,7 @@ export default function TaskSheet({ task, today, notes, actions, onClose }: Prop
       </div>
       {fromNote ? (
         <Pressable type="button" className="tk-sheet-from" onClick={() => { onClose(); actions.openNote(task.noteId!, task.blockRef); }}>
-          {t("From {title}", { title: task.noteTitle || t("Untitled") })}<ChevronRight size={14} aria-hidden />
+          {t("From {title}", { title: task.noteTitle || t("Untitled") })}<ChevronRight size={16} aria-hidden />
         </Pressable>
       ) : (
         <p className="tk-sheet-source">{t("A standalone task.")}</p>

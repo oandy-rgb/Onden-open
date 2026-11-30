@@ -88,7 +88,7 @@ function ReviewRuleControl({ person, role, online, onChanged }: {
       <Button ref={menu.anchor} variant="secondary" size="sm" aria-haspopup="menu" aria-expanded={open}
         aria-label={t("Review rule of {name}: {rule}", { name: person.name, rule: name(shown) })}
         disabled={!online || busy || role.review_rule_locked} onClick={() => setOpen(!open)}>
-        {name(shown)} <ChevronDown size={13} aria-hidden="true" />
+        {name(shown)} <ChevronDown size={16} aria-hidden="true" />
       </Button>
       {role.review_rule_locked && <p className="member-hint">{t("It runs through the API, which can only suggest. Its changes always wait for you.")}</p>}
       {open && (

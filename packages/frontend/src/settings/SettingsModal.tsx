@@ -199,9 +199,9 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
         <span className="settings-list-label">{label}</span>
         {isAccount && <span className={`settings-status-dot ${accountStatus.ok ? "online" : "offline"}`} role="img" aria-label={accountStatus.label} />}
         {values[row.id] && <span className="settings-list-value">{values[row.id]}</span>}
-        {row.deviceOnly && <Smartphone size={14} role="img" aria-label={t("Only on this device")} className="settings-device-mark" />}
+        {row.deviceOnly && <Smartphone size={16} role="img" aria-label={t("Only on this device")} className="settings-device-mark" />}
         {row.id === "about" && aboutIsNew && <Chip tone="accent" className="settings-new">{t("New")}</Chip>}
-        {chevron && <ChevronRight size={18} className="settings-list-chevron" aria-hidden="true" />}
+        {chevron && <ChevronRight size={20} className="settings-list-chevron" aria-hidden="true" />}
       </Pressable>
     );
   };
@@ -215,7 +215,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
 
   if (phone) {
     const closeButton = (
-      <Pressable type="button" className="settings-header-icon" aria-label={t("Close")} onClick={onClose} {...DISMISS_PROPS}><X size={22} aria-hidden="true" /></Pressable>
+      <Pressable type="button" className="settings-header-icon" aria-label={t("Close")} onClick={onClose} {...DISMISS_PROPS}><X size={20} aria-hidden="true" /></Pressable>
     );
     const moduleTitle = moduleId ? featureTitleOf(moduleId) : null;
     const returnSpec = returnTab ? TABS.find((s) => s.id === returnTab) ?? null : null;
@@ -243,7 +243,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
                               <span className="settings-list-label">{def.label ? t(def.label) : t(label)}</span>
                               {def.label && <span className="settings-list-detail">{t(label)}</span>}
                             </span>
-                            <ChevronRight size={18} className="settings-list-chevron" aria-hidden="true" />
+                            <ChevronRight size={20} className="settings-list-chevron" aria-hidden="true" />
                           </Pressable>
                         </li>
                       )))}
@@ -263,7 +263,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
             <>
               <div className="settings-header settings-header--phone-category">
                 <Pressable type="button" className="settings-back" aria-label={returnSpec ? t("Back to {title}", { title: t(returnSpec.label) }) : t("Back to Settings")} onClick={backToList}>
-                  <ChevronLeft size={22} aria-hidden="true" /><span>{returnSpec ? t(returnSpec.label) : t("Settings")}</span>
+                  <ChevronLeft size={20} aria-hidden="true" /><span>{returnSpec ? t(returnSpec.label) : t("Settings")}</span>
                 </Pressable>
                 <h2 className="settings-title">{moduleTitle ? t(moduleTitle) : t(spec.label)}</h2>
                 {closeButton}
@@ -283,7 +283,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
       <div className="settings-modal">
         <div className="settings-header">
           <span className="settings-title">{t("Settings")}</span>
-          <Button variant="icon" size="sm" aria-label={t("Close")} onClick={onClose} {...DISMISS_PROPS}><X size={15} /></Button>
+          <Button variant="icon" size="sm" aria-label={t("Close")} onClick={onClose} {...DISMISS_PROPS}><X size={16} /></Button>
         </div>
 
         <div className="settings-body">

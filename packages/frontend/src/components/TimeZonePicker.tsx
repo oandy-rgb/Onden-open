@@ -94,7 +94,7 @@ export function TimeZonePicker({ zone, device, disabled, onPick }: Props) {
           else if (isListNavKey(e.key)) { e.preventDefault(); if (open) setActive(stepActive(e.key, current, shown.length)!); else setOpen(true); }
           else if (isEnterKey(e) && open) { e.preventDefault(); const row = shown[current]; if (row) pick(row.entry.zone); }
         }} />
-      <ChevronDown size={14} className="time-zone-chevron" aria-hidden="true" />
+      <ChevronDown size={16} className="time-zone-chevron" aria-hidden="true" />
       {open && (
         <>
           <div ref={listRef} id={listId} className="time-zone-options" role="listbox" aria-label={t("Time zone")}>

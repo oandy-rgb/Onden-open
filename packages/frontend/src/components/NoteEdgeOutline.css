@@ -14,7 +14,7 @@
 .note-edge-line:focus-visible .note-edge-bar { background: var(--ac-accent); }
 .note-edge-label {
   position: absolute; right: 100%; top: 50%; transform: translateY(-50%); max-width: 220px; margin-right: 4px; padding: 2px 8px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-raised); color: var(--ac-ink);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-raised); color: var(--ac-ink);
   font-size: var(--ac-fs-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; visibility: hidden;
 }
 .note-edge-line:hover .note-edge-label,

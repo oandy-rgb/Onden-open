@@ -7,7 +7,7 @@ export default function ReadingPreview() {
     <div className="feature-preview feature-preview--articles" aria-hidden="true">
       {[0, 1].map((i) => (
         <div key={i} className="feature-preview-article">
-          <Rss size={14} />
+          <Rss size={16} />
           <span className="feature-preview-lines"><i /><i /></span>
         </div>
       ))}

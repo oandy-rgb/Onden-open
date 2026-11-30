@@ -39,7 +39,7 @@
   height: 100%;
   box-sizing: border-box;
   padding: 8px;
-  border: 1px dashed var(--ac-line);
+  border: var(--ac-border-thin) dashed var(--ac-line);
   background: color-mix(in srgb, var(--ac-ink) 6%, transparent);
   color: var(--ac-muted);
   font-size: var(--ac-fs-caption);
@@ -54,7 +54,7 @@
   width: var(--pi-width);
   height: var(--pi-height);
   box-sizing: border-box;
-  border: 1px solid transparent;
+  border: var(--ac-border-thin) solid transparent;
   outline: none;
   pointer-events: auto;
   /* A press on a picture moves it, with a pen, a finger or a mouse. */
@@ -67,7 +67,7 @@
 }
 .page-image-box:hover { border-color: color-mix(in srgb, var(--ac-ink) 30%, transparent); }
 .page-image-box--selected,
-.page-image-box:focus-visible { border: 2px solid var(--ac-focus); }
+.page-image-box:focus-visible { border: var(--ac-border-medium) solid var(--ac-focus); }
 
 /* A corner handle: a small dot with a finger-sized touch area around it. */
 .page-image-handle {
@@ -84,7 +84,7 @@
   width: 14px;
   height: 14px;
   margin: -7px 0 0 -7px;
-  border: 2px solid var(--ac-focus);
+  border: var(--ac-border-medium) solid var(--ac-focus);
   border-radius: var(--ac-radius-full);
   background: var(--ac-surface);
 }
@@ -102,7 +102,7 @@
   justify-content: center;
   width: 36px;
   height: 36px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   background: var(--ac-surface);
   color: var(--ac-muted);

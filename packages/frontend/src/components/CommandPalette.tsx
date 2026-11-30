@@ -108,11 +108,11 @@ export default function CommandPalette({
   const visualOrder = grouped.flatMap(group => group.items);
 
   const itemIcon = (item: PaletteItem) => {
-    if (item.kind === "create") return <Plus size={14} />;
-    if (item.kind === "node") return item.hint === "tag" ? <Hash size={14} /> : <FileText size={14} />;
-    if (item.kind === "canvas") return <LayoutDashboard size={14} />;
-    if (item.hint === "ai") return <Sparkles size={14} />;
-    return <Zap size={14} />;
+    if (item.kind === "create") return <Plus size={16} />;
+    if (item.kind === "node") return item.hint === "tag" ? <Hash size={16} /> : <FileText size={16} />;
+    if (item.kind === "canvas") return <LayoutDashboard size={16} />;
+    if (item.hint === "ai") return <Sparkles size={16} />;
+    return <Zap size={16} />;
   };
 
   // ui/Modal owns Esc, focus and the page behind. Its own chord (whatever it

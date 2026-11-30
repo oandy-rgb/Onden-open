@@ -53,7 +53,7 @@ export default function TaskRow({ task, today, showWhen, justDone = false, disab
         onClick={() => onToggle(task)}
         aria-label={done ? t("Reopen {title}", { title: task.title }) : t("Mark {title} done", { title: task.title })}
       >
-        <span className="tk-box-mark" aria-hidden>{done && <Check size={14} strokeWidth={1.5} />}</span>
+        <span className="tk-box-mark" aria-hidden>{done && <Check size={16} strokeWidth={1.5} />}</span>
       </Pressable>
       <Pressable type="button" className="tk-main" onClick={() => onOpen(task)} aria-label={t("Edit {title}", { title: task.title })}>
         <span className="tk-title" data-user-content>{displayTitle(task.title)}</span>
@@ -70,7 +70,7 @@ export default function TaskRow({ task, today, showWhen, justDone = false, disab
             )}
             {task.recur && (
               <span className="tk-chip tk-chip--recur">
-                <Repeat size={11} aria-hidden /> {recurChipText(task, t)}
+                <Repeat size={12} aria-hidden /> {recurChipText(task, t)}
               </span>
             )}
           </span>

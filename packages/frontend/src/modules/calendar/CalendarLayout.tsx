@@ -93,17 +93,17 @@ export default function CalendarLayout({ exec, onSelectNode, viewId }: Props) {
     <div className="cv-cal">
       <div className="cv-cal-nav">
         <Pressable className="cv-cal-navbtn" onClick={() => step(-1)} title={t("Previous month")} aria-label={t("Previous month")}>
-          <ChevronLeft size={14} />
+          <ChevronLeft size={16} />
         </Pressable>
         <span className="cv-cal-title">{monthLabel(cursor.year, cursor.month)}</span>
         <Pressable className="cv-cal-navbtn" onClick={() => step(1)} title={t("Next month")} aria-label={t("Next month")}>
-          <ChevronRight size={14} />
+          <ChevronRight size={16} />
         </Pressable>
         <Pressable className="cv-cal-today" onClick={goToday} title={t("Jump to current month")}>
           {t("Today")}
         </Pressable>
         <span className="cv-cal-field" title={t("Rows are placed by this date field")}>
-          <CalendarDays size={11} className="cv-icon-middle" /> {dateFieldName}
+          <CalendarDays size={12} className="cv-icon-middle" /> {dateFieldName}
         </span>
       </div>
 

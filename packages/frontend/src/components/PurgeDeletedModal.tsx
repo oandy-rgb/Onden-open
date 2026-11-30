@@ -87,7 +87,7 @@ export default function PurgeDeletedModal({ nodeId, onClose, onPurged }: Props) 
         {preview && (
           <>
             <p className="purge-dialog-warning">
-              <AlertTriangle size={14} aria-hidden="true" />
+              <AlertTriangle size={16} aria-hidden="true" />
               <span>{t("This cannot be undone from History. The note and everything listed below are removed from the server, with their saved versions.")}</span>
             </p>
             {preview.subtree.length > 0 && (

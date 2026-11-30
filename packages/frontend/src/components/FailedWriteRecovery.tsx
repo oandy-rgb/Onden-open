@@ -95,7 +95,7 @@ export default function FailedWriteRecovery() {
                 aria-label={t(w.rejection ? "Remove recovery copy" : "Dismiss")}
                 title={t(w.rejection ? "Remove recovery copy" : "Dismiss")}
               >
-                <X size={14} />
+                <X size={16} />
               </Pressable>
             </div>
             <p className="fwr-note">{t(w.unpersisted

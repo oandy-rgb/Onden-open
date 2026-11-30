@@ -56,7 +56,7 @@ export function MultiValueEditor({
             title={t("Remove this entry")}
             aria-label={t("Remove")}
           >
-            <X size={11} />
+            <X size={12} />
           </Pressable>
         </div>
       ))}
@@ -65,7 +65,7 @@ export function MultiValueEditor({
         onClick={() => runBackgroundWrite(writeBack([...items, ""]))}
         title={t("Add another")}
       >
-        <Plus size={11} /> {t("Add")}
+        <Plus size={12} /> {t("Add")}
       </Pressable>
     </div>
   );

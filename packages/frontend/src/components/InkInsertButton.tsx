@@ -43,14 +43,14 @@ export default function InkInsertButton({ onFiles, busy = false }: {
         aria-label={busy ? t("Uploading…") : label}
         title={busy ? t("Uploading…") : label}
         data-ink-insert=""
-      ><Plus size={15} /></Pressable>
+      ><Plus size={16} /></Pressable>
       {open && (
         <Menu popover={pop} label={label} className="ink-insert-menu">
           <MenuItem onSelect={() => library.current?.click()} data-ink-insert-library="">
-            <ImageIcon size={15} aria-hidden="true" />{t("Picture from photos or files")}
+            <ImageIcon size={16} aria-hidden="true" />{t("Picture from photos or files")}
           </MenuItem>
           <MenuItem onSelect={() => camera.current?.click()} data-ink-insert-camera="">
-            <Camera size={15} aria-hidden="true" />{t("Take a photo")}
+            <Camera size={16} aria-hidden="true" />{t("Take a photo")}
           </MenuItem>
         </Menu>
       )}

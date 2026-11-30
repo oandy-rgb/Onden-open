@@ -44,7 +44,7 @@ export default function RssSaveControl({ savedNodeId, busy, destination, onSave,
         </Button>
         <Button type="button" variant="secondary" size="sm" className="rss-end-btn rss-act-save-more" disabled={busy} onClick={onChoose}
           aria-label={t("Choose where to save")} title={t("Choose where to save")}>
-          <ChevronDown size={14} aria-hidden />
+          <ChevronDown size={16} aria-hidden />
         </Button>
       </span>
       <span className="rss-save-dest">→ {destination}</span>

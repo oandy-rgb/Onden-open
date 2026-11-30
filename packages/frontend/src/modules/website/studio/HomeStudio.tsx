@@ -360,7 +360,7 @@ export default function HomeStudio({ site, onOpenNode, onBack }: { site: HomeStu
             <>
               <Link className="hs-button" href={site.publish.url} target="_blank" rel="noreferrer">開啟網站</Link>
               <Pressable type="button" className="hs-button" onClick={() => copyUrl(site.publish.url!)}>複製網址</Pressable>
-              <Link className="hs-button" href={reads.modules.links.staticExport()} download><CloudUpload size={13} aria-hidden="true" /> 匯出</Link>
+              <Link className="hs-button" href={reads.modules.links.staticExport()} download><CloudUpload size={16} aria-hidden="true" /> 匯出</Link>
             </>
           )}
         </div>

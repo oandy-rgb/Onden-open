@@ -152,11 +152,11 @@ export default function RssSourcesSheet({ sources, tags, online, quickTagIds, on
                 </span>
                 <Pressable className="rss-source-refresh" disabled={!online} title={t("Fetch now")} aria-label={t("Fetch now")}
                   onClick={() => void refresh(s.id)}>
-                  <RefreshCw size={13} />
+                  <RefreshCw size={16} />
                 </Pressable>
                 <Pressable className="rss-source-more" title={t("Feed settings")} aria-label={t("Feed settings for {title}", { title: s.title })}
                   onClick={() => onEdit(s)}>
-                  <MoreHorizontal size={15} />
+                  <MoreHorizontal size={16} />
                 </Pressable>
               </div>
             ))}

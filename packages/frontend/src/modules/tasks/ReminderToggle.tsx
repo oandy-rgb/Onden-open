@@ -17,7 +17,7 @@ export default function ReminderToggle({ permission, onEnable }: { permission: N
       <>
         {push.problem && <span className="tasks-reminder-problem" role="status">{pushProblemText(push.problem)}</span>}
         <span className="tasks-reminder tasks-reminder--on" title={t("Due-soon reminders are on. You'll get a notification when a task is due or overdue.")}>
-          <BellRing size={14} /> {t("Reminders on")}
+          <BellRing size={16} /> {t("Reminders on")}
         </span>
       </>
     );
@@ -25,13 +25,13 @@ export default function ReminderToggle({ permission, onEnable }: { permission: N
   if (permission === "denied") {
     return (
       <span className="tasks-reminder tasks-reminder--off" title={t("Reminders are blocked in your browser settings. Re-enable notifications for this site to get due-soon nudges.")}>
-        <BellOff size={14} /> {t("Reminders blocked")}
+        <BellOff size={16} /> {t("Reminders blocked")}
       </span>
     );
   }
   return (
     <Pressable type="button" className="tasks-reminder tasks-reminder--cta" onClick={onEnable} title={t("Get a notification when a task is due or overdue, even if this tab is in the background.")}>
-      <Bell size={14} /> {t("Remind me when due")}
+      <Bell size={16} /> {t("Remind me when due")}
     </Pressable>
   );
 }

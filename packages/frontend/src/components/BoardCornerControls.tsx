@@ -37,7 +37,7 @@ export default function BoardCornerControls({ phone, zoomButtons, penInHand, can
   if (phone) {
     return <>
       <div className="board-history" role="group" aria-label={t("Undo and redo")}>
-        {phoneNav && <Button variant="icon" size="sm" onClick={phoneNav.back.onBack} aria-label={phoneNav.back.label} title={phoneNav.back.label}><ChevronLeft size={18} /></Button>}
+        {phoneNav && <Button variant="icon" size="sm" onClick={phoneNav.back.onBack} aria-label={phoneNav.back.label} title={phoneNav.back.label}><ChevronLeft size={20} /></Button>}
         {history}
       </div>
       {phoneNav && <BoardNoteTitle title={phoneNav.title} sheet={phoneNav.sheet} />}

@@ -92,8 +92,8 @@ export function NavEditor(shellState: NavEditorShell = { shell: "phone" }) {
   const moreRow = !showMore ? null : (
     <li className={classNames("nav-reorder-row nav-reorder-row--fixed", !desktop && drag && drag.over === layout.phone && "is-drop-target")}
       data-destination="more" data-reorder-index={desktop ? undefined : layout.phone}>
-      <span className="nav-reorder-handle" aria-hidden="true"><Lock size={14} /></span>
-      <MoreHorizontal size={18} aria-hidden="true" className="nav-reorder-icon" />
+      <span className="nav-reorder-handle" aria-hidden="true"><Lock size={16} /></span>
+      <MoreHorizontal size={20} aria-hidden="true" className="nav-reorder-icon" />
       <span className="nav-reorder-label">{t("More")}</span>
     </li>
   );
@@ -102,7 +102,7 @@ export function NavEditor(shellState: NavEditorShell = { shell: "phone" }) {
       <h4 className="nav-settings-heading">{t("Navigation bar")}</h4>
       <ul className="nav-reorder-list" aria-label={t("Navigation bar")}>
         <li className="nav-reorder-row nav-reorder-row--fixed" data-destination={nav.notes.id}>
-          <span className="nav-reorder-handle" aria-hidden="true"><Lock size={14} /></span>
+          <span className="nav-reorder-handle" aria-hidden="true"><Lock size={16} /></span>
           <nav.notes.Icon size={18} aria-hidden="true" className="nav-reorder-icon" />
           <span className="nav-reorder-label">{t(nav.notes.label)}</span>
         </li>
@@ -126,9 +126,9 @@ export function NavEditor(shellState: NavEditorShell = { shell: "phone" }) {
               <span className="nav-reorder-actions">
                 {open && <>
                   <Button variant="icon" size="sm" aria-label={t("Move “{name}” up", { name: t(label) })}
-                    disabled={index === 0 || !canMove(id, -1)} onClick={() => nav.move(id, -1)}><ArrowUp size={14} /></Button>
+                    disabled={index === 0 || !canMove(id, -1)} onClick={() => nav.move(id, -1)}><ArrowUp size={16} /></Button>
                   <Button variant="icon" size="sm" aria-label={t("Move “{name}” down", { name: t(label) })}
-                    disabled={index === last || !canMove(id, 1)} onClick={() => nav.move(id, 1)}><ArrowDown size={14} /></Button>
+                    disabled={index === last || !canMove(id, 1)} onClick={() => nav.move(id, 1)}><ArrowDown size={16} /></Button>
                 </>}
                 <Button variant="icon" size="sm" aria-label={t("Remove “{name}” from the navigation bar", { name: t(label) })}
                   onClick={() => nav.unpin(id, "desktop")}><MinusCircle size={16} /></Button>

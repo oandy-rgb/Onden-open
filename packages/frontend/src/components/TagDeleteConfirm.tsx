@@ -117,7 +117,7 @@ export default function TagDeleteConfirm({ tag, onDeleteNode, onDone, onCancel }
       <div className="schema-lens-delete-actions">
         <Pressable className="schema-lens-action" onClick={onCancel}>{t("Cancel")}</Pressable>
         <Pressable className="schema-lens-action schema-lens-delete-go" disabled={deleting} onClick={() => void confirmDelete()}>
-          <Trash2 size={13} /> {t("Delete #{name}", { name: tag.name })}
+          <Trash2 size={16} /> {t("Delete #{name}", { name: tag.name })}
         </Pressable>
       </div>
       </div>

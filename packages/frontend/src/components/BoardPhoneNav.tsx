@@ -31,7 +31,7 @@ export function BoardNoteTitle({ title, sheet }: Pick<BoardPhoneNavValue, "title
     <>
       <Pressable className="board-note-title" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
         <span className="board-note-title__text">{title}</span>
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={16} aria-hidden="true" />
       </Pressable>
       {open && (
         <Sheet label={t("View")} cardClassName="board-note-sheet" onClose={close}>

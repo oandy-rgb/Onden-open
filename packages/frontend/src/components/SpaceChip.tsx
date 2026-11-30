@@ -74,7 +74,7 @@ function SpaceDialog({ node, current, spaces, online, onClose, onMoved }: {
         )}
         {current?.kind === "shared" && (
           <Button size="sm" className="space-dialog-manage"
-            onClick={() => { onClose(); openSpacesAndMembers(current.id); }}><Users size={13} aria-hidden="true" /> {t("Members and permissions")}</Button>
+            onClick={() => { onClose(); openSpacesAndMembers(current.id); }}><Users size={16} aria-hidden="true" /> {t("Members and permissions")}</Button>
         )}
         {destinations.length > 0 && current && caps.canMoveOut(current) && caps.canEdit(node) && (
           <label className="space-dialog-move">

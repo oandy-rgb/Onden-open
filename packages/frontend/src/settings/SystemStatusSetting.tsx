@@ -34,7 +34,7 @@ function Group({ group, rows, online, busy, onRetry, onRetryKind, onDismissKind 
   return (
     <li className="settings-system-group" data-kind={group.effect_kind}>
       <div className="settings-system-group-head">
-        <AlertTriangle size={14} aria-hidden="true" className="settings-danger-icon" />
+        <AlertTriangle size={16} aria-hidden="true" className="settings-danger-icon" />
         <strong className="settings-system-kind">{label}</strong>
         <span className="settings-system-count" aria-label={t("{n} failed jobs", { n: group.count })}>{group.count}</span>
       </div>
@@ -47,16 +47,16 @@ function Group({ group, rows, online, busy, onRetry, onRetryKind, onDismissKind 
       <div className="settings-system-actions">
         <Button variant="secondary" size="sm" disabled={!online || kindBusy}
           onClick={() => onRetryKind(group.effect_kind)} title={t("Try every one again with a fresh day of retries")}>
-          <RotateCcw size={13} /> {t("Retry all")}
+          <RotateCcw size={16} /> {t("Retry all")}
         </Button>
         <Button variant="ghost" size="sm" disabled={!online || kindBusy}
           onClick={() => onDismissKind(group.effect_kind)} title={t("Stop showing these; they are not retried")}>
-          <Trash2 size={13} /> {t("Clear all")}
+          <Trash2 size={16} /> {t("Clear all")}
         </Button>
         {rows.length > 0 && (
           <Button variant="ghost" size="sm" className="settings-system-toggle" aria-expanded={open}
             onClick={() => setOpen((o) => !o)}>
-            <ChevronDown size={13} className={open ? "settings-system-chev open" : "settings-system-chev"} />
+            <ChevronDown size={16} className={open ? "settings-system-chev open" : "settings-system-chev"} />
             {open ? t("Hide the list") : t("Show {n}", { n: rows.length })}
           </Button>
         )}
@@ -70,7 +70,7 @@ function Group({ group, rows, online, busy, onRetry, onRetryKind, onDismissKind 
               </div>
               <Button variant="ghost" size="sm" disabled={!online || busy === f.id}
                 onClick={() => onRetry(f.id)} title={t("Try again with a fresh day of retries")}>
-                <RotateCcw size={13} /> {t("Retry")}
+                <RotateCcw size={16} /> {t("Retry")}
               </Button>
             </li>
           ))}
@@ -98,7 +98,7 @@ export default function SystemStatusSetting({ ctx }: { ctx: SettingContext }) {
         {t("Background jobs (backups, the website deploy, the search index…) that still failed after about a day of retries.")}
       </p>
       {groups.length === 0 ? (
-        <p className="settings-system-ok"><CircleCheck size={14} aria-hidden="true" /> {t("Every background job is running normally.")}</p>
+        <p className="settings-system-ok"><CircleCheck size={16} aria-hidden="true" /> {t("Every background job is running normally.")}</p>
       ) : (
         <ul className="settings-system-list">
           {groups.map((g) => (

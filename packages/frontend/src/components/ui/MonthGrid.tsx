@@ -146,9 +146,9 @@ export function MonthGrid({ value, today, onPick, show, marked, planned, hideNav
     <div className={classNames("ui-month", className)}>
       {!hideNav && (
         <div className="ui-month-nav">
-          <button type="button" className={buttonClass("icon", "sm")} onClick={() => step(-1)} aria-label={t("Previous month")}><ChevronLeft size={14} /></button>
+          <button type="button" className={buttonClass("icon", "sm")} onClick={() => step(-1)} aria-label={t("Previous month")}><ChevronLeft size={16} /></button>
           <span className="ui-month-title" aria-live="polite">{monthLabel(cursor.year, cursor.month)}</span>
-          <button type="button" className={buttonClass("icon", "sm")} onClick={() => step(1)} aria-label={t("Next month")}><ChevronRight size={14} /></button>
+          <button type="button" className={buttonClass("icon", "sm")} onClick={() => step(1)} aria-label={t("Next month")}><ChevronRight size={16} /></button>
         </div>
       )}
       <div ref={gridRef} className="ui-month-grid" role="grid" aria-label={monthLabel(cursor.year, cursor.month)}>

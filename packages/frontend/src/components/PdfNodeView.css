@@ -24,7 +24,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-top: 1px solid color-mix(in srgb, var(--ac-line) 70%, transparent);
+  border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-line) 70%, transparent);
 }
 
 .pdf-node-ink-toolbar {
@@ -60,7 +60,7 @@
   transform: translateX(-50%);
   z-index: var(--z-raised);
   padding: 3px 10px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-surface);
   color: var(--ac-success);
@@ -82,7 +82,7 @@
   gap: 4px;
   padding: 3px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   box-shadow: var(--ac-shadow-float);
 }
@@ -154,7 +154,7 @@
 /* Alt+drag area selection preview (MouseSelection parity). */
 .pdf-area-preview {
   position: absolute;
-  border: 1px dashed var(--ac-pdf-area-edge);
+  border: var(--ac-border-thin) dashed var(--ac-pdf-area-edge);
   background: var(--ac-pdf-area-fill);
   mix-blend-mode: multiply;
   pointer-events: none;

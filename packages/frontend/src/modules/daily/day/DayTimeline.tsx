@@ -304,7 +304,7 @@ export default function DayTimeline({ date, items, nowMs, onOpen, autoScroll = t
             {hasFocus && (
               <Button variant="icon" size="sm" className="day-block-focus" aria-label={t("Start focus on {title}", { title: item.title })}
                 style={{ "--top": `${topPx}px`, "--h": blockPx, "--lane": lane, "--lanes": lanes } as CSSProperties}
-                onClick={() => requestFocus(item.ref!.id)}><Timer size={14} aria-hidden="true" /></Button>
+                onClick={() => requestFocus(item.ref!.id)}><Timer size={16} aria-hidden="true" /></Button>
             )}
             </Fragment>
             );

@@ -209,7 +209,7 @@ export default function ViewBuilder({ owner, view, fieldKeys, onSaved, nameAfter
             </div>
           );
         })}
-        <Pressable className="cv-builder-add" onClick={addFilter}><Plus size={11} /> {t("Add filter")}</Pressable>
+        <Pressable className="cv-builder-add" onClick={addFilter}><Plus size={12} /> {t("Add filter")}</Pressable>
       </div>
 
       {/* Sorts */}
@@ -232,7 +232,7 @@ export default function ViewBuilder({ owner, view, fieldKeys, onSaved, nameAfter
             </Pressable>
           </div>
         ))}
-        <Pressable className="cv-builder-add" onClick={addSort}><Plus size={11} /> {t("Add sort")}</Pressable>
+        <Pressable className="cv-builder-add" onClick={addSort}><Plus size={12} /> {t("Add sort")}</Pressable>
       </div>
 
       {/* Group-by */}

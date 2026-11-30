@@ -92,7 +92,7 @@ export default function RssItemList({ items, today, lastReadId, activeId, single
         ) : (
           <Pressable className="rss-item-play" aria-label={t("Play {title}", { title: it.title })}
             onClick={() => (it.media!.kind === "embed" ? onOpen(it.id) : setPlaying(it.id))}>
-            <Play size={14} aria-hidden /> {it.media.kind === "audio" ? t("Listen") : t("Play")}
+            <Play size={16} aria-hidden /> {it.media.kind === "audio" ? t("Listen") : t("Play")}
           </Pressable>
         ))}
       </div>

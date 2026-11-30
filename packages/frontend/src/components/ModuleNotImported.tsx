@@ -19,7 +19,7 @@ export default function ModuleNotImported({ moduleId }: { moduleId: string }) {
       <EmptyState
         size="page"
         variant="empty"
-        icon={<PackagePlus size={28} aria-hidden="true" />}
+        icon={<PackagePlus size={24} aria-hidden="true" />}
         title={t("“{name}” is off", { name })}
         description={isOwner
           ? t("Turn it on in Settings › Modules to open it.")

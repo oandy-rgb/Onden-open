@@ -60,7 +60,7 @@ export default function DecideSection({ onOpenNode }: { onOpenNode: (id: string)
                     <span className="capture-decide-kind">{kindWords(d, t)}</span>
                   </span>
                   <span className="capture-decide-n">{tn("1 place", "{n} places", d.total)}</span>
-                  <ChevronRight size={14} aria-hidden="true" />
+                  <ChevronRight size={16} aria-hidden="true" />
                 </Pressable>
               </li>
             );

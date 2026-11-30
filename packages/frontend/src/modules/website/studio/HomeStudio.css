@@ -104,7 +104,7 @@
   align-items: center;
   gap: 12px;
   padding: 8px 14px;
-  border-bottom: 1px solid var(--ac-line);
+  border-bottom: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
   flex: none;
 }
@@ -117,7 +117,7 @@
 .hs-button {
   display: inline-flex; align-items: center; gap: 4px;
   box-sizing: border-box; height: var(--ac-control-md); padding: 0 12px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit; font: inherit; font-size: var(--ac-fs-caption);
   text-decoration: none; cursor: pointer; white-space: nowrap;
 }
@@ -140,8 +140,8 @@
   min-height: 0;
 }
 .hs-left, .hs-right-wrap { overflow: auto; background: var(--ac-surface); }
-.hs-left { border-inline-end: 1px solid var(--ac-line); }
-.hs-right-wrap { border-inline-start: 1px solid var(--ac-line); }
+.hs-left { border-inline-end: var(--ac-border-thin) solid var(--ac-line); }
+.hs-right-wrap { border-inline-start: var(--ac-border-thin) solid var(--ac-line); }
 .hs-center { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 
 /* Puck's drawer items, tighter: a workspace can have hundreds of notes. */
@@ -180,7 +180,7 @@
 
 /* ── Canvas ── */
 .hs-canvas { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
-.hs-canvas__bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--ac-line); flex: none; min-width: 0; }
+.hs-canvas__bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: var(--ac-border-thin) solid var(--ac-line); flex: none; min-width: 0; }
 .hs-viewports { display: inline-flex; gap: 4px; flex: none; }
 .hs-preview-banner {
   display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto;
@@ -210,11 +210,11 @@
 
 /* ── Right panel ── */
 .hs-right { display: flex; flex-direction: column; min-height: 100%; }
-.hs-tabs { display: flex; flex-wrap: nowrap; border-bottom: 1px solid var(--ac-line); position: sticky; top: 0; background: var(--ac-surface); z-index: var(--z-local-1); }
-.hs-tab { flex: 1 1 0; padding: 10px 6px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ac-muted); font: inherit; cursor: pointer; white-space: nowrap; }
+.hs-tabs { display: flex; flex-wrap: nowrap; border-bottom: var(--ac-border-thin) solid var(--ac-line); position: sticky; top: 0; background: var(--ac-surface); z-index: var(--z-local-1); }
+.hs-tab { flex: 1 1 0; padding: 10px 6px; border: 0; border-bottom: var(--ac-border-medium) solid transparent; background: none; color: var(--ac-muted); font: inherit; cursor: pointer; white-space: nowrap; }
 .hs-tab[aria-selected="true"] { color: var(--ac-ink); border-bottom-color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 .hs-panel { padding: 12px; }
-.hs-pattern-note { margin-bottom: 12px; padding: 8px; border: 1px dashed var(--ac-line); border-radius: var(--ac-radius-md); }
+.hs-pattern-note { margin-bottom: 12px; padding: 8px; border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-md); }
 .hs-pattern-note p { margin: 0 0 6px; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 
 /* ── Fields (the custom ones in fields.tsx, and the settings panel) ── */
@@ -225,11 +225,11 @@
 .hs-field__current[data-empty] { color: var(--ac-muted); font-weight: var(--ac-fw-regular); }
 .hs-input {
   box-sizing: border-box; width: 100%; padding: 6px 8px; font: inherit;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-bg); color: inherit;
 }
 .hs-input--code { font-family: var(--onden-font-mono, monospace); font-size: 0.85em; resize: vertical; }
-.hs-pick-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow: auto; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); }
+.hs-pick-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow: auto; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
 .hs-pick { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .hs-pick:hover { background: var(--ac-overlay-hover); }
 .hs-pick[aria-pressed="true"] { background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); }
@@ -241,12 +241,12 @@
 .hs-advanced > summary { cursor: pointer; font-weight: var(--ac-fw-semibold); font-size: var(--ac-fs-caption); }
 
 .hs-suggestions { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.hs-suggestion { padding: 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); }
+.hs-suggestion { padding: 10px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
 .hs-suggestion[data-active] { border-color: var(--ac-accent); }
 .hs-suggestion p { margin: 0 0 8px; }
 .hs-suggestion__actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.hs-assets .publish-log { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--ac-line); }
+.hs-assets .publish-log { margin-top: 20px; padding-top: 12px; border-top: var(--ac-border-thin) solid var(--ac-line); }
 .hs-section__tab { font-weight: var(--ac-fw-regular); color: var(--ac-muted); }
 
 /* 頁面結構: our own title above Puck's outline; Puck's own header (its title is blank in dictionary.ts) is not drawn. */
@@ -266,7 +266,7 @@
 .hs-insert--page { top: 12px; left: 50%; transform: translateX(-50%); }
 .hs-insert__plus {
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
-  border: 2px solid var(--ac-bg); border-radius: var(--ac-radius-full); cursor: pointer; font-size: var(--ac-fs-lg); line-height: 1;
+  border: var(--ac-border-medium) solid var(--ac-bg); border-radius: var(--ac-radius-full); cursor: pointer; font-size: var(--ac-fs-lg); line-height: 1;
   background: var(--ac-accent); color: var(--ac-accent-ink); box-shadow: var(--ac-shadow-float);
 }
 .hs-insert__plus:hover { filter: brightness(1.1); }

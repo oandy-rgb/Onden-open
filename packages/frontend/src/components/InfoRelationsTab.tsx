@@ -71,7 +71,7 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
         <h3 id="info-relations-parent" className="info-relations-heading">{t("Parent")}</h3>
         {parent ? (
           <Button variant="ghost" size="sm" className="links-relation-row" onClick={() => onOpen(parent.node.id)}>
-            <CornerLeftUp size={13} aria-hidden="true" />
+            <CornerLeftUp size={16} aria-hidden="true" />
             <span className="links-relation-title">{title(parent.node)}</span>
           </Button>
         ) : <p className="info-panel-quiet">{t("Top level")}</p>}
@@ -127,7 +127,7 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
       </section>
 
       <Button className="info-relations-full" onClick={() => onOpenFullRelations(node.id)}>
-        <Maximize2 size={14} aria-hidden="true" />
+        <Maximize2 size={16} aria-hidden="true" />
         <span>{t("Full relations")}</span>
       </Button>
     </div>

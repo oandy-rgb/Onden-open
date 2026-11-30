@@ -90,7 +90,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         <Button variant="icon" size="sm" className="ui-search__clear" aria-label={t("Clear search")}
           onMouseDown={(e) => e.preventDefault()} // focus stays in the box, so a picker that closes on blur stays open
           onClick={() => { onValueChange(""); own.current?.focus(); }}>
-          <X size={14} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </Button>
       )}
     </div>

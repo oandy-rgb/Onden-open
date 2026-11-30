@@ -129,7 +129,7 @@ function TagRow({ node, tags, onToggleTag, expandedTagId, cardId, readOnly }: Pr
           {/* A tag only the app puts on a note (收件匣) is also only taken off by the app: filing the capture on the inbox page. */}
           {!readOnly && !isAppliedByAppTag(tag) && <Pressable type="button" className="prop-tag-remove" disabled={busy}
             aria-label={t("Remove #{name} from this note", { name: tag.name })}
-            onClick={() => remove(tag)}><X size={11} /></Pressable>}
+            onClick={() => remove(tag)}><X size={12} /></Pressable>}
         </span>
       ))}
       {readOnly ? null : adding ? (
@@ -185,7 +185,7 @@ function TagRow({ node, tags, onToggleTag, expandedTagId, cardId, readOnly }: Pr
         <Pressable type="button" className="prop-tag prop-tag--add tap-target" disabled={busy} onClick={() => setAdding(true)}
           aria-label={applied.length > 0 ? t("Add a tag") : undefined}
           title={applied.length > 0 ? t("Add a tag") : undefined}>
-          <Plus size={11} aria-hidden="true" />{applied.length === 0 && <> {t("Tag")}</>}
+          <Plus size={12} aria-hidden="true" />{applied.length === 0 && <> {t("Tag")}</>}
         </Pressable>
       )}
       {confirming && (

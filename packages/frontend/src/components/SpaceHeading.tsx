@@ -16,7 +16,7 @@ export default function SpaceHeading({ spaceId, label, shared, dropping }: { spa
       {shared && (
         <Pressable type="button" className="sb-space-members" onClick={() => openSpacesAndMembers(spaceId)}
           aria-label={t("Members and permissions of {space}", { space: label })} title={t("Members and permissions")}>
-          <Users size={11} aria-hidden="true" /> <span className="sb-space-members__text">{t("Members and permissions")}</span>
+          <Users size={12} aria-hidden="true" /> <span className="sb-space-members__text">{t("Members and permissions")}</span>
         </Pressable>
       )}
     </div>

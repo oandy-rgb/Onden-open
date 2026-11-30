@@ -31,7 +31,7 @@ export default function DayNoteBody({ day, nodes, onOpenNode, empty }: Props) {
     // The whole page is the target; the button is the same thing for the keyboard.
     <div className="day-page-body journal-body" onClick={openFromBody}>
       <Button size="sm" variant="ghost" className="day-page-open" onClick={() => onOpenNode(day.id)} aria-label={t("Open {title}", { title: day.title })} title={t("Open note")}>
-        <ExternalLink size={14} aria-hidden="true" />
+        <ExternalLink size={16} aria-hidden="true" />
       </Button>
       <NotePreview nodes={nodes as ContentNode[]} from={day} onNavigate={navigate}>{day.markdown}</NotePreview>
     </div>

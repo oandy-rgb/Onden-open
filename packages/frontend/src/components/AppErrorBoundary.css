@@ -47,7 +47,7 @@
   white-space: pre-wrap;
   word-break: break-word;
   background: var(--ac-overlay-subtle);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
 }
 

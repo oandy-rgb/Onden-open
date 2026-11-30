@@ -506,7 +506,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
             )}
             {skipped.length > 0 && (
               <div className="quick-capture-hint quick-capture-skipped" role="status">
-                <ImageOff size={14} />
+                <ImageOff size={16} />
                 {t("Not attached (not an image Onden can store): {names}", { names: skipped.join("、") })}
               </div>
             )}
@@ -532,7 +532,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
                     aria-label={listening ? t("Stop voice input") : t("Start voice input")}
                     title={listening ? t("Stop voice input") : t("Start voice input")}
                   >
-                    {listening ? <MicOff size={17} aria-hidden="true" /> : <Mic size={17} aria-hidden="true" />}
+                    {listening ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
                   </Pressable>
                 )}
               </div>

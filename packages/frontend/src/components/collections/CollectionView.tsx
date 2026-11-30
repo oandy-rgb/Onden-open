@@ -264,7 +264,7 @@ export default function CollectionView({ source, viewId, schemaFieldKeys = [], s
               title={t("View options")}
               onClick={() => setOptionsOpen((open) => !open)}
             >
-              <Settings2 size={15} aria-hidden="true" />
+              <Settings2 size={16} aria-hidden="true" />
             </Pressable>}
           </div>
         </div>

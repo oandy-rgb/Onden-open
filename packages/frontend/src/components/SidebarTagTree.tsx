@@ -258,7 +258,7 @@ export default function SidebarTagTree({ nav, rename, onCreateTag, onCreateInsid
   const newTagButton = onCreateTag && (
     <Pressable type="button" className="sidebar-tag-new" onClick={() => { if (section) setSectionOpen(true); newTag.toggle(); }}
       title={t("New tag — name it, then shape it on its own page")} aria-label={t("New tag")}>
-      <Plus size={14} />
+      <Plus size={16} />
     </Pressable>
   );
   const body = (
@@ -302,7 +302,7 @@ export default function SidebarTagTree({ nav, rename, onCreateTag, onCreateInsid
               if (e.key === "ArrowRight" && !sectionOpen) { e.preventDefault(); setSectionOpen(true); }
               if (e.key === "ArrowLeft" && sectionOpen) { e.preventDefault(); setSectionOpen(false); }
             }}>
-            <ChevronRight size={14} className="sb-tagtree-chevron" aria-hidden="true" />
+            <ChevronRight size={16} className="sb-tagtree-chevron" aria-hidden="true" />
             {t("Tags")}
           </Pressable>
           {newTagButton}
@@ -439,32 +439,32 @@ function TagRow({
           aria-current={current ? "page" : undefined} aria-haspopup="menu" onClick={onOpen} {...pressHandlers}>
           <span className="sb-tag-hash" aria-hidden="true">#</span>
           <span className="sb-tagtree-label">{name}</span>
-          {pinned && <Pin size={11} className="sb-tagtree-pin" aria-label={t("Pinned")} />}
+          {pinned && <Pin size={12} className="sb-tagtree-pin" aria-label={t("Pinned")} />}
           <span className="sb-tagtree-count" title={tn("1 directly tagged note", "{n} directly tagged notes", count)}>{count}</span>
         </Pressable>
       )}
       {menuAt && (
         <Menu popover={menu} label={t("Tag actions")}>
-          {onCreateInside && <MenuItem onSelect={onCreateInside}><Plus size={14} aria-hidden="true" />{t("New inside")} ▸</MenuItem>}
+          {onCreateInside && <MenuItem onSelect={onCreateInside}><Plus size={16} aria-hidden="true" />{t("New inside")} ▸</MenuItem>}
           {canPin && (
             <MenuItem onSelect={onPin}>
-              {pinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
+              {pinned ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}
               {t(pinned ? "Unpin from top" : "Pin to top")}
             </MenuItem>
           )}
           {canHide && (
             <MenuItem onSelect={onToggleHidden}>
-              {hiddenByChoice ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
+              {hiddenByChoice ? <Eye size={16} aria-hidden="true" /> : <EyeOff size={16} aria-hidden="true" />}
               {t(hiddenByChoice ? "Show in sidebar" : "Hide from sidebar")}
             </MenuItem>
           )}
           {workspaceHidden && canUnhideForAll && (
-            <MenuItem onSelect={onUnhideForAll}><Eye size={14} aria-hidden="true" />{t("Unhide tag")}</MenuItem>
+            <MenuItem onSelect={onUnhideForAll}><Eye size={16} aria-hidden="true" />{t("Unhide tag")}</MenuItem>
           )}
-          {canRename && <MenuItem onSelect={onRename}><Pencil size={14} aria-hidden="true" />{t("Rename")}</MenuItem>}
+          {canRename && <MenuItem onSelect={onRename}><Pencil size={16} aria-hidden="true" />{t("Rename")}</MenuItem>}
           {canDelete && (<>
             <MenuSeparator />
-            <MenuItem danger onSelect={onDelete}><Trash2 size={14} aria-hidden="true" />{t("Delete tag")}</MenuItem>
+            <MenuItem danger onSelect={onDelete}><Trash2 size={16} aria-hidden="true" />{t("Delete tag")}</MenuItem>
           </>)}
         </Menu>
       )}

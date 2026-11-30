@@ -7,7 +7,7 @@
   max-height: 100%;
   overflow: auto;
   padding: 20px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   background: var(--ac-surface);
   color: var(--ac-ink);

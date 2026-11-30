@@ -35,7 +35,7 @@
 .settings-shortcut-row { flex-wrap: wrap; }
 .settings-shortcut-label { flex: 1 1 180px; color: var(--ac-ink); }
 .settings-shortcut-kbd {
-  min-width: 72px; padding: 3px 8px; text-align: center; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-sm);
+  min-width: 72px; padding: 3px 8px; text-align: center; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-sm);
   background: var(--ac-surface); font-family: var(--ac-font-mono); font-size: var(--ac-fs-caption); color: var(--ac-ink);
 }
 .settings-shortcut-kbd.is-recording { border-color: var(--ac-accent); color: var(--ac-accent); }
@@ -82,7 +82,7 @@
 }
 .settings-modal--phone .settings-search { margin: 0 0 8px; }
 .settings-list {
-  list-style: none; margin: 0 0 4px; padding: 0; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg);
+  list-style: none; margin: 0 0 4px; padding: 0; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg);
   background: var(--ac-surface); overflow: hidden;
   /* The phone page scrolls; a card must not be squeezed by its flex column (it clips its last row). */
   flex: none;
@@ -96,7 +96,7 @@
   font: inherit; font-size: var(--ac-fs-prose); line-height: var(--ac-lh-title); text-align: left; cursor: pointer;
 }
 .settings-list > li + li > .settings-list-row::before {
-  content: ""; position: absolute; top: 0; right: 0; left: 52px; border-top: 1px solid var(--ac-line);
+  content: ""; position: absolute; top: 0; right: 0; left: 52px; border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 .settings-list-row:active { background: var(--ac-raised); }
 .settings-list-row:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
@@ -199,7 +199,7 @@
 .settings-system-list, .settings-system-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .settings-system-group {
   display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--ac-radius-md);
-  border: 1px solid transparent; background: var(--ac-danger-soft);
+  border: var(--ac-border-thin) solid transparent; background: var(--ac-danger-soft);
 }
 .settings-system-group-head { display: flex; align-items: center; gap: 8px; }
 .settings-system-kind { font-size: var(--ac-fs-small); color: var(--ac-ink); }
@@ -217,7 +217,7 @@
 .settings-system-chev.open { transform: rotate(180deg); }
 .settings-system-rows { gap: 6px; margin-top: 6px; }
 /* On the group's red fill the plain line all but disappears: the separator is a darker red instead. */
-.settings-system-row { display: flex; align-items: flex-start; gap: 8px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--ac-danger) 25%, transparent); }
+.settings-system-row { display: flex; align-items: flex-start; gap: 8px; padding-top: 6px; border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-danger) 25%, transparent); }
 .settings-system-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .settings-system-ok { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
 

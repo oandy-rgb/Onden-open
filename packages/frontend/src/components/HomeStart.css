@@ -2,7 +2,7 @@
    paper-quiet: this is an orientation surface, not a dashboard. */
 .home-start {
   padding: 18px 40px 4px;
-  border-bottom: 1px solid var(--ac-line);
+  border-bottom: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
 }
 .home-start > * {
@@ -23,7 +23,7 @@
   gap: 6px;
   font-size: var(--ac-fs-caption);
   padding: 5px 12px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-raised);
   color: var(--ac-ink);
@@ -36,7 +36,7 @@
   gap: 3px;
   font-size: var(--ac-fs-caption);
   padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--pin-color, var(--ac-accent)) 45%, transparent);
+  border: var(--ac-border-thin) solid color-mix(in srgb, var(--pin-color, var(--ac-accent)) 45%, transparent);
   border-radius: var(--ac-radius-full);
   background: transparent;
   color: var(--pin-color, var(--ac-accent));
@@ -53,7 +53,7 @@
   font-size: var(--ac-fs-caption);
   font-weight: var(--ac-fw-semibold);
   padding: 4px 11px;
-  border: 1px solid color-mix(in srgb, var(--ac-accent) 40%, transparent);
+  border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 40%, transparent);
   border-radius: var(--ac-radius-full);
   background: color-mix(in srgb, var(--ac-accent) 8%, transparent);
   color: var(--ac-accent);
@@ -72,7 +72,7 @@
   align-items: center;
   gap: 2px;
   padding: 2px 4px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-raised);
 }

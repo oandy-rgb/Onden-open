@@ -17,7 +17,7 @@
   gap: 6px;
   min-height: var(--sb-overlay-h, 34px);
   width: var(--sb-overlay-w, auto);
-  border: 1px solid color-mix(in srgb, var(--ac-accent) 35%, var(--ac-line));
+  border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 35%, var(--ac-line));
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   box-shadow: var(--ac-shadow-float);
@@ -159,7 +159,7 @@
   border-radius: var(--ac-radius-md);
   /* Quiet at rest like the shared icon/ghost buttons (appearance rules §4.8): the
      line stays for layout but draws nothing; hover and "on" are the only paint. */
-  border: 1px solid transparent;
+  border: var(--ac-border-thin) solid transparent;
   background: transparent;
   color: var(--ac-muted);
   font-size: var(--ac-fs-xs);
@@ -189,7 +189,7 @@
 }
 .sb-rename-input {
   background: var(--ac-surface);
-  border: 1px solid var(--ac-accent);
+  border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-sm);
   color: var(--ac-ink);
   font-size: var(--ac-fs-small);

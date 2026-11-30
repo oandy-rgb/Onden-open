@@ -34,10 +34,10 @@ export const INK_COLORS: Array<{ id: string; value: string }> = [
 /** One of four: three draw, Hand pans (one finger; two fingers always pan
  *  and zoom). */
 const TOOLS: Array<InkToolEntry<InkActiveTool>> = [
-  { id: "pen", label: "Pen", icon: <Pen size={15} /> },
-  { id: "highlighter", label: "Highlighter", icon: <Highlighter size={15} /> },
-  { id: "eraser", label: "Eraser", icon: <Eraser size={15} /> },
-  { id: "hand", label: "Hand", icon: <Hand size={15} /> },
+  { id: "pen", label: "Pen", icon: <Pen size={16} /> },
+  { id: "highlighter", label: "Highlighter", icon: <Highlighter size={16} /> },
+  { id: "eraser", label: "Eraser", icon: <Eraser size={16} /> },
+  { id: "hand", label: "Hand", icon: <Hand size={16} /> },
 ];
 
 /** A tool the host adds to the shared group (the PDF's Select and shapes).
@@ -215,13 +215,13 @@ export default function InkToolbar<Extra extends string = never>({
           onClick={onUndo}
           disabled={!canUndo}
           aria-label={t("Undo ({keys})", { keys: formatChord("$mod+z") })} title={t("Undo ({keys})", { keys: formatChord("$mod+z") })}
-        ><Undo2 size={15} /></Pressable>
+        ><Undo2 size={16} /></Pressable>
         <Pressable
           className="ink-tool-btn"
           onClick={onRedo}
           disabled={!canRedo}
           aria-label={t("Redo ({keys})", { keys: formatChord("$mod+shift+z") })} title={t("Redo ({keys})", { keys: formatChord("$mod+shift+z") })}
-        ><Redo2 size={15} /></Pressable>
+        ><Redo2 size={16} /></Pressable>
       </div>
       )}
       {trailing && <div className="ink-toolbar-group ink-toolbar-group--trailing">{trailing}</div>}
@@ -282,7 +282,7 @@ function InkColorGroup({
         aria-label={t("More colors")}
         title={t("More colors")}
         data-ink-more-colors=""
-      >{offQuick ? <span className="ink-compact-dot ink-compact-dot--medium" style={{ "--ink-swatch-color": color } as CSSProperties} /> : <Ellipsis size={15} />}</Pressable>
+      >{offQuick ? <span className="ink-compact-dot ink-compact-dot--medium" style={{ "--ink-swatch-color": color } as CSSProperties} /> : <Ellipsis size={16} />}</Pressable>
       {open && !inline && <Popover popover={pop} label={t("More colors")} className="ink-color-popover">{panel}</Popover>}
       {open && inline && <div className="ink-color-inline">{panel}</div>}
     </div>

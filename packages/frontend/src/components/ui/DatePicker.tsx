@@ -62,7 +62,7 @@ export function DatePicker(props: DatePickerProps) {
     <>
       <button ref={pop.anchor} type="button" className={buttonClass("secondary", "sm", classNames("ui-datepicker-trigger", props.className))}
         aria-haspopup="dialog" aria-expanded={open} aria-label={props.label} onClick={() => { void loadDateReader(); setOpen((o) => !o); }}>
-        <CalendarDays size={14} aria-hidden="true" />
+        <CalendarDays size={16} aria-hidden="true" />
         <span>{props.value ? dayIdLabel(props.value) : t("Pick a date…")}</span>
       </button>
       {open && (

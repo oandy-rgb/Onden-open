@@ -35,15 +35,15 @@ export default function TagActionsMenu({ tag, hide, mergeDisabled, onMove, onMer
       {moreOpen && (
         <Menu popover={moreMenu} label={t("Tag actions")}>
           {onMove && (
-            <MenuItem onSelect={onMove}><CornerDownRight size={14} aria-hidden="true" /> {t("Move under another tag…")}</MenuItem>
+            <MenuItem onSelect={onMove}><CornerDownRight size={16} aria-hidden="true" /> {t("Move under another tag…")}</MenuItem>
           )}
           <MenuItem onSelect={() => void exportTagPack(tag)} title={t("Download this tag as a portable .tagpack.json file")}>
-            <Download size={14} aria-hidden="true" /> {t("Export tag")}
+            <Download size={16} aria-hidden="true" /> {t("Export tag")}
           </MenuItem>
           {canHide && (
             <MenuItem onSelect={() => setHidden(!hidden)}
               title={t(hidden ? "List this tag again in tag lists, chips and suggestions" : "Leave this tag out of tag lists, chips, suggestions and the website — it keeps working")}>
-              {hidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />} {t(hidden ? "Unhide tag" : "Hide tag")}
+              {hidden ? <Eye size={16} aria-hidden="true" /> : <EyeOff size={16} aria-hidden="true" />} {t(hidden ? "Unhide tag" : "Hide tag")}
             </MenuItem>
           )}
           {reserved ? (
@@ -52,11 +52,11 @@ export default function TagActionsMenu({ tag, hide, mergeDisabled, onMove, onMer
             <MenuLabel>{t("Built-in function tag — it can be renamed, but not deleted or merged while that function is on.")}</MenuLabel>
           ) : (<>
             <MenuItem disabled={mergeDisabled} title={t("Fold this tag into another — shows what changes first")} onSelect={onMerge}>
-              <Merge size={14} aria-hidden="true" /> {t("Merge into…")}
+              <Merge size={16} aria-hidden="true" /> {t("Merge into…")}
             </MenuItem>
             <MenuSeparator />
             <MenuItem danger title={t("Delete this tag — shows what it affects first")} onSelect={onDelete}>
-              <Trash2 size={14} aria-hidden="true" /> {t("Delete tag")}
+              <Trash2 size={16} aria-hidden="true" /> {t("Delete tag")}
             </MenuItem>
           </>)}
         </Menu>

@@ -143,9 +143,9 @@ export default function PresentationPlayer({ markdown, title, from, data, startA
       )}
       {typed && <p className="presentation-goto" role="status">{t("Go to slide {n}", { n: Math.min(pages.length, Math.max(1, Number(typed))) })}</p>}
       <div className="presentation-bar">
-        <Pressable type="button" aria-label={t("Previous slide")} disabled={index === 0} onClick={() => go(-1)}><ChevronLeft size={18} /></Pressable>
+        <Pressable type="button" aria-label={t("Previous slide")} disabled={index === 0} onClick={() => go(-1)}><ChevronLeft size={20} /></Pressable>
         <span className="presentation-count">{index + 1} / {pages.length}</span>
-        <Pressable type="button" aria-label={t("Next slide")} disabled={index === last} onClick={() => go(1)}><ChevronRight size={18} /></Pressable>
+        <Pressable type="button" aria-label={t("Next slide")} disabled={index === last} onClick={() => go(1)}><ChevronRight size={20} /></Pressable>
         <CloseButton className="presentation-exit" label={t("Leave the slides")} onClick={onClose} />
       </div>
     </div>

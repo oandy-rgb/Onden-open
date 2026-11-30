@@ -15,7 +15,7 @@
 .quick-add-row { display: flex; gap: 8px; align-items: stretch; }
 .quick-add-input {
   flex: 1; min-width: 0; min-height: var(--ac-tap); padding: 0 12px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: var(--ac-surface); color: var(--ac-ink);
   font-family: inherit; font-size: var(--ac-fs-input); /* 16px+: iOS does not zoom the page on focus */
 }
@@ -33,7 +33,7 @@
 .quick-add-chip {
   display: inline-flex; align-items: center; gap: 6px;
   min-height: var(--ac-tap); padding: 0 12px; border-radius: var(--ac-radius-full);
-  border: 1px solid var(--ac-line); background: var(--ac-surface);
+  border: var(--ac-border-thin) solid var(--ac-line); background: var(--ac-surface);
   color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-caption);
 }
 span.quick-add-chip { min-height: var(--ac-control-md); color: var(--ac-muted); }
@@ -41,7 +41,7 @@ span.quick-add-chip { min-height: var(--ac-control-md); color: var(--ac-muted); 
 .quick-add-chip.is-removable:hover { background: var(--ac-overlay-hover); }
 .quick-add-chip.is-removable:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 
-.quick-add-added { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--ac-line); display: flex; flex-direction: column; gap: 6px; }
+.quick-add-added { list-style: none; margin: 0; padding: 8px 0 0; border-top: var(--ac-border-thin) solid var(--ac-line); display: flex; flex-direction: column; gap: 6px; }
 .quick-add-added li { display: flex; flex-direction: column; gap: 2px; }
 .quick-add-added-title { color: var(--ac-ink); overflow-wrap: anywhere; }
 .quick-add-added-place { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
@@ -54,10 +54,10 @@ span.quick-add-chip { min-height: var(--ac-control-md); color: var(--ac-muted); 
 .quick-add-place-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* A piece that looked like a date or time and was not understood: marked in the title and explained under the chips. */
-.quick-add-doubt-mark { background: var(--ac-warning-soft); color: inherit; border-bottom: 2px solid var(--ac-warning); padding: 0 2px; }
+.quick-add-doubt-mark { background: var(--ac-warning-soft); color: inherit; border-bottom: var(--ac-border-medium) solid var(--ac-warning); padding: 0 2px; }
 .quick-add-doubt {
   margin: 0; padding: 8px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  border: 1px solid var(--ac-warning); border-radius: var(--ac-radius-md); background: var(--ac-warning-soft);
+  border: var(--ac-border-thin) solid var(--ac-warning); border-radius: var(--ac-radius-md); background: var(--ac-warning-soft);
   font-size: var(--ac-fs-caption); color: var(--ac-ink);
 }
 .quick-add-doubt > span { flex: 1 1 12em; min-width: 0; }
@@ -76,7 +76,7 @@ span.quick-add-chip { min-height: var(--ac-control-md); color: var(--ac-muted); 
 .quick-add-slot-length.is-selected { border-color: var(--ac-accent); background: var(--ac-accent-soft); }
 .quick-add-slot-clock { display: flex; flex-wrap: wrap; gap: 10px; }
 .quick-add-slot-part { display: flex; flex-direction: column; gap: 2px; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.quick-add-slot-clock select { min-height: var(--ac-control-md); padding: 0 8px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-input); }
+.quick-add-slot-clock select { min-height: var(--ac-control-md); padding: 0 8px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-input); }
 .quick-add-slot-tasks { display: flex; flex-direction: column; gap: 2px; }
 .quick-add-slot-tasks-title { margin: 4px 0 0; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .quick-add-slot-tasks ul { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow-y: auto; }

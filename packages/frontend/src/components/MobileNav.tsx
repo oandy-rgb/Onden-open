@@ -113,7 +113,7 @@ export default function MobileNav({
           aria-label={t("Capture")}
           title={t("Capture")}
         >
-          <Plus size={26} />
+          <Plus size={24} />
         </Pressable>
 
         {right.map((d) => <BarSlot key={d.id} destination={d} onUnpin={() => nav.unpin(d.id, "phone")} />)}

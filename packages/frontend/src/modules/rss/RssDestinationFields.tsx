@@ -78,7 +78,7 @@ export default function RssDestinationFields({ value, onChange, quickTagIds = []
               <Pressable type="button" className="prop-tag-remove" disabled={disabled}
                 aria-label={t("Remove #{name}", { name: label(id) })}
                 onClick={() => onChange({ ...value, tagIds: value.tagIds.filter((tagId) => tagId !== id) })}>
-                <X size={11} />
+                <X size={12} />
               </Pressable>
             </span>
           ))}

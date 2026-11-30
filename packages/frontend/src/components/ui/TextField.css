@@ -4,7 +4,7 @@
   width: 100%;
   min-height: 36px;
   padding: 6px 10px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: inherit;

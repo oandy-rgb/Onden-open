@@ -19,7 +19,7 @@ export default function NoteFontLink({ ctx }: { ctx: SettingContext }) {
           <span className="settings-list-icon" aria-hidden="true"><Type /></span>
           <span className="settings-list-label">{t("Note font")}</span>
           <span className="settings-list-value">{noteFontName(font, t)}</span>
-          <ChevronRight size={18} className="settings-list-chevron" aria-hidden="true" />
+          <ChevronRight size={20} className="settings-list-chevron" aria-hidden="true" />
         </Pressable>
       </li>
     </ul>

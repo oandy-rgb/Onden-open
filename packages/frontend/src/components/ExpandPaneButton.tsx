@@ -18,6 +18,6 @@ export default function ExpandPaneButton({ expanded, enter, exit }: ReturnType<t
       aria-label={label}
       title={label}
       onClick={expanded ? exit : enter}
-    >{expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</Pressable>
+    >{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</Pressable>
   );
 }

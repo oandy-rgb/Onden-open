@@ -127,7 +127,7 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
                     {o.hint && <span className="place-picker-hint">{o.hint}</span>}
                   </span>
                   {here && currentMark === "here" && <Chip>{t("Current place")}</Chip>}
-                  {here && currentMark === "chosen" && <Check size={15} aria-hidden="true" />}
+                  {here && currentMark === "chosen" && <Check size={16} aria-hidden="true" />}
                 </li>
               </Fragment>
             );

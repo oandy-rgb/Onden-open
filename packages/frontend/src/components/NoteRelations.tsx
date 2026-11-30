@@ -51,7 +51,7 @@ function RelationSection({ title, count, collapsible = false, className, childre
       <h2 id={headingId} className="note-relations-heading">
         {collapsible ? (
           <Pressable type="button" className="note-relations-toggle tap-target" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+            {open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
             <span>{title}</span>{countEl}
           </Pressable>
         ) : <><span>{title}</span>{countEl}</>}
@@ -67,7 +67,7 @@ function SubNotesHeading({ id, count, folded, onToggle }: { id: string; count: n
   return (
     <h2 id={id} className="note-relations-heading">
       <Pressable type="button" className="note-relations-toggle tap-target" aria-expanded={!folded} onClick={onToggle}>
-        {folded ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+        {folded ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
         <span>{t("Sub-notes")}</span><span className="ov-panel-count">{count}</span>
       </Pressable>
     </h2>

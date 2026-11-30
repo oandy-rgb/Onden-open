@@ -38,7 +38,7 @@
   display: grid;
   place-items: center;
   min-height: 120px;
-  border: 1px dashed var(--ac-line);
+  border: var(--ac-border-thin) dashed var(--ac-line);
   border-radius: var(--ac-radius-md);
   color: var(--ac-muted);
   font-size: var(--ac-fs-small);
@@ -73,7 +73,7 @@
 /* Block / section / note embeds: the source's text, read-only, with the
    source line under it. */
 .md-transclusion {
-  border-left: 3px solid var(--ac-line);
+  border-left: var(--ac-border-thick) solid var(--ac-line);
   padding: 2px 0 2px 12px;
 }
 .md-transclusion-body > :first-child { margin-top: 0; }
@@ -114,7 +114,7 @@
 .md-embed-restore:disabled { color: var(--ac-muted); cursor: default; }
 /* A target that is not there reads as a missing embed, not as link text. */
 [data-embed-state="notFound"] > .md-embed-notice {
-  border-left: 3px solid var(--ac-line);
+  border-left: var(--ac-border-thick) solid var(--ac-line);
   padding: 4px 8px;
 }
 /* In the editor the excerpt sits inside .cm-content, whose pre-wrapped
@@ -155,7 +155,7 @@
   gap: 4px 8px;
   min-height: 44px;
   padding: 0 8px 0 0;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
 }
@@ -172,7 +172,7 @@
   content: "";
   position: absolute;
   inset: 12px;
-  border: 2px solid var(--ac-muted);
+  border: var(--ac-border-medium) solid var(--ac-muted);
   border-radius: var(--ac-radius-sm);
   background: transparent;
 }
@@ -188,7 +188,7 @@
   width: 6px;
   height: 11px;
   border: solid var(--ac-accent-ink);
-  border-width: 0 2px 2px 0;
+  border-width: 0 var(--ac-border-medium) var(--ac-border-medium) 0;
   transform: rotate(45deg);
 }
 .md-task-box[aria-disabled="true"] {

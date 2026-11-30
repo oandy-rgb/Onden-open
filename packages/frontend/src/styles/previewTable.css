@@ -8,7 +8,7 @@
 }
 .obsidian-preview--md th,
 .obsidian-preview--md td {
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   padding: 6px 10px;
   text-align: left;
 }

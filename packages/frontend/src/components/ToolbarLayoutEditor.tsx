@@ -71,9 +71,9 @@ function ToolbarSurfaceEditor({ surface, title, hint }: { surface: ToolbarSurfac
               <span className="nav-reorder-actions">
                 {selected === tool.id && <>
                   <Button variant="icon" size="sm" aria-label={t("Move “{name}” up", { name })}
-                    disabled={index === 0} onClick={() => change(moveTool(stored, surface, tool.id, -1))}><ArrowUp size={14} /></Button>
+                    disabled={index === 0} onClick={() => change(moveTool(stored, surface, tool.id, -1))}><ArrowUp size={16} /></Button>
                   <Button variant="icon" size="sm" aria-label={t("Move “{name}” down", { name })}
-                    disabled={index === last} onClick={() => change(moveTool(stored, surface, tool.id, 1))}><ArrowDown size={14} /></Button>
+                    disabled={index === last} onClick={() => change(moveTool(stored, surface, tool.id, 1))}><ArrowDown size={16} /></Button>
                 </>}
                 <Switch on label={t("Show “{name}” in the toolbar", { name })} onChange={() => change(setToolShown(stored, surface, tool.id, false))} />
               </span>

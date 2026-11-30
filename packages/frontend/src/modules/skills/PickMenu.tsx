@@ -20,7 +20,7 @@ export default function PickMenu({ label, options, empty, disabled, onPick }: {
     <>
       <Button ref={popover.anchor} size="sm" variant="ghost" disabled={disabled} aria-haspopup="menu" aria-expanded={open}
         onClick={() => setOpen((was) => !was)}>
-        <Plus size={14} aria-hidden="true" /> {label}
+        <Plus size={16} aria-hidden="true" /> {label}
       </Button>
       {open && (
         <Menu popover={popover} label={label}>

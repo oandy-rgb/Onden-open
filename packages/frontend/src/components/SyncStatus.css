@@ -7,7 +7,7 @@
 /* State is carried by shape as well as colour: online is a filled dot, offline
  * a hollow ring, so it reads without telling green from grey. */
 .status-dot.online  { background: var(--ac-success); }
-.status-dot.offline { box-sizing: border-box; background: transparent; border: 2px solid var(--ac-muted); }
+.status-dot.offline { box-sizing: border-box; background: transparent; border: var(--ac-border-medium) solid var(--ac-muted); }
 
 /* P0-4 sync-status chip: dot + pending-writes count (count hidden at 0). */
 .sync-status {
@@ -23,7 +23,7 @@
   border-radius: var(--ac-radius-md);
   color: var(--ac-muted);
   background: var(--ac-overlay-subtle);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   font-variant-numeric: tabular-nums;
 }
 
@@ -38,7 +38,7 @@
    transient toast, so the user can always SEE unsynced work and force a drain. */
 .sync-status--btn {
   background: transparent;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   padding: 3px 8px;
   cursor: pointer;
@@ -87,7 +87,7 @@
 .sync-trouble-action {
   font: inherit;
   padding: 3px 8px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: inherit;

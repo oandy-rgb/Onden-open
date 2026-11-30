@@ -120,7 +120,7 @@ export default function ConflictList({ conflicts, nodes, onOpenNode, onRevert, o
               )}
               <Pressable className="conflict-item-dismiss" onClick={() => onDismiss(e.id)}
                 aria-label={t("Dismiss — keep the current value, hide this conflict")} title={t("Dismiss — keep the current value, hide this conflict")}>
-                <X size={11} />
+                <X size={12} />
               </Pressable>
             </div>
           </div>

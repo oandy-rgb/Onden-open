@@ -7,7 +7,7 @@
 
 .tag-field-item, .tag-field-add, .tag-fn-entry {
   display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--ac-tap); padding: 0 12px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); background: var(--ac-surface); color: var(--ac-ink);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: var(--ac-surface); color: var(--ac-ink);
   font: inherit; font-size: var(--ac-fs-ui);
 }
 button.tag-field-item { cursor: grab; }
@@ -21,7 +21,7 @@ button.tag-field-item:hover { background: var(--ac-overlay-hover); }
 .tag-field-add:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
 
 .tag-fn-entry { padding-right: 4px; background: var(--ac-accent-soft); color: var(--ac-accent); border-color: transparent; }
-.tag-fn-entry.is-dormant { background: none; border: 1px dashed var(--ac-line); color: var(--ac-muted); }
+.tag-fn-entry.is-dormant { background: none; border: var(--ac-border-thin) dashed var(--ac-line); color: var(--ac-muted); }
 .tag-fn-entry-note { color: var(--ac-muted); font-size: var(--ac-fs-xs); }
 .tag-fn-entry-remove {
   display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0;
@@ -33,7 +33,7 @@ button.tag-field-item:hover { background: var(--ac-overlay-hover); }
 
 .ui-popover.tag-field-popover { display: flex; flex-direction: column; gap: 10px; width: min(320px, calc(100vw - 16px)); box-sizing: border-box; padding: 14px; }
 .tag-field-popover .schema-field-grid { grid-template-columns: minmax(0, 1fr); }
-.tag-field-popover-actions { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--ac-line); }
+.tag-field-popover-actions { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: var(--ac-border-thin) solid var(--ac-line); }
 .tag-field-popover-actions button { min-height: var(--ac-tap); padding: 0 14px; border: 0; border-radius: var(--ac-radius-md); background: none; color: inherit; font: inherit; cursor: pointer; }
 .tag-field-popover-delete { color: var(--ac-danger); }
 .tag-field-popover-done { background: var(--ac-accent) !important; color: var(--ac-accent-ink); }

@@ -65,7 +65,7 @@ function AddViewButton({ ownerId, tabs, actions, fields, ownerKind, onSelect, on
     <>
       <Pressable ref={pop.anchor} type="button" className="view-tab view-tab--add" aria-haspopup="dialog" aria-expanded={open}
         aria-label={t("Add a view")} title={t("Add a view")} disabled={actions.busy} onClick={() => setOpen((o) => !o)}>
-        <Plus size={14} aria-hidden="true" />
+        <Plus size={16} aria-hidden="true" />
         <span className="view-tab-add-label">{t("Add a view")}</span>
       </Pressable>
       {open && <AddViewPanel popover={pop} source={addView} onEditFields={onEditFields} onClose={close} />}

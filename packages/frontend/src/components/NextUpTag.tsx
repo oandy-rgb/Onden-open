@@ -18,7 +18,7 @@ export default function NextUpTag({ onOpen }: { onOpen: () => void }) {
   const when = next.minutes < 60 ? t("in {n} min", { n: next.minutes }) : t("in {n} h", { n: Math.round(next.minutes / 60) });
   return (
     <Pressable type="button" className="topbar-next-up topbar-desktop-only" onClick={onOpen} title={t("Go to Tasks")}>
-      <Clock size={13} aria-hidden="true" />
+      <Clock size={16} aria-hidden="true" />
       <span className="topbar-next-up-text">{clockLabel(next.item.at)} {next.item.title} · {when}</span>
     </Pressable>
   );

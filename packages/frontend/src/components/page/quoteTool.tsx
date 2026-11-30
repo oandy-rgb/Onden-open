@@ -6,6 +6,6 @@ import type { InkToolEntry } from "../InkToolbar";
 export const QUOTE_TOOL: InkToolEntry<"quote"> = {
   id: "quote",
   label: "Quote",
-  icon: <BoxSelect size={15} />,
+  icon: <BoxSelect size={16} />,
   hint: "Drag a frame over an area, then copy a reference to paste into any note",
 };

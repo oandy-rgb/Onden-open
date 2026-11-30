@@ -42,7 +42,7 @@ export default function PageMoreMenu({
         title={t("More")}
         data-pdf-more
         onClick={() => setOpen((cur) => !cur)}
-      ><MoreHorizontal size={15} /></Button>
+      ><MoreHorizontal size={16} /></Button>
       {open && (
         <Menu popover={pop} label={t("More")}>
           <MenuItem checked={fingerDraws} keepOpen data-ink-finger-draws={fingerDraws ? "on" : "off"} onSelect={onToggleFingerDraws}>

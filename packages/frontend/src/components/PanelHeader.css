@@ -15,7 +15,7 @@
     margin-bottom: 0;
     padding: 4px 16px 4px 8px;
     min-height: 48px;
-    border-bottom: 1px solid var(--ac-line);
+    border-bottom: var(--ac-border-thin) solid var(--ac-line);
     flex-shrink: 0;
   }
   .panel-header--phone .panel-header-title {

@@ -61,8 +61,8 @@ export default function AiSettings({ ctx }: { ctx: SettingContext }) {
   };
   const add = (
     <div className="ai-add">
-      <Button variant="secondary" className="ai-touch" onClick={() => setDialog({ kind: "connection" })}><Plus size={14} aria-hidden="true" /> {t("New connection")}</Button>
-      <Button variant="secondary" className="ai-touch" onClick={() => setDialog({ kind: "ai" })}><Plus size={14} aria-hidden="true" /> {t("New AI")}</Button>
+      <Button variant="secondary" className="ai-touch" onClick={() => setDialog({ kind: "connection" })}><Plus size={16} aria-hidden="true" /> {t("New connection")}</Button>
+      <Button variant="secondary" className="ai-touch" onClick={() => setDialog({ kind: "ai" })}><Plus size={16} aria-hidden="true" /> {t("New AI")}</Button>
     </div>
   );
 
@@ -94,12 +94,12 @@ export default function AiSettings({ ctx }: { ctx: SettingContext }) {
                 {data.codes.map((c) => <CodeCard key={c.id} code={c} data={data} online={ctx.online} onRevoke={() => void reloadIfDone(revokeCode(c))} />)}
               </ul>
             )}
-            <div className="ai-add"><Button variant="secondary" className="ai-touch" onClick={() => setDialog({ kind: "connection" })}><Plus size={14} aria-hidden="true" /> {t("New connection")}</Button></div>
+            <div className="ai-add"><Button variant="secondary" className="ai-touch" onClick={() => setDialog({ kind: "connection" })}><Plus size={16} aria-hidden="true" /> {t("New connection")}</Button></div>
           </section>
           <section className="ai-area" aria-label={t("Your AIs")}>
             <h3>{t("Your AIs")}</h3>
             {roles.length === 0 ? <p className="setting-note">{t("No AI yet.")}</p> : <ul className="ai-list">{roles.map((r) => roleCard(r, false))}</ul>}
-            <div className="ai-add"><Button variant="secondary" className="ai-touch" onClick={() => setDialog({ kind: "ai" })}><Plus size={14} aria-hidden="true" /> {t("New AI")}</Button></div>
+            <div className="ai-add"><Button variant="secondary" className="ai-touch" onClick={() => setDialog({ kind: "ai" })}><Plus size={16} aria-hidden="true" /> {t("New AI")}</Button></div>
           </section>
         </>
       )}

@@ -266,10 +266,10 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
           title={mention ? t("The note after @ decides where it goes") : undefined}>
           <span className="quick-add-place-label">{t("Put it in")}</span>
           <span className="quick-add-place-name">
-            {space.kind === "personal" ? <Lock size={13} aria-hidden="true" /> : <Users size={13} aria-hidden="true" />}
+            {space.kind === "personal" ? <Lock size={16} aria-hidden="true" /> : <Users size={16} aria-hidden="true" />}
             {spaceLabel(space)}{pickedNote ? <> › <span className="quick-add-place-note">{displayTitle(pickedNote.title)}</span></> : null}
           </span>
-          <ChevronRight size={14} aria-hidden="true" />
+          <ChevronRight size={16} aria-hidden="true" />
         </Button>
       )}
 

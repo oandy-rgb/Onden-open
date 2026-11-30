@@ -1529,7 +1529,7 @@ function MarkdownEditor({
         <Pressable key={`__create-${create.__create}`} className={`slash-menu-item slash-menu-item--create${active}`}
           onMouseDown={() => applyItem(item)}
           onMouseEnter={() => setSelIdx(i)}>
-          <span className="slash-menu-icon"><Plus size={14} /></span>
+          <span className="slash-menu-icon"><Plus size={16} /></span>
           <span className="slash-menu-title">{label}</span>
         </Pressable>
       );
@@ -1564,7 +1564,7 @@ function MarkdownEditor({
         <Pressable key={`task-${task.id}`} className={`slash-menu-item slash-menu-item--task${active}`}
           onMouseDown={() => applyItem(task)}
           onMouseEnter={() => setSelIdx(i)}>
-          <span className="slash-menu-icon" aria-hidden="true">{task.done ? <CheckSquare size={14} /> : <Square size={14} />}</span>
+          <span className="slash-menu-icon" aria-hidden="true">{task.done ? <CheckSquare size={16} /> : <Square size={16} />}</span>
           <span className="slash-menu-title"><SnippetText snippet={{ text: task.title, ranges: task.ranges ?? [] }} markClassName="search-hl" /></span>
           <span className="slash-menu-source">{task.hint}</span>
         </Pressable>
@@ -1747,7 +1747,7 @@ function MarkdownEditor({
             aria-label={t("Hide keyboard")}
             {...barPress(leaveEditor)}
           >
-            <ChevronDown size={18} />
+            <ChevronDown size={20} />
           </Pressable>
         </div>
       )}

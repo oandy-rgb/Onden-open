@@ -751,7 +751,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
                     {article.published_at && <span>{dateLabel(article.published_at, "short")}</span>}
                     {article.url && (
                       <Link href={article.url} target="_blank" rel="noreferrer noopener" className="rss-article-link">
-                        <ExternalLink size={11} /> {t("original")}
+                        <ExternalLink size={12} /> {t("original")}
                       </Link>
                     )}
                   </div>
@@ -780,7 +780,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
                   <div className="rss-end-actions">
                     <Button type="button" variant="primary" size="sm" className="rss-end-btn" aria-expanded={writeOpen}
                       onClick={() => setWriteOpen((v) => !v)}>
-                      <PenLine size={14} aria-hidden /> {t("Write something")}
+                      <PenLine size={16} aria-hidden /> {t("Write something")}
                     </Button>
                     {saveControl}
                     {writeOpen && (
@@ -832,7 +832,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
                     <span className="rss-quote-options">
                       {dayNotes.enabled() && (
                         <Pressable type="button" className="rss-quote-main" onClick={() => choose(quote, () => void quoteIntoToday(quote))}>
-                          <Quote size={14} aria-hidden /> {t("Put in today's note")}
+                          <Quote size={16} aria-hidden /> {t("Put in today's note")}
                         </Pressable>
                       )}
                       {quoteTarget && quoteTarget !== todayNoteId && (

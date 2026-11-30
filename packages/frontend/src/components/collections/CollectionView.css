@@ -17,7 +17,7 @@
   padding: 4px 10px;
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: var(--ac-border-medium) solid transparent;
   border-radius: 0;
   font-size: var(--ac-fs-caption);
   color: var(--ac-muted);
@@ -46,7 +46,7 @@
   align-items: center;
   padding: 4px 8px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
@@ -75,7 +75,7 @@
 .cv-groupby-select {
   padding: 3px 6px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   font-size: var(--ac-fs-xs);
   color: var(--ac-ink);
@@ -104,7 +104,7 @@
   font-size: var(--ac-fs-caption);
   color: var(--ac-danger);
   background: var(--ac-danger-soft);
-  border: 1px solid color-mix(in srgb, var(--ac-danger) 40%, var(--ac-line));
+  border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-danger) 40%, var(--ac-line));
   border-radius: var(--ac-radius-md);
   padding: 8px 10px;
   margin: 0;
@@ -117,7 +117,7 @@
   gap: 16px;
   padding: 10px 12px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   position: relative;
 }
@@ -155,7 +155,7 @@
   font-size: var(--ac-fs-caption);
   padding: 3px 6px;
   background: var(--ac-raised);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   color: var(--ac-ink);
   min-width: 0;
@@ -180,7 +180,7 @@
   font-size: var(--ac-fs-xs);
   padding: 3px 8px;
   background: var(--ac-raised);
-  border: 1px dashed var(--ac-line);
+  border: var(--ac-border-thin) dashed var(--ac-line);
   border-radius: var(--ac-radius-sm);
   color: var(--ac-muted);
   cursor: pointer;
@@ -200,7 +200,7 @@
 /* ── Table layout ──────────────────────────────────────────────────────── */
 .cv-table-wrap {
   overflow-x: auto;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
 }
 /* Windowed (>300 rows): the wrap becomes the vertical scroll container so the
@@ -224,7 +224,7 @@
 .cv-table th, .cv-table td {
   text-align: left;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--ac-line);
+  border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 .cv-table th {
   font-size: var(--ac-fs-xs);
@@ -296,7 +296,7 @@
   margin: -2px -4px;
   color: var(--ac-ink);
   background: var(--ac-surface);
-  border: 1px solid var(--ac-accent);
+  border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-sm);
   outline: none;
 }
@@ -306,7 +306,7 @@
   font-weight: var(--ac-fw-semibold);
   color: var(--ac-muted);
   background: var(--ac-surface);
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
   border-bottom: none;
 }
 
@@ -343,7 +343,7 @@
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   padding: 0 7px;
 }
@@ -362,7 +362,7 @@
   flex-direction: column;
   gap: 8px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   padding: 8px;
 }
@@ -404,7 +404,7 @@
   gap: 6px;
   padding: 8px 10px;
   background: var(--ac-bg);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
 }
 .cv-kanban-card:hover { background: var(--ac-overlay-hover); }
@@ -436,7 +436,7 @@
   gap: 4px;
   padding: 1px 6px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   font-size: var(--ac-fs-xs);
 }
@@ -465,7 +465,7 @@
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   padding: 2px 6px;
   cursor: pointer;
@@ -494,7 +494,7 @@
   width: 26px;
   height: 26px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   color: var(--ac-ink);
   cursor: pointer;
@@ -510,7 +510,7 @@
 .cv-cal-today {
   padding: 4px 10px;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
@@ -529,7 +529,7 @@
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 1px;
   background: var(--ac-line);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   overflow: hidden;
 }
@@ -623,7 +623,7 @@
   text-align: left;
   padding: 0;
   background: var(--ac-surface);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   overflow: hidden;
   cursor: pointer;
@@ -685,7 +685,7 @@
   gap: 4px;
   padding: 1px 6px;
   background: var(--ac-raised);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-lg);
   font-size: var(--ac-fs-xs);
   max-width: 100%;
@@ -711,7 +711,7 @@
   gap: 6px;
   padding: 6px 10px;
   background: var(--ac-surface);
-  border: 1px dashed var(--ac-line);
+  border: var(--ac-border-thin) dashed var(--ac-line);
   border-radius: var(--ac-radius-md);
 }
 .cv-quickadd-input-wrap:focus-within {
@@ -743,7 +743,7 @@
 .cv-quickadd-hint kbd {
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-sm);
   padding: 0 4px;
   background: var(--ac-raised);
@@ -757,7 +757,7 @@
 /* A calendar's date field / cards' cover, changed from the view's ⋯ menu. */
 .cv-param-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0 0 10px; }
 .cv-param-edit label { display: grid; gap: 4px; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.cv-param-edit select { font: inherit; font-size: var(--ac-fs-small); padding: 4px 8px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
+.cv-param-edit select { font: inherit; font-size: var(--ac-fs-small); padding: 4px 8px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
 
 /* A view inherited from a parent tag (rule 5): read only, can be copied. */
 .cv-inherited { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
@@ -783,7 +783,7 @@
   gap: 4px;
   height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);

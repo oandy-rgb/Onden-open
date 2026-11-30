@@ -245,5 +245,5 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
 
 function BackButton({ onBack }: { onBack: () => void }) {
   const t = useT();
-  return <Button variant="ghost" size="sm" className="sm-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true" /> {t("Back")}</Button>;
+  return <Button variant="ghost" size="sm" className="sm-back" onClick={onBack}><ChevronLeft size={16} aria-hidden="true" /> {t("Back")}</Button>;
 }

@@ -153,7 +153,7 @@ function NavigationBar(props: Partial<NavigationProps> & { preview?: boolean; on
         <Pressable ref={more.anchor} type="button" className={classNames("topbar-mode-btn topbar-more-btn", foldedCurrent && "active")}
           aria-haspopup="menu" aria-expanded={moreOpen} aria-current={foldedCurrent ? "page" : undefined}
           onClick={preview ? undefined : () => setMoreOpen((open) => !open)}>
-          <span>{t("More")}</span><ChevronDown size={14} aria-hidden="true" />
+          <span>{t("More")}</span><ChevronDown size={16} aria-hidden="true" />
           {/* One dot when an entry folded inside has something new. */}
           <NavMarks indicators={inMore.flatMap((d) => d.indicators)} dotOnly />
         </Pressable>
@@ -192,7 +192,7 @@ function NavigationBar(props: Partial<NavigationProps> & { preview?: boolean; on
         {modules.map(({ id, label, Icon, indicators }) => (
           <span key={id} data-measure="module" className="topbar-mode-btn"><Icon size={16} /><span>{t(label)}</span><NavMarks indicators={indicators} /></span>
         ))}
-        <span data-measure="more" className="topbar-mode-btn topbar-more-btn"><span>{t("More")}</span><ChevronDown size={14} /></span>
+        <span data-measure="more" className="topbar-mode-btn topbar-more-btn"><span>{t("More")}</span><ChevronDown size={16} /></span>
       </div></div>}
     </nav>
   );
@@ -294,7 +294,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
             {phone && (
               <Pressable type="button" className="account-row" disabled={accountBusy}
                 onClick={() => { setUserMenuOpen(false); onOpenSettings(); }}>
-                <Settings size={18} aria-hidden="true" /><span>{t("Settings")}</span>
+                <Settings size={20} aria-hidden="true" /><span>{t("Settings")}</span>
               </Pressable>
             )}
           </AccountPanel>
@@ -314,7 +314,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
         <AppNavigation mode={mode} setMode={setMode} activePanel={activePanel}
           onOpenModule={onOpenModule} onOpenFeature={onOpenFeature} />
         <Pressable className="palette-trigger topbar-desktop-only" onClick={onOpenPalette} aria-label={t("Command palette")}>
-          <Search size={15} aria-hidden="true" />
+          <Search size={16} aria-hidden="true" />
           <span>{t("Search")}…</span>
           {paletteKeys && <kbd>{paletteKeys}</kbd>}
         </Pressable>
@@ -333,7 +333,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
         {phone && (
           <Button type="button" variant="icon" size="sm" className="topbar-phone-search" onClick={onOpenPalette}
             title={t("Search")} aria-label={t("Search")}>
-            <Search size={18} aria-hidden="true" />
+            <Search size={20} aria-hidden="true" />
           </Button>
         )}
         {!phone && avatar}

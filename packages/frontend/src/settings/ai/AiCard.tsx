@@ -60,9 +60,9 @@ export default function AiCard({ role, connection, state, merged, online, onEdit
         {merged && key && <Button variant="secondary" size="sm" className="ai-touch" disabled={!online || test.result === "testing"} onClick={() => void test.run()}>{t("Test")}</Button>}
         {(merged || off) && <Button variant={off ? "primary" : "secondary"} size="sm" className="ai-touch" disabled={!online} onClick={onChangeConnection}>{t("Change connection")}</Button>}
         <Button variant="secondary" size="sm" className="ai-touch" aria-label={t("Edit {name}", { name: role.name })} onClick={onEdit}>{t("Edit")}</Button>
-        {merged && key && onDeleteKey && <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Delete the key “{name}”", { name: key.label })} onClick={onDeleteKey}><Trash2 size={13} aria-hidden="true" /> {t("Delete")}</Button>}
+        {merged && key && onDeleteKey && <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Delete the key “{name}”", { name: key.label })} onClick={onDeleteKey}><Trash2 size={16} aria-hidden="true" /> {t("Delete")}</Button>}
         {merged && connection.kind === "code" && <Button variant="secondary" size="sm" className="ai-touch" aria-expanded={how} onClick={() => setHow(!how)}>{t("How to connect")}</Button>}
-        {merged && connection.kind === "code" && onRevokeCode && <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Revoke the connection code “{name}”", { name: connection.code.name || t("Code without a name") })} onClick={onRevokeCode}><Unplug size={13} aria-hidden="true" /> {t("Revoke code")}</Button>}
+        {merged && connection.kind === "code" && onRevokeCode && <Button variant="ghost" size="sm" className="ai-touch settings-text-danger" disabled={!online} aria-label={t("Revoke the connection code “{name}”", { name: connection.code.name || t("Code without a name") })} onClick={onRevokeCode}><Unplug size={16} aria-hidden="true" /> {t("Revoke code")}</Button>}
         {merged && <KeyTestResult result={test.result} />}
       </div>
       {merged && how && <ConnectionCodeSteps />}

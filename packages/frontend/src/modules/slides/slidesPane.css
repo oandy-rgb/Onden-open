@@ -30,9 +30,9 @@
 .ui-btn.sp-hit { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border-color: transparent; border-radius: inherit; background: transparent; }
 .sp-thumb-n { flex: none; width: 1.6em; font-size: var(--ac-fs-caption); color: var(--ac-muted); text-align: right; font-variant-numeric: tabular-nums; position: relative; }
 .sp-thumb-dot { position: absolute; right: 0; bottom: -0.9em; width: 6px; height: 6px; border-radius: var(--ac-radius-full); background: var(--ac-accent); }
-.sp-thumb-pic { flex: 1; min-width: 0; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-sm); overflow: hidden; pointer-events: none; }
+.sp-thumb-pic { flex: 1; min-width: 0; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-sm); overflow: hidden; pointer-events: none; }
 .sp-stage { min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-3); }
-.sp-big { position: relative; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); overflow: hidden; box-shadow: var(--ac-shadow-sm); }
+.sp-big { position: relative; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); overflow: hidden; box-shadow: var(--ac-shadow-sm); }
 .sp-bar { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); align-items: center; }
 .sp-bar .ui-btn:last-child { margin-left: auto; }
 .sp-rule { margin: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }

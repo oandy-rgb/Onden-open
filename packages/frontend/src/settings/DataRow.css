@@ -6,7 +6,7 @@
   align-items: center;
   gap: 8px 16px;
   padding-top: 12px;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 .settings-section-title + .settings-setting > .settings-data-row { padding-top: 0; border-top: 0; }
 .settings-data-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

@@ -28,7 +28,7 @@
 .rss-subscribe-input {
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -39,7 +39,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -72,7 +72,7 @@
   gap: 0;
   flex: 1;
   min-height: 0;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 
 /* Desktop two-pane only; the back affordance is mobile-only. */
@@ -111,11 +111,11 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--ac-line);
+  border-right: var(--ac-border-thin) solid var(--ac-line);
 }
 
 /* The source tags at the top of the list (RssSourceBar = ui FilterChips) and its 來源 button. */
-.rss-source-bar { padding: 6px 6px 6px 8px; border-bottom: 1px solid var(--ac-line); }
+.rss-source-bar { padding: 6px 6px 6px 8px; border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .rss-sources-open {
   flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px;
   border: 0; border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-muted); cursor: pointer;
@@ -146,17 +146,17 @@
 .rss-last-read {
   display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: var(--ac-fs-xs); color: var(--ac-muted); opacity: var(--ac-opacity-dim);
 }
-.rss-last-read::before, .rss-last-read::after { content: ""; flex: 1; border-top: 1px solid var(--ac-line); }
+.rss-last-read::before, .rss-last-read::after { content: ""; flex: 1; border-top: var(--ac-border-thin) solid var(--ac-line); }
 .rss-item-list { position: relative; }
 .rss-newer {
   position: sticky; top: 8px; display: block; margin: 8px auto; min-height: 36px; padding: 0 16px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); background: var(--ac-surface); color: var(--ac-ink);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: var(--ac-surface); color: var(--ac-ink);
   font: inherit; font-size: var(--ac-fs-caption); cursor: pointer;
 }
 @media (max-width: 900px) { .rss-newer { min-height: 44px; } }
 
 .rss-load-more {
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: var(--ac-muted);
@@ -332,7 +332,7 @@
 }
 .rss-article-body a:hover { color: var(--ac-accent); text-decoration-color: var(--ac-accent); }
 .rss-article-body blockquote {
-  border-left: 3px solid var(--ac-accent);
+  border-left: var(--ac-border-thick) solid var(--ac-accent);
   margin: 0 0 14px;
   padding: 6px 14px;
   color: var(--ac-muted);
@@ -349,18 +349,18 @@
 }
 .rss-article-body pre {
   background: var(--ac-raised);
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   padding: 12px 14px;
   overflow-x: auto;
   margin: 0 0 14px;
 }
 .rss-article-body pre code { background: none; padding: 0; }
-.rss-article-body hr { border: none; border-top: 1px solid var(--ac-line); margin: 20px 0; }
+.rss-article-body hr { border: none; border-top: var(--ac-border-thin) solid var(--ac-line); margin: 20px 0; }
 
 .rss-article-end {
   padding: 24px 0 32px;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
   margin-top: 24px;
 }
 .rss-next-btn {
@@ -370,7 +370,7 @@
   min-width: 0;
   min-height: var(--ac-tap);
   text-align: left;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -393,7 +393,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
 }
 .rss-quote-preview {
@@ -414,7 +414,7 @@
   align-items: center;
   gap: 5px;
   min-height: var(--ac-control-md);
-  border: 1px solid var(--ac-accent);
+  border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-accent);
@@ -499,7 +499,7 @@
     padding-top: calc(8px + env(safe-area-inset-top));
     z-index: var(--z-dropdown);
     border-top: 0;
-    border-bottom: 1px solid var(--ac-line);
+    border-bottom: var(--ac-border-thin) solid var(--ac-line);
     box-shadow: var(--ac-shadow-sm);
   }
 }
@@ -559,7 +559,7 @@
 }
 
 /* 「這週讀到的」 (RssWeekCard): quiet, above the list. */
-.rss-week { margin: 8px 10px; padding: 10px 12px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-raised); }
+.rss-week { margin: 8px 10px; padding: 10px 12px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-raised); }
 .rss-week-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rss-week-title { margin: 0; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .rss-week-list { margin: 6px 0; padding: 0; list-style: none; font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); }
@@ -584,7 +584,7 @@
 .rss-item.read .rss-item-cover { opacity: var(--ac-opacity-disabled); }
 .rss-item-play {
   display: inline-flex; align-items: center; gap: 6px; margin: 0 0 8px 14px; min-height: 32px; padding: 0 14px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-ink);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-ink);
   font: inherit; font-size: var(--ac-fs-caption); cursor: pointer;
 }
 .rss-item-play:hover { border-color: var(--ac-accent); }

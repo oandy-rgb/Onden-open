@@ -64,7 +64,7 @@
   gap: 6px;
   min-height: var(--ac-control-md);
   padding: 6px 9px;
-  border: 1px solid transparent;
+  border: var(--ac-border-thin) solid transparent;
   border-radius: var(--ac-radius-md);
   color: var(--ac-muted);
   background: transparent;
@@ -91,7 +91,7 @@
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm { width: 28px; height: var(--ac-control-md); border-radius: 0; border-color: transparent; background: transparent; color: var(--ac-muted); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-radius: var(--ac-radius-md) 0 0 var(--ac-radius-md); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:last-child { border-radius: 0 var(--ac-radius-md) var(--ac-radius-md) 0; }
-  .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-inline-end: 1px solid var(--ac-line); }
+  .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-inline-end: var(--ac-border-thin) solid var(--ac-line); }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:hover:not(:disabled),
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm[aria-pressed="true"] { color: var(--ac-ink); background: var(--topbar-tint); border-color: transparent; }
   .app-topbar .topbar-pane-switch .ui-btn--icon.ui-btn--sm:first-child { border-inline-end-color: var(--ac-line); }
@@ -139,7 +139,7 @@
   width: 8px;
   height: 8px;
   border-radius: var(--ac-radius-full);
-  border: 2px solid var(--ac-surface);
+  border: var(--ac-border-medium) solid var(--ac-surface);
   box-sizing: content-box;
   background: var(--ac-accent);
 }
@@ -208,7 +208,7 @@
 .app-topbar .topbar-phone-action { position: relative; }
 .app-topbar .topbar-action-dot {
   position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; box-sizing: content-box;
-  border-radius: var(--ac-radius-full); border: 2px solid var(--ac-surface); background: var(--ac-accent);
+  border-radius: var(--ac-radius-full); border: var(--ac-border-medium) solid var(--ac-surface); background: var(--ac-accent);
 }
 
 /* Touch screen (a tablet in landscape is wider than the phone bar): the controls in the bar are 44px cells, as on the

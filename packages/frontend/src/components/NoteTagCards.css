@@ -15,16 +15,16 @@
 .note-tag-cards .attr-panel-section.tag-card {
   margin: 0;
   padding: 8px 10px;
-  border: 1px solid var(--ac-line);
-  border-left: 3px solid var(--tag-color, var(--ac-line));
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-left: var(--ac-border-thick) solid var(--tag-color, var(--ac-line));
   border-radius: var(--ac-radius-md);
   background: var(--ac-raised);
 }
-.note-tag-cards .tag-card--other { border-left-width: 1px; }
+.note-tag-cards .tag-card--other { border-left-width: var(--ac-border-thin); }
 .note-tag-cards .tag-card .attr-panel-section {
   margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px dashed var(--ac-line);
+  border-top: var(--ac-border-thin) dashed var(--ac-line);
 }
 .tag-card-top { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
 .tag-card-top-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

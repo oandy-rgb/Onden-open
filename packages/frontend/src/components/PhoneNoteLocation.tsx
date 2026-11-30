@@ -76,7 +76,7 @@ export default function PhoneNoteLocation({ node, nodes, canEdit, onOpenNote, on
     return (
       <span className="pnl" ref={picker.anchor}>
         <Pressable type="button" className="pnl-put" aria-haspopup="dialog" onClick={() => setPickingFor(node.id)}>
-          <FolderInput size={14} aria-hidden="true" /><span>{t("Put under…")}</span>
+          <FolderInput size={16} aria-hidden="true" /><span>{t("Put under…")}</span>
         </Pressable>
         {picker_}
       </span>
@@ -97,7 +97,7 @@ export default function PhoneNoteLocation({ node, nodes, canEdit, onOpenNote, on
           <>
             {farPath.length > 0 && <span className="pnl-far">{farPath.join(" › ")} ›</span>}
             <span className="pnl-parent">{titleOf(parent)}</span>
-            <ChevronDown size={14} aria-hidden="true" className="pnl-caret" />
+            <ChevronDown size={16} aria-hidden="true" className="pnl-caret" />
           </>
         )}
       </Pressable>

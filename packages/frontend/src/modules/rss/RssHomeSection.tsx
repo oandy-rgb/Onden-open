@@ -16,7 +16,7 @@ export default function RssHomeSection({ onOpenReader }: { onOpenReader: () => v
   if (total === null ? !hasNew : total === 0) return null;
   return (
     <div className="home-start-section home-start-rss">
-      <span className="home-start-label"><Rss size={11} /> {t("Reading")}</span>
+      <span className="home-start-label"><Rss size={12} /> {t("Reading")}</span>
       <ul className="home-start-list">
         <li>
           <Pressable onClick={onOpenReader}>

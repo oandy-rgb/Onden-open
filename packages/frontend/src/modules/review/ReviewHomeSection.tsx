@@ -30,7 +30,7 @@ export default function ReviewHomeSection({ onOpenReview, onStudyDeck, onOpenSta
   const shown = onStudyDeck ? decks.slice(0, MAX_DECKS) : [];
   return (
     <div className="home-start-section home-start-review">
-      <span className="home-start-label"><GraduationCap size={11} /> {t("Review")}</span>
+      <span className="home-start-label"><GraduationCap size={12} /> {t("Review")}</span>
       <ul className="home-start-list">
         <li>
           <Pressable onClick={onOpenReview}>

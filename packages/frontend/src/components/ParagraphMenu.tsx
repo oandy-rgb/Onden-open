@@ -410,7 +410,7 @@ export function TagPicker({ popover, tags, functions, onPick, onImportModuleTag 
           ))}
           {created && (
             <MenuItem className="paragraph-tag-row" keepOpen onSelect={() => onPick(created)}>
-              <Hash size={14} />{t("Create tag “{name}”", { name: created })}
+              <Hash size={16} />{t("Create tag “{name}”", { name: created })}
             </MenuItem>
           )}
           {shownFunctions.length === 0 && own.length === 0 && !created && <EmptyState size="inline" variant="noResults" as="div" title={t("No match")} />}

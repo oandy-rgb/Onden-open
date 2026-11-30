@@ -15,7 +15,7 @@
     bottom: calc(56px + env(safe-area-inset-bottom));
     z-index: var(--z-bar);
     padding: var(--ac-space-2) var(--ac-space-3);
-    border-top: 1px solid var(--ac-line);
+    border-top: var(--ac-border-thin) solid var(--ac-line);
     background: var(--ac-elevated);
   }
   .app-shell:has(.mobile-sync-strip) .focus-bar { bottom: calc(100px + env(safe-area-inset-bottom)); }
@@ -30,7 +30,7 @@
 
 .focus-sheet { display: flex; flex-direction: column; gap: var(--ac-space-3); padding: var(--ac-space-4); width: min(440px, 100%); box-sizing: border-box; }
 /* Wider than a phone the card floats, so it carries its own surface (a phone's sheet has the shared one). */
-.focus-sheet { background: var(--ac-elevated); color: var(--ac-ink); border: 1px solid var(--ac-line); border-radius: var(--ac-radius-lg); }
+.focus-sheet { background: var(--ac-elevated); color: var(--ac-ink); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); }
 @media (max-width: 600px) { .focus-sheet { background: none; color: inherit; border: 0; border-radius: 0; } }
 .focus-heading { margin: 0; font-size: var(--ac-fs-h3); }
 .focus-what { margin: 0; font-weight: var(--ac-fw-bold); overflow-wrap: anywhere; }
@@ -39,7 +39,7 @@
 .focus-lengths { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); }
 /* A length of one's own: the question, then a short number box. */
 .focus-own { display: flex; align-items: center; gap: var(--ac-space-2); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.focus-own input { width: 88px; min-height: var(--ac-tap); padding: 0 10px; border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; box-sizing: border-box; }
+.focus-own input { width: 88px; min-height: var(--ac-tap); padding: 0 10px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; box-sizing: border-box; }
 .focus-actions { display: flex; justify-content: flex-end; gap: var(--ac-space-2); flex-wrap: wrap; }
 
 /* Desktop full screen: the clock in the middle of its half, the note beside it. */
@@ -48,8 +48,8 @@
 .focus-full { display: flex; height: 100dvh; box-sizing: border-box; }
 .focus-full-clock { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ac-space-4); padding: var(--ac-space-6); min-width: 0; }
 .focus-big--full { zoom: 3; }
-.focus-full-note { flex: 0 0 min(var(--ac-prose-max), 45vw); display: flex; flex-direction: column; border-inline-start: 1px solid var(--ac-line); background: var(--ac-surface); min-width: 0; }
-.focus-full-note-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-3); padding: var(--ac-space-3) var(--ac-space-4); border-bottom: 1px solid var(--ac-line); }
+.focus-full-note { flex: 0 0 min(var(--ac-prose-max), 45vw); display: flex; flex-direction: column; border-inline-start: var(--ac-border-thin) solid var(--ac-line); background: var(--ac-surface); min-width: 0; }
+.focus-full-note-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-3); padding: var(--ac-space-3) var(--ac-space-4); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .focus-full-note-title { margin: 0; font-size: var(--ac-fs-h3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .focus-full-note-body { flex: 1; overflow-y: auto; padding: var(--ac-space-4); }
 

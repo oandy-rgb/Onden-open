@@ -5,7 +5,7 @@
   gap: 18px;
   margin-top: 40px;
   padding-top: 18px;
-  border-top: 1px solid var(--ac-line);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 /* Nothing related (no sub-notes, mentions, canvases or links): no divider
    with an empty area under the note. */
@@ -47,7 +47,7 @@
 .note-relations-more {
   align-self: flex-start;
   padding: 3px 10px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   font: inherit;

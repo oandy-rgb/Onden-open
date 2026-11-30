@@ -30,7 +30,7 @@ export default function TagHead({ tag, parentPath, savingLabel, children }: {
           title={t(pinned ? "Unpin tag" : "Pin tag")}
           onClick={() => togglePin(tag.id)}
         >
-          {pinned ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
+          {pinned ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}
         </Pressable>
         {children}
       </div>

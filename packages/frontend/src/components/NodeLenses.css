@@ -28,7 +28,7 @@
   align-items: center;
   gap: 4px 12px;
   padding: 20px 28px 12px;
-  border-bottom: 1px solid var(--ac-line);
+  border-bottom: var(--ac-border-thin) solid var(--ac-line);
   flex: 0 0 auto;
 }
 .node-lens-header .node-lens-title { flex-basis: 100%; }
@@ -73,7 +73,7 @@
 .node-lens-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .node-lens-action {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-  border: 1px solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent;
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: transparent;
   font: inherit; font-size: var(--ac-fs-ui); color: var(--ac-ink); cursor: pointer;
 }
 .node-lens-action:hover { border-color: var(--ac-accent); color: var(--ac-accent); }

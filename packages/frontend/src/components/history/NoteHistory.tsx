@@ -309,7 +309,7 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
             <aside className={`nh-versions${panelOpen ? " nh-versions--open" : ""}`} aria-label={t("All versions")}>
               <div className="nh-versions-head">
                 <strong>{t("All versions")}</strong>
-                <Pressable className="nh-icon" onClick={() => setPanelOpen(false)} aria-label={t("Close")}><X size={18} /></Pressable>
+                <Pressable className="nh-icon" onClick={() => setPanelOpen(false)} aria-label={t("Close")}><X size={20} /></Pressable>
               </div>
               <ol>
                 {[...points].reverse().map((p, reversed) => {

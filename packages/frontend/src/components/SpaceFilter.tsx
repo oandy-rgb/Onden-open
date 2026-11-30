@@ -45,7 +45,7 @@ export function SpaceFilterButton(props: SpaceFilterProps) {
     <>
       <Button ref={pop.anchor} variant="ghost" size="sm" className="space-filter" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span>{current ? spaceLabel(current) : t("All spaces")}</span>
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={16} aria-hidden="true" />
       </Button>
       {open && <SpaceMenu {...props} popover={pop} />}
     </>
@@ -80,7 +80,7 @@ export function SpaceFilterNote({ spaces, value, onChange }: Omit<SpaceFilterPro
     <div className="space-filter-note" role="status">
       <Button variant="ghost" size="sm" className="space-filter-note-clear" onClick={() => onChange(null)}
         aria-label={t("Show every space again (now only {name})", { name })}>
-        <span>{t("Only: {name}", { name })}</span><X size={14} aria-hidden="true" />
+        <span>{t("Only: {name}", { name })}</span><X size={16} aria-hidden="true" />
       </Button>
     </div>
   );

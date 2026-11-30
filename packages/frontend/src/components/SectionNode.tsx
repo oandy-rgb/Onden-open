@@ -82,7 +82,7 @@ export function SectionNode({ data, selected }: NodeProps) {
             : <span className="section-node-count" title={t("{n} cards in group", { n: cardCount })}>{cardCount}</span>}
         {selected && !lodMode && <Pressable type="button" className="section-node-remove nodrag nopan"
           aria-label={t("Delete group frame")} title={t("Delete group frame (the cards stay)")} onClick={() => onSectionRemove(sectionId)}>
-          <Trash2 size={14} aria-hidden="true" />
+          <Trash2 size={16} aria-hidden="true" />
         </Pressable>}
       </div>
     </div>

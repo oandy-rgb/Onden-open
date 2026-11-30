@@ -62,7 +62,7 @@
   content: "";
   position: absolute;
   inset: -1px;
-  border: 1px solid color-mix(in srgb, var(--ac-ink) 32%, var(--ac-bg));
+  border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-ink) 32%, var(--ac-bg));
   border-radius: var(--ac-radius-sm);
   pointer-events: none;
 }
@@ -72,7 +72,7 @@
   margin: 4px 0 var(--pagebook-gutter);
   padding: 8px 18px;
   min-height: 44px;
-  border: 1px dashed var(--ac-line);
+  border: var(--ac-border-thin) dashed var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-surface);
   color: var(--ac-muted);
@@ -91,7 +91,7 @@
   min-width: 44px;
   min-height: 32px;
   padding: 4px 10px;
-  border: 1px solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-line);
   border-radius: var(--ac-radius-full);
   background: var(--ac-surface);
   color: var(--ac-muted);

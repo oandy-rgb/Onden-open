@@ -11,7 +11,7 @@
 //
 // 檢查（規則寫在 docs/agents/docs-freshness.md）：
 //   1 連結：相對連結指向存在的檔案（略過網址、純 #錨點、程式碼區塊與行內程式碼）。
-//   2 狀態行：docs/ 底下（archive、pr-assets、screenshots 除外）每份 .md 檔頭有
+//   2 狀態行：docs/ 底下（archive、pr-assets、screenshots、agents/mistakes 除外：一筆一檔，日期在標題）每份 .md 檔頭有
 //     `> 狀態：現行`／提案／已被取代／歷史紀錄；已被取代要指向取代它的文件。現行文件要嘛宣告「涵蓋」，
 //     要嘛登記在 baseline 的 noCoverage（只准減少：新的現行文件一律要宣告涵蓋）。
 //   3 提案：`> 完成後：<文件路徑或「歸檔」>` 指向的文件須存在；`--report` 列出「最後一次被 commit 改動」超過 60 天的提案
@@ -45,7 +45,7 @@ export const BASELINE_FILE = "scripts/docs-freshness-baseline.json";
 export const SUPERSEDED_FILE = "scripts/docs-superseded.json";
 
 /** 狀態行必備的範圍：docs/ 底下，除了封存與素材。 */
-export const needsStatusLine = (f) => f.startsWith("docs/") && !/^docs\/(archive|pr-assets|screenshots)\//.test(f);
+export const needsStatusLine = (f) => f.startsWith("docs/") && !/^docs\/(archive|pr-assets|screenshots|agents\/mistakes)\//.test(f);
 /** 不論狀態都查程式碼引用的文件：各層 AGENTS.md 與 packages 裡的 README（它們沒有狀態行，永遠算現行）。 */
 const alwaysChecked = (f) => /(^|\/)AGENTS\.md$/.test(f) || /^packages\/.*README\.md$/.test(f) || f.startsWith("docs/agents/");
 

@@ -1,0 +1,12 @@
+export const ENTRY_DIR: string;
+export const HOWTO_FILE: string;
+export const TEMPLATE_FIELDS: string[];
+export const REQUIRED_FIELDS: string[];
+export const HEADING_RE: RegExp;
+export const ENTRY_FILE_RE: RegExp;
+export function entryFileName(heading: string): string;
+export function entryHeading(text: string): string | null;
+export function missingFields(text: string): string[];
+export function entryTemplate(heading: string): string;
+export function entryProblems(fileName: string, text: string): string[];
+export function mistakesProblems(root: string): string[];

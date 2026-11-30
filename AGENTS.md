@@ -31,7 +31,7 @@
 - 同一概念同一名稱；ID、游標、版本、時間單位從名稱或型別可辨識；不用含糊的 `data`／`info`／`manager`。
 - 錯誤語意與回傳型別一致；既有慣例有問題時，在明確範圍內修正並遷移呼叫者，不為新入口另建近似慣例。
 - 註解只寫不明顯的原因、不變條件與取捨；跨模組契約集中記錄並從使用處連結。
-- 註解寫程式現在是什麼、為什麼，不寫審查歷史（PR 編號、第幾輪）：那些放 commit、PR 留言與 mistakes.md（migration 檔頭例外）。
+- 註解寫程式現在是什麼、為什麼，不寫審查歷史（PR 編號、第幾輪）：那些放 commit、PR 留言與 [mistakes/](docs/agents/mistakes.md)（migration 檔頭例外）。
 - 警訊（一個小改動牽動很多入口、轉呼叫層增加、旗標增加、兩模組須交叉閱讀、註解要解釋大量內部步驟）：
   指出原因並在本批範圍處理。
 
@@ -155,11 +155,11 @@
   觸控、螢幕鍵盤、手寫要在業主的手機**和**平板上各看一次；只有瀏覽器模擬就寫在「沒測到什麼」（`prCardLib.mjs` 對這些檔案要求提到實機）。
 - **實機與測試不碰真實資料**：在業主的裝置上只操作測試空間（例如「大三上（試用）」）；點畫面之前先確認鍵盤收著、焦點在哪。
   需要動真實筆記時改用 app 自己的功能（刪除有復原、編輯有歷史），不直接改資料庫，也不用模擬點擊碰真實筆記的文字。
-- **main 上不留壞掉的東西**：公開庫每次 push 自動跑全套（`ci.yml`）；合併後 main 變紅、一次修不好，30 分鐘內 revert。每次出事都加一個會重現它的測試，並記進 [mistakes.md](docs/agents/mistakes.md)。
+- **main 上不留壞掉的東西**：公開庫每次 push 自動跑全套（`ci.yml`）；合併後 main 變紅、一次修不好，30 分鐘內 revert。每次出事都加一個會重現它的測試，並記進 [docs/agents/mistakes/](docs/agents/mistakes.md)（一筆一個檔，`npm run mistakes -- --new "<標題>"`）。
 
 ## 驗證與完成條件（完整：[testing.md](docs/agents/testing.md)）
 
-- 犯了錯（對擁有者說錯、審查放過缺口、擁有者比測試先發現、同類問題再出現），在同一批工作裡記進 [docs/agents/mistakes.md](docs/agents/mistakes.md)：類別、擋住這一類的機制，或明寫「尚無機制」。
+- 犯了錯（對擁有者說錯、審查放過缺口、擁有者比測試先發現、同類問題再出現），在同一批工作裡用 `npm run mistakes -- --new "<標題>"` 寫成 `docs/agents/mistakes/` 裡的新檔（寫法見 [mistakes.md](docs/agents/mistakes.md)，不要改它）：類別、擋住這一類的機制，或明寫「尚無機制」。
 - 從對應套件目錄執行相關 `npm test -- <測試路徑>`、`npx tsc --noEmit`、`npm run lint`；
   影響前端建置或載入時加 `npm run build`（會印出開機 JS 大小與每個開機 chunk 最大的來源檔；新功能預設延後載入，開機預算只准調低）。純文件改動檢查內容與連結：`node scripts/check-md-links.mjs`。
 - 改了文件：`node scripts/check-md-links.mjs`（連結、狀態行、現行文件裡的路徑／函式／migration 引用都要還在；規則見 [docs-freshness.md](docs/agents/docs-freshness.md)）。

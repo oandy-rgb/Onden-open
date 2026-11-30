@@ -52,7 +52,7 @@ PR 改了某份文件涵蓋的檔案（測試與 `.md` 不算），卻沒有改�
 
 確實不需要時，在 PR 說明或 commit 訊息寫一行 `文件不需要更新：<原因>`（原因不能空；也接受 `--skip` 與 `DOCS_SKIP=1`，但那兩種不留原因）。
 放行不是免查：`docs:covered` 仍 exit 0，但**把被放行的文件、涵蓋的 glob、PR 改到的檔案與作者寫的原因印出來**，
-由 note-cf 對照 diff 查證文件確實不用改。聲明不需要、事後發現文件過時了，記進 [mistakes.md](mistakes.md)，類別「文件過時」。
+由 note-cf 對照 diff 查證文件確實不用改。聲明不需要、事後發現文件過時了，寫成 [mistakes/](mistakes.md) 的新紀錄（`npm run mistakes -- --new`），類別「文件過時」。
 
 ### 實作提案的 PR 要指名提案
 

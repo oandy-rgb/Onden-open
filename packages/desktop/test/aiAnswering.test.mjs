@@ -15,6 +15,8 @@ import { createAiAnsweringStore, safeStorageCipher } from "../src/aiAnswering/st
 const dirs = [];
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), "onden-ai-answering-test-")); dirs.push(d); return d; };
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+// The AI tool's self-check puts a secret file in its home folder; the fake tools here get a temporary one.
+process.env.HOME = tmp();
 
 const CODE = `ondt_${"a".repeat(43)}`;
 const ACTOR = "11111111-2222-4333-8444-555555555555";
@@ -161,6 +163,15 @@ describe("開、關、還原（假的 AI 工具、假的伺服器）", () => {
     await refusing.close();
     assert.deepEqual(await controller.enable("remote", { code: CODE, address: refusing.address }), { ok: false, reason: "unreachable" });
     assert.equal(ok.store.get("remote").code, null); // 失敗的嘗試不留下碼
+  });
+
+  it("工具沒通過安全自我檢查：網頁還沒有這個原因的說法，說「現在不能用」，不開、不存碼", async () => {
+    const { store } = await setup();
+    const refused = { ...answerer, detectAdapter: async () => ({ ok: false, reason: "not_verified", message: "沒有通過安全檢查" }) };
+    const controller = createAiAnsweringController({ store, answerer: refused, ownBaseUrl: () => null });
+    assert.deepEqual(await controller.detect(), { ok: false, reason: "unavailable" });
+    assert.deepEqual(await controller.enable("remote", { code: CODE, address: "https://x.example" }), { ok: false, reason: "unavailable" });
+    assert.equal(store.get("remote").code, null);
   });
 
   it("兩個同時進來的 enable 一次做一件；沒有載入的替身說「現在不能用」", async () => {

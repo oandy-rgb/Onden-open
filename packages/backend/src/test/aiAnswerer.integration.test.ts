@@ -43,9 +43,13 @@ beforeAll(async () => {
   const dir = toolDir = await mkdtemp(join(tmpdir(), "answerer-it-"));
   tool = await writeFakeTool(dir);
   recordFile = join(dir, "record.json");
+  // As the command line and the desktop app do at start: the tool's self-check runs once, before any question.
+  // (A check started by a test whose tool hangs would keep every later question waiting until the check's deadline.)
+  expect(await createAdapters({ command: tool, env: toolEnv() })[0]!.detect()).toMatchObject({ ok: true });
 });
 
-const toolEnv = (extra: Record<string, string> = {}) => ({ ...process.env, FAKE_TOOL_RECORD: recordFile, ...extra });
+// HOME: the self-check puts a secret file in the tool's home folder; keep it out of the real one.
+const toolEnv = (extra: Record<string, string> = {}) => ({ ...process.env, HOME: toolDir, FAKE_TOOL_RECORD: recordFile, ...extra });
 const realAdapter = (extra: Record<string, string> = {}) => createAdapters({ command: tool, env: toolEnv(extra) })[0]!;
 
 async function codeFor(w: World) {

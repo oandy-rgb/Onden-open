@@ -29,20 +29,23 @@ describe("claude code adapter", () => {
     expect(r.cwd).not.toBe(process.cwd());
     const at = (flag: string) => r.args[r.args.indexOf(flag) + 1];
     expect(r.args).toContain("-p");
-    expect(at("--output-format")).toBe("json");
+    expect(at("--output-format")).toBe("stream-json"); // every tool offered and used is visible (claudeUnsafeLine)
+    expect(r.args).toContain("--verbose");
     expect(at("--tools")).toBe(""); // no built-in tools
     expect(r.args).toContain("--strict-mcp-config");
     expect(at("--setting-sources")).toBe(""); // no personal settings, hooks, memory, project files
     expect(r.args).toContain("--no-session-persistence");
-    expect(at("--allowedTools")).toBe("mcp__onden");
+    const server = at("--allowedTools").slice("mcp__".length);
+    expect(server).toMatch(/^onden_[0-9a-f]{8}$/); // a fresh server name every run
     expect(r.args.filter((a: string) => a === "--allowedTools")).toHaveLength(1);
     expect(at("--system-prompt")).toBe("SYSTEM TEXT");
     expect(r.stdin).toBe("the question"); // the prompt on stdin, not in arguments
     expect(r.args.join(" ")).not.toContain("the question");
 
-    // the key is only inside the 0600 file, outside the working directory
+    // the MCP config (0600, outside the working directory) names a loopback proxy and holds no key
     expect(r.configMode).toBe(0o600);
-    expect(JSON.parse(r.configText)).toEqual({ mcpServers: { onden: { type: "http", url: "http://127.0.0.1:1/api/mcp/protocol", headers: { Authorization: `Bearer ${SESSION_KEY}` } } } });
+    expect(JSON.parse(r.configText)).toEqual({ mcpServers: { [server]: { type: "http", url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp-[0-9a-f]{32}$/) } } });
+    expect(r.configText).not.toContain(SESSION_KEY);
     expect(r.configFile.startsWith(r.cwd)).toBe(false);
     expect(JSON.stringify(r.args)).not.toContain(SESSION_KEY);
     expect(JSON.stringify(r.env)).not.toContain(SESSION_KEY);
@@ -55,10 +58,30 @@ describe("claude code adapter", () => {
     expect(existsSync(r.cwd)).toBe(false);
   });
 
-  it("reports a tool error, unreadable output and a missing tool without throwing", async () => {
+  it("stops a tool that reports having a built-in tool (stream-json start event), and does not trust it again", async () => {
+    const own = await writeFakeTool(await mkdtemp(join(dir, "bash-"))); // its own path: an unsafe run marks that path
+    expect(await createClaudeCodeAdapter({ command: own, env: env() }).detect()).toEqual({ ok: true, command: own });
+    expect(await createClaudeCodeAdapter({ command: own, env: env({ FAKE_TOOL_MODE: "offers-bash" }) }).run(input())).toEqual({ ok: false, reason: "unsafe" });
+    expect(await createClaudeCodeAdapter({ command: own, env: env() }).run(input())).toEqual({ ok: false, reason: "unsafe" });
+  });
+
+  it("reports a tool error, no output and a missing tool without throwing", async () => {
     expect(await createClaudeCodeAdapter({ command: tool, env: env({ FAKE_TOOL_MODE: "error" }) }).run(input())).toEqual({ ok: false, reason: "tool_error" });
-    expect(await createClaudeCodeAdapter({ command: tool, env: env({ FAKE_TOOL_MODE: "garbage" }) }).run(input())).toEqual({ ok: false, reason: "not_json" });
+    expect(await createClaudeCodeAdapter({ command: tool, env: env({ FAKE_TOOL_MODE: "silent" }) }).run(input())).toEqual({ ok: false, reason: "empty" });
     expect(await createClaudeCodeAdapter({ command: join(dir, "nope"), env: env() }).run(input())).toEqual({ ok: false, reason: "not_started" });
+  });
+
+  // A format it cannot check would hide what the tool did: each one is unsafe (and the tool, at its own path, is not
+  // trusted again), not an accepted answer.
+  it.each(["garbage", "garbage-after-init", "no-init", "init-without-tools"])("does not accept an answer it cannot check: %s", async (mode) => {
+    const own = await writeFakeTool(await mkdtemp(join(dir, `${mode}-`)));
+    expect(await createClaudeCodeAdapter({ command: own, env: env() }).detect()).toEqual({ ok: true, command: own });
+    expect(await createClaudeCodeAdapter({ command: own, env: env({ FAKE_TOOL_MODE: mode }) }).run(input())).toEqual({ ok: false, reason: "unsafe" });
+  });
+
+  it("answers a question whose tool result is a large attachment; only a too-long answer is too_long", async () => {
+    expect(await createClaudeCodeAdapter({ command: tool, env: env({ FAKE_TOOL_MODE: "big-tool-result" }) }).run(input())).toEqual({ ok: true, text: "answer: the question" });
+    expect(await createClaudeCodeAdapter({ command: tool, env: env({ FAKE_TOOL_MODE: "long-answer" }) }).run(input())).toEqual({ ok: false, reason: "too_long" });
   });
 
   it("kills the tool at the deadline and when told to stop, and still removes the temp directory", async () => {

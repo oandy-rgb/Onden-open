@@ -1,12 +1,12 @@
-// Ephemeral loopback-only MCP auth proxy for warm ACP sessions.
+// Ephemeral loopback-only MCP auth proxy: the one way every adapter hands Onden's MCP server to an AI tool.
 //
 // Why this exists:
-//   Onden mints a fresh single-session MCP Bearer token on every `claim`, while a warm ACP
-//   subprocess (`agy acp`, `copilot --acp`) binds its MCP server URL once at `session/new`.
-//   Pointing `session/new` at this local 127.0.0.1 random-port + 128-bit secret-path proxy lets
-//   a warm session reuse its MCP connection across turns of the same conversation while the proxy
-//   swaps in each turn's fresh `Authorization: Bearer <sessionKey>` in memory and clears it the
-//   instant the turn ends (returning 401 while idle). The key never touches argv, env, or disk.
+//   The session key Onden mints on every `claim` must not reach the AI tool at all: not its argv, its environment,
+//   a config file it reads, or the `session/new` it receives (a tool may log what it was given). So the tool is pointed
+//   at this local 127.0.0.1 random-port + 128-bit secret-path proxy, with no credentials, and the proxy adds
+//   `Authorization: Bearer <sessionKey>` in memory while one answer runs (401 while idle). One-shot runs get a proxy of
+//   their own (`withMcpAuthProxy`); a warm ACP subprocess (`agy acp`, `copilot --acp`) binds its MCP server URL once at
+//   `session/new`, so the warm runner keeps one proxy and swaps in each turn's fresh key, clearing it when the turn ends.
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
@@ -14,6 +14,23 @@ const HOP_BY_HOP = new Set([
   "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
   "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length", "authorization",
 ]);
+
+/**
+ * Run `fn` with a fresh proxy forwarding to `mcpUrl` with `sessionKey`. `fn` gets only the proxy's URL, which is what
+ * the AI tool is given. The proxy is closed when `fn` settles, whether with an answer, a timeout, a cancel or an error.
+ * @template T
+ * @param {string} mcpUrl @param {string} sessionKey @param {(proxyUrl: string) => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withMcpAuthProxy(mcpUrl, sessionKey, fn) {
+  const proxy = await createMcpAuthProxy();
+  try {
+    proxy.setTarget(mcpUrl, sessionKey);
+    return await fn(proxy.url);
+  } finally {
+    await proxy.close().catch(() => {});
+  }
+}
 
 /**
  * Start a loopback MCP auth proxy on an ephemeral port.
@@ -101,12 +118,15 @@ export async function createMcpAuthProxy({ fetch: doFetch = fetch } = {}) {
       for (const c of inFlight) c.abort();
       inFlight.clear();
     },
-    /** Shut down the proxy server completely. */
+    /** Shut down the proxy server completely (open keep-alive connections too, so a tool that is still running
+     *  cannot hold it open). */
     async close() {
       active = null;
       for (const c of inFlight) c.abort();
       inFlight.clear();
-      await new Promise((resolve) => server.close(() => resolve(undefined)));
+      const closed = new Promise((resolve) => server.close(() => resolve(undefined)));
+      server.closeAllConnections();
+      await closed;
     },
   };
 }

@@ -4,15 +4,19 @@
 //   - Starts in a fresh empty working directory (`cwd: work`), removed on exit.
 //   - Injects a highest-precedence 0600 system settings file via `GEMINI_CLI_SYSTEM_SETTINGS_PATH`:
 //     clears built-in `tools.core` / `coreTools`, explicitly excludes built-in file/shell/web/memory tools,
-//     restricts `mcp.allowed` to `["onden"]`, disables session retention, and supplies Onden's MCP server
-//     with the per-session key only inside this 0600 file (never in CLI arguments or environment variables).
+//     restricts `mcp.allowed` to `["onden"]`, disables session retention, and supplies Onden's MCP server as a per-run
+//     loopback proxy (mcpProxy.mjs) that adds the per-session key in memory: the file, the arguments and the
+//     environment hold no key.
 //   - Passes `--allowed-mcp-server-names onden` and `--extensions none` so personal MCP servers & extensions cannot load.
 //   - System prompt lives in a 0600 file via `GEMINI_SYSTEM_MD`; user prompt is sent on stdin (`-p ""`).
-// Note: verified against Gemini CLI's documented headless & settings contract; verify again on a real install
-// after major Gemini CLI upgrades.
+// Written against Gemini CLI's documented headless & settings contract. A renamed key is ignored silently, so the
+// self-check (selfCheck.mjs) runs on the real tool, for every new version, before it is trusted.
 import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { childEnvironment, resolveExecutable, runToEnd, spawnBounded, withIsolatedRunDir } from "./runtime.mjs";
+import { defineAdapter } from "./adapter.mjs";
+import { withMcpAuthProxy } from "./mcpProxy.mjs";
+import { isOndenMcpTool, newOndenServerName, ONDEN_MCP_SERVER_NAME } from "./ondenTools.mjs";
+import { childEnvironment, resolveExecutable, spawnBounded, withIsolatedRunDir } from "./runtime.mjs";
 
 export const GEMINI_EXCLUDED_BUILTIN_TOOLS = Object.freeze([
   "run_shell_command",
@@ -32,24 +36,26 @@ export const GEMINI_EXCLUDED_BUILTIN_TOOLS = Object.freeze([
 export const GEMINI_SAFETY_FLAGS = Object.freeze({
   headlessFromStdin: ["-p", ""],
   jsonOutput: ["--output-format", "json"],
-  onlyOurMcpServer: ["--allowed-mcp-server-names", "onden"],
+  onlyOurMcpServer: (/** @type {string} */ server) => ["--allowed-mcp-server-names", server],
   noExtensions: ["--extensions", "none"],
 });
 
-export function geminiArgs() {
+/** @param {string} [serverName] this run's Onden server name */
+export function geminiArgs(serverName = ONDEN_MCP_SERVER_NAME) {
   return [
     ...GEMINI_SAFETY_FLAGS.headlessFromStdin,
     ...GEMINI_SAFETY_FLAGS.jsonOutput,
-    ...GEMINI_SAFETY_FLAGS.onlyOurMcpServer,
+    ...GEMINI_SAFETY_FLAGS.onlyOurMcpServer(serverName),
     ...GEMINI_SAFETY_FLAGS.noExtensions,
   ];
 }
 
-/** Generate the highest-precedence 0600 system settings JSON for one session.
- * Includes both nested `tools` (v0.2+) and legacy top-level `coreTools`/`excludeTools` for defense in depth.
- * @param {string} mcpUrl @param {string} sessionKey
+/** Generate the highest-precedence 0600 system settings JSON for one session. `mcpUrl` is the run's loopback proxy:
+ * the file holds no key. Includes both nested `tools` (v0.2+) and legacy top-level `coreTools`/`excludeTools` for
+ * defense in depth.
+ * @param {string} mcpUrl @param {string} [serverName]
  */
-export function geminiSettingsJson(mcpUrl, sessionKey) {
+export function geminiSettingsJson(mcpUrl, serverName = ONDEN_MCP_SERVER_NAME) {
   return JSON.stringify({
     tools: {
       core: [],
@@ -58,12 +64,11 @@ export function geminiSettingsJson(mcpUrl, sessionKey) {
     coreTools: [],
     excludeTools: [...GEMINI_EXCLUDED_BUILTIN_TOOLS],
     mcp: {
-      allowed: ["onden"],
+      allowed: [serverName],
     },
     mcpServers: {
-      onden: {
+      [serverName]: {
         httpUrl: mcpUrl,
-        headers: { Authorization: `Bearer ${sessionKey}` },
         trust: true,
       },
     },
@@ -73,19 +78,53 @@ export function geminiSettingsJson(mcpUrl, sessionKey) {
   });
 }
 
+/** The names Gemini CLI can give one of this run's Onden tools in its stats: the bare tool name, or prefixed with the
+ * server (`<server>__<tool>`, `mcp_<server>_<tool>`). Not checked on a real Gemini CLI: an unknown form counts as a
+ * foreign tool, so a mismatch refuses Gemini rather than letting a built-in through.
+ * @param {string} name @param {string} serverName */
+function isOndenStatsTool(name, serverName) {
+  for (const prefix of ["", `${serverName}__`, `mcp_${serverName}_`]) {
+    if (name.startsWith(prefix) && isOndenMcpTool(name.slice(prefix.length))) return true;
+  }
+  return false;
+}
+
+/** Whether every `byName` entry has a whole-number `count` and together they make `totalCalls`.
+ * @param {Record<string, any>} byName @param {unknown} totalCalls */
+function countsAddUp(byName, totalCalls) {
+  let sum = 0;
+  for (const entry of Object.values(byName)) {
+    const count = entry?.count;
+    if (!Number.isInteger(count) || count < 0) return false;
+    sum += count;
+  }
+  return sum === totalCalls;
+}
+
 /**
- * Parse `gemini --output-format json` stdout (`{ response, error }`).
- * @param {string} stdout
- * @returns {{ ok: true, text: string } | { ok: false, reason: "empty" | "not_json" | "tool_error" }}
+ * Parse `gemini --output-format json` stdout (`{ response, error, stats }`). `stats.tools.byName` lists every tool the
+ * run called, whatever the model wrote: one that is not this run's Onden tool makes the run `unsafe`, and so does an
+ * answer without that list (a version that moved or dropped it would otherwise hide what it did), or a list whose
+ * counts do not add up to `stats.tools.totalCalls` (a version that emptied the list or counts calls elsewhere).
+ * @param {string} stdout @param {string} [serverName]
+ * @returns {{ ok: true, text: string } | { ok: false, reason: "empty" | "not_json" | "tool_error" | "unsafe" }}
  */
-export function parseGeminiOutput(stdout) {
+export function parseGeminiOutput(stdout, serverName = ONDEN_MCP_SERVER_NAME) {
   const trimmed = stdout.trim();
   if (!trimmed) return { ok: false, reason: "empty" };
   /** @type {any} */
   let value;
   try { value = JSON.parse(trimmed); } catch { return { ok: false, reason: "not_json" }; }
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, reason: "not_json" };
-  if (value.error || value.is_error === true) return { ok: false, reason: "tool_error" };
+  const failed = Boolean(value.error) || value.is_error === true;
+  const used = value.stats?.tools?.byName;
+  if (!used || typeof used !== "object" || Array.isArray(used)) {
+    // No report of the tools it used: an answer cannot be trusted. A failed run gives no answer either way.
+    return { ok: false, reason: failed ? "tool_error" : "unsafe" };
+  }
+  if (Object.keys(used).some((name) => !isOndenStatsTool(name, serverName))) return { ok: false, reason: "unsafe" };
+  if (!countsAddUp(used, value.stats.tools.totalCalls)) return { ok: false, reason: "unsafe" };
+  if (failed) return { ok: false, reason: "tool_error" };
   const text = typeof value.response === "string" ? value.response.trim() : "";
   return text ? { ok: true, text } : { ok: false, reason: "empty" };
 }
@@ -95,31 +134,26 @@ export function parseGeminiOutput(stdout) {
  * @returns {import("./index.mjs").Adapter}
  */
 export function createGeminiAdapter({ command = "gemini", env = process.env } = {}) {
-  return {
+  return defineAdapter({
     id: "gemini",
     label: "Gemini CLI",
-    async detect() {
-      const found = await resolveExecutable(command, env);
-      const version = found ? await runToEnd(found, ["--version"], { env }) : { code: null, out: "", err: "", error: new Error("missing") };
-      if (!found || version.error || version.code !== 0 || !/\d+\.\d+\.\d+/.test(`${version.out}\n${version.err}`)) {
-        return { ok: false, reason: "missing", message: `在這台電腦上找不到命令列 AI 工具（${command}）。請先安裝它並登入，再重新開始。` };
-      }
-      return { ok: true, command: found };
-    },
-    async run({ system, prompt, mcpUrl, sessionKey, deadline, signal }) {
-      const exe = await resolveExecutable(command, env);
-      if (!exe) return { ok: false, reason: "not_started" };
-      return withIsolatedRunDir(async ({ work, configDir }) => {
+    displayName: command,
+    env,
+    find: () => resolveExecutable(command, env),
+    requireSemver: true,
+    answer: (exe, { system, prompt, mcpUrl, sessionKey, deadline, signal, onOutput }) =>
+      withIsolatedRunDir(({ work, configDir }) => withMcpAuthProxy(mcpUrl, sessionKey, async (proxyUrl) => {
+        const serverName = newOndenServerName();
         const systemFile = join(configDir, "system.md");
         await writeFile(systemFile, system, { mode: 0o600 });
         await chmod(systemFile, 0o600);
         const settingsFile = join(configDir, "settings.json");
-        await writeFile(settingsFile, geminiSettingsJson(mcpUrl, sessionKey), { mode: 0o600 });
+        await writeFile(settingsFile, geminiSettingsJson(proxyUrl, serverName), { mode: 0o600 });
         await chmod(settingsFile, 0o600);
 
         return spawnBounded({
           exe,
-          args: geminiArgs(),
+          args: geminiArgs(serverName),
           cwd: work,
           env: childEnvironment(env, {
             GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsFile,
@@ -128,9 +162,9 @@ export function createGeminiAdapter({ command = "gemini", env = process.env } = 
           stdin: prompt,
           deadline,
           signal,
-          parse: (out) => parseGeminiOutput(out),
+          onOutput,
+          parse: (out) => parseGeminiOutput(out, serverName),
         });
-      });
-    },
-  };
+      })),
+  });
 }

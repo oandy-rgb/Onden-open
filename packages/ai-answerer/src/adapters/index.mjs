@@ -8,17 +8,23 @@ import { createCopilotAdapter } from "./copilot.mjs";
 import { createGeminiAdapter } from "./gemini.mjs";
 
 /**
- * @typedef {{ ok: true, text: string } | { ok: false, reason: "empty" | "not_json" | "tool_error" | "timeout" | "cancelled" | "not_started" | "too_long" }} RunResult
- * @typedef {{ ok: true, command: string } | { ok: false, reason: "missing" | "not_logged_in", message: string }} DetectResult
+ * `unsafe`: the tool did something it must not be able to do (it failed the self-check, or an ACP tool reported a
+ * built-in machine tool that ran without asking); the answer is dropped.
+ * @typedef {{ ok: true, text: string } | { ok: false, reason: "empty" | "not_json" | "tool_error" | "timeout" | "cancelled" | "not_started" | "too_long" | "unsafe" }} RunResult
+ * `not_verified`: installed and logged in, but the self-check (selfCheck.mjs) refused it or could not finish.
+ * @typedef {{ ok: true, command: string } | { ok: false, reason: "missing" | "not_logged_in" | "not_verified", message: string }} DetectResult
  * @typedef {{ kind: "action" | "message", tool?: string, text?: string }} ProgressEvent
+ * `onOutput` sees the tool's raw output as it arrives (used by the self-check; nothing else needs it).
+ * @typedef {{
+ *   system: string, prompt: string, mcpUrl: string, sessionKey: string, deadline: number, signal?: AbortSignal,
+ *   threadKey?: string, messages?: Array<{ role: string, content: string }>,
+ *   onProgress?: (event: ProgressEvent) => void,
+ *   onOutput?: (chunk: string) => void,
+ * }} AnswerInput
  * @typedef {{
  *   id: string, label: string,
  *   detect(): Promise<DetectResult>,
- *   run(input: {
- *     system: string, prompt: string, mcpUrl: string, sessionKey: string, deadline: number, signal?: AbortSignal,
- *     threadKey?: string, messages?: Array<{ role: string, content: string }>,
- *     onProgress?: (event: ProgressEvent) => void,
- *   }): Promise<RunResult>,
+ *   run(input: AnswerInput): Promise<RunResult>,
  *   dispose?: () => Promise<void> | void,
  * }} Adapter
  */
@@ -64,10 +70,10 @@ export function createAdapters({ tool, command, env } = {}) {
  * Find the adapter to use on this computer:
  *   - Explicit `tool` (`--tool`): probe only that adapter (unknown ids fail with `missing`).
  *   - Explicit `command` (`--tool-command`) without `tool`: probe the adapter inferred from the executable name.
- *   - Neither: probe all built-in adapters in order and return the first ready one (preferring `not_logged_in`
- *     over `missing` if an installed tool was found that has not signed in yet).
+ *   - Neither: probe all built-in adapters in order and return the first ready one. When none is, say the most
+ *     useful thing about the installed ones: one refused by its self-check, else one not signed in yet, else none found.
  * @param {{ tool?: string, command?: string, env?: NodeJS.ProcessEnv }} [options]
- * @returns {Promise<{ ok: true, adapter: Adapter, command: string } | { ok: false, reason: "missing" | "not_logged_in", message: string }>}
+ * @returns {Promise<{ ok: true, adapter: Adapter, command: string } | Exclude<DetectResult, { ok: true }>>}
  */
 export async function detectAdapter({ tool, command, env } = {}) {
   const all = createAdapters({ tool, command, env });
@@ -85,16 +91,27 @@ export async function detectAdapter({ tool, command, env } = {}) {
     return result.ok ? { ok: true, adapter: picked, command: result.command } : result;
   }
 
-  /** @type {{ ok: false, reason: "not_logged_in", message: string } | null} */
-  let notLoggedIn = null;
-  for (const adapter of all) {
+  return firstReadyAdapter(all);
+}
+
+/**
+ * The first of `adapters` (in order) whose `detect()` is ok. Stops there: a tool after it is never checked, so at most
+ * one self-check passes per start (a tool before it that is refused or not logged in costs its own check only once).
+ * When none is ready, says the most useful thing about the installed ones: one refused by its self-check, else one not
+ * signed in yet, else none found.
+ * @param {Adapter[]} adapters
+ * @returns {Promise<{ ok: true, adapter: Adapter, command: string } | Exclude<DetectResult, { ok: true }>>}
+ */
+export async function firstReadyAdapter(adapters) {
+  /** @type {Partial<Record<"not_verified" | "not_logged_in", Exclude<DetectResult, { ok: true }>>>} */
+  const first = {};
+  for (const adapter of adapters) {
     const result = await adapter.detect();
     if (result.ok) return { ok: true, adapter, command: result.command };
-    if (result.reason === "not_logged_in" && !notLoggedIn) {
-      notLoggedIn = { ok: false, reason: "not_logged_in", message: result.message };
-    }
+    if (result.reason !== "missing") first[result.reason] ??= result;
   }
-  if (notLoggedIn) return notLoggedIn;
+  const installed = first.not_verified ?? first.not_logged_in;
+  if (installed) return installed;
   return {
     ok: false,
     reason: "missing",

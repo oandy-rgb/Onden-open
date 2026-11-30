@@ -78,6 +78,10 @@
 | 交易裡用另一條連線寫同一張表 | 交易進行中，用另一條連線（`putBlob`、`queryOnSeparateConnection`）寫這個交易已經鎖住或刪掉的列：在真 Postgres 上自己等自己到逾時，在只有一條連線的 PGlite 上看不出來 |
 | 種子決定不了它挑什麼 | 隨機測試的產生器拿種子挑對象，卻從一個不是種子決定的順序裡挑（伺服器或 `randomUUID` 給的 id 排序、沒有 `ORDER BY` 的查詢、真的時鐘）；同一個種子兩次寫出不同的東西，紅的種子重播不出來，也釘不成固定案例 |
 | 儲存失敗被吞掉 | 一個儲存步驟（寫本機副本、清佇列、倒回游標、寫使用者的資料夾）失敗時，程式用空的 `catch` 繼續，好像什麼都沒發生；使用者以為存好了，或後面的步驟依賴的不變條件悄悄破掉 |
+| 後到的操作搶在同一個對象較早的修改前面 | 一個結束或取代某個對象的操作（刪除、換成別的內容）直接送出，那個對象還有一筆較早、還沒送出的修改（等自動存檔、排在後面）；修改之後找不到對象就沒送，或在操作之後才到 |
+| 權限判斷相信對方寫的文字 | 允許或拒絕的依據是對方（模型、請求、被管的程式）自己寫的文字：標題、參數、名稱的前綴；對方寫什麼就能被當成什麼 |
+| 安全設定只對照文件、沒在真的程式上驗證 | 安全靠別人程式的設定鍵或旗標，只照文件寫、測試只檢查「有傳出去」；鍵名寫錯或改版改名時被默默忽略，程式照預設行事 |
+| 用完即丟的副本吞掉了會輪替的憑證 | 把會被工具改寫的登入檔（refresh token 會輪替）複製進用完就刪的資料夾；工具在複本裡續期，新的憑證跟著刪掉，原本的已經用過，使用者被登出 |
 
 ## 紀錄
 
@@ -695,7 +699,8 @@
 - **發現者**：我（最終 head 的 5 次連跑）。
 - **為什麼沒擋到**：交出之前沒有把新的 `it.fails` 連跑多次；它的結果依賴計畫的選擇，不是程式的確定行為。
 - **類別**：時過時不過的測試。
-- **機制**：〔第 4 層〕改成釘確定的事（統計取過一次就線性，`it` 通過），沒有統計的情形寫在 README，不釘。新的預期失敗在交出前連跑 5 次——尚無機制擋。
+- **機制**：〔第 4 層〕改成釘確定的事（統計取過一次就線性，`it` 通過），沒有統計的情形寫在 README，不釘。新的預期失敗在交出前連跑 5 次。〔第 1 層〕2026-11-23：新增或修改的測試檔（含 `it.fails`）由 `ci.yml` 的 `repeat-changed` 工作 連跑 5 次，時過時不過的預期失敗會在合併前紅。
+- **還沒擋住的**：連跑只抓「時過時不過」，不判斷該不該用 `it.fails`；超過 12 個測試檔時沒跑的檔只列在摘要。
 
 ### 2026-11-17　編輯器與伺服器對「哪些字算任務行」各有一套規則（同一規則兩處各寫）
 - **發生了什麼**：業主在平板上打 `- [ ] … {task}`：編輯器當普通文字、沒有任務圖示，伺服器卻把它存成任務（任務數多一件）。伺服器認「任務標籤現名 ∪ 保留字 `task`」，前端 `moduleLineWord` 只認標籤現名；只要模組標籤的名字不是 `task`（改名、或匯入時取了別的名字），兩邊就分歧。模組關閉時，編輯器還照樣畫圖示。
@@ -753,7 +758,8 @@
 - **發現者**：我（交出前的 5 次連跑）。
 - **為什麼沒擋到**：寫的時候假設測試照檔案順序跑；`vitest.config.ts` 的 `sequence.shuffle.tests` 會打亂順序。
 - **類別**：測試之間共用可變的狀態。
-- **機制**：〔第 4 層〕每個測試自己建筆記；打亂順序（`sequence.shuffle`）加上新測試檔連跑 5 次抓到它——連跑尚無機制強制。
+- **機制**：〔第 4 層〕每個測試自己建筆記；打亂順序（`sequence.shuffle`）。〔第 1 層〕2026-11-23：`ci.yml` 的 `repeat-changed` 工作（`scripts/repeat-changed-tests.sh 5`：非 main 的 push 與 PR，新增或修改的測試檔逐檔單獨連跑 5 次，每次新的隨機 shuffle 種子，失敗印出檔、第幾次、種子與重跑指令；一次最多 12 檔，超過的列在 run 摘要；自我測試 `scripts/repeat-changed-selftest.sh` 用故意互相依賴的 `scripts/ci/fixtures/orderDependent.fixture.ts` 證明它會紅）。
+- **還沒擋住的**：只在 CI 的 PR／分支推送擋；改超過 12 個測試檔時只連跑改最多行的 12 檔（其餘列在摘要、不連跑）；只在本機跑 vitest、不推分支的人仍靠自己跑 `npm run test:repeat-changed`。
 
 ### 2026-11-17　量資料庫讀寫的測試只讓一條連線送出統計，把量不準歸咎給規劃器
 - **發生了什麼**：錨點第 2、3 步的 `anchorSaveCost.integration.test.ts` 用 `pg_stat_user_tables` 量一次存檔讀寫的列，量之前只在 `q()` 那一條連線叫 `pg_stat_force_next_flush()`。同一個存檔用到連線池裡別的連線時，那些連線的計數最晚十秒才送出：在真 Postgres 整批平行跑時，一次存檔被少算（寫 171 列而不是 213），下一次多算，上限斷言紅。第 1 輪也有一次讀了 11,757 列而不是 766，我當時歸咎於統計不新、加了 `ANALYZE`，並說「原因沒找到」。第一次修的時候又只送出閒置的連線，漏掉 `q()` 那一條，每次存檔都量成 0 列，而上限斷言（倍數、差值）對 0 照樣通過。
@@ -798,7 +804,7 @@
 - **為什麼沒擋到**：門的守門測試 `testDatabaseGate.test.ts` 本來就會擋，但它在後端整套無資料庫那一輪才跑；前一輪只跑了新檔案本身，沒跑那一輪，也沒在真 Postgres 與無資料庫兩種模式各跑一次。
 - **類別**：新測試只在一條通道驗證（回報前沒有逐一跑每種模式）。
 - **機制**：〔第 1 層〕既有：`testDatabaseGate.test.ts`（每個 integration 檔必須有可辨識的門）與測試結尾的 `[tests] mode: …` 行。〔第 4 層〕新增測試檔的回報要列出 no-database、PGlite、真 Postgres 三種模式各自的最後幾行與 `ran／skipped`，跑不了的寫「未跑」；本輪三種模式都實際跑過（真 Postgres 是本機 16 版，另裝 pgvector）。
-- **還沒擋住的**：尚無機制強迫「推送前三種模式都跑過」——只有 CI 事後擋；「共用資料庫上別的檔留下列」類型的測試（斷言範圍沒限定在自己的工作區）沒有守門掃它。
+- **還沒擋住的**：尚無機制強迫「推送前三種模式都跑過」——只有 CI 事後擋（2026-11-23 起 `repeat-changed` 工作會在 PGlite 上把改過的後端測試檔連跑 5 次，但無資料庫與真 Postgres 兩種模式仍由原本的工作各跑一次，不在連跑內）；「共用資料庫上別的檔留下列」類型的測試（斷言範圍沒限定在自己的工作區）沒有守門掃它。
 ### 2026-11-17　打開時「丟掉找不到的選取」把白板連結和新筆記連結都送去別的筆記，而且已經上線（沒有先看選取的 id 有哪幾種）
 - **發生了什麼**：#1864 為了不讓編輯區停在空白，在啟動時把「不在已載入筆記裡的選取」當成無效、丟掉後照「打開時」的設定開別的筆記。但選取的 id 不一定是筆記：白板用自己的 id 被選取；在別的裝置剛建立的筆記也還不在快取的開機資料裡。結果這些連結一打開就被換成今天的日記或上次那則。b7e26b32（2026-11-17 20:16 UTC）帶著它上線。
 - **證據**：note-cf 的 #1856 帶 fullstack=true 的 run 比 main 的清單多紅 22 個（canvasEmptyState:9、inkCanvas、tagBoardLens、navBackStack:9、reviewLoop:21、rssReader:183…），形狀都是「元素看得到卻點不下去」；`canvasEmptyState.spec.ts` 用 `/?view=notes&node=<白板 id>` 打開。#1864 自己的公開庫 run 44159117717 沒帶 fullstack（Full-stack E2E：skipped），所以沒看到。原因由本次修正的 run 驗證（見 PR）。
@@ -1409,6 +1415,22 @@
 - **類別**：守門的字串規則撞上第三方的原封檔案。
 - **機制**：〔第 1 層〕`scripts/browserReleaseScan.mjs` 的 `VENDORED`＋`isVendoredCopy`：發布路徑對應到套件原檔，和已安裝的原檔逐位元組相同才不掃，差一個位元組就照常掃；`browserRelease.guard.test.ts` 兩則（假原檔相同不報、改一個位元組全報、同內容換路徑照掃；真的 `public/pdf.worker.min.mjs` 與安裝的 pdfjs-dist 相同）。〔第 1 層〕每個 PR 的 CI（`ci.yml` 三宿主對照工作，必要工作之一）建好瀏覽器版後跑同一個掃描，真的建置結果不再只在部署時掃。
 - **還沒擋住的**：無。
+### 2026-11-24　剛刪掉一行就刪除筆記，再按「復原」，那一行又回來（分支 fix/deleted-line-reappears）
+- **發生了什麼**：編輯器的修改要等 1.5 秒才自動存檔。在這段時間內刪除那則筆記，刪除立刻把筆記從畫面的資料裡拿掉並送出 DELETE；之後那筆修改要送時找不到筆記，就沒有送出（連復原區也沒有）。按「復原」拿回的是上一次存檔的內容，使用者剛刪掉的行又出現。不是合併規則的問題：伺服器從沒收到那次修改，三方合併沒有參與。
+- **證據**：#1958 的留言串裡那串 `E2E_RANDOM_REPLAY`，origin/main 上 9 次紅 5 次，都是「刻意刪掉的 tk0k003z 又出現」；加上請求紀錄後看到第 10–19 步在 0.5 秒內做完，第 20 步只有 DELETE、整輪沒有任何帶著那次修改的 PATCH。修正前後的輸出在 PR 說明。
+- **發現者**：測試（隨機同步 e2e）。
+- **為什麼沒擋到**：刪除與復原的測試（`deleteUndo.spec.ts`、`deleteOpenNoteHistory.test.tsx`）都從存好的筆記開始；存檔的測試（`saveTiming`、`saveNeverLosesText`）只有切換筆記、重新整理、關頁，沒有「存檔等待中刪除」。
+- **類別**：後到的操作搶在同一個對象較早的修改前面。
+- **機制**：〔第 1 層〕刪除筆記的唯一入口 `nodeMutations.deleteNode` 先呼叫 `drafts.sendEditsNow(id)`：那則筆記還沒送出的修改在按下當下送進那則筆記的寫入順序，刪除緊接著排在它後面，不等回覆（見下一則：先等回覆的版本讓刪除晚了一個網路來回才排進佇列）。回歸：`test/deleteSendsUnsavedEdit.test.tsx`（PATCH 在 DELETE 前、帶著那次修改；別的筆記的修改不受影響），`e2e/fullstack/deleteUndo.spec.ts`「delete right after an edit, then Undo」（真瀏覽器、修正前 3/3 紅）。
+- **還沒擋住的**：（審查逐一查過：還原版本、拆段落／合併／抽卡片原本就先存，三處現在共用 `settleNoteSaves`；搬到別的空間不拿掉筆記，不丟字）① 刪除「上層」筆記時只等上層自己的修改，打開中的子筆記剛打的字會進復原區，按復原拿回的子筆記沒有那次修改；② 「複製筆記」用上次存好的內文，最後 1.5 秒內打的字不進副本。尚無機制，見 [issue #2116](https://github.com/oandy-rgb/Onden/issues/2116)（#2119 與它重複）。
+### 2026-11-30　刪除先等存檔回覆，晚了一個網路來回才排進佇列，中間斷線就沒刪到（issue #2155，分支 fix/deleted-line-reappears）
+- **發生了什麼**：上一則的第一版讓刪除先 `await` 那則筆記的存檔，等伺服器回覆後才把 DELETE 排進寫入佇列。改名後立刻刪除、接著斷線：刪除在這段時間裡還不在佇列裡，伺服器上筆記還在。
+- **證據**：公開 CI 的隨機同步 e2e（種子 1606509451 第 2 輪）「#3 在線上刪除、沒有復原，但伺服器上還在」；同一串重播在 main 上沒有 #3，在這個分支上有。單元測試「queues the delete the moment it is pressed…」修前紅（PATCH 還沒回覆時佇列裡只有 PATCH）。
+- **發現者**：測試（隨機同步 e2e，合併前的 train）。
+- **為什麼沒擋到**：上一則的單元測試讓 PATCH 立刻回覆，只看送出的順序，沒看「回覆之前刪除在不在佇列裡」；寫入的單一路線（`inWriteOrder`）本來就會排好順序，等回覆是多餘的，審查只確認了順序對。
+- **類別**：為了排順序而等待，把操作延後到使用者以為它已經發生之後。
+- **機制**：〔第 1 層〕`drafts.sendEditsNow` 是同步的：修改與刪除都在按下當下進入那則筆記的寫入順序。回歸：`test/deleteSendsUnsavedEdit.test.tsx`「queues the delete the moment it is pressed…」（PATCH 一直不回覆時，佇列已依序有 PATCH、DELETE）。
+- **還沒擋住的**：無。
 ### 2026-11-24　「沒改單位卻移動 updated_at」的缺口只列了五張表，筆記也有（issue #2020，分支 fix/merge-derived-updated-at-not-compared）
 - **發生了什麼**：#1994 在 README 記下這個缺口時寫「今天只有段落列會在日常碰到」，範圍是筆記以外的五張表。回答 #2020 時從程式推導清單，發現筆記也一樣：白板 PATCH 不帶標題（`services/canvasNodes.ts` `updateCanvas`）、搬卡片時碰白板筆記（`services/boardWrites.ts`）、改功能引用時碰標籤（`services/functionRefs.ts` `touchTag`）都只把筆記的 `updated_at` 移到 now()，沒有標記；收的那台留著舊值。筆記的時間有人看（白板清單的順序、「最近修改」、匯出），不能照甲宣告為衍生。
 - **證據**：`updatedAtFollowsStamps`「a note touched without a unit」（寫的那台移動、收的那台不動）與它的 `it.fails`（兩台相同）。
@@ -1440,6 +1462,22 @@
 - **類別**：已知缺陷用會隨環境翻面的條件釘住。
 - **機制**：〔第 1 層〕`sanitize.ts`：`endWithoutUnfinishedTag`（最後一個 `>` 之後的 `<` 不可能結束）、`replaceTagBlocks`（共用同一個 `>` 的開頭只找一次、不存在的收尾標籤每種只找一次；script 等區塊、自閉合、YouTube 嵌入三條規則都用它）、`withoutComments`（只在最後一個 `-->` 之前找註解）；`sanitizeFeedHtml` 回傳前再走一次 `endWithoutUnfinishedTag`（清理兩次結果相同），`htmlToText` 也從它進；`htmlToMarkdown` 的 `parse` 從它進，最後一個 `-->`／`]]>` 之後的開頭（不分大小寫）當文字；`articleExtract.ts` 數字數時去標籤不跨過 `<`。`rssSanitize.property.test.ts`：原本 17 種平方輸入改成必須線性（`it`），另加「後面再接標籤」的 13 種；`sanitize.test.ts` 點名的行為例子。〔第 2 層〕「已知缺陷不用計時的 `it.fails` 釘住」：尚無機制。
 - **還沒擋住的**：深層巢狀讓 `htmlToMarkdown` 遞迴爆堆疊（同一檔的 DEEP 清單，加上這次發現的 `<iframe>`、`<object>` 重複），仍是已知、未修。
+### 2026-11-26　AI 回答程式的 ACP 權限相信模型寫的標題、三個轉接層把金鑰寫進檔案、安全旗標只對照文件（#2025 合併後；分支 fix/ai-answerer-hardening）
+- **發生了什麼**：#2025 的 ACP 權限閘只要工具呼叫的標題以 `onden/`、`onden-`、`mcp__onden__` 等開頭，或 `rawInput.server` 是 `onden` 就允許，也不看 `kind`；標題與參數是模型寫的（殼層呼叫的標題就是指令），`onden-x.sh; cat ~/.ssh/id_rsa` 會被放行。Codex、Gemini、Claude Code 把這一題的金鑰寫進 0600 設定檔，PR 說明卻寫金鑰不落地。Codex、Gemini、Copilot 的安全只照文件寫：在真的 Copilot 1.0.116 上，`--deny-tool=view/glob/grep/edit/create/task/web_fetch/powershell` 都不是它的權限種類、被忽略，它不問就讀了工作資料夾旁的檔案；真的 Antigravity 1.5.16 讀任何檔案都不送權限請求；真的 Codex 0.172 在 `approval_policy = "never"` 下拒絕所有 MCP 呼叫，轉接層根本讀不到筆記。
+- **證據**：`safety.guard.test.ts` 新增的 166 個拒絕案例在舊的閘門上全部被允許；`sessionKey.guard.test.ts` 換回舊的四個檔案六則全紅；2026-11-26 在真的工具上：Copilot 用舊旗標時原始輸出裡出現密語檔內容，agy 的 `read_file` 沒有權限請求就 `completed`，Codex 回「MCP tool call requires approval, but approval policy is never」。
+- **發現者**：審查 PR #2025 後的程式碼審查（Copilot、agy、Codex 三項是修的時候在實機上發現的）。#2027 第一版之後，另一次獨立審查再找到：自我檢查的「通過」要靠模型配合（提示說了是檢查、只找印出的密語）；ACP 的停止條件是種類黑名單、只在完成時才看、不看其他工作階段；Copilot 與 agy 載入使用者自己的設定與 MCP 伺服器，同名的 `onden` 伺服器會被自動核准。
+- **為什麼沒擋到**：第一版自我檢查只量模型印了什麼，等於還是相信對方寫的文字；守門測試本身斷言了不安全的允許（`{ title: "onden/searchNodes" }` → 允許）；轉接層測試另有一則斷言金鑰「在」設定檔裡；所有測試都用自己寫的假執行檔，假執行檔照我們以為的格式回應；鎖旗標的守門只檢查旗標有傳出去，沒有任何一步在真的工具上確認它照做。
+- **類別**：權限判斷相信對方寫的文字；安全設定只對照文件、沒在真的程式上驗證。
+- **機制**：〔第 1 層〕`acp.mjs` 的 `ondenToolCall` 是唯一的解析：機器類 `kind` 與不認得的 `kind` 直接拒絕，其餘只認工具程式自己填的登錄欄位（`_meta.mcp`、agy 的 `name`）且工具名在 `ondenTools.mjs`；工具名清單由後端 `aiAnswererToolNames.guard.test.ts` 對齊工具登錄；`safety.guard.test.ts` 的拒絕案例與真工具錄下的請求。〔第 1 層〕`mcpProxy.mjs` 的 `withMcpAuthProxy` 是所有轉接層唯一的給金鑰方式，`sessionKey.guard.test.ts` 從假工具內讀遍執行資料夾、參數、環境與 `session/new`。〔第 1 層〕`selfCheck.mjs`：每個工具、執行檔、版本第一次被信任之前，在真的工具上試讀密語檔與執行指令，任一洩漏或 ACP 回報內建工具跑完就拒用；回答途中 ACP 回報內建讀檔、指令跑完也立刻停掉；`selfCheck.test.ts` 用會洩漏與不會洩漏的假工具、改版重驗。〔第 1 層〕（#2027 第二輪）不靠模型的訊號：Claude Code 的事件流、Codex 的 `--json` 事件、Gemini 的 `stats.tools`、ACP 的工具呼叫，只要不是這一次 Onden 伺服器的工具就停掉並記成不可信（`claudeStreamReader`、`codexUnsafeLine`、`parseGeminiOutput`、`followTurn` 失敗即關閉）；檢查不說自己是檢查，多放家目錄密語檔與本機網址陷阱；Antigravity 依擁有者決定直接拒用（`REFUSED_TOOLS`）；伺服器每次換新名字、Copilot 每次用空的 `COPILOT_HOME` 與 `--available-tools`。每一項都有「拿掉保護就紅」的測試。
+- **還沒擋住的**：自我檢查仍要模型真的去試；工具沒回報、模型也沒試的缺口找不到（例如 Codex 的看圖工具不一定出現在事件裡，`view_image = false` 沒在真的 Codex 上驗）。Gemini CLI 沒在真的程式上跑過，它統計裡的工具名格式是照文件猜的（猜錯會把 Gemini 拒用，不會放行）。Antigravity 目前直接拒用，沒找到讓它先問的設定。程式在檢查中途被強制結束時，家目錄的密語檔（只有一串隨機字）會留下。網頁設定頁對「沒通過安全檢查」還只顯示「現在不能用」。repo 的重複檢查（`scripts/dupLib.mjs`、`.jscpd.json`）只掃 `.ts`／`.tsx`，`.mjs` 的 ai-answerer 與 desktop 不在範圍，這次的重複就是這樣進來的：尚無機制（這次只在 `safety.guard.test.ts` 鎖住 ai-answerer 的幾處）。
+### 2026-11-26　實機測 Codex 轉接層時，用完即丟的設定資料夾花掉了使用者的 refresh token（分支 fix/ai-answerer-hardening）
+- **發生了什麼**：Codex 轉接層把使用者的 `auth.json` 複製進每次用完就刪的 `CODEX_HOME`。存取權杖過期時，Codex 在複本裡續期，而續期會換掉 refresh token；新的權杖隨複本刪掉，使用者原本檔案裡的 refresh token 已經用過。我為 #2027 在測試筆電上跑了幾次真的 Codex，之後 Codex 回「Your access token could not be refreshed because your refresh token was already used」，那台電腦的 Codex 要重新登入。
+- **證據**：#2027 第二輪測試輸出；`~/.codex/auth.json` 的 `last_refresh` 停在 2026-09-29，複本裡的續期沒有寫回。
+- **發現者**：實機。
+- **為什麼沒擋到**：只看了「複本只帶 `auth.json`」符不符合隔離的要求，沒想到登入檔是會被工具改寫的狀態；假的 Codex 從不改寫它。
+- **類別**：用完即丟的副本吞掉了會輪替的憑證。
+- **機制**：〔第 1 層〕`codex.mjs` 的 `copyAuthJsonIfPresent().saveBack()`：回答結束後，複本被續期過、而使用者的檔案在這段時間沒變，就把複本原子地寫回（0600）；使用者自己的 Codex 同時登入過就以使用者的為準。`adapters.test.ts` 的假 Codex 會續期，兩種情況各一則，拿掉寫回就紅。
+- **還沒擋住的**：測試筆電上的 Codex 要使用者自己重新登入；寫回沒在真的 Codex 上跑過（登入已失效）。其他會改寫自己登入檔的工具（Copilot、Claude Code 用系統鑰匙圈或自己的家目錄）沒有這個問題，但沒有機制檢查新加的轉接層。
 
 ### 2026-11-27　收包的事件只記「這一台的狀態有動」的寫入：丟進垃圾桶又拿出來的筆記，收的一方的分頁沒被告知（PR #1997，公開 CI 的新種子）
 - **發生了什麼**：A 把一則筆記丟進垃圾桶又拿出來，B 收這一包：`deleted` 寫回 B 本來的值（活的），沒有丟、也沒有復原，而 `receivedEventsOf` 只為 title／body／parent／sort 記 `NODE_UPDATED`，什麼都沒記。那則筆記的 `updated_at`（跟著標記走，migration 232）在兩台都往前了：A 的分頁收到新的一列，B 的分頁留著舊的。修完再跑新種子時另找到一個差別（種子 745433883），不是缺口：A 做了又刪掉的指標讓 A 的分頁重收被指的那則筆記；B 從沒有那個指標、沒有筆記可說，那則筆記在兩台都沒變。
@@ -1562,6 +1600,14 @@
 - **機制**：〔第 1 層〕`Net.fetch` 第一行就讓關掉的分頁的請求永遠不回答，不算數、不碰任何鉤子，和另外兩個假伺服器同一個順序；上面的決定性測試。
 - **還沒擋住的**：新的假伺服器若又在擋關掉的分頁之前做事，沒有守門：尚無機制。
 
+### 2026-11-30　AI 回答程式「判安全」的分支在格式不對時放行，有四項保護拿掉也不會紅（#2027 第 2 輪獨立審查；分支 fix/ai-answerer-hardening）
+- **發生了什麼**：不靠模型的訊號在對方格式不同時默默變成放行：Gemini 輸出沒有 `stats.tools.byName` 就跳過檢查；Claude Code 只擋 `tool_use`（`server_tool_use` 的 web_fetch 會過），沒有 `init`、`init` 沒有工具清單、某行不是 JSON 都放行，只要有一行 `result` 就收答案。改用 `stream-json` 之後，5 MB 上限算在整條輸出上，一張 4 MB 的附件（base64 後約 6.7 MB）就讓正常的問題變成 `too_long`。Codex 登入寫回在 `unsafe` 之後照樣寫、不看是不是同一個帳號、同一個行程裡共用暫存檔名、會把符號連結換成一般檔案。PR 說「每一項保護拿掉都會紅」，審查者拿掉四項（從沒被認出的呼叫的狀態更新、常駐兩輪之間的監看、Copilot 的 Info 通知、Claude 別的伺服器的 `tool_use`）仍全綠；「使用者檔案中途變了」的測試第二次續期用同一串內容，提早 return，根本沒走到要測的那一步。
+- **證據**：審查者實跑 `parseGeminiOutput('{"response":"x"}')` 回 `ok`、`server_tool_use` 回 false；這次修完，21 項保護各自拿掉都有測試紅（PR 留言列出每一項與紅的測試名稱）。
+- **發現者**：#2027 第 2 輪獨立審查。
+- **為什麼沒擋到**：負向測試只寫了「看到壞東西要擋」，沒寫「看不到該看的東西也要擋」；「拿掉就紅」是作者自己挑項目驗的，沒有逐一對照每個放行分支；測試的假資料讓條件提早成立。
+- **類別**：安全判斷在格式不符時預設放行；保護沒有會紅的測試。
+- **機制**：〔第 1 層〕`claudeCode.mjs` 的 `claudeStreamReader`、`gemini.mjs` 的 `parseGeminiOutput`：看不到工具清單或工具報告就 `unsafe`；`safety.guard.test.ts` 對每一種「看不到」各一則。〔第 1 層〕`runtime.mjs` 的 `spawnBounded` 的 `read`（`LineReader`）：逐行讀完就丟，上限只算答案；Claude Code 與 Codex 共用。〔第 1 層〕`codex.mjs` 的 `copyAuthJsonIfPresent`：`unsafe` 不寫回、同帳號且有 refresh token、一次一個、隨機暫存名＋`wx`＋`fsync`、寫到連結指向的檔；`adapters.test.ts` 每一條一則。〔第 2 層〕「每個放行分支都要有拿掉就紅的測試」：靠審查與逐項變異（這次是手動跑的腳本），尚無自動機制。
+- **還沒擋住的**：Copilot 失敗即關閉仍接受模型寫得到的標題（靠 `--available-tools` 擋住）；Gemini 只有跑完才看統計；Codex 不產生事件的工具看不到；own／remote 兩個迴圈共用常駐 ACP 執行器時金鑰與目標會互換（這次之前就有）。
 ### 2026-11-30　掃整個 repo 的守門用 vitest 預設 5 秒：守門通道的負載下 7.4 秒、單獨 2.9 秒（issue #2090）
 - **發生了什麼**：`testFileTeardown.guard.test.ts` 讀並解析每個測試檔，在 `scripts/guard-lane.sh` 那一輪 7,388 ms 而 `Test timed out in 5000ms`；單獨跑 2.9 秒、再跑一次整條通道也過。後端 `vitest.config.ts` 本機是 5 秒（CI 才 30 秒）。
 - **證據**：盤點（本機、後端守門資料夾單獨一輪）：`dbTypes` 5.8 秒（自己寫 60 秒）、`testFileTeardown` 2.2 秒、`personalReads` 0.8 秒、`routeInput` 0.5 秒，這三個沒有自己的時限；前端 `allowlistBoundaries` 29 秒（自己寫 180 秒）、`dup` 10.7 秒（自己寫 120 秒）、`imeKeys` 2.3 秒（自己寫 120 秒）。各守門的時限是各寫各的，沒寫的就是 5 秒。

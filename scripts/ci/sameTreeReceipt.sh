@@ -3,6 +3,7 @@
 # suites, and a merge train's tree is tested twice: once on its acc-* branch, again when main is synced to exactly the same
 # tree. Runs are receipts for a TREE, not a commit: if a finished run of ci.yml had this same git tree and every required job
 # green, this run reuses it and the heavy jobs skip; the summary names the run it reused. A different tree runs everything.
+# The repeat-changed job (changed tests, 5 shuffled runs) is a required job too, so the source run must be a branch's run, not main's.
 # Never reused: the full-stack e2e (always runs when asked), scheduled runs (a night with no change must still run), PRs.
 # The guard lane's result also depends on the base and the commit message (its 「文件不需要更新」 lines); reuse assumes the second push
 # of a tree is the main sync after a tested train, which carries the same tree on a base that already holds it.

@@ -39,6 +39,12 @@
 @media (pointer: coarse) {
   .info-panel-tabs .info-panel-tab::after { top: 0; height: var(--onden-tap, 44px); transform: translateX(-50%); }
   .info-panel-tabs .info-panel-tab { min-width: var(--onden-tap, 44px); }
+  /* Each tab is already 44px wide around a short label, so the space between labels comes from the tabs
+     themselves: no fixed gap (the desktop one pushed the fourth tab, AI, past the pane's edge), the leftover
+     width is shared out between the tabs instead, so the row fits the narrowest inspector the pane allows (240px), in Chinese and in English. */
+  .info-panel-tabs { gap: 0; justify-content: space-between; padding-inline-end: var(--ac-space-4); }
+  /* A label never shrinks under its own width (a squeezed tab overlaps its neighbour's word). */
+  .info-panel-tabs .info-panel-tab { flex-shrink: 0; }
 }
 /* The underline is a shadow, not ::after: on touch screens the tab's
    .tap-target uses ::after for its invisible 44px hit area (global.css), and

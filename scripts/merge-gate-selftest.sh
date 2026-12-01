@@ -28,6 +28,7 @@ case "$*" in
   *"actions/workflows/ci.yml/runs"*"select(.head_commit.message"*) cat "$d/ptree" ;;
   *"actions/workflows/ci.yml/runs"*) echo "1 abc $(cat "$d/ptree")" ;;
   *"actions/runs/1/jobs"*) cat "$d/jobs" ;;
+  "pr view 7 "*"isDraft"*) cat "$d/draft" ;;
   "pr view 7 "*"headRefOid,state"*) cat "$d/head" ;;
   *"issues/7/comments"*) cat "$d/comment" ;;
   # A merge really merges on the fake origin (the gate runs from the repository): PR 7 is pull/7/head, any other one the branch
@@ -46,7 +47,7 @@ mkdir -p "$FAKE_GH"
 green() { for j in "Guard lane" "Pairing and relay" "Backend — lint" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
   "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint" "Three-host parity" "Critical-path E2E" "Repeat changed tests (5 runs, random seeds)"; do printf 'success\t%s\n' "$j"; done; }
 reset() {
-  echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"
+  echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"; echo false > "$FAKE_GH/draft"
   printf '審查結論：可合併\n已知缺口：無\n' > "$FAKE_GH/comment"
 }
 failures=0
@@ -68,6 +69,7 @@ reset; git checkout -q pr && echo c > c.txt && git add c.txt && git commit -qm l
 reset; echo d > b.txt && git add b.txt && git commit -qm "main writes the PR's file differently" && git push -q origin main
   expect refuse "today's main conflicts with the PR" "衝突"
   git reset -q --hard HEAD~1 && git push -q -f origin main
+reset; echo true > "$FAKE_GH/draft"; expect refuse "the PR is still a draft (GitHub would refuse the merge and the fallback would push)" "草稿"
 reset; printf '審查結論：退回\n已知缺口：無\n' > "$FAKE_GH/comment"; expect refuse "the review says send back" "退回"
 reset; printf '審查結論：可合併\n已知缺口：舊資料沒有回填\n' > "$FAKE_GH/comment"; expect refuse "a known gap without the owner's approval" "已知缺口"
 reset; printf '審查結論：可合併\n已知缺口：舊資料沒有回填（擁有者放行：https://github.com/x/y/pull/7#issuecomment-1）\n' > "$FAKE_GH/comment"

@@ -11,7 +11,7 @@
 //   device              the stamp's device (a uuid), not the request's
 // It mints nothing: a merge stands the version triggers aside (migration 220 note_version_exempt 'import'), so no note version is linked to these events.
 import { isUuid } from "@onden/markdown";
-import { event } from "../db.js";
+import { appendEvents, type EventToAppend } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { Stamp } from "./stampedMerge/index.js";
 import { NO_INVERSE_PATCH } from "./inversePatch.js";
@@ -35,19 +35,22 @@ export async function appendReceivedEvents(workspaceId: string, events: readonly
   const authors = [...new Set(events.map((e) => e.stamp.author).filter((a): a is string => !!a && isUuid(a)))];
   const held = new Map(authors.length === 0 ? [] : (await db.selectFrom("actors").select(["id", "type"]).where("workspace_id", "=", workspaceId)
     .where("id", "in", authors).execute()).map((a) => [a.id, a.type] as const));
-  for (const e of events) {
+  // one lock for the batch (db.ts appendEvents), not one an event
+  return (await appendEvents(workspaceId, events.map((e): EventToAppend => {
     const kind = e.stamp.author ? held.get(e.stamp.author) : undefined;
     // a person or an AI agent this node holds is named; a session never leaves its node, so it is no one here
     const [actorType, actorId] = kind === "human" ? ["user", e.stamp.author!] as const : kind === "agent" ? ["ai_agent", e.stamp.author!] as const : ["system", UNKNOWN_AUTHOR] as const;
     const body = typeof e.payload.body_hash === "string";
-    await event(workspaceId, e.type, e.targetType, e.targetId, e.payload, actorType, actorId, {
-      txMeta: {
-        received: true, written_at: new Date(e.stamp.wall).toISOString(), origin: e.stamp.origin,
-        ...(body ? { inverse_patch: NO_INVERSE_PATCH, base_unknown: true } : {}),
+    return {
+      eventType: e.type, targetType: e.targetType, targetId: e.targetId, payload: e.payload, actorType, actorId,
+      options: {
+        txMeta: {
+          received: true, written_at: new Date(e.stamp.wall).toISOString(), origin: e.stamp.origin,
+          ...(body ? { inverse_patch: NO_INVERSE_PATCH, base_unknown: true } : {}),
+        },
+        ...(body ? { baseHash: null } : {}),
+        deviceId: e.stamp.device && isUuid(e.stamp.device) ? e.stamp.device : null,
       },
-      ...(body ? { baseHash: null } : {}),
-      deviceId: e.stamp.device && isUuid(e.stamp.device) ? e.stamp.device : null,
-    });
-  }
-  return events.length;
+    };
+  }))).length;
 }

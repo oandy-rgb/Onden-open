@@ -3,7 +3,7 @@
 // the real thing will be (hlc.ts tick/receive), and what arrives goes through the same gate the merge core has (clock too far ahead = refused).
 import { receive, tick, type Hlc } from "../../../hlc.js";
 import { type Cell, type Json, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, canonical, conflictsOf, genesisName, isGenesis } from "../../../spine/stampedMerge/unit.js";
-import { type Store, type UnitAddress, addressKey, effectiveUnit, mergeStore, parseAddress, storeText } from "../../../spine/stampedMerge/store.js";
+import { type Store, type UnitAddress, STAR, addressKey, effectiveUnit, mergeStore, parseAddress, storeText } from "../../../spine/stampedMerge/store.js";
 import { MemoryNetwork } from "../distSim/network.js";
 import type { Rng } from "../distSim/rng.js";
 
@@ -13,6 +13,12 @@ export type SimNode = { id: string; author: string; store: Store; hlc: Hlc; seq:
 /** One local change, as it was made: what the node had seen of that unit and what it wrote. */
 export type Written = { node: string; /** the unit already had a conflict (heads with different content) when it was written */ conflictedBefore: boolean; address: UnitAddress; cell: Cell; sawHeads: string[]; /** the genesis values (by name) the writer held in that unit when it wrote */ sawGenesis: string[]; kind: string };
 
+/**
+ * What a node held of a row when it wrote that row's `*`, read from its store (never from `saw` or `meta.seen`): the log the checks judge README
+ * 「刪除之後再建立」 by. A permanent delete holds `<dot>@<field>` of every field unit of the row; a creation over a row that was there holds the dots of `*`'s heads.
+ */
+export type RowHeld = { table: string; row: string; dot: string; held: Set<string> };
+
 export type WorldOptions = { skewsMs?: number[]; rogue?: number[]; maxSkewMs?: number; drop?: number; duplicate?: number; authors?: string[] };
 const START = 1_700_000_000_000;
 
@@ -20,6 +26,10 @@ export class StampedWorld {
   readonly nodes: SimNode[];
   readonly net: MemoryNetwork<Msg>;
   readonly writes: Written[] = [];
+  /** Every permanent delete of a row, with what its node held of the row's fields (RowHeld). */
+  readonly purges: RowHeld[] = [];
+  /** Every creation of a row the node already had a `*` for (made again over a delete, or a derived id made twice), with the `*` heads it held. */
+  readonly remakes: RowHeld[] = [];
   /** The genesis values each node was given for a unit before any stamp existed (a restored backup, an older copy): by unit, the names of the different values. */
   /** How many times a system write was asked for on a unit that had a conflict (and must have been left undone). */
   systemBlocked = 0;
@@ -68,10 +78,23 @@ export class StampedWorld {
       const mine = unit.find((c) => c.stamp.origin === n.id && c.stamp.seq === stamp.seq);
       const held = effectiveUnit(before, address) ?? [];
       if (mine) this.writes.push({ node: n.id, conflictedBefore: conflictsOf(held).length > 0, address, cell: mine, sawHeads: held.filter((c) => !isGenesis(c)).map((c) => `${c.stamp.origin}:${c.stamp.seq}`), sawGenesis: held.filter(isGenesis).map(genesisName), kind });
+      if (mine && address.field === STAR) this.noteRowHeld(before, address, mine);
     }
     n.store = after;
     this.noteSeen(n, stamp);
     for (const peer of this.nodes) if (peer !== n) { const msg = { from: n.id, to: peer.id, items }; this.sent.push(msg); this.net.send(msg); }
+  }
+
+  private noteRowHeld(before: Store, address: UnitAddress, mine: Cell): void {
+    const { table, row } = address, dot = `${mine.stamp.origin}:${mine.stamp.seq}`;
+    if (mine.deleted) {
+      const held = new Set<string>();
+      for (const [key, unit] of before) { const a = parseAddress(key); if (a.table === table && a.row === row && a.field !== STAR) for (const c of effectiveUnit(before, a) ?? unit) held.add(`${c.stamp.origin}:${c.stamp.seq}@${a.field}`); }
+      this.purges.push({ table, row, dot, held });
+    } else {
+      const star = before.get(addressKey(address));
+      if (star) this.remakes.push({ table, row, dot, held: new Set(star.map((c) => `${c.stamp.origin}:${c.stamp.seq}`)) });
+    }
   }
 
   /** A value this node has had since before stamps (not a write: nothing is sent, every node is assumed to hold its own copy). */

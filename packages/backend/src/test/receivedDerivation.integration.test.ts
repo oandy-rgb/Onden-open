@@ -17,9 +17,10 @@
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { q } from "../db.js";
+import { pool, q } from "../db.js";
+import { EVENT_APPEND_LOCK_SQL } from "../spine/eventLock.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
-import { RealNode, onNode } from "./helpers/distSim/realNode.js";
+import { RealNode, currentNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { admit, exchange, markWorld, peerOf, resendAll, writeAsOwner, writeFor, makeRng, type Peer } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
@@ -408,6 +409,61 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
     // the claim the function in the database reads is the constant the merge reads (spine/noteSlugs.ts SLUG_CLAIM_FIELDS)
     const def = await onNode(a.node, async () => (await q<{ d: string }>(`SELECT pg_get_functiondef('content_nodes_settle_slugs(uuid, uuid[], text[])'::regprocedure) AS d`)).rows[0]!.d);
     expect(def).toContain(`s.field IN (${SLUG_CLAIM_FIELDS.map((f) => `'${f}'`).join(", ")})`);
+  }, 600_000);
+
+  /** What B's log holds of `ids` past event `since`, oldest first; and B's head. */
+  const eventsOf = (p: Peer, ids: readonly string[], since: number) => onNode(p.node, async () => (await q<{ target: string; type: string; body: boolean }>(
+    `SELECT target_id AS target, event_type AS type, payload ? 'body_hash' AS body FROM domain_events WHERE workspace_id = $1 AND id > $2 AND target_id = ANY($3::text[]) ORDER BY id`,
+    [p.ws, since, ids])).rows);
+  const lastEvent = (p: Peer) => onNode(p.node, async () => Number((await q<{ n: string }>(`SELECT COALESCE(MAX(id), 0)::text AS n FROM domain_events WHERE workspace_id = $1`, [p.ws])).rows[0]!.n));
+  /** The stored texts of the notes under the folder (`text <i> <marker>`), and the body events (lineage points: payload.body_hash) of `ids`, on `p`. */
+  const textsAndLineage = (p: Peer, marker: string, ids: readonly string[]) => onNode(p.node, async () => ({
+    blobs: Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM blobs WHERE content LIKE $1`, [`text % ${marker}%`])).rows[0]!.n),
+    lineage: (await q<{ target: string; type: string; hash: string }>(
+      `SELECT target_id AS target, event_type AS type, payload->>'body_hash' AS hash FROM domain_events WHERE workspace_id = $1 AND target_id = ANY($2::text[]) AND payload ? 'body_hash' ORDER BY id`,
+      [p.ws, ids])).rows,
+  }));
+
+  it("a folder moved to another space: the notes that follow their tree were not made here; each records one space change (the kind the move records where it was made), no text is stored for them and their lineage gains no point; a note the same bundle made under the folder is made", async () => {
+    const { a, b } = await pair(60);
+    const away = await otherSpace(a);
+    const marker = `follows-${randomUUID().slice(0, 8)}`;
+    const folder = await note(a, `Folder ${marker}`);
+    const children: string[] = [];
+    // texts with a link and a tagged paragraph: what is derived of a text (links, paragraph rows) is compared below
+    for (let i = 0; i < 3; i++) children.push(await note(a, `Child ${i} ${marker}`, `text ${i} ${marker}\n\nsee [[Folder ${marker}]] {follow-${i}}`, { parent_id: folder }));
+    await exchange(a, b);
+    const sinceA = await lastEvent(a);
+    await moveTo(a, folder, away);
+    // in the same bundle: a note made under the folder, in its new space
+    const made = await note(a, `Made under ${marker}`, `new text ${marker}`, { parent_id: folder, space_id: away });
+    // the texts B stored when it took the children's creation, taken away: a text stored again for them would be the derivation's
+    await onNode(b.node, () => q(`DELETE FROM blobs WHERE content LIKE $1`, [`text % ${marker}%`]));
+    const before = await textsAndLineage(b, marker, children);
+    expect(before.blobs, "taken away").toBe(0);
+    expect(before.lineage.map((e) => e.type), "one point each: the creation").toEqual(children.map(() => "NODE_CREATED"));
+    const sinceB = await lastEvent(b);
+    await exchange(a, b);
+
+    // the kind A's own log records for a note that follows its tree (services/spaces.ts moveToSpace)
+    const local = await eventsOf(a, children, sinceA);
+    expect(new Set(local.map((e) => e.type)), "A's own log").toEqual(new Set(["NODE_SPACE_CHANGED"]));
+    const received = await eventsOf(b, children, sinceB);
+    expect(received.map((e) => e.type).sort(), "B's log: one space change each, no creation").toEqual(children.map(() => "NODE_SPACE_CHANGED"));
+    expect(received.map((e) => e.target).sort()).toEqual([...children].sort());
+    expect(received.some((e) => e.body), "no event names a text").toBe(false);
+    const after = await textsAndLineage(b, marker, children);
+    expect(after.blobs, "no text stored for the notes that followed").toBe(0);
+    expect(after.lineage, "their lineage unchanged").toEqual(before.lineage);
+    expect(await onNode(b.node, async () => (await q<{ s: string }>(`SELECT DISTINCT space_id::text AS s FROM content_nodes WHERE id = ANY($1::uuid[])`, [children])).rows.map((r) => r.s)), "they did follow").toEqual([away]);
+
+    // the note the bundle made: made here, its text stored and named
+    const ofMade = await eventsOf(b, [made], sinceB);
+    expect(ofMade.map((e) => e.type), "the note the bundle made").toEqual(["NODE_CREATED"]);
+    expect(ofMade[0]!.body).toBe(true);
+    expect(await onNode(b.node, async () => (await q(`SELECT 1 FROM blobs WHERE content = $1`, [`new text ${marker}`])).rows.length), "its text is stored").toBe(1);
+    // what is derived of them (links, paragraph rows, place and slug) is what A derived, though B did not work their text out again
+    await expectSameDerived(a, b, [folder, ...children, made], "a folder moved to another space");
   }, 600_000);
 
   it("the website: a note unpublished, and one trashed, on the device make the centre that took them request a rebuild and take them off its stored snapshot (a leak otherwise)", async () => {
@@ -835,6 +891,55 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     expect(first.markdown).toBe("what this tag is for");
     expect(Math.abs(new Date(first.changed_at as string).getTime() - writtenAt), "the time it was written, not the time it arrived").toBeLessThan(1000);
     expect(first.actor_kind, "the owner wrote it").toBe("human");
+  }, 600_000);
+
+  /** The statements run on `p`'s database while `fn` ran (the bundle's transaction among them). The pool is the process's one, pointed at a node by onNode.
+   *  Wrapped as test/helpers/distSim/connectionLedger.ts wraps it: both forms of `connect` (pg-pool's callback form is what `pool.query` uses, e.g. putBlob's
+   *  write on its own connection; a wrapper that answers only the promise form never calls that callback, and the query waits for ever on a real Postgres),
+   *  each client's `query` wrapped once, recording only while a measure runs. */
+  const watched = new WeakSet<object>();
+  let recording: { node: RealNode | null; texts: string[] } | null = null;
+  type Watchable = { query: (...a: unknown[]) => unknown };
+  const watch = <C extends Watchable>(client: C): C => {
+    if (client && !watched.has(client)) {
+      watched.add(client);
+      const query = client.query.bind(client);
+      client.query = (...args: unknown[]) => {
+        if (recording && currentNode() === recording.node) recording.texts.push(String(typeof args[0] === "string" ? args[0] : (args[0] as { text?: string } | undefined)?.text ?? ""));
+        return query(...args);
+      };
+    }
+    return client;
+  };
+  async function statementsOn(p: Peer, fn: () => Promise<unknown>): Promise<string[]> {
+    const handle = pool as unknown as { connect: (...a: unknown[]) => unknown };
+    const real = handle.connect;
+    handle.connect = (...args: unknown[]) => {
+      if (typeof args[0] === "function") {
+        const done = args[0] as (err: unknown, client: Watchable, release: unknown) => void;
+        return real.call(pool, (err: unknown, client: Watchable, release: unknown) => done(err, client && watch(client), release));
+      }
+      return Promise.resolve(real.apply(pool, args) as Promise<Watchable>).then(watch);
+    };
+    recording = { node: p.node, texts: [] };
+    try { await fn(); return recording.texts; } finally { recording = null; handle.connect = real; }
+  }
+
+  it("the events of a received bundle are written under one take of the workspace lock, however many there are (not one take an event)", async () => {
+    const { a, b } = await pair(61);
+    const counts: { events: number; locks: number }[] = [];
+    for (const n of [4, 24]) {
+      for (let i = 0; i < n; i++) await note(a, `Locked once ${n}.${i}`, `text ${i}`);
+      const since = await headOf(b);
+      const texts = await statementsOn(b, () => exchange(a, b));
+      counts.push({ events: (await headOf(b)) - since, locks: texts.filter((t) => t === EVENT_APPEND_LOCK_SQL).length });
+      console.log(`[one lock] ${n} notes: ${counts.at(-1)!.events} events, ${counts.at(-1)!.locks} takes of the lock`);
+    }
+    expect(counts[1]!.events, "six times the notes, many more events").toBeGreaterThan(counts[0]!.events + 15);
+    // the bundle's own transaction (withEventTransaction) and the events' one take (db.ts appendEvents): the same at both sizes
+    expect(counts[1]!.locks, JSON.stringify(counts)).toBe(counts[0]!.locks);
+    expect(counts[0]!.locks, `the statements are seen: ${JSON.stringify(counts)}`).toBeGreaterThanOrEqual(1);
+    expect(counts[0]!.locks, JSON.stringify(counts)).toBeLessThanOrEqual(3);
   }, 600_000);
 
   /** The task routes as the owner (the world's caller has the notes' routes only). */

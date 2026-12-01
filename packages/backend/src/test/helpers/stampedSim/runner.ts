@@ -3,7 +3,7 @@
 import { shrinkList } from "../distSim/run.js";
 import { makeRng, type Rng } from "../distSim/rng.js";
 import { canonical, type Unit, compareStamps, conflictsOf, genesisName, isGenesis, sameContent, stampKey } from "../../../spine/stampedMerge/unit.js";
-import { type Store, effectiveUnit, fieldsOf, mergeStore, parseAddress, rowKeys, rowOf, storeText } from "../../../spine/stampedMerge/store.js";
+import { type Store, type UnitAddress, STAR, addressKey, effectiveUnit, fieldsOf, mergeStore, parseAddress, rowKeys, rowOf, storeText } from "../../../spine/stampedMerge/store.js";
 import { resolveBody } from "../../../spine/stampedMerge/body.js";
 import { resolveNameClashes, resolveSlugs, resolveTagNames, resolveViewNames } from "../../../spine/stampedMerge/rules/names.js";
 import { resolveRunningFocus } from "../../../spine/stampedMerge/rules/focus.js";
@@ -91,7 +91,33 @@ function truthGraph(w: StampedWorld) {
     for (const p of parents.get(k) ?? []) { set.add(p); for (const x of ancestors(unit, p)) set.add(x); }
     return set;
   };
-  return { own, ancestors };
+  /** The dots and every write they had seen in unit `unit`. */
+  const closure = (dots: Iterable<string>, unit: string): Set<string> => { const out = new Set<string>(); for (const d of dots) { out.add(d); for (const x of ancestors(unit, d)) out.add(x); } return out; };
+  return { own, ancestors, closure };
+}
+
+/** A set of dots and every write they had seen in one unit (the unit's address key): the log's account, never `saw`. */
+export type Closure = (dots: Iterable<string>, unit: string) => Set<string>;
+
+/**
+ * README 「刪除之後再建立」, judged from the log (what each permanent delete and each creation over a row that was there held, StampedWorld `purges`/`remakes`),
+ * never from `saw` or `meta.seen`: the field write `dot` at `address` was ended by a delete when some permanent delete's node held it (or a later write to that
+ * field that had seen it), and a creation of the row that is live now (a head of `*`, or one a live head was made after) was made by a node that held that delete
+ * AS A HEAD of `*` (the delete it made the row again over). Then the write is no head beside the new creation, and that is the rule, not a loss.
+ * Two cases the README does not settle are "unsettled": the row deleted again after the re-creation (does what it ended stay ended?), and a delete that a later
+ * delete had covered before the re-creation (does what the FIRST deleter had seen still end?). A check accepts either outcome there.
+ */
+export function endedByDelete(w: StampedWorld, store: Store, address: UnitAddress, dot: string, closure: Closure): boolean | "unsettled" {
+  if (address.field === STAR) return false;
+  const a = addressKey(address), starKey = addressKey({ ...address, field: STAR });
+  const live = closure((store.get(starKey) ?? []).filter((c) => !c.deleted).map((c) => stampKey(c.stamp)), starKey);
+  const ofRow = (h: { table: string; row: string }) => h.table === address.table && h.row === address.row;
+  const heldBy = w.purges.filter((p) => ofRow(p) && closure([...p.held].filter((h) => h.endsWith(`@${address.field}`)).map((h) => h.slice(0, h.lastIndexOf("@"))), a).has(dot));
+  if (!heldBy.length) return false;
+  const remakes = w.remakes.filter((r) => ofRow(r) && live.has(r.dot));
+  if (heldBy.some((p) => remakes.some((r) => r.held.has(p.dot)))) return true;
+  if (heldBy.some((p) => remakes.some((r) => closure(r.held, starKey).has(p.dot)))) return "unsettled";
+  return false;
 }
 
 /**
@@ -103,7 +129,7 @@ export function checkAgainstOracle(w: StampedWorld): string[] {
   const out: string[] = [];
   const ref = w.honest[0];
   if (!ref) return out;
-  const { own, ancestors } = truthGraph(w);
+  const { own, ancestors, closure } = truthGraph(w);
   for (const { table, row } of rowKeys(ref.store)) {
     for (const field of ["*", ...fieldsOf(ref.store, table, row)]) {
       const a = { table, row, field };
@@ -112,8 +138,11 @@ export function checkAgainstOracle(w: StampedWorld): string[] {
       const star = field === "*" ? [] : (effectiveUnit(ref.store, { table, row, field: "*" }) ?? []).filter((h) => !h.deleted && h.value !== null && typeof h.value === "object" && field in (h.value as object)).map((h) => stampKey(h.stamp));
       const all = [...new Set([...mine, ...star])];
       const covered = (d: string) => all.some((o) => o !== d && mine.includes(o) && ancestors(addr(a), o).has(d));
-      const want = all.filter((d) => !covered(d)).sort();
-      const got = (effectiveUnit(ref.store, a) ?? []).filter((c) => !isGenesis(c)).map((c) => stampKey(c.stamp)).sort(); // values from before stamps are checked by checkGenesisValues
+      // a field write a permanent delete had seen ends once the row is made again over that delete (endedByDelete); where the README does not say, either is right
+      const ended = new Map(all.map((d) => [d, endedByDelete(w, ref.store, a, d, closure)]));
+      const open = (d: string) => ended.get(d) !== "unsettled";
+      const want = all.filter((d) => !covered(d) && ended.get(d) !== true && open(d)).sort();
+      const got = (effectiveUnit(ref.store, a) ?? []).filter((c) => !isGenesis(c)).map((c) => stampKey(c.stamp)).filter(open).sort(); // values from before stamps are checked by checkGenesisValues
       if (all.length && JSON.stringify(want) !== JSON.stringify(got)) out.push(`(1) the heads of a ${field === "*" ? "row" : field.startsWith("key:") ? "key" : "field"} in ${table} are not the writes nobody had seen: want ${want.length}, got ${got.length}`);
     }
   }
@@ -143,18 +172,22 @@ export function checkSystemLeavesConflicts(w: StampedWorld): string[] {
   return w.writes.filter((x) => x.kind === "note.system" && x.conflictedBefore).map((x) => `(5) ${x.node} #${x.cell.stamp.seq}: a system write was made on a unit in conflict`);
 }
 
-/** 3. No input lost: each local change is a head of its unit now, or an ancestor of one (a later write had seen it), or the gate set it aside and kept it. */
+/**
+ * 3. No input lost: each local change is a head of its unit now, or an ancestor of one (a later write had seen it), or the gate set it aside and kept it,
+ * or a permanent delete that had seen it ended it when the row was made again over that delete (endedByDelete: README 「刪除之後再建立」, from the log).
+ */
 export function checkNoLoss(w: StampedWorld): string[] {
   const out: string[] = [];
   const ref = w.honest[0];
   if (!ref) return out;
-  const { ancestors } = truthGraph(w);
+  const { ancestors, closure } = truthGraph(w);
   const refused = new Set(w.nodes.flatMap((n) => [...n.refused.map((r) => `${stampKey(r.stamp)}|${addr(r.address)}`), ...[...n.deferred].flatMap(([k, cells]) => cells.map((c) => `${stampKey(c.stamp)}|${k}`))]));
   for (const wr of w.writes) {
     if (!w.nodes.find((n) => n.id === wr.node)!.honest) continue;
     const dot = stampKey(wr.cell.stamp);
     const heads = (effectiveUnit(ref.store, wr.address) ?? []).map((c) => stampKey(c.stamp));
-    if (!heads.some((h) => h === dot || ancestors(addr(wr.address), h).has(dot)) && !refused.has(`${dot}|${addr(wr.address)}`)) out.push(`(3) ${wr.kind} by ${wr.node} #${wr.cell.stamp.seq} is neither kept nor replaced by a write that saw it`);
+    if (heads.some((h) => h === dot || ancestors(addr(wr.address), h).has(dot)) || refused.has(`${dot}|${addr(wr.address)}`)) continue;
+    if (endedByDelete(w, ref.store, wr.address, dot, closure) === false) out.push(`(3) ${wr.kind} by ${wr.node} #${wr.cell.stamp.seq} is neither kept nor replaced by a write that saw it`);
   }
   return out;
 }

@@ -59,22 +59,25 @@ function walk(dir: string): string[] {
   });
 }
 
-/** Static imports from db.js that bring in the `event` binding. */
+/** The bindings of db.js that append an event directly: event() and appendEvents() (several under one lock). */
+const EMITTERS = ["event", "appendEvents"];
+
+/** Static imports from db.js that bring in an emitter binding. */
 export function importsEvent(text: string): boolean {
   for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'][^"']*\/db\.js["']/g)) {
-    const bindings = m[1]!.split(",").map((b) => b.trim().split(/\s+as\s+/)[0]!.trim());
-    if (bindings.includes("event")) return true;
+    const bindings = m[1]!.split(",").map((b) => b.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]!.trim());
+    if (bindings.some((b) => EMITTERS.includes(b))) return true;
   }
   return false;
 }
 
-/** A call `event(` outside comments and the import line (not `.event(`, not `myevent(`). */
+/** A call `event(` or `appendEvents(` outside comments and the import line (not `.event(`, not `myevent(`). */
 export function callsEvent(text: string): boolean {
   const code = text
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "")
     .replace(/import\s*\{[^}]*\}\s*from\s*["'][^"']*["'];?/g, "");
-  return /(^|[^.\w$])event\s*\(/.test(code);
+  return /(^|[^.\w$])(event|appendEvents)\s*\(/.test(code);
 }
 
 function eventFiles(): { importers: string[]; callers: string[] } {
@@ -124,5 +127,8 @@ describe("spine event gate (single-gate audit)", () => {
     expect(callsEvent(deadImport)).toBe(false);
     expect(callsEvent(`import { event } from "../db.js";\nawait event(client, {});`)).toBe(true);
     expect(callsEvent(`import { event } from "../db.js";\nbus.event(x); prevent(y);`)).toBe(false);
+    expect(importsEvent(`import { appendEvents, type EventToAppend } from "../db.js";`)).toBe(true);
+    expect(callsEvent(`import { appendEvents } from "../db.js";\nawait appendEvents(ws, []);`)).toBe(true);
+    expect(callsEvent(`await appendReceivedEvents(ws, []);`)).toBe(false);
   });
 });

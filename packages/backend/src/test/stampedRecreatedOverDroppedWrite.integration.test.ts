@@ -14,7 +14,7 @@ import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, exchange, nodeIdOf, peerOf, peerStateOf, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, expectSame, nodeIdOf, peerOf, peerStateOf, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -105,4 +105,40 @@ describe.skipIf(!isTestDatabase())("a creation value beside a stamp row of its f
     expect(JSON.stringify(sb.stamps), "B against A: stamps").toBe(JSON.stringify(sa.stamps));
     expect(JSON.stringify(sc.stamps), "C against A: stamps").toBe(JSON.stringify(sa.stamps));
   }, 600_000);
+});
+
+// Issue #2129 (stampedRows, seeds 1162341960, 897591849, 1769478350), the shape on two databases: B changes a field of Y without having seen that A deleted Y for good
+// and made it again. On both, the field's winner is A's new creation value (a later stamp) and B's write stays beside it as another head (the deleter had not seen it):
+// the database stores such a field whole (rows.ts heldOnlyByCreation), as the pure store keeps it. Green before the fix too: what was wrong was stampedRows' model.
+const Y = "f9a9f9a9-f9a9-4f9a-8f9a-f9a9f9a9f999";
+const titleUnitOf = (p: Peer) => onNode(p.node, async () => (await q<{ r: string }>(
+  `SELECT 's ' || origin || ':' || seq || ' ' || saw::text AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'title'
+   UNION ALL SELECT 'h ' || origin || ':' || seq || ' ' || saw::text || ' ' || COALESCE(value, '-') FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'title'
+   ORDER BY 1`, [p.ws, Y])).rows.map((x) => x.r));
+const titleOfY = (p: Peer) => onNode(p.node, async () => (await q<{ t: string }>(`SELECT title AS t FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.t);
+
+describe.skipIf(!isTestDatabase())("a row made again over a field write the deleter had not seen, on two databases", () => {
+  it("the new creation's value wins on both, B's write is a head beside it on both, and both hold the same stamps and heads", async () => {
+    const [na, nb] = [await openNode("a"), await openNode("b")];
+    open.push(na, nb);
+    const world = await buildSourceWorld(na);
+    await fillFrom(nb, world, await capture(na, world, 1_000_000));
+    const a = peerOf("A", na, world), b = peerOf("B", nb, world);
+    await admit(a, b); await admit(b, a);
+    const call = (p: Peer, method: string, path: string, body?: unknown) => onNode(p.node, () => p.call(method, path, body));
+    await call(a, "POST", "/api/nodes", { id: Y, title: "Made on A", markdown: "", space_id: a.space });
+    await exchange(a, b);
+    await call(b, "PATCH", `/api/nodes/${Y}`, { title: "Changed on B" });
+    await call(a, "DELETE", `/api/nodes/${Y}`);
+    const plan = (await call(a, "GET", `/api/nodes/${Y}/purge-preview`)) as { ids: string[] };
+    await call(a, "POST", `/api/nodes/${Y}/purge`, { expected_ids: plan.ids });
+    await call(a, "POST", "/api/nodes", { id: Y, title: "Made again on A", markdown: "", space_id: a.space });
+    for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
+    for (const p of [a, b]) {
+      expect(await titleOfY(p), `${p.name} shows the new creation's title`).toBe("Made again on A");
+      expect((await titleUnitOf(p)).some((u) => u.startsWith("h ") && u.includes("Changed on B")), `${p.name} keeps B's title write as a head`).toBe(true);
+    }
+    expect(await titleUnitOf(b)).toEqual(await titleUnitOf(a));
+    await expectSame(a, b, "made again over B's unseen title");
+  }, 300_000);
 });

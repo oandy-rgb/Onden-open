@@ -70,9 +70,9 @@ type Added = "arrivals (added)" | "bodyNoBase (added)" | "malformedRefused (adde
 
 const MIN = 60_000;
 /** Not in the simulator's list: a row made again over a permanent delete, with writes to fields the creation does not set (slug, published, trash). In the
- *  simulator's "row made again" scenario the creation sets every field it writes, so its own field writes cover what came before and `seen` never decides.
- *  Here it does, and the existing oracle and noLoss report "lost" for writes the README says a delete ends (they do not model deletes): on the real code they
- *  fail every few seeds. checkAcrossDeletes is the no-loss check for this scenario; oracle and noLoss are set aside for it. */
+ *  simulator's "row made again" scenario the creation sets every field it writes, so its own field writes cover what came before and `seen` mostly does not decide.
+ *  Here it does: oracle, noLoss and checkAcrossDeletes judge it by one rule (stampedSim/runner.ts endedByDelete), and on the real code they fail every few seeds
+ *  for findings 1, 2 and 4 of stampedMergeFindings.test.ts (a write the deleter had not seen is dropped; an overwritten value comes back). */
 const REMADE_OTHER_FIELDS: Scenario = { name: "made again, fields the creation does not set", nodes: 4, burst: 4, meet: 0.1, mix: [["note.derived", 5], ["note.slug", 4], ["note.publish", 2], ["note.trash", 2], ["note.purge", 3], ["note.title", 1]] };
 const byName = (name: string): Scenario => ADVERSARIAL.find((s) => s.name === name)!;
 const SKEW: Scenario = { ...UNIFORM, nodes: 4, name: "skew" };
@@ -99,8 +99,8 @@ function hunt(bug: PlantId, sc: Scenario, opts: Partial<RunOptions>, budget: num
       const fails = (cs: Check[], world: StampedWorld) => cs.map((c) => ({ key: c.key, out: c.run(world, seed) })).filter((r) => r.out.length);
       let existing = fails(EXISTING, w), added = fails(ADDED, w);
       if (existing.length || added.length) {
-        // a check counts only if the REAL code passes it on the same seed: checkNoLoss fails on the real code for about 1 uniform seed in 50 (a write a permanent
-        // delete ended is not "lost"; the README's rule, which noLoss does not model; checkAcrossDeletes does), and such a seed proves nothing about the bug
+        // a check counts only if the REAL code passes it on the same seed: where permanent deletes and re-creations meet, the real code fails some checks for the
+        // findings of stampedMergeFindings.test.ts, and such a seed proves nothing about the bug
         plant.bug = null;
         const real = runAccounted(seed, generateStampedSteps(makeRng(seed * 7919), sc, STEPS), o);
         const failsOnReal = new Set(fails([...EXISTING, ...ADDED], real).map((r) => r.key));
@@ -229,7 +229,7 @@ describe("the copies agree with the real functions (plants.ts copies a few lines
 describe("the checks this PR added, on the real code (no bug planted)", () => {
   it("every arrival is accounted for: uniform, a fast node deferred for good, a slow receiver that catches up", () => {
     // checkAcrossDeletes is left out of every run on the real code: finding 1 (stampedMergeFindings.test.ts) fails it wherever permanent deletes and re-creations meet,
-    // also in the simulator's own re-creation scenario (5 of 600 seeds measured; the existing oracle and noLoss fail on those seeds too). It is used to judge planted bugs,
+    // also in the simulator's own re-creation scenario (5 of 600 seeds measured). It is used to judge planted bugs,
     // where `hunt` only counts a check that the real code passes on the same seed, and in the findings themselves.
     const notAcross = ADDED.filter((c) => c.key !== "acrossDeletes (added)");
     const failures = [
@@ -241,9 +241,8 @@ describe("the checks this PR added, on the real code (no bug planted)", () => {
     ];
     expect(failures).toEqual([]);
   }, 300_000);
-  // On this scenario the real code fails orderFree, algebra, causality (now and then: an overwritten value comes back) and acrossDeletes ("lost"):
-  // stampedMergeFindings.test.ts, findings 1 and 2. oracle and noLoss report
-  // losses there that the README calls the rule (see REMADE_OTHER_FIELDS). Every other check must hold.
+  // On this scenario the real code fails orderFree, algebra, causality (now and then: an overwritten value comes back), oracle, noLoss and acrossDeletes ("lost"):
+  // stampedMergeFindings.test.ts, findings 1, 2 and 4 (see REMADE_OTHER_FIELDS). Every other check must hold.
   it("the scenario this PR added (made again over a delete, fields the creation does not set): every check that does not name a finding holds", () => {
     const notHere = ["oracle", "noLoss", "orderFree", "algebra", "causality", "acrossDeletes (added)"];
     expect(realCode(REMADE_OTHER_FIELDS, {}, 4, [...EXISTING, ...ADDED].filter((c) => !notHere.includes(c.key)))).toEqual([]);

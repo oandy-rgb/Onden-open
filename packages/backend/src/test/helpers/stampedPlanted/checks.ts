@@ -16,8 +16,9 @@
 //                     of the parents as they stand at that fix. The existing check sees only "no loop left" (mutant 388 undoes a move that leads INTO a loop). The simulator rarely makes that case
 //                     (a planted 388 was caught after 2 to more than 30 seeds), so it is also checked on a fixed case (moveFixBreaks).
 //   checkAcrossDeletes  README 「刪除之後再建立」, judged from the log (what each delete and each re-creation held), never from `saw`: a field write a deleter had seen
-//                     is ended once a live re-creation held that delete, and every other write is kept. checkNoLoss and the oracle do not model deletes: on rows made
-//                     again with fields the creation does not set they call the rule a loss. On that scenario the real code fails this check (stampedMergeFindings.test.ts).
+//                     is ended once a live re-creation held that delete, and every other write is kept. The rule itself (stampedSim/runner.ts endedByDelete) is the one
+//                     checkNoLoss and the oracle use too; this check adds the other way (an ended write that is a head again). On that scenario the real code fails
+//                     this check (stampedMergeFindings.test.ts).
 //   genesisNamingBreaks    the README's naming of a value from before stamps (「字串＝s:＋原文，其他＝j:＋canonical JSON」, sha-256): two different values never share
 //                     a name, and the name is the one migration 205 makes. Deterministic.
 //   bodyThreeTextsBreaks   three different texts and a repeated one, no base: every different text is kept once, the shown one is not offered again. Deterministic;
@@ -31,30 +32,13 @@ import { type Store, STAR, addressKey, droppedBySeen, effectiveUnit, mergeStore,
 import { makeRng, type Rng } from "../distSim/rng.js";
 import { StampedWorld, type SimNode } from "../stampedSim/world.js";
 import { NOTE, applyStampedOp, linksOf, resetUnique, type Step } from "../stampedSim/domain.js";
-import type { RunOptions } from "../stampedSim/runner.js";
+import { endedByDelete, type RunOptions } from "../stampedSim/runner.js";
 
 const nameOf = (c: Unit[number]) => (isGenesis(c) ? genesisName(c) : stampKey(c.stamp));
 
-type Held = { row: string; dot: string; held: Set<string> };
-/** The simulator's world, unchanged, with every arrival accounted for as it happens, and what each permanent delete and each re-creation held (from the store, not from `saw`). */
+/** The simulator's world, unchanged, with every arrival accounted for as it happens (what each permanent delete and each re-creation held is in StampedWorld itself). */
 class AccountedWorld extends StampedWorld {
   readonly arrivalBreaks: string[] = [];
-  readonly purges: Held[] = [];
-  readonly remakes: Held[] = [];
-  override local(n: SimNode, kind: string, change: Parameters<StampedWorld["local"]>[2]): void {
-    const before = n.store, count = this.writes.length;
-    super.local(n, kind, change);
-    const star = this.writes.slice(count).find((x) => x.address.field === STAR && x.node === n.id);
-    if (!star || (kind !== "note.purge" && kind !== "note.derived")) return;
-    const { table, row } = star.address, dot = stampKey(star.cell.stamp);
-    if (kind === "note.purge") {
-      const held = new Set<string>();
-      for (const [key, unit] of before) { const a = parseAddress(key); if (a.table === table && a.row === row && a.field !== STAR) for (const c of effectiveUnit(before, a) ?? unit) held.add(`${stampKey(c.stamp)}@${a.field}`); }
-      this.purges.push({ row, dot, held });
-    } else if (before.has(addressKey({ table, row, field: STAR }))) {
-      this.remakes.push({ row, dot, held: new Set((before.get(addressKey({ table, row, field: STAR })) ?? []).map((c) => stampKey(c.stamp))) });
-    }
-  }
   override ingest(n: SimNode, items: readonly [string, Unit][]): void {
     const gate = this.gate(n), refusedBefore = n.refused.length;
     super.ingest(n, items);
@@ -187,11 +171,9 @@ export function moveFixBreaks(links: Parameters<typeof resolveMoveCycles>[0]): s
 /**
  * Permanent deletes, both ways: README 「刪除之後再建立」 — a field write the deleter HAD seen ends with the delete once the row is made again by someone who
  * held that delete (it is not a head any more); a write the deleter had NOT seen stays (as a head, or seen by one). "Seen" here is the log (what each node held when it wrote, as checkAgainstOracle
- * builds it), never `saw`. checkNoLoss and checkAgainstOracle do not know about deletes ending writes, so on rows made again over a delete with fields the creation
- * does not set they report losses that are the rule (see stampedMergePlanted.test.ts).
+ * builds it), never `saw`. The rule is stampedSim/runner.ts endedByDelete, shared with checkNoLoss and checkAgainstOracle.
  */
 export function checkAcrossDeletes(w: StampedWorld): string[] {
-  if (!(w instanceof AccountedWorld)) throw new Error("checkAcrossDeletes needs a world made by runAccounted");
   const ref = w.honest[0];
   if (!ref) return [];
   const honest = new Set(w.honest.map((n) => n.id));
@@ -209,30 +191,13 @@ export function checkAcrossDeletes(w: StampedWorld): string[] {
     const a = addressKey(x.address), dot = stampKey(x.cell.stamp);
     const heads = (effectiveUnit(ref.store, x.address) ?? []).map((c) => stampKey(c.stamp));
     if (closure(heads, a).has(dot) || waiting.has(`${dot}|${a}`)) continue;
-    if (endedByDelete(w, ref.store, x, closure) === false) out.push(`(3) ${x.kind} by ${x.node} #${x.cell.stamp.seq} is lost: not kept, not seen by a later write, and no delete that had seen it was made again`);
+    if (endedByDelete(w, ref.store, x.address, dot, closure) === false) out.push(`(3) ${x.kind} by ${x.node} #${x.cell.stamp.seq} is lost: not kept, not seen by a later write, and no delete that had seen it was made again`);
   }
   // and the other way: a head of a field that a delete had ended (its deleter held it, and the row was made again by someone who held that delete) came back
   for (const x of w.writes) {
     if (!honest.has(x.node) || x.address.field === STAR) continue;
     const heads = (effectiveUnit(ref.store, x.address) ?? []).map((c) => stampKey(c.stamp));
-    if (heads.includes(stampKey(x.cell.stamp)) && endedByDelete(w, ref.store, x, closure) === true) out.push(`(3) ${x.kind} by ${x.node} #${x.cell.stamp.seq} is a head again although a delete that had seen it was made again`);
+    if (heads.includes(stampKey(x.cell.stamp)) && endedByDelete(w, ref.store, x.address, stampKey(x.cell.stamp), closure) === true) out.push(`(3) ${x.kind} by ${x.node} #${x.cell.stamp.seq} is a head again although a delete that had seen it was made again`);
   }
   return out;
-}
-
-/**
- * `x` was ended by a delete: some permanent delete's node held it (or a later write to that field that had seen it), and a creation of the row that is live now
- * (a head of `*`, or one a live head was made after) was made by a node that held that delete AS A HEAD of `*` (the delete it made the row again over). Two
- * cases the README does not settle are left alone (the PR lists them under "the spec does not say"): the row deleted again after the re-creation (does what it
- * ended stay ended?), and a delete that a later delete had covered before the re-creation (does what the FIRST deleter had seen still end?).
- */
-function endedByDelete(w: AccountedWorld, store: Store, x: StampedWorld["writes"][number], closure: (dots: Iterable<string>, a: string) => Set<string>): boolean | "unsettled" {
-  const a = addressKey(x.address), dot = stampKey(x.cell.stamp), starKey = addressKey({ ...x.address, field: STAR });
-  const live = closure((store.get(starKey) ?? []).filter((c) => !c.deleted).map((c) => stampKey(c.stamp)), starKey);
-  const heldBy = w.purges.filter((p) => p.row === x.address.row && closure([...p.held].filter((h) => h.endsWith(`@${x.address.field}`)).map((h) => h.slice(0, h.lastIndexOf("@"))), a).has(dot));
-  const remakes = w.remakes.filter((r) => r.row === x.address.row && live.has(r.dot));
-  if (heldBy.some((p) => remakes.some((r) => r.held.has(p.dot)))) return true;
-  // a delete that held it, behind a later delete the re-creation was made over: the README does not say whether the first deleter's knowledge still ends it
-  if (heldBy.some((p) => remakes.some((r) => closure(r.held, starKey).has(p.dot)))) return "unsettled";
-  return false;
 }

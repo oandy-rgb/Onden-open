@@ -21,6 +21,7 @@ import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.j
 import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, RETIRED_STAMP_LABELS, type DerivedColumns } from "../snapshotTables.js";
 import { type Cell, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, genesisName, isResent, isGenesis, maximalHeads, mergeUnit } from "./unit.js";
 import { type StoreMerge, type UnitAddress, STAR } from "./store.js";
+import { heldOnlyByCreation } from "./rows.js";
 import { chooseAnchorHead, parseAnchorUnit } from "./anchorUnit.js";
 import { BLOCK_ID, NODE_MARKDOWN_MAX, TAG_NAME_MAX, hasLoneSurrogate, isUuid } from "@onden/markdown";
 import { isValidOrderKey } from "@onden/markdown/contract";
@@ -651,12 +652,9 @@ async function writeJsonKey(workspaceId: string, j: JsonSource, a: UnitAddress, 
 
 /**
  * Write one merged unit's state: the winner's value into its column and its stamp row, the other heads into sync_stamp_heads. Only inside `storeMergedUnits` and
- * `storeMergedRows` (./dbRows.ts). A field whose winner is only what its row's creation gives it (a cell with the creation's stamp and an empty saw) has no stamp
- * row of its own: it is read from the creation, so two nodes that hold the same writes hold the same rows. A head that lost is stored with its value, a creation value
- * that lost to a write that had not seen the creation included (the creation's values are stored nowhere else). A creation value that says what the winner says is
- * left out only when nothing of the field is stored (every cell of it is then read from the creation); beside a stamp row of the field it is stored as a head, because
- * `readUnit`, `dbRows.ts` `fieldUnitsOf` and the stamp trigger that works out a local write's `saw` read a field's creation only when it has no stamp row. Invariant:
- * `readUnit` after `storeUnit(u)` gives `u`: dropped beside a stamp row, a creation value was a head on one node and on no other.
+ * `storeMergedRows` (./dbRows.ts). Which fields keep nothing of their own and are read from the row's creation is one rule, rows.ts `heldOnlyByCreation` (every head a
+ * creation value saying what the winner says); every other unit is stored whole, a creation value that wins beside another head or loses to one included (the creation's
+ * values are stored nowhere else). Invariant: `readUnit` after `storeUnit(u)` gives `u`, so a row's merge over what two databases hold is the pure store's (rows.ts).
  * `creation`: the (origin:seq) of the creation heads of the row (`*`), when the caller knows them; else they are read here.
  * `fresh`: the row was just made here from the values the bundle carried, and this node held nothing of it (no stamp, no head): its columns already hold the winners
  * (they are the sender's columns, which hold the sender's winners), so only the stamps are written, and the columns a snapshot leaves empty (a parent) are set.
@@ -669,19 +667,16 @@ async function writeJsonKey(workspaceId: string, j: JsonSource, a: UnitAddress, 
 export async function storeUnit(workspaceId: string, a: UnitAddress, unit: Unit, creation?: ReadonlySet<string>, fresh = false, kept = false): Promise<void> {
   const win = unit[0]!;
   const others = unit.slice(1);
-  let winnerFollows = false;
-  // the other heads that are creation values saying what the winner says (see the doc comment: left out only when the field is read from its creation)
-  let followers: Cell[] = [];
+  // every head is a creation value saying what the winner says: nothing of the field is stored, it is read from its creation (rows.ts heldOnlyByCreation, the one rule)
+  let onlyByCreation = false;
   if (jsonSourceOf(a.table)) {
     if (!fresh && !kept && !win.valueless) await writeJsonKey(workspaceId, jsonSourceOf(a.table)!, a, win);
   } else if (a.field !== STAR) {
     const keys = creation ?? new Set((await snapshotRows<StampRow>(
       `SELECT origin, seq::text FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'
        UNION ALL SELECT origin, seq::text FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`, [workspaceId, a.table, a.row])).rows.map((r) => `${r.origin}:${r.seq}`));
-    const derived = (c: Cell) => !isGenesis(c) && Object.keys(c.saw).length === 0 && c.meta === undefined && keys.has(`${c.stamp.origin}:${c.stamp.seq}`);
-    winnerFollows = derived(win);
-    followers = others.filter((c) => derived(c) && !c.valueless && !win.valueless && c.deleted === win.deleted && canonical(c.value) === canonical(win.value));
     if (win.deleted) throw new Error("a field of a row is never a tombstone here");
+    onlyByCreation = heldOnlyByCreation(unit, keys);
     const src = sourceOf(a.table);
     if (!kept && !win.valueless && (!fresh || deferredColumnsOf(src.table).includes(src.fields[a.field]!))) await writeColumn(workspaceId, src, a, win.value as string | null);
   }
@@ -702,7 +697,7 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, unit: Unit,
     : kept || await namesMissingRow(sourceOf(a.table), a.field, win.value as string | null) ? JSON.stringify({ text: win.value }) : null;
   // (an id a foreign key emptied from the column of a row that is here keeps its stamp row, even for a field that follows its creation; a row that is not here, or a
   // copy without its value, keeps none for such a field: the node that removed the row had none, and the creation's values are the row's)
-  const readFromCreation = winnerFollows && others.length === followers.length && (kept || win.valueless || keptValue === null);
+  const readFromCreation = onlyByCreation && (kept || win.valueless || keptValue === null);
   if (readFromCreation) {
     if (!fresh) await snapshotRows(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);
   } else {

@@ -110,13 +110,32 @@ const mergedReads = (workspaceId: string, snapshots: ReadonlyMap<string, Attribu
 
 const idsOf = (rows: Iterable<string>): string[] => [...new Set(rows)].filter(isUuid).sort();
 
+/**
+ * The notes as they were, over the same notes as `now`: `was` and `now` read one set of notes, so "not there before" (made) and "not there after" (gone)
+ * mean what they say. `now` reads the bundle's notes and the notes that followed their tree into another space (dbRows.ts RowsReport.followedSpaces);
+ * `before` could read only the bundle's notes (which notes follow is decided by the merge). A note that followed and is not one of the bundle's rows wrote no
+ * unit: it was here (the merge only moves notes this node holds), and the only thing of it the merge changed is its space, which the report names (`from`).
+ * So it was as it is now with that space. Without it here, every such note counted as made: a text stored and a NODE_CREATED written for each note under a
+ * folder moved to another space, its lineage begun again. A followed note that is one of the bundle's rows keeps what `before` read.
+ */
+function withFollowedAsTheyWere(read: ReadonlyMap<string, NoteState>, now: ReadonlyMap<string, NoteState>,
+  followed: ReadonlyMap<string, { from: string | null }>): Map<string, NoteState> {
+  const was = new Map(read);
+  for (const [id, f] of followed) {
+    const n = now.get(id);
+    if (n && !was.has(id)) was.set(id, { ...n, space: f.from });
+  }
+  return was;
+}
+
 
 async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> {
-  const { workspaceId, notes: was } = prepared;
+  const { workspaceId } = prepared;
   const units = bundle.units.map((e) => e.address);
   const of = (table: string, field?: string) => units.filter((u) => u.table === table && (field === undefined || u.field === field)).map((u) => u.row);
   const followed = new Map(bundle.followedSpaces.map((f) => [f.note, f] as const));
   const now = await notesAsTheyAre(workspaceId, idsOf([...prepared.keys, ...followed.keys()]));
+  const was = withFollowedAsTheyWere(prepared.notes, now, followed);
 
   const made = [...now.keys()].filter((id) => !was.has(id));
   const gone = [...was.keys()].filter((id) => !now.has(id));

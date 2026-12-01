@@ -18,7 +18,7 @@ const store = (...units: [string, Cell[]][]): Store => new Map(units);
 const m = (a: Store, b: Store) => mergeStore(a, b).store;
 const creation = (s: Stamp, seen: Record<string, number>, saw: Record<string, number> = {}): Cell => ({ stamp: s, saw, deleted: false, value: { title: "t" } as Json, meta: { seen } });
 
-describe("FINDING 1: a write the deleter had NOT seen is dropped when the row is made again", () => {
+describe("FINDING 1: a write the deleter had NOT seen is dropped when the row is made again (issue #2212)", () => {
   // README 「刪除之後再建立」: 「刪的人看過的欄位寫入不再是新值旁邊的頭；刪的人沒看過的寫入留下，成為衝突（它的作者看得到）」.
   // The delete's `meta.seen` is ONE number per device for the whole row (seenOfRow: the largest sequence number of that device's writes to ANY unit of the row), and
   // `droppedBySeen` drops every field write of that device up to that number. A deleter that got the device's later title edit but never its earlier slug edit (the
@@ -63,17 +63,36 @@ describe("FINDING 2: what a re-creation drops depends on the order the writes ar
   });
 });
 
-describe("FINDING 3 (about a check, not the core): the simulator's checkNoLoss calls a write a permanent delete ended 'lost'", () => {
-  // checkNoLoss (helpers/stampedSim/runner.ts) does not model the README rule that a field write the deleter had seen ends with the delete once the row is made again.
-  // On the real code it fails for about 1 uniform seed in 45 (9 of 400 seeds measured); stampedMergeSim.test.ts runs seeds 1–5 only, which happen to pass, and with
-  // fresh seeds every run (PR #1881) it would turn red now and then for this reason, not for a bug. Found on uniform seed 398846878 and cut down to five steps on ONE
-  // node: it makes a note, makes it again, sets its slug, deletes it for good (having seen the slug) and makes it again. The README says the slug edit ends there.
-  // The steps are written out (not drawn from the seed again), so a change to the step generator cannot make this pass by accident.
+describe("FINDING 3, fixed (about a check, not the core): checkNoLoss knows that a permanent delete ends the writes its deleter had seen", () => {
+  // checkNoLoss and the oracle (helpers/stampedSim/runner.ts) judge README 「刪除之後再建立」 by endedByDelete, the rule checkAcrossDeletes reads from the log: a field
+  // write the deleter had seen ends with the delete once the row is made again. Before they did, they called that "lost" on about 1 uniform seed in 45. Found on
+  // uniform seed 398846878 and cut down to five steps on ONE node: it makes a note, makes it again, sets its slug, deletes it for good (having seen the slug) and
+  // makes it again. The steps are written out (not drawn from the seed again), so a change to the step generator cannot make this pass by accident.
   const STEPS: Step[] = [{"t":"op","node":0,"kind":"note.derived","p":[0.3333333333333333,0,0]},{"t":"op","node":0,"kind":"note.derived","p":[0.6666666666666666,0,0]},{"t":"op","node":0,"kind":"note.slug","p":[0.5433371644467115,0.532374135684222,0.6205337338615209]},{"t":"op","node":0,"kind":"note.purge","p":[0.5208412322681397,0.6425401342567056,0.2689930440392345]},{"t":"op","node":0,"kind":"note.derived","p":[0.6597650705371052,0.9535356303676963,0.6958685258869082]}];
   const world = () => runAccounted(398846878, STEPS, { nodes: 4 });
   it("the oracle finds nothing wrong on these steps", () => { expect(checkAgainstOracle(world())).toEqual([]); });
   it("checkAcrossDeletes (which reads what each delete held from the log) finds nothing lost", () => { expect(checkAcrossDeletes(world())).toEqual([]); });
-  it.fails("checkNoLoss holds on these steps", () => {
-    expect(checkNoLoss(world())).toEqual([]); // fails: "(3) note.slug by n0 #3 is neither kept nor replaced by a write that saw it"
+  it("checkNoLoss holds on these steps", () => { expect(checkNoLoss(world())).toEqual([]); });
+});
+
+describe("FINDING 4: a value its own author overwrote comes back as a head when a delete ends the overwrite (issue #2212)", () => {
+  // README 「刪除之後再建立」 ends a field write the deleter had seen once the row is made again; the README premise 「後一筆一定看過前一筆」 and invariant 4 say a
+  // value someone replaced after seeing it is never a head again. Both cannot hold today: n1 makes the row (body "v0", its `*` n1#1) and edits the body ("v1",
+  // n1#3, having seen v0). A deleter got the body edit but never the creation, deleted the row for good (`meta.seen` n1 up to #3) and n2 made it again over that
+  // delete. `droppedBySeen` drops the body edit (the deleter had seen it), but n1's creation is still a head of `*` (the deleter never held it: its `saw` is empty),
+  // and a field follows every live creation (`derived`), so "v0", which n1 itself had replaced, is a head again beside n2's body on every node.
+  // Fixing it needs `seen` to say WHICH units the deleter held (one number per device for the whole row cannot tell "had seen the body creation value through
+  // the edit" from "had seen the creation"): the same question as finding 1, and `meta.seen` is part of data shape 9 (migration 240).
+  it.fails("smallest case: after the merge, the body's heads are n2's creation value only, not n1's v0 that n1 had overwritten", () => {
+    const n1 = store([at(STAR), [{ stamp: st("n1", 1), saw: {}, deleted: false, value: { title: "t", body: "v0" } }]], [at("body"), [{ stamp: st("n1", 3), saw: { n1: 1 }, deleted: false, value: "v1" }]]);
+    const remade = store([at(STAR), [{ stamp: st("n2", 7), saw: { n3: 6 }, deleted: false, value: { title: "t2", body: "b2" }, meta: { seen: { n1: 3, n3: 4 } } }]]);
+    const after = m(n1, remade);
+    expect((effectiveUnit(after, { table: "note", row: "r", field: "body" }) ?? []).map((c) => c.value)).not.toContain("v0");
   });
+  // Found by fresh seeds: uniform mix, seed 1462496473 (100 steps); the run cut down for invariant 4 to these 11 steps.
+  const OVERWRITTEN_BACK_AFTER_DELETE: Step[] = [{"t":"op","node":0,"kind":"note.derived","p":[0,0,0]},{"t":"op","node":0,"kind":"note.derived","p":[0.3333333333333333,0,0]},{"t":"op","node":0,"kind":"note.derived","p":[0.6666666666666666,0,0]},{"t":"op","node":1,"kind":"note.derived","p":[0.4543041146825999,0.10290610347874463,0.7241881894879043]},{"t":"op","node":1,"kind":"focus.start","p":[0.959252868546173,0.5960978367365897,0.9409528153482825]},{"t":"op","node":1,"kind":"note.body","p":[0.21886895038187504,0.706763647031039,0.4365091132931411]},{"t":"deliver","n":5},{"t":"op","node":3,"kind":"tag.new","p":[0.9712235853075981,0.5182981917168945,0.7059890343807638]},{"t":"op","node":3,"kind":"note.purge","p":[0.4230220897588879,0.26643355656415224,0.5076865397859365]},{"t":"deliver","n":6},{"t":"op","node":2,"kind":"note.derived","p":[0.5663881825748831,0.013142634415999055,0.5692931399680674]}];
+  const world = () => runAccounted(1462496473, OVERWRITTEN_BACK_AFTER_DELETE, { nodes: 4 });
+  it("on these steps nothing is lost (invariant 3): the body edit is ended by the delete, which is the rule", () => { expect(checkNoLoss(world())).toEqual([]); });
+  it.fails("the simulator's run (11 steps): n1's overwritten body is not a head again (checkCausality)", () => { expect(checkCausality(world())).toEqual([]); });
+  it.fails("the simulator's run (11 steps): the heads are the writes nobody had seen, less those the delete ended (checkAgainstOracle)", () => { expect(checkAgainstOracle(world())).toEqual([]); });
 });

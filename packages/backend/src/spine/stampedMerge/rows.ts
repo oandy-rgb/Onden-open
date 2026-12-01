@@ -6,12 +6,35 @@
 //   own        the units written on their own: the winner's cell and the other heads. A head that is only a creation value that lost (a node wrote the field
 //              without having seen that creation) is kept here too, WITH its value: the creation's values are not stored, so this is the only place it can be.
 //   creation   field → text, for each field that has no own unit: what it shows is what the creation(s) gave it.
-// Same result as store.ts `mergeStore` for one row (stampedRows.test.ts compares them), including a row made again over a delete: the writes the deleter had
-// seen are gone (`droppedBySeen`), the others stay beside the new value.
+//
+// Invariant: for the same writes, mergeRow over what each database holds shows, field by field, what store.ts `mergeStore` and `rowOf` show (the same heads, the
+// same winner, the same answer to "does the row exist"), including a row made again over a delete: the writes the deleter had seen are gone (`droppedBySeen`), the
+// others stay beside the new value. "What a database holds" of a field is `heldOnlyByCreation` below (dbUnits.ts storeUnit stores by it, and stampedRows.test.ts
+// builds each side's RowState by it), so the test and the database cannot keep a field in two different ways.
 
 import { droppedBySeen } from "./store.js";
 import { placedSort } from "./rules/place.js";
 import { type Cell, type Json, type Rejection, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, describeUnitChange, isResent, mergeUnit, maximalHeads, stampKey, rejectReason } from "./unit.js";
+
+/** A cell that can only be a creation's value for a field: no `saw` and no `meta` (a real write over a row always says what it saw, migration 205), not genesis. Which
+ *  creation it follows is its stamp; whether that creation is still a head of `*` is the caller's question. Never true of a key of a JSON column (its first write has an
+ *  empty saw too): callers ask it of a row's fields only. */
+const looksLikeCreationValue = (c: Cell): boolean => c.stamp.origin !== GENESIS_STAMP_ORIGIN && Object.keys(c.saw).length === 0 && c.meta === undefined;
+
+/**
+ * Whether a database keeps NOTHING of a field's unit of its own (no stamp row, no heads) and reads every cell of it from the row's creation: only when the winner and
+ * every other head are values of creations of the row (`creations`: the (origin:seq) of the heads of `*`) that say what the winner says. Every other unit is stored
+ * whole: the winner on a stamp row (also when it is a creation's value: a write that had not seen that creation is a head beside it) and the other heads with their
+ * values (a creation value among them included: the creation's values are stored nowhere else). The reason: readUnit, dbRows.ts loadLocal and the stamp trigger that
+ * works out a local write's `saw` read a field's creation only when it has no stamp row, so a cell left out beside one would be a head on one node and on no other.
+ * dbUnits.ts storeUnit adds what only a database knows (a value a foreign key emptied keeps its stamp row); a field of a pure store is held exactly so.
+ */
+export function heldOnlyByCreation(unit: Unit, creations: ReadonlySet<string>): boolean {
+  const win = unit[0]!;
+  const follows = (c: Cell) => looksLikeCreationValue(c) && creations.has(stampKey(c.stamp));
+  if (!follows(win) || win.deleted) return false;
+  return unit.slice(1).every((c) => follows(c) && !c.valueless && !win.valueless && !c.deleted && canonical(c.value) === canonical(win.value));
+}
 
 /** The units whose column (or columns of a composite) a foreign key empties when the row it names is deleted (dbUnits.ts `clearedOnDelete`). */
 export type Cleared = ReadonlyMap<string, { composite: boolean; columns: readonly string[] }>;
@@ -80,7 +103,7 @@ function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueO
   // a creation value that lost to an own write is kept as a head of the field with its value; once its creation is no longer a head of `*` (a creation that covers it
   // replaced it) it is not a value of anyone any more. A real write over a row always says what it saw (migration 205), so an empty `saw` marks exactly these.
   // A key of a JSON column (a name `<label>:<field>`, dbUnits.ts unitName) never follows a creation: its first write has an empty saw and is a write like any other.
-  const staleCreation = (c: Cell, field: string) => !isJsonKey(field) && c.stamp.origin !== GENESIS_STAMP_ORIGIN && Object.keys(c.saw).length === 0 && c.meta === undefined && !aliveKeys.has(stampKey(c.stamp));
+  const staleCreation = (c: Cell, field: string) => !isJsonKey(field) && looksLikeCreationValue(c) && !aliveKeys.has(stampKey(c.stamp));
   for (const field of names) {
     const derived: Cell[] = [];
     for (const h of alive) { const v = valueOf(h, field); if (v !== undefined) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v }); }

@@ -161,26 +161,23 @@ function foldTerms(terms: readonly string[]): string[] {
   return [...out].sort((a, b) => b.length - a.length);
 }
 
-function scan(f: Folded, terms: string[], from: number, to: number, limit: number): SnippetRange[] {
+function scan(plain: string, f: Folded, terms: string[], from: number, to: number, limit: number): SnippetRange[] {
   const ranges: SnippetRange[] = [];
   if (!terms.length) return ranges;
   let i = from;
   while (i < to) {
-    let hit = 0, markFirst = false;
+    let hit = 0;
     for (const t of terms) {
-      if (i + t.length <= to && f.folded.startsWith(t, i)) { hit = t.length; markFirst = COMBINING.test(t[0]!); break; }
+      if (i + t.length <= to && f.folded.startsWith(t, i)) { hit = t.length; break; }
     }
     if (!hit) { i++; continue; }
-    let s = f.start[i]!;
-    const e = Math.min(f.end[i + hit - 1]!, limit);
-    if (markFirst) for (let j = i; j-- > 0 && f.start[j] === f.start[i]; ) s++;
+    // Units of one source character fold together: a match that starts at a
+    // later unit of it (a term opening with a combining mark) is kept, and
+    // widened to the whole cluster below.
+    const [s, e] = clusterRange(plain, f.start[i]!, f.end[i + hit - 1]!);
     const last = ranges[ranges.length - 1];
     if (last && s < last[1]) { i++; continue; }
-    // Units of one source character fold together: never start mid-character,
-    // unless the term itself opens with a combining mark (it then starts at the
-    // character that carries the mark, a space after whitespace collapsed).
-    if (i > 0 && f.start[i - 1] === s && !markFirst) { i++; continue; }
-    ranges.push([s, e]);
+    ranges.push([s, Math.min(e, limit)]);
     i += hit;
   }
   return ranges;
@@ -204,7 +201,7 @@ function firstHit(f: Folded, terms: string[]): Hit | null {
 }
 
 function snippetFromHit(plain: string, f: Folded, terms: string[], hit: Hit, before: number, after: number): Snippet {
-  const { start: hitStart, end: hitEnd } = hit;
+  const [hitStart, hitEnd] = clusterRange(plain, hit.start, hit.end);
   let start = Math.max(0, hitStart - before);
   let end = Math.min(plain.length, hitEnd + after);
   // Land on a word boundary when one is near (CJK text has none: keep the cut).
@@ -223,9 +220,6 @@ function snippetFromHit(plain: string, f: Folded, terms: string[], hit: Hit, bef
   if (end < plain.length && end > hitEnd) end = Math.max(hitEnd, graphemeEdge(plain, end));
   while (start < hitStart && isSpace(plain[start])) start++;
   while (end > hitEnd && isSpace(plain[end - 1])) end--;
-  // A term may begin with a combining mark, so the match starts inside a
-  // cluster: the window opens at that cluster's start, not between its halves.
-  start = Math.min(start, graphemeStartAtOrBefore(plain, hitStart));
 
   // The folded units covering [start, end): the source offsets are sorted.
   let lo = 0, hi = f.start.length;
@@ -233,7 +227,7 @@ function snippetFromHit(plain: string, f: Folded, terms: string[], hit: Hit, bef
   let stop = lo;
   while (stop < f.start.length && f.end[stop]! <= end) stop++;
   const lead = start > 0 ? ELLIPSIS : "";
-  const ranges = scan(f, terms, lo, stop, end).map(([s, e]): SnippetRange => [s - start + lead.length, e - start + lead.length]);
+  const ranges = scan(plain, f, terms, lo, stop, end).map(([s, e]): SnippetRange => [s - start + lead.length, e - start + lead.length]);
   return { text: lead + plain.slice(start, end) + (end < plain.length ? ELLIPSIS : ""), ranges };
 }
 
@@ -300,6 +294,16 @@ function graphemeStartAtOrBefore(text: string, i: number): number {
   let at = from;
   for (const part of SEGMENTER.segment(text.slice(from, i + 2))) { if (from + part.index > i) break; at = from + part.index; }
   return at;
+}
+
+/** The source range [start, end) widened to whole grapheme clusters: one rule
+ *  for the highlight ends and the match the window is built around. A match
+ *  that begins with a combining mark (`⃣Ａ` in `𝒜⃣Ａ`) highlights the whole
+ *  cluster the mark is attached to, not the mark alone: a highlight that
+ *  starts between a base and its mark, or inside a surrogate pair, cannot be
+ *  drawn as the text it is in. */
+function clusterRange(text: string, start: number, end: number): SnippetRange {
+  return [graphemeStartAtOrBefore(text, start), graphemeEdge(text, end)];
 }
 
 /** `i` moved forward to the start of a character no combining mark or

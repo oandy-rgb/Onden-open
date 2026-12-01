@@ -75,6 +75,64 @@ describe("the merge converges (invariants 1–4, 6) under a faulty network", () 
   it("heavy loss and duplication (40% / 30%)", () => prove(UNIFORM, { drop: 0.4, duplicate: 0.3 }, "uniform, heavy loss"), 600_000);
 });
 
+// README 「刪除之後再建立」: a field write the deleter had seen ends with the permanent delete once the row is made again over it; that is the rule, not a loss.
+// Invariants 1 (the oracle) and 3 (no input lost) judge it from the log (runner.ts endedByDelete: what each delete and each re-creation held), never from `saw`.
+// These runs are where the two checks did not know the rule and called the merge wrong; each is red if endedByDelete is taken out of the check.
+describe("a permanent delete ends the field writes its deleter had seen, once the row is made again (invariants 1 and 3)", () => {
+  // uniform mix, seed 1462496473, cut to 21 steps: n3 holds n1's body edit (not the row's creation), trashes the note and deletes it for good; n2 makes it again
+  // over that delete. The body edit and the trash end there.
+  const BODY_AND_TRASH: Step[] = [
+    { t: "op", node: 0, kind: "note.derived", p: [0, 0, 0] },
+    { t: "op", node: 0, kind: "note.derived", p: [0.3333333333333333, 0, 0] },
+    { t: "op", node: 0, kind: "note.derived", p: [0.6666666666666666, 0, 0] },
+    { t: "op", node: 1, kind: "note.derived", p: [0.4543041146825999, 0.10290610347874463, 0.7241881894879043] },
+    { t: "op", node: 1, kind: "focus.start", p: [0.959252868546173, 0.5960978367365897, 0.9409528153482825] },
+    { t: "op", node: 1, kind: "note.body", p: [0.21886895038187504, 0.706763647031039, 0.4365091132931411] },
+    { t: "deliver", n: 5 },
+    { t: "op", node: 3, kind: "focus.start", p: [0.5620003030635417, 0.8680422289762646, 0.7534142395015806] },
+    { t: "op", node: 3, kind: "note.new", p: [0.46945937001146376, 0.47501516132615507, 0.08800766267813742] },
+    { t: "op", node: 3, kind: "tag.new", p: [0.9712235853075981, 0.5182981917168945, 0.7059890343807638] },
+    { t: "op", node: 3, kind: "note.trash", p: [0.49519200227223337, 0.21873561921529472, 0.5498770836275071] },
+    { t: "op", node: 3, kind: "note.new", p: [0.15230552176944911, 0.10744222067296505, 0.1789617610629648] },
+    { t: "gossip", a: 0, b: 3 },
+    { t: "op", node: 0, kind: "tag.trash", p: [0.357565677491948, 0.28563393163494766, 0.19605603744275868] },
+    { t: "op", node: 0, kind: "tag.new", p: [0.9473490992095321, 0.9903116712812334, 0.7880766610614955] },
+    { t: "op", node: 0, kind: "tag.rename", p: [0.9150611490476876, 0.49535795231349766, 0.3959971135482192] },
+    { t: "op", node: 3, kind: "note.purge", p: [0.4230220897588879, 0.26643355656415224, 0.5076865397859365] },
+    { t: "op", node: 0, kind: "note.move", p: [0.36234932392835617, 0.028638442512601614, 0.3363731645513326] },
+    { t: "op", node: 0, kind: "tag.rename", p: [0.7963428418152034, 0.2312850863672793, 0.4916991610080004] },
+    { t: "deliver", n: 6 },
+    { t: "op", node: 2, kind: "note.derived", p: [0.5663881825748831, 0.013142634415999055, 0.5692931399680674] },
+  ];
+  // (Invariants 1 and 4 break on these steps for another reason, in the core: stampedMergeFindings.test.ts finding 4.)
+  it("uniform, 21 steps: n1's body edit and n3's trash, both held by n3 when it deleted the note, end when n2 makes it again", () => {
+    expect(checkNoLoss(runStampedSim(1462496473, BODY_AND_TRASH, { nodes: UNIFORM.nodes, authors: UNIFORM.authors }))).toEqual([]);
+  });
+  // 40% loss and 30% duplication, seed 3187343, cut to 8 steps: n2 trashes a note and deletes it for good; n0 gets both and makes it again.
+  const TRASH: Step[] = [
+    { t: "op", node: 0, kind: "note.derived", p: [0, 0, 0] },
+    { t: "op", node: 0, kind: "note.derived", p: [0.3333333333333333, 0, 0] },
+    { t: "op", node: 0, kind: "note.derived", p: [0.6666666666666666, 0, 0] },
+    { t: "deliver", n: 9999 },
+    { t: "op", node: 2, kind: "note.trash", p: [0.741525501711294, 0.848543336847797, 0.3903166502714157] },
+    { t: "op", node: 2, kind: "note.purge", p: [0.6295823876280338, 0.7083897234406322, 0.3268458745442331] },
+    { t: "gossip", a: 2, b: 0 },
+    { t: "op", node: 0, kind: "note.derived", p: [0.7694479166530073, 0.8164892785716802, 0.6886868530418724] },
+  ];
+  it("heavy loss, 8 steps: n2's trash, which n2 held when it deleted the note, ends when n0 makes it again", () => {
+    const w = runStampedSim(3187343, TRASH, { nodes: UNIFORM.nodes, authors: UNIFORM.authors, drop: 0.4, duplicate: 0.3 });
+    expect(checkNoLoss(w)).toEqual([]);
+    expect(checkAgainstOracle(w)).toEqual([]);
+  });
+  // "row made again over a row that is there", seed 40461660 (100 steps; the shrinker leaves 81): the oracle wanted the field writes ended by a delete as heads.
+  it("row made again, seed 40461660: the heads are the writes nobody had seen, less those a delete ended", () => {
+    const sc = ADVERSARIAL.find((x) => x.name.startsWith("row made again over a row that is there"))!;
+    const w = runStampedSim(40461660, generateStampedSteps(makeRng(40461660 * 7919), sc, 100), { nodes: sc.nodes, authors: sc.authors });
+    expect(checkAgainstOracle(w)).toEqual([]);
+    expect(checkNoLoss(w)).toEqual([]);
+  });
+});
+
 describe("clock skew (invariant 5)", () => {
   const sc: Scenario = { ...UNIFORM, nodes: 4, name: "skew" };
   const MIN = 60_000;

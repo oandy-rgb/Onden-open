@@ -854,13 +854,14 @@ async function maybeReconcileMembership(serverEpoch: number | undefined): Promis
     await takeMembership({ ...membershipDelta(lastId, nodes), ...(head !== undefined ? { head_event_id: head } : {}) });
   };
   const sha256 = webCryptoSha256();
+  let setDiffersSeen = false;
   let result!: Awaited<ReturnType<typeof reconcileMembership>>;
   // A page read before a write this device was told about is asked for again: the check starts over, a few times
   // (each request leaves after the acknowledgement, so the next one is read after it).
   for (let attempt = 0; ; attempt++) try {
     result = await reconcileMembership({
     startEpoch: serverEpoch,
-    onSetDiffers: () => setMembershipGated(true),
+    onSetDiffers: () => { setDiffersSeen = true; setMembershipGated(true); },
     // Pages of MEMBERSHIP_PAGE_LIMIT ids (an older server caps them lower),
     // only for the digest's unequal buckets when it names them.
     fetchPage: (cursor, expected, prefixes) =>
@@ -921,7 +922,12 @@ async function maybeReconcileMembership(serverEpoch: number | undefined): Promis
     if (error instanceof RefusedAnswer && attempt < ASK_AGAIN_AT_MOST) continue;
     // The browser went offline mid-check: wentOffline() lowered the gate for offline work and the failure is the
     // network's, not a membership change; raising it again would strand it up (the start-of-check guard above is not enough).
-    if (isBrowserOnline()) setMembershipGated(true);
+    // A server that could not be reached, with nothing known to be unverified (the epoch is the one this device confirmed,
+    // the digest has not shown a difference, no replay refusal waits for its check), gives the page its last confirmed copy:
+    // the check was only the session's first one, and boot and reconnect already let that copy stand when the server is down.
+    // A check that was told something changed (a newer epoch, a differing set, a refused write) stays behind the gate.
+    const nothingUnverified = isServerUnreachable(error) && serverEpoch === localEpoch && !setDiffersSeen && !hasUncheckedReplayRefusal();
+    if (isBrowserOnline()) setMembershipGated(!nothingUnverified);
     throw error;
   }
   // FAIL-CLOSED: if the epoch kept moving and reconciliation never converged,
@@ -1192,7 +1198,8 @@ export function sync(): Promise<SyncResult> {
       // The local edition never shows the gate (lib/hostCapabilities.ts), so this line is the one trace a check that
       // cannot finish leaves there (owner report 2026-11-23: its cause is still unknown).
       if (!hostCan("membershipCheck")) console.warn("[onden] the workspace check did not finish", error instanceof Error ? error.name : typeof error, error);
-      return { ok: false, unreachable: isServerUnreachable(error) };
+      const unreachable = isServerUnreachable(error);
+      return { ok: false, unreachable };
     }
   })().then((pass): SyncResult => {
     // Whichever step stopped it: while the gate holds, no sync request leaves the page (lib/api.ts).

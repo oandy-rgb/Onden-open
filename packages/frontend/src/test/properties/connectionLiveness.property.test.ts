@@ -593,6 +593,15 @@ describe("what the property found (minimal cases, fixed)", () => {
     expect(await runCommands([SetServer("slow", 3_000), Write(), SetServer("down", 0), Write(), SetServer("up", 0)], true)).toEqual([]);
   });
 
+  // Nightly 2026-11-29, PROPS_SEED=257433 PROPS_RUNS=2000. Invariant: browser online and server unreachable (slow, then 502) means the
+  // offline copy is shown, never the membership gate.
+  it("gate-after-bad-gateway: offline, reload, slow server, refresh, then 502 and another reload never ends behind the gate (seed 257433)", async () => {
+    expect(await runCommands([
+      BrowserOffline(), Reload(), SetServer("down", 0), BrowserOnline(), SetServer("slow", 3_000),
+      Refresh(), Advance(4_000), SetServer("bad-gateway", 0), Advance(30_000), Reload(),
+    ])).toEqual([]);
+  });
+
   // Found as `browser offline, save a note` right after boot, shrunk 0 times; made exact here: the browser drops
   // between the membership digest and the first membership page of the first check.
   // Expected: wentOffline() lowered the gate and it stays down while the browser is offline ("never left raised forever").
@@ -722,19 +731,5 @@ describe("an unreachable server is offline, not locked", () => {
     if (mode === "revoked") { reconnectRest.gated = bootRest.gated = false; }
     expect(reconnectRest).toEqual(bootRest);
     if (mode === "down" || mode === "bad-gateway" || mode === "slow") expect(reconnectOnline).toBe(bootOnline);
-  });
-});
-
-// 隨機測試每晚新發現（2026-11-29，種子 257433）：已知缺陷，`it.fails`；修好後改成 `it`。
-// 破壞的不變條件 usable：瀏覽器在線上、伺服器連不上（502）時，不可還被成員檢查的閘門鎖住。
-// 反例：瀏覽器離線 → 重新載入 → 伺服器 down → 瀏覽器上線 → 伺服器變慢（3 秒）→ refresh() → 等 4 秒 → 伺服器 502 → 等 30 秒 → 重新載入，閘門仍然鎖著。
-// 可能原因：重新載入時成員檢查與 bootstrap 重疊，檢查在 502 後沒有解除閘門（syncEngine 的 boot／refresh 路徑）。
-// 重現：PROPS_SEED=257433 PROPS_RUNS=2000 npx vitest run src/test/properties/connectionLiveness.property.test.ts
-describe("what the nightly run found (expected to fail until fixed)", () => {
-  it.fails("nightly 2026-11-29 seed 257433: after offline, reload, a slow then bad-gateway server and another reload, the gate stays up", async () => {
-    expect(await runCommands([
-      BrowserOffline(), Reload(), SetServer("down", 0), BrowserOnline(), SetServer("slow", 3_000),
-      Refresh(), Advance(4_000), SetServer("bad-gateway", 0), Advance(30_000), Reload(),
-    ])).toEqual([]);
   });
 });

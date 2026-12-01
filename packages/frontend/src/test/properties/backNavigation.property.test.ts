@@ -363,11 +363,14 @@ const RemoveContentTab = cmd((i: number) => `remove 「內容」 from the tabs o
   if (run.nodes.find((n) => n.id === id)?.contentRemoved) return;
   run.nodes = run.nodes.map((n) => (n.id === id ? { ...n, contentRemoved: true } : n));
   await act(async () => { run.m.store.setData((d) => ({ ...d, nodes: d.nodes.map((n) => (n.id === id ? row(run.nodes.find((r) => r.id === id)!) as never : n)) })); });
-  const now = observe(run);
+  let now = observe(run);
+  // The page's own effect (useWorkspaceFocus) moves a page off a 「內容」 that is gone; the tab row's onSelect does the same. Either
+  // way it is the same page changed in place: the entry the person is on now holds the tab that shows.
   if (now.view === "notes" && now.node === id && !now.info && now.tab === null && shell(run).ui.notesView === "editor") {
     await act(async () => { shell(run).focus.selectTab("v1"); });
-    run.entries[run.index] = observe(run);
+    now = observe(run);
   }
+  if (now.node === id && now.view === "notes") run.entries[run.index] = now;
 });
 /** 「內容」 is added back from 「＋」: the tab shows again, the page stays where it is. */
 const AddContentTabBack = cmd((i: number) => `add 「內容」 back to the tabs of note #${i}`, async (run, i) => {
@@ -646,10 +649,30 @@ describe("what the property found (expected to fail until fixed)", () => {
     expect(await runCommands(true, [OpenSearchResult(0), FollowLink(1), FollowLink(0), Back(), DeleteOpen(), Forward(), OnScreenBack()], true)).toEqual([]);
   });
 
-  // FINDING (nightly, PROPS_SEED=20261023 PROPS_RUNS=2000, shrunk): after a note's 「內容」 tab is removed and added back,
-  // Back from the next opened note does not land on the page the model's stack names (the note opened first, not the list entry).
-  it.fails("FINDING removed-then-readded-content-tab: Back after removing and re-adding 「內容」 shows another page than the stack names", async () => {
+  // Removing a note's 「內容」 tab and adding it back must not change which page Back returns to.
+  // Seed 20261023 (desktop): search result #3, remove its 「內容」, add it back, search result #0, Back, open note #0.
+  it("seed-20261023 desktop: Back after removing and re-adding 「內容」 shows the page the stack names", async () => {
     expect(await runCommands(false, [OpenSearchResult(3), RemoveContentTab(3), AddContentTabBack(3), OpenSearchResult(0), Back(), OpenNote(0)], true)).toEqual([]);
+  });
+
+  // Seed 20261023 (phone): the shrunk sequence the property ended on.
+  it("seed-20261023 phone: Back, ‹ and Forward after removing 「內容」 show the pages the stack names", async () => {
+    expect(await runCommands(true, [OpenNote(2), FollowLink(0), OpenMenu(), DeleteOpen(), OpenNote(2), OnScreenBack(), DeleteOpen(), RemoveContentTab(3), Back(), OnScreenBack(), Forward()], true)).toEqual([]);
+  });
+
+  // FINDING (fresh seed 17960149485551, shrunk): a reload in the middle of a link trail, then Back, Back, Forward shows another note than the stack names.
+  it.fails("FINDING trail-after-reload: Forward after a reload inside a link trail shows another note than the stack names", async () => {
+    expect(await runCommands(false, [OpenSearchResult(0), FollowLink(1), Reload(), FollowLink(0), Back(), Back(), Forward()], true)).toEqual([]);
+  });
+
+  // A note deleted while on one of its tabs leaves the list with no tab (a fresh seed's shrunk sequence).
+  it("deleted-note-leaves-no-tab-on-the-list: Forward onto the list entry of a deleted note shows the list without the note's tab", async () => {
+    expect(await runCommands(false, [OpenSearchResult(0), OpenSheet(), Back(), FollowLink(1), SwitchTab(1), DeleteOpen(), Back(), Forward(), OpenSplit(0)], true)).toEqual([]);
+  });
+
+  // FINDING (fresh seed, shrunk): a note removed by a sync while the trail holds it: Back, Forward shows the note, the stack names the list.
+  it.fails("FINDING note-removed-by-sync-in-trail: Forward after a sync removed a trail note shows another page than the stack names", async () => {
+    expect(await runCommands(false, [OpenNote(0), FollowLink(1), OpenNote(0), RemovedBySync(1), Back(), Forward(), OpenNote(0)], true)).toEqual([]);
   });
 
   // A link to the note that is already open is nothing: no entry for a page that shows the same address.
@@ -694,16 +717,12 @@ describe("what the property found (expected to fail until fixed)", () => {
   });
 });
 
-// 隨機測試每晚新發現（2026-11-22，種子 697871）：已知缺陷，`it.fails`；修好後改成 `it`。
-// 破壞的不變條件：Back／畫面上的返回要回到前一頁（模型說是哪一頁就顯示哪一頁）。
-// 反例：把某篇筆記的「內容」分頁移除再加回，之後 Back 沒有回到上一篇，停在原筆記（entry depth 偏少）。
-// 可能原因：移除／加回分頁改了該筆記頁的網址歷史項目，之後的回溯棧與模型錯位。
-// 重現：PROPS_SEED=697871 PROPS_RUNS=1000 npx vitest run src/test/properties/backNavigation.property.test.ts
-describe("what the nightly run found (expected to fail until fixed)", () => {
-  it.fails("nightly 2026-11-22 seed 697871 (desktop): removing and re-adding the content tab, then Back, loses the previous page", async () => {
+// Nightly 2026-11-22, seed 697871: removing and re-adding a note's 「內容」 tab must not change which page Back (or the on-screen back) returns to.
+describe("removing and re-adding 「內容」, then Back (nightly 2026-11-22)", () => {
+  it("nightly 2026-11-22 seed 697871 (desktop): removing and re-adding the content tab, then Back, returns to the previous page", async () => {
     expect(await runCommands(false, [OpenNote(1), RemoveContentTab(1), AddContentTabBack(1), OpenNote(0), Back(), OpenSplit(0)], true)).toEqual([]);
   });
-  it.fails("nightly 2026-11-22 seed 697871 (phone): removing and re-adding the content tab, then the on-screen back, shows the wrong page", async () => {
+  it("nightly 2026-11-22 seed 697871 (phone): removing and re-adding the content tab, then the on-screen back, shows the page the stack names", async () => {
     expect(await runCommands(true, [OpenNote(0), FollowLink(2), RemoveContentTab(2), OpenNote(0), AddContentTabBack(2), OnScreenBack(), Escape()], true)).toEqual([]);
   });
 });

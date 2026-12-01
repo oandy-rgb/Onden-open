@@ -776,6 +776,28 @@ export async function event(
   return inTransaction() ? append() : withTransaction(append);
 }
 
+/** One event of appendEvents: the arguments of event(). */
+export type EventToAppend = {
+  eventType: string; targetType: string; targetId: string; payload: Record<string, unknown>;
+  actorType: "user" | "ai_agent" | "system"; actorId: string; options?: EventOptions;
+};
+
+/** Append `events` in order, as event() appends each, with the workspace lock taken ONCE for them (event() takes it for every event: three statements
+ *  each). Inserted one by one through the same funnel as event() (base_hash, the replayed op, the after-commit tick and position), so the events are
+ *  the ones event() writes. The lock is taken here, not assumed from an enclosing withEventTransaction: which workspace's lock a transaction holds is
+ *  not recorded (eventLockedClients knows only that one was taken), and taking it once more costs three statements for the batch. Gated like event()
+ *  (test/spineEventGate.test.ts). Returns the ids. */
+export async function appendEvents(workspaceId: string, events: readonly EventToAppend[]): Promise<string[]> {
+  if (events.length === 0) return [];
+  const append = async () => {
+    await acquireEventAppendLock(q, workspaceId);
+    const ids: string[] = [];
+    for (const e of events) ids.push(await insertEvent(workspaceId, e.eventType, e.targetType, e.targetId, e.payload, e.actorType, e.actorId, e.options ?? {}));
+    return ids;
+  };
+  return inTransaction() ? append() : withTransaction(append);
+}
+
 async function insertEvent(
   workspaceId: string,
   eventType: string,

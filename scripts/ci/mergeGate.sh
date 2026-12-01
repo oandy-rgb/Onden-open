@@ -44,6 +44,9 @@ heads=()
 for n in "${prs[@]}"; do
   h=$(gh pr view "$n" -R "$PRIVATE" --json headRefOid,state --jq 'select(.state == "OPEN") | .headRefOid') || fail "#$n 讀不到"
   [ -n "$h" ] || fail "#$n 不是開著的 PR"
+  # A draft is refused by GitHub's merge; the fallback below would read that as "main must come in first" and push a merge commit,
+  # which moves the head off the tested one. Refused here instead, before anything is pushed.
+  [ "$(gh pr view "$n" -R "$PRIVATE" --json isDraft --jq .isDraft)" = false ] || fail "#$n 還是草稿：審查過了就先 gh pr ready $n"
   git fetch -q origin "+pull/$n/head:refs/gate/pr$n" || fail "#$n 拿不到 head"
   git merge-base --is-ancestor "$h" "$tested" || fail "#$n 的 head ${h:0:9} 不在測過的 ${tested:0:9} 裡：測完之後又推了東西，要重測"
   heads+=("$h")

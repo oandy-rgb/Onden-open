@@ -71,7 +71,8 @@ import { api, ApiError, noWorkspaceData, type Bootstrap, type ContentNode } from
 import { useOverviewMode } from "../../hooks/useOverviewMode";
 import { resetAppState } from "../../lib/appStore";
 import { typeIntoDraft, prepareEditorForExit, prepareEditorForReload, __resetDraftStateForTests } from "../../lib/data/draftActions";
-import { getPendingCount, setPending } from "../../lib/data/syncStatus";
+import { isSendingHere } from "../../lib/data/sendingHere";
+import { bumpPending, getPendingCount, refreshPendingCount, setPending } from "../../lib/data/syncStatus";
 import { getRecoveryWrites, refreshRecoveryWrites, removeRecoveryWrite } from "../../lib/data/writeRecovery";
 import { setLocalCopy, _resetLocalCopyForTests, type LocalCopyState } from "../../lib/localCopyState";
 import { bindAccountStorage } from "../../lib/accountStorage";
@@ -118,12 +119,14 @@ const respond = (outcome: Outcome) => outcome === "accepted" ? Promise.resolve({
   : outcome === "refused" ? Promise.reject(new ApiError(403, "Denied"))
   : Promise.reject(new TypeError("Failed to fetch"));
 
-type Result = { gate: Awaited<ReturnType<typeof prepareEditorForReload>> | null; exit: boolean | "threw" | null; durable: boolean; waiting: number; copy: LocalCopyState; flushFails: boolean };
+type Result = { waitingAtAsk: number; waitingScenario: number; gate: Awaited<ReturnType<typeof prepareEditorForReload>> | null; exit: boolean | "threw" | null; durable: boolean; copy: LocalCopyState; flushFails: boolean };
 
 const storedRecovery = (): { body: string | null }[] => {
   try { return JSON.parse(getPref(PREFS.lostWrites) ?? "[]"); }
   catch { return []; }
 };
+/** The text the request itself carries (not the scenario's idea of what it sends). */
+const sentText = (init: RequestInit | undefined): string => { try { return (JSON.parse(String(init?.body ?? "null")) as { markdown?: string } | null)?.markdown ?? ""; } catch { return ""; } };
 const carries = (body: string | null, text: string) => { try { return (JSON.parse(body ?? "null") as { markdown?: string } | null)?.markdown === text; } catch { return false; } };
 
 async function runScenario(s: Scenario, ask: "reload" | "exit"): Promise<Result> {
@@ -156,17 +159,16 @@ async function runScenario(s: Scenario, ask: "reload" | "exit"): Promise<Result>
       apiMock.mockImplementation((_path, init) => {
         if (init?.method !== "PATCH") return Promise.resolve({});
         // Only the save that is in flight at the ask is held; a send the queue makes later (its own retry) is answered.
-        if (held) return respond(outcome);
+        if (held) return respond(outcome).then((v) => { accepted.push(sentText(init)); return v; });
         held = true;
         return new Promise((resolve, reject) => {
-          release = () => { void respond(outcome).then((v) => { accepted.push(latest); resolve(v); }, reject); };
+          release = () => { void respond(outcome).then((v) => { accepted.push(sentText(init)); resolve(v); }, reject); };
         });
       });
     } else {
       apiMock.mockImplementation((_path, init) => {
         if (init?.method !== "PATCH") return Promise.resolve({});
-        const text = latest;
-        return respond(outcome).then((v) => { accepted.push(text); return v; });
+        return respond(outcome).then((v) => { accepted.push(sentText(init)); return v; });
       });
     }
     act(() => { typeIntoDraft("a", { markdown: latest }); });
@@ -177,7 +179,20 @@ async function runScenario(s: Scenario, ask: "reload" | "exit"): Promise<Result>
     const entries = getRecoveryWrites();
     if (entries.length) await act(async () => { await removeRecoveryWrite(entries[pick % entries.length].id).catch(() => {}); });
   }
-  setPending(s.waiting + db.queued.length);
+  // The count is the product's own: a recount of the queue (syncStatus.waitingWrites: rows this page is not sending itself).
+  await act(async () => { await refreshPendingCount(); });
+  const rowsWaiting = getPendingCount();
+  // Changes the scenario says wait in the local copy's queue are not rows of the fake queue, so a later recount drops
+  // them; they only make the count positive, and the exact number is checked when there are none.
+  bumpPending(s.waiting);
+  // What the gate reads is that count once the saves have settled. The last save, still in flight at the ask, is not in
+  // the recount (its page is sending it), and it ends up queued, which adds it (writeQueue.sendRecorded), when
+  //  - a row waits ahead of it: it is queued behind that row and never sends itself; or
+  //  - nothing waits ahead and its own send fails on the network.
+  // (When its row is already released to the queue the recount holds it and nothing is added.)
+  const lastOnItsWay = s.lastInFlight && db.queued.some((w) => carries(w.body, latest) && isSendingHere(w.idemKey));
+  const lastQueued = lastOnItsWay && (rowsWaiting > 0 || s.waves[s.waves.length - 1] === "network");
+  const waitingAtAsk = rowsWaiting + s.waiting + (lastQueued ? 1 : 0);
 
   let gate: Result["gate"] = null;
   let exit: Result["exit"] = null;
@@ -194,7 +209,6 @@ async function runScenario(s: Scenario, ask: "reload" | "exit"): Promise<Result>
     await vi.advanceTimersByTimeAsync(2000);
     await asking;
   });
-  const waiting = getPendingCount();
   // ground truth, read from what the fakes hold
   const durable = accepted.includes(latest)
     || db.queued.some((w) => carries(w.body, latest))
@@ -203,7 +217,7 @@ async function runScenario(s: Scenario, ask: "reload" | "exit"): Promise<Result>
   setItem?.mockRestore();
   unmount();
   vi.useRealTimers();
-  return { gate, exit, durable, waiting, copy: s.copy, flushFails: s.flushFails };
+  return { gate, exit, durable, waitingAtAsk, waitingScenario: s.waiting, copy: s.copy, flushFails: s.flushFails };
 }
 
 beforeEach(() => { apiMock.mockReset().mockResolvedValue({}); });
@@ -220,8 +234,12 @@ describe("the reload gate against random save outcomes", () => {
       expect(r.gate, "the gate returned").not.toBeNull();
       const kind = r.gate!.kind;
       if (!r.durable) expect(kind, `latest text is memory-only: ${JSON.stringify(r.gate)}`).not.toBe("safe");
-      // a local copy that cannot flush while changes wait in its queue blocks for its own reason
-      const queueBlocks = r.copy !== "none" && r.flushFails && r.waiting > 0;
+      // a local copy that cannot flush while changes wait in its queue blocks for its own reason; what waited is
+      // counted when the gate was asked (an earlier save that went to the queue is still waiting then, even if a
+      // drain sends it a moment later)
+      const queueBlocks = r.copy !== "none" && r.flushFails && r.waitingAtAsk > 0;
+      // the number the gate reports is the count the queue had, not any other
+      if (r.gate!.kind === "local-queue" && r.waitingScenario === 0) expect(r.gate!.waiting, `local-queue count: ${JSON.stringify(r.gate)}`).toBe(r.waitingAtAsk);
       if (r.durable && !queueBlocks) expect(kind, `latest text is durable: ${JSON.stringify(r.gate)}`).toBe("safe");
     }), cfg);
     // the generator reaches both sides and several verdicts
@@ -237,12 +255,16 @@ describe("the reload gate against random save outcomes", () => {
   }, LONG);
 });
 
-describe("what the nightly run found (expected to fail until fixed)", () => {
-  // FINDING (nightly, PROPS_SEED=20261023 PROPS_RUNS=2000, shrunk): a save that was accepted, the last one still in flight, a local copy
-  // that works but cannot flush: the gate says "local-queue" (2 waiting) although the latest text is durable and the scenario had nothing waiting.
-  it.fails("FINDING reload-gate-local-queue-with-durable-text: the gate blocks on a queue the scenario never filled", async () => {
-    const r = await runScenario({ waves: ["network", "accepted"], lastInFlight: true, copy: "ok", flushFails: true, waiting: 0, addQueueFails: false, storeRejectedFails: false, browserStorageFails: false, removed: [] } as Scenario, "reload");
+describe("what the gate counts as waiting in the local queue", () => {
+  const base: Omit<Scenario, "waves" | "lastInFlight"> = { copy: "ok", flushFails: true, waiting: 0, addQueueFails: false, storeRejectedFails: false, browserStorageFails: false, removed: [] };
+  it("a save still in flight is not waiting: durable text and nothing else queued passes", async () => {
+    const r = await runScenario({ ...base, waves: ["accepted", "accepted"], lastInFlight: true }, "reload");
     expect(r.durable).toBe(true);
     expect(r.gate?.kind).toBe("safe");
+  }, LONG);
+  it("the last save queued behind an earlier one that went to the queue is not in flight: both rows wait, and a local copy that cannot flush blocks, counting both", async () => {
+    const r = await runScenario({ ...base, waves: ["network", "accepted"], lastInFlight: true }, "reload");
+    expect(r.durable).toBe(true);
+    expect(r.gate).toEqual({ kind: "local-queue", waiting: 2 });
   }, LONG);
 });

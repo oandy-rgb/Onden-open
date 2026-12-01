@@ -73,14 +73,18 @@ describe("snippetAround", () => {
       const sn = snippetAround(`${a}${term}${b}`, [term], { before, after });
       if (!sn) return;
       expect(hasLoneSurrogate(sn.text)).toBe(false);
-      const body = sn.text.replace(/^…/, "").replace(/…$/, "");
       const plain = snippetPlainText(`${a}${term}${b}`);
       const bounds = new Set(graphemesOf(plain).reduce<number[]>((ends, g) => [...ends, ends[ends.length - 1]! + g.length], [0]));
+      // The note's own text may begin or end with "…": read the snippet with and
+      // without the marker stripped, and accept a window aligned either way.
+      const bodies = new Set([sn.text, sn.text.replace(/^…/, ""), sn.text.replace(/…$/, ""), sn.text.replace(/^…/, "").replace(/…$/, "")]);
       let aligned = false;
-      for (let at = plain.indexOf(body); at !== -1; at = plain.indexOf(body, at + 1)) {
-        if (bounds.has(at) && bounds.has(at + body.length)) aligned = true;
+      for (const body of bodies) {
+        for (let at = plain.indexOf(body); at !== -1; at = plain.indexOf(body, at + 1)) {
+          if (bounds.has(at) && bounds.has(at + body.length)) aligned = true;
+        }
       }
-      expect(aligned, `window ${JSON.stringify(body)} of ${JSON.stringify(plain)}`).toBe(true);
+      expect(aligned, `window ${JSON.stringify(sn.text)} of ${JSON.stringify(plain)}`).toBe(true);
       for (const [s, e] of sn.ranges) {
         expect(s).toBeGreaterThanOrEqual(0);
         expect(e).toBeLessThanOrEqual(sn.text.length);
@@ -167,18 +171,15 @@ describe("regressions found by the properties", () => {
     expect(plainExcerpt("𠀀的的é", 4)).toBe("𠀀的的é");
     expect(plainExcerpt("👩‍👩‍👧‍👦abc", 2)).toBe("👩‍👩‍👧‍👦a…");
   });
+  it("a highlight that opens with a combining mark covers the whole cluster it is attached to", () => {
+    const text = "𝒜\u20e3Ａ「";
+    const sn = snippetAround(text, ["\u20e3Ａ「"], { before: 1, after: 1 })!;
+    expect(sn.ranges).toEqual([[0, text.length]]);
+    for (const [s, e] of sn.ranges) expect(hasLoneSurrogate(sn.text.slice(s, e))).toBe(false);
+  });
   it("a snippet window does not start or end inside a family emoji", () => {
     const sn = snippetAround("的「👩‍👩‍👧‍👦", ["的「👩"], { before: 1, after: 1 })!;
     expect(sn.text).not.toMatch(/👩$|^👩(?!‍)/);
     expect(hasLoneSurrogate(sn.text)).toBe(false);
-  });
-});
-
-describe("snippetAround findings", () => {
-  // 夜間 2026-11-28，PROPS_SEED=20261128 PROPS_RUNS=5000：搜尋詞以組合字元（U+20E3）開頭時，
-  // 命中範圍從前一個字元（代理對）的中間開始，標示會切出孤立代理字元。修好時這個案例會轉紅。
-  it.fails("FINDING highlight range may start inside a surrogate pair when the term begins with a combining mark", () => {
-    const sn = snippetAround("𝒜⃣Ａ「", ["⃣Ａ「"], { before: 1, after: 1 })!;
-    for (const [s, e] of sn.ranges) expect(hasLoneSurrogate(sn.text.slice(s, e))).toBe(false);
   });
 });

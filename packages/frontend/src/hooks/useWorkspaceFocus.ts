@@ -135,7 +135,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     return key === CONTENT_TAB && contentRemoved(id) ? null : key;
   };
   /** Show a tab of the focused node: the lens and the saved view it means. */
-  const showTab = (_id: string, key: string) => {
+  const showTab = (_id: string | null, key: string) => {
     const place = locationOfTab(key);
     setNotesView(place.lens);
     setViewTab(place.viewTab);
@@ -154,7 +154,8 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     arrivedAt.current = arrivedFromHistory || selectedOnCanvas ? null : selectedId;
     canvasCardSelection.current = null;
     undecidedDefault.current = null;
-    if (!selectedId) return;
+    // The list (no note focused: a deleted note, a Back onto it) is no note's page, so no tab of the note left stays on it.
+    if (!selectedId) { if (viewTab) setViewTab(null); return; }
     // A backlink/mention jump forces the editor lens AND writes a pendingCursor;
     // the editor MUST mount to consume that one-shot handoff, so don't let the
     // per-node lens memory override it back to a remembered Canvas/Table lens. A
@@ -357,7 +358,8 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     const id = place.id !== null && isNoteGone(place.id) ? null : place.id;
     markHistoryArrival(id);
     setSelectedId(id);
-    if (id) showTab(id, place.tab);
+    // The list is no note's page: it has no tab, so the tab of the note left must not stay on it (the sync would write it into the list's entry).
+    showTab(id, id ? place.tab : CONTENT_TAB);
   };
   // The trail steps below move the focus in state; goBack / goForward take the
   // same step through the browser history when the trail has its entry there

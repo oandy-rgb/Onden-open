@@ -562,7 +562,7 @@ jobs:
     name: Scheduled — fuzz · Astro head · parity tool
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -574,6 +574,15 @@ jobs:
       # Fresh random inputs every night (owner 2026-11-18 「種子都隨機」): a red is a finding; the seed is in the log.
       - name: Fuzz tests (backend, frontend, markdown)
         run: npm run test:fuzz
+      # Every interleaving at sizes too large for the push run (docs/architecture/proposals/sync-exchange-properties-2026-12-01.md §6); no seed.
+      - name: Exhaustive small scope of the merge core (3 nodes × 4 changes)
+        if: success() || failure()
+        working-directory: packages/backend
+        run: STAMPED_EXHAUSTIVE_NODES=3 STAMPED_EXHAUSTIVE_OPS=4 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts
+      - name: Exhaustive small scope of the merge core (2 nodes × 6 changes)
+        if: success() || failure()
+        working-directory: packages/backend
+        run: STAMPED_EXHAUSTIVE_OPS=6 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts
       - name: Astro page tests
         if: success() || failure()
         working-directory: packages/frontend

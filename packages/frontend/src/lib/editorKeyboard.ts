@@ -12,8 +12,9 @@ import { editorTouch } from "./editorTouch";
 //
 // Android (Chrome, Brave, Edge, Firefox) gets `interactive-widget=resizes-content` from appShell/head.ts: the keyboard
 // shrinks the layout like a native app's, a `bottom: 0` bar sits on it, and useVirtualKeyboard's inset is 0.
-// Browsers without it (iOS Safari) only shrink the visual viewport; there the inset is used for ONE thing, to
-// place the bar (`--kb-inset`). Nothing in the editor scrolls because the visual viewport moved.
+// Browsers without it (iOS Safari, and Chrome on a tablet in "desktop site" mode, whatever its user agent says) only shrink the
+// visual viewport; there the inset places the bar (`--kb-inset`) and is part of the caret's bottom margin (barClearancePx), so the
+// caret ends above the bar in both kinds of browser. Nothing in the editor scrolls because the visual viewport moved.
 //
 // The caret rule, the only one: the caret is brought into view by transactions the person caused (typing, moving
 // the caret, toolbar and menu commands, paste, IME commit), by CodeMirror's own scrollIntoView, with the margins
@@ -97,17 +98,24 @@ export function scrollerOf(view: EditorView): Element {
   return scroller ?? document.scrollingElement ?? document.documentElement;
 }
 
-/** The margin the caret keeps from the foot of what scrolls the editor: what of that foot the bar covers, plus the gap. The page's
- *  foot is `pageBottom` (what the person can see: above the keyboard). Where the scroller already ends at the bar (a wide screen under
- *  resizes-content: global.css shortens the note column by the bar's height) nothing is covered and only the gap is left, so the
- *  browser's own caret scrolling and CodeMirror's agree. */
-export function barClearancePx(view: EditorView, barTop: number, pageBottom: number): number {
+/** The margin below the foot of a scroller that keeps a caret clear of a bar whose top is `barTop`: CodeMirror measures it from
+ *  the scroller's own bottom edge, so the foot is what counts, not what of the page can be seen. */
+function clearanceBelow(footBottom: number, barTop: number): number {
+  return Math.max(0, Math.round(footBottom - barTop)) + BAR_GAP_PX;
+}
+
+/** The margin the caret keeps from the foot of what scrolls the editor: what of that foot the bar covers, plus the gap.
+ *  - The page scrolls (a phone): CodeMirror's frame for it is the visual viewport, so the foot is `pageBottom` (what the person can see).
+ *  - An inner scroller (the note column on a wide screen) is measured from its own bottom edge. Where the browser shrank the layout for
+ *    the keyboard (resizes-content) that edge is already the bar's and only the gap is left. Where only the visual viewport shrank
+ *    (iOS, Chrome in desktop mode on a tablet) the edge is still the window's bottom, behind the keyboard: the margin then also
+ *    carries the keyboard's height (the inset), or the caret rests under the bar. It is read from where the scroller and the bar
+ *    are, never from a browser's name. `inset` is what the keyboard hides below `pageBottom` (0 where the layout shrank), so `pageBottom + inset` is the window's bottom:
+ *  a scroller taller than the window counts only up to there. */
+export function barClearancePx(view: EditorView, barTop: number, pageBottom: number, inset: number): number {
   const scroller = scrollerOf(view);
   const isPage = scroller === document.scrollingElement || scroller === document.documentElement;
-  // Never below what can be seen: a scroller taller than the screen (or a page-sized box that merely scrolls by a pixel) does not
-  // turn the whole of its length into margin.
-  const bottom = isPage ? pageBottom : Math.min(pageBottom, scroller.getBoundingClientRect().bottom);
-  return Math.max(0, Math.round(bottom - barTop)) + BAR_GAP_PX;
+  return clearanceBelow(isPage ? pageBottom : Math.min(pageBottom + inset, scroller.getBoundingClientRect().bottom), barTop);
 }
 
 /** Runs `run` now, or when the IME composition that is going on ends (decorations stay still meanwhile). */

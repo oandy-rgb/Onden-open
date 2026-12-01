@@ -243,7 +243,15 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 .ui-sheet-dock__bar { display: flex; align-items: center; gap: var(--ac-space-2); min-height: 44px; padding: 0 var(--ac-space-2) 0 var(--ac-space-5); }
 .ui-sheet-dock__body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .ui-sheet-dock__body[hidden] { display: none; }
-@media (prefers-reduced-motion: no-preference) { .ui-sheet-dock { transition: height var(--ac-duration-panel) var(--onden-motion-ease), transform var(--ac-duration-panel) var(--onden-motion-ease); } }
+/* It rises in like the other sheets when it first shows, and grows between heights; the bar's height is its content
+   (auto), so the height change from the bar needs keyword interpolation to animate at all. */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-sheet-dock {
+    interpolate-size: allow-keywords;
+    animation: var(--ui-sheet-animation);
+    transition: height var(--ac-duration-panel) var(--onden-motion-ease), transform var(--ac-duration-panel) var(--onden-motion-ease);
+  }
+}
 
 /* After the phone block, which sets the animation at the same specificity. */
 @media (prefers-reduced-motion: reduce) { .ui-menu--sheet, .ui-modal.ui-sheet-layer > .ui-sheet { animation: none; } }

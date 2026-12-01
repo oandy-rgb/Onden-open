@@ -12,7 +12,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "4.20260702.1",
     "@onden/pairing": "*",
-    "esbuild": "0.27.7",
+    "esbuild": "0.28.2",
     "miniflare": "4.20260730.0",
     "typescript": "^5.8.3",
     "vitest": "^4.1.7"

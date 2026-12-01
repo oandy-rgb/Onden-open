@@ -59,7 +59,7 @@
     "check": "npm run preflight && npm run dup:check && npm run dup:names && npm run dup:near:check"
   },
   "dependencies": {
-    "unist-util-visit": "^5.1.0"
+    "unist-util-visit": "^5.2.0"
   },
   "overrides": {
     "react": "19.2.7",
@@ -73,7 +73,7 @@
   "devDependencies": {
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
-    "jscpd": "5.4.2",
+    "jscpd": "5.4.3",
     "patch-package": "^8.0.1"
   }
 }

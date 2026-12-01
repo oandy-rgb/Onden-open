@@ -21,7 +21,8 @@
 // default never blocks a save.
 
 import { isUuid } from "@onden/markdown";
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { readableScopeSql } from "../../services/readPolicy.js";
 import { findConfigNodeId } from "../../services/siteConfig.js";
@@ -57,15 +58,13 @@ export class DestinationError extends Error {
  *  parent is checked by the save itself (services/noteCreate). */
 export async function assertDestination(workspaceId: string, dest: Destination): Promise<void> {
   if (dest.tagIds.length) {
-    const tags = await q<{ id: string }>(
-      `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])
-          AND ${liveTagNodeSql()}`, [workspaceId, dest.tagIds]);
-    if (tags.rows.length !== new Set(dest.tagIds).size) throw new DestinationError("unknown_tag");
+    const tags = await db.selectFrom("content_nodes").select(sql<string>`id::text`.as("id"))
+      .where("workspace_id", "=", workspaceId).where(sql<boolean>`id = ANY(${dest.tagIds}::uuid[])`).where(sql<boolean>`${sql.raw(liveTagNodeSql())}`).execute();
+    if (tags.length !== new Set(dest.tagIds).size) throw new DestinationError("unknown_tag");
   }
   if (dest.parentId) {
-    const parent = (await q<{ node_type: string }>(
-      `SELECT node_type FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`,
-      [workspaceId, dest.parentId])).rows[0];
+    const parent = await db.selectFrom("content_nodes").select("node_type")
+      .where("workspace_id", "=", workspaceId).where("id", "=", dest.parentId).where(sql<boolean>`${sql.raw(liveNodeSql())}`).executeTakeFirst();
     if (!parent) throw new DestinationError("parent_not_found");
     if (!isNote(parent)) throw new DestinationError("parent_not_a_note");
   }
@@ -76,9 +75,8 @@ export async function assertDestination(workspaceId: string, dest: Destination):
 export async function moduleDefault(workspaceId: string): Promise<Destination | null> {
   const config = await findConfigNodeId(workspaceId);
   if (!config) return null;
-  const rows = (await q<{ key: string; value: string }>(
-    `SELECT key, value FROM node_attributes WHERE node_id = $1 AND key = ANY($2::text[])`,
-    [config, [MODULE_DEFAULT_KEYS.tags, MODULE_DEFAULT_KEYS.parent]])).rows;
+  const rows = await db.selectFrom("node_attributes").select(["key", "value"])
+    .where("node_id", "=", config).where(sql<boolean>`key = ANY(${[MODULE_DEFAULT_KEYS.tags, MODULE_DEFAULT_KEYS.parent]}::text[])`).execute();
   if (rows.length === 0) return null;
   const value = new Map(rows.map((r) => [r.key, r.value]));
   return { tagIds: parseIdList(value.get(MODULE_DEFAULT_KEYS.tags)), parentId: parseIdList(value.get(MODULE_DEFAULT_KEYS.parent))[0] ?? null };
@@ -102,15 +100,14 @@ export async function saveDefaults(
 
   // Keep only what still exists, and parents this reader can see.
   const tagIds = [...new Set([...raw.values()].flatMap((d) => d.tagIds))];
-  const liveTags = new Set((await q<{ id: string }>(
-    `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND ${liveTagNodeSql()}`,
-    [workspaceId, tagIds])).rows.map((r) => r.id));
+  const liveTags = new Set((await db.selectFrom("content_nodes").select(sql<string>`id::text`.as("id"))
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id = ANY(${tagIds}::uuid[])`).where(sql<boolean>`${sql.raw(liveTagNodeSql())}`).execute()).map((r) => r.id));
   const parentIds = [...new Set([...raw.values()].flatMap((d) => d.parentId ? [d.parentId] : []))];
-  const params: unknown[] = [workspaceId, parentIds];
+  const params: unknown[] = [];
   const scope = readableScopeSql(actor, "n", params);
-  const liveParents = new Set((await q<{ id: string }>(
-    `SELECT n.id::text FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND n.node_type = 'content' AND ${scope}`,
-    params)).rows.map((r) => r.id));
+  const liveParents = new Set((await db.selectFrom("content_nodes as n").select(sql<string>`n.id::text`.as("id"))
+    .where("n.workspace_id", "=", workspaceId).where(sql<boolean>`n.id = ANY(${parentIds}::uuid[])`).where("n.node_type", "=", "content")
+    .where(numberedSql<boolean>(scope, params)).execute()).map((r) => r.id));
   const out = new Map<string, SaveDefault>();
   for (const [id, d] of raw) {
     out.set(id, { origin: d.origin, tagIds: d.tagIds.filter((t) => liveTags.has(t)), parentId: d.parentId && liveParents.has(d.parentId) ? d.parentId : null });

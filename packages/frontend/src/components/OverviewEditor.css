@@ -124,13 +124,19 @@
 @media (hover: hover) {
   .note-document .prop-tag--applied:not(:hover, :focus-within, :has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { opacity: 0; }
 }
-@media (hover: hover) and (width > 900px) {
-  .note-document .title-tag-row--empty:not(:focus-within) { max-width: 0; overflow: hidden; opacity: 0; }
-  .note-document .note-heading:is(:hover, :focus-within) .title-tag-row--empty { max-width: 12em; overflow: visible; opacity: 1; }
+@media (hover: hover) {
+  @container pane (width > 900px) {
+    .note-document .title-tag-row--empty:not(:focus-within) { max-width: 0; overflow: hidden; opacity: 0; }
+    .note-document .note-heading:is(:hover, :focus-within) .title-tag-row--empty { max-width: 12em; overflow: visible; opacity: 1; }
+  }
 }
-/* Touch and phone: no hover, so the tag x shows only on the open chip (its card), and the
- * ＋ is always there, faint. */
-@media (hover: none), (max-width: 900px) {
+/* Touch and a narrow pane: no hover (or no room for it), so the tag x shows only on the open chip (its card), and the
+ * ＋ is always there, faint. Said twice: a media query and a container query cannot share one condition. */
+@media (hover: none) {
+  .note-document .prop-tag--applied:not(:has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { display: none; }
+  .note-document .title-tag-row--empty .prop-tag--add { opacity: var(--ac-opacity-disabled); }
+}
+@container pane (max-width: 900px) {
   .note-document .prop-tag--applied:not(:has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { display: none; }
   .note-document .title-tag-row--empty .prop-tag--add { opacity: var(--ac-opacity-disabled); }
 }
@@ -213,7 +219,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   max-width: var(--onden-note-measure, 41.18em);
   margin: var(--ac-space-6) auto 0;
 }
-@media (max-width: 900px) {
+@container pane (max-width: 900px) {
   .overview-workspace .obsidian-main.note-document { padding: var(--ac-space-4) var(--ac-space-8) var(--ac-space-9); }
   .note-document .obsidian-title-input { --onden-input-size: calc(var(--onden-ui-font-size-base, 14px) * 26 / 14); }
   .notes-center-wrap > .welcome-banner { width: calc(100% - 40px); }

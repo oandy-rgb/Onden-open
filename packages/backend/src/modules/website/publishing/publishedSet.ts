@@ -6,12 +6,14 @@ import { q } from "../../../db.js";
 import { db } from "../../../dbKysely.js";
 import { LISTED_NODE_SQL } from "../../../spine/reservedNodes.js";
 import { PUBLISHED_KEY } from "../../../services/systemAttributes.js";
-import { publiclyReadableNodeIds, readableNodeIdSet } from "../../../services/readPolicy.js";
+import { publiclyReadableNodeIds, readableAmong, readableNodeIdSet } from "../../../services/readPolicy.js";
+import { nodeAliasesSql } from "../../../services/wikilinkEdges.js";
 import type { ActorCtx } from "../../../types.js";
 import { getSiteConfig } from "../../../services/siteConfig.js";
 import type { LeftOutNote } from "@onden/contract";
 import { KEPT_OFF_BY_PARENT_ATTR_KEY } from "@onden/markdown";
 import { liveNodeSql } from "../../../spine/nodeSql.js";
+import { SITE_OWNED_SPACE_SQL, SITE_SPACE_JOIN } from "../../../spine/spaceScope.js";
 
 // Merge live siteConfig (from the workspace-config node) into a snapshot's
 // presentation object. Live config wins over snapshot-frozen values so that
@@ -111,6 +113,48 @@ export async function publishedNodeIds(workspaceId: string): Promise<Set<string>
   );
   const publicReadable = await publiclyReadableNodeIds(workspaceId);
   return new Set(r.rows.map((row) => row.id).filter((id) => publicReadable.has(id)));
+}
+
+/** The drawings among `ids` whose picture a published note may carry where it
+ *  embeds them (`![[drawing]]`, a quoted area `|ink=…`; owner 2026-11-20, after
+ *  Quartz, which publishes the pictures a published note embeds with it). The
+ *  drawing's own page is not part of this: it may sit in a space that does not
+ *  publish. Kept out, as for a page: a drawing marked 「不發布」 (`_published`
+ *  'false', the owner's exception), trashed or hidden, a tag definition or
+ *  system machinery, and anything in a personal space of someone other than the
+ *  workspace owner (SITE_OWNED_SPACE_SQL, the pages' own space rule). Read at
+ *  publish (drawingEmbeds.carryEmbeddedPictures, with the publisher's read
+ *  check on top) and again at every serve (takenDown.servedPictureSources), so
+ *  「不發布」 on the drawing takes its picture down at once. */
+export async function pictureSourceIds(workspaceId: string, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const r = await sql<{ id: string }>`
+    SELECT n.id::text AS id FROM content_nodes n ${sql.raw(SITE_SPACE_JOIN("n"))} ${sql.raw(FLAG_JOIN("n"))}
+     WHERE n.workspace_id = ${workspaceId} AND n.id = ANY(${[...ids]}::uuid[]) AND ${sql.raw(PAGE_SQL("n"))}
+       AND s.kind <> 'system' AND ${sql.raw(SITE_OWNED_SPACE_SQL)}
+       AND flag.value IS DISTINCT FROM 'false'`.execute(db);
+  return new Set(r.rows.map((row) => row.id));
+}
+
+/** The drawings outside `published` that `actor` may read and that may lend their pictures (pictureSourceIds), each
+ *  with the names an embed may call it by (title, slug, aliases): what an embed in a published note may show
+ *  (drawingEmbeds.carryEmbeddedPictures). A drawing is a note holding its own handwriting (`ink_data`, not a PDF's).
+ *  Titles are read only to resolve embeds; none is written to the payload. No actor: none. */
+export async function readablePictureSources(
+  workspaceId: string, actor: ActorCtx | null, published: ReadonlySet<string>,
+): Promise<Array<{ id: string; title: string; slug: string; aliases: string[] }>> {
+  if (!actor) return [];
+  const rows = (await sql<{ id: string; title: string; slug: string; aliases: string[] }>`
+    SELECT n.id::text AS id, n.title, n.slug, ${sql.raw(nodeAliasesSql("n"))} AS aliases
+      FROM content_nodes n
+     WHERE n.workspace_id = ${workspaceId}
+       AND EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'ink_data')
+       AND NOT EXISTS (SELECT 1 FROM node_attributes p WHERE p.node_id = n.id AND p.key = 'pdf_url')
+     ORDER BY n.created_at ASC, n.id ASC`.execute(db)).rows.filter((r) => !published.has(r.id));
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const [lend, readable] = await Promise.all([pictureSourceIds(workspaceId, ids), readableAmong(actor, workspaceId, ids)]);
+  return rows.filter((r) => lend.has(r.id) && readable.has(r.id));
 }
 
 /** Of `ids`, the notes that marking 「發布」 (`_published` 'true') would NOT put

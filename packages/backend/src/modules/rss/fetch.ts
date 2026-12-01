@@ -37,7 +37,8 @@ function headerStr(v: string | string[] | undefined): string | null {
 import { sha256Hex } from "../../utils.js";
 import { derivedIdName } from "@onden/markdown";
 import { derivedId } from "../../services/derivedIds.js";
-import { pool, q } from "../../db.js";
+import { sql } from "kysely";
+import { db } from "../../dbKysely.js";
 import { startPeriodicJob } from "../../backgroundJobs.js";
 import { log } from "../../logger.js";
 import { workspaceHasModule } from "../../services/workspaceModules.js";
@@ -226,16 +227,13 @@ export async function performRssFetch(payload: RssFetchPayload): Promise<RssFetc
     // The body's relative media and links are the article's too (a podcast's
     // <audio src="/assets/…mp3"> would load from Onden's host).
     const link = itemUrl(it.url, url);
-    const ins = await q(
-      `INSERT INTO rss_staging (id, workspace_id, subscription_id, guid, title, url, published_at, body, seen_at)
-       VALUES ($9, $1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END)
-       ON CONFLICT DO NOTHING
-       RETURNING id`,
+    const inserted = await db.insertInto("rss_staging").values({
       // The article's id comes from its feed and its guid: whichever node fetches it makes the same row.
-      [workspaceId, subscriptionId, it.guid, it.title, link, publishedAt, sanitizeFeedHtml(absolutizeUrls(it.contentHtml, link ?? url)), preSeen,
-        derivedId(derivedIdName.rssArticle(subscriptionId, it.guid))],
-    );
-    created += ins.rowCount ?? 0;
+      id: derivedId(derivedIdName.rssArticle(subscriptionId, it.guid)),
+      workspace_id: workspaceId, subscription_id: subscriptionId, guid: it.guid, title: it.title, url: link, published_at: publishedAt,
+      body: sanitizeFeedHtml(absolutizeUrls(it.contentHtml, link ?? url)), seen_at: sql`CASE WHEN ${preSeen} THEN now() END`,
+    }).onConflict((conflict) => conflict.doNothing()).returning("id").execute();
+    created += inserted.length;
   }
 
   await stampBookkeeping();
@@ -247,34 +245,30 @@ export async function performRssFetch(payload: RssFetchPayload): Promise<RssFetc
 /** INSERT one pending `rss_fetch` intent per due source that has none pending
  *  and whose retries have not run out (see the query). */
 export async function enqueueDueRssFetches(): Promise<number> {
-  const due = await pool.query<{ id: string; workspace_id: string }>(
-    `SELECT r.id, r.workspace_id
-       FROM rss_subscriptions r
-       JOIN spaces sp ON sp.id = r.space_id AND sp.deleted_at IS NULL
-      WHERE (r.last_fetched_at IS NULL
-         OR r.last_fetched_at <= now() - make_interval(mins => r.fetch_interval_minutes))
-        -- A fetch that is still pending owns its own schedule: after a failure the
-        -- outbox backs it off, and filing again would fold into it and reset
-        -- that backoff to "now" (a dead feed fetched every tick).
-        AND NOT EXISTS (SELECT 1 FROM outbox o
-                         WHERE o.dedup_key = 'rss_fetch:' || r.id::text AND o.status = 'pending')
-        -- Retries that ran out rest for DEAD_SOURCE_REST_HOURS, then get one more
-        -- round (a day-long outage or a blog down for a weekend must not silence
-        -- sources until the reaper deletes the dead row 30 days later). A
-        -- success moves last_fetched_at past the burial and ends the rest at
-        -- once; a manual refresh files its own intent. Dead rows have no index
-        -- (the partial one covers 'pending'); fine at this table size.
-        AND NOT EXISTS (SELECT 1 FROM outbox o
+  const due = await db.selectFrom("rss_subscriptions as r")
+    .innerJoin("spaces as sp", (join) => join.onRef("sp.id", "=", "r.space_id").on("sp.deleted_at", "is", null))
+    .select(["r.id", "r.workspace_id"])
+    .where(sql<boolean>`(r.last_fetched_at IS NULL OR r.last_fetched_at <= now() - make_interval(mins => r.fetch_interval_minutes))`)
+    // A fetch that is still pending owns its own schedule: after a failure the
+    // outbox backs it off, and filing again would fold into it and reset
+    // that backoff to "now" (a dead feed fetched every tick).
+    .where(sql<boolean>`NOT EXISTS (SELECT 1 FROM outbox o WHERE o.dedup_key = 'rss_fetch:' || r.id::text AND o.status = 'pending')`)
+    // Retries that ran out rest for DEAD_SOURCE_REST_HOURS, then get one more
+    // round (a day-long outage or a blog down for a weekend must not silence
+    // sources until the reaper deletes the dead row 30 days later). A
+    // success moves last_fetched_at past the burial and ends the rest at
+    // once; a manual refresh files its own intent. Dead rows have no index
+    // (the partial one covers 'pending'); fine at this table size.
+    .where(sql<boolean>`NOT EXISTS (SELECT 1 FROM outbox o
                          WHERE o.dedup_key = 'rss_fetch:' || r.id::text AND o.status = 'dead'
-                           AND o.updated_at > now() - make_interval(hours => $1::int)
-                           AND (r.last_fetched_at IS NULL OR o.updated_at > r.last_fetched_at))`,
-    [DEAD_SOURCE_REST_HOURS],
-  );
+                           AND o.updated_at > now() - make_interval(hours => ${DEAD_SOURCE_REST_HOURS}::int)
+                           AND (r.last_fetched_at IS NULL OR o.updated_at > r.last_fetched_at))`)
+    .execute();
   // A workspace with RSS off (or not yet agreed to) fetches nothing in the
   // background: the scheduler's own gate, a subscription stays while RSS is off.
   const rssOn = new Map<string, boolean>();
   let enqueued = 0;
-  for (const row of due.rows) {
+  for (const row of due) {
     if (!rssOn.has(row.workspace_id)) rssOn.set(row.workspace_id, await workspaceHasModule(row.workspace_id, "rss"));
     if (!rssOn.get(row.workspace_id)) continue;
     await enqueueRssFetch(row.workspace_id, row.id);
@@ -296,38 +290,26 @@ export type RssSweepResult = { aged: number; tombstoned: number };
 export async function sweepRssStaging(): Promise<RssSweepResult> {
   // 1) Unseen → seen after UNSEEN_AGE_DAYS (per-source override:
   //    auto_dismiss_days, validated 1..365 at the subscribe boundary).
-  const aged = await q(
-    `UPDATE rss_staging s
-        SET seen_at = now()
-       FROM rss_subscriptions r
-      WHERE r.id = s.subscription_id
-        AND s.seen_at IS NULL AND s.tombstoned_at IS NULL
-        AND s.fetched_at <= now() - make_interval(days => GREATEST(COALESCE(r.auto_dismiss_days, $1::int), 1))`,
-    [UNSEEN_AGE_DAYS],
-  );
+  const aged = await db.updateTable("rss_staging as s").from("rss_subscriptions as r").set({ seen_at: sql`now()` })
+    .whereRef("r.id", "=", "s.subscription_id").where("s.seen_at", "is", null).where("s.tombstoned_at", "is", null)
+    .where(sql<boolean>`s.fetched_at <= now() - make_interval(days => GREATEST(COALESCE(r.auto_dismiss_days, ${UNSEEN_AGE_DAYS}::int), 1))`)
+    .executeTakeFirst();
 
   // 2) Long-seen, unsaved, beyond the newest-N floor → tombstone: body gone,
   //    row (the guid) kept so the next poll can't resurrect it.
-  const tombstoned = await q(
-    `WITH ranked AS (
-       SELECT id, row_number() OVER (
-                PARTITION BY subscription_id
-                ORDER BY COALESCE(published_at, fetched_at) DESC) AS rn
-         FROM rss_staging
-        WHERE tombstoned_at IS NULL
-     )
-     UPDATE rss_staging s
-        SET body = '', tombstoned_at = now()
-       FROM ranked r
-      WHERE r.id = s.id AND r.rn > $1
-        -- A save whose note is in the trash no longer keeps the article.
-        AND NOT EXISTS (SELECT 1 FROM content_nodes sn WHERE sn.id = s.saved_node_id AND ${liveNodeSql("sn")})
-        AND s.seen_at IS NOT NULL
-        AND s.seen_at <= now() - make_interval(days => $2::int)`,
-    [KEEP_FLOOR_PER_SOURCE, TOMBSTONE_AFTER_SEEN_DAYS],
-  );
+  const tombstoned = await db
+    .with("ranked", (ranked) => ranked.selectFrom("rss_staging")
+      .select(["id", sql<number>`row_number() OVER (PARTITION BY subscription_id ORDER BY COALESCE(published_at, fetched_at) DESC)`.as("rn")])
+      .where("tombstoned_at", "is", null))
+    .updateTable("rss_staging as s").from("ranked as r").set({ body: "", tombstoned_at: sql`now()` })
+    .whereRef("r.id", "=", "s.id").where("r.rn", ">", KEEP_FLOOR_PER_SOURCE)
+    // A save whose note is in the trash no longer keeps the article.
+    .where(sql<boolean>`NOT EXISTS (SELECT 1 FROM content_nodes sn WHERE sn.id = s.saved_node_id AND ${sql.raw(liveNodeSql("sn"))})`)
+    .where("s.seen_at", "is not", null)
+    .where(sql<boolean>`s.seen_at <= now() - make_interval(days => ${TOMBSTONE_AFTER_SEEN_DAYS}::int)`)
+    .executeTakeFirst();
 
-  return { aged: aged.rowCount ?? 0, tombstoned: tombstoned.rowCount ?? 0 };
+  return { aged: Number(aged?.numUpdatedRows ?? 0), tombstoned: Number(tombstoned?.numUpdatedRows ?? 0) };
 }
 
 /** Periodic "which sources are due?" sweep. Booted once (mountModules →

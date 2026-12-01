@@ -41,8 +41,10 @@ import "./CreateSheet.css";
 // What the picker offers is lib/placeGroups, from placementCandidates
 // (lib/data) — the same rule as 「移動到…」: never a function, never a note for a tag.
 
-/** What the sheet opens with. `tagParentId`: the tag a new tag starts under. */
-export type CreateSheetRequest = { kind: "note" | "tag"; tagParentId?: string | null; /** Open with the place list showing (⋯ › 新筆記放在…). */ pickPlace?: boolean };
+/** What the sheet opens with. `tagParentId`: the tag a new tag starts under.
+ *  `spaceId`: the space whose top level 放在 starts at (an empty space's ＋); it
+ *  is this sheet's start only — the remembered 新筆記放在 changes when the person picks. */
+export type CreateSheetRequest = { kind: "note" | "tag"; tagParentId?: string | null; spaceId?: string; /** Open with the place list showing (⋯ › 新筆記放在…). */ pickPlace?: boolean };
 
 /** The sheet's two views: the form, and the place list that swaps in for it. */
 type View = { picking: boolean; setPicking: (picking: boolean) => void };
@@ -64,7 +66,7 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
   const [kindId, setKindId] = useState<string>(() => kinds[0]?.id ?? "note");
   const kind = kinds.find((k) => k.id === kindId) ?? kinds[0];
   const { spaces } = useSpaces(online);
-  const [noteTarget, setNoteTarget] = useState<NewNoteTarget | null>(getNewNoteTarget);
+  const [noteTarget, setNoteTarget] = useState<NewNoteTarget | null>(() => (request.spaceId ? { kind: "space", spaceId: request.spaceId } : getNewNoteTarget()));
   const noteTargetId = noteTarget?.kind === "note" ? noteTarget.noteId : null;
   const [tagParentId, setTagParentId] = useState<string | null>(request.tagParentId ?? null);
   const [name, setName] = useState("");

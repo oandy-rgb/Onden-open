@@ -42,11 +42,12 @@ import { isImeComposing, isEscapeKey } from "../lib/keys";
 import { selectionBubblePosition } from "../lib/selectionBubble";
 import { COARSE_POINTER_QUERY, useIsMobile, useMediaQuery } from "../hooks/useIsMobile";
 import { isAppliedByAppTag, isTagShown, tagKind } from "../lib/nodeTags";
-import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
 import { applyCompletion, detectPopupTrigger, getCompletions, inFencedCode, popupBlockedAt, writeBlockTagName, type CompletionItem, type CompletionType, type InsertPageKind, type SlashItem, type TagItem, type TaskLinkItem } from "../lib/editorCompletion";
 export type { InsertPageKind } from "../lib/editorCompletion";
+import { gapBeforeNewParagraph, leaveMarkupStep } from "../lib/editorAfterBlock";
 import { isHttpUrl, splitTaggedParagraph, storageType } from "@onden/markdown";
 import HashtagScopeHint from "./HashtagScopeHint";
+import { caretPoint, type CaretPoint } from "../lib/popoverPoint";
 import { Popover, keepFocus, useInlinePopover, type PopoverPoint, Pressable, TextField, layerClass } from "./ui";
 import { hashtagScopeHintAt, hashtagToScope, type HashtagScopeHint as HashtagScopeHintRange } from "../lib/hashtagScopeHint";
 import { useHintOnce } from "../hooks/useHintOnce";
@@ -112,11 +113,7 @@ type PopupState = {
   type: CompletionType;
   query: string;
   triggerStart: number;
-  x: number;
-  y: number;
-  /** The top of the line being typed in (the list stays clear of it). */
-  lineTop: number;
-};
+} & CaretPoint;
 
 /** A selection-bubble entry that writes `tagName` into the block's `{…}`. */
 const NO_FUNCTIONS: BlockFunction[] = [];
@@ -544,7 +541,7 @@ function MarkdownEditor({
   const [popup,    setPopup]    = useState<PopupState | null>(null);
   // The one-time "#word → {word}" note (lib/hashtagScopeHint): shown at most
   // once per account, so it is marked seen when it appears, not when closed.
-  const [hashtagHint, setHashtagHint] = useState<(HashtagScopeHintRange & { x: number; y: number }) | null>(null);
+  const [hashtagHint, setHashtagHint] = useState<(HashtagScopeHintRange & { at: CaretPoint }) | null>(null);
   const hashtagHintOnce = useHintOnce("hashtag-to-scope");
   const hashtagHintRef = useRef({ once: hashtagHintOnce, hint: hashtagHint, readOnly });
   hashtagHintRef.current = { once: hashtagHintOnce, hint: hashtagHint, readOnly };
@@ -589,12 +586,10 @@ function MarkdownEditor({
   // trigger's coordinates (x/y captured from the popup before it closes).
   // Enter commits via onAttrSet; Escape cancels. The slash text is already
   // removed from the doc by applyItem before this opens.
-  const [attrInput, setAttrInput] = useState<null | {
+  const [attrInput, setAttrInput] = useState<null | ({
     field: SchemaField;
     value: string;
-    x: number;
-    y: number;
-  }>(null);
+  } & CaretPoint)>(null);
   const attrInputRef = useRef<HTMLInputElement>(null);
 
   // Refs for synchronous keymap access
@@ -696,9 +691,9 @@ function MarkdownEditor({
     const sel = update.state.selection.main;
     if (locked || !once.show || !sel.empty || !update.transactions.some((tr) => tr.isUserEvent("input.type"))) return;
     const found = hashtagScopeHintAt(update.state.doc.toString(), sel.head, (pos) => popupBlockedAt(update.state, pos));
-    const at = found && update.view.coordsAtPos(found.to);
+    const at = found && caretPoint(update.view, found.to);
     if (!found || !at) return;
-    setHashtagHint({ ...found, x: at.left, y: at.bottom + 6 });
+    setHashtagHint({ ...found, at });
     once.markSeen();
   }, []);
 
@@ -733,8 +728,8 @@ function MarkdownEditor({
     const triggerStart = line.from + m.markerIndex;
     // No position to draw at (the line is not laid out): close rather than
     // leave the previous popup open over text it no longer belongs to.
-    const c = view.coordsAtPos(triggerStart);
-    setPopup(c ? { type: m.type, query: m.query, triggerStart, x: c.left, y: c.bottom + 6, lineTop: c.top } : null);
+    const c = caretPoint(view, triggerStart);
+    setPopup(c ? { type: m.type, query: m.query, triggerStart, ...c } : null);
   }, []);
 
   // ── Apply autocomplete item ────────────────────────────────────────────────
@@ -747,7 +742,7 @@ function MarkdownEditor({
     setPopup(null);
     if (next?.kind === "attr") {
       // The value input opens where the popup was; focus goes to it, not the editor.
-      setAttrInput({ field: next.field, value: "", x: p.x, y: p.y });
+      setAttrInput({ field: next.field, value: "", x: p.x, y: p.y, lineTop: p.lineTop });
       return;
     }
     if (next?.kind === "create-note") {
@@ -897,7 +892,7 @@ function MarkdownEditor({
     onClose: () => setPopup(null),
     at: popup ? { x: popup.x + 12, y: popup.y + 4, lineTop: popup.lineTop - 4 } : undefined,
   });
-  const attrPop = useInlinePopover({ open: !!attrInput, onClose: () => setAttrInput(null), at: attrInput ? { x: attrInput.x + 12, y: attrInput.y + 4 } : undefined });
+  const attrPop = useInlinePopover({ open: !!attrInput, onClose: () => setAttrInput(null), at: attrInput ? { x: attrInput.x + 12, y: attrInput.y + 4, lineTop: attrInput.lineTop - 4 } : undefined });
 
   // ── Keymap handlers ────────────────────────────────────────────────────────
 
@@ -949,7 +944,9 @@ function MarkdownEditor({
     if (inFencedCode(view.state.doc.sliceString(0, line.from))) return false;
     if (!rest.trim()) {
       const left = listMark.trim() ? quoteMarks : quoteMarks.replace(/>[ \t]?$/, "");
-      view.dispatch({ changes: { from: line.from, to: line.to, insert: left }, selection: { anchor: line.from + left.length } });
+      // Leaving the block altogether: a blank line stays above the caret, so what is typed next is a new paragraph.
+      const gap = /\S/.test(left) ? "" : gapBeforeNewParagraph(view.state.doc, line.number);
+      view.dispatch({ changes: { from: line.from, to: line.to, insert: gap + left }, selection: { anchor: line.from + gap.length + left.length }, userEvent: "input" });
       return true;
     }
     const quoteNext = quoteMarks ? quoteMarks.trimEnd() + " " : "";
@@ -966,7 +963,7 @@ function MarkdownEditor({
   const handleEnter = useCallback((view: EditorView, soft = false): boolean => {
     if (handleBlockEnter(view, soft)) return true;
     if (view.composing) return false;
-    return insertNewlineContinueMarkup(view);
+    return leaveMarkupStep(view);
   }, [handleBlockEnter]);
 
   const handleTab = useCallback((view: EditorView): boolean => {
@@ -1753,7 +1750,7 @@ function MarkdownEditor({
       )}
 
       {hashtagHint && (
-        <HashtagScopeHint name={hashtagHint.name} x={hashtagHint.x} y={hashtagHint.y}
+        <HashtagScopeHint name={hashtagHint.name} at={hashtagHint.at}
           onApply={applyHashtagHint} onClose={() => setHashtagHint(null)} />
       )}
 

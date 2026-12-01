@@ -11,6 +11,7 @@ import { CANVAS_TAB, CONTENT_TAB, defaultTabKey } from "../../lib/viewTabs";
 import { isModClick, type PaneTarget } from "../../lib/splitView";
 import { splitDrag } from "../../lib/splitViewStore";
 import { viewLabel } from "../../hooks/shellNavigation";
+import { usePaneSize } from "../../hooks/usePaneSize";
 import { Button, Menu, MenuItem, usePopover } from "../ui";
 import { OwnerViewPane, useOwnerTabs, useViewOwner } from "../viewTabs";
 import EmptyState from "../EmptyState";
@@ -45,6 +46,7 @@ type Props = {
  *  editor, so two editors never hold one note (docs/agents/decisions-ui.md). */
 export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarget, onSwap, onClose, refresh }: Props) {
   const t = useT();
+  const pane = usePaneSize(false); // the right side exists only on a computer (canSplit), never in the phone layout
   const nodes = useAllNodes();
   const tags = useTagRows();
   const online = useOnline();
@@ -113,7 +115,7 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
   }
 
   return (
-    <aside className="split-pane" aria-label={t("Right side: {name}", { name })} data-split-side="right">
+    <aside ref={pane.ref} data-pane-size={pane.size} className="split-pane" aria-label={t("Right side: {name}", { name })} data-split-side="right">
       <header className="split-pane-head">
         <span className="split-pane-name"
           draggable onDragStart={(event) => { event.dataTransfer.setData("text/plain", name); event.dataTransfer.effectAllowed = "move"; splitDrag.begin(target, "right-header"); }}

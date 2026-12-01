@@ -19,6 +19,8 @@
 
 import { describe, it, expect } from "vitest";
 import { sqlWritesIn } from "./helpers/sqlWrites.js";
+import { kyselyWritesAny } from "../../eslint-rules/kyselyCalls.js";
+import { WRITE_SITES_NOT_YET_REVIEWED } from "./helpers/kyselySites.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, relative, sep } from "node:path";
@@ -130,7 +132,7 @@ describe("spine gate — routes hold no mutation SQL (D2; eslint onden/no-route-
   const files = readdirSync(routesDir).filter((f) => f.endsWith(".ts"));
 
   it("no route file runs INSERT/UPDATE/DELETE itself", () => {
-    const writing = files.filter((file) => MUTATION_SQL.test(readFileSync(join(routesDir, file), "utf8")));
+    const writing = files.filter((file) => { const src = readFileSync(join(routesDir, file), "utf8"); return MUTATION_SQL.test(src) || kyselyWritesAny(src); });
     expect(writing, "move the write into the service that owns the row and call it from the route").toEqual([]);
   });
 });
@@ -168,7 +170,7 @@ describe("spine gate — modules/*/ mutate through mutate(), not raw event()", (
 
     it(`modules/${key}: writes go through mutate() (or are allowlisted)`, () => {
       const src = readFileSync(path, "utf8");
-      if (!MUTATION_SQL.test(src)) return; // no writes → nothing to gate
+      if (!MUTATION_SQL.test(src) && !kyselyWritesAny(src)) return; // no writes (SQL text or typed builder) → nothing to gate
       const usesMutate = SPINE_CALL.test(src);
       const allowed = key in MODULE_RAW_MUTATION_ALLOWLIST;
       expect(
@@ -251,7 +253,7 @@ const SERVICE_WRITE_HELPERS: Record<string, { why: string; functions: string[] }
   "services/noteBlockRefs.ts": { why: "syncNoteBlockRefs: the `^id` index follows the note body, inside the body write's transaction (bodySideEffects.applyBodyChange, newNoteDerived.finishNewNote)", functions: ["syncNoteBlockRefs"] },
   "services/orderKeys.ts": { why: "respaceSiblings: fresh keys for one sibling group, called by a write inside its own mutate() transaction (one stamp); a read never respaces", functions: ["respaceSiblings"] },
   "services/noteDuplicate.ts": { why: "recordCopiedTag: a copied relation with its TAG_APPLIED lineage, inside the duplicate's mutate()", functions: ["recordCopiedTag"] },
-  "services/outbox.ts": { why: "the transactional outbox: effects enqueued inside their event's transaction, then settled by the reconciler", functions: ["approveHeldEffect", "dismissDeadEffects", "enqueueEffect", "reapOutbox", "rejectHeldEffect", "requeueDeadEffect", "runDrain", "watchAbandoned"] },
+  "services/outbox.ts": { why: "the transactional outbox: effects enqueued inside their event's transaction, then settled by the reconciler", functions: ["approveHeldEffect", "dismissDeadEffects", "enqueueEffect", "reapOutbox", "rejectHeldEffect", "requeueDeadEffect", "runDrain", "watchAbandoned", "withdrawHeldEffect"] },
   "modules/website/publishing/snapshot.ts": { why: "publish_snapshots: the publish pipeline's system snapshot, written inside the publish operation", functions: ["buildAndEnqueueSnapshot"] },
   "modules/website/publishing/takenDown.ts": { why: "recordTakedowns: the snapshot's list of notes taken off the site, written inside the transaction of the change that took them off (requestSiteRebuild, called from the website module's node hooks)", functions: ["recordTakedowns"] },
   "services/purgedContent.ts": { why: "erasing a purged note's events, blobs, files, queued work and published copies, inside nodeTrash.ts purgeDeleted's NODES_PURGED mutate()", functions: ["deleteUnreferencedBlobs", "dropQueuedWorkAbout", "eraseEventsAbout", "forgetNodesInSnapshots", "forgetUnreferencedMedia"] },
@@ -294,6 +296,19 @@ const SERVICE_POOL_WRITE_ALLOWLIST: Record<string, number> = {
   "services/outbox.ts": 7,
 };
 
+/** The writes outside a spine call whose function is neither listed (SERVICE_WRITE_HELPERS) nor in the not-yet-reviewed baseline, per file. */
+const unlistedWrites = (writes: Array<{ rel: string; fn: string; inSpineCall: boolean; viaPool: boolean }>) => {
+  const outside = new Map<string, Set<string>>();
+  for (const w of writes) if (!w.inSpineCall) outside.set(w.rel, (outside.get(w.rel) ?? new Set()).add(w.fn));
+  const result: Record<string, { found: string[]; listed: string[] }> = {};
+  for (const [file, fns] of [...outside].sort()) {
+    const listed = new Set([...(SERVICE_WRITE_HELPERS[file]?.functions ?? []), ...Object.keys(WRITE_SITES_NOT_YET_REVIEWED).filter((k) => k.startsWith(`${file}#`)).map((k) => k.slice(file.length + 1))]);
+    const found = [...fns].filter((fn) => !listed.has(fn)).sort();
+    if (found.length) result[file] = { found, listed: [...listed].sort() };
+  }
+  return result;
+};
+
 describe("spine gate — services/modules that write SQL reach the spine (or their function is listed)", () => {
   const srcRoot = join(routesDir, "..");
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -303,12 +318,33 @@ describe("spine gate — services/modules that write SQL reach the spine (or the
   const writes = files.flatMap(({ rel, source }) => sqlWritesIn(rel, source).map((w) => ({ ...w, rel })));
 
   it("every write outside a spine call is in a listed function", () => {
-    const outside = new Map<string, Set<string>>();
-    for (const w of writes) if (!w.inSpineCall) outside.set(w.rel, (outside.get(w.rel) ?? new Set()).add(w.fn));
-    const found = Object.fromEntries([...outside].sort().map(([file, fns]) => [file, [...fns].sort()]));
-    const listed = Object.fromEntries(Object.entries(SERVICE_WRITE_HELPERS).sort()
-      .map(([file, { functions }]) => [file, [...functions].sort()]));
-    expect(found, "route the write through mutate()/withEventTransaction(), or list its function with why (and drop entries whose function is gone)").toEqual(listed);
+    expect(unlistedWrites(writes), "route the write through mutate()/withEventTransaction(), or list its function with why").toEqual({});
+    // A listed function that no longer writes outside a spine call is a stale line.
+    const outside = new Set(writes.filter((w) => !w.inSpineCall).map((w) => `${w.rel}#${w.fn}`));
+    const stale = Object.entries(SERVICE_WRITE_HELPERS).flatMap(([file, { functions }]) => functions.filter((fn) => !outside.has(`${file}#${fn}`)).map((fn) => `${file}#${fn}`));
+    expect(stale, "drop entries whose function is gone or now writes inside a spine call").toEqual([]);
+  });
+
+  it("a write through the typed builder is seen as much as one in SQL text: a bare one turns the check red, the file as it is does not", () => {
+    const staging = files.find((f) => f.rel === "modules/rss/staging.ts")!;
+    const asIs = sqlWritesIn(staging.rel, staging.source).map((w) => ({ ...w, rel: staging.rel }));
+    expect(unlistedWrites(asIs)).toEqual({});
+    const sneaky = `${staging.source}\nexport async function wipeStaging() { await db.deleteFrom("rss_staging").execute(); }\n`;
+    const found = sqlWritesIn(staging.rel, sneaky).map((w) => ({ ...w, rel: staging.rel }));
+    expect(unlistedWrites(found)["modules/rss/staging.ts"]?.found).toEqual(["wipeStaging"]);
+    // Inside a spine call it is fine.
+    const covered = `${staging.source}\nexport async function wipeOwn() { return mutatePersonal({ apply: async () => { await db.deleteFrom("rss_staging").execute(); } }); }\n`;
+    expect(unlistedWrites(sqlWritesIn(staging.rel, covered).map((w) => ({ ...w, rel: staging.rel })))).toEqual({});
+  });
+
+  it("the functions not reviewed yet (helpers/kyselySites.ts) still write that many times, and none is also listed here", () => {
+    const count: Record<string, number> = {};
+    for (const w of writes) if (!w.inSpineCall && !w.viaPool) count[`${w.rel}#${w.fn}`] = (count[`${w.rel}#${w.fn}`] ?? 0) + 1;
+    for (const [key, n] of Object.entries(WRITE_SITES_NOT_YET_REVIEWED)) {
+      const [file, fn] = key.split("#") as [string, string];
+      expect(SERVICE_WRITE_HELPERS[file]?.functions ?? [], `${key} is reviewed now: drop it from WRITE_SITES_NOT_YET_REVIEWED`).not.toContain(fn);
+      expect(count[key] ?? 0, `${key}: its typed writes outside a spine call changed (lower or drop the line in WRITE_SITES_NOT_YET_REVIEWED)`).toBe(n);
+    }
   });
 
   it("pool.query writes stay at the bookkeeping allowlist", () => {

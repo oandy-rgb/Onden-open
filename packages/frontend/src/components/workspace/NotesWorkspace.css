@@ -1,0 +1,5 @@
+/* The notes page is a pane: its box is the container that the editor and the breadcrumb ask their width of
+   (`@container pane (max-width: 900px)`), instead of the window. A window with one pane has the pane's width
+   = the window's, so it lays out as before; side by side, each side answers for its own width
+   (docs/architecture/proposals/panes-as-pages-2026-11-16.md §3.2). */
+.overview-workspace { container: pane / inline-size; }

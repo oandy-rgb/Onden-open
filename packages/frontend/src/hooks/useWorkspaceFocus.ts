@@ -276,9 +276,10 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
    *  is selected, and not nothing when a click on empty board space cleared the selection. Everything else is the
    *  selected note or tag itself. (docs/agents/decisions-ui.md, 筆記與標籤頁的視角分頁) */
   const boardShown = notesView === "canvas" || openBoardId !== null;
-  const pageId = boardShown && activeCanvas && selectedId !== activeCanvas.id && (selectedId === null || onActiveBoard(activeCanvas, selectedId))
+  const pageOf = (id: string | null) => boardShown && activeCanvas && id !== activeCanvas.id && (id === null || onActiveBoard(activeCanvas, id))
     ? activeCanvas.id
-    : selectedId;
+    : id;
+  const pageId = pageOf(selectedId);
   const pageNode = useNode(pageId) ?? null;
   const pageTag = pageId ? data.tags?.find((tag) => tag.id === pageId) ?? null : null;
   // The whiteboard was removed (module library): leave the board lens and
@@ -448,8 +449,10 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   const selectInWorkspace = useStableCallback((id: string | null) => {
     const nextId = id ?? (notesView === "editor" ? openBoardId : null);
     canvasCardSelection.current = nextId !== selectedId ? nextId : null;
-    // A card inside the open board is not a page of its own.
-    navigate(() => setSelectedId(nextId), { history: "replace" });
+    // A card inside the open board is not a page of its own: when the page stays, the address does not change and
+    // no location write follows, so a "replace" intent would be left for the next real page change to misuse.
+    if (pageOf(nextId) === pageId) setSelectedId(nextId);
+    else navigate(() => setSelectedId(nextId), { history: "replace" });
   });
 
   // Location updates do not read or create a board. A confirmed creation can
@@ -501,6 +504,8 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     selectedId, selectedNode, selectedTag,
     /** The page whose tabs are shown: see `pageId` above. */
     pageNode, pageTag,
+    /** The page's own id: what the address names (a picked card, or nothing picked, does not change it). */
+    pageId,
     openNote, followLink, pushNav, goBack, canGoBack: navStack.length > 0,
     goForward, canGoForward: forwardStack.length > 0, followBrowserStep,
     setLens, selectTab,

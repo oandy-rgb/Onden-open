@@ -44,7 +44,7 @@
 }
 .breadcrumb-item {
   min-width: 0;
-  max-width: min(16ch, 40vw);
+  max-width: min(16ch, 40cqw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -64,7 +64,7 @@
 }
 .breadcrumb-item {
   min-width: 0;
-  max-width: min(16ch, 40vw);
+  max-width: min(16ch, 40cqw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -74,7 +74,7 @@
 .breadcrumb-more { padding: 0 var(--ac-space-2); }
 .breadcrumb-current {
   min-width: 0;
-  max-width: min(24ch, 60vw);
+  max-width: min(24ch, 60cqw);
   font-size: var(--ac-fs-caption);
   line-height: var(--ac-lh-ui);
   color: color-mix(in srgb, var(--ac-ink) 70%, var(--ac-muted));
@@ -86,11 +86,13 @@
 /* A quiet word, not a button: it is there for the pointer that comes to the top
    row, and for the keyboard that tabs into it. A touch screen and a phone have no
    hover, so there it stays. */
-@media (hover: hover) and (width > 900px) {
-  .breadcrumb-move { opacity: 0; transition: opacity var(--onden-motion-fast) var(--onden-motion-ease); }
-  .breadcrumb-move[aria-expanded="true"],
-  .note-topbar:hover .breadcrumb-move,
-  .note-topbar:focus-within .breadcrumb-move { opacity: 1; }
+@media (hover: hover) {
+  @container pane (width > 900px) {
+    .breadcrumb-move { opacity: 0; transition: opacity var(--onden-motion-fast) var(--onden-motion-ease); }
+    .breadcrumb-move[aria-expanded="true"],
+    .note-topbar:hover .breadcrumb-move,
+    .note-topbar:focus-within .breadcrumb-move { opacity: 1; }
+  }
 }
 .breadcrumb-menu-title {
   min-width: 0;
@@ -100,7 +102,7 @@
   white-space: nowrap;
 }
 /* On a phone the line is narrow and shares the bar with the right-hand buttons: it may wrap. */
-@media (max-width: 900px) {
+@container pane (max-width: 900px) {
   .obsidian-breadcrumb, .breadcrumb-trail { flex-wrap: wrap; }
 }
 /* The picker floats at the word that opened it: a fixed, readable width, and the list takes the

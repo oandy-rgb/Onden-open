@@ -3,7 +3,8 @@
 // the live-save pointer, and the read gate for one item.
 
 import { personalDataOwnerId } from "../../spine/authority.js";
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { readableAmong } from "../../services/readPolicy.js";
 import { canReadSource } from "./sources.js";
@@ -40,12 +41,17 @@ export function seenSql(actorParam: string): string {
 export const LIVE_SAVED_SQL = `CASE WHEN EXISTS (SELECT 1 FROM content_nodes sn
     WHERE sn.id = rss_staging.saved_node_id AND ${liveNodeSql("sn")}) THEN rss_staging.saved_node_id END`;
 
-/** Staging columns plus the caller's `seen`; `actorParam` is the SQL
- *  placeholder holding the caller's actor id. */
-export function stagingCols(actorParam: string): string {
-  return `id, subscription_id, guid, title, url, published_at, body, fetched_at, seen_at, ${LIVE_SAVED_SQL} AS saved_node_id, tombstoned_at,
-          ${seenSql(actorParam)} AS seen`;
+/** Staging columns plus the caller's `seen`, for a query over `rss_staging`; `actorId` is the caller. */
+export function stagingCols(actorId: string) {
+  return [
+    "id", "subscription_id", "guid", "title", "url", "published_at", "body", "fetched_at", "seen_at",
+    sql<string | null>`${sql.raw(LIVE_SAVED_SQL)}`.as("saved_node_id"), "tombstoned_at",
+    numberedSql<boolean>(seenSql("$1"), [actorId]).as("seen"),
+  ] as const;
 }
+
+/** The driver hands timestamps back as Dates; StagingRow says string because the routes serialise them (JSON) before anyone reads them. */
+export const toStagingRow = (row: object): StagingRow => row as StagingRow;
 
 /** `saved_node_id` for a reader: the saved note only if they can read it. The pointer is one per article,
  *  shared by every reader of the source, so a note saved into someone's private space must not hand its id
@@ -65,11 +71,8 @@ export type GatedItem =
  *  outside the read set — no existence leak); 410 for a tombstoned row (aged
  *  out). */
 export async function gateItem(actor: ActorCtx, workspaceId: string, id: string): Promise<GatedItem> {
-  const r = await q<StagingRow>(
-    `SELECT ${stagingCols("$3")} FROM rss_staging WHERE id = $1 AND workspace_id = $2`,
-    [id, workspaceId, personalDataOwnerId(actor)],
-  );
-  const row = r.rows[0];
+  const found = await db.selectFrom("rss_staging").select(stagingCols(personalDataOwnerId(actor))).where("id", "=", id).where("workspace_id", "=", workspaceId).executeTakeFirst();
+  const row = found && toStagingRow(found);
   if (!row) return { ok: false, status: 404, error: "item not found" };
   if (!(await canReadSource(actor, workspaceId, row.subscription_id))) return { ok: false, status: 404, error: "item not found" };
   if (row.tombstoned_at) return { ok: false, status: 410, error: "article aged out of the stream" };

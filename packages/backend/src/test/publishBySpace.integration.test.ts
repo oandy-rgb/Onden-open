@@ -74,6 +74,38 @@ describe.skipIf(!isTestDb)("publishing by space (DB)", () => {
     expect(reasons).not.toHaveProperty(inClosed); // a space that does not publish is not the site's business
   });
 
+  it("folder pages and breadcrumbs are built only from published notes: a private child or parent leaves no title, id or link", async () => {
+    const folder = await note("Course folder", { markdown: "" });
+    const shown = await note("Published child", { parent: folder });
+    // A child and its parent share a space, so what keeps them off here is their own 「不發布」.
+    const hiddenChild = await note("Hidden child", { parent: folder, flag: "false" });
+    const privateParent = await note("Private parent", { flag: "false" });
+    const orphan = await note("Child of a private note", { parent: privateParent });
+    const p = await preview();
+    const nodes = p.site.payload.nodes as Array<{ id: string; parent_id: string | null }>;
+    const ids = new Set(nodes.map((n) => n.id));
+    expect([...ids].sort()).toEqual([folder, shown, orphan].sort());
+    // Every parent a page names (what folder lists and breadcrumbs are drawn from) is itself on the site.
+    for (const n of nodes) if (n.parent_id) expect(ids.has(n.parent_id), `${n.id}'s parent is published`).toBe(true);
+    expect(nodes.find((n) => n.id === shown)!.parent_id).toBe(folder);
+    expect(nodes.find((n) => n.id === orphan)!.parent_id).toBeNull();
+    const json = JSON.stringify(p.site.payload);
+    for (const leak of ["Hidden child", "Private parent", hiddenChild, privateParent]) expect(json).not.toContain(leak);
+  });
+
+  it("a page is dated by the last edit of its content, else its creation — not by a move, a tag or an import that touched the row", async () => {
+    const edited = await note("Edited");
+    const untouched = await note("Untouched");
+    await seedQ(`UPDATE content_nodes SET created_at = '2026-01-05T00:00:00Z', updated_at = '2026-11-07T00:00:00Z' WHERE id = ANY($1::uuid[])`, [[edited, untouched]]);
+    await seedQ(
+      `INSERT INTO domain_events (workspace_id, actor_type, actor_id, event_type, target_type, target_id, payload, created_at)
+       VALUES ($1, 'user', $2, 'NODE_UPDATED', 'node', $3, '{"body_hash":"h"}'::jsonb, '2026-03-02T09:00:00Z')`,
+      [WS, owner.id, edited]);
+    const dated = Object.fromEntries(((await preview()).site.payload.nodes as Array<{ id: string; updated_at: string }>).map((n) => [n.id, n.updated_at.slice(0, 10)]));
+    expect(dated[edited]).toBe("2026-03-02");
+    expect(dated[untouched]).toBe("2026-01-05");
+  });
+
   it("「發布」 brings a blank note or a saved article on; in a space that does not publish it does nothing", async () => {
     const blank = await note("Blank", { markdown: "", flag: "true" });
     const article = await note("Saved article", { source: "rss", flag: "true" });

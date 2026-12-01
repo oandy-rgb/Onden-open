@@ -256,7 +256,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
     [allNodes],
   );
   const spaceLabels = useMemo(() => new Map(mySpaces.map((sp) => [sp.id, spaceLabel(sp)])), [mySpaces]);
-  const createInSpace = useCallback((spaceId: string) => { void create("note", { spaceId }); }, [create]);
+  const createInSpace = useCallback((spaceId: string) => setSheet({ kind: "note", spaceId }), []);
   const flatRows = useMemo(
     () => flattenSidebarTree(rootNodes, childrenByParent, pointersByParent, expandedGroups, spaceGroups),
     [rootNodes, childrenByParent, pointersByParent, expandedGroups, spaceGroups],
@@ -705,7 +705,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
                   title={t("No notes yet")}
                   description={t("This space is yours — create your first note.")}
                   ctaLabel={t("New note")}
-                  onCta={() => void create("note")}
+                  onCta={() => setSheet({ kind: "note" })}
                   ctaDisabled={!online}
                 />
               );

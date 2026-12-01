@@ -25,6 +25,24 @@ for (const engine of ["chromium", "mobile-chrome"]) {
   const run = spawnSync(process.execPath, [quote, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
   summary.push([`quote ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
 }
+// A PDF scrolled page by page on a tablet-sized window (CPU slowed): no blank sheet at rest, the next page drawn before it arrives,
+// the canvas pixels inside their budget (pdfScrollPicture.mjs; Chromium and its phone window — emulation, not a device).
+const pdfScroll = join(dirname(smoke), "pdfScrollPicture.mjs");
+for (const engine of ["chromium", "mobile-chrome"]) {
+  const run = spawnSync(process.execPath, [pdfScroll, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
+  summary.push([`pdf scroll ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
+}
+// The browser takes the pixels of every canvas (a switch to another app and back; Chromium: Browser.crashGpuProcess): PDF pages and a
+// handwriting note's strokes are drawn again with no scroll and no zoom (pdfContextLost.mjs, inkContextLost.mjs).
+const lostArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
+for (const engine of ["chromium", "mobile-chrome"]) {
+  const run = spawnSync(process.execPath, [join(dirname(smoke), "pdfContextLost.mjs"), engine, ...lostArgs], { stdio: "inherit" });
+  summary.push([`pdf context lost ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
+}
+{
+  const run = spawnSync(process.execPath, [join(dirname(smoke), "inkContextLost.mjs"), ...lostArgs], { stdio: "inherit" });
+  summary.push(["ink context lost chromium", run.status === 0 ? "passed" : "FAILED"]);
+}
 // A note whose pages are listed in note_pages (blank pages and the pages of a PDF): shown in order, drawn on, kept across a reload; the notes made before look as they did.
 const pages = join(dirname(smoke), "notePages.mjs");
 for (const engine of ["chromium", "mobile-chrome"]) {
@@ -76,7 +94,7 @@ for (const script of chromiumRan ? ["handwritingTab.mjs"] : []) {
 // pass/fail; touchHold.mjs and the slide scripts have their own npm scripts. The last row (bigInk … phoneViewTabs) was
 // listed by no runner until 2026-11-22; each passed against dist-browser that day.
 const FEATURES = [
-  ["boardMotion.mjs"], ["boardPhoneFull.mjs"], ["caretClearOfBar.mjs"], ["deleteLineTask.mjs"], ["caretClearOfBar.mjs", "tablet"], ["caretKeyboardMatrix.mjs"], ["caretClearOfBar.mjs", "ios"], ["typeAtTheEnd.mjs"], ["tapBelowLastLine.mjs"], ["shortTypingLayout.mjs", "tablet"], ["shortTypingLayout.mjs", "mobile-chrome"], ["endRoomNoJump.mjs"], ["expandedPaneFillsWindow.mjs"], ["expandedPaneFillsWindow.mjs", "mobile-chrome"],
+  ["boardMotion.mjs"], ["boardCardUrl.mjs"], ["boardPhoneFull.mjs"], ["caretClearOfBar.mjs"], ["deleteLineTask.mjs"], ["caretClearOfBar.mjs", "tablet"], ["caretKeyboardMatrix.mjs"], ["caretClearOfBar.mjs", "ios"], ["typeAtTheEnd.mjs"], ["tapBelowLastLine.mjs"], ["tapBelowLastBlock.mjs"], ["shortTypingLayout.mjs", "tablet"], ["shortTypingLayout.mjs", "mobile-chrome"], ["endRoomNoJump.mjs"], ["expandedPaneFillsWindow.mjs"], ["expandedPaneFillsWindow.mjs", "mobile-chrome"],
   ["handwritingFillsHeight.mjs"], ["keyboardScrollNoJitter.mjs"],
   ["listBackNoJump.mjs", "mobile-chrome"], ["partLinks.mjs"], ["pdfNoteText.mjs"], ["phoneBackList.mjs"], ["scrollJitter.mjs"],
   ["sidebarSpringOpen.mjs"], ["textStylePopover.mjs"], ["touchFocusCaret.mjs"], ["touchSelection.mjs"],

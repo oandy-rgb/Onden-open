@@ -25,6 +25,13 @@ cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 d=$FAKE_GH
 case "$*" in
+  # Open PRs: PR 7 alone unless a case wrote the list (number and head per line). One page; the second is empty.
+  *"pulls?state=open&per_page=100&page=1 "*) if [ -f "$d/open" ]; then cat "$d/open"; else echo "7 $(cat "$d/head")"; fi ;;
+  *"pulls?state=open"*) ;;
+  # PR 5 is the lower one of a stack, in the cases that write head5.
+  "pr view 5 "*"isDraft"*) echo false ;;
+  "pr view 5 "*"headRefOid,state"*) cat "$d/head5" ;;
+  *"issues/5/comments"*) cat "$d/comment" ;;
   *"actions/workflows/ci.yml/runs"*"select(.head_commit.message"*) cat "$d/ptree" ;;
   *"actions/workflows/ci.yml/runs"*) echo "1 abc $(cat "$d/ptree")" ;;
   *"actions/runs/1/jobs"*) cat "$d/jobs" ;;
@@ -53,7 +60,8 @@ reset() {
 failures=0
 expect() { # expect <pass|refuse> <what> <words the refusal must say>
   local want=$1 what=$2 words=${3:-} out code
-  out=$(bash scripts/ci/mergeGate.sh "$tested" 7 2>&1); code=$?
+  # shellcheck disable=SC2086 # PRS is a list of PR numbers
+  out=$(bash scripts/ci/mergeGate.sh "$tested" ${PRS:-7} 2>&1); code=$?
   if [ "$want" = pass ] && [ $code -eq 0 ]; then echo "ok   $what"; return; fi
   if [ "$want" = refuse ] && [ $code -eq 1 ] && printf '%s' "$out" | grep -q "$words"; then echo "ok   $what"; return; fi
   echo "FAIL $what (exit $code)"; printf '%s\n' "$out" | sed 's/^/     /'; failures=$((failures + 1))
@@ -89,6 +97,35 @@ reset; printf 'one\n2\n3\n4\n5\nsix\n' > shared.txt && git add shared.txt && git
   saved=$tested; tested=$t2
   expect refuse "main and the PR both changed one file without a conflict: the merged file was never tested" "不一樣"
   tested=$saved; git reset -q --hard HEAD~2 && git push -q -f origin main && git push -q -f origin "$head:refs/pull/7/head"
+# Check 2b: a PR branch carrying commits that are not its own. Pushed from a train branch, the PR held the whole train; check 3
+# could not see it (the tested tree has the same commits). Both refusals come before anything is merged.
+reset; git checkout -q -B foreign pr && echo t > t.txt && git add t.txt && git commit -qm "train: #5 #7" \
+  && git push -q -f origin "HEAD:refs/pull/7/head" && git rev-parse HEAD > "$FAKE_GH/head" \
+  && git checkout -q -B train4 main && git merge -q --no-ff --no-edit foreign && t4=$(git rev-parse HEAD) && git checkout -q main
+  saved=$tested; tested=$t4
+  expect refuse "the PR carries a commit of a merge train" "夾帶了 merge train"
+  tested=$saved; git push -q -f origin "$head:refs/pull/7/head"
+# A long branch with the train commit near the top: `grep -m1` stopping early must not let `git log` die of SIGPIPE under
+# pipefail and so pass the train. 600 commits make the log far larger than a pipe buffer.
+reset; git checkout -q -B foreign2 pr && c=$(git rev-parse HEAD) && tree=$(git rev-parse "HEAD^{tree}") \
+  && for k in $(seq 600); do c=$(git commit-tree "$tree" -p "$c" -m "an ordinary commit number $k with a long enough subject line"); done \
+  && git reset -q --hard "$c" && echo t > t.txt && git add t.txt && git commit -qm "train: #5 #7" && echo u > u.txt && git add u.txt \
+  && git commit -qm "one more commit on top" && git push -q -f origin "HEAD:refs/pull/7/head" && git rev-parse HEAD > "$FAKE_GH/head" \
+  && git checkout -q -B train6 main && git merge -q --no-ff --no-edit foreign2 && t6=$(git rev-parse HEAD) && git checkout -q main
+  saved=$tested; tested=$t6
+  expect refuse "a long PR branch with a merge train commit near the top" "夾帶了 merge train"
+  tested=$saved; git push -q -f origin "$head:refs/pull/7/head"
+# PR 7 is built on PR 5 (both open). Alone, or with #5 after it, #7 carries #5's commit; with #5 first in the list it is a stack.
+reset; git checkout -q -B p5 main && echo five > five.txt && git add five.txt && git commit -qm "pr 5" && git push -q -f origin "HEAD:refs/pull/5/head" \
+  && git rev-parse HEAD > "$FAKE_GH/head5" && git checkout -q -B p7 p5 && echo seven > seven.txt && git add seven.txt && git commit -qm "pr 7" \
+  && git push -q -f origin "HEAD:refs/pull/7/head" && git rev-parse HEAD > "$FAKE_GH/head" \
+  && printf '5 %s\n7 %s\n' "$(cat "$FAKE_GH/head5")" "$(cat "$FAKE_GH/head")" > "$FAKE_GH/open" \
+  && git checkout -q -B train5 main && git merge -q --no-ff --no-edit p7 && t5=$(git rev-parse HEAD) && git checkout -q main
+  saved=$tested; tested=$t5
+  PRS=7 expect refuse "the PR carries the commit of another open PR that is not in the list" "夾帶了 #5"
+  PRS="7 5" expect refuse "a stacked PR listed before the PR it is built on" "夾帶了 #5"
+  PRS="5 7" expect pass "stacked PRs, both in the list, the lower one first"
+  tested=$saved; rm -f "$FAKE_GH/open" "$FAKE_GH/head5"; git push -q -f origin "$head:refs/pull/7/head" && git push -q origin ":refs/pull/5/head"
 # --merge: the PR goes in, then the train's regenerated catalog reaches main as one more PR (check 5). Each PR carries its own
 # catalog, so without check 5 main keeps the PR's copy (2026-11-23: main's guard lane red on a stale catalog).
 reset; mkdir -p docs/agents && echo v0 > docs/agents/entrypoints-catalog.md && git add -A && git commit -qm catalog && git push -q origin main \

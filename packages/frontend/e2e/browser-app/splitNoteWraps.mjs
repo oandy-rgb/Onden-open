@@ -43,7 +43,7 @@ export async function measureSide(page, sideSelector, textSelector) {
 const SIDES = [["左", ".split-left", ".split-left .obsidian-main.note-document"], ["右", ".split-pane", ".split-pane .split-pane-text"]];
 /** mulberry32: the same sequence every run, so a failure can be replayed. */
 const seeded = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const MEASURES = { 窄: "30em", 標準: "41.18em", 寬: "52em", 全寬: "100vw" };
+const MEASURES = { 窄: "30em", 標準: "41.18em", 寬: "52em", 全寬: "100cqw" };
 const TEXT_SCALES = [0.8, 1, 1.15, 1.5];
 
 const run = async (browser, site, vp, right = `note:${B}:content`) => {

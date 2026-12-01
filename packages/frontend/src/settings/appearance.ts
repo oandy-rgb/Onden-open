@@ -226,7 +226,7 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
   {
     // One measure for the note column, its title, the relations under it and
     // the welcome banner (OverviewEditor.css reads --onden-note-measure).
-    // "full" fills the column; the gutter then grows to 48px so text keeps air.
+    // "full" fills the column (100cqw: the width of the pane the note is in, not of the window); the gutter then grows to 48px so text keeps air.
     id: "note.measure",
     tab: "notes",
     label: "Width",
@@ -242,7 +242,7 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     ],
     apply: (v) => {
       const em = NOTE_MEASURE_EM[v as keyof typeof NOTE_MEASURE_EM];
-      setRootStyle("--onden-note-measure", em ? `${em}em` : "100vw");
+      setRootStyle("--onden-note-measure", em ? `${em}em` : "100cqw");
       setRootStyle("--onden-note-gutter", em ? "32px" : "48px");
     },
   },

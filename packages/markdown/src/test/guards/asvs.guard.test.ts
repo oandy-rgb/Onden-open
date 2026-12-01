@@ -228,7 +228,7 @@ describe("the ASVS guard fails where it should (negative controls)", () => {
       const refused = runRatchet({ cwd: dir, mainRef: "main" });
       expect(refused.ok).toBe(false);
       expect(refused.errors.join("\n")).toContain("V2.1.1：新增項目");
-      git(dir, "commit", "-q", "-am", "mark a gap\n\nratchet-override: the owner agreed this is a gap");
+      git(dir, "commit", "-q", "-am", "mark a gap\n\nratchet-override: the owner agreed this is a gap https://github.com/oandy-rgb/Onden/issues/1#issuecomment-2");
       expect(runRatchet({ cwd: dir, mainRef: "main" }).ok).toBe(true);
       put(dir, "{ broken");
       const unreadable = runRatchet({ cwd: dir, mainRef: "main" });

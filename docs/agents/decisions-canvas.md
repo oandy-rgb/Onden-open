@@ -1,7 +1,7 @@
 # 邊界決定：白板與手寫
 
 > 狀態：現行
-> 涵蓋：packages/frontend/src/lib/data/canvasWriter.ts, packages/frontend/src/lib/sectionCarry.ts, packages/frontend/src/lib/canvasAlignment.ts, packages/frontend/src/lib/canvasExport.ts, packages/frontend/src/lib/jsonCanvas.ts, packages/frontend/src/lib/boardTree.ts, packages/frontend/src/lib/boardTreeSettings.ts, packages/frontend/src/lib/boardTouchGestures.ts, packages/frontend/src/lib/whiteboardTab.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/lib/penShortcutBridge.ts, packages/frontend/src/lib/inkInputPrefs.ts, packages/frontend/src/lib/inkPrefs.ts, packages/frontend/src/lib/inkRegionQuote.ts, packages/frontend/src/hooks/useCanvasUndo.ts, packages/frontend/src/hooks/useBoardHistory.ts, packages/frontend/src/hooks/useBoardCamera.ts, packages/frontend/src/lib/boardFit.ts, packages/frontend/src/components/BoardCornerControls.tsx, packages/frontend/src/components/BoardSelectionBar.tsx, packages/frontend/src/hooks/useBoardTree.ts, packages/frontend/src/hooks/useCardDraft.ts, packages/frontend/src/hooks/useEyedropper.ts, packages/frontend/src/hooks/useBoardFullscreen.ts, packages/frontend/src/lib/ink/**, packages/frontend/src/lib/pageText/**, packages/frontend/src/lib/pageImages/**, packages/frontend/src/lib/pageLayer/**, packages/frontend/src/lib/pdf/pageUnits.ts, packages/frontend/src/pagebook/**, packages/frontend/src/components/page/**, packages/frontend/src/components/InkNodeView.tsx, packages/frontend/src/components/PdfNodeView.tsx, packages/frontend/src/components/CanvasInkLayer.tsx, packages/frontend/src/components/BoardPhoneNav.tsx, packages/frontend/src/modules/handwriting/**, packages/markdown/src/inkPages.ts, packages/markdown/src/inkFormat.ts, packages/markdown/src/inkRegion.ts, packages/markdown/src/inkShapes.ts, packages/markdown/src/pageImages.ts, packages/backend/src/services/inkChunks.ts, packages/backend/src/modules/handwriting/index.ts
+> 涵蓋：packages/frontend/src/lib/data/canvasWriter.ts, packages/frontend/src/lib/sectionCarry.ts, packages/frontend/src/lib/canvasAlignment.ts, packages/frontend/src/lib/canvasExport.ts, packages/frontend/src/lib/jsonCanvas.ts, packages/frontend/src/lib/boardTree.ts, packages/frontend/src/lib/boardTreeSettings.ts, packages/frontend/src/lib/boardTouchGestures.ts, packages/frontend/src/lib/whiteboardTab.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/lib/penShortcutBridge.ts, packages/frontend/src/lib/inkInputPrefs.ts, packages/frontend/src/lib/inkPrefs.ts, packages/frontend/src/lib/inkRegionQuote.ts, packages/frontend/src/hooks/useCanvasUndo.ts, packages/frontend/src/hooks/useBoardHistory.ts, packages/frontend/src/hooks/useBoardCamera.ts, packages/frontend/src/lib/boardFit.ts, packages/frontend/src/components/BoardCornerControls.tsx, packages/frontend/src/components/BoardSelectionBar.tsx, packages/frontend/src/hooks/useBoardTree.ts, packages/frontend/src/hooks/useCardDraft.ts, packages/frontend/src/hooks/useEyedropper.ts, packages/frontend/src/hooks/useBoardFullscreen.ts, packages/frontend/src/lib/ink/**, packages/frontend/src/lib/pageText/**, packages/frontend/src/lib/pageImages/**, packages/frontend/src/lib/pageLayer/**, packages/frontend/src/lib/pdf/pageUnits.ts, packages/frontend/src/pagebook/**, packages/frontend/src/components/page/**, packages/frontend/src/components/InkNodeView.tsx, packages/frontend/src/components/PdfNodeView.tsx, packages/frontend/src/components/CanvasInkLayer.tsx, packages/frontend/src/components/BoardPhoneNav.tsx, packages/frontend/src/modules/handwriting/**, packages/markdown/src/inkPages.ts, packages/markdown/src/inkFormat.ts, packages/markdown/src/inkRegion.ts, packages/markdown/src/inkShapes.ts, packages/markdown/src/pageImages.ts, packages/backend/src/services/inkChunks.ts, packages/backend/src/modules/handwriting/index.ts, packages/frontend/src/lib/ink/pageDrawPlan.ts, packages/frontend/src/lib/ink/pageDrawPlanStore.ts, packages/frontend/src/components/pdf/drawQueue.ts, packages/frontend/src/components/pdf/PdfPageBackground.tsx, packages/frontend/src/lib/ink/committed.ts
 
 何時讀：改白板（保存、布局、匯出入、卡片編輯、手機手勢、自動樹）或手寫與 PDF（筆與輸入、頁面本子、頁面文字框與圖片、形狀與顏色、引用區域、手寫分頁、存檔）之前。
 這份只留今天成立的規則，每條都對過程式。分批的比較過程、當時的實測步驟與限制、已被取代的做法，原文在
@@ -151,7 +151,9 @@
 - 單位是一塊矩形區域，不是一組筆畫：筆畫留在原頁，之後補寫的也會出現。語法 `![[筆記|ink=頁@x,y,w,h]]`，解析與序列化在 `@onden/markdown` 的 `inkRegion.ts`
   （前端、後端發布、網站共用）；頁用 page key，座標是頁內單位的整數，最小邊 `INK_REGION_MIN`（24）。標題不能當名字時改用 `onden://node/<id>`（`titleNamesNote`，與解析同一個規則）。
 - 畫區域與畫整張圖共用 `@onden/markdown` `inkSvg.ts` 的 `drawDocument(ink, within?)`；app 內只用讀得到的筆記解析，讀不到＝「找不到」，不露筆畫。
-- 發布時 `drawingEmbeds.ts` 只在已發布筆記嵌入已發布筆記時凍結成圖（`drawing_regions`）；未發布的由 `redaction.ts` 變 label 或「(private)」，區域參數不當成 label。
+- 發布時（業主 2026-11-20，參考 Quartz）：已發布筆記嵌入的手寫（整張或一塊區域）**跟著嵌入它的筆記**凍結成圖，即使手寫所在的空間不發布；
+  只出去嵌入的那一張圖（區域外的筆畫、其他頁、標題、名字都不出去），手寫本身沒有頁面也沒有連結。手寫自己標「不發布」、被刪、在別人的個人空間、發布者讀不到，就不帶圖，
+  由 `redaction.ts` 變 label 或網站語言的佔位字（中文網站「（未公開）」），區域參數不當成 label。規則與下架見 [網站的呈現模型](../architecture/site-render-model.md)〈嵌入的圖跟著筆記走〉（`drawingEmbeds.ts`）。
   純文字讀法（摘要、搜尋片段、反向連結前後文、閱讀時間、AI 面板）一律不顯示區域參數（`splitWikilink`、`blankInkRegionSyntax`）。
 - 本機存檔與別台同步來的變化（`announceDrawingChangesOf`）都讓區域嵌入重畫；同一來源被引用多次共用一次讀取（`drawingChangeSerial`）。手寫頁工具列的「引用」是 `QUOTE_TOOL`。
 
@@ -167,3 +169,20 @@
   清單由伺服器以 `mergeNotePages` 合併（`MERGED_KEYS`）；比這版新的清單不能寫（409 `pages_version`）。沒有 `note_pages` 的筆記與以前完全相同；
   **目前沒有建立這種筆記的入口，也沒有 migration**（那是提案的第 2 步以後）。
   同步、歷史（`inkEventSql(…, "note")`）、備份、複製筆記都跟著屬性走；匯出只在筆記還有手寫分頁時把 `note_ink` 接在內容後面成為 SVG。
+
+## PDF 捲動時的圖片，與被瀏覽器收走像素的 canvas
+
+- **頁面分四層**（`lib/ink/pageDrawPlan.ts` 的 `planDraw`）：`onScreen`／`near`（畫面與前後半個螢幕）畫清楚的圖；`ahead`（捲動方向前面最多 3 頁）畫便宜的圖，每個 CSS px 半個 canvas 像素
+  （`PREVIEW_PIXEL_RATIO`；＝1 時多出來的繪製讓穩定捲動的卡頓比以前多）；`far` 沒有圖、像素立刻釋放。頁進入 `near` 時便宜圖由清楚圖取代，走縮放重畫那條既有路徑（舊圖保留到新圖畫完）。
+  文字層、連結與手寫面仍只跟 `near`。計畫在 React 之外算（`DrawPlanStore`），每頁只訂閱自己的層級。
+- **方向只由使用者自己的捲動決定**（`ScrollDirection`）：縮放保持錨點、跳到某頁、跟連結跳是書自己動的（`noteOwnMove`），不改方向；反向要退回視窗高度四分之一才算轉向；起始往下。
+- **記憶體預算**（`PICTURE_BUDGET_PIXELS`＝3,400 萬像素）：畫面與附近的清楚圖＋一張清楚圖的空間（重畫時新舊並存）＋便宜圖；超過就少畫幾頁，畫面與附近本身已超過就不畫便宜圖。
+  墨水畫布不在預算內。這個數字沒有在真機驗證；repo 裡沒有別的依據。
+- **一次畫一張**（`components/pdf/drawQueue.ts` 的 `createDrawQueue`）：優先序 `drawRank`——沒有圖的先於已有圖的（便宜換清楚、縮放重畫），其中畫面上的先於附近的先於往前的；
+  較優先的頁來了，正在畫的較低級工作被取消、回到佇列。因此畫面上那頁正在換成清楚圖時，不會被每一張新進入往前範圍的頁取消重來。
+  同一次提交多頁離開範圍不逐張啟動又取消；畫超過 30 秒的取消並再要求一次（第二次放棄）；在背景的時間不算。
+- **canvas 的內容由 canvas 自己回答**：瀏覽器會收走 canvas 的像素（app 在背景、圖形程序重啟；Chromium 可用 CDP `Browser.crashGpuProcess` 重現）——canvas 留著、寬高不變、內容空白。
+  PDF 頁在 `contextlost`／`contextrestored`（包含畫到一半時）與回到前景 `isContextLost()` 時，把它當成沒有圖，經同一條佇列重畫；`page` 連同它所屬的文件存，文件換掉舊的不再用。
+  手寫（也是白板）的 `Canvas2dCommittedRenderer` 同樣丟掉圖塊並重畫。進行中那一筆的 wet canvas 每次移動整筆重畫，自己會好。
+- **量測與驗證**：`e2e/probes/measurePdfScroll.mjs` 只量不判（`--wide --s9` 是業主平板的幾何），判斷的是 `pdfScrollPicture.mjs`、`pdfContextLost.mjs`、`inkContextLost.mjs`。都是模擬，真機（Android 手機、平板）要由業主確認。
+

@@ -12,6 +12,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { loadPdfCore, type PdfJsCore } from "../../lib/pdf";
+import { isPageHidden } from "../../lib/documentAccess";
+import { createDrawQueue, type DrawQueue } from "./drawQueue";
 
 export type PdfDocument = Awaited<ReturnType<PdfJsCore["getDocument"]>["promise"]>;
 export type PdfPage = Awaited<ReturnType<PdfDocument["getPage"]>>;
@@ -19,6 +21,8 @@ export type PdfPage = Awaited<ReturnType<PdfDocument["getPage"]>>;
 export interface LoadedPdf {
   core: PdfJsCore;
   doc: PdfDocument;
+  /** The pictures of this document's pages are drawn one at a time, the most wanted first. */
+  draws: DrawQueue;
 }
 
 /** Opens `url`; null until it is open. The document is destroyed when the url changes or the view goes. */
@@ -35,7 +39,7 @@ export function usePdfDocument(url: string): { pdf: LoadedPdf | null; error: Err
         const opened = core.getDocument({ url });
         task = opened;
         const doc = await opened.promise;
-        if (!disposed) setState({ url, pdf: { core, doc }, error: null });
+        if (!disposed) setState({ url, pdf: { core, doc, draws: createDrawQueue(() => console.warn("[pdf] a page took too long to draw and was cancelled"), isPageHidden) }, error: null });
       } catch (err) {
         if (!disposed) setState({ url, pdf: null, error: err instanceof Error ? err : new Error(String(err)) });
       }

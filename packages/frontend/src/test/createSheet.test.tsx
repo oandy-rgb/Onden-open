@@ -564,7 +564,7 @@ describe("a space with no notes yet (new user's first note)", () => {
   beforeEach(() => { resetSpacesForTest(); });
   afterEach(() => { vi.restoreAllMocks(); resetSpacesForTest(); });
 
-  it("shows in the sidebar with 「還沒有筆記」 and a ＋ that makes the first note at its top level", async () => {
+  it("shows in the sidebar with 「還沒有筆記」 and a ＋ that opens the create sheet placed at its top level", async () => {
     await loadSpaces([PERSONAL, BIG3]);
     withNotes();
     const props = sidebarGroups();
@@ -573,7 +573,49 @@ describe("a space with no notes yet (new user's first note)", () => {
     const row = heading.parentElement!.querySelector<HTMLElement>("[data-sb-space-none]")!;
     expect(within(row).getByText("No notes yet")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: "New note in 大三" }));
-    expect(props.create).toHaveBeenCalledWith("note", { spaceId: "sp-big3" });
+    // The same ＋ sheet, already placed in this space — nothing is created until a kind is chosen.
+    const sheet = await findSheet();
+    expect(props.create).not.toHaveBeenCalled();
+    expect(within(sheet).getAllByRole("radio").length).toBeGreaterThan(1);
+    expect(placeButton(sheet).textContent).toContain("大三");
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Canvas" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(props.create).toHaveBeenCalledWith("canvas", { parentId: null, spaceId: "sp-big3" }));
+  });
+
+  it("opening it from an empty space does not change the remembered 新筆記放在", async () => {
+    await loadSpaces([PERSONAL, BIG3]);
+    withNotes();
+    render(<OverviewSidebar {...sidebarGroups()} />);
+    const heading = await screen.findByRole("heading", { name: /大三/ });
+    fireEvent.click(within(heading.parentElement!.querySelector<HTMLElement>("[data-sb-space-none]")!).getByRole("button", { name: "New note in 大三" }));
+    await findSheet();
+    expect(getPref(PREFS.quickCaptureTarget)).not.toBe("space:sp-big3");
+  });
+
+  it("offline, the kinds that need the server stay disabled in that sheet", async () => {
+    await loadSpaces([PERSONAL, BIG3]);
+    resetAppState({
+      data: { ...noWorkspaceData, nodes: [note("n2", "Sketch", { space_id: "sp-me" })], tags: [], actor_is_owner: true },
+      online: false,
+    });
+    render(<OverviewSidebar {...sidebarGroups()} />);
+    const heading = await screen.findByRole("heading", { name: /大三/ });
+    fireEvent.click(within(heading.parentElement!.querySelector<HTMLElement>("[data-sb-space-none]")!).getByRole("button", { name: "New note in 大三" }));
+    const sheet = await findSheet();
+    expect(within(sheet).getByRole("radio", { name: "Note" })).toBeEnabled();
+    expect(within(sheet).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+  });
+
+  it("the empty workspace's 「New note」 button opens the same sheet instead of creating a note", async () => {
+    await loadSpaces([PERSONAL]);
+    resetAppState({ data: { ...noWorkspaceData, nodes: [], tags: [], actor_is_owner: true }, online: true });
+    const props = sidebarGroups();
+    render(<OverviewSidebar {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New note" }));
+    const sheet = await findSheet();
+    expect(props.create).not.toHaveBeenCalled();
+    expect(within(sheet).getAllByRole("radio").length).toBeGreaterThan(1);
   });
 
   it("does not say 「還沒有筆記」 of a space whose only note is one the tree leaves out", async () => {

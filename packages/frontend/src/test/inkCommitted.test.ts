@@ -100,6 +100,37 @@ describe("ICommittedRenderer contract", () => {
   });
 });
 
+describe("pixels the browser took away", () => {
+  it("paints the strokes again when the canvas comes back blank (contextrestored), tiles dropped", () => {
+    const { strokes, erased } = fixtureStrokes();
+    const sink: CtxSink = { polys: [], transforms: [], rules: [] };
+    const canvas = canvasWithRecordingCtx(sink);
+    const ctx = canvas.getContext("2d")!;
+    const renderer = new Canvas2dCommittedRenderer(canvas, { tiled: true, tileFactory: () => ({ canvas, ctx }) });
+    renderer.resize(300, 120, 1);
+    renderer.commitStrokes(strokes, erased, VIEW);
+    const drawn = sink.polys.length;
+    expect(drawn).toBeGreaterThan(0);
+
+    // The tiles still hold what they painted (pixels the browser may also have taken): a repaint must paint, not copy them.
+    canvas.dispatchEvent(new Event("contextlost"));
+    canvas.dispatchEvent(new Event("contextrestored"));
+    expect(sink.polys.length).toBeGreaterThan(drawn);
+  });
+
+  it("stops listening once destroyed", () => {
+    const { strokes, erased } = fixtureStrokes();
+    const sink: CtxSink = { polys: [], transforms: [], rules: [] };
+    const canvas = canvasWithRecordingCtx(sink);
+    const renderer = new Canvas2dCommittedRenderer(canvas);
+    renderer.commitStrokes(strokes, erased, VIEW);
+    renderer.destroy();
+    const drawn = sink.polys.length;
+    canvas.dispatchEvent(new Event("contextrestored"));
+    expect(sink.polys.length).toBe(drawn);
+  });
+});
+
 // ── The whiteboard's renderer ────────────────────────────────────────────────
 
 /** Strokes whose outline crosses itself: a sharp V, a circle closing on itself, a quick Z. */

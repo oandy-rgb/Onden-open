@@ -48,6 +48,18 @@ describe("editorFormat", () => {
     expect(text()).toBe("> one\n> two\nthree");
   });
 
+  it("the checklist button completes a bare box instead of adding a second one, on every selected line", () => {
+    editor("[ ] a\n[x] b\n- [ ] c\nplain\n  [ ] d", 0, 30);
+    toggleLinePrefix(view!, "- [ ] ");
+    expect(text()).toBe("- [ ] a\n- [x] b\n- [ ] c\n- [ ] plain\n  - [ ] d");
+  });
+
+  it("the checklist button on a plain line still adds the whole box (negative control)", () => {
+    editor("plain", 0);
+    toggleLinePrefix(view!, "- [ ] ");
+    expect(text()).toBe("- [ ] plain");
+  });
+
   it("a caret on an empty line ends up after the mark a button puts in, so typing goes into the item", () => {
     // Found on the phone: Bullet on an empty line, then typing, gave "機- " instead of "- 機".
     for (const press of [

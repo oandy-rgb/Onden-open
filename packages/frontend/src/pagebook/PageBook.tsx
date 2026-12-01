@@ -36,13 +36,13 @@
 // glide of lib/ink/glide.ts). Pages are fixed sheets: a drawing never makes one longer.
 
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import { inkPageOrder, type InkPageRecord, type InkPages } from "@onden/markdown/ink";
 import {
-  PAGE_ZOOM_MAX, PAGE_ZOOM_MIN, deviceHasTouch, installTouchSplit, observeSize, startGlide, useNearScreen,
-  type InkActiveTool, type InkGestureHost, type InkShapeFill, type InkShapeKind, type PageSurfaceSession, type PinchHost,
+  DrawPlanStore, PAGE_ZOOM_MAX, PAGE_ZOOM_MIN, deviceHasTouch, installTouchSplit, observeSize, startGlide, useNearScreen,
+  type DrawPage, type DrawTier, type InkActiveTool, type InkGestureHost, type InkShapeFill, type InkShapeKind, type PageSurfaceSession, type PinchHost,
 } from "../lib/ink";
 import { Pressable } from "../components/ui";
 import { PageInkSurface } from "./PageInkSurface";
@@ -95,6 +95,10 @@ export interface PageContext {
   /** On the screen or within about half a screen of it (an observer reported it; always true
    *  where there is no IntersectionObserver). */
   near: boolean;
+  /** Where the page is in the draw plan (lib/ink/pageDrawPlan.ts): on the screen, near it, ahead of it in the
+   *  direction the reader is going (a cheap picture is worth having before it arrives), or far. A slot that
+   *  is costly to draw follows this; a cheap one (text, links, ink) follows `near`. */
+  tier: DrawTier;
 }
 
 export interface PageBookProps {
@@ -136,12 +140,15 @@ const boxOf = (record: InkPageRecord, fit: number, zoom: number) => {
 
 /** One sheet: its element, and whether it is near the screen (one observer per page, shared by the
  *  slots). The ink surface keeps its own observer on the same rule. */
-function Sheet({ pageKey, box, children }: { pageKey: string; box: { width: number; height: number }; children: (near: boolean) => ReactNode }) {
+function Sheet({ pageKey, box, plan, children }: {
+  pageKey: string; box: { width: number; height: number }; plan: DrawPlanStore; children: (near: boolean, tier: DrawTier) => ReactNode;
+}) {
   const ref = useRef<HTMLDivElement | null>(null);
   const near = useNearScreen(ref, `.${SCROLLER_CLASS}`);
+  const tier = useSyncExternalStore(plan.subscribe, () => plan.tierOf(pageKey));
   return (
     <div ref={ref} className="pagebook-page" data-page-key={pageKey} style={{ "--pagebook-w": `${box.width}px`, "--pagebook-h": `${box.height}px` } as CSSProperties}>
-      {children(near)}
+      {children(near, tier)}
     </div>
   );
 }
@@ -160,6 +167,8 @@ export function PageBook({
   const [hosts, setHosts] = useState<Readonly<Record<string, HTMLElement | null>>>({});
   const hostSetters = useRef(new Map<string, (el: HTMLElement | null) => void>());
   const pendingScroll = useRef<string | null>(null);
+  /** Which pages are worth a picture before they arrive: worked out outside React, a sheet hears only of its own tier. */
+  const plan = useMemo(() => new DrawPlanStore(), []);
   const stopGlide = useRef<() => void>(() => {});
   const toolRef = useRef(tool);
   toolRef.current = tool;
@@ -192,6 +201,11 @@ export function PageBook({
     return observeSize(scroller, measure);
   }, []);
 
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    return scroller ? plan.attach(scroller) : undefined;
+  }, [plan]);
+
   // ── Camera ────────────────────────────────────────────────────────────────
 
   const pageElements = useCallback(() => Array.from(pagesRef.current?.querySelectorAll<HTMLElement>("[data-page-key]") ?? []), []);
@@ -217,6 +231,7 @@ export function PageBook({
     const r = el.getBoundingClientRect();
     scroller.scrollLeft += r.left + anchor.fx * r.width - x;
     scroller.scrollTop += r.top + anchor.fy * r.height - y;
+    plan.noteOwnMove();
   };
 
   /** The page point at the top of the view, in page units from its page's top. */
@@ -235,6 +250,7 @@ export function PageBook({
     if (!scroller || !el) return;
     const r = el.getBoundingClientRect();
     scroller.scrollTop += r.top + (anchor.y * r.width) / 1000 - scroller.getBoundingClientRect().top;
+    plan.noteOwnMove();
   };
 
   // Pages that changed size (in units): remember the page point at the top of the view NOW, while the
@@ -338,7 +354,8 @@ export function PageBook({
     if (!key || !scroller || !el) return;
     pendingScroll.current = null;
     scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - GUTTER;
-  }, [pageElements]);
+    plan.noteOwnMove();
+  }, [pageElements, plan]);
   const api = useMemo<PageBookApi>(() => ({
     scroller: () => scrollRef.current,
     pageRects: () => pageElements().map((element) => ({ key: element.dataset.pageKey!, rect: element.getBoundingClientRect() })),
@@ -364,6 +381,7 @@ export function PageBook({
       const rect = el.getBoundingClientRect();
       const at = rect.top + (Math.max(0, y) / record.size.height) * rect.height;
       scroller.scrollTop += at - scroller.getBoundingClientRect().top - Math.min(120, scroller.clientHeight * 0.25);
+      plan.noteOwnMove();
     },
     mainVisiblePage: () => {
       const view = scrollRef.current?.getBoundingClientRect();
@@ -376,7 +394,7 @@ export function PageBook({
       }
       return best ? { key: best.key, view: { top: view.top, bottom: view.bottom }, page: { top: best.rect.top, bottom: best.rect.bottom, width: best.rect.width } } : null;
     },
-  }), [pageElements, flushScroll]);
+  }), [pageElements, flushScroll, plan]);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   useEffect(() => { onReadyRef.current?.(api); }, [api]);
@@ -430,6 +448,19 @@ export function PageBook({
     };
   }, []);
 
+  // Where each page sits in the scrolled content, for the draw plan (the gutter is the book's padding and the gap between sheets).
+  const geometry = useMemo<DrawPage[]>(() => {
+    let top = GUTTER;
+    return order.map((key) => {
+      const box = boxOf(pages.pages[key]!, fit, zoom);
+      const page = { key, top, height: box.height, width: box.width };
+      top += box.height + GUTTER;
+      return page;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `order` is derived from `pages`
+  }, [pages, fit, zoom]);
+  useLayoutEffect(() => plan.setPages(geometry), [plan, geometry]);
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   const percent = Math.round(zoom * 100);
@@ -442,9 +473,9 @@ export function PageBook({
             const record = pages.pages[key]!;
             const box = boxOf(record, fit, zoom);
             return (
-              <Sheet key={key} pageKey={key} box={box}>
-                {(near) => {
-                  const context: PageContext = { box, near };
+              <Sheet key={key} pageKey={key} box={box} plan={plan}>
+                {(near, tier) => {
+                  const context: PageContext = { box, near, tier };
                   return (
                     <>
                       {background?.(record, context)}

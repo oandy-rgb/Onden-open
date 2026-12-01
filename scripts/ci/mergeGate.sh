@@ -7,7 +7,8 @@
 # a merge train, or the PR's own head. It passes only when all of these hold:
 #  1. a finished ci.yml run on the public mirror has the tree public-push made from <tested-ref> (its commit says
 #     「同步：私人庫 <sha>」) with every required job green (scripts/ci/greenRunLib.sh, the receipt job's own judgement);
-#  2. each PR's head on GitHub is a commit <tested-ref> contains: nobody pushed after the tested push;
+#  2. each PR's head on GitHub is a commit <tested-ref> contains: nobody pushed after the tested push; and each PR carries only its
+#     own commits: none whose subject starts with `train:`, no other open PR's head unless that PR is earlier in the list (stacked);
 #  3. merging the PR heads onto today's origin/main gives <tested-ref>'s tree, apart from files only main changed since (a file
 #     both sides changed must match: merged without a conflict it was still never tested) and
 #     the generated files (entrypoints catalog, notices; the guard lane checks those are fresh);
@@ -52,6 +53,31 @@ for n in "${prs[@]}"; do
   heads+=("$h")
 done
 echo "ok 2  每個 PR 的 head 都是測過的那一版"
+
+# 2b. Each PR carries only its own commits. A PR branch pushed from the wrong checkout (a train branch, another PR's branch) passes
+# check 3, since the tested tree has the same commits, and would put them into main without their own review. Refused before
+# anything is merged or pushed: a commit whose subject starts with `train:`, or the head of another open PR, unless that PR is
+# also in this run's list and comes earlier (stacked PRs, which go in order). An older version of another PR that is not its
+# current head is not seen here; the `train:` subject is what catches a whole train.
+open=$(page=1; while :; do
+  p=$(gh api "repos/$PRIVATE/pulls?state=open&per_page=100&page=$page" --jq '.[] | "\(.number) \(.head.sha)"') || exit 1
+  [ -n "$p" ] || break; printf '%s\n' "$p"; page=$((page + 1)); done) || fail "讀不到開著的 PR 清單，無法確認有沒有夾帶別的 PR"
+for i in "${!prs[@]}"; do
+  n=${prs[$i]} h=${heads[$i]}
+  # The log is read whole before grep: `git log | grep -m1` under pipefail fails with SIGPIPE once the log outgrows the pipe,
+  # and that failure would skip the refusal.
+  log=$(git log --format='%h %s' "origin/main..$h") || fail "#$n 讀不到 origin/main 之後的 commit"
+  t=$(grep -m1 -E '^[0-9a-f]+ train:' <<< "$log") \
+    && fail "#$n 夾帶了 merge train 的 commit（$t）：PR 分支只能有這張 PR 自己的 commit，從 origin/main 重開分支、只放自己的 commit"
+  while read -r m mh; do
+    [ -n "${m:-}" ] && [ "$m" != "$n" ] || continue
+    git merge-base --is-ancestor "$mh" "$h" 2>/dev/null || continue
+    git merge-base --is-ancestor "$mh" origin/main 2>/dev/null && continue
+    earlier=false; for ((j = 0; j < i; j++)); do [ "${prs[$j]}" = "$m" ] && earlier=true; done
+    $earlier || fail "#$n 夾帶了 #$m 的 commit（#$m 的 head ${mh:0:9} 在 #$n 裡）：疊起來的 PR 要兩張都在清單裡、#$m 排在前面；不是疊起來的就從 origin/main 重開分支"
+  done <<< "$open"
+done
+echo "ok 2b 每個 PR 只帶自己的 commit（疊起來的 PR 依序都在清單裡）"
 
 # 3. Today's main plus these heads is the tested tree.
 # The files allowed to differ from the tested tree: those main changed since the tested commit's base (a merge commit's own

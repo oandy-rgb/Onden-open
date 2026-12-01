@@ -2,7 +2,7 @@
 // 相依套件的安全公告只准減少：把 `npm audit --omit=dev`（正式出貨的套件）找到的公告，和 scripts/audit-baseline.json
 // 列的公告比對（業主 2026-11-20：「要自動更新 寫對應守門」）。
 //   npm run audit:check            多了基準檔沒有的公告 → 1；基準檔列著、已經不存在的公告 → 1（請刪掉，讓基準往下走）
-//   npm run audit:check -- --write 依現況重寫基準檔（只刪不加：加新公告會被 ratchet 擋下，除非 commit 有 ratchet-override）
+//   npm run audit:check -- --write 依現況重寫基準檔（只刪不加：加新公告會被 ratchet 擋下，除非 commit 有附擁有者同意連結的 ratchet-override，見 ratchetLib.mjs 的 overrideLines）
 // 以公告編號（GHSA）比對而不是數量：修掉一個、同時多一個，數量不變，但這裡會擋。
 // 新公告是外面公布的，不是這次改動造成的，所以它可能讓不相干的 PR 變紅：那就是要先處理它（升級，或由業主在 commit
 // 寫 ratchet-override 暫時收下）。Dependabot（.github/dependabot.yml）每週開升級 PR。
@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { OVERRIDE_NEEDS_LINK } from "./ratchetLib.mjs";
 
 const BASELINE = join(dirname(fileURLToPath(import.meta.url)), "audit-baseline.json");
 const ORDER = ["critical", "high", "moderate", "low", "info"];
@@ -70,7 +71,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (added.length) {
     console.error(`正式出貨的套件多了 ${added.length} 則安全公告（npm audit --omit=dev）：`);
     for (const [id, what] of added) console.error(`  ${id}  ${what}`);
-    console.error("請升級修掉；真的暫時修不了，由業主同意後在 commit 寫 `ratchet-override: <原因>`，再跑 npm run audit:check -- --write。");
+    console.error(`請升級修掉；真的暫時修不了，由業主同意後在 commit 寫 \`ratchet-override: <原因>\`，再跑 npm run audit:check -- --write。${OVERRIDE_NEEDS_LINK}。`);
   }
   if (gone.length) {
     console.error(`基準檔還列著 ${gone.length} 則已經不存在的公告，請跑 npm run audit:check -- --write 把它們刪掉：`);

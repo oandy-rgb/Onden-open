@@ -947,6 +947,9 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
 }
 /* An Onden action on a bar: its icon and its words (ToolbarRow). */
 .md-mobile-tool--labeled { width: auto; padding: 0 var(--ac-space-5); gap: var(--ac-space-4); font: inherit; font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); white-space: nowrap; }
+/* Hidden copy of every button at its rendered width, so ToolbarRow can tell how many fit. */
+.md-toolbar-measure { position: absolute; top: 0; left: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.md-toolbar-measure-row { display: flex; width: max-content; gap: var(--ac-space-2); }
 .md-mobile-tool--more { color: var(--ac-muted); }
 .md-mobile-tool:disabled { opacity: var(--ac-opacity-disabled); }
 .md-selection-bar { align-items: center; }

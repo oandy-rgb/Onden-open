@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { compareGroups, jsonGroups, jsonTypeChanges, runRatchet, tsGroups } from "../../../../../scripts/ratchetLib.mjs";
+import { compareGroups, jsonGroups, jsonTypeChanges, overrideLines, runRatchet, tsGroups } from "../../../../../scripts/ratchetLib.mjs";
 
 describe("baselines and exception lists only shrink", () => {
   it("nothing grew since the merge-base with origin/main", () => {
@@ -74,13 +74,42 @@ describe("the ratchet itself", () => {
     expect(check(dir).ok).toBe(true);
   });
 
-  it("lets a ratchet-override trailer through and says so", () => {
+  it("lets a ratchet-override with a link to the owner's consent through and says so", () => {
     const dir = repo();
     put(dir, GUARD, list("a.ts", "b.ts", "c.ts"));
-    git(dir, "commit", "-q", "-am", "widen\n\nratchet-override: 另一個 PR 正在改 c.ts");
+    git(dir, "commit", "-q", "-am", "widen\n\nratchet-override: 另一個 PR 正在改 c.ts https://github.com/oandy-rgb/Onden/issues/12#issuecomment-345");
     const result = check(dir);
     expect(result.ok).toBe(true);
     expect(result.notes.join("\n")).toContain("ratchet-override");
+  });
+
+  // 一個 override 寫了「依擁有者排程指示」，其實擁有者沒有同意：沒有連結，審查員沒有東西可以核對。
+  it("refuses a ratchet-override without a link to the owner's consent", () => {
+    const dir = repo();
+    put(dir, GUARD, list("a.ts", "b.ts", "c.ts"));
+    git(dir, "commit", "-q", "-am", "widen\n\nratchet-override: 依擁有者排程指示，c.ts 先列進例外");
+    const result = check(dir);
+    expect(result.ok).toBe(false);
+    expect(result.errors.join("\n")).toContain("放寬基準要附擁有者同意的連結");
+    expect(result.errors.join("\n")).toContain("#KEPT｜c.ts：新增項目");
+  });
+
+  it("accepts only links to this repository's issues or comments", () => {
+    const ok = [
+      "ratchet-override: x https://github.com/oandy-rgb/Onden/issues/12#issuecomment-345",
+      "ratchet-override: x https://github.com/oandy-rgb/Onden/pull/7#issuecomment-1",
+      "ratchet-override: x（https://github.com/oandy-rgb/Onden/issues/2117）",
+    ];
+    const not = [
+      "ratchet-override: x https://github.com/oandy-rgb/Onden/pull/7",
+      "ratchet-override: x https://github.com/oandy-rgb/Onden-open/issues/3#issuecomment-1",
+      "ratchet-override: x https://github.com/someone/else/issues/3#issuecomment-1",
+      "ratchet-override: x https://github.com/oandy-rgb/Onden/issues/12/files",
+    ];
+    for (const line of ok) expect(overrideLines(`subject\n\n${line}`).linked, line).toEqual([line]);
+    for (const line of not) expect(overrideLines(`subject\n\n${line}`), line).toEqual({ linked: [], unlinked: [line] });
+    // A link on another line does not count: the reviewer reads the override line.
+    expect(overrideLines("ratchet-override: x\nhttps://github.com/oandy-rgb/Onden/issues/12#issuecomment-345").linked).toEqual([]);
   });
 
   it("compares against the merge-base, not the tip of main", () => {
@@ -184,7 +213,7 @@ describe("the ratchet itself", () => {
   it("fails on a count turned into a string, nested or at the top, even with a ratchet-override trailer", () => {
     const dir = repo();
     put(dir, BASELINE, JSON.stringify({ "be-console": { "a.ts": "1e9" } }));
-    git(dir, "commit", "-q", "-am", "widen\n\nratchet-override: 試試看");
+    git(dir, "commit", "-q", "-am", "widen\n\nratchet-override: 試試看 https://github.com/oandy-rgb/Onden/issues/1#issuecomment-2");
     const result = check(dir);
     expect(result.ok).toBe(false);
     expect(result.errors.join("\n")).toContain(`${BASELINE}｜be-console › a.ts：原本是數字 2，現在是 "1e9"`);

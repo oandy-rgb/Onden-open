@@ -52,7 +52,17 @@ export function reportIncluded(result: { failed?: unknown[] } | { deduped: true 
   return false;
 }
 
-type Writer = Pick<ReturnType<typeof makeWebsiteWriter>, "previewPublish" | "publish"> & Partial<Pick<ReturnType<typeof makeWebsiteWriter>, "includeNotes">>;
+type Writer = Pick<ReturnType<typeof makeWebsiteWriter>, "previewPublish" | "publish"> & Partial<Pick<ReturnType<typeof makeWebsiteWriter>, "includeNotes" | "saveSettings">>;
+
+/** The site language a publish body sends (homePublishBody: the stored one, or the account's). */
+function bodyLocale(body: PublishBody): string | null {
+  const locale = (body.presentation?.site as { locale?: unknown } | undefined)?.locale;
+  return typeof locale === "string" && locale ? locale : null;
+}
+
+function withLocale(body: PublishBody, locale: string): PublishBody {
+  return { ...body, presentation: { ...body.presentation, site: { ...(body.presentation?.site as Record<string, unknown> | undefined), locale } } };
+}
 
 export function usePublishReview(writer: Writer) {
   const [pending, setPending] = useState<PendingPublish | null>(null);
@@ -82,6 +92,13 @@ export function usePublishReview(writer: Writer) {
     // The dialog closes within a second of a good publish: this notice is what tells the person how it went.
     const notice = startWorking(t("Publishing the site…"));
     try {
+      // The first publish fixes the language it was asked in: stored before the site goes out, so a later publish (or a
+      // device in another language) does not fall back to its own default. Storing a language that was already the
+      // site's changes nothing. A refused save is reported by the writer, and the site does not go out.
+      const locale = bodyLocale(current.body);
+      if (!current.preview.live && locale && writer.saveSettings) {
+        await writer.saveSettings({ locale });
+      }
       // Flowcharts are laid out here, in the browser that has mermaid, and only
       // their data goes up; what is not ready in time is drawn by the reader's browser.
       const diagrams = await precompileDiagrams(current.preview.diagrams_needed ?? []);
@@ -123,5 +140,20 @@ export function usePublishReview(writer: Writer) {
     finally { busy.current = false; setLoading(false); }
   }
 
-  return { pending, loading, publishing, start, confirm, include, refresh, cancel: () => setPending(null) };
+  /** 「網站語言」 on the first publish (owner 2026-11-22): the language the preview was built in, and choosing another
+   *  stores it as the site's language and shows the preview again in it. Null after the first publish (Settings ›
+   *  Website changes it then), or when this screen cannot save settings. */
+  const firstLocale = pending && !pending.preview.live && writer.saveSettings ? bodyLocale(pending.body) : null;
+  async function chooseLanguage(locale: string): Promise<void> {
+    const current = pending;
+    if (!current || !writer.saveSettings || busy.current || bodyLocale(current.body) === locale) return;
+    busy.current = true; setLoading(true);
+    try {
+      try { await writer.saveSettings({ locale }); } catch { return; } // reported by the writer; the preview stays as it was
+      await load(withLocale(current.body, locale)).catch((error) => writeErrors.report(error, addToast));
+    } finally { busy.current = false; setLoading(false); }
+  }
+  const language = firstLocale ? { locale: firstLocale, choose: chooseLanguage } : null;
+
+  return { pending, loading, publishing, start, confirm, include, refresh, language, cancel: () => setPending(null) };
 }

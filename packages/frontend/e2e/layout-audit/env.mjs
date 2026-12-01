@@ -16,6 +16,7 @@ export const VIEWPORTS = [
   { id: "1440", label: "桌面 1440×900", width: 1440, height: 900 },
   { id: "1920", label: "桌面 1920×1080", width: 1920, height: 1080 },
   { id: "1100", label: "窄桌面 1100×800", width: 1100, height: 800 },
+  { id: "1000", label: "桌面 1000×800", width: 1000, height: 800 },
   { id: "900", label: "平板 900×1200", width: 900, height: 1200 },
   { id: "pixel5", label: "手機 Pixel 5", device: "Pixel 5", mobile: true },
   { id: "1440-dark", label: "桌面 1440×900 深色", width: 1440, height: 900, dark: true },

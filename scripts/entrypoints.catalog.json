@@ -387,6 +387,24 @@
       "why": "要控制 Popover 開在哪、何時關時用它，跟 Popover 配對使用；不要自己存座標。 釘在視窗頂端的列（頂列）標上 TOP_BAR_ATTR，浮出的東西就停在它下面、不蓋住導覽。"
     },
     {
+      "id": "ui-popover-at-caret",
+      "need": "要在編輯器的游標（正在打字的位置）旁放浮出的提示、選單或輸入框",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/popoverPoint.ts",
+          "exports": [
+            "caretPoint",
+            "CaretPoint"
+          ]
+        }
+      ],
+      "use": "import { caretPoint } from \"./lib/popoverPoint\"; import type { EditorView } from \"@codemirror/view\"; declare const view: EditorView; const at = caretPoint(view, view.state.selection.main.head); // 再交給 useInlinePopover({ open: true, onClose, at })",
+      "replaces": "自己用 view.coordsAtPos 算 { x, y: bottom + 間距 }（漏給 lineTop，面板在鍵盤旁就蓋住正在打的那行）",
+      "rules": [],
+      "why": "游標旁的面板一律用它取點：它帶著那行的頂端（lineTop），空間不夠時面板翻到那行上方，不蓋住正在打的字。選取文字的浮動工具列是例外（lib/selectionBubble.ts，觸控時刻意往上推）。"
+    },
+    {
       "id": "ui-tabs",
       "need": "要放分頁列（tab bar）",
       "area": "介面零件",
@@ -4351,7 +4369,8 @@
         {
           "file": "packages/backend/src/dbKysely.ts",
           "exports": [
-            "db"
+            "db",
+            "numberedSql"
           ]
         },
         {
@@ -4373,7 +4392,7 @@
       "rules": [
         "be-raw-sql"
       ],
-      "why": "欄位名稱與型別由遷移產生（npm run db:types），欄位改名或改型別時編譯器會直接指出哪裡要改；db 走 q()，所以交易、PGlite 與其他檢查都跟 q() 一樣。手寫 SQL 的檔案逐檔只減不增（新檔案不准有）；權限判斷用的 SQL（readPolicy）先不搬。"
+      "why": "欄位名稱與型別由遷移產生（npm run db:types），欄位改名或改型別時編譯器會直接指出哪裡要改；db 走 q()，所以交易、PGlite 與其他檢查都跟 q() 一樣。手寫 SQL 的檔案逐檔只減不增（新檔案不准有）；權限判斷用的 SQL（readPolicy）先不搬，但它產生的 `$n` 文字片段（readableScopeSql、readableSpaceScopeSql、seenSql）用 numberedSql(文字, params) 放進 db 查詢的 where。"
     },
     {
       "id": "be-text-search",

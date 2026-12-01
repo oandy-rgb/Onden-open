@@ -226,6 +226,14 @@ describe("editorFormat headings and line prefixes", () => {
     }), params);
   }, TIMEOUT);
 
+  // A checklist press never leaves a line with two boxes: an existing item stays, a bare box gains only "- ".
+  const expectedPrefixed = (p: string, line: string): string => {
+    if (p !== "- [ ] ") return p + line;
+    if (/^\s*[-*+]\s+\[[ xX]\]\s/.test(line)) return line;
+    const bare = /^(\s*)(\[[ xX]\]\s.*)$/.exec(line);
+    return bare ? `${bare[1]}- ${bare[2]}` : p + line;
+  };
+
   it("prefixing lines changes only the selected lines, one prefix each, and keeps the selection in the document", () => {
     fc.assert(fc.property(wellFormedDoc, prefix, ({ doc, from, to }, p) => {
       const v = viewOf(doc, from, to);
@@ -237,7 +245,7 @@ describe("editorFormat headings and line prefixes", () => {
         expect(after.length).toBe(before.length);
         after.forEach((line, i) => {
           const selected = i + 1 >= first && i + 1 <= last;
-          expect(line).toBe(selected ? p + before[i] : before[i]);
+          expect(line).toBe(selected ? expectedPrefixed(p, before[i]) : before[i]);
         });
         expect(inDoc(v)).toBe(true);
       } finally { v.destroy(); }

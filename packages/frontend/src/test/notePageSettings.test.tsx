@@ -15,7 +15,7 @@ describe("note page appearance settings", () => {
     ["narrow", "35.29em", "32px"],
     ["standard", "41.18em", "32px"],
     ["wide", "47.06em", "32px"],
-    ["full", "100vw", "48px"],
+    ["full", "100cqw", "48px"], // fills the pane the note is in, not the window
   ])("note width %s sets the column variables", (choice, measure, gutter) => {
     def("note.measure").apply!(choice as never);
     expect(root().style.getPropertyValue("--onden-note-measure")).toBe(measure);

@@ -7,7 +7,7 @@
 //   只有鍵是 `about`／`說明`／`//` 的說明字串不算項目
 //   格式錯誤（逃生門也不放行）：基準裡原本是數字的值換成了不是有限數字的值（jsonTypeChanges）、JSON 解析不了、根不是物件或陣列
 //   KEYED_ROOT 的檔（`{ 匯入者: [目標] }`）頂層每個鍵本身就是一筆例外，多一個鍵算新增項目
-// 逃生門：merge-base..HEAD 的任一 commit 訊息有 `ratchet-override: <原因>` 這一行。
+// 逃生門：merge-base..HEAD 的任一 commit 訊息有 `ratchet-override: <原因>` 這一行，而且同一行附擁有者同意的連結（overrideLines）。
 //
 // TS 例外清單的標記格式（選它而不是搬到 JSON 的理由見 PR 說明）：
 //   // ratchet:list <標籤>        ← 標籤在同一個檔內唯一
@@ -265,6 +265,27 @@ function collect(cwd, base, problems = []) {
 
 export const OVERRIDE = /^ratchet-override:\s*\S+/im;
 
+/**
+ * 擁有者同意的連結：本 repo 的 issue 或 PR 留言（`…/(issues|pull)/<n>#issuecomment-<id>`），或一張 issue（`…/issues/<n>`）。
+ * PR 本身（沒有留言錨點）不算：PR 說明是開 PR 的工作階段寫的。
+ */
+export const OWNER_CONSENT_LINK = /https:\/\/github\.com\/oandy-rgb\/Onden\/(?:(?:issues|pull)\/\d+#issuecomment-\d+|issues\/\d+)(?![\w/#-])/i;
+
+/**
+ * commit 訊息裡的 `ratchet-override:` 行，分成附了擁有者同意連結的（放行）和沒附的。ratchet.mjs 與 audit.mjs 的放寬都走這裡。
+ * 限制：機器分不出連結裡的留言是不是擁有者本人寫的（所有工作階段都用同一個 GitHub 帳號），所以連結是讓審查員有東西可以點開核對，
+ * 不是證明。
+ *   overrideLines("x\n\nratchet-override: 擁有者同意 https://github.com/oandy-rgb/Onden/issues/12#issuecomment-34")
+ *     → { linked: ["ratchet-override: 擁有者同意 https://…"], unlinked: [] }
+ *   overrideLines("ratchet-override: 依擁有者排程指示") → { linked: [], unlinked: ["ratchet-override: 依擁有者排程指示"] }
+ */
+export function overrideLines(messages) {
+  const lines = messages.split("\n").map((l) => l.trim()).filter((l) => OVERRIDE.test(l));
+  return { linked: lines.filter((l) => OWNER_CONSENT_LINK.test(l)), unlinked: lines.filter((l) => !OWNER_CONSENT_LINK.test(l)) };
+}
+
+export const OVERRIDE_NEEDS_LINK = "放寬基準要附擁有者同意的連結：在 `ratchet-override: <原因>` 同一行貼擁有者說同意的那則留言（https://github.com/oandy-rgb/Onden/issues/<n>#issuecomment-<id>，或 pull/<n>#issuecomment-<id>、issues/<n>）。機器分不出留言是不是擁有者本人寫的，審查員要點開核對";
+
 /** `{ ok, errors, notes }`；`mainRef` 預設 origin/main。 */
 export function runRatchet({ cwd = process.cwd(), mainRef = "origin/main" } = {}) {
   const resolved = resolveBase(cwd, mainRef);
@@ -277,7 +298,8 @@ export function runRatchet({ cwd = process.cwd(), mainRef = "origin/main" } = {}
   // 格式錯誤不是放寬，是比不出來：逃生門不放行。
   if (problems.length > 0) return { ok: false, errors: [...problems, ...errors], notes: [] };
   if (errors.length === 0) return { ok: true, errors, notes: [] };
-  const trailer = (tryGit(cwd, ["log", `${resolved.base}..HEAD`, "--format=%B"]) ?? "").match(OVERRIDE);
-  if (trailer) return { ok: true, errors: [], notes: [`放行：commit 訊息帶 ${trailer[0].trim()}（${errors.length} 條放寬）`, ...errors] };
+  const { linked, unlinked } = overrideLines(tryGit(cwd, ["log", `${resolved.base}..HEAD`, "--format=%B"]) ?? "");
+  if (linked.length > 0) return { ok: true, errors: [], notes: [`放行：commit 訊息帶 ${linked[0]}（${errors.length} 條放寬；審查員請點開連結核對是擁有者本人同意）`, ...errors] };
+  if (unlinked.length > 0) return { ok: false, errors: [...errors, `${OVERRIDE_NEEDS_LINK}（沒有連結的：${unlinked.join("；")}）`], notes: [] };
   return { ok: false, errors, notes: [] };
 }

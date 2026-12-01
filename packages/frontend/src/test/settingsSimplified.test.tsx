@@ -223,7 +223,7 @@ describe("Notes", () => {
     const width = screen.getByRole("slider", { name: "Width" });
     expect(width).toHaveAttribute("max", "3");
     fireEvent.change(width, { target: { value: "3" } });
-    expect(document.documentElement.style.getPropertyValue("--onden-note-measure")).toBe("100vw");
+    expect(document.documentElement.style.getPropertyValue("--onden-note-measure")).toBe("100cqw");
     expect(screen.queryByText("Grow with the window")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show advanced settings" }));
     expect(screen.getByText("Grow with the window")).toBeInTheDocument();

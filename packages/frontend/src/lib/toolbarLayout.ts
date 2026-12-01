@@ -142,6 +142,23 @@ export function toolbarRows(
   return { shown: kept, more: [...pushed, ...more.filter((tool) => available.has(tool.id))] };
 }
 
+/** How many of the buttons waiting in 「更多」 a bar has room to draw as well.
+ *  `shown` are the buttons the bar draws anyway (they scroll when they do not fit, so they are
+ *  never dropped here); `more` are the waiting ones in the person's order; widths are in px.
+ *  `budget` is the room for buttons when 「更多」 is not drawn; `moreGap` is the space between the row and 「更多」. A prefix of `more` is taken, so the
+ *  order never changes; when it is not all of them 「更多」 stays and its own width comes off the
+ *  budget. Returns 0 when the shown buttons already fill the bar (a phone). */
+export function fittingMoreCount({ budget, gap, moreGap, shown, more, moreWidth }: {
+  budget: number; gap: number; moreGap: number; shown: readonly number[]; more: readonly number[]; moreWidth: number;
+}): number {
+  const rowWidth = (widths: readonly number[]) => widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
+  if (rowWidth([...shown, ...more]) <= budget) return more.length;
+  for (let count = more.length - 1; count > 0; count--) {
+    if (rowWidth([...shown, ...more.slice(0, count)]) + moreGap + moreWidth <= budget) return count;
+  }
+  return 0;
+}
+
 export function isDefaultToolbar(stored: ToolbarLayout | null, surface: ToolbarSurface): boolean {
   return (stored?.[surface] ?? null) === null;
 }

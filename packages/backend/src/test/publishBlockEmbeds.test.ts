@@ -6,14 +6,16 @@
 // no database.
 
 import { describe, expect, it } from "vitest";
-import { serveDrawingEmbeds } from "../modules/website/publishing/drawingEmbeds.js";
+import { carriedPictures, serveDrawingEmbeds } from "../modules/website/publishing/drawingEmbeds.js";
 import { redactPayloadNodes } from "../modules/website/publishing/redaction.js";
+
+const WORDS = { privateText: "(private)", drawingAlt: "Drawing" };
 
 type N = { id: string; title: string; slug: string; markdown: string; embeds?: string[] };
 
 function publishAndServe(nodes: N[]): N[] {
-  redactPayloadNodes(nodes); // publish step: embeds of unpublished notes go inert
-  serveDrawingEmbeds(nodes); // serve step: what is left becomes links
+  redactPayloadNodes(nodes, "(private)"); // publish step: embeds of unpublished notes go inert
+  serveDrawingEmbeds(nodes, () => false, WORDS); // serve step: what is left becomes links
   return nodes;
 }
 
@@ -50,11 +52,20 @@ describe("published block / section embeds", () => {
 
   it("a takedown after the publish still turns the link into the placeholder", () => {
     const frozen = [home(), shared()];
-    redactPayloadNodes(frozen);
+    redactPayloadNodes(frozen, "(private)");
     // Shared is taken down: the served nodes no longer include it.
     const served = frozen.filter((n) => n.id !== "s1");
-    serveDrawingEmbeds(served);
+    serveDrawingEmbeds(served, () => false, WORDS);
     expect(served[0]!.markdown).not.toContain("Shared");
     expect(served[0]!.markdown).not.toContain("Public");
+  });
+
+  it("the preview's picture list says which drawings are on the site as pages of their own", () => {
+    const pic = (source: string) => ({ key: "p1", source_node_id: source, svg: "<svg/>" });
+    const rows = carriedPictures([
+      { id: "pub-drawing", title: "D", slug: "d", markdown: "", pictures: [] },
+      { id: "host", title: "H", slug: "h", markdown: "", pictures: [pic("pub-drawing"), { ...pic("private-drawing"), key: "p2" }] },
+    ]);
+    expect(rows.map((r) => [r.source_id, r.source_on_site])).toEqual([["pub-drawing", true], ["private-drawing", false]]);
   });
 });

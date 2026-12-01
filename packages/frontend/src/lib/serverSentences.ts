@@ -225,6 +225,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   session_not_removable: "A temporary session can't be removed from the members. End it instead.",
   session_irreversible: "A temporary session can't do what can't be undone. Do it on your own device.",
   body_too_large: "That request is too large.",
+  ambiguous_json: "That request couldn't be read: a field was given twice.",
   // Syncing between a person's own devices (refusals between servers and devices; a person sees them only when a sync or a join fails).
   distributed_sync_off: "Syncing between devices isn't turned on for this server.",
   too_long: "That text is too long.",

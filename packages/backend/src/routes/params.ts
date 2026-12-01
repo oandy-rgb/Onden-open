@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { z } from "zod";
+import { parseUnambiguousJson } from "../services/requestJson.js";
 
 /** Largest value of a Postgres bigint (domain_events.id, outbox.id). */
 const INT8_MAX = 9223372036854775807n;
@@ -15,11 +16,12 @@ export function parseBigintId(raw: string): string | null {
 /** Request body as JSON. A body that is present but not valid JSON is always a
  *  400 (httpError maps the SyntaxError) — it never runs with defaults, because a
  *  truncated body looks the same as one that was never sent. `optional: true`
- *  accepts only a body with no bytes at all and reads it as `{}`. */
+ *  accepts only a body with no bytes at all and reads it as `{}`. A body that repeats a key, or has two keys that differ only in
+ *  case, is a 400 `ambiguous_json` (services/requestJson.ts) — this is the only door a route's body comes in by. */
 export async function readJsonBody(c: Context, opts: { optional?: boolean } = {}): Promise<unknown> {
   const text = await c.req.text();
   if (text.trim() === "" && opts.optional) return {};
-  return JSON.parse(text);
+  return parseUnambiguousJson(text);
 }
 
 /** `schema.parse` of the request body: bad JSON or a body the schema refuses is a 400. */

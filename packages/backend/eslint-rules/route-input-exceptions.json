@@ -7,7 +7,7 @@
     "modules/tasks/routes.ts": 1,
     "modules/website/routes.ts": 1,
     "routes/actors.ts": 13,
-    "routes/agentSessions.ts": 10,
+    "routes/agentSessions.ts": 7,
     "routes/backup.ts": 4,
     "routes/blockLinks.ts": 1,
     "routes/bootstrap.ts": 2,

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import type { ActorCtx } from "../types.js";
 import { requireActor } from "../spine/actor.js";
+import { parseBody } from "./params.js";
 import {
   cancel, configureRunner, insertReplyAsSuggestion, listRunners, revertSession, sessionsForNode, sessionView, setRunnerEnabled, startSession,
 } from "../services/agentSessions.js";
@@ -30,7 +31,7 @@ const SendBody = z.object({
 // session this mention already has: a double click or retry changes nothing).
 router.post("/", async (c) => {
   const actor = requireActor(c.get("actor"));
-  const body = SendBody.parse(await c.req.json());
+  const body = await parseBody(c, SendBody);
   const workspaceId = await getWorkspaceId();
   const { session, created } = await startSession(workspaceId, {
     actor, nodeId: body.node_id, resend: body.resend,
@@ -58,7 +59,7 @@ const RunnerBody = z.object({
 
 router.put("/runners/:actor_id", async (c) => {
   const actor = requireActor(c.get("actor"));
-  const body = RunnerBody.parse(await c.req.json());
+  const body = await parseBody(c, RunnerBody);
   const runner = await configureRunner(await getWorkspaceId(), UUID.parse(c.req.param("actor_id")), {
     handle: body.handle, maxConcurrent: body.max_concurrent, maxPerHour: body.max_per_hour, timeoutSeconds: body.timeout_seconds,
   }, { actor });
@@ -68,7 +69,7 @@ router.put("/runners/:actor_id", async (c) => {
 // The kill switch: off cancels the agent's open sessions and revokes their tokens.
 router.post("/runners/:actor_id/enabled", async (c) => {
   const actor = requireActor(c.get("actor"));
-  const { enabled } = z.object({ enabled: z.boolean() }).parse(await c.req.json());
+  const { enabled } = await parseBody(c, z.object({ enabled: z.boolean() }));
   return c.json(await setRunnerEnabled(await getWorkspaceId(), UUID.parse(c.req.param("actor_id")), enabled, { actor }));
 });
 

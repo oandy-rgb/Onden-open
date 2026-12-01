@@ -262,7 +262,7 @@
   cursor: pointer;
   font-size: var(--ac-fs-xs);
   padding: 0;
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   /* Pressable inherits the row's left alignment; the ▸ sits in the middle of
      its column, clear of the selected bar at the row's edge. */
   text-align: center;
@@ -383,7 +383,7 @@
 }
 .obsidian-prop-strip .prop-tag {
   font-size: var(--ac-fs-caption);
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   color: var(--ac-accent);
   background: var(--ac-accent-tint-3);
   border: var(--ac-border-thin) solid var(--ac-accent-soft);
@@ -405,7 +405,7 @@
   font-size: var(--ac-fs-title);
   font-weight: var(--ac-fw-semibold);
   letter-spacing: var(--onden-tracking-tight);
-  line-height: 1.15;
+  line-height: var(--ac-lh-title);
   color: var(--ac-ink);
   padding: var(--ac-space-1) 0;
 }
@@ -550,7 +550,7 @@
 .obsidian-preview--md em { font-style: italic; }
 .obsidian-preview--md del { text-decoration: line-through; color: var(--ac-muted); }
 .obsidian-preview--md u { text-decoration: underline; }
-.obsidian-preview--md mark { background: var(--ac-warning-soft); color: var(--ac-ink); border-radius: var(--ac-radius-xs); padding: 0 var(--ac-space-1); }
+.obsidian-preview--md mark { background: var(--ac-warning-soft); color: var(--ac-ink); border-radius: var(--ac-radius-sm); padding: 0 var(--ac-space-1); }
 .obsidian-preview--md code {
   font-family: var(--ac-font-mono);
   font-size: 0.85em;

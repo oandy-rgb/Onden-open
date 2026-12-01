@@ -131,6 +131,13 @@ export function endRoom(px: number, bottomEdge: () => number, atOnce = false): E
   ];
 }
 
+/** Runs `run` once a room that was just asked for is in the document (it is put in by a measure of its own, after the request): a scroll
+ *  that has to use the room's height must wait for it, or it stops where the page ended before the room. */
+export function afterEndRoomPlaced(view: EditorView, run: () => void): void {
+  // Queued after the watcher's own measure (same cycle, queue order), whose write queues the microtask that puts the room in: ours follows it.
+  view.requestMeasure({ key: {}, read: () => null, write: () => queueMicrotask(run) });
+}
+
 /** Run `run` (which removes the room) now, or after the pointer that is down is released. */
 export function collapseEndRoom(view: EditorView, run: () => void) {
   const plugin = view.plugin(watcher);

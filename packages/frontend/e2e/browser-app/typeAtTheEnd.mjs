@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // 打字時最下面不要突然塞空白: with the keyboard up, typing at the LAST line and pressing Enter ten times, the page's height grows by
 // one line per Enter and by nothing else (no room under the last line that appears or grows), and the last line stays whole above the bar:
-//   node e2e/browser-app/typeAtTheEnd.mjs [--profile pixel5|tablet|iphone13]
-// Android (Pixel 5, the 1204x714 tablet): the window shrinks for the keyboard (resizes-content). iPhone: only the visual viewport shrinks;
+//   node e2e/browser-app/typeAtTheEnd.mjs [--profile pixel5|tablet|tablet-desktop-site|iphone13]
+// Android (Pixel 5, the 1204x714 tablet): the window shrinks for the keyboard (resizes-content). iPhone and the tablet in desktop-site mode: only the visual viewport shrinks;
 // there the room under the last line is put in once, when the keyboard has settled, before any typing. Emulation, not a device.
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -18,6 +18,11 @@ const PROFILES = [
   { name: "pixel5", device: playwright.devices["Pixel 5"], resizes: true, keyboard: 330 },
   { name: "tablet-1204x714", device: TAB_S9, resizes: true, keyboard: 350 },
   { name: "iphone13", device: playwright.devices["iPhone 13"], resizes: false, keyboard: 300 },
+  // Chrome on a tablet in "desktop site" mode (and iPad Safari): the wide layout with its scrolling note column, but only the visual viewport shrinks.
+  { name: "tablet-desktop-site-1204x714", device: TAB_S9, resizes: false, keyboard: 350 },
+  // The same, and the browser pans the visual viewport while the person types (Chrome keeps the caret in view: the Tab S9 went
+  // 297 -> 260 px with the bar riding up with it): the bar rises 60 px after the third Enter, over the line just placed.
+  { name: "tablet-desktop-site-panning-1204x714", device: TAB_S9, resizes: false, keyboard: 350, pan: true },
 ].filter((p) => !only || p.name.includes(only));
 let failures = 0;
 const check = (name, ok, detail = "") => { if (!ok) failures++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`); };
@@ -30,6 +35,7 @@ try {
       const vv = Object.assign(new EventTarget(), { width: window.innerWidth, height: window.innerHeight, offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, scale: 1 });
       Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
       window.__setKeyboard = (px) => { vv.height = window.innerHeight - px; vv.dispatchEvent(new Event("resize")); };
+      window.__pan = (top) => { vv.offsetTop = top; vv.dispatchEvent(new Event("scroll")); };
       window.__followWindow = () => window.addEventListener("resize", () => { vv.height = window.innerHeight; vv.dispatchEvent(new Event("resize")); });
     });
     const page = await context.newPage();
@@ -64,6 +70,7 @@ try {
       await page.waitForTimeout(300);
       await keyboardTo(profile.keyboard);
       await page.waitForTimeout(1200);
+      if (profile.pan) { await page.evaluate(() => window.__pan(120)); await page.waitForTimeout(500); }
       const measure = () => page.evaluate(() => {
         const m = document.querySelector(".obsidian-main");
         const el = m && m.scrollHeight > m.clientHeight ? m : document.scrollingElement;
@@ -83,6 +90,7 @@ try {
       for (let i = 0; i < 10; i++) {
         await page.keyboard.type("x");
         await page.keyboard.press("Enter");
+        if (profile.pan && i === 2) await page.evaluate(() => window.__pan(60));
         await page.waitForTimeout(250);
         m = await measure();
         heights.push(m.height);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 游標不被鍵盤工具列蓋住: on a phone, wherever the person taps, once the keyboard and the formatting bar are up the
 // caret's line sits fully above the bar (browser app, real editor):
-//   node e2e/browser-app/caretClearOfBar.mjs [mobile-chrome | tablet | ios]
+//   node e2e/browser-app/caretClearOfBar.mjs [mobile-chrome | tablet | tablet-desktop-site | ios]
 // Keyboard simulation: window.visualViewport is replaced by a fake whose height shrinks and fires `resize`
 // (what useVirtualKeyboard reads). `tablet` (lib/devices.mjs TAB_S9, 1204x714) does what the owner's tablet does,
 // resizes-content: the WINDOW shrinks and the fake follows it. NOT a real device: no real IME, no browser-made pan.
@@ -19,8 +19,10 @@ import { TAB_S9 } from "./lib/devices.mjs";
 // tablet and mobile-chrome: Android, where the keyboard shrinks the WINDOW (resizes-content) and the fake visualViewport follows it;
 // ios: an iPhone window where only the visual viewport shrinks (the editor's room under the last line is for this one).
 const mode = process.argv[2] ?? "mobile-chrome";
-const tablet = mode === "tablet";
-const resizes = mode !== "ios";
+// tablet-desktop-site: the same 1204x714 tablet as Chrome shows it in "desktop site" mode: the wide layout (the note column scrolls)
+// but only the visual viewport shrinks for the keyboard.
+const tablet = mode === "tablet" || mode === "tablet-desktop-site";
+const resizes = mode !== "ios" && mode !== "tablet-desktop-site";
 const device = tablet ? TAB_S9 : mode === "ios" ? playwright.devices["iPhone 13"] : playwright.devices["Pixel 5"];
 const KEYBOARD = tablet ? 350 : 300;
 const STAGES = [150, 120, 80];

@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEditorKeyboard } from "../hooks/useEditorKeyboard";
-import { baseRoomPx, editorKeyboard } from "./editorKeyboard";
+import { barClearancePx, baseRoomPx, editorKeyboard } from "./editorKeyboard";
 
 // A fake visualViewport that pans and shrinks like a phone's does while the keyboard is up.
 function installViewport(height: number) {
@@ -64,8 +64,10 @@ describe("editor keyboard owner", () => {
 
   // The wait is frames of nothing changing (what scrolls the editor, the keyboard's size), not milliseconds: a frame is 16 ms here.
   const frames = (n: number) => act(() => { vi.advanceTimersByTime(16 * n); });
+  // The "nearest" scroll follows the room's own measure (a frame, then a microtask).
+  const settle = async (n: number) => { frames(n); await Promise.resolve(); await Promise.resolve(); };
 
-  it("asks for one 'nearest' scroll once the keyboard has been still for a few frames, again only after its SIZE changes (never for a pan)", () => {
+  it("asks for one 'nearest' scroll once the keyboard has been still for a few frames, again only after its SIZE changes (never for a pan)", async () => {
     vi.useFakeTimers();
     const vv = installViewport(800);
     const { view, viewRef, barRef } = mount();
@@ -75,18 +77,18 @@ describe("editor keyboard owner", () => {
     vv.move({ height: 500 });
     frames(3);
     expect(scroll).not.toHaveBeenCalled(); // still rising
-    frames(5);
+    await settle(5);
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll.mock.calls[0]![1]).toEqual({ y: "nearest" });
     vv.move({ offsetTop: 30 });
-    frames(30);
+    await settle(30);
     expect(scroll).toHaveBeenCalledTimes(1); // a pan moves the viewport, not the keyboard
     vv.move({ height: 480 });
-    frames(30);
+    await settle(30);
     expect(scroll).toHaveBeenCalledTimes(2); // a keyboard that grew: one more, once it is still
   });
 
-  it("a keyboard that rises in steps is waited for: every size change restarts the wait, one scroll when it has been still", () => {
+  it("a keyboard that rises in steps is waited for: every size change restarts the wait, one scroll when it has been still", async () => {
     vi.useFakeTimers();
     const vv = installViewport(800);
     const { view, viewRef, barRef } = mount();
@@ -95,7 +97,7 @@ describe("editor keyboard owner", () => {
     renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: true, writing: true, onKeyboardClosed: () => {} }));
     for (const height of [650, 530, 450]) { vv.move({ height }); frames(4); } // steps closer than the wait
     expect(scroll).not.toHaveBeenCalled();
-    frames(4);
+    await settle(4);
     expect(scroll).toHaveBeenCalledTimes(1);
   });
 
@@ -170,5 +172,51 @@ describe("editor keyboard owner", () => {
     Object.defineProperty(window, "innerHeight", { value: 500, configurable: true });
     vv.move({ height: 500 });
     expect(result.current.barInset).toBe("0px");
+  });
+
+  it("an inner scroller (the note column) measures its margin from its own foot, so the keyboard's height is in it when the layout did not shrink", () => {
+    const column = document.body.appendChild(document.createElement("div"));
+    column.style.overflowY = "auto";
+    Object.defineProperty(column, "scrollHeight", { value: 5000, configurable: true });
+    Object.defineProperty(column, "clientHeight", { value: 768, configurable: true });
+    column.getBoundingClientRect = () => ({ top: 0, bottom: 768, height: 768 }) as DOMRect;
+    const view = new EditorView({ parent: column, state: EditorState.create({ doc: "one", extensions: [editorKeyboard()] }) });
+    views.push(view);
+    try {
+      installViewport(768);
+      // No keyboard: the bar sits on the foot (bottom 0).
+      expect(barClearancePx(view, 716, 768, 0)).toBe(52 + 8);
+      // Keyboard 350 px, only the visual viewport shrank: the visible foot is 418, the bar's top 305; the column's own foot is still 768.
+      expect(barClearancePx(view, 305, 418, 350)).toBe(768 - 305 + 8);
+      // A column the window shrank with the keyboard (resizes-content) ends at the bar.
+      column.getBoundingClientRect = () => ({ top: 0, bottom: 418, height: 418 }) as DOMRect;
+      expect(barClearancePx(view, 366, 418, 0)).toBe(52 + 8);
+      // A scroller taller than the window counts up to the window's foot only.
+      column.getBoundingClientRect = () => ({ top: 0, bottom: 9000, height: 9000 }) as DOMRect;
+      expect(barClearancePx(view, 366, 418, 0)).toBe(418 - 366 + 8);
+    } finally { column.remove(); }
+  });
+
+  it("a pan that answers the person's typing and leaves the caret under the bar gets ONE 'nearest' scroll; a pan on its own never does", async () => {
+    vi.useFakeTimers();
+    const vv = installViewport(800);
+    const { view, viewRef, barRef } = mount();
+    view.focus();
+    vi.spyOn(view, "coordsAtPos").mockReturnValue({ left: 0, right: 0, top: 690, bottom: 720 }); // the bar's top is 716
+    renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: true, writing: true, onKeyboardClosed: () => {} }));
+    vv.move({ height: 500 });
+    await settle(30);
+    const scroll = vi.spyOn(EditorView, "scrollIntoView");
+    vv.move({ offsetTop: 60 }); // a hand scroll's pan
+    await settle(30);
+    expect(scroll).not.toHaveBeenCalled();
+    view.contentDOM.dispatchEvent(new Event("beforeinput")); // typed, then the browser pans
+    vv.move({ offsetTop: 20 });
+    await settle(30);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.calls[0]![1]).toEqual({ y: "nearest" });
+    vv.move({ offsetTop: 10 }); // the same input is not answered twice
+    await settle(30);
+    expect(scroll).toHaveBeenCalledTimes(1);
   });
 });

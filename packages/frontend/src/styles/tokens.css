@@ -63,13 +63,12 @@
   --ac-fs-title:     calc(var(--ac-fs-base) * 32 / 14);   /* 32   note title */
 
   --ac-fw-regular: 400;
-  --ac-fw-medium:  500;
   --ac-fw-bold:    700;
 
-  --ac-lh-title: 1.35;
-  --ac-lh-ui:    1.55;
+  --ac-lh-title: 1.3;
+  --ac-lh-ui:    1.5;
   --ac-lh-quote: 1.8;
-  --ac-lh-prose: 1.9;
+  --ac-lh-tight: 1;
 
   /* Hints, placeholders and empty states: muted, upright. CJK has no italic
      face, so the browser slants the glyphs (faux italic), which reads cheap. */
@@ -79,21 +78,17 @@
   /* ── Spacing ──────────────────────────────────────────────────────────── */
   --ac-space-1: 2px;
   --ac-space-2: 4px;
-  --ac-space-3: 6px;
   --ac-space-4: 8px;
   --ac-space-5: 12px;
   --ac-space-6: 16px;
-  --ac-space-7: 20px;
   --ac-space-8: 24px;
   --ac-space-9: 32px;
   --ac-space-10: 48px;
 
   /* ── Radii ────────────────────────────────────────────────────────────── */
-  --ac-radius-xs:   2px;    /* highlight marks */
-  --ac-radius-sm:   4px;    /* toolbar buttons, kbd, badges */
-  --ac-radius-md:   6px;    /* default */
-  --ac-radius-lg:   12px;   /* modal, sheet */
-  --ac-radius-xl:   16px;   /* large cards, bottom sheets */
+  --ac-radius-sm:   4px;    /* marks, toolbar buttons, kbd, badges */
+  --ac-radius-md:   8px;    /* default */
+  --ac-radius-lg:   12px;   /* modal, sheet, large cards */
   --ac-radius-full: 999px;  /* avatars, dots */
 
   /* ── Rows and controls (data-density below) ───────────────────────────── */
@@ -111,7 +106,6 @@
   --ac-prose-max:    640px;
   /* The centre pane's page column: the tab row above a note or tag, the tag page, and the
      left edge a wide view (表格…) keeps. One width and gutter, so switching tabs moves nothing. */
-  --ac-page-column:  744px;
   --ac-page-gutter:  24px;
   --ac-list-max:     720px;  /* lists read as one column: 全部標籤 */
   --ac-phone-gutter: 20px;
@@ -261,6 +255,7 @@ html[data-density="spacious"] { --ac-row: 36px; --ac-row-compact: 32px; }
   --ac-hover:       #ece8e0;
   --ac-selected:    #f2dfe0;
   --ac-line:        #e7e0d2;  /* hairline: tables, whiteboard, code */
+  --ac-field-line:  #878580;  /* input box edge; ≥3.07:1 on bg/surface/raised/elevated (WCAG 1.4.11) */
 
   --ac-ink:         #2b2720;  /* 13.54:1 on bg */
   --ac-ink-2:       #464239;  /* quotes, summaries */
@@ -305,6 +300,7 @@ html[data-density="spacious"] { --ac-row: 36px; --ac-row-compact: 32px; }
   --ac-hover:       #24211b;
   --ac-selected:    #3a292a;
   --ac-line:        #332e25;
+  --ac-field-line:  #77766f;  /* input box edge; ≥3.39:1 on every dark surface */
 
   --ac-ink:         #e8e3da;  /* 13.59:1 on bg */
   --ac-ink-2:       #c9c3b9;

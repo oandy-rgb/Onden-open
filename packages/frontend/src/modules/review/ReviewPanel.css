@@ -249,4 +249,4 @@
 }
 
 /* The cards of a note that were stopped, offered back above its queue. */
-.review-stopped-here { margin: 0 var(--ac-space-3, 12px) var(--ac-space-3, 12px); }
+.review-stopped-here { margin: 0 var(--ac-space-4) var(--ac-space-4); }

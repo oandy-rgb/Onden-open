@@ -63,7 +63,7 @@
   margin-bottom: var(--ac-space-4);
   padding: var(--ac-space-2) var(--ac-space-4);
   font-size: var(--onden-text-sm, 12px);
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-raised);
   color: var(--ac-ink);

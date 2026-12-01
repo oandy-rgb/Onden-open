@@ -4,7 +4,7 @@
   width: 100%;
   min-height: 36px;
   padding: var(--ac-space-4) var(--ac-space-5);
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: inherit;
@@ -17,7 +17,7 @@
 .ui-checkbox {
   display: flex;
   align-items: center;
-  gap: var(--ac-space-3);
+  gap: var(--ac-space-4);
   min-height: var(--ac-tap);
   cursor: pointer;
 }

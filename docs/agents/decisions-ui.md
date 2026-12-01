@@ -162,7 +162,7 @@
 - **手機（≤600px）貼底的面板一律用 `components/ui/Sheet`**（或選單的 `<Menu sheet>`／`<Popover sheet>`）；不自己寫圓角、safe-area、鍵盤處理，外觀記號在 `ui.css` 的 `--ui-sheet-*`；
   守門 `sheet.guard.test.ts`。`steady` 讓高度固定（有搜尋過濾清單的 sheet 一律用）；鍵盤高度由 Sheet 內的 `useVirtualKeyboard` 處理；601px 以上預設置中，貼底用 `desktop="bottom"`。
 - **Android 鍵盤讓版面縮小**：viewport 帶 `interactive-widget=resizes-content`（`appShell/head.ts` 的 `KEYBOARD_RULE`，每個 shell 都有）。游標只被**人造成的交易**捲進畫面，視窗縮放、
-  鍵盤高度變化、visual viewport 平移永不捲動；擁有者是 `lib/editorKeyboard.ts`（編輯器端）與 `hooks/useEditorKeyboard.ts`（React 端）。iOS 的 visualViewport 只用來擺工具列。
+  鍵盤高度變化、visual viewport 平移永不捲動；擁有者是 `lib/editorKeyboard.ts`（編輯器端）與 `hooks/useEditorKeyboard.ts`（React 端）。沒有 resizes-content 的（iOS Safari、平板 Chrome 的「桌面版網站」，不看 user agent，看「版面沒縮但 visual viewport 縮了」＝inset ＞ 0）visualViewport 用來擺工具列，也算進游標的底邊距：筆記欄的底還在視窗底、被鍵盤蓋住，所以邊距＝筆記欄底到工具列頂（含鍵盤高度）＋間隙（`barClearancePx`）；兩種瀏覽器都保證游標落在工具列上方。Chrome 在人打字後自己平移 visual viewport、工具列跟著升起時，只在「平移緊接在 `beforeinput` 之後、靜止 6 個影格、游標行在工具列下」才補一次「nearest」（每次輸入一次）；單純的平移（手捲）仍永不捲動。檢查 `typeAtTheEnd.mjs` 的 panning 情境（實機 Tab S9 補測抓到）。
 - **焦點、游標落點、捲動都歸編輯器**（`lib/editorTouch.ts` 管落點）：附在編輯器旁的浮層按下去不拿走焦點，共用層做一次（`usePopover` 的 `keepFocus`，表面外的按鈕用 `components/ui` 的 `keepFocus`）。
   守門規則 `fe-keyboard-state`、`fe-focus-steal-guard`、`fe-editor-scroll-margin`（`test/guards/allowlist/fileRules.ts`）。需要真機：Android Brave 按 `/` 選單邊緣不收鍵盤、點最後一行下方游標只落一次。
 - **鍵盤分段升起（2026-11-20，Tab S9 的三星鍵盤多一排工具列、升得慢）**：「鍵盤開好了」是鍵盤**大小**（`useVirtualKeyboard` 的 `size`，resizes-content 下 `height` 恆為 0）靜止 250 ms 之後，每次大小變化都重新計時，平移不重算也不捲動；

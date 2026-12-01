@@ -2,7 +2,7 @@
 .app-colors__swatches { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 .app-colors__swatch {
   display: flex; flex-direction: column; align-items: center; gap: var(--ac-space-2);
-  min-width: 64px; padding: var(--ac-space-3);
+  min-width: 64px; padding: var(--ac-space-4);
   border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md);
   background: transparent; color: var(--ac-ink-2); font: inherit; font-size: var(--ac-fs-caption); cursor: pointer;
 }
@@ -18,7 +18,7 @@
   content: ""; position: absolute; inset: 9px; border-radius: var(--ac-radius-full); background: var(--chip-accent);
 }
 .app-colors__custom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-6); }
-.app-colors__pick { display: flex; align-items: center; gap: var(--ac-space-3); font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
+.app-colors__pick { display: flex; align-items: center; gap: var(--ac-space-4); font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .app-colors__pick input[type="color"] {
   width: 40px; height: var(--ac-control-md); padding: 0; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-sm);
   background: transparent; cursor: pointer;

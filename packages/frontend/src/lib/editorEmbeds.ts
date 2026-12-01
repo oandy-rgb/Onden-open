@@ -16,7 +16,8 @@ import { createLongPress } from "./touchHold";
 //
 // A line of plain markdown images, `![alt](url)`, is shown the same way: the
 // pictures while the cursor is elsewhere, the text on the cursor (same reveal,
-// same strip, same long press; a tap on a picture does nothing).
+// same strip, same long press; a tap on a picture selects it — an outline — and leaves the caret and the
+// keyboard where they were).
 //
 // Showing `![[…]]` is always deliberate: the arrow keys into the line, a tap on
 // the thin strip after the embed (the end of its line), or a long press on a
@@ -60,6 +61,15 @@ function revealEmbedSource(view: EditorView, el: HTMLElement) {
   view.focus();
 }
 
+/** A press on a widget must not reach the browser's own caret placement: the
+ *  widget is not text, so the browser would drop the caret somewhere else in
+ *  the note (the end of it, on a tablet), open the keyboard and scroll there.
+ *  Taps the widget handles (links, checkboxes, the strip after it) are click
+ *  events and still arrive. */
+function keepCaretOnPress(el: HTMLElement) {
+  el.addEventListener("mousedown", (e) => { e.preventDefault(); });
+}
+
 class EmbedWidget extends WidgetType {
   private cleanup: (() => void) | null = null;
   /** `version`: the embedded note's text (embedSourceVersion), so a sync or
@@ -82,6 +92,7 @@ class EmbedWidget extends WidgetType {
     end.className = "cm-embed-end";
     end.addEventListener("click", () => revealEmbedSource(view, el));
     el.append(content, end);
+    keepCaretOnPress(el);
     this.cleanup = chain(this.cleanup, watchLongPress(el, () => revealEmbedSource(view, el)));
     return el;
   }
@@ -255,6 +266,8 @@ export function estimateImageLineHeight(images: readonly EditorImage[], contentW
   return (unknown && tallest === 0 ? UNKNOWN_IMAGE_HEIGHT : tallest) + IMAGE_LINE_EXTRA_PX;
 }
 
+const SELECTED_IMAGE = "cm-md-image-selected";
+
 /** A markdown image line: the pictures, each quietly replaced by its alt text
  *  if it fails to load (never a broken-image icon). */
 class ImageWidget extends WidgetType {
@@ -306,7 +319,21 @@ class ImageWidget extends WidgetType {
     end.className = "cm-embed-end";
     end.addEventListener("click", () => revealEmbedSource(view, el));
     el.append(content, end);
-    this.cleanup = watchLongPress(el, () => revealEmbedSource(view, el));
+    keepCaretOnPress(el);
+    // A tap on a picture selects it (framed); the room for the picture tools.
+    // A press anywhere else, or on another picture, clears the frame.
+    const clearOthers = (e: Event) => {
+      for (const sel of el.ownerDocument.querySelectorAll(`.${SELECTED_IMAGE}`)) if (sel !== e.target) sel.classList.remove(SELECTED_IMAGE);
+    };
+    content.addEventListener("click", (e) => {
+      if (!(e.target instanceof HTMLImageElement)) return;
+      clearOthers(e);
+      e.target.classList.add(SELECTED_IMAGE);
+    });
+    const doc = el.ownerDocument;
+    const pressElsewhere = (e: Event) => { if (!(e.target instanceof Node && content.contains(e.target))) content.querySelector(`.${SELECTED_IMAGE}`)?.classList.remove(SELECTED_IMAGE); };
+    doc.addEventListener("pointerdown", pressElsewhere, true);
+    this.cleanup = chain(() => doc.removeEventListener("pointerdown", pressElsewhere, true), watchLongPress(el, () => revealEmbedSource(view, el)));
     return el;
   }
   private cleanup: (() => void) | null = null;
@@ -344,6 +371,7 @@ const theme = EditorView.baseTheme({
   ".cm-md-images": { display: "flex", flexWrap: "wrap", gap: "8px" },
   // A phone screenshot at full width would be two screens tall: cap it, keep its shape.
   ".cm-md-image": { maxWidth: "100%", maxHeight: "min(60vh, 520px)", width: "auto", height: "auto", objectFit: "contain", borderRadius: "6px" },
+  ".cm-md-image-selected": { outline: "2px solid var(--ac-accent)", outlineOffset: "2px" },
   ".cm-md-image-missing": { color: "var(--ac-muted)", fontSize: "0.9em" },
   ".md-transclusion--editable, .md-drawing-tappable": { cursor: "pointer" },
 });

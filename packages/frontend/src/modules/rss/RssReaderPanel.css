@@ -28,7 +28,7 @@
 .rss-subscribe-input {
   flex: 1;
   min-width: 0;
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);

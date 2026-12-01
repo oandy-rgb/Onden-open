@@ -54,7 +54,7 @@
   background: color-mix(in srgb, var(--ac-ink) 8%, transparent);
   text-decoration: underline dotted color-mix(in srgb, var(--ac-muted) 70%, transparent);
   text-underline-offset: 3px;
-  border-radius: var(--ac-radius-xs);
+  border-radius: var(--ac-radius-sm);
 }
 .cm-editor .cm-selectionMatch.cm-searchMatch { background: color-mix(in srgb, var(--ac-accent) 22%, transparent); }
 

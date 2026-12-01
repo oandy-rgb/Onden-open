@@ -47,7 +47,7 @@
   .tk-sheet {
     max-height: 88vh; overflow-y: auto;
     background: var(--ac-surface); color: var(--ac-ink);
-    border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-xl);
+    border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg);
   }
 }
 .tk-sheet-top { display: flex; gap: var(--ac-space-4); align-items: center; }
@@ -73,7 +73,7 @@
 .tk-sheet-rows + .tk-sheet-rows { margin-top: 0; border-top: 0; }
 .tk-sheet-rows > .tk-sheet-example { margin: var(--ac-space-5) var(--ac-space-1); }
 .tk-pill--on { background: var(--ac-accent); border-color: var(--ac-accent); color: var(--ac-accent-ink); }
-.tk-sheet-input { min-height: var(--ac-tap); padding: 0 var(--ac-space-5); margin: var(--ac-space-4) 0; font: inherit; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: inherit; box-sizing: border-box; }
+.tk-sheet-input { min-height: var(--ac-tap); padding: 0 var(--ac-space-5); margin: var(--ac-space-4) 0; font: inherit; border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: inherit; box-sizing: border-box; }
 .tk-sheet-input--n { width: 72px; }
 .tk-sheet-custom { display: flex; align-items: center; gap: var(--ac-space-4); }
 .tk-sheet-example { margin: var(--ac-space-2) var(--ac-space-4); font-size: var(--ac-fs-xs); color: var(--ac-muted); }

@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { EditorView } from "@codemirror/view";
 import { barClearance, BAR_GAP_PX, barClearancePx, baseRoomPx, keepCaretLineStill, roomSlot, scrollerOf, setBarClearance, SHORT_VISIBLE_PX, TYPING_SHORT_ATTR, whenNotComposing } from "../lib/editorKeyboard";
 import { setRootAttribute, setRootStyle } from "../lib/documentAccess";
-import { collapseEndRoom, endRoom } from "../lib/editorEndRoom";
+import { afterEndRoomPlaced, collapseEndRoom, endRoom } from "../lib/editorEndRoom";
 import { observeSize } from "../lib/observeSize";
 import { useVirtualKeyboard, visibleViewportBottom } from "./useVirtualKeyboard";
 
@@ -13,6 +13,8 @@ const KEYBOARD_CLOSE_MS = 350;
 /** The keyboard's rise is an animation (on a tablet with a tall top row it comes in steps). It is over when what scrolls the
  *  editor has not changed size, and the keyboard's size has not changed, for this many frames; no fixed time. Pans never count. */
 const QUIET_FRAMES = 6;
+/** A pan that comes this soon after the person's own input answers it (Chrome pans the visual viewport to keep the caret in view). */
+const TYPING_PAN_MS = 800;
 
 export interface EditorKeyboardOptions {
   viewRef: RefObject<EditorView | null>;
@@ -47,18 +49,22 @@ export function useEditorKeyboard({ viewRef, barRef, barUp, writing, onKeyboardC
   }, [barRef, shortenColumn]);
 
   // Margin: the caret stays clear of the bar: what of the scroller's foot the bar covers (lib/editorKeyboard barClearancePx).
-  // Follows the bar's own height (it changes with a selection) and the scroller's, never the keyboard's rise itself.
+  // Follows the bar's own height (it changes with a selection) and the scroller's. Where the bar is placed by the inset (only the
+  // visual viewport shrank) the bar's top moves with the keyboard, and the margin from the scroller's foot with it: re-measured per
+  // inset. That only updates the margin; nothing scrolls because the keyboard moved (the caret rule in lib/editorKeyboard).
   useEffect(() => {
     const view = viewRef.current;
     const bar = barRef.current;
     if (!view) return;
     const apply = () => {
-      const px = barUp && bar ? barClearancePx(view, bar.getBoundingClientRect().top, visibleViewportBottom()) : 0;
+      const px = barUp && bar ? barClearancePx(view, bar.getBoundingClientRect().top, visibleViewportBottom(), insetRef.current) : 0;
       if (view.state.field(barClearance, false) !== px) view.dispatch({ effects: setBarClearance.of(px) });
     };
     apply();
-    return barUp ? observeSize([bar, scrollerOf(view)], apply) : undefined;
-  }, [viewRef, barRef, barUp, shortenColumn]);
+    // The editor's own size too: a note that fits has the page as its scroller until the room under its last line (or typing) makes the
+    // note column scroll, and the margin is measured from whichever scrolls then.
+    return barUp ? observeSize([bar, scrollerOf(view), view.dom], apply) : undefined;
+  }, [viewRef, barRef, barUp, shortenColumn, keyboard.inset]);
 
   // Room under the last line. On a computer (no touch bar) the comfort room comes when the last line nears the bottom, as always. On a
   // touch screen: where the browser shrinks the layout for the keyboard (Android: the inset stays 0) there is none: the note column
@@ -104,10 +110,13 @@ export function useEditorKeyboard({ viewRef, barRef, barUp, writing, onKeyboardC
       // keyboard and must not pull the page back to the caret. A keyboard that GROWS re-runs this effect (`keyboard.size`).
       stop();
       const cover = Math.round(insetRef.current + (barRef.current?.getBoundingClientRect().height ?? 0) + BAR_GAP_PX);
-      if (insetRef.current > 0) roomApply.current(Math.max(room.current, baseRoomPx(visibleViewportBottom()), cover));
-      whenNotComposing(view, () => {
-        if (view.hasFocus) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "nearest" }) });
+      const nearest = () => whenNotComposing(view, () => {
+        if (view.dom.isConnected && view.hasFocus) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "nearest" }) });
       });
+      if (insetRef.current > 0) {
+        roomApply.current(Math.max(room.current, baseRoomPx(visibleViewportBottom()), cover));
+        afterEndRoomPlaced(view, nearest); // the room is what lets the end of the note rise above the keyboard: scroll once it is there
+      } else nearest();
     };
     const tick = () => { frame = ++quiet >= QUIET_FRAMES ? 0 : requestAnimationFrame(tick); if (!frame) settled(); };
     const restart = () => { quiet = 0; if (!frame) frame = requestAnimationFrame(tick); };
@@ -115,6 +124,37 @@ export function useEditorKeyboard({ viewRef, barRef, barUp, writing, onKeyboardC
     stop = observeSize(scrollerOf(view), restart);
     return () => { cancelAnimationFrame(frame); stop(); };
   }, [viewRef, barRef, writing, barUp, keyboard.open, keyboard.size]);
+
+  // The browser pans the visual viewport after the person typed (Chrome keeps the caret in view), and the bar, placed by the inset,
+  // rides with the pan: it can land over the line the caret rule just placed against its old position. Once that pan has been still
+  // for QUIET_FRAMES, ONE "nearest" scroll if the caret line is under the bar, and only for a pan that follows the person's own input
+  // (`beforeinput`: typing, Enter, paste, IME) within TYPING_PAN_MS. A pan on its own (a hand scroll) never scrolls: the feedback
+  // that lib/editorKeyboard describes. The margin is already current here (its effect runs on the same inset change).
+  const typedAt = useRef(-Infinity);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !writing) return;
+    const arm = () => { typedAt.current = performance.now(); };
+    view.contentDOM.addEventListener("beforeinput", arm);
+    return () => view.contentDOM.removeEventListener("beforeinput", arm);
+  }, [viewRef, writing]);
+  useEffect(() => {
+    const view = viewRef.current;
+    const bar = barRef.current;
+    if (!view || !bar || !writing || !barUp || keyboard.inset <= 0 || performance.now() - typedAt.current > TYPING_PAN_MS) return;
+    let quiet = 0;
+    let frame = 0;
+    const tick = () => {
+      if (++quiet < QUIET_FRAMES) { frame = requestAnimationFrame(tick); return; }
+      frame = 0;
+      const caret = view.coordsAtPos(view.state.selection.main.head);
+      if (!view.hasFocus || !caret || caret.bottom <= bar.getBoundingClientRect().top) return;
+      typedAt.current = -Infinity; // one correction per input
+      whenNotComposing(view, () => { if (view.dom.isConnected) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "nearest" }) }); });
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [viewRef, barRef, writing, barUp, keyboard.inset]);
 
   // Short typing layout: the shell's top bar and tab strip step aside while the visible height is small (lib/editorKeyboard).
   // Decided once per keyboard size, not per frame; leaving (keyboard closed, focus left, unmount) puts them back.

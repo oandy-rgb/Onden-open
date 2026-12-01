@@ -28,6 +28,8 @@ const PROFILES = [
   { name: "pixel5", device: playwright.devices["Pixel 5"], resizes: true, keyboard: 330 },
   { name: "iphone13", device: playwright.devices["iPhone 13"], resizes: false, keyboard: 300 },
   { name: "tablet-1204x714", device: TAB_S9, resizes: true, keyboard: 350 },
+  // Chrome on a tablet in "desktop site" mode / iPad: the wide layout, the note column scrolls, only the visual viewport shrinks.
+  { name: "tablet-desktop-site-1204x714", device: TAB_S9, resizes: false, keyboard: 350 },
 ];
 const TAPS = ["text", "empty line", "below the last line", "line under the keyboard"];
 const RISES = ["instant", "in three steps"];

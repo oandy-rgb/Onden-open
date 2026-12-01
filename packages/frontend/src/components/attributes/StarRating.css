@@ -5,7 +5,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ac-space-1);
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
 }
 
 .star-rating .star {
@@ -15,7 +15,7 @@
   padding: 0 var(--ac-space-1);
   margin: 0;
   font-size: var(--ac-fs-ui-touch);
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   color: var(--ac-muted);
   cursor: default;
   transition: color var(--onden-motion-fast) var(--onden-motion-ease), transform var(--onden-motion-fast) var(--onden-motion-ease);
@@ -42,7 +42,7 @@
   margin-left: var(--ac-space-2);
   padding: 0 var(--ac-space-1);
   font-size: var(--ac-fs-small);
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   color: var(--ac-muted);
   cursor: pointer;
   opacity: var(--ac-opacity-disabled);

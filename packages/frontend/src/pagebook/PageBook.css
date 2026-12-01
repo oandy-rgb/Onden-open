@@ -101,3 +101,8 @@
   cursor: pointer;
   touch-action: manipulation; /* no iOS double-tap zoom on the chip */
 }
+
+/* Touch: the drawn button keeps its size; an invisible box grows its reach to 44. */
+@media (pointer: coarse) {
+  .pagebook-zoom::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, var(--onden-tap)); height: max(100%, var(--onden-tap)); transform: translate(-50%, -50%); }
+}

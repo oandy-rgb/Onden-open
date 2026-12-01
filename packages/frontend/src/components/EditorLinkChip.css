@@ -8,7 +8,7 @@
   height: var(--ac-control-md);
   padding: 0 var(--ac-space-5);
   border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-xl);
+  border-radius: var(--ac-radius-lg);
   background: var(--ac-surface);
   color: var(--ac-accent);
   font: inherit;

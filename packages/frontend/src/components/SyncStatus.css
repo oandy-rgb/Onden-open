@@ -18,7 +18,7 @@
 
 .sync-status .sync-pending-count {
   font-size: var(--ac-fs-xs);
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   padding: var(--ac-space-1) var(--ac-space-2);
   border-radius: var(--ac-radius-md);
   color: var(--ac-muted);
@@ -54,7 +54,7 @@
 
 .sync-status-label {
   font-size: var(--ac-fs-xs);
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   color: var(--ac-muted);
   white-space: nowrap;
 }

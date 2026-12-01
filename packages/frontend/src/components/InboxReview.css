@@ -142,7 +142,7 @@
   gap: var(--ac-space-2);
   padding: var(--ac-space-2) var(--ac-space-4);
   font-size: var(--ac-fs-xs);
-  border-radius: var(--ac-radius-xs);
+  border-radius: var(--ac-radius-sm);
   border: var(--ac-border-thin) solid var(--ac-line);
   background: var(--ac-surface);
   color: var(--ac-ink);

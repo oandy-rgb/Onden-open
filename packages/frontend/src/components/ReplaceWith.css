@@ -10,11 +10,11 @@
 .ui-replace-item:not(:has(.ui-replace-thumb)) { grid-template-columns: minmax(0, 1fr); padding: var(--ac-space-2); }
 .ui-replace-item:hover { background: var(--ac-hover); }
 .ui-replace-item.is-shown { border-color: var(--ac-accent); background: var(--ac-selected); }
-.ui-replace-thumb { display: block; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-xs); overflow: hidden; pointer-events: none; }
+.ui-replace-thumb { display: block; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-sm); overflow: hidden; pointer-events: none; }
 .ui-replace-name { display: inline-flex; gap: var(--ac-space-1); align-items: center; font-size: var(--ac-fs-small); }
 .ui-replace-actions { display: flex; gap: var(--ac-space-2); justify-content: flex-end; }
 
-.ui-replace--sheet { padding: var(--ac-space-1) var(--ac-space-3) var(--ac-space-2); }
+.ui-replace--sheet { padding: var(--ac-space-1) var(--ac-space-4) var(--ac-space-2); }
 .ui-replace--sheet .ui-replace-list { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; padding-bottom: var(--ac-space-1); }
 .ui-replace--sheet .ui-replace-item { flex: none; width: 128px; grid-template-columns: minmax(0, 1fr); text-align: center; }
 .ui-replace--sheet .ui-replace-actions .ui-btn { min-height: var(--ac-tap); }

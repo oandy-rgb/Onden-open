@@ -3872,6 +3872,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "A temporary session can't be removed from the members. End it instead.": "臨時工作階段不能從成員中移除，請改為結束它。",
   "A temporary session can't do what can't be undone. Do it on your own device.": "臨時工作階段不能做無法復原的事，請在自己的裝置上做。",
   "That request is too large.": "這個請求太大了。",
+  "That request couldn't be read: a field was given twice.": "這個請求讀不懂：同一個欄位出現了兩次。",
   "Syncing between devices isn't turned on for this server.": "這台伺服器沒有開啟裝置之間的同步。",
   "That text is too long.": "這段文字太長了。",
   "Only the workspace owner can sync this data to another device.": "只有工作區擁有者可以把這份資料同步到另一台裝置。",

@@ -14,6 +14,7 @@ import { ScopeError } from "../spine/toolScope.js";
 import { AuthorityError } from "../spine/mutate.js";
 import { ActorGoneError } from "../spine/actor.js";
 import { actorGoneDuring } from "../spine/currentActor.js";
+import { AmbiguousJsonError, parseUnambiguousJson } from "../services/requestJson.js";
 export { mcpSafeError };
 
 // MCP-protocol surface (JSON-RPC over Streamable HTTP) alongside the
@@ -148,7 +149,9 @@ async function buildMcpServer(ctx: { actor: ActorCtx; workspaceId: string }, nam
 type RpcCall = { method?: unknown; id?: unknown; params?: { name?: unknown } } | null;
 async function rpcCalls(req: Request): Promise<RpcCall[]> {
   if (req.method !== "POST") return [];
-  const body: unknown = await req.clone().json().catch(() => null);
+  // Not JSON at all is left to the transport, which answers with its own parse error; an ambiguous body is refused here (AmbiguousJsonError).
+  let body: unknown = null;
+  try { body = parseUnambiguousJson(await req.clone().text()); } catch (err) { if (err instanceof AmbiguousJsonError) throw err; }
   return (Array.isArray(body) ? body : [body]) as RpcCall[];
 }
 
@@ -179,8 +182,13 @@ router.all("/", async (c) => {
       id: null,
     }, 401);
   }
+  let calls: RpcCall[];
+  try { calls = await rpcCalls(c.req.raw); } catch (err) {
+    // JSON-RPC "Invalid Request", with the same fixed message every route gives for an ambiguous body.
+    if (err instanceof AmbiguousJsonError) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: err.message } }, 400);
+    throw err;
+  }
   const workspaceId = await getWorkspaceId();
-  const calls = await rpcCalls(c.req.raw);
   const gated = await gatePromptsList(calls, { actor, workspaceId });
   if (gated) return c.json(gated, 200);
   // Stateless transport is single-use per SDK contract — build fresh

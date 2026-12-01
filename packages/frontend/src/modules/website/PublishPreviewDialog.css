@@ -21,3 +21,18 @@
 .publish-review-site-frame { flex: 1 1 auto; min-height: 0; overflow: auto; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
 .publish-left-out-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); margin-top: var(--ac-space-4); }
 .publish-review-site-note { margin: var(--ac-space-4) var(--ac-space-5) 0; }
+/* 「會一起公開的圖」: small pictures on the paper they were drawn on, with the notes they are in. */
+.publish-pictures-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ac-space-4); }
+.publish-picture { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--ac-space-5); align-items: center; }
+.publish-picture-thumb { width: 72px; height: 54px; object-fit: contain; background: var(--ac-pure-white); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-sm); }
+.publish-picture-notes { overflow-wrap: anywhere; font-size: var(--ac-fs-caption); }
+/* In a narrow dialog (a phone) the button goes under the note names, which keep the width of the row. */
+.publish-pictures { container-type: inline-size; }
+@container (max-width: 480px) {
+  .publish-picture { grid-template-columns: 72px minmax(0, 1fr); align-items: start; }
+  .publish-picture > :last-child { grid-column: 2; justify-self: start; }
+}
+/* The first publish's language question: the label and its choice on one line, wrapping on a narrow dialog. */
+.publish-review-language { margin-top: var(--ac-space-4); }
+.publish-review-language-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
+.publish-review-language .publish-review-hint { margin: var(--ac-space-3) 0 0; }

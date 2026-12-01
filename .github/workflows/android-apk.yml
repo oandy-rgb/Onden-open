@@ -36,7 +36,12 @@ jobs:
 
       # Installs the Android command-line tools and accepts the SDK licences, so
       # Gradle can fetch the platform in variables.gradle (compileSdkVersion).
+      # The runner already ships an SDK. The action's default package list asks for
+      # `tools`, which no longer exists in cmdline-tools 16 (sdkmanager exits 1),
+      # so request only platform-tools.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - run: npm ci
 

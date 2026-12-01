@@ -43,6 +43,17 @@ export const SCREENS = [
     await h.page.evaluate(() => document.querySelector(".split-root")?.style.setProperty("--split-ratio", "0.3"));
     await settle(h, 500);
   } },
+  { id: "split-note-note-full", name: "並排：兩則筆記，寬度設成「滿版」（--onden-note-measure: 100cqw），左邊 0.65", async go(h) {
+    if (h.phone) skip("手機沒有並排");
+    await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
+    // What Settings › Appearance › Width › Edge to edge sets (settings/appearance.ts note.measure): the column is the pane's width, not the window's.
+    await h.page.evaluate(() => {
+      document.documentElement.style.setProperty("--onden-note-measure", "100cqw");
+      document.documentElement.style.setProperty("--onden-note-gutter", "48px");
+      document.querySelector(".split-root")?.style.setProperty("--split-ratio", "0.65");
+    });
+    await settle(h, 500);
+  } },
   { id: "note-children", name: "筆記：有子筆記", go: (h) => open(h, note(IDS.parent)) },
   { id: "note-parent-picker", tablet: true, name: "筆記：打開「移到…」的上層清單（標題上方）", async go(h) {
     await open(h, note(IDS.childB));

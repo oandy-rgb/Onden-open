@@ -8,7 +8,8 @@
    the note keeps its words. The measure needs nothing: it is a max-width on a column that is already the side's width.
    The font keeps following the window. */
 .split-root--on > .split-left { container: split-side / inline-size; }
-.split-pane { container-name: split-side; }
+/* The right side is also a pane: its note reads @container pane like the left workspace does (.overview-workspace). */
+.split-pane { container-name: split-side pane; }
 @container split-side (max-width: 560px) {
   .note-document { --onden-note-gutter: 20px; }
   /* The info column (300px) would take the whole half and leave the note no width: it folds away, as 「資訊」 does by hand. */

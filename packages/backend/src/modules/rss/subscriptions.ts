@@ -7,7 +7,8 @@
 // a subscription is a setting, so it records no domain event (sources.ts).
 
 import { assertAuthority, assertMayReachOut, personalDataOwnerId } from "../../spine/authority.js";
-import { pool, q } from "../../db.js";
+import { sql } from "kysely";
+import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { drainOutbox } from "../../services/outbox.js";
 import { newNoteSlugScope, newNoteSpace } from "../../services/spaces.js";
@@ -95,15 +96,12 @@ export async function subscribe(actor: ActorCtx, workspaceId: string, input: Sub
   // be renamed.
   let autoTag: string | undefined;
   if (input.autoTag) {
-    const tags = await pool.query<{ id: string }>(
-      `SELECT id FROM content_nodes WHERE workspace_id = $1 AND ${tagNodeSql()}
-        AND ${liveNodeSql()} AND title = $2`,
-      [workspaceId, input.autoTag],
-    );
-    if (tags.rows.length !== 1) {
-      return { status: 422, body: { error: tags.rows.length ? "auto_tag_ambiguous" : "auto_tag_unknown" } };
+    const tags = await db.selectFrom("content_nodes").select("id").where("workspace_id", "=", workspaceId)
+      .where(sql<boolean>`${sql.raw(tagNodeSql())}`).where(sql<boolean>`${sql.raw(liveNodeSql())}`).where("title", "=", input.autoTag).execute();
+    if (tags.length !== 1) {
+      return { status: 422, body: { error: tags.length ? "auto_tag_ambiguous" : "auto_tag_unknown" } };
     }
-    autoTag = tags.rows[0]!.id;
+    autoTag = tags[0]!.id;
   }
   const made = await mutatePersonal({ actor, workspaceId, apply: async ({ actor: current }): Promise<Answer & { outboxId?: string }> => {
     const spaceId = await newSourceSpace(current, workspaceId);
@@ -198,12 +196,12 @@ function defaultJson(d: { tagIds: string[]; parentId: string | null; origin: str
  *  read. */
 export async function unsubscribe(actor: ActorCtx, workspaceId: string, sourceId: string): Promise<Answer> {
   return changeSource(actor, workspaceId, sourceId, async (source) => {
-    const counts = (await q<{ kept: string; cleared: string }>(
-      `SELECT count(*) FILTER (WHERE live) AS kept, count(*) FILTER (WHERE NOT live AND tombstoned_at IS NULL) AS cleared
-         FROM (SELECT s.tombstoned_at,
-                      EXISTS (SELECT 1 FROM content_nodes sn WHERE sn.id = s.saved_node_id AND ${liveNodeSql("sn")}) AS live
-                 FROM rss_staging s WHERE s.workspace_id = $1 AND s.subscription_id = $2) x`,
-      [workspaceId, sourceId])).rows[0]!;
+    const staged = db.selectFrom("rss_staging as s")
+      .select(["s.tombstoned_at", sql<boolean>`EXISTS (SELECT 1 FROM content_nodes sn WHERE sn.id = s.saved_node_id AND ${sql.raw(liveNodeSql("sn"))})`.as("live")])
+      .where("s.workspace_id", "=", workspaceId).where("s.subscription_id", "=", sourceId).as("x");
+    const counts = await db.selectFrom(staged)
+      .select([sql<string>`count(*) FILTER (WHERE live)`.as("kept"), sql<string>`count(*) FILTER (WHERE NOT live AND tombstoned_at IS NULL)`.as("cleared")])
+      .executeTakeFirstOrThrow();
     await removeSource(workspaceId, sourceId);
     return {
       status: 200,
@@ -252,34 +250,33 @@ export async function subscriptionList(actor: ActorCtx | null, workspaceId: stri
   const visible = await listSources(actor, workspaceId);
 
   // Unseen counts only for the sources listed above (already read-scoped).
-  const counts = await pool.query<{ subscription_id: string; unseen: string; latest: Date | string | null }>(
-    `SELECT subscription_id, count(*) AS unseen, max(fetched_at) AS latest
-       FROM rss_staging
-      WHERE workspace_id = $1 AND tombstoned_at IS NULL AND NOT ${seenSql("$2")} AND ${notMutedSql("$2")}
-        AND subscription_id = ANY($3::uuid[])
-      GROUP BY subscription_id`,
-    [workspaceId, actor ? personalDataOwnerId(actor) : "", visible.map((row) => row.id)],
-  );
-  const unseen = new Map(counts.rows.map((row) => [row.subscription_id, Number(row.unseen)]));
+  const actorId = actor ? personalDataOwnerId(actor) : "";
+  const visibleIds = visible.map((row) => row.id);
+  const counts = await db.selectFrom("rss_staging")
+    .select(["subscription_id", sql<string>`count(*)`.as("unseen"), sql<Date | null>`max(fetched_at)`.as("latest")])
+    .where("workspace_id", "=", workspaceId).where("tombstoned_at", "is", null)
+    .where(numberedSql<boolean>(`NOT ${seenSql("$1")} AND ${notMutedSql("$1")}`, [actorId]))
+    .where(sql<boolean>`subscription_id = ANY(${visibleIds}::uuid[])`)
+    .groupBy("subscription_id").execute();
+  const unseen = new Map(counts.map((row) => [row.subscription_id, Number(row.unseen)]));
   // When the newest unseen article arrived: the reader's nav dot compares it
   // with the newest arrival it has shown (server time on both sides).
   const iso = (v: Date | string | null) => (v === null ? null : new Date(v).toISOString());
-  const latestUnseen = new Map(counts.rows.map((row) => [row.subscription_id, iso(row.latest)]));
+  const latestUnseen = new Map(counts.map((row) => [row.subscription_id, iso(row.latest)]));
   const latestOverall = [...latestUnseen.values()].reduce<string | null>((a, b) => (b && (!a || b > a) ? b : a), null);
   // auto_tag is stored by id; show the title.
   const tagIds = visible.map((row) => row.auto_tag_id).filter((v): v is string => v !== null);
-  const autoTagTitles = new Map((await pool.query<{ id: string; title: string }>(
-    `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND ${liveTagNodeSql()}`,
-    [workspaceId, tagIds],
-  )).rows.map((t) => [t.id, t.title]));
+  const autoTagTitles = new Map((await db.selectFrom("content_nodes").select([sql<string>`id::text`.as("id"), "title"])
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id = ANY(${tagIds}::uuid[])`).where(sql<boolean>`${sql.raw(liveTagNodeSql())}`).execute())
+    .map((t) => [t.id, t.title]));
 
   // Where 存 puts an article from each source (destination.ts), parents
   // already limited to ones this reader can see.
   const defaults = await saveDefaults(actor, workspaceId, visible);
   const parentIds = [...new Set([...defaults.values()].flatMap((d) => d.parentId ? [d.parentId] : []))];
-  const parentTitles = new Map((await pool.query<{ id: string; title: string }>(
-    `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`,
-    [workspaceId, parentIds])).rows.map((r) => [r.id, r.title]));
+  const parentTitles = new Map((await db.selectFrom("content_nodes").select([sql<string>`id::text`.as("id"), "title"])
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id = ANY(${parentIds}::uuid[])`).execute())
+    .map((r) => [r.id, r.title]));
   const workspaceDefault = await moduleDefault(workspaceId);
   // Where each source's own articles live: a link there opens in the reader (sourcePrefix.ts).
   const prefixes = await articlePrefixes(workspaceId, visible.map((row) => row.id));

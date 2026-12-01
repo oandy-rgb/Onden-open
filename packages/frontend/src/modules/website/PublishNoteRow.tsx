@@ -167,7 +167,7 @@ export default function PublishNoteRow({ node, readOnly }: NoteHeaderActionProps
         </div>
       </div>
       {review.pending && (
-        <PublishPreviewDialog pending={review.pending} publishing={review.publishing} online={online}
+        <PublishPreviewDialog pending={review.pending} publishing={review.publishing} online={online} language={review.language}
           onConfirm={confirmPublish} onCancel={review.cancel} onChanged={() => void review.refresh()} />
       )}
     </div>

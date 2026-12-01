@@ -27,8 +27,9 @@
 // attributes onto the NOTE a save materializes (save.ts): that is content, and
 // `_rss_source` there is the subscription's id.
 
-import { q, allowUnstampedWrite } from "../../db.js";
-import { db } from "../../dbKysely.js";
+import { sql } from "kysely";
+import { allowUnstampedWrite } from "../../db.js";
+import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { readableSpaceScopeSql } from "../../services/readPolicy.js";
 import { assertAuthority, carriedActorId } from "../../spine/authority.js";
@@ -96,30 +97,34 @@ const fromRow = (row: RawSourceRow): SourceRow => ({
 });
 
 // A subscription in a deleted space is inert: neither listed nor fetched.
-const FROM = `rss_subscriptions r JOIN spaces sp ON sp.id = r.space_id AND sp.deleted_at IS NULL`;
-const COLS = `r.id, r.workspace_id, r.space_id, r.title, r.url, r.created_by_actor_id::text AS created_by_actor_id,
-  r.created_at, r.etag, r.last_modified, r.fetch_interval_minutes, r.last_fetched_at, r.last_error,
-  r.auto_tag_id, r.embed, r.auto_dismiss_days, r.default_tag_ids, r.default_parent_id, r.always_fulltext, r.voice, r.display_mode`;
+const sourceRows = () => db.selectFrom("rss_subscriptions as r")
+  .innerJoin("spaces as sp", (join) => join.onRef("sp.id", "=", "r.space_id").on("sp.deleted_at", "is", null))
+  .select([
+    "r.id", "r.workspace_id", "r.space_id", "r.title", "r.url", sql<string | null>`r.created_by_actor_id::text`.as("created_by_actor_id"),
+    "r.created_at", "r.etag", "r.last_modified", "r.fetch_interval_minutes", "r.last_fetched_at", "r.last_error",
+    "r.auto_tag_id", "r.embed", "r.auto_dismiss_days", "r.default_tag_ids", "r.default_parent_id", "r.always_fulltext", "r.voice", "r.display_mode",
+  ]);
+// voice and display_mode are text columns; the writers hold them to SOURCE_VOICES / SOURCE_DISPLAY_MODES.
+const toSource = (row: object): SourceRow => fromRow(row as RawSourceRow);
 
 /** The caller's readable sources, by title. */
 export async function listSources(actor: ActorCtx | null, workspaceId: string): Promise<SourceRow[]> {
-  const params: unknown[] = [workspaceId];
+  const params: unknown[] = [];
   const scope = readableSpaceScopeSql(actor, "r", params);
-  const r = await q<RawSourceRow>(
-    `SELECT ${COLS} FROM ${FROM} WHERE r.workspace_id = $1 AND ${scope} ORDER BY r.title ASC, r.id`,
-    params,
-  );
-  return r.rows.map(fromRow);
+  const rows = await sourceRows()
+    .where("r.workspace_id", "=", workspaceId).where(numberedSql<boolean>(scope, params))
+    .orderBy("r.title", "asc").orderBy("r.id").execute();
+  return rows.map(toSource);
 }
 
 /** One source the caller may read, or null (missing and unreadable look the
  *  same: no existence leak). */
 export async function getSource(actor: ActorCtx | null, workspaceId: string, id: string): Promise<SourceRow | null> {
-  const params: unknown[] = [workspaceId, id];
+  const params: unknown[] = [];
   const scope = readableSpaceScopeSql(actor, "r", params);
-  const r = await q<RawSourceRow>(
-    `SELECT ${COLS} FROM ${FROM} WHERE r.workspace_id = $1 AND r.id = $2 AND ${scope}`, params);
-  return r.rows[0] ? fromRow(r.rows[0]) : null;
+  const row = await sourceRows()
+    .where("r.workspace_id", "=", workspaceId).where("r.id", "=", id).where(numberedSql<boolean>(scope, params)).executeTakeFirst();
+  return row ? toSource(row) : null;
 }
 
 /** Can the caller read source `id`? */
@@ -136,22 +141,20 @@ export async function findSource(
   workspaceId: string, by: { id: string } | { url: string; spaceId: string },
 ): Promise<SourceRow | null> {
   if ("id" in by) {
-    const r = await q<RawSourceRow>(
-      `SELECT ${COLS} FROM ${FROM} WHERE r.workspace_id = $1 AND r.id = $2`, [workspaceId, by.id]);
-    return r.rows[0] ? fromRow(r.rows[0]) : null;
+    const row = await sourceRows().where("r.workspace_id", "=", workspaceId).where("r.id", "=", by.id).executeTakeFirst();
+    return row ? toSource(row) : null;
   }
   const key = feedUrlKey(by.url);
   if (!key) return null;
-  const r = await q<RawSourceRow>(
-    `SELECT ${COLS} FROM ${FROM} WHERE r.workspace_id = $1 AND r.space_id = $2 ORDER BY r.created_at ASC, r.id`,
-    [workspaceId, by.spaceId]);
-  const hit = r.rows.find((row) => feedUrlKey(row.url) === key);
-  return hit ? fromRow(hit) : null;
+  const rows = await sourceRows()
+    .where("r.workspace_id", "=", workspaceId).where("r.space_id", "=", by.spaceId).orderBy("r.created_at", "asc").orderBy("r.id").execute();
+  const hit = rows.find((row) => feedUrlKey(row.url) === key);
+  return hit ? toSource(hit) : null;
 }
 
 /** Does the workspace follow any feed? (The module library's "in use".) */
 export async function hasSources(workspaceId: string): Promise<boolean> {
-  return ((await q(`SELECT 1 FROM rss_subscriptions WHERE workspace_id = $1 LIMIT 1`, [workspaceId])).rowCount ?? 0) > 0;
+  return (await db.selectFrom("rss_subscriptions").select(sql<number>`1`.as("one")).where("workspace_id", "=", workspaceId).limit(1).execute()).length > 0;
 }
 
 /** Changing a source needs the `edit` permission in its space (a delegated
@@ -197,17 +200,12 @@ export type SourceOptions = {
 export async function createSource(
   workspaceId: string, actor: ActorCtx, opts: SourceOptions,
 ): Promise<{ id: string; outboxId: string }> {
-  const r = await q<{ id: string }>(
-    `INSERT INTO rss_subscriptions
-       (workspace_id, space_id, title, url, created_by_actor_id, fetch_interval_minutes, auto_tag_id, embed,
-        auto_dismiss_days, default_tag_ids, default_parent_id, voice)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid[], $11, $12)
-     RETURNING id`,
-    [workspaceId, opts.spaceId, opts.title, opts.url, carriedActorId(actor), opts.fetchIntervalMinutes ?? DEFAULT_INTERVAL_MINUTES,
-      opts.autoTag ?? null, opts.embed ?? false, opts.autoDismissDays ?? null,
-      opts.saveDefault?.tagIds ?? null, opts.saveDefault?.parentId ?? null, opts.voice ?? "media"],
-  );
-  const id = r.rows[0]!.id;
+  const { id } = await db.insertInto("rss_subscriptions").values({
+    workspace_id: workspaceId, space_id: opts.spaceId, title: opts.title, url: opts.url, created_by_actor_id: carriedActorId(actor),
+    fetch_interval_minutes: opts.fetchIntervalMinutes ?? DEFAULT_INTERVAL_MINUTES, auto_tag_id: opts.autoTag ?? null, embed: opts.embed ?? false,
+    auto_dismiss_days: opts.autoDismissDays ?? null, default_tag_ids: opts.saveDefault?.tagIds ?? null,
+    default_parent_id: opts.saveDefault?.parentId ?? null, voice: opts.voice ?? "media",
+  }).returning("id").executeTakeFirstOrThrow();
   // First fetch rides the outbox rail like every periodic one.
   return { id, outboxId: await enqueueRssFetch(workspaceId, id) };
 }
@@ -220,13 +218,13 @@ export async function writeSourceSettings(
   change: { saveDefault?: Destination | null; alwaysFulltext?: boolean; voice?: SourceVoice; displayMode?: SourceDisplayMode },
 ): Promise<void> {
   if (change.saveDefault !== undefined) {
-    await q(
-      `UPDATE rss_subscriptions SET default_tag_ids = $3::uuid[], default_parent_id = $4 WHERE workspace_id = $1 AND id = $2`,
-      [workspaceId, id, change.saveDefault?.tagIds ?? null, change.saveDefault?.parentId ?? null]);
+    await db.updateTable("rss_subscriptions")
+      .set({ default_tag_ids: change.saveDefault?.tagIds ?? null, default_parent_id: change.saveDefault?.parentId ?? null })
+      .where("workspace_id", "=", workspaceId).where("id", "=", id).execute();
   }
   if (change.alwaysFulltext !== undefined) {
-    await q(`UPDATE rss_subscriptions SET always_fulltext = $3 WHERE workspace_id = $1 AND id = $2`,
-      [workspaceId, id, change.alwaysFulltext]);
+    await db.updateTable("rss_subscriptions").set({ always_fulltext: change.alwaysFulltext })
+      .where("workspace_id", "=", workspaceId).where("id", "=", id).execute();
   }
   const columns = { ...(change.displayMode !== undefined && { display_mode: change.displayMode }), ...(change.voice !== undefined && { voice: change.voice }) };
   if (Object.keys(columns).length > 0) {
@@ -238,7 +236,7 @@ export async function writeSourceSettings(
  *  foreign key cascades; saved articles are notes and stay). Call inside the
  *  event lock, after `assertSourceWritable`. */
 export async function removeSource(workspaceId: string, id: string): Promise<void> {
-  await q(`DELETE FROM rss_subscriptions WHERE workspace_id = $1 AND id = $2`, [workspaceId, id]);
+  await db.deleteFrom("rss_subscriptions").where("workspace_id", "=", workspaceId).where("id", "=", id).execute();
 }
 
 /** Put sources in another space (sourceSpace.ts changeSourceSpace, which has
@@ -246,8 +244,8 @@ export async function removeSource(workspaceId: string, id: string): Promise<voi
  *  source. */
 export async function moveSources(workspaceId: string, ids: readonly string[], spaceId: string): Promise<void> {
   if (ids.length === 0) return;
-  await q(`UPDATE rss_subscriptions SET space_id = $3 WHERE workspace_id = $1 AND id = ANY($2::uuid[])`,
-    [workspaceId, ids, spaceId]);
+  await db.updateTable("rss_subscriptions").set({ space_id: spaceId })
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id = ANY(${ids}::uuid[])`).execute();
 }
 
 /** A fetch ended: stamp the feed's operational state. Bookkeeping a periodic
@@ -261,12 +259,11 @@ export async function recordFetch(
   // The fetch state (etag, last fetch) belongs to the node that fetched (causal-stamps proposal §4.1); no person authors it.
   const reason = "rss fetch state belongs to the node that fetched it";
   if (result.ok) {
-    await allowUnstampedWrite(reason, () => q(
-      `UPDATE rss_subscriptions SET last_fetched_at = now(), etag = $3, last_modified = $4, last_error = NULL
-        WHERE workspace_id = $1 AND id = $2`,
-      [workspaceId, id, result.etag, result.lastModified]));
+    await allowUnstampedWrite(reason, () => db.updateTable("rss_subscriptions")
+      .set({ last_fetched_at: sql`now()`, etag: result.etag, last_modified: result.lastModified, last_error: null })
+      .where("workspace_id", "=", workspaceId).where("id", "=", id).execute());
   } else {
-    await allowUnstampedWrite(reason, () => q(`UPDATE rss_subscriptions SET last_error = $3 WHERE workspace_id = $1 AND id = $2`,
-      [workspaceId, id, result.error]));
+    await allowUnstampedWrite(reason, () => db.updateTable("rss_subscriptions").set({ last_error: result.error })
+      .where("workspace_id", "=", workspaceId).where("id", "=", id).execute());
   }
 }

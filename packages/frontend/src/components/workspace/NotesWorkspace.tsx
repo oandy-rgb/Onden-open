@@ -12,6 +12,7 @@ import { markHistoryStep } from "../../lib/pageScrollRestore";
 import { goBackInApp, navigate } from "../../hooks/useUrlLocation";
 import { ViewTabs, ViewStripBar, ViewStripProvider, useViewOwner, useViewStripHost } from "../viewTabs";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { usePaneSize } from "../../hooks/usePaneSize";
 import { activeTabKey } from "../../lib/viewTabs";
 import { requestTagFields } from "../../lib/tagPageRequest";
 import { useCapabilities } from "../../lib/capabilities";
@@ -27,6 +28,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
 import NotePhoneAiHost from "../NotePhoneAiHost";
 import { isNote } from "@onden/markdown/contract";
+import "./NotesWorkspace.css";
 
 const WelcomeBanner = lazyWithReload(() => import("../WelcomeBanner"));
 
@@ -96,6 +98,7 @@ export default function NotesWorkspace({ sidebar, center, inspector, mobileTab, 
   // same ViewTabs as a row inside the page, above the title (it scrolls away with it); only a phone's full-screen
   // board has no title to sit above, so it keeps the title sheet (BoardPhoneNav).
   const phone = useIsMobile();
+  const pane = usePaneSize(phone);
   const aiOn = useAiEnabled();
   const stripShown = !phone && (!!viewOwner || nav.openBoardId !== null || notesView === "canvas");
   const phoneBoard = nav.openBoardId !== null || notesView === "canvas";
@@ -127,7 +130,7 @@ export default function NotesWorkspace({ sidebar, center, inspector, mobileTab, 
   return (
     <BoardPhoneNavProvider value={boardNav}>
     <ViewStripProvider value={strip.slots}>
-    <section className={classNames("overview-workspace", "obsidian-workspace", !panes.inspectorOpen && "inspector-hidden", panes.focusMode && "focus-mode", panes.sidebarCollapsed && "sidebar-collapsed")} data-mobile-tab={mobileTab}>
+    <section ref={pane.ref} data-pane-size={pane.size} className={classNames("overview-workspace", "obsidian-workspace", !panes.inspectorOpen && "inspector-hidden", panes.focusMode && "focus-mode", panes.sidebarCollapsed && "sidebar-collapsed")} data-mobile-tab={mobileTab}>
       <NotesMobileTabs mobileTab={mobileTab} ui={ui} nav={nav} onAssignGroup={onAssignGroup} onCloseInfo={onCloseInfo} />
       {/* The editor's header carries ⊟ ⋯ on the content tab; every other tab of a
           note gets the same two buttons in the same place. The Info screen has none. */}

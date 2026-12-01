@@ -180,12 +180,33 @@ export function toggleLinePrefix(view: EditorView, prefix: string): void {
   dispatchMarks(view, changes);
 }
 
-/** Put `prefix` ("> ", "- ", "- [ ] ") in front of every selected line. */
+/** How far in a line that starts with a task box but no bullet ("[ ] x", "  [x] x") is indented, so the bullet
+ *  can go in front of the box; null for any other line. A line counts when it would be a checklist item with a
+ *  bullet in front, so what a box is stays checklistLine's (plainText.ts) to say. */
+function bareBoxIndent(text: string): number | null {
+  const bare = text.trimStart();
+  return checklistLine(`- ${bare}`) ? text.length - bare.length : null;
+}
+
+/** Put `prefix` ("> ", "- ", "- [ ] ") in front of every selected line. For the checklist prefix a line that
+ *  already starts with a box ("[ ] x", "[x] x") only gains the bullet ("- [ ] x"), and a line that is already
+ *  a checklist item is left as is, so no line ever gets two boxes. */
 export function prefixLines(view: EditorView, prefix: string): void {
   const { from, to } = view.state.selection.main;
   const doc = view.state.doc;
   const changes: { from: number; insert: string }[] = [];
-  for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) changes.push({ from: doc.line(n).from, insert: prefix });
+  for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) {
+    const line = doc.line(n);
+    if (prefix === "- [ ] ") {
+      if (checklistLine(line.text)) continue;
+      const indent = bareBoxIndent(line.text);
+      if (indent !== null) {
+        changes.push({ from: line.from + indent, insert: "- " });
+        continue;
+      }
+    }
+    changes.push({ from: line.from, insert: prefix });
+  }
   dispatchMarks(view, changes);
 }
 

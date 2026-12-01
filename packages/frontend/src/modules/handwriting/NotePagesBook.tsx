@@ -80,12 +80,12 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
           pageSizes={book.sizes}
           newPageKey={newPageKey}
           onBookReady={(api) => { bookApi.current = api; }}
-          background={(record, { box, near }) => {
+          background={(record, { box, near, tier }) => {
             const pdf = bookRef.current.entries.get(record.key)?.pdf;
             if (bookRef.current.unlisted.has(record.key)) return <p className="handwriting-unlisted-note">{t("This page is not in the note's page list.")}</p>;
             const open = pdf && opened[pdf.file]?.pdf;
             if (!pdf || !open) return null;
-            return <PdfPageBackground pdf={open} pageNumber={pdf.page} box={box} near={near} onGoToPage={(n) => {
+            return <PdfPageBackground pdf={open} pageNumber={pdf.page} box={box} near={near} tier={tier} onGoToPage={(n) => {
               const target = [...bookRef.current.entries.values()].find((e) => e.pdf?.file === pdf.file && e.pdf.page === n);
               if (target) bookApi.current?.scrollToPage(target.key);
             }} />;

@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（63）
+## 介面零件（64）
 
 ### 要讓使用者從一串選項裡選一個換成它，並在原位看到結果再決定存不存（換版型、換區塊樣式）
 
@@ -119,6 +119,13 @@
 - 入口：`frontend/src/components/ui/index.ts`（`usePopover`、`TOP_BAR_ATTR`）　項目 `ui-popover-state`
 - 寫法：`import { usePopover } from "./components/ui";`
 - 為什麼：要控制 Popover 開在哪、何時關時用它，跟 Popover 配對使用；不要自己存座標。 釘在視窗頂端的列（頂列）標上 TOP_BAR_ATTR，浮出的東西就停在它下面、不蓋住導覽。
+
+### 要在編輯器的游標（正在打字的位置）旁放浮出的提示、選單或輸入框
+
+- 入口：`frontend/src/lib/popoverPoint.ts`（`caretPoint`、`CaretPoint`）　項目 `ui-popover-at-caret`
+- 寫法：`import { caretPoint } from "./lib/popoverPoint"; import type { EditorView } from "@codemirror/view"; declare const view: EditorView; const at = caretPoint(view, view.state.selection.main.head); // 再交給 useInlinePopover({ open: true, onClose, at })`
+- 取代：自己用 view.coordsAtPos 算 { x, y: bottom + 間距 }（漏給 lineTop，面板在鍵盤旁就蓋住正在打的那行）
+- 為什麼：游標旁的面板一律用它取點：它帶著那行的頂端（lineTop），空間不夠時面板翻到那行上方，不蓋住正在打的字。選取文字的浮動工具列是例外（lib/selectionBubble.ts，觸控時刻意往上推）。
 
 ### 要放分頁列（tab bar）
 
@@ -2020,12 +2027,12 @@ await withLeaderLock({ key: 4_242_044_044 }, async () => { /* 同時只有一個
 
 ### 要查詢資料庫（讀或寫資料表的資料列）
 
-- 入口：`backend/src/dbKysely.ts`（`db`）；`backend/src/db.ts`（`q`、`withTransaction`）；`backend/src/dbPglite.ts`（`PglitePool`）　項目 `be-typed-query`
+- 入口：`backend/src/dbKysely.ts`（`db`、`numberedSql`）；`backend/src/db.ts`（`q`、`withTransaction`）；`backend/src/dbPglite.ts`（`PglitePool`）　項目 `be-typed-query`
 - 寫法：`import { db } from "./dbKysely.js";
 const row = await db.selectFrom("workspaces").select(["time_zone", "day_start_hour"]).where("slug", "=", "default").executeTakeFirst();`
 - 取代：手寫 q() / client.query 的 SQL 字串與手寫的結果型別泛型
 - 守門：`be-raw-sql`
-- 為什麼：欄位名稱與型別由遷移產生（npm run db:types），欄位改名或改型別時編譯器會直接指出哪裡要改；db 走 q()，所以交易、PGlite 與其他檢查都跟 q() 一樣。手寫 SQL 的檔案逐檔只減不增（新檔案不准有）；權限判斷用的 SQL（readPolicy）先不搬。
+- 為什麼：欄位名稱與型別由遷移產生（npm run db:types），欄位改名或改型別時編譯器會直接指出哪裡要改；db 走 q()，所以交易、PGlite 與其他檢查都跟 q() 一樣。手寫 SQL 的檔案逐檔只減不增（新檔案不准有）；權限判斷用的 SQL（readPolicy）先不搬，但它產生的 `$n` 文字片段（readableScopeSql、readableSpaceScopeSql、seenSql）用 numberedSql(文字, params) 放進 db 查詢的 where。
 
 ### 要比對筆記文字、排序並取摘要關鍵字（搜尋）
 

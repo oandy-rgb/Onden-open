@@ -33,9 +33,13 @@
 // Keys are paths RELATIVE TO src/ (basenames collide).
 
 import { usesGate } from "./gateEvidence.js";
+import { kyselyReadsWatchedTable } from "./kyselyCalls.js";
 
 // relative path → primitive regex the file MUST reference (serving reads)
 const GATED = {
+  "services/agentTools/readableNote.ts": /readableAmong/,   // the lookup by id or slug: read access decides before a row is picked
+  "services/agentTools/listChildren.ts": /readableAmong/,   // children of a readable note/space, ids re-checked before they leave
+  "services/agentTools/listSuggestions.ts": /readableAmong/,   // suggestions only of a note the caller can read
   "services/panelChat.ts": /readableScopeSql/, // the info panel's AI chat: the added notes' titles and the sources it names are read through the reader's scope in SQL (and canReadNode before anything is served)
   "services/aiSuggestions.ts": /canReadNode/, // the suggestions of a note are served only after canReadNode; notes are read under the event lock after write_node for deciding/filing, never served
   "modules/importers/shared/identity.ts": /readableScopeSql/, // source list scoped in SQL; identity lookups stay inside import writes
@@ -176,23 +180,19 @@ const DEFERRED = {
   "modules/website/publishing/siteHome.ts": "picks the site home among ids already in the published set; returns ids only",
 };
 
-// Readers that use the typed builder (`db.selectFrom("content_nodes")`), which `readsNodes` below does not see: the
-// agent tools that serve node data through it. Each must reference the read-policy primitive it claims (checked
-// by the lint and by readGuard.test.ts, so a file cannot be listed and then quietly drop it). Widening
-// `readsNodes` to every Kysely reader would classify dozens of older files; add a file here when it serves notes.
-const TYPED_GATED = {
-  "services/agentTools/readableNote.ts": /readableAmong/,   // the lookup by id or slug: read access decides before a row is picked
-  "services/agentTools/listChildren.ts": /readableAmong/,   // children of a readable note/space, ids re-checked before they leave
-  "services/agentTools/listSuggestions.ts": /readableAmong/,   // suggestions only of a note the caller can read
-};
-
 // A READ is FROM/JOIN content_nodes — or rss_staging / rss_subscriptions: a
 // subscription is a row of a space (readable under the space rule), and a
 // staging row is a restricted subscription's article content (readable iff its
 // subscription is), so an ungated read of either is the same leak. Writes (INSERT INTO / UPDATE / DELETE)
 // go through the spine write gate, not this rule — so they don't count here.
-function readsNodes(src) {
+function readsNodesText(src) {
   return /\b(from|join)\s+(public\.)?(content_nodes|rss_staging|rss_subscriptions)\b/i.test(src);
+}
+
+// The same reads written with the typed builder (`db.selectFrom("content_nodes")`, `.innerJoin("rss_staging as s", …)`): no FROM/JOIN text,
+// so they are found by table name and call (kyselyCalls.js). A file that moved its SQL onto `db` is still a reader.
+function readsNodes(src) {
+  return readsNodesText(src) || kyselyReadsWatchedTable(src);
 }
 
 // ── domain_events ─────────────────────────────────────────────────────────
@@ -249,7 +249,7 @@ function readsEvents(src) {
 
 // Shared with readGuard.test.ts (the vitest backstop) so the lint and the test
 // classify from ONE source of truth and can't drift apart.
-export const READ_GATE = { GATED, INTERNAL, DEFERRED, TYPED_GATED, readsNodes, EVENT_READS, readsEvents, usesGate };
+export const READ_GATE = { GATED, INTERNAL, DEFERRED, readsNodes, readsNodesText, EVENT_READS, readsEvents, usesGate };
 
 export default {
   meta: {
@@ -284,10 +284,6 @@ export default {
             context.report({ node, message: `${rel} is listed in EVENT_READS but no longer uses ${rule} (a call or a use; an import or a comment is not enough).` });
           }
         }
-        const typed = TYPED_GATED[rel];
-        if (typed && !usesGate(src, typed)) {
-          context.report({ node, message: `${rel} is listed in TYPED_GATED but no longer uses ${typed} (a call or a use; an import or a comment is not enough) — the read gate is claimed but missing.` });
-        }
         if (!readsNodes(src)) return;
         const gated = GATED[rel];
         if (gated) {
@@ -300,6 +296,8 @@ export default {
           return;
         }
         if (INTERNAL[rel] || DEFERRED[rel]) return;
+        // A reader that only uses the typed builder is classified in test/readGuard.test.ts, which also knows the files not classified yet.
+        if (!readsNodesText(src)) return;
         context.report({
           node,
           message:

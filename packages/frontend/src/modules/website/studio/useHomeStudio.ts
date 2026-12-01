@@ -114,7 +114,7 @@ export function useSiteWork({ data, online, refresh }: Options) {
     save: { status: saveStatus, retry: () => autosave.flush() },
     publish: {
       start: startPublish, pending: review.pending, loading: review.loading, confirm: confirmPublish,
-      cancel: review.cancel, status: publishStatus, url: publishUrl, include: includeNotes, refresh: review.refresh,
+      cancel: review.cancel, language: review.language, status: publishStatus, url: publishUrl, include: includeNotes, refresh: review.refresh,
     },
     publishNote, unpublishNote,
   };

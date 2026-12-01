@@ -2,8 +2,12 @@
 // selectable layer, and its links into a layer of anchors. It is the shell's side of the book's
 // `background` slot (pagebook/PageBook.tsx) — the book knows nothing of PDF.
 //
-// Only a page near the screen draws (`near`): the canvas, the text layer and the links exist while
-// it is, and go (canvas pixels released) when it is not, so a long PDF costs what is on the screen.
+// Only a page near the screen (`near`) or in the look-ahead of the scroll (`tier`, lib/ink/pageDrawPlan.ts)
+// draws. A page near the screen has a sharp picture, the text layer and the links; a page only ahead has a
+// cheap picture (half a canvas pixel per CSS pixel: drawn in about an eighth of the time, a twentieth of the pixels)
+// that the sharp one replaces when the page comes near — the same swap a zoom makes. A page in neither lets
+// go of its pixels, so a long PDF costs what is on the screen plus a bounded look-ahead. Pictures are
+// drawn through the document's queue (drawQueue.ts): one at a time, the page on the screen first.
 //
 // Zoom: the picture is CSS-stretched to the page box, so a zoom shows the old pixels at once and
 // the page is drawn again at the new resolution once the zoom has settled (REDRAW_DELAY_MS), the new
@@ -15,11 +19,13 @@
 // frame that stored highlights are measured against (lib/pdf/coords.ts).
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { cappedPixelRatio, pixelRatio } from "../../lib/ink";
+import { pictureCanvasSize, pixelRatio, type DrawTier } from "../../lib/ink";
 import { createElement } from "../../lib/documentAccess";
+import { onAppResume } from "../../lib/appResume";
 import { onDocument, onWindow } from "../../lib/globalEvents";
 import { Link } from "../ui";
 import { pageLinkBoxes, type PdfLinkBox } from "./pageLinks";
+import { drawRank } from "./drawQueue";
 import type { LoadedPdf, PdfPage } from "./usePdfDocument";
 import "./PdfPageBackground.css";
 
@@ -35,8 +41,10 @@ export interface PdfPageBackgroundProps {
   pageNumber: number;
   /** The page's box in CSS px at the current zoom (PageContext.box). */
   box: { width: number; height: number };
-  /** On or near the screen (PageContext.near). */
+  /** On or near the screen (PageContext.near): sharp picture, text and links. */
   near: boolean;
+  /** Where the page is in the draw plan (PageContext.tier): `ahead` is worth a cheap picture. */
+  tier: DrawTier;
   /** A link inside the document was followed. */
   onGoToPage: (pageNumber: number) => void;
 }
@@ -60,9 +68,17 @@ function bindSelecting(container: HTMLElement, end: HTMLElement): () => void {
 type TextLayerHandle = InstanceType<LoadedPdf["core"]["TextLayer"]>;
 type RenderTask = ReturnType<PdfPage["render"]>;
 
-export function PdfPageBackground({ pdf, pageNumber, box, near, onGoToPage }: PdfPageBackgroundProps) {
-  const [page, setPage] = useState<PdfPage | null>(null);
+/** Signals for tests and diagnostics: the picture on the page and where its draw is (set on the element, no re-render). */
+const mark = (el: HTMLElement | null, name: "picture" | "draw", value: string) => el?.setAttribute(`data-pdf-${name}`, value);
+
+export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage }: PdfPageBackgroundProps) {
+  /** The page object, with the document it came from: a page of another document is not this one's. */
+  const [loaded, setLoaded] = useState<{ doc: LoadedPdf["doc"]; page: PdfPage } | null>(null);
+  const page = loaded?.doc === pdf.doc ? loaded.page : null;
+  /** Counts the pictures the browser took the pixels of: each asks the picture effect to draw again. */
+  const [lostCount, setLostCount] = useState(0);
   const [links, setLinks] = useState<PdfLinkBox[]>([]);
+  const root = useRef<HTMLDivElement | null>(null);
   const canvasHost = useRef<HTMLDivElement | null>(null);
   const textHost = useRef<HTMLDivElement | null>(null);
   const shownCanvas = useRef<HTMLCanvasElement | null>(null);
@@ -72,58 +88,118 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, onGoToPage }: Pd
   const scale = base ? box.width / base.width : 0;
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
+  const tierRef = useRef(tier);
+  tierRef.current = tier;
+  const nearRef = useRef(near);
+  nearRef.current = near;
+  const loseRef = useRef<(canvas: HTMLCanvasElement) => void>(() => {});
+  loseRef.current = (canvas) => {
+    if (shownCanvas.current !== canvas) return;
+    canvas.remove();
+    canvas.width = 0;
+    canvas.height = 0;
+    shownCanvas.current = null;
+    mark(root.current, "picture", "");
+    setLostCount((n) => n + 1);
+  };
+  const { width: boxWidth, height: boxHeight } = box;
+  /** What a picture is wanted at: sharp near the screen, cheap only ahead, none far away. */
+  const wanted = near || tier === "onScreen" || tier === "near" ? "sharp" : tier === "ahead" ? "cheap" : null;
+
 
   // The page object, once the page is first near.
   useEffect(() => {
-    if (!near || page) return;
+    if (!wanted || page) return;
     let off = false;
-    pdf.doc.getPage(pageNumber).then((p) => { if (!off) setPage(p); }, () => {});
+    const doc = pdf.doc;
+    doc.getPage(pageNumber).then((p) => { if (!off) setLoaded({ doc, page: p }); }, () => {});
     return () => { off = true; };
-  }, [near, page, pdf.doc, pageNumber]);
+  }, [wanted, page, pdf.doc, pageNumber]);
 
-  // The picture. A zoom redraws it at the new resolution when the zoom has settled.
+  // The picture. A zoom, or a page coming near after a cheap picture, redraws it at the new resolution once that
+  // has settled; the new canvas replaces the old only when it is finished.
   useEffect(() => {
     const host = canvasHost.current;
-    if (!near || !page || !base || !host) return;
-    const ratio = cappedPixelRatio(box.width, box.height, pixelRatio());
-    const width = Math.max(1, Math.round(box.width * ratio));
+    if (!wanted || !page || !base || !host) return;
+    const size = pictureCanvasSize({ width: boxWidth, height: boxHeight }, pixelRatio(), wanted === "sharp" ? "sharp" : "cheap");
+    const marked = root.current;
     const shown = shownCanvas.current;
-    if (shown && Math.abs(shown.width / width - 1) <= REDRAW_TOLERANCE) return;
+    if (shown && Math.abs(shown.width / size.width - 1) <= REDRAW_TOLERANCE) return;
     let cancelled = false;
-    let task: RenderTask | null = null;
+    let withdraw = () => {};
     const timer = setTimeout(() => {
-      const canvas = createElement("canvas");
-      canvas.width = width;
-      canvas.height = Math.max(1, Math.round(box.height * ratio));
-      const context = canvas.getContext("2d");
-      if (!context) return;
-      task = page.render({ canvasContext: context, canvas, viewport: page.getViewport({ scale: width / base.width }) });
-      task.promise.then(() => {
-        if (cancelled) return;
-        host.append(canvas);
-        const old = shownCanvas.current;
-        shownCanvas.current = canvas;
-        if (old) { old.remove(); old.width = 0; old.height = 0; }
-      }, () => { /* cancelled by the next zoom, or a page pdf.js cannot draw: the old picture stays */ });
+      mark(marked, "draw", "queued");
+      // Its turn in the document's draw queue.
+      withdraw = pdf.draws.enqueue(() => drawRank(tierRef.current, nearRef.current, shownCanvas.current !== null), () => {
+        if (cancelled) return null;
+        const canvas = createElement("canvas");
+        canvas.width = size.width;
+        canvas.height = size.height;
+        const context = canvas.getContext("2d");
+        if (!context) return null;
+        const task: RenderTask = page.render({ canvasContext: context, canvas, viewport: page.getViewport({ scale: size.width / base.width }) });
+        mark(marked, "draw", "drawing");
+        // The browser may take a canvas's pixels (the app in the background, the graphics process restarting): the canvas
+        // stays, its size too, and it is blank. Then there is no picture, whatever was drawn before. Watched from the
+        // start: a canvas lost while it is still being drawn is not one to show when the draw ends.
+        let settled = false;
+        const lose = () => {
+          if (shownCanvas.current === canvas) loseRef.current(canvas);
+          else if (!settled) { task.cancel(); setLostCount((n) => n + 1); } // drawn again, through the queue
+        };
+        canvas.addEventListener("contextlost", lose);
+        canvas.addEventListener("contextrestored", lose);
+        task.promise.then(() => {
+          settled = true;
+          if (cancelled) { canvas.width = 0; canvas.height = 0; return; }
+          host.append(canvas);
+          const old = shownCanvas.current;
+          shownCanvas.current = canvas;
+          if (old) { old.remove(); old.width = 0; old.height = 0; }
+          mark(marked, "picture", wanted);
+          mark(marked, "draw", "");
+        }, () => {
+          // Cancelled by the next zoom or by a more wanted page, or a page pdf.js cannot draw: the old picture stays.
+          settled = true;
+          canvas.width = 0;
+          canvas.height = 0;
+        });
+        return { promise: task.promise, cancel: () => { mark(marked, "draw", "queued"); task.cancel(); } };
+      });
     }, shown ? REDRAW_DELAY_MS : 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      task?.cancel();
+      withdraw();
+      mark(marked, "draw", "");
     };
-  }, [near, page, base, box.width, box.height]);
-
-  // Far from the screen: let go of the pixels.
+  }, [wanted, page, base, boxWidth, boxHeight, pdf.draws, lostCount]);
+  // Back in the app: a picture whose pixels went while it was away is no picture (an event may not have reached us in the
+  // background), and what the queue holds is looked at again, the page on the screen first.
   useEffect(() => {
-    if (near) return;
+    if (!wanted) return;
+    return onAppResume(() => {
+      const shown = shownCanvas.current;
+      if (shown && shown.getContext("2d")?.isContextLost?.()) loseRef.current(shown);
+      pdf.draws.reconsider();
+    });
+  }, [wanted, pdf.draws]);
+  // A page that came on the screen may now be more wanted than the one being drawn.
+  useEffect(() => { pdf.draws.reconsider(); }, [tier, near, pdf.draws]);
+
+  // Out of reach: let go of the pixels.
+  useEffect(() => {
+    if (wanted) return;
     const shown = shownCanvas.current;
     if (shown) { shown.remove(); shown.width = 0; shown.height = 0; shownCanvas.current = null; }
+    mark(root.current, "picture", "");
     page?.cleanup();
-  }, [near, page]);
+  }, [wanted, page]);
+  // The picture is of the document it was drawn from: when the document goes (or the view does) it goes too.
   useEffect(() => () => {
     const shown = shownCanvas.current;
-    if (shown) { shown.width = 0; shown.height = 0; }
-  }, []);
+    if (shown) { shown.remove(); shown.width = 0; shown.height = 0; shownCanvas.current = null; }
+  }, [pdf.doc]);
 
   // The text, selectable, drawn once while the page is near.
   useEffect(() => {
@@ -193,7 +269,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, onGoToPage }: Pd
   };
 
   return (
-    <div className="pdf-page-bg" data-pdf-page={pageNumber} style={{ "--pdf-scale": String(scale || 1) } as CSSProperties}>
+    <div ref={root} className="pdf-page-bg" data-pdf-page={pageNumber} data-pdf-tier={tier} style={{ "--pdf-scale": String(scale || 1) } as CSSProperties}>
       <div ref={canvasHost} className="pdf-page-canvas" />
       <div ref={textHost} className="pdf-text-layer" />
       {links.length > 0 && (

@@ -1,0 +1,111 @@
+import type { DrawTier } from "../../lib/ink";
+
+// One picture is drawn at a time per PDF. pdf.js paints on the main thread, so drawing several pages
+// at once only makes each slower and the one the view is on waits for the rest; with a look-ahead
+// (lib/ink/pageDrawPlan.ts) several pages ask at once. The queue starts the most wanted next — a page
+// on the screen before one near it before one only being drawn ahead — and when a more wanted page
+// asks while a less wanted one is being drawn, that draw is cancelled and goes back in the queue. A
+// page that is no longer wanted leaves it (queued) or is cancelled (drawing). A draw that never ends is
+// cancelled after STUCK_MS so the next one can start, and asked for once more (`onStuck` says so); time
+// in the background does not count, because the browser holds a draw back while the page is hidden.
+
+/** What drawing a picture hands back: when it is over, and a way to stop it. pdf.js's RenderTask. */
+interface DrawJob {
+  promise: Promise<unknown>;
+  cancel(): void;
+}
+
+/** A draw that has run this long is taken to be stuck (pdf.js has no limit of its own). */
+const STUCK_MS = 30_000;
+
+export interface DrawQueue {
+  /** Asks for a draw. `priority` is read each time the queue picks or checks for a more wanted request
+   *  (lower first; ties in the order asked), because a page moves between tiers while it waits. `start`
+   *  begins the draw when it is its turn — again if it was cancelled to let a more wanted one through —
+   *  and may return null (nothing to draw). The returned function withdraws the request. */
+  enqueue(priority: () => number, start: () => DrawJob | null): () => void;
+  /** Priorities changed (a page came on screen): let a more wanted waiting request take over a running one. */
+  reconsider(): void;
+}
+
+export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => boolean = () => false): DrawQueue {
+  interface Entry { priority: () => number; start: () => DrawJob | null; stuck: number }
+  const waiting: Entry[] = [];
+  let running: { entry: Entry; job: DrawJob; timer: ReturnType<typeof setTimeout> } | null = null;
+  let scheduled = false;
+
+  const best = () => {
+    let at = -1;
+    for (let i = 0; i < waiting.length; i++) if (at < 0 || waiting[i]!.priority() < waiting[at]!.priority()) at = i;
+    return at;
+  };
+
+  const next = () => {
+    if (running) {
+      // A more wanted request takes the place of the one being drawn, which waits its turn again.
+      const at = best();
+      if (at < 0 || waiting[at]!.priority() >= running.entry.priority()) return;
+      const { entry, job, timer } = running;
+      running = null;
+      clearTimeout(timer);
+      waiting.push(entry);
+      job.cancel();
+    }
+    for (let at = best(); at >= 0; at = best()) {
+      const entry = waiting.splice(at, 1)[0]!;
+      const job = entry.start();
+      if (!job) continue;
+      const watch = (): ReturnType<typeof setTimeout> => setTimeout(() => {
+        if (running?.job !== job) return;
+        if (isHidden()) { running.timer = watch(); return; }
+        running = null;
+        job.cancel();
+        onStuck();
+        if (entry.stuck++ < 1) waiting.push(entry); // once more; a second time it is given up
+        next();
+      }, STUCK_MS);
+      const timer = watch();
+      running = { entry, job, timer };
+      const done = () => { if (running?.job === job) { clearTimeout(running.timer); running = null; next(); } };
+      job.promise.then(done, done);
+      return;
+    }
+  };
+
+  /** Starting waits for the end of the current batch of changes (a scroll takes several pages out of
+   *  reach at once; each withdrawal must not start the next page only to be cancelled by the one after). */
+  const soon = () => {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => { scheduled = false; next(); });
+  };
+
+  return {
+    enqueue(priority, start) {
+      const entry: Entry = { priority, start, stuck: 0 };
+      waiting.push(entry);
+      soon();
+      return () => {
+        const at = waiting.indexOf(entry);
+        if (at >= 0) { waiting.splice(at, 1); return; }
+        if (running?.entry === entry) {
+          const { job, timer } = running;
+          running = null;
+          clearTimeout(timer);
+          job.cancel();
+          soon();
+        }
+      };
+    },
+    reconsider: soon,
+  };
+}
+
+/** How much the queue wants a page's picture (lower first). A page that shows nothing goes before the same page already showing a
+ *  picture (a cheap one being made sharp, a redraw at a new zoom); within that, on the screen before near it before only ahead.
+ *  The page on the screen having its picture made sharp therefore waits for no page that is merely near or ahead: a page
+ *  coming into the look-ahead each time the reader scrolls on does not cancel it and start it over. */
+export function drawRank(tier: DrawTier, near: boolean, hasPicture: boolean): number {
+  const place = tier === "onScreen" ? 0 : near || tier === "near" ? 1 : 2;
+  return place * 2 + (hasPicture ? 1 : 0);
+}

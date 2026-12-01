@@ -7,6 +7,7 @@ import type { PendingPublish } from "./publishPreview";
 import type { PublishPreview } from "@onden/contract";
 import { noWorkspaceData, type ContentNode } from "../../lib/api";
 import { resetAppState } from "../../lib/appStore";
+import { propertyWriter } from "../../lib/data";
 import { hintsSeenStore } from "../../lib/hintsSeenStore";
 import { dictionariesReady, setLocalePref } from "../../lib/i18n";
 import type { Space } from "../../lib/spaces";
@@ -68,7 +69,7 @@ describe("publish preview dialog", () => {
     expect(screen.getByText("Changed (1)")).toBeInTheDocument();
     expect(screen.getByText("Leaving the site (1)")).toBeInTheDocument();
     expect(screen.getByText(/already hidden from readers/)).toBeInTheDocument();
-    expect(screen.getByText("In “Home”: [[Secret]] reads “(private)”")).toBeInTheDocument();
+    expect(screen.getByText("In “Home”, the link to “Secret” reads “(private)”")).toBeInTheDocument();
     expect(screen.getByText("a.png: it belongs to a private note")).toBeInTheDocument();
     expect(screen.getByText("b.png: the file is missing on the server")).toBeInTheDocument();
   });
@@ -77,7 +78,7 @@ describe("publish preview dialog", () => {
     render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}}
       pending={pending({ ...base, diff: { ...nothing } })} />);
     const group = screen.getByRole("group", { name: "What readers will and won't see" });
-    expect(screen.getByText("Nothing has changed since the last publish.").closest("[role=group]")).toBeNull();
+    expect(screen.getByText("No note changed since the last publish. Publishing again keeps the site as it is, with the points below.").closest("[role=group]")).toBeNull();
     expect(within(group).getByText("This is the same as last time. It is about what the site shows, not about this publish.")).toBeInTheDocument();
     expect(within(group).getByText(/Links to private notes/)).toBeInTheDocument();
     expect(within(group).getByText(/Images readers won't see/)).toBeInTheDocument();
@@ -97,12 +98,25 @@ describe("publish preview dialog", () => {
     expect(await screen.findByRole("button", { name: "Try publishing again →" })).toBeEnabled();
   });
 
-  it("a private link reads in the app's language", async () => {
+  it("a private link is said in the app's language, quoting the words readers get (the server writes them in the site's language)", async () => {
     setLocalePref("zh-TW");
     await dictionariesReady();
-    render(<PublishPreviewDialog pending={pending()} publishing={false} online onConfirm={() => {}} onCancel={() => {}} />);
-    expect(document.body.textContent).toContain("顯示成「（私人）」");
+    const zhSite = { ...base, private_links: base.private_links.map((l) => ({ ...l, shown_as: "（未公開）" })) };
+    render(<PublishPreviewDialog pending={pending(zhSite)} publishing={false} online onConfirm={() => {}} onCancel={() => {}} />);
+    expect(document.body.textContent).toContain("「Home」裡連到「Secret」的連結，讀者看到的是「（未公開）」");
     expect(document.body.textContent).not.toContain("(private)");
+  });
+
+  it("the first publish asks the site's language once; another choice goes to the review", () => {
+    const choose = vi.fn();
+    const { rerender } = render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}}
+      language={{ locale: "zh-TW", choose }} pending={pending({ ...base, live: null })} />);
+    const select = screen.getByRole("combobox", { name: "Site language" });
+    expect(select).toHaveValue("zh-TW");
+    fireEvent.change(select, { target: { value: "en" } });
+    expect(choose).toHaveBeenCalledWith("en");
+    rerender(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}} language={null} pending={pending()} />);
+    expect(screen.queryByRole("combobox", { name: "Site language" })).not.toBeInTheDocument();
   });
 
   it("lists the files that become public, a logo and an icon in plain words and no file names", () => {
@@ -128,6 +142,57 @@ describe("publish preview dialog", () => {
     rerender(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}}
       pending={pending({ ...base, live: null, site: { ...base.site, payload: { nodes: [] } } })} />);
     expect(screen.getByRole("button", { name: "Confirm & publish →" })).toBeDisabled();
+  });
+
+  it("says the notes did not change but the checks below still apply, instead of a bare “nothing changed” above lists", () => {
+    render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}}
+      pending={pending({ ...base, diff: { ...nothing } })} />);
+    expect(screen.queryByText("Nothing has changed since the last publish.")).not.toBeInTheDocument();
+    expect(screen.getByText("No note changed since the last publish. Publishing again keeps the site as it is, with the points below.")).toBeInTheDocument();
+  });
+
+  it("shows the pictures that go out with the notes, as the preview lists them, each with its notes and 「不公開」 (owner 2026-11-20)", async () => {
+    const pictures: NonNullable<PublishPreview["embedded_pictures"]> = [
+      { source_id: "d1", node_ids: ["n1", "n2"], picture: "data:image/svg+xml;base64,PHN2Zy8+" },
+      { source_id: "d1", node_ids: ["n2"], picture: "data:image/svg+xml;base64,PHN2ZyAvPg==", pages_not_shown: 2 },
+    ];
+    const set = vi.spyOn(propertyWriter, "set").mockResolvedValue(undefined as never);
+    const onChanged = vi.fn();
+    render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}} onChanged={onChanged}
+      pending={pending({ ...base, embedded_pictures: pictures })} />);
+    expect(screen.getByText("Pictures published with the notes (2)")).toBeInTheDocument();
+    const section = screen.getByText("Pictures published with the notes (2)").closest("section")!;
+    // Part of what readers will see, with the other standing points.
+    expect(section.closest(".publish-review-standing")).not.toBeNull();
+    // One thumbnail per picture the snapshot will hold, the same image readers get.
+    expect([...section.querySelectorAll("img")].map((img) => img.getAttribute("src"))).toEqual(pictures.map((p) => p.picture));
+    expect(within(section).getByText("In 「Home」、「Notes」")).toBeInTheDocument();
+    expect(within(section).getByText(/^In 「Notes」/)).toBeInTheDocument();
+    // A drawing of several pages: the site draws its first page, as the note does, and says so.
+    expect(within(section).getByText("· Only the first page is shown, as in the note; 2 more pages stay off the site.", { exact: false })).toBeInTheDocument();
+    // No "(private)" line for an embed that goes out as a picture: only the plain link is listed.
+    expect(screen.getAllByText(/the link to/)).toHaveLength(1);
+    fireEvent.click(within(section).getAllByRole("button", { name: "Don't make public" })[0]!);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(set).toHaveBeenCalledWith("d1", "_published", "false", expect.objectContaining({ value_type: "bool" }));
+    set.mockRestore();
+  });
+
+  it("two drawings that look the same are two rows with their own 「不公開」; a drawing with a page of its own says that page goes too", () => {
+    const same = "data:image/svg+xml;base64,PHN2Zy8+";
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}}
+      pending={pending({ ...base, embedded_pictures: [
+        { source_id: "d1", node_ids: ["n1"], picture: same, source_on_site: true },
+        { source_id: "d2", node_ids: ["n2"], picture: same, source_on_site: false },
+      ] })} />);
+    const section = screen.getByText("Pictures published with the notes (2)").closest("section")!;
+    expect(within(section).getAllByRole("button", { name: "Don't make public" })).toHaveLength(2);
+    // React warns about a repeated key; the rows are keyed by drawing and picture.
+    expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    errors.mockRestore();
+    expect(within(section).getAllByText(/takes that page down too/)).toHaveLength(1);
+    expect(within(section).getByText(/takes that page down too/).closest("li")).toHaveTextContent("In 「Home」");
   });
 
   it("lists notes taken off earlier as coming back with this publish (owner 2026-11-14)", () => {

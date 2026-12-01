@@ -1,7 +1,8 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { MoreHorizontal, type LucideIcon } from "lucide-react";
 import { useT } from "../lib/i18n";
-import { toolbarRows, toolLabel, type ToolDef, type ToolbarSurface } from "../lib/toolbarLayout";
+import { observeSize } from "../lib/observeSize";
+import { fittingMoreCount, toolbarRows, toolLabel, type ToolDef, type ToolbarSurface } from "../lib/toolbarLayout";
 import { useToolbarLayout } from "../lib/toolbarLayoutStore";
 import { Menu, MenuItem, MenuSeparator, keepFocus, usePopover, Pressable } from "./ui";
 import { openToolbarEditor } from "../lib/toolbarEditorRequest";
@@ -18,6 +19,12 @@ import { TOOL_ICONS } from "./toolbarIcons";
 //                     by preventDefault on pointerdown;
 //   variant "bubble"  the floating bubble: small buttons that act on mousedown
 //                     with preventDefault so the selection survives.
+//
+// On a bar, the buttons the person left in 「更多」 are drawn too when the bar has room
+// for them, in their order after the chosen ones; whatever still does not fit
+// stays in 「更多」, and when everything fits there is no 「更多」 (the layout editor
+// is then reached from Settings › Notes). A phone's bar is already full, so it
+// is unchanged. Widths come from a hidden copy of every button, as the top bar's do.
 //
 // A general format is an icon (its name is the tooltip); an Onden action is the
 // icon and its words.
@@ -50,7 +57,39 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
   const layout = useToolbarLayout().value;
   const bar = variant === "bar";
   const available = new Set(Object.keys(tools).filter((id) => tools[id]));
-  const { shown, more } = toolbarRows(layout, surface, available, bar);
+  const base = toolbarRows(layout, surface, available, bar);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [roomFor, setRoomFor] = useState(0);
+  const [measurable, setMeasurable] = useState(false);
+  const labelOf = (def: ToolDef) => t(toolLabel(def));
+  const layoutKey = [...base.shown, ...base.more].map((def) => `${def.id}:${labelOf(def)}`).join("|");
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!bar || !scroll || base.more.length === 0) { setRoomFor(0); return; }
+    const fit = () => {
+      if (scroll.clientWidth === 0) { setRoomFor(0); return; }
+      const copy = measureRef.current;
+      if (!copy) { setMeasurable(true); return; }
+      const widthOf = (id: string) => copy.querySelector<HTMLElement>(`[data-measure="${id}"]`)?.offsetWidth ?? 0;
+      const parent = scroll.parentElement;
+      const moreEl = parent?.querySelector<HTMLElement>(":scope > [data-tool=\"more\"]");
+      const style = getComputedStyle(scroll);
+      const moreGap = parseFloat(getComputedStyle(parent ?? scroll).columnGap) || 0;
+      const inner = scroll.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+      setRoomFor(fittingMoreCount({
+        budget: inner + (moreEl ? moreEl.offsetWidth + moreGap : 0), gap: parseFloat(style.columnGap) || 0, moreGap,
+        shown: base.shown.map((def) => widthOf(def.id)), more: base.more.map((def) => widthOf(def.id)), moreWidth: widthOf("more"),
+      }));
+    };
+    fit();
+    return observeSize([scroll, measureRef.current?.firstElementChild], fit);
+    // base is rebuilt each render; layoutKey names what it holds.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bar, layoutKey, measurable]);
+  const extra = bar ? Math.min(roomFor, base.more.length) : 0;
+  const shown = [...base.shown, ...base.more.slice(0, extra)];
+  const more = base.more.slice(extra);
   const [moreOpen, setMoreOpen] = useState(false);
   const morePop = usePopover<HTMLButtonElement>({
     open: moreOpen, onClose: () => { setMoreOpen(false); onMoreOpenChange?.(false); }, placement: bar ? "top-end" : "bottom-end",
@@ -77,7 +116,7 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
   const draw = (def: ToolDef): ReactNode => {
     const spec = tools[def.id];
     if (!spec) return null;
-    return button(def.id, t(toolLabel(def)), TOOL_ICONS[def.id]!, def.onden, spec, spec.run);
+    return button(def.id, labelOf(def), TOOL_ICONS[def.id]!, def.onden, spec, spec.run);
   };
 
   const row = shown.map(draw);
@@ -99,7 +138,7 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
         const Icon = TOOL_ICONS[def.id]!;
         return (
           <MenuItem key={def.id} disabled={!!spec.disabled} onSelect={() => spec.run(morePop.anchor.current)}>
-            <Icon size={16} />{t(toolLabel(def))}
+            <Icon size={16} />{labelOf(def)}
             {typeof spec.disabled === "string" && <span className="paragraph-menu-hint">{spec.disabled}</span>}
           </MenuItem>
         );
@@ -109,6 +148,18 @@ export default function ToolbarRow({ surface, variant, tools, onMoreOpenChange }
     </Menu>
   );
 
-  if (bar) return <><div className="md-mobile-toolbar-scroll">{row}</div>{moreButton}{moreMenu}</>;
+  // The measuring copy: every button at its rendered width (drawn once the bar has a layout).
+  const measureCopy = bar && measurable && base.more.length > 0 && (
+    <div ref={measureRef} className="md-toolbar-measure" aria-hidden="true"><div className="md-toolbar-measure-row">
+      {[...base.shown, ...base.more].map((def) => {
+        const Icon = TOOL_ICONS[def.id]!;
+        return <span key={def.id} data-measure={def.id} className={`md-mobile-tool${def.onden ? " md-mobile-tool--labeled" : ""}`}>
+          <Icon size={iconSize} />{def.onden && <span className="tool-label">{labelOf(def)}</span>}
+        </span>;
+      })}
+      <span data-measure="more" className="md-mobile-tool md-mobile-tool--more"><MoreHorizontal size={iconSize} /></span>
+    </div></div>
+  );
+  if (bar) return <><div ref={scrollRef} className="md-mobile-toolbar-scroll">{row}</div>{moreButton}{moreMenu}{measureCopy}</>;
   return <>{row}{moreButton}{moreMenu}</>;
 }

@@ -37,6 +37,8 @@ export { observeSize, onPointerEnd, pixelRatio, useNearScreen } from "./pageSurf
 export { startGlide, flingVelocity, pushFlingSample, type FlingSample } from "./glide";
 export { deviceHasTouch, pressedOnScreen } from "./touch";
 export { installTouchSplit, type PinchHost } from "./touchSplit";
+export { DrawPlanStore } from "./pageDrawPlanStore";
+export { pictureCanvasSize, type DrawPage, type DrawTier } from "./pageDrawPlan";
 export { PAGE_ZOOM_MAX, PAGE_ZOOM_MIN, cappedPixelRatio, pageInkTransform, type PageCamera } from "./pageZoom";
 export {
   Canvas2dCommittedRenderer,

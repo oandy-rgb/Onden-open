@@ -174,7 +174,10 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     : overviewMobileTab === "edit" && notesView === "canvas" ? "edit" : "list";
 
   const { closeInfo, setNoteFromHistory } = usePhoneInfoScreen({ phone: phoneLayout, tab: displayedMobileTab, selectedId, setTab: setOverviewMobileTab, setSelectedId });
-  useUrlSync(mode, selectedId, notesView, setMode, setNoteFromHistory, setNotesView, viewTab, setViewTab, focus.followBrowserStep, split.right, phoneLayout);
+  // The address names the page (the note whose board is open), not the card picked on it: a card is no page, so picking
+  // one or clicking the empty board neither changes the address nor adds a history entry, and a reload returns to the board.
+  const addressedId = displayedMobileTab === "list" ? selectedId : focus.pageId;
+  useUrlSync(mode, addressedId, notesView, setMode, setNoteFromHistory, setNotesView, viewTab, setViewTab, focus.followBrowserStep, split.right, phoneLayout);
 
   // Back and Forward (browser, Alt+←/→, the top bar, the phone's ‹) return the page to where its entry was left.
   // After useUrlSync: its effect writes the entry a new screen belongs to.

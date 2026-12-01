@@ -107,7 +107,17 @@ export class Canvas2dCommittedRenderer implements ICommittedRenderer {
     private readonly options: Canvas2dCommittedOptions = {},
   ) {
     this.tileFactory = options.tileFactory ?? createTileSurface;
+    // The browser may take the pixels of every canvas (the app in the background, the graphics process restarting):
+    // the canvas keeps its size and comes back blank, the strokes (and the tiles copied from) are gone from the
+    // screen though the drawing is intact. What was painted is then not what is shown: paint it again.
+    canvas.addEventListener("contextlost", this.onContextLost);
+    canvas.addEventListener("contextrestored", this.onContextLost);
   }
+
+  private readonly onContextLost = (): void => {
+    this.tiles.clear();
+    this.paint();
+  };
 
   commitStrokes(
     strokes: ReadonlyArray<InkStroke>,
@@ -137,6 +147,8 @@ export class Canvas2dCommittedRenderer implements ICommittedRenderer {
   }
 
   destroy(): void {
+    this.canvas.removeEventListener("contextlost", this.onContextLost);
+    this.canvas.removeEventListener("contextrestored", this.onContextLost);
     this.clearZoomTimer();
     this.tiles.release();
     this.options.onDestroy?.();

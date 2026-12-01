@@ -4,8 +4,8 @@ import { useT } from "../lib/i18n";
 import EmptyState from "./EmptyState";
 import { Pressable } from "./ui";
 
-/** Under a space's heading in the sidebar while no note of it is listed: offer the ＋ that makes one at the space's
- *  top level (a space just made would otherwise have nowhere to start). `noNotes`: the space holds no note at all,
+/** Under a space's heading in the sidebar while no note of it is listed: offer the ＋ that opens the create sheet with
+ *  the space's top level as the place (a space just made would otherwise have nowhere to start). `noNotes`: the space holds no note at all,
  *  so it says 「還沒有筆記」; when its notes are only ones the tree leaves out (hidden, made by a module) it says nothing.
  *  Like the heading, a note dropped on this row goes to the space (`data-sb-space-id`, hooks/useSidebarDrag). */
 export default function SpaceEmptyRow({ spaceId, label, noNotes, dropping, onCreate }: {

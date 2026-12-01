@@ -1,10 +1,12 @@
 // What Publish → shows before anything goes out (W38b): the candidate built by
 // the same code a publish stores — what changes against the last publish, the
-// links readers will see as "(private)", media they won't get — and the site
-// itself as it will look. Confirming publishes that candidate by its hash.
+// pictures that go out with the notes that embed them, the links readers will
+// see as private, media they won't get — and the site itself as it will look.
+// Confirming publishes that candidate by its hash; how it went is the working
+// notice's answer (usePublishReview → publishedAnswer).
 import { Suspense, useState } from "react";
 import ShellDialog from "../../components/ShellDialog";
-import { Button } from "../../components/ui";
+import { Button, Select } from "../../components/ui";
 import { getNode, hasChildNote, useAllNodes } from "../../lib/appStore";
 import { listsAsNote } from "../../lib/nodeTags";
 import { lazyWithReload } from "../../lib/lazyWithReload";
@@ -12,6 +14,8 @@ import { useT } from "../../lib/i18n";
 import { useSpaces } from "../../lib/spaces";
 import { dateLabel } from "../../lib/timeLabels";
 import PublishLeftOut from "./PublishLeftOut";
+import PublishPictures from "./PublishPictures";
+import { SITE_LOCALES } from "./siteBasics";
 import { previewHasChanges, type PendingPublish } from "./publishPreview";
 import { blockedNotes } from "./studio/editorData";
 import { PUBLISHED_ATTR, siteStanding } from "./publishBlocker";
@@ -28,10 +32,12 @@ const PublishedHomePreview = lazyWithReload(() => import("./studio/PublishedHome
 
 type CandidateNode = { id: string; title?: string };
 
-export default function PublishPreviewDialog({ pending, publishing, online, onConfirm, onCancel, onInclude, onChanged }: {
+export default function PublishPreviewDialog({ pending, publishing, online, language, onConfirm, onCancel, onInclude, onChanged }: {
   pending: PendingPublish;
   publishing: boolean;
   online: boolean;
+  /** The first publish asks the site's language once (usePublishReview's `language`). Null or omitted: not asked. */
+  language?: { locale: string; choose: (locale: string) => void | Promise<void> } | null;
   /** Resolves true when the site went out (the one-time rule hint is then marked seen, not before). */
   onConfirm: () => void | Promise<boolean>;
   onCancel: () => void;
@@ -70,7 +76,8 @@ export default function PublishPreviewDialog({ pending, publishing, online, onCo
   };
   const noneOnSite = !allNodes.some((n) => listsAsNote(n) && siteStanding(n, spaces, hasChildNote(n.id)).on);
   const refs = preview.unpublished_refs ?? [];
-  const hasStanding = refs.length > 0 || leftOut.length > 0 || preview.private_links.length > 0 || preview.blocked_media.length > 0;
+  const pictures = preview.embedded_pictures ?? [];
+  const hasStanding = pictures.length > 0 || refs.length > 0 || leftOut.length > 0 || preview.private_links.length > 0 || preview.blocked_media.length > 0;
   const titleOf = (id: string) => displayTitle(nodes.find((n) => n.id === id)?.title);
   const list = (items: PreviewNote[], extra?: (n: PreviewNote) => string | null) => (
     <ul className="publish-review-list publish-preview-list">
@@ -82,6 +89,10 @@ export default function PublishPreviewDialog({ pending, publishing, online, onCo
       ))}
     </ul>
   );
+
+  // What else this publish applies when no note changed: said instead of a bare "nothing changed" above long lists.
+  const checksFollow = pictures.length > 0 || preview.private_links.length > 0 || refs.length > 0 || leftOut.length > 0
+    || preview.blocked_media.length > 0 || (preview.new_media ?? []).length > 0 || (preview.large_videos ?? []).length > 0;
 
   if (showSite) {
     return (
@@ -109,6 +120,19 @@ export default function PublishPreviewDialog({ pending, publishing, online, onCo
           : t("This is the first publish.")}
       </p>
 
+      {language && (
+        <section className="publish-review-language">
+          <label className="publish-review-language-row">
+            <span>{t("Site language")}</span>
+            <Select value={language.locale} disabled={!online || publishing} data-action="site-language"
+              onChange={(e) => void language.choose(e.target.value)}>
+              {SITE_LOCALES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+            </Select>
+          </label>
+          <p className="publish-review-hint">{t("Readers get the site's words, dates and search in this language. Picking one saves it as the site's language right away, even if you cancel; you can change it later in Settings › Website.")}</p>
+        </section>
+      )}
+
       {nodes.length === 0 ? (
         <p className="publish-review-empty">
           {leftOut.length > 0
@@ -118,7 +142,11 @@ export default function PublishPreviewDialog({ pending, publishing, online, onCo
               : t("Publishing now would produce an empty site. The notes have not reached the server yet; wait for them to sync, then try again.")}
         </p>
       ) : !previewHasChanges(preview) ? (
-        <p className="publish-review-hint">{t("Nothing has changed since the last publish.")}</p>
+        <p className="publish-review-hint">
+          {checksFollow
+            ? t("No note changed since the last publish. Publishing again keeps the site as it is, with the points below.")
+            : t("Nothing has changed since the last publish.")}
+        </p>
       ) : (
         <>
           {showRuleHint && (
@@ -226,13 +254,18 @@ export default function PublishPreviewDialog({ pending, publishing, online, onCo
           onChanged={() => onChanged?.()} onClose={onCancel} />
       )}
 
+      {pictures.length > 0 && (
+        <PublishPictures pictures={pictures} titleOf={titleOf} online={online} busy={publishing}
+          onChanged={() => onChanged?.()} />
+      )}
+
       {preview.private_links.length > 0 && (
         <section className="publish-review-warn">
           <h3>{t("Links to private notes ({n})", { n: preview.private_links.length })}</h3>
           <p className="publish-review-hint">{t("Readers see the text below instead of a link; the private note stays private.")}</p>
           <ul className="publish-review-list">
             {preview.private_links.map((l, i) => (
-              <li key={i}>{t("In “{note}”: [[{target}]] reads “{shown}”", { note: displayTitle(l.node_title), target: l.target, shown: l.shown_as === "(private)" ? t("(private)") : l.shown_as })}</li>
+              <li key={i}>{t("In “{note}”, the link to “{target}” reads “{shown}”", { note: displayTitle(l.node_title), target: l.target, shown: l.shown_as })}</li>
             ))}
           </ul>
         </section>

@@ -5,6 +5,8 @@
 // How to write a query: docs/architecture/portable-backend.md §9 "怎麼寫新查詢".
 import {
   Kysely,
+  sql,
+  type RawBuilder,
   PostgresAdapter,
   PostgresIntrospector,
   PostgresQueryCompiler,
@@ -53,3 +55,20 @@ export const qDialect: Dialect = {
 /** Typed SQL for every table. `await db.selectFrom("workspaces").select("id").where("slug", "=", "default").executeTakeFirst()`.
  *  Inside withTransaction()/mutate() it runs in that transaction; elsewhere on the pool. */
 export const db = new Kysely<DB>({ dialect: qDialect });
+
+/** SQL text that carries `$1…` placeholders, with the values they stand for, as one fragment of a `db` query:
+ *  `.where(numberedSql(readableSpaceScopeSql(actor, "r", params), params))`. The builders in readPolicy.ts, spine/spaceAccess.ts,
+ *  seenSql and notMutedSql write text that way (each appends its values to `params`); Kysely numbers its own parameters, so the text
+ *  is cut at its placeholders and each one is bound again where it stands (a value used three times is sent three times;
+ *  the statement means the same and PostgreSQL plans it with the real values either way). Number the placeholders from `$1`
+ *  over the `params` given here, not over the whole statement. */
+export function numberedSql<T = unknown>(text: string, params: readonly unknown[]): RawBuilder<T> {
+  const parts = text.split(/\$(\d+)/);
+  return sql<T>`${sql.join(parts.map((part, i) => {
+    if (i % 2 === 0) return sql.raw(part);
+    const n = Number(part);
+    // A placeholder with no value would be bound as NULL and quietly change what the statement means.
+    if (n < 1 || n > params.length) throw new Error(`numberedSql: $${n} has no value (${params.length} given)`);
+    return sql`${params[n - 1]}`;
+  }), sql.raw(""))}`;
+}

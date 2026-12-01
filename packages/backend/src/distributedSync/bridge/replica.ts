@@ -10,7 +10,7 @@ import { db } from "../../dbKysely.js";
 import { DistributedSyncOff, distributedSyncEnabled, openSyncNode } from "../index.js";
 import type { SyncNode } from "../node.js";
 import { GENESIS_ORIGIN, type ActorId, type NodeDirectory, type NodeId, type SyncMessage } from "../types.js";
-import { captureLocalWrites, type CaptureReport } from "./capture.js";
+import { captureLocalWrites, latestEventId, type CaptureReport } from "./capture.js";
 import { planGenesis } from "./genesis.js";
 import { projectChange, type ProjectionReport } from "./project.js";
 import { qSyncDb } from "./qSyncDb.js";
@@ -52,14 +52,25 @@ export class Replica {
                   ON CONFLICT (event_type) DO UPDATE SET event_count = ${n}`.execute(db);
       }
       // Everything up to now is inside genesis: only later events are new local writes.
-      const latest = await db.selectFrom("domain_events").select(sql<string>`COALESCE(max(id), 0)`.as("id")).where("workspace_id", "=", opts.workspaceId).executeTakeFirstOrThrow();
-      await sql`INSERT INTO ds_capture_cursor (singleton, last_event_id) VALUES (true, ${latest.id}) ON CONFLICT (singleton) DO UPDATE SET last_event_id = ${latest.id}`.execute(db);
+      const latest = await latestEventId(opts.workspaceId);
+      await sql`INSERT INTO ds_capture_cursor (singleton, last_event_id) VALUES (true, ${latest}) ON CONFLICT (singleton) DO UPDATE SET last_event_id = ${latest}`.execute(db);
     });
     return replica;
   }
 
   capture(): Promise<CaptureReport> {
-    return withTransaction(() => captureLocalWrites(this.node, this.workspaceId));
+    return withTransaction(() => this.captureHere());
+  }
+
+  /** Local writes -> ops; then a note brought back from the trash here catches up with the state (its row was kept as it was while in
+   *  the trash). That catch-up is a projection like a remote op's: a write that fails is recorded in ds_projection_failures. */
+  private async captureHere(): Promise<CaptureReport> {
+    const report = await captureLocalWrites(this.node, this.workspaceId);
+    if (report.cameBack.length) {
+      const world = await this.node.world();
+      await projectChange({ workspaceId: this.workspaceId, before: world, after: world, ops: await this.node.ops(), also: report.cameBack });
+    }
+    return report;
   }
 
   /** The next offer to `peer`, with everything written here so far included. */
@@ -73,7 +84,7 @@ export class Replica {
     if (msg.to !== this.node.nodeId) return [];
     try {
       return await withTransaction(async () => {
-        const capture = await captureLocalWrites(this.node, this.workspaceId);
+        const capture = await this.captureHere();
         if (msg.type === "offer") { this.last = { capture, added: 0, rejected: [], projection: null }; return this.node.handle(msg); }
         const before = await this.node.world();
         const result = await this.node.ingest(msg.from, msg.ops);

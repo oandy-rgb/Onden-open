@@ -56,6 +56,7 @@ export const POSTGRES_SKIPS: Readonly<Record<string, number>> = {
   "src/test/distributedSyncReal.integration.test.ts": 7, // two in-process PGlite backends; no second real server
   "src/test/distributedSyncRealSim.integration.test.ts": 4, // the same two PGlite backends under random activity
   "src/test/distributedSyncScale.integration.test.ts": 1, // cost at size, measured on PGlite
+  "src/test/distributedSyncTablesMatchEngine.integration.test.ts": 5, // the same two in-process PGlite backends as distributedSyncRealSim, one deterministic case per cause it found
   "src/test/poolQueryInTransaction.test.ts": 2,
   "src/test/replicatedOpBoundary.integration.test.ts": 2,
 };

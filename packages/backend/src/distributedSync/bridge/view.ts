@@ -60,6 +60,14 @@ export function worldView(world: World): StateView {
   return { spaces, notes };
 }
 
+/** The tags the tables give each of `noteIds` (a note with none is absent). */
+export async function tagsInTables(noteIds: readonly string[]): Promise<Map<NoteId, Set<NoteId>>> {
+  const out = new Map<NoteId, Set<NoteId>>();
+  if (!noteIds.length) return out;
+  for (const t of await db.selectFrom("node_tags").select(["node_id", "tag_id"]).where("node_id", "in", noteIds).execute()) (out.get(t.node_id) ?? out.set(t.node_id, new Set()).get(t.node_id)!).add(t.tag_id);
+  return out;
+}
+
 export async function dbView(workspaceId: string): Promise<StateView> {
   const spaceRows = await db.selectFrom("spaces").select(["id", "name"]).where("workspace_id", "=", workspaceId).where("deleted_at", "is", null).execute();
   const memberRows = await db.selectFrom("space_members").innerJoin("spaces", "spaces.id", "space_members.space_id")

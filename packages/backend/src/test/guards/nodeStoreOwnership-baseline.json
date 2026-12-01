@@ -5,9 +5,9 @@
   "node_attributes.writers": 8,
   "node_attributes.readers": 55,
   "node_tags.writers": 5,
-  "node_tags.readers": 36,
+  "node_tags.readers": 35,
   "block_nodes.writers": 7,
   "block_nodes.readers": 15,
   "domain_events.writers": 3,
-  "domain_events.readers": 43
+  "domain_events.readers": 42
 }

@@ -23,7 +23,8 @@ import { createSharedSpace, setMember } from "../../services/spaces.js";
 import type { StoredSpacePermission } from "../../spine/spaceAccess.js";
 import type { Note, World } from "../materialize.js";
 import { isGlobalTagSpace, type NoteId, type Op, type OpId } from "../types.js";
-import { worldView, type EngineNoteView } from "./view.js";
+import { tagsInTables, worldView, type EngineNoteView } from "./view.js";
+import { latestEventId, notesWrittenSince } from "./capture.js";
 
 export type ProjectionReport = {
   spacesCreated: number;
@@ -38,8 +39,13 @@ export type ProjectionReport = {
 
 type DbNote = { id: string; node_type: string; title: string; markdown: string; parent_id: string | null; space_id: string | null; deleted_at: unknown };
 
-export async function projectChange(args: { workspaceId: string; before: World; after: World; ops: Op[] }): Promise<ProjectionReport> {
+/** `also`: notes to reconcile toward `after` even where `before` and `after` agree on them (a row that fell behind the state, e.g. one
+ *  brought back from the trash on this node: capture.ts). */
+export async function projectChange(args: { workspaceId: string; before: World; after: World; ops: Op[]; also?: Iterable<NoteId> }): Promise<ProjectionReport> {
   const { workspaceId, before, after } = args;
+  // Where this projection's own writes start: the services do more than the one row asked for (a restore brings back the notes above
+  // it and the ones deleted with it), and every row they touched is reconciled toward the state before the end, not only `changed`.
+  const firstEvent = await latestEventId(workspaceId);
   const report: ProjectionReport = { spacesCreated: 0, membersChanged: 0, notesCreated: 0, notesUpdated: 0, notesTrashed: 0, notesRestored: 0, tagLinksChanged: 0, failures: [] };
   const w0 = worldView(before), w1 = worldView(after);
   const actors = new Map<string, ActorCtx>();
@@ -108,29 +114,23 @@ export async function projectChange(args: { workspaceId: string; before: World; 
   // ── notes ──────────────────────────────────────────────────────────
   const changed = new Set<NoteId>();
   for (const id of new Set([...Object.keys(w0.notes), ...Object.keys(w1.notes)])) if (JSON.stringify(w0.notes[id]) !== JSON.stringify(w1.notes[id])) changed.add(id);
+  for (const id of args.also ?? []) changed.add(id);
   const ids = [...changed];
   const rows = new Map<string, DbNote>();
-  const tagRows = new Map<string, Set<string>>();
+  const tagRows = await tagsInTables(ids);
   if (ids.length) {
     for (const r of await db.selectFrom("content_nodes").select(["id", "node_type", "title", "markdown", "parent_id", "space_id", "deleted_at"]).where("workspace_id", "=", workspaceId).where("id", "in", ids).execute()) rows.set(r.id, r as DbNote);
-    for (const t of await db.selectFrom("node_tags").select(["node_id", "tag_id"]).where("node_id", "in", ids).execute()) (tagRows.get(t.node_id) ?? tagRows.set(t.node_id, new Set()).get(t.node_id)!).add(t.tag_id);
   }
   const depth = (id: string): number => { let d = 0; for (let cur = w1.notes[id]?.parent; cur && d < 10_000; cur = w1.notes[cur]?.parent ?? null) d++; return d; };
   const want = (id: string): EngineNoteView | undefined => w1.notes[id];
   const freshRow = async (id: string) => db.selectFrom("content_nodes").select(["title", "markdown", "parent_id", "deleted_at"]).where("id", "=", id).executeTakeFirst();
   const trashedNow = async (id: string) => (await db.selectFrom("content_nodes").select("deleted_at").where("id", "=", id).executeTakeFirst())?.deleted_at != null;
-  /** A note can only be put under (or created in) a live note. If the parent is in the trash here, bring back the topmost trashed
-   *  note of its chain for the moment; the final pass puts back into the trash whatever the engine's state deletes. */
+  /** A note can only be put under (or created in) a live note. If the parent is in the trash here, bring IT back for the moment: a
+   *  restore brings back every trashed note above it too (nodeTrash.ts restoreLive), while bringing back only the topmost one of the
+   *  chain leaves the parent in the trash when the two were deleted apart. What the state still deletes goes back into the trash in
+   *  the final pass (it reconciles every row this projection's writes touched). */
   const makeRoom = async (parent: string | null, who: { author: string; op: OpId }) => {
-    const chain: string[] = [];
-    for (let cur = parent, hops = 0; cur && hops < 1000; hops++) {
-      const row = await db.selectFrom("content_nodes").select(["parent_id", "deleted_at"]).where("id", "=", cur).executeTakeFirst();
-      if (!row) break;
-      if (row.deleted_at !== null) chain.push(cur);
-      cur = row.parent_id;
-    }
-    const top = chain.at(-1);
-    if (top) await step("note.restore", who, top, (a) => undeleteNode(a, workspaceId, top, { uiContext: "sync.project" }));
+    if (parent && await trashedNow(parent)) await step("note.restore", who, parent, (a) => undeleteNode(a, workspaceId, parent, { uiContext: "sync.project" }));
   };
 
   // Fields that differ (title, body, parent) on notes that are in the tables and not in the trash (a trashed note is not edited; it
@@ -200,6 +200,14 @@ export async function projectChange(args: { workspaceId: string; before: World; 
     if (await step("note.restore", who, id, (a) => undeleteNode(a, workspaceId, id, { uiContext: "sync.project" }))) { report.notesRestored += 1; r.deleted_at = null; }
   }
   await fieldPass(() => true);
+  // Rows the writes above touched beyond `changed` (a note brought back to make room, and what a restore brought along with it) are
+  // reconciled from here on like the rest: their tags, the trash, and the last field pass.
+  const sideEffects = (await notesWrittenSince(workspaceId, firstEvent)).filter((id) => !changed.has(id));
+  if (sideEffects.length) {
+    for (const r of await db.selectFrom("content_nodes").select(["id", "node_type", "title", "markdown", "parent_id", "space_id", "deleted_at"]).where("workspace_id", "=", workspaceId).where("id", "in", sideEffects).execute()) rows.set(r.id, r as DbNote);
+    for (const [id, tags] of await tagsInTables(sideEffects)) tagRows.set(id, tags);
+    for (const id of sideEffects) { changed.add(id); ids.push(id); }
+  }
   // 4. tag links
   for (const id of ids) {
     const n = want(id), r = rows.get(id);
@@ -220,12 +228,12 @@ export async function projectChange(args: { workspaceId: string; before: World; 
     const n = want(id), r = rows.get(id);
     if (!r || (n && !n.deleted) || await trashedNow(id)) continue;
     const prev = before.notes.get(id) ?? after.notes.get(id);
-    const owner = after.spaces.get(n?.space ?? w0.notes[id]?.space ?? "")?.owner ?? prev?.createdBy ?? "";
+    const owner = after.spaces.get(n?.space ?? w0.notes[id]?.space ?? r.space_id ?? "")?.owner ?? prev?.createdBy ?? "";
     const who = n ? authorOf(lastOp(after.notes.get(id), (b) => b.kind === "note.delete"), after.notes.get(id)) : { author: owner, op: prev?.history[0] ?? "" };
     if (await step("note.delete", who, id, (a) => trashNode(a, workspaceId, id, { uiContext: "sync.project" }))) report.notesTrashed += 1;
   }
-  // 6. a restore can carry side effects the engine has no op for (bringing a note back under a parent still in the trash puts it at the
-  // top): look once more and write what is still off.
+  // 6. a note that came back in step 5's neighbourhood (a restore brings notes along that the engine has no op for) was skipped by the
+  // field pass while it was in the trash: look once more and write what is still off.
   await fieldPass(() => true);
   await applyMembers(true);
   return report;

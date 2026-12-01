@@ -114,6 +114,9 @@ export async function updateNode(
   },
 ): Promise<NodeSaveResult> {
   input = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
+  // A note named as its own parent goes to the top level (as createNote does with a client-minted id). Resolved here, once, so the
+  // check, the place, the stored row and the event all say the same parent: the event is what other nodes replay.
+  if (input.parent_id === id) input = { ...input, parent_id: null };
   return saveNodeChange(workspaceId, id, { actor, dryRun }, async (current) => {
     // The plan may run again if the transaction is retried: resolve into locals.
     let planned = { input, baseMarkdown };
@@ -237,7 +240,7 @@ function differingKeys(oldRow: StoredNode, nodeInput: NodeChanges, body: string)
     switch (key) {
       case "markdown": return body !== (oldRow.markdown ?? "");
       case "title": return normalizeText(String(value)) !== normalizeText(oldRow.title);
-      case "parent_id": return (value === oldRow.id ? null : (value ?? null)) !== (oldRow.parent_id ?? null);
+      case "parent_id": return (value ?? null) !== (oldRow.parent_id ?? null);
       case "hidden": return (value ?? false) !== (oldRow.hidden ?? false);
       case "order_key": return value !== oldRow.order_key;
       case "presentation": return !isDeepStrictEqual(value ?? null, oldRow.presentation ?? null);
@@ -250,7 +253,7 @@ function differingKeys(oldRow: StoredNode, nodeInput: NodeChanges, body: string)
  *  for a move to another parent with no place named, last under the new parent. */
 async function withOrderKey(workspaceId: string, oldRow: StoredNode, input: NodeChanges): Promise<NodeChanges> {
   const { sort_order: legacy, ...rest } = input;
-  const parentId = "parent_id" in rest ? (rest.parent_id === oldRow.id ? null : (rest.parent_id ?? null)) : (oldRow.parent_id ?? null);
+  const parentId = "parent_id" in rest ? (rest.parent_id ?? null) : (oldRow.parent_id ?? null);
   if (rest.order_key !== undefined) { assertOrderKey(rest.order_key); return rest; }
   if (legacy !== undefined) return { ...rest, order_key: await translateLegacySortOrder("content_nodes", workspaceId, parentId, oldRow.id, legacy) };
   if (parentId !== (oldRow.parent_id ?? null)) return { ...rest, order_key: await appendOrderKey("content_nodes", workspaceId, parentId) };
@@ -389,7 +392,7 @@ async function saveNodeChange(
     const nodeInput: NodeChanges = isTag ? (({ title: _name, ...rest }) => rest)(input) : input;
     const changedKeys = Object.keys(nodeInput);
     const next = { ...oldRow, ...nodeInput, title: nodeInput.title ?? oldRow.title };
-    const nextParentId = "parent_id" in nodeInput ? (nodeInput.parent_id === id ? null : (nodeInput.parent_id ?? null)) : (oldRow.parent_id ?? null);
+    const nextParentId = "parent_id" in nodeInput ? (nodeInput.parent_id ?? null) : (oldRow.parent_id ?? null);
     const nextHidden = "hidden" in nodeInput ? (nodeInput.hidden ?? false) : (oldRow.hidden ?? false);
     // Only a tag can be hidden (the user's decision, D104): a note is trashed
     // or kept private, never hidden. Showing a note again stays allowed, and

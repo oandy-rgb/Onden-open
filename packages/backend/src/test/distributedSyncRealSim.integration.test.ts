@@ -13,6 +13,7 @@ import { createTag } from "../services/tagHierarchy.js";
 import { buildBootstrap } from "../services/sync/index.js";
 import type { ActorCtx } from "../types.js";
 import { canRead } from "../distributedSync/materialize.js";
+import { worldView } from "../distributedSync/bridge/index.js";
 import { RealCluster } from "./helpers/distSim/realCluster.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 import { act, CONTENT_ACTIONS, uuidFrom, type Action, type Cast } from "./helpers/distSim/realWorkload.js";
@@ -86,7 +87,9 @@ describe.skipIf(!enabled)("real backends under random activity", () => {
         const [a, b, c] = [await clientNodes(cluster!, "A", person), await clientNodes(cluster!, "B", person), await clientNodes(cluster!, "C", person)];
         expect(b, `${person.name} B vs A`).toEqual(a);
         expect(c, `${person.name} C vs A`).toEqual(a);
-        const expected = [...world.notes.values()].filter((n) => n.kind === "content" && !n.deleted && canRead(world, n.space, person.id)).map((n) => n.id).sort();
+        // In the trash = the note or a note above it is deleted (worldView, the same answer the tables are compared with): the engine's
+        // own flag on a note is only its own delete, and a note under a deleted one is in the trash too.
+        const expected = Object.entries(worldView(world).notes).filter(([, n]) => n.kind === "content" && !n.deleted && canRead(world, n.space, person.id)).map(([id]) => id).sort();
         expect(a.map((n) => n.id), `${person.name}: what /api/sync ships vs what the engine says is readable`).toEqual(expected);
       }
     });

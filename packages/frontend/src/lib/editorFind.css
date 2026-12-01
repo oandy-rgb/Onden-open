@@ -8,7 +8,7 @@
 .note-find-input {
   flex: 1 1 auto; min-width: 0; min-height: var(--ac-control-md); padding: var(--ac-space-2) var(--ac-space-4);
   color: var(--ac-ink); background: var(--ac-bg);
-  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); font: inherit;
+  border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); font: inherit;
 }
 .note-find-input:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
 .note-find-status { flex: 0 0 auto; color: var(--ac-muted); font-size: var(--ac-fs-small); white-space: nowrap; }
@@ -23,8 +23,8 @@
   .note-find-input { min-height: var(--ac-tap); }
   .note-find-btn { min-width: 44px; min-height: var(--ac-tap); }
 }
-.cm-searchMatch { background: color-mix(in srgb, var(--ac-accent) 22%, transparent); border-radius: var(--ac-radius-xs); }
+.cm-searchMatch { background: color-mix(in srgb, var(--ac-accent) 22%, transparent); border-radius: var(--ac-radius-sm); }
 .cm-searchMatch.cm-searchMatch-selected { background: color-mix(in srgb, var(--ac-accent) 50%, transparent); }
-.cm-findFlash { background: color-mix(in srgb, var(--ac-accent) 45%, transparent); border-radius: var(--ac-radius-xs); animation: note-find-flash 1.8s ease-out forwards; }
+.cm-findFlash { background: color-mix(in srgb, var(--ac-accent) 45%, transparent); border-radius: var(--ac-radius-sm); animation: note-find-flash 1.8s ease-out forwards; }
 @keyframes note-find-flash { to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .cm-findFlash { animation: none; } }

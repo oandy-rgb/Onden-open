@@ -45,7 +45,7 @@
 .note-document .obsidian-title-input {
   --onden-input-size: calc(var(--onden-note-font) * var(--onden-note-title-scale, 38) / 17);
   font-size: var(--onden-input-size);
-  line-height: 1.25;
+  line-height: var(--ac-lh-title);
   padding: 0;
   /* A textarea that grows with its text (OverviewEditor sets the height). */
   display: block;
@@ -166,8 +166,8 @@
  * drawn 32px wide. The title gets 6px above and below, 45px for one line
  * (OverviewEditor sizes it from scrollHeight, padding included). The body moves about 22px. */
 @media (pointer: coarse) {
-  .note-document .obsidian-title-input { padding-block: var(--ac-space-3); }
-  .note-document .note-meta { margin: var(--ac-space-3) 0 var(--ac-space-2); }
+  .note-document .obsidian-title-input { padding-block: var(--ac-space-4); }
+  .note-document .note-meta { margin: var(--ac-space-4) 0 var(--ac-space-2); }
   .note-document .note-meta-line { min-height: var(--onden-tap); align-items: baseline; row-gap: var(--ac-space-8); }
   .note-document .note-meta-line > .title-tag-row { --meta-inner-gap: var(--ac-space-5); align-items: baseline; row-gap: var(--ac-space-8); }
   .note-document .note-meta-line .prop-tag--add { min-width: var(--ac-control-md); justify-content: center; }

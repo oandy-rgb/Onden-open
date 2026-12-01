@@ -81,7 +81,7 @@
   background: none;
   cursor: pointer;
   font-size: var(--ac-fs-ui-touch);
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   padding: var(--ac-space-1) var(--ac-space-2);
   border-radius: var(--ac-radius-full);
   filter: grayscale(0.7);

@@ -70,7 +70,7 @@
 .week-card-title { overflow-wrap: anywhere; }
 
 /* 去年今天 */
-.last-year-open { display: flex; align-items: baseline; gap: var(--ac-space-3); width: 100%; min-width: 0; padding: var(--ac-space-2) var(--ac-space-4); border: 0; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-subtle); font: inherit; font-size: var(--ac-fs-small); text-align: left; color: var(--ac-ink); cursor: pointer; }
+.last-year-open { display: flex; align-items: baseline; gap: var(--ac-space-4); width: 100%; min-width: 0; padding: var(--ac-space-2) var(--ac-space-4); border: 0; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-subtle); font: inherit; font-size: var(--ac-fs-small); text-align: left; color: var(--ac-ink); cursor: pointer; }
 .last-year-label { flex: none; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .last-year-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -78,7 +78,7 @@
 
 /* 日記 · 單天頁 */
 .day-page { min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-5); }
-.day-page-head { display: flex; align-items: center; gap: var(--ac-space-3); }
+.day-page-head { display: flex; align-items: center; gap: var(--ac-space-4); }
 .day-page-title { margin: 0; font-family: var(--ac-font-display); font-size: var(--ac-fs-title-sm); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-title); color: var(--ac-ink); }
 .day-page-title.is-today { color: var(--ac-accent); }
 /* The big date reads as a heading: no frame or fill until it is hovered, focused or open. */
@@ -94,7 +94,7 @@
 .day-section { display: flex; flex-direction: column; gap: var(--ac-space-2); }
 .day-section-title { margin: 0; font-family: var(--ac-font-ui); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-bold); color: var(--ac-muted); }
 /* 還有 N 件要做 / 排了 N 件: one framed row, the text on the left and the way to Tasks on the right (44px+ tall). */
-.ui-btn.day-todo-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-3); width: 100%; min-height: var(--ac-tap); padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--ac-radius-lg); font-size: var(--ac-fs-small); text-align: left; }
+.ui-btn.day-todo-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--ac-radius-lg); font-size: var(--ac-fs-small); text-align: left; }
 .day-todo-text { min-width: 0; color: var(--ac-ink); }
 .day-todo-go { flex: none; color: var(--ac-accent); }
 .day-happened { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -135,7 +135,7 @@
 .day-block.is-dragging { cursor: grabbing; z-index: var(--z-local-2); border: var(--ac-border-medium) solid var(--ac-accent); background: var(--ac-accent-soft); color: var(--ac-ink); }
 .day-block.is-selected { border: var(--ac-border-medium) solid var(--ac-accent); }
 .day-block-grip { position: absolute; z-index: var(--z-local-2); top: calc(var(--top) + var(--h) - 8px); height: 14px; left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w))); width: calc((100% - var(--ext-w)) / var(--lanes) - 4px); cursor: ns-resize; display: flex; align-items: center; justify-content: center; }
-.day-block-grip::after { content: ""; width: 28px; height: 4px; border-radius: var(--ac-radius-xs); background: var(--ac-muted); opacity: 0; }
+.day-block-grip::after { content: ""; width: 28px; height: 4px; border-radius: var(--ac-radius-sm); background: var(--ac-muted); opacity: 0; }
 .day-block-grip.is-shown::after { opacity: var(--ac-opacity-dim); }
 /* Selected (held on a phone): a finger-sized target. */
 .day-block-grip.is-selected { touch-action: none; top: calc(var(--top) + var(--h) - 20px); height: 32px; }

@@ -16,4 +16,4 @@
 .ext-sheet-description { margin: 0; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--onden-text-sm2, 13px); }
 .ext-sheet-actions { display: flex; gap: var(--ac-space-4); justify-content: flex-end; flex-wrap: wrap; }
 /* A Sheet's card is the caller's above the phone breakpoint (components/ui/ui.css). */
-.ext-sheet { box-sizing: border-box; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-xl); background: var(--ac-surface); color: var(--ac-ink); box-shadow: var(--ac-shadow-modal); }
+.ext-sheet { box-sizing: border-box; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface); color: var(--ac-ink); box-shadow: var(--ac-shadow-modal); }

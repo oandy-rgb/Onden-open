@@ -5,7 +5,7 @@
   height: 100%;
   background: var(--ac-surface);
   border: var(--ac-border-thin) dashed var(--ac-line);
-  border-radius: var(--ac-radius-xl);
+  border-radius: var(--ac-radius-lg);
   color: var(--ac-muted);
   font-size: var(--ac-fs-caption);
   cursor: pointer;

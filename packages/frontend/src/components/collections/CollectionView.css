@@ -75,7 +75,7 @@
 .cv-groupby-select {
   padding: var(--ac-space-2) var(--ac-space-4);
   background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-sm);
   font-size: var(--ac-fs-xs);
   color: var(--ac-ink);
@@ -155,7 +155,7 @@
   font-size: var(--ac-fs-caption);
   padding: var(--ac-space-2) var(--ac-space-4);
   background: var(--ac-raised);
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-sm);
   color: var(--ac-ink);
   min-width: 0;
@@ -465,7 +465,7 @@
   font-size: var(--ac-fs-xs);
   color: var(--ac-muted);
   background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md);
   padding: var(--ac-space-1) var(--ac-space-4);
   cursor: pointer;
@@ -711,7 +711,7 @@
   gap: var(--ac-space-4);
   padding: var(--ac-space-4) var(--ac-space-5);
   background: var(--ac-surface);
-  border: var(--ac-border-thin) dashed var(--ac-line);
+  border: var(--ac-border-thin) dashed var(--ac-field-line);
   border-radius: var(--ac-radius-md);
 }
 .cv-quickadd-input-wrap:focus-within {
@@ -757,7 +757,7 @@
 /* A calendar's date field / cards' cover, changed from the view's ⋯ menu. */
 .cv-param-edit { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ac-space-4); margin: 0 0 var(--ac-space-5); }
 .cv-param-edit label { display: grid; gap: var(--ac-space-2); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.cv-param-edit select { font: inherit; font-size: var(--ac-fs-small); padding: var(--ac-space-2) var(--ac-space-4); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
+.cv-param-edit select { font: inherit; font-size: var(--ac-fs-small); padding: var(--ac-space-2) var(--ac-space-4); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
 
 /* A view inherited from a parent tag (rule 5): read only, can be copied. */
 .cv-inherited { display: flex; align-items: center; gap: var(--ac-space-4); flex-wrap: wrap; margin: var(--ac-space-2) 0 var(--ac-space-4); font-size: var(--ac-fs-caption); color: var(--ac-muted); }

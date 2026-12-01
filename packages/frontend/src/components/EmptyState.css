@@ -29,7 +29,7 @@
   display: block;
   padding: var(--ac-space-6) var(--ac-space-5);
   font-size: var(--ac-fs-small);
-  line-height: var(--onden-leading-normal);
+  line-height: var(--ac-lh-ui);
   list-style: none;
 }
 
@@ -51,7 +51,7 @@
   font-size: var(--ac-fs-ui-touch);
   font-weight: var(--onden-weight-semibold);
   color: var(--ac-ink);
-  line-height: var(--onden-leading-snug);
+  line-height: var(--ac-lh-ui);
 }
 
 .onden-empty-state--page .onden-empty-state-title {
@@ -62,7 +62,7 @@
   margin: 0;
   font-size: var(--ac-fs-caption);
   color: var(--ac-muted);
-  line-height: var(--onden-leading-normal);
+  line-height: var(--ac-lh-ui);
 }
 
 .onden-empty-state-cta {

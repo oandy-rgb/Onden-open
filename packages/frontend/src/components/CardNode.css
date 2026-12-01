@@ -405,7 +405,7 @@
 }
 .card-branch-toggle:hover { color: var(--ac-accent); border-color: color-mix(in srgb, var(--ac-accent) 50%, var(--ac-line)); }
 @media (pointer: coarse) {
-  .card-branch-toggle { min-width: 44px; height: var(--ac-tap); border-radius: var(--ac-radius-xl); font-size: var(--ac-fs-ui); }
+  .card-branch-toggle { min-width: 44px; height: var(--ac-tap); border-radius: var(--ac-radius-lg); font-size: var(--ac-fs-ui); }
 }
 
 /* ── Fold, body limit, far zoom (lib/cardDisplay) ─────────────────────────── */

@@ -1,7 +1,7 @@
 .info-paragraphs { margin-top: var(--ac-space-6); }
 /* The ancestor class outranks the shared row padding of the relations list. */
 .info-relations .info-paragraph-row {
-  padding-inline-start: calc(var(--depth, 0) * var(--ac-space-3, 12px));
+  padding-inline-start: calc(var(--depth, 0) * var(--ac-space-4));
 }
 .info-paragraph-note { margin-inline-start: auto; white-space: nowrap; }
 .info-paragraph-hint { margin-block-end: var(--ac-space-2); }

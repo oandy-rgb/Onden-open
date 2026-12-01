@@ -116,3 +116,15 @@
 @media (pointer: coarse) {
   .breadcrumb-move.tap-target::after { top: auto; bottom: -6px; transform: translateX(-50%); }
 }
+
+/* Touch: the ancestor words are 19px tall and cut with … (overflow hidden clips a ::after), so their reach is
+ * padding cancelled by an equal negative margin: the line keeps its size and each word is 44px tall to a finger.
+ * The row is 34px and the words sit at its centre, so the reach stops at the title's own padding. */
+@media (pointer: coarse) {
+  .breadcrumb-item:not(.tap-target) {
+    padding-block: var(--ac-space-5);
+    margin-block: calc(-1 * var(--ac-space-5));
+    padding-inline: var(--ac-space-4);
+    margin-inline: calc(-1 * var(--ac-space-4));
+  }
+}

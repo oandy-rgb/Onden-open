@@ -14,7 +14,7 @@
     /* Above the navigation (56px), and above the sync strip when that is showing (100px in all): MobileNav.css. */
     bottom: calc(56px + env(safe-area-inset-bottom));
     z-index: var(--z-bar);
-    padding: var(--ac-space-2) var(--ac-space-3);
+    padding: var(--ac-space-2) var(--ac-space-4);
     border-top: var(--ac-border-thin) solid var(--ac-line);
     background: var(--ac-elevated);
   }
@@ -28,7 +28,7 @@
 .focus-mark-slot { position: sticky; top: 0; z-index: var(--z-bar); height: 0; overflow: visible; }
 .focus-mark { position: absolute; top: var(--ac-space-2); inset-inline-end: var(--ac-space-4); font-variant-numeric: tabular-nums; }
 
-.focus-sheet { display: flex; flex-direction: column; gap: var(--ac-space-3); padding: var(--ac-space-4); width: min(440px, 100%); box-sizing: border-box; }
+.focus-sheet { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-4); width: min(440px, 100%); box-sizing: border-box; }
 /* Wider than a phone the card floats, so it carries its own surface (a phone's sheet has the shared one). */
 .focus-sheet { background: var(--ac-elevated); color: var(--ac-ink); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); }
 @media (max-width: 600px) { .focus-sheet { background: none; color: inherit; border: 0; border-radius: 0; } }
@@ -39,7 +39,7 @@
 .focus-lengths { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); }
 /* A length of one's own: the question, then a short number box. */
 .focus-own { display: flex; align-items: center; gap: var(--ac-space-2); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
-.focus-own input { width: 88px; min-height: var(--ac-tap); padding: 0 var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; box-sizing: border-box; }
+.focus-own input { width: 88px; min-height: var(--ac-tap); padding: 0 var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); font: inherit; box-sizing: border-box; }
 .focus-actions { display: flex; justify-content: flex-end; gap: var(--ac-space-2); flex-wrap: wrap; }
 
 /* Desktop full screen: the clock in the middle of its half, the note beside it. */
@@ -49,13 +49,13 @@
 .focus-full-clock { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ac-space-4); padding: var(--ac-space-6); min-width: 0; }
 .focus-big--full { zoom: 3; }
 .focus-full-note { flex: 0 0 min(var(--ac-prose-max), 45vw); display: flex; flex-direction: column; border-inline-start: var(--ac-border-thin) solid var(--ac-line); background: var(--ac-surface); min-width: 0; }
-.focus-full-note-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-3); padding: var(--ac-space-3) var(--ac-space-4); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+.focus-full-note-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); padding: var(--ac-space-4) var(--ac-space-4); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .focus-full-note-title { margin: 0; font-size: var(--ac-fs-h3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .focus-full-note-body { flex: 1; overflow-y: auto; padding: var(--ac-space-4); }
 
 /* A cycle's break: framed with a dashed line on a tinted ground, where a focus is solid on the plain one,
    so the two differ in lightness and in outline as well as hue. */
-.focus-row-label { margin: var(--ac-space-3) 0 var(--ac-space-1); font-weight: var(--ac-fw-bold); font-size: var(--ac-fs-caption); }
+.focus-row-label { margin: var(--ac-space-4) 0 var(--ac-space-1); font-weight: var(--ac-fw-bold); font-size: var(--ac-fs-caption); }
 .focus-round { margin: 0; color: var(--ac-accent); font-weight: var(--ac-fw-bold); font-variant-numeric: tabular-nums; }
 .focus-bar--break { background: var(--ac-accent-soft); border-top-style: dashed; border-top-color: var(--ac-accent-border); }
 .focus-sheet--break, .focus-full--break .focus-full-clock { background: var(--ac-accent-soft); }

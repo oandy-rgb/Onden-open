@@ -23,7 +23,7 @@
 .sc-swatch[aria-pressed="true"] { border-color: var(--ac-ink); outline: 2px solid var(--ac-bg); outline-offset: -5px; }
 .sc-custom {
   position: relative; display: inline-flex; align-items: center; gap: var(--ac-space-4); min-height: 44px; padding: 0 var(--ac-space-5); box-sizing: border-box;
-  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-xl); cursor: pointer; font-size: var(--ac-fs-caption);
+  border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); cursor: pointer; font-size: var(--ac-fs-caption);
 }
 .sc-custom[data-active] { border-color: var(--ac-accent); box-shadow: var(--ac-ring-thin); }
 .sc-custom__dot { width: 18px; height: 18px; border-radius: var(--ac-radius-full); background: var(--swatch); border: var(--ac-border-thin) solid var(--ac-line); }

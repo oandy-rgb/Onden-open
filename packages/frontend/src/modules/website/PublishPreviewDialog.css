@@ -35,4 +35,4 @@
 /* The first publish's language question: the label and its choice on one line, wrapping on a narrow dialog. */
 .publish-review-language { margin-top: var(--ac-space-4); }
 .publish-review-language-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
-.publish-review-language .publish-review-hint { margin: var(--ac-space-3) 0 0; }
+.publish-review-language .publish-review-hint { margin: var(--ac-space-4) 0 0; }

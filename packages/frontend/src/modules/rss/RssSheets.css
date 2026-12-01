@@ -16,7 +16,7 @@
 .rss-sheet-danger .ui-btn { min-height: var(--ac-tap); }
 .rss-sheet-check { display: flex; align-items: center; gap: var(--ac-space-5); min-height: 44px; font-size: var(--ac-fs-ui-touch); }
 .rss-sheet-check input { width: 18px; height: 18px; }
-.rss-sheet-select { width: 100%; min-height: var(--ac-tap); padding: 0 var(--ac-space-5); font: inherit; font-size: var(--ac-fs-ui-touch); color: var(--ac-ink); background: var(--ac-bg); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); }
+.rss-sheet-select { width: 100%; min-height: var(--ac-tap); padding: 0 var(--ac-space-5); font: inherit; font-size: var(--ac-fs-ui-touch); color: var(--ac-ink); background: var(--ac-bg); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); }
 
 /* 「存到」 fields (RssDestinationFields): tag chips like the note's tag row,
    the parent note from the shared ParentPicker. */

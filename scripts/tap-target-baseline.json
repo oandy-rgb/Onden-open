@@ -1,12 +1,12 @@
 {
   "390": {
     "daily": {
-      "total": 28,
-      "off": 3
+      "total": 27,
+      "off": 1
     },
     "inbox": {
       "total": 10,
-      "off": 1
+      "off": 0
     },
     "info-features": {
       "total": 11,
@@ -22,7 +22,7 @@
     },
     "note-long": {
       "total": 17,
-      "off": 8
+      "off": 5
     },
     "note-more-menu": {
       "total": 7,
@@ -37,16 +37,16 @@
       "off": 0
     },
     "tasks": {
-      "total": 31,
-      "off": 1
+      "total": 28,
+      "off": 0
     },
     "tree-expanded": {
-      "total": 30,
-      "off": 1
+      "total": 29,
+      "off": 0
     },
     "tree-selected-parent": {
-      "total": 30,
-      "off": 1
+      "total": 29,
+      "off": 0
     }
   },
   "1204x714": {
@@ -55,24 +55,24 @@
       "off": 1
     },
     "inbox": {
-      "total": 43,
-      "off": 8
+      "total": 42,
+      "off": 7
     },
     "info-features": {
       "total": 59,
-      "off": 9
+      "off": 8
     },
     "info-relations": {
-      "total": 60,
-      "off": 9
+      "total": 59,
+      "off": 8
     },
     "info-tags": {
-      "total": 56,
-      "off": 9
+      "total": 55,
+      "off": 8
     },
     "note-long": {
       "total": 59,
-      "off": 9
+      "off": 8
     },
     "note-more-menu": {
       "total": 6,
@@ -95,8 +95,8 @@
       "off": 4
     },
     "tree-selected-parent": {
-      "total": 60,
-      "off": 6
+      "total": 58,
+      "off": 5
     }
   }
 }

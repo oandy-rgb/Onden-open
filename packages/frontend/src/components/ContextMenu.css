@@ -40,7 +40,7 @@
   display: inline-block;
   width: 10px;
   height: 10px;
-  border-radius: var(--ac-radius-xs);
+  border-radius: var(--ac-radius-sm);
   margin-right: var(--ac-space-4);
   vertical-align: middle;
   /* The edge type's colour, from the edge manifest (lib/edgeKinds). */

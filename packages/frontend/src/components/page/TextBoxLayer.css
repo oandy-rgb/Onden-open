@@ -128,7 +128,7 @@
   pointer-events: auto;
   touch-action: manipulation;
   font-size: var(--ac-fs-ui);
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
 }
 .page-text-bar-sep { width: 1px; height: 18px; background: var(--ac-line); }
 

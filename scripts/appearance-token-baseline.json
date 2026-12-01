@@ -27,6 +27,7 @@
     "--ac-danger-soft",
     "--ac-elevated",
     "--ac-faint",
+    "--ac-field-line",
     "--ac-focus",
     "--ac-hint-color",
     "--ac-hl-blue",
@@ -110,8 +111,6 @@
     "--ac-row-compact",
     "--ac-row-touch",
     "--ac-tap",
-    "--onden-control-md",
-    "--onden-control-sm",
     "--onden-tap"
   ],
   "easing": [
@@ -161,11 +160,9 @@
   ],
   "font-weight": [
     "--ac-fw-bold",
-    "--ac-fw-medium",
     "--ac-fw-regular",
     "--ac-fw-semibold",
     "--onden-weight-bold",
-    "--onden-weight-medium",
     "--onden-weight-normal",
     "--onden-weight-semibold"
   ],
@@ -183,18 +180,13 @@
     "--onden-tracking-wide"
   ],
   "line-height": [
-    "--ac-lh-prose",
     "--ac-lh-quote",
+    "--ac-lh-tight",
     "--ac-lh-title",
-    "--ac-lh-ui",
-    "--onden-leading-normal",
-    "--onden-leading-relaxed",
-    "--onden-leading-snug",
-    "--onden-leading-tight"
+    "--ac-lh-ui"
   ],
   "max-width": [
     "--ac-list-max",
-    "--ac-page-column",
     "--ac-prose-max",
     "--ac-width-lg",
     "--ac-width-md",
@@ -221,9 +213,7 @@
     "--ac-radius-full",
     "--ac-radius-lg",
     "--ac-radius-md",
-    "--ac-radius-sm",
-    "--ac-radius-xl",
-    "--ac-radius-xs"
+    "--ac-radius-sm"
   ],
   "shadow": [
     "--ac-bar-bottom",
@@ -264,11 +254,9 @@
     "--ac-space-1",
     "--ac-space-10",
     "--ac-space-2",
-    "--ac-space-3",
     "--ac-space-4",
     "--ac-space-5",
     "--ac-space-6",
-    "--ac-space-7",
     "--ac-space-8",
     "--ac-space-9"
   ],

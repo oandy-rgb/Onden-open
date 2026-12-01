@@ -30,8 +30,6 @@
      .tap-target (global.css) widens only its hit area to --onden-tap. The
      drawn sizes move to --ac-control-* (28/32) with the Button PR; until then
      they keep today's 30/36 so no button changes size here. */
-  --onden-control-sm: 30px;
-  --onden-control-md: 36px;
   --onden-tap: var(--ac-tap);
   --shadow: var(--ac-shadow-modal); /* read by 7 rules; moves with the shadow tokens */
 
@@ -95,10 +93,6 @@
   --onden-text-sm2:  calc(var(--onden-ui-font-size-base) * 13 / 14);
   --onden-text-base: var(--onden-ui-font-size-base);
 
-  --onden-leading-tight:   1.25;
-  --onden-leading-snug:    1.4;
-  --onden-leading-normal:  1.55;
-  --onden-leading-relaxed: 1.75;
 
   /* Display serif wants slightly negative tracking at title sizes; UI labels
      that go uppercase want positive tracking (already used ad-hoc as .06em). */
@@ -108,7 +102,6 @@
   --onden-tracking-wide:   0.04em;
 
   --onden-weight-normal:   400;
-  --onden-weight-medium:   500;
   --onden-weight-semibold: 600;
   --onden-weight-bold:     700;
 

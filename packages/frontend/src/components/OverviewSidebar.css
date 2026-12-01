@@ -103,7 +103,7 @@
   bottom: 2px;
   width: 1px;
   background: var(--ac-line);
-  border-radius: var(--ac-radius-xs);
+  border-radius: var(--ac-radius-sm);
   pointer-events: none;
   z-index: var(--z-local-1);
 }
@@ -165,7 +165,7 @@
   font-size: var(--ac-fs-xs);
   font-weight: var(--ac-fw-semibold);
   font-family: inherit;
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   cursor: pointer;
   transition: background var(--onden-motion-fast), border-color var(--onden-motion-fast), color var(--onden-motion-fast);
   white-space: nowrap;

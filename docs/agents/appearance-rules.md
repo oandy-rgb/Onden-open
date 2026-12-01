@@ -27,8 +27,8 @@
 
 | 項目 | 示意圖 | 這份草案 | 理由 |
 | --- | --- | --- | --- |
-| 圓角 | 沒說 | 4／8／12／膠囊 | 今天 6 種（2、4、6、12、16、膠囊）太多；6px 是最常用的（約 270 處），改成 8 讓安靜的版面柔一點，風險是每個框都會變大 2px |
-| 欄位的框 | 「幾乎沒有框」 | 輸入欄用 1px、**比細線深**的 `--ac-field-line`（淺色 `#8c8b87`，3.3:1） | 細線 `#ebeae7` 對底色只有 1.16:1，欄位會看不出在哪裡；WCAG 1.4.11 要求控制項邊界至少 3:1。這是新增的一個顏色 |
+| 圓角 | 沒說 | 4／8／12／膠囊 | 已做（第二十七批，2026-12-01）：原本 6 種（2、4、6、12、16、膠囊），現在 4 種；`md` 6→8 讓安靜的版面柔一點，每個框變大 2px |
+| 欄位的框 | 「幾乎沒有框」 | 輸入欄用 1px、**比細線深**的 `--ac-field-line`（淺色 `#878580`，對頁面底 3.36:1、對側欄 3.13:1） | 細線 `#ebeae7` 對底色只有 1.16:1，欄位會看不出在哪裡；WCAG 1.4.11 要求控制項邊界至少 3:1。2026-12-01 擁有者接受新增這個顏色，第二十九批已做 |
 | 圖示線寬 | 沒說 | 一律 1.5 | 今天大多數是預設 2，少數 1.5；安靜的版面用細一點的線，且只留一種 |
 | 觸控判斷 | 「手機與平板 44px」 | 依 `(pointer: coarse)`，用**實際可點大小**（含看不見的擴大範圍）判定，不依寬度、不要求畫出來的框變高 | 1280×800 的平板橫放是桌面版面，但仍是手指在點；業主真機數字要求這樣量 |
 | 頂列高度 | 48px | 48px（今天是 `--ac-topbar-h: 52px`） | 照示意圖；要連動檢查 sticky 的偏移 |
@@ -49,11 +49,11 @@
 | 顏色 `colour` | 見 §4.1：約 20 個 token | `fe-css-color`（只擋字面顏色，基準 0） | `--ac-*` 共 154 個名字（顏色只是一部分，另含尺寸與字體）；寫死 3 處 |
 | 字級 `font-size` | 12、13、14、16、20、24、34 | `fe-css-font-size`（只擋寫死的 px，`em`／`%` 放行，基準 0） | 13 種 token 與 `em` |
 | 字重 `font-weight` | 400、600、700 | `fe-css-font-weight`：**1 條／1 檔**（2026-11-30 第十五批從 279 降下來；剩與已發布網站共用的 `MarkdownRenderer.css`，網站外觀凍結；500 已全部併入 400 或 600，也不再用 `--ac-fw-medium`／`--onden-weight-medium`） | 6 種（100、400、500、600、700、900）；寫死 300 處 |
-| 行高 `line-height` | 1、1.3、1.5、1.8 | `fe-css-line-height`：**25 條／16 檔**（2026-11-30 第十六批從 159 降下來；剩下的：筆記標題 1.25 一處（換成 `--ac-lh-title` 的 1.35 會讓標題高約 4px，超過「內文離標題不超過 200px」的閱讀版面限制，`navigationProportions.spec.ts`；等 token 的值對齊 §4.4 時一起看）；單行徽章與圖示按鈕用 `1`／`1.1`／`1.15` 17 處，沒有對應 token；固定 px 的小圓徽章 6 處（行高就是徽章高度，換成比值會讓數字上下位移）；與已發布網站共用的 `MarkdownRenderer.css` 1 處）| 21 種；寫死 171 處，第十六批後 24 處 |
+| 行高 `line-height` | 1、1.3、1.5、1.8 | `fe-css-line-height`：**7 條／7 檔**（2026-12-01 第二十八批從 25 降下來；token 的值已對齊：`--ac-lh-title` 1.3、`--ac-lh-ui` 1.5、`--ac-lh-quote` 1.8，單行按鈕與徽章用新的 `--ac-lh-tight`＝1，`--ac-lh-prose` 沒人用、已刪；筆記標題也換成 `--ac-lh-title`（1.25 → 1.3，跑過 `navigationProportions.spec.ts`，「內文離標題不超過 200px」仍成立）；剩下的：固定 px 的小圓徽章與折疊標記（行高就是徽章高度，換成比值會讓數字上下位移）；投影片的大數字 1.1；與已發布網站共用的 `MarkdownRenderer.css` 1 處）| 21 種；寫死 171 處，第二十八批後 7 處 |
 | 字距 `letter-spacing` | 0、0.04em、-0.02em | `fe-css-letter-spacing`：**1 條／1 檔**（2026-11-29 第十二批從 35 降下來；剩與已發布網站共用的 `MarkdownRenderer.css`） | 1 種 |
 | 字體 `font-family` | sans、serif、mono、kai（都經 token） | `fe-css-font-family`：**嚴格（0 條）**（2026-11-29 第十一批清完，已從 `RATCHET_RULES` 拿掉） | 無 |
 | 間距 `spacing`（padding／margin／gap） | 2、4、8、12、16、24、32、48 | `fe-css-spacing`：**125 條／41 檔**（2026-11-30 第二十一至二十五批從 2265 降下來，五批依檔案分，同時進行；剩下的：與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css` 共 28 條；負的外距（擴大點擊範圍、抵消邊框、分裂按鈕兩半重疊）；簡報畫布與手寫頁圖層的版型尺寸；固定高度的列裡的對齊微調。逐條理由在 #2187–#2190、#2193 的說明） | 原本 95 種 px；現在只剩 2、4、8、12、16、24、32、48 的 `--ac-space-*`（`--ac-space-3`、`--ac-space-7` 已沒人用，之後取消） |
-| 圓角 `radius` | 4、8、12、膠囊 | `fe-css-radius`（只擋寫死，基準 0） | 6 種 token（2、4、6、12、16、膠囊） |
+| 圓角 `radius` | 4、8、12、膠囊 | `fe-css-radius`（只擋寫死，基準 0） | 4 種 token（4、8、12、膠囊） |
 | 邊框粗細 `border-width` | 1、2、3 | `fe-css-border-width`：**13 條／3 檔**（2026-11-30 第十九批從 575 降下來；粗細字面值換成 `--ac-border-thin`／`medium`／`thick`，1.25、1.5 → thin，4 → thick。剩下的：與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css` 共 10 條，網站外觀凍結；簡報畫面 `slideView.css` 3 條〔引言左線 6、10px 與步驟左線 4px〕，簡報畫布整個等比縮放，這幾條是簡報版型的設計尺寸，換成 3px 會讓大引言的線看起來太細） | 10 種（含 1.25、1.5、0.55rem）；第十九批後只剩上面三個檔 |
 | 邊框樣式 `border-style` | solid、dashed | **沒有規則**：只有三種值、21 處寫死，沒有列入這一批；偵測寫法與其他規則相同，要加時再加 | solid、dashed、dotted |
 | 邊框出現的位置 `border-where` | 見 §4.8 | **沒有規則，也不能有**：要知道元素是按鈕還是輸入欄、有幾邊有框，靜態掃描做不到，只能由普查看到 | — |
@@ -72,7 +72,7 @@
 
 **這 14 條基準是待清的存量，不是許可**（擁有者 2026-11-20 決定接受「凍住現況、只准減不准增」，不算違反「例外清單全部清空」）：每一條都要有往下減的負責人或批次，搬完一種就把基準降到 0 並從 `RATCHET_RULES` 拿掉。**目前還沒有指派負責人或批次**——14 條都是空缺，由擁有者排定第一批時填在這裡（規則 → 批次 → 負責人）。
 
-**進度（2026-11-30，外觀第十至二十五批）**：14 條裡 `fe-css-font-family`、`fe-icon-stroke`、`fe-icon-size` 清到 0，已從 `RATCHET_RULES` 拿掉、變成嚴格模式，剩 11 條還在逐檔計數；`fe-css-max-width` 82 → 63（第十七批；對話框、小對話框、頁面欄、文字欄換成 `--ac-width-*`、`--ac-list-max`、`--ac-prose-max`，不屬於五種的保留）、`fe-icon-stroke` 1 → 0（待辦勾選框的勾從 3 改 1.5）；其中 `fe-css-focus-ring` 已從 44 降到 8（剩下的理由見上表），`fe-css-letter-spacing` 35 → 1（第十二批），`fe-css-duration` 66 → 10、`fe-css-easing` 29 → 11（第十三批，剩下的理由見上表），`fe-css-opacity` 149 → 8（第十四批；其餘都換成 `--ac-opacity-disabled`／`--ac-opacity-dim`），`fe-css-font-weight` 279 → 1（第十五批，剩 `MarkdownRenderer.css` 與網站共用），`fe-css-line-height` 159 → 25（第十六批，寫死的行高換成 `--ac-lh-*`，剩下的理由見上表；token 的值與 §4.4 的 1.3／1.5 仍差一點，下一步再調），`fe-css-control-height` 157 → 11（第十八批：24–30 → `--ac-control-sm`、32–38 → `--ac-control-md`、觸控與手機版面的 40／44／48 → `--ac-tap`；無條件的 44 是手機面板與觸控優先的控制項，只換成 token、像素不變；名字像控制項的容器與多行文字欄的內容高度用 `appearance-ok` 放過 3 處）；`fe-icon-size` 336 → 0（第二十批：10、11→12；13、14、15、17→16；18、22→20；26、28→24，28 是空狀態的小插圖，併入 24，沒有保留的例外），已轉嚴格模式；`fe-css-border-width` 575 → 13（第十九批：細線與欄位 → `--ac-border-thin`、焦點與使用中底線 → `--ac-border-medium`、狀態條與提示左線 → `--ac-border-thick`；只改粗細，框出現的位置不動），`fe-css-spacing` 2265 → 125（第二十一至二十五批：padding、margin、gap 換成 `--ac-space-*`，6→8、10→12 最多；剩下的理由見上表）；14 條都已開始。「減少動態」的規則原本在 `global.css` 寫了兩次（第二份誤落在手機版的 `@media` 裡），現在只有一份，和 app 自己的「減少動態」開關一起放在 `theme-tokens.css`。字體也不再讀 Tailwind 的 `--font-*` 別名（app 裡有些根本沒定義，會落到 Georgia 或繼承），一律用 `--ac-font-*`；只有與已發布網站共用的 `MarkdownRenderer.css` 照舊。
+**進度（2026-12-01，外觀第十至二十五批）**：14 條裡 `fe-css-font-family`、`fe-icon-stroke`、`fe-icon-size` 清到 0，已從 `RATCHET_RULES` 拿掉、變成嚴格模式，剩 11 條還在逐檔計數；`fe-css-max-width` 82 → 63（第十七批；對話框、小對話框、頁面欄、文字欄換成 `--ac-width-*`、`--ac-list-max`、`--ac-prose-max`，不屬於五種的保留）、`fe-icon-stroke` 1 → 0（待辦勾選框的勾從 3 改 1.5）；其中 `fe-css-focus-ring` 已從 44 降到 8（剩下的理由見上表），`fe-css-letter-spacing` 35 → 1（第十二批），`fe-css-duration` 66 → 10、`fe-css-easing` 29 → 11（第十三批，剩下的理由見上表），`fe-css-opacity` 149 → 8（第十四批；其餘都換成 `--ac-opacity-disabled`／`--ac-opacity-dim`），`fe-css-font-weight` 279 → 1（第十五批，剩 `MarkdownRenderer.css` 與網站共用），`fe-css-line-height` 159 → 25（第十六批，寫死的行高換成 `--ac-lh-*`，剩下的理由見上表；第二十八批把 token 的值對齊 §4.4，加 `--ac-lh-tight`，25 → 7），`fe-css-control-height` 157 → 11（第十八批：24–30 → `--ac-control-sm`、32–38 → `--ac-control-md`、觸控與手機版面的 40／44／48 → `--ac-tap`；無條件的 44 是手機面板與觸控優先的控制項，只換成 token、像素不變；名字像控制項的容器與多行文字欄的內容高度用 `appearance-ok` 放過 3 處）；`fe-icon-size` 336 → 0（第二十批：10、11→12；13、14、15、17→16；18、22→20；26、28→24，28 是空狀態的小插圖，併入 24，沒有保留的例外），已轉嚴格模式；`fe-css-border-width` 575 → 13（第十九批：細線與欄位 → `--ac-border-thin`、焦點與使用中底線 → `--ac-border-medium`、狀態條與提示左線 → `--ac-border-thick`；只改粗細，框出現的位置不動），`fe-css-spacing` 2265 → 125（第二十一至二十五批：padding、margin、gap 換成 `--ac-space-*`，6→8、10→12 最多；剩下的理由見上表）；14 條都已開始。「減少動態」的規則原本在 `global.css` 寫了兩次（第二份誤落在手機版的 `@media` 裡），現在只有一份，和 app 自己的「減少動態」開關一起放在 `theme-tokens.css`。字體也不再讀 Tailwind 的 `--font-*` 別名（app 裡有些根本沒定義，會落到 Georgia 或繼承），一律用 `--ac-font-*`；只有與已發布網站共用的 `MarkdownRenderer.css` 照舊。
 
 基準的數法：**一條宣告算一條**（`padding: 6px 10px` 是一條，不是兩個值），逐檔計數，記在 `scripts/allowlist-baseline.json`，只准減不准增（與 `be-raw-sql` 同一種棘輪）。新加的規則共 14 條（12 條 CSS、2 條 TSX）；`border-style`、`border-where` 沒有規則（原因見表）。**這 14 條都是「今天的數量不准再多」，不是「今天已經乾淨」**：基準以內的舊寫法照舊，要靠後續的分批搬到刻度上，每搬一批把基準降下來，降到 0 時從 `scripts/allowlistLib.mjs` 的 `RATCHET_RULES` 拿掉，變成和 `fe-css-color` 一樣的嚴格模式。
 
@@ -91,7 +91,7 @@ A 的做法：保留的名字少於今天；其餘併入。
 | `--ac-surface`（併入 `--ac-raised`、`--ac-code-bg`） | `#f3f2ef` | `#222220` | 淡色底：小標籤、AI 提問框、程式碼區塊、輸入欄底、側欄 |
 | `--ac-elevated` | `#ffffff` | `#262624` | 選單、對話框、浮層（靠陰影分開） |
 | `--ac-line` | `#ebeae7` | `#2c2c2a` | 細線：只分區 |
-| `--ac-field-line`（**新**） | `#8c8b87` | `#77766f` | 輸入欄的框（3:1 以上） |
+| `--ac-field-line`（2026-12-01 接受，第二十九批已做） | `#878580` | `#77766f` | 輸入欄的框（各底色上 3:1 以上；淺色最低 3.07:1 在輸入欄底 `--ac-raised`，深色最低 3.39:1） |
 | `--ac-ink` | `#1f1f1e` | `#f1f0ec` | 內文、標題 |
 | `--ac-muted`（併入 `--ac-ink-2`、`--ac-faint`） | `#6b6a67` | `#a8a7a2` | 次要字、未使用的分頁 |
 | `--ac-accent`、`--ac-link` | `#9c3a48` | `#d9969a` | 強調（只有第一節那幾處）、連結 |
@@ -127,13 +127,13 @@ A 的做法：保留的名字少於今天；其餘併入。
 
 ### 4.3 字重 `font-weight`
 
-400（內文）、600（標籤、使用中的分頁、三級標題、二級標題）、700（筆記標題、粗體）。500→ 內文性質的用 400、標籤用 600（逐處看）；100／300／900 只准出現在 `@font-face` 的可變範圍宣告。
+400（內文）、600（標籤、使用中的分頁、三級標題、二級標題）、700（筆記標題、粗體）。500→ 內文性質的用 400、標籤用 600（逐處看）；`--ac-fw-medium`、`--onden-weight-medium`（500）已淘汰（2026-12-01 第三十批，沒有引用）；100／300／900 只准出現在 `@font-face` 的可變範圍宣告。
 
 **只能由普查看到**：`font:` 簡寫裡的字重、`<b>`／`<strong>`／`<th>` 瀏覽器預設的粗體、編輯器注入的粗體。
 
 ### 4.4 行高 `line-height`（與自己字級的比值）
 
-1（單行的圖示按鈕、徽章）、1.3（標題）、1.5（介面）、1.8（內文、引用）。舊：1.2／1.25／1.35→1.3；1.4／1.45／1.55／1.6→1.5；1.65／1.7／1.75／1.85／1.9→1.8；`18px` 之類固定 px 改成比值。
+1（單行的圖示按鈕、徽章）、1.3（標題）、1.5（介面）、1.8（內文、引用）。舊：1.2／1.25／1.35→1.3；1.4／1.45／1.55／1.6→1.5；1.65／1.7／1.75／1.85／1.9→1.8；`18px` 之類固定 px 改成比值。舊名 `--onden-leading-*` 已淘汰（2026-12-01 第三十批，tight→`--ac-lh-title`、snug／normal→`--ac-lh-ui`、relaxed→`--ac-lh-quote`）；只有已發布網站的 `site-tokens.css` 還留著自己的一份。
 
 **只能由普查看到**：`font:` 簡寫裡的行高、繼承來的行高、`calc()` 算出的行高；行高是比值，實際 px 要看字級。
 
@@ -163,7 +163,7 @@ A 的做法：保留的名字少於今天；其餘併入。
 | 48 | 頁面頂部／底部留白 |
 
 舊 → 新（起點）：1→2、3→4、5→4、**6→8**（今天最多的第二名，約 450 處）、7→8、9→8、**10→12**（約 300 處）、11→12、13→12、14→16、15→16、18→16、20→24（`--ac-phone-gutter: 20` 改 16）、22→24、28→24、36→32、40→48。
-`--ac-space-1..10`（2、4、6、8、12、16、20、24、32、48）改為（2、4、8、12、16、24、32、48）八級，`--ac-space-3`（6）與 `--ac-space-7`（20）取消。
+`--ac-space-1..10`（2、4、6、8、12、16、20、24、32、48）改為（2、4、8、12、16、24、32、48）八級，`--ac-space-3`（6）與 `--ac-space-7`（20）取消。**已淘汰**（2026-12-01 第三十批：引用改為 `--ac-space-4`（8）與 `--ac-space-8`（24），定義已刪；其餘編號不重排）。
 自動置中的外距（`margin: 0 auto`）不算。
 
 **只能由普查看到**：`calc()` 與 `clamp()` 算出來的間距（規則看得到裡面的字面值，看不到結果）、`gap` 在 grid 的實際行距、`em` 造成的實際 px、行內 `style={{ padding }}`（TSX 沒掃）、編輯器注入的間距。
@@ -173,7 +173,7 @@ A 的做法：保留的名字少於今天；其餘併入。
 - **粗細** `border-width`：1（細線、欄位）、2（使用中分頁的底線、焦點）、3（提示框左邊的線）。1.25／1.5→1；4、6→3 或 2（逐處看）。
 - **樣式** `border-style`：`solid`；`dashed` 只給「可以放檔案」的區域。`dotted` 取消。
 - **位置** `border-where`（今天沒有任何規則在談「框可以出現在哪裡」）：
-  - 允許：單邊 1px 的**分隔線**；輸入欄／文字區／下拉的四邊框（`--ac-field-line`）；表格格線；`dashed` 的放置區；使用中分頁的 2px 底線；提示框左邊 3px 的線。
+  - 允許：單邊 1px 的**分隔線**；輸入欄／文字區／下拉的四邊框（`--ac-field-line`，第二十九批已換）；表格格線；`dashed` 的放置區；使用中分頁的 2px 底線；提示框左邊 3px 的線。
   - **不允許**：按鈕外面一圈框、卡片外面一圈框（改用淡色底或留白）、兩到三邊有框的盒子。
   - 例外要寫理由。**擁有者 2026-11-29 決定保留、寫成例外的兩個框**（普查的 `FRAME_EXCEPTIONS` 逐一列名，算 `ok:exception-*`，不算違規）：
     - 白板卡片的外框（`.card-node`）：卡片是內容本身，浮在白板上，拿掉框就和白板底色分不開。
@@ -191,7 +191,7 @@ A 的做法：保留的名字少於今天；其餘併入。
 | 12 | 對話框、底部面板、大卡片 | 12（`lg`）、16（`xl`）→12 |
 | 膠囊 | 小標籤、頭像、圓點、開關 | 999、50%→膠囊 |
 
-6 種 → 4 種（`--ac-radius-xs` 取消，`xl` 併入 `lg`，`md` 的值 6→8）。
+6 種 → 4 種（`--ac-radius-xs` 取消，`xl` 併入 `lg`，`md` 的值 6→8）。**已做（2026-12-01，第二十七批）**；已發布網站的樣式表用自己的 `--onden-radius-*`，不動。
 
 **只能由普查看到**：`50%`、`calc()` 與繼承的圓角（`fe-css-radius` 只擋字面值）、`overflow: hidden` 時被父層裁出的視覺圓角。
 
@@ -213,7 +213,8 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 **觸控目標用「實際量到的可點大小」判定**（業主 2026-11-17 的要求）：在 `pointer: coarse` 的裝置上，每個 button、連結、tab、輸入框、可點的列，**可點的範圍寬與高都要 ≥ 44 CSS px**；不必把畫出來的框變高，可以用看不見的擴大點擊範圍（`.tap-target` 的偽元素、外包的可點容器）達成。普查在觸控模擬下用 `elementFromPoint` 從四邊往外量，擴大的範圍算進去，所以第一批改完可以用同一個數字比前後（`tap-target`）。判斷依 `(pointer: coarse)`，不依寬度：1280×800 的平板橫放是桌面版面，仍然是手指在點。
 
-**第一批（觸控目標）已做的**：共用零件在 `pointer: coarse` 下改——`global.css` 的擴大點擊範圍清單、`.ui-btn--icon.ui-btn--sm` 與 `.ui-segment` 的 44、側欄的列與展開箭頭（`OverviewSidebar.css`）、頂列的控制項（`AppTopbar.css`）、設定清單與搜尋框；面板拖曳邊（`.pane-resizer`）在觸控裝置上可抓範圍 24px（線仍是 2px）。守門：`scripts/tap-target-baseline.json`（Tab S9 尺寸 1204×714 與手機 390 的各畫面「不到 44」數量，只減不增；`npm run style:census -- --check-taps`，手動）。普查的量法用二分逼近邊界，所以剛好 44 的擴大範圍讀作 44，不是 43。還沒到 44 的：麵包屑、標題旁的標籤與「＋」、筆記邊緣的標題刻度、資訊欄的小標題按鈕、日記時間軸的收合列、行內連結（WCAG 行內例外）。
+**第一批（觸控目標）已做的**：共用零件在 `pointer: coarse` 下改——`global.css` 的擴大點擊範圍清單、`.ui-btn--icon.ui-btn--sm` 與 `.ui-segment` 的 44、側欄的列與展開箭頭（`OverviewSidebar.css`）、頂列的控制項（`AppTopbar.css`）、設定清單與搜尋框；面板拖曳邊（`.pane-resizer`）在觸控裝置上可抓範圍 24px（線仍是 2px）。守門：`scripts/tap-target-baseline.json`（Tab S9 尺寸 1204×714 與手機 390 的各畫面「不到 44」數量，只減不增；`npm run style:census -- --check-taps`，手動）。普查的量法用二分逼近邊界，所以剛好 44 的擴大範圍讀作 44，不是 43。**第三十一批（2026-12-01）已做的**：麵包屑的上層筆記名在觸控裝置上用「內距加等量負外距」補到 44 高（名字會被 `overflow` 切成 …，偽元素會被切掉；列高不變）；白板頁本子的縮放鈕、首頁歡迎橫幅的按鈕與關閉、快速記錄的「儲存」加進 `global.css` 的擴大清單。
+還沒到 44 的（逐條理由）：「移到…」字（麵包屑旁，緊貼標題，向下再擴會蓋住標題的字，只向上長到 37）；標題旁的標籤與「＋」、灰字行的空間標籤（那一行刻意只留 44 高，字之間 12px，再擴會互蓋）；筆記邊緣的標題刻度（每條高 20、間隔 4，上下相鄰，高度補不到 44 又不重疊）；筆記右上的「資訊／問 AI／更多動作」（三個圖示按鈕間隔只有 8，各自最多 40–45）；資訊欄關係區的小標題按鈕（量到 36，被下面的內容壓住）；日記的行內筆記連結（WCAG 行內例外）；白板卡片上的小按鈕與卡片標題輸入（卡片本身會被拖動，擴大範圍會吃掉拖動區）。
 
 真機基準（業主的 Galaxy Tab S9，`pointer: coarse`，視窗 1204×714，寬或高任一邊 <44 算不到）：
 
@@ -226,6 +227,8 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | 閱讀 | 21 | 16 |
 | 設定 | 61 | 40 |
 
+2026-12-01 第三十一批後的瀏覽器模擬量測（1204×714 與手機 390，**不是真機**，只量改到的畫面；「不到 44」前 → 後）：手機 筆記 8→5、日記 3→1、標籤頁 1→0、任務 1→0、收件匣 1→0；平板 筆記（功能／標籤／關係分頁）9→8、選了上層的樹 6→5、收件匣 8→7。上面的真機表是第一批前的數字，等業主下次在 Tab S9 重量。
+
 最小的一批（高 24–26）：側欄頂端的「筆記／收件匣／排序／展開／＋」、日記的「還有 N 篇」、任務的「到期時提醒我」、設定的「顯示進階設定」；側欄樹的列高 32–34，展開箭頭 20×34。**這是第一批的目標**（見 PR 說明的順序）。真機另量到：九個畫面都沒有橫向捲動、沒有超出視窗的元素、沒有被硬切的文字；筆記畫面上 app 自己的字級有 7 種（11、11.05、12、12.5、13、14、15）；有框線的按鈕每個畫面 14–20 個（A 是不加框）。
 
 **畫出來的高度 `control-height`**（桌面，`pointer: fine`）：
@@ -237,7 +240,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 觸控螢幕上畫出來的高度不另設層級（只要可點範圍 ≥ 44，畫出來的可以是 32）。24、26、30、34、36、40、48 取消。
 不是控制項、各自有高度的區域：頂列 48、分頁列 42、手機底部列 56（沿用，另議）。
-`--ac-control-sm/md`（28／32）與 `--onden-control-sm/md`（30／36）併成前者；`--ac-row` 系列（28／32／36）併入。
+`--ac-control-sm/md`（28／32）與 `--onden-control-sm/md`（30／36）併成前者；`--ac-row` 系列（28／32／36）併入。`--onden-control-sm/md` 已淘汰（2026-12-01 第三十批，沒有引用，定義已刪）。
 
 **只能由普查看到**：規則只看「選擇器像控制項」的 `height`／`min-height`（元素 button／input／select／textarea／summary、`[role=button|tab|…]`、`[type=…]`、class 名含 btn／button／input／field／select／tab／chip／toggle／switch／checkbox／radio／control／pill 等字，且不含 bar／panel／list／group／row／wrap／container 這類容器字）；**看不到**：class 名沒有這些字的控制項、由 `padding` 加 `line-height` 撐出來的高度、`aspect-ratio`、JS 設的行內高度、`em`／`%` 的高度、偽元素。反過來也會誤判（名字像控制項的容器）。控制項畫出來實際多高，只有普查量得到。
 
@@ -267,7 +270,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | 層級 | 用在 |
 | --- | --- |
 | 640 | 內文欄（`--ac-prose-max`） |
-| 720 | 頁面欄與清單（今天 `--ac-page-column` 744 與 `--ac-list-max` 720 併成 720） |
+| 720 | 頁面欄與清單（今天 `--ac-page-column` 744 與 `--ac-list-max` 720 併成 720；2026-12-01 第三十批已淘汰 `--ac-page-column`，引用改 `--ac-list-max`） |
 | 560／400 | 一般對話框／小對話框（確認、重新命名） |
 | 320 | 側欄與右側面板的寬度上限、選單 |
 
@@ -339,9 +342,9 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 ## 六、還要業主決定的
 
-1. 圓角 `md` 6→8 是否接受（影響最廣的一個數字）。
+1. ~~圓角 `md` 6→8 是否接受~~：2026-12-01 擁有者接受（都按建議），第二十七批已做。
 2. 手機底部列高度（56）與密度設定（compact／spacious 目前改的是列高 24／36）要不要保留。
-3. 欄位框 `--ac-field-line` 是否接受多一個顏色。
+3. 欄位框 `--ac-field-line` 是否接受多一個顏色：2026-12-01 擁有者接受（都按建議），第二十九批已做。
 4. 已發布網站的樣式表（`published-site.css`、`site-tokens.css` 與共用的 `MarkdownRenderer.css`）不跟著 A，這點是否維持。
 
 ## 七、token 名單（凍結）
@@ -355,22 +358,22 @@ A 幾乎沒有陰影：層次靠留白與細線。
 <!-- appearance-tokens:begin（由 npm run appearance:tokens 從 scripts/appearance-token-baseline.json 產生，不要手改） -->
 
 - `border-width`（3）：`--ac-border-medium`、`--ac-border-thick`、`--ac-border-thin`
-- `colour`（97）：`--ac-accent`、`--ac-accent-border`、`--ac-accent-hover`、`--ac-accent-ink`、`--ac-accent-muted`、`--ac-accent-soft`、`--ac-accent-tint-24`、`--ac-accent-tint-3`、`--ac-accent-tint-38`、`--ac-accent-tint-54`、`--ac-accent-tint-7`、`--ac-accent-tint-70`、`--ac-accent-tint-85`、`--ac-accent-wash`、`--ac-bg`、`--ac-callout-example`、`--ac-callout-quote`、`--ac-code-bg`、`--ac-danger`、`--ac-danger-soft`、`--ac-elevated`、`--ac-faint`、`--ac-focus`、`--ac-hint-color`、`--ac-hl-blue`、`--ac-hl-green`、`--ac-hl-orange`、`--ac-hl-purple`、`--ac-hl-red`、`--ac-hl-yellow`、`--ac-hover`、`--ac-hue-red`、`--ac-hue-spectrum`、`--ac-info`、`--ac-info-soft`、`--ac-ink`、`--ac-ink-2`、`--ac-line`、`--ac-link`、`--ac-link-deep`、`--ac-muted`、`--ac-overlay-hover`、`--ac-overlay-press`、`--ac-overlay-selected`、`--ac-overlay-subtle`、`--ac-pdf-area-edge`、`--ac-pdf-area-fill`、`--ac-pdf-highlight`、`--ac-pdf-highlight-solid`、`--ac-pure-black`、`--ac-pure-white`、`--ac-purple`、`--ac-raised`、`--ac-scrim`、`--ac-selected`、`--ac-selection`、`--ac-success`、`--ac-success-soft`、`--ac-success-wash`、`--ac-surface`、`--ac-warning`、`--ac-warning-soft`、`--accent`、`--accent-muted`、`--accent-strong`、`--bg`、`--border`、`--danger`、`--line`、`--muted`、`--onden-accent-2`、`--onden-accent-9`、`--onden-accent-bg`、`--onden-accent-bg-hover`、`--onden-bg-base`、`--onden-bg-subtle`、`--onden-bg-surface`、`--onden-bg-surface-2`、`--onden-border-default`、`--onden-ink-12`、`--onden-overlay-hover`、`--onden-overlay-selected`、`--onden-state-error-bg`、`--onden-state-error-text`、`--onden-state-info-text`、`--onden-state-success-text`、`--onden-state-warning-text`、`--onden-text-faint`、`--onden-text-muted`、`--onden-text-normal`、`--onden-text-on-accent`、`--onden-text-strong`、`--surface`、`--surface-2`、`--surface-strong`、`--text`、`--text-muted`
-- `control-height`（9）：`--ac-control-md`、`--ac-control-sm`、`--ac-row`、`--ac-row-compact`、`--ac-row-touch`、`--ac-tap`、`--onden-control-md`、`--onden-control-sm`、`--onden-tap`
+- `colour`（98）：`--ac-accent`、`--ac-accent-border`、`--ac-accent-hover`、`--ac-accent-ink`、`--ac-accent-muted`、`--ac-accent-soft`、`--ac-accent-tint-24`、`--ac-accent-tint-3`、`--ac-accent-tint-38`、`--ac-accent-tint-54`、`--ac-accent-tint-7`、`--ac-accent-tint-70`、`--ac-accent-tint-85`、`--ac-accent-wash`、`--ac-bg`、`--ac-callout-example`、`--ac-callout-quote`、`--ac-code-bg`、`--ac-danger`、`--ac-danger-soft`、`--ac-elevated`、`--ac-faint`、`--ac-field-line`、`--ac-focus`、`--ac-hint-color`、`--ac-hl-blue`、`--ac-hl-green`、`--ac-hl-orange`、`--ac-hl-purple`、`--ac-hl-red`、`--ac-hl-yellow`、`--ac-hover`、`--ac-hue-red`、`--ac-hue-spectrum`、`--ac-info`、`--ac-info-soft`、`--ac-ink`、`--ac-ink-2`、`--ac-line`、`--ac-link`、`--ac-link-deep`、`--ac-muted`、`--ac-overlay-hover`、`--ac-overlay-press`、`--ac-overlay-selected`、`--ac-overlay-subtle`、`--ac-pdf-area-edge`、`--ac-pdf-area-fill`、`--ac-pdf-highlight`、`--ac-pdf-highlight-solid`、`--ac-pure-black`、`--ac-pure-white`、`--ac-purple`、`--ac-raised`、`--ac-scrim`、`--ac-selected`、`--ac-selection`、`--ac-success`、`--ac-success-soft`、`--ac-success-wash`、`--ac-surface`、`--ac-warning`、`--ac-warning-soft`、`--accent`、`--accent-muted`、`--accent-strong`、`--bg`、`--border`、`--danger`、`--line`、`--muted`、`--onden-accent-2`、`--onden-accent-9`、`--onden-accent-bg`、`--onden-accent-bg-hover`、`--onden-bg-base`、`--onden-bg-subtle`、`--onden-bg-surface`、`--onden-bg-surface-2`、`--onden-border-default`、`--onden-ink-12`、`--onden-overlay-hover`、`--onden-overlay-selected`、`--onden-state-error-bg`、`--onden-state-error-text`、`--onden-state-info-text`、`--onden-state-success-text`、`--onden-state-warning-text`、`--onden-text-faint`、`--onden-text-muted`、`--onden-text-normal`、`--onden-text-on-accent`、`--onden-text-strong`、`--surface`、`--surface-2`、`--surface-strong`、`--text`、`--text-muted`
+- `control-height`（7）：`--ac-control-md`、`--ac-control-sm`、`--ac-row`、`--ac-row-compact`、`--ac-row-touch`、`--ac-tap`、`--onden-tap`
 - `easing`（2）：`--onden-ease-leave`、`--onden-motion-ease`
 - `focus-ring`（3）：`--ac-focus-inset`、`--ac-focus-offset`、`--ac-focus-outline`
 - `font-family`（15）：`--ac-font-display`、`--ac-font-kai`、`--ac-font-mono`、`--ac-font-prose`、`--ac-font-sans`、`--ac-font-serif`、`--ac-font-ui`、`--font-display`、`--font-ui`、`--onden-font-body`、`--onden-font-display`、`--onden-font-mono`、`--onden-font-ui`、`--onden-ui-font-family-editor`、`--onden-ui-font-size-base`
 - `font-size`（17）：`--ac-fs-base`、`--ac-fs-caption`、`--ac-fs-h3`、`--ac-fs-input`、`--ac-fs-lg`、`--ac-fs-prose`、`--ac-fs-slide-body`、`--ac-fs-small`、`--ac-fs-title`、`--ac-fs-title-sm`、`--ac-fs-ui`、`--ac-fs-ui-touch`、`--ac-fs-xs`、`--onden-text-base`、`--onden-text-sm`、`--onden-text-sm2`、`--onden-text-xs`
-- `font-weight`（8）：`--ac-fw-bold`、`--ac-fw-medium`、`--ac-fw-regular`、`--ac-fw-semibold`、`--onden-weight-bold`、`--onden-weight-medium`、`--onden-weight-normal`、`--onden-weight-semibold`
+- `font-weight`（6）：`--ac-fw-bold`、`--ac-fw-regular`、`--ac-fw-semibold`、`--onden-weight-bold`、`--onden-weight-normal`、`--onden-weight-semibold`
 - `icon`（5）：`--ac-icon-lg`、`--ac-icon-md`、`--ac-icon-sm`、`--ac-icon-stroke`、`--ac-icon-xs`
 - `letter-spacing`（4）：`--onden-tracking-normal`、`--onden-tracking-snug`、`--onden-tracking-tight`、`--onden-tracking-wide`
-- `line-height`（8）：`--ac-lh-prose`、`--ac-lh-quote`、`--ac-lh-title`、`--ac-lh-ui`、`--onden-leading-normal`、`--onden-leading-relaxed`、`--onden-leading-snug`、`--onden-leading-tight`
-- `max-width`（6）：`--ac-list-max`、`--ac-page-column`、`--ac-prose-max`、`--ac-width-lg`、`--ac-width-md`、`--ac-width-sm`
+- `line-height`（4）：`--ac-lh-quote`、`--ac-lh-tight`、`--ac-lh-title`、`--ac-lh-ui`
+- `max-width`（5）：`--ac-list-max`、`--ac-prose-max`、`--ac-width-lg`、`--ac-width-md`、`--ac-width-sm`
 - `opacity`（2）：`--ac-opacity-dim`、`--ac-opacity-disabled`
 - `other`（11）：`--ac-hint-style`、`--ac-page-gutter`、`--ac-panel-w`、`--ac-phone-gutter`、`--ac-topbar-h`、`--ac-tree-w`、`--onden-note-font`、`--onden-note-font-min`、`--onden-note-title-scale`、`--onden-ui-density-row-pad`、`--onden-ui-density-scale`
-- `radius`（6）：`--ac-radius-full`、`--ac-radius-lg`、`--ac-radius-md`、`--ac-radius-sm`、`--ac-radius-xl`、`--ac-radius-xs`
+- `radius`（4）：`--ac-radius-full`、`--ac-radius-lg`、`--ac-radius-md`、`--ac-radius-sm`
 - `shadow`（33）：`--ac-bar-bottom`、`--ac-bar-start`、`--ac-bar-start-thin`、`--ac-bar-top`、`--ac-edge-up`、`--ac-focus-ring`、`--ac-inset-ring`、`--ac-inset-ring-drop`、`--ac-inset-ring-thin`、`--ac-ring`、`--ac-ring-focus`、`--ac-ring-halo`、`--ac-ring-halo-wide`、`--ac-ring-soft`、`--ac-ring-thin`、`--ac-ring-wide`、`--ac-shadow-bar-up`、`--ac-shadow-card-editing`、`--ac-shadow-card-hover`、`--ac-shadow-card-lifted`、`--ac-shadow-card-selected`、`--ac-shadow-float`、`--ac-shadow-modal`、`--ac-shadow-picker-thumb`、`--ac-shadow-sheet`、`--ac-shadow-sm`、`--ac-shadow-swatch-chosen`、`--ac-shadow-swatch-chosen-panel`、`--ac-shadow-swatch-gloss`、`--ac-shadow-swatch-rim`、`--ac-shadow-thumb`、`--onden-focus-ring`、`--shadow`
-- `spacing`（10）：`--ac-space-1`、`--ac-space-10`、`--ac-space-2`、`--ac-space-3`、`--ac-space-4`、`--ac-space-5`、`--ac-space-6`、`--ac-space-7`、`--ac-space-8`、`--ac-space-9`
+- `spacing`（8）：`--ac-space-1`、`--ac-space-10`、`--ac-space-2`、`--ac-space-4`、`--ac-space-5`、`--ac-space-6`、`--ac-space-8`、`--ac-space-9`
 - `transition-ms`（4）：`--ac-duration-panel`、`--onden-motion-base`、`--onden-motion-fast`、`--onden-motion-instant`
 - `z-index`（28）：`--z-backdrop`、`--z-bar`、`--z-bar-over-dock`、`--z-base`、`--z-board-menu`、`--z-bubble`、`--z-drawer`、`--z-dropdown`、`--z-floating-panel`、`--z-gate`、`--z-kb-toolbar`、`--z-local-1`、`--z-local-2`、`--z-local-3`、`--z-local-4`、`--z-local-5`、`--z-local-6`、`--z-local-7`、`--z-notice-low`、`--z-notice-top`、`--z-pane-expand`、`--z-pane-float`、`--z-pane-overlay`、`--z-pane-top`、`--z-popover`、`--z-raised`、`--z-sticky`、`--z-toast`
 

@@ -6,7 +6,7 @@
   box-sizing: border-box;
   width: 460px;
   max-width: 100%;
-  padding: var(--ac-space-7);
+  padding: var(--ac-space-8);
   border-radius: var(--ac-radius-lg);
   background: var(--ac-surface);
   color: var(--ac-ink);

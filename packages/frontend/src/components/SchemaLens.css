@@ -10,7 +10,7 @@
   padding: 30px var(--ac-page-gutter) 80px;
 }
 .schema-lens > * {
-  max-width: calc(var(--ac-page-column) - 2 * var(--ac-page-gutter));
+  max-width: calc(var(--ac-list-max) - 2 * var(--ac-page-gutter));
   margin-left: auto;
   margin-right: auto;
 }
@@ -56,7 +56,7 @@
 .function-settings { display: grid; gap: var(--ac-space-5); margin-top: var(--ac-space-5); padding-top: var(--ac-space-5); border-top: var(--ac-border-thin) solid var(--ac-line); }
 .function-settings label { display: grid; gap: var(--ac-space-2); font-size: var(--ac-fs-small); }
 .function-settings label > span { font-weight: var(--ac-fw-semibold); }
-.function-settings input { width: 8rem; max-width: 100%; padding: var(--ac-space-2) var(--ac-space-4); font: inherit; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
+.function-settings input { width: 8rem; max-width: 100%; padding: var(--ac-space-2) var(--ac-space-4); font: inherit; border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); }
 .function-settings small, .function-settings-note { color: var(--ac-muted); font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); margin: 0; }
 .function-settings-actions { display: flex; align-items: center; gap: var(--ac-space-5); flex-wrap: wrap; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .function-settings-actions button { padding: var(--ac-space-2) var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-accent); border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-accent); font: inherit; font-size: var(--ac-fs-caption); cursor: pointer; }
@@ -165,7 +165,7 @@ button.tag-extends-open:hover { color: var(--ac-accent); }
   font: inherit;
   font-weight: var(--ac-fw-regular);
   padding: var(--ac-space-2) var(--ac-space-4);
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md);
   background: transparent;
   color: var(--ac-ink);

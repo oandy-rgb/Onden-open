@@ -329,7 +329,7 @@ button:disabled {
 .settings-value { font-size: var(--ac-fs-small); color: var(--ac-ink); }
 .settings-hint { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: 0; line-height: var(--ac-lh-ui); }
 .settings-input {
-  flex: 1; padding: var(--ac-space-4) var(--ac-space-5); font-size: var(--ac-fs-small); border: var(--ac-border-thin) solid var(--ac-line);
+  flex: 1; padding: var(--ac-space-4) var(--ac-space-5); font-size: var(--ac-fs-small); border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); outline: none;
 }
 .settings-input:focus { border-color: var(--ac-accent); }
@@ -357,7 +357,7 @@ h1 {
   font-size: var(--ac-fs-h3);
   font-weight: var(--onden-weight-semibold);
   letter-spacing: var(--onden-tracking-tight);
-  line-height: var(--onden-leading-tight);
+  line-height: var(--ac-lh-title);
 }
 
 h2 {
@@ -582,7 +582,7 @@ h3 {
 .search-hl {
   background: var(--ac-warning-soft);
   color: inherit;
-  border-radius: var(--ac-radius-xs);
+  border-radius: var(--ac-radius-sm);
   /* No side padding: in Chinese text (no spaces) it reads as a gap before/after the match. */
   padding: 0;
 }
@@ -618,7 +618,7 @@ h3 {
   font-size: var(--ac-fs-caption);
   font-family: inherit;
   cursor: pointer;
-  line-height: 1;
+  line-height: var(--ac-lh-tight);
   white-space: nowrap;
 }
 .tiptap-bubble-menu button:hover { background: color-mix(in srgb, var(--ac-bg) 15%, transparent); }
@@ -876,6 +876,9 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   .quick-capture-more,
   .sb-tagtree-section-toggle,
   .sidebar-tag-new,
+  .quick-capture-save,
+  .welcome-banner-action,
+  .welcome-banner-dismiss,
   .topbar-next-up { position: relative; }
   .tap-target::after,
   .ui-btn--sm::after,
@@ -891,6 +894,9 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   .quick-capture-more::after,
   .sb-tagtree-section-toggle::after,
   .sidebar-tag-new::after,
+  .quick-capture-save::after,
+  .welcome-banner-action::after,
+  .welcome-banner-dismiss::after,
   .topbar-next-up::after {
     content: "";
     position: absolute;
@@ -961,7 +967,7 @@ body.onden-zen .obsidian-tiptap-wrap .md-editor-cm .cm-content {
   height: var(--ac-control-md);
   margin: 0;
   padding: 0 var(--ac-space-5);
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-bg);
   color: var(--ac-ink);
@@ -1166,7 +1172,7 @@ button.md-checkbox--interactive:focus-visible {
   background: color-mix(in srgb, var(--ac-warning) 30%, transparent);
   color: var(--ac-ink);
   padding: var(--ac-space-1) 0;
-  border-radius: var(--ac-radius-xs);
+  border-radius: var(--ac-radius-sm);
   font-weight: var(--ac-fw-semibold);
 }
 .backlink-card-ellipsis {
@@ -1340,7 +1346,7 @@ button.wikilink-token {
 input,
 textarea {
   width: 100%;
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md);
   background: var(--ac-surface);
   color: var(--ac-ink);
@@ -1450,7 +1456,7 @@ pre {
    and SideDrawers. Kept here because no single component owns it. */
 .actors-input {
   background: var(--ac-surface);
-  border: var(--ac-border-thin) solid var(--ac-line);
+  border: var(--ac-border-thin) solid var(--ac-field-line);
   border-radius: var(--ac-radius-md);
   color: var(--ac-ink);
   font-size: var(--ac-fs-small);
@@ -1644,7 +1650,7 @@ pre {
     align-items: center;
     justify-content: center;
     gap: var(--ac-space-1);
-    line-height: 1;
+    line-height: var(--ac-lh-tight);
     padding: 0 var(--ac-space-5);
     color: var(--ac-accent);
     font-weight: var(--ac-fw-semibold);
@@ -1966,7 +1972,7 @@ pre {
 
 /* ── User menu (topbar) ── */
 .user-menu-wrap { position: relative; }
-.user-chip { display: flex; align-items: center; gap: var(--ac-space-4); background: none; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-xl); padding: var(--ac-space-2) var(--ac-space-5) var(--ac-space-2) var(--ac-space-2); cursor: pointer; color: var(--ac-ink); font-size: var(--ac-fs-caption); }
+.user-chip { display: flex; align-items: center; gap: var(--ac-space-4); background: none; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); padding: var(--ac-space-2) var(--ac-space-5) var(--ac-space-2) var(--ac-space-2); cursor: pointer; color: var(--ac-ink); font-size: var(--ac-fs-caption); }
 .user-chip:hover { background: var(--ac-overlay-hover); }
 .user-avatar { width: 22px; height: 22px; border-radius: var(--ac-radius-full); background: var(--ac-accent); color: var(--ac-accent-ink); display: flex; align-items: center; justify-content: center; font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-bold); flex-shrink: 0; }
 .user-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2117,7 +2123,7 @@ pre {
 .login-form { display: flex; flex-direction: column; gap: var(--ac-space-5); }
 .login-field { display: flex; flex-direction: column; gap: var(--ac-space-2); }
 .login-label { font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
-.login-input { padding: var(--ac-space-4) var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); color: var(--ac-ink); font-size: var(--ac-fs-small); outline: none; }
+.login-input { padding: var(--ac-space-4) var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); color: var(--ac-ink); font-size: var(--ac-fs-small); outline: none; }
 .login-input:focus { border-color: var(--ac-accent); }
 .login-error { font-size: var(--ac-fs-caption); color: var(--ac-danger); margin: 0; }
 .login-hint { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: var(--ac-space-2) 0 0; }
@@ -2291,7 +2297,7 @@ pre {
 .view-strip-group { display: flex; align-items: center; gap: var(--ac-space-4); }
 /* Where a page's text column starts, for the saved-view tabs that use the whole width to keep. */
 .view-pane {
-  --view-start: max(var(--ac-page-gutter), calc((100% - var(--ac-page-column)) / 2 + var(--ac-page-gutter)));
+  --view-start: max(var(--ac-page-gutter), calc((100% - var(--ac-list-max)) / 2 + var(--ac-page-gutter)));
 }
 /* Access revoked (AccessRevokedNotice): cover at once — there is nothing left
    underneath to keep visible. */

@@ -36,7 +36,7 @@ jobs:
 
       # Installs the Android command-line tools and accepts the SDK licences, so
       # Gradle can fetch the platform in variables.gradle (compileSdkVersion).
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
 
       - run: npm ci
 

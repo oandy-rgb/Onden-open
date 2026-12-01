@@ -34,11 +34,39 @@
   cursor: pointer;
 }
 .info-panel-tab:hover { color: var(--ac-ink); }
+/* The active label is semibold: an invisible semibold copy (data-label) holds that width from the start, so picking
+   a tab never widens it and its neighbours do not move. */
+.info-panel-tab::before {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: var(--ac-fw-semibold);
+}
 /* Touch: the strip is stuck to the top of its scroll box, so a centred hit area
    would be cut off above; it reaches down into the margin below instead. */
 @media (pointer: coarse) {
   .info-panel-tabs .info-panel-tab::after { top: 0; height: var(--onden-tap, 44px); transform: translateX(-50%); }
   .info-panel-tabs .info-panel-tab { min-width: var(--onden-tap, 44px); }
+}
+/* Touch, side-pane layout only: the info pane has its resize strip (ui/PaneResizer draws it only beside the note;
+   on a phone or a portrait tablet the info panel is the full width and keeps the gap above). The tabs split the row
+   into equal cells with the label centred (owner 2026-12-02: 「四格平分整列」), like the phone's tab strip; no fixed
+   gap, so the row fits the narrowest inspector the pane allows (240px), in Chinese and in English. A cell is never
+   narrower than its label (a longer English word takes what it needs, the others share the rest). */
+@media (pointer: coarse) {
+  /* The cells run edge to edge (owner: 「功能前面還是有空」): the row lies over the top of the pane's resize strip,
+     which still catches a drag everywhere below the row. */
+  .overview-activity.info-panel:has(> .pane-resizer--inspector) .info-panel-tabs {
+    z-index: var(--z-local-7);
+    gap: 0;
+    padding-inline: 0;
+  }
+  .overview-activity.info-panel:has(> .pane-resizer--inspector) .info-panel-tab {
+    flex: 1 1 0;
+    min-width: max-content;
+  }
 }
 /* The underline is a shadow, not ::after: on touch screens the tab's
    .tap-target uses ::after for its invisible 44px hit area (global.css), and

@@ -6,7 +6,7 @@
 import { ApiError, postRead } from "../api";
 
 /** What a ticket is for (backend FRESH_PROOF_PURPOSES): a ticket made for one thing never opens another. */
-export type FreshProofPurpose = "snapshot_export";
+export type FreshProofPurpose = "snapshot_export" | "admit_node";
 type FreshProofEvidence = { kind: "password"; password: string } | { kind: "acknowledgement" };
 
 export const freshProof = {

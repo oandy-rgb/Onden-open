@@ -1,4 +1,4 @@
-// The desktop app's door for 「Answer with the AI on this computer」 (packages/desktop/src/aiAnswering/bridge.mjs).
+// The desktop app's door for 「Answer with the AI on this computer」 (packages/desktop/src/aiAnswering/bridge.mjs), and whether this page is in that shell at all.
 // Only the desktop shell has `window.ondenDesktop`; in a normal browser `desktopAi()` is null and the page shows a
 // guide instead of a button. The shell validates every argument; this file only types the calls. The connection code
 // goes through `enableOwn`/`enableRemote` once and comes back nowhere.
@@ -21,6 +21,11 @@ export type DesktopAi = {
   disableRemote(): Promise<{ ok: true }>;
   onStatus(callback: (status: AnswerStatus) => void): () => void;
 };
+
+/** Whether this page runs in the desktop shell (its preload always puts `window.ondenDesktop` there), without asking anything. */
+export function inDesktopShell(): boolean {
+  return Boolean((window as unknown as { ondenDesktop?: unknown }).ondenDesktop);
+}
 
 /** The shell's bridge, or null in a normal browser. */
 export function desktopAi(): DesktopAi | null {

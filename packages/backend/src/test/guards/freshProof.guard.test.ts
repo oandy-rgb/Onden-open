@@ -16,11 +16,15 @@ describe("fresh-proof tickets", () => {
     expect(issue.indexOf("checkEvidence(")).toBeLessThan(issue.indexOf("grantFreshProof("));
   });
 
-  it("the snapshot export spends a ticket before it reads anything", () => {
+  it("the snapshot export spends its gate before it reads anything, and the owner's route gives it the gate of a fresh-proof ticket", () => {
     const text = code(readFileSync(join(SRC, "services/stampedSnapshotStream.ts"), "utf8"));
     const exportFn = text.slice(text.indexOf("export async function exportSnapshotStream"));
-    expect(exportFn.indexOf('consumeFreshProof(actor, "snapshot_export"')).toBeGreaterThan(-1);
-    expect(exportFn.indexOf("consumeFreshProof(")).toBeLessThan(exportFn.indexOf("readStampedPages("));
+    expect(exportFn.indexOf("gate.spend()")).toBeGreaterThan(-1);
+    expect(exportFn.indexOf("gate.spend()")).toBeLessThan(exportFn.indexOf("readStampedPages("));
+    // the owner's gate (services/stampedSnapshotStream.ts freshProofGate) is the ticket; a device's gate is its join (services/peerAdmission.ts peerSnapshot)
+    const ownerGate = text.slice(text.indexOf("export const freshProofGate"), text.indexOf("export async function exportSnapshotStream"));
+    expect(ownerGate.indexOf('consumeFreshProof(actor, "snapshot_export"')).toBeGreaterThan(-1);
+    expect(code(readFileSync(join(SRC, "routes/stampedSnapshot.ts"), "utf8"))).toMatch(/exportSnapshotStream\(actor, [^;]*freshProofGate\(actor, c\.req\.header\(FRESH_PROOF_HEADER\)\)\)/);
   });
 
   it("the actor middleware puts the sign-in session on the request, so a ticket really is bound to one (else both sides see none and the binding does nothing)", () => {

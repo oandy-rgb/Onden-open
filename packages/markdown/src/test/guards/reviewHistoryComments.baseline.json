@@ -34,7 +34,7 @@
   "backend/src/spine/senderStatistics.ts": 2,
   "backend/src/spine/snapshotSql.ts": 1,
   "backend/src/spine/stampedBundle.ts": 3,
-  "backend/src/spine/stampedImport.ts": 10,
+  "backend/src/spine/stampedImport.ts": 9,
   "backend/src/spine/stampedMerge/anchorUnit.ts": 4,
   "backend/src/spine/stampedMerge/dbRows.ts": 26,
   "backend/src/spine/stampedMerge/dbUnits.ts": 13,

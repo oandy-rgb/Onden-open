@@ -11,7 +11,7 @@
 //   session  nothing of B is told: not a note, a tag, a field, a property, a space, a person, an AI. This is the step that flipped the pin.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { q, event } from "../db.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -178,12 +178,12 @@ async function probeWithIds(): Promise<void> {
 // Routes whose probe with a real thing of A does NOT answer 200 for both the member and the session, and why. This list only shrinks: a route that now
 // answers 200 must be taken out (the second test below), and a new route with a parameter has to answer 200 or be argued in here.
 // GROUPED BY WHAT IT TAKES TO FILL, easiest first, so the next batch knows where to start (judged from each route's code, not tried, except where it says so):
-//   1. state     : the probe only needs the world arranged (an event with an earlier version, a note in the trash)           — 2 routes
+//   1. state     : the probe only needs the world arranged (was 2: the event with an earlier version is filled; a note in the trash) — 1 route
 //   2. input     : the probe only needs one more query parameter or a body                                                   — 2 routes
 //   3. seed      : (was 6: now filled: a trashed note, saved views of a note and of a tag, a drawing, a stored file, a review tag)  — 0 routes
 //   4. module on : (was 5: now filled: a board, a block, two RSS routes; the fifth, skills, moved to 6)                       — 0 routes
 //   5. service   : an agent session needs a runner / an external AI service behind it                                      — 1 route
-//   6. never     : refused to a member too, closed to a session by design, or a thing that is the ACTOR'S OWN                — 10 routes
+//   6. never     : refused to a member too, closed to a session by design, or a thing that is the ACTOR'S OWN                — 11 routes
 // ratchet:list sessionProbeNo200
 const WHY = {
   state: "valid answer that is not a 200 until the world is arranged",
@@ -194,7 +194,6 @@ const WHY = {
 } as const;
 const NO_VALID_PROBE: Readonly<Record<string, string>> = {
   // 1. state
-  "GET /api/events/:event_id/preview": `${WHY.state}: a restore preview of a real event answers 409 'nothing to restore' for an edit that has no earlier version`,
   "GET /api/nodes/:id/purge-preview": `${WHY.state}: answers 409 for a note that is not in the trash`,
   // 2. input
   "GET /api/history/at/:id": WHY.input,
@@ -212,6 +211,7 @@ const NO_VALID_PROBE: Readonly<Record<string, string>> = {
   "GET /api/backup/restore/:id/preview": `${WHY.person}: a backup-restore upload id`,
   "GET /api/backup/restore/jobs/:job": `${WHY.person}: a backup-restore job id`,
   "GET /api/mcp/sessions/:id": `${WHY.person}: an AI session id on the tool surface`,
+  "GET /api/peer/pair/:requestId": `${WHY.owner}: a device's request to be added is shown to the workspace owner alone (services/peerAdmission.ts readPairingRequest)`,
 };
 
 const wordsLeaked = (viewer: Viewer, kind: keyof typeof NAME) => [...new Set(leaks[viewer].filter((h) => h.word === NAME[kind]).map((h) => h.route))];
@@ -332,6 +332,18 @@ describe.skipIf(!isTestDatabase())("what a participant limited to space A is tol
       return stored.filename;
     };
     const fileA = await file(31, spaceA, "a picture in A"), fileB = await file(97, spaceB, NAME.media);
+    // a device's request to be added (the own-node transport, switched on for this file): a request belongs to the workspace, not to a space, so A's and
+    // B's are two requests; a member and a session are both refused it (the owner's alone)
+    process.env.ONDEN_PEER_TRANSPORT = "1";
+    const peerRequest = async (name: string) => (await q<{ id: string }>(
+      `INSERT INTO sync_peer_requests (workspace_id, node, kind, name, secret_hash, expires_at) VALUES ($1, gen_random_uuid()::text, 'desktop', $2, repeat('a', 64), now() + interval '1 hour') RETURNING id::text`,
+      [ownWorkspace, name])).rows[0]!.id;
+    const peerA = await peerRequest("device A"), peerB = await peerRequest(`${NAME.note}device`);
+    PROBES["/api/peer/pair/:requestId"] = one((id) => `/api/peer/pair/${id}`, (t) => aOrB(t, peerA, peerB));
+    // an edit of A's note that has an earlier version (its restore preview has something to show); B's is aimed at as every other route is
+    await asOwner(`/api/nodes/${noteA}`, { method: "PATCH", body: { markdown: "plain, edited once" } });
+    const editA = (await q<{ id: string }>(`SELECT max(id)::text AS id FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'NODE_UPDATED'`, [ownWorkspace, noteA])).rows[0]!.id;
+    PROBES["/api/events/:event_id/preview"] = one((id) => `/api/events/${id}/preview`, (t) => aOrB(t, editA, ids.note!));
     PROBES["/api/media/:filename"] = (thing) => { const name = thing === "none" ? `${randomUUID()}.png` : aOrB(thing, fileA, fileB); return { path: `/api/media/${name}`, ids: [name] }; };
 
     // The owner opens a session on A only.
@@ -349,6 +361,8 @@ describe.skipIf(!isTestDatabase())("what a participant limited to space A is tol
     process.stdout.write(`\n[leak-inventory] ${probed.member.length} requests per viewer; routes that returned a name of space B to a MEMBER:\n${
       [...new Set(leaks.member.map((h) => h.route))].sort().map((route) => `${route}  ←  ${kindsOf(route)}`).join("\n")}\n`);
   }, 180_000);
+
+  afterAll(() => { delete process.env.ONDEN_PEER_TRANSPORT; });
 
   it("the sweep reached every mounted GET route for each of them", () => {
     expect(probed.member.length).toBeGreaterThan(200);

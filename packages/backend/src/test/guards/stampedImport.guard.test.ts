@@ -22,6 +22,7 @@ const importersOf = (pattern: RegExp) => sourceFiles(SRC).filter((f) => pattern.
 // ratchet:list STAMPED_IMPORT_CALLERS
 const MAY_IMPORT_THE_ENTRY: Record<string, string> = {
   "services/stampedJoin.ts": "the service a route calls: starts a join, applies pages, compares digests, finishes or abandons",
+  "services/peerAdmission.ts": "pairing: the owner's confirmation admits the paired device as a sender (admitSyncNode)",
 };
 // ratchet:list STAND_ASIDE_CALLERS
 const MAY_STAND_ASIDE: Record<string, string> = {
@@ -35,7 +36,13 @@ const MAY_CALL_THE_SERVICE: Record<string, string> = {
 // ratchet:list STAMPED_SNAPSHOT_ROUTES
 const MAY_CALL_THE_STREAM: Record<string, string> = {
   "routes/stampedSnapshot.ts": "the two owner-only routes: a thin call each",
+  "services/peerAdmission.ts": "the centre hands a paired device that has not joined yet the owner's snapshot, through the same stream with its own gate (the device's join, not a ticket)",
+  "services/peerJoin.ts": "the desktop app takes its centre's snapshot into its own empty database (the same import as a snapshot file) and asks whether it can (snapshotReadiness)",
 };
+
+/** An import of the stream service by its path, from any folder: `../services/stampedSnapshotStream.js` from a route, `./stampedSnapshotStream.js` from
+ *  another service (a pattern that asked for `services/` in the path did not see the second). */
+const IMPORTS_THE_STREAM = /["'](?:\.\.?\/)+(?:services\/)?stampedSnapshotStream\.js["']/;
 
 describe("the stamped snapshot import has a short list of callers", () => {
   it("only the join service imports the import entry", () => {
@@ -48,9 +55,20 @@ describe("the stamped snapshot import has a short list of callers", () => {
     expect(found.filter((f) => !(f in MAY_STAND_ASIDE))).toEqual([]);
   });
 
-  it("only the owner-only route calls the stream service", () => {
-    const found = importersOf(/services\/stampedSnapshotStream\.js/);
+  it("only the files listed call the stream service", () => {
+    const found = importersOf(IMPORTS_THE_STREAM);
     expect(found.filter((f) => !(f in MAY_CALL_THE_STREAM))).toEqual([]);
+  });
+
+  it("negative control: the stream pattern sees an import from a route and from a service beside it, and not a file that only names the module", () => {
+    expect(IMPORTS_THE_STREAM.test(`import { exportSnapshotStream } from "../services/stampedSnapshotStream.js";`)).toBe(true);
+    expect(IMPORTS_THE_STREAM.test(`import { importSnapshotStream } from "./stampedSnapshotStream.js";`)).toBe(true);
+    expect(/services\/stampedSnapshotStream\.js/.test(`import { importSnapshotStream } from "./stampedSnapshotStream.js";`)).toBe(false); // what the earlier pattern missed
+    expect(IMPORTS_THE_STREAM.test(`const x = await import('../stampedSnapshotStream.js');`)).toBe(true);
+    expect(IMPORTS_THE_STREAM.test(`// the wire form (services/stampedSnapshotStream.ts)`)).toBe(false);
+    expect(IMPORTS_THE_STREAM.test(`import { y } from "./stampedSnapshotStreamExtra.js";`)).toBe(false);
+    // the files found today are the ones listed, the two services among them (the old pattern found only the route)
+    expect(importersOf(IMPORTS_THE_STREAM)).toEqual(Object.keys(MAY_CALL_THE_STREAM).sort());
   });
 
   it("only the stream service calls the join service", () => {
@@ -59,7 +77,7 @@ describe("the stamped snapshot import has a short list of callers", () => {
   });
 
   it("the lists name only files that still do it", () => {
-    for (const [list, pattern] of [[MAY_IMPORT_THE_ENTRY, /spine\/stampedImport\.js/], [MAY_STAND_ASIDE, /\bstandAsideForImport\b/], [MAY_CALL_THE_SERVICE, /stampedJoin\.js/], [MAY_CALL_THE_STREAM, /services\/stampedSnapshotStream\.js/]] as const) {
+    for (const [list, pattern] of [[MAY_IMPORT_THE_ENTRY, /spine\/stampedImport\.js/], [MAY_STAND_ASIDE, /\bstandAsideForImport\b/], [MAY_CALL_THE_SERVICE, /stampedJoin\.js/], [MAY_CALL_THE_STREAM, IMPORTS_THE_STREAM]] as const) {
       const stale = Object.keys(list).filter((f) => !pattern.test(readFileSync(join(SRC, f), "utf8")));
       expect(stale, "remove the entry from the list").toEqual([]);
     }

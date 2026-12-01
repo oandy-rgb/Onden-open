@@ -216,6 +216,15 @@ export function requirePerson(actor: ActorCtx, capability: string): void {
   if (!isPerson(actor)) throw new AuthorityError(capability, "this is reserved to a person; a delegated token or a temporary session cannot do it");
 }
 
+/** The workspace owner, as a person: what hands out or takes in the whole workspace asks this (a snapshot, admitting a device, joining one). A token or a
+ *  temporary session is refused as requirePerson refuses it, before any lookup; anyone else who is not the owner, 403 with `capability` as the reason and
+ *  `message` as the detail.
+ *    await requireOwnerPerson(actor, "snapshot", "only the owner of the workspace can copy it to another device") */
+export async function requireOwnerPerson(actor: ActorCtx, capability: string, message: string): Promise<void> {
+  requirePerson(actor, capability);
+  if (!(await isWorkspaceOwner(actor))) throw new AuthorityError(capability, message);
+}
+
 /** May `actor` approve or reject agent changes in the inbox — the one rule
  *  for "who reviews" (routes/inbox.ts, services/eventReview.ts and the
  *  bootstrap's `can_review` all ask here): the workspace owner. A delegated

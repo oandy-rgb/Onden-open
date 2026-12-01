@@ -57,6 +57,7 @@ const EXPECTATIONS: Expectation[] = [
   { route: "GET /api/spaces", type: "Space", from: "lib/spaces.ts", at: "spaces[]" },
   { route: "GET /api/spaces/:id/members", type: "SpaceMember", from: "lib/spaces.ts", at: "members[]" },
   { route: "GET /api/spaces/overview", type: "SpaceOverview", from: CONTRACT },
+  { route: "GET /api/peer/pair/:requestId", type: "PairingRequest", from: "lib/data/peerPairing.ts" },
   { route: "GET /api/spaces/:id/delete-preview", type: "SpaceDeletePreview", from: CONTRACT },
   {
     route: "GET /api/spaces/move-preview", type: "MovePreview", from: CONTRACT,

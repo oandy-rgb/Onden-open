@@ -1,10 +1,16 @@
 apply plugin: 'com.android.application'
 
+// The edition (capacitor.config.ts) decides the app id and the name under the icon. `cap sync` writes them to
+// capacitor.config.json; before the first sync the real app's values apply.
+def shellConfig = file('src/main/assets/capacitor.config.json')
+def shell = shellConfig.exists() ? new groovy.json.JsonSlurper().parse(shellConfig) : [:]
+
 android {
     namespace = "com.onden.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.onden.app"
+        applicationId shell.appId ?: "com.onden.app"
+        manifestPlaceholders = [appLabel: shell.appName ?: "Onden"]
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

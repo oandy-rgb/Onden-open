@@ -173,6 +173,12 @@ button:disabled {
   gap: var(--ac-space-8);
   background: var(--ac-bg);
 }
+/* The boot splash over a mounted workspace until the launch has landed (components/BootScreen BootCover). The
+   screen and the phone's bottom bar under it are not drawn at all, so nothing there can be seen or pressed before
+   the landing note replaces it; the gate keeps its higher layer. */
+.app-boot-cover { z-index: var(--z-gate); }
+.app-shell--landing .split-root,
+.app-shell--landing .mobile-bottom-nav { visibility: hidden; }
 /* Step D fail-closed membership gate: an opaque scrim over the whole workspace
    while read-membership is being reconciled — possibly-restricted local content
    stays hidden until it converges. Opaque (not translucent) so nothing shows

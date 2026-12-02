@@ -40,7 +40,7 @@ vi.mock("../db.js", () => {
     if (sql.includes("tag_schema->'fields' AS fields")) {
       return { rows: state.field ? [{ id: "tag", parent_id: null, extends: [], fields: [state.field] }] : [], rowCount: state.field ? 1 : 0 };
     }
-    if (sql.includes("SELECT value, value_type, is_inheritable, source FROM node_attributes")) {
+    if (sql.includes('select "value", "value_type", "is_inheritable", "source" from "node_attributes"')) {
       return { rows: state.current ? [{ ...state.current }] : [], rowCount: state.current ? 1 : 0 };
     }
     if (sql.includes("DELETE FROM node_attributes")) {
@@ -303,8 +303,10 @@ describe("ink history and preview", () => {
       can_apply_cleanly: false, force_available: false, conflict_code: "state_conflict",
     });
     expect(mutations()).toHaveLength(0);
-    expect(state.queries.some(({ sql }) => sql.includes("FOR UPDATE"))).toBe(false);
+    expect(state.queries.some(({ sql }) => /for update/i.test(sql))).toBe(false);
     expect(await restoreAttribute(change())).toMatchObject({ code: "state_conflict" });
+    // the write reads the row it would change under a row lock; the preview above does not
+    expect(state.queries.some(({ sql }) => /from "node_attributes".* for update$/i.test(sql))).toBe(true);
   });
 
   it("previews a hash-backed deleted value without writing a blob or attribute", async () => {

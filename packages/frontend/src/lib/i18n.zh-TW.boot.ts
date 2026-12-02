@@ -720,6 +720,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Turn it on in Settings › Modules to open it.": "請先到 設定 › 功能 開啟，才能打開。",
   "“{name}” is off in this workspace. The workspace owner can turn it on in Settings › Modules.": "這個工作區關閉了「{name}」。工作區擁有者可以到 設定 › 功能 開啟。",
   "This feature is off in this workspace.": "這個工作區關閉了這項功能。",
+  "The note was not made: one of the tabs it starts with could not be set up. Try again.": "筆記沒有建立：它一開始要有的分頁設定不起來。請再試一次。",
   "Semantic search uses an AI model on the server to read all your notes and find related ones. It is heavy to run and costs computing fees, so it only starts after you say yes.": "語意搜尋會用伺服器上的 AI 模型讀你所有的筆記，找出內容相近的筆記。運算很吃資源、會花運算費用，所以要你同意後才會開始。",
   "RSS makes the server visit the websites you subscribe to, on a schedule, to fetch new articles.": "RSS 會讓伺服器定時連到你訂閱的網站，抓取新文章。",
   "The website publishes the notes in the spaces you choose to the public web, where anyone with the link can read them.": "網站會把你選的空間裡的筆記發布到公開網路，有連結的人都能讀。",

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { writeTagSchema } from "../tagWrites.js";
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db } from "../../dbKysely.js";
 import { isTagNameShape } from "@onden/markdown/contract";
 import { tagNameTaken } from "../tagHierarchy.js";
 import { applyTagIdentity, type TagIdentityColumns } from "../tagIdentity.js";
@@ -73,13 +74,10 @@ async function inspectTag(row: EventRow, lock: boolean): Promise<Inspection | Re
     return historyIncomplete("tag history is missing a previous value for a changed field");
   }
 
-  const found = await q<{ name: string; slug: string; color: string | null; parent_id: string | null; tag_schema: Record<string, unknown> | null }>(
-    `SELECT title AS name, slug, tag_color AS color, parent_id, tag_schema
-       FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2 AND ${liveTagNodeSql()}${lock ? " FOR UPDATE" : ""}`,
-    [row.workspace_id, row.target_id],
-  );
-  const tag = found.rows[0];
+  const tag = await db.selectFrom("content_nodes").select(["title as name", "slug", "tag_color as color", "parent_id", "tag_schema"])
+    .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).where(sql<boolean>`${sql.raw(liveTagNodeSql())}`)
+    .$if(lock, (query) => query.forUpdate())
+    .$castTo<{ name: string; slug: string; color: string | null; parent_id: string | null; tag_schema: Record<string, unknown> | null }>().executeTakeFirst();
   if (!tag || (schema && !tag.tag_schema)) {
     return { code: "target_gone", status: 410, detail: schema ? "tag schema no longer exists" : "tag no longer exists" };
   }
@@ -139,11 +137,9 @@ async function inspectTag(row: EventRow, lock: boolean): Promise<Inspection | Re
     if (inspection.restoreFields.includes("name") && typeof previous.name === "string" && !isTagNameShape(previous.name)) {
       return { ...inspection, refusal: stateConflict("the previous tag name is not a valid tag name any more; rename the tag instead") };
     }
-    const slugCollision = inspection.restoreFields.includes("slug") && (await q(
-      `SELECT 1 FROM content_nodes
-        WHERE workspace_id = $1 AND id <> $2 AND ${liveNodeSql()} AND slug = $3 LIMIT 1`,
-      [row.workspace_id, row.target_id, previous.slug],
-    )).rows.length > 0;
+    const slugCollision = inspection.restoreFields.includes("slug") && (await db.selectFrom("content_nodes").select(sql<number>`1`.as("one"))
+      .where("workspace_id", "=", row.workspace_id).where("id", "<>", row.target_id).where(sql<boolean>`${sql.raw(liveNodeSql())}`)
+      .where(sql<boolean>`slug = ${previous.slug}`).limit(1).executeTakeFirst()) !== undefined;
     const nameCollision = inspection.restoreFields.includes("name") && typeof previous.name === "string"
       && await tagNameTaken(row.workspace_id, tag.parent_id, previous.name, { exceptId: row.target_id });
     if (slugCollision || nameCollision) return { ...inspection, refusal: stateConflict("the previous tag name or slug is now used by another live node") };

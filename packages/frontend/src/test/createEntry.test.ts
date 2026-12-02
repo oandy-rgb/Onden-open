@@ -112,7 +112,7 @@ describe("create under a parent", () => {
     expect(getAppState().data.nodes.find((n) => n.id === id)?.parent_id).toBe("parent-1");
   });
 
-  it.each([["a.pdf", true], ["a.png", false], ["a.mp3", false], ["a.mp4", false]])("an uploaded %s is created with parent_id; a PDF carries pdf_url, media is the body", async (name, isPdf) => {
+  it.each([["a.pdf", true], ["a.png", false], ["a.mp3", false], ["a.mp4", false]])("an uploaded %s is created with parent_id; a PDF is its pages (no pdf_url), media is the body", async (name, isPdf) => {
     upload();
     const click = pickerAnswers((input) => chooseFile(input, new File(["x"], name)));
     try {
@@ -121,8 +121,17 @@ describe("create under a parent", () => {
       expect(posts()).toHaveLength(1);
       const body = posts()[0]!.body;
       expect(body).toMatchObject({ parent_id: "parent-1", title: "a" });
-      if (isPdf) expect(body.attributes).toEqual([{ key: "pdf_url", value: "/api/media/x" }]);
-      else expect(body).toMatchObject({ markdown: "![a](/api/media/x)\n" });
+      if (isPdf) {
+        // The note's pages are the file and it opens on its 「PDF」 tab; the older `pdf_url` shape is not made from this door.
+        const attributes = body.attributes as Array<{ key: string; value: string }>;
+        expect(attributes.map((a) => a.key)).toContain("note_pages");
+        expect(attributes.find((a) => a.key === "note_pages")!.value).toContain("/api/media/x");
+        expect(attributes.some((a) => a.key === "pdf_url")).toBe(false);
+        expect(body).toMatchObject({ markdown: "", views: [{ layout: "handwriting", name: "PDF" }, { layout: "content", layout_config: { hidden: true } }] });
+      } else {
+        expect(body).toMatchObject({ markdown: "![a](/api/media/x)\n" });
+        expect(body.views).toBeUndefined();
+      }
     } finally { click.mockRestore(); }
   });
 

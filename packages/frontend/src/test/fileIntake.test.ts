@@ -2,7 +2,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateNote } from "../lib/data";
 
 const extractPdfText = vi.fn();
-vi.mock("../lib/pdf/extractText", async (original) => ({ ...(await original<typeof import("../lib/pdf/extractText")>()), extractPdfText: (file: File) => extractPdfText(file) }));
+const extractPdfPageTexts = vi.fn();
+const loadPdfCore = vi.fn();
+vi.mock("../lib/pdf/pdfjs", async (original) => ({ ...(await original<typeof import("../lib/pdf/pdfjs")>()), loadPdfCore: () => loadPdfCore() }));
+vi.mock("../lib/pdf/extractText", async (original) => ({
+  ...(await original<typeof import("../lib/pdf/extractText")>()),
+  extractPdfText: (file: File) => extractPdfText(file),
+  extractPdfPageTexts: (file: File) => extractPdfPageTexts(file),
+}));
+
+/** A made note with its minted page-run id written as "RUN", so two makes of the same file compare equal. */
+function sameRun(input: CreateNote): CreateNote {
+  const pages = input.attributes?.find((a) => a.key === "note_pages")?.value;
+  const run = pages ? (JSON.parse(pages) as { runs: Array<{ id: string }> }).runs[0]!.id : null;
+  return run ? JSON.parse(JSON.stringify(input).split(run).join("RUN")) as CreateNote : input;
+}
+const PDF_VIEWS = [
+  { layout: "handwriting", name: "PDF", pin_order: 0 },
+  { layout: "content", name: "Content", pin_order: 1, layout_config: { hidden: true } },
+];
 
 const { makeNoteFromFile, newNoteResult, goesIntoNote, NEW_NOTE_ACCEPT, INTO_NOTE_ACCEPT, PDF_NOTE_ACCEPT } = await import("../lib/fileIntake");
 const { createPdfNote, PDF_TEXT_FAILED_MESSAGE } = await import("../lib/pdf/pdfNote");
@@ -22,7 +40,10 @@ const KINDS = [
 ] as const;
 
 describe("the one definition: file kind → what is made", () => {
-  beforeEach(() => { extractPdfText.mockReset(); extractPdfText.mockResolvedValue({ status: "text", text: "Hello paper" }); });
+  beforeEach(() => {
+    extractPdfText.mockReset(); extractPdfText.mockResolvedValue({ status: "text", text: "Hello paper" });
+    extractPdfPageTexts.mockReset(); extractPdfPageTexts.mockResolvedValue({ status: "text", pages: ["Hello paper", "", "Page three"] });
+  });
 
   it.each(KINDS)("$name: every entry makes the same new note, and the picker accepts it", async ({ name, type, note, inline }) => {
     const f = file(name, type);
@@ -39,11 +60,28 @@ describe("the one definition: file kind → what is made", () => {
       pickAndUpload: (accept: string, after: (f: File, u: () => Promise<string>) => Promise<string>) => { expect(accept).toBe(NEW_NOTE_ACCEPT); return after(f, async () => "/api/media/m1"); },
       createNote: async (i: CreateNote) => { sheet.push(i); return "id"; }, notify: vi.fn(),
     } as never);
-    expect(sheet).toEqual(dropped);
+    expect(sheet.map(sameRun)).toEqual(dropped.map(sameRun));
     expect(dropped).toHaveLength(1);
-    if (note === "pdf-note") expect(dropped[0]).toMatchObject({ markdown: "```\nHello paper\n```\n", attributes: [{ key: "pdf_url", value: "/api/media/m1" }] });
-    else expect(dropped[0]!.markdown).toBe(`${note === "embed-note" ? "!" : ""}[${name.replace(/\.[^.]+$/, "")}](/api/media/m1)\n`);
-    expect(dropped[0]!.attributes).toEqual(note === "pdf-note" ? [{ key: "pdf_url", value: "/api/media/m1" }] : undefined);
+    if (note === "pdf-note") {
+      // The note IS the PDF's pages: one run of every page, the text by page key (not in the body), 「PDF」 first and 「內容」 hidden.
+      expect(sameRun(dropped[0]!)).toEqual({
+        title: "paper", markdown: "",
+        attributes: [
+          { key: "note_pages", value: JSON.stringify({ version: 1, runs: [{ id: "RUN", kind: "pdf", file: "/api/media/m1", from: 1, to: null }] }) },
+          { key: "pdf_text", value: JSON.stringify({ "RUN:1": "Hello paper", "RUN:3": "Page three" }) },
+        ],
+        views: PDF_VIEWS,
+      });
+    } else {
+      expect(dropped[0]!.markdown).toBe(`${note === "embed-note" ? "!" : ""}[${name.replace(/\.[^.]+$/, "")}](/api/media/m1)\n`);
+      expect(dropped[0]!.attributes).toBeUndefined();
+    }
+
+    // dropped into a note's text (and the `/` menu): a PDF still makes the older shape there, until that door adds pages to the note itself
+    const inText: CreateNote[] = [];
+    await makeNoteFromFile(f, { upload: async () => "/api/media/m1", create: async (i) => { inText.push(i); return i; }, notify: vi.fn(), inText: true });
+    if (note === "pdf-note") expect(inText[0]).toEqual({ title: "paper", markdown: "```\nHello paper\n```\n", attributes: [{ key: "pdf_url", value: "/api/media/m1" }] });
+    else expect(inText).toEqual(dropped);
 
     // into the open note's text: a drop splits the file the way the definition says
     const split = splitDroppedFiles([f]);
@@ -63,11 +101,11 @@ describe("the one definition: file kind → what is made", () => {
 });
 
 describe("a PDF note's text", () => {
-  beforeEach(() => { extractPdfText.mockReset(); extractPdfText.mockResolvedValue({ status: "text", text: "Hello paper" }); });
+  beforeEach(() => { extractPdfPageTexts.mockReset(); extractPdfPageTexts.mockResolvedValue({ status: "text", pages: ["Hello paper"] }); });
   const pdf = file("First_English.pdf", "application/pdf");
 
   it("tells the person once when the text could not be read, but still makes the note", async () => {
-    extractPdfText.mockResolvedValue({ status: "failed", text: "" });
+    extractPdfPageTexts.mockResolvedValue({ status: "failed", pages: [] });
     const notify = vi.fn(); const create = vi.fn(async () => "id");
     await createPdfNote(pdf, { upload: async () => "/u", create, notify });
     expect(create).toHaveBeenCalledOnce();
@@ -75,7 +113,7 @@ describe("a PDF note's text", () => {
     expect(notify.mock.calls[0]![0]).toBe(PDF_TEXT_FAILED_MESSAGE);
   });
   it("says nothing for a scan (no text layer)", async () => {
-    extractPdfText.mockResolvedValue({ status: "none", text: "" });
+    extractPdfPageTexts.mockResolvedValue({ status: "none", pages: [""] });
     const notify = vi.fn();
     await createPdfNote(pdf, { upload: async () => "/u", create: async () => "id", notify });
     expect(notify).not.toHaveBeenCalled();
@@ -87,13 +125,13 @@ describe("a PDF note's text", () => {
   });
 });
 
-describe("a PDF's own text is only text in its note", () => {
+describe("a PDF's own text is only text in its note (the older shape, a PDF dropped into text)", () => {
   it("links, attributes and tags written in the paper are not read as the note's own", async () => {
     const { wikilinkBodies, attributeLines } = await import("@onden/markdown");
     const paper = "See [[1]] and [[Some Note|x]].\n#year=2020\nauthor:: Someone\nA [k:: v] inline.\n```\nfence inside the paper\n```\n";
     extractPdfText.mockResolvedValue({ status: "text", text: paper });
     const made: CreateNote[] = [];
-    await createPdfNote(file("p.pdf", "application/pdf"), { upload: async () => "/u", create: async (i) => { made.push(i); return i; }, notify: vi.fn() });
+    await createPdfNote(file("p.pdf", "application/pdf"), { upload: async () => "/u", create: async (i) => { made.push(i); return i; }, notify: vi.fn(), inText: true });
     const body = made[0]!.markdown!;
     expect(wikilinkBodies(body)).toEqual([]);
     expect(attributeLines(body)).toEqual([]);
@@ -109,5 +147,58 @@ describe("reading stops at the text limit", () => {
     const text = await extractTextFromDocument(new ArrayBuffer(1), () => ({ promise: Promise.resolve({ numPages: 100, getPage }) }));
     expect(getPage).toHaveBeenCalledTimes(2);
     expect(text.length).toBeLessThanOrEqual(PDF_TEXT_CHAR_LIMIT);
+  });
+});
+
+describe("a note made from a PDF keeps the text out of its body", () => {
+  beforeEach(() => { extractPdfPageTexts.mockReset(); });
+  it("a scan (no text) has no pdf_text at all, and still its pages and tabs", async () => {
+    extractPdfPageTexts.mockResolvedValue({ status: "none", pages: ["", " "] });
+    const made: CreateNote[] = [];
+    await createPdfNote(file("scan.pdf", "application/pdf"), { upload: async () => "/api/media/s1", create: async (i) => { made.push(i); return i; }, notify: vi.fn() });
+    expect(made[0]!.markdown).toBe("");
+    expect(made[0]!.attributes!.map((a) => a.key)).toEqual(["note_pages"]);
+    expect(made[0]!.views).toEqual(PDF_VIEWS);
+  });
+  it("two notes from the same file get different page keys", async () => {
+    extractPdfPageTexts.mockResolvedValue({ status: "text", pages: ["a"] });
+    const made: CreateNote[] = [];
+    for (let i = 0; i < 2; i++) await createPdfNote(file("x.pdf", "application/pdf"), { upload: async () => "/api/media/x", create: async (input) => { made.push(input); return input; }, notify: vi.fn() });
+    expect(made[0]!.attributes![0]!.value).not.toBe(made[1]!.attributes![0]!.value);
+  });
+});
+
+describe("reading each page's text stops at the text limit", () => {
+  it("keeps the pages in order, cuts the page that crosses the limit and reads no further", async () => {
+    const { PDF_TEXT_CHAR_LIMIT } = await import("../lib/pdf/extractText");
+    const getPage = vi.fn(async (n: number) => ({ getTextContent: async () => ({ items: [{ str: n === 2 ? "" : "x".repeat(PDF_TEXT_CHAR_LIMIT / 2 + 10) }] }) }));
+    loadPdfCore.mockResolvedValue({ getDocument: () => ({ promise: Promise.resolve({ numPages: 100, getPage }) }) });
+    const { extractPdfPageTexts: realExtract } = await vi.importActual<typeof import("../lib/pdf/extractText")>("../lib/pdf/extractText");
+    const { pages } = await realExtract(new File(["x"], "a.pdf"));
+    expect(getPage).toHaveBeenCalledTimes(3);
+    expect(pages[1]).toBe("");
+    expect(pages.join("").length).toBeLessThanOrEqual(PDF_TEXT_CHAR_LIMIT);
+    expect(pages).toHaveLength(3);
+  });
+});
+
+describe("the tabs a note made from a PDF is created with", () => {
+  it("「PDF」 first and the default, no 「內容」, which 「＋」 can add back with an empty body", async () => {
+    const { buildViewTabs, defaultTabKey, CONTENT_TAB } = await import("../lib/viewTabs");
+    extractPdfPageTexts.mockReset(); extractPdfPageTexts.mockResolvedValue({ status: "text", pages: ["words"] });
+    const made: CreateNote[] = [];
+    await createPdfNote(file("paper.pdf", "application/pdf"), { upload: async () => "/api/media/p.pdf", create: async (i) => { made.push(i); return i; }, notify: vi.fn() });
+    const base = { canvasImported: true, earnsWhiteboard: false, canManage: true, contentName: "內容", whiteboardName: "白板", contentRemovable: true };
+    const views = made[0]!.views!.map((v, i) => ({ id: `v${i}`, tag_id: "", filters: [], sorts: [], group_by: null, visible_fields: [], name: v.name, layout: v.layout, pin_order: v.pin_order ?? 0, layout_config: v.layout_config ?? {} }));
+    const tabs = buildViewTabs({ views, ...base });
+    expect(tabs.map((tab) => [tab.key, tab.name])).toEqual([["v0", "PDF"]]);
+    expect(defaultTabKey(tabs)).toBe("v0");
+    // Added back (its record no longer hidden): it shows after 「PDF」, which stays the default; its text is the empty body.
+    const shown = buildViewTabs({ views: views.map((v) => (v.layout === "content" ? { ...v, layout_config: {} } : v)), ...base });
+    expect(shown.map((tab) => tab.key)).toEqual(["v0", CONTENT_TAB]);
+    expect(defaultTabKey(shown)).toBe("v0");
+    expect(made[0]!.markdown).toBe("");
+    // Negative control: a note with a 手寫 tab but no 「內容」 record opens on 「內容」 as before.
+    expect(defaultTabKey(buildViewTabs({ views: [{ ...views[0]!, name: "手寫" }], ...base }))).toBe(CONTENT_TAB);
   });
 });

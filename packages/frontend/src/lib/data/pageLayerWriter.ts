@@ -20,8 +20,10 @@ const commit = makeWriteLifecycle(domainContext);
  *  `base` is the value this one was made from (null when the note had none):
  *  it rides with the write, also in the offline queue, so the server merges the
  *  save into what another device stored meanwhile, item by item, instead of
- *  overwriting it. Rejections and storage errors follow the shared write policy. */
-export function savePageLayer(nodeId: string, key: string, value: string, base: string | null): void {
+ *  overwriting it. Rejections and storage errors follow the shared write policy.
+ *  Resolves once the save has settled (the server answered, or the offline queue holds it, or it failed and the shared policy
+ *  said so): a caller that reads the value again right after waits for it. Never rejects. */
+export function savePageLayer(nodeId: string, key: string, value: string, base: string | null): Promise<void> {
   const attribute = { value, value_type: "text", is_inheritable: false };
   const body = JSON.stringify({ ...attribute, base_value: base ?? "" });
   // The local copy holds what the server stored once it answers: the merge
@@ -38,5 +40,6 @@ export function savePageLayer(nodeId: string, key: string, value: string, base: 
   runBackgroundWrite(write);
   // Pictures of this page that other notes quote (lib/drawingChanges) read it again once the save has settled.
   const settled = () => announceDrawingChange(nodeId);
-  write.then(settled, settled);
+  return write.then(settled, settled);
 }
+

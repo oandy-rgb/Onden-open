@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  decodeNotePages, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, mintPageId, notePagesOf, pagesFromPdfUrl,
+  decodeNotePages, insertPdfPages, removeNotePage, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, mintPageId, notePagesOf, pagesFromPdfUrl,
   summarizeNotePages, type NotePages, type PageRun,
 } from "./notePages.js";
 import { blankPageRecord, inkPageOrder, noteDoc, notePages as inkNotePages, pdfPageRecord, type InkPages } from "./inkPages.js";
@@ -92,6 +92,42 @@ describe("writing: the one place that makes ids", () => {
     expect(result.pages.runs.map((r) => r.id)).not.toContain("pdf:4");
   });
 
+  it("a PDF added at the end is one run of every page under a fresh id (a note with no list yet gets one); no key in use is minted", () => {
+    const first = insertPdfPages(null, "end", [{ file: "/api/media/a.pdf", pages: "all" }], ["page"], counter())!;
+    expect(first.pages).toEqual(list(pdf("n1", 1, null, { file: "/api/media/a.pdf" })));
+    expect(first.prefixes).toEqual(["n1"]);
+    const next = insertPdfPages(first.pages, "end", [{ file: "/api/media/b.pdf", pages: "all" }], ["n2"], counter())!;
+    expect(next.pages.runs.map((r) => r.id)).toEqual(["n1", "n3"]);
+    expect(valid(next.pages)).toBe(true);
+    // The same file added twice: two runs, two key prefixes, so the second's pages never take the first's strokes.
+    const again = insertPdfPages(first.pages, "end", [{ file: "/api/media/a.pdf", pages: "all" }], [], counter())!;
+    expect(new Set(again.pages.runs.map((r) => (r.kind === "pdf" ? r.keyPrefix ?? r.id : r.id))).size).toBe(2);
+    // A note with no list takes only "end".
+    expect(insertPdfPages(null, "r1:2", [{ file: "/api/media/a.pdf", pages: "all" }])).toBeNull();
+  });
+
+  it("PDFs put in after a page in the middle of a run: the run is cut, the files follow in order, no old page's key changes", () => {
+    const before = list(pdf("r1", 1, 5), blank("b"));
+    const result = insertPdfPages(before, "r1:2", [
+      { file: "/api/media/b.pdf", pages: "all" },
+      { file: "/api/media/c.pdf", pages: [5, 1, 2, 2] },
+    ], [], counter())!;
+    expect(result.pages.runs).toEqual([
+      pdf("r1", 1, 2),
+      pdf("n2", 1, null, { file: "/api/media/b.pdf" }),
+      pdf("n3", 1, 2, { file: "/api/media/c.pdf" }),
+      pdf("n4", 5, 5, { file: "/api/media/c.pdf", keyPrefix: "n3" }),
+      pdf("n1", 3, 5, { keyPrefix: "r1" }),
+      blank("b"),
+    ]);
+    expect(result.prefixes).toEqual(["n2", "n3"]);
+    expect(valid(result.pages)).toBe(true);
+    const keys = expandNotePages(result.pages, () => 5).entries.map((e) => e.key);
+    expect(keys).toEqual(["r1:1", "r1:2", "n2:1", "n2:2", "n2:3", "n2:4", "n2:5", "n3:1", "n3:2", "n3:5", "r1:3", "r1:4", "r1:5", "b"]);
+    // A file with nothing chosen adds nothing.
+    expect(insertPdfPages(before, "end", [{ file: "/api/media/b.pdf", pages: [] }], [], counter())!).toEqual({ pages: before, prefixes: [null] });
+    expect(insertPdfPages(before, "zzz", [{ file: "/api/media/b.pdf", pages: "all" }])).toBeNull();
+  });
   it("the page after the last page of a run, a blank page, and the end need no cut; a key that is no page is refused", () => {
     expect(insertBlankPage(list(pdf("r1", 1, 3), blank("b")), "r1:3", [], counter())!.pages.runs.map((r) => r.id)).toEqual(["r1", "n1", "b"]);
     expect(insertBlankPage(list(blank("b"), pdf("r1", 1, 3)), "b", [], counter())!.pages.runs.map((r) => r.id)).toEqual(["b", "n1", "r1"]);
@@ -102,6 +138,42 @@ describe("writing: the one place that makes ids", () => {
   it("a key the note's ink already holds is not minted (a deleted page's key stays given up)", () => {
     const result = insertBlankPage(list(blank("b")), "end", ["n1"], counter())!;
     expect(result.key).toBe("n2");
+  });
+});
+
+describe("deleting a page (removeNotePage)", () => {
+  const keysOf = (p: NotePages, count = 6) => expandNotePages(p, () => count).entries.map((e) => e.key);
+
+  it("a page in the middle of a run cuts it: the rest keep their keys, the second half has a new id, the list stays valid", () => {
+    const before = list(blank("b"), pdf("r1", 1, 5));
+    const after = removeNotePage(before, "r1:3", [], null, counter())!;
+    expect(after.runs).toEqual([blank("b"), pdf("r1", 1, 2), pdf("n1", 4, 5, { keyPrefix: "r1" })]);
+    expect(keysOf(after)).toEqual(keysOf(before).filter((k) => k !== "r1:3"));
+    expect(valid(after)).toBe(true);
+  });
+
+  it("the first or last page shortens the run under its own id; a one-page run and a blank page go whole", () => {
+    expect(removeNotePage(list(pdf("r1", 1, 5)), "r1:1")!.runs).toEqual([pdf("r1", 2, 5)]);
+    expect(removeNotePage(list(pdf("r1", 1, 5)), "r1:5")!.runs).toEqual([pdf("r1", 1, 4)]);
+    expect(removeNotePage(list(pdf("r1", 3, 3), blank("b")), "r1:3")!.runs).toEqual([blank("b")]);
+    expect(removeNotePage(list(blank("a"), blank("b")), "a")!.runs).toEqual([blank("b")]);
+  });
+
+  it("a run to the end of its file: the last page (count known) leaves no empty run; without the count the run goes on after it", () => {
+    expect(removeNotePage(list(pdf("r1", 1, null)), "r1:6", [], 6)!.runs).toEqual([pdf("r1", 1, 5)]);
+    expect(removeNotePage(list(pdf("r1", 1, null)), "r1:6", [], null, counter())!.runs).toEqual([pdf("r1", 1, 5), pdf("n1", 7, null, { keyPrefix: "r1" })]);
+  });
+
+  it("an old note's pdf:<n> pages are deleted the same way; a key that is no page is refused", () => {
+    const after = removeNotePage(pagesFromPdfUrl("/api/media/a.pdf"), "pdf:2", [], 4, counter())!;
+    expect(keysOf(after, 4)).toEqual(["pdf:1", "pdf:3", "pdf:4"]);
+    expect(removeNotePage(list(blank("b")), "r9:1")).toBeNull();
+    expect(removeNotePage(list(pdf("r1", 2, 4)), "r1:1")).toBeNull();
+  });
+
+  it("the id minted for a second half is none in use, also not a key the drawing holds", () => {
+    const after = removeNotePage(list(pdf("r1", 1, 5)), "r1:2", ["n1"], null, counter())!;
+    expect(after.runs.map((r) => r.id)).toEqual(["r1", "n2"]);
   });
 });
 

@@ -106,3 +106,65 @@ describe("useLandingNote when its setting has nothing to open", () => {
     expect(openNote).not.toHaveBeenCalled();
   });
 });
+
+// The workspace stays behind the boot splash until the launch has moved (BuilderWorkspace): `landed` is false only
+// while the landing still has a move to make, and turns true in the same step as that move.
+describe("useLandingNote reports when the launch has landed", () => {
+  it("is not landed while the data, the membership check or today's note are on their way, then lands with the note", async () => {
+    let arrive: (id: string | null) => void = () => {};
+    const openDailyNote = vi.fn(() => new Promise<string | null>((done) => { arrive = done; }));
+    setAppState({ bootstrapped: true, membershipGated: true, data: { ...noWorkspaceData, nodes: [note("a")] } as never });
+    const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote: vi.fn(), openDailyNote }));
+    expect(result.current.landed).toBe(false);
+    act(() => setAppState({ membershipGated: false }));
+    expect(openDailyNote).toHaveBeenCalled();
+    expect(result.current.landed).toBe(false);
+    expect(ui.setOverviewMobileTab).not.toHaveBeenCalled();
+    await act(async () => arrive("today"));
+    expect(ui.setOverviewMobileTab).toHaveBeenCalledWith("edit");
+    expect(result.current.landed).toBe(true);
+  });
+
+  // A half-working network can hold today's note for minutes: the cover gives up waiting, and the note still
+  // opens when it arrives if nothing else was opened meanwhile.
+  it("lands after the cover's limit when today's note does not come back, and still opens it later", async () => {
+    const LANDING_COVER_MAX_MS = 1000; // useLandingNote's limit
+    vi.useFakeTimers();
+    try {
+      let arrive: (id: string | null) => void = () => {};
+      const openDailyNote = vi.fn(() => new Promise<string | null>((done) => { arrive = done; }));
+      setAppState({ bootstrapped: true, membershipGated: false, data: { ...noWorkspaceData, nodes: [note("a")] } as never });
+      const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote: vi.fn(), openDailyNote }));
+      expect(result.current.landed).toBe(false);
+      act(() => { vi.advanceTimersByTime(LANDING_COVER_MAX_MS - 1); });
+      expect(result.current.landed).toBe(false);
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(result.current.landed).toBe(true);
+      expect(ui.setOverviewMobileTab).not.toHaveBeenCalled();
+      await act(async () => arrive("today"));
+      expect(ui.setOverviewMobileTab).toHaveBeenCalledWith("edit");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("lands without an unhandled rejection when starting today's note fails", async () => {
+    const openDailyNote = vi.fn(() => Promise.reject(new Error("offline")));
+    setAppState({ bootstrapped: true, membershipGated: false, data: { ...noWorkspaceData, nodes: [note("a")] } as never });
+    const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote: vi.fn(), openDailyNote }));
+    await act(async () => {});
+    expect(result.current.landed).toBe(true);
+  });
+
+  it("is landed from the first render on a link that names its note or place", () => {
+    const openDailyNote = vi.fn(async () => null);
+    const forNote = renderHook(() => useLandingNote({ initialLocation: { view: "notes", nodeId: "a", lens: "editor" } as never, ui, openNote: vi.fn(), openDailyNote }));
+    expect(forNote.result.current.landed).toBe(true);
+    const forPlace = renderHook(() => useLandingNote({ initialLocation: { view: "tasks", nodeId: null, lens: "editor" } as never, ui, openNote: vi.fn(), openDailyNote }));
+    expect(forPlace.result.current.landed).toBe(true);
+  });
+
+  it("lands on an empty workspace: there is nothing to open", () => {
+    setAppState({ bootstrapped: true, membershipGated: false, data: { ...noWorkspaceData, nodes: [] } });
+    const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote: vi.fn(), openDailyNote: vi.fn(async () => null) }));
+    expect(result.current.landed).toBe(true);
+  });
+});

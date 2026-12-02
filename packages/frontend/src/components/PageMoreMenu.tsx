@@ -15,6 +15,8 @@ export default function PageMoreMenu({
   onZoomIn,
   onZoomOut,
   onFitWidth,
+  onAddPage,
+  onDeletePage,
   onClearAll,
 }: {
   fingerDraws: boolean;
@@ -22,6 +24,10 @@ export default function PageMoreMenu({
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onFitWidth?: () => void;
+  /** A notebook whose pages are listed (`note_pages`): add a page after the one on screen, delete the one on screen. The host
+   *  asks before deleting. Absent when the pages cannot be changed here. */
+  onAddPage?: () => void;
+  onDeletePage?: () => void;
   /** Absent when the page is read-only. */
   onClearAll?: () => void;
 }) {
@@ -53,6 +59,9 @@ export default function PageMoreMenu({
           {onZoomIn && <MenuItem onSelect={onZoomIn}>{t("Zoom in")}</MenuItem>}
           {onZoomOut && <MenuItem onSelect={onZoomOut}>{t("Zoom out")}</MenuItem>}
           {onFitWidth && <MenuItem onSelect={onFitWidth}>{t("Fit width")}</MenuItem>}
+          {(onAddPage || onDeletePage) && <MenuSeparator />}
+          {onAddPage && <MenuItem data-page-add onSelect={onAddPage}>{t("Add a page after this one…")}</MenuItem>}
+          {onDeletePage && <MenuItem danger data-page-delete onSelect={onDeletePage}>{t("Delete this page…")}</MenuItem>}
           {onClearAll && (
             <>
               <MenuSeparator />

@@ -49,6 +49,13 @@ for (const engine of ["chromium", "mobile-chrome"]) {
   const run = spawnSync(process.execPath, [pages, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
   summary.push([`note pages ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
 }
+// In such a note's 「手寫」 tab: a blank page added after the page on screen, a page deleted and brought back with 「復原」,
+// and pages picked from two PDFs (notePagesAddDelete.mjs; Chromium and its phone window).
+const pagesAddDelete = join(dirname(smoke), "notePagesAddDelete.mjs");
+for (const engine of ["chromium", "mobile-chrome"]) {
+  const run = spawnSync(process.execPath, [pagesAddDelete, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
+  summary.push([`note pages add/delete ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
+}
 // Text typed into an attribute box and a table cell survives the page being hidden and closed without a blur
 // (Chromium, and Chromium with a Pixel 5 window, which is an emulation, not a phone).
 const leave = join(dirname(smoke), "unsavedTextOnLeave.mjs");

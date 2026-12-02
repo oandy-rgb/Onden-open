@@ -329,7 +329,7 @@ describe("ER6 restoreEvent — NODE_UPDATED body revert", () => {
     resultQueue.push({ rows: [{ content: post }], rowCount: 1 }); // the event's post blob
     const result = await restoreEvent("1", options);
     expect(result).toMatchObject({ code: "patch_conflict", status: 409, force_available: true });
-    expect(queries.some(({ sql, params }) => sql.includes("FROM blobs") && params[0] === "h-post")).toBe(true);
+    expect(queries.some(({ sql, params }) => /from "?blobs"?/i.test(sql) && params[0] === "h-post")).toBe(true);
     expect(eventFn).not.toHaveBeenCalled();
   });
 

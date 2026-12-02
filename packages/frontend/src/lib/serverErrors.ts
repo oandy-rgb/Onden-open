@@ -25,6 +25,7 @@ export const SERVER_ERROR_MESSAGES: Record<string, string> = {
   forbidden: "You don't have permission to do that.",
   not_found: "It no longer exists, or you can't see it.",
   module_not_imported: "This feature is off in this workspace.",
+  view_not_created: "The note was not made: one of the tabs it starts with could not be set up. Try again.",
   field_name_inherited: "A tag above already has a field with this name. Rename it first.",
   rate_limited: "Too many requests. Try again in a moment.",
   workspace_busy: "Other changes are being saved right now. Yours will be tried again automatically in a moment.",

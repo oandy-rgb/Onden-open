@@ -10,6 +10,12 @@ import type { ContentNode } from "../lib/api";
 import { nodeOf } from "../lib/nodeIndex";
 import { isTag } from "@onden/markdown/contract";
 
+/** The longest the boot cover waits for today's note. Starting it can wait on the spaces list, the journal
+ *  setting and a create request with no timeout of its own; on a half-working network that is tens of
+ *  seconds of a screen nothing can be done on. Past this the workspace shows, and today's note still opens
+ *  when it arrives unless the person has opened something else meanwhile (`stillWanted`). */
+const LANDING_COVER_MAX_MS = 1000;
+
 /** A note that exists and is not hidden (the landing targets must be openable). */
 function isVisibleNote(data: { nodes: ContentNode[] }, id: string): boolean {
   const node = nodeOf(data, id);
@@ -43,10 +49,17 @@ type Options = {
  * Where the workspace lands once it has loaded: a deep link wins, otherwise
  * the user's launch setting (today / home / resume-last).
  *
+ * Returns `landed`: false while the launch is still going to move the screen (the pick waits for the data,
+ * the membership check and maybe today's note from the server). The caller keeps the workspace off screen
+ * until then, so nothing is drawn that the landing then covers: a phone used to draw the notes list and its
+ * top bar first and replace them with the note a moment later, under a finger already on its way.
+ * Waiting for today's note is capped at LANDING_COVER_MAX_MS: on a slow network the screen may then change
+ * once more when the note arrives, which beats a cover nothing can be done behind.
+ *
  * Call it in the first render: it captures the PREVIOUS session's last
  * location before useUrlSync's effects overwrite the stored one.
  */
-export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }: Options) {
+export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }: Options): { landed: boolean } {
   const { setMode, setNotesView, setOverviewMobileTab } = ui;
   const bootstrapped = useAppSelector((s) => s.bootstrapped);
   const membershipGated = useAppSelector((s) => s.membershipGated);
@@ -60,27 +73,47 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
   // overwritten the stored one. A state initializer runs before any effect.
   const [savedLastLocation] = useState(() => getPref(PREFS.lastLocation));
 
+  // A launch that names its place (a ?node= link, a place link) has nothing to move: it is where it lands
+  // from the first frame.
+  const [landed, setLanded] = useState(() => !!initialLocation.nodeId || initialLocation.view !== "notes");
+  const [awaitingToday, setAwaitingToday] = useState(false);
+  useEffect(() => {
+    if (!awaitingToday || landed) return;
+    const timer = setTimeout(() => setLanded(true), LANDING_COVER_MAX_MS);
+    return () => clearTimeout(timer);
+  }, [awaitingToday, landed]);
   const initializedRef = useRef(false);
   useEffect(() => {
     // A cached bootstrap may still contain a deleted/revoked landing target.
     // Wait for the existing membership gate before committing the one-shot pick.
     if (!bootstrapped || membershipGated || initializedRef.current) return;
-    if (data.nodes.length === 0) return;
+    // An empty workspace has nothing to land on: show it. If its first notes come later (a brand-new
+    // workspace's examples), the pick below still runs then, once.
+    if (data.nodes.length === 0) { setLanded(true); return; }
     // A brand-new workspace is still getting its example notes: land once they are in, not on
     // an empty journal page made in the meantime.
     if (firstRun.phase === "seeding") return;
     initializedRef.current = true;
+    // pick() makes the landing's move and then the launch is reported done in the same batch (or, while
+    // today's note is on its way, in the same callback that opens it): no frame shows the screen first.
+    if (pick()) setLanded(true);
+    else setAwaitingToday(true);
+  }, [bootstrapped, membershipGated, data.nodes, data.workspace.home_node_id, firstRun.phase]); // eslint-disable-line react-hooks/exhaustive-deps -- setSelectedId is stable; effect intentionally keyed on node-set changes
+
+  /** Makes the landing's one-shot move. True when it is done; false when today's note is still on its way
+   *  (its callback reports the launch done). */
+  function pick(): boolean {
     // A node from the URL (?node=) already seeded selectedId — don't override it
     // with the default pick (surface S2a deep-link). D5's non-clobbering rule:
     // the landing is additive, a deep link always wins. That holds even when the id is not among
     // the notes loaded so far: a board is selected by an id that is no note, and a note made on
     // another device is not in a cached bootstrap yet (dropping such a selection sent every board
     // link and every fresh note link to the landing note instead, 2026-11-17).
-    if (selectedId) return;
+    if (selectedId) return true;
     // A PLACE deep link (?view=tasks/website/timeline) is exactly as explicit
     // as ?node= — landing must not clobber it either. (It used to: a cold
     // load on a place URL bounced to the landing note.)
-    if (initialLocation.view !== "notes") return;
+    if (initialLocation.view !== "notes") return true;
     // The first launch of a workspace that came with example notes opens the first one (the
     // welcome). Only this once: it is consumed here, so the 「打開時」 setting rules after.
     if (firstRun.phase === "done") {
@@ -89,7 +122,7 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
       if (welcomeId && isVisibleNote(data, welcomeId)) {
         openNote(welcomeId);
         setOverviewMobileTab("edit");
-        return;
+        return true;
       }
     }
     // D5 — the landing is a per-user SETTING (today / home / resume-last),
@@ -111,7 +144,7 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
       const homeId = data.workspace.home_node_id;
       if (homeId && isVisibleNote(data, homeId)) {
         land(() => openNote(homeId));
-        return;
+        return true;
       }
       // no home set / not visible → fall through to today
     }
@@ -125,9 +158,9 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
             setMode(loc.view);
             if (loc.view === "notes") setOverviewMobileTab("edit");
           });
-          return;
+          return true;
         }
-        if (loc.view !== "notes") { setMode(loc.view); return; }
+        if (loc.view !== "notes") { setMode(loc.view); return true; }
       }
       // nothing to resume → fall through to today
     }
@@ -138,12 +171,12 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
       const homeId = data.workspace.home_node_id;
       if (homeId && isVisibleNote(data, homeId)) land(() => openNote(homeId));
       else landOnFallback();
-      return;
+      return true;
     }
     const existingToday = findDayNode(data.nodes);
     if (existingToday) {
       land(() => openNote(existingToday.id));
-      return;
+      return true;
     }
     // Finding or starting today's note can take a while (without the spaces list it waits for the
     // server, lib/data/dayNotes). Whatever the person opened or went to meanwhile wins: the landing
@@ -153,11 +186,15 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     const entryAtLanding = currentEntryId();
     const stillWanted = () => getSelectedId() === selectedAtLanding && currentEntryId() === entryAtLanding;
     void openDailyNote({ announce: false, stillWanted }).then(id => {
-      if (!stillWanted()) return;
-      if (id) setOverviewMobileTab("edit");
-      else landOnFallback();
-    });
-  }, [bootstrapped, membershipGated, data.nodes, data.workspace.home_node_id, firstRun.phase]); // eslint-disable-line react-hooks/exhaustive-deps -- setSelectedId is stable; effect intentionally keyed on node-set changes
+      if (stillWanted()) {
+        if (id) setOverviewMobileTab("edit");
+        else landOnFallback();
+      }
+      setLanded(true);
+    // openDailyNote reports its own failure (openToday); here it only ends the wait.
+    }, () => setLanded(true));
+    return false;
+  }
 
   // Two-axis nav (mobile-nav-two-axis): an explicit ?node= deep-link OPENS that
   // note — drill straight into the editor rather than the browse list (a shared/
@@ -168,4 +205,5 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
       setOverviewMobileTab("edit");
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- mount-only deep-link drill
+  return { landed };
 }

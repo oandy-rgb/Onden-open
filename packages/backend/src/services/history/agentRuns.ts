@@ -17,7 +17,8 @@
 // body_hash) count, the same events the version list is built from.
 
 import { isUuid } from "@onden/markdown";
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { bodyEventSql, lastBodyHashBeforeSql } from "./bodyEvents.js";
 import { readableNotesSql } from "./readableNotes.js";
@@ -64,23 +65,21 @@ const RUN_ACTOR_SQL = `COALESCE(e.tx_meta->'suggested_by'->>'actor_id', e.actor_
  *  session or one agent before grouping, which gives the same run ids as the
  *  full scan (runs never mix actors). */
 async function runEvents(workspaceId: string, only?: { sessionId: string } | { actorId: string }): Promise<EventRow[]> {
-  const params: unknown[] = [workspaceId];
-  let narrow = "";
-  if (only && "sessionId" in only) narrow = `AND ${RUN_SESSION_SQL} = $${params.push(only.sessionId)}`;
-  else if (only) narrow = `AND ${RUN_ACTOR_SQL} = $${params.push(only.actorId)}`;
-  const r = await q<EventRow>(
-    `WITH ev AS (
-       SELECT e.id, ${RUN_ACTOR_SQL} AS actor_id, e.target_id, e.event_type, e.created_at,
-              ${RUN_SESSION_SQL} AS session_id,
+  const narrow = only && "sessionId" in only ? sql`AND ${sql.raw(RUN_SESSION_SQL)} = ${only.sessionId}`
+    : only ? sql`AND ${sql.raw(RUN_ACTOR_SQL)} = ${only.actorId}` : sql``;
+  const r = await sql<EventRow>`
+    WITH ev AS (
+       SELECT e.id, ${sql.raw(RUN_ACTOR_SQL)} AS actor_id, e.target_id, e.event_type, e.created_at,
+              ${sql.raw(RUN_SESSION_SQL)} AS session_id,
               e.payload->>'body_hash' AS body_hash, e.payload->>'title' AS title
          FROM domain_events e
-        WHERE e.workspace_id = $1 AND (e.actor_type = 'ai_agent' OR e.tx_meta->'suggested_by'->>'session_id' IS NOT NULL)
-          AND ${bodyEventSql("e")} ${narrow}
+        WHERE e.workspace_id = ${workspaceId} AND (e.actor_type = 'ai_agent' OR e.tx_meta->'suggested_by'->>'session_id' IS NOT NULL)
+          AND ${sql.raw(bodyEventSql("e"))} ${narrow}
      ),
      gapped AS (
        SELECT *, (session_id IS NULL) AS legacy,
               CASE WHEN session_id IS NOT NULL THEN 0
-                   WHEN lag(created_at) OVER w IS NULL OR created_at - lag(created_at) OVER w > interval '${RUN_GAP}' THEN 1
+                   WHEN lag(created_at) OVER w IS NULL OR created_at - lag(created_at) OVER w > ${sql.raw(`interval '${RUN_GAP}'`)} THEN 1
                    ELSE 0 END AS boundary
          FROM ev
        WINDOW w AS (PARTITION BY actor_id, (session_id IS NULL) ORDER BY created_at, id)
@@ -91,9 +90,7 @@ async function runEvents(workspaceId: string, only?: { sessionId: string } | { a
      SELECT id::text, actor_id, target_id, event_type, created_at, body_hash, title, session_id,
             COALESCE(session_id, 'legacy:' || actor_id || ':' || first_value(id) OVER (PARTITION BY actor_id, legacy, grp ORDER BY created_at, id)) AS run_id
        FROM grouped
-      ORDER BY created_at, id`,
-    params,
-  );
+      ORDER BY created_at, id`.execute(db);
   return r.rows;
 }
 
@@ -112,13 +109,12 @@ async function buildRuns(
   const nodeIds = [...new Set(wanted.flatMap(([, rows]) => rows.map((e) => e.target_id)))];
   const params: unknown[] = [workspaceId, nodeIds];
   const readableSql = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
-  const readable = await q<{ id: string; title: string; space_id: string | null }>(
-    `SELECT n.id::text AS id, n.title, n.space_id::text AS space_id FROM content_nodes n
-      WHERE n.workspace_id = $1 AND n.id::text = ANY($2::text[]) AND ${readableSql}`,
-    params,
-  );
-  const titles = new Map(readable.rows.map((r) => [r.id, r.title]));
-  const spaces = new Map(readable.rows.map((r) => [r.id, r.space_id]));
+  const readable = await db.selectFrom("content_nodes as n")
+    .select([sql<string>`n.id::text`.as("id"), "n.title", sql<string | null>`n.space_id::text`.as("space_id")])
+    .where("n.workspace_id", "=", workspaceId).where(sql<boolean>`n.id::text = ANY(${nodeIds}::text[])`)
+    .where(numberedSql<boolean>(readableSql, params)).execute();
+  const titles = new Map(readable.map((r) => [r.id, r.title]));
+  const spaces = new Map(readable.map((r) => [r.id, r.space_id]));
 
   // Only events about notes the actor can read take part: a run's times and
   // notes never reveal a write to a note they cannot see.
@@ -138,19 +134,15 @@ async function buildRuns(
 
   // The body each note had before the run's first write to it.
   const pairs = drafts.flatMap((d) => [...d.first.values()].map((e) => ({ node: e.target_id, before: e.id })));
-  const pre = await q<{ node_id: string; before_id: string; hash: string | null }>(
-    `SELECT x.node_id, x.before_id::text AS before_id,
-            ${lastBodyHashBeforeSql("$1", "x.node_id", { eventId: "x.before_id" })} AS hash
-       FROM unnest($2::text[], $3::bigint[]) AS x(node_id, before_id)`,
-    [workspaceId, pairs.map((p) => p.node), pairs.map((p) => p.before)],
-  );
+  const pre = await sql<{ node_id: string; before_id: string; hash: string | null }>`
+    SELECT x.node_id, x.before_id::text AS before_id,
+            ${numberedSql(lastBodyHashBeforeSql("$1", "x.node_id", { eventId: "x.before_id" }), [workspaceId])} AS hash
+       FROM unnest(${pairs.map((p) => p.node)}::text[], ${pairs.map((p) => p.before)}::bigint[]) AS x(node_id, before_id)`.execute(db);
   const preHash = new Map(pre.rows.map((r) => [`${r.node_id}:${r.before_id}`, r.hash]));
 
-  const names = await q<{ id: string; name: string }>(
-    `SELECT id::text, name FROM actors WHERE workspace_id = $1 AND id::text = ANY($2::text[])`,
-    [workspaceId, [...new Set(drafts.map((d) => d.rows[0]!.actor_id))]],
-  );
-  const actorName = new Map(names.rows.map((r) => [r.id, r.name]));
+  const names = await db.selectFrom("actors").select([sql<string>`id::text`.as("id"), "name"])
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id::text = ANY(${[...new Set(drafts.map((d) => d.rows[0]!.actor_id))]}::text[])`).execute();
+  const actorName = new Map(names.map((r) => [r.id, r.name]));
 
   return drafts.map((d) => ({
     runId: d.runId,

@@ -89,8 +89,8 @@ export const BUILTIN_CREATE_KINDS: readonly CreateKind[] = [
   },
   {
     // One picker for what the server takes as a file; what is made follows the
-    // chosen file's kind. A PDF's pdf_url makes the editor branch to the PDF
-    // view. An image, audio or video page is titled by the file name and its
+    // chosen file's kind. A PDF becomes a note whose pages are the file, opening
+    // on its 「PDF」 tab (lib/pdf/pdfNote). An image, audio or video page is titled by the file name and its
     // body is the media address (the renderers draw it inline, as a player for
     // audio/video), to annotate below.
     id: "upload", label: "Upload a file", Icon: Upload, needsServer: true, placeable: true,

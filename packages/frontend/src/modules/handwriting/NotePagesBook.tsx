@@ -2,13 +2,16 @@
 // (components/InkNodeView over the page book) with a page's file as its background, one PDF open per file. Loaded only for such a
 // note, so pdf.js stays off the path of an ordinary 「手寫」 tab.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { insertBlankPage, notePagesFiles, encodeNotePages, type NotePages } from "@onden/markdown/note-pages";
+import { decodeNotePages, insertBlankPage, notePagesFiles, encodeNotePages, mergeNotePages, removeNotePage, type NotePages } from "@onden/markdown/note-pages";
 import { noteDoc, type InkPages } from "@onden/markdown/ink";
-import InkNodeView, { type PageBookApi } from "../../components/InkNodeView";
+import InkNodeView, { type NotePagesSurface, type PageBookApi } from "../../components/InkNodeView";
 import { PdfPageBackground, usePdfDocument, usePdfPageShapes, type LoadedPdf } from "../../components/pdf";
-import { saveNotePages, type InkSaveOptions } from "../../lib/data";
-import { useT } from "../../lib/i18n";
+import { confirmDialog } from "../../components/ConfirmDialog";
+import { saveNotePages, writeErrors, type InkSaveOptions } from "../../lib/data";
+import { addToast } from "../../lib/appStore";
+import { t as translate, useT } from "../../lib/i18n";
 import { buildNoteBook, pagesToStore, type FileState } from "./notePagesBook";
+import { removePageFromLayers } from "./pageLayers";
 
 type Props = {
   nodeId: string;
@@ -19,6 +22,11 @@ type Props = {
   readOnly: boolean;
   readOnlyNotice?: string;
   save: (doc: NonNullable<ReturnType<typeof noteDoc>>, options?: InkSaveOptions) => void;
+  /** Online: a page can be deleted (its layers are read from the server first). */
+  online: boolean;
+  /** 「＋ 新增一頁」: the host opens its sheet. `after`: the page the new ones go after ("end": the last), `number` that page's
+   *  number as the person sees it; `blank` adds a blank page there; `list`/`listValue` the list as this book has it now. */
+  onAddPages: (place: { after: string | "end"; number: number | null; blank: () => void; list: NotePages; listValue: string }) => void;
 };
 
 type Opened = { state: FileState; pdf: LoadedPdf | null };
@@ -34,7 +42,7 @@ function PdfFile({ file, onOpened }: { file: string; onOpened: (file: string, op
   return null;
 }
 
-export default function NotePagesBook({ nodeId, list: initialList, listValue, stored, readOnly, readOnlyNotice, save }: Props) {
+export default function NotePagesBook({ nodeId, list: initialList, listValue, stored, readOnly, readOnlyNotice, save, online, onAddPages }: Props) {
   const t = useT();
   const [list, setList] = useState(initialList);
   const listValueRef = useRef(listValue);
@@ -54,16 +62,87 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
     const doc = noteDoc(pagesToStore(edited, bookRef.current));
     if (doc && !readOnly) save(doc, options);
   };
-  // "+ Add page": the list is written first, then the page is added to the surface under the key the list gave it.
-  const newPageKey = (pages: InkPages): string | null => {
-    const added = insertBlankPage(list, "end", Object.keys(pages.pages));
-    if (!added) return null;
-    const value = encodeNotePages(added.pages);
-    saveNotePages(nodeId, value, listValueRef.current);
+  const surface = useRef<NotePagesSurface | null>(null);
+  const onSurfaceReady = useCallback((ready: NotePagesSurface) => { surface.current = ready; }, []);
+  const listRef = useRef(list);
+  listRef.current = list;
+  /** Every change of the list: written first (from the base this book has, so the server merges another device's change in), then
+   *  shown; the pages on screen change after, through the surface. */
+  const writeList = (next: NotePages) => {
+    const value = encodeNotePages(next);
+    void saveNotePages(nodeId, value, listValueRef.current);
     listValueRef.current = value;
-    setList(added.pages);
-    return added.key;
+    listRef.current = next;
+    setList(next);
   };
+  /** The number of a listed page as the person sees it; null for a page the list does not name. */
+  const numberOf = (key: string): number | null => {
+    const index = [...bookRef.current.entries.keys()].indexOf(key);
+    return index < 0 ? null : index + 1;
+  };
+
+  // "+ Add page" (and the ⋯ menu's 「在這頁後面加一頁」): after the page on screen, cutting a PDF run there (insertBlankPage).
+  const addPages = (page: string | null) => {
+    const number = page === null ? null : numberOf(page);
+    const after = page !== null && number !== null ? page : "end";
+    onAddPages({
+      after, number: after === "end" ? null : number, list: listRef.current, listValue: listValueRef.current,
+      blank: () => {
+        const added = insertBlankPage(listRef.current, after, Object.keys(stored.pages));
+        if (!added) return;
+        writeList(added.pages);
+        surface.current?.insertBlankPage(added.key, after === "end" ? null : after);
+      },
+    });
+  };
+
+  // 「刪除這一頁」: asked first; the list loses the page (cut, removeNotePage), the strokes leave with it (the surface saves the
+  // drawing without it), and so do its text boxes, pictures and PDF text. One undo right after puts all of it back; History keeps
+  // the versions before (the drawing's and the list's).
+  const removePage = (key: string) => {
+    if (!online) { addToast(translate("Can't delete a page while offline. Connect to the internet and try again."), "info"); return; }
+    const number = numberOf(key);
+    const listed = !bookRef.current.unlisted.has(key);
+    void (async () => {
+      const ok = await confirmDialog(
+        number === null ? translate("Delete this page? Its handwriting goes with it.") : translate("Delete page {n}? Its handwriting goes with it.", { n: number }),
+        { title: translate("Delete page"), confirmLabel: translate("Delete page"), danger: true },
+      );
+      if (!ok || !surface.current) return;
+      const pdf = bookRef.current.entries.get(key)?.pdf;
+      const shape = pdf ? opened[pdf.file]?.state : undefined;
+      const before = listRef.current;
+      const next = listed ? removeNotePage(before, key, Object.keys(stored.pages), shape?.status === "ready" ? shape.shape.count : null) : before;
+      if (!next) return;
+      // The page before it, where an undo puts it back.
+      const order = [...bookRef.current.entries.keys()];
+      const previous = order[order.indexOf(key) - 1] ?? null;
+      let restoreLayers: (() => void) | null;
+      try {
+        restoreLayers = await removePageFromLayers(nodeId, key);
+      } catch (error) {
+        addToast(writeErrors.message(error), "error");
+        return;
+      }
+      if (listed) writeList(next);
+      const deleted = listValueRef.current;
+      const record = surface.current.removePage(key);
+      addToast(translate("Page deleted."), "success", {
+        label: translate("Undo"),
+        onClick: () => {
+          if (listed) {
+            // The list as it was before, merged into the list as it is now (as the server merges it too): the page comes back,
+            // pages added since stay.
+            const back = decodeNotePages(mergeNotePages(deleted, encodeNotePages(before), listValueRef.current).merged);
+            if (back.ok) writeList(back.pages);
+          }
+          if (record) surface.current?.restorePage(record, previous);
+          restoreLayers?.();
+        },
+      });
+    })();
+  };
+  const pageActions = readOnly ? undefined : { add: addPages, remove: removePage };
 
   return (
     <>
@@ -78,7 +157,8 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
           readOnlyNotice={readOnlyNotice}
           nodeId={nodeId}
           pageSizes={book.sizes}
-          newPageKey={newPageKey}
+          pageActions={pageActions}
+          onSurfaceReady={onSurfaceReady}
           onBookReady={(api) => { bookApi.current = api; }}
           background={(record, { box, near, tier }) => {
             const pdf = bookRef.current.entries.get(record.key)?.pdf;

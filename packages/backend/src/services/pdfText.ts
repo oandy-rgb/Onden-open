@@ -1,6 +1,6 @@
-// The text of a note's PDF pages (attribute `pdf_text`, `{ [pageKey]: text }`): hidden, never the body. The server's text search does not
-// read it yet (nothing writes it before the step that adds PDF files, which brings the index and the query plan with it); what reads it in
-// code — the semantic index, the short form a tool sees — goes through here.
+// The text of a note's PDF pages (attribute `pdf_text`, `{ [pageKey]: text }`): hidden, never the body. A note made from a PDF writes it
+// (frontend lib/pdf/pdfNote.ts). The server's text search does not read it yet: an attribute value has no text index, and adding one is a
+// migration; what reads it in code — the semantic index, getNode for an agent — goes through here.
 
 import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { db } from "../dbKysely.js";
@@ -17,7 +17,7 @@ function pageTexts(value: string | null | undefined): string[] {
 }
 
 /** The page texts of a stored `pdf_text` value as one text, a page per line; "" for no text or a value that is not a page map. */
-const pdfTextPlain = (value: string | null | undefined): string => pageTexts(value).join("\n");
+export const pdfTextPlain = (value: string | null | undefined): string => pageTexts(value).join("\n");
 
 /** How many pages a stored `pdf_text` value has text for. */
 export const pdfTextPageCount = (value: string | null | undefined): number => pageTexts(value).length;

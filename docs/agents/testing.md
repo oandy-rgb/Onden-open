@@ -95,6 +95,8 @@
 **手動、不在任何 CI 工作裡**：`packages/frontend/e2e/browser-app/run-all.mjs`（先 `npm run build:browser`）。它跑瀏覽器版冒煙之後的各個功能腳本，結尾是 `dayWalk.mjs`——一個學生的一天走成**一次連續的操作**（開站、建立面板、打字、傳 PDF、搜尋、手寫、放大、重新整理），桌面 1280 與平板 1204×714（`layout-audit/env.mjs` 的 `TABLET_PROFILES`）各一輪；步驟在 `walk/steps.mjs`，新的一天是新的步驟清單。已知會紅的標 `XFAIL`（變綠會失敗）；沒有「時有時無就放行」這一類（見 PR #1830 的審查）。等瀏覽器版冒煙測試回到綠，再決定要不要給它一個 CI 工作。
 `run-all.mjs` 也由每日排程的 `scheduled-browser` 跑，上面「手動」是指本機單獨跑的方式。觸控點擊的回歸腳本 `tapBelowLastLine.mjs`（點最後一行下面的空白：Pixel 5、平板、iPhone、桌面，鍵盤開著與從沒聚焦兩種起點；手指與手寫筆斷言有焦點、游標在文件尾、接著打的字出現在最後；滑鼠不變：只在編輯框內放游標）也在 `run-all.mjs` 裡；改編輯器的觸控或結尾空間時單獨跑 `node e2e/browser-app/tapBelowLastLine.mjs --profile pixel5`。
 
+**完整全端 e2e 沒跑要看得出來**：手動開的 CI run 不帶 `fullstack=true`、或公開庫的 push（每個分支與每次合併後的 main）commit 訊息沒有 `ci-fullstack: true`（`public-push.sh --fullstack` 才會寫）時，六個 `Full-stack E2E (…)` 工作是 skipped，只有 `@critical` 子集跑過。這種 run 另有一個名字以「NOT RUN —」開頭的工作（GitHub 沒有中性結論，它是綠勾，所以靠名字和 summary 第一行說明）；填了 `grep` 卻沒帶 `fullstack=true` 時它會多一則警告。**驗收或合併前列出每個工作的名字與結論**，不只看整體是不是綠的；有 `NOT RUN` 或 skipped 的 Full-stack 工作，就不能寫成「完整 e2e 通過」。每個 Full-stack 工作的 summary 會分專案列出通過、失敗、略過的數量；`grep` 只跑標題符合的測試，summary 會註明不是完整套件。失敗時上傳的只有 Playwright 輸出資料夾（`out/`）裡的文字快照與失敗截圖，不含各 spec 自己存到 `shots/` 的截圖（公開庫的 artifact 任何人可下載，不上傳 trace 或登入狀態）。
+
 **新增或修改測試後、合併前**：跑 `npm run test:repeat-changed`（`scripts/repeat-changed-tests.sh [次數]`，預設 5）。它找出相對 `git merge-base HEAD origin/main`
 新增或修改的 `*.test.ts(x)`（backend、frontend、markdown、site、contract），逐檔單獨連跑，任何一次失敗就停下並印出是哪個檔第幾次；沒有改到測試就印一句話、結束碼 0。
 後端沿用 PGlite（`ONDEN_DB_DRIVER` 與 `DATABASE_URL` 未設時用 `pglite` 與 `onden_cloud_test`）。不穩定的測試要找出原因，不是重跑到過。

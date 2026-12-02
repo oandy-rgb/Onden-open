@@ -208,35 +208,114 @@ export function mintPageId(inUse: Iterable<string>, random: () => string = newUu
   throw new Error("mintPageId: no free id");
 }
 
-/** `pages` with a blank page after the page `after` (a page key, or "end"), and the new page's key. When `after` is in the
- *  middle of a PDF run the run is cut: the first half keeps its id, the second gets a new one (rule 2) and keeps the key prefix,
- *  so no page's key changes. `inUse`: the keys the note's other attributes hold. A key that is not a page of the list: null. */
+/** Where the page `key` is in `runs`: the run's index and, for a PDF page, its number in the file. Null when no page of the list
+ *  has that key. A run to the end of its file holds every number from its `from` on (the file's count is not known here). */
+function findPage(runs: readonly PageRun[], key: string): { at: number; n: number | null } | null {
+  const parsed = parsePdfPageKey(key);
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i]!;
+    if (run.kind === "blank") { if (run.id === key) return { at: i, n: null }; continue; }
+    const n = parsed && parsed.prefix === runKeyPrefix(run) ? parsed.page : -1;
+    if (n >= run.from && (run.to === null || n <= run.to)) return { at: i, n };
+  }
+  return null;
+}
+
+/** `runs` cut after the page `after` (a page key, or "end"), and the index new runs go in at. When `after` is in the middle of a
+ *  PDF run the run is cut: the first half keeps its id, the second gets a new one (rule 2) and keeps the key prefix, so no page's
+ *  key changes. The one place a list is cut for an insertion. A key that is not a page of the list: null. */
+function cutAfter(runs: readonly PageRun[], after: string | "end", used: Set<string>, random?: () => string): { runs: PageRun[]; at: number } | null {
+  if (after === "end") return { runs: [...runs], at: runs.length };
+  const found = findPage(runs, after);
+  if (!found) return null;
+  const run = runs[found.at]!;
+  const out = [...runs];
+  if (run.kind === "blank" || run.to !== null && found.n === run.to) return { runs: out, at: found.at + 1 };
+  const n = found.n!;
+  const tail: PageRun = { id: mintPageId(used, random), kind: "pdf", file: run.file, from: n + 1, to: run.to, keyPrefix: runKeyPrefix(run) };
+  used.add(tail.id);
+  out.splice(found.at, 1, { ...run, to: n }, tail);
+  return { runs: out, at: found.at + 1 };
+}
+
+/** `pages` with a blank page after the page `after` (a page key, or "end"), and the new page's key; a PDF run `after` is in the
+ *  middle of is cut (cutAfter). `inUse`: the keys the note's other attributes hold. A key that is not a page of the list: null. */
 export function insertBlankPage(pages: NotePages, after: string | "end", inUse: Iterable<string> = [], random?: () => string): { pages: NotePages; key: string } | null {
   const used = new Set([...inUse, ...idsInUse(pages)]);
-  const runs = [...pages.runs];
-  let at = runs.length;
-  let cut: PageRun | null = null;
-  if (after !== "end") {
-    at = -1;
-    for (let i = 0; i < runs.length; i++) {
-      const run = runs[i]!;
-      if (run.kind === "blank") { if (run.id === after) { at = i + 1; break; } continue; }
-      const parsed = parsePdfPageKey(after);
-      const n = parsed && parsed.prefix === runKeyPrefix(run) ? parsed.page : -1;
-      if (n < run.from || run.to !== null && n > run.to) continue;
-      if (run.to !== null && n === run.to) { at = i + 1; break; }
-      const tail: PageRun = { id: mintPageId(used, random), kind: "pdf", file: run.file, from: n + 1, to: run.to, keyPrefix: runKeyPrefix(run) };
-      used.add(tail.id);
-      runs[i] = { ...run, to: n };
-      cut = tail;
-      at = i + 1;
-      break;
-    }
-    if (at < 0) return null;
-  }
+  const cut = cutAfter(pages.runs, after, used, random);
+  if (!cut) return null;
   const blank: PageRun = { id: mintPageId(used, random), kind: "blank" };
-  runs.splice(at, 0, blank, ...(cut ? [cut] : []));
-  return { pages: { version: NOTE_PAGES_VERSION, runs }, key: blank.id };
+  cut.runs.splice(cut.at, 0, blank);
+  return { pages: { version: NOTE_PAGES_VERSION, runs: cut.runs }, key: blank.id };
+}
+
+/** Pages of one PDF file to put into a list: every page, or the numbers chosen (in the file; order and repeats do not matter). */
+interface PdfPagesToInsert { file: string; pages: "all" | readonly number[] }
+
+/** The numbers chosen as ranges of consecutive pages, in order. */
+function pageRanges(numbers: readonly number[]): Array<[number, number]> {
+  const sorted = [...new Set(numbers.filter(validPageNumber))].sort((x, y) => x - y);
+  const ranges: Array<[number, number]> = [];
+  for (const n of sorted) {
+    const last = ranges[ranges.length - 1];
+    if (last && last[1] + 1 === n) last[1] = n; else ranges.push([n, n]);
+  }
+  return ranges;
+}
+
+/** `pages` (null: a note that has no list yet) with the pages of each file put after the page `after` (a page key, or "end"), one
+ *  file after another in the order given; a PDF run `after` is in the middle of is cut (cutAfter). Each file gets its own minted
+ *  key prefix (rule 1: a file added twice, or again after a page was deleted, never gets old keys); its pages' keys are
+ *  `<prefix>:<n>`, n the number in the file. A file with no page chosen adds nothing and its prefix is null. `inUse`: the keys the
+ *  note's other attributes hold. A key that is not a page of the list: null.
+ *  Example: `insertPdfPages(list, "r1:3", [{ file: "/api/media/x.pdf", pages: [1, 2, 5] }], Object.keys(ink.pages))`. */
+export function insertPdfPages(
+  pages: NotePages | null, after: string | "end", files: readonly PdfPagesToInsert[], inUse: Iterable<string> = [], random?: () => string,
+): { pages: NotePages; prefixes: Array<string | null> } | null {
+  const used = new Set([...inUse, ...(pages ? idsInUse(pages) : [])]);
+  const cut = cutAfter(pages?.runs ?? [], after, used, random);
+  if (!cut) return null;
+  const added: PageRun[] = [];
+  const prefixes = files.map(({ file, pages: chosen }) => {
+    const ranges: Array<[number, number | null]> = chosen === "all" ? [[1, null]] : pageRanges(chosen);
+    if (ranges.length === 0) return null;
+    const prefix = mintPageId(used, random);
+    used.add(prefix);
+    ranges.forEach(([from, to], i) => {
+      const id = i === 0 ? prefix : mintPageId(used, random);
+      used.add(id);
+      added.push({ id, kind: "pdf", file, from, to, ...(id !== prefix ? { keyPrefix: prefix } : {}) });
+    });
+    return prefix;
+  });
+  cut.runs.splice(cut.at, 0, ...added);
+  return { pages: { version: NOTE_PAGES_VERSION, runs: cut.runs }, prefixes };
+}
+
+/** `pages` without the page `key` (a page deleted: its strokes, text boxes, pictures and text leave with it, done by the caller).
+ *  A blank page's run goes; a PDF page is cut out of its run: the part before keeps the run's id, the part after gets a new id
+ *  (rule 2) and keeps the key prefix, so no other page's key changes. The file itself is not touched. `pageCount`: the file's
+ *  count when known, so deleting the last page of a run to the end of its file leaves no empty run. A key that is not a page of
+ *  the list: null. */
+export function removeNotePage(
+  pages: NotePages, key: string, inUse: Iterable<string> = [], pageCount: number | null = null, random?: () => string,
+): NotePages | null {
+  const found = findPage(pages.runs, key);
+  if (!found) return null;
+  const run = pages.runs[found.at]!;
+  const runs = [...pages.runs];
+  if (run.kind === "blank") { runs.splice(found.at, 1); return { version: NOTE_PAGES_VERSION, runs }; }
+  const n = found.n!;
+  const last = run.to ?? (pageCount !== null && n >= pageCount ? n : null);
+  const parts: PageRun[] = [];
+  if (n > run.from) parts.push({ ...run, to: n - 1 });
+  if (last === null || n < last) {
+    const rest = { from: n + 1, to: run.to };
+    if (parts.length === 0) parts.push({ ...run, ...rest });
+    else parts.push({ id: mintPageId([...inUse, ...idsInUse(pages)], random), kind: "pdf", file: run.file, ...rest, keyPrefix: runKeyPrefix(run) });
+  }
+  runs.splice(found.at, 1, ...parts);
+  return { version: NOTE_PAGES_VERSION, runs };
 }
 
 // ── Merge ───────────────────────────────────────────────────────────────────

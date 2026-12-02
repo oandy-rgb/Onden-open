@@ -1,4 +1,5 @@
 import { isInkPageAttr } from "@onden/markdown";
+import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { putBlob } from "../blobs.js";
 import { INK_CHUNK_THRESHOLD, putInkChunks } from "../inkChunks.js";
 
@@ -26,7 +27,7 @@ export function encodeSnapshot(key: string, row: AttributeState, scope?: Snapsho
 export function encodeSnapshot(key: string, row: null, scope?: SnapshotScope): Promise<null>;
 export function encodeSnapshot(key: string, row: AttributeState | null, scope?: SnapshotScope): Promise<AttributeSnapshot | null>;
 /** Encode actual before/after state; null means the row did not exist.
- * Ink stays content-addressed in both directions of undo/redo. Must run in
+ * Ink and a PDF's text (`pdf_text`) stay content-addressed in both directions of undo/redo. Must run in
  * the write transaction when the result accompanies a committed event.
  * A drawing over INK_CHUNK_THRESHOLD is stored as chunks of `scope`'s note (a save adds only what it changed); without a
  * scope, or under the threshold, it is one `blobs` row. Either way `value_ref` is the sha256 of the whole value.
@@ -34,6 +35,8 @@ export function encodeSnapshot(key: string, row: AttributeState | null, scope?: 
 export async function encodeSnapshot(key: string, row: AttributeState | null, scope?: SnapshotScope): Promise<AttributeSnapshot | null> {
   if (row === null) return null;
   const metadata = { value_type: row.value_type, is_inheritable: row.is_inheritable, source: row.source };
+  // A PDF's text (up to ~60,000 characters) is kept by hash like a drawing, not copied into every event that names it.
+  if (key === PDF_TEXT_ATTR) return { ...metadata, value_ref: await putBlob(row.value), value_len: row.value.length };
   if (!isInkPageAttr(key)) return { ...metadata, value: row.value };
   const ref = scope && row.value.length >= INK_CHUNK_THRESHOLD
     ? await putInkChunks(scope.workspaceId, scope.nodeId, row.value)

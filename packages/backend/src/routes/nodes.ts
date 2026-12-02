@@ -37,7 +37,7 @@ import { expandChildNote, moveBlockToChildNote, moveSelectionToChildNote, type B
 import { recordAttributeChange } from "../services/attributeChange.js";
 import { createNote, isNoteIdTaken, NoteCreateError } from "../services/noteCreate.js";
 import { exportedSingleNoteFile } from "../services/exportZip.js";
-import { contentTabRemovable, createNoteView, deleteNoteView, executeNoteView, listNoteViews, updateNoteView } from "../services/noteViews.js";
+import { contentTabRemovable, createNoteView, newNoteViewsSchema, deleteNoteView, executeNoteView, listNoteViews, updateNoteView } from "../services/noteViews.js";
 import { viewCreateSchema, viewPatchSchema } from "../services/tagViews.js";
 import { pageQueryOf, parsePage } from "../services/paging.js";
 import { VIEW_PAGE } from "../services/collectionViewQuery.js";
@@ -87,6 +87,7 @@ router.post("/", async (c) => {
   const body = await readJsonBody(c);
   const input = DraftNode.parse(body);
   const extras = newNoteExtrasSchema.parse(body);
+  const views = z.object({ views: newNoteViewsSchema.optional() }).parse(body).views;
   // Only a tag can be hidden (D104); a note is never born hidden.
   if (input.hidden) throw new StatusError(400, "only_tags_can_be_hidden");
   try {
@@ -99,7 +100,7 @@ router.post("/", async (c) => {
       sourceType: input.source_type, parentId: input.parent_id, spaceId: extras.space_id,
       hidden: input.hidden, orderKey: input.order_key, legacySortOrder: input.sort_order,
       event: { uiContext: "node.create" },
-      tagIds: extras.tag_ids, attributes: extras.attributes,
+      tagIds: extras.tag_ids, attributes: extras.attributes, views,
     });
     // `attrs`: the note's place on the site as stored, so a device whose view of the parent was stale corrects its drawing.
     return c.json({ ...node, attrs: await siteAttributesOf(String(node.id)) }, 201);

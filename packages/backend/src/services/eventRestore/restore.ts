@@ -42,7 +42,6 @@ import { alreadyInState, historyIncomplete, stateConflict } from "./refusals.js"
 import { lastBodyHashBeforeSql } from "../history/index.js";
 import { nodeVisibilityCommitted } from "../../spine/nodeHooks.js";
 import { applyBodyChange } from "../bodySideEffects.js";
-import { pool, q } from "../../db.js";
 import { enqueueBackup } from "../outbox.js";
 import { duplicateNote, NoteDuplicateError } from "../noteDuplicate.js";
 import { putBlob } from "../blobs.js";
@@ -55,7 +54,7 @@ import { restoreAttribute, previewAttributeRestore, type AttributeRestorePreview
 import { restoreTagUpdate, previewTagUpdate, type TagUpdatePreview } from "./tags.js";
 import { mutateRestore, runRestore } from "../../spine/mutate.js";
 import { sql } from "kysely";
-import { db } from "../../dbKysely.js";
+import { db, numberedSql } from "../../dbKysely.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   restoreHandlerFor, restoreBlockedError, LEGACY_NODE_EVENT_TYPES,
@@ -111,7 +110,7 @@ type NodeSnapshot = Record<NodeScalarField, unknown> & {
   markdown: string;
   slug: string;
   reserved_key: string | null;
-  deleted_at: string | null;
+  deleted_at: Date | null;
   parent_id: string | null;
 };
 
@@ -171,7 +170,7 @@ async function revertedBody(
 ): Promise<{ body: string; conflicts: number } | RestoreError> {
   const hash = row.payload.body_hash;
   const post = typeof hash === "string" && hash
-    ? (await q<{ content: string }>("SELECT content FROM blobs WHERE hash = $1", [hash])).rows[0]?.content
+    ? (await db.selectFrom("blobs").select("content").where("hash", "=", hash).executeTakeFirst())?.content
     : undefined;
   if (post === undefined) {
     const pre = rebuildFromUnchangedBody(currentBody, inversePatch);
@@ -261,19 +260,22 @@ class RestoreRejected extends Error {
   }
 }
 
+/** The event `eventId` of this workspace, as restore and its preview read it (before any authority check: callers gate it). */
+async function eventOfWorkspace(eventId: string, workspaceId: string): Promise<EventRow | undefined> {
+  return (await sql<EventRow>`
+    SELECT id::text, workspace_id, event_type, target_type, target_id,
+            payload, tx_meta, external
+       FROM domain_events
+      WHERE id = ${eventId}::bigint
+        AND workspace_id = ${workspaceId}::uuid`.execute(db)).rows[0];
+}
+
 async function restoreWithinTransaction(
   eventId: string,
   opts: RestoreOptions,
 ): Promise<RestoreResult | RestoreError> {
-  const evt = await q<EventRow>(
-    `SELECT id::text, workspace_id, event_type, target_type, target_id,
-            payload, tx_meta, external
-       FROM domain_events
-      WHERE id = $1::bigint
-        AND workspace_id = $2::uuid`,
-    [eventId, opts.workspaceId],
-  );
-  const row = evt.rows[0] && asNodeEvent(await followIdRewrites(evt.rows[0]));
+  const loaded = await eventOfWorkspace(eventId, opts.workspaceId);
+  const row = loaded && asNodeEvent(await followIdRewrites(loaded));
   if (!row) return { code: "not_found", status: 404, detail: `event ${eventId} not found` };
 
   await authorizeRestore(opts.actor, row, opts.as_new_node ?? false);
@@ -308,10 +310,8 @@ async function restoreWithinTransaction(
   if (opts.cascade && !opts.as_new_node) {
     // Newest first, so a child is undone before the change it built on.
     const chain = await eventChain(opts.workspaceId, eventId);
-    const descendants = await q<{ id: string; event_type: string }>(
-      `SELECT e.id::text, e.event_type FROM domain_events e WHERE e.id = ANY($1::bigint[]) ORDER BY e.id DESC`,
-      [chain.map((e) => e.id)],
-    );
+    const descendants = await sql<{ id: string; event_type: string }>`
+      SELECT e.id::text, e.event_type FROM domain_events e WHERE e.id = ANY(${chain.map((e) => e.id)}::bigint[]) ORDER BY e.id DESC`.execute(db);
     // Snapshot descendants BEFORE appending the revival event; otherwise this
     // operation would discover its own new event and immediately undo itself.
     if (row.event_type === "NODE_DELETED" || row.event_type === "TAG_MERGED") {
@@ -446,20 +446,18 @@ interface PreviewResult {
     | TagUpdatePreview;
 }
 
+/** A note's title and whether it is in the trash, by id: what the undelete / delete previews show of their target (gated by the preview's authority check). */
+async function titleAndDeletedAt(nodeId: string): Promise<{ title: string; deleted_at: Date | null } | undefined> {
+  return db.selectFrom("content_nodes").select(["title", "deleted_at"]).where("id", "=", nodeId).executeTakeFirst();
+}
+
 export async function previewEventRestore(
   eventId: string,
   opts: Pick<RestoreOptions, "actor" | "workspaceId">,
 ): Promise<PreviewResult | RestoreError> {
   await loadRestoreHandlers();
-  const evt = await pool.query<EventRow>(
-    `SELECT id::text, workspace_id, event_type, target_type, target_id,
-            payload, tx_meta, external
-       FROM domain_events
-      WHERE id = $1::bigint
-        AND workspace_id = $2::uuid`,
-    [eventId, opts.workspaceId],
-  );
-  const row = evt.rows[0] && asNodeEvent(await followIdRewrites(evt.rows[0]));
+  const loaded = await eventOfWorkspace(eventId, opts.workspaceId);
+  const row = loaded && asNodeEvent(await followIdRewrites(loaded));
   if (!row) return { code: "not_found", status: 404, detail: `event ${eventId} not found` };
   // Preview surfaces the node's current + restored content, so it needs read
   // authority on the target (mirrors the restore write-gate, read op).
@@ -488,16 +486,13 @@ export async function previewEventRestore(
     const inversePatch = (txMeta.inverse_patch as string | undefined) ?? "";
     if (inversePatch === NO_INVERSE_PATCH) return noInversePatch;
     const prevFields = (txMeta.prev_field_values as Record<string, unknown> | undefined) ?? {};
-    const node = await pool.query<NodeSnapshot>(
-      `SELECT title, markdown, deleted_at, parent_id, hidden, order_key, presentation, node_type, source_type FROM content_nodes
-        WHERE workspace_id = $1 AND id = $2`,
-      [row.workspace_id, row.target_id],
-    );
-    if (!node.rows[0]) return { code: "target_gone", status: 410, detail: "node gone" };
-    if (node.rows[0].deleted_at !== null) {
+    const current = await db.selectFrom("content_nodes")
+      .select(["title", "markdown", "deleted_at", "parent_id", "hidden", "order_key", "presentation", "node_type", "source_type"])
+      .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).$castTo<NodeSnapshot>().executeTakeFirst();
+    if (!current) return { code: "target_gone", status: 410, detail: "node gone" };
+    if (current.deleted_at !== null) {
       return { code: "target_gone", status: 410, detail: "node is currently soft-deleted" };
     }
-    const current = node.rows[0];
     const placed = await withoutStalePlace(row, current);
     const reverted = inversePatch
       ? await revertedBody(row, current.markdown ?? "", inversePatch)
@@ -526,16 +521,14 @@ export async function previewEventRestore(
 
   // A merge's root inverse is undeleting the source tag node.
   if (row.event_type === "NODE_DELETED" || row.event_type === "TAG_MERGED") {
-    const node = await pool.query<{ title: string; deleted_at: string | null }>(
-      `SELECT title, deleted_at FROM content_nodes WHERE id = $1`, [row.target_id],
-    );
-    if (!node.rows[0]) return { code: "target_gone", status: 410, detail: "node gone" };
-    const currentlyDeleted = node.rows[0].deleted_at !== null;
+    const node = await titleAndDeletedAt(row.target_id);
+    if (!node) return { code: "target_gone", status: 410, detail: "node gone" };
+    const currentlyDeleted = node.deleted_at !== null;
     const plan = currentlyDeleted ? await restorePlan(row.workspace_id, row.target_id) : { ancestors: [], subtree: [] };
     return {
       event_id: row.id, event_type: row.event_type, target_type: row.target_type, target_id: row.target_id,
       preview: {
-        kind: "node_undelete", title: node.rows[0].title, currently_deleted: currentlyDeleted,
+        kind: "node_undelete", title: node.title, currently_deleted: currentlyDeleted,
         ancestors: await readableNames(opts.actor, plan.ancestors), ancestor_count: plan.ancestors.length,
         subtree: await readableNames(opts.actor, plan.subtree), subtree_count: plan.subtree.length,
       },
@@ -543,15 +536,13 @@ export async function previewEventRestore(
   }
 
   if (row.event_type === "NODE_UNDELETED" || row.event_type === "NODE_CREATED") {
-    const node = await pool.query<{ title: string; deleted_at: string | null }>(
-      `SELECT title, deleted_at FROM content_nodes WHERE id = $1`, [row.target_id],
-    );
-    if (!node.rows[0]) return { code: "target_gone", status: 410, detail: "node gone" };
+    const node = await titleAndDeletedAt(row.target_id);
+    if (!node) return { code: "target_gone", status: 410, detail: "node gone" };
     return {
       event_id: row.id, event_type: row.event_type, target_type: row.target_type, target_id: row.target_id,
       preview: {
-        kind: "node_delete", title: node.rows[0].title, currently_deleted: node.rows[0].deleted_at !== null,
-        subtree_count: node.rows[0].deleted_at !== null ? 0 : (await trashSubtreeIds(row.workspace_id, row.target_id)).length,
+        kind: "node_delete", title: node.title, currently_deleted: node.deleted_at !== null,
+        subtree_count: node.deleted_at !== null ? 0 : (await trashSubtreeIds(row.workspace_id, row.target_id)).length,
       },
     };
   }
@@ -587,15 +578,12 @@ export async function previewEventRestore(
 
 async function restoreNodeDeleted(row: EventRow, actorContext: ActorCtx): Promise<RestoreResult | RestoreError> {
   // Idempotency: refuse if the node is already live.
-  const node = await q<{ deleted_at: string | null; title: string }>(
-    `SELECT deleted_at, title FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2`,
-    [row.workspace_id, row.target_id],
-  );
-  if (!node.rows[0]) {
+  const node = await db.selectFrom("content_nodes").select(["deleted_at", "title"])
+    .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).executeTakeFirst();
+  if (!node) {
     return { code: "target_gone", status: 410, detail: "node row no longer exists (possibly purged)" };
   }
-  if (node.rows[0].deleted_at === null) {
+  if (node.deleted_at === null) {
     return { code: "already_in_state", status: 409, detail: "node is already not deleted" };
   }
 
@@ -607,7 +595,7 @@ async function restoreNodeDeleted(row: EventRow, actorContext: ActorCtx): Promis
     original: row,
     event: {
       type: "NODE_UNDELETED", targetType: "node", targetId: row.target_id,
-      payload: { title: node.rows[0].title },
+      payload: { title: node.title },
       txMeta: { inverse_op: "node.deleted" },
     },
     apply: async ({ eventId }) => {
@@ -630,15 +618,12 @@ async function restoreNodeDeleted(row: EventRow, actorContext: ActorCtx): Promis
 async function restoreNodeUndeleted(row: EventRow, actorContext: ActorCtx): Promise<RestoreResult | RestoreError> {
   // Inverse of "node is live" is soft delete. Used for NODE_UNDELETED AND
   // NODE_CREATED (the create's inverse is to remove from view).
-  const node = await q<{ deleted_at: string | null; title: string }>(
-    `SELECT deleted_at, title FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2`,
-    [row.workspace_id, row.target_id],
-  );
-  if (!node.rows[0]) {
+  const node = await db.selectFrom("content_nodes").select(["deleted_at", "title"])
+    .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).executeTakeFirst();
+  if (!node) {
     return { code: "target_gone", status: 410, detail: "node row no longer exists (possibly purged)" };
   }
-  if (node.rows[0].deleted_at !== null) {
+  if (node.deleted_at !== null) {
     return { code: "already_in_state", status: 409, detail: "node is already deleted" };
   }
   // Atomic event + soft-delete: the UPDATE also stamps deleted_by_event_id
@@ -648,7 +633,7 @@ async function restoreNodeUndeleted(row: EventRow, actorContext: ActorCtx): Prom
     original: row,
     event: {
       type: "NODE_DELETED", targetType: "node", targetId: row.target_id,
-      payload: { title: node.rows[0].title },
+      payload: { title: node.title },
       txMeta: { inverse_op: "node.undeleted" },
     },
     apply: async ({ eventId }) => {
@@ -687,15 +672,13 @@ async function restoreNodeUpdated(
     return { code: "unsupported", status: 422, detail: `node inverse contains unsupported fields: ${unsupported.join(", ")}` };
   }
 
-  const node = await q<NodeSnapshot>(
-    `SELECT title, markdown, slug, reserved_key, deleted_at, parent_id, hidden, order_key, presentation, node_type, source_type FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
-    [row.workspace_id, row.target_id],
-  );
-  if (!node.rows[0]) {
+  const node = await db.selectFrom("content_nodes")
+    .select(["title", "markdown", "slug", "reserved_key", "deleted_at", "parent_id", "hidden", "order_key", "presentation", "node_type", "source_type"])
+    .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).forUpdate().executeTakeFirst();
+  if (!node) {
     return { code: "target_gone", status: 410, detail: "node row no longer exists" };
   }
-  if (node.rows[0].deleted_at !== null) {
+  if (node.deleted_at !== null) {
     return {
       code: "target_gone",
       status: 410,
@@ -706,8 +689,8 @@ async function restoreNodeUpdated(
   // Legacy NODE_UPDATED history can contain a tag identity transition. Undo
   // must not let an editor/agent activate or disable policies through history,
   // including force=true. Check actual current and inverse target identities.
-  if ("node_type" in prevFields && prevFields.node_type !== node.rows[0].node_type &&
-      (isTag(prevFields) || isTag(node.rows[0]))) {
+  if ("node_type" in prevFields && prevFields.node_type !== node.node_type &&
+      (isTag(prevFields) || isTag(node))) {
     await assertAuthority(actorContext, { kind: "principal_admin" });
   }
 
@@ -718,23 +701,21 @@ async function restoreNodeUpdated(
   // them. Treat a second restore as a no-op, mirroring the
   // deleted_at guard in restoreNodeDeleted/Undeleted. (restore-as-new targets a
   // NEW node id, so it never matches this same-target NODE_UPDATED probe.)
-  const priorRestore = await q(
-    `SELECT 1 FROM domain_events
-      WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'NODE_UPDATED'
-        AND tx_meta->>'restored_from' = $3 LIMIT 1`,
-    [row.workspace_id, row.target_id, String(row.id)],
-  );
+  const priorRestore = await sql`
+    SELECT 1 FROM domain_events
+      WHERE workspace_id = ${row.workspace_id} AND target_id = ${row.target_id} AND event_type = 'NODE_UPDATED'
+        AND tx_meta->>'restored_from' = ${String(row.id)} LIMIT 1`.execute(db);
   if (priorRestore.rows[0]) {
     return { code: "already_in_state", status: 409, detail: "this event was already restored" };
   }
 
-  row = await withoutStalePlace(row, node.rows[0]);
+  row = await withoutStalePlace(row, node);
   if (typeof prevFields.order_key === "string" && typeof (row.tx_meta?.prev_field_values as Record<string, unknown> | undefined)?.order_key !== "string") delete prevFields.order_key;
 
-  const currentBody = node.rows[0].markdown ?? "";
-  const currentTitle = node.rows[0].title;
+  const currentBody = node.markdown ?? "";
+  const currentTitle = node.title;
 
-  const conflicts = conflictingNodeFields(row, node.rows[0]);
+  const conflicts = conflictingNodeFields(row, node);
   if (conflicts.length && !force) {
     return {
       code: "patch_conflict", status: 409,
@@ -759,7 +740,7 @@ async function restoreNodeUpdated(
     nextBody = reverted.body;
     overwroteLaterEdits = reverted.conflicts > 0;
   }
-  const unchanged = nodeUpdateChangesNothing(row, node.rows[0], nextBody);
+  const unchanged = nodeUpdateChangesNothing(row, node, nextBody);
   if (unchanged) return unchanged;
 
   const nextTitle = typeof prevFields.title === "string" ? (prevFields.title as string) : currentTitle;
@@ -767,7 +748,7 @@ async function restoreNodeUpdated(
   // child move stores it in prev_field_values). Without restoring it, undoing a
   // reparent left the node where it was moved TO — e.g. a merged tag's children
   // stayed orphaned on the target after the merge was undone (M8).
-  const currentParentId = node.rows[0].parent_id;
+  const currentParentId = node.parent_id;
   const hasPrevParent = "parent_id" in prevFields;
   const nextParentId = hasPrevParent ? (prevFields.parent_id as string | null) : currentParentId;
   // The place it had: its own key when that is free among the siblings now, else a fresh key just before the one that
@@ -785,7 +766,7 @@ async function restoreNodeUpdated(
     // specific code kept as `reason`; a parent that is gone is target_gone.
     const refusal = await reparentRefusal(row.workspace_id, {
       id: row.target_id,
-      node_type: typeof prevFields.node_type === "string" ? prevFields.node_type : String(node.rows[0].node_type),
+      node_type: typeof prevFields.node_type === "string" ? prevFields.node_type : String(node.node_type),
       title: nextTitle,
       parent_id: currentParentId,
     }, nextParentId, actorContext);
@@ -794,7 +775,7 @@ async function restoreNodeUpdated(
 
   // A tag back under its old name must still be unique among its siblings
   // (tagHierarchy.ts): the unique index would otherwise answer a 500.
-  if (isTag(node.rows[0]) && ("title" in prevFields || (hasPrevParent && nextParentId !== currentParentId))) {
+  if (isTag(node) && ("title" in prevFields || (hasPrevParent && nextParentId !== currentParentId))) {
     try {
       await assertTagNameAvailable(row.workspace_id, row.target_id, { title: nextTitle, parentId: nextParentId });
     } catch (error) {
@@ -826,7 +807,7 @@ async function restoreNodeUpdated(
       // (sync, dispatcher) don't think unrelated fields changed.
       payload: {
         ...(bodyHash ? { body_hash: bodyHash } : {}),
-        ...(node.rows[0].node_type === "content" ? { title: nextTitle } : {}),
+        ...(node.node_type === "content" ? { title: nextTitle } : {}),
         ...prevFields,
       },
       txMeta: {
@@ -835,7 +816,7 @@ async function restoreNodeUpdated(
         // currentBody. Same maker as every other body edit, so an emoji
         // change gets the same encodable fallback instead of a 500.
         inverse_patch: inversePatch ? makeInversePatch(currentBody, nextBody) : "",
-        prev_field_values: Object.fromEntries(Object.keys(prevFields).map((field) => [field, node.rows[0][field as NodeScalarField]])),
+        prev_field_values: Object.fromEntries(Object.keys(prevFields).map((field) => [field, node[field as NodeScalarField]])),
         ...(overwroteLaterEdits ? { overwrote_later_edits: true } : {}),
       },
     },
@@ -846,12 +827,12 @@ async function restoreNodeUpdated(
       // name link both. Named for the node_type the undo leaves.
       const columns: NodeColumns = Object.fromEntries(nodeScalarFields.filter((field) => field in prevFields).map((field) => [field, prevFields[field]]));
       if ("title" in prevFields) {
-        const slugNode = { id: row.target_id, node_type: String(columns.node_type ?? node.rows[0].node_type), slug: node.rows[0].slug, reserved_key: node.rows[0].reserved_key };
+        const slugNode = { id: row.target_id, node_type: String(columns.node_type ?? node.node_type), slug: node.slug, reserved_key: node.reserved_key };
         columns.slug = await slugForTitle(row.workspace_id, slugNode, nextTitle);
       }
       if (inversePatch) columns.markdown = nextBody;
       await applyNodeColumns(row.workspace_id, row.target_id, columns, {
-        before: { isTag: isTag(node.rows[0]), parentId: currentParentId },
+        before: { isTag: isTag(node), parentId: currentParentId },
         touchUpdatedAt: true,
         actor: actorContext,
       });
@@ -911,12 +892,9 @@ async function restoreNodeUpdatedAsNew(
   if (inversePatch === NO_INVERSE_PATCH) return noInversePatch;
   const prevFields = (txMeta.prev_field_values as Record<string, unknown> | undefined) ?? {};
 
-  const node = await q<{ id: string }>(
-    `SELECT id FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2`,
-    [row.workspace_id, row.target_id],
-  );
-  if (!node.rows[0]) {
+  const node = await db.selectFrom("content_nodes").select("id")
+    .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).executeTakeFirst();
+  if (!node) {
     return { code: "target_gone", status: 410, detail: "source node no longer exists" };
   }
   // Soft-deleted source is OK; duplicateNote reads its retained policy and
@@ -926,14 +904,12 @@ async function restoreNodeUpdatedAsNew(
   // An event that changed no text (a move, a hidden flag, a page design) carries
   // no body_hash: the text it left is the one the note's last save before it left.
   const own = row.payload.body_hash;
-  const hash = typeof own === "string" && own ? own : (await q<{ hash: string | null }>(
-    `SELECT ${lastBodyHashBeforeSql("$1", "$2", { eventId: "$3::bigint" })} AS hash`,
-    [row.workspace_id, row.target_id, row.id],
-  )).rows[0]?.hash;
+  const hash = typeof own === "string" && own ? own : (await sql<{ hash: string | null }>`
+    SELECT ${numberedSql(lastBodyHashBeforeSql("$1", "$2", { eventId: "$3::bigint" }), [row.workspace_id, row.target_id, row.id])} AS hash`.execute(db)).rows[0]?.hash;
   if (!hash) {
     return historyIncomplete("historical body snapshot is unavailable");
   }
-  const body = (await q<{ content: string }>("SELECT content FROM blobs WHERE hash=$1", [hash])).rows[0];
+  const body = await db.selectFrom("blobs").select("content").where("hash", "=", hash).executeTakeFirst();
   const restoredBody = body ? rebuildPreEventBody(body.content, inversePatch) : null;
   if (restoredBody === null) {
     return historyIncomplete("historical body cannot be reconstructed");
@@ -1008,9 +984,10 @@ async function reparentRefusal(
 async function restoreNodeMovedSpace(row: EventRow, actor: ActorCtx): Promise<RestoreResult | RestoreError> {
   const prev = (row.tx_meta as { prev_field_values?: { space_id?: string; parent_id?: string | null } } | null)?.prev_field_values;
   if (!prev?.space_id) return historyIncomplete("the move did not record its source space");
-  const current = await q<{ space_id: string | null }>(`SELECT space_id::text FROM content_nodes WHERE id = $1 AND ${liveNodeSql()}`, [row.target_id]);
-  if (!current.rows[0]) return { code: "target_gone", status: 410, detail: "the note is no longer live" };
-  if (current.rows[0].space_id === prev.space_id) return { code: "already_in_state", status: 409, detail: "the note is already back in that space" };
+  const current = await db.selectFrom("content_nodes").select(sql<string | null>`space_id::text`.as("space_id"))
+    .where("id", "=", row.target_id).where(sql<boolean>`${sql.raw(liveNodeSql())}`).executeTakeFirst();
+  if (!current) return { code: "target_gone", status: 410, detail: "the note is no longer live" };
+  if (current.space_id === prev.space_id) return { code: "already_in_state", status: 409, detail: "the note is already back in that space" };
   try {
     const r = await moveToSpace(actor, row.workspace_id, row.target_id, prev.space_id, null,
       { reattachTo: prev.parent_id ?? null, triggeredBy: row.id });

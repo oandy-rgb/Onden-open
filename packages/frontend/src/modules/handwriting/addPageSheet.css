@@ -1,0 +1,43 @@
+/* 「＋ 新增一頁」 of the 「手寫」 tab (AddPageSheet.tsx): a card in the middle on a wide screen, the shared bottom sheet on a phone
+   (ui/Sheet docks it and takes over the width, height and corners there). The file list scrolls; the header and the buttons stay. */
+.add-page-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-space-4);
+  width: 560px;
+  max-width: calc(100% - var(--ac-space-6));
+  max-height: min(680px, calc(100% - var(--ac-space-8)));
+  box-sizing: border-box;
+  padding: var(--ac-space-5) var(--ac-space-6) var(--ac-space-6);
+  background: var(--ac-surface);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-lg);
+  box-shadow: var(--ac-shadow-modal);
+}
+.add-page-body { display: flex; flex-direction: column; gap: var(--ac-space-4); min-height: 0; overflow-y: auto; }
+.add-page-note { margin: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
+.add-page-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
+/* A finger's target: the two choices are at least the shared touch height. */
+.add-page-kinds > .ui-btn { min-height: var(--ac-tap); min-width: 120px; }
+.add-page-files { display: flex; flex-direction: column; gap: var(--ac-space-6); }
+.add-page-file { display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.add-page-file-name { margin: 0; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); overflow-wrap: anywhere; }
+.add-page-file-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
+.add-page-file-tools .ui-btn { min-height: var(--ac-tap); }
+.add-page-count { font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.add-page-range { display: inline-flex; align-items: center; gap: var(--ac-space-2); min-width: 0; }
+.add-page-range input { width: 11em; min-height: var(--ac-tap); box-sizing: border-box; }
+.add-page-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--ac-space-4); margin: 0; padding: 0; list-style: none; }
+.add-page-thumb > label { display: flex; flex-direction: column; align-items: center; gap: var(--ac-space-2); cursor: pointer; }
+.add-page-canvas {
+  width: 96px;
+  height: auto;
+  min-height: 60px;
+  background: var(--ac-surface);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-sm);
+}
+.add-page-thumb[data-chosen="false"] .add-page-canvas { opacity: var(--ac-opacity-disabled); }
+.add-page-thumb-label { display: inline-flex; white-space: nowrap; align-items: center; gap: var(--ac-space-2); min-height: var(--ac-tap); font-size: var(--ac-fs-small); color: var(--ac-ink); }
+.add-page-footer { display: flex; justify-content: flex-end; gap: var(--ac-space-4); }
+.add-page-footer .ui-btn { min-height: var(--ac-tap); }

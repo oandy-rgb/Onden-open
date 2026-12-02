@@ -163,11 +163,17 @@
 - 分頁是 `function_refs` 的一列，layout `"handwriting"`（`HANDWRITING_LAYOUT`），不需要 migration。後端 `modules/handwriting`（`noteViewLayout: true`），前端 `modules/handwriting` 的 `noteView`；
   handwriting 仍是內建模組（筆的設定頁在設定›功能›手寫），`NOTE_VIEW_MODULES` 把內建模組與 library 模組合成同一個清單。每則筆記最多一個，已有就開啟它（`useAddView` 的 `firstTabOf`）。
 - **刪分頁不刪筆畫**：`deleteNoteView` 只移除那一列，筆畫是另一個屬性，再加回分頁就看得到。內容已是手寫頁（`ink_data`）或 PDF（`pdf_url`）的筆記，「＋」不列「手寫」（`useHasPageSurface`）。
-- 畫面與 `OverviewEditor` 共用 `InkNodeView` 與 `useInkSurfaceSaver(attr)`；沒有編輯權限的成員看得到分頁，顯示唯讀提示。`getNode` 的屬性不含筆跡屬性（`isInkPageAttr`），也不含 `note_pages`／`pdf_text` 的原值（`pdf_text` 只給有文字的頁數）。
+- 畫面與 `OverviewEditor` 共用 `InkNodeView` 與 `useInkSurfaceSaver(attr)`；沒有編輯權限的成員看得到分頁，顯示唯讀提示。`getNode` 的屬性不含筆跡屬性（`isInkPageAttr`），也不含 `note_pages`／`pdf_text` 的原值（`pdf_text` 只給有文字的頁數）；PDF 的文字另在結果的 `pdf_text` 欄（每頁一行），給 AI 讀全文。
 - **頁面清單（`note_pages`，2026-11-17，[提案](../architecture/proposals/pdf-pages-in-note-2026-11-16.md) 第 1 步）**：筆記有 `note_pages`（空白頁與 PDF 檔的頁段，`@onden/markdown/note-pages`）時，
   `HandwritingPane` 改載 `NotePagesBook`（延後載入，一般手寫分頁不載 pdf.js），畫面仍是同一個 `InkNodeView`。筆畫仍在 `note_ink`，以頁 key 為鍵。
   清單由伺服器以 `mergeNotePages` 合併（`MERGED_KEYS`）；比這版新的清單不能寫（409 `pages_version`）。沒有 `note_pages` 的筆記與以前完全相同；
-  **目前沒有建立這種筆記的入口，也沒有 migration**（那是提案的第 2 步以後）。
+  **建立這種筆記的入口（提案第 2 步，2026-12-01）**：「＋ → 上傳檔案」做的 PDF 筆記是一段 PDF 頁＋`pdf_text`＋分頁「PDF」排第一與隱藏的「內容」（`lib/pdf/pdfNote.ts`，一個請求）；PDF 拖到有頁面清單或空的手寫分頁，接在最後（`addPdfsToNotePages`）。已有自己手寫頁、沒有清單的分頁不接。文字裡拖入與 `/` 仍是舊形狀。沒有 migration。
+  **加頁與刪頁（提案第 3 步，2026-12-01）**：「＋ 新增一頁」（頁面最下方與工具列「⋯ › 在這頁後面加一頁…」）開 `AddPageSheet`（手機是底部面板）：「空白頁」或「PDF…」，
+  都放在**畫面上這一頁後面**；落在 PDF 段中間就切段（`insertBlankPage`／`insertPdfPages` 共用 `cutAfter`，舊頁 key 不變）。PDF 可一次選多個檔、在面板裡看縮圖選頁（全選、全不選、打「1-3, 5」），
+  按「加入」才上傳，全部上傳完才寫一次清單（`addPdfsToNotePages`）。「⋯ › 刪除這一頁…」先確認；清單用 `removeNotePage` 切掉那一頁，筆跡由畫面存檔帶走，
+  `page_text`／`page_images`／`pdf_text` 裡那一頁由各自的寫入拿掉（`removePageFromLayers`）；PDF 檔不動。刪完的提示有「復原」，一次放回全部；之後在歷史裡（畫的版本與清單）也找得回。離線不能刪頁、不能加 PDF。
+  已有自己手寫頁、沒有清單的分頁仍不能加 PDF（第一頁 `page` 是保留字，放不進清單；要搬就得改它的 key），「＋」照舊在最後加空白頁。
+  區域引用 `ink=` 的頁 key 可以是 PDF 頁（`<prefix>:<n>`，`inkRegion.ts`）；這版之前的讀法不認得時把那段當標籤、畫整張圖（不壞）。
   同步、歷史（`inkEventSql(…, "note")`）、備份、複製筆記都跟著屬性走；匯出只在筆記還有手寫分頁時把 `note_ink` 接在內容後面成為 SVG。
 
 ## PDF 捲動時的圖片，與被瀏覽器收走像素的 canvas

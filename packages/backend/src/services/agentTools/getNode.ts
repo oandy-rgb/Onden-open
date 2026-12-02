@@ -5,7 +5,7 @@ import { bodyMediaIds, describeAttachment, type NoteAttachment } from "./attachm
 import { isInkPageAttr } from "@onden/markdown";
 import { NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { notePagesOf, summarizeNotePages } from "@onden/markdown/note-pages";
-import { pdfTextPageCount } from "../pdfText.js";
+import { pdfTextPageCount, pdfTextPlain } from "../pdfText.js";
 import type { AgentTool } from "./types.js";
 import { pdfNoteSummary } from "./pdfNoteSummary.js";
 import { liveTagNodeSql } from "../../spine/nodeSql.js";
@@ -35,8 +35,10 @@ type GetNodeResult = {
   attributes: Array<{ key: string; value: string; value_type: string }>;
   /** Files the body references; fetch one with getAttachment({ nodeId, ref }). */
   attachments: NoteAttachment[];
-  /** Set only for a PDF note: whether its body holds the file's text (see pdfNoteSummary). */
+  /** Set only for a PDF note: where the file's text is (see pdfNoteSummary). */
   pdf_note?: string;
+  /** The text extracted from the note's PDF pages, a page per line; only for a note that has it (the hidden `pdf_text`). */
+  pdf_text?: string;
 } | null;
 
 export const getNodeTool: AgentTool<z.infer<typeof Args>, GetNodeResult> = {
@@ -44,6 +46,7 @@ export const getNodeTool: AgentTool<z.infer<typeof Args>, GetNodeResult> = {
   access: "read",
   description:
     "Fetch a single node by id or slug, including its tags, attributes and attachments (files the body references; getAttachment fetches them). " +
+    "A note whose pages are a PDF has the text extracted from it in pdf_text (pdf_note says where a PDF note's text is). " +
     "Drawing data (handwriting strokes, a whiteboard's pen layer, a PDF's marks) is not in the attributes: it is megabytes of stroke JSON that no tool reads or edits. " +
     "Returns null if not found or soft-deleted. To edit the body later, keep " +
     "the returned markdown and pass it unchanged as updateNode's base_markdown.",
@@ -72,10 +75,12 @@ export const getNodeTool: AgentTool<z.infer<typeof Args>, GetNodeResult> = {
       ),
     ]);
 
-    const pdfNote = pdfNoteSummary(attrsRes.rows, node.markdown);
+    const pdfText = pdfTextPlain(attrsRes.rows.find((a) => a.key === PDF_TEXT_ATTR)?.value);
+    const pdfNote = pdfNoteSummary(attrsRes.rows, node.markdown, pdfText);
     return {
       ...node,
       ...(pdfNote ? { pdf_note: pdfNote } : {}),
+      ...(pdfText ? { pdf_text: pdfText } : {}),
       tags: tagsRes.rows,
       // Drawing data (handwriting, the board's pen layer, a note's 手寫 tab, a PDF's older marks) is megabytes of stroke JSON an agent can
       // neither read nor edit through this tool; any note may carry it now, so it never goes into the tool output.

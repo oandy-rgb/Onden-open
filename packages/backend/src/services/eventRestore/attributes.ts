@@ -4,7 +4,7 @@ import { fieldForKey } from "../schemaValidation.js";
 import { isModuleOwnedAttributeKey } from "../systemAttributes.js";
 import { nodeAttributeCommitted } from "../nodeCommits.js";
 import type { ActorCtx } from "../../types.js";
-import { q } from "../../db.js";
+import { db } from "../../dbKysely.js";
 import { encodeSnapshot, type AttributeState, type SnapshotScope } from "../eventLog/index.js";
 import { readInkValue } from "../inkChunks.js";
 import type { EventRow, RestoreError, RestoreResult } from "../restoreContract.js";
@@ -128,12 +128,9 @@ async function inspectAttribute(row: EventRow, lock: boolean): Promise<Attribute
     return historyIncomplete("attribute inverse contradicts its previous state");
   }
 
-  const found = await q<AttributeState>(
-    `SELECT value, value_type, is_inheritable, source FROM node_attributes
-      WHERE workspace_id = $1 AND node_id = $2 AND key = $3${lock ? " FOR UPDATE" : ""}`,
-    [row.workspace_id, row.target_id, key],
-  );
-  const current = found.rows[0] ?? null;
+  const current: AttributeState | null = await db.selectFrom("node_attributes").select(["value", "value_type", "is_inheritable", "source"])
+    .where("workspace_id", "=", row.workspace_id).where("node_id", "=", row.target_id).where("key", "=", key)
+    .$if(lock, (query) => query.forUpdate()).executeTakeFirst() ?? null;
   const typed = await typing(row.workspace_id, row.target_id, key);
   const previous = typed(before.state);
   const inspection: AttributeInspection = { key, current, previous };

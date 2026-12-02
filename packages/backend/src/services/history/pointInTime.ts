@@ -24,7 +24,8 @@
 // A note that was in the trash at T and is live now has none of these and is
 // left alone.
 
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { STATE_VERSION_SQL, bodiesByHash, bodyEventSql } from "./bodyEvents.js";
 import { VERSION_ORDER_DESC_SQL, keepVersionStatisticsCurrent } from "./storedVersions.js";
@@ -67,30 +68,31 @@ export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Dat
   keepVersionStatisticsCurrent();
   const params: unknown[] = [workspaceId, at.toISOString()];
   const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: true });
-  const onlyNote = onlyId ? ` AND n.id::text = $${params.push(onlyId)}` : "";
-  const rows = await q<{
+  const onlyNote = onlyId ? sql` AND n.id::text = ${onlyId}` : sql``;
+  const atTime = at.toISOString();
+  const rows = await sql<{
     id: string; title_now: string; space_id: string | null; deleted_now: boolean; deleted_then: boolean;
     title_then: string | null; body_hash: string | null; existed: boolean; born_after: boolean; same_text: boolean;
-  }>(
-    `WITH cand AS (
+  }>`
+    WITH cand AS (
        SELECT n.id, n.title, n.markdown, n.space_id, n.deleted_at, note_version_in_scope(n.node_type, n.source_type) AS versioned
          FROM content_nodes n
-        WHERE n.workspace_id = $1 AND n.node_type = 'content' AND n.hidden = false
-          AND ${readable}${onlyNote}
+        WHERE n.workspace_id = ${workspaceId} AND n.node_type = 'content' AND n.hidden = false
+          AND ${numberedSql(readable, params)}${onlyNote}
      ),
      -- a note's text at T: its last version at or before T (the order of storedVersions.ts); a system note has no versions, and reads its saves
      body AS (
        SELECT DISTINCT ON (v.note_id) v.note_id::text AS target_id, v.title, v.content_hash AS body_hash
          FROM note_versions v
-        WHERE v.workspace_id = $1 AND v.unit = 'body' AND ${STATE_VERSION_SQL} AND v.at::timestamptz <= $2::timestamptz
+        WHERE v.workspace_id = ${workspaceId} AND v.unit = 'body' AND ${sql.raw(STATE_VERSION_SQL)} AND v.at::timestamptz <= ${atTime}::timestamptz
           AND v.note_id IN (SELECT id FROM cand WHERE versioned)
-        ORDER BY v.note_id, ${VERSION_ORDER_DESC_SQL}
+        ORDER BY v.note_id, ${sql.raw(VERSION_ORDER_DESC_SQL)}
      ),
      body_events AS (
        SELECT DISTINCT ON (e.target_id) e.target_id, e.payload->>'title' AS title, e.payload->>'body_hash' AS body_hash
          FROM domain_events e
-        WHERE e.workspace_id = $1 AND e.created_at <= $2::timestamptz
-          AND ${bodyEventSql("e")}
+        WHERE e.workspace_id = ${workspaceId} AND e.created_at <= ${atTime}::timestamptz
+          AND ${sql.raw(bodyEventSql("e"))}
           AND e.target_id IN (SELECT id::text FROM cand WHERE NOT versioned)
         ORDER BY e.target_id, e.created_at DESC, e.id DESC
      ),
@@ -98,7 +100,7 @@ export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Dat
      life AS (
        SELECT DISTINCT ON (e.target_id) e.target_id, e.event_type
          FROM domain_events e
-        WHERE e.workspace_id = $1 AND e.created_at <= $2::timestamptz
+        WHERE e.workspace_id = ${workspaceId} AND e.created_at <= ${atTime}::timestamptz
           AND e.event_type IN ('NODE_CREATED','NODE_DELETED','NODE_UNDELETED')
           AND e.target_id IN (SELECT id::text FROM cand)
         ORDER BY e.target_id, e.created_at DESC, e.id DESC
@@ -106,7 +108,7 @@ export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Dat
      born AS (
        SELECT DISTINCT e.target_id
          FROM domain_events e
-        WHERE e.workspace_id = $1 AND e.created_at > $2::timestamptz AND e.event_type = 'NODE_CREATED'
+        WHERE e.workspace_id = ${workspaceId} AND e.created_at > ${atTime}::timestamptz AND e.event_type = 'NODE_CREATED'
           AND e.target_id IN (SELECT id::text FROM cand)
      )
      SELECT c.id::text AS id, c.title AS title_now, c.space_id::text AS space_id, (c.deleted_at IS NOT NULL) AS deleted_now,
@@ -120,9 +122,7 @@ export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Dat
        LEFT JOIN life l ON l.target_id = c.id::text
        LEFT JOIN born ON born.target_id = c.id::text
        LEFT JOIN blobs bl ON bl.hash = b.body_hash
-      ORDER BY c.id`,
-    params,
-  );
+      ORDER BY c.id`.execute(db);
   const out: NoteAtState[] = [];
   for (const r of rows.rows) {
     const titleThen = r.title_then ?? r.title_now;
@@ -148,10 +148,8 @@ export async function workspaceAt(actor: ActorCtx, workspaceId: string, at: Date
   const differing = states.filter((s) => s.status !== "same");
 
   const summarized = differing.filter((s) => s.status === "changed").slice(0, CHANGE_SUMMARY_LIMIT);
-  const now = summarized.length === 0 ? [] : (await q<{ id: string; markdown: string }>(
-    `SELECT id::text, markdown FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`,
-    [workspaceId, summarized.map((s) => s.id)],
-  )).rows;
+  const now = summarized.length === 0 ? [] : await db.selectFrom("content_nodes").select([sql<string>`id::text`.as("id"), "markdown"])
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id = ANY(${summarized.map((s) => s.id)}::uuid[])`).execute();
   const nowOf = new Map(now.map((r) => [r.id, r.markdown]));
   const thenOf = await bodiesByHash(summarized.flatMap((s) => (s.body_hash_then ? [s.body_hash_then] : [])));
   const notes: AtNote[] = differing.map(({ body_hash_then, status, ...rest }) => {
@@ -172,9 +170,8 @@ export async function workspaceAt(actor: ActorCtx, workspaceId: string, at: Date
 export async function noteAt(actor: ActorCtx, workspaceId: string, nodeId: string, at: Date, space: SpaceScope = {}): Promise<NoteAt | null> {
   const state = (await noteStatesAt(actor, workspaceId, at, space, nodeId)).find((s) => s.id === nodeId);
   if (!state) return null;
-  const now = (await q<{ markdown: string; deleted: boolean }>(
-    `SELECT markdown, (deleted_at IS NOT NULL) AS deleted FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [workspaceId, nodeId],
-  )).rows[0];
+  const now = await db.selectFrom("content_nodes").select(["markdown", sql<boolean>`(deleted_at IS NOT NULL)`.as("deleted")])
+    .where("workspace_id", "=", workspaceId).where("id", "=", nodeId).executeTakeFirst();
   if (!now) return null;
   const then = state.body_hash_then ? (await bodiesByHash([state.body_hash_then])).get(state.body_hash_then) ?? null : null;
   return {

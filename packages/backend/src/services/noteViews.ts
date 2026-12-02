@@ -10,6 +10,7 @@
 // updated_at: a view is presentation, not content.
 // Routes (routes/nodes.ts) only parse the request and shape the response.
 
+import { z } from "zod";
 import { attributeValues, encodeValues, isListValue, isUuid } from "@onden/markdown";
 import { CONTENT_LAYOUT } from "@onden/markdown/contract";
 import { CodedStatusError } from "../statusError.js";
@@ -91,6 +92,26 @@ export async function restoreNoteViews(workspaceId: string, nodeId: string, stor
     result.written++;
   }
   return result;
+}
+
+/** `views` of POST /api/nodes: the tabs a note is made with, in the same request (a note made from a PDF opens on its pages, its
+ *  「內容」 hidden: docs/architecture/proposals/pdf-pages-in-note-2026-11-16.md §3). Each is a view as POST .../views takes it;
+ *  names are distinct, at most one 「內容」.
+ *  Example: `views: [{ layout: "handwriting", name: "PDF" }, { layout: "content", name: "內容", pin_order: 1, layout_config: { hidden: true } }]`. */
+export const newNoteViewsSchema = z.array(viewCreateSchema).max(8)
+  .refine((views) => new Set(views.filter((v) => v.layout !== CONTENT_LAYOUT).map((v) => v.name)).size === views.filter((v) => v.layout !== CONTENT_LAYOUT).length, { message: "view names must be distinct" })
+  .refine((views) => views.filter((v) => v.layout === CONTENT_LAYOUT).length <= 1, { message: "at most one content tab" });
+
+/** Give a note being created (inside its NODE_CREATED transaction) the tabs it was asked to be made with: like addNoteLayoutTab and a
+ *  restored backup, they are part of the creation, not events of their own. A layout whose module is not imported is refused
+ *  (ModuleNotImportedError), as adding the view by hand would be. The 「內容」 record is written last: a hidden one written before
+ *  any other tab shows would be shown again (functionRefs keepContentTabShowing), and the same rule keeps it showing when no
+ *  other tab is asked for. */
+export async function giveNewNoteViews(workspaceId: string, nodeId: string, views: readonly ViewCreate[]): Promise<void> {
+  for (const view of views) await assertLayoutImported(workspaceId, view.layout);
+  const contentLast = [...views.filter((v) => v.layout !== CONTENT_LAYOUT), ...views.filter((v) => v.layout === CONTENT_LAYOUT)];
+  const { leftOut } = await restoreNoteViews(workspaceId, nodeId, contentLast);
+  if (leftOut > 0) throw new CodedStatusError(422, "view_not_created", "a tab the note was to be made with could not be written");
 }
 
 /** Changing a note's views is editing the note. */

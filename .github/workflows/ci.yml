@@ -26,6 +26,10 @@ on:
         description: "The PR description, for the change-note check (it looks for 「不需要更新說明」)"
         type: string
         default: ""
+      grep:
+        description: "Full-stack E2E only (needs fullstack=true): run just the tests whose title matches (Playwright --grep), e.g. rssReader"
+        type: string
+        default: ""
       extended:
         description: "Also run the scheduled set: daily (fuzz, browser version, layout audit…) or weekly (mutation, long property runs, census, bench)"
         type: choice
@@ -45,7 +49,7 @@ jobs:
   # is this run's receipt: the heavy jobs below skip and the summary names the run. Not for PRs, scheduled runs or the full e2e.
   receipt:
     name: Same tree already green?
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
@@ -62,7 +66,7 @@ jobs:
 
   guard:
     name: Guard lane
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # On a PR, and on a manual run: the public mirror has no PRs, its branches are pushed by scripts/public-mirror/public-push.sh
     # and started by hand, so without the second half this job never ran there and the lane stayed on a laptop.
     needs: receipt
@@ -96,7 +100,7 @@ jobs:
   # like the cloud verification runs. The self-test first proves the script turns red on a test file that depends on its own order.
   repeat-changed:
     name: Repeat changed tests (5 runs, random seeds)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && github.ref != 'refs/heads/main' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
     timeout-minutes: 45
@@ -128,7 +132,7 @@ jobs:
 
   pairing-relay:
     name: Pairing and relay — typecheck · unit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
     steps:
@@ -152,7 +156,7 @@ jobs:
 
   backend:
     name: Backend — lint · typecheck · unit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
     steps:
@@ -200,7 +204,7 @@ jobs:
   # Postgres; a skipped test fails its shard (src/test/helpers/pgliteSkipList.ts names the few that are PGlite-only).
   backend-postgres:
     name: Backend — real Postgres (${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
     strategy:
@@ -295,7 +299,7 @@ jobs:
   # upgrade.sh / rollback; and the restore drill's self-test against the same image (host client tools of the same major version).
   restore-scripts:
     name: Restore scripts — compose · pg_dump -Fc · PG 18 + pgroonga
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch'
     timeout-minutes: 30
     steps:
@@ -344,7 +348,7 @@ jobs:
 
   frontend:
     name: Frontend — lint · typecheck · unit · build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
     steps:
@@ -476,7 +480,7 @@ jobs:
   # stale/misprovisioned stack can never produce a silently-green run.
   e2e-critical:
     name: Critical-path E2E (PR subset)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
     timeout-minutes: 20
@@ -510,7 +514,7 @@ jobs:
   # cross-engine projects. Shards split by file, so a spec must not depend on another spec's data.
   e2e-fullstack:
     name: Full-stack E2E (${{ matrix.name }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Asked for by a manual run's input, or by the pushed commit (`public-push.sh … --fullstack` writes `ci-fullstack: true`).
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.fullstack) ||
@@ -520,12 +524,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "chromium 1/4", args: "--project chromium --shard=1/4" }
-          - { name: "chromium 2/4", args: "--project chromium --shard=2/4" }
-          - { name: "chromium 3/4", args: "--project chromium --shard=3/4" }
-          - { name: "chromium 4/4", args: "--project chromium --shard=4/4" }
-          - { name: "faults", args: "--project faults" }
-          - { name: "cross-engine", args: "--project firefox --project webkit --project mobile-chrome --project mobile-safari" }
+          # `name` is what a person (and the deploy check to come) reads in the job list: do not rename. `slug` only names the artifact.
+          - { name: "chromium 1/4", slug: "chromium-1", args: "--project chromium --shard=1/4" }
+          - { name: "chromium 2/4", slug: "chromium-2", args: "--project chromium --shard=2/4" }
+          - { name: "chromium 3/4", slug: "chromium-3", args: "--project chromium --shard=3/4" }
+          - { name: "chromium 4/4", slug: "chromium-4", args: "--project chromium --shard=4/4" }
+          - { name: "faults", slug: "faults", args: "--project faults" }
+          - { name: "cross-engine", slug: "cross-engine", args: "--project firefox --project webkit --project mobile-chrome --project mobile-safari" }
     steps:
       - uses: actions/checkout@v4
 
@@ -541,18 +546,86 @@ jobs:
         env:
           E2E_REQUIRE_ADMIN: "1"
           E2E_ARGS: ${{ matrix.args }}
+          E2E_GREP: ${{ inputs.grep }}
         # E2E_ARGS comes from the matrix above (not from user input); unquoted on purpose so it splits into flags.
-        run: bash packages/frontend/e2e/fullstack/run.sh $E2E_ARGS
+        # E2E_GREP is user input: it only ever reaches the runner as one quoted argument.
+        run: |
+          set -o pipefail
+          if [ -n "$E2E_GREP" ]; then
+            bash packages/frontend/e2e/fullstack/run.sh $E2E_ARGS --grep "$E2E_GREP" 2>&1 | tee e2e.log
+          else
+            bash packages/frontend/e2e/fullstack/run.sh $E2E_ARGS 2>&1 | tee e2e.log
+          fi
 
-      # A red shard is only explainable from what the page showed: keep the text snapshots (no images) of each failure.
-      - name: Keep the failure snapshots
+      # The numbers, where a person looks: a suite that rots shows up as a count, not as one red cross among six.
+      # The list reporter prefixes every test line with its project, so the counts are per project (cross-engine runs four).
+      - name: Counts per project (passed · failed · skipped) into the job summary
+        if: always()
+        env:
+          JOB_NAME: ${{ matrix.name }}
+          E2E_GREP: ${{ inputs.grep }}
+        run: |
+          {
+            echo "### Full-stack E2E (${JOB_NAME}) — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            if [ -n "$E2E_GREP" ]; then echo "Only the tests matching \`${E2E_GREP}\` were run: this is NOT the full suite."; fi
+            if [ -f e2e.log ]; then
+              per_project="$(sed 's/\x1b\[[0-9;]*m//g' e2e.log | awk '
+                match($0, /^ +(✓|✘|-) +[0-9]+ \[[A-Za-z0-9-]+\]/) {
+                  mark = $1; proj = $0; sub(/^[^[]*\[/, "", proj); sub(/\].*$/, "", proj)
+                  seen[proj] = 1
+                  if (mark == "✓") ok[proj]++; else if (mark == "✘") bad[proj]++; else skip[proj]++
+                }
+                END { for (p in seen) printf "%-14s passed %d · failed %d · skipped %d\n", p, ok[p], bad[p], skip[p] }' | sort)"
+              total="$(sed 's/\x1b\[[0-9;]*m//g' e2e.log | grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run|interrupted)' || true)"
+              if [ -n "$per_project" ] || [ -n "$total" ]; then
+                echo '```'; [ -n "$per_project" ] && echo "$per_project"; [ -n "$total" ] && { echo "— total —"; echo "$total"; }; echo '```'
+              else
+                echo "No test counts in the output: the run stopped before the tests finished."
+              fi
+            else
+              echo "No output: the run did not start."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Only the text snapshots and failure screenshots in Playwright's outputDir (out/) go up, not the shots/ some specs save on purpose:
+      # this repository is public and an artifact can be downloaded by anyone.
+      # The Playwright config records no traces or videos (a trace would carry the session cookie), and the login state file
+      # (/tmp/pw-auth.json) is outside this folder. Do not add traces here.
+      - name: Keep the failure snapshots and screenshots
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-failures-${{ strategy.job-index }}
-          path: /tmp/pw-host-out/**/error-context.md
+          name: e2e-failures-${{ matrix.slug }}
+          path: |
+            /tmp/pw-host-out/out/**/error-context.md
+            /tmp/pw-host-out/out/**/*.png
           if-no-files-found: ignore
           retention-days: 7
+
+  # A run without the full-stack E2E (a manual run without `fullstack=true`, or a public-mirror push whose commit lacks
+  # `ci-fullstack: true`: every branch push and main after every merge) runs 39 @critical tests and none of the other ~650,
+  # and the six jobs above show "skipped", which reads as fine. Nobody ran the full suite for days and 65 tests rotted (docs/research/e2e-first-full-run-2026-11-17.md).
+  # GitHub has no neutral conclusion, so this job is green; its NAME says it did not run and its summary starts with the same line.
+  # The scheduled weekly run leaves the full suite out on purpose, so it does not announce it.
+  e2e-fullstack-not-run:
+    name: "NOT RUN — full-stack E2E (run again with fullstack=true or public-push.sh --fullstack)"
+    runs-on: ubuntu-24.04
+    if: >-
+      (github.event_name == 'workflow_dispatch' && !inputs.fullstack && inputs.extended != 'weekly') ||
+      (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open' && !contains(github.event.head_commit.message, 'ci-fullstack: true'))
+    steps:
+      - name: Say so
+        env:
+          E2E_GREP: ${{ inputs.grep }}
+        run: |
+          echo "::warning title=Full-stack E2E was not run::Only the @critical subset ran. This run does not show that the full e2e suite passes; run it again with fullstack=true (or push with public-push.sh --fullstack) before a merge or a deploy that needs it."
+          if [ -n "$E2E_GREP" ]; then echo "::warning title=grep was ignored::grep is set but fullstack is not true, so no full-stack test ran and the filter did nothing."; fi
+          {
+            echo "### The full e2e suite was NOT run"
+            echo "Only the \`@critical\` subset ran. The six \`Full-stack E2E (…)\` jobs are skipped, and a skipped job is not a passed job."
+            echo "Run again with \`fullstack=true\` (Actions → Run workflow) or push with \`public-push.sh --fullstack\` to run them."
+            if [ -n "$E2E_GREP" ]; then echo "\`grep\` was set (\`${E2E_GREP}\`) but ignored, because \`fullstack\` is not true."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # ── The scheduled set (owner, 2026-11-22: 「加每天一次和每週一次就好」) ──────────────────────────────────────────
   # Checks that existed but that no job ran (scripts/ciReachLib.mjs finds them; its guard keeps the list empty). They run
@@ -560,7 +633,7 @@ jobs:
   # hand with `-f extended=daily`. Every run of them comments on one issue (scripts/ciScheduledReport.mjs).
   scheduled-unit:
     name: Scheduled — fuzz · Astro head · parity tool
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
     timeout-minutes: 70
     steps:
@@ -653,7 +726,7 @@ jobs:
   # the full-stack E2E. "E2E" in the name: the report counts reds already in known-red-baseline.json instead of listing them.
   scheduled-webkit:
     name: Scheduled — WebKit scan (E2E, Safari engine at desktop, iPhone and iPad sizes)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
     timeout-minutes: 60
     steps:
@@ -724,12 +797,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "mutation (backend)", runner: ubuntu-latest, db: true, dir: packages/backend, cmd: "npm run test:mutation" }
-          - { name: "mutation (frontend)", runner: ubuntu-latest, db: false, dir: packages/frontend, cmd: "npm run test:mutation" }
-          - { name: "mutation (markdown)", runner: ubuntu-latest, db: false, dir: packages/markdown, cmd: "npm run test:mutation" }
-          - { name: "long property runs", runner: ubuntu-latest, db: true, dir: ".", cmd: "npm run test:props:long --workspaces --if-present" }
+          - { name: "mutation (backend)", runner: ubuntu-24.04, db: true, dir: packages/backend, cmd: "npm run test:mutation" }
+          - { name: "mutation (frontend)", runner: ubuntu-24.04, db: false, dir: packages/frontend, cmd: "npm run test:mutation" }
+          - { name: "mutation (markdown)", runner: ubuntu-24.04, db: false, dir: packages/markdown, cmd: "npm run test:mutation" }
+          - { name: "long property runs", runner: ubuntu-24.04, db: true, dir: ".", cmd: "npm run test:props:long --workspaces --if-present" }
           - { name: "style census", runner: ubuntu-24.04, db: false, dir: ".", cmd: "npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
-          - { name: "bench", runner: ubuntu-latest, db: true, dir: ".", cmd: "npm run bench && npm run bench:check" }
+          - { name: "bench", runner: ubuntu-24.04, db: true, dir: ".", cmd: "npm run bench && npm run bench:check" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -770,8 +843,8 @@ jobs:
   # counted, not listed, until main is green; that list only shrinks (scripts/ratchetLib.mjs).
   scheduled-report:
     name: Scheduled — report
-    runs-on: ubuntu-latest
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly]
+    runs-on: ubuntu-24.04
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly]
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && github.repository == 'oandy-rgb/Onden-open'
     permissions:
       contents: read

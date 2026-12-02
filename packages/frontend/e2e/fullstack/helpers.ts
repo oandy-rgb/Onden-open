@@ -918,8 +918,16 @@ async function accountSheetAction(page: Page, name: RegExp): Promise<void> {
   // A phone shows an open note instead of the top bar: go back to the list first.
   const chip = page.locator(".app-topbar .user-chip");
   const back = page.getByRole("button", { name: "Back to notes list" });
-  await expect.poll(async () => (await chip.isVisible()) || (await back.isVisible()), { message: "the top bar or a way back to it" }).toBe(true);
-  if (!(await chip.isVisible())) await back.click();
+  // Which one is on screen is read only once it has stayed the same for two looks in a row: one look can catch a
+  // screen that is about to be replaced, and a click aimed at it then waits on a control that is gone.
+  let seen = "";
+  await expect.poll(async () => {
+    const now = (await chip.isVisible()) ? "chip" : (await back.isVisible()) ? "back" : "";
+    const settled = now !== "" && now === seen;
+    seen = now;
+    return settled;
+  }, { message: "the top bar or a way back to it, staying on screen", intervals: [250] }).toBe(true);
+  if (seen === "back") await back.click();
   await chip.click();
   await page.locator(".account-dialog").getByRole("button", { name }).click();
 }

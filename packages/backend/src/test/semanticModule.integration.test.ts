@@ -37,7 +37,7 @@ import { backfillModuleImports, mountModules } from "../modules/index.js";
 import { semanticModule } from "../modules/semantic/index.js";
 import { callTool } from "../services/agentTools/index.js";
 import { drainOutbox } from "../services/outbox.js";
-import { nodeContentCommitted } from "../services/nodeCommits.js";
+import { nodeAttributeCommitted, nodeContentCommitted } from "../services/nodeCommits.js";
 import { semanticSearchNodes, suggestLinksForNode } from "../services/embeddings.js";
 import { moduleRetrievalHits } from "../services/retrievalSources.js";
 import { ModuleNotImportedError, workspaceModules } from "../services/workspaceModules.js";
@@ -145,6 +145,24 @@ describe.skipIf(!isTestDb)("semantic search module (DB)", () => {
     expect((await callTool("semanticSearch", { query: "SEM-VECTOR" }, { actor, workspaceId: WS }) as { results: Array<{ id: string }> })
       .results.map((r) => r.id)).toContain(note);
     expect((await moduleRetrievalHits(WS, "SEM-VECTOR", { actor, limit: 6 })).map((h) => h.id)).toContain(note);
+  });
+
+  it("imported: a PDF's text (pdf_text, not the body) files the intent, and the note is found by a word only in it", async () => {
+    await setModules(["semantic"]);
+    await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1,$2,'pdf_text',$3,'text','ui')`,
+      [WS, note, JSON.stringify({ "r1:1": "PDF-ONLY-WORD" })]);
+    await withTransaction(() => nodeAttributeCommitted({ workspaceId: WS, nodeId: note, key: "pdf_text", value: "x", actor }));
+    expect(await embedRows()).toEqual(["pending"]);
+    await drainOutbox({ workspaceId: WS });
+    expect(await embedRows()).toEqual(["done"]);
+    expect((await callTool("semanticSearch", { query: "PDF-ONLY-WORD" }, { actor, workspaceId: WS }) as { results: Array<{ id: string }> })
+      .results.map((r) => r.id)).toContain(note);
+  });
+
+  it("imported: another attribute files no intent (negative control)", async () => {
+    await setModules(["semantic"]);
+    await withTransaction(() => nodeAttributeCommitted({ workspaceId: WS, nodeId: note, key: "mood", value: "calm", actor }));
+    expect(await embedRows()).toEqual([]);
   });
 
   it("removed again: the harness gets no semantic hits and a leftover intent settles without embedding", async () => {

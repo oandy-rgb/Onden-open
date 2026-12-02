@@ -18,7 +18,8 @@
 // Only the body goes back. A note the run created has no earlier body and is
 // skipped; a title the agent changed stays.
 
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db } from "../../dbKysely.js";
 import { loadSession, sessionIsOpen } from "../agentSessionStore.js";
 import { AuthorityError } from "../../spine/authority.js";
 import { ScopeError } from "../../spine/toolScope.js";
@@ -54,14 +55,12 @@ type Marker = { action: "undo" | "redo"; eventId: string };
 
 /** Per note, the latest undo/redo of this run. */
 export async function runMarkers(workspaceId: string, runId: string): Promise<Map<string, Marker>> {
-  const r = await q<{ target_id: string; action: "undo" | "redo"; event_id: string }>(
-    `SELECT DISTINCT ON (e.target_id) e.target_id, e.tx_meta->>'agent_run_action' AS action, e.id::text AS event_id
+  const r = await sql<{ target_id: string; action: "undo" | "redo"; event_id: string }>`
+    SELECT DISTINCT ON (e.target_id) e.target_id, e.tx_meta->>'agent_run_action' AS action, e.id::text AS event_id
        FROM domain_events e
-      WHERE e.workspace_id = $1 AND e.event_type = 'NODE_UPDATED'
-        AND e.tx_meta->>'undoes_agent_run' = $2
-      ORDER BY e.target_id, e.id DESC`,
-    [workspaceId, runId],
-  );
+      WHERE e.workspace_id = ${workspaceId} AND e.event_type = 'NODE_UPDATED'
+        AND e.tx_meta->>'undoes_agent_run' = ${runId}
+      ORDER BY e.target_id, e.id DESC`.execute(db);
   return new Map(r.rows.map((m) => [m.target_id, { action: m.action, eventId: m.event_id }]));
 }
 

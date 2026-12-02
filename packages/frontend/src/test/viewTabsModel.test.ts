@@ -219,4 +219,5 @@ describe("「內容」 that can be removed from the tabs (a record of layout con
     expect(contentTabIn([view("a", "table")])).toBeNull();
     expect(contentTabIn([view("a", "table"), content()])?.id).toBe("c");
   });
+
 });

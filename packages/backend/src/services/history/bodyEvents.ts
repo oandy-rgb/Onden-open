@@ -12,7 +12,6 @@
 
 import { INK_KIND_ATTR, INK_PAGE_ATTRS, type InkKind } from "@onden/markdown/ink";
 import { sql } from "kysely";
-import { q } from "../../db.js";
 import { db } from "../../dbKysely.js";
 import { sqlDayStart } from "../../localDay.js";
 
@@ -134,7 +133,7 @@ export const lastBodyHashBeforeSql = (workspace: string, node: string, cut: { ti
 /** Body text by hash; a hash whose blob is gone is missing from the map. */
 export async function bodiesByHash(hashes: string[]): Promise<Map<string, string>> {
   if (hashes.length === 0) return new Map();
-  const r = await q<{ hash: string; content: string }>(`SELECT hash, content FROM blobs WHERE hash = ANY($1::text[])`, [[...new Set(hashes)]]);
-  return new Map(r.rows.map((b) => [b.hash, b.content]));
+  const rows = await db.selectFrom("blobs").select(["hash", "content"]).where(sql<boolean>`hash = ANY(${[...new Set(hashes)]}::text[])`).execute();
+  return new Map(rows.map((b) => [b.hash, b.content]));
 }
 

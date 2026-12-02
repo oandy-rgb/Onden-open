@@ -22,6 +22,8 @@ type NoteWriteOptions = { cursorState?: CursorState; baseMarkdown?: string; keep
   bodyChange?: { changes: unknown; device: string } };
 /** A note's first value for one attribute, written with the note itself. */
 export type InitialAttribute = { key: string; value: string; value_type?: "text" | "number" | "date" | "bool" | "node_ref"; is_inheritable?: boolean };
+/** A tab a note is made with (POST /api/nodes `views`; backend noteViews.ts newNoteViewsSchema): a saved view of the note. */
+type InitialView = { layout: string; name: string; pin_order?: number; layout_config?: Record<string, unknown> };
 /** `id` lets a caller retry the same creation: it doubles as the Idempotency-Key
  *  so the server never creates a second note (quick capture keeps its ids
  *  across a refused or lost attempt). `tagIds` and `attributes` are applied in
@@ -33,6 +35,8 @@ export type CreateNote = {
   /** Provenance: "ai" for a saved answer. Defaults to "manual". */
   source_type?: "manual" | "ai";
   tagIds?: string[]; attributes?: InitialAttribute[];
+  /** The tabs the note is made with, in the same request (a note made from a PDF: its pages first, 「內容」 hidden). */
+  views?: InitialView[];
   /** A top-level note's space (default: the creator's personal space). */
   space_id?: string | null;
   /** The caller opens the existing note when its id is already taken (409
@@ -171,6 +175,8 @@ export function makeNoteWriter(ctx: DataCtx) {
       created_at: new Date().toISOString(),
       ...(input.parent_id !== undefined ? { parent_id: input.parent_id } : {}),
       ...(input.space_id ? { space_id: input.space_id } : {}),
+      // Drawn at once, as the server will list them (its own ids replace these when the note is read again).
+      ...(input.views?.length ? { collection_views: input.views.map((view) => ({ id: randomUUID(), ...view })) } : {}),
     };
     const tagIds = input.tagIds ?? [];
     const attributes = input.attributes ?? [];
@@ -195,6 +201,7 @@ export function makeNoteWriter(ctx: DataCtx) {
         ...(input.space_id ? { space_id: input.space_id } : {}),
         ...(tagIds.length ? { tag_ids: tagIds } : {}),
         ...(attributes.length ? { attributes } : {}),
+        ...(input.views?.length ? { views: input.views } : {}),
       }),
       idemKey: input.id ?? null,
       ...(input.existingNoteIsFine ? { existingNoteIsFine: true as const } : {}),

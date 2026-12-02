@@ -25,9 +25,10 @@ export interface LoadedPdf {
   draws: DrawQueue;
 }
 
-/** Opens `url`; null until it is open. The document is destroyed when the url changes or the view goes. */
-export function usePdfDocument(url: string): { pdf: LoadedPdf | null; error: Error | null } {
-  const [state, setState] = useState<{ url: string; pdf: LoadedPdf | null; error: Error | null }>({ url, pdf: null, error: null });
+/** Opens `url` — a file's address, or a file on this device (one the person just picked, not uploaded yet); null until it is open.
+ *  The document is destroyed when the url changes or the view goes. */
+export function usePdfDocument(url: string | Blob): { pdf: LoadedPdf | null; error: Error | null } {
+  const [state, setState] = useState<{ url: string | Blob; pdf: LoadedPdf | null; error: Error | null }>({ url, pdf: null, error: null });
   useEffect(() => {
     let disposed = false;
     let task: { destroy(): Promise<void> } | null = null;
@@ -36,7 +37,8 @@ export function usePdfDocument(url: string): { pdf: LoadedPdf | null; error: Err
         const core = await loadPdfCore();
         if (disposed) return;
         // pdfjs 5+ dropped the bare-string overload — params object only.
-        const opened = core.getDocument({ url });
+        const opened = core.getDocument(typeof url === "string" ? { url } : { data: await url.arrayBuffer() });
+        if (disposed) { void opened.destroy().catch(() => null); return; }
         task = opened;
         const doc = await opened.promise;
         if (!disposed) setState({ url, pdf: { core, doc, draws: createDrawQueue(() => console.warn("[pdf] a page took too long to draw and was cancelled"), isPageHidden) }, error: null });

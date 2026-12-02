@@ -10,7 +10,8 @@
 
 import { replaceWikilinks, splitWikilink } from "@onden/markdown";
 import { shownAuthorKind, shownAuthorName, versionAuthor } from "../authorName.js";
-import { q } from "../../db.js";
+import { sql } from "kysely";
+import { db } from "../../dbKysely.js";
 import { sqlInt } from "../../sqlText.js";
 import type { ActorCtx } from "../../types.js";
 import { canReadNode } from "../readPolicy.js";
@@ -215,14 +216,12 @@ export async function listNoteVersions(
   const rows = hasOlder ? merged.slice(0, -1) : merged;
 
   // 發布快照序號 = 這個工作區的快照依建立時間排的第幾個（最舊 = #1）
-  const snaps = await q<{ n: number; at: Date }>(
-    `SELECT n::int AS n, at FROM (
+  const snaps = await sql<{ n: number; at: Date }>`
+    SELECT n::int AS n, at FROM (
        SELECT row_number() OVER (ORDER BY created_at, id) AS n, created_at AS at,
-              payload->'nodes' @> jsonb_build_array(jsonb_build_object('id', $2::text)) AS has_note
-         FROM publish_snapshots WHERE workspace_id = $1
-     ) s WHERE has_note ORDER BY n DESC LIMIT 50`,
-    [workspaceId, nodeId],
-  );
+              payload->'nodes' @> jsonb_build_array(jsonb_build_object('id', ${nodeId}::text)) AS has_note
+         FROM publish_snapshots WHERE workspace_id = ${workspaceId}
+     ) s WHERE has_note ORDER BY n DESC LIMIT 50`.execute(db);
   return describeVersions(rows, hasOlder ? merged[merged.length - 1]!.markdown : null, snaps.rows);
 }
 
@@ -241,17 +240,15 @@ type RawEventSave = {
 
 /** The note's newest `limit` saves as events, unmerged (`?raw=1`). */
 async function listEventSaves(workspaceId: string, nodeId: string, limit: number) {
-  const raw = await q<RawEventSave & { imported: boolean; import_name: string | null; row_name: string | null; row_type: string | null }>(
-    `SELECT e.id, (e.payload->>'title') AS title, b.content AS markdown,
-            ${EVENT_WRITTEN_AT_SQL} AS changed_at, (e.tx_meta ? 'history_import') AS imported, e.tx_meta->'history_import'->>'actor_name' AS import_name, a.name AS row_name, a.type AS row_type, ${versionActorTypeSql("e")} AS actor_type
+  const raw = await sql<RawEventSave & { imported: boolean; import_name: string | null; row_name: string | null; row_type: string | null }>`
+    SELECT e.id, (e.payload->>'title') AS title, b.content AS markdown,
+            ${sql.raw(EVENT_WRITTEN_AT_SQL)} AS changed_at, (e.tx_meta ? 'history_import') AS imported, e.tx_meta->'history_import'->>'actor_name' AS import_name, a.name AS row_name, a.type AS row_type, ${sql.raw(versionActorTypeSql("e"))} AS actor_type
        FROM domain_events e
        JOIN blobs b ON b.hash = e.payload->>'body_hash'
   LEFT JOIN actors a ON a.id::text = e.actor_id
-      WHERE e.target_id = $1 AND e.workspace_id = $2
-        AND ${bodyEventSql("e")}
-        ORDER BY changed_at DESC, e.id DESC LIMIT ${sqlInt(limit)}`,
-    [nodeId, workspaceId],
-  );
+      WHERE e.target_id = ${nodeId} AND e.workspace_id = ${workspaceId}
+        AND ${sql.raw(bodyEventSql("e"))}
+        ORDER BY changed_at DESC, e.id DESC LIMIT ${sql.raw(sqlInt(limit))}`.execute(db);
   return raw.rows.map(({ imported, import_name, row_name, row_type, ...r }) => {
     const author = versionAuthor({ imported, import_name, row_name, row_type });
     return { ...r, actor_name: shownAuthorName(author.rowType, author.name), author_row_type: author.rowType };
@@ -260,9 +257,9 @@ async function listEventSaves(workspaceId: string, nodeId: string, limit: number
 
 /** The note's saves merged into sessions, newest first, `limit` rows (see noteVersions.ts). `restored_from` is the time of the row holding the version put back. */
 async function listEventSessions(workspaceId: string, nodeId: string, limit: number): Promise<VersionRow[]> {
-  const result = await q<Omit<VersionRow, "restored_at" | "actor_name" | "author_row_type"> & { restored_at: Date | null; imported: boolean; import_name: string | null; row_name: string | null; row_type: string | null }>(
-    `WITH saves AS (
-       SELECT e.id, e.actor_id, ${versionActorTypeSql("e")} AS actor_type, ${EVENT_WRITTEN_AT_SQL} AS created_at,
+  const result = await sql<Omit<VersionRow, "restored_at" | "actor_name" | "author_row_type"> & { restored_at: Date | null; imported: boolean; import_name: string | null; row_name: string | null; row_type: string | null }>`
+    WITH saves AS (
+       SELECT e.id, e.actor_id, ${sql.raw(versionActorTypeSql("e"))} AS actor_type, ${sql.raw(EVENT_WRITTEN_AT_SQL)} AS created_at,
               (e.payload->>'title') AS title, e.payload->>'body_hash' AS body_hash,
               e.event_type, e.tx_meta->'history_import'->>'actor_name' AS import_actor, (e.tx_meta ? 'history_import') AS imported,
               -- 還原：NODE_RESTORED（版本還原）或 eventRestore 寫的 NODE_UPDATED（tx_meta.restored_from）
@@ -273,9 +270,9 @@ async function listEventSessions(workspaceId: string, nodeId: string, limit: num
               (e.payload->>'body_hash' IS DISTINCT FROM lag(e.payload->>'body_hash') OVER w
                OR e.payload->>'title' IS DISTINCT FROM lag(e.payload->>'title') OVER w) AS keep
          FROM domain_events e
-        WHERE e.target_id = $1 AND e.workspace_id = $2
-          AND ${bodyEventSql("e")}
-       WINDOW w AS (ORDER BY ${EVENT_WRITTEN_AT_SQL} ASC, e.id ASC)
+        WHERE e.target_id = ${nodeId} AND e.workspace_id = ${workspaceId}
+          AND ${sql.raw(bodyEventSql("e"))}
+       WINDOW w AS (ORDER BY ${sql.raw(EVENT_WRITTEN_AT_SQL)} ASC, e.id ASC)
      ),
      -- 被併掉的事件算在它前面留下的那一筆（還原指向它時，仍找得到那一列）
      anchored AS (
@@ -302,7 +299,7 @@ async function listEventSessions(workspaceId: string, nodeId: string, limit: num
                      -- body it overrode (the previous row, even by the same
                      -- actor in another tab) stays its own restore point
                      OR id IN (SELECT triggered_by_event_id FROM domain_events
-                                WHERE target_id = $1 AND workspace_id = $2
+                                WHERE target_id = ${nodeId} AND workspace_id = ${workspaceId}
                                   AND event_type = 'BODY_CONFLICT'
                                   AND triggered_by_event_id IS NOT NULL)
                    THEN 1 ELSE 0 END AS boundary
@@ -333,9 +330,7 @@ async function listEventSessions(workspaceId: string, nodeId: string, limit: num
        JOIN blobs b ON b.hash = c.body_hash
   LEFT JOIN actors a ON a.id::text = c.actor_id
       ORDER BY c.created_at DESC, c.id DESC
-      LIMIT ${sqlInt(limit)}`,
-    [nodeId, workspaceId],
-  );
+      LIMIT ${sql.raw(sqlInt(limit))}`.execute(db);
   // A session's write is sent as the kind 'session' with no name (services/authorName.ts; describeVersions sets the kind).
   return result.rows.map(({ imported, import_name, row_name, row_type, restored_at, ...row }) => {
     const author = versionAuthor({ imported, import_name, row_name, row_type });

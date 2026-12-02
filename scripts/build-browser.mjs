@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // npm run build:browser — the browser app as a static folder (packages/frontend/dist-browser).
 // Design: docs/architecture/browser-app.md. Three parts, none of which touch the normal build (npm run build):
-//   1. the packaged database  — migrations applied on Node once, saved as snapshot.tar.gz
+//   1. the packaged database  — migrations applied on Node once, saved as snapshot.bin (a gzip tar)
 //   2. the worker bundle      — the backend (packages/backend/src/browser/worker.ts) with Node's modules replaced
 //   3. the page               — the frontend through vite.browser.config.ts, plus the files above
 import { build } from "esbuild";
@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { browserAliases, checkBrowserAliases, findPackageDir } from "./browserAliases.mjs";
+import { findFetchedGzFiles } from "./browserNoGzFetch.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const backend = join(root, "packages/backend");
@@ -120,23 +121,27 @@ async function bundleWorker() {
     conditions: ["import", "module", "browser"],
     mainFields: ["browser", "module", "main"],
   });
-  // PGlite's contrib extensions name their files "../pgcrypto.tar.gz" (they sit one folder up from its dist/contrib/).
-  // Bundled into worker.js the "../" climbs out of a sub-path (GitHub Pages /onden/…) and misses; the files are copied
-  // next to worker.js below, so the address is "./…". Exactly two are expected: a changed count fails the build, not the page.
+  // PGlite names its extension files "<name>.tar.gz": "../pgcrypto.tar.gz" (one folder up from its dist/contrib/) and
+  // "./vector.tar.gz". Both are gzip tars that PGlite fetches and gunzips itself whatever the file is called, so the build
+  // gives them a name that does not end in ".gz": Android's asset packager unpacks every ".gz" asset and
+  // drops the suffix, which made the shell answer 404 for them. The "./" also keeps the address inside a sub-path
+  // (GitHub Pages /onden/…), where "../" climbs out. Exactly three are expected: a changed count fails the build, not the page.
   const workerPath = join(outDir, "worker.js");
   const bundled = readFileSync(workerPath, "utf8");
-  const fixed = bundled.replace(/new URL\("\.\.\/(pgcrypto|pg_trgm)\.tar\.gz",import\.meta\.url\)/g, 'new URL("./$1.tar.gz",import.meta.url)');
+  const extensionAddress = /new URL\("(?:\.\.\/|\.\/)(pgcrypto|pg_trgm|vector)\.tar\.gz",import\.meta\.url\)/g;
+  const found = [...bundled.matchAll(extensionAddress)].map((m) => m[1]).sort();
+  const fixed = bundled.replace(extensionAddress, 'new URL("./$1.bin",import.meta.url)');
   const climbing = (fixed.match(/new URL\("\.\.\//g) ?? []).length;
-  const changed = bundled.length - fixed.length;
-  if (changed !== 2 * "../".length - 2 * "./".length || climbing !== 2) {
-    throw new Error(`worker.js: expected to repoint 2 PGlite extension files and keep two others ("../db/migrations/" and one more), found ${changed} characters changed and ${climbing} remaining "../" addresses`);
+  if (found.join() !== "pg_trgm,pgcrypto,vector" || climbing !== 2) {
+    throw new Error(`worker.js: expected to repoint the 3 PGlite extension files (pg_trgm, pgcrypto, vector) and keep two others ("../db/migrations/" and one more), found [${found.join(", ")}] and ${climbing} remaining "../" addresses`);
   }
   writeFileSync(workerPath, fixed);
   writeFileSync(join(outDir, "worker.meta.json"), JSON.stringify(result.metafile));
   // PGlite's engine, filesystem image and extensions are fetched by URL next to the worker.
   const pg = join(findPackageDir("@electric-sql/pglite", backend), "dist");
-  for (const f of ["pglite.wasm", "pglite.data", "pg_trgm.tar.gz", "pgcrypto.tar.gz"]) copyFileSync(join(pg, f), join(outDir, f));
-  copyFileSync(join(findPackageDir("@electric-sql/pglite-pgvector", backend), "dist/vector.tar.gz"), join(outDir, "vector.tar.gz"));
+  for (const f of ["pglite.wasm", "pglite.data"]) copyFileSync(join(pg, f), join(outDir, f));
+  for (const name of ["pg_trgm", "pgcrypto"]) copyFileSync(join(pg, `${name}.tar.gz`), join(outDir, `${name}.bin`));
+  copyFileSync(join(findPackageDir("@electric-sql/pglite-pgvector", backend), "dist/vector.tar.gz"), join(outDir, "vector.bin"));
   // initdb only runs for an empty data directory; the packaged snapshot means it never does.
   if (process.argv.includes("--with-initdb")) copyFileSync(join(pg, "initdb.wasm"), join(outDir, "initdb.wasm"));
 }
@@ -148,7 +153,7 @@ function packageSnapshot() {
   for (const pkg of JSON.parse(readFileSync(join(backend, "docker/runtime-packages.json"), "utf8")).packages) {
     execFileSync("npm", ["run", "build", "-w", `packages/${pkg}`], { cwd: root, stdio: "inherit" });
   }
-  execFileSync("npx", ["tsx", "src/browser/prepareSnapshot.ts", join(outDir, "snapshot.tar.gz")], { cwd: backend, stdio: "inherit" });
+  execFileSync("npx", ["tsx", "src/browser/prepareSnapshot.ts", join(outDir, "snapshot.bin")], { cwd: backend, stdio: "inherit" });
 }
 
 function buildPage() {
@@ -174,7 +179,7 @@ function sizes() {
       if (statSync(p).isDirectory()) walk(p);
       else if (!name.endsWith(".meta.json")) {
         const raw = readFileSync(p);
-        rows.push({ file: p.slice(outDir.length + 1), raw: raw.length, gzip: /\.(gz|png|woff2?)$/.test(name) ? raw.length : gzipSync(raw, { level: 9 }).length });
+        rows.push({ file: p.slice(outDir.length + 1), raw: raw.length, gzip: /(\.(gz|png|woff2?)|^(snapshot|pgcrypto|pg_trgm|vector)\.bin)$/.test(name) ? raw.length : gzipSync(raw, { level: 9 }).length });
       }
     }
   };
@@ -195,3 +200,8 @@ step("page", buildPage);
 step("snapshot", packageSnapshot);
 await step("worker", bundleWorker);
 if (!only || only === "sizes") sizes();
+// Last: nothing the page or worker fetches may be named "*.gz" (see browserNoGzFetch.mjs). Skipped for a partial --only= run.
+if (!only) {
+  const gz = findFetchedGzFiles(outDir);
+  if (gz.length) throw new Error(`瀏覽器版建置不得帶著會被 fetch 的 .gz 檔（Android 殼會把 .gz 資產解壓並拿掉副檔名，讀不到）：\n- ${gz.join("\n- ")}`);
+}

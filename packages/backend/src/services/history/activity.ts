@@ -8,13 +8,12 @@
 // creating and restoring are edits of their own. An
 // edit belongs to the day (workspace time zone and day start) of its last save.
 
-import { q } from "../../db.js";
 import { shownAuthorKind, shownAuthorName } from "../authorName.js";
 import { addDays, localDayId, sqlDayStart, sqlLocalDate, sqlLocalDay } from "../../localDay.js";
 import type { ActorCtx } from "../../types.js";
 import { summarizeChange, ellipsize, UUID_SOURCE } from "@onden/markdown";
-import { sql } from "kysely";
-import { db } from "../../dbKysely.js";
+import { sql, type RawBuilder } from "kysely";
+import { db, numberedSql } from "../../dbKysely.js";
 import { sqlInt } from "../../sqlText.js";
 import { canReadRetainedNode, readableTrashedNodeIds } from "../readPolicy.js";
 import { agentRunsStartedBetween } from "./agentRuns.js";
@@ -40,18 +39,18 @@ export type SpaceFilter = { spaceId?: string };
 
 /** The saves of readable notes from `since` (a local date) on, collapsed into
  *  edits. The window starts a day early so the first edit's boundary is right. */
-function editsSql(readable: string, sinceParam: string): string {
-  return `WITH saves AS (
+function editsSql(workspaceId: string, readable: RawBuilder<boolean>, since: string): RawBuilder<unknown> {
+  return sql`WITH saves AS (
        SELECT e.id, e.target_id, e.actor_id, e.actor_type, e.event_type, e.created_at
          FROM domain_events e
          JOIN content_nodes n ON n.id::text = e.target_id AND n.workspace_id = e.workspace_id
-        WHERE e.workspace_id = $1
-          AND ${editEventSql("e")}
-          AND e.created_at >= ${sqlDayStart(`${sinceParam}::date - 1`)}
+        WHERE e.workspace_id = ${workspaceId}
+          AND ${sql.raw(editEventSql("e"))}
+          AND e.created_at >= ${numberedSql(sqlDayStart("$1::date - 1"), [since])}
           AND ${readable}
      ),
      marked AS (
-       SELECT *, CASE WHEN ${startsNewEditSql("w")} THEN 1 ELSE 0 END AS boundary
+       SELECT *, CASE WHEN ${sql.raw(startsNewEditSql("w"))} THEN 1 ELSE 0 END AS boundary
          FROM saves WINDOW w AS (PARTITION BY target_id ORDER BY created_at, id)
      ),
      edits AS (
@@ -80,17 +79,12 @@ export async function activityByDay(actor: ActorCtx, workspaceId: string, days: 
   const first = addDays(until, -(days - 1));
   const params: unknown[] = [workspaceId];
   const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
-  const since = `$${params.push(first)}`;
-  const last = `$${params.push(until)}`;
-  const rows = await q<{ day: string; actor_type: string; edits: number }>(
-    `${editsSql(readable, since)}
-     SELECT ${sqlLocalDay("last_at")} AS day, actor_type, count(*)::int AS edits
+  const rows = await sql<{ day: string; actor_type: string; edits: number }>`${editsSql(workspaceId, numberedSql<boolean>(readable, params), first)}
+     SELECT ${sql.raw(sqlLocalDay("last_at"))} AS day, actor_type, count(*)::int AS edits
        FROM edits
-      WHERE ${sqlLocalDate("last_at")} >= ${since}::date
-        AND ${sqlLocalDate("last_at")} <= ${last}::date
-      GROUP BY 1, 2`,
-    params,
-  );
+      WHERE ${sql.raw(sqlLocalDate("last_at"))} >= ${first}::date
+        AND ${sql.raw(sqlLocalDate("last_at"))} <= ${until}::date
+      GROUP BY 1, 2`.execute(db);
   const out = new Map<string, ActivityDay>();
   for (let i = 0; i < days; i++) {
     const date = addDays(first, i);
@@ -125,20 +119,17 @@ export async function notesEditedPage(actor: ActorCtx, workspaceId: string, date
 async function notesEditedBetween(actor: ActorCtx, workspaceId: string, from: string, to: string, { spaceId }: SpaceFilter = {}, page?: { offset: number; limit: number }): Promise<Map<string, DayNotes>> {
   const params: unknown[] = [workspaceId];
   const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
-  const first = `$${params.push(from)}`;
-  const last = `$${params.push(to)}`;
-  const slice = page ? `WHERE r.rn > ${`$${params.push(page.offset)}`}::int AND r.rn <= ${`$${params.push(page.offset + page.limit)}`}::int` : "";
+  const slice = page ? sql`WHERE r.rn > ${page.offset}::int AND r.rn <= ${page.offset + page.limit}::int` : sql``;
   // by_note: one row per (day, note), ranked newest first; the actors of a
   // (day, note) are aggregated once in by_actor and joined to the rows kept,
   // not looked up per row.
-  const rows = await q<{
+  const rows = await sql<{
     day: string; id: string; title: string; space_id: string | null; edits: number; first_at: Date; last_at: Date; created: boolean;
     actors: Array<{ name: string; type: string }>; notes_total: number; edits_total: number;
-  }>(
-    `${editsSql(readable, first)},
+  }>`${editsSql(workspaceId, numberedSql<boolean>(readable, params), from)},
      in_range AS (
-       SELECT ed.*, ${sqlLocalDay("ed.last_at")} AS day FROM edits ed
-        WHERE ${sqlLocalDate("ed.last_at")} BETWEEN ${first}::date AND ${last}::date
+       SELECT ed.*, ${sql.raw(sqlLocalDay("ed.last_at"))} AS day FROM edits ed
+        WHERE ${sql.raw(sqlLocalDate("ed.last_at"))} BETWEEN ${from}::date AND ${to}::date
      ),
      by_note AS (
        SELECT day, n.id, n.title, n.space_id, count(*)::int AS edits,
@@ -163,9 +154,7 @@ async function notesEditedBetween(actor: ActorCtx, workspaceId: string, from: st
        FROM ranked r
        LEFT JOIN by_actor ba ON ba.day = r.day AND ba.target_id = r.id::text
        ${slice}
-      ORDER BY r.day DESC, r.rn`,
-    params,
-  );
+      ORDER BY r.day DESC, r.rn`.execute(db);
   const pairs = rows.rows.map((r) => ({ nodeId: r.id, day: r.day }));
   const [changes, inks, boards] = await Promise.all([dayChanges(workspaceId, pairs), dayInkChanges(workspaceId, pairs, "handwriting"), dayInkChanges(workspaceId, pairs, "board")]);
   const out = new Map<string, DayNotes>();
@@ -186,13 +175,11 @@ async function notesEditedBetween(actor: ActorCtx, workspaceId: string, from: st
  *  lookups per pair run as LATERAL joins on the pairs kept, not per candidate row. */
 async function dayChanges(workspaceId: string, pairs: Array<{ nodeId: string; day: string }>): Promise<Map<string, DayNoteChange>> {
   if (pairs.length === 0) return new Map();
-  const hashes = await q<{ node_id: string; day: string; pre: string | null; post: string | null }>(
-    `SELECT x.node_id, x.day, pre.hash AS pre, post.hash AS post
-       FROM unnest($2::text[], $3::text[]) AS x(node_id, day)
-       LEFT JOIN LATERAL (SELECT ${lastBodyHashBeforeSql("$1", "x.node_id", { time: sqlDayStart("x.day::date") })} AS hash) pre ON true
-       LEFT JOIN LATERAL (SELECT ${lastBodyHashBeforeSql("$1", "x.node_id", { time: sqlDayStart("x.day::date + 1") })} AS hash) post ON true`,
-    [workspaceId, pairs.map((p) => p.nodeId), pairs.map((p) => p.day)],
-  );
+  const hashes = await sql<{ node_id: string; day: string; pre: string | null; post: string | null }>`
+    SELECT x.node_id, x.day, pre.hash AS pre, post.hash AS post
+       FROM unnest(${pairs.map((p) => p.nodeId)}::text[], ${pairs.map((p) => p.day)}::text[]) AS x(node_id, day)
+       LEFT JOIN LATERAL (SELECT ${numberedSql(lastBodyHashBeforeSql("$1", "x.node_id", { time: sqlDayStart("x.day::date") }), [workspaceId])} AS hash) pre ON true
+       LEFT JOIN LATERAL (SELECT ${numberedSql(lastBodyHashBeforeSql("$1", "x.node_id", { time: sqlDayStart("x.day::date + 1") }), [workspaceId])} AS hash) post ON true`.execute(db);
   const bodies = await bodiesByHash(hashes.rows.flatMap((r) => [...(r.pre ? [r.pre] : []), ...(r.post ? [r.post] : [])]));
   const out = new Map<string, DayNoteChange>();
   for (const r of hashes.rows) {
@@ -209,23 +196,23 @@ export async function agentRunsOn(actor: ActorCtx, workspaceId: string, date: st
   return (await agentRunsBetween(actor, workspaceId, date, date, space)).get(date) ?? [];
 }
 
+/** The instants local day `from` starts and the day after `to` starts (workspace clock): [from, to] as a half-open range. */
+async function dayBounds(from: string, to: string): Promise<{ from: Date; to: Date }> {
+  return (await sql<{ from: Date; to: Date }>`SELECT ${numberedSql(sqlDayStart("$1::date"), [from])} AS "from", ${numberedSql(sqlDayStart("$1::date + 1"), [to])} AS "to"`.execute(db)).rows[0]!;
+}
+
 /** Agent runs that started on each local day of [from, to], by day, newest first. */
 async function agentRunsBetween(actor: ActorCtx, workspaceId: string, from: string, to: string, space: SpaceFilter = {}): Promise<Map<string, DayAgentRun[]>> {
-  const bounds = await q<{ from: Date; to: Date }>(
-    `SELECT ${sqlDayStart("$1::date")} AS "from", ${sqlDayStart("$2::date + 1")} AS "to"`,
-    [from, to],
-  );
-  const runs = await agentRunsStartedBetween(actor, workspaceId, bounds.rows[0]!.from, bounds.rows[0]!.to, space.spaceId);
+  const bounds = await dayBounds(from, to);
+  const runs = await agentRunsStartedBetween(actor, workspaceId, bounds.from, bounds.to, space.spaceId);
   const out = new Map<string, DayAgentRun[]>();
   if (runs.length === 0) return out;
 
   const bodies = await bodiesByHash(runs.flatMap((r) => r.notes.flatMap((n) => [n.endHash, ...(n.preHash ? [n.preHash] : [])])));
   const sessionIds = runs.flatMap((r) => (r.sessionId ? [r.sessionId] : []));
   const reader = await promptReaderOf(actor);
-  const prompts = sessionIds.length === 0 ? [] : (await q<{ id: string; initiator_id: string; prompt: string }>(
-    `SELECT id::text, initiator_id::text, prompt FROM agent_sessions WHERE workspace_id = $1 AND id::text = ANY($2::text[])`,
-    [workspaceId, sessionIds],
-  )).rows;
+  const prompts = sessionIds.length === 0 ? [] : await db.selectFrom("agent_sessions").select([sql<string>`id::text`.as("id"), sql<string>`initiator_id::text`.as("initiator_id"), "prompt"])
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id::text = ANY(${sessionIds}::text[])`).execute();
   const promptOf = new Map(prompts.map((p) => [p.id, promptFor(reader, p.initiator_id, p.prompt)]));
 
   for (const run of runs) {
@@ -251,12 +238,9 @@ async function agentRunsBetween(actor: ActorCtx, workspaceId: string, from: stri
 
 /** Rewinds ("還原到這時") done on each local day of [from, to], by day, newest first. */
 async function rewindsByDay(actor: ActorCtx, workspaceId: string, from: string, to: string, space: SpaceFilter = {}): Promise<Map<string, DayRewind[]>> {
-  const bounds = await q<{ from: Date; to: Date }>(
-    `SELECT ${sqlDayStart("$1::date")} AS "from", ${sqlDayStart("$2::date + 1")} AS "to"`,
-    [from, to],
-  );
+  const bounds = await dayBounds(from, to);
   const out = new Map<string, DayRewind[]>();
-  for (const card of await rewindsBetween(actor, workspaceId, bounds.rows[0]!.from, bounds.rows[0]!.to, space)) {
+  for (const card of await rewindsBetween(actor, workspaceId, bounds.from, bounds.to, space)) {
     const day = localDayId(new Date(card.at));
     (out.get(day) ?? out.set(day, []).get(day)!).push(card);
   }
@@ -290,29 +274,24 @@ export async function feedByDay(actor: ActorCtx, workspaceId: string, until: str
 /** The last instant (1 ms before the next day starts, on the workspace clock) of each local day. */
 async function dayEnds(dates: string[]): Promise<Map<string, string>> {
   if (dates.length === 0) return new Map();
-  const r = await q<{ day: string; end_at: Date }>(
-    `SELECT d::text AS day, (${sqlDayStart("d + 1")}) - interval '1 millisecond' AS end_at
-       FROM unnest($1::date[]) AS d`,
-    [dates],
-  );
+  const r = await sql<{ day: string; end_at: Date }>`
+    SELECT d::text AS day, (${sql.raw(sqlDayStart("d + 1"))}) - interval '1 millisecond' AS end_at
+       FROM unnest(${dates}::date[]) AS d`.execute(db);
   return new Map(r.rows.map((row) => [row.day, row.end_at.toISOString()]));
 }
 
 async function latestSaveDayBefore(actor: ActorCtx, workspaceId: string, day: string, { spaceId }: SpaceFilter = {}): Promise<string | null> {
   const params: unknown[] = [workspaceId];
   const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
-  const before = `$${params.push(day)}`;
-  const r = await q<{ day: string | null }>(
-    `SELECT ${sqlLocalDay("e.created_at")} AS day
+  const r = await sql<{ day: string | null }>`
+    SELECT ${sql.raw(sqlLocalDay("e.created_at"))} AS day
        FROM domain_events e
        JOIN content_nodes n ON n.id::text = e.target_id AND n.workspace_id = e.workspace_id
-      WHERE e.workspace_id = $1
-        AND ${editEventSql("e")}
-        AND e.created_at < ${sqlDayStart(`${before}::date`)}
-        AND ${readable}
-      ORDER BY e.created_at DESC LIMIT 1`,
-    params,
-  );
+      WHERE e.workspace_id = ${workspaceId}
+        AND ${sql.raw(editEventSql("e"))}
+        AND e.created_at < ${numberedSql(sqlDayStart("$1::date"), [day])}
+        AND ${numberedSql(readable, params)}
+      ORDER BY e.created_at DESC LIMIT 1`.execute(db);
   return r.rows[0]?.day ?? null;
 }
 
@@ -343,38 +322,34 @@ export type DeletedWindow = { days: number } | { before: DeletedCursor; limit?: 
 export async function recentlyDeleted(actor: ActorCtx, workspaceId: string, window: DeletedWindow, { spaceId }: SpaceFilter = {}): Promise<DeletedPage> {
   const readable = [...await readableTrashedNodeIds(actor, workspaceId)];
   if (readable.length === 0) return { notes: [], older_cursor: null };
-  const params: unknown[] = [workspaceId, readable, PLACEHOLDER_TITLES];
-  const inSpace = spaceId ? `AND n.space_id = $${params.push(spaceId)}` : "";
-  const at = "date_trunc('milliseconds', n.deleted_at)";
-  let range: string;
-  let limit = "";
+  const inSpace = spaceId ? sql`AND n.space_id = ${spaceId}` : sql``;
+  const at = sql.raw("date_trunc('milliseconds', n.deleted_at)");
+  let range: RawBuilder<unknown>;
+  let limit = sql``;
   if ("before" in window) {
     const [, time, id] = CURSOR.exec(window.before)!;
-    const t = `$${params.push(time)}::timestamptz`;
-    range = `AND (${at} < ${t} OR (${at} = ${t} AND n.id > $${params.push(id)}::uuid))`;
-    limit = `LIMIT ${sqlInt((window.limit ?? DELETED_PAGE_DEFAULT) + 1)}`;
+    range = sql`AND (${at} < ${time}::timestamptz OR (${at} = ${time}::timestamptz AND n.id > ${id}::uuid))`;
+    limit = sql.raw(`LIMIT ${sqlInt((window.limit ?? DELETED_PAGE_DEFAULT) + 1)}`);
   } else {
-    range = `AND n.deleted_at >= now() - ($${params.push(window.days)}::int * interval '1 day')`;
+    range = sql`AND n.deleted_at >= now() - (${window.days}::int * interval '1 day')`;
   }
   // blank: a plain note with no text, no note under it (deleted or not, so a
   // purge takes exactly its own id), nothing kept beside the text (ink_data,
   // sketch_data; `_`-keys are import/publish bookkeeping) and only a
   // placeholder title — none, a default name, or a bare date (an empty daily
   // note). Notes get a default name on create, never an empty title.
-  const rows = await q<{ id: string; title: string; deleted_at: Date; space_id: string | null; blank: boolean }>(
-    `SELECT n.id::text AS id, n.title, ${at} AS deleted_at, n.space_id::text AS space_id,
+  const rows = await sql<{ id: string; title: string; deleted_at: Date; space_id: string | null; blank: boolean }>`
+    SELECT n.id::text AS id, n.title, ${at} AS deleted_at, n.space_id::text AS space_id,
             (n.node_type = 'content' AND n.markdown !~ '\\S'
-             AND (n.title !~ '\\S' OR btrim(n.title) = ANY($3::text[]) OR btrim(n.title) ~ '^\\d{4}-\\d{2}-\\d{2}$')
+             AND (n.title !~ '\\S' OR btrim(n.title) = ANY(${PLACEHOLDER_TITLES}::text[]) OR btrim(n.title) ~ '^\\d{4}-\\d{2}-\\d{2}$')
              AND NOT EXISTS (SELECT 1 FROM content_nodes c WHERE c.parent_id = n.id)
              AND NOT EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND a.key NOT LIKE '\\_%')) AS blank
        FROM content_nodes n
        LEFT JOIN content_nodes p ON p.id = n.parent_id AND p.deleted_at = n.deleted_at
-      WHERE n.workspace_id = $1 AND n.id::text = ANY($2::text[]) AND n.deleted_at IS NOT NULL
+      WHERE n.workspace_id = ${workspaceId} AND n.id::text = ANY(${readable}::text[]) AND n.deleted_at IS NOT NULL
         ${range}
         AND n.hidden = false AND p.id IS NULL ${inSpace}
-      ORDER BY ${at} DESC, n.id ${limit}`,
-    params,
-  );
+      ORDER BY ${at} DESC, n.id ${limit}`.execute(db);
   const toNote = (r: (typeof rows.rows)[number]): DeletedNote => ({ id: r.id, title: r.title, deleted_at: r.deleted_at.toISOString(), space_id: r.space_id, blank: r.blank });
   const cursorOf = (r: { deleted_at: Date; id: string }): DeletedCursor => `${r.deleted_at.toISOString()}|${r.id}`;
   if ("before" in window) {
@@ -395,13 +370,8 @@ export async function recentlyDeleted(actor: ActorCtx, workspaceId: string, wind
  *  (the same rule as the list: a note that is not in the list has no body here either). */
 export async function deletedNoteBody(actor: ActorCtx, workspaceId: string, nodeId: string, { spaceId }: SpaceFilter = {}): Promise<DeletedNoteBody | null> {
   if (!await canReadRetainedNode(actor, nodeId)) return null;
-  const params: unknown[] = [workspaceId, nodeId];
-  const inSpace = spaceId ? `AND space_id = $${params.push(spaceId)}` : "";
-  const rows = await q<{ id: string; title: string; markdown: string; deleted_at: Date }>(
-    `SELECT id::text AS id, title, markdown, deleted_at FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NOT NULL AND hidden = false ${inSpace}`,
-    params,
-  );
-  const row = rows.rows[0];
+  const row = await db.selectFrom("content_nodes").select([sql<string>`id::text`.as("id"), "title", "markdown", sql<Date>`deleted_at`.as("deleted_at")])
+    .where("workspace_id", "=", workspaceId).where("id", "=", nodeId).where("deleted_at", "is not", null).where("hidden", "=", false)
+    .$if(!!spaceId, (query) => query.where("space_id", "=", spaceId!)).executeTakeFirst();
   return row ? { id: row.id, title: row.title, markdown: row.markdown, deleted_at: row.deleted_at.toISOString() } : null;
 }

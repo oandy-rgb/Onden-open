@@ -222,6 +222,18 @@ describe("note write lifecycle", () => {
     expect(JSON.parse(vi.mocked(addPendingWrite).mock.calls[0]![2]!)).toMatchObject({ id: result.node.id, markdown: "" });
   });
 
+  it("sends the tabs a note is made with in the create itself and draws them at once; a note made without sends none", async () => {
+    const h = harness(false);
+    const views = [{ layout: "handwriting", name: "PDF", pin_order: 0 }, { layout: "content", name: "Content", pin_order: 1, layout_config: { hidden: true } }];
+    const made = await h.writer.create({ title: "Paper", views });
+    const body = JSON.parse(vi.mocked(addPendingWrite).mock.calls[0]![2]!);
+    expect(body.views).toEqual(views);
+    expect(made.node.collection_views?.map(({ id: _id, ...rest }) => rest)).toEqual(views);
+    const plain = await h.writer.create({ title: "Plain" });
+    expect(JSON.parse(vi.mocked(addPendingWrite).mock.calls[1]![2]!)).not.toHaveProperty("views");
+    expect(plain.node.collection_views).toBeUndefined();
+  });
+
   it("draws a note made under a kept-off note as kept off too (as the server will) and mirrors it; under any other it is plain", async () => {
     const h = harness(false);
     const parent = (id: string, attrs?: Record<string, string>): ContentNode => ({ ...note, id, hidden: false, ...(attrs ? { attrs } : {}) });

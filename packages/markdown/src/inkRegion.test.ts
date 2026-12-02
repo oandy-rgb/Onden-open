@@ -14,7 +14,7 @@ const region = (r: Partial<InkRegion> = {}): InkRegion => ({ page: "page", x: 10
 describe("ink region syntax", () => {
   it("round-trips any page and rectangle (random)", () => {
     fc.assert(fc.property(
-      fc.stringMatching(/^[A-Za-z0-9_-]{1,40}$/), fc.integer({ min: -9999, max: 9999 }), fc.integer({ min: -9999, max: 9999 }),
+      fc.oneof(fc.stringMatching(/^[A-Za-z0-9_-]{1,40}$/), fc.stringMatching(/^[A-Za-z0-9_-]{1,40}:[1-9]\d{0,3}$/)), fc.integer({ min: -9999, max: 9999 }), fc.integer({ min: -9999, max: 9999 }),
       fc.integer({ min: 1, max: 9999 }), fc.integer({ min: 1, max: 9999 }),
       (page, x, y, w, h) => {
         const r = { page, x, y, w, h };
@@ -44,6 +44,17 @@ describe("ink region syntax", () => {
     }
     const [a, b] = embedMatches("![[甲|ink=page@1,2,30,40]] 與 ![[甲|ink=u-1@5,6,70,80]]");
     expect([a!.target, a!.inkRegion?.page, b!.target, b!.inkRegion?.page]).toEqual(["甲", "page", "甲", "u-1"]);
+  });
+
+  it("a page of a PDF in the note's pages (`<prefix>:<n>`) can be named; a reader from before sees a label and draws the whole drawing", () => {
+    const pdfPage = region({ page: "3f1c2a7e-0d4b-4c55-9a1e-2b7d9c0e8f11:12" });
+    const text = formatInkRegion(pdfPage)!;
+    expect(text).toBe("ink=3f1c2a7e-0d4b-4c55-9a1e-2b7d9c0e8f11:12@100,100,300,200");
+    expect(parseEmbed(`講義|${text}`)).toMatchObject({ target: "講義", inkRegion: pdfPage, label: null });
+    // The parameter as the reader before this change read it (page key without `:`): not a region, so the embed's part is a label.
+    const OLD_REGION = /^ink=([A-Za-z0-9_-]{1,64})@(-?\d{1,7}),(-?\d{1,7}),(\d{1,7}),(\d{1,7})$/;
+    expect(OLD_REGION.test(text)).toBe(false);
+    for (const bad of ["ink=r1:@1,2,3,4", "ink=r1:x@1,2,3,4", "ink=r1:3:4@1,2,3,4", "ink=:3@1,2,3,4", "ink=r1:123456@1,2,3,4"]) expect(parseInkRegion(bad), bad).toBeNull();
   });
 
   it("an older reader (the parser as it was before regions, copied here as a fixed sample) sees a label and the whole drawing", () => {

@@ -23,6 +23,8 @@
 
 import { recordVersion } from "../spine/noteVersions.js";
 import { withViews } from "./functionRefs.js";
+import { giveNewNoteViews } from "./noteViews.js";
+import type { ViewCreate } from "./tagViews.js";
 import type { ServerNodeRow } from "@onden/contract";
 import { assertParentKind } from "./parentKind.js";
 import { randomUUID } from "node:crypto";
@@ -110,6 +112,8 @@ export type NewNote = {
   /** Attributes set right after the tags (validated against their schema
    *  fields); modules hear about each once the root transaction commits. */
   attributes?: AttributeInput[];
+  /** The tabs the note is made with (noteViews.ts giveNewNoteViews), written with the note. */
+  views?: ViewCreate[];
   /** Run the module content hooks (search embedding, media ownership).
    *  Default true; an RSS save embeds only when its feed asks. */
   index?: boolean;
@@ -220,6 +224,7 @@ export async function createNote(input: NewNote): Promise<CreatedNote | DryRunNo
           if (input.siteDefault !== false) await applyParentSiteDefault(workspaceId, parentId, id, actor, eventId, newNote);
         }
         await input.within?.({ nodeId: id, eventId, current, newNote });
+        if (input.views?.length) await giveNewNoteViews(workspaceId, id, input.views);
         // The derived state an edit would give the same text. Every helper
         // threads eventId, so what it records chains to this NODE_CREATED.
         await syncAttributesAndDispatch(workspaceId, id, markdown, actor, eventId);

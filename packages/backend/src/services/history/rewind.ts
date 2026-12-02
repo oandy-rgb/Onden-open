@@ -35,7 +35,9 @@
 // note is known to be undone and how a second request becomes a no-op.
 
 import { randomUUID } from "node:crypto";
-import { q, withSavepoint } from "../../db.js";
+import { withSavepoint } from "../../db.js";
+import { sql } from "kysely";
+import { db, numberedSql } from "../../dbKysely.js";
 import { shownAuthorKind, shownAuthorName } from "../authorName.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { withIdempotencyClaim } from "../../spine/idempotency.js";
@@ -95,9 +97,8 @@ export async function rewindWorkspace(
     const putBack = (id: string, then: NoteAtState, kind: "restore" | "undelete_content") => async () => {
       const markdown = then.body_hash_then ? bodies.get(then.body_hash_then) : undefined;
       if (markdown === undefined) throw new NodeUpdateError("version not found", 404);
-      const current = (await q<{ title: string; markdown: string }>(
-        `SELECT title, markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [workspaceId, id],
-      )).rows[0];
+      const current = await db.selectFrom("content_nodes").select(["title", "markdown"])
+        .where("workspace_id", "=", workspaceId).where("id", "=", id).executeTakeFirst();
       if (current && current.markdown === markdown && current.title === then.title_then) return;
       await updateNode(workspaceId, id, { markdown, ...(current?.title === then.title_then ? {} : { title: then.title_then }) }, {
         actor,
@@ -118,7 +119,7 @@ export async function rewindWorkspace(
       const then = states.get(id);
       if (then?.status !== "deleted_since") { result.stale.push(id); continue; }
       // A parent brought back earlier in this loop may have brought this one with it.
-      const live = (await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [workspaceId, id])).rows[0];
+      const live = await isLiveNote(workspaceId, id);
       // Its text still goes back to T's: it was edited after T, before the parent was deleted.
       if (live) { await attempt(id, putBack(id, then, "undelete_content"), result.undeleted); continue; }
       await attempt(id, async () => {
@@ -133,7 +134,7 @@ export async function rewindWorkspace(
     const revivedNewborn: string[] = [];
     for (const [id, state] of states) {
       if (!state.trashed_now) continue;
-      const live = (await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [workspaceId, id])).rows[0];
+      const live = await isLiveNote(workspaceId, id);
       if (live) revivedNewborn.push(id);
     }
     const deleteDepth = new Map<string, number>();
@@ -142,7 +143,7 @@ export async function rewindWorkspace(
     for (const id of [...deleteDepth.keys()].sort((a, b) => deleteDepth.get(a)! - deleteDepth.get(b)!)) {
       const then = states.get(id);
       if (then?.status !== "created_since" || (then.trashed_now && !revivedNewborn.includes(id))) { result.stale.push(id); continue; }
-      const gone = (await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NOT NULL`, [workspaceId, id])).rows[0];
+      const gone = await isTrashedNote(workspaceId, id);
       if (gone) { result.deleted.push(id); continue; } // went with a parent deleted earlier in this loop
       const below = await trashSubtreeIds(workspaceId, id);
       if (below.some((child) => states.get(child)?.status !== "created_since")) { result.skipped.push(id); continue; }
@@ -154,13 +155,13 @@ export async function rewindWorkspace(
     const revivedOld = new Set<string>();
     for (const [id, state] of states) {
       if (!state.trashed_then || !state.trashed_now) continue;
-      const live = (await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [workspaceId, id])).rows[0];
+      const live = await isLiveNote(workspaceId, id);
       if (live) revivedOld.add(id);
     }
     const oldDepth = new Map<string, number>();
     for (const id of revivedOld) oldDepth.set(id, (await ancestorIds(workspaceId, id)).length);
     for (const id of [...oldDepth.keys()].sort((a, b) => oldDepth.get(a)! - oldDepth.get(b)!)) {
-      const gone = (await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NOT NULL`, [workspaceId, id])).rows[0];
+      const gone = await isTrashedNote(workspaceId, id);
       if (gone) { result.deleted.push(id); continue; }
       const below = await trashSubtreeIds(workspaceId, id);
       if (below.some((child) => !revivedOld.has(child) && states.get(child)?.status !== "created_since")) { result.skipped.push(id); continue; }
@@ -169,6 +170,16 @@ export async function rewindWorkspace(
     if (result.restored.length + result.undeleted.length + result.deleted.length > 0) result.rewind_id = rewindId;
     return result;
   }));
+}
+
+/** Whether note `id` is live now / in 最近刪除 now. Read under the rewind's event lock, of notes the caller's states already listed; only a boolean. */
+async function isLiveNote(workspaceId: string, id: string): Promise<boolean> {
+  return (await db.selectFrom("content_nodes").select(sql<number>`1`.as("one"))
+    .where("workspace_id", "=", workspaceId).where("id", "=", id).where(sql<boolean>`${sql.raw(liveNodeSql())}`).executeTakeFirst()) !== undefined;
+}
+async function isTrashedNote(workspaceId: string, id: string): Promise<boolean> {
+  return (await db.selectFrom("content_nodes").select(sql<number>`1`.as("one"))
+    .where("workspace_id", "=", workspaceId).where("id", "=", id).where("deleted_at", "is not", null).executeTakeFirst()) !== undefined;
 }
 
 /* ------------------------------------------------------------------ */
@@ -186,30 +197,27 @@ type RewindEventsWhere = { from: Date; to: Date } | { rewindId: string };
 
 async function rewindEvents(workspaceId: string, which: RewindEventsWhere): Promise<RewindEvent[]> {
   const where = "rewindId" in which
-    ? `e.tx_meta->>'rewind_id' = $2`
-    : `e.created_at >= $2 AND e.created_at < $3 AND e.tx_meta->>'rewind_kind' IN ('restore','undelete','delete')`;
-  const params = "rewindId" in which ? [which.rewindId] : [which.from, which.to];
-  return (await q<RewindEvent>(
-    `SELECT e.id::text, e.tx_meta->>'rewind_id' AS rewind_id, e.tx_meta->>'rewind_to' AS rewind_to, e.tx_meta->>'rewind_kind' AS kind,
+    ? sql`e.tx_meta->>'rewind_id' = ${which.rewindId}`
+    : sql`e.created_at >= ${which.from} AND e.created_at < ${which.to} AND e.tx_meta->>'rewind_kind' IN ('restore','undelete','delete')`;
+  return (await sql<RewindEvent>`
+    SELECT e.id::text, e.tx_meta->>'rewind_id' AS rewind_id, e.tx_meta->>'rewind_to' AS rewind_to, e.tx_meta->>'rewind_kind' AS kind,
             e.target_id, e.event_type, e.created_at, e.actor_id, e.actor_type, e.payload->>'body_hash' AS body_hash, e.payload->>'title' AS title
        FROM domain_events e
-      WHERE e.workspace_id = $1 AND e.tx_meta ? 'rewind_id' AND ${where}
-      ORDER BY e.id`,
-    [workspaceId, ...params],
-  )).rows;
+      WHERE e.workspace_id = ${workspaceId} AND e.tx_meta ? 'rewind_id' AND ${where}
+      ORDER BY e.id`.execute(db)).rows;
 }
 
 /** Notes (by id) of `ids` that `actor` can read, live or in the trash, inside `spaceId` when given. */
 async function readableNotes(actor: ActorCtx, workspaceId: string, ids: string[], spaceId?: string): Promise<Map<string, { title: string; space_id: string | null }>> {
   if (ids.length === 0) return new Map();
-  const params: unknown[] = [workspaceId, ids.filter(isUuid)];
+  const uuids = ids.filter(isUuid);
+  const params: unknown[] = [workspaceId, uuids];
   const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: true });
-  const rows = await q<{ id: string; title: string; space_id: string | null }>(
-    `SELECT n.id::text AS id, n.title, n.space_id::text AS space_id FROM content_nodes n
-      WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${readable}`,
-    params,
-  );
-  return new Map(rows.rows.map((r) => [r.id, { title: r.title, space_id: r.space_id }]));
+  const rows = await db.selectFrom("content_nodes as n")
+    .select([sql<string>`n.id::text`.as("id"), "n.title", sql<string | null>`n.space_id::text`.as("space_id")])
+    .where("n.workspace_id", "=", workspaceId).where(sql<boolean>`n.id = ANY(${uuids}::uuid[])`)
+    .where(numberedSql<boolean>(readable, params)).execute();
+  return new Map(rows.map((r) => [r.id, { title: r.title, space_id: r.space_id }]));
 }
 
 /** Who did a rewind: a person or an AI by name; a session as the kind 'session' (services/authorName.ts). One this node holds no row for (a removed
@@ -225,10 +233,8 @@ export async function rewindsBetween(actor: ActorCtx, workspaceId: string, from:
   if (events.length === 0) return [];
   const readable = await readableNotes(actor, workspaceId, [...new Set(events.map((e) => e.target_id))], spaceId);
   const markers = await undoneNodes(workspaceId, [...new Set(events.map((e) => e.rewind_id))]);
-  const names = (await q<{ id: string; name: string; type: string }>(
-    `SELECT id::text, name, type FROM actors WHERE workspace_id = $1 AND id = ANY($2::uuid[])`,
-    [workspaceId, [...new Set(events.map((e) => e.actor_id).filter(isUuid))]],
-  )).rows;
+  const names = await db.selectFrom("actors").select([sql<string>`id::text`.as("id"), "name", "type"])
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id = ANY(${[...new Set(events.map((e) => e.actor_id).filter(isUuid))]}::uuid[])`).execute();
   const rowOf = new Map(names.map((n) => [n.id, n]));
   const byRewind = new Map<string, RewindEvent[]>();
   for (const e of events) if (readable.has(e.target_id)) (byRewind.get(e.rewind_id) ?? byRewind.set(e.rewind_id, []).get(e.rewind_id)!).push(e);
@@ -246,11 +252,9 @@ export async function rewindsBetween(actor: ActorCtx, workspaceId: string, from:
 
 /** Per rewind, the notes already undone. */
 async function undoneNodes(workspaceId: string, rewindIds: string[]): Promise<Map<string, Set<string>>> {
-  const r = await q<{ rewind_id: string; target_id: string }>(
-    `SELECT DISTINCT e.tx_meta->>'undoes_rewind' AS rewind_id, e.target_id FROM domain_events e
-      WHERE e.workspace_id = $1 AND e.tx_meta ? 'undoes_rewind' AND e.tx_meta->>'undoes_rewind' = ANY($2::text[])`,
-    [workspaceId, rewindIds],
-  );
+  const r = await sql<{ rewind_id: string; target_id: string }>`
+    SELECT DISTINCT e.tx_meta->>'undoes_rewind' AS rewind_id, e.target_id FROM domain_events e
+      WHERE e.workspace_id = ${workspaceId} AND e.tx_meta ? 'undoes_rewind' AND e.tx_meta->>'undoes_rewind' = ANY(${rewindIds}::text[])`.execute(db);
   const out = new Map<string, Set<string>>();
   for (const row of r.rows) (out.get(row.rewind_id) ?? out.set(row.rewind_id, new Set()).get(row.rewind_id)!).add(row.target_id);
   return out;
@@ -293,12 +297,10 @@ export async function undoRewind(
             // New work after the rewind (here or under it) must not be hidden by deleting again; the rewind's own
             // text steps (a child brought back with this note) and their undo are not new work.
             const family = [id, ...await trashSubtreeIds(workspaceId, id)];
-            const edited = await q(
-              `SELECT 1 FROM domain_events e WHERE e.workspace_id = $1 AND e.target_id = ANY($2::text[]) AND e.id > $3::bigint
-                  AND ${bodyEventSql("e")}
-                  AND e.tx_meta->>'rewind_id' IS DISTINCT FROM $4 AND e.tx_meta->>'undoes_rewind' IS DISTINCT FROM $4 LIMIT 1`,
-              [workspaceId, family, last.id, rewindId],
-            );
+            const edited = await sql`
+              SELECT 1 FROM domain_events e WHERE e.workspace_id = ${workspaceId} AND e.target_id = ANY(${family}::text[]) AND e.id > ${last.id}::bigint
+                  AND ${sql.raw(bodyEventSql("e"))}
+                  AND e.tx_meta->>'rewind_id' IS DISTINCT FROM ${rewindId}::text AND e.tx_meta->>'undoes_rewind' IS DISTINCT FROM ${rewindId}::text LIMIT 1`.execute(db);
             if (edited.rows.length > 0) { result.kept.push(id); return; }
           }
           // restore, or the text step of an undelete: go back to the text before the rewind.
@@ -327,20 +329,18 @@ async function revertStep(workspaceId: string, actor: ActorCtx, id: string, step
   const stepVersion = stored ? await versionOfEvent(step.id, { noteId: id, unit: "body" }) : null;
   const prior = stored
     ? (stepVersion ? await bodyBefore(workspaceId, id, stepVersion) : null)
-    : (await q<{ hash: string; title: string | null }>(
-      `SELECT e.payload->>'body_hash' AS hash, e.payload->>'title' AS title FROM domain_events e
-        WHERE e.workspace_id = $1 AND e.target_id = $2 AND e.id < $3::bigint
-          AND ${bodyEventSql("e")}
-        ORDER BY e.id DESC LIMIT 1`,
-      [workspaceId, id, step.id],
-    )).rows[0];
+    : (await sql<{ hash: string; title: string | null }>`
+      SELECT e.payload->>'body_hash' AS hash, e.payload->>'title' AS title FROM domain_events e
+        WHERE e.workspace_id = ${workspaceId} AND e.target_id = ${id} AND e.id < ${step.id}::bigint
+          AND ${sql.raw(bodyEventSql("e"))}
+        ORDER BY e.id DESC LIMIT 1`.execute(db)).rows[0];
   const before = prior ? { body_hash: prior.hash, title: prior.title } : undefined;
   if (!before || !step.body_hash) return "missing";
   const bodies = await bodiesByHash([before.body_hash, step.body_hash]);
   const previous = bodies.get(before.body_hash);
   const rewound = bodies.get(step.body_hash);
   if (previous === undefined || rewound === undefined) return "missing";
-  const now = (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [workspaceId, id])).rows[0];
+  const now = await db.selectFrom("content_nodes").select("title").where("workspace_id", "=", workspaceId).where("id", "=", id).executeTakeFirst();
   if (!now) return "missing";
   const saved = await updateNode(workspaceId, id, {
     markdown: previous,

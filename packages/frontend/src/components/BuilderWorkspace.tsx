@@ -62,7 +62,7 @@ import { useIsMobile } from "../hooks/useIsMobile";
 import SideDrawers from "./SideDrawers";
 import { openSpacesAndMembers } from "../lib/settingsRequest";
 import type { RawShare } from "../lib/share";
-import BootScreen from "./BootScreen";
+import BootScreen, { BootCover } from "./BootScreen";
 import { useWorkspaceChunks, useOfflineWarmup, NotesWorkspace, NotesCenter, loadWorkspaceContextMenu, WorkspaceInspector, WorkspaceOverlays, WorkspaceSidebar } from "./workspace";
 import { isNote } from "@onden/markdown/contract";
 
@@ -284,7 +284,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   useEffect(() => { void import("../lib/fontApply").then((m) => m.applyFontChoices(fontChoices)); }, [fontChoices]);
   // 「畫完停住自動修成形狀」 is also changed on the Handwriting settings page.
   inkAutoShapePref.useKeepInSync();
-  useLandingNote({ initialLocation, ui: uiMode, openNote, openDailyNote });
+  const { landed } = useLandingNote({ initialLocation, ui: uiMode, openNote, openDailyNote });
 
   const handleOpenMembers = useStableCallback(() => openSpacesAndMembers());
   // What the top bar opens (desktop, and the phone's avatar sheet).
@@ -401,7 +401,10 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
 
   return (
     <DecisionsProvider inbox={inbox.sidebarInbox}>
-    <main className={classNames("app-shell", isModuleScreen(mode) && modules.moduleImmersive && "rss-reading")}>
+    <main className={classNames("app-shell", isModuleScreen(mode) && modules.moduleImmersive && "rss-reading", !landed && "app-shell--landing")}>
+      {/* Until the launch has moved to where it lands, the screen stays the boot splash: nothing is drawn that
+          the landing would cover a moment later (the membership gate, when up, is drawn over it). */}
+      {!landed && <BootCover />}
       {accessRevoked ? <AccessRevokedNotice /> : membershipGated && <MembershipGate onRetry={sync} />}
       {!accessRevoked && <GateTypingBuffer active={membershipGated} />}
       <DeviceNotices />

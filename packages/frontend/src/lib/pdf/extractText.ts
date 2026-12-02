@@ -70,7 +70,8 @@ interface PdfDocumentLike {
 
 type GetDocument = (args: { data: ArrayBuffer }) => { promise: Promise<PdfDocumentLike> };
 
-async function textOfPages(doc: PdfDocumentLike): Promise<string> {
+/** Each page's text in order (index n-1 is page n), read until there are PDF_TEXT_CHAR_LIMIT characters. */
+async function readPages(doc: PdfDocumentLike): Promise<string[]> {
   const pages: string[] = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
@@ -79,7 +80,23 @@ async function textOfPages(doc: PdfDocumentLike): Promise<string> {
     // Only the first PDF_TEXT_CHAR_LIMIT characters are kept: stop reading pages once there is enough.
     if (pages.reduce((total, text) => total + text.length, 0) >= PDF_TEXT_CHAR_LIMIT) break;
   }
-  return clampForEmbedding(joinPages(pages));
+  return pages;
+}
+
+const textOfPages = async (doc: PdfDocumentLike): Promise<string> => clampForEmbedding(joinPages(await readPages(doc)));
+
+/** The pages' texts within PDF_TEXT_CHAR_LIMIT characters in all: the page that crosses the limit is cut (as clampForEmbedding
+ *  cuts), the pages after it are left out. */
+function clampPages(pages: readonly string[], limit = PDF_TEXT_CHAR_LIMIT): string[] {
+  const out: string[] = [];
+  let room = limit;
+  for (const text of pages) {
+    if (room <= 0) break;
+    const kept = text.length <= room ? text : clampForEmbedding(text, room);
+    out.push(kept);
+    room -= kept.length;
+  }
+  return out;
 }
 
 /** Walk every page, concatenate text. Exposed (with an injectable getDocument)
@@ -91,6 +108,16 @@ export async function extractTextFromDocument(
   const doc = await getDocument({ data: buffer }).promise;
   try {
     return await textOfPages(doc);
+  } finally {
+    await doc.destroy?.().catch(() => undefined);
+  }
+}
+
+/** Each page's text (index n-1 is page n; "" for a page without text), within PDF_TEXT_CHAR_LIMIT characters in all. */
+async function extractPageTextsFromDocument(buffer: ArrayBuffer, getDocument: GetDocument): Promise<string[]> {
+  const doc = await getDocument({ data: buffer }).promise;
+  try {
+    return clampPages(await readPages(doc));
   } finally {
     await doc.destroy?.().catch(() => undefined);
   }
@@ -112,5 +139,20 @@ export async function extractPdfText(file: File | Blob): Promise<PdfTextResult> 
     return resultOf(await extractTextFromDocument(buffer, getDocument));
   } catch {
     return { status: "failed", text: "" };
+  }
+}
+
+/** What per-page extraction found: `pages[n - 1]` is page n's text. The statuses are extractPdfText's. */
+type PdfPageTextsResult = { status: PdfTextResult["status"]; pages: string[] };
+
+/** The text of each page of a PDF File (see extractPdfText; never throws). */
+export async function extractPdfPageTexts(file: File | Blob): Promise<PdfPageTextsResult> {
+  try {
+    const buffer = await file.arrayBuffer();
+    const core = await loadPdfCore();
+    const pages = await extractPageTextsFromDocument(buffer, core.getDocument as unknown as GetDocument);
+    return { status: pages.some((text) => text.trim()) ? "text" : "none", pages };
+  } catch {
+    return { status: "failed", pages: [] };
   }
 }

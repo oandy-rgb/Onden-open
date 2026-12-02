@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PageImagesDoc } from "@onden/markdown/page-images";
 import type { PageTextDoc } from "@onden/markdown/page-text";
-import { INK_PAGE_UNITS, INK_NOTE_MIN_HEIGHT, emptyInkPages, withPageAppended, withPageDoc, type InkPageRecord, type InkPages, type InkPageSize } from "@onden/markdown/ink";
+import { INK_PAGE_UNITS, INK_NOTE_MIN_HEIGHT, blankPageRecord, emptyInkPages, inkPageOrder, withPageAppended, withPageDoc, type InkPageRecord, type InkPages, type InkPageSize } from "@onden/markdown/ink";
 import { mintPageId } from "@onden/markdown/note-pages";
 import { emptyInkDocument, InkPageSession, usePenShortcutTool, type InkActiveTool } from "../lib/ink";
 import type { InkSaveOptions } from "../lib/data";
@@ -32,6 +32,32 @@ import { layerClass } from "./ui";
 import { PageBook, type PageBookApi, type PageBookProps } from "../pagebook";
 
 export type { PageBookApi };
+
+/** What the host of a notebook whose pages are listed elsewhere does when asked (`pageActions`). `page`: the page most of the view
+ *  is over (null when none is). */
+type NotePageActions = {
+  add: (page: string | null) => void;
+  /** Absent: pages cannot be deleted here. */
+  remove?: (page: string) => void;
+};
+
+/** A host's edits to the pages on screen, made after it wrote its list; each is saved like a stroke (the drawing's save path). */
+export type NotePagesSurface = {
+  /** A blank page `key` after the page `after` (null: at the end). */
+  insertBlankPage(key: string, after: string | null): void;
+  /** The page `key` leaves, its strokes with it. Its record as it was (null when it was not a page): what an undo puts back. */
+  removePage(key: string): InkPageRecord | null;
+  /** The page `record` back after the page `after` (null: at the start). */
+  restorePage(record: InkPageRecord, after: string | null): void;
+};
+
+/** `pages` with `record` put after the page `after` (null: first). */
+function withPageAfter(pages: InkPages, record: InkPageRecord, after: string | null): InkPages {
+  const order = inkPageOrder(pages).filter((key) => key !== record.key);
+  const at = after === null ? 0 : order.indexOf(after) + 1;
+  order.splice(at > 0 || after === null ? at : order.length, 0, record.key);
+  return { ...pages, pages: { ...pages.pages, [record.key]: record }, order };
+}
 
 // Handwriting surface for a node that opted in via the `ink_data` attribute — a notebook: a thin
 // shell over the page book (src/pagebook). The parent (OverviewEditor) owns persistence; this
@@ -72,9 +98,12 @@ type Props = {
   background?: PageBookProps["background"];
   /** The size a page's background decides (a PDF page is as tall as its file says), by page key; shown instead of the stored one. */
   pageSizes?: Readonly<Record<string, InkPageSize>>;
-  /** A notebook whose pages are listed elsewhere (`note_pages`) is asked for the key of the blank page "+ Add page" adds, after it has
-   *  written the list; null adds nothing. Without it the page is added here, under a key minted for this notebook. */
-  newPageKey?: (pages: InkPages) => string | null;
+  /** A notebook whose pages are listed elsewhere (`note_pages`): "+ Add page" and the "⋯" menu's page items are the host's, which
+   *  writes the list first and then changes the pages here through `onSurfaceReady`. Without it "+ Add page" adds a blank page at
+   *  the end, under a key minted for this notebook. */
+  pageActions?: NotePageActions;
+  /** The pages' own edits a host with `pageActions` makes after writing its list. */
+  onSurfaceReady?: (surface: NotePagesSurface) => void;
   /** The page book's camera, once it is there (to scroll to a page a link names). */
   onBookReady?: (api: PageBookApi) => void;
 };
@@ -121,7 +150,7 @@ function withSizes(pages: InkPages, sizes: Readonly<Record<string, InkPageSize>>
   return next;
 }
 
-export default function InkNodeView({ initialPages, onPagesChange, readOnly = false, readOnlyNotice, pageText, pageImages, nodeId, quoteAs, background, pageSizes, newPageKey, onBookReady }: Props) {
+export default function InkNodeView({ initialPages, onPagesChange, readOnly = false, readOnlyNotice, pageText, pageImages, nodeId, quoteAs, background, pageSizes, pageActions, onSurfaceReady, onBookReady }: Props) {
   const t = useT();
   const pane = useExpandedPane(nodeId);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -235,12 +264,43 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
   const redo = () => { if (stack) stack.redo(); else session.redo(); };
   const toolbarHistory = stack ? { canUndo: stack.canUndo, canRedo: stack.canRedo } : history;
 
+  const currentPage = () => bookRef.current?.mainVisiblePage()?.key ?? null;
   const addPage = () => {
-    const key = newPageKey ? newPageKey(pagesRef.current) : mintPageId(Object.keys(pagesRef.current.pages));
-    if (!key) return;
+    if (pageActions) { pageActions.add(currentPage()); return; }
+    const key = mintPageId(Object.keys(pagesRef.current.pages));
     commit((current) => withPageAppended(current, key));
     bookRef.current?.scrollToPage(key);
   };
+  const removePage = pageActions?.remove;
+  const removeCurrentPage = removePage ? () => { const page = currentPage(); if (page) removePage(page); } : undefined;
+  useEffect(() => {
+    if (!onSurfaceReady) return;
+    onSurfaceReady({
+      insertBlankPage: (key, after) => {
+        // Strokes still waiting for the debounce go out first, as their own save.
+        commitDrawSession();
+        const order = inkPageOrder(pagesRef.current);
+        commit((current) => withPageAfter(current, blankPageRecord(key), after ?? order[order.length - 1] ?? null));
+        bookRef.current?.scrollToPage(key);
+      },
+      removePage: (key) => {
+        commitDrawSession();
+        const record = pagesRef.current.pages[key] ?? null;
+        if (!record) return null;
+        commit((current) => {
+          const rest = { ...current.pages };
+          delete rest[key];
+          return { ...current, pages: rest, order: inkPageOrder(current).filter((k) => k !== key) };
+        });
+        return record;
+      },
+      restorePage: (record, after) => {
+        commitDrawSession();
+        commit((current) => withPageAfter(current, record, after));
+        bookRef.current?.scrollToPage(record.key);
+      },
+    });
+  }, [onSurfaceReady, commit, commitDrawSession]);
 
   // 「插入」: upload what was chosen (the same path `/` insert and drops take) and lay each picture
   // in the middle of what is on screen, on the page most of the view is over. The Hand tool comes
@@ -322,6 +382,8 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
             onZoomIn={() => bookRef.current?.zoomBy(1.2)}
             onZoomOut={() => bookRef.current?.zoomBy(1 / 1.2)}
             onFitWidth={() => bookRef.current?.fitWidth()}
+            onAddPage={pageActions ? addPage : undefined}
+            onDeletePage={removeCurrentPage}
           />
           <ExpandPaneButton {...pane} />
         </>}

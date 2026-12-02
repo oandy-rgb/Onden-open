@@ -551,8 +551,8 @@ export default function OverviewEditor({
     }
   }, [online]);
 
-  // A file that becomes a new note (a dropped PDF or document, "＋ → 上傳檔案", the `/` menu's PDF page): uploaded,
-  // then made into the note lib/fileIntake says. A PDF's note shows the PDF view on its next render.
+  // A file dropped into the text, or the `/` menu's PDF page, that becomes a new note (a PDF or a document): uploaded,
+  // then made into the note lib/fileIntake says for a file put into text. A PDF's note shows the PDF view on its next render.
   const uploadFileAsNode = useCallback(async (file: File, parentId: string | null = null): Promise<{ id: string; title: string } | null> => {
     if (!online) {
       setUploadError(t("Can't upload files while offline. Connect to the internet and try again."));
@@ -564,7 +564,7 @@ export default function OverviewEditor({
     try {
       // lib/fileIntake: what this kind of file becomes (a PDF: its text is read first, one request).
       const made = await makeNoteFromFile(file, {
-        upload: () => uploadMedia(file), parentId, notify: (message) => addToast(message, "info"),
+        upload: () => uploadMedia(file), parentId, inText: true, notify: (message) => addToast(message, "info"),
         create: async (input) => (await noteWriter.create({ id: randomUUID(), ...input })).node,
       });
       return { id: made.id, title: made.title };

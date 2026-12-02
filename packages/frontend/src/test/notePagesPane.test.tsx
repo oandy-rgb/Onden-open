@@ -9,13 +9,32 @@ import { apiFetch, type ContentNode } from "../lib/api";
 import { saveInk } from "../lib/data/inkWriter";
 import { saveNotePages } from "../lib/data/notePagesWriter";
 import { encodeInk, type InkDocument } from "@onden/markdown/ink";
-import { encodeNotePages, type NotePages } from "@onden/markdown/note-pages";
+import { encodeNotePages, expandNotePages, type NotePages } from "@onden/markdown/note-pages";
 import { fakePdf, settlePdf } from "./helpers/fakePdf";
 
 vi.mock("../lib/pdf/pdfjs", async () => (await import("./helpers/fakePdf")).fakePdfjsModule());
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiFetch: vi.fn() }));
 vi.mock("../lib/data/notePagesWriter", () => ({ saveNotePages: vi.fn() }));
 vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn() }));
+// 「刪除這一頁」 asks first; its other layers (page_text, page_images, pdf_text) have their own test (notePageLayers.test.ts).
+const asked = vi.hoisted(() => ({ answer: true, messages: [] as string[] }));
+vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(async (message: string) => { asked.messages.push(message); return asked.answer; }) }));
+const layers = vi.hoisted(() => ({ removed: [] as string[], putBack: 0 }));
+vi.mock("../modules/handwriting/pageLayers", () => ({ removePageFromLayers: vi.fn(async (_id: string, key: string) => { layers.removed.push(key); return () => { layers.putBack += 1; }; }) }));
+const pdfAdds = vi.hoisted(() => ({ calls: [] as Array<{ choices: Array<{ file: string; pages: unknown }>; after: unknown; listValue: unknown }> }));
+vi.mock("../lib/pdf/pdfNote", async (original) => ({
+  ...await original<typeof import("../lib/pdf/pdfNote")>(),
+  addPdfsToNotePages: vi.fn(async (choices: Array<{ file: File; pages: unknown }>, args: { after: unknown; listValue: unknown }) => {
+    pdfAdds.calls.push({ choices: choices.map((c) => ({ file: c.file.name, pages: c.pages })), after: args.after, listValue: args.listValue });
+    return args.listValue;
+  }),
+}));
+const app = vi.hoisted(() => ({ online: true, toasts: [] as Array<{ message: string; action?: { label: string; onClick: () => void } }> }));
+vi.mock("../lib/appStore", async (original) => ({
+  ...await original<typeof import("../lib/appStore")>(),
+  addToast: (message: string, _kind?: string, action?: { label: string; onClick: () => void }) => { app.toasts.push({ message, action }); },
+  useOnline: () => app.online,
+}));
 
 const node: ContentNode = { id: "n1", title: "Lecture", slug: "lecture", markdown: "words", node_type: "content", source_type: "manual" };
 const list: NotePages = { version: 1, runs: [{ id: "b1", kind: "blank" }, { id: "r1", kind: "pdf", file: "/api/media/a.pdf", from: 1, to: 3 }, { id: "b2", kind: "blank" }] };
@@ -58,7 +77,25 @@ beforeEach(() => {
     return (this.classList.contains("page-ink-canvas") ? null : {}) as unknown as CanvasRenderingContext2D;
   });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.mocked(saveInk).mockReset(); vi.mocked(saveNotePages).mockReset(); localStorage.clear(); });
+afterEach(() => {
+  cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.mocked(saveInk).mockReset(); vi.mocked(saveNotePages).mockReset(); localStorage.clear();
+  asked.answer = true; asked.messages = []; layers.removed = []; layers.putBack = 0; pdfAdds.calls = []; app.online = true; app.toasts = [];
+});
+
+/** The page most of the view is over (PageBook mainVisiblePage): `key` fills the view, the others are off it. */
+function onScreen(key: string) {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const inView = this.classList.contains("pagebook-scroll") || this.dataset.pageKey === key;
+    return { top: inView ? 0 : 5000, bottom: inView ? 800 : 5800, left: 0, right: 600, width: 600, height: 800, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+  });
+}
+const settle = () => act(async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); });
+const writtenList = (call = -1) => JSON.parse(vi.mocked(saveNotePages).mock.calls.at(call)![1]) as NotePages;
+async function chooseInMenu(label: string) {
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(await screen.findByText(label));
+  await settle();
+}
 
 describe("a note whose pages are listed in note_pages", () => {
   it("shows blank, the PDF's three pages, blank — in order, each PDF page drawn from the file", async () => {
@@ -106,10 +143,12 @@ describe("a note whose pages are listed in note_pages", () => {
     expect(document.querySelectorAll(".handwriting-unlisted-note")).toHaveLength(1);
   });
 
-  it("'+ Add page' writes the list first (a blank run at the end) and then shows the page", async () => {
+  it("'+ Add page' › Blank page writes the list first (a blank run after the page on screen) and then shows the page", async () => {
     await open([{ key: "note_pages", value: encodeNotePages(list) }]);
+    onScreen("b2");
     fireEvent.click(screen.getByText("+ Add page"));
-    await act(async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); });
+    fireEvent.click(await screen.findByText("Blank page"));
+    await settle();
     expect(sheets()).toHaveLength(6);
     expect(saveNotePages).toHaveBeenCalledTimes(1);
     const [nodeId, value, base] = vi.mocked(saveNotePages).mock.calls[0]!;
@@ -118,6 +157,122 @@ describe("a note whose pages are listed in note_pages", () => {
     expect(written.runs.slice(0, 3)).toEqual(list.runs);
     expect(written.runs[3]).toMatchObject({ kind: "blank" });
     expect(sheets()[5]).toBe(written.runs[3]!.id);
+  });
+});
+
+describe("adding and deleting pages in the 「手寫」 tab (step 3)", () => {
+  const stroke = { id: "s1", points: [[1, 1], [30, 30], [60, 40]], color: "#000", size: 2, toolId: "pen" };
+  const page = (key: string) => ({ key, background: { kind: "blank" }, size: { width: 1000, height: 1400 }, doc: { version: 1, strokes: [{ ...stroke, id: `s-${key}` }], erased: {}, page: { width: 1000 } } });
+  /** note_ink with strokes on r1:2 and b2, under the carrier first page. */
+  const inked = encodeInk({ version: 1, strokes: [], erased: {}, page: { width: 1000 }, requires: ["note-pages"], morePages: { version: 1, carrier: true, order: ["r1:2", "b2"], pages: { "r1:2": page("r1:2"), b2: page("b2") } } } as unknown as InkDocument);
+  const lastInk = () => vi.mocked(saveInk).mock.calls.at(-1)![1] as InkDocument;
+
+  it("a blank page after a PDF page in the middle of its run cuts the run; no page's key changes", async () => {
+    await open([{ key: "note_pages", value: encodeNotePages(list) }]);
+    onScreen("r1:2");
+    fireEvent.click(screen.getByText("+ Add page"));
+    expect(await screen.findByText("They go after page 3.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Blank page"));
+    await settle();
+    const written = writtenList();
+    const added = written.runs[2]!;
+    expect(written.runs).toEqual([list.runs[0], { ...list.runs[1], to: 2 }, added, { id: expect.any(String), kind: "pdf", file: "/api/media/a.pdf", from: 3, to: 3, keyPrefix: "r1" }, list.runs[2]]);
+    expect(added.kind).toBe("blank");
+    expect(sheets()).toEqual(["b1", "r1:1", "r1:2", added.id, "r1:3", "b2"]);
+  });
+
+  it("deleting a PDF page: asked first; the list loses it (cut), its strokes and other layers leave; undo puts all of it back", async () => {
+    await open([{ key: "note_pages", value: encodeNotePages(list) }, { key: "note_ink", value: inked }]);
+    onScreen("r1:2");
+    await chooseInMenu("Delete this page…");
+    await waitFor(() => expect(layers.removed).toEqual(["r1:2"]));
+    await settle();
+    expect(asked.messages).toEqual(["Delete page 3? Its handwriting goes with it."]);
+    const written = writtenList();
+    expect(written.runs).toEqual([list.runs[0], { ...list.runs[1], to: 1 }, { id: expect.any(String), kind: "pdf", file: "/api/media/a.pdf", from: 3, to: 3, keyPrefix: "r1" }, list.runs[2]]);
+    expect(vi.mocked(saveNotePages).mock.calls.at(-1)![2]).toBe(encodeNotePages(list));
+    expect(sheets()).toEqual(["b1", "r1:1", "r1:3", "b2"]);
+    // The drawing is saved without the page; the other page's strokes stay.
+    expect(Object.keys(lastInk().morePages!.pages)).toEqual(["b2"]);
+
+    const undo = app.toasts.find((toast) => toast.message === "Page deleted.")!.action!;
+    expect(undo.label).toBe("Undo");
+    act(() => undo.onClick());
+    await settle();
+    expect(layers.putBack).toBe(1);
+    expect(expandNotePages(writtenList(), () => 3).entries.map((e) => e.key)).toEqual(["b1", "r1:1", "r1:2", "r1:3", "b2"]);
+    expect(sheets()).toEqual(["b1", "r1:1", "r1:2", "r1:3", "b2"]);
+    expect(Object.keys(lastInk().morePages!.pages).sort()).toEqual(["b2", "r1:2"]);
+    expect(lastInk().morePages!.pages["r1:2"]!.doc.strokes.map((s) => s.id)).toEqual(["s-r1:2"]);
+  });
+
+  it("deleting a blank page takes its run out of the list", async () => {
+    await open([{ key: "note_pages", value: encodeNotePages(list) }, { key: "note_ink", value: inked }]);
+    onScreen("b2");
+    await chooseInMenu("Delete this page…");
+    await waitFor(() => expect(saveNotePages).toHaveBeenCalled());
+    expect(writtenList().runs).toEqual(list.runs.slice(0, 2));
+    expect(Object.keys(lastInk().morePages!.pages)).toEqual(["r1:2"]);
+  });
+
+  it("negative controls: answered no, offline, read-only — nothing is deleted or written", async () => {
+    asked.answer = false;
+    await open([{ key: "note_pages", value: encodeNotePages(list) }, { key: "note_ink", value: inked }]);
+    onScreen("r1:2");
+    await chooseInMenu("Delete this page…");
+    await waitFor(() => expect(asked.messages).toHaveLength(1));
+    await settle();
+    expect(saveNotePages).not.toHaveBeenCalled();
+    expect(layers.removed).toEqual([]);
+    expect(sheets()).toEqual(["b1", "r1:1", "r1:2", "r1:3", "b2"]);
+    cleanup();
+
+    asked.answer = true;
+    app.online = false;
+    await open([{ key: "note_pages", value: encodeNotePages(list) }]);
+    onScreen("r1:2");
+    await chooseInMenu("Delete this page…");
+    expect(app.toasts.at(-1)?.message).toContain("offline");
+    expect(saveNotePages).not.toHaveBeenCalled();
+    // The PDF choice is there but off while offline.
+    fireEvent.click(screen.getByText("+ Add page"));
+    expect((await screen.findByText("PDF…")).closest("button")!.disabled).toBe(true);
+    cleanup();
+
+    app.online = true;
+    await open([{ key: "note_pages", value: encodeNotePages(list) }], false);
+    expect(screen.queryByText("+ Add page")).toBeNull();
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+    expect(saveNotePages).not.toHaveBeenCalled();
+  });
+
+  it("「PDF…」: several files, pages chosen in a panel, handed over in order to go after the page on screen; 「取消」 uploads nothing", async () => {
+    await open([{ key: "note_pages", value: encodeNotePages(list) }]);
+    onScreen("r1:1");
+    fireEvent.click(screen.getByText("+ Add page"));
+    fireEvent.click(await screen.findByText("PDF…"));
+    const input = document.querySelector<HTMLInputElement>("[data-add-page-input]")!;
+    const files = [new File(["%PDF"], "one.pdf", { type: "application/pdf" }), new File(["%PDF"], "two.pdf", { type: "application/pdf" })];
+    fireEvent.change(input, { target: { files } });
+    await waitFor(() => expect(document.querySelectorAll("[data-add-page-page]")).toHaveLength(6));
+    expect(screen.getByText("Add 6 pages")).toBeTruthy();
+    // Every thumbnail is drawn: its canvas takes the thumbnail's width (a canvas never drawn keeps the default 300).
+    await waitFor(() => expect([...document.querySelectorAll<HTMLCanvasElement>(".add-page-canvas")].map((c) => c.width)).toEqual([96, 96, 96, 96, 96, 96]));
+    // Take page 2 of the second file out.
+    const second = document.querySelector('[data-add-page-file="two.pdf"]')!;
+    fireEvent.click(second.querySelector('[data-add-page-page="2"]')!);
+    fireEvent.click(screen.getByText("Add 5 pages"));
+    await waitFor(() => expect(pdfAdds.calls).toHaveLength(1));
+    expect(pdfAdds.calls[0]).toEqual({ choices: [{ file: "one.pdf", pages: "all" }, { file: "two.pdf", pages: [1, 3] }], after: "r1:1", listValue: encodeNotePages(list) });
+    // The pages are read again once they are added.
+    await waitFor(() => expect(document.querySelector(".pagebook")).not.toBeNull(), { timeout: 15_000 });
+
+    fireEvent.click(screen.getByText("+ Add page"));
+    fireEvent.click(await screen.findByText("PDF…"));
+    fireEvent.change(document.querySelector<HTMLInputElement>("[data-add-page-input]")!, { target: { files: [files[0]] } });
+    fireEvent.click(await screen.findByText("Cancel"));
+    await settle();
+    expect(pdfAdds.calls).toHaveLength(1);
   });
 });
 

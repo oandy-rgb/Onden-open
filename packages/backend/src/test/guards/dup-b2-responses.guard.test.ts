@@ -165,7 +165,9 @@ describe("R10 refusal classes extend StatusError", () => {
 // (GATED / EVENT_READS lists), a file open PRs are changing, so the baseline
 // below holds until they land. No new copy may appear.
 const READABLE_FN = /\b(?:function|const)\s+readable\w*Among\b|\b(?:function|const)\s+readableNotes\b/g;
-const READABLE_SELECT = /::text\s*=\s*ANY\(\$2::text\[\]\)\s*AND\s*\$\{readable/g;
+// Both spellings of the subset query: raw SQL (`ANY($2::text[]) AND ${readable…}`) and the typed builder
+// (`ANY(${ids}::text[])` followed by `.where(numberedSql(readable…))`). A rewrite in the other style is the same copy.
+const READABLE_SELECT = /::text\s*=\s*ANY\((?:\$2|\$\{[^}]*\})::text\[\]\)(?:\s*AND\s*\$\{readable|`\)\s*\.where\(\s*numberedSql(?:<[^>]*>)?\(\s*readable)/g;
 const R12_OWNERS = new Set(["services/readPolicy.ts", "services/history/readableNotes.ts"]);
 const R12_REASON = "R12 baseline: trash-aware batch filter; move to history/readableNotes.ts once require-read-gate.js is free of open PRs";
 describe("R12 batch read filters live in readPolicy / history readableNotes", () => {
@@ -183,5 +185,7 @@ describe("R12 batch read filters live in readPolicy / history readableNotes", ()
     expect(countOutside([{ file: "services/x.ts", text: "async function readableThings(" }, { file: "services/y.ts", text: "async function readableFooAmong(" }], READABLE_FN, () => false))
       .toEqual({ "services/y.ts": 1 });
     expect(countOutside([{ file: "services/x.ts", text: "n.id::text = ANY($2::text[]) AND ${readable}" }], READABLE_SELECT, () => false)).toEqual({ "services/x.ts": 1 });
+    expect(countOutside([{ file: "services/z.ts", text: ".where(sql<boolean>`n.id::text = ANY(${ids}::text[])`)\n    .where(numberedSql<boolean>(readableSql, params))" }], READABLE_SELECT, () => false))
+      .toEqual({ "services/z.ts": 1 });
   });
 });

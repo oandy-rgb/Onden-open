@@ -111,9 +111,14 @@ test("PDF-02: text selection → card and Alt+drag area capture keep page + sour
   pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
   pdf += `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
 
+  // Mark, → Card and Alt+drag live in the PDF view of a note that keeps its file in `pdf_url` (the notes made
+  // before PDFs went into the 「手寫」 tab). A dropped file now makes a pages note, which has no such tools yet,
+  // so this note is made in the older shape directly.
   await ready(page, "/?view=notes");
   const before = new Set(((await (await page.request.get("/api/bootstrap")).json()).nodes as Array<{ id: string }>).map((n) => n.id));
-  await createNoteFromFile(page, { name: `cite-${Date.now()}.pdf`, mimeType: "application/pdf", buffer: Buffer.from(pdf) });
+  const made = await (await page.request.post("/api/nodes", { ...H, data: { title: `cite-${Date.now()}`, markdown: "" } })).json();
+  await page.request.put(`/api/nodes/${made.id}/attributes/pdf_url`, { ...H, data: { value: `data:application/pdf;base64,${Buffer.from(pdf).toString("base64")}`, value_type: "text" } });
+  await ready(page, `/?view=notes&node=${made.id}`);
   const span = page.locator(".pdf-text-layer span", { hasText: "Mitochondria" }).first();
   await expect(span).toBeVisible({ timeout: 30_000 });
   const pdfId = new URL(page.url()).searchParams.get("node");

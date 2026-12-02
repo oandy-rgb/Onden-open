@@ -12,7 +12,7 @@
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
-import { parsePdfPageKey, decodeNotePages, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, type NotePages, type PageRun } from "../../notePages.js";
+import { parsePdfPageKey, decodeNotePages, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, removeNotePage, type NotePages, type PageRun } from "../../notePages.js";
 
 const fcOpts = { seed: PROPS_SEED, numRuns: PROPS_RUNS };
 const FILES = ["/api/media/a.pdf", "/api/media/b.pdf"];
@@ -31,22 +31,6 @@ type Edit = { op: "insert" | "delete"; at: number };
 const editArb: fc.Arbitrary<Edit> = fc.record({ op: fc.constantFrom("insert" as const, "delete" as const), at: fc.nat(40) });
 const pageKeys = (pages: NotePages) => expandNotePages(pages, () => PAGE_COUNT).entries.map((e) => e.key);
 
-/** What step 3's delete will do to the list: a page leaves, a run is cut and the second half gets a new id. */
-function removePage(pages: NotePages, key: string, mint: () => string): NotePages {
-  const runs: PageRun[] = [];
-  for (const run of pages.runs) {
-    if (run.kind === "blank") { if (run.id !== key) runs.push(run); continue; }
-    const prefix = run.keyPrefix ?? run.id;
-    const parsed = parsePdfPageKey(key);
-    const n = parsed?.prefix === prefix ? parsed.page : -1;
-    const last = run.to ?? PAGE_COUNT;
-    if (n < run.from || n > last) { runs.push(run); continue; }
-    if (n > run.from) runs.push({ ...run, to: n - 1 });
-    if (n < last || run.to === null) runs.push({ id: mint(), kind: "pdf", file: run.file, from: n + 1, to: run.to, keyPrefix: prefix });
-  }
-  return { version: 1, runs };
-}
-
 function apply(base: NotePages, edits: Edit[], tag: string): NotePages {
   let n = 0;
   const mint = () => `${tag}${++n}`;
@@ -55,7 +39,7 @@ function apply(base: NotePages, edits: Edit[], tag: string): NotePages {
     const keys = pageKeys(pages);
     if (keys.length === 0) { pages = insertBlankPage(pages, "end", [], mint)!.pages; continue; }
     const key = keys[edit.at % keys.length]!;
-    pages = edit.op === "insert" ? insertBlankPage(pages, key, [], mint)!.pages : removePage(pages, key, mint);
+    pages = edit.op === "insert" ? insertBlankPage(pages, key, [], mint)!.pages : removeNotePage(pages, key, [], PAGE_COUNT, mint)!;
   }
   return pages;
 }

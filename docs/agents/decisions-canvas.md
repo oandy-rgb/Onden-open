@@ -102,7 +102,7 @@
   Esc 回選取並保留已畫的；復原／重做：文字工具作用在文字框，手形在文字框有步驟時也是，其他工具作用在筆跡。
   清除全部標註先經 `confirmDialog`。「放大畫面」是共用的 `ExpandPaneButton`＋`useExpandedPane`。
 - **存法有兩種格式，PDF 雙寫。** PDF 的 `ink_data` 信封多 `units`（`InkPages`）與 `unitsFrom`（寫 `units` 時舊欄位的指紋），舊欄位 `pages[n]`＋`drawing`／`shape` 記錄仍由 `units` 產生，讓舊版前端照樣讀寫。
-  讀：`units` 與舊欄位指紋相符才信 `units`，否則從舊欄位轉（`pagesFromLegacy`，純函式，不寫 migration）。
+  讀：`units` 與舊欄位指紋相符才信 `units`，否則從舊欄位轉（`pagesFromLegacy`，純函式，不寫 migration；在 `@onden/markdown/ink` 的 `pdfLegacyInk.ts`，前端 `lib/pdf/pageUnits.ts` 轉匯出，伺服器的 PDF 頁面轉換 `services/pdfPageConversion.ts` 用同一份）。
   **寫舊格式的唯一入口是 `lib/pdf/pageUnits.ts` 的 `setPdfPageDoc`**（`guards/ink.guard.test.ts` 鎖住）；停寫舊格式要先問業主。
   手寫筆記的 `ink_data` 本身就是第一頁，其餘頁在 `morePages`（`notePages`／`noteDoc`），不另存第二份；沒有 `toolId` 的舊筆跡讀成 `toolId: "uniform"`（等寬）。
   不需要 `requires`：舊前端原樣保留 `units`／`unitsFrom`，`mergeEnvelope` 只在三方都相符時才重算 `unitsFrom`。

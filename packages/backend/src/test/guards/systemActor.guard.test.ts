@@ -18,6 +18,7 @@ const SYSTEM_ACTOR_USERS: Record<string, string> = {
   "spine/systemJobs.ts": "the one definition",
   "modules/tasks/scheduler.ts": "the task-scheduler job: a timer, no person behind it",
   "services/blockMarkerRepair.ts": "the block-marker-repair job: puts a tagged paragraph's `{…} ^id` back after typed-under text split it; a timer, no person behind it",
+  "services/pdfPageConversion.ts": "the pdf-page-conversion job: turns the older PDF notes into a PDF note's shape (and back), run by hand once on the server; no person behind each write",
 };
 
 // ratchet:list DIRECT_SYSTEM_EVENTS

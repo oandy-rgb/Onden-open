@@ -3944,6 +3944,7 @@ INSERT INTO schema_migrations (version) VALUES ('240_note_delete_sees_what_hangs
 INSERT INTO schema_migrations (version) VALUES ('241_link_lookup_indexes') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('242_slug_stamp_touches_nothing_again') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('243_kept_ids_on_the_creation') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('244_pdf_page_conversions') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -8714,3 +8715,19 @@ BEGIN
     PERFORM sync_kept_ref_put(r.workspace_id, r.table_name, r.row_key, r.field, r.t);
   END LOOP;
 END $$;
+
+-- 244: the ledger of the PDF page conversion (db/migrations/244_pdf_page_conversions.sql)
+CREATE TABLE pdf_page_conversions (
+  id bigserial PRIMARY KEY,
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  node_id uuid NOT NULL,
+  converted_at timestamptz NOT NULL DEFAULT now(),
+  before_attributes jsonb NOT NULL,
+  body_before text,
+  view_ids text[] NOT NULL DEFAULT '{}',
+  after_hashes jsonb NOT NULL,
+  restored_at timestamptz
+);
+
+-- A note has at most one conversion that was not put back.
+CREATE UNIQUE INDEX pdf_page_conversions_open ON pdf_page_conversions (node_id) WHERE restored_at IS NULL;

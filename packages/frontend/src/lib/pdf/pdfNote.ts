@@ -1,5 +1,5 @@
-import { CONTENT_LAYOUT, HANDWRITING_LAYOUT, NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
-import { encodeNotePages, insertPdfPages, type NotePages } from "@onden/markdown/note-pages";
+import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { encodeNotePages, insertPdfPages, pdfNoteShape, pdfTextAsBody, type NotePages } from "@onden/markdown/note-pages";
 import { propertyWriter, reads, saveNotePages, type CreateNote } from "../data";
 import { t } from "../i18n";
 import { extractPdfPageTexts, extractPdfText, type PdfTextResult } from "./extractText";
@@ -20,42 +20,20 @@ import { extractPdfPageTexts, extractPdfText, type PdfTextResult } from "./extra
 /** Said once when a PDF's text could not be read at all. A scanned PDF (no text layer) says nothing. */
 export const PDF_TEXT_FAILED_MESSAGE = "The PDF was added, but its text could not be read, so search and AI cannot use it yet.";
 
-/** The name of the tab a note made from a PDF opens on. */
-const PDF_TAB_NAME = "PDF";
-
 /** The note's title: the file name without ".pdf". */
 const pdfNoteTitle = (fileName: string): string => fileName.replace(/\.pdf$/i, "");
-
-/** The PDF's text as a note body (the older shape). A paper's own `[[1]]`, `#a=b` or `key:: value` would otherwise be read by
- *  the server as links and attributes of this note. Attribute lines are never read inside a code fence, so the text sits in one
- *  (longer than any backtick run inside it); `[[` is read even there, so a zero-width space is put between its brackets. */
-function pdfTextAsBody(text: string): string {
-  if (!text) return "";
-  const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-  return `${fence}\n${text.replace(/\[(?=\[)/g, "[\u200b")}\n${fence}\n`;
-}
 
 /** The older shape: `pdf_url`, the text in the body (a PDF dropped into a note's text, until step 4). */
 function textNoteInput(file: { name: string }, url: string, text: string): CreateNote {
   return { title: pdfNoteTitle(file.name), markdown: pdfTextAsBody(text), attributes: [{ key: "pdf_url", value: url }] };
 }
 
-/** A note whose pages are the PDF at `url`; `pageTexts[n - 1]` is page n's text. */
+/** A note whose pages are the PDF at `url`; `pageTexts[n - 1]` is page n's text. The shape is @onden/markdown's pdfNoteShape, the
+ *  one the server's conversion of an older PDF note writes too (backend services/pdfPageConversion.ts). */
 function pagesNoteInput(file: { name: string }, url: string, pageTexts: readonly string[]): CreateNote {
   const { pages, prefixes: [prefix] } = insertPdfPages(null, "end", [{ file: url, pages: "all" }])!;
-  const texts = pageTextsByKey(prefix!, pageTexts, "all");
-  return {
-    title: pdfNoteTitle(file.name), markdown: "",
-    attributes: [
-      { key: NOTE_PAGES_ATTR, value: encodeNotePages(pages) },
-      ...(Object.keys(texts).length > 0 ? [{ key: PDF_TEXT_ATTR, value: JSON.stringify(texts) }] : []),
-    ],
-    views: [
-      { layout: HANDWRITING_LAYOUT, name: PDF_TAB_NAME, pin_order: 0 },
-      // Stored under the English word, which the tab row shows in the person's own language (lib/contentTab does the same).
-      { layout: CONTENT_LAYOUT, name: "Content", pin_order: 1, layout_config: { hidden: true } },
-    ],
-  };
+  const shape = pdfNoteShape({ pages, pdfText: pageTextsByKey(prefix!, pageTexts, "all"), showContent: false });
+  return { title: pdfNoteTitle(file.name), markdown: "", attributes: shape.attributes, views: shape.tabs };
 }
 
 /** `pdf_text`'s entries for the pages of a file put into a list under `prefix`: `<prefix>:<n>` → page n's text, for the pages chosen

@@ -1,5 +1,7 @@
 // Single-note reads that the /api/nodes/:id/* routes answer verbatim. Each one checks canReadNode itself and
 // answers null for a note the actor cannot read — the same as a missing one, so the route's 404 is no existence probe.
+// At the end, the reads of a system job (spine/systemJobs.ts) that changes notes on the server: no actor, no read policy (a job
+// is not a reader), always inside the job's own transaction.
 import { pool } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { shownAuthorKind, shownAuthorName } from "./authorName.js";
@@ -87,4 +89,30 @@ export async function listNodeAttributeRows(actor: ActorCtx, workspaceId: string
     [workspaceId, nodeId, keys],
   );
   return result.rows;
+}
+
+// ── For a system job (server-internal: no actor, inside the job's transaction) ──
+
+/** The notes that hold attribute `key`, live or in the trash, by workspace and then oldest first. */
+export async function notesWithAttribute(key: string, workspaceId?: string): Promise<Array<{ workspaceId: string; noteId: string }>> {
+  let query = db.selectFrom("node_attributes as a")
+    .innerJoin("content_nodes as n", (join) => join.onRef("n.id", "=", "a.node_id").onRef("n.workspace_id", "=", "a.workspace_id"))
+    .select(["n.workspace_id", "n.id"]).where("a.key", "=", key);
+  if (workspaceId !== undefined) query = query.where("n.workspace_id", "=", workspaceId);
+  const rows = await query.orderBy("n.workspace_id").orderBy("n.created_at").orderBy("n.id").execute();
+  return rows.map((row) => ({ workspaceId: row.workspace_id, noteId: row.id }));
+}
+
+/** A note's text and whether it is in the trash; `lock` takes its row for the job's write. Null when there is no such note. */
+export async function noteTextForJob(workspaceId: string, noteId: string, { lock }: { lock: boolean }): Promise<{ markdown: string; inTrash: boolean } | null> {
+  let query = db.selectFrom("content_nodes").select(["markdown", "deleted_at"]).where("workspace_id", "=", workspaceId).where("id", "=", noteId);
+  if (lock) query = query.forUpdate();
+  const row = await query.executeTakeFirst();
+  return row ? { markdown: row.markdown ?? "", inTrash: row.deleted_at !== null } : null;
+}
+
+/** The note's attributes of `keys` as stored (value, type, inheritance, source). */
+export async function storedAttributesForJob(workspaceId: string, noteId: string, keys: readonly string[]): Promise<Array<{ key: string; value: string; value_type: string; is_inheritable: boolean; source: string }>> {
+  return db.selectFrom("node_attributes").select(["key", "value", "value_type", "is_inheritable", "source"])
+    .where("workspace_id", "=", workspaceId).where("node_id", "=", noteId).where("key", "in", [...keys]).execute();
 }

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateNote } from "../lib/data";
+import { pagesFromPdfUrl, pdfNoteShape, pdfTextAsBody, pdfTextFromUploadBody } from "@onden/markdown/note-pages";
 
 const extractPdfText = vi.fn();
 const extractPdfPageTexts = vi.fn();
@@ -200,5 +201,32 @@ describe("the tabs a note made from a PDF is created with", () => {
     expect(made[0]!.markdown).toBe("");
     // Negative control: a note with a 手寫 tab but no 「內容」 record opens on 「內容」 as before.
     expect(defaultTabKey(buildViewTabs({ views: [{ ...views[0]!, name: "手寫" }], ...base }))).toBe(CONTENT_TAB);
+  });
+});
+
+describe("a new upload and the server's conversion of an older PDF note write the same note", () => {
+  beforeEach(() => {
+    extractPdfPageTexts.mockReset(); extractPdfPageTexts.mockResolvedValue({ status: "text", pages: ["Hello [[1]] paper", "", "Page three"] });
+  });
+
+  it("same tabs, same page list (but for the run id), same attributes in the same order; the body is empty in both", async () => {
+    const url = "/api/media/p.pdf";
+    const made: CreateNote[] = [];
+    await createPdfNote(file("paper.pdf", "application/pdf"), { upload: async () => url, create: async (i) => { made.push(i); return i; }, notify: vi.fn() });
+    // What backend services/pdfPageConversion.ts planPdfNote passes for an older note of the same file whose body is the upload's text
+    // (its only tab records are these; no other tabs, so no pin offset): the run of `pagesFromPdfUrl`, the text under the run id.
+    const olderBody = pdfTextAsBody("Hello [[1]] paper\n\n\nPage three");
+    const converted = pdfNoteShape({ pages: pagesFromPdfUrl(url), pdfText: { pdf: pdfTextFromUploadBody(olderBody)! }, showContent: false });
+
+    const upload = sameRun(made[0]!);
+    expect(upload.markdown).toBe("");
+    expect(upload.views).toEqual(converted.tabs);
+    expect(upload.attributes!.map((a) => a.key)).toEqual(converted.attributes.map((a) => a.key));
+    const listOf = (attrs: ReadonlyArray<{ key: string; value: string }>) => attrs.find((a) => a.key === "note_pages")!.value;
+    // The conversion keeps the run id "pdf" so the strokes' `pdf:<n>` keys stay; a new upload mints one. Nothing else differs.
+    expect(listOf(upload.attributes!).replace('"RUN"', '"pdf"')).toBe(listOf(converted.attributes));
+    // The text: by page for an upload (it read the pages one by one), the whole run's for a conversion (the server has no PDF reader).
+    expect(Object.values(JSON.parse(upload.attributes!.find((a) => a.key === "pdf_text")!.value) as Record<string, string>)).toEqual(["Hello [[1]] paper", "Page three"]);
+    expect(JSON.parse(converted.attributes.find((a) => a.key === "pdf_text")!.value)).toEqual({ pdf: "Hello [[1]] paper\n\n\nPage three" });
   });
 });

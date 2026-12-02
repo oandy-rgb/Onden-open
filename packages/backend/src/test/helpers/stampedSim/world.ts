@@ -164,6 +164,26 @@ export class StampedWorld {
     return 6;
   }
 
+  /**
+   * A copy that changes on its own from here (the exhaustive run branches from it instead of replaying every prefix). Every array, map, set and plain object
+   * the world or a node or the network keeps is copied one level down (stores and cells are never changed in place, only replaced); the rng is shared, so
+   * fork only a world whose rng keeps no state.
+   */
+  fork(): this {
+    const one = <T extends object>(x: T): T => {
+      const c = Object.create(Object.getPrototypeOf(x)) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(x)) {
+        c[k] = Array.isArray(v) ? [...v] : v instanceof Map ? new Map([...v].map(([a, b]) => [a, b instanceof Set ? new Set(b) : b])) : v instanceof Set ? new Set(v)
+          : v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype ? { ...v } : v;
+      }
+      return c as T;
+    };
+    const c = one(this) as this & { nodes: SimNode[]; net: MemoryNetwork<Msg> };
+    c.nodes = this.nodes.map(one);
+    c.net = one(this.net);
+    return c;
+  }
+
   /** The unit as a node sees it (own and following `*`). */
   unit(n: SimNode, a: UnitAddress): Unit | undefined { return effectiveUnit(n.store, a); }
   tick(ms: number): void { this.now += ms; }

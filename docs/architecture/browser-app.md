@@ -17,7 +17,7 @@
 │  1. Web Locks：同時只有一個分頁       │  {request id,     │   ├ 每個 /api 請求 ─▶ 本機登入的 cookie ─▶ app.fetch │
 │  2. 啟動 worker，等 ready             │   method, path,   │   ├ 週期工作（任務排程、工作區時鐘…）           │
 │  3. installFetchBridge：/api/*、/health│   headers, body}  │   └ 存檔（saveLoop）                           │
-│     與 EventSource 換成走 worker      │ ◀─────────────── │ PGlite（記憶體）← 首次：snapshot.tar.gz         │
+│     與 EventSource 換成走 worker      │ ◀─────────────── │ PGlite（記憶體）← 首次：snapshot.bin         │
 │  4. 載入同一個 AppRoot                │  head/chunk/end   │                  ← 之後：OPFS／IndexedDB 的副本  │
 │ TrialNotice：「試用版」標示、備份、   │                   │ snapshotStore：OPFS（優先）／IndexedDB／無       │
 │   清範例、重新開始                    │                   └───────────────────────────────────────────────┘
@@ -34,7 +34,7 @@
 | `backend/src/browser/localSession.ts` | 單一本機使用者：worker 自己登入，替每個請求補 session cookie |
 | `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義） |
 | `backend/src/browser/unavailable.ts` | 試用版沒有的功能（§7） |
-| `backend/src/browser/prepareSnapshot.ts` | 建置時在 Node 上先套完遷移，輸出 `snapshot.tar.gz` |
+| `backend/src/browser/prepareSnapshot.ts` | 建置時在 Node 上先套完遷移，輸出 `snapshot.bin` |
 | `backend/browser-shims/` | 打包時的 Node 替身（`node:crypto`、`archiver`→fflate、`buffer`…），不屬於 `src/` |
 | `markdown/src/browserBridge.ts` | 頁面與 worker 的訊息型別（兩邊共用，型別而已） |
 | `frontend/src/browserApp/`、`frontend/src/lib/browserAppWorker.ts`、`lib/browserAppBridge.ts` | 頁面這一端：`browserAppWorker`（訊息→`Response`）、`browserAppBridge`（fetch／EventSource／下載連結；放在 `lib/` 是因為 `window`／`document` 的主人是 `lib/`）、`BrowserAppShell`、`TrialNotice` |
@@ -101,7 +101,7 @@
 
 ## 5. 預先遷移好的快照：首次開啟不跑遷移
 
-`prepareSnapshot.ts` 在建置時用 Node 跑完全部遷移與 better-auth 的表、建立本機帳號、關掉需要網路的模組，輸出 `snapshot.tar.gz`（gzip，約 5.5 MiB）。傾印前先 `awaitAllDispatchers()`（設定過程排入的提交後工作要進快照），結束走 `pool.end()`（先排空再結束；`makeOldCopy.ts` 同）。
+`prepareSnapshot.ts` 在建置時用 Node 跑完全部遷移與 better-auth 的表、建立本機帳號、關掉需要網路的模組，輸出 `snapshot.bin`（內容是 gzip tar，約 5.5 MiB；檔名不用 `.gz`，因為 Android 殼的打包器會把 `.gz` 資產解壓並拿掉副檔名，worker 取回後自己標上 gzip 型別，建置最後由 `scripts/browserNoGzFetch.mjs` 檢查）。傾印前先 `awaitAllDispatchers()`（設定過程排入的提交後工作要進快照），結束走 `pool.end()`（先排空再結束；`makeOldCopy.ts` 同）。
 首次開啟時 worker 從它還原，**不跑 150 支遷移**（實驗量到記憶體建庫＋遷移約 3.6–4.0 秒）。之後的新版若多了遷移，worker 仍內嵌了遷移 SQL，開機時先在記憶體裡對已存的副本補跑，成功並存好新副本才取代舊的；失敗、或副本比程式新，都不動舊副本（§12.1）。
 
 首次開啟（`e2e/browser-app/measure.mjs`：本機 Chromium headless、無 HTTP 快取、靜態檔不經壓縮傳輸，重複兩次的結果相差 < 5%）：
@@ -144,7 +144,7 @@ npm run build:browser        # 根目錄；產出 packages/frontend/dist-browser
 npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # 兩個參數都可省略（§12.6）；另會寫 build.json（§12.5）
 ```
 
-- 三步：Node 上先套遷移並輸出 `snapshot.tar.gz`（`prepareSnapshot.ts`）→ esbuild 把 `worker.ts` 打包成 `worker.js`（`node:*` 換成 `browser-shims/`）→ vite 用 `vite.browser.config.ts` 建頁面，再把 PGlite 的 wasm／資料／擴充複製進去。
+- 三步：Node 上先套遷移並輸出 `snapshot.bin`（`prepareSnapshot.ts`）→ esbuild 把 `worker.ts` 打包成 `worker.js`（`node:*` 換成 `browser-shims/`）→ vite 用 `vite.browser.config.ts` 建頁面，再把 PGlite 的 wasm／資料／擴充複製進去。
 - **正式版不受影響**：頁面是獨立的 vite 設定與 `browser.html`，不經 Astro，也不進 `packages/frontend/scripts/check-boot-bundle.mjs`；正式版沒有任何新的 import（`browserApp/` 只被 `browser.html` 用，守門 `browserApp.guard.test.ts` 釘住）。`npm run build` 照舊通過。
 - 唯一碰到共用程式的地方：`localDbWorker.ts` 找 `sql.js` 的路徑與 `lib/pdf/pdfjs.ts` 找 PDF worker 的位址（瀏覽器版都放在頁面旁邊、可以放在子資料夾；正式版不變）、`db.ts`／`dbPglite.ts`／`backgroundJobs.ts`／`config.ts` 各一個注入點（`useDatabaseSnapshot`、`useJobRunner`、`setEnvironment`）。
 
@@ -152,10 +152,10 @@ npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # �
 
 | 檔案 | gzip |
 | --- | ---: |
-| `snapshot.tar.gz`（預先遷移好的資料庫） | 5.4 MiB |
+| `snapshot.bin`（預先遷移好的資料庫） | 5.4 MiB |
 | `pglite.wasm`（Postgres） | 3.1 MiB |
 | `pglite.data`（Postgres 的檔案系統映像） | 2.0 MiB |
-| `pgcrypto.tar.gz` | 1.1 MiB |
+| `pgcrypto.bin` | 1.1 MiB |
 | `worker.js`（後端＋150 支遷移 SQL） | 1.1 MiB |
 | 頁面 JS／CSS／字型（開機會用到的） | 約 1.2 MiB |
 | `media-sw.js`（Service Worker，第 4 批） | 1.4 KiB |
@@ -315,7 +315,7 @@ npm run scan:browser        # 只掃描建置結果，不複製
   | `/home/runner/…`、`/home/postgres/.pgpass`、`user@example.com`、`10.0.0.0` 等網段表 | 第三方套件自己發布的偵錯字串、示範網域、保留網段表 | 逐項排除（`/home/runner/`、`/home/postgres/`、`@example.com／org／net`、`0.x` 與 `.0` 結尾的網段起點、版本號形狀） |
   | `worker.meta.json` 裡的 `/home/user/Onden/…` | esbuild 的建置副產品，**真的**含這台機器的路徑 | 不發布（`notPublished`）；掃描也不看它 |
   新增的排除要改 `browserReleaseScan.mjs` 並附理由；沒有「全部放行」的開關。守門測試 `browserRelease.guard.test.ts`（10 個）涵蓋掃描與發布腳本的各個拒絕與成功情況。
-- **子路徑修正（這一批找到的真問題）**：PGlite 的 contrib 擴充（`pgcrypto`、`pg_trgm`）在打包後的 `worker.js` 裡以 `new URL("../pgcrypto.tar.gz", import.meta.url)` 取檔，`../` 在 `/onden/worker.js` 會跳出子路徑，第 2 批只在根目錄測過所以沒發現。建置時把這兩處改成 `./`（`build-browser.mjs`，只准剛好兩處，數量變了就讓建置失敗而不是讓頁面壞掉）。冒煙 e2e 現在固定在 `/onden-trial/` 子路徑跑一遍。
+- **子路徑修正（這一批找到的真問題）**：PGlite 的 contrib 擴充（`pgcrypto`、`pg_trgm`）在打包後的 `worker.js` 裡以 `new URL("../pgcrypto.tar.gz", import.meta.url)` 取檔（2026-11-30 起建置時連檔名一起改成 `pgcrypto.bin`、`pg_trgm.bin`、`vector.bin`，並在建置最後檢查沒有會被 fetch 的 `.gz`：`scripts/browserNoGzFetch.mjs`），`../` 在 `/onden/worker.js` 會跳出子路徑，第 2 批只在根目錄測過所以沒發現。建置時把這三處（`pgcrypto`、`pg_trgm`、`vector`）改成 `./`（`build-browser.mjs`，只准剛好三處，數量變了就讓建置失敗而不是讓頁面壞掉）。冒煙 e2e 現在固定在 `/onden-trial/` 子路徑跑一遍。
 - 發布位置要 HTTPS（OPFS、Web Locks 需要安全來源；`localhost` 也算）。純靜態：不需要任何伺服器設定，只有 `.wasm` 要 `application/wasm`（GitHub Pages 預設就是）。
 
 ## 14. 圖片與檔案（第 4 批）

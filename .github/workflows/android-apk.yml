@@ -7,6 +7,12 @@ name: Android APK (debug)
 # nothing and uses no secret.
 on:
   workflow_dispatch:
+    inputs:
+      edition:
+        description: "server = the real app (server pages, com.onden.app); local = the browser app with its database on the device (com.onden.local, installs next to the real one)"
+        type: choice
+        options: [server, local]
+        default: server
 
 permissions:
   contents: read
@@ -20,6 +26,9 @@ jobs:
     name: Debug APK — unit tests · assemble
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # capacitor.config.ts and android/app/build.gradle read this; empty (a push or an old dispatch) is "server".
+      ONDEN_SHELL_EDITION: ${{ inputs.edition || 'server' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -46,7 +55,14 @@ jobs:
       - run: npm ci
 
       - name: Copy the built-in pages
+        if: env.ONDEN_SHELL_EDITION == 'server'
         run: npm run build:cap -w packages/frontend
+
+      # The browser app (packages/frontend/dist-browser): the database runs on the device. Its build refuses a
+      # fetched ".gz" file name, which the Android asset packager would unpack and rename.
+      - name: Build the local edition's pages
+        if: env.ONDEN_SHELL_EDITION == 'local'
+        run: npm run build:browser
 
       - name: Sync Capacitor into the Android project
         working-directory: packages/frontend
@@ -64,7 +80,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: onden-debug-apk
+          name: ${{ env.ONDEN_SHELL_EDITION == 'local' && 'onden-debug-apk-local' || 'onden-debug-apk' }}
           path: packages/frontend/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7

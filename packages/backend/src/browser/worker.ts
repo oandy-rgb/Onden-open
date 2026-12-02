@@ -67,11 +67,13 @@ let journalReady: Promise<Journal | undefined> | undefined;
 const journalOnce = () => (journalReady ??= temporary ? Promise.resolve(undefined) : openJournal().catch(() => undefined));
 
 /** The packaged, already-migrated database (scripts/build-browser.mjs): a first open starts from it
- *  instead of running every migration in the browser. */
+ *  instead of running every migration in the browser. The file is a gzip tar named "snapshot.bin", not "*.gz": Android's
+ *  asset packager unpacks ".gz" assets and drops the suffix. PGlite decides "compressed" from the blob's type, which a
+ *  host gives by file name, so the type is set here and does not depend on the host. */
 async function packagedSnapshot(): Promise<Blob> {
-  const response = await fetch(new URL("./snapshot.tar.gz", import.meta.url));
+  const response = await fetch(new URL("./snapshot.bin", import.meta.url));
   if (!response.ok) throw new Error(`the packaged database could not be loaded (${response.status})`);
-  return response.blob();
+  return new Blob([await response.arrayBuffer()], { type: "application/x-gzip" });
 }
 
 async function boot() {

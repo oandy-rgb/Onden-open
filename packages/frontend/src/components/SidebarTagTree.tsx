@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction, type DragEvent, type KeyboardEvent } from "react";
 import { ChevronRight, Eye, EyeOff, Pin, PinOff, Plus, Pencil, Trash2 } from "lucide-react";
-import { useAppSelector, consumeSidebarTagsFocus, useSelectedId, useAllNodes } from "../lib/appStore";
+import { consumeSidebarTagsFocus, useSelectedId, useAllNodes, useSidebarTagsFocusPending, useTagRows } from "../lib/appStore";
 import { t, tn } from "../lib/i18n";
 import { classNames } from "../lib/utils";
 import { PREFS, usePersistedFlag } from "../lib/prefs";
@@ -103,7 +103,7 @@ export default function SidebarTagTree({ nav, rename, onCreateTag, onCreateInsid
   /** Given: the ＋ and filter are in the sidebar's tabs' row, not above the list. */
   tools?: TagTabTools;
 }) {
-  const tags = useAppSelector((s) => s.data.tags ?? EMPTY_TAGS);
+  const tags = useTagRows() ?? EMPTY_TAGS;
   const nodes = useAllNodes();
   const openTagId = useSelectedId();
   // Tag definitions (rename, delete, moving under another tag) are the workspace owner's.
@@ -159,7 +159,7 @@ export default function SidebarTagTree({ nav, rename, onCreateTag, onCreateInsid
   const hiddenCount = outOfList.size + workspaceHidden.length;
 
   // 「前往標籤」: open the section and, once it is drawn, put focus on its first row.
-  const focusRequested = useAppSelector((s) => s.sidebarTagsFocusPending);
+  const focusRequested = useSidebarTagsFocusPending();
   const [focusNext, setFocusNext] = useState(false);
   useEffect(() => {
     if (!focusRequested || !consumeSidebarTagsFocus()) return;

@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { reads, type NoteSearchOutcome } from "../lib/data";
 import type { ContentNode } from "../lib/api";
-import { useAppSelector, selectSearchableNodes } from "../lib/appStore";
+import { useSearchableNodes, useSidebarSearchText } from "../lib/appStore";
 import { parseSearchQuery, type Snippet } from "@onden/markdown";
 import { ancestorsOf, indexById } from "../lib/treeWalk";
 
@@ -40,9 +40,9 @@ function exactTitleRanges(text: string, title: string): [number, number][] {
 }
 
 export function useOverviewSearch() {
-  const overviewSearch = useAppSelector((s) => s.overviewSearch);
+  const overviewSearch = useSidebarSearchText();
   // Hidden notes are searchable too, as in the palette and on the server.
-  const overviewNodes = useAppSelector(selectSearchableNodes);
+  const overviewNodes = useSearchableNodes();
   const [answer, setAnswer] = useState<Answer | null>(null);
 
   const query = overviewSearch.trim();

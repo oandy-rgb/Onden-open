@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { isTagBoard } from "../lib/nodeTags";
-import { addToast, getAppState, useAllNodes } from "../lib/appStore";
+import { addToast, useAllNodes, hasTag } from "../lib/appStore";
 import { dayNotes } from "../lib/data";
 import { t } from "../lib/i18n";
 import { CONTENT_TAB, activeTabKey } from "../lib/viewTabs";
@@ -158,4 +157,4 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   };
 }
 
-const splitRightIsTag = (id: string): boolean => isTagBoard(getAppState().data, id);
+const splitRightIsTag = (id: string): boolean => hasTag(id);

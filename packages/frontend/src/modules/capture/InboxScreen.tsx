@@ -9,7 +9,7 @@ import { FolderInput, Inbox, ListChecks, Trash2 } from "lucide-react";
 import { ellipsize, plainInline, stripLineMarker } from "@onden/markdown";
 import { parseTaskInput } from "@onden/markdown/task-parse";
 import type { ContentNode } from "../../lib/api";
-import { selectOverviewNodes, useAppSelector, useTagRows, useAllNodes } from "../../lib/appStore";
+import { useTagRows, useAllNodes, useOverviewNodes } from "../../lib/appStore";
 import { nodeActions, taskWriter, tagWriter } from "../../lib/data";
 import { getLocale, useT } from "../../lib/i18n";
 import { dayAndClock } from "../../lib/localDate";
@@ -37,7 +37,7 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
   const t = useT();
   const phone = useIsMobile();
   const nodes = useAllNodes();
-  const overviewNodes = useAppSelector(selectOverviewNodes);
+  const overviewNodes = useOverviewNodes();
   const tags = useTagRows() ?? [];
   const tasksOn = useTasksEnabled();
   const tagId = inboxTagId(tags);

@@ -5385,7 +5385,13 @@
           "file": "packages/frontend/src/lib/appStore.ts",
           "exports": [
             "useNode",
-            "getNode"
+            "getNode",
+            "useSelectedId",
+            "useMembershipGated",
+            "useOverviewNodes",
+            "useDraftOf",
+            "useModulesSwitchedOn",
+            "watchOpenNote"
           ]
         }
       ],

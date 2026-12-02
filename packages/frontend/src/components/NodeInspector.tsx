@@ -3,7 +3,7 @@ import { parseBlocks } from "@onden/markdown";
 import { blockAnchorsEnabled, watchAnchors } from "../lib/blockAnchorStore";
 import { noteNeighborhood } from "../lib/noteNeighborhood";
 import type { ContentNode } from "../lib/api";
-import { useAppSelector, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
+import { useOnline, useTagRows, useAllNodes, useEdges } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import "./OverviewEditor.css";
 import "./InfoTagsTab.css";
@@ -88,7 +88,7 @@ function NodeInspector({
   const online = useOnline();
   const tags = useTagRows() ?? NO_TAGS;
   const nodes = useAllNodes();
-  const edges = useAppSelector((s) => s.data.edges);
+  const edges = useEdges();
   // A viewer (or only a viewer of the note's space) reads the fields only.
   const canEdit = useCapabilities(online).canEdit(node);
   // The tab the person picked by hand; until then it follows the note.

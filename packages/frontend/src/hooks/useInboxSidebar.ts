@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useAppSelector, useOnline } from "../lib/appStore";
+import { useOnline, useBootstrapped, useMembershipGated, useWorkspaceId } from "../lib/appStore";
 import type { SidebarInbox } from "./sidebarInboxTypes";
 import { useInboxGovernance } from "./useInboxGovernance";
 import { useStableCallback } from "./useStableCallback";
@@ -15,10 +15,10 @@ type Decision = "approve" | "reject";
  * ONE identity across renders, grouped as the sidebar's inbox group.
  */
 export function useInboxSidebar(refresh: () => Promise<void>) {
-  const bootstrapped = useAppSelector((s) => s.bootstrapped);
+  const bootstrapped = useBootstrapped();
   const online = useOnline();
-  const membershipGated = useAppSelector((s) => s.membershipGated);
-  const workspaceId = useAppSelector((s) => s.data.workspace.id);
+  const membershipGated = useMembershipGated();
+  const workspaceId = useWorkspaceId();
   // Wait for the checked workspace; editor/data updates do not invalidate it.
   // A reject is an inverse-undo of node state, so it refreshes the tree.
   const governance = useInboxGovernance({

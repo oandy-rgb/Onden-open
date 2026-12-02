@@ -59,7 +59,7 @@ import { claimNoteTitleFocus, focusTitleField, onNoteTitleFocusRequest } from ".
 import { PREFS, usePersistedFlag } from "../lib/prefs";
 import { requestSplitClose, requestSplitOpen, useSplit } from "../lib/splitViewStore";
 import { CONTENT_TAB } from "../lib/viewTabs";
-import { addToast, getAppState, useLineWords, useTagRows } from "../lib/appStore";
+import { addToast, getTags, useLineWords, useTagRows } from "../lib/appStore";
 
 import { ellipsize } from "@onden/markdown";
 import { Segmented, TextArea, Pressable, layerClass } from "./ui";
@@ -288,7 +288,7 @@ export default function OverviewEditor({
     const run = async () => {
       try {
         const { moduleTagId } = await changeModuleImport(moduleId, true, online);
-        written = getAppState().data.tags?.find((tag) => tag.id === moduleTagId)?.name ?? name;
+        written = getTags().find((tag) => tag.id === moduleTagId)?.name ?? name;
         return true;
       } catch { return false; } // the writer reported it
     };

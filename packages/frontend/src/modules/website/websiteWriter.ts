@@ -2,8 +2,8 @@ import { hasApiErrorCode, type SiteConfig } from "../../lib/api";
 import type { PublishPreview } from "@onden/contract";
 import type { PublishBody } from "./publishPreview";
 import { t } from "../../lib/i18n";
-import { reads, writersFor, type WriterOptions } from "../../lib/data";
-import { getAppState } from "../../lib/appStore";
+import { reads, writersFor, type WriterOptions, getSiteChrome } from "../../lib/data";
+import { getOpenWorkspaceId } from "../../lib/appStore";
 import { randomUUID } from "../../lib/uuid";
 import { chromeRevision, validateDesign, type SiteDesign, type SiteDesignV2 } from "@onden/site";
 import { designForSave } from "./studio/designModel";
@@ -20,7 +20,6 @@ export function makeWebsiteWriter(options: WriterOptions = {}) {
   const writers = writersFor(options);
   const workspace = writers.workspace;
   const onlineWrite = writers.online;
-  const data = () => getAppState().data;
   return {
     saveSettings: (config: SiteConfig, options: { keepalive?: boolean } = {}) => workspace.saveDesign({ config }, options),
     /** Save the home studio's design. What is sent is the stored v3 design with the studio's changes laid over it (designForSave). What is sent is the design after
@@ -30,7 +29,7 @@ export function makeWebsiteWriter(options: WriterOptions = {}) {
      *  missed a newer save elsewhere is refused (409 design_stale) instead of
      *  replacing that design with its copy (D119). */
     saveHomeDesign: (design: SiteDesignV2, options: { keepalive?: boolean } = {}) => {
-      const current = data().chrome;
+      const current = getSiteChrome();
       return workspace.saveDesign({
         chrome: { ...designForSave(current, design), rev: randomUUID() },
         chromeBase: chromeRevision(current),
@@ -42,13 +41,13 @@ export function makeWebsiteWriter(options: WriterOptions = {}) {
     saveSiteDesign: (design: SiteDesign, options: { keepalive?: boolean } = {}) =>
       workspace.saveDesign({
         chrome: { ...validateDesign(design).design, rev: randomUUID() },
-        chromeBase: chromeRevision(data().chrome),
+        chromeBase: chromeRevision(getSiteChrome()),
       }, options),
     /** 「一起發布」: mark these notes published (owner only, online). A note the
      *  owner may not publish (its space does not publish) is in `failed`; the
      *  others are published. */
     includeNotes: (noteIds: string[]) =>
-      onlineWrite<IncludeResult>(`workspace:${data().workspace.id}:publish-include`, "/api/publish/include", JSON.stringify({ noteIds }), t("Publishing needs a connection.")),
+      onlineWrite<IncludeResult>(`workspace:${getOpenWorkspaceId()}:publish-include`, "/api/publish/include", JSON.stringify({ noteIds }), t("Publishing needs a connection.")),
     /** 「一起不發布」: keep the note and every live note under it off the site in
      *  one action (one undo on the server). Owner only, online. Throws when
      *  refused or not sent (reported by the online write); the local copy of the
@@ -62,6 +61,6 @@ export function makeWebsiteWriter(options: WriterOptions = {}) {
       reads.modules.website.publishPreview<PublishPreview>({ ...input, home_node_id: input.home_node_id ?? undefined }),
     /** Publish exactly the previewed candidate: a changed site answers 409 preview_stale. */
     publish: (input: PublishBody & { preview_hash: string }) =>
-      onlineWrite<{ url: string }>(`workspace:${data().workspace.id}`, "/api/publish", JSON.stringify({ ...input, home_node_id: input.home_node_id ?? undefined }), t("Publishing needs a connection.")),
+      onlineWrite<{ url: string }>(`workspace:${getOpenWorkspaceId()}`, "/api/publish", JSON.stringify({ ...input, home_node_id: input.home_node_id ?? undefined }), t("Publishing needs a connection.")),
   };
 }

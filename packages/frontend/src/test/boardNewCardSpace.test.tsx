@@ -72,6 +72,6 @@ describe("a card made by double-clicking the board", () => {
   it("passes the board's space when it creates the note", () => {
     // useBoardWorkspace is too large to mount here; the call is the whole behaviour.
     const source = readFileSync(`${process.cwd()}/src/hooks/useBoardWorkspace.ts`, "utf8");
-    expect(source).toMatch(/createNodeRaw\(t\("New note"\)[^\n]*boardSpaceId\(getAppState\(\)\.data\.nodes, canvasId\)/);
+    expect(source).toMatch(/createNodeRaw\(t\("New note"\)[^\n]*boardSpaceId\(getNodes\(\), canvasId\)/);
   });
 });

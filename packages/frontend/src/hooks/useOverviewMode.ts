@@ -22,7 +22,7 @@ import { useCapabilities } from "../lib/capabilities";
 import { openTaskSheet } from "../modules";
 import { resolveTaskRef, taskLineRange, taskRefById, type TaskRef } from "../lib/taskRefs";
 import { setPendingCursor } from "../lib/cursorHandoff";
-import { useAppSelector, setSelectedId, addToast, selectOverviewNodes, selectOverviewSelectedNode, useOnline, useAllNodes } from "../lib/appStore";
+import { setSelectedId, addToast, useOnline, useAllNodes, useOverviewNodes, useOverviewSelectedNode } from "../lib/appStore";
 import { onPageHide } from "../lib/pageHide";
 
 interface UseOverviewModeOptions {
@@ -40,8 +40,8 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
   const online = useOnline();
   const capabilities = useCapabilities(online);
   const dataNodes = useAllNodes();
-  const overviewNodes = useAppSelector(selectOverviewNodes);
-  const overviewSelectedNode = useAppSelector(selectOverviewSelectedNode);
+  const overviewNodes = useOverviewNodes();
+  const overviewSelectedNode = useOverviewSelectedNode();
 
   const [versionHistory, setVersionHistory] = useState<{ nodeId: string; versions: Array<{ id: string; title: string; markdown: string; changed_at: string; actor_name: string | null; actor_type: string | null }> } | null>(null);
   const nodeVersions = versionHistory?.nodeId === overviewSelectedNode?.id ? versionHistory?.versions ?? [] : [];

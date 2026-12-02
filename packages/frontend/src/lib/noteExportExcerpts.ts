@@ -1,7 +1,7 @@
 import { embedMatches, expandExcerptEmbeds } from "@onden/markdown";
 import { anchorSpansOf, type AnchorSpan } from "./blockAnchorStore";
 import { readPartLink } from "./blockLinks";
-import { getAppState } from "./appStore";
+import { getNodes } from "./appStore";
 import { resolveEmbed } from "./embeds";
 import { embedSource } from "./embedSources";
 import { untitledTitle } from "./noteLabel";
@@ -15,7 +15,7 @@ import type { NoteExportSnapshot } from "./noteExport";
  *  as written. Other embeds are not touched. Publishing does the same for
  *  excerpts only, at publish time (backend publishing/excerptEmbeds.ts). */
 export function expandExcerpts(snapshot: NoteExportSnapshot, wanted: ReturnType<typeof embedMatches>): Promise<NoteExportSnapshot> {
-  const nodes = getAppState().data.nodes;
+  const nodes = getNodes();
   const bodies = new Map<string, { markdown: string; anchors: AnchorSpan[]; id?: string }>();
   return Promise.all(wanted.map(async (m) => {
     if (m.blockId) {

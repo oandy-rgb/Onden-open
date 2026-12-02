@@ -2,7 +2,7 @@
 // is told in plain words (writeErrors) and the page keeps what it showed.
 
 import { formatLineTime, type DayItem } from "@onden/markdown";
-import { addToast, getAppState, useTaskRows } from "../../../lib/appStore";
+import { addToast, useTaskRows, getTask } from "../../../lib/appStore";
 import { t } from "../../../lib/i18n";
 import type { TimeSlot } from "./timelineSlots";
 import { taskWriter, writeErrors, type TaskPatch } from "../../../lib/data";
@@ -48,7 +48,7 @@ type Placement = { when_date: string | null; someday: boolean | null; time: stri
  *  tells it with a 「復原」 that puts back what it had. The line in its note is rewritten by the
  *  server (syncTaskLine). False when the task is done, gone, or the write was refused. */
 export async function scheduleTaskAt(id: string, date: string, slot: TimeSlot): Promise<boolean> {
-  const task = getAppState().data.tasks.find((row) => row.id === id);
+  const task = getTask(id);
   if (!task || task.status === "done") return false;
   const before: Placement = { when_date: task.when_date ?? null, someday: task.someday ? true : null, time: task.time ?? null, until: task.until ?? null };
   const moved = await writeTaskFields(id, { time: slot.time, until: slot.until, ...(before.when_date !== date || before.someday ? { when_date: date, someday: null } : {}) });

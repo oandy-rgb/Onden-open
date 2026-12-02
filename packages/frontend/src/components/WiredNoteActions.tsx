@@ -5,7 +5,7 @@
 import { layerClass } from "./ui";
 import { drafts, nodeActions, noteActionsFor } from "../lib/data";
 import { FIND_IN_NOTE_EVENT } from "../lib/findInNote";
-import { useAppSelector, setOverviewView, setSelectedId, useOnline, useTagRows } from "../lib/appStore";
+import { setOverviewView, setSelectedId, useOnline, useTagRows, useOverviewView } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import { importedModules, type NoteCommand } from "../modules";
 import { useModuleFilter } from "../hooks/useModuleFilter";
@@ -41,7 +41,7 @@ export function WiredNoteActions({ node, wiring, onVersionHistory, editor }: Pro
   const isImported = useModuleFilter();
   const online = useOnline();
   const allTags = useTagRows();
-  const view = useAppSelector((s) => s.overviewView);
+  const view = useOverviewView();
   const caps = useCapabilities(online);
   const canEdit = caps.canEdit(node);
   // Modules add their own header controls (FrontendModule.noteHeaderAction: skills' 交給 AI).

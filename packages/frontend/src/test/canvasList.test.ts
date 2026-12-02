@@ -15,7 +15,8 @@ vi.mock("../lib/localDb", () => ({
 import { ApiError, noWorkspaceData, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
 import * as db from "../lib/localDb";
 import { canvasList } from "../lib/canvasList";
-import { getAppState, resetAppState, selectCanvases, setData } from "../lib/appStore";
+import { resetAppState, setData, useCanvases } from "../lib/appStore";
+import { renderHook } from "@testing-library/react";
 import { makeCanvasWriter, type CanvasCtx } from "../lib/data/canvasWriter";
 import { makeNoteWriter } from "../lib/data/noteWriter";
 import { setPending } from "../lib/data/syncStatus";
@@ -69,11 +70,11 @@ describe("the canvas list is the canvas nodes", () => {
 
   it("the store selector keeps one array while no canvas changed (a body edit elsewhere)", () => {
     resetAppState({ data: { ...noWorkspaceData, nodes: [board("b", "Board"), note] } });
-    const first = selectCanvases(getAppState());
+    const first = renderHook(useCanvases).result.current;
     setData((data) => ({ ...data, nodes: data.nodes.map((n) => n.id === "n1" ? { ...n, markdown: "edited" } : n) }));
-    expect(selectCanvases(getAppState())).toBe(first);
+    expect(renderHook(useCanvases).result.current).toBe(first);
     setData((data) => ({ ...data, nodes: data.nodes.map((n) => n.id === "b" ? { ...n, title: "Renamed" } : n) }));
-    expect(selectCanvases(getAppState()).map((row) => row.title)).toEqual(["Renamed"]);
+    expect(renderHook(useCanvases).result.current.map((row) => row.title)).toEqual(["Renamed"]);
   });
 
   it("a canvas created on another device takes a dropped note (was: 'no longer available')", async () => {

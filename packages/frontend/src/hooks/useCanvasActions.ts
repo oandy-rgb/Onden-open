@@ -24,7 +24,7 @@ const importRelations = importWriters.relation;
 const NO_DISPLAY: CardDisplaySettings = {};
 
 type Params = {
-  data: Bootstrap;
+  data: Pick<Bootstrap, "nodes">;
   online: boolean;
   selectedId: string | null;
   activeCanvas: Canvas | null;

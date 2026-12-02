@@ -16,7 +16,7 @@ import SpaceEmptyRow from "./SpaceEmptyRow";
 import { writableSpaces } from "../lib/newNoteTarget";
 import { t, useT, tn } from "../lib/i18n";
 import { useOverviewSearch } from "../hooks/useOverviewSearch";
-import { useAppSelector, setOverviewPane, setOverviewSearch, openOverviewSearch, closeOverviewSearch, consumeOverviewSearchFocus, selectOverviewNodes, selectOverviewSelectedNode, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
+import { setOverviewPane, setOverviewSearch, openOverviewSearch, closeOverviewSearch, consumeOverviewSearchFocus, useOnline, useTagRows, useAllNodes, useOverviewNodes, useOverviewPane, useOverviewSearchFocusPending, useOverviewSearchOpen, useOverviewSelectedNode, usePointers } from "../lib/appStore";
 import EmptyState from "./EmptyState";
 import { classNames, groupNodes } from "../lib/utils";
 import { noteActionsFor } from "../lib/data";
@@ -76,7 +76,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
   // H4 store subscriptions — this is exactly the slice the sidebar reads, so
   // typing in the editor (draft slice) never re-renders it, while typing in
   // the search box re-renders the SIDEBAR only.
-  const storedPane = useAppSelector((s) => s.overviewPane);
+  const storedPane = useOverviewPane();
   const mobileLayout = useIsMobile();
   // 收件匣 is a tab beside 筆記 on every screen; 標籤 is a phone tab (on a
   // wide screen the tags are the section under the notes). Without the inbox
@@ -98,11 +98,11 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
     setPref(PREFS.sidebarPane, storedPane);
   }, [mobileLayout, storedPane]);
   const online = useOnline();
-  const overviewNodes = useAppSelector(selectOverviewNodes);
+  const overviewNodes = useOverviewNodes();
   // The Open/Close-all toggle: computed once per node list, not per render.
   const groupIdsOfList = useMemo(() => groupNodes(overviewNodes).map((n) => n.id), [overviewNodes]);
-  const overviewSelectedNode = useAppSelector(selectOverviewSelectedNode);
-  const pointers = useAppSelector((s) => s.data.pointers);
+  const overviewSelectedNode = useOverviewSelectedNode();
+  const pointers = usePointers();
   const tags = useTagRows();
   const allNodes = useAllNodes();
   // A row's trash button shows exactly when Delete is in the note's action
@@ -113,8 +113,8 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
     noteActionsFor(node, { canEdit: caps.canEdit(node), isOwner: caps.isOwner, online, tags, isImported }).has("delete"), [caps, online, tags, isImported]);
   const { overviewSearch, overviewSearchResults, overviewSearchOutcome, overviewSearchFailed } = useOverviewSearch();
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchExpanded = useAppSelector((s) => s.overviewSearchOpen);
-  const searchFocusPending = useAppSelector((s) => s.overviewSearchFocusPending);
+  const searchExpanded = useOverviewSearchOpen();
+  const searchFocusPending = useOverviewSearchFocusPending();
   const searchOpen = searchExpanded || !!overviewSearch;
   const searchToggleRef = useRef<HTMLButtonElement>(null);
   const searchKeys = useKbdHint("focus-search");

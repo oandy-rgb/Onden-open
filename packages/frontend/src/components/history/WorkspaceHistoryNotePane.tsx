@@ -2,7 +2,7 @@
 // how the note looked at the end of the row's day.
 import { useEffect } from "react";
 import { nodeNeedsBody } from "../../lib/api";
-import { useAppSelector, useAllNodes } from "../../lib/appStore";
+import { useAllNodes, useDraftOf } from "../../lib/appStore";
 import { dataSync } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import NoteHistory from "./NoteHistory";
@@ -23,7 +23,7 @@ export default function WorkspaceHistoryNotePane({ noteId, day, online, onOpenNo
   const nodes = useAllNodes();
   const node = nodes.find((n) => n.id === noteId) ?? null;
   // The text being typed, when this is the note open in the editor.
-  const draft = useAppSelector((s) => s.selectedId === noteId ? s.overviewDraft : null);
+  const draft = useDraftOf(noteId);
   const needsBody = nodeNeedsBody(node);
   useEffect(() => { if (needsBody) void dataSync.hydrateNode(noteId); }, [needsBody, noteId]);
 

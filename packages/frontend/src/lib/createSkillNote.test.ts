@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFrontmatter, fieldValue } from "@onden/markdown";
-import type { ContentNode } from "./api";
-import { getAppState } from "./appStore";
+import { noWorkspaceData, type ContentNode } from "./api";
+import { resetAppState } from "./appStore";
 import { noteWriter } from "./data";
 import { changeModuleImport } from "./moduleLibrary";
 import { createSkillNote } from "./createSkillNote";
@@ -10,13 +10,13 @@ vi.mock("./data", async (original) => ({ ...await original<typeof import("./data
 vi.mock("./moduleLibrary", () => ({ changeModuleImport: vi.fn() }));
 vi.mock("./appStore", async (original) => {
   const real = await original<typeof import("./appStore")>();
-  return { ...real, getAppState: vi.fn(real.getAppState), addToast: vi.fn() };
+  return { ...real, addToast: vi.fn() };
 });
 
 const created = (id = "n-1"): { status: "synced"; node: ContentNode } =>
   ({ status: "synced", node: { id, title: "t", markdown: "", node_type: "content" } as ContentNode });
-const state = (modules: string[] | undefined, tags: object[] = []) => vi.mocked(getAppState).mockReturnValue(
-  { online: true, data: { workspace: modules ? { modules } : {}, tags } } as unknown as ReturnType<typeof getAppState>);
+const state = (modules: string[] | undefined, tags: object[] = []) => resetAppState(
+  { online: true, data: { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, ...(modules ? { modules } : {}) }, tags } as unknown as typeof noWorkspaceData });
 
 beforeEach(() => {
   vi.mocked(noteWriter.create).mockReset().mockResolvedValue(created() as never);

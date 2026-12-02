@@ -1,12 +1,12 @@
 // The task a focus is on, as the screens show it: its name, and the note it lives
 // in (the note beside the timer on a desktop). Both come from the local copy.
 
-import { useAppSelector, useAllNodes } from "../../../lib/appStore";
+import { useAllNodes, useTaskById } from "../../../lib/appStore";
 
 export type FocusTask = { title: string; noteId: string | null; noteText: string | null };
 
 export function useFocusTask(taskId: string | null | undefined): FocusTask | null {
-  const task = useAppSelector((s) => (taskId ? s.data.tasks.find((row) => row.id === taskId) ?? null : null));
+  const task = useTaskById(taskId);
   const nodes = useAllNodes();
   if (!taskId) return null;
   const own = nodes.find((node) => node.id === taskId);

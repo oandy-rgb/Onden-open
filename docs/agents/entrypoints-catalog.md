@@ -1434,7 +1434,7 @@ export const isServerNode = (value: unknown): value is ServerNode => ServerNode.
 
 ### 元件或程式要讀 appStore 裡的狀態（筆記、標籤、上線狀態、選取中的筆記…）
 
-- 入口：`frontend/src/lib/appStore.ts`（`useNode`、`getNode`）　項目 `store-read-named-hook`
+- 入口：`frontend/src/lib/appStore.ts`（`useNode`、`getNode`、`useSelectedId`、`useMembershipGated`、`useOverviewNodes`、`useDraftOf`、`useModulesSwitchedOn`、`watchOpenNote`）　項目 `store-read-named-hook`
 - 寫法：`import { getNode, useNode } from "./lib/appStore";
 export const useTitle = (id: string) => useNode(id)?.title; // 元件內用具名 hook
 export const titleOf = (id: string) => getNode(id)?.title; // 事件處理、非 React 程式用具名讀取

@@ -1,7 +1,7 @@
 import { memo, Suspense, useDeferredValue, useId, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ContentNode } from "../lib/api";
-import { useAppSelector, useAllNodes } from "../lib/appStore";
+import { useAllNodes, useCanvasMemberships, useEdges } from "../lib/appStore";
 import { findBacklinkSnippet, findMentionSnippet, type BacklinkSnippet } from "../lib/backlinks";
 import { setPendingCursor } from "../lib/cursorHandoff";
 import { countsAsBacklink } from "../lib/edgeKinds";
@@ -77,8 +77,8 @@ function SubNotesHeading({ id, count, folded, onToggle }: { id: string; count: n
 function NoteRelations({ node, onOpenNote, onOpenCanvas }: Props) {
   const t = useT();
   const nodes = useAllNodes();
-  const edges = useAppSelector((s) => s.data.edges);
-  const allCanvasMemberships = useAppSelector((s) => s.data.canvas_memberships);
+  const edges = useEdges();
+  const allCanvasMemberships = useCanvasMemberships();
   // The boards a note is on show only with the whiteboard imported.
   const canvasImported = useCanvasImported();
   const [allBacklinks, setAllBacklinks] = useState(false);

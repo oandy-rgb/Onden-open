@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getAppState, selectOverviewSelectedNode } from "../lib/appStore";
+import { getSelectedId, getOverviewSelectedNode } from "../lib/appStore";
 import { dialogEntryOf, moduleEntry, noteCommandModule, type ModuleTarget, type NoteCommand } from "../modules";
 import { useStableCallback } from "./useStableCallback";
 import { onFeatureRequest } from "../lib/featureRequest";
@@ -38,7 +38,7 @@ export function useWorkspaceModules({ setMode, refresh, openNote }: Options) {
   useEffect(() => onFeatureRequest(openFeature), [openFeature]);
   // A module's action on the note in the editor (note menu and palette).
   const runNoteCommand = useStableCallback((command: NoteCommand) => {
-    const node = getAppState().selectedId ? selectOverviewSelectedNode(getAppState()) : null;
+    const node = getSelectedId() ? getOverviewSelectedNode() : null;
     const moduleId = noteCommandModule(command);
     if (!node || !moduleId) return;
     void command.run({ node, open: (target) => openModule(moduleId, target), openNode: openNote, refresh });

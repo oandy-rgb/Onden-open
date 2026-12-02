@@ -1,6 +1,6 @@
 import { useCallback, type RefObject } from "react";
 import type { EditorView } from "@codemirror/view";
-import { addToast, getAppState, getNode, useOnline } from "../lib/appStore";
+import { addToast, getNode, useOnline, getNodes } from "../lib/appStore";
 import { blockAnchorsEnabled } from "../lib/blockAnchorStore";
 import { blockChildWriter, drafts, type BlockChildOutcome, type UnwritableReferences } from "../lib/data";
 import { canMoveToChild, childEmbedAt, paragraphToMove } from "../lib/editorParagraphActions";
@@ -135,7 +135,7 @@ export function useBlockChildNote({ viewRef, nodeKey, readOnly, confirmDialog }:
     const view = viewRef.current;
     if (!view || !nodeKey || readOnly) return {};
     const disabled = online ? undefined : t("Needs a connection: this creates a note.");
-    const child = childEmbedAt(view, pos, nodeKey, getAppState().data.nodes);
+    const child = childEmbedAt(view, pos, nodeKey, getNodes());
     if (child) return { expand: { run: () => void expand(child.id), disabled: online ? undefined : t("Needs a connection: this removes a note.") } };
     return canMoveToChild(view, pos) ? { move: { run: () => void move(pos), disabled } } : {};
   }, [viewRef, nodeKey, readOnly, online, t, move, expand]);

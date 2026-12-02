@@ -10,7 +10,7 @@ import { fontsPref } from "../lib/fontPrefs";
 import "./ObsidianImport.css";
 import "../styles/sidebar.css";
 import { nodeNeedsBody } from "../lib/api";
-import { useAppSelector, setSelectedId, useSelectedId } from "../lib/appStore";
+import { setSelectedId, useSelectedId, useAccessRevoked, useMembershipGated } from "../lib/appStore";
 import { canvasWriter, dayNoteParentPref, nodeActions, taskWriter } from "../lib/data";
 import { inkAutoShapePref } from "../lib/inkPrefs";
 import { useAppData } from "../lib/useAppData";
@@ -109,8 +109,8 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // the workspace so possibly-restricted local content isn't shown until the
   // reconcile converges. This is the real fail-closed lever — the `online` flag
   // does not hide local content.
-  const membershipGated = useAppSelector((s) => s.membershipGated);
-  const accessRevoked = useAppSelector((s) => s.accessRevoked);
+  const membershipGated = useMembershipGated();
+  const accessRevoked = useAccessRevoked();
   // The whiteboard (白板) is core code with a library switch: when it is not
   // imported, no board opens and no whiteboard entry shows; boards are kept.
   const canvasImported = useCanvasImported();

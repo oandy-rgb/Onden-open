@@ -17,9 +17,9 @@
 // also the create's idempotency key, so a lost reply never makes a second set).
 
 import { INTRO_HOME_TITLE, INTRO_PAGES, INTRO_SITE_CONFIG } from "../../data/introSite";
-import { addToast, getAppState, getNode } from "../../lib/appStore";
+import { addToast, getNode, getHomeNodeId } from "../../lib/appStore";
 import { isShownNote } from "../../lib/nodeTags";
-import { noteWriter, propertyWriter, workspaceWriter, writeErrors, WriteActionError } from "../../lib/data";
+import { noteWriter, propertyWriter, workspaceWriter, writeErrors, WriteActionError, getStoredSiteConfig } from "../../lib/data";
 import { t } from "../../lib/i18n";
 import { siteSettingsFromConfig } from "../../lib/siteSettings";
 import { loadedSpaces, refreshSpaces, type Space } from "../../lib/spaces";
@@ -112,18 +112,18 @@ export async function buildIntroSite(): Promise<{ url: string; homeId: string } 
     //    saves them. No home design is written: the site publishes the server's
     //    default design until the owner makes one in the Studio.
     const nav = INTRO_PAGES.filter((p) => p.nav && idByTitle[p.title]).map((p) => ({ label: p.title, nodeId: idByTitle[p.title]! }));
-    const before = getAppState().data;
-    const design = await workspaceWriter.saveDesign({ config: { ...introSiteConfig(before.site_config), nav } });
+    const homeBefore = getHomeNodeId();
+    const design = await workspaceWriter.saveDesign({ config: { ...introSiteConfig(getStoredSiteConfig()), nav } });
     if (design.status !== "synced") throw refuse(t("Publishing needs a connection."));
     // The workspace's home is Home unless the user already chose one, so a
     // later Publish from the Studio keeps it. Not needed for this publish
     // (it names its home): a failure is reported by the writer and ignored.
-    if (!before.workspace.home_node_id) await workspaceWriter.setHome(homeId).catch(() => {});
+    if (!homeBefore) await workspaceWriter.setHome(homeId).catch(() => {});
 
     // 3. Publish, the Studio's way: preview the candidate, then publish
     //    exactly that candidate by its hash.
     const writer = makeWebsiteWriter();
-    const body = homePublishBody(siteSettingsFromConfig(getAppState().data.site_config), homeId);
+    const body = homePublishBody(siteSettingsFromConfig(getStoredSiteConfig()), homeId);
     const preview = await writer.previewPublish(body);
     const home = ((preview.site.payload.nodes ?? []) as unknown[]).find((n): n is { id: string; slug?: string } => (n as { id?: unknown }).id === homeId);
     if (!home) throw refuse(t("The intro pages could not be put on the site. Check that their space allows publishing, then publish from the Website screen."));

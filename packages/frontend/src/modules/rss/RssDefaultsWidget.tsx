@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { useAppSelector } from "../../lib/appStore";
 import { useIsOwner } from "../../lib/capabilities";
-import { workspaceWriter, writeErrors } from "../../lib/data";
+import { workspaceWriter, writeErrors, useSiteConfig } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { Button } from "../../components/ui";
 import type { SettingContext } from "../../lib/settingsTypes";
@@ -28,7 +27,7 @@ function stored(config: Record<string, unknown> | undefined): RssDestination {
 export default function RssDefaultsWidget({ ctx }: { ctx: SettingContext }) {
   const t = useT();
   const isOwner = useIsOwner();
-  const config = useAppSelector((s) => s.data.site_config);
+  const config = useSiteConfig();
   const [dest, setDest] = useState<RssDestination>(() => stored(config));
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);

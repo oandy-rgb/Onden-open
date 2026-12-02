@@ -21,7 +21,7 @@ import TimelinePlanner from "../modules/daily/day/TimelinePlanner";
 import { itemSpan, moveSpan, resizeSpan, slotSpan } from "../modules/daily/day/timelineDrag";
 import { KEY_COMMIT_MS } from "../modules/daily/day/useBlockDrag";
 import type { NodeTask } from "../lib/api";
-import { getAppState, resetAppState, setData, useAppSelector } from "../lib/appStore";
+import { getAppState, resetAppState, setData, useTaskRows } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { todayId, setWorkspaceTimeZoneSource } from "../lib/localDate";
 import { HOLD_MS } from "../lib/touchHold";
@@ -326,7 +326,7 @@ describe("with the keyboard", () => {
     const refs = taskRefsFrom(rows, [], () => true);
     registerTaskRefs({ tasks: () => refs, subscribe: () => () => {} });
     function Live() {
-      const tasks = useAppSelector((s) => s.data.tasks);
+      const tasks = useTaskRows();
       const items = taskDayItems({ date: today, today, nodes: [], tasks, tags: [] });
       return <TimelinePlanner enabled date={today} items={items} nowMs={dayWindow(today).startMs + 3 * 3_600_000} onOpen={vi.fn()} autoScroll={false} />;
     }

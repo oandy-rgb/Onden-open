@@ -1,6 +1,6 @@
 import { TagName } from "./FunctionChip";
 import { useMemo, useState } from "react";
-import { useAppSelector, useAllNodes } from "../lib/appStore";
+import { useAllNodes, useTagRows } from "../lib/appStore";
 import { useT, tn } from "../lib/i18n";
 import { MODULES } from "../modules";
 import { directTagUsage } from "../lib/nodeTags";
@@ -26,7 +26,7 @@ export default function RemovedModuleTags({ moduleId, openTag }: { moduleId: str
   const t = useT();
   const isOwner = useIsOwner();
   const isImported = useModuleFilter();
-  const tags = useAppSelector((s) => s.data.tags ?? NO_TAGS);
+  const tags = useTagRows() ?? NO_TAGS;
   const nodes = useAllNodes();
   const [open, setOpen] = useState(false);
   const usage = useMemo(() => directTagUsage(nodes, tags), [nodes, tags]);

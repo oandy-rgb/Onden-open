@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { addToast, useAppSelector, useAllNodes } from "../lib/appStore";
+import { addToast, useAllNodes, useActiveCanvas } from "../lib/appStore";
 import { writeErrors } from "../lib/data";
 import { t } from "../lib/i18n";
 import { Modal, Pressable, SearchField, SheetHeader } from "./ui";
@@ -18,7 +18,7 @@ export default function CanvasNotePicker({ canvasId, onAdd, onAdded, onClose }: 
   onClose: () => void;
 }) {
   const nodes = useAllNodes();
-  const canvas = useAppSelector((s) => s.activeCanvas);
+  const canvas = useActiveCanvas();
   const [query, setQuery] = useState("");
   const [working, setWorking] = useState(false);
   const busy = useRef(false);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { addToast, getAppState, startWorking, subscribeApp, getNode, type WorkingNotice } from "../lib/appStore";
+import { addToast, startWorking, getNode, getSelectedId, isMembershipGated, watchOpenNote, type WorkingNotice } from "../lib/appStore";
 import { WriteActionError, drafts, writeErrors } from "../lib/data";
 import type { NoteExportFormat, NoteExportOptions } from "../lib/noteExport";
 import { t } from "../lib/i18n";
@@ -34,16 +34,10 @@ export function useNoteExport(editorVisible: boolean) {
 
   async function run(format: NoteExportFormat | "copy", options: NoteExportOptions = {}): Promise<boolean> {
     if (running.current) return false;
-    const start = getAppState();
-    const node = getNode(start.selectedId);
-    if (!node || start.membershipGated) return false;
+    const node = getNode(getSelectedId());
+    if (!node || isMembershipGated()) return false;
     let cancelled = false;
-    const unsubscribe = subscribeApp(() => {
-      const now = getAppState();
-      const live = getNode(node.id);
-      if (now.selectedId !== start.selectedId || now.data.workspace.id !== start.data.workspace.id
-        || now.membershipGated || !live || !!live.deleted_at) cancelled = true;
-    });
+    const unsubscribe = watchOpenNote(() => { cancelled = true; });
     const current = () => mounted.current && !cancelled;
     let popup: Window | null = null;
     // A file for download is made first (the server writes the Markdown, Word is built here): say so, then what it was called.

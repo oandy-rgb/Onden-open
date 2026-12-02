@@ -1,7 +1,7 @@
 import type { CtxMenu } from "../lib/ctxMenu";
 import ColorSwatchRow from "./ColorSwatchRow";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { addToast, selectOverviewNodes, useAppSelector, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
+import { addToast, useOnline, useTagRows, useAllNodes, useActiveCanvasId, useEdges, useOverviewNodes } from "../lib/appStore";
 import { nodeActions, noteActionsFor, noteMarkActions, relationWriter, runBackgroundWrite, tagWriter, writeErrors } from "../lib/data";
 import { useCapabilities } from "../lib/capabilities";
 import { t } from "../lib/i18n";
@@ -69,7 +69,7 @@ export default function ContextMenu(props: Props) {
 function MenuHost(props: Props) {
   const [picking, setPicking] = useState<{ nodeId: string; purpose: "move" | "pin" | "inside" } | null>(null);
   const nodes = useAllNodes();
-  const overviewNodes = useAppSelector(selectOverviewNodes);
+  const overviewNodes = useOverviewNodes();
   const node = picking ? nodes.find((n) => n.id === picking.nodeId) : undefined;
   const { onCreatePointer } = props;
   if (node && picking?.purpose === "move") {
@@ -121,8 +121,8 @@ function MenuContents({
   onRemoveFromCanvas, onSetNodeColor, onCenterBoard, onCreatePointer, onDeletePointer, onCreateInside, onMoveTo, onPinUnder, onPickInside,
 }: Props & { onMoveTo: (nodeId: string) => void; onPinUnder: (nodeId: string) => void; onPickInside: (nodeId: string) => void }) {
   const nodes = useAllNodes();
-  const edges = useAppSelector((s) => s.data.edges);
-  const activeCanvasId = useAppSelector((s) => s.activeCanvas?.id ?? null);
+  const edges = useEdges();
+  const activeCanvasId = useActiveCanvasId();
   const online = useOnline();
   const caps = useCapabilities(online);
   const tags = useTagRows();

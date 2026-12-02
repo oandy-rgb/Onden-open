@@ -7,7 +7,7 @@ import { useT } from "../lib/i18n";
 import ShellDialog from "./ShellDialog";
 import SyncStatus, { type SyncAction } from "./SyncStatus";
 import { usePendingWrites, useIncomingProblem } from "../lib/data";
-import { useAppSelector } from "../lib/appStore";
+import { useOnline } from "../lib/appStore";
 import { classNames } from "../lib/utils";
 import { getMoreNavigationGroups, type NavDestination } from "../hooks/shellNavigation";
 import { useShellNavigation } from "../hooks/useShellNavigation";
@@ -71,7 +71,7 @@ export default function MobileNav({
   const [swapFor, setSwapFor] = useState<string | null>(null);
   const pending = usePendingWrites();
   const incoming = useIncomingProblem();
-  const online = useAppSelector(s => s.online);
+  const online = useOnline();
   const nav = useShellNavigation({ mode, activePanel }, { setMode, onOpenFeature, onOpenModule: onOpenModule ?? onOpenFeature });
   const bar = [nav.notes, ...nav.phoneBar];
   // Capture sits in the middle of the bar (lib/navLayout splitAroundCapture).

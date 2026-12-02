@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { ArrowUp, X } from "lucide-react";
-import { useAppSelector, selectSearchableNodes, useTagRows } from "../../lib/appStore";
+import { useTagRows, useSearchableNodes } from "../../lib/appStore";
 import { useT } from "../../lib/i18n";
 import { displayTitle } from "../../lib/noteLabel";
 import { containsTitle } from "../../lib/noteSearch";
@@ -39,7 +39,7 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
     const pad = el.offsetHeight - el.clientHeight;
     el.style.height = `${Math.min(el.scrollHeight + pad, line * MAX_COMPOSER_LINES + el.offsetHeight - el.clientHeight + 2)}px`;
   }, [text]);
-  const nodes = useAppSelector(selectSearchableNodes);
+  const nodes = useSearchableNodes();
   const tags = useTagRows();
   const mention = useMemo(() => mentionQuery(text), [text]);
   const rows = useMemo((): Row[] => {

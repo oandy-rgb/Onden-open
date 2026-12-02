@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Tag } from "../lib/api";
-import { addToast, getAppState, useAppSelector } from "../lib/appStore";
+import { addToast, getModulesToConfirm, getTags, getWorkspaceModules, useTagById } from "../lib/appStore";
 import { t } from "../lib/i18n";
 import { changeModuleImport } from "../lib/moduleLibrary";
 import { tagConfigWriter } from "../lib/data";
@@ -41,7 +41,7 @@ export function functionsOfTag(tag: Tag): FunctionOfHolder[] {
  *    await fns.add("rss", { confirmed: true, tagName: "課程" }); // after the confirmation */
 export function useFunctions(holder: FunctionHolder, { online, onChanged }: { online: boolean; onChanged?: () => void | Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const tag = useAppSelector((state) => (state.data.tags ?? []).find((candidate) => candidate.id === holder.id));
+  const tag = useTagById(holder.id);
   const functions = tag ? functionsOfTag(tag) : [];
 
   async function settle(): Promise<void> {
@@ -55,17 +55,16 @@ export function useFunctions(holder: FunctionHolder, { online, onChanged }: { on
     if (!spec?.switchOnly && !mod?.library.moduleTag) return false;
     setBusy(moduleId);
     try {
-      const { data } = getAppState();
       const providerId = functionModule(spec ?? { id: moduleId });
-      const status = moduleStatusFor(data.workspace?.modules, data.workspace?.modules_to_confirm)(providerId);
+      const status = moduleStatusFor(getWorkspaceModules(), getModulesToConfirm())(providerId);
       if (status === "ask" && !confirmed) {
         addToast(t("Turn on “{name}” in Settings › Modules first.", { name: t(mod?.library.title ?? moduleId) }), "info");
         return false;
       }
-      const wasOn = moduleFilterFor(data.workspace?.modules)(providerId);
+      const wasOn = moduleFilterFor(getWorkspaceModules())(providerId);
       // Off or waiting for its yes (confirmed by the caller), or on but its module tag is not made yet
       // (the first time it is needed): turning it on makes the tag, as the library's 「建立 #…」 does.
-      if (!wasOn || (mod?.library.moduleTag && !moduleTagOf(data.tags ?? [], moduleId))) await changeModuleImport(providerId, true, online);
+      if (!wasOn || (mod?.library.moduleTag && !moduleTagOf(getTags(), moduleId))) await changeModuleImport(providerId, true, online);
       await tagConfigWriter.addFunction(holder.id, moduleId, online);
       const name = spec ? t(spec.title) : t(mod?.library.title ?? moduleId);
       if (wasOn) addToast(t("Added “{function}”", { function: name }), "success");

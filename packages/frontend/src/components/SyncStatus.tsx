@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from "react";
-import { useAppSelector, addToast, useNode } from "../lib/appStore";
+import { addToast, useNode, useOnline } from "../lib/appStore";
 import { displayTitle } from "../lib/noteLabel";
 import { usePendingWrites, usePendingStuck, usePendingRetry, useIncomingProblem, moveStuckWritesToRecovery, flushPendingWrites, WriteActionError, writeErrors, recovery } from "../lib/data";
 import type { SendFailureReason } from "../lib/data";
@@ -22,7 +22,7 @@ export type SyncTrouble = { kind: "offline" | "pending" | "error"; label: string
 export function useSyncTrouble(): SyncTrouble | null {
   const t = useT();
   const pending = usePendingWrites();
-  const online = useAppSelector(s => s.online);
+  const online = useOnline();
   const refused = useSyncExternalStore(recovery.subscribe, recovery.list, recovery.list).length;
   const stuck = usePendingStuck();
   const retry = usePendingRetry();
@@ -79,7 +79,7 @@ export default function SyncStatus({ onSyncNow, onOpenNote, expanded = false, di
   const waitingNote = useNode(stuck?.noteId);
   const copyUnavailable = useLocalCopyUnavailable();
   const localOnly = useLocalOnlyStatus();
-  const online = useAppSelector(s => s.online);
+  const online = useOnline();
   const busy = useRef(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);

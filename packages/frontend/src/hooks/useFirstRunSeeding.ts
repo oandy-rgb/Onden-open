@@ -1,6 +1,6 @@
 import { randomUUID } from "../lib/uuid";
 import { useEffect, useRef } from "react";
-import { useAppSelector, useOnline } from "../lib/appStore";
+import { useOnline, useBootstrapped, useExampleSeedEligible, useMembershipGated, useNodeCount } from "../lib/appStore";
 import { noteWriter } from "../lib/data";
 import { beginFirstRunLanding, finishFirstRunLanding } from "../lib/firstRunLanding";
 import { PREFS, getPref, prefsAvailable, setPref } from "../lib/prefs";
@@ -9,11 +9,11 @@ import { PREFS, getPref, prefsAvailable, setPref } from "../lib/prefs";
  *  example notes that teach Onden. Features are imported in Settings ›
  *  Modules only (there is no first-run picker). */
 export function useFirstRunSeeding({ refresh }: { refresh: () => Promise<void> }): void {
-  const bootstrapped = useAppSelector((s) => s.bootstrapped);
+  const bootstrapped = useBootstrapped();
   const online = useOnline();
-  const membershipGated = useAppSelector((s) => s.membershipGated);
-  const exampleSeedEligible = useAppSelector((s) => s.data.example_seed_eligible);
-  const nodeCount = useAppSelector((s) => s.data.nodes.length);
+  const membershipGated = useMembershipGated();
+  const exampleSeedEligible = useExampleSeedEligible();
+  const nodeCount = useNodeCount();
 
   // First-run onboarding seed (pattern: super-productivity example-tasks, MIT).
   // On a TRULY empty workspace, plant a handful of ordinary, editable notes

@@ -3,7 +3,7 @@ import { boardSpaceId } from "../lib/boardLayout";
 import { markdownExportUrl, nodeNeedsBody, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
 import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, captureWriter, writeErrors, pins, PersonalSpaceUnknownError } from "../lib/data";
 import type { CreateNote, DayNoteSeed } from "../lib/data";
-import { addToast, getAppState, getNode } from "../lib/appStore";
+import { addToast, getNode, getSelectedId, getTags, getWorkspaceModules, isOnline } from "../lib/appStore";
 import { t } from "../lib/i18n";
 import { requestNoteTitleFocus } from "../lib/cardTitleFocus";
 import { dailyNotesEnabled } from "../lib/dayNode";
@@ -110,7 +110,7 @@ export function useNodeCreation({
       createCanvas: async () => (await canvasWriter.create(t("Untitled canvas"), spaceId ? { spaceId } : {})).id,
       openNote,
       openQuickAddTask: () => {
-        const open = getNode(getAppState().selectedId);
+        const open = getNode(getSelectedId());
         openQuickAddTask(open ? { id: open.id, title: open.title, spaceId: open.space_id } : undefined);
       },
     };
@@ -119,7 +119,7 @@ export function useNodeCreation({
       if (kind === "template") {
         id = templateId ? await createTemplateNote(templateId, parentId, spaceId) : null;
       } else {
-        const entry = createKindsFor(moduleFilterFor(getAppState().data.workspace?.modules)).find((k) => k.id === kind);
+        const entry = createKindsFor(moduleFilterFor(getWorkspaceModules())).find((k) => k.id === kind);
         id = entry ? await entry.run(env) : null;
       }
       if (!id) return null;
@@ -281,11 +281,11 @@ export function useNodeCreation({
         return null;
       }
     }
-    const { resolved, unresolved } = await resolveTagPaths(tags, { tags: data.tags, online: getAppState().online });
+    const { resolved, unresolved } = await resolveTagPaths(tags, { tags: data.tags, online: isOnline() });
     // A tag that stamps its own scaffold (template children) gets the body's
     // place; its declared fields take the template's values (D69).
     // The live catalog: resolving may have refetched it.
-    const catalog = getAppState().data.tags ?? [];
+    const catalog = getTags();
     const { body, attributes } = fitTemplateToTags(inst, catalog.filter((tag) => resolved.some((r) => r.id === tag.id)));
     const kept = unresolved.map((path) => `#${path}`).join(" ");
     const markdown = kept ? `${body.trimEnd()}${body.trim() ? "\n\n" : ""}${kept}\n` : body;

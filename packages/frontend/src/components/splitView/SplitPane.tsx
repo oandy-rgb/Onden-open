@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeftRight, X } from "lucide-react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
-import { useAppSelector, useOnline, useTagRows, useAllNodes } from "../../lib/appStore";
+import { useOnline, useTagRows, useAllNodes, useDraftOf } from "../../lib/appStore";
 import { dataSync, nodeActions } from "../../lib/data";
 import { nodeNeedsBody } from "../../lib/api";
 import { useCapabilities } from "../../lib/capabilities";
@@ -58,7 +58,7 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
   // Offline there is nothing to fetch from: it is fetched when the connection comes back.
   useEffect(() => { if (needsBody && node && online) void dataSync.hydrateNode(node.id); }, [needsBody, node?.id, online]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed on the note, whether its body is missing, and the connection
   // 並排: the note open in the left editor shows here as it is typed (the draft), not as last saved.
-  const draft = useAppSelector((s) => (node && s.selectedId === node.id ? s.overviewDraft : null));
+  const draft = useDraftOf(node?.id);
   const tag = target.kind === "note" && !node ? tags?.find((g) => g.id === target.id) ?? null : null;
   const info = useViewOwner(node, tag);
   const ownerRef = useMemo(() => (info ? { kind: info.owner.kind, id: info.owner.id } : null), [info?.owner.kind, info?.owner.id]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed by the owner's identity

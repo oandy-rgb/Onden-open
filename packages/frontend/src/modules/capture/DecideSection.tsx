@@ -5,7 +5,7 @@
 
 import { LoadError, Pressable } from "../../components/ui";
 import { ChevronRight } from "lucide-react";
-import { selectOverviewNodes, useAppSelector, useOnline } from "../../lib/appStore";
+import { useOnline, useOverviewNodes } from "../../lib/appStore";
 import { useT, tn } from "../../lib/i18n";
 import { displayTitle } from "../../lib/noteLabel";
 import type { NoteDecision } from "../../lib/decisions";
@@ -27,7 +27,7 @@ function kindWords(d: NoteDecision, t: Translate): string {
 export default function DecideSection({ onOpenNode }: { onOpenNode: (id: string) => void }) {
   const t = useT();
   const ctx = useDecisionsContext();
-  const nodes = useAppSelector(selectOverviewNodes);
+  const nodes = useOverviewNodes();
   const online = useOnline();
   if (!ctx) return null;
   const { decisions, inbox } = ctx;

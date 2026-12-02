@@ -1,4 +1,4 @@
-import { openOverviewSearch, selectCanvases, setOverviewPane, setOverviewView, setSelectedId, useAppSelector, useOnline, useSelectedId, useAllNodes } from "../lib/appStore";
+import { openOverviewSearch, setOverviewPane, setOverviewView, setSelectedId, useOnline, useSelectedId, useAllNodes, useActiveCanvasId, useCanvases } from "../lib/appStore";
 import { canvasWriter, drafts } from "../lib/data";
 import { useCapabilities } from "../lib/capabilities";
 import type { useAppData } from "../lib/useAppData";
@@ -51,8 +51,8 @@ export function useWorkspaceCommands({
   const { mode, setMode, showTags, notesView, setNotesView } = ui;
   const { selectedNode, openNote } = focus;
   const nodes = useAllNodes();
-  const canvases = useAppSelector(selectCanvases);
-  const activeCanvasId = useAppSelector((s) => s.activeCanvas?.id ?? null);
+  const canvases = useCanvases();
+  const activeCanvasId = useActiveCanvasId();
   const selectedId = useSelectedId();
   const online = useOnline();
   const capabilities = useCapabilities(online);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { canPlaceUnder, noteStructure, runBackgroundWrite, tagWriter } from "../lib/data";
-import { addToast, getAppState, getNode } from "../lib/appStore";
+import { addToast, getNode, getTags } from "../lib/appStore";
 import { t } from "../lib/i18n";
 import type { ContentNode } from "../lib/api";
 import { useCapabilities } from "../lib/capabilities";
@@ -156,7 +156,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
 
   async function dropOnTag(noteId: string, tagId: string, opened: ReadonlySet<string>) {
     if (!online || !tagDropAllowed(noteId, tagId)) return;
-    const tags = getAppState().data.tags ?? [];
+    const tags = getTags();
     const tag = tags.find((candidate) => candidate.id === tagId);
     if (!tag?.name) return;
     // The tag row it lands on stays visible: the tags this drag opened above it (and it) stay open while the

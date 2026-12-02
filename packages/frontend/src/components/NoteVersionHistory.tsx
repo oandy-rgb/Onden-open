@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import type { ContentNode } from "../lib/api";
-import { useAppSelector, useOnline, useAllNodes } from "../lib/appStore";
+import { useOnline, useAllNodes, useDraftOf } from "../lib/appStore";
 import { subscribeNoteHistoryRequests, takeNoteHistoryRequest, type NoteHistoryVersion } from "../lib/history";
 
 const NoteHistory = lazyWithReload(() => import("./history").then((m) => ({ default: m.NoteHistory })));
@@ -32,7 +32,7 @@ export function useVersionHistoryDialog({ node, nodeVersions, onSelectNode, acce
   }, [nodeId, nodeVersions]);
   // Only the open dialog needs the live draft; the version list does not
   // subscribe to unrelated edits.
-  const historyDraft = useAppSelector((state) => historyOpen && state.selectedId === node?.id ? state.overviewDraft : null);
+  const historyDraft = useDraftOf(historyOpen ? node?.id : null);
   // Another screen asked for this note's history (openNoteHistory): the note may
   // only just have been selected, so look again whenever the open note changes.
   const [requests, setRequests] = useState(0);

@@ -14,7 +14,7 @@ import type { SettingDef } from "../lib/settingsTypes";
 import { tagUsed, type ModuleUseData } from "../lib/moduleUse";
 import { registerShellFeature } from "../lib/shellFeatures";
 import { nodeHasTag, registerAppliedByAppModule, registerNoteSwitchModule } from "../lib/nodeTags";
-import { getAppState } from "../lib/appStore";
+import { getTags } from "../lib/appStore";
 import { t } from "../lib/i18n";
 import { reviewModule } from "./review";
 import { rssModule, useRssSourceCount } from "./rss";
@@ -246,12 +246,12 @@ function switchOnCommand(moduleId: string, spec: NoteSwitchSpec): NoteCommand {
       hint: "Let your AI use this note as a skill",
     },
     available: (node) => {
-      const tag = isNote(node) ? moduleTagOf(getAppState().data.tags ?? [], moduleId) : undefined;
+      const tag = isNote(node) ? moduleTagOf(getTags(), moduleId) : undefined;
       return isNote(node) && !(tag && nodeHasTag(node, tag.id));
     },
     run: async ({ node }) => {
       const { setNoteSwitch } = await import("../lib/noteSwitch");
-      await setNoteSwitch(node, moduleId, true, getAppState().data.tags ?? []);
+      await setNoteSwitch(node, moduleId, true, getTags());
     },
   };
 }

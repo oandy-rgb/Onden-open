@@ -12,7 +12,7 @@
 
 import { keyBetween } from "@onden/markdown/contract";
 import { useMemo, useState } from "react";
-import { addToast, useAppSelector, useAllNodes } from "../../lib/appStore";
+import { addToast, useAllNodes, useBootstrapped } from "../../lib/appStore";
 import { dayNotesOutside, noteStructure, noteWriter, usableDayNoteParent } from "../../lib/data";
 import { dayNoteParentSetting, useDayNoteParent } from "../../lib/data";
 import { dayNoteDate } from "@onden/markdown";
@@ -26,7 +26,7 @@ import "./DayNoteParentSetting.css";
 export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
   const t = useT();
   const nodes = useAllNodes();
-  const bootstrapped = useAppSelector((s) => s.bootstrapped);
+  const bootstrapped = useBootstrapped();
   const { value: parentId } = useDayNoteParent();
   const [query, setQuery] = useState("");
   const [picking, setPicking] = useState(false);

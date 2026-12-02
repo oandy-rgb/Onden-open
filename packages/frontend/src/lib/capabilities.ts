@@ -25,7 +25,7 @@
 
 import { useMemo } from "react";
 import type { ContentNode } from "./api";
-import { useAppSelector } from "./appStore";
+import { useCanReview, useIsOwner } from "./appStore";
 import { useSpaces, type Space } from "./spaces";
 import { isTag } from "@onden/markdown/contract";
 
@@ -67,19 +67,12 @@ export function capabilitiesFor(isOwner: boolean, spaces: Space[], loaded: boole
 }
 
 export function useCapabilities(online: boolean): Capabilities {
-  const isOwner = useAppSelector((s) => s.data.actor_is_owner === true);
+  const isOwner = useIsOwner();
   const { spaces, loaded } = useSpaces(online);
   return useMemo(() => capabilitiesFor(isOwner, spaces, loaded), [isOwner, spaces, loaded]);
 }
 
-/** Just the owner flag, for surfaces that don't need spaces. */
-export function useIsOwner(): boolean {
-  return useAppSelector((s) => s.data.actor_is_owner === true);
-}
-
-/** May approve or reject agent changes in the inbox (backend spine/authority.ts
- *  reviewAuthority: the owner only). Missing
- *  (an older server or cache) reads as no. */
-export function useCanReview(): boolean {
-  return useAppSelector((s) => s.data.can_review === true);
-}
+// The owner flag alone, for surfaces that don't need spaces; and whether the person may approve or reject agent
+// changes in the inbox (backend spine/authority.ts reviewAuthority: the owner only; missing, as in an older server
+// or cache, reads as no). Both are store reads, so lib/appStore owns them; this is where callers find them.
+export { useIsOwner, useCanReview };

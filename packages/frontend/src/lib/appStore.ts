@@ -450,11 +450,11 @@ const canvasesOf = memoLast((nodes: ContentNode[]) => {
 /** Visible workspace rows, including tagged notes and existing tag/canvas
  * navigation. A tag adds capabilities; it does not move a note out of this list. */
 /** The tag catalog by id (memoized): isSystemNode's lookup. */
-export function selectTagsById(s: AppState) {
+function selectTagsById(s: AppState) {
   return tagsByIdOf(s.data.tags);
 }
 
-export function selectOverviewNodes(s: AppState): ContentNode[] {
+function selectOverviewNodes(s: AppState): ContentNode[] {
   return overviewNodesOf(s.data.nodes, s.data.tags);
 }
 
@@ -468,7 +468,7 @@ export function selectSearchableNodes(s: AppState): ContentNode[] {
 }
 
 /** Every canvas, most recently updated first (one store: the canvas nodes). */
-export function selectCanvases(s: AppState): CanvasMeta[] {
+function selectCanvases(s: AppState): CanvasMeta[] {
   return canvasesOf(s.data.nodes);
 }
 
@@ -483,3 +483,110 @@ export function selectSelectedNode(s: AppState): ContentNode | null {
 export function selectOverviewSelectedNode(s: AppState): ContentNode | null {
   return selectSelectedNode(s);
 }
+
+// ── Named reads ──────────────────────────────────────────────────────────────
+// Every read of the store outside this file and lib/data/ goes through one of these, so only this file knows the
+// shape of AppState. Each hook returns a value the store already holds (same reference while unchanged) or a
+// primitive, so it compares with Object.is and re-renders only when that one fact changes — exactly what the
+// inline `useAppSelector((s) => s.x.y)` it replaced did. The `get…` twins read the same fact once, for an event
+// handler or an async step that must see the value as it is now rather than as of the last render.
+
+// Connection and gates
+export const useBootstrapped = (): boolean => useAppSelector((s) => s.bootstrapped);
+/** Read-membership may be stale (AppState.membershipGated): possibly-restricted content stays hidden. */
+export const useMembershipGated = (): boolean => useAppSelector((s) => s.membershipGated);
+export const isMembershipGated = (): boolean => state.membershipGated;
+export const isOnline = (): boolean => state.online;
+export const useAccessRevoked = (): boolean => useAppSelector((s) => s.accessRevoked);
+export const useLocalCopy = (): LocalCopyState => useAppSelector((s) => s.localCopy);
+export const useNewVersionAvailable = (): boolean => useAppSelector((s) => s.newVersionAvailable);
+export const useToastList = (): Toast[] => useAppSelector((s) => s.toasts);
+
+// The open board
+export const useActiveCanvas = (): Canvas | null => useAppSelector((s) => s.activeCanvas);
+export const useActiveCanvasId = (): string | null => useAppSelector((s) => s.activeCanvas?.id ?? null);
+/** The open board's stored cards, or undefined with none open. */
+export const useActiveCanvasData = (): Canvas["data"] | undefined => useAppSelector((s) => s.activeCanvas?.data);
+
+// The selection and the editor draft
+export const useOverviewDraft = (): string => useAppSelector((s) => s.overviewDraft);
+export const useOverviewTitleDraft = (): string => useAppSelector((s) => s.overviewTitleDraft);
+export const useSaveStatus = (): SaveStatus => useAppSelector((s) => s.saveStatus);
+export const useOverviewView = (): "edit" | "preview" => useAppSelector((s) => s.overviewView);
+/** The editor draft of `noteId` while that note is the selected one; null otherwise (and while `noteId` is unknown). */
+export const useDraftOf = (noteId: string | null | undefined): string | null =>
+  useAppSelector((s) => (noteId && s.selectedId === noteId ? s.overviewDraft : null));
+
+// The sidebar
+export const useOverviewPane = (): OverviewPane => useAppSelector((s) => s.overviewPane);
+export const useSidebarSearchText = (): string => useAppSelector((s) => s.overviewSearch);
+export const useOverviewSearchOpen = (): boolean => useAppSelector((s) => s.overviewSearchOpen);
+export const useOverviewSearchFocusPending = (): boolean => useAppSelector((s) => s.overviewSearchFocusPending);
+export const useSidebarTagsFocusPending = (): boolean => useAppSelector((s) => s.sidebarTagsFocusPending);
+
+// Derived lists (memoized above: the same array while the nodes and tags are the same)
+export const useOverviewNodes = (): ContentNode[] => useAppSelector(selectOverviewNodes);
+export const useSearchableNodes = (): ContentNode[] => useAppSelector(selectSearchableNodes);
+export const useOverviewSelectedNode = (): ContentNode | null => useAppSelector(selectOverviewSelectedNode);
+export const useCanvases = (): CanvasMeta[] => useAppSelector(selectCanvases);
+export const useTagsById = (): ReturnType<typeof selectTagsById> => useAppSelector(selectTagsById);
+export const getOverviewSelectedNode = (): ContentNode | null => selectOverviewSelectedNode(state);
+
+/** Calls `onLeft` on every store change after which work started on the open note should be dropped: another note is
+ *  selected, the workspace changed, the gate closed, or the note is gone or deleted. Returns the unsubscribe. */
+export function watchOpenNote(onLeft: () => void): () => void {
+  const startSelectedId = state.selectedId;
+  const startWorkspaceId = state.data.workspace.id;
+  return subscribeApp(() => {
+    const live = getNode(startSelectedId);
+    if (state.selectedId !== startSelectedId || state.data.workspace.id !== startWorkspaceId || state.membershipGated || !live || !!live.deleted_at) onLeft();
+  });
+}
+
+// Workspace rows
+export const useEdges = (): Bootstrap["edges"] => useAppSelector((s) => s.data.edges);
+export const useCanvasMemberships = (): Bootstrap["canvas_memberships"] => useAppSelector((s) => s.data.canvas_memberships);
+export const usePointers = (): Bootstrap["pointers"] => useAppSelector((s) => s.data.pointers);
+export const useNodeCount = (): number => useAppSelector((s) => s.data.nodes.length);
+/** One task row by id (same reference until that task changes), or null. */
+export const useTaskById = (id: string | null | undefined): Bootstrap["tasks"][number] | null =>
+  useAppSelector((s) => (id ? s.data.tasks.find((row) => row.id === id) ?? null : null));
+/** How many task rows belong to the note (a number, so it re-renders only when the count changes). */
+export const useNoteTaskCount = (nodeId: string): number => useAppSelector((s) => s.data.tasks.filter((task) => task.node_id === nodeId).length);
+/** One tag row by id, or undefined. */
+export const useTagById = (id: string): Tag | undefined => useAppSelector((s) => (s.data.tags ?? []).find((tag) => tag.id === id));
+export const getNodes = (): ContentNode[] => state.data.nodes;
+export const getEdges = (): Bootstrap["edges"] => state.data.edges;
+const NO_TAGS: Tag[] = Object.freeze([]) as unknown as Tag[];
+/** The tag rows; the same frozen empty array while the workspace has none, so it is safe as a dependency. */
+export const getTags = (): Tag[] => state.data.tags ?? NO_TAGS;
+export const getTask = (id: string): Bootstrap["tasks"][number] | undefined => state.data.tasks.find((row) => row.id === id);
+export const getBoardMembershipRows = (): Bootstrap["canvas_memberships"] => state.data.canvas_memberships;
+export const hasTag = (id: string): boolean => !!state.data.tags?.some((tag) => tag.id === id);
+
+// The workspace itself
+export const useWorkspaceId = (): string => useAppSelector((s) => s.data.workspace.id);
+export const getOpenWorkspaceId = (): string => state.data.workspace.id;
+/** The modules switched on; undefined until the workspace has said (an older cache). */
+export const useModulesSwitchedOn = (): Bootstrap["workspace"]["modules"] => useAppSelector((s) => s.data.workspace?.modules);
+export const useWorkspaceModulesKnown = (): boolean => useAppSelector((s) => Array.isArray(s.data.workspace?.modules));
+export const useModulesToConfirm = (): Bootstrap["workspace"]["modules_to_confirm"] => useAppSelector((s) => s.data.workspace?.modules_to_confirm);
+export const getModulesToConfirm = (): Bootstrap["workspace"]["modules_to_confirm"] => state.data.workspace?.modules_to_confirm;
+export const useHomeNodeId = (): Bootstrap["workspace"]["home_node_id"] => useAppSelector((s) => s.data.workspace.home_node_id);
+export const getHomeNodeId = (): Bootstrap["workspace"]["home_node_id"] => state.data.workspace.home_node_id;
+export const useExampleSeedEligible = (): Bootstrap["example_seed_eligible"] => useAppSelector((s) => s.data.example_seed_eligible);
+export const useIsOwner = (): boolean => useAppSelector((s) => s.data.actor_is_owner === true);
+export const useCanReview = (): boolean => useAppSelector((s) => s.data.can_review === true);
+
+// The workspace clock (lib/workspaceClock changes it; lib/localDate reads it through the sources set above)
+/** The zone the owner chose, or null when none was. */
+export const useChosenTimeZone = (): string | null => useAppSelector((s) => s.data.workspace.time_zone ?? null);
+/** The server's own zone, which stands in when none was chosen. */
+export const useServerTimeZone = (): Bootstrap["timezone"] => useAppSelector((s) => s.data.timezone);
+/** The zone "today" is computed in: the chosen one, else the server's, else undefined. */
+export const useWorkspaceZone = (): string | undefined => useAppSelector((s) => workspaceZoneOf(s.data));
+export const useDayStartHour = (): number => useAppSelector((s) => s.data.workspace.day_start_hour ?? 0);
+
+export const getChosenTimeZone = (): string | null => state.data.workspace.time_zone ?? null;
+export const getDayStartHour = (): number => state.data.workspace.day_start_hour ?? 0;
+export const getServerTimeZone = (): Bootstrap["timezone"] => state.data.timezone;

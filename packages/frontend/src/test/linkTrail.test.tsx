@@ -13,7 +13,7 @@ import AppTopbar from "../components/AppTopbar";
 import type { NodeLens } from "../lib/nodeLens";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { getAppState, resetAppState, setSelectedId, useAppSelector } from "../lib/appStore";
+import { getAppState, resetAppState, setSelectedId, useSelectedId } from "../lib/appStore";
 import { clearPageScrollMemory } from "../lib/pageScrollRestore";
 import { setLocalePref } from "../lib/i18n";
 
@@ -97,7 +97,7 @@ describe("the trail follows the browser history off a bottom tab's page", () => 
       boards: { selectCanvas: vi.fn(async () => {}) as never, createCanvas: vi.fn() as never },
       canvasImported: false, setCanvasNavStack: vi.fn(), confirm: async () => false,
     });
-    const selectedId = useAppSelector((s) => s.selectedId);
+    const selectedId = useSelectedId();
     useUrlSync(mode, selectedId, notesView, setMode, setSelectedId, setNotesView, viewTab, setViewTab, focus.followBrowserStep, null, true);
     return { ...focus, mode, setMode, selectedId };
   }
@@ -207,7 +207,7 @@ describe("the link trail in the browser history", () => {
     const [mode, setMode] = useState(startMode);
     const [notesView, setNotesView] = useState<NodeLens>("editor");
     const [viewTab, setViewTab] = useState<string | null>(null);
-    const selectedId = useAppSelector((s) => s.selectedId);
+    const selectedId = useSelectedId();
     const ui = { mode, setMode, notesView, setNotesView, viewTab, setViewTab, setOverviewMobileTab: vi.fn() };
     const focus = useWorkspaceFocus({
       ui: ui as never, initialLocation: { nodeId: "a", lens: "editor" },

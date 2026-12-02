@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { selectOverviewNodes, useAppSelector, useOnline } from "../lib/appStore";
+import { useOnline, useOverviewNodes } from "../lib/appStore";
 import { tn } from "../lib/i18n";
 import { useDecisionsContext } from "../hooks/DecisionsContext";
 import InboxReview from "./InboxReview";
@@ -14,7 +14,7 @@ import { Pressable } from "./ui";
  *  inbox pane used to have, narrowed to this note. */
 export function NoteDecisionPanel({ nodeId, onOpenNode }: { nodeId: string; onOpenNode: (id: string) => void }) {
   const ctx = useDecisionsContext();
-  const nodes = useAppSelector(selectOverviewNodes);
+  const nodes = useOverviewNodes();
   const online = useOnline();
   if (!ctx) return null;
   const { inbox, fieldConflicts, bodyConflicts } = ctx;

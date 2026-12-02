@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { isTagBoard } from "../lib/nodeTags";
 import { SESSION_KEYS, readSession } from "../lib/sessionPrefs";
 import { dropPendingTextJump, hasPendingTextJump } from "../lib/cursorHandoff";
-import { getAppState, isNoteGone, setSelectedId, useAppSelector, getNode, useNode, useOnline, useSelectedId } from "../lib/appStore";
+import { isNoteGone, setSelectedId, getNode, useNode, useOnline, useSelectedId, getActiveCanvas, getSelectedId, hasTag, useActiveCanvas, useTagRows, useCanvasMemberships, getBoardMembershipRows, getNodes } from "../lib/appStore";
 import { runBackgroundWrite } from "../lib/data";
 import type { canvasWriter } from "../lib/data";
 import type { Canvas } from "../lib/api";
@@ -32,9 +31,8 @@ type CanvasWriter = typeof canvasWriter;
  *  keeps the board, like a click on any card). */
 function onActiveBoard(board: Canvas, nodeId: string): boolean {
   if (board.data.nodes.some((card) => card.nodeId === nodeId)) return true;
-  const { data } = getAppState();
-  if (isTagBoard(data, board.id)) return false;
-  return treeModeOf(peekTreeSettings(board.id), board.data.nodes.length) === "auto" && subtreeIdsOf(data.nodes, board.id).has(nodeId);
+  if (hasTag(board.id)) return false;
+  return treeModeOf(peekTreeSettings(board.id), board.data.nodes.length) === "auto" && subtreeIdsOf(getNodes(), board.id).has(nodeId);
 }
 
 type Options = {
@@ -73,14 +71,15 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   const selectedId = useSelectedId();
   const selectedIdNow = useRef(selectedId);
   selectedIdNow.current = selectedId;
-  const data = useAppSelector((s) => s.data);
+  const tags = useTagRows();
+  const canvasMemberships = useCanvasMemberships();
   const online = useOnline();
-  const activeCanvas = useAppSelector((s) => s.activeCanvas);
+  const activeCanvas = useActiveCanvas();
 
   const selectedNode = useNode(selectedId) ?? null;
   // Catalog visibility and node readability differ for scoped accounts. A
   // visible tag can open its function page without inventing a readable node.
-  const selectedTag = selectedId ? data.tags?.find(tag => tag.id === selectedId) ?? null : null;
+  const selectedTag = selectedId ? tags?.find(tag => tag.id === selectedId) ?? null : null;
 
   // doc 01 P5 — per-node tab memory: a node reopens on the tab you last
   // CHOSE on it ("content", "canvas" or a saved view's id; lib/viewTabs), this
@@ -123,10 +122,9 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   /** The note has a whiteboard of its own: the tab (as stored, or as just
    *  read by the tab row), cards on its board, or the retired kind 'canvas'. */
   const ownsWhiteboard = (id: string) => {
-    const state = getAppState();
     const node = getNode(id);
     if (!node || node.node_type === TAG_NODE_TYPE) return false;
-    return ownsBoard(node, state.data.canvas_memberships, peekOwnerViews({ kind: "node", id }));
+    return ownsBoard(node, getBoardMembershipRows(), peekOwnerViews({ kind: "node", id }));
   };
   /** The tab a node was last left on, if any. */
   const tabOf = (id: string) => {
@@ -174,7 +172,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
       showTab(selectedId, defaultTabOf(selectedId));
     } else {
       // A tag first opens its functions and members, a note its content.
-      const isTag = !!data.tags?.some(tag => tag.id === selectedId);
+      const isTag = !!tags?.some(tag => tag.id === selectedId);
       if (isTag && notesView !== "editor") setNotesView("editor");
       if (viewTab) setViewTab(null);
       if (!isTag && !getNode(selectedId)) undecidedDefault.current = selectedId;
@@ -230,7 +228,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
       online,
       prevAutoId: autoCanvasRef.current,
       nodeOnActiveBoard: !!selectedNode && !!activeCanvas && onActiveBoard(activeCanvas, selectedNode.id),
-      membershipCanvasId: (data.canvas_memberships ?? []).find((m) => m.node_id === selectedNode?.id)?.canvas_id ?? null,
+      membershipCanvasId: (canvasMemberships ?? []).find((m) => m.node_id === selectedNode?.id)?.canvas_id ?? null,
       ownsWhiteboard: !!selectedNode && ownsWhiteboard(selectedNode.id),
     });
     switch (decision.action) {
@@ -281,7 +279,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     : id;
   const pageId = pageOf(selectedId);
   const pageNode = useNode(pageId) ?? null;
-  const pageTag = pageId ? data.tags?.find((tag) => tag.id === pageId) ?? null : null;
+  const pageTag = pageId ? tags?.find((tag) => tag.id === pageId) ?? null : null;
   // The whiteboard was removed (module library): leave the board lens and
   // close the open board; its layout is kept and returns on import.
   useEffect(() => {
@@ -433,7 +431,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
    *  is outside the reader's scope. An unknown id only switches to notes. */
   const openTag = useStableCallback((tagId: string) => {
     setMode("notes");
-    if (getAppState().data.tags?.some(tag => tag.id === tagId)) showTag(tagId);
+    if (hasTag(tagId)) showTag(tagId);
   });
   /** Land on a tag the caller just created (it may not be in the catalog the
    *  caller rendered with yet), to shape it there. */
@@ -470,7 +468,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   const showBoardInLens = useStableCallback((canvasId: string) => {
     setMode("notes");
     // The focused note is not asked for its own board: the one named is shown.
-    autoCanvasRef.current = getAppState().selectedId;
+    autoCanvasRef.current = getSelectedId();
     setNotesView("canvas");
     runBackgroundWrite(selectCanvas(canvasId));
   });
@@ -479,12 +477,11 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   const createBoard = useStableCallback(() => {
     if (creatingCanvasRef.current) return;
     creatingCanvasRef.current = true;
-    const selectionBeforeCreate = getAppState().selectedId;
+    const selectionBeforeCreate = getSelectedId();
     runBackgroundWrite((async () => {
       try {
         const canvas = await createCanvas(t("Untitled canvas"));
-        const current = getAppState();
-        if (current.activeCanvas?.id === canvas.id && current.selectedId === selectionBeforeCreate) rememberCanvasLocation(canvas.id);
+        if (getActiveCanvas()?.id === canvas.id && getSelectedId() === selectionBeforeCreate) rememberCanvasLocation(canvas.id);
       } finally {
         creatingCanvasRef.current = false;
       }
@@ -495,7 +492,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
    *  board rather than opening the (still existing) note. Never navigates back
    *  once the user has left the board or selected another card. */
   const settleCardRemoval = useStableCallback((canvasId: string, nodeId: string) => {
-    if (mode === "notes" && notesView === "editor" && openBoardId === canvasId && getAppState().activeCanvas?.id === canvasId) {
+    if (mode === "notes" && notesView === "editor" && openBoardId === canvasId && getActiveCanvas()?.id === canvasId) {
       setSelectedId(current => current === nodeId ? canvasId : current);
     }
   });

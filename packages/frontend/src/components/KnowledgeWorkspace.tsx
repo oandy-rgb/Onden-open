@@ -43,7 +43,7 @@ import { t, tn } from "../lib/i18n";
 import { useCanvasTools } from "../hooks/useCanvasTools";
 import { memo, useState, useMemo, useEffect, useCallback, useRef, Suspense } from "react";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import { addToast, useAppSelector, useSelectedId, useAllNodes } from "../lib/appStore";
+import { addToast, useSelectedId, useAllNodes, useActiveCanvasData, useActiveCanvasId, useEdges } from "../lib/appStore";
 import { useCanvasUndo } from "../hooks/useCanvasUndo";
 import { useBoardClipboard } from "../hooks/useBoardClipboard";
 import { useBoardTouchGestures } from "../hooks/useBoardTouchGestures";
@@ -189,8 +189,8 @@ function KnowledgeWorkspace({
   // ~50-prop interface shrank to handlers + local UI state.
   const nodes = useAllNodes();
   const selectedNodeId = useSelectedId();
-  const activeCanvasId = useAppSelector((st) => st.activeCanvas?.id ?? null);
-  const storedData = useAppSelector((st) => st.activeCanvas?.data);
+  const activeCanvasId = useActiveCanvasId();
+  const storedData = useActiveCanvasData();
   const canvasData = board.layout ?? storedData;
   const { exportBoard, isExporting } = useCanvasExport();
   const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
@@ -682,7 +682,7 @@ function KnowledgeWorkspace({
   }, [boardKeyDown]);
 
   // ⌘C / ⌘V / ⌘D and the selection bar's 複製一份: cards (as new notes), their arrows and the selected ink.
-  const allEdges = useAppSelector((st) => st.data.edges);
+  const allEdges = useEdges();
   useBoardClipboard({
     enabled: !!clipboardOps && !!activeCanvasId && onScreen && !tagBoard && !(tree && tree.crumbs.length > 0) && canvasMode !== "pen",
     boardId: activeCanvasId, panelRef, rfInstance, history, inkRef, ops: clipboardOps!,

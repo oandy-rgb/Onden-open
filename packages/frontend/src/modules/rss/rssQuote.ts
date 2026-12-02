@@ -1,5 +1,5 @@
 import { appendedBody, blockLinkSource, blockLinkText, excerptBlock, excerptsOfPage, sameExcerpt, sourceLine as excerptSourceLine, type Excerpt, type ExcerptSource } from "@onden/markdown";
-import { getAppState, getNode } from "../../lib/appStore";
+import { getNode, getNodes } from "../../lib/appStore";
 import { nodeNeedsBody } from "../../lib/api";
 import { anchorSpansOf } from "../../lib/blockAnchorStore";
 import { dayNotes, noteWriter, reads, WriteActionError } from "../../lib/data";
@@ -111,7 +111,7 @@ export type KnownExcerpt = { noteId: string; excerpt: Excerpt };
 export async function loadPageExcerpts(url: string | null): Promise<KnownExcerpt[]> {
   if (!url) return [];
   const found: KnownExcerpt[] = [];
-  const nodes = getAppState().data.nodes.filter((n) => isNote(n) && !n.deleted_at);
+  const nodes = getNodes().filter((n) => isNote(n) && !n.deleted_at);
   for (const node of nodes) {
     if (!nodeNeedsBody(node)) for (const excerpt of excerptsOfPage(node.markdown ?? "", url, anchorSpansOf(node.id, node.markdown ?? ""))) found.push({ noteId: node.id, excerpt });
   }

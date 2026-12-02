@@ -5,7 +5,7 @@
 // lib/data must not load every module's components).
 import { useState } from "react";
 import type { Tag } from "./api";
-import { addToast, getAppState } from "./appStore";
+import { addToast, getWorkspaceModules } from "./appStore";
 import { t, useT } from "./i18n";
 import { MODULES, isViewModuleTag, moduleFilterFor, type ModuleStatusOf } from "../modules";
 import type { TagItem } from "./editorCompletion";
@@ -72,7 +72,7 @@ export async function installTagPack(pack: unknown, online?: boolean): Promise<T
   const reply = await onlineOperation("tag-packs", t("Connect to install a tag pack."),
     (submit) => submit<TagPackInstallResult>("/api/tags/import", body), online);
   const result: TagPackInstallResult = "deduped" in reply ? {} : reply;
-  const isImported = moduleFilterFor(getAppState().data.workspace?.modules);
+  const isImported = moduleFilterFor(getWorkspaceModules());
   const toImport = MODULES.filter((m) => packModules(body).includes(m.id) && !isImported(m.id));
   if (toImport.length > 0) {
     addToast(t("This tag needs {modules}. Turn it on in Settings › Modules.", {

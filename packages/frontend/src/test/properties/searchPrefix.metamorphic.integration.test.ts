@@ -39,7 +39,7 @@ import { dirname, resolve } from "node:path";
 let WS = "";
 let USER: { id: string; email: string; name: string } | null = null;
 const ORIGIN = "http://localhost";
-vi.mock("../../../../backend/src/db", async (original) => ({ ...await original<Record<string, unknown>>(), getWorkspaceId: async () => WS }));
+vi.mock("../../../../backend/src/db", async (original) => ({ ...await original<Record<string, unknown>>(), getOpenWorkspaceId: async () => WS }));
 vi.mock("../../../../backend/src/auth", () => ({
   auth: {
     handler: vi.fn(async () => new Response("noop", { status: 200 })),

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useAppSelector, useAllNodes } from "../lib/appStore";
+import { useAllNodes, useTagRows } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { directTagUsage } from "../lib/nodeTags";
 import { tagTidyReport, tagTreeRows } from "../lib/tagTree";
@@ -18,7 +18,7 @@ const NO_TAGS: never[] = [];
 export default function TagTidy({ openTag }: { openTag?: (id: string) => void }) {
   const t = useT();
   const isOwner = useIsOwner();
-  const tags = useAppSelector((s) => s.data.tags ?? NO_TAGS);
+  const tags = useTagRows() ?? NO_TAGS;
   const nodes = useAllNodes();
   const [open, setOpen] = useState(false);
   const usage = useMemo(() => directTagUsage(nodes, tags), [nodes, tags]);

@@ -1,4 +1,4 @@
-import { useAppSelector } from "../lib/appStore";
+import { useModulesSwitchedOn } from "../lib/appStore";
 import { shellFeatureOnIn, type ShellFeature } from "../lib/shellFeatures";
 
 // Apart from useModuleFilter so a module's own screens can ask whether their
@@ -6,7 +6,7 @@ import { shellFeatureOnIn, type ShellFeature } from "../lib/shellFeatures";
 
 /** Whether a shell feature (lib/shellFeatures) is on in this workspace. */
 export function useShellFeature(feature: ShellFeature): boolean {
-  const modules = useAppSelector((s) => s.data.workspace?.modules);
+  const modules = useModulesSwitchedOn();
   return shellFeatureOnIn(modules, feature);
 }
 

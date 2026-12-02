@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { copyText } from "../lib/clipboard";
-import { addToast, useAppSelector } from "../lib/appStore";
+import { addToast, useLocalCopy, useNewVersionAvailable } from "../lib/appStore";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { useToasts } from "../hooks/useToasts";
 import { reloadForNewBuild } from "../lib/buildVersion";
@@ -21,8 +21,8 @@ import { Button, Pressable, TopLayerPortal, layerClass, useTopModalLayer } from 
  *  line each, no ids or details. Saving is never blocked by these. */
 export default function DeviceNotices() {
   const t = useT();
-  const localCopy = useAppSelector((s) => s.localCopy);
-  const newVersion = useAppSelector((s) => s.newVersionAvailable);
+  const localCopy = useLocalCopy();
+  const newVersion = useNewVersionAvailable();
   const serverOld = useProtocolBlock() === "server_old";
   const copyUnsaved = useLocalCopyUnavailable();
   const { unseen, markAllSeen } = useUnseenChanges();

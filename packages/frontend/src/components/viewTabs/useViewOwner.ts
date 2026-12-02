@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { displayTitle } from "../../lib/noteLabel";
 import type { ContentNode, FieldDef, Tag } from "../../lib/api";
-import { useAppSelector, useOnline, useTagRows, useAllNodes } from "../../lib/appStore";
+import { useOnline, useTagRows, useAllNodes, useCanvasMemberships } from "../../lib/appStore";
 import { useCapabilities } from "../../lib/capabilities";
 import { sharedChildFields } from "../../lib/childFields";
 import { tagFields } from "../../lib/tagFields";
@@ -32,7 +32,7 @@ export function useViewOwner(node: ContentNode | null, tag: Tag | null): ViewOwn
   const t = useT();
   const nodes = useAllNodes();
   const tags = useTagRows();
-  const memberships = useAppSelector((s) => s.data.canvas_memberships);
+  const memberships = useCanvasMemberships();
   const online = useOnline();
   const { canEdit } = useCapabilities(online);
   const id = tag?.id ?? node?.id ?? null;

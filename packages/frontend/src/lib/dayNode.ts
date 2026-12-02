@@ -6,7 +6,7 @@
 import { DAY_NOTE_NAMESPACE, TASKS_NOTE_TITLE, dayNoteDate, dayNoteIdName } from "@onden/markdown";
 import { nameBasedUUID } from "./uuid";
 import { personalSpaceId } from "./spaces";
-import { getAppState } from "./appStore";
+import { getWorkspaceModules } from "./appStore";
 import { todayId } from "./localDate";
 import { isShownNote } from "./nodeTags";
 import { shellFeatureOnIn } from "./shellFeatures";
@@ -24,7 +24,7 @@ export function dailyNotesEnabledIn(modules: readonly string[] | null | undefine
 /** Whether daily notes are on in the live workspace. The one check for code
  *  outside React; components use hooks/useModuleFilter useDailyNotesEnabled. */
 export function dailyNotesEnabled(): boolean {
-  return dailyNotesEnabledIn(getAppState().data.workspace?.modules);
+  return dailyNotesEnabledIn(getWorkspaceModules());
 }
 
 /** The day note for `date` (today by default) in the personal space: a node

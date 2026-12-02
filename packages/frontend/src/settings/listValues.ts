@@ -1,7 +1,7 @@
-import { useAppSelector } from "../lib/appStore";
+import { useDayStartHour, useWorkspaceZone } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { useSpaces } from "../lib/spaces";
-import { workspaceZoneOf, zoneName } from "../lib/workspaceTime";
+import { zoneName } from "../lib/workspaceTime";
 import { useModuleStatus } from "../hooks/useModuleFilter";
 import { useUnseenChanges } from "../hooks/useUnseenChanges";
 import { inModuleLibrary, MODULES } from "../modules";
@@ -36,8 +36,8 @@ export function useListValues(): Partial<Record<TabId, string>> {
   const status = useModuleStatus();
   // Read-only: the shell already loads the spaces; opening Settings asks the server for nothing.
   const { spaces } = useSpaces(false);
-  const zone = useAppSelector((s) => workspaceZoneOf(s.data)) ?? "UTC";
-  const dayStartHour = useAppSelector((s) => s.data.workspace.day_start_hour ?? 0);
+  const zone = useWorkspaceZone() ?? "UTC";
+  const dayStartHour = useDayStartHour();
   const language = useSettingValue(LANGUAGE);
   const theme = useSettingValue(THEME);
   const textSize = useSettingValue(TEXT_SIZE);

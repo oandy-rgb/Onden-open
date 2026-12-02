@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { SlidesData } from "@onden/markdown";
 import { Modal, CloseButton, Pressable } from "../../components/ui";
-import { getAppState } from "../../lib/appStore";
+import { getNodes } from "../../lib/appStore";
 import { usePresentLandscape } from "../../hooks/usePresentLandscape";
 import { useT } from "../../lib/i18n";
 import { resolveWikilink, type WikilinkSource } from "../../lib/wikilinks";
@@ -53,7 +53,7 @@ export default function PresentationPlayer({ markdown, title, from, data, startA
   const { vars } = useDeckLook(data?.theme ?? "site");
   const root = useRef<HTMLDivElement>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
-  const nodes = getAppState().data.nodes;
+  const nodes = getNodes();
   const last = pages.length - 1;
   const turnPhone = usePresentLandscape(true);
   // Digits typed so far for a page jump ("" when none), forgotten after NUMBER_FORGET_MS.

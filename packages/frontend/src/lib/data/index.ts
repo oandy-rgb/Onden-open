@@ -71,3 +71,6 @@ export type { OfflineQueueFailedDetail } from "./writeQueue";
 export type { LostWrite } from "./writeRecovery";
 export type { ViewChanges, ViewInput } from "./viewWriter";
 export type { ViewOwner } from "./viewOwner";
+// Store reads only the lazy website, RSS, slides and review modules use (kept out of lib/appStore.ts, which boots).
+export { useSiteConfig, useSiteConfigText, getStoredSiteConfig, getSiteChrome, useSiteChrome } from "./siteStoreReads";
+export { watchMembershipGate, getTasks } from "./reviewStoreReads";

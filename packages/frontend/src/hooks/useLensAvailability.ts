@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useAppSelector, useSelectedId, useAllNodes } from "../lib/appStore";
+import { useSelectedId, useAllNodes, useCanvasMemberships } from "../lib/appStore";
 
 /**
  * Which lenses the focused node earns, beyond its content.
@@ -11,7 +11,7 @@ import { useAppSelector, useSelectedId, useAllNodes } from "../lib/appStore";
 export function useLensAvailability({ isTag, canvasImported }: { isTag: boolean; canvasImported: boolean }) {
   const selectedId = useSelectedId();
   const nodes = useAllNodes();
-  const memberships = useAppSelector((s) => s.data.canvas_memberships);
+  const memberships = useCanvasMemberships();
   // Scanned when the node list, the boards or the selection change — not on
   // every store update.
   const hasChildren = useMemo(

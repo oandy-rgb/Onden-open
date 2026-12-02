@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getSelectedId, setSelectedId, useAppSelector, useSelectedId } from "../lib/appStore";
+import { getSelectedId, setSelectedId, useSelectedId, useBootstrapped, useMembershipGated, useAllNodes, useHomeNodeId } from "../lib/appStore";
 import { dailyNotesEnabled, findDayNode } from "../lib/dayNode";
 import { getLaunchPreference } from "../lib/launchPreference";
 import { currentEntryId, landingHistory, navigate, parseLocation, type AppLocation } from "./useUrlLocation";
@@ -17,8 +17,8 @@ import { isTag } from "@onden/markdown/contract";
 const LANDING_COVER_MAX_MS = 1000;
 
 /** A note that exists and is not hidden (the landing targets must be openable). */
-function isVisibleNote(data: { nodes: ContentNode[] }, id: string): boolean {
-  const node = nodeOf(data, id);
+function isVisibleNote(nodes: ContentNode[], id: string): boolean {
+  const node = nodeOf({ nodes }, id);
   return !!node && !node.hidden;
 }
 
@@ -61,9 +61,10 @@ type Options = {
  */
 export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }: Options): { landed: boolean } {
   const { setMode, setNotesView, setOverviewMobileTab } = ui;
-  const bootstrapped = useAppSelector((s) => s.bootstrapped);
-  const membershipGated = useAppSelector((s) => s.membershipGated);
-  const data = useAppSelector((s) => s.data);
+  const bootstrapped = useBootstrapped();
+  const membershipGated = useMembershipGated();
+  const nodes = useAllNodes();
+  const homeNodeId = useHomeNodeId();
   const selectedId = useSelectedId();
   const firstRun = useFirstRunLanding();
 
@@ -89,7 +90,7 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     if (!bootstrapped || membershipGated || initializedRef.current) return;
     // An empty workspace has nothing to land on: show it. If its first notes come later (a brand-new
     // workspace's examples), the pick below still runs then, once.
-    if (data.nodes.length === 0) { setLanded(true); return; }
+    if (nodes.length === 0) { setLanded(true); return; }
     // A brand-new workspace is still getting its example notes: land once they are in, not on
     // an empty journal page made in the meantime.
     if (firstRun.phase === "seeding") return;
@@ -98,7 +99,7 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     // today's note is on its way, in the same callback that opens it): no frame shows the screen first.
     if (pick()) setLanded(true);
     else setAwaitingToday(true);
-  }, [bootstrapped, membershipGated, data.nodes, data.workspace.home_node_id, firstRun.phase]); // eslint-disable-line react-hooks/exhaustive-deps -- setSelectedId is stable; effect intentionally keyed on node-set changes
+  }, [bootstrapped, membershipGated, nodes, homeNodeId, firstRun.phase]); // eslint-disable-line react-hooks/exhaustive-deps -- setSelectedId is stable; effect intentionally keyed on node-set changes
 
   /** Makes the landing's one-shot move. True when it is done; false when today's note is still on its way
    *  (its callback reports the launch done). */
@@ -119,7 +120,7 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     if (firstRun.phase === "done") {
       const welcomeId = firstRun.welcomeNoteId;
       consumeFirstRunLanding();
-      if (welcomeId && isVisibleNote(data, welcomeId)) {
+      if (welcomeId && isVisibleNote(nodes, welcomeId)) {
         openNote(welcomeId);
         setOverviewMobileTab("edit");
         return true;
@@ -137,12 +138,12 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     const lastNodeId = savedLastLocation
       ? parseLocation(savedLastLocation, { view: "notes", nodeId: null, lens: "editor" }).nodeId : null;
     const landOnFallback = () => {
-      const id = fallbackLandingNote(data, lastNodeId);
+      const id = fallbackLandingNote({ nodes }, lastNodeId);
       if (id) land(() => openNote(id));
     };
     if (landing === "home") {
-      const homeId = data.workspace.home_node_id;
-      if (homeId && isVisibleNote(data, homeId)) {
+      const homeId = homeNodeId;
+      if (homeId && isVisibleNote(nodes, homeId)) {
         land(() => openNote(homeId));
         return true;
       }
@@ -151,7 +152,7 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     if (landing === "resume") {
       if (savedLastLocation) {
         const loc = parseLocation(savedLastLocation, { view: "notes", nodeId: null, lens: "editor" });
-        if (nodeOf(data, loc.nodeId)) {
+        if (nodeOf({ nodes }, loc.nodeId)) {
           land(() => {
             setSelectedId(loc.nodeId);
             setNotesView(loc.lens);
@@ -168,12 +169,12 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     // none is started — the home note when there is one, else the notes
     // screen as it is.
     if (!dailyNotesEnabled()) {
-      const homeId = data.workspace.home_node_id;
-      if (homeId && isVisibleNote(data, homeId)) land(() => openNote(homeId));
+      const homeId = homeNodeId;
+      if (homeId && isVisibleNote(nodes, homeId)) land(() => openNote(homeId));
       else landOnFallback();
       return true;
     }
-    const existingToday = findDayNode(data.nodes);
+    const existingToday = findDayNode(nodes);
     if (existingToday) {
       land(() => openNote(existingToday.id));
       return true;

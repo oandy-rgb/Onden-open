@@ -29,7 +29,7 @@ export function keysNamingNothing(file: string, testNames: readonly string[], li
 }
 
 /** The exports of spine/stampedImport.ts that write what a node received, each wrapped by test/stampedEndingSetup.ts so the ending records it. */
-export const ENDING_WRAPPED = ["applyChangeBundle", "beginJoin", "markJoinDone", "mergeUnitsIntoWorkspace"] as const;
+export const ENDING_WRAPPED = ["applyChangeBundle", "beginJoin", "markJoinDone", "mergeUnitsIntoWorkspace", "receiveChangeBundle", "resumeChangeBundles"] as const;
 
 /** Every other function exported by spine/stampedImport.ts, and why the ending need not see it (guards/stampedEndingReach.guard.test.ts: a new export is in one of the
  *  two lists, so a new way in for received data cannot go unrecorded). */

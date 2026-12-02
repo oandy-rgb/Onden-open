@@ -12,7 +12,7 @@ import { t } from "../lib/i18n";
 import { Button, FieldError, Modal, TextField } from "./ui";
 import "./ReconfirmDialog.css";
 
-export function ReconfirmDialog({ purpose, title, explanation, confirmLabel, withoutPassword, onProof, onClose }: {
+export function ReconfirmDialog({ purpose, title, explanation, confirmLabel, withoutPassword, ready = true, onProof, onClose }: {
   purpose: FreshProofPurpose;
   title: string;
   /** What is about to happen, in plain words, above the confirmation. */
@@ -21,6 +21,8 @@ export function ReconfirmDialog({ purpose, title, explanation, confirmLabel, wit
   /** The browser version: one local person, no password to type; the button is the confirmation. A server that wants the password anyway says so
    *  (`fresh_proof_password_needed`) and the dialog then asks for it. */
   withoutPassword: boolean;
+  /** False while what `explanation` asks for is not filled in yet (a code the person types there): the button waits. */
+  ready?: boolean;
   /** Called with the ticket once confirmed; the dialog stays up (and busy) until it settles. */
   onProof: (ticket: string) => void | Promise<void>;
   onClose: () => void;
@@ -57,7 +59,7 @@ export function ReconfirmDialog({ purpose, title, explanation, confirmLabel, wit
         )}
         {problem && <FieldError>{problem}</FieldError>}
         <div className="reconfirm-actions">
-          <Button type="button" onClick={() => void confirm()} disabled={busy || (askPassword && password === "")}>{confirmLabel}</Button>
+          <Button type="button" onClick={() => void confirm()} disabled={busy || !ready || (askPassword && password === "")}>{confirmLabel}</Button>
           <Button type="button" variant="secondary" onClick={onClose} disabled={busy}>{t("Cancel")}</Button>
         </div>
       </div>

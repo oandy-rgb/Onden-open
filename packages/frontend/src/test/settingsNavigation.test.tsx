@@ -15,6 +15,7 @@ vi.mock("../settings/ModulesSetting", () => ({ default: () => <div>modules widge
 import SettingsModal from "../settings/SettingsModal";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { matchShortcut, resetShortcuts, shortcutById } from "../lib/shortcuts";
+import { peerPairing } from "../lib/data";
 
 function open(online = true) {
   render(<SettingsModal online={online} onClose={vi.fn()} onImportDone={vi.fn()} onConnect={vi.fn()} />);
@@ -107,6 +108,35 @@ describe("settings shell", () => {
     await user.clear(search);
     await user.type(search, "no such setting");
     expect(screen.getByText(/no settings match/i)).toBeInTheDocument();
+  });
+
+  it("with the join screen absent (the feature switched off, or not the desktop app) a search for 我的裝置 finds nothing; where it is there, the row is found", async () => {
+    withModules([]);
+    // a server's page (no desktop shell) asks nothing and lists nothing
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).includes("/api/peer/hub")
+      ? new Response("404 Not Found", { status: 404 })
+      : Promise.reject(new TypeError("Failed to fetch")));
+    vi.stubGlobal("fetch", fetchMock);
+    let user = open();
+    await user.type(screen.getByRole("searchbox", { name: "Search settings…" }), "我的裝置");
+    expect(screen.getByText(/no settings match/i)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/peer/hub"))).toBe(false);
+    cleanup();
+    // the desktop shell with the switch off: its backend answers the plain 404 of a route that is not there
+    vi.stubGlobal("ondenDesktop", { version: 1 });
+    user = open();
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/peer/hub"))).toBe(true));
+    await user.type(screen.getByRole("searchbox", { name: "Search settings…" }), "我的裝置");
+    expect(screen.getByText(/no settings match/i)).toBeInTheDocument();
+    expect(document.querySelector('[data-setting-id="data.join_devices"]')).toBeNull();
+    cleanup();
+    // positive control: the same search where the server has the join screen lists the row
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ state: "none" }), { status: 200, headers: { "content-type": "application/json" } })));
+    await peerPairing.hubState();
+    const again = open();
+    await again.type(screen.getByRole("searchbox", { name: "Search settings…" }), "我的裝置");
+    expect(screen.queryByText(/no settings match/i)).toBeNull();
+    expect(document.querySelector('[data-setting-id="data.join_devices"]')).not.toBeNull();
   });
 
   it("a search result's page name opens that page", async () => {

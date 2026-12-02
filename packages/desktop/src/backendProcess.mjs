@@ -45,6 +45,8 @@ export function backendEnv({ layout, secrets, backendPort, origin, timezone, bui
     LOG_LEVEL: "info",
     // 與視窗載入的前端同一個建置編號：網頁那套「有新版」比對才有東西可比（空＝不送，不誤報舊版）。
     ...(buildId ? { ONDEN_BUILD_ID: buildId } : {}),
+    // 自己的裝置之間的同步（還沒做完，預設關）：業主用 ONDEN_PEER_TRANSPORT=1 開啟 Onden 時才傳給後端，設定裡才出現「加入我的裝置」。
+    ...(process.env.ONDEN_PEER_TRANSPORT === "1" ? { ONDEN_PEER_TRANSPORT: "1" } : {}),
   };
 }
 

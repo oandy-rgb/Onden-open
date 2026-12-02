@@ -43,12 +43,14 @@ import pointerRouter from "./routes/pointers.js";
 import queryRouter from "./routes/query.js";
 import { mountModules } from "./modules/index.js";
 import pushRouter from "./routes/push.js";
+import peerRouter from "./routes/peer.js";
 import cspReportRouter from "./routes/cspReport.js";
-import type { ActorCtx, ActorType } from "./types.js";
+import type { ActorCtx, ActorType, PeerCtx } from "./types.js";
 import { eventActorType } from "./types.js";
 import { resolveBearerActor, parseBearer } from "./services/agentTokens.js";
 import { actorForSession } from "./services/actors.js";
 import { readTemporarySessionBody, resolveTemporarySessionActor } from "./services/participantSessions.js";
+import { peerTransportOn, resolvePeerCredential } from "./services/peerAdmission.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./spine/systemActor.js";
 import { isTemporarySessionActor, recordedDeviceId } from "./spine/authority.js";
 import { withRequestDevice, withRequestSession } from "./requestContext.js";
@@ -62,7 +64,8 @@ function withoutLength(headers: Headers): Headers {
 // no background jobs, no top-level await — so any environment can import it:
 // vitest drives it via app.request(), server.ts (Node boot) serves it, and a
 // browser/desktop host calls app.fetch. Booting lives in server.ts.
-export const app = new Hono<{ Variables: { actor: ActorCtx | null } }>();
+// `peer` is set only on a request that holds an added device's credential (below); routes/peer.ts is the one reader.
+export const app = new Hono<{ Variables: { actor: ActorCtx | null; peer?: PeerCtx | null } }>();
 
 // Global error mapping — input-validation 4xx + spine 401/403 + 500 fallback.
 // The handler lives in httpError.ts so router-level test harnesses mount the
@@ -174,10 +177,20 @@ if (!isTest()) {
 const BEARER_SCHEME = /^\s*bearer(?:\s|$)/i;
 // The actor each bearer request resolved to, read by the origin guard and the actor middleware of the same request.
 const bearerActors = new WeakMap<Request, ActorCtx>();
+// A third kind of bearer, while the own-node transport is on: an added device's credential (services/peerAdmission.ts). It is NOT an actor: it goes in the
+// `peer` variable, `actor` stays null, and outside /api/peer/ it is refused (401) right here, so no ordinary route ever sees it.
+const bearerPeers = new WeakMap<Request, PeerCtx>();
+const PEER_PATH = "/api/peer/";
 app.use("*", async (c, next) => {
   const header = c.req.header("authorization");
   if (!header || !BEARER_SCHEME.test(header)) return next();
   const bearer = parseBearer(header);
+  const peer = bearer && peerTransportOn() ? await resolvePeerCredential(bearer) : null;
+  if (peer) {
+    if (!c.req.path.startsWith(PEER_PATH)) return c.json({ error: "unauthorized" }, 401);
+    bearerPeers.set(c.req.raw, peer);
+    return next();
+  }
   const actor = bearer
     ? (await resolveBearerActor(bearer)) ?? (await resolveTemporarySessionActor(bearer, await getWorkspaceId()))
     : null;
@@ -199,7 +212,7 @@ app.use("*", async (c, next) => {
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 app.use("*", async (c, next) => {
   const origin = c.req.header("origin");
-  if (!origin || bearerActors.has(c.req.raw)) return next();
+  if (!origin || bearerActors.has(c.req.raw) || bearerPeers.has(c.req.raw)) return next();
   if (!UNSAFE_METHODS.has(c.req.method) && c.req.path !== "/api/mcp/protocol") return next();
   if (!corsAllowedSet || corsAllowedSet.has(origin)) return next();
   let sameHost = false;
@@ -236,8 +249,18 @@ app.route(APP_CSP_REPORT_PATH, cspReportRouter);
 //                         (POST upload still requires auth)
 // CORS preflight (OPTIONS) is always allowed.
 const PUBLIC_PATHS = new Set(["/health", "/api/site"]);
+// The two steps of pairing a device takes before it holds anything (services/peerAdmission.ts), public only while the own-node transport is on.
+const PEER_PUBLIC_PATHS = new Set(["/api/peer/pair/request", "/api/peer/pair/collect"]);
+const isPublicPath = (path: string) => PUBLIC_PATHS.has(path) || (PEER_PUBLIC_PATHS.has(path) && peerTransportOn());
 app.use("*", async (c, next) => {
   if (c.req.path.startsWith("/api/auth/")) return next();
+  // An added device (the bearer middleware above confined it to /api/peer/): no actor, ever. routes/peer.ts reads `peer`.
+  const peer = bearerPeers.get(c.req.raw) ?? null;
+  c.set("peer", peer);
+  if (peer) {
+    c.set("actor", null);
+    return next();
+  }
   // Auth resolution order:
   //   1. Authorization: Bearer <token>  →  agent token actor (multi-agent); resolved by the bearer middleware above,
   //      which already refused (401) a request whose bearer does not resolve, so a bearer request never reaches 2 or 3.
@@ -267,7 +290,7 @@ app.use("*", async (c, next) => {
     (c.req.path.startsWith("/api/media/") ||
       // The live site's search index.
       c.req.path.startsWith("/api/site/search.idx/"));
-  if (!actor && !PUBLIC_PATHS.has(c.req.path) && !isPublicRead) {
+  if (!actor && !isPublicPath(c.req.path) && !isPublicRead) {
     return c.json({ error: "unauthorized" }, 401);
   }
   // Agent capability boundary: a bearer token is an MCP agent credential, NOT a
@@ -279,6 +302,7 @@ app.use("*", async (c, next) => {
   // confined.) principal_admin + per-endpoint token read-scope stay as
   // defense-in-depth behind this. tokenScope is set iff the actor came from a
   // bearer token (resolveBearerActor).
+  // (The pairing paths are public to a device that holds nothing yet, not to a token: a token is confined there too.)
   if (actor?.tokenScope && !c.req.path.startsWith("/api/mcp") && !PUBLIC_PATHS.has(c.req.path) && !isPublicRead) {
     return c.json({ error: "token_scope", detail: "this token is an MCP agent credential, valid only on /api/mcp/*" }, 403);
   }
@@ -400,6 +424,8 @@ app.route("/api/me", meRouter);
 app.route("/api/invites", invitesRouter);
 app.route("/api/spaces", spacesRouter);
 app.route("/api/push", pushRouter);
+// The owner's own devices joining each other; answers nothing while ONDEN_PEER_TRANSPORT is off (routes/peer.ts).
+app.route("/api/peer", peerRouter);
 
 
 // /api/role-acl routes removed — role_visible_tags was dropped by migration 003.

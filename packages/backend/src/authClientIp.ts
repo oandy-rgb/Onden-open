@@ -7,3 +7,15 @@
 export const authClientIpOptions = {
   ipAddress: { ipAddressHeaders: ["x-real-ip"] },
 } as const satisfies { ipAddress: { ipAddressHeaders: string[] } };
+
+/** The client's address as the same header says it, for a limit per address outside the sign-in (services/peerAdmission.ts: requests to add a device);
+ *  null when no proxy set it. Behind `tailscale serve` and nginx, the address nginx sees may be the tailscale proxy's for every request: then every
+ *  request carries one address, and a limit per address is one limit for everyone.
+ *    const from = clientAddress(c.req.raw.headers) */
+export function clientAddress(headers: Headers): string | null {
+  for (const name of authClientIpOptions.ipAddress.ipAddressHeaders) {
+    const value = headers.get(name)?.trim();
+    if (value) return value;
+  }
+  return null;
+}

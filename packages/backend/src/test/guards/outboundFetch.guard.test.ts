@@ -9,7 +9,7 @@
 //      kind whose `perform` reaches out — the kinds are derived from every `{ kind, perform }` object (an outbox effect's definition); a kind
 //      that cannot be read as a string counts as reaching;
 //   3. a function "reaches out" when it calls one, or calls (by name) a function that does; it is "guarded" when, BEFORE its first reaching call
-//      in the text, it calls a guard (assertMayReachOut, requirePerson, requireHuman, mutatePersonal) or a function on WRAPPERS (each with what it
+//      in the text, it calls a guard (assertMayReachOut, requirePerson, requireOwnerPerson, requireHuman, mutatePersonal) or a function on WRAPPERS (each with what it
 //      asks), at its own top level and unconditionally — not under an if, a ?:, &&/||/??, a loop, a switch, a try or catch, or in a callback —;
 //      or every function it calls that reaches out is guarded and it reaches no root directly (round 6: no "holds a guard somewhere deep inside",
 //      no authority literal);
@@ -58,7 +58,7 @@ function sourceFiles(dir = SRC): string[] {
 }
 
 const FETCHES = new Set(["safeFetch", "fetch"]);
-const GUARDS = new Set(["assertMayReachOut", "requirePerson", "requireHuman", "mutatePersonal"]);
+const GUARDS = new Set(["assertMayReachOut", "requirePerson", "requireOwnerPerson", "requireHuman", "mutatePersonal"]);
 /** Functions that refuse a temporary session at their start, so calling one (at the top of a handler, unconditionally, before the reach) counts as
  *  asking. Each says what it asks. Only shrinks; a new one is read by a person (round 6: a transitive "holds a guard somewhere" let any service
  *  call count, since the attribute writer holds a conditional requirePerson deep inside). */

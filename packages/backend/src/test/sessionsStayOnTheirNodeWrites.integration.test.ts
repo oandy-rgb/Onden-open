@@ -321,6 +321,8 @@ describe.skipIf(!isTestDatabase())("a temporary session's writes carry its id no
     process.env.ONDEN_SECRET_KEY = SWEEP_SECRET_KEY;
     aiService = await startFakeMessagesService();
     process.env.ONDEN_AI_BASE_URL_OVERRIDE = aiService.url;
+    // the own-node transport's routes answer (404 while it is off); A6 waived for the peer routes this file drives (services/peerAdmission.ts assertJoinable)
+    process.env.ONDEN_PEER_TRANSPORT = "1"; process.env.ONDEN_TEST_PEER_TABLES_WAIVED = "1";
     const w = await freshWorkspace("sessionWrites");
     await setModulesOn(w.ws, null);
     D = { ws: w.ws, owner: w.actor, ownerExternalId: `sessionWrites-${randomUUID()}` };
@@ -503,6 +505,7 @@ describe.skipIf(!isTestDatabase())("a temporary session's writes carry its id no
 
   afterAll(async () => {
     workspaceSwitch.ws = ""; delete process.env.ONDEN_SECRET_KEY; delete process.env.ONDEN_AI_BASE_URL_OVERRIDE;
+    delete process.env.ONDEN_PEER_TRANSPORT; delete process.env.ONDEN_TEST_PEER_TABLES_WAIVED;
     await aiService?.close();
   });
 

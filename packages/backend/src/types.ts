@@ -64,3 +64,16 @@ export interface ActorCtx {
 export function eventActorType(t: ActorType): "user" | "ai_agent" | "system" {
   return t === "human" || t === "session" ? "user" : t === "system" ? "system" : "ai_agent";
 }
+
+/** An admitted device calling the centre with its own credential (services/peerAdmission.ts resolvePeerCredential; app.ts puts it in the `peer` variable).
+ *  NOT an ActorCtx: it has no id or type, so nothing that takes a person or an actor can be handed one, and `c.get("actor")` is null on such a request
+ *  (every ordinary route answers 401). It reaches only the routes of routes/peer.ts that ask for it (`requirePeer`).
+ *    const peer = requirePeer(c.get("peer"));   // 401 when the request holds no device credential */
+export type PeerCtx = {
+  readonly kind: "peer";
+  /** The centre's sync_peers row of this device. */
+  readonly peerId: string;
+  /** The device's node id (sync_peers.peer_node): a bundle it pushes must name it as its sender. */
+  readonly peerNode: string;
+  readonly workspaceId: string;
+};

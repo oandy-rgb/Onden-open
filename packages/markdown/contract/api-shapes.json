@@ -2478,6 +2478,15 @@
         }
       }
     },
+    "GET /api/peer/pair/:requestId": {
+      "status": 200,
+      "shape": {
+        "expiresInSeconds": "number",
+        "kind": "string",
+        "madeSecondsAgo": "number",
+        "name": "string"
+      }
+    },
     "GET /api/review/:nodeId/state": {
       "status": 200,
       "shape": {
@@ -4262,6 +4271,7 @@
     "GET /api/nodes/:id/export.html": "html download",
     "GET /api/nodes/:id/ink-change": "answered 404 for the seeded ids; no success shape recorded",
     "GET /api/nodes/search": "pgroonga full-text search",
+    "GET /api/peer/snapshot": "lines of JSON, one message a line, as GET /api/snapshot (a device's credential only; services/peerAdmission.ts peerSnapshot)",
     "GET /api/push/key": "answered 404 for the seeded ids; no success shape recorded",
     "GET /api/review/blocks/:blockId/state": "answered 404 for the seeded ids; no success shape recorded",
     "GET /api/review/groups": "answered 400 for the seeded ids; no success shape recorded",

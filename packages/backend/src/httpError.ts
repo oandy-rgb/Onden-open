@@ -54,6 +54,7 @@ import { FieldNameClashError } from "./services/tagFields.js";
 import { BackupFileError, BackupRestoreRefusal, BackupUploadNotFound } from "./services/backupFile.js";
 import { InviteError } from "./services/actorInvites.js";
 import { AgentSessionError } from "./services/agentSessionError.js";
+import { PeerScopeRefused } from "./services/peerAdmission.js";
 
 export async function apiOnError(err: Error, c: Context): Promise<Response> {
   // Idempotent replay is a SUCCESS, not an error: the original write already
@@ -94,6 +95,8 @@ export async function apiOnError(err: Error, c: Context): Promise<Response> {
   if (err instanceof NoteSizeError) return c.json({ error: err.code, detail: err.message }, err.status);
   if (err instanceof SpaceMoveError) return c.json({ error: err.code, detail: err.message }, err.status);
   if (err instanceof TagMembershipError) return c.json({ error: err.message }, err.status);
+  // the spaces a join would leave out, for the screen to name (services/peerAdmission.ts)
+  if (err instanceof PeerScopeRefused) return c.json({ error: err.code, detail: err.message, spaces: err.spaces }, err.status);
   if (err instanceof CodedStatusError) return c.json({ error: err.code, detail: err.message }, err.status);
   if (err instanceof StatusError) return c.json({ error: err.message }, err.status);
   if (err instanceof ModuleLibraryError) return c.json({ error: err.message }, err.status);

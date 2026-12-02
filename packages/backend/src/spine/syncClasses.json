@@ -243,6 +243,14 @@
   "class": "node-local",
   "note": "which other nodes this node takes change bundles from, and how far it holds each: what THIS node took from whom, never copied (migration 206)"
  },
+ "sync_peers": {
+  "class": "node-local",
+  "note": "the other nodes this node exchanges with and the credential of each (on the centre a hash per device, on a device the centre's address and its credential): a credential is for this node's door and means nothing on another (migration 233)"
+ },
+ "sync_peer_requests": {
+  "class": "node-local",
+  "note": "a device's request to be admitted, for 10 minutes, until the owner confirms it on this server (migration 234)"
+ },
  "sync_restore_kept_node_id": {
   "class": "node-local",
   "note": "a restore kept this node's id instead of renewing it (scripts/restore.sh --keep-node-id): rows <=> the current id was kept and the node was not joined again; goes with this database's own backups, never copied to another node (migration 224)"
@@ -424,5 +432,9 @@
  "sync_join": {
   "class": "node-local",
   "note": "the joining state of this database while it is filled from another node's stamped snapshot (migration 204): which node, the cut, the pages applied"
+ },
+ "sync_inbox": {
+  "class": "node-local",
+  "note": "a change bundle being taken in segments (migration 228, spine/stampedInbox.ts): its pages as they arrived, then the plan, until the last segment is taken; never in a snapshot or a bundle"
  }
 }

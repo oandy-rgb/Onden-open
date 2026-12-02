@@ -3,7 +3,7 @@ import { attachmentHeaders } from "../downloadHeaders.js";
 import { requireActor } from "../spine/mutate.js";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
-import { exportSnapshotStream, importSnapshotStream, snapshotReadiness } from "../services/stampedSnapshotStream.js";
+import { exportSnapshotStream, freshProofGate, importSnapshotStream, snapshotReadiness } from "../services/stampedSnapshotStream.js";
 import type { ActorCtx } from "../types.js";
 
 // /api/snapshot: copy the workspace to an empty database with every row's write stamp kept (services/stampedSnapshot.ts and
@@ -28,7 +28,8 @@ router.get("/readiness", async (c) => {
 });
 
 router.get("/", async (c) => {
-  const stream = await exportSnapshotStream(requireActor(c.get("actor")), await getWorkspaceId(), c.req.header(FRESH_PROOF_HEADER));
+  const actor = requireActor(c.get("actor"));
+  const stream = await exportSnapshotStream(actor, await getWorkspaceId(), freshProofGate(actor, c.req.header(FRESH_PROOF_HEADER)));
   return new Response(stream, { headers: { ...attachmentHeaders("onden-snapshot.ndjson", "application/x-ndjson"), "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
 });
 

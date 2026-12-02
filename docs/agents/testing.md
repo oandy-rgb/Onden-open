@@ -100,8 +100,8 @@
 **新增或修改測試後、合併前**：跑 `npm run test:repeat-changed`（`scripts/repeat-changed-tests.sh [次數]`，預設 5）。它找出相對 `git merge-base HEAD origin/main`
 新增或修改的 `*.test.ts(x)`（backend、frontend、markdown、site、contract），逐檔單獨連跑，任何一次失敗就停下並印出是哪個檔第幾次；沒有改到測試就印一句話、結束碼 0。
 後端沿用 PGlite（`ONDEN_DB_DRIVER` 與 `DATABASE_URL` 未設時用 `pglite` 與 `onden_cloud_test`）。不穩定的測試要找出原因，不是重跑到過。
-每一輪用新的隨機 shuffle 種子（`--sequence.seed`），失敗時印出檔、第幾次、種子與重跑指令；`MAX_FILES=N` 限制檔數（超過時跑改最多行的 N 檔，沒跑的列出，不無聲略過）。
-CI 的 `repeat-changed` 工作（非 main 的 push 與 PR）以 `MAX_FILES=12` 跑 5 次，結果也是 same-tree receipt 的必要工作；`scripts/repeat-changed-selftest.sh` 用 `scripts/ci/fixtures/` 的互相依賴測試檔證明它會紅。
+每一輪用新的隨機 shuffle 種子（`--sequence.seed`），失敗時印出檔、第幾次、種子與重跑指令；`MAX_FILES=N` 限制檔數（超過時跑改最多行的 N 檔，沒跑的列出，不無聲略過）。一輪一輪跑（每檔先跑一次，再每檔第二次……）；`REPEAT_BUDGET_SECONDS=N` 限制時間：目前為止最久的一次若會跑過 N 秒就不再開新的一次，沒跑的列出（一次都沒跑的檔另外列），已跑的都過就算過（不讓工作逾時被取消、什麼都沒列）。
+CI 的 `repeat-changed` 工作（非 main 的 push 與 PR）以 `MAX_FILES=12`、`REPEAT_BUDGET_SECONDS=1680`（工作上限 45 分鐘）跑 5 次，結果也是 same-tree receipt 的必要工作；`scripts/repeat-changed-selftest.sh` 用 `scripts/ci/fixtures/` 的互相依賴測試檔證明它會紅。
 
 **新的守門看語法樹，不比對文字**：新守門優先寫成 ESLint 自訂規則，或用 TypeScript 語法樹判斷（例子：後端 `test/guards/allowlist/detect.ts` 的 `sqlInterpolationSites`、
 markdown 守門的 `test/guards/sources.ts` 的 `nameLengthLimitSites`／`buildsHexColourRegExp`／`declaresName`）。文字比對只留給「檔案是否存在」「清單是否一致」這類。

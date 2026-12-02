@@ -123,6 +123,8 @@ jobs:
       - name: Repeat the changed test files
         env:
           MAX_FILES: "12"
+          # below the job's 45 minutes (install + self-test take ~5): no run starts after 28 minutes, and the ones left are listed
+          REPEAT_BUDGET_SECONDS: "1680"
           ONDEN_DB_DRIVER: pglite
           DATABASE_URL: postgres://x@localhost/onden_cloud_test
         run: |

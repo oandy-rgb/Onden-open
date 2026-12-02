@@ -2,7 +2,8 @@
 # Proves scripts/repeat-changed-tests.sh works (ci.yml `repeat-changed` job runs this first). Three claims:
 #   1. a test file whose tests depend on each other turns it red, and the message names the file, the run and the seed;
 #   2. an order-independent file passes, and each run uses a different seed;
-#   3. above MAX_FILES it runs the biggest changes and LISTS the rest, never skipping silently.
+#   3. above MAX_FILES it runs the biggest changes and LISTS the rest, never skipping silently;
+#   4. past REPEAT_BUDGET_SECONDS it starts no new run, LISTS the runs left (files with no run apart) and passes.
 # The fixtures are in scripts/ci/fixtures (no suite collects them); they are copied into packages/markdown as *.test.ts for the
 # run and removed on exit.
 set -uo pipefail
@@ -25,4 +26,11 @@ REPEAT_FILES="$good" bash scripts/repeat-changed-tests.sh 3 > "$out" 2>&1 || fai
 REPEAT_FILES="$bad $good" MAX_FILES=1 bash scripts/repeat-changed-tests.sh 1 > "$out" 2>&1
 grep -q "NOT repeated" "$out" && grep -q "$good\|$bad" "$out" || fail "files over MAX_FILES must be listed, not dropped silently"
 [ "$(grep -c '^== ' "$out")" -eq 1 ] || fail "MAX_FILES=1 must run exactly one file"
+# The budget already spent (timing-free: a run's length depends on the machine): no run starts, and every file is listed as not run once.
+REPEAT_FILES="$good $bad" REPEAT_BUDGET_SECONDS=100 REPEAT_ELAPSED_SECONDS=100 bash scripts/repeat-changed-tests.sh 3 > "$out" 2>&1 || fail "a spent time budget must not turn it red"
+grep -q "NOT repeated (time budget" "$out" || fail "runs left over the time budget must be listed, not dropped silently"
+[ "$(grep -c '^== ' "$out")" -eq 0 ] || fail "with the budget already spent no run starts"
+for f in zzRepeatSelftestIndependent zzRepeatSelftestDependent; do
+  sed -n '/not run even once/,$p' "$out" | grep -q "$f" || fail "a file the budget left with no run at all must be listed as such ($f)"
+done
 echo "repeat-changed-tests self-test passed"

@@ -735,8 +735,8 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
       await note(a, "Target Note");
       await write(a, "PATCH", `/api/nodes/${n}`, { markdown: BODY });
       await writeFor(a, makeRng(SEED + 41), 24, { weights: { attr: 6, unattr: 2, tagMake: 2, tag: 5, untag: 2, point: 4, unpoint: 2, schemaKey: 3, row: 8 } });
-      // a task line the random writes cannot reach: the ending's pinned finding (ENDING_FAILS, TASK_COPY) is on every run, also when a seed purges Probe (which takes
-      // Probe's paragraph rows and that finding with it)
+      // a task line the random writes cannot reach: a paragraph row linked to its task in one transaction is on every run, also when a seed purges Probe (which takes
+      // Probe's paragraph rows with it)
       await write(a, "PATCH", `/api/nodes/${await note(a, "Kept Task")}`, { markdown: "- [ ] kept {task}" });
     });
     expect(ma.nodes.length, "the writes reach a mirror client of the writer").toBeGreaterThan(0);

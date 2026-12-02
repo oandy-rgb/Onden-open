@@ -33,6 +33,10 @@ import {
 } from "./dbUnits.js";
 import { STAR, seenByDelete, type StoreEvent } from "./store.js";
 import { allocateMergeStamp } from "../stamps.js";
+import { KEPT_REF_UNITS, keptRefSql } from "../snapshotTables.js";
+
+/** The unit `content_nodes.parent` of spine/snapshotTables.ts KEPT_REF_UNITS (orphanedInto reads the id it keeps on `*`). */
+const PARENT_KEPT = KEPT_REF_UNITS.find((u) => u.label === "content_nodes" && u.field === "parent")!;
 
 const NOTES = "content_nodes";
 // A note's slug is the unit `slug` (the slug its write chose, written_slug: migration 235); the slug it HAS is settled last, by one rule on every node, among the
@@ -135,7 +139,7 @@ async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): P
   const match = rowMatchOf(src, rows);
   const params: unknown[] = [workspaceId];
   const texts = new Map((await snapshotRows<{ id: string; texts: Record<string, string | null> }>(
-    `SELECT ${match.idSql("t")} AS id, ${unitTextsSql(src)} AS texts FROM ${quote(src.table)} t WHERE ${match.match("t", params)} AND ${match.workspace("t", "$1")}`, params)).rows.map((r) => [r.id, r.texts] as const));
+    `SELECT ${match.idSql("t")} AS id, ${unitTextsSql(src, "t", "engine")} AS texts FROM ${quote(src.table)} t WHERE ${match.match("t", params)} AND ${match.workspace("t", "$1")}`, params)).rows.map((r) => [r.id, r.texts] as const));
   const out = new Map<string, LocalRow>();
   // grouped once: a filter over every stamp for every row was quadratic in the size of the bundle (10,000 rows took 438 s)
   const stampsOf = new Map<string, typeof stamps>(), headsOf = new Map<string, typeof heads>();
@@ -586,7 +590,7 @@ async function carriedValuesDiffer(src: RowSource, carried: readonly { row: stri
   for (const part of inParts(carried, (c) => c.values)) {
     // in a savepoint: a value that fails its cast must not leave the bundle's transaction aborted (the next statement would fail with 25P02, a raw error: review of PR #1940, round 1, point 3)
     const said = await withSavepoint(() => snapshotRows<{ n: number; t: Record<string, string | null> }>(
-      `SELECT e.n::int AS n, ${unitTextsSql(src, "r")} AS t FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(v, n), LATERAL jsonb_populate_record(NULL::${quote(src.table)}, e.v) r`,
+      `SELECT e.n::int AS n, ${unitTextsSql(src, "r", "none")} AS t FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(v, n), LATERAL jsonb_populate_record(NULL::${quote(src.table)}, e.v) r`,
       [part.json])).catch((e: unknown) => { if (MALFORMED_CODES.has((e as { code?: string })?.code ?? "")) return null; throw e; });
     // values the table cannot hold (a text that is not of its column's type): the first row is named, the whole bundle is refused either way
     if (!said) return part.items[0]!.row;
@@ -1186,7 +1190,7 @@ export async function notesMovedWith(workspaceId: string, rootId: string, parent
  * The notes left without their parent because it went for good, and the space that parent was shown in when it went (its tombstone's `meta.space`, migration 218
  * section 8; review of PR #1907, round 3, point 1). Such a note is at the top, and it is in THAT space: the space once written for it is old (it was under a
  * parent, and an ancestor's move does not rewrite it), so a purge of another note does not move it to a space it was not in. Left without its parent: its parent
- * column was emptied by the foreign key (its `parent` stamp keeps the id, migration 215), or a cut of a loop puts it back under the note that went. A parent
+ * column was emptied by the foreign key (its `parent` stamp keeps the id, migration 215, or its `*` does, migration 243), or a cut of a loop puts it back under the note that went. A parent
  * with no such tombstone (a tag, a note this node never held) leaves the note with its own written space.
  */
 async function orphanedInto(workspaceId: string, nodeTree: NoteTree): Promise<Map<string, string>> {
@@ -1196,7 +1200,10 @@ async function orphanedInto(workspaceId: string, nodeTree: NoteTree): Promise<Ma
   const emptied = [...rows].filter(([id, r]) => r.parent === null && !r.tag && !formerParent.has(id)).map(([id]) => id);
   if (emptied.length) {
     for (const r of (await snapshotRows<{ id: string; p: string }>(
-      `SELECT row_key AS id, kept_value->>'text' AS p FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = 'parent' AND row_key = ANY($2::text[]) AND kept_value ? 'text'`,
+      // the id is kept on the `parent` stamp row when the unit has one, else on the note's `*` (migration 243): both are read, as every reader of the unit does
+      `SELECT row_key AS id, kept_value->>'text' AS p FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = 'parent' AND row_key = ANY($2::text[]) AND kept_value ? 'text'
+       UNION ALL
+       SELECT t.id::text AS id, ${keptRefSql(PARENT_KEPT, "t")} AS p FROM content_nodes t WHERE t.workspace_id = $1 AND t.id = ANY($2::uuid[]) AND t.parent_id IS NULL`,
       [workspaceId, emptied])).rows) if (r.p && !rows.has(r.p)) formerParent.set(r.id, r.p);
   }
   if (!formerParent.size) return new Map();

@@ -18,7 +18,7 @@
 // JSON units (`key:…`), and any decision on who may write; the caller (the changes pack, later) owns those.
 
 import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.js";
-import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, RETIRED_STAMP_LABELS, type DerivedColumns } from "../snapshotTables.js";
+import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, KEPT_REF_UNITS, RETIRED_STAMP_LABELS, keptRefSql, type DerivedColumns } from "../snapshotTables.js";
 import { type Cell, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, genesisName, isResent, isGenesis, maximalHeads, mergeUnit } from "./unit.js";
 import { type StoreMerge, type UnitAddress, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
@@ -340,6 +340,17 @@ export const UNIT_SOURCES: readonly RowSource[] = [
     rows: true, check: NO_RULES_OF_ITS_OWN },
 ];
 
+/** spine/snapshotTables.ts KEPT_REF_UNITS names exactly the units `clearedOnDelete` declares (its column, its label, whether it is a composite): the list that reads and
+ *  carries their kept ids and the list the merge keeps them by are one. Checked when this module loads, so a unit added to one only stops the backend from starting. */
+{
+  const declared = UNIT_SOURCES.flatMap((src) => Object.entries(src.clearedOnDelete ?? {}).map(([field, columns]) =>
+    JSON.stringify({ table: src.table, label: src.label, field, column: columns[0], composite: (src.fields[field] ?? "").includes("+") })));
+  const listed = KEPT_REF_UNITS.map((u) => JSON.stringify({ table: u.table, label: u.label, field: u.field, column: u.column, composite: u.composite }));
+  const differ = [...declared.filter((d) => !listed.includes(d)), ...listed.filter((l) => !declared.includes(l))];
+  if (differ.length || UNIT_SOURCES.some((src) => Object.values(src.clearedOnDelete ?? {}).some((c) => c.length !== 1)))
+    throw new Error(`snapshotTables.ts KEPT_REF_UNITS and the sources' clearedOnDelete differ: ${differ.join(", ")}`);
+}
+
 /** The JSON columns whose keys travel one by one with their row: an object (a unit per key, its value the key's value) or a set (an array of strings: a unit per element,
  *  there or not; the column is kept sorted, by its BEFORE trigger for a local write (migration 209) and here for a merged one, so the same units are the same bytes). */
 const JSON_SOURCES: readonly JsonSource[] = [
@@ -445,9 +456,12 @@ export function addressOfUnit(src: RowSource, row: string, name: string): UnitAd
   for (const j of jsonSourcesOf(src)) if (name.startsWith(`${j.label}:`)) return { table: j.label, row, field: name.slice(j.label.length + 1) };
   return { table: src.label, row, field: name };
 }
+/** How a unit whose column a foreign key emptied is read (snapshotTables.ts KEPT_REF_UNITS, keptRefSql): `shown` the id kept on its row's `*` only while the row it names
+ *  is not here (what nodes compare and carry), `engine` the id kept whether or not (what the merge reads), `none` the column alone (values that are no row of this node). */
+type KeptReading = "shown" | "engine" | "none";
 /** SQL over `t`: the jsonb object of every unit's value as text, by unit name (the row's fields, and each key of its JSON columns as `<label>:<field>`, the jsonb text the json trigger names a value by). */
-export function unitTextsSql(src: RowSource, alias = "t"): string {
-  const own = Object.keys(src.fields).map((f) => `'${f}', ${fieldTextSql(src, f, alias)}`);
+export function unitTextsSql(src: RowSource, alias = "t", kept: KeptReading = "shown"): string {
+  const own = Object.keys(src.fields).map((f) => `'${f}', ${fieldTextSql(src, f, alias, kept)}`);
   const parts = [own.length ? `jsonb_build_object(${own.join(", ")})` : `'{}'::jsonb`];
   for (const j of jsonSourcesOf(src)) {
     const col = `${alias}.${quote(j.column)}`;
@@ -458,8 +472,13 @@ export function unitTextsSql(src: RowSource, alias = "t"): string {
   }
   return parts.join(" || ");
 }
-/** The text of a unit's value as the stamps name it, over row `alias` (sync_logged_value, migration 194). */
-const fieldTextSql = (src: RowSource, field: string, alias = "t"): string => `sync_logged_value(${alias}, '${field}', '${src.fields[field]}')`;
+/** The text of a unit's value as the stamps name it, over row `alias` (sync_logged_value, migration 194); for a unit of KEPT_REF_UNITS whose column is empty, the text
+ *  its row's `*` keeps first (migration 243 sync_kept_ref: the id the column cannot hold). */
+function fieldTextSql(src: RowSource, field: string, alias = "t", kept: KeptReading = "shown"): string {
+  const logged = `sync_logged_value(${alias}, '${field}', '${src.fields[field]}')`;
+  const u = kept !== "none" ? KEPT_REF_UNITS.find((k) => k.label === src.label && k.field === field) : undefined;
+  return u ? `COALESCE(CASE WHEN ${alias}.${quote(u.column)} IS NULL THEN ${keptRefSql(u, alias, kept === "shown")} END, ${logged})` : logged;
+}
 
 export const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 export const STAR_PRESENT: Json = {};
@@ -508,9 +527,9 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
     const src = sourceOf(a.table);
     const column = src.fields[a.field];
     if (!column) throw new Error(`${a.table} has no unit named ${a.field}`);
-    const params: unknown[] = [a.field, column, workspaceId];
+    const params: unknown[] = [workspaceId];
     const value = (await snapshotRows<{ v: string | null }>(
-      `SELECT sync_logged_value(t, $1, $2) AS v FROM ${quote(src.table)} t WHERE ${rowWhere(src, "t", a.row, params)} AND ${workspaceWhere(src, "t", "$3")}`, params)).rows[0];
+      `SELECT ${fieldTextSql(src, a.field, "t", "engine")} AS v FROM ${quote(src.table)} t WHERE ${rowWhere(src, "t", a.row, params)} AND ${workspaceWhere(src, "t", "$1")}`, params)).rows[0];
     if (value) {
       if (own) cells.push({ stamp: stampOf(own), saw: own.saw, deleted: own.deleted, ...(own.deleted ? { value: null } : stampValue(own.kept, value.v)), ...cellMetaOf(own) });
       else {
@@ -581,6 +600,36 @@ export async function clearMissingRefs(src: RowSource, values: Record<string, un
     if (!(await namedRowHere(fk, id))) out[c] = null;
   }
   return out;
+}
+
+/**
+ * Rows of `table` a snapshot carries, each column of KEPT_REF_UNITS that names a row this node does not hold set to NULL (as clearMissingRefs, what the database leaves
+ * when that row goes), and what each such unit keeps: its text with the id, which the row's `*` keeps once its stamps are in (keepOnCreation; migration 243). Before,
+ * the id went into the column and the join failed on the foreign key (issue #2157: a focus record on a task the owner of the snapshot cannot read).
+ */
+export async function withMissingRefsKept(table: string, rows: readonly Record<string, unknown>[], deferred: readonly string[] = []): Promise<{ rows: Record<string, unknown>[]; kept: { row: string; field: string; text: string }[] }> {
+  // a deferred column (a parent) is written NULL with its row and set once every row is in (the snapshot's `refs` items): it is looked at then, not here
+  const units = KEPT_REF_UNITS.filter((u) => u.table === table && !deferred.includes(u.column));
+  if (!units.length) return { rows: [...rows], kept: [] };
+  const src = sourceOf(units[0]!.label);
+  const out: Record<string, unknown>[] = [], kept: { row: string; field: string; text: string }[] = [];
+  for (const r of rows) {
+    const cleared = await clearMissingRefs({ ...src, clearedOnDelete: Object.fromEntries(units.filter((u) => Object.hasOwn(r, u.column)).map((u) => [u.field, [u.column]])) }, r);
+    for (const u of units) {
+      if (cleared[u.column] !== null || r[u.column] === null || r[u.column] === undefined) continue;
+      // the unit's text as the stamps name it, over the values as carried (a composite is the JSON object of its columns)
+      const text = (await snapshotRows<{ t: string }>(`SELECT sync_logged_value(jsonb_populate_record(NULL::${quote(src.table)}, $1::jsonb), $2, $3) AS t`,
+        [JSON.stringify(r), u.field, src.fields[u.field]])).rows[0]!.t;
+      kept.push({ row: String(r.id), field: u.field, text });
+    }
+    out.push(cleared);
+  }
+  return { rows: out, kept };
+}
+/** Keep each unit's text on its row's `*` stamp (migration 243 sync_kept_ref_put): what withMissingRefsKept set aside, once the row's stamps are in. */
+export async function keepOnCreation(workspaceId: string, table: string, kept: readonly { row: string; field: string; text: string }[]): Promise<void> {
+  const label = KEPT_REF_UNITS.find((u) => u.table === table)?.label;
+  for (const k of kept) await snapshotRows(`SELECT sync_kept_ref_put($1::uuid, $2, $3, $4, $5)`, [workspaceId, label, k.row, k.field, k.text]);
 }
 
 /** The value of a unit that `clearedOnDelete` declares names a row this node does not hold in one of those columns: the column cannot hold it (it is NULL). */
@@ -695,9 +744,16 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, unit: Unit,
   const keptValue = !own ? null
     : win.valueless ? JSON.stringify({ none: true })
     : kept || await namesMissingRow(sourceOf(a.table), a.field, win.value as string | null) ? JSON.stringify({ text: win.value }) : null;
-  // (an id a foreign key emptied from the column of a row that is here keeps its stamp row, even for a field that follows its creation; a row that is not here, or a
-  // copy without its value, keeps none for such a field: the node that removed the row had none, and the creation's values are the row's)
-  const readFromCreation = onlyByCreation && (kept || win.valueless || keptValue === null);
+  // An id a foreign key emptied from the column of a row that is here, of a field that follows its creation, is kept on the row's `*` (migration 243
+  // sync_kept_ref_put), not on a copy of the creation stamp: whether a node held that copy depended on whether the row it names was on that node when the unit was
+  // stored, so two nodes holding the same writes held different stamps (issue #2157). Only where this node holds no `*` for it (a unit stored alone) is the copy made.
+  // A row that is not here, or a copy without its value, keeps none for such a field: the node that removed the row had none, and the creation's values are the row's.
+  const keptRef = own && !kept && KEPT_REF_UNITS.some((u) => u.label === a.table && u.field === a.field);
+  const onStar = keptRef && onlyByCreation && !win.valueless && keptValue !== null
+    && (await snapshotRows<{ ok: boolean }>(`SELECT sync_kept_ref_put($1::uuid, $2, $3, $4, $5) AS ok`, [workspaceId, a.table, a.row, a.field, win.value])).rows[0]!.ok;
+  // the id is not kept on `*` otherwise: the column holds it, or the unit's own stamp row says its value
+  if (keptRef && !onStar) await snapshotRows(`SELECT sync_kept_ref_put($1::uuid, $2, $3, $4, NULL)`, [workspaceId, a.table, a.row, a.field]);
+  const readFromCreation = onlyByCreation && (onStar || kept || win.valueless || keptValue === null);
   if (readFromCreation) {
     if (!fresh) await snapshotRows(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);
   } else {
@@ -706,7 +762,9 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, unit: Unit,
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12::jsonb, $13::jsonb, $14::jsonb)
        ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET
          origin = EXCLUDED.origin, seq = EXCLUDED.seq, hlc_wall = EXCLUDED.hlc_wall, hlc_counter = EXCLUDED.hlc_counter, author = EXCLUDED.author,
-         device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta, kept_value = EXCLUDED.kept_value`,
+         device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta,
+         -- the ids a creation keeps for its fields (migration 243) stay while it is the same creation
+         kept_value = CASE WHEN EXCLUDED.field = '*' AND NOT EXCLUDED.deleted AND (sync_stamps.origin, sync_stamps.seq) = (EXCLUDED.origin, EXCLUDED.seq) THEN sync_stamps.kept_value ELSE EXCLUDED.kept_value END`,
       [...key, isGenesis(win) ? GENESIS_STAMP_ORIGIN : win.stamp.origin, win.stamp.seq, win.stamp.wall, win.stamp.counter, win.stamp.author, win.stamp.device, win.deleted, JSON.stringify(win.saw), win.meta === undefined ? null : JSON.stringify(win.meta), keptValue]);
   }
   if (!fresh) await snapshotRows(`DELETE FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);

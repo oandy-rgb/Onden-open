@@ -891,8 +891,10 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
   // node, so not caused by it): besides the place, the STAMPS of K differ. B's K lost its parent to the cascade while P was gone, so B keeps a stamp row for K's
   // `parent` holding P's id (sync_keep_emptied_id; the field otherwise follows K's creation). A makes K when P is back, so the column holds P and storeUnit keeps no
   // stamp row for a field that follows its creation (dbUnits.ts `namesMissingRow` finds P). Whether that row exists depends on whether P was on the node when K's unit
-  // was stored: the order of arrival. No exchange sends it again (it is a copy of K's creation stamp, below every `have`). The direction is round 10, 4's: a row made
-  // later fills in the column its stamps kept the id of, and drops the stamp row; not done in this batch (README 「接上傳輸前必須完成」).
+  // was stored: the order of arrival. No exchange sends it again (it is a copy of K's creation stamp, below every `have`).
+  // Since migration 243 no node makes that copy (the id is kept on K's `*`), and this test's own assertion holds. It stays pinned for what its ending still finds,
+  // round 10, 4's value: B's column stays empty while P is back, and a full resend puts K under P on B (the merge takes P for the column then), which the ending
+  // reads as a store. Giving a note's parent back when the note is made again under its id waits for the owner (README 「接上傳輸前必須完成」, issue #2157).
   const parentStamps = (x: Peer, k: string) => onNode(x.node, async () => (await q<{ r: string }>(
     `SELECT field || ' ' || origin || ':' || seq || ' ' || saw::text || ' ' || COALESCE(kept_value::text, '-') AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'parent'`, [x.ws, k])).rows.map((r) => r.r));
   const emptiedThenMadeAgain = async () => {
@@ -906,13 +908,6 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
     return { a, b, k, p };
   };
-  it("round 10, 4 (stamps): what differs today: B keeps a stamp row of K's parent holding P's id, A none", async () => {
-    const { a, b, k, p } = await emptiedThenMadeAgain();
-    expect(await parentStamps(a, k), "A made K under P: the field follows K's creation").toEqual([]);
-    const onB = await parentStamps(b, k);
-    expect(onB, "B: one stamp row, keeping P's id").toHaveLength(1);
-    expect(onB[0]).toContain(p);
-  }, 600_000);
   it.fails("round 10, 4 (stamps): a parent emptied, then made again with the same id before the child arrives elsewhere: both nodes hold the same stamps of K's parent", async () => {
     const { a, b, k } = await emptiedThenMadeAgain();
     expect(await parentStamps(b, k)).toEqual(await parentStamps(a, k));
@@ -923,8 +918,8 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
   // under P; A and C each delete P for good; C's delete reaches B (B's K loses its parent, the stamp row keeps P's id); B sends K to A, which holds no P (A keeps a
   // stamp row too); C makes P again under its id; B sends K to C, which makes K under P (no stamp row: the field follows K's creation). Then every pair, until nothing
   // moves: the new P reaches A and B, and neither drops its stamp row, because no exchange sends K's parent again (a copy of K's creation, below every `have`). The one
-  // missing stamp is that copy: on the node that holds P when K arrives it is never made. Not fixed here: the owner's choice of README 「接上傳輸前必須完成」 (issue #1974,
-  // item 2) decides what a node does when P appears again under its id. (What differs today is the two-node case's, asserted above.)
+  // missing stamp is that copy: on the node that holds P when K arrives it is never made. Since migration 243 no node makes it; pinned, as the two-node case above,
+  // for the parent's value its ending still finds (a note's parent given back when the note is made again waits for the owner: issue #2157).
   const emptiedOnTwoMadeAgainOnThird = async () => {
     const { a, b, c } = await threeNodes(50);
     const p = await newNote(a, "f9d3f9d3-f9d3-4f9d-8f9d-f9d3f9d3f9d3", "A day");

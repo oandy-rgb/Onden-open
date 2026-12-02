@@ -35,11 +35,18 @@ export async function carriedColumns(spec: SnapshotSpec): Promise<string[]> {
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
+/** SQL over `t`: what a snapshot or a bundle carries of column `c` (its override, if any, else the column), and where that is empty, the id a foreign key emptied
+ *  that the row's `*` keeps (spec.keptColumns, migration 243). The one reading for rows, refs and the digest. */
+const carriedValueSql = (spec: SnapshotSpec, override: Record<string, string>, c: string): string => {
+  const v = override[c] ?? `t.${quote(c)}`, kept = spec.keptColumns?.[c];
+  return kept ? `COALESCE(${v}, ${kept})` : v;
+};
+
 /** `jsonb_build_object` of the carried columns of row `t`, each as the value to carry; with `derived` (a table's entry of DERIVED_PER_NODE_COLUMNS), each as a
  *  check of "two nodes hold the same" compares it (snapshotTables.ts comparedSql: a "left out" column is not in it). */
 export function valueSql(spec: SnapshotSpec, cols: string[], scope: Scope, derived: Readonly<Record<string, DerivedHow>> = {}): string {
   const override = spec.override?.(scope) ?? {};
-  const pairs = cols.map((c) => [c, comparedSql(derived[c], override[c] ?? `t.${quote(c)}`)] as const).filter((p): p is readonly [string, string] => p[1] !== null);
+  const pairs = cols.map((c) => [c, comparedSql(derived[c], carriedValueSql(spec, override, c))] as const).filter((p): p is readonly [string, string] => p[1] !== null);
   return `jsonb_build_object(${pairs.map(([c, v]) => `${literal(c)}, ${v}`).join(", ")})`;
 }
 
@@ -240,8 +247,10 @@ export type ChangeBundlePage = ChangeBundleHeader & { page: number; items: Bundl
 /** The pages of one bundle, put together (spine/stampedBundle.ts `bundleOf`). */
 export type ChangeBundle = ChangeBundleHeader & { items: BundleItem[] };
 
+// `kept` of a `*` stamp (ids a foreign key emptied, migration 243) is this node's own and not sent: the row's values carry those ids (snapshotTables.ts KEPT_REF_UNITS)
 const STAMP_COLUMNS = `s.table_name AS label, s.row_key AS "rowKey", s.field, s.origin, s.seq::float8 AS seq, s.hlc_wall::float8 AS wall,
-  s.hlc_counter AS counter, s.author, s.device::text AS device, s.deleted, s.saw, s.meta, s.kept_value AS kept,
+  s.hlc_counter AS counter, s.author, s.device::text AS device, s.deleted, s.saw, s.meta,
+  CASE WHEN s.field = '*' THEN NULL ELSE s.kept_value END AS kept,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('origin', h.origin, 'seq', h.seq, 'contentHash', h.content_hash, 'wall', h.hlc_wall, 'counter', h.hlc_counter, 'author', h.author,
                                                'device', h.device::text, 'deleted', h.deleted, 'saw', h.saw, 'meta', h.meta, 'value', h.value, 'valueless', h.valueless) ORDER BY h.origin COLLATE "C", h.seq, h.content_hash)
               FROM sync_stamp_heads h WHERE h.workspace_id = s.workspace_id AND h.table_name = s.table_name AND h.row_key = s.row_key AND h.field = s.field), '[]'::jsonb) AS heads`;
@@ -287,7 +296,7 @@ export async function readRefsChunk(
   const scope = scopeOf(params);
   const override = spec.override?.(scope) ?? {};
   const deferred = spec.deferred!;
-  const carried = deferred.map((c) => override[c] ?? `t.${quote(c)}`);
+  const carried = deferred.map((c) => carriedValueSql(spec, override, c));
   let where = `(${spec.where(scope)}) AND (${carried.map((e) => `(${e}) IS NOT NULL`).join(" OR ")})`;
   const walk = await keyset(spec);
   if (after) where += ` AND (${walk.exprs.join(", ")}) > (${after.map((a, i) => walk.cast(i, `$${params.push(a)}`)).join(", ")})`;

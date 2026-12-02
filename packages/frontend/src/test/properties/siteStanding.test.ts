@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, fixedCase } from "../helpers/propsConfig";
 import { modelPublished, worldArb, type World } from "../../../../backend/src/test/helpers/publishSetModel";
 import { newNoteSiteDefault } from "@onden/markdown";
 import { publishBlocker, siteStanding, PUBLISHED_ATTR } from "../../modules/website/publishBlocker";
@@ -102,7 +102,7 @@ describe("siteStanding (client prediction of 空間發布)", () => {
   });
 
   it("the generator reaches blockers and every standing", () => {
-    const worlds = fc.sample(worldArb, { numRuns: 300, seed: 1 });
+    const worlds = fc.sample(worldArb, { numRuns: 300, seed: fixedCase(1, "a reach check of the generator, not a property: one fixed sample") });
     const reasons = new Set<string>();
     for (const w of worlds) {
       const { spaces, nodes } = clientView(w);

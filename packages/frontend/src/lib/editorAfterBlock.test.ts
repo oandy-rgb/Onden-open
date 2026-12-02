@@ -7,10 +7,11 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { editorMarkdownLanguage } from "./editorMarkdownLanguage";
 import { leaveMarkupStep, openParagraphAtEnd } from "./editorAfterBlock";
+import { seedFrom } from "../test/helpers/propsConfig";
 
 // The preview reads the document as CommonMark: what is typed after the last block must be a paragraph of its own at the
-// top level of the page, not a lazy continuation of a list item, quote or table row. The seed is printed so a failure replays.
-const SEED = Number(process.env.TEST_SEED ?? Date.now() % 100000);
+// top level of the page, not a lazy continuation of a list item, quote or table row. The run's fresh seed (TEST_SEED=<n> or PROPS_SEED=<n> replays one), printed so a failure replays.
+const SEED = seedFrom("TEST_SEED");
 console.info(`[editorAfterBlock] seed ${SEED}`);
 let state = SEED;
 const rand = (n: number) => { state = (state * 1664525 + 1013904223) % 4294967296; return state % n; };

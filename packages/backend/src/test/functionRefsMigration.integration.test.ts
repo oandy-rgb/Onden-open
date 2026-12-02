@@ -16,6 +16,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { legacyEffective, type LegacyTagRow } from "./helpers/legacyFunctions.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 
 const VIEW = new Set(["table", "kanban", "calendar", "gallery"]);
 const MIGRATION = readFileSync(new URL("../../db/migrations/166_function_refs.sql", import.meta.url), "utf8");
@@ -102,7 +103,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("migration 166 
   });
 
   it("random tag / function / extends graphs (property, seeded)", async () => {
-    for (let seed = 1; seed <= 40; seed += 1) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 40; seed += 1) {
       const next = rng(seed);
       const ws = await workspace();
       const ids = Array.from({ length: 2 + Math.floor(next() * 7) }, () => randomUUID());
@@ -117,7 +118,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("migration 166 
         await tag(ws, id, Object.keys(schema).length ? schema : null, next() < 0.1);
       }
       await backfill(ws);
-      try { await compare(ws); } catch (error) { throw new Error(`seed ${seed}: ${(error as Error).message}`); }
+      try { await compare(ws); } catch (error) { throw new Error(`seed ${seed} (replay: PROPS_SEED=${seed}): ${(error as Error).message}`); }
     }
     // 40 runs of the backfill: ~1.5 s alone, past the 5 s default in a full real-PG run (not the table's size: 20 000
     // more nodes in another workspace leave it at 1.6 s), so the loop gets a budget of its own.

@@ -61,6 +61,7 @@ router.get("/pending", async (c) => {
 router.post("/:id/claim", async (c) => {
   const actor = requireActor(c.get("actor"));
   await checkRateLimit(`agent:pull:${actor.id}`, PULL_PER_MINUTE);
+  await touchRunnerSeen(actor.id);
   return c.json(await claimSession(c.req.param("id"), { actor }));
 });
 
@@ -75,6 +76,7 @@ async function ownSession(actor: ActorCtx, id: string) {
 router.get("/:id", async (c) => {
   const actor = requireActor(c.get("actor"));
   const s = await ownSession(actor, c.req.param("id"));
+  await touchRunnerSeen(actor.id); // the answerer asks every few seconds while it works: this is what keeps a long answer "connected"
   return c.json({ id: s.id, status: s.status, fail_code: s.fail_code, deadline_at: s.deadline_at });
 });
 
@@ -90,6 +92,7 @@ const EventBody = z.object({
 router.post("/:id/events", async (c) => {
   const actor = requireActor(c.get("actor"));
   await checkRateLimit(`agent:events:${actor.id}`, EVENTS_PER_MINUTE);
+  await touchRunnerSeen(actor.id);
   const body = await parseBody(c, EventBody);
   return c.json(await appendEvent(c.req.param("id"), { actor, seq: body.seq, kind: body.kind, text: body.text, tool: body.tool, targetId: body.target_id }));
 });
@@ -102,6 +105,7 @@ const FinishBody = z.discriminatedUnion("status", [
 // POST /api/mcp/sessions/:id/finish — the final answer (the server writes the reply) or the failure.
 router.post("/:id/finish", async (c) => {
   const actor = requireActor(c.get("actor"));
+  await touchRunnerSeen(actor.id);
   const body = await parseBody(c, FinishBody);
   const { session, replayed } = await finish(c.req.param("id"), body.status === "completed"
     ? { actor, status: "completed", markdown: body.result_markdown }

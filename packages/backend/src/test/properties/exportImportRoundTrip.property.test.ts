@@ -29,6 +29,7 @@ import exportRouter from "../../routes/export.js";
 import { workspaceSwitch } from "../helpers/workspaceSwitch.js";
 import type { ActorCtx } from "../../types.js";
 import { join } from "node:path";
+import { fixedCase } from "../helpers/propsConfig.js";
 
 
 vi.mock("../../db.js", async (original) => {
@@ -59,7 +60,7 @@ const valuesOf = (attributes: Record<string, { value: string }>, without: string
 
 describe("the generated worlds", () => {
   it("reach every kind of content a round trip must carry", () => {
-    const specs = fc.sample(worldSpec({ trashed: true, exotic: true, canvas: true, tagFunctions: true, media: true, linksToTrashed: true }), { numRuns: 150, seed: 1 });
+    const specs = fc.sample(worldSpec({ trashed: true, exotic: true, canvas: true, tagFunctions: true, media: true, linksToTrashed: true }), { numRuns: 150, seed: fixedCase(1, "a reach check of the generator, not a property: one fixed sample") });
     const kinds = new Set(specs.flatMap((s) => s.notes.flatMap((n) => n.blocks.map((b) => b.kind === "link" ? `link:${b.via}` : b.kind))));
     for (const kind of ["paragraph", "heading", "list", "task", "code", "math", "image", "quote", "link:wikilink", "link:node", "embed", "blockLink"]) expect(kinds, kind).toContain(kind);
     expect(specs.some((s) => s.notes.some((n) => n.blocks.some((b) => b.kind === "paragraph" && b.ref)))).toBe(true);
@@ -80,8 +81,25 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
       expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
 
       expectNotesSurvive(before, after, zip);
-    }), roundTripRuns());
+    }), roundTripRuns({ knownClass: "exportImportRoundTrip: keeps titles, bodies, links" }));
   }, 300_000);
+
+  // FINDING (issue #2143), found by a fresh seed (PROPS_SEED=3187341, at 3 runs; the shrinker ran out of time, this is the case written
+  // by hand from its message): a note titled with a colon, linked by a wikilink. Expected: the link comes back as `[[xJ案:x]]`.
+  // Actual: `[[xJ案:x|xJ案:x]]` (the file name differs from the title, and the import writes the title as an alias). Turns red when fixed.
+  it.fails("FINDING colon-title-wikilink-gains-alias: a wikilink to a title with a colon comes back with an alias", async () => {
+    const spec: WorldSpec = {
+      tags: [],
+      notes: [
+        { title: "xJ案:x", parent: null, blocks: [{ kind: "paragraph", text: "target", ref: null, tag: null }], tags: [], attrs: [], trashed: false, media: false },
+        { title: "from", parent: null, blocks: [{ kind: "link", target: 0, alias: null, via: "wikilink" }], tags: [], attrs: [], trashed: false, media: false },
+      ],
+      canvas: null,
+    };
+    const { before, zip, report, after } = await trip(spec);
+    expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
+    expectNotesSurvive(before, after, zip);
+  }, 120_000);
 
   it("a second export equals the first, apart from the id and updated_at lines", async () => {
     await fc.assert(fc.asyncProperty(worldSpec({ trashed: true, media: true }), async (spec) => {

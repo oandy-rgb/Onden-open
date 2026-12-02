@@ -20,11 +20,14 @@ import { compareDigests, type ChangeBundle, type WireStamp } from "../spine/snap
 import { readHave, readUnsendable } from "../spine/stampedBundle.js";
 import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
+import { PROPS_SEED, fixedCase } from "./helpers/propsConfig.js";
 import { NOT_AN_EDIT_FIELDS } from "../spine/stampedMerge/dbUnits.js";
 import { applyChangeBundle } from "../spine/stampedImport.js";
 import { applyJoinPage, startJoin, abandonJoin } from "../services/stampedJoin.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? ""); // both engines: a node is a PGlite, or a database of the real server (helpers/distSim/postgresNodes.ts)
+/** The hand-written scenarios: each seed only draws that scenario's fixed writes (the random test here is the slug one, on the run's seed). */
+const HAND = "a hand-written scenario";
 const noNew = { weights: { title: 0, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } } as const;
 
 type Cluster = { world: SourceWorld; a: Peer; b: Peer; c: Peer; nodes: RealNode[]; joined: Awaited<ReturnType<typeof capture>> };
@@ -52,7 +55,7 @@ const refusal = async (p: Promise<unknown>) => p.then(() => null, (e: { code?: s
 describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
   it("after both wrote without exchanging: the same rows, stamps and heads; taking a bundle again changes nothing; a second round holds", async () => {
     const { a, b } = await cluster(1);
-    const rng = makeRng(11);
+    const rng = makeRng(fixedCase(11, HAND));
     for (let round = 0; round < 2; round++) {
       await writeFor(a, rng, 30); await writeFor(b, rng, 30);
       // a node that took a note made again over a delete it had not seen sends what it holds on it again (README of stampedMerge 「筆記以同一個 id 重建時」): when A
@@ -76,7 +79,7 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
 
   it("delivering B to A before A to B gives the same end state (bundles read before either is taken; the second node is a copy of the first, so both orders start from the same data)", async () => {
     const { a, b, nodes } = await cluster(2);
-    const rng = makeRng(22);
+    const rng = makeRng(fixedCase(22, HAND));
     await writeFor(a, rng, 40); await writeFor(b, rng, 40);
     const a2n = await RealNode.open("a2", nodes[0]!), b2n = await RealNode.open("b2", nodes[1]!);
     open.push(a2n, b2n);
@@ -95,7 +98,7 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
 
   it("a third node that only exchanges with the first (star): after A↔B and A↔C rounds all three are the same", async () => {
     const { a, b, c } = await cluster(3);
-    const rng = makeRng(33);
+    const rng = makeRng(fixedCase(33, HAND));
     const star = [[b, a], [c, a], [a, b], [a, c]] as const;
     for (let round = 0; round < 2; round++) {
       await writeFor(a, rng, 20); await writeFor(b, rng, 20); await writeFor(c, rng, 20);
@@ -109,7 +112,7 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
 
   it("a clock 30 minutes ahead: the bundle is refused whole and offered again, and is taken once the receiver's clock has caught up", async () => {
     const { a, b } = await cluster(4);
-    await withClockAhead(30 * 60_000, () => writeFor(b, makeRng(44), 6, { weights: { title: 1, create: 1, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } }));
+    await withClockAhead(30 * 60_000, () => writeFor(b, makeRng(fixedCase(44, HAND)), 6, { weights: { title: 1, create: 1, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } }));
     const bundle = await bundleFor(b, a);
     const stateBefore = JSON.stringify(await peerStateOf(a));
     expect(await refusal(take(a, bundle))).toMatchObject({ code: "stamp_clock_ahead" });
@@ -119,8 +122,8 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
       await take(a, bundle);
       await exchange(a, b);
       await expectSame(a, b);
-      await writeFor(b, makeRng(45), 4, { weights: { title: 1, body: 1, create: 1, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
-      await withClockAhead(5 * 60_000, () => writeFor(a, makeRng(46), 4)); // 5 minutes ahead of that is within the bound
+      await writeFor(b, makeRng(fixedCase(45, HAND)), 4, { weights: { title: 1, body: 1, create: 1, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
+      await withClockAhead(5 * 60_000, () => writeFor(a, makeRng(fixedCase(46, HAND)), 4)); // 5 minutes ahead of that is within the bound
       await exchange(a, b); await exchange(b, a);
       await expectSame(a, b);
     });
@@ -131,8 +134,8 @@ describe.skipIf(!isTestDb)("writes that cannot be sent: the refusal, the numbers
   it("a clock that was 30 minutes ahead and is set right again still holds: the writes made after it carry the stored clock, the refusal says both numbers, and the state counts the writes", async () => {
     const { a, b } = await cluster(15);
     const only = { weights: { title: 1, create: 1, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } } as const;
-    await withClockAhead(30 * 60_000, () => writeFor(b, makeRng(151), 3, only));
-    await writeFor(b, makeRng(152), 3, only); // the clock is right again: the stored reading (never goes back) is still half an hour on
+    await withClockAhead(30 * 60_000, () => writeFor(b, makeRng(fixedCase(151, HAND)), 3, only));
+    await writeFor(b, makeRng(fixedCase(152, HAND)), 3, only); // the clock is right again: the stored reading (never goes back) is still half an hour on
     const bundle = await bundleFor(b, a);
     const refused = await take(a, bundle).then(() => null, (e) => e as { code?: string; theirWall?: number; ourWall?: number; aheadMs?: number; side?: string });
     expect(refused).toMatchObject({ code: "stamp_clock_ahead", side: "sender" });
@@ -149,7 +152,7 @@ describe.skipIf(!isTestDb)("writes that cannot be sent: the refusal, the numbers
 describe.skipIf(!isTestDb)("what a bundle refuses, whole, with nothing written", () => {
   it("a gap, another data shape, an unknown sender, a stamp past the cut, a join in progress, a bundle that is not for this workspace", async () => {
     const { a, b, c, joined } = await cluster(5);
-    await writeFor(a, makeRng(55), 10); await writeFor(b, makeRng(56), 10);
+    await writeFor(a, makeRng(fixedCase(55, HAND)), 10); await writeFor(b, makeRng(fixedCase(56, HAND)), 10);
     const snapshot = async (p: Peer) => JSON.stringify(await peerStateOf(p));
 
     // gap: the bundle was read against a node that held more than this one does
@@ -236,7 +239,7 @@ describe.skipIf(!isTestDb)("what a bundle refuses, whole, with nothing written",
 
   it("a node that was offline for too long: the sender no longer holds the segment the receiver lacks, so the bundle starts after what the receiver has: bundle_gap, nothing written, and the way out is a snapshot", async () => {
     const { a, b } = await cluster(6);
-    await writeFor(a, makeRng(61), 12);
+    await writeFor(a, makeRng(fixedCase(61, HAND)), 12);
     const aId = await nodeIdOf(a);
     const have = await onNode(b.node, () => readHave(b.ws));
     // the sender answers as one that kept history only from its 5th write on: the bundle says it starts there (base), while B holds less
@@ -348,7 +351,7 @@ describe.skipIf(!isTestDb)("the rules of the merge, on a database", () => {
 
   it("what comes from another device is in this device's structure log, with the origin and the author of the write; the log itself is never part of a bundle", async () => {
     const { a, b } = await cluster(9);
-    const rng = makeRng(91);
+    const rng = makeRng(fixedCase(91, HAND));
     await writeFor(a, rng, 20, { weights: { create: 6, move: 8, trash: 3, purge: 3, title: 0, body: 0, reorder: 0, undelete: 0, recreate: 0 } });
     const origin = await nodeIdOf(a);
     const before = await onNode(b.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM structure_log WHERE origin = $1`, [origin])).rows[0]!.n));
@@ -435,7 +438,7 @@ describe.skipIf(!isTestDb)("a parent deleted for good while another node moves a
       await a.call("POST", `/api/nodes/${parent}/purge`, { expected_ids: preview.ids });
     });
     const made = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", title: "made under it", markdown: "x", space_id: b.space, parent_id: parent })).id as string);
-    await writeFor(c, makeRng(181), 6, { weights: { title: 1, body: 1, create: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
+    await writeFor(c, makeRng(fixedCase(181, HAND)), 6, { weights: { title: 1, body: 1, create: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
     const reports = [await exchange(b, a)];
     await exchange(c, a);
     await exchange(a, b); await exchange(a, c); await exchange(b, a); await exchange(c, a);
@@ -489,7 +492,7 @@ describe.skipIf(!isTestDb)("updated_at is a function of the stamps", () => {
 
   it("every note's updated_at is the largest wall time among its units' stamps, on both nodes, after local writes and after bundles; a save never moves it back", async () => {
     const { a, b } = await cluster(14);
-    const rng = makeRng(141);
+    const rng = makeRng(fixedCase(141, HAND));
     const check = (p: Peer) => onNode(p.node, async () => (await q<{ id: string }>(
       `SELECT n.id::text FROM content_nodes n WHERE n.workspace_id = $1 AND EXISTS (SELECT 1 FROM sync_stamps s WHERE s.workspace_id = n.workspace_id AND s.table_name = 'content_nodes' AND s.row_key = n.id::text AND s.origin <> 'genesis' AND ${COUNTS("s")})
           AND n.updated_at <> to_timestamp((SELECT max(w) FROM (SELECT s.hlc_wall AS w FROM sync_stamps s WHERE s.workspace_id = n.workspace_id AND s.table_name = 'content_nodes' AND s.row_key = n.id::text AND s.origin <> 'genesis' AND ${COUNTS("s")}
@@ -601,7 +604,8 @@ describe.skipIf(!isTestDb)("slugs: the same writes, whatever the order they arri
     }
   });
   it("two nodes colliding on titles, bundles in either order and a second round: the slug of every note is the same on both, and unique among the live notes of a space", async () => {
-    for (const seed of [31, 32, 33]) {
+    // The run's fresh seeds (scripts/lib/testSeed.mjs); one alone: PROPS_SEED=<seed> and the test name.
+    for (const seed of [PROPS_SEED, PROPS_SEED + 1, PROPS_SEED + 2]) {
       const { a, b } = await cluster(seed);
       const rng = makeRng(3100 + seed);
       await collide(a, rng, 8); await collide(b, rng, 8);
@@ -609,7 +613,7 @@ describe.skipIf(!isTestDb)("slugs: the same writes, whatever the order they arri
       await take(b, ab); await take(a, ba);
       await exchange(a, b); await exchange(b, a);
       const [sa, sb] = [await slugsOf(a), await slugsOf(b)];
-      expect(sa, `seed ${seed}`).toEqual(sb);
+      expect(sa, `seed ${seed} (replay: PROPS_SEED=${seed})`).toEqual(sb);
       const dup = (p: Peer) => onNode(p.node, async () => (await q(`SELECT space_id, slug FROM content_nodes WHERE workspace_id = $1 AND deleted_at IS NULL GROUP BY space_id, slug HAVING count(*) > 1`, [p.ws])).rows.length);
       expect([await dup(a), await dup(b)]).toEqual([0, 0]);
       for (const n of open.splice(0)) await n.close().catch(() => undefined);
@@ -676,7 +680,7 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
     const { a, b, c } = await cluster(31);
     // every node holds a function reference whose config the run can change (the world makes one: helpers/stampedWorld.ts buildSourceWorld)
     for (const p of [a, b, c]) expect(await onNode(p.node, async () => (await q(`SELECT 1 FROM function_refs WHERE workspace_id = $1`, [p.ws])).rows.length), p.name).toBeGreaterThan(0);
-    const rng = makeRng(311);
+    const rng = makeRng(fixedCase(311, HAND));
     await writeFor(a, rng, 6, { weights: { tagMake: 1 } }); // some tags every node can apply
     await exchange(a, b); await exchange(a, c);
     // the latest stamp of each table before the run: a table counts as written by the run only with a later one (the world's own rows carry stamps that are not genesis too)
@@ -755,7 +759,7 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
 
   it("either order of delivery gives the same end, for every table", async () => {
     const { a, b, nodes } = await cluster(32);
-    const rng = makeRng(322);
+    const rng = makeRng(fixedCase(322, HAND));
     await writeFor(a, rng, 4, { weights: { tagMake: 1 } });
     await exchange(a, b);
     await writeFor(a, rng, 30, allTables); await writeFor(b, rng, 30, allTables);
@@ -886,9 +890,9 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
 
   it("the refusals hold for a bundle that carries the other tables too: a clashing stamp of an attribute, an unknown sender, another data shape, a gap", async () => {
     const { a, b, c } = await cluster(38);
-    await writeFor(a, makeRng(381), 6, { weights: { tagMake: 1 } });
+    await writeFor(a, makeRng(fixedCase(381, HAND)), 6, { weights: { tagMake: 1 } });
     await exchange(a, b);
-    await writeFor(a, makeRng(382), 20, allTables);
+    await writeFor(a, makeRng(fixedCase(382, HAND)), 20, allTables);
     const bundle = await bundleFor(a, b);
     expect(bundle.items.some((i) => i.table !== "content_nodes")).toBe(true);
     const before = JSON.stringify(await peerStateOf(b));

@@ -8,9 +8,10 @@ import { noteDoc, notePages, withPageAppended, withPageDoc, type InkDocument, ty
 import { emptyMultiPageDoc, type InkMultiPageDoc } from "../../lib/pdf/pdfAdapter";
 import { pdfPageDoc, setPdfPageDoc, emptyPageDoc } from "../../lib/pdf/pageUnits";
 import { patchedBody, wholeBody } from "../../lib/data/patchedBody";
+import { fixedCase } from "../helpers/propsConfig";
 
 const NODE = "00000000-0000-4000-8000-000000000001";
-let seed = 7;
+let seed = fixedCase(7, "one fixed drawing: the sizes and budgets are measured on this input");
 const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
 function stroke(i: number): InkStroke {
   let x = rnd() * 900, y = rnd() * 1300;

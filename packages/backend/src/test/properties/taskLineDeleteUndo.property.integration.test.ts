@@ -21,6 +21,7 @@ import { persistActor } from "../helpers/persistActor.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
 import { inSeedOrder } from "../helpers/distSim/rng.js";
+import { seedFrom } from "../helpers/propsConfig.js";
 
 let workspaceId = "";
 let admin: ActorCtx = { id: "task-line-prop-admin", name: "Tasks", role: "admin", type: "human" };
@@ -81,7 +82,7 @@ describe.skipIf(!isTestDatabase())("task line: delete then undo", () => {
   });
 
   it("gives the note back byte for byte, and the same task is its line again", async () => {
-    const seed = Number(process.env.TASK_LINE_SEED) || (Date.now() ^ (Math.random() * 2 ** 31)) >>> 0;
+    const seed = seedFrom("TASK_LINE_SEED");
     console.log(`taskLineDeleteUndo seed=${seed} (replay: TASK_LINE_SEED=${seed})`);
     const run = Number(process.env.TASK_LINE_RUNS) || 25;
     await fc.assert(fc.asyncProperty(fc.array(chunkArb, { minLength: 1, maxLength: 8 }), async (chunks) => {

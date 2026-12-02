@@ -119,11 +119,12 @@ Not run by the author; Playwright only supports part of this, as noted.
 Random operations on the real app: device A (one context, two tabs on one
 IndexedDB) and device B (a second context). Invariants, replay and the known
 open issues it annotates instead of failing are described at the top of the
-spec. Needs the full stack (about 5–10 minutes for the default 3 rounds × 25
-operations):
+spec. Needs the full stack (about 20–40 minutes for the default 12 rounds × 25
+operations). The seed is fresh every run: run.sh picks it on the host (scripts/lib/testSeed.mjs)
+and prints `[seed] PROPS_SEED=…`; a red round is a finding, not a flake:
 
 ```sh
 packages/frontend/e2e/fullstack/run.sh fullstack/faults/randomSync.spec.ts --grep @faults
-E2E_RANDOM_SEED=<seed> ...            # replay a failed run
+E2E_RANDOM_SEED=<seed> ...            # replay a failed run (PROPS_SEED=<seed> too)
 E2E_RANDOM_REPLAY='[{"kind":"type","slot":"A1","r":1}]' ...   # one round, exact list
 ```

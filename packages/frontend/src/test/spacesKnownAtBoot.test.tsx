@@ -40,6 +40,7 @@ import QuickCapture from "../modules/capture/QuickCapture";
 import { captureDestinationPref } from "../modules/capture/captureDestination";
 import { captureProps } from "./helpers/captureProps";
 import { memoryQueue } from "./helpers/memoryQueue";
+import { PROPS_SEED } from "./helpers/propsConfig";
 
 bindAccountStorage("me", "http://localhost");
 
@@ -205,7 +206,7 @@ describe("a same-dated note in a shared space", () => {
   });
 
   it("random workspaces: findDayNode only ever answers with the personal space's (or this device's unsent) note", () => {
-    const seed = Date.now() >>> 0;
+    const seed = PROPS_SEED;
     console.log(`[spacesKnownAtBoot] random seed ${seed}`);
     let state = seed || 1;
     const next = () => { state = (state * 1103515245 + 12345) >>> 0; return state / 2 ** 32; };

@@ -519,7 +519,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（124）
+## 共用邏輯（125）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1396,6 +1396,15 @@ export function useAddReview(tagId: string) {
 export const words = partLinkWords("筆記/開頭", { nodes: [], from: null });`
 - 取代：在編輯器、閱讀檢視、反向連結、嵌入、發布網站各自解析 `/`、比對段落開頭或另寫「已刪除」判斷
 - 為什麼：連結綁的是錨點（旁邊的表），文字只給人看；各處共用一個讀法才會同時顯示「筆記 › 開頭」、可能在這裡、已刪除、無權限。伺服器端建立與確認在 services/blockLinks.ts。
+
+### 隨機測試要一個種子（fast-check 屬性、模擬器、自己的亂數產生器、e2e 腳本），或要重放紅掉的那一次；已知類別清單上的屬性在 PR 的執行用列出的種子（knownClassSeed）
+
+- 入口：`backend/src/test/helpers/propsConfig.ts`（`PROPS_SEED`、`seedFrom`、`fixedCase`、`knownClassSeed`、`PROPS_RUNS`、`INCLUDE_KNOWN`）；`frontend/src/test/helpers/propsConfig.ts`（`PROPS_SEED`、`seedFrom`、`fixedCase`、`knownClassSeed`、`PROPS_RUNS`、`INCLUDE_KNOWN`）；`markdown/src/test/helpers/propsConfig.ts`（`PROPS_SEED`、`seedFrom`、`fixedCase`、`knownClassSeed`、`PROPS_RUNS`）；`scripts/lib/testSeed.mjs`（`PROPS_SEED`、`seedFrom`、`fixedCase`、`knownClassSeed`、`pinRunSeed`、`seedFastCheck`、`PROPS_RUNS`、`INCLUDE_KNOWN`）　項目 `test-seed`
+- 寫法：`import { PROPS_SEED, fixedCase, seedFrom } from "./test/helpers/propsConfig.js";
+export const runSeed = seedFrom("SYNC_SIM_SEED") + PROPS_SEED;
+export const envelopeSeed = fixedCase(7, "one fixed drawing: the budget is measured on this input");`
+- 取代：在測試裡寫死預設種子（`?? 20261023`、`let seed = 7`、`for (let seed = 1; …)`），或自己用 Math.random／Date.now 取一個
+- 為什麼：業主 2026-11-18「種子都隨機」：一輪一個新種子，由 vitest／playwright 設定檔的 pinRunSeed() 取一次、印一次，worker 繼承；PROPS_SEED 重放整輪，各檔的重放變數（SYNC_SIM_SEED、DS_SEED…）經 seedFrom 只蓋過那個檔。固定的測試資料寫 fixedCase(種子, 理由)。守門：packages/markdown/src/test/guards/seedRandom.guard.test.ts。
 
 ### 用 id 找一個筆記／節點（某份 AppData 的全部節點：store、DataCtx 的 ctx.data、預覽或網站快照的 data）
 

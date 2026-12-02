@@ -26,7 +26,10 @@ import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { admit, bundleFor, exchange, expectSame, heldAt, makeRng, markWorld, peerOf, take, withOriginAt, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { checkAsync } from "./helpers/propsConfig.js";
+import { fixedCase } from "./helpers/propsConfig.js";
 
+/** The restore scenarios are written by hand: each seed only draws that scenario's fixed writes. */
+const HAND = "a hand-written restore scenario";
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? ""); // both engines: a node is a PGlite, or a database of the real server (helpers/distSim/postgresNodes.ts)
 
 type Renewal = { old_node_id: string | null; new_node_id: string; workspaces: string; origins_added: string };
@@ -90,7 +93,7 @@ const peerAt = (p: Peer, node: RealNode, name: string): Peer => ({ ...p, node, n
 describe.skipIf(!isTestDb)("a database restored from a backup takes a new node id", () => {
   it("a new origin numbered from 1; nothing it holds is rewritten; the clock is not behind any stamp; the old id becomes an origin it holds", async () => {
     const { a, b, na, nb } = await server(1, { beforeJoin: 10 });
-    const rng = makeRng(2);
+    const rng = makeRng(fixedCase(2, HAND));
     await writeFor(a, rng, 12);
     await exchange(a, b);
     const backup = await copyOf("a-backup", na);
@@ -135,7 +138,7 @@ describe.skipIf(!isTestDb)("a database restored from a backup takes a new node i
     expect([...after.origins].sort((x, y) => key(x).localeCompare(key(y)))).toEqual([...before.origins, ...added].sort((x, y) => key(x).localeCompare(key(y))));
 
     // the next write: the new origin's number 1, after every reading the database holds
-    await writeFor(peerAt(a, restored, "A restored"), makeRng(3), 1, { weights: { title: 0, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
+    await writeFor(peerAt(a, restored, "A restored"), makeRng(fixedCase(3, HAND)), 1, { weights: { title: 0, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
     const fresh = (await rows<{ seq: string; hlc_wall: string; hlc_counter: number; ws: string }>(restored, `SELECT seq::text, hlc_wall::text, hlc_counter, workspace_id::text AS ws FROM sync_stamps WHERE origin = $1`, [renewal.new_node_id]));
     expect(fresh.length).toBeGreaterThan(0);
     expect(new Set(fresh.map((s) => s.seq))).toEqual(new Set(["1"]));
@@ -155,7 +158,7 @@ describe.skipIf(!isTestDb)("a database restored from a backup takes a new node i
 
   it("a joined node restored from its backup: its join record and its source stay as they were; its own old id becomes held", async () => {
     const { b, nb } = await server(4, { beforeJoin: 6 });
-    await writeFor(b, makeRng(5), 8);
+    await writeFor(b, makeRng(fixedCase(5, HAND)), 8);
     const restored = await copyOf("b-restored", await copyOf("b-backup", nb));
     const before = await stateOf(restored);
     expect(before.joins.length).toBe(1);
@@ -250,7 +253,7 @@ async function twoLives(beforeBackup: number, lostAfterBackup: number, afterRest
 describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the change-bundle code as it is)", () => {
   it("a bundle read from the restored node names both of its origins: the old one up to the backup, the new one from 1", async () => {
     const { a, b, na } = await server(6, { beforeJoin: 8 });
-    const rng = makeRng(7);
+    const rng = makeRng(fixedCase(7, HAND));
     await writeFor(a, rng, 10);
     await exchange(a, b);
     const restored = await copyOf("a-restored", await copyOf("a-backup", na));
@@ -259,7 +262,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
     const dumpedOld = new Set((await rows<{ r: string }>(restored, `SELECT to_jsonb(s)::text AS r FROM sync_stamps s WHERE workspace_id = $1 AND origin = $2`, [a.ws, oldId])).map((r) => r.r));
     const { new_node_id: newId } = await renew(restored);
     const ar = peerAt(a, restored, "A restored");
-    await writeFor(ar, makeRng(8), 6);
+    await writeFor(ar, makeRng(fixedCase(8, HAND)), 6);
 
     const pages = await onNode(restored, () => readChangeBundle(a.owner, a.ws, {}));
     const bundle = bundleOf(JSON.parse(JSON.stringify(pages)));
@@ -287,7 +290,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
 
   it("before the renewal the restored node refuses to send (bundle_sender_restored); after it, the peer that joined it refuses the new id (bundle_unknown_sender: it was never admitted)", async () => {
     const { a, b, na } = await server(9, { beforeJoin: 8 });
-    const rng = makeRng(10);
+    const rng = makeRng(fixedCase(10, HAND));
     await writeFor(a, rng, 6);
     await exchange(a, b);
     const backup = await copyOf("a-backup", na);
@@ -298,7 +301,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
     const refusal = (p: Promise<unknown>) => p.then(() => null, (e: { code?: string }) => e.code ?? String(e));
     expect(await refusal(bundleFor(ar, b))).toBe("bundle_sender_restored"); // today's detection, unchanged
     await renew(restored);
-    await writeFor(ar, makeRng(11), 3);
+    await writeFor(ar, makeRng(fixedCase(11, HAND)), 3);
     // the restored server is B's source; B admits by snapshot the id it was joined from, and the new id is nobody it knows.
     // The way in for it (`replaces: <old id>`, node-rebase §2 step 4) is a later batch.
     expect(await refusal(bundleFor(ar, b).then((bundle) => take(b, bundle)))).toBe("bundle_unknown_sender");
@@ -306,7 +309,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
 
   it("the peer's copies of the old id's writes the restore lost come back: the restored node takes them as another origin's (no bundle_own_origin_ahead)", async () => {
     const { a, b, na } = await server(12, { beforeJoin: 8 });
-    const rng = makeRng(13);
+    const rng = makeRng(fixedCase(13, HAND));
     await writeFor(a, rng, 6);
     await exchange(a, b);
     const backup = await copyOf("a-backup", na);
@@ -326,7 +329,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
 
   it("a restored and renewed server gives a new device its snapshot; the device holds both ids of the server; bundles go both ways", async () => {
     const { world, a, b, na } = await server(14, { beforeJoin: 6 });
-    const rng = makeRng(15);
+    const rng = makeRng(fixedCase(15, HAND));
     await writeFor(a, rng, 6);
     await exchange(a, b);
     const backup = await copyOf("a-backup", na);
@@ -334,7 +337,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
     const restored = await copyOf("a-restored", backup);
     const { old_node_id: oldId, new_node_id: newId } = await renew(restored);
     const ar = peerAt(a, restored, "A restored");
-    await writeFor(ar, makeRng(16), 4); // the new id's own numbers, before the device joins
+    await writeFor(ar, makeRng(fixedCase(16, HAND)), 4); // the new id's own numbers, before the device joins
 
     // the snapshot names the server's former id with what it holds of it (the number migration 213 wrote), and the device takes it
     const cap = await capture(restored, world);
@@ -360,8 +363,8 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
 
     // after the join: both write, bundles go both ways, and the two end the same
     await admit(ar, c);
-    await writeFor(ar, makeRng(17), 8);
-    await writeFor(c, makeRng(18), 8);
+    await writeFor(ar, makeRng(fixedCase(17, HAND)), 8);
+    await writeFor(c, makeRng(fixedCase(18, HAND)), 8);
     expect((await exchange(ar, c)).rejected).toEqual([]);
     expect((await exchange(c, ar)).rejected).toEqual([]);
     await expectSame(ar, c, "after the join");
@@ -577,17 +580,17 @@ describe.skipIf(!isTestDb)("what a snapshot names as the former ids of its sourc
 
   it("a server restored twice names both former ids; a new device joins from it, and after bundles both ways the two are the same", async () => {
     const { world, a, na } = await server(36, { beforeJoin: 6 });
-    await writeFor(a, makeRng(37), 4);
+    await writeFor(a, makeRng(fixedCase(37, HAND)), 4);
     const first = await copyOf("a-restored-1", await copyOf("a-backup-1", na));
     const r1 = await renew(first);
-    await writeFor(peerAt(a, first, "A once"), makeRng(38), 4);
+    await writeFor(peerAt(a, first, "A once"), makeRng(fixedCase(38, HAND)), 4);
     const backup2 = await copyOf("a-backup-2", first);
-    await writeFor(peerAt(a, first, "A once"), makeRng(39), 3); // lost by the second restore
+    await writeFor(peerAt(a, first, "A once"), makeRng(fixedCase(39, HAND)), 3); // lost by the second restore
     const second = await copyOf("a-restored-2", backup2);
     const r2 = await renew(second);
     expect(r2.old_node_id).toBe(r1.new_node_id);
     const ar = peerAt(a, second, "A twice");
-    await writeFor(ar, makeRng(40), 3);
+    await writeFor(ar, makeRng(fixedCase(40, HAND)), 3);
     const cap = await capture(second, world);
     expect(Object.keys(cap.summary.former).sort()).toEqual([r1.old_node_id!, r1.new_node_id].sort());
     const nc = track(await openNode("c"));
@@ -596,8 +599,8 @@ describe.skipIf(!isTestDb)("what a snapshot names as the former ids of its sourc
     expect((await rows<{ origin: string; vouched_by: string }>(nc, `SELECT origin, vouched_by FROM sync_origins WHERE workspace_id = $1 ORDER BY origin`, [a.ws])).map((o) => o.vouched_by).sort())
       .toEqual(["snapshot", r2.new_node_id, r2.new_node_id].sort());
     await admit(ar, c);
-    await writeFor(ar, makeRng(41), 6);
-    await writeFor(c, makeRng(42), 6);
+    await writeFor(ar, makeRng(fixedCase(41, HAND)), 6);
+    await writeFor(c, makeRng(fixedCase(42, HAND)), 6);
     expect((await exchange(ar, c)).rejected).toEqual([]);
     expect((await exchange(c, ar)).rejected).toEqual([]);
     await expectSame(ar, c, "after the join");
@@ -605,7 +608,7 @@ describe.skipIf(!isTestDb)("what a snapshot names as the former ids of its sourc
 
   it("a change bundle names its sender and every origin by a node id: a word (what sync_origins.vouched_by holds) is bundle_malformed, before anything is looked up", async () => {
     const { a, b } = await server(44, { beforeJoin: 4 });
-    await writeFor(a, makeRng(45), 4);
+    await writeFor(a, makeRng(fixedCase(45, HAND)), 4);
     const bundle = await bundleFor(a, b);
     for (const word of ["admitted", "snapshot", "self-restore"]) {
       expect(await codeOf(take(b, { ...bundle, sender: word, upTo: withOriginAt(bundle.upTo, word, 0) })), `sender ${word}`).toBe("bundle_malformed");

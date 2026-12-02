@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { inkShapePolylines } from "@onden/markdown/ink";
 import { recognizeShape, type RecognizedKind } from "../lib/ink/recognize";
 import type { InkPoint } from "../lib/ink/types";
+import { fixedCase } from "./helpers/propsConfig";
 
 type Pt = [number, number];
 
@@ -67,7 +68,7 @@ describe("recognizeShape: closed shapes", () => {
 
   it("a near-square ellipse comes back as a circle (equal sides)", () => {
     const b = { x: 100, y: 100, w: 200, h: 214 };
-    const got = recognizeShape(drawn(closedShape("ellipse", b), { phase: 0.3, reverse: false, wobble: 0.004, seed: 1, closed: true }))!;
+    const got = recognizeShape(drawn(closedShape("ellipse", b), { phase: 0.3, reverse: false, wobble: 0.004, seed: fixedCase(1, "one fixed wobble of a drawn stroke"), closed: true }))!;
     expect(Math.abs(got.end[0] - got.start[0])).toBeCloseTo(Math.abs(got.end[1] - got.start[1]), 5);
   });
 });
@@ -88,9 +89,9 @@ describe("recognizeShape: lines and arrows", () => {
   });
 
   it("a stroke within 6° of horizontal or vertical is made exactly so", () => {
-    const h = recognizeShape(drawn([[100, 100], [400, 112]], { phase: 0, reverse: false, wobble: 0, seed: 0, closed: false }))!;
+    const h = recognizeShape(drawn([[100, 100], [400, 112]], { phase: 0, reverse: false, wobble: 0, seed: fixedCase(0, "one fixed wobble of a drawn stroke"), closed: false }))!;
     expect(h.start[1]).toBe(h.end[1]);
-    const v = recognizeShape(drawn([[100, 100], [108, 400]], { phase: 0, reverse: false, wobble: 0, seed: 0, closed: false }))!;
+    const v = recognizeShape(drawn([[100, 100], [108, 400]], { phase: 0, reverse: false, wobble: 0, seed: fixedCase(0, "one fixed wobble of a drawn stroke"), closed: false }))!;
     expect(v.start[0]).toBe(v.end[0]);
   });
 
@@ -100,7 +101,7 @@ describe("recognizeShape: lines and arrows", () => {
       const head = len * headRatio;
       const barb = (da: number): Pt => [tip[0] - head * Math.cos(angle + da), tip[1] - head * Math.sin(angle + da)];
       const path: Pt[] = [[a.x, a.y], tip, barb(0.5), tip, barb(-0.5)];
-      const stroke = drawn(path, { phase: 0, reverse: false, wobble: 0.003, seed: 1, closed: false });
+      const stroke = drawn(path, { phase: 0, reverse: false, wobble: 0.003, seed: fixedCase(1, "one fixed wobble of a drawn stroke"), closed: false });
       const got = recognizeShape(stroke);
       expect(got?.kind).toBe("arrow");
       const tol = 0.1 * len;
@@ -110,7 +111,7 @@ describe("recognizeShape: lines and arrows", () => {
 });
 
 describe("recognizeShape: what must be left alone", () => {
-  const stroke = (pts: Pt[]) => drawn(pts, { phase: 0, reverse: false, wobble: 0, seed: 0, closed: false });
+  const stroke = (pts: Pt[]) => drawn(pts, { phase: 0, reverse: false, wobble: 0, seed: fixedCase(0, "one fixed wobble of a drawn stroke"), closed: false });
 
   it("a dot or a short tick", () => {
     expect(recognizeShape([[5, 5]])).toBeNull();
@@ -130,9 +131,9 @@ describe("recognizeShape: what must be left alone", () => {
       return pts.map(([x, y]) => [x * Math.cos(r) - y * Math.sin(r), x * Math.sin(r) + y * Math.cos(r)]);
     };
     const rect = closedShape("rectangle", { x: 0, y: 0, w: 320, h: 120 });
-    expect(recognizeShape(drawn(rot(rect, 25), { phase: 0, reverse: false, wobble: 0, seed: 0, closed: true }))).toBeNull();
+    expect(recognizeShape(drawn(rot(rect, 25), { phase: 0, reverse: false, wobble: 0, seed: fixedCase(0, "one fixed wobble of a drawn stroke"), closed: true }))).toBeNull();
     const ell = closedShape("ellipse", { x: 0, y: 0, w: 340, h: 120 });
-    expect(recognizeShape(drawn(rot(ell, 30), { phase: 0, reverse: false, wobble: 0, seed: 0, closed: true }))).toBeNull();
+    expect(recognizeShape(drawn(rot(ell, 30), { phase: 0, reverse: false, wobble: 0, seed: fixedCase(0, "one fixed wobble of a drawn stroke"), closed: true }))).toBeNull();
     const half = ell.slice(0, 32);
     expect(recognizeShape(stroke(half))).toBeNull();
   });

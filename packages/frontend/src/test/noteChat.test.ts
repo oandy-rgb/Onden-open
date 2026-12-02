@@ -1,8 +1,9 @@
+import { answererConnected } from "../lib/aiRuntimeText";
 import { beforeEach, describe, expect, it } from "vitest";
 import { setLocalePref } from "../lib/i18n";
 import type { HandOptions } from "../lib/handToAi";
 import {
-  addChip, additionAtEnd, barLine, chatEntry, chipsToScope, insertion, mentionQuery, removeChip, SCOPE_MAX, stepLine, suggestionLine,
+  addChip, waitingLine, additionAtEnd, barLine, chatEntry, chipsToScope, insertion, mentionQuery, removeChip, SCOPE_MAX, stepLine, suggestionLine,
   turnIsOpen, withoutAddition, withoutMention, type ScopeChip,
 } from "../lib/noteChat";
 
@@ -113,5 +114,19 @@ describe("putting an answer into the note", () => {
   it("is the same text at the caret as at the end of a note that ends without a newline", () => {
     expect(insertion("  答案 \n")).toBe("\n\n答案\n");
     expect(insertion("答案")).toBe(additionAtEnd("x", "答案"));
+  });
+});
+
+describe("one rule for 'an answerer is connected' (settings card and note panel)", () => {
+  const now = Date.parse("2026-12-02T10:00:00Z");
+  it("is connected within two minutes of the last poll or report, not after, and not when never seen", () => {
+    expect(answererConnected("2026-12-02T09:58:30Z", now)).toBe(true);
+    expect(answererConnected("2026-12-02T09:57:00Z", now)).toBe(false);
+    expect(answererConnected(null, now)).toBe(false);
+  });
+  it("the panel's waiting words follow the same rule", () => {
+    const turn = (answerer_seen_at: string | null) => ({ status: "queued" as const, runtime: "mcp", created_at: "2026-12-02T09:59:50Z", answerer_seen_at });
+    expect(waitingLine(turn("2026-12-02T09:58:30Z"), now).stuck).toBe(false);
+    expect(waitingLine(turn("2026-12-02T09:57:00Z"), now).stuck).toBe(true);
   });
 });

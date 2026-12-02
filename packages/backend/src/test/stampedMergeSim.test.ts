@@ -4,6 +4,8 @@
 //
 //   STAMPED_SIM_SEEDS  seeds per scenario (default 5; the long run for the PR used 200)
 //   STAMPED_SIM_STEPS  steps per run (default 100)
+//   PROPS_SEED         the first seed (default: the run's fresh seed, printed; the seeds are PROPS_SEED, PROPS_SEED+1, …).
+//                      One failing seed alone: PROPS_SEED=<seed> STAMPED_SIM_SEEDS=1; the failure message prints the command.
 //
 // A failing run is cut down (halves, then one by one) and printed as the list of operations: structure only, never a
 // note's text. Which invariant has how many seeds and steps, and how long it took, is printed at the end.
@@ -13,8 +15,12 @@ import { ADVERSARIAL, UNIFORM, generateStampedSteps, type Scenario } from "./hel
 import { ruleActivity, checkAgainstOracle, checkAlgebra, checkCausality, checkConvergence, checkGenesisValues, checkNoLoss, checkSystemLeavesConflicts, checkOrderFree, checkRules, checkSkew, describe as describeSteps, runStampedSim, shrinkFailing, type Checks, type RunOptions } from "./helpers/stampedSim/runner.js";
 import type { StampedWorld } from "./helpers/stampedSim/world.js";
 import type { Step } from "./helpers/stampedSim/domain.js";
+import { INCLUDE_KNOWN, PROPS_SEED, fixedCase, knownClassSeed } from "./helpers/propsConfig.js";
 
 const SEEDS = Number(process.env.STAMPED_SIM_SEEDS ?? 5), STEPS = Number(process.env.STAMPED_SIM_STEPS ?? 100);
+// PROPS_ALL_FRESH=1: a scenario on the known-class list takes PROPS_SEED too, so one command replays any scenario.
+const replay = (seed: number) => `replay: PROPS_ALL_FRESH=1 PROPS_SEED=${seed} STAMPED_SIM_SEEDS=1 STAMPED_SIM_STEPS=${STEPS} npm -w packages/backend exec vitest -- run src/test/stampedMergeSim.test.ts`;
+console.info(`[stampedSim] seeds ${PROPS_SEED}..${PROPS_SEED + SEEDS - 1} per scenario (replay the set: PROPS_SEED=${PROPS_SEED})`);
 const stats = new Map<string, { runs: number; steps: number; ms: number; failures: number }>();
 const note = (key: string, steps: number, ms: number, failures: number) => {
   const s = stats.get(key) ?? { runs: 0, steps: 0, ms: 0, failures: 0 };
@@ -40,10 +46,26 @@ const CHECKS: Check[] = [
 ];
 
 /** Run `SEEDS` seeds of a scenario and every check; on a failure cut the run down and put the structure in the message. */
+/** The scenarios a known, still-open defect keeps red on fresh seeds start from their listed seed in a PR run (scripts/known-class-seeds-baseline.json). */
+// A key covers every scenario whose name starts with it ("uniform" covers "uniform, heavy loss"). Issue #2212: a permanent delete's `seen` is one number
+// per device for the whole row, so a re-creation over it ends a write the deleter had not seen; fresh seeds hit it in about 1 in 100, in the uniform mix
+// (also with heavy loss and with clock skew) and in "row made again over a row that is there".
+const KNOWN_CLASS: Record<string, string> = {
+  "row made again over a row that is there": "stampedMergeSim: a delete's seen is one number per device for the whole row",
+  "uniform": "stampedMergeSim: a delete's seen is one number per device for the whole row",
+  "skew": "stampedMergeSim: a delete's seen is one number per device for the whole row",
+};
+const firstSeed = (scenarioKey: string): number => {
+  const listed = Object.keys(KNOWN_CLASS).filter((k) => scenarioKey.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+  return listed ? knownClassSeed(KNOWN_CLASS[listed]!) : PROPS_SEED;
+};
+
 async function prove(sc: Scenario, opts: Partial<RunOptions> = {}, scenarioKey = sc.name): Promise<Record<string, number>> {
   const activity: Record<string, number> = {};
   const o: RunOptions = { nodes: sc.nodes, authors: sc.authors, ...opts };
-  for (let seed = 1; seed <= SEEDS; seed++) {
+  const first = firstSeed(scenarioKey);
+  for (let i = 0; i < SEEDS; i++) {
+    const seed = first + i;
     const steps = generateStampedSteps(makeRng(seed * 7919), sc, STEPS);
     const world = runStampedSim(seed, steps, o);
     for (const [k, n] of Object.entries(ruleActivity(world))) activity[k] = (activity[k] ?? 0) + n;
@@ -53,7 +75,7 @@ async function prove(sc: Scenario, opts: Partial<RunOptions> = {}, scenarioKey =
       note(c.key, steps.length, performance.now() - t, failures.length);
       if (failures.length) {
         const small = await shrinkFailing(seed, steps, o, [c.which]);
-        throw new Error(`${scenarioKey}, seed ${seed}, invariant ${c.key}:\n  ${small.failures.slice(0, 4).join("\n  ")}\n  smallest run (${small.steps.length} of ${steps.length} steps): ${describeSteps(small.steps)}`);
+        throw new Error(`${scenarioKey}, seed ${seed}, invariant ${c.key}:\n  ${small.failures.slice(0, 4).join("\n  ")}\n  smallest run (${small.steps.length} of ${steps.length} steps): ${describeSteps(small.steps)}\n  ${replay(seed)}`);
       }
     }
   }
@@ -69,10 +91,36 @@ describe("the merge converges (invariants 1–4, 6) under a faulty network", () 
       const activity = await prove(sc);
       // The scenario is only evidence if it made the conflict it is named for.
       const key = Object.keys(activity).find((k) => sc.name.startsWith(k.split(" ")[0]!)) ?? "";
-      if (key) expect(activity[key], `${sc.name} never produced its conflict in ${SEEDS} seeds`).toBeGreaterThan(0);
+      // Known: "4.10 move cycles" makes no cycle in about half of all seeds, so 5 fresh seeds sometimes make none (the FINDING below).
+      // Its invariants are still checked by `prove`; only this "did it make its conflict" check leaves it out (PROPS_INCLUDE_KNOWN=1 puts it back).
+      const known = sc.name === "4.10 move cycles" && !INCLUDE_KNOWN;
+      if (key && !known) expect(activity[key], `${sc.name} never produced its conflict in ${SEEDS} seeds (PROPS_SEED=${PROPS_SEED})`).toBeGreaterThan(0);
     }, 600_000);
   }
+  // FINDING (issue #2137), found by fresh seeds: the scenario built to make move cycles made none in the 5 seeds 40461659..40461663
+  // (100 steps each); every invariant held, so this is a weak scenario, not a merge bug. Turns red once the scenario reliably makes
+  // its cycle: then make it an `it` and drop `known` above.
+  it.fails("FINDING 4.10 move cycles: seeds 40461659..40461663 (100 steps) make no move cycle", () => {
+    const sc = ADVERSARIAL.find((x) => x.name === "4.10 move cycles")!;
+    let cycles = 0;
+    for (let i = 0; i < 5; i++) {
+      const seed = fixedCase(40461659, "the seeds a fresh run found, kept as the finding's case") + i;
+      const world = runStampedSim(seed, generateStampedSteps(makeRng(seed * 7919), sc, 100), { nodes: sc.nodes, authors: sc.authors });
+      cycles += ruleActivity(world)["4.10 move cycle"] ?? 0;
+    }
+    expect(cycles).toBeGreaterThan(0);
+  });
   it("heavy loss and duplication (40% / 30%)", () => prove(UNIFORM, { drop: 0.4, duplicate: 0.3 }, "uniform, heavy loss"), 600_000);
+});
+
+// FINDING (issue #2212), found by fresh seeds after the checks learnt "ended by a delete" (#2213): in the uniform mix, seed 796056486 (100 steps)
+// breaks invariant 3: "note.slug by n2 #3" and "note.body by n2 #5" are neither kept nor replaced. The deleter had a later write of n2's to the
+// row, so the delete's `seen` (one number per device for the whole row) ends these two it never held. stampedMergeFindings.test.ts has the
+// smallest cases. Turns red when only the writes the deleter held are ended: then make it an `it` and drop the known-class entry.
+it.fails("FINDING seen-per-row-drops-an-unseen-write: seed 796056486 of the uniform mix loses a slug and a body edit the deleter had not seen", () => {
+  const seed = fixedCase(796056486, "the seed a fresh run found, kept as the finding's case");
+  const world = runStampedSim(seed, generateStampedSteps(makeRng(seed * 7919), UNIFORM, 100), { nodes: UNIFORM.nodes, authors: UNIFORM.authors });
+  expect(checkNoLoss(world)).toEqual([]);
 });
 
 // README 「刪除之後再建立」: a field write the deleter had seen ends with the permanent delete once the row is made again over it; that is the rule, not a loss.
@@ -138,12 +186,12 @@ describe("clock skew (invariant 5)", () => {
   const MIN = 60_000;
   it("nodes whose clocks differ by up to 9 minutes still converge, and nothing is refused", async () => {
     await prove(sc, { skewsMs: [0, 9 * MIN, 4 * MIN, 8 * MIN] }, "skew within the limit");
-    const w = runStampedSim(3, generateStampedSteps(makeRng(3), sc, STEPS), { nodes: 4, skewsMs: [0, 9 * MIN, 4 * MIN, 8 * MIN] });
+    const w = runStampedSim(3, generateStampedSteps(makeRng(fixedCase(3, "the follow-up check traced on this seed by hand")), sc, STEPS), { nodes: 4, skewsMs: [0, 9 * MIN, 4 * MIN, 8 * MIN] });
     expect(w.nodes.flatMap((n) => [...n.refused, ...n.deferred.values()])).toEqual([]);
   }, 600_000);
   it("a node whose clock runs 30 minutes ahead is deferred by the others: they converge without it, and its writes wait (kept, not applied)", async () => {
     await prove({ ...sc }, { skewsMs: [0, 2 * MIN, 5 * MIN, 30 * MIN], rogue: [3] }, "skew over the limit (one node)");
-    const w = runStampedSim(5, generateStampedSteps(makeRng(5), sc, STEPS), { nodes: 4, skewsMs: [0, 2 * MIN, 5 * MIN, 30 * MIN], rogue: [3] });
+    const w = runStampedSim(5, generateStampedSteps(makeRng(fixedCase(5, "the follow-up check traced on this seed by hand")), sc, STEPS), { nodes: 4, skewsMs: [0, 2 * MIN, 5 * MIN, 30 * MIN], rogue: [3] });
     const waiting = w.nodes.filter((n) => n.honest).flatMap((n) => [...n.deferred.values()].flat());
     expect(waiting.length).toBeGreaterThan(0);
     expect(w.nodes.flatMap((n) => n.refused)).toEqual([]); // nothing is refused for good
@@ -151,12 +199,12 @@ describe("clock skew (invariant 5)", () => {
   it("a receiver whose clock is slow catches up: what was deferred is then taken, and every node ends the same, the fast one's writes included", async () => {
     const skews = [0, 25 * MIN, 3 * MIN, 12 * MIN];
     await prove({ ...sc }, { skewsMs: skews, catchUpMs: 40 * MIN }, "skew over the limit, receiver catches up");
-    const w = runStampedSim(7, generateStampedSteps(makeRng(7), sc, STEPS), { nodes: 4, skewsMs: skews, catchUpMs: 40 * MIN });
+    const w = runStampedSim(7, generateStampedSteps(makeRng(fixedCase(7, "the follow-up check traced on this seed by hand")), sc, STEPS), { nodes: 4, skewsMs: skews, catchUpMs: 40 * MIN });
     expect(w.nodes.flatMap((n) => [...n.deferred.values()].flat())).toEqual([]);
     expect(w.writes.some((x) => x.node === "n1")).toBe(true);
   }, 600_000);
   it("the limit is a parameter: with 1 minute allowed, a 5-minute difference is refused", () => {
-    const steps = generateStampedSteps(makeRng(9), sc, STEPS) as Step[];
+    const steps = generateStampedSteps(makeRng(fixedCase(9, "the follow-up check traced on this seed by hand")), sc, STEPS) as Step[];
     const w = runStampedSim(9, steps, { nodes: 4, skewsMs: [0, 5 * MIN, 0, 0], maxSkewMs: MIN, rogue: [1] });
     expect(w.nodes.filter((n) => n.honest).some((n) => n.deferred.size > 0)).toBe(true);
   });

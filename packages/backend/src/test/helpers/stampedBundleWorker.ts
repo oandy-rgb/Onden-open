@@ -20,6 +20,7 @@ import { admit, bundleFor, makeRng, markWorld, peerOf, peerStateOf, take, withCl
 import { readHave } from "../../spine/stampedBundle.js";
 import { admitSyncNode } from "../../spine/stampedImport.js";
 import { localNodeId } from "../../spine/stamps.js";
+import { fixedCase } from "./propsConfig.js";
 
 let world: { ws: string; owner: never; spaceA: string } | null = null;
 let me: Peer | null = null;
@@ -36,7 +37,7 @@ const commands: Record<string, (args: any) => Promise<unknown>> = {
     world = { ws: w.ws, owner: w.owner as never, spaceA: w.spaceA };
     me = peerOf("A", null, w);
     await markWorld(me);
-    await writeFor(me, makeRng(900), 14, { weights: { title: 0, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
+    await writeFor(me, makeRng(fixedCase(900, "the same 14 starting writes as the cluster in the other process")), 14, { weights: { title: 0, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
     return { ws: w.ws, owner: w.owner, spaceA: w.spaceA };
   },
   async snapshot() { const c = await capture(null, { ws: world!.ws, owner: world!.owner }, 12_000); return c; },

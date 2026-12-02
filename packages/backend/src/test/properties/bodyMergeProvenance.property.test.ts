@@ -16,8 +16,9 @@ import fc from "fast-check";
 import { mergeBody } from "../../services/eventLog/bodyMergeMoves.js";
 import type { BodyMerge } from "../../services/eventLog/bodyMerge.js";
 import { baseDoc, doubledLines, renderParagraphs, tagsIn, unwrittenLines, write, writerEdits } from "../helpers/bodyMergeWriters.js";
+import { PROPS_SEED } from "../helpers/propsConfig.js";
 
-const SEED = process.env.PROPS_SEED ? Number(process.env.PROPS_SEED) | 0 : Math.floor(Math.random() * 2 ** 31);
+const SEED = PROPS_SEED;
 // PROPS_RUNS is the shared run count (helpers/propsConfig.ts); unset, this file runs 3000, not the shared 200: one seed per run must find rare cases.
 const RUNS = Number(process.env.PROPS_RUNS) > 0 ? Number(process.env.PROPS_RUNS) : 3000;
 process.stderr.write(`[bodyMergeProvenance] seed=${SEED} runs=${RUNS} (replay: PROPS_SEED=${SEED} PROPS_RUNS=${RUNS})\n`);

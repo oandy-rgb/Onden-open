@@ -19,7 +19,10 @@ import { listMigrations, portableMigrationSql } from "../dbMigrations.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, openNode } from "./helpers/stampedWorld.js";
 import { makeRng, markWorld, peerOf, writeFor } from "./helpers/stampedBundleWorld.js";
+import { fixedCase } from "./helpers/propsConfig.js";
 
+/** The restore scenarios are written by hand: each seed only draws that scenario's fixed writes. */
+const HAND = "a hand-written restore scenario";
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const RENEWAL_SQL = readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "scripts", "lib", "renewNodeId.sql"), "utf8");
 
@@ -47,7 +50,7 @@ async function nodeWithBackup() {
   const world = await buildSourceWorld(na);
   const a = peerOf("A", na, world);
   await markWorld(a);
-  await writeFor(a, makeRng(7), 6, { weights: { title: 0, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
+  await writeFor(a, makeRng(fixedCase(7, HAND)), 6, { weights: { title: 0, body: 0, move: 0, reorder: 0, trash: 0, undelete: 0, purge: 0, recreate: 0 } });
   const backup = track(await RealNode.open("a-backup", na));
   return { na, backup, last: Number((await rows<{ n: string }>(na, `SELECT max(next_seq - 1)::text AS n FROM sync_clock`))[0]!.n) };
 }

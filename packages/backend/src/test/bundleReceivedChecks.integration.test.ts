@@ -10,6 +10,7 @@ import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stamped
 import { ALL_TABLES, admit, bundleFor, exchange, makeRng, peerOf, take, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { UNIT_SOURCES } from "../spine/stampedMerge/index.js";
 import { anchorUnitJson } from "./helpers/anchorUnitText.js";
+import { fixedCase } from "./helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -470,7 +471,7 @@ describe.skipIf(!isTestDb)("a value no column of its type can hold, for every un
     // B takes A's writes and is given values for rows it holds; C never takes any, so A's new rows stay new to it
     const a = peerOf("A", na, world), b = peerOf("B", nb, world), c = peerOf("C", nc, world);
     await admit(a, b); await admit(a, c);
-    const rng = makeRng(31);
+    const rng = makeRng(fixedCase(31, "a hand-written scenario: the seed only draws its fixed writes"));
     await writeFor(a, rng, 20, { weights: ALL_TABLES });
     expect(await writeEachRowKind(a, rng)).toEqual([]);
     // the bundle to C carries rows C does not hold (new rows: carriedValuesDiffer); which ones, C's own stamps say

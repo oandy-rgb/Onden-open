@@ -40,9 +40,10 @@ export const sleepUnlessStopped = (ms, signal) => new Promise((resolve) => {
  *   cancelPollMs?: number,
  *   now?: () => number,
  *   onState?: (state: LoopState) => void,
+ *   onRefusedStreak?: () => void,
  * }} options
  */
-export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal, sleep = sleepUnlessStopped, waitSeconds = 25, cancelPollMs = 3000, now = Date.now, onState = () => {} }) {
+export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal, sleep = sleepUnlessStopped, waitSeconds = 25, cancelPollMs = 3000, now = Date.now, onState = () => {}, onRefusedStreak = () => {} }) {
   const stopped = () => signal?.aborted === true;
 
   /** @param {string} id */
@@ -180,6 +181,8 @@ export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal
     }
   }
 
+  /** True from the first refused poll until a poll gets through: the person is told once per streak, not every minute. */
+  let refusedStreak = false;
   try {
     while (!stopped()) {
       const started = now();
@@ -190,12 +193,15 @@ export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal
       } catch (error) {
         if (stopped()) break;
         if (error instanceof ProtocolError && (error.status === 401 || error.status === 403)) {
-          onState("refused"); log("連線碼被拒絕（可能已撤銷或換過）；一分鐘後再試"); await sleep(60_000, signal);
+          onState("refused");
+          if (!refusedStreak) { refusedStreak = true; try { onRefusedStreak(); } catch { /* telling the person must not stop the loop */ } }
+          log("連線碼被拒絕（可能已撤銷或換過）；一分鐘後再試"); await sleep(60_000, signal);
         } else {
           onState("unreachable"); log("連不上伺服器；15 秒後再試"); await sleep(15_000, signal);
         }
         continue;
       }
+      refusedStreak = false;
       for (const id of ids) { if (stopped()) break; await answer(id); }
       // A server that answers "nothing" at once (module off) must not become a tight loop.
       if (ids.length === 0 && now() - started < 1000) await sleep(2000, signal);

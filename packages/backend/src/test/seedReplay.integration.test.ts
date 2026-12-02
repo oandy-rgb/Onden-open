@@ -12,7 +12,7 @@ import { ALL_TABLES, admit, exchange, makeRng, markWorld, peerOf, resetRowTurns,
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { PROPS_SEED } from "./helpers/propsConfig.js";
 
-const SEED = process.env.PROPS_SEED ? PROPS_SEED : 1 + Math.floor(Math.random() * 2 ** 30);
+const SEED = PROPS_SEED;
 console.log(`[seedReplay] seed ${SEED} (replay: PROPS_SEED=${SEED})`);
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");

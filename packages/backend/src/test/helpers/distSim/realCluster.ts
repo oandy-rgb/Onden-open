@@ -7,6 +7,7 @@ import type { ActorId, NodeDirectory, NodeId, Op } from "../../../distributedSyn
 import { MemoryNetwork, RELIABLE, type Faults } from "./network.js";
 import { RealNode, onNode } from "./realNode.js";
 import { makeRng, type Rng } from "./rng.js";
+import { fixedCase } from "../propsConfig.js";
 
 export type Member = { node: RealNode; replica: Replica };
 
@@ -22,7 +23,7 @@ export class RealCluster {
   private constructor(readonly workspaceId: string, private readonly ids: NodeId[], readonly rng: Rng) {}
 
   /** `seed` builds the starting workspace on the FIRST node through the real services; the others are copies of that database. */
-  static async create(ids: NodeId[], seed: () => Promise<string>, { rng = makeRng(1), faults = RELIABLE }: { rng?: Rng; faults?: Faults } = {}): Promise<RealCluster> {
+  static async create(ids: NodeId[], seed: () => Promise<string>, { rng = makeRng(fixedCase(1, "a cluster without random faults: the seed only fixes the delivery order")), faults = RELIABLE }: { rng?: Rng; faults?: Faults } = {}): Promise<RealCluster> {
     const first = await RealNode.open(ids[0]!);
     const workspaceId = await onNode(first, seed);
     const cluster = new RealCluster(workspaceId, ids, rng);

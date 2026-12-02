@@ -97,9 +97,11 @@ describe.skipIf(!isTestDatabase())("repeating tasks across clock changes (proper
     mountModules(app, [tasksModule]);
   });
 
-  // by date, two of one date in the order they were made (the server makes them, so their ids are random: helpers/distSim/rng.ts inSeedOrder)
+  // by date, two of one date in the order they were made (the server makes them, so their ids are random: helpers/distSim/rng.ts inSeedOrder).
+  // "Made" is the creating event's number (domain_events.id, a sequence): with the clock faked, two occurrences can share created_at.
   const occurrences = async (title: string) => inSeedOrder((await q<{ id: string; status: string; when_date: string; made: string }>(
-    `SELECT t.id::text, s.value AS status, w.value AS when_date, to_char(t.created_at, 'YYYYMMDDHH24MISSUS') AS made
+    `SELECT t.id::text, s.value AS status, w.value AS when_date,
+            lpad((SELECT min(e.id) FROM domain_events e WHERE e.target_id = t.id::text)::text, 20, '0') AS made
        FROM content_nodes t
        JOIN node_attributes s ON s.node_id = t.id AND s.key = '_task_status'
        JOIN node_attributes w ON w.node_id = t.id AND w.key = '_task_when'

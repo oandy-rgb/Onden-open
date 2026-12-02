@@ -1,8 +1,7 @@
-// Every property suite here must take its seed and run count from
-// PROPS_SEED / PROPS_RUNS (helpers/propsConfig). A hard-coded `seed: 123` or
-// `numRuns: 200` makes the nightly fresh-seed run replay the same cases forever.
+// Every property suite here must take its run count from PROPS_RUNS (helpers/propsConfig).
+// A hard-coded `numRuns: 200` makes the long run (PROPS_RUNS=5000) replay the same few cases.
 // A per-property cap is fine as an expression, e.g. Math.min(PROPS_RUNS, 50).
-// fc.sample (checking what a generator reaches, not a property) may fix its seed.
+// The seed is the seed guard's (markdown/src/test/guards/seedRandom.guard.test.ts), for every test file.
 
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
@@ -11,12 +10,12 @@ import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-describe("property suites read PROPS_SEED / PROPS_RUNS", () => {
+describe("property suites read PROPS_RUNS", () => {
   const files = readdirSync(here).filter((f) => f.endsWith(".property.test.ts"));
 
-  it.each(files)("%s has no literal seed or numRuns", (file) => {
+  it.each(files)("%s has no literal numRuns", (file) => {
     const src = readFileSync(join(here, file), "utf8").split("\n").filter((line) => !line.includes("fc.sample(")).join("\n");
-    expect(src.match(/\b(seed|numRuns)\s*:\s*\d/g) ?? []).toEqual([]);
-    expect(src.match(/\b(SEED|RUNS)\s*=\s*\d/g) ?? []).toEqual([]);
+    expect(src.match(/\bnumRuns\s*:\s*\d/g) ?? []).toEqual([]);
+    expect(src.match(/\bRUNS\s*=\s*\d/g) ?? []).toEqual([]);
   });
 });

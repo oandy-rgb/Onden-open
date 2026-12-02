@@ -52,18 +52,36 @@ describe.skipIf(!isTestDb)("PATCH /api/tags/:id: the identity rules equal the cr
   }
 
   it("random names and colours", async () => {
+    // Tag names are unique in a workspace (tagHierarchy.assertTagNameAvailable): a valid name another tag already has is a 409.
+    const taken = new Set<string>();
     await checkAsync(fc.asyncProperty(name, color, async (n, c) => {
       const id = await freshTag();
       const before = await row(id);
       const res = await patch(id, { name: n, color: c });
       const valid = n.length >= 1 && n.length <= TAG_NAME_MAX && n === n.trim() && !n.includes("/") && (c === null || isHexColor(c));
-      if (valid) expect(res.status, `${JSON.stringify([n.length, c])}`).toBe(200);
-      else {
+      if (valid && taken.has(n)) {
+        expect(res.status, `${JSON.stringify([n.length, c])}: the name is another tag's`).toBe(409);
+        expect(await row(id)).toEqual(before);
+      } else if (valid) {
+        expect(res.status, `${JSON.stringify([n.length, c])}`).toBe(200);
+        taken.add(n);
+      } else {
         expect(res.status, `${JSON.stringify([n.length, c])}`).toBe(400);
         expect(await row(id)).toEqual(before);
       }
     }), 30);
   }, 300_000);
+
+  // Regression of the property's own model, found by a fresh seed (PROPS_SEED=1162341918, counterexample ["ok", "#aabbcc"]):
+  // the model took a second tag renamed to "ok" for an accepted write; the route rightly refuses it (another tag has the name).
+  it("regression: renaming a second tag to a name the first one has is a 409 and changes nothing", async () => {
+    const first = await freshTag(), second = await freshTag();
+    const same = `same${randomUUID().slice(0, 8)}`;
+    expect((await patch(first, { name: same, color: "#aabbcc" })).status).toBe(200);
+    const before = await row(second);
+    expect((await patch(second, { name: same, color: "#aabbcc" })).status).toBe(409);
+    expect(await row(second)).toEqual(before);
+  });
 
   it("S7: a 201-character name and a colour that is not #rrggbb are refused", async () => {
     const id = await freshTag();

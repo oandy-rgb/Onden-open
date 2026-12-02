@@ -35,7 +35,7 @@ import { pool, q, withTransaction } from "../../db.js";
 import { publishedNodeIds } from "../../modules/website/publishing/publishedSet.js";
 import { buildPublishPreview } from "../../modules/website/publishing/preview.js";
 import { seedQ } from "../helpers/seedQ.js";
-import { checkAsync } from "../helpers/propsConfig.js";
+import { checkAsync, fixedCase } from "../helpers/propsConfig.js";
 import { modelPublished, worldArb, type World } from "../helpers/publishSetModel.js";
 import { createNote } from "../../services/noteCreate.js";
 import { persistActor } from "../helpers/persistActor.js";
@@ -123,7 +123,7 @@ describe.skipIf(!isTestDb)("空間發布 properties (publishedNodeIds)", () => {
   afterAll(async () => { await pool.end(); });
 
   it("the generator reaches the interesting cases", () => {
-    const worlds = fc.sample(worldArb, { numRuns: 300, seed: 1 });
+    const worlds = fc.sample(worldArb, { numRuns: 300, seed: fixedCase(1, "a reach check of the generator, not a property: one fixed sample") });
     const notes = worlds.flatMap((w) => w.notes.map((n) => ({ w, n })));
     expect(worlds.filter((w) => modelPublished(w.spaces, w.notes).size > 0).length).toBeGreaterThan(100);
     expect(notes.some(({ n }) => n.flag === "true" && n.sourceType === "rss")).toBe(true);

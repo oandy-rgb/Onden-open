@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ORDER_KEY_RESPACE_LENGTH, compareOrdered, evenOrderKeys, isValidOrderKey, keyBetween, keysBetween, orderKeyNeedsRespace } from "./orderKey";
+import { PROPS_SEED } from "./test/helpers/propsConfig";
 
 const sorted = (keys: string[]) => keys.every((k, i) => i === 0 || keys[i - 1]! < k);
 
@@ -14,15 +15,15 @@ describe("keyBetween", () => {
   });
 
   it("is strictly between and never equal to a side (random neighbours)", () => {
-    const next = rng(7);
+    const next = rng(PROPS_SEED);
     const keys = ["a0"];
     for (let i = 0; i < 3000; i++) {
       const at = Math.floor(next() * (keys.length + 1));
       const key = keyBetween(keys[at - 1] ?? null, keys[at] ?? null);
-      expect(isValidOrderKey(key)).toBe(true);
+      expect(isValidOrderKey(key), `PROPS_SEED=${PROPS_SEED}`).toBe(true);
       keys.splice(at, 0, key);
     }
-    expect(sorted(keys)).toBe(true);
+    expect(sorted(keys), `PROPS_SEED=${PROPS_SEED}`).toBe(true);
   });
 
   it("refuses keys that are out of order or malformed", () => {

@@ -50,12 +50,13 @@ import { bindAccountStorage } from "../lib/accountStorage";
 import { world } from "./helpers/saveWorld";
 world.onResponse = (path, init, response) => responses.listener?.(path, init, response as unknown as Response);
 import { dataSync } from "../lib/data";
+import { PROPS_SEED } from "./helpers/propsConfig";
 
 bindAccountStorage("u", "");
 world.makeApiError = (status) => new ApiError(status, JSON.stringify({ error: "x" }));
 
 const RUNS = Number(process.env.PROPS_RUNS ?? 40);
-const SEED = process.env.PROPS_SEED ? Number(process.env.PROPS_SEED) : Math.floor(Math.random() * 2 ** 31);
+const SEED = PROPS_SEED;
 console.log(`[props] typedTextNeverReplacedByOlder seed=${SEED} runs=${RUNS} (replay: PROPS_SEED=${SEED} PROPS_RUNS=${RUNS})`);
 
 const START = "以日曆為軸來串起";

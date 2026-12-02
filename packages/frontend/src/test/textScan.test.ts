@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { stripTrailing, trimLineSpaces } from "../lib/textScan";
 import { wikilinkBodies, replaceWikilinks } from "@onden/markdown";
+import { PROPS_SEED } from "./helpers/propsConfig";
 
 // The scanner must find exactly what the regex it replaces found (and what the
 // backend's twin finds: packages/backend/src/test/wikilinkBodies.test.ts).
@@ -18,7 +19,7 @@ describe("textScan matches the regexes it replaces", () => {
 
   it("agrees on random bracket soup", () => {
     const alphabet = ["[", "]", "a", "b", "\n", " ", "|"];
-    let seed = 7;
+    let seed = PROPS_SEED;
     const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
     for (let n = 0; n < 2000; n++) {
       const text = Array.from({ length: next() % 30 }, () => alphabet[next() % alphabet.length]).join("");

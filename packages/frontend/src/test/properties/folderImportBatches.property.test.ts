@@ -3,10 +3,11 @@
 // must not split such a family. Scan 14 #4. Replay: PROPS_SEED=<seed> PROPS_RUNS=<n>.
 
 import { describe, expect, it } from "vitest";
+import { PROPS_SEED } from "../helpers/propsConfig";
 import fc from "fast-check";
 import { isHiddenImportPath, planImportBatches, type FolderImportFile } from "../../modules/importers/folderImport";
 
-const seed = process.env.PROPS_SEED ? Number(process.env.PROPS_SEED) : 20261114;
+const seed = PROPS_SEED;
 const numRuns = Number(process.env.PROPS_RUNS ?? 150);
 
 const seg = fc.constantFrom("課程", "演算法", "Notes", "任務", "a", "B", "b");

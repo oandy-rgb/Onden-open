@@ -51,14 +51,12 @@ vi.mock("sql.js", async (original) => {
   };
 });
 
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig";
 import { dataCtx, tabContext, theWorld, type Tab } from "../helpers/tabWorld";
 
 const w = theWorld;
 /** A run starts a registry, a sql.js and a fake disk, and walks about two minutes of fake time: capped unless PROPS_RUNS is set on purpose. */
 const RUNS = process.env.PROPS_RUNS ? PROPS_RUNS : Math.min(PROPS_RUNS, 40);
-/** Look at the known defects instead of steering around them. */
-const INCLUDE_KNOWN = !!process.env.PROPS_INCLUDE_KNOWN;
 /** lib/data/connectivity.ts RECONNECT_RETRY_MS, read from the module itself in the checks below. */
 const MINUTE = 60_000;
 

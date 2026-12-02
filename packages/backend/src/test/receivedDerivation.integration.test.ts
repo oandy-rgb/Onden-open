@@ -49,8 +49,8 @@ import tasksRouter, { addTaskUnderNote } from "../modules/tasks/routes.js";
 import nodesRouter from "../routes/nodes.js";
 import type { ActorCtx } from "../types.js";
 
-/** A new seed each run unless PROPS_SEED names one (helpers/propsConfig.ts; its default is fixed, so it is used only when set). */
-const SEED = process.env.PROPS_SEED ? PROPS_SEED : 1 + Math.floor(Math.random() * 2 ** 30);
+/** The run's fresh seed (helpers/propsConfig.ts); PROPS_SEED replays one. */
+const SEED = PROPS_SEED;
 console.log(`[receivedDerivation] seed ${SEED} (replay: PROPS_SEED=${SEED})`);
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");

@@ -102,11 +102,15 @@ describe("mergeNotePages (properties)", () => {
 
   // Known limits, pinned so that they are not forgotten (the merged list is never wrong, only its order of pages two devices added
   // at the same place can differ by the order the merges were made in):
+  // A literal case (the shrunk counterexample of the property at seed 20261023): a random property under `it.fails` "passes" on a seed that
+  // happens not to reach the limit, so with a fresh seed every run it would go red at random.
   it.fails("(b) KNOWN LIMIT: pairwise in any order gives the same bytes — not when a base page one device deleted stood between pages two other devices added (the merge of the two loses where they stood)", () => {
-    fc.assert(fc.property(fc.integer({ min: 3, max: 4 }).chain(headsArb), ({ base, heads }) => {
-      const results = permutations(heads).map((order) => fold(base, order).merged);
-      for (const r of results) expect(r).toBe(results[0]);
-    }), { ...fcOpts, numRuns: Math.max(20, Math.floor(PROPS_RUNS / 2)) });
+    const blank = (id: string): PageRun => ({ id, kind: "blank" });
+    const pages = (...ids: string[]): NotePages => ({ version: 1, runs: ids.map(blank) });
+    const base = pages("b0", "b1");
+    const heads = [pages("b0", "b1"), pages("b0"), pages("b0", "b1", "h2_1"), pages("b0", "h3_1", "b1")];
+    const results = permutations(heads).map((order) => fold(base, order).merged);
+    for (const r of results) expect(r).toBe(results[0]);
   });
 
   it.fails("(b) KNOWN LIMIT: with no base, three heads merged pairwise in a different order can differ in bytes (the first merge turns an order picked by key into a constraint of the next)", () => {

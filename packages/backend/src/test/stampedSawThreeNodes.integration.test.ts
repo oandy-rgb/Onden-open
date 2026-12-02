@@ -2,7 +2,7 @@
 // counterexample found in PR #1853. Here three nodes write at random (notes made under others, moved, trashed, deleted for good while another node writes under them,
 // made again, and the other tables), exchange in random pairs, and settle. The property on every node: the same stamps with the same `saw` (a local write on an emptied
 // column computes its `saw` from what the node holds: the kept id on the stamp, not the empty column), the same heads with theirs, one more round stores nothing, a full
-// resend stores nothing and nothing is refused. A fresh seed each run (ONDEN_SAW_SEED replays one); a red from a new seed is a finding, not a flake.
+// resend stores nothing and nothing is refused. The run's fresh seed (scripts/lib/testSeed.mjs; ONDEN_SAW_SEED or PROPS_SEED replays one); a red from a new seed is a finding, not a flake.
 // Excluded on purpose: the content of a column a re-made row's id names (item 11, pinned in anchorsReplicated "round 10, 4"). Its stamps are compared and do NOT agree
 // yet (anchorsReplicated "round 10, 4 (stamps)", two and three nodes, it.fails; README 「接上傳輸前必須完成」, waiting for the owner's choice): a seed that empties a
 // parent and makes its row again under the same id before the child arrives somewhere is red here for that reason (seeds 989453, and 304781 on PR #2043's branch).
@@ -12,12 +12,13 @@ import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { inSeedOrder } from "./helpers/distSim/rng.js";
 import { ALL_TABLES, bundleFor, nodeIdOf, take, exchange, makeRng, peerStateOf, resendAll, resetRowTurns, threePeers, writeAsOwner, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
-const BASE = Number(process.env.ONDEN_SAW_SEED ?? Date.now() % 1_000_000);
+const BASE = seedFrom("ONDEN_SAW_SEED");
 // the generator's row kinds take turns per peer NAME across tests (helpers/stampedBundleWorld.ts ROW_TURNS): forgotten before each test, so a seed draws the
 // same writes whatever ran before it in this file and a red replays alone (seeds 548460 and 617287 went red after other tests and green alone before this)
 beforeEach(() => resetRowTurns());
@@ -88,7 +89,7 @@ describe.skipIf(!isTestDb)("a write relayed past a withheld one", () => {
 
 describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied columns included", () => {
   // three fresh seeds, and 902 of base 900: the first that found a relayed write past a withheld one refused for ever (bundle_stamp_beyond_cut, fixed in this batch)
-  for (const seed of [BASE, BASE + 1, BASE + 2, 902]) {
+  for (const seed of [BASE, BASE + 1, BASE + 2, fixedCase(902, "the relay this test found, kept as a regression case")]) {
     it(`seed ${seed} (replay: ONDEN_SAW_SEED=${BASE}): the same stamps and heads with the same saw on all three; one more round and a full resend store nothing`, async () => {
       const peers = await threePeers(open);
       const rng = makeRng(seed);

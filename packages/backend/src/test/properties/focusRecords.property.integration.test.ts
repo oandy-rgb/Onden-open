@@ -44,7 +44,7 @@ import type { ActorCtx } from "../../types.js";
 import { persistActor } from "../helpers/persistActor.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
-import { checkAsync } from "../helpers/propsConfig.js";
+import { checkAsync, knownClassSeed } from "../helpers/propsConfig.js";
 
 const RUN_CAP = process.env.PROPS_RUNS ? Infinity : 10;
 const MIN = 60_000;
@@ -265,7 +265,7 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
   describe("F4 the person can always get to 'no record running' with what the app sends", () => {
     // At least 60 runs even at the default cap: a known failure that a short run can miss would turn red by itself.
     it("random sequences", async () => {
-      await checkAsync(fc.asyncProperty(opsArb, (ops) => play(ops, { checkEscape: true })), Math.max(RUN_CAP, 60));
+      await checkAsync(fc.asyncProperty(opsArb, (ops) => play(ops, { checkEscape: true })), Math.max(RUN_CAP, 60), knownClassSeed("focusRecords: F4 random sequences"));
     }, 900_000);
 
     it("named case: a timer left running for 25 hours cannot be ended (focus.ts assertTimes → focus_too_long)", async () => {
@@ -277,7 +277,7 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
       ], { checkEscape: true });
     });
 
-    // Nightly 2026-11-19, PROPS_SEED=111421 PROPS_RUNS=2000 (found at run 897). Invariant F4: the person can always reach "no record running".
+    // Nightly 2026-11-19, PROPS_SEED=111421 PROPS_RUNS=2000 (found at run 897; issue #2148). Invariant F4: the person can always reach "no record running".
     // Likely cause: an edit may move the start up to a minute past now (F3 slack), and then every end the app sends (no time, or now) is refused focus_ends_before_it_starts.
     it.fails("nightly 2026-11-19: a start edited one minute into the future cannot be ended (seed 111421)", async () => {
       await play([

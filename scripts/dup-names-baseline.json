@@ -208,14 +208,6 @@
       "packages/backend/src/services/sync/membership.ts",
       "packages/frontend/src/lib/data/membershipDigest.ts"
     ],
-    "PROPS_RUNS": [
-      "packages/backend/src/test/helpers/propsConfig.ts",
-      "packages/frontend/src/test/helpers/propsConfig.ts"
-    ],
-    "PROPS_SEED": [
-      "packages/backend/src/test/helpers/propsConfig.ts",
-      "packages/frontend/src/test/helpers/propsConfig.ts"
-    ],
     "membershipDigestOf": [
       "packages/backend/src/services/sync/membership.ts",
       "packages/frontend/src/lib/data/membershipDigest.ts"

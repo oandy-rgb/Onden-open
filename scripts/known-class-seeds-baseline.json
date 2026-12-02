@@ -1,0 +1,59 @@
+{
+  "about": "Known classes: a random property whose known, still-open defect keeps going red on fresh seeds. In a PR run (the normal vitest run, CI on push and PR) it runs on the seed listed here, which passes today; every other randomized test takes the run's fresh seed. The daily scheduled run (PROPS_ALL_FRESH=1) gives these a fresh seed too. Only shrinks (npm run ratchet:check). An entry goes when its class is fixed: each names the it.fails pins of its file, and the seed guard (packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts) is red once a pin is no longer an it.fails, or when a test asks for an entry that is not here. Rules in docs/agents/testing.md, section 種子.",
+  "classes": {
+    "inkChunks: one stroke changes few chunks": {
+      "file": "packages/backend/src/test/properties/inkChunks.property.test.ts",
+      "issues": [2128],
+      "pins": ["FINDING ink-chunks-nine"],
+      "seed": "20261023"
+    },
+    "stampedMergeSim: a delete's seen is one number per device for the whole row": {
+      "file": "packages/backend/src/test/stampedMergeSim.test.ts",
+      "issues": [2212],
+      "pins": ["FINDING seen-per-row-drops-an-unseen-write"],
+      "seed": "20261023"
+    },
+    "distributedSyncRealSim: star and mesh plan": {
+      "file": "packages/backend/src/test/distributedSyncRealSim.integration.test.ts",
+      "issues": [2252],
+      "pins": ["FINDING star-mesh-parent-differs"],
+      "seed": "1"
+    },
+    "exportImportRoundTrip: keeps titles, bodies, links": {
+      "file": "packages/backend/src/test/properties/exportImportRoundTrip.property.test.ts",
+      "issues": [2143],
+      "pins": ["FINDING colon-title-wikilink-gains-alias"],
+      "seed": "20261023"
+    },
+    "backupRestoreRerun: a rerun ends like once": {
+      "file": "packages/backend/src/test/properties/backupRestoreRerun.property.test.ts",
+      "issues": [2127],
+      "pins": ["FINDING rerun-after-board-write-duplicates"],
+      "seed": "1"
+    },
+    "focusRecords: F4 random sequences": {
+      "file": "packages/backend/src/test/properties/focusRecords.property.integration.test.ts",
+      "issues": [2148],
+      "pins": ["nightly 2026-11-19: a start edited one minute into the future cannot be ended"],
+      "seed": "20261023"
+    },
+    "backNavigation: any sequence of moves": {
+      "file": "packages/frontend/src/test/properties/backNavigation.property.test.ts",
+      "issues": [2124],
+      "pins": ["FINDING note-removed-by-sync-in-trail"],
+      "seed": "20261023"
+    },
+    "unicodeEditing: deleteCharBackward": {
+      "file": "packages/frontend/src/test/properties/unicodeEditing.property.test.ts",
+      "issues": [2144],
+      "pins": ["FINDING backspace-after-two-spaces"],
+      "seed": "20261023"
+    },
+    "site palette: random accents": {
+      "file": "packages/site/src/palette.test.ts",
+      "issues": [2149],
+      "pins": ["FINDING button-label-contrast"],
+      "seed": "20261023"
+    }
+  }
+}

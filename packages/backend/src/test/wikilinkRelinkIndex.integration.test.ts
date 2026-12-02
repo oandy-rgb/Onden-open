@@ -20,6 +20,7 @@ import { seedQ } from "./helpers/seedQ.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 import { LONG_TITLE } from "./helpers/longTitle.js";
 import { expectUnderHalfAWholeRead, linkReadsCanTell, minusRows, rowsReadByTable, wholeReads } from "./helpers/rowsRead.js";
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 let workspaceId = "";
@@ -260,7 +261,7 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
   // between notes, slugs, aliases, two spaces, a tag, links by title, by slug and by alias, some notes indexed and some not. A fresh seed every run; a red
   // names it, to be shrunk to a scenario above.
   it("on a random world, the links into 70 notes worked out at once equal 70 relinks of one note each", async () => {
-    const seed = Math.floor(Math.random() * 2 ** 31);
+    const seed = PROPS_SEED;
     const rng = makeRng(seed);
     const s = stamp();
     const names = Array.from({ length: 12 }, (_, i) => `Name ${i} ${s}`);

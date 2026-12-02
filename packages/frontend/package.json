@@ -22,7 +22,7 @@
     "test:fuzz": "vitest run --config vitest.fuzz.config.ts",
     "test:fuzz:long": "FUZZ_LONG=1 vitest run --config vitest.fuzz.config.ts",
     "test:props": "vitest run src/test/properties",
-    "test:props:long": "S=${PROPS_SEED:-$(date +%Y%m%d)}; echo \"PROPS_SEED=$S (replay: PROPS_SEED=$S PROPS_RUNS=5000)\"; PROPS_SEED=$S PROPS_RUNS=5000 vitest run src/test/properties",
+    "test:props:long": "PROPS_RUNS=5000 vitest run src/test/properties",
     "test:astro": "vitest run --config vitest.astro.config.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

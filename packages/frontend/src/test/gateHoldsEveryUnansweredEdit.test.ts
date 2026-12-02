@@ -11,6 +11,7 @@
 // this device's write has its answer (the row is read again). And a random-order property over an attribute.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PROPS_SEED } from "./helpers/propsConfig";
 import fc from "fast-check";
 
 const responses = vi.hoisted(() => ({ listener: null as null | ((path: string, init: RequestInit | undefined, response: Response) => void) }));
@@ -215,7 +216,7 @@ describe("the hold is not forever: another device's newer value shows once this 
 
 // ── random order, one attribute ──
 const RUNS = Number(process.env.PROPS_RUNS ?? 40);
-const SEED = process.env.PROPS_SEED ? Number(process.env.PROPS_SEED) : Math.floor(Math.random() * 2 ** 31);
+const SEED = PROPS_SEED;
 console.log(`[props] gateHoldsEveryUnansweredEdit seed=${SEED} runs=${RUNS} (replay: PROPS_SEED=${SEED} PROPS_RUNS=${RUNS})`);
 
 type Captured = { head: number; delta?: ReturnType<typeof world.delta>; whole?: Bootstrap };

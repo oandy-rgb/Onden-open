@@ -31,7 +31,7 @@
 // Known review items #4 and #5 (docs/archive/research/review-2026-10-24/data-integrity.md)
 // are fixed by PR fix/a2-structure-import-backup. Until that merges, each is pinned
 // below as a named `it.fails`, and the random property leaves those situations
-// out. PROPS_TAGS_KNOWN=include puts them back (the property then fails with the
+// out. PROPS_INCLUDE_KNOWN=1 puts them back (the property then fails with the
 // shrunk sequence). #20 does not reproduce through the routes (see its test).
 //
 // Replay: PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/tags.property.integration.test.ts
@@ -56,14 +56,11 @@ import { descendantsOf, memberTagIds } from "../../services/tagHierarchy.js";
 import type { ActorCtx } from "../../types.js";
 import { persistActor } from "../helpers/persistActor.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
-import { PROPS_RUNS, PROPS_SEED, checkAsync } from "../helpers/propsConfig.js";
+import { PROPS_RUNS, PROPS_SEED, checkAsync, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
 
 const database = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(database) || /_test\b/.test(database);
 
-/** The two situations of the review (#4, #5) stay out of the random
- *  property until their fix lands; "include" puts them back. */
-const INCLUDE_KNOWN = process.env.PROPS_TAGS_KNOWN === "include";
 const FIX_PR = "fix/a2-structure-import-backup";
 /** Default runs: small, so the file stays well under a minute. An explicit PROPS_RUNS wins. */
 const DEFAULT_RUNS = 30;
@@ -154,7 +151,7 @@ class Model {
   groupSeq = 0;
   counter = 0;
 
-  /** true: the review items (#4, #5) are held to their fixed behaviour (the pinned cases, PROPS_TAGS_KNOWN=include). */
+  /** true: the review items (#4, #5) are held to their fixed behaviour (the pinned cases, PROPS_INCLUDE_KNOWN=1). */
   constructor(world: World, readonly fixed: boolean) {
     for (const [module, id] of Object.entries(world.modules)) {
       this.tags.set(id, { id, name: "", parent: null, module, extends: [], deleted: false, group: 0, groupRoot: false });
@@ -838,7 +835,7 @@ describe.skipIf(!isTestDb)("tags and functions: model-based random test", () => 
   }, 600_000);
 
   // Review items #4 and #5 are fixed by PR fix/a2-structure-import-backup. `it.fails` goes
-  // red when the fix lands: then delete the `.fails` and the PROPS_TAGS_KNOWN switch.
+  // red when the fix lands: then delete the `.fails` and the INCLUDE_KNOWN check.
   it(`#4 (${FIX_PR}): a merge also gives the target to a member in the trash, so it has it when restored`, async () => {
     // tag a note with #a, delete the note, merge #a into #b, restore the note
     await replay([

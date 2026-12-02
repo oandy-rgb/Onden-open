@@ -12,7 +12,10 @@
 //   SYNC_SIM_SEED=<seed> SYNC_SIM_RUNS=<n> npx vitest run src/test/syncSimulator.integration.test.ts
 //   SYNC_SIM_PATH=<path printed with the failure> to jump to the shrunk case.
 //   SYNC_SIM_REPLAY='[{"kind":"edit",…}]' replays an exact op list (JSON as printed).
-// Defaults: seed 20261023, 80 runs (≈ 2 minutes with three devices); raise SYNC_SIM_RUNS freely.
+// Defaults: the run's fresh seed (PROPS_SEED, scripts/lib/testSeed.mjs; printed at the start and with a failure), 200 runs
+// (measured on PGlite, other seeds: 99 runs in 8 minutes, 136 in 30, 160 in 60; a run costs more as the test database fills);
+// fewer than that before the 60-minute limit fails (helpers/syncSim/assertAllRuns.ts). The limit was 8 minutes for 80 runs.
+// A sequence that failed once is kept as a fixed case in helpers/syncSim/regressions.ts.
 //
 // TASKS, REVIEW, SAVED VIEWS. Devices also tick checkbox lines of a body, add / tick / date tasks that belong to no note, make notes
 // review cards and grade / undo / put off a card (two devices may show the same card), and create / change / delete saved views
@@ -24,9 +27,11 @@
 // workspace of its own.
 import { describe, it, expect, vi } from "vitest";
 import fc from "fast-check";
+import { assertAllRuns } from "./helpers/syncSim/assertAllRuns.js";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { seedFrom } from "./helpers/propsConfig.js";
 import { nativeOwnerActor } from "./helpers/persistActor.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { SimServer } from "./helpers/syncSim/server.js";
@@ -94,8 +99,9 @@ async function play(ops: Op[], checks: Checks = {}): Promise<World> {
 }
 
 describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
-  const seed = Number(process.env.SYNC_SIM_SEED ?? 20261023);
-  const numRuns = Number(process.env.SYNC_SIM_RUNS ?? 80);
+  const seed = seedFrom("SYNC_SIM_SEED");
+  const numRuns = Number(process.env.SYNC_SIM_RUNS ?? 200);
+  console.log(`[sync-sim] seed=${seed} runs=${numRuns} (replay: SYNC_SIM_SEED=${seed})`);
 
   it(`keeps every saved line and converges (seed ${seed}, ${numRuns} runs)`, async () => {
     if (process.env.SYNC_SIM_REPLAY) {
@@ -105,9 +111,10 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       return;
     }
     try {
-      await fc.assert(
+      await assertAllRuns(
+        "sync-sim",
         fc.asyncProperty(fc.array(opArbitrary, { minLength: 6, maxLength: 36, size: "max" }), async (ops) => { await play(ops, { strictRetry: true, strictOccurrences: true, strictGradeOnce: true, strictUndo: true }); }),
-        { seed, numRuns, path: process.env.SYNC_SIM_PATH, endOnFailure: false, interruptAfterTimeLimit: 8 * 60_000 },
+        { seed, numRuns, path: process.env.SYNC_SIM_PATH, endOnFailure: false, interruptAfterTimeLimit: 60 * 60_000 },
       );
     } catch (error) {
       const failure = error as Error & { counterexample?: [Op[]] };
@@ -116,7 +123,7 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       if (ops) console.error(`[sync-sim] shrunk operations:\n${plain(ops)}\n[sync-sim] as JSON for SYNC_SIM_REPLAY:\n${JSON.stringify(ops)}`);
       throw error;
     }
-  }, 20 * 60_000);
+  }, 75 * 60_000);
 
   // The server documents (decisions-core-sync.md, "同一行並行輸入 F03／F04"): two additive edits at the same point both stay,
   // ordered by their text, "與先後存檔無關" — the result does not depend on which device's save arrives first.
@@ -132,7 +139,7 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       return (await serverNotes(WS, [id])).get(id)!.markdown;
     };
     expect(await bodyWhen(0)).toBe(await bodyWhen(1));
-  }, 60_000);
+  }, 180_000); // after the random run the database is large and each step is slower
 
   // TWO PEOPLE TYPING INTO ONE NOTE (owner's tablet and laptop, 2026-11-17). Typing is a whole-draft save with the base it grew from;
   // "at the same time" is two saves that grew from the same base. What the owner saw by hand, pinned here:
@@ -218,8 +225,8 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
     });
     it("property: any interleaving of two devices typing (offline stretches, lost replies) ends equal everywhere with every typed text once and whole", async () => {
       const runs = Number(process.env.SYNC_SIM_TYPING_RUNS ?? 25);
-      // A new seed each run (owner, 2026-11-18: seeds are random); a failure prints it, and SYNC_SIM_SEED replays it.
-      const seed = Number(process.env.SYNC_SIM_SEED ?? Math.floor(Math.random() * 2 ** 31));
+      // The run's seed (scripts/lib/testSeed.mjs); a failure prints it, and SYNC_SIM_SEED replays it.
+      const seed = seedFrom("SYNC_SIM_SEED");
       try {
         await fc.assert(fc.asyncProperty(fc.array(burst, { minLength: 2, maxLength: 12 }), async (bursts) => {
           const tokens: string[] = [];

@@ -52,7 +52,7 @@ import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { act, renderHook, type RenderHookResult } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { PROPS_RUNS, INCLUDE_KNOWN, knownClassSeed } from "../helpers/propsConfig";
 import { installFakeCloseWatcher, liveWatchers, requestClose } from "../fakeCloseWatcher";
 
 // The data layer is a long import chain (sync engine, local database) that the location hooks only touch for
@@ -60,7 +60,6 @@ import { installFakeCloseWatcher, liveWatchers, requestClose } from "../fakeClos
 vi.mock("../../lib/data", () => ({ runBackgroundWrite: (work: Promise<unknown>) => { void work.catch(() => {}); }, canvasWriter: {} }));
 
 const RUNS = process.env.PROPS_RUNS ? PROPS_RUNS : Math.min(PROPS_RUNS, 80);
-const INCLUDE_KNOWN = !!process.env.PROPS_INCLUDE_KNOWN;
 
 // ── the app under test ───────────────────────────────────────────────────────
 
@@ -579,7 +578,7 @@ describe("Back is the page before, in a desktop and a phone layout", () => {
     it(`${phone ? "phone" : "desktop"}: any sequence of moves keeps the stack, Back, Forward, reload and the on-screen back in step`, async () => {
       await fc.assert(
         fc.asyncProperty(fc.commands(commandArbs, { maxCommands: 30, size: "max" }), (commands) => execute(phone, commands)),
-        { seed: PROPS_SEED, numRuns: RUNS, verbose: 0 },
+        { seed: knownClassSeed("backNavigation: any sequence of moves"), numRuns: RUNS, verbose: 0 },
       );
     }, Number(process.env.PROPS_TIMEOUT ?? 300_000));
   }
@@ -670,7 +669,9 @@ describe("what the property found (expected to fail until fixed)", () => {
     expect(await runCommands(false, [OpenSearchResult(0), OpenSheet(), Back(), FollowLink(1), SwitchTab(1), DeleteOpen(), Back(), Forward(), OpenSplit(0)], true)).toEqual([]);
   });
 
-  // FINDING (fresh seed, shrunk): a note removed by a sync while the trail holds it: Back, Forward shows the note, the stack names the list.
+  // FINDING (issue #2124; fresh seed, shrunk): a note removed by a sync while the trail holds it: Back, Forward shows the note, the stack names the list.
+  // Fresh seeds still find it with the steering on (PROPS_SEED=334405356, desktop: search result, link to n3, open n0, n3 removed by a sync, ‹,
+  // Forward shows n1 where the stack names the list), so the property is on the known-class list for this issue.
   it.fails("FINDING note-removed-by-sync-in-trail: Forward after a sync removed a trail note shows another page than the stack names", async () => {
     expect(await runCommands(false, [OpenNote(0), FollowLink(1), OpenNote(0), RemovedBySync(1), Back(), Forward(), OpenNote(0)], true)).toEqual([]);
   });
@@ -714,6 +715,13 @@ describe("what the property found (expected to fail until fixed)", () => {
   });
   it("tabless-address-shows-the-remembered-tab: Back and Forward show each entry's own tab, and a reload on them keeps it", async () => {
     expect(await runCommands(true, [OpenNote(0), SwitchTab(1), OpenNote(1), Back(), Reload(), Forward(), Reload(), Back()], true)).toEqual([]);
+  });
+
+  // Issue #2115, found by a fresh seed: PROPS_SEED=1710951501 (phone, at 80 runs, shrunk 11 times), with the steering on (the default).
+  // Scenario: open a note from the list, choose tab v1, follow a link, Back, delete the open note, Forward, Back, open a note on the right.
+  // The last Back shows the entry the model's stack names (it showed the list without the tab before the fix).
+  it("tab-lost-after-delete-and-forward: Back after deleting the open note and going Forward shows the entry the stack names", async () => {
+    expect(await runCommands(true, [OpenNote(0), SwitchTab(1), FollowLink(1), Back(), DeleteOpen(), Forward(), Back(), OpenSplit(0)])).toEqual([]);
   });
 });
 

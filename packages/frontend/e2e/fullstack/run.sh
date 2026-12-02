@@ -163,10 +163,15 @@ echo "▸ running the full-stack suite on $BASE (compose project $PROJECT; @faul
 # with it and a failure can't be inspected after the fact.
 if [ "$PROJECT" = "onden-e2e" ]; then HOSTOUT_DEFAULT="/tmp/pw-host-out"; else HOSTOUT_DEFAULT="/tmp/pw-host-out-$PROJECT"; fi
 HOSTOUT="${E2E_HOST_OUT:-$HOSTOUT_DEFAULT}"; rm -rf "$HOSTOUT" 2>/dev/null || true; mkdir -p "$HOSTOUT"
+# The run's seed for the randomized specs (faults/randomSync): fresh unless PROPS_SEED is set, printed once
+# (scripts/lib/testSeed.mjs); the container cannot import it, so it is passed in.
+PROPS_SEED="$(node --input-type=module -e 'import { PROPS_SEED } from "'"$REPO"'/scripts/lib/testSeed.mjs"; process.stdout.write(String(PROPS_SEED));')"
+export PROPS_SEED
 docker run --rm --network host \
   --label "$OWNER_LABEL" --label "$RUN_LABEL" \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -e E2E_BASE="$BASE" -e E2E_SKIP_FAULTS="${E2E_SKIP_FAULTS:-}" \
+  -e E2E_BASE="$BASE" -e E2E_SKIP_FAULTS="${E2E_SKIP_FAULTS:-}" -e PROPS_SEED \
+  -e E2E_RANDOM_SEED -e E2E_RANDOM_RUNS -e E2E_RANDOM_OPS -e E2E_RANDOM_REPLAY \
   -e E2E_REQUIRE_ADMIN="${E2E_REQUIRE_ADMIN:-}" \
   -e TOUR="${TOUR:-}" -e USERTOUR="${USERTOUR:-}" \
   -e PROBE="${PROBE:-}" -e PROBE_SCALE="${PROBE_SCALE:-}" -e SCALE_TIERS="${SCALE_TIERS:-}" \

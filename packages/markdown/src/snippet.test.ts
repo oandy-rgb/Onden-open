@@ -5,6 +5,7 @@ import { replaceWikilinks, splitWikilink } from "./text.js";
 import { stripFrontmatter } from "./frontmatter.js";
 import { withoutLineTrailers } from "./blockId.js";
 import { checklistLine, plainAroundSpan } from "./plainText.js";
+import { PROPS_SEED } from "./test/helpers/propsConfig";
 
 // The shared fixture: the server and the app's local index are held to it too
 // (backend searchSnippets.integration.test.ts, frontend searchSnippets.test.ts).
@@ -167,9 +168,10 @@ function markdownNote(seed: number, length: number, frontmatter: boolean): strin
 
 describe("snippetPlainText golden", () => {
   it("returns the same text as the character-by-character version on varied markdown", () => {
-    for (let seed = 1; seed <= 150; seed++) {
-      const md = markdownNote(seed, 200 + seed * 40, seed % 3 === 0);
-      expect(snippetPlainText(md), `seed ${seed}`).toBe(legacyPlainText(md));
+    for (let i = 1; i <= 150; i++) {
+      const seed = PROPS_SEED + i;
+      const md = markdownNote(seed, 200 + i * 40, i % 3 === 0);
+      expect(snippetPlainText(md), `seed ${seed} (PROPS_SEED=${PROPS_SEED})`).toBe(legacyPlainText(md));
     }
   });
 
@@ -192,10 +194,11 @@ describe("snippetAround window path", () => {
   const queries: string[][] = [["kafka"], ["演算法"], ["streams", "plain"], ["résumé"], ["alpha"], ["ecole"], ["\u00e9cole"], ["istanbul"], ["TODO"], ["final"], ["emoji😀"], ["absent-term"], ["x"]];
 
   it("equals reading the whole note, for notes of different sizes, with and without frontmatter", { timeout: 60000 }, () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      const md = markdownNote(seed, seed % 4 === 0 ? 400 : 9000 + seed * 700, seed % 5 === 0);
+    for (let i = 1; i <= 40; i++) {
+      const seed = PROPS_SEED + i;
+      const md = markdownNote(seed, i % 4 === 0 ? 400 : 9000 + i * 700, i % 5 === 0);
       for (const q of queries) {
-        expect(snippetAround(md, q), `seed ${seed} ${q}`).toEqual(snippetAroundWholeNote(md, q));
+        expect(snippetAround(md, q), `seed ${seed} (PROPS_SEED=${PROPS_SEED}) ${q}`).toEqual(snippetAroundWholeNote(md, q));
       }
     }
   });

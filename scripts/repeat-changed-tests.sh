@@ -16,6 +16,10 @@
 # other (one shared note, a counter) fail on some orders only; a fixed seed would keep running the one order that passes.
 # MAX_FILES=N (CI sets it): when more than N test files changed, run the N with the most changed lines and LIST the rest
 # (stdout, and $GITHUB_STEP_SUMMARY when set) - never skipped silently. Unset = run all.
+# REPEAT_BUDGET_SECONDS=N (CI sets it below the job's timeout): runs go round by round (every file once, then every file a
+# second time, ...), and no new run starts when the longest run so far would end past N seconds; the runs left are LISTED like
+# MAX_FILES's (files that ran not even once listed apart), and the exit is 0 if every run that did start passed.
+# REPEAT_ELAPSED_SECONDS=N: seconds already spent before this script started (counted against the budget). Without it, many heavy changed files were cut off by the job's timeout (cancelled, no list).
 # REPEAT_FILES="a b" replaces the git lookup (used by scripts/repeat-changed-selftest.sh only).
 set -uo pipefail
 (( BASH_VERSINFO[0] >= 4 )) || { echo "bash 4 or newer is needed (mapfile); on macOS: brew install bash" >&2; exit 2; }
@@ -67,12 +71,32 @@ echo "Repeating ${#files[@]} changed test file(s) $runs times each (base ${base:
 
 export ONDEN_DB_DRIVER=${ONDEN_DB_DRIVER:-pglite}
 export DATABASE_URL=${DATABASE_URL:-postgres://x@localhost/onden_cloud_test}
-for f in "${files[@]}"; do
-  pkg=${f#packages/}; pkg=${pkg%%/*}; rel=${f#packages/$pkg/}
-  config=()
-  [[ "$rel" == test-astro/* ]] && config=(--config vitest.astro.config.ts)
-  [ -f "${f}x" ] && echo "note: $rel also runs ${rel}x (vitest matches by substring)"
-  for ((i = 1; i <= runs; i++)); do
+budget=${REPEAT_BUDGET_SECONDS:-0}
+[[ "$budget" =~ ^[0-9]+$ ]] || { echo "REPEAT_BUDGET_SECONDS must be a whole number of seconds" >&2; exit 2; }
+for f in "${files[@]}"; do [ -f "${f}x" ] && echo "note: ${f#packages/*/} also runs ${f#packages/*/}x (vitest matches by substring)"; done
+SECONDS=${REPEAT_ELAPSED_SECONDS:-0}; longest=0
+for ((i = 1; i <= runs; i++)); do
+  for k in "${!files[@]}"; do
+    f=${files[$k]}
+    if [ "$budget" -gt 0 ] && [ $((SECONDS + longest)) -ge "$budget" ]; then
+      left=$(( (runs - i) * ${#files[@]} + ${#files[@]} - k ))
+      never=(); [ "$i" -eq 1 ] && never=("${files[@]:$k}")
+      note="NOT repeated (time budget ${budget}s; ${SECONDS}s spent, the longest run took ${longest}s): $left run(s) left after $((i - 1)) full round(s)"
+      echo "$note"
+      if [ ${#never[@]} -gt 0 ]; then echo "  not run even once (${#never[@]}):"; printf '    %s\n' "${never[@]}"; fi
+      if [ "$i" -gt 1 ]; then echo "  ran $((i - 1)) time(s) instead of $runs:"; printf '    %s\n' "${files[@]:$k}"; fi
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        { echo "### Repeat changed tests: $left run(s) were not started (time budget ${budget}s)"
+          echo "Every run that started passed. Rounds finished: $((i - 1)) of $runs."
+          if [ ${#never[@]} -gt 0 ]; then echo "**Not run even once:**"; printf -- '- `%s`\n' "${never[@]}"; fi
+          if [ "$i" -gt 1 ]; then echo "Ran $((i - 1)) time(s) instead of $runs:"; printf -- '- `%s`\n' "${files[@]:$k}"; fi; } >> "$GITHUB_STEP_SUMMARY"
+      fi
+      exit 0
+    fi
+    started=$SECONDS
+    pkg=${f#packages/}; pkg=${pkg%%/*}; rel=${f#packages/$pkg/}
+    config=()
+    [[ "$rel" == test-astro/* ]] && config=(--config vitest.astro.config.ts)
     seed=$(( (RANDOM << 15 | RANDOM) + 1 ))
     echo "== $f  run $i/$runs  seed $seed"
     if ! (cd "packages/$pkg" && npx vitest run "${config[@]+"${config[@]}"}" "$rel" --sequence.seed="$seed"); then
@@ -80,6 +104,7 @@ for f in "${files[@]}"; do
       echo "A flaky or order-dependent test needs its cause found, not a rerun." >&2
       exit 1
     fi
+    took=$((SECONDS - started)); [ "$took" -gt "$longest" ] && longest=$took
   done
 done
 echo "All ${#files[@]} changed test file(s) passed $runs times each."

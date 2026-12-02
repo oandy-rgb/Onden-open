@@ -100,8 +100,8 @@
 **新增或修改測試後、合併前**：跑 `npm run test:repeat-changed`（`scripts/repeat-changed-tests.sh [次數]`，預設 5）。它找出相對 `git merge-base HEAD origin/main`
 新增或修改的 `*.test.ts(x)`（backend、frontend、markdown、site、contract），逐檔單獨連跑，任何一次失敗就停下並印出是哪個檔第幾次；沒有改到測試就印一句話、結束碼 0。
 後端沿用 PGlite（`ONDEN_DB_DRIVER` 與 `DATABASE_URL` 未設時用 `pglite` 與 `onden_cloud_test`）。不穩定的測試要找出原因，不是重跑到過。
-每一輪用新的隨機 shuffle 種子（`--sequence.seed`），失敗時印出檔、第幾次、種子與重跑指令；`MAX_FILES=N` 限制檔數（超過時跑改最多行的 N 檔，沒跑的列出，不無聲略過）。
-CI 的 `repeat-changed` 工作（非 main 的 push 與 PR）以 `MAX_FILES=12` 跑 5 次，結果也是 same-tree receipt 的必要工作；`scripts/repeat-changed-selftest.sh` 用 `scripts/ci/fixtures/` 的互相依賴測試檔證明它會紅。
+每一輪用新的隨機 shuffle 種子（`--sequence.seed`），失敗時印出檔、第幾次、種子與重跑指令；`MAX_FILES=N` 限制檔數（超過時跑改最多行的 N 檔，沒跑的列出，不無聲略過）。一輪一輪跑（每檔先跑一次，再每檔第二次……）；`REPEAT_BUDGET_SECONDS=N` 限制時間：目前為止最久的一次若會跑過 N 秒就不再開新的一次，沒跑的列出（一次都沒跑的檔另外列），已跑的都過就算過（不讓工作逾時被取消、什麼都沒列）。
+CI 的 `repeat-changed` 工作（非 main 的 push 與 PR）以 `MAX_FILES=12`、`REPEAT_BUDGET_SECONDS=1680`（工作上限 45 分鐘）跑 5 次，結果也是 same-tree receipt 的必要工作；`scripts/repeat-changed-selftest.sh` 用 `scripts/ci/fixtures/` 的互相依賴測試檔證明它會紅。
 
 **新的守門看語法樹，不比對文字**：新守門優先寫成 ESLint 自訂規則，或用 TypeScript 語法樹判斷（例子：後端 `test/guards/allowlist/detect.ts` 的 `sqlInterpolationSites`、
 markdown 守門的 `test/guards/sources.ts` 的 `nameLengthLimitSites`／`buildsHexColourRegExp`／`declaresName`）。文字比對只留給「檔案是否存在」「清單是否一致」這類。
@@ -284,7 +284,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 用 fast-check 加上 `src/test/fuzz-corpus/` 的惡意種子；一般 `npm test` 不跑它們。
 
 - 在 repo 根目錄 `npm run test:fuzz`（約 30 秒）或 `npm run test:fuzz:long`（每項次數乘 20）；也可在單一套件目錄執行同名指令。
-- 每次執行會在開頭印出 `[fuzz] seed=…`；重現失敗：`FUZZ_SEED=<seed> npm run test:fuzz`，fast-check 會印出縮小後的反例。
+- 每次執行會在開頭印出 `[fuzz] seed=…`（沒設 `FUZZ_SEED` 時就是這一輪的 `PROPS_SEED`，見下方「種子」）；重現失敗：`FUZZ_SEED=<seed> npm run test:fuzz`，fast-check 會印出縮小後的反例。
 - 已確認、尚未修的缺陷寫成具名的 `it.fails("FINDING …")`，註解寫輸入與影響；修好後該案例會變紅，刪掉 `.fails` 即可。
   一般性質測試只略過屬於這些缺陷的輸入，其餘仍照常檢查。
 - 新增惡意種子：加到對應的 `fuzz-corpus/*.json`（名稱 → 輸入字串）；種子只放無害的標記字串。
@@ -301,7 +301,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   常用字有權重，怪字元每片段機率低、但幾個片段內幾乎一定出現。常用入口：`unicodeText`、`unicodeMultiline`、`markdownText`、`titleText`、
   `hostileTitle`（檔名與網址的惡意標題，含全形括號、Windows 禁用字元、超過 255 位元組）、`proseBody`、`searchCorpus`／`pieceOf`（前後端搜尋共用同一批筆記與查詢）。
 - **放在哪、誰會跑**：各套件的 `src/test/properties/*.property.test.ts`（需要資料庫的叫 `*.integration.property.test.ts`，沒有 `_test` 資料庫就跳過）。
-  `npm -w packages/<套件> run test:props:long`（`PROPS_RUNS=5000`，種子預設為當天日期 `YYYYMMDD` 並印在輸出開頭，可用 `PROPS_SEED` 覆寫重現）會跑到它們；根目錄的 `npm run test:props` 只跑後端。
+  `npm -w packages/<套件> run test:props:long`（`PROPS_RUNS=5000`，種子和一般執行一樣每次新的並印在輸出開頭，可用 `PROPS_SEED` 重現）會跑到它們；根目錄的 `npm run test:props` 只跑後端。
   靜態守門在 `packages/markdown/src/test/guards/textCut.guard.test.ts`。
 - **多裝置同步的故障模擬**：`packages/frontend/src/test/properties/syncFaultSimulation.integration.property.test.ts`（`npm run test:sync-sim`）。
   每台「裝置」跑前端真正的寫入佇列、本機副本與同步引擎，`fetch` 接到後端真正的 `app`（真 Postgres），中間的網路可丟請求、丟回應、
@@ -310,9 +310,47 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   開著的 IndexedDB 交易保留或捨棄時死掉，用同一份本機儲存重新開機（走 `attachConnectivity`，和 App 一樣）；檢查「告知已保存的內文行、標題、建立不消失」、
   「同一冪等鍵只套用一次」、「裝置認為自己在線時，佇列在安靜時間內自己動」、以及原有的收斂與佇列排空。沒有真 Postgres 時用
   `ONDEN_DB_DRIVER=pglite DATABASE_URL=postgres://x@localhost/onden_cloud_test`（測試自己跑 migration）。
-  已知問題以 `it.fails("KNOWN: …")` 留在檔尾，隨機測試預設繞開；`SIM_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
-- **重現**：失敗時 fast-check 印出種子與縮小後的反例；`PROPS_SEED=<種子> PROPS_RUNS=<次數> npm -w packages/<套件> exec vitest -- run <測試檔>`。
-  預設種子固定（20261023），所以平常的 `npm test` 是確定的；夜間跑換新種子。
+  已知問題以 `it.fails("KNOWN: …")` 留在檔尾，隨機測試預設繞開；`PROPS_INCLUDE_KNOWN=1` 不繞、`SIM_STRICT_RETRY=1` 也要求「已生效寫入的重送要回成功」，`SIM_STATS=1` 印出實際打到哪些故障。
+- **種子**（業主 2026-11-18「種子都隨機」）：每次執行都是新的種子，所有套件與 e2e 腳本只有一個來源 `scripts/lib/testSeed.mjs`
+  （各套件的 `src/test/helpers/propsConfig.ts` 轉出 `PROPS_SEED`、`seedFrom`、`fixedCase`、`PROPS_RUNS`、`INCLUDE_KNOWN`）。
+  vitest 設定檔呼叫 `pinRunSeed()`：一輪取一個、開頭印一行 `[seed] PROPS_SEED=…`，worker 繼承，所以同一輪每個測試檔的種子相同；
+  setup 檔用 `seedFastCheck` 把 fast-check 自己的預設種子也設成它，沒寫 `seed` 的 `fc.assert` 一樣能重放。全端 e2e 的 `run.sh` 在主機上取種子再傳進容器；
+  容器只掛 `e2e/`，其他載入方式（`check:specs`、`playwright test --list`、沒經過 `run.sh`）由 `e2e/playwright.config.ts` 呼叫 `e2e/runSeed.ts` 取一個新的、同樣印出。
+  新種子找到的紅燈是發現，不重試、不改回固定種子（處理方式見下面「找到反例怎麼處理」）。
+- **已知類別清單**（業主 2026-11-30）：已知、還沒修的缺陷一直讓某個隨機屬性在新種子上紅（別人的 PR 也跟著紅），就把那個屬性列進
+  `scripts/known-class-seeds-baseline.json`：一筆＝測試名稱、所在檔、issue、同檔釘住它的 `it.fails` 標題（`pins`）、一個今天會過的種子（字串）。
+  測試用 `knownClassSeed("<名稱>")`（或 `seedFrom("<變數>", "<名稱>")`、後端 `check(…, 次數, knownClassSeed(…))`、`roundTripRuns({ knownClass })`）取種子：
+  - **PR 的執行**（一般 `vitest run`、CI 的 push／PR）：列出的屬性用列出的種子，其他隨機測試照舊每次新的。開頭在 `[seed]` 那一行下面逐筆印出哪些測試用了列出的種子，不探索。
+  - **每天的排程**（`ci.yml` 的 `extended=daily`，整個 workflow 帶 `PROPS_ALL_FRESH=1`）：清單不生效，每個隨機測試都用這一輪的新種子；紅了照舊開 issue，不重跑。
+    本機重放：`PROPS_ALL_FRESH=1 PROPS_SEED=<種子>`（失敗訊息印的就是這行）。
+  - **只准減少**：`npm run ratchet:check` 比對 `origin/main`，多一筆或多一個 pin／issue 要擁有者的 `ratchet-override`。
+  - **修好就刪**：守門 `packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts`。修好時被釘住的 `it.fails` 會轉紅、必須改成 `it`，守門就紅到這一筆被刪掉
+    （連同 `knownClassSeed` 呼叫）；測試還在要一筆清單上沒有的名稱（例如問題沒修就刪掉那一筆）也紅，測試本身也會丟錯。
+    不在測試裡查 issue 狀態（守門環境沒有 `gh`）：pin 是修好的那張 PR 自己一定會動的東西，所以在同一張 PR 擋；沒修就關掉的 issue 不會被抓到，那時屬性照樣會紅，留著是對的。
+  - 沒列的：用 `INCLUDE_KNOWN` 繞開觸發情境的（例如 `stampedMergeSim`「4.10 move cycles」，#2137）不會因那個類別紅，不需要列。
+- **重現**：`PROPS_SEED=<種子>` 重放整輪，`PROPS_RUNS=<次數>` 設每個屬性的次數：`PROPS_SEED=<種子> PROPS_RUNS=<次數> npm -w packages/<套件> exec vitest -- run <測試檔>`。
+  只重放一個檔時也可以用它自己的變數（`seedFrom("<變數>")`，沒設時用 `PROPS_SEED`）：
+
+  | 變數 | 檔案 | 說明 |
+  | --- | --- | --- |
+  | `SYNC_SIM_SEED` | `syncSimulator.integration`、`syncSimulatorMembers.integration` | 另有 `SYNC_SIM_RUNS`（預設 200）、`SYNC_SIM_MEMBERS_RUNS`（預設 100）、`SYNC_SIM_PATH`、`SYNC_SIM_REPLAY`；輪數不足（主模擬器 60 分鐘、成員 8 分鐘的上限截斷）算失敗 |
+  | `DS_SEED` | `distributedSyncSimulator` | 單一種子；整組是 `PROPS_SEED`、`PROPS_SEED+1`…（`DS_SEEDS` 個） |
+  | `PROPS_SEED` ＋ `STAMPED_SIM_SEEDS=1` | `stampedMergeSim` | 每個情境的種子是 `PROPS_SEED`、`+1`…；已知類別清單上的情境（一般混合、時鐘偏移、列被重建，#2212）加 `PROPS_ALL_FRESH=1` |
+  | `PROPS_SEED` ＋ `DS_REAL_SEEDS=1` | `distributedSyncRealSim.integration` | star = mesh 的計畫也用它 |
+  | `ONDEN_SAW_SEED` | `stampedSawThreeNodes.integration` | 起點；測 `BASE`、`+1`、`+2` |
+  | `MERGE_INVARIANT_SEED` | `mergeCrossFieldSim` | |
+  | `ROUNDTRIP_SEED` | 匯出匯入來回（`helpers/roundTripArb.ts`） | |
+  | `TASK_LINE_SEED` | `taskLineDeleteUndo.property.integration` | |
+  | `FUZZ_SEED` | `*.fuzz.test.ts` | |
+| `TEST_SEED` | `lib/editorAfterBlock.test.ts` | |
+  | `E2E_RANDOM_SEED` | `e2e/fullstack/faults/randomSync.spec.ts` | 預設 12 輪；`run.sh` 傳入 `PROPS_SEED` |
+  | `SEED`、`SPLIT_SEED`、`KEYBOARD_SEED` | `e2e/browser-app` 的 `touchSelection`、`splitNoteWraps`、`caretKeyboardMatrix` | |
+
+- **固定的測試資料**：種子只用來做出一份不變的輸入（量預算的那一份筆跡、手寫的情境、`fc.sample` 檢查產生器走得到哪裡）或重放一個回歸案例時，
+  寫成 `fixedCase(種子, "一句理由")`。守門 `packages/markdown/src/test/guards/seedRandom.guard.test.ts` 掃每個測試檔與 e2e 腳本：
+  寫死的預設種子（`?? 數字`、`let seed = 7`、`for (let seed = 1; …)`、`seed: 數字`、`makeRng(數字)`）、自己用 `Math.random`／`Date.now` 取種子、
+  沒寫理由的 `fixedCase` 都會紅；例外清單 `FIXED_SEED_STILL_OPEN` 是空的（只准減少，每項要寫理由）。
+- **已知問題**：隨機回合排除已知問題的觸發情境時，一律用共用開關 `INCLUDE_KNOWN`（`PROPS_INCLUDE_KNOWN=1` 放回），並在同檔用 `it.fails("FINDING …")` 釘住字面反例。
 - **種子要能重播**：用種子的產生器，一個種子只能寫出一串東西。從資料庫讀回來再挑對象時，挑選要依種子自己決定的順序：
   `packages/backend/src/test/helpers/distSim/rng.ts` 的 `inSeedOrder`（依這一輪自己取的名字排，例如筆記或標籤的標題、指標的前綴、訂閱的標題，
   或產生器用 rng 做出的 id；逐字元比較，所以 Postgres 與 PGlite 一樣；同名的兩列直接報錯），或測試自己依建立順序記的清單。

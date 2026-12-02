@@ -8,6 +8,7 @@ import { type Cell, type Stamp, type Unit, canonical, conflictsOf, mergeUnit, wr
 import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenOfRow, storeText, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
 import { mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 import { makeRng } from "./helpers/distSim/rng.js";
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 
 const T0 = 1_700_000_000_000;
 const st = (origin: string, seq: number, wall: number): Stamp => ({ origin, seq, wall, counter: 0, author: origin, device: null });
@@ -43,7 +44,7 @@ function history(seed: number): Cell[] {
 
 describe("the unit merge: commutative, associative, idempotent (direct)", () => {
   it("every order, a repeat, and any grouping give the same unit and the same conflicts", () => {
-    for (let seed = 1; seed <= 25; seed++) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 25; seed++) {
       const cells = history(seed);
       const reference = fold(cells);
       for (const order of permutations(cells.slice(0, 6))) {
@@ -96,7 +97,7 @@ describe("the row merge (rows.ts): the same on every order, with itself, and gro
   }
 
   it("any order of two states, a state with itself, and the store the same writes make", () => {
-    for (let seed = 1; seed <= 60; seed++) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 60; seed++) {
       const [a, b, c] = states(seed).map(stateOf) as [RowState, RowState, RowState];
       for (const [x, y] of [[a, b], [a, c], [b, c]] as const) expect(shown(mergeRow(x, y)), `seed ${seed}: commutative`).toBe(shown(mergeRow(y, x)));
       for (const x of [a, b, c]) expect(shown(mergeRow(x, x)), `seed ${seed}: idempotent`).toBe(shown(mergeRow(undefined, x)));
@@ -140,7 +141,7 @@ describe("a note's place (parent and order key, rules/place.ts) and a JSON colum
 
   it("every order and grouping of three nodes' states shows the same place and keys, byte for byte, and the place is always one write's", () => {
     let mixedBefore = 0;
-    for (let seed = 1; seed <= 80; seed++) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 80; seed++) {
       const all = states(seed);
       const ref = mergeStore(mergeStore(all[0]!, all[1]!).store, all[2]!).store;
       for (const order of permutations(all)) {
@@ -157,11 +158,11 @@ describe("a note's place (parent and order key, rules/place.ts) and a JSON colum
       const p = v.fields.get("parent")![0]!;
       if (!(plainKey.stamp.origin === p.stamp.origin && plainKey.stamp.seq === p.stamp.seq) && !(p.stamp.seq <= (plainKey.saw[p.stamp.origin] ?? -1))) mixedBefore++;
     }
-    expect(mixedBefore).toBeGreaterThan(0);
+    expect(mixedBefore, `seeds from PROPS_SEED=${PROPS_SEED}`).toBeGreaterThan(0);
   });
 
   it("the row merge (rows.ts) agrees: two nodes' states merged either way show the same place, one write's", () => {
-    for (let seed = 1; seed <= 80; seed++) {
+    for (let seed = PROPS_SEED; seed < PROPS_SEED + 80; seed++) {
       const [a, b] = states(seed) as [Store, Store];
       const sa = { star: a.get(addressKey({ ...row, field: STAR })), own: new Map([...a].filter(([k]) => !k.endsWith("*")).map(([k, u]) => [k.split("\u0001")[2]!, u])), creation: new Map<string, string | null>() } as RowState;
       const sb = { star: b.get(addressKey({ ...row, field: STAR })), own: new Map([...b].filter(([k]) => !k.endsWith("*")).map(([k, u]) => [k.split("\u0001")[2]!, u])), creation: new Map<string, string | null>() } as RowState;

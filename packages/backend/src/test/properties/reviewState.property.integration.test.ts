@@ -38,7 +38,7 @@
 // not put off); "tomorrow" is refused on a card stopped elsewhere.
 //
 // Known defects (each has a named case at the end, marked it.fails; the random run leaves its
-// trigger out so the suite stays green; REVIEW_PROPS_KNOWN=1 puts every trigger back). Both are product
+// trigger out so the suite stays green; PROPS_INCLUDE_KNOWN=1 puts every trigger back). Both are product
 // decisions the owner has not made (which side is right), so the cases stay expected failures:
 //   status-day     the status page counts by day, the queue by instant
 //   deck-subtree   a deck counts only direct children; a study session covers the subtree
@@ -60,7 +60,7 @@ import type { ReviewRating, ReviewState } from "@onden/contract";
 import { q } from "../../db.js";
 import { addDays, dayStartInstant, localDayId, resetDayClock, setDayClock } from "../../localDay.js";
 import { schedule } from "../../modules/review/fsrs.js";
-import { checkAsync } from "../helpers/propsConfig.js";
+import { checkAsync, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
 import { seedQ } from "../helpers/seedQ.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
@@ -84,8 +84,6 @@ vi.mock("../../auth.js", () => ({
 const isTestDb = isTestDatabase();
 const { app } = isTestDb ? await import("../../app.js") : { app: null as never };
 
-/** Put every known defect's trigger back into the random run. */
-const INCLUDE_KNOWN = process.env.REVIEW_PROPS_KNOWN === "1";
 /** Every run is ~100 requests; stay small unless the caller asks for more. */
 const RUN_CAP = process.env.PROPS_RUNS ? Infinity : 25;
 
@@ -628,7 +626,7 @@ describe.skipIf(!isTestDb)("review progress of one person on two devices (random
   // ── Named regression cases: one per defect, minimal, expected to fail until fixed ──────────
   // Each plays a fixed script through the same runner with every known trigger on; the problem it
   // reports is the invariant that breaks. `it.fails`: when the defect is fixed the case turns red,
-  // delete `.fails`. Found by the random run with REVIEW_PROPS_KNOWN=1 (seed in each comment).
+  // delete `.fails`. Found by the random run with PROPS_INCLUDE_KNOWN=1 (seed in each comment).
 
   /** `REVIEW_PROPS_SHOW=1` prints what each named case breaks (an it.fails hides it). */
   const clean = (problem: string | null) => {

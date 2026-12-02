@@ -111,11 +111,12 @@ export function answerLinks(reply: string): Map<string, string | null> {
 
 export async function panelChatThread(workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx }): Promise<{ turns: ChatTurn[] }> {
   if (actor.tokenScope || !(await canReadNode(actor, nodeId))) throw new AgentSessionError("not_found", "note not found", 404);
-  const rows = (await q<Pick<AgentSession, "id" | "prompt" | "status" | "fail_code" | "reply_markdown" | "runtime" | "created_at"> & { agent_name: string | null; scope_node_ids: string[]; scope_tag_ids: string[] }>(
+  const rows = (await q<Pick<AgentSession, "id" | "prompt" | "status" | "fail_code" | "reply_markdown" | "runtime" | "created_at"> & { agent_name: string | null; answerer_seen_at: Date | null; scope_node_ids: string[]; scope_tag_ids: string[] }>(
     `SELECT * FROM (
-        SELECT s.id::text, s.prompt, s.status, s.fail_code, s.reply_markdown, s.runtime, s.created_at, a.name AS agent_name,
+        SELECT s.id::text, s.prompt, s.status, s.fail_code, s.reply_markdown, s.runtime, s.created_at, a.name AS agent_name, ar.runner_seen_at AS answerer_seen_at,
                s.scope_node_ids::text[] AS scope_node_ids, s.scope_tag_ids::text[] AS scope_tag_ids
           FROM agent_sessions s LEFT JOIN actors a ON a.id = s.agent_actor_id
+          LEFT JOIN agent_runners ar ON ar.actor_id = s.agent_actor_id
          WHERE s.workspace_id = $1 AND s.node_id = $2 AND s.initiator_id = $3 AND s.kind = 'panel_chat' AND s.chat_cleared_at IS NULL
          ORDER BY s.created_at DESC, s.id DESC LIMIT ${THREAD_TURNS}) t
       ORDER BY created_at, id`, [workspaceId, nodeId, actor.id])).rows;
@@ -181,7 +182,7 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
       for (const row of counts.rows) if (row.session_id === r.id) c[row.status as keyof typeof c] = row.n;
       return {
         session_id: r.id, text: r.prompt, status: r.status, fail_code: r.fail_code, reply: r.reply_markdown, runtime: r.runtime,
-        agent_name: r.agent_name, created_at: r.created_at,
+        agent_name: r.agent_name, answerer_seen_at: r.answerer_seen_at ? new Date(r.answerer_seen_at).toISOString() : null, created_at: r.created_at,
         scope: {
           notes: r.scope_node_ids.flatMap((id) => (noteTitles.has(id) ? [{ id, title: noteTitles.get(id)! }] : [])),
           tags: r.scope_tag_ids.flatMap((id) => (tagNames.has(id) ? [{ id, name: tagNames.get(id)! }] : [])),

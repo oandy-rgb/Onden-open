@@ -44,6 +44,11 @@ concurrency:
   group: ci-${{ github.ref }}${{ inputs.extended && format('-{0}', inputs.extended) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !inputs.extended }}
 
+# Known classes (scripts/known-class-seeds-baseline.json, owner 2026-11-30): in push and PR runs a listed random property runs on
+# its listed seed; the daily scheduled run gives every randomized test, listed or not, a fresh seed (scripts/lib/testSeed.mjs).
+env:
+  PROPS_ALL_FRESH: ${{ inputs.extended == 'daily' && '1' || '' }}
+
 jobs:
   # Same tree already green? (scripts/ci/sameTreeReceipt.sh) A finished run of this same git tree with every required job green
   # is this run's receipt: the heavy jobs below skip and the summary names the run. Not for PRs, scheduled runs or the full e2e.
@@ -123,6 +128,8 @@ jobs:
       - name: Repeat the changed test files
         env:
           MAX_FILES: "12"
+          # below the job's 45 minutes (install + self-test take ~5): no run starts after 28 minutes, and the ones left are listed
+          REPEAT_BUDGET_SECONDS: "1680"
           ONDEN_DB_DRIVER: pglite
           DATABASE_URL: postgres://x@localhost/onden_cloud_test
         run: |

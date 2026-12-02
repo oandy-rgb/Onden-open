@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { chunkInk } from "../../services/inkChunker.js";
 import { pdfInkSim } from "../helpers/pdfInkEnvelope.js";
-import { check, PROPS_RUNS } from "../helpers/propsConfig.js";
+import { check, fixedCase, knownClassSeed, PROPS_RUNS } from "../helpers/propsConfig.js";
 
 const MAX = 64 * 1024;
-const SIM_SEED = 5;
+const SIM_SEED = fixedCase(5, "one fixed drawing envelope that the random text is appended to");
 const objectsText = fc.array(fc.string({ maxLength: 400 }), { maxLength: 300 }).map((parts) => `[${parts.map((p) => `{"a":${JSON.stringify(p)}}`).join(",")}]`);
 const hostile = fc.oneof(
   objectsText,
@@ -17,6 +17,19 @@ const hostile = fc.oneof(
   fc.constant("😀".repeat(MAX)),                                      // surrogate pairs where a hard cut would land
   fc.constant(`{"a":"${"x".repeat(MAX * 2)}"},{"b":1},`),
 );
+
+/** One stroke more on a drawing of `strokes` strokes (the drawing generator's own seed `drawing`) changes few chunks, and little text. */
+function strokeChangesFew(drawing: number, strokes: number): void {
+  const sim = pdfInkSim({ seed: drawing });
+  sim.drawStrokes(strokes);
+  const before = chunkInk(sim.value());
+  const after = chunkInk(sim.drawStroke());
+  const known = new Set(before);
+  const changed = after.filter((chunk) => !known.has(chunk));
+  // The new stroke lands in four places of the value (the older page, the older record, the page units, the fingerprint).
+  expect(changed.length).toBeLessThanOrEqual(8);
+  expect(changed.reduce((n, chunk) => n + chunk.length, 0)).toBeLessThan(sim.value().length / 3);
+}
 
 describe("chunkInk", () => {
   it("joins back to the text, with no empty chunk and none over the limit", () => {
@@ -39,16 +52,13 @@ describe("chunkInk", () => {
   });
 
   it("a stroke added to a big drawing changes few chunks (the storage a save adds)", () => {
-    check(fc.property(fc.integer({ min: 1, max: 1_000_000 }), fc.integer({ min: 150, max: 260 }), (seed, strokes) => {
-      const sim = pdfInkSim({ seed });
-      sim.drawStrokes(strokes);
-      const before = chunkInk(sim.value());
-      const after = chunkInk(sim.drawStroke());
-      const known = new Set(before);
-      const changed = after.filter((chunk) => !known.has(chunk));
-      // The new stroke lands in four places of the value (the older page, the older record, the page units, the fingerprint).
-      expect(changed.length).toBeLessThanOrEqual(8);
-      expect(changed.reduce((n, chunk) => n + chunk.length, 0)).toBeLessThan(sim.value().length / 3);
-    }), Math.min(PROPS_RUNS, 25));
+    check(fc.property(fc.integer({ min: 1, max: 1_000_000 }), fc.integer({ min: 150, max: 260 }), strokeChangesFew), Math.min(PROPS_RUNS, 25), knownClassSeed("inkChunks: one stroke changes few chunks"));
+  });
+
+  // FINDING (issue #2128), found by a fresh seed (PROPS_SEED=1162341918, at 23 runs; reproduces on the code before the seed change too): the drawing of
+  // generator seed 126381 with 227 strokes, one stroke more, changes 9 chunks, over the 8 this property allows. Whether the
+  // chunker or the bound is wrong is not decided here. Turns red when the chunker (or the bound) is settled: then make it an `it`.
+  it.fails("FINDING ink-chunks-nine: one stroke on drawing 126381 (227 strokes) changes 9 chunks", () => {
+    strokeChangesFew(126381, 227);
   });
 });

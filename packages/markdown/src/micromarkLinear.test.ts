@@ -25,6 +25,7 @@ import type { Event, Resolver } from "micromark-util-types";
 // The file paths rather than the package: micromark exports neither module.
 import * as libText from "../../../node_modules/micromark/lib/initialize/text.js";
 import * as devText from "../../../node_modules/micromark/dev/lib/initialize/text.js";
+import { PROPS_SEED } from "./test/helpers/propsConfig";
 
 /** micromark 4.0.2's `resolveAllText` merge, verbatim but for the types. */
 function originalMerge(events: Event[]): Event[] {
@@ -159,10 +160,10 @@ describe("micromark's one-pass data merge (patches/micromark+4.0.2.patch)", () =
   }, 120_000);
 
   it("parses random inputs as the original did", () => {
-    const rand = random(20261018);
+    const rand = random(PROPS_SEED);
     for (let i = 0; i < 1500; i++) {
       const markdown = fuzz(rand, 1 + Math.floor(rand() * 300));
-      same(`fuzz #${i} ${JSON.stringify(markdown)}`, markdown);
+      same(`fuzz #${i} (PROPS_SEED=${PROPS_SEED}) ${JSON.stringify(markdown)}`, markdown);
     }
   }, 120_000);
 });

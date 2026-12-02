@@ -8,12 +8,13 @@ import { makeRng } from "./helpers/distSim/rng.js";
 import { BOBS, PRIV, TEAM, setupWorld } from "./helpers/distSim/workload.js";
 import { MAX_CLOCK_DRIFT } from "../distributedSync/node.js";
 import type { Op } from "../distributedSync/types.js";
+import { fixedCase } from "./helpers/propsConfig.js";
 
 let c: Cluster;
 beforeAll(() => { c = new Cluster("mesh"); });
 afterAll(async () => { await c.close(); });
 // No clock skew here: with skew, which side of a revocation an offline edit lands on depends on the device's clock (doc §4.4).
-beforeEach(async () => { await c.start(makeRng(7), RELIABLE, { skew: false }); await setupWorld(c); }, 120_000);
+beforeEach(async () => { await c.start(makeRng(fixedCase(7, "named scenarios on a reliable network: the seed only fixes the delivery order")), RELIABLE, { skew: false }); await setupWorld(c); }, 120_000);
 
 const ok = async (p: Promise<{ ok: boolean; reason?: string }>) => { const r = await p; expect(r.reason ?? "ok").toBe("ok"); return r as { ok: true; op: Op }; };
 const body = async (node: string, note: string) => (await c.node(node).world()).notes.get(note)?.body;

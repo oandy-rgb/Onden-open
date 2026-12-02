@@ -32,7 +32,7 @@ const ROLES = { roles: [{
 }] };
 const turn = (extra: Record<string, unknown> = {}) => ({
   session_id: "s1", text: "有哪些相關的筆記？", status: "completed", fail_code: null, reply: "看 [[專案計畫#^b1]] 那一段", runtime: "api",
-  agent_name: "小助手", created_at: "2026-10-31T10:00:00Z", scope: { notes: [], tags: [] },
+  agent_name: "小助手", answerer_seen_at: null, created_at: "2026-10-31T10:00:00Z", scope: { notes: [], tags: [] },
   sources: [{ node_id: "proj", title: "專案計畫", block_id: "b1" }], suggestions: { pending: 0, accepted: 0, rejected: 0 }, pending: [], ...extra,
 });
 

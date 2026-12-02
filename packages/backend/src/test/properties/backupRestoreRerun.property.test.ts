@@ -105,6 +105,49 @@ async function restoreOnce(place: Place, zip: Buffer, mode: Mode, again?: Restor
 
 const liveTitles = (s: WorldSnapshot) => s.notes.filter((n) => !n.deleted).map((n) => n.title).sort();
 
+/** One run: back up `spec`, restore it once cleanly and once with `injected` throwing, then again; both targets must end the same. */
+async function rerunEndsLikeOnce(mode: Mode, spec: WorldSpec, other: WorldSpec, injected: { target: (typeof TARGETS)[number]; nth: number }): Promise<void> {
+    const preexisting = mode === "merge" ? other : null;
+    const source = await freshWorkspace("rerun-source");
+    workspaceSwitch.ws = source.ws;
+    await buildWorld(spec, source);
+    const zip = await fullBackup(source.ws, source.actor);
+
+    // The oracle: the same target, restored once with nothing failing.
+    const clean = await newTarget(mode, preexisting);
+    const oracle = await restoreOnce(clean, zip, mode);
+    expect(oracle.job.status, `oracle: ${oracle.job.error ?? ""}`).toBe("done");
+    const want = await snapshotWorkspace(clean.ws);
+    const wantApp = await readApp(clean.ws, clean.actor);
+
+    const target = await newTarget(mode, preexisting);
+    const before = await snapshotWorkspace(target.ws);
+    fault.target = injected.target; fault.nth = injected.nth; fault.count = 0;
+    let first: Awaited<ReturnType<typeof restoreOnce>>;
+    try { first = await restoreOnce(target, zip, mode); } finally { fault.target = null; }
+    const what = `${mode}, ${injected.target} #${injected.nth} threw (first attempt: ${first.job.status} ${first.job.error ?? ""}, ${fault.count} calls)`;
+
+    if (first.job.status === "failed") {
+      // What was there before is still there, whatever the attempt did.
+      const after = await snapshotWorkspace(target.ws);
+      for (const t of liveTitles(before)) expect(liveTitles(after), `${what}: a note from before the restore is gone: ${t}`).toContain(t);
+    }
+
+    const second = first.job.status === "failed" ? await restoreOnce(target, zip, mode, first.job) : first;
+    expect(second.startStatus, `${what}: rerun answered`).toBeLessThan(500);
+    expect(second.job.status, `${what}: rerun ${second.job.error ?? ""}`).toBe("done");
+    const got = await snapshotWorkspace(target.ws);
+    expect(got.notes.map((n) => [n.title, n.parent, n.deleted]), `${what}: which notes, where, trash`).toEqual(want.notes.map((n) => [n.title, n.parent, n.deleted]));
+    expect(got.notes, `${what}: notes`).toEqual(want.notes);
+    expect(got.tasks, `${what}: tasks`).toEqual(want.tasks);
+    expect(got.tags, `${what}: tags`).toEqual(want.tags);
+    expect(got.canvases, `${what}: boards`).toEqual(want.canvases);
+    // What the app shows (saved views, functions, pointers, paragraph tags, graph, typed and ink attributes): a rerun
+    // ends where a restore that went through at once ends, whatever that restore carries (a part the restore does
+    // not carry at all, backupRoundTrip.property.test.ts, is missing on both sides).
+    expect(appDifferences(wantApp, await readApp(target.ws, target.actor)), `${what}: what the app shows`).toEqual({});
+}
+
 describe.skipIf(!enabled)("a restore that failed part way, run again", () => {
   const faultArb = fc.record({ target: fc.constantFrom(...TARGETS), nth: fc.integer({ min: 1, max: 8 }) });
 
@@ -114,48 +157,25 @@ describe.skipIf(!enabled)("a restore that failed part way, run again", () => {
         worldSpec({ maxNotes: 5, trashed: true, exotic: "values", bigInk: true, canvas: true, tagFunctions: true, media: true, linksToTrashed: true, standaloneTasks: 2, rich: true }),
         worldSpec({ maxNotes: 3 }),
         faultArb,
-        async (spec, other, injected) => {
-          const preexisting = mode === "merge" ? other : null;
-          const source = await freshWorkspace("rerun-source");
-          workspaceSwitch.ws = source.ws;
-          await buildWorld(spec, source);
-          const zip = await fullBackup(source.ws, source.actor);
-
-          // The oracle: the same target, restored once with nothing failing.
-          const clean = await newTarget(mode, preexisting);
-          const oracle = await restoreOnce(clean, zip, mode);
-          expect(oracle.job.status, `oracle: ${oracle.job.error ?? ""}`).toBe("done");
-          const want = await snapshotWorkspace(clean.ws);
-          const wantApp = await readApp(clean.ws, clean.actor);
-
-          const target = await newTarget(mode, preexisting);
-          const before = await snapshotWorkspace(target.ws);
-          fault.target = injected.target; fault.nth = injected.nth; fault.count = 0;
-          let first: Awaited<ReturnType<typeof restoreOnce>>;
-          try { first = await restoreOnce(target, zip, mode); } finally { fault.target = null; }
-          const what = `${mode}, ${injected.target} #${injected.nth} threw (first attempt: ${first.job.status} ${first.job.error ?? ""}, ${fault.count} calls)`;
-
-          if (first.job.status === "failed") {
-            // What was there before is still there, whatever the attempt did.
-            const after = await snapshotWorkspace(target.ws);
-            for (const t of liveTitles(before)) expect(liveTitles(after), `${what}: a note from before the restore is gone: ${t}`).toContain(t);
-          }
-
-          const second = first.job.status === "failed" ? await restoreOnce(target, zip, mode, first.job) : first;
-          expect(second.startStatus, `${what}: rerun answered`).toBeLessThan(500);
-          expect(second.job.status, `${what}: rerun ${second.job.error ?? ""}`).toBe("done");
-          const got = await snapshotWorkspace(target.ws);
-          expect(got.notes.map((n) => [n.title, n.parent, n.deleted]), `${what}: which notes, where, trash`).toEqual(want.notes.map((n) => [n.title, n.parent, n.deleted]));
-          expect(got.notes, `${what}: notes`).toEqual(want.notes);
-          expect(got.tasks, `${what}: tasks`).toEqual(want.tasks);
-          expect(got.tags, `${what}: tags`).toEqual(want.tags);
-          expect(got.canvases, `${what}: boards`).toEqual(want.canvases);
-          // What the app shows (saved views, functions, pointers, paragraph tags, graph, typed and ink attributes): a rerun
-          // ends where a restore that went through at once ends, whatever that restore carries (a part the restore does
-          // not carry at all, backupRoundTrip.property.test.ts, is missing on both sides).
-          expect(appDifferences(wantApp, await readApp(target.ws, target.actor)), `${what}: what the app shows`).toEqual({});
-        },
-      ), roundTripRuns({ maxRuns: 8 }));
+        (spec, other, injected) => rerunEndsLikeOnce(mode, spec, other, injected),
+      ), roundTripRuns({ maxRuns: 8, knownClass: "backupRestoreRerun: a rerun ends like once" }));
     }, 900_000);
   }
+
+  // FINDING (issue #2127), found by a fresh seed (PROPS_SEED=1162341918, ROUNDTRIP_SHRINK=1 shrank it 64 times; reproduces on the code before the seed
+  // change too). Scenario: a workspace of one trashed note on a board; the restore into an empty target fails at its first board write,
+  // then runs again. Expected: the rerun ends where a restore that went through at once ends. Actual: the rerun leaves the notes of the
+  // failed attempt beside its own (more notes than the oracle). The spec is the shrunk counterexample with its 240 KB drawing left out.
+  // Turns red when the rerun cleans up after the failed attempt: then make it an `it`.
+  it.fails("FINDING rerun-after-board-write-duplicates: an empty-mode restore that failed at the first board write, run again, has extra notes", async () => {
+    const spec = {
+      tags: [],
+      notes: [{ title: "a", parent: null, blocks: [{ kind: "paragraph", text: "a.", ref: null, tag: "idea" }], tags: [], attrs: [{ key: "status", value: "a\na", valueType: "text" }], trashed: true, media: false }],
+      tasks: [{ title: "a", status: "todo", when: "2024-01-01", whenKey: "_task_when", deadline: "2024-01-01", recur: null, recurMode: "fixed", evening: false, someday: false, remindAt: "2024-01-01T00:00", body: [], trashed: true }],
+      rich: { blockTags: true, tagViews: [], noteViews: [], functions: [], extendsLinks: [], pointers: [], graph: [], cards: [], review: [], prefs: [], rss: [], attrs: [] },
+      canvas: { title: "筆 board", cards: [0] },
+    } as unknown as WorldSpec;
+    const other = { tags: [], notes: [{ title: "é", parent: null, blocks: [], tags: [], attrs: [], trashed: false, media: false }], canvas: null } as unknown as WorldSpec;
+    await rerunEndsLikeOnce("empty", spec, other, { target: "applyBoardChanges", nth: 1 });
+  }, 300_000);
 });

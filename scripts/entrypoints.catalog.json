@@ -5232,6 +5232,62 @@
       "why": "q() 在交易外寫核心資料表會丟錯，逼正式程式改走 mutate()／withEventTransaction()；測試建資料沒有事件可發，用 seedQ 開一個單句交易。被測的程式碼仍須走自己的真入口。"
     },
     {
+      "id": "test-seed",
+      "need": "隨機測試要一個種子（fast-check 屬性、模擬器、自己的亂數產生器、e2e 腳本），或要重放紅掉的那一次；已知類別清單上的屬性在 PR 的執行用列出的種子（knownClassSeed）",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/backend/src/test/helpers/propsConfig.ts",
+          "exports": [
+            "PROPS_SEED",
+            "seedFrom",
+            "fixedCase",
+            "knownClassSeed",
+            "PROPS_RUNS",
+            "INCLUDE_KNOWN"
+          ]
+        },
+        {
+          "file": "packages/frontend/src/test/helpers/propsConfig.ts",
+          "exports": [
+            "PROPS_SEED",
+            "seedFrom",
+            "fixedCase",
+            "knownClassSeed",
+            "PROPS_RUNS",
+            "INCLUDE_KNOWN"
+          ]
+        },
+        {
+          "file": "packages/markdown/src/test/helpers/propsConfig.ts",
+          "exports": [
+            "PROPS_SEED",
+            "seedFrom",
+            "fixedCase",
+            "knownClassSeed",
+            "PROPS_RUNS"
+          ]
+        },
+        {
+          "file": "scripts/lib/testSeed.mjs",
+          "exports": [
+            "PROPS_SEED",
+            "seedFrom",
+            "fixedCase",
+            "knownClassSeed",
+            "pinRunSeed",
+            "seedFastCheck",
+            "PROPS_RUNS",
+            "INCLUDE_KNOWN"
+          ]
+        }
+      ],
+      "use": "import { PROPS_SEED, fixedCase, seedFrom } from \"./test/helpers/propsConfig.js\";\nexport const runSeed = seedFrom(\"SYNC_SIM_SEED\") + PROPS_SEED;\nexport const envelopeSeed = fixedCase(7, \"one fixed drawing: the budget is measured on this input\");",
+      "replaces": "在測試裡寫死預設種子（`?? 20261023`、`let seed = 7`、`for (let seed = 1; …)`），或自己用 Math.random／Date.now 取一個",
+      "rules": [],
+      "why": "業主 2026-11-18「種子都隨機」：一輪一個新種子，由 vitest／playwright 設定檔的 pinRunSeed() 取一次、印一次，worker 繼承；PROPS_SEED 重放整輪，各檔的重放變數（SYNC_SIM_SEED、DS_SEED…）經 seedFrom 只蓋過那個檔。固定的測試資料寫 fixedCase(種子, 理由)。守門：packages/markdown/src/test/guards/seedRandom.guard.test.ts。"
+    },
+    {
       "id": "be-test-stat-counts-now",
       "need": "後端測試要讀 pg_stat_user_tables 的計數（讀了幾列、上次 ANALYZE 之後改了幾列）到「現在」為止，或要在所有寫入都算進去之後才 ANALYZE",
       "area": "後端",

@@ -59,7 +59,7 @@ import type { ActorCtx } from "../../types.js";
 import { persistActor } from "../helpers/persistActor.js";
 import { makeSpace } from "../helpers/spaceFixtures.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
-import { PROPS_RUNS, checkAsync } from "../helpers/propsConfig.js";
+import { PROPS_RUNS, checkAsync, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
 import { seedQ } from "../helpers/seedQ.js";
 
 const database = process.env.DATABASE_URL ?? "";
@@ -297,9 +297,6 @@ class MarkSeen implements Cmd {
   toString = () => `MarkSeen(${this.who}, src#${this.srcPick}, art#${this.artPick}, ${this.seen})`;
 }
 
-/** KNOWN F1 (pinned by the `it.fails` at the end): the situation the random sequences leave out so the other invariants
- *  keep being checked. `PROPS_RSS_KNOWN=include` puts it back (the property then fails with the shrunk sequence). */
-const INCLUDE_KNOWN = process.env.PROPS_RSS_KNOWN === "include";
 /** True only while the random property runs: the named cases at the end write the situation out on purpose. */
 let leaveOutKnown = false;
 

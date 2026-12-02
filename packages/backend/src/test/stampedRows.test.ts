@@ -6,6 +6,7 @@ import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, 
 import { type Cell, type Stamp, type Unit, canonical, conflictsOf, rejectReason, stampKey } from "../spine/stampedMerge/unit.js";
 import { heldOnlyByCreation, mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 import { makeRng } from "./helpers/distSim/rng.js";
+import { PROPS_SEED, fixedCase } from "./helpers/propsConfig.js";
 
 const T0 = 1_700_000_000_000;
 const row = { table: "note", row: "n" };
@@ -97,10 +98,11 @@ describe("a row's merge on a database equals the pure store's", () => {
     sameAs(base, byB, "a creation value alone, against a write");
   });
   it("the histories fresh seeds found (issue #2129): a row made again whose creation value wins beside a write", () => {
-    for (const seed of [1162341960, 897591849, 1769478350]) twoNodeHistoryAgrees(seed);
+    for (const seed of [1162341960, 897591849, 1769478350]) twoNodeHistoryAgrees(fixedCase(seed, "the histories fresh seeds found for issue #2129"));
   });
   it("random histories of two nodes agree with the store", () => {
-    for (let seed = 1; seed <= 60; seed++) twoNodeHistoryAgrees(seed);
+    const first = PROPS_SEED;
+    for (let seed = first; seed < first + 60; seed++) twoNodeHistoryAgrees(seed);
   });
 });
 

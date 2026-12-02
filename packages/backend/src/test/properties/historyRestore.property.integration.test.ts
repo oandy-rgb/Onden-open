@@ -25,7 +25,7 @@
 // Known issues. #22 (empty inverse patch treated as "unchanged", data-integrity.md)
 // is fixed in PR fix/a2-structure-import-backup: the it.fails below names it and
 // the random run leaves its trigger (a lone surrogate in a body line) out;
-// HISTORY_PROPS_KNOWN=1 puts it back. #20 (tag
+// PROPS_INCLUDE_KNOWN=1 puts it back. #20 (tag
 // rename undone onto a taken name) does NOT reproduce on this checkout:
 // eventRestore/tags.ts already answers state_conflict, so it is a plain test.
 // #21 (backup restore job event id) is not an event restore and out of reach.
@@ -45,7 +45,7 @@ import fc from "fast-check";
 import { getWorkspaceId, pool, q } from "../../db.js";
 import { joinDefaultSpace } from "../helpers/spaceFixtures.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
-import { checkAsync, PROPS_SEED } from "../helpers/propsConfig.js";
+import { checkAsync, PROPS_SEED, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
 import { seedQ } from "../helpers/seedQ.js";
 import { slugForTitle } from "../../services/nodes.js";
 
@@ -60,8 +60,6 @@ vi.mock("../../auth.js", () => ({
 const { app } = await import("../../app.js");
 
 const isTestDb = isTestDatabase();
-/** Put the known bugs' triggers back into the random run. */
-const INCLUDE_KNOWN = process.env.HISTORY_PROPS_KNOWN === "1";
 /** Every run is dozens of writes; stay small unless the caller asks for more. */
 const RUN_CAP = process.env.PROPS_RUNS ? Infinity : 20;
 

@@ -2,6 +2,7 @@
 // A connection and an AI are separate things: a key is kept on its own and an AI points at it (or, for an AI
 // the owner connects themselves, it has connection codes). The page draws the same cards in three layouts that
 // follow from the counts alone (aiPageLayout). No network here.
+import { answererConnected } from "../../lib/aiRuntimeText";
 import type { AiRoleInfo } from "./aiRoleInfo";
 
 export { AI_NAME_MAX } from "@onden/markdown";
@@ -43,11 +44,6 @@ export type RoleState =
   | { state: "ready" } | { state: "paused" } | { state: "waiting" } | { state: "away"; seenAt: string }
   | { state: "off"; reason: "key_deleted" | "no_connection" | string };
 
-/** How lately counts as "connected". The server only reports WHEN (`last_seen_at`: the later of the last poll for queued
- *  questions and the last call made with the AI's codes); it has no online/offline rule, so this one number is the page's
- *  rule. A client that fetches questions polls every ~25 s; two minutes is a few missed polls. */
-const CONNECTED_RECENTLY_MS = 2 * 60_000;
-
 export function roleState(role: AiRoleInfo, connection: RoleConnection, now: number = Date.now()): RoleState {
   if (connection.kind === "lost") return { state: "off", reason: "key_deleted" };
   if (connection.kind === "none") return { state: "off", reason: "no_connection" };
@@ -57,7 +53,7 @@ export function roleState(role: AiRoleInfo, connection: RoleConnection, now: num
   if (connection.kind === "code") {
     const seenAt = way?.last_seen_at ?? null;
     if (!seenAt) return { state: "waiting" };
-    return now - new Date(seenAt).getTime() <= CONNECTED_RECENTLY_MS ? { state: "ready" } : { state: "away", seenAt };
+    return answererConnected(seenAt, now) ? { state: "ready" } : { state: "away", seenAt };
   }
   return { state: "ready" };
 }

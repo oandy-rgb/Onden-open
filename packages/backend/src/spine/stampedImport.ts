@@ -36,7 +36,7 @@ import { sha256Hex } from "../utils.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { assertForeignClockWithinBound, advanceClockFor, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
-import { CARRIED_LABELS, UNIT_SOURCES, resendRowsOnRemadeNotes, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
+import { CARRIED_LABELS, UNIT_SOURCES, keepOnCreation, resendRowsOnRemadeNotes, withMissingRefsKept, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
 import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, type Have } from "./stampedBundle.js";
 import { carriedColumns, compareDigests, computeSnapshotDigest, snapshotRows, type ChangeBundle, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
 import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type SnapshotSpec } from "./snapshotTables.js";
@@ -465,14 +465,20 @@ export async function applyStampedPage(page: StampedPage): Promise<{ applied: bo
       const group = page.items.slice(i, j);
       const spec = snapshotSpec(first.table)!;
       if (first.kind === "row") {
-        await insertRows(spec, group.map((g) => (g as Extract<SnapshotItem, { kind: "row" }>).values));
+        // a column whose id names a row this node does not hold is empty; the id is kept on the row's `*` (migration 243)
+        const carried = await withMissingRefsKept(spec.table, group.map((g) => (g as Extract<SnapshotItem, { kind: "row" }>).values), spec.deferred);
+        await insertRows(spec, carried.rows);
         await insertStamps(page.workspaceId, group.flatMap(stampsOf));
+        await keepOnCreation(page.workspaceId, spec.table, carried.kept);
         written += group.length;
         if (spec.table === "workspaces" || spec.table === "actors") await clearWhatInsertTriggersMade(page.workspaceId);
       } else if (first.kind === "tombstone") {
         await insertStamps(page.workspaceId, group.flatMap(stampsOf));
       } else {
-        await setRefs(spec, group.map((g) => g as Extract<SnapshotItem, { kind: "refs" }>));
+        const refs = group.map((g) => g as Extract<SnapshotItem, { kind: "refs" }>);
+        const carried = await withMissingRefsKept(spec.table, refs.map((r) => ({ ...r.key, ...r.values })));
+        await setRefs(spec, refs.map((r, n) => ({ key: r.key, values: Object.fromEntries(Object.keys(r.values).map((c) => [c, carried.rows[n]![c]])) })));
+        await keepOnCreation(page.workspaceId, spec.table, carried.kept);
       }
       i = j;
     }

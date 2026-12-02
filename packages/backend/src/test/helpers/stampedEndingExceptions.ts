@@ -24,11 +24,6 @@ const onlyParentDiffers = (d: Difference, all: readonly Difference[], stampToo =
   const [mine, theirs] = [rest(d.text), rest(other.text)];
   return mine !== null && mine === theirs;
 };
-const TASK_COPY: PinnedFinding = {
-  why: "README 接上傳輸前必須完成: 段落列與它的任務在同一個交易裡建立時，寫的那台多一個 `task` 欄位標記 (the writer holds a copy of the creation stamp for `task`, the receiver does not)",
-  // a paragraph row's `task` stamp that repeats the row's creation stamp, held by one node only, the other holding that same creation stamp
-  allows: (d) => d.kind === "stamp" && stampOf(d, "block_nodes", "task") && d.copyOfCreation,
-};
 const ANCHOR_HEADS_FLIP: PinnedFinding = {
   why: "README 接上傳輸前必須完成: 錨點單位有兩個頭時，什麼都沒存的一輪或整份重送讓這台的錨點列換成另一個頭 (the anchor rows change though nothing is stored)",
   // an anchor row of a node that is another row after the two steps (the same anchor id before and after): not an anchor row that came or went
@@ -56,24 +51,10 @@ const ZEROS_WRITTEN_OUT: PinnedFinding = {
 // 「接上傳輸前必須完成」 in spine/stampedMerge/README.md.
 // ratchet:list stamped-ending-fails
 export const ENDING_FAILS: Record<string, PinnedFinding> = {
-  "anchorIdsTwoNodes.integration.test.ts > the ids a body write mints, on two nodes that hold the same text > *":
-    { ...TASK_COPY, why: `${TASK_COPY.why}; the file builds one world in whichever of its tests runs first (a module-level memo, \`probe\`): that test has the ending` },
-  "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > 9: the same new task line written on two nodes: two anchors and two tasks after the exchange, one row shown on both; the next save on each keeps that row":
-    TASK_COPY,
-  "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > A writes a task line, B edits the line's text, C ticks it: one task note everywhere, with all three changes":
-    TASK_COPY,
-  "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > a body conflict that is kept: each version's anchors stay with it, the same on both nodes":
-    TASK_COPY,
-  "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > a node that is offline while the anchors are reassigned takes them as they are when it comes back":
-    TASK_COPY,
   "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > find again meets a note whose anchors unit has two heads: refused, the heads stay; elsewhere taken; never a write without mutate":
     ANCHOR_HEADS_FLIP,
-  "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > round 10, 4 (stamps): what differs today: B keeps a stamp row of K's parent holding P's id, A none":
-    { why: "README 接上傳輸前必須完成: 外鍵清空的欄位，被指的那一列之後以同一個 id 再建 (B keeps a parent stamp A has not; K is under P on A, at the top on B)", allows: (d, all) => (d.kind === "stamp" && stampOf(d, "content_nodes", "parent")) || onlyParentDiffers(d, all) },
   "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > round 3, 1: a body-only bundle makes another head the one on the stored body: the receiver's rows show that head":
     ANCHOR_HEADS_FLIP,
-  "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > the same series of body writes, taken in different batches and orders, leaves the same anchors, paragraph rows and task notes (ids included) on all three":
-    TASK_COPY,
   "nodeRenewal.integration.test.ts > what a snapshot names as the former ids of its source, and what a join takes from it > a former value that is not node ids with whole numbers is refused whole (join_bad_former), the source must be a node id (join_bad_source); the shell can still join after":
     ZEROS_WRITTEN_OUT,
   "nodeRenewal.integration.test.ts > what a snapshot names as the former ids of its source, and what a join takes from it > a renewed server that also holds a real foreign origin gives a snapshot (former + brought); a device that joined from a renewed server gives one too":
@@ -84,18 +65,8 @@ export const ENDING_FAILS: Record<string, PinnedFinding> = {
     ZEROS_WRITTEN_OUT,
   "nodeRenewal.integration.test.ts > what a snapshot names as the former ids of its source, and what a join takes from it > through the snapshot routes (the stream: hello and pages carry former), a restored and renewed server fills an empty database that then holds both of its ids":
     ZEROS_WRITTEN_OUT,
-  "receivedDerivation.integration.test.ts > what a node derives from a bundle it took (batch 4a) > P1 + P2 + P5: a body with links, paragraphs, a task line and text values, edited on both nodes, delivered in both orders and sent again: no unit is written by the derivation, the derived rows are the same, one task":
-    TASK_COPY,
-  "receivedDerivation.integration.test.ts > what a node derives from a bundle it took (batch 4a) > a bundle never publishes: notes that are not published on the node that wrote them are not on the website of the node that took them":
-    TASK_COPY,
-  "receivedDerivation.integration.test.ts > what a node records of a bundle it took (batch 4b) > a mirror client is told the same by the node that wrote and by the node that took the writes (random writes of every table, a tagged paragraph, a task line)":
-    TASK_COPY,
   "stampedBundle.integration.test.ts > change bundles between two nodes > after both wrote without exchanging: the same rows, stamps and heads; taking a bundle again changes nothing; a second round holds":
     { why: "README 接上傳輸前必須完成: 外鍵清空的欄位，被指的那一列之後以同一個 id 再建 (rng 11: A purges the world's \"Soon gone\", B, not knowing, moves two notes under it, A makes it again under its id; on A the two are at the top, on C, which catches up only in the ending, under it; the stamps are the same)", allows: (d, all) => onlyParentDiffers(d, all, false) },
-  "stampedBundle.integration.test.ts > what a body written on one node derives there, and what a node that takes it by bundle derives (item by item; equal ones are plain tests, differing ones are it.fails: links and block refs turned around in batch 4a, domain events in batch 4b) > *":
-    { ...TASK_COPY, why: `${TASK_COPY.why}; the describe builds one world in whichever of its tests runs first (a module-level memo, \`probe\`): that test has the ending` },
-  "stampedFieldCopyOfCreation.integration.test.ts > a paragraph row made with its task in one transaction: the writer keeps a copy of the creation stamp for `task`, the receiver does not > what differs today: A holds `*` and `task` under one (origin, number), B only `*`; the full resend stores nothing":
-    { ...TASK_COPY, why: `${TASK_COPY.why}; this test asserts that difference itself` },
 };
 
 // Tests meant to leave the nodes different (a bundle forged in a sender's name, a session's rows that stay on their node, a clock ahead, a node restored from a backup,

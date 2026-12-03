@@ -14,6 +14,9 @@ export function sha256Hex(input: string | Uint8Array): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
+/** Whether `v` is a digest sha256Hex could have made (64 lower-case hex digits): the form a received one is checked against. */
+export const isSha256Hex = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+
 /** The name-based (version 5) UUID of `name` in `namespace`: the same id on
  *  every device and the server for one name (day note ids, @onden/markdown
  *  DAY_NOTE_NAMESPACE; the app computes the same in lib/uuid.ts nameBasedUUID). */

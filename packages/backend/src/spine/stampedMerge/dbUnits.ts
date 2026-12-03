@@ -168,6 +168,9 @@ function checkParagraph(r: ReceivedRow): string | null {
 function checkAttribute(r: ReceivedRow): string | null {
   const source = r.values?.source;
   if (source !== undefined && !(STAMPED_ATTRIBUTE_SOURCES as readonly unknown[]).includes(source)) return "an attribute row's source is not one that travels";
+  // the importer's source names only the importer's keys (modules/importers/shared/identity.ts): a row of it under another key would be an identity no import wrote
+  const key = r.values?.key;
+  if (source === "import" && typeof key === "string" && !key.startsWith("_import_")) return "an import's value under a key the importer does not write";
   return null;
 }
 /** A table whose values the database's own type, NOT NULL and CHECK hold (checkReceived checks those for every table): no writer rule beyond them. */
@@ -273,7 +276,9 @@ export const UNIT_SOURCES: readonly RowSource[] = [
   { label: "content_nodes", table: "content_nodes", key: uuidKey(), workspace: ws(),
     // `space` is the space a person WROTE (migration 218); space_id, the space the note is in, is derived after the write-back (dbRows.ts deriveNoteSpaces) and is no unit
     // `slug` is the slug the write chose (migration 235); slug, the one the note has, is settled after the write-back (spine/noteSlugs.ts settleReceivedSlugs) and is no unit
-    fields: { title: "title", body: "markdown", parent: "parent_id", sort: "order_key", hidden: "hidden", space: "written_space_id", deleted: "deleted_at", slug: "written_slug" }, rows: true,
+    // `color`, `type` and `presentation` (migration 254): a write after the creation travels too. `source_type` is written only by the creation, which carries it.
+    fields: { title: "title", body: "markdown", parent: "parent_id", sort: "order_key", hidden: "hidden", space: "written_space_id", deleted: "deleted_at", slug: "written_slug",
+      color: "tag_color", type: "node_type", presentation: "presentation" }, rows: true,
     bearsOn: { on: "note_anchor_places" }, clearedOnDelete: { parent: ["parent_id"] }, check: { row: (r) => noteRules(r) ?? checkOrderKey(r) ?? checkSlug(r) },
     // the slug a node shows is settled after the write-back (above); order_stamp follows the `sort` unit (the clock of the write that set the order key), not the creation
     ownColumns: ["order_stamp", "slug"] },

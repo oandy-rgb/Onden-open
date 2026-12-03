@@ -185,8 +185,8 @@
   "order": [
    "t.id::text"
   ],
-  "where": "t.workspace_id = $1 AND t.source IN ('ui', 'explicit', 'dispatcher', 'markdown', 'frontmatter') AND {node:t.node_id}",
-  "note": "what a person, an automation or the dispatcher from a note's text wrote (migration 223); `derived` rows are worked out on each node",
+  "where": "t.workspace_id = $1 AND t.source IN ('ui', 'explicit', 'dispatcher', 'markdown', 'frontmatter', 'import') AND {node:t.node_id}",
+  "note": "what a person, an automation or the dispatcher from a note's text wrote (migration 223), and where an import found the note (migration 251); `derived` rows are worked out on each node",
   "stamps": [
    {
     "label": "node_attributes",

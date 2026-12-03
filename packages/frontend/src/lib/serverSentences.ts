@@ -383,6 +383,7 @@ const SERVER_SENTENCE_MESSAGES: Record<string, string> = {
   "what would be deleted changed since the confirmation; check again": "What would be deleted changed since you confirmed. Check it again.",
   "the space still has notes that are not deleted": "This space still has notes in it. Delete or move them first.",
   "tag identity cannot be changed through a node edit": "A tag's own settings can't be changed by editing it as a note.",
+  "a note's source is set when the note is made": "A note's source can only be chosen when the note is made.",
   "cannot move a node under its own descendant": "A note can't be moved under one of its own sub-notes.",
   "cannot point a node under itself": "A note can't be placed under itself.",
   "pointer already exists at this location": "That note is already placed there.",

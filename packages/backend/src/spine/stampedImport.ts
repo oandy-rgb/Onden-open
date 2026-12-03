@@ -33,7 +33,7 @@ import { discardUnfinishedJoins, ensureShellWorkspace, planThisTransactionForTab
 import { nativeBypassEnabled } from "../nativeBypass.js";
 import { cutToUnits, isUuid } from "@onden/markdown";
 import { CodedStatusError } from "../statusError.js";
-import { sha256Hex } from "../utils.js";
+import { isSha256Hex, sha256Hex } from "../utils.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
@@ -261,13 +261,15 @@ const isText = (v: unknown) => v === null || typeof v === "string";
 /** What a write knew beyond its `saw` (review of PR #1907, round 2, point 4): an object or nothing; the keys the merge reads have their form (`from`, the note a
  *  `parent` write moved it from, and `space`, the space a note that went for good was shown in (its tombstone, migration 218 section 8): an id as the database
  *  writes it, lower case, or null (the derivation casts it to uuid and matches it as text: round 3, point 4); `seen`, what a delete had seen: an object of
- *  whole numbers, as `saw`; `quiet`: true or false). Any other key is kept as it came. */
+ *  whole numbers, as `saw`; `quiet`: true or false; `base`, the text a body write was made from (migration 250), recorded as its event's base_hash: a SHA-256 in
+ *  lower-case hex, or null for none). Any other key is kept as it came. */
 const isNoteIdText = (v: unknown): boolean => v === null || (typeof v === "string" && isUuid(v) && v === v.toLowerCase());
 const isMeta = (m: unknown): boolean => m === undefined || m === null || (isObject(m)
   && (!Object.hasOwn(m, "from") || isNoteIdText(m.from)) && (!Object.hasOwn(m, "space") || isNoteIdText(m.space))
   && (!Object.hasOwn(m, "seen") || (m.seen !== undefined && isSaw(m.seen)))
   && (!Object.hasOwn(m, "quiet") || typeof m.quiet === "boolean")
-  && (!Object.hasOwn(m, "resent") || m.resent === true));
+  && (!Object.hasOwn(m, "resent") || m.resent === true)
+  && (!Object.hasOwn(m, "base") || m.base === null || isSha256Hex(m.base)));
 const isWireHead = (h: unknown): boolean => isObject(h) && (h.value === undefined || isText(h.value))
   && (h.valueless === undefined || h.valueless === false || (h.valueless === true && (h.value ?? null) === null)) && isSaw(h.saw) && isMeta(h.meta);
 const isKept = (k: unknown): boolean => k === undefined || k === null || (isObject(k) && Object.keys(k).length === 1 && ((Object.hasOwn(k, "text") && isText(k.text)) || k.none === true));

@@ -129,10 +129,10 @@ export type NodeAttribute = {
   is_inheritable: boolean;
   // Provenance / input rail (sync-protocol §2). Canonical values are
   // ui | markdown | frontmatter | dispatcher, plus 'derived' (a value Onden
-  // computes: field defaults, a collection row's status). 'explicit' is the
-  // legacy name of ui on old rows: read it as ui, never write it (backend
-  // spine/attributeSource.ts, D106).
-  source: "ui" | "markdown" | "frontmatter" | "dispatcher" | "explicit" | "derived";
+  // computes: field defaults, a collection row's status) and 'import' (where an
+  // import found the note: `_import_*`). 'explicit' is the legacy name of ui on
+  // old rows: read it as ui, never write it (backend spine/attributeSource.ts, D106).
+  source: "ui" | "markdown" | "frontmatter" | "dispatcher" | "explicit" | "derived" | "import";
 };
 
 export type NotePointer = {

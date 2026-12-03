@@ -41,6 +41,7 @@ import { SLUG_CLAIM_FIELDS } from "../spine/noteSlugs.js";
 import { INK_CHUNK_THRESHOLD, readChunkedValues } from "../services/inkChunks.js";
 import { appendReceivedEvents } from "../spine/receivedEvents.js";
 import { event } from "../db.js";
+import { sha256Hex } from "../utils.js";
 import { inboxQueue } from "../services/inboxQueue.js";
 import { listEvents } from "../services/eventQuery.js";
 import { Hono } from "hono";
@@ -850,18 +851,54 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     return { a, b, tag, writtenAt, versionsBefore };
   };
 
-  it("a received save is marked as received (the time it was written, its base not known), mints no version here, and undoing it alone is refused; the text stays", async () => {
-    const { b, tag, versionsBefore } = await receivedDescription(42);
+  /** The newest body event of `id` on `p`: its id, tx_meta, base_hash and actor type. */
+  const lastBodyEvent = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ id: string; meta: Record<string, unknown>; base: string | null; actor: string }>(
+    `SELECT id, tx_meta AS meta, base_hash AS base, actor_type AS actor FROM domain_events WHERE target_id = $1 AND payload ? 'body_hash' ORDER BY id DESC LIMIT 1`, [id])).rows[0]!);
+
+  it("a received save is marked as received (the time it was written, the writer's base), mints no version here, and undoing it alone is refused; the text stays", async () => {
+    const { a, b, tag, versionsBefore } = await receivedDescription(42);
     expect(await onNode(b.node, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM note_versions WHERE workspace_id = $1`, [b.ws])).rows[0]!.n), "nothing is minted").toBe(versionsBefore);
-    const received = await onNode(b.node, async () => (await q<{ id: string; meta: Record<string, unknown>; base: string | null; actor: string }>(
-      `SELECT id, tx_meta AS meta, base_hash AS base, actor_type AS actor FROM domain_events WHERE target_id = $1 AND payload ? 'body_hash' ORDER BY id DESC LIMIT 1`, [tag])).rows[0]!);
-    expect(received.meta).toMatchObject({ received: true, base_unknown: true });
+    const received = await lastBodyEvent(b, tag);
+    expect(received.meta).toMatchObject({ received: true });
+    expect(received.meta.base_unknown, "the body's stamp carried the writer's base (migration 250)").toBeUndefined();
     expect(typeof received.meta.written_at, "the time it was written").toBe("string");
     expect(received.actor, "the owner wrote it").toBe("user");
-    expect(received.base, "the writer's base is not known here: none, not this node's previous text").toBeNull();
+    expect(received.base, "the base the writer's own event records").toBe((await lastBodyEvent(a, tag)).base);
+    expect(received.base, "the tag's first description: no base, as the writer's own event says (a known none, not an unknown)").toBeNull();
     const undo = await onNode(b.node, () => restoreEvent(String(received.id), { actor: b.owner, workspaceId: b.ws }));
     expect((undo as { code?: string }).code, "a change made on another device is not undone alone").toBe("made_elsewhere");
     expect(await onNode(b.node, async () => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [tag])).rows[0]!.markdown)).toBe("what this tag is for");
+  }, 600_000);
+
+  it("a received save made from an editor's base records that base, not the text it replaced", async () => {
+    const { a, b } = await pair(61);
+    const id = await note(a, "based", "line one\n");
+    await exchange(a, b);
+    // a save from an editor that started on "line one" while the note already said "line one, line two": the event's base is the editor's
+    await write(a, "PATCH", `/api/nodes/${id}`, { markdown: "line one\nline two\n" });
+    await write(a, "PATCH", `/api/nodes/${id}`, { markdown: "line one\nline three\n", base_markdown: "line one\n" });
+    const writer = await lastBodyEvent(a, id);
+    expect(writer.base, "the writer's event: the editor's base").toBe(sha256Hex("line one\n"));
+    await exchange(a, b);
+    const merged = await onNode(a.node, async () => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown);
+    const received = await lastBodyEvent(b, id);
+    expect(received.base, "the receiver records the writer's base").toBe(writer.base);
+    expect(received.meta.base_unknown).toBeUndefined();
+    expect(await onNode(b.node, async () => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown)).toBe(merged);
+  }, 600_000);
+
+  it("a received save whose body stamp says no base (written before the base travelled) is recorded as base not known, never this node's previous text", async () => {
+    const { a, b } = await pair(62);
+    const id = await note(a, "older", "first\n");
+    await exchange(a, b);
+    await write(a, "PATCH", `/api/nodes/${id}`, { markdown: "second\n" });
+    // as a node of data shape 10 wrote it: the body's stamp without meta.base
+    await onNode(a.node, () => q(`UPDATE sync_stamps SET meta = meta - 'base' WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [a.ws, id]));
+    await onNode(a.node, () => q(`UPDATE sync_stamps SET meta = NULL WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body' AND meta = '{}'::jsonb`, [a.ws, id]));
+    await exchange(a, b);
+    const received = await lastBodyEvent(b, id);
+    expect(received.meta).toMatchObject({ received: true, base_unknown: true });
+    expect(received.base, "not this node's previous text").toBeNull();
   }, 600_000);
 
   // Since history batch 8 (migration 231) a tag's description has versions, and its list reads them; a bundle mints none (the versions are the writer's and

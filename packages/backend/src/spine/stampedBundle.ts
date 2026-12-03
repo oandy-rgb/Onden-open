@@ -40,6 +40,7 @@ const PAGE_BYTES = 4 * 1024 * 1024;
 const CHUNK_ROWS = 10_000;
 
 import { bundleRefused } from "./bundleRefusal.js";
+import { sealedSpacesOf } from "./spaceSealing.js";
 import { refreshSenderStatistics } from "./senderStatistics.js";
 import { assertInboxEmpty } from "./stampedInbox.js";
 
@@ -208,7 +209,7 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
     const pages: ChangeBundlePage[] = [];
     let items: BundleItem[] = [];
     let bytes = 0;
-    const header = { layer: "changes" as const, dataShape: SYNC_DATA_SHAPE_VERSION, workspaceId, scope: BUNDLE_SCOPE, sender: node, cut, base, upTo: holds, holds };
+    const header = { layer: "changes" as const, dataShape: SYNC_DATA_SHAPE_VERSION, workspaceId, scope: BUNDLE_SCOPE, sender: node, cut, base, upTo: holds, holds, sealing: await sealedSpacesOf(workspaceId) };
     const flush = () => { if (items.length) { pages.push({ ...header, pages: 0, page: pages.length + 1, items }); items = []; bytes = 0; } };
     /** per label and origin, the largest number among the stamps and heads the bundle sends: a node can hold writes of an origin past its `have` of it (a bundle it took stopped
      *  its `upTo` below a write it withheld, I5, and still carried the later ones), and it sends what it holds, so `holds` covers them (or the next node refuses its

@@ -427,6 +427,25 @@ describe.skipIf(!isTestDb)("a received value of any carried table is checked, ev
     expect(await held()).toEqual([{ source: "markdown" }]);
   }, 600_000);
 
+  it("an import's value (source `import`, migration 251) under a key the importer does not write: bundle_malformed, nothing written; under an `_import_` key it is taken", async () => {
+    const { a, b } = await updated();
+    await take(b, await bundleFor(a, b));
+    const host = await onNode(a.node, async () => (await a.call("POST", "/api/nodes", { title: "Imported", markdown: "", space_id: a.space })).id as string);
+    await onNode(a.node, () => withEventTransaction(a.ws, () => q(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1, $2, '_import_path', 'v/x.md', 'text', 'import')`, [a.ws, host])));
+    const bundle = await bundleFor(a, b);
+    const row = rowsOf(bundle, "node_attributes").find((r) => r.stamps.some((st) => st.rowKey === `${host}/_import_path`));
+    expect(row, "the bundle carries the import's value").toBeTruthy();
+    const honest = structuredClone(bundle);
+    row!.values.key = "mood";
+    const r = await refusalOf(b, bundle);
+    expect(r?.code).toBe("bundle_malformed");
+    expect(r?.message).toContain("a key the importer does not write");
+    const held = () => onNode(b.node, async () => (await q<{ key: string; source: string }>(`SELECT key, source FROM node_attributes WHERE node_id = $1 AND key IN ('_import_path', 'mood')`, [host])).rows);
+    expect(await held()).toEqual([]);
+    await take(b, honest);
+    expect(await held()).toEqual([{ key: "_import_path", source: "import" }]);
+  }, 600_000);
+
   it("an element of a set (the module switches) whose value is not the element it names, as a head: bundle_malformed", async () => {
     const { b, bundle } = await updated();
     const row = rowsOf(bundle, "workspaces")[0];
@@ -519,7 +538,9 @@ describe.skipIf(!isTestDb)("a value no column of its type can hold, for every un
           spoil(copy.items.find((i): i is Row => i.kind === "row" && i.table === src.table && rowKeyOf(i) === rowKeyOf(row))!);
           tried[place].push(`${src.label}.${field}`);
           const code = await take(place === "new row" ? c : b, copy).then(() => "taken", (e: { code?: string; message?: string }) => e.code ?? `no code: ${String(e.message).slice(0, 120)}`);
-          if (place === "new row" ? code !== "bundle_malformed" : code !== "taken" && !code.startsWith("bundle_")) raw.push(`${place} ${src.label}.${field}: ${code}`);
+          // a coded refusal of the bundle: a `bundle_` code, or a space's sealing that is not `none` (spine/spaceSealing.ts; the name the sealed-space proposal gave it)
+          const coded = code.startsWith("bundle_") || code === "space_sealed_unsupported";
+          if (place === "new row" ? code !== "bundle_malformed" : code !== "taken" && !coded) raw.push(`${place} ${src.label}.${field}: ${code}`);
         }
       }
     }

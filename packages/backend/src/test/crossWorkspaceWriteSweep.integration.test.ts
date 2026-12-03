@@ -177,9 +177,8 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
     process.env.ONDEN_SECRET_KEY = SWEEP_SECRET_KEY; // the AI key routes refuse without it
     aiService = await startFakeMessagesService(); // "test this key" and "set up an AI" ask the key's service for its models
     process.env.ONDEN_AI_BASE_URL_OVERRIDE = aiService.url;
-    // the own-node transport's routes answer (404 while it is off); A6 waived, as in every test that admits a device before the last tables are carried
-    // (services/peerAdmission.ts assertJoinable)
-    process.env.ONDEN_PEER_TRANSPORT = "1"; process.env.ONDEN_TEST_PEER_TABLES_WAIVED = "1";
+    // the own-node transport's routes answer (404 while it is off)
+    process.env.ONDEN_PEER_TRANSPORT = "1";
     [A, C, D] = [await sideOf("swA"), await sideOf("swC"), await sideOf("swD")];
     aObjects = await buildSweepObjects(A, "A");
     aNeedles = needlesOf(aObjects);
@@ -188,7 +187,7 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
 
   afterAll(async () => {
     workspaceSwitch.ws = ""; delete process.env.ONDEN_SECRET_KEY; delete process.env.ONDEN_AI_BASE_URL_OVERRIDE;
-    delete process.env.ONDEN_PEER_TRANSPORT; delete process.env.ONDEN_TEST_PEER_TABLES_WAIVED;
+    delete process.env.ONDEN_PEER_TRANSPORT;
     await aiService?.close();
   });
 

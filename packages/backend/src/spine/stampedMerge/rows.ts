@@ -14,7 +14,7 @@
 
 import { droppedBySeen } from "./store.js";
 import { placedSort } from "./rules/place.js";
-import { type Cell, type Json, type Rejection, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, describeUnitChange, isResent, mergeUnit, maximalHeads, stampKey, rejectReason } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type Rejection, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, describeUnitChange, isResent, mergeUnit, maximalHeads, settleHeads, stampKey, rejectReason } from "./unit.js";
 
 /** A cell that can only be a creation's value for a field: no `saw` and no `meta` (a real write over a row always says what it saw, migration 205), not genesis. Which
  *  creation it follows is its stamp; whether that creation is still a head of `*` is the caller's question. Never true of a key of a JSON column (its first write has an
@@ -93,7 +93,8 @@ type RowMerge =
 const creationKeyOf = (star: Unit | undefined) => new Set((star ?? []).map((h) => stampKey(h.stamp)));
 
 /** The fields of a row as the state shows them: the creation's value for a field that has none of its own, and the own units beside it. */
-function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueOf: (head: Cell, field: string) => string | null | undefined, names: Iterable<string>): Map<string, Unit> {
+function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueOf: (head: Cell, field: string) => string | null | undefined, names: Iterable<string>,
+  rule: ConflictRule): Map<string, Unit> {
   const out = new Map<string, Unit>();
   // (a re-send of `*` is no creation: nothing follows it, unit.ts isResent)
   const alive = (star ?? []).filter((h) => !h.deleted && !isResent(h));
@@ -108,7 +109,7 @@ function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueO
     const derived: Cell[] = [];
     for (const h of alive) { const v = valueOf(h, field); if (v !== undefined) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v }); }
     const cells = [...derived, ...droppedBySeen(star, (own.get(field) ?? []).filter((c) => !staleCreation(c, field)))];
-    if (cells.length) out.set(field, maximalHeads(cells));
+    if (cells.length) out.set(field, settleHeads(maximalHeads(cells), rule));
   }
   // a row's parent and order key are one place (rules/place.ts): the key shown is one the parent's write set or had seen
   if (out.has("parent") && out.has("sort")) out.set("sort", placedSort(out.get("parent"), out.get("sort")!));
@@ -137,7 +138,7 @@ function takeWrittenCopies(local: RowState | undefined, incoming: RowState, clea
  * winner has none shows nothing new (no event; dbRows.ts writes no column from it). Review of PR #1853, round 8: P1 a write says the same on every node that holds it,
  * P2 what a field shows is a function of its heads, P3 two nodes that exchanged to the end exchange nothing more and are never refused.
  */
-export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, cleared: Cleared = new Map()): RowMerge {
+export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, cleared: Cleared = new Map(), rule: ConflictRule = "keep"): RowMerge {
   for (const c of [...(rawIncoming.star ?? []), ...[...rawIncoming.own.values()].flat()]) { const r = rejectReason(c); if (r) return { rejected: r }; }
   // A unit a foreign key empties (`cleared`): the copy of one write that names the row is the write; both sides take it before anything is compared (review of
   // PR #1853, round 9, point 1: frozen at the moment the row went, one node held the id and another NULL under one stamp, refused for ever). What this node held
@@ -156,7 +157,8 @@ export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, 
     if (clash(local.star, incoming.star, true)) return { rejected: "same-stamp-different-content", unit: "*" };
     for (const [f, u] of incoming.own) if (clash(local.own.get(f), u, false)) return { rejected: "same-stamp-different-content", unit: f };
   }
-  const star = local?.star && incoming.star ? maximalHeads([...local.star, ...incoming.star]) : (local?.star ?? incoming.star)!;
+  // what the table keeps of writes that had not seen each other (dbUnits.ts RowSource `conflicts`): the row's `*`, its own units and what its fields show alike
+  const star = settleHeads(local?.star && incoming.star ? maximalHeads([...local.star, ...incoming.star]) : (local?.star ?? incoming.star)!, rule);
   const incomingStar = creationKeyOf(incoming.star);
   const valueOf = (head: Cell, field: string): string | null | undefined => {
     const key = stampKey(head.stamp);
@@ -175,12 +177,12 @@ export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, 
   for (const f of names) {
     // the same write twice: this node's copy of it is kept (put last), unless it has no value and the other has (maximalHeads)
     const cells = [...(incoming.own.get(f) ?? []), ...(local?.own.get(f) ?? [])];
-    if (cells.length) mergedOwn.set(f, maximalHeads(cells));
+    if (cells.length) mergedOwn.set(f, settleHeads(maximalHeads(cells), rule));
   }
   const exists = !star[0]!.deleted;
   const localValueOf = (head: Cell, field: string): string | null | undefined => (creationKeyOf(rawLocal?.star).has(stampKey(head.stamp)) ? rawLocal?.creation.get(field) : undefined);
-  const before = rawLocal ? fieldsOf(rawLocal.star, rawLocal.own, localValueOf, names) : new Map<string, Unit>();
-  const fields = fieldsOf(star, mergedOwn, valueOf, [...names].sort(SORT));
+  const before = rawLocal ? fieldsOf(rawLocal.star, rawLocal.own, localValueOf, names, rule) : new Map<string, Unit>();
+  const fields = fieldsOf(star, mergedOwn, valueOf, [...names].sort(SORT), rule);
   const events: { field: string; result: Omit<MergeResult, "deferred"> }[] = [];
   const starResult = describeUnitChange(local?.star, star, incoming.star ?? []);
   const starChanged = !local?.star || JSON.stringify(local.star.map((c) => [c.stamp, c.deleted])) !== JSON.stringify(star.map((c) => [c.stamp, c.deleted]));

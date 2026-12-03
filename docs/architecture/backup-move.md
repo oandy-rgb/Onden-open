@@ -66,6 +66,7 @@
 | 下載 | `GET /api/backup/full.zip?history=1`；設定裡一個開關，旁邊先顯示「N 個版本、約 X MB」（`GET /api/backup/history-size`，文字大小、未壓縮）。內文總量不超過 200 MB 預設開，超過預設關。 |
 | 檔案 | `.onden/history/<筆記 id>.jsonl`，一行一個版本、最舊在前；manifest `version` = 3，另有 `history: { notes, versions, bytes }`。**沒有版本歷史的備份仍是格式 2，位元組與以前相同**（README 也不變）。 |
 | 舊伺服器收到格式 3 | 整份拒絕，絕不半套還原。拒絕碼是 **`unexpected_entry`**（不是 `newer_version`）：舊的 `backupFile.ts` 先逐一檢查檔名，`.onden/history/…` 不在它認得的名單，在讀 manifest 之前就擋下；畫面上是「備份裡有 Onden 備份沒有的檔案，沒有使用」。（`newer_version` 只在格式號大於 3 時由新伺服器回。）新伺服器收到格式 2 照舊還原。格式 2 的 manifest 卻帶歷史檔 → 拒絕（`unexpected_entry`）。 |
+| manifest 的 `sealing` | 備份裡有哪些加密空間（加密個人空間預留提案批 A）。伺服器做的備份一律寫 `{}`；讀的時候有這個鍵卻不是物件 → `bad_manifest`，不是 `{}` → **`sealed_space_unsupported`**（整份拒絕，「這份備份裡有加密的空間，這台伺服器還不能還原」）；沒有這個鍵（批 A 之前的備份）照舊讀。 |
 | manifest 的 `history` | 只是說明，不被相信：預覽、「沒搬的」清單、設定頁的提示一律看實際讀到的歷史檔（有幾篇、幾個版本，由 `reader.countHistory()` 逐行數；有沒有歷史檔由檔名判斷）。格式 3 的 manifest 缺 `history` 或數字不符，不影響結果。 |
 | 誰、進哪 | 只有「搬整個工作區」（`mode=workspace`）會讀它：擁有者、目標是新的工作區、筆記是這次還原剛建的（`spine/importedHistory.ts` 驗擁有者）。一般還原（合併／空空間）與別人的工作區**不會**讀，也不會把歷史併進既有歷史。 |
 | id | 筆記 id 沿用搬家已有的對應（`createdIds`）。事件是新的（新 id），來源版本的名字（行的 `id`：來源的 `version_key`；2026-11-22 之前寫出的檔是來源事件的編號，兩種都收，都當成不透明的名字）記在 `tx_meta.history_import.event`，用來去重（同一個來源版本不寫第二次）與重新指向「還原自」。舊伺服器讀到 key 當 id 的行：那一篇的歷史不帶（行檢查不收），筆記照常還原。 |

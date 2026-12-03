@@ -14,7 +14,7 @@ import { notifyChanged, notifyMembershipChanged } from "./services/realtime.js";
 import { nativeBypassEnabled } from "./nativeBypass.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./spine/systemActor.js";
 import { config } from "./config.js";
-import { DERIVED_ID_NAMESPACE, derivedIdName } from "@onden/markdown";
+import { DERIVED_ID_NAMESPACE, derivedIdName, isUuid } from "@onden/markdown";
 import { atDoubling, uuidV5 } from "./utils.js";
 import { coreTableWritten, refusedOutsideTransaction, stampedTableWritten } from "./coreWriteSql.js";
 
@@ -823,8 +823,12 @@ async function insertEvent(
   // node (events before 162 only carry the hash in their payload).
   const bodyHash = typeof payload.body_hash === "string" ? payload.body_hash : null;
   const replayedOp = replayedOpId();
+  // The base is also handed to the note's `body` stamp (migration 250 sync_body_base_meta reads `onden.body_base_<note>`, 'none' for a first version), so a node
+  // that takes the write records the base this event records. Only a write made after its event takes it (mutate's default order); one made before falls back to
+  // the text it replaced, which is this base whenever the previous body event left that text.
   const result = await q<{ id: string }>(
-    `INSERT INTO domain_events
+    `WITH ins AS (
+     INSERT INTO domain_events
       (workspace_id, actor_type, actor_id, event_type, target_type, target_id,
        payload, tx_meta, external, triggered_by_event_id, body_hash, base_hash, device_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
@@ -833,7 +837,10 @@ async function insertEvent(
            WHERE p.target_type = $5 AND p.target_id = $6 AND p.payload ? 'body_hash'
            ORDER BY p.created_at DESC, p.id DESC LIMIT 1)) END,
        $13::uuid)
-     RETURNING id`,
+     RETURNING id, body_hash, base_hash)
+     SELECT id, CASE WHEN body_hash IS NOT NULL AND NOT $14::boolean AND $15::boolean
+                     THEN set_config('onden.body_base_' || replace($6::text, '-', '_'), COALESCE(base_hash, 'none'), true) END AS carried
+       FROM ins`,
     [
       workspaceId, actorType, actorId, eventType, targetType, targetId,
       payload,
@@ -846,6 +853,8 @@ async function insertEvent(
       // A system event (background work) has no device even when a request started the job.
       options.deviceId !== undefined ? options.deviceId : actorType === "system" ? null : currentDeviceId() ?? null,
       options.baseHash === null,
+      // only a note's id names a setting (the name is built from it)
+      isUuid(targetId),
     ],
   );
   const id = result.rows[0]?.id ?? "";

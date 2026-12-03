@@ -33,6 +33,7 @@ import { CodedStatusError } from "../statusError.js";
 import { requirePerson } from "../spine/authority.js";
 import { stampUnstampedRowsAsGenesis } from "../spine/stamps.js";
 import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
+import { sealedSpacesOf } from "../spine/spaceSealing.js";
 import { MAX_BROUGHT_ORIGINS, broughtBound, formerIdsOf, heldOfFormer, originsOf, type Have } from "../spine/stampedBundle.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 import { assertInboxEmpty } from "../spine/stampedInbox.js";
@@ -144,6 +145,7 @@ export async function readStampedPages(
     await options.before?.(actor);
     const former = await formerIdsOf(workspaceId);
     const brought = broughtOf(await originRows(workspaceId));
+    const sealing = await sealedSpacesOf(workspaceId);
     const cut = Number((await snapshotRows<{ next_seq: string }>(`SELECT next_seq FROM sync_clock WHERE workspace_id = $1`, [workspaceId])).rows[0]?.next_seq ?? 1) - 1;
     const scopeOf = await snapshotScopeFor(actor);
 
@@ -153,7 +155,7 @@ export async function readStampedPages(
     const flush = async () => {
       if (items.length === 0) return;
       pages += 1;
-      const page: StampedPage = { layer: "rows", dataShape: SYNC_DATA_SHAPE_VERSION, page: pages, cut, source: node, former, brought, workspaceId, items };
+      const page: StampedPage = { layer: "rows", dataShape: SYNC_DATA_SHAPE_VERSION, page: pages, cut, source: node, former, brought, sealing, workspaceId, items };
       items = []; bytes = 0;
       await emit(page);
     };

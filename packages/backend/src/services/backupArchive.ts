@@ -56,6 +56,7 @@ import { collectExtras } from "./backupExtras.js";
 import { BACKUP_VERSION_WITH_HISTORY, historyEntryPath, measureHistory, writeHistoryFile } from "./backupHistory.js";
 import type { BackupHistoryInfo, BackupManifest } from "@onden/contract";
 import { tagNodeSql } from "../spine/nodeSql.js";
+import { sealedSpacesOf } from "../spine/spaceSealing.js";
 import { isCanvas, isTag } from "@onden/markdown/contract";
 
 /** The archive layout version a restore checks. Bump on an incompatible
@@ -470,6 +471,8 @@ async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: st
     format: BACKUP_FORMAT, version: history.versions > 0 ? BACKUP_VERSION_WITH_HISTORY : BACKUP_VERSION, created_at: new Date().toISOString(),
     workspace_id: workspaceId, created_by: { id: actor.id, name: actor.name }, counts,
     ...(history.versions > 0 ? { history } : {}),
+    // the sealed spaces of the workspace (always none today): a server's backup reads the domain tables, which a sealed space's values never enter
+    sealing: await sealedSpacesOf(workspaceId),
   };
   await out.addText(MANIFEST_PATH, JSON.stringify(manifest, null, 2));
   return files;

@@ -15,9 +15,12 @@
 //
 // Two more values are stored:
 //   derived     — a value Onden computes itself, not typed by a person: a
-//                 field's declared default, a collection row's status, an
-//                 import's `_import_*` stamps. Still written (it ranks as
-//                 markdown, below a person's value).
+//                 field's declared default, a collection row's status. Still
+//                 written (it ranks as markdown, below a person's value).
+//   import      — where an import found a note (`_import_*`: its path, its
+//                 source, the state it imported): written only by the importer
+//                 (modules/importers/shared/identity.ts), stamped and carried
+//                 to every node so a re-import there finds the note (migration 251).
 //   explicit    — LEGACY alias of ui: what person-set values were written as
 //                 before this taxonomy (and until D106 by Collections, the
 //                 bookmark route, RSS, papers, boards, site settings and the
@@ -27,8 +30,8 @@
 export type AttributeSource = "ui" | "markdown" | "frontmatter" | "dispatcher";
 
 /** Every source a writer may store for a new value (D106): the canonical four
- *  plus `derived`. `explicit` is read-only legacy. */
-export type AttributeWriteSource = AttributeSource | "derived";
+ *  plus `derived` and the importer's `import`. `explicit` is read-only legacy. */
+export type AttributeWriteSource = AttributeSource | "derived" | "import";
 
 /** What a value a person typed or chose (an attributes panel, a table cell,
  *  Website › Collections, a bookmark, a feed's settings, a paper they
@@ -47,9 +50,10 @@ export const PERSON_AUTHORED_SOURCES: readonly string[] = ["ui", "explicit", "fr
  *  `sync_attribute_source_stamped` is the SQL side; test/stampedAttributeSources.integration.test.ts holds the two, and the snapshot's
  *  `where` of node_attributes in spine/snapshotTables.json, to the same list). The values a note's text gives it (`markdown`, `frontmatter`)
  *  are among them since batch 4a (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.12.1, option (b)): the dispatcher's write on
- *  the node where the text was saved travels, and a node that takes the body never derives them again. `derived` is not: it is worked out
- *  on every node (services/receivedDerivation.ts) or is the importer's (batch 4b). */
-export const STAMPED_ATTRIBUTE_SOURCES: readonly string[] = ["ui", "explicit", "dispatcher", "markdown", "frontmatter"];
+ *  the node where the text was saved travels, and a node that takes the body never derives them again. The importer's `import` is among them
+ *  since batch 4b (migration 251): a re-import on another node finds the notes by them. `derived` is not: it is worked out on every node
+ *  (services/receivedDerivation.ts). */
+export const STAMPED_ATTRIBUTE_SOURCES: readonly string[] = ["ui", "explicit", "dispatcher", "markdown", "frontmatter", "import"];
 /** SQL over the row alias `t`: the row's source is one of STAMPED_ATTRIBUTE_SOURCES. */
 export const stampedAttributeSourceSql = (t: string): string => `${t}.source IN (${STAMPED_ATTRIBUTE_SOURCES.map((x) => `'${x}'`).join(", ")})`;
 
@@ -81,6 +85,7 @@ export const SOURCE_PRIORITY: Record<string, number> = {
   frontmatter: 3,
   markdown: 2,
   derived: 2, // Onden-computed: ranks as markdown
+  import: 2, // the importer's own `_import_*` keys, which no other rail writes: ranks as derived
   dispatcher: 1,
 };
 

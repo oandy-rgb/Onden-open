@@ -33,6 +33,7 @@ export const ATTRIBUTE_SOURCES: Record<string, Coverage> = {
   markdown: notInBackup("written by the body (`key:: value`): it comes back with the body"),
   frontmatter: notInBackup("written by the body's front matter: it comes back with the body"),
   derived: notInBackup("computed from other data: written again by whatever derives it"),
+  import: notInBackup("where an import found the note (`_import_*`): the keys come back as the note's own system values (backupSystemAttrs.ts), written as a change of a value, never as source `import`, so a restored copy is no import's identity"),
 };
 
 export const VALUE_TYPES: Record<string, Coverage> = {

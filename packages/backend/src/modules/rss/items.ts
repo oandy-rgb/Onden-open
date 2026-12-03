@@ -27,11 +27,13 @@ export type StagingRow = {
 };
 
 // "Seen" is per person (rss_seen, migration 092): one person skimming past an
-// item does not hide it from the rest of the lab. rss_staging.seen_at stays the
+// item does not hide it from the rest of the lab. A mark names its article by
+// (feed, guid), not by the article row's id (migration 253): marks travel to
+// the person's other nodes, which fetch their own article rows. rss_staging.seen_at stays the
 // stream's own lifecycle (pre-seen backfill, auto-aging) and is the default
 // when the person has not marked the item either way.
 export function seenSql(actorParam: string): string {
-  return `COALESCE((SELECT rs.seen FROM rss_seen rs WHERE rs.staging_id = rss_staging.id AND rs.actor_id = ${actorParam}),
+  return `COALESCE((SELECT rs.seen FROM rss_seen rs WHERE rs.subscription_id = rss_staging.subscription_id AND rs.guid = rss_staging.guid AND rs.actor_id = ${actorParam}),
                    rss_staging.seen_at IS NOT NULL)`;
 }
 

@@ -13,7 +13,7 @@ import type { BundleItem } from "../spine/snapshotSql.js";
 import type { ReceivedBundle } from "../spine/receivedDerivation.js";
 import type { ReceivedEvent } from "../spine/receivedEvents.js";
 import type { Stamp } from "../spine/stampedMerge/index.js";
-import { sha256Hex } from "../utils.js";
+import { isSha256Hex, sha256Hex } from "../utils.js";
 import type { AttributeSnapshot } from "./eventLog/index.js";
 import { paragraphRowsOf, type ParagraphRowState } from "./blockNodes.js";
 import { ANCHOR_ROWS_LABEL, anchorsByIds } from "./blockAnchors/index.js";
@@ -55,6 +55,7 @@ const RECEIVED_EVENTS: Readonly<Record<string, Reach>> = {
   "function_refs.config": { events: ["FUNCTION_REF_CONFIG_CHANGED"] },
   rss_subscriptions: { notThroughSync: "feeds are read by their own routes, never by /api/sync (a local change records no event either)" },
   rss_mutes: { notThroughSync: "a feed's muted words are read by the feed routes, never by /api/sync (a local change records no event either)" },
+  rss_seen: { notThroughSync: "a person's seen marks are read by the feed routes with the articles (modules/rss/items.ts seenSql), never by /api/sync (a local mark records no event either: modules/rss/staging.ts)" },
   external_calendars: { notThroughSync: "calendars are read by their own routes, never by /api/sync (a local change records no event either)" },
   actor_module_settings: { notThroughSync: "a person's settings of a module, read by the module's own routes (a local change records no event either)" },
   // batch 5 (migration 236, 237): what each of the tables that travel since then records
@@ -128,7 +129,16 @@ export async function readBefore(workspaceId: string, items: readonly BundleItem
 const later = (a: Stamp | undefined, b: Stamp): Stamp => (!a || b.wall > a.wall || (b.wall === a.wall && b.counter > a.counter) ? b : a);
 
 /** The winning writes the merge stored, by label and row: their fields and the latest stamp. A write that lost, and a copy without its value, are not here. */
-type Written = { fields: Set<string>; stamp: Stamp; removed: boolean };
+type Written = { fields: Set<string>; stamp: Stamp; removed: boolean;
+  /** A note's `body` write: the text it wrote and the base it says it was made from (its stamp's `meta.base`, migration 250), when it says one. */
+  body?: { text: string; base: string | null } };
+/** The base a `body` write says it was made from (migration 250 sync_body_base_meta): a SHA-256 hex; null, none (the note's first version); undefined, it does not
+ *  say (a write made before the base travelled). */
+const bodyBaseOf = (meta: unknown): string | null | undefined => {
+  const m = meta as { base?: unknown } | null | undefined;
+  if (!m || !Object.hasOwn(m, "base")) return undefined;
+  return m.base === null ? null : isSha256Hex(m.base) ? m.base : undefined;
+};
 function written(units: Units): Map<string, Map<string, Written>> {
   const out = new Map<string, Map<string, Written>>();
   for (const { address, result } of units) {
@@ -140,6 +150,8 @@ function written(units: Units): Map<string, Map<string, Written>> {
     at.fields.add(address.field);
     // the row's own unit: the row is gone after this write (a removed tag, value, arrow)
     if (address.field === "*") at.removed = win.deleted;
+    const base = address.table === "content_nodes" && address.field === "body" && typeof win.value === "string" ? bodyBaseOf(win.meta) : undefined;
+    if (base !== undefined) at.body = { text: win.value as string, base };
     at.stamp = later(at.stamp, win.stamp);
     rows.set(address.row, at);
   }
@@ -175,9 +187,9 @@ export async function receivedEventsOf(workspaceId: string, units: Units, notes:
   for (const r of w.values()) for (const x of r.values()) latest = later(latest, x.stamp);
   if (!latest) return [];
   const out: ReceivedEvent[] = [];
-  const add = (type: string, targetType: string, targetId: string, payload: Record<string, unknown>, stamp: Stamp | undefined) => {
+  const add = (type: string, targetType: string, targetId: string, payload: Record<string, unknown>, stamp: Stamp | undefined, writerBase?: { base: string | null }) => {
     if (!DECLARED_KINDS.has(type)) throw new Error(`a received change records ${type}, which RECEIVED_EVENTS does not name`);
-    out.push({ type, targetType, targetId, payload, stamp: stamp ?? latest! });
+    out.push({ type, targetType, targetId, payload, stamp: stamp ?? latest!, ...(writerBase ? { writerBase } : {}) });
   };
   // A note put in the trash is written LAST, after every other event of the bundle: the delta re-ships a note for a later node event (an update, an
   // anchor's), and a trashed note re-shipped is no row and no delete, so the tab would keep it (review of PR #1997, round 1, point 4). A local write
@@ -247,7 +259,10 @@ export async function receivedEventsOf(workspaceId: string, units: Units, notes:
     if (moved.has(id)) add(x?.fields.has("space") ? "NODE_MOVED_SPACE" : "NODE_SPACE_CHANGED", "node", id, { from: notes.was.get(id)?.space ?? null, to: now.space }, x?.stamp);
     if (hiddenChanged.has(id)) add("NODE_HIDDEN_CHANGED", "node", id, { hidden: now.hidden }, x?.stamp);
     const fields = [...(x?.fields ?? [])].filter((f) => !toldByKind[f]).sort();
-    if (fields.length) add("NODE_UPDATED", "node", id, { fields, ...(bodyHash ? { body_hash: bodyHash } : {}) }, x?.stamp);
+    // The writer's base, only when the text stored here IS the text that write wrote: a text the merge composed of two writes (or one a later write of the bundle
+    // replaced) was made from no single base this node knows, so its base stays "not known" (spine/receivedEvents.ts).
+    const baseHash = bodyHash && x?.body && sha256Hex(x.body.text) === bodyHash ? { base: x.body.base } : undefined;
+    if (fields.length) add("NODE_UPDATED", "node", id, { fields, ...(bodyHash ? { body_hash: bodyHash } : {}) }, x?.stamp, baseHash);
   }
   for (const [space, gone] of [...purged].sort(([a], [b]) => (a < b ? -1 : 1))) {
     add("NODES_PURGED", "space", space, { count: gone.length, node_ids: gone.filter((id) => !before.tasks.has(id)), task_ids: gone.filter((id) => before.tasks.has(id)) }, undefined);

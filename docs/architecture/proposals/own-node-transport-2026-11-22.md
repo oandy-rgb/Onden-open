@@ -235,7 +235,7 @@
 | `review_states` | `stamped`，「per (card, person)」，`genesis`（`:79-82`） | 在手機複習，桌面版的進度永遠停在加入那一刻 | **整列一個單位**：一次複習是一次寫入；逐欄合併會把同一張卡的兩次複習混成沒有人做過的狀態【推論】；兩台各複習一次＝兩個頭、人看得到；鍵＝(卡, 人)；檢查：數值範圍 |
 | `actor_prefs` | `stamped`，「per key」（`:84-87`） | 在一台改的設定另一台看不到 | 每個鍵一個單位；鍵＝(人, 鍵)；檢查：值的大小上限 |
 | `focus_sessions` | `stamped`，「whole row」（`:74-77`） | 兩台的專注紀錄不同 | 整列一個單位；鍵＝id；兩個進行中的專注由既有的 `rules/focus.ts`（4.4）處理 |
-| `rss_seen` | `stamped`（`:88` 起） | 一台讀過、另一台還是未讀 | 集合（在／不在）一個元素一個單位，和 `modules_off` 同一個機制；鍵＝(訂閱, 文章) |
+| `rss_seen` | `stamped`（`:88` 起） | 一台讀過、另一台還是未讀 | 集合（在／不在）一個元素一個單位，和 `modules_off` 同一個機制；鍵＝(訂閱, 文章)。**存法的比較與推薦（改成鍵＝(訂閱, guid)）見 [rss-seen-sync-2026-12-03.md](rss-seen-sync-2026-12-03.md)** |
 | `rss_staging` | `derived`，「articles can be fetched again」（`:164-167`） | — | **不帶**：它是衍生的，每台自己抓（只讀的 GET）；讀過的記號靠 `rss_seen` 共用。把文章收成筆記的那一步是會被複製的寫入，只在值班節點做（第 2.13 節）【沒驗證：訂閱模組還有哪些步驟寫會被複製的列】 |
 | `block_link_bindings` | `stamped`，「per (note, link text)」，`genesis`（`:69-72`） | 一台改了對應，另一台的連結還指著舊的 | 要先回答錨點提案 5.3 第 4 題（README 第 289 行）；回答之前**不打開**交換（第 8 節第 10 題） |
 | `ai_edit_suggestions` | `stamped`，「each decision」（`:130-133`） | 在一台的建議另一台看不到，也不能在那裡接受 | 每個決定一個單位（狀態、誰決定）；鍵＝id |

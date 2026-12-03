@@ -567,7 +567,7 @@ ROLLBACK;
 | 7 | 收尾 | `stampedBundle.integration.test.ts:603` 改成兩個一般測試（4.2）；「這台有別處沒有的舊版本」提醒；`syncClasses.json` 把 `blobs`、`ink_chunks`、`ink_manifests` 的「上線後再決定」改成已決定 | 無 | 不升 | 移除裝置前的提醒有測試 | 等第 4 批 |
 | 8 | 標籤說明的版本（第 10 節的另外決定） | `recordVersion` 與提交時的檢查加上標籤這一種節點；標籤說明的歷史清單改讀新表；遷移補上標籤說明的舊版本與基準 | 一個（只補資料與檢查的範圍） | 不升（第 3、4 批已經會帶任何 `note_versions` 列） | 改標籤說明剛好一個版本；遷移後標籤說明的清單與改之前逐列相同；兩台之間照第 4 批的規則一樣收斂 | **已做（歷史第 8 批，migration 231）** |
 
-| 1b | 復原一個手寫事件也鑄版本（還欠的一小批，審查者另派） | 手寫事件的復原路徑（`services/eventRestore/attributes.ts`）與它在 `attributeRestore.test.ts` 的模擬資料庫 | 無 | 不升 | 復原手寫事件後剛好一個版本、`version_misses` 不增加 | 現在 |
+| 1b | 復原一個手寫事件也鑄版本（還欠的一小批，審查者另派） | 手寫事件的復原路徑（`services/eventRestore/attributes.ts`）與它在 `attributeRestore.test.ts` 的模擬資料庫 | 無 | 不升 | 復原手寫事件後剛好一個版本、`version_misses` 不增加 | **已做（#1942；和本文不同的地方在表下）** |
 
 **第 8 批（migration 231）和本文不同的地方**（以程式為準）：
 - 範圍只改一處：`note_version_in_scope` 多收 `class_tag`（筆記、白板、標籤說明；系統筆記仍不在內）。`hasVersionList`、`recordVersion`、歷史清單、還原、備份、近期變動、日視角都問這一條，所以**沒有任何讀者或寫入入口為標籤另寫判斷**；標籤說明的歷史清單因此自動改讀新表，「事件讀取」那一段只剩系統筆記。
@@ -581,7 +581,9 @@ ROLLBACK;
 - 漏鑄版本是**數出來的，不是失敗**：提交時的檢查把「改了筆記或畫卻沒鑄版本」的寫入計進 `sync_clock.version_misses`（並記一個 WARNING），開機時記一行。理由：既有測試在根寫入裡用 SQL 直接寫筆記。內容不在的版本仍然讓交易失敗。
 - `trash_groups` 移到第 5 批，也就是讀它的那一批。
 - 範圍＝筆記與白板：`note_version_in_scope` 是節點種類 `content`、`canvas`，而且不是系統筆記（migration 220）。標籤不在內。
-- 復原手寫事件還沒鑄版本（計數），由第 1b 批補。
+- 復原手寫事件的版本由第 1b 批補上（已做，見下）。
+
+**第 1b 批（#1942）和本文不同的地方**：這批在第 1 批之後已合併進 main，不必再改程式。`restoreAttribute` 復原手寫事件時呼叫 `recordVersion`（`restored`；手寫被移除時 `removed`），`restored_from` 是被復原事件取代的那個版本；`noteVersions.integration.test.ts` 證明剛好多一個版本、`version_misses` 為 0，`attributeRestore.test.ts` 的模擬資料庫已認得這些查詢。
 - **成本修正已做（issue #2001）**：一筆交易建很多則筆記時，COMMIT 的延後檢查每一則都整表讀（第 4.4 節第 1 點「成本有上界」沒守住：2,000 → 5,000 則讀 4,042,000 → 25,105,000 列）。原因是連線上存起來的計畫（表還空的時候做的），不是缺索引；所以照任務文字預備的 migration 238 沒有做：沒有函式、觸發器或索引要改。大量寫入（匯入、還原、一筆交易鑄到第 100 個版本之後、合併、migration；`db.ts`）照表的現況規劃、並在倍數點分析寫過的表，一般存檔不變；從 COMMIT 起讀的列變成線性，手寫、儲存點、原始 SQL、匯入與還原的版本表、快照加入同樣是線性，由 `versionCommitCost.integration.test.ts` 斷言；同一次量到、不屬於版本機制的成長釘成 `it.fails`，清單在 `docs/agents/mistakes.md` 2026-11-23 那一筆。
 
 **第 5 批和本文不同的地方**（以程式為準：`services/nodeTrash.ts` 的 `deletedTogether`，migration 230）：

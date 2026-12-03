@@ -24,6 +24,7 @@
   {"code": "rows_of_board_copy_folds", "sql": "SELECT 1 FROM board_copy_folds"},
   {"code": "rows_of_board_copy_unparents", "sql": "SELECT 1 FROM board_copy_unparents"},
   {"code": "rows_of_board_ink_moves", "sql": "SELECT 1 FROM board_ink_moves"},
+  {"code": "rows_of_pdf_page_conversions", "sql": "SELECT 1 FROM pdf_page_conversions"},
   {"code": "rows_of_canvas_note_conversions", "sql": "SELECT 1 FROM canvas_note_conversions"},
   {"code": "rows_of_ds_peers", "sql": "SELECT 1 FROM ds_peers"},
   {"code": "rows_of_ds_ops", "sql": "SELECT 1 FROM ds_ops"},

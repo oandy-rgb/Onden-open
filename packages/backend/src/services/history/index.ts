@@ -9,7 +9,7 @@
 //   pointInTime    the notes as they were at an instant (GET /api/history/at)
 //   rewind         put them back to that instant, and undo that (POST /api/history/rewind)
 
-export { STATE_VERSION_SQL, EDIT_VERSION_SQL, bodyEventSql, editEventSql, inkEventSql, lastBodyHashBeforeSql, lastContentEdits, saveOnDaySql, versionActorTypeSql } from "./bodyEvents.js";
+export { STATE_VERSION_SQL, EDIT_VERSION_SQL, bodyEventSql, bodySavedAfterCreation, editEventSql, inkEventSql, lastBodyHashBeforeSql, lastContentEdits, saveOnDaySql, versionActorTypeSql } from "./bodyEvents.js";
 export { actorKindOf, listNoteVersions } from "./noteVersions.js";
 export { recentVersions } from "./recentVersions.js";
 export { AUTHOR_REF, VERSION_ORDER_ASC_SQL, VERSION_ORDER_DESC, VERSION_SORT_PARTS_SQL, authorColumns, keepVersionStatisticsCurrent, listBodyVersionHeads } from "./storedVersions.js";

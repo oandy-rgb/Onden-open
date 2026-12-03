@@ -797,6 +797,18 @@ export interface ParticipantSessions {
   workspace_id: string;
 }
 
+export interface PdfPageConversions {
+  after_hashes: Json;
+  before_attributes: Json;
+  body_before: string | null;
+  converted_at: Generated<Timestamp>;
+  id: Generated<Int8>;
+  node_id: string;
+  restored_at: Timestamp | null;
+  view_ids: Generated<string[]>;
+  workspace_id: string;
+}
+
 export interface PublishSnapshots {
   artifact_ref: string | null;
   created_at: Generated<Timestamp>;
@@ -1127,6 +1139,7 @@ export interface DB {
   outbox: Outbox;
   owner_member_migration_log: OwnerMemberMigrationLog;
   participant_sessions: ParticipantSessions;
+  pdf_page_conversions: PdfPageConversions;
   publish_snapshots: PublishSnapshots;
   push_reminder_sent: PushReminderSent;
   push_subscriptions: PushSubscriptions;

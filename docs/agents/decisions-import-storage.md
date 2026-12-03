@@ -96,7 +96,7 @@
 ## 獨立任務的匯出與匯入（T7，2026-10-24）
 
 - **範圍。** 獨立任務＝沒有 `parent_id` 的 hidden 且掛 `#task` 的節點（`standaloneTasks.ts`）。
-  筆記裡的 `- [ ]` 行本來就在 Markdown 裡，不動；本批只處理沒有宿主筆記的任務，
+  筆記裡的 `- [ ]` 行本來就在 Markdown 裡，不動（匯出時框照連著的任務的狀態，見[段落節點 B4](../architecture/block-nodes.md)「任務為準」）；本批只處理沒有宿主筆記的任務，
   因為它們的欄位（`_task_*`）不在任何筆記文字中，匯出會漏。
 - **一個檔案、一份文法。** Markdown 匯出把它們寫成 `任務/任務.md`（`?lang=en` 為 `Tasks/Tasks.md`），
   文法只在 `taskListFile.ts`：`renderTaskList` 寫、`parseTaskList` 讀。符號對應 Obsidian Tasks：

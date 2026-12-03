@@ -69,6 +69,16 @@ export const SYSTEM_JOBS = {
     targets: [],
     module: null,
   },
+  // Converts the PDF notes made before `note_pages` to a PDF note's shape, run by hand once (services/pdfPageConversion.ts,
+  // scripts/convertPdfNotes.ts; proposal pdf-pages-in-note-2026-11-16.md §4.3): sets and removes the note's page attributes, adds its
+  // 「PDF」 and 「內容」 tab records, and moves the text the upload read out of the body. `--restore` undoes it with the same writes.
+  "pdf-page-conversion": {
+    actorId: "system-pdf-page-conversion",
+    name: "PDF 頁面轉換",
+    events: ["ATTRIBUTE_SET", "ATTRIBUTE_DELETED", "NODE_UPDATED", "COLLECTION_VIEW_CREATED", "COLLECTION_VIEW_DELETED"],
+    targets: ["node"],
+    module: null,
+  },
 } as const satisfies Record<string, SystemJobDeclaration>;
 
 export type SystemJobId = keyof typeof SYSTEM_JOBS;

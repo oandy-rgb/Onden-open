@@ -519,7 +519,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（124）
+## 共用邏輯（125）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1544,6 +1544,15 @@ if (appCspApplies("/", "text/html")) headers[name] = value;`
 - 取代：在 nginx、桌面版或測試伺服器各寫一份政策文字
 - 為什麼：伺服器（nginx.conf，後端測試逐字比對）、桌面版、e2e 轉發都送同一段政策；改成擋下只改 APP_CSP_MODE。原因與擋下前要看什麼：docs/decisions/app-content-security-policy.md。
 
+### 前端要畫一則筆記的勾選框（編輯器、預覽、白板卡片），寫成任務的那一行要照任務顯示、按下去改任務
+
+- 入口：`frontend/src/lib/taskLineBoxes.ts`（`lineTasksOf`、`taskBoxesShown`、`taskOfLine`）　項目 `frontend-task-line-boxes`
+- 寫法：`import { lineTasksOf, taskBoxesShown } from "./lib/taskLineBoxes";
+import type { TaskRef } from "./lib/taskRefs";
+export const shownBoxes = (text: string, noteId: string, tasks: readonly TaskRef[], anchors: Array<{ id: string; from: number }>) => taskBoxesShown(text, anchors, lineTasksOf(tasks, noteId));`
+- 取代：編輯器照任務、預覽和卡片照內文的字，同一則筆記不同畫面顯示不同的框
+- 為什麼：同一份任務列（lib/taskRefs）、同一條規則（@onden/markdown taskStatusBox），編輯器、預覽與卡片顯示同一個框；只換框（長度不變），後端的匯出、網站與 AI 讀取用 taskLinesShown 做同一件事。
+
 ## 功能模組接口（26）
 
 ### 要在筆記的分頁列加一個「只畫這篇筆記本身」的視角（簡報）
@@ -1730,7 +1739,7 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 守門：`fe-import-boundaries`
 - 為什麼：殼層只透過這裡讀模組貢獻的東西，不 import 任何模組目錄；這樣模組才能被關掉或刪掉而殼層不壞。
 
-## 後端（62）
+## 後端（63）
 
 ### 要寫日誌
 
@@ -2280,3 +2289,11 @@ export async function example(owner: ActorCtx, workspaceId: string, spaceId: str
 }`
 - 取代：另做一把只限某幾個空間的權杖，或在每個讀取入口另寫「這個人只能看這幾個空間」的判斷
 - 為什麼：工作階段是 actors 的一列（type 'session'），所以它能讀寫什麼由 space_members 與同一條空間規則決定，並且永遠不比開它的人寬；沒有第二條權限判斷。結束與到期由資料庫時間在每個請求判斷，憑證只存雜湊。
+
+### 要把筆記內文給人或 AI 看（匯出、網站、AI 讀筆記），寫成任務的那一行要顯示任務現在的狀態
+
+- 入口：`backend/src/services/taskLineDisplay.ts`（`taskLinesShown`）；`markdown/src/sharedContract.ts`（`taskStatusBox`、`withTaskBoxes`）　項目 `backend-task-line-shown`
+- 寫法：`import { taskLinesShown } from "./services/taskLineDisplay.js";
+export const shownText = (workspaceId: string, noteId: string, markdown: string) => taskLinesShown(workspaceId, noteId, markdown);`
+- 取代：直接把內文裡的 `[x]`／`[ ]` 給人看，或在各個讀者各查一次任務狀態
+- 為什麼：段落裡的任務以任務為準（同步第 4c 批）：兩台合併內文時可能留下舊的框，任務本身才是新的。只換框（長度不變），所以量在原文上的位置都還對；取消的任務與模組關掉時照內文。前端用同一條規則（`taskStatusBox`，見 frontend-task-line-boxes）。守門：`taskLineExits.guard.test.ts`。

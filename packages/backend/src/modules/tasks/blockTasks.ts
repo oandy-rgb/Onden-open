@@ -6,14 +6,22 @@
 // — is a task. The line is a block node; its task is an ordinary task node
 // (a hidden child of the note: the tasks tag + _task_status), linked by
 // block_nodes.task_id, so Tasks, due dates, recurrence, reminders and sync
-// treat it like any other task. This module keeps the task in step with the
-// line on every save of the note (blockNodes.syncBlockNodes calls it):
+// treat it like any other task. The TASK is the truth of its status, title and
+// time (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.14, 甲):
+// a note's text is one unit, so the line a save carries along unchanged may be
+// an old copy (another node reopened the task; this node then saved another
+// paragraph). So a save writes to the task only what it changed IN the line —
+// against the line as the stored body had it before the save (TaskLine.was) —
+// and every reader shows the task's box (services/taskLineDisplay.ts). On every
+// save of the note (blockNodes.syncBlockNodes calls it):
 //
 //   - a new task line makes its task (open, or done when already ticked);
 //   - ticking the box completes the task (a recurring one mints its next
 //     occurrence, as completing it in Tasks does); unticking reopens it;
 //   - the line's text is the task's title; a time at its start (`15:00–16:00`)
 //     is the task's time and end, not part of the title;
+//   - a line the save did not change writes nothing (its box, title and time
+//     stay the task's, whatever the copy in the text says);
 //   - removing `{task}` or the line trashes the task; putting it back
 //     restores it, due date and all (block nodes keep their data, 已決定 1).
 //
@@ -78,12 +86,16 @@ export async function syncBlockTasks(opts: {
     if (link.deleted) await undeleteNode(actor, workspaceId, link.task_id);
     const task = await taskRowById(workspaceId, link.task_id);
     if (!task) continue;
+    // What this save changed in the line. A line just linked (adopted), brought back with its task, or whose former text holds no task line is all new.
+    const fresh = adopted || link.deleted || !line.was;
+    const textChanged = fresh || line.was!.title !== line.title;
+    const boxChanged = fresh || line.was!.checked !== line.checked;
     const patch: TaskPatch = {};
-    if (task.title !== title) patch.title = title;
-    if (task.time !== time) patch.time = time;
-    if (task.until !== until) patch.until = until;
-    if (line.checked && task.status !== "done" && task.status !== "cancelled") patch.status = "done";
-    if (!line.checked && task.status === "done") patch.status = "todo";
+    if (textChanged && task.title !== title) patch.title = title;
+    if (textChanged && task.time !== time) patch.time = time;
+    if (textChanged && task.until !== until) patch.until = until;
+    if (boxChanged && line.checked && task.status !== "done" && task.status !== "cancelled") patch.status = "done";
+    if (boxChanged && !line.checked && task.status === "done") patch.status = "todo";
     if (Object.keys(patch).length) await updateTask(actor, link.task_id, patch, { fromLine: true });
   }
   // A line that is no longer a task line (tag or line removed): its task

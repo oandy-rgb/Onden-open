@@ -17,7 +17,7 @@
 
 import type { PdfDrawingStroke, PdfHighlightRecord, PdfShapeData } from "./coords";
 import { inkHasContent, inkPageOrder, notePages, type InkEnvelope, decodeInk } from "@onden/markdown/ink";
-import { describeInkDiff, diffInk, isEmptyInkDiff, type InkDiff, type InkDocument, type InkPoint, type InkStroke } from "../ink";
+import { describeInkDiff, diffInk, isEmptyInkDiff, type InkDiff, type InkDocument } from "../ink";
 
 export type { PdfDrawingStroke, PdfShapeData } from "./coords";
 
@@ -30,37 +30,9 @@ export function emptyMultiPageDoc(): InkMultiPageDoc {
   return { version: 1, pages: {}, annotations: [] };
 }
 
-/** A PDF note's drawing state: its ink_data envelope, with the highlight
- *  records it carries. Envelopes saved before annotations moved in (W20) have
- *  none; their records still live in the legacy `pdf_annotations` attribute,
- *  read here and folded in — it is never written again, so the next save
- *  carries them in the envelope. */
-export function decodePdfInk(inkRaw: string | null | undefined, legacyAnnotationsRaw: string | null | undefined): InkMultiPageDoc {
-  const decoded = decodeInk<PdfHighlightRecord>(inkRaw);
-  const doc: InkMultiPageDoc = decoded.kind === "pdf" ? decoded.doc : { version: 1, pages: {} };
-  if (doc.annotations) return doc;
-  let legacy: unknown = null;
-  if (legacyAnnotationsRaw) { try { legacy = JSON.parse(legacyAnnotationsRaw); } catch { /* unreadable: none */ } }
-  return { ...doc, annotations: Array.isArray(legacy) ? legacy as PdfHighlightRecord[] : [] };
-}
-
-/** stored stroke shape → ink. `groupId` is the highlight id; strokes within
- *  one drawing gesture get suffixed ids so each remains individually
- *  diffable. */
-export function drawingStrokesToInk(groupId: string, strokes: PdfDrawingStroke[]): InkStroke[] {
-  return strokes.map((s, i) => ({
-    id: drawingStrokeId(groupId, i, strokes.length),
-    points: s.points.map((p): InkPoint => (p.p === undefined ? [p.x, p.y] : [p.x, p.y, p.p])),
-    color: s.color,
-    size: s.width,
-    toolId: s.toolId ?? "pen",
-  }));
-}
-
-/** The stored id of stroke `index` of a drawing with `count` strokes. */
-export function drawingStrokeId(groupId: string, index: number, count: number): string {
-  return count === 1 ? groupId : `${groupId}:${index}`;
-}
+// Folding the older `pdf_annotations` in and the stored stroke → ink conversion are @onden/markdown/ink's (pdfLegacyInk.ts), shared with the server.
+export { decodePdfInk, drawingStrokeId, drawingStrokesToInk } from "@onden/markdown/ink";
+import { drawingStrokesToInk } from "@onden/markdown/ink";
 
 /** Upsert one drawing gesture's strokes into the page doc (immutable). */
 export function addDrawingToPage(

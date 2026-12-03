@@ -356,3 +356,27 @@ export function tagClashName(name: string, n: number): string {
 export function isTagNameShape(name: string): boolean {
   return name.length > 0 && name.trim() === name && !TAG_NAME_FORBIDDEN.test(name.replace(CLASH_NUMBER, ""));
 }
+
+// What a task line's box shows (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.14, 甲): the status of the
+// task it is linked to, not the character written in the note — a note's text is one unit, so two nodes merging it may
+// keep an old box while the task (its own unit) holds the newer status. Done is ticked; every other open status is not;
+// cancelled leaves the written box (cancelling never moves the box: modules/tasks/lines.ts). Read-time only: never written back.
+
+/** The box a task of `status` shows: true ticked, false not, null the written one (cancelled, or no task). */
+export function taskStatusBox(status: string | null | undefined): boolean | null {
+  if (!status || status === "cancelled") return null;
+  return status === "done";
+}
+
+/** `markdown` with each box at `at` (the offset of the character inside `[ ]`, ParsedBlock.checkbox.at) showing `checked`.
+ *  Same length as `markdown`: every offset into it stays true. */
+export function withTaskBoxes(markdown: string, boxes: ReadonlyArray<{ at: number; checked: boolean }>): string {
+  let out = markdown;
+  for (const { at, checked } of boxes) {
+    const was = out[at];
+    if (was !== " " && was !== "x" && was !== "X") continue; // not a box: leave the text as it is
+    if ((was !== " ") === checked) continue;
+    out = out.slice(0, at) + (checked ? "x" : " ") + out.slice(at + 1);
+  }
+  return out;
+}

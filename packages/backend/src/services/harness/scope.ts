@@ -16,6 +16,7 @@ import { filterByCapability } from "../../spine/spaceScope.js";
 import { NOT_SYSTEM_NODE_SQL } from "../../spine/reservedNodes.js";
 import type { ActorCtx } from "../../types.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
+import { taskLinesShown } from "../taskLineDisplay.js";
 
 /** A numbered source ([n] in a rendered prompt). */
 export type Source = {
@@ -162,7 +163,8 @@ export async function gatherSearch(
     if (!body) continue;
     const n = sources.length + 1;
     sources.push({ n, kind: "node", id: h.id, slug: h.slug, title: h.title });
-    blocks.push(`[${n}] "${body.title}" (note)\n${cutToUnits(body.markdown, 4_000)}`);
+    // A task line shows its task's status, as every reader does (services/taskLineDisplay.ts).
+    blocks.push(`[${n}] "${body.title}" (note)\n${cutToUnits(await taskLinesShown(workspaceId, h.id, body.markdown), 4_000)}`);
   }
   for (const w of pages) {
     const n = sources.length + 1;
@@ -193,7 +195,7 @@ async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: s
     if (!row) continue;
     const n = sources.length + 1;
     sources.push({ n, kind: "node", id: row.id, slug: row.slug, title: row.title });
-    blocks.push(`[${n}] "${row.title}" (note)\n${cutToUnits(row.markdown, 4_000)}`);
+    blocks.push(`[${n}] "${row.title}" (note)\n${cutToUnits(await taskLinesShown(workspaceId, row.id, row.markdown), 4_000)}`); // a task line shows its task (taskLineDisplay.ts)
   }
   return { sources, blocks, ...(blockedSpaceIds.length ? { blockedSpaceIds } : {}) };
 }

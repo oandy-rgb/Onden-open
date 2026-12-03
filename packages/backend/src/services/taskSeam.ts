@@ -7,8 +7,9 @@
 
 import type { ActorCtx } from "../types.js";
 
-/** A task line in the saved body: its block node row, text and box. */
-export type TaskLine = { blockId: string; ref: string; title: string; checked: boolean };
+/** A task line in the saved body: its block node row, text and box. `was`: the same line's text and box in the body as it was before this
+ *  save (its row's text), null when this save made the row — what tells a line this save changed from one it only carried along. */
+export type TaskLine = { blockId: string; ref: string; title: string; checked: boolean; was: { title: string; checked: boolean } | null };
 
 /** A task write refused on its own, with the status and error the API answers
  *  (400 nothing to change, 404 no such task, 409 a conflict). Lives here so

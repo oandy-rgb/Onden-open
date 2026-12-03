@@ -35,6 +35,8 @@ export function composingEnded(update: ViewUpdate): boolean {
 export function composingSafeDecorations(
   build: (view: EditorView) => DecorationSet,
   provide?: (plugin: ViewPlugin<{ decorations: DecorationSet }>) => Extension,
+  /** Something else `build` reads changed in this update (a facet, a field): build again too. */
+  alsoWhen?: (update: ViewUpdate) => boolean,
 ): Extension {
   const plugin = ViewPlugin.fromClass(class {
     decorations: DecorationSet;
@@ -44,7 +46,7 @@ export function composingSafeDecorations(
         if (u.docChanged) this.decorations = this.decorations.map(u.changes);
         return;
       }
-      if (u.docChanged || u.viewportChanged || composingEnded(u) || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = build(u.view);
+      if (u.docChanged || u.viewportChanged || composingEnded(u) || syntaxTree(u.startState) !== syntaxTree(u.state) || alsoWhen?.(u)) this.decorations = build(u.view);
     }
   }, { decorations: (p) => p.decorations, provide: provide ? (p) => provide(p) : undefined });
   return [composingField, trackComposing, plugin];

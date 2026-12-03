@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { taskBoxEdit } from "./taskBox.js";
+import { taskStatusBox, withTaskBoxes } from "./sharedContract.js";
 
 /** The paragraph at `offset` with taskBoxEdit's edit applied, or unchanged. */
 const withTaskBox = (markdown: string, offset: number): string => {
@@ -28,5 +29,22 @@ describe("taskBoxEdit", () => {
     const once = box("text {task}");
     expect(withTaskBox(once, once.indexOf("text"))).toBe(once);
     expect(taskBoxEdit("- [ ] text {task}", 8)).toBeNull();
+  });
+});
+
+describe("the box a task line shows is its task's status (§2.14 甲)", () => {
+  it("done ticks, every other open status unticks, cancelled and no task leave the written box", () => {
+    expect([taskStatusBox("done"), taskStatusBox("todo"), taskStatusBox("doing"), taskStatusBox("waiting")]).toEqual([true, false, false, false]);
+    expect([taskStatusBox("cancelled"), taskStatusBox(null), taskStatusBox(undefined)]).toEqual([null, null, null]);
+  });
+  it("rewrites only the box character, keeping every offset", () => {
+    const md = "- [x] milk {task}\n- [ ] eggs {task}\n- [X] bread\n";
+    const out = withTaskBoxes(md, [{ at: 3, checked: false }, { at: 21, checked: true }]);
+    expect(out).toBe("- [ ] milk {task}\n- [x] eggs {task}\n- [X] bread\n");
+    expect(out.length).toBe(md.length);
+    expect(withTaskBoxes(md, [{ at: 3, checked: true }])).toBe(md); // already showing it
+  });
+  it("leaves a place that is no box as it is", () => {
+    expect(withTaskBoxes("- milk", [{ at: 2, checked: true }])).toBe("- milk");
   });
 });

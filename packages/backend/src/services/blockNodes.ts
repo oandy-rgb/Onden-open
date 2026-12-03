@@ -158,7 +158,7 @@ export async function syncBlockNodes(change: {
     const existing = byRef.get(b.ref!);
     const cardWord = b.tags.some(isReviewWord);
     const taskLine = lineIsTask({ checkbox: !!b.checkbox, tags: b.tags }, [...taskWords], linesAreTasks)
-      ? (blockId: string) => taskLines.push({ blockId, ref: b.ref!, title: taskLineTitle(markdown, b), checked: b.checkbox!.checked }) : null;
+      ? (blockId: string) => taskLines.push({ blockId, ref: b.ref!, title: taskLineTitle(markdown, b), checked: b.checkbox!.checked, was: existing ? taskLineIn(existing.text_cache) : null }) : null;
     if (!existing) {
       // The row's id is derived from its anchor's (services/derivedIds.ts): two nodes that each make the row for the same anchor make the same row, so a merge sees one.
       const id = fresh.get(index)!.id;
@@ -290,6 +290,13 @@ function taskLineTitle(markdown: string, block: ParsedBlock): string {
   const line = markdown.slice(from, to);
   const id = trailingBlockId(line);
   return (id ? line.slice(0, id.start) : line).trim() || block.label;
+}
+
+/** The task line a row's text (`text_cache`: the block as the stored body had it before this save) holds: its title and box, or null when it
+ *  holds none (it was no checkbox line, or its text was cut). */
+function taskLineIn(text: string): { title: string; checked: boolean } | null {
+  const first = parseBlocks(text, [])[0];
+  return first?.start === 0 && first.checkbox ? { title: taskLineTitle(text, first), checked: first.checkbox.checked } : null;
 }
 
 /** The row id of `block`'s parent: the nearest enclosing block node with an

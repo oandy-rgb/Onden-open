@@ -597,8 +597,13 @@ describe.skipIf(!isTestDb)("tasks module (DB)", () => {
       expect((await q(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [line])).rows[0]).toEqual({ deleted_at: null });
       expect(await taskModuleTagId(WS)).toBe(tagBefore);
 
-      // on again: the next save brings the lines and their tasks in step
+      // on again: the next save makes the new line's task; a line that save does not change keeps its task as it is (the task is the truth,
+      // docs/architecture/proposals/own-node-transport-2026-11-22.md §2.14): the box ticked while the module was off was plain Markdown
       await q(`UPDATE workspaces SET modules_off = '[]'::jsonb WHERE id = $1`, [WS]);
+      expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: edited + "\n" })).status).toBe(200);
+      expect((await row(line)).status).toBe("todo");
+      // ticking it again in the text (a change of that line) writes the task
+      expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: (edited + "\n").replace("- [x] Line task", "- [ ] Line task") })).status).toBe(200);
       expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: edited + "\n" })).status).toBe(200);
       expect((await row(line)).status).toBe("done");
       expect((await q(`SELECT 1 FROM content_nodes WHERE parent_id = $1 AND hidden AND title = 'Brand new'`, [host.id])).rows).toHaveLength(1);

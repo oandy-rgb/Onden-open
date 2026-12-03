@@ -13,6 +13,7 @@ import { StatusError } from "../../statusError.js";
 import { setNodeAttribute } from "../../services/attributeWrites.js";
 import { recordAttributeChange } from "../../services/attributeChange.js";
 import { noteAnchorRanges } from "../../services/blockAnchors/index.js";
+import { taskLinesShown } from "../../services/taskLineDisplay.js";
 import { readableNote, type AgentTool, type ReadableNote } from "../../services/agentTools/index.js";
 
 // A note's 「簡報」 view for an agent: the pages the app cuts from the note (the same
@@ -41,7 +42,9 @@ async function slidesDataOf(nodeId: string): Promise<SlidesData> {
 
 /** The note's pages as the app cuts them: paragraph anchors keep a heading's page key steady across title edits. */
 async function pagesOfNote(workspaceId: string, note: ReadableNote): Promise<SlidePage[]> {
-  return pagesOf(note.markdown, await noteAnchorRanges(workspaceId, note.id));
+  // A task line shows its task's status, as every reader does (services/taskLineDisplay.ts). Only the box changes: the page keys
+  // (they follow the headings) and the ranges into the note's markdown stay what setSlideLayout and updateNode read.
+  return pagesOf(await taskLinesShown(workspaceId, note.id, note.markdown), await noteAnchorRanges(workspaceId, note.id));
 }
 
 const noteNotFound = () => new StatusError(404, "note not found");

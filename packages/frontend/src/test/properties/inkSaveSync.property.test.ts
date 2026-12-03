@@ -95,7 +95,7 @@ const pdfSurface: Surface = {
   unerase: (d, id) => { const env = d as InkMultiPageDoc, page = pageOfId(id); const doc = pdfPageDoc(env, page)!; const { [id]: _gone, ...rest } = doc.erased; return setPdfPageDoc(env, page, { ...doc, erased: rest }, Math.SQRT2); },
   remove: (d, id) => { const env = d as InkMultiPageDoc, page = pageOfId(id); const doc = pdfPageDoc(env, page)!; const { [id]: _gone, ...rest } = doc.erased; return setPdfPageDoc(env, page, { ...doc, strokes: doc.strokes.filter((s) => s.id !== id), erased: rest }, Math.SQRT2); },
   strokes: (d) => {
-    const env = typeof d === "string" ? readPdfInk(d, null) : d as InkMultiPageDoc;
+    const env = typeof d === "string" ? readPdfInk(d, null) as InkMultiPageDoc : d as InkMultiPageDoc;
     const out = new Map<string, boolean>();
     for (const page of PAGES) { const doc = pdfPageDoc(env, page); if (doc) for (const s of doc.strokes) out.set(s.id, !erasedAll(doc, s.id)); }
     return out;

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  decodeNotePages, insertPdfPages, removeNotePage, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, mintPageId, notePagesOf, pagesFromPdfUrl,
+  decodeNotePages, insertPdfPages, removeNotePage, encodeNotePages, expandNotePages, insertBlankPage, mergeNotePages, mintPageId, notePagesOf, pagesFromPdfUrl, pdfNoteShape, pdfTextAsBody, pdfTextFromUploadBody,
   summarizeNotePages, type NotePages, type PageRun,
 } from "./notePages.js";
 import { blankPageRecord, inkPageOrder, noteDoc, notePages as inkNotePages, pdfPageRecord, type InkPages } from "./inkPages.js";
@@ -288,5 +288,43 @@ describe("what a stored list may name", () => {
     const open = decodeNotePages(JSON.stringify({ version: 1, runs: Array.from({ length: 50 }, (_, i) => run(i, null)) }));
     expect(open.ok).toBe(true);
     expect(expandNotePages((open as { ok: true; pages: NotePages }).pages, () => 10_000).entries.length).toBeLessThanOrEqual(20_000);
+  });
+});
+
+describe("pdfNoteShape: the one definition of a PDF note", () => {
+  const pages = pagesFromPdfUrl("/api/media/a.pdf");
+  it("its pages, its text, 「PDF」 first and a hidden 「內容」 after it", () => {
+    expect(pdfNoteShape({ pages, pdfText: { pdf: "chloroplast" }, showContent: false })).toEqual({
+      attributes: [{ key: "note_pages", value: encodeNotePages(pages) }, { key: "pdf_text", value: JSON.stringify({ pdf: "chloroplast" }) }],
+      tabs: [
+        { layout: "handwriting", name: "PDF", pin_order: 0 },
+        { layout: "content", name: "Content", pin_order: 1, layout_config: { hidden: true } },
+      ],
+    });
+  });
+  it("a note with its own text keeps 「內容」 shown; no text means no `pdf_text`", () => {
+    const shape = pdfNoteShape({ pages, pdfText: { pdf: "  " }, showContent: true });
+    expect(shape.attributes.map((a) => a.key)).toEqual(["note_pages"]);
+    expect(shape.tabs[1]!.layout_config).toBeUndefined();
+  });
+});
+
+describe("an older PDF note's body: is it exactly the upload's text? (pdfTextFromUploadBody)", () => {
+  it("reads back what pdfTextAsBody wrote, brackets and backticks included", () => {
+    for (const text of ["See [[1]] and [[2]].", "code ```js``` inside", "two\n\nparagraphs", "#a=b\nkey:: value"]) {
+      expect(pdfTextFromUploadBody(pdfTextAsBody(text))).toBe(text);
+    }
+    expect(pdfTextFromUploadBody(pdfTextAsBody("x").replace(/\n$/, "\n\n\n"))).toBe("x");
+  });
+
+  it("anything a person could have written is not the upload's text", () => {
+    expect(pdfTextFromUploadBody("")).toBeNull();
+    expect(pdfTextFromUploadBody("我的摘要")).toBeNull();
+    expect(pdfTextFromUploadBody("```js\nmy code\n```\n")).toBeNull(); // a fence with a language
+    expect(pdfTextFromUploadBody("```\nmy code\n```\nmore words\n")).toBeNull(); // more after the fence
+    expect(pdfTextFromUploadBody("```\none\n```\n```\ntwo\n```\n")).toBeNull(); // two fences
+    expect(pdfTextFromUploadBody("````\nplain\n````\n")).toBeNull(); // a longer fence than the upload writes
+    expect(pdfTextFromUploadBody("```\nSee [[1]]\n```\n")).toBeNull(); // a bare `[[`: the upload breaks it
+    expect(pdfTextFromUploadBody("```\n\n```\n")).toBeNull();
   });
 });

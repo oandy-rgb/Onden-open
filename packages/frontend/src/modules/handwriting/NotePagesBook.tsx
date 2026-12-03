@@ -5,13 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { decodeNotePages, insertBlankPage, notePagesFiles, encodeNotePages, mergeNotePages, removeNotePage, type NotePages } from "@onden/markdown/note-pages";
 import { noteDoc, type InkPages } from "@onden/markdown/ink";
 import InkNodeView, { type NotePagesSurface, type PageBookApi } from "../../components/InkNodeView";
-import { PdfPageBackground, usePdfDocument, usePdfPageShapes, type LoadedPdf } from "../../components/pdf";
+import { MARK_TOOL, PdfMarkLayer, PdfPageBackground, usePdfDocument, usePdfPageShapes, type LoadedPdf } from "../../components/pdf";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { saveNotePages, writeErrors, type InkSaveOptions } from "../../lib/data";
 import { addToast } from "../../lib/appStore";
 import { t as translate, useT } from "../../lib/i18n";
 import { buildNoteBook, pagesToStore, type FileState } from "./notePagesBook";
 import { removePageFromLayers } from "./pageLayers";
+import { usePdfMarks } from "./usePdfMarks";
 
 type Props = {
   nodeId: string;
@@ -144,6 +145,20 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
   };
   const pageActions = readOnly ? undefined : { add: addPages, remove: removePage };
 
+  // 「劃線」 on the PDF pages and 「引用」 of an area: both written into this note's own text (usePdfMarks).
+  const marks = usePdfMarks(nodeId, readOnly);
+  const pageTool = {
+    entry: MARK_TOOL,
+    layer: (record: InkPages["pages"][string], context: { near: boolean }, input: { active: boolean; stylusOnly: boolean; onPenSeen: () => void }) => {
+      const pdf = bookRef.current.entries.get(record.key)?.pdf;
+      const open = pdf && opened[pdf.file]?.pdf;
+      if (!pdf || !open) return null;
+      return <PdfMarkLayer pdf={open} pageNumber={pdf.page} pageSize={record.size} near={context.near} active={input.active}
+        stylusOnly={input.stylusOnly} onPenSeen={input.onPenSeen} marks={marks.marksOf(pdf.file, pdf.page)}
+        onHighlight={readOnly ? undefined : (quote) => marks.highlight(pdf.file, pdf.page, quote)} />;
+    },
+  };
+
   return (
     <>
       {files.map((file) => <PdfFile key={file} file={file} onOpened={onOpened} />)}
@@ -160,6 +175,9 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
           pageActions={pageActions}
           onSurfaceReady={onSurfaceReady}
           onBookReady={(api) => { bookApi.current = api; }}
+          pageTool={pageTool}
+          quoteAs={{ title: marks.title, nodes: marks.nodes }}
+          quoteInto={readOnly ? undefined : marks.addRegion}
           background={(record, { box, near, tier }) => {
             const pdf = bookRef.current.entries.get(record.key)?.pdf;
             if (bookRef.current.unlisted.has(record.key)) return <p className="handwriting-unlisted-note">{t("This page is not in the note's page list.")}</p>;

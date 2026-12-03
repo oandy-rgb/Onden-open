@@ -29,7 +29,8 @@ import { classNames } from "../lib/utils";
 import "./InkNodeView.css";
 import { onPageHide } from "../lib/pageHide";
 import { layerClass } from "./ui";
-import { PageBook, type PageBookApi, type PageBookProps } from "../pagebook";
+import { PageBook, type PageBookApi, type PageBookProps, type PageContext } from "../pagebook";
+import type { InkToolEntry } from "./InkToolbar";
 
 export type { PageBookApi };
 
@@ -106,12 +107,20 @@ type Props = {
   onSurfaceReady?: (surface: NotePagesSurface) => void;
   /** The page book's camera, once it is there (to scroll to a page a link names). */
   onBookReady?: (api: PageBookApi) => void;
+  /** A host's own tool and the layer it works in over each page (a PDF page's 「劃線」): the tool joins the toolbar after
+   *  the others, and the engine only pans while it is on, as with Text and Quote. */
+  pageTool?: {
+    entry: InkToolEntry<"mark">;
+    layer: (page: InkPageRecord, context: PageContext, input: { active: boolean; stylusOnly: boolean; onPenSeen: () => void }) => React.ReactNode;
+  };
+  /** A quoted area is added to the note's own text (its 「內容」) instead of only copied: the host appends `embed` there. */
+  quoteInto?: (embed: string) => void;
 };
 
 /** The toolbar's tools: the ink engine's, Text (boxes on the page) and Quote (a frame over an area to
  *  copy a reference to) — the engine then only pans, like Hand. */
-type NoteTool = InkActiveTool | "text" | "quote";
-const engineToolOf = (tool: NoteTool): InkActiveTool => (tool === "text" || tool === "quote" ? "hand" : tool);
+type NoteTool = InkActiveTool | "text" | "quote" | "mark";
+const engineToolOf = (tool: NoteTool): InkActiveTool => (tool === "text" || tool === "quote" || tool === "mark" ? "hand" : tool);
 
 /** A notebook always has its first page, `page`, even before anything is drawn. */
 function withFirstPage(pages: InkPages | null | undefined): InkPages {
@@ -150,7 +159,7 @@ function withSizes(pages: InkPages, sizes: Readonly<Record<string, InkPageSize>>
   return next;
 }
 
-export default function InkNodeView({ initialPages, onPagesChange, readOnly = false, readOnlyNotice, pageText, pageImages, nodeId, quoteAs, background, pageSizes, pageActions, onSurfaceReady, onBookReady }: Props) {
+export default function InkNodeView({ initialPages, onPagesChange, readOnly = false, readOnlyNotice, pageText, pageImages, nodeId, quoteAs, background, pageSizes, pageActions, onSurfaceReady, onBookReady, pageTool, quoteInto }: Props) {
   const t = useT();
   const pane = useExpandedPane(nodeId);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -185,9 +194,16 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
   const quoting = tool === "quote" && !readOnly;
   useEffect(() => { if (!quoting) { setQuote(null); setCopyNotice(null); } }, [quoting]);
   const changeQuote = useCallback((next: InkRegion | null) => { setQuote(next); setCopyNotice(null); }, []);
+  const quoteText = () => (!quote || !nodeId || !quoteAs ? null
+    : inkRegionEmbedText({ id: nodeId, title: quoteAs.title, titleNamesNote: titleNamesNote({ id: nodeId, title: quoteAs.title }, quoteAs.nodes) }, quote));
+  const addQuote = quoteInto ? () => {
+    const text = quoteText();
+    if (!text) return;
+    quoteInto(text);
+    changeQuote(null);
+  } : undefined;
   const copyQuote = () => {
-    if (!quote || !nodeId || !quoteAs) return;
-    const text = inkRegionEmbedText({ id: nodeId, title: quoteAs.title, titleNamesNote: titleNamesNote({ id: nodeId, title: quoteAs.title }, quoteAs.nodes) }, quote);
+    const text = quoteText();
     if (!text) return;
     // Started in the tap itself (iOS refuses a write begun later); when the browser refuses, the text is shown to copy by hand.
     void copyText(text, { what: "link", successToast: false }).then((copied) => setCopyNotice(copied ? { kind: "copied" } : { kind: "manual", text }));
@@ -218,7 +234,7 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
   const onPenShortcut = usePenShortcutTool(engineToolOf(tool), setTool);
   // The text tool where the page has a text layer; the quote tool only on the surface a quote can name (quoteAs):
   // a note's 「手寫」 tab keeps its strokes elsewhere, and an area quoted from it could not be drawn.
-  const trailingTools = [...(texts ? [TEXT_TOOL] : []), ...(quoteAs && nodeId ? [QUOTE_TOOL] : [])];
+  const trailingTools: Array<InkToolEntry<"text" | "quote" | "mark">> = [...(texts ? [TEXT_TOOL] : []), ...(quoteAs && nodeId ? [QUOTE_TOOL] : []), ...(pageTool ? [pageTool.entry] : [])];
 
   /** Apply one edit to the pages and save it — once (never inside a state updater, which
    *  StrictMode runs twice). */
@@ -401,8 +417,9 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
         onReady={(api) => { bookRef.current = api; onBookReady?.(api); }}
         t={t}
         background={background}
-        layers={(page, host) => (
+        layers={(page, host, context) => (
           <>
+            {pageTool?.layer(page, context, { active: tool === "mark" && !readOnly, stylusOnly: input.stylusOnly, onPenSeen: input.onPenSeen })}
             {pics && picDoc && (
               <PageImageLayer controller={pics} doc={picDoc} pageKey={page.key} pageWidth={page.size.width} part="art" />
             )}
@@ -427,6 +444,7 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
               region={quote}
               onRegionChange={changeQuote}
               onCopy={copyQuote}
+              onAdd={addQuote}
               notice={copyNotice}
               marked={marked}
               markSerial={markSerial}

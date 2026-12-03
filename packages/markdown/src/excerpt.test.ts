@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { anchoredBlocks, parseBlocks } from "./blocks.js";
 import { extractBlock } from "./embedExtract.js";
+import { planSelectionMove } from "./blockChild.js";
 import {
   EXCERPT_CONTEXT_MAX, excerptBlock, excerptBlockSpans, excerptContext, excerptsOfPage, excerptPlain, expandExcerptEmbeds, parseExcerpts, sameExcerpt, sourceLine,
 } from "./excerpt.js";
@@ -243,26 +244,59 @@ describe("excerptsOfPage", () => {
   });
 });
 
-// Pins today's behaviour for docs/architecture/proposals/pdf-highlights-as-excerpts-2026-11-17.md: a PDF highlight written by
-// hand as an excerpt (a quote, a blank line, a linked source line) is read as one with no change to the parser, and
-// excerptBlock cannot write the page number itself (it replaces the link's fragment with a Text Fragment).
-describe("a PDF-shaped source line (pinned for the PDF highlight proposal)", () => {
-  const pdf = (page: number) => `> the quoted sentence\n>\n> — [Paper](/api/media/paper.pdf#page=${page}) · p.${page}`;
+// A passage of a PDF page (docs/architecture/proposals/pdf-highlights-as-excerpts-2026-11-17.md, design C): the source
+// line names the page before the Text Fragment, `file#page=N:~:text=…`, and the reader gets the page back.
+describe("a PDF page's excerpt", () => {
+  const PAPER = { title: "Paper", url: "/api/media/paper.pdf", feed: "p.12", page: 12 };
 
-  it("parseExcerpts reads it: the link is kept whole (no Text Fragment, so no context), the quote is exact", () => {
-    const n = note({ id: "p1", block: pdf(12) });
+  it("excerptBlock writes the page before the Text Fragment", () => {
+    expect(excerptBlock({ exact: "the quoted sentence", prefix: "before", suffix: "after" }, PAPER)).toBe(
+      "> the quoted sentence\n>\n> — [Paper](/api/media/paper.pdf#page=12:~:text=before-,the%20quoted%20sentence,-after) · p.12",
+    );
+  });
+
+  it("round-trips: written, then read back the same (page, text, context, file)", () => {
+    const quote = { exact: "資料庫的 state-of-the-art，\n第二行", prefix: "前文", suffix: "後文" };
+    const n = note("My notes.", { id: "p1", block: excerptBlock(quote, PAPER) });
     expect(parseExcerpts(n.markdown, n.anchors)).toEqual([
-      { id: "p1", exact: "the quoted sentence", prefix: "", suffix: "", url: "/api/media/paper.pdf#page=12", title: "Paper", feed: "p.12" },
+      { id: "p1", ...quote, url: "/api/media/paper.pdf", title: "Paper", feed: "p.12", page: 12 },
     ]);
+    const [read] = parseExcerpts(n.markdown, n.anchors);
+    expect(excerptPlain(read!)).toBe(excerptBlock(quote, PAPER));
+  });
+
+  it("a page fragment written by hand, without a Text Fragment, is read with its page and no context", () => {
+    const n = note({ id: "p1", block: "> the quoted sentence\n>\n> — [Paper](/api/media/paper.pdf#page=12) · p.12" });
+    expect(parseExcerpts(n.markdown, n.anchors)).toEqual([
+      { id: "p1", exact: "the quoted sentence", prefix: "", suffix: "", url: "/api/media/paper.pdf", title: "Paper", feed: "p.12", page: 12 },
+    ]);
+  });
+
+  it("a web page's own fragment that is not a page number stays part of the link, with no page", () => {
+    const n = note({ id: "w1", block: "> q\n>\n> — [A](https://x.test/a#page=two) · F" });
+    expect(parseExcerpts(n.markdown, n.anchors)).toEqual([{ id: "w1", exact: "q", prefix: "", suffix: "", url: "https://x.test/a#page=two", title: "A", feed: "F" }]);
+  });
+
+  it("an RSS excerpt reads exactly as before: no page key at all", () => {
+    const n = note({ id: "r1", block: excerptBlock({ exact: "fox" }, SOURCE) });
+    expect(Object.keys(parseExcerpts(n.markdown, n.anchors)[0]!)).not.toContain("page");
   });
 
   it("sameExcerpt counts the same quote of the same file as one passage whatever page the link names", () => {
     expect(sameExcerpt({ url: "/api/media/paper.pdf#page=12", exact: "x" }, { url: "/api/media/paper.pdf#page=3", exact: "x" })).toBe(true);
   });
 
-  it("excerptBlock replaces a page fragment: today it cannot write 'page 12' into the link", () => {
-    expect(excerptBlock({ exact: "x" }, { title: "Paper", url: "/api/media/paper.pdf#page=12", feed: "" })).toBe(
-      "> x\n>\n> — [Paper](/api/media/paper.pdf#:~:text=x)",
-    );
+  it("moved into a child note (「→ 卡片」, the selection move), it is still an excerpt of that file and page there", () => {
+    const block = excerptBlock({ exact: "the quoted sentence", prefix: "before", suffix: "after" }, PAPER);
+    const markdown = `Intro.\n\n${block}\n\nAfter.\n`;
+    const from = markdown.indexOf(block);
+    const plan = planSelectionMove(markdown, from, from + block.length);
+    if ("refused" in plan) throw new Error(plan.refused);
+    const spans = excerptBlockSpans(plan.body);
+    expect(spans).toHaveLength(1);
+    const anchored = spans.map((span, i) => ({ id: `a${i}`, ...span }));
+    expect(parseExcerpts(plan.body, anchored)).toEqual([expect.objectContaining({ exact: "the quoted sentence", url: "/api/media/paper.pdf", page: 12, prefix: "before", suffix: "after" })]);
+    expect(excerptBlockSpans(plan.without("The quoted sentence"))).toEqual([]);
   });
+
 });

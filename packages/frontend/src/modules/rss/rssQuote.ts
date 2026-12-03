@@ -1,8 +1,8 @@
-import { appendedBody, blockLinkSource, blockLinkText, excerptBlock, excerptsOfPage, sameExcerpt, sourceLine as excerptSourceLine, type Excerpt, type ExcerptSource } from "@onden/markdown";
+import { blockLinkSource, blockLinkText, excerptsOfPage, sameExcerpt, sourceLine as excerptSourceLine, type Excerpt, type ExcerptSource } from "@onden/markdown";
 import { getAppState, getNode } from "../../lib/appStore";
 import { nodeNeedsBody } from "../../lib/api";
 import { anchorSpansOf } from "../../lib/blockAnchorStore";
-import { dayNotes, noteWriter, reads, WriteActionError } from "../../lib/data";
+import { dayNotes, noteBodyEdits, noteWriter, reads, type BodyEditResult } from "../../lib/data";
 import { t } from "../../lib/i18n";
 import { PREFS, getPref, setPref } from "../../lib/prefs";
 import { randomUUID } from "../../lib/uuid";
@@ -20,7 +20,7 @@ import { isNote } from "@onden/markdown/contract";
 //     device already knows (worked out once, in the background, when the
 //     article opens), so a passage is not written twice without a click ever
 //     waiting on a lookup;
-//   appendToNote(targetId, block)             — the same append for any block
+//   lib/data noteBodyEdits.appendToNote       — the same append for any block
 //     (「引用到筆記」 › 加到現有筆記… with this session's excerpts);
 //   startDraft({ embeds, source, destination }) — 「引用到筆記」 › 新草稿.
 //
@@ -28,12 +28,10 @@ import { isNote } from "@onden/markdown/contract";
 // embed `![[Note/first words]]` shows it elsewhere without copying it
 // (docs/architecture/excerpts.md).
 //
-// Every write is the normal note writer (lib/data/noteWriter): optimistic,
-// mirrored, sent or durably queued offline. An append never overwrites: it
-// sends the note's body as it was read (`baseMarkdown`), so the server's
-// three-way merge keeps edits made elsewhere meanwhile (docs/architecture/
-// note-writes.md). Its `undo` removes exactly the appended text — again
-// through the merge — and nothing else; it is one undo step.
+// Every append is lib/data noteBodyEdits (the one writer of excerpts, shared
+// with a PDF page's highlights): the normal note writer, optimistic, mirrored,
+// sent or durably queued offline, never overwriting (it merges on the body it
+// read); its `undo` removes exactly the appended text, one undo step.
 
 export type QuoteSource = ExcerptSource;
 
@@ -46,46 +44,7 @@ export const quoteSourceLine = (source: QuoteSource): string => excerptSourceLin
 /** `status`: "synced" accepted by the server, "queued" durably saved on this
  *  device (it syncs later). `undo` removes the appended text: true when it
  *  did, false when the note no longer ends with it anywhere (edited away). */
-export type AppendResult = { status: "synced" | "queued"; undo: () => Promise<boolean> };
-
-/** A note's current body: the store's copy, or the server's when the store
- *  holds a slim row without one. */
-async function bodyOf(targetId: string): Promise<string> {
-  const node = getNode(targetId);
-  if (!node) throw new WriteActionError(t("This note is no longer available. Keep your draft and reopen the note."));
-  if (!nodeNeedsBody(node)) return node.markdown ?? "";
-  try {
-    return (await reads.notes.full(targetId)).markdown ?? "";
-  } catch {
-    // Appending to a body this device does not have could overwrite it.
-    throw new WriteActionError(t("Connect to add to this note: its text is not on this device yet."));
-  }
-}
-
-/** Append `block` to the end of note `targetId` (`block` may be made from the
- *  body being appended to).
- *  Throws (already reported by the writer, or a WriteActionError for the
- *  caller to show) when refused. */
-export async function appendToNote(targetId: string, block: string | ((base: string) => string)): Promise<AppendResult> {
-  const base = await bodyOf(targetId);
-  const next = appendedBody(base, typeof block === "string" ? block : block(base));
-  // What the append put after the note's last text, and the trailing
-  // whitespace it replaced (undo puts that back, so the body is as before).
-  const kept = base.replace(/\s+$/, "");
-  const added = next.slice(kept.length);
-  const tail = base.slice(kept.length);
-  const res = await noteWriter.patch(targetId, { markdown: next }, { baseMarkdown: base });
-  return {
-    status: res.status === "queued" ? "queued" : "synced",
-    undo: async () => {
-      const now = await bodyOf(targetId);
-      const at = now.lastIndexOf(added);
-      if (at < 0) return false;
-      await noteWriter.patch(targetId, { markdown: now.slice(0, at) + tail + now.slice(at + added.length) }, { baseMarkdown: now });
-      return true;
-    },
-  };
-}
+export type AppendResult = BodyEditResult;
 
 /** `![[Note/first words]]` — the embed that shows an excerpt in another note, by the words the quote begins with (a part
  *  link, like the ones the editor's `!((` completion writes). Nothing is written into the note the excerpt is in. */
@@ -96,7 +55,7 @@ export function excerptEmbed(noteTitle: string, words: string): string {
 /** 「放進筆記」: the passage as an excerpt, appended to note `targetId`. `words`
  *  is what the quote begins with, for embedding it (excerptEmbed). */
 export async function appendQuote(targetId: string, quote: { passage: Passage; source: QuoteSource }): Promise<AppendResult & { words: string }> {
-  const res = await appendToNote(targetId, excerptBlock({ exact: quote.passage.text, prefix: quote.passage.prefix, suffix: quote.passage.suffix }, quote.source, untitledTitle()));
+  const res = await noteBodyEdits.appendExcerpt(targetId, { exact: quote.passage.text, prefix: quote.passage.prefix, suffix: quote.passage.suffix }, quote.source);
   return { ...res, words: quote.passage.text };
 }
 

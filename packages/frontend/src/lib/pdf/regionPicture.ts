@@ -1,0 +1,45 @@
+// A quoted area of a PDF page (`![[筆記|ink=r1:3@x,y,w,h]]`) as a picture: the part of the page inside the area, drawn by
+// pdf.js and cut out, for the embed to lay the page's strokes over (lib/embedSources drawingRegion). pdf.js loads only when
+// such an embed is shown. The area is in page units (1000 wide); the picture is drawn about twice as wide as the area is
+// shown at most, and never larger than MAX_PIXELS.
+
+import { createElement } from "../documentAccess";
+import { loadPdfCore } from "./pdfjs";
+
+const TARGET_WIDTH_PX = 1200;
+const MAX_PIXELS = 16_000_000;
+
+/** The part of page `pageNumber` of `file` inside `area` (page units, the page `unitsWide` wide) as an image address, with
+ *  the page's size in units; null when the file or the page cannot be read. */
+export async function pdfRegionPicture(file: string, pageNumber: number, area: { x: number; y: number; w: number; h: number }, unitsWide = 1000): Promise<{ href: string; page: { width: number; height: number } } | null> {
+  let task: { destroy(): Promise<void> } | null = null;
+  try {
+    const core = await loadPdfCore();
+    const opened = core.getDocument({ url: file });
+    task = opened;
+    const doc = await opened.promise;
+    const page = await doc.getPage(pageNumber);
+    const base = page.getViewport({ scale: 1 });
+    const units = unitsWide / base.width; // units per PDF point
+    const pageHeight = base.height * units;
+    // CSS-free pixels per unit: the area about TARGET_WIDTH_PX wide, the whole page within MAX_PIXELS.
+    let perUnit = TARGET_WIDTH_PX / Math.max(1, area.w);
+    perUnit = Math.min(perUnit, Math.sqrt(MAX_PIXELS / (unitsWide * pageHeight)));
+    const canvas = createElement("canvas");
+    canvas.width = Math.max(1, Math.round(area.w * perUnit));
+    canvas.height = Math.max(1, Math.round(area.h * perUnit));
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    // Only the area is drawn: the page shifted so the area's corner is at the canvas's.
+    const scale = perUnit * units;
+    await page.render({ canvasContext: context, canvas, viewport: page.getViewport({ scale }), transform: [1, 0, 0, 1, -area.x * perUnit, -area.y * perUnit] }).promise;
+    const href = canvas.toDataURL(); // PNG, the format every browser writes
+    canvas.width = 0;
+    canvas.height = 0;
+    return { href, page: { width: unitsWide, height: pageHeight } };
+  } catch {
+    return null;
+  } finally {
+    void task?.destroy().catch(() => null);
+  }
+}

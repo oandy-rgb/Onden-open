@@ -3,7 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const appendToNote = vi.fn();
-vi.mock("../modules", async (importOriginal) => ({ ...(await importOriginal<object>()), loadRssQuote: async () => ({ appendToNote: (...args: unknown[]) => appendToNote(...args), appendQuote: vi.fn() }) }));
+vi.mock("../lib/data", async (importOriginal) => {
+  const data = await importOriginal<typeof import("../lib/data")>();
+  return { ...data, noteBodyEdits: { ...data.noteBodyEdits, appendToNote: (...args: unknown[]) => appendToNote(...args) } };
+});
 const toasts: string[] = [];
 vi.mock("../lib/appStore", async (importOriginal) => ({ ...(await importOriginal<object>()), addToast: (message: string) => { toasts.push(message); } }));
 

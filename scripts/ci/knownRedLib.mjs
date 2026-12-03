@@ -5,6 +5,7 @@
 //   stillListedButPassed   a listed test that passed in a run's per-test results must be taken off (knownRed.mjs fresh, on main)
 //   testArea       what an entry covers: the test file's import closure plus what every such test depends on
 //   ciResultsProblems   ci.yml writes and uploads the per-test results of every required vitest job
+//   judgeRedRun    the merge gate: may a red run be merged on the list? (scripts/ci/knownRedGate.mjs, scripts/ci/mergeGate.sh check 1)
 // Tests: packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts.
 import { OWNER_CONSENT_LINK } from "../ratchetLib.mjs";
 
@@ -259,4 +260,72 @@ export function ciResultsProblems(yaml) {
     }
   }
   return problems;
+}
+
+// ---- the merge gate's judgement of a red run (scripts/ci/mergeGate.sh, check 1) ----
+
+/** Expired entries: each blocks every train, green or red, until it is fixed or the owner extends it (proposal §2.1, §7.2). */
+export const expiredEntries = (entries, today) => entries.filter((e) => typeof e?.until === "string" && e.until < today)
+  .map((e) => `清單上的 ${e.test} 已在 ${e.until} 到期，擋住每一班車：修好它（刪掉這一筆），或擁有者附連結延期一次（${e.issue}）`);
+
+/** Ancestor suites a failed test explains: its file and each describe above it. More failed suites than these is a hook or file error. */
+const explainedSuites = (failed) => new Set(failed.flatMap((t) => {
+  const parts = t.id.split(" > ");
+  return parts.slice(0, -1).map((_, k) => parts.slice(0, k + 1).join(" > "));
+}));
+
+/**
+ * May a run whose required jobs are not all green be merged on the known-red list? (proposal §2.2, §6) All must hold:
+ *  - every required job that is not green failed (not timed out, not cancelled), only in test steps that wrote per-test results
+ *    (RESULT_JOBS), with no unhandled error, no file or hook error and no unexpected skip in them;
+ *  - every failed test is on the list for that job, and its failure message matches the entry's signature;
+ *  - the train's changes (`changed`: origin/main to the tested commit) touch the area of none of those entries;
+ *  - no entry has expired (that one holds for a green run too: expiredEntries).
+ * `jobs`: the run's required jobs, `{ name, conclusion, steps: [{ name, conclusion }] }`. `results(artifact, file)`: the parsed
+ * report or null. `tree`: the tested commit (testArea). Returns `{ refusals, released: [{ test, job, issue }] }`.
+ */
+export function judgeRedRun({ entries, jobs, results, changed, tree, today }) {
+  const refusals = [...expiredEntries(entries, today)];
+  const released = [];
+  const used = new Map();
+  // Called because the run is not green: a jobs answer with no red job contradicts that, and nothing can be let through on it.
+  if (!jobs.some((j) => j.conclusion !== "success")) refusals.push("這次 run 不算全綠，工作清單裡卻沒有紅的必跑工作：前後讀到的不一致，不能放行");
+  for (const job of jobs) {
+    if (job.conclusion === "success") continue;
+    const at = `「${job.name}」`;
+    if (job.conclusion !== "failure") { refusals.push(`${at}的結論是 ${job.conclusion}（逾時、取消或沒跑），沒有逐則結果，不能靠清單放行`); continue; }
+    const kind = RESULT_JOBS.find((r) => r.job === job.name);
+    if (!kind) { refusals.push(`${at}紅了，它沒有逐則測試結果（建置、型別檢查、lint、guard lane 或只跑這班車改到的測試），不能靠清單放行`); continue; }
+    const failedSteps = (job.steps ?? []).filter((s) => s.conclusion === "failure");
+    if (failedSteps.length === 0) { refusals.push(`${at}紅了，卻沒有哪一步是紅的：看不出原因，不能靠清單放行`); continue; }
+    for (const step of failedSteps) {
+      const file = kind.steps[step.name];
+      if (!file) { refusals.push(`${at}的「${step.name}」紅了，那不是測試步驟（安裝、建置、型別檢查、lint…），不能靠清單放行`); continue; }
+      const report = results(kind.artifact, file);
+      if (!report) { refusals.push(`${at}的「${step.name}」紅了，卻沒有逐則結果（${kind.artifact}/${file}）：可能是型別檢查或測試之前就壞了，不能靠清單放行`); continue; }
+      const extra = report.onden;
+      if (!extra) { refusals.push(`${at}的逐則結果沒有 onden 欄位（不是 scripts/lib/testResultsReporter.mjs 寫的），不能靠清單放行`); continue; }
+      if (extra.unhandledErrors > 0) refusals.push(`${at}的「${step.name}」有 ${extra.unhandledErrors} 個測試以外的錯誤，不能靠清單放行`);
+      if (extra.unexpectedSkips > 0) refusals.push(`${at}的「${step.name}」有沒列在清單上的略過（skip gate），不能靠清單放行`);
+      if (extra.reason === "interrupted") refusals.push(`${at}的「${step.name}」被中斷，結果不完整，不能靠清單放行`);
+      for (const f of report.testResults ?? []) if (f.message) refusals.push(`${at}：${repoPath(f.name)} 整個檔案出錯（不是單一測試紅），不能靠清單放行`);
+      const failed = testsInReport(report).filter((t) => t.status === "failed");
+      if (failed.length === 0) { refusals.push(`${at}的「${step.name}」紅了，逐則結果裡卻沒有紅的測試，不能靠清單放行`); continue; }
+      if ((report.numFailedTestSuites ?? 0) > explainedSuites(failed).size) refusals.push(`${at}的「${step.name}」有測試以外的失敗（beforeAll／afterAll 之類），不能靠清單放行`);
+      for (const t of failed) {
+        const entry = entries.find((e) => e.test === t.id && (e.jobs ?? []).some((j) => jobMatches(j, job.name)));
+        if (!entry) { refusals.push(`${at}：${t.id} 紅了，不在 main 已知紅清單上（或清單沒列這個工作）`); continue; }
+        let signature;
+        try { signature = new RegExp(entry.signature); } catch { refusals.push(`${at}：${t.id} 那一筆的 signature 不是有效的正規表示式`); continue; }
+        if (!signature.test(t.failureMessages.join("\n"))) { refusals.push(`${at}：${t.id} 紅了，但失敗訊息和清單那一筆的 signature 不同：換了一種壞法，要查`); continue; }
+        released.push({ test: t.id, job: job.name, issue: entry.issue });
+        used.set(entry.test, entry);
+      }
+    }
+  }
+  for (const entry of used.values()) {
+    const hit = touched(entryArea(entry, tree), changed);
+    if (hit.length) refusals.push(`這班車改到 ${entry.test} 的範圍（${hit.slice(0, 5).join("、")}${hit.length > 5 ? ` 等 ${hit.length} 個` : ""}）：那則紅可能就是這班車造成的，要查清楚`);
+  }
+  return { refusals, released: refusals.length ? [] : released };
 }

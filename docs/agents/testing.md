@@ -111,11 +111,13 @@ markdown 守門的 `test/guards/sources.ts` 的 `nameLengthLimitSites`／`builds
 **每次合併前都要過守門通道**：`scripts/guard-lane.sh`（筆電約 3.5 分鐘，雲端也能跑）。公開庫的 CI 手動啟動時也會跑它（`gh workflow run ci.yml --repo oandy-rgb/Onden-open --ref <分支>`；PR 說明有「不需要更新說明」時加 `-f pr_body=不需要更新說明`），所以推公開庫的那一次同時是守門的那一次，不必在筆電另跑。它依序跑 markdown 套件完整測試（裡面的守門會掃前後端原始碼）、
 site 套件測試、後端與前端的 `src/test/guards/`、`ratchet:check`、`changes:check`、合併閘門的自我測試（`scripts/merge-gate-selftest.sh`）、`audit:check`（`scripts/audit.mjs`：正式出貨套件的安全公告以 GHSA 編號比對 `scripts/audit-baseline.json`，多了就擋、修掉的要刪掉；要連 npm 公告資料庫，查不到時以 2 結束）。只跑自己那個套件的 PR 仍可能弄壞這些：
 2026-11-10 的 main 同時帶著過期的資料庫型別檔、五個紅的 markdown 守門和一個紅的 site 測試，每個都是「自己的套件全綠」的 PR 合進來的。
-合併的人在 PR 分支（已併入最新 main）上跑，紅的不合併；雲端任務的驗證清單也要列這一條。它不取代完整套件。實際合併只經過合併閘門 `scripts/ci/mergeGate.sh`（2026-11-23；規則見 `scripts/public-mirror/README.md`）：它查公開 CI 對測過的那棵樹全綠、PR 測完沒再推、審查結論可合併。
+合併的人在 PR 分支（已併入最新 main）上跑，紅的不合併；雲端任務的驗證清單也要列這一條。它不取代完整套件。實際合併只經過合併閘門 `scripts/ci/mergeGate.sh`（2026-11-23；規則見 `scripts/public-mirror/README.md`）：它查公開 CI 對測過的那棵樹全綠（或紅的都靠下面的已知紅清單放行）、PR 的 base 是 main、PR 測完沒再推、審查結論可合併。
 
 **main 已知紅清單與逐則結果**（擁有者 2026-12-03 採用，PR #2307 的提案；issue #2309）：`scripts/ci/known-red-on-main.json` 列 main 上本來就紅的單一測試，每筆有 `test`（和 vitest 印的一樣：檔案路徑 > 測試名稱）、`jobs`、`issue`、`area`（issue 指名的檔；測試檔的 import 閉包另外算）、`signature`（失敗訊息的正規表示式）、`evidence`（沒有車上 PR 的 main 也紅的證據：run 連結或重放指令與結果）、`added`、`until`。
 守門通道跑 `node scripts/ci/knownRed.mjs check`（`scripts/ci/knownRedLib.mjs`）：欄位齊全、`until` 最多 `added` 加 7 天、延期只能一次而且 `extended` 要附擁有者同意的連結（最多到加 14 天；和 `origin/main` 那一份比，`added` 不能改）、最多 5 筆；同時查 `ci.yml` 每個必跑的 vitest 工作都寫出並上傳逐則結果。
 逐則結果：`ONDEN_TEST_RESULTS=<檔>` 時 vitest 另外寫一份 JSON（`scripts/lib/testResultsReporter.mjs`，多一個 `onden` 欄位記測試以外的錯誤與 skip gate 的發現；skip gate 在紅的一輪也會算，只是不另外讓它失敗），CI 以 `test-results-*` artifact 上傳；測試步驟之後的步驟在測試紅了也照跑，紅燈不會讓後面的測試或建置沒跑到。
+合併閘門（`scripts/ci/mergeGate.sh` 第 1 項，判斷在 `scripts/ci/knownRedGate.mjs`／`knownRedLib.mjs` 的 `judgeRedRun`）：必跑工作紅的時候，下面全部成立才放行——那個工作的每一則失敗都在清單上、列了這個工作、失敗訊息符合那一筆的 `signature`；這班車的改動（`origin/main` 到測過的 commit）沒有碰到那些條目的範圍；每一筆都還沒到期。沒有逐則結果的紅（建置、型別檢查、lint、guard lane、只跑改到的測試、逾時或取消、測試以外的錯誤、沒列的略過、整個檔案或 hook 出錯）一律不放行；閘門輸出逐則列出「靠清單放行」的紅與 issue。到期的條目不管紅綠都擋住每一班車。收據（`sameTreeReceipt.sh`）照舊只認真的綠。閘門也拒絕 base 不是 main 的 PR（#2272：疊在別張分支上的 PR 被合進那條分支，main 沒有它）。
+**重跑只給機器的問題**（擁有者 2026-12-03 決定，取代 2026-11-28 的「重跑一次」）：測試失敗一律不重跑。不是這班車造成的，附 main 上也紅的證據加進清單，閘門自己會放行；是這班車造成的，退回 PR。只有測試之前的步驟失敗（checkout、安裝、建 Postgres 映像、建資料庫），或工作逾時又沒有任何測試結果，才算機器問題，可以重跑失敗的工作。
 清單上的測試在 main 的 run 裡變綠，`ci.yml` 的 `known-red-fresh` 工作（只在公開庫的 main）就紅，要把那一筆刪掉。`node scripts/ci/knownRed.mjs area "<test>"` 印出一筆涵蓋的檔案（import 閉包、套件的 setup 檔、資料庫測試的遷移與 `schema.sql`）。測試：`packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts`。
 
 **離線的端對端 spec 先等「離線就緒」（2026-11-18）**：`setOffline(true)` 之前呼叫 `expectOfflineReady(page)`（`e2e/fullstack/helpers.ts`）。harness 要等閒置時的離線預熱

@@ -637,7 +637,8 @@ jobs:
     name: Scheduled — fuzz · Astro head · parity tool
     runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
-    timeout-minutes: 70
+    # the exhaustive steps take about 50 minutes together (one note: 3 + 15; the tree: 15 + 27, measured on a shared 4-core machine)
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -653,11 +654,19 @@ jobs:
       - name: Exhaustive small scope of the merge core (3 nodes × 4 changes)
         if: success() || failure()
         working-directory: packages/backend
-        run: STAMPED_EXHAUSTIVE_NODES=3 STAMPED_EXHAUSTIVE_OPS=4 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts
+        run: STAMPED_EXHAUSTIVE_NODES=3 STAMPED_EXHAUSTIVE_OPS=4 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "to one note"
       - name: Exhaustive small scope of the merge core (2 nodes × 6 changes)
         if: success() || failure()
         working-directory: packages/backend
-        run: STAMPED_EXHAUSTIVE_OPS=6 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts
+        run: STAMPED_EXHAUSTIVE_OPS=6 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "to one note"
+      - name: Exhaustive small scope of the merge core, the tree (3 nodes × 3 changes)
+        if: success() || failure()
+        working-directory: packages/backend
+        run: STAMPED_EXHAUSTIVE_TREE_NODES=3 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "tree of three notes"
+      - name: Exhaustive small scope of the merge core, the tree (2 nodes × 4 changes)
+        if: success() || failure()
+        working-directory: packages/backend
+        run: STAMPED_EXHAUSTIVE_TREE_OPS=4 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "tree of three notes"
       - name: Astro page tests
         if: success() || failure()
         working-directory: packages/frontend

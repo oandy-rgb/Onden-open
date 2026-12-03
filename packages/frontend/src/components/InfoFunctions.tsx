@@ -2,6 +2,7 @@ import { Suspense, useState } from "react";
 import { ChevronRight, Minus, Plus } from "lucide-react";
 import { useT } from "../lib/i18n";
 import type { ContentNode } from "../lib/api";
+import type { ReadStatus } from "../lib/data";
 import type { NoteFunctionRow } from "../modules";
 import { classNames } from "../lib/utils";
 import "./InfoFunctions.css";
@@ -18,7 +19,16 @@ const DETAILS_SHOWN = 3;
 // Under it one line 「還能用在這則」: features that can be used here but have no tie
 // yet. The rows come from hooks/useNoteFunctions; this file knows no feature.
 
-type Props = { node: ContentNode; rows: readonly NoteFunctionRow[] };
+type Props = { node: ContentNode; rows: readonly NoteFunctionRow[]; tasksStatus?: ReadStatus };
+
+/** One quiet line under the cards when what they say about tasks is not yet what the server holds; none when it is
+ *  (current) or still loading. Said once for the panel: a row never carries its own mark. */
+function taskStatusLine(status: ReadStatus, t: ReturnType<typeof useT>): string | null {
+  if (status === "pending") return t("Still saving…");
+  if (status === "offline") return t("Offline: this note's tasks will update once you are back online.");
+  if (status === "failed") return t("Some changes to this note were not accepted, so the task list may be out of date. Your text is kept.");
+  return null;
+}
 
 function Card({ row, open, onToggle }: { row: NoteFunctionRow; open: boolean; onToggle: () => void }) {
   const t = useT();
@@ -47,13 +57,15 @@ function Card({ row, open, onToggle }: { row: NoteFunctionRow; open: boolean; on
   );
 }
 
-export default function InfoFunctions({ node, rows }: Props) {
+export default function InfoFunctions({ node, rows, tasksStatus = "current" }: Props) {
   const t = useT();
+  const statusLine = taskStatusLine(tasksStatus, t);
   const [openId, setOpenId] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const related = rows.filter((row) => row.related);
   const more = rows.filter((row) => !row.related && !row.Custom);
-  if (related.length === 0 && more.length === 0) return <p className="info-panel-quiet">{t("Nothing here ties to this note yet.")}</p>;
+  const statusNote = statusLine && <p className="info-fn-sync" role="status">{statusLine}</p>;
+  if (related.length === 0 && more.length === 0) return <><p className="info-panel-quiet">{t("Nothing here ties to this note yet.")}</p>{statusNote}</>;
   return (
     <section className="info-fn" aria-label={t("Functions")}>
       {related.length > 0 && (
@@ -91,6 +103,7 @@ export default function InfoFunctions({ node, rows }: Props) {
           )}
         </>
       )}
+      {statusNote}
     </section>
   );
 }

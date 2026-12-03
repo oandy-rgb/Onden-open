@@ -103,7 +103,7 @@ function NodeInspector({
   // The 「功能」 tab is about the note on screen: not on a board's card.
   const functionsNode = noHeadings || !onRunNoteCommand ? null : node;
   const nav = useMemo<NoteFunctionNav>(() => ({ ...functionNav, openNote: onSelectNode, showContent: onShowContent }), [functionNav, onSelectNode, onShowContent]);
-  const functionRows = useNoteFunctions(functionsNode, nav, onRunNoteCommand ?? NO_RUN);
+  const { rows: functionRows, tasksStatus } = useNoteFunctions(functionsNode, nav, onRunNoteCommand ?? NO_RUN);
   const noteSwitches = useNoteSwitchList(functionsNode, canEdit);
   // Old properties keep the tags tab worth opening on a note with no tag.
   const hasOldFields = !!node && hasShownAttributes(node.attrs);
@@ -159,7 +159,7 @@ function NodeInspector({
           )
           : tab === "functions" ? (
             <>
-              <Suspense fallback={null}><InfoFunctions node={node} rows={functionRows} /></Suspense>
+              <Suspense fallback={null}><InfoFunctions node={node} rows={functionRows} tasksStatus={tasksStatus} /></Suspense>
               <NoteSwitches node={node} switches={noteSwitches} />
             </>
           ) : tab === "tags" ? (

@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { getOldestPendingWriteAt, getPendingWrites, type PendingWrite } from "../localDb";
-import { targetIds } from "../pendingWriteTargets";
+import { targetIds, writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { isSendingHere } from "./sendingHere";
 import { refusedWriteOwed } from "./storageSteps";
 
@@ -29,6 +29,54 @@ export type SendRetry = { reason: SendFailureReason; attempts: number };
  *  its way is not "waiting", so the counter, the stuck notice and "sync pending changes first" leave it out. */
 export async function waitingWrites(): Promise<PendingWrite[]> {
   return (await getPendingWrites()).filter((write) => !isSendingHere(write.idem_key) && !refusedWriteOwed(write.idem_key));
+}
+
+/** Every write this device has recorded and the server has not yet confirmed, as what each acts on: rows waiting in the
+ *  queue AND saves on their way from this page (the row exists from `recordWrite` on). The counter above leaves the
+ *  second kind out on purpose ("waiting" is work for a drain); a read's status must not: until the server answers, the
+ *  value the screen shows is not yet what the server holds. Kept without bodies; `targets` were decided when the write
+ *  was queued (pendingWriteTargets). Keyed by idempotency key, the identity a retry keeps. */
+type UnconfirmedWrite = TargetedWrite & { idemKey: string | null; since: number };
+let unconfirmed: readonly UnconfirmedWrite[] = [];
+const unconfirmedNow = new Map<string, UnconfirmedWrite>();
+
+function publishUnconfirmed(next: readonly UnconfirmedWrite[]): void {
+  if (next.length === unconfirmed.length && next.every((write, i) => write === unconfirmed[i])) return;
+  unconfirmed = next;
+  emit();
+}
+
+/** `since` (ms since epoch) is when this device first knew of the write; it lives with the fact so every reader of the
+ *  list counts "how long unconfirmed" from the same moment. A row read back from the queue keeps the time already
+ *  noted for its key (queue rows carry no time of their own). */
+function summarize(write: Pick<TargetedWrite, "method" | "path" | "body" | "targets">, idemKey: string | null): UnconfirmedWrite {
+  const since = (idemKey && unconfirmedNow.get(idemKey)?.since) || Date.now();
+  return { idemKey, method: write.method, path: write.path, targets: writeTargets(write), since };
+}
+
+/** A write's row is about to exist (or just does): it counts as unconfirmed until `settleUnconfirmed`. */
+export function noteUnconfirmed(request: { idemKey: string } & Pick<TargetedWrite, "method" | "path" | "body">): void {
+  const entry = summarize(request, request.idemKey);
+  unconfirmedNow.set(request.idemKey, entry);
+  publishUnconfirmed([...unconfirmed.filter((write) => write.idemKey !== request.idemKey), entry]);
+}
+
+/** The server answered the write (accepted or refused: a refusal is the person's to handle, see writeRecovery). */
+export function settleUnconfirmed(idemKey: string): void {
+  unconfirmedNow.delete(idemKey);
+  publishUnconfirmed(unconfirmed.filter((write) => write.idemKey !== idemKey));
+}
+
+/** Re-read from the queue's rows (boot, after a drain), keeping the saves this page is still sending: their row may
+ *  not have been committed when the rows were read. */
+function reseedUnconfirmed(rows: PendingWrite[]): void {
+  const fromRows = rows.filter((row) => !refusedWriteOwed(row.idem_key)).map((row) => summarize(row, row.idem_key));
+  const keys = new Set(fromRows.map((write) => write.idemKey));
+  const onTheirWay = [...unconfirmedNow.values()].filter((write) => write.idemKey !== null && isSendingHere(write.idemKey) && !keys.has(write.idemKey));
+  const next = [...fromRows, ...onTheirWay];
+  unconfirmedNow.clear();
+  for (const write of next) if (write.idemKey) unconfirmedNow.set(write.idemKey, write);
+  publishUnconfirmed(next);
 }
 
 let pendingCount = 0;
@@ -83,7 +131,9 @@ export function setPending(n: number): void {
 export async function refreshPendingCount(sendFailure?: SendFailureReason | null): Promise<void> {
   if (sendFailure !== undefined) noteSendFailure(sendFailure);
   try {
-    const writes = await waitingWrites();
+    const rows = await getPendingWrites();
+    const writes = rows.filter((write) => !isSendingHere(write.idem_key) && !refusedWriteOwed(write.idem_key));
+    reseedUnconfirmed(rows);
     setPending(writes.length);
     const next = await stuckFrom(writes);
     if (writes.length === 0) retrying = null;
@@ -117,4 +167,9 @@ export function usePendingStuck(): StuckWrites | null {
 
 export function usePendingRetry(): SendRetry | null {
   return useSyncExternalStore(subscribe, () => retrying, () => null);
+}
+
+/** The writes recorded here and not yet confirmed by the server (see `UnconfirmedWrite`). */
+export function usePendingWriteList(): readonly UnconfirmedWrite[] {
+  return useSyncExternalStore(subscribe, () => unconfirmed, () => unconfirmed);
 }

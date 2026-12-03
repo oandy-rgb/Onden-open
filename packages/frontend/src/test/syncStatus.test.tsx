@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 
 vi.mock("../lib/localDb", () => ({
-  getPendingWrites: vi.fn(async () => [{ id: 1 }, { id: 2 }]),
+  getPendingWrites: vi.fn(async () => [{ id: 1, method: "PATCH", path: "/api/nodes/a", body: null, idem_key: "k1", attempts: 0 }, { id: 2, method: "PATCH", path: "/api/nodes/b", body: null, idem_key: "k2", attempts: 0 }]),
   addPendingWrite: vi.fn(async () => null),
 }));
 

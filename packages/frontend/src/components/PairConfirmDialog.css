@@ -1,0 +1,26 @@
+/* The owner's confirmation of a device (PairConfirmDialog.tsx): inside ReconfirmDialog, and a small dialog of its own for the answer (--box). */
+.pair-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-space-4);
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.pair-confirm--box {
+  width: 460px;
+  padding: var(--ac-space-8);
+  border-radius: var(--ac-radius-lg);
+  background: var(--ac-surface);
+  color: var(--ac-ink);
+  box-shadow: var(--ac-shadow-float);
+}
+.pair-confirm p { margin: 0; line-height: var(--ac-lh-ui); }
+.pair-confirm-title { margin: 0; font-size: var(--ac-fs-lg); }
+.pair-confirm-field { display: flex; flex-direction: column; gap: var(--ac-space-2); }
+.pair-confirm-fine { font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
+.pair-confirm-code {
+  font-size: var(--ac-fs-title-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--ac-fw-semibold);
+}
+.pair-confirm-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }

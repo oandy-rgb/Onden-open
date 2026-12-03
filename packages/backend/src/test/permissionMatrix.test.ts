@@ -94,7 +94,10 @@ const PUBLIC = (p: string) =>
 describe.skipIf(!isTestDb)("permission matrix (real app, DB)", () => {
   let WS = "";
   let renderer: Awaited<ReturnType<typeof startFakeRenderer>> | null = null;
-  afterAll(async () => { await renderer?.close(); });
+  afterAll(async () => {
+    await renderer?.close();
+    delete process.env.ONDEN_PEER_TRANSPORT;
+  });
   let openNodeId = "";
   let labelTagId = "";
   let restrictedId = "";
@@ -102,6 +105,7 @@ describe.skipIf(!isTestDb)("permission matrix (real app, DB)", () => {
   let viewerExternalId = "";
   let inventory: string[] = [];
   let adminBroken = new Set<string>();
+  let peerRequestId = "";
 
   // Concrete value for each known path param. UNKNOWN params throw — the
   // completeness gate for newly mounted parameterized routes.
@@ -132,6 +136,8 @@ describe.skipIf(!isTestDb)("permission matrix (real app, DB)", () => {
         case "key": return "nosuchpref";
         // GET /api/nodes/:id/block-home/:ref ([[A#^id]] fallback) — no note holds it → { home: null }.
         case "ref": return "nosuchref";
+        // GET /api/peer/pair/:requestId (adding a device): a request that is waiting — the owner's page; 401 anonymous, 403 for anyone else
+        case "requestId": return peerRequestId;
         default:
           throw new Error(
             `permissionMatrix: no substitution for :${name} in ${path} — a new parameterized GET route appeared; extend fill() deliberately`,
@@ -163,6 +169,12 @@ describe.skipIf(!isTestDb)("permission matrix (real app, DB)", () => {
   beforeAll(async () => {
     await q(`INSERT INTO workspaces (name, slug) VALUES ('Test','default') ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name`);
     WS = await getWorkspaceId();
+    // the own-node transport's routes answer (they are 404 while it is off)
+    process.env.ONDEN_PEER_TRANSPORT = "1";
+    peerRequestId = (await q<{ id: string }>(
+      `INSERT INTO sync_peer_requests (workspace_id, node, kind, name, secret_hash, expires_at)
+       VALUES ($1, gen_random_uuid()::text, 'desktop', 'pm-device', repeat('a', 64), now() + interval '10 minutes') RETURNING id::text`, [WS],
+    )).rows[0]!.id;
     // The zip export asks the frontend for each page; a stand-in answers.
     renderer = await startFakeRenderer(() => WS);
     await q(

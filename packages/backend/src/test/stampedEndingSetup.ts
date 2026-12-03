@@ -28,6 +28,15 @@ vi.mock("../spine/stampedImport.js", async (original) => {
       const e = await ending();
       return e.engineCall("join", ws, e.joinSource(ws), null, () => real.markJoinDone(ws, ...rest));
     },
+    // a bundle taken in segments is one exchange of its sender (the header names it); what the timer takes later is one too, recorded once it is taken
+    receiveChangeBundle: async (ws: string, pages: Parameters<typeof real.receiveChangeBundle>[1], options?: Parameters<typeof real.receiveChangeBundle>[2]) =>
+      (await ending()).engineCall("bundle", ws, typeof pages?.[0]?.sender === "string" ? pages[0].sender : null, pages?.[0] ? { ...pages[0], items: [] } : null, () => real.receiveChangeBundle(ws, pages, options)),
+    resumeChangeBundles: async (options?: Parameters<typeof real.resumeChangeBundles>[0]) => {
+      const out = await real.resumeChangeBundles(options);
+      const e = await ending();
+      for (const r of out) if (r.outcome === "taken") await e.engineCall("bundle", r.workspaceId, r.sender ?? null, null, async () => ({ stored: r.stored }));
+      return out;
+    },
     mergeUnitsIntoWorkspace: async (ws: string, ...rest: [Parameters<typeof real.mergeUnitsIntoWorkspace>[1], Parameters<typeof real.mergeUnitsIntoWorkspace>[2]?]) =>
       (await ending()).engineCall("units", ws, null, null, () => real.mergeUnitsIntoWorkspace(ws, ...rest)),
   };

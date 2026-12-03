@@ -7,6 +7,8 @@ export { backgroundWrite, runBackgroundWrite } from "./backgroundWrite";
 export { backupRestore } from "./backupRestore";
 export { backupLimits, sizeLabel } from "./backupLimits";
 export { freshProof } from "./freshProof";
+export { joinScreenHere, peerPairing, useJoinScreenHere } from "./peerPairing";
+export type { HubState, PairingRequest } from "./peerPairing";
 export type { FreshProofPurpose } from "./freshProof";
 export type { UploadedBackup } from "./backupRestore";
 export { importCanvasFile } from "./canvasImport";

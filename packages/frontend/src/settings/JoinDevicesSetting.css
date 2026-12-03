@@ -1,0 +1,29 @@
+/* Settings › Your data › Join your devices (JoinDevicesSetting.tsx). The QR code sits beside its words when the dialog is wide and above them when it is narrow
+   (a phone, or a narrow window): the dialog's own width decides, not the window's. */
+.join-devices {
+  container: join-devices / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-space-5);
+  box-sizing: border-box;
+  width: 520px;
+  max-width: 100%;
+  padding: var(--ac-space-8);
+  border-radius: var(--ac-radius-lg);
+  background: var(--ac-surface);
+  color: var(--ac-ink);
+  box-shadow: var(--ac-shadow-float);
+}
+.join-devices p { margin: 0; line-height: var(--ac-lh-ui); }
+.join-devices-title { margin: 0; font-size: var(--ac-fs-lg); }
+.join-devices-field { display: flex; flex-direction: column; gap: var(--ac-space-2); }
+.join-devices-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
+.join-devices-pair { display: flex; gap: var(--ac-space-6); align-items: center; }
+.join-devices-pair .qr-code { flex: 0 0 12rem; width: 12rem; }
+.join-devices-pair-text { display: flex; flex-direction: column; gap: var(--ac-space-4); min-width: 0; }
+.join-devices-code { font-size: var(--ac-fs-title-sm); font-variant-numeric: tabular-nums; font-weight: var(--ac-fw-semibold); }
+.join-devices-fine { font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
+@container join-devices (max-width: 440px) {
+  .join-devices-pair { flex-direction: column; align-items: stretch; }
+  .join-devices-pair .qr-code { flex: none; width: min(100%, 14rem); margin-inline: auto; }
+}

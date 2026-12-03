@@ -957,6 +957,13 @@ export interface SyncClock {
   writes_without_mutate: Generated<Int8>;
 }
 
+export interface SyncInbox {
+  content: Json;
+  kind: string;
+  n: number;
+  workspace_id: string;
+}
+
 export interface SyncJoin {
   applied_through: Generated<number>;
   cut_seq: Int8;
@@ -985,6 +992,52 @@ export interface SyncOrigins {
   origin: string;
   since: Generated<Timestamp>;
   vouched_by: string;
+  workspace_id: string;
+}
+
+export interface SyncPeerRequests {
+  confirmed_at: Timestamp | null;
+  confirmed_by: string | null;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  from_address: string | null;
+  id: Generated<string>;
+  kind: string;
+  name: string;
+  node: string;
+  peer_id: string | null;
+  secret_hash: string;
+  workspace_id: string;
+  wrong_codes: Generated<number>;
+}
+
+export interface SyncPeers {
+  clone_suspected_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  credential: string | null;
+  credential_hash: string | null;
+  credential_used_at: Timestamp | null;
+  failures: Generated<number>;
+  hub_url: string | null;
+  id: Generated<string>;
+  joined_cut: Int8 | null;
+  joined_from: string | null;
+  kind: string;
+  last_attempt_at: Timestamp | null;
+  last_peer_have: Json | null;
+  last_refusal_at: Timestamp | null;
+  last_refusal_code: string | null;
+  last_success_at: Timestamp | null;
+  name: string;
+  next_try_at: Timestamp | null;
+  own_node_at_pairing: string;
+  peer_node: string;
+  peer_role: string;
+  revoked_at: Timestamp | null;
+  scope: Generated<string>;
+  served_cut: Int8 | null;
+  turn: string | null;
+  turn_pending: string | null;
   workspace_id: string;
 }
 
@@ -1142,9 +1195,12 @@ export interface DB {
   spaces: Spaces;
   structure_log: StructureLog;
   sync_clock: SyncClock;
+  sync_inbox: SyncInbox;
   sync_join: SyncJoin;
   sync_node: SyncNode;
   sync_origins: SyncOrigins;
+  sync_peer_requests: SyncPeerRequests;
+  sync_peers: SyncPeers;
   sync_restore_kept_node_id: SyncRestoreKeptNodeId;
   sync_stamp_heads: SyncStampHeads;
   sync_stamps: SyncStamps;

@@ -11,6 +11,7 @@
 // Completeness is enforced by the test: a mounted write route without an entry fails it, and so does an entry
 // that matches no mounted route.
 
+import { randomUUID } from "node:crypto";
 import { SWEEP_API_KEY, type SweepObjects } from "./sweepWriteWorld.js";
 
 export type SweepRequest = {
@@ -246,6 +247,13 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/review/blocks/:blockId/resume": (o) => ({ params: { blockId: o.block }, json: {} }),
   "DELETE /api/rss/mutes/:id": (o) => ({ params: { id: o.mute } }),
   "POST /api/rss/opml": () => ({ json: { opml: '<?xml version="1.0"?><opml version="2.0"><body><outline text="Sweep" xmlUrl="https://feed.test/sweep-opml.xml"/></body></opml>' } }),
+
+  // ── the own-node transport (the sweep switches it on): a device asking, the owner admitting on the phone, the device collecting and joining ──
+  "POST /api/peer/pair/request": () => ({ json: { node: randomUUID(), kind: "desktop", name: "Sweep device", secretHash: HASH } }),
+  "POST /api/peer/pair/collect": (_o, r) => ({ json: { requestId: r.peerAdded, secret: r.peerSecret } }),
+  "POST /api/peer/pair/:requestId/confirm": (o) => ({ params: { requestId: o.peerRequest }, headers: { "x-onden-fresh-proof": o.admitTicket }, json: { code: o.peerCode } }),
+  // a device's own credential; a session or a person signed in is not a device
+  "POST /api/peer/joined": (o) => ({ headers: { authorization: `Bearer ${o.peerCredential}` }, json: { cut: Number(o.peerCut) } }),
 };
 
 /** Routes whose request cannot succeed inside the test, each with the reason. Only shrinks (ratchet). */

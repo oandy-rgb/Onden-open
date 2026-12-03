@@ -1,0 +1,9 @@
+/* Dark on light in both themes: a phone camera reads a QR code by its contrast, and an inverted one is not read by every camera. */
+.qr-code {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.qr-code-light { fill: var(--ac-pure-white); }
+.qr-code-dark { fill: var(--ac-pure-black); }

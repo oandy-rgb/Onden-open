@@ -156,6 +156,7 @@ const OK_2XX: Array<{ route: string; reason: string }> = [
   { route: "POST /api/history/agent-runs/:runId/undo", reason: "mixed only: the caller's own run, a node id of A's that is not in it is `skipped` (history/agentRunUndo.ts); A's rows are unchanged (snapshot)" },
   { route: "POST /api/history/agent-runs/:runId/redo", reason: "mixed only: as the undo of an agent run: a node of A's that is not in the caller's run is `skipped`" },
   { route: "PATCH /api/boards/:id", reason: "mixed only: cards whose note the caller cannot read are dropped (boardWrites.applyBoardChanges), 200 for the rest; C's rows are checked for A's ids" },
+  { route: "POST /api/peer/pair/request", reason: "a device asks to be added to the CALLER's own workspace (the deployment's: services/peerAdmission.ts requestPairing writes one request there); the request names nothing of A" },
 ];
 /** A refused agent tool call is logged in the CALLER's workspace with the id it asked for (an audit trail of the
  *  caller's own request, not a reference that reads or changes A). */
@@ -176,6 +177,9 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
     process.env.ONDEN_SECRET_KEY = SWEEP_SECRET_KEY; // the AI key routes refuse without it
     aiService = await startFakeMessagesService(); // "test this key" and "set up an AI" ask the key's service for its models
     process.env.ONDEN_AI_BASE_URL_OVERRIDE = aiService.url;
+    // the own-node transport's routes answer (404 while it is off); A6 waived, as in every test that admits a device before the last tables are carried
+    // (services/peerAdmission.ts assertJoinable)
+    process.env.ONDEN_PEER_TRANSPORT = "1"; process.env.ONDEN_TEST_PEER_TABLES_WAIVED = "1";
     [A, C, D] = [await sideOf("swA"), await sideOf("swC"), await sideOf("swD")];
     aObjects = await buildSweepObjects(A, "A");
     aNeedles = needlesOf(aObjects);
@@ -184,6 +188,7 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
 
   afterAll(async () => {
     workspaceSwitch.ws = ""; delete process.env.ONDEN_SECRET_KEY; delete process.env.ONDEN_AI_BASE_URL_OVERRIDE;
+    delete process.env.ONDEN_PEER_TRANSPORT; delete process.env.ONDEN_TEST_PEER_TABLES_WAIVED;
     await aiService?.close();
   });
 

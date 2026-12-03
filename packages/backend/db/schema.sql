@@ -3934,9 +3934,12 @@ INSERT INTO schema_migrations (version) VALUES ('223_text_attributes_stamped') O
 INSERT INTO schema_migrations (version) VALUES ('224_sync_restore_kept_node_id') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('225_analyze_note_versions') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('226_stamp_triggers_use_the_key') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('228_sync_inbox') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('230_trash_groups') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('231_tag_description_versions') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('232_updated_at_follows_stamps') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('233_sync_peers') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('234_sync_peer_requests') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('235_slug_is_a_unit') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('236_snapshot_tables_travel') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('237_actors_travel') ON CONFLICT (version) DO NOTHING;
@@ -7543,6 +7546,15 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- 228: a change bundle is taken in bounded segments through a node-local inbox (db/migrations/228_sync_inbox.sql)
+CREATE TABLE IF NOT EXISTS sync_inbox (
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('header', 'page', 'segment', 'outcome')),
+  n integer NOT NULL CHECK (n >= 0),
+  content jsonb NOT NULL,
+  PRIMARY KEY (workspace_id, kind, n),
+  CHECK ((kind IN ('header', 'outcome')) = (n = 0))
+);
 -- 232: updated_at of the stamped tables other than notes is a function of the row's stamps, as a note's is (db/migrations/232_updated_at_follows_stamps.sql)
 CREATE OR REPLACE FUNCTION sync_updated_at_wall(p_ws uuid, p_table text, p_key text) RETURNS bigint AS $$
   WITH l AS (SELECT CASE p_table WHEN 'content_nodes' THEN ARRAY['content_nodes', 'content_nodes.tag_schema'] WHEN 'function_refs' THEN ARRAY['function_refs', 'function_refs.config']
@@ -8486,6 +8498,64 @@ BEGIN
     author = EXCLUDED.author, device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta;
 END;
 $$ LANGUAGE plpgsql;
+
+-- 233: the owner's own devices that exchange with each other (db/migrations/233_sync_peers.sql)
+CREATE TABLE IF NOT EXISTS sync_peers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id uuid NOT NULL,
+  peer_role text NOT NULL CHECK (peer_role IN ('device', 'hub')),
+  peer_node text NOT NULL,
+  own_node_at_pairing text NOT NULL,
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  kind text NOT NULL CHECK (kind IN ('desktop', 'browser', 'server')),
+  hub_url text,
+  credential_hash text UNIQUE,
+  credential_used_at timestamptz,
+  credential text,
+  served_cut bigint,
+  joined_cut bigint,
+  joined_from text,
+  turn text,
+  turn_pending text,
+  clone_suspected_at timestamptz,
+  scope text NOT NULL DEFAULT 'all' CHECK (scope = 'all'),
+  last_success_at timestamptz,
+  last_attempt_at timestamptz,
+  last_refusal_code text,
+  last_refusal_at timestamptz,
+  last_peer_have jsonb,
+  revoked_at timestamptz,
+  next_try_at timestamptz,
+  failures integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (workspace_id, peer_role, peer_node),
+  -- a centre's row holds a hash and never the credential; a device's row holds the credential and the address, never a hash
+  CHECK (peer_role <> 'device' OR (credential IS NULL AND hub_url IS NULL AND credential_hash IS NOT NULL)),
+  CHECK (peer_role <> 'hub' OR (credential IS NOT NULL AND hub_url IS NOT NULL AND credential_hash IS NULL))
+);
+
+-- a device has one centre
+CREATE UNIQUE INDEX IF NOT EXISTS sync_peers_one_hub ON sync_peers (peer_role) WHERE peer_role = 'hub';
+
+-- 234: a device's request to be admitted, waiting for the owner to confirm it (db/migrations/234_sync_peer_requests.sql)
+CREATE TABLE IF NOT EXISTS sync_peer_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  node text NOT NULL,
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  kind text NOT NULL CHECK (kind IN ('desktop', 'browser', 'server')),
+  secret_hash text NOT NULL,
+  from_address text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  wrong_codes integer NOT NULL DEFAULT 0,
+  confirmed_at timestamptz,
+  confirmed_by uuid REFERENCES actors(id) ON DELETE SET NULL,
+  peer_id uuid REFERENCES sync_peers(id) ON DELETE SET NULL
+);
+
+-- the open-request count and the per-address limit read by this
+CREATE INDEX IF NOT EXISTS sync_peer_requests_expires_idx ON sync_peer_requests (workspace_id, expires_at);
 
 -- 241: the wikilink edges into a note, the notes a [[title]] names and the link index rows naming a note are found by index (db/migrations/241_link_lookup_indexes.sql)
 CREATE INDEX IF NOT EXISTS node_edges_wikilink_target_idx ON node_edges (workspace_id, target_node_id) WHERE origin = 'wikilink';

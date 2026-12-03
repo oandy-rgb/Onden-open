@@ -351,6 +351,17 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   peer_request_expired: "The 10 minutes ran out, so this request to add a device is over. Start again on the computer being added.",
   peer_not_added: "Confirm on your phone first.",
   peer_device: "Only a device added to your devices can do this.",
+  peer_assumption_members: "Another person (or an invitation to one) is in this workspace, so devices can't sync yet. Once they've left or the invitation is gone, it carries on by itself.",
+  peer_unknown: "Your server doesn't know this computer as one of your devices. Add it again from its settings.",
+  peer_revoked: "This computer was removed from your devices, so it can't sync any more. Add it again if you want it back.",
+  peer_clone_suspected: "Two copies of this computer's Onden were found, so syncing stopped to keep your notes safe. Nothing was lost; the owner has to choose which copy to keep.",
+  peer_transport_off: "Syncing between your own devices isn't turned on for this server.",
+  peer_assumption_not_joined: "This computer hasn't finished joining yet. Finish joining first, then sync.",
+  peer_assumption_full_resend: "This computer is missing more than a normal sync can bring. Join again so it gets a fresh copy.",
+  peer_turn_malformed: "The other computer sent something this server cannot read. Update Onden on it and try again.",
+  peer_layer_not_done: "This kind of sync isn't available yet. Only notes are synced between devices for now.",
+  peer_sender_mismatch: "What arrived doesn't come from the computer that sent it, so it was not kept. Try again; if it keeps happening, join again.",
+  peer_not_joined: "This computer hasn't joined a server yet. Add it to your server first.",
 };
 
 /** The wording for a coded refusal that is not in the boot table, or null. */

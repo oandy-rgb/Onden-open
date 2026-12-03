@@ -265,11 +265,13 @@ const isText = (v: unknown) => v === null || typeof v === "string";
 /** What a write knew beyond its `saw` (review of PR #1907, round 2, point 4): an object or nothing; the keys the merge reads have their form (`from`, the note a
  *  `parent` write moved it from, and `space`, the space a note that went for good was shown in (its tombstone, migration 218 section 8): an id as the database
  *  writes it, lower case, or null (the derivation casts it to uuid and matches it as text: round 3, point 4); `seen`, what a delete had seen: an object of
- *  whole numbers, as `saw`; `quiet`: true or false). Any other key is kept as it came. */
+ *  whole numbers, as `saw`; `seenByUnit`, what it held of each unit of the row: an object of units, each as `saw` (stampedMerge/deleteSeen.ts); `quiet`: true or
+ *  false). Any other key is kept as it came. */
 const isNoteIdText = (v: unknown): boolean => v === null || (typeof v === "string" && isUuid(v) && v === v.toLowerCase());
 const isMeta = (m: unknown): boolean => m === undefined || m === null || (isObject(m)
   && (!Object.hasOwn(m, "from") || isNoteIdText(m.from)) && (!Object.hasOwn(m, "space") || isNoteIdText(m.space))
   && (!Object.hasOwn(m, "seen") || (m.seen !== undefined && isSaw(m.seen)))
+  && (!Object.hasOwn(m, "seenByUnit") || (isObject(m.seenByUnit) && Object.entries(m.seenByUnit).every(([u, s]) => u.length > 0 && s !== undefined && isSaw(s))))
   && (!Object.hasOwn(m, "quiet") || typeof m.quiet === "boolean")
   && (!Object.hasOwn(m, "resent") || m.resent === true));
 const isWireHead = (h: unknown): boolean => isObject(h) && (h.value === undefined || isText(h.value))

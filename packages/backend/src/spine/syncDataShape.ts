@@ -38,4 +38,8 @@
 // carried with genesis stamps only travel by bundle too (ai_edit_suggestions and their items, actor_prefs, review_states, focus_sessions, block_link_bindings,
 // actors: stampedMerge/dbUnits.ts UNIT_SOURCES). Everything of 9 (`meta.resent`, the delete's `seen` of every row it took) holds for those tables too. A node of
 // version 9 would refuse those labels (`bundle_scope`) and read a bundle's slug as no unit.
-export const SYNC_DATA_SHAPE_VERSION = 10;
+// 11 (a delete says what it held of each unit, migration 246): the `meta.seen` of a permanent delete (and of a creation made over one) is only what
+// the deleter held without a gap (a note's progress; nothing for another table), and `meta.seenByUnit` says, per unit of the row and origin, what it held of that
+// unit (stampedMerge/deleteSeen.ts). A node of version 10 would read the narrower `seen` as all the delete had seen of the row and ignore `seenByUnit`: writes
+// the deleter held would come back beside the new creation there and not here, the two showing different heads from the same writes, with nothing refused.
+export const SYNC_DATA_SHAPE_VERSION = 11;

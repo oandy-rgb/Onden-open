@@ -17,6 +17,7 @@
 // holding the same writes hold the same map.
 
 import { placedSort } from "./rules/place.js";
+import { type DeleteSeen, deleteHadSeen, deleteSeenOf, heldOfUnit, isNothingSeen, joinDeleteSeen } from "./deleteSeen.js";
 import { type Cell, type Json, type Stamp, type Unit, type SkewGate, type MergeResult, type Rejection, GENESIS_STAMP_ORIGIN, canonical, deferReason, describeUnitChange, maximalHeads, mergeUnit, rejectReason, writeUnit } from "./unit.js";
 
 export const STAR = "*";
@@ -33,32 +34,47 @@ export const keyField = (key: string): string => `key:${key}`;
 type Fields = Record<string, Json>;
 const isFields = (v: Json | null): v is Fields => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** What following `*` gives for `field`: the creation value of each `*` head that has one. */
+/**
+ * What following `*` gives for `field`: the creation value of each `*` head that has one, less a value the delete the row was made again over had seen (a node
+ * replaced it with a write that delete ended: the value it replaced does not come back, deleteSeen.ts).
+ */
 function derived(star: Unit | undefined, field: string): Cell[] {
   const out: Cell[] = [];
-  for (const h of star ?? []) if (!h.deleted && isFields(h.value) && Object.hasOwn(h.value, field)) out.push({ ...h, saw: {}, value: h.value[field]! });
+  const seen = seenByDelete(star);
+  for (const h of star ?? []) if (!h.deleted && isFields(h.value) && Object.hasOwn(h.value, field) && !deleteHadSeen(seen, field, h.stamp)) out.push({ ...h, saw: {}, value: h.value[field]! });
   return out;
 }
 
-/** What the deleter of a row had seen of its units, carried by a creation that covers the delete (meta.seen, written by migration 206's trigger and by `createRow`). */
-export function seenByDelete(star: Unit | undefined, includeDeletes = false): Record<string, number> {
-  const seen: Record<string, number> = {};
+/** What the deleter of a row had seen of it (deleteSeen.ts), carried by a creation that covers the delete (meta.seen and meta.seenByUnit, written by migration 206's trigger and by `createRow`). */
+export function seenByDelete(star: Unit | undefined, includeDeletes = false): DeleteSeen {
+  let seen: DeleteSeen = { seen: {}, seenByUnit: {} };
   for (const h of star ?? []) {
-    const s = h.deleted && !includeDeletes ? undefined : (h.meta as { seen?: unknown } | undefined)?.seen;
-    if (s && typeof s === "object" && !Array.isArray(s)) for (const [o, n] of Object.entries(s)) if (typeof n === "number") seen[o] = Math.max(seen[o] ?? -1, n);
+    const s = h.deleted && !includeDeletes ? null : deleteSeenOf(h.meta);
+    if (s) seen = joinDeleteSeen(seen, s);
   }
   return seen;
 }
 
 /**
- * A row made again over a permanent delete: the writes to its fields that the deleter had SEEN ended with the delete, so they are not heads beside the
- * recreated values (README "刪除之後再建立"). `star` is the row's `*` as it stands now; a write the deleter had not seen stays, and rules/trash.ts tells its author.
- * A function of the SET of writes (the recreation's `meta.seen` travels with it), so it gives the same answer on every node and in every arrival order.
+ * A row made again over a permanent delete: the writes to `field` that the deleter had SEEN ended with the delete, so they are not heads beside the recreated
+ * values (README "刪除之後再建立"; the rule is deleteSeen.ts deleteHadSeen). `star` is the row's `*` as it stands now; a write the deleter had not seen stays, and
+ * rules/trash.ts tells its author. A function of the SET of writes (the recreation's `meta` travels with it), so it gives the same answer on every node and in every arrival order.
  */
-export function droppedBySeen(star: Unit | undefined, cells: readonly Cell[]): Cell[] {
+export function droppedBySeen(star: Unit | undefined, field: string, cells: readonly Cell[]): Cell[] {
   const seen = seenByDelete(star);
-  if (Object.keys(seen).length === 0) return [...cells];
-  return cells.filter((c) => c.stamp.origin === GENESIS_STAMP_ORIGIN || c.stamp.seq > (seen[c.stamp.origin] ?? -1));
+  if (isNothingSeen(seen)) return [...cells];
+  return cells.filter((c) => !deleteHadSeen(seen, field, c.stamp));
+}
+
+/** What a node holds of a row when it deletes it for good, for the tombstone's `meta` (deleteSeen.ts): per field, what it held of that unit. A store keeps no progress, so `seen` is empty. */
+export function seenAtDelete(store: Store, table: string, row: string): { seen: Record<string, number>; seenByUnit: Record<string, Record<string, number>> } {
+  const seenByUnit: Record<string, Record<string, number>> = {};
+  for (const f of ownFields(store).get(`${table}${SEP}${row}`) ?? []) {
+    if (f === STAR) continue;
+    const held = heldOfUnit(store.get(addressKey({ table, row, field: f })) ?? []);
+    if (Object.keys(held).length) seenByUnit[f] = held;
+  }
+  return { seen: {}, seenByUnit };
 }
 
 /**
@@ -85,10 +101,11 @@ function ownFields(store: Store): Map<string, Set<string>> {
   return index;
 }
 
-/** The fields a row has at all (own units and `*` creation values), `*` first. */
+/** The fields a row has at all (own units and `*` creation values a delete has not ended: `derived`), `*` first. */
 export function fieldsOf(store: Store, table: string, row: string): string[] {
   const names = new Set<string>(ownFields(store).get(`${table}${SEP}${row}`) ?? []);
-  for (const h of store.get(addressKey({ table, row, field: STAR })) ?? []) if (!h.deleted && isFields(h.value)) for (const f of Object.keys(h.value)) names.add(f);
+  const star = store.get(addressKey({ table, row, field: STAR }));
+  for (const h of star ?? []) if (!h.deleted && isFields(h.value)) for (const f of Object.keys(h.value)) if (!names.has(f) && derived(star, f).length) names.add(f);
   names.delete(STAR);
   return [...names].sort();
 }
@@ -150,7 +167,7 @@ export function mergeStore(local: Store, incoming: Store, gate?: SkewGate): Stor
       const address = { table, row, field: f };
       // Only the field's own writes are stored; what follows `*` is read from the merged `*`, so a creation value that a
       // tombstone or a later `*` write has replaced cannot come back from a message that arrives late.
-      const stored = maximalHeads(droppedBySeen(mstar, [...(local.get(addressKey(address)) ?? []), ...(admitted.get(addressKey(address)) ?? [])]));
+      const stored = maximalHeads(droppedBySeen(mstar, f, [...(local.get(addressKey(address)) ?? []), ...(admitted.get(addressKey(address)) ?? [])]));
       if (stored.length) out.set(addressKey(address), stored);
       const after = effectiveUnit(out, address);
       if (!after) continue; // it followed a `*` that is gone: the event of `*` says so, there is no unit left to describe
@@ -171,7 +188,7 @@ export function createRow(store: Store, a: { table: string; row: string }, stamp
   const address = addressKey({ ...a, field: STAR });
   // made again over a delete (or over a creation that already carries what a delete had seen): the new creation keeps that, so the writes the deleter had seen stay ended
   const seen = seenByDelete(store.get(address), true);
-  const next = new Map(store).set(address, writeUnit(store.get(address), stamp, { value: values, ...(Object.keys(seen).length ? { meta: { seen } } : {}) }, by));
+  const next = new Map(store).set(address, writeUnit(store.get(address), stamp, { value: values, ...(isNothingSeen(seen) ? {} : { meta: seen }) }, by));
   for (const [field, value] of Object.entries(values)) {
     const there = effectiveUnit(store, { ...a, field });
     if (there) next.set(addressKey({ ...a, field }), writeUnit(there, stamp, { value }, by));
@@ -202,7 +219,7 @@ export function jsonObjectOf(store: Store, table: string, row: string): Record<s
 
 export const storeText = (store: Store): string => [...store.entries()].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, u]) => `${k}=${canonical(u)}`).join("\n");
 
-/** What a node holds of a row, as one number per origin: for the deleting write to carry (`Deletion.seen` in rules/trash.ts). Only for deciding who is told; never for what is kept. */
+/** What a node holds of a row, as one number per origin: for a trash write to carry (`Deletion.seen` in rules/trash.ts). Only for deciding who is told; never for what is kept (a permanent delete carries `seenAtDelete`, per unit). */
 export function seenOfRow(store: Store, table: string, row: string): Record<string, number> {
   const seen: Record<string, number> = {};
   const add = (u: Unit | undefined) => { for (const c of u ?? []) { for (const [o, n] of Object.entries(c.saw)) seen[o] = Math.max(seen[o] ?? -1, n); seen[c.stamp.origin] = Math.max(seen[c.stamp.origin] ?? -1, c.stamp.seq); } };

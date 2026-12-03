@@ -5,7 +5,7 @@
 // the grouping, compared by what the row shows and by what is stored of it. No database.
 import { describe, expect, it } from "vitest";
 import { type Cell, type Stamp, type Unit, canonical, conflictsOf, mergeUnit, writeUnit, GENESIS_STAMP_ORIGIN } from "../spine/stampedMerge/unit.js";
-import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenOfRow, storeText, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
+import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenAtDelete, storeText, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
 import { mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 
@@ -88,7 +88,7 @@ describe("the row merge (rows.ts): the same on every order, with itself, and gro
         s = !exists ? (op < 5 ? createRow(new Map([...s].filter(([k]) => k.endsWith("*"))), row, stamp, { title: `${who}new`, body: "x" }) : s)
           : op < 4 ? writeField(s, { ...row, field: "title" }, stamp, { value: `${who}${i}` })
           : op < 7 ? writeField(s, { ...row, field: "body" }, stamp, { value: `${who}b${i}` })
-          : op < 9 ? deleteRow(s, row, stamp, { seen: seenOfRow(s, "note", "n") }) : s;
+          : op < 9 ? deleteRow(s, row, stamp, seenAtDelete(s, "note", "n")) : s;
       }
       out.push(s);
     }

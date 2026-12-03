@@ -32,6 +32,7 @@ import {
   clearMissingRefs, clearedOf, headValue, readUnit, stampValue, type HeadRow, type KeptValue, type RowSource, type StampRow,
 } from "./dbUnits.js";
 import { STAR, seenByDelete, type StoreEvent } from "./store.js";
+import { type DeleteSeen, deleteHadSeen, deleteSeenOf } from "./deleteSeen.js";
 import { allocateMergeStamp } from "../stamps.js";
 import { KEPT_REF_UNITS, keptRefSql } from "../snapshotTables.js";
 
@@ -371,7 +372,8 @@ async function rowsHangingOn(workspaceId: string, notes: readonly string[]): Pro
  * 重建時」): rows of the bundle for `storeTable`, the one place a merge removes rows. ONE rule for every row that hangs on one of `notes` (rowsHangingOn: every carried
  * table with a cascading key to the note, through rows that hang on rows), judged by what the deleter had SEEN: the `meta.seen` of the note's creation, which carries
  * the tombstone's, and which since migration 240 covers this node's progress of every origin when it deleted, so the writes of the rows that hang on the note,
- * made in transactions of their own (an anchor recovery, a module setting), are in it (store.ts seenByDelete). A row in a chain is judged by the note at its root.
+ * made in transactions of their own (an anchor recovery, a module setting), are in it (store.ts seenByDelete). Since migration 246 that progress is ALL its `seen`
+ * says: what it held of the note's own units is per unit (`seenByUnit`), which says nothing of another row (deleteSeen.ts). A row in a chain is judged by the note at its root.
  *   - a row all of whose writes the delete had seen (every head of every unit, this node's and the bundle's) goes with it, as the cascade took it on the deleter:
  *     a row that goes with its note (anchors, paragraph rows, the anchors unit: RowSource.goesWithNote) is `went` (rowsThatGo removes it and its stamps, as for a row
  *     whose note is not here); a row of any other table is `cascaded` (removed; its stamps stay as the deleter's cascade left them, or, when the bundle carries the row,
@@ -384,7 +386,7 @@ async function rowsHangingOn(workspaceId: string, notes: readonly string[]): Pro
 async function goneWithTheDelete(workspaceId: string, notes: readonly string[], plans: readonly { src: RowSource; merged: Merged[] }[]): Promise<Map<RowSource, Merged[]>> {
   const out = new Map<RowSource, Merged[]>();
   if (notes.length === 0) return out;
-  const seenOf = new Map<string, Record<string, number>>();
+  const seenOf = new Map<string, DeleteSeen>();
   for (const n of notes) seenOf.set(rowId(NOTES, n), seenByDelete(await readUnit(workspaceId, { table: NOTES, row: n, field: STAR })));
   const hanging = await rowsHangingOn(workspaceId, notes);
   const bySource = new Map<RowSource, HeldOnNote[]>();
@@ -394,7 +396,7 @@ async function goneWithTheDelete(workspaceId: string, notes: readonly string[], 
   const inBundle = (src: RowSource, row: string) => plans.find((p) => p.src === src)?.merged.find((x) => x.i.row === row);
   const add = (src: RowSource, x: Merged) => (out.get(src) ?? out.set(src, []).get(src)!).push(x);
   // the delete a row is judged by: its note's, or, in a chain, the note's at its root (`parents` are rows found before it)
-  const seenAt = (id: string, depth = 0): Record<string, number> | undefined => {
+  const seenAt = (id: string, depth = 0): DeleteSeen | undefined => {
     for (const p of hanging.get(id)?.parents ?? []) { const s = seenOf.get(p) ?? (depth < UNIT_SOURCES.length ? seenAt(p, depth + 1) : undefined); if (s) return s; }
     return undefined;
   };
@@ -404,7 +406,8 @@ async function goneWithTheDelete(workspaceId: string, notes: readonly string[], 
     if (!h.src.goesWithNote && [...h.parents].some((p) => went.has(p))) continue;
     const l = local.get(id), seen = seenAt(id);
     if (!seen || !l?.state?.star?.length) continue;
-    const covered = (c: Cell) => isGenesis(c) || c.stamp.seq <= (seen[c.stamp.origin] ?? -1);
+    // a unit of another row than the note: what the delete had seen of every row (`seen`), never what it held of one of the note's own units (deleteSeen.ts)
+    const covered = (c: Cell) => isGenesis(c) || deleteHadSeen(seen, null, c.stamp);
     const carried = inBundle(h.src, h.row);
     if (carried && !carried.m.exists) continue;
     const own = (s: RowState) => [s.star ?? [], ...s.own.values()];
@@ -912,8 +915,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       }
       const late = m.leftOver.map((x) => ({ ...x, cells: x.cells.filter((c) => !c.deleted) })).filter((x) => x.cells.length);
       if (late.length) {
-        const seen = (win.meta as { seen?: Record<string, number> } | undefined)?.seen ?? {};
-        report.lateEdits.push(...recoverLateEdits([{ id: i.row, purged: { stamp: win.stamp, seen }, writes: late.flatMap((x) => x.cells.map((c): FieldWrite => ({ field: x.field, stamp: c.stamp, value: c.value }))) }]));
+        report.lateEdits.push(...recoverLateEdits([{ id: i.row, purged: { stamp: win.stamp, ...(deleteSeenOf(win.meta) ?? { seen: {}, seenByUnit: {} }) }, writes: late.flatMap((x) => x.cells.map((c): FieldWrite => ({ field: x.field, stamp: c.stamp, value: c.value }))) }]));
       }
     }
   }
@@ -997,7 +999,7 @@ async function deletionsOf(workspaceId: string, notes: string[]): Promise<Map<st
   if (notes.length === 0) return dead;
   const rows = (await snapshotRows<StampRow & { row_key: string }>(
     `SELECT row_key, ${STAMP_COLS} FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND field = '*' AND deleted AND row_key = ANY($3::text[])`, [workspaceId, NOTES, notes])).rows;
-  for (const r of rows) dead.set(r.row_key, { stamp: stampOf(r), seen: ((r.meta as { seen?: Record<string, number> } | null)?.seen) ?? {} });
+  for (const r of rows) dead.set(r.row_key, { stamp: stampOf(r), ...(deleteSeenOf(r.meta) ?? { seen: {}, seenByUnit: {} }) });
   return dead;
 }
 

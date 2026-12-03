@@ -116,6 +116,9 @@ describe.skipIf(!isTestDb)("a write's value, or the mark that a copy has none, i
       ["a meta.from that is not a note id", spoil("content_nodes", (w) => { (w as unknown as Record<string, unknown>).meta = { from: "not-a-note" }; })],
       ["a meta.from in capitals", spoil("content_nodes", (w) => { (w as unknown as Record<string, unknown>).meta = { from: randomUUID().toUpperCase() }; })],
       ["a head whose meta.seen is not whole numbers", spoil("content_nodes", (w) => { w.heads = [{ ...(w as unknown as Record<string, unknown>), heads: undefined, contentHash: "", seq: w.seq + 100, value: "x", meta: { seen: { n: -1 } } } as never]; })],
+      // what a delete held of each unit (migration 246, stampedMerge/deleteSeen.ts): an object of units, each of whole numbers
+      ["a meta.seenByUnit whose unit is not whole numbers", spoil("content_nodes", (w) => { (w as unknown as Record<string, unknown>).meta = { seen: {}, seenByUnit: { title: { n: 1.5 } } }; })],
+      ["a meta.seenByUnit that is not an object", spoil("content_nodes", (w) => { (w as unknown as Record<string, unknown>).meta = { seen: {}, seenByUnit: [1] }; })],
       // review of PR #2024, round 1, point 4: a re-send only where an honest node writes one (stampedImport.ts resentInItsPlace), on a snapshot as on a bundle (a
       // number within the cut: each is refused for this and nothing else)
       ["a re-send on a unit that is not a row's `*`", spoil("content_nodes", (w) => { w.heads = [{ ...(w as unknown as Record<string, unknown>), heads: undefined, contentHash: "", seq: Math.max(1, w.seq - 1), value: "x", saw: {}, meta: { resent: true } } as never]; })],

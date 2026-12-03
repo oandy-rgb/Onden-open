@@ -3,8 +3,9 @@
 // focus sessions, function references (config per key), permission changes. Also the views that turn a converged store into
 // what the cross-row rules (spine/stampedMerge/rules) take.
 import { type Json, type Stamp, type Unit, compareStamps, conflictsOf, winnerOf } from "../../../spine/stampedMerge/unit.js";
-import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, jsonObjectOf, keyField, rowKeys, rowOf, seenOfRow, writeField } from "../../../spine/stampedMerge/store.js";
+import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, jsonObjectOf, keyField, rowKeys, rowOf, seenAtDelete, seenOfRow, writeField } from "../../../spine/stampedMerge/store.js";
 import type { Deletion, FieldWrite, TreeNote } from "../../../spine/stampedMerge/rules/trash.js";
+import { deleteSeenOf } from "../../../spine/stampedMerge/deleteSeen.js";
 import type { FocusSession } from "../../../spine/stampedMerge/rules/focus.js";
 import type { ParentLink } from "../../../spine/stampedMerge/rules/moveCycle.js";
 import type { mergeDuplicateRefs } from "../../../spine/stampedMerge/rules/functionRefs.js";
@@ -62,7 +63,7 @@ export function applyStampedOp(w: StampedWorld, n: SimNode, kind: OpKind, [p, q,
     case "note.move": if (notes.length) { const row = at(notes, p); const to = r < 0.2 ? null : at(notes, q); if (to === row) return; const from = winnerValue(s, NOTE, row, "parent") ?? null; L((st, sp) => writeField(st, { table: NOTE, row, field: "parent" }, sp, { value: to, meta: { from } })); } return;
     case "note.trash": if (notes.length) { const row = at(notes, p); L((st, sp) => writeField(st, { table: NOTE, row, field: "trashed" }, sp, { deleted: true, meta: { seen: seenOfRow(st, NOTE, row) } })); } return;
     case "note.restore": if (notes.length) { const row = at(notes, p); if (isTrashed(s, NOTE, row)) L((st, sp) => writeField(st, { table: NOTE, row, field: "trashed" }, sp, { value: false })); } return;
-    case "note.purge": if (notes.length) { const row = at(notes, p); L((st, sp) => deleteRow(st, { table: NOTE, row }, sp, { seen: seenOfRow(st, NOTE, row) })); } return;
+    case "note.purge": if (notes.length) { const row = at(notes, p); L((st, sp) => deleteRow(st, { table: NOTE, row }, sp, seenAtDelete(st, NOTE, row))); } return;
     case "note.slug": if (notes.length) L((st, sp) => writeField(st, { table: NOTE, row: at(notes, p), field: "slug" }, sp, { value: at(SLUG_POOL, q) })); return;
     case "note.publish": if (notes.length) L((st, sp) => writeField(st, { table: NOTE, row: at(notes, p), field: "published" }, sp, { value: true })); return;
     case "note.edit-as": if (notes.length) L((st, sp) => writeField(st, { table: NOTE, row: at(notes, p), field: "title" }, sp, { value: `${n.author}@${sp.wall}` })); return;
@@ -111,13 +112,15 @@ export const editsOf = (s: Store) => live(s, NOTE).filter((id) => rowOf(s, NOTE,
 export const purgedOf = (s: Store) => live(s, NOTE).map((id) => {
   const star = rowOf(s, NOTE, id).star;
   const win = star?.[0];
-  return { id, purged: win?.deleted ? { stamp: win.stamp, seen: ((win.meta as { seen?: Record<string, number> } | undefined)?.seen) ?? {} } : null, writes: fieldWrites(s, NOTE, id, fieldsOf(s, NOTE, id)) };
+  return { id, purged: win?.deleted ? { stamp: win.stamp, ...(deleteSeenOf(win.meta) ?? { seen: {}, seenByUnit: {} }) } : null, writes: fieldWrites(s, NOTE, id, fieldsOf(s, NOTE, id)) };
 });
-export const linksOf = (s: Store): ParentLink[] => live(s, NOTE).filter((id) => rowOf(s, NOTE, id).exists).map((id) => {
-  const u = effectiveUnit(s, { table: NOTE, row: id, field: "parent" })!;
+// a note with no parent value left (every one ended by a delete: only a planted bug that ends the re-creation's own values does that) is at the top: no link, no loop
+export const linksOf = (s: Store): ParentLink[] => live(s, NOTE).filter((id) => rowOf(s, NOTE, id).exists).flatMap((id) => {
+  const u = effectiveUnit(s, { table: NOTE, row: id, field: "parent" });
+  if (!u) return [];
   const win = winnerOf(u);
   const from = (win.meta as { from?: string | null } | undefined)?.from;
-  return { note: id, parent: (win.value ?? null) as string | null, ...(from === undefined ? {} : { from }), stamp: win.stamp };
+  return [{ note: id, parent: (win.value ?? null) as string | null, ...(from === undefined ? {} : { from }), stamp: win.stamp }];
 });
 export const refsOf = (s: Store): FunctionRefRow[] => live(s, REF).filter((id) => rowOf(s, REF, id).exists).map((id) => ({
   id, holder: str(winnerValue(s, REF, id, "holder")), fn: str(winnerValue(s, REF, id, "fn")), instance: str(winnerValue(s, REF, id, "instance")), created: createdOf(s, REF, id),

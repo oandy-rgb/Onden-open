@@ -179,7 +179,7 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
   });
 
   describe("a row deleted for good keeps what its deleter had seen", () => {
-    it("the tombstone carries every field's heads and the largest number per origin, taken before the field stamps go", async () => {
+    it("the tombstone carries every field's heads, what it held of each unit, and its progress (not the row's largest number per origin), taken before the field stamps go", async () => {
       const id = await create("to be purged");
       await call("PATCH", `/api/nodes/${id}`, { title: "edited" });
       await call("PATCH", `/api/nodes/${id}`, { markdown: "edited too" });
@@ -188,9 +188,14 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
       await seedQ(`DELETE FROM content_nodes WHERE id = $1`, [id]);
       const star = (await stamps(id)).get("*")!;
       expect(star.deleted).toBe(true);
-      const meta = star.meta as { seen: Record<string, number>; heads: Record<string, [string, number][]> };
-      expect(meta.seen["peer-node"]).toBe(8);
-      expect(meta.seen[before.get("title")!.origin]).toBe(Math.max(before.get("title")!.seq, before.get("body")!.seq, before.get("*")!.seq));
+      const meta = star.meta as { seen: Record<string, number>; seenByUnit: Record<string, Record<string, number>>; heads: Record<string, [string, number][]> };
+      const own = before.get("title")!.origin;
+      // a head of the title says what this node held of the title, nothing of the body (migration 246, deleteSeen.ts): it is not in the row-wide `seen`
+      expect(meta.seen["peer-node"], "one unit's head is not row-wide").toBeUndefined();
+      expect(meta.seenByUnit.title).toEqual({ [own]: before.get("title")!.seq, "peer-node": 8 });
+      expect(meta.seenByUnit.body).toEqual({ [own]: before.get("body")!.seq });
+      // `seen` is this node's progress: every write of its own before this transaction
+      expect(meta.seen[own]).toBeGreaterThanOrEqual(Math.max(before.get("title")!.seq, before.get("body")!.seq, before.get("*")!.seq));
       expect(meta.heads.title).toEqual(expect.arrayContaining([[before.get("title")!.origin, before.get("title")!.seq], ["peer-node", 8]]));
       expect(meta.heads.body).toEqual([[before.get("body")!.origin, before.get("body")!.seq]]);
       expect([...(await stamps(id)).keys()]).toEqual(["*"]);

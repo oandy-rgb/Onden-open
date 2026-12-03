@@ -102,9 +102,11 @@ export function plantedStore(real: S, unit: U, plant: PlantSwitch): S {
       // a field write the deleter had not seen is dropped as if the delete had ended it
       const key = real.addressKey({ ...a, field: real.STAR });
       const star = made.get(key)!;
-      const seen = (star[0]!.meta as { seen?: Record<string, number> } | undefined)?.seen;
-      if (!seen) return made;
-      const all = Object.fromEntries(Object.keys(seen).map((o) => [o, Number.MAX_SAFE_INTEGER]));
+      const meta = star[0]!.meta as { seen?: Record<string, number>; seenByUnit?: Record<string, Record<string, number>> } | undefined;
+      if (!meta?.seen) return made;
+      // every origin the delete names, and every origin that wrote the row's `*` (the delete held those writes, so it names more than its units' writers)
+      const origins = [...Object.keys(meta.seen), ...Object.values(meta.seenByUnit ?? {}).flatMap((s) => Object.keys(s)), ...(store.get(key) ?? []).map((c) => c.stamp.origin)];
+      const all = Object.fromEntries(origins.map((o) => [o, Number.MAX_SAFE_INTEGER]));
       return new Map(made).set(key, [{ ...star[0]!, meta: { ...(star[0]!.meta as object), seen: all } }, ...star.slice(1)]);
     },
   };

@@ -148,8 +148,8 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 ### 刪除之後再建立
 
-永久刪除寫一個墓碑，它的 `meta.seen` 是刪的人當時看過的（每個來源最大的序號）。**一則筆記的**永久刪除（migration 240，資料形狀 9）另外算進刪的人當時的**進度**：它自己在這筆交易之前的每一筆寫入，和每個別的來源在每個帶走的標籤都連續握有到的號碼裡最小的那個（`sync_progress_seen`；標籤清單 `sync_carried_labels()` ＝ `CARRIED_LABELS`，`stampedBundleSources` 對照）。收過的寫入就是看過的，不管它寫的是哪一個單位：掛在筆記上、在自己的交易裡寫的列（補找錨點、個人的模組設定）也在裡面（PR #2024 第 1 輪審查第 3 點）。同一個 id 再建立時，新的 `*` 把這個 `seen` 帶在自己的 `meta`（migration 206 的觸發器與 `createRow`），
-所以**刪的人看過**的欄位寫入不再是新值旁邊的頭（`droppedBySeen`，`store.ts`）；刪的人**沒看過**的寫入留下，成為衝突（它的作者看得到）。收到永久刪除時，沒看過刪除的寫入不再有列可存：回報在 `lateEdits`（`rules/trash.ts` 的 `recoverLateEdits`），由呼叫者還給作者。
+永久刪除寫一個墓碑，它的 `meta` 說刪的人當時看過什麼（migration 246，資料形狀 11，`deleteSeen.ts`）：`seen` 是每個來源它**連續**握有到的號碼（整列每個單位、跟著筆記走的列都適用；只有筆記的刪除有，見下面的進度，其他表與純函式核心 `seenAtDelete` 是空的），`seenByUnit` 是每個單位（欄位）、每個來源它握有的頭與那些頭看過的（`saw`）裡最大的號碼（同一個單位裡一個來源的寫入是一條鏈，所以準確）。規則只有一條（`deleteHadSeen`）：寫到單位 U、來源 O、號碼 N 的寫入，N ≤ `seen[O]` 或 N ≤ `seenByUnit[U][O]` 就是刪的人看過的。246 之前 `seen` 是整列每個來源最大的序號：刪的人握有某台較晚的標題修改、沒握有同一台較早的內文修改時，內文修改也被當成看過而結束（issue #2212 發現 1；這一項原本列在「接上傳輸前必須完成」，migration 246 做完）；246 之前寫的墓碑沒有 `seenByUnit`，`seen` 照舊讀（migration 246 檔頭說明為什麼對沒收過包的節點是準的）。**一則筆記的**永久刪除（migration 240，資料形狀 9）的 `seen` 是刪的人當時的**進度**：它自己在這筆交易之前的每一筆寫入，和每個別的來源在每個帶走的標籤都連續握有到的號碼裡最小的那個（`sync_progress_seen`；標籤清單 `sync_carried_labels()` ＝ `CARRIED_LABELS`，`stampedBundleSources` 對照）。收過的寫入就是看過的，不管它寫的是哪一個單位：掛在筆記上、在自己的交易裡寫的列（補找錨點、個人的模組設定）也在裡面（PR #2024 第 1 輪審查第 3 點）。同一個 id 再建立時，新的 `*` 把這個 `seen` 帶在自己的 `meta`（migration 206 的觸發器與 `createRow`），
+所以**刪的人看過**的欄位寫入不再是新值旁邊的頭（`droppedBySeen`，`store.ts`），被它們取代的建立值也不再是頭（`seenByUnit` 帶著 `saw`：刪的人握有的內文修改改掉了它沒握有的建立的內文，那個建立值不會回來，issue #2212 發現 4；`store.ts` `derived`、`rows.ts` `fieldsOf`）；刪的人**沒看過**的寫入留下，成為衝突（它的作者看得到）。收到永久刪除時，沒看過刪除的寫入不再有列可存：回報在 `lateEdits`（`rules/trash.ts` 的 `recoverLateEdits`），由呼叫者還給作者。
 
 ### 筆記以同一個 id 重建時，握有掛在它上面的列的節點把它們再送出（issue #2019，#1974 第 3 項，業主 2026-11-23 選甲）
 
@@ -288,10 +288,6 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
   產生器的全域狀態（`stampedBundleWorld.ts` 的 `ROW_TURNS`）讓單跑 P3 時寫入不同，所以要整個檔、同一個順序（那個檔現在每個測試先 `resetRowTurns`，種子每次新的，這個順序已經不存在）。
   手寫的幾種「永久刪除再以同一 id 重建」順序裡，收件那台確實會寫出這個欄位標記（A 把 N 丟進垃圾桶、B 沒看到就永久刪除再以同一 id 重建；收到時 A 的 `deleted` 換成 `(B, 重建的序號)`、`saw` 空），
   但之後那一列都被整列送過去，兩台、三台都相同；永遠送不到的那一步還沒找到，所以沒有 `it.fails` 釘住。
-- **永久刪除的 `seen` 是整列每台裝置一個號碼，結束的不只是刪的人看過的**（issue #2212，模擬器新種子找到，屬於合併核心，要業主決定）：`droppedBySeen` 以重建帶的 `seen`（每台裝置一個最大序號）結束欄位寫入，
-  刪的人收到某台較晚的一筆、沒收到同一台較早的一筆時，較早那筆也被結束（輸入遺失，不留衝突、不還給作者）；被結束的寫入改掉的建立值，若那個建立仍是 `*` 的頭（刪的人沒握過它），又成為衝突（作者自己改掉的值回來）。
-  要讓 `seen` 說出看過哪些單位，改的是資料形狀 9（migration 240）墓碑 `meta.seen` 的意思。固定在 `stampedMergeFindings.test.ts` 的 finding 1、4（`it.fails`）。
-  模擬器的不變式 1、3 以紀錄判斷這條規則（`test/helpers/stampedSim/runner.ts` `endedByDelete`：刪的人當時握有的寫入、重建的人當時握有的刪除），所以只有這一類會讓它們紅。
 
 
 - **擴大範圍時，讀者握有的進度以下、範圍外的舊列不會補送**：I5 只管「包扣下的寫入」（下面「讀者範圍外的寫入」）。一個節點用快照加入時沒拿到的空間（快照就不帶），之後讀者成了那個空間的成員，那個空間裡在它 `have` 以下的列（空間本身、舊筆記）永遠不會送；只有之後的寫入會到，掛在不在的空間上的筆記建不起來。範圍變大時要整份重送那些列（或分空間的 `have`）。
@@ -447,7 +443,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 | 來源在兩個頭的狀態（衝突，含錨點單位的 8b 狀態）、有留著的值（`kept_value`） | 加入的那台的標記與其他的頭逐欄相同；之後一個人的存檔結束衝突，每台相同 |
 | 來源被還原過、換了編號，同時握有別台的修改 | 舊編號走 `former`、別台走 `brought`，兩者不重疊；加入的那台和還原後的來源相同，也能再被快照 |
 | 來源的進度落後它握有的標記（206 之前的進度列、被調低的列） | 來源拒絕（`snapshot_source_unsettled`），跟那個來源交換一次之後可以；不猜、不多報 |
-| 起始（genesis）標記、帶 `meta.space`／`meta.seen` 的墓碑 | 照原樣帶過去（逐欄相同） |
+| 起始（genesis）標記、帶 `meta.space`／`meta.seen`／`meta.seenByUnit` 的墓碑 | 照原樣帶過去（逐欄相同） |
 | A→B 快照、B→C 快照、之後 C↔A 修改包 | C 收進 A 之後兩邊相同，整份重送存 0 |
 | 讀者範圍外被扣下的寫入（I5）讓來源某標籤的標記超過它的進度 | 來源拒絕（`snapshot_source_unsettled`）；第一階段只有整個工作區（A1），不會發生 |
 

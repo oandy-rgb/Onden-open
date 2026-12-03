@@ -53,7 +53,7 @@ class AccountedWorld extends StampedWorld {
         const where = `${n.id}: a ${address.field === STAR ? "row" : "field"} write of ${address.table} from ${c.stamp.origin} #${c.stamp.seq}`;
         if (waiting.has(nameOf(c))) { if (deferReason(c, gate) === null) this.arrivalBreaks.push(`${where} was set aside although its clock is within the limit`); continue; }
         const kept = heads.some((h) => nameOf(h) === nameOf(c) || covers(h, c));
-        const endedByDelete = address.field !== STAR && droppedBySeen(star, [c]).length === 0;
+        const endedByDelete = address.field !== STAR && droppedBySeen(star, address.field, [c]).length === 0;
         if (!kept && !endedByDelete) this.arrivalBreaks.push(`${where} arrived and is neither taken, nor refused, nor set aside to be offered again`);
       }
     }

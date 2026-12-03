@@ -8,6 +8,7 @@ import { resolveBody } from "../../../spine/stampedMerge/body.js";
 import { resolveNameClashes, resolveSlugs, resolveTagNames, resolveViewNames } from "../../../spine/stampedMerge/rules/names.js";
 import { resolveRunningFocus } from "../../../spine/stampedMerge/rules/focus.js";
 import { noticesForEditedDeletes, recoverLateEdits, trashOrphanedChildren } from "../../../spine/stampedMerge/rules/trash.js";
+import { deleteHadSeen } from "../../../spine/stampedMerge/deleteSeen.js";
 import { resolveMoveCycles } from "../../../spine/stampedMerge/rules/moveCycle.js";
 import { mergeDuplicateRefs } from "../../../spine/stampedMerge/rules/functionRefs.js";
 import { mergeBody } from "../../../services/eventLog/bodyMergeMoves.js";
@@ -268,7 +269,7 @@ export function checkRules(w: StampedWorld, rng: Rng): string[] {
   same("(6) 4.9c", recoverLateEdits as never, purgedOf(s));
   for (const p of purgedOf(s)) if (p.purged) {
     const copies = recoverLateEdits([p]);
-    for (const wr of p.writes) if (wr.stamp.author !== null && wr.stamp.seq > (p.purged.seen[wr.stamp.origin] ?? -1) && !copies.some((c) => c.to === wr.stamp.author && c.fields.some((f) => stampKey(f.stamp) === stampKey(wr.stamp) && f.field === wr.field))) out.push("(3) 4.9c: a late edit to a deleted note has no recovery copy");
+    for (const wr of p.writes) if (wr.stamp.author !== null && !deleteHadSeen({ seen: p.purged.seen, seenByUnit: p.purged.seenByUnit ?? {} }, wr.field, wr.stamp) && !copies.some((c) => c.to === wr.stamp.author && c.fields.some((f) => stampKey(f.stamp) === stampKey(wr.stamp) && f.field === wr.field))) out.push("(3) 4.9c: a late edit to a deleted note has no recovery copy");
   }
   // 4.10
   const links = linksOf(s);

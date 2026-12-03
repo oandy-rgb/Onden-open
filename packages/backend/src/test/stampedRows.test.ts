@@ -2,7 +2,7 @@
 // answer to "does the row exist", for the cases of the merge tests (a row made again after a delete, what the deleter had seen, concurrent edits, a delete against an edit) and for random histories.
 // No database.
 import { describe, expect, it } from "vitest";
-import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenOfRow, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
+import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenAtDelete, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
 import { type Cell, type Stamp, type Unit, canonical, conflictsOf, rejectReason, stampKey } from "../spine/stampedMerge/unit.js";
 import { heldOnlyByCreation, mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 import { makeRng } from "./helpers/distSim/rng.js";
@@ -66,12 +66,46 @@ describe("a row's merge on a database equals the pure store's", () => {
   it("a delete against an edit, and a row made again after a delete (what the deleter had seen, what it had not)", () => {
     const base = made();
     const edited = writeField(base, { ...row, field: "title" }, st("a", 1, T0 + 5), { value: "edit before the delete" });
-    const purged = deleteRow(edited, row, st("b", 1, T0 + 6), { seen: seenOfRow(edited, "note", "n") });
+    const purged = deleteRow(edited, row, st("b", 1, T0 + 6), seenAtDelete(edited, "note", "n"));
     const again = createRow(new Map([...purged].filter(([k]) => k.endsWith("*"))), row, st("b", 2, T0 + 9), { title: "again", body: "b2" });
     sameAs(again, edited, "made again, the edit was seen");
     const unseen = writeField(base, { ...row, field: "title" }, st("c", 1, T0 + 5), { value: "unseen" });
     sameAs(again, unseen, "made again, an edit the deleter had not seen");
     sameAs(deleteRow(base, row, st("b", 1, T0 + 6)), writeField(base, { ...row, field: "body" }, st("a", 1, T0 + 7), { value: "late" }), "delete against an edit");
+  });
+  // A permanent delete says what it held of each unit (deleteSeen.ts; issue #2212), and the database's form of a row reads it as the store does.
+  it("made again over a delete that held a later title edit of a device and not its earlier body edit: the body edit stays", () => {
+    const base = made();
+    const n1 = writeField(writeField(base, { ...row, field: "body" }, st("n1", 2, T0 + 2), { value: "n1's body" }), { ...row, field: "title" }, st("n1", 3, T0 + 3), { value: "n1's title" });
+    const deleter = mergeStore(base, new Map([[addressKey({ ...row, field: "title" }), n1.get(addressKey({ ...row, field: "title" }))!]])).store;
+    const purged = deleteRow(deleter, row, st("b", 1, T0 + 6), seenAtDelete(deleter, "note", "n"));
+    const again = createRow(new Map([...purged].filter(([k]) => k.endsWith("*"))), row, st("b", 2, T0 + 9), { title: "again", body: "b2" });
+    sameAs(again, n1, "the body edit the deleter had not held");
+    const merged = mergeRow(peerStateOf(n1), peerStateOf(again));
+    if ("rejected" in merged) throw new Error(merged.rejected);
+    expect(merged.fields.get("body")!.map((c) => c.value).sort()).toEqual(["b2", "n1's body"]);
+    expect(merged.fields.get("title")!.map((c) => c.value)).toEqual(["again"]);
+  });
+  it("made again over a delete that held a body edit and not the creation it replaced: the replaced value does not come back", () => {
+    const n1 = writeField(createRow(new Map(), row, st("n1", 1, T0), { title: "t", body: "v0" }), { ...row, field: "body" }, st("n1", 2, T0 + 2), { value: "v1" });
+    const deleter: Store = new Map([[addressKey({ ...row, field: "body" }), n1.get(addressKey({ ...row, field: "body" }))!]]);
+    const purged = deleteRow(deleter, row, st("n3", 3, T0 + 6), seenAtDelete(deleter, "note", "n"));
+    const again = createRow(new Map([...purged].filter(([k]) => k.endsWith("*"))), row, st("n2", 4, T0 + 9), { title: "t2", body: "b2" });
+    sameAs(again, n1, "the creation value the ended edit had replaced");
+    const merged = mergeRow(peerStateOf(n1), peerStateOf(again));
+    if ("rejected" in merged) throw new Error(merged.rejected);
+    expect(merged.fields.get("body")!.map((c) => c.value)).toEqual(["b2"]);
+  });
+  it("made again over a delete that held another device's body edit: a node that never got that edit does not show the creation value it replaced", () => {
+    const n0 = createRow(new Map(), row, st("n0", 1, T0), { title: "t", body: "v0" });
+    const n1 = writeField(n0, { ...row, field: "body" }, st("n1", 2, T0 + 2), { value: "v1" });
+    const deleter: Store = new Map([[addressKey({ ...row, field: "body" }), n1.get(addressKey({ ...row, field: "body" }))!]]);
+    const purged = deleteRow(deleter, row, st("n3", 3, T0 + 6), seenAtDelete(deleter, "note", "n"));
+    const again = createRow(new Map([...purged].filter(([k]) => k.endsWith("*"))), row, st("n2", 4, T0 + 9), { title: "t2", body: "b2" });
+    sameAs(again, n0, "the node that made the row and never got the edit");
+    const merged = mergeRow(peerStateOf(n0), peerStateOf(again));
+    if ("rejected" in merged) throw new Error(merged.rejected);
+    expect(merged.fields.get("body")!.map((c) => c.value)).toEqual(["b2"]);
   });
   // Each shape a field can be held in (rows.ts heldOnlyByCreation), on one side and merged with another. Issue #2129: a row made again whose creation value wins
   // beside a write its maker had not seen (the store keeps both, the database stores both, the model of the database here kept only the write).
@@ -80,7 +114,7 @@ describe("a row's merge on a database equals the pure store's", () => {
     const title = { ...row, field: "title" };
     // B wrote the title without seeing A delete the row for good and make it again
     const byB = writeField(base, title, st("b", 1, T0 + 2), { value: "b's title" });
-    const deleted = deleteRow(base, row, st("a", 1, T0 + 3), { seen: seenOfRow(base, "note", "n") });
+    const deleted = deleteRow(base, row, st("a", 1, T0 + 3), seenAtDelete(base, "note", "n"));
     const again = createRow(new Map([...deleted].filter(([k]) => k.endsWith("*"))), row, st("a", 2, T0 + 4), { title: "made again", body: "x" });
     const winsBeside = mergeStore(again, byB).store; // title: A's creation value wins, B's write a head beside it
     sameAs(winsBeside, base, "a creation value that wins beside a write, against the row as made");
@@ -117,7 +151,7 @@ function twoNodeHistoryAgrees(seed: number): void {
       const exists = rowOf(target, "note", "n").exists;
       const next = !exists && op < 8 ? target : op < 4 ? writeField(target, { ...row, field: "title" }, s, { value: `${who}${i}` })
         : op < 7 ? writeField(target, { ...row, field: "body" }, s, { value: `${who}b${i}` })
-        : op < 8 ? deleteRow(target, row, s, { seen: seenOfRow(target, "note", "n") })
+        : op < 8 ? deleteRow(target, row, s, seenAtDelete(target, "note", "n"))
         : op < 9 && rowOf(target, "note", "n").exists === false ? createRow(new Map([...target].filter(([k]) => k.endsWith("*"))), row, s, { title: `${who}new${i}`, body: "x" })
         : target;
       if (who === "a") a = next; else b = next;

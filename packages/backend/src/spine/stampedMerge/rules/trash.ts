@@ -2,12 +2,15 @@
 // wrote them is told where they went. "Had not seen" is the deleting write's `seen` (`seenOfRow` in a store: per origin the
 // highest sequence number of that node's writes to the row the deleter held). It is used here for who to tell and what to
 // hand back, never to decide what the merged data is, so a wrong claim can silence a notice but cannot lose a value.
+import { deleteHadSeen } from "../deleteSeen.js";
 import type { Saw, Stamp } from "../unit.js";
 
-export type Deletion = { stamp: Stamp; seen: Saw };
+/** A delete and what it had seen. A trash write carries `seen` only (`seenOfRow`); a permanent delete's tombstone also says what it held of each unit of the row (deleteSeen.ts). */
+export type Deletion = { stamp: Stamp; seen: Saw; seenByUnit?: Readonly<Record<string, Saw>> };
 export type Notice = { to: string; note: string; kind: "edit-kept-in-trash" | "created-under-deleted-parent" };
 
-const hadSeen = (d: Deletion, w: Stamp): boolean => w.seq <= (d.seen[w.origin] ?? -1);
+/** The write (to `field` of the deleted row; null: who made or placed a row) the deleter had seen: deleteSeen.ts, the one rule for a delete. */
+const hadSeen = (d: Deletion, w: Stamp, field: string | null = null): boolean => deleteHadSeen({ seen: d.seen, seenByUnit: d.seenByUnit ?? {} }, field, w);
 const byNote = (a: Notice, b: Notice) => (a.note + a.to + a.kind < b.note + b.to + b.kind ? -1 : 1);
 
 /** One note in the trash, and the writes to it the deleter had not seen. The edit stays in the note (the fields merge on their own); the editor is told, unless that was the same person on another device. */
@@ -63,7 +66,7 @@ export function recoverLateEdits(rows: readonly { id: string; purged: Deletion |
     if (!r.purged) continue;
     const byAuthor = new Map<string, FieldWrite[]>();
     for (const w of r.writes) {
-      if (hadSeen(r.purged, w.stamp) || w.stamp.author === null) continue;
+      if (hadSeen(r.purged, w.stamp, w.field) || w.stamp.author === null) continue;
       byAuthor.set(w.stamp.author, [...(byAuthor.get(w.stamp.author) ?? []), w]);
     }
     for (const [to, fields] of byAuthor) out.push({ to, row: r.id, fields: fields.sort((a, b) => (a.field < b.field ? -1 : 1)), notify: to !== r.purged.stamp.author });

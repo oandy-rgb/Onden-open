@@ -8,11 +8,12 @@
 //   creation   field → text, for each field that has no own unit: what it shows is what the creation(s) gave it.
 //
 // Invariant: for the same writes, mergeRow over what each database holds shows, field by field, what store.ts `mergeStore` and `rowOf` show (the same heads, the
-// same winner, the same answer to "does the row exist"), including a row made again over a delete: the writes the deleter had seen are gone (`droppedBySeen`), the
-// others stay beside the new value. "What a database holds" of a field is `heldOnlyByCreation` below (dbUnits.ts storeUnit stores by it, and stampedRows.test.ts
+// same winner, the same answer to "does the row exist"), including a row made again over a delete: the writes the deleter had seen are gone (`droppedBySeen`), and
+// so is a creation value one of them had replaced (deleteSeen.ts); the others stay beside the new value. "What a database holds" of a field is `heldOnlyByCreation` below (dbUnits.ts storeUnit stores by it, and stampedRows.test.ts
 // builds each side's RowState by it), so the test and the database cannot keep a field in two different ways.
 
-import { droppedBySeen } from "./store.js";
+import { deleteHadSeen } from "./deleteSeen.js";
+import { droppedBySeen, seenByDelete } from "./store.js";
 import { placedSort } from "./rules/place.js";
 import { type Cell, type Json, type Rejection, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, describeUnitChange, isResent, mergeUnit, maximalHeads, stampKey, rejectReason } from "./unit.js";
 
@@ -104,10 +105,11 @@ function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueO
   // replaced it) it is not a value of anyone any more. A real write over a row always says what it saw (migration 205), so an empty `saw` marks exactly these.
   // A key of a JSON column (a name `<label>:<field>`, dbUnits.ts unitName) never follows a creation: its first write has an empty saw and is a write like any other.
   const staleCreation = (c: Cell, field: string) => !isJsonKey(field) && looksLikeCreationValue(c) && !aliveKeys.has(stampKey(c.stamp));
+  const seen = seenByDelete(star);
   for (const field of names) {
     const derived: Cell[] = [];
-    for (const h of alive) { const v = valueOf(h, field); if (v !== undefined) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v }); }
-    const cells = [...derived, ...droppedBySeen(star, (own.get(field) ?? []).filter((c) => !staleCreation(c, field)))];
+    for (const h of alive) { const v = valueOf(h, field); if (v !== undefined && !deleteHadSeen(seen, field, h.stamp)) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v }); }
+    const cells = [...derived, ...droppedBySeen(star, field, (own.get(field) ?? []).filter((c) => !staleCreation(c, field)))];
     if (cells.length) out.set(field, maximalHeads(cells));
   }
   // a row's parent and order key are one place (rules/place.ts): the key shown is one the parent's write set or had seen

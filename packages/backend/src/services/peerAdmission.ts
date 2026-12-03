@@ -179,10 +179,10 @@ export async function readPairingRequest(actor: ActorCtx, requestId: string): Pr
   return { name: request.name, kind: request.kind, madeSecondsAgo: Math.max(0, request.made_ago), expiresInSeconds: request.expires_in };
 }
 
-/** Assumption A6 (spine/carriedTables.ts), asked before a device is admitted and before it is handed a snapshot. A test that drives a join end to end while
- *  A6 does not hold yet (rss_seen does not travel by bundle) sets ONDEN_TEST_PEER_TABLES_WAIVED=1, honoured only outside NODE_ENV=production; a
- *  deployed server never skips it: the official image and the desktop app both run with NODE_ENV=production. */
-async function assertJoinable(): Promise<void> {
+/** Assumption A6 (spine/carriedTables.ts), asked before a device is admitted, before it is handed a snapshot, and inside every pull and push of the exchange
+ *  (services/peerExchange.ts peerCentre). A test that drives a join end to end while A6 does not hold yet (rss_seen does not travel by bundle) sets
+ *  ONDEN_TEST_PEER_TABLES_WAIVED=1, honoured only outside NODE_ENV=production; a deployed server never skips it: the official image and the desktop app both run with NODE_ENV=production. */
+export async function assertJoinable(): Promise<void> {
   if (!isProduction() && config.is("ONDEN_TEST_PEER_TABLES_WAIVED", "1")) return;
   await assertTablesCarried();
 }

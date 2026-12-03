@@ -303,6 +303,11 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/peer/pair/collect": json(() => ({ requestId: ZERO_UUID, secret: "s".repeat(43) })),
   "POST /api/peer/pair/:requestId/confirm": json(() => ({ code: "000000" })),
   "POST /api/peer/joined": json(() => ({ cut: 0 })),
+  // the exchange (services/peerExchange.ts): a device credential only (routes/peer.ts requirePeer), so every leg here is refused and none needs an ALLOW entry;
+  // the device's own requests are in helpers/sweepWriteBodies.ts and peerPairing.integration.test.ts's route matrix
+  "POST /api/peer/have": json(() => ({ turn: null, next: "t".repeat(43) })),
+  "POST /api/peer/pull": json(() => ({ turn: null, next: "t".repeat(43), have: {} })),
+  "POST /api/peer/push": json(() => ({ turn: null, next: "t".repeat(43), pages: [] })),
   "PUT /api/me/prefs/:key": json(() => ({ value: "x" })),
   "PUT /api/nodes/:id/attributes/:key": json(() => ({ value: "wpm", value_type: "text" })),
   "PUT /api/nodes/:id/position": json(() => ({ x: 1, y: 1 })),

@@ -22,6 +22,7 @@ const importersOf = (pattern: RegExp) => sourceFiles(SRC).filter((f) => pattern.
 // ratchet:list STAMPED_IMPORT_CALLERS
 const MAY_IMPORT_THE_ENTRY: Record<string, string> = {
   "services/stampedJoin.ts": "the service a route calls: starts a join, applies pages, compares digests, finishes or abandons",
+  "services/peerExchange.ts": "the exchange between the owner's own nodes: a pulled or pushed bundle is taken through applyChangeBundle (own-node-transport proposal, row 9)",
   "services/peerAdmission.ts": "pairing: the owner's confirmation admits the paired device as a sender (admitSyncNode)",
 };
 // ratchet:list STAND_ASIDE_CALLERS

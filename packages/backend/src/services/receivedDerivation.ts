@@ -74,7 +74,7 @@ async function before(workspaceId: string, items: readonly BundleItem[]): Promis
   return { workspaceId, keys, notes, purging, events: await readBefore(workspaceId, items, going) };
 }
 
-/** The workspace owner, as the hooks' actor: the one person a whole-workspace bundle is exchanged for (services/stampedBundle.ts), and a device's snapshot is read as (services/peerAdmission.ts). */
+/** The workspace owner, as the hooks' actor: the one person a whole-workspace bundle is exchanged for (services/stampedBundle.ts; services/peerExchange.ts reads and takes bundles as them), and a device's snapshot is read as (services/peerAdmission.ts). */
 export async function ownerOf(workspaceId: string): Promise<ActorCtx> {
   const row = await db.selectFrom("workspaces as w").innerJoin("actors as a", "a.id", "w.owner_actor_id")
     .select(["a.id", "a.name", "a.type"]).where("w.id", "=", workspaceId).executeTakeFirst();

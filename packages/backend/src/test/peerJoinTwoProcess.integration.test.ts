@@ -5,7 +5,7 @@
 // network or a stopped computer does. What is proved: a photographed QR code (the request id without S) collects nothing; another request's six digits are
 // refused; a lost collect answer is collected again; a join cut midway leaves the device's empty database and is started again; a device that stops after
 // its import and before it told the centre finishes the join after a restart without taking the snapshot again; after the join the device holds the centre's
-// notes; on a real Postgres also that a request runs out after 10 minutes and that each refusal leaves the centre's tables as they were.
+// notes, and one exchange (the device's 「現在同步」) brings what each side wrote after the join to the other; on a real Postgres also that a request runs out after 10 minutes and that each refusal leaves the centre's tables as they were.
 //
 // Both processes run the backend from source with tsx, as the other two-process tests do: the device starts in its own data folder, so tsx is pointed at the
 // backend's tsconfig (TSX_TSCONFIG_PATH), whose paths read @onden/markdown and the other workspace packages from their sources (no build needed).
@@ -222,7 +222,7 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     expect((await device.call("/api/peer/hub")).json).toEqual({ state: "none" });
     // the join screen is the device's own owner's: nobody signed in gets past the door on any of its routes
     const passerby = new Browser(device.base);
-    for (const [method, path] of [["GET", "/api/peer/hub"], ["POST", "/api/peer/hub/pair"], ["POST", "/api/peer/hub/collect"], ["POST", "/api/peer/hub/join"], ["POST", "/api/peer/hub/cancel"]] as const) {
+    for (const [method, path] of [["GET", "/api/peer/hub"], ["POST", "/api/peer/hub/pair"], ["POST", "/api/peer/hub/collect"], ["POST", "/api/peer/hub/join"], ["POST", "/api/peer/hub/cancel"], ["POST", "/api/peer/hub/exchange"]] as const) {
       expect((await passerby.call(path, { method, body: method === "GET" ? undefined : {} })).status, `${method} ${path} anonymous on the device`).toBe(401);
     }
     // a pairing started and cancelled: the screen is back to nothing started (the centre's request runs out by itself)
@@ -307,6 +307,10 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     if (!onPglite) expect(JSON.parse(await centreTables()).peers.map((p: { joined_cut: unknown }) => p.joined_cut)).toEqual([null]);
     await startDevice();
     expect((await device.call("/api/peer/hub")).json.state).toBe("added");
+    // added, not joined: no exchange yet, and nothing is sent to the centre
+    const early = proxy.passed.length;
+    expect((await device.call("/api/peer/hub/exchange", { method: "POST" })).json.error).toBe("peer_not_joined");
+    expect(proxy.passed.length).toBe(early);
     const snapshotsTaken = proxy.passed.filter((p) => p === "/api/peer/snapshot").length;
     const joined = await device.call("/api/peer/hub/join", { method: "POST" });
     expect(joined.status, joined.text).toBe(200);
@@ -327,5 +331,20 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     }
     // joined once: asking again is refused, the notes stay
     expect((await device.call("/api/peer/hub/join", { method: "POST" })).json.error).toBe("peer_already_joined");
+
+    // then one exchange over the network, the owner's 「現在同步」 on the device (services/peerJoin.ts exchangeNow → the centre's /api/peer/have, /pull, /push):
+    // what each side wrote after the join reaches the other, and asking again goes through as well
+    const onCentre = await centre.call("/api/nodes", { method: "POST", body: { title: "寫在伺服器", markdown: `伺服器 ${randomUUID()}` } });
+    const onDevice = await device.call("/api/nodes", { method: "POST", body: { title: "寫在這台電腦", markdown: `這台 ${randomUUID()}` } });
+    expect(onCentre.status, onCentre.text).toBeLessThan(300);
+    expect(onDevice.status, onDevice.text).toBeLessThan(300);
+    const exchanged = await device.call("/api/peer/hub/exchange", { method: "POST" });
+    expect([exchanged.status, exchanged.json.done], exchanged.text).toEqual([200, true]);
+    expect(proxy.passed.slice(-3)).toEqual(["/api/peer/have", "/api/peer/pull", "/api/peer/push"]);
+    const centreNote = onCentre.json.id ?? onCentre.json.node?.id, deviceNote = onDevice.json.id ?? onDevice.json.node?.id;
+    expect((await device.call(`/api/nodes/${centreNote}`)).json.title).toBe("寫在伺服器");
+    expect((await centre.call(`/api/nodes/${deviceNote}`)).json.title).toBe("寫在這台電腦");
+    const again = await device.call("/api/peer/hub/exchange", { method: "POST" });
+    expect([again.status, again.json.done], again.text).toEqual([200, true]);
   }, 900_000);
 });

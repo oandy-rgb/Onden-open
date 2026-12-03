@@ -3944,6 +3944,10 @@ INSERT INTO schema_migrations (version) VALUES ('240_note_delete_sees_what_hangs
 INSERT INTO schema_migrations (version) VALUES ('241_link_lookup_indexes') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('242_slug_stamp_touches_nothing_again') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('243_kept_ids_on_the_creation') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('250_body_write_carries_its_base') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('251_import_identity_travels') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('252_approved_pack_value') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('254_note_fields_are_units') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -8714,3 +8718,62 @@ BEGIN
     PERFORM sync_kept_ref_put(r.workspace_id, r.table_name, r.row_key, r.field, r.t);
   END LOOP;
 END $$;
+
+-- 250: a note's body write carries the text it was made from as its stamp's meta.base (db/migrations/250_body_write_carries_its_base.sql)
+CREATE OR REPLACE FUNCTION sync_body_base_meta(p_ws uuid, p_key text, s jsonb, p_old_text text) RETURNS jsonb AS $$
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_stamps WHERE workspace_id = p_ws AND table_name = 'content_nodes' AND row_key = p_key AND field = 'body'
+                              AND origin = s->>'origin' AND seq = (s->>'seq')::bigint)
+    THEN NULL
+    ELSE (SELECT jsonb_build_object('base', CASE WHEN b.v = 'none' THEN NULL
+                                                  ELSE COALESCE(b.v, encode(sha256(convert_to(COALESCE(p_old_text, ''), 'UTF8')), 'hex')) END)
+            FROM (SELECT NULLIF(current_setting('onden.body_base_' || replace(p_key, '-', '_'), true), '') AS v) b)
+  END;
+$$ LANGUAGE sql STABLE;
+
+CREATE OR REPLACE FUNCTION sync_stamp_put_row(p_ws uuid, p_table text, p_key text, p_field text, p_deleted boolean, s jsonb, p_old_row anyelement, p_column text) RETURNS void AS $$
+DECLARE
+  v_old text;
+  v_known boolean := false;
+  v_meta jsonb;
+BEGIN
+  IF (p_table = 'content_nodes' AND p_field = 'parent') OR sync_unit_at_genesis(p_ws, p_table, p_key, p_field)
+     OR (COALESCE(s->>'system', '') = 'true'
+         AND EXISTS (SELECT 1 FROM sync_stamp_heads x WHERE x.workspace_id = p_ws AND x.table_name = p_table AND x.row_key = p_key AND x.field = p_field)) THEN
+    v_old := sync_logged_value(p_old_row, p_field, p_column); v_known := true;
+  END IF;
+  IF p_table = 'content_nodes' AND p_field = 'body' THEN
+    v_meta := sync_body_base_meta(p_ws, p_key, s, sync_logged_value(p_old_row, p_field, p_column));
+  END IF;
+  PERFORM sync_stamp_put_over(p_ws, p_table, p_key, p_field, p_deleted, s, v_old, v_known, v_meta);
+END;
+$$ LANGUAGE plpgsql;
+
+-- 251: where an import found a note (`_import_*`, source 'import') is stamped and travels (db/migrations/251_import_identity_travels.sql)
+ALTER TABLE node_attributes DROP CONSTRAINT IF EXISTS node_attributes_source_check;
+ALTER TABLE node_attributes ADD CONSTRAINT node_attributes_source_check
+  CHECK (source = ANY (ARRAY['ui'::text, 'markdown'::text, 'frontmatter'::text, 'dispatcher'::text, 'explicit'::text, 'derived'::text, 'import'::text]));
+CREATE OR REPLACE FUNCTION sync_attribute_source_stamped(p_source text) RETURNS boolean AS $$
+  SELECT p_source IN ('ui', 'explicit', 'dispatcher', 'markdown', 'frontmatter', 'import');
+$$ LANGUAGE sql IMMUTABLE;
+
+-- 254: a note's tag color, kind and presentation are units (db/migrations/254_note_fields_are_units.sql)
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_insert AFTER INSERT ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_update AFTER UPDATE ON content_nodes FOR EACH ROW
+  WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.markdown IS DISTINCT FROM NEW.markdown
+     OR OLD.parent_id IS DISTINCT FROM NEW.parent_id OR OLD.order_key IS DISTINCT FROM NEW.order_key
+     OR OLD.hidden IS DISTINCT FROM NEW.hidden OR OLD.space_id IS DISTINCT FROM NEW.space_id
+     OR OLD.written_space_id IS DISTINCT FROM NEW.written_space_id
+     OR (OLD.deleted_at IS NULL) IS DISTINCT FROM (NEW.deleted_at IS NULL)
+     OR OLD.written_slug IS DISTINCT FROM NEW.written_slug
+     OR OLD.tag_color IS DISTINCT FROM NEW.tag_color OR OLD.node_type IS DISTINCT FROM NEW.node_type
+     OR OLD.presentation IS DISTINCT FROM NEW.presentation)
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_delete AFTER DELETE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');

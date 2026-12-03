@@ -41,6 +41,7 @@ import { isViewLayout } from "./viewLayouts.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { q, requireTransaction } from "../db.js";
+import { db } from "../dbKysely.js";
 import { mutate } from "../spine/mutate.js";
 import type { ActorCtx } from "../types.js";
 import { uniqueTagSlug } from "./nodes.js";
@@ -448,4 +449,23 @@ export async function patchTagSchema(input: {
     });
     return { schema, changed };
   });
+}
+
+/** The value a tag installed by an approved tag pack carries ("true"): the install's own record that an approval made it, read by a retry of the install
+ *  (services/tagPacks.ts installTagPackApproved). Source `dispatcher` (an approved automation's write), so it is a unit: stamped and carried to every node
+ *  with the tag (migration 252). Only the install writes it; a client cannot (a reserved `_` key: systemAttributes.ts), and an attribute undo refuses it
+ *  (isModuleOwnedAttributeKey). */
+const APPROVED_PACK_KEY = "_pack_via_approval";
+
+/** Mark `tagId` as installed by an approved pack, in the install's transaction. */
+export async function markApprovedPack(workspaceId: string, tagId: string): Promise<void> {
+  await db.insertInto("node_attributes")
+    .values({ workspace_id: workspaceId, node_id: tagId, key: APPROVED_PACK_KEY, value: "true", value_type: "text", is_inheritable: false, source: "dispatcher" })
+    .onConflict((c) => c.columns(["node_id", "key"]).doNothing()).execute();
+}
+
+/** Whether an approved pack installed `tagId` (on this node or on the node it came from). */
+export async function installedByApprovedPack(workspaceId: string, tagId: string): Promise<boolean> {
+  return !!(await db.selectFrom("node_attributes").select("value").where("workspace_id", "=", workspaceId).where("node_id", "=", tagId)
+    .where("key", "=", APPROVED_PACK_KEY).where("value", "=", "true").executeTakeFirst());
 }

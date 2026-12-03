@@ -38,4 +38,12 @@
 // carried with genesis stamps only travel by bundle too (ai_edit_suggestions and their items, actor_prefs, review_states, focus_sessions, block_link_bindings,
 // actors: stampedMerge/dbUnits.ts UNIT_SOURCES). Everything of 9 (`meta.resent`, the delete's `seen` of every row it took) holds for those tables too. A node of
 // version 9 would refuse those labels (`bundle_scope`) and read a bundle's slug as no unit.
-export const SYNC_DATA_SHAPE_VERSION = 10;
+// 11 (a body write says what it was made from, migration 250; own-node transport 4b): the stamp of a note's `body` carries `meta.base`, the text the writer made it
+// from, and a receiver records it as its event's base. A node of version 10 keeps the key without reading it and records every received body as "base not known":
+// the two would keep different lineages of the same writes, with nothing refused. In the same batch (migration 251) a node_attributes row of source `import` (where an
+// import found the note) is a unit: a node of version 10 refuses it at the door (`bundle_malformed`, not a source that travels) instead of saying why.
+// 12 (a note's tag color, kind and presentation are units, migration 254; own-node transport N11): a node of version 11 reads a bundle's `color`, `type` and
+// `presentation` stamps of a note as no unit of its own and keeps what the creation gave it: the two would show different colors and page designs of the same
+// writes, with nothing refused.
+// (Other open batches take 11 and 12 too: whichever merges later takes the next.)
+export const SYNC_DATA_SHAPE_VERSION = 12;

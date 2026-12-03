@@ -13,7 +13,7 @@ import { assertAuthority } from "../spine/authority.js";
 import { getWorkspaceId } from "../db.js";
 import { slugify, isUuid } from "@onden/markdown";
 import { isTagNameShape } from "@onden/markdown/contract";
-import { buildTagSchema, insertTagRow } from "./tagWrites.js";
+import { buildTagSchema, insertTagRow, installedByApprovedPack, markApprovedPack } from "./tagWrites.js";
 import { AttributeWriteError } from "./attributeChange.js";
 import { presentModuleIds } from "./moduleCatalog.js";
 import type { ActorCtx } from "../types.js";
@@ -116,20 +116,15 @@ export async function installTagPackApproved(
   // Idempotency under at-least-once outbox retry (M6): if a tag with this name
   // already exists, distinguish a prior, crash-interrupted run of THIS effect
   // (which committed the tag but didn't mark the outbox row done) from a genuine
-  // race with a manual create. The former carries a TAG_IMPORTED via_approval
-  // event — converge on it instead of throwing (a throw dead-letters an effect
-  // that actually succeeded). The latter (no approval event) is a real
-  // collision and must still surface.
+  // race with a manual create. The former carries the tag's approval value
+  // (tagWrites.ts markApprovedPack) — converge on it instead of throwing (a throw dead-letters an effect
+  // that actually succeeded). The latter (no such value) is a real collision and
+  // must still surface. The value is a unit that travels with the tag (migration
+  // 252), so a node that took the tag from the node that installed it converges too.
   // A pack installs at the root, so the name rule is the root's (tagHierarchy).
   const existingId = await liveTagIdByName(workspaceId, null, pack.name);
   if (existingId) {
-    const byApproval = await pool.query(
-      `SELECT 1 FROM domain_events
-        WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'TAG_IMPORTED'
-          AND payload->>'via_approval' = 'true' LIMIT 1`,
-      [workspaceId, existingId],
-    );
-    if (byApproval.rows[0]) return { id: existingId, name: pack.name }; // prior run already installed it
+    if (await installedByApprovedPack(workspaceId, existingId)) return { id: existingId, name: pack.name }; // prior run already installed it
     throw new TagNameConflictError();
   }
   // Lock before inserting the tag so TAG_IMPORTED cannot take an id that a
@@ -144,6 +139,7 @@ export async function installTagPackApproved(
     });
     // The approval stands when the proposer was removed after it: the install completes, signed as the system with the proposer's id
     // in the payload (signatureForCapturedActor), instead of failing every retry for a day and being buried as dead.
+    await markApprovedPack(workspaceId, tag.id);
     const sig = await signatureForCapturedActor(workspaceId, requestedBy.actorId, requestedBy.actorType);
     await event(
       workspaceId, "TAG_IMPORTED", "tag", tag.id,

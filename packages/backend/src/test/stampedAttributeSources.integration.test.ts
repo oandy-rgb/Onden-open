@@ -16,13 +16,13 @@ import { fileURLToPath } from "node:url";
 const snapshotTables = JSON.parse(readFileSync(fileURLToPath(new URL("../spine/snapshotTables.json", import.meta.url)), "utf8")) as Record<string, { where?: string }>;
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
-const EVERY_SOURCE = ["ui", "explicit", "dispatcher", "markdown", "frontmatter", "derived"];
+const EVERY_SOURCE = ["ui", "explicit", "dispatcher", "markdown", "frontmatter", "derived", "import"];
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 describe("which attribute sources are units: one list (no database)", () => {
   it("the bundle's `where` of node_attributes and the snapshot's are the TypeScript list", () => {
-    expect(STAMPED_ATTRIBUTE_SOURCES).toEqual(["ui", "explicit", "dispatcher", "markdown", "frontmatter"]);
+    expect(STAMPED_ATTRIBUTE_SOURCES).toEqual(["ui", "explicit", "dispatcher", "markdown", "frontmatter", "import"]);
     expect(sourceOf("node_attributes").where).toBe(stampedAttributeSourceSql("t"));
     expect(snapshotTables.node_attributes!.where).toContain(stampedAttributeSourceSql("t"));
   });

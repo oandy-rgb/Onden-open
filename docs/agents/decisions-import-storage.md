@@ -74,6 +74,9 @@
   `modules/importers/shared/identity.ts` 集中路徑索引、建立事件歸屬與狀態基準；複製屬性不能偽造匯入來源。
   來源清單由可讀 live 節點的建立紀錄取得，使用 `readableScopeSql`；知道 ID 不能代替逐筆授權。
   不新增來源資料表或政策系統；來源全部不可讀／已刪除時不在清單出現。
+  自己的裝置之間交換 4b 收尾（migration 251）起：身分只看匯入寫的 `_import_*` 值（來源 `import`，只有匯入會寫，帶標記、跟著筆記到別台），
+  不再讀本機的建立事件；來源 id 與名稱也是這種值（`_import_source_id`、`_import_source_name`），清單由它們取得。在別台重新匯入同一個資料夾因此不會重複。
+  既有的值只有建立事件是匯入的才轉成 `import`；其他來源寫的 `_import_*`（例如前言、還原的副本）仍不是身分。
 - **單筆匯入由領域擁有。** 比較路由組裝查找與 helper 判斷，及完整領域操作後，選擇
   `importMarkdownNote({ actor, workspaceId, source, file, parentId, reuse })`。
   它封裝目標、權限、基準、逆向 patch、標籤、事件與 backup／embed；路由編排檔案及計數。

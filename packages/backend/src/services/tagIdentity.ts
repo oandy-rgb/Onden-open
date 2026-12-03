@@ -96,6 +96,7 @@ export async function writeTagIdentity(
   });
 }
 
+/** The columns applyTagIdentity writes (its SET is built from them; test/carriedTables.integration.test.ts reads this list as the file's writes). */
 const IDENTITY_COLUMNS = { name: "title", slug: "slug", color: "tag_color" } as const;
 export type TagIdentityColumns = { name?: string; slug?: string; color?: string | null };
 

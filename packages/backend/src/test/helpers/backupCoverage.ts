@@ -95,6 +95,7 @@ export const BACKUP_COVERAGE: Record<string, BackupCoverage> = {
   board_copy_folds: left("a ledger of one-time migrations (139, 141)"),
   board_copy_unparents: left("a ledger of one-time migrations (139, 141)"),
   board_ink_moves: left("a ledger of one-time migrations (172, 179)"),
+  pdf_page_conversions: left("the ledger of the PDF page conversion run by hand on the server (services/pdfPageConversion.ts)"),
   canvas_note_conversions: left("a ledger of one-time migration 138"),
   ds_capture_cursor: left("device-to-device sync state of this server"),
   ds_captured_events: left("device-to-device sync state of this server"),

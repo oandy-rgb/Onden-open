@@ -24,7 +24,9 @@
 //   3. The ranges of runs that share a key prefix do not overlap, and a prefix names one file.
 // Merge of two devices' edits: `mergeNotePages` below.
 
+import { openingFenceInfo } from "./fences.js";
 import { MEDIA_URL_PREFIX, isMediaId } from "./mediaRefs.js";
+import { CONTENT_LAYOUT, HANDWRITING_LAYOUT, NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "./sharedContract.js";
 
 const NOTE_PAGES_VERSION = 1;
 const MAX_RUNS = 2000;
@@ -531,4 +533,77 @@ export function mergeNotePages(base: string | null, incoming: string, current: s
   const merged = encodeNotePages({ version: NOTE_PAGES_VERSION, runs });
   if (!decodeNotePages(merged).ok) return { merged: current, clean: false };
   return { merged, clean };
+}
+
+// ── A PDF note: the one definition ─────────────────────────────────────────
+// docs/architecture/proposals/pdf-pages-in-note-2026-11-16.md §0, 2.5, 4.1, 4.5. A note whose pages are a PDF has its pages in
+// `note_pages`, the PDF's text in `pdf_text` (never the body), a 「手寫」 tab named "PDF" first among its tabs, and a record of its
+// 「內容」 tab after it, hidden unless the note has text of its own. A note made from an uploaded PDF and an older PDF note converted
+// on the server (services/pdfPageConversion.ts) both come out of pdfNoteShape: there is no second description of the shape.
+
+/** The name of a PDF note's 「手寫」 tab, fixed when the note is made (§9 answer 2): a person may rename it. */
+const PDF_TAB_NAME = "PDF";
+/** The stored name of the 「內容」 record; the tab row shows it in the reader's language (lib/contentTab stores the same word). */
+const CONTENT_TAB_RECORD_NAME = "Content";
+
+/** A tab record of the shape, as a note view stores it (`collection_views` / function_refs). */
+interface PdfNoteTab {
+  layout: typeof HANDWRITING_LAYOUT | typeof CONTENT_LAYOUT;
+  name: string;
+  /** Only on a hidden 「內容」: a tab without it keeps the defaults. */
+  layout_config?: { hidden: true };
+  pin_order: number;
+}
+
+export interface PdfNoteShape {
+  /** The attributes to set, in this order. `pdf_text` is left out when there is no text. */
+  attributes: Array<{ key: typeof NOTE_PAGES_ATTR | typeof PDF_TEXT_ATTR; value: string }>;
+  /** The tab records, first tab first. */
+  tabs: PdfNoteTab[];
+}
+
+/** The shape of a PDF note. `pages`: its page list (a new upload: one run with a minted id, mintPageId; a note made before
+ *  `note_pages`: pagesFromPdfUrl, whose keys are the `pdf:<n>` its strokes are stored under). `pdfText`: the text of its pages by
+ *  page key (a key may also be a run's id: the text of the whole run when its pages were not read one by one). `showContent`:
+ *  the note has text of its own, so its 「內容」 tab stays shown, second (§4.5: a person's own text is never tucked away).
+ *    const shape = pdfNoteShape({ pages: pagesFromPdfUrl(url), pdfText: { pdf: text }, showContent: false }); */
+export function pdfNoteShape({ pages, pdfText, showContent }: { pages: NotePages; pdfText: Readonly<Record<string, string>>; showContent: boolean }): PdfNoteShape {
+  const texts = Object.entries(pdfText).filter(([, text]) => text.trim() !== "");
+  return {
+    attributes: [
+      { key: NOTE_PAGES_ATTR as typeof NOTE_PAGES_ATTR, value: encodeNotePages(pages) },
+      ...(texts.length > 0 ? [{ key: PDF_TEXT_ATTR as typeof PDF_TEXT_ATTR, value: JSON.stringify(Object.fromEntries(texts)) }] : []),
+    ],
+    tabs: [
+      { layout: HANDWRITING_LAYOUT, name: PDF_TAB_NAME, pin_order: 0 },
+      { layout: CONTENT_LAYOUT, name: CONTENT_TAB_RECORD_NAME, pin_order: 1, ...(showContent ? {} : { layout_config: { hidden: true as const } }) },
+    ],
+  };
+}
+
+// ── An older PDF note's body: the text the upload put there ─────────────────
+// Before `note_pages`, an uploaded PDF's text went into the body: from 2026-11-18 in the form pdfTextAsBody writes, before that as
+// the raw text. The conversion (services/pdfPageConversion.ts) moves out a body that is exactly the upload's form even when it was
+// saved again after the creation (a save that kept the words), so "is this body exactly what the upload writes?" has one answer:
+// pdfTextFromUploadBody. The app's own fill of an empty body on open (a few hours on 2026-11-16) saved the raw text in the name of
+// whoever opened the note; that body is not recognised here and is kept as the person's text (nothing is lost, 「內容」 stays shown).
+
+/** The PDF's text as an older PDF note's body. A paper's own `[[1]]`, `#a=b` or `key:: value` would otherwise be read by the server
+ *  as links and attributes of this note. Attribute lines are never read inside a code fence, so the text sits in one (longer than any
+ *  backtick run inside it); `[[` is read even there, so a zero-width space is put between its brackets. */
+export function pdfTextAsBody(text: string): string {
+  if (!text) return "";
+  const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  return `${fence}\n${text.replace(/\[(?=\[)/g, "[\u200b")}\n${fence}\n`;
+}
+
+/** The text of a body that is exactly what pdfTextAsBody writes (trailing newlines aside), else null: a body with anything else in
+ *  it, another fence, or a bracket the upload would not have written is somebody's text.
+ *    pdfTextFromUploadBody(pdfTextAsBody("See [[1]]")) === "See [[1]]";  pdfTextFromUploadBody("```\nmine\n```\nmore") === null */
+export function pdfTextFromUploadBody(markdown: string): string | null {
+  const body = markdown.replace(/\n+$/, "");
+  const lines = body.split("\n");
+  if (lines.length < 3 || openingFenceInfo(lines[0]!) !== "") return null;
+  const text = lines.slice(1, -1).join("\n").replace(/\[\u200b(?=\[)/g, "[");
+  return text !== "" && pdfTextAsBody(text) === `${body}\n` ? text : null;
 }

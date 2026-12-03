@@ -104,6 +104,16 @@ export async function lastContentEdits(workspaceId: string, nodeIds: readonly st
   return new Map(rows.rows.map((r) => [r.id, new Date(r.at)]));
 }
 
+/** Whether anyone but a system job saved the note's text after the note was made (its NODE_CREATED is not a save of this kind;
+ *  a system tidy of the text is not a person's text either). The PDF page conversion asks it: a body nobody saved is the text the
+ *  upload read (services/pdfPageConversion.ts). */
+export async function bodySavedAfterCreation(workspaceId: string, noteId: string): Promise<boolean> {
+  const rows = await sql<{ one: number }>`SELECT 1 AS one FROM domain_events e
+     WHERE e.workspace_id = ${workspaceId} AND e.target_type = 'node' AND e.target_id = ${noteId}
+       AND ${sql.raw(bodyEventSql("e"))} AND e.event_type <> 'NODE_CREATED' AND e.actor_type <> 'system' LIMIT 1`.execute(db);
+  return rows.rows.length > 0;
+}
+
 /** A boolean over window `w` (the note's saves, oldest first): this save starts a new edit. A run of saves
  *  to one note by one actor, none more than 5 minutes after the one before, is one edit; creating, restoring
  *  and removing a drawing are edits of their own. Typing and drawing both continue an edit. */

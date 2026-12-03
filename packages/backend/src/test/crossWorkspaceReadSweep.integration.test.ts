@@ -597,6 +597,9 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     await seedQ(
       `INSERT INTO board_ink_moves (node_id, workspace_id, action, reason, suggested, signals, board_ink_attribute_id, value_hash) VALUES ($1, $2, 'moved', 'ambiguous', 'unknown', '{}', $3, $4)`,
       [open.canvas, A.ws, attr, randomBytes(8).toString("hex")]);
+    // the PDF page conversion's ledger (what a converted note held before), as the conversion writes it
+    await seedQ(`INSERT INTO pdf_page_conversions (workspace_id, node_id, before_attributes, body_before, view_ids, after_hashes) VALUES ($1, $2, $3, $4, '{}', '{}')`,
+      [A.ws, open.note, JSON.stringify({ pdf_url: { value: canary("PdfUrl"), value_type: "text", is_inheritable: false, source: "ui" }, ink_data: null }), canary("PdfBodyBefore")]);
     await seedQ(`INSERT INTO event_reviews (event_id, workspace_id, decision, reviewed_by, note) VALUES ($1, $2, 'approved', $3, $4)`, [open.event, A.ws, A.owner.id, canary("ReviewNote")]);
     await startFocus(A.owner, { task_id: open.task });
     await seedQ(`INSERT INTO imported_media (workspace_id, actor_id, content_hash, extension, filename) VALUES ($1, $2, $3, '.png', $4)`, [A.ws, A.owner.id, randomBytes(32).toString("hex"), stored.filename]);

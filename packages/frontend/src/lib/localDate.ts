@@ -6,6 +6,8 @@
 // task the way the server would. Before the bootstrap arrives (or from an
 // older server) the browser's zone and a midnight start stand in.
 
+import { addDays } from "@onden/markdown";
+
 // The clock comes from the app store, which registers itself below at load.
 // localDate imports nothing of the app, so low-level modules (templates, capture syntax)
 // can use it without pulling the store into their import graph.
@@ -43,11 +45,13 @@ function parts(at: Date, timeZone: string | undefined): Record<string, string> {
   return Object.fromEntries(format.formatToParts(at).map((p) => [p.type, p.value]));
 }
 
-/** The YYYY-MM-DD of an instant on the workspace clock (a timestamp's day):
- *  its wall time in the zone, less the day start hour. */
+/** The YYYY-MM-DD of an instant on the workspace clock (a timestamp's day): its
+ *  wall date in the zone, or the date before while the wall clock is still before
+ *  the day start hour — the same rule as the server's localDayId and SQL. */
 export function dateIdAt(at: Date, timeZone: string | undefined = workspaceTimeZone(), dayStartHour: number = workspaceDayStartHour()): string {
-  const p = parts(new Date(at.getTime() - dayStartHour * 3_600_000), timeZone);
-  return `${p.year}-${p.month}-${p.day}`;
+  const p = parts(at, timeZone);
+  const wallDay = `${p.year}-${p.month}-${p.day}`;
+  return Number(p.hour) < dayStartHour ? addDays(wallDay, -1) : wallDay;
 }
 
 /** This device's own zone, as the browser reports it (not the workspace's). */

@@ -21,7 +21,8 @@ export function usePageTextDrag({ rootRef, pageSize, stylusOnly, onDrag, onDone,
   onTap: (at: Point) => void;
   onPenSeen?: () => void;
 }) {
-  const press = useRef<{ id: number; from: Point; moved: boolean } | null>(null);
+  // `tapOnly`: a finger while fingers only scroll — never captured, so a drag stays the browser's scroll; only a still press is a tap.
+  const press = useRef<{ id: number; from: Point; moved: boolean; tapOnly: boolean } | null>(null);
   const touches = useRef(new Set<number>());
   const [dragging, setDragging] = useState(false);
   const fingerDrags = !stylusOnly;
@@ -36,10 +37,13 @@ export function usePageTextDrag({ rootRef, pageSize, stylusOnly, onDrag, onDone,
     if (e.pointerType === "touch") {
       touches.current.add(e.pointerId);
       if (touches.current.size > 1) { press.current = null; setDragging(false); return; } // a second finger: pinch
-      if (!fingerDrags) return; // this finger scrolls
+      if (!fingerDrags) { // this finger scrolls; a press that stays still is still a tap
+        press.current = { id: e.pointerId, from: toUnits(e), moved: false, tapOnly: true };
+        return;
+      }
     }
     if (!isPrimaryPress(e)) return;
-    press.current = { id: e.pointerId, from: toUnits(e), moved: false };
+    press.current = { id: e.pointerId, from: toUnits(e), moved: false, tapOnly: false };
     capturePointer(e.currentTarget, e.pointerId);
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
@@ -50,6 +54,7 @@ export function usePageTextDrag({ rootRef, pageSize, stylusOnly, onDrag, onDone,
       const rect = rootRef.current?.getBoundingClientRect();
       const px = rect ? Math.hypot(((at.x - p.from.x) / pageSize.width) * rect.width, ((at.y - p.from.y) / pageSize.height) * rect.height) : 0;
       if (px < DRAG_SLOP_PX) return;
+      if (p.tapOnly) { press.current = null; return; } // it is a scroll, not a tap
       p.moved = true;
       setDragging(true);
     }

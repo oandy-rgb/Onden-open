@@ -30,7 +30,7 @@
 .ink-region-frame {
   box-sizing: border-box;
   border: var(--ac-border-medium) solid var(--ac-link);
-  background: var(--ac-accent-soft);
+  background: color-mix(in oklch, var(--ac-accent-soft) 35%, transparent); /* the page under the frame stays readable */
   border-radius: var(--ac-radius-sm);
   pointer-events: none;
 }
@@ -66,7 +66,7 @@
   box-sizing: border-box;
   border: var(--ac-border-thick) solid var(--ac-link);
   border-radius: var(--ac-radius-sm);
-  background: var(--ac-accent-soft);
+  background: color-mix(in oklch, var(--ac-accent-soft) 35%, transparent);
   animation: ink-region-mark 2.4s ease-out forwards;
 }
 @keyframes ink-region-mark {

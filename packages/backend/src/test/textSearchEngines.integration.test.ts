@@ -35,7 +35,7 @@ describe("portable query reading", () => {
   });
 
   it("a query of only exclusions matches nothing, as pgroonga does", () => {
-    expect(portableEngine.build("n", "-java", []).match).toBe("(false OR false)");
+    expect(portableEngine.build("n", "-java", []).match).toBe("(false OR false OR false)");
   });
 });
 

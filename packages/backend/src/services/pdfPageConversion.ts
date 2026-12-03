@@ -11,7 +11,7 @@
 //   tabs        「PDF」 (handwriting) first, then the 「內容」 record: hidden, or shown second when the note has text a person saved
 //   A note in the trash is converted too (it can be put back), but its body stays: a body is saved only on a live note, so its
 //   「內容」 stays shown, second, with the text in it (nothing is tucked away where nobody can see it).
-// The strokes are read exactly as the app shows them (@onden/markdown/ink readPdfInk): `units` while it is current, else converted from
+// The strokes are read exactly as the app shows them (@onden/markdown/ink pdfInkAsPages, over readPdfInk): `units` while it is current, else converted from
 // the older per-page fields and drawing records (an app from before page units), with the older `pdf_annotations` folded in when the
 // envelope has no records of its own.
 //   pdf_url, ink_data  removed
@@ -39,7 +39,7 @@ import { randomUUID } from "node:crypto";
 import {
   CONTENT_LAYOUT, HANDWRITING_LAYOUT, INK_DATA_ATTR, NOTE_INK_ATTR, NOTE_PAGES_ATTR, PDF_TEXT_ATTR,
 } from "@onden/markdown/contract";
-import { currentUnits, decodeInk, decodePdfInk, encodeInk, isInkReadOnly, noteDoc, withUnits, type InkPages } from "@onden/markdown/ink";
+import { encodeInk, noteDoc, pdfInkAsPages, type PdfInkPagesRefusal } from "@onden/markdown/ink";
 import { decodeNotePages, encodeNotePages, pagesFromPdfUrl, pdfNoteShape, pdfTextFromUploadBody, type PdfNoteShape } from "@onden/markdown/note-pages";
 import { MEDIA_URL_PREFIX } from "@onden/markdown";
 import { db } from "../dbKysely.js";
@@ -48,12 +48,12 @@ import { mutate, runCascade } from "../spine/mutate.js";
 import { systemActorFor } from "../spine/systemJobs.js";
 import type { AttributeWriteSource } from "../spine/attributeSource.js";
 import { sha256Hex } from "../utils.js";
-import { recordAttributeChange } from "./attributeChange.js";
+import { recordAttributeChange, storedAttributesForJob } from "./attributeChange.js";
 import { insertView, removeView, viewRecordsOf, type ViewRecord } from "./functionRefs.js";
 import { bodySavedAfterCreation } from "./history/index.js";
 import { mediaFiles } from "./mediaFiles.js";
 import { BodyConflictError, updateNode } from "./nodeUpdate.js";
-import { noteTextForJob, notesWithAttribute, storedAttributesForJob } from "./nodeReads.js";
+import { noteTextForJob, notesWithAttribute } from "./nodeReads.js";
 
 const PDF_URL_ATTR = "pdf_url";
 const LEGACY_ANNOTATIONS_ATTR = "pdf_annotations";
@@ -67,7 +67,7 @@ const WHOLE_RUN_TEXT_KEY = "pdf";
 type PdfConversionSkip =
   | "pdf_url_from_text" | "pdf_url_not_media" | "file_missing" | "handwriting_off"
   | "has_note_pages" | "has_note_ink" | "has_handwriting_tab" | "has_content_tab_record"
-  | "ink_unreadable" | "ink_not_pdf" | "ink_requires_newer" | "has_highlights"
+  | PdfInkPagesRefusal
   | "unit_in_conflict" | "note_changed" | "write_failed";
 
 type StoredAttribute = { value: string; value_type: string; is_inheritable: boolean; source: string };
@@ -106,30 +106,7 @@ type PdfConversionPlan = {
 
 type PdfNoteDecision = { convert: true; plan: PdfConversionPlan } | { convert: false; reason: PdfConversionSkip };
 
-const isDrawing = (record: unknown): boolean => {
-  const type = (record as { type?: unknown } | null)?.type;
-  return type === "drawing" || type === "shape";
-};
-
 const unbracket = (text: string): string => text.replace(/\[\u200b(?=\[)/g, "[").replace(/\s+$/, "");
-
-type InkReading = { ok: true; units: InkPages | null; fromOlderFields: boolean } | { ok: false; reason: PdfConversionSkip };
-
-/** The strokes of the PDF note as the app shows them, as pages in page units, or why they cannot be taken as they are. */
-function readEnvelope(inkRaw: string | undefined, legacyAnnotationsRaw: string | undefined): InkReading {
-  if (inkRaw !== undefined && inkRaw.trim() !== "") {
-    try { JSON.parse(inkRaw); } catch { return { ok: false, reason: "ink_unreadable" }; }
-    const decoded = decodeInk(inkRaw);
-    if (decoded.kind === "page") return { ok: false, reason: "ink_not_pdf" };
-    if (decoded.kind !== "pdf") return { ok: false, reason: "ink_unreadable" };
-  }
-  const env = decodePdfInk(inkRaw, legacyAnnotationsRaw);
-  if (isInkReadOnly(env)) return { ok: false, reason: "ink_requires_newer" };
-  if ((env.annotations ?? []).some((record) => !isDrawing(record))) return { ok: false, reason: "has_highlights" };
-  const units = withUnits(env).units;
-  const pages = units && Object.keys(units.pages).length > 0 ? units : null;
-  return { ok: true, units: pages, fromOlderFields: pages !== null && currentUnits(env) === null };
-}
 
 /** The decision for one note: convert (and exactly what to write) or leave it, and why. Pure. */
 function planPdfNote(state: PdfNoteState): PdfNoteDecision {
@@ -145,7 +122,7 @@ function planPdfNote(state: PdfNoteState): PdfNoteDecision {
   if (state.attributes.note_ink) return skip("has_note_ink");
   if (state.views.some((view) => view.layout === HANDWRITING_LAYOUT)) return skip("has_handwriting_tab");
   if (state.views.some((view) => view.layout === CONTENT_LAYOUT)) return skip("has_content_tab_record");
-  const ink = readEnvelope(state.attributes.ink_data?.value, state.attributes.pdf_annotations?.value);
+  const ink = pdfInkAsPages(state.attributes.ink_data?.value, state.attributes.pdf_annotations?.value);
   if (!ink.ok) return skip(ink.reason);
 
   const hasBody = state.markdown.trim() !== "";

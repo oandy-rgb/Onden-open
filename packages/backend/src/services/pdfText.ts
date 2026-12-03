@@ -1,6 +1,6 @@
 // The text of a note's PDF pages (attribute `pdf_text`, `{ [pageKey]: text }`): hidden, never the body. A note made from a PDF writes it
-// (frontend lib/pdf/pdfNote.ts). The server's text search does not read it yet: an attribute value has no text index, and adding one is a
-// migration; what reads it in code — the semantic index, getNode for an agent — goes through here.
+// (frontend lib/pdf/pdfNote.ts). What reads it in code — the semantic index, getNode for an agent, a search result's snippet — goes
+// through here, and so do the SQL pieces the server's text search uses (services/textSearch.ts, nodeSearch.ts).
 
 import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { db } from "../dbKysely.js";
@@ -21,6 +21,22 @@ export const pdfTextPlain = (value: string | null | undefined): string => pageTe
 
 /** How many pages a stored `pdf_text` value has text for. */
 export const pdfTextPageCount = (value: string | null | undefined): number => pageTexts(value).length;
+
+/** SQL: the plain text of a `pdf_text` row `pt`. `pdf_text_plain` is migration 245's database function, which reads a stored value
+ *  (a map of page texts, systemAttributes.ts) as pdfTextPlain does: the page texts, one per line; '' for a value that is not a JSON
+ *  object. Never NULL. Both search indexes are on this expression, so a test written over it exactly can use them. */
+export const PDF_TEXT_PLAIN_SQL = "pdf_text_plain(pt.value)";
+
+/** SQL: `alias` is a note whose PDF text satisfies `holds` (a search engine's test, written over PDF_TEXT_PLAIN_SQL). The sub-select is
+ *  uncorrelated, so it runs once for the statement and the note is found by id. It is not narrowed by workspace or visibility: the
+ *  caller's WHERE on the note (workspace, live, read scope) does that. */
+export function noteWithPdfTextSql(alias: string, holds: string): string {
+  return `${alias}.id = ANY(ARRAY(SELECT pt.node_id FROM node_attributes pt WHERE pt.key = '${PDF_TEXT_ATTR}' AND ${holds}))`;
+}
+
+/** SQL: the stored `pdf_text` value of the note `alias` (NULL for none), for a search result's snippet (read with pdfTextPlain). */
+export const pdfTextValueSql = (alias: string): string =>
+  `(SELECT pt.value FROM node_attributes pt WHERE pt.node_id = ${alias}.id AND pt.key = '${PDF_TEXT_ATTR}')`;
 
 /** A note's PDF text as one text, read inside the caller's transaction when there is one ("" when it has none). */
 export async function pdfTextOf(workspaceId: string, nodeId: string): Promise<string> {

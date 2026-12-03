@@ -7,6 +7,7 @@ import { NOT_SYSTEM_NODE_SQL } from "../spine/reservedNodes.js";
 import type { ActorCtx } from "../types.js";
 import { parseSearchQuery, snippetAround, type Snippet } from "@onden/markdown";
 import { textSearchEngine } from "./textSearch.js";
+import { pdfTextPlain } from "./pdfText.js";
 
 import { liveNodeSql } from "../spine/nodeSql.js";
 // Node search extracted from routes/nodes.ts. Parses the query DSL
@@ -31,8 +32,9 @@ export type NodeSearchResult = {
   slug: string;
   node_type: string;
   /** Plain text around the first body match plus the ranges to highlight
-   *  (@onden/markdown snippet.ts) — never HTML. null when no text matched the
-   *  body (a title-only or pure-filter hit). */
+   *  (@onden/markdown snippet.ts) — never HTML. When the body holds none of the
+   *  terms, the same around the first match in the note's PDF text. null when
+   *  neither matched (a title-only or pure-filter hit). */
   snippet: Snippet | null;
   /** A task (hidden #task node), only ever returned when the caller asked for
    *  tasks: the result reads as a task, not a note to open in the editor. */
@@ -123,7 +125,12 @@ export async function searchNodes(workspaceId: string, raw: string, actor: Actor
   // whole; OR / -excluded dropped). the extension's HTML snippet function is not used: it
   // returns HTML-escaped fragments (`&amp;`, `&lt;`) that the app showed
   // literally, over raw markdown.
-  const snippetCols = text ? `, n.markdown AS snippet_body, ${text.keywords} AS snippet_terms` : ``;
+  // The PDF text is read only for the rows returned (a sub-select in the SELECT list is evaluated after the LIMIT), and only
+  // used when the body has no match.
+  const snippetCols = text
+    ? `, n.markdown AS snippet_body, ${text.keywords} AS snippet_terms`
+      + `, ${text.pdfText} AS snippet_pdf_text`
+    : ``;
   // Pure-filter queries have no relevance, so they order by recency.
   const orderExpr = text ? text.order : `n.updated_at DESC`;
 
@@ -135,10 +142,13 @@ export async function searchNodes(workspaceId: string, raw: string, actor: Actor
     ORDER BY ${orderExpr}
     LIMIT $${params.length}
   `;
-  type Row = Omit<NodeSearchResult, "snippet"> & { snippet_body?: string | null; snippet_terms?: string[] | null };
+  type Row = Omit<NodeSearchResult, "snippet"> & { snippet_body?: string | null; snippet_terms?: string[] | null; snippet_pdf_text?: string | null };
   const result = await q<Row>(sql, params);
-  return result.rows.map(({ snippet_body, snippet_terms, ...row }) => ({
+  return result.rows.map(({ snippet_body, snippet_terms, snippet_pdf_text, ...row }) => ({
     ...row,
-    snippet: snippet_body && snippet_terms?.length ? snippetAround(snippet_body, snippet_terms) : null,
+    snippet: snippet_terms?.length
+      ? (snippet_body ? snippetAround(snippet_body, snippet_terms) : null)
+        ?? (snippet_pdf_text ? snippetAround(pdfTextPlain(snippet_pdf_text), snippet_terms) : null)
+      : null,
   }));
 }

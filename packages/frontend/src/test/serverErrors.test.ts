@@ -63,6 +63,8 @@ function codesTheBackendSends(sources: Source[] = backendSources()): Map<string,
   for (const { text, where } of sources) {
     const helpers = new Set([...(localHelpers.get(where) ?? []), ...exported]);
     for (const m of text.matchAll(/\berror:\s*"([a-z][a-z0-9_]*)"/g)) sent.set(m[1]!, where);
+    // a restore refusal (services/restoreContract.ts RestoreError: `| { code: "<code>"; status: …`): the restore routes answer its code as `error`
+    for (const m of text.matchAll(/\{\s*code:\s*"([a-z][a-z0-9_]*)";\s*status:/g)) sent.set(m[1]!, where);
     // `new <a refusal>(…)` (the arguments are looked AHEAD at, so an earlier `new Set(…)` on the same line does not swallow them)
     for (const m of text.matchAll(/new ([A-Z]\w*)\((?=([^;]{0,400}))/g)) {
       if (!isRefusal(m[1]!)) continue;
@@ -94,6 +96,8 @@ describe("server error messages", () => {
     // SessionRefused, FreshProofRefused and BundleOwnerOnly extend CodedStatusError without ending in Error or Refusal: the name-suffix scan this replaces never saw their codes.
     const codes = codesTheBackendSends();
     for (const code of ["session_limit_reached", "body_too_large", "fresh_proof_used", "bundle_owner_only"]) expect(codes.has(code), code).toBe(true);
+    // a restore refusal is a member of the RestoreError union, not a class: the codes the restore routes answer with are read from it
+    for (const code of ["imported_history", "made_elsewhere", "pdf_became_pages"]) expect(codes.get(code), code).toBe("services/restoreContract.ts");
     // a refusal class is any class that extends StatusError or CodedStatusError, through any number of levels
     expect(refusalClasses()).toEqual(expect.arrayContaining(["StatusError", "CodedStatusError", "SessionRefused", "BundleOwnerOnly"]));
   });

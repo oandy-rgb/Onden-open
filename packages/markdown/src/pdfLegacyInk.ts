@@ -17,10 +17,10 @@
 // alone. Strokes that only `pages[n]` holds (the record is gone) are kept as
 // stored: they have no placement to convert.
 
-import { decodeInk, inkHasContent, type EraseInterval, type InkDocument, type InkEnvelope, type InkPoint, type InkShape, type InkShapeKind, type InkStroke } from "./inkFormat.js";
-import { INK_PAGE_UNITS, currentUnits, legacyFingerprint, pdfPageOfKey, pdfPageRecord, type InkPages } from "./inkPages.js";
+import { decodeInk, encodeInk, inkHasContent, isInkReadOnly, type EraseInterval, type InkDocument, type InkEnvelope, type InkPoint, type InkShape, type InkShapeKind, type InkStroke } from "./inkFormat.js";
+import { INK_PAGE_UNITS, currentUnits, legacyFingerprint, noteDoc, notePages, pdfPageOfKey, pdfPageRecord, type InkPages } from "./inkPages.js";
 import { UNIFORM_TOOL_ID } from "./inkSvg.js";
-import { pdfPageKey } from "./pageText.js";
+import { INK_PAGE_KEY, pdfPageKey } from "./pageText.js";
 
 /** One freehand polyline of a drawing record, in capture-frame-local px (`p`: pen pressure, when the pen reported it). */
 export interface PdfRecordStroke {
@@ -213,3 +213,62 @@ export function readPdfInk<A extends PdfInkRecord = PdfInkRecord>(inkRaw: string
   return withUnits(decodePdfInk<A>(inkRaw, legacyAnnotationsRaw));
 }
 
+
+// ── The envelope as a notebook's pages (`note_ink`) ────────────────────────
+// A PDF note of the older shape keeps its drawing in `ink_data` as this envelope; one of the newer shape keeps the same pages in
+// `note_ink` (@onden/markdown/note-pages). What moves is `units` (withUnits): the strokes are not changed.
+
+/** Why an envelope's pages cannot be taken into a notebook as they are. */
+export type PdfInkPagesRefusal = "ink_unreadable" | "ink_not_pdf" | "ink_requires_newer" | "has_highlights";
+export type PdfInkPagesReading = { ok: true; units: InkPages | null; fromOlderFields: boolean } | { ok: false; reason: PdfInkPagesRefusal };
+
+const isDrawingRecord = (record: unknown): boolean => {
+  const type = (record as { type?: unknown } | null)?.type;
+  return type === "drawing" || type === "shape";
+};
+
+/** The strokes of a PDF note's envelope as the app shows them, as pages in page units (null: no page has a stroke), or why they cannot
+ *  be carried over whole: a value that is not an envelope, one a newer app saved (`requires`), or one with text / area highlights (a
+ *  notebook page has no place for them). The server's PDF page conversion and the restore of a drawing version from before it both read
+ *  an envelope with this, so the two carry the same strokes; the restore drill counts strokes with it too. */
+export function pdfInkAsPages(inkRaw: string | null | undefined, legacyAnnotationsRaw: string | null | undefined): PdfInkPagesReading {
+  if (inkRaw != null && inkRaw.trim() !== "") {
+    try { JSON.parse(inkRaw); } catch { return { ok: false, reason: "ink_unreadable" }; }
+    const decoded = decodeInk(inkRaw);
+    if (decoded.kind === "page") return { ok: false, reason: "ink_not_pdf" };
+    if (decoded.kind !== "pdf") return { ok: false, reason: "ink_unreadable" };
+  }
+  const env = decodePdfInk(inkRaw, legacyAnnotationsRaw);
+  if (isInkReadOnly(env)) return { ok: false, reason: "ink_requires_newer" };
+  if ((env.annotations ?? []).some((record) => !isDrawingRecord(record))) return { ok: false, reason: "has_highlights" };
+  const units = withUnits(env).units;
+  const pages = units && Object.keys(units.pages).length > 0 ? units : null;
+  return { ok: true, units: pages, fromOlderFields: pages !== null && currentUnits(env) === null };
+}
+
+/** A notebook (`note_ink`) whose PDF pages (`pdf:<n>`) are those of `pdf` and whose other pages are those of `noteInkRaw` (none: no
+ *  other page), as stored: a notebook with a carrier first page, as the conversion writes it. A PDF page `pdf` does not have is left
+ *  without strokes. null when `noteInkRaw` is not a notebook this version may save (unreadable, or a newer app's: `requires`), so it is
+ *  never replaced by one that drops what it could not read. */
+export function notebookWithPdfPages(noteInkRaw: string | null | undefined, pdf: InkPages | null): string | null {
+  let current: InkPages = { version: 1, pages: {}, carrier: true };
+  if (noteInkRaw != null && noteInkRaw !== "") {
+    const decoded = decodeInk(noteInkRaw);
+    if (decoded.kind !== "page" || isInkReadOnly(decoded.doc)) return null;
+    current = notePages(decoded.doc);
+  }
+  // A carrier `page` is not a page (noteDoc stores a new one); a real first page is one of the other pages.
+  const others = Object.entries(current.pages).filter(([key]) => pdfPageOfKey(key) === null && !(current.carrier && key === INK_PAGE_KEY));
+  const ofPdf = Object.entries(pdf?.pages ?? {}).filter(([key]) => pdfPageOfKey(key) !== null);
+  return encodeInk(noteDoc({ ...current, pages: Object.fromEntries([...others, ...ofPdf]), carrier: true })!);
+}
+
+/** The strokes and shapes a stored drawing holds, as the app reads it: a page or notebook (`ink_data`, `board_ink`, `note_ink`), or a PDF
+ *  note's drawing — its envelope with the legacy highlight records folded in (`legacyAnnotationsRaw`: pass it only for a PDF note; with
+ *  no envelope, the records alone are its drawing). Erased parts still count (they are still stored). 0 for a value that is no drawing. */
+export function storedStrokeCount(inkRaw: string | null | undefined, legacyAnnotationsRaw?: string | null): number {
+  const decoded = decodeInk(inkRaw);
+  const pdf = decoded.kind === "pdf" || (decoded.kind === "none" && !!legacyAnnotationsRaw);
+  const pages = decoded.kind === "page" ? notePages(decoded.doc) : pdf ? withUnits(decodePdfInk(inkRaw, legacyAnnotationsRaw)).units : null;
+  return Object.values(pages?.pages ?? {}).reduce((n, page) => n + page.doc.strokes.length + (page.doc.shapes?.length ?? 0), 0);
+}

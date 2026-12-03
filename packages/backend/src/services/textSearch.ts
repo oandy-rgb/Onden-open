@@ -1,15 +1,17 @@
 import { q } from "../db.js";
 import { config } from "../config.js";
 import { containsPattern } from "../utils.js";
+import { PDF_TEXT_PLAIN_SQL as PDF_PLAIN, noteWithPdfTextSql, pdfTextValueSql } from "./pdfText.js";
 
 // The one place that knows HOW note text is matched, ranked and highlighted.
 // nodeSearch.ts builds the rest of the query (workspace, tags, attributes,
 // readableScopeSql, LIMIT) and asks the engine for three SQL pieces:
 //
 //   const { match, order, keywords } = (await textSearchEngine()).build("n", parsed.text, params);
-//   WHERE … AND ${match}          -- title or body matches the query text
+//   WHERE … AND ${match}          -- title, body or the note's PDF text matches the query text
 //   ORDER BY ${order}             -- best first
 //   SELECT … ${keywords} AS snippet_terms   -- words to highlight (text[])
+//   SELECT … ${pdfText} AS …                -- the note's stored PDF text, for the snippet when the body holds no match
 //
 // `build` appends its own positional parameters to `params`; the read policy
 // stays in the same SQL statement, after them.
@@ -20,16 +22,24 @@ import { containsPattern } from "../utils.js";
 //              ILIKE substring matching (pg_trgm GIN index on the column, so 3+ character
 //              terms do not scan), own ranking. Differences are listed in
 //              docs/architecture/portable-backend.md.
+//
+// A note's PDF text (`pdf_text`, services/pdfText.ts) is a third place the whole query may hold in, beside the title and the
+// body. It is matched in its plain form (`pdf_text_plain`, migration 245: the page texts, a page per line, not the JSON) through
+// its own index on node_attributes, and joins the note by id (`n.id = ANY(ARRAY(…))`): one look-up for the statement, so the
+// title/body index scan stays as it was and the planner ORs the two sets of rows (EXPLAIN plans in migration 245). A PDF-only
+// hit has no relevance of its own and sorts after the title and body hits.
 // Which one runs is decided from the database (the pgroonga extension is
 // installed), not from where the code runs; ONDEN_SEARCH_ENGINE=portable|pgroonga forces it.
 
 export type TextSearchSql = {
-  /** A boolean SQL expression: the row's title or body matches the query text. */
+  /** A boolean SQL expression: the row's title, body or PDF text matches the query text. */
   match: string;
   /** An ORDER BY list, best match first. */
   order: string;
   /** A `text[]` expression: the terms to highlight in the body snippet. */
   keywords: string;
+  /** A text expression: the row's stored `pdf_text` (NULL for none), the snippet's source when the body holds none of the terms. */
+  pdfText: string;
 };
 
 export interface TextSearchEngine {
@@ -53,10 +63,11 @@ export const pgroongaEngine: TextSearchEngine = {
     params.push(queryText);
     const i = params.length;
     return {
-      match: `(${alias}.title &@~ $${i} OR ${alias}.markdown &@~ $${i})`,
+      match: `(${alias}.title &@~ $${i} OR ${alias}.markdown &@~ $${i} OR ${noteWithPdfTextSql(alias, `${PDF_PLAIN} &@~ $${i}`)})`,
       order: `${titleTiersFirst(alias, i)}, pgroonga_score(${alias}.tableoid, ${alias}.ctid) DESC`,
       // Phrases whole; OR and -excluded words dropped (D76).
       keywords: `pgroonga_query_extract_keywords($${i})`,
+      pdfText: pdfTextValueSql(alias),
     };
   },
 };
@@ -101,17 +112,17 @@ export const portableEngine: TextSearchEngine = {
       if (!rawIdx.has(term)) { params.push(term); rawIdx.set(term, params.length); }
       return `$${rawIdx.get(term)}`;
     };
-    // Like pgroonga's `title &@~ q OR markdown &@~ q`: the whole query must hold in the title, or in the body.
-    const holdsIn = (column: string): string => {
-      const col = `coalesce(${alias}.${column}, '')`;
+    // Like the pgroonga engine: the whole query must hold in the title, in the body, or in the PDF text.
+    const holdsIn = (expression: string, nullable = true): string => { // never NULL: bare, as its trigram index (db.ts) is on it
+      const col = nullable ? `coalesce(${expression}, '')` : expression;
       const parts = [
         ...groups.map((g) => `(${g.map((t) => `${col} ILIKE ${pattern(t)}`).join(" OR ")})`),
         ...excluded.map((t) => `${col} NOT ILIKE ${pattern(t)}`),
       ];
       return parts.length > 0 && groups.length > 0 ? `(${parts.join(" AND ")})` : "false";
     };
-    const match = `(${holdsIn("title")} OR ${holdsIn("markdown")})`;
-
+    const inPdf = holdsIn(PDF_PLAIN, false);
+    const match = `(${holdsIn(`${alias}.title`)} OR ${holdsIn(`${alias}.markdown`)} OR ${inPdf === "false" ? "false" : noteWithPdfTextSql(alias, inPdf)})`;
     const terms = groups.flat();
     params.push(queryText);
     const whole = params.length;
@@ -125,6 +136,7 @@ export const portableEngine: TextSearchEngine = {
       match,
       order: `${titleTiersFirst(alias, whole)}, (${score}) DESC`,
       keywords: terms.length === 0 ? "ARRAY[]::text[]" : `ARRAY[${terms.map((t) => `${raw(t)}::text`).join(", ")}]`,
+      pdfText: pdfTextValueSql(alias),
     };
   },
 };

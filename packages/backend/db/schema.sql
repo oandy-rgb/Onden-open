@@ -3954,6 +3954,7 @@ INSERT INTO schema_migrations (version) VALUES ('252_approved_pack_value') ON CO
 INSERT INTO schema_migrations (version) VALUES ('253_rss_seen_travels') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('254_note_fields_are_units') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('256_space_sealing_reserved') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('245_search_reads_pdf_text') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -8926,3 +8927,10 @@ CREATE OR REPLACE TRIGGER spaces_sync_stamp_update AFTER UPDATE OF name, kind, o
   EXECUTE FUNCTION sync_stamp_trigger('spaces', 'id', 'workspace_id', 'name=name,kind=kind,owner=owner_actor_id,deleted=written_deleted_at,sealing=sealing', '', '', '');
 CREATE OR REPLACE TRIGGER spaces_sync_stamp_delete AFTER DELETE ON spaces FOR EACH ROW
   EXECUTE FUNCTION sync_stamp_trigger('spaces', 'id', 'workspace_id', 'name=name,kind=kind,owner=owner_actor_id,deleted=written_deleted_at,sealing=sealing', '', '', '');
+
+-- 245: the server's text search finds the text of a note's PDF pages (db/migrations/245_search_reads_pdf_text.sql)
+CREATE OR REPLACE FUNCTION pdf_text_plain(value text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+  RETURN coalesce((SELECT string_agg(page.value, E'\n')
+                     FROM jsonb_each_text((CASE WHEN value IS JSON OBJECT THEN value ELSE '{}' END)::jsonb) AS page), '');
+CREATE INDEX IF NOT EXISTS node_attributes_pdf_text_pgroonga_idx ON node_attributes USING pgroonga (pdf_text_plain(value)) WHERE key = 'pdf_text';

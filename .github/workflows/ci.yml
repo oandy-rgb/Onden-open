@@ -148,13 +148,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Each step writes its per-test results only when vitest ran: a red typecheck leaves no file, so the merge gate refuses it.
       - name: Pairing typecheck and tests
         working-directory: packages/pairing
+        env:
+          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/pairing.json
         run: npx tsc --noEmit && npx vitest run
 
       - name: Relay typecheck and tests (local Workers runtime, no account)
+        if: success() || failure()
         working-directory: packages/relay
+        env:
+          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/relay.json
         run: npx tsc --noEmit && npx vitest run
+
+      # Per-test results (scripts/lib/testResultsReporter.mjs): the merge gate reads them to let through only a red that
+      # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
+      - name: Keep the per-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-pairing-relay
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
 
   backend:
     name: Backend — lint · typecheck · unit
@@ -185,14 +202,19 @@ jobs:
       # other run without a database fails (scripts/lib/skipGateReporter.mjs).
       - name: Unit tests (no database)
         working-directory: packages/backend
+        env:
+          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/backend-unit.json
         run: npm run test:no-db
 
       # The files that mean something only on PGlite (POSTGRES_SKIPS in src/test/helpers/pgliteSkipList.ts: the
       # real-Postgres shards skip them by name). Without this step no job ran them at all: on 2026-11-17 a tag-name
       # rule broke one of them on main and every job was green. Read from the list, so a new entry runs here too.
+      # Runs when the step above was red too: a red that the known-red list lets through must not leave these unrun.
       - name: Tests that only run on PGlite
+        if: success() || failure()
         working-directory: packages/backend
         env:
+          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/backend-pglite.json
           ONDEN_DB_DRIVER: pglite
           DATABASE_URL: postgres://x@localhost/onden_cloud_test
         run: |
@@ -200,6 +222,17 @@ jobs:
           [ -n "$files" ] || { echo "POSTGRES_SKIPS could not be read"; exit 1; }
           for f in $files; do [ -f "$f" ] || { echo "POSTGRES_SKIPS names a file that does not exist: $f"; exit 1; }; done
           npx vitest run --maxWorkers=2 $files
+
+      # Per-test results (scripts/lib/testResultsReporter.mjs): the merge gate reads them to let through only a red that
+      # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
+      - name: Keep the per-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-backend
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The DB-gated files against a real Postgres, in four shards side by side: the files run one at a time (they share
   # one test database), so a single job took 52 minutes on a hosted 2-core runner (2026-11-15). Each shard has its own
@@ -276,6 +309,7 @@ jobs:
       - name: Suite on real Postgres (shard ${{ matrix.shard }} of 4)
         working-directory: packages/backend
         env:
+          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/backend-postgres.json
           DATABASE_URL: postgres://onden:onden@localhost:5432/onden_test
         run: npx vitest run --shard=${{ matrix.shard }}/4
 
@@ -286,15 +320,27 @@ jobs:
       # process.env.DATABASE_URL), not listed: a new database-gated file runs
       # here without touching this step. It reads the schema the run above built.
       - name: Frontend tests that need a database
-        if: matrix.shard == 1
+        if: (success() || failure()) && matrix.shard == 1
         working-directory: packages/frontend
         env:
+          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/frontend-database.json
           DATABASE_URL: postgres://onden:onden@localhost:5432/onden_test
         run: npx vitest run $(grep -rl --include='*.test.ts' --include='*.test.tsx' 'process.env.DATABASE_URL' src)
 
       - name: Postgres logs (on failure)
         if: failure()
         run: docker logs onden-pg
+
+      # Per-test results (scripts/lib/testResultsReporter.mjs): the merge gate reads them to let through only a red that
+      # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
+      - name: Keep the per-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-backend-postgres-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The restore and upgrade scripts the way the servers run them (PR #1937, review round 2, point 2): scripts/restore.sh in compose mode on
   # the repo's compose.yaml and Postgres image (PG 18 with pgroonga) with a pg_dump -Fc backup-vps folder; the fake-docker self-test of
@@ -383,11 +429,68 @@ jobs:
       # which has one), so this is an explicit no-database run.
       - name: Unit tests (no database)
         working-directory: packages/frontend
+        env:
+          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/frontend-unit.json
         run: npm run test:no-db
 
+      # Built when the tests were red too, so a red the known-red list lets through still has a build that was checked.
       - name: Build
+        if: success() || failure()
         working-directory: packages/frontend
         run: npm run build
+
+      # Per-test results (scripts/lib/testResultsReporter.mjs): the merge gate reads them to let through only a red that
+      # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
+      - name: Keep the per-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-frontend
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # Is every test on the known-red list still red on main? (scripts/ci/knownRed.mjs fresh) Main's own runs only, where green
+  # means green on main: a listed test that passed is fixed, and its entry must go (the list only shrinks that way; proposal
+  # docs/architecture/proposals/known-red-on-main-2026-12-03.md §2.1). When the receipt reused a run of this same tree, that run's
+  # results are read. Not a required job: it never decides a merge, it says which entry to delete.
+  known-red-fresh:
+    name: Known-red list — still red on main?
+    runs-on: ubuntu-24.04
+    needs: [receipt, backend, backend-postgres, frontend, pairing-relay]
+    if: always() && github.repository == 'oandy-rgb/Onden-open' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # No match is not an error here (the suites may not have run): the check below then says it had nothing to read.
+      - name: This run's per-test results
+        if: needs.receipt.outputs.reused != 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: test-results-*
+          path: results/
+
+      - name: The reused run's per-test results
+        if: needs.receipt.outputs.reused == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: test-results-*
+          path: results/
+          run-id: ${{ needs.receipt.outputs.from }}
+          github-token: ${{ github.token }}
+
+      - name: No listed test passed
+        run: node scripts/ci/knownRed.mjs fresh results/
 
   # The three hosts of one backend (server, packaged desktop app, browser version) run the same script and are compared
   # step by step (packages/frontend/e2e/parity, docs/agents/testing.md). It was in no job, so it stayed broken for a week
@@ -855,7 +958,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly]
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly]
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && github.repository == 'oandy-rgb/Onden-open'
     permissions:
       contents: read

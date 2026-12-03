@@ -148,10 +148,14 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   // The note whose tab the arrival below has just chosen: the tab state on screen is still the previous note's in this commit,
   // so the effect after it must not judge that state for this note (it works from the note's own tabs).
   const arrivedAt = useRef<string | null>(null);
+  // The note last focused by a press on its card on the open board: the board effect below reads it after this
+  // effect has cleared the one-shot mark above.
+  const pickedOnBoard = useRef<string | null>(null);
   useEffect(() => {
     const selectedOnCanvas = canvasCardSelection.current === selectedId;
     const arrivedFromHistory = takeHistoryArrival(selectedId);
     arrivedAt.current = arrivedFromHistory || selectedOnCanvas ? null : selectedId;
+    pickedOnBoard.current = selectedOnCanvas ? selectedId : null;
     canvasCardSelection.current = null;
     undecidedDefault.current = null;
     // The list (no note focused: a deleted note, a Back onto it) is no note's page, so no tab of the note left stays on it.
@@ -232,6 +236,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
       nodeOnActiveBoard: !!selectedNode && !!activeCanvas && onActiveBoard(activeCanvas, selectedNode.id),
       membershipCanvasId: (data.canvas_memberships ?? []).find((m) => m.node_id === selectedNode?.id)?.canvas_id ?? null,
       ownsWhiteboard: !!selectedNode && ownsWhiteboard(selectedNode.id),
+      pickedOnBoard: !!selectedNode && pickedOnBoard.current === selectedNode.id,
     });
     switch (decision.action) {
       case "noop":

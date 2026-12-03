@@ -1,0 +1,4 @@
+{
+  "說明": "main 上已知會紅的測試（只有合併閘門讀）。規則：docs/architecture/proposals/known-red-on-main-2026-12-03.md；檢查：scripts/ci/knownRedLib.mjs（guard lane 跑 node scripts/ci/knownRed.mjs check）。每筆：test（檔案路徑 > 測試名稱，和 vitest 印的一樣）、jobs（會紅的必跑工作）、issue、area（issue 指名的檔；測試檔的 import 閉包由閘門自己算）、signature（失敗訊息的正規表示式）、evidence（main 上也紅的證據：run 連結或重放指令與結果）、added、until（最多 added 加 7 天）；延期一次加 extended（擁有者同意的連結），最多到 added 加 14 天。最多 5 筆；在 main 變綠就刪掉。",
+  "entries": []
+}

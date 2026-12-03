@@ -52,6 +52,16 @@ describe("decideCanvasView", () => {
     // A note without one is a card on someone's board, as before.
     expect(decideCanvasView({ ...base, ownsWhiteboard: false, membershipCanvasId: "c9" })).toEqual({ action: "load", canvasId: "c9" });
   });
+  it("a card picked on the open board keeps that board, even when its note has a whiteboard of its own", () => {
+    const owner = { ...base, selectedNodeId: "lru", ownsWhiteboard: true, nodeOnActiveBoard: true };
+    expect(decideCanvasView({ ...owner, pickedOnBoard: true })).toEqual({ action: "keep" });
+    expect(decideCanvasView({ ...owner, pickedOnBoard: true, online: false })).toEqual({ action: "keep" });
+    // Reached another way (the sidebar, a link, Back), the same note opens its own board, as before.
+    expect(decideCanvasView({ ...owner, pickedOnBoard: false })).toEqual({ action: "load", canvasId: "lru" });
+    // A pick that is not on the open board (it was just taken off) does not keep a board it is not on.
+    expect(decideCanvasView({ ...owner, pickedOnBoard: true, nodeOnActiveBoard: false })).toEqual({ action: "load", canvasId: "lru" });
+    expect(decideCanvasView({ ...owner, selectedNodeType: "canvas", pickedOnBoard: true })).toEqual({ action: "keep" });
+  });
   it("a tag opens its own board: its members laid out as cards", () => {
     expect(decideCanvasView({ ...base, selectedNodeType: "class_tag" })).toEqual({ action: "load", canvasId: "n2" });
     // Offline too: the tag names its board, and the writer has its local copy.

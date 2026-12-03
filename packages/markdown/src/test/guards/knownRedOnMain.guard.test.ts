@@ -1,0 +1,201 @@
+// The known-red list (scripts/ci/known-red-on-main.json) and what feeds it: the guard lane's check of each entry, the rule that a
+// listed test green on main must go, the area an entry covers, and the per-test results ci.yml writes and uploads. Each rule has
+// its negative control here: an entry that breaks it must be refused (take the check out of knownRedLib.mjs and that case goes red).
+// Design: docs/architecture/proposals/known-red-on-main-2026-12-03.md.
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  KNOWN_RED_FILE, ciResultsProblems, entryArea, parseList, stillListedButPassed, testArea, touched, validateList,
+} from "../../../../../scripts/ci/knownRedLib.mjs";
+import { RESULTS_ENV, TestResultsReporter, testResultsReporters } from "../../../../../scripts/lib/testResultsReporter.mjs";
+
+const root = join(import.meta.dirname, "../../../../..");
+const TEST = "packages/backend/src/test/properties/localDayAgreement.property.integration.test.ts > calendar day: SQL = JS = frontend > S1";
+const good = {
+  test: TEST,
+  jobs: ["Backend — real Postgres"],
+  issue: "https://github.com/oandy-rgb/Onden/issues/2286",
+  area: ["packages/backend/src/localDay.ts"],
+  signature: "expected \\{ sqlDay: '2027-03-1\\d'",
+  evidence: "main 上重放：`PROPS_SEED=20261023 PROPS_RUNS=200 npx vitest run src/test/properties/localDayAgreement.property.integration.test.ts` → 同一個反例紅",
+  added: "2026-12-02",
+  until: "2026-12-09",
+};
+const without = (field: string) => Object.fromEntries(Object.entries(good).filter(([k]) => k !== field));
+const check = (entries: object[], base: object[] = []) => validateList(entries, { base, today: "2026-12-03", exists: () => true });
+
+describe("the list's entries (guard lane: node scripts/ci/knownRed.mjs check)", () => {
+  it("a complete entry within its term is valid, and so is the list on this branch", () => {
+    expect(check([good])).toEqual([]);
+    const entries = parseList(readFileSync(join(root, KNOWN_RED_FILE), "utf8"));
+    expect(validateList(entries, { today: "2026-12-03", exists: (p: string) => { try { readFileSync(join(root, p)); return true; } catch { return false; } } })).toEqual([]);
+  });
+
+  it("every entry needs an issue of this repository, a signature that is a regular expression, and evidence from main", () => {
+    expect(check([without("issue")]).join()).toMatch(/缺 issue/);
+    expect(check([{ ...good, issue: "https://github.com/someone/else/issues/1" }]).join()).toMatch(/issue 要是本 repo/);
+    expect(check([{ ...good, signature: "" }]).join()).toMatch(/signature 要是/);
+    expect(check([{ ...good, signature: "(unclosed" }]).join()).toMatch(/不是有效的正規表示式/);
+    expect(check([{ ...good, evidence: "" }]).join()).toMatch(/evidence 要證明/);
+    for (const f of ["signature", "evidence", "area", "jobs", "until"]) expect(check([without(f)]).join()).toMatch(new RegExp(`缺 ${f}`));
+    expect(check([{ ...good, evidence: "我看過，跟這班車無關" }]).join()).toMatch(/evidence 要證明/);
+    expect(check([{ ...good, evidence: "https://github.com/oandy-rgb/Onden-open/actions/runs/46841169509 main 上也紅" }])).toEqual([]);
+  });
+
+  it("names a test the way vitest prints it, in a required job that has per-test results", () => {
+    expect(check([{ ...good, test: "localDayAgreement" }]).join()).toMatch(/檔案路徑 > 測試名稱/);
+    expect(validateList([good], { today: "2026-12-03", exists: () => false }).join()).toMatch(/測試檔 .* 不存在/);
+    expect(check([{ ...good, jobs: ["Guard lane"] }]).join()).toMatch(/不是有逐則結果的必跑工作/);
+    expect(check([{ ...good, jobs: [] }]).join()).toMatch(/jobs 要列出/);
+    expect(check([{ ...good, jobs: ["Backend — real Postgres (4/4)"] }])).toEqual([]);
+    expect(check([good, good]).join()).toMatch(/列了兩次/);
+  });
+
+  it("ends at most 7 days after it was added; one extension, with the owner's link, adds 7 more", () => {
+    expect(check([{ ...good, until: "2026-12-10" }]).join()).toMatch(/until 最多是 added 加 7 天/);
+    expect(check([{ ...good, until: "2026-12-01" }]).join()).toMatch(/早於 added/);
+    expect(check([{ ...good, added: "2026-12-04", until: "2026-12-05" }]).join()).toMatch(/在今天 2026-12-03 之後/);
+    const extended = { ...good, until: "2026-12-16", extended: "https://github.com/oandy-rgb/Onden/issues/2286#issuecomment-1" };
+    expect(check([extended], [good])).toEqual([]);
+    expect(check([{ ...extended, extended: "擁有者口頭同意" }], [good]).join()).toMatch(/extended 要是擁有者同意延期的連結/);
+    expect(check([{ ...extended, until: "2026-12-17" }], [good]).join()).toMatch(/延期一次最多到/);
+  });
+
+  it("compared with main's copy: the added date cannot move, and an extended entry cannot be extended again", () => {
+    expect(check([{ ...good, added: "2026-12-03", until: "2026-12-10" }], [good]).join()).toMatch(/added 不能改/);
+    const once = { ...good, until: "2026-12-12", extended: "https://github.com/oandy-rgb/Onden/issues/2286#issuecomment-1" };
+    expect(check([{ ...once, until: "2026-12-16" }], [once]).join()).toMatch(/已經延期過一次/);
+    expect(check([{ ...once, extended: "https://github.com/oandy-rgb/Onden/issues/2286#issuecomment-2" }], [once]).join()).toMatch(/已經延期過一次/);
+    expect(check([once], [once])).toEqual([]);
+  });
+
+  it("holds at most 5 entries", () => {
+    const six = [1, 2, 3, 4, 5, 6].map((n) => ({ ...good, test: `${TEST}${n}` }));
+    expect(check(six).join()).toMatch(/最多 5 筆/);
+    expect(check(six.slice(0, 5))).toEqual([]);
+  });
+
+  it("refuses a field it does not know and a file that is not the list", () => {
+    expect(check([{ ...good, reason: "unrelated" }]).join()).toMatch(/不認得的欄位 reason/);
+    expect(() => parseList("[]")).toThrow(/entries/);
+    expect(() => parseList("{")).toThrow(/不是有效的 JSON/);
+  });
+});
+
+const report = (tests: { file: string; titles: string[]; status: string; messages?: string[] }[]) => ({
+  testResults: tests.map((t) => ({
+    name: `/home/runner/work/Onden-open/Onden-open/${t.file}`,
+    assertionResults: [{ ancestorTitles: t.titles.slice(0, -1), title: t.titles.at(-1), status: t.status, failureMessages: t.messages ?? [] }],
+  })),
+});
+const [file, ...titles] = TEST.split(" > ");
+
+describe("a listed test green on main must go (ci.yml known-red-fresh: node scripts/ci/knownRed.mjs fresh)", () => {
+  it("asks to delete an entry whose test passed, and only that", () => {
+    expect(stillListedButPassed([good], [report([{ file, titles, status: "passed" }])]).join()).toMatch(/刪掉/);
+    expect(stillListedButPassed([good], [report([{ file, titles, status: "failed" }])])).toEqual([]);
+    expect(stillListedButPassed([good], [report([{ file: "packages/x/other.test.ts", titles: ["t"], status: "passed" }])])).toEqual([]);
+    // Passed in one shard's report and failed in another's (one test file, two runs): still red.
+    expect(stillListedButPassed([good], [report([{ file, titles, status: "passed" }]), report([{ file, titles, status: "failed" }])])).toEqual([]);
+  });
+});
+
+describe("the area an entry covers (proposal §6.2)", () => {
+  const files: Record<string, string> = {
+    "packages/backend/package.json": "{}",
+    "packages/markdown/package.json": JSON.stringify({ exports: { ".": { types: "./src/index.ts" }, "./slug": { types: "./src/slug.ts" } } }),
+    "packages/backend/vitest.config.ts": 'export default { test: { setupFiles: ["src/test/setup.ts"], globalSetup: ["src/test/globalSetup.ts"] } };',
+    "packages/backend/src/test/setup.ts": 'import "./helpers/fromSetup.js";',
+    "packages/backend/src/test/helpers/fromSetup.ts": "",
+    "packages/backend/src/test/globalSetup.ts": "",
+    "packages/backend/src/test/a.test.ts": 'import { day } from "../localDay.js";\nimport { slug } from "@onden/markdown/slug";\nimport { h } from "./helpers/shared.js";\nconst lib = await import(resolve(here, "../../../frontend/src/lib/localDate.ts"));',
+    "packages/backend/src/localDay.ts": 'import { offset } from "./tz/offset";',
+    "packages/backend/src/tz/offset.ts": "",
+    "packages/backend/src/test/helpers/shared.ts": "",
+    "packages/backend/src/test/helpers/unused.ts": "",
+    "packages/markdown/src/slug.ts": "",
+    "packages/frontend/src/lib/localDate.ts": "",
+    "packages/frontend/src/lib/other.ts": "",
+  };
+  const tree = { has: (p: string) => p in files, read: (p: string) => files[p] ?? null };
+
+  it("is the test file's import closure, its package's setup files, and for a database test the migrations and schema.sql", () => {
+    const area = testArea("packages/backend/src/test/a.test.ts", tree);
+    for (const f of ["packages/backend/src/localDay.ts", "packages/backend/src/tz/offset.ts", "packages/markdown/src/slug.ts",
+      "packages/backend/src/test/helpers/shared.ts", "packages/backend/src/test/setup.ts", "packages/backend/src/test/helpers/fromSetup.ts",
+      "packages/backend/src/test/globalSetup.ts", "packages/frontend/src/lib/localDate.ts", "packages/backend/db/schema.sql", "package-lock.json"]) {
+      expect(area.files, f).toContain(f);
+    }
+    expect(area.prefixes).toContain("packages/backend/db/migrations/");
+    expect(area.files).not.toContain("packages/backend/src/test/helpers/unused.ts");
+    expect(area.files).not.toContain("packages/frontend/src/lib/other.ts");
+  });
+
+  it("a change touches it through a transitive import, a migration, a shared helper or a file the issue names; anything else does not", () => {
+    const area = entryArea({ test: "packages/backend/src/test/a.test.ts > t", area: ["packages/frontend/src/lib/other.ts"] }, tree);
+    expect(touched(area, ["packages/backend/src/tz/offset.ts"])).toEqual(["packages/backend/src/tz/offset.ts"]);
+    expect(touched(area, ["packages/backend/db/migrations/300_x.sql"])).toHaveLength(1);
+    expect(touched(area, ["packages/backend/src/test/helpers/shared.ts"])).toHaveLength(1);
+    expect(touched(area, ["packages/frontend/src/lib/other.ts"])).toHaveLength(1);
+    expect(touched(area, ["packages/backend/src/test/helpers/unused.ts", "docs/deploy-log.md", ".github/workflows/ci.yml"])).toEqual([]);
+  });
+
+  it("trainL's shape: the localDayAgreement entry is not touched by what #2292 and #2294 changed", () => {
+    const real = { has: (p: string) => { try { readFileSync(join(root, p)); return true; } catch { return false; } }, read: (p: string) => { try { return readFileSync(join(root, p), "utf8"); } catch { return null; } } };
+    const area = entryArea(good, real);
+    expect(area.files).toContain("packages/frontend/src/lib/localDate.ts");
+    expect(area.files).toContain("packages/backend/src/localDay.ts");
+    const train = [".github/workflows/ci.yml", "docs/architecture/models/tree.qnt", "docs/architecture/models/tree_runs.qnt",
+      "docs/architecture/proposals/sync-exchange-properties-2026-12-01.md", "packages/backend/src/test/helpers/stampedSim/tree.ts",
+      "packages/backend/src/test/helpers/stampedSim/world.ts", "packages/backend/src/test/mergeCrossFieldSim.test.ts",
+      "packages/backend/src/test/stampedExhaustive.test.ts", "docs/deploy-log.md"];
+    expect(touched(area, train)).toEqual([]);
+    expect(touched(area, [...train, "packages/backend/src/localDay.ts"])).toEqual(["packages/backend/src/localDay.ts"]);
+  });
+});
+
+describe("ci.yml writes and uploads the per-test results of every required vitest job", () => {
+  const yaml = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+
+  it("does today", () => {
+    expect(ciResultsProblems(yaml)).toEqual([]);
+  });
+
+  it("is refused without a results file, with a later step that a red test step skips, or without the upload", () => {
+    expect(ciResultsProblems(yaml.replace("          ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/backend-postgres.json\n", "")).join())
+      .toMatch(/Suite on real Postgres \(shard 1 of 4\)」沒有設 ONDEN_TEST_RESULTS/);
+    expect(ciResultsProblems(yaml.replace("      - name: Build\n        if: success() || failure()\n", "      - name: Build\n")).join())
+      .toMatch(/「Build」測試紅了就不會跑/);
+    expect(ciResultsProblems(yaml.replace("name: test-results-frontend\n", "name: results\n")).join()).toMatch(/artifact 要叫 test-results-frontend/);
+    const noAlways = yaml.replace(/(- name: Keep the per-test results\n)( {8}if: always\(\)\n)(( {8}.*\n){6}\n {2}backend:)/, "$1$3");
+    expect(noAlways).not.toBe(yaml);
+    expect(ciResultsProblems(noAlways).join()).toMatch(/Pairing and relay.*if: always\(\)/);
+  });
+});
+
+describe("the results reporter (scripts/lib/testResultsReporter.mjs)", () => {
+  const saved = process.env[RESULTS_ENV];
+  afterEach(() => { if (saved === undefined) delete process.env[RESULTS_ENV]; else process.env[RESULTS_ENV] = saved; });
+
+  it("is on only when ONDEN_TEST_RESULTS names a file", () => {
+    delete process.env[RESULTS_ENV];
+    expect(testResultsReporters()).toEqual([]);
+    process.env[RESULTS_ENV] = "/tmp/x.json";
+    expect(testResultsReporters()).toHaveLength(1);
+  });
+
+  it("writes vitest's report plus what a red run may not be let through with: unhandled errors and the skip gate's findings", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "results-"));
+    try {
+      const reporter = new TestResultsReporter(join(dir, "r.json"), { problems: ["src/test/a.test.ts: 1 skipped, none listed"] });
+      Object.assign(reporter, { ctx: { config: { root: dir, passWithNoTests: false }, snapshot: { summary: {} }, logger: { log() {}, warn() {} } }, start: 0 });
+      await reporter.onTestRunEnd([], [new Error("late")], "failed");
+      const written = JSON.parse(readFileSync(join(dir, "r.json"), "utf8"));
+      expect(written.onden).toEqual({ reason: "failed", unhandledErrors: 1, unexpectedSkips: 1 });
+      expect(written).toHaveProperty("testResults");
+      expect(written).not.toHaveProperty("coverageMap");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});

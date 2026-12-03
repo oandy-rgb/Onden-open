@@ -29,6 +29,7 @@ import { activeElement } from "../lib/documentAccess";
 import { bodyOverflows, sectionHidesCards, showsTitleOnly, titleCanvasPx } from "../lib/cardDisplay";
 import { observeSize } from "../lib/observeSize";
 import { isCoarsePointer } from "../lib/mediaQuery";
+import { pressedOnScreen } from "../lib/ink";
 
 
 // ── CodeMirror card theme ─────────────────────────────────────────────────────
@@ -313,8 +314,10 @@ export function CardNode({ id, data, selected }: NodeProps) {
     <div
       className={`card-node${selected ? " card-node--selected" : ""}${isEditing ? " card-node--editing" : ""}${titleOnly ? " card-node--title-only" : ""}${folded && !titleOnly ? " card-node--folded" : ""}${data.treeRoot ? " card-node--tree-root" : ""}${mediaCard || bareUrl ? " card-node--media" : ""}`}
       style={{ "--card-status-color": data.color as string | undefined, "--card-zoom": zoom, "--title-only-size": titleOnly ? `${titleCanvasPx(zoom)}px` : undefined, "--title-only-max-width": titleOnly ? `${(data.maxTitleWidth as number | undefined) ?? 0}px` : undefined } as React.CSSProperties}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      // Only a mouse hovers. For a finger or a pen the browser's mouse events around a tap would show the hover-only
+      // controls during that tap, under the finger, and the click would land on them.
+      onPointerEnter={(e) => { if (!pressedOnScreen(e)) setHovered(true); }}
+      onPointerLeave={() => setHovered(false)}
       onDoubleClick={e => {
         e.stopPropagation();
         if (!titleOnly && !folded && !isEditing) setIsEditing(true);
@@ -399,7 +402,9 @@ export function CardNode({ id, data, selected }: NodeProps) {
         ) : ((selected || hovered) && (
           <Pressable
             className="card-node-subcanvas-btn card-node-subcanvas-btn--create nodrag"
-            onClick={(e) => { e.stopPropagation(); onOpenSubCanvas(id); }}
+            // It appears when the card is selected, and a tap selects the card: a press that began on a card not yet
+            // selected is that selecting tap, so on a touch screen it gives the note no whiteboard.
+            onClick={(e) => { e.stopPropagation(); if (touchFirst && !heldWhenPressed.current) return; onOpenSubCanvas(id); }}
             onMouseDown={(e) => e.stopPropagation()}
             title={tr("Create nested whiteboard")}
             aria-label={tr("Create nested whiteboard")}

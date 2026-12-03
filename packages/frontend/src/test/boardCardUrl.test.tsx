@@ -17,6 +17,8 @@ vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("..
 const node = (id: string, extra: Partial<ContentNode> = {}) => ({ id, title: id, node_type: "content", parent_id: null, hidden: false, markdown: "", ...extra }) as ContentNode;
 const board: Canvas = { id: "w9", title: "w9", created_at: "", updated_at: "", data: { nodes: [{ nodeId: "w9", x: 0, y: 0 }, { nodeId: "card", x: 100, y: 0 }] } } as unknown as Canvas;
 
+const selectCanvas = vi.fn(async () => {});
+
 function useScreen() {
   const initial = readLocation({ view: "notes", nodeId: null, lens: "editor" });
   const [mode, setMode] = useState<"notes">("notes");
@@ -25,7 +27,7 @@ function useScreen() {
   const ui = { mode, setMode: vi.fn(), notesView, setNotesView, viewTab, setViewTab, setOverviewMobileTab: vi.fn() };
   const focus = useWorkspaceFocus({
     ui: ui as never, initialLocation: initial,
-    boards: { selectCanvas: vi.fn(async () => {}) as never, createCanvas: vi.fn() as never },
+    boards: { selectCanvas: selectCanvas as never, createCanvas: vi.fn() as never },
     canvasImported: true, setCanvasNavStack: vi.fn(), confirm: async () => false,
   });
   useUrlSync(mode, focus.pageId, notesView, setMode as never, (id) => setSelectedId(id), setNotesView, viewTab, setViewTab, focus.followBrowserStep, null, false);
@@ -35,6 +37,7 @@ function useScreen() {
 describe("a note's whiteboard address", () => {
   beforeEach(() => {
     localStorage.clear();
+    selectCanvas.mockClear();
     bindAccountStorage("board-card-url-test", "");
     resetOwnerViews();
     window.history.replaceState(null, "", "/?view=notes&node=w9&lens=canvas");
@@ -46,6 +49,18 @@ describe("a note's whiteboard address", () => {
     const { result } = renderHook(() => useScreen());
     act(() => result.current.selectInWorkspace("card"));
     await waitFor(() => expect(window.location.search).toContain("lens=canvas"));
+    expect(new URLSearchParams(window.location.search).get("node")).toBe("w9");
+  });
+
+  // A card whose note has a whiteboard of its own is still only picked: the board on screen stays, and so does the address.
+  it("keeps the board and the note when the picked card's note has a whiteboard of its own", async () => {
+    const whiteboard = { id: "v1", layout: "canvas", name: "白板", pin_order: 0, layout_config: {} };
+    resetAppState({ online: true, activeCanvas: board, data: { ...noWorkspaceData, nodes: [node("w9"), node("card", { collection_views: [whiteboard] } as never), node("other")], tags: [] } });
+    setSelectedId("w9");
+    const { result } = renderHook(() => useScreen());
+    act(() => result.current.selectInWorkspace("card"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(selectCanvas).not.toHaveBeenCalledWith("card");
     expect(new URLSearchParams(window.location.search).get("node")).toBe("w9");
   });
 

@@ -29,10 +29,16 @@ export function decideCanvasView(opts: {
   /** The note holds a whiteboard of its own: a whiteboard tab, cards on its
    *  board, or the retired node kind 'canvas'. Its board is keyed by its id. */
   ownsWhiteboard?: boolean;
+  /** The note was focused by a press on its card on the open board (a selection there, not a way to the note). */
+  pickedOnBoard?: boolean;
 }): CanvasViewDecision {
-  const { selectedNodeId, selectedNodeType, notesView, online, prevAutoId, nodeOnActiveBoard, membershipCanvasId, ownsWhiteboard } = opts;
+  const { selectedNodeId, selectedNodeType, notesView, online, prevAutoId, nodeOnActiveBoard, membershipCanvasId, ownsWhiteboard, pickedOnBoard } = opts;
   if (!selectedNodeId || notesView !== "canvas") return { action: "noop" };
   if (prevAutoId === selectedNodeId) return { action: "noop" };
+  // Selecting a card leaves the person on the board they are working on, whatever the card's note holds: a press
+  // on a card whose note has a whiteboard of its own used to swap the board for that one. Its board opens from
+  // the card's own button, or when the note is reached any other way (below).
+  if (pickedOnBoard && nodeOnActiveBoard) return { action: "keep" };
   // A note with a whiteboard IS the board (the whiteboard is a view of a note,
   // migration 138). Its presence on another board does not change that
   // identity; the writer also knows how to open its local offline copy.

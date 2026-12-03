@@ -22,6 +22,8 @@ export class SkipGateReporter {
   /** @param {{ strict?: "all" | "gated", isGated: (file: string, text: string) => boolean, expected?: { pglite?: Record<string, number>, postgres?: Record<string, number> } }} options */
   constructor(options) {
     this.options = { strict: "all", expected: {}, ...options };
+    /** what the last run skipped that no list names (empty when it was not checked: a no-database or `-t` run) */
+    this.problems = [];
     /** test file -> background jobs it left running at pool.end(), by registrant (see onUserConsoleLog) */
     this.leftBehind = new Map();
   }
@@ -71,7 +73,10 @@ export class SkipGateReporter {
         console.log(`  ${file} -> ${[...byName].map(([name, n]) => `${name}: ${n}`).join(", ")} (${jobs} job${jobs === 1 ? "" : "s"})`);
       }
     }
-    if (noDatabase || this.filtered || reason !== "passed") return;
+    // Worked out in a red run too, but only failed on in a green one: a red run already fails, and the merge gate reads
+    // `problems` from the per-test results (scripts/lib/testResultsReporter.mjs) so a red run let through by the known-red
+    // list still cannot hide a skip.
+    if (noDatabase || this.filtered) return;
 
     const expected = this.options.expected[driver] ?? {};
     const problems = [];
@@ -83,7 +88,8 @@ export class SkipGateReporter {
       if (skipped > listed) problems.push(`${file}: ${skipped} skipped${listed ? `, ${listed} listed` : ", none listed"}`);
       else if (skipped < listed) problems.push(`${file}: only ${skipped} skipped but ${listed} listed (lower the count in the skip list)`);
     }
-    if (problems.length === 0) return;
+    this.problems = problems;
+    if (problems.length === 0 || reason !== "passed") return;
     const hint = tally.gated.skipped > 0 && mode === "no DATABASE_URL"
       ? "no database: set DATABASE_URL to a `_test` database (or ONDEN_DB_DRIVER=pglite with a `_test` URL), or start an explicit no-database run with ONDEN_TESTS_WITHOUT_DATABASE=1 (`npm run test:no-db`)."
       : "tests were skipped that the skip list for this driver does not name; run them, or (PGlite/real-Postgres-only tests) fix the list.";

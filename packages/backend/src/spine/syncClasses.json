@@ -341,6 +341,10 @@
   "class": "undecided",
   "note": "the proposal does not name this table"
  },
+ "pdf_page_conversions": {
+  "class": "node-local",
+  "note": "the ledger of the PDF page conversion (services/pdfPageConversion.ts, migration 244): run by hand on the one node that converts, which is the only one that can put a note back; the conversion's writes themselves travel as ordinary stamped writes"
+ },
  "canvas_note_conversions": {
   "class": "undecided",
   "note": "the proposal does not name this table"

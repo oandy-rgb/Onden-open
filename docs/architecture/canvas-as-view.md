@@ -48,6 +48,7 @@ psql "$DATABASE_URL" -1 -f packages/backend/scripts/restoreCanvasNotes.sql
 
 對每筆尚未還原、現在仍是 `content` 的紀錄：`node_type` 改回 `canvas`，移除 migration 加的分頁（或把改過的 canvas 檢視換回原樣），
 轉換後新增的其他檢視、卡片、編輯都保留；`collection_views` 原本是 NULL 且現在空了就回到 NULL；`restored_at` 填上，所以只會做一次。
+`updated_at` 不動：改回 `canvas` 記為整理（`onden.stamp_quiet`），它的記號照樣跟著傳到其他裝置（migration 254），但不算一次編輯。
 還原後 138 的後端仍把 `canvas` 型當白板筆記讀寫；要完全回到舊程式，先回滾後端映像再跑腳本。
 
 還原演練（`docs/agents/deploy.md`）：migration 宣告 `notes_live, notes_deleted, canvases_live, canvases_deleted`（筆記數與白板數對調）；

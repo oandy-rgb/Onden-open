@@ -34,6 +34,7 @@ import { pipeline } from "node:stream/promises";
 import { open as openZip, type Entry, type ZipFile } from "yauzl";
 import { DEFAULT_MAX_BACKUP_REQUEST_BYTES, UUID_SOURCE, isMediaId } from "@onden/markdown";
 import { config } from "../config.js";
+import { outerSealingProblem } from "../spine/spaceSealing.js";
 import { STORE } from "../git.js";
 import { MIME, capFor } from "./mediaStore.js";
 import { FREE_SPACE_MARGIN_BYTES } from "./mediaFiles.js";
@@ -77,7 +78,7 @@ const UPLOAD_TTL_MS = 6 * 60 * 60 * 1000;
 export type BackupFileProblem =
   | "backup_too_large" | "backup_no_room" | "not_zip" | "unsafe_entry" | "unexpected_entry" | "duplicate_entry"
   | "encrypted_entry" | "entry_too_large" | "too_many_entries" | "no_manifest"
-  | "bad_manifest" | "newer_version" | "bad_note";
+  | "bad_manifest" | "newer_version" | "bad_note" | "sealed_space_unsupported";
 
 export class BackupFileError extends Error {
   readonly status: 400 | 413 | 507;
@@ -309,6 +310,10 @@ export async function openBackup(path: string): Promise<BackupReader> {
     const manifest = parseJson<BackupManifest>(await readEntryText(zip, manifestEntry), "bad_manifest", MANIFEST_PATH);
     if (manifest?.format !== BACKUP_FORMAT || typeof manifest.version !== "number") throw new BackupFileError("bad_manifest", MANIFEST_PATH);
     if (manifest.version > BACKUP_VERSION_WITH_HISTORY) throw new BackupFileError("newer_version", MANIFEST_PATH);
+    // the sealed spaces it holds (spine/spaceSealing.ts): a backup made before the key existed has none; one that names a sealed space is not restored
+    const sealing = outerSealingProblem(manifest);
+    if (sealing === "malformed") throw new BackupFileError("bad_manifest", MANIFEST_PATH);
+    if (sealing === "sealed") throw new BackupFileError("sealed_space_unsupported", MANIFEST_PATH);
     // History is a format-3 section: a file that claims an older format and carries it is not one this code wrote.
     if (manifest.version < BACKUP_VERSION_WITH_HISTORY && [...byName.keys()].some((n) => HISTORY_RE.test(n))) throw new BackupFileError("unexpected_entry", HISTORY_DIR);
     const spacesEntry = byName.get(SPACES_PATH);

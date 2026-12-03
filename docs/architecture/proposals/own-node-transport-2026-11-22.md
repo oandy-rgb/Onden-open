@@ -265,7 +265,7 @@
 | `review_states` | `stamped`，「per (card, person)」，`genesis`（`:79-82`） | 在手機複習，桌面版的進度永遠停在加入那一刻 | **整列一個單位**：一次複習是一次寫入；逐欄合併會把同一張卡的兩次複習混成沒有人做過的狀態【推論】；兩台各複習一次＝兩個頭、人看得到；鍵＝(卡, 人)；檢查：數值範圍 |
 | `actor_prefs` | `stamped`，「per key」（`:84-87`） | 在一台改的設定另一台看不到 | 每個鍵一個單位；鍵＝(人, 鍵)；檢查：值的大小上限 |
 | `focus_sessions` | `stamped`，「whole row」（`:74-77`） | 兩台的專注紀錄不同 | 整列一個單位；鍵＝id；兩個進行中的專注由既有的 `rules/focus.ts`（4.4）處理 |
-| `rss_seen` | `stamped`（`:88` 起） | 一台讀過、另一台還是未讀 | 集合（在／不在）一個元素一個單位，和 `modules_off` 同一個機制；鍵＝(訂閱, 文章)。**存法的比較與推薦（改成鍵＝(訂閱, guid)）見 [rss-seen-sync-2026-12-03.md](rss-seen-sync-2026-12-03.md)** |
+| `rss_seen` | `stamped`（`:88` 起） | 一台讀過、另一台還是未讀 | **已做**（migration 253）：鍵改成（訂閱, 人, guid），一列一個單位 `seen`，兩台矛盾時較晚的贏、不留衝突；存法的比較見 [rss-seen-sync-2026-12-03.md](rss-seen-sync-2026-12-03.md)。共用已讀（`shared_seen`）還不同步 |
 | `rss_staging` | `derived`，「articles can be fetched again」（`:164-167`） | — | **不帶**：它是衍生的，每台自己抓（只讀的 GET）；讀過的記號靠 `rss_seen` 共用。把文章收成筆記的那一步是會被複製的寫入，只在值班節點做（第 2.13 節）【沒驗證：訂閱模組還有哪些步驟寫會被複製的列】 |
 | `block_link_bindings` | `stamped`，「per (note, link text)」，`genesis`（`:69-72`） | 一台改了對應，另一台的連結還指著舊的 | 要先回答錨點提案 5.3 第 4 題（README 第 289 行）；回答之前**不打開**交換（第 8 節第 10 題） |
 | `ai_edit_suggestions` | `stamped`，「each decision」（`:130-133`） | 在一台的建議另一台看不到，也不能在那裡接受 | 每個決定一個單位（狀態、誰決定）；鍵＝id |
@@ -340,6 +340,10 @@
 
 `tag_color`、`node_type`、`source_type`、`presentation` 不在 `content_nodes` 的單位裡（`dbUnits.ts:169` 的 `fields`），但 `nodeUpdate.ts:279`、`tagIdentity.ts:100` 會寫：建立之後改標籤顏色、改簡報呈現、把筆記升成標籤，**永遠到不了另一台**。這和第 2.11 節的「晚接上」是同一種問題，所以 A6 擴大成：「每一張帶標記的表，**每一個有寫入者的欄位**，要嘛是單位，要嘛在寫明理由的衍生清單裡」（守門：從程式碼找寫入點，和 `carriedActorColumns.integration.test.ts` 同一種做法）。列為第 4.3 節 N11。
 
+**已做（4b 收尾 PR，migration 254，資料形狀 13；業主 2026-12-03 選乙，issue #2301）**：`tag_color`、`node_type`、`presentation` 成為 `content_nodes` 的單位 `color`、`type`、`presentation`，建立之後的寫入跟著包走；兩台各寫同一個值不算衝突，不同的值留兩個頭（`test/noteFieldsTravel.integration.test.ts`）。屬性的 `source` 放進衍生清單，理由「來源只用來決定同一台上誰能蓋過誰，不是內容」，兩台各自被內文蓋過時結果可能不同（`spine/stampedMerge/README.md` 的已知限制）。守門併進 `test/carriedColumns.integration.test.ts`：從產品的 TypeScript（SQL 文字與查詢產生器）與資料庫裡的函式找出每一個「列建立之後的寫入」，每個欄位要嘛是單位、要嘛在寫明理由的衍生清單裡，負向對照是新加一個沒歸類的欄位就紅。和原文不同：
+- **`source_type` 不成為單位，改成只在建立時寫**：產品裡沒有建立之後改它的地方（前端的存檔不送它，RSS 文章「留下」也不改它；只有 REST 的 PATCH 接受這個鍵、事件復原會寫回它），所以存檔改它回 422、重送同一個值不算改變，改過它的舊事件不能復原（`unsupported`）。
+- 守門另外找到三個有寫入者、卻不是單位也不是衍生的欄位：`workspaces.home_node_id`、`workspaces.owner_actor_id`、`content_nodes.reserved_key`。這批沒改它們，列在只准減少的 `NOT_A_UNIT_YET`，也寫進 README「接上傳輸前必須完成」。
+
 #### 2.12.5 收包時寫的事件（4b，第 2 輪第 6 點、第 3 輪第 6、7 點）
 
 - **欄位 → 事件的守門**：每一個 `UNIT_SOURCES` 的欄位，對得到 `services/sync/delta.ts:181-200` 處理的一種事件，**或宣告「不經 `/api/sync`」**（`rss_*`、`external_calendars`、`actor_module_settings` 今天就沒有事件）。
@@ -370,13 +374,14 @@
 - 收尾的最後一步替每個勝出、帶著值的單位寫一筆本機寫入會寫的那種事件；逐標籤的對照在 `services/receivedEvents.ts` 的 `RECEIVED_EVENTS`（守門 `receivedEvents.test.ts`：包帶的每一個標籤都有一列，沒有多的）。怎麼標記只在 `spine/receivedEvents.ts` 一處：`tx_meta` 的 `received`、`written_at`、`origin`，內文事件的 `NO_INVERSE_PATCH` 與 `base_unknown`。丟進垃圾桶的事件寫在最後（之後的事件會讓 `/api/sync` 取消刪除）。內文讓段落隱藏或回來時（只有衍生的 `hidden_at` 變），照本機寫 `BLOCK_NODE_REMOVED`／`RESTORED`，標籤目錄的計數跟著重送。`note_anchor_places` 不寫自己的事件（和內文同一筆寫入），寫明在對照裡。
 - **「欄位 → 事件」守門是逐標籤，不是逐欄位**：一個標籤的處理看那一列所有變了的欄位，所以以標籤為單位登記；行為由鏡像比對證（同一串隨機寫入在寫的那台與收的那台，鏡像用戶端從 `/api/sync` 拿到的相同，標籤目錄含計數）。
 - **復原**：收進來的事件一律拒絕（`made_elsewhere`，不只內文；收進來的建立、丟垃圾桶、搬動也是）。其他讀 `domain_events` 的地方哪些已答、哪些還沒，列在 `spine/stampedMerge/README.md`「接上傳輸前必須完成」。
-- **`base_hash`：記「不知道」，沒有把寫的那台的基底放進內文寫入的 `meta`**（會改變包的形狀，由業主決定資料形狀編號）。不知道時 `base_hash` 為空、`tx_meta.base_unknown = true`，不退回本機上一筆（`db.ts` 的 `EventOptions.baseHash: null`）。**沒做**，進 README 清單。
+- **`base_hash`：已做（4b 收尾，migration 250，資料形狀 13）**。內文寫入的 `body` 標記的 `meta.base` 帶寫的那台的基底：那筆寫入的事件記的 `base_hash`（`db.ts` 寫事件時交給觸發器；第一版是 `null`），事件寫在列之後的寫入退回「它取代的文字」的雜湊（migration 162 對沒指定基底的寫入的定義）；同一個交易寫兩次只留第一次的。收的那台只在它存的文字就是那一筆寫的文字時照記（兩邊合成的文字不是任何一個基底做出來的），否則仍記「不知道」：`base_hash` 為空、`tx_meta.base_unknown = true`，不退回本機上一筆。之前寫的、沒有基底的標記也記「不知道」。和原文不同：原文只說「放進 `meta`」，沒說合成的文字怎麼辦。
 - **作者**：標記的作者是這台握有的人或 AI 時照記；臨時工作階段與找不到的，記成系統的 `another-device`（`domain_events.actor_id` 不能是空的）。
 - **時間**：讀事件的版本清單（歷史第 8 批之後只剩系統筆記）改讀 `written_at`（`history/bodyEvents.ts` `EVENT_WRITTEN_AT_SQL`）。**日記頁沒改**：那個運算式用不到索引（20 萬筆：7.8 ms → 38 ms），要先有新的索引，進 README 清單。筆記、白板、標籤的版本清單讀版本表，收包不鑄版本，所以收進來的修改**不在**那些清單裡，由歷史提案第 4 批帶版本；「證明 4b」的「歷史清單（時間是寫的時間）」因此釘成 `it.fails`，進 README 清單。
 - 表裡的各列：
   - `taskMintedNextOccurrence`：**不改，維持 main**（業主 2026-11-23 決定：永久刪除下一筆不等於終止整個週期）。測試：單機永久刪除下一筆之後再完成一次會再長出一筆（同 main），收件那台照樣；同一筆完成在兩台各自發生時，下一筆只有一筆、同一個 id（衍生 id）。
   - `restorePlan` 的子樹：**由歷史第 5 批（#1989 `deletedTogether`）完成**，這批不動。
-  - 匯入身分、`tagPacks` 的 `via_approval`：**沒做**（要新的帶標記屬性來源，migration），進 README 清單。
+  - 匯入身分：**已做（4b 收尾，migration 251）**。匯入寫的每一個 `_import_*` 的來源改成新的 `import`（帶標記、跟著快照與包走）；找舊筆記只讀這些值（路徑、來源 id，以及新加的來源名稱 `_import_source_name`，給匯入清單用），不再讀本機的建立事件。既有的列：建立事件是匯入的筆記與資料夾，它們的 `_import_*` 改成 `import`，並從建立事件補上來源 id（沒有就是 `legacy`）與名稱；建立事件不是匯入的（例如還原的副本）照舊是 `derived`，今天不是身分、之後也不是。收件檢查：來源 `import` 只准 `_import_` 開頭的鍵。和原文不同：原文只列三個鍵；來源 id、名稱、`_import_kept_off` 也一起改，因為找舊筆記與匯入清單要用它們。
+  - `tagPacks` 的 `via_approval`：**已做（4b 收尾，migration 252）**。核准安裝的標籤包在同一個交易替標籤寫 `_pack_via_approval = true`（來源 `dispatcher`，帶標記、跟著標籤走）；重試時讀它，不再讀本機的 `TAG_IMPORTED`。既有的：有 `via_approval` 事件的標籤補上這個值（起始標記，和 223、251 同一種做法）。和原文不同：沒有用新的來源，用既有的 `dispatcher`（核准的自動化寫的）；`_pack_` 列為模組自己的鍵（客戶端不能寫、屬性復原拒絕）。
   - `noteSkills`、`keptText`、`sessionNoteUntouched`、`collectOrphanBlobs`：不改讀法；收進來的內文事件帶 `body_hash` 與 blob（測試：孤兒清理不刪它）。
 - 4a 的兩個遺留：收包後段落標籤的變動（含內文讓帶標籤的段落隱藏或回來）讓 `/api/sync` 重送標籤目錄與計數；收回的段落沒有其他改變時仍推進 `block_nodes.updated_at`，並有測試釘住「收回時顯示出來」。
 - 鏡像比對找到的另一件事（不屬 4b）：快照加入的那台沒有它拿到的筆記的 `[[連結]]` 邊，記在 README「接上傳輸前必須完成」並釘成 `it.fails`。
@@ -616,7 +621,7 @@
 | # | 項目 | 為什麼 | 哪一批 |
 | --- | --- | --- | --- |
 | N1 | 收進來的修改看得到（2b-2b） | 第 2.12 節 | 第 4 批 |
-| N2 | 快照帶、包不帶的 9 張表 | 第 2.11 節 | 第 5 批（七張已做；`rss_seen` 還沒有） |
+| N2 | 快照帶、包不帶的 9 張表 | 第 2.11 節 | 第 5 批（七張已做；`rss_seen` 在 migration 253 做完） |
 | N3 | 每個標籤自己的進度 | 第 2.2 節 | 第 2 批已做（`have` 逐標籤）；之後加標籤的「整份對齊」還沒做 |
 | N4 | 時鐘差太多的出口（兩個方向） | 第 2.5 節 | 第 9 批 |
 | N5 | 分身偵測 | 第 3.7 節 | 第 9 批 |
@@ -625,7 +630,7 @@
 | N8 | 「只做一次」的工作屬於指名的值班節點，連不到中心時可以移 | 第 2.13 節 | 第 9、10 批 |
 | N9 | 重新加入（整份留下、清空、換新編號、列出不同的筆記） | 第 3.5 節 | 第 10 批 |
 | N10 | 本機寫入之後的工作分成衍生／複製／這台自己的；內文以外的衍生（含網站重建，外洩方向）；讀本機事件做判斷的地方改掉 | 第 2.12 節 | 第 4a、4b 批 |
-| N11 | 有寫入者、卻不是單位的欄位（`tag_color`、`node_type`、`source_type`、`presentation`），以及 `markdown`／`frontmatter` 來源的屬性 | 第 2.12.1、2.12.4 節 | 第 4a、5 批 |
+| N11 | **已做**（migration 254）：有寫入者、卻不是單位的欄位（`tag_color`、`node_type`、`presentation` 成為單位；`source_type` 只在建立時寫；屬性的 `source` 是衍生的），以及 `markdown`／`frontmatter` 來源的屬性（4a） | 第 2.12.1、2.12.4 節 | 第 4a、5 批 |
 | N12 | 段落裡的任務：內文的核取方塊與任務的狀態 | 第 2.14 節 | 第 4c 批 |
 
 另外：#1907 要先合併（migration 218）；「收不進去」三個原因的出口（節點重新取號）第一階段不做，遇到就停（第 2.5 節）。
@@ -677,8 +682,13 @@
 │                              │
 │ 這支手機不是一份完整的副本：    │
 │ 它跟著伺服器。                 │
+│                              │
+│ RSS 的已讀會同步；空間開了      │
+│「共用已讀」的，共用已讀還不同步。 │
 └──────────────────────────────┘
 點一台 →  名字（可改）／上次同步／［移除這台］
+
+（「共用已讀還不同步」這一句是 [rss-seen-sync-2026-12-03.md](rss-seen-sync-2026-12-03.md) 第 6 節第 1 題的決定：共用已讀存在每台自己抓的文章上，另開一批。這一頁還沒做，做的時候照這一句寫。）
 ```
 
 確認加入（掃完 QR）：
@@ -744,9 +754,9 @@
 | 2 | **已做**（#1939，89abe46）：第 7 項：被收過包的節點可以被快照；快照帶「來源握有的其他來源」（第 3.4 節）；`have` 改成逐標籤（第 2.2 節） | `services/stampedSnapshot.ts`、`spine/stampedImport.ts`（`checkPage`、`markJoinDone`）、`spine/stampedBundle.ts` | 可能（`sync_join` 記那份清單；`SYNC_DATA_SHAPE_VERSION` 升版） | `anchorsReplicated:1035` 翻轉；中心收過一台的包後，第二台用快照加入、再收一包；清單的每一種拒絕（超過 32 個、頁與頁不同、標記超過報的號碼） | 同上 |
 | 3 | 第 18 項＋桌面版還原換號（已派：`fix/restore-always-renews-node-id`） | `scripts/upgrade.sh`、`scripts/restore.sh`、`packages/desktop` 的還原 | 否 | `restoreRenewsNodeId.guard.test.ts:141` 翻轉；桌面版還原後節點編號不同 | 同上 |
 | 4a | 衍生（第 2.12.1–2.12.4、2.12.6 節）：先定屬性規則（第 8 節第 12 題，建議 (b)）；拆出 `deriveFromBody` 共用（只含分割表的「衍生」）；內文以外的衍生（連結、型別、**網站重建**、永久刪除的清理、成員 epoch）；slug 後綴 | `services/bodySideEffects.ts`、`services/blockNodes.ts`、`services/wikilinkEdges.ts`、`services/nodeTrash.ts`、`modules/website/index.ts`、`services/attributeChange.ts`、`spine/stampedMerge/dbUnits.ts`、`dbRows.ts` | 要（`markdown`／`frontmatter` 來源的標記觸發器） | 第 2.12 節「證明 4a」；收包後每張帶標記的表 0 列寫入 | 同上 |
-| 4b | **已做大部分**（#1997；和上文不同的地方在第 2.12.5 節末「4b 做了什麼」）。**做了**：事件（第 2.12.5 節）：收包事件與它的守門、`received`／`written_at`／`NO_INVERSE_PATCH`、收進來的事件一律不准單獨復原；表裡讀本機事件的各列已有答案（垃圾桶由歷史第 5 批做、週期任務維持 main）。**沒做**（進 `spine/stampedMerge/README.md`「接上傳輸前必須完成」）：`base_hash` 的 `meta`、匯入身分改成帶標記的來源、`tagPacks` 的 `via_approval` | `spine/stampedImport.ts`、`db.ts` 的事件寫入、`services/tasksStore.ts`、`services/nodeTrash.ts`、`modules/importers/shared/identity.ts`、`services/tagPacks.ts` | 可能（內文寫入 `meta` 的基底；匯入身分的來源） | 第 2.12 節「證明 4b」；`stampedBundle.integration.test.ts:603` 的事件 `it.fails` 翻轉；blob 清理不刪收進來的內文 | 同上 |
+| 4b | **已做**（#1997，加上「4b 收尾」PR，migration 250–252；和上文不同的地方在第 2.12.5 節末「4b 做了什麼」）。**做了**：事件（第 2.12.5 節）：收包事件與它的守門、`received`／`written_at`／`NO_INVERSE_PATCH`、收進來的事件一律不准單獨復原；表裡讀本機事件的各列已有答案（垃圾桶由歷史第 5 批做、週期任務維持 main）。收尾 PR：內文寫入的 `meta` 帶寫的那台的基底（250）、匯入身分改成帶標記的來源 `import`（251）、`tagPacks` 的 `via_approval` 改成標籤上帶標記的值（252），資料形狀升到 13。和原文不同：匯入身分多帶來源 id、名稱與 `_import_kept_off`；核准的值用既有的來源 `dispatcher`，不是新的來源；合成的內文仍記「不知道」基底 | `spine/stampedImport.ts`、`db.ts` 的事件寫入、`services/tasksStore.ts`、`services/nodeTrash.ts`、`modules/importers/shared/identity.ts`、`services/tagPacks.ts` | 可能（內文寫入 `meta` 的基底；匯入身分的來源） | 第 2.12 節「證明 4b」；`stampedBundle.integration.test.ts:603` 的事件 `it.fails` 翻轉；blob 清理不刪收進來的內文 | 同上 |
 | 4c | 段落裡的任務（第 2.14 節） | `modules/tasks/blockTasks.ts`、編輯器、匯出、網站的讀出 | 否【推論】 | 第 2.14 節的證明 | 第 13 題已決定（甲）；排在 4b 之後 |
-| 5 | **大部分已做**（PR「同步第 5 批」，migration 235–237；和下面的文字不同處見本列最後）：8 張表跟著包走、`rss_staging` 宣告為衍生（N2、N6；`block_link_bindings` 第 8 節第 10 題已決定：先回答 5.3 第 4 題）＋逐標籤進度（N3）＋A6 的檢查與守門＋之後加標籤的「整份對齊」 | `dbUnits.ts` `UNIT_SOURCES`、各表的觸發器、`spine/stampedBundle.ts` `readHave`／`normalizeHave`、`spine/syncClasses.json` | 要（觸發器；`sync_labels`；`SYNC_DATA_SHAPE_VERSION` 升版） | 每張表的單位、合併、自然鍵、收件檢查各有測試；守門：快照帶的表＝包帶的表＋衍生清單；中心沒接好的表就拒絕加入（A6）；整份對齊：起始對起始相同不算衝突、不同留成衝突、多出來的列列出來；複習進度在兩台相同；AI 操作者的成員列到得了；裝置上建操作者被拒 | 同上。**和文字不同的地方**：七張表跟著走（AI 建議與項目、個人偏好、複習進度、專注紀錄、段落連結的對應、成員與 AI 助手）；**`rss_seen` 還沒有**（記號掛在每台自己抓的文章上，記號先到時建不起來、文章到時也沒有東西補：要先定存法），所以 A6 的檢查（傳輸接上之前在 `test/carriedTables.integration.test.ts`，由那一批搬進產品碼）今天照實拒絕加入，守門把它列在只准減少的清單裡；逐標籤進度第 2 批已做，這一批沒有再改 `have`；**「整份對齊」沒做**（七張表都在第一台加入之前接上，用不到）；**§2.12.4 的筆記欄位（N11）沒做**。另外：slug 成為單位（`written_slug`，§2.12.6），收包的一台讓位的一律是 `-<id 前八碼>`；成員只在中心寫，用「這台是從別台加入的」判斷（`sync_join` 完成）；專注紀錄的唯一索引換成只管本機寫入的觸發器；複習進度加了由（卡、人）算出的 id。 |
+| 5 | **大部分已做**（PR「同步第 5 批」，migration 235–237；和下面的文字不同處見本列最後）：8 張表跟著包走、`rss_staging` 宣告為衍生（N2、N6；`block_link_bindings` 第 8 節第 10 題已決定：先回答 5.3 第 4 題）＋逐標籤進度（N3）＋A6 的檢查與守門＋之後加標籤的「整份對齊」 | `dbUnits.ts` `UNIT_SOURCES`、各表的觸發器、`spine/stampedBundle.ts` `readHave`／`normalizeHave`、`spine/syncClasses.json` | 要（觸發器；`sync_labels`；`SYNC_DATA_SHAPE_VERSION` 升版） | 每張表的單位、合併、自然鍵、收件檢查各有測試；守門：快照帶的表＝包帶的表＋衍生清單；中心沒接好的表就拒絕加入（A6）；整份對齊：起始對起始相同不算衝突、不同留成衝突、多出來的列列出來；複習進度在兩台相同；AI 操作者的成員列到得了；裝置上建操作者被拒 | 同上。**和文字不同的地方**：七張表跟著走（AI 建議與項目、個人偏好、複習進度、專注紀錄、段落連結的對應、成員與 AI 助手）；**`rss_seen` 已做**（migration 253，[rss-seen-sync-2026-12-03.md](rss-seen-sync-2026-12-03.md) 的存法乙：記號的鍵改成（訂閱, 人, guid），不再掛在每台自己抓的文章上；兩台矛盾時較晚的贏、不留衝突；共用已讀還不同步），所以 A6 的檢查（傳輸接上之前在 `test/carriedTables.integration.test.ts`，由那一批搬進產品碼）現在通過，只准減少的清單已清空；逐標籤進度第 2 批已做，這一批沒有再改 `have`；**「整份對齊」沒做**（七張表都在第一台加入之前接上，用不到）；**§2.12.4 的筆記欄位（N11）已做（4b 收尾 PR，migration 254；業主 2026-12-03 選乙，見第 2.12.4 節末）**。另外：slug 成為單位（`written_slug`，§2.12.6），收包的一台讓位的一律是 `-<id 前八碼>`；成員只在中心寫，用「這台是從別台加入的」判斷（`sync_join` 完成）；專注紀錄的唯一索引換成只管本機寫入的觸發器；複習進度加了由（卡、人）算出的 id。 |
 | 6 | **已做**（和本文不同處見第 2.10 節末）：分段收包（N7；第 5、6、21 項）：`sync_inbox` 收件匣、計畫（分段與 slug）、啟動時接著做、收尾 | `spine/stampedImport.ts`、`dbRows.ts`、啟動流程 | 要（`sync_inbox`，`node-local`） | 第 2.10 節的證明（任一段後殺掉收件那台、寄件那台不再回來，仍自己做完且逐位元相同；slug 跨段；收件匣不空時回 `peer_busy`）；第 5、6、21 項與收尾的數字在業主大小的資料上量 | 同上 |
 | 7 | 第 4、24、26、27 項（衝突的最小畫面、4.9 讀取、空間檢視重算、卡住的筆記） | `rules/trash.ts`、讀取、前端一個清單 | 可能 | 兩台情境＋手機鏡像看到正確結果；畫面桌面與手機尺寸 | 畫面只在有衝突時出現 |
 | 8 | **已做**（和上文不同的地方在第 6.1 節末）：`sync_peers`、`PeerCtx`、配對、加入（快照的門二選一）、`joined_cut`；桌面版先 | `routes/peer.ts`、`app.ts`、`services/peerAdmission.ts`、`services/stampedSnapshotStream.ts`、`services/freshProof.ts`、前端確認頁、桌面版加入畫面 | 要（`sync_peers`、`sync_peer_requests`） | 路由矩陣：每種憑證打每條路由，只有該准的准；`PeerCtx` 打一般 API 一律 401；配對、加入、中途斷線重來；QR 被拍到但沒有 `S` 領不到；`collect` 回應丟了可重領、用過後不行；六位數不同不能確認；請求 10 分鐘到期 | 開關 `ONDEN_PEER_TRANSPORT` 關；業主打開才出現「加入我的裝置」 |
@@ -815,8 +825,7 @@ type PeerCtx = {
 - **憑證不放 `secrets.json`**：裝置的憑證放在它自己的 `hub` 列。資料庫本來就有全部筆記的明文，另一個檔案多擋不到什麼；交換讀的也是這一列。
 - **`S` 只在裝置的記憶體**：配對到一半重開 Onden 就重新開始（中心那筆請求 10 分鐘後自己失效）。
 - **六位數要業主親手輸入**（業主 2026-11-28；第 5.2 節的草圖是「比對」，改了）：數字由請求編號與 `S` 的雜湊導出，只有裝置的畫面顯示；手機的確認頁不拿到數字，只有說明與輸入框，中心比對業主輸入的值。打錯一次記在那筆請求上（`wrong_codes`，其他什麼都不變、確認票不花）；第三次打錯那筆請求立刻作廢（`peer_request_voided`），要在裝置上重新開始。
-- **A6** 寫成產品程式 `spine/carriedTables.ts` 的一個函式 `assertTablesCarried`（第 5 批的 PR #1992 曾把同一個檢查放在測試裡，第 8 批併入 main 時刪掉那一份，清單與反向對照併進 `peerAssumptionTables.integration`）。今天的 main 上它拒絕（列出還沒跟著包走的表：第 5 批之後只剩 `rss_seen`），所以**真的加入今天做不到**，直到 `rss_seen` 跟著包走。
-  兩個行程的測試要走完整個加入，只好在中心設 `ONDEN_TEST_PEER_TABLES_WAIVED=1`：只在 `NODE_ENV` 不是 `production` 時才認（正式映像檔與桌面版都是 `production`）。第 5 批之後 A6 成立，這個開關連同它的兩個使用處一起刪。
+- **A6** 寫成產品程式 `spine/carriedTables.ts` 的一個函式 `assertTablesCarried`（第 5 批的 PR #1992 曾把同一個檢查放在測試裡，第 8 批併入 main 時刪掉那一份，清單與反向對照併進 `peerAssumptionTables.integration`）。`rss_seen` 在 migration 253 跟著包走之後它成立：中心不因表拒絕加入，加入的測試開關 `ONDEN_TEST_PEER_TABLES_WAIVED` 已連同使用處刪掉；拒絕路徑的測試改成拿掉一個印章觸發器來驅動。
 - **A1 在加入時也查**（業主 2026-11-28）：工作區裡有業主讀不到的共用空間時，快照拒絕 `peer_assumption_scope`（和交換同一個代碼），回應帶 `spaces`（空間 id，給第 10 批的畫面列名字，不顯示 id）。別人的個人空間不在這裡查：那是 A2，交換時查。
 - **新資料庫不留沒用過的「受限」空間**（業主 2026-11-28）：從零遷移的資料庫（桌面版、瀏覽器版、沒有從 `db/schema.sql` 起的伺服器）都有一個 migration 094 做的「受限」空間；那時還沒有業主，所以它沒有成員、沒有內容、誰都讀不到，A1 因此擋住加入（「共用」空間本來就有業主）。migration 233 刪掉它，條件很嚴：094 做的（共用、不是預設、名字「受限」、沒有擁有者、沒有被刪過）、從沒被寫過（每個標記都是起始標記）、什麼都沒有（沒有成員、筆記、任何以欄位指向它的列或事件），而且它的編號不在任何 JSON 或文字值裡（標記的 meta 與 kept_value、筆記的 tag_schema／collection_views／presentation、屬性值、功能設定、AI 建議、發布快照、個人偏好與模組設定、事件的 payload 與 tx_meta）。有任何東西就不碰；檔頭有唯讀預覽查詢，並寫明測試查到哪裡（`space_id`／`*_space_id` 欄位對資料庫逐一比；JSON 與文字那份清單是手寫的，之後新加的這種欄位要自己加進去）。
 - **加入畫面只在桌面版**：後端啟動時看 `ONDEN_DESKTOP_DATA_DIR`（桌面版的外殼才設），有才掛 `/api/peer/hub/*`；伺服器是中心，根本沒有這幾條路由（`writePermissionMatrix` 斷言）。它們的權限矩陣在 `peerPairing.integration`（那個行程的後端以桌面版身分啟動），成功的路（配對、取消、領取、加入）在兩個行程的測試。

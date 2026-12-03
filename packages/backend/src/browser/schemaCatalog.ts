@@ -158,7 +158,10 @@ export async function stepBackTo(run: RunSql, target: SchemaCatalog): Promise<vo
   }
   now = await readSchemaCatalog(run);
   for (const [table, shape] of Object.entries(now.tables)) {
-    for (const [name, def] of Object.entries(shape.constraints)) {
+    // Dropped in the reverse of the order they are added: a foreign key, then the key it points at, then the rest. A column's own NOT NULL constraint (PostgreSQL 17
+    // names it) cannot go while a primary key holds the column, and the catalog lists them in no fixed order.
+    const dropOrder = (definition: string) => (/^FOREIGN KEY/.test(definition) ? 0 : /^(PRIMARY KEY|UNIQUE)/.test(definition) ? 1 : 2);
+    for (const [name, def] of Object.entries(shape.constraints).sort((a, b) => dropOrder(a[1]) - dropOrder(b[1]))) {
       if (target.tables[table]?.constraints[name] !== def) await ddl(`ALTER TABLE ${quote(table)} DROP CONSTRAINT IF EXISTS ${quote(name)} CASCADE`);
     }
     for (const [name, def] of Object.entries(shape.indexes)) {

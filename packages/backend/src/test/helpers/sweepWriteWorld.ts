@@ -346,18 +346,9 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     const { requestId } = await requestPairing({ node: randomUUID(), kind: "desktop", name: c("Device"), secretHash }, new Headers({ "x-real-ip": `sweep-${randomUUID()}` }));
     return { requestId, secret, code: pairingCode(requestId, secretHash) };
   };
-  // A6 (services/peerAdmission.ts assertJoinable) refuses every admission until the last snapshot tables travel by bundle; the world waives it only for
-  // its own admission and puts the setting back, so a file that builds these objects need not know about A6, and one that does not waive it for its
-  // routes still sees the refusal there
   const added = async () => {
     const asked = await askToBeAdded();
-    const waived = process.env.ONDEN_TEST_PEER_TABLES_WAIVED;
-    process.env.ONDEN_TEST_PEER_TABLES_WAIVED = "1";
-    try {
-      await confirmPairing(actor, asked.requestId, asked.code, await ticketWithoutEvidence(actor, "admit_node"));
-    } finally {
-      if (waived === undefined) delete process.env.ONDEN_TEST_PEER_TABLES_WAIVED; else process.env.ONDEN_TEST_PEER_TABLES_WAIVED = waived;
-    }
+    await confirmPairing(actor, asked.requestId, asked.code, await ticketWithoutEvidence(actor, "admit_node"));
     return asked;
   };
   if (need.has("peerRequest")) { const asked = await askToBeAdded(); o.peerRequest = asked.requestId; o.peerCode = asked.code; }

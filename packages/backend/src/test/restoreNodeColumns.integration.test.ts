@@ -13,7 +13,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
-import { pool, q } from "../db.js";
+import { allowUnstampedWrite, pool, q, withTransaction } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import nodesRouter from "../routes/nodes.js";
 import { restoreEvent } from "../services/eventRestore/index.js";
@@ -49,6 +49,11 @@ const row = async (id: string) => (await q<Row>(
 const lastEvent = async (id: string) => (await q<{ id: string }>(
   `SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [id])).rows[0]!.id;
 const undo = async (id: string) => expect(await restoreEvent(await lastEvent(id), { actor, workspaceId })).toMatchObject({ restored: true });
+/** An event as an edit made before migration 254 recorded it, when a save could still change a note's source (events are append-only: written as a test fixture). */
+const setEarlierSource = (eventId: string, source: string) => allowUnstampedWrite("test: an older edit's event", () => withTransaction(async () => {
+  await q("SET LOCAL session_replication_role = replica");
+  await q(`UPDATE domain_events SET tx_meta = jsonb_set(tx_meta, '{prev_field_values,source_type}', to_jsonb($2::text)) WHERE id = $1::bigint`, [eventId, source]);
+}));
 const typeOf = async (id: string, key: string) => (await q<{ value_type: string }>(
   `SELECT value_type FROM node_attributes WHERE node_id = $1 AND key = $2`, [id, key])).rows[0]?.value_type;
 const newTag = async (name: string, fields: unknown[] = []) => {
@@ -164,14 +169,22 @@ describe.skipIf(!isTestDb)("undoing a NODE_UPDATED writes the same columns an or
     expect(await owner()).toBe(id);
   });
 
-  it("source_type: the earlier source comes back", async () => {
+  it("source_type is set when the note is made (migration 254): a save that changes it is refused, one that repeats it is no change, and an older edit that changed it is not undone", async () => {
     const id = await create({ title: "Column kind" });
-    await seedQ(`UPDATE content_nodes SET source_type = 'ai' WHERE id = $1`, [id]);
-    await patch(id, { source_type: "manual" });
-    const before = await row(id);
-    expect(before.source_type).toBe("manual");
+    const refused = await app.request(`/nodes/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source_type: "ai" }) });
+    expect(refused.status).toBe(422);
+    expect((await row(id)).source_type).toBe("manual");
+    await patch(id, { source_type: "manual", title: "Column kind again" });
+    expect(await row(id)).toMatchObject({ source_type: "manual", title: "Column kind again" });
+    // an edit made before 254 that changed the source: its event says the source was `ai`
+    const edit = await lastEvent(id);
+    await setEarlierSource(edit, "ai");
+    expect(await restoreEvent(edit, { actor, workspaceId })).toMatchObject({ code: "unsupported", status: 422 });
+    expect(await row(id)).toMatchObject({ source_type: "manual", title: "Column kind again" });
+    // one whose earlier source is the note's own: the rest of the edit is undone, the source is not written
+    await setEarlierSource(edit, "manual");
     await undo(id);
-    expect((await row(id)).source_type).toBe("ai");
+    expect(await row(id)).toMatchObject({ source_type: "manual", title: "Column kind" });
   });
 
   it("a tag moved out from under its parent comes back and retypes its notes' values", async () => {

@@ -3948,6 +3948,12 @@ INSERT INTO schema_migrations (version) VALUES ('241_link_lookup_indexes') ON CO
 INSERT INTO schema_migrations (version) VALUES ('242_slug_stamp_touches_nothing_again') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('243_kept_ids_on_the_creation') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('244_pdf_page_conversions') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('250_body_write_carries_its_base') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('251_import_identity_travels') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('252_approved_pack_value') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('253_rss_seen_travels') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('254_note_fields_are_units') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('256_space_sealing_reserved') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -8801,3 +8807,122 @@ CREATE TABLE IF NOT EXISTS pdf_page_conversions (
 
 -- A note has at most one conversion that was not put back.
 CREATE UNIQUE INDEX IF NOT EXISTS pdf_page_conversions_open ON pdf_page_conversions (node_id) WHERE restored_at IS NULL;
+-- 253: a person's seen mark on a feed article is keyed by (feed, person, guid) and travels by change bundle (db/migrations/253_rss_seen_travels.sql)
+-- 1. what a mark is filed under, from the article it names ---------------------------------------------------------------------------------------------
+ALTER TABLE rss_seen ADD COLUMN IF NOT EXISTS subscription_id uuid;
+ALTER TABLE rss_seen ADD COLUMN IF NOT EXISTS guid text;
+ALTER TABLE rss_seen ADD COLUMN IF NOT EXISTS workspace_id uuid;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'rss_seen' AND column_name = 'staging_id') THEN
+    UPDATE rss_seen rs SET subscription_id = st.subscription_id, guid = st.guid, workspace_id = st.workspace_id
+      FROM rss_staging st WHERE st.id = rs.staging_id AND rs.guid IS NULL;
+  END IF;
+END $$;
+-- (a mark whose article is not there would stay NULL and stop the migration here: the foreign key it had says there is none)
+ALTER TABLE rss_seen ALTER COLUMN subscription_id SET NOT NULL;
+ALTER TABLE rss_seen ALTER COLUMN guid SET NOT NULL;
+ALTER TABLE rss_seen ALTER COLUMN workspace_id SET NOT NULL;
+
+-- 2. the key: (feed, person, guid); a feed's marks go with it -----------------------------------------------------------------------------------------------
+ALTER TABLE rss_seen DROP CONSTRAINT IF EXISTS rss_seen_pkey;
+ALTER TABLE rss_seen DROP COLUMN IF EXISTS staging_id; -- its foreign key to the article goes with it
+ALTER TABLE rss_seen ADD CONSTRAINT rss_seen_pkey PRIMARY KEY (subscription_id, actor_id, guid);
+ALTER TABLE rss_seen DROP CONSTRAINT IF EXISTS rss_seen_subscription_id_fkey;
+ALTER TABLE rss_seen ADD CONSTRAINT rss_seen_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES rss_subscriptions(id) ON DELETE CASCADE;
+ALTER TABLE rss_seen DROP CONSTRAINT IF EXISTS rss_seen_workspace_id_fkey;
+ALTER TABLE rss_seen ADD CONSTRAINT rss_seen_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE;
+
+-- 3. the stamp triggers (key subscription_id/actor_id/guid: every part but the last is 36 characters, sync_key in 194) ---------------------------------------
+CREATE OR REPLACE TRIGGER rss_seen_sync_stamp_insert AFTER INSERT ON rss_seen FOR EACH ROW WHEN (NOT sync_actor_is_session(NEW.actor_id))
+  EXECUTE FUNCTION sync_stamp_trigger('rss_seen', 'subscription_id,actor_id,guid', 'workspace_id', 'seen=seen+seen_at', '');
+CREATE OR REPLACE TRIGGER rss_seen_sync_stamp_update AFTER UPDATE ON rss_seen FOR EACH ROW
+  WHEN (NOT sync_actor_is_session(NEW.actor_id) AND (OLD.seen IS DISTINCT FROM NEW.seen OR OLD.seen_at IS DISTINCT FROM NEW.seen_at))
+  EXECUTE FUNCTION sync_stamp_trigger('rss_seen', 'subscription_id,actor_id,guid', 'workspace_id', 'seen=seen+seen_at', '');
+CREATE OR REPLACE TRIGGER rss_seen_sync_stamp_delete AFTER DELETE ON rss_seen FOR EACH ROW WHEN (NOT sync_actor_is_session(OLD.actor_id))
+  EXECUTE FUNCTION sync_stamp_trigger('rss_seen', 'subscription_id,actor_id,guid', 'workspace_id', 'seen=seen+seen_at', '');
+
+-- 4. the labels a change bundle carries (215 sync_carried_labels, for a restored server's renewal), in the order of dbUnits.ts CARRIED_LABELS
+CREATE OR REPLACE FUNCTION sync_carried_labels() RETURNS text[] AS $$
+  SELECT ARRAY['workspaces', 'actors', 'spaces', 'space_members', 'content_nodes', 'node_attributes', 'node_tags', 'node_edges', 'note_pointers', 'node_positions', 'note_anchor_places', 'block_anchors', 'block_nodes', 'block_node_tags', 'function_refs', 'rss_subscriptions', 'rss_mutes', 'rss_seen', 'external_calendars', 'actor_module_settings', 'ai_edit_suggestions', 'ai_edit_suggestion_items', 'actor_prefs', 'review_states', 'focus_sessions', 'block_link_bindings', 'content_nodes.tag_schema', 'spaces.capabilities', 'function_refs.config', 'workspaces.modules_off', 'workspaces.modules_confirmed']::text[];
+$$ LANGUAGE sql IMMUTABLE;
+
+-- 5. the marks already here: genesis stamps, the same on every node (202's pass reads the triggers above)
+SELECT * FROM sync_genesis_pass();
+
+-- 250: a note's body write carries the text it was made from as its stamp's meta.base (db/migrations/250_body_write_carries_its_base.sql)
+CREATE OR REPLACE FUNCTION sync_body_base_meta(p_ws uuid, p_key text, s jsonb, p_old_text text) RETURNS jsonb AS $$
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_stamps WHERE workspace_id = p_ws AND table_name = 'content_nodes' AND row_key = p_key AND field = 'body'
+                              AND origin = s->>'origin' AND seq = (s->>'seq')::bigint)
+    THEN NULL
+    ELSE (SELECT jsonb_build_object('base', CASE WHEN b.v = 'none' THEN NULL
+                                                  ELSE COALESCE(b.v, encode(sha256(convert_to(COALESCE(p_old_text, ''), 'UTF8')), 'hex')) END)
+            FROM (SELECT NULLIF(current_setting('onden.body_base_' || replace(p_key, '-', '_'), true), '') AS v) b)
+  END;
+$$ LANGUAGE sql STABLE;
+
+CREATE OR REPLACE FUNCTION sync_stamp_put_row(p_ws uuid, p_table text, p_key text, p_field text, p_deleted boolean, s jsonb, p_old_row anyelement, p_column text) RETURNS void AS $$
+DECLARE
+  v_old text;
+  v_known boolean := false;
+  v_meta jsonb;
+BEGIN
+  IF (p_table = 'content_nodes' AND p_field = 'parent') OR sync_unit_at_genesis(p_ws, p_table, p_key, p_field)
+     OR (COALESCE(s->>'system', '') = 'true'
+         AND EXISTS (SELECT 1 FROM sync_stamp_heads x WHERE x.workspace_id = p_ws AND x.table_name = p_table AND x.row_key = p_key AND x.field = p_field)) THEN
+    v_old := sync_logged_value(p_old_row, p_field, p_column); v_known := true;
+  END IF;
+  IF p_table = 'content_nodes' AND p_field = 'body' THEN
+    v_meta := sync_body_base_meta(p_ws, p_key, s, sync_logged_value(p_old_row, p_field, p_column));
+  END IF;
+  PERFORM sync_stamp_put_over(p_ws, p_table, p_key, p_field, p_deleted, s, v_old, v_known, v_meta);
+END;
+$$ LANGUAGE plpgsql;
+
+-- 251: where an import found a note (`_import_*`, source 'import') is stamped and travels (db/migrations/251_import_identity_travels.sql)
+ALTER TABLE node_attributes DROP CONSTRAINT IF EXISTS node_attributes_source_check;
+ALTER TABLE node_attributes ADD CONSTRAINT node_attributes_source_check
+  CHECK (source = ANY (ARRAY['ui'::text, 'markdown'::text, 'frontmatter'::text, 'dispatcher'::text, 'explicit'::text, 'derived'::text, 'import'::text]));
+CREATE OR REPLACE FUNCTION sync_attribute_source_stamped(p_source text) RETURNS boolean AS $$
+  SELECT p_source IN ('ui', 'explicit', 'dispatcher', 'markdown', 'frontmatter', 'import');
+$$ LANGUAGE sql IMMUTABLE;
+
+-- 254: a note's tag color, kind and presentation are units (db/migrations/254_note_fields_are_units.sql)
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_insert AFTER INSERT ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_update AFTER UPDATE ON content_nodes FOR EACH ROW
+  WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.markdown IS DISTINCT FROM NEW.markdown
+     OR OLD.parent_id IS DISTINCT FROM NEW.parent_id OR OLD.order_key IS DISTINCT FROM NEW.order_key
+     OR OLD.hidden IS DISTINCT FROM NEW.hidden OR OLD.space_id IS DISTINCT FROM NEW.space_id
+     OR OLD.written_space_id IS DISTINCT FROM NEW.written_space_id
+     OR (OLD.deleted_at IS NULL) IS DISTINCT FROM (NEW.deleted_at IS NULL)
+     OR OLD.written_slug IS DISTINCT FROM NEW.written_slug
+     OR OLD.tag_color IS DISTINCT FROM NEW.tag_color OR OLD.node_type IS DISTINCT FROM NEW.node_type
+     OR OLD.presentation IS DISTINCT FROM NEW.presentation)
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_delete AFTER DELETE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+
+-- 256: a space's sealing, reserved and refused today: only 'none' (db/migrations/256_space_sealing_reserved.sql)
+ALTER TABLE spaces ADD COLUMN IF NOT EXISTS sealing text NOT NULL DEFAULT 'none';
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'spaces_sealing_reserved' AND conrelid = 'spaces'::regclass) THEN
+    ALTER TABLE spaces ADD CONSTRAINT spaces_sealing_reserved CHECK (sealing = 'none');
+  END IF;
+END $$;
+
+CREATE OR REPLACE TRIGGER spaces_sync_stamp_insert AFTER INSERT ON spaces FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('spaces', 'id', 'workspace_id', 'name=name,kind=kind,owner=owner_actor_id,deleted=written_deleted_at,sealing=sealing', '', '', '');
+CREATE OR REPLACE TRIGGER spaces_sync_stamp_update AFTER UPDATE OF name, kind, owner_actor_id, deleted_at, written_deleted_at, sealing ON spaces FOR EACH ROW
+  WHEN (OLD.name IS DISTINCT FROM NEW.name OR OLD.kind IS DISTINCT FROM NEW.kind OR OLD.owner_actor_id IS DISTINCT FROM NEW.owner_actor_id
+        OR (OLD.written_deleted_at IS NULL) IS DISTINCT FROM (NEW.written_deleted_at IS NULL) OR OLD.sealing IS DISTINCT FROM NEW.sealing)
+  EXECUTE FUNCTION sync_stamp_trigger('spaces', 'id', 'workspace_id', 'name=name,kind=kind,owner=owner_actor_id,deleted=written_deleted_at,sealing=sealing', '', '', '');
+CREATE OR REPLACE TRIGGER spaces_sync_stamp_delete AFTER DELETE ON spaces FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('spaces', 'id', 'workspace_id', 'name=name,kind=kind,owner=owner_actor_id,deleted=written_deleted_at,sealing=sealing', '', '', '');

@@ -53,7 +53,7 @@ export class BodyConflictError extends NodeUpdateError {
 
 export type NodeChanges = Partial<z.infer<typeof DraftNode>>;
 type StoredNode = Record<string, unknown> & {
-  id: string; title: string; slug: string; markdown: string; node_type: string;
+  id: string; title: string; slug: string; markdown: string; node_type: string; source_type: string;
   parent_id: string | null; hidden: boolean; order_key: string;
   presentation: Record<string, unknown> | null;
 };
@@ -292,10 +292,11 @@ type NodeChangePlan = {
 /** The columns of a note's row that a save or an undo writes (the column
  *  names are these literals, never request text). */
 export type NodeColumns = Partial<{
-  title: string; slug: string; markdown: string; node_type: string; source_type: string;
+  title: string; slug: string; markdown: string; node_type: string;
   parent_id: string | null; hidden: boolean; order_key: string; presentation: Record<string, unknown> | null;
 }>;
-const NODE_COLUMNS = ["title", "slug", "markdown", "node_type", "source_type", "parent_id", "hidden", "order_key", "presentation"] as const;
+/** The columns applyNodeColumns writes (its SET is built from them; test/carriedColumns.integration.test.ts reads this list as the file's writes). */
+const NODE_COLUMNS = ["title", "slug", "markdown", "node_type", "parent_id", "hidden", "order_key", "presentation"] as const;
 
 /** The one write of a note's row, shared by the ordinary save (saveNodeChange)
  *  and the event-history undo (eventRestore/restore.ts), so what rides on a
@@ -375,7 +376,12 @@ async function saveNodeChange(
     const { input: planned, baseMarkdown, ...record } = await plan(oldRow);
     // Titles are stored in NFC (D58), as createNote stores them.
     const named = planned.title != null ? { ...planned, title: normalizeText(planned.title) } : planned;
-    const input = await withOrderKey(workspaceId, oldRow, named);
+    // A note's source (manual / rss / ai / system) is written only when the note is made, and its creation carries it to the person's other devices
+    // (migration 254): a save that changes it is refused, one that repeats it changes nothing.
+    const { source_type: sourceType, ...input } = await withOrderKey(workspaceId, oldRow, named);
+    if (sourceType !== undefined && sourceType !== oldRow.source_type) {
+      throw new NodeUpdateError("a note's source is set when the note is made", 422);
+    }
     // A tag's identity activates policies on its members. Ordinary note editing
     // cannot disable those policies, even for admins; schema administration owns it.
     if (oldRow.node_type === TAG_NODE_TYPE && input.node_type !== undefined) {
@@ -517,7 +523,6 @@ async function saveNodeChange(
           ...("title" in nodeInput ? { title: next.title, slug: nextSlug } : {}),
           ...("markdown" in nodeInput ? { markdown: next.markdown as string } : {}),
           ...("node_type" in nodeInput ? { node_type: next.node_type } : {}),
-          ...("source_type" in nodeInput ? { source_type: next.source_type } : {}),
           ...("parent_id" in nodeInput ? { parent_id: nextParentId } : {}),
           ...("hidden" in nodeInput ? { hidden: nextHidden } : {}),
           ...("order_key" in nodeInput ? { order_key: nextOrderKey } : {}),

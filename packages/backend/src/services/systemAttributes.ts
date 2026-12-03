@@ -72,10 +72,10 @@ export function isValidSystemAttributeValue(key: string, value: string): boolean
 
 /** Reserved keys a module keeps as provenance or configuration of what it
  *  made (a feed's _rss_*, a template child's _tpl_origin, the import stamp,
- *  a board's _canvas_sections). They change with the operation that wrote
+ *  a board's _canvas_sections, a tag pack's approval _pack_via_approval). They change with the operation that wrote
  *  them, never on their own: an attribute undo refuses them. (Task fields,
  *  _task_*, are edited through the task route and undo like any value.) */
-const MODULE_OWNED_PREFIXES = ["_rss_", "_tpl_", "_import_", "_canvas_", "_block_"];
+const MODULE_OWNED_PREFIXES = ["_rss_", "_tpl_", "_import_", "_canvas_", "_block_", "_pack_"];
 export function isModuleOwnedAttributeKey(key: string): boolean {
   return MODULE_OWNED_PREFIXES.some((prefix) => key.startsWith(prefix));
 }

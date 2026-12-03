@@ -368,6 +368,26 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     expect([...theirs.values()].some((data) => data.toString("utf8").includes(`Parent ${stamp}`))).toBe(false);
   });
 
+  // A backup's manifest names the sealed (end-to-end encrypted) spaces it holds (backend spine/spaceSealing.ts; encrypted-personal-space-reserve proposal, batch A):
+  // a backup made now says none, one that names a sealed space is refused before anything is staged, and one made before the key existed reads as none.
+  it("a backup says it holds no sealed space; one that names a sealed space is refused (sealed_space_unsupported), one without the key is read as before", async () => {
+    const made = zipEntries(await backupOf(solo));
+    expect(JSON.parse(made.get(".onden/manifest.json")!.toString("utf8")).sealing).toEqual({});
+    const manifest = (extra: Record<string, unknown>) => JSON.stringify({ format: "onden-backup", version: 2, created_at: new Date().toISOString(), counts: {}, ...extra });
+    const answer = async (extra: Record<string, unknown>) => {
+      const res = await upload(solo, rawZip([{ name: ".onden/manifest.json", data: manifest(extra) }]));
+      return [res.status, res.status === 200 ? null : ((await res.json()) as { error: string }).error];
+    };
+    const notes = async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM content_nodes WHERE workspace_id = $1`, [ws])).rows[0]!.n;
+    const before = await notes();
+    expect(await answer({ sealing: { [randomUUID()]: { scheme: "e2e-1" } } })).toEqual([400, "sealed_space_unsupported"]);
+    expect(await answer({ sealing: [] })).toEqual([400, "bad_manifest"]);
+    expect(await notes()).toBe(before);
+    // the controls: none named, and a backup from before the key
+    expect(await answer({ sealing: {} })).toEqual([200, null]);
+    expect(await answer({})).toEqual([200, null]);
+  });
+
   it("refuses unsafe and unexpected entries, broken files and oversized uploads", async () => {
     const manifest = JSON.stringify({ format: "onden-backup", version: 1, created_at: new Date().toISOString(), counts: {} });
     const refusal = async (zipFile: Buffer) => {

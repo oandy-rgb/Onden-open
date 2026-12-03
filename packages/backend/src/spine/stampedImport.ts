@@ -33,11 +33,11 @@ import { discardUnfinishedJoins, ensureShellWorkspace, planThisTransactionForTab
 import { nativeBypassEnabled } from "../nativeBypass.js";
 import { cutToUnits, isUuid } from "@onden/markdown";
 import { CodedStatusError } from "../statusError.js";
-import { sha256Hex } from "../utils.js";
+import { isSha256Hex, sha256Hex } from "../utils.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
-import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, keepOnCreation, localSlugsOf, resendRowsOnRemadeNotes, storeMergedRows, withMissingRefsKept, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
+import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, keepOnCreation, localSlugsOf, resendRowsOnRemadeNotes, storeMergedRows, withMissingRefsKept, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
 import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, type Have } from "./stampedBundle.js";
 import { assertInboxEmpty, clearInbox, firstInboxSegment, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
 import { carriedColumns, compareDigests, computeSnapshotDigest, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
@@ -45,6 +45,7 @@ import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type 
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 import { systemActorFor } from "./systemJobs.js";
 import { SYNC_DATA_SHAPE_VERSION } from "./syncDataShape.js";
+import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
 
 class JoinRefused extends CodedStatusError {}
@@ -261,13 +262,15 @@ const isText = (v: unknown) => v === null || typeof v === "string";
 /** What a write knew beyond its `saw` (review of PR #1907, round 2, point 4): an object or nothing; the keys the merge reads have their form (`from`, the note a
  *  `parent` write moved it from, and `space`, the space a note that went for good was shown in (its tombstone, migration 218 section 8): an id as the database
  *  writes it, lower case, or null (the derivation casts it to uuid and matches it as text: round 3, point 4); `seen`, what a delete had seen: an object of
- *  whole numbers, as `saw`; `quiet`: true or false). Any other key is kept as it came. */
+ *  whole numbers, as `saw`; `quiet`: true or false; `base`, the text a body write was made from (migration 250), recorded as its event's base_hash: a SHA-256 in
+ *  lower-case hex, or null for none). Any other key is kept as it came. */
 const isNoteIdText = (v: unknown): boolean => v === null || (typeof v === "string" && isUuid(v) && v === v.toLowerCase());
 const isMeta = (m: unknown): boolean => m === undefined || m === null || (isObject(m)
   && (!Object.hasOwn(m, "from") || isNoteIdText(m.from)) && (!Object.hasOwn(m, "space") || isNoteIdText(m.space))
   && (!Object.hasOwn(m, "seen") || (m.seen !== undefined && isSaw(m.seen)))
   && (!Object.hasOwn(m, "quiet") || typeof m.quiet === "boolean")
-  && (!Object.hasOwn(m, "resent") || m.resent === true));
+  && (!Object.hasOwn(m, "resent") || m.resent === true)
+  && (!Object.hasOwn(m, "base") || m.base === null || isSha256Hex(m.base)));
 const isWireHead = (h: unknown): boolean => isObject(h) && (h.value === undefined || isText(h.value))
   && (h.valueless === undefined || h.valueless === false || (h.valueless === true && (h.value ?? null) === null)) && isSaw(h.saw) && isMeta(h.meta);
 const isKept = (k: unknown): boolean => k === undefined || k === null || (isObject(k) && Object.keys(k).length === 1 && ((Object.hasOwn(k, "text") && isText(k.text)) || k.none === true));
@@ -303,6 +306,10 @@ function keptProblem(st: WireStamp): string | null {
 async function checkPage(page: StampedPage, join: JoinRow, local: string, spacesAlreadyIn: boolean): Promise<ClockReading[]> {
   if (page.dataShape !== SYNC_DATA_SHAPE_VERSION) throw refuse("join_data_shape", `the page has data shape ${String(page.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION}: upgrade the older node first`, 409);
   if (page.layer !== "rows") throw refuse("join_layer_not_done", `the ${String(page.layer)} layer is not done yet`);
+  // which sealed spaces the page holds (spine/spaceSealing.ts): every page of this data shape says it, and today it must be none
+  const sealing = outerSealingProblem(page);
+  if (sealing === "absent" || sealing === "malformed") throw refuse("join_bad_page", "a page says which sealed spaces it holds");
+  if (sealing === "sealed") throw refuse("join_sealed_space", "the page holds a sealed space, which this node cannot take yet");
   if (page.workspaceId !== join.workspace_id) throw refuse("join_wrong_workspace", "the page is of another workspace");
   if (page.source !== join.source_node) throw refuse("join_wrong_source", "the page was made on another node");
   if (page.cut !== Number(join.cut_seq)) throw refuse("join_wrong_cut", "the page belongs to another export of the source (a different cut)");
@@ -331,6 +338,12 @@ async function checkPage(page: StampedPage, join: JoinRow, local: string, spaces
   for (const item of page.items) {
     const spec = snapshotSpec(item.table);
     if (!spec) throw refuse("join_table_not_carried", "a table the snapshot does not carry");
+    // before any other check of the item reads it: a value written as a sealed envelope at a place declared for one (spaceSealing.ts ENVELOPE_PLACES; a row's values
+    // were never checked for it: an object in a text column was taken as the text of its JSON), and a space's sealing that is not `none` or not written by its creation
+    const sealedValue = sealedTextProblem(item) ?? await sealedValuesProblem(item, spec.table);
+    if (sealedValue) throw refuse("join_sealed_value", `${sealedValue}: this node cannot take sealed values yet`);
+    const sealedSpace = spaceSealingProblem(item);
+    if (sealedSpace) throw refuse("join_sealed_space", `${sealedSpace}: this node cannot take sealed spaces yet`);
     if (item.kind === "row") {
       const at = SNAPSHOT_SPECS.indexOf(spec);
       if (at < highest || (spacesAlreadyIn && (spec.table === "workspaces" || spec.table === "actors"))) throw refuse("join_order", "the rows of the snapshot are not in the order of its table list");
@@ -646,6 +659,10 @@ function checkBundleShape(workspaceId: string, bundle: ChangeBundle): void {
   if (bundle.layer !== "changes" || bundle.scope !== BUNDLE_SCOPE) throw bundleRefused("bundle_scope", "this is not a change bundle of this node's stamped tables", 422);
   if (bundle.dataShape !== SYNC_DATA_SHAPE_VERSION) throw bundleRefused("bundle_data_shape", `the bundle has data shape ${String(bundle.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION}: the older node has to be upgraded first`);
   if (bundle.workspaceId !== workspaceId) throw bundleRefused("bundle_wrong_workspace", "the bundle is of another workspace", 422);
+  // which sealed spaces the bundle holds (spine/spaceSealing.ts): every bundle of this data shape says it, and today it must be none
+  const sealing = outerSealingProblem(bundle);
+  if (sealing === "absent" || sealing === "malformed") throw bundleRefused("bundle_malformed", "a bundle says which sealed spaces it holds", 422);
+  if (sealing === "sealed") throw bundleRefused("bundle_sealed_space", "the bundle holds a sealed space, which this node cannot take yet", 422);
   // the header's numbers are per label and origin (data shape 6); the form before it, one number per origin, is refused with its own code, never read as labels
   normalizeHave(bundle.base);
   normalizeHave(bundle.upTo);
@@ -660,6 +677,14 @@ function checkBundleShape(workspaceId: string, bundle: ChangeBundle): void {
     // the form of an item, before anything reads it (review of PR #1853, round 7, point 2: a wrong form was a TypeError, never a coded refusal): a row with its list of
     // stamps, or a tombstone with one stamp; each stamp an object with a list of heads; each head's value a text or null; `meta` in its form (isMeta)
     const it = item as unknown as Record<string, unknown>;
+    // a text written as a sealed envelope, and a space's sealing that is not `none` or not written by its creation: their own codes, before the form check below
+    // would call an envelope a malformed text (an envelope in a row's values is looked for against this node's columns: checkBundleAgainstNode)
+    if (isObject(it)) {
+      const sealedValue = sealedTextProblem(it);
+      if (sealedValue) throw bundleRefused("bundle_sealed_value", `${sealedValue}: this node cannot take sealed values yet`, 422);
+      const sealedSpace = spaceSealingProblem(it);
+      if (sealedSpace) throw bundleRefused("space_sealed_unsupported", `${sealedSpace}: this node cannot take sealed spaces yet`, 422);
+    }
     const wire = isObject(it) && it.kind === "row" ? it.stamps : isObject(it) && it.kind === "tombstone" ? [it.stamp] : undefined;
     if (!Array.isArray(wire) || !wire.every(isWireStamp)) {
       throw bundleRefused("bundle_malformed", "an item of the bundle is a row with its stamps or a tombstone with its stamp: each stamp names its row and unit by text, says what it had seen as an object of whole numbers, what it knew beyond (meta: a note it was moved from is a note id), and has its list of heads, each head's value a text or null", 422);
@@ -707,6 +732,8 @@ function foreignWall(bundle: ChangeBundle, local: string): number {
  *   bundle_sender_restored   the sender holds less of ITSELF than this node does (it was restored from an older copy; also refused when it reads, spine/stampedBundle.ts)
  *   bundle_own_origin_ahead  the bundle says its sender holds writes of THIS node's origin beyond what this node ever made: this node was restored from an older backup
  *   bundle_stamp_beyond_cut, bundle_malformed, bundle_scope, bundle_wrong_workspace, bundle_from_self   the bundle is not what it says
+ *   bundle_sealed_space, bundle_sealed_value, space_sealed_unsupported   it holds a sealed space, a value written as a sealed envelope, or a space's sealing that is not
+ *                            `none` or not written by its creation (spine/spaceSealing.ts: places reserved for sealed spaces, refused until they are done)
  *   bundle_bad_have, bundle_have_per_origin   its base, upTo or holds is not a Have (per label and origin); the second: it is the form before data shape 6
  *   stamp_clock_ahead        a clock further ahead than the bound (spine/stamps.ts): offer it again later
  *   merge_not_open           this workspace is being joined, or has no clock
@@ -757,6 +784,13 @@ async function checkBundleAgainstNode(workspaceId: string, bundle: ChangeBundle)
   // people and AI operators arrive only as the main server wrote them (migration 237; the merge's triggers stand aside). Here, so both ways in check it on the whole
   // bundle before anything of it is written: in one piece, and in segments when the bundle is planned, before its first segment
   await assertActorsFromTheCentre(workspaceId, bundle);
+  // a row's value written as a sealed envelope in a column that is not jsonb (spaceSealing.ts ENVELOPE_PLACES): which columns are jsonb is this node's schema
+  for (const item of bundle.items) {
+    // the table the item writes: its label's (a JSON label writes its row's table); a label this node does not carry is refused by the merge
+    const table = UNIT_SOURCES.find((u) => u.label === (jsonSourceOf(item.table)?.of ?? item.table))?.table;
+    const sealedValue = table ? await sealedValuesProblem(item, table) : null;
+    if (sealedValue) throw bundleRefused("bundle_sealed_value", `${sealedValue}: this node cannot take sealed values yet`, 422);
+  }
   return local;
 }
 

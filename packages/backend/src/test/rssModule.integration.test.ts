@@ -575,7 +575,7 @@ describe.skipIf(!isTestDb)("rss module (DB)", () => {
       `SELECT saved_node_id FROM rss_staging WHERE id = $1`, [target.id]);
     expect(staged.rows[0]!.saved_node_id).toBe(savedNodeId);
     const mine = await q<{ seen: boolean }>(
-      `SELECT seen FROM rss_seen WHERE staging_id = $1 AND actor_id = $2`, [target.id, admin.id]);
+      `SELECT seen FROM rss_seen WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1) AND actor_id = $2`, [target.id, admin.id]);
     expect(mine.rows[0]?.seen).toBe(true);
 
     // Idempotent: saving again returns the same node, creates nothing.
@@ -863,7 +863,7 @@ describe.skipIf(!isTestDb)("rss module (DB)", () => {
     expect(mainItems.items.length).toBeGreaterThan(0);
     {
       // An explicit personal "unseen again" outranks aging; start from none.
-      await seedQ(`DELETE FROM rss_seen WHERE staging_id = $1`, [mainItems.items[0].id]);
+      await seedQ(`DELETE FROM rss_seen WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1)`, [mainItems.items[0].id]);
       await q(`UPDATE rss_staging SET fetched_at = now() - make_interval(days => $2::int) WHERE id = $1`,
         [mainItems.items[0].id, UNSEEN_AGE_DAYS + 1]);
       await sweepRssStaging();

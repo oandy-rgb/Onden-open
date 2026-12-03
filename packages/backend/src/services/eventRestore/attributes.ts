@@ -29,7 +29,7 @@ export type AttributeRestorePreview = {
 const scopeOf = (row: EventRow): SnapshotScope => ({ workspaceId: row.workspace_id, nodeId: row.target_id });
 
 const valueTypes = new Set(["text", "number", "date", "bool", "node_ref"]);
-const sources = new Set(["ui", "markdown", "frontmatter", "dispatcher", "explicit", "derived"]);
+const sources = new Set(["ui", "markdown", "frontmatter", "dispatcher", "explicit", "derived", "import"]);
 
 /** Missing fields are unknown history, not database defaults. In particular,
  * source controls whether a later derived write may replace this value.

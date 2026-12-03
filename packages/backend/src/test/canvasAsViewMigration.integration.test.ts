@@ -25,7 +25,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
-import { q, getWorkspaceId } from "../db.js";
+import { q, getWorkspaceId, withTransaction, allowUnstampedWrite } from "../db.js";
+import { withQuietStamps } from "../spine/stamps.js";
 import { apiOnError } from "../httpError.js";
 import boardsRouter from "../routes/boards.js";
 import canvasRouter from "../routes/canvases.js";
@@ -129,7 +130,9 @@ describe.skipIf(!isTestDatabase())("migration 138 — the whiteboard is a view o
       migrate: async () => {
         const only = MIGRATION.replace(`WHERE n.node_type = 'canvas'`, `WHERE n.node_type = 'canvas' AND n.id = ANY('{${boards.join(",")}}'::uuid[])`);
         expect(only).not.toBe(MIGRATION);
-        await seedQ(only);
+        // On a real upgrade 138 ran before node_type had a stamp of its own (migration 254), so it moved no updated_at. Replayed on today's schema
+        // its node_type change is stamped and would count as an edit; run it as the housekeeping it was, and (a) still checks updated_at is kept.
+        await allowUnstampedWrite("test fixture", () => withTransaction(() => withQuietStamps(() => q(only))));
       },
       restore: async () => {
         const only = RESTORE.replace(`WHERE c.restored_at IS NULL`, `WHERE c.restored_at IS NULL AND c.node_id = ANY('{${boards.join(",")}}'::uuid[])`);

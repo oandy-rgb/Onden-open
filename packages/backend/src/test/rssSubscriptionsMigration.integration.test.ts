@@ -48,6 +48,7 @@ type After = {
   attrs: Record<string, string[]>;
   staging: Rows;
   seen: Rows;
+  seenByGuid: Rows;
   deleteEvents: Rows;
   outbox: Rows;
   visible: { a: string[]; b: string[] };
@@ -86,6 +87,10 @@ describe.skipIf(!isTestDatabase())("migration 145 — RSS subscriptions table (D
       await q(`ALTER TABLE rss_staging RENAME CONSTRAINT rss_staging_subscription_guid_key TO rss_staging_source_guid_key`);
       await q(`ALTER INDEX rss_staging_subscription_ts_idx RENAME TO rss_staging_source_ts_idx`);
       await q(`ALTER TABLE rss_staging ADD CONSTRAINT rss_staging_source_node_id_fkey FOREIGN KEY (source_node_id) REFERENCES content_nodes(id) ON DELETE CASCADE`);
+      // a mark named its article row then (migration 092's shape; 253 keys it by feed and guid)
+      await q(`DROP TABLE rss_seen`);
+      await q(`CREATE TABLE rss_seen (staging_id uuid NOT NULL REFERENCES rss_staging(id) ON DELETE CASCADE, actor_id text NOT NULL,
+                 seen boolean NOT NULL DEFAULT true, seen_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (staging_id, actor_id))`);
 
       // ── seed ──
       const ids: Record<string, string> = {};
@@ -189,6 +194,9 @@ describe.skipIf(!isTestDatabase())("migration 145 — RSS subscriptions table (D
            FROM rss_staging WHERE workspace_id = $1 ORDER BY guid`, [ws])).rows;
       const seen = (await q<Rows[number]>(`SELECT staging_id::text, actor_id, seen FROM rss_seen WHERE staging_id = ANY($1::uuid[])`,
         [[ids.stSaved, ids.stOpen]])).rows;
+      // today's code (the saves below) reads marks by feed and guid: migration 253 brings them there, filled from the articles they named
+      await rerunMigration("253_rss_seen_travels");
+      const seenByGuid = (await q<Rows[number]>(`SELECT subscription_id::text, guid, actor_id, seen FROM rss_seen WHERE workspace_id = $1 ORDER BY guid`, [ws])).rows;
       const deleteEvents = (await q<Rows[number]>(
         `SELECT id::text, actor_type, actor_id, target_id, event_type, tx_meta->>'inverse_op' AS inverse_op
            FROM domain_events WHERE workspace_id = $1 AND event_type = 'NODE_DELETED'`, [ws])).rows;
@@ -219,7 +227,7 @@ describe.skipIf(!isTestDatabase())("migration 145 — RSS subscriptions table (D
       secondRun.notes = notesAfter.filter((r, i) => JSON.stringify(r) !== JSON.stringify(notesBefore[i]));
 
       after = {
-        ids, subs, notes, attrs, staging, seen, deleteEvents, outbox, visible, readByB, saveAgain, saveNew, secondRun,
+        ids, subs, notes, attrs, staging, seen, seenByGuid, deleteEvents, outbox, visible, readByB, saveAgain, saveNew, secondRun,
         tagId: ids.tag!, autoTagId: ids.autoTag!, creator: a.id, spaces: { aPersonal: aSpace, lab },
       };
       throw new Rollback();
@@ -295,6 +303,15 @@ describe.skipIf(!isTestDatabase())("migration 145 — RSS subscriptions table (D
       expect.objectContaining({ staging_id: ids.stOpen, seen: true }),
     ]));
     expect(seen).toHaveLength(2);
+  });
+
+  it("migration 253 then keys each mark by its article's feed and guid, the same marks", () => {
+    const { ids, seenByGuid, creator } = after;
+    expect(seenByGuid).toEqual([
+      { subscription_id: ids.busy, guid: "busy-1", actor_id: creator, seen: false },
+      { subscription_id: ids.busy, guid: "busy-2", actor_id: expect.any(String), seen: true },
+    ]);
+    expect(seenByGuid[1]!.actor_id).not.toBe(creator);
   });
 
   it("an article saved before is not saved a second time; a new one is saved once", () => {

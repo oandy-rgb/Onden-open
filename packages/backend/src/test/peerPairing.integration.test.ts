@@ -1,0 +1,615 @@
+// Pairing a device with the centre (transport batch 8; docs/architecture/proposals/own-node-transport-2026-11-22.md §3.1, §3.8, row 8 of §6), through the
+// real assembled app: who may call each /api/peer route, that a device credential is refused on every other route, and the properties of pairing (a
+// photographed QR code collects nothing; a lost collect answer is collected again, a used credential is not; another request's six digits cannot be
+// confirmed; a request runs out after 10 minutes; A6 refuses today, naming the tables), each refusal leaving the database as it was. The device's half over
+// HTTP with two processes is peerJoinTwoProcess.integration.test.ts.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { pool, q } from "../db.js";
+import { isTestDatabase } from "./helpers/testDatabase.js";
+import { newNote, newPerson, newWorkspace, standardWorld } from "./helpers/sessionWorld.js";
+import { rerunMigration } from "./helpers/rerunMigration.js";
+import { seedQ } from "./helpers/seedQ.js";
+import { listMigrations } from "../dbMigrations.js";
+import { makeSpace } from "./helpers/spaceFixtures.js";
+import { ticketWithoutEvidence } from "./helpers/freshProofTicket.js";
+import { mountedRoutes } from "./helpers/appRoutes.js";
+import { registerShippedModules } from "./helpers/registerShippedModules.js";
+import { openTemporarySession } from "../services/participantSessions.js";
+import { createToken } from "../services/agentTokens.js";
+import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
+import { pairingCode } from "../services/peerAdmission.js";
+import { assertTablesCarried } from "../spine/carriedTables.js";
+import { localNodeId } from "../spine/stamps.js";
+
+registerShippedModules();
+
+// A hook between the device's gate and the read (the first A1 check is behind, the read with its own A1 check ahead): a test sets `afterSpend` to change the
+// database in exactly that gap. Unset, the stream is the product's own.
+const snapshotGap = vi.hoisted(() => ({ afterSpend: null as null | (() => Promise<void>) }));
+vi.mock("../services/stampedSnapshotStream.js", async (original) => {
+  const real = await original<typeof import("../services/stampedSnapshotStream.js")>();
+  const exportSnapshotStream: typeof real.exportSnapshotStream = (actor, workspaceId, gate) => real.exportSnapshotStream(actor, workspaceId, {
+    ...gate,
+    spend: async () => {
+      await gate.spend();
+      const gap = snapshotGap.afterSpend;
+      snapshotGap.afterSpend = null;
+      if (gap) await gap();
+    },
+  });
+  return { ...real, exportSnapshotStream };
+});
+
+let ownWorkspace = "";
+vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => ownWorkspace }));
+let signedInAs: string | null = null;
+vi.mock("../auth.js", () => ({
+  auth: {
+    handler: vi.fn(async () => new Response("noop", { status: 200 })),
+    api: { getSession: vi.fn(async () => signedInAs ? { user: { id: signedInAs, name: "Person", email: `${signedInAs}@peers.test` } } : null) },
+    $context: Promise.resolve({ runMigrations: async () => {} }),
+  },
+  configuredSocialProviders: [],
+}));
+// this process's backend is a centre AND a desktop device (the join screen's routes are mounted only on a desktop's backend, decided when routes/peer.ts
+// is loaded), so one route matrix covers both; that a server has no join-screen routes is asserted in writePermissionMatrix.integration.test.ts
+process.env.ONDEN_DESKTOP_DATA_DIR = "/a/desktop/that/is/not/there";
+const { app } = await import("../app.js");
+
+type World = Awaited<ReturnType<typeof standardWorld>>;
+let w: World;
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+type Who = { cookie: string } | { bearer: string } | { nobody: true };
+type Init = { method?: string; body?: unknown; headers?: Record<string, string> };
+async function call(path: string, who: Who, init: Init = {}) {
+  signedInAs = "cookie" in who ? who.cookie : null;
+  try {
+    const res = await app.request(path, {
+      method: init.method ?? "GET",
+      headers: { ...("bearer" in who ? { authorization: `Bearer ${who.bearer}` } : {}), ...(init.body !== undefined ? { "content-type": "application/json" } : {}), ...init.headers },
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
+    const text = await res.text();
+    let json: any = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+    try { json = JSON.parse(text); } catch { /* a stream of lines, or nothing */ }
+    return { status: res.status, text, json };
+  } finally { signedInAs = null; }
+}
+const nobody: Who = { nobody: true };
+const owner = (): Who => ({ cookie: w.owner.ext });
+
+/** Everything pairing writes, read back whole: a refusal must leave each of these exactly as it was. */
+async function pairingState() {
+  const rows = async (sql: string) => JSON.stringify((await q(sql, [ownWorkspace])).rows);
+  return {
+    requests: await rows(`SELECT * FROM sync_peer_requests WHERE workspace_id = $1 ORDER BY id`),
+    peers: await rows(`SELECT * FROM sync_peers WHERE workspace_id = $1 ORDER BY id`),
+    origins: await rows(`SELECT * FROM sync_origins WHERE workspace_id = $1 ORDER BY origin`),
+    tickets: JSON.stringify((await q(`SELECT ticket_hash, used_at FROM fresh_proofs ORDER BY ticket_hash`)).rows),
+  };
+}
+
+type Device = { node: string; secret: string; secretHash: string; requestId: string };
+type State = Awaited<ReturnType<typeof pairingState>>;
+/** The state with the count of wrong digits left out of every request: the one column a wrong number may change. */
+const withoutAttempts = (s: State) => ({ ...s, tickets: "", requests: JSON.stringify((JSON.parse(s.requests) as Array<Record<string, unknown>>).map(({ wrong_codes: _, ...rest }) => rest)) });
+const attemptsOf = (s: State, requestId: string) => (JSON.parse(s.requests) as Array<{ id: string; wrong_codes: number }>).find((r) => r.id === requestId)?.wrong_codes;
+async function askToPair(name = "辦公室的筆電", headers: Record<string, string> = {}, node: string = randomUUID()): Promise<Device> {
+  const secret = randomBytes(32).toString("base64url");
+  const res = await call("/api/peer/pair/request", nobody, { method: "POST", body: { node, kind: "desktop", name, secretHash: sha256(secret) }, headers });
+  expect(res.status, res.text).toBe(200);
+  return { node, secret, secretHash: sha256(secret), requestId: res.json.requestId };
+}
+async function confirm(device: Device, code = pairingCode(device.requestId, device.secretHash)) {
+  const ticket = await ticketWithoutEvidence(w.owner.ctx, "admit_node");
+  return call(`/api/peer/pair/${device.requestId}/confirm`, owner(), { method: "POST", body: { code }, headers: { "x-onden-fresh-proof": ticket } });
+}
+const collect = (device: Pick<Device, "requestId" | "secret">) => call("/api/peer/pair/collect", nobody, { method: "POST", body: { requestId: device.requestId, secret: device.secret } });
+/** A device the owner added, with the credential it collected. */
+async function addedDevice(name?: string): Promise<Device & { credential: string }> {
+  const device = await askToPair(name);
+  expect((await confirm(device)).status).toBe(200);
+  const got = await collect(device);
+  expect(got.status, got.text).toBe(200);
+  return { ...device, credential: got.json.credential };
+}
+/** The snapshot a device reads, and its cut (the hello line). */
+async function readSnapshot(credential: string) {
+  const res = await call("/api/peer/snapshot", { bearer: credential });
+  const lines = res.text.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { kind: string; cut?: number });
+  return { status: res.status, lines, cut: lines[0]?.kind === "hello" ? lines[0].cut! : null, json: res.json };
+}
+
+const setSwitch = (on: boolean) => { if (on) process.env.ONDEN_PEER_TRANSPORT = "1"; else delete process.env.ONDEN_PEER_TRANSPORT; };
+const waiveTables = (on: boolean) => { if (on) process.env.ONDEN_TEST_PEER_TABLES_WAIVED = "1"; else delete process.env.ONDEN_TEST_PEER_TABLES_WAIVED; };
+
+describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () => {
+  beforeAll(async () => {
+    w = await standardWorld("peers");
+    ownWorkspace = w.ws;
+    await localNodeId(); // the world's writes gave this database its node id
+  });
+  beforeEach(async () => {
+    setSwitch(true);
+    waiveTables(true);
+    await q(`DELETE FROM sync_peer_requests WHERE workspace_id = $1`, [ownWorkspace]);
+  });
+  afterEach(() => { setSwitch(false); waiveTables(false); });
+  afterAll(async () => { delete process.env.ONDEN_DESKTOP_DATA_DIR; await pool.end(); });
+
+  it("with the switch off no /api/peer route answers: 404 for the owner, 401 for anyone else, a device credential is refused, and nothing is written", async () => {
+    const device = await addedDevice("before the switch went off");
+    setSwitch(false);
+    const before = await pairingState();
+    const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
+    expect(peerRoutes.length).toBeGreaterThanOrEqual(11);
+    for (const r of peerRoutes) {
+      const path = r.path.replace(/:[A-Za-z_]+/g, device.requestId);
+      const body = r.method === "GET" ? undefined : {};
+      expect((await call(path, owner(), { method: r.method, body })).status, `${r.method} ${path} as the owner`).toBe(404);
+      expect((await call(path, nobody, { method: r.method, body })).status, `${r.method} ${path} anonymous`).toBe(401);
+      expect((await call(path, { bearer: device.credential }, { method: r.method, body })).status, `${r.method} ${path} with a device credential`).toBe(401);
+    }
+    expect(await pairingState()).toEqual(before);
+  });
+
+  describe("the route matrix: every kind of credential against every route", () => {
+    it("only the allowed pairs get past the door; a device credential on every ordinary route is 401; the database is unchanged by every refusal", async () => {
+      const device = await addedDevice("matrix");
+      const revoked = await addedDevice("removed");
+      await q(`UPDATE sync_peers SET revoked_at = now() WHERE peer_node = $1`, [revoked.node]);
+      const agent = (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1, 'An AI', 'agent') RETURNING id::text`, [ownWorkspace])).rows[0]!.id;
+      const token = (await createToken(agent, { access: "write" })).plaintext;
+      const session = (await openTemporarySession(w.owner.ctx, ownWorkspace, { spaces: [{ spaceId: w.spaceA, permission: "edit" }] }, await ticketWithoutEvidence(w.owner.ctx, "open_session"))).credential;
+      const pending = await askToPair("pending");
+      const credentials: Record<string, Who> = {
+        anonymous: nobody, owner: owner(), member: { cookie: w.member.ext }, "AI token": { bearer: token }, "temporary session": { bearer: session },
+        "device credential": { bearer: device.credential }, "removed device": { bearer: revoked.credential }, "made-up bearer": { bearer: `ondp_${randomBytes(32).toString("base64url")}` },
+      };
+      // what gets past the door (anything but 401 and 403): the two public steps for anyone but an AI token (confined to /api/mcp) and a temporary session
+      // (a person's rule refuses it), the owner's page for the owner, a device's two routes for a device
+      const allowed: Record<string, string[]> = {
+        "POST /api/peer/pair/request": ["anonymous", "owner", "member", "device credential"],
+        "POST /api/peer/pair/collect": ["anonymous", "owner", "member", "device credential"],
+        "GET /api/peer/pair/:requestId": ["owner"],
+        "POST /api/peer/pair/:requestId/confirm": ["owner"],
+        "GET /api/peer/snapshot": ["device credential"],
+        "POST /api/peer/joined": ["device credential"],
+        "GET /api/peer/hub": ["owner"], "POST /api/peer/hub/pair": ["owner"], "POST /api/peer/hub/collect": ["owner"], "POST /api/peer/hub/join": ["owner"], "POST /api/peer/hub/cancel": ["owner"],
+      };
+      const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
+      expect(peerRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(Object.keys(allowed).sort());
+      const before = await pairingState();
+      const passed: string[] = [];
+      for (const r of peerRoutes) {
+        for (const [who, cred] of Object.entries(credentials)) {
+          // bodies a route refuses (400, 404) once past the door, so no allowed pair writes anything: an empty pairing request, a wrong secret, digits for no request,
+          // a cut never served; the hub routes of this database ask a server that is not there and refuse before they write
+          const body = r.path.endsWith("/confirm") ? { code: "000000" } : r.path.endsWith("/joined") ? { cut: -1 } : r.path.endsWith("/hub/pair") ? { hubUrl: "ftp://nowhere", name: "x" } : {};
+          // digits for a request nobody made: the owner is told it is unknown (past the door) and no attempt is counted on any request
+          const path = r.path.replace(":requestId", r.path.endsWith("/confirm") ? randomUUID() : pending.requestId);
+          const res = r.path === "/api/peer/snapshot" && who === "device credential" ? { status: 200 } : await call(path, cred, { method: r.method, body: r.method === "GET" ? undefined : body });
+          if (res.status !== 401 && res.status !== 403) passed.push(`${r.method} ${r.path} ${who}`);
+        }
+      }
+      expect(passed.sort()).toEqual(Object.entries(allowed).flatMap(([route, whos]) => whos.map((who) => `${route} ${who}`)).sort());
+      expect(await pairingState()).toEqual(before);
+
+      // a device credential is not a person anywhere else: every mounted route outside /api/peer answers 401, before any of its own checks
+      const statuses = new Map<string, number>();
+      for (const r of mountedRoutes(app, (m) => m !== "ALL" && m !== "OPTIONS")) {
+        if (r.path.startsWith("/api/peer/")) continue;
+        const path = r.path.replace(/:[A-Za-z_]+(\{[^}]*\})?/g, randomUUID()).replace(/\*/g, "x");
+        statuses.set(`${r.method} ${r.path}`, (await call(path, { bearer: device.credential }, { method: r.method, body: r.method === "GET" || r.method === "HEAD" ? undefined : {} })).status);
+      }
+      expect(statuses.size).toBeGreaterThan(150);
+      expect([...statuses].filter(([, status]) => status !== 401)).toEqual([]);
+      expect(await pairingState()).toEqual(before);
+    });
+  });
+
+  describe("asking", () => {
+    it("a request names a node, a kind, a name and the hash of a secret; anything else is refused and nothing is written", async () => {
+      const before = await pairingState();
+      const good = { node: randomUUID(), kind: "desktop", name: "筆電", secretHash: sha256("s") };
+      for (const body of [{}, { ...good, node: "not-a-node" }, { ...good, node: good.node.toUpperCase() }, { ...good, kind: "phone" }, { ...good, name: "  " }, { ...good, name: "x".repeat(81) }, { ...good, secretHash: "abc" }, { ...good, extra: 1 }]) {
+        const res = await call("/api/peer/pair/request", nobody, { method: "POST", body });
+        expect(res.status, JSON.stringify(body)).toBe(400);
+      }
+      expect((await call("/api/peer/pair/request", nobody, { method: "POST", body: { ...good, node: await localNodeId() } })).json.error).toBe("peer_node_is_self");
+      expect(await pairingState()).toEqual(before);
+    });
+
+    it("at most 3 requests wait at once, and one address makes at most 5 in 10 minutes; a refused one writes nothing", async () => {
+      await askToPair("one"); await askToPair("two"); await askToPair("three");
+      let before = await pairingState();
+      const fourth = await call("/api/peer/pair/request", nobody, { method: "POST", body: { node: randomUUID(), kind: "desktop", name: "four", secretHash: sha256("x") } });
+      expect([fourth.status, fourth.json.error]).toEqual([409, "peer_requests_full"]);
+      expect(await pairingState()).toEqual(before);
+
+      await q(`DELETE FROM sync_peer_requests WHERE workspace_id = $1`, [ownWorkspace]);
+      const from = { "x-real-ip": "100.64.0.9" };
+      for (let i = 0; i < 5; i++) {
+        const d = await askToPair(`from one address ${i}`, from);
+        await q(`UPDATE sync_peer_requests SET confirmed_at = now() WHERE id = $1`, [d.requestId]); // not open any more: only the per-address count is left to refuse
+      }
+      before = await pairingState();
+      const sixth = await call("/api/peer/pair/request", nobody, { method: "POST", body: { node: randomUUID(), kind: "desktop", name: "six", secretHash: sha256("x") }, headers: from });
+      expect([sixth.status, sixth.json.error]).toEqual([409, "peer_requests_full"]);
+      expect(await pairingState()).toEqual(before);
+      expect((await call("/api/peer/pair/request", nobody, { method: "POST", body: { node: randomUUID(), kind: "desktop", name: "other address", secretHash: sha256("x") }, headers: { "x-real-ip": "100.64.0.10" } })).status).toBe(200);
+    });
+
+    it("a node id this centre knows already (an origin another node brought, or this centre's own id from before a restore) is refused (peer_node_known); nothing is written", async () => {
+      for (const vouchedBy of [randomUUID(), "self-restore"]) {
+        const node = randomUUID();
+        await q(`INSERT INTO sync_origins (workspace_id, origin, vouched_by) VALUES ($1, $2, $3)`, [ownWorkspace, node, vouchedBy]);
+        try {
+          const before = await pairingState();
+          const res = await call("/api/peer/pair/request", nobody, { method: "POST", body: { node, kind: "desktop", name: "筆電", secretHash: sha256("s") } });
+          expect([res.status, res.json.error], vouchedBy).toEqual([409, "peer_node_known"]);
+          expect(await pairingState()).toEqual(before);
+        } finally {
+          await q(`DELETE FROM sync_origins WHERE workspace_id = $1 AND origin = $2`, [ownWorkspace, node]);
+        }
+      }
+    });
+
+    it("a device confirmed before whose credential was never used asks again with its own id and is paired again in place", async () => {
+      const first = await askToPair("asked first");
+      expect((await confirm(first)).status).toBe(200);
+      const again = await askToPair("asked again", {}, first.node);
+      const res = await confirm(again);
+      expect(res.status, res.text).toBe(200);
+      const peers = (await q<{ name: string }>(`SELECT name FROM sync_peers WHERE workspace_id = $1 AND peer_node = $2`, [ownWorkspace, first.node])).rows;
+      expect(peers).toEqual([{ name: "asked again" }]);
+      expect((await collect(again)).status).toBe(200);
+    });
+  });
+
+  describe("the owner's page", () => {
+    it("shows the name and the kind, never the six digits (the owner reads them on the device and types them); only to the owner", async () => {
+      const device = await askToPair();
+      const shown = await call(`/api/peer/pair/${device.requestId}`, owner());
+      expect(shown.status).toBe(200);
+      expect(Object.keys(shown.json).sort()).toEqual(["expiresInSeconds", "kind", "madeSecondsAgo", "name"]);
+      expect(shown.json).toMatchObject({ name: "辦公室的筆電", kind: "desktop" });
+      expect(shown.text).not.toContain(pairingCode(device.requestId, device.secretHash));
+      expect(shown.text).not.toContain(device.node);
+      expect(shown.json.expiresInSeconds).toBeGreaterThan(590);
+      expect(shown.json.madeSecondsAgo).toBeLessThan(10);
+      // how long ago, by the database's clock: a request made 7 minutes ago says so
+      await q(`UPDATE sync_peer_requests SET created_at = created_at - interval '7 minutes', expires_at = expires_at - interval '7 minutes' WHERE id = $1`, [device.requestId]);
+      const older = (await call(`/api/peer/pair/${device.requestId}`, owner())).json;
+      expect(older.madeSecondsAgo).toBeGreaterThanOrEqual(420);
+      expect(older.madeSecondsAgo).toBeLessThan(430);
+      expect(older.expiresInSeconds).toBeLessThanOrEqual(180);
+      expect((await call(`/api/peer/pair/${device.requestId}`, { cookie: w.member.ext })).status).toBe(403);
+      expect((await call(`/api/peer/pair/${randomUUID()}`, owner())).status).toBe(404);
+    });
+
+    it("typed digits that are not the device's are refused: the attempt is counted on its request and nothing else changes; the ticket is not spent", async () => {
+      const device = await askToPair();
+      const other = await askToPair("another computer");
+      const before = await pairingState();
+      const wrong = await confirm(device, pairingCode(other.requestId, other.secretHash));
+      expect([wrong.status, wrong.json.error]).toEqual([409, "peer_code_mismatch"]);
+      const after = await pairingState();
+      expect(withoutAttempts(after)).toEqual(withoutAttempts(before));
+      expect([attemptsOf(after, device.requestId), attemptsOf(after, other.requestId)]).toEqual([1, 0]);
+      // the ticket handed out for that try is still unspent (the digits are checked before it is spent)
+      expect((await q(`SELECT count(*)::int AS n FROM fresh_proofs WHERE purpose = 'admit_node' AND used_at IS NULL AND actor_id = $1`, [w.owner.id])).rows[0]!.n).toBeGreaterThan(0);
+      // still open: the right digits admit it
+      expect((await confirm(device)).status).toBe(200);
+    });
+
+    it("the third wrong number voids the request: the right digits, the page and collect are then told it is voided, and nothing is admitted", async () => {
+      const device = await askToPair();
+      const right = pairingCode(device.requestId, device.secretHash);
+      const wrongDigits = (n: number) => String((Number(right) + n) % 1_000_000).padStart(6, "0");
+      expect((await confirm(device, wrongDigits(1))).json.error).toBe("peer_code_mismatch");
+      expect((await confirm(device, wrongDigits(2))).json.error).toBe("peer_code_mismatch");
+      const third = await confirm(device, wrongDigits(3));
+      expect([third.status, third.json.error]).toEqual([409, "peer_request_voided"]);
+      const before = await pairingState();
+      expect(attemptsOf(before, device.requestId)).toBe(3);
+      const voided = [409, "peer_request_voided"];
+      const late = await confirm(device, right);
+      expect([late.status, late.json.error]).toEqual(voided);
+      const page = await call(`/api/peer/pair/${device.requestId}`, owner());
+      expect([page.status, page.json.error]).toEqual(voided);
+      const collected = await collect(device);
+      expect([collected.status, collected.json.error]).toEqual(voided);
+      // a voided request no longer counts as one waiting: three more can be asked for
+      for (const name of ["a", "b", "c"]) await askToPair(name);
+      await q(`DELETE FROM sync_peer_requests WHERE workspace_id = $1 AND id <> $2`, [ownWorkspace, device.requestId]);
+      expect({ ...(await pairingState()), tickets: "" }).toEqual({ ...before, tickets: "" });
+      expect((JSON.parse(before.peers) as Array<{ peer_node: string }>).some((p) => p.peer_node === device.node)).toBe(false);
+    });
+
+    it("wrong numbers sent at once are compared one after another: at most 3 are counted, the rest are told the request is voided, the right digits after them too", async () => {
+      const device = await askToPair();
+      const right = pairingCode(device.requestId, device.secretHash);
+      const wrongDigits = (n: number) => String((Number(right) + n) % 1_000_000).padStart(6, "0");
+      const tickets = await Promise.all([1, 2, 3, 4, 5, 6].map(() => ticketWithoutEvidence(w.owner.ctx, "admit_node")));
+      signedInAs = w.owner.ext; // for every request below at once (call() signs in one request at a time)
+      let codes: string[];
+      try {
+        codes = await Promise.all(tickets.map(async (ticket, i) => {
+          const res = await app.request(`/api/peer/pair/${device.requestId}/confirm`, {
+            method: "POST", headers: { "content-type": "application/json", "x-onden-fresh-proof": ticket }, body: JSON.stringify({ code: wrongDigits(i + 1) }),
+          });
+          return ((await res.json()) as { error: string }).error;
+        }));
+      } finally { signedInAs = null; }
+      expect(codes.sort()).toEqual(["peer_code_mismatch", "peer_code_mismatch", "peer_request_voided", "peer_request_voided", "peer_request_voided", "peer_request_voided"]);
+      expect(attemptsOf(await pairingState(), device.requestId)).toBe(3);
+      expect((await confirm(device, right)).json.error).toBe("peer_request_voided");
+      expect((await q(`SELECT 1 FROM sync_peers WHERE peer_node = $1`, [device.node])).rows).toEqual([]);
+    });
+
+    it("a missing or wrong confirmation, or a person who is not the owner, cannot confirm; nothing changes", async () => {
+      const device = await askToPair();
+      const before = await pairingState();
+      const noTicket = await call(`/api/peer/pair/${device.requestId}/confirm`, owner(), { method: "POST", body: { code: pairingCode(device.requestId, device.secretHash) } });
+      expect([noTicket.status, noTicket.json.error]).toEqual([403, "fresh_proof_required"]);
+      const otherPurpose = await call(`/api/peer/pair/${device.requestId}/confirm`, owner(), { method: "POST", body: { code: pairingCode(device.requestId, device.secretHash) }, headers: { "x-onden-fresh-proof": await ticketWithoutEvidence(w.owner.ctx, "snapshot_export") } });
+      expect(otherPurpose.json.error).toBe("fresh_proof_invalid");
+      const asMember = await call(`/api/peer/pair/${device.requestId}/confirm`, { cookie: w.member.ext }, { method: "POST", body: { code: pairingCode(device.requestId, device.secretHash) }, headers: { "x-onden-fresh-proof": await ticketWithoutEvidence(w.member.ctx, "admit_node") } });
+      expect(asMember.status).toBe(403);
+      const after = await pairingState();
+      expect({ ...after, tickets: "" }).toEqual({ ...before, tickets: "" });
+    });
+
+    it("A6: while a table a snapshot carries is carried by no bundle, a device is not admitted (peer_assumption_tables, naming the tables), and nothing changes", async () => {
+      waiveTables(false);
+      const missing = await assertTablesCarried().then(() => [] as string[], (e: { tables?: string[] }) => e.tables ?? []);
+      expect(missing.length, "A6 holds on this main: the centre would admit devices; drop the waiver of this file and the refusal below flips").toBeGreaterThan(0);
+      const device = await askToPair();
+      const before = await pairingState();
+      const refused = await confirm(device);
+      expect([refused.status, refused.json.error]).toEqual([409, "peer_assumption_tables"]);
+      for (const table of missing) expect(refused.json.detail).toContain(table);
+      const after = await pairingState();
+      expect({ ...after, tickets: "" }).toEqual({ ...before, tickets: "" });
+      expect(after.peers).toBe(before.peers);
+    });
+
+    it("a node id this centre came to know after the request was made is refused at the confirmation (peer_node_known): nothing is admitted, the ticket is not spent", async () => {
+      for (const vouchedBy of [randomUUID(), "self-restore"]) {
+        const device = await askToPair();
+        await q(`INSERT INTO sync_origins (workspace_id, origin, vouched_by) VALUES ($1, $2, $3)`, [ownWorkspace, device.node, vouchedBy]);
+        try {
+          const ticket = await ticketWithoutEvidence(w.owner.ctx, "admit_node");
+          const before = await pairingState();
+          const res = await call(`/api/peer/pair/${device.requestId}/confirm`, owner(), { method: "POST", body: { code: pairingCode(device.requestId, device.secretHash) }, headers: { "x-onden-fresh-proof": ticket } });
+          expect([res.status, res.json.error], vouchedBy).toEqual([409, "peer_node_known"]);
+          expect(await pairingState()).toEqual(before);
+          const origin = (await q<{ vouched_by: string }>(`SELECT vouched_by FROM sync_origins WHERE workspace_id = $1 AND origin = $2`, [ownWorkspace, device.node])).rows;
+          expect(origin).toEqual([{ vouched_by: vouchedBy }]); // not raised to a sender
+        } finally {
+          await q(`DELETE FROM sync_origins WHERE workspace_id = $1 AND origin = $2`, [ownWorkspace, device.node]);
+        }
+      }
+    });
+
+    it("the owner's confirmation admits the node as a sender, writes its row with a hash nobody holds, and closes the request", async () => {
+      const device = await askToPair();
+      const res = await confirm(device);
+      expect(res.status, res.text).toBe(200);
+      expect(res.json).toEqual({ name: "辦公室的筆電", kind: "desktop" });
+      const origin = (await q<{ vouched_by: string }>(`SELECT vouched_by FROM sync_origins WHERE workspace_id = $1 AND origin = $2`, [ownWorkspace, device.node])).rows;
+      expect(origin).toEqual([{ vouched_by: "admitted" }]);
+      const peer = (await q<{ peer_role: string; credential_hash: string; credential: string | null; credential_used_at: Date | null; own_node_at_pairing: string; scope: string }>(
+        `SELECT peer_role, credential_hash, credential, credential_used_at, own_node_at_pairing, scope FROM sync_peers WHERE workspace_id = $1 AND peer_node = $2`, [ownWorkspace, device.node])).rows;
+      expect(peer).toEqual([{ peer_role: "device", credential_hash: expect.stringMatching(/^[0-9a-f]{64}$/), credential: null, credential_used_at: null, own_node_at_pairing: await localNodeId(), scope: "all" }]);
+      expect((await call(`/api/peer/pair/${device.requestId}`, owner())).status).toBe(404); // confirmed: no longer open
+      expect((await confirm(device)).status).toBe(404);
+    });
+  });
+
+  describe("collecting", () => {
+    it("a photographed QR code (the request id without S) collects nothing, before or after the confirmation; nothing changes", async () => {
+      const device = await askToPair();
+      let before = await pairingState();
+      const guess = { requestId: device.requestId, secret: randomBytes(32).toString("base64url") };
+      expect([(await collect(guess)).status, (await collect(guess)).json.error]).toEqual([404, "peer_request_unknown"]);
+      expect(await pairingState()).toEqual(before);
+      expect((await confirm(device)).status).toBe(200);
+      before = await pairingState();
+      const after = await collect(guess);
+      expect([after.status, after.json.error, after.json.credential]).toEqual([404, "peer_request_unknown", undefined]);
+      expect(await pairingState()).toEqual(before);
+    });
+
+    it("before the owner confirms the device is told to wait; then it collects a credential, whose hash alone is kept", async () => {
+      const device = await askToPair();
+      const before = await pairingState();
+      expect((await collect(device)).json.error).toBe("peer_not_confirmed");
+      expect(await pairingState()).toEqual(before);
+      await confirm(device);
+      const got = await collect(device);
+      expect(got.status).toBe(200);
+      expect(got.json.credential).toMatch(/^ondp_[A-Za-z0-9_-]{43}$/);
+      expect(got.json.hubNode).toBe(await localNodeId());
+      expect(got.json.workspaceId).toBe(ownWorkspace);
+      const row = (await q<{ credential_hash: string }>(`SELECT credential_hash FROM sync_peers WHERE peer_node = $1`, [device.node])).rows[0]!;
+      expect(row.credential_hash).toBe(sha256(got.json.credential));
+      expect(JSON.stringify((await q(`SELECT * FROM sync_peers WHERE peer_node = $1`, [device.node])).rows)).not.toContain(got.json.credential);
+    });
+
+    it("a lost collect answer is collected again (the lost credential opens nothing); once the credential is used, collect is refused and nothing changes", async () => {
+      const device = await askToPair();
+      await confirm(device);
+      const lost = (await collect(device)).json.credential as string;
+      const again = (await collect(device)).json.credential as string;
+      expect(again).not.toBe(lost);
+      expect((await call("/api/peer/snapshot", { bearer: lost })).status).toBe(401);
+      const read = await readSnapshot(again);
+      expect(read.status).toBe(200);
+      expect(read.lines.at(-1)?.kind).toBe("manifest");
+      const before = await pairingState();
+      const late = await collect(device);
+      expect([late.status, late.json.error]).toEqual([409, "peer_credential_used"]);
+      expect(await pairingState()).toEqual(before);
+    });
+  });
+
+  it("a request runs out 10 minutes after it was made, by the database's clock: then the page, the confirmation and collect all say it expired (410)", async () => {
+    const device = await askToPair();
+    const ttl = (await q<{ s: number }>(`SELECT extract(epoch FROM expires_at - created_at)::int AS s FROM sync_peer_requests WHERE id = $1`, [device.requestId])).rows[0]!.s;
+    expect(ttl).toBe(600);
+    await q(`UPDATE sync_peer_requests SET created_at = created_at - interval '10 minutes', expires_at = expires_at - interval '10 minutes' WHERE id = $1`, [device.requestId]);
+    const before = await pairingState();
+    const expired = [410, "peer_request_expired"];
+    const page = await call(`/api/peer/pair/${device.requestId}`, owner());
+    expect([page.status, page.json.error]).toEqual(expired);
+    const confirmed = await confirm(device);
+    expect([confirmed.status, confirmed.json.error]).toEqual(expired);
+    const collected = await collect(device);
+    expect([collected.status, collected.json.error]).toEqual(expired);
+    // a wrong S is still unknown: only the device that asked learns how its request ended
+    expect((await collect({ requestId: device.requestId, secret: randomBytes(32).toString("base64url") })).json.error).toBe("peer_request_unknown");
+    const after = await pairingState();
+    expect({ ...after, tickets: "" }).toEqual({ ...before, tickets: "" });
+  });
+
+  describe("joining", () => {
+    it("a device reads the snapshot until it says it joined, at the cut it was handed and no other; after that the snapshot and joined are refused; refusals change nothing", async () => {
+      const device = await addedDevice();
+      const first = await readSnapshot(device.credential);
+      const second = await readSnapshot(device.credential); // a join cut midway starts again
+      expect(second.lines.at(-1)?.kind).toBe("manifest");
+      expect(second.cut).toBe(first.cut);
+      let before = await pairingState();
+      for (const cut of [first.cut! + 1, -1]) {
+        const res = await call("/api/peer/joined", { bearer: device.credential }, { method: "POST", body: { cut } });
+        expect(res.status, `cut ${cut}`).toBeGreaterThanOrEqual(400);
+      }
+      expect(await pairingState()).toEqual(before);
+      const joined = await call("/api/peer/joined", { bearer: device.credential }, { method: "POST", body: { cut: first.cut } });
+      expect(joined.status, joined.text).toBe(200);
+      const row = (await q<{ joined_cut: string; joined_from: string }>(`SELECT joined_cut::text, joined_from FROM sync_peers WHERE peer_node = $1`, [device.node])).rows[0]!;
+      expect(row).toEqual({ joined_cut: String(first.cut), joined_from: await localNodeId() });
+      before = await pairingState();
+      expect((await readSnapshot(device.credential)).json?.error).toBe("peer_already_joined");
+      // the same cut told again (the device did not hear the answer) is answered as done; another cut is refused
+      expect((await call("/api/peer/joined", { bearer: device.credential }, { method: "POST", body: { cut: first.cut } })).json).toEqual({ joined: true });
+      expect((await call("/api/peer/joined", { bearer: device.credential }, { method: "POST", body: { cut: first.cut! + 1 } })).json.error).toBe("peer_already_joined");
+      expect(await pairingState()).toEqual(before);
+    });
+
+    it("A6 refuses the snapshot too, before anything is read or the credential counts as used", async () => {
+      const device = await addedDevice();
+      waiveTables(false);
+      const before = await pairingState();
+      const res = await readSnapshot(device.credential);
+      expect([res.status, res.json?.error]).toEqual([409, "peer_assumption_tables"]);
+      expect(await pairingState()).toEqual(before);
+    });
+
+    it("A1: a space the owner does not read is refused with the exchange's code (peer_assumption_scope), naming the space; nothing is read or changed", async () => {
+      const device = await addedDevice();
+      const hidden = await makeSpace(ownWorkspace, "the member's own room", [{ id: w.member.id, permission: "edit" }]);
+      try {
+        const before = await pairingState();
+        const res = await readSnapshot(device.credential);
+        expect([res.status, res.json?.error, res.json?.spaces]).toEqual([409, "peer_assumption_scope", [hidden]]);
+        expect(res.lines.some((l) => l.kind === "page")).toBe(false);
+        expect(await pairingState()).toEqual(before);
+      } finally {
+        await q(`UPDATE spaces SET deleted_at = now() WHERE id = $1`, [hidden]);
+      }
+      expect((await readSnapshot(device.credential)).lines.at(-1)?.kind).toBe("manifest");
+    });
+
+    it("A1 inside the read: a space the owner does not read, made after the first check and before the first row, is refused (peer_assumption_scope) and no page leaves", async () => {
+      const device = await addedDevice();
+      let hidden = "";
+      snapshotGap.afterSpend = async () => { hidden = await makeSpace(ownWorkspace, "made between the two checks", [{ id: w.member.id, permission: "edit" }]); };
+      try {
+        const res = await readSnapshot(device.credential);
+        expect(hidden, "the gap ran: the space was made after the first check").not.toBe("");
+        expect([res.status, res.json?.error, res.json?.spaces]).toEqual([409, "peer_assumption_scope", [hidden]]);
+        expect(res.lines.some((l) => l.kind === "page" || l.kind === "hello")).toBe(false);
+      } finally {
+        snapshotGap.afterSpend = null;
+        if (hidden) await q(`UPDATE spaces SET deleted_at = now() WHERE id = $1`, [hidden]);
+      }
+      expect((await readSnapshot(device.credential)).lines.at(-1)?.kind).toBe("manifest");
+    });
+
+    it("a device whose centre took a new node id since (a restore) is refused (peer_hub_restored)", async () => {
+      const device = await addedDevice();
+      await q(`UPDATE sync_peers SET own_node_at_pairing = $2 WHERE peer_node = $1`, [device.node, randomUUID()]);
+      const before = await pairingState();
+      expect((await readSnapshot(device.credential)).json?.error).toBe("peer_hub_restored");
+      expect(await pairingState()).toEqual(before);
+    });
+  });
+
+  describe("migration 233 deletes the empty owner-only space 「受限」 nobody ever used (so A1 does not hold up the join of a database migrated from nothing)", () => {
+    it("a database migrated from nothing has no such space left", async () => {
+      const left = await q(`SELECT 1 FROM spaces s JOIN workspaces w ON w.id = s.workspace_id WHERE w.slug = 'default' AND s.name = '受限' AND s.deleted_at IS NULL`);
+      expect(left.rows).toEqual([]);
+    });
+
+    it("only an unused one goes: a member, a note, a write after the migrations, its id in a person's preferences or an earlier delete keeps it; the one that goes leaves its tombstone", async () => {
+      const ws = await newWorkspace("restricted"); // no person: no owner, as at migration 094
+      const helper = (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1, 'An AI', 'agent') RETURNING id::text`, [ws])).rows[0]!.id;
+      const make = async (deleted = false) => (await q<{ id: string }>(
+        `INSERT INTO spaces (workspace_id, name, kind, capabilities, deleted_at) VALUES ($1, '受限', 'shared', '{"publish": false, "external_ai": false, "backup": true, "shared_seen": false}'::jsonb, ${deleted ? "now()" : "NULL"}) RETURNING id::text`, [ws])).rows[0]!.id;
+      const unused = await make(), withMember = await make(), withNote = await make(), writtenSince = await make(), namedInPrefs = await make(), deletedBefore = await make(true);
+      const all = [unused, withMember, withNote, writtenSince, namedInPrefs, deletedBefore];
+      // as 094 made them: before any stamp existed, so the genesis pass (the one that stamped every older row) gives them their stamps
+      for (const id of all) {
+        await q(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND (table_name = 'spaces' OR table_name LIKE 'spaces.%') AND row_key LIKE $2`, [ws, `${id}%`]);
+        await q(`DELETE FROM sync_stamp_heads WHERE workspace_id = $1 AND (table_name = 'spaces' OR table_name LIKE 'spaces.%') AND row_key LIKE $2`, [ws, `${id}%`]);
+      }
+      await q(`SELECT * FROM sync_genesis_pass()`);
+      expect((await q(`SELECT 1 FROM sync_stamps WHERE row_key = $1 AND origin <> 'genesis'`, [unused])).rows).toEqual([]);
+      await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'view')`, [withMember, helper]);
+      await newNote(ws, "kept", withNote);
+      await q(`UPDATE spaces SET capabilities = capabilities || '{"publish": true}'::jsonb WHERE id = $1`, [writtenSince]);
+      await seedQ(`INSERT INTO actor_prefs (actor_id, key, value) VALUES ($1, 'nav', $2::jsonb)`, [helper, JSON.stringify({ pinnedSpaces: [namedInPrefs] })]);
+
+      await rerunMigration("233_sync_peers");
+      const live = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE id = ANY($1::uuid[])`, [all])).rows.map((r) => r.id).sort();
+      expect(live).toEqual([withMember, withNote, writtenSince, namedInPrefs, deletedBefore].sort());
+      const tombstone = (await q<{ deleted: boolean; origin: string }>(`SELECT deleted, origin FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'spaces' AND row_key = $2 AND field = '*'`, [ws, unused])).rows;
+      expect(tombstone).toEqual([{ deleted: true, origin: await localNodeId() }]);
+      // run again: nothing more goes
+      await rerunMigration("233_sync_peers");
+      expect((await q(`SELECT id FROM spaces WHERE id = ANY($1::uuid[])`, [all])).rows).toHaveLength(5);
+    });
+
+    it("a device's name is held to DEVICE_NAME_MAX by the server, the inputs and both tables' CHECK", async () => {
+      for (const table of ["sync_peers", "sync_peer_requests"]) {
+        const checks = (await q<{ def: string }>(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = $1::regclass AND contype = 'c'`, [table])).rows.map((r) => r.def);
+        const limit = checks.map((d) => /length\(name\) <= (\d+)/.exec(d)?.[1]).find(Boolean);
+        expect(Number(limit), table).toBe(DEVICE_NAME_MAX);
+      }
+    });
+
+    it("the columns the migration looks at are every column that can name a space (a new one has to be added to its conditions)", async () => {
+      const columns = (await q<{ c: string }>(`SELECT table_name || '.' || column_name AS c FROM information_schema.columns
+        WHERE table_schema = current_schema() AND (column_name = 'space_id' OR column_name LIKE '%\\_space\\_id' ESCAPE '\\') ORDER BY 1`)).rows.map((r) => r.c);
+      const sql = (await listMigrations()).find((m) => m.version === "233_sync_peers")!.sql;
+      const looked = [...sql.slice(sql.lastIndexOf("DELETE FROM spaces s")).matchAll(/FROM (\w+) x WHERE x\.(\w+) = s\.id(?:::text)?(?: OR x\.(\w+) = s\.id)?/g)]
+        .flatMap((m) => [`${m[1]}.${m[2]}`, ...(m[3] ? [`${m[1]}.${m[3]}`] : [])]).sort();
+      expect(looked).toEqual(columns);
+    });
+  });
+
+  it("a person who is not the owner adds nothing, even with a fresh confirmation", async () => {
+    const stranger = await newPerson(ownWorkspace, "Stranger");
+    const device = await askToPair();
+    const before = await pairingState();
+    const res = await call(`/api/peer/pair/${device.requestId}/confirm`, { cookie: stranger.ext }, { method: "POST", body: { code: pairingCode(device.requestId, device.secretHash) }, headers: { "x-onden-fresh-proof": await ticketWithoutEvidence(stranger.ctx, "admit_node") } });
+    expect(res.status).toBe(403);
+    const after = await pairingState();
+    expect({ ...after, tickets: "" }).toEqual({ ...before, tickets: "" });
+  });
+});

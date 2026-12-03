@@ -1,0 +1,262 @@
+// The list of tests known to be red on main (scripts/ci/known-red-on-main.json) and its checks.
+// Design: docs/architecture/proposals/known-red-on-main-2026-12-03.md (§2.1 the list, §6 the details). Only the merge gate reads the
+// list to let a red run through; the same-tree receipt (scripts/ci/sameTreeReceipt.sh) still counts only a real green.
+//   validateList   the guard lane's check of the file (scripts/ci/knownRed.mjs check): fields, term, extension, at most 5
+//   stillListedButPassed   a listed test that passed in a run's per-test results must be taken off (knownRed.mjs fresh, on main)
+//   testArea       what an entry covers: the test file's import closure plus what every such test depends on
+//   ciResultsProblems   ci.yml writes and uploads the per-test results of every required vitest job
+// Tests: packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts.
+import { OWNER_CONSENT_LINK } from "../ratchetLib.mjs";
+
+export const KNOWN_RED_FILE = "scripts/ci/known-red-on-main.json";
+export const MAX_ENTRIES = 5;
+export const TERM_DAYS = 7;
+/** An extension adds one more term, once, with the owner's consent link in `extended`. */
+export const EXTENDED_TERM_DAYS = 2 * TERM_DAYS;
+export const ENTRY_FIELDS = ["test", "jobs", "issue", "area", "signature", "evidence", "added", "until"];
+const OPTIONAL_FIELDS = ["extended"];
+const ISSUE_LINK = /^https:\/\/github\.com\/oandy-rgb\/Onden\/issues\/\d+$/;
+/** A run on either repository, or a command in backticks (a replay on main with the same seed, and its result). */
+const EVIDENCE = /https:\/\/github\.com\/oandy-rgb\/Onden(?:-open)?\/actions\/runs\/\d+|`[^`]{8,}`/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The required jobs that run vitest, the artifact each uploads, and its test steps with the results file each writes
+ * (ONDEN_TEST_RESULTS, scripts/lib/testResultsReporter.mjs). A red required job outside this table, or a failed step
+ * that is not one of its test steps, has no per-test results: the merge gate never lets it through.
+ */
+export const RESULT_JOBS = [
+  { job: "Backend — lint · typecheck · unit", artifact: "test-results-backend",
+    steps: { "Unit tests (no database)": "backend-unit.json", "Tests that only run on PGlite": "backend-pglite.json" } },
+  ...[1, 2, 3, 4].map((n) => ({ job: `Backend — real Postgres (${n}/4)`, artifact: `test-results-backend-postgres-${n}`,
+    steps: { [`Suite on real Postgres (shard ${n} of 4)`]: "backend-postgres.json", ...(n === 1 ? { "Frontend tests that need a database": "frontend-database.json" } : {}) } })),
+  { job: "Frontend — lint · typecheck · unit · build", artifact: "test-results-frontend", steps: { "Unit tests (no database)": "frontend-unit.json" } },
+  { job: "Pairing and relay — typecheck · unit", artifact: "test-results-pairing-relay",
+    steps: { "Pairing typecheck and tests": "pairing.json", "Relay typecheck and tests (local Workers runtime, no account)": "relay.json" } },
+];
+
+/** `"Backend — real Postgres"` names all four shards; a full job name names one. */
+export const jobMatches = (listed, job) => job === listed || job.startsWith(`${listed} (`);
+
+/** The id of one test, as vitest's console prints it: `<repo path> > <describe> > … > <title>`. */
+export const testId = (file, ancestorTitles, title) => [file, ...ancestorTitles, title].join(" > ");
+/** The repo path of a test file in a results report (its absolute path on whatever machine ran it). */
+export function repoPath(abs) {
+  const i = abs.replaceAll("\\", "/").indexOf("/packages/");
+  return i >= 0 ? abs.replaceAll("\\", "/").slice(i + 1) : abs;
+}
+export const testFileOf = (id) => id.split(" > ")[0];
+
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const validDay = (d) => typeof d === "string" && DAY.test(d) && addDays(d, 0) === d;
+/** Today in Taiwan, where the owner reads the dates. */
+export const taipeiToday = (now = new Date()) => new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10);
+
+/** The entries of the file's text; throws with a readable reason when it is not the list. */
+export function parseList(text) {
+  let root;
+  try { root = JSON.parse(text); } catch (e) { throw new Error(`${KNOWN_RED_FILE} 不是有效的 JSON：${e.message}`); }
+  if (!root || typeof root !== "object" || !Array.isArray(root.entries)) throw new Error(`${KNOWN_RED_FILE} 要有 entries 陣列`);
+  return root.entries;
+}
+
+/**
+ * The guard lane's check of the list (proposal §2.1, §6.3). `base` is the list on `git merge-base HEAD origin/main`
+ * (an extension and the added date are compared with it), `exists(path)` says whether a repo file exists.
+ * Returns one message per problem; [] means the list is valid.
+ *   validateList([{ test: "packages/x/a.test.ts > t", jobs: ["Backend — real Postgres"], issue: "https://github.com/oandy-rgb/Onden/issues/1",
+ *     area: [], signature: "RangeError", evidence: "https://github.com/oandy-rgb/Onden-open/actions/runs/9", added: "2026-12-01", until: "2026-12-08" }],
+ *     { base: [], today: "2026-12-03", exists: () => true }) → []
+ */
+export function validateList(entries, { base = [], today, exists }) {
+  const errors = [];
+  if (entries.length > MAX_ENTRIES) errors.push(`清單最多 ${MAX_ENTRIES} 筆，現在 ${entries.length} 筆：先修掉一筆再加`);
+  const seen = new Set();
+  const before = new Map(base.map((e) => [e?.test, e]));
+  entries.forEach((e, i) => {
+    const at = `第 ${i + 1} 筆${typeof e?.test === "string" ? `（${e.test}）` : ""}`;
+    if (!e || typeof e !== "object" || Array.isArray(e)) { errors.push(`${at}：不是物件`); return; }
+    for (const f of ENTRY_FIELDS) if (!(f in e)) errors.push(`${at}：缺 ${f}`);
+    for (const f of Object.keys(e)) if (!ENTRY_FIELDS.includes(f) && !OPTIONAL_FIELDS.includes(f)) errors.push(`${at}：不認得的欄位 ${f}`);
+    if (typeof e.test !== "string" || !e.test.includes(" > ")) errors.push(`${at}：test 要寫成「檔案路徑 > 測試名稱」，和 vitest 印的一樣`);
+    else {
+      if (!exists(testFileOf(e.test))) errors.push(`${at}：測試檔 ${testFileOf(e.test)} 不存在`);
+      if (seen.has(e.test)) errors.push(`${at}：同一則測試列了兩次`);
+      seen.add(e.test);
+    }
+    if (!Array.isArray(e.jobs) || e.jobs.length === 0) errors.push(`${at}：jobs 要列出會紅的必跑工作`);
+    else for (const j of e.jobs) if (typeof j !== "string" || !RESULT_JOBS.some((r) => jobMatches(j, r.job))) errors.push(`${at}：jobs 的「${j}」不是有逐則結果的必跑工作（${RESULT_JOBS.map((r) => r.job).join("、")}）`);
+    if (typeof e.issue !== "string" || !ISSUE_LINK.test(e.issue)) errors.push(`${at}：issue 要是本 repo 的 issue 連結（https://github.com/oandy-rgb/Onden/issues/<n>）`);
+    if (typeof e.signature !== "string" || e.signature.trim() === "") errors.push(`${at}：signature 要是比對失敗訊息的正規表示式`);
+    else { try { new RegExp(e.signature); } catch (err) { errors.push(`${at}：signature 不是有效的正規表示式：${err.message}`); } }
+    if (typeof e.evidence !== "string" || !EVIDENCE.test(e.evidence)) errors.push(`${at}：evidence 要證明它在沒有車上 PR 的 main 上也紅：main 的 run 連結，或在 main 上重放的指令（用反引號）和結果`);
+    if (!Array.isArray(e.area)) errors.push(`${at}：area 要是陣列（issue 指名的檔；測試檔的 import 閉包由閘門自己算）`);
+    else for (const p of e.area) if (typeof p !== "string" || !exists(p.replace(/\/$/, ""))) errors.push(`${at}：area 的「${p}」不存在`);
+    if (!validDay(e.added) || !validDay(e.until)) { errors.push(`${at}：added 與 until 要是 YYYY-MM-DD 的日期`); return; }
+    if (today && e.added > today) errors.push(`${at}：added ${e.added} 在今天 ${today} 之後`);
+    if (e.until < e.added) errors.push(`${at}：until ${e.until} 早於 added ${e.added}`);
+    if ("extended" in e) {
+      if (typeof e.extended !== "string" || !OWNER_CONSENT_LINK.test(e.extended)) errors.push(`${at}：extended 要是擁有者同意延期的連結（本 repo 的 issue 或留言）`);
+      if (e.until > addDays(e.added, EXTENDED_TERM_DAYS)) errors.push(`${at}：延期一次最多到 added 加 ${EXTENDED_TERM_DAYS} 天（${addDays(e.added, EXTENDED_TERM_DAYS)}），現在是 ${e.until}`);
+    } else if (e.until > addDays(e.added, TERM_DAYS)) errors.push(`${at}：until 最多是 added 加 ${TERM_DAYS} 天（${addDays(e.added, TERM_DAYS)}），現在是 ${e.until}；延期要附擁有者同意的連結（extended）`);
+    const was = before.get(e.test);
+    if (was && typeof was === "object") {
+      if (was.added !== e.added) errors.push(`${at}：added 不能改（main 上是 ${was.added}）：期限從加入那天算`);
+      if ("extended" in was && (was.until !== e.until || was.extended !== e.extended)) errors.push(`${at}：已經延期過一次（${was.extended}），不能再延`);
+    }
+  });
+  return errors;
+}
+
+/** Every test in a results report: `{ id, status, failureMessages }`. */
+export function testsInReport(report) {
+  return (report?.testResults ?? []).flatMap((file) => (file.assertionResults ?? []).map((a) => ({
+    id: testId(repoPath(file.name), a.ancestorTitles ?? [], a.title ?? ""), status: a.status, failureMessages: a.failureMessages ?? [],
+  })));
+}
+
+/**
+ * Entries whose test passed in these results and failed nowhere in them: fixed, so the entry must go (proposal §2.1,
+ * 「修好就刪掉」). Read on main's own runs (ci.yml, job known-red-fresh), where green means green on main.
+ */
+export function stillListedButPassed(entries, reports) {
+  const passed = new Set(); const failed = new Set();
+  for (const r of reports) for (const t of testsInReport(r)) (t.status === "passed" ? passed : t.status === "failed" ? failed : new Set()).add(t.id);
+  return entries.filter((e) => passed.has(e.test) && !failed.has(e.test)).map((e) => `${e.test} 在這次 main 的 run 裡通過了：修好了就把這一筆從 ${KNOWN_RED_FILE} 刪掉（${e.issue}）`);
+}
+
+// ---- area: what an entry covers ----
+
+const IMPORT = /\b(?:import|export)\s+(?:type\s+)?[^'"`;]*?\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)|\bvi\.(?:mock|doMock|importActual|importMock)\(\s*["']([^"']+)["']|\brequire\(\s*["']([^"']+)["']\s*\)|new URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)/g;
+const EXTENSIONS = ["", ".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.mjs"];
+const norm = (p) => {
+  const out = [];
+  for (const part of p.split("/")) { if (part === "..") out.pop(); else if (part !== "." && part !== "") out.push(part); }
+  return out.join("/");
+};
+const dirOf = (p) => p.split("/").slice(0, -1).join("/");
+
+/** What every test of a kind depends on without importing it (proposal §6.2: migrations, schema.sql, test helpers). */
+const DATABASE_FILES = ["packages/backend/db/migrations/", "packages/backend/db/schema.sql", "docker/postgres/"];
+const ALWAYS = ["package-lock.json", "package.json"];
+/** A test that uses the database: every backend test (most do, through helpers), and a frontend test that reads DATABASE_URL. */
+const usesDatabase = (file, text) => file.startsWith("packages/backend/") || /process\.env\.DATABASE_URL/.test(text);
+
+function resolveSpecifier(spec, from, tree) {
+  const clean = spec.split("?")[0];
+  let target;
+  if (clean.startsWith(".")) target = norm(`${dirOf(from)}/${clean}`);
+  else if (clean.startsWith("/")) return null;
+  else {
+    const m = /^@onden\/([^/]+)(?:\/(.+))?$/.exec(clean);
+    if (!m) return null; // an npm package: changes reach it through package-lock.json
+    const pkgDir = `packages/${m[1]}`;
+    let exportsMap = {};
+    try { exportsMap = JSON.parse(tree.read(`${pkgDir}/package.json`) ?? "{}").exports ?? {}; } catch { /* no map: whole source below */ }
+    const entry = exportsMap[m[2] ? `./${m[2]}` : "."];
+    const typed = typeof entry === "string" ? entry : entry?.types ?? entry?.import ?? entry?.default;
+    if (typeof typed === "string" && /\/src\//.test(typed)) target = norm(`${pkgDir}/${typed}`);
+    else return { prefix: `${pkgDir}/src/` };
+  }
+  for (const ext of EXTENSIONS) if (tree.has(target + ext)) return { file: target + ext };
+  if (/\.js$/.test(target)) for (const ext of [".ts", ".tsx"]) if (tree.has(target.replace(/\.js$/, ext))) return { file: target.replace(/\.js$/, ext) };
+  return null;
+}
+
+/**
+ * What an entry covers (proposal §6.2): the test file's import closure (every file reached by following imports, `vi.mock`
+ * paths and `new URL(…, import.meta.url)` from it and from its package's vitest config, which brings the setup files), plus
+ * what such a test depends on without importing it: for a database test the migrations, schema.sql and the Postgres image;
+ * for every test the lockfile and the package manifests. A test helper is in the area of every test that imports it, and a
+ * setup file the config names (`setupFiles`, `globalSetup`) in the area of every test of that package. `tree` reads one version of
+ * the repository: `has(path)` and `read(path)` (null when absent). Returns `{ files: Set, prefixes: Set }`.
+ *   testArea("packages/backend/src/test/a.test.ts", tree) → { files: { "packages/backend/src/test/a.test.ts", "packages/backend/src/a.ts", … },
+ *     prefixes: { "packages/backend/db/migrations/", … } }
+ */
+export function testArea(testFile, tree) {
+  const files = new Set(); const prefixes = new Set(ALWAYS.filter((p) => p.endsWith("/")));
+  for (const p of ALWAYS) if (!p.endsWith("/")) files.add(p);
+  const pkg = /^packages\/[^/]+/.exec(testFile)?.[0];
+  if (pkg) files.add(`${pkg}/package.json`);
+  const queue = [testFile];
+  if (pkg) for (const c of ["vitest.config.ts", "vitest.config.mts", "vitest.config.js"]) if (tree.has(`${pkg}/${c}`)) queue.push(`${pkg}/${c}`);
+  while (queue.length) {
+    const f = queue.pop();
+    if (files.has(f)) continue;
+    files.add(f);
+    if (!/\.[mc]?[jt]sx?$/.test(f)) continue;
+    const text = tree.read(f) ?? "";
+    // A vitest config names its setup files as paths from the package: `setupFiles: ["src/test/x.ts"]`, `globalSetup: [...]`.
+    if (/\/vitest\.config\.[mc]?[jt]s$/.test(f)) {
+      for (const m of text.matchAll(/["'](?:\.\/)?(src\/[^"']+\.[mc]?[jt]sx?)["']/g)) if (tree.has(`${dirOf(f)}/${m[1]}`)) queue.push(`${dirOf(f)}/${m[1]}`);
+    }
+    // A path built at run time (`resolve(here, "../../../../frontend/src/lib/localDate.ts")` then `import(...)`): any relative
+    // string naming an existing source file counts as an import.
+    for (const m of text.matchAll(/["'](\.\.?\/[^"'\s]+\.[mc]?[jt]sx?)["']/g)) {
+      const hit = resolveSpecifier(m[1], f, tree);
+      if (hit?.file && !files.has(hit.file)) queue.push(hit.file);
+    }
+    for (const m of text.matchAll(IMPORT)) {
+      const spec = m.slice(1).find(Boolean);
+      const hit = resolveSpecifier(spec, f, tree);
+      if (hit?.file && !files.has(hit.file)) queue.push(hit.file);
+      if (hit?.prefix) prefixes.add(hit.prefix);
+    }
+  }
+  if (usesDatabase(testFile, tree.read(testFile) ?? "")) for (const p of DATABASE_FILES) (p.endsWith("/") ? prefixes : files).add(p);
+  return { files, prefixes };
+}
+
+/** The entry's whole area: its test's closure plus the files the issue names (`area`). */
+export function entryArea(entry, tree) {
+  const area = testArea(testFileOf(entry.test), tree);
+  for (const p of entry.area ?? []) (p.endsWith("/") ? area.prefixes : area.files).add(p);
+  return area;
+}
+
+/** The changed files that fall in an area. */
+export const touched = (area, changed) => changed.filter((f) => area.files.has(f) || [...area.prefixes].some((p) => f.startsWith(p)));
+
+// ---- ci.yml writes and uploads the results ----
+
+/**
+ * ci.yml's problems with the per-test results (one message each; [] when every RESULT_JOBS job is right): each test step sets
+ * ONDEN_TEST_RESULTS to its file under test-results/; every step after the job's first test step runs on a failure too
+ * (`if:` with failure() or always()), so a red test step never leaves a later test or the build unrun; and the job uploads
+ * test-results/ as its artifact even when it failed. Read as text: the job blocks by their `name:`, the steps by `- name:`.
+ */
+export function ciResultsProblems(yaml) {
+  const problems = [];
+  const lines = yaml.split("\n");
+  const jobStarts = lines.flatMap((l, i) => (/^ {2}[\w-]+:\s*$/.test(l) ? [i] : []));
+  const blocks = jobStarts.map((s, k) => lines.slice(s, jobStarts[k + 1] ?? lines.length));
+  for (const want of RESULT_JOBS) {
+    const shard = /\((\d)\/4\)$/.exec(want.job)?.[1];
+    const template = shard ? want.job.replace(`(${shard}/4)`, "(${{ matrix.shard }}/4)") : want.job;
+    const block = blocks.find((b) => b.some((l) => /^ {4}name:/.test(l) && l.replace(/^ {4}name:\s*/, "").replace(/^"|"$/g, "") === template));
+    if (!block) { problems.push(`ci.yml 沒有「${want.job}」這個工作`); continue; }
+    const steps = [];
+    block.forEach((l, i) => { if (/^ {6}- (name|uses):/.test(l)) steps.push({ start: i, name: /^ {6}- name:\s*(.*)$/.exec(l)?.[1]?.trim() ?? "" }); });
+    steps.forEach((s, k) => { s.text = block.slice(s.start, steps[k + 1]?.start ?? block.length).join("\n"); });
+    const fill = (name) => (shard ? name.replaceAll("${{ matrix.shard }}", shard) : name);
+    let first = -1;
+    for (const [stepName, file] of Object.entries(want.steps)) {
+      const k = steps.findIndex((s) => fill(s.name) === stepName);
+      if (k < 0) { problems.push(`「${want.job}」沒有「${stepName}」這一步`); continue; }
+      if (!steps[k].text.includes(`ONDEN_TEST_RESULTS: \${{ github.workspace }}/test-results/${file}`)) problems.push(`「${want.job}」的「${stepName}」沒有設 ONDEN_TEST_RESULTS: \${{ github.workspace }}/test-results/${file}`);
+      if (first < 0 || k < first) first = k;
+    }
+    if (first < 0) continue;
+    for (const s of steps.slice(first + 1)) {
+      if (!/\n\s+if:[^\n]*(failure\(\)|always\(\))/.test(s.text)) problems.push(`「${want.job}」測試步驟之後的「${s.name || "(uses)"}」測試紅了就不會跑：if: 要含 failure() 或 always()`);
+    }
+    const upload = steps.find((s) => /uses: actions\/upload-artifact@/.test(s.text) && s.text.includes("path: test-results/"));
+    if (!upload) problems.push(`「${want.job}」沒有上傳 test-results/`);
+    else {
+      if (!/\n\s+if: always\(\)/.test(upload.text)) problems.push(`「${want.job}」上傳逐則結果那一步要 if: always()（紅的時候才最需要）`);
+      const name = shard ? want.artifact.replace(`-${shard}`, "-${{ matrix.shard }}") : want.artifact;
+      if (!upload.text.includes(`name: ${name}\n`) && !upload.text.endsWith(`name: ${name}`)) problems.push(`「${want.job}」上傳的 artifact 要叫 ${name}`);
+    }
+  }
+  return problems;
+}

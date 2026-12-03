@@ -1,0 +1,47 @@
+// The one way a device calls its centre (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.1): only the centre's address (the one the owner typed
+// when pairing, then kept in the device's `hub` row of sync_peers), no redirect followed, a time limit, the device's credential as a bearer.
+//
+//   const hubUrl = hubAddress(typed);                                    // refuses what is not a centre's address
+//   const res = await callHub(hubUrl, "/api/peer/joined", { method: "POST", credential, json: { cut } });
+//
+// Not services/safeFetch.ts: that one is for addresses a person pastes into a note (bookmarks, feeds) and refuses private and CGNAT ranges, which is exactly
+// where the owner's tailnet puts the centre. This one never takes an address from content: only from the owner's own pairing, and only that one.
+import { CodedStatusError } from "../statusError.js";
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+class HubUnreachable extends CodedStatusError {}
+const bad = () => new HubUnreachable(400, "peer_hub_address", "a server's address is https://name (http only for this computer itself), with no path");
+
+/** The centre's address as this device keeps it: `https://host[:port]`, or `http://` for this computer itself (a test, a server on the same machine); no
+ *  user, path, query or fragment. Anything else is refused (400 `peer_hub_address`).
+ *    hubAddress(" https://onden.tail1234.ts.net/ ")   // "https://onden.tail1234.ts.net" */
+export function hubAddress(text: string): string {
+  let url: URL;
+  try { url = new URL(text.trim()); } catch { throw bad(); }
+  if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) throw bad();
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname))) throw bad();
+  return url.origin;
+}
+
+/** Call `path` (an /api/peer route) on the centre at `hubUrl`. Answers the centre's response, whatever its status, for the caller to read; throws 503
+ *  `peer_unreachable` when no answer came (no connection, the time ran out, a redirect: a centre never redirects its peer routes). `timeoutMs` bounds
+ *  the whole call, the reading of the answer's body included (a stalled stream ends as an error the reader sees, never as a wait for ever). */
+export async function callHub(hubUrl: string, path: string, init: { method: "GET" | "POST"; credential?: string; json?: unknown; timeoutMs?: number }): Promise<Response> {
+  if (!path.startsWith("/api/peer/")) throw new Error("callHub only calls the centre's /api/peer routes");
+  const headers: Record<string, string> = {};
+  if (init.credential) headers.authorization = `Bearer ${init.credential}`;
+  if (init.json !== undefined) headers["content-type"] = "application/json";
+  let response: Response;
+  try {
+    response = await fetch(`${hubAddress(hubUrl)}${path}`, {
+      method: init.method, headers, redirect: "manual", signal: AbortSignal.timeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
+    });
+  } catch {
+    throw new HubUnreachable(503, "peer_unreachable", "the server did not answer");
+  }
+  if (response.status >= 300 && response.status < 400) throw new HubUnreachable(503, "peer_unreachable", "the server answered with a redirect");
+  return response;
+}

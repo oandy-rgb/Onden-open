@@ -1,9 +1,20 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { SkipGateReporter } from "../../scripts/lib/skipGateReporter.mjs";
+import { testResultsReporters } from "../../scripts/lib/testResultsReporter.mjs";
 import { PGLITE_SKIPS, POSTGRES_SKIPS } from "./src/test/helpers/pgliteSkipList";
 
 const GUARD_TIMEOUT_SETUP = fileURLToPath(new URL("../../scripts/lib/guardTimeoutSetup.mjs", import.meta.url));
+
+// Ends every run with how many tests ran and how many skipped, and fails it when DB-gated tests (or, on PGlite,
+// anything) skipped without the run being an explicit no-database run: `npm run test:no-db`. The modes, and the
+// skip lists a driver may use, are in scripts/lib/skipGateReporter.mjs and src/test/helpers/pgliteSkipList.ts.
+const SKIP_GATE = new SkipGateReporter({
+  strict: "all",
+  // A test file is DB-gated when it names one of the gates (helpers/testDatabase.ts, helpers/pgliteSkips.ts).
+  isGated: (_file: string, text: string) => /\bisTestDb\b|\bisTestDatabase\(|process\.env\.DATABASE_URL|\bdbName\b|\bdbDriver\b|\bONDEN_DB_DRIVER\b|\bneeds(SecondConnection|PostgresServer|Pgroonga)\b/.test(text),
+  expected: { pglite: PGLITE_SKIPS, postgres: POSTGRES_SKIPS },
+});
 
 // Limit vitest discovery to src/. Without this, compiled JS under dist/test/
 // gets picked up alongside the source TS, causing duplicate (and stale)
@@ -46,15 +57,8 @@ export default defineConfig({
     // Rebuilds the one shared test database from db/schema.sql (keep it with
     // ONDEN_TEST_DB_KEEP=1) and prints the shuffle seed.
     globalSetup: ["src/test/globalSetup.ts"],
-    // Ends every run with how many tests ran and how many skipped, and fails it when DB-gated tests (or, on PGlite,
-    // anything) skipped without the run being an explicit no-database run: `npm run test:no-db`. The modes, and the
-    // skip lists a driver may use, are in scripts/lib/skipGateReporter.mjs and src/test/helpers/pgliteSkipList.ts.
-    reporters: ["default", new SkipGateReporter({
-      strict: "all",
-      // A test file is DB-gated when it names one of the gates (helpers/testDatabase.ts, helpers/pgliteSkips.ts).
-      isGated: (_file: string, text: string) => /\bisTestDb\b|\bisTestDatabase\(|process\.env\.DATABASE_URL|\bdbName\b|\bdbDriver\b|\bONDEN_DB_DRIVER\b|\bneeds(SecondConnection|PostgresServer|Pgroonga)\b/.test(text),
-      expected: { pglite: PGLITE_SKIPS, postgres: POSTGRES_SKIPS },
-    })],
+    // ONDEN_TEST_RESULTS=<file> also writes the per-test results (scripts/lib/testResultsReporter.mjs; CI uploads them).
+    reporters: ["default", SKIP_GATE, ...testResultsReporters(SKIP_GATE)],
     // Report-only: ONDEN_REPORT_CORE_WRITES=<file> lists core writes outside mutate()/withEventTransaction().
     // stampedEndingSetup.ts: every bundle, join and unit merge a test makes is recorded for the ending every such test has (src/test/helpers/stampedEnding.ts).
     setupFiles: ["src/test/reportCoreWrites.ts", "src/test/stampedEndingSetup.ts", GUARD_TIMEOUT_SETUP, "src/test/dbDefinitionsGuard.ts"],

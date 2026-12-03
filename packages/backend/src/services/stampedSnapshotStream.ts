@@ -22,7 +22,7 @@
 
 import { log } from "../logger.js";
 import { CodedStatusError } from "../statusError.js";
-import { AuthorityError, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
+import { requireOwnerPerson } from "../spine/authority.js";
 import { requireActor } from "../spine/mutate.js";
 import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
 import type { ActorCtx } from "../types.js";
@@ -40,10 +40,7 @@ type Message =
   | { kind: "manifest"; pages: number; digest: TableDigest[] }
   | { kind: "error"; code: string };
 
-async function requireSnapshotOwner(actor: ActorCtx): Promise<void> {
-  requirePerson(actor, "snapshot");
-  if (!(await isWorkspaceOwner(actor))) throw new AuthorityError("snapshot", "only the owner of the workspace can copy it to another device");
-}
+const requireSnapshotOwner = (actor: ActorCtx): Promise<void> => requireOwnerPerson(actor, "snapshot", "only the owner of the workspace can copy it to another device");
 
 /** Whether this database would accept a snapshot now, and what that would delete; changes nothing (GET /api/snapshot/readiness). While a join runs the
  *  answer is `join_in_progress` for anyone (there is no owner to ask, and a page must know to hold the app back); otherwise owner only, like the join
@@ -61,38 +58,56 @@ const encoder = new TextEncoder();
 // `kind` is written first by construction: the object is made with it in front, and a later key cannot move it.
 const line = ({ kind, ...rest }: Message) => encoder.encode(`${JSON.stringify({ kind, ...rest })}\n`);
 
-/** The snapshot of `workspaceId` as the owner reads it, as a stream of lines. A refusal before the first page (not the owner, a
+/** What lets a snapshot leave this node, and who it leaves to: the owner's fresh confirmation (`freshProofGate`, GET /api/snapshot), or an admitted device's
+ *  join (services/peerAdmission.ts, GET /api/peer/snapshot). The stream is the same; only the gate differs.
+ *    spend    called after every check that can refuse before the read, and before anything is read; a refusal here is the request's answer
+ *    check    asked inside the read snapshot, as the reader is there, before the first row: what must hold in the very state that is read
+ *    served   called with the snapshot's cut when every page was written, before the last line: a reader that saw the manifest finds the cut recorded
+ *    reader   who the server's log names as the one who read it
+ *    await exportSnapshotStream(owner, workspaceId, freshProofGate(owner, c.req.header(FRESH_PROOF_HEADER))) */
+type SnapshotGate = { spend(): Promise<void>; check?(reader: ActorCtx): Promise<void>; served?(cut: number): Promise<void>; readonly reader: string };
+
+/** The owner's gate: the owner's own session is not enough for the whole workspace, it must carry a ticket from a fresh confirmation (services/freshProof.ts),
+ *  spent after the owner check (a non-owner burns nobody's ticket) and before anything is read. A ticket spent here is NOT given back if the stream then fails:
+ *  the person confirms again. That is deliberate (a refund would make a failing request a way to keep a ticket alive); do not change it to refund on failure. */
+export const freshProofGate = (actor: ActorCtx, ticket: string | null | undefined): SnapshotGate => ({
+  spend: () => consumeFreshProof(actor, "snapshot_export", ticket),
+  reader: "the owner",
+});
+
+/** The snapshot of `workspaceId` as the owner reads it, as a stream of lines, let out by `gate`. A refusal before the first page (not the owner, a
  *  database with another node's stamps …) is thrown here, so the route answers it with its status; one after it ends the stream
  *  with an `error` line instead of a manifest, which an importer takes as "not complete". */
-export async function exportSnapshotStream(actor: ActorCtx, workspaceId: string, freshProofTicket: string | null | undefined): Promise<ReadableStream<Uint8Array>> {
+export async function exportSnapshotStream(actor: ActorCtx, workspaceId: string, gate: SnapshotGate): Promise<ReadableStream<Uint8Array>> {
   await requireSnapshotOwner(actor);
-  // A ticket is spent only when the data is about to leave: whatever can be refused before that (a database that holds another device's stamps) is
+  // A gate is spent only when the data is about to leave: whatever can be refused before that (a database that holds another device's stamps) is
   // refused first, so it does not use up the password the person just typed. The same check opens the read itself (services/stampedSnapshot.ts).
   await snapshotSourceNode(workspaceId);
-  // The owner's own session is not enough for the whole workspace: it must carry a ticket from a fresh confirmation (services/freshProof.ts), spent here,
-  // after the owner check (a non-owner burns nobody's ticket) and before anything is read.
-  // A ticket spent here is NOT given back if the stream then fails: the person confirms again. That is deliberate (a refund would make a failing
-  // request a way to keep a ticket alive); do not change it to refund on failure.
-  await consumeFreshProof(actor, "snapshot_export", freshProofTicket);
+  await gate.spend();
   // The whole workspace in plain text leaves here: the server's log says who and when (a backup download leaves no event either, so this is the record).
-  log.info("snapshot", "the owner read a snapshot of the workspace", { workspaceId, actorId: actor.id });
+  log.info("snapshot", `${gate.reader} read a snapshot of the workspace`, { workspaceId, actorId: actor.id });
   // A few lines may wait in the stream before the consumer reads (a readable side of size 0 would not let the first line out before a reader came).
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>(undefined, undefined, new CountQueuingStrategy({ highWaterMark: 4 }));
   const writer = writable.getWriter();
   let first!: () => void;
   const ready = new Promise<void>((resolve) => { first = resolve; });
-  let sentHello = false;
-  const run = readStampedPages(actor, workspaceId, { since: null, layer: "rows" }, async (page) => {
-    if (!sentHello) {
-      sentHello = true;
+  let cut: number | null = null;
+  const run = readStampedPages(actor, workspaceId, { since: null, layer: "rows", before: gate.check }, async (page) => {
+    if (cut === null) {
+      cut = page.cut;
       await writer.write(line({ kind: "hello", dataShape: SYNC_DATA_SHAPE_VERSION, workspaceId, source: page.source, former: page.former, brought: page.brought, cut: page.cut, person: actor.id }));
     }
     await writer.write(line({ kind: "page", page }));
     first();
   }).then(
-    async (summary) => { await writer.write(line({ kind: "manifest", pages: summary.pages, digest: summary.digest })); await writer.close(); first(); },
+    async (summary) => {
+      // a cut the gate could not record ends the stream as failed: the reader joins again rather than holding a join the source does not know of
+      const recorded = cut === null || !gate.served ? true : await gate.served(cut).then(() => true, () => false);
+      await writer.write(line(recorded ? { kind: "manifest", pages: summary.pages, digest: summary.digest } : { kind: "error", code: "snapshot_failed" }));
+      await writer.close(); first();
+    },
     async (error) => {
-      if (!sentHello) throw error;
+      if (cut === null) throw error;
       await writer.write(line({ kind: "error", code: error instanceof CodedStatusError ? error.code : "snapshot_failed" }));
       await writer.close();
     },
@@ -119,6 +134,14 @@ async function* linesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<string
     if (done) break;
   }
   if (pending.trim()) yield pending;
+}
+
+/** The cut of the snapshot this database finished joining `workspaceId` from, or null when no join of it is done (none started, or one still running). Read
+ *  from the join's own record (sync_join), so a device that stopped between its import and telling its centre finds the cut again after a restart.
+ *    const cut = await joinedCut(link.workspaceId) */
+export async function joinedCut(workspaceId: string): Promise<number | null> {
+  const join = await joinProgress(workspaceId);
+  return join?.state === "done" ? join.cutSeq : null;
 }
 
 /** Fill this database's empty workspace from a snapshot stream (see the top). Returns how many pages and rows were applied. */

@@ -4,7 +4,7 @@
 # Runs, one at a time: the markdown package's tests (its guards scan frontend and backend source), the site
 # package's tests, the backend lint (the promise rules and the route-input rule only fail a PR here), the backend and frontend guard folders, the unused-code check (scripts/unusedCode.mjs: a production file nobody imports,
 # an export nobody uses; about two seconds), the licence check (scripts/thirdPartyNotices.mjs: every shipped package and every third-party file kept in the repo is under an allowed licence, our own packages say AGPL-3.0-only, and THIRD_PARTY_NOTICES.md matches),
-# the ratchet and change-note checks, the dependency-advisory check (scripts/audit.mjs), and the docs check (links, status lines, code references: scripts/check-md-links.mjs,
+# the ratchet and change-note checks, the known-red list (scripts/ci/knownRed.mjs check), the dependency-advisory check (scripts/audit.mjs), and the docs check (links, status lines, code references: scripts/check-md-links.mjs,
 # in the markdown tests above; and, per PR, that a change to code a document declares it covers touched that document).
 # A PR that ran only its own package's suite can still break these: on 2026-11-10 main carried a stale generated
 # types file, five red markdown guards and a red site test, each merged by a PR whose own suite was green.
@@ -35,6 +35,10 @@ step "unused code" npm run -s unused:check
 step "licences and third-party notices" npm run -s notices:check
 step "ratchet" npm run -s ratchet:check
 step "change notes" npm run -s changes:check
+# The known-red list (scripts/ci/known-red-on-main.json, scripts/ci/knownRedLib.mjs): every entry has its issue, failure signature
+# and evidence, ends at most 7 days after it was added (one extension, with the owner's link), at most 5; ci.yml uploads the
+# per-test results the merge gate reads. Compared with origin/main's copy, like the ratchet.
+step "known-red list" node scripts/ci/knownRed.mjs check
 # The merge gate (scripts/ci/mergeGate.sh) against a fake gh: each refusal refuses, the good case passes.
 step "merge gate self-test" bash scripts/merge-gate-selftest.sh
 # Security advisories on the shipped packages only go down (scripts/audit.mjs; needs the npm registry).

@@ -3,6 +3,7 @@ import { lazyWithReload } from "../lib/lazyWithReload";
 import { shouldSkipServerSetup, getApiBase } from "../lib/api";
 import { verifiedAccountFor } from "../lib/accountStorage";
 import { captureInviteFromUrl } from "../lib/invite";
+import { capturePairLinkFromUrl } from "../lib/pairLink";
 import { rememberLoadedFiles } from "../lib/rememberLoadedFiles";
 import LoginGate from "./LoginGate";
 import { consumeCaptureArrival } from "../lib/captureArrival";
@@ -21,6 +22,8 @@ const loadWorkspace = () => import("./BuilderWorkspace").then((chunk) => {
 });
 const BuilderWorkspace = lazyWithReload(loadWorkspace);
 const ServerSetup = lazyWithReload(() => import("./ServerSetup"));
+// The owner's answer to a scanned QR code of a computer asking to be added (lib/pairLink.ts): loaded only when such a link opened the page.
+const PairConfirmDialog = lazyWithReload(() => import("./PairConfirmDialog"));
 
 /** Start downloading the workspace chunk without waiting for the session
  *  check. Only a device that was signed in here before does it (the verified
@@ -46,6 +49,8 @@ export default function BuilderApp() {
   // An invite link (`?invite=…`, D110) is read the same way, before the URL
   // canonicaliser runs: LoginGate carries it through sign-up and claims it.
   useState(captureInviteFromUrl);
+  // A scanned QR code of a computer asking to be added (`?pair=…`): answered once the workspace is open.
+  const [pairRequest] = useState(capturePairLinkFromUrl);
 
   const isNative = import.meta.env.VITE_NATIVE === "true";
 
@@ -73,6 +78,7 @@ export default function BuilderApp() {
     <LoginGate>
       <Suspense fallback={<BootScreen />}>
         <BuilderWorkspace sharedDraft={sharedDraft} openCapture={openCapture} />
+        {pairRequest && <PairConfirmDialog requestId={pairRequest} />}
       </Suspense>
     </LoginGate>
   );

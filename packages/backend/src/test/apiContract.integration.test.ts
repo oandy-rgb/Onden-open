@@ -25,7 +25,7 @@
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
-import { describe, it, expect, beforeAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createMemberModuleTag } from "../services/workspaceModules.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { randomUUID } from "node:crypto";
@@ -94,6 +94,7 @@ const SKIPPED_NOT_JSON: Record<string, string> = {
   "GET /api/skills/:id/skill.md": "markdown download",
   "GET /api/rss/opml": "xml download",
   "GET /api/snapshot": "lines of JSON, one message a line (owner only; services/stampedSnapshotStream.ts)",
+  "GET /api/peer/snapshot": "lines of JSON, one message a line, as GET /api/snapshot (a device's credential only; services/peerAdmission.ts peerSnapshot)",
   "GET /api/git/diff/:hash": "git backup only",
   "GET /api/auth/*": "better-auth, mocked here",
   "GET /api/auth/providers": "better-auth, mocked here",
@@ -139,9 +140,10 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
     owner: "", member: "", agent: "",
     sharedSpace: "", defaultSpace: "", personalSpace: "",
     note: "", child: "", other: "", tag: "", classTag: "", mergeTarget: "", edge: "", canvas: "", task: "", inboxEvent: "",
-    trashed: "", view: "",
+    trashed: "", view: "", peerRequest: "",
   };
   let unexercised: Record<string, string> = {};
+  afterAll(() => { delete process.env.ONDEN_PEER_TRANSPORT; });
 
   beforeAll(async () => {
     WS = (await q<{ id: string }>(
@@ -211,6 +213,12 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
     await callTool("createNode", { title: "Agent note", space_id: ids.defaultSpace }, { actor: agent, workspaceId: WS, dryRun: false });
     await awaitAllDispatchers();
 
+    // The own-node transport (switched on here): a device's request waiting for the owner.
+    process.env.ONDEN_PEER_TRANSPORT = "1";
+    ids.peerRequest = (await q<{ id: string }>(
+      `INSERT INTO sync_peer_requests (workspace_id, node, kind, name, secret_hash, expires_at) VALUES ($1, gen_random_uuid()::text, 'desktop', 'Contract laptop', repeat('a', 64), now() + interval '1 hour') RETURNING id::text`,
+      [WS])).rows[0]!.id;
+
     // The route inventory the sweep walks.
     unexercised = {};
   }, 120_000);
@@ -249,6 +257,7 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
         case "viewId": case "job": case "blockId": case "hash": case "filename": case "token": case "key":
           return name === "key" ? "nosuchpref" : "00000000-0000-0000-0000-000000000000";
         case "actorId": return ids.member;
+        case "requestId": return ids.peerRequest;
         default:
           throw new Error(`apiContract: no substitution for :${name} in ${path} — a new parameterized GET route appeared; extend fill() deliberately`);
       }

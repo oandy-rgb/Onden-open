@@ -35,6 +35,7 @@ import { stampUnstampedRowsAsGenesis } from "../spine/stamps.js";
 import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
 import { MAX_BROUGHT_ORIGINS, broughtBound, formerIdsOf, heldOfFormer, originsOf, type Have } from "../spine/stampedBundle.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
+import { assertInboxEmpty } from "../spine/stampedInbox.js";
 import { withActorReadSnapshot } from "./actorReadSnapshot.js";
 import { snapshotScopeFor } from "./readPolicy.js";
 import { SNAPSHOT_SPECS } from "../spine/snapshotTables.js";
@@ -52,6 +53,8 @@ type ReadStampedPagesOptions = {
   since: null;
   layer: "rows" | "history" | "blobs";
   pageBytes?: number;
+  /** Asked inside the read snapshot, as `actor` is there, before the first row is read: a refusal it throws is the read's, and nothing is read. */
+  before?: (actor: ActorCtx) => Promise<void>;
 };
 
 class SnapshotNotDone extends CodedStatusError {}
@@ -71,10 +74,14 @@ type OriginRow = { origin: string; vouched_by: string; have: Record<string, numb
  *                               progress was not written with it. A joiner would refuse it (join_stamp_beyond_brought / _former); refused here, before the read
  *   snapshot_too_many_origins   more other origins than a snapshot may name (spine/stampedImport.ts MAX_BROUGHT_ORIGINS)
  * The ids this node had before it was restored and renewed (migration 213: sync_origins rows vouched 'self-restore') travel as `former`; every other origin it
- * holds (a snapshot's source, a node it admitted, an origin a sender brought) as `brought`. A merge in flight is no state of this read: a bundle is taken in ONE
- * transaction, and the snapshot is read in one REPEATABLE READ snapshot, so it sees all of a merge or none of it; the genesis pass that runs before the read (a write)
- * may WAIT for an open merge's transaction when the two touch the same stamp keys, so an export started mid-merge can wait for the merge, up to the statement timeout
- * (snapshotBrought.integration.test.ts on a real Postgres). The one definition: the read opens with it, and the route asks it before it spends a fresh-proof ticket.
+ * holds (a snapshot's source, a node it admitted, an origin a sender brought) as `brought`.
+ *   peer_busy                   a bundle is in this workspace's inbox (spine/stampedInbox.ts assertInboxEmpty, asked first, as the bundle read asks it): a bundle
+ *                               taken in segments commits each segment on its own, so between two of them this node holds the stamps of the segments taken while its
+ *                               `have` is not moved yet. A read then would be refused above for the wrong reason (unsettled, or an origin with no row yet), or could
+ *                               hand out half a bundle; it is refused as busy instead, and works again once the inbox is taken or given up.
+ * A bundle taken in ONE piece is one transaction, and the snapshot is read in one REPEATABLE READ snapshot, so it sees all of that merge or none of it; the genesis
+ * pass that runs before the read (a write) may WAIT for an open merge's transaction when the two touch the same stamp keys, so an export started mid-merge can wait
+ * for the merge, up to the statement timeout (snapshotBrought.integration.test.ts on a real Postgres). The one definition: the read opens with it, and the route asks it before it spends a fresh-proof ticket.
  * COST (review round 1, B5): one pass over the workspace's stamps and other heads (no index by origin), twice per export (the route's, so a refusal does not use up the
  * password just typed; and the read's, inside the snapshot, which is the one that counts). Measured 2026-11-22 on this batch's machine, per call: real Postgres 16 ≈ 8 ms at
  * 10,000 stamps, ≈ 28 ms at 100,000, 100–140 ms at 1,000,000; PGlite ≈ 8 / 50 / 250 ms at 10,000 / 100,000 / 500,000 (the owner's server holds about 2,100 today). Not
@@ -82,6 +89,7 @@ type OriginRow = { origin: string; vouched_by: string; have: Record<string, numb
  * 2 million on PGlite) keep the per-origin, per-label maximum in a table the stamp triggers maintain, or check once and spend the ticket after the read's first page.
  */
 export async function snapshotSourceNode(workspaceId: string): Promise<string> {
+  await assertInboxEmpty(workspaceId);
   const node = (await snapshotRows<{ node_id: string }>(`SELECT node_id FROM sync_node WHERE singleton`)).rows[0]?.node_id;
   if (!node) throw new Error("this database has no node id yet");
   if ((await snapshotRows(`SELECT 1 FROM sync_join WHERE workspace_id = $1 AND state = 'joining'`, [workspaceId])).rows.length > 0) {
@@ -133,6 +141,7 @@ export async function readStampedPages(
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     await snapshotRows(`SELECT set_config('TimeZone', 'UTC', true)`);
     const node = await snapshotSourceNode(workspaceId);
+    await options.before?.(actor);
     const former = await formerIdsOf(workspaceId);
     const brought = broughtOf(await originRows(workspaceId));
     const cut = Number((await snapshotRows<{ next_seq: string }>(`SELECT next_seq FROM sync_clock WHERE workspace_id = $1`, [workspaceId])).rows[0]?.next_seq ?? 1) - 1;

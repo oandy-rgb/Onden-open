@@ -29,6 +29,7 @@
 
 - 如果開放**別人的伺服器**作為對等節點互相同步（不是訪客、不是工作階段），這條線要重畫，那時才需要第三層。
 - 2026-11-19 業主另外決定了「幾個人各有伺服器、共用幾個空間」的做法（[共用空間的主場](shared-space-home.md)，尚未實作）：別人的伺服器是**成員**，不是對等節點——它只和那個空間的主場交換，主場把它送來的每一筆都當成不可信的來檢查（第一層），並用當下的權限判斷（第二層）；仍然不做第三層。所以那個做法不需要重畫這條線；要讓成員的伺服器之間直接交換時才需要。
+- **分段收修改包時「不合就整份拒收，什麼都不寫」的放寬（業主 2026-11-24 同意：「按建議」，note-91 轉達；PR #1987）。** 大的修改包分成幾段收（每段自己的交易，不讓寫入被鎖住幾十秒）。寫第一段之前，每一段先試跑一次並回滾，查得到的拒收仍然是整份不寫。只有真的寫到後面才會出現的拒收，可以留下前面**各自通過全部檢查**的段，條件是四項都成立而且各有測試：留下的狀態等於收完一個合法的較小的包；`have` 不推進，同一包再送不會越收越多；使用者被明白告知這次沒有收完與下一步；這台自己的寫入與之後別的包不被卡住的包擋住。還會留下前面的段的情形要列舉在 `spine/stampedMerge/README.md`。一次收完的小包與快照不變：仍然整份不寫。
 - 可以之後做、不需要金鑰的一小塊：事件紀錄用雜湊串起來，讓損毀或被改過的歷史能被發現。現在不排。
 
 ## 審查怎麼用這份文件
@@ -44,7 +45,7 @@
 - 第一層：`packages/backend/src/spine/stampedImport.ts`（快照與修改包的入口）。PR #1801（2026-11-17）起：節點編號只收產生時的形式（`isNodeId`；快照的來源與舊編號、修改包的 `sender` 與 `upTo`／`base` 的來源），還原過的來源報的舊編號最多 32 個、每一頁都要和開頭報的相同，舊編號的標記不得超過它報的號碼（`join_stamp_beyond_former`）；每一種拒絕在 `nodeRenewal.integration.test.ts` 有測試。PR #1853（2026-11-18）起：修改包裡的列（`kind: "row"`）一定帶著值與每個單位的文字，兩者都是物件；寄件那一台不握有的列只以它的標記送（`kind: "tombstone"`），收件檢查只對這一種形式不查值——「沒有值」是包裡明確的形式，不是從缺少的欄位推出來的（`checkBundleShape`；`bundleReceivedChecks`「a row item of … without values」三張表各一則）。錨點、段落列、錨點單位的值另有收件檢查（`dbUnits.ts` `check`），列的工作區必須是它筆記的（migration 215 `sync_rows_in_their_notes_workspace`）。PR「fix/merge-space-follows-parent」（2026-11-19）起：修改包的標頭多一個 `holds`（寄件那台在切點握有的，標記不得超過它），`upTo` 不得超過 `holds`；COMMIT 時才檢查的錯誤在收件時提前跑，不合是有代碼的拒收（`bundle_malformed`／`bundle_unique_clash`），不是資料庫的原始錯誤。傳輸提案第 1 批（2026-11-22，PR「fix/merge-core-before-transport-1」）起：**每一張帶走的表**都有收件檢查，同一個機制（`dbUnits.ts` `RowSource.check`，型別上必填）：每個值——贏家與每一個頭——是它的欄位放得下的（型別、NOT NULL、表自己只讀那個欄位的 CHECK，從資料庫目錄讀），新建的列帶來的值等於單位文字；檢查只能和誠實的節點握得住的一樣寬，所以資料庫沒擋的寫入端上限（標題、內文長度、排序鍵）不查，那會讓舊資料的每一包永遠被拒（PR #1940 第 1 輪第 2 點）；之前只有錨點那三張表，別的表的頭完全沒查（`bundleReceivedChecks`「a received value of any carried table」）。
   自己的裝置之間的交換第 2 批（2026-11-22，migration 222）起：快照的來源可以握有別台的修改，第一行與每一頁帶「來源握有的其他來源」（`brought`：每個標籤、每個來源握有到第幾號，最多 32 個來源，和舊編號同一個上限），
   每一頁要和第一行相同、節點編號只收小寫、不得含來源自己、舊編號或 genesis（含這台自己：`join_origin_is_this_node`）、舊的「每個來源一個數字」形狀不被讀成標籤（`join_bad_brought`、`join_wrong_brought`），帶來的來源的標記不得超過它那個標籤報的號碼（`join_stamp_beyond_brought`），
-  來源自己的標記不得超過切點（`join_stamp_beyond_cut`）；來源那一端在讀之前先確認自己擔保得了握有的每一個標記（`snapshot_foreign_origin`、`snapshot_source_unsettled`、`snapshot_source_joining`、`snapshot_too_many_origins`）。
+  來源自己的標記不得超過切點（`join_stamp_beyond_cut`）；來源那一端在讀之前先確認自己擔保得了握有的每一個標記（`snapshot_foreign_origin`、`snapshot_source_unsettled`、`snapshot_source_joining`、`snapshot_too_many_origins`）；收件匣裡還有一包沒收完時先回 `peer_busy`（分段收的中途，標記已收、`have` 還沒推進），收完或放棄後照常。
   `have` 與包頭的 `base`／`upTo`／`holds` 改成每個標籤一個，舊形狀以 `bundle_have_per_origin` 拒收。每一種拒絕在 `snapshotBrought.integration.test.ts` 有測試，拒絕後資料庫沒有變。
   同步 4a 批（2026-11-22）起：收下的列寫完之後、同一個交易裡，由 `spine/receivedDerivation.ts` 這個插槽（`services/receivedDerivation.ts` 填）算出衍生資料（連結、段落列的顯示欄位、永久刪除的清理、空間與 slug、型別、網站重建、成員 epoch），它不寫任何單位；插槽是空的就整包拒收（`bundle_no_derivation`），所以收包永遠不會只寫了列、沒有衍生。
   issue #2019（2026-11-24）起：`meta` 多一個鍵 `resent`（握有者再送一列的 `*`，[stampedMerge README](../../packages/backend/src/spine/stampedMerge/README.md)「筆記以同一個 id 重建時」；資料形狀 9）：門口只收 `true`（`stampedImport.ts` `isMeta`），而且只收在誠實的節點會寫的地方（`stampedImport.ts` `resentInItsPlace`，快照與包共用 `isWireStamp`；PR #2024 第 1 輪審查第 4 點）：只在一列的 `*`、不是那個單位的贏家（所以不會有一個 `*` 只有再送、沒有建立或刪除）、不是墓碑、什麼都不蓋（`saw` 是空的）。其他的整包拒收（`bundle_malformed`，快照 `join_stamp_shape`）。核心也拒收蓋了任何頭、是墓碑或創世的再送（`unit.ts` `rejectReason`，`stampedResend.test.ts`）。每一種拒絕各一則測試，拒絕後資料庫沒有變（包：`stampedBundle.integration`「a gap, another data shape…」；快照：`stampedKeptValue.integration`「a snapshot whose stamp keeps…」）。
@@ -64,4 +65,6 @@
   這不是「每一種寫入都證明過」：走訪只走一個世界、一次，每條路由一個請求；寫入的內容不在掃描清單的不會被走到。
   **還沒檢查的**：標記的 `author` 照原樣帶真的 id（是內容雜湊的一部分）；`distributedSync/bridge/*` 這條線；值是一個變數物件的查詢產生器寫入（例如 `.set(columns)`），寫入點掃描讀不到。
 - 接納名單的移除畫面：還沒做。
+- 接納一台裝置（傳輸第 8 批，2026-11-28，開關 `ONDEN_PEER_TRANSPORT` 預設關）：`services/peerAdmission.ts`。裝置的憑證解析成 `PeerCtx`，**不是**操作者：在 `/api/peer/` 以外一律 401，任何讀 `actor` 的路由都收不下它（`peerPairing.integration`「the route matrix」對每一條掛上的路由各打一次）。
+  只有業主在登入的頁面上、再輸入一次密碼（`admit_node`）才接納；QR 只帶請求編號，領憑證要裝置自己的祕密 `S`；請求 10 分鐘到期；每一種拒絕之後資料庫沒有變（同一個測試檔）。加入前中心查 A6 與 A1（`peer_assumption_tables`、`peer_assumption_scope`）。
 - 相關決定：[身分只有擁有者與成員](identity-owner-member.md)、[不做點對點同步](no-p2p-intermittent-server.md)、[共用空間的主場](shared-space-home.md)。

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { q } from "../../db.js";
 import { readableNote } from "./readableNote.js";
+import { taskLinesShown } from "../taskLineDisplay.js";
 import { bodyMediaIds, describeAttachment, type NoteAttachment } from "./attachmentRefs.js";
 import { isInkPageAttr } from "@onden/markdown";
 import { NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
@@ -54,8 +55,11 @@ export const getNodeTool: AgentTool<z.infer<typeof Args>, GetNodeResult> = {
   async handler(args, { workspaceId, actor }) {
     // Read authorization (space membership; a token: its read scope) decides which row is picked, before any
     // other choice: out-of-scope rows are simply absent — same as not-found, no oracle.
-    const node = await readableNote(actor, workspaceId, args);
-    if (!node) return null;
+    const found = await readableNote(actor, workspaceId, args);
+    if (!found) return null;
+    // A task line shows its task's status, as every reader does (services/taskLineDisplay.ts). Only the box changes, so the text is
+    // still a valid base_markdown: the edit is three-way and a line the agent leaves alone keeps what is stored.
+    const node = { ...found, markdown: await taskLinesShown(workspaceId, found.id, found.markdown) };
 
     const [tagsRes, attrsRes] = await Promise.all([
       q<{ id: string; title: string }>(

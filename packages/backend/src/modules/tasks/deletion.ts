@@ -4,7 +4,7 @@
 // Deleting only the node used to leave the line, and the note's next save put the task back ("putting it back restores
 // it"). So deleting such a task takes the line out as well, in ONE event transaction: the task goes to the trash
 // (trashNode, as every delete) and the note is saved without the line (the note's normal save: events, versions, block
-// nodes, anchors — placement.ts `takeLineOut`, the same removal as taking the task out of its note). Items nested under
+// nodes, anchors — placement.ts `leaveNote`, the same removal as taking the task out of its note). Items nested under
 // the line stay in the note, as they do there.
 //
 // The link between line and task is cut first, as in unplace, so the note's save does not trash the task and the task that
@@ -27,11 +27,11 @@ import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import { canPlaceUnder } from "../../services/nodePlacement.js";
 import { deleteEventMeta, trashNode, undeleteNode } from "../../services/nodeTrash.js";
-import { ensureBlockAnchor, parseNoteBlocks } from "../../services/blockAnchors/index.js";
+import { ensureBlockAnchor } from "../../services/blockAnchors/index.js";
 import { taskRowById } from "../../services/tasksStore.js";
 import type { ActorCtx } from "../../types.js";
 import type { TaskLineOutcome } from "../../services/taskSeam.js";
-import { blankAround, firstNestedAfter, lineOfTask, neighbourBefore, takeLineOut, writeTaskLine, type LinePlace } from "./placement.js";
+import { blankAround, firstNestedAfter, leaveNote, lineOfTask, neighbourBefore, writeTaskLine, type LinePlace } from "./placement.js";
 import { TaskUpdateRefusal } from "./update.js";
 import { NodeTrashError } from "../../services/nodeTrash.js";
 
@@ -59,18 +59,19 @@ export async function deleteTaskLine(authenticated: ActorCtx | null, id: string)
     await assertAuthority(actor, { kind: "node", nodeId: id, op: "delete_node" });
     // Deleting only the node would leave the line for the note's next save to bring the task back (and cutting the link
     // instead would make that save mint a new task from it): the delete is refused whole.
-    if (!(await canPlaceUnder(actor, workspaceId, line.note_id))) throw new NodeTrashError(404, "note not found");
-    const body = line.markdown ?? "";
-    const block = (await parseNoteBlocks(workspaceId, line.note_id, body)).find((b) => b.ref === line.block_ref);
-    if (!block) throw new NodeTrashError(409, "task line not found in its note", "task_line_not_found");
-
-    const without = await takeLineOut({
-      workspaceId, actor, noteId: line.note_id, taskId: id, ref: line.block_ref, body, blockStart: block.start,
+    const exit = await leaveNote({
+      workspaceId, actor, taskId: id, line, ifBlockMissing: "leave",
       event: { uiContext: TASK_DELETE_CONTEXT, cascadeLabel: "task.delete.cascade", backupPrefix: "TASK_DELETE" },
     });
+    if (exit.kind === "note_refused") {
+      if (exit.error) throw exit.error;
+      throw new NodeTrashError(404, "note not found");
+    }
+    if (exit.kind !== "taken_out") throw new NodeTrashError(409, "task line not found in its note", "task_line_not_found");
+    const { body, blockStart, without } = exit;
     // Where the line was, so undo can write it back, anchored on the body as it is now (an anchor made before the removal
     // would span the line's own nested items and lose its place with them).
-    const lineStart = body.lastIndexOf("\n", block.start - 1) + 1;
+    const lineStart = body.lastIndexOf("\n", blockStart - 1) + 1;
     const indent = /^[ \t]*/.exec(body.slice(lineStart))![0];
     const { above, below } = blankAround(body, lineStart);
     const blank = { line_blank_above: above, line_blank_below: below };

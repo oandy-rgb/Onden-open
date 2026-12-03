@@ -26,6 +26,10 @@ export type SweepRequest = {
 export type SweepContent = (own: SweepObjects, ref: SweepObjects) => SweepRequest | SweepRequest[];
 
 const HASH = "a".repeat(64);
+/** A turn code of the own-node exchange (43 characters of base64url). */
+const SWEEP_TURN = "t".repeat(43);
+/** A world field that holds JSON, parsed; as it is when it is not JSON (fieldsUsed reads each request once with placeholders). */
+const jsonOf = (text: string): unknown => { try { return JSON.parse(text); } catch { return text; } };
 
 /** A 1x1 PNG as the `file` part of a multipart body (the form POST /api/media takes). */
 const PNG_1X1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -106,6 +110,8 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "DELETE /api/push/subscriptions": () => ({ json: { endpoint: "https://push.example.test/sweep" } }),
   "POST /api/query": (_o, r) => ({ json: { tags: [r.tag], limit: 5 } }),
   "POST /api/sync": (_o, r) => ({ json: { since: 0, known: [r.note] } }),
+  // keeping the shown version of a note with nothing to choose answers {kept: 0}; another workspace's note is refused as any note
+  "POST /api/sync/conflicts/:id/keep-shown": (o) => ({ params: { id: o.note }, json: {} }),
   "POST /api/sync/bodies": (_o, r) => ({ json: { ids: [r.note] } }),
   "POST /api/sync/drawings": (_o, r) => ({ json: { ids: [r.note] } }),
   "POST /api/sync/nodes": (_o, r) => ({ json: { ids: [r.note, r.child] } }),
@@ -254,6 +260,11 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/peer/pair/:requestId/confirm": (o) => ({ params: { requestId: o.peerRequest }, headers: { "x-onden-fresh-proof": o.admitTicket }, json: { code: o.peerCode } }),
   // a device's own credential; a session or a person signed in is not a device
   "POST /api/peer/joined": (o) => ({ headers: { authorization: `Bearer ${o.peerCredential}` }, json: { cut: Number(o.peerCut) } }),
+  // one exchange, as the device that joined: the same turn codes every time (the code it offers is already its current one after the first: services/peerExchange.ts
+  // judgeTurn takes that as an answer that was lost), what it holds as `ref` says, a bundle of nothing new
+  "POST /api/peer/have": (o) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN } }),
+  "POST /api/peer/pull": (o, r) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, have: jsonOf(r.peerHave) } }),
+  "POST /api/peer/push": (o, r) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, pages: jsonOf(r.peerPages) } }),
 };
 
 /** Routes whose request cannot succeed inside the test, each with the reason. Only shrinks (ratchet). */

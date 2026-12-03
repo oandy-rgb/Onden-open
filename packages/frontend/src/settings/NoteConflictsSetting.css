@@ -1,0 +1,19 @@
+/* Settings › 資料與備份 › 有兩個版本的筆記 (NoteConflictsSetting.tsx): one line per note, its two buttons at the right (below the text where the row is narrow). */
+.note-conflicts-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.note-conflicts-item {
+  /* the buttons go below the text when the row is too narrow for both (no window-width rule: the row's own width decides) */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ac-space-4) var(--ac-space-5);
+  padding: var(--ac-space-4);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+}
+.note-conflicts-text { flex: 1 1 14rem; display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; }
+.note-conflicts-title { margin: 0; font-size: var(--ac-fs-ui); color: var(--ac-ink); overflow-wrap: anywhere; }
+.note-conflicts-parts { margin: 0; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
+.note-conflicts-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
+.note-conflicts-actions .ui-btn { min-height: var(--ac-tap); }
+.note-conflicts-done { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-ink); }

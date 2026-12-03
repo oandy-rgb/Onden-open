@@ -11,6 +11,8 @@
 //
 //   delete  (deletion.ts) uses the same line removal (`takeLineOut`) and writing (`writeTaskLine`): the task's line leaves
 //           the note and the task goes to the trash, and undoing the delete writes the line back.
+//   move to another space (services/spaces.ts moveToSpace, through taskSeam `takeLinesOutForMove`) takes the line out the same way
+//           (`leaveNote`, which all three share): a task in another space is no longer a line of the note; a mover who may not edit the note is refused.
 //
 // One event transaction each: the task's move, the note's edit (its normal
 // save: events, versions, block nodes) and the link commit or roll back
@@ -25,6 +27,8 @@ import { q, getWorkspaceId } from "../../db.js";
 import { db } from "../../dbKysely.js";
 import { requireActor } from "../../spine/mutate.js";
 import { assertAuthority } from "../../spine/authority.js";
+import { AuthorityError } from "../../spine/mutate.js";
+import { ScopeError } from "../../spine/toolScope.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import { canReadNode } from "../../services/readPolicy.js";
@@ -293,7 +297,7 @@ async function unlinkTaskLine(workspaceId: string, taskId: string): Promise<void
  *  task to the trash with it, blockTasks.ts). The anchor is retired twice, on purpose: before the save, because a valid anchor of a removed line
  *  collapses onto the spot it left and claims the next block there (an indented child item), which then loses its own anchor and task link; and
  *  after it, because the save turns a lost anchor into a "maybe" that guesses at a block reading alike, and a line taken out on purpose has no guess. */
-export async function takeLineOut(opts: {
+async function takeLineOut(opts: {
   workspaceId: string; actor: ActorCtx; noteId: string; taskId: string; ref: string; body: string; blockStart: number;
   event: { uiContext: string; cascadeLabel: string; backupPrefix: string };
 }): Promise<string> {
@@ -304,6 +308,71 @@ export async function takeLineOut(opts: {
   await updateNode(workspaceId, noteId, { markdown: without }, { actor, baseMarkdown: body, event: opts.event });
   await retireAnchor(workspaceId, noteId, ref);
   return without;
+}
+
+/** What `leaveNote` did with the line of a task. */
+type LineExit =
+  /** The line left the note's text (and its link was cut first); `body` is the text before, `blockStart` where the line's block started in it. */
+  | { kind: "taken_out"; body: string; blockStart: number; without: string }
+  /** The note's text no longer has the line's block: only the link was cut (`ifBlockMissing: "unlink"`). */
+  | { kind: "unlinked" }
+  /** The note's text no longer has the line's block and nothing was changed (`ifBlockMissing: "leave"`). */
+  | { kind: "block_missing" }
+  /** The actor may not edit the note; nothing was changed. `error` is what the note check threw (the note is readable but not writable,
+   *  or outside a token's scope), null when the actor may not even read it: each caller answers with its own refusal. */
+  | { kind: "note_refused"; error: AuthorityError | ScopeError | null };
+
+/** The one way a task's line leaves its note (`line`, from `lineOfTask`), shared by taking a task out of its note (unplaceTask), deleting it
+ *  (deletion.ts deleteTaskLine) and moving it to another space (takeLinesOutForMove): check that the actor may edit the note, find the line's
+ *  block in the note's text, then take it out (takeLineOut). Inside the caller's event transaction with its current actor. What the callers
+ *  deliberately do differently is left to them: `ifBlockMissing` says whether a line no longer in the text only lets go of its task ("unlink":
+ *  unplace, move) or changes nothing ("leave": delete refuses), and the refusal for a note the actor may not edit is theirs to word. */
+export async function leaveNote(opts: {
+  workspaceId: string; actor: ActorCtx; taskId: string;
+  line: { note_id: string; block_ref: string; markdown: string | null };
+  ifBlockMissing: "unlink" | "leave";
+  event: { uiContext: string; cascadeLabel: string; backupPrefix: string };
+}): Promise<LineExit> {
+  const { workspaceId, actor, taskId, line } = opts;
+  try {
+    if (!(await canPlaceUnder(actor, workspaceId, line.note_id))) return { kind: "note_refused", error: null };
+  } catch (e) {
+    if (e instanceof AuthorityError || e instanceof ScopeError) return { kind: "note_refused", error: e };
+    throw e;
+  }
+  const body = line.markdown ?? "";
+  const block = (await parseNoteBlocks(workspaceId, line.note_id, body)).find((b) => b.ref === line.block_ref);
+  if (!block) {
+    if (opts.ifBlockMissing === "leave") return { kind: "block_missing" };
+    await unlinkTaskLine(workspaceId, taskId);
+    return { kind: "unlinked" };
+  }
+  const without = await takeLineOut({
+    workspaceId, actor, noteId: line.note_id, taskId, ref: line.block_ref, body, blockStart: block.start, event: opts.event,
+  });
+  return { kind: "taken_out", body, blockStart: block.start, without };
+}
+
+/** Tasks among `movingIds` (a node and its subtree on their way to another space, services/spaces.ts moveToSpace, inside its event
+ *  transaction with the current actor) that are lines of a note staying behind leave that note the way unplace takes them out
+ *  (leaveNote). A task in another space is no longer the line of a note: the line kept writing it there, and only cutting the link
+ *  would make the note's next save mint a second task from the line's `{task}`. A line whose note moves along stays. "refused" when the
+ *  actor may not read or write such a note: the caller refuses the whole move (its transaction rolls back whatever this did). */
+export async function takeLinesOutForMove(actor: ActorCtx, workspaceId: string, movingIds: readonly string[]): Promise<"done" | "refused"> {
+  if (movingIds.length === 0) return "done";
+  const linked = await db.selectFrom("block_nodes").select("task_id")
+    .where("workspace_id", "=", workspaceId).where("task_id", "in", [...movingIds]).where("note_id", "not in", [...movingIds]).execute();
+  for (const { task_id: taskId } of linked) {
+    if (!taskId) continue;
+    const line = await lineOfTask(workspaceId, taskId);
+    if (!line) { await unlinkTaskLine(workspaceId, taskId); continue; }
+    const exit = await leaveNote({
+      workspaceId, actor, taskId, line, ifBlockMissing: "unlink",
+      event: { uiContext: "task.move_space", cascadeLabel: "task.move_space.cascade", backupPrefix: "TASK_MOVE_SPACE" },
+    });
+    if (exit.kind === "note_refused") return "refused";
+  }
+  return "done";
 }
 
 /** Take task `id` out of its note: its line is removed from the note and it
@@ -319,18 +388,13 @@ export async function unplaceTask(authenticated: ActorCtx | null, id: string): P
     if (task.parent_id === null) throw new TaskUpdateRefusal(409, "not_placed");
     const line = await lineOfTask(workspaceId, id);
     if (line) {
-      if (!(await canPlaceUnder(actor, workspaceId, line.note_id))) throw new TaskUpdateRefusal(404, "note not found");
-      const body = line.markdown ?? "";
-      const block = (await parseNoteBlocks(workspaceId, line.note_id, body)).find((b) => b.ref === line.block_ref);
-      // Let go of the link first: a line that goes while its task is still
-      // linked would send the task to the trash with it (blockTasks.ts).
-      if (block) {
-        await takeLineOut({
-          workspaceId, actor, noteId: line.note_id, taskId: id, ref: line.block_ref, body, blockStart: block.start,
-          event: { uiContext: "task.unplace", cascadeLabel: "task.unplace.cascade", backupPrefix: "TASK_UNPLACE" },
-        });
-      } else {
-        await unlinkTaskLine(workspaceId, id);
+      const exit = await leaveNote({
+        workspaceId, actor, taskId: id, line, ifBlockMissing: "unlink",
+        event: { uiContext: "task.unplace", cascadeLabel: "task.unplace.cascade", backupPrefix: "TASK_UNPLACE" },
+      });
+      if (exit.kind === "note_refused") {
+        if (exit.error) throw exit.error;
+        throw new TaskUpdateRefusal(404, "note not found");
       }
     }
     await updateNode(workspaceId, id, { parent_id: null }, { actor });

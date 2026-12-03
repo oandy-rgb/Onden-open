@@ -25,7 +25,7 @@ import { trashOrphanedChildren, type Deletion, type TreeNote } from "../../../sp
 import { cutParents, spacesOfTree, type SpaceTreeRow } from "../../../spine/stampedMerge/rules/space.js";
 
 export const SPACE = "space";
-export type Relation = "R1 parent × space" | "R2 live note in a deleted space" | "R3 a loop after the 4.10 view" | "R4 live note under a trashed one after the 4.9 view";
+export type Relation = "R1 parent × space" | "R2 note in a deleted space" | "R3 a loop after the 4.10 view" | "R4 live note under a trashed one after the 4.9 view";
 
 // ── what a store holds ──────────────────────────────────────────────────────────────────────────────────
 const winner = (s: Store, table: string, row: string, field: string): Json | undefined => {
@@ -51,10 +51,11 @@ const spaceOf = (s: Store, id: string) => noteSpaces(s).get(id) ?? null;
 export const isTrashed = (s: Store, id: string) => !!effectiveUnit(s, { table: NOTE, row: id, field: "trashed" })?.[0]?.deleted;
 /** A deletion a person wrote for the space. */
 export const deletionWritten = (s: Store, id: string) => winner(s, SPACE, id, "deleted") === true;
-/** The space is shown deleted: its deletion is written and no live note is in it (migration 218 spaces_show_deleted: a live note there came by a write the deleter
- *  had not seen, so the space is kept and the deletion stays written until the space is empty). The local writes below see the space as this view shows it. */
+/** The space is shown deleted: its deletion is written and no note is in it, live or in the trash (migrations 218 and 247 spaces_show_deleted: a note there came by
+ *  a write the deleter had not seen, so the space is kept and the deletion stays written until the space is empty; a note in the trash of a space shown deleted could
+ *  not be reached). The local writes below see the space as this view shows it. */
 export const spaceDeleted = (s: Store, id: string, inSpace: ReadonlyMap<string, string | null> = noteSpaces(s)) =>
-  deletionWritten(s, id) && !treeNotes(s).some((n) => !isTrashed(s, n) && inSpace.get(n) === id);
+  deletionWritten(s, id) && !treeNotes(s).some((n) => inSpace.get(n) === id);
 /** `id` and every note whose parent chain reaches it, as this store has them. */
 function subtree(s: Store, id: string): string[] {
   const all = treeNotes(s), out = [id];
@@ -210,7 +211,7 @@ export function brokenRelations(s: Store): { relation: Relation; what: string }[
     const p = parentOf(s, id);
     if (p !== null && all.includes(p) && inSpace.get(p) !== inSpace.get(id)) out.push({ relation: "R1 parent × space", what: `${id} in ${inSpace.get(id)} under ${p} in ${inSpace.get(p)}` });
     const sp = inSpace.get(id) ?? null;
-    if (!isTrashed(s, id) && sp && spaceDeleted(s, sp, inSpace)) out.push({ relation: "R2 live note in a deleted space", what: `${id} in ${sp}` });
+    if (sp && spaceDeleted(s, sp, inSpace)) out.push({ relation: "R2 note in a deleted space", what: `${id} in ${sp}${isTrashed(s, id) ? " (in the trash)" : ""}` });
   }
   if (hasLoop(resolveMoveCycles(all.map((id) => linkOf(s, id))).parents)) out.push({ relation: "R3 a loop after the 4.10 view", what: "" });
   const trashed = shownTrashed(s);

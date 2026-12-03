@@ -2,7 +2,6 @@
   "說明": "unused:check 的基準，只准減少（ratchet:check）。intentional＝刻意保留，必須寫理由；leftover＝尚未清掉的死碼。新的死碼請直接刪，不要加進這裡。",
   "intentional": {
     "files": {
-      "packages/backend/src/services/stampedBundle.ts": "讀修改包的服務入口（只准擁有者）；傳輸那批的路由會呼叫它，現在由測試使用。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
       "packages/backend/src/spine/stampedMerge/body.ts": "內文合併的檢視（多個頭算出一份文字）；2b 套用修改包時才有呼叫者，現在由合併核心的測試與模擬器使用。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedMerge/rules/focus.ts": "跨列規則（焦點）；規則接到畫面那批才有呼叫者。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedMerge/rules/names.ts": "跨列規則（同層重名）；同上。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
@@ -24,12 +23,8 @@
     "exports": {
       "packages/backend/src/spine/stampedBundle.ts#readUnsendable": "這台有哪些寫入送不出去與原因（時鐘超前…）；畫面那批拿它顯示「請修正時鐘」，現在由測試使用。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
       "packages/backend/src/spine/stampedBundle.ts#Unsendable": "readUnsendable 的回傳型別，同上。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
-      "packages/backend/src/spine/stampedBundle.ts#readHave": "這台對每個來源持有到哪；傳輸那批用它向對方要修改包。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
-      "packages/backend/src/spine/stampedImport.ts#applyChangeBundle": "套用修改包的唯一入口；刻意還沒有產品呼叫者（guards/stampedMergeCallers 釘住），傳輸那批接上。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
-      "packages/backend/src/spine/stampedImport.ts#receiveChangeBundle": "分段收修改包的入口（經收件匣，傳輸第 6 批）；刻意還沒有產品呼叫者，第 9 批的路由接上時移除這一條。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
+      "packages/backend/src/spine/stampedImport.ts#receiveChangeBundle": "分段收修改包的入口（經收件匣，傳輸第 6 批）；刻意還沒有產品呼叫者：第 9 批的交換走 `applyChangeBundle`（整包在事件鎖下一個交易套完），第 10 批加排程、會出現大包之前，把交換的收包換成這個入口時移除這一條。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
       "packages/backend/src/spine/stampedMerge/store.ts#*": "列層的純函式儲存（模擬器與核心測試的對象）；資料庫端目前只接單位層。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
-      "packages/backend/src/spine/stampedMerge/unit.ts#conflictsOf": "單位目前的衝突；畫面顯示衝突那批才有產品呼叫者。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
-      "packages/backend/src/spine/stampedMerge/unit.ts#winnerOf": "單位目前顯示的頭；同上。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedImport.ts#mergeUnitsIntoWorkspace": "把合併結果寫回工作區的唯一入口；刻意還沒有產品呼叫者（guards/stampedMergeCallers 釘住：接傳輸前要先擋系統寫入）。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/browser/#*": "升級夾具與瀏覽器版啟動檔，由指令列或測試載入",
       "packages/backend/src/distributedSync/": "distributedSync 整個資料夾刻意保留（業主指示）",

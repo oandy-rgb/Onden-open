@@ -5881,6 +5881,49 @@
       "why": "伺服器（nginx.conf，後端測試逐字比對）、桌面版、e2e 轉發都送同一段政策；改成擋下只改 APP_CSP_MODE。原因與擋下前要看什麼：docs/decisions/app-content-security-policy.md。"
     },
     {
+      "id": "backend-task-line-shown",
+      "need": "要把筆記內文給人或 AI 看（匯出、網站、AI 讀筆記），寫成任務的那一行要顯示任務現在的狀態",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/taskLineDisplay.ts",
+          "exports": [
+            "taskLinesShown"
+          ]
+        },
+        {
+          "file": "packages/markdown/src/sharedContract.ts",
+          "exports": [
+            "taskStatusBox",
+            "withTaskBoxes"
+          ]
+        }
+      ],
+      "use": "import { taskLinesShown } from \"./services/taskLineDisplay.js\";\nexport const shownText = (workspaceId: string, noteId: string, markdown: string) => taskLinesShown(workspaceId, noteId, markdown);",
+      "replaces": "直接把內文裡的 `[x]`／`[ ]` 給人看，或在各個讀者各查一次任務狀態",
+      "rules": [],
+      "why": "段落裡的任務以任務為準（同步第 4c 批）：兩台合併內文時可能留下舊的框，任務本身才是新的。只換框（長度不變），所以量在原文上的位置都還對；取消的任務與模組關掉時照內文。前端用同一條規則（`taskStatusBox`，見 frontend-task-line-boxes）。守門：`taskLineExits.guard.test.ts`。"
+    },
+    {
+      "id": "frontend-task-line-boxes",
+      "need": "前端要畫一則筆記的勾選框（編輯器、預覽、白板卡片），寫成任務的那一行要照任務顯示、按下去改任務",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/taskLineBoxes.ts",
+          "exports": [
+            "lineTasksOf",
+            "taskBoxesShown",
+            "taskOfLine"
+          ]
+        }
+      ],
+      "use": "import { lineTasksOf, taskBoxesShown } from \"./lib/taskLineBoxes\";\nimport type { TaskRef } from \"./lib/taskRefs\";\nexport const shownBoxes = (text: string, noteId: string, tasks: readonly TaskRef[], anchors: Array<{ id: string; from: number }>) => taskBoxesShown(text, anchors, lineTasksOf(tasks, noteId));",
+      "replaces": "編輯器照任務、預覽和卡片照內文的字，同一則筆記不同畫面顯示不同的框",
+      "rules": [],
+      "why": "同一份任務列（lib/taskRefs）、同一條規則（@onden/markdown taskStatusBox），編輯器、預覽與卡片顯示同一個框；只換框（長度不變），後端的匯出、網站與 AI 讀取用 taskLinesShown 做同一件事。"
+    },
+    {
       "id": "tasks-read-status",
       "need": "要在畫面讀一則筆記的任務，並知道這份清單是不是已經在伺服器上（等待中、離線、被拒絕）",
       "area": "共用邏輯",

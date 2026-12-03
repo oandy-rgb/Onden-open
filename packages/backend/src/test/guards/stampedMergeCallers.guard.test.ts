@@ -20,8 +20,8 @@ const code = (f: string) => readFileSync(f, "utf8").split("\n").filter((l) => !/
 const naming = (pattern: RegExp) => sourceFiles(SRC).filter((f) => pattern.test(code(f))).map(rel).sort();
 
 describe("merged units are written by one product entry only", () => {
-  it("applyChangeBundle is defined in its own file and has no caller outside it yet (the transport, a later batch, is the first)", () => {
-    expect(naming(/\bapplyChangeBundle\b/)).toEqual(["spine/stampedImport.ts"]);
+  it("applyChangeBundle is defined in its own file and its one caller outside it is the exchange of the own-node transport (both ends take through it)", () => {
+    expect(naming(/\bapplyChangeBundle\b/)).toEqual(["services/peerExchange.ts", "spine/stampedImport.ts"]);
   });
   it("mergeUnitsIntoWorkspace has no caller outside its own file", () => {
     expect(naming(/\bmergeUnitsIntoWorkspace\b/)).toEqual(["spine/stampedImport.ts"]);
@@ -36,7 +36,7 @@ describe("merged units are written by one product entry only", () => {
   it("no product code writes a foreign stamp or a merged unit by another road than applyChangeBundle: have (sync_origins) stays contiguous only if one entry moves it", () => {
     expect(naming(/\badoptForeignStamp\b/)).toEqual(["spine/stamps.ts"]); // defined, called by nothing
   });
-  it("a bundle is read by nothing but its own service (no product caller before the transport)", () => {
-    expect(naming(/\breadChangeBundle\b/)).toEqual(["services/stampedBundle.ts"]);
+  it("a bundle is read by nothing but its own service and the exchange of the own-node transport", () => {
+    expect(naming(/\breadChangeBundle\b/)).toEqual(["services/peerExchange.ts", "services/stampedBundle.ts"]);
   });
 });

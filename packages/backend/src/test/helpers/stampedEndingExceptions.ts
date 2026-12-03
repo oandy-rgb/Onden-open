@@ -73,6 +73,8 @@ export const ENDING_FAILS: Record<string, PinnedFinding> = {
 // a planted bug), or that take what no node of the test sent. Say why.
 // ratchet:list stamped-ending-skipped
 export const ENDING_SKIPPED: Record<string, string> = {
+  "crossWorkspaceWriteSweep.integration.test.ts > cross-workspace write sweep with valid requests (real app, DB) > positive: each request, aimed at the caller's own objects, is accepted (2xx)":
+    "POST /api/peer/push takes a bundle of nothing new from the sweep world's paired device, which is a sync_peers row and no database: there is no node to end with (an exchange between two databases, with its ending, is peerExchange.integration.test.ts)",
   "bundleNaturalKeys.integration.test.ts > two rows with one natural key, made on two nodes: the earlier stays on both, the report names it > a clash on a unique key no source declares refuses the bundle (bundle_unique_clash) and writes nothing":
     "the test adds, on B only, a unique index no source declares (as a later migration could), so every bundle from A is refused (bundle_unique_clash): the nodes are meant to stay apart",
   "bundleReceivedChecks.integration.test.ts > a received value of any carried table is checked, every head of it too > a value beyond a writer's cap that the database holds (a title of 501 characters), winner or head: taken, and taking it again stores nothing":

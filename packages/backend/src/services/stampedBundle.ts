@@ -17,11 +17,13 @@ class BundleOwnerOnly extends CodedStatusError {
   constructor() { super(403, "bundle_owner_only", "only the owner of the workspace reads a change bundle (a bundle for a limited reader is not done)"); }
 }
 
-/** The pages of the bundle of what `have` lacks, as `authenticated` may read it. See spine/stampedBundle.ts for what a bundle says. */
-export async function readChangeBundle(authenticated: ActorCtx, workspaceId: string, have: Have, options: { pageBytes?: number; afterCut?: () => Promise<void> } = {}): Promise<ChangeBundlePage[]> {
+/** The pages of the bundle of what `have` lacks, as `authenticated` may read it. See spine/stampedBundle.ts for what a bundle says. `before`: a check that must see the
+ *  same moment as the bundle (services/peerExchange.ts, the assumptions of the own-node transport), run in the read snapshot with the actor as read there; it throws to refuse. */
+export async function readChangeBundle(authenticated: ActorCtx, workspaceId: string, have: Have, options: { pageBytes?: number; afterCut?: () => Promise<void>; before?: (actor: ActorCtx) => Promise<void> } = {}): Promise<ChangeBundlePage[]> {
   requirePerson(authenticated, "read a change bundle");
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     if (!(await isWorkspaceOwner(actor))) throw new BundleOwnerOnly();
+    await options.before?.(actor);
     return readBundlePages(workspaceId, have, await bundleScopeFor(actor), options);
   });
 }

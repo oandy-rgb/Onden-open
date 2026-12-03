@@ -13,7 +13,7 @@ const list = vi.fn();
 beforeEach(() => {
   vi.resetAllMocks();
   list.mockResolvedValue({sources:[]});
-  vi.mocked(api).mockImplementation((url,options) => url === "/api/import/sources" ? list() : url === "/api/backup/history-size" ? Promise.resolve({ notes: 0, versions: 0, bytes: 0 }) : url === "/api/backup/size" ? Promise.resolve({ bytes: 0 }) : url === "/api/backup/restore/limit" ? Promise.resolve({ max_bytes: 16 * 1024 ** 3 }) : post(url,options));
+  vi.mocked(api).mockImplementation((url,options) => url === "/api/import/sources" ? list() : url === "/api/backup/history-size" ? Promise.resolve({ notes: 0, versions: 0, bytes: 0 }) : url === "/api/backup/size" ? Promise.resolve({ bytes: 0 }) : url === "/api/backup/restore/limit" ? Promise.resolve({ max_bytes: 16 * 1024 ** 3 }) : url === "/api/sync/conflicts" ? Promise.resolve({ notes: [] }) : post(url,options));
   vi.spyOn(console,"error").mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());

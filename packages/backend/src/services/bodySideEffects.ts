@@ -73,12 +73,13 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   }
   if (change.adoptAnchors?.length) await adoptAnchorsInto(workspaceId, nodeId, markdown, change.adoptAnchors, { actor, eventId });
   await anchorExcerpts(workspaceId, nodeId, markdown, { actor, eventId });
-  const { retagged } = await syncBlockNodes({ workspaceId, noteId: nodeId, markdown, actor, eventId });
+  // `body`: the text as stored once the task lines are synced (they may save this note again inside this save); what follows takes it, not `markdown`.
+  const { retagged, body } = await syncBlockNodes({ workspaceId, noteId: nodeId, markdown, actor, eventId });
   await linkBlockNodeAnchors({ workspaceId, noteId: nodeId });
   // The derived half, after every replicated write above: the one function a node that takes this body by bundle runs too (services/bodyDerivation.ts).
-  await deriveFromBody(workspaceId, nodeId, markdown, retagged);
-  await enqueueBackup({ workspaceId, nodeId, markdown, message: `${backupPrefix}: ${title}`, triggeredByEventId: eventId });
-  await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${markdown}`, triggeredByEventId: eventId, actor, markdown });
+  await deriveFromBody(workspaceId, nodeId, body, retagged);
+  await enqueueBackup({ workspaceId, nodeId, markdown: body, message: `${backupPrefix}: ${title}`, triggeredByEventId: eventId });
+  await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${body}`, triggeredByEventId: eventId, actor, markdown: body });
   // A system job (spine/systemJobs.ts) holds no authority to write attributes, and what it changes in a body
   // (block markers, services/blockMarkerRepair.ts) is not read by attribute derivation: no cascade for it.
   if (systemJobOf(actor)) return;

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, useCallback, useSyncExternalStore, forwardRef, useImperativeHandle, type CSSProperties } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore, forwardRef, useImperativeHandle, type CSSProperties } from "react";
 import { SESSION_KEYS, readSession, removeSession, writeSession } from "../lib/sessionPrefs";
 import { addToast } from "../lib/appStore";
 import { useAutoReset } from "../hooks/useTransientFlag";
@@ -19,6 +19,8 @@ import { editorLinks } from "../lib/editorLinks";
 import { publishCaret, registerEditorControls } from "../lib/editorCaretStore";
 import { composingEnded, composingField } from "../lib/editorComposing";
 import { blockTaskWords, editorBlocks } from "../lib/editorBlocks";
+import { lineTasks } from "../lib/editorCheckboxes";
+import { lineTasksOf } from "../lib/taskLineBoxes";
 import { carriedInUpdate, editorAnchors, setEditorAnchors } from "../lib/editorAnchors";
 import { anchorSpansOf, anchorsVersion, watchAnchors } from "../lib/blockAnchorStore";
 import { editorCitations, editorLinkedParagraphs, pasteBlockLink, setCitations } from "../lib/blockSafety";
@@ -358,6 +360,13 @@ function MarkdownEditor({
   const taskWord = taskWords[0] ?? null;
   const taskWordRef = useRef(taskWord);
   const blockTaskTagRef = useRef(new Compartment());
+  // The tasks of this note's task lines, by their line's anchor: a task line's box shows (and writes) its task (lib/editorCheckboxes.ts);
+  // the preview and a board card read the same rows the same way (lib/taskLineBoxes.ts).
+  const lineTasksRef = useRef(new Compartment());
+  const taskRefs = useTaskRefs();
+  const noteLineTasks = useMemo(() => lineTasksOf(taskRefs, nodeKey), [taskRefs, nodeKey]);
+  const noteLineTasksRef = useRef(noteLineTasks);
+  noteLineTasksRef.current = noteLineTasks;
   taskWordRef.current = taskWord;
   // Undo history lives in a compartment so a note switch can start it afresh.
   const historyRef = useRef(new Compartment());
@@ -385,8 +394,7 @@ function MarkdownEditor({
   const onMediaInsertRef  = useRef(onMediaInsert);
   const onUnsupportedDropRef = useRef(onUnsupportedDrop);
   useEffect(() => { onChangeRef.current = onChange; },       [onChange]);
-  // A task embed (`![[onden://node/…]]`) is drawn from the tasks the reader holds.
-  const taskRefs = useTaskRefs();
+  // A task embed (`![[onden://node/…]]`) is drawn from the tasks the reader holds (`taskRefs`, above).
   useEffect(() => {
     nodesRef.current = nodes;
     viewRef.current?.dispatch({ effects: refreshEmbeds.of(null) });
@@ -1020,6 +1028,7 @@ function MarkdownEditor({
           editorBlocks,
           editorAnchors(() => nodeKeyRef.current),
           blockTaskTagRef.current.of(blockTaskWords.of(taskWords)),
+          lineTasksRef.current.of(lineTasks.of(noteLineTasksRef.current)),
           editorCitations((blockId, anchor) => openCitationsRef.current?.(blockId, anchor)),
           renderedExtensions,
           codeHighlightOnDemand,
@@ -1445,6 +1454,10 @@ function MarkdownEditor({
   useEffect(() => {
     viewRef.current?.dispatch({ effects: blockTaskTagRef.current.reconfigure(blockTaskWords.of(taskWords)) });
   }, [taskWords]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: lineTasksRef.current.reconfigure(lineTasks.of(noteLineTasks)) });
+  }, [noteLineTasks]);
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: readOnlyRef.current.reconfigure(readOnlyExtension(readOnly)) });

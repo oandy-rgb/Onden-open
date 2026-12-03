@@ -1,6 +1,6 @@
 # stampedMerge：帶標記的資料怎麼合成同一個結果
 
-> 狀態：現行（最後確認 2026-11-30）。核心與證明。**純函式**：沒有資料庫、沒有通道、沒有畫面、不碰既有寫入路徑。
+> 狀態：現行（最後確認 2026-12-03）。核心與證明。**純函式**：沒有資料庫、沒有通道、沒有畫面、不碰既有寫入路徑。
 > 涵蓋：packages/backend/src/spine/stampedMerge/**
 規則來源：[分散式準備 §4](../../../../../docs/architecture/proposals/distributed-ready-2026-11-12.md)、
 [來源標記](../../../../../docs/architecture/proposals/causal-stamps-2026-11-12.md)、
@@ -212,7 +212,8 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 ### 系統寫入不解決衝突
 
-系統／背景工作（`systemJobOf`，`stampTransaction` 把 `system: true` 放進標記設定）寫到有**內容不同**的其他頭的單位，資料庫拒絕（`sync_unit_in_conflict`，409，可重試）；內容不同＝一個是墓碑一個不是，或欄位的值不同（寫入不知道欄位原本的值時，每個有值的頭都算），沒有值的副本不算，握有者的再送（`meta.resent`，`isResent`）也不算：它是一個建立的副本，不說任何自己的事，和之後的刪除並排時也不是另一個值。和核心的 `conflictsOf` 相同（migration 240；今天沒有畫面讀 `sync_stamp_heads`，見下面「接上傳輸前必須完成」；將來的衝突畫面要用 `conflictsOf`，才和這裡擋系統寫入是同一個判斷；之前任何頭都算：`syncSystemWriteConflict` 那一則的最後一段，內容相同的頭旁邊照寫）；人的寫入看過所有頭，照舊取代。這一批不另設重試上限：從 outbox 跑的工作是一般的可重試失敗，沿用 outbox 的額度（`RETRY_DAY_ATTEMPTS`，約一天，之後進入看得到的死亡列）；不是 outbox 的工作直接以 409 失敗（`syncSystemWriteConflict.integration` 釘住）。
+系統／背景工作（`systemJobOf`，`stampTransaction` 把 `system: true` 放進標記設定）寫到有**內容不同**的其他頭的單位，資料庫拒絕（`sync_unit_in_conflict`，409，可重試）；內容不同＝一個是墓碑一個不是，或欄位的值不同（寫入不知道欄位原本的值時，每個有值的頭都算），沒有值的副本不算，握有者的再送（`meta.resent`，`isResent`）也不算：它是一個建立的副本，不說任何自己的事，和之後的刪除並排時也不是另一個值。和核心的 `conflictsOf` 相同（migration 240；之前任何頭都算：`syncSystemWriteConflict` 那一則的最後一段，內容相同的頭旁邊照寫）；人的寫入看過所有頭，照舊取代。
+**衝突的畫面**（自己的裝置之間的交換第 7 批）：設定 › 資料與備份在有衝突時才出現一列「有兩個版本的筆記」，列出筆記本身（`content_nodes` 的欄位與 JSON 鍵、錨點單位 `note_anchor_places`）有衝突、而且讀得到的活筆記；判斷就是 `conflictsOf`（`spine/noteConflicts.ts`），所以清單上的就是會擋系統與 AI 寫入的。人按「保留這個版本」＝一筆人的寫入（`NODE_VERSION_CHOSEN`），用這台顯示的值把每個有衝突的單位重寫一次，新標記看過所有頭，這台與收到的每一台的其他頭都消失，筆記顯示的內容不變（`anchorsReplicated`「round 3, 7」、`noteConflicts.integration.test.ts`）。只做「保留這台顯示的」；改用另一個版本，人自己編輯筆記即可。筆記以外的表（屬性、位置、標籤關聯）上的衝突不在清單裡。這一批不另設重試上限：從 outbox 跑的工作是一般的可重試失敗，沿用 outbox 的額度（`RETRY_DAY_ATTEMPTS`，約一天，之後進入看得到的死亡列）；不是 outbox 的工作直接以 409 失敗（`syncSystemWriteConflict.integration` 釘住）。
 
 ## 每一張帶標記的表都跟著修改包走（第 2b-2a 批，migration 209）
 
@@ -300,6 +301,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
   之前的樣子：A 永久刪除日記 D；C 收到刪除後重開同一天；B 一直離線，放了 D 的卡片又移動它；A、C 有 D 沒卡片，B 有卡片，永遠如此。決定性情境：`stampedCardTwiceOnPurgedNote`「a day's note made again under its id」、`stampedPointerOnRemadeNote`（#2012，種子 330640 那一類）與 `stampedRowsOnRemadeNote`（每一張掛在筆記上的表），原本的 `it.fails` 都翻成 `it`。
   和提案文字不同的地方：再送是放在原本的頭**旁邊**、排在後面的頭，不是「重新建立」（蓋過原本的 `*`）：重新建立會讓沒有自己單位的欄位跟著新的建立，之後別台沒看過它的欄位寫入就成了衝突，而且會讓重建的那台建立時帶的值消失（上面「再送是放在原本的頭旁邊、還是…」，等業主決定）。
   卡片本身也再出現一次：`stampedSawThreeNodes` 種子 38484（`ONDEN_SAW_SEED=38483` 重放，真 Postgres，「A to B, everything again」整份重送建了 1 列）：建出的是 `node_positions` 一張卡片，掛在 B 以同一個 id 重建的筆記上；卡片經過 B 時 B 沒有那則筆記，只留標記，A 的整份重送才在 B 建出來。與上面卡片的決定性情境同一張表，不另加測試。
+- **自己的裝置之間的交換已經過 HTTP，但只有一種情境**（傳輸第 9 批）：中心的 `/api/peer/have`／`pull`／`push`（`routes/peer.ts`，只認配對過的裝置憑證，開關關時 404）呼叫 `services/peerExchange.ts`，裝置紀錄就是中心的 `sync_peers` 列（`peerCentre`）；裝置的「現在同步」是桌面版的 `POST /api/peer/hub/exchange`（`services/peerJoin.ts` `exchangeNow`）。兩個真行程經網路只證明了「加入之後兩邊各寫一則、交換一次、再交換一次」（`peerJoinTwoProcess.integration.test.ts`）；故障注入（斷線、同一頁兩次、亂序、時鐘差、複製的資料夾、還原其中一邊）仍只在同一個行程的兩個資料庫上、經傳輸介面證明（`peerExchange.integration.test.ts`）。`sync_peers` 沒有記「加入時帶了哪些標籤」，A3 用中心現在帶的標籤：中心升級後新加的標籤會讓裝置被要求重新加入（偏向拒絕，不會放過）。值班節點（N8）業主 2026-11-28 決定延到第 10 批；分身記在 `sync_peers` 的 `clone_suspected_at`（業主 2026-11-28 決定）。**這一項與本節其他項目清空之前，第 10 批不提供打開開關的入口**：開關一開，兩端每一次交換都經 `applyChangeBundle`，本節每一項都會落到真資料上。
 - **誰可以成為寄件者還沒有撤銷，也有兩個邊角**（第 2 批審查第 1 輪 C；配對那一批，第 8 批，定了兩個邊角，撤銷留給第 10 批）：`admitSyncNode` 把 `vouched_by` 是某個節點編號的列升成寄件者——
   快照來源的**舊編號**（加入時以 `vouched_by` ＝ 來源記下）也是這種列，admit 它就會讓一個已經不用的編號變成寄件者；admit 一個 `self-restore` 的編號什麼都不做、不報錯，
   呼叫者之後才在收包時看到 `bundle_unknown_sender`。**兩個邊角怎麼定**：今天唯一的呼叫者是配對（`services/peerAdmission.ts` `confirmPairing`），加入的一定是空的資料庫、編號是剛產生的，所以中心在請求（`requestPairing`）與確認時（`confirmPairing`，鎖住那筆請求的同一個交易裡、在花掉確認票與 `admitSyncNode` 之前）各查一次：`sync_origins` 已經有這個編號就回 409 `peer_node_known`、什麼都不寫（`assertNodeNew`）。唯一放行的是同一台、上一次確認後憑證從沒用過的裝置（`'admitted'` 加上 `credential_used_at` 是 null 的 `sync_peers` 列），它原地重配。所以經由配對，舊編號不會被升成寄件者，`self-restore` 也不會變成「配對成功、之後永遠交換不了」。`admitSyncNode` 本身的規則沒改（快照加入時 `markJoinDone` 仍以 `'snapshot'` 升來源的列）。測試：`peerPairing.integration`「a node id this centre knows already…」（請求）與「a node id this centre came to know after the request was made…」（確認），兩則各跑 `vouched_by` 是節點編號與 `self-restore` 兩種列；「paired again in place」是放行的那一種。
@@ -325,15 +327,12 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 - **寫下的空間這台沒有**：推導用預設空間（每台相同）；沒有產品路徑做得出來（空間的列從不刪），所以沒有測試。
 - **4.9 在丟進垃圾桶的父層底下**：資料庫只回報永久刪除的父層（上面 4.9）；父層在垃圾桶裡、晚到的子筆記仍是活的，打開父層的人看不到它，讀取（清單、樹、搜尋）把它當普通筆記。模擬器裡的檢視（跟著最近的已刪除祖先）要接到 `orphansOf` 與讀取。
 - **被扣下的不只別人的個人空間**（I5，下面「讀者範圍外的寫入」）：別人的個人列（`node_positions`、`actor_module_settings`、RSS、外部行事曆的列）與擁有者不是成員的已刪除空間，讀者永遠讀不到，`upTo` 會一直停在它們之前。裝置自己寫的列，之後離開了擁有者的範圍（搬進擁有者不是成員的空間），永遠送不到中心，現在還會讓中心給它的 `have` 停住。要「已知缺口」或分範圍的 `have`。
-- **被留下的空間（kept）的檢視不是每次都重算**：`spaces_show_deleted` 只在合併之後、和活的筆記**離開**那個空間時（`content_nodes_left_kept_space`，只接 UPDATE）重算；筆記**進入**、還原、DELETE 時不算。本機重算把空間翻成已刪除時沒有推進 epoch、沒有事件，用戶端停在舊畫面直到下一次同步。
-- **合併把丟進垃圾桶的筆記帶進「寫下已刪除」的空間**：空間顯示為已刪除（裡面沒有活的筆記），垃圾桶裡的那則打不開，也沒有清除或搬走的入口。
 - **永久刪除底下有筆記的標籤**：標籤那一列已經不在，`content_nodes_at_top(OLD.parent_id)` 讀不到它是標籤，觸發器 4 把那些筆記當成「從不是頂層變成頂層」，多蓋一筆 `space`（值不變），走 `sync_stamp_put_over`，清掉 `space` 的其他頭。產品沒有路徑把筆記放在標籤底下（`services/parentKind.ts`），沒有修（PR #1907 第 2 輪第 5 點）。
 - **碰到「很多筆記曾從它搬出去」的那一則，每包都多讀那些筆記**：`effectiveSubtree` 的候選查詢讀出獲勝的 `parent` 寫入 `meta.from` 指向邊界上任一則的每一則（加上它們的祖先），多半不是被切環放回來的，載入後丟掉。量過（PostgreSQL 16）：一則收件匣曾有 1,000 則筆記搬出去，改它的標題的一包在收到的那台 49 毫秒、32 個語句、讀回約 2,000 列。要省：候選只取在環上的（要先知道哪些在環上），或把「被切環放回」記成自己的索引（第 2 輪第 6 點）。
 - **推導只寫受影響的筆記，不寫它們的祖先**：一則頂層筆記存下的 `space_id` 只有在「寫下的空間這台沒有、之後才有」時會舊掉（推導用了預設空間，空間那一列後來才到，沒有東西讓它重推），之後它底下的筆記的一包會在延遲檢查失敗。到不了：讀者能讀一則筆記，就是它是那則筆記所在空間的成員，空間那一列在同一個範圍、同一包裡先寫（`UNIT_SOURCES` 父表先）；快照也一樣；空間的列從不刪。本機寫入讓頂層筆記的 `space_id` 一直等於寫下的（觸發器 2）。所以沒有釘測試（第 2 輪第 7 點）。
 - **4.9 的 `seen` 只能決定通知誰**：刪除帶的 `seen` 是刪的人握有「被刪那一列」的進度，網路不按順序到時會說得比實際多；通知可能因此少發，沒有修。
 
 - **範圍同步的包不能沿用「筆記不在就是刪了」**（`rowsThatGo`、migration 215 第 2c 節）：收件那台沒有那則筆記可能只是不在範圍內；那一批要決定跟著筆記走的列怎麼辦（上面「跟著筆記走的列」），也要重看「沒有那一列的欄位跟著 `*`」：不在範圍內的列被丟掉的欄位寫入，等那一列進入範圍時要由握有它的一台整列帶來。
-- **錨點單位有兩個頭時，那則筆記「不是人」的寫入被拒**：單位在寫錨點的語句結束時寫，系統或 AI 的寫入（`stampTransaction` `notAPerson`）對有其他頭的單位丟 `sync_unit_in_conflict`（409），是那個語句失敗（`anchorsReplicated`「round 3, 7」；第四輪前是 COMMIT 才失敗）。人看不到這個衝突（沒有畫面讀 `sync_stamp_heads`）；人的下一次存檔會把那些頭解決掉。給 2b-2b：衝突要有畫面。
 - **一包在一個交易裡收**（第 5 項的後半）：收件檢查是每張表、每一段一個語句（`checkReceived` 的 `columnProblems` 與 `carriedValuesDiffer`；一段至多 4 MB 的 UTF-8 JSON，所以語句數隨包的位元組長，每個語句的大小不隨包長）。`applyChangeBundle` 仍是一包一個交易；傳輸提案第 6 批加了另一條路 `receiveChangeBundle`（`spine/stampedInbox.ts`、`sync_inbox`）：頁先存進收件匣，計畫時把每一段的列用同一套檢查查過（`checkMergedRows`），再一段一個交易收（每段至多 100 列或 1 MB，或一個不能分的組），沒被拒的包，結果和一次收完逐位元相同（`stampedInbox.integration.test.ts`；筆記以同一個 id 重建時的重送也是：分段收把每一段重建的筆記記在收件匣，收尾時才重送一次，和一次收完同一個時候）。量到的時間與語句數在 `stampedInboxScale.integration.test.ts` 印出；2026-12-01 在 PGlite 上，5,000 則新筆記一次收 71 秒、125,288 個語句，分段後最大的一段 1,560 個語句、最久約 1.1 秒；加試跑之前的 PGlite 表在傳輸提案第 2.10 節，業主在真 Postgres 上量的在 PR 說明。剩下的：讀的一端仍是一個快照、沒有分；一組比上限大（一棵要換空間的子樹、交接 slug 的筆記）仍是一個交易。
 - **分段收時，試跑也看不到的拒絕會留下前面的段**（傳輸提案第 6 批，PR #1987 第 1 輪審查第 1 點；做了選項 A；信任界線 2026-11-24 放寬，見下）：第一段寫入之前，每一段先單獨試跑一次再回滾（`rehearseSegments`：合併、寫的時候的每一項檢查、4a 的衍生都跑，試跑之後資料庫與 outbox 逐列相同）；不倚靠前面一段的段在試跑被拒，整包就在那裡被拒，什麼都不留，和一次收完相同（唯一鍵、衍生失敗各一則）。倚靠前面一段（指到前面一段才建出、刪掉或搬動的列，`planWithLeans`）的段，試跑的拒絕不算數（它指到的還不在），整包照收，不誤拒（有一則）。試跑之後仍會「前面幾段留下」的，只有這四種，各一則測試釘住現況（`stampedInbox.integration.test.ts`）：
   1. **跨段才出現的拒絕**：兩段單獨都過，前面一段寫進的列讓後面一段被拒，例如兩則新筆記分在兩段，撞同一個沒宣告的唯一鍵。誠實、同版本的來源做不出這種包（它自己的資料庫就會拒第二列）；版本不同或資料庫被改過的來源才會。
@@ -404,9 +403,10 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 ### 空間的刪除：寫下的與顯示的（migration 218 第 6 節）
 
-同一種拆法：`spaces.written_deleted_at` 是人寫下的刪除（`deleted` 單位），`deleted_at`（每個讀取用的）由檢視推導：寫下了刪除、而且裡面沒有活著的筆記才顯示為已刪除。
-空間裡有活著的筆記，一定是刪的人沒看過的寫入帶進來的（本機刪不掉有筆記的空間，看過刪除的寫入也放不進去），所以空間照樣顯示、刪除留著（它的作者看得到），筆記離開之後刪除自己生效。
-一個定義 `spaces_show_deleted`：合併最後對每個寫下了刪除或顯示為刪除的空間呼叫；本機有活著的筆記離開這種空間時由觸發器呼叫。顯示改變時推進成員 epoch（本機）。
+同一種拆法：`spaces.written_deleted_at` 是人寫下的刪除（`deleted` 單位），`deleted_at`（每個讀取用的）由檢視推導：寫下了刪除、而且裡面**沒有任何筆記**（活的或在垃圾桶裡的都算，標籤不算）才顯示為已刪除（migration 247）。
+空間裡有筆記，一定是刪的人沒看過的寫入帶進來的（本機刪不掉有活著筆記的空間；垃圾桶裡有筆記時，刪空間要先選永久刪除或搬到個人空間；看過刪除的寫入也放不進去），所以空間照樣顯示、刪除留著（它的作者看得到），筆記離開之後刪除自己生效。
+垃圾桶裡的筆記也算，是因為讀取只到得了活著的空間（`spine/spaceAccess.ts`）：空間顯示為已刪除時，裡面垃圾桶的筆記打不開、還原不了、也清除不了；照這條規則，空間會顯示，那則筆記在垃圾桶裡可以打開、還原、永久刪除，或再刪一次空間時一起處理（`spaceDeletionView.integration.test.ts`「27」）。
+一個定義 `spaces_show_deleted`：合併最後對每個寫下了刪除或顯示為刪除的空間呼叫（`dbRows.ts` `showSpaceDeletions`，顯示改變時推進本機的成員 epoch）；本機每一個讓筆記進入或離開這種空間的語句（新增、改空間、永久刪除）由觸發器 `content_nodes_space_view` 呼叫，顯示改變時在同一個交易推進成員 epoch（`spaces_show_deleted_again`），手機鏡像因此重新讀空間（`spaceDeletionView.integration.test.ts`「26」）。
 **刪除要傳得過去**：修改包的讀取範圍（`services/readPolicy.ts` `bundleScopeFor`）也帶擁有者是成員的已刪除空間，連同成員與裡面的筆記；以前已刪除的空間不在範圍內（`spine/spaceAccess.ts` 只讀活著的空間），包什麼都不送。快照照舊不帶已刪除的空間。
 
 ### 讀者範圍外的寫入：`holds` 與 `upTo`（I5）
@@ -446,6 +446,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 - 衍生資料：由內文衍生的（連結、段落列的顯示欄位、`note_block_refs`）與內文以外的寫入衍生的（連進來的連結、跨空間的邊、型別、`_block_autotag`、網站重建、永久刪除的清理、成員 epoch），自 4a 批起在收包的收尾、同一個交易裡由 `spine/receivedDerivation.ts` 插槽重算，用本機寫入用的同一組函式（`services/receivedDerivation.ts`、`services/bodyDerivation.ts` `deriveFromBody`），不寫任何單位。領域事件自 4b 批起也寫：收尾的最後一步，每個勝出、帶著值的單位寫一筆本機寫入會寫的那種事件（`services/receivedEvents.ts` 的 `RECEIVED_EVENTS` 逐標籤列出，或寫明為什麼不經 `/api/sync`），由 `spine/receivedEvents.ts` 一處標上 `received`、`written_at`（標記的牆上時鐘）、`origin`、內文的 `NO_INVERSE_PATCH` 與「基底不知道」；作者是這台握有的人或 AI，否則記成系統的 `another-device`。所以收的一方的用戶端也收到依事件重送的東西（段落標籤移動後的標籤目錄、`reattached`）。事件只在這台，不跟著包走，也不鑄版本（合併時版本觸發器讓開）。搜尋文字就是內文欄，本來就相同。錨點、段落列的 id 與任務行的連結、段落標籤自 migration 215 起是複製的，跟著寫入走（見下面那一節）。2b-1 釘的「永久刪除一列時收的一方的連鎖刪除不留墓碑」在 2b-2a 翻轉了：屬性的墓碑跟著包走。
 - slug（第 5 批，migration 235）：**寫入選的 slug 是單位**（`content_nodes.written_slug`，單位 `slug`），筆記現在的 `slug` 不是。寫的那一台兩者永遠相同（BEFORE 觸發器 `content_nodes_written_slug` 把寫入路徑給的 slug 抄過去），所以單機上什麼都不變：本機的搬動、還原、改名照舊（`spine/noteSlugs.ts` `settleSlugs`：被寫的那些讓位、拿 `-2`…，原本就在目標空間的筆記 slug 不變；被搬的筆記中 slug 真的改了的（`-2`）才蓋 `slug`，搬動時暫時拿的 `~<id>` 不算寫入，所以搬一棵子樹仍只蓋根，migration 218）。收包的一台在最後由單位算出 slug（`settleReceivedSlugs` → SQL 函式 `content_nodes_settle_slugs`）：同一個空間、要同一個名字（同一個 `written_slug`）的活筆記中，**宣稱最早的**保有它，其他的是 `名字-<id 前八碼>`。宣稱＝那則筆記**自己**的建立、slug、刪除、寫下的空間這些標記裡最新的一個（`SLUG_CLAIM_FIELDS`；不算位置：業主 2026-11-23 決定同一個空間裡換上層不放掉網址；不算標題：只改標題、slug 沒變（「Foo」改成「FOO」）不是改網址，真的改名時 slug 變了，同一筆寫入就蓋 `slug`，PR #1992 第 2 輪第 2 點；也不算祖先的：祖先的搬動不經過這一列，沒有東西會讓那一組重算）。包裡每則筆記的新舊兩組都重算；本機寫入讓一則活的筆記離開一組、而那一組有讓位的筆記時，那一組也重算（觸發器 `content_nodes_then_settle_slug_group`，單機上那個索引是空的）。所以 slug 只取決於握有的寫入，與送達順序、同時幾則都無關（`receivedDerivation.integration` 的 slug 測試，含原本釘住的「三則同時搬進一個空間」與「只改標題」）。和 4a 不同的地方：讓位的一律是 `-<id 前八碼>`（4a 的「因位置讓位拿第一個空的」看的是那台的狀態，就是釘住的那一項）；跟著樹進來、自己什麼都沒寫的筆記以它自己的建立宣稱（4a 算進祖先的搬動：那會讓宣稱在沒有任何一列改變時改變，兩台留兩個答案），所以它若比另一台同名的新筆記早建立，保有名字的是它。業主在 4a 留下的兩條路（讓位的一律 `-<id 前八碼>`；slug 成為單位）這一批兩條一起走：單位給「這筆寫入要的名字」，讓位的名字是它加 id 前八碼。
 - 從內文寫出的屬性（4a 批的 (b)）加上「`source` 不是單位」：A 的 `due` 是 `ui` 寫的，B 的同一個鍵是 `markdown` 寫的，B 存一份帶 `due:: x` 的內文，那筆寫入照一般規則在 B 贏、傳過去、蓋掉 A 的值。不會來回（收包從不重新衍生這些屬性）。兩台的內文被合成一份時，合成文字與它的屬性可能要到有人在本機存檔才一致。這是**接受的限制**，留給 4c（核取方塊↔任務）；PR #1941 審查第 1 輪第 6 點。
+  **4c 的那一半已做**：段落裡的任務以任務為準。存檔只把改到的那一行的部分寫進任務（`modules/tasks/blockTasks.ts`），讀者顯示任務的框（`services/taskLineDisplay.ts`），所以合併後內文裡過時的框不會再把任務翻回去（`test/blockTasksTwoNodes.integration.test.ts`）。
 - **屬性的 `source` 是衍生的，不是單位**（N11，業主 2026-12-03 選乙）：理由是「來源只用來決定同一台上誰能蓋過誰，不是內容」（`carriedColumns.integration` 的衍生清單）。**已知限制**：同一個值在兩台記著不同的來源（例如 A 由畫面設、B 收到同一個值時它的來源是 B 原本那一列的），之後兩台各自存一份帶這個鍵的內文時，「畫面設的值優先於內文」只在寫的那台比較，所以一台被內文蓋過、另一台沒有，兩台的結果可能不同，要到下一次交換由標記較晚的那筆決定。
 - **筆記的標籤顏色、種類、呈現是單位**（N11，migration 254，資料形狀 13）：`color`（`tag_color`）、`type`（`node_type`）、`presentation`，建立之後的寫入跟著包走；兩台各寫同一個值不算衝突（內容相同），不同的值留兩個頭（`noteFieldsTravel.integration`）。**來源種類 `source_type` 只在建立時寫**：產品裡沒有建立之後改它的地方（RSS 文章「留下」也不改），所以存檔改它回 422、重送同一個值不算改變，改過它的舊事件不能復原（`unsupported`）；建立那一筆帶著它。守門：`carriedColumns.integration` 從程式碼與資料庫函式找出每一個「列建立之後的寫入」，每一個欄位要嘛是單位、要嘛在寫明理由的衍生清單裡（或是來源自己的 `ownColumns`、`snapshotTables.json` 的 `derived`），否則失敗。
 - 收包的衍生的成本（真 Postgres，一包 N 則新筆記、每則兩個 `[[連結]]`，PR #1941 第 2 輪）：1,000 則整包 11.1 s（衍生 7.6 s），5,000 則 94.9 s（衍生 76.8 s）。整段在包的交易裡、拿著事件鎖，收 5,000 則時本機寫入要等這麼久；衍生每則的成本隨筆記數變大（`deriveFromBody` 每則一次），第 6 批（分段收包）要用這些數字。

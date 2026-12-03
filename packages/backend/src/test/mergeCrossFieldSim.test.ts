@@ -6,7 +6,7 @@
 // database has for this (content_nodes.parent, .space, .sort, the trash, spaces.deleted), every local change made the way the product's write paths make it,
 // and the relations checked after every merge step, on the node that merged:
 //   R1 parent × space      a note is in its parent's space (db/schema.sql content_nodes_check_space: at COMMIT, so a red here is a stalled bundle on a database)
-//   R2 space × spaces.deleted   no live note in a deleted space after the view of a space's deletion (services/spaces.ts deleteSpace refuses it locally)
+//   R2 space × spaces.deleted   no note, live or in the trash, in a deleted space after the view of a space's deletion (services/spaces.ts deleteSpace refuses it locally)
 //   R3 parent (cycles)     no loop after the 4.10 view (rules/moveCycle.ts resolveMoveCycles)
 //   R4 trash × parent      no live note under a trashed one after the 4.9 view (rules/trash.ts trashOrphanedChildren)
 //
@@ -87,7 +87,7 @@ describe("relations between units hold after every merge step (pure simulator)",
   // Fixed since: the seed that broke it stays, as a test that it holds (R1: migration 218, a note's space follows its tree).
   const FIXED: readonly { relation: Relation; seed: number; how: string }[] = [
     { relation: "R1 parent × space", seed: 1, how: "the space a note is in is derived from its tree (rules/space.ts); only a note at the top has a written space that counts" },
-    { relation: "R2 live note in a deleted space", seed: 2, how: "a space's deletion is shown only while no live note is in it; the deletion stays written (migration 218 spaces_show_deleted)" },
+    { relation: "R2 note in a deleted space", seed: 2, how: "a space's deletion is shown only while no note, live or in the trash, is in it; the deletion stays written (migrations 218 and 247 spaces_show_deleted)" },
     { relation: "R4 live note under a trashed one after the 4.9 view", seed: 2, how: "the 4.9 view asks whether the deleter had seen the write that put the note under its parent (a move too), and a note under one it trashes goes with it" },
   ];
   for (const f of FIXED) {

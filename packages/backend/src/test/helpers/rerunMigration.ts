@@ -6,7 +6,7 @@
 // itself (re)defines: 200 gave the content_nodes and note_pointers stamp triggers new arguments (order_key), and 190 or 194 run
 // again would put the old ones back. (A later migration's trigger the rerun does not touch is left alone: it may need
 // columns a test that rebuilt an older table shape has not got.) One a later migration creates only to drop it again
-// (a helper function of its backfill) is not put back.
+// (a helper function of its backfill), or that a later migration drops, is not put back.
 import { listMigrations } from "../../dbMigrations.js";
 import { seedQ } from "./seedQ.js";
 
@@ -26,10 +26,12 @@ export async function rerunMigration(version: string): Promise<void> {
   if (at < 0) throw new Error(`no migration ${version}`);
   const mine = all[at]!.sql;
   const redefinedByRerun = new Set([...mine.matchAll(TRIGGER)].map((hit) => `${hit[2]}.${hit[1]}`));
-  const later = all.slice(at + 1).flatMap((m) => [
+  const later = all.slice(at + 1).flatMap((m, i, rest) => [
     ...(m.sql.match(FUNCTION) ?? []).filter((statement) => {
       const name = functionName(statement);
-      return !name || !new RegExp(`DROP FUNCTION (?:IF EXISTS )?${name}\\b`).test(m.sql);
+      // not one that this migration or a later one drops (218's content_nodes_left_kept_space, dropped by 247): it is not in the schema any more
+      const dropped = new RegExp(`DROP FUNCTION (?:IF EXISTS )?${name}\\b`);
+      return !name || !rest.slice(i).some((n) => dropped.test(n.sql));
     }),
     ...[...m.sql.matchAll(TRIGGER)].filter((hit) => redefinedByRerun.has(`${hit[2]}.${hit[1]}`)).map((hit) => hit[0]),
   ]);

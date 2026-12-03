@@ -174,6 +174,8 @@ const workspace = {
   deviceFile: (freshProofTicket: string, signal?: AbortSignal) => apiFetch(DEVICE_FILE_PATH, { signal, headers: { "X-Onden-Fresh-Proof": freshProofTicket } }),
   /** Whether this device would take a file from another one now, and what that would erase (counts by kind; backend GET /api/snapshot/readiness). */
   snapshotReadiness: () => api<SnapshotReadiness>(`${DEVICE_FILE_PATH}/readiness`),
+  /** The notes two devices changed without seeing each other (backend services/noteConflicts.ts): readable live notes only, by title. */
+  noteConflicts: <T>() => api<{ notes: T[] }>("/api/sync/conflicts").then((r) => r.notes),
   /** A structured query block's rows; the raw response, so the caller can
    *  show the server's error text. */
   query: (spec: unknown) => postReadResponse("/api/query", spec),

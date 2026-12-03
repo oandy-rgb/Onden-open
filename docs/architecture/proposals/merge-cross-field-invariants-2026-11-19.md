@@ -68,7 +68,7 @@ migration 218 之後，每一個情境兩種到達順序都收斂、沒有拒收
 | 個人空間有擁有者；轉成共用時一次改 kind、owner、名稱、開關 | `kind` × `owner` | `services/spaces.ts:466` `orphanPersonalSpace`（同一個 UPDATE） | 一邊轉共用、另一邊沒看過：「personal 但沒有 owner」 | 哪裡都沒擋 →可能悄悄錯【查過寫入／推論後果】 |
 | 一個人只有一個活著的個人空間 | `owner` × `kind` × `deleted`（跨列） | 唯一索引 `spaces_one_personal_idx`（schema:2206） | 做不出來：個人空間的 id 由（工作區、本人）推導（migration 201 的 `actors_sync_spaces`，201 也把之前的改成這個 id），兩台建的是同一列；`owner` 只會變成 NULL（`spaces.ts:466`），`kind` 只會從 personal 變 shared，沒有路由刪除或救回個人空間（`spaces.ts:532`）。同一人兩列活著的個人空間需要兩個 id，沒有東西做得出 | 不會被破壞【查過】 |
 | 預設空間不能刪 | `deleted` × `is_default`（不是單位） | `spaces.ts:532-534` `deletableSpace` | 不可能：刪除預設空間的寫入在本機就被拒，沒有人寫得出來 | 不會被破壞【查過】 |
-| 有活著的筆記就不能刪空間 | `spaces.deleted` × 筆記的 `space`（跨列） | `spaces.ts:600-602` | 一邊刪空間、另一邊搬筆記進去 | 修正前：哪裡都沒擋，而且**刪除根本沒傳**【測過】(e1)、模擬 R2。migration 218 起：刪除會傳；有活著的筆記時空間照樣顯示、刪除留著（README「空間的刪除」）【測過】 |
+| 有活著的筆記就不能刪空間 | `spaces.deleted` × 筆記的 `space`（跨列） | `spaces.ts:600-602` | 一邊刪空間、另一邊搬筆記進去 | 修正前：哪裡都沒擋，而且**刪除根本沒傳**【測過】(e1)、模擬 R2。migration 218 起：刪除會傳；有活著的筆記時空間照樣顯示、刪除留著（README「空間的刪除」）【測過】。migration 247 起垃圾桶裡的筆記也算（不然那則筆記打不開也清不掉），本機每次進出都重算並推進 epoch（`spaceDeletionView.integration.test.ts`）【測過】 |
 | 有訂閱源就不能刪空間 | `spaces.deleted` × `rss_subscriptions.space` | `spaces.ts:603-605` | 訂閱源在已刪除的空間裡（讀取時 `modules/rss/sources.ts:99` 過濾掉，變成不會動的訂閱） | 哪裡都沒擋【查過】 |
 | 開關的權限（個人空間只有本人能改；發布只有工作區擁有者） | `switch:*` × `kind`／`owner` | `spaces.ts:400,404` | 寫的人當時有權限，轉共用之後的組合沒有人檢查 | 哪裡都沒擋（影響小：對外發布的清單另外過濾個人空間）【查過寫入／推論後果】 |
 | 改了會影響誰看得到的東西就要推進 `membership_epoch` | 成員、`switch:external_ai`、`switch:publish`、筆記的 `space` × `workspaces.membership_epoch`（不是單位） | `mutate({ affectsMembership: true })`（`spaces.ts:408-416, 508-509`） | 合併改了可讀集合，epoch 沒推進，客戶端不重核可讀集合 | 哪裡都沒擋（衍生的東西沒跟上）【推論】 |
@@ -171,7 +171,7 @@ migration 218 之後，每一個情境兩種到達順序都收斂、沒有拒收
 純記憶體的模擬（既有的 `StampedWorld` 與有故障的網路），本機寫入依產品的規則做。**每一個合併步驟之後**，在合併的那一台檢查：
 
 - R1：父層 × 空間
-- R2：活著的筆記不在已刪除的空間裡
+- R2：筆記（活的或在垃圾桶裡的，migration 247 起）不在已刪除的空間裡
 - R3：套上 4.10 之後沒有環
 - R4：套上 4.9 之後，活著的筆記不在垃圾桶裡的父層底下（模擬器自己的狀態；資料庫沒有這個檢視）
 

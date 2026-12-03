@@ -1,5 +1,5 @@
 import { toEmbedUrl, EMBED_IFRAME_SANDBOX, isHttpUrl, splitParagraphs } from "@onden/markdown";
-import { Fragment, useCallback, useRef, useState, useEffect, useContext } from "react";
+import { Fragment, useCallback, useRef, useState, useEffect, useContext, useMemo } from "react";
 import "./CardNode.css";
 import "./MarkdownRenderer.css";
 import { MediaPlayer } from "./MediaPlayer";
@@ -84,6 +84,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
   // checkbox or a [[link]] did nothing).
   const draftRef = useRef(draft);
   useEffect(() => { draftRef.current = draft; }, [draft]);
+  const cardNote = useMemo(() => ({ id }), [id]);
   const toggleCardTask = useCallback((index: number) => {
     const current = draftRef.current;
     current.edit(toggleTaskLine(current.content, index));
@@ -506,8 +507,11 @@ export function CardNode({ id, data, selected }: NodeProps) {
                 // which same-titled note). No `nodes`: the label resolves on
                 // click, not per card on every render.
                 onNavigate={openCardLink}
+                // The card's note: its anchors, so a task line's box shows its
+                // task as the editor's does (lib/taskLineBoxes.ts).
+                from={cardNote}
                 // Toggle the source task line and save through the existing
-                // body-update path.
+                // body-update path (a task line's box writes the task instead).
                 onToggleTask={toggleCardTask}
               >
                 {draft.content}

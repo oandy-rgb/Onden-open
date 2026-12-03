@@ -38,4 +38,8 @@
 // carried with genesis stamps only travel by bundle too (ai_edit_suggestions and their items, actor_prefs, review_states, focus_sessions, block_link_bindings,
 // actors: stampedMerge/dbUnits.ts UNIT_SOURCES). Everything of 9 (`meta.resent`, the delete's `seen` of every row it took) holds for those tables too. A node of
 // version 9 would refuse those labels (`bundle_scope`) and read a bundle's slug as no unit.
-export const SYNC_DATA_SHAPE_VERSION = 10;
+// 11 (older PDF notes converted to pages, services/pdfPageConversion.ts; migration 244 is only its ledger): a node of this version may hold a PDF
+// note as `note_pages` + `note_ink` + `pdf_text` with its `pdf_url` and `ink_data` deleted, where a node of version 10 still holds and draws the
+// older shape. Only the server converts (proposal pdf-pages-in-note-2026-11-16.md §4.3); a node of 10 that exchanged with it would take the
+// deletes of `pdf_url` / `ink_data` against strokes it drew in the older shape (one side deleted, the other changed), so the two do not exchange.
+export const SYNC_DATA_SHAPE_VERSION = 11;

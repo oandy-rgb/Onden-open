@@ -62,7 +62,7 @@ PGlite 只有一條連線，而後端假設「握著交易的 client 之外，�
 | `ONDEN_PGLITE_SNAPSHOT` | `dumpDataDir()` 產生的 tar：第一次開啟從它還原，不必重跑 150 支遷移（測試與桌面預建庫用）。 |
 | `ONDEN_SEARCH_ENGINE=portable\|pgroonga` | 強制搜尋引擎；預設依資料庫有沒有 pgroonga 自動選。 |
 
-PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`，並建 `content_nodes_trgm_idx`（`pg_trgm` GIN，供可攜搜尋）。這些只在 PGlite 路徑做，**沒有新增遷移**，正式伺服器的結構不變。
+PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`，並建 `content_nodes_trgm_idx` 與 `node_attributes_pdf_text_trgm_idx`（`pg_trgm` GIN，供可攜搜尋；後者建在 migration 245 的 `pdf_text_plain(value)` 上，取代被 `portableMigrationSql` 拿掉的 pgroonga 索引）。這些只在 PGlite 路徑做，正式伺服器的結構不變。
 
 ## 3. 請求上下文：結論
 
@@ -89,16 +89,16 @@ PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`，並建 `co
 
 ## 4. 搜尋：兩個實作
 
-`nodeSearch.ts` 只負責「工作區、標籤、屬性、`readableScopeSql`、LIMIT」，文字比對、排序、摘要關鍵字向 `TextSearchEngine.build(alias, queryText, params)` 要三段 SQL：`match`、`order`、`keywords`。**`readableScopeSql` 仍在同一條 SQL 的 WHERE 裡**，LIMIT 落在已授權的列上；沒有應用程式複過濾。結果形狀（`id,title,slug,node_type,snippet,is_task`）不變。資料庫有 pgroonga 就用它，否則可攜版（`ONDEN_SEARCH_ENGINE` 可強制）。
+`nodeSearch.ts` 只負責「工作區、標籤、屬性、`readableScopeSql`、LIMIT」，文字比對、排序、摘要關鍵字向 `TextSearchEngine.build(alias, queryText, params)` 要四段 SQL：`match`、`order`、`keywords`、`pdfText`（摘要的第二個來源）。**`readableScopeSql` 仍在同一條 SQL 的 WHERE 裡**，LIMIT 落在已授權的列上；沒有應用程式複過濾。結果形狀（`id,title,slug,node_type,snippet,is_task`）不變。資料庫有 pgroonga 就用它，否則可攜版（`ONDEN_SEARCH_ENGINE` 可強制）。
 
 | | pgroonga（正式伺服器，行為不變） | 可攜版（PGlite、沒有 pgroonga 的 Postgres） |
 | --- | --- | --- |
-| 比對 | `title &@~ q OR markdown &@~ q` | 每個詞 `ILIKE '%詞%'`（跳脫 `%`、`_`），整句查詢要在標題成立、或在內文成立（與 pgroonga 同樣的「標題或內文」語意） |
+| 比對 | `title &@~ q OR markdown &@~ q OR id = ANY(PDF 文字命中的筆記)` | 每個詞 `ILIKE '%詞%'`（跳脫 `%`、`_`），整句查詢要在標題成立、在內文成立、或在 PDF 文字成立（與 pgroonga 同樣的語意）。PDF 文字是 `pdf_text` 的頁文字（`pdf_text_plain`，一頁一行，不是 JSON），內文沒有命中時摘要取自它；只靠它命中的筆記排在標題、內文命中之後 |
 | 查詢語法 | Groonga 語法 | 詞（AND）、`"片語"`、`a OR b`、`-排除`；其餘 Groonga 語法（欄位限定、括號、萬用字元）當一般文字。**OR 與空白的優先序**：可攜版是 OR 結合較緊（`a b OR c`＝a 且 (b 或 c)）；pgroonga 的優先序**未查證**，兩者可能不同 |
 | 只有排除（`-x`） | 不命中 | 不命中（一致） |
 | 排序 | 標題相同 → 標題開頭相同 → `pgroonga_score` | 標題相同 → 標題開頭相同 → 自訂分數（詞在標題 1000＋內文出現次數，上限 999，各詞相加）。**第三層以後的相關性不同**，`pgroonga_score` 無法重現 |
 | 摘要關鍵字 | `pgroonga_query_extract_keywords`（片語整個、OR 與排除不算） | 同語意，由應用程式從解析結果組成 `ARRAY[...]` |
-| 索引 | pgroonga 索引 | 1 字、2 字詞＝循序掃描；3 字以上用 `pg_trgm` GIN（實驗：1 萬篇約 3 ms，無索引 2 字詞約 160 ms，10 萬篇會到秒級） |
+| 索引 | pgroonga 索引（PDF 文字：`node_attributes_pdf_text_pgroonga_idx`） | 1 字、2 字詞＝循序掃描；3 字以上用 `pg_trgm` GIN（實驗：1 萬篇約 3 ms，無索引 2 字詞約 160 ms，10 萬篇會到秒級）。**2026-12-02 查到**：標題、內文的式子包在 `coalesce` 裡，對不上 `content_nodes_trgm_idx`，真 Postgres 的查詢計畫是循序掃描（[錯誤紀錄](../agents/mistakes/2026-12-02-af7c4192.md)）；PDF 文字的式子沒有包，用得到它的索引 |
 | 標題前綴的召回 | `&@~` 比對整個 token：`Note 6` 找得到 `Note 6 draft`，找不到黏在一起的 `Note 60`（不是排序問題，是召回） | `ILIKE` 子字串：兩者都找到。排序四級（相同 → 開頭 → 整句包含 → 其餘）兩邊一樣，`textSearchEngines.integration.test.ts` 的黏字案例只在可攜版斷言 |
 | 大小寫、全形半形 | pgroonga 正規化 | `ILIKE` 只處理大小寫；全形半形、Unicode 正規化**不做**（與前端離線 LIKE 搜尋一致） |
 

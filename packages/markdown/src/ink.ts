@@ -53,8 +53,8 @@ import { INK_DEFAULT_PAGE_WIDTH, decodeInk, encodeInk, isRecord, mergeIntervals,
 import type { DecodedInk, EraseInterval, ErasedIntervals, InkDocument, InkEnvelope } from "./inkFormat.js";
 
 export {
-  decodePdfInk, drawingStrokeId, drawingStrokesToInk, emptyPageDoc, pagesFromLegacy, readPdfInk, recordFrame, withUnits,
-  type PdfInkRecord, type PdfRecordStroke,
+  decodePdfInk, drawingStrokeId, drawingStrokesToInk, emptyPageDoc, notebookWithPdfPages, pagesFromLegacy, pdfInkAsPages, readPdfInk, recordFrame, storedStrokeCount, withUnits,
+  type PdfInkPagesReading, type PdfInkPagesRefusal, type PdfInkRecord, type PdfRecordStroke,
 } from "./pdfLegacyInk.js";
 export {
   emptyInkPages, pdfPageRecord, pdfPageOfKey, inkPageOrder, notePages, noteDoc, blankPageRecord, withPageAppended, withPageDoc, legacyFingerprint, currentUnits, INK_PAGE_UNITS, INK_NOTE_MIN_HEIGHT,

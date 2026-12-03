@@ -399,3 +399,11 @@ export async function storeAttributeState(actor: ActorCtx, workspaceId: string, 
     [workspaceId, nodeId, key, state.value, state.value_type, state.is_inheritable, state.source],
   );
 }
+
+/** The note's attributes of `keys` as stored (value, type, inheritance, source), read in the caller's transaction: for a system job (no actor,
+ *  no read policy: the PDF page conversion) or a write whose caller already checked its actor may read the note (history restoreInkVersion).
+ *  Here, beside the one writer of an attribute row, so a history writer can read it without importing nodeReads (which imports history). */
+export async function storedAttributesForJob(workspaceId: string, noteId: string, keys: readonly string[]): Promise<Array<{ key: string; value: string; value_type: string; is_inheritable: boolean; source: string }>> {
+  return db.selectFrom("node_attributes").select(["key", "value", "value_type", "is_inheritable", "source"])
+    .where("workspace_id", "=", workspaceId).where("node_id", "=", noteId).where("key", "in", [...keys]).execute();
+}

@@ -9,7 +9,9 @@ import { encodeSnapshot, type AttributeState, type SnapshotScope } from "../even
 import { readInkValue } from "../inkChunks.js";
 import type { EventRow, RestoreError, RestoreResult } from "../restoreContract.js";
 import { recordRestore, requireRestoreTransaction } from "./record.js";
-import { historyIncomplete } from "./refusals.js";
+import { historyIncomplete, pdfBecamePages } from "./refusals.js";
+import { decodeInk, INK_DATA_ATTR } from "@onden/markdown/ink";
+import { NOTE_PAGES_ATTR } from "@onden/markdown/contract";
 import { isVersionedInkKey, recordVersion, versionBeforeEvent } from "../../spine/noteVersions.js";
 
 export type AttributeRestorePreview = {
@@ -23,7 +25,7 @@ export type AttributeRestorePreview = {
   can_apply_cleanly: boolean;
   force_available: false;
   reason?: string;
-  conflict_code?: "state_conflict" | "history_incomplete" | "already_in_state";
+  conflict_code?: "state_conflict" | "history_incomplete" | "already_in_state" | "pdf_became_pages";
 };
 
 const scopeOf = (row: EventRow): SnapshotScope => ({ workspaceId: row.workspace_id, nodeId: row.target_id });
@@ -90,8 +92,20 @@ type AttributeInspection = {
   key: string;
   current: AttributeState | null;
   previous: AttributeState | null;
-  refusal?: Extract<RestoreError, { code: "state_conflict" | "history_incomplete" | "already_in_state" }>;
+  refusal?: Extract<RestoreError, { code: "state_conflict" | "history_incomplete" | "already_in_state" | "pdf_became_pages" }>;
 };
+
+const PDF_URL_ATTR = "pdf_url";
+
+/** Whether restoring `previous` would bring back the older shape of a PDF note whose PDF is now its pages (it has `note_pages` and no
+ *  `pdf_url`: the PDF page conversion, services/pdfPageConversion.ts, or a new upload): its `pdf_url`, or a PDF envelope into `ink_data`
+ *  (the 「內容」 tab would turn into a page of that drawing). A drawing from before goes back with 「回到這張」, into the pages. */
+async function bringsBackOlderPdfShape(row: EventRow, key: string, previous: AttributeState | null): Promise<boolean> {
+  if (previous === null || (key !== PDF_URL_ATTR && (key !== INK_DATA_ATTR || decodeInk(previous.value).kind !== "pdf"))) return false;
+  const shape = new Set((await db.selectFrom("node_attributes").select("key")
+    .where("workspace_id", "=", row.workspace_id).where("node_id", "=", row.target_id).where("key", "in", [PDF_URL_ATTR, NOTE_PAGES_ATTR]).execute()).map((r) => r.key));
+  return shape.has(NOTE_PAGES_ATTR) && !shape.has(PDF_URL_ATTR);
+}
 
 /** Preview and mutation interpret the same before/after state. The mutation
  * also locks the existing row; restoreEvent owns the append lock and savepoint
@@ -138,6 +152,9 @@ async function inspectAttribute(row: EventRow, lock: boolean): Promise<Attribute
   // exists today. There is no inverse that could justify deleting today's row.
   if ((row.event_type === "ATTRIBUTE_DELETED" && before.state === null) || equalState(typed(current), previous)) {
     return { ...inspection, refusal: { code: "already_in_state", status: 409, detail: "this attribute change is already restored or changed no state" } };
+  }
+  if (await bringsBackOlderPdfShape(row, key, previous)) {
+    return { ...inspection, refusal: pdfBecamePages("this note's PDF is now its pages; its older shape is not brought back") };
   }
 
   const after = row.event_type === "ATTRIBUTE_DELETED" ? { state: null } : await decodeSnapshot(row.payload, scopeOf(row));

@@ -1,6 +1,6 @@
 # 復原審核與寫入契約
 
-> 狀態：現行（最後確認 2026-11-22）
+> 狀態：現行（最後確認 2026-12-02）
 > 涵蓋：packages/backend/src/services/eventRestore/**
 
 2026-09-08 至 2026-09-09。分兩批以「筆記復原」與「屬性／標籤復原」為完整使用案例，追查版本復原、事件反向操作、收件匣拒絕、
@@ -93,6 +93,9 @@ cascade 一般按數字事件 ID 逆序，最後處理主事件。垃圾桶復�
 例如 policy-only 復原不清掉後來新增的 fields，color-only 復原不把新名稱改回去。
 name／slug 實際有改的部分成組比對，不能一半恢復、一半套用另一段歷史；舊名稱被占用回衝突。
 `state_conflict` 和 `history_incomplete` 都回 409、不可強制，收件匣不得將它們標成已拒絕完成。
+PDF 筆記轉成頁面之後（有 `note_pages`、沒有 `pdf_url`；`services/pdfPageConversion.ts`），復原若會把 `pdf_url` 或 `ink_data` 的 PDF 信封放回去，
+回 409 `pdf_became_pages`、什麼都不寫（`attributes.ts` `bringsBackOlderPdfShape`，預覽與套用同一個判斷）：放回去會讓「內容」分頁變回那張筆跡。
+要找回轉換前的筆跡走「回到這張」（`services/history/inkChanges.ts` `restoreInkVersion`），它把筆畫寫進 `note_ink`（見 [ink-attributes.md](ink-attributes.md)）。
 
 正向事件也要服從同一資料契約。共用 `encodeSnapshot` 隱藏 ink hash 與普通值的編碼差異；
 任務和評分保留 SQL 真正留下的 metadata，不以「這個畫面通常用 text／false」代替實際資料。

@@ -11,14 +11,18 @@
 // Only the counts are sent with a list; the two drawings behind a row are fetched when someone opens it
 // (inkChangeValues), after canReadNode, so an unreadable note yields no drawing.
 
-import { INK_KIND_ATTR, inkChangeSummary, type InkKind } from "@onden/markdown/ink";
+import { INK_DATA_ATTR, INK_KIND_ATTR, NOTE_INK_ATTR, decodeInk, inkChangeSummary, notebookWithPdfPages, pdfInkAsPages, type InkKind } from "@onden/markdown/ink";
+import { NOTE_PAGES_ATTR } from "@onden/markdown/contract";
 import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import { shownAuthorKind, shownAuthorName } from "../authorName.js";
 import type { ActorCtx } from "../../types.js";
 import { canReadNode } from "../readPolicy.js";
 import { readInkValues } from "../inkChunks.js";
-import { setNodeAttribute, type AttributeWriteResult } from "../attributeWrites.js";
+import { setNodeAttribute, type AttributeInput, type AttributeWriteResult } from "../attributeWrites.js";
+import { withEventTransaction } from "../../spine/eventTransaction.js";
+import { CodedStatusError } from "../../statusError.js";
+import { storedAttributesForJob } from "../attributeChange.js";
 import { sqlDayStart } from "../../localDay.js";
 import { EDIT_VERSION_SQL, STATE_VERSION_SQL } from "./bodyEvents.js";
 import { resolveVersionKey } from "../../spine/noteVersions.js";
@@ -150,6 +154,8 @@ export async function inkChangeValues(
  *  authority, recorded as an ordinary ATTRIBUTE_SET so it shows in History and can be undone like any edit. The
  *  stored drawing is replaced whole (no merge: restoring is a decision to take later strokes out). A save of the
  *  board from before migration 172 (stored under `ink_data`) is restored into `board_ink`.
+ *  A PDF note's drawing from before the PDF page conversion (a PDF envelope in `ink_data`, on a note that now has `note_pages` and no `pdf_url`) goes
+ *  into its pages instead (pdfVersionIntoPages): writing `ink_data` back would turn its 「內容」 tab into a page of that drawing.
  *  null when `actor` cannot read the note, `versionId` is not a version of this kind of this note, or its drawing is
  *  no longer stored (or the version removed the drawing: there is nothing to put back). */
 export async function restoreInkVersion(
@@ -161,5 +167,28 @@ export async function restoreInkVersion(
   if (key === null) return null;
   const value = (await drawingsOf(workspaceId, unit, [{ nodeId, key }])).get(`${nodeId}:${key}`);
   if (!value) return null;
-  return setNodeAttribute({ workspaceId, actor, nodeId, attribute: { key: unit, value, value_type: "text" } });
+  // The note's shape is read after the workspace's event lock, which the write below joins: a conversion cannot come in between.
+  return withEventTransaction(workspaceId, async () => {
+    const intoPages = unit === INK_DATA_ATTR && decodeInk(value).kind === "pdf" ? await pdfVersionIntoPages(workspaceId, nodeId, value) : null;
+    const attribute: AttributeInput = intoPages ?? { key: unit, value, value_type: "text" };
+    return setNodeAttribute({ workspaceId, actor, nodeId, attribute });
+  });
+}
+
+/** What putting back `envelope` (a PDF note's drawing as the older shape stored it) writes on a note whose PDF is now its pages
+ *  (`note_pages` and no `pdf_url`): `note_ink` with the envelope's PDF pages (@onden/markdown/ink pdfInkAsPages, as the conversion read it) in place of the
+ *  note's, its other pages kept (notebookWithPdfPages), sent with the stored value as its base so a concurrent save merges. null for any other
+ *  note (one that still has `pdf_url`): the envelope goes back into `ink_data`, as before the conversion. Refused (409 pdf_became_pages) when the
+ *  envelope cannot be carried into pages whole (a highlight, a newer app's format) or the note's pages are a newer app's: nothing is written.
+ *  Called inside restoreInkVersion's write transaction, after its read check. */
+async function pdfVersionIntoPages(workspaceId: string, nodeId: string, envelope: string): Promise<AttributeInput | null> {
+  const stored = new Map((await storedAttributesForJob(workspaceId, nodeId, ["pdf_url", NOTE_PAGES_ATTR, "pdf_annotations", NOTE_INK_ATTR])).map((row) => [row.key, row.value]));
+  if (stored.has("pdf_url") || !stored.has(NOTE_PAGES_ATTR)) return null;
+  const refused = () => new CodedStatusError(409, "pdf_became_pages", "this drawing cannot be put into the note's pages as it was");
+  const reading = pdfInkAsPages(envelope, stored.get("pdf_annotations"));
+  if (!reading.ok) throw refused();
+  const noteInk = stored.get(NOTE_INK_ATTR);
+  const value = notebookWithPdfPages(noteInk, reading.units);
+  if (value === null) throw refused();
+  return { key: NOTE_INK_ATTR, value, value_type: "text", base_value: noteInk ?? "" };
 }

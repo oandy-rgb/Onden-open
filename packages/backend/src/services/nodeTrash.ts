@@ -59,6 +59,7 @@ import {
 import type { PurgeItemResult, PurgePreview, PurgeResult } from "@onden/contract";
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
 import { isTag } from "@onden/markdown/contract";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export class NodeTrashError extends Error {
   /** `code`: a stable reason the app can word (purge refusals). */
@@ -613,7 +614,7 @@ const writtenAgain = (oc: OnConflictBuilder<DB, "trash_groups">) => oc.columns([
  *  markTrashed (and, like it, a tag's notes' value types are retyped). */
 export async function markLive(workspaceId: string, nodeId: string): Promise<void> {
   const current = (await q<{ id: string; title: string; node_type: string; slug: string; reserved_key: string | null; markdown: string | null }>(
-    `SELECT id, title, node_type, slug, reserved_key, markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [workspaceId, nodeId],
+    `SELECT id, title, node_type, slug, reserved_key, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [workspaceId, nodeId],
   )).rows[0];
   if (!current) return;
   const slug = await slugForTitle(workspaceId, current, current.title);

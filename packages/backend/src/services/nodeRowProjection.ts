@@ -6,6 +6,7 @@
 
 import { holderViewsSql } from "./functionRefSql.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
+import { shownMarkdownSql } from "./shownBodySql.js";
 
 /** Events about a note that are not a change to it: its saved views
  *  (services/noteViews.ts, COLLECTION_VIEW_* aimed at the note so only its
@@ -54,9 +55,10 @@ export function nodeRowColumnsSql(alias: string, { attrs = true, markdown = true
   // `collection_views` is composed from the node's saved-view references (functionRefs, B2): clients get the
   // same array they always had, and the column of that name (frozen since migration 188) is never sent.
   const columns = NODE_COLUMNS_WITHOUT_MARKDOWN.map((c) => c === "collection_views" ? `${holderViewsSql(alias)} AS collection_views` : `${alias}.${c}`);
+  // the text the note SHOWS (shownBody.ts): its stored body, or its heads merged as a view while it holds more than one
   const own = markdown
-    ? `${columns.join(", ")}, ${alias}.markdown`
-    : `${columns.join(", ")}, '' AS markdown, char_length(${alias}.markdown) AS body_len`;
+    ? `${columns.join(", ")}, ${shownMarkdownSql(alias)} AS markdown`
+    : `${columns.join(", ")}, '' AS markdown, char_length(${shownMarkdownSql(alias)}) AS body_len`;
   return `${own},
     COALESCE(
       (SELECT array_agg(t.id)

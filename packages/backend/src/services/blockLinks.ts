@@ -18,6 +18,7 @@ import { confirmAnchorCandidate, ensureBlockAnchor, listNoteAnchors, partSpanAt,
 import { StatusError } from "../statusError.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { isNote } from "@onden/markdown/contract";
+import { SHOWN_MARKDOWN_OF_S } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** A refusal with nothing written. The client does not branch on it (`bind` is best effort and swallows it; a
  *  confirmation shows the generic failure notice), so it carries a plain English reason, not a code. */
@@ -153,7 +154,7 @@ export async function countBlockLinks(actor: ActorCtx, workspaceId: string, note
   const params: unknown[] = [workspaceId, anchorIds];
   const scope = readableScopeSql(actor, "s", params);
   const rows = (await q<{ anchor_id: string; link_text: string; markdown: string }>(
-    `SELECT b.anchor_id, b.link_text, s.markdown
+    `SELECT b.anchor_id, b.link_text, ${SHOWN_MARKDOWN_OF_S} AS markdown
        FROM block_link_bindings b JOIN content_nodes s ON s.id = b.note_id
       WHERE b.workspace_id = $1 AND b.anchor_id = ANY($2::text[]) AND ${liveNodeSql("s")} AND ${scope}
       LIMIT 2000`, params,

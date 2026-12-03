@@ -16,6 +16,8 @@ import { moveAnchors, NO_POSITION, type AnchorState, type MovedHow } from "./map
 import { verifiedEditorChanges, type EditorBodyChange } from "./changes.js";
 import { enqueueAnchorRecovery } from "./recoverIntent.js";
 import type { AnchorStatus } from "@onden/contract";
+import { anchorStateOfFact } from "./mapping.js";
+import type { AnchorFact } from "../../spine/stampedMerge/index.js";
 
 type AnchorRow = {
   anchor_id: string; note_id: string; from_utf16: number; to_utf16: number; at_body_hash: string;
@@ -432,6 +434,9 @@ export type BodyMove = {
   /** The body event this move belongs to and who made it: anchors that change state are recorded as events
    *  caused by it (ANCHOR_EVENTS). Without it nothing is recorded. */
   cause?: { actor: ActorCtx; eventId: string };
+  /** Anchors as they stand on `before` when their rows were measured on another text: a note that showed its body heads merged (services/shownBody.ts
+   *  anchorsOnShownBody, the merge core's mergeAnchors). Each is moved from that place, trusted, and written whether or not the move changed it. */
+  placedOnBefore?: readonly AnchorFact[];
 };
 
 /**
@@ -501,11 +506,12 @@ export async function moveAnchorsForBodyChange(move: BodyMove): Promise<BodyMove
   const editorChanges = before !== null && move.bodyChange !== undefined
     ? verifiedEditorChanges(move.bodyChange.changes, before, after) : null;
   const afterHash = sha256Hex(after);
-  const moved = moveAnchors(rows.rows.map(toState), {
+  const placed = new Map((before === null ? [] : move.placedOnBefore ?? []).map((f) => [f.anchorId, f] as const));
+  const moved = moveAnchors(rows.rows.map((r) => (placed.has(r.anchor_id) ? anchorStateOfFact(placed.get(r.anchor_id)!) : toState(r))), {
     before, after, editorChanges,
-    trusted: (id) => beforeHash !== null && hashOf.get(id) === beforeHash,
-    settled: (id) => hashOf.get(id) === afterHash,
-  });
+    trusted: (id) => placed.has(id) || (beforeHash !== null && hashOf.get(id) === beforeHash),
+    settled: (id) => !placed.has(id) && hashOf.get(id) === afterHash,
+  }).map((m) => (placed.has(m.anchorId) ? { ...m, changed: true } : m));
 
   const statusBefore = new Map(rows.rows.map((r) => [r.anchor_id, r.status]));
   const changed = moved.filter((m) => m.changed);

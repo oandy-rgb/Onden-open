@@ -10,7 +10,7 @@
 // file sits above the note save, which updateTask must not import.
 
 import { taskBoxEdit, withLineTime } from "@onden/markdown";
-import { parseNoteBlocks } from "../../services/blockAnchors/index.js";
+import { shownNoteBlocks } from "../../services/shownBody.js";
 import { q } from "../../db.js";
 import { setTaskLineHook, type TaskLineChange } from "../../services/taskLineHook.js";
 import { updateNode } from "../../services/nodeUpdate.js";
@@ -19,13 +19,18 @@ import { liveNodeSql } from "../../spine/nodeSql.js";
 /** Bring task `taskId`'s line in step: the box ticked to match `status`, the
  *  time at the start of its text to match `time`. Cancelling leaves the box. */
 export async function syncTaskLine({ workspaceId, taskId, status, time, actor }: TaskLineChange): Promise<void> {
-  const line = (await q<{ note_id: string; block_ref: string; markdown: string }>(
-    `SELECT b.note_id, b.block_ref, n.markdown FROM block_nodes b JOIN content_nodes n ON n.id = b.note_id
+  const row = (await q<{ note_id: string; block_ref: string }>(
+    `SELECT b.note_id, b.block_ref FROM block_nodes b JOIN content_nodes n ON n.id = b.note_id
       WHERE b.workspace_id = $1 AND b.task_id = $2 AND b.hidden_at IS NULL AND ${liveNodeSql("n")}
       FOR UPDATE OF n`, [workspaceId, taskId],
   )).rows[0];
-  if (!line) return;
-  const block = (await parseNoteBlocks(workspaceId, line.note_id, line.markdown)).find((b) => b.ref === line.block_ref);
+  if (!row) return;
+  // the line as the note shows it (services/shownBody.ts): while its body holds two heads, their merge, with the anchors carried onto it, so a line only
+  // the other head has is found too; the save below is over that text
+  const view = await shownNoteBlocks(workspaceId, row.note_id);
+  if (!view) return;
+  const line = { ...row, markdown: view.markdown };
+  const block = view.blocks.find((b) => b.ref === line.block_ref);
   if (!block) return;
   // A `{task}` line that never got a box (tagged before the box came with the tag, or written by AI / an import)
   // gets one now, in this same save, unless the change is only a cancel (that leaves the line as it is).

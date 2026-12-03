@@ -17,6 +17,7 @@ import { AgentSessionError } from "./agentSessionError.js";
 import { agentCanWriteSpace, agentSessionsEnabled, loadRunner, mayDirect, runnerAvailable, type AgentRunner, type AgentSession } from "./agentSessions.js";
 import { chooseRuntime, runtimeFor, type RuntimeKind } from "./agentRuntime/index.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 class ExistingRequest extends Error {
   constructor(readonly sessionId: string) { super("existing_request"); }
@@ -73,7 +74,7 @@ export async function startAiSession<P = undefined>(
       },
       apply: async ({ eventId }): Promise<AgentSession> => {
         const note = (await q<{ id: string; space_id: string; markdown: string }>(
-          `SELECT id::text, space_id::text, markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()} FOR UPDATE`, [workspaceId, input.nodeId])).rows[0];
+          `SELECT id::text, space_id::text, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()} FOR UPDATE`, [workspaceId, input.nodeId])).rows[0];
         if (!note) throw new AgentSessionError("not_found", "note not found", 404);
         const prepared = await input.prepare?.(note) as P;
         const role = await loadRunner(workspaceId, { actorId: input.agentActorId });

@@ -7,6 +7,7 @@ import { canReadMedia } from "../mediaAccess.js";
 import { mediaFiles } from "../mediaFiles.js";
 import { bodyMediaIds, mediaSize, refToMediaId, type NoteAttachment } from "./attachmentRefs.js";
 import type { AgentTool } from "./types.js";
+import { SHOWN_MARKDOWN_OF_N } from "../shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 // Fetch one file a note's body references (a phone screenshot pasted into a
 // bug note, say). Two gates, both must pass:
@@ -55,7 +56,7 @@ export const getAttachment: AgentTool<z.infer<typeof Args>, GetAttachmentResult>
     const params: unknown[] = [workspaceId, nodeId];
     const scope = readableScopeSql(actor, "n", params);
     const node = (await pool.query<{ markdown: string | null }>(
-      `SELECT n.markdown FROM content_nodes n
+      `SELECT ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes n
         WHERE n.workspace_id = $1 AND n.id = $2 AND ${scope}`,
       params,
     )).rows[0];

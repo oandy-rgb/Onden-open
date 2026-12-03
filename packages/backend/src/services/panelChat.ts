@@ -28,6 +28,7 @@ import type { ChatScope } from "./panelChatPrompt.js";
 import type { ChatSource, ChatTurn } from "@onden/contract";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { assertUndoableBy } from "../spine/authority.js";
+import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export const CHAT_TEXT_MAX = 2_000;
 /** Extra notes and tags a question may bring in (the current note is always in). */
@@ -156,7 +157,7 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
     const params: unknown[] = [workspaceId, [...allRead]];
     const scope = readableScopeSql(actor, "n", params);
     for (const r of (await q<{ id: string; markdown: string }>(
-      `SELECT n.id::text, n.markdown FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${liveNodeSql("n")} AND ${scope}`, params)).rows) {
+      `SELECT n.id::text, ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${liveNodeSql("n")} AND ${scope}`, params)).rows) {
       bodies.set(r.id, r.markdown);
     }
   }

@@ -1,6 +1,7 @@
 import { withQuietStamps } from "../spine/stamps.js";
 import { db } from "../dbKysely.js";
 import { withViews } from "./functionRefs.js";
+import { anchorsOnShownBody, shownBodiesOf } from "./shownBody.js";
 import { appendOrderKey, assertOrderKey, respaceIfTooLong, translateLegacySortOrder } from "./orderKeys.js";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
@@ -371,7 +372,12 @@ async function saveNodeChange(
       [workspaceId, id],
     );
     if (!current.rows[0]) throw new NodeUpdateError("node not found", 404);
-    const oldRow = await withViews(workspaceId, current.rows[0]);
+    const stored = await withViews(workspaceId, current.rows[0]);
+    // The body a save replaces is the text the note SHOWS (services/shownBody.ts): while its body holds two heads, their merge. The editor loaded that text, so
+    // the merge base, the no-op test and the undo patch compare against it, and the save is an ordinary write that has seen every head (the heads end). The
+    // anchors were measured on the stored body (the winning head): a save over a merged view places them on the shown text first (applyBodyChange below).
+    const storedBody = (stored.markdown as string) ?? "";
+    const oldRow: StoredNode = { ...stored, markdown: (await shownBodiesOf(workspaceId, [id])).get(id) ?? storedBody };
     await assertAuthority(actor, writeAuthority);
     const { input: planned, baseMarkdown, ...record } = await plan(oldRow);
     // Titles are stored in NFC (D58), as createNote stores them.
@@ -561,12 +567,17 @@ async function saveNodeChange(
           // itself a body change, it runs the same chain.
           await applyBodyChange({
             workspaceId, nodeId: updated.id as string, title: updated.title as string,
-            markdown: updated.markdown as string, previousMarkdown: oldBody, bodyChange: record.bodyChange, adoptAnchors: record.adoptAnchors, eventId, actor,
+            // over a merged view the anchors are first placed on the shown text (the merge core's mergeAnchors), then moved with the edit made on it
+            ...(oldBody !== storedBody
+              ? { previousMarkdown: oldBody, anchorsOnPrevious: await anchorsOnShownBody(workspaceId, id, oldBody) }
+              : { previousMarkdown: storedBody }),
+            markdown: updated.markdown as string, bodyChange: record.bodyChange, adoptAnchors: record.adoptAnchors, eventId, actor,
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,
           });
         }
-        return { node: updated, eventId };
+        // the row as the editor reads it: while a merged view stands (a save that left the body alone), the text it shows, not the winning head
+        return { node: { ...updated, markdown: (await shownBodiesOf(workspaceId, [id])).get(id) ?? updated.markdown }, eventId };
       },
     });
     if (tagRename === null) return { ...result!, bodyConflicts };

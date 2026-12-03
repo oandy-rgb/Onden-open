@@ -716,6 +716,19 @@ export interface NotePointers {
   workspace_id: string;
 }
 
+export interface NoteShownBodies {
+  head_content_hash: string;
+  head_field: Generated<string>;
+  head_origin: string;
+  head_row: string;
+  head_seq: Int8;
+  head_table: Generated<string>;
+  kind: string;
+  markdown: string;
+  node_id: string;
+  workspace_id: string;
+}
+
 export interface NoteVersionEvents {
   event_id: Int8;
   note_id: string;
@@ -1189,6 +1202,7 @@ export interface DB {
   note_block_refs: NoteBlockRefs;
   note_link_index: NoteLinkIndex;
   note_pointers: NotePointers;
+  note_shown_bodies: NoteShownBodies;
   note_version_events: NoteVersionEvents;
   note_version_positions: NoteVersionPositions;
   note_versions: NoteVersions;

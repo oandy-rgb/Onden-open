@@ -29,6 +29,8 @@ import { freezeDesign, savedDesign, type UnpublishedRef } from "./frozenDesign.j
 import type { Manifest } from "./types.js";
 import { recordSnapshotMedia } from "../../../services/snapshotMedia.js";
 import { candidateDiagrams, type SubmittedDiagram } from "./diagrams.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "../../../services/shownBodySql.js"; // the text a note shows (services/shownBody.ts)
+
 
 /** Who publishes: an ActorCtx, or its id and type alone (an approved agent
  *  request, outbox effects), which read as that person. */
@@ -133,7 +135,7 @@ async function frozenPublishedNodes(
   // (frontend lib/childOrder), not by title (D64).
   const nodes = await q<{ id: string; slug: string; title: string }>(
     `SELECT id, node_type, title, slug, updated_at, parent_id, order_key, order_stamp, created_at,
-            CASE WHEN $3::uuid IS NULL OR id = $3::uuid THEN markdown ELSE '' END AS markdown
+            CASE WHEN $3::uuid IS NULL OR id = $3::uuid THEN ${SHOWN_MARKDOWN_OF_CONTENT_NODES} ELSE '' END AS markdown
      FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])
      ORDER BY created_at ASC, id ASC`,
     [workspaceId, publishedIds, onlyNoteId ?? null],

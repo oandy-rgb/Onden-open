@@ -13,8 +13,10 @@
 //     trash keeps none to a live note (what it pointed at when deleted is unknown;
 //     pointing at a same-named live twin would be a guess).
 
+import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import { syncWikilinkEdges } from "./wikilinkEdges.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export type RestoredLinks = {
   /** The restored note. */
@@ -48,7 +50,8 @@ export async function settleWikilinkEdges(workspaceId: string, notes: RestoredLi
       await db.deleteFrom("node_edges").where("workspace_id", "=", workspaceId).where("source_node_id", "=", note.id).where("origin", "=", "wikilink")
         .where("target_node_id", "in", db.selectFrom("content_nodes").select("id").where("deleted_at", "is", null)).execute();
     } else {
-      const row = await db.selectFrom("content_nodes").select("markdown").where("id", "=", note.id).executeTakeFirst();
+      // the links of the text the note shows (services/shownBody.ts), as every derivation of its links
+      const row = await db.selectFrom("content_nodes").select(sql<string>`${sql.raw(SHOWN_MARKDOWN_OF_CONTENT_NODES)}`.as("markdown")).where("id", "=", note.id).executeTakeFirst();
       await syncWikilinkEdges(workspaceId, note.id, row?.markdown ?? "");
     }
   }

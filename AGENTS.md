@@ -120,6 +120,7 @@
 - Markdown 語法、段落、標題、連結、閱讀時間 → `@onden/markdown`；首頁設計資料型別與驗證 → `@onden/site`。
 - 搜尋筆記（側欄、指令面板、`((`）→ `reads.notes.search`（`lib/data/noteSearch.ts`）：伺服器優先、離線退回本機、最後錯字容忍；查詢語法 `parseSearchQuery` 在 `@onden/markdown`。不另寫第二套。
 - 前端讀寫伺服器 → `packages/frontend/src/lib/data`。後端寫入 → 領域操作／`spine/mutate.ts`；讀取權限與空間範圍 → `services/readPolicy.ts`。
+- 一則筆記給人看的內文（兩台各改過時是頭合起來的檢視，不寫回）→ 後端 `services/shownBody.ts`（`shownBodiesOf`、SQL 用 `shownBodySql.ts` 的 `shownMarkdownSql`）；同步、修改包、快照讀 `content_nodes.markdown`（勝出的頭）。
 - 後端新的資料庫查詢 → `dbKysely.ts` 的 `db`（有型別，走 `q()` 所以共用交易）；型別由 `npm run db:types` 從 migrations 產生；舊的手寫 `q()` SQL 逐檔只減不增（規則 `be-raw-sql`）。見 [portable-backend.md §9](docs/architecture/portable-backend.md)。
 - 日期與「今天」→ 前端 `lib/localDate.ts`（頁面用 `hooks/useToday.ts`）、後端 `localDay.ts`；日期加減（`addDays`／`daysBetween`／`addMonths`）與「是不是日曆日」（`isCalendarDay`）是 `@onden/markdown` 的，兩邊都從那裡來。
 - 選日期 → `components/ui` 的 `DatePicker`（不再用原生 `<input type="date">`，守門：`packages/markdown/src/test/guards/tasks-time.guard.test.ts`）；一段文字是哪一天 → `@onden/markdown` 的 `parseDateText`（內部走 `parseTaskInput`／`toCalendarDate`）；月曆格 → `buildMonthGrid`／`stepMonth`（只吃工作區的「今天」，不讀裝置日期）；是不是日記 → `dayNoteDate`；某天被編輯的筆記＝`services/history` 的「儲存」（`saveOnDaySql`），日記頁的時間線與歷史共用。

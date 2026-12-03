@@ -16,6 +16,7 @@ import { filterByCapability } from "../../spine/spaceScope.js";
 import { NOT_SYSTEM_NODE_SQL } from "../../spine/reservedNodes.js";
 import type { ActorCtx } from "../../types.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_C } from "../shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** A numbered source ([n] in a rendered prompt). */
 export type Source = {
@@ -107,8 +108,8 @@ export async function gatherSearch(
         `SELECT id, title, slug FROM content_nodes
           WHERE workspace_id = $1 AND ${liveNodeSql()} AND node_type = 'content'
             AND id = ANY($4::uuid[])
-            AND (title || ' ' || markdown) ILIKE ANY($2::text[])
-          ORDER BY (SELECT count(*) FROM unnest($2::text[]) AS term WHERE (title || ' ' || markdown) ILIKE term) DESC,
+            AND (title || ' ' || ${SHOWN_MARKDOWN_OF_CONTENT_NODES}) ILIKE ANY($2::text[])
+          ORDER BY (SELECT count(*) FROM unnest($2::text[]) AS term WHERE (title || ' ' || ${SHOWN_MARKDOWN_OF_CONTENT_NODES}) ILIKE term) DESC,
                    updated_at DESC
           LIMIT $3`,
         [workspaceId, terms.map((t) => `%${t}%`), limit, [...readable]],
@@ -135,7 +136,7 @@ export async function gatherSearch(
             SELECT 1 FROM content_nodes c
              WHERE c.workspace_id = $1 AND c.space_id = s.space_id AND ${liveNodeSql("c")}
                AND c.node_type = 'content' AND c.id = ANY($3::uuid[])
-               AND (c.title || ' ' || c.markdown) ILIKE ANY($2::text[])
+               AND (c.title || ' ' || ${SHOWN_MARKDOWN_OF_C}) ILIKE ANY($2::text[])
           )
           LIMIT 10`,
         [workspaceId, terms.map((t) => `%${t}%`), held],
@@ -144,7 +145,7 @@ export async function gatherSearch(
 
   const bodies = visible.length
     ? await pool.query<{ id: string; title: string; slug: string; markdown: string }>(
-        `SELECT id, title, slug, markdown FROM content_nodes WHERE id = ANY($1::uuid[])`,
+        `SELECT id, title, slug, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes WHERE id = ANY($1::uuid[])`,
         [visible.map((h) => h.id)],
       )
     : { rows: [] as Array<{ id: string; title: string; slug: string; markdown: string }> };
@@ -180,7 +181,7 @@ async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: s
   const blockedSpaceIds = await spacesOf(workspaceId, ids.filter((id) => readableAll.has(id) && !readable.has(id)));
   const rows = allowed.length
     ? (await pool.query<{ id: string; title: string; slug: string; markdown: string }>(
-        `SELECT id::text, title, slug, markdown FROM content_nodes
+        `SELECT id::text, title, slug, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes
           WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND ${liveNodeSql()}`,
         [workspaceId, allowed],
       )).rows

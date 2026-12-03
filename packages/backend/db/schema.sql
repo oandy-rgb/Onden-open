@@ -3953,6 +3953,7 @@ INSERT INTO schema_migrations (version) VALUES ('251_import_identity_travels') O
 INSERT INTO schema_migrations (version) VALUES ('252_approved_pack_value') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('253_rss_seen_travels') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('254_note_fields_are_units') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('255_note_shown_bodies') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('256_space_sealing_reserved') ON CONFLICT (version) DO NOTHING;
 
 --
@@ -8926,3 +8927,23 @@ CREATE OR REPLACE TRIGGER spaces_sync_stamp_update AFTER UPDATE OF name, kind, o
   EXECUTE FUNCTION sync_stamp_trigger('spaces', 'id', 'workspace_id', 'name=name,kind=kind,owner=owner_actor_id,deleted=written_deleted_at,sealing=sealing', '', '', '');
 CREATE OR REPLACE TRIGGER spaces_sync_stamp_delete AFTER DELETE ON spaces FOR EACH ROW
   EXECUTE FUNCTION sync_stamp_trigger('spaces', 'id', 'workspace_id', 'name=name,kind=kind,owner=owner_actor_id,deleted=written_deleted_at,sealing=sealing', '', '', '');
+
+
+-- 255: what a note shows while its body unit holds more than one head, a derived projection of the heads (db/migrations/255_note_shown_bodies.sql)
+CREATE TABLE IF NOT EXISTS note_shown_bodies (
+  node_id uuid PRIMARY KEY REFERENCES content_nodes (id) ON DELETE CASCADE,
+  workspace_id uuid NOT NULL,
+  markdown text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('merged', 'conflict', 'needs-decision')),
+  head_table text NOT NULL DEFAULT 'content_nodes' CHECK (head_table = 'content_nodes'),
+  head_row text NOT NULL,
+  head_field text NOT NULL DEFAULT 'body' CHECK (head_field = 'body'),
+  head_origin text NOT NULL,
+  head_seq bigint NOT NULL,
+  head_content_hash text NOT NULL,
+  CHECK (head_row = node_id::text),
+  FOREIGN KEY (workspace_id, head_table, head_row, head_field, head_origin, head_seq, head_content_hash)
+    REFERENCES sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash) ON DELETE CASCADE
+);
+-- the foreign key's own columns: a merge or a save deletes heads often, and each delete looks here for the rows that go with it
+CREATE INDEX IF NOT EXISTS note_shown_bodies_head_idx ON note_shown_bodies (workspace_id, head_table, head_row, head_field, head_origin, head_seq, head_content_hash);

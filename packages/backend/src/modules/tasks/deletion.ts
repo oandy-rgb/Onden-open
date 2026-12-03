@@ -27,7 +27,7 @@ import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import { canPlaceUnder } from "../../services/nodePlacement.js";
 import { deleteEventMeta, trashNode, undeleteNode } from "../../services/nodeTrash.js";
-import { ensureBlockAnchor, parseNoteBlocks } from "../../services/blockAnchors/index.js";
+import { ensureBlockAnchor } from "../../services/blockAnchors/index.js";
 import { taskRowById } from "../../services/tasksStore.js";
 import type { ActorCtx } from "../../types.js";
 import type { TaskLineOutcome } from "../../services/taskSeam.js";
@@ -60,8 +60,8 @@ export async function deleteTaskLine(authenticated: ActorCtx | null, id: string)
     // Deleting only the node would leave the line for the note's next save to bring the task back (and cutting the link
     // instead would make that save mint a new task from it): the delete is refused whole.
     if (!(await canPlaceUnder(actor, workspaceId, line.note_id))) throw new NodeTrashError(404, "note not found");
-    const body = line.markdown ?? "";
-    const block = (await parseNoteBlocks(workspaceId, line.note_id, body)).find((b) => b.ref === line.block_ref);
+    const body = line.markdown; // the text the note shows (lineOfTask)
+    const block = line.block;
     if (!block) throw new NodeTrashError(409, "task line not found in its note", "task_line_not_found");
 
     const without = await takeLineOut({

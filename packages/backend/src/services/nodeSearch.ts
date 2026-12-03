@@ -7,6 +7,7 @@ import { NOT_SYSTEM_NODE_SQL } from "../spine/reservedNodes.js";
 import type { ActorCtx } from "../types.js";
 import { parseSearchQuery, snippetAround, type Snippet } from "@onden/markdown";
 import { textSearchEngine } from "./textSearch.js";
+import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
 
 import { liveNodeSql } from "../spine/nodeSql.js";
 // Node search extracted from routes/nodes.ts. Parses the query DSL
@@ -123,7 +124,7 @@ export async function searchNodes(workspaceId: string, raw: string, actor: Actor
   // whole; OR / -excluded dropped). the extension's HTML snippet function is not used: it
   // returns HTML-escaped fragments (`&amp;`, `&lt;`) that the app showed
   // literally, over raw markdown.
-  const snippetCols = text ? `, n.markdown AS snippet_body, ${text.keywords} AS snippet_terms` : ``;
+  const snippetCols = text ? `, ${SHOWN_MARKDOWN_OF_N} AS snippet_body, ${text.keywords} AS snippet_terms` : ``;
   // Pure-filter queries have no relevance, so they order by recency.
   const orderExpr = text ? text.order : `n.updated_at DESC`;
 

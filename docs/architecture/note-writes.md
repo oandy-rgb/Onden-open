@@ -1,6 +1,6 @@
 # 筆記寫入模組
 
-> 狀態：現行（最後確認 2026-11-24）
+> 狀態：現行（最後確認 2026-12-03）
 > 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/frontend/src/lib/data/noteWriter.ts
 
 這次局部重構把「畫面想改什麼」與「如何可靠保存」分開。主要入口是
@@ -21,6 +21,9 @@ API、SQLite、離線佇列、回復與錯誤提示。
 
 一般操作只需要表達意圖，例如 `writer.patch(id, { title })`。編輯器可以另傳
 `baseMarkdown` 保留伺服器三方合併所需資訊，以及 `keepalive` 表示頁面離開保存。
+伺服器那一端（`services/nodeUpdate.ts`）拿來比的「被取代的內文」是這則筆記**顯示**的那份：兩台各改過、內文有兩個頭時，是頭合起來的檢視
+（`services/shownBody.ts`，[stampedMerge README](../../packages/backend/src/spine/stampedMerge/README.md)「內文的頭合起來是檢視」），編輯器載入的也是它；
+存檔是一筆看過所有頭的普通寫入，兩個版本就此結束。
 
 ## 保存契約
 

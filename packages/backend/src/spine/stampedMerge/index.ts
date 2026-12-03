@@ -8,3 +8,8 @@ export type { RowsReport } from "./dbRows.js";
 export { checkMergedRows, localSlugsOf, notesMovedWith, resendRowsOnRemadeNotes, storeMergedRows } from "./dbRows.js";
 export type { SkewGate, Stamp } from "./unit.js";
 export { GENESIS_STAMP_ORIGIN } from "./unit.js";
+// what a note shows of its body unit, a view of its heads (services/shownBody.ts is the caller: the one writer of the projection)
+export type { AnchorFact, BodyMergeFn, BodyResolution } from "./body.js";
+export type { BodyVersion, MoveAnchorsFn } from "./anchorMerge.js";
+export { anchorsOfVersion, bodyBaseHashOf, resolveBodyAnchors, shownBodyOf, shownHeadsOf } from "./body.js";
+export { readUnit } from "./dbUnits.js";

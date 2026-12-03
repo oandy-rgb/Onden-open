@@ -14,6 +14,7 @@
 | 事件附加鎖 | `spine/eventLock.ts` 的 `lockEventAppend` | `dupSweep.guard.test.ts` |
 | 新的區塊 id | `@onden/markdown` 的 `newBlockId` | `dupSweep.guard.test.ts` |
 | 「哪些事件算儲存」 | `services/history/bodyEvents.ts` 的 `bodyEventSql` | `dupSweep.guard.test.ts` |
+| 讀一則筆記給人看的內文（編輯器、搜尋、連結、網站、匯出、AI；兩台各改過時是頭合起來的檢視）；寫那份投影 | `services/shownBody.ts`（`shownBodiesOf`、唯一寫入者 `refreshShownBodies`），SQL 用 `services/shownBodySql.ts` 的 `shownMarkdownSql`；修改包與快照不讀它 | `shownBodyNeverTravels.guard.test.ts` |
 | 復原的 `history_incomplete`／`state_conflict` 拒絕 | `services/eventRestore/refusals.ts` | `dupSweep.guard.test.ts` |
 | 路徑中的 bigint id | `routes/params.ts` 的 `parseBigintId`（其他請求輸入也各有一個讀取者） | `dupSweep.guard.test.ts`、`dup-b2-input.guard.test.ts` |
 | 新筆記預設落點（個人空間或預設空間） | `services/spaces.ts` | `dupSweep.guard.test.ts` |

@@ -30,6 +30,7 @@ import { CodedStatusError } from "../statusError.js";
 import type { DeletedNotesChoice, MovePreview, SpaceDeletePreview, SpaceKind, SpacePermission } from "@onden/contract";
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
 import { isTag } from "@onden/markdown/contract";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export type SpaceRow = {
   id: string;
@@ -346,7 +347,7 @@ export async function relinkAfterMove(workspaceId: string, ids: string[]): Promi
         AND ${notTagNodeSql("t")} AND s.space_id IS DISTINCT FROM t.space_id`,
     [workspaceId, ids]);
   const moved = await q<{ id: string; markdown: string | null }>(
-    `SELECT id::text, markdown FROM content_nodes WHERE id = ANY($1::uuid[]) AND ${liveNodeSql()}`, [ids]);
+    `SELECT id::text, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes WHERE id = ANY($1::uuid[]) AND ${liveNodeSql()}`, [ids]);
   for (const n of moved.rows) await syncWikilinkEdges(workspaceId, n.id, n.markdown ?? "");
   await relinkTarget(workspaceId, moved.rows.map((n) => n.id));
 }

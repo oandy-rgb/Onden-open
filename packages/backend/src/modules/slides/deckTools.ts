@@ -12,7 +12,7 @@ import { assertWriteModeAllows } from "../../spine/toolScope.js";
 import { StatusError } from "../../statusError.js";
 import { setNodeAttribute } from "../../services/attributeWrites.js";
 import { recordAttributeChange } from "../../services/attributeChange.js";
-import { noteAnchorRanges } from "../../services/blockAnchors/index.js";
+import { shownBlocksOf } from "../../services/shownBody.js";
 import { readableNote, type AgentTool, type ReadableNote } from "../../services/agentTools/index.js";
 
 // A note's 「簡報」 view for an agent: the pages the app cuts from the note (the same
@@ -41,7 +41,8 @@ async function slidesDataOf(nodeId: string): Promise<SlidesData> {
 
 /** The note's pages as the app cuts them: paragraph anchors keep a heading's page key steady across title edits. */
 async function pagesOfNote(workspaceId: string, note: ReadableNote): Promise<SlidePage[]> {
-  return pagesOf(note.markdown, await noteAnchorRanges(workspaceId, note.id));
+  // note.markdown is the text the note shows (readableNote): its anchors there, so a page of a merged view keeps its key (services/shownBody.ts)
+  return pagesOf(note.markdown, (await shownBlocksOf(workspaceId, note.id))?.anchors ?? []);
 }
 
 const noteNotFound = () => new StatusError(404, "note not found");

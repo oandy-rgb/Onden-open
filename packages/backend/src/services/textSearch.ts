@@ -1,6 +1,7 @@
 import { q } from "../db.js";
 import { config } from "../config.js";
 import { containsPattern } from "../utils.js";
+import { shownMarkdownSql } from "./shownBodySql.js";
 
 // The one place that knows HOW note text is matched, ranked and highlighted.
 // nodeSearch.ts builds the rest of the query (workspace, tags, attributes,
@@ -47,13 +48,37 @@ function titleTiersFirst(alias: string, rawIdx: number): string {
   return `(${title} = ${typed}) DESC, starts_with(${title}, ${typed}) DESC, (strpos(${title}, ${typed}) > 0) DESC`;
 }
 
+/**
+ * "The title matches, or the text the note SHOWS matches" (services/shownBody.ts: the stored body, or, for a note whose body holds two heads, the merged
+ * view in note_shown_bodies), spelled so the stored body's own index still answers it. `title` is the title's test over `alias`; `bodyHolds(text)` the
+ * body's test over a text column.
+ *
+ *     (title OR bodyHolds(alias.markdown) OR alias.id = ANY(ARRAY(SELECT node_id FROM note_shown_bodies WHERE bodyHolds(markdown))))
+ *     AND (alias.id <> ALL(ARRAY(SELECT node_id FROM note_shown_bodies WHERE NOT bodyHolds(markdown))) OR title)
+ *
+ * A note without a row: the second line holds, the first is the old `title OR markdown`. A note whose view matches: the first line holds by its id, the
+ * second because its id is not among the views that do not match. A note whose view does not match: only its title can match.
+ * Why the indexes are still used: neither subquery names `alias`, so each is an uncorrelated InitPlan, worked out once per statement over the handful of
+ * rows of note_shown_bodies, and its result is a constant array. The first line is then an OR of three tests an index answers on the notes table (the text
+ * index on title and on markdown, the primary key on `id = ANY(constant)`): a BitmapOr, the index scans of before plus a key look-up. A correlated EXISTS
+ * inside that OR (the first spelling) can be no index arm, so the whole OR fell back to testing every note of the workspace. The second line is a filter
+ * on the rows found; `<> ALL` comes first, so a row with no view never runs the title test again. pgroonga_score reads the text index's score of a row
+ * found through it; a row found only through its view scores 0 (it still sorts by the title tiers first).
+ * Known difference: a view has no text index, so pgroonga tests it row by row, nearer a substring search (stampedMerge/README 「沒做到的」).
+ */
+function shownTextMatchSql(alias: string, title: string, bodyHolds: (text: string) => string): string {
+  return `((${title} OR ${bodyHolds(`${alias}.markdown`)}`
+    + ` OR ${alias}.id = ANY(ARRAY(SELECT sb.node_id FROM note_shown_bodies sb WHERE ${bodyHolds("sb.markdown")})))`
+    + ` AND (${alias}.id <> ALL(ARRAY(SELECT sb.node_id FROM note_shown_bodies sb WHERE NOT ${bodyHolds("sb.markdown")})) OR ${title}))`;
+}
+
 export const pgroongaEngine: TextSearchEngine = {
   name: "pgroonga",
   build(alias, queryText, params) {
     params.push(queryText);
     const i = params.length;
     return {
-      match: `(${alias}.title &@~ $${i} OR ${alias}.markdown &@~ $${i})`,
+      match: shownTextMatchSql(alias, `${alias}.title &@~ $${i}`, (text) => `${text} &@~ $${i}`),
       order: `${titleTiersFirst(alias, i)}, pgroonga_score(${alias}.tableoid, ${alias}.ctid) DESC`,
       // Phrases whole; OR and -excluded words dropped (D76).
       keywords: `pgroonga_query_extract_keywords($${i})`,
@@ -97,29 +122,32 @@ export const portableEngine: TextSearchEngine = {
       if (!patternIdx.has(term)) { params.push(containsPattern(term)); patternIdx.set(term, params.length); }
       return `$${patternIdx.get(term)}`;
     };
+    /** The title holds `term` (escaped by containsPattern above): the relevance's title weight. */
+    const titleHas = (term: string) => `${alias}.title ILIKE ${pattern(term)}`;
     const raw = (term: string) => {
       if (!rawIdx.has(term)) { params.push(term); rawIdx.set(term, params.length); }
       return `$${rawIdx.get(term)}`;
     };
     // Like pgroonga's `title &@~ q OR markdown &@~ q`: the whole query must hold in the title, or in the body.
-    const holdsIn = (column: string): string => {
-      const col = `coalesce(${alias}.${column}, '')`;
+    const holdsIn = (text: string): string => {
+      const col = `coalesce(${text}, '')`;
       const parts = [
         ...groups.map((g) => `(${g.map((t) => `${col} ILIKE ${pattern(t)}`).join(" OR ")})`),
         ...excluded.map((t) => `${col} NOT ILIKE ${pattern(t)}`),
       ];
       return parts.length > 0 && groups.length > 0 ? `(${parts.join(" AND ")})` : "false";
     };
-    const match = `(${holdsIn("title")} OR ${holdsIn("markdown")})`;
-
+    const body = shownMarkdownSql(alias); // the text the note shows (shownBody.ts), for the score of the rows found
+    // no word to look for (only exclusions): nothing matches, as pgroonga answers; no view to look in either
+    const match = groups.length === 0 ? "(false OR false)" : shownTextMatchSql(alias, holdsIn(`${alias}.title`), holdsIn);
     const terms = groups.flat();
     params.push(queryText);
     const whole = params.length;
     // Relevance: a term in the title weighs 1000, each body occurrence 1 (capped), summed over the terms.
     const score = terms.length === 0 ? "0" : terms.map((t) => {
       const r = raw(t);
-      return `(CASE WHEN ${alias}.title ILIKE ${pattern(t)} THEN 1000 ELSE 0 END`
-        + ` + least(999, (length(coalesce(${alias}.markdown, '')) - length(replace(lower(coalesce(${alias}.markdown, '')), lower(${r}), ''))) / greatest(length(${r}), 1)))`;
+      return `(CASE WHEN ${titleHas(t)} THEN 1000 ELSE 0 END`
+        + ` + least(999, (length(coalesce(${body}, '')) - length(replace(lower(coalesce(${body}, '')), lower(${r}), ''))) / greatest(length(${r}), 1)))`;
     }).join(" + ");
     return {
       match,

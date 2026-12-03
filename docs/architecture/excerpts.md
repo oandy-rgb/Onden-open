@@ -2,14 +2,14 @@
 
 > 狀態：現行（最後確認 2026-11-20）
 
-> 狀態：RSS 劃線已實作（2026-10-29）。PDF 劃線、「閱讀頁依網址找出劃線」尚未做，見下方「之後」。
-> 涵蓋：packages/markdown/src/excerpt.ts, packages/frontend/src/lib/noteExportExcerpts.ts, packages/backend/src/modules/website/publishing/excerptEmbeds.ts
+> 狀態：RSS 劃線已實作（2026-10-29）；筆記 PDF 頁面上的劃線已實作（2026-12-03，只有頁面清單 `note_pages` 的筆記，舊的整篇 PDF 筆記不變）。「閱讀頁依網址找出劃線」尚未做，見下方「之後」。
+> 涵蓋：packages/markdown/src/excerpt.ts, packages/frontend/src/lib/noteExportExcerpts.ts, packages/backend/src/modules/website/publishing/excerptEmbeds.ts, packages/frontend/src/lib/data/noteBodyEdits.ts, packages/frontend/src/modules/handwriting/usePdfMarks.ts
 
 ## 這是什麼
 
-一段**別人寫的文字**，連同它的出處，存在**你的筆記**裡。RSS 文章劃線就是寫一個摘錄；之後 PDF 劃線寫同一種。
-格式與解析只有一份：`packages/markdown/src/excerpt.ts`（前後端共用；守門測試 `frontend/src/test/guards/excerpts.guard.test.ts`
-擋應用程式自己再寫第二套）。
+一段**別人寫的文字**，連同它的出處，存在**你的筆記**裡。RSS 文章劃線就是寫一個摘錄；筆記 PDF 頁面上的「劃線」寫同一種。
+格式與解析只有一份：`packages/markdown/src/excerpt.ts`（前後端共用）；寫進筆記只有一個附加函式：`packages/frontend/src/lib/data/noteBodyEdits.ts`
+的 `appendExcerpt`（RSS 與 PDF 共用；守門測試 `packages/frontend/src/test/guards/excerpts.guard.test.ts` 擋應用程式自己再寫第二套格式或第二個附加函式）。
 
 ## 格式
 
@@ -30,19 +30,23 @@
   `exact` 是引文本身，前後文用來分辨同一段文字在頁面出現兩次的情況。
 - **`^id`** 用既有的區塊 id 文法（`blockId.ts`）；呼叫端挑一個筆記裡還沒用過的（`existingIds`）傳進去。
 - 只有**帶連結**的來源行才算摘錄（`parseExcerpts`）。沒有網址的文章仍會寫成引用加 `^id`，可以嵌入，但不會被當成「已知的摘錄」。
+- **PDF 的頁**：來源多一個 `page`，連結寫成 `檔案網址#page=N:~:text=…`（PDF 標準的開頁參數在前，同一段文字片段在後）；
+  `parseExcerpts` 讀回 `page`。網頁的摘錄沒有 `page` 這個欄位，讀法與以前完全相同。例：
+  `> — [生物學講義](/api/media/<檔名>#page=3:~:text=前文-,引文,-後文) · 第 3 頁`（「第 3 頁」放在訂閱名稱的位置，給人看）。
 
-`parseExcerpts(markdown)` 回傳 `{ id, exact, prefix, suffix, url（去掉 fragment）, title, feed }[]`；
+`parseExcerpts(markdown)` 回傳 `{ id, exact, prefix, suffix, url（去掉 fragment）, title, feed, page? }[]`；
 `sameExcerpt` 以「網址（去掉 fragment）＋原文（空白壓成一格）」判斷是不是同一段。
 
 ## 放哪（規則）
 
-**業主 2026-11-17／18 決定（尚未實作，設計見[提案 4.5](proposals/pdf-highlights-as-excerpts-2026-11-17.md)）：存的時候不問放哪。**
+**業主 2026-11-17／18 決定（設計見[提案 4.5](proposals/pdf-highlights-as-excerpts-2026-11-17.md)）：存的時候不問放哪。**
 
-- **原文是你的筆記**（PDF 筆記）→ 摘錄放在它**自己的「內容」分頁**；沒有「內容」分頁時第一次存就自動加上，不先問。
+- **原文是你的筆記**（PDF 筆記）→ 摘錄放在它**自己的「內容」分頁**；「內容」被隱藏時存了就自動顯示，不先問。**已實作**（2026-12-03，
+  頁面清單筆記的 PDF 頁；`usePdfMarks.ts`）。框一塊頁面區域的引用（`![[筆記|ink=<頁 key>@x,y,w,h]]`）在 PDF 頁上也是同一個落點、同一個附加函式。
 - **原文不是你的**（RSS 文章、網頁）→ 預設放**收件匣**，設定（`captureDestinationPref`）裡可以改成今天的日記或某則筆記；**不問**。
-  同一篇文章存的幾段收成一組（容器筆記裡一節，標題是文章名與出處），不是每篇一則筆記。
+  同一篇文章存的幾段收成一組（容器筆記裡一節，標題是文章名與出處），不是每篇一則筆記。**尚未實作。**
 
-**現況（程式仍是舊規則）**：預設是今天的日記（日記模組開啟時）；其次是上次用的筆記（沿用 `defaultQuoteTarget` / `rememberQuoteTarget`）；或選別篇。
+**RSS 的現況（程式仍是舊規則）**：預設是今天的日記（日記模組開啟時）；其次是上次用的筆記（沿用 `defaultQuoteTarget` / `rememberQuoteTarget`）；或選別篇。
 
 其他筆記要用同一段，**嵌入它**（`![[筆記#^id]]`），不複製文字。「寫點什麼」帶的本次引用也是嵌入。
 
@@ -68,8 +72,7 @@
 
 ## 之後
 
-- **PDF 劃線**：在 PDF 筆記裡呼叫同一個 `excerptBlock`，來源行的連結指向 PDF 本身（頁碼/座標另定，不放進 Text Fragment）；
-  `parseExcerpts` 需要的只是「引用 + 帶連結的來源行 + `^id`」，不必改。
+- **舊的整篇 PDF 筆記（`pdf_url`）的劃線**：仍是 `ink_data` 裡的位置紀錄，搬成摘錄是提案第 5 步，要業主另行同意。
 - **閱讀頁依網址找出劃線**（打開 RSS 文章時把已劃的段落標出來）：需要「網址 → 摘錄」的索引。目前只能掃本機筆記，
   對少量筆記可行，筆記多了不夠。建議方向：後端在儲存筆記時用 `parseExcerpts` 抽出 `(note_id, url, exact, prefix, suffix, id)`
   存成可查詢的列（跟區塊錨點同一個時機與權限範圍，用 `readPolicy` 過濾），前端 `GET` 一次取回一個網址的全部摘錄再比對文字。

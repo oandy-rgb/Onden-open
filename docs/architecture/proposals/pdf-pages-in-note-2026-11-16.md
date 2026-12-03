@@ -404,3 +404,23 @@ insertBlankPage(noteId, { afterPageKey: string | "end" }): Promise<{ key: string
 
 離線：刪頁與加 PDF 都擋下並說明（刪頁要先讀其他層的現值；PDF 要上傳）。空白頁照舊可以離線加（寫入排隊）。
 
+## 14. 劃線實作時與本文不同的地方（2026-12-03）
+
+照[劃線提案](pdf-highlights-as-excerpts-2026-11-17.md)的建議 C 與 4.5、本文 §2.5、§6.1 M7 與 S2 做（issue #2322，熱修：不加 migration、後端不動）；與兩份文件不同或沒寫到的：
+
+| 文件怎麼寫 | 實作怎麼做 | 為什麼 |
+| --- | --- | --- |
+| 劃線提案 C：每頁用 `locateQuote` 畫色塊；頁 key 寫成 `pdf:3` | 色塊照做（`lib/pdf/locateQuote.ts`，同一檔也有反方向：拖過的範圍是哪一段文字，`quoteBetween`）。頁 key 是頁面清單的 `<段的前綴>:<n>`（例如 `r1:3`），區域引用也寫這個 key；`pdf:<n>` 只屬於舊的整篇 PDF 筆記 | 新形狀的頁 key 由 `note_pages` 決定（本文 §11），寫 `pdf:3` 會指到不存在的頁 |
+| 劃線提案第 3 步：「劃線清單」 | **沒做**；「內容」分頁就是清單（摘錄都在那裡） | 這張只做劃線本身；清單要另外設計畫面 |
+| 劃線提案：`appendExcerpt(noteId, source, quote)` | `lib/data/noteBodyEdits.ts` 的 `appendExcerpt(noteId, quote, source)`，第一次用到才載入（開機不載）；RSS 的 `appendQuote` 改用它，`appendToNote` 也搬到同一檔，RSS 只是轉出口。另有 `cutFromNote`（「移除」用） | 一個附加函式（守門：`excerpts.guard.test.ts`）；開機預算只准調低 |
+| 來源行 `… · 第 12 頁` | 照做：頁碼在連結的 `#page=N`，「第 N 頁」放在訂閱名稱的位置，用存的那一刻的介面語言 | 匯出的 Markdown 離開 Onden 也看得懂是哪一頁 |
+| 「→ 卡片」＝`moveBlockToChildNote(摘錄的錨點)` | 用同一個後端操作的「選取」版（`moveSelectionToChildNote`，同一條路由、同一個事件、引用跟著走），以摘錄在內文的位置與文字送出 | 離線劃的摘錄還沒有錨點；編輯器的段落選單也不讓引用區塊走錨點那條（`paragraphToMove` 對引用回 null）。效果相同：摘錄搬進子筆記、原處換成 `![[子筆記]]` |
+| 子筆記升級後色塊仍要畫 | 照做：掃這則筆記與它的子筆記在本機的內文（沒有伺服器索引）。子筆記裡的劃線只有「移除」，沒有「→ 卡片」 | 劃線提案 §5 問題 5、6 的建議 |
+| M7：點標記出現「移除」，復原也涵蓋 | 「移除」＝把那段摘錄從它所在的筆記內文拿掉（一次合併寫入），提示的「復原」放回原處；筆跡不動 | 色塊是算出來的，拿掉摘錄色塊就不見 |
+| 4.5：沒有「內容」時第一次存就自動加上 | 存完呼叫既有的 `showContentTab`：被隱藏的「內容」顯示出來並排到最後，不問 | 同一個入口，不另寫 |
+| 劃線提案第 4 步：面積劃線＝區域引用，等 #1577 把來源擴到 `note_ink` | 這張一起做：「引用」工具在 PDF 頁上多一個「加到內容」（照舊也能「複製引用」），附加用同一個函式；嵌入時 `lib/embedSources.ts` 對頁面清單的 PDF 頁讀 `note_pages`、`note_ink`，用 pdf.js 只畫那一塊（`lib/pdf/regionPicture.ts`，用到才載），筆跡疊在上面 | issue 範圍第 6 點 |
+| 觸控 | 「劃線」是工具列上自己的工具；拖動規則跟「引用」框一樣（筆與滑鼠一定可以，手指在「手指只捲動」時捲動；`hooks/usePageTextDrag.ts`），元件不讀 `pointerType` | 平板沒有 Alt 鍵、S Pen 在這個分頁預設是畫筆 |
+
+不變的：舊的整篇 PDF 筆記（`pdf_url` + `PdfNodeView`）的劃線、→ 卡片、Alt 框選完全沒動；手寫分頁的「引用」仍是複製。
+沒有驗證的：`#page=N:~:text=…` 在各瀏覽器內建 PDF 檢視器裡的行為；已發布網站上 PDF 頁的區域引用（網站沒有 pdf.js，顯示佔位字）；實機（Tab S9）。
+

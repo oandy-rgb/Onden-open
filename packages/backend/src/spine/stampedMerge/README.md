@@ -397,6 +397,10 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 一列在表裡、整個工作區的讀者會拿到、這個讀者卻不會（不是成員的空間）：它被**扣下**，它的標記不送，`upTo` 停在那個來源第一筆被扣下的寫入之前。
 所以收件那台的 `have` 不會越過它沒拿到的寫入；讀者之後成了成員，下一包就送到（`mergeSpaceParent.integration.test.ts`「I5」）。
 不選「送沒有值的標記」：收件那台的 `have` 照樣越過，那筆寫入的內容永遠到不了；也會把讀者讀不到的列的存在告訴它。代價見「接上傳輸前必須完成」。
+**刪掉之後也一樣扣下**：一列被刪掉後只剩標記（墓碑），但它的鍵仍指名它掛在哪則筆記、哪個空間、哪個人身上（`snapshotTables.ts` `keyScopeRefs`：表的 `where` 裡以鍵欄寫的 `{node:t.欄}`、`{space:t.欄}`、`{person:t.欄}`）。
+寄件那台還握有那個對象、而讀者讀不到它時，墓碑照樣扣下（`stampedBundle.ts` `goneOutOfScope`），和那一列還在時同一條規則。之前只看「列在不在表裡」：在朋友專用空間的筆記上放一張卡片（扣下）、再拿掉（墓碑送出），
+收件那台握有一筆它從沒握過的列的刪除，寄件那台的那筆在擁有者的範圍外，兩台永遠不同（`seedReplay` 種子 299448585；固定案例 `stampedBundleGoneOutOfScope.integration.test.ts`，三種指名各一）。
+對象已經不在（筆記被永久刪除）就照舊送出：列是跟著它走的，讀者可能握有過。範圍只由鍵以外的欄決定的列（指標的目標、訂閱的空間），刪掉之後無從判斷，照舊送出（只多告訴讀者一個 id）；範圍同步那一批要另定。
 **轉送**：被扣下的寫入之後那個來源的寫入照樣送到（收件那台存下，`have` 停在扣下的之前），所以一台可能握有某個來源超過它 `have` 的寫入；它再送給第三台時，`holds` 是它送出的每個標記與頭的最大號碼（不只是 `have`），`upTo` 仍是沒有缺口的那一段。之前 `holds` 只看 `have`，第三台收到超過 `holds` 的標記就 `bundle_stamp_beyond_cut`，永遠拒收（`stampedSawThreeNodes.integration.test.ts` 的隨機三台找到的，種子 902）。
 
 ### COMMIT 時才檢查的錯誤

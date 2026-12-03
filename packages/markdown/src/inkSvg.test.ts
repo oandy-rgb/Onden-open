@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INK_SHAPE_KINDS, UNIFORM_TOOL_ID, encodeInk, inkToSvg, type InkDocument } from "./ink.js";
+import { inkRegionToSvg } from "./inkSvg.js";
 
 const page: InkDocument = {
   version: 1,
@@ -136,5 +137,22 @@ describe("inkToSvg — shapes", () => {
   it("an unknown toolId still renders (degraded to a pen)", () => {
     const svg = inkToSvg({ ...page, strokes: [{ ...page.strokes[0]!, toolId: "pencil" }] })!;
     expect(svg).toContain("<path ");
+  });
+});
+
+describe("inkRegionToSvg with a backdrop (an area of a PDF page)", () => {
+  const backdrop = { href: "data:image/png;base64,AA", at: { x: 10, y: 20, w: 300, h: 100 }, page: { width: 1000, height: 1400 } };
+  it("is a picture of the page even with no strokes stored, the backdrop first", () => {
+    const picture = inkRegionToSvg(null, { page: "r1:3", x: 10, y: 20, w: 300, h: 100 }, { backdrop });
+    expect(picture.kind).toBe("picture");
+    if (picture.kind !== "picture") return;
+    expect(picture.svg).toContain('<image href="data:image/png;base64,AA" x="10.0" y="20.0" width="300.0" height="100.0"');
+    expect(picture.svg).toContain('viewBox="10.0 20.0 300.0 100.0"');
+  });
+  it("is clamped to the page the backdrop names, and outside it is nothing", () => {
+    expect(inkRegionToSvg(null, { page: "r1:3", x: 2000, y: 20, w: 300, h: 100 }, { backdrop }).kind).toBe("outside");
+  });
+  it("without a backdrop nothing changes: no ink is not a drawing", () => {
+    expect(inkRegionToSvg(null, { page: "r1:3", x: 10, y: 20, w: 300, h: 100 }).kind).toBe("notInk");
   });
 });

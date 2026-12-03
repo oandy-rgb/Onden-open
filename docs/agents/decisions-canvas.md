@@ -98,6 +98,9 @@
 - **鏡頭**：一個原生捲動容器；縮放是頁的 CSS 寬度（`PAGE_ZOOM_MIN`–`PAGE_ZOOM_MAX`＝0.5–4）；兩指縮放用 `touchSplit` 預覽，甩動用 `lib/ink/glide.ts`。
   每頁一個引擎，只有畫面附近的頁才有（`PageInkSurface`），其他頁畫 `PageInkSvg`；引擎收掉前先把內容交回 `InkPageSession`（`lib/ink/pageSession.ts`）。
   `tool` 為 `null` 時不掛 `PageInkSurface`（PDF 的選取與文字工具、唯讀手寫），讓文字層收得到指標。頁是固定高度的紙，不會因筆跡往下長。
+- **頁面清單筆記的 PDF 頁上的劃線是摘錄**（2026-12-03）：「劃線」工具（`components/pdf/PdfMarkLayer.tsx`）把選的那段寫成摘錄附加到這則筆記的內文（`lib/data` 的 `noteBodyEdits.appendExcerpt`），
+  色塊每次由頁的文字層算出來（`lib/pdf/locateQuote.ts`），不存座標；「移除」拿掉那段摘錄、「→ 卡片」走區塊→子筆記，子筆記裡的劃線照樣畫。
+  PDF 頁的「引用」框可「加到內容」（同一個附加函式）。舊的整篇 PDF 筆記（`PdfNodeView`）照舊用 `ink_data` 的位置紀錄，兩者並存到搬遷（劃線提案第 5 步）。
 - **PDF 只有一條工具列**（共用 `InkToolbar`，PDF 以 `leadingTools`／`trailingTools` 加「選取」「文字」與 `PageMoreMenu`）；`PdfNodeView` 的 `selectTool` 是唯一換工具入口，離開繪圖工具前先 `commitDrawSession()`；
   Esc 回選取並保留已畫的；復原／重做：文字工具作用在文字框，手形在文字框有步驟時也是，其他工具作用在筆跡。
   清除全部標註先經 `confirmDialog`。「放大畫面」是共用的 `ExpandPaneButton`＋`useExpandedPane`。

@@ -14,9 +14,7 @@ const refusalOf = (p: Promise<void>) => p.then(() => null, (e: Refusal) => ({ co
 
 /** Snapshot tables no bundle carries yet, each with why: A6 does not hold until this is empty, and the centre refuses a join until then. Only shrinks. */
 // ratchet:list a6-not-carried-yet
-const NOT_CARRIED_YET: Readonly<Record<string, string>> = {
-  rss_seen: "its rows hang on an article each node fetches for itself (rss_staging, derived): a mark that arrives before its article is not made, and nothing makes it when the article comes",
-};
+const NOT_CARRIED_YET: Readonly<Record<string, string>> = {};
 const carriedTables = new Set(UNIT_SOURCES.map((s) => s.table));
 const notCarriedToday = Object.keys(NOT_CARRIED_YET).sort();
 
@@ -30,7 +28,7 @@ describe("A6: the lists", () => {
 });
 
 describe.skipIf(!isTestDatabase())("A6: what a snapshot carries, bundles carry or the table is derived", () => {
-  it("refuses while a snapshot table is carried by no bundle, naming exactly those (today rss_seen: the first real join stays impossible until it travels)", async () => {
+  it("refuses while a snapshot table is carried by no bundle, naming exactly those (none today: rss_seen travels since migration 253, so a join is not refused for it)", async () => {
     const refused = await refusalOf(assertTablesCarried());
     if (notCarriedToday.length === 0) expect(refused).toBeNull();
     else {

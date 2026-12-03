@@ -189,23 +189,23 @@ describe.skipIf(!isTestDb)("rss and external calendars: stored values and transa
 
   describe("the stream buffer (staging.ts, fetch.ts)", () => {
     const seenAtOf = async (id: string) => (await one<{ s: string | null }>(`SELECT seen_at::text AS s FROM rss_staging WHERE id = $1`, [id])).s;
-    const personal = async (id: string) => rows<{ actor_id: string; seen: boolean; ts: string }>(`SELECT actor_id::text, seen, pg_typeof(seen_at)::text AS ts FROM rss_seen WHERE staging_id = $1 ORDER BY actor_id::text`, [id]);
+    const personal = async (id: string) => rows<{ actor_id: string; seen: boolean; ts: string }>(`SELECT actor_id::text, seen, pg_typeof(seen_at)::text AS ts FROM rss_seen WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1) ORDER BY actor_id::text`, [id]);
 
     it("markSeen in a private space: one mark per person (upsert flips it and bumps the time), the stream's own seen_at untouched", async () => {
       const s = await source(mine); const a = await article(s); const b = await article(s);
       await tx(() => markSeen([a, b], owner.id, true));
       expect(await personal(a)).toEqual([{ actor_id: owner.id, seen: true, ts: "timestamp with time zone" }]);
-      await seedQ(`UPDATE rss_seen SET seen_at = '2020-01-01T00:00:00Z' WHERE staging_id = $1`, [a]);
+      await seedQ(`UPDATE rss_seen SET seen_at = '2020-01-01T00:00:00Z' WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1)`, [a]);
       await tx(() => markSeen([a], owner.id, false));
       expect((await personal(a)).map((r) => r.seen)).toEqual([false]);
-      expect((await one<{ fresh: boolean }>(`SELECT seen_at > '2021-01-01'::timestamptz AS fresh FROM rss_seen WHERE staging_id = $1`, [a])).fresh).toBe(true);
+      expect((await one<{ fresh: boolean }>(`SELECT seen_at > '2021-01-01'::timestamptz AS fresh FROM rss_seen WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1)`, [a])).fresh).toBe(true);
       expect(await seenAtOf(a)).toBeNull();
       await tx(() => markSeen([], owner.id, true));
     });
 
     it("markSeen in a space with the shared-seen switch: the stream's seen_at is set for everyone (the first time kept), personal marks go; unseen clears it", async () => {
       const s = await source(lab); const a = await article(s); const b = await article(s, { seenAt: "2025-05-05T00:00:00Z" });
-      await seedQ(`INSERT INTO rss_seen (staging_id, actor_id, seen) VALUES ($1, $2, false), ($1, $3, true)`, [a, owner.id, other.id]);
+      await seedQ(`INSERT INTO rss_seen (subscription_id, guid, workspace_id, actor_id, seen) SELECT x.subscription_id, x.guid, x.workspace_id, a.actor, a.seen FROM rss_staging x, (VALUES ($2, false), ($3, true)) a(actor, seen) WHERE x.id = $1`, [a, owner.id, other.id]);
       await tx(() => markSeen([a, b], other.id, true));
       expect(await seenAtOf(a)).not.toBeNull();
       expect((await seenAtOf(b))!.startsWith("2025-05-05")).toBe(true);
@@ -422,7 +422,7 @@ describe.skipIf(!isTestDb)("rss and external calendars: stored values and transa
     const stateOf = async () => ({
       sources: await rows(`SELECT id::text, space_id::text, title, default_tag_ids::text, always_fulltext, last_error, etag, last_fetched_at::text FROM rss_subscriptions WHERE workspace_id = $1 ORDER BY id`, [WS]),
       staging: await rows(`SELECT id::text, saved_node_id::text, body, seen_at::text, tombstoned_at::text FROM rss_staging WHERE workspace_id = $1 ORDER BY id`, [WS]),
-      seen: await rows(`SELECT staging_id::text, actor_id::text, seen, seen_at::text FROM rss_seen ORDER BY staging_id, actor_id`),
+      seen: await rows(`SELECT subscription_id::text, guid, actor_id::text, seen, seen_at::text FROM rss_seen ORDER BY subscription_id, guid, actor_id`),
       outbox: await rows(`SELECT id::text FROM outbox WHERE workspace_id = $1 ORDER BY id`, [WS]),
       calendars: await rows(`SELECT id::text, name, color, enabled, last_error, last_attempt_at::text, last_fetched_at::text FROM external_calendars WHERE workspace_id = $1 ORDER BY id`, [WS]),
       events: await rows(`SELECT calendar_id::text, instance_key FROM external_calendar_events WHERE calendar_id IN (SELECT id FROM external_calendars WHERE workspace_id = $1) ORDER BY 1, 2`, [WS]),

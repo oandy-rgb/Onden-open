@@ -4,6 +4,16 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "→ Card": "→ 卡片",
+  "Drag over the text, then mark it. Tap a mark to remove it or make it a card": "在文字上拖過去，再按「劃線」。點一下劃線可以移除或變成卡片",
+  "Add to Content": "加到內容",
+  "Mark removed.": "已移除劃線。",
+  "Mark removed on this device. It will sync when the server is reachable.": "已在這台裝置移除劃線，連上伺服器後會同步。",
+  "Marked. It is in this note's 「Content」.": "已劃線，存在這則筆記的「內容」。",
+  "Marked on this device. It will sync when the server is reachable.": "已在這台裝置劃線，連上伺服器後會同步。",
+  "Added to this note's 「Content」.": "已加到這則筆記的「內容」。",
+  "Added on this device. It will sync when the server is reachable.": "已加在這台裝置，連上伺服器後會同步。",
+  "That part has changed since. Look at the note and try again.": "那一段已經改過了。請看一下筆記再試一次。",
   "These cards are already connected.": "這兩張卡片已經相連。",
   "Image": "圖片",
   "Go back to the board's own centre to change it.": "先回到白板原本的中心，才能修改。",

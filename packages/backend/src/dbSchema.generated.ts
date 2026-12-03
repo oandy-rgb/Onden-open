@@ -860,9 +860,11 @@ export interface RssMutes {
 
 export interface RssSeen {
   actor_id: string;
+  guid: string;
   seen: Generated<boolean>;
   seen_at: Generated<Timestamp>;
-  staging_id: string;
+  subscription_id: string;
+  workspace_id: string;
 }
 
 export interface RssStaging {

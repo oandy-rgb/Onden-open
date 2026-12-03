@@ -56,6 +56,13 @@ for (const engine of ["chromium", "mobile-chrome"]) {
   const run = spawnSync(process.execPath, [pagesAddDelete, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
   summary.push([`note pages add/delete ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
 }
+// On those PDF pages: 「劃線」 writes an excerpt into the note's own text (the 「內容」 tab comes back), 「移除」 and its 「復原」, 「→ 卡片」 keeps
+// the mark, and a quoted area is added to 「內容」 as a picture (pdfTabMarks.mjs; Chromium and its phone window).
+const pdfMarks = join(dirname(smoke), "pdfTabMarks.mjs");
+for (const engine of ["chromium", "mobile-chrome"]) {
+  const run = spawnSync(process.execPath, [pdfMarks, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
+  summary.push([`pdf tab marks ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
+}
 // Text typed into an attribute box and a table cell survives the page being hidden and closed without a blur
 // (Chromium, and Chromium with a Pixel 5 window, which is an emulation, not a phone).
 const leave = join(dirname(smoke), "unsavedTextOnLeave.mjs");

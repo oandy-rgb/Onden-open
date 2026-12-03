@@ -81,12 +81,12 @@ export function useBlockChildNote({ viewRef, nodeKey, readOnly, confirmDialog }:
     await finish("move", note.id, outcome, undefined, standing);
   }, [t, describe, finish, confirmDialog]);
 
-  const move = useCallback(async (pos: number) => {
-    const view = viewRef.current;
+  /** A whole block of the note — `text` at `[from, to)` of its body, `ref` its anchor (null when it has none yet) — into a
+   *  child note: what the paragraph menu does once it knows the paragraph, and what a view outside the editor (a PDF
+   *  page's highlight) does with a block it found in the note's text. */
+  const movePart = useCallback(async (part: { from: number; to: number; text: string; ref: string | null }) => {
     const note = getNode(nodeKey);
-    if (!view || !note) return;
-    const part = paragraphToMove(view, pos);
-    if (!part) { addToast(t("This part can't be moved into a child note."), "error"); return; }
+    if (!note) return;
     // The server reads the note as saved: the pending edit goes first.
     const rewrite = await drafts.beginRewrite(note);
     if (!rewrite) return;
@@ -99,7 +99,15 @@ export function useBlockChildNote({ viewRef, nodeKey, readOnly, confirmDialog }:
         ? blockChildWriter.moveToChild(note.id, part.ref, { ...options, keepIdentity: standing })
         : blockChildWriter.moveSelectionToChild(note.id, { from: part.from, to: part.to, text: part.text }, options),
       standing);
-  }, [viewRef, nodeKey, t, settleMove]);
+  }, [nodeKey, t, settleMove]);
+
+  const move = useCallback(async (pos: number) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const part = paragraphToMove(view, pos);
+    if (!part) { addToast(t("This part can't be moved into a child note."), "error"); return; }
+    await movePart(part);
+  }, [viewRef, t, movePart]);
 
   /** The selected text `[from, to)` of the editor, as a child note. */
   const moveSelection = useCallback(async (span: SelectionSpan) => {
@@ -151,5 +159,5 @@ export function useBlockChildNote({ viewRef, nodeKey, readOnly, confirmDialog }:
     !nodeKey || readOnly || getNode(childId)?.parent_id !== nodeKey ? undefined : { run: () => void expand(childId), disabled: online ? undefined : t("Needs a connection: this removes a note.") },
   [nodeKey, readOnly, online, t, expand]);
 
-  return { entries, selectionEntry, expandEntry };
+  return { entries, selectionEntry, expandEntry, movePart };
 }

@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { addToast } from "../../lib/appStore";
-import { writeErrors } from "../../lib/data";
+import { noteBodyEdits, writeErrors } from "../../lib/data";
 import { useT } from "../../lib/i18n";
-import { loadRssQuote } from "../../modules";
 import { Button, TextField } from "../ui";
 
 /** 「記一下」: a line typed here goes to the end of the note the pane shows,
- *  through the normal note writer (rssQuote.appendToNote: optimistic, sent or
+ *  through the normal note writer (lib/data noteBodyEdits.appendToNote: optimistic, sent or
  *  durably queued, merged with edits made elsewhere). The text stays in the box
  *  until the write is accepted or queued, so a refusal loses nothing. */
 export default function QuickNote({ noteId, onWritten }: { noteId: string; onWritten?: () => void }) {
@@ -19,7 +18,7 @@ export default function QuickNote({ noteId, onWritten }: { noteId: string; onWri
     if (!line || busy) return;
     setBusy(true);
     try {
-      const result = await (await loadRssQuote()).appendToNote(noteId, line);
+      const result = await noteBodyEdits.appendToNote(noteId, line);
       setText("");
       if (result.status === "queued") addToast(writeErrors.queuedMessage(), "info");
       onWritten?.();

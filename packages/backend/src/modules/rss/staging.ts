@@ -9,7 +9,15 @@ import { db } from "../../dbKysely.js";
 /** Mark staging rows seen (or unseen again) for one person. Items whose
  *  source sits in a space with the shared-"seen" switch on (a lab's common
  *  reading list) are marked for everyone instead: the stream's own seen_at,
- *  with any personal marks on them cleared. */
+ *  with any personal marks on them cleared. A personal mark names its article
+ *  by (feed, guid) (migration 253), so it travels to the person's other nodes
+ *  whatever id the article has there; the shared seen_at does not travel yet.
+ *
+ *  A mark whose article this node does not hold (it came from another of the
+ *  person's nodes for an article this node never fetched) is kept as it is: it
+ *  shows nothing here, and nothing deletes it (no delete that would travel).
+ *  Taking such marks back is the permanent-delete redesign's local cleanup
+ *  (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.8). */
 export async function markSeen(stagingIds: string[], actorId: string, seen: boolean): Promise<void> {
   if (stagingIds.length === 0) return;
   const shared = (await db.selectFrom("rss_staging as st")
@@ -19,13 +27,15 @@ export async function markSeen(stagingIds: string[], actorId: string, seen: bool
   if (shared.length) {
     await db.updateTable("rss_staging").set({ seen_at: seen ? sql`COALESCE(seen_at, now())` : null })
       .where(sql<boolean>`id = ANY(${shared}::uuid[])`).execute();
-    await db.deleteFrom("rss_seen").where(sql<boolean>`staging_id = ANY(${shared}::uuid[])`).execute();
+    await db.deleteFrom("rss_seen")
+      .where(sql<boolean>`(subscription_id, guid) IN (SELECT st.subscription_id, st.guid FROM rss_staging st WHERE st.id = ANY(${shared}::uuid[]))`).execute();
     stagingIds = stagingIds.filter((id) => !shared.includes(id));
     if (stagingIds.length === 0) return;
   }
-  await db.insertInto("rss_seen").columns(["staging_id", "actor_id", "seen"])
-    .expression(sql<{ staging_id: string; actor_id: string; seen: boolean }>`SELECT unnest(${stagingIds}::uuid[]), ${actorId}, ${seen}`)
-    .onConflict((conflict) => conflict.columns(["staging_id", "actor_id"]).doUpdateSet((eb) => ({ seen: eb.ref("excluded.seen"), seen_at: sql`now()` })))
+  await db.insertInto("rss_seen").columns(["subscription_id", "guid", "workspace_id", "actor_id", "seen"])
+    .expression(sql<{ subscription_id: string; guid: string; workspace_id: string; actor_id: string; seen: boolean }>`
+      SELECT st.subscription_id, st.guid, st.workspace_id, ${actorId}, ${seen} FROM rss_staging st WHERE st.id = ANY(${stagingIds}::uuid[])`)
+    .onConflict((conflict) => conflict.columns(["subscription_id", "actor_id", "guid"]).doUpdateSet((eb) => ({ seen: eb.ref("excluded.seen"), seen_at: sql`now()` })))
     .execute();
 }
 

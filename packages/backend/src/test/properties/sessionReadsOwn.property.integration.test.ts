@@ -137,7 +137,7 @@ async function seedPerson(person: { id: string; ctx: ActorCtx }, tag: string, pl
   for (const [i, item] of plan.items.entries()) {
     const id = (await seedQ<{ id: string }>(`INSERT INTO rss_staging (workspace_id, subscription_id, guid, title) VALUES ($1, $2, $3, $4) RETURNING id::text`,
       [ws, item.in === "A" ? sourceA : sourceB, `guid-${tag.split("-")[1]}-${tag.startsWith("owner") ? "p" : "m"}-${i}`, `item-${tag.split("-")[1]}-${tag.startsWith("owner") ? "p" : "m"}-${i}@${item.in}`])).rows[0]!.id;
-    if (item.seen !== null) await seedQ(`INSERT INTO rss_seen (staging_id, actor_id, seen) VALUES ($1, $2, $3)`, [id, person.id, item.seen]);
+    if (item.seen !== null) await seedQ(`INSERT INTO rss_seen (subscription_id, guid, workspace_id, actor_id, seen) SELECT x.subscription_id, x.guid, x.workspace_id, $2, $3 FROM rss_staging x WHERE x.id = $1`, [id, person.id, item.seen]);
   }
   for (const [i, f] of plan.focus.entries()) {
     const task = f.task === "A" ? noteA : f.task === "B" ? noteB : null;
@@ -332,7 +332,7 @@ describe.skipIf(!isTestDatabase())("a session reads the personal data of the per
       }
       expect((await q(`SELECT state FROM review_states WHERE node_id = $1 AND actor_id = $2`, [noteA, w.owner.id])).rows[0]).toEqual(stateBefore);
       expect(await personalSettings(w.owner.ctx, reviewTag)).toEqual({ maximum_interval_days: 7 });
-      expect((await q(`SELECT 1 FROM rss_seen WHERE staging_id = $1`, [item])).rowCount).toBe(0);
+      expect((await q(`SELECT 1 FROM rss_seen WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1)`, [item])).rowCount).toBe(0);
       await clearItems();
     });
     it("the calendar routes: a session may read (200) and never change one", async () => {

@@ -69,7 +69,7 @@ export const NO_OWN_SHELL_CASE: Record<string, string> = {
   space_members: "an install's membership rows (the System account's and the signed-in person's seats) are allowed and nothing else can be added without a space or a person of its own, which have their cases",
   block_node_tags: "needs a block, whose own case (block_nodes) is refused first",
   rss_staging: "needs a feed, whose own case (rss_subscriptions) is refused first",
-  rss_seen: "needs a staged article, which needs a feed",
+  rss_seen: "needs a feed (its key names one), whose own case (rss_subscriptions) is refused first",
   block_link_bindings: "needs a paragraph anchor, whose own case (block_anchors) is refused first",
   ai_edit_suggestion_items: "needs a suggestion, whose own case (ai_edit_suggestions) is refused first",
   agent_runners: "the same check as the other must-be-empty tables (one SELECT per table in spine/joinShell.ts); agent_tokens, ai_credentials, blobs and push_subscriptions stand for them",

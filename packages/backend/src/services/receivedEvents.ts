@@ -55,6 +55,7 @@ const RECEIVED_EVENTS: Readonly<Record<string, Reach>> = {
   "function_refs.config": { events: ["FUNCTION_REF_CONFIG_CHANGED"] },
   rss_subscriptions: { notThroughSync: "feeds are read by their own routes, never by /api/sync (a local change records no event either)" },
   rss_mutes: { notThroughSync: "a feed's muted words are read by the feed routes, never by /api/sync (a local change records no event either)" },
+  rss_seen: { notThroughSync: "a person's seen marks are read by the feed routes with the articles (modules/rss/items.ts seenSql), never by /api/sync (a local mark records no event either: modules/rss/staging.ts)" },
   external_calendars: { notThroughSync: "calendars are read by their own routes, never by /api/sync (a local change records no event either)" },
   actor_module_settings: { notThroughSync: "a person's settings of a module, read by the module's own routes (a local change records no event either)" },
   // batch 5 (migration 236, 237): what each of the tables that travel since then records

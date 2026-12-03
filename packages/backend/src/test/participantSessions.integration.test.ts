@@ -521,7 +521,7 @@ describe.skipIf(!isTestDatabase())("temporary sessions", () => {
       const item = (await seedQ<{ id: string }>(`INSERT INTO rss_staging (workspace_id, subscription_id, guid, title, body) VALUES ($1, $2, $3, 'an article', '<p>text</p>') RETURNING id::text`, [w.ws, sub, randomUUID()])).rows[0]!.id;
       const actor = (await resolveTemporarySessionActor(credential, w.ws))!;
       await expect(saveItem(actor, w.ws, item, undefined)).rejects.toMatchObject({ name: "AuthorityError" });
-      expect((await q(`SELECT 1 FROM rss_seen WHERE staging_id = $1::uuid`, [item])).rows).toEqual([]); // this article only: on a shared database other files leave their own rows
+      expect((await q(`SELECT 1 FROM rss_seen WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1::uuid)`, [item])).rows).toEqual([]); // this article only: on a shared database other files leave their own rows
       expect((await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND source_type = 'rss'`, [w.ws])).rows).toEqual([]);
     });
 

@@ -29,6 +29,8 @@ type Props = {
   region: InkRegion | null;
   onRegionChange: (region: InkRegion | null) => void;
   onCopy: () => void;
+  /** Add the reference to the note's own text (a PDF page's area): offered first when given. */
+  onAdd?: () => void;
   notice: CopyNotice | null;
   /** A region to show for a moment (arriving from a quoted embed), whatever the tool. */
   marked: InkRegion | null;
@@ -41,7 +43,7 @@ type Props = {
 const CORNERS: RegionCorner[] = ["nw", "ne", "sw", "se"];
 const pct = (n: number, of: number) => `${(n / of) * 100}%`;
 
-export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, region, onRegionChange, onCopy, notice, marked, markSerial = 0, onPenSeen }: Props) {
+export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, region, onRegionChange, onCopy, onAdd, notice, marked, markSerial = 0, onPenSeen }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mine = region && region.page === pageKey ? region : null;
@@ -75,7 +77,8 @@ export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, 
       {marked && marked.page === pageKey && <div key={markSerial} className="ink-region-mark" style={{ "--rl": pct(marked.x, pageSize.width), "--rt": pct(marked.y, pageSize.height), "--rw": pct(marked.w, pageSize.width), "--rh": pct(marked.h, pageSize.height) } as CSSProperties} data-ink-region-mark="" aria-hidden="true" />}
       {active && mine && !draft && (
         <div className={classNames("ink-region-bar", nearBottom && "ink-region-bar--above")} role="toolbar" aria-label={t("Quote")} style={{ "--rl": pct(mine.x, pageSize.width), "--rt": pct(mine.y + mine.h, pageSize.height), "--rb": pct(pageSize.height - mine.y, pageSize.height) } as CSSProperties} onPointerDown={(e) => e.stopPropagation()}>
-          <Pressable type="button" className="ink-region-copy" onClick={onCopy}>{t("Copy reference")}</Pressable>
+          {onAdd && <Pressable type="button" className="ink-region-copy" onClick={onAdd}>{t("Add to Content")}</Pressable>}
+          <Pressable type="button" className={onAdd ? "ink-region-cancel" : "ink-region-copy"} onClick={onCopy}>{t("Copy reference")}</Pressable>
           <Pressable type="button" className="ink-region-cancel" onClick={() => onRegionChange(null)}>{t("Cancel")}</Pressable>
           {notice?.kind === "copied" && <span className="ink-region-note" role="status">{t("Copied. Paste it into any note.")}</span>}
           {notice?.kind === "manual" && (

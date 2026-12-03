@@ -437,6 +437,9 @@ export type InkRegionLayers = {
   withImages?: boolean;
   /** How a picture's stored address (`/api/media/<id>`) is reached from where the SVG is shown (the app's API origin). */
   imageSrc?: (src: string) => string;
+  /** What is behind the page (a PDF page): a picture of the area `at` covers, and the page's size in units. A page with a
+   *  backdrop is a page even with no strokes stored on it, and is never "empty". */
+  backdrop?: { href: string; at: { x: number; y: number; w: number; h: number }; page: { width: number; height: number } };
 };
 
 // A page's decoded notebook, kept for the last few drawings read: every quoted area of one drawing in a note (and
@@ -465,20 +468,23 @@ const pageHeightOf = (key: string, record: InkPageRecord): number => (key === IN
  *  that merely passes by. Transparent and coloured as stored, like a whole-drawing embed. Pure. */
 export function inkRegionToSvg(ink: string | null | undefined, region: InkRegion, layers: InkRegionLayers = {}): InkRegionPicture {
   const pages = ink ? pagesOf(ink) : null;
-  if (!pages) return { kind: "notInk" };
-  const record = pages.pages[region.page];
-  if (!record) return { kind: "page" };
-  const rect = clampInkRegion(region, { width: record.size.width, height: pageHeightOf(region.page, record) });
+  const backdrop = layers.backdrop;
+  if (!pages && !backdrop) return { kind: "notInk" };
+  const record = pages?.pages[region.page] ?? null;
+  if (!record && !backdrop) return { kind: "page" };
+  const size = backdrop ? backdrop.page : { width: record!.size.width, height: pageHeightOf(region.page, record!) };
+  const rect = clampInkRegion(region, size);
   if (!rect) return { kind: "outside" };
-  const drawn = drawDocument(record.doc, rect);
+  const drawn = record ? drawDocument(record.doc, rect) : null;
   const texts = layers.text ? decodePageText(layers.text).pages[region.page]?.boxes ?? [] : [];
   const words = texts.filter((box) => box.text.trim() !== "" && meets(textBounds(box), rect)).map(textMarkup).join("");
   const pictures = layers.withImages && layers.images
     ? (decodePageImages(layers.images).pages[region.page]?.images ?? []).filter((image) => meets({ minX: image.x, minY: image.y, maxX: image.x + image.w, maxY: image.y + image.h }, rect))
     : [];
-  if (!drawn && !words && pictures.length === 0) return { kind: "empty" };
+  if (!drawn && !words && pictures.length === 0 && !backdrop) return { kind: "empty" };
   const w = Math.max(1, Math.round(rect.w)), h = Math.max(1, Math.round(rect.h));
-  const images = pictures.map((p) => `<image href="${escapeXml(layers.imageSrc ? layers.imageSrc(p.src) : p.src)}" x="${n1(p.x)}" y="${n1(p.y)}" width="${n1(p.w)}" height="${n1(p.h)}" preserveAspectRatio="none"/>`).join("");
+  const behind = backdrop ? `<image href="${escapeXml(backdrop.href)}" x="${n1(backdrop.at.x)}" y="${n1(backdrop.at.y)}" width="${n1(backdrop.at.w)}" height="${n1(backdrop.at.h)}" preserveAspectRatio="none"/>` : "";
+  const images = behind + pictures.map((p) => `<image href="${escapeXml(layers.imageSrc ? layers.imageSrc(p.src) : p.src)}" x="${n1(p.x)}" y="${n1(p.y)}" width="${n1(p.w)}" height="${n1(p.h)}" preserveAspectRatio="none"/>`).join("");
   return {
     kind: "picture", width: w, height: h,
     // Pictures under the strokes, text over them: the page's own order.

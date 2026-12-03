@@ -38,4 +38,7 @@
 // carried with genesis stamps only travel by bundle too (ai_edit_suggestions and their items, actor_prefs, review_states, focus_sessions, block_link_bindings,
 // actors: stampedMerge/dbUnits.ts UNIT_SOURCES). Everything of 9 (`meta.resent`, the delete's `seen` of every row it took) holds for those tables too. A node of
 // version 9 would refuse those labels (`bundle_scope`) and read a bundle's slug as no unit.
-export const SYNC_DATA_SHAPE_VERSION = 10;
+// 11 (a feed article's seen mark travels, migration 253): rss_seen is a carried label, keyed by (feed, person, guid) with one unit `seen`, and its units keep only the
+// later write when two nodes contradict each other (stampedMerge/dbUnits.ts `conflicts: "later-wins"`: no head beside the winner is stored or sent). A node of
+// version 10 would refuse the label (`bundle_scope`), and one that took it would keep the loser as a conflict head the others do not hold.
+export const SYNC_DATA_SHAPE_VERSION = 11;

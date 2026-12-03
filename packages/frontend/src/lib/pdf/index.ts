@@ -25,3 +25,7 @@ export {
   type PdfDrawingStroke,
   type PdfShapeData,
 } from "./pdfAdapter";
+// A passage's marks on a page and the passage a drag names (pure; the PDF tab's 「劃線」), and a quoted area of a page drawn
+// as a picture (a `![[筆記|ink=…]]` embed of a PDF page).
+export { locateQuote, quoteBetween, textItemsOf, type PageQuote, type PageRect, type PageTextItem } from "./locateQuote";
+export { pdfRegionPicture } from "./regionPicture";

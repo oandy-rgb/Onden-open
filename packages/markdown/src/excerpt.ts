@@ -1,5 +1,5 @@
 // 摘錄 (excerpt): a passage of someone else's text, kept in a note with where it
-// came from. RSS highlights write one today; PDF highlights will write the same
+// came from. RSS highlights write one; a highlight on a PDF page of a note writes the same
 // (docs/architecture/excerpts.md). The format and the reading of it live here so
 // the app, the server and every later source agree on one.
 //
@@ -19,6 +19,10 @@
 // twice. Only a source WITH a link is an excerpt for the reader (parseExcerpts):
 // without one there is nothing to find it by.
 //
+// A passage of a PDF also names its page, the standard PDF open parameter before the
+// directive: `/api/media/paper.pdf#page=12:~:text=…` (a PDF viewer opens that page; the
+// directive after `:~:` is not part of the fragment a page sees).
+//
 import { anchoredBlocks, blockSpans } from "./blocks.js";
 import { hasLinkPath } from "./text.js";
 import { embedMatches, type EmbedMatch } from "./embeds.js";
@@ -37,6 +41,8 @@ export type Excerpt = {
   title: string;
   /** The subscription's name ("" when none). */
   feed: string;
+  /** The page of a PDF the passage is on (from 1); absent for a web page. */
+  page?: number;
 };
 
 /** What a caller knows when it writes one. */
@@ -45,6 +51,8 @@ export type ExcerptSource = {
   /** Null: the quote is written with a plain source name and no link. */
   url: string | null;
   feed: string;
+  /** A page of a PDF (from 1): written as `#page=N` before the Text Fragment. */
+  page?: number;
 };
 
 /** How many characters of context a prefix / suffix keeps. */
@@ -55,6 +63,16 @@ const WHOLE_MAX = 80;
 const EDGE = 40;
 
 const TEXT_DIRECTIVE = "#:~:text=";
+/** The directive as it follows a fragment of the page's own (`#page=12:~:text=…`). */
+const DIRECTIVE = ":~:text=";
+/** A PDF page fragment, alone or before the directive. */
+const PAGE_FRAGMENT = /^#page=(\d{1,6})(?=$|:~:)/;
+
+/** The fragment that names `page` (none without one), followed by `directive` (`#:~:text=…` or ""). */
+function locatedFragment(page: number | undefined, directive: string): string {
+  if (!page || !Number.isInteger(page) || page < 1) return directive;
+  return `#page=${page}${directive.startsWith("#") ? directive.slice(1) : directive}`;
+}
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -150,7 +168,7 @@ export function excerptBlock(
   untitled?: string,
 ): string {
   const page = source.url?.split("#")[0] ?? null;
-  const located = page ? { ...source, url: `${page}${textFragment(quote.exact, quote.prefix ?? "", quote.suffix ?? "")}` } : source;
+  const located = page ? { ...source, url: `${page}${locatedFragment(source.page, textFragment(quote.exact, quote.prefix ?? "", quote.suffix ?? ""))}` } : source;
   return `${blockquote(quote.exact)}\n>\n> ${sourceLine(located, untitled)}`;
 }
 
@@ -159,7 +177,7 @@ export function excerptBlock(
 export function excerptPlain(excerpt: Excerpt, untitled?: string): string {
   return `${blockquote(excerpt.exact)}\n>\n> ${sourceLine({
     title: excerpt.title, feed: excerpt.feed,
-    url: `${excerpt.url}${textFragment(excerpt.exact, excerpt.prefix, excerpt.suffix)}`,
+    url: `${excerpt.url}${locatedFragment(excerpt.page, textFragment(excerpt.exact, excerpt.prefix, excerpt.suffix))}`,
   }, untitled)}`;
 }
 
@@ -189,13 +207,19 @@ function excerptShape(block: string): Omit<Excerpt, "id"> | null {
   if (!source || lines.pop()?.trim() !== "") return null; // the blank line between the quote and its source
   const exact = lines.join("\n").trim();
   if (!exact) return null;
-  const at = source[2]!.indexOf(TEXT_DIRECTIVE);
+  const link = source[2]!;
+  const hash = link.indexOf("#");
+  const paged = hash < 0 ? null : PAGE_FRAGMENT.exec(link.slice(hash));
+  // A PDF page: the link without its fragment, the directive (if any) after `#page=N`.
+  const at = paged ? hash : link.indexOf(TEXT_DIRECTIVE);
+  const directiveAt = paged ? link.indexOf(DIRECTIVE, hash) : at < 0 ? -1 : at + 1;
   return {
     exact,
-    ...(at < 0 ? { prefix: "", suffix: "" } : fragmentContext(source[2]!.slice(at + TEXT_DIRECTIVE.length))),
-    url: at < 0 ? source[2]! : source[2]!.slice(0, at),
+    ...(directiveAt < 0 ? { prefix: "", suffix: "" } : fragmentContext(link.slice(directiveAt + DIRECTIVE.length))),
+    url: at < 0 ? link : link.slice(0, at),
     title: source[1]!.replace(/\\([[\]\\])/g, "$1"),
     feed: source[3]?.trim() ?? "",
+    ...(paged ? { page: Number(paged[1]) } : {}),
   };
 }
 

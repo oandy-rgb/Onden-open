@@ -163,12 +163,17 @@ const OK_2XX: Array<{ route: string; reason: string }> = [
 const EXCEPT_DIAGNOSTICS = { domain_events: "t.event_type = 'AGENT_TOOL_FAILED'" };
 const ANSWERS_2XX: Record<string, string> = Object.fromEntries(OK_2XX.map((e) => [e.route, e.reason]));
 
+/** Routes whose request is accepted only in a workspace where the owner is the only person (the own-node exchange's assumption A2, services/peerExchange.ts
+ *  assertOwnNodeTransport): the positive pass sends them as E, a workspace no other request of the sweep writes a person into. D gathers members and invitations
+ *  from the requests before them. */
+// ratchet:list sweepWriteOnePerson
+const ONE_PERSON: string[] = ["POST /api/peer/pull", "POST /api/peer/push"];
 const asList = <T,>(x: T | T[]): T[] => (Array.isArray(x) ? x : [x]);
 const isId = (s: string) => /^[0-9a-f-]{36}$/.test(s);
 
 describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real app, DB)", { timeout: 240_000 }, () => {
   let writes: MountedRoute[] = [];
-  let A: SweepSide; let C: SweepSide; let D: SweepSide;
+  let A: SweepSide; let C: SweepSide; let D: SweepSide; let E: SweepSide;
   let aObjects: SweepObjects;
   let aNeedles: string[];
 
@@ -180,7 +185,7 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
     // the own-node transport's routes answer (404 while it is off); A6 waived, as in every test that admits a device before the last tables are carried
     // (services/peerAdmission.ts assertJoinable)
     process.env.ONDEN_PEER_TRANSPORT = "1"; process.env.ONDEN_TEST_PEER_TABLES_WAIVED = "1";
-    [A, C, D] = [await sideOf("swA"), await sideOf("swC"), await sideOf("swD")];
+    [A, C, D, E] = [await sideOf("swA"), await sideOf("swC"), await sideOf("swD"), await sideOf("swE")];
     aObjects = await buildSweepObjects(A, "A");
     aNeedles = needlesOf(aObjects);
     writes = mountedRoutes(app, (m) => ["POST", "PUT", "PATCH", "DELETE"].includes(m)).filter((r) => !SKIP(r.path));
@@ -208,9 +213,10 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
     for (const r of [...writes].sort((a, b) => Number(keyOf(a).includes("owner-transfer")) - Number(keyOf(b).includes("owner-transfer")))) {
       const content = WRITE_CONTENT[keyOf(r)];
       if (!content || NO_POSITIVE.some((e) => e.route === keyOf(r))) continue;
-      const own = await buildSweepObjects(D, "D", fieldsUsed(content));
+      const side = ONE_PERSON.includes(keyOf(r)) ? E : D;
+      const own = await buildSweepObjects(side, side === E ? "E" : "D", fieldsUsed(content));
       for (const req of asList(content(own, own))) {
-        const { res, path } = await send(D, r.method, r.path, req);
+        const { res, path } = await send(side, r.method, r.path, req);
         if (res.status < 200 || res.status >= 300) failures.push(`${keyOf(r)} -> ${res.status} ${(await res.text()).slice(0, 200)} (${path})`);
         else if (res.status === 202) await waitForRestoreJob(D, await res.json() as { job?: { id: string } });
         await awaitAllDispatchers();

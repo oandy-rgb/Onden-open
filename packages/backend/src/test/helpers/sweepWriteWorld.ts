@@ -38,6 +38,8 @@ import { grade } from "../../modules/review/service.js";
 import { setNoteCard } from "../../modules/review/cards.js";
 import { muteKeyword } from "../../modules/rss/mutes.js";
 import { collectCredential, confirmPairing, pairingCode, requestPairing } from "../../services/peerAdmission.js";
+import { readChangeBundle } from "../../services/stampedBundle.js";
+import { readHave } from "../../spine/stampedBundle.js";
 import { freshWorkspace } from "./roundTripWorld.js";
 import { placeTask } from "../../modules/tasks/placement.js";
 import { awaitAllDispatchers } from "../../services/dispatcherQueue.js";
@@ -101,8 +103,10 @@ export type SweepObjects = {
   mute: string;
   /** the own-node transport: a device's request waiting for the owner (its id and the six digits the device shows), a fresh-confirmation ticket for
    *  admitting it, a request the owner confirmed (its id and the device's secret, to collect with), and an admitted device's credential with the cut of
-   *  the snapshot it was handed (to say it joined) */
+   *  the snapshot it was handed (to say it joined); a device that joined (its credential), what it holds (JSON of a `Have`: every carried label of the centre
+   *  as far as its join) and the pages of a bundle it pushes (JSON: nothing the centre lacks, its own node as the sender) */
   peerRequest: string; peerCode: string; admitTicket: string; peerAdded: string; peerSecret: string; peerCredential: string; peerCut: string;
+  peerJoined: string; peerHave: string; peerPages: string;
 };
 
 export const SWEEP_ATTR_KEY = "sweepattr";
@@ -113,7 +117,7 @@ export const SWEEP_SECRET_KEY = "cd".repeat(32);
 /** Every id and name this world minted that must never show up in another workspace. */
 export function needlesOf(o: SweepObjects): string[] {
   return [o.canary, o.note, o.child, o.otherNote, o.trashed, o.tag, o.otherTag, o.task, o.edge, o.canvas, o.event,
-    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential])
+    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined])
     .filter((n) => n.length >= 12);
 }
 
@@ -123,7 +127,7 @@ const NEEDS: Partial<Record<keyof SweepObjects, Array<keyof SweepObjects>>> = {
   pointer: ["child", "otherNote"], reviewNote: [], fnTag: ["moduleTag"], handle: ["agent"], agent: ["note"], aiNote: ["space", "agent"], deleteEvent: ["trashed"], placedTask: ["note"], focus: ["task"], article: ["feed"],
   temporarySession: ["space"], openSessionTicket: ["space"], session: ["aiNote"], endedSession: ["aiNote"], suggestion: ["session"], agentNote: ["aiNote"], agentEvent: ["agentNote"], agentRun: ["agentEvent"],
   approval: ["agent"], deadEffect: ["deadKind"], conflictEvent: ["note"], upload: ["backupZipBase64"], rewindId: ["rewindNote"], inkEvent: ["note"], block: ["moduleTag"],
-  peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"],
+  peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"],
 };
 
 const collect = async (stream: NodeJS.ReadableStream): Promise<Buffer> => {
@@ -160,7 +164,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   for (const k of wanted ?? (["note", "child", "otherNote", "trashed", "tag", "otherTag", "task", "edge", "canvas", "event", "noteView", "tagView", "space", "member",
     "memberToken", "feed", "article", "media", "moduleTag", "fnTag", "agent", "aiNote", "credential", "reviewNote", "placedTask", "pointer", "deleteEvent", "focus",
     "temporarySession", "openSessionTicket", "session", "endedSession", "suggestion", "agentRun", "approval", "deadEffect", "conflictEvent", "calendar", "upload", "rewindId", "inkEvent", "block", "mute",
-    "peerRequest", "admitTicket", "peerAdded", "peerCredential"] as const)) add(k);
+    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined"] as const)) add(k);
   if (need.has("memberToken")) add("member");
   const canary = `SWW${label}${randomUUID().slice(0, 8)}`;
   const c = (what: string) => `${canary}${what}`;
@@ -173,6 +177,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     temporarySession: "", openSessionTicket: "", session: "", endedSession: "", suggestion: "", agentNote: id("agentNote"), agentEvent: "", agentRun: "", approval: "", deadEffect: "", deadKind: need.has("deadKind") ? `sweepdead${canary.toLowerCase()}` : "",
     conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", mute: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
+    peerJoined: "", peerHave: "", peerPages: "",
   };
   let agentActor: ActorCtx | undefined;
   if (need.has("tag")) o.tag = (await createTag({ actor, workspaceId: ws, name: c("Tag"), parentId: null })).id;
@@ -371,6 +376,20 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     o.peerCut = "1";
     await seedQ(`UPDATE sync_peers SET served_cut = 1, credential_used_at = now() WHERE workspace_id = $1 AND peer_role = 'device' AND credential_hash = $2`,
       [ws, createHash("sha256").update(o.peerCredential).digest("hex")]);
+  }
+  // a device that joined at the centre's position now (what pairing leaves after the join), for the exchange's routes (services/peerExchange.ts)
+  if (need.has("peerJoined")) {
+    const asked = await added();
+    const got = await collectCredential(asked.requestId, asked.secret);
+    o.peerJoined = got.credential;
+    const deviceNode = (await q<{ peer_node: string }>(`SELECT peer_node FROM sync_peers WHERE workspace_id = $1 AND peer_role = 'device' AND credential_hash = $2`,
+      [ws, createHash("sha256").update(got.credential).digest("hex")])).rows[0]!.peer_node;
+    const have = await readHave(ws);
+    const pages = await readChangeBundle(actor, ws, have);
+    o.peerHave = JSON.stringify(have);
+    o.peerPages = JSON.stringify(pages.map((p) => ({ ...p, sender: deviceNode })));
+    await seedQ(`UPDATE sync_peers SET served_cut = 1, joined_cut = 1, joined_from = $3, credential_used_at = now() WHERE workspace_id = $1 AND peer_role = 'device' AND peer_node = $2`,
+      [ws, deviceNode, got.hubNode]);
   }
   if (need.has("credential")) {
     o.credential = (await addCredential(ws, { label: c("Key"), apiKey: SWEEP_API_KEY, baseUrl: "https://api.example.test/v1", protocol: "v1_messages" }, { actor })).id;

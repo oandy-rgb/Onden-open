@@ -7,7 +7,7 @@ import { inTransaction } from "../db.js";
 import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
 import type { DerivedColumns, DerivedHow, Scope, SnapshotSpec } from "./snapshotTables.js";
-import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS, comparedSql, stampMayLeaveSql } from "./snapshotTables.js";
+import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS, comparedSql, stampMayLeaveSql, wholeWorkspace } from "./snapshotTables.js";
 
 export type ScopeFactory = (params: unknown[]) => Scope;
 
@@ -116,6 +116,23 @@ export async function carriedKeys(table: string, workspaceId: string, rows: RowM
   const params: unknown[] = [workspaceId];
   const where = spec.where(scope(params));
   return new Set((await snapshotRows<{ id: string }>(`SELECT ${rows.idSql("t")} AS id FROM ${quote(table)} t WHERE (${where}) AND ${rows.match("t", params)}`, params)).rows.map((r) => r.id));
+}
+
+/**
+ * How many rows of each of `tables` a reader of the whole workspace is given and a read under `scope` leaves out (the rows a bundle read under `scope` withholds, I5),
+ * by each table's snapshot rule under both scopes; a table with none is not named. The own-node transport refuses while any is (services/peerExchange.ts, A1).
+ *   await rowsOutsideScope(["content_nodes", "spaces"], workspaceId, await bundleScopeFor(owner))   // { content_nodes: 2 }
+ */
+export async function rowsOutsideScope(tables: readonly string[], workspaceId: string, scope: ScopeFactory): Promise<Record<string, number>> {
+  const left: Record<string, number> = {};
+  for (const table of tables) {
+    const spec = snapshotSpecOf(table);
+    const params: unknown[] = [workspaceId];
+    const whole = spec.where(wholeWorkspace()), within = spec.where(scope(params));
+    const n = Number((await snapshotRows<{ n: string }>(`SELECT count(*)::text AS n FROM ${quote(table)} t WHERE (${whole}) AND NOT COALESCE((${within}), false)`, params)).rows[0]!.n);
+    if (n > 0) left[table] = n;
+  }
+  return left;
 }
 
 /** Write a row a bundle carries that this database does not hold, with the values a snapshot carries, the deferred columns (a parent) empty (the units' write-back sets them once every row is in) and the placeholders of columns a snapshot never carries. A row that is there is left as it is. */

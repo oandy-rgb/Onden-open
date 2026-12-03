@@ -69,7 +69,8 @@ function isTarget(value: unknown): value is WriteTarget {
 
 /** The one reading of the API's write paths: /api/<family>[/<id>[/<part>…]].
  *  A create names its new id in the body; a few sub-resources create another
- *  entity (a task on a node, a duplicate, a saved feed item). Anything else —
+ *  entity (a task on a node, a duplicate, a saved feed item); a standalone task
+ *  create that names the note it is written into acts on that note's tasks too. Anything else —
  *  and a body that is not JSON — yields only what the path says. */
 function decodeWriteTargets(write: TargetedWrite): WriteTarget[] {
   const segments = write.path.split(/[?#]/, 1)[0]!.split("/");
@@ -86,7 +87,13 @@ function decodeWriteTargets(write: TargetedWrite): WriteTarget[] {
   }
   const kind = family === undefined ? undefined : FAMILIES.get(family);
   if (!kind) return [];
-  if (!id) return write.method === "POST" && created ? [{ kind, id: created }] : [];
+  if (!id) {
+    if (write.method !== "POST" || !created) return [];
+    // POST /api/tasks with `into: { note_id }` writes the task into that note as a checkbox line: it acts on the
+    // note's tasks as POST /api/nodes/<note>/tasks does.
+    const into = kind === "task" ? intoNoteId(write.body) : null;
+    return into ? [{ kind: "node", id: into, part: "tasks" }, { kind, id: created }] : [{ kind, id: created }];
+  }
   const part = rest.length ? rest.join("/") : undefined;
   const targets: WriteTarget[] = [part === undefined ? { kind, id } : { kind, id, part }];
   if (kind === "node" && write.method === "POST" && created) {
@@ -94,6 +101,15 @@ function decodeWriteTargets(write: TargetedWrite): WriteTarget[] {
     if (part === "duplicate") targets.push({ kind: "node", id: created });
   }
   return targets;
+}
+
+function intoNoteId(body: string | null | undefined): string | null {
+  if (!body) return null;
+  try {
+    const into: unknown = (JSON.parse(body) as Record<string, unknown> | null)?.into;
+    const noteId = into && typeof into === "object" ? (into as Record<string, unknown>).note_id : undefined;
+    return typeof noteId === "string" && noteId ? noteId : null;
+  } catch { return null; }
 }
 
 function bodyId(body: string | null | undefined, field: string): string | null {

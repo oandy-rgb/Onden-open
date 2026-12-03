@@ -11,6 +11,7 @@
 .info-fn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-1); }
 .info-fn-name { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .info-fn-status { font-size: var(--ac-fs-small); color: var(--ac-ink); line-height: var(--ac-lh-ui); }
+.info-fn-sync { margin: var(--ac-space-2) var(--ac-space-1) 0; font-size: var(--ac-fs-caption); line-height: var(--ac-lh-ui); color: var(--ac-muted); }
 .info-fn-count { flex-shrink: 0; }
 .info-fn-chevron { flex-shrink: 0; margin-top: var(--ac-space-4); color: var(--ac-muted); transition: transform var(--onden-motion-fast); }
 .info-fn-card.is-open .info-fn-chevron { transform: rotate(90deg); }

@@ -177,7 +177,8 @@ export type NoteFunctionEnv = {
   online: boolean;
   nodes: readonly ContentNode[];
   edges: readonly NodeEdge[];
-  /** Tasks written in or added under notes (the Tasks page's rows). */
+  /** The open note's tasks (written in it or added under it). May include one this device just added and the server has
+   *  not confirmed yet; the panel shows that as a status line. */
   tasks: readonly NodeTask[];
   canvasMemberships: readonly CanvasMembership[];
   /** The note's AI suggestions that wait for a decision (null: none or not read yet). */

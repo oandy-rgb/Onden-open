@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { randomUUID } from "../uuid";
 import { withTabLock } from "../webLock";
 import { isBrowserOnline } from "../browserNetwork";
-import { bumpPending, refreshPendingCount, STUCK_AFTER_ATTEMPTS, type SendFailureReason } from "./syncStatus";
+import { bumpPending, noteUnconfirmed, refreshPendingCount, settleUnconfirmed, STUCK_AFTER_ATTEMPTS, type SendFailureReason } from "./syncStatus";
 import { isSendingHere, sendingElsewhere, startSendingHere, stopSendingHere, whenSentElsewhere } from "./sendingHere";
 import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailureMessage, reportWriteFailure, isHandledNoteExists } from "./writeErrors";
 import { onProtocolBlockChange } from "../protocolGate";
@@ -203,10 +203,12 @@ async function absorbOtherTabs(): Promise<void> {
 
 async function enqueue(request: WriteRequest & { idemKey: string }): Promise<void> {
   bumpPending(1);
+  noteUnconfirmed(request);
   try {
     await addPendingWrite(request.method, request.path, request.body, request.idemKey);
   } catch (cause) {
     bumpPending(-1);
+    settleUnconfirmed(request.idemKey);
     rememberUnconfirmedWrite(request);
     // Recovery keeps the SAME key: should the server have it already (a write sent before it was queued), the
     // resend is answered from the server's record. The worker took its row back out (addPendingWrite).
@@ -239,6 +241,8 @@ export function noteWriteStarted(): void { writeEpoch += 1; }
  *  Resolves false when storage cannot take the row: the write then goes as it
  *  did without one (sent, or queued with recovery as the fallback). */
 export function recordWrite(request: WriteRequest & { idemKey: string }): Promise<boolean> {
+  // From this call until the server answers, what the write acts on is not what the server holds (readStatus.ts).
+  noteUnconfirmed(request);
   const held = startSendingHere(request.idemKey);
   // Rows are written in the order recordWrite is CALLED (that is the queue's order, made_at): each waits for the one
   // before it. Waiting only for its own lock would not do: the spec orders the grants of one lock name, not of
@@ -336,6 +340,7 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
       noteLocalWrite();
       // Sent: a row left behind (this removal failed) only sends the key again, and the server answers it again.
       if (own) await clearPendingWrite(own.id, own.idem_key).catch(() => {});
+      settleUnconfirmed(idemKey);
       await flushIfWaiting(idemKey);
       return { status: "synced", value };
     } catch (error) {
@@ -348,6 +353,8 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
         }
         // A row this clear could not remove stays refused (storageSteps.ts refusedWriteStep): never sent again.
         if (own) await storageStep(refusedWriteStep(idemKey), () => clearPendingWrite(own.id, own.idem_key));
+        // Recovery holds it now (or the failure was already reported): it is the person's to handle, not unconfirmed.
+        settleUnconfirmed(idemKey);
         // What waited behind it is next, as after a send.
         await flushIfWaiting(idemKey, { absorb: true });
         throw error;

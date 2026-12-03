@@ -519,7 +519,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（124）
+## 共用邏輯（125）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1543,6 +1543,17 @@ const { name, value } = appCspHeader();
 if (appCspApplies("/", "text/html")) headers[name] = value;`
 - 取代：在 nginx、桌面版或測試伺服器各寫一份政策文字
 - 為什麼：伺服器（nginx.conf，後端測試逐字比對）、桌面版、e2e 轉發都送同一段政策；改成擋下只改 APP_CSP_MODE。原因與擋下前要看什麼：docs/decisions/app-content-security-policy.md。
+
+### 要在畫面讀一則筆記的任務，並知道這份清單是不是已經在伺服器上（等待中、離線、被拒絕）
+
+- 入口：`frontend/src/lib/data/tasksRead.ts`（`useTasksRead`）；`frontend/src/lib/data/readStatus.ts`（`readStatusOf`）　項目 `tasks-read-status`
+- 寫法：`import { useTasksRead } from "./lib/data";
+export function useCount(noteId: string) {
+  const { value, status } = useTasksRead({ noteId });
+  return { count: value.length, saved: status === "current" };
+}`
+- 取代：在畫面自己讀寫入佇列或復原清單來猜「存好了沒」、把草稿裡還沒確認的任務行疊在清單上
+- 為什麼：值只放伺服器確認的資料；狀態每次從「還沒確認的寫入」與「被拒絕的寫入」推導，不另存，所以不會和佇列各說各話。推導只在 readStatusOf 一處，來源換成手機本機節點時畫面不用改。
 
 ## 功能模組接口（26）
 

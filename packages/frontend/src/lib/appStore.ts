@@ -383,6 +383,11 @@ export function useOnline(): boolean {
   return useAppSelector((s) => s.online);
 }
 
+/** The workspace's first load has come back: before that an empty list means "not read yet", not "nothing there". */
+export function useBootstrapped(): boolean {
+  return useAppSelector((s) => s.bootstrapped);
+}
+
 /** Every node row in the workspace, for views that scan them all (e.g. “this
  *  week” summaries). Re-renders on any node change: prefer `useNode(id)` when
  *  you know the id. */

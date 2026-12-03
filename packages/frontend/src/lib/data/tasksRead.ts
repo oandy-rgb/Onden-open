@@ -1,0 +1,51 @@
+import { useMemo, useSyncExternalStore } from "react";
+import { useBootstrapped, useOnline, useTaskRows } from "../appStore";
+import type { NodeTask } from "../api";
+import { writeTargets, type TargetedWrite, type WriteTarget } from "../pendingWriteTargets";
+import { getRecoveryWrites, subscribeRecovery } from "./writeRecovery";
+import { readStatusOf, type Read } from "./readStatus";
+import { usePendingWriteList } from "./syncStatus";
+
+/** Whether a write can change the tasks of note `noteId`: a write on the note itself (its text carries the checkbox
+ *  and `{task}` lines the server turns into tasks), one on its tasks (a task create written into it included, so a
+ *  refused one still counts after its row has left the list), or one on a task row the note already has.
+ *  It may over-report (a title change also acts on the note); it never under-reports, which is the safe side for a
+ *  line that says "not on the server yet". */
+function actsOnNoteTasks(noteId: string, taskIds: ReadonlySet<string>) {
+  const hits = (target: WriteTarget): boolean =>
+    (target.kind === "node" && target.id === noteId && (target.part === undefined || target.part === "tasks" || target.part.startsWith("tasks/")))
+    || (target.kind === "task" && taskIds.has(target.id));
+  return (write: TargetedWrite): boolean => writeTargets(write).some(hits);
+}
+
+const NO_TASKS: readonly NodeTask[] = Object.freeze([]);
+
+/** The tasks written in or added under note `noteId`, and how far to trust that list: `loading` until the workspace
+ *  has loaded, then `current`, `pending` (a write on this note or its tasks is not confirmed yet), `offline` (the same
+ *  while the connection is down) or `failed` (the server refused one; the input is kept in recovery and the list is
+ *  not rolled back). The value is the store's list: a task this device makes is put there before it is sent
+ *  (taskWriter), so it shows at once while the status says it is not confirmed, and leaves it if refused. Tasks that
+ *  only an unsaved or unconfirmed text would create (the server derives those) are not in it: the status says so.
+ *
+ *  ```ts
+ *  const { value: tasks, status } = useTasksRead({ noteId: node.id });
+ *  ```
+ *
+ *  The status is worked out each render from the unconfirmed and refused writes (readStatus.ts), not stored. When a
+ *  phone keeps its own database, only the source of those two lists changes; callers do not. */
+export function useTasksRead({ noteId }: { noteId: string | null }): Read<readonly NodeTask[]> {
+  const all = useTaskRows();
+  const loaded = useBootstrapped();
+  const online = useOnline();
+  const waiting = usePendingWriteList();
+  const held = useSyncExternalStore(subscribeRecovery, getRecoveryWrites, getRecoveryWrites);
+
+  const value = useMemo(() => (noteId && all ? all.filter((task) => task.node_id === noteId) : NO_TASKS), [all, noteId]);
+  return useMemo(() => {
+    if (!noteId) return { value, status: "current" as const, unconfirmedSince: null };
+    const affects = actsOnNoteTasks(noteId, new Set(value.map((task) => task.id)));
+    const status = readStatusOf({ loaded, online, waiting, refused: held.filter((write) => write.rejection), affects });
+    const sinces = waiting.filter(affects).map((write) => write.since);
+    return { value, status, unconfirmedSince: sinces.length ? Math.min(...sinces) : null };
+  }, [noteId, value, loaded, online, waiting, held]);
+}

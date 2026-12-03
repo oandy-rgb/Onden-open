@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ContentNode } from "../lib/api";
-import { drafts, noteActionsFor } from "../lib/data";
-import { useAppSelector, useOnline, useTagRows, useTaskRows, useAllNodes } from "../lib/appStore";
+import { drafts, noteActionsFor, useShownStatus, useTasksRead, type ReadStatus } from "../lib/data";
+import { useAppSelector, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import { t } from "../lib/i18n";
 import { pendingItems } from "../lib/aiSuggestions";
@@ -12,6 +12,10 @@ import { useAiEnabled, useModuleFilter } from "./useModuleFilter";
 import { isNote } from "@onden/markdown/contract";
 
 const NONE: NoteFunctionRow[] = [];
+
+/** What the panel shows: its rows, and how far to trust the task list they were built from (said once for the panel,
+ *  not on each row). */
+type NoteFunctions = { rows: NoteFunctionRow[]; tasksStatus: ReadStatus };
 
 /** A note command with a `row`, as a row of the 「功能」 tab. Its module's name is the small text
  *  over the sentence unless the row names itself. */
@@ -59,13 +63,17 @@ function useCatalogRows(wanted: boolean) {
  *  `noteFunctionRows` and of their note commands that have a `row`, for a note the person may edit
  *  (a viewer gets the rows that only read). Empty for no note. The body is the open draft when there
  *  is one (read, not subscribed: a keystroke must not re-render the panel; the next save or
- *  selection change refreshes it). */
-export function useNoteFunctions(node: ContentNode | null, nav: NoteFunctionNav, run: (command: NoteCommand) => void): NoteFunctionRow[] {
+ *  selection change refreshes it). The task list is `useTasksRead`'s value: it can include a task this device just added and the server
+ *  has not confirmed. Its status rides beside the rows; a save still unconfirmed is not mentioned until it has waited
+ *  `SLOW_UNCONFIRMED_MS`. */
+export function useNoteFunctions(node: ContentNode | null, nav: NoteFunctionNav, run: (command: NoteCommand) => void): NoteFunctions {
   const isImported = useModuleFilter();
   const online = useOnline();
   const nodes = useAllNodes();
   const edges = useAppSelector((s) => s.data.edges);
-  const tasks = useTaskRows();
+  const tasksRead = useTasksRead({ noteId: node?.id ?? null });
+  const tasks = tasksRead.value;
+  const tasksStatus = useShownStatus(tasksRead);
   const tags = useTagRows();
   const memberships = useAppSelector((s) => s.data.canvas_memberships);
   const caps = useCapabilities(online);
@@ -89,7 +97,7 @@ export function useNoteFunctions(node: ContentNode | null, nav: NoteFunctionNav,
     };
   }, [node, suggestionsView, decideAll]);
 
-  return useMemo(() => {
+  const rows = useMemo(() => {
     if (!node) return NONE;
     const env: NoteFunctionEnv = {
       node, body, canEdit, online, nodes, edges, tasks, canvasMemberships: memberships ?? [], suggestions: summary, nav,
@@ -114,4 +122,5 @@ export function useNoteFunctions(node: ContentNode | null, nav: NoteFunctionNav,
     const catalog = canEdit && isNote(node) && catalogOf ? catalogOf(node, tags ?? [], isImported, withRows) : NONE;
     return [...moduleRows, ...commandRows, ...catalog];
   }, [node, body, canEdit, online, nodes, edges, tasks, tags, memberships, summary, nav, run, isImported, caps, providers, catalogOf]);
+  return useMemo(() => ({ rows, tasksStatus }), [rows, tasksStatus]);
 }

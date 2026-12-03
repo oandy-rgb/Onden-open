@@ -5879,6 +5879,29 @@
       "replaces": "在 nginx、桌面版或測試伺服器各寫一份政策文字",
       "rules": [],
       "why": "伺服器（nginx.conf，後端測試逐字比對）、桌面版、e2e 轉發都送同一段政策；改成擋下只改 APP_CSP_MODE。原因與擋下前要看什麼：docs/decisions/app-content-security-policy.md。"
+    },
+    {
+      "id": "tasks-read-status",
+      "need": "要在畫面讀一則筆記的任務，並知道這份清單是不是已經在伺服器上（等待中、離線、被拒絕）",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/data/tasksRead.ts",
+          "exports": [
+            "useTasksRead"
+          ]
+        },
+        {
+          "file": "packages/frontend/src/lib/data/readStatus.ts",
+          "exports": [
+            "readStatusOf"
+          ]
+        }
+      ],
+      "use": "import { useTasksRead } from \"./lib/data\";\nexport function useCount(noteId: string) {\n  const { value, status } = useTasksRead({ noteId });\n  return { count: value.length, saved: status === \"current\" };\n}",
+      "replaces": "在畫面自己讀寫入佇列或復原清單來猜「存好了沒」、把草稿裡還沒確認的任務行疊在清單上",
+      "rules": [],
+      "why": "值只放伺服器確認的資料；狀態每次從「還沒確認的寫入」與「被拒絕的寫入」推導，不另存，所以不會和佇列各說各話。推導只在 readStatusOf 一處，來源換成手機本機節點時畫面不用改。"
     }
   ]
 }

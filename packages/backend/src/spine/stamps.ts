@@ -25,6 +25,7 @@ import { sha256Hex } from "../utils.js";
 import { markTransactionStamped } from "../db.js";
 import { receive, tick } from "../hlc.js";
 import { lockEventAppend } from "./eventTransaction.js";
+import { isUuid } from "@onden/markdown";
 
 /** A stamp as it is kept in the transaction setting. `bypass` marks one the trigger made for a write outside the roots. */
 export type StampSetting = { origin: string; seq: number; wall: number; counter: number; author: string | null; device: string | null; bypass?: true;
@@ -191,6 +192,13 @@ export async function advanceClockFor(workspaceId: string, readings: ClockReadin
 
 /** The bound itself, for the state below. */
 export const FOREIGN_CLOCK_BOUND_MS = MAX_FOREIGN_CLOCK_AHEAD_MS;
+
+/** A node id as sync_take_node_id (migration 213) and db.ts make it: gen_random_uuid() as text. The one check for an id a snapshot or a change bundle
+ *  names (its source or sender, its former ids, the origins it holds, the node that recorded a version it carries): `sync_origins.vouched_by` also holds the words 'snapshot', 'admitted' and
+ *  'self-restore', and a node named like one of them would make a row mean something else (applyChangeBundle: who may send; snapshotSourceNode: an id of
+ *  this very node). Genesis is not a node id; it is dropped or allowed by name where it may appear. LOWER CASE only, as the database writes them:
+ *  every comparison of ids is of text, so `A…` and `a…` would be two nodes, and a capitalised form of this node's id would pass as another origin. */
+export const isNodeId = (id: unknown): id is string => typeof id === "string" && isUuid(id) && id === id.toLowerCase();
 
 /** This node's id (the origin of every stamp it makes). */
 export async function localNodeId(): Promise<string> {

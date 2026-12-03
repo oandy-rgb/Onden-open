@@ -1,8 +1,11 @@
 // The rows the database read, by table, as its statistics count them (sequential reads plus index fetches): what the cost tests measure, never time. And the
 // one bound the `[[link]]` look-ups are held to (issue #2021: what a link look-up reads must not grow with the workspace), used by the tests of them
 // (versionCommitCost, receivedRelinkCost, wikilinkRelinkIndex), and the forbidden look-up a negative control runs inside a measured window (readEachWhole).
+// rowsRead is the total on one simulated node (stampedBundleScale and snapshotHistoryCost compare it at two sizes).
 import { expect } from "vitest";
 import { q, withTransaction } from "../../db.js";
+import { RealNode, onNode } from "./distSim/realNode.js";
+import { awaitCountsOfEveryConnection } from "./statisticsOfEveryConnection.js";
 
 export type Rows = Map<string, number>;
 
@@ -15,6 +18,15 @@ export async function rowsReadByTable(view: "pg_stat_user_tables" | "pg_stat_xac
 }
 export const minusRows = (a: Rows, ...b: Rows[]): Rows => new Map([...a].map(([t, n]) => [t, b.reduce((left, m) => left - (m.get(t) ?? 0), n)]));
 export const sumRows = (r: Rows, only?: readonly string[]) => [...r].reduce((s, [t, n]) => (only && !only.includes(t) ? s : s + n), 0);
+/** The rows the database says `node` read (sequential and index fetches, every table) so far: a count of work that does not depend on how busy the machine is.
+ *  Every connection's counts are in first (helpers/statisticsOfEveryConnection.ts), so the number is as of now. */
+export async function rowsRead(node: RealNode): Promise<number> {
+  return onNode(node, async () => {
+    await awaitCountsOfEveryConnection();
+    return sumRows(await rowsReadByTable());
+  });
+}
+
 /** The `top` tables read most, for a message. */
 export const largestRows = (r: Rows, top = 4) => [...r].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, top).map(([t, n]) => `${t} ${n}`).join(", ");
 

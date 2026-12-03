@@ -47,6 +47,13 @@ const ZEROS_WRITTEN_OUT: PinnedFinding = {
   },
 };
 
+/** A space_members tombstone stamp (field `*`, deleted) one node holds and the other not: a person removed from the workspace (removeActor) leaves their personal
+ *  space unreadable to the owner, and the tombstones of its member rows still travel to the node that joined. */
+const MEMBER_TOMBSTONE_OUT_OF_SCOPE: PinnedFinding = {
+  why: "README 接上傳輸前必須完成: 中心刪掉一個人（issue #2196）: 讀者範圍外空間的成員列墓碑送到裝置，中心以擁有者範圍看沒有它 (one node holds a space_members tombstone stamp the other does not)",
+  allows: (d) => d.kind === "stamp" && stampOf(d, "space_members", "*") && d.item.deleted === true,
+};
+
 // FINDINGS, pinned: the ending must still find each, and nothing else (when it finds none of it, or anything more, the run fails). Each has a line under
 // 「接上傳輸前必須完成」 in spine/stampedMerge/README.md.
 // ratchet:list stamped-ending-fails
@@ -65,6 +72,10 @@ export const ENDING_FAILS: Record<string, PinnedFinding> = {
     ZEROS_WRITTEN_OUT,
   "nodeRenewal.integration.test.ts > what a snapshot names as the former ids of its source, and what a join takes from it > through the snapshot routes (the stream: hello and pages carry former), a restored and renewed server fills an empty database that then holds both of its ids":
     ZEROS_WRITTEN_OUT,
+  "snapshotHistory.integration.test.ts > a snapshot carries the earlier versions > the browser version over the drawings' threshold keeps the text history only; a server keeps all of it":
+    { ...ZEROS_WRITTEN_OUT, why: `${ZEROS_WRITTEN_OUT.why}; issue #2197: take this entry out when it is fixed and the test passes` },
+  "snapshotHistory.integration.test.ts > a writer removed from the workspace since > their versions stay theirs, named by id, and the history part still arrives whole":
+    { ...MEMBER_TOMBSTONE_OUT_OF_SCOPE, why: `${MEMBER_TOMBSTONE_OUT_OF_SCOPE.why}; take this entry out when it is fixed and the test passes` },
   "stampedBundle.integration.test.ts > change bundles between two nodes > after both wrote without exchanging: the same rows, stamps and heads; taking a bundle again changes nothing; a second round holds":
     { why: "README 接上傳輸前必須完成: 外鍵清空的欄位，被指的那一列之後以同一個 id 再建 (rng 11: A purges the world's \"Soon gone\", B, not knowing, moves two notes under it, A makes it again under its id; on A the two are at the top, on C, which catches up only in the ending, under it; the stamps are the same)", allows: (d, all) => onlyParentDiffers(d, all, false) },
 };

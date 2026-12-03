@@ -68,6 +68,28 @@ describe("save loop", () => {
     expect(t.writes).toHaveLength(1); // later changes are not saved
   });
 
+  it("a flush after stop() writes nothing, nor one that was waiting in the queue when stop() was called (a file the screen said was not kept: worker.ts joinFile)", async () => {
+    let failing = true;
+    const t = setup({ writeFails: () => failing });
+    await t.loop.afterJob();
+    t.write();
+    await t.loop.afterJob();
+    // the job that takes the file in: its own save fails, then a flush (the page being hidden) is asked for while the job still holds the queue
+    let waiting!: Promise<void>;
+    await t.queue.run(async () => {
+      await t.loop.flushInJob();
+      expect(t.loop.state()).toMatchObject({ unsaved: true, failed: true });
+      waiting = t.loop.flush();
+      await t.loop.stop();
+    });
+    failing = false; // the browser would store again
+    await waiting;
+    await t.loop.flush();
+    await vi.advanceTimersByTimeAsync(MAX_UNSAVED_MS + 1_000);
+    expect(t.writes).toHaveLength(0);
+    expect(t.loop.state().unsaved).toBe(true);
+  });
+
   it("markUnsaved makes a copy due even though the write mark did not move (a first open)", async () => {
     const t = setup();
     await t.loop.afterJob();

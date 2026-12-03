@@ -49,15 +49,19 @@ export type SaveLoop = {
   state(): BridgeSaveState;
   /** The journal's part of the state (it is not the loop's business, but the page reads one object). */
   setJournal(update: Partial<Pick<BridgeSaveState, "journal" | "journalSkipped">>): void;
-  /** Never write a copy again, and wait for the one being written to finish. "Start over" calls this before it erases
-   *  the store: a copy that finished after the erase would put the old notes back (or leave a pointer to a file that is gone). */
+  /** Never write a copy again, and wait for the one being written to finish; a save already waiting for its turn in the queue writes nothing either.
+   *  "Start over" calls this before it erases the store: a copy that finished after the erase would put the old notes back (or leave a pointer to a file that
+   *  is gone). A file the screen said was not kept calls it too (worker.ts joinFile): what is in memory then must never reach the store, not even by the
+   *  flush of a page being hidden, or the next load would have what the screen said is not there. */
   stop(): Promise<void>;
 };
 
-/** Whether the copy is really in the browser's storage now: written without failing and nothing changed since. A store of kind "none" (a private window, no
- *  usable storage) never writes and never says "failed", so "not failed" alone would call a copy kept that is gone at the next load. */
-export function copyIsStored(state: BridgeSaveState): boolean {
-  return state.store !== "none" && !state.failed && !state.unsaved && state.lastSavedAt !== null;
+/** The database in memory is what the next load of this page has: the browser keeps a copy (not a private window), the last write did not fail, and nothing changed
+ *  since (a page that changed nothing since it opened has the copy it opened from). A store of kind "none" never writes and never says "failed", so "not failed"
+ *  alone would call a copy kept that is gone at the next load. The one judgement behind "your notes are here" after a file (worker.ts joinFile): a screen may ask
+ *  this database what it holds only when it is true. */
+export function memoryIsStored(state: BridgeSaveState): boolean {
+  return state.store !== "none" && !state.failed && !state.unsaved;
 }
 
 export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
@@ -107,11 +111,13 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
     const run = inJob ? <T>(job: () => Promise<T>) => job() : front ? deps.queue.runNext : deps.queue.run;
     const startedAt = performance.now();
     const startedWall = Date.now();
-    let copy: Blob;
+    let copy: Blob | null;
     let covers = 0;
     let meta!: CopyMeta;
     try {
       copy = await run(async () => {
+        // stop() may have been called while this save waited for its turn (a flush queued behind the job that stopped the loop)
+        if (stopped) return null;
         covers = changes;
         meta = deps.meta();
         lastMark = await deps.writeMark();
@@ -123,13 +129,16 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
       publish();
       return;
     }
+    if (copy === null) return;
+    const made = copy;
     triedChanges = Math.max(triedChanges, covers);
     writing = writing.then(async () => {
+      if (stopped) return;
       try {
-        await deps.store.write(copy, meta);
+        await deps.store.write(made, meta);
         state.lastSavedAt = Date.now();
         state.lastCopyMs = Math.round(performance.now() - startedAt);
-        state.lastCopyBytes = copy.size;
+        state.lastCopyBytes = made.size;
         state.failed = false;
         await Promise.resolve(deps.onDurable?.(meta)).catch(() => {});
         // "Saved" only once the store has the copy, and only if nothing changed while it was being written.
@@ -142,7 +151,7 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
       publish();
     });
     await writing;
-    if (state.unsaved && !state.failed) { firstUnsavedAt ||= Date.now(); arm(); }
+    if (!stopped && state.unsaved && !state.failed) { firstUnsavedAt ||= Date.now(); arm(); }
   }
 
   function markUnsaved(): void {

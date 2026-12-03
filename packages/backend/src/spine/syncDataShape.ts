@@ -38,4 +38,8 @@
 // carried with genesis stamps only travel by bundle too (ai_edit_suggestions and their items, actor_prefs, review_states, focus_sessions, block_link_bindings,
 // actors: stampedMerge/dbUnits.ts UNIT_SOURCES). Everything of 9 (`meta.resent`, the delete's `seen` of every row it took) holds for those tables too. A node of
 // version 9 would refuse those labels (`bundle_scope`) and read a bundle's slug as no unit.
-export const SYNC_DATA_SHAPE_VERSION = 10;
+// 11 (a snapshot carries the earlier versions, history-replication batch 3, migration 229): after the rows a snapshot stream has a `rows-done` line, then the
+// history part (pages of layer `blobs`, the content by hash, then `history`, the versions with their positions: spine/historyLayer.ts), and its manifest says what
+// the history part adds up to. A node of version 10 would take the rows and refuse the first page of the history part (`join_layer_not_done`) with the join done,
+// and a source of version 10 sends none: the joiner would never learn that versions are missing.
+export const SYNC_DATA_SHAPE_VERSION = 11;

@@ -24,7 +24,7 @@ import { unavailableInBrowserApp } from "./unavailable.js";
 import { openSnapshotStore, type SnapshotStore } from "./snapshotStore.js";
 import { isJournaled, MAX_BODY_BYTES, openJournal, type Journal } from "./journal.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
-import { copyIsStored, createSaveLoop, type SaveLoop } from "./saveLoop.js";
+import { createSaveLoop, memoryIsStored, type SaveLoop } from "./saveLoop.js";
 import { useMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
 import { useImageCodec } from "../services/imageCodec.js";
 import { canvasImageCodec } from "./imageCodec.js";
@@ -367,7 +367,9 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
 /** Take the file another device made into this copy: POST /api/snapshot with the file read as a stream (a piece at a time; the
  *  bridge's ordinary request would gather the whole body first). Holds the queue until it ends, so nothing else writes during it
  *  (the backend refuses ordinary writes meanwhile too: workspace_joining). A taken file is saved to the browser's storage before
- *  "done" is said; a refused or cut-off one leaves the empty copy the backend guarantees. */
+ *  "done" is said; a file refused or cut off before its notes are all in leaves the empty copy the backend guarantees. Once the notes are
+ *  in, the answer is a success that says where their earlier versions are (`history`; a refusal of those does not undo the notes), and
+ *  the same file again brings in the rest of them (services/stampedSnapshotStream.ts). */
 async function joinFile(running: Running, id: number, file: Blob): Promise<void> {
   let readBytes = 0;
   let saidAt = 0;
@@ -379,30 +381,41 @@ async function joinFile(running: Running, id: number, file: Blob): Promise<void>
     },
     flush() { post({ t: "join-progress", id, readBytes: file.size, totalBytes: file.size }); },
   }));
-  let result: FromWorker = { t: "join-result", id, ok: false, status: 0, error: null, detail: null };
+  let result: FromWorker = { t: "join-result", id, ok: false, status: 0, error: null, detail: null, kept: false };
+  let stored = false;
   await queue.run(async () => {
     try {
       const request = new Request(new URL(DEVICE_FILE_PATH, running.session.origin).href, {
         method: "POST", headers: { "content-type": "application/x-ndjson" }, body: counted, duplex: "half",
       } as RequestInit);
       const response = await running.session.fetchAsLocalUser(request);
-      const body = (await response.json().catch(() => ({}))) as { error?: string; detail?: string; pages?: number; rows?: number };
+      const body = (await response.json().catch(() => ({}))) as { error?: string; detail?: string; pages?: number; rows?: number; history?: "done" | "arriving" | "missing"; historyScope?: "all" | "body"; historyLeftOut?: number; historyRefused?: string | null };
+      // Whatever the answer, what the database now holds is written before it is said, and every answer says whether it was (`kept`): the page asks this database
+      // what it holds only when it is what the next load has (memoryIsStored). One place for every way the screen could say "here": a refusal after the notes
+      // are in memory (an error without a code is thrown after `rows-done` and the join is not given up) is the same as a success here.
+      await running.saveLoop.afterJob();
+      await running.saveLoop.flushInJob();
+      const state = running.saveLoop.state();
+      const kept = memoryIsStored(state);
+      stored = kept;
+      // why it was not kept, for the words only: no copy at all here (a private window, site data blocked) or a write the browser refused (full, or blocked)
+      const notKept = state.store === "none" ? "no-storage" : "write-failed";
       if (response.ok) {
-        await running.saveLoop.afterJob();
-        await running.saveLoop.flushInJob();
-        // The notes are in memory only if the browser did not store the copy (full, blocked, or no storage at all: store "none"
-        // never writes and never says "failed"): that is not "brought over". Only a copy that was written counts.
-        // The page starts again from what is stored, which is the empty copy.
-        result = !copyIsStored(running.saveLoop.state())
-          ? { t: "join-result", id, ok: false, status: 507, error: "join_not_kept", detail: null }
-          : { t: "join-result", id, ok: true, pages: body.pages ?? 0, rows: body.rows ?? 0 };
+        // The notes are in memory only if the browser did not store the copy: that is not "brought over". The page starts again from what is stored.
+        result = !kept
+          ? { t: "join-result", id, ok: false, status: 507, error: "join_not_kept", detail: notKept, kept: false }
+          : { t: "join-result", id, ok: true, pages: body.pages ?? 0, rows: body.rows ?? 0, history: body.history ?? "done", historyScope: body.historyScope ?? "all",
+              historyLeftOut: body.historyLeftOut ?? 0, historyRefused: body.historyRefused ?? null };
       } else {
-        await running.saveLoop.afterJob();
-        result = { t: "join-result", id, ok: false, status: response.status, error: body.error ?? null, detail: body.detail ?? null };
+        result = { t: "join-result", id, ok: false, status: response.status, error: body.error ?? null, detail: kept ? body.detail ?? null : notKept, kept };
       }
     } catch (error) {
       log.warn("browser", `taking in a file failed: ${String(error)}`);
     }
+    // Not kept (or no answer at all): the screen says what the next load has, which is the copy stored before this file. What memory holds now must never be
+    // written over it, not by a timer and not by the flush of the page being hidden (BrowserAppShell onPageHide), so this page saves nothing more; every way on
+    // from that screen is a reload.
+    if (!stored) await running.saveLoop.stop();
   });
   post(result);
 }

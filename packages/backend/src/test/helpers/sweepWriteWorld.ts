@@ -98,9 +98,13 @@ export type SweepObjects = {
   block: string;
   /** a keyword mute of the owner's */
   mute: string;
+  /** the workspace, filled from a device file whose earlier versions are still arriving (its sync_join row: the notes are in, the history part is not) */
+  historyArriving: string;
 };
 
 export const SWEEP_ATTR_KEY = "sweepattr";
+/** The source the stand-in join of `historyArriving` names, so the next build can take it away. */
+const HISTORY_STAND_IN_SOURCE = "00000000-0000-4000-8000-00000000a229";
 /** A well-formed API key and the 32-byte secret that lets the server keep it (the test sets ONDEN_SECRET_KEY). */
 export const SWEEP_API_KEY = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789WXYZ";
 export const SWEEP_SECRET_KEY = "cd".repeat(32);
@@ -164,8 +168,10 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     tag: "", otherTag: "", task: "", edge: "", canvas: id("canvas"), event: "", noteView: "", tagView: "", space: "", moduleTag: "", placedTask: "",
     pointer: "", deleteEvent: "", focus: "", reviewNote: id("reviewNote"), fnTag: "", agent: "", handle: "", aiNote: id("aiNote"), credential: "", member: "", memberToken: "", feed: "", article: "", media: "",
     temporarySession: "", openSessionTicket: "", session: "", endedSession: "", suggestion: "", agentNote: id("agentNote"), agentEvent: "", agentRun: "", approval: "", deadEffect: "", deadKind: need.has("deadKind") ? `sweepdead${canary.toLowerCase()}` : "",
-    conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", mute: "",
+    conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", mute: "", historyArriving: "",
   };
+  // an earlier build's stand-in join (historyArriving, below) would make this workspace a device for every write that follows: only the build that asks for it has it
+  await q(`DELETE FROM sync_join WHERE workspace_id = $1 AND source_node = $2`, [ws, HISTORY_STAND_IN_SOURCE]);
   let agentActor: ActorCtx | undefined;
   if (need.has("tag")) o.tag = (await createTag({ actor, workspaceId: ws, name: c("Tag"), parentId: null })).id;
   if (need.has("otherTag")) o.otherTag = (await createTag({ actor, workspaceId: ws, name: c("OtherTag"), parentId: null })).id;
@@ -355,6 +361,14 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
       `INSERT INTO focus_sessions (id, workspace_id, actor_id, task_id, started_at, ended_at)
        VALUES (gen_random_uuid(), $1, $2, $3, now() - interval '2 hours', now() - interval '1 hour') RETURNING id::text`,
       [ws, actor.id, o.task])).rows[0]!.id;
+  }
+  if (need.has("historyArriving")) {
+    // what a join leaves when the notes are in and the earlier versions are still on the way (spine/stampedImport.ts markJoinDone, migration 229): written as
+    // that state, since a real join needs an empty database of its own (snapshotHistory.integration.test.ts goes through one). Written LAST: a workspace with a
+    // finished join is a device, where people and AI operators are written on the main server only (migration 237), so an actor made after it is refused.
+    await q(`INSERT INTO sync_join (workspace_id, source_node, cut_seq, state, history_state) VALUES ($1, $2, 1, 'done', 'arriving')
+             ON CONFLICT (workspace_id) DO UPDATE SET state = 'done', history_state = 'arriving'`, [ws, HISTORY_STAND_IN_SOURCE]);
+    o.historyArriving = ws;
   }
   o.epoch = (await q<{ e: string }>(`SELECT membership_epoch::text AS e FROM workspaces WHERE id = $1`, [ws])).rows[0]!.e;
   await awaitAllDispatchers();

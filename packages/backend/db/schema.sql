@@ -3948,6 +3948,7 @@ INSERT INTO schema_migrations (version) VALUES ('241_link_lookup_indexes') ON CO
 INSERT INTO schema_migrations (version) VALUES ('242_slug_stamp_touches_nothing_again') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('243_kept_ids_on_the_creation') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('244_pdf_page_conversions') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('245_search_reads_pdf_text') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -8801,3 +8802,10 @@ CREATE TABLE IF NOT EXISTS pdf_page_conversions (
 
 -- A note has at most one conversion that was not put back.
 CREATE UNIQUE INDEX IF NOT EXISTS pdf_page_conversions_open ON pdf_page_conversions (node_id) WHERE restored_at IS NULL;
+
+-- 245: the server's text search finds the text of a note's PDF pages (db/migrations/245_search_reads_pdf_text.sql)
+CREATE OR REPLACE FUNCTION pdf_text_plain(value text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+  RETURN coalesce((SELECT string_agg(page.value, E'\n')
+                     FROM jsonb_each_text((CASE WHEN value IS JSON OBJECT THEN value ELSE '{}' END)::jsonb) AS page), '');
+CREATE INDEX IF NOT EXISTS node_attributes_pdf_text_pgroonga_idx ON node_attributes USING pgroonga (pdf_text_plain(value)) WHERE key = 'pdf_text';

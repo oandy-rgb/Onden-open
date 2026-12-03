@@ -1,6 +1,6 @@
 # 筆跡存在哪個屬性（`ink_data`、`board_ink`）
 
-> 狀態：現行（最後確認 2026-11-02）
+> 狀態：現行（最後確認 2026-12-02）
 > 涵蓋：packages/markdown/src/sharedContract.ts, packages/frontend/src/lib/data/inkWriter.ts, packages/frontend/src/lib/ink/store.ts, packages/backend/src/services/attributeWrites.ts, packages/backend/src/services/history/bodyEvents.ts, packages/backend/src/services/history/inkChanges.ts
 
 一篇筆記最多有三份筆跡，各有自己的屬性，格式與寫入路徑相同、用途不同（第三份 `note_ink` 是 2026-11-12 加的「手寫」分頁，見文末）：
@@ -104,6 +104,14 @@ board／handwriting／unknown、`signals` 證據、`value_hash`）。
 ## `note_pages`、`pdf_text`：不是筆跡（2026-11-17）
 
 `note_pages`（`NOTE_PAGES_ATTR`）只記一則筆記有哪些頁、什麼順序（空白頁與 PDF 檔的頁段）；那些頁的筆畫仍在 `note_ink`，以頁 key 為鍵。
-`pdf_text`（`PDF_TEXT_ATTR`）是 PDF 各頁的文字 `{ [頁 key]: 文字 }`，給語意索引與 `getNode` 的摘要用（`services/pdfText.ts`）；**伺服器的文字搜尋還沒有讀它**。
+`pdf_text`（`PDF_TEXT_ATTR`）是 PDF 各頁的文字 `{ [頁 key]: 文字 }`，給語意索引、`getNode` 的摘要與伺服器文字搜尋用（`services/pdfText.ts`；搜尋經 migration 245 的 `pdf_text_plain` 與它的索引，見 `services/textSearch.ts`）；離線的本機搜尋不讀它。
 兩者都不在 `INK_PAGE_ATTRS`，在 `EDITOR_STORAGE_ATTR_KEYS`（屬性面板不列）。`note_pages` 是合併寫入的鍵（`MERGED_KEYS`，`mergeNotePages`）、跟著精簡 bootstrap 走；
 `pdf_text` 在 `BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`，所以不在精簡 bootstrap 裡，並和筆跡一樣由 `/sync/drawings` 列出（`drawings.ts` 用同一串鍵）。
+
+## 轉換成頁面之後，回到轉換前的筆跡（2026-12-02）
+
+PDF 頁面轉換（`services/pdfPageConversion.ts`）把舊 PDF 筆記的筆畫從 `ink_data` 的信封搬進 `note_ink`，轉換前的 `ink_data` 版本仍在歷史裡。
+「回到這張」選到這種版本、而筆記已是頁面形狀（有 `note_pages`、沒有 `pdf_url`）時，`restoreInkVersion` 用轉換的同一個讀法
+（`@onden/markdown/ink` `pdfInkAsPages`）把那個信封換成頁面，取代 `note_ink` 的 PDF 頁（`pdf:<n>`）、留下轉換後才加的其他頁（`notebookWithPdfPages`），
+寫成一次一般的 `note_ink` 寫入；**不寫回 `ink_data`**。帶不過去的（有文字／區域劃線、較新的格式）回 409 `pdf_became_pages`。
+還原演練（`drillInvariants.ts`）的 `ink_strokes` 用同一個讀法數每個筆跡值的筆畫（`storedStrokeCount`），所以轉換前後相同；`ink_bytes` 與各鍵的列數會變。

@@ -1,0 +1,55 @@
+-- 245: the server's text search finds the text of a note's PDF pages (`pdf_text`, services/pdfText.ts). One function and one index are
+-- added. No table, column, trigger or row is added, changed or deleted: this migration does not change any data.
+--
+-- WHY. A note made from a PDF keeps the text read from the file in the hidden attribute `pdf_text` (`{ "<pageKey>": "<text>" }`), not in the
+-- body, so search by title or body never found it. services/textSearch.ts now matches the query against that text too, as a third place
+-- beside the title and the body. Two pieces make it a look-up instead of a read of every attribute row:
+--   1. pdf_text_plain(value): the page texts, one per line, as the text a person reads. Matching the stored JSON itself would find the page
+--      keys ("r1", "pdf") and miss a word that starts a line (`\nWord` is one token). A value that is not a JSON object is '' (the writer
+--      refuses one, services/systemAttributes.ts; this keeps an older row from failing the index). IMMUTABLE: it reads only its argument.
+--      The test sits inside the cast (`CASE … ELSE '{}' END::jsonb`), not around it: PostgreSQL 18 plans a SQL function's body with the
+--      argument as a constant and folds a `'{'::jsonb` in an arm that would never run, failing the write (seen on PGlite, which is 18).
+--      Written with a SQL-standard body (RETURN …): it is parsed once, here, so the index rebuilds the same under any search_path
+--      (pg_restore of a backup runs with an empty one).
+--   2. node_attributes_pdf_text_pgroonga_idx: a pgroonga index on that plain text, for the `pdf_text` rows only (partial). The search finds
+--      the matching notes' ids through it once per statement and joins them by id (content_nodes_pkey); the title/body scan of
+--      content_nodes_pgroonga_idx is unchanged. Where pgroonga is not installed (PGlite: the desktop and the browser, a developer's
+--      Postgres) dbMigrations.portableMigrationSql drops the index, and db.ts migrate() makes a pg_trgm GIN index on the same expression.
+--
+-- Plans (EXPLAIN ANALYZE of the statement searchNodes sends, PostgreSQL 17; 20,000 notes, 60 PDF notes of 25 pages (3.8 MB of text),
+-- 200,000 other attribute rows):
+--   pgroonga, before: Limit -> Sort (top-N) -> Bitmap Heap Scan on content_nodes
+--                       -> BitmapOr (Bitmap Index Scan content_nodes_pgroonga_idx: title; the same index: markdown)
+--   pgroonga, after:  InitPlan: Index Scan node_attributes_pdf_text_pgroonga_idx (pdf_text_plain(value) &@~ q), 0.25 ms
+--                     Limit -> Sort (top-N) -> Bitmap Heap Scan on content_nodes
+--                       -> BitmapOr (the same two scans + Bitmap Index Scan content_nodes_pkey: id = ANY(InitPlan))
+--   without pgroonga (portable engine; PGlite's pg_trgm indexes): content_nodes is read the same way before and after; the PDF text is
+--     an InitPlan Bitmap Heap Scan on node_attributes <- Bitmap Index Scan node_attributes_pdf_text_trgm_idx.
+--   Order: the notes found before come in the same order (pgroonga_score unchanged; compared over the first 500 of nine queries, ties
+--   broken by id); a note found only by its PDF text has no score of its own and comes after all of them.
+--   Median of 15 runs, two rounds, before -> after. pgroonga: "deadlock" 74 -> 66 / 70 -> 77 ms, "process mutex" 66 -> 67 / 71 -> 71,
+--   "排程" 66 -> 58 / 67 -> 61, "Note 6" 4.4 -> 4.6 / 4.0 -> 5.2: within the noise of the same query run twice. A word only in the PDF
+--   texts: 2.3 ms finding nothing -> 43 ms finding 30 (the index look-up is 0.25 ms; the rest is reading their text for the snippets).
+--   Portable: 739 -> 788 / 832 -> 801, 1514 -> 1593 / 1619 -> 1582, 812 -> 822 / 843 -> 820, 544 -> 586 / 571 -> 552 ms. Here the trigram
+--   index finds every PDF (each holds every word of the test vocabulary) and each is then read whole to check the match: that part grows
+--   with the PDF text holding the query's letters (30-80 ms for these 3.8 MB).
+--
+-- Cost: building the index reads every `pdf_text` row once (production had 22 PDF notes when this was written, at most ~60,000 characters
+-- each): well under a second. Each later write of a `pdf_text` value updates one index entry.
+--
+-- Rolling back: restore the pre-upgrade backup (migrations only go forward). In place: DROP INDEX node_attributes_pdf_text_pgroonga_idx;
+-- DROP FUNCTION pdf_text_plain(text); and run a backend that does not search pdf_text (the search refers to the function).
+-- drill: no allowance needed. This migration writes no row of any table.
+--
+-- Read-only preview for the production database (SELECT only; run inside BEGIN READ ONLY … ROLLBACK). Before: the function and the index do
+-- not exist (0 rows, 0 rows); how many rows the index will hold and how many of them are not a JSON object (expected 0, they would index ''):
+--   SELECT proname FROM pg_proc WHERE proname = 'pdf_text_plain';
+--   SELECT indexname FROM pg_indexes WHERE indexname = 'node_attributes_pdf_text_pgroonga_idx';
+--   SELECT count(*) AS pdf_text_rows, count(*) FILTER (WHERE NOT (value IS JSON OBJECT)) AS not_an_object,
+--          pg_size_pretty(sum(octet_length(value))) AS total FROM node_attributes WHERE key = 'pdf_text';
+-- After: both exist (1 row each).
+CREATE OR REPLACE FUNCTION pdf_text_plain(value text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+  RETURN coalesce((SELECT string_agg(page.value, E'\n')
+                     FROM jsonb_each_text((CASE WHEN value IS JSON OBJECT THEN value ELSE '{}' END)::jsonb) AS page), '');
+CREATE INDEX IF NOT EXISTS node_attributes_pdf_text_pgroonga_idx ON node_attributes USING pgroonga (pdf_text_plain(value)) WHERE key = 'pdf_text';

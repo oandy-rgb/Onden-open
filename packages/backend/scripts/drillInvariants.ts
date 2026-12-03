@@ -26,8 +26,13 @@ import { join, relative } from "node:path";
 import pg from "pg";
 // Source, not the package: the drill must not need a built dist.
 import { mediaRefs } from "../../markdown/src/mediaRefs.js";
+import { storedStrokeCount } from "../../markdown/src/pdfLegacyInk.js";
 
 type Rule = "equal" | "non-decreasing";
+
+/** What the snapshot reads through: a `pg` client (the drill), or any connection with the same `query` (a test's own database). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a row is whatever the query selected, read by name as pg's own rows are
+export type Queryable = { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> };
 
 interface CountSpec {
   name: string;
@@ -35,15 +40,40 @@ interface CountSpec {
   rule: Rule;
   /** `table` or `table.column` that must exist for the count to be taken. */
   requires: string[];
-  /** The query, or one built from what the database holds (a table a migration folds into another). */
-  sql: string | ((c: pg.Client) => Promise<string>);
+  /** The query, or one built from what the database holds (a table a migration folds into another), or the count itself when SQL cannot
+   *  read it (a drawing's strokes: inkStrokes). */
+  sql: string | ((c: Queryable) => Promise<string>) | { count: (c: Queryable) => Promise<number> };
+}
+
+/** Every stroke and shape of every stored drawing, read as the app reads it (@onden/markdown/ink storedStrokeCount): a page, a notebook,
+ *  a whiteboard's pen layer, and a PDF note's drawing of the older shape (its `ink_data` envelope with the legacy `pdf_annotations`
+ *  folded in, or those records alone). The PDF page conversion moves a PDF note's strokes from `ink_data` into `note_ink` unchanged: the
+ *  bytes and the rows of each key change, this count does not. Read a few rows at a time (a drawing can be megabytes). */
+async function inkStrokes(c: Queryable): Promise<number> {
+  const ids = (await c.query(`
+    SELECT a.id::text AS id FROM node_attributes a WHERE a.key IN ('ink_data', 'board_ink', 'note_ink')
+    UNION ALL
+    SELECT l.id::text FROM node_attributes l WHERE l.key = 'pdf_annotations'
+       AND EXISTS (SELECT 1 FROM node_attributes u WHERE u.node_id = l.node_id AND u.key = 'pdf_url')
+       AND NOT EXISTS (SELECT 1 FROM node_attributes i WHERE i.node_id = l.node_id AND i.key = 'ink_data')`)).rows.map((r) => r.id as string);
+  let total = 0;
+  for (let i = 0; i < ids.length; i += 20) {
+    const rows = (await c.query(`
+      SELECT CASE WHEN a.key = 'pdf_annotations' THEN NULL ELSE a.value END AS ink,
+             CASE WHEN a.key IN ('ink_data', 'pdf_annotations')
+                   AND EXISTS (SELECT 1 FROM node_attributes u WHERE u.node_id = a.node_id AND u.key = 'pdf_url')
+                  THEN (SELECT l.value FROM node_attributes l WHERE l.node_id = a.node_id AND l.key = 'pdf_annotations') END AS legacy
+        FROM node_attributes a WHERE a.id::text = ANY($1::text[])`, [ids.slice(i, i + 20)])).rows;
+    for (const r of rows) total += storedStrokeCount(r.ink as string | null, r.legacy as string | null);
+  }
+  return total;
 }
 
 const LIVE = "deleted_at IS NULL";
 // Saved views moved from content_nodes.collection_views into function_refs (migration 188). Before the upgrade the
 // views are in the column, after it in the references (the column is frozen): the count reads the one the database has,
 // so a board lost or a tab dropped by the move shows as a difference.
-const whiteboard = async (c: pg.Client): Promise<string> => (await exists(c, "function_refs"))
+const whiteboard = async (c: Queryable): Promise<string> => (await exists(c, "function_refs"))
   ? `(node_type = 'canvas' OR (node_type = 'content' AND EXISTS (
   SELECT 1 FROM function_refs r WHERE r.holder_node_id = content_nodes.id AND r.instance <> '' AND r.function_id = 'canvas')))`
   : `(node_type = 'canvas' OR (node_type = 'content' AND EXISTS (
@@ -73,7 +103,8 @@ const COUNTS: CountSpec[] = [
   // two checks that show no drawing was lost are these: the notes holding a drawing
   // page and the bytes of drawing data.
   { name: "ink_pages_notes", label: "有筆跡的筆記（手寫頁或白板）", rule: "equal", requires: ["node_attributes"], sql: `SELECT count(DISTINCT node_id) FROM node_attributes WHERE key IN ('ink_data', 'board_ink', 'note_ink')` },
-  { name: "ink_bytes", label: "筆跡資料的大小", rule: "non-decreasing", requires: ["node_attributes"], sql: `SELECT COALESCE(sum(octet_length(value)), 0) FROM node_attributes WHERE key IN ('ink_data', 'board_ink', 'note_ink')` },
+  { name: "ink_bytes", label: "筆跡資料的大小", rule: "non-decreasing", requires: ["node_attributes"], sql: `SELECT COALESCE(sum(octet_length(value)), 0) AS count FROM node_attributes WHERE key IN ('ink_data', 'board_ink', 'note_ink')` },
+  { name: "ink_strokes", label: "筆跡的筆畫（手寫頁、PDF、筆記手寫分頁、白板）", rule: "non-decreasing", requires: ["node_attributes"], sql: { count: inkStrokes } },
   { name: "ink_data_rows", label: "手寫頁／PDF 的筆跡屬性", rule: "equal", requires: ["node_attributes"], sql: `SELECT count(*) FROM node_attributes WHERE key = 'ink_data'` },
   { name: "note_ink_rows", label: "筆記手寫分頁的筆跡屬性", rule: "equal", requires: ["node_attributes"], sql: `SELECT count(*) FROM node_attributes WHERE key = 'note_ink'` },
   { name: "board_ink_rows", label: "白板筆跡屬性", rule: "equal", requires: ["node_attributes"], sql: `SELECT count(*) FROM node_attributes WHERE key = 'board_ink'` },
@@ -158,7 +189,14 @@ export interface Snapshot {
   migrations: string[];
   /** Who this database is as a node (migration 190 onward; null before). Ids and hashes only. */
   node?: NodeState | null;
+  /** The notes the PDF page conversion converted and did not put back (pdf_page_conversions, migration 244; null before it). */
+  pdfConverted?: string[] | null;
 }
+
+/** What the PDF page conversion (backend services/pdfPageConversion.ts; a script run by hand, not a migration) changes in a note it
+ *  converts: `ink_data` and `pdf_url` go, `note_ink`, `note_pages`, `pdf_text` come, a body nobody saved moves to `pdf_text`. A comparison
+ *  across a conversion lists these, as a migration's declaration; `ink_strokes` is not one of them: the strokes must all arrive. */
+const PDF_CONVERSION_CHANGES = ["ink_data_rows", "note_ink_rows", "ink_bytes", "ink_pages_notes", "attributes"] as const;
 
 /** The node's identity and what it numbered, for `node_id_renewed`. */
 export interface NodeState {
@@ -173,14 +211,14 @@ export interface NodeState {
   origins: Record<string, { vouched: string; have: number }>;
 }
 
-async function exists(c: pg.Client, requirement: string): Promise<boolean> {
+async function exists(c: Queryable, requirement: string): Promise<boolean> {
   const [table, column] = requirement.split(".");
   if (!column) return (await c.query(`SELECT to_regclass($1) IS NOT NULL AS ok`, [`public.${table}`])).rows[0].ok;
   return (await c.query(
     `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name=$2) AS ok`,
     [table, column])).rows[0].ok;
 }
-async function available(c: pg.Client, requires: string[]): Promise<boolean> {
+async function available(c: Queryable, requires: string[]): Promise<boolean> {
   for (const r of requires) if (!(await exists(c, r))) return false;
   return true;
 }
@@ -202,45 +240,57 @@ export async function takeSnapshot(url: string): Promise<Snapshot> {
   const c = new pg.Client({ connectionString: url });
   await c.connect();
   try {
-    await c.query("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
-    const counts: Snapshot["counts"] = {};
-    for (const s of COUNTS) {
-      counts[s.name] = (await available(c, s.requires))
-        ? Number((await c.query(typeof s.sql === "string" ? s.sql : await s.sql(c))).rows[0].count) : null;
-    }
-    const structure: Snapshot["structure"] = {};
-    for (const s of STRUCTURE) structure[s.name] = (await available(c, s.requires)) ? (await c.query(s.sql)).rows.map((r) => r.id as string) : null;
-
-    const notes: Snapshot["notes"] = {};
-    const refs: Snapshot["mediaRefs"] = {};
-    const liveFilter = (await exists(c, "content_nodes.deleted_at")) ? `WHERE ${LIVE}` : "";
-    for (const r of (await c.query(`SELECT id::text, title, markdown FROM content_nodes ${liveFilter} ORDER BY id`)).rows) {
-      notes[r.id] = { t: sha(r.title), m: sha(r.markdown) };
-      const ids = mediaRefs(r.markdown as string);
-      if (ids.length) refs[r.id] = ids;
-    }
-    if (await exists(c, "node_attributes")) {
-      const attrs = await c.query(
-        `SELECT a.node_id::text AS id, a.value FROM node_attributes a JOIN content_nodes n ON n.id = a.node_id
-          ${liveFilter ? `WHERE n.${LIVE} AND` : "WHERE"} a.value LIKE '%/api/media/%'`);
-      for (const r of attrs.rows) {
-        const ids = mediaRefs(r.value as string);
-        if (ids.length) refs[r.id] = [...new Set([...(refs[r.id] ?? []), ...ids])];
-      }
-    }
-    const eventMaxId = (await exists(c, "domain_events"))
-      ? Number((await c.query(`SELECT coalesce(max(id),0) AS m FROM domain_events`)).rows[0].m) : null;
-    const migrations = (await exists(c, "schema_migrations"))
-      ? (await c.query(`SELECT version FROM schema_migrations ORDER BY version`)).rows.map((r) => r.version as string) : [];
-    const node = await nodeState(c);
-    await c.query("ROLLBACK");
-    return { takenAt: new Date().toISOString(), counts, structure, notes, mediaRefs: refs, eventMaxId, migrations, node };
+    return await snapshotOf(c);
   } finally {
     await c.end();
   }
 }
 
-async function nodeState(c: pg.Client): Promise<NodeState | null> {
+/** The snapshot of the database `c` is connected to, read in one read-only transaction. takeSnapshot is the drill's way in (it refuses
+ *  any database but a local `*_drill` one); a test reads its own throwaway database with this. */
+export async function snapshotOf(c: Queryable): Promise<Snapshot> {
+  await c.query("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
+  const counts: Snapshot["counts"] = {};
+  for (const s of COUNTS) {
+    const sql = s.sql;
+    counts[s.name] = !(await available(c, s.requires)) ? null
+      : typeof sql === "object" ? await sql.count(c)
+      : Number((await c.query(typeof sql === "string" ? sql : await sql(c))).rows[0].count);
+    // A query whose column is not `count` read as NaN, which the snapshot file stores as null: "no such table", never compared.
+    if (counts[s.name] !== null && !Number.isFinite(counts[s.name])) throw new Error(`count ${s.name} is not a number: its query must select a column named count`);
+  }
+  const structure: Snapshot["structure"] = {};
+  for (const s of STRUCTURE) structure[s.name] = (await available(c, s.requires)) ? (await c.query(s.sql)).rows.map((r) => r.id as string) : null;
+
+  const notes: Snapshot["notes"] = {};
+  const refs: Snapshot["mediaRefs"] = {};
+  const liveFilter = (await exists(c, "content_nodes.deleted_at")) ? `WHERE ${LIVE}` : "";
+  for (const r of (await c.query(`SELECT id::text, title, markdown FROM content_nodes ${liveFilter} ORDER BY id`)).rows) {
+    notes[r.id] = { t: sha(r.title), m: sha(r.markdown) };
+    const ids = mediaRefs(r.markdown as string);
+    if (ids.length) refs[r.id] = ids;
+  }
+  if (await exists(c, "node_attributes")) {
+    const attrs = await c.query(
+      `SELECT a.node_id::text AS id, a.value FROM node_attributes a JOIN content_nodes n ON n.id = a.node_id
+        ${liveFilter ? `WHERE n.${LIVE} AND` : "WHERE"} a.value LIKE '%/api/media/%'`);
+    for (const r of attrs.rows) {
+      const ids = mediaRefs(r.value as string);
+      if (ids.length) refs[r.id] = [...new Set([...(refs[r.id] ?? []), ...ids])];
+    }
+  }
+  const eventMaxId = (await exists(c, "domain_events"))
+    ? Number((await c.query(`SELECT coalesce(max(id),0) AS m FROM domain_events`)).rows[0].m) : null;
+  const migrations = (await exists(c, "schema_migrations"))
+    ? (await c.query(`SELECT version FROM schema_migrations ORDER BY version`)).rows.map((r) => r.version as string) : [];
+  const node = await nodeState(c);
+  const pdfConverted = (await exists(c, "pdf_page_conversions"))
+    ? (await c.query(`SELECT node_id::text AS id FROM pdf_page_conversions WHERE restored_at IS NULL ORDER BY node_id`)).rows.map((r) => r.id as string) : null;
+  await c.query("ROLLBACK");
+  return { takenAt: new Date().toISOString(), counts, structure, notes, mediaRefs: refs, eventMaxId, migrations, node, pdfConverted };
+}
+
+async function nodeState(c: Queryable): Promise<NodeState | null> {
   if (!(await exists(c, "sync_node")) || !(await exists(c, "sync_clock")) || !(await exists(c, "sync_stamps"))) return null;
   const id = ((await c.query(`SELECT node_id FROM sync_node WHERE singleton`)).rows[0]?.node_id as string | undefined) ?? null;
   const clocks: NodeState["clocks"] = {};
@@ -326,12 +376,18 @@ const first = (ids: string[], n = 10) => ids.slice(0, n).join(", ") + (ids.lengt
 
 export function compare(before: Snapshot, after: Snapshot, opts: { migrationsDir?: string; mediaFiles?: Set<string>; /** the drill gave the restored database a new node id between the snapshots */ nodeRenewed?: boolean }): Verdict {
   const applied = after.migrations.filter((v) => !before.migrations.includes(v));
-  const declared = declarations(opts.migrationsDir, applied);
+  // name → who declared it: a migration, or the PDF page conversion when notes were converted between the two snapshots
+  const declared = new Map([...declarations(opts.migrationsDir, applied)].map(([name, versions]) => [name, versions.map((v) => `migration ${v}`)]));
+  const convertedBefore = new Set(before.pdfConverted ?? []);
+  const converted = (after.pdfConverted ?? []).filter((id) => !convertedBefore.has(id));
+  if (converted.length) {
+    for (const name of PDF_CONVERSION_CHANGES) declared.set(name, [...(declared.get(name) ?? []), `PDF 頁面轉換（${converted.length} 則）`]);
+  }
   const lines: string[] = [];
   const notes: string[] = [];
   let failures = 0;
   const fail = (msg: string) => { failures++; lines.push(`✗ ${msg}`); };
-  const declaredNote = (name: string, msg: string) => notes.push(`△ ${msg}（migration ${declared.get(name)!.join("、")} 已聲明 ${name}）`);
+  const declaredNote = (name: string, msg: string) => notes.push(`△ ${msg}（${declared.get(name)!.join("、")} 已聲明 ${name}）`);
 
   lines.push(`套用的 migration：${applied.length ? applied.join("、") : "無（備份已是最新版）"}`);
 
@@ -360,7 +416,11 @@ export function compare(before: Snapshot, after: Snapshot, opts: { migrationsDir
     if (declared.has("notes_gone")) declaredNote("notes_gone", `${gone.length} 個節點不再是現行狀態：${first(gone)}`);
     else fail(`${gone.length} 個現行節點消失或被丟進垃圾桶：${first(gone)}`);
   }
-  for (const [name, ids, label] of [["note-bodies", bodyChanged, "內文"], ["note-titles", titleChanged, "標題"]] as const) {
+  // A converted note's body may move to `pdf_text`; any other body that changed still needs a migration's declaration.
+  const convertedIds = new Set(converted);
+  const bodyMoved = bodyChanged.filter((id) => convertedIds.has(id));
+  if (bodyMoved.length) notes.push(`△ ${bodyMoved.length} 則轉換過的 PDF 筆記內文搬到 pdf_text（PDF 頁面轉換）`);
+  for (const [name, ids, label] of [["note-bodies", bodyChanged.filter((id) => !convertedIds.has(id)), "內文"], ["note-titles", titleChanged, "標題"]] as const) {
     if (!ids.length) continue;
     const msg = `${ids.length} 個節點的${label}雜湊改變：${first(ids)}`;
     if (declared.has(name)) declaredNote(name, msg); else fail(`${msg}（沒有 migration 聲明改寫）`);

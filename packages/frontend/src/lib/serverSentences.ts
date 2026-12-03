@@ -95,6 +95,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   patch_conflict: "This was changed again afterwards, so it wasn't undone automatically. What's there now is kept.",
   state_conflict: "This was changed again afterwards, so it wasn't undone. What's there now is kept.",
   already_in_state: "This is already back the way it was, so there's nothing to undo.",
+  pdf_became_pages: "This note's PDF is now shown as its pages, so this older change can't be put back the way it was. To get an earlier drawing back, open the note's history and choose “Go back to this drawing” on it.",
   target_gone: "The note or tag this change belonged to no longer exists, so it can't be undone.",
   field_required: "A required field can't be removed while its tag is applied.",
   site_search_building: "Site search is still being prepared. Try again in a minute.",

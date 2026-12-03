@@ -50,6 +50,10 @@ export type RestoreError =
   | { code: "made_elsewhere"; status: 409; detail: string; force_available: false }
   /** The inverse would trash a reserved tag (services/reservedTags.ts). */
   | { code: "reserved_tag"; status: 409; detail: string }
+  /** The inverse would bring back the older shape of a PDF note (its `pdf_url`, or its drawing as a PDF envelope in `ink_data`) on a note
+   *  whose PDF is now its pages (docs/architecture/proposals/pdf-pages-in-note-2026-11-16.md §4.4). A drawing from before is put back
+   *  with 「回到這個版本」, which writes it into the pages (services/history/inkChanges.ts restoreInkVersion). */
+  | { code: "pdf_became_pages"; status: 409; detail: string }
   /** The inverse would trash a module's own tag while the module is on (reservedTags.assertTagDefinitionChange). */
   | { code: "module_tag"; status: 409; detail: string };
 

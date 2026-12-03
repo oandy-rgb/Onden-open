@@ -20,6 +20,7 @@ import { apiOnError } from "../httpError.js";
 import nodesRouter from "../routes/nodes.js";
 import { convertPdfNotes, restorePdfNotes } from "../services/pdfPageConversion.js";
 import { pdfTextOf } from "../services/pdfText.js";
+import { searchNodes } from "../services/nodeSearch.js";
 import { viewRecordsOf } from "../services/functionRefs.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
 import type { ActorCtx } from "../types.js";
@@ -140,6 +141,9 @@ describe.skipIf(!isTestDb)("converting the older PDF notes to pages (DB)", () =>
 
     // The AI and the semantic index read the text (services/pdfText.ts).
     expect(await pdfTextOf(workspaceId, id)).toBe(text);
+    // Text search finds it by that text (the body is empty now), with the sentence that matched.
+    const hit = (await searchNodes(workspaceId, "chloroplast", actor)).find((r) => r.id === id);
+    expect(hit?.snippet?.text).toContain("happens in the chloroplast");
 
     // History: system writes, never the person's.
     const events = (await q<{ event_type: string; actor_type: string; actor_id: string }>(

@@ -109,7 +109,7 @@ export async function noteTextForJob(workspaceId: string, noteId: string, { lock
   return row ? { markdown: row.markdown ?? "", inTrash: row.deleted_at !== null } : null;
 }
 
-/** The note's attributes of `keys` as stored (value, type, inheritance, source). */
+/** The note's attributes of `keys` as stored (value, type, inheritance, source). Also for a write whose caller already checked its actor may read the note (history restoreInkVersion). */
 export async function storedAttributesForJob(workspaceId: string, noteId: string, keys: readonly string[]): Promise<Array<{ key: string; value: string; value_type: string; is_inheritable: boolean; source: string }>> {
   return db.selectFrom("node_attributes").select(["key", "value", "value_type", "is_inheritable", "source"])
     .where("workspace_id", "=", workspaceId).where("node_id", "=", noteId).where("key", "in", [...keys]).execute();

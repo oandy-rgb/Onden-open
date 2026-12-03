@@ -6,8 +6,12 @@
 # <tested-ref> is the private commit pushed to the public mirror (scripts/public-mirror/public-push.sh) and tested there:
 # a merge train, or the PR's own head. It passes only when all of these hold:
 #  1. a finished ci.yml run on the public mirror has the tree public-push made from <tested-ref> (its commit says
-#     「同步：私人庫 <sha>」) with every required job green (scripts/ci/greenRunLib.sh, the receipt job's own judgement);
-#  2. each PR's head on GitHub is a commit <tested-ref> contains: nobody pushed after the tested push; and each PR carries only its
+#     「同步：私人庫 <sha>」) with every required job green (scripts/ci/greenRunLib.sh, the receipt job's own judgement); or, when
+#     some are red, every red is a test on the known-red list (scripts/ci/known-red-on-main.json) with the entry's failure signature,
+#     the train touches none of those entries' areas, and nothing else is red (scripts/ci/knownRedGate.mjs; the receipt still
+#     counts only a real green). Either way no entry of the list may have expired: an expired one stops every train;
+#  2. each PR's base is main (a PR stacked on another PR's branch would be merged into that branch, not main: #2272);
+#     each PR's head on GitHub is a commit <tested-ref> contains: nobody pushed after the tested push; and each PR carries only its
 #     own commits: none whose subject starts with `train:`, no other open PR's head unless that PR is earlier in the list (stacked);
 #  3. merging the PR heads onto today's origin/main gives <tested-ref>'s tree, apart from files only main changed since (a file
 #     both sides changed must match: merged without a conflict it was still never tested) and
@@ -29,6 +33,8 @@ merge=false; [ "${1:-}" = --merge ] && { merge=true; shift; }
 tested=$(git rev-parse --verify "$1^{commit}") || exit 2; shift
 prs=("$@")
 fail() { echo "不能合併：$*" >&2; exit 1; }
+work=$(mktemp -d) || exit 2
+trap 'rm -rf "$work"' EXIT
 git fetch -q origin main || fail "拿不到 origin/main"
 
 # 1. The public run.
@@ -37,14 +43,41 @@ ptree=$(gh api "repos/$PUBLIC/actions/workflows/ci.yml/runs?per_page=60" \
   --jq ".workflow_runs[] | select(.head_commit.message | startswith(\"$line\")) | .head_commit.tree_id" 2>/dev/null | head -1)
 [ -n "$ptree" ] || fail "公開庫沒有跑過 ${tested:0:9} 這一版（先 public-push.sh 推上去跑）"
 run=$(green_run_for_tree "$PUBLIC" "$ptree")
-[ -n "$run" ] || fail "${tested:0:9} 在公開 CI 還沒有一次必要工作全綠的 run（還在跑、或有紅）"
-echo "ok 1  公開 CI 綠：run $run（同一棵樹）"
+if [ -n "$run" ]; then
+  echo "ok 1  公開 CI 綠：run $run（同一棵樹）"
+else
+  # Not all green: only the known-red list may let it through (docs/agents/testing.md). The newest finished run of this tree,
+  # its jobs with their steps, and the per-test results its vitest jobs uploaded (test-results-*) go to the judgement.
+  run=$(gh api "repos/$PUBLIC/actions/workflows/ci.yml/runs?per_page=100" \
+    --jq '.workflow_runs[] | select(.status == "completed") | "\(.id) \(.head_sha) \(.head_commit.tree_id)"' 2>/dev/null | awk -v t="$ptree" '$3 == t { print $1; exit }')
+  [ -n "$run" ] || fail "${tested:0:9} 在公開 CI 還沒有一次必要工作全綠的 run（還在跑，或還沒跑完）"
+  gh api "repos/$PUBLIC/actions/runs/$run/jobs?per_page=100&filter=latest" > "$work/jobs.json" 2>/dev/null || fail "讀不到 run $run 的工作"
+  mkdir -p "$work/results"
+  arts=$(gh api "repos/$PUBLIC/actions/runs/$run/artifacts?per_page=100" \
+    --jq '.artifacts[] | select(.name | startswith("test-results-")) | "\(.id) \(.name)"' 2>/dev/null) || fail "讀不到 run $run 的 artifact 清單"
+  while read -r aid aname; do
+    [ -n "${aid:-}" ] || continue
+    { gh api "repos/$PUBLIC/actions/artifacts/$aid/zip" > "$work/$aname.zip" 2>/dev/null && unzip -q -o "$work/$aname.zip" -d "$work/results/$aname"; } \
+      || fail "下載不到 run $run 的逐則結果 $aname"
+  done <<< "$arts"
+  judged=$(GREEN_RUN_REQUIRED=$GREEN_RUN_REQUIRED GREEN_RUN_WANT=$GREEN_RUN_WANT node scripts/ci/knownRedGate.mjs "$tested" "$work/jobs.json" "$work/results" 2>&1) \
+    || fail "${tested:0:9} 在公開 CI 的 run $run 不是必要工作全綠，main 已知紅清單也不能放行：
+$judged"
+  echo "ok 1  公開 CI：run $run（同一棵樹）不是全綠，每一則紅都靠 main 已知紅清單放行："
+  printf '%s\n' "$judged" | sed 's/^/      /'
+fi
+# An expired entry stops every train, green or red, until it is fixed or the owner extends it once.
+expired=$(node scripts/ci/knownRedGate.mjs "$tested" 2>&1) || fail "main 已知紅清單有到期的條目：
+$expired"
 
 # 2. Each PR head is still what was tested.
 heads=()
 for n in "${prs[@]}"; do
-  h=$(gh pr view "$n" -R "$PRIVATE" --json headRefOid,state --jq 'select(.state == "OPEN") | .headRefOid') || fail "#$n 讀不到"
-  [ -n "$h" ] || fail "#$n 不是開著的 PR"
+  hb=$(gh pr view "$n" -R "$PRIVATE" --json headRefOid,state,baseRefName --jq 'select(.state == "OPEN") | "\(.headRefOid) \(.baseRefName)"') || fail "#$n 讀不到"
+  [ -n "$hb" ] || fail "#$n 不是開著的 PR"
+  h=${hb%% *} base_ref=${hb#* }
+  # Merged into another PR's branch, the PR would be "merged" while main never gets it (#2272).
+  [ "$base_ref" = main ] || fail "#$n 的 base 是 $base_ref，不是 main：閘門只把 PR 合進 main，先把 base 改成 main（疊起來的 PR 兩張都以 main 為 base、依序列出）"
   # A draft is refused by GitHub's merge; the fallback below would read that as "main must come in first" and push a merge commit,
   # which moves the head off the tested one. Refused here instead, before anything is pushed.
   [ "$(gh pr view "$n" -R "$PRIVATE" --json isDraft --jq .isDraft)" = false ] || fail "#$n 還是草稿：審查過了就先 gh pr ready $n"
@@ -52,7 +85,7 @@ for n in "${prs[@]}"; do
   git merge-base --is-ancestor "$h" "$tested" || fail "#$n 的 head ${h:0:9} 不在測過的 ${tested:0:9} 裡：測完之後又推了東西，要重測"
   heads+=("$h")
 done
-echo "ok 2  每個 PR 的 head 都是測過的那一版"
+echo "ok 2  每個 PR 的 base 都是 main，head 都是測過的那一版"
 
 # 2b. Each PR carries only its own commits. A PR branch pushed from the wrong checkout (a train branch, another PR's branch) passes
 # check 3, since the tested tree has the same commits, and would put them into main without their own review. Refused before
@@ -143,7 +176,7 @@ echo "main $(git rev-parse --short origin/main) = 測過的那一份（main 之�
 gen=$(git diff --name-only origin/main "$tested" | grep -E "$GENERATED" || true)
 if [ -n "$gen" ]; then
   [ -z "$mainonly" ] || fail "main 的生成檔和測過的不一樣，而 main 另外改過 $(echo $mainonly)：在今天的 main 上跑 node scripts/catalog.mjs 與 npm run notices，開 PR 補上"
-  idx=$(mktemp); trap 'rm -f "$idx"' EXIT
+  idx=$work/index
   GIT_INDEX_FILE=$idx git read-tree origin/main
   for f in $gen; do GIT_INDEX_FILE=$idx git update-index --cacheinfo "$(git ls-tree "$tested" -- "$f" | awk '{print $1","$3}')","$f"; done
   m=$(git commit-tree "$(GIT_INDEX_FILE=$idx git write-tree)" -p origin/main -m "生成檔跟上合併（測過的 ${tested:0:9} 那一份）：$(echo $gen)")

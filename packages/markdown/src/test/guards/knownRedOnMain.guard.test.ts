@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  KNOWN_RED_FILE, ciResultsProblems, entryArea, parseList, stillListedButPassed, testArea, touched, validateList,
+  KNOWN_RED_FILE, ciResultsProblems, entryArea, expiredEntries, judgeRedRun, parseList, stillListedButPassed, testArea, touched, validateList,
 } from "../../../../../scripts/ci/knownRedLib.mjs";
 import { RESULTS_ENV, TestResultsReporter, testResultsReporters } from "../../../../../scripts/lib/testResultsReporter.mjs";
 
@@ -197,5 +197,54 @@ describe("the results reporter (scripts/lib/testResultsReporter.mjs)", () => {
       expect(written).toHaveProperty("testResults");
       expect(written).not.toHaveProperty("coverageMap");
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("the merge gate's judgement of a red run (judgeRedRun; the whole gate: scripts/merge-gate-selftest.sh)", () => {
+  const SHARD = "Backend — real Postgres (4/4)";
+  const MSG = "AssertionError: expected { sqlDay: '2027-03-14' } to deeply equal { sqlDay: '2027-03-13' }";
+  const jobs = (conclusion = "failure", step = "Suite on real Postgres (shard 4 of 4)") => [
+    { name: "Guard lane", conclusion: "success", steps: [] },
+    { name: SHARD, conclusion, steps: [{ name: step, conclusion: "failure" }] },
+  ];
+  const red = (extra: object = {}, messages = [MSG], id = TEST) => {
+    const [f, ...t] = id.split(" > ");
+    return { numFailedTestSuites: t.length, testResults: [{ name: `/w/${f}`, message: "", assertionResults: [{ ancestorTitles: t.slice(0, -1), title: t.at(-1), status: "failed", failureMessages: messages }] }],
+      onden: { reason: "failed", unhandledErrors: 0, unexpectedSkips: 0 }, ...extra };
+  };
+  const tree = { has: () => false, read: () => null };
+  const judge = (over: Partial<Parameters<typeof judgeRedRun>[0]> = {}, report: object | null = red()) =>
+    judgeRedRun({ entries: [{ ...good, until: "2099-01-01" }], jobs: jobs(), results: (a: string, f: string) => (a === "test-results-backend-postgres-4" && f === "backend-postgres.json" ? report : null),
+      changed: ["docs/deploy-log.md"], tree, today: "2026-12-03", ...over });
+
+  it("lets through a listed red with its signature in a train that does not touch its area, and names its issue", () => {
+    expect(judge()).toEqual({ refusals: [], released: [{ test: TEST, job: SHARD, issue: good.issue }] });
+  });
+
+  it("refuses an unhandled error, an unexpected skip, an interrupted run, a file error and a hook error, even beside a listed red", () => {
+    expect(judge({}, red({ onden: { reason: "failed", unhandledErrors: 1, unexpectedSkips: 0 } })).refusals.join()).toMatch(/測試以外的錯誤/);
+    expect(judge({}, red({ onden: { reason: "failed", unhandledErrors: 0, unexpectedSkips: 2 } })).refusals.join()).toMatch(/略過/);
+    expect(judge({}, red({ onden: { reason: "interrupted", unhandledErrors: 0, unexpectedSkips: 0 } })).refusals.join()).toMatch(/中斷/);
+    expect(judge({}, red({ onden: undefined })).refusals.join()).toMatch(/沒有 onden/);
+    const fileError = red(); fileError.testResults.push({ name: "/w/packages/backend/src/test/b.test.ts", message: "Cannot find module", assertionResults: [] });
+    expect(judge({}, fileError).refusals.join()).toMatch(/整個檔案出錯/);
+    expect(judge({}, red({ numFailedTestSuites: 9 })).refusals.join()).toMatch(/測試以外的失敗/);
+    expect(judge({}, null).refusals.join()).toMatch(/沒有逐則結果/);
+  });
+
+  it("refuses a red that is not a test's, a job not on the entry's list, and a jobs answer with nothing red", () => {
+    expect(judge({ jobs: jobs("cancelled") }).refusals.join()).toMatch(/cancelled/);
+    expect(judge({ jobs: jobs("failure", "Install dependencies") }).refusals.join()).toMatch(/不是測試步驟/);
+    expect(judge({ jobs: [{ name: "Repeat changed tests (5 runs, random seeds)", conclusion: "failure", steps: [] }] }).refusals.join()).toMatch(/沒有逐則測試結果/);
+    expect(judge({ entries: [{ ...good, jobs: ["Backend — lint · typecheck · unit"], until: "2099-01-01" }] }).refusals.join()).toMatch(/不在 main 已知紅清單上/);
+    expect(judge({ jobs: [{ name: SHARD, conclusion: "success", steps: [] }] }).refusals.join()).toMatch(/前後讀到的不一致/);
+  });
+
+  it("an expired entry refuses every run, and released reds are only reported when nothing is refused", () => {
+    expect(expiredEntries([{ ...good, until: "2026-12-02" }], "2026-12-03").join()).toMatch(/到期/);
+    expect(expiredEntries([{ ...good, until: "2026-12-03" }], "2026-12-03")).toEqual([]);
+    const out = judge({ entries: [{ ...good, until: "2026-12-02" }] });
+    expect(out.refusals.join()).toMatch(/到期/);
+    expect(out.released).toEqual([]);
   });
 });

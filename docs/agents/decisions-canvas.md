@@ -101,6 +101,11 @@
 - **頁面清單筆記的 PDF 頁上的劃線是摘錄**（2026-12-03）：「劃線」工具（`components/pdf/PdfMarkLayer.tsx`）把選的那段寫成摘錄附加到這則筆記的內文（`lib/data` 的 `noteBodyEdits.appendExcerpt`），
   色塊每次由頁的文字層算出來（`lib/pdf/locateQuote.ts`），不存座標；「移除」拿掉那段摘錄、「→ 卡片」走區塊→子筆記，子筆記裡的劃線照樣畫。
   PDF 頁的「引用」框可「加到內容」（同一個附加函式）。舊的整篇 PDF 筆記（`PdfNodeView`）照舊用 `ink_data` 的位置紀錄，兩者並存到搬遷（劃線提案第 5 步）。
+- **「手指只捲動」時，劃線與引用工具上的手指**（`lib/ink/fingerPress.ts`，`usePageTextDrag` 與 `useInkRegionFrame` 共用，時間與距離和白板框選、筆記列表長按同一組 `HOLD_MS`／`HOLD_SLOP`）：
+  停著放開 ＝ 點一下（劃線：開色塊選單；引用：收起舊框）；移動超過 `HOLD_SLOP` ＝ 捲動，這次按壓作廢；停滿 `HOLD_MS` ＝ 接手並 `vibrate`，之後拖動才選字／拉框，放開後的選單與筆選的一樣。
+  只在長按成立後才 `preventDefault` touchmove，成立前什麼都不擋；`fingerSurface`（＝`holdSurface`）要在手指落下前就掛上非 passive 的 touchstart（Samsung Internet 在手勢開始後改 `touch-action` 沒用）。
+  第二根手指或 `pointercancel` 作廢。筆、滑鼠、「手指也能畫」照舊：直接拖就選；「手」工具時筆照樣寫字（`penDraws`）。元件不讀 `pointerType`。
+- 引用框與已引用區域的底色是半透明，框裡看得到底下的頁面與劃線。
 - **PDF 只有一條工具列**（共用 `InkToolbar`，PDF 以 `leadingTools`／`trailingTools` 加「選取」「文字」與 `PageMoreMenu`）；`PdfNodeView` 的 `selectTool` 是唯一換工具入口，離開繪圖工具前先 `commitDrawSession()`；
   Esc 回選取並保留已畫的；復原／重做：文字工具作用在文字框，手形在文字框有步驟時也是，其他工具作用在筆跡。
   清除全部標註先經 `confirmDialog`。「放大畫面」是共用的 `ExpandPaneButton`＋`useExpandedPane`。

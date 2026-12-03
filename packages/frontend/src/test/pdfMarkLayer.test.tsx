@@ -34,6 +34,9 @@ function sized(el: Element) {
 const press = (el: Element, type: "pointerDown" | "pointerMove" | "pointerUp", p: { x: number; y: number }) =>
   fireEvent[type](el, { pointerId: 1, pointerType: "mouse", button: 0, clientX: p.x, clientY: p.y });
 
+const finger = (el: Element, type: "pointerDown" | "pointerMove" | "pointerUp" | "pointerCancel", p: { x: number; y: number }) =>
+  fireEvent[type](el, { pointerId: 2, pointerType: "touch", button: 0, clientX: p.x, clientY: p.y });
+
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("PdfMarkLayer", () => {
@@ -132,5 +135,36 @@ describe("the 「劃線」 tool on the toolbar", () => {
     const layer = await renderInk(true);
     expect(screen.queryByRole("button", { name: /Mark/ })).toBeNull();
     expect(layer.mock.calls.every((c) => (c as unknown[])[2] && !((c as unknown as [unknown, unknown, { active: boolean }])[2].active))).toBe(true);
+  });
+});
+
+describe("PdfMarkLayer with fingers only scrolling", () => {
+  async function setup() {
+    const { container } = render(<PdfMarkLayer pdf={fakePdf(LINE)} pageNumber={1} pageSize={SIZE} near active stylusOnly
+      marks={[{ key: "a", quote: { exact: "chosen words" }, remove: () => {} }]} onHighlight={() => {}} />);
+    sized(container.querySelector(".pdf-mark-layer")!);
+    await waitFor(() => expect(container.querySelectorAll("[data-pdf-mark]")).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 10));
+    return container.querySelector("[data-pdf-mark-capture]")!;
+  }
+  it("a still finger tap on a mark opens its menu; on the blank page, none", async () => {
+    const capture = await setup();
+    finger(capture, "pointerDown", at(18)); finger(capture, "pointerUp", at(18));
+    await screen.findByRole("button", { name: "Remove" });
+    finger(capture, "pointerDown", { x: 900, y: 900 }); finger(capture, "pointerUp", { x: 900, y: 900 });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove" })).toBeNull());
+  });
+  it("a finger that moves past the slop picks no text and opens no menu", async () => {
+    const capture = await setup();
+    finger(capture, "pointerDown", at(11)); finger(capture, "pointerMove", at(20)); finger(capture, "pointerUp", at(20));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByRole("button", { name: "Mark" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+  it("a finger press the browser cancels (it began to scroll) does nothing", async () => {
+    const capture = await setup();
+    finger(capture, "pointerDown", at(18)); finger(capture, "pointerCancel", at(18)); finger(capture, "pointerUp", at(18));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 });

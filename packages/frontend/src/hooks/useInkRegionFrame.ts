@@ -1,12 +1,14 @@
-import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { InkRegion } from "@onden/markdown/ink";
 import { moveRegion, regionFromDrag, resizeRegion, type RegionCorner } from "../lib/inkRegionQuote";
 import { capturePointer, DRAG_SLOP_PX } from "../lib/pointerDrag";
 import { isPrimaryPress } from "../lib/pageText";
+import { createFingerPress } from "../lib/ink";
 
 // The pointer work of the 「引用」 frame (components/page/InkRegionLayer): drag out a frame, pull a corner,
 // move it. Which pointer may frame is the page's input policy: the pen and the mouse always do, a finger
 // only when fingers draw (not "only scroll"), and a second finger is a pinch that drops the frame.
+// A finger that only scrolls still taps, and holds still to drag out a frame (lib/ink/fingerPress).
 
 type Press =
   | { kind: "draw"; id: number; from: { x: number; y: number }; moved: boolean }
@@ -36,18 +38,30 @@ export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, regi
   }, [rootRef, pageSize.width, pageSize.height]);
 
   const fingerFrames = !stylusOnly;
+  const live = useRef({ toUnits, pageKey, onRegionChange });
+  live.current = { toUnits, pageKey, onRegionChange };
+  const finger = useRef<ReturnType<typeof createFingerPress> | null>(null);
+  finger.current ??= createFingerPress({
+    onTap: () => live.current.onRegionChange(null), // a tap puts the old frame away, as for the pen
+    onHold: (target, id, at) => {
+      press.current = { kind: "draw", id, from: live.current.toUnits(at), moved: false };
+      if (target instanceof Element) capturePointer(target, id);
+    },
+  });
+  useEffect(() => () => finger.current?.cancel(), []);
   const onCaptureDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.pointerType === "pen") onPenSeen?.();
     if (e.pointerType === "touch") {
       touches.current.add(e.pointerId);
-      if (touches.current.size > 1) { press.current = null; setDraft(null); return; } // a second finger: pinch
-      if (!fingerFrames) return; // this finger scrolls
+      if (touches.current.size > 1) { finger.current!.cancel(); press.current = null; setDraft(null); return; } // a second finger: pinch
+      if (!fingerFrames) { if (isPrimaryPress(e)) finger.current!.down(e); return; } // this finger scrolls
     }
     if (!isPrimaryPress(e)) return;
     press.current = { kind: "draw", id: e.pointerId, from: toUnits(e), moved: false };
     capturePointer(e.currentTarget, e.pointerId);
   };
   const onMove = (e: ReactPointerEvent<HTMLElement>) => {
+    finger.current!.move(e);
     const p = press.current;
     if (!p || p.id !== e.pointerId) return;
     const at = toUnits(e);
@@ -67,6 +81,7 @@ export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, regi
   };
   const onUp = (e: ReactPointerEvent<HTMLElement>) => {
     touches.current.delete(e.pointerId);
+    finger.current!.up(e);
     const p = press.current;
     if (!p || p.id !== e.pointerId) return;
     press.current = null;
@@ -77,6 +92,7 @@ export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, regi
   };
   const onCancel = (e: ReactPointerEvent<HTMLElement>) => {
     touches.current.delete(e.pointerId);
+    finger.current!.cancel();
     if (press.current?.id === e.pointerId) { press.current = null; setDraft(null); }
   };
   const startOn = (kind: "move" | "resize", corner?: RegionCorner) => (e: ReactPointerEvent<HTMLElement>) => {

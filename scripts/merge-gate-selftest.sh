@@ -11,7 +11,8 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 # origin: main, and one PR whose head is pull/7/head.
 git init -q --bare "$work/origin.git"
 git init -q -b main "$work/repo" && cd "$work/repo" || exit 1
-mkdir -p scripts/ci && cp "$here/scripts/ci/mergeGate.sh" "$here/scripts/ci/greenRunLib.sh" scripts/ci/
+mkdir -p scripts/ci && cp "$here/scripts/ci/mergeGate.sh" "$here/scripts/ci/greenRunLib.sh" "$here/scripts/ci/knownRedGate.mjs" "$here/scripts/ci/knownRedLib.mjs" scripts/ci/ \
+  && cp "$here/scripts/ratchetLib.mjs" scripts/
 echo a > a.txt && git add -A && git commit -qm base
 git remote add origin "$work/origin.git" && git push -q origin main
 git checkout -qb pr && echo b > b.txt && git add b.txt && git commit -qm pr
@@ -30,13 +31,17 @@ case "$*" in
   *"pulls?state=open"*) ;;
   # PR 5 is the lower one of a stack, in the cases that write head5.
   "pr view 5 "*"isDraft"*) echo false ;;
-  "pr view 5 "*"headRefOid,state"*) cat "$d/head5" ;;
+  "pr view 5 "*"headRefOid,state"*) echo "$(cat "$d/head5") main" ;;
   *"issues/5/comments"*) cat "$d/comment" ;;
   *"actions/workflows/ci.yml/runs"*"select(.head_commit.message"*) cat "$d/ptree" ;;
   *"actions/workflows/ci.yml/runs"*) echo "1 abc $(cat "$d/ptree")" ;;
+  # The jobs with their steps (the known-red judgement) before the tab list (greenRunLib.sh).
+  *"actions/runs/1/jobs?per_page=100&filter=latest"*) cat "$d/jobsjson" ;;
   *"actions/runs/1/jobs"*) cat "$d/jobs" ;;
+  *"actions/runs/1/artifacts"*) cat "$d/artifacts" 2>/dev/null || true ;;
+  *"actions/artifacts/"*"/zip"*) cat "$d/artifact.zip" ;;
   "pr view 7 "*"isDraft"*) cat "$d/draft" ;;
-  "pr view 7 "*"headRefOid,state"*) cat "$d/head" ;;
+  "pr view 7 "*"headRefOid,state"*) echo "$(cat "$d/head") $(cat "$d/base")" ;;
   *"issues/7/comments"*) cat "$d/comment" ;;
   # A merge really merges on the fake origin (the gate runs from the repository): PR 7 is pull/7/head, any other one the branch
   # the last `pr create` named.
@@ -51,18 +56,26 @@ EOF
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" FAKE_GH="$work/gh"
 mkdir -p "$FAKE_GH"
-green() { for j in "Guard lane" "Pairing and relay" "Backend — lint" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
-  "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint" "Three-host parity" "Critical-path E2E" "Repeat changed tests (5 runs, random seeds)"; do printf 'success\t%s\n' "$j"; done; }
+green() { for j in "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · unit" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
+  "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" "Repeat changed tests (5 runs, random seeds)"; do printf 'success\t%s\n' "$j"; done; }
 reset() {
-  echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"; echo false > "$FAKE_GH/draft"
+  echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"; echo false > "$FAKE_GH/draft"; echo main > "$FAKE_GH/base"
+  rm -f "$FAKE_GH/artifacts" "$FAKE_GH/artifact.zip"; jobsjson > "$FAKE_GH/jobsjson"
   printf '審查結論：可合併\n已知缺口：無\n' > "$FAKE_GH/comment"
 }
+# The same jobs as GitHub's jobs answer with steps (the known-red judgement reads it): `jobs` turned into JSON, each red job
+# given the failed step a case names in `failedstep` (none: the job is red with no step named).
+jobsjson() {
+  node -e 'const [jobs, step] = process.argv.slice(1); console.log(JSON.stringify({ jobs: jobs.split("\n").filter(Boolean).map((l) => {
+    const [conclusion, name] = l.split("\t"); return { name, conclusion, steps: conclusion === "failure" && step ? [{ name: step, conclusion: "failure" }] : [] }; }) }))' \
+    "$(cat "$FAKE_GH/jobs")" "$(cat "$FAKE_GH/failedstep" 2>/dev/null)"
+}
 failures=0
-expect() { # expect <pass|refuse> <what> <words the refusal must say>
+expect() { # expect <pass|refuse> <what> <words the refusal must say, or the output of a pass>
   local want=$1 what=$2 words=${3:-} out code
   # shellcheck disable=SC2086 # PRS is a list of PR numbers
   out=$(bash scripts/ci/mergeGate.sh "$tested" ${PRS:-7} 2>&1); code=$?
-  if [ "$want" = pass ] && [ $code -eq 0 ]; then echo "ok   $what"; return; fi
+  if [ "$want" = pass ] && [ $code -eq 0 ] && { [ -z "$words" ] || printf '%s' "$out" | grep -q "$words"; }; then echo "ok   $what"; return; fi
   if [ "$want" = refuse ] && [ $code -eq 1 ] && printf '%s' "$out" | grep -q "$words"; then echo "ok   $what"; return; fi
   echo "FAIL $what (exit $code)"; printf '%s\n' "$out" | sed 's/^/     /'; failures=$((failures + 1))
 }
@@ -77,6 +90,7 @@ reset; git checkout -q pr && echo c > c.txt && git add c.txt && git commit -qm l
 reset; echo d > b.txt && git add b.txt && git commit -qm "main writes the PR's file differently" && git push -q origin main
   expect refuse "today's main conflicts with the PR" "衝突"
   git reset -q --hard HEAD~1 && git push -q -f origin main
+reset; echo acc/other-pr > "$FAKE_GH/base"; expect refuse "the PR's base is not main (it would be merged into another branch, not main: #2272)" "不是 main"
 reset; echo true > "$FAKE_GH/draft"; expect refuse "the PR is still a draft (GitHub would refuse the merge and the fallback would push)" "草稿"
 reset; printf '審查結論：退回\n已知缺口：無\n' > "$FAKE_GH/comment"; expect refuse "the review says send back" "退回"
 reset; printf '審查結論：可合併\n已知缺口：舊資料沒有回填\n' > "$FAKE_GH/comment"; expect refuse "a known gap without the owner's approval" "已知缺口"
@@ -137,4 +151,59 @@ reset; mkdir -p docs/agents && echo v0 > docs/agents/entrypoints-catalog.md && g
   if [ $code -eq 0 ] && [ "$(git show origin/main:g.txt)" = g ] && [ "$(git show origin/main:docs/agents/entrypoints-catalog.md)" = v-train ] \
     && printf '%s' "$out" | grep -q "ok 5"; then echo "ok   --merge brings the train's regenerated catalog to main after the PR"
   else echo "FAIL --merge brings the train's regenerated catalog to main after the PR (exit $code)"; printf '%s\n' "$out" | sed 's/^/     /'; failures=$((failures + 1)); fi
+# The known-red list (scripts/ci/known-red-on-main.json; the judgement is scripts/ci/knownRedGate.mjs). trainL's shape (public run
+# 46929062659): real Postgres shard 4 red only in localDayAgreement, listed under #2286; the train (#2292, #2294) changed ci.yml, a
+# sync test helper and the deploy log, none of them in that test's import closure. Each refusal below changes one thing of it.
+T=packages/backend/src/test/properties/localDayAgreement.property.integration.test.ts
+ID="$T > calendar day: SQL = JS = frontend > S1"
+SIG="expected \\\\{ sqlDay: '2027-03-1\\\\d'"
+day() { node -e 'console.log(new Date(Date.now() + Number(process.argv[1]) * 864e5).toISOString().slice(0, 10))' "$1"; } # day <days from today>, portable
+writelist() { # writelist <until> [test id]
+  printf '{ "entries": [{ "test": "%s", "jobs": ["Backend — real Postgres"], "issue": "https://github.com/oandy-rgb/Onden/issues/2286", "area": [], "signature": "%s", "evidence": "https://github.com/oandy-rgb/Onden-open/actions/runs/46841169509", "added": "%s", "until": "%s" }] }\n' \
+    "${2:-$ID}" "$SIG" "$(day -1)" "$1" > scripts/ci/known-red-on-main.json
+}
+redrun() { # redrun <failing test id> <failure message>: shard 4 red in its suite step, with that one failed test in its results
+  sed -i 's/^success\tBackend — real Postgres (4\/4)$/failure\tBackend — real Postgres (4\/4)/' "$FAKE_GH/jobs"
+  echo "Suite on real Postgres (shard 4 of 4)" > "$FAKE_GH/failedstep"; jobsjson > "$FAKE_GH/jobsjson"
+  local id=$1 file=${1%% > *} rest=${1#* > } d; d=$(mktemp -d)
+  node -e 'const [id, file, rest, msg] = process.argv.slice(1); const titles = rest.split(" > ");
+    console.log(JSON.stringify({ numFailedTestSuites: titles.length, testResults: [{ name: "/home/runner/work/Onden-open/Onden-open/" + file, message: "",
+      assertionResults: [{ ancestorTitles: titles.slice(0, -1), title: titles.at(-1), status: "failed", failureMessages: [msg] }] }],
+      onden: { reason: "failed", unhandledErrors: 0, unexpectedSkips: 0 } }))' "$id" "$file" "$rest" "$2" > "$d/backend-postgres.json"
+  (cd "$d" && zip -q artifact.zip backend-postgres.json) && mv "$d/artifact.zip" "$FAKE_GH/artifact.zip" && rm -rf "$d"
+  echo "11 test-results-backend-postgres-4" > "$FAKE_GH/artifacts"
+}
+git fetch -q origin main && git checkout -q main && git reset -q --hard origin/main && pre=$(git rev-parse HEAD)
+MSG="AssertionError: expected { sqlDay: '2027-03-14', jsDay: '2027-03-13' } to deeply equal { sqlDay: '2027-03-13' }"
+mkdir -p packages/backend/src/test/properties && echo '{}' > packages/backend/package.json \
+  && echo 'import { localDayId } from "../../localDay.js";' > "$T" && echo 'export const localDayId = 1;' > packages/backend/src/localDay.ts \
+  && writelist "$(day 5)" && git add -A && git commit -qm "a test red on main, on the list" && git push -q origin main
+  mainkr=$(git rev-parse HEAD)
+trainl() { # trainl <extra file the PR changes, or nothing>: PR 7 in trainL's shape, then the train; sets $tested
+  git checkout -q -B kr7 "$mainkr" && mkdir -p .github/workflows packages/backend/src/test/helpers/stampedSim docs \
+    && echo ci > .github/workflows/ci.yml && echo sim > packages/backend/src/test/helpers/stampedSim/tree.ts && echo row > docs/deploy-log.md \
+    && { [ -z "${1:-}" ] || echo changed >> "$1"; } && git add -A && git commit -qm "pr 7 in trainL's shape" \
+    && git push -q -f origin "HEAD:refs/pull/7/head" && git rev-parse HEAD > "$FAKE_GH/head" \
+    && git checkout -q -B krtrain "$mainkr" && git merge -q --no-ff --no-edit kr7 && tested=$(git rev-parse HEAD) && git checkout -q main
+}
+saved=$tested
+reset; trainl; redrun "$ID" "$MSG"
+  expect pass "trainL: the only red is a listed test with its signature, and the train touches none of its area" "靠清單放行：.*issues/2286"
+reset; trainl; redrun "$T > calendar day: SQL = JS = frontend > S2" "$MSG"
+  expect refuse "a red test that is not on the list" "不在 main 已知紅清單上"
+reset; trainl packages/backend/src/localDay.ts; redrun "$ID" "$MSG"
+  expect refuse "a listed red, but the train changes a file in the test's import closure" "改到 .* 的範圍"
+reset; trainl; redrun "$ID" "TypeError: Cannot read properties of undefined (reading 'rows')"
+  expect refuse "a listed red that fails another way than its signature" "signature 不同"
+reset; trainl; redrun "$ID" "$MSG"; rm "$FAKE_GH/artifacts"
+  expect refuse "a listed red, but the job's per-test results are missing" "沒有逐則結果"
+reset; trainl; sed -i 's/^success\tFrontend — lint · typecheck · unit · build$/failure\tFrontend — lint · typecheck · unit · build/' "$FAKE_GH/jobs"
+  echo Build > "$FAKE_GH/failedstep"; jobsjson > "$FAKE_GH/jobsjson"
+  expect refuse "a red job whose failed step is not a test (the build): no per-test results" "不是測試步驟"
+reset; trainl; sed -i 's/^success\tBackend — real Postgres (2\/4)$/timed_out\tBackend — real Postgres (2\/4)/' "$FAKE_GH/jobs"; jobsjson > "$FAKE_GH/jobsjson"
+  expect refuse "a required job that timed out" "timed_out"
+git checkout -q main && writelist "$(day -2)" && git commit -qam "the entry is past its term" && git push -q origin main && mainkr=$(git rev-parse HEAD)
+reset; trainl
+  expect refuse "an expired entry stops every train, even a green one" "到期"
+tested=$saved; rm -f "$FAKE_GH/failedstep"; git checkout -q main && git reset -q --hard "$pre" && git push -q -f origin main && git push -q -f origin "$head:refs/pull/7/head"
 [ "$failures" -eq 0 ] && echo "merge gate self-test passed" || { echo "merge gate self-test: $failures case(s) wrong"; exit 1; }

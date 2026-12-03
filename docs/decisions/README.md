@@ -43,6 +43,7 @@
 | [App 頁面的內容安全政策（CSP）：先只回報，之後再擋](app-content-security-policy.md) | 2026-11-28 | 已實作（只回報模式） |
 | [週課表存成筆記屬性：不開新資料表，也不是任務](weekly-timetable-note-attribute.md) | 2026-11-29 | 尚未實作 |
 | [跨分頁與跨裝置走同一套同步機制；修改的傳遞與存檔分開](one-sync-path-tabs-devices.md) | 2026-12-01 | 尚未實作 |
+| [同步的合併只能是 join；其他是檢視、合併時不寫回；證明走窮舉與形式化](sync-merge-is-join.md) | 2026-12-03 | 尚未實作 |
 
 ## 另有的決定類文件（留在原位，AGENTS.md 與程式註解依賴這些路徑）
 

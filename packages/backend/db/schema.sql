@@ -3934,6 +3934,7 @@ INSERT INTO schema_migrations (version) VALUES ('223_text_attributes_stamped') O
 INSERT INTO schema_migrations (version) VALUES ('224_sync_restore_kept_node_id') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('225_analyze_note_versions') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('226_stamp_triggers_use_the_key') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('228_sync_inbox') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('230_trash_groups') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('231_tag_description_versions') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('232_updated_at_follows_stamps') ON CONFLICT (version) DO NOTHING;
@@ -7543,6 +7544,15 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- 228: a change bundle is taken in bounded segments through a node-local inbox (db/migrations/228_sync_inbox.sql)
+CREATE TABLE IF NOT EXISTS sync_inbox (
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('header', 'page', 'segment', 'outcome')),
+  n integer NOT NULL CHECK (n >= 0),
+  content jsonb NOT NULL,
+  PRIMARY KEY (workspace_id, kind, n),
+  CHECK ((kind IN ('header', 'outcome')) = (n = 0))
+);
 -- 232: updated_at of the stamped tables other than notes is a function of the row's stamps, as a note's is (db/migrations/232_updated_at_follows_stamps.sql)
 CREATE OR REPLACE FUNCTION sync_updated_at_wall(p_ws uuid, p_table text, p_key text) RETURNS bigint AS $$
   WITH l AS (SELECT CASE p_table WHEN 'content_nodes' THEN ARRAY['content_nodes', 'content_nodes.tag_schema'] WHEN 'function_refs' THEN ARRAY['function_refs', 'function_refs.config']

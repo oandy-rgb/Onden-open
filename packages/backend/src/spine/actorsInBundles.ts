@@ -7,7 +7,7 @@
 //     a device takes them from the nodes it takes bundles from, which got them from the main server (it refuses the rest, so that is where the line is held);
 //   - a row it does not hold may be made only as an AI operator, with no sign-in link (a person arrives by joining, never by bundle);
 //   - a row it holds keeps its kind and its sign-in link: a carried creation never changes either.
-// Refused whole, nothing written: `bundle_actors_not_from_centre`, `bundle_actor_not_allowed` (409). Called by applyChangeBundle (spine/stampedImport.ts).
+// Refused whole, nothing written: `bundle_actors_not_from_centre`, `bundle_actor_not_allowed` (409). Called by both ways of taking a bundle, on the whole bundle before anything of it is written (spine/stampedImport.ts checkBundleAgainstNode).
 import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import { bundleRefused } from "./bundleRefusal.js";

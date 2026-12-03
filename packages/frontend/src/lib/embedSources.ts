@@ -7,6 +7,7 @@ import type { WikilinkNode } from "./wikilinks";
 import { reads } from "./data";
 import { drawingChangeSerial } from "./drawingChanges";
 import { mediaSrc } from "@onden/markdown";
+import { decodeNotePages, parsePdfPageKey } from "@onden/markdown/note-pages";
 import { ApiError, getApiBase, nodeNeedsBody } from "./api";
 import type { SourceNode } from "./embeds";
 
@@ -47,7 +48,8 @@ export function embedSource(node: WikilinkNode): Promise<EmbedSource> {
 
 type Drawn = { raw: string | null; svg: string | null };
 const drawn = new Map<string, Drawn>();
-type DrawingValues = { ink: string | null; text: string | null; images: string | null };
+/** `pages`/`pagesInk`: a note whose pages are listed (`note_pages`; its strokes in `note_ink`), whose PDF pages an area can quote. */
+type DrawingValues = { ink: string | null; text: string | null; images: string | null; pages: string | null; pagesInk: string | null };
 const pending = new Map<string, { at: number; serial: number; done: Promise<DrawingValues> }>();
 const regions = new Map<string, { version: string; picture: InkRegionPicture }>();
 
@@ -59,8 +61,8 @@ function drawingValues(nodeId: string): Promise<DrawingValues> {
   // Shared by every picture of this note while it is fresh and no change was announced since it was read: N
   // quoted areas of one drawing cost one read per change, not N.
   if (recent && now - recent.at < RELOAD_MS && recent.serial === serial) return recent.done;
-  const done = reads.notes.attributeValues(nodeId, ["ink_data", "pdf_url", "page_text", "page_images"] as const)
-    .then(({ ink_data, pdf_url, page_text, page_images }): DrawingValues => ({ ink: pdf_url ? null : ink_data, text: page_text, images: page_images }));
+  const done = reads.notes.attributeValues(nodeId, ["ink_data", "pdf_url", "page_text", "page_images", "note_pages", "note_ink"] as const)
+    .then(({ ink_data, pdf_url, page_text, page_images, note_pages, note_ink }): DrawingValues => ({ ink: pdf_url ? null : ink_data, text: page_text, images: page_images, pages: note_pages, pagesInk: note_ink }));
   pending.set(nodeId, { at: now, serial, done });
   done.catch(() => pending.delete(nodeId));
   return done;
@@ -82,14 +84,31 @@ export function drawingSvg(nodeId: string): Promise<string | null> {
  *  why there is none (the page is gone, nothing is drawn there now, the rectangle is off the page). */
 export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkRegionPicture> {
   const key = `${nodeId}|${formatInkRegion(region)}`;
-  return drawingValues(nodeId).then(({ ink, text, images }) => {
-    const version = `${ink}\u0000${text}\u0000${images}`;
+  return drawingValues(nodeId).then(async ({ ink, text, images, pages, pagesInk }) => {
+    const pdf = ink === null ? pdfPageOf(pages, region.page) : null;
+    const version = `${ink}\u0000${text}\u0000${images}\u0000${pdf ? `${pages}\u0000${pagesInk}` : ""}`;
     const cached = regions.get(key);
     if (cached && cached.version === version) return cached.picture;
-    const picture = inkRegionToSvg(ink, region, { text, images, withImages: true, imageSrc: (src) => mediaSrc(src, { apiBase: getApiBase() }) });
+    const layers = { text, images, withImages: true, imageSrc: (src: string) => mediaSrc(src, { apiBase: getApiBase() }) };
+    let picture: InkRegionPicture;
+    if (pdf) {
+      // A PDF page of the note: the page's own picture of the area, its strokes (note_ink) over it.
+      const { pdfRegionPicture } = await import("./pdf");
+      const drawn = await pdfRegionPicture(pdf.file, pdf.page, region);
+      picture = drawn ? inkRegionToSvg(pagesInk, region, { ...layers, backdrop: { href: drawn.href, at: region, page: drawn.page } }) : { kind: "page" };
+    } else picture = inkRegionToSvg(ink, region, layers);
     regions.set(key, { version, picture });
     return picture;
   });
+}
+
+/** The file and page number of the PDF page `key` of a note's page list, or null when the list names no such page. */
+function pdfPageOf(list: string | null, key: string): { file: string; page: number } | null {
+  const at = parsePdfPageKey(key);
+  const decoded = at ? decodeNotePages(list) : null;
+  if (!at || !decoded?.ok) return null;
+  const run = decoded.pages.runs.find((r) => r.kind === "pdf" && (r.keyPrefix ?? r.id) === at.prefix && at.page >= r.from && (r.to === null || at.page <= r.to));
+  return run?.kind === "pdf" ? { file: run.file, page: at.page } : null;
 }
 
 /** Forget cached drawings (tests). */

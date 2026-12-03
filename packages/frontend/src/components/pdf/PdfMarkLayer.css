@@ -1,0 +1,68 @@
+/* PdfMarkLayer — a PDF page's highlights and the 「劃線」 tool. Placed in percentages of the page, so zoom carries it. */
+
+.pdf-mark-layer {
+  position: absolute;
+  inset: 0;
+  /* Under the page's ink surface (z 5), which draws over the marks; over it while the tool is on, to take the pointer. */
+  z-index: var(--z-local-4);
+  pointer-events: none;
+}
+.pdf-mark-layer--active { z-index: var(--z-local-6); }
+
+.pdf-mark {
+  position: absolute;
+  left: var(--ml);
+  top: var(--mt);
+  width: var(--mw);
+  height: var(--mh);
+  background: var(--ac-pdf-highlight);
+  /* The page's text stays readable under the colour. */
+  mix-blend-mode: multiply;
+  border-radius: var(--ac-radius-sm);
+}
+/* The passage being picked: the older PDF view's selection colour, see-through, so its words stay readable (the active
+   layer is its own stacking context, so the multiply blend above has nothing under it to mix with). */
+.pdf-mark--picked { background: var(--ac-pdf-area-fill); }
+.pdf-mark--chosen { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
+
+.pdf-mark-capture {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  /* A finger that only scrolls still scrolls and pinches; a finger that picks text must not be taken by the browser. */
+  touch-action: pan-x pan-y pinch-zoom;
+  cursor: text;
+  -webkit-tap-highlight-color: transparent;
+}
+.pdf-mark-capture--finger { touch-action: none; }
+
+.pdf-mark-bar {
+  position: absolute;
+  left: clamp(0px, var(--ml), calc(100% - 260px));
+  top: calc(var(--mt) + 6px);
+  z-index: var(--z-local-3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-2) var(--ac-space-4);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  background: var(--ac-elevated);
+  box-shadow: var(--ac-shadow-sm);
+  pointer-events: auto;
+  touch-action: manipulation;
+  font-size: var(--ac-fs-ui);
+}
+.pdf-mark-bar--above { top: auto; bottom: calc(var(--mb) + 6px); }
+.pdf-mark-action {
+  min-height: 40px;
+  padding: 0 var(--ac-space-4);
+  border: 0;
+  border-radius: var(--ac-radius-sm);
+  background: transparent;
+  color: var(--ac-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.pdf-mark-action--main { background: var(--ac-accent-soft); color: var(--ac-link); font-weight: var(--ac-fw-semibold); }

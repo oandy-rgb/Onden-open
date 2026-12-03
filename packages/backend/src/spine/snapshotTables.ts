@@ -160,6 +160,21 @@ for (const spec of SNAPSHOT_SPECS) for (const d of spec.stamps ?? []) if (RETIRE
 
 export const snapshotSpec = (table: string): SnapshotSpec | undefined => SNAPSHOT_SPECS.find((s) => s.table === table);
 
+/** A reference of a table's `where` to the note, space or person a row hangs on, through one column of the row itself (`{node:t.c}`, `{space:t.c}`, `{person:t.c}`). */
+type ScopeRef = { kind: "node" | "space" | "person"; column: string };
+/**
+ * The references of `table`'s `where` through one of `keyColumns`: what decides, from a row's key alone, that the reader's scope leaves the row out. A row that is gone
+ * has only its key left (its stamps), and is judged by these (spine/stampedBundle.ts `goneOutOfScope`), as `stampMayLeaveSql` judges a stamp by its key. A reference
+ * through any other column (a pointer's target, a subscription's space) says nothing once the row is gone.
+ */
+export function keyScopeRefs(table: string, keyColumns: readonly string[]): ScopeRef[] {
+  const entry = (data as unknown as Record<string, Entry>)[table];
+  if (!entry) return [];
+  return [...entry.where.matchAll(/\{(node|space|person):t\.(\w+)\}/g)]
+    .map((m) => ({ kind: m[1] as ScopeRef["kind"], column: m[2]! }))
+    .filter((r) => keyColumns.includes(r.column));
+}
+
 /**
  * SQL that is true when a stamp (a row of the stamp table, on alias `s`) does NOT name a row that never leaves this node: the one rule for what stamps a snapshot, a change bundle and a digest
  * carry. The ROWS that never leave are left out by `where` (above); their STAMPS need this, because a deleted row's tombstone outlives the row and its key still names it (a temporary

@@ -1,7 +1,7 @@
 import { randomUUID } from "../../lib/uuid";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ExternalLink, PenLine, Quote, Rss } from "lucide-react";
-import { dayNotes, latestOnly, reads, rssWriter, sendOrQueue, writeErrors } from "../../lib/data";
+import { dayNotes, latestOnly, noteBodyEdits, reads, rssWriter, sendOrQueue, writeErrors } from "../../lib/data";
 import { addToast, getNode, useTagRows, useAllNodes } from "../../lib/appStore";
 import { ReaderArticle } from "../../components/markdownSurfaces";
 import { markRssVisited, useRssUnread, type RssDestination, type RssSource } from "./useRssUnread";
@@ -16,7 +16,7 @@ import RssSaveSheet from "./RssSaveSheet";
 import RssSaveControl from "./RssSaveControl";
 import RssNotePickSheet from "./RssNotePickSheet";
 import RssLinkedPage, { type LinkedPage } from "./RssLinkedPage";
-import { appendQuote, appendToNote, defaultQuoteTarget, draftBlock, excerptEmbed, knownExcerpt, loadPageExcerpts, rememberQuoteTarget, startDraft, type AppendResult, type KnownExcerpt, type Passage, type QuoteSource } from "./rssQuote";
+import { appendQuote, defaultQuoteTarget, draftBlock, excerptEmbed, knownExcerpt, loadPageExcerpts, rememberQuoteTarget, startDraft, type AppendResult, type KnownExcerpt, type Passage, type QuoteSource } from "./rssQuote";
 import { destinationLabel } from "./RssDestinationFields";
 import { looksLikeSummary } from "./fullText";
 import { useT, tn } from "../../lib/i18n";
@@ -591,7 +591,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     if (!article || writing.current) return;
     writing.current = true;
     try {
-      const r = await appendToNote(targetId, excerptEmbed(noteTitle(excerpt.noteId), excerpt.words));
+      const r = await noteBodyEdits.appendToNote(targetId, excerptEmbed(noteTitle(excerpt.noteId), excerpt.words));
       rememberQuoteTarget(targetId);
       setQuote(null);
       clearSelection();
@@ -605,7 +605,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
     if (!article || writing.current) return;
     writing.current = true;
     try {
-      const r = await appendToNote(targetId, draftBlock(sessionEmbeds(article.id), sourceOf(article)));
+      const r = await noteBodyEdits.appendToNote(targetId, draftBlock(sessionEmbeds(article.id), sourceOf(article)));
       setWriteOpen(false);
       appended(r, targetId);
     } catch (e) {

@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { apiOnError } from "../../httpError.js";
 import { getWorkspaceId, q } from "../../db.js";
 import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS, comparedSql, wholeWorkspace, type DerivedColumns } from "../../spine/snapshotTables.js";
+import { SYNC_CLASSES } from "../../spine/syncClasses.js";
 import stampedSnapshotRouter from "../../routes/stampedSnapshot.js";
 import { setSiteConfig } from "./siteConfigFixture.js";
 import { snapshotScope, snapshotScopeFor } from "../../services/readPolicy.js";
@@ -153,7 +154,7 @@ export function buildSourceWorld(node: RealNode | null): Promise<SourceWorld> {
     await seedQ(`INSERT INTO rss_mutes (workspace_id, actor_id, keyword, expires_at) VALUES ($1, $2, 'spoiler', now() + interval '30 days')`, [ws, owner.id]);
     const staged = randomUUID();
     await seedQ(`INSERT INTO rss_staging (id, workspace_id, subscription_id, guid, title, url, body) VALUES ($1, $2, $3, 'guid-1', 'Article', 'https://example.test/a', 'body text')`, [staged, ws, sub]);
-    await seedQ(`INSERT INTO rss_seen (staging_id, actor_id, seen, seen_at) VALUES ($1, $2, true, now())`, [staged, owner.id]);
+    await seedQ(`INSERT INTO rss_seen (subscription_id, guid, workspace_id, actor_id, seen, seen_at) VALUES ($1, 'guid-1', $2, $3, true, now())`, [sub, ws, owner.id]);
     await seedQ(`INSERT INTO external_calendars (id, workspace_id, actor_id, name, color, url_ciphertext, url_host) VALUES (gen_random_uuid(), $1, $2, 'Calendar', '#336699', '\x0102'::bytea, 'cal.example.test')`, [ws, owner.id]);
     const block = randomUUID();
     await seedQ(`INSERT INTO block_nodes (id, workspace_id, note_id, block_ref, kind, text_cache) VALUES ($1, $2, $3, 'blk1', 'paragraph', 'a paragraph')`, [block, ws, child]);
@@ -261,8 +262,10 @@ export function digestAs(node: RealNode | null, ws: string, person: ActorCtx, de
 /** The digest of what REPLICATES: the columns derived on each node (spine/snapshotTables.ts DERIVED_PER_NODE_COLUMNS, the one list) compared as it says. What two nodes
  *  compare after an exchange; a snapshot is checked against its source with `digestAs` (an exact copy). Another list is a negative control's: the one list
  *  naming a replicated column stops the backend from loading (stampedMerge/dbUnits.ts; test/derivedColumnsRefused.test.ts). */
-export function replicatedDigestAs(node: RealNode | null, ws: string, person: ActorCtx, derived: DerivedColumns = DERIVED_PER_NODE_COLUMNS) {
-  return digestAs(node, ws, person, derived);
+export async function replicatedDigestAs(node: RealNode | null, ws: string, person: ActorCtx, derived: DerivedColumns = DERIVED_PER_NODE_COLUMNS) {
+  // a table of class `derived` (spine/syncClasses.json: rss_staging, the articles each node fetches for itself) does not replicate: a snapshot carries some of its
+  // rows, and from then on every node keeps its own (two nodes that fetched one article hold two rows, under two ids when it was fetched before migration 201)
+  return (await digestAs(node, ws, person, derived)).filter((d) => SYNC_CLASSES[d.table]?.class !== "derived");
 }
 /** Column `column` of `table` in a test's own projection of what two nodes must hold alike, as the one list compares it (spine/snapshotTables.ts
  *  DERIVED_PER_NODE_COLUMNS through comparedSql): `expr` itself, whether it is set ("set or not"), or NULL ("left out"). No test writes its own rule for it. */

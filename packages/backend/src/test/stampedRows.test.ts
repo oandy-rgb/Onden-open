@@ -2,8 +2,8 @@
 // answer to "does the row exist", for the cases of the merge tests (a row made again after a delete, what the deleter had seen, concurrent edits, a delete against an edit) and for random histories.
 // No database.
 import { describe, expect, it } from "vitest";
-import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenOfRow, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
-import { type Cell, type Stamp, type Unit, canonical, conflictsOf, rejectReason, stampKey } from "../spine/stampedMerge/unit.js";
+import { type ConflictRules, type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenOfRow, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
+import { type Cell, type ConflictRule, type Stamp, type Unit, canonical, conflictsOf, rejectReason, stampKey } from "../spine/stampedMerge/unit.js";
 import { heldOnlyByCreation, mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 
@@ -14,14 +14,14 @@ const st = (origin: string, seq: number, wall: number, author = origin): Stamp =
 /** What a database keeps of a row, from a store: `*` as `{}` or a tombstone; each field held whole on stamp rows (`own`), or, when every head of it is a creation value
  *  saying what the winner says, nothing of its own (`creation`: the value read from the row). Which of the two is rows.ts `heldOnlyByCreation`, the rule
  *  dbUnits.ts storeUnit stores by: a model of the database written apart from it drifted from it (issue #2129). */
-function peerStateOf(store: Store): RowState {
+function peerStateOf(store: Store, rule: ConflictRule = "keep"): RowState {
   const star = store.get(addressKey({ ...row, field: STAR }));
   const creations = new Set((star ?? []).map((c) => stampKey(c.stamp)));
   const own = new Map<string, Unit>();
   const creation = new Map<string, string | null>();
   for (const f of fieldsOf(store, row.table, row.row)) {
     // a creation's value as a database holds it (rows.ts fieldsOf, dbUnits.ts readUnit): the creation's stamp, no saw, no meta (the store's copy carries the creation's)
-    const unit = effectiveUnit(store, { ...row, field: f })!.map((c): Cell => {
+    const unit = effectiveUnit(store, { ...row, field: f }, () => rule)!.map((c): Cell => {
       if (Object.keys(c.saw).length > 0 || !creations.has(stampKey(c.stamp))) return c;
       const { meta: _meta, ...value } = c;
       return value;
@@ -34,22 +34,24 @@ function peerStateOf(store: Store): RowState {
 /** The same for each field's shown unit, as text. */
 const shown = (units: Map<string, Unit>) => [...units].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, u]) => `${f}=${u.map((c) => `${c.stamp.origin}:${c.stamp.seq}:${canonical(c.value)}`).join("|")}`).join("\n");
 
-function sameAs(a: Store, b: Store, label: string): void {
+function sameAs(a: Store, b: Store, label: string, rule: ConflictRule = "keep"): void {
+  const rules: ConflictRules = () => rule;
   // what a database holds of each side shows what that side's store shows (nothing lost in how the database keeps it)
   for (const [name, side] of [["first", a], ["second", b]] as const) {
-    const view = rowOf(side, row.table, row.row), alone = mergeRow(undefined, peerStateOf(side));
+    const view = rowOf(side, row.table, row.row, rules), alone = mergeRow(undefined, peerStateOf(side, rule), new Map(), rule);
     if ("rejected" in alone) throw new Error(`${label}: ${name} side alone rejected ${alone.rejected}`);
     expect(alone.exists, `${label}: ${name} side alone, exists`).toBe(view.exists);
     if (view.exists) expect(shown(alone.fields), `${label}: ${name} side alone, fields`).toBe(shown(view.fields));
   }
-  const store = mergeStore(a, b).store;
-  const view = rowOf(store, row.table, row.row);
-  const merged = mergeRow(peerStateOf(a), peerStateOf(b));
+  const store = mergeStore(a, b, undefined, rules).store;
+  const view = rowOf(store, row.table, row.row, rules);
+  const merged = mergeRow(peerStateOf(a, rule), peerStateOf(b, rule), new Map(), rule);
   if ("rejected" in merged) throw new Error(`${label}: rejected ${merged.rejected}`);
   expect(merged.exists, `${label}: exists`).toBe(view.exists);
   if (view.exists) expect(shown(merged.fields), `${label}: fields`).toBe(shown(view.fields));
   // the other order gives the same
-  const other = mergeRow(peerStateOf(b), peerStateOf(a));
+  const other = mergeRow(peerStateOf(b, rule), peerStateOf(a, rule), new Map(), rule);
+  if (rule === "later-wins") for (const [f, u] of merged.fields) expect(u, `${label}: ${f} keeps one head`).toHaveLength(1);
   if ("rejected" in other) throw new Error(`${label}: rejected ${other.rejected}`);
   expect(shown(other.fields), `${label}: other order`).toBe(shown(merged.fields));
 }
@@ -102,10 +104,21 @@ describe("a row's merge on a database equals the pure store's", () => {
   it("random histories of two nodes agree with the store", () => {
     for (let seed = 1; seed <= 60; seed++) twoNodeHistoryAgrees(seed);
   });
+  // a table that keeps only the later write (dbUnits.ts RowSource `conflicts`, unit.ts settleHeads): the database's merge and the store's settle alike
+  it("later-wins: the cases above and random histories agree with the store, each field one head", () => {
+    const base = made(), title = { ...row, field: "title" };
+    sameAs(writeField(base, title, st("a", 1, T0 + 1), { value: "A" }), writeField(base, title, st("b", 1, T0 + 2), { value: "B" }), "one field, later wins", "later-wins");
+    const twice = (x: string, y: string) => [createRow(new Map(), row, st("p", 1, T0 + 1), { title: x, body: "b" }), createRow(new Map(), row, st("q", 1, T0 + 2), { title: y, body: "b" })] as const;
+    sameAs(...twice("one", "other"), "the row made on two nodes", "later-wins");
+    const [p, q] = twice("one", "other");
+    sameAs(writeField(p, title, st("p", 2, T0 + 9), { value: "p later" }, "person", () => "later-wins"), q, "a write over one creation against the other creation", "later-wins");
+    for (let seed = 1; seed <= 60; seed++) twoNodeHistoryAgrees(seed, "later-wins");
+  });
 });
 
 /** Two nodes write, delete and make again one row for six rounds from `seed`, merging now and then; the database's merge must show what the store shows. */
-function twoNodeHistoryAgrees(seed: number): void {
+function twoNodeHistoryAgrees(seed: number, rule: ConflictRule = "keep"): void {
+  const rules: ConflictRules = () => rule;
   const rng = makeRng(seed);
   let a = made(), b = made(), clock = T0;
   const seq = { a: 0, b: 0 };
@@ -115,16 +128,16 @@ function twoNodeHistoryAgrees(seed: number): void {
       const target = who === "a" ? a : b;
       const op = rowOf(target, "note", "n").exists || rng.chance(0.5) ? rng.int(10) : 9; // a database writes a field only of a row it holds
       const exists = rowOf(target, "note", "n").exists;
-      const next = !exists && op < 8 ? target : op < 4 ? writeField(target, { ...row, field: "title" }, s, { value: `${who}${i}` })
-        : op < 7 ? writeField(target, { ...row, field: "body" }, s, { value: `${who}b${i}` })
+      const next = !exists && op < 8 ? target : op < 4 ? writeField(target, { ...row, field: "title" }, s, { value: `${who}${i}` }, "person", rules)
+        : op < 7 ? writeField(target, { ...row, field: "body" }, s, { value: `${who}b${i}` }, "person", rules)
         : op < 8 ? deleteRow(target, row, s, { seen: seenOfRow(target, "note", "n") })
         : op < 9 && rowOf(target, "note", "n").exists === false ? createRow(new Map([...target].filter(([k]) => k.endsWith("*"))), row, s, { title: `${who}new${i}`, body: "x" })
         : target;
       if (who === "a") a = next; else b = next;
     }
-    if (rng.chance(0.3)) { a = mergeStore(a, b).store; }
+    if (rng.chance(0.3)) { a = mergeStore(a, b, undefined, rules).store; }
   }
-  try { sameAs(a, b, `seed ${seed}`); } catch (e) { if (process.env.DBG) { const j = (st: RowState) => JSON.stringify({ star: st.star, own: [...st.own], creation: [...st.creation] }); console.log('A', j(peerStateOf(a))); console.log('B', j(peerStateOf(b))); } throw e; }
+  try { sameAs(a, b, `seed ${seed}`, rule); } catch (e) { if (process.env.DBG) { const j = (st: RowState) => JSON.stringify({ star: st.star, own: [...st.own], creation: [...st.creation] }); console.log('A', j(peerStateOf(a))); console.log('B', j(peerStateOf(b))); } throw e; }
 }
 
 // Review of PR #1853, rounds 6 and 7: a side that does not hold the row (only its stamps: a row that went with its note) has no values. The same write seen with a value on

@@ -169,6 +169,18 @@ export function conflictsOf(unit: Unit): Cell[] {
 }
 export const winnerOf = (unit: Unit): Cell => unit[0]!;
 
+/**
+ * What a unit keeps of the writes that had not seen each other: the one setting of a table (dbUnits.ts RowSource `conflicts`), read by the pure core (store.ts, rows.ts,
+ * `mergeUnit`) and by the database end (dbUnits.ts storeUnit, readUnit) through `settleHeads` below, so the two cannot keep a unit in two ways.
+ *   keep        every head stays: the larger stamp is the value, the others are a conflict a person resolves (and a system write waits: `writeUnit`).
+ *   later-wins  only the winner stays: an ordinary last-writer-wins register. For a table whose state no person has to judge (README 「矛盾時較晚的贏」): the loser is
+ *               gone, on every node and in every arrival order, because the winner of a set of writes is its largest by `byWinner` and a write that covers another
+ *               always has the larger stamp (a hybrid clock ticks past what it saw), so the winner of the union is the winner of the winners.
+ */
+export type ConflictRule = "keep" | "later-wins";
+/** The heads a unit keeps under `rule` (largest first, as `maximalHeads` gives them). */
+export const settleHeads = (unit: Unit, rule: ConflictRule = "keep"): Unit => (rule === "later-wins" && unit.length > 1 ? [unit[0]!] : unit);
+
 const unitText = (u: Unit | undefined): string => (u ? u.map(cellText).join("\n") : "");
 
 /**
@@ -179,9 +191,10 @@ const unitText = (u: Unit | undefined): string => (u ? u.map(cellText).join("\n"
  *   conflict  two writes neither of which had seen the other, with different content: the larger stamp is the value,
  *             the other is returned in `losers` and stays in `unit` until a write that saw it replaces both;
  *   rejected  same (origin, seq) with different content, a malformed write, or a clock too far ahead: nothing changes.
- * Commutative and associative as a function of `unit` (but `outcome` describes this merge, from this side).
+ * Commutative and associative as a function of `unit` (but `outcome` describes this merge, from this side). `rule`: the table's (`settleHeads`); under
+ * `later-wins` a loser is dropped, never `conflict`.
  */
-export function mergeUnit(local: Unit | undefined, incoming: Unit, gate?: SkewGate): MergeResult {
+export function mergeUnit(local: Unit | undefined, incoming: Unit, gate?: SkewGate, rule: ConflictRule = "keep"): MergeResult {
   const keep = (reason: Rejection): MergeResult => ({ unit: local ?? incoming, outcome: "rejected", write: false, losers: [], reason, deferred: [] });
   for (const c of incoming) { const r = rejectReason(c); if (r) return keep(r); }
   const here = new Map((local ?? []).map((c) => [cellKey(c), c]));
@@ -190,8 +203,8 @@ export function mergeUnit(local: Unit | undefined, incoming: Unit, gate?: SkewGa
   const deferred = incoming.filter((c) => deferReason(c, gate) !== null);
   const now = incoming.filter((c) => !deferred.includes(c));
   if (!now.length) return { unit: local ?? incoming, outcome: "deferred", write: false, losers: [], deferred };
-  if (!local) return { unit: maximalHeads(now), outcome: "took", write: true, losers: [], deferred };
-  return { ...describeUnitChange(local, maximalHeads([...local, ...now]), now), deferred };
+  if (!local) return { unit: settleHeads(maximalHeads(now), rule), outcome: "took", write: true, losers: [], deferred };
+  return { ...describeUnitChange(local, settleHeads(maximalHeads([...local, ...now]), rule), now), deferred };
 }
 
 /**

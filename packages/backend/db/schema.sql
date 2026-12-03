@@ -3947,6 +3947,7 @@ INSERT INTO schema_migrations (version) VALUES ('240_note_delete_sees_what_hangs
 INSERT INTO schema_migrations (version) VALUES ('241_link_lookup_indexes') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('242_slug_stamp_touches_nothing_again') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('243_kept_ids_on_the_creation') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('253_rss_seen_travels') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -8784,3 +8785,46 @@ BEGIN
     PERFORM sync_kept_ref_put(r.workspace_id, r.table_name, r.row_key, r.field, r.t);
   END LOOP;
 END $$;
+
+-- 253: a person's seen mark on a feed article is keyed by (feed, person, guid) and travels by change bundle (db/migrations/253_rss_seen_travels.sql)
+-- 1. what a mark is filed under, from the article it names ---------------------------------------------------------------------------------------------
+ALTER TABLE rss_seen ADD COLUMN IF NOT EXISTS subscription_id uuid;
+ALTER TABLE rss_seen ADD COLUMN IF NOT EXISTS guid text;
+ALTER TABLE rss_seen ADD COLUMN IF NOT EXISTS workspace_id uuid;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'rss_seen' AND column_name = 'staging_id') THEN
+    UPDATE rss_seen rs SET subscription_id = st.subscription_id, guid = st.guid, workspace_id = st.workspace_id
+      FROM rss_staging st WHERE st.id = rs.staging_id AND rs.guid IS NULL;
+  END IF;
+END $$;
+-- (a mark whose article is not there would stay NULL and stop the migration here: the foreign key it had says there is none)
+ALTER TABLE rss_seen ALTER COLUMN subscription_id SET NOT NULL;
+ALTER TABLE rss_seen ALTER COLUMN guid SET NOT NULL;
+ALTER TABLE rss_seen ALTER COLUMN workspace_id SET NOT NULL;
+
+-- 2. the key: (feed, person, guid); a feed's marks go with it -----------------------------------------------------------------------------------------------
+ALTER TABLE rss_seen DROP CONSTRAINT IF EXISTS rss_seen_pkey;
+ALTER TABLE rss_seen DROP COLUMN IF EXISTS staging_id; -- its foreign key to the article goes with it
+ALTER TABLE rss_seen ADD CONSTRAINT rss_seen_pkey PRIMARY KEY (subscription_id, actor_id, guid);
+ALTER TABLE rss_seen DROP CONSTRAINT IF EXISTS rss_seen_subscription_id_fkey;
+ALTER TABLE rss_seen ADD CONSTRAINT rss_seen_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES rss_subscriptions(id) ON DELETE CASCADE;
+ALTER TABLE rss_seen DROP CONSTRAINT IF EXISTS rss_seen_workspace_id_fkey;
+ALTER TABLE rss_seen ADD CONSTRAINT rss_seen_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE;
+
+-- 3. the stamp triggers (key subscription_id/actor_id/guid: every part but the last is 36 characters, sync_key in 194) ---------------------------------------
+CREATE OR REPLACE TRIGGER rss_seen_sync_stamp_insert AFTER INSERT ON rss_seen FOR EACH ROW WHEN (NOT sync_actor_is_session(NEW.actor_id))
+  EXECUTE FUNCTION sync_stamp_trigger('rss_seen', 'subscription_id,actor_id,guid', 'workspace_id', 'seen=seen+seen_at', '');
+CREATE OR REPLACE TRIGGER rss_seen_sync_stamp_update AFTER UPDATE ON rss_seen FOR EACH ROW
+  WHEN (NOT sync_actor_is_session(NEW.actor_id) AND (OLD.seen IS DISTINCT FROM NEW.seen OR OLD.seen_at IS DISTINCT FROM NEW.seen_at))
+  EXECUTE FUNCTION sync_stamp_trigger('rss_seen', 'subscription_id,actor_id,guid', 'workspace_id', 'seen=seen+seen_at', '');
+CREATE OR REPLACE TRIGGER rss_seen_sync_stamp_delete AFTER DELETE ON rss_seen FOR EACH ROW WHEN (NOT sync_actor_is_session(OLD.actor_id))
+  EXECUTE FUNCTION sync_stamp_trigger('rss_seen', 'subscription_id,actor_id,guid', 'workspace_id', 'seen=seen+seen_at', '');
+
+-- 4. the labels a change bundle carries (215 sync_carried_labels, for a restored server's renewal), in the order of dbUnits.ts CARRIED_LABELS
+CREATE OR REPLACE FUNCTION sync_carried_labels() RETURNS text[] AS $$
+  SELECT ARRAY['workspaces', 'actors', 'spaces', 'space_members', 'content_nodes', 'node_attributes', 'node_tags', 'node_edges', 'note_pointers', 'node_positions', 'note_anchor_places', 'block_anchors', 'block_nodes', 'block_node_tags', 'function_refs', 'rss_subscriptions', 'rss_mutes', 'rss_seen', 'external_calendars', 'actor_module_settings', 'ai_edit_suggestions', 'ai_edit_suggestion_items', 'actor_prefs', 'review_states', 'focus_sessions', 'block_link_bindings', 'content_nodes.tag_schema', 'spaces.capabilities', 'function_refs.config', 'workspaces.modules_off', 'workspaces.modules_confirmed']::text[];
+$$ LANGUAGE sql IMMUTABLE;
+
+-- 5. the marks already here: genesis stamps, the same on every node (202's pass reads the triggers above)
+SELECT * FROM sync_genesis_pass();

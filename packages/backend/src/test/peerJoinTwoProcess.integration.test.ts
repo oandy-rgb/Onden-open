@@ -146,9 +146,8 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     const centreBase = `http://127.0.0.1:${centrePort}`;
     const centreEnv: NodeJS.ProcessEnv = {
       ...process.env, ...quiet,
-      // not "test": server.ts does not boot under NODE_ENV=test. Not "production" either: A6 does not hold on this main (until batch 5 carries the last tables),
-      // and the waiver below, which lets this test join at all, is never honoured in production (services/peerAdmission.ts assertJoinable)
-      NODE_ENV: "development", ONDEN_TEST_PEER_TABLES_WAIVED: "1",
+      // not "test": server.ts does not boot under NODE_ENV=test
+      NODE_ENV: "development",
       ONDEN_PEER_TRANSPORT: "1", PORT: String(centrePort), ONDEN_LISTEN_HOST: "127.0.0.1",
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), ONDEN_SECRET_KEY: randomBytes(32).toString("hex"),
       BETTER_AUTH_URL: centreBase, CORS_ORIGIN: centreBase, ONDEN_SIGNUP: "first-only",

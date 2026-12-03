@@ -17,7 +17,7 @@
 // holding the same writes hold the same map.
 
 import { placedSort } from "./rules/place.js";
-import { type Cell, type Json, type Stamp, type Unit, type SkewGate, type MergeResult, type Rejection, GENESIS_STAMP_ORIGIN, canonical, deferReason, describeUnitChange, maximalHeads, mergeUnit, rejectReason, writeUnit } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type Stamp, type Unit, type SkewGate, type MergeResult, type Rejection, GENESIS_STAMP_ORIGIN, canonical, deferReason, describeUnitChange, maximalHeads, mergeUnit, rejectReason, settleHeads, writeUnit } from "./unit.js";
 
 export const STAR = "*";
 export type UnitAddress = { table: string; row: string; field: string };
@@ -27,6 +27,9 @@ const SEP = "\u0001";
 export const addressKey = (a: UnitAddress): string => `${a.table}${SEP}${a.row}${SEP}${a.field}`;
 export const parseAddress = (key: string): UnitAddress => { const [table, row, field] = key.split(SEP) as [string, string, string]; return { table, row, field }; };
 const rowKeyOf = (a: UnitAddress): string => `${a.table}${SEP}${a.row}`;
+/** Each table's conflict rule (unit.ts `settleHeads`; the database end reads the same from dbUnits.ts `conflictRuleOf`). Unset: every head is kept. */
+export type ConflictRules = (table: string) => ConflictRule;
+const KEEP_EVERY_HEAD: ConflictRules = () => "keep";
 /** A JSON column's key as a field name. */
 export const keyField = (key: string): string => `key:${key}`;
 
@@ -66,11 +69,12 @@ export function droppedBySeen(star: Unit | undefined, cells: readonly Cell[]): C
  * writes. A write made in the same transaction as the row's creation has the creation's stamp: the field's own unit is
  * the later statement and replaces the creation value.
  */
-export function effectiveUnit(store: Store, a: UnitAddress): Unit | undefined {
+export function effectiveUnit(store: Store, a: UnitAddress, rules: ConflictRules = KEEP_EVERY_HEAD): Unit | undefined {
   const own = store.get(addressKey(a));
   if (a.field === STAR) return own;
   const cells = [...derived(store.get(addressKey({ ...a, field: STAR })), a.field), ...(own ?? [])];
-  return cells.length ? maximalHeads(cells) : undefined;
+  // a field of a `later-wins` table that follows one creation and was written by a node that had not seen that creation: two cells, one kept
+  return cells.length ? settleHeads(maximalHeads(cells), rules(a.table)) : undefined;
 }
 
 const indexes = new WeakMap<Store, Map<string, Set<string>>>();
@@ -95,10 +99,10 @@ export function fieldsOf(store: Store, table: string, row: string): string[] {
 
 export type RowView = { exists: boolean; star: Unit | undefined; fields: Map<string, Unit> };
 /** A row as it stands. `exists` is false once the winning `*` write is a tombstone (the fields are still here: they are somebody's words). */
-export function rowOf(store: Store, table: string, row: string): RowView {
+export function rowOf(store: Store, table: string, row: string, rules: ConflictRules = KEEP_EVERY_HEAD): RowView {
   const star = store.get(addressKey({ table, row, field: STAR }));
   const fields = new Map<string, Unit>();
-  for (const f of fieldsOf(store, table, row)) fields.set(f, effectiveUnit(store, { table, row, field: f })!);
+  for (const f of fieldsOf(store, table, row)) fields.set(f, effectiveUnit(store, { table, row, field: f }, rules)!);
   // a row's parent and order key are one place (rules/place.ts)
   if (fields.has("parent") && fields.has("sort")) fields.set("sort", placedSort(fields.get("parent"), fields.get("sort")!));
   return { exists: star !== undefined && !star[0]!.deleted, star, fields };
@@ -124,8 +128,9 @@ export type StoreMerge = {
   deferred: { address: UnitAddress; cells: Cell[] }[];
 };
 
-/** Merge `incoming` into `local`. Writes that are malformed or reuse a (origin, seq) with other content are refused (the rest of that unit with them); writes whose clock is too far ahead wait, one by one. */
-export function mergeStore(local: Store, incoming: Store, gate?: SkewGate): StoreMerge {
+/** Merge `incoming` into `local`. Writes that are malformed or reuse a (origin, seq) with other content are refused (the rest of that unit with them); writes whose clock is too far ahead wait, one by one.
+ *  `rules`: what each table keeps of writes that had not seen each other (unit.ts `settleHeads`). */
+export function mergeStore(local: Store, incoming: Store, gate?: SkewGate, rules: ConflictRules = KEEP_EVERY_HEAD): StoreMerge {
   const rejected: StoreMerge["rejected"] = [], deferred: StoreMerge["deferred"] = [];
   const admitted = new Map<string, Unit>();
   for (const [key, unit] of incoming) {
@@ -143,7 +148,9 @@ export function mergeStore(local: Store, incoming: Store, gate?: SkewGate): Stor
     for (const f of ownFields(local).get(`${table}${SEP}${row}`) ?? []) out.delete(addressKey({ table, row, field: f }));
     const starAddress = { table, row, field: STAR };
     const l = local.get(addressKey(starAddress)), i = admitted.get(addressKey(starAddress));
-    const mstar = l && i ? mergeUnit(l, i).unit : l ?? i;
+    const rule = rules(table);
+    const either = l ?? i;
+    const mstar = l && i ? mergeUnit(l, i, undefined, rule).unit : either && settleHeads(either, rule);
     if (mstar) out.set(addressKey(starAddress), mstar);
     if (i && mstar) { const r = describeUnitChange(l, mstar, i); if (r.outcome !== "same" || r.write) events.push({ address: starAddress, result: { ...r, deferred: [] } }); }
     for (const f of [...new Set([...fieldsOf(local, table, row), ...fieldsOf(admitted, table, row)])].sort()) {
@@ -151,10 +158,10 @@ export function mergeStore(local: Store, incoming: Store, gate?: SkewGate): Stor
       // Only the field's own writes are stored; what follows `*` is read from the merged `*`, so a creation value that a
       // tombstone or a later `*` write has replaced cannot come back from a message that arrives late.
       const stored = maximalHeads(droppedBySeen(mstar, [...(local.get(addressKey(address)) ?? []), ...(admitted.get(addressKey(address)) ?? [])]));
-      if (stored.length) out.set(addressKey(address), stored);
-      const after = effectiveUnit(out, address);
+      if (stored.length) out.set(addressKey(address), settleHeads(stored, rule));
+      const after = effectiveUnit(out, address, rules);
       if (!after) continue; // it followed a `*` that is gone: the event of `*` says so, there is no unit left to describe
-      const r = describeUnitChange(effectiveUnit(local, address), after, [...(admitted.get(addressKey(address)) ?? []), ...derived(i, f)]);
+      const r = describeUnitChange(effectiveUnit(local, address, rules), after, [...(admitted.get(addressKey(address)) ?? []), ...derived(i, f)]);
       if (r.outcome !== "same" || r.write) events.push({ address, result: { ...r, deferred: [] } });
     }
   }
@@ -179,8 +186,9 @@ export function createRow(store: Store, a: { table: string; row: string }, stamp
   return next;
 }
 /** Change one field (or one JSON key): the write has seen what the field is now, which replaces it, conflict included. */
-export function writeField(store: Store, a: UnitAddress, stamp: Stamp, change: ({ value: Json } | { deleted: true }) & { meta?: Json }, by: "person" | "system" = "person"): Store {
-  const there = effectiveUnit(store, a), next = writeUnit(there, stamp, change, by);
+export function writeField(store: Store, a: UnitAddress, stamp: Stamp, change: ({ value: Json } | { deleted: true }) & { meta?: Json }, by: "person" | "system" = "person",
+  rules: ConflictRules = KEEP_EVERY_HEAD): Store {
+  const there = effectiveUnit(store, a, rules), next = writeUnit(there, stamp, change, by);
   return next === there ? store : new Map(store).set(addressKey(a), next);
 }
 /** Delete the row for good (a tombstone on `*`). The fields stay: a field somebody wrote and the deleter had not seen is theirs (rules/trash.ts). */

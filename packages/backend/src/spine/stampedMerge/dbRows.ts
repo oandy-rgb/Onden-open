@@ -298,7 +298,7 @@ async function planMergedRows(workspaceId: string, items: readonly BundleItem[])
     const merged: Merged[] = [];
     for (const i of incoming) {
       const l = local.get(i.row)!;
-      const m = mergeRow(l.state, i.state, clearedOf(src));
+      const m = mergeRow(l.state, i.state, clearedOf(src), src.conflicts);
       if ("rejected" in m) { report.rejected.push({ row: i.row, reason: m.rejected, table: src.label, ...(m.unit ? { unit: m.unit } : {}) }); continue; }
       merged.push({ i, l, m });
     }
@@ -425,7 +425,7 @@ async function goneWithTheDelete(workspaceId: string, notes: readonly string[], 
     const own = (s: RowState) => [s.star ?? [], ...s.own.values()];
     if ([...own(l.state), ...(carried ? own(carried.i.state) : [])].every((u) => u.every(covered))) {
       went.add(id);
-      const m = carried?.m ?? mergeRow(l.state, l.state, clearedOf(h.src));
+      const m = carried?.m ?? mergeRow(l.state, l.state, clearedOf(h.src), h.src.conflicts);
       if ("rejected" in m) continue;
       const i = carried?.i ?? { row: h.row, values: undefined, state: l.state };
       add(h.src, h.src.goesWithNote ? { i, l, m, went: true } : { i, l, m, cascaded: { carried: !!carried } });
@@ -433,7 +433,7 @@ async function goneWithTheDelete(workspaceId: string, notes: readonly string[], 
     }
     if (!h.src.goesWithNote || ![...l.state.own.values()].some((u) => u.some(covered))) continue;
     const kept: RowState = { ...l.state, own: new Map([...l.state.own].map(([f, u]) => [f, u.filter((c) => !covered(c))] as const).filter(([, u]) => u.length > 0)) };
-    const m = mergeRow(kept, carried?.i.state ?? kept, clearedOf(h.src)), before = mergeRow(l.state, l.state, clearedOf(h.src));
+    const m = mergeRow(kept, carried?.i.state ?? kept, clearedOf(h.src), h.src.conflicts), before = mergeRow(l.state, l.state, clearedOf(h.src), h.src.conflicts);
     if ("rejected" in m || "rejected" in before) continue;
     add(h.src, { i: carried?.i ?? { row: h.row, values: undefined, state: kept }, l, m: { ...m, before: before.before } });
   }
@@ -444,7 +444,7 @@ async function goneWithTheDelete(workspaceId: string, notes: readonly string[], 
     // gone by the cascade before its table is written (storeTable reads that from the table: withRowsGoneSincePlanned). What the bundle brings of it is in its plan
     // already; one it does not bring is written as it stands here, so its fields follow its `*` as on the deleter
     if (inBundle(h.src, h.row)) continue;
-    const m = mergeRow(l.state, l.state, clearedOf(h.src));
+    const m = mergeRow(l.state, l.state, clearedOf(h.src), h.src.conflicts);
     if (!("rejected" in m)) add(h.src, { i: { row: h.row, values: undefined, state: l.state }, l, m });
   }
   return out;

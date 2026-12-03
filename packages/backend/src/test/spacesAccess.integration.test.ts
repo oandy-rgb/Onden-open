@@ -136,6 +136,6 @@ describe.skipIf(!isTestDb)("spaces decide access", () => {
     expect((await rssApp.request(`/api/rss/items/${item}/seen`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(200);
     const row = await q<{ seen_at: string | null }>(`SELECT seen_at FROM rss_staging WHERE id = $1`, [item]);
     expect(row.rows[0]!.seen_at).not.toBeNull(); // shared: the stream's own mark, for the viewer too
-    expect((await q(`SELECT 1 FROM rss_seen WHERE staging_id = $1`, [item])).rowCount).toBe(0);
+    expect((await q(`SELECT 1 FROM rss_seen WHERE (subscription_id, guid) = (SELECT x.subscription_id, x.guid FROM rss_staging x WHERE x.id = $1)`, [item])).rowCount).toBe(0);
   });
 });

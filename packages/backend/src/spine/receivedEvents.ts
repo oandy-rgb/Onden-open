@@ -6,7 +6,8 @@
 //   written_at          tx_meta: when it was WRITTEN, the wall clock of its stamp (not when it arrived); readers that show a time prefer it
 //   origin              tx_meta: the node that wrote it
 //   inverse_patch       NO_INVERSE_PATCH on a body change: "undo this one" is refused (restore.ts), a person restores a version instead (a new local write)
-//   base_hash           not known here (the writer's base is not carried): none is recorded, never this node's previous body (db.ts EventOptions.baseHash)
+//   base_hash           the writer's base when its body write carried one (`meta.base`, migration 250) and the text stored is that write's; otherwise not known
+//                       here: none is recorded and tx_meta says base_unknown, never this node's previous body (db.ts EventOptions.baseHash)
 //   actor               the stamp's author when this node holds that actor (a person or an AI agent of this workspace); otherwise UNKNOWN_AUTHOR as the system
 //   device              the stamp's device (a uuid), not the request's
 // It mints nothing: a merge stands the version triggers aside (migration 220 note_version_exempt 'import'), so no note version is linked to these events.
@@ -27,6 +28,9 @@ export type ReceivedEvent = {
   targetId: string;
   payload: Record<string, unknown>;
   stamp: Stamp;
+  /** A body event whose writer's base is known (services/receivedEvents.ts decides when): the SHA-256 hex of the text it was made from, or null for none (a
+   *  first version). Absent: not known. */
+  writerBase?: { base: string | null };
 };
 
 /** Append `events` (in the bundle's transaction, after its rows and their derivation), each marked as received. Returns how many were written. */
@@ -46,9 +50,10 @@ export async function appendReceivedEvents(workspaceId: string, events: readonly
       options: {
         txMeta: {
           received: true, written_at: new Date(e.stamp.wall).toISOString(), origin: e.stamp.origin,
-          ...(body ? { inverse_patch: NO_INVERSE_PATCH, base_unknown: true } : {}),
+          ...(body ? { inverse_patch: NO_INVERSE_PATCH, ...(e.writerBase ? {} : { base_unknown: true }) } : {}),
         },
-        ...(body ? { baseHash: null } : {}),
+        // a known base is recorded as the writer recorded it; an unknown one as none (baseHash null: never this node's previous body)
+        ...(body ? (e.writerBase?.base ? { baseHash: e.writerBase.base } : { baseHash: null }) : {}),
         deviceId: e.stamp.device && isUuid(e.stamp.device) ? e.stamp.device : null,
       },
     };

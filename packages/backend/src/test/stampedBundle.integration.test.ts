@@ -182,7 +182,10 @@ describe.skipIf(!isTestDb)("what a bundle refuses, whole, with nothing written",
     for (const [what, meta] of [["from is not a note id", { from: "not-a-note" }], ["from is a number", { from: 7 }], ["seen is not whole numbers", { seen: { n: -1 } }],
       ["quiet is not true or false", { quiet: "yes" }], ["meta is a list", [1]],
       // round 3, point 4: an id in capitals passes isUuid, but the derivation matches it as text and as a key
-      ["from in capitals", { from: "4B1D0000-0000-4000-8000-00000000C0C0" }], ["space in capitals", { space: "4B1D0000-0000-4000-8000-00000000C0C0" }]] as const) {
+      ["from in capitals", { from: "4B1D0000-0000-4000-8000-00000000C0C0" }], ["space in capitals", { space: "4B1D0000-0000-4000-8000-00000000C0C0" }],
+      // migration 250: a body write's base is recorded as an event's base_hash, so only a SHA-256 in lower-case hex (or null, none)
+      ["base is not a digest", { base: "not-a-digest" }], ["base in capitals", { base: "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855" }],
+      ["base is a number", { base: 7 }]] as const) {
       const bad = JSON.parse(JSON.stringify(fine)) as ChangeBundle;
       const r = bad.items.find((i) => i.kind === "row")!;
       if (r.kind === "row") (r.stamps[0] as { meta: unknown }).meta = meta;

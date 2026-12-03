@@ -1,7 +1,7 @@
 // Pairing a device with the centre (transport batch 8; docs/architecture/proposals/own-node-transport-2026-11-22.md §3.1, §3.8, row 8 of §6), through the
 // real assembled app: who may call each /api/peer route, that a device credential is refused on every other route, and the properties of pairing (a
 // photographed QR code collects nothing; a lost collect answer is collected again, a used credential is not; another request's six digits cannot be
-// confirmed; a request runs out after 10 minutes; A6 refuses today, naming the tables), each refusal leaving the database as it was. The device's half over
+// confirmed; a request runs out after 10 minutes; A6 refuses when it does not hold, naming what is missing), each refusal leaving the database as it was. The device's half over
 // HTTP with two processes is peerJoinTwoProcess.integration.test.ts.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -19,7 +19,6 @@ import { openTemporarySession } from "../services/participantSessions.js";
 import { createToken } from "../services/agentTokens.js";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { pairingCode } from "../services/peerAdmission.js";
-import { assertTablesCarried } from "../spine/carriedTables.js";
 import { localNodeId } from "../spine/stamps.js";
 
 registerShippedModules();
@@ -123,7 +122,12 @@ async function readSnapshot(credential: string) {
 }
 
 const setSwitch = (on: boolean) => { if (on) process.env.ONDEN_PEER_TRANSPORT = "1"; else delete process.env.ONDEN_PEER_TRANSPORT; };
-const waiveTables = (on: boolean) => { if (on) process.env.ONDEN_TEST_PEER_TABLES_WAIVED = "1"; else delete process.env.ONDEN_TEST_PEER_TABLES_WAIVED; };
+/** Runs `body` on a centre whose stamp trigger on node_edges is gone, so A6 (spine/carriedTables.ts) does not hold; the trigger is put back after, whatever `body` does. */
+async function withA6Broken<T>(body: () => Promise<T>): Promise<T> {
+  const def = (await q<{ def: string }>(`SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgname = 'node_edges_sync_stamp_insert' AND tgrelid = 'node_edges'::regclass`)).rows[0]!.def;
+  await q(`DROP TRIGGER node_edges_sync_stamp_insert ON node_edges`);
+  try { return await body(); } finally { await q(def); }
+}
 
 describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () => {
   beforeAll(async () => {
@@ -133,10 +137,9 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
   });
   beforeEach(async () => {
     setSwitch(true);
-    waiveTables(true);
     await q(`DELETE FROM sync_peer_requests WHERE workspace_id = $1`, [ownWorkspace]);
   });
-  afterEach(() => { setSwitch(false); waiveTables(false); });
+  afterEach(() => { setSwitch(false); });
   afterAll(async () => { delete process.env.ONDEN_DESKTOP_DATA_DIR; await pool.end(); });
 
   it("with the switch off no /api/peer route answers: 404 for the owner, 401 for anyone else, a device credential is refused, and nothing is written", async () => {
@@ -363,15 +366,12 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
       expect({ ...after, tickets: "" }).toEqual({ ...before, tickets: "" });
     });
 
-    it("A6: while a table a snapshot carries is carried by no bundle, a device is not admitted (peer_assumption_tables, naming the tables), and nothing changes", async () => {
-      waiveTables(false);
-      const missing = await assertTablesCarried().then(() => [] as string[], (e: { tables?: string[] }) => e.tables ?? []);
-      expect(missing.length, "A6 holds on this main: the centre would admit devices; drop the waiver of this file and the refusal below flips").toBeGreaterThan(0);
+    it("A6: while a snapshot table's stamps are not all made here, a device is not admitted (peer_assumption_tables, naming the label), and nothing changes", async () => {
       const device = await askToPair();
       const before = await pairingState();
-      const refused = await confirm(device);
+      const refused = await withA6Broken(() => confirm(device));
       expect([refused.status, refused.json.error]).toEqual([409, "peer_assumption_tables"]);
-      for (const table of missing) expect(refused.json.detail).toContain(table);
+      expect(refused.json.detail).toContain("node_edges");
       const after = await pairingState();
       expect({ ...after, tickets: "" }).toEqual({ ...before, tickets: "" });
       expect(after.peers).toBe(before.peers);
@@ -503,9 +503,8 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
 
     it("A6 refuses the snapshot too, before anything is read or the credential counts as used", async () => {
       const device = await addedDevice();
-      waiveTables(false);
       const before = await pairingState();
-      const res = await readSnapshot(device.credential);
+      const res = await withA6Broken(() => readSnapshot(device.credential));
       expect([res.status, res.json?.error]).toEqual([409, "peer_assumption_tables"]);
       expect(await pairingState()).toEqual(before);
     });

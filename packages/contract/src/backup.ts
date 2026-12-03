@@ -87,6 +87,9 @@ export type BackupManifest = {
   };
   /** Format 3 only: the version history section (`.onden/history/<note id>.jsonl`). Absent = none, and the version is 2. */
   history?: BackupHistoryInfo;
+  /** The sealed (end-to-end encrypted) spaces the backup holds, each with its scheme: written as `{}` today. A restore refuses a backup that names one
+   *  (`sealed_space_unsupported`); absent in backups made before the key existed, which read as `{}` (backend spine/spaceSealing.ts). */
+  sealing?: Record<string, { scheme: string }>;
 };
 
 /** What a workspace move would make, bring and clear (mode "workspace"). */

@@ -186,8 +186,8 @@
   "order": [
    "t.id::text"
   ],
-  "where": "t.workspace_id = $1 AND t.source IN ('ui', 'explicit', 'dispatcher', 'markdown', 'frontmatter') AND {node:t.node_id}",
-  "note": "what a person, an automation or the dispatcher from a note's text wrote (migration 223); `derived` rows are worked out on each node",
+  "where": "t.workspace_id = $1 AND t.source IN ('ui', 'explicit', 'dispatcher', 'markdown', 'frontmatter', 'import') AND {node:t.node_id}",
+  "note": "what a person, an automation or the dispatcher from a note's text wrote (migration 223), and where an import found the note (migration 251); `derived` rows are worked out on each node",
   "stamps": [
    {
     "label": "node_attributes",
@@ -361,21 +361,29 @@
   "order": [
    "t.id::text"
   ],
-  "where": "t.workspace_id = $1 AND EXISTS (SELECT 1 FROM rss_seen n WHERE n.staging_id = t.id AND {person:n.actor_id}) AND t.subscription_id IN (SELECT x.id FROM rss_subscriptions x WHERE x.workspace_id = $1 AND {space:x.space_id})",
+  "where": "t.workspace_id = $1 AND EXISTS (SELECT 1 FROM rss_seen n WHERE n.subscription_id = t.subscription_id AND n.guid = t.guid AND {person:n.actor_id}) AND t.subscription_id IN (SELECT x.id FROM rss_subscriptions x WHERE x.workspace_id = $1 AND {space:x.space_id})",
   "exclude": [
    "saved_node_id"
   ]
  },
  "rss_seen": {
   "pk": [
-   "staging_id",
-   "actor_id"
+   "subscription_id",
+   "actor_id",
+   "guid"
   ],
   "order": [
-   "t.staging_id::text",
-   "t.actor_id"
+   "t.subscription_id::text",
+   "t.actor_id",
+   "t.guid"
   ],
-  "where": "{person:t.actor_id} AND t.staging_id IN (SELECT x.id FROM rss_staging x WHERE x.workspace_id = $1 AND x.subscription_id IN (SELECT r.id FROM rss_subscriptions r WHERE r.workspace_id = $1 AND {space:r.space_id}))"
+  "where": "t.workspace_id = $1 AND {person:t.actor_id} AND t.subscription_id IN (SELECT r.id FROM rss_subscriptions r WHERE r.workspace_id = $1 AND {space:r.space_id})",
+  "stamps": [
+   {
+    "label": "rss_seen",
+    "rowKey": "t.subscription_id::text || '/' || t.actor_id || '/' || t.guid"
+   }
+  ]
  },
  "external_calendars": {
   "pk": [

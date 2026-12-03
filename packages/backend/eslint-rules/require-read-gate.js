@@ -234,10 +234,8 @@ const EVENT_READS = {
   "services/eventRestore/restore.ts": "restore reads the event it inverts, after the restore authority check",
   "services/maintenance/prune.ts": "orphan-blob GC: which blob hashes events still reference; internal",
   "services/eventReview.ts": "reviewability probe (agent-authored, target readable via canReadRetainedNode) before a decision; no event data served",
-  "modules/importers/shared/identity.ts": "EXISTS probe matching a node's creation event during import; returns node ids already read-scoped",
   "services/harness/noteSkills.ts": "EXISTS probe: was the note created by this actor (only their own notes are skills); serves no event data",
   "modules/website/publishing/snapshot.ts": "MAX(id) cursor for the publish snapshot; no event data",
-  "services/tagPacks.ts": "EXISTS probe for an install event inside the owner-only pack install",
   "services/nodeUpdate.ts": "version restore reads the version it restores (an event of that note) only after the note's write_node authority under the event lock; the body becomes the note's own",
   "services/purgedContent.ts": "a purge reads its notes' events for the blobs they reference and erases them; no event data served",
   "services/attributeWrites.ts": /canReadNode/,               // conflict revert reads its ATTRIBUTE_CONFLICT only for a note the actor can read

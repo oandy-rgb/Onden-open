@@ -685,6 +685,11 @@ async function restoreNodeUpdated(
       detail: "node is currently soft-deleted; restore the node first",
     };
   }
+  // A note's source is set when the note is made (migration 254; services/nodeUpdate.ts refuses a save that changes it): an edit made before that which
+  // changed it cannot be undone, and one whose earlier source is the note's own has nothing of it to write.
+  if ("source_type" in prevFields && prevFields.source_type !== node.source_type) {
+    return { code: "unsupported", status: 422, detail: "a note's source is set when the note is made" };
+  }
 
   // Legacy NODE_UPDATED history can contain a tag identity transition. Undo
   // must not let an editor/agent activate or disable policies through history,
@@ -825,7 +830,7 @@ async function restoreNodeUpdated(
       // The slug follows the restored title: the event never recorded the slug,
       // and a title back over a later one's slug made a second note of that
       // name link both. Named for the node_type the undo leaves.
-      const columns: NodeColumns = Object.fromEntries(nodeScalarFields.filter((field) => field in prevFields).map((field) => [field, prevFields[field]]));
+      const columns: NodeColumns = Object.fromEntries(nodeScalarFields.filter((field) => field in prevFields && field !== "source_type").map((field) => [field, prevFields[field]]));
       if ("title" in prevFields) {
         const slugNode = { id: row.target_id, node_type: String(columns.node_type ?? node.node_type), slug: node.slug, reserved_key: node.reserved_key };
         columns.slug = await slugForTitle(row.workspace_id, slugNode, nextTitle);

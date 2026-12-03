@@ -2,6 +2,7 @@
 // Read by services/stampedSnapshot.ts (export), spine/stampedImport.ts (import) and the digest below, so a column or a rule is
 // named once. Every function that queries runs inside the caller's transaction (kysely `db` shares it).
 
+import type { OuterSealing } from "./spaceSealing.js";
 import { sql } from "kysely";
 import { inTransaction } from "../db.js";
 import { db } from "../dbKysely.js";
@@ -211,6 +212,9 @@ export type StampedPage = {
    *  that afterwards, and takes their stamps up to those numbers only (spine/stampedImport.ts checkPage). `{}` for a source that holds no other origin. The same on every
    *  page of one snapshot, and on the first line of a snapshot stream (data shape 6). */
   brought: Record<string, Record<string, number>>;
+  /** The sealed spaces the page carries, each with its scheme (spine/spaceSealing.ts sealedSpacesOf): always `{}` today, refused otherwise (`join_sealed_space`), and a
+   *  page without it is refused too (data shape 14). The same on every page of one snapshot, and on the first line of a snapshot stream. */
+  sealing: OuterSealing;
   workspaceId: string;
   items: SnapshotItem[];
 };
@@ -240,6 +244,9 @@ type ChangeBundleHeader = {
   upTo: Record<string, Record<string, number>>;
   /** What the sender holds of the scope, per label and origin, at the cut: no stamp of the bundle is beyond the number of its label and origin. */
   holds: Record<string, Record<string, number>>;
+  /** The sealed spaces the bundle carries, each with its scheme (spine/spaceSealing.ts sealedSpacesOf): always `{}` today; a bundle without it (`bundle_malformed`) or with
+   *  a sealed space in it (`bundle_sealed_space`) is refused (data shape 14). */
+  sealing: OuterSealing;
   /** How many pages the bundle has. */
   pages: number;
 };

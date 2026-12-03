@@ -42,4 +42,19 @@
 // note as `note_pages` + `note_ink` + `pdf_text` with its `pdf_url` and `ink_data` deleted, where a node of version 10 still holds and draws the
 // older shape. Only the server converts (proposal pdf-pages-in-note-2026-11-16.md §4.3); a node of 10 that exchanged with it would take the
 // deletes of `pdf_url` / `ink_data` against strokes it drew in the older shape (one side deleted, the other changed), so the two do not exchange.
-export const SYNC_DATA_SHAPE_VERSION = 11;
+// 12 (a feed article's seen mark travels, migration 253): rss_seen is a carried label, keyed by (feed, person, guid) with one unit `seen`, and its units keep only the
+// later write when two nodes contradict each other (stampedMerge/dbUnits.ts `conflicts: "later-wins"`: no head beside the winner is stored or sent). A node of
+// version 11 would refuse the label (`bundle_scope`), and one that took it would keep the loser as a conflict head the others do not hold.
+// 13 (a body write says what it was made from, migration 250; own-node transport 4b): the stamp of a note's `body` carries `meta.base`, the text the writer made it
+// from, and a receiver records it as its event's base. A node of version 12 keeps the key without reading it and records every received body as "base not known":
+// the two would keep different lineages of the same writes, with nothing refused. In the same batch (migration 251) a node_attributes row of source `import` (where an
+// import found the note) is a unit: a node of version 12 refuses it at the door (`bundle_malformed`, not a source that travels) instead of saying why.
+// Also in 13 (one change of the shape for the whole batch; migration 254, own-node transport N11): a note's tag color, kind and presentation are units. A node
+// of version 12 reads a bundle's `color`, `type` and `presentation` stamps of a note as no unit of its own and keeps what the creation gave it: the two would show
+// different colors and page designs of the same writes, with nothing refused.
+// 14 (a sealed space's places reserved, migration 256; docs/architecture/proposals/encrypted-personal-space-reserve-2026-12-03.md batch A; the number after 13, as each
+// change of the shape takes the next one, counted on main when it merges): a space has the unit `sealing` (only `none`), and a change bundle's header, every snapshot
+// page and the first line of a snapshot stream carry `sealing`, the sealed spaces the package holds (always `{}`): spine/spaceSealing.ts. A node of version 13 ignores
+// a header key it does not know, so it would take a later bundle that carries sealed values as plain ones; this one refuses a package without the key, with a sealed
+// space in it, with a sealing that is not `none` or with a value written as a sealed envelope.
+export const SYNC_DATA_SHAPE_VERSION = 14;

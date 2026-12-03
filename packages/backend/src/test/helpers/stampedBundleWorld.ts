@@ -239,11 +239,36 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
  * of its switches, a member's permission, a feed, a mute, a calendar, a person's module settings, a key of a function reference's config, a module switch. A local write in one
  * stamped transaction, which the table's stamp trigger stamps like any other (the service rules of these tables are not what is tested here). Returns whether it wrote.
  */
-/** One write of each of `ops` through the generator, as `peer`; returns what was done (a run that must reach every table asserts each is 1). */
+/** One write of each of `ops` through the generator, as `peer`; returns what was done (a run that must reach every table asserts each is 1). The ops that write a note
+ *  of the generator's own (a value, a tag, a pointer) need one the owner can write: when the random writes before left none live in the peer's space (all trashed or
+ *  purged; the world's note in the friend's space is no note the owner may write: seed 451643100), one is made first, through the route, as writeEachRowKind does for a card.
+ *  `unattr` is not drawn: a removal needs a value the owner may remove, and a random pick among the workspace's values can land on one it may not write (or find none),
+ *  so it puts one value on that note of its own and removes it, both through the routes; every seed reaches it and draws nothing from `rng` for it. */
 export async function writeEachOp(peer: Peer, rng: Rng, ops: readonly Op[], trace?: string[]): Promise<Partial<Record<Op, number>>> {
   const done: Partial<Record<Op, number>> = {};
   const none = Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map((k) => [k, 0])) as Record<Op, number>;
-  for (const op of ops) done[op] = (await writeFor(peer, rng, 1, { weights: { ...none, [op]: 1 }, trace }))[op];
+  const ownLive = async () => inSeedOrder((await q<{ id: string; title: string }>(
+    `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND space_id = $2 AND node_type = 'content' AND source_type = 'manual' AND deleted_at IS NULL`,
+    [peer.ws, peer.space])).rows.filter((r) => !WORLD_NOTES.has(r.id)), (r) => r.title);
+  const ensureOwn = () => onNode(peer.node, async () => {
+    if ((await ownLive()).length) return;
+    const title = `${peer.name} ${nextN(peer)}`;
+    await peer.call("POST", "/api/nodes", { id: uuidFrom(rng), title, markdown: "for the writes each op makes once", space_id: peer.space });
+    trace?.push(`${peer.name}: create "${title}" under the top (one of its own for the writes each op makes once)`);
+  });
+  await ensureOwn();
+  for (const op of ops) {
+    if (op !== "unattr") { done[op] = (await writeFor(peer, rng, 1, { weights: { ...none, [op]: 1 }, trace }))[op]; continue; }
+    await ensureOwn(); // a trash or purge drawn before may have taken it
+    done.unattr = await onNode(peer.node, async () => {
+      const n = (await ownLive())[0], key = ATTR_KEYS[0], value = `${peer.name} ${nextN(peer)}`;
+      await peer.call("PUT", `/api/nodes/${n.id}/attributes/${key}`, { value });
+      trace?.push(`${peer.name}: attr "${n.title}" ${key} = "${value}" (for the unattr)`);
+      await peer.call("DELETE", `/api/nodes/${n.id}/attributes/${key}`);
+      trace?.push(`${peer.name}: unattr "${n.title}" ${key}`);
+      return 1;
+    });
+  }
   return done;
 }
 

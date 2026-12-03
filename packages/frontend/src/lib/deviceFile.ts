@@ -58,6 +58,8 @@ const DEVICE_FILE_REFUSALS = [
   "join_table_not_carried",
   "join_sign_in_not_carried",
   "join_layer_not_done",
+  "join_sealed_space",
+  "join_sealed_value",
   "join_bad_cut",
   "join_bad_page",
   "join_order",

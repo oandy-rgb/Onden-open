@@ -12,12 +12,17 @@
 -- since stay as they are; domain_events is not touched. Run it with the app
 -- stopped or at least after deploying a backend from before 138: a backend
 -- that serves 138 shows a node_type 'canvas' note as a whiteboard note either way.
+-- updated_at is not changed (as migration 138 did not change it): the change of
+-- node_type is written as housekeeping (onden.stamp_quiet, spine/stamps.ts
+-- withQuietStamps), so its stamp still travels (migration 254) but does not
+-- count as an edit. Set inside the statement, so it holds however the script is run.
 -- Prints the ids it restored.
 
 WITH todo AS (
   SELECT c.node_id, c.added_view_id, c.prev_view, c.prev_collection_views, n.collection_views
     FROM canvas_note_conversions c
     JOIN content_nodes n ON n.id = c.node_id AND n.node_type = 'content'
+   CROSS JOIN (SELECT set_config('onden.stamp_quiet', 'on', true)) AS quiet
    WHERE c.restored_at IS NULL
      FOR UPDATE OF n
 ), fixed AS (

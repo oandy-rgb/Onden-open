@@ -20,6 +20,7 @@ const RAW_WRITERS: Record<string, string> = {
   "modules/importers/shared/identity.ts": "the import stamp (_import_*): a derived index, never user content",
   "services/blockNodes.ts": "the _auto_tag marker on a tag a {…} block tag created: derived from the note's text in its own save",
   "services/boardStore.ts": "a board's sections: layout, recorded by the board's own event like card positions",
+  "services/tagWrites.ts": "markApprovedPack's `_pack_via_approval` on a tag an approved pack installed: like blockNodes' _auto_tag, a marker written inside the event that made the tag (the install's TAG_IMPORTED transaction), not an edit with an undoable event of its own — undone alone, the outbox retry would call its own install a clash; unlike _auto_tag it is stamped (source 'dispatcher') and travels with the tag (migration 252)",
 };
 
 function sourceFiles(dir: string): string[] {

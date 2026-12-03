@@ -110,8 +110,9 @@
  },
  "rss_seen": {
   "class": "stamped",
-  "note": "per row; personal data",
-  "snapshot": "genesis"
+  "note": "per (feed, person, guid): the mark and its time, one unit; two nodes that contradict each other keep the later (stampedMerge/dbUnits.ts conflicts); personal data (migration 253)",
+  "wired": true,
+  "snapshot": "rows"
  },
  "rss_subscriptions": {
   "class": "stamped",
@@ -173,7 +174,7 @@
   "class": "derived",
   "note": "articles can be fetched again",
   "snapshot": "dependency",
-  "snapshotNote": "carried only the articles a carried rss_seen row names, because that row's foreign key needs them; not stamped"
+  "snapshotNote": "carried only the articles a carried rss_seen row names (by feed and guid), so a joiner shows them before its first fetch; not stamped"
  },
  "external_calendar_events": {
   "class": "derived",

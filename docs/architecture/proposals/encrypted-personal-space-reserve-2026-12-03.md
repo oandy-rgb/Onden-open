@@ -2,6 +2,7 @@
 
 > 狀態：提案（2026-12-03；第 7 節七題擁有者 2026-12-03 已決定：全部照建議，批 A 可以派）。**只寫文件，不改產品程式、測試、遷移。**
 > 完成後：歸檔
+> 進度：**批 A 已實作**（issue #2342，分支 `feat/sealed-space-reserve-a`；遷移 256、資料形狀 14；程式在 `packages/backend/src/spine/spaceSealing.ts`）。批 A 對本文的兩個落實細節寫在第 6 節表下；1.5 節的骨架欄位交給刪除提案的第 3 批；算內容雜湊的地方列在新的 1.6 節。批 B–E 還沒做，所以本文仍是提案。
 > 上層文件：[節點同步](node-sync-channels-2026-11-14.md)第 4、6、9 節、[自己的裝置之間的交換](own-node-transport-2026-11-22.md)（以下稱「傳輸提案」）、
 > [版本歷史跟著同步走](history-replication-2026-11-22.md)（以下稱「歷史提案」）、[同步的信任界線](../../decisions/sync-trust-line.md)、[共用空間的主場](../../decisions/shared-space-home.md)、
 > [合併核心 README](../../../packages/backend/src/spine/stampedMerge/README.md)、[手機與平板改成節點](phone-pglite-node-2026-11-30.md)。
@@ -210,6 +211,29 @@ type Sealed = { sealed: { scheme: string; keyId: string; keyGen: number; nonce: 
   - 結論：刪一則筆記時「銷毀金鑰」對舊備份**沒有多保護什麼**；刪整個空間、並且把那個空間金鑰的每一份包裝（裝置、密碼、復原片語）都換掉，才真的讓舊備份讀不回來。第 7 節第 6 題請擁有者選。
 - **骨架那一欄的形狀**：`shredded_key: { keyId, keyGen } | null`，今天一律 null；收的一方見到非 null 就拒收。和刪除提案的升號同一次（刪除提案第 2.9 節第 286 行：形狀升一號）。
 
+### 1.6 批 A：算「內容雜湊」的地方（只列，不收、不改）
+
+批 A 的工作是把它們**列出來**（第 1.3 節「創世值以內容命名」那一列）；收成依 `sealing` 選算法的一個函式是批 B。分兩類。對 `origin/main` c93ff918 讀過（行號不寫，寫檔案與名稱，之後搬動時以名稱為準）。
+
+**(一) 雜湊跟著同步走、或存在標記旁邊**（加密空間裡會洩漏，或中心算不出來）：
+
+| 地方 | 算的是 | 出現在 |
+| --- | --- | --- |
+| `packages/backend/src/spine/stampedMerge/unit.ts` 的 `genesisContent`、`genesisName`（TypeScript） | 創世值的內容文字（`s:`＋原文、`j:`＋JSON）的 sha-256 | `saw` 的鍵 `genesis:<雜湊>`（明文送出）、頭的 `contentHash` |
+| `packages/backend/src/spine/stampedMerge/dbUnits.ts` 的 `genesisHashOf` | 同上，取 `genesis:` 之後那段 | `sync_stamp_heads.content_hash` |
+| 遷移 205 的 `sync_content_text`、`sync_genesis_hash`（SQL）；呼叫它們的觸發器函式在遷移 205、206、218、235、240、242 各自重定義（`sync_stamp_put_over` 等） | 同一個內容文字與雜湊的 SQL 寫法 | 本機寫入時寫進 `saw` 的 `genesis:` 鍵、頭的 `content_hash` |
+| `packages/backend/src/services/nodeUpdate.ts`（`baseHash`）→ 標記的 `meta.base_hash`；比對在 `packages/backend/src/services/patchedValue.ts` | 內文的 sha-256 | 標記的 `meta`（明文送出；第 5 節 #2301 那一列） |
+| `packages/backend/src/services/blockAnchors/store.ts`（`at_body_hash` 與錨點單位的 `h`）；遷移 215 的資料庫檢查 | 內文的 sha-256 | 同步單位 `note_anchor_places` 的內容 |
+| `packages/backend/src/spine/noteVersions.ts` 的 `legacyVersionKey`；遷移 220 的 `g:`／`b:` 鍵 | 版本鍵（筆記 id、內容雜湊、**標題**、時間） | 版本鍵（歷史提案：之後跟著修改包走） |
+| `packages/backend/src/services/blobs.ts`、`packages/backend/src/services/media.ts`、`packages/backend/src/services/inkChunks.ts`、`packages/backend/src/services/eventLog/attributeSnapshot.ts`；遷移 220、231 的回填 | 內文、檔案、手寫、長屬性值的 sha-256 | `blobs` 主鍵（全庫共用）、`note_versions.content_hash`、手寫塊 |
+| `packages/backend/src/services/backupHistory.ts`、`packages/backend/src/spine/importedHistory.ts` | 驗「內容和雜湊對得上」 | 匯入的歷史（第 1.4 節請 #2300 收成一個函式） |
+
+**(二) 只在這台、不送出**（加密空間的值在中心不進領域表，這些在中心碰不到它；裝置上是否要換算法，批 D 判斷）：
+`packages/backend/src/services/receivedEvents.ts`（收包後本機事件的 `body_hash`）、`packages/backend/src/services/sync/drawings.ts` 與前端 `packages/frontend/src/lib/localDbPersist.ts`（舊同步路徑的手寫副本核對）、
+`packages/backend/src/services/embeddings.ts`（搜尋向量的內容雜湊）、`packages/backend/src/services/aiSuggestions.ts`（建議的雜湊）、`packages/backend/src/modules/importers/shared/identity.ts` 與 `packages/backend/src/services/backupRestore.ts`（匯入去重）、
+`packages/backend/src/modules/website/publishing/`（網站；加密空間不能發布）、`packages/backend/src/modules/rss/fetch.ts`（RSS；伺服器寫不進加密空間）。
+「由資料算出的 id」（遷移 194 的 `derive_row_id`、`derivedIdName`）不在這裡，見第 1.3 節的小表。
+
 ## 2. 要藏到哪裡
 
 今天中心在同步時看得到的「不是值」的東西（加密之後若不特別處理，照樣看得到）：
@@ -309,6 +333,12 @@ type Sealed = { sealed: { scheme: string; keyId: string; keyGen: number; nonce: 
 | C | 中心的信箱（第 2 節等級三的頁、`sealed:<空間>` 進度、只存不衍生） | 要 | 要 | B 之後 | 中心收到加密頁後，領域資料表、衍生、搜尋索引 0 列寫入；兩台裝置經中心交換後一致 |
 | D | 裝置上的解密、合併、衍生；開啟加密的畫面；復原片語；1.1 的索引改法與 20 處「明文的那個個人空間」 | 要 | — | C 之後；桌面版先 | 全部裝置遺失＋片語救回；移除一台後新世代它解不開；同一筆寫入經兩條路到同一台不被 `bundle_stamp_clash` 拒（信封沒有被重新封裝；兩條路都是從保存的信封送，不從明文資料表重新加密）；兩台並行換世代後彼此解得開 |
 | E | 手機、平板、網頁節點握有金鑰（接 PR #2315 的節點化） | — | — | 那幾台成為節點之後 | 業主的手機與平板實機 |
+
+**批 A 落實時定下的細節**（issue #2342）：
+- **備份 manifest 沒有 `sealing` 鍵時照舊讀**（當成 `{}`）。1.2 節表「沒有這個鍵：`bundle_malformed`」只用在修改包、快照頁與串流第一行（新節點一定寫）；備份會放很久，批 A 之前做的備份沒有這個鍵，拒收就讀不回來。有這個鍵但不是物件是 `bad_manifest`，不是 `{}` 是 `sealed_space_unsupported`。
+- **外層 `sealing` 由 `sealedSpacesOf` 讀資料庫填**，不是寫死的 `{}`：守門「只有它讀 `spaces.sealing`」因此有實際的呼叫者（三種外層的寫入端）。1.1 節契約的單一空間版 `sealingOf(space)` 批 A 沒有呼叫者，沒有做，留給第一個需要它的批次。
+- **1.5 節的骨架欄位 `shredded_key` 沒有加**：刪除提案（PR #2314）的第 3 批還沒做，骨架還不存在；照第 6 節「若刪除提案的第 3 批先合，就在那裡加」，形狀（`{ keyId, keyGen } | null`，今天一律 null、非 null 拒收）交給那一批。
+- 信封形狀的判斷是「有 `sealed` 鍵、而且它的值是物件」的物件，**只在宣告為信封位置的地方查**（`spaceSealing.ts` 的 `ENVELOPE_PLACES`，一處宣告）：修改包一列的 `texts`、標記其他頭的值、標記的 `kept.text`，以及一列的 `values`（快照與修改包）裡**不是 jsonb 的欄位**。jsonb 欄位的值不是信封位置：它的頂層鍵由使用者決定（例如功能引用的 `function_refs.config` 收任何物件），`{ "sealed": … }` 在那裡是使用者可能寫下的值，照舊收下；之後加密空間的 JSON 值以 `key:`／`switch:` 單位的 `texts` 傳送，那是信封位置。1.3 節「或出現在任何欄位」那半句因此不採用：照做會讓一個工作區因為一筆設定再也同步不了。
 
 ## 7. 擁有者的決定（已決定，2026-12-03）
 

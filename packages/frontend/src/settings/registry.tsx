@@ -11,7 +11,7 @@ import { chooseLocalBackupFolder, switchToBrowserStorage } from "../lib/localBac
 import { getLaunchPreference } from "../lib/launchPreference";
 import { PREFS, setPref } from "../lib/prefs";
 import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
-import { joinScreenHere, useStorageStepOwed, writeErrors } from "../lib/data";
+import { joinScreenHere, noteConflictsKnown, useStorageStepOwed, writeErrors } from "../lib/data";
 import { installTagPack } from "../lib/moduleLibrary";
 import { BUILT_IN_SETTINGS } from "../modules";
 import { getLocalePref, setLocalePref, t, useT, type LocalePref } from "../lib/i18n";
@@ -531,6 +531,17 @@ export const SETTINGS: SettingDef[] = [
   // One line per thing (settings/DataRow.tsx), each widget titles itself, so
   // the labels here are empty and the section heading is the only group name.
   // Search finds a row by its keywords, which carry its title in both languages.
+  {
+    // Only while two of the person's devices changed a note before they synced (lib/data noteConflicts): SettingsModal reads the list once (useNoteConflicts).
+    id: "data.note_conflicts",
+    tab: "data",
+    section: "Your devices",
+    label: "",
+    keywords: ["two versions", "conflict", "devices", "sync", "兩個版本", "衝突", "我的裝置", "同步"],
+    show: () => noteConflictsKnown(),
+    type: "custom",
+    component: lazyWithReload(() => import("./NoteConflictsSetting").then((m) => ({ default: m.NoteConflictsSetting }))),
+  },
   {
     id: "data.full_backup",
     tab: "data",

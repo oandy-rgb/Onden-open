@@ -3947,6 +3947,7 @@ INSERT INTO schema_migrations (version) VALUES ('240_note_delete_sees_what_hangs
 INSERT INTO schema_migrations (version) VALUES ('241_link_lookup_indexes') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('242_slug_stamp_touches_nothing_again') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('243_kept_ids_on_the_creation') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('247_space_view_every_write') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -8782,5 +8783,86 @@ BEGIN
               AND NOT EXISTS (SELECT 1 FROM sync_stamp_heads h WHERE h.workspace_id = f.workspace_id AND h.table_name = f.table_name AND h.row_key = f.row_key AND h.field = f.field) LOOP
     DELETE FROM sync_stamps WHERE workspace_id = r.workspace_id AND table_name = r.table_name AND row_key = r.row_key AND field = r.field;
     PERFORM sync_kept_ref_put(r.workspace_id, r.table_name, r.row_key, r.field, r.t);
+  END LOOP;
+END $$;
+
+-- 247: the view of a space's deletion is worked out again on every write that takes a note into or out of such a space; a note in the trash keeps it shown; the epoch moves (db/migrations/247_space_view_every_write.sql)
+-- 1. the view: deleted only when no note at all is in the space
+CREATE OR REPLACE FUNCTION spaces_show_deleted(p_ws uuid, p_ids uuid[]) RETURNS integer AS $$
+DECLARE n integer;
+BEGIN
+  PERFORM set_config('onden.space_deleted_view', 'on', true);
+  UPDATE spaces s SET deleted_at = v.shown
+    FROM (SELECT x.id, CASE WHEN x.written_deleted_at IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM content_nodes c WHERE c.workspace_id = x.workspace_id AND c.space_id = x.id AND c.node_type <> 'class_tag')
+                 THEN x.written_deleted_at END AS shown
+            FROM spaces x WHERE x.workspace_id = p_ws AND x.id = ANY(p_ids)) v
+   WHERE s.id = v.id AND s.deleted_at IS DISTINCT FROM v.shown;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  PERFORM set_config('onden.space_deleted_view', '', true);
+  RETURN n;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 2. every write here that takes a note into or out of such a space: the view again, and the epoch when it changed
+CREATE OR REPLACE FUNCTION spaces_show_deleted_again(p_ws uuid, p_ids uuid[]) RETURNS void AS $$
+BEGIN
+  IF NOT sync_import_active(p_ws) AND spaces_show_deleted(p_ws, p_ids) > 0 THEN
+    UPDATE workspaces SET membership_epoch = membership_epoch + 1 WHERE id = p_ws;
+  END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+-- the spaces whose deletion is written, looked up by every statement that writes notes (content_nodes_space_view): few, so a small partial index
+CREATE INDEX IF NOT EXISTS spaces_written_deleted_idx ON spaces (id) WHERE written_deleted_at IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION content_nodes_space_view() RETURNS trigger AS $$
+DECLARE
+  v record;
+  v_spaces uuid[];
+BEGIN
+  -- First, without reading the statement's rows: the spaces whose deletion is written, in workspaces not being written by a snapshot or a merge. Almost always none,
+  -- and then the trigger is done before it reads the transition tables (a bundle of thousands of notes would otherwise read them on every statement).
+  SELECT array_agg(s.id) INTO v_spaces FROM spaces s WHERE s.written_deleted_at IS NOT NULL AND NOT sync_import_active(s.workspace_id);
+  IF v_spaces IS NULL THEN RETURN NULL; END IF;
+  -- Then only the rows in one of those spaces, before or after (no join of the old and new rows: a write that leaves a note where it was works the view out again
+  -- for nothing but its own space, which is cheap). Tags are not counted by the view; it decides that itself. One statement per event: each reads only the
+  -- transition tables its event has.
+  IF TG_OP = 'INSERT' THEN
+    FOR v IN SELECT n.workspace_id AS ws, array_agg(DISTINCT n.space_id) AS ids FROM new_rows n WHERE n.space_id = ANY(v_spaces) GROUP BY n.workspace_id LOOP
+      PERFORM spaces_show_deleted_again(v.ws, v.ids);
+    END LOOP;
+  ELSIF TG_OP = 'DELETE' THEN
+    FOR v IN SELECT o.workspace_id AS ws, array_agg(DISTINCT o.space_id) AS ids FROM old_rows o WHERE o.space_id = ANY(v_spaces) GROUP BY o.workspace_id LOOP
+      PERFORM spaces_show_deleted_again(v.ws, v.ids);
+    END LOOP;
+  ELSE
+    FOR v IN SELECT x.ws, array_agg(DISTINCT x.sp) AS ids
+               FROM (SELECT o.workspace_id AS ws, o.space_id AS sp FROM old_rows o WHERE o.space_id = ANY(v_spaces)
+                     UNION ALL SELECT n.workspace_id, n.space_id FROM new_rows n WHERE n.space_id = ANY(v_spaces)) x
+              GROUP BY x.ws LOOP
+      PERFORM spaces_show_deleted_again(v.ws, v.ids);
+    END LOOP;
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS content_nodes_left_kept_space_update ON content_nodes;
+DROP FUNCTION IF EXISTS content_nodes_left_kept_space();
+-- one trigger per event: a trigger with transition tables fires for one event only
+CREATE OR REPLACE TRIGGER content_nodes_space_view_insert AFTER INSERT ON content_nodes
+  REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION content_nodes_space_view();
+CREATE OR REPLACE TRIGGER content_nodes_space_view_update AFTER UPDATE ON content_nodes
+  REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION content_nodes_space_view();
+CREATE OR REPLACE TRIGGER content_nodes_space_view_delete AFTER DELETE ON content_nodes
+  REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION content_nodes_space_view();
+
+-- 3. the spaces held: worked out again once under (1.)
+DO $$
+DECLARE w record;
+BEGIN
+  FOR w IN SELECT workspace_id AS ws, array_agg(id) AS ids FROM spaces WHERE written_deleted_at IS NOT NULL OR deleted_at IS NOT NULL GROUP BY workspace_id LOOP
+    PERFORM spaces_show_deleted_again(w.ws, w.ids);
   END LOOP;
 END $$;

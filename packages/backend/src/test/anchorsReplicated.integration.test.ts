@@ -11,7 +11,9 @@ import { sha256Hex } from "../utils.js";
 import { derivedId } from "../services/derivedIds.js";
 import { derivedIdName } from "@onden/markdown";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { asCompared, buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
+import { asCompared, buildSourceWorld, capture, fillFrom, makeCaller, openNode } from "./helpers/stampedWorld.js";
+import { keepShownVersion } from "../services/noteConflicts.js";
+import type { ActorCtx } from "../types.js";
 import { admit, exchange, makeRng, markWorld, peerOf, resendAll, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -1127,8 +1129,9 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
 
   // round 3, point 7: on a note whose unit holds two heads (the 8b state), a write that is not a person's (an AI or an automation, stampTransaction notAPerson) is
   // refused with sync_unit_in_conflict; the heads stay. Since round 4 the unit is written after each statement, so it is the statement that fails, not the COMMIT.
-  it("round 3, 7: a write that is not a person's (what mutate stamps for an AI token) on a note in the 8b state is refused at its statement; the heads stay", async () => {
-    const { a, b } = await threeNodes(21);
+  // The person sees the note among the notes with two versions and keeps one (services/noteConflicts.ts); then the same write is taken, on both nodes alike.
+  it("round 3, 7: a write that is not a person's on a note in the 8b state is refused until a person keeps a version from the list; then it is taken, and both nodes agree", async () => {
+    const { a, b, world } = await threeNodes(21);
     const note = await newNote(a, "fafafafa-fafa-4afa-8afa-fafafafafafa", "Not a person");
     await write(a, note, "Only paragraph here {plan}\n");
     await exchange(a, b);
@@ -1146,6 +1149,37 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     expect(afterStatement).toBe("not reached");
     expect(result).toBe("sync_unit_in_conflict"); // ON001, spine/unitInConflict.ts
     expect(await unitHeads(a, note)).toBe(1);
+
+    // own-node transport batch 7, item 4: the person sees the note in the list of notes with two versions (the same definition that refused the write above), keeps
+    // the version this device shows, and the write that was refused is taken. B, which takes the choice, holds no other head either, and the two agree.
+    const listed = await onNode(a.node, () => a.call("GET", "/api/sync/conflicts"));
+    expect(listed.notes, "A lists the note, as text that differs").toEqual([{ note_id: note, title: "Not a person", parts: ["text"] }]);
+    expect((await onNode(b.node, () => b.call("GET", "/api/sync/conflicts"))).notes, "B holds one head: nothing to choose there").toEqual([]);
+    // who may not choose: a member who cannot read the note does not see it and cannot keep it; a delegated token is not a person
+    const friend = makeCaller(world.friend);
+    expect((await onNode(a.node, () => friend("GET", "/api/sync/conflicts"))).notes, "the friend cannot read the note").toEqual([]);
+    expect(await onNode(a.node, () => friend("POST", `/api/sync/conflicts/${note}/keep-shown`, {}).then(() => "kept", (e: Error) => e.message)))
+      .toMatch(/→ 40[34]/);
+    expect(await onNode(a.node, () => keepShownVersion({ ...a.owner, tokenScope: { tokenId: "t", allowedTools: null, access: "write" } } as ActorCtx, a.ws, note).then(() => "kept", (e: { name?: string }) => e.name)))
+      .toBe("AuthorityError");
+    expect(await unitHeads(a, note), "nothing was chosen by those").toBe(1);
+    const bodyBefore = await body(a, note);
+    expect(await onNode(a.node, () => a.call("POST", `/api/sync/conflicts/${note}/keep-shown`, {}))).toEqual({ kept: 1 });
+    expect(await unitHeads(a, note)).toBe(0);
+    expect(await body(a, note), "keeping the shown version changes nothing the note shows").toBe(bodyBefore);
+    expect((await onNode(a.node, () => a.call("GET", "/api/sync/conflicts"))).notes).toEqual([]);
+    expect(await onNode(a.node, () => a.call("POST", `/api/sync/conflicts/${note}/keep-shown`, {})), "nothing left to choose").toEqual({ kept: 0 });
+    const chosen = await onNode(a.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_VERSION_CHOSEN'`, [note])).rows[0]!.n));
+    expect(chosen, "the second keep chose nothing and recorded nothing").toBe(1);
+    const again = await onNode(a.node, () => withEventTransaction(a.ws, async () => {
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await retireAnchor(a.ws, note, anchor);
+    }).then(() => "committed", (e: { code?: string }) => e.code ?? String(e)));
+    expect(again, "the write that was refused is taken once the person chose").toBe("committed");
+    await exchange(a, b); await exchange(b, a);
+    for (const p of [a, b]) expect(await unitHeads(p, note), p.name).toBe(0);
+    expect(await replicated(b, note)).toEqual(await replicated(a, note));
+    for (const p of [a, b]) expect(await unitNotRows(p), p.name).toEqual({ differ: 0, missing: 0 });
   }, 600_000);
 
   // round 3, point 11: a review card on the paragraph of an anchor the losing write minted (8a). Pinned as it is: the card travels with its paragraph row and stays; the next

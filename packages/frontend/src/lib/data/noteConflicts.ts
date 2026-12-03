@@ -1,0 +1,60 @@
+// The notes two devices changed without seeing each other (backend services/noteConflicts.ts), and keeping the version this device shows. Settings › 資料與備份 lists
+// them only while there is one (settings/NoteConflictsSetting.tsx; the row's `show` reads `noteConflictsKnown`).
+//
+// Keeping is online only and never queued: it is a person's choice about what the server shows now, and a queued one could run after the conflict changed. A retry
+// after a lost response sends the same key (the server answers it once). The list is read again after every keep, whatever the answer.
+//
+// Example: const { notes } = useNoteConflicts(); await noteConflicts.keepShown(notes[0].note_id);
+import { useEffect, useSyncExternalStore } from "react";
+import { randomUUID } from "../uuid";
+import { sendWrite } from "./onlineWrite";
+import { reads } from "./reads";
+import type { NoteConflict } from "@onden/contract";
+
+type State = { notes: readonly NoteConflict[]; loaded: boolean };
+let state: State = { notes: [], loaded: false };
+let inFlight: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+const keys = new Map<string, string>();
+
+function set(next: State): void {
+  state = next;
+  for (const l of listeners) l();
+}
+
+/** Read the list again from the server. A failed read keeps what was known (the row stays as it was). */
+function refresh(): Promise<void> {
+  inFlight ??= reads.workspace.noteConflicts<NoteConflict>()
+    .then((notes) => set({ notes, loaded: true }), () => undefined)
+    .finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+export const noteConflicts = {
+  refresh,
+  /** Keep the version of `noteId` this device shows (a person's write; the server records it in the note's history). Resolves with how many parts were kept
+   *  (0: nothing left to choose); rejects as any online write does (writeErrors). */
+  async keepShown(noteId: string): Promise<number> {
+    const key = keys.get(noteId) ?? randomUUID();
+    keys.set(noteId, key);
+    try {
+      const result = await sendWrite<{ kept: number } | { deduped: true }>("POST", `/api/sync/conflicts/${encodeURIComponent(noteId)}/keep-shown`, {}, key);
+      keys.delete(noteId);
+      return "kept" in result ? result.kept : 0;
+    } finally {
+      await refresh();
+    }
+  },
+};
+
+/** Whether the last list read held a note (false until one was read): what decides whether the settings row is listed. */
+export function noteConflictsKnown(): boolean {
+  return state.notes.length > 0;
+}
+
+/** The list, read once when first used (and when `online` turns on). */
+export function useNoteConflicts(online = true): State {
+  const snapshot = useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => state, () => state);
+  useEffect(() => { if (online) void refresh(); }, [online]);
+  return snapshot;
+}

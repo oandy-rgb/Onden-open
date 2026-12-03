@@ -158,10 +158,9 @@ export type MergeResult = {
 };
 
 /**
- * Content of the heads that differ from the winner's: what keeps a system write off the unit (writeUnit). No screen shows a person the other heads yet (none reads
- * sync_stamp_heads, README 「接上傳輸前必須完成」); a future conflict screen must use this, so that what it shows as "the other values" is what refuses a system
- * write. A copy without a value is no value, and neither is a holder's re-send (isResent): a copy of a creation that says nothing of its own, also beside a later
- * delete of the row (review of PR #2024, round 2, point 1). Migration 240 sync_stamp_put_over skips the same two in the database's refusal of a system write.
+ * Content of the heads that differ from the winner's: what keeps a system write off the unit (writeUnit), and what the list of notes with two versions shows
+ * (spine/noteConflicts.ts), so that what a person is asked to choose between is what refuses a system write. A copy without a value is no value, and neither is a holder's re-send (isResent): a copy of a creation that says nothing of its own, also beside a later
+ * delete of the row. Migration 240 sync_stamp_put_over skips the same two in the database's refusal of a system write.
  */
 export function conflictsOf(unit: Unit): Cell[] {
   const win = unit[0]!;

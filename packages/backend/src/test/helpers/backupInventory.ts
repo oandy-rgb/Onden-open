@@ -93,6 +93,7 @@ export const NODE_TABLES: Record<string, Coverage> = {
   board_copy_folds: notInBackup("bookkeeping of migration 139 (its undo script), not content"),
   board_copy_unparents: notInBackup("bookkeeping of migration 141 (its undo script), not content"),
   board_ink_moves: notInBackup("bookkeeping of migration 172 (its undo script), not content"),
+  pdf_page_conversions: notInBackup("ledger of the PDF page conversion (its way back on this server), not content"),
   canvas_note_conversions: notInBackup("bookkeeping of migration 138 (its undo script), not content"),
   agent_sessions: notInBackup("AI workbench sessions: not notes; the AI's edits are in the notes"),
   ai_edit_suggestions: notInBackup("pending AI suggestions: decided in the app, not content"),

@@ -15,10 +15,9 @@
 //      [endOfDay(day-1)+1ms, endOfDay(day)] range holds it — no overlap, no gap.
 //  D4  the ranges are in order: endOfDay(day) < endOfDay(day+1).
 //
-// Known: localDay.ts says that on the two days a year a DST jump falls inside
-// [00:00, start hour) the cut "can sit an hour off". D2–D4 therefore skip
-// (zone, day, start hour) triples where start hour > 0 and the zone's offset
-// changes within 24 h of the day's start; D1 never skips.
+// The start hour is a wall-clock hour (localDay.ts). D2–D4 skip (zone, day,
+// start hour) triples where start hour > 0 and the zone's offset changes within
+// 24 h of the day's end; D1 never skips.
 //
 // Replay: PROPS_SEED=… PROPS_RUNS=… npx vitest run src/test/properties/localDayAgreement.property.test.ts
 
@@ -38,7 +37,7 @@ const lib: FrontendDate = await import(
   pathToFileURL(resolve(dirname(fileURLToPath(import.meta.url)), "../../../../frontend/src/lib/localDate.ts")).href
 );
 
-import { DAY, HOUR, instantArb, offsetChangesNear, referenceDay, startHourArb, zoneArb } from "../helpers/dayGenerators.js";
+import { DAY, HALF_HOUR_DST_CASES, HOUR, instantArb, offsetChangesNear, referenceDay, startHourArb, zoneArb } from "../helpers/dayGenerators.js";
 
 const backendDay = (at: number, timeZone: string, dayStartHour: number) => localDayId(new Date(at), { timeZone, dayStartHour });
 const frontendDay = (at: number, timeZone: string, dayStartHour: number) => lib.dateIdAt(new Date(at), timeZone, dayStartHour);
@@ -96,6 +95,23 @@ describe("calendar day: backend = frontend = reference", () => {
       expect(backendDay(prevEnd + 1, zone, hour)).toBe(day);
     }));
   }, 120_000);
+
+  // #2286: both clocks subtracted the start hour as elapsed time, so for the hour after a DST jump inside
+  // [00:00, start hour) they disagreed with the wall clock (and with SQL). St. John's 2027-03-14T06:30Z is
+  // 04:00 NDT — with the day starting at 04:00 it is already 2027-03-14; the clocks said 2027-03-13.
+  it("St. John's 2027-03-14 04:00 NDT with the day starting at 04:00 is 2027-03-14", () => {
+    expect(backendDay(1805005800000, "America/St_Johns", 4)).toBe("2027-03-14");
+    expect(frontendDay(1805005800000, "America/St_Johns", 4)).toBe("2027-03-14");
+    expect(backendDay(1805005800000 - 1, "America/St_Johns", 4)).toBe("2027-03-13");
+  });
+
+  it("half-hour zones within an hour of a DST jump: every start hour agrees with the wall clock", () => {
+    for (const { zone, at } of HALF_HOUR_DST_CASES) for (let hour = 0; hour <= 6; hour++) {
+      const ref = referenceDay(at, zone, hour);
+      expect({ zone, at: new Date(at).toISOString(), hour, backend: backendDay(at, zone, hour), frontend: frontendDay(at, zone, hour) })
+        .toEqual({ zone, at: new Date(at).toISOString(), hour, backend: ref, frontend: ref });
+    }
+  });
 
   // The reference endOfDay once mis-computed the day end when 00:00 does not exist (Santiago, 2029-09-02;
   // found by PROPS_SEED=20261114). localDayId / dateIdAt were right.

@@ -16,12 +16,16 @@
 // setting cannot be contradicted by a pooled connection that remembers the old
 // zone.
 //
-// A day shifted by the start hour subtracts elapsed hours, so on the two days a
-// year a DST jump falls inside [00:00, start hour) the cut can sit an hour off.
+// The start hour is read off the wall clock, on both sides: an instant whose
+// wall time is before the start hour belongs to the day before (JS localDayId,
+// SQL sqlLocalDate, frontend dateIdAt). Subtracting elapsed hours first instead
+// would disagree with the wall clock for the hour after a DST jump that falls
+// inside [00:00, start hour) (#2286). What stays inexact is sqlDayStart when the
+// start hour itself does not exist or exists twice that day (a DST gap or repeat).
 
 // Day arithmetic is the markdown package's (pure UTC calendar math); it is
 // re-exported here so server code asks the clock module for every day question.
-import { canonicalZoneName } from "@onden/markdown";
+import { addDays, canonicalZoneName } from "@onden/markdown";
 import { config } from "./config.js";
 export { addDays, daysBetween } from "@onden/markdown";
 
@@ -71,7 +75,7 @@ type Formatters = { day: Intl.DateTimeFormat; minute: Intl.DateTimeFormat };
 
 function formattersFor(timeZone: string): Formatters {
   return {
-    day: new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }),
+    day: new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }),
     minute: new Intl.DateTimeFormat("en-US", {
       timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
     }),
@@ -110,13 +114,15 @@ function parts(fmt: Intl.DateTimeFormat, at: Date): Record<string, string> {
   return Object.fromEntries(fmt.formatToParts(at).map((p) => [p.type, p.value]));
 }
 
-/** YYYY-MM-DD of `at` on the workspace clock: wall time in the zone, less the
- *  start hour. `clockOverride` answers for a clock that is not the current one. */
+/** YYYY-MM-DD of `at` on the workspace clock: the wall date in the zone, or the
+ *  date before when the wall clock is still before the start hour.
+ *  `clockOverride` answers for a clock that is not the current one. */
 export function localDayId(at: Date = new Date(), clockOverride?: DayClock): string {
   const c = clockOverride ?? clock;
   const fmt = clockOverride && clockOverride.timeZone !== clock.timeZone ? formattersFor(c.timeZone).day : formatters.day;
-  const part = parts(fmt, new Date(at.getTime() - c.dayStartHour * 3_600_000));
-  return `${part.year}-${part.month}-${part.day}`;
+  const part = parts(fmt, at);
+  const wallDay = `${part.year}-${part.month}-${part.day}`;
+  return Number(part.hour) < c.dayStartHour ? addDays(wallDay, -1) : wallDay;
 }
 
 /** "YYYY-MM-DD HH:MM" of `at` in the zone — a template's `{datetime}`. This is

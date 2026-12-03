@@ -8,8 +8,13 @@
 //  S3  sqlDayStart(d+1) − 1 ms (History's `end_at`, the only end-of-day the frontend uses) is in d; +1 ms is d+1.
 //  S4  days do not overlap and leave no gap: an instant lies in
 //      [sqlDayStart(day), sqlDayStart(day+1)) for exactly its own day.
-// S2–S4 skip the documented one-hour slack around a DST jump with a day start
-// hour > 0 (see localDayAgreement.property.test.ts).
+// The start hour is a wall-clock hour on every side (localDay.ts). S2–S4 skip
+// days with a DST jump nearby and a day start hour > 0: sqlDayStart names a wall
+// time, which a jump can skip or repeat.
+// Fixed cases (#2286): St. John's 2027-03-14T06:30Z with the day starting at 04:00,
+// and half-hour zones within an hour of their DST jumps (HALF_HOUR_DST_CASES).
+// Replay: PROPS_SEED=… PROPS_RUNS=… (zones are sorted, so a seed draws the same
+// zone on every database).
 //  S5  every zone the server accepts (supportedTimeZones, i.e. Intl's list) is a zone
 //      the database knows, or a History query for a workspace set to it fails with
 //      SQLSTATE 22023. S1–S4 draw from the zones in ZONES that the database knows,
@@ -24,7 +29,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { pool } from "../../db.js";
 import { localDayId, resetDayClock, setDayClock, sqlDayStart, sqlLocalDate, sqlLocalDay, supportedTimeZones } from "../../localDay.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
-import { instantArb, offsetChangesNear, startHourArb, ZONES } from "../helpers/dayGenerators.js";
+import { HALF_HOUR_DST_CASES, instantArb, offsetChangesNear, referenceDay, startHourArb, ZONES } from "../helpers/dayGenerators.js";
 import { checkAsync } from "../helpers/propsConfig.js";
 
 type FrontendDate = {
@@ -77,32 +82,48 @@ describe.skipIf(!isTestDatabase())("calendar day: SQL = JS = frontend", () => {
   it("S1–S4", async () => {
     const zones = await zonesWithSameOffsets([...await databaseKnows(ZONES)]);
     zones.push("UTC");
-    await checkAsync(fc.asyncProperty(instantArb, fc.constantFrom(...zones), startHourArb, async (at, zone, hour) => {
-      setDayClock({ timeZone: zone, dayStartHour: hour });
-      const iso = new Date(at).toISOString();
-      const day = localDayId(new Date(at));
-      expect(lib.dateIdAt(new Date(at), zone, hour)).toBe(day);
-      const { rows: [r] } = await pool.query<{ day: string; date: string; start: Date; next_start: Date; before_start: Date }>(
-        `SELECT ${sqlLocalDay("$1::timestamptz")} AS day, to_char(${sqlLocalDate("$1::timestamptz")}, 'YYYY-MM-DD') AS date,
-                ${sqlDayStart("$2::date")} AS start, ${sqlDayStart("$2::date + 1")} AS next_start,
-                ${sqlDayStart("$3::date")} AS before_start`,
-        [iso, day, lib.addDays(day, -1)],
-      );
-      expect({ sqlDay: r!.day, sqlDate: r!.date }).toEqual({ sqlDay: day, sqlDate: day });
+    zones.sort();
+    await checkAsync(fc.asyncProperty(instantArb, fc.constantFrom(...zones), startHourArb, s1ToS4), 300);
+  }, 120_000);
 
-      const start = r!.start.getTime();
-      const nextStart = r!.next_start.getTime();
-      if (hour > 0 && offsetChangesNear(nextStart - 1, zone)) return;
-      // S2
-      expect(localDayId(new Date(start))).toBe(day);
-      expect(localDayId(new Date(start - 1))).toBe(lib.addDays(day, -1));
-      expect(r!.before_start.getTime()).toBeLessThan(start);
-      // S3
-      expect(lib.dateIdAt(new Date(nextStart - 1), zone, hour)).toBe(day);
-      expect(lib.dateIdAt(new Date(nextStart), zone, hour)).toBe(lib.addDays(day, 1));
-      // S4
-      expect(at).toBeGreaterThanOrEqual(start);
-      expect(at).toBeLessThan(nextStart);
-    }), 300);
+  it("S1–S4 at St. John's 2027-03-14 04:00 NDT, day starting at 04:00 (#2286)", async () => {
+    expect(referenceDay(1805005800000, "America/St_Johns", 4)).toBe("2027-03-14");
+    await s1ToS4(1805005800000, "America/St_Johns", 4);
+  });
+
+  it("S1–S4 in half-hour zones within an hour of a DST jump, every start hour", async () => {
+    for (const { zone, at } of HALF_HOUR_DST_CASES) for (let hour = 0; hour <= 6; hour++) {
+      expect({ zone, at: new Date(at).toISOString(), hour, day: localDayId(new Date(at), { timeZone: zone, dayStartHour: hour }) })
+        .toEqual({ zone, at: new Date(at).toISOString(), hour, day: referenceDay(at, zone, hour) });
+      await s1ToS4(at, zone, hour);
+    }
   }, 120_000);
 });
+
+async function s1ToS4(at: number, zone: string, hour: number): Promise<void> {
+  setDayClock({ timeZone: zone, dayStartHour: hour });
+  const iso = new Date(at).toISOString();
+  const day = localDayId(new Date(at));
+  expect(lib.dateIdAt(new Date(at), zone, hour)).toBe(day);
+  const { rows: [r] } = await pool.query<{ day: string; date: string; start: Date; next_start: Date; before_start: Date }>(
+    `SELECT ${sqlLocalDay("$1::timestamptz")} AS day, to_char(${sqlLocalDate("$1::timestamptz")}, 'YYYY-MM-DD') AS date,
+            ${sqlDayStart("$2::date")} AS start, ${sqlDayStart("$2::date + 1")} AS next_start,
+            ${sqlDayStart("$3::date")} AS before_start`,
+    [iso, day, lib.addDays(day, -1)],
+  );
+  expect({ at: iso, zone, hour, sqlDay: r!.day, sqlDate: r!.date }).toEqual({ at: iso, zone, hour, sqlDay: day, sqlDate: day });
+
+  const start = r!.start.getTime();
+  const nextStart = r!.next_start.getTime();
+  if (hour > 0 && offsetChangesNear(nextStart - 1, zone)) return;
+  // S2
+  expect(localDayId(new Date(start))).toBe(day);
+  expect(localDayId(new Date(start - 1))).toBe(lib.addDays(day, -1));
+  expect(r!.before_start.getTime()).toBeLessThan(start);
+  // S3
+  expect(lib.dateIdAt(new Date(nextStart - 1), zone, hour)).toBe(day);
+  expect(lib.dateIdAt(new Date(nextStart), zone, hour)).toBe(lib.addDays(day, 1));
+  // S4
+  expect(at).toBeGreaterThanOrEqual(start);
+  expect(at).toBeLessThan(nextStart);
+}

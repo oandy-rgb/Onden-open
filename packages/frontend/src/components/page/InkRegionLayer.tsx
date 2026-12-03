@@ -3,6 +3,7 @@ import type { InkRegion } from "@onden/markdown/ink";
 import { useDismiss } from "../../hooks/useEscapeKey";
 import { useInkRegionFrame } from "../../hooks/useInkRegionFrame";
 import type { RegionCorner } from "../../lib/inkRegionQuote";
+import { fingerSurface } from "../../lib/ink";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
 import { Pressable, TextField } from "../ui";
@@ -61,6 +62,7 @@ export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, 
         <div
           className={classNames("ink-region-capture", fingerFrames && "ink-region-capture--finger")}
           data-ink-region-capture=""
+          ref={fingerSurface}
           onPointerDown={onCaptureDown}
           {...forward}
         />

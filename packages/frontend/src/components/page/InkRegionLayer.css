@@ -30,11 +30,13 @@
 .ink-region-frame {
   box-sizing: border-box;
   border: var(--ac-border-medium) solid var(--ac-link);
-  background: var(--ac-accent-soft);
+  background: color-mix(in oklch, var(--ac-accent-soft) 35%, transparent); /* the page under the frame stays readable */
   border-radius: var(--ac-radius-sm);
   pointer-events: none;
 }
 .ink-region-layer--active .ink-region-frame { pointer-events: auto; cursor: move; touch-action: none; }
+/* A finger that only scrolls scrolls and pinches from the frame too (a press on it is not a new frame). */
+.ink-region-layer--finger-scrolls.ink-region-layer--active .ink-region-frame { touch-action: pan-x pan-y pinch-zoom; }
 
 /* Corner handles: a 44px touch target around a small visible dot. */
 .ink-region-handle {
@@ -66,7 +68,7 @@
   box-sizing: border-box;
   border: var(--ac-border-thick) solid var(--ac-link);
   border-radius: var(--ac-radius-sm);
-  background: var(--ac-accent-soft);
+  background: color-mix(in oklch, var(--ac-accent-soft) 35%, transparent);
   animation: ink-region-mark 2.4s ease-out forwards;
 }
 @keyframes ink-region-mark {

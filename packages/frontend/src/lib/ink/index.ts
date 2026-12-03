@@ -84,3 +84,4 @@ export { mergeIntervals, eraseStrokeWithTrail, visibleRuns, isFullyErased } from
 export { clamp01, invertLightness, themedStrokeColor } from "./color";
 export { inkReadOnlyMessage, isInkReadOnly, loadInkAttributes, notifyInkReadOnly } from "./store";
 export { InkSaver, useInkSurfaceSaver } from "./surfaceSaver";
+export { createFingerPress, fingerSurface, type FingerPressHandlers } from "./fingerPress";

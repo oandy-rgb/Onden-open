@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { usePageTextDrag } from "../../hooks/usePageTextDrag";
 import { useDismiss } from "../../hooks/useEscapeKey";
 import { locateQuote, quoteBetween, textItemsOf, type PageQuote, type PageRect, type PageTextItem } from "../../lib/pdf";
+import { fingerSurface } from "../../lib/ink";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
 import { Pressable } from "../ui";
@@ -96,7 +97,7 @@ export default function PdfMarkLayer({ pdf, pageNumber, pageSize, near, active, 
       )))}
       {picked?.rects.map((r, i) => <div key={`picked:${i}`} className="pdf-mark pdf-mark--picked" style={{ "--ml": pct(r.x, pageSize.width), "--mt": pct(r.y, pageSize.height), "--mw": pct(r.w, pageSize.width), "--mh": pct(r.h, pageSize.height) } as CSSProperties} aria-hidden="true" />)}
       {active && (
-        <div className={classNames("pdf-mark-capture", fingerDrags && "pdf-mark-capture--finger")} data-pdf-mark-capture="" {...handlers} />
+        <div className={classNames("pdf-mark-capture", fingerDrags && "pdf-mark-capture--finger")} data-pdf-mark-capture="" ref={fingerSurface} {...handlers} />
       )}
       {active && barAt && (
         <div className={classNames("pdf-mark-bar", nearBottom && "pdf-mark-bar--above")} role="toolbar" aria-label={t("Mark")}

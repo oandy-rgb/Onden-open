@@ -22,6 +22,7 @@ import { nodeIndexOf } from "../lib/nodeIndex";
 import { FOLDED_CARD_H, isCardFolded, titleOnlyFarOn, titleOnlyMaxWidth, type CardDisplaySettings } from "../lib/cardDisplay";
 import { canDelete, drawsOnBoard, useEdgeKinds } from "../lib/edgeKinds";
 import { isRetiredBoardKind } from "../lib/whiteboardNote";
+import { hasTrunk, type EdgeSlot } from "../lib/parentEdgeGeometry";
 
 /** A stored edge; its status and origin decide whether the board draws it
  *  and whether it may be deleted (lib/edgeRoles). */
@@ -236,8 +237,8 @@ export function useGraphLayout({
     // The enum's value, not the enum: importing MarkerType itself would put
     // @xyflow/system and d3 into the boot JS, which loads before any board.
     const edgeMarker = (kind: string) => ({ type: "arrowclosed" as MarkerType, width: 18, height: 18, color: edgeKinds.color(kind) });
-    const tagEdgeStyle: React.CSSProperties = { stroke: "#94a3b8", strokeWidth: 1.15, strokeDasharray: "4 4", opacity: 0.58 };
-    const parentEdgeStyle: React.CSSProperties = { stroke: edgeKinds.color("parent"), strokeWidth: 1.5, strokeDasharray: "5 3", opacity: 0.85 };
+    const tagEdgeStyle: React.CSSProperties = { stroke: "#94a3b8", strokeWidth: 1.15, opacity: 0.5 };
+    const parentEdgeStyle: React.CSSProperties = { stroke: edgeKinds.color("parent"), strokeWidth: 1.5, opacity: 0.85 };
 
     const nodeBounds = new Map(
       displayGraphNodes
@@ -356,12 +357,37 @@ export function useGraphLayout({
         });
       }
     }
-    const parentEdges: Edge[] = nodes
+    // A parent line leaves the parent's right edge and enters the child's left edge
+    // whenever the child is to the right (lib/parentEdgePath draws those on a shared
+    // trunk); other placements pick sides by position and spread lines that meet the same side.
+    const parentLines = nodes
       .filter((n) => n.parent_id && nodeBounds.has(n.id) && nodeBounds.has(n.parent_id))
       .filter((n) => !canvasNodeIds || (canvasNodeIds.has(n.id) && canvasNodeIds.has(n.parent_id!)))
       .filter((n) => !visible || (visible.has(n.id) && visible.has(n.parent_id!)))
       .map((n) => {
-        const handles = getHandles(n.parent_id!, n.id);
+        const parent = nodeBounds.get(n.parent_id!)!;
+        const child = nodeBounds.get(n.id)!;
+        const trunk = hasTrunk(parent.x + parent.width, child.x);
+        return { node: n, handles: trunk ? { sourceHandle: "r", targetHandle: "l" } : getHandles(n.parent_id!, n.id), trunk };
+      });
+    // Lines on one side of one card, ordered along the side by where the other card is, so they do not cross.
+    const sideUsers = new Map<string, Array<{ key: string; along: number }>>();
+    const addSideUser = (cardId: string, handle: string | undefined, key: string, otherId: string) => {
+      const other = nodeBounds.get(otherId)!;
+      const along = handle === "l" || handle === "r" ? other.y + other.height / 2 : other.x + other.width / 2;
+      const id = `${cardId}:${handle}`;
+      sideUsers.set(id, [...(sideUsers.get(id) ?? []), { key, along }]);
+    };
+    for (const { node: n, handles, trunk } of parentLines) {
+      if (trunk) continue;
+      addSideUser(n.parent_id!, handles.sourceHandle, `s-${n.id}`, n.id);
+      addSideUser(n.id, handles.targetHandle, `t-${n.id}`, n.parent_id!);
+    }
+    const slotOf = (cardId: string, handle: string | undefined, key: string): EdgeSlot | undefined => {
+      const users = [...(sideUsers.get(`${cardId}:${handle}`) ?? [])].sort((a, b) => a.along - b.along);
+      return users.length > 1 ? { index: users.findIndex((user) => user.key === key), count: users.length } : undefined;
+    };
+    const parentEdges: Edge[] = parentLines.map(({ node: n, handles, trunk }) => {
         const related = selectedId ? n.id === selectedId || n.parent_id === selectedId : true;
         return {
           id: `parent-${n.id}`,
@@ -377,6 +403,7 @@ export function useGraphLayout({
             opacity: selectedId ? (related ? 0.95 : 0.18) : parentEdgeStyle.opacity,
           },
           zIndex: selectedId && related ? 6 : 0,
+          data: trunk ? {} : { sourceSlot: slotOf(n.parent_id!, handles.sourceHandle, `s-${n.id}`), targetSlot: slotOf(n.id, handles.targetHandle, `t-${n.id}`) },
         };
       });
     return [...baseEdges, ...parentEdges, ...tagEdges];

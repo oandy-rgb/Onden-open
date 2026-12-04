@@ -1,4 +1,4 @@
-// Feature-audit deepening (2026-10-08): CAN-03 + CAN-05 — "Tidy up (grid)"
+// Feature-audit deepening (2026-10-08): CAN-03 + CAN-05 — "Tidy up"
 // and "Arrange as tree" with variable card sizes and a 3-level hierarchy
 // (overlap measured on the rendered DOM), dragging at low zoom, undo after an
 // arrangement, an arrangement refused by the server, and undo after reload.
@@ -39,7 +39,7 @@ test("CAN-03/05: arrange with real sizes, low-zoom drag, undo edges", async ({ p
   const undoBtn = page.locator('button[title="Undo canvas move"]');
 
   // Grid tidy.
-  await (await boardMoreItem(page, "Tidy up (grid)")).click();
+  await (await boardMoreItem(page, "Tidy up")).click();
   await page.waitForTimeout(2500);
   await page.getByRole("button", { name: "Fit view", exact: true }).click().catch(() => {});
   await page.waitForTimeout(800);
@@ -64,7 +64,7 @@ test("CAN-03/05: arrange with real sizes, low-zoom drag, undo edges", async ({ p
   out.undoAfterReload = String(await undoBtn.isEnabled());
   const beforeRefused = JSON.stringify(await saved());
   await page.route(`**/api/boards/${cv.id}`, (r) => r.request().method() === "PATCH" ? r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden" }) }) : r.continue());
-  await (await boardMoreItem(page, "Tidy up (grid)")).click();
+  await (await boardMoreItem(page, "Tidy up")).click();
   await page.waitForTimeout(2500);
   const shown = await page.evaluate(() => Array.from(document.querySelectorAll(".react-flow__node")).map((e) => (e as HTMLElement).style.transform).join(";"));
   out.refusedGrid = JSON.stringify({ serverUnchanged: JSON.stringify(await saved()) === beforeRefused, undoEnabled: await undoBtn.isEnabled(), toast: (await page.locator(".toast").allInnerTexts().catch(() => [])).join(" | ").replace(/\s+/g, " ").slice(0, 120) });

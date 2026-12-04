@@ -74,7 +74,7 @@ test("Heptabase cases: a knowledge map (cards + color + section + reference card
   // 整理排版 (arrange): Tidy grid repositions the cards (reading order grid).
   const before = (await (await page.request.get(`/api/canvases/${canvas.id}`, H)).json()).data.nodes
     .find((n: { nodeId: string }) => n.nodeId === ref.id);
-  await (await boardMoreItem(page, "Tidy up (grid)")).click();
+  await (await boardMoreItem(page, "Tidy up")).click();
   await expect.poll(async () => {
     const after = (await (await page.request.get(`/api/canvases/${canvas.id}`, H)).json()).data.nodes
       .find((n: { nodeId: string }) => n.nodeId === ref.id);

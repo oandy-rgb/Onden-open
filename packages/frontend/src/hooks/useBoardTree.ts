@@ -10,7 +10,7 @@ import { useBoardTreeSettings } from "./useBoardTreeSettings";
 import { useBoardDisplaySettings } from "./useBoardDisplaySettings";
 
 /** Where a parent line leaves its parent card (the right edge) and enters its
- *  child (the left edge); `step` draws it as a right-angled line. */
+ *  child (the left edge); lib/parentEdgePath draws it at right angles. */
 const TREE_EDGE = { sourceHandle: "r", targetHandle: "l" } as const;
 const MORE_CARD_WIDTH = 160;
 const MORE_CARD_HEIGHT = 44;
@@ -112,7 +112,7 @@ export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
     // The tree grows to the right: a parent line leaves the note's right edge and
     // enters the sub-note's left edge at right angles; siblings share one trunk.
     const edgesOut = displayEdges.map((edge) => noteEntries.get(edge.target)?.parentId === edge.source && edge.id.startsWith("parent-")
-      ? { ...edge, ...TREE_EDGE, data: { ...edge.data, step: true } }
+      ? { ...edge, ...TREE_EDGE }
       : edge);
     for (const entry of entries) {
       const at = positions.get(entry.id);
@@ -123,9 +123,9 @@ export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
         data: { parentId: entry.parentId, remaining: entry.remaining }, style: { width: MORE_CARD_WIDTH },
       });
       edgesOut.push({
-        id: `tree-${entry.id}`, source: entry.parentId, target: entry.id, ...TREE_EDGE, type: "smoothstep",
+        id: `tree-${entry.id}`, source: entry.parentId, target: entry.id, ...TREE_EDGE, type: "parentEdge",
         selectable: false, focusable: false, interactionWidth: 0, data: { derived: true },
-        style: { stroke: "var(--ac-line)", strokeWidth: 1.5, strokeDasharray: "5 3", pointerEvents: "none" },
+        style: { stroke: "var(--ac-line)", strokeWidth: 1.5, pointerEvents: "none" },
       });
     }
     return { nodes: nodesOut, edges: edgesOut };

@@ -329,7 +329,7 @@
       "packages/frontend/src/lib/blockRefSearch.ts": ["BLOCK_REF_NOTES", "BlockRefSources", "blockRefRows"],
       "packages/frontend/src/lib/boardClipboard.ts": ["ClipCard", "clipOrigin", "clipText"],
       "packages/frontend/src/lib/boardTouchGestures.ts": ["BoardTouchGesturesOptions"],
-      "packages/frontend/src/lib/boardTree.ts": ["BoardTreeInput", "TREE_CHILD_PAGE", "TREE_ROW_GAP", "TreeEntry", "TreeMoreEntry"],
+      "packages/frontend/src/lib/boardTree.ts": ["BoardTreeInput", "TREE_CHILD_PAGE", "TreeEntry", "TreeMoreEntry"],
       "packages/frontend/src/lib/bodyConflict.ts": ["findKeptText"],
       "packages/frontend/src/lib/browserAppBackup.ts": ["BACKUP_EVERY_DAYS", "BackupDue", "FolderBackupResult", "SAVES_BEFORE_REMINDER"],
       "packages/frontend/src/lib/browserAppBridge.ts": ["saveBridgedFile"],

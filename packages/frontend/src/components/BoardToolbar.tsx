@@ -60,7 +60,7 @@ export default function BoardToolbar({ tool, onTool, penAvailable, boardOpen, ad
           <MenuItem keepOpen checked={more.showTagEdges} onSelect={more.onShowTagEdges} title={t("Shared tags — select a card to see its peers")}><Hash size={16} /> {t("Shared tags")}</MenuItem>
           <MenuItem keepOpen checked={more.parentMode} onSelect={more.onParentMode} title={t("Parent mode — connect to set hierarchy")}><GitFork size={16} /> {t("Parent mode")}</MenuItem>
           <MenuSeparator />
-          <MenuItem disabled={!boardOpen} onSelect={more.onTidy}><LayoutGrid size={16} /> {t("Tidy up (grid)")}</MenuItem>
+          <MenuItem disabled={!boardOpen} onSelect={more.onTidy}><LayoutGrid size={16} /> {t("Tidy up")}</MenuItem>
           <MenuItem disabled={!boardOpen} onSelect={more.onArrangeTree}><ListTree size={16} /> {t("Arrange as tree")}</MenuItem>
           {more.onFit && <MenuItem disabled={!boardOpen} onSelect={more.onFit}><Maximize size={16} /> {t("Fit view")}</MenuItem>}
           <MenuSeparator />

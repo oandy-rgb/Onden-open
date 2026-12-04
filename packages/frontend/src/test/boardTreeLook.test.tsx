@@ -34,7 +34,7 @@ describe("the sub-note tree's look", () => {
     const board = tree();
     const { edges } = board.decorate(nodes.map((n) => card(n.id)), [parentLine("a", "r"), parentLine("b", "r"), parentLine("a1", "a")]);
     for (const edge of edges) {
-      expect(edge).toMatchObject({ type: "parentEdge", sourceHandle: "r", targetHandle: "l", data: { step: true } });
+      expect(edge).toMatchObject({ type: "parentEdge", sourceHandle: "r", targetHandle: "l" });
     }
   });
 

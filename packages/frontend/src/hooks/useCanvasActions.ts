@@ -11,7 +11,8 @@ import { boundingSectionRect, type CardPosition, type CanvasBounds } from "../li
 import { t } from "../lib/i18n";
 import { ensureWhiteboardTab } from "../lib/whiteboardTab";
 import { writeBoardTreeSettings } from "./useBoardTreeSettings";
-import { DEFAULT_CARD_H, DEFAULT_CARD_W, arrangedSlot } from "../lib/cardGeometry";
+import { DEFAULT_CARD_W } from "../lib/cardGeometry";
+import { tidyPositions } from "../lib/boardTidy";
 
 const importWriters = writersFor({ notify: () => {} });
 const importNotes = importWriters.note;
@@ -204,24 +205,14 @@ export function useCanvasActions({
     await saveCanvasData(activeCanvas.id, { ...activeCanvas.data, nodes: repositioned });
   }
 
-  // Re-layout every card on the active canvas into a generous-gap grid.
-  // Preserves the visual reading order (top-down, left-right) so cards
-  // don't teleport across the board, but enforces consistent breathing
-  // room so a previously-cramped layout becomes browsable.
-  //
-  // Heptabase's "Tidy Up" inspired the affordance; ours is dumber (no
-  // section / cluster awareness, just a 3-column grid) which is fine for
-  // dogfood and trivial to upgrade later when section semantics matter.
+  // Tidy up the active canvas: cards whose notes are parent and sub-note become a
+  // left-to-right tree, the others a grid below it (lib/boardTidy). One
+  // saveCanvasData call, so it is one write and one step of undo. Cards inside a
+  // section stay in it.
   async function tidyActiveCanvas() {
     if (!activeCanvas) return;
-    const sorted = [...activeCanvas.data.nodes].sort((a, b) => {
-      // Same row tolerance — within half a card height, treat as "same
-      // row" and sort left-to-right; otherwise top-down.
-      const dy = (a.y ?? 0) - (b.y ?? 0);
-      if (Math.abs(dy) > DEFAULT_CARD_H / 2) return dy;
-      return (a.x ?? 0) - (b.x ?? 0);
-    });
-    const repositioned = sorted.map((cn, i) => ({ ...cn, ...arrangedSlot(i) }));
+    const placed = tidyPositions({ cards: activeCanvas.data.nodes, notes: data.nodes, display, sections: activeCanvas.data.sections });
+    const repositioned = activeCanvas.data.nodes.map((cn) => { const at = placed.get(cn.nodeId); return at ? { ...cn, ...at } : cn; });
     await saveCanvasData(activeCanvas.id, { ...activeCanvas.data, nodes: repositioned });
   }
 

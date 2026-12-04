@@ -31,9 +31,9 @@ on:
         type: string
         default: ""
       extended:
-        description: "Also run the scheduled set: daily (fuzz, browser version, layout audit…) or weekly (mutation, long property runs, census, bench)"
+        description: "Also run the scheduled set: daily (fuzz, browser version, layout audit…) or weekly (mutation, long property runs, census, bench); bench = ONLY the backend bench (Postgres + PGlite) and bench:check, nothing else"
         type: choice
-        options: ["", daily, weekly]
+        options: ["", daily, weekly, bench]
         default: ""
 
 # Cancel superseded runs on the same ref to save CI minutes.
@@ -50,6 +50,8 @@ jobs:
   receipt:
     name: Same tree already green?
     runs-on: ubuntu-24.04
+    # extended=bench runs the bench job alone (docs/performance-budgets.md); every job that needs this one skips with it.
+    if: inputs.extended != 'bench'
     permissions:
       actions: read
       contents: read
@@ -348,7 +350,7 @@ jobs:
   restore-scripts:
     name: Restore scripts — compose · pg_dump -Fc · PG 18 + pgroonga
     runs-on: ubuntu-24.04
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.extended != 'bench'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -458,7 +460,7 @@ jobs:
     name: Known-red list — still red on main?
     runs-on: ubuntu-24.04
     needs: [receipt, backend, backend-postgres, frontend, pairing-relay]
-    if: always() && github.repository == 'oandy-rgb/Onden-open' && github.ref == 'refs/heads/main'
+    if: always() && github.repository == 'oandy-rgb/Onden-open' && github.ref == 'refs/heads/main' && inputs.extended != 'bench'
     permissions:
       actions: read
       contents: read
@@ -716,7 +718,7 @@ jobs:
     name: "NOT RUN — full-stack E2E (run again with fullstack=true or public-push.sh --fullstack)"
     runs-on: ubuntu-24.04
     if: >-
-      (github.event_name == 'workflow_dispatch' && !inputs.fullstack && inputs.extended != 'weekly') ||
+      (github.event_name == 'workflow_dispatch' && !inputs.fullstack && inputs.extended != 'weekly' && inputs.extended != 'bench') ||
       (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open' && !contains(github.event.head_commit.message, 'ci-fullstack: true'))
     steps:
       - name: Say so
@@ -916,7 +918,6 @@ jobs:
           - { name: "mutation (markdown)", runner: ubuntu-24.04, db: false, dir: packages/markdown, cmd: "npm run test:mutation" }
           - { name: "long property runs", runner: ubuntu-24.04, db: true, dir: ".", cmd: "npm run test:props:long --workspaces --if-present" }
           - { name: "style census", runner: ubuntu-24.04, db: false, dir: ".", cmd: "npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
-          - { name: "bench", runner: ubuntu-24.04, db: true, dir: ".", cmd: "npm run bench && npm run bench:check" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -937,7 +938,6 @@ jobs:
           DATABASE_URL: ${{ matrix.db && 'postgres://onden:onden@localhost:5432/onden_test' || '' }}
           # Without a database the skip gate (scripts/lib/skipGateReporter.mjs) wants to be told this is a no-database run.
           ONDEN_TESTS_WITHOUT_DATABASE: ${{ !matrix.db && '1' || '' }}
-          BENCH_DATABASE_URL: postgres://onden:onden@localhost:5432/onden_bench
           ONDEN_TEST_DB_KEEP: "1"
         run: ${{ matrix.cmd }}
       - name: Keep the reports
@@ -948,9 +948,50 @@ jobs:
           path: |
             packages/*/reports/mutation/
             packages/frontend/e2e/style-census/report.json
-            bench-results.json
           if-no-files-found: ignore
           retention-days: 30
+
+  # The bench (docs/performance-budgets.md): every metric weekly; with extended=bench only the backend part, on both database
+  # drivers, and nothing else in the run. Its bench-results.json is what scripts/bench/calibrate.mjs sets the backend budgets
+  # from, so this job's runner image is the machine those budgets are for. bench:check also fails on a tightenAfter entry past
+  # its due date. The name stays "Scheduled weekly — …" (ciScheduledReport.mjs).
+  scheduled-bench:
+    name: Scheduled weekly — bench
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' && (inputs.extended == 'weekly' || inputs.extended == 'bench')
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build the packages the backend imports
+        run: npm run build -w packages/markdown && npm run build -w packages/contract && npm run build -w packages/site
+      - name: Test Postgres
+        uses: ./.github/actions/test-postgres
+      - name: Bench (every part)
+        if: inputs.extended == 'weekly'
+        env:
+          BENCH_DATABASE_URL: postgres://onden:onden@localhost:5432/onden_bench
+        run: npm run bench
+      - name: Bench (backend, Postgres and PGlite)
+        if: inputs.extended == 'bench'
+        env:
+          BENCH_DATABASE_URL: postgres://onden:onden@localhost:5432/onden_bench
+        run: npm run bench -- --only=backend
+      - name: Compare with the budgets
+        run: npm run bench:check
+      - name: Keep bench-results.json
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: bench-results.json
+          if-no-files-found: ignore
+          retention-days: 90
 
   # One issue collects every scheduled red: a comment per run (job, test names, seed lines, run link; no log text, which
   # could carry a note's words). Full-stack E2E reds already listed in packages/frontend/e2e/known-red-baseline.json are
@@ -958,8 +999,9 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly]
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && github.repository == 'oandy-rgb/Onden-open'
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly, scheduled-bench]
+    # extended=bench is a hand-started measurement for the budgets, not the scheduled record: its result is the bench job itself.
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && inputs.extended != 'bench' && github.repository == 'oandy-rgb/Onden-open'
     permissions:
       contents: read
       actions: read

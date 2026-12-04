@@ -18,6 +18,7 @@ import { db } from "../dbKysely.js";
 import { withTransaction } from "../db.js";
 import { applyStampedPage, beginJoin, resumeChangeBundles, cancelJoin, decideJoin, joinRefused, markJoinDone, readJoinProgress, readJoinRemoval, type JoinInput, type JoinRemoval } from "../spine/stampedImport.js";
 import type { StampedPage, TableDigest } from "../spine/snapshotSql.js";
+import { refreshShownBodies } from "./shownBody.js";
 
 export type { StampedPage, JoinInput, JoinRemoval };
 export { joinRefused };
@@ -56,8 +57,13 @@ export const joinProgress = readJoinProgress;
 
 /** Every page is in and the database holds what the source said it sent: the comparison and "done" are ONE transaction in the entry
  *  (spine/stampedImport.ts markJoinDone), so this service reads nothing of its own. */
-export const finishJoin = (input: { workspaceId: string; pages: number; digest: TableDigest[]; localLogin: string | null }): Promise<void> =>
-  markJoinDone(input.workspaceId, { pages: input.pages, digest: input.digest }, input.localLogin);
+export async function finishJoin(input: { workspaceId: string; pages: number; digest: TableDigest[]; localLogin: string | null }): Promise<void> {
+  // a snapshot carries the heads of a note's body, never what the note shows: worked out here from them, as a change bundle's receiver does (shownBody.ts).
+  // Before "done", so a join is never done with its views missing: if this fails the join is not done and finishing it again works them out again (a pure
+  // function of the pages already in, so running it twice writes the same rows); if "done" fails after it, the rows are already what the pages give.
+  await withTransaction(() => refreshShownBodies(input.workspaceId));
+  await markJoinDone(input.workspaceId, { pages: input.pages, digest: input.digest }, input.localLogin);
+}
 
 /** A change bundle a previous process was taking in segments goes on from the node-local inbox by itself, never waiting for its sender (spine/stampedImport.ts
  *  resumeChangeBundles; migration 228). The node's start-up and a timer call it (server.ts): the operator is this node, going on with a bundle it already checked and

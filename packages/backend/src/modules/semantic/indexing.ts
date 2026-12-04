@@ -30,6 +30,7 @@ import { notATaskNodeSql } from "../../services/tasksStore.js";
 import { NOT_SYSTEM_NODE_SQL } from "../../spine/reservedNodes.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import type { ActorCtx } from "../../types.js";
+import { SHOWN_MARKDOWN_OF_N } from "../../services/shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export const SEMANTIC_MODULE = "semantic";
 
@@ -40,7 +41,7 @@ const BACKFILL_BATCH = 20;
  *  less the blank ones (nothing to read) and tags, tasks and system notes. */
 const embeddable = () => sql<boolean>`${sql.raw(liveNodeSql("n"))} AND n.node_type = 'content'
   AND ${sql.raw(NOT_SYSTEM_NODE_SQL("n"))} AND ${sql.raw(notATaskNodeSql("n"))}
-  AND (n.title <> '' OR n.markdown <> '')`;
+  AND (n.title <> '' OR ${sql.raw(SHOWN_MARKDOWN_OF_N)} <> '')`;
 
 /** What a note is embedded as: its title and body (`text`), then the text of its PDF pages when it has any. */
 export async function withPdfText(workspaceId: string, nodeId: string, text: string): Promise<string> {
@@ -63,7 +64,7 @@ function unembedded(workspaceId: string) {
   const model = getEmbedder().name;
   return db.selectFrom("content_nodes as n")
     .leftJoin("node_embeddings as e", "e.node_id", "n.id")
-    .select(["n.id", "n.title", "n.markdown"])
+    .select(["n.id", "n.title", sql<string>`${sql.raw(SHOWN_MARKDOWN_OF_N)}`.as("markdown")]) // the text the note shows (services/shownBody.ts)
     .where("n.workspace_id", "=", workspaceId)
     .where(embeddable())
     .where(sql<boolean>`(e.node_id IS NULL OR e.model <> ${model})`)

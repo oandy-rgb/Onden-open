@@ -27,6 +27,7 @@ import { fieldList, fieldValue, readFrontmatter, isUuid, type SkillAiMode } from
 import { canSeeTag } from "../readPolicy.js";
 import type { ActorCtx } from "../../types.js";
 import { liveNodeSql, liveTagNodeSql } from "../../spine/nodeSql.js";
+import { SHOWN_MARKDOWN_OF_N } from "../shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** Where a skill's result is meant to go (the frontend offers it first). */
 export type SkillOutput = "note" | "insert" | "slide";
@@ -76,7 +77,7 @@ async function loadSkills(actor: ActorCtx | null, workspaceId: string, onlyId?: 
   let only = "";
   if (onlyId) { params.push(onlyId); only = ` AND n.id = $${params.length}::uuid`; }
   const rows = (await q<SkillRow & { body_by_author: boolean }>(
-    `SELECT n.id::text, n.title, n.markdown,
+    `SELECT n.id::text, n.title, ${SHOWN_MARKDOWN_OF_N} AS markdown,
             COALESCE((SELECT e.actor_id = $3 FROM domain_events e
                        WHERE e.workspace_id = n.workspace_id AND e.target_id = n.id::text AND e.payload ? 'body_hash'
                        ORDER BY e.id DESC LIMIT 1), true) AS body_by_author,

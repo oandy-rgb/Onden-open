@@ -3680,6 +3680,33 @@
       "why": "改一則筆記（REST 和 AI 共用）一律用它；合併衝突、區塊同步、歷史都在裡面。"
     },
     {
+      "id": "be-shown-body",
+      "need": "要讀一則筆記給人看的內文（編輯器、搜尋、連結、網站、匯出、AI）：兩台各改過時，顯示的是頭合起來的檢視",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/shownBody.ts",
+          "exports": [
+            "shownBodiesOf",
+            "shownBlocksOf",
+            "shownNoteBlocks",
+            "refreshShownBodies",
+            "anchorsForSaveOver"
+          ]
+        },
+        {
+          "file": "packages/backend/src/services/shownBodySql.ts",
+          "exports": [
+            "shownMarkdownSql"
+          ]
+        }
+      ],
+      "use": "import { SHOWN_MARKDOWN_OF_N } from \"./services/shownBodySql.js\";\nconst sql = `SELECT n.id, ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes n WHERE n.id = $1`;\n// 要找段落（任務行、搬段落、AI 回覆）：const view = await shownBlocksOf(ws, id); parseBlocks(view.markdown, view.anchors)",
+      "replaces": "直接讀 content_nodes.markdown 給人看（那是勝出的頭，另一台的修改不在裡面）",
+      "rules": [],
+      "why": "同步的是頭的集合；顯示的文字是它的純函式（讀勝出的頭的檔案列在守門的 READS_THE_UNIT，各寫理由），存成衍生的投影（note_shown_bodies），只由 refreshShownBodies 寫、從不跟著修改包或快照走（守門 shownBodyNeverTravels）。"
+    },
+    {
       "id": "be-tag-membership",
       "need": "要對筆記套用或移除標籤",
       "area": "後端",

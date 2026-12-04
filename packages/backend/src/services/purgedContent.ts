@@ -38,6 +38,7 @@ import { removeMediaFiles } from "./media.js";
 import { presentationText } from "./mediaOwners.js";
 import { recordSnapshotMedia } from "./snapshotMedia.js";
 import { modulesSnapshotPurged } from "../spine/nodeHooks.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** The payload and tx_meta an erased event keeps (migration 118 allows no other). */
 export const PURGED_MARKER = { purged: true } as const;
@@ -91,11 +92,12 @@ export async function purgedContent(workspaceId: string, ids: readonly string[])
   )).rows[0]?.n ?? "0";
 
   const texts: string[] = [];
-  const rows = await q<{ title: string; markdown: string | null; presentation: unknown }>(
-    `SELECT title, markdown, presentation FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`,
+  // the stored body and the text the note shows (services/shownBody.ts: another head's paragraphs merged in), so what only that head names goes too
+  const rows = await q<{ title: string; markdown: string | null; shown: string | null; presentation: unknown }>(
+    `SELECT title, markdown, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS shown, presentation FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`,
     [workspaceId, ids],
   );
-  for (const row of rows.rows) texts.push(row.title, row.markdown ?? "", presentationText(row.presentation));
+  for (const row of rows.rows) texts.push(row.title, row.markdown ?? "", row.shown ?? "", presentationText(row.presentation));
   const attrs = await q<{ value: string }>(
     `SELECT value FROM node_attributes WHERE workspace_id = $1 AND node_id = ANY($2::uuid[]) AND value IS NOT NULL`,
     [workspaceId, ids],
@@ -130,6 +132,7 @@ export async function mediaStillReferenced(
       WHERE EXISTS (SELECT 1 FROM content_nodes n
                      WHERE n.workspace_id = $1 AND n.id <> ALL($3::uuid[])
                        AND (strpos(lower(coalesce(n.markdown, '')), lower($5 || f.file)) > 0
+                            OR strpos(lower(coalesce(${SHOWN_MARKDOWN_OF_N}, '')), lower($5 || f.file)) > 0
                             OR strpos(lower(n.title), lower($5 || f.file)) > 0
                             OR strpos(lower(coalesce(n.presentation::text, '')), lower($5 || f.file)) > 0))
          OR EXISTS (SELECT 1 FROM node_attributes a
@@ -222,6 +225,7 @@ export async function forgetUnreferencedMedia(
          SELECT n.id FROM content_nodes n
           WHERE n.workspace_id = m.workspace_id
             AND (strpos(lower(coalesce(n.markdown, '')), lower($3)) > 0
+                 OR strpos(lower(coalesce(${SHOWN_MARKDOWN_OF_N}, '')), lower($3)) > 0
                  OR strpos(lower(coalesce(n.presentation::text, '')), lower($3)) > 0
                  OR EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND strpos(lower(coalesce(a.value, '')), lower($3)) > 0))
           ORDER BY n.created_at, n.id LIMIT 1)

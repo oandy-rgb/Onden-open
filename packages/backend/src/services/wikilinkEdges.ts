@@ -15,6 +15,7 @@ import { extractWikilinks } from "../utils.js";
 import { NODE_REF_PREFIX, isUuid, linkSlug, normalizeText } from "@onden/markdown";
 import { NO_SPACE, liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import type { ContentNodes } from "../dbSchema.generated.js";
+import { SHOWN_MARKDOWN_OF_C, SHOWN_MARKDOWN_OF_N, SHOWN_MARKDOWN_OF_S } from "./shownBodySql.js";
 
 /** The one rule a `[[link]]` names a node by, as SQL over the candidate
  *  target `n` and the linking note `s` (both content_nodes rows). `linksLc`
@@ -112,13 +113,14 @@ const UPSERT_WIKILINK_EDGE = `INSERT INTO node_edges (workspace_id, source_node_
 
 /** Record which link targets `markdown` names (note_link_index, migration 146)
  *  so relinkTarget can find the notes linking to a name without reading every
- *  text. Written only while `markdown` is the note's stored text: a row for
- *  any other text would hide a link from relinkTarget. */
+ *  text. Written only while `markdown` is the text the note SHOWS (services/shownBody.ts: its stored body, or its heads merged as a view): every link rule
+ *  reads that text (the edges out, the index, relinkTarget's look in a stale note's text and its candidates), so a link only one head has keeps its edge
+ *  whatever changes the target and whenever. A row for any other text would hide a link from relinkTarget. */
 async function indexNoteLinks(workspaceId: string, noteId: string, markdown: string, links: string[]) {
   await q(
     `INSERT INTO note_link_index (note_id, workspace_id, link_lc, link_slug, stale)
      SELECT n.id, n.workspace_id, $3::text[], $4::text[], false FROM content_nodes n
-      WHERE n.id = $2 AND n.workspace_id = $1 AND n.markdown = $5
+      WHERE n.id = $2 AND n.workspace_id = $1 AND ${SHOWN_MARKDOWN_OF_N} = $5
      ON CONFLICT (note_id) DO UPDATE SET link_lc = EXCLUDED.link_lc, link_slug = EXCLUDED.link_slug, stale = false`,
     [workspaceId, noteId, links.map((link) => link.toLowerCase()), links.map((link) => linkSlug(link)), markdown],
   );
@@ -143,7 +145,7 @@ export async function indexMissingNoteLinks({ workspaceId, batchSize = 200 }: { 
   let seen = 0;
   for (;;) {
     const batch = await q<{ id: string; workspace_id: string; markdown: string }>(
-      `SELECT s.id::text, s.workspace_id::text, s.markdown FROM note_link_index i JOIN content_nodes s ON s.id = i.note_id
+      `SELECT s.id::text, s.workspace_id::text, ${SHOWN_MARKDOWN_OF_S} AS markdown FROM note_link_index i JOIN content_nodes s ON s.id = i.note_id
         WHERE i.stale AND ${liveNodeSql("s")} AND s.id > $1 AND ($3::uuid IS NULL OR s.workspace_id = $3)
         ORDER BY s.id LIMIT $2`,
       [after, batchSize, workspaceId ?? null],
@@ -248,7 +250,7 @@ async function staleNotesWithLinks(workspaceId: string): Promise<string[]> {
   if (stale.length === 0) return [];
   // one array, not a parameter a note: every note is stale after migration 146 until the start-up pass indexes it, more than a statement takes parameters
   return (await db.selectFrom(notesWithIds(stale).as("s")).select("s.id")
-    .where(sql<boolean>`${sql.raw(liveNodeSql("s"))} AND strpos(s.markdown, '[[') > 0`).orderBy("s.id").execute()).map((r) => r.id);
+    .where(sql<boolean>`${sql.raw(liveNodeSql("s"))} AND strpos(${sql.raw(SHOWN_MARKDOWN_OF_S)}, '[[') > 0`).orderBy("s.id").execute()).map((r) => r.id);
 }
 
 /** How many targets relinkTarget works out in one statement. */
@@ -380,17 +382,17 @@ async function relinkBatch(workspaceId: string, targets: readonly RelinkTarget[]
          WHERE t.id <> s.id AND (t.tag OR t.space_id IS NOT DISTINCT FROM s.space_id)
            AND (EXISTS (SELECT 1 FROM unnest($3::uuid[], $4::text[]) k(target_id, name)
                          -- CASE: the text is searched only for this target's names (Postgres put the search before the cheap check: every name of the batch searched)
-                         WHERE CASE WHEN k.target_id = t.id THEN strpos(lower(s.markdown), lower(k.name)) > 0 ELSE false END)
+                         WHERE CASE WHEN k.target_id = t.id THEN strpos(lower(${SHOWN_MARKDOWN_OF_S}), lower(k.name)) > 0 ELSE false END)
                 OR EXISTS (SELECT 1 FROM unnest($5::uuid[], $6::text[]) k(target_id, pattern)
-                            WHERE CASE WHEN k.target_id = t.id THEN s.markdown ~* k.pattern ELSE false END)
-                OR strpos(lower(s.markdown), '${NODE_REF_PREFIX}' || t.id::text) > 0))`,
+                            WHERE CASE WHEN k.target_id = t.id THEN ${SHOWN_MARKDOWN_OF_S} ~* k.pattern ELSE false END)
+                OR strpos(lower(${SHOWN_MARKDOWN_OF_S}), '${NODE_REF_PREFIX}' || t.id::text) > 0))`,
     [[...new Set(into.map((e) => e.source_node_id))], targetIds, names.map(([id]) => id), names.map(([, name]) => name),
       patterns.map(([id]) => id), patterns.map(([, pattern]) => pattern), unread, indexed,
       targets.map((t) => t.space_id), targets.map((t) => t.tag)],
   );
-  // by the primary key only (notesWithIdsSql says why)
+  // by the primary key only (notesWithIdsSql says why); the text each one shows (shownBody.ts), as its own edges out were worked out from
   const candidates = { rows: found.rows.length === 0 ? [] : await db.selectFrom(notesWithIds(found.rows.map((r) => r.id)).as("c"))
-    .select(["c.id", "c.markdown"]).where("c.workspace_id", "=", workspaceId).execute() };
+    .select(["c.id", sql<string>`${sql.raw(SHOWN_MARKDOWN_OF_C)}`.as("markdown")]).where("c.workspace_id", "=", workspaceId).execute() };
 
   const linkSource: string[] = [];
   const linkLc: string[] = [];

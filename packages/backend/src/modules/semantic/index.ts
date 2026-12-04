@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import type { ModuleDefinition } from "../types.js";
 import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { db } from "../../dbKysely.js";
@@ -11,6 +12,7 @@ import { semanticSearch } from "./semanticSearchTool.js";
 import { suggestLinks } from "./suggestLinksTool.js";
 import type { AgentTool } from "../../services/agentTools/index.js";
 import { registerSemanticRoutes } from "./routes.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "../../services/shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 // Semantic search: a note's title and body are embedded after every content
 // change, and a note can ask for related notes. An optional library module
@@ -65,7 +67,8 @@ export const semanticModule: ModuleDefinition = {
     // A PDF's text is part of what the note says (indexing.ts withPdfText): the intent is filed again when it changes.
     attributeCommitted: async ({ workspaceId, nodeId, key }) => {
       if (key !== PDF_TEXT_ATTR) return;
-      const note = await db.selectFrom("content_nodes").select(["title", "markdown"]).where("workspace_id", "=", workspaceId).where("id", "=", nodeId).executeTakeFirst();
+      // the text the note shows (services/shownBody.ts), as a body write's hook gives it
+      const note = await db.selectFrom("content_nodes").select(["title", sql<string>`${sql.raw(SHOWN_MARKDOWN_OF_CONTENT_NODES)}`.as("markdown")]).where("workspace_id", "=", workspaceId).where("id", "=", nodeId).executeTakeFirst();
       if (!note) return;
       await enqueueEffect({ workspaceId, kind: "embed", dedupKey: `embed:${nodeId}`, payload: { nodeId, workspaceId, text: `${note.title}\n\n${note.markdown ?? ""}` } });
     },

@@ -1,6 +1,6 @@
 # 邊界決定：本機備份與匯入（第 6–9 批，2026-09-12）
 
-> 狀態：現行（最後確認 2026-11-01）
+> 狀態：現行（最後確認 2026-12-03）
 > 涵蓋：packages/backend/src/modules/importers/**/*.ts, packages/backend/src/services/backupRestore.ts, packages/backend/src/services/backupExtras.ts, packages/backend/src/services/exportZip.ts, packages/backend/src/services/vaultPath.ts, packages/backend/src/services/taskListFile.ts, packages/backend/src/services/standaloneTasks.ts, packages/frontend/src/lib/localBackup.ts
 
 何時讀：改本機備份、資料夾副本，或 Markdown／Obsidian／圖片匯入之前。
@@ -161,3 +161,10 @@
 - 新增要搬的種類：先在 `test/helpers/backupInventory.ts` 登記為「帶」或「不在備份裡（理由）」，保真測試才會過。
 
 > 2026-11-18：備份還原「清除內建範例」遇到被保護的標籤（reserved、任務、在用模組的標籤）時，保留該標籤並照常繼續（`ReservedTagError` 算清除的拒絕，`cleared.tags` 不計）；其他還原規則不變。
+
+## 備份帶的是筆記顯示的文字（2026-12-03，內文合併檢視）
+
+- 一則筆記的內文有兩個頭時（兩台改了不同段落），畫面顯示合併後的文字（`services/shownBody.ts`，投影表 `note_shown_bodies`）。
+  備份不帶頭也不帶戳記，所以備份寫的是筆記顯示的文字（`exportZip.ts` `writeVault`，跟 Markdown 匯出一樣），錨點側檔量在同一份文字上（`backupArchive.ts`）。
+  還原後那則筆記只有一個頭、顯示備份前畫面上的同一份文字，沒有投影列要重建；`note_shown_bodies` 在 `backupInventory.ts` 列為不進備份。
+  守門：`backupFidelity.integration.test.ts`「a note that showed two heads merged comes back showing that text」。

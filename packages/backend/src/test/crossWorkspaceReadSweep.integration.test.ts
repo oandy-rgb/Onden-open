@@ -30,7 +30,11 @@ import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import sharp from "sharp";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { q } from "../db.js";
+import { q, withTransaction } from "../db.js";
+import { putBlob } from "../services/blobs.js";
+import { updateNode } from "../services/nodeUpdate.js";
+import { refreshShownBodies } from "../services/shownBody.js";
+import { sha256Hex } from "../utils.js";
 import { createNote } from "../services/noteCreate.js";
 import { createTag } from "../services/tagHierarchy.js";
 import { createEdge } from "../services/edgeWrites.js";
@@ -521,6 +525,22 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
 
     // the other head of a unit (migration 205; nothing but the stamp merge writes it, no route reads it)
     await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, value) VALUES ($1, 'content_nodes', 'sweep-probe', 'title', 'genesis', 0, repeat('0', 64), 0, 0, 'probe')`, [A.ws]);
+
+    // a note whose body holds two heads, and what it shows (migration 255 note_shown_bodies: services/shownBody.ts). The other head (as another node's change
+    // bundle leaves it) changed the second paragraph and carries a canary only the merged text has, so a read of B that reached A's projection would show it
+    const shownBase = `${canary("ShownTitle")} first.\n\nsecond.\n`;
+    const shownNote = (await createNote({ actor: A.owner, workspaceId: A.ws, title: canary("ShownNote"), markdown: shownBase, event: { uiContext: "test.sweep" } })).node.id;
+    // this node's own write over the base (a save stamps the body unit of its own), with the base on its stamp as the writer records it (meta.base)
+    await updateNode(A.ws, shownNote, { markdown: shownBase.replace("first.", "first, here.") }, { actor: A.owner, baseMarkdown: shownBase });
+    await putBlob(shownBase); // the base both heads were written from, as this node holds it
+    await seedQ(`UPDATE sync_stamps SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('base', $3::text)
+                 WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [A.ws, shownNote, sha256Hex(shownBase)]);
+    await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, meta, value)
+                 VALUES ($1, 'content_nodes', $2, 'body', 'sweep-probe-node', 1, '', 0, 0, jsonb_build_object('base', $3::text), $4)`,
+      [A.ws, shownNote, sha256Hex(shownBase), shownBase.replace("second.", `${canary("ShownBody")} second.`)]);
+    await withTransaction(() => refreshShownBodies(A.ws, [shownNote]));
+    const shownRow = (await q<{ markdown: string }>(`SELECT markdown FROM note_shown_bodies WHERE node_id = $1`, [shownNote])).rows[0];
+    if (!shownRow?.markdown.includes(canary("ShownBody")) || !shownRow.markdown.includes("first, here.")) throw new Error(`the shown-body probe did not merge: ${JSON.stringify(shownRow)}`);
 
     // a day note for the day A's notes were made on (the day lens lists what happened that day)
     const madeAt = (await q<{ t: Date }>(`SELECT created_at AS t FROM content_nodes WHERE id = $1`, [open.note])).rows[0]!.t;

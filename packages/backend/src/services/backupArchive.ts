@@ -33,6 +33,7 @@
 
 import { anchorBackupRowsByNote, type AnchorBackupRow } from "./blockAnchors/index.js";
 import { bindingBackupRowsByNote, type BindingBackupRow } from "./blockLinks.js";
+import { shownBlocksOf, shownBodiesOf } from "./shownBody.js";
 import { INK_PAGE_ATTRS, TASK_ATTR, isInkPageAttr } from "@onden/markdown";
 import { NOTE_PAGES_ATTR } from "@onden/markdown/contract";
 import type archiver from "archiver";
@@ -267,6 +268,13 @@ async function readSidecarRows(workspaceId: string, ids: string[]) {
   for (let at = 0; at < ids.length; at += ID_CHUNK) {
     const chunk = ids.slice(at, at + ID_CHUNK);
     for (const [id, rows] of await anchorBackupRowsByNote(workspaceId, chunk)) anchors.set(id, rows);
+    // a note that shows its heads merged is backed up with that text (exportZip.ts writeVault): its anchors where they stand on it (the rows were measured
+    // on the stored body), in the rows' order (from, id)
+    for (const id of (await shownBodiesOf(workspaceId, chunk)).keys()) {
+      const view = await shownBlocksOf(workspaceId, id);
+      const rows = (view?.anchors ?? []).map((a) => ({ id: a.id, from: a.from, to: a.to })).sort((x, y) => x.from - y.from || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+      if (rows.length) anchors.set(id, rows); else anchors.delete(id);
+    }
     for (const [id, rows] of await bindingBackupRowsByNote(workspaceId, chunk)) bindings.set(id, rows);
   }
   const reviewCards = new Set<string>();

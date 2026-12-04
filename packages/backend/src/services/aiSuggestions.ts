@@ -46,6 +46,7 @@ import {
 } from "./aiSuggestionBlocks.js";
 import type { NoteSuggestion, SuggestionItem, SuggestionItemKind, SuggestionItemStatus } from "@onden/contract";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** Items still worth showing: undecided, or stale (the person is told the place changed). */
 const LISTED: readonly SuggestionItemStatus[] = ["pending", "stale"];
@@ -58,7 +59,7 @@ type NodeRow = { id: string; space_id: string; markdown: string; title: string }
 
 async function liveNode(workspaceId: string, nodeId: string, lock: boolean): Promise<NodeRow | null> {
   return (await q<NodeRow>(
-    `SELECT id::text, space_id::text, markdown, title FROM content_nodes
+    `SELECT id::text, space_id::text, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown, title FROM content_nodes
       WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}${lock ? " FOR UPDATE" : ""}`, [workspaceId, nodeId])).rows[0] ?? null;
 }
 
@@ -401,7 +402,7 @@ export async function suggestionsForNode(
   if (!(await canReadNode(actor, nodeId))) return null;
   const rows = (await q<Omit<NoteSuggestion, "items" | "skill"> & { base_markdown: string; note_markdown: string }>(
     `SELECT s.id::text, s.agent_actor_id::text, COALESCE(a.name, '') AS agent_name, s.session_id::text, s.created_at,
-            s.base_markdown, n.markdown AS note_markdown,
+            s.base_markdown, ${SHOWN_MARKDOWN_OF_N} AS note_markdown,
             s.created_at < now() - make_interval(days => $3) AS older
        FROM ai_edit_suggestions s
        JOIN content_nodes n ON n.id = s.node_id AND ${liveNodeSql("n")} AND n.space_id = s.space_id

@@ -21,8 +21,9 @@
 // there first (spaces.moveToSpace, which has its own rules for who may).
 
 import { z } from "zod";
-import { anchoredBlocks, withLineTime, BLOCK_ID } from "@onden/markdown";
-import { anchorHolderNote, freeAnchorId, noteAnchorRanges, parseNoteBlocks, retireAnchor } from "../../services/blockAnchors/index.js";
+import { anchoredBlocks, withLineTime, BLOCK_ID, type ParsedBlock } from "@onden/markdown";
+import { anchorHolderNote, freeAnchorId, retireAnchor } from "../../services/blockAnchors/index.js";
+import { shownBlocksOf, shownNoteBlocks } from "../../services/shownBody.js";
 import { q, getWorkspaceId } from "../../db.js";
 import { db } from "../../dbKysely.js";
 import { requireActor } from "../../spine/mutate.js";
@@ -177,8 +178,11 @@ export async function writeTaskLine(opts: {
   reuseRef?: string;
 }): Promise<string> {
   const { workspaceId, actor, noteId, taskId, task, place } = opts;
-  const body = (await db.selectFrom("content_nodes").select("markdown").where("id", "=", noteId).where("workspace_id", "=", workspaceId).forUpdate().executeTakeFirst())?.markdown ?? "";
-  const anchors = await noteAnchorRanges(workspaceId, noteId);
+  await db.selectFrom("content_nodes").select("id").where("id", "=", noteId).where("workspace_id", "=", workspaceId).forUpdate().executeTakeFirst();
+  // the text the note shows and its anchors there (services/shownBody.ts): the line goes where the person sees the paragraph named, and the save is over that text
+  const view = await shownBlocksOf(workspaceId, noteId);
+  const body = view?.markdown ?? "";
+  const anchors = view?.anchors ?? [];
   const reuse = opts.reuseRef !== undefined && !anchors.some((a) => a.id === opts.reuseRef) && await anchorHolderNote(workspaceId, opts.reuseRef) === noteId;
   const ref = reuse ? opts.reuseRef! : await freeAnchorId(workspaceId);
   const afterRef = typeof place === "object" && "afterRef" in place ? place.afterRef : null;
@@ -255,11 +259,10 @@ export async function placeTask(authenticated: ActorCtx | null, id: string, inpu
     await assertAuthority(actor, { kind: "node", nodeId: id, op: "write_node" });
     if (task.parent_id !== null) throw new TaskUpdateRefusal(409, "already_placed");
     if (!(await canPlaceUnder(actor, workspaceId, input.note_id))) throw new TaskUpdateRefusal(404, "note not found");
-    const note = (await q<{ node_type: string; markdown: string | null; space_id: string | null }>(
-      `SELECT node_type, markdown, space_id::text FROM content_nodes WHERE id = $1 AND workspace_id = $2 FOR UPDATE`,
+    const note = (await q<{ node_type: string; space_id: string | null }>(
+      `SELECT node_type, space_id::text FROM content_nodes WHERE id = $1 AND workspace_id = $2 FOR UPDATE`,
       [input.note_id, workspaceId])).rows[0]!;
     if (!isNote(note)) throw new TaskUpdateRefusal(409, "not_a_note");
-    const body = note.markdown ?? "";
 
     // The task goes where the note is: its space, then under the note.
     if (task.space_id !== note.space_id && note.space_id) {
@@ -277,13 +280,17 @@ export async function placeTask(authenticated: ActorCtx | null, id: string, inpu
   return { ...(await taskRowById(workspaceId, id))!, block_ref: placed };
 }
 
-/** The live note holding task `taskId` as a line (the note row is locked FOR UPDATE), or undefined when it is no note's line. */
-export async function lineOfTask(workspaceId: string, taskId: string): Promise<{ note_id: string; block_ref: string; markdown: string | null } | undefined> {
-  return (await q<{ note_id: string; block_ref: string; markdown: string | null }>(
-    `SELECT b.note_id::text, b.block_ref, n.markdown FROM block_nodes b
+/** The live note holding task `taskId` as a line (the note row is locked FOR UPDATE), or undefined when it is no note's line: the text the note shows
+ *  (services/shownBody.ts: what a person sees and what the save that changes the line is made over) and the line's paragraph in it (`block`: undefined when
+ *  no paragraph of that text starts with the line's anchor). */
+export async function lineOfTask(workspaceId: string, taskId: string): Promise<{ note_id: string; block_ref: string; markdown: string; block: ParsedBlock | undefined } | undefined> {
+  const row = (await q<{ note_id: string; block_ref: string }>(
+    `SELECT b.note_id::text, b.block_ref FROM block_nodes b
        JOIN content_nodes n ON n.id = b.note_id JOIN content_nodes t ON t.id = b.task_id
       WHERE b.workspace_id = $1 AND b.task_id = $2 AND b.hidden_at IS NULL AND ${liveNodeSql("n")} AND ${liveNodeSql("t")}
       FOR UPDATE OF n`, [workspaceId, taskId])).rows[0];
+  const view = row ? await shownNoteBlocks(workspaceId, row.note_id) : null;
+  return row && view ? { ...row, markdown: view.markdown, block: view.blocks.find((b) => b.ref === row.block_ref) } : undefined;
 }
 
 /** Let go of the link between task `taskId` and its line: a line that goes while its task is still linked would send the
@@ -329,7 +336,7 @@ type LineExit =
  *  unplace, move) or changes nothing ("leave": delete refuses), and the refusal for a note the actor may not edit is theirs to word. */
 export async function leaveNote(opts: {
   workspaceId: string; actor: ActorCtx; taskId: string;
-  line: { note_id: string; block_ref: string; markdown: string | null };
+  line: NonNullable<Awaited<ReturnType<typeof lineOfTask>>>;
   ifBlockMissing: "unlink" | "leave";
   event: { uiContext: string; cascadeLabel: string; backupPrefix: string };
 }): Promise<LineExit> {
@@ -340,8 +347,14 @@ export async function leaveNote(opts: {
     if (e instanceof AuthorityError || e instanceof ScopeError) return { kind: "note_refused", error: e };
     throw e;
   }
-  const body = line.markdown ?? "";
-  const block = (await parseNoteBlocks(workspaceId, line.note_id, body)).find((b) => b.ref === line.block_ref);
+  // the text the note shows and the line's paragraph in it (lineOfTask). On a merged view (the body holds two heads) two things happen today, both known
+  // limits (issue #2370, measured 2026-12-04):
+  //   the anchors unit holds two heads too: takeLineOut's retireAnchor writes that unit before the save that would end the heads, and the write is refused
+  //     (409 sync_unit_in_conflict, a person's as an AI's); nothing changes (bodyShownView.integration 「known limit (#2370)」, noteConflictsShown.integration);
+  //   the anchors unit holds one head: the delete goes through and the task goes, but the line can still be shown (the shown text is worked out from the body
+  //     heads again); pinned with it.fails in bodyShownView.integration 「known limit (#2370)」.
+  const body = line.markdown;
+  const block = line.block;
   if (!block) {
     if (opts.ifBlockMissing === "leave") return { kind: "block_missing" };
     await unlinkTaskLine(workspaceId, taskId);

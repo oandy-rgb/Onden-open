@@ -2,7 +2,6 @@
   "說明": "unused:check 的基準，只准減少（ratchet:check）。intentional＝刻意保留，必須寫理由；leftover＝尚未清掉的死碼。新的死碼請直接刪，不要加進這裡。",
   "intentional": {
     "files": {
-      "packages/backend/src/spine/stampedMerge/body.ts": "內文合併的檢視（多個頭算出一份文字）；2b 套用修改包時才有呼叫者，現在由合併核心的測試與模擬器使用。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedMerge/rules/focus.ts": "跨列規則（焦點）；規則接到畫面那批才有呼叫者。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedMerge/rules/names.ts": "跨列規則（同層重名）；同上。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedMerge/rules/permission.ts": "跨列規則（權限）；同上。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",

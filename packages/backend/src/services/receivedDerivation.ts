@@ -5,6 +5,9 @@
 // unit (anchors, paragraph rows and their tags, a line's task, review marks, tags a block save made or dropped, the attributes its text gives: migration 223) came
 // in the bundle and is never written again here — a second task for one `- [ ] milk {task}` line, a second anchor, stamps of this node on the writer's write.
 // What is derived (no stamp watches it) is worked out again from the merged state:
+//   a note's body unit changed or it was made
+//                         → shownBody.ts refreshShownBodies: what the note shows while its body holds more than one head (the heads merged as a view, never a
+//                           write); everything below that reads a note's text reads that shown text;
 //   a note's body, anchors or paragraph rows changed, it was made, or it came back from the trash
 //                         → bodyDerivation.ts deriveFromBody: its `[[links]]` out and link index, its paragraph rows' display, its anchor id index;
 //   its space changed (written, or following its tree)
@@ -39,9 +42,11 @@ import { retypeGoverned } from "./attributeChange.js";
 import { contentOfNotesToPurge, forgetPurgedNotes, type PurgedContent } from "./nodeTrash.js";
 import { enqueueBackup } from "./outbox.js";
 import { putBlob } from "./blobs.js";
+import { sha256Hex } from "../utils.js";
 import { nodeAttributeCommitted, nodeContentCommitted } from "./nodeCommits.js";
 import { readBefore, receivedEventsOf, type EventsBefore, type MergedReads } from "./receivedEvents.js";
 import { encodeSnapshot, type AttributeSnapshot } from "./eventLog/index.js";
+import { refreshShownBodies, shownBlocksOf, shownBodiesOf } from "./shownBody.js";
 import { appendReceivedEvents } from "../spine/receivedEvents.js";
 
 /** What the derivation reads of a note, before the merge and after it. */
@@ -153,10 +158,20 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
   for (const id of idsOf([...of(NOTES, "body"), ...made])) {
     const n = now.get(id);
     if (n) texts.add(await step("the stored text of a received change", [id], () => putBlob(n.markdown)));
+    // and the text it held before: a head written elsewhere from that text is merged from it (shownBody.ts finds a base by its hash), and a node that took
+    // the note by snapshot holds it nowhere else
+    const w = was.get(id);
+    if (w && w.markdown !== n?.markdown) texts.add(await step("the text a received change replaced", [id], () => putBlob(w.markdown)));
   }
   // the same for the values: a drawing's snapshot stores its value (review of PR #1997, confirming round, point 1: a drawing shared with a note deleted for good)
   const snapshots = await step("the stored values of the received changes", [], () => receivedSnapshots(workspaceId, [...new Set(of("node_attributes"))]));
   for (const snap of snapshots.values()) if (typeof snap.value_ref === "string") texts.add(snap.value_ref);
+
+  // 0b. what each note whose body unit changed shows now: its heads merged as a view (shownBody.ts, the one writer of that projection; no unit is written)
+  const bodyChanged = new Set([...of(NOTES, "body"), ...of(NOTES, "*")]);
+  const shownNow = await step("what the notes whose text changed show", idsOf([...bodyChanged, ...made]), () => refreshShownBodies(workspaceId, idsOf([...bodyChanged, ...made]).filter((id) => now.has(id))));
+  // the merged texts were stored as blobs (the base of the next writes made over them): a permanent delete below keeps them, as it keeps the texts above
+  for (const w of shownNow.values()) if (w.row) texts.add(sha256Hex(w.text));
 
   // 1. a permanent delete: what it erases beyond the rows (the rows and what cascades from them went with the merge); a text a received change names stays
   if (prepared.purging && gone.length) {
@@ -164,18 +179,20 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
     await step("the erasing of a permanent delete", gone, () => forgetPurgedNotes(workspaceId, gone, content));
   }
 
-  // 2. the notes whose text, anchors or paragraph rows changed, that were made, or that came back: their own derived rows
-  const bodyChanged = new Set([...of(NOTES, "body"), ...of(NOTES, "*")]);
+  // 2. the notes whose text, anchors or paragraph rows changed, that were made, or that came back: their own derived rows, from the text they show
   // an anchor row is the expansion of its note's anchors unit (spine/stampedMerge/dbUnits.ts expandAnchorUnits): an anchor that changed changed that unit, so the
   // note is among note_anchor_places' rows; a paragraph row names its note
   const otherNotes = [...of("note_anchor_places"), ...await notesOfBlockRows(workspaceId, of("block_nodes").filter(isUuid))];
   const derive = idsOf([...bodyChanged, ...otherNotes, ...made, ...restored]);
   const bodies = await notesAsTheyAre(workspaceId, derive);
+  const shown = await shownBodiesOf(workspaceId, derive);
   for (const id of derive) {
     const n = bodies.get(id);
     // a note in the trash whose text did not change keeps the links it had (a trashed source gains none: wikilinkEdges.ts relinkTarget)
     if (!n || (!n.live && !bodyChanged.has(id))) continue;
-    await step("the links and paragraph rows of the text", [id], () => deriveFromBody(workspaceId, id, n.markdown));
+    // a merged view: its paragraphs are found by the anchors carried onto it (shownBlocksOf), never by positions measured on the winning head's text
+    const view = shown.has(id) && shown.get(id) !== n.markdown ? await shownBlocksOf(workspaceId, id) : null;
+    await step("the links and paragraph rows of the text", [id], () => deriveFromBody(workspaceId, id, view?.markdown ?? n.markdown, undefined, view?.anchors));
   }
 
   // 3. what names a note, or where it is, changed: the links that cross spaces, and the links into it
@@ -197,10 +214,11 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
   for (const id of idsOf(bodyChanged)) {
     const n = bodies.get(id);
     if (!n) continue;
+    const text = shown.get(id) ?? n.markdown;
     await step("the backup and content hooks of the text", [id], async () => {
-      await enqueueBackup({ workspaceId, nodeId: id, markdown: n.markdown, message: `RECEIVED: ${n.title}` });
+      await enqueueBackup({ workspaceId, nodeId: id, markdown: text, message: `RECEIVED: ${n.title}` });
       // the body and the actor too, as a local body save gives them: the website's hook takes an emptied published note off the static copy with them (final review of PR #1941, point 1)
-      await nodeContentCommitted({ workspaceId, nodeId: id, text: `${n.title}\n\n${n.markdown}`, markdown: n.markdown, actor }, RECEIVED);
+      await nodeContentCommitted({ workspaceId, nodeId: id, text: `${n.title}\n\n${text}`, markdown: text, actor }, RECEIVED);
     });
   }
   // an attribute value set or removed: what a local write of it runs after commit (nodeCommits.ts: the uploads it names, `aliases` re-links, and the modules that

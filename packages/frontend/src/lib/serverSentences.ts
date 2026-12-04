@@ -238,6 +238,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   join_digest_mismatch: "The copy doesn't match the original. Start joining again.",
   stamp_clock_ahead: "This device's clock is too far ahead. Set the right time and try again.",
   sync_unit_in_conflict: "This note has two versions nobody has chosen between yet. Choose one first.",
+  shown_view_unplaceable: "This note was changed on two devices and its paragraphs could not be matched up, so nothing was saved. Reopen the note and try again.",
   focus_not_found: "That focus record doesn't exist.",
   focus_still_running: "End the focus first: only a finished one has an end time to change.",
   bundle_bad_have: "The other device didn't say what it already has.",

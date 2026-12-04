@@ -18,16 +18,21 @@ import { systemJobOf } from "../spine/systemJobs.js";
 import { nodeContentCommitted } from "./nodeCommits.js";
 import { assertNoteSize } from "./noteSize.js";
 import { moveAnchorsForBodyChange, linkBlockNodeAnchors, adoptAnchorsInto, anchorExcerpts, type AdoptAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
+import type { AnchorFact } from "../spine/stampedMerge/index.js";
+import { shownBlocksOf } from "./shownBody.js";
 
 export type BodyChange = {
   workspaceId: string;
   nodeId: string;
-  /** The note's title and body as they now stand (after the UPDATE). */
+  /** The note's title and STORED body as they now stand (after the UPDATE). What is derived reads the text the note shows (services/shownBody.ts), which is
+   *  this body unless the write left a merged view standing (see applyBodyChange). */
   title: string;
   markdown: string;
   /** The body this write replaced, or null if the caller does not have it. Block anchors move from it to
    *  `markdown`; without it they are found again by their quoted text (services/blockAnchors/mapping.ts). */
   previousMarkdown: string | null;
+  /** The anchors as they stand on previousMarkdown, when their rows were measured on another text (moveAnchorsForBodyChange placedOnBefore). */
+  anchorsOnPrevious?: readonly AnchorFact[];
   /** The editor's own CodeMirror ChangeSet (toJSON) for this save and its device, if it sent one. Unverified:
    *  the ChangeSet is used only if it turns `previousMarkdown` into `markdown` exactly. */
   bodyChange?: EditorBodyChange;
@@ -63,12 +68,24 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // inside the write transaction, so the UPDATE rolls back with it.
   assertNoteSize({ title, markdown });
   if (change.renamed) await relinkTarget(workspaceId, [nodeId]);
+  // What the note shows now, through the one answer (services/shownBody.ts). A write of the body ends every other head of it, so after one the note shows
+  // `markdown`. A write that left the body alone (its title, the undo of a title) leaves a merged view standing, and the stored body the caller holds
+  // (a `RETURNING *`) is then only the winning head: nothing of the body moved, so no anchor, paragraph row or attribute is written (that would write the
+  // merge back as a write, decision sync-merge-is-join point 4), and what is derived is derived from the shown text, as a received bundle does
+  // (services/receivedDerivation.ts step 2). The backup keeps the stored body: it is a copy of the unit (stampedMerge/README 「誰讀哪一份」).
+  const view = await shownBlocksOf(workspaceId, nodeId);
+  if (view && view.markdown !== markdown) {
+    await deriveFromBody(workspaceId, nodeId, view.markdown, undefined, view.anchors);
+    await enqueueBackup({ workspaceId, nodeId, markdown, message: `${backupPrefix}: ${title}`, triggeredByEventId: eventId });
+    await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${view.markdown}`, triggeredByEventId: eventId, actor, markdown: view.markdown });
+    return;
+  }
   // The anchors first, in the same transaction as the body: a block's identity is its anchor, so the block nodes
   // below read the positions that just followed this change (services/blockAnchors, services/blockNodes.ts).
-  if (change.previousMarkdown !== markdown) {
+  if (change.previousMarkdown !== markdown || change.anchorsOnPrevious) {
     await moveAnchorsForBodyChange({
       workspaceId, noteId: nodeId, before: change.previousMarkdown, after: markdown, bodyChange: change.bodyChange,
-      cause: { actor, eventId },
+      cause: { actor, eventId }, ...(change.anchorsOnPrevious ? { placedOnBefore: change.anchorsOnPrevious } : {}),
     });
   }
   if (change.adoptAnchors?.length) await adoptAnchorsInto(workspaceId, nodeId, markdown, change.adoptAnchors, { actor, eventId });

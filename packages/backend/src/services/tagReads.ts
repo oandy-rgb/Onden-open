@@ -10,6 +10,7 @@ import { trashSubtreeIds } from "./nodeTrash.js";
 import { canSeeTag, readableScopeSql } from "./readPolicy.js";
 import { liveTagNodeSql, notTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { tagBlocks } from "./blockNodes.js";
+import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** Tag `id`'s definition (A1.4: a class_tag IS a node, so name, color, schema
  *  parts, markdown and times all come off its content_nodes row), or null. */
@@ -17,7 +18,7 @@ export async function readTagDetail(actor: ActorCtx, workspaceId: string, id: st
   if (!(await canSeeTag(actor, id))) return null;
   const result = await pool.query(
     `SELECT n.id, n.title AS name, n.tag_color AS color, CASE WHEN n.tag_schema IS NOT NULL THEN n.id ELSE NULL END AS schema_id,
-            n.markdown, n.created_at, n.updated_at,
+            ${SHOWN_MARKDOWN_OF_N} AS markdown, n.created_at, n.updated_at,
             n.tag_schema->'fields'    AS fields,
             n.tag_schema->'views'     AS views,
             n.tag_schema->'behaviour' AS behaviour,

@@ -6,7 +6,10 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
-import { q, getWorkspaceId } from "../db.js";
+import { q, getWorkspaceId, withTransaction } from "../db.js";
+import { putBlob } from "../services/blobs.js";
+import { refreshShownBodies } from "../services/shownBody.js";
+import { sha256Hex } from "../utils.js";
 
 let ownWorkspace = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => ownWorkspace }));
@@ -55,6 +58,22 @@ const send = (a: ActorCtx, url: string, method: string, body: unknown = {}) =>
 const PAGES_VALUE = JSON.stringify({ version: 1, runs: [{ id: "b1", kind: "blank" }, { id: "r1", kind: "pdf", file: "/api/media/paged-fidelity.pdf", from: 1, to: null }] });
 const PDF_TEXT_VALUE = JSON.stringify({ "r1:1": "第一頁的文字" });
 
+const MERGED_BASE = "Merged first.\n\nMerged second.\n";
+const MERGED_HERE = MERGED_BASE.replace("first.", "first, here.");
+const MERGED_THERE = MERGED_BASE.replace("second.", "second, there.");
+const MERGED_SHOWN = "Merged first, here.\n\nMerged second, there.\n";
+
+/** Give `noteId`'s body a second head, `there`, made from `base` (as another node's change bundle leaves it) and work out what the note shows
+ *  (services/shownBody.ts). The note's own last save was made from `base` too; its stamp records it (`meta.base`), as the writer does. */
+async function seedTwoHeads(workspaceId: string, noteId: string, base: string, there: string): Promise<void> {
+  await putBlob(base);
+  await seedQ(`UPDATE sync_stamps SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('base', $3::text)
+               WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [workspaceId, noteId, sha256Hex(base)]);
+  await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, meta, value)
+               VALUES ($1, 'content_nodes', $2, 'body', 'fidelity-other-node', 1, '', 0, 0, jsonb_build_object('base', $3::text), $4)`, [workspaceId, noteId, sha256Hex(base), there]);
+  await withTransaction(() => refreshShownBodies(workspaceId, [noteId]));
+}
+
 describe.skipIf(!enabled)("a restored backup keeps what a person would notice", () => {
   let ws = "";
   let solo: ActorCtx;
@@ -62,6 +81,11 @@ describe.skipIf(!enabled)("a restored backup keeps what a person would notice", 
   let spaceB = "";
   let source: Map<string, NoteView>;
   let restored: Map<string, NoteView>;
+  let shownBefore = "";
+  let shownAfter = "";
+  let copyRows = -1;
+  /** What the editor loads (GET /api/nodes/:id). */
+  const shownText = async (id: string) => ((await (await send(solo, `/api/nodes/${id}`, "GET")).json()) as { markdown: string }).markdown;
   const stamp = randomUUID().slice(0, 6);
 
   const create = async (title: string, markdown: string, extra: Record<string, unknown> = {}) => {
@@ -109,6 +133,12 @@ describe.skipIf(!enabled)("a restored backup keeps what a person would notice", 
       await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1, $2, $3, $4, 'text', 'ui')`, [ws, paged, key, value]);
     }
 
+    // A note whose body holds two heads (another device changed the second paragraph, as its change bundle leaves it): it shows them merged (migration 255).
+    const merged = await create("Merged", MERGED_BASE);
+    expect((await send(solo, `/api/nodes/${merged}`, "PATCH", { markdown: MERGED_HERE, base_markdown: MERGED_BASE })).status).toBe(200);
+    await seedTwoHeads(ws, merged, MERGED_BASE, MERGED_THERE);
+    shownBefore = await shownText(merged);
+
     source = await noteViewsOf(ws);
     const zip = Buffer.from(await (await app(solo).request("/api/backup/full.zip")).arrayBuffer());
     const up = await app(solo).request("/api/backup/restore/upload", { method: "POST", headers: { "content-type": "application/zip" }, body: new Uint8Array(zip) });
@@ -116,6 +146,17 @@ describe.skipIf(!enabled)("a restored backup keeps what a person would notice", 
     const done = await applyAndWait(app(solo), uploadId, spaceB, "empty");
     expect(done.status, await done.clone().text()).toBe(200);
     restored = await noteViewsOf(ws);
+    const mergedCopy = (await q<{ id: string }>(`SELECT n.id::text FROM content_nodes n JOIN spaces s ON s.id = n.space_id WHERE n.workspace_id = $1 AND n.title = 'Merged' AND s.id = $2`, [ws, spaceB])).rows[0]!.id;
+    shownAfter = await shownText(mergedCopy);
+    copyRows = Number((await q<{ n: string }>(
+      `SELECT ((SELECT count(*) FROM note_shown_bodies WHERE node_id = $1) + (SELECT count(*) FROM sync_stamp_heads WHERE row_key = $1::text AND field = 'body'))::text AS n`, [mergedCopy])).rows[0]!.n);
+  });
+
+  // note_shown_bodies is not in a backup (backupInventory.ts NODE_TABLES): the backup carries the shown text as the body, so the copy holds one head and no row
+  it("a note that showed two heads merged comes back showing that text, as its one head (no projection row to rebuild)", () => {
+    expect(shownBefore).toBe(MERGED_SHOWN);
+    expect(shownAfter).toBe(MERGED_SHOWN);
+    expect(copyRows).toBe(0);
   });
 
   const inSpace = (views: Map<string, NoteView>, name: string) => [...views.values()].filter((v) => v.space === name).sort((a, b) => a.key.replace(/^[^|]*/, "").localeCompare(b.key.replace(/^[^|]*/, "")));

@@ -22,6 +22,8 @@ import { readableScopeSql } from "../../../services/readPolicy.js";
 import { LISTED_NODE_SQL } from "../../../spine/reservedNodes.js";
 import { nodeAliasesSql } from "../../../services/wikilinkEdges.js";
 import { noteIdsHoldingAnchors, validAnchorRangesByNote } from "../../../services/blockAnchors/index.js";
+import { SHOWN_MARKDOWN_OF_CN } from "../../../services/shownBodySql.js"; // the text a note shows (services/shownBody.ts)
+
 
 type ExcerptHost = { id?: unknown; markdown?: unknown };
 type SourceNote = ServedPage & { markdown: string };
@@ -45,7 +47,7 @@ export async function expandPublishedExcerpts(
   const params: unknown[] = [workspaceId, holders];
   const scope = readableScopeSql(actor, "cn", params);
   const rows = await q<{ id: string; title: string; slug: string; aliases: string[]; markdown: string }>(
-    `SELECT cn.id::text, cn.title, cn.slug, ${nodeAliasesSql("cn")} AS aliases, cn.markdown
+    `SELECT cn.id::text, cn.title, cn.slug, ${nodeAliasesSql("cn")} AS aliases, ${SHOWN_MARKDOWN_OF_CN} AS markdown
        FROM content_nodes cn
       WHERE cn.workspace_id = $1 AND cn.node_type = 'content' AND ${LISTED_NODE_SQL("cn")} AND ${scope}
         AND cn.id = ANY($2::uuid[])

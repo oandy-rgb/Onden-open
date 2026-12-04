@@ -1182,9 +1182,11 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     for (const p of [a, b]) expect(await unitNotRows(p), p.name).toEqual({ differ: 0, missing: 0 });
   }, 600_000);
 
-  // round 3, point 11: a review card on the paragraph of an anchor the losing write minted (8a). Pinned as it is: the card travels with its paragraph row and stays; the next
-  // save hides the row on the node that saves (not on the other until it saves) and keeps the card on it, so the card is on a paragraph that is not in the note.
-  it("round 3, 11: a review card on the paragraph of the losing write's anchor: kept, on a row each node hides as soon as it holds the winning body (batch 4a)", async () => {
+  // round 3, point 11: a review card on the paragraph of an anchor the losing write minted (8a). The card travels with its paragraph row and stays. The two writes
+  // changed different paragraphs, so every node shows them merged (services/shownBody.ts; decision sync-merge-is-join point 4): the losing write's paragraph is in
+  // the text the note shows, and its row is shown with it, the card on it. Its anchor row stays `lost` (anchors are measured on the stored body, the winning head).
+  // A person's next save that drops the paragraph ends the heads; the row is then hidden on both, the card kept on it.
+  it("round 3, 11: a review card on the paragraph of the losing write's anchor: kept, on a row shown while the merged view shows its paragraph, hidden once a save drops it", async () => {
     const { a, b } = await threeNodes(22);
     const note = await newNote(a, "fbfbfbfb-fbfb-4fbf-8fbf-fbfbfbfbfbfb", "Card");
     await write(a, note, "First paragraph stays {plan}\n\nSecond paragraph stays\n");
@@ -1202,12 +1204,15 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
               (SELECT x.status FROM block_anchors x WHERE x.note_id = $1 AND x.quote = 'A new paragraph only A writes {plan}') AS status`, [note])).rows[0]!);
     const exchanged = [await card(a), await card(b)];
     expect(exchanged[1]).toEqual(exchanged[0]);
-    expect(exchanged[0]).toEqual({ cards: 1, hidden: true, status: "lost" }); // the card came along with its paragraph row; the anchor is lost, so its row is hidden (deriveBlockRows: on A when it took B's body, on B when it took the row)
+    // the card came along with its paragraph row; the paragraph is in the merged text both nodes show, so its row is not hidden (deriveBlockRows reads the shown text)
+    expect(exchanged[0]).toEqual({ cards: 1, hidden: false, status: "lost" });
+    const shownOn = (p: Peer) => onNode(p.node, async () => (await q<{ m: string }>(`SELECT markdown AS m FROM note_shown_bodies WHERE node_id = $1`, [note])).rows[0]?.m);
+    expect([await shownOn(a), await shownOn(b)]).toEqual(Array(2).fill("First paragraph stays {plan}\n\nSecond paragraph stays, B edited it\n\nA new paragraph only A writes {plan}\n"));
     await write(a, note, "First paragraph stays {plan}\n\nSecond paragraph stays, B edited it, A saved\n");
     await exchange(a, b); await exchange(b, a);
     const saved = [await card(a), await card(b)];
-    // the card stays, on a hidden paragraph row on both (hidden_at is derived on each node, only whether it is set compared: DERIVED_PER_NODE_COLUMNS; before
-    // batch 4a B hid it only at its own next save)
+    // the save dropped the paragraph: the card stays, on a hidden paragraph row on both (hidden_at is derived on each node, only whether it is set compared:
+    // DERIVED_PER_NODE_COLUMNS)
     expect(saved).toEqual([{ cards: 1, hidden: true, status: "lost" }, { cards: 1, hidden: true, status: "lost" }]);
   }, 600_000);
 

@@ -12,7 +12,7 @@ import { assertWriteModeAllows } from "../../spine/toolScope.js";
 import { StatusError } from "../../statusError.js";
 import { setNodeAttribute } from "../../services/attributeWrites.js";
 import { recordAttributeChange } from "../../services/attributeChange.js";
-import { noteAnchorRanges } from "../../services/blockAnchors/index.js";
+import { shownBlocksOf } from "../../services/shownBody.js";
 import { taskLinesShown } from "../../services/taskLineDisplay.js";
 import { readableNote, type AgentTool, type ReadableNote } from "../../services/agentTools/index.js";
 
@@ -42,9 +42,10 @@ async function slidesDataOf(nodeId: string): Promise<SlidesData> {
 
 /** The note's pages as the app cuts them: paragraph anchors keep a heading's page key steady across title edits. */
 async function pagesOfNote(workspaceId: string, note: ReadableNote): Promise<SlidePage[]> {
-  // A task line shows its task's status, as every reader does (services/taskLineDisplay.ts). Only the box changes: the page keys
-  // (they follow the headings) and the ranges into the note's markdown stay what setSlideLayout and updateNode read.
-  return pagesOf(await taskLinesShown(workspaceId, note.id, note.markdown), await noteAnchorRanges(workspaceId, note.id));
+  // note.markdown is the text the note shows (readableNote), and a task line shows its task's status, as every reader does (services/taskLineDisplay.ts).
+  // Only the box changes, so the anchors measured on the shown text stand on it too: a page of a merged view keeps its key (services/shownBody.ts), and
+  // the ranges into the note's markdown stay what setSlideLayout and updateNode read.
+  return pagesOf(await taskLinesShown(workspaceId, note.id, note.markdown), (await shownBlocksOf(workspaceId, note.id))?.anchors ?? []);
 }
 
 const noteNotFound = () => new StatusError(404, "note not found");

@@ -152,6 +152,10 @@
   "class": "derived",
   "note": "worked out from note text"
  },
+ "note_shown_bodies": {
+  "class": "derived",
+  "note": "what a note shows while its body unit holds more than one head: the heads merged as a view (services/shownBody.ts refreshShownBodies, the one writer), worked out from the unit alone on every node; never a write, so it never travels (a bundle or a snapshot carries the heads, the receiver works it out again: migration 255, decision sync-merge-is-join point 4)"
+ },
  "node_embeddings": {
   "class": "derived",
   "note": "worked out from note text"

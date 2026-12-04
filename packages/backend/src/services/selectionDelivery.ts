@@ -9,6 +9,7 @@ import { AgentSessionError, selectionError } from "./agentSessionError.js";
 import { loadSession, type AgentSession } from "./agentSessionStore.js";
 import { createSuggestions } from "./aiSuggestions.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export async function deliverSelectionResult(session: AgentSession, actor: ActorCtx, text: string): Promise<void> {
   // A cancelled (or otherwise ended) session leaves nothing behind. A cancel that comes
@@ -18,7 +19,7 @@ export async function deliverSelectionResult(session: AgentSession, actor: Actor
     throw new AgentSessionError("session_ended", `session is ${now?.status ?? "gone"}`, 409);
   }
   const note = (await q<{ markdown: string }>(
-    `SELECT markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [session.workspace_id, session.node_id])).rows[0];
+    `SELECT ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [session.workspace_id, session.node_id])).rows[0];
   if (!note) throw new AgentSessionError("not_found", "note not found", 404);
   const found = findSelection(note.markdown, session.prompt);
   // The selection is no longer there as it was sent: nothing is proposed.

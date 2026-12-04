@@ -22,6 +22,7 @@ import { cutParagraphAt, dice, findCutParagraph, findQuote, KEEP_MOVED, lineTabl
 import { deriveChangeSet } from "./changes.js";
 import type { AnchorStatus } from "@onden/contract";
 import { splitAnchorSpan } from "@onden/markdown";
+import type { AnchorFact, MoveAnchorsFn } from "../../spine/stampedMerge/index.js";
 
 export const FIND_BUDGET = 5;
 
@@ -175,3 +176,17 @@ function moveByPositionThenQuote(anchors: AnchorState[], ctx: MoveContext): Move
   }
   return out as MovedAnchor[];
 }
+
+// ── The anchors of a body version as facts (spine/stampedMerge/body.ts AnchorFact) ───────────────────────────────────────────────────────────────────────────
+const factOfAnchor = (a: Pick<AnchorState, "anchorId" | "span" | "quote" | "status" | "candidate" | "recoveryPending">): AnchorFact => ({
+  anchorId: a.anchorId, status: a.status, from: a.span.from, to: a.span.to, candidate: a.candidate ? { ...a.candidate } : null,
+  quote: a.quote.text, prefix: a.quote.prefix, suffix: a.quote.suffix, recoveryPending: a.recoveryPending,
+});
+export const anchorStateOfFact = (f: AnchorFact): AnchorState => ({
+  anchorId: f.anchorId, status: f.status, span: f.status === "valid" ? { from: f.from, to: f.to } : NO_POSITION, candidate: f.candidate,
+  quote: { text: f.quote, prefix: f.prefix, suffix: f.suffix }, recoveryPending: f.recoveryPending,
+});
+/** The one mover the merge core is given (spine/stampedMerge/body.ts MoveAnchorsFn): `moveAnchors` over facts, every position trusted and no find budget (the budget
+ *  is a cost limit of a save, never part of what a merge answers: every node must place the anchors of the same heads the same). Pure. */
+export const moveAnchorFacts: MoveAnchorsFn = (anchors, from, to) =>
+  moveAnchors(anchors.map(anchorStateOfFact), { before: from, after: to, trusted: () => true, findBudget: Number.MAX_SAFE_INTEGER }).map(factOfAnchor);

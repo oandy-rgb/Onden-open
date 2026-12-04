@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  KNOWN_RED_FILE, ciResultsProblems, entryArea, expiredEntries, judgeRedRun, parseList, stillListedButPassed, testArea, touched, validateList,
+  KNOWN_RED_FILE, ciResultsProblems, entryArea, expiredEntries, judgeRedRun, normalizeSeeds, parseList, stillListedButPassed, testArea, touched, validateList,
 } from "../../../../../scripts/ci/knownRedLib.mjs";
 import { RESULTS_ENV, TestResultsReporter, testResultsReporters } from "../../../../../scripts/lib/testResultsReporter.mjs";
 
@@ -246,5 +246,49 @@ describe("the merge gate's judgement of a red run (judgeRedRun; the whole gate: 
     const out = judge({ entries: [{ ...good, until: "2026-12-02" }] });
     expect(out.refusals.join()).toMatch(/到期/);
     expect(out.released).toEqual([]);
+  });
+});
+
+describe("a test whose name carries its random seed (normalizeSeeds: only the seed numbers are ignored)", () => {
+  const SHARD = "Backend — real Postgres (1/4)";
+  const FILE = "packages/backend/src/test/stampedSawThreeNodes.integration.test.ts";
+  const name = (seed: number, round = "round 3/11") => `${FILE} > saw on three nodes > seed ${seed} (replay: ONDEN_SAW_SEED=${seed - 1}): ${round}`;
+  const MSG = "AssertionError: B 10 的 parent 兩台不同";
+  const listed = { ...good, test: name(0, "round 3/11").replace("seed 0", "seed *").replace("SEED=-1", "SEED=*"), jobs: ["Backend — real Postgres"],
+    signature: "parent 兩台不同", until: "2099-01-01" };
+  const red = (id: string, messages = [MSG]) => {
+    const [f, ...t] = id.split(" > ");
+    return { numFailedTestSuites: t.length, testResults: [{ name: `/w/${f}`, message: "", assertionResults: [{ ancestorTitles: t.slice(0, -1), title: t.at(-1), status: "failed", failureMessages: messages }] }],
+      onden: { reason: "failed", unhandledErrors: 0, unexpectedSkips: 0 } };
+  };
+  const judge = (id: string, messages?: string[]) => judgeRedRun({
+    entries: [listed], jobs: [{ name: SHARD, conclusion: "failure", steps: [{ name: "Suite on real Postgres (shard 1 of 4)", conclusion: "failure" }] }],
+    results: (a: string, f: string) => (a === "test-results-backend-postgres-1" && f === "backend-postgres.json" ? red(id, messages) : null),
+    changed: ["docs/deploy-log.md"], tree: { has: () => false, read: () => null }, today: "2026-12-03" });
+
+  it("rewrites only `seed <n>` and `<UPPER>_SEED=<n>`; other words and numbers stay", () => {
+    expect(normalizeSeeds("a > seed 431709 (replay: ONDEN_SAW_SEED=431708): round 3/11")).toBe("a > seed * (replay: ONDEN_SAW_SEED=*): round 3/11");
+    expect(normalizeSeeds("PROPS_SEED=7 MERGE_INVARIANT_SEED=12 seed 5")).toBe("PROPS_SEED=* MERGE_INVARIANT_SEED=* seed *");
+    expect(normalizeSeeds("seed * (replay: ONDEN_SAW_SEED=*)")).toBe("seed * (replay: ONDEN_SAW_SEED=*)");
+    expect(normalizeSeeds("seeded 5 times, reseed 9, ratio 3/11, lowercase_seed=4")).toBe("seeded 5 times, reseed 9, ratio 3/11, lowercase_seed=4");
+  });
+
+  it("an entry written with `seed *` is valid, and catches the run's `seed 431709` red", () => {
+    expect(check([listed]).join()).not.toMatch(/test 要寫成/);
+    expect(judge(name(431709))).toEqual({ refusals: [], released: [{ test: name(431709), job: SHARD, issue: good.issue }] });
+    expect(judge(name(9000001)).refusals).toEqual([]);
+  });
+
+  it("does not let through a red of another name, another message, or another non-seed number", () => {
+    expect(judge(name(431709).replace("saw on three nodes", "saw on two nodes")).refusals.join()).toMatch(/不在 main 已知紅清單上/);
+    expect(judge(name(431709), ["AssertionError: something else broke"]).refusals.join()).toMatch(/signature 不同/);
+    expect(judge(name(431709, "round 4/11")).refusals.join()).toMatch(/不在 main 已知紅清單上/);
+  });
+
+  it("the entry is asked to go when its test passed under any seed and failed under none", () => {
+    const passed = (id: string, status: string) => { const [f, ...t] = id.split(" > "); return { testResults: [{ name: `/w/${f}`, assertionResults: [{ ancestorTitles: t.slice(0, -1), title: t.at(-1), status, failureMessages: [] }] }] }; };
+    expect(stillListedButPassed([listed], [passed(name(5), "passed")]).join()).toMatch(/刪掉/);
+    expect(stillListedButPassed([listed], [passed(name(5), "passed"), passed(name(6), "failed")])).toEqual([]);
+    expect(stillListedButPassed([listed], [passed(name(5, "round 4/11"), "passed")])).toEqual([]);
   });
 });

@@ -47,6 +47,15 @@ export function repoPath(abs) {
   return i >= 0 ? abs.replaceAll("\\", "/").slice(i + 1) : abs;
 }
 export const testFileOf = (id) => id.split(" > ")[0];
+/**
+ * A property test may put its random seed in its own name, so the name differs on every run. Both sides of every comparison
+ * (an entry's `test`, a result's id) go through this: only `seed <n>` and `<UPPER_CASE>SEED=<n>` (ONDEN_SAW_SEED=, PROPS_SEED=,
+ * MERGE_INVARIANT_SEED=…) lose their number, to `seed *` and `XXX_SEED=*`; every other character and number stays. The entry's
+ * `signature` still has to match the failure message, so this lets in no other red.
+ *   sameTest("a.test.ts > seed 431709 (replay: ONDEN_SAW_SEED=431708): t", "a.test.ts > seed * (replay: ONDEN_SAW_SEED=*): t") → true
+ */
+export const normalizeSeeds = (id) => id.replace(/\bseed \d+/g, "seed *").replace(/\b([A-Z][A-Z_]*SEED)=\d+/g, "$1=*");
+export const sameTest = (a, b) => normalizeSeeds(a) === normalizeSeeds(b);
 
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const validDay = (d) => typeof d === "string" && DAY.test(d) && addDays(d, 0) === d;
@@ -73,7 +82,8 @@ export function validateList(entries, { base = [], today, exists }) {
   const errors = [];
   if (entries.length > MAX_ENTRIES) errors.push(`清單最多 ${MAX_ENTRIES} 筆，現在 ${entries.length} 筆：先修掉一筆再加`);
   const seen = new Set();
-  const before = new Map(base.map((e) => [e?.test, e]));
+  const key = (t) => (typeof t === "string" ? normalizeSeeds(t) : t);
+  const before = new Map(base.map((e) => [key(e?.test), e]));
   entries.forEach((e, i) => {
     const at = `第 ${i + 1} 筆${typeof e?.test === "string" ? `（${e.test}）` : ""}`;
     if (!e || typeof e !== "object" || Array.isArray(e)) { errors.push(`${at}：不是物件`); return; }
@@ -82,8 +92,8 @@ export function validateList(entries, { base = [], today, exists }) {
     if (typeof e.test !== "string" || !e.test.includes(" > ")) errors.push(`${at}：test 要寫成「檔案路徑 > 測試名稱」，和 vitest 印的一樣`);
     else {
       if (!exists(testFileOf(e.test))) errors.push(`${at}：測試檔 ${testFileOf(e.test)} 不存在`);
-      if (seen.has(e.test)) errors.push(`${at}：同一則測試列了兩次`);
-      seen.add(e.test);
+      if (seen.has(key(e.test))) errors.push(`${at}：同一則測試列了兩次`);
+      seen.add(key(e.test));
     }
     if (!Array.isArray(e.jobs) || e.jobs.length === 0) errors.push(`${at}：jobs 要列出會紅的必跑工作`);
     else for (const j of e.jobs) if (typeof j !== "string" || !RESULT_JOBS.some((r) => jobMatches(j, r.job))) errors.push(`${at}：jobs 的「${j}」不是有逐則結果的必跑工作（${RESULT_JOBS.map((r) => r.job).join("、")}）`);
@@ -100,7 +110,7 @@ export function validateList(entries, { base = [], today, exists }) {
       if (typeof e.extended !== "string" || !OWNER_CONSENT_LINK.test(e.extended)) errors.push(`${at}：extended 要是擁有者同意延期的連結（本 repo 的 issue 或留言）`);
       if (e.until > addDays(e.added, EXTENDED_TERM_DAYS)) errors.push(`${at}：延期一次最多到 added 加 ${EXTENDED_TERM_DAYS} 天（${addDays(e.added, EXTENDED_TERM_DAYS)}），現在是 ${e.until}`);
     } else if (e.until > addDays(e.added, TERM_DAYS)) errors.push(`${at}：until 最多是 added 加 ${TERM_DAYS} 天（${addDays(e.added, TERM_DAYS)}），現在是 ${e.until}；延期要附擁有者同意的連結（extended）`);
-    const was = before.get(e.test);
+    const was = before.get(key(e.test));
     if (was && typeof was === "object") {
       if (was.added !== e.added) errors.push(`${at}：added 不能改（main 上是 ${was.added}）：期限從加入那天算`);
       if ("extended" in was && (was.until !== e.until || was.extended !== e.extended)) errors.push(`${at}：已經延期過一次（${was.extended}），不能再延`);
@@ -122,8 +132,8 @@ export function testsInReport(report) {
  */
 export function stillListedButPassed(entries, reports) {
   const passed = new Set(); const failed = new Set();
-  for (const r of reports) for (const t of testsInReport(r)) (t.status === "passed" ? passed : t.status === "failed" ? failed : new Set()).add(t.id);
-  return entries.filter((e) => passed.has(e.test) && !failed.has(e.test)).map((e) => `${e.test} 在這次 main 的 run 裡通過了：修好了就把這一筆從 ${KNOWN_RED_FILE} 刪掉（${e.issue}）`);
+  for (const r of reports) for (const t of testsInReport(r)) (t.status === "passed" ? passed : t.status === "failed" ? failed : new Set()).add(normalizeSeeds(t.id));
+  return entries.filter((e) => passed.has(normalizeSeeds(e.test)) && !failed.has(normalizeSeeds(e.test))).map((e) => `${e.test} 在這次 main 的 run 裡通過了：修好了就把這一筆從 ${KNOWN_RED_FILE} 刪掉（${e.issue}）`);
 }
 
 // ---- area: what an entry covers ----
@@ -313,7 +323,7 @@ export function judgeRedRun({ entries, jobs, results, changed, tree, today }) {
       if (failed.length === 0) { refusals.push(`${at}的「${step.name}」紅了，逐則結果裡卻沒有紅的測試，不能靠清單放行`); continue; }
       if ((report.numFailedTestSuites ?? 0) > explainedSuites(failed).size) refusals.push(`${at}的「${step.name}」有測試以外的失敗（beforeAll／afterAll 之類），不能靠清單放行`);
       for (const t of failed) {
-        const entry = entries.find((e) => e.test === t.id && (e.jobs ?? []).some((j) => jobMatches(j, job.name)));
+        const entry = entries.find((e) => sameTest(e.test, t.id) && (e.jobs ?? []).some((j) => jobMatches(j, job.name)));
         if (!entry) { refusals.push(`${at}：${t.id} 紅了，不在 main 已知紅清單上（或清單沒列這個工作）`); continue; }
         let signature;
         try { signature = new RegExp(entry.signature); } catch { refusals.push(`${at}：${t.id} 那一筆的 signature 不是有效的正規表示式`); continue; }

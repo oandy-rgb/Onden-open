@@ -14,6 +14,7 @@ import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import type { ActorCtx } from "../types.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export type TagIdentity = { id: string; name: string; color: string | null; schema_id: string | null };
 
@@ -135,6 +136,6 @@ export async function applyTagIdentity(
 async function tagNameCommitted(ws: string, id: string, eventId?: string): Promise<void> {
   await relinkTarget(ws, [id]);
   const row = (await q<{ title: string; markdown: string | null }>(
-    `SELECT title, markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [ws, id])).rows[0];
+    `SELECT title, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [ws, id])).rows[0];
   if (row) await nodeContentCommitted({ workspaceId: ws, nodeId: id, text: `${row.title}\n\n${row.markdown ?? ""}`, triggeredByEventId: eventId });
 }

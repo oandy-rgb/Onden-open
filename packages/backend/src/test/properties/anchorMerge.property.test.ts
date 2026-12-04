@@ -7,7 +7,8 @@ import fc from "fast-check";
 import { dice } from "../../services/blockAnchors/similarity.js";
 import { mergeBody } from "../../services/eventLog/bodyMergeMoves.js";
 import { canonical, type Cell } from "../../spine/stampedMerge/unit.js";
-import { anchorsOfVersion, mergeAnchors, resolveBodyAnchors, type AnchorFact, type BodyVersion, type MoveAnchorsFn } from "../../spine/stampedMerge/body.js";
+import { anchorsOfVersion, resolveBodyAnchors, type AnchorFact } from "../../spine/stampedMerge/body.js";
+import { mergeAnchors, type BodyVersion, type MoveAnchorsFn } from "../../spine/stampedMerge/anchorMerge.js";
 import { chooseAnchorHead, parseAnchorUnit } from "../../spine/stampedMerge/anchorUnit.js";
 /** spine/stampedMerge/anchorUnit.ts ANCHOR_UNIT_BYTES_MAX (migration 215 anchor_unit_bytes_max): the largest unit a node takes, in bytes of its text. */
 const ANCHOR_UNIT_BYTES_MAX = 16_000_000;

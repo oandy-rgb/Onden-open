@@ -55,6 +55,8 @@ import { attributeValues, bundleMedia, rewriteMediaRefs, linkNameKey, replaceWik
 import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { requirePerson } from "../spine/authority.js";
 import { isTag, isCanvas } from "@onden/markdown/contract";
+import { SHOWN_MARKDOWN_OF_CN, SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
+import { shownBlocksOf, shownBodiesOf } from "./shownBody.js";
 import { taskLinesShown } from "./taskLineDisplay.js";
 
 export type ExportNode = {
@@ -308,7 +310,7 @@ export type VaultIndexRow = {
  *  backup, since the app makes it again on the day it is opened. A day with anything on it stays. The title test is
  *  the SQL spelling of @onden/markdown dayNoteDate. */
 const EMPTY_DAY_NOTE_SQL = `(cn.node_type = 'content' AND cn.hidden = false AND cn.title ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-  AND btrim(COALESCE(cn.markdown, '')) = ''
+  AND btrim(COALESCE(${SHOWN_MARKDOWN_OF_CN}, '')) = ''
   AND NOT EXISTS (SELECT 1 FROM content_nodes child WHERE child.parent_id = cn.id)
   AND NOT EXISTS (SELECT 1 FROM node_tags nt WHERE nt.node_id = cn.id)
   AND NOT EXISTS (SELECT 1 FROM node_attributes na WHERE na.node_id = cn.id)
@@ -326,7 +328,7 @@ export async function vaultIndex(actor: ActorCtx | null, workspaceId: string, sc
   if (scope === "export") {
     // A tag page with no text of its own is not a note: its tag travels in each
     // note's frontmatter, and a file for it would come back as a plain note.
-    where = `(cn.node_type = 'content' OR (${tagNodeSql("cn")} AND COALESCE(cn.markdown, '') <> ''))
+    where = `(cn.node_type = 'content' OR (${tagNodeSql("cn")} AND COALESCE(${SHOWN_MARKDOWN_OF_CN}, '') <> ''))
              AND cn.hidden = false AND ${readableScopeSql(actor, "cn", params)}`;
   } else {
     const live = readableScopeSql(actor, "cn", params);
@@ -337,7 +339,7 @@ export async function vaultIndex(actor: ActorCtx | null, workspaceId: string, sc
   const result = await q<VaultIndexRow>(
     `SELECT cn.id, cn.slug, cn.parent_id::text AS parent_id, cn.title, cn.node_type, cn.hidden,
             (cn.deleted_at IS NOT NULL OR NOT ${taskHostLiveSql("cn")}) AS deleted,
-            btrim(COALESCE(cn.markdown, '')) <> '' AS has_text
+            btrim(COALESCE(${SHOWN_MARKDOWN_OF_CN}, '')) <> '' AS has_text
        FROM content_nodes cn
       WHERE cn.workspace_id = $1 AND NOT ${EMPTY_DAY_NOTE_SQL} AND ${where}
       ORDER BY cn.title, cn.id`,
@@ -519,8 +521,11 @@ export async function writeVault(
   let notes = 0;
   for (let at = 0; at < index.length; at += BATCH) {
     const ids = index.slice(at, at + BATCH).map((n) => n.id);
+    // An export and a backup both write the text each note SHOWS (services/shownBody.ts: its heads merged, while it holds two). A backup carries no stamp and
+    // no head, so the text it carries is the only way the merge a person saw comes back: a restored note holds that text as its one head, and shows it with no
+    // projection row to rebuild. Its anchors sidecar is measured on the same text (backupArchive.ts sideData).
     const rows = (await q<VaultNote>(
-      `SELECT id, slug, title, COALESCE(markdown, '') AS markdown, updated_at::text AS updated_at,
+      `SELECT id, slug, title, COALESCE(${SHOWN_MARKDOWN_OF_CONTENT_NODES}, '') AS markdown, updated_at::text AS updated_at,
               created_at::text AS created_at, deleted_at::text AS deleted_at, node_type, parent_id::text,
               space_id::text, hidden, order_key, source_type, presentation, tag_color, tag_schema,
               ${holderViewsSql("content_nodes")} AS collection_views, reserved_key
@@ -532,12 +537,17 @@ export async function writeVault(
     const tagIdsByNode = await vaultTagIds(ids);
     const attributesByNode = await vaultAttributes(ids);
     // A Markdown export is read by Obsidian and by Onden's own import: each paragraph's identity travels as the ` ^id`
-    // at its line end (Obsidian's block id), which an import turns back into the same anchor. A backup keeps the text
-    // as stored and carries the anchors in its sidecar instead.
+    // at its line end (Obsidian's block id), which an import turns back into the same anchor. A backup writes the text
+    // without them and carries the anchors in its sidecar instead.
     const anchorsByNote = new Map<string, Array<{ id: string; from: number; to: number }>>();
     if (!backup) {
       for (const a of await anchorRowsForNotes(workspaceId, ids)) {
         if (a.status === "valid") anchorsByNote.set(a.note_id, [...(anchorsByNote.get(a.note_id) ?? []), { id: a.anchor_id, from: a.from, to: a.to }]);
+      }
+      // a note that shows a merged view: its anchors where they stand on that text (the rows were measured on the stored body)
+      for (const shown of (await shownBodiesOf(workspaceId, ids)).keys()) {
+        const view = await shownBlocksOf(workspaceId, shown);
+        if (view) anchorsByNote.set(shown, view.anchors);
       }
     }
 
@@ -553,7 +563,9 @@ export async function writeVault(
       if (base !== undefined) {
         const up = toRoot(folderDepth(base));
         const anchors = anchorsByNote.get(id);
-        // A task line shows its task's status (taskLineDisplay.ts); a backup keeps the text as stored. Only the box changes: the anchors stay true.
+        // n.markdown is the text the note shows (above); then a task line shows its task's status (taskLineDisplay.ts: measured on that same text).
+        // A backup keeps the boxes as written: it carries the tasks themselves, and a restored note's line takes its box from its task again. Only the
+        // box changes: the anchors stay true.
         const shown = backup ? n.markdown : await taskLinesShown(workspaceId, id, n.markdown);
         const text = anchors ? writeLegacyIds(shown, anchors).markdown : shown;
         const body = wikilinksByFileName(rewriteLinks(text, baseById, up), links, baseById, titleById);

@@ -7,6 +7,7 @@ import { NOT_SYSTEM_NODE_SQL } from "../spine/reservedNodes.js";
 import type { ActorCtx } from "../types.js";
 import { parseSearchQuery, snippetAround, type Snippet } from "@onden/markdown";
 import { textSearchEngine } from "./textSearch.js";
+import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
 import { pdfTextPlain } from "./pdfText.js";
 
 import { liveNodeSql } from "../spine/nodeSql.js";
@@ -125,10 +126,11 @@ export async function searchNodes(workspaceId: string, raw: string, actor: Actor
   // whole; OR / -excluded dropped). the extension's HTML snippet function is not used: it
   // returns HTML-escaped fragments (`&amp;`, `&lt;`) that the app showed
   // literally, over raw markdown.
+  // The body is the text the note shows (services/shownBody.ts); a task line's box is not part of a snippet's words (snippetPlainText drops it).
   // The PDF text is read only for the rows returned (a sub-select in the SELECT list is evaluated after the LIMIT), and only
   // used when the body has no match.
   const snippetCols = text
-    ? `, n.markdown AS snippet_body, ${text.keywords} AS snippet_terms`
+    ? `, ${SHOWN_MARKDOWN_OF_N} AS snippet_body, ${text.keywords} AS snippet_terms`
       + `, ${text.pdfText} AS snippet_pdf_text`
     : ``;
   // Pure-filter queries have no relevance, so they order by recency.

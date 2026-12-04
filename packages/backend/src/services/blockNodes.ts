@@ -234,7 +234,8 @@ async function storedBodyToDerive(workspaceId: string, noteId: string, markdown:
  *   shown: a row whose anchor starts a block of the text; hidden (kept, with its data) otherwise, unless it stands alone as a note (detached).
  *   `touched`: rows whose `updated_at` moves even when no column here changes (syncBlockNodes: their own tags changed). In the caller's transaction.
  */
-export async function deriveBlockRows(workspaceId: string, noteId: string, markdown: string, touched: ReadonlySet<string> = new Set()): Promise<void> {
+export async function deriveBlockRows(workspaceId: string, noteId: string, markdown: string, touched: ReadonlySet<string> = new Set(),
+  anchorsOnText?: ReadonlyArray<{ id: string; from: number }>): Promise<void> {
   if (!blocksParsable(markdown)) return; // too long to read: the rows stay as they are (syncBlockNodes says why)
   const rows = (await db.selectFrom("block_nodes").select(["id", "block_ref", "parent_block_id", "kind", "label", "text_cache", "hidden_at", "detached_note_id"])
     .where("workspace_id", "=", workspaceId).where("note_id", "=", noteId).execute()).map((r) => ({ ...r, hidden: r.hidden_at !== null }));
@@ -243,12 +244,13 @@ export async function deriveBlockRows(workspaceId: string, noteId: string, markd
   // Each block's anchor as syncBlockNodes gave it: of the valid anchors at its start, the first listed (listNoteAnchors' order; parseBlocks: the first listed for a
   // start wins). When that one is another note's row's (a paragraph standing alone as a note took it), the save made the block an anchor of its own: of the anchors
   // at that start that are a row's of this note, the newest (review of PR #1941, round 1, point 5: the row the save just wrote is the one shown, as on main).
-  const valid = (await listNoteAnchors(workspaceId, noteId)).filter((a) => a.status === "valid");
+  // `anchorsOnText`: where they stand on `markdown` when it is a merged view, not the text the rows were measured on (services/shownBody.ts shownBlocksOf)
+  const valid = anchorsOnText ? anchorsOnText.map((a) => ({ id: a.id, from: a.from }))
+    : (await listNoteAnchors(workspaceId, noteId)).filter((a) => a.status === "valid").map((a) => ({ id: a.anchorId, from: a.span.from }));
   const lent = valid.length === 0 ? new Set<string>() : new Set((await db.selectFrom("block_nodes").select("anchor_id")
-    .where("workspace_id", "=", workspaceId).where("note_id", "<>", noteId).where("anchor_id", "in", valid.map((a) => a.anchorId)).execute()).map((r) => r.anchor_id));
-  const at = (list: typeof valid) => list.map((a) => ({ id: a.anchorId, from: a.span.from }));
-  const all = parseBlocks(markdown, at(valid));
-  const own = parseBlocks(markdown, at(valid.filter((a) => refs.has(a.anchorId)).reverse()));
+    .where("workspace_id", "=", workspaceId).where("note_id", "<>", noteId).where("anchor_id", "in", valid.map((a) => a.id)).execute()).map((r) => r.anchor_id));
+  const all = parseBlocks(markdown, valid);
+  const own = parseBlocks(markdown, valid.filter((a) => refs.has(a.id)).reverse());
   for (const [i, b] of all.entries()) if (b.ref && lent.has(b.ref)) b.ref = own[i]?.ref ?? null;
   const byRef = new Map(rows.map((r) => [r.block_ref, r]));
   const idOfIndex = new Map<number, string>();

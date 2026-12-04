@@ -50,8 +50,10 @@ import { reviewSeam } from "./reviewSeam.js";
 import { keptOffFromNote } from "./systemAttributes.js";
 import { taskLineWord } from "./tasksStore.js";
 import { blockSpanAt, freeAnchorId, listNoteAnchors, noteAnchorRanges, rehomeAnchor, type AdoptAnchor } from "./blockAnchors/index.js";
+import { shownBlocksOf } from "./shownBody.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { isNote } from "@onden/markdown/contract";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export type BlockChildCode =
   | "note_not_found" | "block_not_found" | "block_not_saved" | "block_unsupported" | "note_too_long"
@@ -90,9 +92,10 @@ type NoteRow = {
   space_id: string | null; node_type: string; deleted_at: string | null; aliases: string[];
 };
 
+/** A live note, locked: its text is the text it SHOWS (services/shownBody.ts), what the person moved a paragraph out of and what the save is made over. */
 async function loadNote(workspaceId: string, id: string): Promise<NoteRow | null> {
   return (await q<NoteRow>(
-    `SELECT n.id::text, n.title, n.slug, n.markdown, n.parent_id::text, n.space_id::text, n.node_type, n.deleted_at::text,
+    `SELECT n.id::text, n.title, n.slug, ${SHOWN_MARKDOWN_OF_N} AS markdown, n.parent_id::text, n.space_id::text, n.node_type, n.deleted_at::text,
             ${nodeAliasesSql("n")} AS aliases
        FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = $2 AND ${liveNodeSql("n")} FOR UPDATE OF n`,
     [workspaceId, id],
@@ -107,11 +110,11 @@ const asNames = (note: NoteRow) => ({ id: note.id, title: note.title, slug: note
  *  punctuation wrongly. */
 async function candidateNotes(workspaceId: string, spaceId: string | null, exclude: string[], needles: string[]) {
   return (await q<{ id: string; title: string; markdown: string }>(
-    `SELECT id::text, title, markdown FROM content_nodes
+    `SELECT id::text, title, shown AS markdown FROM (SELECT id, title, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS shown FROM content_nodes
       WHERE workspace_id = $1 AND ${liveNodeSql()} AND node_type = 'content'
-        AND id <> ALL($2::uuid[]) AND space_id IS NOT DISTINCT FROM $3::uuid
-        AND strpos(markdown, '[[') > 0
-        AND EXISTS (SELECT 1 FROM unnest($4::text[]) AS needle WHERE strpos(lower(markdown), lower(needle)) > 0)`,
+        AND id <> ALL($2::uuid[]) AND space_id IS NOT DISTINCT FROM $3::uuid) n
+      WHERE strpos(shown, '[[') > 0
+        AND EXISTS (SELECT 1 FROM unnest($4::text[]) AS needle WHERE strpos(lower(shown), lower(needle)) > 0)`,
     [workspaceId, exclude, spaceId, needles],
   )).rows;
 }
@@ -217,8 +220,8 @@ async function moveToChildNote(
   return withEventTransaction(workspaceId, async () => {
     const { actor, note } = await writableNote(input.actor, workspaceId, noteId);
 
-    const anchors = (await listNoteAnchors(workspaceId, noteId)).filter((a) => a.status === "valid")
-      .map((a) => ({ id: a.anchorId, from: a.span.from, to: a.span.to }));
+    // where the paragraphs' anchors stand on the text the note shows (loadNote reads that text: services/shownBody.ts)
+    const anchors = (await shownBlocksOf(workspaceId, noteId))?.anchors ?? [];
     const plan = planFor(note, anchors);
     if ("refused" in plan) {
       const conflict = plan.refused === "block_not_found" || plan.refused === "selection_changed";

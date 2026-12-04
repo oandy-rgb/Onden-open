@@ -45,6 +45,10 @@ export async function collectOrphanBlobs(): Promise<{ blobs: number; blobBytesFr
        )
          -- and no version names it: a version received from another node, or a root's baseline, has no event here (migration 220)
          AND NOT EXISTS (SELECT 1 FROM note_versions v WHERE v.content_hash = b.hash)
+         -- and no body head names it as the text it was made from: what a note shows while it holds two heads is merged from that text (services/shownBody.ts)
+         AND NOT EXISTS (SELECT 1 FROM sync_stamp_heads h WHERE h.table_name = 'content_nodes' AND h.field = 'body' AND h.meta->>'base' = b.hash)
+         -- and no note shows it now: a person's next write over the shown text names it as its base (services/shownBody.ts refreshShownBodies stores it)
+         AND NOT EXISTS (SELECT 1 FROM note_shown_bodies sb WHERE encode(sha256(convert_to(sb.markdown, 'UTF8')), 'hex') = b.hash)
        RETURNING size_bytes
      )
      SELECT COUNT(*)::text AS count, COALESCE(SUM(size_bytes), 0)::text AS freed_bytes

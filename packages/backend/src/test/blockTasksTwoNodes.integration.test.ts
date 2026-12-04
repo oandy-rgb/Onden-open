@@ -2,7 +2,8 @@
 // the owner's answer 甲: the task is the truth). Two nodes of this process (helpers/distSim/realNode.ts: PGlite databases, or databases of the real server of
 // DATABASE_URL). What is proved, each by a test that fails when its mechanism is taken out:
 //   T1  the counterexample of §2.14: A sets the task back to open, B (not having seen that) edits ANOTHER paragraph of the note; after the exchange, and after a
-//       later save of the note on either node, the task is open on both — a line the save did not change never writes its task (modules/tasks/blockTasks.ts).
+//       later save of the note on either node, the task is open on both — a line the save did not change never writes its task (modules/tasks/blockTasks.ts);
+//       also when B's editor still holds its text from before the exchange (the old box) and saves another paragraph with it as base_markdown.
 //   T2  each node changes the same line (A ticks it, B renames it): after the exchange the task is the same on both, and the box and the text every reader shows
 //       (services/taskLineDisplay.ts: the editor's lines, the export, the website) are the task's on both: the box and the task's status never part.
 //   T3  the export (Markdown and HTML) and the website show the same box for the line: the task's status, also when the stored text still says otherwise.
@@ -69,8 +70,11 @@ const taskOf = (p: Peer, note: string) => onNode(p.node, async () => (await q<{ 
   `SELECT t.id::text, t.title, s.value AS status FROM block_nodes b JOIN content_nodes t ON t.id = b.task_id
      LEFT JOIN node_attributes s ON s.node_id = t.id AND s.key = '_task_status'
     WHERE b.note_id = $1 AND b.hidden_at IS NULL`, [note])).rows[0]!);
+/** What the editor loads and saves over (GET /api/nodes/:id): the text the note shows (services/shownBody.ts). While its body holds two heads that is their
+ *  merge, not the stored body (the winning head): a save made from the stored body would send that head's old box as a change of the line. */
+const editorText = async (p: Peer, id: string) => (await routesOf(p)("GET", `/api/nodes/${id}`)).markdown as string;
 /** What every reader shows of the note's text (the editor's lines, the export, the website): services/taskLineDisplay.ts. */
-const shown = (p: Peer, id: string) => onNode(p.node, async () => taskLinesShown(p.ws, id, await stored(p, id)));
+const shown = (p: Peer, id: string) => onNode(p.node, async () => taskLinesShown(p.ws, id, await editorText(p, id)));
 /** Both ways, until a round stores nothing. */
 async function settle(a: Peer, b: Peer): Promise<void> {
   for (let round = 0; round < 6; round++) {
@@ -90,7 +94,8 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     expect((await taskOf(b, host)).status).toBe("done");
 
     await onA("PATCH", `/api/tasks/${task}`, { status: "todo" }); // the phone: back to open (its line is unticked on A)
-    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await stored(b, host)).replace("first paragraph", "first paragraph, edited on B") }); // the desktop
+    const bEditor = (await editorText(b, host)).replace("first paragraph", "first paragraph, edited on B");
+    await onB("PATCH", `/api/nodes/${host}`, { markdown: bEditor }); // the desktop
     await settle(a, b);
     for (const p of [a, b]) {
       expect((await taskOf(p, host)).status, `${p.name}: the task A reopened`).toBe("todo");
@@ -98,9 +103,18 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     }
     expect(await stored(b, host)).toBe(await stored(a, host));
 
+    // B's editor still holds the text it saved before the exchange (the old ticked box): it saves another paragraph with that text as its base, as the
+    // client does (base_markdown). B still has not seen A's reopening on screen; the save merges over what the note shows and keeps the task open
+    await onB("PATCH", `/api/nodes/${host}`, { markdown: bEditor.replace("edited on B", "edited on B, stale editor"), base_markdown: bEditor });
+    await settle(a, b);
+    for (const p of [a, b]) {
+      expect((await taskOf(p, host)).status, `${p.name}: after B's save from its editor's old text`).toBe("todo");
+      expect(await shown(p, host)).toMatch(/^- \[ \] milk \{task\}\n\nfirst paragraph, edited on B, stale editor\n/);
+    }
+
     // a later save of the note on each node, of another paragraph: the line's old box never writes the task back
-    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await stored(b, host)).replace("edited on B", "edited on B again") });
-    await onA("PATCH", `/api/nodes/${host}`, { markdown: (await stored(a, host)) + "\nlast paragraph on A\n" });
+    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("edited on B", "edited on B again") });
+    await onA("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(a, host)) + "\nlast paragraph on A\n" });
     await settle(a, b);
     for (const p of [a, b]) {
       expect((await taskOf(p, host)).status, `${p.name}: after later saves`).toBe("todo");
@@ -114,7 +128,7 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     const host = (await onA("POST", "/api/nodes", { id: randomUUID(), title: "Chores", markdown: "- [ ] water plants {task}\n\nnotes\n", space_id: a.space })).id as string;
     await settle(a, b);
     await onA("PATCH", `/api/tasks/${(await taskOf(a, host)).id}`, { status: "done" }); // ticked: the editor's box writes the task
-    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await stored(b, host)).replace("water plants", "water the plants") }); // renamed in the text
+    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("water plants", "water the plants") }); // renamed in the text
     await settle(a, b);
     const [ta, tb] = [await taskOf(a, host), await taskOf(b, host)];
     expect(tb).toEqual(ta);
@@ -125,7 +139,7 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
       expect(line, `${p.name}: the box and title the task has`).toBe(`- [x] water the plants {task}`);
     }
     // and a later save of another paragraph on B keeps both
-    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await stored(b, host)).replace("notes", "more notes") });
+    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("notes", "more notes") });
     await settle(a, b);
     for (const p of [a, b]) expect(await taskOf(p, host), p.name).toEqual(ta);
   }, 600_000);
@@ -137,7 +151,7 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     const host = (await onA("POST", "/api/nodes", { id: randomUUID(), title: "Errands", markdown: "- [x] post the letter {task}\n\nsecond\n", space_id: a.space })).id as string;
     await settle(a, b);
     await onA("PATCH", `/api/tasks/${(await taskOf(a, host)).id}`, { status: "todo" });
-    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await stored(b, host)).replace("second", "second, on B") });
+    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("second", "second, on B") });
     await settle(a, b);
     const results: Record<string, unknown>[] = [];
     for (const p of [a, b]) {
@@ -161,7 +175,7 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     const host = (await onA("POST", "/api/nodes", { id: randomUUID(), title: "Parcels", markdown: "- [x] collect the parcel {task}\n\nsecond\n", space_id: a.space })).id as string;
     await settle(a, b);
     await onA("PATCH", `/api/tasks/${(await taskOf(a, host)).id}`, { status: "todo" });
-    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await stored(b, host)).replace("second", "second, on B") });
+    await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("second", "second, on B") });
     await settle(a, b);
     const box = (s: string) => /- \[([ x])\] collect the parcel/.exec(s)?.[1];
     const results: Record<string, unknown>[] = [];

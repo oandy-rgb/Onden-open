@@ -27,6 +27,7 @@ import { newNoteProof, type NewNoteProof } from "./newNoteProof.js";
 import { isTaskSql } from "../spine/taskIdentity.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { isTag, isNote } from "@onden/markdown/contract";
+import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 type Source = {
   id: string;
@@ -75,7 +76,7 @@ export async function duplicateNote(options: DuplicateNoteOptions) {
       throw new NoteDuplicateError(409, "new note id is already in use");
     }
     const source = (await q<Source>(
-      `SELECT n.id,n.title,n.markdown,n.parent_id,n.space_id::text AS space_id,n.deleted_at,n.node_type,
+      `SELECT n.id,n.title,${SHOWN_MARKDOWN_OF_N} AS markdown,n.parent_id,n.space_id::text AS space_id,n.deleted_at,n.node_type,
          ${isTaskSql("n")} AS is_task FROM content_nodes n
        WHERE n.workspace_id=$1 AND n.id=$2 FOR UPDATE`,
       [workspaceId, sourceId],

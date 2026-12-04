@@ -11,6 +11,7 @@ import type { ActorCtx } from "../types.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { nodeAliasesSql } from "./wikilinkEdges.js";
 import type { BlockCitationRow } from "@onden/contract";
+import { SHOWN_MARKDOWN_OF_S } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** More linking notes than this are not all read: the count is then a lower bound. */
 const SOURCES_MAX = 200;
@@ -29,10 +30,10 @@ export async function listBlockCitations(actor: ActorCtx, workspaceId: string, n
   const sourceParams: unknown[] = [workspaceId, noteId];
   const sourceScope = readableScopeSql(actor, "s", sourceParams);
   const sources = (await q<{ id: string; title: string; markdown: string }>(
-    `SELECT s.id::text, s.title, s.markdown
+    `SELECT s.id::text, s.title, ${SHOWN_MARKDOWN_OF_S} AS markdown
        FROM node_edges e JOIN content_nodes s ON s.id = e.source_node_id
       WHERE e.workspace_id = $1 AND e.target_node_id = $2 AND e.origin = 'wikilink' AND e.status = 'active'
-        AND s.node_type = 'content' AND s.id <> e.target_node_id AND position('#^' in s.markdown) > 0 AND ${sourceScope}
+        AND s.node_type = 'content' AND s.id <> e.target_node_id AND position('#^' in ${SHOWN_MARKDOWN_OF_S}) > 0 AND ${sourceScope}
       ORDER BY s.id LIMIT ${SOURCES_MAX}`, sourceParams,
   )).rows;
 

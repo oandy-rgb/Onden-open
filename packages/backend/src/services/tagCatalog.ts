@@ -7,6 +7,7 @@ import { effectiveTagFields, type EffectiveField } from "./tagFields.js";
 import { isViewLayout } from "./viewLayouts.js";
 import { liveNodeSql, liveTagNodeSql } from "../spine/nodeSql.js";
 import { blockQuerySql } from "./blockNodes.js";
+import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 type AbilityColumns = { id: string; parent_id?: string | null; schema_module?: unknown; schema_extends?: unknown; schema_behaviour?: unknown; schema_fields?: unknown };
 
@@ -83,7 +84,7 @@ export async function readTagCatalog(actor: ActorCtx | null, workspaceId: string
             -- only left out of tag lists, chips, suggestions and the site.
             n.hidden,
             CASE WHEN n.tag_schema IS NOT NULL THEN n.id ELSE NULL END AS schema_id,
-            n.parent_id::text AS parent_id, n.markdown, n.created_at, n.updated_at,
+            n.parent_id::text AS parent_id, ${SHOWN_MARKDOWN_OF_N} AS markdown, n.created_at, n.updated_at,
             -- The collection name Website › Collections shows and renames
             -- (one made there keeps its slug as the title).
             n.tag_schema->>'name' AS schema_name,

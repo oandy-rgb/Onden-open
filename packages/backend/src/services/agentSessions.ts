@@ -39,6 +39,7 @@ export { replyBlockId };
 import { randomUUID } from "node:crypto";
 import { AI_MENTION_ALIAS, findMentions, isMentionHandle, normalizeText, parseMention, type Mention, type MentionTarget, cutToUnits } from "@onden/markdown";
 import { ensureBlockAnchor, noteAnchorRanges } from "./blockAnchors/index.js";
+import { shownBlocksOf } from "./shownBody.js";
 import { getWorkspaceId, q, withSavepoint, withTransaction } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { config } from "../config.js";
@@ -288,8 +289,9 @@ export async function startSession(workspaceId: string, input: StartInput): Prom
 }
 
 async function sessionForTarget(workspaceId: string, nodeId: string, target: MentionTarget): Promise<AgentSession | null> {
-  const note = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [workspaceId, nodeId])).rows[0];
-  const mention = note ? parseMention(note.markdown, target, await noteAnchorRanges(workspaceId, nodeId)) : null;
+  // the text the note shows and its anchors there (shownBody.ts): where the person sees the mention
+  const note = await shownBlocksOf(workspaceId, nodeId);
+  const mention = note ? parseMention(note.markdown, target, note.anchors) : null;
   return mention && mention !== "ambiguous" && mention.blockId ? latestSession(workspaceId, nodeId, mention.blockId) : null;
 }
 
@@ -308,6 +310,16 @@ async function resolveMentionSkill(actor: ActorCtx, workspaceId: string, title: 
   return hits[0]!.id;
 }
 
+/** The anchor to make for a mention without one, measured on `stored` (the note's stored body: the text its anchor rows are measured on). `at`: where the
+ *  mention's paragraph starts in `stored` when the person saw that text; null when they saw a merged view (shownBody.ts), so it is found again in `stored`
+ *  (not there, or there twice: none). */
+async function anchorForMention(workspaceId: string, nodeId: string, target: MentionTarget, stored: string, at: number | null, actor: ActorCtx): Promise<string | null> {
+  if (at !== null) return ensureBlockAnchor(workspaceId, nodeId, stored, at, { actor });
+  const there = parseMention(stored, target, await noteAnchorRanges(workspaceId, nodeId));
+  if (!there || there === "ambiguous") return null;
+  return there.blockId ?? ensureBlockAnchor(workspaceId, nodeId, stored, there.blockStart, { actor });
+}
+
 /** The write half of startSession; runs inside its mutate() (event lock held,
  *  actor re-read). Throws ExistingSession to discard its own STARTED event. */
 async function createSession(workspaceId: string, input: StartInput, rootEventId: string): Promise<AgentSession> {
@@ -317,7 +329,9 @@ async function createSession(workspaceId: string, input: StartInput, rootEventId
       WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()} FOR UPDATE`, [workspaceId, nodeId])).rows[0];
   if (!note) throw new AgentSessionError("not_found", "note not found", 404);
 
-  const found = parseMention(note.markdown, target, await noteAnchorRanges(workspaceId, nodeId));
+  // the mention as the person sees it: on the text the note shows, with its anchors there (shownBody.ts)
+  const shown = (await shownBlocksOf(workspaceId, nodeId))!;
+  const found = parseMention(shown.markdown, target, shown.anchors);
   if (found === "ambiguous") throw new AgentSessionError("mention_ambiguous", "several blocks read the same; give the block id", 409);
   if (!found) throw new AgentSessionError("mention_not_found", "no @mention at that place in the note", 404);
   const mention: Mention = found;
@@ -349,7 +363,8 @@ async function createSession(workspaceId: string, input: StartInput, rootEventId
 
   // The mention needs an anchor to be found again; a plain paragraph has none, so sending makes one (the anchor table:
   // nothing is written into the note's text).
-  const anchor = mention.blockId ?? await ensureBlockAnchor(workspaceId, nodeId, note.markdown, mention.blockStart, { actor });
+  // A new anchor is measured on the stored body (the text the anchor rows are measured on): over a merged view, the mention's place in it.
+  const anchor = mention.blockId ?? await anchorForMention(workspaceId, nodeId, target, note.markdown, shown.markdown === note.markdown ? mention.blockStart : null, actor);
   if (!anchor) throw new AgentSessionError("mention_not_found", "no paragraph to anchor the @mention to", 404);
 
   if (prior) {
@@ -549,13 +564,15 @@ function withReplyBlock(
 async function writeReply(session: AgentSession, actor: ActorCtx, markdown: string): Promise<string | null> {
   const { workspace_id: workspaceId, node_id: nodeId, anchor_block_id: anchor } = session;
   if (!anchor) throw new AgentSessionError("mention_not_found", "this session has no @mention to answer under", 404);
-  const note = (await q<{ markdown: string }>(
-    `SELECT markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()} FOR UPDATE`, [workspaceId, nodeId])).rows[0];
+  const locked = (await q<{ id: string }>(
+    `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()} FOR UPDATE`, [workspaceId, nodeId])).rows[0];
+  // the reply goes into the text the note shows (shownBody.ts), found by the anchors there; the save is over that text (its base)
+  const note = locked ? await shownBlocksOf(workspaceId, nodeId) : null;
   if (!note) throw new NodeUpdateError("node not found", 404);
   const id = replyBlockId(anchor, session.revision);
   if (await hasReplyAnchor(workspaceId, nodeId, id)) return null;
 
-  const placed = withReplyBlock(note.markdown, session, anchor, actor.name, markdown, await noteAnchorRanges(workspaceId, nodeId));
+  const placed = withReplyBlock(note.markdown, session, anchor, actor.name, markdown, note.anchors);
   const body = placed.markdown;
   const authority = { kind: "node", nodeId, op: "write_node" } as const;
   const saved = await runCascade(
@@ -582,8 +599,9 @@ export async function insertReplyAsSuggestion(sessionId: string, { actor }: { ac
   const session = await sessionView(sessionId, { actor });
   if (session.status !== "completed" || !session.reply_markdown) return { suggestionId: null };
   const workspaceId = session.workspace_id;
-  const note = (await q<{ markdown: string }>(
-    `SELECT markdown FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [workspaceId, session.node_id])).rows[0];
+  const live = (await q<{ id: string }>(
+    `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [workspaceId, session.node_id])).rows[0];
+  const note = live ? await shownBlocksOf(workspaceId, session.node_id) : null; // what the note shows, and its anchors there (shownBody.ts)
   if (!note) throw new AgentSessionError("not_found", "note not found", 404);
   if (!session.anchor_block_id) throw new AgentSessionError("mention_not_found", "this session has no @mention to answer under", 404);
   const id = replyBlockId(session.anchor_block_id, session.revision);
@@ -592,8 +610,7 @@ export async function insertReplyAsSuggestion(sessionId: string, { actor }: { ac
     actor,
     proposer: { agentActorId: session.agent_actor_id, sessionId: session.id },
     nodeId: session.node_id,
-    proposedMarkdown: withReplyBlock(note.markdown, session, session.anchor_block_id, session.agent_name ?? "", session.reply_markdown,
-      await noteAnchorRanges(workspaceId, session.node_id)).markdown,
+    proposedMarkdown: withReplyBlock(note.markdown, session, session.anchor_block_id, session.agent_name ?? "", session.reply_markdown, note.anchors).markdown,
   });
   return { suggestionId: created.suggestionId };
 }

@@ -14,7 +14,8 @@
 | `dbUnits.ts` | 資料庫那一端（只到單位層）：把資料庫裡某個單位讀成核心的輸入，把合併結果寫回 |
 | `unit.ts` | 一個單位（欄位、JSON 鍵、整列、墓碑）兩邊怎麼合：`mergeUnit`、`writeUnit`、閘門 `rejectReason` |
 | `store.ts` | 一組單位（`(表, 列, 欄位)`）的合併；整列 `*` 與欄位標記的關係；JSON 逐鍵 |
-| `body.ts` | 內文兩邊都改過：呼叫既有的 `mergeBody`（注入），找不到基底就兩份都留 |
+| `body.ts` | 內文兩邊都改過：呼叫既有的 `mergeBody`（注入），找不到基底就兩份都留；`shownBodyOf` 是「這則筆記現在顯示什麼」的純函式（檢視，不寫回；下面「內文的頭合起來是檢視」） |
+| `anchorMerge.ts` | 幾個頭合成的文字上的錨點：`mergeAnchors`（只由 `body.ts` `resolveBodyAnchors` 呼叫） |
 | `anchorUnit.ts` | 一則筆記的錨點單位怎麼讀、怎麼檢查：`parseAnchorUnit`（存下來的文字）、`usableFact`（呼叫者給的值），外來的值只經過這一處 |
 | `rules/names.ts` | 同層同名標籤（4.2）、同名檢視（4.8）、網址代稱（4.3） |
 | `rules/focus.ts` | 兩個進行中的專注（4.4） |
@@ -542,15 +543,63 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
   錨點單位（已在這台的單位列也一樣）要能被 `parseAnchorUnit` 讀（引文的長度不另設上限：引文是這台握得住的內文的一段）：文字是資料庫自己的寫法、頂層只有 `h` 與 `a`、沒有 NUL 或落單的代理字元、
   量在單位內文上的條目狀態與位置一致（`valid` 沒有備選、不待補找；其他狀態位置 0..0；帶自己雜湊的舊列不查這條）、不是空的（寫入端沒有錨點時會刪掉單位）、整個單位不超過 16,000,000 位元組（寫入端同一個上限，見上）、位置不超過最長的筆記（帶自己雜湊的條目也一樣）；quote 不長於一則筆記、位置不超過它指名的內文（這台或這包有那份內文時；沒有時，選頭時再查一次）；段落列的 id、錨點 id、`label`／`text_cache` 長度、`detached`（子筆記的 id 與標籤名：每個 1 到 `TAG_NAME_MAX` 字、最多 `NODE_MARKDOWN_MAX / 3` 個，沒有別的鍵）；新建的列，帶來的欄位值要等於包裡的單位文字。不合 → 整包 `bundle_malformed`，什麼都不寫；資料庫不收的值（CHECK、型別、NOT NULL）也是 `bundle_malformed`，不以原始錯誤冒出來。`bundleReceivedChecks.integration.test.ts`。
 - **一個頭的文字整個勝出**：它的錨點原樣採用，收的一方不重算（`resolveBodyAnchors` 的 `single`／`needs-decision`）。留下的另一個版本帶著它自己的錨點（`anchorsOfVersion`：錨點單位的頭裡，`h` 等於那個版本的那一個）。
-- **兩個頭合成一份沒有人寫過的文字**：`mergeAnchors`，一個（基底與它的錨點、每個頭與它的錨點、合成的文字）的純函式，和 `resolveBody` 放在同一個檔，只由 `resolveBodyAnchors` 呼叫。外來的值一律先經 `parseAnchorUnit`／`usableFact`（一處），不合的不算任何版本的錨點、不拋例外。
-  改過文字的頭說了算；它們說的位置相同就是那個位置（文字以合成文字在那裡的為準）；說的不同時成為「可能」，備選是最小的那個位置。證明與固定輸出：`properties/anchorMerge.property.test.ts`。**它今天沒有產品呼叫者**。
+- **兩個頭合成一份沒有人寫過的文字**：`mergeAnchors`，一個（基底與它的錨點、每個頭與它的錨點、合成的文字）的純函式，在 `anchorMerge.ts`，只由 `resolveBodyAnchors` 呼叫。外來的值一律先經 `parseAnchorUnit`／`usableFact`（一處），不合的不算任何版本的錨點、不拋例外。
+  改過文字的頭說了算；它們說的位置相同就是那個位置（文字以合成文字在那裡的為準）；說的不同時成為「可能」，備選是最小的那個位置。證明與固定輸出：`properties/anchorMerge.property.test.ts`。
+  產品呼叫者（migration 255 起）：人在合起來的內文上存檔時（`services/shownBody.ts` `anchorsOnShownBody` 經 `resolveBodyAnchors` → `services/nodeUpdate.ts`），先用它把每個頭的錨點放到顯示的文字上，再隨這次編輯移動、寫下。「改過文字」是以頭為單位：兩台各改不同段落時，只有一台改過的段落上的錨點，兩個頭說的位置不同，會成為「可能」等人確認（`bodyShownView.integration`「the anchors of a merged view」釘住）。
 - **「重新找」（補找）**：任何節點都可以跑，同一份內文與錨點得到同一列；它是系統工作的寫入（`anchor-recovery`，`spine/systemJobs.ts`），所以不會把別台的頭清掉（有衝突的位置等人寫，`sync_unit_in_conflict`）。`FIND_BUDGET` 不改存下來的結果。
 - **錨點 id 撞號**：新鑄的 48 bit；兩台仍鑄到同一個 id 時，兩個錨點對合併是同一列：`*`、`note` 各兩個頭，標記大的顯示，另一個留成衝突；兩則筆記的單位都指名它，沒有那一列的那則略過它（`anchorsReplicated`「two nodes mint the same anchor id」釘住）。
 - **成本**：一次存檔多寫兩列（單位與它的標記），與錨點數無關（斷言）；讀的列多 1.3 倍上下（真 Postgres；其中一部分是提交時單位與列的檢查，對該筆記的列一趟，一部分是寫單位時找舊形狀的列）。量的時候先等派送工作做完（`awaitAllDispatchers`），再送出每一條連線的統計（`stats()`）。一個交易寫 500 則筆記的錨點：讀 1.8 倍（`anchorBulkCost`）。
   **每次存檔寫的位元組**：單位帶著每個錨點的整段字（quote 與前後文），一次內文寫入就整個重寫一次單位（加上它在 `sync_stamps` 的那一列），與改了幾個字無關：200 個錨點、單位約 62 KB 的筆記，每存一次多寫約 62 KB；字很長的筆記更多（前後文每個最多 400 個 UTF-16 單位，所以每個錨點最多約 2.4 KB 加上它的 quote）。沒改（第五輪第 5 點）；要減少得讓單位不重複帶沒變的字，和包的大小一起由傳輸那一批決定。時間印出、不斷言（PR 說明有數字）。`anchorSaveCost.integration.test.ts` 量讀寫列數（有 215 與沒有 215 的觸發器兩台比）。包的大小：`anchorBundleSize.integration.test.ts`。
 - **語句觸發器走主鍵（migration 226）**：215 的 `sync_rows_made_afresh`／`sync_rows_go_with_note` 原本拿 `table_name`（`text`）比 `TG_TABLE_NAME`（`name`），主鍵用不上，每個語句讀整張 `sync_stamps`，一次有 `{標籤}` 段落的存檔隨標記數變慢（2,100 個標記時多約 2 ms，100 萬個時多約 316 ms）；226 改成 `text` 值、`UPDATE … meta` 每個鍵 `LATERAL`。`stampTriggersUseTheKey.integration.test.ts` 量同一筆寫入在 1 千／1 萬／10 萬個標記時讀的列數在常數倍內。
 - **一次大量載入時快取的計畫（不是同步才有的：沒有同步也一樣）**：觸發器在一條連線上快取的計畫是表還小時做的（`note_anchor_places_is_rows` 的 `EXISTS` 整表讀 `block_anchors`）；一條連線上很快寫進很多有 `{標籤}` 段落的筆記（一次大匯入、整個空間重寫），在 autovacuum 的 `ANALYZE` 讓計畫失效之前每筆都整表讀，總成本隨筆數平方成長；單一交易的大匯入在交易結束前都是如此。量過（真 Postgres 16，`anchorBulkCost` 的種資料：2,000 則×20 個錨點，每批 100 則）：沒有批間 `ANALYZE` 時每批平均 1.65 秒、最慢 6.9 秒，有時平均 0.94 秒、最慢 1.7 秒。2026-11-23 起大量寫入（匯入路由與備份還原 `withBulkWrites`、一筆交易鑄到第 100 個版本之後、合併、`migrate()`）照現在的表規劃，並在倍數點（第 32、64、128… 筆交易；第 100、200、400… 個版本）`ANALYZE` 筆記寫入會填的表（`db.ts`，issue #2001）；一般存檔不變。錨點這一項沒有在修正之後重量，也沒有測試釘住。
-- **2b-2b 可以沿用的**：收到的內文單位贏了，就以那個版本自己的錨點（`anchorsOfVersion`）重算段落列的顯示欄位與 `note_block_refs`，不必再鑄任何 id；合成的文字要存時，錨點由 `resolveBodyAnchors` 一起給。連結綁定（`block_link_bindings`）仍是 `genesis`（5.3 第 4 題未定）。
+- **2b-2b 可以沿用的**：收到的內文單位贏了，就以那個版本自己的錨點（`anchorsOfVersion`）重算段落列的顯示欄位與 `note_block_refs`，不必再鑄任何 id；合成的文字**不存成寫入**（下面「內文的頭合起來是檢視」），人在它上面存檔時錨點由 `resolveBodyAnchors`（`mergeAnchors`）放到顯示的文字上（`anchorsOnShownBody`）。連結綁定（`block_link_bindings`）仍是 `genesis`（5.3 第 4 題未定）。
+
+## 內文的頭合起來是檢視（migration 255，決定 sync-merge-is-join 第 4 點）
+
+兩台互不知情改了同一則筆記的內文：內文單位有兩個以上的頭。**同步的狀態不變**：單位仍是頭的集合（join），`content_nodes.markdown` 仍是勝出的頭的值，收包與合併都不寫任何新的寫入。
+畫面顯示的文字是頭的純函式（`body.ts` `shownBodyOf`）：
+
+| 頭 | 顯示 | 投影的列（`note_shown_bodies.kind`） |
+| --- | --- | --- |
+| 一個，或內容都相同 | 那份文字 | 沒有列 |
+| 都說同一個基底（每個頭的 `meta.base`：寫入的那份文字的雜湊，由 PR #2317 帶上），這台握有那份文字 | 依標記由舊到新 `mergeBody` 一次算出（`resolveBody`）；乾淨 | `merged`（不是衝突） |
+| 同上，但同一段兩邊都改 | 那一段是較新的頭的文字，其他段照合併；較舊的頭列為提供的版本 | `conflict` |
+| 沒有共同基底（有頭沒說、說的不同、這台沒有那份文字） | 較新的頭（就是 `markdown`），不合併 | `needs-decision` |
+
+順序只由標記決定（`compareStamps`），不看到達順序。`bodyShownView.test.ts` 對三台、三個頭、六條單向交換的全部 720 種順序窮舉：每台每種順序的單位與顯示都相同，寫入只有那三筆；同一個窮舉換成「收到時把合併結果寫回成自己的寫入」就紅（負向對照）。
+
+**投影**：`note_shown_bodies` 一則一列，只在有第二個頭時有；`spine/syncClasses.json` 是 `derived`。只有 `services/shownBody.ts` `refreshShownBodies` 寫它，只由單位重算；它掛在其中一個頭（`sync_stamp_heads` 的外鍵，ON DELETE CASCADE）：人的寫入結束那些頭時，列跟著消失。修改包與快照不讀它（`guards/shownBodyNeverTravels`：`spine/` 與 `services/stamped{Bundle,Snapshot}*` 不提這張表；`bodyShownView.integration` 把列改掉後讀包與快照，逐位元相同）；整張刪掉再整份重算，逐位元相同。
+
+**什麼時候要重算（契約）**：任何改變內文頭的路徑，在同一個交易裡呼叫 `refreshShownBodies`，或者讓那些頭被刪掉（外鍵帶走列）。今天改變內文頭的路徑只有三種：收修改包（`receivedDerivation.ts` 的收尾，第 0b 步）、快照加入（`stampedJoin.ts finishJoin`，在標成完成**之前**算：算失敗時加入不算完成，再收一次會再算；標成完成失敗時，列已經是頁面給的樣子）、人的寫入（結束所有頭，列跟著消失）。之後新增的路徑（例如 PR #2320 的「保留這台顯示的版本」）也照這條。
+
+**誰讀哪一份**：只有一處回答「這則筆記現在顯示什麼內文」：`services/shownBody.ts`（SQL 用 `shownMarkdownSql`／`SHOWN_MARKDOWN_OF_*`，有 id 的用 `shownBodiesOf`，要找段落的用 `shownBlocksOf`／`shownNoteBlocks`：顯示的文字加上錨點在那份文字上的位置）。
+一個人看到、搜尋、連結、匯出或交給 AI 的文字一律讀它：store 的節點列（開機、delta、`GET /api/nodes/:id`，編輯器載入的就是它）、離線副本的內文、伺服器搜尋（比對與摘要）、語意索引、連結與連結索引（`deriveFromBody`、`indexNoteLinks` 只寫顯示文字的索引列、`relinkTarget` 的候選與文字搜尋、移空間、從垃圾桶回來、備份還原後的連結）、段落列的顯示欄位與 `note_block_refs`（錨點用 `shownBlocksOf` 放到顯示的文字上）、任務行（勾完成、改時間、放進筆記、拿出筆記、刪除）、把段落搬成子筆記與收回、網站（建置、摘錄、查詢區塊）、單則匯出與 Markdown 匯出（`^id` 用顯示文字上的錨點）、備份檔（筆記的內文與錨點側檔都是顯示的文字：備份不帶頭也不帶戳記，所以還原後那則筆記只有一個頭、顯示同一份文字，沒有投影要重建；`backupFidelity`）、AI（讀筆記、範圍內容、技能筆記、側欄對話、@ 提及與回覆、選取送出、建議的基底）、複製筆記、段落引用、附件清單、標籤頁的內文、日記附加、永久刪除要清掉的媒體。
+會同步或屬於歷史的讀單位（`content_nodes.markdown`）：修改包、快照、錨點單位與新錨點（量在勝出的頭上）、歷史與復原、由內文推導的屬性（那是寫入，不能從檢視推）、任務自己的內文。讀單位的檔案列在守門 `shownBodyNeverTravels` 的 `READS_THE_UNIT`，每個寫了理由；不在清單上的檔案讀這一欄就紅。
+這個守門看字串，`SELECT *`／`RETURNING *` 或經過 helper 拿到的內文看不到，所以另有行為面的網：`bodyShownView.integration` 第 9 則在合併過的筆記上依序改標題、移空間再移回、丟垃圾桶再拿回、復原一次改標題、把另一則筆記改名成連結目標，每一步之後連結的邊、可見的段落列、連結索引都要等於「拿顯示的文字整份重算」（`shownBlocksOf` 加 `deriveFromBody`）的結果。
+
+**沒有動內文的寫入**（只改標題、復原一次改標題）：內文單位沒寫，頭還在，合併的檢視照樣成立。這類寫入的推導都經過 `bodySideEffects.ts applyBodyChange`，它在推導前先問 `shownBlocksOf`：顯示的文字不是存的內文，就表示檢視還在，這時不移錨點、不寫段落列、不推屬性（那些是單位的寫入，等於把合併結果寫回），連結、段落列的顯示與錨點索引從顯示的文字推（和收包第 2 步同一個寫法），語意索引與網站的掛鉤也拿顯示的文字；備份檔也是顯示的文字。`PATCH` 的回應也是顯示的文字，和 `GET` 一致。
+
+**人下一次編輯**：編輯器載入的是顯示的文字，存檔是一筆普通的寫入，看過所有的頭，所以頭只剩一個、投影的列消失；送到別台時別台也一樣（`bodyShownView.integration` 2、3）。勾任務、@ 回覆、搬成子筆記這些代人改內文的寫入也一樣以顯示的文字為基底存檔，存完頭就結束（「a task line only the losing head has」）。例外（已知限制，issue #2370）：刪除、取出、搬走任務行時，`takeLineOut` 先 `retireAnchor` 寫錨點單位，錨點單位也有兩個頭，這筆寫入不是人存這則筆記，所以先被 409 `sync_unit_in_conflict` 擋下，筆記與任務都沒變（`bodyShownView.integration`「known limit (#2370)」釘住現況）。**存檔時錨點放不到顯示的文字上**（`anchorsOnShownBody` 回 null：例如投影做好之後 base 不見了）：`anchorsForSaveOver` 退回「存的內文的錨點加 `deriveChangeSet`」；只有當某個頭有、存的內文沒有的錨點會因此不見時，拒絕這次存檔（409 `shown_view_unplaceable`），不會把錨點清空（`bodyShownView.integration`「never drops them」）。
+
+**AI 與系統的寫入**：資料庫對「不是人」的寫入（AI agent、系統工作、委派的 token），只要單位有其他頭就丟 `sync_unit_in_conflict`（migration 206，`spine/stamps.ts`）。投影 `kind = 'merged'` 的筆記也一樣：AI 讀得到合併好的文字，寫入照樣被拒，直到人存一次（「an AI agent's write to a merged note is refused」）。這是預期：只有人的寫入結束頭。要讓 AI 在自動合好的筆記上寫入，要另外決定（它的寫入要能說「我看過這些頭」）。
+
+**基底在哪裡**：`meta.base` 的文字從這台握有的找：各頭的文字、`blobs`（這台寫過、收過、收包時被取代掉的文字，以及**每一次算出的顯示文字**：`refreshShownBodies` 寫列時同時 `putBlob`）。所以兩台在合併後的文字 M 上各自再改，下一輪交換時 M 找得到，照樣合併（「a second round of writes made over the merged view merges again」）。不讀投影自己的列當基底：投影只由單位與握有的文字決定，不依賴上一次的投影。孤兒清理保留有內文的頭指名的文字，以及目前有筆記顯示的文字（`maintenance/prune.ts`）。不限定是誰的文字、也不分工作區：合併結果只由兩邊的行組成，只在基底的行是兩邊都刪掉的，所以指名別則筆記的文字當基底，看不到那份文字；送包的一方最多從「這則合併了沒有」探知這台握不握有某份文字，看不到內容。
+
+**搜尋的寫法**：`textSearch.ts shownTextMatchSql`。比對寫成「標題 OR 存的內文 OR id 在『顯示文字符合的投影』裡」AND「id 不在『顯示文字不符合的投影』裡 OR 標題符合」；兩個子查詢都不提外層的列，是只算一次的 InitPlan，外層的 OR 是三個索引都答得了的條件（文字索引的標題與內文、主鍵的 `id = ANY(常數陣列)`），所以是 BitmapOr。原本的寫法在 OR 裡放關聯的 `EXISTS`，排不出 BitmapOr，退成逐列比對。
+
+**和另外兩張 PR 怎麼接**（兩張都已接上）：
+
+- **PR #2320（有兩個版本的筆記的清單）**（已接）：`spine/` 不准讀投影（守門）。所以由 services 層讀投影再交給 spine：`services/noteConflicts.ts` 用 `shownBody.ts shownBodyKinds` 讀出 `kind = 'merged'` 的筆記 id，傳給 `spine/noteConflicts.ts conflictedNotes`／`keepShownVersions`（`mergedBodies`），它們略過那些筆記的內文單位與錨點單位（自動合好的不算衝突，不列出、也沒有東西可保留）；`keepShownVersion` 在顯示的文字不是存的內文時，先用 `shownBodiesOf` 讀這台顯示的文字、`anchorsForSaveOver` 算好錨點，再把那份文字寫成人的寫入（`keepBody`：寫顯示的文字，不是勝出的頭），寫完頭結束、列消失，筆記顯示的文字不變。`kind = 'conflict'`／`'needs-decision'` 照列（`noteConflicts.integration`「a body the note shows merged」）。
+- **PR #2316（段落任務以任務為準，`taskLinesShown`）**（已接：`taskLinesShown` 用 `shownBlocksOf` 量在顯示的文字上的錨點換框；讀者先取顯示的文字再換框，守門 `taskLineExits`（也認得 `shownBodiesOf`／`shownBlocksOf`／`shownNoteBlocks`）與 `shownBodyNeverTravels`，行為面 `shownTaskLines.integration`）：兩層的組合順序是 `taskLinesShown(投影)`：先由頭算出顯示的文字（存表），再在讀的時候把任務行的框換成任務的狀態。收成一個入口：後合併的那張在 `shownBody.ts` 提供「顯示的內文」的唯一函式（JS 讀者走它，兩層都套）；SQL 讀者（搜尋、store 的節點列、連結）只讀投影，框的狀態對比對與連結沒有影響，在說明寫明。兩張的讀者清單要一致：`taskLinesShown` 目前套用的 `snapshot.ts`、`exportZip.ts`、`getNode`、`harness/scope.ts`、`servedSite.ts`、`deckTools.ts` 都已經讀投影。
+
+**沒做到的**（釘住）：
+
+- **在頭分岔之後才以快照加入的那台**從沒握有基底（快照帶頭，不帶舊版本；舊版本跟著歷史那一層走，還沒做），顯示較新的頭並列為衝突，其他台顯示合併；有人存一次就一致（`bodyShownView.integration`「after the heads diverged」，`it.fails`）。
+- 寫入帶上 `meta.base` 的那一批（PR #2317）合併之前，產品的寫入不帶基底，所以所有第二個頭都是 `needs-decision`：今天不會自動合併；整合測試在寫入後照那一批的做法補上基底。
+- 人存回的文字剛好等於勝出的頭（不等於顯示的那份；例如在合併的畫面上刪掉另一台加的段落）時，欄位沒變，觸發器不寫標記，頭不會結束，刪掉的段落又出現（`bodyShownView.integration`「exactly the winning head's」，`it.fails`；issue #2346）。
+- 新錨點（段落連結、@ 提及）量在勝出的頭上：只在另一個頭才有的段落，在人存一次之前不能新建段落連結；@ 提及在勝出的頭裡找不到時不建錨點。
+- 投影的真 Postgres（pgroonga）搜尋計畫：本機只有 Postgres 16 加 pg_trgm 代替文字索引驗過形狀（BitmapOr）。pgroonga 的計畫由 `properties/searchUnicode.integration.property.test.ts`「a search over notes with merged views still goes through the text index」在公開 CI 的真 Postgres 上斷言（`needsPgroonga`，PGlite 跳過）：三千則的工作區，投影空的與有列各一次、`enable_seqscan` 關與開各一次，`content_nodes` 只經文字索引與主鍵讀、`&@~` 是索引條件。
+- 投影表沒有文字索引，pgroonga 對合併過的筆記逐列比對 `&@~`，比法接近子字串搜尋，和走索引的分詞不完全一樣：只影響少數合併過的筆記、只在用一個字的一部分搜尋時（`shownTextMatchSql` 的註解）。
 
 ## 看見的限制
 

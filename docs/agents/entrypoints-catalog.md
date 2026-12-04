@@ -1750,7 +1750,7 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 守門：`fe-import-boundaries`
 - 為什麼：殼層只透過這裡讀模組貢獻的東西，不 import 任何模組目錄；這樣模組才能被關掉或刪掉而殼層不壞。
 
-## 後端（63）
+## 後端（64）
 
 ### 要寫日誌
 
@@ -1880,6 +1880,15 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 入口：`backend/src/services/nodeUpdate.ts`（`updateNode`）　項目 `be-update-node`
 - 寫法：`import { updateNode } from "./services/nodeUpdate.js";`
 - 為什麼：改一則筆記（REST 和 AI 共用）一律用它；合併衝突、區塊同步、歷史都在裡面。
+
+### 要讀一則筆記給人看的內文（編輯器、搜尋、連結、網站、匯出、AI）：兩台各改過時，顯示的是頭合起來的檢視
+
+- 入口：`backend/src/services/shownBody.ts`（`shownBodiesOf`、`shownBlocksOf`、`shownNoteBlocks`、`refreshShownBodies`、`anchorsForSaveOver`）；`backend/src/services/shownBodySql.ts`（`shownMarkdownSql`）　項目 `be-shown-body`
+- 寫法：`import { SHOWN_MARKDOWN_OF_N } from "./services/shownBodySql.js";
+const sql = `SELECT n.id, ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes n WHERE n.id = $1`;
+// 要找段落（任務行、搬段落、AI 回覆）：const view = await shownBlocksOf(ws, id); parseBlocks(view.markdown, view.anchors)`
+- 取代：直接讀 content_nodes.markdown 給人看（那是勝出的頭，另一台的修改不在裡面）
+- 為什麼：同步的是頭的集合；顯示的文字是它的純函式（讀勝出的頭的檔案列在守門的 READS_THE_UNIT，各寫理由），存成衍生的投影（note_shown_bodies），只由 refreshShownBodies 寫、從不跟著修改包或快照走（守門 shownBodyNeverTravels）。
 
 ### 要對筆記套用或移除標籤
 

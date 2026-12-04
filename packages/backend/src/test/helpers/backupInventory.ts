@@ -90,6 +90,7 @@ export const NODE_TABLES: Record<string, Coverage> = {
   trash_groups: notInBackup("which notes went to the trash together (migration 230); a restore deletes the backup's deleted notes again, and those deletes write their own stamps and groups"),
   note_version_events: notInBackup("this node's own map from its events to versions (migration 220); event ids mean nothing on another server, and importedHistory writes the map for the events it carries in"),
   note_pointers: notInBackup("sidebar pointers (a note shown under another) are not in a backup yet: found by this inventory, not one of the audit's four gaps"),
+  note_shown_bodies: notInBackup("what a note shows while its body holds two heads (migration 255), a projection of sync_stamp_heads, which no backup carries either. A backup writes that shown text as the note's body (exportZip.ts writeVault, anchors measured on it: backupArchive.ts), so the restored note holds it as its one head and shows it with no row: nothing to rebuild, at start or on a read (backupFidelity: 「a note that showed two heads merged comes back showing that text」)"),
   node_embeddings: notInBackup("a search projection computed from the text, written again by the outbox"),
   board_copy_folds: notInBackup("bookkeeping of migration 139 (its undo script), not content"),
   board_copy_unparents: notInBackup("bookkeeping of migration 141 (its undo script), not content"),

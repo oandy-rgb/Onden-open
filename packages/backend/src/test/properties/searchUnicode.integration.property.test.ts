@@ -13,12 +13,13 @@ import fc from "fast-check";
 import { isTestDatabase } from "../helpers/testDatabase.js";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
 import { searchCorpus, searchFold, pieceOf, toFullwidth, hasLoneSurrogate } from "../../../../markdown/src/test/helpers/unicodeText.js";
-import { pool } from "../../db.js";
+import { dbDriver, pool } from "../../db.js";
 import { searchNodes } from "../../services/nodeSearch.js";
 import { freshWorkspace } from "../helpers/roundTripWorld.js";
 import type { ActorCtx } from "../../types.js";
 import { needsPgroonga } from "../helpers/pgliteSkips.js";
 import { seedQ } from "../helpers/seedQ.js";
+import { pgroongaEngine } from "../../services/textSearch.js";
 
 // A workspace of a few hundred notes is read by the planner with a plain scan, which matches like a
 // substring search; a real one goes through the PGroonga index, whose tokenizer is different (see the
@@ -161,4 +162,106 @@ describe.skipIf(!enabled)("server search finds Chinese and Unicode text (PGroong
       expect(await viaIndex("筆記")).toContain(id);
     });
   });
+});
+
+// The search reads the text a note SHOWS (services/textSearch.ts shownTextMatchSql: the stored body, or a merged view in note_shown_bodies, migration 255).
+// Spelled so the text index still answers it: this asks the real query `pgroongaEngine.build` gives, on a workspace of a few thousand notes, with the
+// projection empty and with rows. With sequential scans off (as the examples above) it refuses a plan that reads content_nodes any other way than through
+// the text index and its primary key, or tests `&@~` on content_nodes rows as a filter (the correlated spelling it replaced did: every note of the workspace
+// was tested); with them on, a plan that reads content_nodes worse than the spelling before merged views. Runs where pgroonga is.
+// Registered only on a real Postgres (as restoreScript.postgres and historyReadersMatchEvents do), not skipped: a plan of pgroonga's
+// index has nothing to say on PGlite, which has neither the extension nor its index, so it is not a PGlite test that skips.
+if (dbDriver === "postgres") describe.skipIf(!enabled)("a search over notes with merged views still goes through the text index (PGroonga)", () => {
+  let big = "";
+  const viewed: { shownHas: string; storedHas: string; neither: string } = { shownHas: "", storedHas: "", neither: "" };
+  const NOTES = 3000;
+
+  beforeAll(async () => {
+    ({ ws: big } = await freshWorkspace("uni-search-plan"));
+    await seedQ(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown)
+                 SELECT $1, 'manual', 'content', 'note ' || g, 'plan-' || g, 'body number ' || g || ' 段落文字' FROM generate_series(1, ${NOTES}) g`, [big]);
+    await seedQ(`ANALYZE content_nodes`);
+  }, TIMEOUT);
+
+  type PlanNode = { "Node Type": string; "Relation Name"?: string; "Index Name"?: string; "Index Cond"?: string; "Recheck Cond"?: string; Filter?: string; Plans?: PlanNode[] };
+  const walk = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(walk)];
+
+  /** The plan and the answer of the search's own match for `text` (or, `plain`, of the spelling before merged views: title or stored body), in a transaction
+   *  rolled back. */
+  async function searched(text: string, seqscan: "on" | "off", plain = false): Promise<{ nodes: PlanNode[]; plan: string; ids: string[] }> {
+    const params: unknown[] = [big];
+    const { match: shown } = pgroongaEngine.build("n", text, params);
+    const match = plain ? `(n.title &@~ $2 OR n.markdown &@~ $2)` : shown;
+    const sql = `SELECT n.id::text FROM content_nodes n WHERE n.workspace_id = $1 AND ${match}`;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`SET LOCAL enable_seqscan = ${seqscan}`);
+      const explained = (await client.query<{ "QUERY PLAN": [{ Plan: PlanNode }] }>(`EXPLAIN (FORMAT JSON) ${sql}`, params)).rows[0]!["QUERY PLAN"][0].Plan;
+      const ids = (await client.query<{ id: string }>(sql, params)).rows.map((r) => r.id);
+      await client.query("ROLLBACK");
+      return { nodes: walk(explained), plan: JSON.stringify(explained, null, 1), ids };
+    } finally { client.release(); }
+  }
+
+  /** content_nodes is read only through the text index (where `&@~` is an Index Cond) and its primary key (the views' ids); a filter on its rows tests
+   *  `&@~` only behind `<> ALL` (the title of a note whose view does not match), never for every row. */
+  function assertThroughTheIndex(r: { nodes: PlanNode[]; plan: string }): void {
+    const onNotes = r.nodes.filter((n) => n["Relation Name"] === "content_nodes");
+    expect(onNotes.length, r.plan).toBeGreaterThan(0);
+    for (const n of onNotes) {
+      expect(n["Node Type"], r.plan).not.toBe("Seq Scan");
+      if (n["Index Name"]) expect(["content_nodes_pgroonga_idx", "content_nodes_pkey"], r.plan).toContain(n["Index Name"]);
+      if (n.Filter?.includes("&@~")) expect(n.Filter, r.plan).toContain("<> ALL");
+    }
+    const indexNodes = r.nodes.filter((n) => n["Index Name"]?.startsWith("content_nodes"));
+    for (const n of indexNodes) expect(["content_nodes_pgroonga_idx", "content_nodes_pkey"], r.plan).toContain(n["Index Name"]);
+    expect(indexNodes.some((n) => n["Index Name"] === "content_nodes_pgroonga_idx" && n["Index Cond"]?.includes("&@~")), r.plan).toBe(true);
+  }
+
+  /** With sequential scans allowed the planner weighs the text index against reading the workspace's rows, a choice of its estimates that the spelling
+   *  before merged views faces too: there the search must read content_nodes through nothing the plain spelling does not (the primary key aside), and
+   *  through the text index whenever the plain spelling does. */
+  async function assertNoWorseThanPlain(text: string, r: { nodes: PlanNode[]; plan: string }): Promise<void> {
+    const before = await searched(text, "on", true);
+    const indexesOf = (x: { nodes: PlanNode[] }) => new Set(x.nodes.filter((n) => n["Index Name"]?.startsWith("content_nodes")).map((n) => n["Index Name"]!));
+    const seq = (x: { nodes: PlanNode[] }) => x.nodes.some((n) => n["Relation Name"] === "content_nodes" && n["Node Type"] === "Seq Scan");
+    const was = indexesOf(before);
+    for (const i of indexesOf(r)) if (i !== "content_nodes_pkey") expect(was.has(i), `${r.plan}\n-- before merged views:\n${before.plan}`).toBe(true);
+    if (was.has("content_nodes_pgroonga_idx")) expect(indexesOf(r).has("content_nodes_pgroonga_idx"), `${r.plan}\n-- before merged views:\n${before.plan}`).toBe(true);
+    if (!seq(before)) expect(seq(r), `${r.plan}\n-- before merged views:\n${before.plan}`).toBe(false);
+  }
+
+  it("the projection empty: only the text index and the primary key, `&@~` an index condition", async () => {
+    const r = await searched("number 1234", "off");
+    assertThroughTheIndex(r);
+    expect(r.ids.length).toBeGreaterThan(0);
+    const free = await searched("number 1234", "on");
+    await assertNoWorseThanPlain("number 1234", free);
+    expect(free.ids).toEqual(r.ids);
+  }, TIMEOUT);
+
+  it("with merged views: still through the index, and the answer reads the view (found by its view, not by the stored body it replaces)", async () => {
+    const pick = async (g: number) => (await seedQ<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND slug = $2`, [big, `plan-${g}`])).rows[0]!.id;
+    viewed.shownHas = await pick(11);
+    viewed.storedHas = await pick(12);
+    viewed.neither = await pick(13);
+    await seedQ(`UPDATE content_nodes SET markdown = 'the stored body says zanzibar' WHERE id = $1`, [viewed.storedHas]);
+    for (const [id, shown] of [[viewed.shownHas, "the merged view says zanzibar"], [viewed.storedHas, "the merged view took it out"], [viewed.neither, "nothing here"]] as const) {
+      await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, value)
+                   VALUES ($1, 'content_nodes', $2, 'body', 'peer-node', 1, $3, 0, $4)`, [big, id, Date.now(), shown]);
+      await seedQ(`INSERT INTO note_shown_bodies (node_id, workspace_id, markdown, kind, head_row, head_origin, head_seq, head_content_hash)
+                   VALUES ($1, $2, $3, 'merged', $4, 'peer-node', 1, '')`, [id, big, shown, id]); // the id twice: node_id is a uuid, head_row text
+    }
+    await seedQ(`ANALYZE note_shown_bodies`);
+    for (const text of ["zanzibar", "number 1234"]) {
+      const r = await searched(text, "off");
+      assertThroughTheIndex(r);
+      const free = await searched(text, "on");
+      await assertNoWorseThanPlain(text, free);
+      expect(free.ids, text).toEqual(r.ids);
+    }
+    expect((await searched("zanzibar", "off")).ids).toEqual([viewed.shownHas]);
+    expect((await searched("number 1234", "off")).ids.length).toBeGreaterThan(0);
+  }, TIMEOUT);
 });

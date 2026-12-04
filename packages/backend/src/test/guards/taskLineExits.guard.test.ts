@@ -4,8 +4,10 @@
 //
 // Where text leaves for a reader: the AI's tools and runs (services/agentTools, services/harness, services/agentRuntime, every file
 // that defines an AgentTool), the exports (services/export*.ts), the published site (modules/website/publishing), the slides tools,
-// and the AI panel / selection entries. A file there that reads a note's stored text (a SELECT of `markdown` from content_nodes, or
-// readableNote) must call taskLinesShown, or be listed below with the reason the box it reads never reaches a reader.
+// and the AI panel / selection entries. A file there that reads a note's text (a SELECT of `markdown` from content_nodes, readableNote, or
+// shownBodiesOf / shownBlocksOf / shownNoteBlocks) must call taskLinesShown, or be listed below with the reason the box it reads never reaches a reader.
+// What it hands taskLinesShown is the text the note SHOWS (shownMarkdownSql / shownBodiesOf, services/shownBody.ts), not the stored body: that half is
+// guards/shownBodyNeverTravels (READS_THE_UNIT); the behaviour of both together, on a line only a losing head has, is shownTaskLines.integration.test.ts.
 //
 // Not covered: a new exit outside those places (add its folder to OUTWARD), and a file that hands text read by a helper elsewhere.
 // The app's own reads (GET /api/nodes, the sync) carry the stored text on purpose: it is the base the editor saves from, and every
@@ -48,11 +50,12 @@ function sourceFiles(dir: string): string[] {
 
 /** Code without comments and without the package name `@onden/markdown` (it is not the column). */
 const code = (text: string) => text.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n").replace(/@onden\/markdown[\w/-]*/g, "");
-/** Reads a note's stored text: a SQL SELECT of `markdown` from content_nodes, a Kysely select of it, or readableNote. */
+/** Reads a note's text: a SQL SELECT of `markdown` from content_nodes, a Kysely select of it, readableNote, or one of the shown-text answers
+ *  (services/shownBody.ts shownBodiesOf / shownBlocksOf / shownNoteBlocks: that text is what shownBodyNeverTravels wants read, so only this guard sees it). */
 const readsText = (t: string) =>
   /\bmarkdown\b[^`;]{0,1200}?\bFROM\s+content_nodes\b/i.test(t)
   || /selectFrom\(\s*"content_nodes[^)]*\)[^;]{0,300}?"(\w+\.)?markdown\b/.test(t)
-  || /\breadableNote\(/.test(t);
+  || /\b(readableNote|shownBodiesOf|shownBlocksOf|shownNoteBlocks)\(/.test(t);
 
 const files = sourceFiles(SRC).map((path) => ({ rel: relative(SRC, path).split(sep).join("/"), text: code(readFileSync(path, "utf8")) }));
 const outward = files.filter((f) => OUTWARD.some((r) => r.test(f.rel)) || /\bAgentTool</.test(f.text));

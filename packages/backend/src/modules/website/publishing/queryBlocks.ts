@@ -37,6 +37,7 @@ import { nodeAliasesSql } from "../../../services/wikilinkEdges.js";
 import { inertUnpublishedWikilinks, publishedAliases, publishedNames } from "./redaction.js";
 import { liveTagNodeSql } from "../../../spine/nodeSql.js";
 import { isTag } from "@onden/markdown/contract";
+import { SHOWN_MARKDOWN_OF_CN } from "../../../services/shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** A page a frozen list may name and link: its id, title and slug as the
  *  site serves them. */
@@ -127,7 +128,7 @@ async function loadBaseData(workspaceId: string, actor: ActorCtx | null, ids: st
     id: string; title: string; markdown: string; node_type: string; space_id: string | null; source_type: string | null;
     updated_at: Date | string | null; tag_ids: string[]; attrs: Record<string, string>; value_types: Record<string, AttributeValueType>;
   }>(
-    `SELECT cn.id::text, cn.title, cn.markdown, cn.node_type, cn.space_id::text, cn.source_type, cn.updated_at,
+    `SELECT cn.id::text, cn.title, ${SHOWN_MARKDOWN_OF_CN} AS markdown, cn.node_type, cn.space_id::text, cn.source_type, cn.updated_at,
             COALESCE((SELECT array_agg(t.id::text) FROM node_tags nt
                         JOIN content_nodes t ON t.id = nt.tag_id AND ${liveTagNodeSql("t")}
                        WHERE nt.node_id = cn.id), '{}') AS tag_ids,

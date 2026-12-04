@@ -7,6 +7,7 @@ import { notATaskNodeSql } from "../tasksStore.js";
 import { withActorReadSnapshot } from "../actorReadSnapshot.js";
 import { SyncRequestTooLarge } from "./membership.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
+import { SHOWN_MARKDOWN_OF_N } from "../shownBodySql.js";
 
 // Offline copy for large workspaces: a slim session downloads note bodies in
 // the background into the device's local database (never the in-memory store),
@@ -23,7 +24,8 @@ export async function bodiesFor(authenticated: ActorCtx | null, workspaceId: str
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     const readableSet = await readableNodeIdSet(actor, workspaceId);
     const res = await q<{ id: string; markdown: string; updated_at: string }>(
-      `SELECT n.id, n.markdown, n.updated_at
+      // what the note shows (shownBody.ts), as every read of a note's text for a person
+      `SELECT n.id, ${SHOWN_MARKDOWN_OF_N} AS markdown, n.updated_at
        FROM content_nodes n
        WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${liveNodeSql("n")}
          AND ${notATaskNodeSql("n")}`,

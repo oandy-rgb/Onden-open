@@ -17,6 +17,7 @@ import { db } from "../dbKysely.js";
 import { INK_KIND_ATTR, type InkKind } from "@onden/markdown/ink";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { readInkValues } from "./inkChunks.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** Saved versions of one of a note's drawings (newest 50): the versions of its drawing unit, one row per version (a save that only repeated the drawing has none). */
 export async function listInkVersionRows(actor: ActorCtx, workspaceId: string, nodeId: string, kind: InkKind) {
@@ -57,7 +58,7 @@ export async function listBodyHistoryRows(actor: ActorCtx, workspaceId: string, 
 export async function getNoteForExport(actor: ActorCtx, workspaceId: string, nodeId: string) {
   if (!(await canReadNode(actor, nodeId))) return null;
   const row = await pool.query<{ title: string; slug: string; markdown: string }>(
-    `SELECT title, slug, markdown FROM content_nodes
+    `SELECT title, slug, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes
       WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`,
     [workspaceId, nodeId],
   );

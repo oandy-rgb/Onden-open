@@ -17,6 +17,7 @@ import { canPlaceUnder } from "./nodePlacement.js";
 import { updateNode } from "./nodeUpdate.js";
 import { workspaceHasModule } from "./workspaceModules.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** The note a day note this actor starts goes under: their 日記 setting
  *  (actor_prefs `dayNoteParent`, the same choice the app follows), when it is a
@@ -52,7 +53,7 @@ export async function appendToDayNote(actor: ActorCtx, workspaceId: string, date
   if (!space) return false;
   // The same lookup as the app's findDayNode: a visible note whose title or slug is the date.
   const found = (await q<{ id: string; markdown: string }>(
-    `SELECT id::text, markdown FROM content_nodes
+    `SELECT id::text, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes
       WHERE workspace_id = $1 AND space_id = $2 AND ${liveNodeSql()} AND node_type = 'content' AND NOT hidden
         AND (title = $3 OR slug = $3)
       ORDER BY created_at, id LIMIT 1 FOR UPDATE`, [workspaceId, space, date])).rows[0];

@@ -3895,6 +3895,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "The copy doesn't match the original. Start joining again.": "複製過來的資料和原本的不一樣，請重新加入一次。",
   "This device's clock is too far ahead. Set the right time and try again.": "這台裝置的時鐘快太多了，請校正時間後再試。",
   "This note has two versions nobody has chosen between yet. Choose one first.": "這篇筆記有兩個版本還沒決定留哪一個，請先選擇。",
+  "This note was changed on two devices and its paragraphs could not be matched up, so nothing was saved. Reopen the note and try again.": "這篇筆記在兩台裝置上都改過，段落對不起來，所以沒有存檔。請重新開啟筆記再試一次。",
   "That focus record doesn't exist.": "這筆專注紀錄不存在。",
   "End the focus first: only a finished one has an end time to change.": "請先結束這段專注：只有已結束的專注才能改結束時間。",
   "The other device didn't say what it already has.": "另一台裝置沒有說明它已經有哪些資料。",

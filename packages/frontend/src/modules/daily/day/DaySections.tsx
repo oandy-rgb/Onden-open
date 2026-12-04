@@ -12,7 +12,8 @@ import { BacklinkSnippetView } from "../../../components/BacklinkSnippetView";
 import EmptyState from "../../../components/EmptyState";
 import { Button } from "../../../components/ui";
 import type { ContentNode } from "../../../lib/api";
-import { useAppSelector, useTaskRows } from "../../../lib/appStore";
+import { useAppSelector } from "../../../lib/appStore";
+import { useWorkspaceTasksRead } from "../../../lib/data";
 import { findBacklinkSnippet } from "../../../lib/backlinks";
 import { setPendingCursor } from "../../../lib/cursorHandoff";
 import { tn, useT } from "../../../lib/i18n";
@@ -44,7 +45,7 @@ export default function DayBelow({ date, today, day, captures, nodes, tasksOn, o
   const edges = useAppSelector((s) => s.data.edges);
   const { items, lens } = useDayItems(date, today);
 
-  const taskRows = useTaskRows();
+  const taskRows = useWorkspaceTasksRead().value;
   const tasks = useMemo(() => (tasksOn ? items.filter((i) => i.kind === "task") : []), [items, tasksOn]);
   // Today: what is not done yet. A later day: everything scheduled on it. A past day: no line.
   const todoCount = date === today ? tasks.filter((i) => !i.done).length : date > today ? tasks.length : 0;

@@ -98,7 +98,7 @@ export type DayItemsContext = {
   today: string;
   nowMs: number;
   nodes: ContentNode[];
-  tasks: NodeTask[];
+  tasks: readonly NodeTask[];
   tags: Tag[];
 };
 

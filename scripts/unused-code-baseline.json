@@ -197,7 +197,6 @@
       "packages/backend/src/services/patchedValue.ts": ["PatchBaseUnknown", "PatchInvalid"],
       "packages/backend/src/services/purgedContent.ts": ["PURGED_MARKER", "withoutNodes"],
       "packages/backend/src/services/pushSubscriptions.ts": ["PushSubscriptionInput", "userAgentSummary"],
-      "packages/backend/src/services/realtime.ts": ["RealtimeTick"],
       "packages/backend/src/services/reservedTags.ts": ["TagDefinitionChange"],
       "packages/backend/src/services/restoreContract.ts": ["BUILT_IN_RESTORED_EVENT_TYPES", "DOMAIN_RESTORED_EVENT_TYPES", "RestoreBlockedReason", "RestoreClassifiable", "registeredRestoreEventTypes"],
       "packages/backend/src/services/retrievalSources.ts": ["RetrievalHit"],

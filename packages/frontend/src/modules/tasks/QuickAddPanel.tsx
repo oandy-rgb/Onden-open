@@ -15,13 +15,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Lock, Users, X } from "lucide-react";
 import { parseTaskInput, type TaskSpanKind } from "@onden/markdown/task-parse";
-import { addToast, useNode, useOnline, useSelectedId, useTaskRows, useAllNodes } from "../../lib/appStore";
+import { addToast, useNode, useOnline, useSelectedId, useAllNodes } from "../../lib/appStore";
 import { useCapabilities } from "../../lib/capabilities";
 import { newNotePlaceGroups, type PlaceChoice } from "../../lib/placeGroups";
 import { spaceLabel, useSpaces } from "../../lib/spaces";
 import { PlacePicker } from "../../components/PlacePicker";
 import { defaultTaskSpace, lastTaskSpaceId, rememberTaskSpace } from "./quickAddPlace";
-import { writeErrors } from "../../lib/data";
+import { writeErrors, useWorkspaceTasksRead } from "../../lib/data";
 import { getLocale, t } from "../../lib/i18n";
 import { isEnterKey, isEscapeKey, isImeComposing } from "../../lib/keys";
 import { dayAndClock } from "../../lib/localDate";
@@ -63,7 +63,7 @@ export type QuickAddPanelProps = {
 export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, onClose, onBusyChange }: QuickAddPanelProps) {
   const online = useOnline();
   const nodes = useAllNodes();
-  const tasks = useTaskRows();
+  const tasks = useWorkspaceTasksRead().value;
   const openNoteSpaceId = useNode(useSelectedId())?.space_id ?? null;
   const { spaces } = useSpaces(online);
   const caps = useCapabilities(online);

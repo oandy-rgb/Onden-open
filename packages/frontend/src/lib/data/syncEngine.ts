@@ -995,6 +995,17 @@ export function liveStreamReconnected(): void {
   void sync();
 }
 
+// A change the database announced while a pass was running (lib/data/taskChanges.ts): that pass may have read before the change
+// committed, so one more runs after it. Unlike syncDirty it does not touch the membership gate.
+let syncBehind = false;
+
+/** The database announced a change that a screen shows (lib/data/taskChanges.ts): pull it now, not after the echo window of
+ *  lib/liveInvalidation.ts. A pass already running is followed by one more, since it may have read before the change committed. */
+export function syncForChange(): void {
+  if (syncInFlight) { syncBehind = true; return; }
+  void sync();
+}
+
 /** `unreachable`: the pass failed because the server could not be reached
  *  (writeErrors.isServerUnreachable: network error, timeout, 502/503/504),
  *  not because it answered with a refusal or the membership check could not
@@ -1216,7 +1227,11 @@ export function sync(): Promise<SyncResult> {
       // reconcile the NEW epoch — self-terminating: the re-run only re-latches if
       // yet another signal arrives during it.
       syncDirty = false;
+      syncBehind = false;
       setMembershipGated(true);
+      void sync();
+    } else if (syncBehind) {
+      syncBehind = false;
       void sync();
     }
   });
@@ -1482,6 +1497,7 @@ export async function __resetSyncEngineForTests(): Promise<void> {
   syncTimer = null;
   dirHandle = null;
   syncDirty = false;
+  syncBehind = false;
   reconciledRejectionRevision = null;
   mirrorFilledThisSession = false;
   digestPrefetch = null;

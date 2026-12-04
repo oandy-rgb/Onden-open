@@ -26,6 +26,7 @@ import type { ActorCtx } from "../types.js";
 import { notesMovedWith } from "../spine/stampedMerge/index.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "../spine/systemActor.js";
 import { purgeSpaceDeleted } from "./nodeTrash.js";
+import { taskSeam } from "./taskSeam.js";
 import { CodedStatusError } from "../statusError.js";
 import type { DeletedNotesChoice, MovePreview, SpaceDeletePreview, SpaceKind, SpacePermission } from "@onden/contract";
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
@@ -272,6 +273,13 @@ export async function moveToSpace(
     }
     // counted in the tree as the move leaves it: the root detached (or re-attached), so a loop it is on is opened (review of PR #1907, round 2, point 1)
     const ids = await movingIds(workspaceId, nodeId, parentAfter);
+    // A task moving away from the note it is a line of leaves that note first, as "take out of note" does (taskSeam takeLinesOutForMove).
+    // Who may write the target space is answered before any note is edited (mutate below asks again): a mover refused there is told so,
+    // not that a note is not theirs to edit.
+    await assertAuthority(actor, { kind: "space", spaceId: toSpaceId, need: "write" });
+    if ((await taskSeam()?.takeLinesOutForMove(actor, workspaceId, ids)) === "refused") {
+      throw new SpaceMoveError(403, "task_line_note_not_writable", "this task is a line of a note you cannot edit, so it was not moved");
+    }
     let eventId = "";
     await mutate({
       actor,

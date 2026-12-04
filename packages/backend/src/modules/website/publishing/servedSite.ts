@@ -33,6 +33,7 @@ import { keepServedDiagrams } from "./diagrams.js";
 import { servedRedirects } from "./siteRedirects.js";
 import { withFormerIds } from "../../../services/idRewrites.js";
 import type { ServedSite } from "@onden/contract";
+import { taskLinesShown } from "../../../services/taskLineDisplay.js";
 
 type SiteNode = { id?: string; title?: unknown; slug?: unknown; markdown?: unknown; parent_id?: unknown };
 type SiteEdge = { source_node_id?: string; target_node_id?: string };
@@ -199,7 +200,8 @@ export async function singleNoteExport(
     .filter((n) => typeof n.id === "string" && typeof n.slug === "string");
   const manifest = { ...overlaid, site: scrubNavLinks(overlaid.site ?? {}, new Set(pages.map((p) => p.id))) } as Manifest;
   const aliases = await publishedAliases(pages.map((p) => p.id));
-  const markdown = aliasLinksBySlug(pages.map((p) => ({ ...p, aliases: aliases.get(p.id) })))(note.markdown, note.id);
+  // A task line shows its task's status (services/taskLineDisplay.ts), as the published page does.
+  const markdown = aliasLinksBySlug(pages.map((p) => ({ ...p, aliases: aliases.get(p.id) })))(await taskLinesShown(workspaceId, note.id, note.markdown), note.id);
   const queryBlocks = (await freezeQueryBlocks(workspaceId, [{ ...note, markdown }], {
     actor: exporter, listed: pages, privateText: presentationWords(overlaid).privateText,
   })).get(note.id) ?? [];

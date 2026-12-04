@@ -3134,6 +3134,14 @@
         }
       }
     },
+    "GET /api/sync/conflicts": {
+      "status": 200,
+      "shape": {
+        "notes": [
+          "unknown"
+        ]
+      }
+    },
     "GET /api/sync/drawings": {
       "status": 200,
       "shape": {

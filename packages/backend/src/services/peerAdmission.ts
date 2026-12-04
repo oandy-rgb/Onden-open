@@ -179,8 +179,9 @@ export async function readPairingRequest(actor: ActorCtx, requestId: string): Pr
   return { name: request.name, kind: request.kind, madeSecondsAgo: Math.max(0, request.made_ago), expiresInSeconds: request.expires_in };
 }
 
-/** Assumption A6 (spine/carriedTables.ts), asked before a device is admitted and before it is handed a snapshot. */
-async function assertJoinable(): Promise<void> {
+/** Assumption A6 (spine/carriedTables.ts), asked before a device is admitted, before it is handed a snapshot, and inside every pull and push of the exchange
+ *  (services/peerExchange.ts peerCentre). */
+export async function assertJoinable(): Promise<void> {
   await assertTablesCarried();
 }
 

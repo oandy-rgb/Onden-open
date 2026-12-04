@@ -1,6 +1,6 @@
 # Sync protocol (offline-first, event-sourced)
 
-> 狀態：現行（最後確認 2026-11-18）
+> 狀態：現行（最後確認 2026-12-03）
 > 涵蓋：packages/backend/src/routes/sync.ts, packages/backend/src/services/sync/**
 
 Status: **draft / target** — spec first, incremental migration. Authored 2026-06-14.
@@ -346,6 +346,14 @@ backup run it first, forced (also hidden or on Save-Data; a forced call that
 finds a background pass waits for it, then runs its own). When it cannot finish
 (offline, a failed request) the backup says how many drawings are missing,
 counted from the last list read, instead of writing silently.
+
+## Notes with two versions (2026-12-03)
+
+Not part of the delta: two routes beside it for the notes two of the person's devices changed without seeing each other (own-node transport batch 7,
+`services/noteConflicts.ts`). `GET /api/sync/conflicts` answers `{notes: [{note_id, title, parts}]}` (`@onden/contract` `NoteConflict`): the live notes the
+caller may read whose own units hold a conflict, by the merge core's `conflictsOf`. `POST /api/sync/conflicts/:id/keep-shown` keeps the version this server
+shows (a person only, who may write the note; `{kept}`, 0 when nothing was left to choose) and records `NODE_VERSION_CHOSEN`. The client reads the list when
+Settings opens and again after each keep (`lib/data/noteConflicts.ts`); it is never queued offline.
 
 ## Where an answer was read: event positions (2026-11-18)
 

@@ -35,6 +35,7 @@ import { loadedPartLinks, usePartLinks } from "../lib/partLinkModule";
 import { setPendingCursor } from "../lib/cursorHandoff";
 import { embedSourceVersion, resolveEmbed, taskVersion } from "../lib/embeds";
 import { resolveTaskRef, taskRefById, useTaskRefs } from "../lib/taskRefs";
+import { NO_LINE_TASKS, lineTasksOf, taskBoxesShown } from "../lib/taskLineBoxes";
 import { getLocale, useT } from "../lib/i18n";
 import { Pressable, Img, Link } from "./ui";
 import type { StepsFigureProps, StepsLabels } from "./StepsFigure";
@@ -506,6 +507,12 @@ export default function MarkdownRenderer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the held anchors change with `anchorsSeen`
     [givenAnchors, profile, fromId, children, anchorsSeen],
   );
+  // A task line's box shows its task's status, as the editor's does (lib/taskLineBoxes.ts): the same rows, the same rule. The text
+  // drawn is `shown`; `boxTasks` says which drawn box is a task's, read at press time so the components keep one identity.
+  const lineTasks = useMemo(() => (profile === "app" ? lineTasksOf(tasks, fromId) : NO_LINE_TASKS), [profile, tasks, fromId]);
+  const { markdown: shown, taskIds } = useMemo(() => taskBoxesShown(children, blockAnchors, lineTasks), [children, blockAnchors, lineTasks]);
+  const boxTasks = useRef(taskIds);
+  boxTasks.current = taskIds;
   const options = useMemo<Parameters<typeof ondenMarkdownCore>[0]>(() => ({
     profile,
     math,
@@ -666,7 +673,12 @@ export default function MarkdownRenderer({
           // nodrag: on a board card (React Flow) a press here toggles, it
           // does not start dragging the card.
           className={classNames(cls, "md-checkbox--interactive", "nodrag")}
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggleTask(myIndex); }}
+          // A task's box writes the task (queued offline like any task write), as the editor's does; the server then ticks the line.
+          onClick={(e) => {
+            e.preventDefault(); e.stopPropagation();
+            const taskId = boxTasks.current[myIndex];
+            if (taskId) setEmbeddedTaskDone(taskId, !checked); else onToggleTask(myIndex);
+          }}
         />
       );
     },
@@ -759,7 +771,7 @@ export default function MarkdownRenderer({
           key === "src" && SAFE_DATA_MEDIA_SRC.test(url) ? url : defaultUrlTransform(url)
         }
       >
-        {pipeline.prepare(children)}
+        {pipeline.prepare(shown)}
       </ReactMarkdown>
     );
   };

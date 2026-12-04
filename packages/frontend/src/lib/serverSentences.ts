@@ -128,6 +128,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   job_not_found: "That restore is not known here.",
   audience_changed: "Who can see these spaces changed since you looked. Check the preview again.",
   same_space: "The note is already in that space.",
+  task_line_note_not_writable: "This task is a line in a note you can't edit, so it wasn't moved. Ask someone who can edit that note to take it out first.",
   not_movable: "Tags belong to every space and cannot be moved.",
   last_manager: "A shared space needs at least one manager.",
   not_empty: "Move or delete the notes in this space first. Deleted notes don't block it.",
@@ -359,6 +360,17 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   peer_request_expired: "The 10 minutes ran out, so this request to add a device is over. Start again on the computer being added.",
   peer_not_added: "Confirm on your phone first.",
   peer_device: "Only a device added to your devices can do this.",
+  peer_assumption_members: "Another person (or an invitation to one) is in this workspace, so devices can't sync yet. Once they've left or the invitation is gone, it carries on by itself.",
+  peer_unknown: "Your server doesn't know this computer as one of your devices. Add it again from its settings.",
+  peer_revoked: "This computer was removed from your devices, so it can't sync any more. Add it again if you want it back.",
+  peer_clone_suspected: "Two copies of this computer's Onden were found, so syncing stopped to keep your notes safe. Nothing was lost; the owner has to choose which copy to keep.",
+  peer_transport_off: "Syncing between your own devices isn't turned on for this server.",
+  peer_assumption_not_joined: "This computer hasn't finished joining yet. Finish joining first, then sync.",
+  peer_assumption_full_resend: "This computer is missing more than a normal sync can bring. Join again so it gets a fresh copy.",
+  peer_turn_malformed: "The other computer sent something this server cannot read. Update Onden on it and try again.",
+  peer_layer_not_done: "This kind of sync isn't available yet. Only notes are synced between devices for now.",
+  peer_sender_mismatch: "What arrived doesn't come from the computer that sent it, so it was not kept. Try again; if it keeps happening, join again.",
+  peer_not_joined: "This computer hasn't joined a server yet. Add it to your server first.",
 };
 
 /** The wording for a coded refusal that is not in the boot table, or null. */
@@ -406,6 +418,7 @@ const SERVER_SENTENCE_MESSAGES: Record<string, string> = {
   "card changed since it was shown": "This card changed since it was shown. Reload the review.",
   "card changed since it was graded": "This card changed after you rated it, so it can't be undone.",
   "nothing to undo": "There is nothing to undo.",
+  "nothing left to choose": "This note no longer has two versions to choose between.",
   "article aged out of the stream": "This article is too old to open any more.",
   "already saved as a note — load full text there": "This article is already saved as a note. Open the note to read it in full.",
   "article has no original URL": "This article has no page to load.",

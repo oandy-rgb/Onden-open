@@ -25,6 +25,9 @@ import { persistActor } from "./helpers/persistActor.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { moveToSpace } from "../services/spaces.js";
+import { AuthorityError } from "../spine/authorityError.js";
+import { taskLinesShown } from "../services/taskLineDisplay.js";
 
 // Everything here happens in a workspace of this file's own.
 let WS = "";
@@ -546,6 +549,146 @@ describe.skipIf(!isTestDb)("tasks module (DB)", () => {
       // a task line is also readable like any: by the people of the note's space only
       expect((await agendaIds(bob)).has(t.id)).toBe(false);
     });
+
+    // Ticking a repeating line saves the note again inside that save (modules/tasks/lines.ts: the line moves on to the next occurrence, its box
+    // clears). What follows the outer save takes the body as stored after that (blockNodes.ts syncBlockNodes returns it): the backup it queues
+    // carries the cleared box, not the ticked one the save began with — restoring that backup would tick the line again.
+    it("ticking a repeating line: the backup queued after the save holds the body as stored, the next occurrence's empty box", async () => {
+      as(alice);
+      const host = await note(`repeating line ${stamp}`, "- [ ] Stretch daily {task}\n", aliceSpace);
+      const t = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1 AND hidden`, [host.id])).rows[0]!.id;
+      expect((await patch(t, { when_date: day(0), recur: "1d" })).status).toBe(200);
+      expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: (await bodyOf(host.id)).replace("[ ]", "[x]") })).status).toBe(200);
+      const body = await bodyOf(host.id);
+      expect(body, "the inner save moved the line on").toMatch(/^- \[ \] Stretch daily \{task\}/);
+      const backup = (await q<{ payload: { markdown: string } }>(
+        `SELECT payload FROM outbox WHERE workspace_id = $1 AND dedup_key = $2 AND status = 'pending'`, [WS, `git_commit:${host.id}`])).rows;
+      expect(backup.map((r) => r.payload.markdown)).toEqual([body]);
+    });
+
+    // The box a reader is shown follows the line's task only while the task sits in the note's own space (services/tasksStore.ts
+    // noteTaskLineStatuses): whoever may read the note is shown no status of a task kept in a space they may not read. A move made now
+    // takes the line out of the note (the tests below), so this state is left only by rows written before that: a task moved to another
+    // space while its line kept the link. The test builds that row directly.
+    it("a line's box follows its task in the note's space, and stays as written once the task is linked from another space", async () => {
+      as(alice);
+      const shown = async (id: string) => taskLinesShown(WS, id, await bodyOf(id));
+      const host = await note(`line box ${stamp}`, "- [ ] Stays here {task}\n- [ ] Moves away {task}\n", aliceSpace);
+      const taskOf = async (title: string) => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1 AND title = $2`, [host.id, title])).rows[0]!.id;
+      const [stays, moves] = [await taskOf("Stays here"), await taskOf("Moves away")];
+      for (const id of [stays, moves]) expect((await patch(id, { status: "done" })).status).toBe(200);
+      // the row a move made before the line was taken out with it: the task in another space, the line still linked to it
+      await seedQ(`UPDATE content_nodes SET space_id = $2, parent_id = NULL WHERE id = $1`, [moves, teamSpace]);
+      expect((await q(`SELECT 1 FROM block_nodes WHERE note_id = $1 AND task_id = $2`, [host.id, moves])).rows, "the line still links the moved task").toHaveLength(1);
+      // the stored text is put back to open boxes, as a save that carried an old copy of both lines would leave it
+      await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [host.id, "- [ ] Stays here {task}\n- [ ] Moves away {task}\n"]);
+      expect(await shown(host.id)).toBe("- [x] Stays here {task}\n- [ ] Moves away {task}\n");
+    });
+
+    // Moving a line's task to another space takes its line out of the note first, as "take out of note" does (modules/tasks/placement.ts
+    // takeLinesOutForMove → leaveNote; owner's choice on PR #2316): a task in another space is no longer that line.
+    it("a line's task moved to another space is no longer that line (the line lets go of it)", async () => {
+      as(alice);
+      const host = await note(`moved line ${stamp}`, "- [ ] Leaves the note {task}\n\nother\n", aliceSpace);
+      const moved = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1 AND hidden`, [host.id])).rows[0]!.id;
+      await moveToSpace(alice, WS, moved, teamSpace, null);
+      expect((await q(`SELECT 1 FROM block_nodes WHERE note_id = $1 AND task_id = $2`, [host.id, moved])).rows).toHaveLength(0);
+      expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: (await bodyOf(host.id)).replace("other", "other, edited") })).status).toBe(200);
+      expect((await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND title = 'Leaves the note' AND deleted_at IS NULL`, [WS])).rows, "no second task of the same line").toHaveLength(1);
+    });
+
+    it("moving a line's task away takes the line out of the note in the same move; the note's next save makes no task of the same title", async () => {
+      as(alice);
+      const host = await note(`line leaves ${stamp}`, "intro\n\n- [ ] Leaves for the team {task}\n- [ ] Stays put {task}\n\nend\n", aliceSpace);
+      // found by the note it is a line of, not by title alone: other tests of this file make tasks too, in any order
+      const taskOf = async (title: string) => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1 AND hidden AND title = $2 AND deleted_at IS NULL`, [host.id, title])).rows[0]!.id;
+      const [goes, stays] = [await taskOf("Leaves for the team"), await taskOf("Stays put")];
+      await moveToSpace(alice, WS, goes, teamSpace, null);
+      // the line is gone from the note, the other line and the text around it are as they were
+      const body = await bodyOf(host.id);
+      expect(body).not.toContain("Leaves for the team");
+      expect(body).toContain("Stays put {task}");
+      expect(body).toContain("intro");
+      expect(body).toContain("end");
+      // the task lives on in the other space, out of the note, with no line linking it; the note's edit is an ordinary save of the note
+      expect(await row(goes)).toMatchObject({ space_id: teamSpace, node_id: null });
+      expect((await q(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [goes])).rows[0]).toEqual({ deleted_at: null });
+      expect((await q(`SELECT 1 FROM block_nodes WHERE task_id = $1`, [goes])).rows).toHaveLength(0);
+      expect((await q(`SELECT 1 FROM block_nodes WHERE task_id = $1 AND note_id = $2`, [stays, host.id])).rows).toHaveLength(1);
+      expect((await q(`SELECT 1 FROM domain_events WHERE target_id = $1 AND tx_meta->>'ui_context' = 'task.move_space'`, [host.id])).rows.length).toBeGreaterThan(0);
+      // saving the note again, also with its whole text sent anew, makes no second task in the note's space
+      expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: body.replace("end", "end, edited") })).status).toBe(200);
+      const same = await q<{ space_id: string }>(`SELECT space_id::text FROM content_nodes WHERE workspace_id = $1 AND title = 'Leaves for the team' AND deleted_at IS NULL`, [WS]);
+      expect(same.rows, "one task of that title, in the space it moved to").toEqual([{ space_id: teamSpace }]);
+    });
+
+    // A line whose note moves along stays (placement.ts takeLinesOutForMove only takes out lines of notes staying behind): moving a note, or a
+    // note above it, is the common move, and must keep every task line in the text with its link.
+    const keepsItsLine = async (host: string, title: string) => {
+      const task = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1 AND hidden AND title = $2`, [host, title])).rows[0]!.id;
+      return async () => {
+        expect(await bodyOf(host)).toContain(`- [ ] ${title} {task}`);
+        expect((await q(`SELECT 1 FROM block_nodes WHERE note_id = $1 AND task_id = $2`, [host, task])).rows, "the line still links its task").toHaveLength(1);
+        expect(await row(task)).toMatchObject({ node_id: host, space_id: teamSpace });
+        expect((await q(`SELECT 1 FROM domain_events WHERE target_id = $1 AND tx_meta->>'ui_context' = 'task.move_space'`, [host])).rows, "no save took a line out").toHaveLength(0);
+      };
+    };
+
+    it("moving a note to another space keeps its task lines: the line and its task move together", async () => {
+      as(alice);
+      const host = await note(`rides along ${stamp}`, "intro\n\n- [ ] Rides along {task}\n", aliceSpace);
+      const check = await keepsItsLine(host.id, "Rides along");
+      await moveToSpace(alice, WS, host.id, teamSpace, null);
+      await check();
+    });
+
+    it("moving a note above a note to another space keeps that note's task lines", async () => {
+      as(alice);
+      const top = await note(`above the lines ${stamp}`, "top\n", aliceSpace);
+      const res = await send("POST", "/api/nodes", { title: `below the top ${stamp}`, markdown: "- [ ] Rides under {task}\n", parent_id: top.id });
+      expect(res.status).toBe(201);
+      const host = await json<{ id: string }>(res);
+      const check = await keepsItsLine(host.id, "Rides under");
+      await moveToSpace(alice, WS, top.id, teamSpace, null);
+      await check();
+    });
+
+    it("refuses the whole move when the mover may not edit the note the task is a line of: the task and the note stay as they were", async () => {
+      // A task and its line share the note's space, so the mover can edit both; a task linked from a note in another space is left by rows
+      // written before moves took the line out (built here directly). Bob edits the task's space but only reads the note's, or not even that.
+      const viewOnly = await makeSpace(WS, `view-only-${stamp}`, [{ id: alice.id, permission: "edit" }, { id: bob.id, permission: "view" }]);
+      const leaving = await makeSpace(WS, `leaving-${stamp}`, [{ id: alice.id, permission: "edit" }, { id: bob.id, permission: "edit" }],
+        { publish: false, external_ai: true, backup: true, members_can_move_out: true });
+      const bobSpace = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE owner_actor_id = $1 AND kind = 'personal'`, [bob.id])).rows[0]!.id;
+      for (const [noteSpace, label] of [[viewOnly, "reads"], [aliceSpace, "cannot read"]] as const) {
+        as(alice);
+        const host = await note(`locked line ${label} ${stamp}`, `- [ ] Locked ${label} {task}\n`, noteSpace);
+        const task = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1 AND hidden`, [host.id])).rows[0]!.id;
+        await seedQ(`UPDATE content_nodes SET space_id = $2, parent_id = NULL WHERE id = $1`, [task, leaving]);
+        const before = { body: await bodyOf(host.id), task: await row(task) };
+        const err = await moveToSpace(bob, WS, task, bobSpace, null).then(() => null, (e: unknown) => e as { status?: number; code?: string });
+        expect(err, label).toMatchObject({ status: 403, code: "task_line_note_not_writable" });
+        expect(await bodyOf(host.id), label).toBe(before.body);
+        expect(await row(task), label).toEqual(before.task);
+        expect((await q(`SELECT 1 FROM block_nodes WHERE note_id = $1 AND task_id = $2`, [host.id, task])).rows, label).toHaveLength(1);
+      }
+    });
+    it("refuses a mover who may not write the target space for that, before any note is edited", async () => {
+      // Bob may write where the task is but only read the target space, which is also where the note of its line is: the target is
+      // asked first (services/spaces.ts moveToSpace), so the refusal is about the space, not the note, and nothing is changed.
+      const target = await makeSpace(WS, `read-only target ${stamp}`, [{ id: alice.id, permission: "edit" }, { id: bob.id, permission: "view" }]);
+      const from = await makeSpace(WS, `bob writes here ${stamp}`, [{ id: alice.id, permission: "edit" }, { id: bob.id, permission: "edit" }],
+        { publish: false, external_ai: true, backup: true, members_can_move_out: true });
+      as(alice);
+      const host = await note(`target refuses ${stamp}`, "- [ ] Target refuses {task}\n", target);
+      const task = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1 AND hidden`, [host.id])).rows[0]!.id;
+      await seedQ(`UPDATE content_nodes SET space_id = $2, parent_id = NULL WHERE id = $1`, [task, from]);
+      const before = await bodyOf(host.id);
+      const err = await moveToSpace(bob, WS, task, target, null).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(AuthorityError);
+      expect(await bodyOf(host.id)).toBe(before);
+      expect((await q(`SELECT 1 FROM block_nodes WHERE note_id = $1 AND task_id = $2`, [host.id, task])).rows).toHaveLength(1);
+    });
   });
 
   describe("the tag", () => {
@@ -597,8 +740,13 @@ describe.skipIf(!isTestDb)("tasks module (DB)", () => {
       expect((await q(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [line])).rows[0]).toEqual({ deleted_at: null });
       expect(await taskModuleTagId(WS)).toBe(tagBefore);
 
-      // on again: the next save brings the lines and their tasks in step
+      // on again: the next save makes the new line's task; a line that save does not change keeps its task as it is (the task is the truth,
+      // docs/architecture/proposals/own-node-transport-2026-11-22.md §2.14): the box ticked while the module was off was plain Markdown
       await q(`UPDATE workspaces SET modules_off = '[]'::jsonb WHERE id = $1`, [WS]);
+      expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: edited + "\n" })).status).toBe(200);
+      expect((await row(line)).status).toBe("todo");
+      // ticking it again in the text (a change of that line) writes the task
+      expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: (edited + "\n").replace("- [x] Line task", "- [ ] Line task") })).status).toBe(200);
       expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: edited + "\n" })).status).toBe(200);
       expect((await row(line)).status).toBe("done");
       expect((await q(`SELECT 1 FROM content_nodes WHERE parent_id = $1 AND hidden AND title = 'Brand new'`, [host.id])).rows).toHaveLength(1);

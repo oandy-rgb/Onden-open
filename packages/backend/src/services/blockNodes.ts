@@ -49,13 +49,14 @@ type Row = {
 /** The REPLICATED half of the note's block_nodes following `markdown` (as stored): the anchors a block needs, the rows that are made, their own tags,
  *  the task lines and review marks, the tags a block save made and dropped, and the events. Call in the writing transaction, after the body UPDATE;
  *  `eventId` is the body change's event. The display columns are NOT written here: the caller runs services/bodyDerivation.ts deriveFromBody after it
- *  (the one function a node that takes this note by bundle runs too), passing `retagged` on. Never run for a note taken by bundle: what it writes
+ *  (the one function a node that takes this note by bundle runs too), passing `retagged` on, on the returned `body` (not `markdown`: see storedBodyToDerive) — and
+ *  everything else that follows the saved text (the backup, the search index) takes that body too. Never run for a note taken by bundle: what it writes
  *  is replicated, so the writer's node already wrote it and the bundle carried it (a second task for one `- [ ] x {task}` line otherwise). */
 export async function syncBlockNodes(change: {
   workspaceId: string; noteId: string; markdown: string; actor: ActorCtx; eventId: string;
-}): Promise<{ retagged: ReadonlySet<string> }> {
-  const none = { retagged: new Set<string>() };
+}): Promise<{ retagged: ReadonlySet<string>; body: string }> {
   const { workspaceId, noteId, markdown, actor, eventId } = change;
+  const none = { retagged: new Set<string>(), body: markdown };
   // Too long to read: the block nodes stay as they are (BLOCK_PARSE_MAX) —
   // never silently: logged here; the editor shows the note is too long (B2).
   if (!blocksParsable(markdown)) {
@@ -158,7 +159,7 @@ export async function syncBlockNodes(change: {
     const existing = byRef.get(b.ref!);
     const cardWord = b.tags.some(isReviewWord);
     const taskLine = lineIsTask({ checkbox: !!b.checkbox, tags: b.tags }, [...taskWords], linesAreTasks)
-      ? (blockId: string) => taskLines.push({ blockId, ref: b.ref!, title: taskLineTitle(markdown, b), checked: b.checkbox!.checked }) : null;
+      ? (blockId: string) => taskLines.push({ blockId, ref: b.ref!, title: taskLineTitle(markdown, b), checked: b.checkbox!.checked, was: existing ? taskLineIn(existing.text_cache) : null }) : null;
     if (!existing) {
       // The row's id is derived from its anchor's (services/derivedIds.ts): two nodes that each make the row for the same anchor make the same row, so a merge sees one.
       const id = fresh.get(index)!.id;
@@ -204,13 +205,24 @@ export async function syncBlockNodes(change: {
   }
   await dropUnusedAutoTags(workspaceId, new Set([...before].filter((t) => !stillUsed.has(t))), actor);
   await tasks?.syncLines({ workspaceId, noteId, actor, lines: taskLines });
+  // Syncing task lines may save this note again, inside this save (storedBodyToDerive says when): the caller derives from the body as stored then.
+  const body = tasks && taskLines.length > 0 ? await storedBodyToDerive(workspaceId, noteId, markdown) : markdown;
   // A paragraph that says it is a card is one (its own reference, remembered as made by the word). Taking the word out takes that
   // reference away — the paragraph is no longer a card — but every person's schedule stays, so the word coming back resumes it. A
   // paragraph that is gone from the text (hidden) keeps both, and a card made another way (migration 195, a tag) is not tied to the text.
   // Creating or removing this reference is part of saving the text: it writes no event of its own.
   if (review && cardBlockIds.length > 0) await review.markCards({ workspaceId, holders: cardBlockIds.map((id) => ({ kind: "block" as const, id })), actor, via: "word" });
   if (review && wordlessBlockIds.length > 0) await review.unmarkCardsWord({ holders: wordlessBlockIds.map((id) => ({ kind: "block" as const, id })) });
-  return { retagged };
+  return { retagged, body };
+}
+
+/** The body a local write derives from once syncBlockNodes synced task lines: the body as stored now (`markdown`, what the write saved, if the row
+ *  is gone). Syncing a task line can save the same note again inside this save (modules/tasks/lines.ts: a ticked repeating line moves on to the next
+ *  occurrence and its box clears); deriving from the body the write began with would put the old line back into the rows' `text_cache`, which the
+ *  next save reads as the line before it (taskLineIn), and would send the old line to the backup and the search index. In the caller's transaction. */
+async function storedBodyToDerive(workspaceId: string, noteId: string, markdown: string): Promise<string> {
+  const row = await db.selectFrom("content_nodes").select("markdown").where("workspace_id", "=", workspaceId).where("id", "=", noteId).executeTakeFirst();
+  return row?.markdown ?? markdown;
 }
 
 /**
@@ -290,6 +302,13 @@ function taskLineTitle(markdown: string, block: ParsedBlock): string {
   const line = markdown.slice(from, to);
   const id = trailingBlockId(line);
   return (id ? line.slice(0, id.start) : line).trim() || block.label;
+}
+
+/** The task line a row's text (`text_cache`: the block as the stored body had it before this save) holds: its title and box, or null when it
+ *  holds none (it was no checkbox line, or its text was cut). */
+function taskLineIn(text: string): { title: string; checked: boolean } | null {
+  const first = parseBlocks(text, [])[0];
+  return first?.start === 0 && first.checkbox ? { title: taskLineTitle(text, first), checked: first.checkbox.checked } : null;
 }
 
 /** The row id of `block`'s parent: the nearest enclosing block node with an

@@ -524,3 +524,26 @@ export async function createTaskNode(opts: TaskFields & {
     return id;
   });
 }
+
+/** Note `noteId`'s stored text and, by the anchor id of each of its task lines (block_nodes.block_ref), the status of the live task the line
+ *  is linked to (a line shown in the text, not standing alone as a note): what services/taskLineDisplay.ts shows a line's box from.
+ *  Not actor-scoped: every caller has already read this note under its own rule (an actor's read scope, or the published-site rule, which
+ *  has no actor), and a task counts only while it sits in the note's own space, so whoever may read the note may read every status shown
+ *  (a task in another space leaves the line as written). A move made now takes the line out of the note (moveToSpace →
+ *  taskSeam takeLinesOutForMove), so the state is left only by rows written before that (tasksModule.integration.test.ts: the box test).
+ *  Two reads (the task lines, then the text): call it inside a transaction when the caller has one. Outside one (an AI read), a save
+ *  landing between them can leave one box of that one read shown as written; nothing is written from it. */
+export async function noteTaskLineStatuses(workspaceId: string, noteId: string): Promise<{ markdown: string; statusByRef: Map<string, string | null> }> {
+  const rows = await db.selectFrom("block_nodes as b")
+    .innerJoin("content_nodes as n", "n.id", "b.note_id")
+    .innerJoin("content_nodes as t", "t.id", "b.task_id")
+    .leftJoin("node_attributes as s", (j) => j.onRef("s.node_id", "=", "t.id").on("s.key", "=", K.status))
+    .select(["b.block_ref", "s.value as status"])
+    .where("b.workspace_id", "=", workspaceId).where("b.note_id", "=", noteId)
+    .where("b.hidden_at", "is", null).where("b.detached_note_id", "is", null).where("t.deleted_at", "is", null)
+    .whereRef("t.space_id", "is not distinct from", "n.space_id")
+    .execute();
+  const markdown = rows.length === 0 ? "" : (await db.selectFrom("content_nodes").select("markdown")
+    .where("workspace_id", "=", workspaceId).where("id", "=", noteId).executeTakeFirst())?.markdown ?? "";
+  return { markdown, statusByRef: new Map(rows.map((r) => [r.block_ref, r.status])) };
+}

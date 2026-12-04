@@ -147,7 +147,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
     setSwitch(false);
     const before = await pairingState();
     const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
-    expect(peerRoutes.length).toBeGreaterThanOrEqual(11);
+    expect(peerRoutes.length).toBeGreaterThanOrEqual(15);
     for (const r of peerRoutes) {
       const path = r.path.replace(/:[A-Za-z_]+/g, device.requestId);
       const body = r.method === "GET" ? undefined : {};
@@ -172,7 +172,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         "device credential": { bearer: device.credential }, "removed device": { bearer: revoked.credential }, "made-up bearer": { bearer: `ondp_${randomBytes(32).toString("base64url")}` },
       };
       // what gets past the door (anything but 401 and 403): the two public steps for anyone but an AI token (confined to /api/mcp) and a temporary session
-      // (a person's rule refuses it), the owner's page for the owner, a device's two routes for a device
+      // (a person's rule refuses it), the owner's page for the owner, a device's routes (the snapshot, joined, and the exchange's three) for a device
       const allowed: Record<string, string[]> = {
         "POST /api/peer/pair/request": ["anonymous", "owner", "member", "device credential"],
         "POST /api/peer/pair/collect": ["anonymous", "owner", "member", "device credential"],
@@ -180,7 +180,8 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         "POST /api/peer/pair/:requestId/confirm": ["owner"],
         "GET /api/peer/snapshot": ["device credential"],
         "POST /api/peer/joined": ["device credential"],
-        "GET /api/peer/hub": ["owner"], "POST /api/peer/hub/pair": ["owner"], "POST /api/peer/hub/collect": ["owner"], "POST /api/peer/hub/join": ["owner"], "POST /api/peer/hub/cancel": ["owner"],
+        "POST /api/peer/have": ["device credential"], "POST /api/peer/pull": ["device credential"], "POST /api/peer/push": ["device credential"],
+        "GET /api/peer/hub": ["owner"], "POST /api/peer/hub/pair": ["owner"], "POST /api/peer/hub/collect": ["owner"], "POST /api/peer/hub/join": ["owner"], "POST /api/peer/hub/cancel": ["owner"], "POST /api/peer/hub/exchange": ["owner"],
       };
       const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
       expect(peerRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(Object.keys(allowed).sort());

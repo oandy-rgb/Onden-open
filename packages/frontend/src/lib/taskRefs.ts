@@ -35,6 +35,8 @@ export type TaskRefRow = {
   evening?: boolean | null;
   someday?: boolean | null;
   recur?: string | null;
+  /** The anchor of the note line the task is (`- [ ] milk {task}`); null/absent: not a line. */
+  block_ref?: string | null;
 };
 
 export type TaskFacts = {
@@ -47,6 +49,8 @@ export type TaskFacts = {
   recur: string | null;
   hostId: string | null;
   hostTitle: string | null;
+  /** The anchor of its line in note `hostId` (lib/taskLineBoxes.ts); null: not a line. */
+  blockRef: string | null;
   /** This reader may complete it (they may write in its space). */
   writable: boolean;
 };
@@ -86,6 +90,7 @@ export function taskRefsFrom(
         recur: row.recur ?? null,
         hostId: row.node_id ?? null,
         hostTitle: note?.title ?? null,
+        blockRef: row.block_ref ?? null,
         writable: canEdit(space),
       },
     };

@@ -29,6 +29,7 @@ import { freezeDesign, savedDesign, type UnpublishedRef } from "./frozenDesign.j
 import type { Manifest } from "./types.js";
 import { recordSnapshotMedia } from "../../../services/snapshotMedia.js";
 import { candidateDiagrams, type SubmittedDiagram } from "./diagrams.js";
+import { taskLinesShown } from "../../../services/taskLineDisplay.js";
 
 /** Who publishes: an ActorCtx, or its id and type alone (an approved agent
  *  request, outbox effects), which read as that person. */
@@ -143,6 +144,10 @@ async function frozenPublishedNodes(
   const edited = await lastContentEdits(workspaceId, onlyNoteId ? [onlyNoteId] : publishedIds);
   for (const row of nodes.rows as Array<{ id: string; updated_at?: unknown; created_at?: unknown }>) {
     row.updated_at = edited.get(row.id) ?? row.created_at;
+  }
+  // A task line shows its task's status, not the box its text holds (services/taskLineDisplay.ts). Only the box changes: the anchors stay true.
+  for (const row of nodes.rows as unknown as Array<{ id: string; markdown: string }>) {
+    if (row.markdown) row.markdown = await taskLinesShown(workspaceId, row.id, row.markdown);
   }
   scrubUnpublishedParents(nodes.rows);
   await uniquePublishedSlugs(nodes.rows);

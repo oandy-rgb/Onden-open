@@ -7,8 +7,9 @@
 
 import type { ActorCtx } from "../types.js";
 
-/** A task line in the saved body: its block node row, text and box. */
-export type TaskLine = { blockId: string; ref: string; title: string; checked: boolean };
+/** A task line in the saved body: its block node row, text and box. `was`: the same line's text and box in the body as it was before this
+ *  save (its row's text), null when this save made the row — what tells a line this save changed from one it only carried along. */
+export type TaskLine = { blockId: string; ref: string; title: string; checked: boolean; was: { title: string; checked: boolean } | null };
 
 /** A task write refused on its own, with the status and error the API answers
  *  (400 nothing to change, 404 no such task, 409 a conflict). Lives here so
@@ -41,6 +42,11 @@ export type TaskSeam = {
   deleteTaskLine(actor: ActorCtx, id: string): Promise<TaskLineOutcome>;
   /** Undo that: the task back with its line. "not_a_line", nothing done, when the delete in force took no line out. */
   undeleteTaskLine(actor: ActorCtx, id: string): Promise<TaskLineOutcome>;
+  /** A node and its subtree (`movingIds`) are moving to another space (spaces.moveToSpace, in its event transaction, current actor):
+   *  every task among them that is a line of a note staying behind is taken out of that note, as unplace does (modules/tasks/placement.ts
+   *  takeLinesOutForMove). "refused", when the actor may not write such a note: the caller refuses the whole move. "done" with the
+   *  module off here: its lines are left as they are, as a note save leaves them. */
+  takeLinesOutForMove(actor: ActorCtx, workspaceId: string, movingIds: readonly string[]): Promise<"done" | "refused">;
   /** `_task_*` attributes (by full key) split into those the task routes would
    *  accept and the keys they would refuse. Not gated on the module being on:
    *  a value stored now is read by the module whenever it is turned on. */

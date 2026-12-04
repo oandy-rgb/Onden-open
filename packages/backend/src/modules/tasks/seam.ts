@@ -13,6 +13,7 @@ import { installTaskSeam } from "../../services/taskSeam.js";
 import { syncBlockTasks } from "./blockTasks.js";
 import { splitValidTaskFields } from "./fields.js";
 import { deleteTaskLine, undeleteTaskLine } from "./deletion.js";
+import { takeLinesOutForMove } from "./placement.js";
 import { updateTask } from "./update.js";
 import type { TaskPatch } from "./update.js";
 import { TASKS_MODULE_ID, TASK_TAG_NAME } from "../../spine/taskIdentity.js";
@@ -44,6 +45,10 @@ installTaskSeam({
   async undeleteTaskLine(actor, id) {
     if (!(await tasksOn(await getWorkspaceId()))) return "not_a_line";
     return undeleteTaskLine(actor, id);
+  },
+  async takeLinesOutForMove(actor, workspaceId, movingIds) {
+    if (!(await tasksOn(workspaceId))) return "done";
+    return takeLinesOutForMove(actor, workspaceId, movingIds);
   },
   splitValidFields: splitValidTaskFields,
 });

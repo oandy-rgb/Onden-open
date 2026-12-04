@@ -532,6 +532,16 @@ export const SETTINGS: SettingDef[] = [
   // the labels here are empty and the section heading is the only group name.
   // Search finds a row by its keywords, which carry its title in both languages.
   {
+    // Draws nothing unless two of the person's devices changed a note before they synced (lib/data noteConflicts): the list is read when the row is drawn.
+    id: "data.note_conflicts",
+    tab: "data",
+    section: "Backup and export",
+    label: "",
+    keywords: ["two versions", "conflict", "兩個版本", "衝突"],
+    type: "custom",
+    component: lazyWithReload(() => import("./NoteConflictsSetting").then((m) => ({ default: m.NoteConflictsSetting }))),
+  },
+  {
     id: "data.full_backup",
     tab: "data",
     section: "Backup and export",

@@ -55,6 +55,7 @@ import { attributeValues, bundleMedia, rewriteMediaRefs, linkNameKey, replaceWik
 import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { requirePerson } from "../spine/authority.js";
 import { isTag, isCanvas } from "@onden/markdown/contract";
+import { taskLinesShown } from "./taskLineDisplay.js";
 
 export type ExportNode = {
   id: string;
@@ -552,7 +553,9 @@ export async function writeVault(
       if (base !== undefined) {
         const up = toRoot(folderDepth(base));
         const anchors = anchorsByNote.get(id);
-        const text = anchors ? writeLegacyIds(n.markdown, anchors).markdown : n.markdown;
+        // A task line shows its task's status (taskLineDisplay.ts); a backup keeps the text as stored. Only the box changes: the anchors stay true.
+        const shown = backup ? n.markdown : await taskLinesShown(workspaceId, id, n.markdown);
+        const text = anchors ? writeLegacyIds(shown, anchors).markdown : shown;
         const body = wikilinksByFileName(rewriteLinks(text, baseById, up), links, baseById, titleById);
         // One bundle pass over the whole file, frontmatter included: a PDF
         // note's pdf_url and a media field travel like a body link.
@@ -635,6 +638,7 @@ export async function exportedSingleNoteFile(
   if (!row.rows[0]) return null;
   const tags = await tagPaths(workspaceId, (await vaultTagIds([id])).get(id) ?? [], new Map());
   const stored = (await vaultAttributes([id])).get(id) ?? [];
+  snapshot = { ...snapshot, markdown: await taskLinesShown(workspaceId, id, snapshot.markdown) }; // a task line shows its task's status (taskLineDisplay.ts)
   // Note links point at the files the zip would hold (`./<slug>.md`), and a
   // relation field names its notes as [[Title]] (relationsAsLinks): both read
   // the zip's index (the same rows, order and name rule), so only when the

@@ -68,7 +68,7 @@ const RULES: Rule[] = [
     owners: [],
     scope: isRouteFile,
     // ratchet:list R15-pending
-    pending: { "routes/sync.ts": `${WAITING}; the \`since\` cursor, which parseInt turns into 0 or a prefix ("12abc" → 12)` },
+    pending: {},
   },
 ];
 

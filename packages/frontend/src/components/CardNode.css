@@ -92,7 +92,7 @@
   .card-node--editing {
     /* React Flow retains the stored outer width. Centre the temporary editor
        within it and cap its physical width, including an existing >1x zoom. */
-    width: min(100%, calc((100vw - 56px) / var(--card-zoom, 1)));
+    width: min(100%, calc((100vw - 56px) / var(--ac-board-zoom, 1)));
     margin-inline: auto;
   }
 }
@@ -478,11 +478,24 @@
   border: 0;
   color: var(--ac-ink);
   font: inherit;
-  font-size: var(--title-only-size, 14px);
+  /* The board's live size (useBoardMotion), but never above the card's own --title-only-cap, which leaves room
+     for 6 characters per line inside this padding (lib/cardDisplay titleOnlyCapPx). A computed canvas size, so it
+     is a custom property: font-size takes only var() references. */
+  --title-only-font: min(var(--ac-title-only-size, 14px), var(--title-only-cap, var(--ac-title-only-size, 14px)));
+  font-size: var(--title-only-font);
   font-weight: var(--ac-fw-semibold);
   line-height: var(--ac-lh-title);
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+/* At most --title-lines lines, then 「…」. The clamp sits on the text, not the button: its overflow is clipped at its
+   own padding edge, so on the padded button the top of the next line would show below 「…」. */
+.card-node-title-only-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--title-lines, 3);
+  line-clamp: var(--title-lines, 3);
+  overflow: hidden;
 }
 .card-node--title-only .card-handle { top: 50%; }

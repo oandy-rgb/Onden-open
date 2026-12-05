@@ -1,9 +1,10 @@
-import { NodeResizer, useStore, type NodeProps } from "@xyflow/react";
+import { NodeResizer, type NodeProps } from "@xyflow/react";
 import { useContext } from "react";
 import { useFieldDraft } from "../hooks/useFieldDraft";
 import { GraphCallbacksContext } from "./graphCallbacks";
 import type { SectionHeading } from "../lib/sectionHeadings";
 import { t } from "../lib/i18n";
+import { useBoardZoom } from "../lib/boardZoom";
 import { addToast } from "../lib/appStore";
 import { writeErrors } from "../lib/data";
 import { Trash2 } from "lucide-react";
@@ -29,7 +30,8 @@ export function SectionNode({ data, selected }: NodeProps) {
 
   // Cards still collapse at low zoom. The heading remains readable and
   // editable, so changing zoom cannot unmount an unfinished title input.
-  const zoom = useStore(s => s.transform[2]);
+  // Settled zoom (lib/boardZoom): sections are few, and a heading laid out by KnowledgeWorkspace carries its own scale.
+  const zoom = useBoardZoom(z => z);
   const lodMode = zoom < 0.35;
   const heading = data.heading as SectionHeading | undefined;
   const headingScale = heading?.scale ?? 1 / zoom;

@@ -1,7 +1,7 @@
 # 邊界決定：核心寫入、標籤同名、冪等、同步與 membership（第 10–15、17 批，2026-09-13）
 
 > 狀態：現行（最後確認 2026-11-23）
-> 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/backend/src/services/orderKeys.ts, packages/backend/src/services/actorPrefs.ts, packages/backend/src/services/actorReadSnapshot.ts, packages/backend/src/spine/txHooks.ts, packages/backend/src/services/sync/membership.ts, packages/backend/src/services/eventLog/bodyMerge*.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/data/membershipReconcile.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/localCopyState.ts, packages/frontend/src/lib/accountPrefStore.ts
+> 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/backend/src/services/orderKeys.ts, packages/backend/src/services/actorPrefs.ts, packages/backend/src/services/actorReadSnapshot.ts, packages/backend/src/spine/txHooks.ts, packages/backend/src/services/sync/membership.ts, packages/backend/src/services/eventLog/bodyMerge*.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/data/membershipReconcile.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/localCopyState.ts, packages/frontend/src/lib/accountPrefStore.ts, packages/frontend/src/lib/accountPrefCore.ts, packages/frontend/src/lib/spacesState.ts, packages/frontend/src/lib/data/spaceList.ts
 
 何時讀：改 `updateNode`、標籤改名、交易／冪等、sync、membership、待同步文字之前。
 原文自 2026-10-22 之前的 AGENTS.md 逐字搬入，只調整相對連結與標題層級。
@@ -296,8 +296,12 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 
 - **四個原本存在本機、現在跟著帳號的偏好**：RSS「顯示未讀數字」（`rssShowCounts`）、每個訂閱的數字開關（`rssFeedCounts`）、
   閱讀位置（`rssReadingPosition`）、上次打開閱讀的時間（`rssLastVisit`）。
-  共用 `lib/accountPrefStore.ts` 的 `createAccountPref`（`syncedPrefStore` 加 serverKey、本機副本 `…Copy`、parser、搬遷）；
+  共用 `lib/accountPrefStore.ts` 的 `createAccountPref`（`syncedPrefStore` 加 serverKey、本機副本 `…Copy`、parser、搬遷；
+  實作在 `lib/accountPrefCore.ts`，它不 import `lib/data`，資料層自己的偏好 `dayNoteParentStore` 直接用它）；
   後端 key 與形狀在 `services/actorPrefs.ts`（map 最多 500／50 筆、字串長度有限、形狀不對 400）。
+- **資料層總入口不在任何循環上**（2026-12-04，守門 `dataEntryCycle.guard.test.ts`）：`lib/data/` 底下的檔案不 import `lib/data/index.ts`，
+  也沒有「資料層 → 外面的模組 → 總入口」的路。資料層需要的空間清單載入在 `lib/data/spaceList.ts`、空間清單的記憶體狀態在 `lib/spacesState.ts`
+  （不 import 資料層）；總入口的 export 順序因此不再有先後要求。
 - **複習頁的「範圍」**（`reviewScope`，頁面位址文字：全部、筆記、標籤或沒有標籤；`reviewScopePref`）同樣走 `createAccountPref`；內含筆記與標籤 id，所以臨時工作階段讀成「沒設過」。
 - **搬遷**：舊本機值在第一次同步成功後才處理——伺服器沒有值才送上去一次，有值就用伺服器的（上次打開閱讀的時間改比「較新」：
   `isNewer`，相等不算較新）；之後舊 key 刪除（`PREFS` 標 Retired，仍留著讓搬遷讀得到）。同步前頁面先顯示舊值，離線也能用。

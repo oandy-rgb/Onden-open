@@ -5,8 +5,8 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { nextOccurrenceDate } from "@onden/markdown";
-import { addToast, useAllNodes, useTaskRows } from "../../lib/appStore";
-import { nodeActions, writeErrors, writersFor } from "../../lib/data";
+import { addToast, useAllNodes } from "../../lib/appStore";
+import { nodeActions, writeErrors, writersFor, useWorkspaceTasksRead } from "../../lib/data";
 import type { TaskPatch } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { revealBlockInNote } from "../../lib/noteReveal";
@@ -33,7 +33,7 @@ export type TaskBoardOptions = {
 export function useTaskBoard({ online, onSelectNode, onRefresh, onError, spaceId = null }: TaskBoardOptions) {
   const t = useT();
   const today = useToday();
-  const rows = useTaskRows() as TaskRowData[];
+  const rows = useWorkspaceTasksRead().value as TaskRowData[];
   const nodes = useAllNodes();
   const writer = useMemo(() => writersFor({ notify: (message) => onError(message), online }).task, [onError, online]);
 

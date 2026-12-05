@@ -57,7 +57,7 @@
 - **瀏覽器禁止的標頭**：頁面不能送 `Cookie`；Worker 裡的 `Request` 會丟掉 `cookie`／`origin`。`localSession.ts` 用 `Proxy` 把 `headers` 換成含 session cookie 與 `origin` 的 `Headers`（一般 `Headers` 接受任何名稱）。
 - **登入**：試用版只有一個人，沒有登入畫面。快照裡已有本機帳號；worker 開機後自己登入（密碼固定、不是祕密：帳號只在這個瀏覽器的資料庫裡，能讀到密碼的程式碼本來就能讀資料庫）。每次啟動換新的 session 簽章密鑰（`env.ts`）；請求遇到 401（session 過期）會重新登入並重送一次。「登出」被擋下（回成功但什麼都不做），免得把人鎖在自己的筆記外。
 - **帶 Bearer 的請求**：worker 照樣補上本機登入的 cookie，但後端只用那個 Bearer 認證（`app.ts`）：撤銷或偽造的權杖回 401，不會退回成本機擁有者，與伺服器版、桌面版相同（以前這一步是 parity 的已知差異，2026-11-20 起沒有了）。
-- **SSE**：`/api/events/stream` 的回應是串流；worker 在佇列**外**讀它（它只轉發記憶體裡的通知，不碰資料庫），每個片段轉給頁面，`EventSource` 替身解析 `data:` 行。
+- **SSE**：`/api/events/stream` 的回應是串流；worker 在佇列**外**讀它（它轉發記憶體裡的通知），每個片段轉給頁面，`EventSource` 替身解析 `data:` 行。唯一碰資料庫的是「哪些列變了」（`rows`）框：送出前用 `readPolicy.readableAmong` 查一次讀得到哪些筆記，這個查詢跟其他查詢一樣經 `PglitePool` 的同一把鎖排隊（`dbPglite.ts`）。這些通知來自 worker 自己的 PGlite：`services/rowsChanged.ts` 的 `startRowChangeListener()` 用 `LISTEN onden_rows` 收資料庫在提交時發的通知。
 - **回應**：非串流的回應在佇列裡讀完整個 body 才送出，所以匯出 zip 這類「讀 body 時才查資料庫」的回應也在序列之內。
 
 ## 3. 一個佇列，一個分頁
@@ -237,6 +237,7 @@ npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # �
 
 - **PR 預覽網址**：`npm run build:browser` 的輸出是相對路徑的純靜態資料夾，可直接放在 `/<pr>/`；`worker.js` 與 PGlite 資產以 `document.baseURI` 為準，`sql.js` 以頁面資產為準。尚未驗證的是「子路徑下的所有 `/api/` 以外的絕對路徑」（字型已確認是相對路徑；其他 `public/` 檔案沒有帶進來）。
 - **WebKit e2e**：`e2e/browser-app/smoke.mjs <engine>`，退出碼 0＝通過、1＝失敗、2＝瀏覽器啟不起來；`--dir` 可指向別處的建置。`serve.mjs` 是最小靜態伺服器（`.wasm` 要 `application/wasm`）。
+- **畫面錯誤印全文**：頁面丟出的錯誤（pageerror）與 console 錯誤一發生就整段（訊息加堆疊）印成 `ERROR` 開頭的幾行，不截短；pageerror 仍讓「no script errors」失敗，console 錯誤只印不判敗。正式版的 React 錯誤是縮短代碼（例如 #185），看不出哪個元件：要名稱就 `npm run build:browser -- --react-dev`（輸出到 `dist-browser-react-dev/`，React 開發版、不壓縮，約多 12 MB、建置時間差不多，不會被發布），再 `smoke.mjs chromium --dir dist-browser-react-dev`。
 - **iOS 檢查清單**（要在真機或 WebKit 驗的）：OPFS sync access handle 是否可用（否則走 IndexedDB 並看 6 MiB 的副本寫入時間）、Web Locks、`pagehide`／`visibilitychange` 時的存檔能否完成、背景 5 分鐘再回來資料還在、7 天沒互動後資料還在、加到主畫面後的儲存配額、下載備份在 iOS 的檔案流程、Worker 內 `fetch` 載入 wasm 的 MIME。
 - **狀態查詢**：`GET /api/browser-app/state`（worker 自己回答）給 e2e 判斷「已保存」：`{ store, lastSavedAt, lastCopyMs, lastCopyBytes, unsaved, failed, sampleNotes }`。
 

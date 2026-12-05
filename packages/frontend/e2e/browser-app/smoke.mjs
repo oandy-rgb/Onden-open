@@ -49,6 +49,28 @@ try {
 }
 const errors = [];
 const logs = [];
+/** A page's script errors and console errors, written out whole the moment they happen (never cut short, never held
+ *  back for the end): a React "update depth" error only says which component when this is a development build of
+ *  the page (`npm run build:browser -- --react-dev`, then `--dir dist-browser-react-dev`); the shipped build's
+ *  message is a short code. A script error still fails "no script errors"; a console error is printed, not failed. */
+function watch(page, label = "") {
+  const indent = (text) => text.split("\n").map((line) => `        ${line}`).join("\n");
+  const where = label ? ` ${label}` : "";
+  page.on("pageerror", (error) => {
+    // Chromium's stack starts with the message; another engine's may hold only the call sites, so then both are kept.
+    const said = String(error);
+    const stack = error && typeof error === "object" && "stack" in error && typeof error.stack === "string" ? error.stack : "";
+    const text = !stack ? said : stack.startsWith(said) ? stack : `${said}\n${stack}`;
+    errors.push(`${label ? `${label} ` : ""}${text}`);
+    console.log(`ERROR  script error${where}:\n${indent(text)}`);
+  });
+  page.on("console", (message) => {
+    logs.push(message.text());
+    if (message.type() !== "error") return;
+    const at = message.location();
+    console.log(`ERROR  console error${where}:\n${indent(message.text())}${at.url ? `\n${indent(`at ${at.url}:${at.lineNumber}:${at.columnNumber}`)}` : ""}`);
+  });
+}
 const SAMPLE_TEXT = "歡迎來到 Onden 試用版";
 
 /** A fresh browser profile (empty storage) with the page; `dropFlush` lets a test stop the page's "save now" message,
@@ -66,8 +88,7 @@ async function open({ permissions = [] } = {}) {
     };
   });
   const page = await context.newPage();
-  page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
-  page.on("console", (message) => logs.push(message.text()));
+  watch(page);
   return { context, page };
 }
 /** The app's own "這次更新" card floats over dialogs for a while after a new build; it is closed like a person would. */
@@ -878,7 +899,7 @@ try {
     // A temporary session in the same browser (the ordinary tab stays open: it holds the tab lock, which this one does not need).
     const stamp = String(Date.now());
     const temp = await ordinary.context.newPage();
-    temp.on("pageerror", (error) => errors.push(`(temporary) ${error.message}`));
+    watch(temp, "(temporary)");
     await temp.goto(TEMP);
     check("(temporary) the worker starts without the ordinary session's lock", await workerUp(temp));
     const state = await saveState(temp);

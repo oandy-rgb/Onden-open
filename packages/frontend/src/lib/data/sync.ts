@@ -51,6 +51,8 @@ export const dataSync = {
   /** The live stream reopened: catch up (locks only if permissions changed). */
   get liveStreamReconnected() { return engine.liveStreamReconnected; },
   get markSyncDirty() { return engine.markSyncDirty; },
+  /** The database announced a change a screen shows: pull it now (once more after a pass already running). */
+  get syncForChange() { return engine.syncForChange; },
   get generatePreview() { return engine.generatePreview; },
   // The write queue and the delta plumbing.
   /** Send every queued write, in order (single-flight). */

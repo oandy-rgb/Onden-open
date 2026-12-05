@@ -127,7 +127,7 @@
   `revertInkConflicts` 兩個方向都能拿回。**用戶端先合併時同一條規則**：先合併的結果若丟掉本機這一版（`lib/data/inkMergeLoss.ts` 的 `mergeDropsSent`，與後端 `sentVersionLost` 同一個判斷），`InkSaver` 不送合併值，
   改送本機原版加真正的 base（上次存的那份），由伺服器合併並留下；`rebasedOnStored`（伺服器不認得 base 的超大請求）照舊送合併值：原樣整份送出會蓋掉現值、靜靜藏掉另一台新畫的筆（#1783 第 3 輪審查），所以這條少見的路接受「寫入者那一筆有爭議的版本沒被記下」。
   本機贏的那一方，對方的版本本來就是它自己的存檔、在歷史裡。**伺服器判定本機輸了時只告訴人，不在筆底下換掉畫**（業主 2026-11-20「按建議」）：
-  `saveInk` 收到的回答帶 `conflict.ink_conflicts`、且合併丟掉了這次送出的版本（同一個 `mergeDropsSent`）時，跳一次提示（`lib/ink/store.ts` 的 `notifyInkVersionNotKept`），
+  `saveInk` 收到的回答帶 `conflict.ink_conflicts`、且合併丟掉了這次送出的版本（同一個 `mergeDropsSent`）時，跳一次提示（`lib/inkVersionNotice.ts` 的 `notifyInkVersionNotKept`），
   畫面維持本機版本到重新載入；衝突紀錄在收件匣，按還原拿回。兩邊都改過的同一筆由固定順序決定，不是後存的贏（業主沒有反對）。
 
 ## 手寫存檔量

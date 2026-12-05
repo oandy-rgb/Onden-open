@@ -5,7 +5,8 @@
 
 import { useMemo } from "react";
 import { isDayItemPast, sortDayItems, type DayItem } from "@onden/markdown";
-import { useTagRows, useTaskRows, useAllNodes } from "../../../lib/appStore";
+import { useTagRows, useAllNodes } from "../../../lib/appStore";
+import { useWorkspaceTasksRead } from "../../../lib/data";
 import { useModuleFilter, useTasksEnabled } from "../../../hooks/useModuleFilter";
 import { focusDayItems } from "../../../lib/focus";
 import { useFocusOfDay } from "./useFocusOfDay";
@@ -22,7 +23,7 @@ export function joinDayItems(local: readonly DayItem[], remote: readonly DayItem
 
 export function useDayItems(date: string, today: string): { items: DayItem[]; nowMs: number; serverMissing: boolean; lens: DayLens | null } {
   const nodes = useAllNodes();
-  const tasks = useTaskRows();
+  const tasks = useWorkspaceTasksRead().value;
   const tags = useTagRows();
   const isImported = useModuleFilter();
   const nowMs = useNowMs();

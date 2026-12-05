@@ -5,7 +5,7 @@
 
 import { DAY_NOTE_NAMESPACE, TASKS_NOTE_TITLE, dayNoteDate, dayNoteIdName } from "@onden/markdown";
 import { nameBasedUUID } from "./uuid";
-import { personalSpaceId } from "./spaces";
+import { personalSpaceId } from "./spacesState";
 import { getAppState } from "./appStore";
 import { todayId } from "./localDate";
 import { isShownNote } from "./nodeTags";

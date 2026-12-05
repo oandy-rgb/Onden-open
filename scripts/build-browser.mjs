@@ -16,7 +16,10 @@ import { findFetchedGzFiles } from "./browserNoGzFetch.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const backend = join(root, "packages/backend");
 const frontend = join(root, "packages/frontend");
-const outDir = join(frontend, "dist-browser");
+// --react-dev: the page with React's development build (full error messages with the component stack; unminified, so
+// slower to load) in its own folder, for `smoke.mjs --dir dist-browser-react-dev`. Never what is shipped.
+const reactDev = process.argv.includes("--react-dev");
+const outDir = join(frontend, reactDev ? "dist-browser-react-dev" : "dist-browser");
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 // Build parameters (docs/architecture/browser-app.md §13): --tag=<label> names the version in the help page's report;
 // --report-url=<address> adds a "where to report" link there (absent: nothing is shown).
@@ -159,6 +162,7 @@ function packageSnapshot() {
 function buildPage() {
   execFileSync("npx", ["vite", "build", "--config", "vite.browser.config.ts"], { cwd: frontend, stdio: "inherit", env: {
     ...process.env, ONDEN_BROWSER_OUT: outDir, ONDEN_BUILD_ID: buildId,
+    ...(reactDev ? { NODE_ENV: "development", ONDEN_BROWSER_REACT_DEV: "1" } : {}),
     ...(flag("tag") ? { VITE_TRIAL_TAG: flag("tag") } : {}),
     ...(flag("report-url") ? { VITE_TRIAL_REPORT_URL: flag("report-url") } : {}),
     ...(process.argv.includes("--start-choice") ? { VITE_BROWSER_START_CHOICE: "true" } : {}),
@@ -199,7 +203,8 @@ mkdirSync(outDir, { recursive: true });
 step("page", buildPage);
 step("snapshot", packageSnapshot);
 await step("worker", bundleWorker);
-if (!only || only === "sizes") sizes();
+// The sizes report is the shipped page's (dist-browser-sizes.json); the development build must not overwrite it.
+if (!reactDev && (!only || only === "sizes")) sizes();
 // Last: nothing the page or worker fetches may be named "*.gz" (see browserNoGzFetch.mjs). Skipped for a partial --only= run.
 if (!only) {
   const gz = findFetchedGzFiles(outDir);

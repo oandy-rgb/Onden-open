@@ -15,6 +15,10 @@
 //                  so a handshake (BuilderApp: sync with the epoch check)
 //   "visible"    the tab became visible again (due-soon reminders, the
 //                  membership gate's retry) — no tick involved
+//   "rows"       rows of a synced table changed, named by the database the
+//                  moment the write committed — this tab's own included, so
+//                  never echo-collapsed: lib/data/taskChanges.ts is the one
+//                  registration, and turns it into named topics for screens
 //
 // Each registration runs single-flight: a signal while its refetch is running
 // queues ONE more run after it, so nothing is lost and a burst is one fetch.
@@ -30,7 +34,7 @@ import { useEffect, useRef } from "react";
 import { onAppResume } from "./appResume";
 import { isLiveConnected, subscribeLiveTicks, type LiveTick } from "./liveEvents";
 
-export type LiveTopic = "changed" | "effects" | "membership" | "reconnect" | "visible";
+export type LiveTopic = "changed" | "effects" | "membership" | "reconnect" | "visible" | "rows";
 
 export type RefetchOptions = {
   /** Also refetch when the stream reopens (default: true for "changed"). */
@@ -89,6 +93,7 @@ function changed(tick: LiveTick): void {
 function onTick(tick: LiveTick): void {
   if (tick.kind === "changed") changed(tick);
   else if (tick.kind === "effects") runTopic("effects", tick);
+  else if (tick.kind === "rows") runTopic("rows", tick);
   else runTopic("membership", tick);
 }
 

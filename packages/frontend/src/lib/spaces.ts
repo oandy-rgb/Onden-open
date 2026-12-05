@@ -4,7 +4,7 @@
 // write it. This module fetches the caller's spaces once (and again after a
 // change), and wraps the space and move endpoints.
 //
-// The list is also kept in this account's local copy (lib/data localCopy.spaces,
+// The list itself is lib/spacesState; lib/data/spaceList fills it. It is also kept in this account's local copy (lib/data localCopy.spaces,
 // the same database as the notes' offline copy): every server answer is written
 // there, and a start reads it back first (restoreSpaces, from the boot), so the
 // personal space is known offline and before the server answers. "Not known"
@@ -16,9 +16,12 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { t } from "./i18n";
-import { localCopy, reads, spaceWriter } from "./data";
+import { noteMembershipEpoch, refreshSpaces, reads, resetSpacesForTest, spaceWriter } from "./data";
+import { personalSpaceId, loadedSpaces, spacesHeardFromServer, spacesNow, subscribeSpaces, type SpacesState } from "./spacesState";
 import type { MovePreview, SpaceCapability, SpaceDeletePreview, SpaceKind, SpaceOverview, SpacePermission } from "@onden/contract";
 
+export { loadedSpaces, personalSpaceId, spacesHeardFromServer };
+export { noteMembershipEpoch, refreshSpaces, resetSpacesForTest };
 /** 可看 / 可編輯 (backend spine/spaceAccess.ts SPACE_PERMISSIONS). No row = not in the space. */
 export type Space = {
   id: string;
@@ -39,92 +42,9 @@ export type MovePreviewNumericEpoch = Omit<MovePreview, "membership_epoch"> & { 
 
 // The owner flag is not kept here: lib/capabilities.ts reads it from the
 // bootstrap (actor_is_owner), the one source.
-/** `loaded`: the list is known — the server's answer, or the copy of it this
- *  device kept (restoreSpaces). False only before either is in. */
-type State = { spaces: Space[]; loaded: boolean };
-let state: State = { spaces: [], loaded: false };
-const listeners = new Set<() => void>();
-let inFlight: Promise<void> | null = null;
-/** The server answered the spaces request on this page (not only the kept copy). */
-let heardServer = false;
-
-function publish(next: State): void {
-  state = next;
-  for (const l of listeners) l();
-}
-
-/** (Re)load the caller's spaces and keep the answer in the local copy.
- *  Failures keep the last list. */
-export function refreshSpaces(): Promise<void> {
-  inFlight ??= reads.people.spaces<Space>()
-    .then((r) => {
-      if (!Array.isArray(r?.spaces)) return;
-      heardServer = true;
-      publish({ spaces: r.spaces, loaded: true });
-      // No local copy (memory-only device) or a failed save: the next start asks the server again.
-      void localCopy.keepSpaces(r.spaces).catch(() => {});
-    })
-    .catch(() => { /* offline or older server: keep what we have */ })
-    .finally(() => { inFlight = null; });
-  return inFlight;
-}
-
-const isSpaceRow = (row: unknown): row is Space => typeof row === "object" && row !== null
-  && typeof (row as Space).id === "string" && typeof (row as Space).kind === "string";
-
-/** Take the list this device kept with its local copy, unless the server has
- *  already answered on this page. The boot awaits it before the first paint
- *  (lib/data/syncEngine runBoot). Nothing kept, or no local copy: stays unknown. */
-export async function restoreSpaces(): Promise<void> {
-  if (state.loaded) return;
-  let kept: unknown[] | null = null;
-  try { kept = await localCopy.spaces(); } catch { /* no copy, or it cannot be read: unknown, as on a new device */ }
-  if (state.loaded || !Array.isArray(kept) || !kept.every(isSpaceRow)) return;
-  publish({ spaces: kept, loaded: true });
-}
-
-/** Whether the server has answered the spaces request on this page (the list
- *  may still be known from the kept copy without it). */
-export function spacesHeardFromServer(): boolean {
-  return heardServer;
-}
-
-let seenEpoch: number | undefined;
-/** The membership epoch from a sync: when it moves (someone was added to or
- *  removed from a space, a space changed its switches), reload the spaces so
- *  the chips, read-only state and Settings follow without a page reload. */
-export function noteMembershipEpoch(epoch: number | undefined): void {
-  if (epoch === undefined || epoch === seenEpoch) return;
-  const first = seenEpoch === undefined;
-  seenEpoch = epoch;
-  if (!first && state.loaded) void refreshSpaces();
-}
-
-/** The caller's personal space id, once the spaces are known — from the server
- *  or this device's kept copy (else null: a device that never heard the server). */
-export function personalSpaceId(): string | null {
-  return state.spaces.find((space) => space.kind === "personal")?.id ?? null;
-}
-
-/** The caller's spaces as last known (empty until restoreSpaces or refreshSpaces fills them). */
-export function loadedSpaces(): readonly Space[] {
-  return state.spaces;
-}
-
-/** For tests: forget the cached list. */
-export function resetSpacesForTest(): void {
-  state = { spaces: [], loaded: false };
-  inFlight = null;
-  seenEpoch = undefined;
-  heardServer = false;
-}
-
 /** The caller's spaces; loads them the first time, and when `online` turns on. */
-export function useSpaces(online: boolean): State {
-  const snapshot = useSyncExternalStore(
-    (l) => { listeners.add(l); return () => listeners.delete(l); },
-    () => state,
-  );
+export function useSpaces(online: boolean): SpacesState {
+  const snapshot = useSyncExternalStore(subscribeSpaces, spacesNow);
   useEffect(() => { if (online) void refreshSpaces(); }, [online]);
   return snapshot;
 }

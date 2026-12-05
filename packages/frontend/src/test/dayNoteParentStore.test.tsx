@@ -20,8 +20,8 @@ import { getPref, PREFS, setPref } from "../lib/prefs";
 import type { DataCtx } from "../lib/data/types";
 
 const SPACE = "11111111-2222-4333-8444-555555555555";
-vi.mock("../lib/spaces", async (original) => ({
-  ...await original<typeof import("../lib/spaces")>(),
+vi.mock("../lib/spacesState", async (original) => ({
+  ...await original<typeof import("../lib/spacesState")>(),
   personalSpaceId: () => SPACE,
   spacesHeardFromServer: () => true,
 }));

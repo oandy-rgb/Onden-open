@@ -1,0 +1,40 @@
+# 「已證」與「還沒證完」的清單，由 scripts/check-proofs.sh 守（build.sh 編譯後會跑；CI 的 scheduled-lean 也跑）。
+#
+# proved <名稱>：README 標「已證」的定理。每一條要存在，而且依賴的公理只能是 Lean 內建的
+#   propext、Quot.sound、Classical.choice（不能有 sorryAx）。
+# sorry <名稱>：現在還用了 sorry 的定理。只准減少：實際用到 sorry 的定理和這份清單不同就失敗——
+#   多了一條（有人把證明換成 sorry）會紅；證完一條也會紅，提醒把它從這裡刪掉、改列成 proved，並改 README。
+# 這兩種名稱都必須出現在 README.md 裡。
+
+# 定理 1
+proved Onden.merge_comm
+proved Onden.merge_idem
+proved Onden.merge_idem_reachable
+proved Onden.merge_assoc
+proved Onden.merge_assoc_reachable
+# 定理 2
+proved Onden.step_inflates
+# 定理 3
+proved Onden.convergence
+proved Onden.convergence_after_exchange
+# 共同的前提
+proved Onden.inv_reachable
+# 定理 4
+proved Onden.old_gen_not_head
+# 定理 5
+proved Onden.seen_is_gone
+proved Onden.seen_stays_gone
+proved Onden.unseen_is_rescued
+proved Onden.received_unseen_is_rescued
+# 定理 6
+proved Onden.alive_after_dead
+proved Onden.no_resurrection
+# 定理 7
+proved Onden.receive_uncompacted
+proved Onden.receive_uncompacted_view
+proved Onden.creceive_idem
+sorry Onden.compact_then_receive
+sorry Onden.creceive_comm
+sorry Onden.creceive_assoc
+# 初稿的反例
+proved Onden.Counterexample.original_dismiss_not_assoc

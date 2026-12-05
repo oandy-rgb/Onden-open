@@ -95,6 +95,6 @@ describe("account preferences (lib/accountPrefStore createAccountPref)", () => {
   });
 
   it("a synced pref is made by the factory, not by hand-wiring createSyncedPrefStore", () => {
-    expectOnlyOwner(/createSyncedPrefStore\s*[<(]/, ["lib/accountPrefStore.ts", "lib/syncedPrefStore.ts"]);
+    expectOnlyOwner(/createSyncedPrefStore\s*[<(]/, ["lib/accountPrefCore.ts", "lib/syncedPrefStore.ts"]);
   });
 });

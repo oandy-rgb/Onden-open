@@ -65,11 +65,6 @@ export async function idbIsStale(scope: string | null = null): Promise<boolean> 
   } finally { db.close(); }
 }
 
-/** The event idbSave dispatches when a local-snapshot write fails (quota,
- *  blocked/aborted tx). The app can latch onto it for a "couldn't save locally"
- *  indicator. Dispatched on `self` (works in both window and worker contexts). */
-export const LOCAL_PERSIST_FAILED_EVENT = "onden:local-persist-failed";
-
 /** One read-write transaction on the snapshot store; resolves when it commits,
  *  rejects when it errors or aborts. `body` queues the requests (and may reject early). */
 function runSnapshotTx(
@@ -107,15 +102,10 @@ export async function idbSave(buffer: ArrayBuffer, scope: string | null = null, 
     knownGeneration.set(key, next);
   } catch (err) {
     if (err instanceof SnapshotStaleError) throw err;
-    // Callers need rejection to retry the snapshot and surface failed queued
-    // writes. The worker's background/unload paths already catch failures.
+    // The rejection is the only report: this runs inside the local database
+    // worker, whose caller (localDbWorker noteSaveFailed) retries and tells the
+    // page over the worker's own messages, which show the storage-full notice.
     console.error("[onden] local snapshot save to IndexedDB failed", err);
-    try {
-      const g = self as unknown as { dispatchEvent?: (e: Event) => void };
-      g.dispatchEvent?.(new CustomEvent(LOCAL_PERSIST_FAILED_EVENT, { detail: { error: String(err) } }));
-    } catch {
-      // CustomEvent / dispatchEvent unavailable in this runtime — log already emitted.
-    }
     throw err;
   }
 }

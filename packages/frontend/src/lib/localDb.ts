@@ -120,6 +120,9 @@ export function useMemoryOnlyLocalCopy(): void {
     clearTimeout(slot.timer);
     slot.reject(new LocalDbError("local_copy_unavailable", "This device has no local copy"));
   }
+  // Nothing is saved on this device from here on, and its own notice says so: the storage-full one would be a
+  // second notice about the same copy, with a Retry that has no worker to ask.
+  setLocalCopyUnavailable(false);
   setLocalCopy("none");
 }
 

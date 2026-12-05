@@ -123,7 +123,8 @@ describe("hydrated-body LRU (④)", () => {
   it("full-bootstrap session: hydration never evicts (wipe hazard guard)", async () => {
     mockApi({ fullBootstrapFails: false });
     const { result } = renderHook(() => useAppData());
-    await waitFor(() => expect(result.current.data.bodies).toBe("full"));
+    // `bodies` is "full" before anything loaded too (no workspace): wait for the notes themselves.
+    await waitFor(() => { expect(result.current.data.nodes.length).toBe(N); expect(result.current.data.bodies).toBe("full"); });
 
     await act(async () => {
       for (let i = 0; i < HYDRATED_BODY_CAP + 1; i++) await result.current.hydrateNode(`n${i}`);

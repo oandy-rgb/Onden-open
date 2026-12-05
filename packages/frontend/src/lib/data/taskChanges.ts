@@ -1,6 +1,7 @@
 import { register } from "../liveInvalidation";
 import type { LiveTick } from "../liveEvents";
 import { syncForChange } from "./syncEngine";
+import { registerModuleState } from "../moduleState";
 
 // The one place a page learns that tasks changed. The database names the rows every committed statement touched (the server's
 // migration 257 and services/rowsChanged.ts), whoever wrote them: this tab's save, another tab or device whose bundle was taken in, a
@@ -56,6 +57,8 @@ export function touchesAnyTask(change: TasksChange, tasks: Iterable<{ id: string
 type Interest = (change: TasksChange) => boolean;
 const interests = new Set<Interest>();
 let unregister: (() => void) | null = null;
+// The mounted screens own their interests and drop them on unmount; a test starts from none, with the stream closed.
+registerModuleState({ name: "taskChanges", scope: "page", clear: () => { interests.clear(); unregister?.(); unregister = null; } });
 
 function hear(tick?: LiveTick): undefined {
   // Synchronous on purpose: liveInvalidation runs a registration single-flight, and a slow one would fold the next tick's ids away.

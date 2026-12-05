@@ -5,7 +5,7 @@
 
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -22,7 +22,10 @@ const { ZH_TW: zhTW } = await import("../lib/i18n.zh-TW");
 // Fixtures are written in the old form (`text ^id`); a note's ids are its anchors, the text has none.
 const note = (over: Partial<ContentNode> & { id: string; title: string }) =>
   holdLegacyNote({ slug: over.title.toLowerCase(), markdown: "", node_type: "content", ...over }) as unknown as ContentNode;
-const source = note({ id: "s1", title: "Source", markdown: "Intro\n\nThe key idea. ^key\n\n- item ^it\n  - child\n\n## Goals\n\ngoal text\n\n## Next\n\nlater" });
+const sourceNote = () => note({ id: "s1", title: "Source", markdown: "Intro\n\nThe key idea. ^key\n\n- item ^it\n  - child\n\n## Goals\n\ngoal text\n\n## Next\n\nlater" });
+const source = sourceNote();
+// The anchors a note's ids become are module state, emptied after every test (lib/moduleState): hold them again for each.
+beforeEach(() => { sourceNote(); });
 const BLOCK = "![[Source#^key]]";
 
 afterEach(() => resetDrawingCache());

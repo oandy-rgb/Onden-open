@@ -367,3 +367,11 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **已知、不擋的**：水位寫進日誌是 `critical: false`、頁面不等它。確認之後幾毫秒內重新載入可能少了那一次提升，但同一個 worker 先寫提升、後寫「移除待送」，所以不是提升還在，就是那筆寫入還在佇列裡，重送會回原本的位置。
 - **分頁與帳號**：每個分頁一個 worker、一份記憶體副本，共用同一份 IndexedDB 快照與日誌（`localDb.ts` 每頁 `new Worker`；`localDbWorker.ts` `adoptStoredSnapshot`／`catchUpWithOtherTabs`）；水位經日誌在分頁間傳遞。副本依帳號分開（`accountStorage`），頁面一次只綁一個帳號。
 - **測試**：`lateAnswerKinds.property.test.ts`（每一種資料、副本忙、勾選任務改寫筆記、隨機序列、MR-Y1）、`saveTiming.property.test.ts`、`answerPositions.test.ts`、`writePositions.test.ts`、`serverRolledBack.test.tsx`（退回去的每一條路與健康伺服器不誤判）、`serverRolledBackRealCopy.test.tsx`（同一條恢復接真的 worker，含重新整理後仍欠重建）、`readAgain.test.tsx`、`localDbSharedStorage.test.ts`（兩個分頁、兩個帳號）、後端 `eventPositionHeader.integration.test.ts`、e2e `faults/lateAnswer.spec.ts`（規則關掉會紅）。
+
+## 模組裡的狀態只有一個清除入口（2026-12-05，`lib/moduleState.ts`）
+
+- **規則**：`lib/` 檔案頂層留著狀態（store、Map、一次性請求），就在檔案裡 `registerModuleState({ name, scope, clear })`；範圍 `workspace`（工作區內容）、`account`（帳號偏好）、`ui`（這一頁的畫面）、`page`（到重載才變、正式程式從不清，例如同步引擎的計時器與寫入鏈）。`createAccountPref` 自動登記。
+- **兩個呼叫者**：`src/test/setup.ts` 每個測試後清全部（只清已載入的模組，不強迫匯入）；`syncEngine.forgetWorkspace` 清 `workspace` 範圍（先清，再設「沒有工作區」與撤權旗標）。換帳號、登出仍整頁重載。
+- **不變**：同步引擎與寫入佇列只登記「測試後重置」（`page`），正式行為不動；`appStore` 失去權限時只清由工作區內容產生的部分（選中的筆記、草稿、開著的白板、通知），是否上線、是否撤權仍歸同步引擎。
+- **守門**：`src/test/guards/moduleState.guard.test.ts`——叫 `…Store` 或頂層有 `let`／Map／Set 的 `lib/` 檔案要登記，未登記清單只減不增。
+- 寫測試時：模組狀態每個測試後都是空的，要用的錨點、快取在 `beforeEach` 放入，不要在檔案頂層放一次就指望它一直在。

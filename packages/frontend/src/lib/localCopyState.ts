@@ -1,3 +1,4 @@
+import { registerModuleState } from "./moduleState";
 // Is there a local (offline) copy on this device right now? Kept apart from
 // localDb.ts, which owns the worker: the state is read by the sync engine and
 // the notices, and changes when the worker is replaced or cannot be opened.
@@ -30,3 +31,4 @@ export function _resetLocalCopyForTests(): void {
   state = "ok";
   listeners.clear();
 }
+registerModuleState({ name: "localCopyState", scope: "page", clear: _resetLocalCopyForTests });

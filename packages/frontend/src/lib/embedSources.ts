@@ -10,6 +10,7 @@ import { mediaSrc } from "@onden/markdown";
 import { decodeNotePages, parsePdfPageKey } from "@onden/markdown/note-pages";
 import { ApiError, getApiBase, nodeNeedsBody } from "./api";
 import type { SourceNode } from "./embeds";
+import { registerModuleState } from "./moduleState";
 
 const RELOAD_MS = 2000;
 
@@ -118,3 +119,4 @@ export function resetDrawingCache(): void {
   regions.clear();
   bodies.clear();
 }
+registerModuleState({ name: "embedSources", scope: "workspace", clear: resetDrawingCache });

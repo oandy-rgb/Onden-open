@@ -19,6 +19,7 @@
 //
 // Switching lens inside a note (editor ↔ preview) is no history step. Each lens has its own scroller name
 // ("note-edit", "note-preview"), so only the lens an entry was left in is put back.
+import { registerModuleState } from "./moduleState";
 
 /** The `data-scroll-memory` value of the window's scroll. */
 const WINDOW = "window";
@@ -47,6 +48,7 @@ export function clearPageScrollMemory(): void {
   step = null;
   claimedNote = null;
 }
+registerModuleState({ name: "pageScroll", scope: "ui", clear: () => { clearPageScrollMemory(); shownScreen = null; } });
 
 // ── A step through history ───────────────────────────────────────────────
 // "entry": the browser's history went to an entry (popstate: Back, Forward, Alt+←/→, a side button, the phone's

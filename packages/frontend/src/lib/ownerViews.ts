@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { reads, type ViewOwner } from "./data";
 import { useLiveRefetch } from "./liveInvalidation";
+import { registerModuleState } from "./moduleState";
 
 // The saved views of one owner (a tag's, or a note's), read once and shared by
 // everything that shows them: the tab row above the page and the pane that
@@ -105,3 +106,4 @@ export function useOwnerViews(owner: ViewOwner | null): OwnerViewsState & { relo
   useLiveRefetch("changed", () => (key ? reload() : undefined), { collapseEcho: true, onVisible: true });
   return { ...state, reload };
 }
+registerModuleState({ name: "ownerViews", scope: "account", clear: resetOwnerViews });

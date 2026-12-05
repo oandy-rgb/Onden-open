@@ -1,5 +1,6 @@
 import type { LinkBinding, NoteAnchor } from "@onden/contract";
 import { PREFS, getPref, setPref } from "./prefs";
+import { registerModuleState } from "./moduleState";
 
 export type { LinkBinding, NoteAnchor };
 
@@ -34,6 +35,11 @@ let bindingsByNote = new Map<string, ReadonlyMap<string, string>>();
 const listeners = new Set<() => void>();
 let version = 0;
 const emit = () => { version++; for (const l of listeners) l(); };
+
+registerModuleState({
+  name: "blockAnchors", scope: "workspace",
+  clear: () => { enabled = false; byNote = new Map(); bindingsByNote = new Map(); emit(); },
+});
 
 function group<T extends { note_id: string }>(rows: readonly T[]): Map<string, T[]> {
   const out = new Map<string, T[]>();

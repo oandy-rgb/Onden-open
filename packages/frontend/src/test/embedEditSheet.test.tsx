@@ -29,7 +29,7 @@ const { default: EmbedEditSheet } = await import("../components/EmbedEditSheet")
 const note = (over: Partial<ContentNode> & { id: string; title: string }) =>
   holdLegacyNote({ slug: over.title.toLowerCase(), markdown: "", node_type: "content", ...over }) as unknown as ContentNode;
 const SOURCE = anchored("Intro\n\nThe key idea. ^key\n\n- item ^it\n  - child one\n  - child two\n\n## Goals\n\ngoal text\n\n## Next\n\nlater").markdown;
-holdAnchored("s1", "Intro\n\nThe key idea. ^key\n\n- item ^it\n  - child one\n  - child two\n\n## Goals\n\ngoal text\n\n## Next\n\nlater");
+const holdSourceAnchors = () => holdAnchored("s1", "Intro\n\nThe key idea. ^key\n\n- item ^it\n  - child one\n  - child two\n\n## Goals\n\ngoal text\n\n## Next\n\nlater");
 const source = note({ id: "s1", title: "Source", markdown: SOURCE });
 const LIST = "![[Source#^it]]";
 
@@ -61,7 +61,8 @@ function Harness({ doc }: { doc: string }) {
 
 const context = () => ({ nodes, from: { id: "host" } });
 
-beforeEach(() => { nodes = [source]; canEdit = true; saveNoteBody.mockClear(); editNoteText.mockClear(); onOpenWikilink.mockClear(); });
+// The anchors are module state, emptied after every test (lib/moduleState): held again for each.
+beforeEach(() => { holdSourceAnchors(); nodes = [source]; canEdit = true; saveNoteBody.mockClear(); editNoteText.mockClear(); onOpenWikilink.mockClear(); });
 afterEach(() => { resetDrawingCache(); views.splice(0).forEach((v) => { v.dom.parentElement?.remove(); v.destroy(); }); });
 
 async function openEditor(doc = `top\n\n${LIST}\n\nbottom`) {

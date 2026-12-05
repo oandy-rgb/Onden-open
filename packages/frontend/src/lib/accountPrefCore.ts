@@ -49,6 +49,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { getPref, getPrefJson, prefKey, removePref, setPrefJson, type Pref } from "./prefs";
 import { createSyncedPrefStore, useKeepSynced, useSyncedPref, type SyncedPrefStore } from "./syncedPrefStore";
+import { registerModuleState } from "./moduleState";
 import { isMobileLayout, mediaQueryList, MOBILE_QUERY } from "./mediaQuery";
 
 type AccountPrefBase<T> = {
@@ -97,7 +98,10 @@ type AccountPref<T> = {
 };
 
 export function createAccountPrefOver<T>(io: AccountPrefIo, spec: AccountPrefSpec<T>): AccountPref<T> {
-  return spec.follows === "deviceKind" ? createDeviceKindPref(io, spec) : createSinglePref(io, spec);
+  const pref = spec.follows === "deviceKind" ? createDeviceKindPref(io, spec) : createSinglePref(io, spec);
+  // What the page holds of this preference is dropped with the account's other state (lib/moduleState); the next read comes from the local copy.
+  registerModuleState({ name: `accountPref:${spec.serverKey}`, scope: "account", clear: () => { pref.store.forget(); } });
+  return pref;
 }
 
 /** One value per kind of screen: a synced store per kind, and one facade that

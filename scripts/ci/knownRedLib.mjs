@@ -2,7 +2,10 @@
 // Design: docs/architecture/proposals/known-red-on-main-2026-12-03.md (§2.1 the list, §6 the details). Only the merge gate reads the
 // list to let a red run through; the same-tree receipt (scripts/ci/sameTreeReceipt.sh) still counts only a real green.
 //   validateList   the guard lane's check of the file (scripts/ci/knownRed.mjs check): fields, term, extension, at most 5
-//   stillListedButPassed   a listed test that passed in a run's per-test results must be taken off (knownRed.mjs fresh, on main)
+//   freshStatus / stillListedButPassed   what this run's per-test results say of each entry (knownRed.mjs fresh, on main): red, not run,
+//                          or green. A fixed-name entry that is green must be taken off; a seed-wildcard one is decided only by its replay
+//   runReplays             a seed-wildcard entry is fixed only when its recorded seed, replayed on main, goes green (knownRed.mjs replay)
+//   sameRun                a report counts only when it was written by this run and this commit (onden.runId / onden.sha)
 //   testArea       what an entry covers: the test file's import closure plus what every such test depends on
 //   ciResultsProblems   ci.yml writes and uploads the per-test results of every required vitest job
 //   judgeRedRun    the merge gate: may a red run be merged on the list? (scripts/ci/knownRedGate.mjs, scripts/ci/mergeGate.sh check 1)
@@ -15,10 +18,12 @@ export const TERM_DAYS = 7;
 /** An extension adds one more term, once, with the owner's consent link in `extended`. */
 export const EXTENDED_TERM_DAYS = 2 * TERM_DAYS;
 export const ENTRY_FIELDS = ["test", "jobs", "issue", "area", "signature", "evidence", "added", "until"];
-const OPTIONAL_FIELDS = ["extended"];
+const OPTIONAL_FIELDS = ["extended", "replay"];
 const ISSUE_LINK = /^https:\/\/github\.com\/oandy-rgb\/Onden\/issues\/\d+$/;
 /** A run on either repository, or a command in backticks (a replay on main with the same seed, and its result). */
 const EVIDENCE = /https:\/\/github\.com\/oandy-rgb\/Onden(?:-open)?\/actions\/runs\/\d+|`[^`]{8,}`/;
+/** A replay: a seed assignment, then the command (run in the test's package folder, see replayCwd). */
+const REPLAY = /^(?:[A-Z][A-Z_]*SEED=\d+)\s+\S.*$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -56,6 +61,8 @@ export const testFileOf = (id) => id.split(" > ")[0];
  */
 export const normalizeSeeds = (id) => id.replace(/\bseed \d+/g, "seed *").replace(/\b([A-Z][A-Z_]*SEED)=\d+/g, "$1=*");
 export const sameTest = (a, b) => normalizeSeeds(a) === normalizeSeeds(b);
+/** An entry whose test name carries a seed wildcard: it is red only under some seeds, so one green seed proves nothing. */
+export const isSeedWild = (id) => /\bseed \*|\b[A-Z][A-Z_]*SEED=\*/.test(id);
 
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const validDay = (d) => typeof d === "string" && DAY.test(d) && addDays(d, 0) === d;
@@ -98,6 +105,12 @@ export function validateList(entries, { base = [], today, exists }) {
     if (!Array.isArray(e.jobs) || e.jobs.length === 0) errors.push(`${at}：jobs 要列出會紅的必跑工作`);
     else for (const j of e.jobs) if (typeof j !== "string" || !RESULT_JOBS.some((r) => jobMatches(j, r.job))) errors.push(`${at}：jobs 的「${j}」不是有逐則結果的必跑工作（${RESULT_JOBS.map((r) => r.job).join("、")}）`);
     if (typeof e.issue !== "string" || !ISSUE_LINK.test(e.issue)) errors.push(`${at}：issue 要是本 repo 的 issue 連結（https://github.com/oandy-rgb/Onden/issues/<n>）`);
+    if (typeof e.test === "string" && isSeedWild(e.test) && !("replay" in e)) errors.push(`${at}：種子萬用的條目（test 含 seed *）要有 replay：在 main 上重放那顆會紅的種子的完整指令，修好與否只看它`);
+    if ("replay" in e) {
+      const file = typeof e.test === "string" ? testFileOf(e.test) : "";
+      if (typeof e.replay !== "string" || !REPLAY.test(e.replay) || !file || !e.replay.includes(file.split("/").at(-1)))
+        errors.push(`${at}：replay 要是「<大寫>SEED=<種子> <指令>」，指令要點名這則測試的檔案（例：ONDEN_SAW_SEED=431708 npm run test:pglite -- src/test/x.integration.test.ts）`);
+    }
     if (typeof e.signature !== "string" || e.signature.trim() === "") errors.push(`${at}：signature 要是比對失敗訊息的正規表示式`);
     else { try { new RegExp(e.signature); } catch (err) { errors.push(`${at}：signature 不是有效的正規表示式：${err.message}`); } }
     if (typeof e.evidence !== "string" || !EVIDENCE.test(e.evidence)) errors.push(`${at}：evidence 要證明它在沒有車上 PR 的 main 上也紅：main 的 run 連結，或在 main 上重放的指令（用反引號）和結果`);
@@ -127,13 +140,57 @@ export function testsInReport(report) {
 }
 
 /**
- * Entries whose test passed in these results and failed nowhere in them: fixed, so the entry must go (proposal §2.1,
- * 「修好就刪掉」). Read on main's own runs (ci.yml, job known-red-fresh), where green means green on main.
+ * What this run's results say of each entry: `red` (it failed under some seed or in some shard), `green` (every result of it passed),
+ * `green-seed` (the same, for a seed-wildcard entry: this run's seed was green, which says nothing about the seed that is red),
+ * `not-run` (no result carries its name: the job did not run, or the test did not).
  */
-export function stillListedButPassed(entries, reports) {
-  const passed = new Set(); const failed = new Set();
-  for (const r of reports) for (const t of testsInReport(r)) (t.status === "passed" ? passed : t.status === "failed" ? failed : new Set()).add(normalizeSeeds(t.id));
-  return entries.filter((e) => passed.has(normalizeSeeds(e.test)) && !failed.has(normalizeSeeds(e.test))).map((e) => `${e.test} 在這次 main 的 run 裡通過了：修好了就把這一筆從 ${KNOWN_RED_FILE} 刪掉（${e.issue}）`);
+export function freshStatus(entries, reports) {
+  const seen = new Map();
+  for (const r of reports) for (const t of testsInReport(r)) {
+    const id = normalizeSeeds(t.id);
+    const cur = seen.get(id) ?? { passed: false, failed: false };
+    if (t.status === "passed") cur.passed = true; else if (t.status === "failed") cur.failed = true;
+    seen.set(id, cur);
+  }
+  return entries.map((entry) => {
+    const s = seen.get(normalizeSeeds(entry.test));
+    const state = !s || (!s.passed && !s.failed) ? "not-run" : s.failed ? "red" : isSeedWild(entry.test) ? "green-seed" : "green";
+    return { entry, state };
+  });
+}
+
+/**
+ * Fixed-name entries whose test passed in these results and failed nowhere in them: fixed, so the entry must go (proposal §2.1,
+ * 「修好就刪掉」). Read on main's own runs (ci.yml, job known-red-fresh), where green means green on main. A seed-wildcard
+ * entry is never decided here (freshStatus `green-seed`): see runReplays.
+ */
+export const stillListedButPassed = (entries, reports) => freshStatus(entries, reports).filter((s) => s.state === "green")
+  .map(({ entry: e }) => `${e.test} 在這次 main 的 run 裡通過了：修好了就把這一筆從 ${KNOWN_RED_FILE} 刪掉（${e.issue}）`);
+
+/** One line per entry for the log of knownRed.mjs fresh. */
+export const freshLine = ({ entry, state }) => `${entry.test}：${{
+  red: "仍然紅", "not-run": "這次沒跑（不判紅也不判綠）", "green-seed": "這次的種子是綠的，不算修好（要看 replay）", green: "通過了",
+}[state]}`;
+
+/** Does a results report come from this run and this commit? (the reporter writes both: scripts/lib/testResultsReporter.mjs) */
+export const sameRun = (report, { runId, sha }) => String(report?.onden?.runId ?? "") === String(runId) && report?.onden?.sha === sha && !!sha;
+
+/** A replay runs in the package folder of the entry's test file (`npm run test:pglite -- src/test/…` is relative to it). */
+export const replayCwd = (entry) => /^packages\/[^/]+/.exec(testFileOf(entry.test))?.[0] ?? ".";
+
+/**
+ * The seed-wildcard entries' check (knownRed.mjs replay, ci.yml known-red-replay, on main): run each entry's `replay`, the command
+ * with the seed recorded as red. Green under that seed means fixed, so the entry must go; red means it is still there.
+ * `run(command, cwd)` returns the exit code. Returns `{ stale: [message], stillRed: [test] }`.
+ */
+export function runReplays(entries, run) {
+  const stale = []; const stillRed = [];
+  for (const e of entries) {
+    if (!isSeedWild(e.test) || typeof e.replay !== "string") continue;
+    if (run(e.replay, replayCwd(e)) === 0) stale.push(`${e.test} 用記下的種子重放，在 main 上綠了：修好了就把這一筆從 ${KNOWN_RED_FILE} 刪掉（${e.issue}）`);
+    else stillRed.push(e.test);
+  }
+  return { stale, stillRed };
 }
 
 // ---- area: what an entry covers ----

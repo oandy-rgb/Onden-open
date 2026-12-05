@@ -5,6 +5,8 @@
 //   unexpectedSkips   the skip gate's findings (scripts/lib/skipGateReporter.mjs). It fails a run only when every test passed,
 //                     so in a red run they would otherwise stay unseen.
 //   reason            vitest's end reason: "passed", "failed" or "interrupted"
+//   runId, sha        GITHUB_RUN_ID and GITHUB_SHA of the run that wrote it (null outside Actions): knownRed.mjs fresh reads only the
+//                     results of its own run and commit, never a reused run's
 // Readers: scripts/ci/knownRedLib.mjs (the list's checks) and the merge gate. CI uploads the files as artifacts (ci.yml).
 import { JsonReporter } from "vitest/node";
 
@@ -21,7 +23,8 @@ export class TestResultsReporter extends JsonReporter {
   // Listed after the skip gate in `reporters`: vitest calls each reporter's hook in order, and the skip gate's is synchronous,
   // so its findings are there when this one runs.
   onTestRunEnd(testModules, unhandledErrors = [], reason = "passed") {
-    this.onden = { reason, unhandledErrors: unhandledErrors.length, unexpectedSkips: this.skipGate?.problems?.length ?? 0 };
+    this.onden = { reason, unhandledErrors: unhandledErrors.length, unexpectedSkips: this.skipGate?.problems?.length ?? 0,
+      runId: process.env.GITHUB_RUN_ID ?? null, sha: process.env.GITHUB_SHA ?? null };
     return super.onTestRunEnd(testModules);
   }
 

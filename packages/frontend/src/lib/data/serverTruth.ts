@@ -19,7 +19,7 @@ import { askedNow, forgetWatermark, holdWrites, takeAnswer, type AnswerOutcome }
 import type { AdoptBody } from "./syncEngine";
 import { later, readAgain } from "./serverTruthLoad";
 import { ASK_AGAIN_AT_MOST } from "../answerPositions";
-import { getLocalCopyState } from "../localCopyState";
+import { runsWithoutLocalCopy } from "../localCopyState";
 import { dropNode, patchNode, serverCopyOver } from "./storeOps";
 
 type SetData = (update: (state: Bootstrap) => Bootstrap) => void;
@@ -148,7 +148,7 @@ export async function readNoteFromServer(id: string, before: string | undefined,
  *  missing on the server, once per going back: the copy says whether it owed one already (with no copy, every pass is a
  *  whole bootstrap, so each going back is found once). */
 export async function serverLostItsWrites(askForPass = true): Promise<void> {
-  const told = getLocalCopyState() !== "none" && (await forgetCopyWatermark()).alreadyOwed;
+  const told = !runsWithoutLocalCopy() && (await forgetCopyWatermark()).alreadyOwed;
   forgetWatermark();
   // The rebuild and the membership check behind the gate start now, not at whatever sync comes next (a bootstrap or a
   // single read found it outside the loop, or a pass already past its start). The sync loop rebuilds there and then.

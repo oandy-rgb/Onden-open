@@ -8,6 +8,7 @@ const mirror = vi.hoisted(() => ({ cursor: 100 }));
 vi.mock("../lib/localDb", () => ({
   getWatermark: async () => ({ position: null, server: null }), raiseWatermark: async () => {}, rewindCursor: async () => {}, forgetCopyWatermark: async () => ({ alreadyOwed: false }),
   initLocalDb: vi.fn(async () => null),
+  openLocalCopy: vi.fn(async () => {}), reopenStalledLocalCopy: vi.fn(async () => true),
   loadBootstrapList: vi.fn(async () => null),
   persistBootstrap: vi.fn(async (data: unknown) => data),
   persistRemoteNode: vi.fn(async (node) => node),

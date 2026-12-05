@@ -121,7 +121,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const { createOpen, setCreateOpen, eventsOpen, setEventsOpen, draftTitle, taskTitle, setTaskTitle } = useCreateDialog();
 
   const {
-    data, online, bootstrapped, refresh, sync, hydrateNode,
+    data, online, bootstrapped, refresh, sync, recheckWorkspace, hydrateNode,
     activeCanvas,
     createNode: _createNode,
   } = useAppData();
@@ -405,7 +405,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       {/* Until the launch has moved to where it lands, the screen stays the boot splash: nothing is drawn that
           the landing would cover a moment later (the membership gate, when up, is drawn over it). */}
       {!landed && <BootCover />}
-      {accessRevoked ? <AccessRevokedNotice /> : membershipGated && <MembershipGate onRetry={sync} />}
+      {accessRevoked ? <AccessRevokedNotice /> : membershipGated && <MembershipGate onRetry={recheckWorkspace} />}
       {!accessRevoked && <GateTypingBuffer active={membershipGated} />}
       <DeviceNotices />
       <FocusTopMark />

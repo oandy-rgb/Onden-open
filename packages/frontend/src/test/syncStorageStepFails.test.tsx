@@ -18,7 +18,7 @@ vi.mock("../lib/localDb", () => ({
   rewindCursor: (to: string) => copy.rewind(to),
   forgetCopyWatermark: vi.fn(async () => ({ alreadyOwed: false })),
   initLocalDb: vi.fn(async () => null),
-  useMemoryOnlyLocalCopy: vi.fn(),
+  openLocalCopy: vi.fn(async () => {}), reopenStalledLocalCopy: vi.fn(async () => true),
   loadBootstrapList: vi.fn(async () => null),
   loadBootstrapRelations: vi.fn(async () => ({ edges: [], pointers: [], tasks: [], suggestions: [], graph_positions: [] })),
   loadAttributePage: vi.fn(async () => ({ rows: [], next: null })),

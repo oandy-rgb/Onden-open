@@ -24,8 +24,27 @@ function authBaseUrl(): string {
   return abs.replace(/\/+$/, "").replace(/\/api$/, "");
 }
 
+/** The sign-in check (GET get-session, LoginGate) gives up after this long, like the boot's other reads
+ *  (lib/api readWithDeadline). On a Wi-Fi with no way out a request is neither answered nor failed until the
+ *  connection times out (minutes on a tablet, #2361), and the page waited on 「Loading…」 for all of it; a check that
+ *  fails is "cannot reach the server", and LoginGate opens the account this device last verified, offline. Only that
+ *  read: signing in, out or up keeps waiting for its answer. */
+const SESSION_CHECK_DEADLINE_MS = 15_000;
+
+/** better-fetch request hook: a deadline on the session check (see SESSION_CHECK_DEADLINE_MS); other requests as they are. */
+function boundSessionCheck<T extends { url: string | URL; method?: string; signal?: AbortSignal | null }>(request: T): T {
+  if ((request.method ?? "GET").toUpperCase() !== "GET" || !new URL(String(request.url), "http://x").pathname.endsWith("/get-session")) return request;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException("Session check timed out", "TimeoutError")), SESSION_CHECK_DEADLINE_MS);
+  const caller = request.signal;
+  caller?.addEventListener("abort", () => { clearTimeout(timer); controller.abort(caller.reason); }, { once: true });
+  request.signal = controller.signal;
+  return request;
+}
+
 export const authClient = createAuthClient({
   baseURL: authBaseUrl(),
+  fetchOptions: { onRequest: boundSessionCheck },
 });
 
 export const { signIn, signOut, signUp, useSession } = authClient;

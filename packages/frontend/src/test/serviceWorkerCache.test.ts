@@ -45,7 +45,7 @@ function makeCaches() {
 
 let listeners: Record<string, (event: unknown) => void>;
 let caches: ReturnType<typeof makeCaches>;
-let network: "up" | "down";
+let network: "up" | "down" | "hang";
 let fetched: string[];
 
 function boot() {
@@ -57,6 +57,8 @@ function boot() {
     const path = new URL(keyOf(r)).pathname;
     fetched.push(path);
     if (network === "down") throw new TypeError("Failed to fetch");
+    // A Wi-Fi with no route out: the request is neither answered nor failed until the connection times out.
+    if (network === "hang") return new Promise<Response>(() => {});
     return new Response(`body of ${path}`, { status: 200 });
   });
   (globalThis as unknown as { swFetch: typeof fetchImpl }).swFetch = fetchImpl;
@@ -139,6 +141,50 @@ describe("service worker offline cache", () => {
     fetched = [];
     await request("/sql.js/sql-wasm-browser.wasm");
     expect(fetched).toEqual(["/sql.js/sql-wasm-browser.wasm"]);
+  });
+
+  // #2361: the local copy's worker fetches its wasm through here before it can open the copy. On a network that
+  // never answers it waited for the connection to time out, and the page stayed on the boot spinner.
+  it("a network that keeps a static file waiting is given up on after a few seconds when a cached copy exists", async () => {
+    vi.useFakeTimers();
+    try {
+      network = "hang";
+      let answer: Promise<Response> | null = null;
+      listeners.fetch({
+        request: { url: `${ORIGIN}/sql.js/sql-wasm-browser.wasm`, method: "GET", mode: "cors" },
+        respondWith: (p: Promise<Response>) => { answer = p; },
+        waitUntil: () => {},
+      });
+      let settled: Response | null = null;
+      void answer!.then((res) => { settled = res; });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(settled).toBeNull(); // still waiting for the network
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(settled!.status).toBe(200);
+      expect(await settled!.text()).toBe("body of /sql.js/sql-wasm-browser.wasm");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("without a cached copy a slow static file is still waited for", async () => {
+    vi.useFakeTimers();
+    try {
+      let release!: (res: Response) => void;
+      (globalThis as unknown as { swFetch: { mockImplementationOnce: (fn: () => Promise<Response>) => void } }).swFetch
+        .mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+      let answer: Promise<Response> | null = null;
+      listeners.fetch({
+        request: { url: `${ORIGIN}/icon-192.png`, method: "GET", mode: "cors" },
+        respondWith: (p: Promise<Response>) => { answer = p; },
+        waitUntil: () => {},
+      });
+      let settled: Response | null = null;
+      void answer!.then((res) => { settled = res; });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBeNull();
+      release(new Response("late icon", { status: 200 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await settled!.text()).toBe("late icon");
+    } finally { vi.useRealTimers(); }
   });
 
   it("refreshes the offline shell on every successful app load, but not from other pages", async () => {

@@ -27,6 +27,7 @@ export function useAppData() {
     flushPendingWrites: dataSync.flushQueue,
     refresh: dataSync.refresh,
     sync: dataSync.sync,
+    recheckWorkspace: dataSync.recheckWorkspace,
     canvases,
     activeCanvas,
     ...nodeMutations,

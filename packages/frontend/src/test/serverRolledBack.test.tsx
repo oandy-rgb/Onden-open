@@ -44,6 +44,7 @@ vi.mock("../lib/localDb", () => ({
     return { alreadyOwed };
   },
   initLocalDb: vi.fn(async () => null),
+  openLocalCopy: vi.fn(async () => {}), reopenStalledLocalCopy: vi.fn(async () => true),
   loadBootstrapList: vi.fn(async () => ({
     workspace: { id: "w", name: "Test", slug: "test", home_node_id: null }, actor_role: "editor",
     nodes: [{ id: "n1", title: "held here", markdown: "x", source_type: "manual", node_type: "content", slug: "n1" }],

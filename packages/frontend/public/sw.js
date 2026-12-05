@@ -13,7 +13,13 @@
 //     network-first with the cached copy as the offline fallback. They are not
 //     hashed, so serving a cached copy while online could pair an old wasm with
 //     a new worker; offline, the last good copy is the only way the local
-//     database (and so the note list) can start at all.
+//     database (and so the note list) can start at all. A network that does not
+//     answer within STATIC_NETWORK_WAIT_MS counts as offline when a cached copy
+//     exists: on a Wi-Fi with no route out, a request waits for the connection
+//     to time out (many seconds to minutes), and the local copy's worker waited
+//     that long for its wasm before it could open (2026-12-04, on a tablet).
+//     The trade: a server slower than that right after a deploy that changed
+//     the wasm can pair the old copy with the new worker for one load.
 //   - /api/* and non-GET: never touched (the app has its own offline queue).
 // The browser HTTP cache is not enough offline: max-age=0 files (wasm, fonts)
 // are revalidated and fail without a network, and it is not covered by the
@@ -36,6 +42,9 @@ const PRECACHE = [OFFLINE_URL, "/sql.js/sql-wasm-browser.wasm", "/manifest.webma
 // oldest are dropped (Cache Storage keeps insertion order). One session loads
 // well under 100 code files; the headroom is for font slices (/_astro/*.woff2).
 const MAX_HASHED_ENTRIES = 1000;
+// How long a static file waits for the network before the cached copy is used (see above). A response that arrives
+// later still refreshes the cache.
+const STATIC_NETWORK_WAIT_MS = 4000;
 
 function isHashedAsset(url) {
   return url.pathname.startsWith("/_astro/");
@@ -120,6 +129,23 @@ async function receiveShare(request) {
   return Response.redirect(new URL("/?capture=1", self.location.origin).href, 303);
 }
 
+// The network's answer, or the cached copy once the network failed or kept it waiting STATIC_NETWORK_WAIT_MS. Without
+// a cached copy the network is waited for as long as it takes.
+async function staticResponse(request, network) {
+  let timer;
+  const slow = new Promise((resolve) => { timer = setTimeout(() => resolve("slow"), STATIC_NETWORK_WAIT_MS); });
+  try {
+    const first = await Promise.race([network, slow]);
+    if (first !== "slow") return first;
+    const cached = await caches.match(request);
+    return cached ?? await network;
+  } catch {
+    return (await caches.match(request)) ?? Response.error();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -163,15 +189,15 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (isStaticAsset(url)) {
-    event.respondWith(
-      fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          event.waitUntil(store(request, copy));
-        }
-        return response;
-      }).catch(() => caches.match(request).then((r) => r ?? Response.error())),
-    );
+    const network = fetch(request).then((response) => {
+      if (response.ok) {
+        const copy = response.clone();
+        event.waitUntil(store(request, copy));
+      }
+      return response;
+    });
+    event.waitUntil(network.catch(() => {}));
+    event.respondWith(staticResponse(request, network));
     return;
   }
 

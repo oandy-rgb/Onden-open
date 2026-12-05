@@ -8,11 +8,14 @@ const setLastEventId = vi.fn(async (..._args: unknown[]) => {});
 const getLastEventId = vi.fn(async () => 100);
 const getPendingWrites = vi.fn(async () => [] as unknown[]);
 const initLocalDb = vi.fn(async (): Promise<unknown> => null);
+const wentMemoryOnly = vi.fn();
 
 vi.mock("../lib/localDb", () => ({
   getWatermark: async () => ({ position: null, server: null }), raiseWatermark: async () => {}, rewindCursor: async () => {}, forgetCopyWatermark: async () => ({ alreadyOwed: false }),
   initLocalDb: () => initLocalDb(),
-  useMemoryOnlyLocalCopy: vi.fn(() => { void import("../lib/localCopyState").then((m) => m.setLocalCopy("none")); }),
+  // The boot's open as lib/localDb has it, over the fake initLocalDb: an answered failure is memory-only.
+  openLocalCopy: async () => { try { await initLocalDb(); } catch { wentMemoryOnly(); (await import("../lib/localCopyState")).setLocalCopy("none"); } },
+  reopenStalledLocalCopy: async () => true,
   loadBootstrapList: vi.fn(async () => null),
   loadBootstrapRelations: vi.fn(async () => ({ edges: [], pointers: [], tasks: [], suggestions: [], graph_positions: [] })),
   loadAttributePage: vi.fn(async () => ({ rows: [], next: null })),
@@ -58,7 +61,7 @@ import { ApiError } from "../lib/api";
 import { canvasWriter } from "../lib/data/domainWriters";
 import { getAppState, resetAppState, subscribeApp } from "../lib/appStore";
 import { createHash } from "node:crypto";
-import { applySync, getAllMembershipIds, getMembershipEpoch, setMembershipEpoch, useMemoryOnlyLocalCopy } from "../lib/localDb";
+import { applySync, getAllMembershipIds, getMembershipEpoch, setMembershipEpoch } from "../lib/localDb";
 import { _resetLocalCopyForTests, setLocalCopy } from "../lib/localCopyState";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { forgetWatermark, syncPassEnded } from "../lib/data/writePositions";
@@ -89,7 +92,7 @@ beforeEach(async () => {
   getPendingWrites.mockReset().mockResolvedValue([]);
   initLocalDb.mockReset().mockResolvedValue(null);
   vi.mocked(setMembershipEpoch).mockReset();
-  vi.mocked(useMemoryOnlyLocalCopy).mockClear();
+  wentMemoryOnly.mockClear();
 });
 
 describe("a server that went back in time (#10)", () => {
@@ -134,7 +137,7 @@ describe("a device with no local copy (#8)", () => {
       throw new Error("unexpected " + path);
     });
     await dataSync.boot();
-    expect(useMemoryOnlyLocalCopy).toHaveBeenCalledTimes(1);
+    expect(wentMemoryOnly).toHaveBeenCalledTimes(1);
     expect(getAppState().data.nodes.map((n) => n.title)).toEqual(["from the server"]);
     expect(getAppState().online).toBe(true);
   });

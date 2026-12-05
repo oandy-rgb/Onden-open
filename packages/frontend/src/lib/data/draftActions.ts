@@ -17,7 +17,7 @@ import { createSaveDebounce, SAVE_DEBOUNCE_MS } from "../persistScheduler";
 import { noteWriter } from "./domainWriters";
 import { t } from "../i18n";
 import { flushLocalDbSync } from "../localDb";
-import { getLocalCopyState } from "../localCopyState";
+import { runsWithoutLocalCopy } from "../localCopyState";
 import { setBeforeChunkReload } from "../lazyWithReload";
 import { WriteActionError, WriteStorageError, classifyWriteFailure } from "./writeErrors";
 import { getReplayRejectionRevision } from "./writeQueue";
@@ -633,7 +633,7 @@ export async function prepareEditorForReload(): Promise<ReloadGate> {
   // The local copy is only a cache of what the server holds plus the queue of
   // offline changes. Without a copy (or while it restarts) there is no queue
   // to be behind, so a failed flush matters only when changes wait in it.
-  if (getLocalCopyState() !== "none") {
+  if (!runsWithoutLocalCopy()) {
     try { await flushLocalDbSync(); }
     catch (cause) {
       const waiting = getPendingCount();

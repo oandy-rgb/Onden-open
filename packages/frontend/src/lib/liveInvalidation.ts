@@ -33,6 +33,7 @@
 import { useEffect, useRef } from "react";
 import { onAppResume } from "./appResume";
 import { isLiveConnected, subscribeLiveTicks, type LiveTick } from "./liveEvents";
+import { registerModuleState } from "./moduleState";
 
 export type LiveTopic = "changed" | "effects" | "membership" | "reconnect" | "visible" | "rows";
 
@@ -174,3 +175,4 @@ export function _resetLiveInvalidationForTests(): void {
   connected = false;
   echoUntil = 0;
 }
+registerModuleState({ name: "liveInvalidation", scope: "page", clear: _resetLiveInvalidationForTests });

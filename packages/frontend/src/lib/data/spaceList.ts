@@ -7,6 +7,7 @@ import type { Space } from "../spacesState";
 import { forgetSpaces, publishSpaces, spacesNow } from "../spacesState";
 import { reads } from "./reads";
 import { localCopy } from "./sync";
+import { registerModuleState } from "../moduleState";
 
 let inFlight: Promise<void> | null = null;
 let seenEpoch: number | undefined;
@@ -56,3 +57,6 @@ export function resetSpacesForTest(): void {
   inFlight = null;
   seenEpoch = undefined;
 }
+
+// The list itself is registered by lib/spacesState; this is what loading it waits on.
+registerModuleState({ name: "spaceList", scope: "workspace", clear: () => { inFlight = null; seenEpoch = undefined; } });

@@ -3,6 +3,8 @@ import { afterAll, afterEach, beforeEach, vi } from "vitest";
 import { flushNanostoresUnmountTimers, trackNanostoresUnmountTimers } from "./helpers/nanostoresCleanup";
 import { EditorView } from "@codemirror/view";
 import { assertNoRealNetwork, forbidRealNetwork } from "./helpers/noRealNetwork";
+// The registry imports no app module (lib/moduleState.ts), so it is safe to load ahead of a test's vi.mock().
+import { clearModuleState } from "../lib/moduleState";
 // The app registers its translation tables at boot (bootApp); tests that switch
 // locale without booting the app get the same wording.
 import "../lib/i18n.app";
@@ -94,8 +96,9 @@ forbidRealNetwork();
 //
 // This file imports no app module on purpose: a module imported here would be
 // loaded before the test file's vi.mock() calls and escape them. Module-level
-// stores are reset by the tests that use them, through each store's own
-// reset hook (resetAppState, resetSpacesForTest, …).
+// state is emptied after every test through lib/moduleState: each file that keeps
+// some registers how it is emptied, and only the modules this test file loaded
+// have registered, so a file that never touches a store pays nothing for it.
 let headBefore = new Set<Node>();
 let htmlAttrsBefore = new Map<string, string>();
 
@@ -112,6 +115,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  const stuck = await clearModuleState("all");
+  if (stuck.length > 0) throw new Error(`module state could not be emptied: ${stuck.map((f) => f.name).join(", ")}`, { cause: stuck[0]!.error });
   try { localStorage.clear(); } catch { /* storage may be stubbed away */ }
   try { sessionStorage.clear(); } catch { /* storage may be stubbed away */ }
   const idb = (globalThis as { indexedDB?: IDBFactory }).indexedDB;

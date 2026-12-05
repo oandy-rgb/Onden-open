@@ -49,6 +49,7 @@ import { later, readAgain, serverTruth, serverTruthOrTell } from "./serverTruthL
 import { heldNotesNowSent } from "../localDb";
 import { settleStorageStep, storageStep, storageStepFailed, storageStepOwed } from "./storageSteps";
 import { hostCan } from "../hostCapabilities";
+import { clearModuleState, registerModuleState } from "../moduleState";
 
 // ── User-folder export (fs-access) ───────────────────────────────────────────
 
@@ -1486,6 +1487,9 @@ export async function __idleSyncEngineForTests(): Promise<void> {
  *  mocks; #1794, public CI run 44562260993). Counted here so it does not. */
 let engineResets = 0;
 
+// Production never empties the engine's timers and chains (the page reloads for a new account); a test starts from nothing.
+registerModuleState({ name: "syncEngine", scope: "page", clear: () => __resetSyncEngineForTests() });
+
 export async function __resetSyncEngineForTests(): Promise<void> {
   await __idleSyncEngineForTests();
   engineResets++;
@@ -1583,8 +1587,13 @@ export function wentOffline(): void {
 }
 
 /** Removed from the workspace (401 membership_removed): not offline. Drop the
- *  in-memory and on-device copy so the shell can show the notice instead. */
+ *  in-memory and on-device copy so the shell can show the notice instead, and with
+ *  it what each module made from the workspace's content (lib/moduleState, scope
+ *  "workspace"): emptied first, so what the lines below set is what stays. */
 export function forgetWorkspace(): void {
+  void clearModuleState("workspace").then((failed) => {
+    for (const { name, error } of failed) console.warn("[onden] could not forget what a module held of the workspace", name, error);
+  });
   setAccessRevoked(true);
   setMembershipGated(false);
   setData(noWorkspaceData);

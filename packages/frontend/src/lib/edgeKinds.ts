@@ -17,6 +17,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { reads } from "./data";
 import { t } from "./i18n";
 import { getPrefJson, PREFS, removePref, setPrefJson } from "./prefs";
+import { registerModuleState } from "./moduleState";
 
 // What an edge is to the person (derived / manual / suggestion) and where it
 // shows: lib/edgeRoles.ts, dependency-free so the store and the published site
@@ -142,3 +143,4 @@ export function resetEdgeKindsForTest(specs: EdgeKindSpec[] = []) {
   current = edgeKindsFrom(specs);
   removePref(PREFS.edgeManifest);
 }
+registerModuleState({ name: "edgeKinds", scope: "account", clear: () => { resetEdgeKindsForTest(); } });

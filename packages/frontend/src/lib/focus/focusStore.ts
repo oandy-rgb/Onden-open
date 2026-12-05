@@ -11,6 +11,7 @@
 
 import { useSyncExternalStore } from "react";
 import { createAccountPref } from "../accountPrefStore";
+import { registerModuleState } from "../moduleState";
 import { PREFS, getPrefJson, removePref, setPrefJson } from "../prefs";
 import { focusWriter, reads, type EndFocusInput, type FocusWritten } from "../data";
 import { randomUUID } from "../uuid";
@@ -142,3 +143,10 @@ export function claimTimeUpPrompt(sessionId: string): boolean {
 
 /** Tests only. */
 export function resetFocusStore(): void { state = EMPTY; endedHere.clear(); promptedTimeUp.clear(); listeners.clear(); focusMinutesPref.store.forget(); }
+
+/** The running focus and what this page remembers of it; the length pref empties itself (it registers with createAccountPref). */
+function clearFocusState(): void {
+  state = EMPTY; endedHere.clear(); promptedTimeUp.clear();
+  for (const listener of [...listeners]) listener();
+}
+registerModuleState({ name: "focus", scope: "account", clear: clearFocusState });

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { registerModuleState } from "./moduleState";
 
 // Where the caret of the editor showing a note is, and a way to scroll that editor, for the panes beside it (the
 // slides tab follows the caret and scrolls the text to a page: modules/slides). Not data and not saved: it only
@@ -64,6 +65,8 @@ export function replaceEditorText(noteId: string, change: (current: string) => s
   open?.replaceText(change);
   return !!open;
 }
+
+registerModuleState({ name: "editorCaret", scope: "ui", clear: () => { carets.clear(); controls.clear(); tell(); } });
 
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 /** Something read from the caret of the editor open on `noteId` (`read` gets null when none is open). `read` should give a

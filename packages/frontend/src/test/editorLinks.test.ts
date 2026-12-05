@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { parsedState } from "../lib/editorSyntax";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { linkRanges } from "../lib/editorLinks";
 
 function ranges(doc: string) {
-  const state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
-  ensureSyntaxTree(state, doc.length, 5000);
+  const state = parsedState(EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] }), doc.length, 5000);
   return linkRanges(state).map((r) => [r.kind, doc.slice(r.from, r.to)]);
 }
 

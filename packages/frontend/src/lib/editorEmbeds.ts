@@ -1,6 +1,7 @@
 import { type EditorState, type Line, type Text, type Extension, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { syntaxTree } from "@codemirror/language";
+import { parsedTree } from "./editorSyntax";
 import { embedLine, fenceScanner, frontmatterEndLine, isHttpUrl, mediaSrc } from "@onden/markdown";
 import { embedSourceVersion, resolveEmbed, taskVersion } from "./embeds";
 import { setEmbeddedTaskDone } from "./embedTasks";
@@ -197,10 +198,9 @@ function inFrontmatter(doc: Text, lineNo: number): boolean {
  *  `Image` nodes, spaces between), or null: a mid-sentence image, one in a
  *  link, or one with an address the editor won't load stays text. */
 function imagesOfLine(state: EditorState, line: Line): EditorImage[] | null {
-  ensureSyntaxTree(state, line.to, 50); // a bounded parse: an unparsed tail just stays text
   const images: EditorImage[] = [];
   let rest = line.text, bad = false;
-  syntaxTree(state).iterate({
+  parsedTree(state, line.to, 50).iterate({ // a bounded parse: an unparsed tail just stays text
     from: line.from, to: line.to,
     enter: (node) => {
       if (node.name !== "Image") return;

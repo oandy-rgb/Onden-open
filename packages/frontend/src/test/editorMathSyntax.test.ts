@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { parsedTree } from "../lib/editorSyntax";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { mathMarkdown } from "../lib/editorMathSyntax";
 import fixture from "../../../markdown/src/fixtures/math.json";
@@ -13,7 +13,7 @@ function stateOf(doc: string) {
 function nodes(doc: string): Array<{ name: string; text: string }> {
   const state = stateOf(doc);
   const out: Array<{ name: string; text: string }> = [];
-  ensureSyntaxTree(state, doc.length, 5000)!.iterate({
+  parsedTree(state, doc.length, 5000).iterate({
     enter: (n) => { out.push({ name: n.name, text: doc.slice(n.from, n.to) }); },
   });
   return out;

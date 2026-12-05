@@ -519,7 +519,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（128）
+## 共用邏輯（129）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1581,6 +1581,17 @@ registerModuleState({ name: "example", scope: "workspace", clear: () => { held =
 export const links = boardLinks({ cardIds: ["a", "b"], notes: [{ id: "b", parent_id: "a" }], pointers: [] });`
 - 取代：在畫線或整理裡各自看 parent_id、各自處理捷徑與繞圈
 - 為什麼：畫線（useGraphLayout）與整理（boardTidy）看同一份關係；捷徑造成的繞圈用一個與順序無關的規則略過，每台算出一樣。
+
+### 編輯器裡要讀某個位置之前的語法樹（標題、連結、圖片、收合），而那裡可能還沒解析到
+
+- 入口：`frontend/src/lib/editorSyntax.ts`（`parsedTree`、`parsedState`）　項目 `editor-parsed-tree`
+- 寫法：`import { parsedTree, parsedState } from "./lib/editorSyntax";
+import { EditorState } from "@codemirror/state";
+const state = EditorState.create({ doc: "# a" });
+export const tree = parsedTree(state, state.doc.length, 50);
+export const ready = parsedState(state, state.doc.length, 50);`
+- 取代：呼叫 ensureSyntaxTree 後再讀 syntaxTree(state)（讀到的是 state 建立時那棵沒解析完的樹）
+- 為什麼：ensureSyntaxTree 只回傳較長的樹，不會更新 state；讀樹一律經過這兩個函式，守門擋其他地方直接呼叫。
 
 ## 功能模組接口（26）
 

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { cursorCharLeft, cursorCharRight, deleteCharBackward, deleteCharForward } from "@codemirror/commands";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { parsedState } from "../lib/editorSyntax";
+import { parseView } from "./helpers/editorState";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { editorCheckboxes, checkboxRanges } from "../lib/editorCheckboxes";
 import { calloutLines, editorCallouts } from "../lib/editorCallouts";
@@ -28,12 +29,11 @@ function viewOf(doc: string, caret = 0): EditorView {
       extensions: [markdown({ base: markdownLanguage }), editorRendered(editorEmbeds(context), context)],
     }),
   });
-  ensureSyntaxTree(view.state, doc.length, 5000);
-  view.dispatch({}); // draw with the parsed tree
+  parseView(view); // draw with the parsed tree
   views.push(view);
   return view;
 }
-const stateOf = (doc: string) => { const s = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] }); ensureSyntaxTree(s, doc.length, 5000); return s; };
+const stateOf = (doc: string) => { return parsedState(EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] }), doc.length, 5000); };
 const compose = (view: EditorView, on: boolean) => view.contentDOM.dispatchEvent(new Event(on ? "compositionstart" : "compositionend"));
 
 describe("checkboxes", () => {
@@ -73,7 +73,7 @@ describe("checkboxes", () => {
     view.dispatch({ effects: [] });
     const ro = new EditorView({ parent: document.body, state: EditorState.create({ doc: "- [ ] a", extensions: [markdown({ base: markdownLanguage }), editorCheckboxes, EditorState.readOnly.of(true)] }) });
     views.push(ro);
-    ensureSyntaxTree(ro.state, 7, 5000); ro.dispatch({});
+    parseView(ro, 7);
     (ro.dom.querySelector(".cm-task-box") as HTMLElement).click();
     expect(ro.state.doc.toString()).toBe("- [ ] a");
   });

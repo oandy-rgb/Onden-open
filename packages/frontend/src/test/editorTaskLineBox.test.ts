@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { parsedTree } from "../lib/editorSyntax";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 
 // A task line's box in the editor is its TASK's (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.14, 甲): it shows the task's
@@ -24,7 +24,7 @@ function viewOf(doc: string, tasks: Map<string, { taskId: string; status: string
     parent,
     state: EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage }), editorAnchorsField, tasksSlot.of(lineTasks.of(tasks)), editorCheckboxes] }),
   });
-  ensureSyntaxTree(view.state, doc.length, 5000);
+  parsedTree(view.state, doc.length, 5000); // the next dispatch hands the view the finished tree
   view.dispatch({ effects: setEditorAnchors.of([{ id: ref, from: 0, to: doc.indexOf("\n") === -1 ? doc.length : doc.indexOf("\n") }]) });
   views.push(view);
   return { view, setTasks: (next: Map<string, { taskId: string; status: string }>) => view.dispatch({ effects: tasksSlot.reconfigure(lineTasks.of(next)) }) };

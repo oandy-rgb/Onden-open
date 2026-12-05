@@ -5981,6 +5981,24 @@
       "why": "值只放伺服器確認的資料；狀態每次從「還沒確認的寫入」與「被拒絕的寫入」推導，不另存，所以不會和佇列各說各話。推導只在 readStatusOf 一處，來源換成手機本機節點時畫面不用改。 任務變了由資料庫在提交時通知（後端 rowsChanged），taskChanges 是前端唯一收這個通知的地方，一次重讀、所有任務畫面同一次重畫。"
     },
     {
+      "id": "module-state-clear",
+      "need": "我的檔案在模組頂層留著狀態（store、Map、最近一次請求），要怎麼清",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/moduleState.ts",
+          "exports": [
+            "registerModuleState",
+            "clearModuleState"
+          ]
+        }
+      ],
+      "use": "import { registerModuleState } from \"./lib/moduleState\";\nexport let held = new Map<string, number>();\nregisterModuleState({ name: \"example\", scope: \"workspace\", clear: () => { held = new Map(); } });",
+      "replaces": "另寫一個只給測試用的 reset／forget 函式，靠每個測試自己記得呼叫；或失去權限時只清資料、不清模組裡的 Map",
+      "rules": [],
+      "why": "每個測試後（setup.ts）與失去工作區權限時（forgetWorkspace）都經這一份登記清單清狀態：範圍分 workspace／account／ui／page。登記的人說清楚清什麼，呼叫的人不必認識每個模組。守門：moduleState.guard.test.ts（lib/ 頂層有可變狀態或叫 …Store 的檔案要登記，未登記清單只減不增）。"
+    },
+    {
       "id": "backend-row-changes",
       "need": "後端要知道哪些同步資料表的哪些列剛被改了（本機寫入、收到的修改包、快照加入、連鎖刪除都算），例如要即時通知畫面或鏡像",
       "area": "後端",

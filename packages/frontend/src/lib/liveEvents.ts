@@ -1,4 +1,5 @@
 import { getApiBase } from "./api";
+import { registerModuleState } from "./moduleState";
 
 // The live stream — subscribe to the backend's blind-tick SSE stream
 // (GET /api/events/stream) through ONE shared EventSource for the whole tab.
@@ -183,3 +184,4 @@ export function _resetLiveEventsForTests(): void {
   connListeners.clear();
   teardown();
 }
+registerModuleState({ name: "liveEvents", scope: "page", clear: _resetLiveEventsForTests });

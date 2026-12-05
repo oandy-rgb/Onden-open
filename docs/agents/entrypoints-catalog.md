@@ -519,7 +519,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（126）
+## 共用邏輯（127）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1564,6 +1564,15 @@ export function useCounts(noteId: string) {
 }`
 - 取代：在畫面自己讀寫入佇列或復原清單來猜「存好了沒」、把草稿裡還沒確認的任務行疊在清單上；直接讀 useTaskRows() 再靠「有東西變了」的廣播與 1.5 秒回聲合併等畫面更新
 - 為什麼：值只放伺服器確認的資料；狀態每次從「還沒確認的寫入」與「被拒絕的寫入」推導，不另存，所以不會和佇列各說各話。推導只在 readStatusOf 一處，來源換成手機本機節點時畫面不用改。 任務變了由資料庫在提交時通知（後端 rowsChanged），taskChanges 是前端唯一收這個通知的地方，一次重讀、所有任務畫面同一次重畫。
+
+### 我的檔案在模組頂層留著狀態（store、Map、最近一次請求），要怎麼清
+
+- 入口：`frontend/src/lib/moduleState.ts`（`registerModuleState`、`clearModuleState`）　項目 `module-state-clear`
+- 寫法：`import { registerModuleState } from "./lib/moduleState";
+export let held = new Map<string, number>();
+registerModuleState({ name: "example", scope: "workspace", clear: () => { held = new Map(); } });`
+- 取代：另寫一個只給測試用的 reset／forget 函式，靠每個測試自己記得呼叫；或失去權限時只清資料、不清模組裡的 Map
+- 為什麼：每個測試後（setup.ts）與失去工作區權限時（forgetWorkspace）都經這一份登記清單清狀態：範圍分 workspace／account／ui／page。登記的人說清楚清什麼，呼叫的人不必認識每個模組。守門：moduleState.guard.test.ts（lib/ 頂層有可變狀態或叫 …Store 的檔案要登記，未登記清單只減不增）。
 
 ## 功能模組接口（26）
 

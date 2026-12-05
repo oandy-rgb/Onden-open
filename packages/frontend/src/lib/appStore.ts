@@ -21,6 +21,7 @@ import { setWorkspaceDayStartSource, setWorkspaceTimeZoneSource } from "./localD
 import { workspaceZoneOf } from "./workspaceTime";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { nodeIndexOf } from "./nodeIndex";
+import { registerModuleState } from "./moduleState";
 import { noWorkspaceData, type Bootstrap, type Canvas, type CanvasMeta, type ContentNode, type Tag, type Workspace } from "./api";
 import type { LocalCopyState } from "./localCopyState";
 import { t } from "./i18n";
@@ -153,6 +154,20 @@ export function resetAppState(seed?: Partial<AppState>): void {
   state = { ...initialState(), ...seed };
   for (const l of [...listeners]) l();
 }
+
+// Whole state back to the start: a test's next case. Losing the workspace empties only what was made from its content
+// (the note being edited, the board open, what was said on screen); whether the page is online, bootstrapped or told it lost
+// access is the sync engine's to say.
+registerModuleState({ name: "appStore", scope: "page", clear: () => { resetAppState(); } });
+registerModuleState({
+  name: "appStore.workspaceContent", scope: "workspace",
+  clear: () => {
+    setAppState({
+      activeCanvas: null, selectedId: null, overviewDraft: "", overviewTitleDraft: "", saveStatus: "saved",
+      overviewSearch: "", overviewSearchOpen: false, toasts: [],
+    });
+  },
+});
 
 // ── Selector subscription hook ───────────────────────────────────────────────
 

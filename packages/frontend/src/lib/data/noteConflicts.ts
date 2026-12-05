@@ -9,6 +9,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { randomUUID } from "../uuid";
 import { sendWrite } from "./onlineWrite";
 import { reads } from "./reads";
+import { registerModuleState } from "../moduleState";
 import type { NoteConflict } from "@onden/contract";
 
 type State = { notes: readonly NoteConflict[]; loaded: boolean };
@@ -31,6 +32,11 @@ function refresh(): Promise<void> {
     .finally(() => { inFlight = null; });
   return inFlight;
 }
+
+registerModuleState({
+  name: "noteConflicts", scope: "workspace",
+  clear: () => { inFlight = null; keys.clear(); set({ notes: [], loaded: false }); },
+});
 
 export const noteConflicts = {
   refresh,

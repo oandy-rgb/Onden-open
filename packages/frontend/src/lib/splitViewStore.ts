@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { createAccountPref } from "./accountPrefStore";
+import { registerModuleState } from "./moduleState";
 import { isMobileLayout } from "./mediaQuery";
 import { PREFS, usePersistedFlag } from "./prefs";
 import { viewOfRetiredToday } from "./retiredViews";
@@ -101,6 +102,18 @@ export function useSavedSplit(): { value: Saved | null; settled: boolean } {
   const { value, settled } = splitPanePref.useValue();
   return { value, settled };
 }
+
+registerModuleState({
+  name: "splitView", scope: "ui",
+  clear: () => {
+    state = { right: null, ratio: SPLIT_RATIO_DEFAULT };
+    urlNamedRight = false;
+    drag = null;
+    dropHandler = null;
+    listeners.forEach((fn) => fn());
+    tell();
+  },
+});
 
 /** `&right=…` for the URL writer, "" when closed. */
 export function rightSearch(right: PaneTarget | null): string {

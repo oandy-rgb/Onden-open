@@ -6,6 +6,7 @@ import { setAppState } from "../appStore";
 import { subscribeLocalCopy, getLocalCopyState } from "../localCopyState";
 import { watchServerBuild } from "../buildVersion";
 import { retryLocalSnapshotSave } from "../localDb";
+import { registerModuleState } from "../moduleState";
 
 let bound = false;
 
@@ -26,3 +27,4 @@ export function retryLocalCopySave(): Promise<void> { return retryLocalSnapshotS
 export function _resetDeviceStatusForTests(): void {
   bound = false;
 }
+registerModuleState({ name: "deviceStatus", scope: "page", clear: _resetDeviceStatusForTests });

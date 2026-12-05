@@ -28,6 +28,7 @@ import {
   getAppState, setAppState, setData, addToast,
   selectOverviewSelectedNode, getNode } from "../appStore";
 
+import { registerModuleState } from "../moduleState";
 // The shared note writer is domainWriters' `noteWriter` (the one data context). It is read where a save is sent, not
 // copied at load: domainWriters → nodeMutations → drafts → this module is an import cycle, and a copy taken while
 // domainWriters is still loading would be undefined.
@@ -733,7 +734,7 @@ export function applyRemoteNode(node: ContentNode | null): void {
   setAppState({ overviewDraft: markdown, overviewTitleDraft: title, saveStatus: "saved" });
 }
 
-/** Test seam — module state would otherwise leak between tests in a file. */
+/** Test seam — module state would otherwise leak between tests in a file. Registered below: a test no longer calls it itself. */
 export function __resetDraftStateForTests(): void {
   draftRevision++;
   autosave.cancel();
@@ -753,3 +754,4 @@ export function __resetDraftStateForTests(): void {
   activeSaves.clear();
   editorSaves.clear();
 }
+registerModuleState({ name: "draftActions", scope: "page", clear: __resetDraftStateForTests });

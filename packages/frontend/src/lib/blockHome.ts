@@ -16,6 +16,7 @@ import { reads } from "./data";
 import type { ContentNode } from "./api";
 import type { WikilinkNode } from "./wikilinks";
 import type { BlockHome } from "@onden/contract";
+import { registerModuleState } from "./moduleState";
 
 /** Lookups made within this long ago are shared (an embed drawn in the editor
  *  and the preview at once, then a click on its source line). */
@@ -65,3 +66,4 @@ export async function blockLinkTarget<T extends WikilinkNode & Pick<ContentNode,
 export function resetBlockHomeCache(): void {
   asked.clear();
 }
+registerModuleState({ name: "blockHome", scope: "workspace", clear: resetBlockHomeCache });

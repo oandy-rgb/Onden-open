@@ -31,12 +31,15 @@ const NODES = [
   { id: "n3", title: "Cooking", node_type: "content", markdown: "" },
 ];
 // The paragraphs' ids are anchors the device holds (the text has none): n2's second paragraph is st1, n3's is salt.
-const BODIES: Record<string, string> = {
+// (Module state, emptied after every test, lib/moduleState: held again in beforeEach.)
+const bodies = (): Record<string, string> => ({
   n2: holdAnchored("n2", "Intro\n\nA spanning tree touches every vertex once. ^st1\n\n# Shortest paths"),
   n3: holdAnchored("n3", "Salt the water before the pasta goes in. ^salt"),
-};
+});
+let BODIES: Record<string, string> = {};
 
 beforeEach(async () => {
+  BODIES = bodies();
   bindAccountStorage("block-ref-test", "");
   recentBlocksStore.save(null);
   resetAppState();

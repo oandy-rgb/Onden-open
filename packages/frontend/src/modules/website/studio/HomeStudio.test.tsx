@@ -486,9 +486,10 @@ async function select(componentId: string) {
 
 describe("屬性", () => {
   // "Quoted words" is the anchor p1 on the device (the text carries no id).
-  const alphaMarkdown = holdAnchored("alpha", "# Alpha\n\nFirst words.\n\nQuoted words ^p1\n");
+  // (The anchors are module state, emptied after every test: held again each time they are needed.)
+  const alphaMarkdown = () => holdAnchored("alpha", "# Alpha\n\nFirst words.\n\nQuoted words ^p1\n");
   const withBlocks = () => {
-    resetAppState({ data: { ...noWorkspaceData, nodes: [{ ...nodes[0]!, markdown: alphaMarkdown }, nodes[1]!], tags: [tagA] }, online: true });
+    resetAppState({ data: { ...noWorkspaceData, nodes: [{ ...nodes[0]!, markdown: alphaMarkdown() }, nodes[1]!], tags: [tagA] }, online: true });
   };
   const design = designOf(part("stack", "s", { items: [note("n-alpha", "alpha"), { type: "tag_view", props: { id: "tv", tagId: "tA", viewId: "", viewKind: "list", limit: 6, sort: "new" } }] }));
 

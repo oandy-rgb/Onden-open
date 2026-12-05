@@ -5,6 +5,7 @@
 // use it without a cycle through the data layer's entry.
 
 import type { Space } from "./spaces";
+import { registerModuleState } from "./moduleState";
 
 export type { Space };
 
@@ -53,3 +54,5 @@ export function forgetSpaces(): void {
   state = { spaces: [], loaded: false };
   heardServer = false;
 }
+
+registerModuleState({ name: "spaces", scope: "workspace", clear: forgetSpaces });

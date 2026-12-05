@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { parsedState } from "../lib/editorSyntax";
+import { parseView } from "./helpers/editorState";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { mathMarkdown } from "../lib/editorMathSyntax";
 import { editorMath, inlineMathSource, mathRanges } from "../lib/editorMath";
@@ -14,8 +15,7 @@ function stateOf(doc: string, caret?: number | [number, number]) {
     selection: caret === undefined ? undefined : Array.isArray(caret) ? { anchor: caret[0], head: caret[1] } : { anchor: caret },
     extensions: [markdown({ base: markdownLanguage, extensions: [mathMarkdown] }), editorMath],
   });
-  ensureSyntaxTree(state, doc.length, 5000);
-  return state;
+  return parsedState(state, doc.length, 5000);
 }
 
 describe("which formulas are drawn", () => {
@@ -90,8 +90,7 @@ describe("the editor view", () => {
         extensions: [markdown({ base: markdownLanguage, extensions: [mathMarkdown] }), editorMath],
       }),
     });
-    ensureSyntaxTree(view.state, doc.length, 5000);
-    view.dispatch({}); // lets the field see the finished tree
+    parseView(view);
     return view;
   }
 

@@ -6037,6 +6037,24 @@
       "replaces": "在畫線或整理裡各自看 parent_id、各自處理捷徑與繞圈",
       "rules": [],
       "why": "畫線（useGraphLayout）與整理（boardTidy）看同一份關係；捷徑造成的繞圈用一個與順序無關的規則略過，每台算出一樣。"
+    },
+    {
+      "id": "editor-parsed-tree",
+      "need": "編輯器裡要讀某個位置之前的語法樹（標題、連結、圖片、收合），而那裡可能還沒解析到",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/editorSyntax.ts",
+          "exports": [
+            "parsedTree",
+            "parsedState"
+          ]
+        }
+      ],
+      "use": "import { parsedTree, parsedState } from \"./lib/editorSyntax\";\nimport { EditorState } from \"@codemirror/state\";\nconst state = EditorState.create({ doc: \"# a\" });\nexport const tree = parsedTree(state, state.doc.length, 50);\nexport const ready = parsedState(state, state.doc.length, 50);",
+      "replaces": "呼叫 ensureSyntaxTree 後再讀 syntaxTree(state)（讀到的是 state 建立時那棵沒解析完的樹）",
+      "rules": [],
+      "why": "ensureSyntaxTree 只回傳較長的樹，不會更新 state；讀樹一律經過這兩個函式，守門擋其他地方直接呼叫。"
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { editorAnchorsOf } from "./editorAnchors";
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { parsedTree, type SyntaxTree } from "./editorSyntax";
 import { EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { hasSafeLinkScheme, normalizeText, splitWikilink, scanWikilinks, wikilinkTarget, stripLineMarker } from "@onden/markdown";
@@ -37,8 +37,8 @@ export type EditorLink =
 const CODE_NODES = new Set(["InlineCode", "CodeText", "FencedCode", "CodeBlock", "CodeMark", "CodeInfo"]);
 
 
-function insideCode(state: EditorState, pos: number): boolean {
-  for (let node = syntaxTree(state).resolveInner(pos, 1); ; ) {
+function insideCode(tree: SyntaxTree, pos: number): boolean {
+  for (let node = tree.resolveInner(pos, 1); ; ) {
     if (CODE_NODES.has(node.name)) return true;
     const parent = node.parent;
     if (!parent) return false;
@@ -63,15 +63,15 @@ export function parseWikilinkBody(body: string): { label: string; heading?: stri
 function linksOnLine(state: EditorState, pos: number): EditorLink[] {
   const doc = state.doc;
   const line = doc.lineAt(pos);
-  ensureSyntaxTree(state, line.to, 50); // a bounded parse: an unparsed tail just has no links yet
+  const tree = parsedTree(state, line.to, 50); // a bounded parse: an unparsed tail just has no links yet
   const out: EditorLink[] = [];
   for (const m of scanWikilinks(line.text)) {
     const from = line.from + m.start, to = line.from + m.end;
     if (m.start > 0 && line.text[m.start - 1] === "!") continue; // an embed
-    if (insideCode(state, from)) continue;
+    if (insideCode(tree, from)) continue;
     out.push({ kind: "wikilink", from, to, ...parseWikilinkBody(m.body) });
   }
-  syntaxTree(state).iterate({
+  tree.iterate({
     from: line.from, to: line.to,
     enter: (node) => {
       if (node.name === "Image" || CODE_NODES.has(node.name)) return false;
@@ -172,8 +172,7 @@ export function anchorPosition(state: EditorState, anchor: { heading?: string; b
   if (!anchor.heading) return null;
   const wanted = normalizeText(anchor.heading).replace(/\s+/g, " ").trim().toLowerCase();
   let found: number | null = null;
-  ensureSyntaxTree(state, doc.length, 100);
-  syntaxTree(state).iterate({
+  parsedTree(state, doc.length, 100).iterate({
     enter: (node) => {
       if (found !== null) return false;
       if (!/^(?:ATXHeading|SetextHeading)\d$/.test(node.name)) return;

@@ -13,7 +13,7 @@
 import type { MarkerType, Node, Edge } from "@xyflow/react";
 import { useMemo } from "react";
 import { displayTitle } from "../lib/noteLabel";
-import type { Canvas, ContentNode, NodeEdge, Tag } from "../lib/api";
+import type { Canvas, ContentNode, NodeEdge, NotePointer, Tag } from "../lib/api";
 import { cardsInSection, canvasCardSize } from "../lib/sectionCarry";
 import { classNames } from "../lib/utils";
 import { nodeTagIds } from "../lib/nodeTags";
@@ -22,7 +22,8 @@ import { nodeIndexOf } from "../lib/nodeIndex";
 import { FOLDED_CARD_H, isCardFolded, titleOnlyFarOn, titleOnlyMaxWidth, type CardDisplaySettings } from "../lib/cardDisplay";
 import { canDelete, drawsOnBoard, useEdgeKinds } from "../lib/edgeKinds";
 import { isRetiredBoardKind } from "../lib/whiteboardNote";
-import { hasTrunk, type EdgeSlot } from "../lib/parentEdgeGeometry";
+import { hasTrunk, parentLineChannel, type CardRect, type EdgeSlot } from "../lib/parentEdgeGeometry";
+import { boardLinks } from "../lib/boardLinks";
 
 /** A stored edge; its status and origin decide whether the board draws it
  *  and whether it may be deleted (lib/edgeRoles). */
@@ -36,6 +37,8 @@ const NO_DISPLAY: CardDisplaySettings = {};
 type Params = {
   nodes: ContentNode[];
   edges: DataEdge[];
+  /** Shortcuts (a note also placed under another parent): drawn as parent lines when both cards are on the board (lib/boardLinks). */
+  pointers?: readonly NotePointer[];
   activeCanvas: Canvas | null;
   mode: string;
   notesView: string;
@@ -59,6 +62,7 @@ type Params = {
 export function useGraphLayout({
   nodes,
   edges,
+  pointers,
   activeCanvas,
   mode,
   notesView,
@@ -360,15 +364,14 @@ export function useGraphLayout({
     // A parent line leaves the parent's right edge and enters the child's left edge
     // whenever the child is to the right (lib/parentEdgePath draws those on a shared
     // trunk); other placements pick sides by position and spread lines that meet the same side.
-    const parentLines = nodes
-      .filter((n) => n.parent_id && nodeBounds.has(n.id) && nodeBounds.has(n.parent_id))
-      .filter((n) => !canvasNodeIds || (canvasNodeIds.has(n.id) && canvasNodeIds.has(n.parent_id!)))
-      .filter((n) => !visible || (visible.has(n.id) && visible.has(n.parent_id!)))
-      .map((n) => {
-        const parent = nodeBounds.get(n.parent_id!)!;
-        const child = nodeBounds.get(n.id)!;
+    // One line per link: the note's own place and each shortcut whose two cards are here (lib/boardLinks).
+    const onBoard = [...nodeBounds.keys()].filter((id) => (!canvasNodeIds || canvasNodeIds.has(id)) && (!visible || visible.has(id)));
+    const parentLines = boardLinks({ cardIds: onBoard, notes: nodes, pointers })
+      .map((link) => {
+        const parent = nodeBounds.get(link.parentId)!;
+        const child = nodeBounds.get(link.childId)!;
         const trunk = hasTrunk(parent.x + parent.width, child.x);
-        return { node: n, handles: trunk ? { sourceHandle: "r", targetHandle: "l" } : getHandles(n.parent_id!, n.id), trunk };
+        return { link, handles: trunk ? { sourceHandle: "r", targetHandle: "l" } : getHandles(link.parentId, link.childId), trunk };
       });
     // Lines on one side of one card, ordered along the side by where the other card is, so they do not cross.
     const sideUsers = new Map<string, Array<{ key: string; along: number }>>();
@@ -378,36 +381,55 @@ export function useGraphLayout({
       const id = `${cardId}:${handle}`;
       sideUsers.set(id, [...(sideUsers.get(id) ?? []), { key, along }]);
     };
-    for (const { node: n, handles, trunk } of parentLines) {
-      if (trunk) continue;
-      addSideUser(n.parent_id!, handles.sourceHandle, `s-${n.id}`, n.id);
-      addSideUser(n.id, handles.targetHandle, `t-${n.id}`, n.parent_id!);
+    for (const { link, handles, trunk } of parentLines) {
+      // Trunk lines share their parent's exit; only their entries are spread (a note under two parents).
+      if (!trunk) addSideUser(link.parentId, handles.sourceHandle, `s-${link.id}`, link.childId);
+      addSideUser(link.childId, handles.targetHandle, `t-${link.id}`, link.parentId);
     }
     const slotOf = (cardId: string, handle: string | undefined, key: string): EdgeSlot | undefined => {
       const users = [...(sideUsers.get(`${cardId}:${handle}`) ?? [])].sort((a, b) => a.along - b.along);
       return users.length > 1 ? { index: users.findIndex((user) => user.key === key), count: users.length } : undefined;
     };
-    const parentEdges: Edge[] = parentLines.map(({ node: n, handles, trunk }) => {
-        const related = selectedId ? n.id === selectedId || n.parent_id === selectedId : true;
+    const cardRects: Array<CardRect & { id: string }> = [...nodeBounds].map(([id, r]) => ({ id, ...r }));
+    const parentEdges: Edge[] = parentLines.map(({ link, handles, trunk }) => {
+        const { parentId, childId } = link;
+        const related = selectedId ? childId === selectedId || parentId === selectedId : true;
+        const targetSlot = slotOf(childId, handles.targetHandle, `t-${link.id}`);
+        let data: Record<string, unknown>;
+        if (trunk) {
+          // A card in the trunk's way (a wrapped block's inner column, a skipped column): detour along a free row.
+          const parent = nodeBounds.get(parentId)!;
+          const child = nodeBounds.get(childId)!;
+          const channel = parentLineChannel(
+            { x: parent.x + parent.width, y: parent.y + parent.height / 2 }, { x: child.x, y: child.y + child.height / 2 },
+            cardRects.filter((r) => r.id !== parentId && r.id !== childId),
+          );
+          data = { ...(targetSlot ? { targetSlot } : {}), ...(channel ? { channel } : {}) };
+        } else {
+          data = { sourceSlot: slotOf(parentId, handles.sourceHandle, `s-${link.id}`), targetSlot };
+        }
+        // A shortcut's line is not removed from the board: the shortcut lives in the sidebar.
+        if (link.via === "pointer") data.shortcut = true;
         return {
-          id: `parent-${n.id}`,
-          source: n.parent_id!,
-          target: n.id,
+          id: link.id,
+          source: parentId,
+          target: childId,
           ...handles,
           type: "parentEdge",
-          ariaLabel: edgeAriaLabel(n.parent_id!, n.id),
+          ariaLabel: edgeAriaLabel(parentId, childId),
           // Wide enough to tap (GAP-174).
           interactionWidth: 32,
+          ...(link.via === "pointer" ? { deletable: false } : {}),
           style: {
             ...parentEdgeStyle,
             opacity: selectedId ? (related ? 0.95 : 0.18) : parentEdgeStyle.opacity,
           },
           zIndex: selectedId && related ? 6 : 0,
-          data: trunk ? {} : { sourceSlot: slotOf(n.parent_id!, handles.sourceHandle, `s-${n.id}`), targetSlot: slotOf(n.id, handles.targetHandle, `t-${n.id}`) },
+          data,
         };
       });
     return [...baseEdges, ...parentEdges, ...tagEdges];
-  }, [edges, nodes, mode, notesView, boardActive, graphLocalMode, selectedNode, selectedId, neighborIds, showTagEdges, showSuggestions, tags, displayGraphNodes, activeCanvas, openBoardId, edgeKinds, boardOwnerId, noteById]);
+  }, [edges, nodes, mode, notesView, boardActive, graphLocalMode, selectedNode, selectedId, neighborIds, showTagEdges, showSuggestions, tags, displayGraphNodes, activeCanvas, openBoardId, edgeKinds, boardOwnerId, noteById, pointers]);
 
   return { displayGraphNodes, displayGraphEdges };
 }

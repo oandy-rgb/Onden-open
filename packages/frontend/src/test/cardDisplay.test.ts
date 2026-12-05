@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BODY_MAX_H, EXPANDED_CARD_MAX_H, FOLDED_CARD_H, FOCUS_ZOOM, SECTION_ONLY_BELOW, TITLE_ONLY_BELOW,
   bodyOverflows, cardDefaultFromCompact, cardLayoutHeight, isCardFolded, readDisplaySettings,
-  sectionHidesCards, showsTitleOnly, titleCanvasPx, titleOnlyMaxWidth, withCardsFolded, withDisplaySettings, withEveryCardSet,
+  sectionHidesCards, showsTitleOnly, titleCanvasPx, titleOnlyCapPx, titleOnlyMaxWidth, withCardsFolded, withDisplaySettings, withEveryCardSet,
 } from "../lib/cardDisplay";
 import { diffBoard } from "../lib/boardLayout";
 import { boardTreePositions, computeBoardTree } from "../lib/boardTree";
@@ -104,11 +104,31 @@ describe("far zoom", () => {
     expect(SECTION_ONLY_BELOW).toBeLessThan(TITLE_ONLY_BELOW);
   });
 
-  it("a title is 13px on screen from 30% to 22% and 16px below, at every zoom", () => {
+  it("a title steps 13 → 16 → 18px on screen at two zooms only (22%, 12%), and is the same at every zoom within a step", () => {
     for (const zoom of [0.29, 0.25, 0.22]) expect(titleCanvasPx(zoom) * zoom).toBeCloseTo(13, 5);
-    for (const zoom of [0.21, 0.2, 0.1, 0.05]) expect(titleCanvasPx(zoom) * zoom).toBeCloseTo(16, 5);
-    // No cap: at 5% the canvas size is 320px.
-    expect(titleCanvasPx(0.05)).toBeCloseTo(320, 5);
+    for (const zoom of [0.21, 0.2, 0.15, 0.12]) expect(titleCanvasPx(zoom) * zoom).toBeCloseTo(16, 5);
+    for (const zoom of [0.11, 0.1, 0.05]) expect(titleCanvasPx(zoom) * zoom).toBeCloseTo(18, 5);
+    expect(titleCanvasPx(0.05)).toBeCloseTo(360, 5);
+  });
+
+  it("a title never leaves fewer than 6 characters per line inside the button's padding", () => {
+    // The button is border-box with 0.6em on each side (CardNode.css, checked below): the characters get the box less 1.2 em.
+    const charsPerLine = (box: number, px: number) => (box - 2 * 0.6 * px) / px;
+    expect(titleOnlyCapPx(260)).toBeCloseTo(260 / 7.2, 5);
+    for (const zoom of [0.29, 0.25, 0.17, 0.1, 0.05]) for (const box of [180, 260, 400]) {
+      expect(charsPerLine(box, titleCanvasPx(zoom, box))).toBeGreaterThanOrEqual(6 - 1e-9);
+    }
+    // Roomy enough: the screen size is untouched.
+    expect(titleCanvasPx(0.25, 520)).toBeCloseTo(13 / 0.25, 5);
+  });
+
+  it("a 260-wide card (its neighbour right next to it) gets these screen sizes: the cap, not the step, decides below 30%", () => {
+    // Recorded so a change in either the steps or the cap shows here. Whether these are readable enough is the
+    // owner's call (the PR asks); this pins what the code does now.
+    const screenPx = (zoom: number) => titleCanvasPx(zoom, 260) * zoom;
+    expect(screenPx(0.25)).toBeCloseTo((260 / 7.2) * 0.25, 5); // ≈ 9.0 px
+    expect(screenPx(0.17)).toBeCloseTo((260 / 7.2) * 0.17, 5); // ≈ 6.1 px
+    expect(screenPx(0.1)).toBeCloseTo((260 / 7.2) * 0.1, 5); // ≈ 3.6 px
   });
 
   it("a title may grow up to the next column to its right, never past it, and is never narrower than the card", () => {
@@ -149,5 +169,31 @@ describe("the tree follows the cards' heights", () => {
       if (a.id >= b.id || a.x !== b.x) continue;
       expect(a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} and ${b.id} overlap`).toBe(true);
     }
+  });
+});
+
+describe("title-only CSS", () => {
+  const ruleOf = async (selector: string) => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/components/CardNode.css", "utf8");
+    const rule = css.slice(css.indexOf(`${selector} {`));
+    return rule.slice(0, rule.indexOf("}"));
+  };
+
+  it("clamps the title text to a few lines with an ellipsis, on an unpadded box so no part of the next line shows", async () => {
+    const text = await ruleOf(".card-node-title-only-text");
+    expect(text).toMatch(/-webkit-line-clamp:\s*var\(--title-lines/);
+    expect(text).toMatch(/overflow:\s*hidden/);
+    expect(text).not.toMatch(/padding/);
+    expect(await ruleOf(".card-node-title-only")).not.toMatch(/line-clamp/);
+  });
+
+  it("takes the smaller of the board's live size and the card's cap, inside the padding titleOnlyCapPx assumes", async () => {
+    const button = await ruleOf(".card-node-title-only");
+    expect(button).toMatch(/--title-only-font:\s*min\(var\(--ac-title-only-size[^;]*var\(--title-only-cap/);
+    expect(button).toMatch(/font-size:\s*var\(--title-only-font\)/);
+    // titleOnlyCapPx leaves 6 characters inside exactly this inline padding: box / (6 + 2 × padding).
+    const inlinePadEm = Number(/padding:\s*[\d.]+em\s+([\d.]+)em/.exec(button)?.[1]);
+    expect(titleOnlyCapPx(720)).toBeCloseTo(720 / (6 + 2 * inlinePadEm), 5);
   });
 });

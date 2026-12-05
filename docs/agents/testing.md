@@ -71,7 +71,7 @@
 | 瀏覽器版連續腳本 | `packages/frontend/e2e/browser-app/*.mjs`（`run-all.mjs`、`smoke.mjs`、`dayWalk.mjs`、`dayWalkTablet.mjs`；`run-all.mjs` 會跑它們，`npm run e2e:day-walk-tablet` 單跑） | 根目錄 `npm run build:browser` 後，在 `packages/frontend` 跑 `node e2e/browser-app/<腳本>` | 同一段使用流程不重置地走完（一路上每一步下一個控制項看得到、按得到）；觸控與平板尺寸 | 兩台裝置（瀏覽器版的後端在頁面 worker 裡，一個環境一個資料庫） |
 | 版面稽核（layout-audit） | `packages/frontend/e2e/layout-audit/`；平板組基準 `e2e/layout-audit-tablet.baseline.json` | `npm run layout:audit`；平板 `npm run layout:audit:tablet`（手動跑，沒有接進 CI 或 run-all）；規則自測 `npm run layout:audit:selftest` | 可按的東西被蓋住、重疊、文字被切、浮層出視窗、橫向捲軸、手機點擊目標 | 內容對錯、顏色、好不好看；WebKit 與真機 |
 | 無障礙（a11y） | `packages/frontend/src/test/a11y/`（axe、對比度、圖示按鈕名稱） | 前端 `npm test` | 缺名稱、對比不足 | 實際螢幕閱讀器 |
-| 效能 | `bench-budgets.json`、`scripts/bench/`、`vitest.perf.config.ts`、`packages/frontend/scripts/check-boot-bundle.mjs` | `npm run bench`、`npm run bench:check`；前端 `npm run build` | 開機 JS 大小、查詢耗時退步 | 真機的體感 |
+| 效能 | `bench-budgets.json`、`scripts/bench/`、`vitest.perf.config.ts`、`packages/frontend/scripts/check-boot-bundle.mjs`；大白板的格時間 `packages/frontend/e2e/browser-app/bigBoardPerf.mjs`（只印數字，`run-all.mjs` 會跑它，所以建不出白板或操作不了會紅） | `npm run bench`、`npm run bench:check`；前端 `npm run build` | 開機 JS 大小、查詢耗時退步 | 真機的體感 |
 | 探針（probes） | `packages/frontend/e2e/probes/`、`fullstack/zz*.spec.ts` | `npm run e2e:probes` | 只印數值、找問題；不是驗收 | 保護（綠燈不代表受保護） |
 
 **預期失敗怎麼寫**（已知缺陷、修正在別的分支）：不 skip、不讓 CI 紅，各種測試用自己既有的寫法——vitest 用 `it.fails`（缺陷修好時反而變紅，提醒刪掉）、Playwright 用 `test.fail`、

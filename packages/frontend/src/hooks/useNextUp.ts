@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { useTagRows, useTaskRows, useAllNodes } from "../lib/appStore";
+import { useTagRows, useAllNodes } from "../lib/appStore";
+import { useWorkspaceTasksRead } from "../lib/data";
 import { nextUp, type NextUp } from "../lib/dayNextUp";
 import { todayId } from "../lib/localDate";
 import { collectDayItems } from "../modules";
@@ -10,7 +11,7 @@ import { useNowMs } from "./useNowMs";
  *  put on today's day, so it follows whatever they know about the day. */
 export function useNextUp(): NextUp | null {
   const nodes = useAllNodes();
-  const tasks = useTaskRows();
+  const tasks = useWorkspaceTasksRead().value;
   const tags = useTagRows();
   const isImported = useModuleFilter();
   const nowMs = useNowMs();

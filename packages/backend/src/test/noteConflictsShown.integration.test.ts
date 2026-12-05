@@ -101,10 +101,10 @@ describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: m
     expect(await listed(a)).toEqual([]);
   }, 600_000);
 
-  // Pinned as it is today, not as wanted: a person's delete of a task line on a merged note first retires the line's anchor, a write of the anchors unit that
-  // holds two heads, and that write is refused before the note is saved (409 sync_unit_in_conflict). A person's save of the note ends the heads; after it the
-  // delete goes through. Letting the delete itself end the heads (or retiring the anchor inside the person's save) is separate work.
-  it("a person's delete of a task line on a merged note is refused today (409), and leaves the note and the task as they were", async () => {
+  // A person's delete of a task line on a merged note is the person's save of the shown text without the line (modules/tasks/placement.ts takeLineOut): the
+  // line's anchor is retired inside that save, so the save ends the heads of the body and of the anchors unit (#2370; before, the retirement was a write of
+  // its own ahead of the save and was refused, 409 sync_unit_in_conflict). The note leaves the list it was never on, and shows what it showed minus the line.
+  it("a person's delete of a task line on a merged note goes through: the shown text loses the line, the heads end, the note is not listed", async () => {
     const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
     const B2 = BASE.replace("Third paragraph.", "Third paragraph.\n\n- [ ] old errand {task}");
     const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Plan", markdown: B2, space_id: a.space })) as { id?: string; node?: { id: string } };
@@ -118,13 +118,19 @@ describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: m
     const tasks = await on(a, async () => (await q<{ t: string }>(
       `SELECT b.task_id::text AS t FROM block_nodes b JOIN content_nodes n ON n.id = b.task_id WHERE b.note_id = $1 AND b.hidden_at IS NULL AND n.title LIKE '%quetzalmilk%'`, [id])).rows.map((r) => r.t));
     expect(tasks).toHaveLength(1);
-    const [shownBefore, storedBefore] = [await loaded(a, id), await stored(a, id)];
-    const refused = await on(a, () => a.call("DELETE", `/api/nodes/${tasks[0]}`).then(() => "deleted", (e: Error) => e.message));
-    expect(refused).toMatch(/→ 409/);
-    expect(await loaded(a, id)).toBe(shownBefore);
-    expect(await stored(a, id)).toBe(storedBefore);
-    expect(await projectionKind(a, id)).toBe("merged");
+    const shownBefore = await loaded(a, id);
+    expect(shownBefore).toContain(LINE);
+    await on(a, () => a.call("DELETE", `/api/nodes/${tasks[0]}`));
+    const want = shownBefore.replace(`- [ ] ${LINE} {task}\n\n`, "");
+    expect(want).not.toContain(LINE);
+    expect(await loaded(a, id)).toBe(want);
+    expect(await stored(a, id)).toBe(want);
+    expect(await projectionKind(a, id)).toBe("none");
+    expect(await listed(a)).toEqual([]);
     const live = await on(a, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM content_nodes WHERE id = $1 AND deleted_at IS NULL`, [tasks[0]])).rows[0]!.n);
-    expect(live, "the task is still there").toBe("1");
+    expect(live, "the task is in the trash").toBe("0");
+    await exchange(a, b);
+    expect(await loaded(b, id)).toBe(want);
+    expect(await projectionKind(b, id)).toBe("none");
   }, 600_000);
 });

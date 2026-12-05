@@ -23,8 +23,8 @@ vi.mock("../lib/localDb", async (original) => ({
   ...await original<typeof import("../lib/localDb")>(),
   upsertNode: async () => {}, removeNode: async () => {}, upsertAttribute: async () => {},
 }));
-vi.mock("../lib/spaces", async (original) => ({
-  ...await original<typeof import("../lib/spaces")>(),
+vi.mock("../lib/spacesState", async (original) => ({
+  ...await original<typeof import("../lib/spacesState")>(),
   personalSpaceId: () => "11111111-2222-4333-8444-555555555555",
 }));
 // A link in the body, as the real renderer draws one: it navigates by itself.

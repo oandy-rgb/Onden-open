@@ -50,7 +50,7 @@ PGlite 只有一條連線，而後端假設「握著交易的 client 之外，�
 | `safeFetch.ts`（`node:http/dns/net`）、RSS、頁面中繼資料 | 瀏覽器版不提供（CORS、SSRF 防護依賴 DNS）。 |
 | `simple-git`、`@octokit`、`web-push`、`pagefind` | 瀏覽器版不提供（路由層回 404＋白話說明）。 |
 | MCP 伺服器（`@modelcontextprotocol/sdk`） | 瀏覽器版不提供。 |
-| SSE 即時通知（`routes/events.ts`） | **第 2 批已處理**：頁面的 `EventSource` 替身經橋讀串流（worker 在佇列外轉發記憶體內的通知）；試用版只允許一個分頁（Web Locks），沒有用 `BroadcastChannel`。 |
+| SSE 即時通知（`routes/events.ts`） | **第 2 批已處理**：頁面的 `EventSource` 替身經橋讀串流（worker 在佇列外轉發記憶體內的通知；`rows` 框的讀取權限過濾會查資料庫，經 `PglitePool` 的鎖排隊）。資料庫在提交時發的「哪些列變了」通知（`LISTEN onden_rows`，`db.ts` 的 `listenToChannel`）兩種 driver 都支援：真 Postgres 用池外一條專門的連線，PGlite 用 `onNotification`；試用版只允許一個分頁（Web Locks），沒有用 `BroadcastChannel`。 |
 | 瀏覽器禁止的標頭（`cookie`、`origin`、`set-cookie`） | **第 2 批已處理**：`localSession.ts` 用 Proxy 換掉 `headers`（含 session cookie 與 `origin`）。 |
 
 ## 2. 資料庫選擇與設定

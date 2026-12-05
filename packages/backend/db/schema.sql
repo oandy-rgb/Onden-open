@@ -3957,6 +3957,7 @@ INSERT INTO schema_migrations (version) VALUES ('253_rss_seen_travels') ON CONFL
 INSERT INTO schema_migrations (version) VALUES ('254_note_fields_are_units') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('255_note_shown_bodies') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('256_space_sealing_reserved') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('257_rows_changed_notify') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -9037,3 +9038,69 @@ CREATE TABLE IF NOT EXISTS note_shown_bodies (
 );
 -- the foreign key's own columns: a merge or a save deletes heads often, and each delete looks here for the rows that go with it
 CREATE INDEX IF NOT EXISTS note_shown_bodies_head_idx ON note_shown_bodies (workspace_id, head_table, head_row, head_field, head_origin, head_seq, head_content_hash);
+
+-- 257: every statement that writes a synced table notifies `onden_rows` with the rows it touched (db/migrations/257_rows_changed_notify.sql)
+CREATE OR REPLACE FUNCTION onden_rows_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  col text;
+  parts text[] := '{}';
+  ids json;
+  payload text;
+BEGIN
+  FOREACH col IN ARRAY TG_ARGV LOOP
+    IF TG_OP <> 'DELETE' THEN parts := parts || format('SELECT %I::text AS id FROM onden_new_rows', col); END IF;
+    IF TG_OP <> 'INSERT' THEN parts := parts || format('SELECT %I::text AS id FROM onden_old_rows', col); END IF;
+  END LOOP;
+  EXECUTE format('SELECT json_agg(DISTINCT id ORDER BY id) FROM (%s) touched WHERE id IS NOT NULL', array_to_string(parts, ' UNION ALL '))
+    INTO ids;
+  IF ids IS NULL THEN RETURN NULL; END IF;
+  payload := json_build_object('kind', TG_TABLE_NAME, 'op', lower(TG_OP), 'ids', ids)::text;
+  IF octet_length(payload) > 7900 THEN
+    payload := json_build_object('kind', TG_TABLE_NAME, 'op', lower(TG_OP), 'all', true)::text;
+  END IF;
+  PERFORM pg_notify('onden_rows', payload);
+  RETURN NULL;
+END $$;
+
+DO $$
+DECLARE
+  watched record;
+  args text;
+BEGIN
+  FOR watched IN SELECT * FROM (VALUES
+    ('content_nodes',            ARRAY['id', 'parent_id']),
+    ('node_attributes',          ARRAY['node_id']),
+    ('node_tags',                ARRAY['node_id', 'tag_id']),
+    ('node_edges',               ARRAY['source_node_id', 'target_node_id']),
+    ('note_pointers',            ARRAY['parent_id', 'target_id']),
+    ('node_positions',           ARRAY['node_id']),
+    ('spaces',                   ARRAY['id']),
+    ('space_members',            ARRAY['space_id']),
+    ('function_refs',            ARRAY['holder_node_id']),
+    ('block_anchors',            ARRAY['note_id']),
+    ('note_anchor_places',       ARRAY['note_id']),
+    ('block_link_bindings',      ARRAY['note_id']),
+    ('focus_sessions',           ARRAY['task_id']),
+    ('review_states',            ARRAY['node_id']),
+    ('actor_prefs',              ARRAY['actor_id']),
+    ('actor_module_settings',    ARRAY['actor_id']),
+    ('rss_mutes',                ARRAY['subscription_id']),
+    ('rss_seen',                 ARRAY['subscription_id']),
+    ('rss_subscriptions',        ARRAY['id']),
+    ('external_calendars',       ARRAY['id']),
+    ('workspaces',               ARRAY['id']),
+    ('ai_edit_suggestions',      ARRAY['node_id']),
+    ('ai_edit_suggestion_items', ARRAY['suggestion_id']),
+    ('block_nodes',              ARRAY['note_id', 'task_id']),
+    ('actors',                   ARRAY['id']),
+    ('block_node_tags',          ARRAY['block_node_id'])
+  ) AS w(tbl, cols) LOOP
+    args := array_to_string(ARRAY(SELECT quote_literal(c) FROM unnest(watched.cols) AS c), ', ');
+    EXECUTE format('CREATE OR REPLACE TRIGGER %I AFTER INSERT ON %I REFERENCING NEW TABLE AS onden_new_rows '
+                   'FOR EACH STATEMENT EXECUTE FUNCTION onden_rows_changed(%s)', watched.tbl || '_rows_changed_insert', watched.tbl, args);
+    EXECUTE format('CREATE OR REPLACE TRIGGER %I AFTER UPDATE ON %I REFERENCING OLD TABLE AS onden_old_rows NEW TABLE AS onden_new_rows '
+                   'FOR EACH STATEMENT EXECUTE FUNCTION onden_rows_changed(%s)', watched.tbl || '_rows_changed_update', watched.tbl, args);
+    EXECUTE format('CREATE OR REPLACE TRIGGER %I AFTER DELETE ON %I REFERENCING OLD TABLE AS onden_old_rows '
+                   'FOR EACH STATEMENT EXECUTE FUNCTION onden_rows_changed(%s)', watched.tbl || '_rows_changed_delete', watched.tbl, args);
+  END LOOP;
+END $$;

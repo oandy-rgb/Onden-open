@@ -16,6 +16,9 @@
 //                                                         person's is refused by the database (ON001), as for any write over a conflict. The body shows more than
 //                                                         its winning head while it holds a projection: `keepBody` (the caller's) writes that text first, as the
 //                                                         person's save, and the body and anchors units it ended are not written again here
+//   endHeadsOverStoredValue(ws, note, "body"|"anchors")   inside a person's save over a merged view, when that unit's value did not change: the body unit
+//                                                         (its text is the stored body) or the anchors unit (the anchors moved onto the saved text are the
+//                                                         stored ones) is written again with its stored value by the save's stamp, so its heads end
 // Example: const parts = (await conflictedNotes(ws, [id])).get(id);  // ["text"] → the body's places differ between two devices
 import { sql } from "kysely";
 import { db } from "../dbKysely.js";
@@ -83,14 +86,31 @@ export async function conflictedNotes(workspaceId: string, notes?: readonly stri
 export async function keepShownVersions(workspaceId: string, noteId: string, { mergedBodies, keepBody }: MergedBodies & { keepBody?: () => Promise<void> } = {}): Promise<{ kept: number; parts: NoteConflictPart[] }> {
   const units = (await conflictedUnits(workspaceId, [noteId], { mergedBodies })).get(noteId) ?? [];
   if (keepBody && units.some((a) => a.table === "content_nodes" && a.field === "body")) await keepBody();
-  for (const a of units) {
-    const unit = await readUnit(workspaceId, a);
-    if (!unit || conflictsOf(unit).length === 0) continue;
-    const win = winnerOf(unit);
-    // the value as the stamps name it (a text, or nothing): what sync_stamp_put_over compares a genesis head and an old value against
-    const shown = typeof win.value === "string" ? win.value : null;
-    await sql`SELECT sync_stamp_put_over(${workspaceId}::uuid, ${a.table}, ${a.row}, ${a.field}, ${win.deleted}, sync_stamp_current(${workspaceId}::uuid),
-                                         ${shown}, ${shown !== null || win.deleted})`.execute(db);
-  }
+  for (const a of units) await writeWinnerAgain(workspaceId, a);
   return { kept: units.length, parts: [...new Set(units.map((u) => partOf(u.table, u.field)))].sort() };
+}
+
+/** Unit `a`, when it holds a head whose content differs from its winner's, written again with the winner's value by the transaction's stamp: the other heads
+ *  go. Nothing the unit stores changes. */
+async function writeWinnerAgain(workspaceId: string, a: Address): Promise<void> {
+  const unit = await readUnit(workspaceId, a);
+  if (!unit || conflictsOf(unit).length === 0) return;
+  const win = winnerOf(unit);
+  // the value as the stamps name it (a text, or nothing): what sync_stamp_put_over compares a genesis head and an old value against
+  const shown = typeof win.value === "string" ? win.value : null;
+  await sql`SELECT sync_stamp_put_over(${workspaceId}::uuid, ${a.table}, ${a.row}, ${a.field}, ${win.deleted}, sync_stamp_current(${workspaceId}::uuid),
+                                       ${shown}, ${shown !== null || win.deleted})`.execute(db);
+}
+
+/** Inside a person's save over a merged view, for a unit of the note whose stored value the save left as it was: `"body"` when its text is exactly the stored
+ *  body (the winning head's: the person took out what only the other head had), `"anchors"` when the anchors moved onto the saved text are the ones stored.
+ *  Writing a value that is already stored writes no stamp, so that save alone would leave the unit's heads standing (the body: the note shows the merge
+ *  again; the anchors: the note is listed as two versions of one text). This writes the unit again with its stored value, by the save's stamp, which has seen
+ *  every head (they go); a unit that holds no other head any more is not written. Call it for the body before the body's derived state, which then reads
+ *  the stored text as shown; for the anchors after the anchors moved. A stamp that is not a person's is refused by the database (ON001), as for any write over
+ *  two heads. */
+export async function endHeadsOverStoredValue(workspaceId: string, noteId: string, unit: "body" | "anchors"): Promise<void> {
+  await writeWinnerAgain(workspaceId, unit === "body"
+    ? { table: "content_nodes", row: noteId, field: "body" }
+    : { table: "note_anchor_places", row: noteId, field: "places" });
 }

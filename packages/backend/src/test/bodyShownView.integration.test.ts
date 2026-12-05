@@ -12,7 +12,8 @@
 //      read the shown text); a task line only the losing head has is ticked when its task is completed; a second round of writes made over the merged view
 //      merges again (the shown text is kept as a blob, so it is found as their base); an AI agent's write to a merged note is refused (only a person's write
 //      ends heads: migration 206), the merged view is no exception;
-//   8. pinned (it.fails): a save whose text is exactly the winning head's leaves the heads (the stored body does not change, so no stamp is written);
+//   8. a save whose text is exactly the winning head's ends the heads too (the stored body does not change, so the save writes the body unit again; the
+//      anchors unit likewise when the anchors moved onto that text are the ones stored, or the note is listed as two versions of one text);
 //   9. the behavioural net: on a merged note, a change of its title, a move to another space, the trash and back, an undo of the title change and another
 //      note renamed into its link target each leave the derived rows (its link edges, its visible paragraph rows, its link index) exactly what deriving them
 //      from the shown text gives (a string guard cannot see a `RETURNING *` that hands a write path the stored body: this does).
@@ -33,6 +34,9 @@ import { withTransaction } from "../db.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { stampTransaction } from "../spine/stamps.js";
 import { updateTask } from "../modules/tasks/update.js";
+import { unplaceTask } from "../modules/tasks/placement.js";
+import { deleteTaskLine } from "../modules/tasks/deletion.js";
+import { updateNode } from "../services/nodeUpdate.js";
 import { deriveFromBody } from "../services/bodyDerivation.js";
 import { restoreEvent } from "../services/eventRestore/restore.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
@@ -346,25 +350,213 @@ describe.skipIf(!isTestDb)("a save over a merged view whose anchors cannot be pl
   }, 600_000);
 });
 
-// A known limit, pinned as it is today (issue #2370; turn this test round when that is fixed): on a merged note, a person who deletes, takes out or moves a
-// task line is refused with 409 sync_unit_in_conflict before the note is saved. The task's line leaves through takeLineOut (modules/tasks/placement.ts),
-// which retires the line's anchor first (retireAnchor): that writes the anchors unit, which holds two heads, and that write is not the person's save of the
-// note (which would end them), so the database refuses it as a write over a conflict. Nothing changes: not the note, not its heads, not the task.
-describe.skipIf(!isTestDb)("known limit (#2370): deleting a task line on a merged note", () => {
-  it("is refused with 409 sync_unit_in_conflict; the note and the task stay as they were", async () => {
-    const { a, id, tasks } = await groceries();
-    expect((await projection(a)).map((r) => r.kind)).toEqual(["merged"]);
-    const before = await stateOf(a, id, [tasks.both, tasks.onlyB]);
-    for (const task of [tasks.both, tasks.onlyB]) {
-      const refused = await on(a, () => a.call("DELETE", `/api/nodes/${task}`).then(() => "deleted", (e: Error) => e.message));
-      expect(refused, "today: refused (when #2370 is fixed, the line goes and the task is in the trash)").toMatch(/→ 409: .*sync_unit_in_conflict/);
-      expect(await stateOf(a, id, [tasks.both, tasks.onlyB])).toBe(before);
-    }
+// A person who deletes, takes out or moves a task line on a merged note (issue #2370): the line leaves through takeLineOut (modules/tasks/placement.ts),
+// which is ONE person's save made over the text the note shows. The link is cut and the line's anchor retired inside that save (updateNode `retireAnchors`),
+// under its stamp, so the save ends the heads of the body and of the anchors unit at once. Before, the anchor was retired by a write of its own ahead of
+// the save: with two heads on the anchors unit that write was refused (409 sync_unit_in_conflict). With one, the delete went through while the shown text
+// kept the line when what was left was exactly the stored body (no stamp: the heads stayed); the save now ends the heads then too (endHeadsOverStoredValue).
+// Negative controls: retire the anchor before the save again → the two-heads cases turn red (409); drop endHeadsOverStoredValue → the stored-body cases do.
+/** The anchors unit's other heads for note `id` on `p` (0: one head). */
+const anchorHeads = (p: Peer, id: string) => on(p, async () => Number((await q<{ n: string }>(
+  `SELECT count(*)::text AS n FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'note_anchor_places' AND row_key = $2`, [p.ws, id])).rows[0]!.n));
+const taskRow = (p: Peer, task: string) => on(p, async () => (await q<{ live: boolean; parent: string | null; space: string | null; linked: boolean }>(
+  `SELECT t.deleted_at IS NULL AS live, t.parent_id::text AS parent, t.space_id::text AS space,
+          EXISTS (SELECT 1 FROM block_nodes b WHERE b.task_id = t.id) AS linked
+     FROM content_nodes t WHERE t.id = $1`, [task])).rows[0]!);
+/** Exchanged both ways: both nodes show the same text, with one head of the body and of the anchors unit, and hold the same stamps and heads. */
+async function settledOnBoth(a: Peer, b: Peer, id: string): Promise<string> {
+  await exchange(a, b);
+  await exchange(b, a);
+  const shown = await loaded(a, id);
+  expect(await loaded(b, id), "the same text on both").toBe(shown);
+  for (const p of [a, b]) {
+    expect(await bodyHeads(p, id), `${p.name}: one head of the body`).toBe(0);
+    expect(await anchorHeads(p, id), `${p.name}: one head of the anchors`).toBe(0);
+    expect(await projection(p), `${p.name}: no merged view left`).toEqual([]);
+  }
+  expect(await units(b)).toBe(await units(a));
+  return shown;
+}
+/** "Groceries" with a task line both heads hold (milk), changed on two nodes: B adds a task line and a paragraph under the first paragraph (older: its head
+ *  loses, so the stored body has neither), A changes the first paragraph (newer: it wins). Both shown merged, and the anchors unit holds two heads (both
+ *  nodes moved the milk line's anchor onto their own text). */
+async function groceriesTwoAnchorHeads(): Promise<{ a: Peer; b: Peer; id: string; shown: string; tasks: { milk: string; eggs: string } }> {
+  const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
+  const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Groceries", markdown: "- [ ] milk {task}\n\nfirst paragraph\n", space_id: a.space })) as { id?: string; node?: { id: string } };
+  const id = made.id ?? made.node!.id;
+  await exchange(a, b);
+  const base = await loaded(a, id);
+  await save(b, id, base.replace("first paragraph\n", "first paragraph\n\n- [ ] eggs {task}\n\nsecond paragraph, by B\n"), base);
+  await new Promise((r) => setTimeout(r, 5));
+  await save(a, id, base.replace("first paragraph", "first paragraph, edited on A"), base);
+  await exchange(b, a);
+  await exchange(a, b);
+  const shown = await loaded(a, id);
+  expect(shown).toBe("- [ ] milk {task}\n\nfirst paragraph, edited on A\n\n- [ ] eggs {task}\n\nsecond paragraph, by B\n");
+  expect(await loaded(b, id)).toBe(shown);
+  for (const p of [a, b]) {
+    expect((await projection(p)).map((r) => r.kind), p.name).toEqual(["merged"]);
+    expect(await bodyHeads(p, id), `${p.name}: the body holds two heads`).toBe(1);
+    expect(await anchorHeads(p, id), `${p.name}: the anchors unit holds two heads`).toBe(1);
+  }
+  const taskOf = (word: string) => on(a, async () => (await q<{ t: string }>(
+    `SELECT b.task_id::text AS t FROM block_nodes b JOIN content_nodes t ON t.id = b.task_id WHERE b.note_id = $1 AND t.title LIKE $2`, [id, `%${word}%`])).rows[0]!.t);
+  return { a, b, id, shown, tasks: { milk: await taskOf("milk"), eggs: await taskOf("eggs") } };
+}
+
+describe.skipIf(!isTestDb)("a person's delete, take-out or move of a task line on a merged note is one save over the shown text (#2370)", () => {
+  it("the anchors unit holds two heads: delete takes the line out of the shown text, the rest stays (the other head's lines too); the heads end, the same on both", async () => {
+    const { a, b, id, shown, tasks } = await groceriesTwoAnchorHeads();
+    await on(a, () => a.call("DELETE", `/api/nodes/${tasks.milk}`));
+    const want = shown.replace("- [ ] milk {task}\n\n", "");
+    expect(await loaded(a, id)).toBe(want);
+    expect(await taskRow(a, tasks.milk)).toMatchObject({ live: false });
+    expect(await taskRow(a, tasks.eggs), "the line only the losing head had keeps its task").toMatchObject({ live: true, linked: true });
+    expect(await settledOnBoth(a, b, id)).toBe(want);
+    expect(await taskRow(b, tasks.milk)).toMatchObject({ live: false });
+    expect(await taskRow(b, tasks.eggs)).toMatchObject({ live: true, linked: true });
   }, 600_000);
 
-  // Turns red the day #2370 holds (measured 2026-12-04): today the delete is either refused (the anchors unit holds two heads, above) or goes through while
-  // the shown text still has the line (the anchors unit holds one head). Wanted: the line leaves the text the note shows, and its task is in the trash.
-  it.fails("wanted: a person's delete of a task line on a merged note takes the line out of the shown text", async () => {
+  it("the anchors unit holds two heads: taking out the line only the losing head has leaves the task standalone; the rest stays; the same on both", async () => {
+    const { a, b, id, shown, tasks } = await groceriesTwoAnchorHeads();
+    await on(a, () => unplaceTask(a.owner, tasks.eggs));
+    const want = shown.replace("- [ ] eggs {task}\n\n", "");
+    expect(await loaded(a, id)).toBe(want);
+    expect(await taskRow(a, tasks.eggs)).toMatchObject({ live: true, parent: null, linked: false });
+    expect(await taskRow(a, tasks.milk)).toMatchObject({ live: true, linked: true });
+    expect(await settledOnBoth(a, b, id)).toBe(want);
+    expect(await taskRow(b, tasks.eggs)).toMatchObject({ live: true, parent: null, linked: false });
+  }, 600_000);
+
+  it("the anchors unit holds two heads: moving the task to another space takes its line out; the rest stays; the same on both", async () => {
+    const { a, b, id, shown, tasks } = await groceriesTwoAnchorHeads();
+    const other = await on(a, async () => (await q<{ id: string }>(
+      `SELECT s.id::text FROM spaces s JOIN space_members m ON m.space_id = s.id WHERE s.workspace_id = $1 AND s.id <> $2 AND m.actor_id = $3 AND m.permission = 'edit' AND s.name LIKE 'World B%'`,
+      [a.ws, a.space, a.owner.id])).rows[0]!.id);
+    const preview = await on(a, () => a.call("GET", `/api/spaces/move-preview?node=${tasks.eggs}&to=${other}`)) as { membership_epoch: string };
+    await on(a, () => a.call("POST", "/api/spaces/move", { node_id: tasks.eggs, to_space_id: other, membership_epoch: preview.membership_epoch }));
+    const want = shown.replace("- [ ] eggs {task}\n\n", "");
+    expect(await loaded(a, id)).toBe(want);
+    expect(await taskRow(a, tasks.eggs)).toMatchObject({ live: true, space: other, linked: false });
+    expect(await settledOnBoth(a, b, id)).toBe(want);
+    expect(await taskRow(b, tasks.eggs)).toMatchObject({ live: true, space: other, linked: false });
+  }, 600_000);
+
+  // what is left once the line goes is exactly the stored body (A's head): a save of a value already stored writes no stamp, so the save writes the body unit
+  // again by its stamp (spine/noteConflicts.ts endHeadsOverStoredValue); before, the delete went through and the merge showed the line again (red on main 9e5ea1c80)
+  it("the anchors unit holds one head (only B's new line has an anchor): the delete takes the line out of the shown text too; the same on both", async () => {
+    const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
+    const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Plan", markdown: "first paragraph\n", space_id: a.space })) as { id?: string; node?: { id: string } };
+    const id = made.id ?? made.node!.id;
+    await exchange(a, b);
+    const base = await loaded(a, id);
+    await save(b, id, base.replace("first paragraph\n", "first paragraph\n\n- [ ] eggs {task}\n"), base);
+    await new Promise((r) => setTimeout(r, 5));
+    await save(a, id, base.replace("first paragraph", "first paragraph, by A"), base);
+    await exchange(b, a);
+    await exchange(a, b);
+    const shown = await loaded(a, id);
+    expect(shown).toBe("first paragraph, by A\n\n- [ ] eggs {task}\n");
+    expect((await projection(a)).map((r) => r.kind)).toEqual(["merged"]);
+    expect(await bodyHeads(a, id)).toBe(1);
+    expect(await anchorHeads(a, id), "the anchors unit holds one head").toBe(0);
+    const eggs = (await on(a, () => q<{ t: string }>(`SELECT task_id::text AS t FROM block_nodes WHERE note_id = $1 AND task_id IS NOT NULL`, [id]))).rows[0]!.t;
+    await on(a, () => a.call("DELETE", `/api/nodes/${eggs}`));
+    const want = "first paragraph, by A\n";
+    expect(await loaded(a, id)).toBe(want);
+    expect(await taskRow(a, eggs)).toMatchObject({ live: false });
+    expect(await settledOnBoth(a, b, id)).toBe(want);
+    expect(await taskRow(b, eggs)).toMatchObject({ live: false });
+  }, 600_000);
+
+  it("the anchors unit holds two heads and what is left is exactly the stored body: the line goes, both units end their heads; the same on both", async () => {
+    const { a, b, id, tasks } = await groceries();
+    expect(await anchorHeads(a, id), "the anchors unit holds two heads").toBe(1);
+    await on(a, () => a.call("DELETE", `/api/nodes/${tasks.onlyB}`));
+    const want = "- [ ] milk {task}\n\nfirst paragraph, edited on A\n";
+    expect(await on(a, async () => (await q<{ m: string }>(`SELECT markdown AS m FROM content_nodes WHERE id = $1`, [id])).rows[0]!.m), "the stored body").toBe(want);
+    expect(await loaded(a, id)).toBe(want);
+    expect(await taskRow(a, tasks.onlyB)).toMatchObject({ live: false });
+    expect(await taskRow(a, tasks.both)).toMatchObject({ live: true, linked: true });
+    expect(await settledOnBoth(a, b, id)).toBe(want);
+    expect(await taskRow(b, tasks.onlyB)).toMatchObject({ live: false });
+    expect(await taskRow(b, tasks.both)).toMatchObject({ live: true, linked: true });
+  }, 600_000);
+
+  // an ordinary editor save (no task line leaves, so nothing retires an anchor) whose text is exactly the stored body: the anchors moved onto that text are
+  // the value already stored, so moving them writes no stamp; the save writes the anchors unit again too, or the note is listed as two versions of one text
+  it("an editor save over the merged view of exactly the stored body ends the anchors unit's heads too: not listed as two versions; the same on both", async () => {
+    const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
+    const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Groceries", markdown: "- [ ] milk {task}\n\nfirst paragraph\n\nsecond paragraph\n", space_id: a.space })) as { id?: string; node?: { id: string } };
+    const id = made.id ?? made.node!.id;
+    await exchange(a, b);
+    const base = await loaded(a, id);
+    await save(b, id, base.replace("second paragraph", "second paragraph, by B"), base);
+    await new Promise((r) => setTimeout(r, 5));
+    await save(a, id, base.replace("first paragraph", "first paragraph, by A"), base);
+    await exchange(b, a);
+    await exchange(a, b);
+    const shown = await loaded(a, id);
+    expect(shown).toBe("- [ ] milk {task}\n\nfirst paragraph, by A\n\nsecond paragraph, by B\n");
+    for (const p of [a, b]) {
+      expect((await projection(p)).map((r) => r.kind), p.name).toEqual(["merged"]);
+      expect(await anchorHeads(p, id), `${p.name}: the anchors unit holds two heads`).toBe(1);
+    }
+    const stored = "- [ ] milk {task}\n\nfirst paragraph, by A\n\nsecond paragraph\n";
+    await on(a, () => a.call("PATCH", `/api/nodes/${id}`, { markdown: stored, base_markdown: shown }));
+    expect(await anchorHeads(a, id), "the save ends the anchors unit's heads").toBe(0);
+    const listed = (p: Peer) => on(p, () => p.call("GET", "/api/sync/conflicts")) as Promise<{ notes?: unknown[] }>;
+    expect((await listed(a)).notes ?? [], "A: not two versions").toEqual([]);
+    expect(await settledOnBoth(a, b, id)).toBe(stored);
+    expect((await listed(b)).notes ?? [], "B: not two versions").toEqual([]);
+    // nothing is left to choose between, so an AI's save goes through again (it was refused while the anchors unit kept its other head)
+    await on(a, () => withTransaction(() => withEventTransaction(a.ws, async () => {
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await updateNode(a.ws, id, { markdown: `${stored}\nAn agent's line.\n` }, { actor: a.owner, baseMarkdown: stored, source: "agent" });
+    })));
+    expect(await loaded(a, id)).toBe(`${stored}\nAn agent's line.\n`);
+  }, 600_000);
+
+  // the other side: the extra write is only for a save over a view. A plain save of the text the note already holds (no merged view) writes no stamp of any
+  // unit, takes no sequence number and leaves updated_at alone
+  it("a plain save of the same text (no merged view) writes no stamp and leaves updated_at alone", async () => {
+    const [a] = (await threePeers(open)) as unknown as [Peer];
+    const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Groceries", markdown: "- [ ] milk {task}\n\nfirst paragraph\n", space_id: a.space })) as { id?: string; node?: { id: string } };
+    const id = made.id ?? made.node!.id;
+    const body = await loaded(a, id);
+    const updatedAt = () => on(a, async () => (await q<{ t: string }>(`SELECT updated_at::text AS t FROM content_nodes WHERE id = $1`, [id])).rows[0]!.t);
+    const before = { units: await units(a), seq: await nextSeq(a), updatedAt: await updatedAt() };
+    await new Promise((r) => setTimeout(r, 5));
+    await on(a, () => a.call("PATCH", `/api/nodes/${id}`, { markdown: body, base_markdown: body }));
+    expect({ units: await units(a), seq: await nextSeq(a), updatedAt: await updatedAt() }).toEqual(before);
+  }, 600_000);
+
+  // a save that does not send the body leaves the merged view standing, so it is no save over the view: it writes neither unit again. Were it to write the
+  // anchors unit, an AI's change of the title alone would be refused (its stamp may not end heads) and the view's anchors would lose the other head's
+  it("a change of the title alone on a merged note leaves both units' heads; an AI may still change the title", async () => {
+    const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
+    const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Groceries", markdown: "- [ ] milk {task}\n\nfirst paragraph\n\nsecond paragraph\n", space_id: a.space })) as { id?: string; node?: { id: string } };
+    const id = made.id ?? made.node!.id;
+    await exchange(a, b);
+    const base = await loaded(a, id);
+    await save(b, id, base.replace("second paragraph", "second paragraph, by B"), base);
+    await new Promise((r) => setTimeout(r, 5));
+    await save(a, id, base.replace("first paragraph", "first paragraph, by A"), base);
+    await exchange(b, a);
+    const shown = await loaded(a, id);
+    expect(await anchorHeads(a, id), "the anchors unit holds two heads").toBe(1);
+    await on(a, () => withTransaction(() => withEventTransaction(a.ws, async () => {
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await updateNode(a.ws, id, { title: "Groceries, renamed by an agent" }, { actor: a.owner, source: "agent" });
+    })));
+    await on(a, () => a.call("PATCH", `/api/nodes/${id}`, { title: "Groceries, renamed" }));
+    expect(await anchorHeads(a, id), "the anchors unit still holds two heads").toBe(1);
+    expect(await bodyHeads(a, id)).toBe(1);
+    expect(await loaded(a, id)).toBe(shown);
+    expect((await projection(a)).map((r) => r.kind)).toEqual(["merged"]);
+  }, 600_000);
+
+  it("a person's delete of a task line both heads hold, the heads changing other paragraphs: the line leaves the shown text", async () => {
     const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
     const text = "- [ ] milk {task}\n\nfirst paragraph\n\nsecond paragraph\n";
     const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Groceries", markdown: text, space_id: a.space })) as { id?: string; node?: { id: string } };
@@ -378,7 +570,48 @@ describe.skipIf(!isTestDb)("known limit (#2370): deleting a task line on a merge
     expect((await projection(a)).map((r) => r.kind)).toEqual(["merged"]);
     const task = (await on(a, () => q<{ t: string }>(`SELECT task_id::text AS t FROM block_nodes WHERE note_id = $1 AND task_id IS NOT NULL`, [id]))).rows[0]!.t;
     await on(a, () => a.call("DELETE", `/api/nodes/${task}`));
-    expect(await loaded(a, id)).not.toContain("milk");
+    expect(await loaded(a, id)).toBe("first paragraph, by A\n\nsecond paragraph, by B\n");
+    expect(await settledOnBoth(a, b, id)).toBe("first paragraph, by A\n\nsecond paragraph, by B\n");
+  }, 600_000);
+
+  // the line's anchor is left out of the anchors placed on the shown text, as it is retired before the move on any note: kept there, it collapses onto the
+  // spot the line left and claims the item nested under it, which then loses its own anchor and its task's link (the task goes to the trash)
+  it("a task nested under the deleted line keeps its anchor and its task: the nested line stays in the shown text, linked", async () => {
+    const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
+    const text = "- [ ] parent {task}\n  - [ ] child {task}\n\nfirst paragraph\n\nsecond paragraph\n";
+    const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Nested", markdown: text, space_id: a.space })) as { id?: string; node?: { id: string } };
+    const id = made.id ?? made.node!.id;
+    await exchange(a, b);
+    const base = await loaded(a, id);
+    await save(b, id, base.replace("second paragraph", "second paragraph, by B"), base);
+    await new Promise((r) => setTimeout(r, 5));
+    await save(a, id, base.replace("first paragraph", "first paragraph, by A"), base);
+    await exchange(b, a);
+    expect((await projection(a)).map((r) => r.kind)).toEqual(["merged"]);
+    const taskOf = (word: string) => on(a, async () => (await q<{ t: string }>(
+      `SELECT b.task_id::text AS t FROM block_nodes b JOIN content_nodes t ON t.id = b.task_id WHERE b.note_id = $1 AND t.title LIKE $2`, [id, `%${word}%`])).rows[0]!.t);
+    const [parent, child] = [await taskOf("parent"), await taskOf("child")];
+    await on(a, () => a.call("DELETE", `/api/nodes/${parent}`));
+    const want = "  - [ ] child {task}\n\nfirst paragraph, by A\n\nsecond paragraph, by B\n";
+    expect(await loaded(a, id)).toBe(want);
+    expect(await taskRow(a, parent)).toMatchObject({ live: false });
+    expect(await taskRow(a, child), "the nested task keeps its line").toMatchObject({ live: true, linked: true });
+    const childAnchor = await on(a, async () => (await q<{ status: string; quote: string }>(
+      `SELECT a.status, a.quote FROM block_anchors a JOIN block_nodes b ON b.anchor_id = a.anchor_id AND b.note_id = a.note_id WHERE b.task_id = $1`, [child])).rows);
+    expect(childAnchor).toEqual([expect.objectContaining({ status: "valid" })]);
+    expect(await settledOnBoth(a, b, id)).toBe(want);
+    expect(await taskRow(b, child)).toMatchObject({ live: true, linked: true });
+  }, 600_000);
+
+  it("an AI agent's write through the same path is still refused while the heads stand (only a person's write ends them); nothing changes", async () => {
+    const { a, id, tasks } = await groceriesTwoAnchorHeads();
+    const before = await stateOf(a, id, [tasks.milk, tasks.eggs]);
+    const asAgent = () => on(a, () => withTransaction(() => withEventTransaction(a.ws, async () => {
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await deleteTaskLine(a.owner, tasks.milk);
+    })));
+    await expect(asAgent()).rejects.toMatchObject({ status: 409, code: "sync_unit_in_conflict" });
+    expect(await stateOf(a, id, [tasks.milk, tasks.eggs])).toBe(before);
   }, 600_000);
 });
 
@@ -547,10 +780,10 @@ describe.skipIf(!isTestDb)("every reader of a merged note reads the text it show
     await check("a link target renamed in");
   }, 600_000);
 
-  // A known limit, pinned (it.fails turns red the day it holds): a person who takes out, on the merged view, exactly what the other head added saves the winning
-  // head's own text. The stored body does not change, so no body stamp is written and the heads stay: the note shows the merge again, the paragraph they took
-  // out comes back. Fixing it needs the save to end the heads when it writes the value already stored (spine/stamps.ts), not done here.
-  it.fails("a save whose text is exactly the winning head's ends the heads (it does not yet)", async () => {
+  // A person who takes out, on the merged view, exactly what the other head added saves the winning head's own text. The stored body does not change, so the
+  // UPDATE writes no stamp; the save writes the body unit again by its stamp (spine/noteConflicts.ts endHeadsOverStoredValue), so the heads end and the
+  // paragraph they took out does not come back (#2370; it.fails until then).
+  it("a save whose text is exactly the winning head's ends the heads", async () => {
     const { peers, id } = await world();
     const [a, b] = peers as [Peer, Peer];
     await save(a, id, edit("First", "First, by A."), BASE);
@@ -562,5 +795,9 @@ describe.skipIf(!isTestDb)("every reader of a merged note reads the text it show
     await save(a, id, winner, m);
     expect(await loaded(a, id)).toBe(winner);
     expect(await bodyHeads(a, id)).toBe(0);
+    expect(await projection(a)).toEqual([]);
+    await exchange(a, b);
+    expect(await loaded(b, id)).toBe(winner);
+    expect(await bodyHeads(b, id)).toBe(0);
   }, 600_000);
 });

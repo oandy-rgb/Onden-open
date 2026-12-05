@@ -7,7 +7,9 @@ import { getApiBase } from "./api";
 //   { kind: "changed", latest: <event id> }   a domain event committed
 //   { kind: "effects" }                       an outbox row changed status
 //   { kind: "membership_changed", epoch }     a permission change
-// — no ids, no titles, no event types. Consumers react by refetching the
+//   { kind: "rows", table, op, ids | all }    rows of a synced table changed; the ids are
+//                                             only notes this person may read (the server filters)
+// — no titles, no event types. Consumers react by refetching the
 // existing read-policy-filtered endpoints, so nothing new can leak here and
 // reconnect recovery is a plain refetch (nothing is lost with the socket).
 //
@@ -22,10 +24,16 @@ import { getApiBase } from "./api";
 // liveInvalidation `pollMs`); reconnects use exponential backoff (1s → 30s
 // cap) and reset on success.
 
+/** How a statement changed rows of a synced table (the server's services/rowsChanged.ts). */
+type RowOp = "insert" | "update" | "delete";
+
 export type LiveTick =
   | { kind: "changed"; latest: number }
   | { kind: "effects" }
-  | { kind: "membership_changed"; epoch: number };
+  | { kind: "membership_changed"; epoch: number }
+  // Rows of a synced table changed: the ids are only notes this person may read (filtered by the server), or `all`.
+  | { kind: "rows"; table: string; op: RowOp; ids: string[] }
+  | { kind: "rows"; table: string; op: RowOp; all: true };
 
 type TickListener = (tick: LiveTick) => void;
 type ConnListener = (connected: boolean) => void;
@@ -83,7 +91,16 @@ function parseTick(raw: string): LiveTick | null {
     if (parsed?.kind === "membership_changed" && typeof parsed.epoch === "number") {
       return { kind: "membership_changed", epoch: parsed.epoch };
     }
+    if (parsed?.kind === "rows") return parseRows(parsed as Record<string, unknown>);
   } catch { /* not a tick — ignore */ }
+  return null;
+}
+
+function parseRows(parsed: Record<string, unknown>): LiveTick | null {
+  const { table, op, ids, all } = parsed;
+  if (typeof table !== "string" || (op !== "insert" && op !== "update" && op !== "delete")) return null;
+  if (all === true) return { kind: "rows", table, op, all: true };
+  if (Array.isArray(ids) && ids.every((id) => typeof id === "string")) return { kind: "rows", table, op, ids: ids as string[] };
   return null;
 }
 

@@ -6,6 +6,7 @@ import { countVersionMisses } from "./spine/noteVersions.js";
 import { config, isTest } from "./config.js";
 import { startPeriodicJob } from "./backgroundJobs.js";
 import { startOutboxReconciler } from "./services/outbox.js";
+import { startRowChangeListener } from "./services/rowsChanged.js";
 import { repairBlockMarkers } from "./services/blockMarkerRepair.js";
 import { indexMissingNoteLinks } from "./services/wikilinkEdges.js";
 import { setRateLimiter, PgRateLimiter } from "./services/agentTools/index.js";
@@ -111,6 +112,8 @@ if (!isTest()) {
   }
   // Drain the transactional outbox (durable git/GitHub backup effects).
   startOutboxReconciler();
+  // Pages hear which rows changed the moment a write commits, whoever wrote them (services/rowsChanged.ts).
+  startRowChangeListener().catch((err) => log.error("row-changes", "could not listen for row changes; pages fall back to the \"changed\" tick", { err }));
   // M1: replay tag-behaviour cascades a previous process crashed out of
   // (dispatcher_pending intents whose settle never ran), then keep a slow
   // backstop interval. Must come after migrate() — it reads migration 065's

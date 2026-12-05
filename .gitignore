@@ -30,6 +30,7 @@ packages/frontend/.astro/
 packages/frontend/dist/
 packages/frontend/dist-cap/
 packages/frontend/dist-browser/
+packages/frontend/dist-browser-react-dev/
 packages/frontend/dist-browser-sizes.json
 packages/backend/dist/
 

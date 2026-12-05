@@ -11,7 +11,7 @@ import { history, defaultKeymap, historyKeymap } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 import MarkdownRenderer from "./MarkdownRenderer";
-import { Handle, NodeResizer, Position, useStore, useUpdateNodeInternals, type NodeProps } from "@xyflow/react";
+import { Handle, NodeResizer, Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react";
 import { Bold, Italic, Strikethrough, Code, LayoutDashboard, Plus, Globe, ExternalLink, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { t as tr } from "../lib/i18n";
 import { mediaOnlyCard } from "../lib/cardBody";
@@ -26,7 +26,8 @@ import { Popover, keepFocus, useInlinePopover, type PopoverPoint, Pressable, Lin
 import { formatKeyBindings, toggleWrap } from "../lib/editorFormat";
 import { cjkEmphasis } from "../lib/editorCjkEmphasis";
 import { activeElement } from "../lib/documentAccess";
-import { bodyOverflows, sectionHidesCards, showsTitleOnly, titleCanvasPx } from "../lib/cardDisplay";
+import { bodyOverflows, sectionHidesCards, showsTitleOnly, TITLE_MAX_LINES, titleOnlyCapPx } from "../lib/cardDisplay";
+import { useBoardZoom } from "../lib/boardZoom";
 import { observeSize } from "../lib/observeSize";
 import { isCoarsePointer } from "../lib/mediaQuery";
 import { pressedOnScreen } from "../lib/ink";
@@ -62,7 +63,7 @@ const cardHighlight = HighlightStyle.define([
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function CardNode({ id, data, selected }: NodeProps) {
+export function CardNode({ id, data, selected, width }: NodeProps) {
   const {
     onNodeUpdate, onNodeEditStart, onNodeResized, onNodeTitleChange,
     onClickWikilink, onSetFolded, onFocusCard, onOpenCard, onOpenSubCanvas, onToggleBranch,
@@ -94,7 +95,6 @@ export function CardNode({ id, data, selected }: NodeProps) {
   const viewRef     = useRef<EditorView | null>(null);
   const toolbarRef  = useRef<{ from: number; to: number } | null>(null);
 
-  const zoom       = useStore(s => s.transform[2]);
   const folded     = !!data.folded;
   // A card with no height of its own shows at most BODY_MAX_H of its note and fades out.
   const autoHeight = !!data.autoHeight;
@@ -110,8 +110,12 @@ export function CardNode({ id, data, selected }: NodeProps) {
   const [loadedUrl,  setLoadedUrl]  = useState<string | null>(null);
   const [isEditing,  setIsEditing]  = useState(false);
   // A display change must not unmount the editor holding the current input.
-  const titleOnly = !isEditing && showsTitleOnly(zoom, { titleOnlyFar: data.titleOnlyFar !== false });
-  const hiddenBySectionLOD = sectionHidesCards(zoom) && !!containedSectionId && !selected && !isEditing;
+  // Both read the settled zoom (lib/boardZoom): a card re-renders only when one of them flips, once, after the
+  // camera stops. Continuous sizes come from the container's --ac-board-zoom (CardNode.css).
+  const farTitles = useBoardZoom(zoom => showsTitleOnly(zoom, { titleOnlyFar: data.titleOnlyFar !== false }));
+  const farSection = useBoardZoom(sectionHidesCards);
+  const titleOnly = !isEditing && farTitles;
+  const hiddenBySectionLOD = farSection && !!containedSectionId && !selected && !isEditing;
   const [bodyClipped, setBodyClipped] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
@@ -314,7 +318,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
   return (
     <div
       className={`card-node${selected ? " card-node--selected" : ""}${isEditing ? " card-node--editing" : ""}${titleOnly ? " card-node--title-only" : ""}${folded && !titleOnly ? " card-node--folded" : ""}${data.treeRoot ? " card-node--tree-root" : ""}${mediaCard || bareUrl ? " card-node--media" : ""}`}
-      style={{ "--card-status-color": data.color as string | undefined, "--card-zoom": zoom, "--title-only-size": titleOnly ? `${titleCanvasPx(zoom)}px` : undefined, "--title-only-max-width": titleOnly ? `${(data.maxTitleWidth as number | undefined) ?? 0}px` : undefined } as React.CSSProperties}
+      style={{ "--card-status-color": data.color as string | undefined, "--title-only-cap": titleOnly ? `${titleOnlyCapPx(Math.max((data.maxTitleWidth as number | undefined) ?? 0, (width as number | undefined) ?? 0))}px` : undefined, "--title-lines": TITLE_MAX_LINES, "--title-only-max-width": titleOnly ? `${(data.maxTitleWidth as number | undefined) ?? 0}px` : undefined } as React.CSSProperties}
       // Only a mouse hovers. For a finger or a pen the browser's mouse events around a tap would show the hover-only
       // controls during that tap, under the finger, and the click would land on them.
       onPointerEnter={(e) => { if (!pressedOnScreen(e)) setHovered(true); }}
@@ -363,7 +367,7 @@ export function CardNode({ id, data, selected }: NodeProps) {
           className="card-node-title-only nodrag nopan"
           onClick={(e) => { e.stopPropagation(); onFocusCard(id); }}
           onDoubleClick={(e) => e.stopPropagation()}
-        >{titleDraft || tr("Untitled")}</Pressable>
+        ><span className="card-node-title-only-text">{titleDraft || tr("Untitled")}</span></Pressable>
       ) : (
       <>
       <div

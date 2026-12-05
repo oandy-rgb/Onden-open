@@ -4,24 +4,25 @@ import type { NodeProps } from "@xyflow/react";
 const flow = vi.hoisted(() => ({ zoom: 1, resizeVisible: false }));
 vi.mock("@xyflow/react", () => ({
   useUpdateNodeInternals: () => () => {},
-  useStore: (select: (s: { transform: number[] }) => number) => select({ transform: [0, 0, flow.zoom] }),
   NodeResizer: ({ isVisible }: { isVisible: boolean }) => { flow.resizeVisible = isVisible; return null; },
   Handle: () => null,
   Position: { Top: "top", Right: "right", Bottom: "bottom", Left: "left" },
 }));
 import { SectionNode } from "../components/SectionNode";
 import { GraphCallbacksContext } from "../components/graphCallbacks";
+import { BoardZoomContext } from "../lib/boardZoom";
+const zoomStore = { get: () => flow.zoom, set: () => {}, subscribe: () => () => {} };
 
 afterEach(() => { cleanup(); flow.zoom = 1; });
 it("keeps unfinished title input through the LOD boundary and commits only on Enter/blur", async () => {
   const save = vi.fn();
   const paneDoubleClick = vi.fn();
   const props = { id: "section-s", data: { sectionId: "s", title: "Before", cardCount: 2 }, selected: false } as unknown as NodeProps;
-  const draw = () => <GraphCallbacksContext.Provider value={{ onNodeUpdate: vi.fn(), onNodeEditStart: vi.fn(),
+  const draw = () => <BoardZoomContext.Provider value={zoomStore}><GraphCallbacksContext.Provider value={{ onNodeUpdate: vi.fn(), onNodeEditStart: vi.fn(),
     onNodeResized: vi.fn(), onSectionResized: vi.fn(), onSectionRemove: vi.fn(), onSectionTitleChange: save,
     onNodeTitleChange: vi.fn(), onClickWikilink: vi.fn(), onSetFolded: vi.fn(), onFocusCard: vi.fn(), onOpenCard: vi.fn(), onOpenSubCanvas: vi.fn(), onToggleBranch: vi.fn(), onShowMoreChildren: vi.fn() }}>
     <div onDoubleClick={paneDoubleClick}><SectionNode {...props} /></div>
-  </GraphCallbacksContext.Provider>;
+  </GraphCallbacksContext.Provider></BoardZoomContext.Provider>;
   const { rerender } = render(draw());
   const input = screen.getByRole("textbox");
   fireEvent.focus(input); fireEvent.change(input, { target: { value: "Unfinished title" } });

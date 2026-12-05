@@ -12,15 +12,19 @@ import { render, fireEvent, waitFor, cleanup } from "@testing-library/react";
 // behaviour under test — lazy CodeMirror construction — without the real store.
 const viewport = vi.hoisted(() => ({ zoom: 1 }));
 beforeEach(() => { viewport.zoom = 1; });
-vi.mock("@xyflow/react", () => ({
-  useUpdateNodeInternals: () => () => {},
-  useStore: (sel: (s: { transform: [number, number, number] }) => unknown) =>
-    sel({ transform: [0, 0, viewport.zoom] }),
-  Handle: () => null,
-  NodeResizer: () => null,
-  Position: { Top: "top", Right: "right", Bottom: "bottom", Left: "left" },
-  ReactFlowProvider: ({ children }: { children: React.ReactNode }) => children,
-}));
+// The settled zoom reaches the card through lib/boardZoom; this stand-in provider reads `viewport.zoom` on each render.
+vi.mock("@xyflow/react", async () => {
+  const { createElement } = await import("react");
+  const { BoardZoomContext } = await import("../lib/boardZoom");
+  const store = { get: () => viewport.zoom, set: () => {}, subscribe: () => () => {} };
+  return {
+    useUpdateNodeInternals: () => () => {},
+    Handle: () => null,
+    NodeResizer: () => null,
+    Position: { Top: "top", Right: "right", Bottom: "bottom", Left: "left" },
+    ReactFlowProvider: ({ children }: { children: React.ReactNode }) => createElement(BoardZoomContext.Provider, { value: store }, children),
+  };
+});
 
 import { ReactFlowProvider } from "@xyflow/react";
 import { CardNode } from "../components/CardNode";
@@ -205,8 +209,13 @@ describe("CardNode lazy CodeMirror", () => {
     expect(title.textContent).toBe("Far note");
     expect(container.querySelector(".card-node-body")).toBeNull();
     expect(container.querySelector(".cm-editor")).toBeNull();
-    // 16px on screen at 20% is 80px in the canvas.
-    expect((container.querySelector(".card-node") as HTMLElement).style.getPropertyValue("--title-only-size")).toBe("80px");
+    // The size follows the board's live zoom in CSS (16px on screen at 20% is 80px in the canvas, lib/cardDisplay):
+    // the card itself writes no per-zoom style, which is what keeps it out of every zoom frame. It writes only its
+    // own cap, which depends on its width: a 400-wide box holds 6 characters inside the padding at 400 / 7.2.
+    const card = container.querySelector(".card-node") as HTMLElement;
+    expect(card.style.getPropertyValue("--title-only-size")).toBe("");
+    expect(parseFloat(card.style.getPropertyValue("--title-only-cap"))).toBeCloseTo(400 / 7.2, 3);
+    expect(card.style.getPropertyValue("--title-lines")).toBe("3");
     fireEvent.click(title);
     expect(onFocusCard).toHaveBeenCalledWith("n1");
     viewport.zoom = 1;

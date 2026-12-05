@@ -11,7 +11,8 @@ vi.mock("../lib/moveToSpace", () => ({ moveToSpace: moved }));
 
 import WorkspaceSidebar from "../components/workspace/WorkspaceSidebar";
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { noteStructure, reads } from "../lib/data";
 import { setLocalePref } from "../lib/i18n";

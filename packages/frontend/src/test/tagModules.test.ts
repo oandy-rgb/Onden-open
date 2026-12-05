@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { abilitySource, moduleTagOf, nodeHasTagModule, tagHasModule, tagsExtending, tagsProvidingModule } from "../lib/tagModules";
 
 const tag = (id: string, name: string, enabled = true): Tag => ({

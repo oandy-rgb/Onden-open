@@ -1,4 +1,4 @@
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { t } from "../../lib/i18n";
 import { getAppState, addToast } from "../../lib/appStore";
 import { reads, taskWriter, canvasWriter, drafts, noteStructure } from "../../lib/data";

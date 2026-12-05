@@ -9,9 +9,8 @@ import { fontsPref } from "../lib/fontPrefs";
 // the workspace; waiting for the lazy preview leaves the initial editor unstyled.
 import "./ObsidianImport.css";
 import "../styles/sidebar.css";
-import { nodeNeedsBody } from "../lib/api";
 import { useAppSelector, setSelectedId, useSelectedId } from "../lib/appStore";
-import { canvasWriter, dayNoteParentPref, nodeActions, taskWriter } from "../lib/data";
+import { canvasWriter, dayNoteParentPref, nodeActions, taskWriter, nodeNeedsBody } from "../lib/data";
 import { inkAutoShapePref } from "../lib/inkPrefs";
 import { useAppData } from "../lib/useAppData";
 import { useRegisterTaskRefs } from "../lib/taskRefs.app";

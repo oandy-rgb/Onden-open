@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { evenOrderKey, evenOrderKeys } from "@onden/markdown/contract";
 import { planSiblingOrder, sortChildren } from "../lib/childOrder";
 import { computeTreeLayout } from "../lib/treeLayout";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const child = (id: string, order_key: string | undefined, order_stamp = "") =>
   ({ id, title: id, slug: id, parent_id: "root", node_type: "content", source_type: "manual", markdown: "", hidden: false, order_key, order_stamp }) as ContentNode;

@@ -3,7 +3,7 @@
 // The Journal page draws them from this.
 
 import { useMemo } from "react";
-import { nodeNeedsBody } from "../../lib/api";
+import { nodeNeedsBody } from "../../lib/data";
 import { useAllNodes } from "../../lib/appStore";
 import { useWorkspaceTasksRead } from "../../lib/data";
 import { personalSpaceId } from "../../lib/spaces";

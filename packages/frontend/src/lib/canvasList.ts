@@ -4,7 +4,8 @@
 // created offline or on another device, renamed or trashed as a note, shows in
 // the palette, the tab strip and the board chooser as soon as its node changes.
 
-import type { CanvasMeta, ContentNode } from "./api";
+import type { CanvasMeta } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { isWhiteboardNote } from "./whiteboardNote";
 import { isTag } from "@onden/markdown/contract";
 

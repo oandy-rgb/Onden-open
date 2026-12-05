@@ -15,7 +15,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { STEPS_LANG, STEPS_TEMPLATE, blockLinkSource, blockLinkText, fenceInfoWord, fenceScanner, nodeRefTarget, type FenceLine } from "@onden/markdown";
-import type { ContentNode, SchemaField, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode, SchemaField } from "@onden/contract";
 import type { TagKind } from "./nodeTags";
 import { applyTemplateVars } from "@onden/markdown";
 import { NOTE_TEMPLATES, templateVars } from "./noteTemplates";

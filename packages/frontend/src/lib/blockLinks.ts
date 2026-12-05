@@ -1,6 +1,7 @@
 import { cutToGraphemes, blockExcerpt, blockLinkShown, linkPathReadings, splitBlockLink, readBlockLink, splitWikilink, type BlockLinkEnv, type BlockLinkRead, type LinkNote } from "@onden/markdown";
 import { t } from "./i18n";
-import { nodeNeedsBody, type ContentNode } from "./api";
+import { nodeNeedsBody } from "./data";
+import type { ContentNode } from "@onden/contract";
 import { anchorsVersion, anchorSpansOf, heldAnchors, heldBindings, type NoteAnchor } from "./blockAnchorStore";
 import { resolveWikilink, type WikilinkNode, type WikilinkSource } from "./wikilinks";
 

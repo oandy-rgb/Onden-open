@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import SchemaLens from "../components/tagPage";
 import CollectionView from "../components/collections/CollectionView";
-import { api, type ContentNode, type Tag } from "../lib/api";
+import { api, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";
 

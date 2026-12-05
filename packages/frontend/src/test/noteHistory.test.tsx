@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NoteHistory } from "../components/history";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import { MAX_TICKS, type NoteHistoryVersion } from "../lib/history";

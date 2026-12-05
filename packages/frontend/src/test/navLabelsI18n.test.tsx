@@ -6,7 +6,7 @@ import { ViewTabs } from "../components/viewTabs";
 import { AppNavigation } from "../components/AppTopbar";
 import HomeStart from "../components/HomeStart";
 import { setLocalePref } from "../lib/i18n";
-import { type ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { ownerData } from "./ownerData";
 import { resetAppState } from "../lib/appStore";
 import { usedFixture } from "./helpers/moduleUse";

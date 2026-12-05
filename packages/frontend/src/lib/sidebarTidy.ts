@@ -18,7 +18,8 @@
 // whose board it is on, and a row the device still holds as node_type 'canvas'
 // is listed like any note.
 
-import type { ContentNode, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { tasksNoteId } from "./dayNode";
 import { GENERATED_SOURCE_TYPES, isPendingCapture } from "../modules";
 

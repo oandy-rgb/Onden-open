@@ -29,7 +29,8 @@ import { propertyWriter, reads, tagSchemaWriter, usePendingWrites } from "../lib
 // compatibility onUpsert / onRemove actions. The panel owns drafts and errors.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { ContentNode, NodeAttribute, SchemaField, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode, NodeAttribute, SchemaField } from "@onden/contract";
 import { useNode, useTagRows } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { confirmDialog } from "./ConfirmDialog";

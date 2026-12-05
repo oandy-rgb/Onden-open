@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, FieldError, FileInput } from "../components/ui";
 import "../lib/i18n.app"; // the screen stands alone, before the app: it brings its own dictionary
-import { reloadPage } from "../lib/api";
+import { reloadPage } from "../lib/pageUrl";
 import { eraseBrowserCopy } from "../lib/browserAppBridge";
 import type { JoinFileResult, WorkerClient } from "../lib/browserAppWorker";
 import { deviceFileRefusal, holdsSummary, isNotEmpty, type JoinHolds, type SnapshotReadiness } from "../lib/deviceFile";

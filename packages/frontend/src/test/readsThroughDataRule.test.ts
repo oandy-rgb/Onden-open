@@ -14,8 +14,8 @@ const tester = new RuleTester({ languageOptions: { parser: typescriptParser, ecm
 tester.run("reads-through-data", rule, {
   valid: [
     "import { reads } from '../lib/data';",
-    "import type { ContentNode } from '../lib/api';",
-    "import { type ContentNode, nodeNeedsBody, ApiError } from '../lib/api';",
+    "import type { Tag } from '../lib/api';",
+    "import { type Tag, hasApiErrorCode, ApiError } from '../lib/api';",
     "import { readWithDeadline } from './api';",
     "import { api } from './apiHelpers';",
   ],

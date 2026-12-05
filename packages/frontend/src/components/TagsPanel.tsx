@@ -1,6 +1,6 @@
 import { fieldKeyFrom, numberDefaultFrom, selectOptionsPatch, uniqueFieldKey } from "../lib/tagFields";
 import { ChevronUp, ChevronDown, Plus, Trash2 } from "lucide-react";
-import type { FieldDef } from "../lib/api";
+import type { FieldDef } from "@onden/contract";
 import { t as tr, useT } from "../lib/i18n";
 import { alertDialog } from "./ConfirmDialog";
 import "./TagsPanel.css";
@@ -14,9 +14,9 @@ import EmptyState from "./EmptyState";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-// FieldDef lives in lib/api.ts (it IS the wire shape) — re-exported here so
+// FieldDef is the wire shape (@onden/contract) — re-exported here so
 // the editor's consumers (SchemaLens etc.) keep importing it from TagsPanel.
-export type { FieldDef } from "../lib/api";
+export type { FieldDef } from "@onden/contract";
 
 export type Behaviour = Record<string, unknown>;
 

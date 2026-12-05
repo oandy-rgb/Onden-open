@@ -9,7 +9,8 @@ import { clockInstant } from "../dayWindow";
 import { t } from "../i18n";
 import { nearDayLabel } from "../timeLabels";
 import { displayTitle } from "../noteLabel";
-import type { ContentNode, NodeTask, Tag } from "../api";
+import type { Tag } from "../api";
+import type { ContentNode, NodeTask } from "@onden/contract";
 import { fromNodeTask, type JournalTask } from "./journalBuckets";
 
 /** The optional time of day a task may carry once the tasks module stores one. */

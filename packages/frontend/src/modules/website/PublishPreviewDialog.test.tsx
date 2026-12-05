@@ -4,8 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PublishPreviewDialog from "./PublishPreviewDialog";
 import type { PendingPublish } from "./publishPreview";
-import type { PublishPreview } from "@onden/contract";
-import { noWorkspaceData, type ContentNode } from "../../lib/api";
+import type { PublishPreview, ContentNode } from "@onden/contract";
+import { noWorkspaceData } from "../../lib/api";
 import { resetAppState } from "../../lib/appStore";
 import { propertyWriter } from "../../lib/data";
 import { hintsSeenStore } from "../../lib/hintsSeenStore";

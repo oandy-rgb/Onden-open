@@ -1,5 +1,5 @@
 import { linkNamesNote, scanWikilinks, type WikilinkMatch } from "@onden/markdown";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { nodeMatchesLink } from "./utils";
 import { isTag } from "@onden/markdown/contract";
 

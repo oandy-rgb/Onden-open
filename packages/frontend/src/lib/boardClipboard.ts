@@ -4,7 +4,8 @@
 // 否則當成從別處複製來的純文字（建一張新卡片）。不把自訂格式寫進系統剪貼簿。
 
 import { ellipsize, stripLineMarker } from "@onden/markdown";
-import type { CanvasNodeEntry, ContentNode, NodeEdge } from "./api";
+import type { CanvasNodeEntry } from "./api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { edgeRole } from "./edgeKinds";
 import { t } from "./i18n";
 import { inkClipBounds, isEmptyInkClip, type InkClip } from "./ink";

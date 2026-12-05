@@ -7,7 +7,7 @@
 //   • a new note offers every writable space (lib/newNoteTarget);
 //   • a tag has one group with no space (tags are global).
 // Which space a pick lands in is the group's, so a pick is `{ spaceId, parentId }`.
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import type { Capabilities } from "./capabilities";
 import { placementCandidates } from "./data";
 import { canHoldNewNotes, writableSpaces } from "./newNoteTarget";

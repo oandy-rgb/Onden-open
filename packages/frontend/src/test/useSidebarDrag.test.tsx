@@ -24,7 +24,8 @@ vi.mock("../lib/api", async (orig) => {
 });
 
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { noteStructure } from "../lib/data";
 import { onSplitDrop, splitDrag } from "../lib/splitViewStore";

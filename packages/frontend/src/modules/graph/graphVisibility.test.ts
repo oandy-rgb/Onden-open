@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ContentNode, NodeEdge, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { GRAPH_SHOW_DEFAULT, graphView } from "./graphVisibility";
 
 const note = (id: string, extra: Partial<ContentNode> = {}) => ({ id, title: id, node_type: "content", ...extra }) as ContentNode;

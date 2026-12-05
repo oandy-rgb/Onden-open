@@ -47,7 +47,8 @@
 // personal space is ignored (a day note in another space would not be found).
 
 import { TASKS_NOTE_TITLE, dayNoteDate, isCalendarDay } from "@onden/markdown";
-import { ApiError, type ContentNode } from "../api";
+import { ApiError } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { dailyNotesEnabledIn, dayNoteId, findDayNode, tasksNoteId } from "../dayNode";
 import { settledWithin } from "../syncedPrefStore";
 import { dayNoteParentStore } from "./dayNoteParentStore";

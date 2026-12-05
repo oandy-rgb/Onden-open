@@ -1,12 +1,11 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ArrowLeft, ExternalLink, Layers, X } from "lucide-react";
 import { clampNoteTitle, NODE_TITLE_MAX } from "@onden/markdown";
-import type { ContentNode } from "../../lib/api";
 import { resolveWikilink, type WikilinkSource } from "../../lib/wikilinks";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { INK_KINDS, type InkKind } from "@onden/markdown/ink";
 import { drafts, nodeMutations, noteWriter, reads, writeErrors } from "../../lib/data";
-import type { InkEdit } from "@onden/contract";
+import type { InkEdit, ContentNode } from "@onden/contract";
 import { useAccountSession } from "../../lib/accountSession";
 import { useT } from "../../lib/i18n";
 import { dateLabel, dayLabel, timeLabel } from "../../lib/timeLabels";

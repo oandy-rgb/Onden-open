@@ -17,7 +17,8 @@ vi.mock("../lib/localDb", () => ({
   catchUpWithOtherTabs: vi.fn(async () => {}),
 }));
 
-import { ApiError, noWorkspaceData, type NodeTask } from "../lib/api";
+import { ApiError, noWorkspaceData } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { addPendingWrite, clearPendingWrite, getPendingWrites } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";

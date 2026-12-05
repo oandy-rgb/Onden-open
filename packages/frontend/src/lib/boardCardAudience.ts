@@ -7,7 +7,8 @@
 // spaceApi.previewMove (who would gain sight of the note in the board's space): the server's rule,
 // not a second one here. Entry: `chooseNotesToPlace`, called by the one placement owner
 // (hooks/useBoardWorkspace `placeExistingNote`). Decision: docs/agents/decisions-ui.md.
-import { ApiError, type ContentNode } from "./api";
+import { ApiError } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { addToast, getNode } from "./appStore";
 import { publishCardAudienceReview, type AudienceChoice } from "./cardAudienceGate";
 import { t } from "./i18n";

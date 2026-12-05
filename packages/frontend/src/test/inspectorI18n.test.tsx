@@ -3,10 +3,10 @@ import "./helpers/offlineNetwork";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import NodeInspector from "../components/NodeInspector";
-import { noWorkspaceData, type ContentNode, type NodeEdge } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
-import type { CanvasMembership } from "@onden/contract";
+import type { CanvasMembership, ContentNode, NodeEdge } from "@onden/contract";
 import { loadNoteFunctionModules } from "./helpers/noteFunctionModules";
 
 // The inspector loads its 功能 and AI tabs on use; load them now, so a slow run (the full suite under load)

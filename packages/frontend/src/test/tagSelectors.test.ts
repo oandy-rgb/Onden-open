@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   getAppState, selectOverviewNodes, selectOverviewSelectedNode,
 } from "../lib/appStore";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addNodeTag } from "../lib/data/storeOps";
 
 const tag: Tag = { id: "review-tag", name: "review", color: "", schema_id: null };

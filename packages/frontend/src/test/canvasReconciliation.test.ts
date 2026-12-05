@@ -7,7 +7,8 @@ vi.mock("../lib/data/writeRecovery", async original => ({
   ...await original<typeof import("../lib/data/writeRecovery")>(),
   getRecoveryWrites: mocks.recovery, confirmRecoveredWrite: vi.fn(),
 }));
-import { ApiError, noWorkspaceData, type Bootstrap, type Canvas, type CanvasMeta, type ContentNode } from "../lib/api";
+import { ApiError, noWorkspaceData, type Canvas, type CanvasMeta } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { canvasList } from "../lib/canvasList";
 import * as db from "../lib/localDb";
 import { makeCanvasWriter, type CanvasCtx } from "../lib/data/canvasWriter";

@@ -9,12 +9,12 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { readFileSync } from "node:fs";
 import NodeInspector from "../components/NodeInspector";
 import AppTopbar from "../components/AppTopbar";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import { PREFS, getPref, setPref } from "../lib/prefs";
 import { initialInfoTab, pickedInfoTab } from "../lib/infoPanel";
-import type { NodeEdge } from "../lib/api";
 import { activeHeadingIndex, extractHeadings } from "../lib/noteOutline";
 import { useWorkspacePanes } from "../hooks/useWorkspacePanes";
 import { loadNoteFunctionModules } from "./helpers/noteFunctionModules";

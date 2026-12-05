@@ -2,7 +2,7 @@
 // and the note's own menus share, so none of them composes the attribute
 // writes itself. Both ride the reserved attributes of lib/noteMarks.
 
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { COLOR_ATTR, PINNED_ATTR, isPinned } from "../noteMarks";
 import { runBackgroundWrite } from "./backgroundWrite";
 import { propertyWriter } from "./domainWriters";

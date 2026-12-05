@@ -1,4 +1,4 @@
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { linkNamesNote } from "@onden/markdown";
 
 /** Whether a `[[label]]` names this note — @onden/markdown's linkNamesNote,

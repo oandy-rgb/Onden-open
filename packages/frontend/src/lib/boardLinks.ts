@@ -11,7 +11,7 @@
 // a shortcut is left out when its target already reaches its parent through the
 // links kept so far. Every device computes the same set; nothing is written back.
 
-import type { ContentNode, NotePointer } from "./api";
+import type { ContentNode, NotePointer } from "@onden/contract";
 
 type BoardLink = {
   /** The board's line id: `parent-<child>` for a note's own place, `pointer-<pointer id>` for a shortcut. */

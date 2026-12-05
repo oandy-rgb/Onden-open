@@ -9,11 +9,10 @@ import ShortcutsCheatsheet from "../components/ShortcutsCheatsheet";
 import { useCommandPalette } from "../hooks/useCommandPalette";
 import { usePaletteState } from "../hooks/usePaletteState";
 import { capabilitiesFor } from "../lib/capabilities";
-import { type ContentNode } from "../lib/api";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { workspaceWriter } from "../lib/data/domainWriters";
 import { ownerData } from "./ownerData";
-import type { CanvasMembership } from "@onden/contract";
+import type { CanvasMembership, ContentNode } from "@onden/contract";
 
 // The whiteboard (白板) is always on, like the view modules (docs/architecture/module-library.md,
 // 「白板」): no switch and no row in Settings › Features, and a stored module list

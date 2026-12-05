@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { Maximize2, Minimize2, Sparkles, X } from "lucide-react";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { aiLabel } from "../../lib/actorLabel";
 import { activeElement } from "../../lib/documentAccess";
 import { useT } from "../../lib/i18n";

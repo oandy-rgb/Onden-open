@@ -8,7 +8,7 @@ import { useState } from "react";
 import { FolderInput, Inbox, ListChecks, Trash2 } from "lucide-react";
 import { ellipsize, plainInline, stripLineMarker } from "@onden/markdown";
 import { parseTaskInput } from "@onden/markdown/task-parse";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { selectOverviewNodes, useAppSelector, useTagRows, useAllNodes } from "../../lib/appStore";
 import { nodeActions, taskWriter, tagWriter } from "../../lib/data";
 import { getLocale, useT } from "../../lib/i18n";

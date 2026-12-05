@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { anchorSpansOf } from "../lib/blockAnchorStore";
 import { listLinkTargets, type LinkTarget } from "@onden/markdown";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useOnline } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import { reads } from "../lib/data";

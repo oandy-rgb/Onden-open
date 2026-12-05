@@ -3,7 +3,7 @@ import "./helpers/offlineNetwork";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import OverviewEditor from "../components/OverviewEditor";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // With no note open the editor must not claim the space is empty when the
 // list beside it has notes: "No notes yet" is only for a space with none.

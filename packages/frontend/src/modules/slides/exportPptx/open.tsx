@@ -1,4 +1,4 @@
-import type { ContentNode } from "../../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { lazyWithReload } from "../../../lib/lazyWithReload";
 import { openModuleDialog } from "../../../lib/moduleDialog";
 

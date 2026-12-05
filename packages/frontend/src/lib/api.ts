@@ -1,10 +1,8 @@
 import { ensureSentenceWording, fieldClashMessage, serverErrorMessage } from "./serverErrors";
 import { boundAccountId, matchesAccountStorageServer } from "./accountStorage";
 import { PREFS, getPref, removePref, setPref } from "./prefs";
-import { getLocale, t } from "./i18n";
-import { pageOrigin } from "./pageUrl";
-
-export { pageOrigin };
+import { t } from "./i18n";
+import { pageHostPort, reloadPage } from "./pageUrl";
 import { CLIENT_NOW_HEADER, CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER, DEVICE_ID_HEADER, SERVER_PROTOCOL_HEADER, isSyncPath } from "@onden/markdown";
 import { deviceId } from "./deviceId";
 import { currentProtocolBlock, noteRefusedAsTooOld, noteServerProtocol, setProtocolProbe } from "./protocolGate";
@@ -12,37 +10,9 @@ import type { Bootstrap, Tag as WireTag } from "@onden/contract";
 import type { TagModuleBehaviour } from "./tagModules";
 import { isAccessRevokedCode, notifyAccessRevoked } from "./accessRevoked";
 
-// The wire shapes the server sends are declared once, in @onden/contract; the ~250 importers still reach them here.
-export type {
-  AiSuggestion, Bootstrap, ContentNode, DomainEvent, FieldDef, GraphPosition, NodeAttribute, NodeEdge, NodeTask, NotePointer, SchemaField, SiteConfig, Workspace,
-} from "@onden/contract";
-
 /** A tag as the server sends it (@onden/contract Tag), with `schema_behaviour` read through the app's own
  *  TagModuleBehaviour: the contract only says it is an object, the app knows the module switches inside. */
 export type Tag = Omit<WireTag, "schema_behaviour"> & { schema_behaviour?: TagModuleBehaviour | null };
-
-// True when a node row came from the slim bootstrap and its body is still on
-// the server: markdown is empty but the server reported a non-empty body.
-export function nodeNeedsBody(n: { markdown?: string; body_len?: number } | null | undefined): boolean {
-  return !!n && (n.markdown ?? "") === "" && (n.body_len ?? 0) > 0;
-}
-
-
-
-/** The page's full address, the base relative links resolve against. */
-export function pageHref(): string {
-  return window.location.href;
-}
-
-/** Reload the page. Callers that must be testable keep their own seam (`pageLifecycle`, `chunkReloadPage`) around this. */
-export function reloadPage(): void {
-  window.location.reload();
-}
-
-/** The Markdown export download, in the language the app is shown in (it names the task list and the "left out" file). */
-export function markdownExportUrl(): string {
-  return `${getApiBase()}/api/export/markdown.zip${getLocale() === "en" ? "?lang=en" : ""}`;
-}
 
 export function getApiBase(): string {
   const stored = getPref(PREFS.apiBase);
@@ -52,10 +22,11 @@ export function getApiBase(): string {
     // the intended setup; any absolute URL pointing at this page's host
     // on a different port is a leftover from the dev-direct-to-backend
     // era and will trigger CORS. Wipe it and fall through to build-time.
-    if (typeof window !== "undefined" && /^https?:\/\//i.test(stored)) {
+    const page = pageHostPort();
+    if (page && /^https?:\/\//i.test(stored)) {
       try {
         const parsed = new URL(stored);
-        if (parsed.hostname === window.location.hostname && parsed.port !== window.location.port) {
+        if (parsed.hostname === page.hostname && parsed.port !== page.port) {
           removePref(PREFS.apiBase);
         } else {
           return stored;

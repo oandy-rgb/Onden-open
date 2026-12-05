@@ -12,7 +12,7 @@
 //     made on this device has no space yet, so it keeps the stored one.
 
 import type { BindParams } from "sql.js";
-import type { ContentNode, NodeEdge, NotePointer } from "./api";
+import type { ContentNode, NodeEdge, NotePointer } from "@onden/contract";
 
 export type MirrorDb = { run: (sql: string, params?: BindParams) => unknown };
 

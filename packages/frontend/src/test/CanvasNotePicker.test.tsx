@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CanvasNotePicker from "../components/CanvasNotePicker";
-import { ApiError, noWorkspaceData, type Canvas, type ContentNode } from "../lib/api";
+import { ApiError, noWorkspaceData, type Canvas } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { addToast, getAppState, resetAppState } from "../lib/appStore";
 import { reportWriteFailure } from "../lib/data/writeErrors";
 import { setLocalePref } from "../lib/i18n";

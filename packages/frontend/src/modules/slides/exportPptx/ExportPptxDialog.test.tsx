@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ContentNode } from "../../../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const exportDeck = vi.fn();
 const downloadBlob = vi.fn();

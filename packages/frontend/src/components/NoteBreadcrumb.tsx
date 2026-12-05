@@ -1,5 +1,5 @@
 import { Suspense, useState } from "react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useT } from "../lib/i18n";
 import { collapseAncestors } from "../lib/noteLocation";
 import { Menu, MenuItem, Popover, usePopover, Pressable, keepFocus } from "./ui";

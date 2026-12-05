@@ -1,7 +1,8 @@
-import { ApiError, nodeNeedsBody, type Canvas, type ContentNode, type NodeEdge } from "./api";
+import { ApiError, type Canvas } from "./api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { toJsonCanvas, type ExportCard } from "./jsonCanvas";
 import { DEFAULT_CARD_H, DEFAULT_CARD_W } from "./cardGeometry";
-import { reads, WriteActionError } from "./data";
+import { reads, WriteActionError, nodeNeedsBody } from "./data";
 import { t } from "./i18n";
 import { drawsInGraph } from "./edgeKinds";
 import { decodeInk } from "@onden/markdown/ink";

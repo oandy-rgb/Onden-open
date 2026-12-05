@@ -13,7 +13,7 @@ import { noteAncestors } from "../lib/noteLocation";
 import { trackNoteTitle } from "../lib/noteTitleVisibility";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { useCapabilities, useIsOwner } from "../lib/capabilities";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { SaveStatus } from "../lib/appStore";
 import { useSaveNotice } from "../lib/useSaveNotice";
 import { getApiBase } from "../lib/api";

@@ -7,7 +7,8 @@ import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library
 vi.mock("@xyflow/react", () => ({ MarkerType: { ArrowClosed: "arrowclosed" } }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn(), apiFetch: vi.fn(async () => ({ ok: true, json: async () => [] })) }));
 vi.mock("../lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }) } }));
-import { noWorkspaceData, type Canvas, type ContentNode, type NodeEdge } from "../lib/api";
+import { noWorkspaceData, type Canvas } from "../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { resetEdgeKindsForTest } from "../lib/edgeKinds";
 import { reads } from "../lib/data";

@@ -17,7 +17,8 @@ vi.mock("react-force-graph-2d", async () => {
 });
 vi.mock("../../lib/api", async (original) => ({ ...await original<typeof import("../../lib/api")>(), apiFetch: vi.fn(async () => ({ ok: true, json: async () => [] })) }));
 import AllCardsGraph from "./AllCardsGraph";
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { linkTuning } from "./graphRoleForce";
 import { registerNoteSwitchModule } from "../../lib/nodeTags";
 let resize: ResizeObserverCallback;

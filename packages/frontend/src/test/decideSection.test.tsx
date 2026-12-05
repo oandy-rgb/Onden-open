@@ -17,7 +17,8 @@ import { DecisionsProvider } from "../hooks/DecisionsContext";
 import NoteDecisions from "../components/NoteDecisions";
 import DecideSection from "../modules/capture/DecideSection";
 import CaptureNavIndicator from "../modules/capture/CaptureNavIndicator";
-import { noWorkspaceData, type ContentNode, type InboxEvent, type PendingApproval } from "../lib/api";
+import { noWorkspaceData, type InboxEvent, type PendingApproval } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import type { SidebarInbox } from "../components/sidebarGroups";
 

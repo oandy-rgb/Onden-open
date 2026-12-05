@@ -2,7 +2,7 @@ import { useState } from "react";
 import { isInkPageAttr } from "@onden/markdown/ink";
 import { isSystemAttr } from "@onden/markdown";
 import { X } from "lucide-react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { LiveEvent } from "../lib/liveEvent";
 import type { ConflictPayload } from "../hooks/useAttributeConflicts";
 import { useT, tn } from "../lib/i18n";

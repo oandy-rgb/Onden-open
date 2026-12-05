@@ -7,7 +7,7 @@ vi.mock("./AllCardsGraph", () => ({
 }));
 import LocalGraphLens from "./LocalGraphLens";
 import { setGraphFocus, getGraphFocus, locationToSearch, recenterGraph, useUrlSync } from "../../hooks/useUrlLocation";
-import type { ContentNode, NodeEdge } from "../../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 
 const mk = (id: string, extra: Partial<ContentNode> = {}): ContentNode =>
   ({ id, title: id.toUpperCase(), slug: id, markdown: "", node_type: "content", source_type: "manual", ...extra }) as ContentNode;

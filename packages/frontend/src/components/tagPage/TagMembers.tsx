@@ -1,4 +1,5 @@
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import MemberList from "../MemberList";
 import type { FieldModel } from "./fieldModel";

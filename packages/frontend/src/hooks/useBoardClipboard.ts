@@ -10,7 +10,8 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { ReactFlowInstance } from "@xyflow/react";
 import { addToast } from "../lib/appStore";
-import type { CanvasData, ContentNode, NodeEdge } from "../lib/api";
+import type { CanvasData } from "../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import {
   buildBoardClip, cardFromText, DUPLICATE_OFFSET, heldBoardClip, holdBoardClip, isEmptyBoardClip,
   registerBoardDuplicate, shiftToAnchor, type BoardClip,

@@ -4,8 +4,7 @@
 // field) and a node the contract's own schema accepts must pass it, and the
 // field it keys nodes on must still exist in that schema.
 import { describe, it, expect } from "vitest";
-import { ServerNode } from "@onden/contract";
-import type { Bootstrap, ContentNode } from "../api";
+import { ServerNode, type Bootstrap, type ContentNode } from "@onden/contract";
 import type { SyncDelta } from "../localDb";
 import { assertBootstrapShape, assertSyncDeltaShape, WireShapeError } from "./wireShape";
 

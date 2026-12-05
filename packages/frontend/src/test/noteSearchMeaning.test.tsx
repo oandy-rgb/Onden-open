@@ -1,7 +1,8 @@
 // The one note search adds notes near the query's meaning, only when semantic search is on and the
 // device is online, always after the exact matches (lib/data/noteSearch.ts).
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 
 const apiMock = vi.fn();

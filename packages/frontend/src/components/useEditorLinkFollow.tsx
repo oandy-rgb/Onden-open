@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import type { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import EditorLinkChip from "./EditorLinkChip";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { editorLinkFollow, followLink, type LinkChip, type LinkFollowEnv } from "../lib/editorLinkFollow";
 import { resolveWikilink } from "../lib/wikilinks";
 import { readPartLink } from "../lib/blockLinks";

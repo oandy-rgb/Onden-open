@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { addToast, useAllNodes } from "../../lib/appStore";
-import { reads, writeErrors } from "../../lib/data";
-import { nodeNeedsBody } from "../../lib/api";
+import { reads, writeErrors, nodeNeedsBody } from "../../lib/data";
 import { useT, tn } from "../../lib/i18n";
 import { dateIdAt } from "../../lib/localDate";
 import { getPref, setPref, PREFS } from "../../lib/prefs";

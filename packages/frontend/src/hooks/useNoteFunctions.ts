@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { drafts, noteActionsFor, useShownStatus, useTasksRead, type ReadStatus } from "../lib/data";
 import { useAppSelector, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";

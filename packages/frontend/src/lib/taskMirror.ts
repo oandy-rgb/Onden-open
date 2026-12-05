@@ -1,5 +1,5 @@
 import type { Database } from "sql.js";
-import type { NodeTask } from "./api";
+import type { NodeTask } from "@onden/contract";
 
 // The local copy of the server's task rows (docs/architecture/tasks-module.md).
 // No imports beyond types: this file runs inside the local-DB worker, whose

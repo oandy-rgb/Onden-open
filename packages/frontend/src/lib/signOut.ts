@@ -4,7 +4,7 @@
 // lifetime, so nothing of this account's stores or writers outlives it
 // (accountStorage binds a page to one account).
 
-import { reloadPage } from "./api";
+import { reloadPage } from "./pageUrl";
 import { authClient } from "./auth-client";
 import { forgetVerifiedAccount } from "./accountStorage";
 import { WriteActionError, drafts } from "./data";

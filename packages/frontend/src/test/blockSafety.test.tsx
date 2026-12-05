@@ -9,7 +9,7 @@ import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { history, undo } from "@codemirror/commands";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 
 vi.mock("../lib/data/onlineWrite", async (importOriginal) => ({ ...await importOriginal<typeof import("../lib/data/onlineWrite")>(), sendWrite: vi.fn() }));

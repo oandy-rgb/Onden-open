@@ -1,7 +1,7 @@
 // lib/tasks/upcomingAgenda: the 接下來 agenda — a section per day with tasks, quiet days folded, 「之後」 past two weeks.
 import { describe, expect, it } from "vitest";
 import { AGENDA_DAYS, agendaWeek, toTaskItem, upcomingAgenda, type TaskItem } from "../lib/tasks";
-import type { NodeTask } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 
 const today = "2026-11-09"; // a Monday
 const item = (id: string, when: string | null, extra: Record<string, unknown> = {}): TaskItem =>

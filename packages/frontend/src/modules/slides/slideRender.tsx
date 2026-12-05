@@ -3,7 +3,7 @@
 // words look the same in both.
 import type { ReactNode } from "react";
 import { NotePreview } from "../../components/markdownSurfaces";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { WikilinkSource } from "../../lib/wikilinks";
 
 export function slideRenderer(nodes: ContentNode[], from: WikilinkSource | null | undefined, openNote?: (id: string) => void) {

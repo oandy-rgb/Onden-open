@@ -2,7 +2,7 @@
 // back, so a day shows what got done on it, not what is still open.
 
 import type { DayItem } from "@onden/markdown";
-import type { NodeTask } from "../../../lib/api";
+import type { NodeTask } from "@onden/contract";
 import { dateIdAt } from "../../../lib/localDate";
 import { taskDay } from "../../../lib/tasks";
 

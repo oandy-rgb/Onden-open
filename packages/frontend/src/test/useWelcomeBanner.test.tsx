@@ -23,7 +23,8 @@ const imported = vi.hoisted(() => ({ ids: new Set<string>() }));
 vi.mock("../hooks/useModuleFilter", () => ({ useModuleFilter: () => (id: string) => imported.ids.has(id) }));
 
 import { useWelcomeBanner } from "../hooks/useWelcomeBanner";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { hintsSeenStore } from "../lib/hintsSeenStore";
 

@@ -11,7 +11,7 @@ import { useMemo, useState } from "react";
 import { BacklinkSnippetView } from "../../../components/BacklinkSnippetView";
 import EmptyState from "../../../components/EmptyState";
 import { Button } from "../../../components/ui";
-import type { ContentNode } from "../../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useAppSelector } from "../../../lib/appStore";
 import { useWorkspaceTasksRead } from "../../../lib/data";
 import { findBacklinkSnippet } from "../../../lib/backlinks";

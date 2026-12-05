@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type React from "react";
-import type { CanvasData, NodeEdge } from "../lib/api";
+import type { CanvasData } from "../lib/api";
+import type { NodeEdge } from "@onden/contract";
 import type { TreeDepth } from "../lib/boardTree";
 import type { TreeMode } from "../lib/boardTreeSettings";
 import type { CardDisplaySettings } from "../lib/cardDisplay";

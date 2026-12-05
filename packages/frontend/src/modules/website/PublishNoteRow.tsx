@@ -1,4 +1,4 @@
-import { pageOrigin } from "../../lib/api";
+import { pageOrigin } from "../../lib/pageUrl";
 import { useEffect, useState } from "react";
 import { copyText } from "../../lib/clipboard";
 import { useTransientFlag } from "../../hooks/useTransientFlag";

@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useDismiss } from "../../hooks/useEscapeKey";
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useFieldUsage } from "../../hooks/useFieldUsage";
 import { useModuleFilter } from "../../hooks/useModuleFilter";
 import { useT } from "../../lib/i18n";

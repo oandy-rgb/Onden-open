@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { flattenSidebarTree, groupRootsBySpace } from "../lib/sidebarFlatten";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // A space just made has no notes. It must still be in the sidebar, with a way to start the first one.
 describe("a space with no notes yet", () => {

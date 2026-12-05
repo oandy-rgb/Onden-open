@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, type LucideIcon } from "lucide-react";
-import type { FieldDef } from "../../lib/api";
+import type { FieldDef } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import { VIEW_MODULES, type ViewModuleSpec } from "../../modules";
 import type { ViewChanges } from "../../lib/data";

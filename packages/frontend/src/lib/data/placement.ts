@@ -33,7 +33,7 @@
 // be shown. The server refuses a pin under a tag (parent_kind_mismatch) and
 // under the note itself (400); this rule also refuses the top level.
 
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { indexById, isUnder } from "../treeWalk";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 

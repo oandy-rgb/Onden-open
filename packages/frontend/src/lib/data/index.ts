@@ -55,6 +55,7 @@ export { accountPrefWriter } from "./accountPrefWriter";
 export { isBrowserOnline, prefersSavedData } from "../browserNetwork";
 export { dedupedGet, invalidateQueries, latestOnly } from "./queryCache";
 export { reads } from "./reads";
+export { nodeNeedsBody } from "./slimRow";
 /** A block added to the end of a note's text, or one block taken out of it, from outside its editor (an excerpt, a quote's
  *  embed, a quoted area of a page). Its code loads on the first call. */
 export { noteBodyEdits, loadNoteBodyEdits } from "./noteBodyEditsLazy";

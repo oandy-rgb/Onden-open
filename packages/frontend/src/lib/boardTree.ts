@@ -8,7 +8,7 @@
 // - where it goes: `boardTreePositions` (lib/treeLayout's mind-map layout);
 // - what a click on a branch changes: `toggleBranch`.
 
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { byUpdatedDesc } from "./noteOrder";
 import { layoutTree } from "./treeLayout";
 import { EXPANDED_CARD_MAX_H } from "./cardDisplay";

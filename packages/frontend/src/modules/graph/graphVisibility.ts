@@ -8,7 +8,8 @@
 // drawn: they are the app's own, not the person's (decisions-modules.md).
 // 「顯示」 can bring the two leftovers back.
 
-import type { ContentNode, NodeEdge, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import { drawsInGraph, TAG_LINK_KIND } from "../../lib/edgeKinds";
 import { appliedNoteTags, isShownNote, isTagShown, tagKind } from "../../lib/nodeTags";
 import { ancestorsOf, indexById } from "../../lib/treeWalk";

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import TagMembers from "../components/tagPage/TagMembers";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // A tag's page lists, after its notes, the paragraphs carrying the tag themselves (`{…}`), read from the server a page
 // at a time: each its words and its note, opening that note.

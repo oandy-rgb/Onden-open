@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { Pressable } from "../../components/ui";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import type { ContentNode, NodeEdge, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 import AllCardsGraph from "./AllCardsGraph";
 import { isSystemNode, tagsById } from "../../lib/systemNodes";
 import { isShownNote } from "../../lib/nodeTags";

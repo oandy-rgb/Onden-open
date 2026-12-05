@@ -30,7 +30,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { applySyncDelta } from "../../lib/data/storeOps";
-import { noWorkspaceData, type Bootstrap } from "../../lib/api";
+import { noWorkspaceData } from "../../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import type { AppliedSyncDelta } from "../../lib/localDb";
 import { forgetWatermark, takeAnswer, type AnswerOutcome } from "../../lib/data/writePositions";
 import { EVENT_POSITION_HEADER } from "@onden/markdown/contract";

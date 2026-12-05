@@ -4,11 +4,11 @@
 // published site; only embedDom (the app) imports this file.
 import { formatInkRegion, inkRegionToSvg, inkToSvg, type InkRegion, type InkRegionPicture } from "@onden/markdown/ink";
 import type { WikilinkNode } from "./wikilinks";
-import { reads } from "./data";
+import { reads, nodeNeedsBody } from "./data";
 import { drawingChangeSerial } from "./drawingChanges";
 import { mediaSrc } from "@onden/markdown";
 import { decodeNotePages, parsePdfPageKey } from "@onden/markdown/note-pages";
-import { ApiError, getApiBase, nodeNeedsBody } from "./api";
+import { ApiError, getApiBase } from "./api";
 import type { SourceNode } from "./embeds";
 import { registerModuleState } from "./moduleState";
 

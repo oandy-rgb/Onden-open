@@ -1,4 +1,5 @@
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { primeRssSources, type RssSource } from "../../modules/rss";
 
 /** Nodes and tags that make the given built-in functions "in use"

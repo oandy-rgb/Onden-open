@@ -11,7 +11,8 @@ import { destinationOfView, reopenDestination, useUrlSync, type AppView } from "
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import AppTopbar from "../components/AppTopbar";
 import type { NodeLens } from "../lib/nodeLens";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getAppState, resetAppState, setSelectedId, useAppSelector } from "../lib/appStore";
 import { clearPageScrollMemory } from "../lib/pageScrollRestore";

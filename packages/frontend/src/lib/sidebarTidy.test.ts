@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import type { ContentNode, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { tidySidebarRoots, withoutTasksNote } from "./sidebarTidy";
 import { tasksNoteId } from "./dayNode";
 

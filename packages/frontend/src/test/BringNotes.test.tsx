@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../lib/browserAppBridge", () => ({ eraseBrowserCopy: mocks.erase }));
 vi.mock("../lib/data", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/data")>()), reads: { workspace: { snapshotReadiness: mocks.readiness } } }));
-vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), reloadPage: mocks.reload }));
+vi.mock("../lib/pageUrl", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/pageUrl")>()), reloadPage: mocks.reload }));
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: mocks.confirm }));
 vi.mock("../lib/storagePersist", () => ({ storageStatus: mocks.storage }));
 

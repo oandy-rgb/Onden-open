@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { dropChanges, leftOverAge, planTodayChanges, toTaskItem, type TaskItem } from "../lib/tasks";
 import { dateIdAt } from "../lib/localDate";
-import type { NodeTask } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 
 const row = (id: string, when: string | null, extra: Partial<NodeTask> = {}): NodeTask => ({ id, node_id: null, title: id, status: "todo", when_date: when, due_date: when, ...extra });
 const item = (id: string, when: string | null, extra: Partial<NodeTask> = {}): TaskItem => toTaskItem(row(id, when, extra), () => undefined);

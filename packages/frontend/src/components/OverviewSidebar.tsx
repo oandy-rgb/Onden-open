@@ -5,7 +5,7 @@ import { MoreHorizontal, Pin, Plus, Search, Trash2 } from "lucide-react";
 import { holdSurface } from "../lib/touchHold";
 import "./OverviewSidebar.css";
 import "../styles/sidebar.css";
-import type { ContentNode, NotePointer } from "../lib/api";
+import type { ContentNode, NotePointer } from "@onden/contract";
 import { flattenSidebarTree, groupRootsBySpace, sidebarWindow, type FlatRow } from "../lib/sidebarFlatten";
 import { tidySidebarRoots, withoutTasksNote } from "../lib/sidebarTidy";
 import { compareChildren } from "../lib/childOrder";

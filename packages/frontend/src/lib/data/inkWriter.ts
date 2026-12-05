@@ -9,7 +9,7 @@ import { notifyInkVersionNotKept } from "../inkVersionNotice";
 import { mergeDropsSent } from "./inkMergeLoss";
 import type { InkDocument } from "../ink/types";
 import type { InkMultiPageDoc } from "../pdf";
-import type { NodeAttribute } from "../api";
+import type { NodeAttribute } from "@onden/contract";
 
 const commit = makeWriteLifecycle(domainContext);
 

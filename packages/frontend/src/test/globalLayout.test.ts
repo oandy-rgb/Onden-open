@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // Mirror of the layout logic in BuilderApp (kept in sync)
 const CARD_W = 260, CARD_H = 160, GAP_X = 40, GAP_Y = 40, COLS = 4, GROUP_GAP = 80;

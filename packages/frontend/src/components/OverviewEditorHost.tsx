@@ -1,5 +1,5 @@
 import { nodeHasClassTag } from "../lib/nodeTags";
-import { propertyWriter, taskWriter, usePendingWrites, drafts, dataSync, nodeMutations } from "../lib/data";
+import { propertyWriter, taskWriter, usePendingWrites, drafts, dataSync, nodeMutations, nodeNeedsBody } from "../lib/data";
 // The store-bound wrapper around OverviewEditor (H4 keystroke isolation).
 //
 // This is the ONLY component that subscribes to the draft slice — a keystroke
@@ -21,7 +21,6 @@ import NoteRelations from "./NoteRelations";
 import type { OpenNoteHistory } from "./NoteEditedLine";
 import { useVersionHistoryDialog, type NodeVersion } from "./NoteVersionHistory";
 import { useAppSelector, addToast, setSelectedId, setOverviewView, selectOverviewSelectedNode, useWorkspaceChecked, useOnline, useTagRows, useSelectedId, useAllNodes } from "../lib/appStore";
-import { nodeNeedsBody } from "../lib/api";
 import type { Tag } from "../lib/api";
 import { t } from "../lib/i18n";
 import { onWindow } from "../lib/globalEvents";

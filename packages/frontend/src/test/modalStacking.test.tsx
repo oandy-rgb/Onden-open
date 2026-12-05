@@ -14,7 +14,7 @@ import { NoteHistory } from "../components/history";
 import type { NoteHistoryVersion } from "../lib/history";
 import CommandPalette from "../components/CommandPalette";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { setLocalePref } from "../lib/i18n";
 // History rows read the session; the real store keeps a 1 s unmount timer that can outlive the test environment.
 vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));

@@ -6,7 +6,8 @@ import { useState, type ReactNode } from "react";
 import OverviewEditor from "../components/OverviewEditor";
 import type { NoteDisplayRow } from "../components/NoteActions";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
-import { apiFetch, type ContentNode } from "../lib/api";
+import { apiFetch } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getSplit, onSplitDrop, setRight } from "../lib/splitViewStore";
 
 // A wide screen shows the note one of three ways, picked from the icons beside ⋯

@@ -5,7 +5,7 @@
 // server's agenda and the exported list follow.
 
 import { taskBucket, taskHome, weekdayOf } from "@onden/markdown";
-import type { NodeTask } from "../api";
+import type { NodeTask } from "@onden/contract";
 import { addDays, daysBetween } from "../localDate";
 
 /** The task row. Fields past NodeTask are optional so the offline mirror's rows still type-check. */

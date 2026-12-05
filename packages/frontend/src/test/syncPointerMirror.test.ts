@@ -3,7 +3,7 @@
 // retire and cascade them.
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { AppliedSyncDelta } from "../lib/localDb";
-import type { Bootstrap, NotePointer } from "../lib/api";
+import type { Bootstrap, NotePointer } from "@onden/contract";
 import { applySyncDelta } from "../lib/data/storeOps";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));

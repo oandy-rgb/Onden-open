@@ -45,7 +45,7 @@ import JournalScreen from "../modules/daily/JournalScreen";
 import { rememberPickedDay } from "../modules/daily/pickedDay";
 import { sortChildren } from "../lib/childOrder";
 import { dayChildren, dayNotesByDate, parentsWithCaptures } from "../modules/daily/journal";
-import type { ContentNode, NodeTask } from "../lib/api";
+import type { ContentNode, NodeTask } from "@onden/contract";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { resetAppState, setData } from "../lib/appStore";

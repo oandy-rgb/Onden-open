@@ -16,7 +16,7 @@ vi.mock("../lib/localDb", async (original) => ({ ...await original<typeof import
 
 import WeekBoard from "../modules/daily/day/WeekBoard";
 import { registerTaskRefs, taskRefsFrom } from "../lib/taskRefs";
-import type { NodeTask } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { addDays } from "@onden/markdown";

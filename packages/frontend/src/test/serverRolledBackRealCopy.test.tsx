@@ -4,7 +4,7 @@
 // could not be done is still owed after a reload (the mark is in the copy) and the person is told once (#1794 review,
 // round 4, items 4 and 6).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { openWorker, reopen, rpc } from "./helpers/localDbWorkerHarness";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));

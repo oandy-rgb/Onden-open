@@ -1,6 +1,6 @@
 import { BOARD_CARDS_PER_REQUEST_MAX, BOARD_SECTIONS_PER_REQUEST_MAX } from "@onden/markdown";
-import type { BoardCardPatch, BoardSectionPatch } from "@onden/contract";
-import type { CanvasData, CanvasNodeEntry, CanvasSection, ContentNode } from "./api";
+import type { BoardCardPatch, BoardSectionPatch, ContentNode } from "@onden/contract";
+import type { CanvasData, CanvasNodeEntry, CanvasSection } from "./api";
 import { nodeHasTag, listsAsNote } from "./nodeTags";
 import { APPEND_GRID, DEFAULT_CARD_H, DEFAULT_CARD_W } from "./cardGeometry";
 

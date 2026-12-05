@@ -10,7 +10,7 @@
 // create sheet (components/CreateSheet) lists it.
 import { makeNoteFromFile, NEW_NOTE_ACCEPT } from "./fileIntake";
 import { Bookmark, FileText, LayoutDashboard, Hash, ListChecks, Pencil, Upload, type LucideIcon } from "lucide-react";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import type { CreateNote } from "./data";
 import { t } from "./i18n";
 import type { ModuleFilter } from "../modules";

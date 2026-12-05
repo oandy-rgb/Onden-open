@@ -12,7 +12,7 @@ vi.mock("../lib/accountStorage", () => ({
 
 import ConflictList from "../components/ConflictList";
 import { useAttributeConflicts } from "../hooks/useAttributeConflicts";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import type { LiveEvent } from "../lib/liveEvent";
 
 const conflict = (id: number, target: string): LiveEvent => ({

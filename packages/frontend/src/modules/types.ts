@@ -5,13 +5,13 @@
 import type { ComponentType, LazyExoticComponent } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { DayItem } from "@onden/markdown";
-import type { ContentNode, NodeEdge, NodeTask, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
 import type { TagFunctionSpec } from "../lib/tagModules";
 import type { SettingDef } from "../lib/settingsTypes";
 import type { ModuleUseData } from "../lib/moduleUse";
 import type { ShellFeature } from "../lib/shellFeatures";
 import type { ExecResponse } from "../lib/viewExec";
-import type { SuggestionItem } from "@onden/contract";
+import type { SuggestionItem, ContentNode, NodeEdge, NodeTask } from "@onden/contract";
 import type { CanvasMembership } from "@onden/contract";
 import type { TabId } from "../lib/settingsTab";
 

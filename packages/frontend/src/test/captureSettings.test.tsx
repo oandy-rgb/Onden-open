@@ -17,7 +17,8 @@ import { captureDestinationPref } from "../modules/capture/captureDestination";
 import { BUILT_IN_SETTINGS, MODULE_SETTINGS } from "../modules";
 import { TABS } from "../settings/registry";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, setData } from "../lib/appStore";
 
 const note = (id: string, title: string, extra: Partial<ContentNode> = {}): ContentNode =>

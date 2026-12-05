@@ -6,7 +6,8 @@
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { Canvas, ContentNode } from "../lib/api";
+import type { Canvas } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { noWorkspaceData } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useOnline } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import { useT } from "../lib/i18n";

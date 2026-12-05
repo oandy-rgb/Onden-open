@@ -11,7 +11,7 @@ import { useFieldSave } from "./useFieldSave";
 // page (user decision 2026-10-18).
 
 import { useEffect, useState } from "react";
-import type { NodeAttribute } from "../../lib/api";
+import type { NodeAttribute } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import { isEnterKey, isEscapeKey } from "../../lib/keys";
 import { Checkbox, Pressable, TextField } from "../ui";

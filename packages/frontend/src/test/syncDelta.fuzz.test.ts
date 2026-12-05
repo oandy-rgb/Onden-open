@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { applySyncDelta, isEmptyDelta } from "../lib/data/storeOps";
 import { membershipDigestOf, MEMBERSHIP_BUCKET_CHARS } from "../lib/data/membershipDigest";
 import { membershipDigestOf as serverDigest } from "../../../backend/src/services/sync/membership";
-import type { Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import type { AppliedSyncDelta } from "../lib/localDb";
 import { anyString, fuzzParams } from "./fuzzSupport";
 

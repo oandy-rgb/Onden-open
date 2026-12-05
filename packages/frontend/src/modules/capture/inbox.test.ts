@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ContentNode, Tag } from "../../lib/api";
+import type { Tag } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { capturesOnDay, inboxTagId, isPendingCapture, pendingCaptures } from "./inbox";
 
 vi.mock("../../lib/localDate", async (original) => ({

@@ -34,7 +34,7 @@ async function openWorker() {
   await ok("initLocalDb");
 }
 
-import type { Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { SLIM_MODE_NODE_THRESHOLD } from "../lib/slimMode";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

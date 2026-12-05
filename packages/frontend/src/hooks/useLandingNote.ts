@@ -6,7 +6,7 @@ import { currentEntryId, landingHistory, navigate, parseLocation, type AppLocati
 import { PREFS, getPref } from "../lib/prefs";
 import { consumeFirstRunLanding, useFirstRunLanding } from "../lib/firstRunLanding";
 import type { useUiMode } from "./useUiMode";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { nodeOf } from "../lib/nodeIndex";
 import { isTag } from "@onden/markdown/contract";
 

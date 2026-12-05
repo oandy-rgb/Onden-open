@@ -3,7 +3,7 @@
 // order the local database happens to hold its rows. A synced edit rewrites
 // the row (and used to move it last).
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import type { Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));
 vi.mock("../lib/indexedDbStorage", () => ({

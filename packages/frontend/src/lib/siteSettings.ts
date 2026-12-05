@@ -5,7 +5,7 @@
 // call sites (hook → deps → returns → BuilderApp destructure → settings
 // object → onSettingsChange → two duplicated SiteSettings types → …).
 
-import type { SiteConfig } from "./api";
+import type { SiteConfig } from "@onden/contract";
 import { resolveLocale } from "./i18n";
 
 export type SiteSettings = {

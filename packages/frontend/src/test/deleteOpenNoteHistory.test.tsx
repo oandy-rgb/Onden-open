@@ -6,7 +6,8 @@ import { act, render, renderHook, screen, waitFor, fireEvent } from "@testing-li
 import { useUrlSync } from "../hooks/useUrlLocation";
 import OverviewEditorHost from "../components/OverviewEditorHost";
 import { nodeActions } from "../lib/data";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getAppState, resetAppState, setSelectedId, useAppSelector } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";

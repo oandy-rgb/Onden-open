@@ -15,7 +15,7 @@
 
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { boardTreePositions, computeBoardTree, TREE_CHILD_PAGE, TREE_DEPTHS, type TreeNoteEntry } from "../../lib/boardTree";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 

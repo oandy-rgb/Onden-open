@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { FileText, LayoutDashboard, Plus, Table2, type LucideIcon } from "lucide-react";
-import type { FieldDef } from "../../lib/api";
+import type { FieldDef } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
 import { CANVAS_TAB, defaultTabKey, keepsFirstPlace, type ViewTab } from "../../lib/viewTabs";

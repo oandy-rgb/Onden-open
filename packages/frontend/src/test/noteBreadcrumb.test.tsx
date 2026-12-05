@@ -4,7 +4,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import NoteBreadcrumb from "../components/NoteBreadcrumb";
 import { resetAppState } from "../lib/appStore";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { noWorkspaceData } from "../lib/api";
 import { setLocalePref } from "../lib/i18n";
 

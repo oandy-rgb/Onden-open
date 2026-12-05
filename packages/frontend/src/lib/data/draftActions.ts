@@ -12,7 +12,8 @@
 // a flush saves the right node even after selection moved on.
 
 import { restoreEditorChanges, takeEditorChanges } from "../editorChangeLog";
-import { type ContentNode, nodeNeedsBody } from "../api";
+import { nodeNeedsBody } from "./slimRow";
+import type { ContentNode } from "@onden/contract";
 import { createSaveDebounce, SAVE_DEBOUNCE_MS } from "../persistScheduler";
 import { noteWriter } from "./domainWriters";
 import { t } from "../i18n";

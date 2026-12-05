@@ -19,8 +19,8 @@
 // policy-gated one) must not strand the rest of the merge. They are counted
 // and reported to the caller instead of vanishing into a bare catch.
 
-import { nodeNeedsBody, type ContentNode } from "./api";
-import { reads, writersFor } from "./data";
+import type { ContentNode } from "@onden/contract";
+import { reads, writersFor, nodeNeedsBody } from "./data";
 
 // The merge reports one count; individual failures are not toasted.
 const mergeWriter = writersFor({ notify: () => {} }).note;

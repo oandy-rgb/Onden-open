@@ -78,7 +78,7 @@ vi.mock("../../../../backend/src/auth", () => ({
 }));
 
 import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER } from "@onden/markdown";
-import { nodeNeedsBody } from "../../lib/api";
+import { nodeNeedsBody } from "../../lib/data";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 import { RealBackendWorld, type Fate, type Handled } from "../helpers/realBackendWorld";
 import { dataCtx, tabContext, type Tab } from "../helpers/tabWorld";

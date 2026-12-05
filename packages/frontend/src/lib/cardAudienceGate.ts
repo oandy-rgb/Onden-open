@@ -3,7 +3,7 @@
 // Kept apart from lib/boardCardAudience (which looks things up) so the workspace only loads that
 // logic when a note is placed; this store is all the boot code needs to know when to show the screen.
 import { useSyncExternalStore } from "react";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import type { MovePreviewNumericEpoch, Space } from "./spaces";
 
 export type AudienceChoice = "move" | "keep" | "cancel";

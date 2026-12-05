@@ -4,7 +4,7 @@
 // the first paint applies the same projection on the main thread from the
 // queue read once, so the user's own pending edits are never shown reverted,
 // not even for the frames before the worker answers.
-import type { Bootstrap, ContentNode } from "../api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import type { PendingWrite } from "../localDb";
 import { missingPendingNoteCreations, projectPendingNoteText } from "../pendingNoteProjection";
 

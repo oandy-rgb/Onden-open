@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { canPlaceUnder, noteStructure, runBackgroundWrite, tagWriter } from "../lib/data";
 import { addToast, getAppState, getNode } from "../lib/appStore";
 import { t } from "../lib/i18n";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useCapabilities } from "../lib/capabilities";
 import { spaceLabel, useSpaces, type Space } from "../lib/spaces";
 import { groupNodes } from "../lib/utils";

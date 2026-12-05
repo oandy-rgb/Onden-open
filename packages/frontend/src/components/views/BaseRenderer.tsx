@@ -9,7 +9,7 @@
 // for now the eval module only sees frontmatter + class_tag_names.
 
 import { useMemo } from "react";
-import type { ContentNode, SchemaField } from "../../lib/api";
+import type { ContentNode, SchemaField } from "@onden/contract";
 import { parseBaseSpec } from "@onden/markdown";
 import {
   applyView, attributeValueTypes, linkTargetsResolver, type EvalNode,

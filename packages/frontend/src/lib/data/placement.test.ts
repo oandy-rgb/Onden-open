@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { canPlaceUnder, placementCandidates, placementRefusal } from "./placement";
 
 describe("canPlaceUnder (tag tree and note tree are separate)", () => {

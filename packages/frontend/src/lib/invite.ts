@@ -10,8 +10,8 @@
 //     workspace mounts (InviteClaimGate) — so no other request can make the
 //     login an ordinary viewer first.
 // The server decides everything; the token here proves nothing by itself.
-import { readUrlParams, stripUrlParams } from "./pageUrl";
-import { getApiBase, pageOrigin } from "./api";
+import { readUrlParams, stripUrlParams, pageOrigin } from "./pageUrl";
+import { getApiBase } from "./api";
 import { SESSION_KEYS, readSession, removeSession, writeSession } from "./sessionPrefs";
 
 const COOKIE = "onden_invite";

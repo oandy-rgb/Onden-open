@@ -34,7 +34,8 @@ vi.mock("../lib/localDb", async () => {
 });
 
 import MarkdownEditor from "../components/MarkdownEditor";
-import { ApiError, nodeNeedsBody, type ContentNode } from "../lib/api";
+import { ApiError } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { ownerData } from "./ownerData";
 import { getAppState, getNode, resetAppState, selectOverviewSelectedNode, setData, subscribeApp } from "../lib/appStore";
 import {
@@ -49,7 +50,7 @@ import { setPending } from "../lib/data/syncStatus";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { world } from "./helpers/saveWorld";
 world.onResponse = (path, init, response) => responses.listener?.(path, init, response as unknown as Response);
-import { dataSync } from "../lib/data";
+import { dataSync, nodeNeedsBody } from "../lib/data";
 
 bindAccountStorage("u", "");
 world.makeApiError = (status) => new ApiError(status, JSON.stringify({ error: "x" }));

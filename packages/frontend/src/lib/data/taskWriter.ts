@@ -1,5 +1,5 @@
 import { reminderAfterMove } from "@onden/markdown/contract";
-import type { NodeTask } from "../api";
+import type { NodeTask } from "@onden/contract";
 import { upsertTask, removeTask } from "../localDb";
 import { randomUUID } from "../uuid";
 import { workspaceDayStartHour } from "../localDate";

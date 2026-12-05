@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { ancestorsOf, indexById, isUnder, subtreeIdsOf } from "../lib/treeWalk";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // Fix #3 (node-switch perf) replaced the NodeInspector Parent picker's O(n²)
 // per-candidate ancestor walk with ONE BFS over a childrenByParent map

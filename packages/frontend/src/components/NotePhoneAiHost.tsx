@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { useNoteAiPanel } from "../lib/notePhoneAi";
 

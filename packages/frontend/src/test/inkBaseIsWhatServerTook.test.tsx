@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { mergeInk, noteDoc, notePages, type InkDocument, type InkPages } from "@onden/markdown/ink";
 import { INK_COLORS } from "../components/InkToolbar";
 import { INK_SIZES } from "../lib/inkSizes";

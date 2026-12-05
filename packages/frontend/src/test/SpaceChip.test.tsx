@@ -4,7 +4,7 @@ import SpaceChip from "../components/SpaceChip";
 import { resetSpacesForTest } from "../lib/spaces";
 import { setLocalePref } from "../lib/i18n";
 import { resetAppState } from "../lib/appStore";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // The note's space next to its title (docs/architecture/spaces.md): hidden
 // on tags; opening it names who can see the note and a move

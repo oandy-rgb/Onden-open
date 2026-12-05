@@ -1,5 +1,6 @@
 import { Suspense, useId, useState } from "react";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useT } from "../lib/i18n";
 import { appliedNoteTags } from "../lib/nodeTags";
 import { lazyWithReload } from "../lib/lazyWithReload";

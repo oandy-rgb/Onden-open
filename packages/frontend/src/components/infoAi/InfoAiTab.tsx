@@ -1,4 +1,4 @@
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { NoteAiConversation } from "./NoteAiConversation";
 import { useNoteAi } from "./useNoteAi";
 

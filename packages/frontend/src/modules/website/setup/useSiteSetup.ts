@@ -4,7 +4,7 @@
 // design_stale handling and offline copy as the old home studio.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { validateDesign, type SiteDesign } from "@onden/site";
-import type { Bootstrap } from "../../../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { nodeTagIds } from "../../../lib/nodeTags";
 import type { SiteData } from "../../../components/siteFrame";
 import { queueDesignSave } from "../studio/designAutosave";

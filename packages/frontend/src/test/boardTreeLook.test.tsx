@@ -8,7 +8,8 @@ let displaySettings: CardDisplaySettings = {};
 vi.mock("../hooks/useBoardTreeSettings", () => ({ useBoardTreeSettings: () => ({ settings: { mode: "auto" }, save: vi.fn() }) }));
 vi.mock("../hooks/useBoardDisplaySettings", () => ({ useBoardDisplaySettings: () => ({ settings: displaySettings, save: vi.fn() }) }));
 import { useBoardTree } from "../hooks/useBoardTree";
-import type { Canvas, ContentNode } from "../lib/api";
+import type { Canvas } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { EXPANDED_CARD_MAX_H, FOLDED_CARD_H, type CardDisplaySettings } from "../lib/cardDisplay";
 
 const note = (id: string, parent: string | null, minute = 0): ContentNode =>

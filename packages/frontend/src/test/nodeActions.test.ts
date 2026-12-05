@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { makeNodeActions } from "../lib/data/nodeActions";
 
 const note = { id: "n1", title: "Note", node_type: "content" } as ContentNode;

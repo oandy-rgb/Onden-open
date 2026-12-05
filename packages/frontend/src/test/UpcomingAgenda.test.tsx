@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import UpcomingAgenda from "../modules/tasks/UpcomingAgenda";
 import TaskRow from "../modules/tasks/TaskRow";
 import { toTaskItem, type TaskItem } from "../lib/tasks";
-import type { NodeTask } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 
 const today = "2026-11-09"; // Monday
 const item = (id: string, when: string, extra: Record<string, unknown> = {}): TaskItem =>

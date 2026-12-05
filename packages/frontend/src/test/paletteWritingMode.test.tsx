@@ -6,7 +6,7 @@ import OverviewEditor from "../components/OverviewEditor";
 import { useCommandPalette } from "../hooks/useCommandPalette";
 import { usePaletteState } from "../hooks/usePaletteState";
 import { capabilitiesFor } from "../lib/capabilities";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // 指令面板的「寫作模式」不再點按鈕（⋯ › 顯示… 裡的選單項不在頁面上），
 // 而是發出請求，由目前開著的筆記編輯器進入寫作模式。

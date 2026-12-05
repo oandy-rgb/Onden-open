@@ -4,7 +4,8 @@ import { describe, it, expect, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 vi.mock("@xyflow/react", () => ({ MarkerType: { ArrowClosed: "arrowclosed" } }));
 import { useGraphLayout } from "../hooks/useGraphLayout";
-import type { ContentNode, Canvas } from "../lib/api";
+import type { Canvas } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { FOLDED_CARD_H } from "../lib/cardDisplay";
 
 const nodes: ContentNode[] = Array.from({ length: 20 }, (_, i) => ({

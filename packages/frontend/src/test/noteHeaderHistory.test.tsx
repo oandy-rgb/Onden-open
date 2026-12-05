@@ -6,7 +6,8 @@ vi.mock("../lib/localDb", () => ({
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import OverviewEditorHost from "../components/OverviewEditorHost";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 // History rows read the session; the real store keeps a 1 s unmount timer that can outlive the test environment.

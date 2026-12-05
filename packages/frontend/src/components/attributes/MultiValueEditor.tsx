@@ -12,7 +12,7 @@ import { runBackgroundWrite } from "../../lib/data";
 import { useMemo } from "react";
 import { attributeValues, encodeValues } from "@onden/markdown";
 import { Plus, X } from "lucide-react";
-import type { ContentNode, SchemaField } from "../../lib/api";
+import type { ContentNode, SchemaField } from "@onden/contract";
 import { SchemaRow } from "./SchemaRow";
 import { useT } from "../../lib/i18n";
 import { Pressable } from "../ui";

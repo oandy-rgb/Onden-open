@@ -19,7 +19,8 @@
 import { isBrowserOnline } from "../browserNetwork";
 import { loadFuse } from "../lazyFuse";
 import { parseSearchQuery, type Snippet } from "@onden/markdown";
-import { api, type ContentNode } from "../api";
+import { api } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { shellFeatureOnIn } from "../shellFeatures";
 import { moduleReads } from "./moduleReads";
 import { getAppState, selectSearchableNodes } from "../appStore";

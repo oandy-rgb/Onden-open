@@ -1,6 +1,8 @@
 import { stripTrailing } from "./textScan";
-import { ApiError, getApiBase, nodeNeedsBody, type ContentNode, pageHref, pageOrigin } from "./api";
-import { reads, WriteActionError } from "./data";
+import { ApiError, getApiBase } from "./api";
+import { pageHref, pageOrigin } from "./pageUrl";
+import type { ContentNode } from "@onden/contract";
+import { reads, WriteActionError, nodeNeedsBody } from "./data";
 import { t } from "./i18n";
 import { mediaUrl, rewriteMediaRefs, cutToBytes, embedMatches, hasLinkPath, type PartLinkExportMode } from "@onden/markdown";
 import { downloadBlob } from "./download";

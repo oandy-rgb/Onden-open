@@ -1,6 +1,6 @@
 import { compareChildren, sortChildren } from "@onden/markdown";
 import { keysBetween } from "@onden/markdown/contract";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { isPinned } from "./noteMarks";
 import { isTag } from "@onden/markdown/contract";
 

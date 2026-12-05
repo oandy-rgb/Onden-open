@@ -26,7 +26,8 @@ vi.mock("../lib/localDb", async (original) => {
 
 import * as localDb from "../lib/localDb";
 import { getAccountStorageScope, bindAccountStorage } from "../lib/accountStorage";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, setData, setOnline } from "../lib/appStore";
 import { dayNotes, dayNoteParentSetting, PersonalSpaceUnknownError } from "../lib/data";
 import { dayNoteId, findDayNode, tasksNoteId } from "../lib/dayNode";

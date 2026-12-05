@@ -20,7 +20,7 @@ import { taskRefsFrom, registerTaskRefs } from "../lib/taskRefs";
 import TimelinePlanner from "../modules/daily/day/TimelinePlanner";
 import { itemSpan, moveSpan, resizeSpan, slotSpan } from "../modules/daily/day/timelineDrag";
 import { KEY_COMMIT_MS } from "../modules/daily/day/useBlockDrag";
-import type { NodeTask } from "../lib/api";
+import type { NodeTask } from "@onden/contract";
 import { getAppState, resetAppState, setData, useAppSelector } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { todayId, setWorkspaceTimeZoneSource } from "../lib/localDate";

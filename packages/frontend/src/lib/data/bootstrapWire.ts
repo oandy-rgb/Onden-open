@@ -5,7 +5,7 @@
 // id, nulls, defaults and tag/actor lists restored, and flat `attributes`
 // rows — so syncEngine.fetchBootstrap carries on with attrs_omitted as before.
 
-import type { Bootstrap } from "../api";
+import type { Bootstrap } from "@onden/contract";
 
 /** Sent by fetchBootstrap. An older server does not know it and answers in
  *  the lean-less shape, which decodeBootstrapWire passes through. */

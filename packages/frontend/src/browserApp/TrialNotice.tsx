@@ -5,7 +5,7 @@ import type { BridgeSaveState } from "@onden/markdown";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { Button, Modal } from "../components/ui";
 import { addToast } from "../lib/appStore";
-import { reloadPage } from "../lib/api";
+import { reloadPage } from "../lib/pageUrl";
 import { t } from "../lib/i18n";
 import { announceDownload, eraseBrowserCopy, readBrowserAppState, removeSampleNotes } from "../lib/browserAppBridge";
 import {

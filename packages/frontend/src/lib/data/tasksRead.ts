@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useBootstrapped, useOnline, useTaskRows } from "../appStore";
-import type { NodeTask } from "../api";
+import type { NodeTask } from "@onden/contract";
 import { writeTargets, type TargetedWrite, type WriteTarget } from "../pendingWriteTargets";
 import { getRecoveryWrites, subscribeRecovery } from "./writeRecovery";
 import { readStatusOf, type Read } from "./readStatus";

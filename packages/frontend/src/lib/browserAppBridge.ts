@@ -9,7 +9,7 @@
 // Also here: EventSource, rebuilt on the same bridge, because /api/events/stream is a fetch that never ends.
 
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, type BrowserAppState } from "@onden/markdown";
-import { pageOrigin } from "../lib/api";
+import { pageOrigin } from "./pageUrl";
 import { documentBaseUrl } from "../lib/documentAccess";
 import { addToast } from "../lib/appStore";
 import { downloadBlob } from "../lib/download";

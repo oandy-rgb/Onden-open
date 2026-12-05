@@ -26,7 +26,8 @@ vi.mock("../lib/fileSystemStorage", () => ({
 
 import * as localDb from "../lib/localDb";
 import { bindAccountStorage, getAccountStorageScope } from "../lib/accountStorage";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { getAppState, resetAppState, subscribeApp } from "../lib/appStore";
 import { dayNotes, dayNoteParentSetting } from "../lib/data";
 import { attachConnectivity, RECONNECT_RETRY_MS } from "../lib/data/connectivity";

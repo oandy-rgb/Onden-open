@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { HANDWRITING_LAYOUT } from "@onden/markdown";
 import { CONTENT_LAYOUT } from "@onden/markdown/contract";
 import { FileText, LayoutDashboard } from "lucide-react";
-import type { FieldDef } from "../../lib/api";
+import type { FieldDef } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import { useCanvasImported, useModuleFilter } from "../../hooks/useModuleFilter";
 import { NOTE_VIEW_MODULES, hiddenNoteViewLayouts } from "../../modules";

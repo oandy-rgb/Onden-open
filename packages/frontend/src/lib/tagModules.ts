@@ -1,6 +1,7 @@
 import type { ComponentType, LazyExoticComponent } from "react";
 import type { LucideIcon } from "lucide-react";
-import type { ContentNode, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { nodeTagIds } from "./nodeTags";
 import { isNote } from "@onden/markdown/contract";
 

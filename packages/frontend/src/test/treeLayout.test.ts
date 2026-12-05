@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { computeTreeLayout } from "../lib/treeLayout";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // Canvas "Auto-arrange as tree" geometry. Pure: depth → x columns, siblings
 // stack vertically, a parent centers on its children's span, collapsed

@@ -9,7 +9,8 @@ vi.mock("../hooks/useBoardDisplaySettings", () => ({ useBoardDisplaySettings: ()
 vi.mock("../lib/edgeKinds", async (original) => ({ ...(await original<typeof import("../lib/edgeKinds")>()), useEdgeKinds: () => ({ color: () => "#888888", label: (kind: string) => kind }) }));
 import { useGraphLayout } from "../hooks/useGraphLayout";
 import { useBoardTree } from "../hooks/useBoardTree";
-import type { Canvas, ContentNode } from "../lib/api";
+import type { Canvas } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const note = (id: string, parent: string | null = null, tags: string[] = []): ContentNode =>
   ({ id, title: id, slug: id, markdown: "", node_type: "content", source_type: "manual", parent_id: parent, hidden: false, label_tag_ids: tags,

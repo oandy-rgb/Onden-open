@@ -2,7 +2,7 @@ import { bindAccountStorage } from "../../../lib/accountStorage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { defaultDesignV2, validateDesign, type PuckComponentData, type PuckData, type SiteDesign } from "@onden/site";
-import type { Bootstrap } from "../../../lib/api";
+import type { Bootstrap } from "@onden/contract";
 
 vi.mock("../../../lib/api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../../../lib/api")>();

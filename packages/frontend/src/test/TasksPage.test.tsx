@@ -1,7 +1,8 @@
 import { bindAccountStorage } from "../lib/accountStorage";
 import { setPending } from "../lib/data/syncStatus";
 import { getAppState, setAppState } from "../lib/appStore";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";

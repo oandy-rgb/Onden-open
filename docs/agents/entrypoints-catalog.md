@@ -604,9 +604,9 @@ import { isBrowserOnline } from "./lib/browserNetwork";`
 
 ### 要讀或改網址列（目前在哪個畫面、哪則筆記；外部帶進來的一次性參數）
 
-- 入口：`frontend/src/hooks/useUrlLocation.ts`（`readLocation`、`parseLocation`、`locationToSearch`、`useUrlSync`、`navigate`、`goBackInApp`、`canGoBackInApp`）；`frontend/src/hooks/useHistoryEntry.ts`（`useHistoryEntry`）；`frontend/src/lib/pageUrl.ts`（`readUrlParams`、`stripUrlParams`、`pageOrigin`）　項目 `url-location`
+- 入口：`frontend/src/hooks/useUrlLocation.ts`（`readLocation`、`parseLocation`、`locationToSearch`、`useUrlSync`、`navigate`、`goBackInApp`、`canGoBackInApp`）；`frontend/src/hooks/useHistoryEntry.ts`（`useHistoryEntry`）；`frontend/src/lib/pageUrl.ts`（`readUrlParams`、`stripUrlParams`、`pageOrigin`、`pageHref`、`reloadPage`）　項目 `url-location`
 - 寫法：`import { readLocation } from "./hooks/useUrlLocation";`
-- 取代：history.pushState、popstate、window.location、window.history.replaceState；這次導向留不留歷史（navigate）、詳細畫面讓返回鍵回到列表（useHistoryEntry）、手機 ‹ 與返回鍵一致（goBackInApp）
+- 取代：history.pushState、popstate、window.location（含 location.reload）、window.history.replaceState；這次導向留不留歷史（navigate）、詳細畫面讓返回鍵回到列表（useHistoryEntry）、手機 ‹ 與返回鍵一致（goBackInApp）
 - 守門：`fe-platform-global:history`、`fe-platform-global:location`、`guard:dup-b2-interaction-a`、`guard:nav-ui`
 - 為什麼：讀寫網址（現在在哪個畫面、哪則筆記）用它。自己 pushState 會讓返回鍵和重新整理回到錯的地方。
 
@@ -614,8 +614,7 @@ import { isBrowserOnline } from "./lib/browserNetwork";`
 
 - 入口：`frontend/src/lib/api.ts`（`getApiBase`、`apiFetch`、`api`）　項目 `api-base`
 - 寫法：`import { getApiBase } from "./lib/api";`
-- 取代：自己用 location 算伺服器位址、直接 fetch
-- 守門：`fe-platform-global:location`
+- 取代：自己算伺服器位址、直接 fetch
 - 為什麼：呼叫伺服器一律用它。它處理伺服器位址、登入狀態、逾時與錯誤格式；自己 fetch 會漏掉其中之一。
 
 ### 要產生新的 UUID（用戶端建立的 id）
@@ -1400,7 +1399,7 @@ export const words = partLinkWords("筆記/開頭", { nodes: [], from: null });`
 ### 用 id 找一個筆記／節點（某份 AppData 的全部節點：store、DataCtx 的 ctx.data、預覽或網站快照的 data）
 
 - 入口：`frontend/src/lib/appStore.ts`（`getNode`、`useNode`）；`frontend/src/lib/nodeIndex.ts`（`nodeOf`）　項目 `store-node-by-id`
-- 寫法：`import type { Bootstrap } from "./lib/api";
+- 寫法：`import type { Bootstrap } from "@onden/contract";
 import { getNode } from "./lib/appStore";
 import { nodeOf } from "./lib/nodeIndex";
 const title = (id: string) => getNode(id)?.title; // 元件內改用 useNode(id)

@@ -1,4 +1,4 @@
-import { api, type ContentNode } from "../api";
+import { api } from "../api";
 import { upsertAttribute, upsertNode } from "../localDb";
 import type { InkKind } from "@onden/markdown/ink";
 import { t } from "../i18n";
@@ -9,7 +9,7 @@ import type { DataCtx } from "./types";
 import type { RewindRequest, RunUndoResult } from "../history";
 import { nodeOf } from "../nodeIndex";
 import { announceDrawingRestored } from "../drawingChanges";
-import type { RestoreVersionRequest, RewindResult, RewindUndoResult } from "@onden/contract";
+import type { RestoreVersionRequest, RewindResult, RewindUndoResult, ContentNode } from "@onden/contract";
 
 export function makeNoteHistoryWriter(ctx: DataCtx) {
   const onlineOperation = makeOnlineOperation(ctx);

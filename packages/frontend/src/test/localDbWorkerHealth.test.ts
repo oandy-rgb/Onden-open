@@ -11,7 +11,7 @@ import {
 import { _resetLocalCopyForTests, getLocalCopyState, subscribeLocalCopy, type LocalCopyState } from "../lib/localCopyState";
 import { localDbErrorCode } from "../lib/localDbErrors";
 import { bindAccountStorage } from "../lib/accountStorage";
-import type { Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 
 /** lib/localDb's liveness limit (LOCAL_DB_UNRESPONSIVE_MS, not exported): no answer for this long ends a worker. */
 const LOCAL_DB_UNRESPONSIVE_MS = 20_000;

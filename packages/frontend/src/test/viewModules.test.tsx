@@ -13,7 +13,7 @@ import { usePopover } from "../components/ui";
 import { calendarDateField } from "../components/viewLayoutKit";
 import ModuleLibrary from "../components/ModuleLibrary";
 import { MODULES, inModuleLibrary, isAlwaysOn } from "../modules";
-import type { FieldDef } from "../lib/api";
+import type { FieldDef } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 
 function workspace(modules: string[] | null) {

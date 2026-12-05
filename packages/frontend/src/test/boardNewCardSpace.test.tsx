@@ -7,7 +7,8 @@ vi.mock("../lib/data", async (original) => {
 });
 import { useCanvasActions } from "../hooks/useCanvasActions";
 import { useNodeCreation } from "../hooks/useNodeCreation";
-import type { Bootstrap, Canvas, ContentNode } from "../lib/api";
+import type { Canvas } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import { boardSpaceId } from "../lib/boardLayout";
 
 // A note made ON a board is made in the board's space, so everybody who sees the board sees its

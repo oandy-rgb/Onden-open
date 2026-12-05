@@ -6,15 +6,11 @@
 //
 // A response shape that only one view renders stays declared in that view;
 // those reads take it as a type parameter. Shapes shared across the app come
-// from lib/api or lib/data.
+// from @onden/contract or lib/data.
 
 import { DEVICE_FILE_PATH } from "@onden/markdown/contract";
 import type { SnapshotReadiness } from "../deviceFile";
-import {
-  api, apiFetch, nodeNeedsBody, postRead, postReadResponse,
-  type Bootstrap, type ContentNode, type InboxEvent, type InboxFacets, type InboxGroup,
-  type NodeAttribute, type PendingApproval,
-} from "../api";
+import { api, apiFetch, postRead, postReadResponse, type InboxEvent, type InboxFacets, type InboxGroup, type PendingApproval } from "../api";
 import { hasPendingWrite } from "./writeQueue";
 import { dedupedGet } from "./queryCache";
 import { writeTargets, type TargetedWrite } from "../pendingWriteTargets";
@@ -25,7 +21,8 @@ import type { Agenda } from "./taskAgenda";
 import { viewOwnerPath, type ViewOwner } from "./viewOwner";
 import { moduleReads } from "./moduleReads";
 import { searchNotes } from "./noteSearch";
-import type { AiCredentialTestRequest, AiCredentialTestResult, BlockCitationRow, BlockHome, DayInkChange, FocusSession, InkEdit, NoteParagraph, Page } from "@onden/contract";
+import { nodeNeedsBody } from "./slimRow";
+import type { AiCredentialTestRequest, AiCredentialTestResult, BlockCitationRow, BlockHome, DayInkChange, FocusSession, InkEdit, NoteParagraph, Page, Bootstrap, ContentNode, NodeAttribute } from "@onden/contract";
 
 export type { NoteSearchOutcome, NoteSearchRow } from "./noteSearch";
 /** `actor_kind`: who wrote it as the server words it ('session': a temporary session, sent with no name; services/authorName.ts). */

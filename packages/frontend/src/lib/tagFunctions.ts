@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
-import type { Tag, Workspace } from "./api";
+import type { Tag } from "./api";
+import type { Workspace } from "@onden/contract";
 import { t } from "./i18n";
 import { getPrefJson, setPrefJson, PREFS } from "./prefs";
 import { functionModule, moduleTagOf, type TagFunctionSpec } from "./tagModules";

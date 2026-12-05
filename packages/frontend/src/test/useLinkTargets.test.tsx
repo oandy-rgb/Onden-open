@@ -9,7 +9,7 @@ vi.mock("../lib/capabilities", () => ({
 }));
 
 import { useLinkTargets } from "../hooks/useLinkTargets";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const node = (id: string, title: string, extra: Partial<ContentNode> = {}) => ({ id, title, markdown: "", ...extra }) as ContentNode;
 const nodes = [node("cur", "Current"), node("a", "Alpha"), node("ro", "Locked", { space_id: "ro" })];

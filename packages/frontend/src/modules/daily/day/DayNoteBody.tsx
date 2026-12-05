@@ -5,7 +5,8 @@ import type { MouseEvent, ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { Button } from "../../../components/ui";
 import { NotePreview } from "../../../components/markdownSurfaces";
-import { nodeNeedsBody, type ContentNode } from "../../../lib/api";
+import { nodeNeedsBody } from "../../../lib/data";
+import type { ContentNode } from "@onden/contract";
 import { useT } from "../../../lib/i18n";
 
 /** A click on one of these is the link's own, not 「open the note」. */

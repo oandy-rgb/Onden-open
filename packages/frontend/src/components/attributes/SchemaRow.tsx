@@ -9,7 +9,7 @@ import { runBackgroundWrite } from "../../lib/data";
 import { useState } from "react";
 import { readOnlyFieldText } from "../../lib/fieldText";
 import { isListValue } from "@onden/markdown";
-import type { ContentNode, SchemaField } from "../../lib/api";
+import type { ContentNode, SchemaField } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import { isEnterKey, isEscapeKey } from "../../lib/keys";
 import { TextValueField } from "./TextValueField";

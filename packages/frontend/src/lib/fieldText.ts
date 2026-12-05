@@ -1,5 +1,5 @@
 import { attributeValues } from "@onden/markdown";
-import type { ContentNode, SchemaField } from "./api";
+import type { ContentNode, SchemaField } from "@onden/contract";
 import { t } from "./i18n";
 
 /** A field's value as plain text, for showing it without its editor (a person who may read

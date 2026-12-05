@@ -24,7 +24,7 @@
 // `actor_is_owner` and `can_review` are read only here.
 
 import { useMemo } from "react";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { useAppSelector } from "./appStore";
 import { useSpaces, type Space } from "./spaces";
 import { isTag } from "@onden/markdown/contract";

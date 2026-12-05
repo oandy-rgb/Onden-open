@@ -4,7 +4,7 @@
 // children, then its pinned-pointer rows), so the two paths are visually
 // interchangeable.
 
-import type { ContentNode, NotePointer } from "./api";
+import type { ContentNode, NotePointer } from "@onden/contract";
 
 export type FlatRow =
   | { kind: "node"; item: ContentNode; depth: number }

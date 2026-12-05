@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 // The info panel's AI tab: the conversation is read back from the server when the note opens, the scope
 // chips go to the server with the question, the answer streams with what the AI is doing, 「放進筆記」 writes

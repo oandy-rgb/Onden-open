@@ -12,7 +12,8 @@ import fixture from "./fixtures/tagMembershipParity.json";
 import SchemaLens from "../components/tagPage";
 import { tagMembers, tagMemberCounts } from "../lib/nodeTags";
 import { resetAppState } from "../lib/appStore";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 vi.mock("../lib/api", async (importOriginal) => ({
   ...await importOriginal<typeof import("../lib/api")>(),

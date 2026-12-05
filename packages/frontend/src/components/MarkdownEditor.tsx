@@ -14,7 +14,7 @@ import { clusterKeymap } from "../lib/editorCharKeys";
 import { history, defaultKeymap, historyKeymap, insertNewlineAndIndent } from "@codemirror/commands";
 import { syntaxHighlighting } from "@codemirror/language";
 import { CheckSquare, Square, Plus, ChevronDown } from "lucide-react";
-import type { ContentNode, NodeAttribute, SchemaField, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
 import { editorLinks } from "../lib/editorLinks";
 import { publishCaret, registerEditorControls } from "../lib/editorCaretStore";
 import { composingEnded, composingField } from "../lib/editorComposing";
@@ -97,7 +97,7 @@ import { setTaskLine, taskAtLine, type TaskLine } from "../lib/taskLines";
 import { activeElement, createElement } from "../lib/documentAccess";
 import { onWindow } from "../lib/globalEvents";
 import { recordEditorUpdate, resetEditorChanges } from "../lib/editorChangeLog";
-import type { BlockCitationRow } from "@onden/contract";
+import type { BlockCitationRow, ContentNode, NodeAttribute, SchemaField } from "@onden/contract";
 
 /** Ask for one file through the browser's picker (null when cancelled). */
 function pickFile(accept: string): Promise<File | null> {

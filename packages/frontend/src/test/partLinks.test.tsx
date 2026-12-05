@@ -15,7 +15,8 @@ import { replaceAllAnchors, replaceAllBindings, type NoteAnchor } from "../lib/b
 import { partLinkHref, partLinkWords, readPartLink } from "../lib/blockLinks";
 import { loadPartLinks } from "../lib/partLinkModule";
 import { blockLinkWriter } from "../lib/data";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 

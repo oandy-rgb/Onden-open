@@ -9,7 +9,8 @@
 // marked for publishing…; RSS: a feed is subscribed, counted from the reader's shared
 // feed list because the feeds are a server table the note list cannot show); `moduleInUse` in modules/index.ts asks it. A module without its
 // own rule is in use once its module tag is used (`tagUsed`).
-import type { ContentNode, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { moduleTagOf, tagFunctions } from "./tagModules";
 import { nodeHasTag } from "./nodeTags";
 

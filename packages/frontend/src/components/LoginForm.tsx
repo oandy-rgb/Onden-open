@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { authClient, fetchConfiguredProviders, type SocialProvider } from "../lib/auth-client";
 import { t, useT } from "../lib/i18n";
-import { pageOrigin } from "../lib/api";
+import { pageOrigin } from "../lib/pageUrl";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "../lib/passwordRules";
 import { inviteRequestHeaders, pendingInviteToken } from "../lib/invite";
 import { FieldError, Pressable, TextField } from "./ui";

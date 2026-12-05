@@ -8,7 +8,7 @@
 import { useMemo } from "react";
 import { BookOpen } from "lucide-react";
 import { useCapabilities } from "../../lib/capabilities";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useT } from "../../lib/i18n";
 import { newNotePlaceGroups, type PlaceGroup } from "../../lib/placeGroups";
 import { useSpaces } from "../../lib/spaces";

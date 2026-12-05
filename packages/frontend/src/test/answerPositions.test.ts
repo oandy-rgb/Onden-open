@@ -4,7 +4,7 @@
 // a whole bootstrap is judged by the same rule.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import initSqlJs from "sql.js";
-import type { Bootstrap, ContentNode } from "../lib/api";
+import type { Bootstrap, ContentNode } from "@onden/contract";
 import type { AppliedSyncDelta } from "../lib/localDb";
 import { openWorker, reopen, rpc } from "./helpers/localDbWorkerHarness";
 import { isCurrentAnswer, higherPosition } from "../lib/answerPositions";

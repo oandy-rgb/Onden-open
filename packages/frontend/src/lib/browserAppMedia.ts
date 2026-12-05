@@ -14,7 +14,7 @@
 // blob: addresses to swap in afterwards). If the browser cannot (no Service Worker: private windows in some
 // browsers, an insecure address), the app still starts and uploaded files simply do not show; the report says so.
 
-import { reloadPage } from "./api";
+import { reloadPage } from "./pageUrl";
 import { readSession, removeSession, writeSession } from "./sessionPrefs";
 import { documentBaseUrl } from "./documentAccess";
 import { serviceWorkerContainer } from "./storagePersist";

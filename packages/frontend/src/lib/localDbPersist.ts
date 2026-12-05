@@ -18,11 +18,11 @@ import { upsertNodeInto, upsertEdgeInto, upsertPointerInto, upsertAttributeInto,
 // A FULL bootstrap carries every body and
 // IS the complete authoritative set, so it keeps the destructive replace.
 import type { BindParams, Database, Statement } from "sql.js";
-import type { Bootstrap, GraphPosition, Tag } from "./api";
+import type { Tag } from "./api";
 import { tagFromNode } from "./tagProjection";
 import type { CanvasMembershipChange } from "./canvasMemberships";
 import type { LinkBinding, NoteAnchor } from "./blockAnchorStore";
-import type { CanvasMembership } from "@onden/contract";
+import type { CanvasMembership, Bootstrap, GraphPosition } from "@onden/contract";
 import { isTag } from "@onden/markdown/contract";
 
 /** Minimal write surface — exactly sql.js's Database.run, so the worker can pass

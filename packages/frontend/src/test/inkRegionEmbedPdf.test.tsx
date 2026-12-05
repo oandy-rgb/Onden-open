@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, waitFor } from "@testing-library/react";
 import { encodeInk, noteDoc, withPageDoc, blankPageRecord, emptyInkPages, type InkDocument } from "@onden/markdown/ink";
 import { encodeNotePages } from "@onden/markdown/note-pages";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const { pictureOf } = vi.hoisted(() => ({ pictureOf: vi.fn() }));
 vi.mock("../lib/pdf", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/pdf")>()), pdfRegionPicture: pictureOf }));

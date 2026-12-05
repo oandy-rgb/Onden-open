@@ -10,7 +10,8 @@ import NoteRelations from "../components/NoteRelations";
 import CollectionView from "../components/collections/CollectionView";
 import { resetOwnerViews } from "../lib/ownerViews";
 import { sharedChildFields } from "../lib/childFields";
-import type { ContentNode, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { PREFS, getPref, setPref } from "../lib/prefs";
 

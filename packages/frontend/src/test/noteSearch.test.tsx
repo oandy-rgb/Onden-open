@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/react";
 import { SnippetText } from "../components/SnippetText";
-import { ApiError, noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { ApiError, noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 
 const apiMock = vi.fn();

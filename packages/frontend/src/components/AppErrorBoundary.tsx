@@ -1,4 +1,4 @@
-import { reloadPage } from "../lib/api";
+import { reloadPage } from "../lib/pageUrl";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { t } from "../lib/i18n";
 import { reportRenderError } from "../lib/reportRenderError";

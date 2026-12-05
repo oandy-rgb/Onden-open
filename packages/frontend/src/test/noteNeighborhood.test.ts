@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { graphRoles, noteLinks, noteNeighborhood } from "../lib/noteNeighborhood";
-import type { ContentNode, NodeEdge, Tag } from "../lib/api";
+import type { Tag } from "../lib/api";
+import type { ContentNode, NodeEdge } from "@onden/contract";
 
 const mk = (id: string, extra: Partial<ContentNode> = {}): ContentNode => ({
   id, title: id, slug: id, markdown: "", node_type: "content", source_type: "manual", ...extra,

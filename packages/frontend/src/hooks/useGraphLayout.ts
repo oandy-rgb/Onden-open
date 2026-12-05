@@ -13,7 +13,8 @@
 import type { MarkerType, Node, Edge } from "@xyflow/react";
 import { useMemo } from "react";
 import { displayTitle } from "../lib/noteLabel";
-import type { Canvas, ContentNode, NodeEdge, NotePointer, Tag } from "../lib/api";
+import type { Canvas, Tag } from "../lib/api";
+import type { ContentNode, NodeEdge, NotePointer } from "@onden/contract";
 import { cardsInSection, canvasCardSize } from "../lib/sectionCarry";
 import { classNames } from "../lib/utils";
 import { nodeTagIds } from "../lib/nodeTags";

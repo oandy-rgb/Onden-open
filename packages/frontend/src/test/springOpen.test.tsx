@@ -14,7 +14,8 @@ vi.mock("../lib/api", async (orig) => {
 });
 
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
-import { ApiError, noWorkspaceData, type ContentNode } from "../lib/api";
+import { ApiError, noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, getAppState } from "../lib/appStore";
 import { refreshSpaces, resetSpacesForTest, type Space } from "../lib/spaces";
 import { reads } from "../lib/data";

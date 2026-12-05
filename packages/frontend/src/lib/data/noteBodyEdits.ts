@@ -11,11 +11,11 @@
 
 import { appendedBody, excerptBlock, type ExcerptSource } from "@onden/markdown";
 import { getNode } from "../appStore";
-import { nodeNeedsBody } from "../api";
 import { t } from "../i18n";
 import { untitledTitle } from "../noteLabel";
 import { noteWriter } from "./domainWriters";
 import { reads } from "./reads";
+import { nodeNeedsBody } from "./slimRow";
 import { WriteActionError } from "./writeErrors";
 
 /** `status`: "synced" accepted by the server, "queued" durably saved on this device (it syncs later). `undo` puts the

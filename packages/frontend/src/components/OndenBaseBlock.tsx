@@ -20,7 +20,7 @@
 // now, embedding requires authoring the YAML inline (or pointing a view
 // at a class-tag scope, which is the cleaner pattern anyway).
 
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import BaseRenderer from "./views/BaseRenderer";
 
 type Props = {

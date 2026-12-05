@@ -1,7 +1,7 @@
 // A note's pin and colour, set from its ⋯ menu. They are reserved node
 // attributes (backend services/systemAttributes.ts holds the same names).
 import { isHexColor } from "@onden/markdown";
-import type { ContentNode } from "./api";
+import type { ContentNode } from "@onden/contract";
 
 export const PINNED_ATTR = "_pinned";
 export const COLOR_ATTR = "_color";

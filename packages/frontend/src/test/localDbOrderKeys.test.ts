@@ -5,7 +5,7 @@ import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
 import { sortChildren } from "../lib/childOrder";
 import { prepareLocalDatabase } from "../lib/localDbSchema";
 import { upsertNodeInto } from "../lib/localMirror";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 let SQL: SqlJsStatic;
 beforeEach(async () => { SQL = await initSqlJs(); });

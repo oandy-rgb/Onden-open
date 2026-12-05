@@ -3,7 +3,7 @@
 // History and compound extraction compose domain operations with explicit results.
 
 import type { InkKind } from "@onden/markdown/ink";
-import type { ContentNode } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { t } from "../i18n";
 import type { DataCtx } from "./types";
 import { makeNoteWriter } from "./noteWriter";

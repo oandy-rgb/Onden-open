@@ -3,7 +3,7 @@
 // lingering locally, while the user's own queued edge writes are preserved.
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { AppliedSyncDelta } from "../lib/localDb";
-import type { Bootstrap, NodeEdge } from "../lib/api";
+import type { Bootstrap, NodeEdge } from "@onden/contract";
 import { applySyncDelta } from "../lib/data/storeOps";
 
 vi.mock("../lib/indexedDbStorage", () => ({ idbLoad: async () => null, idbSave: async () => {} }));

@@ -33,7 +33,8 @@ vi.mock("../lib/localDb", () => ({
   loadCanvases: vi.fn(async () => []),
 }));
 
-import { type Bootstrap, type Canvas, noWorkspaceData, ApiError } from "../lib/api";
+import { type Canvas, noWorkspaceData, ApiError } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { addPendingWrite, upsertTask, upsertNode, removeNode, upsertCanvas, removeCanvas, loadCanvas, clearPendingWrite, getPendingWrites } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";
 

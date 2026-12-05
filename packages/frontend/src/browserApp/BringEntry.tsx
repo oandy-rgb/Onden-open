@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { Button, Modal } from "../components/ui";
-import { reloadPage } from "../lib/api";
+import { reloadPage } from "../lib/pageUrl";
 import { eraseBrowserCopy } from "../lib/browserAppBridge";
 import type { WorkerClient } from "../lib/browserAppWorker";
 import { reads } from "../lib/data";

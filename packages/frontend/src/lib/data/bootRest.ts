@@ -4,7 +4,7 @@
 // The rest was read from the mirror after the paint, so a note the user (or a
 // sync delta) changed since is newer than the mirror row read for it; the merge
 // only fills what is missing, and never for a note the store no longer has.
-import type { Bootstrap } from "../api";
+import type { Bootstrap } from "@onden/contract";
 
 type Relations = Pick<Bootstrap, "edges" | "pointers" | "tasks" | "suggestions" | "graph_positions">;
 

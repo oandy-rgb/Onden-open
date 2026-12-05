@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { bindAccountStorage, boundAccountId, matchesAccountStorageServer } from "../lib/accountStorage";
-import { getApiBase, reloadPage } from "../lib/api";
+import { getApiBase } from "../lib/api";
+import { reloadPage } from "../lib/pageUrl";
 import { t } from "../lib/i18n";
 import { Pressable } from "./ui";
 

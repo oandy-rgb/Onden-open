@@ -4,7 +4,7 @@
 // this device is still saving.
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { AppliedSyncDelta, SyncDelta } from "../lib/localDb";
-import type { Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { applySyncDelta, isEmptyDelta } from "../lib/data/storeOps";
 import { optimisticFields } from "../lib/data/optimisticFields";
 

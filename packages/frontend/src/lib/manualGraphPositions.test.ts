@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { upsertManualGraphPosition } from "./manualGraphPositions";
-import type { GraphPosition } from "./api";
+import type { GraphPosition } from "@onden/contract";
 
 describe("upsertManualGraphPosition", () => {
   it("inserts a new placement", () => {

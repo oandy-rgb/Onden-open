@@ -4,7 +4,8 @@
 // below them (lib/cardGeometry). Pure: the caller saves the positions as one
 // write, which is one step in the board's history.
 
-import type { CanvasNodeEntry, CanvasSection, ContentNode, NotePointer } from "./api";
+import type { CanvasNodeEntry, CanvasSection } from "./api";
+import type { ContentNode, NotePointer } from "@onden/contract";
 import { compareChildren } from "./childOrder";
 import { cardLayoutHeight, type CardDisplaySettings } from "./cardDisplay";
 import { DEFAULT_CARD_H, DEFAULT_CARD_W, arrangedSlot } from "./cardGeometry";

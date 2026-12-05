@@ -48,7 +48,7 @@ const EXPECTATIONS: Expectation[] = [
   // note list, tags, edges, tasks. Four forms; "lean2 decoded" is the compact
   // form after the app's own decoder (lib/data/bootstrapWire.ts).
   ...["full", "slim", "lean", "lean2 decoded"].map((variant): Expectation => ({
-    route: `GET /api/bootstrap [${variant}]`, type: "Bootstrap", from: "lib/api.ts",
+    route: `GET /api/bootstrap [${variant}]`, type: "Bootstrap", from: CONTRACT,
   })),
   // The delta the app pulls on every sync.
   { route: "POST /api/sync", type: "SyncDelta", from: "lib/localDb.ts" },
@@ -63,9 +63,9 @@ const EXPECTATIONS: Expectation[] = [
     route: "GET /api/spaces/move-preview", type: "MovePreview", from: CONTRACT,
   },
   // Notes: what an open note and a write's answer are read as.
-  { route: "GET /api/nodes/:id", type: "ContentNode", from: "lib/api.ts" },
-  { route: "POST /api/nodes", type: "ContentNode", from: "lib/api.ts" },
-  { route: "PATCH /api/nodes/:id", type: "ContentNode", from: "lib/api.ts" },
+  { route: "GET /api/nodes/:id", type: "ContentNode", from: CONTRACT },
+  { route: "POST /api/nodes", type: "ContentNode", from: CONTRACT },
+  { route: "PATCH /api/nodes/:id", type: "ContentNode", from: CONTRACT },
   { route: "GET /api/nodes/:id/versions", type: "NoteVersion", from: "lib/data/reads.ts", at: "[]" },
   // History: the feed's days and their notes / AI runs / rewinds, the activity strip, the deleted list,
   // the workspace and one note as of an instant. (Bodies of the *undo* answers are not recorded.)

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useTagRows } from "../lib/appStore";
 import { noteSwitchOn, setNoteSwitch } from "../lib/noteSwitch";
 

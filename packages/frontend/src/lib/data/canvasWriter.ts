@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { api, ApiError, type Bootstrap, type Canvas, type CanvasData, type CanvasMeta, type CanvasNodeEntry, type ContentNode } from "../api";
+import { api, ApiError, type Canvas, type CanvasData, type CanvasMeta, type CanvasNodeEntry } from "../api";
 import { upsertCanvas, removeCanvas, loadCanvas, loadCanvases, getPendingWrites, upsertNode, removeNode, putCanvasMemberships } from "../localDb";
 import { runsWithoutLocalCopy } from "../localCopyState";
 import { applyCanvasMembershipChange, boardMembershipChange, type CanvasMembershipChange } from "../canvasMemberships";
@@ -18,7 +18,7 @@ import { targetIds, type TargetedWrite } from "../pendingWriteTargets";
 import { diffBoard, isEmptyBoardChange, splitBoardChanges, materializeTagBoard } from "../boardLayout";
 import { DEFAULT_CARD_W, SPAWN_GAP_X } from "../cardGeometry";
 import { nodeOf } from "../nodeIndex";
-import type { CanvasMembership } from "@onden/contract";
+import type { CanvasMembership, Bootstrap, ContentNode } from "@onden/contract";
 
 /** A canvas IS a note with a whiteboard tab (migration 138; before it, a node
  *  of node_type 'canvas'): the canvas list is those notes in `data`

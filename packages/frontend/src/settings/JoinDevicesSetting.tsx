@@ -4,7 +4,8 @@
 // It shows nothing at all unless the server under this page answers the join screen's routes (the desktop app with the feature switched on).
 
 import { useEffect, useState } from "react";
-import { ApiError, reloadPage } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { reloadPage } from "../lib/pageUrl";
 import { peerPairing, type HubState } from "../lib/data";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { useT } from "../lib/i18n";

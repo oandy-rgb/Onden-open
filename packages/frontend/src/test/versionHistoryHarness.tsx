@@ -1,4 +1,4 @@
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useVersionHistoryDialog, type NodeVersion } from "../components/NoteVersionHistory";
 
 /** A stand-in opener for the note history dialog: a button per recent save and one for all of them.

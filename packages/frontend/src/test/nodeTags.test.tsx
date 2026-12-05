@@ -4,7 +4,8 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import BaseRenderer from "../components/views/BaseRenderer";
 import { appliedNoteTags, hiddenTags, isTagShown, nodeHasTag, nodeTagIds, shownTags, tagMembers } from "../lib/nodeTags";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { noWorkspaceData, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState } from "../lib/appStore";
 
 const tag = (id: string, title: string) => ({ id, title, slug: title, node_type: "class_tag", source_type: "manual", markdown: "", hidden: false }) as ContentNode;

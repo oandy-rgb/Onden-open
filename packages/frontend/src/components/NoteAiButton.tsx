@@ -2,7 +2,7 @@ import { Sparkles } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { toggleNoteAi, useNoteAiPanel } from "../lib/notePhoneAi";
 import { useIsMobile } from "../hooks/useIsMobile";
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { Pressable } from "./ui";
 
 // The phone's way to the AI conversation: a button in the note's top bar (the AI module's noteHeaderAction;

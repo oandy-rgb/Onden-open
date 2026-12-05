@@ -1,6 +1,6 @@
 import { Suspense, useMemo } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { propertyWriter } from "../../lib/data";
 import type { useWorkspaceFocus } from "../../hooks/useWorkspaceFocus";
 import type { NoteCommand } from "../../modules";

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import SchemaLens, { promotableProperties } from "../components/tagPage";
-import { api, type ContentNode, type Tag } from "../lib/api";
+import { api, type Tag } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { tagSchemaWriter } from "../lib/data/domainWriters";
 import { resetAppState } from "../lib/appStore";
 import { requestTagFields } from "../lib/tagPageRequest";

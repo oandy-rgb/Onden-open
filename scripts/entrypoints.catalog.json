@@ -1269,12 +1269,14 @@
           "exports": [
             "readUrlParams",
             "stripUrlParams",
-            "pageOrigin"
+            "pageOrigin",
+            "pageHref",
+            "reloadPage"
           ]
         }
       ],
       "use": "import { readLocation } from \"./hooks/useUrlLocation\";",
-      "replaces": "history.pushState、popstate、window.location、window.history.replaceState；這次導向留不留歷史（navigate）、詳細畫面讓返回鍵回到列表（useHistoryEntry）、手機 ‹ 與返回鍵一致（goBackInApp）",
+      "replaces": "history.pushState、popstate、window.location（含 location.reload）、window.history.replaceState；這次導向留不留歷史（navigate）、詳細畫面讓返回鍵回到列表（useHistoryEntry）、手機 ‹ 與返回鍵一致（goBackInApp）",
       "rules": [
         "fe-platform-global:history",
         "fe-platform-global:location",
@@ -1298,10 +1300,8 @@
         }
       ],
       "use": "import { getApiBase } from \"./lib/api\";",
-      "replaces": "自己用 location 算伺服器位址、直接 fetch",
-      "rules": [
-        "fe-platform-global:location"
-      ],
+      "replaces": "自己算伺服器位址、直接 fetch",
+      "rules": [],
       "why": "呼叫伺服器一律用它。它處理伺服器位址、登入狀態、逾時與錯誤格式；自己 fetch 會漏掉其中之一。"
     },
     {
@@ -5294,7 +5294,7 @@
           ]
         }
       ],
-      "use": "import type { Bootstrap } from \"./lib/api\";\nimport { getNode } from \"./lib/appStore\";\nimport { nodeOf } from \"./lib/nodeIndex\";\nconst title = (id: string) => getNode(id)?.title; // 元件內改用 useNode(id)\nconst titleIn = (data: Bootstrap, id: string) => nodeOf(data, id)?.title; // ctx.data、預覽或網站快照\nvoid title;\nvoid titleIn;",
+      "use": "import type { Bootstrap } from \"@onden/contract\";\nimport { getNode } from \"./lib/appStore\";\nimport { nodeOf } from \"./lib/nodeIndex\";\nconst title = (id: string) => getNode(id)?.title; // 元件內改用 useNode(id)\nconst titleIn = (data: Bootstrap, id: string) => nodeOf(data, id)?.title; // ctx.data、預覽或網站快照\nvoid title;\nvoid titleIn;",
       "replaces": "`getAppState().data.nodes.find((n) => n.id === id)`、`ctx.data.nodes.find(...)`、`data.nodes.find(...)`、`useAppSelector((s) => s.data.nodes.find(...))` 與對應的 `.some(...)` 存在檢查",
       "rules": [
         "fe-store-node-find"

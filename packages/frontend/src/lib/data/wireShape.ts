@@ -11,7 +11,7 @@
 // A failed check throws before anything is written or moved: the mirror and
 // its event cursor keep their last good state and the caller's ordinary sync
 // failure path (retry later, the "sync has a problem" state) takes over.
-import type { Bootstrap } from "../api";
+import type { Bootstrap } from "@onden/contract";
 import type { SyncDelta } from "../localDb";
 
 /** The answer was understood as JSON but is not the shape this page writes. Not a TypeError: the server was reached. */

@@ -4,7 +4,7 @@
 // (nodes, selection, pane, search, tags) is not here: the parts read it from
 // lib/appStore themselves.
 
-import type { ContentNode } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 /** Where the sidebar can send the person. */
 export type SidebarNav = {

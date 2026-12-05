@@ -17,7 +17,8 @@
 // `handler` names which one to run (the action id, or "module" for a module
 // command, whose `command` rides along).
 
-import type { ContentNode, Tag } from "../api";
+import type { Tag } from "../api";
+import type { ContentNode } from "@onden/contract";
 import { isTagShown } from "../nodeTags";
 import { isPinned } from "../noteMarks";
 import { isSystemNode, isTagDefinitionLocked, tagsById } from "../systemNodes";

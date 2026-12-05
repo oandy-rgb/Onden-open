@@ -39,7 +39,7 @@ import { captureDayItems } from "../modules/daily/dayItems";
 import { joinDayItems } from "../modules/daily/day/useDayItems";
 import NextUpTag from "../components/NextUpTag";
 import { taskDayItems } from "../lib/tasks";
-import type { ContentNode, NodeTask } from "../lib/api";
+import type { ContentNode, NodeTask } from "@onden/contract";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { resetAppState, setData } from "../lib/appStore";
 import { addDays, todayId } from "../lib/localDate";

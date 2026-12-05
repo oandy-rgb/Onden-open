@@ -8,7 +8,8 @@ vi.mock("../lib/localDb", () => ({
   upsertTask: vi.fn(), removeTask: vi.fn(), upsertNode: vi.fn(), removeNode: vi.fn(),
   addPendingWrite: vi.fn(), getPendingWrites: vi.fn(),
 }));
-import { noWorkspaceData, type Bootstrap, type NodeTask } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { Bootstrap, NodeTask } from "@onden/contract";
 import * as db from "../lib/localDb";
 import { makeNodeMutations } from "../lib/data/nodeMutations";
 import { setPending } from "../lib/data/syncStatus";

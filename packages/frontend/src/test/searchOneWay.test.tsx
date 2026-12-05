@@ -15,7 +15,8 @@ import { useCommandPalette } from "../hooks/useCommandPalette";
 import { usePaletteState } from "../hooks/usePaletteState";
 import { SearchOfflineNotice } from "../components/SearchOfflineNotice";
 import { capabilitiesFor } from "../lib/capabilities";
-import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { noWorkspaceData } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { loadFuse } from "../lib/lazyFuse";
 

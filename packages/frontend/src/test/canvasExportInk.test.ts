@@ -5,7 +5,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import { encodeInk, inkToSvg, type InkDocument } from "@onden/markdown/ink";
-import type { Canvas, ContentNode } from "../lib/api";
+import type { Canvas } from "../lib/api";
+import type { ContentNode } from "@onden/contract";
 
 const stored = vi.hoisted(() => ({ board: null as string | null, handwriting: null as string | null }));
 vi.mock("../lib/data", async (original) => {

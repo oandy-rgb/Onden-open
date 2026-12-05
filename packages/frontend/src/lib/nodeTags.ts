@@ -1,4 +1,5 @@
-import type { ContentNode, Tag } from "./api";
+import type { Tag } from "./api";
+import type { ContentNode } from "@onden/contract";
 import { isSystemTag } from "./systemNodes";
 import { isTag, isNote } from "@onden/markdown/contract";
 

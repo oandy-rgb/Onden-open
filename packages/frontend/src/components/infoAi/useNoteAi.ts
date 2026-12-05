@@ -1,4 +1,4 @@
-import type { ContentNode } from "../../lib/api";
+import type { ContentNode } from "@onden/contract";
 import { useOnline } from "../../lib/appStore";
 import { useCapabilities } from "../../lib/capabilities";
 import { useRuntimeText } from "../../lib/aiRuntimeText";

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { decodeBootstrapWire } from "../lib/data/bootstrapWire";
 import { encodeBootstrapNodes } from "../../../backend/src/services/sync/bootstrapWire";
-import type { Bootstrap } from "../lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { anyString, expectWithinBudget, fuzzParams, loadCorpus, mutated } from "./fuzzSupport";
 
 const corpus = loadCorpus("bootstrap");

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
 import { describe, expect, it } from "vitest";
 import { timeMs, type Summary } from "../../../../scripts/bench/stats.mjs";
-import type { Bootstrap } from "../../src/lib/api";
+import type { Bootstrap } from "@onden/contract";
 import { decodeBootstrapWire } from "../../src/lib/data/bootstrapWire";
 import { applySyncDelta, patchNode } from "../../src/lib/data/storeOps";
 import type { AppliedSyncDelta } from "../../src/lib/localDb";

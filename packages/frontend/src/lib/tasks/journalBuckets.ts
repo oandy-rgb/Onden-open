@@ -9,7 +9,7 @@
 // folds overdue into today (taskHome).
 
 import { taskBucket } from "@onden/markdown";
-import type { NodeTask } from "../api";
+import type { NodeTask } from "@onden/contract";
 import { dateIdAt } from "../localDate";
 
 export type JournalTask = {

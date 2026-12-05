@@ -1,9 +1,10 @@
 import { Annotation, type AnnotationType, EditorState, RangeSetBuilder, type Extension, type StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, keymap, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import {
-  codeFolding, ensureSyntaxTree, foldEffect, foldState, foldable, foldedRanges, syntaxTree, unfoldEffect,
+  codeFolding, foldEffect, foldState, foldable, foldedRanges, syntaxTree, unfoldEffect,
 } from "@codemirror/language";
 import { t } from "./i18n";
+import { parsedState } from "./editorSyntax";
 import { frontmatterRange } from "./editorFrontmatter";
 import { isCoarsePointer } from "./mediaQuery";
 
@@ -97,18 +98,18 @@ function unfoldEffects(state: EditorState): StateEffect<{ from: number; to: numb
 /** Make exactly these headings folded (a note opened, or another note's text
  *  put in the editor). A mark whose heading is gone or has no section is dropped. */
 export function applyFoldMarks(view: EditorView, marks: readonly FoldMark[]): void {
-  ensureSyntaxTree(view.state, view.state.doc.length, 100);
-  const effects = [...unfoldEffects(view.state), ...foldRangeEffects(view.state, marks)];
+  const state = parsedState(view.state, view.state.doc.length, 100);
+  const effects = [...unfoldEffects(state), ...foldRangeEffects(state, marks)];
   if (effects.length) view.dispatch({ effects, annotations: restoring.of(true) });
 }
 
 /** 「全部收起」: fold every heading that has a section. */
 export function foldAllHeadings(view: EditorView): boolean {
-  ensureSyntaxTree(view.state, view.state.doc.length, 100);
+  const state = parsedState(view.state, view.state.doc.length, 100);
   const ranges: { from: number; to: number }[] = [];
-  const done = foldedStarts(view.state);
-  for (const h of headingLines(view.state)) {
-    const range = done.has(h.to) ? null : foldable(view.state, h.from, h.to);
+  const done = foldedStarts(state);
+  for (const h of headingLines(state)) {
+    const range = done.has(h.to) ? null : foldable(state, h.from, h.to);
     if (range) ranges.push(range);
   }
   if (!ranges.length) return true;

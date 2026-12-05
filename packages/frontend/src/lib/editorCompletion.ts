@@ -5,7 +5,8 @@
 // popup and runs the follow-ups that need the page (a file picker, a new
 // note, the field-value input).
 
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { syntaxTree } from "@codemirror/language";
+import { parsedTree } from "./editorSyntax";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import {
@@ -157,7 +158,7 @@ export function inFencedCode(textBefore: string): boolean {
  *  (```steps) is fenced but its text is Markdown, so lists open in it. */
 export function popupBlockedAt(state: EditorState, pos: number): boolean {
   const line = state.doc.lineAt(pos);
-  const tree = ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state);
+  const tree = parsedTree(state, pos, 50);
   for (let node = tree.resolveInner(pos, -1) as SyntaxNode | null; node; node = node.parent) {
     if (!LITERAL_NODES.has(node.name)) continue;
     if (node.name === "FencedCode" && fenceInfo(state, node) === STEPS_LANG) continue;

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { parsedTree } from "../lib/editorSyntax";
+import { parseView } from "./helpers/editorState";
 import { codeHighlighter } from "@onden/markdown";
 import { codeHighlight, MAX_CHARS, fencedBlocks } from "../lib/editorCodeHighlight";
 
@@ -14,7 +15,7 @@ function open(doc: string, highlighter = codeHighlighter) {
     parent: document.body,
   });
   views.push(view);
-  ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+  parseView(view);
   return view;
 }
 const classes = (view: EditorView) => [...view.dom.querySelectorAll("[class*=hljs-]")].map((e) => e.className);
@@ -94,7 +95,7 @@ describe("loading the colouring on demand", () => {
     });
     views.push(view);
     view.dispatch({ changes: { from: 9, insert: "\n\n```python\ndef f(): pass\n```\n" } });
-    ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+    parsedTree(view.state, view.state.doc.length, 5000); // the next dispatch hands the view the finished tree
     view.dispatch({ changes: { from: 0, insert: "" } });
     await settle(view);
     expect(classes(view).length).toBeGreaterThan(0);
@@ -109,7 +110,7 @@ describe("loading the colouring on demand", () => {
     views.push(view);
     const type = (text: string) => { for (const ch of text) view.dispatch({ changes: { from: view.state.doc.length, insert: ch } }); };
     type("```python\ndef f(): pass\n```");
-    ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+    parsedTree(view.state, view.state.doc.length, 5000); // the next dispatch hands the view the finished tree
     view.dispatch({ changes: { from: 0, insert: "" } });
     await settle(view);
     expect(classes(view).length).toBeGreaterThan(0);

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { parsedState } from "../lib/editorSyntax";
+import { parseView } from "./helpers/editorState";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
   anchorPosition, chipLink, editorLinkFollow, followLink, followsOnTap, linkAt, linkAroundCaret,
@@ -18,8 +19,7 @@ Range.prototype.getBoundingClientRect = () => rect as DOMRect;
 
 function stateOf(doc: string, anchor = 0, anchors: Array<{ id: string; from: number; to: number }> = []) {
   const state = EditorState.create({ doc, selection: { anchor }, extensions: [markdown({ base: markdownLanguage }), editorAnchorsField] }).update({ effects: setEditorAnchors.of(anchors) }).state;
-  ensureSyntaxTree(state, doc.length, 5000);
-  return state;
+  return parsedState(state, doc.length, 5000);
 }
 const labelOf = (link: EditorLink | null) => (link?.kind === "wikilink" ? link.label : undefined);
 
@@ -273,7 +273,7 @@ describe("the press gestures", () => {
         extensions: [markdown({ base: markdownLanguage }), editorLinkFollow({ env, onChip: () => {} }), EditorState.readOnly.of(!!opts.readOnly)],
       }),
     });
-    ensureSyntaxTree(view.state, view.state.doc.length, 5000);
+    parseView(view);
     // jsdom has no layout: the pointer is over the 'N' of Note (pos 4).
     view.posAtCoords = () => 4;
     view.coordsAtPos = () => ({ left: 0, right: 1, top: 0, bottom: 1 });

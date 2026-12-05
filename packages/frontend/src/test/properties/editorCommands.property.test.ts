@@ -18,7 +18,7 @@ import { describe, it, expect } from "vitest";
 import fc from "fast-check";
 import { EditorState, type TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { parsedState, parsedTree } from "../../lib/editorSyntax";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { parseBlocks, splitParagraphs } from "@onden/markdown";
 import {
@@ -257,8 +257,7 @@ describe("editorFormat headings and line prefixes", () => {
 
 function mdState(doc: string, anchor = 0) {
   const state = EditorState.create({ doc, selection: { anchor }, extensions: [markdown({ base: markdownLanguage })] });
-  ensureSyntaxTree(state, doc.length, 5000);
-  return state;
+  return parsedState(state, doc.length, 5000);
 }
 
 describe("editorLinkFollow", () => {
@@ -425,7 +424,7 @@ describe("listIndentWidth (scan 01 #10)", () => {
     const lineB = text.indexOf("1. b");
     const indented = `${text.slice(0, lineB)}${" ".repeat(listIndentWidth("1. b"))}${text.slice(lineB)}`;
     const state = EditorState.create({ doc: indented, extensions: [markdown({ base: markdownLanguage })] });
-    const tree = ensureSyntaxTree(state, state.doc.length, 5000)!;
+    const tree = parsedTree(state, state.doc.length, 5000);
     let nested = false;
     tree.iterate({ enter: (n) => { if (n.name === "OrderedList" && n.from > 0) nested = true; } });
     expect(nested).toBe(true);
@@ -437,7 +436,7 @@ describe("listIndentWidth (scan 01 #10)", () => {
       const child = `${marker} b`;
       const doc = `${parent}\n${" ".repeat(listIndentWidth(parent))}${child}`;
       const state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage })] });
-      const tree = ensureSyntaxTree(state, state.doc.length, 5000)!;
+      const tree = parsedTree(state, state.doc.length, 5000);
       let lists = 0;
       tree.iterate({ enter: (n) => { if (n.name === "OrderedList" || n.name === "BulletList") lists++; } });
       expect(lists).toBe(2);

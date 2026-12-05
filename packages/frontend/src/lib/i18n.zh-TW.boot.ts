@@ -142,6 +142,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Local copy temporarily unavailable": "本機副本暫時不可用",
   "This device couldn't save its offline copy (its storage may be full), so recent changes may not be saved to this device yet. They sync again once you're back online. Free up space, then retry.": "這台裝置存不了離線副本（可能是儲存空間滿了），最近的修改可能還沒存到這台裝置，網路恢復後會再同步。釋放一些空間後再重試。",
   "This device has no offline copy": "這台裝置沒有離線副本",
+  "This device's offline copy isn't responding. Your notes on this device are kept; reload the page to open it again.": "這台裝置的離線副本沒有回應。存在這台裝置上的筆記都還在，重新載入頁面就能再打開。",
   "New version available — reload": "有新版，重新載入",
   "{n} note(s) had changes that weren't saved. They are in the recovery panel.": "有 {n} 篇筆記的修改沒存進去，已放在復原面板，可以在那裡找回。",
   "The changes to \"{title}\" aren't saved anywhere yet, so the page can't reload. Copy the text first.": "「{title}」的修改還沒存到任何地方，所以先不重新載入。請先複製文字。",

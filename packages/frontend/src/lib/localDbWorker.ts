@@ -31,7 +31,7 @@ import { installUuidPolyfill, randomUUID } from "./uuid";
 import { webCryptoSha256 } from "./hex";
 import { projectPendingNoteText, missingPendingNoteCreations } from "./pendingNoteProjection";
 import { writeTargets, targetIds, parseStoredTargets, type WriteTarget } from "./pendingWriteTargets";
-import type { AppliedSyncDelta, LocalDbEvent, SyncDelta } from "./localDb";
+import type { AppliedSyncDelta, LocalDbEvent, LocalDbPing, LocalDbPong, SyncDelta } from "./localDb";
 import { upsertNodeInto, upsertEdgeInto, upsertPointerInto, upsertAttributeInto, reindexNodeText } from "./localMirror";
 import { higherPosition, isCurrentAnswer } from "./answerPositions";
 import { LocalDbError, type LocalDbErrorCode } from "./localDbErrors";
@@ -1707,9 +1707,13 @@ export type LocalDbResponse =
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: string; code?: LocalDbErrorCode };
 
-self.onmessage = (ev: MessageEvent<LocalDbRequest>) => {
+self.onmessage = (ev: MessageEvent<LocalDbRequest | LocalDbPing>) => {
+  // The page's liveness check (lib/localDb LOCAL_DB_PING_MS): answered ahead of the queue, so a worker whose thread
+  // runs answers it even while a long call waits on storage.
+  if ("ping" in ev.data) { self.postMessage({ pong: ev.data.ping } satisfies LocalDbPong); return; }
+  const request = ev.data;
   void enqueueDatabaseWork(async () => {
-    const { id, op, args } = ev.data;
+    const { id, op, args } = request;
     const fn = ops[op];
     if (!fn) {
       const res: LocalDbResponse = { id, ok: false, error: `Unknown localDb op: ${op}` };
@@ -1717,11 +1721,11 @@ self.onmessage = (ev: MessageEvent<LocalDbRequest>) => {
       return;
     }
     try {
-      const incoming = ev.data.storageScope;
+      const incoming = request.storageScope;
       if (incoming !== null && (typeof incoming !== "string" || !incoming)) throw new Error("Missing local storage account");
       if (storageScope === undefined) {
-        storageScope = incoming; adoptLegacy = ev.data.adoptLegacy === true;
-        if (ev.data.temporary === true) { memoryOnly = true; journalOn = false; adoptLegacy = false; }
+        storageScope = incoming; adoptLegacy = request.adoptLegacy === true;
+        if (request.temporary === true) { memoryOnly = true; journalOn = false; adoptLegacy = false; }
       }
       if (storageScope !== incoming) throw new Error("Local storage account changed; reload the page");
       await ensureReady();

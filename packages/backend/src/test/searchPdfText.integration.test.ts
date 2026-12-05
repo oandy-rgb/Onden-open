@@ -7,7 +7,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { pool, q, getWorkspaceId } from "../db.js";
+import { pool, q, getWorkspaceId, withTransaction } from "../db.js";
 import { searchNodes } from "../services/nodeSearch.js";
 import { callTool } from "../services/agentTools/index.js";
 import { resetTextSearchEngineChoice } from "../services/textSearch.js";
@@ -136,6 +136,15 @@ describe.skipIf(!isTestDb)("text search reads a PDF's text (DB)", () => {
       // The body's own snippet, not the PDF's.
       const [first] = await route(w("respiration"));
       expect(first!.snippet!.text).toContain("in cells");
+    }));
+
+    it("the body hit still comes first when the planner cannot use any index (neither note has a text-index score)", run(async () => {
+      const ranked = await withTransaction(async () => {
+        await q("SET LOCAL enable_indexscan = off");
+        await q("SET LOCAL enable_bitmapscan = off");
+        return found(w("respiration"));
+      });
+      expect(ranked).toEqual([ids.bodyHit, ids.lecture]);
     }));
 
     it("reads the text a person reads: a word that starts a line is found, the page keys are not", run(async () => {

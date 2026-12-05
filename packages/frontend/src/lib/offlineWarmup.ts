@@ -76,6 +76,8 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => import("@onden/markdown/snippet"),
   // Importing a JSON Canvas file (hooks/useCanvasActions) parses it with this.
   () => import("./jsonCanvas"),
+  // The board's 「整理」 (hooks/useCanvasActions) loads its layout code on first use.
+  () => import("./boardTidy"),
   // Note export expands excerpt embeds with this when a note has one.
   () => import("./noteExportExcerpts"),
   // The note templates (new note from a template works offline).

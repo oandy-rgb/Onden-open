@@ -145,3 +145,8 @@
   vector-effect: non-scaling-stroke;
   stroke-width: 1.5px !important;
 }
+
+/* While the camera moves (hooks/useBoardMotion) the viewport is its own compositor layer, so a pan moves one
+   texture instead of repainting every card and dashed line. It comes off when the camera stops, so the browser
+   redraws sharp at the new scale. */
+.kw-canvas-wrap[data-board-moving] .react-flow__viewport { will-change: transform; }

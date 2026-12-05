@@ -27,8 +27,8 @@ vi.mock("../lib/api", async (original) => ({
   api: (path: string, init?: RequestInit) => apiCall(path, init),
 }));
 const space = vi.hoisted(() => ({ id: "11111111-2222-4333-8444-555555555555" as string | null }));
-vi.mock("../lib/spaces", async (original) => ({
-  ...await original<typeof import("../lib/spaces")>(),
+vi.mock("../lib/spacesState", async (original) => ({
+  ...await original<typeof import("../lib/spacesState")>(),
   personalSpaceId: () => space.id,
 }));
 

@@ -34,9 +34,12 @@ vi.mock("../lib/api", async (original) => ({
   api: (path: string, init?: RequestInit) => apiCall(path, init),
 }));
 const space = vi.hoisted(() => ({ id: "11111111-2222-4333-8444-555555555555" as string | null, loads: null as string | null }));
-vi.mock("../lib/spaces", async (original) => ({
-  ...await original<typeof import("../lib/spaces")>(),
+vi.mock("../lib/spacesState", async (original) => ({
+  ...await original<typeof import("../lib/spacesState")>(),
   personalSpaceId: () => space.id,
+}));
+vi.mock("../lib/data/spaceList", async (original) => ({
+  ...await original<typeof import("../lib/data/spaceList")>(),
   // The server's answer to the spaces request (null: offline, nothing arrives).
   refreshSpaces: vi.fn(async () => { if (space.loads) space.id = space.loads; }),
 }));

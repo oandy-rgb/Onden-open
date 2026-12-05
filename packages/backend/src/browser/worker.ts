@@ -18,6 +18,7 @@ import { loadWorkspaceClock, startWorkspaceClockReload } from "../services/works
 import { MODULES, backfillModuleImports, startModuleBackground } from "../modules/index.js";
 import { indexMissingNoteLinks } from "../services/wikilinkEdges.js";
 import { startDispatcherCatchup } from "../services/dispatcherQueue.js";
+import { startRowChangeListener } from "../services/rowsChanged.js";
 import { log } from "../logger.js";
 import { createLocalSession } from "./localSession.js";
 import { unavailableInBrowserApp } from "./unavailable.js";
@@ -176,6 +177,8 @@ async function boot() {
   // the day rolling over, recurring tasks, cascades a closed tab interrupted, note links.
   startWorkspaceClockReload(workspaceId);
   startDispatcherCatchup();
+  // The page hears which rows changed the moment a write commits, through the same event stream a server sends (services/rowsChanged.ts).
+  startRowChangeListener().catch((err) => log.warn("row-changes", `could not listen for row changes: ${String(err)}`));
   // The tasks module's own loop (recurring tasks roll forward); the RSS and reminder loops need a server and are not started.
   startModuleBackground(MODULES.filter((module) => module.id === "tasks"));
   void queue.run(() => indexMissingNoteLinks()).catch((err) => log.warn("wikilink", `note link index backfill failed: ${String(err)}`));

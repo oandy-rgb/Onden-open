@@ -22,7 +22,7 @@
 
 import { z } from "zod";
 import { anchoredBlocks, withLineTime, BLOCK_ID, type ParsedBlock } from "@onden/markdown";
-import { anchorHolderNote, freeAnchorId, retireAnchor } from "../../services/blockAnchors/index.js";
+import { anchorHolderNote, freeAnchorId } from "../../services/blockAnchors/index.js";
 import { shownBlocksOf, shownNoteBlocks } from "../../services/shownBody.js";
 import { q, getWorkspaceId } from "../../db.js";
 import { db } from "../../dbKysely.js";
@@ -300,20 +300,19 @@ async function unlinkTaskLine(workspaceId: string, taskId: string): Promise<void
 }
 
 /** Take the line of task `taskId` (anchor `ref`, starting at `blockStart` of `body`) out of note `noteId` as the note's normal save, inside the
- *  caller's event transaction. Returns the saved body. The link is cut first (a line that goes while its task is still linked would send the
- *  task to the trash with it, blockTasks.ts). The anchor is retired twice, on purpose: before the save, because a valid anchor of a removed line
- *  collapses onto the spot it left and claims the next block there (an indented child item), which then loses its own anchor and task link; and
- *  after it, because the save turns a lost anchor into a "maybe" that guesses at a block reading alike, and a line taken out on purpose has no guess. */
+ *  caller's event transaction. Returns the saved body. Everything is that one save, a person's write made over the text the note shows: the link is cut
+ *  in it before the body's derived state (a line that goes while its task is still linked would send the task to the trash with it, blockTasks.ts), and
+ *  the line's anchor is retired by it (updateNode `retireAnchors`). Nothing is written before the save: on a note whose body or anchors hold two heads
+ *  (a merged view), a write of its own would be refused (409 sync_unit_in_conflict) or leave the heads standing, while the save ends them (#2370). */
 async function takeLineOut(opts: {
   workspaceId: string; actor: ActorCtx; noteId: string; taskId: string; ref: string; body: string; blockStart: number;
   event: { uiContext: string; cascadeLabel: string; backupPrefix: string };
 }): Promise<string> {
   const { workspaceId, actor, noteId, taskId, ref, body } = opts;
-  await unlinkTaskLine(workspaceId, taskId);
-  await retireAnchor(workspaceId, noteId, ref);
   const without = withoutLine(body, opts.blockStart);
-  await updateNode(workspaceId, noteId, { markdown: without }, { actor, baseMarkdown: body, event: opts.event });
-  await retireAnchor(workspaceId, noteId, ref);
+  await updateNode(workspaceId, noteId, { markdown: without }, {
+    actor, baseMarkdown: body, event: opts.event, retireAnchors: [ref], within: () => unlinkTaskLine(workspaceId, taskId),
+  });
   return without;
 }
 
@@ -347,12 +346,10 @@ export async function leaveNote(opts: {
     if (e instanceof AuthorityError || e instanceof ScopeError) return { kind: "note_refused", error: e };
     throw e;
   }
-  // the text the note shows and the line's paragraph in it (lineOfTask). On a merged view (the body holds two heads) two things happen today, both known
-  // limits (issue #2370, measured 2026-12-04):
-  //   the anchors unit holds two heads too: takeLineOut's retireAnchor writes that unit before the save that would end the heads, and the write is refused
-  //     (409 sync_unit_in_conflict, a person's as an AI's); nothing changes (bodyShownView.integration 「known limit (#2370)」, noteConflictsShown.integration);
-  //   the anchors unit holds one head: the delete goes through and the task goes, but the line can still be shown (the shown text is worked out from the body
-  //     heads again); pinned with it.fails in bodyShownView.integration 「known limit (#2370)」.
+  // the text the note shows and the line's paragraph in it (lineOfTask): on a merged view (the body holds two heads) the line can stand where the stored body has
+  // nothing, and the save that takes it out is made over that text. It is a person's write that has seen every head, so it ends the heads of the body and of
+  // the anchors unit, here and, by the exchange, on the other node; the shown text is then that text without the line (bodyShownView.integration "#2370").
+  // An AI's write over two heads is still refused (409 sync_unit_in_conflict), as for any write that is not a person's.
   const body = line.markdown;
   const block = line.block;
   if (!block) {

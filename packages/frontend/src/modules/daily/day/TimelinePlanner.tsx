@@ -8,9 +8,9 @@
 // With the tasks module off it is the plain timeline.
 
 import { Suspense, useState, type ComponentProps } from "react";
+import { useWorkspaceTasksRead } from "../../../lib/data";
 import { Popover, Sheet, usePopover } from "../../../components/ui";
 import { MOBILE_QUERY, useMediaQuery } from "../../../hooks/useIsMobile";
-import { useTaskRows } from "../../../lib/appStore";
 import { useT } from "../../../lib/i18n";
 import { QuickAddPanel } from "../../taskParts";
 import DayTimeline from "./DayTimeline";
@@ -22,7 +22,7 @@ type Props = ComponentProps<typeof DayTimeline> & { enabled: boolean };
 export default function TimelinePlanner({ enabled, ...timeline }: Props) {
   const t = useT();
   const phone = useMediaQuery(MOBILE_QUERY);
-  const tasks = useTaskRows();
+  const tasks = useWorkspaceTasksRead().value;
   const [draft, setDraft] = useState<PlacedSlot | null>(null);
   const { date } = timeline;
   const close = () => setDraft(null);

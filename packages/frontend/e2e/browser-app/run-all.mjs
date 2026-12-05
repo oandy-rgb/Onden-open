@@ -115,6 +115,8 @@ const FEATURES = [
   ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["tabletViews.mjs"],
   // The local edition has no sign-out and no membership gate, even with a check that never finishes (2026-11-23 owner report).
   ["localEditionNoGate.mjs"], ["localEditionNoGate.mjs", "mobile-chrome"],
+  // A task typed into a note shows on the 「功能」 panel within the save's own wait, not after the echo of the "changed" broadcast.
+  ["taskPanelLatency.mjs"],
 ];
 const dirArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
 for (const [script, ...args] of chromiumRan ? FEATURES : []) {

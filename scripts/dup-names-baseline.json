@@ -83,7 +83,7 @@
     },
     "personalSpaceId": {
       "reason": "前端 lib 從已載入的空間清單取出自己的個人空間 id（沒載入回 null）；e2e 輔助是向伺服器查詢後取得。",
-      "files": "^(packages/frontend/e2e/fullstack/helpers\\.ts|packages/frontend/src/lib/spaces\\.ts)$"
+      "files": "^(packages/frontend/e2e/fullstack/helpers\\.ts|packages/frontend/src/lib/spacesState\\.ts)$"
     },
     "rewriteLinks": {
       "reason": "後端匯出 zip 用的是把筆記連結改寫成檔案路徑；markdown 套件是改寫維基連結的目標與錨點（搬移或改名時用）。處理的連結種類與目的都不同。",

@@ -6,7 +6,9 @@ import { restoreEvent, previewEventRestore } from "../services/eventRestore/inde
 import { revertAttributeConflict } from "../services/attributeWrites.js";
 import type { ActorCtx } from "../types.js";
 import { requireActor } from "../spine/mutate.js";
-import { subscribeRealtimeWithHeartbeat } from "../services/realtime.js";
+import { subscribeRealtimeWithHeartbeat, type RealtimeTick } from "../services/realtime.js";
+import { readableAmong } from "../services/readPolicy.js";
+import { isUuid } from "@onden/markdown";
 import { cascadePreview, listEvents } from "../services/eventQuery.js";
 import { parseBigintId, parseBody } from "./params.js";
 import { StatusError } from "../statusError.js";
@@ -28,14 +30,23 @@ const router = new Hono<Env>();
 //   data: {"kind":"heartbeat"}                           every 25 s, so the client can tell
 //                                                         a half-open connection from a quiet one
 //
-// (EventSource never shows `:` comments.) NO target ids, NO titles, NO event types — a
+//   data: {"kind":"rows","table":<synced table>,"op":"insert"|"update"|"delete","ids":[…]}
+//   data: {"kind":"rows","table":…,"op":…,"all":true}
+//                                                         rows of a synced table changed (services/rowsChanged.ts);
+//                                                         `ids` are ONLY the live notes this connection's actor may
+//                                                         read right now (readPolicy.readableAmong, checked per frame);
+//                                                         a frame left with none is not sent
+//
+// (EventSource never shows `:` comments.) Apart from the read-filtered ids of "rows": NO target ids, NO titles, NO event types — a
 // tick is a delivery hint, never a fact (the epoch, like `latest`, is a global
 // counter that carries no content). Clients react by refetching the existing
 // read-policy-filtered endpoints (/api/sync?since, /api/sync/membership,
 // /api/events, /api/inbox…), so read policy stays implemented in exactly one
 // place. Ticks lost while the socket is DOWN are recovered by the client's
 // on-(re)connect handshake (sync + membership reconcile), not by the stream.
-// Per-id fine-grained hints are explicitly out of scope (phase 2).
+// A "rows" frame is still a hint: the page re-reads through the same endpoints.
+// The `all: true` frames (and the `"*"` one sent after the listener reconnects) are not filtered, on purpose: they say only that
+// some table was written, the same as the blind "changed" tick any signed-in person already gets.
 //
 // Auth: the global middleware in index.ts already 401s anonymous requests and
 // confines bearer tokens to /api/mcp/*; the requireActor() here keeps the gate
@@ -46,8 +57,16 @@ const router = new Hono<Env>();
 // belt-and-braces per-response equivalent.
 const HEARTBEAT_MS = 25_000;
 
+/** A "rows" tick as `actor` may see it: only the ids that are live notes it can read now; null when none is left. */
+async function readableRows(actor: ActorCtx, tick: Extract<RealtimeTick, { kind: "rows"; ids: string[] }>): Promise<RealtimeTick | null> {
+  const ids = tick.ids.filter(isUuid);
+  if (!ids.length) return null;
+  const readable = await readableAmong(actor, await getWorkspaceId(), ids);
+  return readable.size ? { ...tick, ids: [...readable].sort() } : null;
+}
+
 router.get("/stream", (c) => {
-  requireActor(c.get("actor"));
+  const actor = requireActor(c.get("actor"));
   return holdOpenStream(c, ({ stream, close, onClose }) => {
     // Writes are chained so a hub tick and a heartbeat can't interleave frames.
     let chain = Promise.resolve();
@@ -59,7 +78,12 @@ router.get("/stream", (c) => {
     };
 
     const unsubscribe = subscribeRealtimeWithHeartbeat(
-      (tick) => { enqueueWrite(() => stream.writeSSE({ data: JSON.stringify(tick) })); },
+      (tick) => {
+        enqueueWrite(async () => {
+          const frame = tick.kind === "rows" && "ids" in tick ? await readableRows(actor, tick) : tick;
+          if (frame) await stream.writeSSE({ data: JSON.stringify(frame) });
+        });
+      },
       () => { enqueueWrite(() => stream.writeSSE({ data: JSON.stringify({ kind: "heartbeat" }) })); },
       HEARTBEAT_MS,
     );

@@ -8,6 +8,9 @@ import { appHeadPlugin } from "./src/appShell/vitePlugin";
 // The browser app's page (npm run build:browser, scripts/build-browser.mjs): the same React app as the web build,
 // as a standalone static page. Separate from Astro and from vite.capacitor.config.ts, so the web build's boot
 // budget (scripts/check-boot-bundle.mjs) never sees it.
+// ONDEN_BROWSER_REACT_DEV=1 (build-browser.mjs --react-dev): React's development build, unminified, so that a render
+// error names the component (the smoke test reads it). Never the shipped page: the build goes to its own folder.
+const reactDev = process.env.ONDEN_BROWSER_REACT_DEV === "1";
 const outDir = process.env.ONDEN_BROWSER_OUT ?? fileURLToPath(new URL("./dist-browser", import.meta.url));
 
 // public/ holds the web build's offline machinery too (the PDF viewer's worker, the service worker). The browser app
@@ -51,6 +54,7 @@ export default defineConfig({
   },
   build: {
     outDir,
+    ...(reactDev ? { minify: false } : {}),
     emptyOutDir: false, // scripts/build-browser.mjs empties the folder once, before it adds the worker files
     rollupOptions: { input: fileURLToPath(new URL("./browser.html", import.meta.url)) },
   },

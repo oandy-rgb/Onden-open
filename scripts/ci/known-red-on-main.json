@@ -1,4 +1,20 @@
 {
   "說明": "main 上已知會紅的測試（只有合併閘門讀）。規則：docs/architecture/proposals/known-red-on-main-2026-12-03.md；檢查：scripts/ci/knownRedLib.mjs（guard lane 跑 node scripts/ci/knownRed.mjs check）。每筆：test（檔案路徑 > 測試名稱，和 vitest 印的一樣）、jobs（會紅的必跑工作）、issue、area（issue 指名的檔；測試檔的 import 閉包由閘門自己算）、signature（失敗訊息的正規表示式）、evidence（main 上也紅的證據：run 連結或重放指令與結果）、added、until（最多 added 加 7 天）；延期一次加 extended（擁有者同意的連結），最多到 added 加 14 天。測試名稱裡的種子寫成 `seed *`（例如 `seed * (replay: ONDEN_SAW_SEED=*): …`），其餘照寫。最多 5 筆；在 main 變綠就刪掉。",
-  "entries": []
+  "entries": [
+    {
+      "test": "packages/backend/src/test/stampedSawThreeNodes.integration.test.ts > saw on three nodes that write at random, emptied columns included > seed * (replay: ONDEN_SAW_SEED=*): the same stamps and heads with the same saw on all three; one more round and a full resend store nothing",
+      "jobs": [
+        "Backend — real Postgres"
+      ],
+      "issue": "https://github.com/oandy-rgb/Onden/issues/2357",
+      "area": [
+        "packages/backend/src/spine/stampedMerge/dbRows.ts",
+        "packages/backend/src/spine/stampedMerge/dbUnits.ts"
+      ],
+      "signature": "after the ending A and B hold different values",
+      "evidence": "`ONDEN_SAW_SEED=431708 npm run test:pglite -- src/test/stampedSawThreeNodes.integration.test.ts` on main 5a09dcf0f (and on real Postgres 16): seed 431709 red, note B 10 parent null on A vs the re-made note on B/C (#1974 item 2); also red on 5f1345be2, b92bfdc4d, 28e430ece, 620032418 (https://github.com/oandy-rgb/Onden/pull/2039#issuecomment-7387680737)",
+      "added": "2026-12-04",
+      "until": "2026-12-11"
+    }
+  ]
 }

@@ -23,13 +23,13 @@ function walk(dir: string, out: string[] = []): string[] {
 
 type Spec = { file: string; text: string };
 
-/** The `{ … }` argument of every `createAccountPref<…>(` call (comments blanked). */
+/** The `{ … }` spec of every `createAccountPref<…>(` / `createAccountPrefOver<…>(io, ` call (comments blanked). */
 function specs(): Spec[] {
   const found: Spec[] = [];
   for (const path of walk(SRC)) {
-    if (path.endsWith("lib/accountPrefStore.ts")) continue;
+    if (path.endsWith("lib/accountPrefStore.ts") || path.endsWith("lib/accountPrefCore.ts")) continue;
     const text = readFileSync(path, "utf8").replace(/\/\/[^\n]*/g, "");
-    for (const m of text.matchAll(/createAccountPref<[^(]*>\(\s*\{/g)) {
+    for (const m of text.matchAll(/createAccountPref(?:Over)?<[^(]*>\((?:\s*\w+,)?\s*\{/g)) {
       let depth = 1;
       let i = m.index! + m[0].length;
       const start = i;

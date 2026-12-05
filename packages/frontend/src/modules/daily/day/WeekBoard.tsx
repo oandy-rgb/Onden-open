@@ -8,7 +8,8 @@ import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { isDayItemPast, onTimeline, type DayItem } from "@onden/markdown";
 import { Button, Pressable } from "../../../components/ui";
 import EmptyState from "../../../components/EmptyState";
-import { useTagRows, useTaskRows, useAllNodes } from "../../../lib/appStore";
+import { useTagRows, useAllNodes } from "../../../lib/appStore";
+import { useWorkspaceTasksRead } from "../../../lib/data";
 import { useT } from "../../../lib/i18n";
 import { fromNodeTask } from "../../../lib/tasks";
 import { classNames } from "../../../lib/utils";
@@ -41,7 +42,7 @@ type Props = {
 export default function WeekBoard({ days, today, selected, nowMs, onPick, onOpen, external = [], onOpenExternal }: Props) {
   const t = useT();
   const nodes = useAllNodes();
-  const tasks = useTaskRows();
+  const tasks = useWorkspaceTasksRead().value;
   const tags = useTagRows();
   const isImported = useModuleFilter();
   const [over, setOver] = useState<string | null>(null);

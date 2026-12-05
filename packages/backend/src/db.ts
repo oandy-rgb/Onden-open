@@ -100,8 +100,10 @@ export const pool: pg.Pool = pglite ? asPgPool(pglite) : createPostgresPool();
 
 const endPool = pool.end.bind(pool) as () => Promise<void>;
 let ending: Promise<void> | null = null;
+/** The stops of the listeners listenToChannel opened: a listening Postgres connection is outside the pool, and ending the pool ends it too. */
+const listening = new Set<() => Promise<void>>();
 pool.end = (() => {
-  ending ??= closeDatabase(endPool);
+  ending ??= Promise.all([...listening].map((stop) => stop())).then(() => closeDatabase(endPool));
   return ending;
 }) as typeof pool.end;
 
@@ -581,6 +583,76 @@ export async function ensureShellWorkspace(client: ShellClient, seedNativeActor:
           WHERE s.is_default ON CONFLICT (space_id, actor_id) DO NOTHING`,
       );
     }
+}
+
+/** Hear the notifications on `channel` (Postgres NOTIFY, sent once its transaction commits) until the returned stop is called.
+ *  On Postgres the listener holds a connection of its own, outside the pool; when that connection is lost it connects again
+ *  (1 s, doubling to 30 s) and calls `onRelistened`, since what was sent meanwhile was not heard. On PGlite there is one session:
+ *  LISTEN goes through the pool's lock (sent between another client's BEGIN and ROLLBACK it would be undone), and the handle is
+ *  the one this process (or a test's node, helpers/distSim/realNode.ts) has when this is called. `channel` is a plain identifier. */
+export async function listenToChannel(channel: string, onPayload: (payload: string) => void, onRelistened: () => void = () => {}): Promise<() => Promise<void>> {
+  if (!/^[a-z_][a-z0-9_]*$/.test(channel)) throw new Error(`not a channel name: ${channel}`);
+  const opened = await openListener(channel, onPayload, onRelistened);
+  const stop = async () => { listening.delete(stop); await opened(); };
+  listening.add(stop);
+  return stop;
+}
+
+async function openListener(channel: string, onPayload: (payload: string) => void, onRelistened: () => void): Promise<() => Promise<void>> {
+  if (pglite) {
+    const lite = pglite;
+    const database = await lite.database();
+    const stopHearing = database.onNotification((heard, payload) => { if (heard === channel) onPayload(payload); });
+    await lite.query(`LISTEN ${channel}`);
+    return async () => {
+      stopHearing();
+      if (!database.closed) await lite.query(`UNLISTEN ${channel}`).catch(() => undefined);
+    };
+  }
+  const connection: pg.ClientConfig = { ...(pool as unknown as { options: pg.ClientConfig }).options };
+  let stopped = false;
+  let client: pg.Client | null = null;
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let backoffMs = 1_000;
+  const open = async (): Promise<void> => {
+    const next = new pg.Client(connection);
+    next.on("notification", (message) => { if (message.channel === channel) onPayload(message.payload ?? ""); });
+    const lost = () => {
+      if (client !== next) return;
+      client = null;
+      next.end().catch(() => undefined);
+      if (!stopped) reopenLater();
+    };
+    next.on("error", (err) => { log.warn("db", `the connection listening on ${channel} failed; connecting again`, { err }); lost(); });
+    next.on("end", lost);
+    try {
+      await next.connect();
+      await next.query(`LISTEN ${channel}`);
+    } catch (error) {
+      await next.end().catch(() => undefined);
+      throw error;
+    }
+    if (stopped) { await next.end().catch(() => undefined); return; }
+    client = next;
+  };
+  const reopenLater = () => {
+    if (retry) return;
+    const waitMs = backoffMs;
+    backoffMs = Math.min(backoffMs * 2, 30_000);
+    retry = setTimeout(() => {
+      retry = null;
+      open().then(() => { backoffMs = 1_000; if (!stopped) onRelistened(); }, () => { if (!stopped) reopenLater(); });
+    }, waitMs);
+    retry.unref?.();
+  };
+  await open();
+  return async () => {
+    stopped = true;
+    if (retry) { clearTimeout(retry); retry = null; }
+    const held = client;
+    client = null;
+    await held?.end().catch(() => undefined);
+  };
 }
 
 /** Run `fn` only while this process holds the named cross-instance lock (a Postgres session

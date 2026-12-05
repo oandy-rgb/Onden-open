@@ -51,7 +51,8 @@ import { ApiError, type ContentNode } from "../api";
 import { dailyNotesEnabledIn, dayNoteId, findDayNode, tasksNoteId } from "../dayNode";
 import { settledWithin } from "../syncedPrefStore";
 import { dayNoteParentStore } from "./dayNoteParentStore";
-import { personalSpaceId, refreshSpaces, spacesHeardFromServer } from "../spaces";
+import { personalSpaceId, spacesHeardFromServer } from "../spacesState";
+import { refreshSpaces } from "./spaceList";
 import { t } from "../i18n";
 import { WriteActionError } from "./writeErrors";
 import { randomUUID } from "../uuid";
@@ -207,7 +208,7 @@ export function makeDayNotes(ctx: DataCtx, {
 
   /** The personal space. Online, before the server has answered the spaces
    *  request on this page, wait a moment for it: its answer is newer than the
-   *  copy this device kept (lib/spaces.ts restoreSpaces), which is used
+   *  copy this device kept (lib/data/spaceList.ts restoreSpaces), which is used
    *  otherwise — offline, or a slow answer. Null only on a device that has
    *  never heard the server; callers refuse then (PersonalSpaceUnknownError). */
   async function personalSpaceWhenKnown(): Promise<string | null> {

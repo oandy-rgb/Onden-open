@@ -1553,16 +1553,17 @@ export const shownBoxes = (text: string, noteId: string, tasks: readonly TaskRef
 - 取代：編輯器照任務、預覽和卡片照內文的字，同一則筆記不同畫面顯示不同的框
 - 為什麼：同一份任務列（lib/taskRefs）、同一條規則（@onden/markdown taskStatusBox），編輯器、預覽與卡片顯示同一個框；只換框（長度不變），後端的匯出、網站與 AI 讀取用 taskLinesShown 做同一件事。
 
-### 要在畫面讀一則筆記的任務，並知道這份清單是不是已經在伺服器上（等待中、離線、被拒絕）
+### 要在畫面讀任務（一則筆記的，或整個工作區的），並知道這份清單是不是已經在伺服器上（等待中、離線、被拒絕）；存檔或別台裝置的修改一寫進資料庫就更新
 
-- 入口：`frontend/src/lib/data/tasksRead.ts`（`useTasksRead`）；`frontend/src/lib/data/readStatus.ts`（`readStatusOf`）　項目 `tasks-read-status`
-- 寫法：`import { useTasksRead } from "./lib/data";
-export function useCount(noteId: string) {
+- 入口：`frontend/src/lib/data/tasksRead.ts`（`useTasksRead`、`useWorkspaceTasksRead`）；`frontend/src/lib/data/readStatus.ts`（`readStatusOf`）；`frontend/src/lib/data/taskChanges.ts`（`subscribeTasksChanged`）　項目 `tasks-read-status`
+- 寫法：`import { useTasksRead, useWorkspaceTasksRead } from "./lib/data";
+export function useCounts(noteId: string) {
   const { value, status } = useTasksRead({ noteId });
-  return { count: value.length, saved: status === "current" };
+  const all = useWorkspaceTasksRead().value;
+  return { count: value.length, total: all.length, saved: status === "current" };
 }`
-- 取代：在畫面自己讀寫入佇列或復原清單來猜「存好了沒」、把草稿裡還沒確認的任務行疊在清單上
-- 為什麼：值只放伺服器確認的資料；狀態每次從「還沒確認的寫入」與「被拒絕的寫入」推導，不另存，所以不會和佇列各說各話。推導只在 readStatusOf 一處，來源換成手機本機節點時畫面不用改。
+- 取代：在畫面自己讀寫入佇列或復原清單來猜「存好了沒」、把草稿裡還沒確認的任務行疊在清單上；直接讀 useTaskRows() 再靠「有東西變了」的廣播與 1.5 秒回聲合併等畫面更新
+- 為什麼：值只放伺服器確認的資料；狀態每次從「還沒確認的寫入」與「被拒絕的寫入」推導，不另存，所以不會和佇列各說各話。推導只在 readStatusOf 一處，來源換成手機本機節點時畫面不用改。 任務變了由資料庫在提交時通知（後端 rowsChanged），taskChanges 是前端唯一收這個通知的地方，一次重讀、所有任務畫面同一次重畫。
 
 ## 功能模組接口（26）
 
@@ -1750,7 +1751,7 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 守門：`fe-import-boundaries`
 - 為什麼：殼層只透過這裡讀模組貢獻的東西，不 import 任何模組目錄；這樣模組才能被關掉或刪掉而殼層不壞。
 
-## 後端（64）
+## 後端（65）
 
 ### 要寫日誌
 
@@ -2317,3 +2318,14 @@ export async function example(owner: ActorCtx, workspaceId: string, spaceId: str
 export const shownText = (workspaceId: string, noteId: string, markdown: string) => taskLinesShown(workspaceId, noteId, markdown);`
 - 取代：直接把內文裡的 `[x]`／`[ ]` 給人看，或在各個讀者各查一次任務狀態
 - 為什麼：段落裡的任務以任務為準（同步第 4c 批）：兩台合併內文時可能留下舊的框，任務本身才是新的。只換框（長度不變），所以量在原文上的位置都還對；取消的任務與模組關掉時照內文。前端用同一條規則（`taskStatusBox`，見 frontend-task-line-boxes）。守門：`taskLineExits.guard.test.ts`。
+
+### 後端要知道哪些同步資料表的哪些列剛被改了（本機寫入、收到的修改包、快照加入、連鎖刪除都算），例如要即時通知畫面或鏡像
+
+- 入口：`backend/src/services/rowsChanged.ts`（`startRowChangeListener`）；`backend/src/services/realtime.ts`（`subscribeRealtime`）　項目 `backend-row-changes`
+- 寫法：`import { subscribeRealtime } from "./services/realtime.js";
+const unsubscribe = subscribeRealtime((tick) => {
+  if (tick.kind === "rows" && tick.table === "content_nodes" && tick.op === "delete") console.log("all" in tick ? "many" : tick.ids);
+});
+unsubscribe();`
+- 取代：在各個寫入服務、收包或快照程式裡各自發通知或另開一條通道
+- 為什麼：通知由資料表觸發器（migration 257）在每個陳述句發一次，交易提交才送、回滾不送；所有寫入路徑都經過同一組觸發器，所以只有一個機制。送到瀏覽器的 SSE 只帶這個人讀得到的 id（routes/events.ts）。

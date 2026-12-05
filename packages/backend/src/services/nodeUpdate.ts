@@ -21,12 +21,13 @@ import { slugForTitle } from "./nodes.js";
 import { makeInversePatch, mergeBody, bodyConflictPayload, type BodyConflict } from "./eventLog/index.js";
 import { putBlob } from "./blobs.js";
 import { eventOfVersion, hasVersionList, loadBodyVersion, recordVersion } from "../spine/noteVersions.js";
+import { endHeadsOverStoredValue } from "../spine/noteConflicts.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { writeTagIdentity } from "./tagIdentity.js";
 import { assertReparent, ReparentError } from "./nodeTree.js";
 import { applyBodyChange } from "./bodySideEffects.js";
-import type { EditorBodyChange } from "./blockAnchors/index.js";
+import { retireAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
 import type { AdoptAnchor } from "./blockAnchors/index.js";
 import { claimUploadedMedia, presentationText } from "./mediaOwners.js";
 import { retypeGoverned } from "./attributeChange.js";
@@ -87,7 +88,7 @@ export async function updateNode(
   workspaceId: string,
   id: string,
   input: NodeChanges,
-  { actor, baseMarkdown, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within }: {
+  { actor, baseMarkdown, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within }: {
     actor: ActorCtx;
     baseMarkdown?: string;
     /** The body as a patch against the text it was made from (@onden/markdown
@@ -104,6 +105,9 @@ export async function updateNode(
     /** Anchors of paragraphs that come back into this note as text (收回原文): each is put on the block whose text is
      *  `text` in the saved body, keeping its id, row and links (see applyBodyChange). */
     adoptAnchors?: AdoptAnchor[];
+    /** Anchors whose block this save takes out of the note on purpose: only for a task's line leaving it (modules/tasks/placement.ts takeLineOut), not a
+     *  way to drop anchors; see NodeChangePlan. */
+    retireAnchors?: readonly string[];
     /** Trace origin only; all callers use the same save and effect contract. */
     source?: "ui" | "agent";
     dryRun?: boolean;
@@ -148,6 +152,7 @@ export async function updateNode(
       // the device an editor save names is recorded only for a person or an AI (spine/authority.ts recordedDeviceId)
       bodyChange: bodyChange && { ...bodyChange, device: recordedDeviceId(actor, bodyChange.device) },
       adoptAnchors,
+      retireAnchors,
       within,
     };
   });
@@ -285,6 +290,12 @@ type NodeChangePlan = {
   keepUpdatedAt?: boolean;
   bodyChange?: EditorBodyChange;
   adoptAnchors?: AdoptAnchor[];
+  /** Anchors whose block this save takes out on purpose: each is `lost` with no guess (blockAnchors retireAnchor), written by this save under its stamp.
+   *  Retired before the anchors move, so a valid anchor of the removed block does not collapse onto the spot it left and claim the next block there (an
+   *  indented child item, which would lose its own anchor and task link); over a merged view it is left out of the anchors placed on the shown text for the
+   *  same reason. Retired again after, because the move turns a lost anchor into a "maybe" guessing at a block that reads alike. Part of the save, never a
+   *  write of its own before it: while the note's anchors unit holds two heads, only the person's save that ends them may write it (#2370). */
+  retireAnchors?: readonly string[];
   /** The caller's own writes in this event's transaction, after the node's
    *  row and before its body's derived state. */
   within?: (ctx: { nodeId: string; eventId: string }) => Promise<void>;
@@ -565,6 +576,14 @@ async function saveNodeChange(
           );
         }
         await record.within?.({ nodeId: id, eventId });
+        // A save over a merged view whose text is exactly the stored body (the winning head's: the person took out what only the other head had) writes a value
+        // already stored, so no stamp: the body unit is written again by this save, so its heads end as any save over the view ends them (before the body's
+        // derived state, which then reads the stored text as shown; spine/noteConflicts.ts endHeadsOverStoredValue). The anchors unit is ended after the move.
+        // a save over the view sends the body and the view was showing more than the stored text; a change of the title alone leaves the view standing
+        const savedOverView = "markdown" in nodeInput && oldBody !== storedBody;
+        if (savedOverView && next.markdown === storedBody) await endHeadsOverStoredValue(workspaceId, id, "body");
+        const retired = new Set(record.retireAnchors ?? []);
+        for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
         if (isContentUpdate) {
           // Edges, block ids, backup, module hooks and the cascade, in-tx and
           // after commit (services/bodySideEffects.ts). Because restore is
@@ -573,13 +592,18 @@ async function saveNodeChange(
             workspaceId, nodeId: updated.id as string, title: updated.title as string,
             // over a merged view the anchors are first placed on the shown text (the merge core's mergeAnchors), then moved with the edit made on it
             ...(anchorsOnShown !== null && "placed" in anchorsOnShown
-              ? { previousMarkdown: oldBody, anchorsOnPrevious: anchorsOnShown.placed }
+              ? { previousMarkdown: oldBody, anchorsOnPrevious: anchorsOnShown.placed.filter((a) => !retired.has(a.anchorId)) }
               : { previousMarkdown: storedBody }),
             markdown: updated.markdown as string, bodyChange: record.bodyChange, adoptAnchors: record.adoptAnchors, eventId, actor,
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,
           });
         }
+        for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
+        // Over a merged view the anchors move from the shown text onto the saved one; when that lands on exactly the places already stored, the move writes
+        // nothing (note_anchor_places_write writes only a different value), so the anchors unit is written again by this save, or its heads stay and the note
+        // is listed as two versions of one text. Nothing is written when the move already ended them.
+        if (savedOverView) await endHeadsOverStoredValue(workspaceId, id, "anchors");
         // the row as the editor reads it: while a merged view stands (a save that left the body alone), the text it shows, not the winning head
         return { node: { ...updated, markdown: (await shownBodiesOf(workspaceId, [id])).get(id) ?? updated.markdown }, eventId };
       },

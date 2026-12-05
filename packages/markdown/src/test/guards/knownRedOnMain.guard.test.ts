@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  KNOWN_RED_FILE, ciResultsProblems, entryArea, expiredEntries, judgeRedRun, normalizeSeeds, parseList, stillListedButPassed, testArea, touched, validateList,
+  KNOWN_RED_FILE, ciResultsProblems, entryArea, expiredEntries, judgeRedRun, normalizeSeeds, parseList, stillListedButPassed, taipeiToday, testArea, touched, validateList,
 } from "../../../../../scripts/ci/knownRedLib.mjs";
 import { RESULTS_ENV, TestResultsReporter, testResultsReporters } from "../../../../../scripts/lib/testResultsReporter.mjs";
 
@@ -30,7 +30,7 @@ describe("the list's entries (guard lane: node scripts/ci/knownRed.mjs check)", 
   it("a complete entry within its term is valid, and so is the list on this branch", () => {
     expect(check([good])).toEqual([]);
     const entries = parseList(readFileSync(join(root, KNOWN_RED_FILE), "utf8"));
-    expect(validateList(entries, { today: "2026-12-03", exists: (p: string) => { try { readFileSync(join(root, p)); return true; } catch { return false; } } })).toEqual([]);
+    expect(validateList(entries, { today: taipeiToday(), exists: (p: string) => { try { readFileSync(join(root, p)); return true; } catch { return false; } } })).toEqual([]);
   });
 
   it("every entry needs an issue of this repository, a signature that is a regular expression, and evidence from main", () => {

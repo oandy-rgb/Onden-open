@@ -1,6 +1,6 @@
 # 筆記寫入模組
 
-> 狀態：現行（最後確認 2026-12-03）
+> 狀態：現行（最後確認 2026-12-04）
 > 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/frontend/src/lib/data/noteWriter.ts
 
 這次局部重構把「畫面想改什麼」與「如何可靠保存」分開。主要入口是
@@ -24,6 +24,8 @@ API、SQLite、離線佇列、回復與錯誤提示。
 伺服器那一端（`services/nodeUpdate.ts`）拿來比的「被取代的內文」是這則筆記**顯示**的那份：兩台各改過、內文有兩個頭時，是頭合起來的檢視
 （`services/shownBody.ts`，[stampedMerge README](../../packages/backend/src/spine/stampedMerge/README.md)「內文的頭合起來是檢視」），編輯器載入的也是它；
 存檔是一筆看過所有頭的普通寫入，兩個版本就此結束。
+存出來的文字剛好等於已存的內文（人把只有另一個頭才有的改動拿掉）時，值沒變、資料庫不會寫戳記，所以那次存檔另外用自己的戳記把內文單位、
+以及錨點單位（錨點移完剛好落在已存的位置時也一樣）再寫一次，頭照樣結束，筆記不會被誤列成「有兩個版本」。不是在合併檢視上的存檔不多寫這一筆。
 
 ## 保存契約
 

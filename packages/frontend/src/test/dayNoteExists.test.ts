@@ -14,7 +14,7 @@ vi.mock("../lib/localDb", () => ({
   upsertNode: vi.fn(async () => {}), removeNode: vi.fn(async () => {}), upsertAttribute: vi.fn(async () => {}),
 }));
 const space = vi.hoisted(() => ({ id: "11111111-2222-4333-8444-555555555555" }));
-vi.mock("../lib/spaces", async (original) => ({ ...await original<typeof import("../lib/spaces")>(), personalSpaceId: () => space.id }));
+vi.mock("../lib/spacesState", async (original) => ({ ...await original<typeof import("../lib/spacesState")>(), personalSpaceId: () => space.id }));
 
 import { ApiError, noWorkspaceData, type Bootstrap, type ContentNode } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";

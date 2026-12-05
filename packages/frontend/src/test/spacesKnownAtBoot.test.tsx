@@ -1,4 +1,4 @@
-// The spaces list survives a reload in the local copy (lib/spaces.ts restoreSpaces / refreshSpaces → lib/data localCopy),
+// The spaces list survives a reload in the local copy (lib/data/spaceList.ts restoreSpaces / refreshSpaces → lib/data localCopy),
 // so an offline start knows the personal space: today's note gets its (personal space, date) id and the chosen parent,
 // a task goes into today's note or the personal 任務 note. A device that has never heard the server does not guess:
 // nothing is started, a plain sentence says why, the typed words stay. findDayNode never takes another space's
@@ -32,7 +32,7 @@ import { dayNotes, dayNoteParentSetting, PersonalSpaceUnknownError } from "../li
 import { dayNoteId, findDayNode, tasksNoteId } from "../lib/dayNode";
 import { setLocalCopy } from "../lib/localCopyState";
 import { todayId } from "../lib/localDate";
-import * as spacesModule from "../lib/spaces";
+import { restoreSpaces as restoreSpacesAtBoot } from "../lib/data/spaceList";
 import { personalSpaceId, refreshSpaces, resetSpacesForTest, type Space } from "../lib/spaces";
 import { useCapabilities } from "../lib/capabilities";
 import { createQuickTask, type QuickTaskFields } from "../modules/tasks/createQuickTask";
@@ -91,7 +91,7 @@ beforeEach(() => {
 /** This device heard the server once (an earlier, online start): the list is in its copy. */
 const keptFromEarlierStart = (spaces: Space[]) => disk.spaces.set(getAccountStorageScope(), spaces);
 /** What the boot does before the first paint (lib/data/syncEngine runBoot). */
-const restoreSpaces = async () => { await spacesModule.restoreSpaces?.(); };
+const restoreSpaces = async () => { await restoreSpacesAtBoot(); };
 const setModules = (modules: string[]) => setData((s) => ({ ...s, workspace: { ...s.workspace, modules } }));
 
 describe("offline cold start, the spaces kept from an earlier start", () => {
@@ -232,9 +232,10 @@ describe("another account on this device", () => {
     expect(accounts.bindAccountStorage("someone-else", "http://localhost")).toBe(true);
     await import("../lib/localCopyState").then((m) => m.setLocalCopy("ok"));
     const spaces = await import("../lib/spaces");
+    const { restoreSpaces: restoreFresh } = await import("../lib/data/spaceList");
     const fresh = await import("../lib/localDb");
     vi.mocked(fresh.loadSpaces).mockImplementation(async () => disk.spaces.get(accounts.getAccountStorageScope()) ?? null);
-    await spaces.restoreSpaces();
+    await restoreFresh();
     expect(spaces.personalSpaceId()).toBeNull();
     expect([...disk.spaces.keys()]).toHaveLength(1);
   });

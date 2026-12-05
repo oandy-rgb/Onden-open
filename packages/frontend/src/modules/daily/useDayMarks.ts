@@ -4,14 +4,15 @@
 
 import { useMemo } from "react";
 import { nodeNeedsBody } from "../../lib/api";
-import { useAllNodes, useTaskRows } from "../../lib/appStore";
+import { useAllNodes } from "../../lib/appStore";
+import { useWorkspaceTasksRead } from "../../lib/data";
 import { personalSpaceId } from "../../lib/spaces";
 import { fromNodeTask } from "../../lib/tasks";
 import { dayNotesByDate, parentsWithCaptures } from "./journal";
 
 export function useDayMarks(tasksOn: boolean) {
   const nodes = useAllNodes();
-  const tasks = useTaskRows();
+  const tasks = useWorkspaceTasksRead().value;
   const spaceId = personalSpaceId();
   const byDate = useMemo(() => dayNotesByDate(nodes, spaceId), [nodes, spaceId]);
   const captured = useMemo(() => parentsWithCaptures(nodes), [nodes]);

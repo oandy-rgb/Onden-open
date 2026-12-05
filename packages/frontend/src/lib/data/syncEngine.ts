@@ -15,7 +15,7 @@ import { applyAnchorsOfDelta, replaceAllAnchors, replaceAllBindings, applyServer
 import { applyPatch, isUuid, type TextPatch } from "@onden/markdown";
 import { api, nodeNeedsBody, readWithDeadline, noWorkspaceData, type Bootstrap, type ContentNode } from "../api";
 import { SLIM_MODE_NODE_THRESHOLD } from "../slimMode";
-import { initLocalDb, getNodeAttribute, useMemoryOnlyLocalCopy, wipeWorkspaceMirror, loadBootstrapList, loadBootstrapRelations, loadAttributePage, persistBootstrap, getStoredBody, missingBodyIds, storeDownloadedBodies, applySync, getLastEventId, setLastEventId, getMembershipEpoch, setMembershipEpoch, getAllMembershipIds, getLastFullRefresh, fillAttributeRows, planDrawings, replaceStaleAttributeRows, exportDatabase, importDatabase, getPendingWrites, getWatermark, type AppliedSyncDelta, type SyncDelta } from "../localDb";
+import { openLocalCopy, reopenStalledLocalCopy, getNodeAttribute, wipeWorkspaceMirror, loadBootstrapList, loadBootstrapRelations, loadAttributePage, persistBootstrap, getStoredBody, missingBodyIds, storeDownloadedBodies, applySync, getLastEventId, setLastEventId, getMembershipEpoch, setMembershipEpoch, getAllMembershipIds, getLastFullRefresh, fillAttributeRows, planDrawings, replaceStaleAttributeRows, exportDatabase, importDatabase, getPendingWrites, getWatermark, type AppliedSyncDelta, type SyncDelta } from "../localDb";
 import { getStoragePref, getStoredDirHandle, requestDirPermission, readDbFromDir, writeDbToDir } from "../fileSystemStorage";
 import {
   getAppState, setAppState,
@@ -42,7 +42,7 @@ import { isServerUnreachable } from "./writeErrors";
 import { currentProtocolBlock } from "../protocolGate";
 import { bindDeviceStatus } from "./deviceStatus";
 import { isBrowserOnline, prefersSavedData } from "../browserNetwork";
-import { getLocalCopyState } from "../localCopyState";
+import { runsWithoutLocalCopy } from "../localCopyState";
 import { BOOTSTRAP_HEADER_VALUE, decodeBootstrapWire } from "./bootstrapWire";
 import { assertBootstrapShape, assertSyncDeltaShape } from "./wireShape";
 import { later, readAgain, serverTruth, serverTruthOrTell } from "./serverTruthLoad";
@@ -1025,6 +1025,14 @@ export type SyncResult = {
  *  reloaded with the new version (production 2026-11-24, the first open after a deploy that changed the protocol). */
 const serverNotReached = (result: SyncResult): boolean => !result.ok && (result.unreachable === true || result.heldForUpdate === true);
 
+/** The workspace check's retry (MembershipGate, by hand or on its back-off): a copy whose worker stopped answering
+ *  ("unresponsive") gets a fresh worker first, so the pass runs on the copy and sends what it queued, instead of
+ *  downloading the whole workspace again without it. Then one sync pass. */
+export async function recheckWorkspace(): Promise<SyncResult> {
+  await reopenStalledLocalCopy();
+  return sync();
+}
+
 /** Offline mode with the cached copy usable: the indicator off and the membership gate down. Membership is re-checked on
  *  the next reconnect (a person removed meanwhile is told then, the copy wiped). */
 function stayOffline(): void {
@@ -1062,7 +1070,7 @@ export function sync(): Promise<SyncResult> {
       // No local copy: no cursor to move and no mirror to apply a delta to, so
       // the whole bootstrap IS the sync (it is read-policy-filtered, so it
       // settles the membership gate too).
-      if (getLocalCopyState() === "none") {
+      if (runsWithoutLocalCopy()) {
         const ok = await refreshWhole({ insideSync: true });
         if (ok) await finishWorkspaceCheck();
         return { ok };
@@ -1272,8 +1280,10 @@ async function runBoot(): Promise<{ endedOffline: boolean }> {
   bindDeviceStatus();
   // No local copy (IndexedDB blocked, snapshot unreadable): the server's data
   // is still shown and saved to; only the offline copy is missing, and the
-  // page says so (useMemoryOnlyLocalCopy).
-  await initLocalDb().catch(() => useMemoryOnlyLocalCopy());
+  // page says so (useMemoryOnlyLocalCopy). A worker that does not answer is
+  // not "no copy": openLocalCopy replaces it once, then goes on "unresponsive"
+  // (the copy on disk untouched, reopened by the workspace check and reconnect).
+  await openLocalCopy();
   // The spaces this device last heard, before anything paints or starts today's note: an offline start knows the
   // personal space too (lib/spaces.ts). The server's list replaces it when it answers.
   await restoreSpaces();
@@ -1526,6 +1536,9 @@ export async function reconnect(): Promise<boolean> {
   // cached work remains usable. Until reconnect sync proves membership is
   // current, that cache may contain rows revoked while we were away.
   setMembershipGated(true);
+  // A copy whose worker stopped answering is opened again first, so the queue it holds on disk is part of the drain
+  // below (memory-only, the queue reads as empty).
+  await reopenStalledLocalCopy();
   // Drain the offline queue BEFORE flipping `online` true. While it drains,
   // online stays false so (audit #1) a fresh ink/edit still QUEUES — appended
   // after the draining writes (pending_writes is ORDER BY id ASC), never
@@ -1564,7 +1577,7 @@ export async function reconnect(): Promise<boolean> {
   // The server DID answer but the check did not confirm (a refusal, a membership that kept changing): fail-closed, the gate
   // stays up while the browser is online. When the browser itself went offline during this sync, wentOffline() already lowered
   // it (cached work stays usable; membership re-checks on the next reconnect).
-  if (serverNotReached(res) && getLocalCopyState() !== "none") stayOffline();
+  if (serverNotReached(res) && !runsWithoutLocalCopy()) stayOffline();
   else { setMembershipGated(isBrowserOnline()); setOnline(false); }
   return false;
 }

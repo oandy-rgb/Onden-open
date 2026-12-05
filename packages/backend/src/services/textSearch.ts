@@ -28,7 +28,7 @@ import { PDF_TEXT_PLAIN_SQL as PDF_PLAIN, noteWithPdfTextSql, pdfTextValueSql } 
 // body. It is matched in its plain form (`pdf_text_plain`, migration 245: the page texts, a page per line, not the JSON) through
 // its own index on node_attributes, and joins the note by id (`n.id = ANY(ARRAY(…))`): one look-up for the statement, so the
 // title/body index scan stays as it was and the planner ORs the two sets of rows (EXPLAIN plans in migration 245). A PDF-only
-// hit has no relevance of its own and sorts after the title and body hits.
+// hit has no relevance of its own and sorts after the title and body hits (bodyBeforePdfOnly: a tier of its own, not a score).
 // Which one runs is decided from the database (the pgroonga extension is
 // installed), not from where the code runs; ONDEN_SEARCH_ENGINE=portable|pgroonga forces it.
 
@@ -57,6 +57,16 @@ function titleTiersFirst(alias: string, rawIdx: number): string {
   const title = `lower(${alias}.title)`, typed = `lower($${rawIdx})`;
   return `(${title} = ${typed}) DESC, starts_with(${title}, ${typed}) DESC, (strpos(${title}, ${typed}) > 0) DESC`;
 }
+
+/** The tier after the title tiers, the same for both engines and not read from a score: a row the title or the text the note shows matches
+ *  comes before a row only its PDF text matches. A PDF-only row is found by a path with no text-index score (0), and a body hit can score 0 too
+ *  when the planner does not use the text index, so a score cannot be what puts one before the other. `matchWithoutPdf` is the engine's own
+ *  title-or-shown-body test (shownTextMatchSql with the PDF arm left out). */
+function bodyBeforePdfOnly(matchWithoutPdf: string): string {
+  return `coalesce(${matchWithoutPdf}, false) DESC`;
+}
+/** The last key of every ORDER BY: rows that tie on everything above come in the order of their id, not of the plan. */
+const lastBy = (alias: string): string => `${alias}.id`;
 
 /**
  * "The title (or the PDF text) matches, or the text the note SHOWS matches" (services/shownBody.ts: the stored body, or, for a note whose body holds two
@@ -89,7 +99,8 @@ export const pgroongaEngine: TextSearchEngine = {
     const i = params.length;
     return {
       match: shownTextMatchSql(alias, `(${alias}.title &@~ $${i} OR ${noteWithPdfTextSql(alias, `${PDF_PLAIN} &@~ $${i}`)})`, (text) => `${text} &@~ $${i}`),
-      order: `${titleTiersFirst(alias, i)}, pgroonga_score(${alias}.tableoid, ${alias}.ctid) DESC`,
+      order: `${titleTiersFirst(alias, i)}, ${bodyBeforePdfOnly(shownTextMatchSql(alias, `${alias}.title &@~ $${i}`, (text) => `${text} &@~ $${i}`))},`
+        + ` pgroonga_score(${alias}.tableoid, ${alias}.ctid) DESC, ${lastBy(alias)}`,
       // Phrases whole; OR and -excluded words dropped (D76).
       keywords: `pgroonga_query_extract_keywords($${i})`,
       pdfText: pdfTextValueSql(alias),
@@ -164,7 +175,8 @@ export const portableEngine: TextSearchEngine = {
     }).join(" + ");
     return {
       match,
-      order: `${titleTiersFirst(alias, whole)}, (${score}) DESC`,
+      order: `${titleTiersFirst(alias, whole)}, ${bodyBeforePdfOnly(groups.length === 0 ? "false" : shownTextMatchSql(alias, holdsIn(`${alias}.title`), holdsIn))},`
+        + ` (${score}) DESC, ${lastBy(alias)}`,
       keywords: terms.length === 0 ? "ARRAY[]::text[]" : `ARRAY[${terms.map((t) => `${raw(t)}::text`).join(", ")}]`,
       pdfText: pdfTextValueSql(alias),
     };

@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { api, ApiError, type Bootstrap, type Canvas, type CanvasData, type CanvasMeta, type CanvasNodeEntry, type ContentNode } from "../api";
 import { upsertCanvas, removeCanvas, loadCanvas, loadCanvases, getPendingWrites, upsertNode, removeNode, putCanvasMemberships } from "../localDb";
+import { runsWithoutLocalCopy } from "../localCopyState";
 import { applyCanvasMembershipChange, boardMembershipChange, type CanvasMembershipChange } from "../canvasMemberships";
 import { canvasMeta } from "../canvasList";
 import { isWhiteboardNote } from "../whiteboardNote";
@@ -117,14 +118,18 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
       }
       if (await hasLocalIntent(id)) return;
       if (!current()) return;
+      // The server's board refills this device's copy of it. With no copy on this device (memory-only, or its worker
+      // not answering: localCopyState) there is nothing to refill, and the board is still shown: refusing here failed
+      // the whole refresh and the workspace check after it, with a board open (#2361).
+      const keepsCopy = !runsWithoutLocalCopy();
       if (canvas) {
         const board: Canvas = { ...canvas, data: shown(id, canvas.data) };
-        await saveLocal(board);
+        if (keepsCopy) await saveLocal(board);
         if (!current()) return;
         layouts.set(id, board.data);
         ctx.setActiveCanvas(board);
       } else {
-        await removeCanvas(localKey(id));
+        if (keepsCopy) await removeCanvas(localKey(id));
         if (!current()) return;
         layouts.delete(id);
         selectedCanvasId = null;

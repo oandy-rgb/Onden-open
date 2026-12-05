@@ -1,6 +1,6 @@
 # 邊界決定：核心寫入、標籤同名、冪等、同步與 membership（第 10–15、17 批，2026-09-13）
 
-> 狀態：現行（最後確認 2026-11-23）
+> 狀態：現行（最後確認 2026-12-04）
 > 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/backend/src/services/orderKeys.ts, packages/backend/src/services/actorPrefs.ts, packages/backend/src/services/actorReadSnapshot.ts, packages/backend/src/spine/txHooks.ts, packages/backend/src/services/sync/membership.ts, packages/backend/src/services/eventLog/bodyMerge*.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/data/membershipReconcile.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/localCopyState.ts, packages/frontend/src/lib/accountPrefStore.ts, packages/frontend/src/lib/accountPrefCore.ts, packages/frontend/src/lib/spacesState.ts, packages/frontend/src/lib/data/spaceList.ts
 
 何時讀：改 `updateNode`、標籤改名、交易／冪等、sync、membership、待同步文字之前。
@@ -217,9 +217,15 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   不再為那一次往返遮住畫面（撤權一定使 digest 不同，會先升起再刪）。
 - **核對頁間只釘 epoch。** 事件位置（`event_cursor`）仍回傳，`done.eventCursor` 是第一次讀取時的位置，sync 從該處起讀事件。
   分頁期間的新增／刪除不再讓核對重啟；刪除由接著的事件 delta 套用。後端 `expected_event_cursor` 仍接受（舊前端）。
-- **本機副本三種狀態**（`lib/localCopyState.ts`）：`ok`、`restarting`（worker 逾時 60 秒或出錯，已終止，下一次呼叫重建並重播快照與 journal）、
-  `none`（打不開：只用伺服器資料，直送寫入，`getPendingWrites()` 為空，`sync()` 即完整 bootstrap）。介面各一句白話，不阻擋儲存。
-  `none` 時離線不會有佇列：直送失敗就失敗，輸入留在畫面（沿用 `WriteStorageError` 路徑）。重新載入頁面才會再試打開。
+- **本機副本四種狀態**（`lib/localCopyState.ts`）：`ok`、`restarting`（worker 沒回應或出錯，已終止，下一次呼叫重建並重播快照與 journal）、
+  `unresponsive`（開機打開副本時 worker 兩次都沒回應）、`none`（worker 回答打不開：只用伺服器資料，直送寫入，`getPendingWrites()` 為空，`sync()` 即完整 bootstrap）。
+  介面各一句白話，不阻擋儲存。`none` 時離線不會有佇列：直送失敗就失敗，輸入留在畫面（沿用 `WriteStorageError` 路徑）。重新載入頁面才會再試打開。
+- **worker 沒回應不是沒有副本**（#2361，2026-12-04）：等著呼叫時，頁面每 5 秒問 worker 一次執行緒還在不在（`LOCAL_DB_PING_MS`，worker 在佇列之外馬上回答），
+  20 秒沒聽到任何回答（`LOCAL_DB_UNRESPONSIVE_MS`）就換掉它；執行緒空著卻一直不結束的呼叫仍由期限收（一般 60 秒、打開副本 45 秒）。
+  開機用 `openLocalCopy`：沒回應就換一個新的再試一次，還是沒回應就是 `unresponsive`——呼叫一律立刻拒絕（`local_copy_unresponsive`），
+  頁面像 `none` 一樣用伺服器資料運作，但磁碟上的快照與 journal（含待送的修改）不碰；工作區檢查的重試（`recheckWorkspace`）與 `reconnect()`
+  先用新 worker 再開一次（`reopenStalledLocalCopy`），開得起來就照常送出佇列；提示請使用者重新載入。只有 worker **回答**打不開才是 `none`。
+  沒有副本時，伺服器讀回來的白板不寫進副本（`canvasWriter.refreshOpenCanvas`）：以前這一步被拒，整個 refresh 與之後的工作區檢查都失敗。
 - **伺服器時間與頭位置。** bootstrap 帶 `server_time`（讀取交易的開始時間），白板鏡像修剪只用它；沒有就不修剪。
   delta 帶 `head_event_id`，游標超過它就重設為它並做完整 bootstrap，且重做冷啟動核對。
 - **版本提示。** 後端有 `ONDEN_BUILD_ID` 才送 `X-Onden-Build`；前端與之不同顯示「有新版，重新載入」，重用 `setBeforeChunkReload`。
@@ -345,7 +351,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 
 - **規則**：連不到伺服器（網路錯誤、逾時、閘道 502／503／504 且沒有伺服器自己的錯誤碼）一律當離線：不升成員資格遮罩、照常讀寫本機副本（寫入進佇列）、標示離線，稍後照 `connectivity.ts` 的 5 秒節奏再試。伺服器有回答（401／403、`accessRevoked`、成員資格版本一直變而核對沒收斂、其他非閘道的錯誤）則維持 fail-closed。
 - **單一判斷**：`writeErrors.isServerUnreachable` → `sync()` 的 `SyncResult.unreachable` → `syncEngine.serverNotReached`。開機（`runBoot`）與恢復連線（`reconnect`）都問這一個；離線的動作（`stayOffline`：標離線＋降遮罩）也是同一個。不另寫第二份。
-- **不放鬆**：沒有本機副本（`getLocalCopyState() === "none"`）的裝置連不到時仍停在遮罩後；`accessRevoked` 先判斷、不當離線；伺服器有回答時的檢查一字未動。
+- **不放鬆**：沒有本機副本（`runsWithoutLocalCopy()`：`none` 或 `unresponsive`）的裝置連不到時仍停在遮罩後；`accessRevoked` 先判斷、不當離線；伺服器有回答時的檢查一字未動。
 - **現況**：重新核對的路徑——`reconnect()`（瀏覽器 `online`、伺服器更新後的 `protocolGate`、連不到後的重試）改用這條規則。SSE 成員資格通知（`membershipChanged`／`sync()` 的 `syncDirty` 重跑）是伺服器剛說過成員資格變了，連不到時維持遮罩（明確訊號，不是「連不到」）。
 - 測試：`src/test/properties/connectionLiveness.property.test.ts`（隨機序列含「恢復網路但伺服器不通」、開機與恢復連線參數化對照）、`src/test/serverUnreachable.test.ts`。
 - **協定閘門擋下的同步也算「沒問到」（2026-11-24 正式站）**：頁面和伺服器的同步協定不同時（`lib/protocolGate.ts`），同步請求根本不離開頁面，伺服器沒有回答任何事。`sync()` 在閘門關著時失敗，結果帶 `heldForUpdate`，`serverNotReached` 把它和連不到一樣看待：開機直接用本機副本、降遮罩、寫入進佇列，畫面上的「有新版，重新載入」是出口。`connectivity.ts` 在閘門關著時不排 5 秒重試（每次重試都會把狀態短暫切成連線、再升一次遮罩，畫面上列空間的元件又各問一次 `/api/spaces`）；閘門自己的變化（伺服器更新後 `onProtocolBlockChange(null)`）才開始下一次。頁面太舊時只等重新載入。測試：`src/test/firstOpenAfterUpdate.test.tsx`、`e2e/fullstack/firstOpenOfDay.spec.ts`。

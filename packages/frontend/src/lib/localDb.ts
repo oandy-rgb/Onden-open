@@ -15,9 +15,9 @@ import type { Bootstrap, ContentNode, NodeEdge, NodeTask, NodeAttribute, NotePoi
 import type { CanvasMembershipKey } from "./canvasMemberships";
 import { setLocalCopyUnavailable } from "./localCopyStatus";
 import type { LocalDbRequest, LocalDbResponse } from "./localDbWorker";
-import { LocalDbError } from "./localDbErrors";
+import { LocalDbError, localDbErrorCode } from "./localDbErrors";
 import { noteClientTooOld } from "./buildVersion";
-import { getLocalCopyState, setLocalCopy } from "./localCopyState";
+import { getLocalCopyState, runsWithoutLocalCopy, setLocalCopy } from "./localCopyState";
 import type { Snippet } from "@onden/markdown/snippet";
 import type { WriteTarget } from "./pendingWriteTargets";
 import { onPageHide } from "./pageHide";
@@ -30,9 +30,48 @@ const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Err
 
 /** A call that takes this long means the worker is gone or hung (a 100 MB
  *  export on a phone is seconds, not a minute). Opening the copy reads the
- *  whole snapshot, so it gets longer. */
+ *  whole snapshot, so it gets longer. The liveness check below notices a
+ *  worker whose thread stopped much sooner; these limits catch one whose
+ *  thread is free but whose call never ends (storage that never answers). */
 export const LOCAL_DB_CALL_TIMEOUT_MS = 60_000;
-export const LOCAL_DB_INIT_TIMEOUT_MS = 120_000;
+export const LOCAL_DB_INIT_TIMEOUT_MS = 45_000;
+
+/** Liveness: while a call waits, the page asks the worker every
+ *  LOCAL_DB_PING_MS whether its thread still runs. The worker answers a ping
+ *  ahead of its queue (localDbWorker), so a busy worker (a long export
+ *  awaiting storage) keeps answering; one that heard nothing for
+ *  LOCAL_DB_UNRESPONSIVE_MS (its thread is stuck, or it ended without an
+ *  error event) is replaced. A synchronous step longer than this on a phone
+ *  (seconds today) would be ended as hung. */
+const LOCAL_DB_PING_MS = 5_000;
+const LOCAL_DB_UNRESPONSIVE_MS = 20_000;
+let lastHeard = 0;
+let lastCheck = 0;
+let liveness: ReturnType<typeof setInterval> | null = null;
+let nextPing = 1;
+
+function stopLiveness(): void {
+  if (liveness !== null) clearInterval(liveness);
+  liveness = null;
+}
+
+function watchLiveness(): void {
+  if (liveness !== null) return;
+  lastHeard = lastCheck = Date.now();
+  liveness = setInterval(() => {
+    if (pending.size === 0 || !worker) { stopLiveness(); return; }
+    const now = Date.now();
+    // This page's own timers ran late (a hidden tab, a long task on the main
+    // thread): an answer may be waiting behind them, so count from now.
+    if (now - lastCheck > 2 * LOCAL_DB_PING_MS) lastHeard = now;
+    lastCheck = now;
+    if (now - lastHeard >= LOCAL_DB_UNRESPONSIVE_MS) {
+      resetWorker(new LocalDbError("local_copy_unresponsive", "The local copy is not responding"));
+      return;
+    }
+    worker.postMessage({ ping: nextPing++ } satisfies LocalDbPing);
+  }, LOCAL_DB_PING_MS);
+}
 
 /** Throw the worker away: every call waiting on it fails now, and the next
  *  call starts a fresh one. The page shows "local copy unavailable" until one
@@ -41,30 +80,37 @@ function resetWorker(reason: Error): void {
   const dead = worker;
   worker = null;
   dead?.terminate();
+  stopLiveness();
   for (const [id, slot] of pending) {
     pending.delete(id);
     clearTimeout(slot.timer);
     slot.reject(reason);
   }
-  if (getLocalCopyState() !== "none") setLocalCopy("restarting");
+  if (!runsWithoutLocalCopy()) setLocalCopy("restarting");
 }
 
 /** Not an answer to a call: the worker reporting on itself. */
 export type LocalDbEvent = { event: "snapshot-save"; ok: boolean };
+/** The liveness question and its answer (see LOCAL_DB_PING_MS). */
+export type LocalDbPing = { ping: number };
+export type LocalDbPong = { pong: number };
 
 function getWorker(): Worker {
   if (!worker) {
     const fresh = new Worker(new URL("./localDbWorker.ts", import.meta.url), { type: "module" });
     worker = fresh;
-    fresh.onmessage = (ev: MessageEvent<LocalDbResponse | LocalDbEvent>) => {
+    fresh.onmessage = (ev: MessageEvent<LocalDbResponse | LocalDbEvent | LocalDbPong>) => {
       if (worker !== fresh) return;
-      if (getLocalCopyState() === "restarting") setLocalCopy("ok"); // it answers: the replay worked
+      lastHeard = Date.now();
       const msg = ev.data;
+      if ("pong" in msg) return;
+      if (getLocalCopyState() === "restarting") setLocalCopy("ok"); // it answers: the replay worked
       if ("event" in msg) { setLocalCopyUnavailable(!msg.ok); return; }
       const slot = pending.get(msg.id);
       if (!slot) return;
       pending.delete(msg.id);
       clearTimeout(slot.timer);
+      if (pending.size === 0) stopLiveness();
       if (msg.ok) slot.resolve(msg.result);
       else {
         slot.reject(msg.code ? new LocalDbError(msg.code, msg.error) : new Error(msg.error));
@@ -75,14 +121,16 @@ function getWorker(): Worker {
     // A worker-level failure (e.g. wasm load) or a message that cannot be read:
     // fail the calls in flight so callers' fallbacks fire instead of hanging,
     // and start over with a new worker on the next call.
-    fresh.onerror = (ev) => { if (worker === fresh) resetWorker(new Error(ev.message || "localDb worker error")); };
-    fresh.onmessageerror = () => { if (worker === fresh) resetWorker(new Error("localDb worker message error")); };
+    fresh.onerror = (ev) => { if (worker === fresh) resetWorker(new LocalDbError("local_copy_unresponsive", ev.message || "localDb worker error")); };
+    fresh.onmessageerror = () => { if (worker === fresh) resetWorker(new LocalDbError("local_copy_unresponsive", "localDb worker message error")); };
   }
   return worker;
 }
 
 function call<T>(op: string, args: unknown[] = [], timeoutMs = LOCAL_DB_CALL_TIMEOUT_MS): Promise<T> {
-  if (getLocalCopyState() === "none") return Promise.reject(new LocalDbError("local_copy_unavailable", "This device has no local copy"));
+  const state = getLocalCopyState();
+  if (state === "unresponsive") return Promise.reject(new LocalDbError("local_copy_unresponsive", "The local copy is not responding"));
+  if (state === "none") return Promise.reject(new LocalDbError("local_copy_unavailable", "This device has no local copy"));
   return callWorker<T>(op, args, timeoutMs);
 }
 
@@ -90,9 +138,9 @@ function callWorker<T>(op: string, args: unknown[], timeoutMs: number): Promise<
   const id = nextId++;
   const req: LocalDbRequest = { id, op, args, storageScope: getAccountStorageScope(), adoptLegacy: adoptsLegacyNativeStore(), ...(isTemporarySession() ? { temporary: true } : {}) };
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => resetWorker(new Error(`localDb ${op} timed out`)), timeoutMs);
+    const timer = setTimeout(() => resetWorker(new LocalDbError("local_copy_unresponsive", `localDb ${op} timed out`)), timeoutMs);
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-    try { getWorker().postMessage(req); }
+    try { getWorker().postMessage(req); watchLiveness(); }
     catch (error) { pending.delete(id); clearTimeout(timer); reject(error instanceof Error ? error : new Error(String(error))); }
   });
 }
@@ -108,25 +156,70 @@ export async function initLocalDb(): Promise<void> {
   setLocalCopy("ok");
 }
 
-/** The copy could not be opened: run from server data only (see LocalCopyState).
- *  Writes go straight to the server (getPendingWrites() is empty: there is no
- *  queue to be behind), and nothing is kept for offline. */
-export function useMemoryOnlyLocalCopy(): void {
+/** The worker never answered (hung, timed out, crashed): unlike an answer that
+ *  says the copy cannot be opened, this says nothing about the copy itself. */
+function unanswered(error: unknown): boolean {
+  return localDbErrorCode(error) === "local_copy_unresponsive";
+}
+
+/** Open the copy for this page (boot). An answer that it cannot be opened
+ *  leaves "none" (memory-only). A worker that does not answer is replaced and
+ *  asked once more; still nothing, and the page goes on "unresponsive": as
+ *  "none" for every call, but the copy on disk is left alone and
+ *  reopenStalledLocalCopy (the workspace check, reconnect) tries again.
+ *  Bounded: two opens, each ended by the liveness check or its time limit. */
+export async function openLocalCopy(): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { await initLocalDb(); return; }
+    catch (error) {
+      if (!unanswered(error)) { stopUsingWorker("none"); return; }
+      if (attempt >= 1) { stopUsingWorker("unresponsive"); return; }
+    }
+  }
+}
+
+let reopening: Promise<boolean> | null = null;
+/** "unresponsive": try a fresh worker once (single-flight). True when the copy
+ *  is usable now, whether it was already or the reopen worked; the queue it
+ *  holds is then sent by the caller's next flush. Any other state: nothing to do. */
+export function reopenStalledLocalCopy(): Promise<boolean> {
+  if (getLocalCopyState() !== "unresponsive") return Promise.resolve(!runsWithoutLocalCopy());
+  reopening ??= initLocalDb().then(() => true, (error: unknown) => {
+    stopUsingWorker(unanswered(error) ? "unresponsive" : "none");
+    return false;
+  }).finally(() => { reopening = null; });
+  return reopening;
+}
+
+function stopUsingWorker(state: "none" | "unresponsive"): void {
   const dead = worker;
   worker = null;
   dead?.terminate();
+  stopLiveness();
+  const reason = state === "none"
+    ? new LocalDbError("local_copy_unavailable", "This device has no local copy")
+    : new LocalDbError("local_copy_unresponsive", "The local copy is not responding");
   for (const [id, slot] of pending) {
     pending.delete(id);
     clearTimeout(slot.timer);
-    slot.reject(new LocalDbError("local_copy_unavailable", "This device has no local copy"));
+    slot.reject(reason);
   }
-  setLocalCopy("none");
+  setLocalCopy(state);
+}
+
+/** The copy could not be opened: run from server data only (see LocalCopyState).
+ *  Writes go straight to the server (getPendingWrites() is empty: there is no
+ *  queue to be behind), and nothing is kept for offline. */
+function useMemoryOnlyLocalCopy(): void {
+  stopUsingWorker("none");
 }
 
 /** Tests: drop the worker and what waits on it (localCopyState has its own reset). */
 export function _resetLocalDbForTests(): void {
   worker?.terminate();
   worker = null;
+  stopLiveness();
+  reopening = null;
   for (const slot of pending.values()) clearTimeout(slot.timer);
   pending.clear();
 }
@@ -169,7 +262,7 @@ export async function loadAttributePage(after: number, limit: number): Promise<{
 /** `answer_stale`: the bootstrap was read before what the copy knows (lib/answerPositions.ts) and was not stored. */
 export async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & AnswerRefusal> {
   // No copy: nothing is queued locally, so the server's data is the projection (the page alone judges it).
-  if (getLocalCopyState() === "none") return data;
+  if (runsWithoutLocalCopy()) return data;
   return call<Bootstrap & AnswerRefusal>("persistBootstrap", [data]);
 }
 
@@ -231,7 +324,7 @@ export async function getWatermark(): Promise<{ position: string | null; server:
 /** Receive a freshly authorized single-node read, using the same pending-text
  * projection as bootstrap and sync. Local optimistic writes use upsertNode. */
 export async function persistRemoteNode(node: ContentNode, head?: string, serverId?: string): Promise<ContentNode & AnswerRefusal> {
-  if (getLocalCopyState() === "none") return node; // nothing to persist: the server's row is the projection (as persistBootstrap)
+  if (runsWithoutLocalCopy()) return node; // nothing to persist: the server's row is the projection (as persistBootstrap)
   return call<ContentNode & AnswerRefusal>("persistRemoteNode", [node, head, serverId]);
 }
 
@@ -267,7 +360,7 @@ export async function setLastEventId(id: number | string): Promise<void> {
 /** `startingSync`: the read whose value a sync request is sent from (syncEngine.sync). Only that one moves the cursor
  *  back to an older stored copy's, once this tab has taken one in (localDbWorker adoptedCursor). */
 export async function getLastEventId(options?: { startingSync?: boolean }): Promise<number> {
-  if (getLocalCopyState() === "none") return 0; // no copy, no cursor
+  if (runsWithoutLocalCopy()) return 0; // no copy, no cursor
   return call<number>("getLastEventId", options ? [options] : []);
 }
 
@@ -412,7 +505,7 @@ export async function addPendingWrite(method: string, path: string, body: string
 }
 
 export async function getPendingWrites(): Promise<PendingWrite[]> {
-  if (getLocalCopyState() === "none") return [];
+  if (runsWithoutLocalCopy()) return [];
   return call<PendingWrite[]>("getPendingWrites");
 }
 

@@ -8,7 +8,7 @@ import { useProtocolBlock } from "../lib/protocolGate";
 import { useLocalCopyUnavailable } from "../lib/localCopyStatus";
 import { retryLocalCopySave } from "../lib/data";
 import { useT } from "../lib/i18n";
-import { takeReloadNotice, type ReloadVerdict } from "../lib/lazyWithReload";
+import { reloadForNewVersion, takeReloadNotice, type ReloadVerdict } from "../lib/lazyWithReload";
 import { useUnseenChanges } from "../hooks/useUnseenChanges";
 import WhatsNewCard from "./WhatsNewCard";
 import { displayTitle } from "../lib/noteLabel";
@@ -63,10 +63,12 @@ export default function DeviceNotices() {
     }
   }
 
-  async function reload() {
+  // `how`: for a newer build, or (the copy stopped answering) a plain reload, which opens the copy again and sends the
+  // queue it holds. Both save drafts first.
+  async function reload(how: () => Promise<ReloadVerdict> = reloadForNewBuild) {
     setReloading(true);
     let verdict: ReloadVerdict;
-    try { verdict = await reloadForNewBuild(); } catch { verdict = { kind: "unknown" }; }
+    try { verdict = await how(); } catch { verdict = { kind: "unknown" }; }
     if (verdict.kind !== "safe") {
       setReloading(false);
       tellWhyNot(verdict);
@@ -85,6 +87,10 @@ export default function DeviceNotices() {
   return <><TopLayerPortal><div className={`${layerClass.fixed} device-notices`} role="status">
     {localCopy === "restarting" && <p className="device-notice">{t("Local copy temporarily unavailable")}</p>}
     {localCopy === "none" && <p className="device-notice">{t("This device has no offline copy")}</p>}
+    {localCopy === "unresponsive" && <p className="device-notice device-notice--wide">
+      {t("This device's offline copy isn't responding. Your notes on this device are kept; reload the page to open it again.")}
+      {" "}<Pressable type="button" className="device-notice-retry" onClick={() => void reload(reloadForNewVersion)} disabled={reloading}>{t("Reload page")}</Pressable>
+    </p>}
     {copyUnsaved && <p className="device-notice device-notice--wide">
       {t("This device couldn't save its offline copy (its storage may be full), so recent changes may not be saved to this device yet. They sync again once you're back online. Free up space, then retry.")}
       {" "}<Pressable type="button" className="device-notice-retry" onClick={() => void retrySave()} disabled={retrying}>{t("Retry")}</Pressable>

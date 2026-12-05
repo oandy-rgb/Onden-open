@@ -6,14 +6,13 @@
 //
 // Required afterwards: typed text still reaches the server, or the app says the
 // local copy is unavailable, within 30 s. `worker.onerror` does not fire for a
-// worker that exits silently. Since #617 every call has a deadline
-// (LOCAL_DB_CALL_TIMEOUT_MS, 60 s in lib/localDb.ts): then the worker is
-// replaced, the page says "Local copy temporarily unavailable" and the save goes
-// on. So nothing hangs forever any more, but for that minute a save waits on the
-// dead worker and nothing is shown. This test used to poll for 60 s, the same
-// length as that deadline, so it passed or failed by a second or two (it
-// "passed" at 63 s in the 2026-11-18 audit run); at 30 s it fails every time,
-// for that reason. localDbWorkerHealth.test.ts pins the same at unit level.
+// worker that exits silently. The page asks the worker every 5 s whether its
+// thread still runs (lib/localDb LOCAL_DB_PING_MS, answered ahead of its queue);
+// after 20 s with no answer (LOCAL_DB_UNRESPONSIVE_MS) the worker is replaced,
+// the page says "Local copy temporarily unavailable" and the save goes on with
+// a fresh one. Before (#2361) only the 60 s call deadline noticed it, and this
+// test was a known failure at 30 s. localDbWorkerHealth.test.ts pins the same at
+// unit level.
 import { test, expect } from "@playwright/test";
 import {
   FAULTS_TAG, expectColdConvergence, openNote, seedNote, serverMarkdown, skipUnlessRequested, typeInNote, uniqueToken,
@@ -22,7 +21,6 @@ import {
 test.beforeEach(skipUnlessRequested);
 
 test("7: a dead local-db worker must not hang saving", { tag: FAULTS_TAG }, async ({ page }) => {
-  test.fail(true, "known open: a silently exited local-db worker is noticed only by the 60 s call timeout; until then a save waits and nothing is shown");
   test.setTimeout(120_000);
   const text = uniqueToken("worker");
   const id = await seedNote(page);

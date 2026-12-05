@@ -8,7 +8,18 @@ import { registerModuleState } from "./moduleState";
 //              call starts a new one, which replays the snapshot and journal.
 // "none"       the copy could not be opened at all (IndexedDB blocked, snapshot
 //              unreadable): this page runs from server data only, and says so.
-export type LocalCopyState = "ok" | "restarting" | "none";
+// "unresponsive" the worker did not answer while opening the copy, twice
+//              (lib/localDb openLocalCopy). Not "none": the copy on disk (snapshot
+//              and journal, with any queued writes) is still there and untouched.
+//              Until it opens, the page runs as "none" does (server data, writes
+//              sent directly, nothing kept); reopenStalledLocalCopy tries again with
+//              a fresh worker, and the notice offers a reload.
+export type LocalCopyState = "ok" | "restarting" | "unresponsive" | "none";
+
+/** No usable copy right now: calls are refused at once and the page runs from server data ("none", "unresponsive"). */
+export function runsWithoutLocalCopy(state: LocalCopyState = getLocalCopyState()): boolean {
+  return state === "none" || state === "unresponsive";
+}
 
 let state: LocalCopyState = "ok";
 const listeners = new Set<(next: LocalCopyState) => void>();

@@ -18,6 +18,7 @@ const emptyDelta = { last_event_id: 7, nodes: { upsert: [], delete: [] }, edges:
 vi.mock("../lib/localDb", () => ({
   getWatermark: async () => ({ position: null, server: null }), raiseWatermark: async () => {}, rewindCursor: async () => {}, forgetCopyWatermark: async () => ({ alreadyOwed: false }),
   initLocalDb: vi.fn(async () => null),
+  openLocalCopy: vi.fn(async () => {}), reopenStalledLocalCopy: vi.fn(async () => true),
   loadBootstrapList: vi.fn(async () => structuredClone(cached)),
   loadBootstrapRelations: vi.fn(async () => ({ edges: [], pointers: [], tasks: [], suggestions: [], graph_positions: [] })),
   loadAttributePage: vi.fn(async () => ({ rows: [], next: null })),

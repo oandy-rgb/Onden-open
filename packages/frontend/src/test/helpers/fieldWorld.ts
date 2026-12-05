@@ -231,7 +231,7 @@ export class FieldWorld {
     getAllMembershipIds: async () => [] as string[], getMembershipEpoch: async () => 0, setMembershipEpoch: async () => {},
     heldNotesNowSent: async () => [] as string[],
     getLastFullRefresh: async () => Date.now(), setLastFullRefresh: async () => {},
-    initLocalDb: async () => null, loadBootstrapList: async () => null,
+    initLocalDb: async () => null, openLocalCopy: async () => {}, reopenStalledLocalCopy: async () => true, loadBootstrapList: async () => null,
     loadBootstrapRelations: async () => ({ edges: [], pointers: [], tasks: [], suggestions: [], graph_positions: [] }),
     loadAttributePage: async () => ({ rows: [], next: null }),
     exportDatabase: async () => null, importDatabase: async () => null, installUnloadFlush: () => () => {}, flushLocalDbSync: async () => {},

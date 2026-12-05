@@ -8,6 +8,7 @@ const mirror = vi.hoisted(() => ({ cursor: 100 }));
 vi.mock("../lib/localDb", () => ({
   getWatermark: async () => ({ position: null, server: null }), raiseWatermark: async () => {}, rewindCursor: async () => {}, forgetCopyWatermark: async () => ({ alreadyOwed: false }),
   initLocalDb: vi.fn(async () => null),
+  openLocalCopy: vi.fn(async () => {}), reopenStalledLocalCopy: vi.fn(async () => true),
   loadBootstrapList: vi.fn(async () => null),
   persistBootstrap: vi.fn(async (data: { last_event_id?: string }) => {
     mirror.cursor = Math.min(mirror.cursor, Number(data.last_event_id)); // the worker's rule

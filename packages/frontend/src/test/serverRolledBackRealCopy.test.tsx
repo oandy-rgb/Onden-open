@@ -24,6 +24,7 @@ const REAL = ["getWatermark", "forgetCopyWatermark", "raiseWatermark", "rewindCu
 vi.mock("../lib/localDb", () => ({
   ...Object.fromEntries(REAL.map((op) => [op, (...args: unknown[]) => rpc(op, ...args)])),
   initLocalDb: vi.fn(async () => null),
+  openLocalCopy: vi.fn(async () => {}), reopenStalledLocalCopy: vi.fn(async () => true),
   loadBootstrapList: vi.fn(async () => null),
   loadBootstrapRelations: vi.fn(async () => ({ edges: [], pointers: [], tasks: [], suggestions: [], graph_positions: [] })),
   loadAttributePage: vi.fn(async () => ({ rows: [], next: null })),

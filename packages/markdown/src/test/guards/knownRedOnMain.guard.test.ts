@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  KNOWN_RED_FILE, ciResultsProblems, entryArea, expiredEntries, judgeRedRun, normalizeSeeds, parseList, stillListedButPassed, taipeiToday, testArea, touched, validateList,
+  KNOWN_RED_FILE, ciResultsProblems, entryArea, expiredEntries, freshStatus, judgeRedRun, normalizeSeeds, parseList, replayCwd, runReplays, sameRun,
+  stillListedButPassed, taipeiToday, testArea, touched, validateList,
 } from "../../../../../scripts/ci/knownRedLib.mjs";
 import { RESULTS_ENV, TestResultsReporter, testResultsReporters } from "../../../../../scripts/lib/testResultsReporter.mjs";
 
@@ -193,7 +194,7 @@ describe("the results reporter (scripts/lib/testResultsReporter.mjs)", () => {
       Object.assign(reporter, { ctx: { config: { root: dir, passWithNoTests: false }, snapshot: { summary: {} }, logger: { log() {}, warn() {} } }, start: 0 });
       await reporter.onTestRunEnd([], [new Error("late")], "failed");
       const written = JSON.parse(readFileSync(join(dir, "r.json"), "utf8"));
-      expect(written.onden).toEqual({ reason: "failed", unhandledErrors: 1, unexpectedSkips: 1 });
+      expect(written.onden).toEqual({ reason: "failed", unhandledErrors: 1, unexpectedSkips: 1, runId: process.env.GITHUB_RUN_ID ?? null, sha: process.env.GITHUB_SHA ?? null });
       expect(written).toHaveProperty("testResults");
       expect(written).not.toHaveProperty("coverageMap");
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -285,10 +286,63 @@ describe("a test whose name carries its random seed (normalizeSeeds: only the se
     expect(judge(name(431709, "round 4/11")).refusals.join()).toMatch(/不在 main 已知紅清單上/);
   });
 
-  it("the entry is asked to go when its test passed under any seed and failed under none", () => {
+  it("the entry is not asked to go by a green seed (only its replay decides, see below), and stays when one seed failed", () => {
     const passed = (id: string, status: string) => { const [f, ...t] = id.split(" > "); return { testResults: [{ name: `/w/${f}`, assertionResults: [{ ancestorTitles: t.slice(0, -1), title: t.at(-1), status, failureMessages: [] }] }] }; };
-    expect(stillListedButPassed([listed], [passed(name(5), "passed")]).join()).toMatch(/刪掉/);
+    expect(stillListedButPassed([listed], [passed(name(5), "passed")])).toEqual([]);
     expect(stillListedButPassed([listed], [passed(name(5), "passed"), passed(name(6), "failed")])).toEqual([]);
     expect(stillListedButPassed([listed], [passed(name(5, "round 4/11"), "passed")])).toEqual([]);
+  });
+});
+
+describe("a seed-wildcard entry is not fixed by one green seed (freshStatus, replayCwd, runReplays, sameRun)", () => {
+  const FILE = "packages/backend/src/test/stampedSawThreeNodes.integration.test.ts";
+  const seedName = (seed: number) => `${FILE} > saw > seed ${seed} (replay: ONDEN_SAW_SEED=${seed - 1}): t`;
+  const REPLAY = "ONDEN_SAW_SEED=431708 npm run test:pglite -- src/test/stampedSawThreeNodes.integration.test.ts";
+  const wild = { ...good, test: `${FILE} > saw > seed * (replay: ONDEN_SAW_SEED=*): t`, replay: REPLAY };
+  const one = (id: string, status: string) => { const [f, ...t] = id.split(" > "); return report([{ file: f, titles: t, status }]); };
+
+  it("a wildcard entry whose test is green under this run's seed: not asked to go, said to be undecided", () => {
+    expect(stillListedButPassed([wild], [one(seedName(5), "passed")])).toEqual([]);
+    expect(freshStatus([wild], [one(seedName(5), "passed")])[0].state).toBe("green-seed");
+  });
+
+  it("a wildcard entry that is red here is still red", () => {
+    expect(freshStatus([wild], [one(seedName(5), "failed")])[0].state).toBe("red");
+  });
+
+  it("an entry with a fixed name that is green is still asked to go", () => {
+    expect(stillListedButPassed([good], [report([{ file, titles, status: "passed" }])]).join()).toMatch(/刪掉/);
+    expect(freshStatus([good], [report([{ file, titles, status: "passed" }])])[0].state).toBe("green");
+  });
+
+  it("no result for the entry's test (the job did not run) is `not run`, neither red nor green", () => {
+    expect(freshStatus([wild, good], [])).toEqual([{ entry: wild, state: "not-run" }, { entry: good, state: "not-run" }]);
+    expect(stillListedButPassed([wild, good], [])).toEqual([]);
+  });
+
+  it("a wildcard entry needs a replay that names a seed and its test file", () => {
+    expect(check([Object.fromEntries(Object.entries(wild).filter(([k]) => k !== "replay"))]).join()).toMatch(/種子萬用.*replay/);
+    expect(check([{ ...wild, replay: "npm test" }]).join()).toMatch(/replay 要是/);
+    expect(check([{ ...wild, replay: "ONDEN_SAW_SEED=1 npm test -- other.test.ts" }]).join()).toMatch(/replay 要是/);
+    expect(check([wild])).toEqual([]);
+    expect(check([{ ...good, replay: 5 }]).join()).toMatch(/replay 要是/);
+  });
+
+  it("fixed only when the replay of the recorded seed goes green; it runs in the test's package folder", () => {
+    expect(replayCwd(wild)).toBe("packages/backend");
+    const calls: string[][] = [];
+    const run = (code: number) => (cmd: string, cwd: string) => { calls.push([cmd, cwd]); return code; };
+    expect(runReplays([wild, good], run(0)).stale.join()).toMatch(/刪掉/);
+    expect(calls).toEqual([[REPLAY, "packages/backend"]]);
+    expect(runReplays([wild], run(1))).toEqual({ stale: [], stillRed: [wild.test] });
+  });
+
+  it("results of another run or another commit are not used", () => {
+    const mine = { runId: "47535319476", sha: "abc" };
+    const of = (onden: object | undefined) => ({ ...one(seedName(5), "passed"), onden });
+    expect(sameRun(of({ runId: "47535319476", sha: "abc" }), mine)).toBe(true);
+    expect(sameRun(of({ runId: "47000000000", sha: "abc" }), mine)).toBe(false);
+    expect(sameRun(of({ runId: "47535319476", sha: "def" }), mine)).toBe(false);
+    expect(sameRun(of(undefined), mine)).toBe(false);
   });
 });

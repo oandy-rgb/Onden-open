@@ -452,8 +452,8 @@ jobs:
 
   # Is every test on the known-red list still red on main? (scripts/ci/knownRed.mjs fresh) Main's own runs only, where green
   # means green on main: a listed test that passed is fixed, and its entry must go (the list only shrinks that way; proposal
-  # docs/architecture/proposals/known-red-on-main-2026-12-03.md §2.1). When the receipt reused a run of this same tree, that run's
-  # results are read. Not a required job: it never decides a merge, it says which entry to delete.
+  # docs/architecture/proposals/known-red-on-main-2026-12-03.md §2.1). When the receipt reused a run, the backend jobs are skipped and there is
+  # nothing to read (`not run`). Not a required job: it never decides a merge, it says which entry to delete.
   known-red-fresh:
     name: Known-red list — still red on main?
     runs-on: ubuntu-24.04
@@ -470,27 +470,41 @@ jobs:
         with:
           node-version: 22
 
-      # No match is not an error here (the suites may not have run): the check below then says it had nothing to read.
+      # Only this run's own artifacts (download-artifact reads the current run when it has no run-id), and `fresh` keeps only the
+      # reports whose onden.runId and onden.sha are this run's. A run that reused another run's green (receipt reused, backend jobs
+      # skipped) has none: the check then says it had nothing to read. It never reads the reused run: that is another commit, and on
+      # 2026-12-05 (run 47535319476) its green results were taken for main's.
+      # No match is not an error here (the suites may not have run).
       - name: This run's per-test results
-        if: needs.receipt.outputs.reused != 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           pattern: test-results-*
           path: results/
 
-      - name: The reused run's per-test results
-        if: needs.receipt.outputs.reused == 'true'
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          pattern: test-results-*
-          path: results/
-          run-id: ${{ needs.receipt.outputs.from }}
-          github-token: ${{ github.token }}
+      - name: No fixed-name listed test passed
+        run: node scripts/ci/knownRed.mjs fresh results/ --run "${{ github.run_id }}" --sha "${{ github.sha }}"
 
-      - name: No listed test passed
-        run: node scripts/ci/knownRed.mjs fresh results/
+  # A seed-wildcard entry is red only under some seeds, so a green run of it proves nothing (known-red-fresh says so). It is fixed
+  # when the seed its `replay` records goes green on main: run daily, red here means delete the entry.
+  known-red-replay:
+    name: Known-red list — replay the recorded seeds
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily' && github.ref == 'refs/heads/main' && github.repository == 'oandy-rgb/Onden-open'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Replay each seed-wildcard entry
+        run: node scripts/ci/knownRed.mjs replay
 
   # The three hosts of one backend (server, packaged desktop app, browser version) run the same script and are compared
   # step by step (packages/frontend/e2e/parity, docs/agents/testing.md). It was in no job, so it stayed broken for a week
@@ -958,7 +972,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly]
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly]
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && github.repository == 'oandy-rgb/Onden-open'
     permissions:
       contents: read

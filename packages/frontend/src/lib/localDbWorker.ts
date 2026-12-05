@@ -163,6 +163,15 @@ async function dropJournalUpTo(applied: JournalApplied): Promise<void> {
   }
 }
 
+// This worker's own scope, taken once when the module loads: every message to the page (answers, liveness answers, the
+// save notice) goes through it. A worker's scope never changes; reading the global `self` again at send time would, in a
+// test that runs this module in-process, reach whatever `self` is by then (the page's window once the test is over, or a
+// newer worker).
+const port = self as unknown as {
+  postMessage(message: LocalDbResponse | LocalDbEvent | LocalDbPong): void;
+  onmessage: ((ev: MessageEvent<LocalDbRequest | LocalDbPing>) => void) | null;
+};
+
 // Snapshot writes go one at a time, but outside the RPC queue: the export is
 // taken inside it (a consistent copy), the IndexedDB write is not, so a slow or
 // stalled write no longer holds up addPendingWrite and every other RPC. An
@@ -170,6 +179,10 @@ async function dropJournalUpTo(applied: JournalApplied): Promise<void> {
 let writeTail: Promise<unknown> = Promise.resolve();
 let saveFailures = 0;
 let backoffTimer: ReturnType<typeof setTimeout> | undefined;
+// Whether this worker told the page that its saves work. The page's storage-full notice outlives a worker (one that
+// stopped answering is replaced): a new worker says so after its first save that works, or the notice an earlier
+// worker raised would stay up, with a Retry that does nothing.
+let toldSaveWorks = false;
 
 function startSnapshotWrite(replace: boolean): Promise<void> | null {
   if (!db || memoryOnly || newerCopySeen) return null; // memoryOnly: nothing is kept, so no export of the whole database
@@ -182,11 +195,12 @@ function startSnapshotWrite(replace: boolean): Promise<void> | null {
     await idbSave(buf, storageScope!, { replace });
     journalApplied = applied;
     journalRecordsSinceSnapshot = 0;
-    if (saveFailures) {
+    if (saveFailures || !toldSaveWorks) {
       saveFailures = 0;
       clearTimeout(backoffTimer);
       backoffTimer = undefined;
-      self.postMessage({ event: "snapshot-save", ok: true } satisfies LocalDbEvent);
+      toldSaveWorks = true;
+      port.postMessage({ event: "snapshot-save", ok: true } satisfies LocalDbEvent);
     }
     await dropJournalUpTo(applied);
   });
@@ -199,18 +213,18 @@ const isStale = (error: unknown) => (error as { name?: string } | null)?.name ==
 /** Not saved: retry with a growing wait (a full export of 35–100 MB must not
  *  repeat every two seconds on a full disk) and tell the page once. */
 function noteSaveFailed(): void {
-  if (saveFailures++ === 0) self.postMessage({ event: "snapshot-save", ok: false } satisfies LocalDbEvent);
+  if (saveFailures++ === 0) port.postMessage({ event: "snapshot-save", ok: false } satisfies LocalDbEvent);
   // Saves requested meanwhile wait for this one retry, which saves everything.
   clearTimeout(backoffTimer);
   backoffTimer = setTimeout(() => { backoffTimer = undefined; queueSnapshot(); }, Math.min(2000 * 2 ** saveFailures, 300_000));
 }
 
 /** The person asked to try again (the notice's button): save now, without
- *  waiting out the backoff. A failed manual try says so to the caller only; it
+ *  waiting out the backoff (or, in a new worker, without waiting for a change). A failed manual try says so to the caller only; it
  *  does not count as another automatic failure (the wait would double each
  *  time they press the button). */
 async function retrySnapshotSave(): Promise<void> {
-  if (saveFailures === 0) return;
+  if (saveFailures === 0 && toldSaveWorks) return;
   await writeSnapshotAdoptingStale(false, false);
 }
 
@@ -1707,17 +1721,17 @@ export type LocalDbResponse =
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: string; code?: LocalDbErrorCode };
 
-self.onmessage = (ev: MessageEvent<LocalDbRequest | LocalDbPing>) => {
+port.onmessage = (ev: MessageEvent<LocalDbRequest | LocalDbPing>) => {
   // The page's liveness check (lib/localDb LOCAL_DB_PING_MS): answered ahead of the queue, so a worker whose thread
   // runs answers it even while a long call waits on storage.
-  if ("ping" in ev.data) { self.postMessage({ pong: ev.data.ping } satisfies LocalDbPong); return; }
+  if ("ping" in ev.data) { port.postMessage({ pong: ev.data.ping } satisfies LocalDbPong); return; }
   const request = ev.data;
   void enqueueDatabaseWork(async () => {
     const { id, op, args } = request;
     const fn = ops[op];
     if (!fn) {
       const res: LocalDbResponse = { id, ok: false, error: `Unknown localDb op: ${op}` };
-      self.postMessage(res);
+      port.postMessage(res);
       return;
     }
     try {
@@ -1732,10 +1746,10 @@ self.onmessage = (ev: MessageEvent<LocalDbRequest | LocalDbPing>) => {
       if (newerCopySeen) throw new LocalDbError("local_copy_too_new", "The local copy was written by a newer version");
       const result = await fn(...args);
       const res: LocalDbResponse = { id, ok: true, result };
-      self.postMessage(res);
+      port.postMessage(res);
     } catch (e) {
       const res: LocalDbResponse = { id, ok: false, error: e instanceof Error ? e.message : String(e), code: e instanceof LocalDbError ? e.code : undefined };
-      self.postMessage(res);
+      port.postMessage(res);
     }
   });
 };

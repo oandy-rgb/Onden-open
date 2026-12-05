@@ -1,7 +1,7 @@
 # 邊界決定：白板與手寫
 
 > 狀態：現行
-> 涵蓋：packages/frontend/src/lib/data/canvasWriter.ts, packages/frontend/src/lib/sectionCarry.ts, packages/frontend/src/lib/canvasAlignment.ts, packages/frontend/src/lib/canvasExport.ts, packages/frontend/src/lib/jsonCanvas.ts, packages/frontend/src/lib/boardTree.ts, packages/frontend/src/lib/boardTreeSettings.ts, packages/frontend/src/lib/boardTouchGestures.ts, packages/frontend/src/lib/whiteboardTab.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/lib/penShortcutBridge.ts, packages/frontend/src/lib/inkInputPrefs.ts, packages/frontend/src/lib/inkPrefs.ts, packages/frontend/src/lib/inkRegionQuote.ts, packages/frontend/src/hooks/useCanvasUndo.ts, packages/frontend/src/hooks/useBoardHistory.ts, packages/frontend/src/hooks/useBoardCamera.ts, packages/frontend/src/lib/boardFit.ts, packages/frontend/src/components/BoardCornerControls.tsx, packages/frontend/src/components/BoardSelectionBar.tsx, packages/frontend/src/hooks/useBoardTree.ts, packages/frontend/src/hooks/useCardDraft.ts, packages/frontend/src/hooks/useEyedropper.ts, packages/frontend/src/hooks/useBoardFullscreen.ts, packages/frontend/src/lib/ink/**, packages/frontend/src/lib/pageText/**, packages/frontend/src/lib/pageImages/**, packages/frontend/src/lib/pageLayer/**, packages/frontend/src/lib/pdf/pageUnits.ts, packages/frontend/src/pagebook/**, packages/frontend/src/components/page/**, packages/frontend/src/components/InkNodeView.tsx, packages/frontend/src/components/PdfNodeView.tsx, packages/frontend/src/components/CanvasInkLayer.tsx, packages/frontend/src/components/BoardPhoneNav.tsx, packages/frontend/src/modules/handwriting/**, packages/markdown/src/inkPages.ts, packages/markdown/src/inkFormat.ts, packages/markdown/src/inkRegion.ts, packages/markdown/src/inkShapes.ts, packages/markdown/src/pageImages.ts, packages/backend/src/services/inkChunks.ts, packages/backend/src/modules/handwriting/index.ts, packages/frontend/src/lib/ink/pageDrawPlan.ts, packages/frontend/src/lib/ink/pageDrawPlanStore.ts, packages/frontend/src/components/pdf/drawQueue.ts, packages/frontend/src/components/pdf/PdfPageBackground.tsx, packages/frontend/src/lib/ink/committed.ts
+> 涵蓋：packages/frontend/src/lib/data/canvasWriter.ts, packages/frontend/src/lib/sectionCarry.ts, packages/frontend/src/lib/canvasAlignment.ts, packages/frontend/src/lib/canvasExport.ts, packages/frontend/src/lib/jsonCanvas.ts, packages/frontend/src/lib/boardTree.ts, packages/frontend/src/lib/boardTreeSettings.ts, packages/frontend/src/lib/boardTouchGestures.ts, packages/frontend/src/lib/whiteboardTab.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/lib/penShortcutBridge.ts, packages/frontend/src/lib/inkInputPrefs.ts, packages/frontend/src/lib/inkPrefs.ts, packages/frontend/src/lib/inkRegionQuote.ts, packages/frontend/src/hooks/useCanvasUndo.ts, packages/frontend/src/hooks/useBoardHistory.ts, packages/frontend/src/hooks/useBoardCamera.ts, packages/frontend/src/hooks/useBoardMotion.ts, packages/frontend/src/lib/boardZoom.ts, packages/frontend/src/lib/stableNodes.ts, packages/frontend/src/lib/boardFit.ts, packages/frontend/src/components/BoardCornerControls.tsx, packages/frontend/src/components/BoardSelectionBar.tsx, packages/frontend/src/hooks/useBoardTree.ts, packages/frontend/src/hooks/useCardDraft.ts, packages/frontend/src/hooks/useEyedropper.ts, packages/frontend/src/hooks/useBoardFullscreen.ts, packages/frontend/src/lib/ink/**, packages/frontend/src/lib/pageText/**, packages/frontend/src/lib/pageImages/**, packages/frontend/src/lib/pageLayer/**, packages/frontend/src/lib/pdf/pageUnits.ts, packages/frontend/src/pagebook/**, packages/frontend/src/components/page/**, packages/frontend/src/components/InkNodeView.tsx, packages/frontend/src/components/PdfNodeView.tsx, packages/frontend/src/components/CanvasInkLayer.tsx, packages/frontend/src/components/BoardPhoneNav.tsx, packages/frontend/src/modules/handwriting/**, packages/markdown/src/inkPages.ts, packages/markdown/src/inkFormat.ts, packages/markdown/src/inkRegion.ts, packages/markdown/src/inkShapes.ts, packages/markdown/src/pageImages.ts, packages/backend/src/services/inkChunks.ts, packages/backend/src/modules/handwriting/index.ts, packages/frontend/src/lib/ink/pageDrawPlan.ts, packages/frontend/src/lib/ink/pageDrawPlanStore.ts, packages/frontend/src/components/pdf/drawQueue.ts, packages/frontend/src/components/pdf/PdfPageBackground.tsx, packages/frontend/src/lib/ink/committed.ts
 
 何時讀：改白板（保存、布局、匯出入、卡片編輯、手機手勢、自動樹）或手寫與 PDF（筆與輸入、頁面本子、頁面文字框與圖片、形狀與顏色、引用區域、手寫分頁、存檔）之前。
 這份只留今天成立的規則，每條都對過程式。分批的比較過程、當時的實測步驟與限制、已被取代的做法，原文在
@@ -39,6 +39,16 @@
   進行中寫入由 `writeLifecycle` 登記 `protectPendingWriteOnExit`；直接 HTTP 拒絕時 `writeQueue` 呼叫 `preserveDirectRejection`，用 `storeRejectedWrite` 建一筆不可重播的持久列，
   復原面板只給複製與移除。
 - **開始編輯是鏡頭意圖。** `onNodeEditStart(nodeId)` 由白板置中並至少 1 倍，原本更大的倍率保留；編輯期間的版面限制不改保存的卡片尺寸。
+
+## 大白板的流暢度：移動、縮放、點選（2026-12-04）
+
+實測（Tab S9，77 張卡、71 條虛線）：平移掉 194 格、縮放每格約 150 ms、點選 178 ms、取消選取 292 ms。現行規則：
+
+- **移動中誰決定**：`hooks/useBoardMotion` 一處。移動中容器帶 `data-board-moving`，`KnowledgeWorkspace.css` 讓 `.react-flow__viewport` 變成自己的合成層（`will-change: transform`）；停下 60 ms 後拿掉，瀏覽器以新比例重畫，字不糊。不要在別的元件另寫一份。
+- **縮放值有兩份**：即時值是容器上的 CSS 變數 `--ac-board-zoom`（每格由 `useBoardMotion` 直接寫 DOM，同時寫 `--ac-title-only-size`，只顯示標題的字級由 CSS 取它和卡片自己寫一次的 `--title-only-cap`（依卡片寬度，不隨縮放變）較小的那個，不經 React；區塊標題的比例仍由停下後的值排版）；停下後的值在 `lib/boardZoom` 的 store。卡片與區塊只用 `useBoardZoom(selector)` 讀停下後的值，selector 回傳布林，跨過門檻才重繪（三段門檻仍是 `lib/cardDisplay`）。白板本身（`KnowledgeWorkspace`，角落的縮放百分比、虛線的遠看樣式、區塊標題排版）是畫出 Provider 的那一層，讀不到自己的 context，所以用 `useBoardZoomOf(store, selector)` 直接讀自己的 store（測試：`boardSettledZoom.test.tsx`）。**移動中卡片不換顯示方式**，停下才換一次；不得再用 `useStore(s => s.transform[2])` 訂閱連續縮放值。
+- **點選**：`KnowledgeWorkspace` 衍生給 React Flow 的節點經 `lib/stableNodes.reuseNodeObjects`，輸入沒變的節點沿用同一個物件；選一張卡只重繪那張卡。新增衍生輸入要放進該節點的 `deps`。
+- 測試：`test/boardMotion.test.tsx`（render 計數與負對照）。
+- 範圍外：卡片陰影與虛線樣式不動；`onlyRenderVisibleElements` 不開。
 
 ## 白板是筆記的視角
 
@@ -200,3 +210,6 @@
   手寫（也是白板）的 `Canvas2dCommittedRenderer` 同樣丟掉圖塊並重畫。進行中那一筆的 wet canvas 每次移動整筆重畫，自己會好。
 - **量測與驗證**：`e2e/probes/measurePdfScroll.mjs` 只量不判（`--wide --s9` 是業主平板的幾何），判斷的是 `pdfScrollPicture.mjs`、`pdfContextLost.mjs`、`inkContextLost.mjs`。都是模擬，真機（Android 手機、平板）要由業主確認。
 
+
+- **拖線方向**：箭頭永遠從開始拖的卡指向放開的卡（父子模式：放開的卡成為子筆記），與抓到 source 或 target handle 無關；
+  由 `lib/connectDirection.ts` 的 `orientConnection` 依 `onConnectStart` 記下的起點還原（Loose 模式從 target handle 拖時 React Flow 會對調）。已畫反的舊箭頭不動。

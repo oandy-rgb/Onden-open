@@ -15,8 +15,10 @@ import {
   type NodeMouseHandler,
   type OnNodeDrag,
   type OnConnect,
+  type OnConnectStart,
   type ReactFlowInstance,
 } from "@xyflow/react";
+import { orientConnection, type ConnectFrom } from "../lib/connectDirection";
 import "@xyflow/react/dist/style.css";
 import "./KnowledgeWorkspace.css";
 import "./CanvasMode.css";
@@ -53,6 +55,9 @@ import { captureCanvasPositions, type CanvasPositions } from "../lib/sectionCarr
 import { heldMoves, holdCardsAt, releaseCards } from "../lib/cardLift";
 import { pressedOnScreen } from "../lib/ink";
 import { useBoardCamera } from "../hooks/useBoardCamera";
+import { useBoardMotion } from "../hooks/useBoardMotion";
+import { BoardZoomContext, createBoardZoomStore, useBoardZoomOf } from "../lib/boardZoom";
+import { reuseNodeObjects } from "../lib/stableNodes";
 import type { FitPadding } from "../lib/boardFit";
 import { alignCanvasCards, type CanvasAlignment } from "../lib/canvasAlignment";
 import { layoutSectionHeadings } from "../lib/sectionHeadings";
@@ -259,7 +264,9 @@ function KnowledgeWorkspace({
   }, [activeCanvasId]);
   // Reading focus can highlight one card; React Flow owns the explicit
   // selection changes, including groups and cancelling a box selection.
-  const [headingZoom, setHeadingZoom] = useState(1);
+  // The zoom the cards are drawn for: it changes once, when the camera stops (hooks/useBoardMotion).
+  const boardZoom = useMemo(() => createBoardZoomStore(), []);
+  const headingZoom = useBoardZoomOf(boardZoom, z => z);
   const sectionHeadings = useMemo(() => layoutSectionHeadings(displayGraphNodes
     .filter(n => n.type === "section")
     .map(n => ({ id: n.id, x: n.position.x, y: n.position.y, width: typeof n.style?.width === "number" ? n.style.width : 400 })), headingZoom),
@@ -267,18 +274,24 @@ function KnowledgeWorkspace({
   // The hand tool only moves the board: a card (or frame) under it stays put, whatever
   // the card says about itself (a per-node `draggable` beats the flow's `nodesDraggable`).
   const handTool = canvasMode === "hand";
+  // A node whose inputs did not change keeps its object, so selecting one card re-renders that card, not the board.
+  const nodeCache = useRef(new Map<string, { deps: readonly unknown[]; node: Node }>());
   const settledNodes = useMemo(
-    () => displayGraphNodes.map(n => handTool ? { ...n, draggable: false } : n).map(n => {
+    () => reuseNodeObjects(nodeCache.current, displayGraphNodes, n => {
       const selected = !!n.selected || selectionIds.includes(n.id);
       const measured = measurements.canvasId === activeCanvasId ? measurements.sizes.get(n.id) : undefined;
-      if (n.type !== "card") return { ...n, selected, measured,
-        data: n.type === "section" ? { ...n.data, heading: sectionHeadings.get(n.id) } : n.data };
-      // A card with no saved height grows with its note up to the body limit
-      // (CardNode.css); a height the user resized to is kept as it is. A
-      // folded card has the title bar's height (set where the node is built).
-      const autoHeight = !n.data.folded && typeof n.style?.height !== "number";
-      return { ...n, measured, selected, data: { ...n.data, autoHeight },
-        className: classNames(n.className, autoHeight && "graph-card-node--auto-height") };
+      const heading = n.type === "section" ? sectionHeadings.get(n.id) : undefined;
+      return { deps: [n, selected, measured, heading, handTool], make: () => {
+        const base = handTool ? { ...n, draggable: false } : n;
+        if (n.type !== "card") return { ...base, selected, measured,
+          data: n.type === "section" ? { ...n.data, heading } : n.data };
+        // A card with no saved height grows with its note up to the body limit
+        // (CardNode.css); a height the user resized to is kept as it is. A
+        // folded card has the title bar's height (set where the node is built).
+        const autoHeight = !n.data.folded && typeof n.style?.height !== "number";
+        return { ...base, measured, selected, data: { ...n.data, autoHeight },
+          className: classNames(n.className, autoHeight && "graph-card-node--auto-height") };
+      } };
     }),
     [displayGraphNodes, selectionIds, measurements, activeCanvasId, sectionHeadings, handTool],
   );
@@ -330,6 +343,7 @@ function KnowledgeWorkspace({
     fitOptions: { padding: fitPadding(minimapShown) }, openPadding: fitPaddingPx(minimapShown), readableOpen: touchPrimary,
   });
   const { onNodeEditStart } = camera;
+  const motion = useBoardMotion(canvasWrapRef, boardZoom);
 
   // Fold state is the board's display settings (lib/cardDisplay); a card the
   // person never chose for follows the board default.
@@ -412,10 +426,15 @@ function KnowledgeWorkspace({
     const remove = async () => !!(await onEdgeDeleted(current.id));
     history.push(first === "draw" ? { undo: remove, redo: draw } : { undo: draw, redo: remove });
   };
-  const handleConnect: OnConnect = ({ source, target }) => {
-    if (!source || !target || source === target) return;
-    if (parentMode) onParentConnect(target, source); // target becomes child of source
-    else void Promise.resolve(onConnect(source, target)).then((edge) => { if (edge) arrowStep(edge, "draw"); });
+  // 方向規則在 orientConnection：一般連線與父子模式都從開始拖的卡指向放開的卡。
+  const connectFromRef = useRef<ConnectFrom | null>(null);
+  const handleConnectStart: OnConnectStart = (_event, params) => { connectFromRef.current = params; };
+  const handleConnect: OnConnect = (connection) => {
+    const dir = orientConnection(connection, connectFromRef.current);
+    connectFromRef.current = null;
+    if (!dir) return;
+    if (parentMode) onParentConnect(dir.toId, dir.fromId); // 放開的卡成為子筆記
+    else void Promise.resolve(onConnect(dir.fromId, dir.toId)).then((edge) => { if (edge) arrowStep(edge, "draw"); });
   };
 
   const handleNodeClick: NodeMouseHandler = (event, node) => {
@@ -911,6 +930,7 @@ function KnowledgeWorkspace({
           <div className={classNames("kw-canvas-wrap", touchGestures.armed && "kw-canvas-wrap--armed", farTitles && "kw-canvas-wrap--far")} ref={setCanvasWrap} onDoubleClick={handleDoubleClickCanvas}
             onPointerDownCapture={(e) => { pressedByFingerRef.current = pressedOnScreen(e); selectionAtPress.current = selectionIds; camera.stopGlide(); }}
             onWheelCapture={camera.stopGlide}>
+            <BoardZoomContext.Provider value={boardZoom}>
             <ReactFlow
               ariaLabelConfig={{
                 "controls.ariaLabel": t("Canvas controls"),
@@ -926,15 +946,14 @@ function KnowledgeWorkspace({
               onEdgesChange={handleEdgeChanges}
               nodeTypes={NODE_TYPES}
               edgeTypes={EDGE_TYPES}
-              onInit={setRfInstance}
+              onInit={(instance) => { motion.syncLive(instance.getZoom()); setRfInstance(instance); }}
               onNodeClick={handleNodeClick}
               onPaneClick={handlePaneClick}
               onNodeDragStart={handleNodeDragStart}
               onNodeDragStop={handleNodeDragStop}
-              onMoveStart={camera.onMoveStart}
-              onMove={camera.onMove}
-              onMoveEnd={camera.onMoveEnd}
-              onViewportChange={viewport => setHeadingZoom(viewport.zoom)}
+              onMoveStart={(e, viewport) => { motion.onMoveStart(e, viewport); camera.onMoveStart(e, viewport); }}
+              onMove={(e, viewport) => { motion.onMove(e, viewport); camera.onMove(e, viewport); }}
+              onMoveEnd={(e, viewport) => { motion.onMoveEnd(e, viewport); camera.onMoveEnd(e, viewport); }}
               onNodeContextMenu={handleNodeContextMenu}
               onPaneContextMenu={handlePaneContextMenu}
               onEdgeContextMenu={(event, edge) => {
@@ -944,6 +963,7 @@ function KnowledgeWorkspace({
                 const edgeType = (edge.data as { edgeType?: string } | undefined)?.edgeType ?? "knowledge_link";
                 onEdgeContextMenu(edge.id, edgeType, event.clientX, event.clientY);
               }}
+              onConnectStart={handleConnectStart}
               onConnect={handleConnect}
               onSelectionStart={handleSelectionStart}
               onSelectionEnd={handleSelectionEnd}
@@ -1031,6 +1051,7 @@ function KnowledgeWorkspace({
                 />
               </Suspense>}
             </ReactFlow>
+            </BoardZoomContext.Provider>
           </div>
         )}
 

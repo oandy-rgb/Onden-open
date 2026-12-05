@@ -115,6 +115,9 @@ const FEATURES = [
   ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["tabletViews.mjs"],
   // The local edition has no sign-out and no membership gate, even with a check that never finishes (2026-11-23 owner report).
   ["localEditionNoGate.mjs"], ["localEditionNoGate.mjs", "mobile-chrome"],
+  // A 70-card board panned, zoomed to titles only and back, a card selected and cleared. It prints frame times and
+  // judges none of them, but it fails when the board cannot be built or driven, so it runs here to keep it working.
+  ["bigBoardPerf.mjs"],
 ];
 const dirArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
 for (const [script, ...args] of chromiumRan ? FEATURES : []) {

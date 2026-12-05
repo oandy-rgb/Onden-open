@@ -111,18 +111,37 @@ export function cardLayoutHeight(settings: CardDisplaySettings, card: { nodeId: 
  *    zoom < 0.15             cards inside a section hide; the section's title remains */
 export const TITLE_ONLY_BELOW = 0.3;
 export const SECTION_ONLY_BELOW = 0.15;
-/** Screen font size of a title-only card, and where it grows. */
-export const TITLE_SCREEN_PX = { near: 13, far: 16, farBelow: 0.22 } as const;
+/** Screen font size of a title-only card, in three steps (13 → 16 → 18 px) so the size
+ *  changes at two zooms only, not at every zoom value. */
+export const TITLE_SCREEN_PX = { near: 13, far: 16, farBelow: 0.22, farthest: 18, farthestBelow: 0.12 } as const;
+/** A title-only line fits at least this many characters of its own size (CJK: one em each),
+ *  so a title never stacks one or two characters per line; the box is the card's width or the
+ *  wider `titleOnlyMaxWidth`, and the text shrinks (not the box grows past its neighbours) to keep this. */
+const TITLE_MIN_CHARS_PER_LINE = 6;
+/** The title button's inline padding on each side, in em (`.card-node-title-only` in CardNode.css; cardDisplay.test
+ *  reads the CSS and keeps the two equal). The box is border-box, so the characters get the box less twice this. */
+const TITLE_INLINE_PAD_EM = 0.6;
+/** A title-only title shows at most this many lines, then 「…」. */
+export const TITLE_MAX_LINES = 3;
 /** Titles stay at least this thick on screen: connection lines in far zoom. */
 export const FAR_LINE_MIN_SCREEN_PX = 1.2;
 
 export const showsTitleOnly = (zoom: number, settings: CardDisplaySettings): boolean => titleOnlyFarOn(settings) && zoom < TITLE_ONLY_BELOW;
 export const sectionHidesCards = (zoom: number): boolean => zoom < SECTION_ONLY_BELOW;
 
-/** The title's size in canvas px: the same on screen whatever the zoom. */
-export function titleCanvasPx(zoom: number): number {
-  const screen = zoom < TITLE_SCREEN_PX.farBelow ? TITLE_SCREEN_PX.far : TITLE_SCREEN_PX.near;
-  return screen / zoom;
+/** The largest title size (canvas px) at which a box `boxWidth` canvas px wide still holds
+ *  `TITLE_MIN_CHARS_PER_LINE` characters after its inline padding. It does not depend on the zoom, so a card can
+ *  write it once (`--title-only-cap`) and CSS takes the smaller of it and the board's live `--ac-title-only-size`. */
+export function titleOnlyCapPx(boxWidth: number): number {
+  return boxWidth / (TITLE_MIN_CHARS_PER_LINE + 2 * TITLE_INLINE_PAD_EM);
+}
+
+/** The title's size in canvas px: the same on screen whatever the zoom within a step, but never above
+ *  `titleOnlyCapPx(boxWidth)` when the box is known (what CSS computes from the two variables). */
+export function titleCanvasPx(zoom: number, boxWidth?: number): number {
+  const screen = zoom < TITLE_SCREEN_PX.farthestBelow ? TITLE_SCREEN_PX.farthest : zoom < TITLE_SCREEN_PX.farBelow ? TITLE_SCREEN_PX.far : TITLE_SCREEN_PX.near;
+  const wanted = screen / zoom;
+  return boxWidth && boxWidth > 0 ? Math.min(wanted, titleOnlyCapPx(boxWidth)) : wanted;
 }
 
 type Box = { nodeId: string; x: number; y: number; width?: number; height?: number };

@@ -170,6 +170,10 @@ async function dropJournalUpTo(applied: JournalApplied): Promise<void> {
 let writeTail: Promise<unknown> = Promise.resolve();
 let saveFailures = 0;
 let backoffTimer: ReturnType<typeof setTimeout> | undefined;
+// Whether this worker told the page that its saves work. The page's storage-full notice outlives a worker (one that
+// stopped answering is replaced): a new worker says so after its first save that works, or the notice an earlier
+// worker raised would stay up, with a Retry that does nothing.
+let toldSaveWorks = false;
 
 function startSnapshotWrite(replace: boolean): Promise<void> | null {
   if (!db || memoryOnly || newerCopySeen) return null; // memoryOnly: nothing is kept, so no export of the whole database
@@ -182,10 +186,11 @@ function startSnapshotWrite(replace: boolean): Promise<void> | null {
     await idbSave(buf, storageScope!, { replace });
     journalApplied = applied;
     journalRecordsSinceSnapshot = 0;
-    if (saveFailures) {
+    if (saveFailures || !toldSaveWorks) {
       saveFailures = 0;
       clearTimeout(backoffTimer);
       backoffTimer = undefined;
+      toldSaveWorks = true;
       self.postMessage({ event: "snapshot-save", ok: true } satisfies LocalDbEvent);
     }
     await dropJournalUpTo(applied);
@@ -206,11 +211,11 @@ function noteSaveFailed(): void {
 }
 
 /** The person asked to try again (the notice's button): save now, without
- *  waiting out the backoff. A failed manual try says so to the caller only; it
+ *  waiting out the backoff (or, in a new worker, without waiting for a change). A failed manual try says so to the caller only; it
  *  does not count as another automatic failure (the wait would double each
  *  time they press the button). */
 async function retrySnapshotSave(): Promise<void> {
-  if (saveFailures === 0) return;
+  if (saveFailures === 0 && toldSaveWorks) return;
   await writeSnapshotAdoptingStale(false, false);
 }
 

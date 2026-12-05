@@ -173,6 +173,16 @@ A spec in `fullstack/` must be able to fail: `src/test/guards/e2eSelectors.guard
 cd packages/frontend && node e2e/browser-app/boardMotion.mjs --shots /tmp/board-shots
 ```
 
+## 3b. 大白板的流暢度 — `browser-app/bigBoardPerf.mjs`
+
+同樣用瀏覽器版：程式產生 70 張卡、69 條線的白板（不用真資料），量平移、縮放（滾輪）、縮到只顯示標題與放回、點選與取消選取時
+每一格的間隔（p50／p95／最差／超過 50 ms 的格數）與最長的事件、工作。只印數字不檢查；`--profile` 另印點選時的 JS 自用時間。
+無頭瀏覽器沒有 GPU，只能拿兩次執行互相比，不能和平板比。
+
+```sh
+cd packages/frontend && node e2e/browser-app/bigBoardPerf.mjs
+```
+
 ## 4. 按住後拖的觸控 — `browser-app/touchHold.mjs`
 
 同樣用瀏覽器版（桌面尺寸、觸控）：用 CDP 的 `Input.dispatchTouchEvent` 送真的觸控序列。側欄筆記列按住 400ms 再往下 150px 放開——清單不捲、沒有

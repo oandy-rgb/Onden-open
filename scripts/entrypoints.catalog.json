@@ -6002,6 +6002,23 @@
       "replaces": "在各個寫入服務、收包或快照程式裡各自發通知或另開一條通道",
       "rules": [],
       "why": "通知由資料表觸發器（migration 257）在每個陳述句發一次，交易提交才送、回滾不送；所有寫入路徑都經過同一組觸發器，所以只有一個機制。送到瀏覽器的 SSE 只帶這個人讀得到的 id（routes/events.ts）。"
+    },
+    {
+      "id": "board-parent-links",
+      "need": "要知道白板上哪些卡片是上下層（筆記的主要位置加捷徑），畫上下層線或排版",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/boardLinks.ts",
+          "exports": [
+            "boardLinks"
+          ]
+        }
+      ],
+      "use": "import { boardLinks } from \"./lib/boardLinks\";\nexport const links = boardLinks({ cardIds: [\"a\", \"b\"], notes: [{ id: \"b\", parent_id: \"a\" }], pointers: [] });",
+      "replaces": "在畫線或整理裡各自看 parent_id、各自處理捷徑與繞圈",
+      "rules": [],
+      "why": "畫線（useGraphLayout）與整理（boardTidy）看同一份關係；捷徑造成的繞圈用一個與順序無關的規則略過，每台算出一樣。"
     }
   ]
 }

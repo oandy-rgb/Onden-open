@@ -132,6 +132,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     display: tree.display,
     nodes: data.nodes,
     edges: data.edges,
+    pointers: data.pointers,
     activeCanvas: boardCanvas,
     mode,
     notesView,
@@ -322,6 +323,8 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
       void assignToGroup(nodeId, null);
       return null;
     }
+    // A shortcut's line is not a stored arrow (lib/boardLinks); the board does not remove shortcuts.
+    if (edgeId.startsWith("pointer-")) return null;
     const edge = getAppState().data.edges.find((e) => e.id === edgeId);
     if (edge && !canDelete(edge)) {
       addToast(t(DERIVED_ARROW_HINT), "info");

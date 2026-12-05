@@ -3,7 +3,7 @@ import type { ComponentProps, MouseEvent } from "react";
 import { useContext } from "react";
 import type { Node, ReactFlowProps, ReactFlowInstance } from "@xyflow/react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 const flow = vi.hoisted(() => ({ props: {} as ReactFlowProps, onNodeEditStart: (_nodeId: string): (() => void) | void => {} }));
 vi.mock("@xyflow/react", async importOriginal => ({
   ...await importOriginal<typeof import("@xyflow/react")>(),
@@ -196,13 +196,22 @@ it("accepts selection and deselection, including groups, without reviving the ol
   expect(flow.props.nodes?.filter(n => n.selected).map(n => n.id)).toEqual(["b"]);
 });
 
-it("lays out headings at the current zoom without saving or changing frame geometry", () => {
+it("lays out headings at the zoom the camera stopped at, without saving or changing frame geometry", () => {
   const groups: Node[] = [
     { ...cards[2], position: { x: 291, y: 100 }, style: { width: 730, height: 374 } },
     { ...cards[2], id: "inner", position: { x: 325, y: 107 }, style: { width: 460, height: 340 } },
   ];
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
   const save = mount(groups);
-  act(() => flow.props.onViewportChange?.({ x: 0, y: 0, zoom: 0.31 }));
+  const viewport = { x: 0, y: 0, zoom: 0.31 };
+  act(() => { flow.props.onMoveStart?.(null as never, viewport); flow.props.onMove?.(null as never, viewport); });
+  // While the camera moves the headings keep the layout they had.
+  expect(flow.props.nodes!.map(n => n.data.heading)).not.toEqual(expect.arrayContaining([
+    expect.objectContaining({ scale: 1 / 0.31 }),
+  ]));
+  act(() => flow.props.onMoveEnd?.(null as never, viewport));
+  act(() => { vi.advanceTimersByTime(100); });
   const rendered = flow.props.nodes!;
   expect(rendered.map(n => n.position)).toEqual(groups.map(n => n.position));
   expect(rendered.map(n => n.style)).toEqual(groups.map(n => n.style));

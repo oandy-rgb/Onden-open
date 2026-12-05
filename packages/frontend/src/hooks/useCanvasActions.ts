@@ -12,7 +12,6 @@ import { t } from "../lib/i18n";
 import { ensureWhiteboardTab } from "../lib/whiteboardTab";
 import { writeBoardTreeSettings } from "./useBoardTreeSettings";
 import { DEFAULT_CARD_W } from "../lib/cardGeometry";
-import { tidyPositions } from "../lib/boardTidy";
 
 const importWriters = writersFor({ notify: () => {} });
 const importNotes = importWriters.note;
@@ -205,13 +204,15 @@ export function useCanvasActions({
     await saveCanvasData(activeCanvas.id, { ...activeCanvas.data, nodes: repositioned });
   }
 
-  // Tidy up the active canvas: cards whose notes are parent and sub-note become a
-  // left-to-right tree, the others a grid below it (lib/boardTidy). One
-  // saveCanvasData call, so it is one write and one step of undo. Cards inside a
-  // section stay in it.
+  // Tidy up the active canvas: cards whose notes are parent and sub-note (own place
+  // or shortcut) are laid out in layers from left to right, the others a grid below
+  // them (lib/boardTidy). One saveCanvasData call, so it is one write and one step
+  // of undo. Cards inside a section stay in it. The layout code loads on first use,
+  // not with the app.
   async function tidyActiveCanvas() {
     if (!activeCanvas) return;
-    const placed = tidyPositions({ cards: activeCanvas.data.nodes, notes: data.nodes, display, sections: activeCanvas.data.sections });
+    const { tidyPositions } = await import("../lib/boardTidy");
+    const placed = tidyPositions({ cards: activeCanvas.data.nodes, notes: data.nodes, pointers: data.pointers, display, sections: activeCanvas.data.sections });
     const repositioned = activeCanvas.data.nodes.map((cn) => { const at = placed.get(cn.nodeId); return at ? { ...cn, ...at } : cn; });
     await saveCanvasData(activeCanvas.id, { ...activeCanvas.data, nodes: repositioned });
   }

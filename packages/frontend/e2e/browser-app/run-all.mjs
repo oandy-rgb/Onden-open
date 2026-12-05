@@ -117,6 +117,9 @@ const FEATURES = [
   ["localEditionNoGate.mjs"], ["localEditionNoGate.mjs", "mobile-chrome"],
   // A task typed into a note shows on the 「功能」 panel within the save's own wait, not after the echo of the "changed" broadcast.
   ["taskPanelLatency.mjs"],
+  // A 70-card board panned, zoomed to titles only and back, a card selected and cleared. It prints frame times and
+  // judges none of them, but it fails when the board cannot be built or driven, so it runs here to keep it working.
+  ["bigBoardPerf.mjs"],
 ];
 const dirArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
 for (const [script, ...args] of chromiumRan ? FEATURES : []) {

@@ -1,15 +1,18 @@
 /* Fixed, so no layout of the shell has to make room: above the phone's bottom
-   nav, clear of the toast stack's corner. */
+   nav, clear of the toast stack's corner. Centred by left/right + auto margins,
+   not left: 50% + translate: with left at 50% the box could only grow into the
+   right half, so a wide notice on a phone was squeezed to half the screen. */
 .device-notices {
-  left: 50%;
+  left: var(--ac-space-6);
+  right: var(--ac-space-6);
+  width: fit-content;
+  margin-inline: auto;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
-  transform: translateX(-50%);
   z-index: var(--z-pane-top);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--ac-space-4);
-  max-width: calc(100vw - 32px);
   pointer-events: none;
 }
 .device-notice {

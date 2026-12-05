@@ -223,7 +223,7 @@ export function useCommandPalette({
     // Board actions, with the whiteboard imported (module library).
     ...(canvasImported ? [
       { kind: "action" as const, id: "a-new-canvas", label: t("New canvas"), hint: "action", group: "Actions", keywords: ["board", "whiteboard", "create", "白板", "新增", "建立"], run: async () => { await cbRef.current.create?.("canvas"); } },
-      { kind: "action" as const, id: "a-tidy-canvas", label: t("Tidy up canvas (grid)"), hint: "canvas", group: "Actions", keywords: ["arrange", "align", "clean", "layout", "整理", "排列", "對齊", "網格", "白板"], when: hasCanvas, disabledReason: NEED_CANVAS, run: () => cbRef.current.tidyActiveCanvas?.() },
+      { kind: "action" as const, id: "a-tidy-canvas", label: t("Tidy up canvas"), hint: "canvas", group: "Actions", keywords: ["arrange", "align", "clean", "layout", "整理", "排列", "對齊", "網格", "白板"], when: hasCanvas, disabledReason: NEED_CANVAS, run: () => cbRef.current.tidyActiveCanvas?.() },
       { kind: "action" as const, id: "a-arrange-tree", label: t("Auto-arrange canvas as tree"), hint: "canvas", group: "Actions", keywords: ["layout", "mindmap", "organize", "arrange", "排版", "心智圖", "樹狀", "整理", "白板"], when: hasCanvas, disabledReason: NEED_CANVAS, run: () => cbRef.current.autoArrangeCanvasAsTree?.() },
     ] : []),
     // Left the note's ⋯ menu (lib/data NOTE_HEADER_ACTIONS); still here and in the sidebar's context menu.

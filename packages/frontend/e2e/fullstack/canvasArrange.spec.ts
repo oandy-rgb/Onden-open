@@ -26,7 +26,7 @@ test("board: toolbar Tidy snaps cards to the grid; ⌘Z restores", async ({ page
   await ready(page, `/?view=notes&node=${canvas.id}`);
   await expect(page.locator(".react-flow__node")).toHaveCount(4, { timeout: 30_000 });
 
-  await (await boardMoreItem(page, "Tidy up (grid)")).click();
+  await (await boardMoreItem(page, "Tidy up")).click();
 
   // grid: xs ∈ {80, 440, 800} (280w + 80 gap), ys row-paced — assert via API
   await expect.poll(async () => {

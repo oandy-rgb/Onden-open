@@ -5,8 +5,6 @@ import {
   MiniMap,
   ConnectionMode,
   BaseEdge,
-  getBezierPath,
-  getSmoothStepPath,
   MarkerType,
   type Node,
   type NodeChange,
@@ -22,6 +20,8 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./KnowledgeWorkspace.css";
 import "./CanvasMode.css";
+import { parentEdgePath, type EdgeSide } from "../lib/parentEdgePath";
+import type { EdgeSlot } from "../lib/parentEdgeGeometry";
 import "./OverviewEditor.css";
 import {
   FilePlus2,
@@ -137,23 +137,13 @@ export type KnowledgeWorkspaceProps = {
   onClickWikilink: (target: string, fromId: string) => void;
 };
 
+/** A parent line: right-angled, with a trunk shared by a parent's sub-notes (lib/parentEdgePath). */
 function ParentEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, data }: EdgeProps) {
-  // The sub-note tree draws its parent lines at right angles (useBoardTree sets `step`).
-  if ((data as { step?: boolean } | undefined)?.step) {
-    const [stepPath] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 8 });
-    // eslint-disable-next-line onden/restrict-inline-style -- React Flow edge `style` prop pass-through
-    return <BaseEdge id={id} path={stepPath} style={style} />;
-  }
-  const dx = targetX - sourceX;
-  const dy = targetY - sourceY;
-  const len = Math.sqrt(dx * dx + dy * dy) || 1;
-  const OFFSET = 7;
-  const ox = (-dy / len) * OFFSET;
-  const oy = (dx / len) * OFFSET;
-  const [path] = getBezierPath({
-    sourceX: sourceX + ox, sourceY: sourceY + oy, sourcePosition,
-    targetX: targetX + ox, targetY: targetY + oy, targetPosition,
-  });
+  const slots = (data as { sourceSlot?: EdgeSlot; targetSlot?: EdgeSlot } | undefined) ?? {};
+  const path = parentEdgePath(
+    { sourceX, sourceY, targetX, targetY, sourcePosition: sourcePosition as EdgeSide, targetPosition: targetPosition as EdgeSide },
+    { source: slots.sourceSlot, target: slots.targetSlot },
+  );
   // eslint-disable-next-line onden/restrict-inline-style -- React Flow edge `style` prop pass-through
   return <BaseEdge id={id} path={path} style={style} />;
 }

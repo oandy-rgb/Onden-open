@@ -16,6 +16,8 @@ vi.mock("../lib/auth-client", () => ({
   },
   fetchConfiguredProviders: async () => [],
 }));
+// After sign-in the form asks the server its version once (lib/api askServerVersion); no network in this test.
+vi.mock("../lib/api", async (orig) => ({ ...(await orig<typeof import("../lib/api")>()), askServerVersion: vi.fn(async () => ({})) }));
 // LoginGate loads its form on use (lazyWithReload); these tests read it right after render.
 vi.mock("../lib/lazyWithReload", async () => {
   const { default: LoginForm } = await import("../components/LoginForm");

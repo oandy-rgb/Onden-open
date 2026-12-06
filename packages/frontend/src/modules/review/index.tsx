@@ -15,7 +15,6 @@ import { lazyWithReload } from "../../lib/lazyWithReload";
 import { GraduationCap, Sparkles, Layers } from "lucide-react";
 import type { FrontendModule, NoteHeaderActionProps } from "../types";
 import ReviewHomeSection from "./ReviewHomeSection";
-import { extractCardsFromNote } from "./extractCards";
 import { extractReviewCards } from "./reviewExtract";
 import { setNoteReviewCard } from "./reviewCard";
 import { noteHasReviewCards, noteIsReviewCard } from "./noteCardStatus";
@@ -88,7 +87,8 @@ export const reviewModule: FrontendModule = {
           return t("{n} Q&A pairs in this note, {done} already cards", { n: all.length, done });
         },
       },
-      run: async ({ node, refresh }) => { if (await extractCardsFromNote(node) > 0) await refresh(); },
+      // The extraction (writers, placement) loads when the button is pressed, not with the app (scripts/check-boot-bundle.mjs).
+      run: async ({ node, refresh }) => { if (await (await import("./extractCards")).extractCardsFromNote(node) > 0) await refresh(); },
     },
     {
       // Cards grow in the structure: a deck is a note's subtree.

@@ -5,6 +5,7 @@ import { useIsMobile } from "../hooks/useIsMobile";
 import { useToasts } from "../hooks/useToasts";
 import { reloadForNewBuild } from "../lib/buildVersion";
 import { useProtocolBlock } from "../lib/protocolGate";
+import { useNewVersionAvailable } from "../lib/newVersion";
 import { useLocalCopyUnavailable } from "../lib/localCopyStatus";
 import { retryLocalCopySave } from "../lib/data";
 import { useT } from "../lib/i18n";
@@ -22,7 +23,7 @@ import { Button, Pressable, TopLayerPortal, layerClass, useTopModalLayer } from 
 export default function DeviceNotices() {
   const t = useT();
   const localCopy = useAppSelector((s) => s.localCopy);
-  const newVersion = useAppSelector((s) => s.newVersionAvailable);
+  const newVersion = useNewVersionAvailable();
   const serverOld = useProtocolBlock() === "server_old";
   const copyUnsaved = useLocalCopyUnavailable();
   const { unseen, markAllSeen } = useUnseenChanges();

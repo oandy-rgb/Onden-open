@@ -2,7 +2,7 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { WorkspaceHistory } from "../components/history";
 import * as historyApi from "../lib/history/workspaceHistoryApi";
 import { ApiError } from "../lib/api";
@@ -546,6 +546,23 @@ describe("WorkspaceHistory: recently deleted", () => {
     expect(document.querySelectorAll(".wh-deleted-row")).toHaveLength(3);
     expect(screen.getAllByRole("button", { name: "救回" })).toHaveLength(3);
     expect(screen.queryByRole("button", { name: "顯示更早" })).toBeNull();
+  });
+
+  it("an earlier page that arrives after the list was read again is not added to the new list", async () => {
+    vi.mocked(nodeMutations.undeleteNode).mockResolvedValue(true);
+    let arrive: (page: { notes: ReturnType<typeof note>[]; older_cursor: string | null }) => void = () => {};
+    api.fetchDeleted
+      .mockResolvedValueOnce({ notes: [note("d1", "上週刪的")], older_cursor: "c1" })
+      .mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }))
+      .mockResolvedValueOnce({ notes: [note("d9", "重新讀的")], older_cursor: null });
+    await openDeleted();
+    await screen.findByText("上週刪的");
+    fireEvent.click(screen.getByRole("button", { name: "顯示更早" }));
+    fireEvent.click(screen.getByRole("button", { name: "救回" }));
+    expect(await screen.findByText("重新讀的")).toBeInTheDocument();
+    await act(async () => { arrive({ notes: [note("d2", "兩個月前刪的")], older_cursor: null }); });
+    expect(screen.queryByText("兩個月前刪的")).toBeNull();
+    expect(screen.getByText("重新讀的")).toBeInTheDocument();
   });
 
   it("a failed 「顯示更早」 keeps the list and can be tried again", async () => {

@@ -226,6 +226,13 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   頁面像 `none` 一樣用伺服器資料運作，但磁碟上的快照與 journal（含待送的修改）不碰；工作區檢查的重試（`recheckWorkspace`）與 `reconnect()`
   先用新 worker 再開一次（`reopenStalledLocalCopy`），開得起來就照常送出佇列；提示請使用者重新載入。只有 worker **回答**打不開才是 `none`。
   沒有副本時，伺服器讀回來的白板不寫進副本（`canvasWriter.refreshOpenCanvas`）：以前這一步被拒，整個 refresh 與之後的工作區檢查都失敗。
+- **開機不無限等。** 開機等著的每一個讀取都用同一個期限 `readWithDeadline`（15 秒）：第一次 slim bootstrap、沒畫出東西時改下載的完整
+  bootstrap（`syncEngine.ts` 的 `fetchBootstrapForBoot`）、工作區重型 chunk 預載（`bootHooks.ts`）。逾時＝失敗＝走既有那條路：bootstrap 是離線開機
+  （降下閘門、顯示本機副本，重連再同步），chunk 是「失敗也算 ready、用到時再重試」。slim 是**逾時**失敗時不再改下載更大的完整版
+  （慢但正常的連線只會再等一個期限）；其他失敗（連不上）且沒有本機副本才退到完整版。slim 畫好後背景補的完整版沒有期限（沒人在等它）。
+  取捨：大型本機副本但沒游標、或沒副本而網路很慢的開機，15 秒後變成離線開機，重連才補齊。
+  所有開機畫面由 `BootWatchdog` 包住：12 秒沒換畫面就出現「重新載入」卡，發現頁面太舊（協定或 `X-Onden-Build`）會自動重新載入一次
+  （`reloadOnceForNewVersion`，和 stale chunk 共用每個版本一次的標記，但伺服器的回應本身就是新版證據，不做檔案探測）。
 - **伺服器時間與頭位置。** bootstrap 帶 `server_time`（讀取交易的開始時間），白板鏡像修剪只用它；沒有就不修剪。
   delta 帶 `head_event_id`，游標超過它就重設為它並做完整 bootstrap，且重做冷啟動核對。
 - **版本提示。** 後端有 `ONDEN_BUILD_ID` 才送 `X-Onden-Build`；前端與之不同顯示「有新版，重新載入」，重用 `setBeforeChunkReload`。

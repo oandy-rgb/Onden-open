@@ -65,8 +65,6 @@ export type AppState = {
   /** This device's offline copy (localDb LocalCopyState): "restarting" while its
    *  worker is replaced, "none" when it could not be opened at all. */
   localCopy: LocalCopyState;
-  /** The server runs a newer build than this page (lib/buildVersion.ts). */
-  newVersionAvailable: boolean;
   /** The server removed this account from the workspace (lib/accessRevoked.ts).
    *  The local mirror is wiped and the workspace is replaced by a notice. */
   accessRevoked: boolean;
@@ -95,7 +93,6 @@ function initialState(): AppState {
     bootstrapped: false,
     membershipGated: false,
     localCopy: "ok",
-    newVersionAvailable: false,
     accessRevoked: false,
     activeCanvas: null,
     selectedId: null,
@@ -223,10 +220,6 @@ export function setOnline(online: boolean): void {
 }
 export function setBootstrapped(bootstrapped: boolean): void {
   setAppState({ bootstrapped });
-}
-/** Switch the 「有新版，重新載入」 notice on (lib/buildVersion). Only ever turned on; a reload clears it. */
-export function setNewVersionAvailable(newVersionAvailable: boolean): void {
-  setAppState({ newVersionAvailable });
 }
 export function setAccessRevoked(accessRevoked: boolean): void {
   setAppState({ accessRevoked });

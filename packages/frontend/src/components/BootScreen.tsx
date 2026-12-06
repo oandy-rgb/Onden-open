@@ -1,3 +1,4 @@
+import BootWatchdog from "./BootWatchdog";
 import { layerClass } from "./ui";
 
 /** The logo and spinner the app shows while it is not ready to be used. */
@@ -14,9 +15,11 @@ function BootSplash({ className = "" }: { className?: string }) {
  *  while its code downloads after sign-in (BuilderApp). */
 export default function BootScreen() {
   return (
-    <main className="app-shell">
-      <BootSplash />
-    </main>
+    <BootWatchdog>
+      <main className="app-shell">
+        <BootSplash />
+      </main>
+    </BootWatchdog>
   );
 }
 

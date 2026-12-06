@@ -5,14 +5,16 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 
 vi.mock("../lib/lazyWithReload", async (orig) => ({ ...(await orig<typeof import("../lib/lazyWithReload")>()), BUILD_ID: "build-a" }));
 
-import { isNewerServerBuild, reloadForNewBuild, watchServerBuild } from "../lib/buildVersion";
+import { reloadForNewBuild, watchServerBuild } from "../lib/buildVersion";
+import { isNewerServerBuild } from "../lib/lazyWithReload";
 import { apiFetch, setClientTooOldListener, setServerBuildListener } from "../lib/api";
 import { chunkReloadPage, resetChunkReloadForTests, setBeforeChunkReload } from "../lib/lazyWithReload";
 import { getAppState, resetAppState } from "../lib/appStore";
+import { setNewVersionAvailable, useNewVersionAvailable } from "../lib/newVersion";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { resetProtocolGate } from "../lib/protocolGate";
 import DeviceNotices from "../components/DeviceNotices";
@@ -32,8 +34,11 @@ describe("isNewerServerBuild", () => {
   });
 });
 
+const newVersionShown = () => renderHook(() => useNewVersionAvailable()).result.current;
+
 describe("watching the server's build on API responses", () => {
   beforeEach(() => {
+    setNewVersionAvailable(false);
     window.sessionStorage.clear();
     resetAppState();
     bindAccountStorage("u", "");
@@ -47,13 +52,13 @@ describe("watching the server's build on API responses", () => {
   it("flags a newer version when the server says another build", async () => {
     respondWith("build-b");
     await apiFetch("/api/health");
-    expect(getAppState().newVersionAvailable).toBe(true);
+    expect(newVersionShown()).toBe(true);
   });
 
   it("offers the reload when the server refuses this page as too old (426), whatever the builds say", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":"client_too_old"}', { status: 426, headers: { "X-Onden-Build": "build-a" } })));
     await apiFetch("/api/nodes/n", { method: "PATCH", body: "{}" });
-    expect(getAppState().newVersionAvailable).toBe(true);
+    expect(newVersionShown()).toBe(true);
   });
 
   it("stays quiet for the same build, or a server that does not say", async () => {
@@ -61,13 +66,14 @@ describe("watching the server's build on API responses", () => {
     await apiFetch("/api/health");
     respondWith(null);
     await apiFetch("/api/health");
-    expect(getAppState().newVersionAvailable).toBe(false);
+    expect(newVersionShown()).toBe(false);
   });
 });
 
 describe("reloading for the new version", () => {
   let reload: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
+    setNewVersionAvailable(false);
     resetChunkReloadForTests();
     window.sessionStorage.clear();
     reload = vi.spyOn(chunkReloadPage, "reload").mockImplementation(() => {});
@@ -105,6 +111,7 @@ describe("reloading for the new version", () => {
 describe("the notices", () => {
   let reload: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
+    setNewVersionAvailable(false);
     resetAppState();
     _resetLocalCopyForTests();
     resetChunkReloadForTests();
@@ -128,14 +135,14 @@ describe("the notices", () => {
   });
 
   it("offers the reload, and reloads when clicked", async () => {
-    resetAppState({ newVersionAvailable: true });
+    setNewVersionAvailable(true);
     render(<DeviceNotices />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "New version available — reload" })); });
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
   const clickReload = async () => {
-    resetAppState({ newVersionAvailable: true });
+    setNewVersionAvailable(true);
     render(<DeviceNotices />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "New version available — reload" })); });
     expect(reload).not.toHaveBeenCalled();

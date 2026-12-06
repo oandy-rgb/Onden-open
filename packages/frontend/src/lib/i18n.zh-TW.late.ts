@@ -4289,4 +4289,11 @@ export const ZH_TW_LATE: Record<string, string> = {
   "This note cannot hold text boxes, so they were not pasted.": "這則筆記沒有文字框功能，文字框沒有貼上。",
   "A board has no text boxes or pictures, so there is nothing to paste.": "白板沒有文字框和圖片，所以沒有東西可貼。",
   "Pasted the handwriting only: a board has no text boxes or pictures.": "只貼上了筆跡：白板沒有文字框和圖片。",
+  "{n} cards could not be made review cards yet. Run it again when you are online.": "有 {n} 張還沒能設成複習卡。連上網路後再執行一次。",
+  "Made {n} existing notes review cards": "已把 {n} 篇現有的筆記設成複習卡",
+  "No Q:/A: blocks found — write questions as `Q:` lines with `A:` answers": "找不到 Q:/A: 區塊——請用「Q:」開頭寫題目、「A:」寫答案",
+  "All {n} cards already extracted": "{n} 張卡片都已抽取過",
+  "Extracted {n} review cards": "已抽出 {n} 張複習卡",
+  "Extracted {n} review cards — placed on “{board}”": "已抽出 {n} 張複習卡——已放上「{board}」",
+  "Study: {title}": "複習：{title}",
 };

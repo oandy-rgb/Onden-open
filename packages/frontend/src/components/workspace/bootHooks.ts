@@ -1,17 +1,22 @@
 import { useEffect, useState } from "react";
+import { readWithDeadline } from "../../lib/api";
 import { scheduleOfflineWarmup } from "../../lib/offlineWarmup";
 
 /** Load the workspace's heavy lazy chunks up front, so the first mode switch
- *  is instant; true once they have loaded (or failed — they retry on use). */
+ *  is instant; true once they have loaded or failed (they retry on use). A
+ *  download that never ends gets the read deadline (readWithDeadline) and then
+ *  counts as failed, the same way. */
 export function useWorkspaceChunks() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    Promise.all([
+    const unmounted = new AbortController();
+    void readWithDeadline(() => Promise.all([
       import("../KnowledgeWorkspace"),
       import("../BoardController"),
       import("../OverviewEditorHost"),
       import("../NodeInspector"),
-    ]).finally(() => setReady(true));
+    ]), unmounted.signal).catch(() => undefined).then(() => { if (!unmounted.signal.aborted) setReady(true); });
+    return () => unmounted.abort();
   }, []);
   return ready;
 }

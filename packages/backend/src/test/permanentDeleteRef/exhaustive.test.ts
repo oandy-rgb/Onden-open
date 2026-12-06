@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { merge, EMPTY, SPEC, type State, stateKey, type Variant, view } from "../helpers/permanentDeleteRef/model.js";
-import { type Action, type ExploreOptions, explore, stateOfDevice, type World } from "../helpers/permanentDeleteRef/explore.js";
+import { type Action, type ExploreOptions, exploreRef, stateOfDevice, type World } from "../helpers/permanentDeleteRef/explore.js";
 import {
   convergence,
   joinLaws,
@@ -74,7 +74,7 @@ function runExhaustive(opts: ExploreOptions, stopAtFirst = false): ExhaustiveRep
   };
   let worlds = 0;
   try {
-    worlds = explore(opts, { onWorld, onTransition: (t) => note(transitionChecks(t, v)) });
+    worlds = exploreRef(opts, { onWorld, onTransition: (t) => note(transitionChecks(t, v)) });
   } catch (e) {
     if (!(e instanceof FoundViolation)) throw e;
   }

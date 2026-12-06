@@ -31,7 +31,8 @@ import {
   NOT_AN_EDIT_FIELDS, STAMP_COLS, STAR_PRESENT, UNIT_SOURCES, UPDATED_AT_OF_STAMPS, addressOfUnit, cellMetaOf, jsonSourceOf, jsonSourcesOf, labelsOf, quote, replicatedColumnsOf, rowMatchOf, sourceOf, stampOf, storeUnit, unitName, unitTextsSql,
   clearMissingRefs, clearedOf, headValue, readUnit, stampValue, type HeadRow, type KeptValue, type RowSource, type StampRow,
 } from "./dbUnits.js";
-import { STAR, seenByDelete, type StoreEvent } from "./store.js";
+import { STAR, type StoreEvent } from "./store.js";
+import { seenByDelete } from "./remadeOverDelete.js";
 import { allocateMergeStamp } from "../stamps.js";
 import { KEPT_REF_UNITS, keptRefSql } from "../snapshotTables.js";
 
@@ -386,7 +387,7 @@ async function rowsHangingOn(workspaceId: string, notes: readonly string[]): Pro
  * 重建時」): rows of the bundle for `storeTable`, the one place a merge removes rows. ONE rule for every row that hangs on one of `notes` (rowsHangingOn: every carried
  * table with a cascading key to the note, through rows that hang on rows), judged by what the deleter had SEEN: the `meta.seen` of the note's creation, which carries
  * the tombstone's, and which since migration 240 covers this node's progress of every origin when it deleted, so the writes of the rows that hang on the note,
- * made in transactions of their own (an anchor recovery, a module setting), are in it (store.ts seenByDelete). A row in a chain is judged by the note at its root.
+ * made in transactions of their own (an anchor recovery, a module setting), are in it (remadeOverDelete.ts seenByDelete). A row in a chain is judged by the note at its root.
  *   - a row all of whose writes the delete had seen (every head of every unit, this node's and the bundle's) goes with it, as the cascade took it on the deleter:
  *     a row that goes with its note (anchors, paragraph rows, the anchors unit: RowSource.goesWithNote) is `went` (rowsThatGo removes it and its stamps, as for a row
  *     whose note is not here); a row of any other table is `cascaded` (removed; its stamps stay as the deleter's cascade left them, or, when the bundle carries the row,

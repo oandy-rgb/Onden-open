@@ -754,8 +754,9 @@ jobs:
     name: Scheduled — fuzz · Astro head · parity tool
     runs-on: ubuntu-24.04
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
-    # the exhaustive steps take about 50 minutes together (one note: 3 + 15; the tree: 15 + 27, measured on a shared 4-core machine)
-    timeout-minutes: 120
+    # the exhaustive steps take about 100 minutes together (one note: 10 for 3 × 4, about 100 for 2 × 6 in one process, so it runs as four shares side by
+    # side; the tree: 15 + 27; one note in pieces: 2 for 3 × 3, 44 for 2 × 5 in one process, as four shares; measured on a shared 4-core machine)
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -772,10 +773,38 @@ jobs:
         if: success() || failure()
         working-directory: packages/backend
         run: STAMPED_EXHAUSTIVE_NODES=3 STAMPED_EXHAUSTIVE_OPS=4 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "to one note"
-      - name: Exhaustive small scope of the merge core (2 nodes × 6 changes)
+      # four processes, each walking one share (STAMPED_EXHAUSTIVE_SHARD; stampedExhaustive.test.ts header): together every interleaving, in a quarter of the time
+      - name: Exhaustive small scope of the merge core (2 nodes × 6 changes, four shares side by side)
         if: success() || failure()
         working-directory: packages/backend
-        run: STAMPED_EXHAUSTIVE_OPS=6 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "to one note"
+        run: |
+          pids=()
+          for i in 0 1 2 3; do
+            STAMPED_EXHAUSTIVE_SHARD=$i/4 STAMPED_EXHAUSTIVE_OPS=6 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "to one note" > "exhaustive-share-$i.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for i in 0 1 2 3; do wait "${pids[$i]}" || failed=1; cat "exhaustive-share-$i.log"; done
+          exit $failed
+      # The one-note walk that delivers every unit of a change on its own and checks every step (stampedExhaustive.test.ts, describe "on its own"): the push
+      # run walks 2 × 4 (35 s); 3 × 3 about 2 minutes; 2 × 5 44 minutes in one process, so four shares side by side; 3 × 4 is more than 15 hours (one 64th
+      # of it ran over 14 minutes) and runs nowhere. Measured on a shared 4-core machine.
+      - name: Exhaustive small scope, one note delivered in pieces, every step checked (3 nodes × 3 changes)
+        if: success() || failure()
+        working-directory: packages/backend
+        run: STAMPED_EXHAUSTIVE_PIECES_NODES=3 STAMPED_EXHAUSTIVE_PIECES_OPS=3 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "on its own"
+      - name: Exhaustive small scope, one note delivered in pieces, every step checked (2 nodes × 5 changes, four shares side by side)
+        if: success() || failure()
+        working-directory: packages/backend
+        run: |
+          pids=()
+          for i in 0 1 2 3; do
+            STAMPED_EXHAUSTIVE_SHARD=$i/4 STAMPED_EXHAUSTIVE_PIECES_OPS=5 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "on its own" > "pieces-share-$i.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for i in 0 1 2 3; do wait "${pids[$i]}" || failed=1; cat "pieces-share-$i.log"; done
+          exit $failed
       - name: Exhaustive small scope of the merge core, the tree (3 nodes × 3 changes)
         if: success() || failure()
         working-directory: packages/backend

@@ -1,32 +1,41 @@
-// A set of stamped units: rows, their fields, JSON keys and tombstones, addressed as (table, row key, field) like
-// the stamp table of db/migrations/190. Merging two stores merges each unit by itself (./unit.ts).
+// A set of stamped units: rows, their fields, JSON keys and life events, addressed as (table, row key, field) like
+// the stamp table of db/migrations/190. Merging two stores merges each row by itself: the union of their writes, less what that union ends.
 //
-// The whole-row unit `*` and its fields (docs/architecture/proposals/causal-stamps-2026-11-12.md §3):
-//   - `*` holds how the row was created (an object: field name → value) or its permanent deletion (tombstone);
-//   - a field with no stamp of its own FOLLOWS `*`: its value and its stamp are the `*` ones. A field written on its own
-//     has a unit of its own. A field's current state is the merge of both, so one node changing the title and another
-//     changing the body of a row both created by a third keeps both, and a field written after the row was created wins
-//     over the creation values it saw, never over a different write it did not see;
-//   - a JSON column is a set of fields named `key:<name>`; removing a key writes a tombstone for that field.
-// What a creation value says it has seen: nothing. A field that follows `*` carries `*`'s stamp but an EMPTY `saw`, because
-// `saw` only ever speaks about the unit it is in, and `*`'s `saw` is about `*`. (Taking `*`'s own `saw` for the field would
-// let a recreated row "see" writes to fields that its creator never held.) So no part of this file needs a row to arrive
-// whole, and a field edit that reaches a node before the row's creation does is simply kept until it does.
+// A row (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.11, the model this file follows; life.ts says the terms):
+//   - `*` holds the row's LIFE EVENTS, every one of them: a creation of generation g (its value: field name → value, the generation's first write of each of those
+//     fields) and a permanent delete of generation g (a tombstone whose `meta.seen` says what its node held of that generation: life.ts `DeleteHeld`). The row's life is
+//     the largest event's, so it only grows; it exists while the life is odd. Nothing in `*` is ever dropped by a merge: the events are the witnesses of what ended.
+//   - a field with no write of its own in a generation FOLLOWS that generation's creation(s): their values, with their stamps and an empty `saw`. A field written on
+//     its own has its own cells. Every cell carries its generation (unit.ts `gen`) and only covers cells of its generation, so a write of an earlier generation is
+//     never a head of a later one and a later write never "saw" an earlier generation. A field shows the heads of the CURRENT generation, while the row is alive.
+//   - a JSON column is a set of fields named `key:<name>`; removing a key writes a tombstone for that field. A row that belongs to another (a card on a note) is
+//     a set of fields of that other row in this model (§2.11 `Unit`), so it lives and dies with the other row's generations by the same rules.
+//   - `*dismissed` holds what a person set aside of the writes a permanent delete had not seen (life.ts `dismissed`), every such event, never dropped.
+// What a merge drops from a field: a cell another cell of its field and generation had seen, and a cell its generation's end covers (life.ts `isEnded`). Nothing
+// else, and it writes nothing of its own (no new stamp). The writes of a dead generation that are left are `rescue` (the person decides: `recover` or `dismiss`);
+// those of a generation the row has not reached here yet are `pending` (kept, not shown, until their creation arrives).
 //
-// The stored form is canonical: a field unit that equals what following `*` would give is not stored, so two nodes
-// holding the same writes hold the same map.
+// The stored form is canonical: a field that only follows a creation is not stored, so two nodes holding the same writes hold the same map. A table's conflict
+// rule (`later-wins`: unit.ts settleHeads) is a VIEW here: the store keeps every head and a field shows the later one. Settling in the store would drop a loser
+// whose winner a permanent delete later ends, with nothing left to say it lost, and the result would depend on what arrived first (the database still settles
+// when it stores, dbUnits.ts storeUnit; batch 3 of the proposal takes that up with the database's generations).
+// The database path does not keep generations yet (rows.ts, dbRows.ts; batch 3 of the proposal): on rows made again over a delete the two part ways until then.
 
 import { placedSort } from "./rules/place.js";
-import { type Cell, type ConflictRule, type Json, type Stamp, type Unit, type SkewGate, type MergeResult, type Rejection, GENESIS_STAMP_ORIGIN, canonical, deferReason, describeUnitChange, maximalHeads, mergeUnit, rejectReason, settleHeads, writeUnit } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type Stamp, type Unit, type SkewGate, type MergeResult, type Rejection, canonical, cellGeneration, deferReason, describeUnitChange, inWinnerOrder, maximalHeads, mergeUnit, rejectReason, settleHeads, stampKey, writeUnit } from "./unit.js";
+import { type GenerationFacts, type DeleteHeld, dismissItemsIn, dismissItemsOf, dismissMeta, generationOf, heldIn, heldOfHeads, isAlive, isEnded, joinHeld, lifeEventsAfter, lifeOfRow, shownIn } from "./life.js";
 
 export const STAR = "*";
+/** The unit of a row that holds what a person set aside (life.ts `dismissed`): a field name no column has. */
+export const DISMISSED = "*dismissed";
+const isRowUnit = (field: string): boolean => field === STAR || field === DISMISSED;
 export type UnitAddress = { table: string; row: string; field: string };
 export type Store = ReadonlyMap<string, Unit>;
 
 const SEP = "\u0001";
 export const addressKey = (a: UnitAddress): string => `${a.table}${SEP}${a.row}${SEP}${a.field}`;
 export const parseAddress = (key: string): UnitAddress => { const [table, row, field] = key.split(SEP) as [string, string, string]; return { table, row, field }; };
-const rowKeyOf = (a: UnitAddress): string => `${a.table}${SEP}${a.row}`;
+const rowKeyOf = (a: { table: string; row: string }): string => `${a.table}${SEP}${a.row}`;
 /** Each table's conflict rule (unit.ts `settleHeads`; the database end reads the same from dbUnits.ts `conflictRuleOf`). Unset: every head is kept. */
 export type ConflictRules = (table: string) => ConflictRule;
 const KEEP_EVERY_HEAD: ConflictRules = () => "keep";
@@ -36,49 +45,51 @@ export const keyField = (key: string): string => `key:${key}`;
 type Fields = Record<string, Json>;
 const isFields = (v: Json | null): v is Fields => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** What following `*` gives for `field`: the creation value of each `*` head that has one. */
-function derived(star: Unit | undefined, field: string): Cell[] {
+/** What a row's life events and set-asides say (life.ts `GenerationFacts`), with the events themselves and the row's generation. */
+type RowFacts = GenerationFacts & { star: Unit | undefined; gen: number; alive: boolean };
+function factsFrom(star: Unit | undefined, dismissals: Unit | undefined): RowFacts {
+  const life = lifeOfRow(star);
+  const seenByGen = new Map<number, DeleteHeld>();
+  for (const h of star ?? []) if (h.deleted) seenByGen.set(cellGeneration(h), joinHeld(seenByGen.get(cellGeneration(h)), heldIn(h)));
+  return { life, seen: (g) => seenByGen.get(g) ?? {}, dismissed: (dismissals ?? []).flatMap(dismissItemsIn), star, gen: generationOf(life), alive: isAlive(life) };
+}
+const factsCache = new WeakMap<Store, Map<string, RowFacts>>();
+/** A row's facts, read once per store and row: a store is never changed after it is read (mergeStore and changeRow read a row of the map they build only after
+ *  they have put that row, and never put it again). */
+function factsOf(store: Store, table: string, row: string): RowFacts {
+  const byRow = factsCache.get(store) ?? factsCache.set(store, new Map()).get(store)!;
+  const k = rowKeyOf({ table, row });
+  let facts = byRow.get(k);
+  if (!facts) byRow.set(k, (facts = factsFrom(store.get(addressKey({ table, row, field: STAR })), store.get(addressKey({ table, row, field: DISMISSED })))));
+  return facts;
+}
+
+/** The life of a row: 0 never made here, odd alive, even permanently deleted (life.ts). The one place a row's existence is read from its `*`. */
+export const rowLife = (store: Store, table: string, row: string): number => factsOf(store, table, row).life;
+
+/** What following the creations that `which` picks gives for `field`: each one's value, with its stamp, its generation and an empty `saw`. */
+function creationValues(star: Unit | undefined, field: string, which: (c: Cell) => boolean): Cell[] {
   const out: Cell[] = [];
-  for (const h of star ?? []) if (!h.deleted && isFields(h.value) && Object.hasOwn(h.value, field)) out.push({ ...h, saw: {}, value: h.value[field]! });
+  for (const h of star ?? []) if (!h.deleted && which(h) && isFields(h.value) && Object.hasOwn(h.value, field)) out.push({ stamp: h.stamp, saw: {}, deleted: false, value: h.value[field]!, gen: cellGeneration(h) });
   return out;
 }
 
-/** What the deleter of a row had seen of its units, carried by a creation that covers the delete (meta.seen, written by migration 206's trigger and by `createRow`). */
-export function seenByDelete(star: Unit | undefined, includeDeletes = false): Record<string, number> {
-  const seen: Record<string, number> = {};
-  for (const h of star ?? []) {
-    const s = h.deleted && !includeDeletes ? undefined : (h.meta as { seen?: unknown } | undefined)?.seen;
-    if (s && typeof s === "object" && !Array.isArray(s)) for (const [o, n] of Object.entries(s)) if (typeof n === "number") seen[o] = Math.max(seen[o] ?? -1, n);
-  }
-  return seen;
-}
-
 /**
- * A row made again over a permanent delete: the writes to its fields that the deleter had SEEN ended with the delete, so they are not heads beside the
- * recreated values (README "刪除之後再建立"). `star` is the row's `*` as it stands now; a write the deleter had not seen stays, and rules/trash.ts tells its author.
- * A function of the SET of writes (the recreation's `meta.seen` travels with it), so it gives the same answer on every node and in every arrival order.
- */
-export function droppedBySeen(star: Unit | undefined, cells: readonly Cell[]): Cell[] {
-  const seen = seenByDelete(star);
-  if (Object.keys(seen).length === 0) return [...cells];
-  return cells.filter((c) => c.stamp.origin === GENESIS_STAMP_ORIGIN || c.stamp.seq > (seen[c.stamp.origin] ?? -1));
-}
-
-/**
- * The field as it stands: what following `*` gives (from the heads of `*` that are still heads) joined with the field's own
- * writes. A write made in the same transaction as the row's creation has the creation's stamp: the field's own unit is
- * the later statement and replaces the creation value.
+ * The field as it stands: the heads of the row's current generation (its creations' values joined with its own writes), while the row is alive; undefined when
+ * it is not or the field has nothing in this generation. A write made in the same transaction as the creation has the creation's stamp: the field's own unit is
+ * the later statement and replaces the creation value. `*` and `*dismissed` are returned as stored.
  */
 export function effectiveUnit(store: Store, a: UnitAddress, rules: ConflictRules = KEEP_EVERY_HEAD): Unit | undefined {
-  const own = store.get(addressKey(a));
-  if (a.field === STAR) return own;
-  const cells = [...derived(store.get(addressKey({ ...a, field: STAR })), a.field), ...(own ?? [])];
-  // a field of a `later-wins` table that follows one creation and was written by a node that had not seen that creation: two cells, one kept
+  if (isRowUnit(a.field)) return store.get(addressKey(a));
+  const facts = factsOf(store, a.table, a.row);
+  if (!facts.alive) return undefined;
+  const now = (c: Cell) => shownIn(c, facts.gen) && !isEnded(facts, a.field, c);
+  const cells = [...creationValues(facts.star, a.field, now), ...(store.get(addressKey(a)) ?? []).filter(now)];
   return cells.length ? settleHeads(maximalHeads(cells), rules(a.table)) : undefined;
 }
 
 const indexes = new WeakMap<Store, Map<string, Set<string>>>();
-/** The own units of each row, by (table, row): built once per store, which is never changed after it is made. */
+/** The stored units of each row, by (table, row): built once per store, which is never changed after it is read. */
 function ownFields(store: Store): Map<string, Set<string>> {
   let index = indexes.get(store);
   if (!index) {
@@ -89,29 +100,76 @@ function ownFields(store: Store): Map<string, Set<string>> {
   return index;
 }
 
-/** The fields a row has at all (own units and `*` creation values), `*` first. */
+/** The fields a row has at all, in any generation (own units and creation values), sorted. */
 export function fieldsOf(store: Store, table: string, row: string): string[] {
-  const names = new Set<string>(ownFields(store).get(`${table}${SEP}${row}`) ?? []);
+  const names = new Set<string>(ownFields(store).get(rowKeyOf({ table, row })) ?? []);
   for (const h of store.get(addressKey({ table, row, field: STAR })) ?? []) if (!h.deleted && isFields(h.value)) for (const f of Object.keys(h.value)) names.add(f);
   names.delete(STAR);
+  names.delete(DISMISSED);
   return [...names].sort();
 }
 
-export type RowView = { exists: boolean; star: Unit | undefined; fields: Map<string, Unit> };
-/** A row as it stands. `exists` is false once the winning `*` write is a tombstone (the fields are still here: they are somebody's words). */
+export type RowView = { exists: boolean; life: number; star: Unit | undefined; fields: Map<string, Unit> };
+/** A row as it stands: its life, and while it is alive the fields of its current generation. */
 export function rowOf(store: Store, table: string, row: string, rules: ConflictRules = KEEP_EVERY_HEAD): RowView {
-  const star = store.get(addressKey({ table, row, field: STAR }));
+  const facts = factsOf(store, table, row);
   const fields = new Map<string, Unit>();
-  for (const f of fieldsOf(store, table, row)) fields.set(f, effectiveUnit(store, { table, row, field: f }, rules)!);
+  if (facts.alive) for (const f of fieldsOf(store, table, row)) { const u = effectiveUnit(store, { table, row, field: f }, rules); if (u) fields.set(f, u); }
   // a row's parent and order key are one place (rules/place.ts)
   if (fields.has("parent") && fields.has("sort")) fields.set("sort", placedSort(fields.get("parent"), fields.get("sort")!));
-  return { exists: star !== undefined && !star[0]!.deleted, star, fields };
+  return { exists: facts.alive, life: facts.life, star: facts.star, fields };
 }
 /** Every (table, row key) in the store. */
 export function rowKeys(store: Store, table?: string): { table: string; row: string }[] {
   const out: { table: string; row: string }[] = [];
   for (const k of ownFields(store).keys()) { const [t, row] = k.split(SEP) as [string, string]; if (!table || t === table) out.push({ table: t, row }); }
   return out.sort((x, y) => (x.table + SEP + x.row < y.table + SEP + y.row ? -1 : 1));
+}
+
+/** A write of a row as the views give it: which field, and the cell. */
+export type FieldCell = { field: string; cell: Cell };
+/**
+ * The writes of the row's DEAD generations that nothing ended: no delete of their generation held them, no person set them aside, no write of their field and
+ * generation had seen them (§2.5 option 1, "救回"). A view: they are ordinary cells, stored and sent as such.
+ */
+export function rescue(store: Store, table: string, row: string): FieldCell[] {
+  const facts = factsOf(store, table, row);
+  const dead = (c: Cell) => facts.life >= 2 * cellGeneration(c);
+  return fieldsOf(store, table, row).flatMap((field) => {
+    const cells = [...creationValues(facts.star, field, dead).filter((c) => !isEnded(facts, field, c)), ...(store.get(addressKey({ table, row, field })) ?? []).filter(dead)];
+    return maximalHeads(cells).map((cell) => ({ field, cell }));
+  });
+}
+/** The writes of a generation this node has not seen created: kept, never shown, until their generation's creation arrives (§2.2 rule 2, last case). */
+export function pending(store: Store, table: string, row: string): FieldCell[] {
+  const facts = factsOf(store, table, row);
+  return fieldsOf(store, table, row).flatMap((field) => (store.get(addressKey({ table, row, field })) ?? []).filter((c) => cellGeneration(c) > facts.gen).map((cell) => ({ field, cell })));
+}
+/** Whether the merge ends this write of `a.field` (life.ts `isEnded`) on what `store` holds of its row. */
+export const endedIn = (store: Store, a: UnitAddress, c: Cell): boolean => !isRowUnit(a.field) && isEnded(factsOf(store, a.table, a.row), a.field, c);
+
+/** The parts of a row before they are normalised: its life events, its set-asides and every field's cells. */
+type RawRow = { star: Unit | undefined; dismissals: Unit | undefined; own: ReadonlyMap<string, readonly Cell[]> };
+/** Replace a row's units in `out` (a fresh map, not read through `ownFields` yet) by `raw` normalised: the row's units `clear` names go first. */
+function putRow(out: Map<string, Unit>, table: string, row: string, clear: Iterable<string>, raw: RawRow): void {
+  for (const f of clear) out.delete(addressKey({ table, row, field: f }));
+  if (raw.star?.length) out.set(addressKey({ table, row, field: STAR }), inWinnerOrder(raw.star));
+  if (raw.dismissals?.length) out.set(addressKey({ table, row, field: DISMISSED }), inWinnerOrder(raw.dismissals));
+  const facts = factsFrom(raw.star, raw.dismissals);
+  for (const [field, cells] of raw.own) {
+    const kept = maximalHeads(cells).filter((c) => !isEnded(facts, field, c));
+    if (kept.length) out.set(addressKey({ table, row, field }), kept);
+  }
+}
+/** The row as `store` holds it, with `change` applied to its raw parts, normalised. */
+function changeRow(store: Store, a: { table: string; row: string }, change: Partial<RawRow>): Store {
+  const k = (field: string) => addressKey({ ...a, field });
+  const stored = [...(ownFields(store).get(rowKeyOf(a)) ?? [])];
+  const own = new Map(stored.filter((f) => !isRowUnit(f)).map((f) => [f, store.get(k(f))!] as const));
+  for (const [f, cells] of change.own ?? []) own.set(f, cells);
+  const out = new Map(store);
+  putRow(out, a.table, a.row, stored, { star: change.star ?? store.get(k(STAR)), dismissals: change.dismissals ?? store.get(k(DISMISSED)), own });
+  return out;
 }
 
 export type StoreEvent = { address: UnitAddress; result: MergeResult };
@@ -128,13 +186,45 @@ export type StoreMerge = {
   deferred: { address: UnitAddress; cells: Cell[] }[];
 };
 
-/** Merge `incoming` into `local`. Writes that are malformed or reuse a (origin, seq) with other content are refused (the rest of that unit with them); writes whose clock is too far ahead wait, one by one.
- *  `rules`: what each table keeps of writes that had not seen each other (unit.ts `settleHeads`). */
+const partsIndexes = new WeakMap<Store, Map<string, number>>();
+/** Each write's `parts` (unit.ts), by (origin, seq), as the store holds it: built once per store, which is never changed after it is read. */
+function partsOf(store: Store): Map<string, number> {
+  let index = partsIndexes.get(store);
+  if (!index) {
+    index = new Map();
+    for (const unit of store.values()) for (const c of unit) if (c.parts !== undefined) index.set(stampKey(c.stamp), c.parts);
+    partsIndexes.set(store, index);
+  }
+  return index;
+}
+/** Whether a cell of `unit` gives its write another `parts` than `known` (or another cell of `unit`) does: one write, one count. Counts `unit`'s into `known` when not.
+ *  `known` holds only the cells the store keeps: a cell already ended and dropped is not in it, so whether a clash with it is caught depends on delivery order,
+ *  and the index cannot tell whether a node has received every element of a write. */
+function partsClash(unit: Unit, known: Map<string, number>): boolean {
+  const here = new Map<string, number>();
+  for (const c of unit) {
+    if (c.parts === undefined) continue;
+    const k = stampKey(c.stamp), was = here.get(k) ?? known.get(k);
+    if (was !== undefined && was !== c.parts) return true;
+    here.set(k, c.parts);
+  }
+  for (const [k, n] of here) known.set(k, n);
+  return false;
+}
+
+/** Merge `incoming` into `local`: per row, the union of both sides' writes, normalised (the file header). Writes that are malformed or reuse a (origin, seq) with
+ *  other content are refused (the rest of that unit with them); writes whose clock is too far ahead wait, one by one. `rules`: what each table keeps of writes
+ *  that had not seen each other (unit.ts `settleHeads`). */
 export function mergeStore(local: Store, incoming: Store, gate?: SkewGate, rules: ConflictRules = KEEP_EVERY_HEAD): StoreMerge {
   const rejected: StoreMerge["rejected"] = [], deferred: StoreMerge["deferred"] = [];
   const admitted = new Map<string, Unit>();
+  const parts = new Map(partsOf(local));
   for (const [key, unit] of incoming) {
-    const bad = unit.map((c) => rejectReason(c)).find((r) => r !== null) ?? (local.get(key) && mergeUnit(local.get(key), unit).outcome === "rejected" ? "same-stamp-different-content" : null);
+    // a unit this node holds as it is adds nothing to the union (and what it holds is normalised already): the common case of a node retelling everything.
+    // (Plain JSON text: two texts that differ only in key order are merged the long way, which gives the same.)
+    if (local.get(key) === unit || (local.has(key) && JSON.stringify(local.get(key)) === JSON.stringify(unit))) continue;
+    const bad = unit.map((c) => rejectReason(c)).find((r) => r !== null) ?? (local.get(key) && mergeUnit(local.get(key), unit).outcome === "rejected" ? "same-stamp-different-content" : null)
+      ?? (partsClash(unit, parts) ? "malformed" : null);
     if (bad) { rejected.push({ address: parseAddress(key), reason: bad }); continue; }
     const later = unit.filter((c) => deferReason(c, gate) !== null), now = unit.filter((c) => !later.includes(c));
     if (later.length) deferred.push({ address: parseAddress(key), cells: later });
@@ -144,24 +234,21 @@ export function mergeStore(local: Store, incoming: Store, gate?: SkewGate, rules
   const events: StoreEvent[] = [];
   const touched = new Map<string, { table: string; row: string }>();
   for (const key of admitted.keys()) { const a = parseAddress(key); touched.set(rowKeyOf(a), { table: a.table, row: a.row }); }
-  for (const { table, row } of [...touched.values()].sort((x, y) => (x.table + SEP + x.row < y.table + SEP + y.row ? -1 : 1))) {
-    for (const f of ownFields(local).get(`${table}${SEP}${row}`) ?? []) out.delete(addressKey({ table, row, field: f }));
-    const starAddress = { table, row, field: STAR };
-    const l = local.get(addressKey(starAddress)), i = admitted.get(addressKey(starAddress));
-    const rule = rules(table);
-    const either = l ?? i;
-    const mstar = l && i ? mergeUnit(l, i, undefined, rule).unit : either && settleHeads(either, rule);
-    if (mstar) out.set(addressKey(starAddress), mstar);
-    if (i && mstar) { const r = describeUnitChange(l, mstar, i); if (r.outcome !== "same" || r.write) events.push({ address: starAddress, result: { ...r, deferred: [] } }); }
+  for (const { table, row } of [...touched.values()].sort((x, y) => (rowKeyOf(x) < rowKeyOf(y) ? -1 : 1))) {
+    const k = (field: string) => addressKey({ table, row, field });
+    const union = (field: string): Unit | undefined => { const l = local.get(k(field)), i = admitted.get(k(field)); return l && i ? mergeUnit(l, i).unit : (l ?? i); };
+    const stored = new Set([...(ownFields(local).get(rowKeyOf({ table, row })) ?? []), ...(ownFields(admitted).get(rowKeyOf({ table, row })) ?? [])]);
+    // the same write twice: the later copy is kept, unless it has no value and the earlier one has (unit.ts maximalHeads)
+    const own = new Map([...stored].filter((f) => !isRowUnit(f)).map((f) => [f, [...(local.get(k(f)) ?? []), ...(admitted.get(k(f)) ?? [])]] as const));
+    const starBefore = local.get(k(STAR)), starIn = admitted.get(k(STAR));
+    putRow(out, table, row, stored, { star: union(STAR), dismissals: union(DISMISSED), own });
+    const starAfter = out.get(k(STAR));
+    if (starIn && starAfter) { const r = describeUnitChange(starBefore, starAfter, starIn); if (r.outcome !== "same" || r.write) events.push({ address: { table, row, field: STAR }, result: { ...r, deferred: [] } }); }
     for (const f of [...new Set([...fieldsOf(local, table, row), ...fieldsOf(admitted, table, row)])].sort()) {
       const address = { table, row, field: f };
-      // Only the field's own writes are stored; what follows `*` is read from the merged `*`, so a creation value that a
-      // tombstone or a later `*` write has replaced cannot come back from a message that arrives late.
-      const stored = maximalHeads(droppedBySeen(mstar, [...(local.get(addressKey(address)) ?? []), ...(admitted.get(addressKey(address)) ?? [])]));
-      if (stored.length) out.set(addressKey(address), settleHeads(stored, rule));
       const after = effectiveUnit(out, address, rules);
-      if (!after) continue; // it followed a `*` that is gone: the event of `*` says so, there is no unit left to describe
-      const r = describeUnitChange(effectiveUnit(local, address, rules), after, [...(admitted.get(addressKey(address)) ?? []), ...derived(i, f)]);
+      if (!after) continue; // the row is not alive, or the field has nothing in its generation: the event of `*` says so, there is no unit left to describe
+      const r = describeUnitChange(effectiveUnit(local, address, rules), after, [...(admitted.get(k(f)) ?? []), ...creationValues(starIn, f, () => true)]);
       if (r.outcome !== "same" || r.write) events.push({ address, result: { ...r, deferred: [] } });
     }
   }
@@ -169,32 +256,66 @@ export function mergeStore(local: Store, incoming: Store, gate?: SkewGate, rules
 }
 
 /**
- * Make a row (its creation values in `values`, field name → value). Made again over a row that is there (a permanent delete
- * that was undone, a derived id made on a second node that had already got part of it), it replaces what the node holds:
- * `*` covers the old `*`, and every field the node already has a value for gets a write of its own with the same stamp
- * that covers that field's heads, so the recreator's values win over what it saw and over nothing it did not.
+ * Make a row (its creation values in `values`, field name → value): a new generation, one more than the row's life, which must not be alive here (a first
+ * creation, a derived id made on another node too, or a row made again after a permanent delete). Nothing of an earlier generation is carried over: a field
+ * that is not in `values` starts empty. A row alive here is left as it is (the store comes back unchanged).
  */
-export function createRow(store: Store, a: { table: string; row: string }, stamp: Stamp, values: Fields, by: "person" | "system" = "person"): Store {
-  const address = addressKey({ ...a, field: STAR });
-  // made again over a delete (or over a creation that already carries what a delete had seen): the new creation keeps that, so the writes the deleter had seen stay ended
-  const seen = seenByDelete(store.get(address), true);
-  const next = new Map(store).set(address, writeUnit(store.get(address), stamp, { value: values, ...(Object.keys(seen).length ? { meta: { seen } } : {}) }, by));
-  for (const [field, value] of Object.entries(values)) {
-    const there = effectiveUnit(store, { ...a, field });
-    if (there) next.set(addressKey({ ...a, field }), writeUnit(there, stamp, { value }, by));
-  }
-  return next;
+export function createRow(store: Store, a: { table: string; row: string }, stamp: Stamp, values: Fields): Store {
+  const facts = factsOf(store, a.table, a.row);
+  if (facts.alive) return store;
+  const creation: Cell = { stamp, saw: {}, deleted: false, value: values, gen: generationOf(facts.life + 1) };
+  return changeRow(store, a, { star: [...(facts.star ?? []), creation] });
 }
-/** Change one field (or one JSON key): the write has seen what the field is now, which replaces it, conflict included. */
+/**
+ * Change one field (or one JSON key) of a row alive here: the write has seen what the field is now in this generation, which it replaces, conflict included.
+ * Its `saw` is every head the store keeps, not only the one a `later-wins` table shows: a loser the write had not covered would stay a head for good, and a later
+ * delete that had not held it would hand it to `rescue`, a value nobody was ever shown. Whether a system write waits is read from what the table shows.
+ */
 export function writeField(store: Store, a: UnitAddress, stamp: Stamp, change: ({ value: Json } | { deleted: true }) & { meta?: Json }, by: "person" | "system" = "person",
   rules: ConflictRules = KEEP_EVERY_HEAD): Store {
-  const there = effectiveUnit(store, a, rules), next = writeUnit(there, stamp, change, by);
-  return next === there ? store : new Map(store).set(addressKey(a), next);
+  const facts = factsOf(store, a.table, a.row);
+  if (isRowUnit(a.field) || !facts.alive) return store;
+  const shown = effectiveUnit(store, a, rules);
+  if (writeUnit(shown, stamp, change, by) === shown) return store;
+  const next = writeUnit(effectiveUnit(store, a), stamp, change, "person");
+  return changeRow(store, a, { own: new Map([[a.field, [...(store.get(addressKey(a)) ?? []), { ...next[0]!, gen: facts.gen }]]]) });
 }
-/** Delete the row for good (a tombstone on `*`). The fields stay: a field somebody wrote and the deleter had not seen is theirs (rules/trash.ts). */
-export function deleteRow(store: Store, a: { table: string; row: string }, stamp: Stamp, meta?: Json): Store {
-  const address = addressKey({ ...a, field: STAR });
-  return new Map(store).set(address, writeUnit(store.get(address), stamp, { deleted: true, ...(meta === undefined ? {} : { meta }) }));
+/**
+ * Delete a row alive here for good: a life event that ends its generation, carrying what this node holds of that generation (life.ts `DeleteHeld`). What it held is
+ * ended everywhere it arrives; a write of that generation it did not hold is left to `rescue`.
+ */
+export function deleteRow(store: Store, a: { table: string; row: string }, stamp: Stamp): Store {
+  const facts = factsOf(store, a.table, a.row);
+  if (!facts.alive) return store;
+  const seen = heldOfHeads(fieldsOf(store, a.table, a.row).map((field) => [field, effectiveUnit(store, { ...a, field }) ?? []] as const));
+  const end: Cell = { stamp, saw: {}, deleted: true, value: null, gen: facts.gen, ...(Object.keys(seen).length ? { meta: { seen } } : {}) };
+  return changeRow(store, a, { star: [...(facts.star ?? []), end] });
+}
+/** The cells of `chosen` that are in the row's `rescue` now (the views and the person act only on those). */
+function inRescue(store: Store, a: { table: string; row: string }, chosen: readonly FieldCell[]): FieldCell[] {
+  const now = new Set(rescue(store, a.table, a.row).map((x) => `${x.field}${SEP}${canonical(x.cell)}`));
+  return chosen.filter((x) => now.has(`${x.field}${SEP}${canonical(x.cell)}`));
+}
+/** A person sets aside writes of the row's `rescue` ("不要了"): one event with its own stamp (life.ts `dismissed`). The store comes back unchanged when none of `chosen` is in it. */
+export function dismiss(store: Store, a: { table: string; row: string }, stamp: Stamp, chosen: readonly FieldCell[]): Store {
+  const taken = inRescue(store, a, chosen);
+  if (!taken.length) return store;
+  const items = dismissItemsOf(taken);
+  const event: Cell = { stamp, saw: {}, deleted: false, value: null, meta: dismissMeta(items, lifeEventsAfter(store.get(addressKey({ ...a, field: STAR })), items)) };
+  return changeRow(store, a, { dismissals: [...(store.get(addressKey({ ...a, field: DISMISSED })) ?? []), event] });
+}
+/**
+ * A person keeps writes of the row's `rescue` as a new row ("存成新筆記"): `to` is made with each chosen field's value (the winner where two were chosen; a removal
+ * gives no value), and the chosen writes are set aside on the row, in the same change (one stamp). `to` is another row, not alive here; else nothing happens
+ * (putting the writes back on the row itself is a new generation of it: §2.3, a later batch).
+ */
+export function recover(store: Store, a: { table: string; row: string }, stamp: Stamp, chosen: readonly FieldCell[], to: { table: string; row: string }): Store {
+  const taken = inRescue(store, a, chosen);
+  if (!taken.length || rowKeyOf(to) === rowKeyOf(a)) return store;
+  const values: Fields = {};
+  for (const { field, cell } of [...taken].sort((x, y) => (inWinnerOrder([x.cell, y.cell])[0] === x.cell ? 1 : -1))) if (!cell.deleted) values[field] = cell.value!;
+  const made = createRow(store, to, stamp, values);
+  return made === store ? store : dismiss(made, a, stamp, taken);
 }
 
 /** The keys of a JSON column as they stand: key → value, for keys whose winning write is not a tombstone. */
@@ -202,19 +323,10 @@ export function jsonObjectOf(store: Store, table: string, row: string): Record<s
   const out: Record<string, Json> = {};
   for (const f of fieldsOf(store, table, row)) {
     if (!f.startsWith("key:")) continue;
-    const win = effectiveUnit(store, { table, row, field: f })![0]!;
-    if (!win.deleted) out[f.slice(4)] = win.value!;
+    const win = effectiveUnit(store, { table, row, field: f })?.[0];
+    if (win && !win.deleted) out[f.slice(4)] = win.value!;
   }
   return out;
 }
 
 export const storeText = (store: Store): string => [...store.entries()].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, u]) => `${k}=${canonical(u)}`).join("\n");
-
-/** What a node holds of a row, as one number per origin: for the deleting write to carry (`Deletion.seen` in rules/trash.ts). Only for deciding who is told; never for what is kept. */
-export function seenOfRow(store: Store, table: string, row: string): Record<string, number> {
-  const seen: Record<string, number> = {};
-  const add = (u: Unit | undefined) => { for (const c of u ?? []) { for (const [o, n] of Object.entries(c.saw)) seen[o] = Math.max(seen[o] ?? -1, n); seen[c.stamp.origin] = Math.max(seen[c.stamp.origin] ?? -1, c.stamp.seq); } };
-  add(store.get(addressKey({ table, row, field: STAR })));
-  for (const f of fieldsOf(store, table, row)) add(effectiveUnit(store, { table, row, field: f }));
-  return seen;
-}

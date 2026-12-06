@@ -397,7 +397,7 @@ function dismissItemsOf(D: readonly Cell[], v: Variant): ItemSet {
 }
 
 function assertInRescue(S: State, D: readonly Cell[], op: string, v: Variant): void {
-  const r = new Set([...rescue(S, v)].map(cellKey));
+  const r = new Set([...refRescue(S, v)].map(cellKey));
   for (const c of D) if (!r.has(cellKey(c))) throw new PreconditionError(`${op}：${dotKey(c.dot)} 的 ${c.unit} 不在救回清單裡`);
 }
 
@@ -409,7 +409,7 @@ function dismissAfterOf(S: State, D: readonly Cell[]): DotSet {
 }
 
 /** 表「本機操作」`dismiss D`：前提 `D ⊆ rescue S`；`dismissals += { dot, items := …, after := … }`。 */
-export function dismiss(S: State, dot: Dot, D: readonly Cell[], v: Variant = SPEC): State {
+export function refDismiss(S: State, dot: Dot, D: readonly Cell[], v: Variant = SPEC): State {
   assertInRescue(S, D, "dismiss", v);
   return add(S, { dismissals: [{ dot: withParts(dot, 1), items: dismissItemsOf(D, v), after: dismissAfterOf(S, D) }] }, v);
 }
@@ -418,7 +418,7 @@ export function dismiss(S: State, dot: Dot, D: readonly Cell[], v: Variant = SPE
  * 表「本機操作」`recover D`：前提 `D ⊆ rescue S`；另一列（新的 id）`create` 並寫入 D 的值；這一列加一筆 `DismissEvent`，
  * `items` 同 `dismiss`。兩個 `Dot`（檔頭第 3 點）：`createDot` 給新列，`dismissDot` 給這一列。
  */
-export function recover(
+export function refRecover(
   S: State,
   dismissDot: Dot,
   D: readonly Cell[],
@@ -429,7 +429,7 @@ export function recover(
   assertInRescue(S, D, "recover", v);
   const fields = D.map((c) => [c.unit, c.val] as const);
   assertDistinctUnits(fields, "recover");
-  return { row: dismiss(S, dismissDot, D, v), newRow: create(newRow, createDot, fields, v) };
+  return { row: refDismiss(S, dismissDot, D, v), newRow: create(newRow, createDot, fields, v) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -444,12 +444,12 @@ export function currentGen(S: State): Gen {
   return gen(life(S));
 }
 /** 第 2.7 節守門 1 的 `rowLife`：這一列現在是第幾代、活著嗎。 */
-export function rowLife(S: State): { readonly life: number; readonly gen: Gen; readonly alive: boolean } {
+export function refRowLife(S: State): { readonly life: number; readonly gen: Gen; readonly alive: boolean } {
   const l = life(S);
   return { life: l, gen: gen(l), alive: alive(l) };
 }
 /** `heads S u = { c ∈ (norm S).cells | c.unit = u ∧ c.gen = currentGen S ∧ alive (life S) }`。 */
-export function heads(S: State, u: Unit, v: Variant = SPEC): Cell[] {
+export function refHeads(S: State, u: Unit, v: Variant = SPEC): Cell[] {
   if (!exists(S)) return [];
   const g = currentGen(S);
   return [...norm(S, v).cells.values()].filter((c) => c.unit === u && c.gen === g);
@@ -460,19 +460,19 @@ function byDotDesc(a: Cell, b: Cell): number {
 }
 /** 顯示的值＝「標記最大的頭」（檔頭第 4 點）；沒有頭時 `undefined`。 */
 export function shownValue(S: State, u: Unit, v: Variant = SPEC): Val | undefined {
-  return heads(S, u, v).sort(byDotDesc)[0]?.val;
+  return refHeads(S, u, v).sort(byDotDesc)[0]?.val;
 }
 /** 衝突＝顯示的頭以外、內容不同的頭。 */
 export function conflicts(S: State, u: Unit, v: Variant = SPEC): Cell[] {
-  const [first, ...rest] = heads(S, u, v).sort(byDotDesc);
+  const [first, ...rest] = refHeads(S, u, v).sort(byDotDesc);
   return first ? rest.filter((c) => c.val !== first.val) : [];
 }
 /** `rescue S = { c ∈ (norm S).cells | dead S c.gen }`。 */
-export function rescue(S: State, v: Variant = SPEC): Cell[] {
+export function refRescue(S: State, v: Variant = SPEC): Cell[] {
   return [...norm(S, v).cells.values()].filter((c) => dead(S, c.gen));
 }
 /** `pending S = { c ∈ (norm S).cells | c.gen > currentGen S }`。 */
-export function pending(S: State, v: Variant = SPEC): Cell[] {
+export function refPending(S: State, v: Variant = SPEC): Cell[] {
   const g = currentGen(S);
   return [...norm(S, v).cells.values()].filter((c) => c.gen > g);
 }
@@ -630,7 +630,7 @@ export function view(S: State, v: Variant = SPEC): RowView {
   const hs: Record<Unit, CellView[]> = {};
   const sh: Record<Unit, Val> = {};
   for (const u of unitsOf(S, v)) {
-    const h = heads(S, u, v);
+    const h = refHeads(S, u, v);
     if (h.length === 0) continue;
     hs[u] = tidy(h);
     sh[u] = shownValue(S, u, v) as Val;
@@ -641,8 +641,8 @@ export function view(S: State, v: Variant = SPEC): RowView {
     currentGen: currentGen(S),
     heads: hs,
     shown: sh,
-    rescue: tidy(rescue(S, v)),
-    pending: tidy(pending(S, v)),
+    rescue: tidy(refRescue(S, v)),
+    pending: tidy(refPending(S, v)),
   };
 }
 /** 檢視的正規鍵（相同的檢視得到相同的字串）。 */

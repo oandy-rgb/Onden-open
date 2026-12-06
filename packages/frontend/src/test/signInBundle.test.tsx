@@ -62,7 +62,11 @@ vi.mock("../components/LoginGate", () => ({
   default: ({ children }: { children: React.ReactNode }) => (loads.signedIn ? <>{children}</> : <div>login form</div>),
 }));
 vi.mock("../components/ServerSetup", () => ({ default: () => null }));
-vi.mock("../lib/api", () => ({ shouldSkipServerSetup: () => true, getApiBase: () => "" }));
+vi.mock("../lib/api", () => ({
+  shouldSkipServerSetup: () => true, getApiBase: () => "",
+  // The boot watchdog listens for the server's build while the gate is up (components/BootWatchdog).
+  setServerBuildListener: () => {}, setClientTooOldListener: () => {},
+}));
 
 describe("BuilderApp", () => {
   beforeEach(() => {

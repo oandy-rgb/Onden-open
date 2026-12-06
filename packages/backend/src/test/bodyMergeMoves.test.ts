@@ -124,8 +124,8 @@ describe("mergeLossProblems: the line count that guards a rescued merge", () => 
 });
 
 describe("merge rule version", () => {
-  it("is 3: the line merge was 1, mergeBody's moved paragraphs 2, line-by-line characters and no doubled lines 3", () => {
-    expect(BODY_MERGE_RULE_VERSION).toBe(3);
+  it("is 4: the line merge was 1, mergeBody's moved paragraphs 2, line-by-line characters and no doubled lines 3, every reading of an ambiguous pairing 4", () => {
+    expect(BODY_MERGE_RULE_VERSION).toBe(4);
   });
 });
 
@@ -178,6 +178,81 @@ describe("mergeBody rule 3: an edit lands on the line it was made on", () => {
     expect(samePoint).toEqual({ merged: doc(P.a, P.b, "乙寫的一段。", "甲寫的一段。", P.c, P.d), clean: true, conflicts: [] });
     // Typing into one line both writers edited keeps both additions (rule F03, unchanged).
     expect(mergeBody("一行\n", "一行A\n", "一行B\n")).toEqual({ merged: "一行AB\n", clean: true, conflicts: [] });
+  });
+});
+
+// Rule 4 (2026-12-06). A base line held (characters only added) by two of a writer's lines: "【A0字詞0】" is in the line
+// the writer appended to, "【A0字詞0】【A8字詞8】", and in a new line "【A10字詞10】". Rule 3 made the whole region a conflict
+// and kept the incoming side, so the other writer's typing on lines the incoming writer never touched left the body (two
+// devices typing, one of them offline: syncSimulator "a save queued offline …").
+describe("mergeBody rule 4: a line whose pairing is ambiguous", () => {
+  const base = "第一行【B3】\n【A0字詞0】\n第二行\n";
+  const offline = "第一行【B3】【B4】\n【A0字詞0】\n第二行\n"; // typed at the end of the first line only
+  const online = "第一行【A5】【B3】\n【A10字詞10】\n【A0字詞0】【A8字詞8】\n第二行\n"; // typed into the first line, a new line, the line "【A0字詞0】"
+  const both = "第一行【A5】【B3】【B4】\n【A10字詞10】\n【A0字詞0】【A8字詞8】\n第二行\n";
+
+  it("keeps both writers' text when the other writer left the ambiguous line alone, in either order", () => {
+    expect(mergeBody(base, offline, online)).toEqual({ merged: both, clean: true, conflicts: [] });
+    expect(mergeBody(base, online, offline)).toEqual({ merged: both, clean: true, conflicts: [] });
+  });
+
+  it("rule 3 still gives what it gave: a conflict that keeps the incoming side", () => {
+    const r = mergeBody(base, offline, online, 3);
+    expect(r.clean).toBe(false);
+    expect(r.merged).toBe(offline);
+  });
+
+  it("the line that one insertion makes of the old line is the edited one, also when the other writer typed on it", () => {
+    // "【A10字詞10】" needs a "1" inserted at two places: it is a new line, and 我 goes with "【A0字詞0】【A8字詞8】".
+    const b = "上\n【A0字詞0】\n下\n", mine = "上\n【A0字詞0】我\n下\n", theirs = "上\n【A10字詞10】\n【A0字詞0】【A8字詞8】\n下\n";
+    for (const [incoming, current] of [[mine, theirs], [theirs, mine]] as const) {
+      const r = mergeBody(b, incoming, current);
+      expect(r.clean).toBe(true);
+      expect(r.merged.split("\n")).toEqual(["上", "【A10字詞10】", expect.stringMatching(/^【A0字詞0】(【A8字詞8】我|我【A8字詞8】)$/), "下", ""]);
+    }
+  });
+
+  it("is a conflict when both lines are one insertion away and the readings disagree (typing inside the old line)", () => {
+    // X typed 甲 INSIDE the old line ("【A甲0】") and wrote a new line "【A0】新" above it; Y typed 乙 at its end. Both of
+    // X's lines are one insertion away from "【A0】", so which one X edited is unknown, and 乙 would land on X's new line
+    // in one reading. Neither reading may be taken silently.
+    const b = "上\n【A0】\n下\n", x = "上\n【A0】新\n【A甲0】\n下\n", y = "上\n【A0】乙\n下\n";
+    for (const [incoming, current] of [[x, y], [y, x]] as const) {
+      const r = mergeBody(b, incoming, current);
+      expect(r.clean).toBe(false);
+      expect(r.merged).toBe(incoming);
+      expect(r.conflicts.map((c) => c.current).join("")).toContain(current === x ? "【A甲0】" : "乙");
+    }
+  });
+
+  it("stays a conflict when both lines hold the old line at their start and the readings disagree", () => {
+    const r = mergeBody("上\n【A0】\n下\n", "上\n【A0】我\n下\n", "上\n【A0】甲\n【A0】乙\n下\n");
+    expect(r.clean).toBe(false);
+    expect(r.conflicts).toHaveLength(1);
+  });
+
+  it("past 16 combinations of readings the region is a conflict that hands the other text back, not a merge that drops it", () => {
+    // Per block, X writes the line 甲 twice ("甲一", "甲二": both one insertion away, so each block is 2 readings) and
+    // edits the lines around it; Y edits only the lines around it, chaining every block into one region. Y never
+    // touched 甲, so all readings agree: 4 blocks (16 readings) merge; 5 (32) are past the limit and stay a conflict.
+    const blocks = (names: string[], line: (n: string) => string) => names.map(line).join("");
+    for (const names of [["甲", "乙", "丙", "丁"], ["甲", "乙", "丙", "丁", "戊"]]) {
+      const b = blocks(names, (n) => `前${n}\n${n}\n後${n}\n固定${n}\n`);
+      const x = blocks(names, (n) => `前${n}X\n${n}一\n${n}二\n後${n}X\n固定${n}\n`);
+      const y = blocks(names, (n) => `前${n}Y\n${n}\n後${n}Y\n固定${n}Y\n`);
+      for (const [incoming, current] of [[x, y], [y, x]] as const) {
+        const r = mergeBody(b, incoming, current);
+        if (names.length === 4) {
+          expect(r.clean).toBe(true);
+          for (const n of names) for (const part of [`${n}一`, `${n}二`, `固定${n}Y`]) expect(r.merged).toContain(part);
+        } else {
+          expect(r.clean).toBe(false);
+          expect(r.merged).toBe(incoming);
+          const handedBack = r.conflicts.map((c) => c.current).join("");
+          for (const n of names) expect(handedBack).toContain(current === x ? `${n}二` : `固定${n}Y`);
+        }
+      }
+    }
   });
 });
 

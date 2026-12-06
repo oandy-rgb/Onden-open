@@ -277,6 +277,13 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   同一點兩邊各加一串段落時，後面接的空行取兩串中較寬的（以前取 incoming 的，交換寫作者會把段落黏到後面的清單）。
   性質（每次新種子）：`bodyMergeProvenance.property.test.ts`（後端 `src/test/properties/`）；量測：`docs/research/eg-walker-bench/bench/src/paraId/runRules.ts`，數字在[規則 3 的量測](../research/body-merge-rule3-2026-11-19.md)。
   已知未修：同一行兩邊只加字、加字位置有歧義時，一邊的字可能被另一邊的字從中間切開（`bodyMergeMoves.test.ts` 的 `it.fails`）。業主 2026-11-22 決定：維持現狀（選項 A，同一行兩邊只加字就都留），歧義時不改判衝突；一邊在行中間按 Enter、拆出只剩「。」或一個字的一片、另一邊同時改那一行時判衝突（隨機情境約 1.3%），接受。
+- **合併規則版本 4（2026-12-06）：配法有兩種時，先看哪一行是舊行「在一處插入一段字」得到的；看不出來就兩種都合，結果一樣才採用。** `BODY_MERGE_RULE_VERSION` = 4；`rule` 傳 3 得到規則 3 的結果。
+  規則 3 的 `mergeLineByLine` 在一行舊的被同一邊兩行「只加了字」的行藏住（從前面找和從後面找配到不同行）時整區判衝突，衝突區留 incoming，另一邊在**別行**打的字也一起離開內文。
+  規則 4（`bodyMerge.ts` 的 `pairedReadings`／`oneInsertionReading`）：打字只從一個游標插入，所以兩行裡只有一行是「舊行在一處（開頭、結尾或中間）插入一段字」時，那一行就是被改的、另一行是新寫的
+  （`【A0字詞0】【A8字詞8】` 是一處；`【A10字詞10】` 要在兩處插「1」）。只看三份文字決定，結果不隨誰是 incoming 而變。
+  兩行都是、或都不是（例如一邊在舊行**中間**打字、又另寫一行開頭相同的新行）就兩種讀法（全從前面配、全從後面配，逐個行 diff 區塊組合，最多 16 種）各合一次，全部一樣才採用，否則照舊衝突、交還另一邊——和 `mergeSplitLine`「兩種讀法一樣才採用」同一做法；超過 16 種也是衝突，不丟字。
+  只看「有沒有一段連續留著」不夠：在舊行中間打字也會把它切開，會把另一邊的字默默接到別人新寫的那一行（審查找到的反例，寫成 `bodyMergeMoves.test.ts` 的負向測試）。
+  重現：`syncSimulator.integration.test.ts` 的兩個「a save queued offline …」；兩台打字的 property 也會在行中間打字（`at: "middle"`）；單元：`bodyMergeMoves.test.ts` 的「rule 4」。
 
 ## 重新載入閘（2026-10-26）
 

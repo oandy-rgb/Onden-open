@@ -292,13 +292,15 @@ function mergeChars(base: string, incoming: string, current: string): string | n
   return out.join("");
 }
 
-/** Which body merge rule to apply. Rules 1 and 2 are kept as they were so a merge made under them can be computed again;
+/** Which body merge rule to apply. Rules 1–3 are kept as they were so a merge made under them can be computed again;
  *  3 changes how a conflicting region of several lines is merged character by character (`mergeLineByLine`) and what
- *  mergeBody does with a line held twice (bodyMergeMoves.ts). */
-export type BodyMergeRule = 1 | 2 | 3;
+ *  mergeBody does with a line held twice (bodyMergeMoves.ts); 4 merges a base line whose pairing is ambiguous under
+ *  each reading and keeps the text only when every reading gives the same one (`pairedReadings`), where 3 made the
+ *  whole region a conflict. */
+export type BodyMergeRule = 1 | 2 | 3 | 4;
 /** The rule writes, restore and sync use now. distributedSync/types.ts publishes it as BODY_MERGE_RULE_VERSION for the
  *  sync version gate; changing what mergeBody returns adds one here. */
-export const CURRENT_BODY_MERGE_RULE: BodyMergeRule = 3;
+export const CURRENT_BODY_MERGE_RULE: BodyMergeRule = 4;
 
 /** Rule 3's character merge of a conflicting region of whole lines. Rules 1–2 diffed the region as one string of
  *  characters, and that diff may match a base line's characters to a line the other writer newly wrote (the "。" of
@@ -307,16 +309,36 @@ export const CURRENT_BODY_MERGE_RULE: BodyMergeRule = 3;
  *  - each base line is paired with the one line of each side that holds it with characters only added (a
  *    subsequence), in order; a base line no single line holds, but a run of lines does, was split (Enter typed inside
  *    it) and pairs with that run; the side's other lines are lines it inserted;
- *  - when a base line has no such line (deleted, rewritten) or more than one pairing is possible (which line the writer
- *    edited is unknown), null: the region stays a conflict;
+ *  - when a base line has no such line (deleted, rewritten), null: the region stays a conflict;
+ *  - when more than one pairing is possible ("【A0字詞0】" is held by a line the writer appended to, "【A0字詞0】【A8字詞8】",
+ *    and by a new line "【A10字詞10】"), rule 3 gives null. Rule 4 takes the line that one insertion of text into the base
+ *    line gives, when only one of them is (oneInsertionReading); otherwise it merges once per reading and takes the text
+ *    only when all readings agree (as mergeSplitLine does inside one line), which they do whenever the other writer left
+ *    that line alone;
  *  - the pairs and insertions are merged like any lines (mergeRegions): a base line both writers edited is merged
  *    character by character with only its own versions (mergeChars, both only added), two insertions at one point by
  *    mergeInsertions.
  *  So no writer's addition lands on a line the other writer newly wrote. */
-function mergeLineByLine(base: string[], ours: string[], other: string[], around: LineContext, baseLines: Set<string>): string[] | null {
+function mergeLineByLine(base: string[], ours: string[], other: string[], around: LineContext, baseLines: Set<string>, rule: BodyMergeRule): string[] | null {
   if (base.join("").length + ours.join("").length + other.join("").length > CHAR_MERGE_MAX) return null;
-  const mine = pairedHunks(base, ours, baseLines), theirs = pairedHunks(base, other, baseLines);
-  if (!mine || !theirs) return null;
+  const ambiguity = rule >= 4 ? "readings" : "refuse";
+  const mine = pairedReadings(base, ours, baseLines, ambiguity), theirs = pairedReadings(base, other, baseLines, ambiguity);
+  if (!mine || !theirs || mine.length * theirs.length > MAX_READINGS) return null;
+  let agreed: string[] | null = null;
+  for (const m of mine) for (const t of theirs) {
+    const lines = mergePaired(base, m, t, around);
+    if (lines === null || (agreed !== null && lines.join("") !== agreed.join(""))) return null;
+    agreed = lines;
+  }
+  return agreed;
+}
+
+/** How many combinations of readings (both sides together) mergeLineByLine tries before giving up: each ambiguous base
+ *  line doubles them, and past a few the region is left a conflict rather than merged many times over. */
+const MAX_READINGS = 16;
+
+/** One reading of each side's pairing, merged (mergeLineByLine). Null: a base line both edited did not merge. */
+function mergePaired(base: string[], mine: Hunk[], theirs: Hunk[], around: LineContext): string[] | null {
   const out: string[] = [];
   let failed = false;
   mergeRegions(base, mine, theirs, out, (region, a, b) => {
@@ -414,39 +436,86 @@ const WORD = /[\p{L}\p{N}]/u;
 /** `side` as hunks over `base` when every base line pairs with one line (or the run it was split into) that holds it
  *  with characters only added, in order (see mergeLineByLine); null otherwise. Identical lines are paired by the line
  *  diff, as the line merge pairs them; inside each of its hunks, the base lines it replaced pair by subsequence,
- *  searched from the start and from the end: a single line must be the same both ways (else it is not unique). */
-function pairedHunks(base: string[], side: string[], baseLines: Set<string>): Hunk[] | null {
-  const out: Hunk[] = [];
+ *  searched from the start and from the end. A split run is read both ways (mergeSplitLine checks both readings agree).
+ *  A single line found differently from the start and from the end is ambiguous: "refuse" gives null (rule 3);
+ *  "readings" gives the side once with every base line paired from the start and once from the end, per hunk, and
+ *  returns every combination of those (at most MAX_READINGS, else null). */
+function pairedReadings(base: string[], side: string[], baseLines: Set<string>, ambiguity: "refuse" | "readings"): Hunk[][] | null {
+  let readings: Hunk[][] = [[]];
   for (const h of lineHunks(base, side)) {
     const from = base.slice(h.start, h.end), to = h.lines;
-    const pairs: Array<[number, number]> = [];
+    const forward: Array<[number, number]> = [];
     for (let i = 0, j = 0; i < from.length; i++) {
       const p = pairOf(from[i]!, to, j, true, baseLines);
       if (!p) return null;
-      pairs.push(p);
+      forward.push(p);
       j = p[1] + 1;
     }
+    const backward: Array<[number, number]> = new Array(from.length);
     for (let i = from.length - 1, j = to.length - 1; i >= 0; i--) {
       const p = pairOf(from[i]!, to, j, false, baseLines);
       if (!p) return null;
-      const f = pairs[i]!;
-      if (p[0] !== f[0] || p[1] !== f[1]) {
-        // Two single lines: which one the writer edited is unknown. A split: the run is read both ways; the pair is the
-        // lines either reading uses, and mergeSplitLine takes it only if both readings merge to the same text.
-        if (p[0] === p[1] && f[0] === f[1]) return null;
-        pairs[i] = [Math.min(f[0], p[0]), Math.max(f[1], p[1])];
-      }
+      backward[i] = p;
       j = p[0] - 1;
     }
-    for (let i = 1; i < pairs.length; i++) if (pairs[i]![0] <= pairs[i - 1]![1]) return null;
-    let next = 0; // line of `to`
-    pairs.forEach(([first, last], i) => {
-      if (first > next) out.push({ start: h.start + i, end: h.start + i, lines: to.slice(next, first) });
-      if (first !== last || to[first] !== from[i]) out.push({ start: h.start + i, end: h.start + i + 1, lines: to.slice(first, last + 1) });
-      next = last + 1;
-    });
-    if (next < to.length) out.push({ start: h.end, end: h.end, lines: to.slice(next) });
+    // Two single lines: which one the writer edited is unknown. A split: the run is read both ways; the pair is the
+    // lines either reading uses, and mergeSplitLine takes it only if both readings merge to the same text.
+    const ambiguousAt = forward.flatMap((f, i) => { const p = backward[i]!; return (p[0] !== f[0] || p[1] !== f[1]) && p[0] === p[1] && f[0] === f[1] ? [i] : []; });
+    if (ambiguousAt.length > 0 && ambiguity === "refuse") return null;
+    const pairings = ambiguousAt.length > 0 ? oneInsertionReading(from, to, ambiguousAt, forward, backward) : [forward.map((f, i) => {
+      const p = backward[i]!;
+      return [Math.min(f[0], p[0]), Math.max(f[1], p[1])] as [number, number];
+    })];
+    const options = pairings.filter(increasing).map((pairs) => hunksOf(h, from, to, pairs));
+    if (options.length === 0) return null;
+    readings = readings.flatMap((r) => options.map((o) => [...r, ...o]));
+    if (readings.length > MAX_READINGS) return null;
   }
+  return readings;
+}
+
+/** The readings of an ambiguous hunk (rule 4). Typing goes in at one caret: where only one of the two candidate lines is
+ *  the base line with one run of text inserted somewhere in it (oneInsertion: "【A0字詞0】【A8字詞8】" is; "【A10字詞10】"
+ *  is not, a "1" went in at two places), that line is the one the writer edited and the other is a line written new.
+ *  When that settles every ambiguous base line the same way, it is the one reading; otherwise (both lines are one
+ *  insertion away, or neither) both readings, and mergeLineByLine keeps the text only if they agree. Read from the lines
+ *  alone, so the answer does not depend on which writer is incoming. */
+function oneInsertionReading(from: string[], to: string[], ambiguousAt: number[], forward: Array<[number, number]>, backward: Array<[number, number]>): Array<Array<[number, number]>> {
+  const verdicts = new Set(ambiguousAt.map((i) => {
+    const line = from[i]!;
+    const inForward = oneInsertion(line, to[forward[i]![0]]!), inBackward = oneInsertion(line, to[backward[i]![0]]!);
+    return inForward === inBackward ? "unsettled" : inForward ? "forward" : "backward";
+  }));
+  if (verdicts.size === 1 && verdicts.has("forward")) return [forward];
+  if (verdicts.size === 1 && verdicts.has("backward")) return [backward];
+  return [forward, backward];
+}
+
+/** Whether `line` is `base` with one run of text inserted at one point (the start, the end or anywhere inside): a common
+ *  head and tail cover all of `base`. Line endings are left out. */
+function oneInsertion(base: string, line: string): boolean {
+  const b = base.replace(/\r?\n$/, ""), l = line.replace(/\r?\n$/, "");
+  if (l.length < b.length) return false;
+  let head = 0;
+  while (head < b.length && b[head] === l[head]) head++;
+  let tail = 0;
+  while (tail < b.length && b[b.length - 1 - tail] === l[l.length - 1 - tail]) tail++;
+  return head + tail >= b.length;
+}
+
+const increasing = (pairs: Array<[number, number]>) => pairs.every((p, i) => i === 0 || p[0] > pairs[i - 1]![1]);
+
+/** Hunk `h` (base lines `from` replaced by `to`) as hunks over single base lines, given each base line's pair in `to`:
+ *  a pair that differs from its base line replaces it, the lines of `to` between pairs are insertions. */
+function hunksOf(h: Hunk, from: string[], to: string[], pairs: Array<[number, number]>): Hunk[] {
+  const out: Hunk[] = [];
+  let next = 0; // line of `to`
+  pairs.forEach(([first, last], i) => {
+    if (first > next) out.push({ start: h.start + i, end: h.start + i, lines: to.slice(next, first) });
+    if (first !== last || to[first] !== from[i]) out.push({ start: h.start + i, end: h.start + i + 1, lines: to.slice(first, last + 1) });
+    next = last + 1;
+  });
+  if (next < to.length) out.push({ start: h.end, end: h.end, lines: to.slice(next) });
   return out;
 }
 
@@ -481,7 +550,7 @@ export function threeWayMergeBody(base: string, incoming: string, current: strin
     if (region.start === region.end) return mergeInsertions(ours, other, false, { before: baseLines[region.start - 1], after: baseLines[region.start], eol });
     if (rule >= 3) {
       allBase ??= new Set(baseLines);
-      const lines = mergeLineByLine(baseLines.slice(region.start, region.end), ours, other, { before: baseLines[region.start - 1], after: baseLines[region.end], eol }, allBase);
+      const lines = mergeLineByLine(baseLines.slice(region.start, region.end), ours, other, { before: baseLines[region.start - 1], after: baseLines[region.end], eol }, allBase, rule);
       if (lines !== null) return lines;
     } else {
       const chars = mergeChars(baseLines.slice(region.start, region.end).join(""), ours.join(""), other.join(""));

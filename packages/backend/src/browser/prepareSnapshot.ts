@@ -18,6 +18,7 @@ if (!out) throw new Error("usage: prepareSnapshot.ts <out.tar.gz>");
 
 const { migrate, pglite, pool } = await import("../db.js");
 const { awaitAllDispatchers } = await import("../services/dispatcherQueue.js");
+const { awaitOutboxDrains } = await import("../services/outbox.js");
 const { auth } = await import("../auth.js");
 const { backfillModuleImports } = await import("../modules/index.js");
 const { LOCAL_ACCOUNT } = await import("./localSession.js");
@@ -40,6 +41,7 @@ await identity.stampPackagedRowsAsGenesis();
 await identity.forgetNodeId();
 
 await awaitAllDispatchers(); // anything the setup queued post-commit must be in the dump
+await awaitOutboxDrains(); // and any outbox drain a route started directly (the dump must not catch it halfway)
 const database = await pglite!.database();
 const dump = await database.dumpDataDir("gzip");
 await writeFile(out, Buffer.from(await dump.arrayBuffer()));

@@ -45,6 +45,7 @@ const kept = all.filter((m) => !leftOut.has(m.version));
 
 const { migrate, pglite, pool, q } = await import("../db.js");
 const { awaitAllDispatchers } = await import("../services/dispatcherQueue.js");
+const { awaitOutboxDrains } = await import("../services/outbox.js");
 const { sqlIdentifier } = await import("../sqlText.js");
 const { sha256Hex } = await import("../utils.js");
 const { auth } = await import("../auth.js");
@@ -180,6 +181,7 @@ if (mode === "history") {
 // The schema goes back to what the kept migrations left, and the record of applied migrations with it.
 // Writing notes queued post-commit cascades: let them land before the schema is stepped back and the copy is dumped.
 await awaitAllDispatchers();
+await awaitOutboxDrains(); // an outbox drain a route started directly writes after its commit too
 await stepBackTo(rawRun, keptSchema);
 await rawRun(`DELETE FROM schema_migrations WHERE version <> ALL($1::text[])`, [kept.map((m) => m.version)]);
 for (const sql of afterStepBack) await (await pglite!.database()).exec(sql);

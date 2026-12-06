@@ -8,6 +8,8 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
+import { mediaFiles } from "../services/mediaFiles.js";
+import { sha256Hex } from "../utils.js";
 import { q } from "../db.js";
 
 let current = "";
@@ -32,6 +34,9 @@ import { ensureInboxTag } from "../modules/capture/inboxTag.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { noteViewsOf, type NoteView } from "./helpers/noteViews.js";
 import { publishDefaultSpace } from "./helpers/spaceFixtures.js";
+
+/** A 1×1 PNG: a sticker's picture. */
+const STICKER_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 registerShippedModules();
 const enabled = isTestDatabase();
@@ -149,6 +154,16 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
     await seedQ(`INSERT INTO focus_sessions (id, workspace_id, actor_id, task_id, started_at, ended_at, note) VALUES ($1, $2, $3, $4, '2026-11-05T01:00:00Z', '2026-11-05T01:25:00Z', '專注')`, [randomUUID(), ws, owner.id, tid("喝水")]);
     await seedQ(`INSERT INTO rss_subscriptions (workspace_id, space_id, title, url, created_by_actor_id) VALUES ($1, $2, '某個 Feed', 'https://example.com/feed.xml', $3)`, [ws, shared, owner.id]);
     await seedQ(`INSERT INTO actor_prefs (actor_id, key, value) VALUES ($1, 'nav', '{"order":["notes","tasks"],"phone":2}')`, [owner.id]);
+    // A sticker with a picture (stored through the import path, named by its hash), and one in "recently deleted".
+    const picture = await storeMedia(Buffer.from(STICKER_PNG, "base64"), ".png", { actor: owner, workspaceId: ws, origin: "import", spaceId: null });
+    if (!picture.ok) throw new Error(picture.reason);
+    const pictureHash = sha256Hex((await mediaFiles().read(picture.filename))!);
+    const stickerContent = { v: 1, box: { w: 10, h: 10 }, ink: { strokes: [{ id: "s", points: [[0, 0], [9, 9]], color: "#15130d", size: 4, toolId: "pen" }], shapes: [] }, texts: [],
+      images: [{ x: 0, y: 0, w: 5, h: 5, hash: pictureHash, type: "image/png", alt: "" }] };
+    await seedQ(`INSERT INTO stickers (id, workspace_id, actor_id, name, set_name, content, favourite) VALUES ($1, $2, $3, '貓', '動物', $4::jsonb, true)`,
+      [randomUUID(), ws, owner.id, JSON.stringify(stickerContent)]);
+    await seedQ(`INSERT INTO stickers (id, workspace_id, actor_id, name, content, deleted_at) VALUES ($1, $2, $3, '舊的', $4::jsonb, now())`,
+      [randomUUID(), ws, owner.id, JSON.stringify({ ...stickerContent, images: [] })]);
     await seedQ(`INSERT INTO publish_snapshots (workspace_id, title, home_node_id, event_cursor, payload) VALUES ($1, '我的網站', $2, 1, '{"nodes":[]}')`, [ws, marked]);
 
     snapSource = await noteViewsOf(ws);
@@ -193,6 +208,19 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
     // The subscription sits in the shared space it was in.
     const space = (await q<{ name: string }>(`SELECT s.name FROM rss_subscriptions r JOIN spaces s ON s.id = r.space_id WHERE r.workspace_id = $1`, [third.ws])).rows[0]!.name;
     expect(space).toBe("共用 Lab");
+  });
+
+  it("the person's stickers come along, the ones in recently deleted too, with their pictures' files known again by hash", async () => {
+    const stickersOf = async (ws: string) => (await q<{ name: string; set_name: string; favourite: boolean; deleted: boolean; content: unknown }>(
+      `SELECT name, set_name, favourite, deleted_at IS NOT NULL AS deleted, content FROM stickers WHERE workspace_id = $1 ORDER BY name`, [ws])).rows;
+    const before = await stickersOf(source.ws);
+    expect(before.map((r) => r.name)).toEqual(["舊的", "貓"]);
+    expect(await stickersOf(first.ws)).toEqual(before);
+    expect(await stickersOf(third.ws)).toEqual(before);
+    const hash = (before[1]!.content as { images: Array<{ hash: string }> }).images[0]!.hash;
+    const file = (await q<{ filename: string }>(`SELECT filename FROM imported_media WHERE workspace_id = $1 AND actor_id = $2 AND content_hash = $3`, [third.ws, third.owner.id, hash])).rows[0];
+    expect(file).toBeDefined();
+    expect(sha256Hex((await mediaFiles().read(file!.filename))!)).toBe(hash);
   });
 
   it("a note that is a review card is still a card after a move, and a plain note is not", async () => {

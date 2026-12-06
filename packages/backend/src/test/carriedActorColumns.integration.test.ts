@@ -40,6 +40,8 @@ const CLASSIFIED: Record<string, { why: Why; note: string }> = {
   "rss_mutes.actor_id": { why: "personal", note: "mutes" },
   "rss_seen.actor_id": { why: "personal", note: "what was read" },
   "external_calendars.actor_id": { why: "personal", note: "a person's calendars" },
+  "stickers.actor_id": { why: "personal", note: "a person's stickers (services/stickers.ts: a session never writes one)" },
+  "stickers.author": { why: "personal", note: "the display name of who made an imported sticker (an Excalidraw library's author), never an actor id; only on a person's own row" },
 };
 
 const NAMED_LIKE_AN_ACTOR = /^(actor_id|author.*|created_by.*|.*_by|.*_actor_id)$/;

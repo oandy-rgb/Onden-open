@@ -73,6 +73,8 @@ export type SweepObjects = {
   reviewNote: string;
   /** a pointer under `child` to `otherNote`, the event that deleted `trashed`, an ended focus session on `task` */
   pointer: string; deleteEvent: string; focus: string;
+  /** a sticker of the owner, and one of theirs in 「最近刪除的貼紙」 (only that one can be deleted for good) */
+  sticker: string; trashedSticker: string;
   /** workspaces.membership_epoch when the world was built */
   epoch: string;
   member: string; memberToken: string;
@@ -117,7 +119,7 @@ export const SWEEP_SECRET_KEY = "cd".repeat(32);
 /** Every id and name this world minted that must never show up in another workspace. */
 export function needlesOf(o: SweepObjects): string[] {
   return [o.canary, o.note, o.child, o.otherNote, o.trashed, o.tag, o.otherTag, o.task, o.edge, o.canvas, o.event,
-    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined])
+    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.sticker, o.trashedSticker, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined])
     .filter((n) => n.length >= 12);
 }
 
@@ -162,7 +164,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   const need = new Set<keyof SweepObjects>();
   const add = (k: keyof SweepObjects) => { if (need.has(k)) return; need.add(k); for (const d of NEEDS[k] ?? []) add(d); };
   for (const k of wanted ?? (["note", "child", "otherNote", "trashed", "tag", "otherTag", "task", "edge", "canvas", "event", "noteView", "tagView", "space", "member",
-    "memberToken", "feed", "article", "media", "moduleTag", "fnTag", "agent", "aiNote", "credential", "reviewNote", "placedTask", "pointer", "deleteEvent", "focus",
+    "memberToken", "feed", "article", "media", "moduleTag", "fnTag", "agent", "aiNote", "credential", "reviewNote", "placedTask", "pointer", "deleteEvent", "focus", "sticker", "trashedSticker",
     "temporarySession", "openSessionTicket", "session", "endedSession", "suggestion", "agentRun", "approval", "deadEffect", "conflictEvent", "calendar", "upload", "rewindId", "inkEvent", "block", "mute",
     "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined"] as const)) add(k);
   if (need.has("memberToken")) add("member");
@@ -173,7 +175,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   const o: SweepObjects = {
     ws, canary, attrKey: SWEEP_ATTR_KEY, epoch: "", note: id("note"), child: id("child"), otherNote: id("otherNote"), trashed: id("trashed"),
     tag: "", otherTag: "", task: "", edge: "", canvas: id("canvas"), event: "", noteView: "", tagView: "", space: "", moduleTag: "", placedTask: "",
-    pointer: "", deleteEvent: "", focus: "", reviewNote: id("reviewNote"), fnTag: "", agent: "", handle: "", aiNote: id("aiNote"), credential: "", member: "", memberToken: "", feed: "", article: "", media: "",
+    pointer: "", deleteEvent: "", focus: "", sticker: "", trashedSticker: "", reviewNote: id("reviewNote"), fnTag: "", agent: "", handle: "", aiNote: id("aiNote"), credential: "", member: "", memberToken: "", feed: "", article: "", media: "",
     temporarySession: "", openSessionTicket: "", session: "", endedSession: "", suggestion: "", agentNote: id("agentNote"), agentEvent: "", agentRun: "", approval: "", deadEffect: "", deadKind: need.has("deadKind") ? `sweepdead${canary.toLowerCase()}` : "",
     conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", blockNote: "", blockNoteHash: "", blockAt: "", mute: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
@@ -411,6 +413,13 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
       `INSERT INTO focus_sessions (id, workspace_id, actor_id, task_id, started_at, ended_at)
        VALUES (gen_random_uuid(), $1, $2, $3, now() - interval '2 hours', now() - interval '1 hour') RETURNING id::text`,
       [ws, actor.id, o.task])).rows[0]!.id;
+  }
+  for (const k of ["sticker", "trashedSticker"] as const) {
+    if (!need.has(k)) continue;
+    o[k] = (await seedQ<{ id: string }>(
+      `INSERT INTO stickers (id, workspace_id, actor_id, name, content, deleted_at) VALUES (gen_random_uuid(), $1, $2, $3, $4::jsonb, $5) RETURNING id::text`,
+      [ws, actor.id, c(k), JSON.stringify({ v: 1, box: { w: 1, h: 1 }, ink: { strokes: [{ id: "s", points: [[0, 0], [1, 1]], color: "#000000", size: 1, toolId: "pen" }], shapes: [] }, texts: [], images: [] }),
+        k === "trashedSticker" ? new Date().toISOString() : null])).rows[0]!.id;
   }
   o.epoch = (await q<{ e: string }>(`SELECT membership_epoch::text AS e FROM workspaces WHERE id = $1`, [ws])).rows[0]!.e;
   await awaitAllDispatchers();

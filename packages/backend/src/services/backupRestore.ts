@@ -1184,9 +1184,12 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
   const moved = run.moved;
   if (moved) {
     await batch(run, async (actor) => {
-      const empty: ExtrasImport = { review: 0, focus: 0, rss: 0, prefs: 0, moduleSettings: 0, modules: false, site: false, functionsLeftOut: 0 };
-      const { functionsLeftOut, ...carried } = run.reader.extras ? await importExtras(run.workspaceId, actor, run.reader.extras, run.ids, moved.spaces.map, run.owner, moved.rssIds) : empty;
+      const empty: ExtrasImport = { review: 0, focus: 0, rss: 0, prefs: 0, moduleSettings: 0, stickers: 0, modules: false, site: false, functionsLeftOut: 0, stickerPicturesLeftOut: 0 };
+      const { functionsLeftOut, stickerPicturesLeftOut, ...carried } = run.reader.extras
+        ? await importExtras(run.workspaceId, actor, run.reader.extras, run.ids, moved.spaces.map, run.owner, moved.rssIds, (filename) => (run.reader.attachmentSize(filename) > 0 ? run.reader.openAttachment(filename) : Promise.resolve(null)))
+        : empty;
       run.report.skipped.functions += functionsLeftOut;
+      run.report.skipped.attachments_unreadable += stickerPicturesLeftOut; // the file is missing or not the one the sticker names: a damaged attachment
       run.report.moved = {
         spaces_created: moved.spaces.created, need_reinvite: moved.spaces.needReinvite, carried, cleared: moved.cleared,
         not_moved: notMovedFor(run.reader.historyNoteIds.size > 0), history: run.history,

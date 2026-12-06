@@ -958,6 +958,22 @@ export interface Spaces {
   written_deleted_at: Timestamp | null;
 }
 
+export interface Stickers {
+  actor_id: string;
+  author: Generated<string>;
+  content: Json;
+  created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
+  favourite: Generated<boolean>;
+  id: string;
+  licence: Generated<string>;
+  name: Generated<string>;
+  origin: Json | null;
+  set_name: Generated<string>;
+  source: Generated<string>;
+  workspace_id: string;
+}
+
 export interface StructureLog {
   at: Generated<Timestamp>;
   author: string | null;
@@ -1223,6 +1239,7 @@ export interface DB {
   snapshot_media: SnapshotMedia;
   space_members: SpaceMembers;
   spaces: Spaces;
+  stickers: Stickers;
   structure_log: StructureLog;
   sync_clock: SyncClock;
   sync_inbox: SyncInbox;

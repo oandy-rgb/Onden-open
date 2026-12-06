@@ -4,6 +4,7 @@ import { makeCanvasWriter, type CanvasCtx } from "./canvasWriter";
 import { makePropertyWriter } from "./propertyWriter";
 import { makeTaskWriter } from "./taskWriter";
 import { makeFocusWriter } from "./focusWriter";
+import { makeStickerWriter } from "./stickerWriter";
 import { makeGraphPositionWriter } from "./graphPositionWriter";
 import { makeNoteWriter } from "./noteWriter";
 import { makeTagWriter } from "./tagWriter";
@@ -50,6 +51,8 @@ export const propertyWriter = makePropertyWriter(context);
 export const taskWriter = makeTaskWriter(context);
 /** Focus records: begin one, end it with what was done (lib/focus/focusStore). */
 export const focusWriter = makeFocusWriter(context);
+/** A person's stickers: 「存成貼紙」 and the list in settings. */
+export const stickerWriter = makeStickerWriter(context);
 export const graphPositionWriter = makeGraphPositionWriter(context);
 // Notes, tag membership and relations for code outside React (capture, lenses,
 // modules): one store-bound instance each, so every caller shares the same

@@ -110,7 +110,10 @@ export async function dayArea(api) {
   const soon = await mk("三天後", { when_date: isoDay(now + 3 * DAY) });
   const later = await mk("很久以後", { when_date: isoDay(now + 60 * DAY) });
   const daily = await mk("每天一次", { when_date: today, recur: "1d" });
-  const weekly = await mk("每週一次", { when_date: isoDay(now - 3 * DAY), recur: "1w" });
+  // 逾期又「固定日期」的重複任務，後端的排程每十分鐘（開機後 15 秒第一次）會背景改排到下一次：
+  // 排程落在劇本建立任務與讀議程之間的宿主，議程就把它從「逾期」移到「即將」，每個宿主落點不同。
+  // 所以逾期的重複任務用「完成後起算」（排程不碰），議程才只由劇本自己的動作決定；固定日期的逾期滾動由後端排程測試負責。
+  const weekly = await mk("每週一次", { when_date: isoDay(now - 3 * DAY), recur: "1w", recur_mode: "after" });
   const inbox = await mk("沒日期的", {});
   const dl = await mk("有截止日", { deadline: isoDay(now + 1 * DAY) });
   void inbox; void dl;
@@ -127,7 +130,7 @@ export async function dayArea(api) {
   await agenda("行程：議程（今天、逾期、即將）");
   await call("行程：勾選今天的", "PATCH", `/api/tasks/${todayT}`, { json: { status: "done" }, project: (r) => ({ status: r.body?.status }) });
   await call("行程：勾選每天重複的（排下一次）", "PATCH", `/api/tasks/${daily}`, { json: { status: "done" }, project: (r) => ({ status: r.body?.status, when: rel(r.body?.when_date) }) });
-  await call("行程：勾選每週重複且逾期的", "PATCH", `/api/tasks/${weekly}`, { json: { status: "done" }, project: (r) => ({ status: r.body?.status, when: rel(r.body?.when_date) }) });
+  await call("行程：勾選每週重複（完成後起算）且逾期的", "PATCH", `/api/tasks/${weekly}`, { json: { status: "done" }, project: (r) => ({ status: r.body?.status, when: rel(r.body?.when_date) }) });
   await call("行程：逾期的改到明天", "PATCH", `/api/tasks/${overdue}`, { json: { when_date: isoDay(now + DAY) }, project: (r) => ({ when: rel(r.body?.when_date) }) });
   await call("行程：很久以後的改成沒日期", "PATCH", `/api/tasks/${later}`, { json: { when_date: null }, project: (r) => ({ when: rel(r.body?.when_date) }) });
   await call("行程：勾選三天後的再取消勾選", "PATCH", `/api/tasks/${soon}`, { json: { status: "done" }, project: (r) => ({ status: r.body?.status }) });

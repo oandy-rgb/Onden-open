@@ -23,6 +23,10 @@ export { usePenShortcutTool } from "./usePenShortcutTool";
 export { InkEngine, type InkEngineOptions, type InkGestureHost } from "./engine";
 export { registerInkEdit } from "./boardHistory";
 export type { InkSelection } from "./select";
+export {
+  extractLayers, imageRect, isEmptyLayers, layersInRect, pageClipBounds, placeLayers, shiftIntoView, textBoxRect,
+  type ClipImage, type ClipTextBox, type PageClipLayers, type PageContents,
+} from "./pageClip";
 export { extractInkClip, inkClipBounds, isEmptyInkClip, placeInkClip, type InkClip } from "./clip";
 export {
   InkInputPolicy,

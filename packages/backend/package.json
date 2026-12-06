@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:fuzz": "vitest run --config vitest.fuzz.config.ts",
     "test:fuzz:long": "FUZZ_LONG=1 vitest run --config vitest.fuzz.config.ts",
+    "test:lean": "vitest run --config vitest.lean.config.ts",
     "test:real-pg": "node scripts/realPostgresTests.mjs",
     "test:isolated": "bash scripts/test-isolated.sh",
     "test:props": "vitest run src/test/properties",

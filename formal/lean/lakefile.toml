@@ -1,0 +1,10 @@
+name = "onden"
+version = "0.1.0"
+defaultTargets = ["Onden", "onden-model"]
+
+[[lean_lib]]
+name = "Onden"
+
+[[lean_exe]]
+name = "onden-model"
+root = "Main"

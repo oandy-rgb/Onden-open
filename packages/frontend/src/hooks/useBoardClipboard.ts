@@ -12,7 +12,7 @@ import type { ReactFlowInstance } from "@xyflow/react";
 import { addToast } from "../lib/appStore";
 import type { CanvasData, ContentNode, NodeEdge } from "../lib/api";
 import {
-  buildBoardClip, cardFromText, DUPLICATE_OFFSET, heldBoardClip, holdBoardClip, isEmptyBoardClip,
+  buildBoardClip, cardFromText, DUPLICATE_OFFSET, hasPageLayers, heldBoardClip, holdBoardClip, isEmptyBoardClip, isEmptyOnBoard,
   registerBoardDuplicate, shiftToAnchor, type BoardClip,
 } from "../lib/boardClipboard";
 import { runBackgroundWrite } from "../lib/data";
@@ -66,7 +66,7 @@ type Options = {
 const TEXT_INPUT = "input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor";
 
 /** A copy/paste/key aimed at the board itself: focus on the page or in the board's panel, not in a field. */
-function aimedAtBoard(event: Event, panel: HTMLElement | null): boolean {
+export function aimedAtBoard(event: Event, panel: HTMLElement | null): boolean {
   const target = event.target instanceof Node ? event.target : null;
   if (target instanceof Element && target.closest(TEXT_INPUT)) return false;
   return !target || isBody(target) || !!panel?.contains(target);
@@ -135,6 +135,11 @@ export function useBoardClipboard(options: Options) {
   });
 
   const pasteAtAnchor = (clip: BoardClip) => {
+    // A handwriting page's text boxes and pictures have no layer on a board: say so instead of dropping them silently.
+    if (hasPageLayers(clip)) {
+      addToast(isEmptyOnBoard(clip) ? t("A board has no text boxes or pictures, so there is nothing to paste.") : t("Pasted the handwriting only: a board has no text boxes or pictures."), "info");
+      if (isEmptyOnBoard(clip)) return;
+    }
     const at = anchor();
     if (at) runBackgroundWrite(pasteClip(clip, shiftToAnchor(clip, at)));
   };

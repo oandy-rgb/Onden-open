@@ -44,7 +44,7 @@ function tap(target: Element, y: number, x = 40, pointerType = "touch") {
 }
 
 describe("a tap that is not on text", () => {
-  it("below the last line puts the caret at the end of the last line in ONE selection change, native default prevented", () => {
+  it("below the last line puts the caret on a new line at the end in ONE selection change, native default prevented", () => {
     const { v, changes } = setup();
     const down = tap(v.contentDOM, 330);
     expect(down.defaultPrevented).toBe(true);
@@ -137,7 +137,8 @@ describe("a tap in the blank below the editor", () => {
     fire("pointerup", opts.moveTo ?? at, 1000 + (opts.heldMs ?? 80));
     target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   }
-  const END = LINES.join("\n").length;
+  // The last line is plain text, so the first tap adds one new line (lib/editorAfterBlock) and the caret ends on it.
+  const END = LINES.join("\n").length + 1;
   /** Whether a clean tap at (x, y) on `target` ends with the caret at the end of the note (it starts at 0). */
   const claims = (v: EditorView, target: Element, x: number, y: number) => {
     v.dispatch({ selection: { anchor: 0 } });

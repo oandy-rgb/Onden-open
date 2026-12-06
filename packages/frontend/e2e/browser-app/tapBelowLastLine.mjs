@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 點最後一行下面的空白: a finger tap anywhere under the last line of a note (the padding, the empty rest of the editor, the strip
-// down to the bar) puts the caret at the end of the note, focuses the editor, and what is typed next lands at the end:
+// down to the bar) puts the caret on a new empty line at the end of the note (added once), focuses the editor, and what is typed next lands there:
 //   node e2e/browser-app/tapBelowLastLine.mjs [--profile pixel5|tablet|iphone13|desktop]
 // Rule: lib/editorTouch (caretPosForTap, tapBelowEditor). Regression of #1931, which took the room under the last line away on
 // Android (resizes-content) and nobody checked the tap that room used to catch (owner report 2026-11-23, Brave PWA).
@@ -55,7 +55,7 @@ try {
       const lines = [...document.querySelectorAll(".md-editor-cm .cm-line")];
       const node = sel && sel.rangeCount ? sel.focusNode : null;
       const line = node ? lines.find((l) => l.contains(node)) : null;
-      return { focused: !!content && content.contains(document.activeElement), lineText: line?.textContent ?? "", lastText: lines.at(-1)?.textContent ?? "" };
+      return { focused: !!content && content.contains(document.activeElement), lineText: line?.textContent ?? "", onLast: !!line && line === lines.at(-1), lastText: lines.at(-1)?.textContent ?? "", aboveLastText: lines.at(-2)?.textContent ?? "" };
     });
 
     for (const scenario of [{ name: "long note", lines: 40 }, { name: "short note", lines: 4 }]) {
@@ -111,11 +111,22 @@ try {
           continue;
         }
         check(`${label}: the editor has focus`, c.focused);
-        check(`${label}: the caret is on the last line`, c.lineText.startsWith(`第 ${scenario.lines} 行`), c.lineText);
+        if (!profile.touch) {
+          // A mouse inside the editor box is CodeMirror's own click: the caret goes to the end of the last line, nothing is added.
+          check(`${label}: the caret is on the last line`, c.lineText.startsWith(`第 ${scenario.lines} 行`), c.lineText);
+          await page.keyboard.type("接著打");
+          await page.waitForTimeout(300);
+          const after = await caret();
+          check(`${label}: what is typed next lands at the end`, after.lastText.endsWith("接著打"), after.lastText);
+          continue;
+        }
+        // Finger and pen: the last line is plain text, so the tap adds ONE new empty line under it (lib/editorAfterBlock) and the caret goes there.
+        check(`${label}: the caret is on a new empty line at the end`, c.onLast && c.lineText === "", JSON.stringify(c));
+        check(`${label}: the line above it is the old last line`, c.aboveLastText.startsWith(`第 ${scenario.lines} 行`) || c.aboveLastText === "接著打", c.aboveLastText);
         await page.keyboard.type("接著打");
         await page.waitForTimeout(300);
         const after = await caret();
-        check(`${label}: what is typed next lands at the end`, after.lastText.endsWith("接著打"), after.lastText);
+        check(`${label}: what is typed next is its own line at the end`, after.lastText === "接著打", after.lastText);
       }
     }
     check(`${profile.name}: no script errors`, errors.length === 0, errors.join(" | "));

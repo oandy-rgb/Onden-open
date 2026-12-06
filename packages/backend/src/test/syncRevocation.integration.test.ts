@@ -32,6 +32,7 @@ import { markAsTask } from "./helpers/taskRef.js";
 import syncRouter from "../routes/sync.js";
 import type { ActorCtx } from "../types.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { cursorBefore } from "./helpers/syncCursor.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -71,11 +72,11 @@ describe.skipIf(!isTestDb)("sync revocation (CVR membership diff) (DB)", () => {
   // would return only the newest 500 events — when prior files have logged >500,
   // this suite's fixture events fall off that page and the `before` upsert
   // assertions flake. Sync from baseCursor so the window always reaches them.
-  // (Same fix modelInvariants uses.) Event ids may exceed 2^53 in a long-lived
-  // test database, so step back a little before converting to a JS number.
+  // (Same fix modelInvariants uses.) A little before the head and never below 0, which
+  // matters when this file runs first in its shard (helpers/syncCursor.ts).
   let baseCursor = 0;
-  const cursorBelowHead = async () => Number(BigInt((await q<{ m: string }>(
-    `SELECT COALESCE(MAX(id),0)::text AS m FROM domain_events`)).rows[0]!.m) - 256n);
+  const cursorBelowHead = async () => cursorBefore((await q<{ m: string }>(
+    `SELECT COALESCE(MAX(id),0)::text AS m FROM domain_events`)).rows[0]!.m);
 
   async function mkContent(title: string, slug: string, space?: string): Promise<string> {
     const r = await seedQ<{ id: string }>(

@@ -28,6 +28,7 @@ import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { adminOnlySpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { cursorBefore } from "./helpers/syncCursor.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -60,9 +61,7 @@ describe.skipIf(!isTestDb)("model invariants (DB)", () => {
   // Cursor captured just before this suite's events — sync from here so the
   // 500-row event window reaches our nodes even when prior test files have
   // appended thousands of events to the shared onden_test log.
-  // Backed off 256 ids: /api/sync parses `since` as a JS number, and once the
-  // shared DB's event sequence is past 2^53 a rounded-up cursor would skip
-  // this suite's own events. Re-shipping a few older rows is harmless.
+  // A little before the head, never below 0 (helpers/syncCursor.ts says why).
   let baseCursor = 0;
 
   beforeAll(async () => {
@@ -85,7 +84,7 @@ describe.skipIf(!isTestDb)("model invariants (DB)", () => {
       [WS, `inv restricted ${stamp}`, `inv-restricted-${stamp}`])).rows[0]!.id;
     await putInSpace(restrictedNodeId, await adminOnlySpace(WS, `inv-restrict-${stamp}`, [admin.id]));
 
-    baseCursor = Number((await q<{ m: string }>(`SELECT GREATEST(COALESCE(MAX(id),0) - 256, 0)::text AS m FROM domain_events`)).rows[0]!.m);
+    baseCursor = cursorBefore((await q<{ m: string }>(`SELECT COALESCE(MAX(id),0)::text AS m FROM domain_events`)).rows[0]!.m);
     // Emit an event for each so they enter sync's event-driven upsert window —
     // crucially, the restricted node now HAS an event, so the viewer-absence
     // check proves sync filters by read policy even when an event is present
@@ -181,7 +180,7 @@ describe.skipIf(!isTestDb)("model invariants (DB)", () => {
   it("create → delete → restore, then sync converges the client to 'node exists'", async () => {
     currentActor = admin;
     // baseline cursor BEFORE this scenario's events
-    const baseCursor = Number((await q<{ m: string }>(`SELECT GREATEST(COALESCE(MAX(id),0) - 256, 0)::text AS m FROM domain_events`)).rows[0]!.m);
+    const baseCursor = cursorBefore((await q<{ m: string }>(`SELECT COALESCE(MAX(id),0)::text AS m FROM domain_events`)).rows[0]!.m);
 
     const created = await req("/api/nodes", { method: "POST", body: JSON.stringify({ title: `inv restore ${stamp}`, markdown: "x" }) });
     const id = ((await created.json()) as { id: string }).id;

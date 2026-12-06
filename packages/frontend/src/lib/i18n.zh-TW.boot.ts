@@ -24,8 +24,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "This note was not a review card.": "這篇筆記本來就不是複習卡。",
   "Study the cards in this note and under it": "複習這篇筆記和它底下的卡片",
   "Only notes and paragraphs you make cards.": "只有你做成卡片的筆記與段落。",
-  "{n} cards could not be made review cards yet. Run it again when you are online.": "有 {n} 張還沒能設成複習卡。連上網路後再執行一次。",
-  "Made {n} existing notes review cards": "已把 {n} 篇現有的筆記設成複習卡",
   "Display": "顯示",
   "This note": "這篇筆記",
   "Account": "帳號",
@@ -78,6 +76,12 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Your account has changed": "登入帳號已變更",
   "Reload to continue with the account you just signed in to.": "請重新載入頁面，繼續使用剛登入的帳號。",
   "Reload page": "重新載入頁面",
+  "This is taking longer than expected": "比預期的久",
+  "You can keep waiting, or reload the page to try again. Your notes stay as they are.": "可以繼續等，或重新載入頁面再試一次。你的筆記不會有變動。",
+  "A new version is out. Reloading…": "有新版本，重新載入中…",
+  "A new version is out": "有新版本了",
+  "Your notes stay as they are.": "你的筆記不會有變動。",
+  "Reload to continue with the new version.": "重新載入頁面，改用新版本。",
   "You were removed from this workspace. Ask the owner to add you again.": "你已被移出這個工作區。請擁有者重新把你加入。",
   // Server refusals by code (lib/serverErrors.ts SERVER_ERROR_MESSAGES).
   "You are now signed in as a different account (or to another server) than this page. Sign back in to the original account to keep working here; its unsent changes wait until then. To switch accounts, reload the page.": "你現在登入的帳號（或伺服器）和這個頁面不同。要在這裡繼續，請登回原本的帳號；尚未送出的修改會等到那時再送出。要改用新帳號，請重新載入頁面。",
@@ -167,11 +171,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Delete tag": "刪除標籤",
   "Cancel": "取消",
   "Preparing export…": "正在準備匯出…",
-  "No Q:/A: blocks found — write questions as `Q:` lines with `A:` answers": "找不到 Q:/A: 區塊——請用「Q:」開頭寫題目、「A:」寫答案",
-  "All {n} cards already extracted": "{n} 張卡片都已抽取過",
-  "Extracted {n} review cards": "已抽出 {n} 張複習卡",
-  "Extracted {n} review cards — placed on “{board}”": "已抽出 {n} 張複習卡——已放上「{board}」",
-  "Study: {title}": "複習：{title}",
 
   // ── Overview empty state ──
   "No notes yet": "還沒有筆記",

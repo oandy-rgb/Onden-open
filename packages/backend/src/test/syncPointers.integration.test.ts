@@ -13,6 +13,7 @@ import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { adminOnlySpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { cursorBefore } from "./helpers/syncCursor.js";
 
 let ws: string;
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => ws }));
@@ -36,12 +37,8 @@ async function post(actor: ActorCtx, path: string, body: unknown) {
   });
 }
 async function pull(actor: ActorCtx, since: string): Promise<Delta> {
-  // /api/sync parses `since` as a JS number. In a shared test DB the event id
-  // sequence may already be past 2^53 (eventRestoreAtomicity moves it there), where
-  // Number() can round the cursor UP past this test's own events. Back off a
-  // margin larger than the rounding error; re-shipping older rows is harmless.
-  const safe = BigInt(since) - 256n;
-  const res = await post(actor, "/api/sync", { since: Number(safe < 0n ? 0n : safe) });
+  // A little before `since`, never below 0 (helpers/syncCursor.ts: ids past 2^53 round, and `since` is strict).
+  const res = await post(actor, "/api/sync", { since: cursorBefore(since) });
   expect(res.status).toBe(200);
   return res.json() as Promise<Delta>;
 }

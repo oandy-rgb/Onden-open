@@ -64,6 +64,7 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { deleteWorkspaceActors } from "./helpers/setOwner.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { publishWithPreview } from "./helpers/publishWithPreview.js";
+import { cursorBefore } from "./helpers/syncCursor.js";
 
 registerShippedModules();
 
@@ -173,7 +174,7 @@ const stamp = Date.now();
 async function sinceFor(nodeId: string): Promise<number> {
   const r = await q<{ min: string | null }>(
     `SELECT MIN(id)::text AS min FROM domain_events WHERE target_id = $1`, [nodeId]);
-  return r.rows[0]?.min ? Number(BigInt(r.rows[0].min) - 256n) : 0;
+  return cursorBefore(r.rows[0]?.min);
 }
 
 async function zipHasSlug(path: string, slug: string): Promise<boolean> {

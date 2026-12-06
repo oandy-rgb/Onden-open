@@ -2,9 +2,21 @@
 // formatting bar and keyboard commands all write Markdown through these.
 // Each one dispatches a single change and leaves focus to the caller.
 
-import type { ChangeSpec, Text } from "@codemirror/state";
+import type { ChangeSpec, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import { checklistLine } from "@onden/markdown";
+
+/** The one way a command the person caused (a key, a toolbar or menu button, a paste or drop) changes text at
+ *  the caret: the transaction carries `scrollIntoView`, so CodeMirror brings the new caret into view with the
+ *  margins of lib/editorKeyboard (above the on-screen keyboard and its bar), and a `userEvent`. Edits nobody
+ *  asked for at the caret (external sync, restoring a scroll, setting the caret from code) do not use it. */
+export function dispatchUserEdit(
+  view: EditorView,
+  spec: Pick<TransactionSpec, "changes" | "selection">,
+  userEvent: "input" | "delete" = "input",
+): void {
+  view.dispatch({ ...spec, scrollIntoView: true, userEvent });
+}
 
 /** The inline marks the selection toolbars offer, in toolbar order. `label`
  *  is the button's (translated) name and the key in activeFormats. */
@@ -92,15 +104,15 @@ export function toggleWrap(view: EditorView, from: number, to: number, before: s
   const state = wrapState(doc, from, to, before, after);
   if (state === "inside") {
     const inner = sel.slice(before.length, sel.length - after.length);
-    view.dispatch({ changes: { from, to, insert: inner }, selection: { anchor: from, head: from + inner.length } });
+    dispatchUserEdit(view, { changes: { from, to, insert: inner }, selection: { anchor: from, head: from + inner.length } });
     return;
   }
   if (state === "outside") {
     const outerFrom = from - before.length;
-    view.dispatch({ changes: { from: outerFrom, to: to + after.length, insert: sel }, selection: { anchor: outerFrom, head: outerFrom + sel.length } });
+    dispatchUserEdit(view, { changes: { from: outerFrom, to: to + after.length, insert: sel }, selection: { anchor: outerFrom, head: outerFrom + sel.length } });
     return;
   }
-  view.dispatch({
+  dispatchUserEdit(view, {
     changes: { from, to, insert: before + sel + after },
     selection: { anchor: from + before.length, head: to + before.length },
   });
@@ -215,13 +227,13 @@ export function prefixLines(view: EditorView, prefix: string): void {
  *  start of a line) moves past it, so what is typed next lands after "- " instead of before it. */
 function dispatchMarks(view: EditorView, changes: ChangeSpec): void {
   const set = view.state.changes(changes);
-  view.dispatch({ changes: set, selection: view.state.selection.map(set, 1) });
+  dispatchUserEdit(view, { changes: set, selection: view.state.selection.map(set, 1) });
 }
 
 /** Turn [from, to) into a Markdown link to `url`; the caret lands after it. */
 export function insertLink(view: EditorView, from: number, to: number, url: string): void {
   const text = `[${view.state.doc.sliceString(from, to)}](${url})`;
-  view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
+  dispatchUserEdit(view, { changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
 }
 
 /** How many spaces Tab puts in front of a list line to make it a child of the item above: a bullet's content starts

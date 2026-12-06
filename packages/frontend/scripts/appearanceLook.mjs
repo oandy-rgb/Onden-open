@@ -166,6 +166,43 @@ export function declarationLooks(prop, value, where = {}) {
   return out;
 }
 
+// ── the basic kinds: colour, radius, shadow, z-index, font-size, position ─────────────────
+// One judgement for a (property, value) pair, whether it is written in a stylesheet or in a style object of a .ts/.tsx file.
+const COLOR_FUNCTION = /(^|[^-\w])(#[0-9a-f]{3,8}\b|(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\()/i;
+const NAMED_COLOR = /\b(white|black|red|green|blue|gray|grey|silver|yellow|orange|purple|pink|brown|cyan|magenta|navy|teal|lime|maroon|olive|aqua|fuchsia|gold|coral|crimson|indigo|violet|tomato|salmon|khaki|ivory|beige|tan|plum)\b/i;
+const COLOR_PROPERTY = /^(color|background|background-color|background-image|border|border-(top|right|bottom|left|block|inline)(-\w+)?-color|border-(top|right|bottom|left|block|inline)|border-color|outline|outline-color|fill|stroke|box-shadow|text-shadow|text-decoration|text-decoration-color|caret-color|accent-color|column-rule|column-rule-color|scrollbar-color|-webkit-text-fill-color|-webkit-tap-highlight-color)$/;
+/** Words that mean "no value of my own": they add no new look. */
+const NEUTRAL = new Set(["0", "none", "inherit", "initial", "unset", "revert", "auto", "normal", "/"]);
+const RELATIVE_SIZE = /^\d*\.?\d+(em|%)$/;
+
+/** A value made only of var(--token) references and neutral words. */
+function tokenOnly(value) {
+  const rest = value.replace(/var\(\s*--[\w-]+\s*(,[^)]*)?\)/g, " ").trim();
+  return rest.split(/\s+/).filter(Boolean).every((word) => NEUTRAL.has(word));
+}
+
+/**
+ * The basic rule a declaration breaks, or null: css-radius, css-shadow, css-z-index, css-font-size, css-position-fixed, css-color.
+ * @param {string} prop @param {string} rawValue @returns {string | null}
+ */
+export function basicRule(prop, rawValue) {
+  prop = prop.toLowerCase();
+  const value = rawValue.replace(/\s*!important\s*$/i, "");
+  if (/^(border(-\w+)*-radius)$/.test(prop)) return tokenOnly(value) ? null : "css-radius";
+  if (prop === "box-shadow") return tokenOnly(value) ? null : "css-shadow";
+  if (prop === "z-index") return tokenOnly(value) ? null : "css-z-index";
+  // em/% sizes are relative to the surrounding text (inline code, sub/superscript), so they add no absolute size.
+  if (prop === "font-size") return tokenOnly(value) || RELATIVE_SIZE.test(value.trim()) ? null : "css-font-size";
+  if (prop === "position" && /^fixed$/i.test(value.trim())) return "css-position-fixed";
+  const colorful = prop.startsWith("--") || COLOR_PROPERTY.test(prop);
+  if (colorful) {
+    // A literal color anywhere outside a var() fallback-free reference. `var(--x, #fff)` hides one in the fallback.
+    if (COLOR_FUNCTION.test(value)) return "css-color";
+    if (!prop.startsWith("--") && NAMED_COLOR.test(value.replace(/var\([^)]*\)/g, " "))) return "css-color";
+  }
+  return null;
+}
+
 /** The context of a postcss declaration: its rule's selector, whether it sits in @font-face. */
 export function declarationContext(decl) {
   const parent = decl.parent;
@@ -247,5 +284,152 @@ export function iconLooks(path, source) {
     ts.forEachChild(node, visit);
   };
   visit(file);
+  return out;
+}
+
+
+// ── TS / TSX: styles written as objects ──────────────────────────────────────────────────
+// The same kinds, for the places a look is written in code instead of a stylesheet: CodeMirror's EditorView.theme /
+// baseTheme and HighlightStyle.define, any `style` / `*Style` property or JSX attribute holding an object (React,
+// @xyflow's style, handleStyle, defaultEdgeOptions.style …), and any object typed CSSProperties. Each property goes to
+// declarationLooks / basicRule as (kebab-case name, value text); a number is px unless React leaves that property unitless.
+// Rule ids are the CSS ones with `ts-` instead of `css-` (ts-spacing, ts-color …); a literal is excused by
+//   /* appearance-ok ts-spacing: why */
+// right before the property. A colour literal anywhere else in code (`const BG = "#fff"`) is ts-color too.
+export const TS_LOOK_RULES = [...new Set([...CSS_LOOK_RULES, "css-color", "css-radius", "css-shadow", "css-z-index", "css-font-size", "css-position-fixed"])]
+  .map((r) => r.replace(/^css-/, "ts-"));
+
+const UNITLESS = new Set(["lineHeight", "fontWeight", "opacity", "zIndex", "flex", "flexGrow", "flexShrink", "order", "zoom", "strokeWidth", "strokeOpacity", "fillOpacity", "strokeMiterlimit", "strokeDashoffset", "scale", "aspectRatio", "tabSize", "columnCount", "gridRow", "gridColumn"]);
+const STYLE_PROP_NAME = /^(style|[a-z]\w*Style|markerEnd|markerStart)$/;
+const kebab = (name) => {
+  const k = name.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
+  return /^ms-/.test(k) ? "-" + k : k;
+};
+const keyName = (name) => (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name) ? name.text : null);
+const isOneOf = (text, words) => words.includes(text);
+const typeMentionsCss = (type, file) => !!type && /\bCSSProperties\b/.test(type.getText(file));
+
+/** Every literal text a value can have: strings, numbers (px unless unitless), `${…}` parts replaced by a var(), both branches of `? :`. */
+function valueTexts(expr, jsName) {
+  while (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr) || ts.isNonNullExpression(expr)) expr = expr.expression;
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [{ text: expr.text, node: expr }];
+  if (ts.isNumericLiteral(expr)) return [{ text: UNITLESS.has(jsName) || Number(expr.text) === 0 ? expr.text : expr.text + "px", node: expr }];
+  if (ts.isPrefixUnaryExpression(expr) && expr.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(expr.operand)) {
+    return [{ text: UNITLESS.has(jsName) ? "-" + expr.operand.text : "-" + expr.operand.text + "px", node: expr }];
+  }
+  if (ts.isTemplateExpression(expr)) return [{ text: expr.head.text + expr.templateSpans.map((s) => " var(--x) " + s.literal.text).join(""), node: expr }];
+  if (ts.isConditionalExpression(expr)) return [...valueTexts(expr.whenTrue, jsName), ...valueTexts(expr.whenFalse, jsName)];
+  return [];
+}
+
+const marker = /appearance-ok\s+(ts-[\w-]+)\s*:\s*(\S[\s\S]{5,})$/;
+/** The rules excused by the comments right before `node` (a reason of 6+ characters is required). */
+function excusedRules(file, node) {
+  const out = new Set();
+  // The trivia before the node holds its comments, on lines of their own or in front of it on the same line.
+  for (const m of file.text.slice(node.getFullStart(), node.getStart(file)).matchAll(/\/\*([\s\S]*?)\*\/|\/\/([^\n]*)/g)) {
+    const found = (m[1] ?? m[2]).trim().match(marker);
+    if (found) out.add(found[1]);
+  }
+  return out;
+}
+
+/**
+ * Every look written as a style object (and every colour literal) in a .ts/.tsx source:
+ * `{ kind, rule: "ts-…", raw, line, prop, excused }`, one per property and rule. `excused`: an appearance-ok comment covers it.
+ * @param {string} path @param {string} source
+ */
+export function tsStyleLooks(path, source) {
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, /\.tsx$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const out = [];
+  const consumed = new Set();
+  const lineOf = (node) => file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
+
+  const property = (prop, selector) => {
+    const jsName = keyName(prop.name);
+    if (!jsName || jsName.startsWith("--")) return;
+    const cssName = jsName.includes("-") ? jsName : kebab(jsName);
+    const excused = excusedRules(file, prop);
+    const seen = new Set();
+    for (const { text, node } of valueTexts(prop.initializer, jsName)) {
+      consumed.add(node);
+      const basic = basicRule(cssName, text);
+      const found = [...declarationLooks(cssName, text, { selector }).filter((l) => l.raw.length), ...(basic ? [{ kind: basic === "css-color" ? "colour" : basic.slice(4), rule: basic, raw: [text.trim().slice(0, 40)] }] : [])];
+      for (const look of found) {
+        const rule = look.rule.replace(/^css-/, "ts-");
+        if (seen.has(rule)) continue;
+        seen.add(rule);
+        out.push({ kind: look.kind, rule, raw: look.raw, line: lineOf(prop), prop: cssName, excused: excused.has(rule) });
+      }
+    }
+  };
+  /** `nested`: the object maps selectors to style objects (a CodeMirror theme), not properties to values. */
+  const walkStyle = (obj, selector, nested) => {
+    for (const prop of obj.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue;
+      const init = ts.isParenthesizedExpression(prop.initializer) ? prop.initializer.expression : prop.initializer;
+      if (ts.isObjectLiteralExpression(init)) {
+        if (nested) walkStyle(init, keyName(prop.name) ?? selector, true);
+        continue;
+      }
+      property(prop, selector);
+    }
+  };
+  const asObject = (expr) => {
+    while (expr && (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr))) expr = expr.expression;
+    return expr && ts.isObjectLiteralExpression(expr) ? expr : null;
+  };
+  const returnedObjects = (fn) => {
+    const body = fn.body;
+    if (!body) return [];
+    if (!ts.isBlock(body)) return [asObject(body)].filter(Boolean);
+    const found = [];
+    const scan = (n) => { if (ts.isFunctionLike(n)) return; if (ts.isReturnStatement(n) && n.expression) found.push(asObject(n.expression)); ts.forEachChild(n, scan); };
+    ts.forEachChild(body, scan);
+    return found.filter(Boolean);
+  };
+  const typedRecord = (obj) => { walkStyle(obj, undefined, false); for (const p of obj.properties) if (ts.isPropertyAssignment(p) && asObject(p.initializer)) walkStyle(asObject(p.initializer), undefined, false); };
+
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression)) {
+      const [owner, method] = [node.expression.expression.text, node.expression.name.text];
+      if (owner === "EditorView" && isOneOf(method, ["theme", "baseTheme"]) && asObject(node.arguments[0])) walkStyle(asObject(node.arguments[0]), undefined, true);
+      if (owner === "HighlightStyle" && method === "define" && node.arguments[0] && ts.isArrayLiteralExpression(node.arguments[0])) {
+        for (const el of node.arguments[0].elements) if (asObject(el)) walkStyle(asObject(el), undefined, false);
+      }
+    }
+    if (ts.isCallExpression(node) && node.typeArguments?.some((t) => typeMentionsCss(t, file))) {
+      const fn = node.arguments[0];
+      if (fn && ts.isFunctionLike(fn)) for (const o of returnedObjects(fn)) walkStyle(o, undefined, false);
+    }
+    if ((ts.isPropertyAssignment(node) || ts.isJsxAttribute(node)) && node.name && STYLE_PROP_NAME.test(ts.isJsxAttribute(node) ? node.name.getText(file) : keyName(node.name) ?? "")) {
+      const init = ts.isJsxAttribute(node) ? (node.initializer && ts.isJsxExpression(node.initializer) ? node.initializer.expression : undefined) : node.initializer;
+      const obj = asObject(init);
+      if (obj) walkStyle(obj, undefined, false);
+    }
+    if (ts.isVariableDeclaration(node) && typeMentionsCss(node.type, file) && node.initializer) {
+      const obj = asObject(node.initializer);
+      if (obj) typedRecord(obj);
+      else if (ts.isFunctionLike(node.initializer)) for (const o of returnedObjects(node.initializer)) walkStyle(o, undefined, false);
+    }
+    if ((ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) && typeMentionsCss(node.type, file) && asObject(node.expression)) walkStyle(asObject(node.expression), undefined, false);
+    if (ts.isFunctionLike(node) && typeMentionsCss(node.type, file)) for (const o of returnedObjects(node)) walkStyle(o, undefined, false);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+
+  // A colour literal outside any style property: a default colour, a palette entry, a stroke passed to a library.
+  const COLOUR_LITERAL = /^\s*#[0-9a-f]{3,8}\s*$|(?<![\w-])(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color-mix)\(/i;
+  const stringNodes = (node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
+    if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && !consumed.has(node) && COLOUR_LITERAL.test(node.text)) {
+      let holder = node;
+      while (holder.parent && !ts.isPropertyAssignment(holder) && !ts.isVariableStatement(holder) && !ts.isExpressionStatement(holder) && !ts.isReturnStatement(holder)) holder = holder.parent;
+      const excused = excusedRules(file, node).has("ts-color") || excusedRules(file, holder).has("ts-color");
+      out.push({ kind: "colour", rule: "ts-color", raw: [node.text.trim().slice(0, 40)], line: lineOf(node), prop: "(literal)", excused });
+    }
+    ts.forEachChild(node, stringNodes);
+  };
+  stringNodes(file);
   return out;
 }

@@ -161,6 +161,29 @@ try {
   await setKeyboard(0);
   const s2 = await page.evaluate(() => window.scrollY);
   check("keyboard closing does not scroll", Math.abs(s1 - s2) <= 1, `${s1} -> ${s2}`);
+  // 7. Enter on the last line when it is a checkbox item or a quote: the line Enter adds is the caret's line and
+  // ends above the bar, as it does on a plain line (those two continue the marks through the editor's own Enter).
+  for (const lastLine of ["- [ ] 項目", "> 引用文字", "- [ ] 項目 {due: 2099-01-01}"]) {
+    await setKeyboard(0);
+    await page.evaluate(() => (document.activeElement instanceof HTMLElement) && document.activeElement.blur());
+    const n = await api("/api/nodes", "POST", { title: `Enter ${Date.now()}`, markdown: `${body}\n\n${lastLine}` });
+    await open(n.json.id);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const idx = await page.locator(".md-editor-cm .cm-line").count() - 1;
+    await page.locator(".md-editor-cm .cm-line").nth(idx).scrollIntoViewIfNeeded();
+    const b = await lineIndexAt(idx).boundingBox();
+    // The right end of the line: the left end of a checkbox item is its checkbox.
+    await page.touchscreen.tap(b.x + b.width - 20, b.y + b.height / 2);
+    await page.waitForTimeout(300);
+    await setKeyboard(KEYBOARD);
+    await page.keyboard.press("End");
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(900);
+    g = await geometry();
+    check(`Enter after "${lastLine}": the new line ends above the bar`, g.barTop !== null && g.lineBottom !== null && g.lineBottom <= g.barTop, JSON.stringify(g));
+  }
+
   check("no script errors", errors.length === 0, errors.join(" | "));
 } finally {
   await browser.close();

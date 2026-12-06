@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { history, undo, undoDepth } from "@codemirror/commands";
-import { blockTaskWords, editorBlocks } from "../lib/editorBlocks";
+import { blockTaskWords, editorBlocks, taskNotice } from "../lib/editorBlocks";
 import { insertBlockTag, insertBlockTags } from "../lib/editorParagraphActions";
 import { writeBlockTagName } from "../lib/editorCompletion";
 
@@ -11,17 +11,18 @@ import { writeBlockTagName } from "../lib/editorCompletion";
 // editor was told (the reserved tag, whatever it is titled), not by the word `task`.
 
 const views: EditorView[] = [];
+let told: Parameters<Parameters<typeof taskNotice.of>[0]>[0][] = [];
 function open(doc: string, caret = 0, taskTag: string | null = "任務") {
   const parent = document.createElement("div");
   document.body.append(parent);
   const view = new EditorView({
     parent,
-    state: EditorState.create({ doc, selection: { anchor: caret }, extensions: [history(), editorBlocks, blockTaskWords.of(taskTag ? [taskTag] : [])] }),
+    state: EditorState.create({ doc, selection: { anchor: caret }, extensions: [history(), editorBlocks, blockTaskWords.of(taskTag ? [taskTag] : []), taskNotice.of((n) => told.push(n))] }),
   });
   views.push(view);
   return { view, text: () => view.state.doc.toString() };
 }
-afterEach(() => { views.splice(0).forEach((v) => { v.dom.parentElement?.remove(); v.destroy(); }); });
+afterEach(() => { told = []; views.splice(0).forEach((v) => { v.dom.parentElement?.remove(); v.destroy(); }); });
 
 describe("the task tag adds the checkbox", () => {
   it("menu / phone bar: a paragraph, a bullet and a numbered item", () => {
@@ -42,11 +43,13 @@ describe("the task tag adds the checkbox", () => {
     expect(e.text()).toBe("- [ ] 甲 {任務}\n\n- [ ] 乙 {任務}");
   });
 
-  it("leaves headings alone and other tags never add a box", () => {
-    const e = open("# 標題\n\n段落", 0);
+  it("a heading or a quote takes no task tag at all (and says so); other tags never add a box", () => {
+    const e = open("# 標題\n\n> 引用\n\n段落", 0);
     insertBlockTag(e.view, 0, "任務");
+    insertBlockTag(e.view, e.text().indexOf("引用"), "任務");
     insertBlockTag(e.view, e.text().indexOf("段落"), "idea");
-    expect(e.text()).toBe("# 標題 {任務}\n\n段落 {idea}");
+    expect(e.text()).toBe("# 標題\n\n> 引用\n\n段落 {idea}");
+    expect(told).toEqual([{ refused: "heading" }, { refused: "quote" }]);
   });
 
   it("does nothing when the editor knows no task tag", () => {
@@ -82,5 +85,85 @@ describe("the task tag adds the checkbox", () => {
     const e = open("", 0);
     e.view.dispatch({ changes: { from: 0, insert: "買牛奶 {任務}" }, userEvent: "input.paste" });
     expect(e.text()).toBe("買牛奶 {任務}");
+  });
+});
+
+describe("a paragraph of several lines becomes one task per line", () => {
+  const THREE = "買牛奶\n交報告\n讀第九章";
+  const AFTER = "- [ ] 買牛奶 {任務}\n- [ ] 交報告 {任務}\n- [ ] 讀第九章 {任務}";
+
+  it("menu / phone bar: the paragraph, one undo, and the person is told how many", () => {
+    const e = open(THREE, 0);
+    insertBlockTag(e.view, 0, "任務");
+    expect(e.text()).toBe(AFTER);
+    expect(told).toEqual([{ created: 3 }]);
+    expect(undoDepth(e.view.state)).toBe(1);
+    undo(e.view);
+    expect(e.text()).toBe(THREE);
+  });
+
+  it("a selection over the lines gives the same text", () => {
+    const e = open(THREE, 0);
+    insertBlockTags(e.view, 0, e.text().length, "任務");
+    expect(e.text()).toBe(AFTER);
+  });
+
+  it("typed: the closing } gives the same text", () => {
+    const e = open("買牛奶\n交報告\n讀第九章 {任務", 0);
+    const end = e.text().length;
+    e.view.dispatch({ changes: { from: end, insert: "}" }, selection: { anchor: end + 1 }, userEvent: "input.type" });
+    expect(e.text()).toBe(AFTER);
+  });
+
+  it("typed: the tag alone on a new last line gives each line above the tag, one undo", () => {
+    const e = open("買牛奶\n交報告\n讀第九章\n{任務", 0);
+    const end = e.text().length;
+    e.view.dispatch({ changes: { from: end, insert: "}" }, selection: { anchor: end + 1 }, userEvent: "input.type" });
+    expect(e.text()).toBe(AFTER);
+    expect(told).toEqual([{ created: 3 }]);
+    undo(e.view);
+    expect(e.text()).toBe("買牛奶\n交報告\n讀第九章\n{任務");
+  });
+
+  it("the picker gives the same text", () => {
+    const e = open("買牛奶\n交報告\n讀第九章 {ta", 16);
+    writeBlockTagName(e.view, e.text().indexOf("{") + 1, "任務");
+    expect(e.text()).toBe(AFTER);
+  });
+
+  it("a mixed selection: the lines, a list item and a single line each become what they should", () => {
+    const e = open("甲\n乙\n\n- 丙\n\n丁", 0);
+    insertBlockTags(e.view, 0, e.text().length, "任務");
+    expect(e.text()).toBe("- [ ] 甲 {任務}\n- [ ] 乙 {任務}\n\n- [ ] 丙 {任務}\n\n- [ ] 丁 {任務}");
+    expect(told).toEqual([{ created: 4 }]);
+    undo(e.view);
+    expect(e.text()).toBe("甲\n乙\n\n- 丙\n\n丁");
+  });
+
+  it("a selection with a heading skips the heading, tags the rest and says why", () => {
+    const e = open("# 標題\n\n甲\n乙", 0);
+    insertBlockTags(e.view, 0, e.text().length, "任務");
+    expect(e.text()).toBe("# 標題\n\n- [ ] 甲 {任務}\n- [ ] 乙 {任務}");
+    expect(told).toContainEqual({ refused: "heading" });
+  });
+
+  it("a typed } on a heading stays as typed and says why; the picker on a heading writes nothing", () => {
+    const typed = open("# 標題 {任務", 0);
+    typed.view.dispatch({ changes: { from: typed.text().length, insert: "}" }, userEvent: "input.type" });
+    expect(typed.text()).toBe("# 標題 {任務}");
+    expect(told).toEqual([{ refused: "heading" }]);
+    told = [];
+    const picked = open("# 標題 {ta", 8);
+    writeBlockTagName(picked.view, picked.text().indexOf("{") + 1, "任務");
+    expect(picked.text()).toBe("# 標題 {ta");
+    expect(told).toEqual([{ refused: "heading" }]);
+  });
+
+  it("other tags and a single line say nothing", () => {
+    const e = open("甲\n乙\n\n丙", 0);
+    insertBlockTag(e.view, 0, "idea");
+    insertBlockTag(e.view, e.text().indexOf("丙"), "任務");
+    expect(e.text()).toBe("甲\n乙 {idea}\n\n- [ ] 丙 {任務}");
+    expect(told).toEqual([]);
   });
 });

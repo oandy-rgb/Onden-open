@@ -54,7 +54,9 @@ export default defineConfig({
   },
   build: {
     outDir,
-    ...(reactDev ? { minify: false } : {}),
+    // Unminified with ONDEN_BROWSER_REACT_DEV=1, or with ONDEN_BROWSER_MINIFY=0 alone (production React, readable function
+    // names in a CPU profile: e2e/browser-app/hugeNoteTyping.mjs --save-profiles).
+    ...(reactDev || process.env.ONDEN_BROWSER_MINIFY === "0" ? { minify: false } : {}),
     emptyOutDir: false, // scripts/build-browser.mjs empties the folder once, before it adds the worker files
     rollupOptions: { input: fileURLToPath(new URL("./browser.html", import.meta.url)) },
   },

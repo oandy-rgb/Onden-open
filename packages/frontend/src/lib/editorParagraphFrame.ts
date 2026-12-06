@@ -8,6 +8,7 @@
 //   flashed  a one-press action (複製段落連結, 變成子筆記) ran: fades by itself.
 
 import { StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
+import { docString } from "./editorDocText";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 import { blockTagSlot, blockTagSlotsIn } from "@onden/markdown";
 
@@ -55,7 +56,7 @@ export const paragraphFrame: Extension = [frameField, frameTheme];
 
 /** The whole paragraphs the text `[from, to]` touches (one paragraph for a caret), or null where there is none. */
 export function paragraphRangeAt(view: EditorView, from: number, to = from): ParagraphRange | null {
-  const doc = view.state.doc.toString();
+  const doc = docString(view.state.doc);
   const slots = from === to ? [blockTagSlot(doc, from)].filter((slot) => slot !== null) : blockTagSlotsIn(doc, from, to);
   if (slots.length === 0) return null;
   return { from: Math.min(...slots.map((slot) => slot.start)), to: Math.max(...slots.map((slot) => slot.end)) };

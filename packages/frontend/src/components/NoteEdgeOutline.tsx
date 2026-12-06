@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useActiveHeading } from "../hooks/useActiveHeading";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { useT } from "../lib/i18n";
@@ -43,8 +43,8 @@ function Lines({ nodeId, headings }: { nodeId: string; headings: readonly NoteHe
  *  the reading view there. Not on a phone (no room beside the text) and not for a short note. */
 export default function NoteEdgeOutline({ nodeId, markdown }: { nodeId: string; markdown: string }) {
   const phone = useIsMobile();
-  // The headings are re-read a moment after typing stops, not on every key.
-  const settled = useDeferredValue(markdown);
-  const headings = useMemo(() => extractHeadings(settled), [settled]);
+  // `markdown` is the text as of the last pause in typing (OverviewEditor, hooks/useSettledText): the headings are
+  // re-read then, not on every key.
+  const headings = useMemo(() => extractHeadings(markdown), [markdown]);
   return phone || headings.length < OUTLINE_MIN_HEADINGS ? null : <Lines nodeId={nodeId} headings={headings} />;
 }

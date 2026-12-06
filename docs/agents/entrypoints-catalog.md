@@ -519,7 +519,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（130）
+## 共用邏輯（131）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1579,6 +1579,15 @@ export let held = new Map<string, number>();
 registerModuleState({ name: "example", scope: "workspace", clear: () => { held = new Map(); } });`
 - 取代：另寫一個只給測試用的 reset／forget 函式，靠每個測試自己記得呼叫；或失去權限時只清資料、不清模組裡的 Map
 - 為什麼：每個測試後（setup.ts）與失去工作區權限時（forgetWorkspace）都經這一份登記清單清狀態：範圍分 workspace／account／ui／page。登記的人說清楚清什麼，呼叫的人不必認識每個模組。守門：moduleState.guard.test.ts（lib/ 頂層有可變狀態或叫 …Store 的檔案要登記，未登記清單只減不增）。
+
+### 編輯器裡要從整份筆記推導東西：畫區塊（嵌入、圖片、公式、表格）、要整份文字的字串、編輯器旁的窗格要讀全文
+
+- 入口：`frontend/src/lib/editorRegions.ts`（`regionsToRedo`、`redrawRegions`）；`frontend/src/lib/editorDocText.ts`（`docString`）；`frontend/src/hooks/useSettledText.ts`（`useSettledText`、`SETTLE_MS`）　項目 `editor-long-note-work`
+- 寫法：`import { EditorState } from "@codemirror/state";
+import { docString } from "./lib/editorDocText";
+export const text = docString(EditorState.create({ doc: "# A" }).doc);`
+- 取代：StateField 每次按鍵重掃整份筆記、各處各呼叫 doc.toString()、每個旁邊的窗格各自加一份 debounce 或 useDeferredValue
+- 為什麼：一則 60 萬字的筆記，每處各掃一次全文，一個字就要好幾秒（issue #2391）。畫區塊的欄位用 regionsToRedo 只重做這次改到的區塊；整份文字的字串每個版本只做一次；旁邊的窗格讀停手後的文字，等待只在 useSettledText 一處。
 
 ### 要知道白板上哪些卡片是上下層（筆記的主要位置加捷徑），畫上下層線或排版
 

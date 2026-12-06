@@ -57,6 +57,9 @@ type Props = {
   onShowContent?: () => void;
   /** Honor the saved desktop visibility preference. */
   collapsed?: boolean;
+  /** The panel is on screen (the shell keeps it mounted and hides it with a class): off it, the 「功能」 rows are not
+   *  worked out. They read the whole note (slides, review cards), and the shell re-renders this panel on every save. */
+  onScreen?: boolean;
   /** The note's text is not on screen (another page, a board): only its tags, no tabs. */
   noHeadings?: boolean;
   /** Run a module's command on the open note (the 「功能」 tab's buttons). */
@@ -76,6 +79,7 @@ function NodeInspector({
   onSelectNode,
   onAttrUpsert, onAttrRemove, onTagsChanged, onOpenFullRelations, onShowContent,
   collapsed = false,
+  onScreen = true,
   noHeadings = false,
   onRunNoteCommand,
   functionNav = NO_NAV,
@@ -101,7 +105,7 @@ function NodeInspector({
   );
   const hasRelations = relations.length > 0;
   // The 「功能」 tab is about the note on screen: not on a board's card.
-  const functionsNode = noHeadings || !onRunNoteCommand ? null : node;
+  const functionsNode = noHeadings || collapsed || !onScreen || !onRunNoteCommand ? null : node;
   const nav = useMemo<NoteFunctionNav>(() => ({ ...functionNav, openNote: onSelectNode, showContent: onShowContent }), [functionNav, onSelectNode, onShowContent]);
   const { rows: functionRows, tasksStatus } = useNoteFunctions(functionsNode, nav, onRunNoteCommand ?? NO_RUN);
   const noteSwitches = useNoteSwitchList(functionsNode, canEdit);

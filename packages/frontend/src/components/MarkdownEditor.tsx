@@ -18,7 +18,7 @@ import type { ContentNode, NodeAttribute, SchemaField, Tag } from "../lib/api";
 import { editorLinks } from "../lib/editorLinks";
 import { publishCaret, registerEditorControls } from "../lib/editorCaretStore";
 import { composingEnded, composingField } from "../lib/editorComposing";
-import { blockTaskWords, editorBlocks } from "../lib/editorBlocks";
+import { blockTaskWords, editorBlocks, taskNotice } from "../lib/editorBlocks";
 import { lineTasks } from "../lib/editorCheckboxes";
 import { lineTasksOf } from "../lib/taskLineBoxes";
 import { carriedInUpdate, editorAnchors, setEditorAnchors } from "../lib/editorAnchors";
@@ -89,7 +89,7 @@ import { paragraphFrame } from "../lib/editorParagraphFrame";
 import { useBlockHistory } from "./useBlockHistory";
 import { confirmDialog } from "./ConfirmDialog";
 import { useBlockChildNote } from "../hooks/useBlockChildNote";
-import { activeFormats, formatKeyBindings, insertLink, listIndentWidth, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
+import { activeFormats, dispatchUserEdit, formatKeyBindings, insertLink, listIndentWidth, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
 import { afterPause } from "../lib/afterPause";
 import { INSERT_MEDIA_ACCEPT, pastedMediaFiles, splitDroppedFiles } from "../lib/mediaInsert";
 import { PDF_NOTE_ACCEPT } from "../lib/fileIntake";
@@ -312,6 +312,8 @@ function MarkdownEditor({
   onOpenWikilink, onImportModuleTag, canEditEmbedSource, blockCitations, onOpenBlockCitations, onOpenNoteHistory, mentions, suggestions, handToAi,
 }: Props, ref: React.Ref<MarkdownEditorHandle>) {
   const t = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
   const onInsertPageRef = useRef(onInsertPage);
   const onImportModuleTagRef = useRef(onImportModuleTag);
   onImportModuleTagRef.current = onImportModuleTag;
@@ -459,7 +461,7 @@ function MarkdownEditor({
     const view = stillOn(startedOn, (body) => appendBlock(body, snippet));
     if (!view) return;
     const pos = view.state.selection.main.head;
-    view.dispatch({
+    dispatchUserEdit(view, {
       changes: { from: pos, insert: snippet },
       selection: { anchor: pos + snippet.length },
     });
@@ -472,7 +474,7 @@ function MarkdownEditor({
     const { head, empty } = view.state.selection.main;
     // A caret still at the very start of a text that has some, in an editor nobody is typing in, was never placed.
     const pos = options?.endIfNoCaret && head === 0 && empty && !view.hasFocus && view.state.doc.length > 0 ? view.state.doc.length : head;
-    view.dispatch({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length } });
+    dispatchUserEdit(view, { changes: { from: pos, insert: text }, selection: { anchor: pos + text.length } });
     view.focus();
   }, []);
 
@@ -830,7 +832,7 @@ function MarkdownEditor({
         const v = stillOn(startedOn, (body) => appendBlock(body, text));
         if (!v) return;
         const from = Math.min(next.at, v.state.doc.length);
-        v.dispatch({ changes: { from, insert: text }, selection: { anchor: from + text.length } });
+        dispatchUserEdit(v, { changes: { from, insert: text }, selection: { anchor: from + text.length } });
       };
       void (async () => {
         if (next.insert === "media") {
@@ -929,7 +931,7 @@ function MarkdownEditor({
     if (!soft && line.text.length > 0) {
       const cut = splitTaggedParagraph(view.state.doc.toString(), pos);
       if (cut) {
-        view.dispatch({ changes: { from: cut.at, insert: cut.insert }, selection: { anchor: cut.caret }, userEvent: "input" });
+        dispatchUserEdit(view, { changes: { from: cut.at, insert: cut.insert }, selection: { anchor: cut.caret } });
         return true;
       }
     }
@@ -954,14 +956,14 @@ function MarkdownEditor({
       const left = listMark.trim() ? quoteMarks : quoteMarks.replace(/>[ \t]?$/, "");
       // Leaving the block altogether: a blank line stays above the caret, so what is typed next is a new paragraph.
       const gap = /\S/.test(left) ? "" : gapBeforeNewParagraph(view.state.doc, line.number);
-      view.dispatch({ changes: { from: line.from, to: line.to, insert: gap + left }, selection: { anchor: line.from + gap.length + left.length }, userEvent: "input" });
+      dispatchUserEdit(view, { changes: { from: line.from, to: line.to, insert: gap + left }, selection: { anchor: line.from + gap.length + left.length } });
       return true;
     }
     const quoteNext = quoteMarks ? quoteMarks.trimEnd() + " " : "";
     const listNext = isCheckbox ? listMark.replace(/\[[ xX]\]/, "[ ]")
       : /^\s*\d+\. $/.test(listMark) ? listMark.replace(/\d+/, (n) => String(Number(n) + 1)) : listMark;
     const prefix = `\n${quoteNext}${listNext}`;
-    view.dispatch({ changes: { from: at, insert: prefix }, selection: { anchor: at + prefix.length } });
+    dispatchUserEdit(view, { changes: { from: at, insert: prefix }, selection: { anchor: at + prefix.length } });
     return true;
   }, []);
 
@@ -980,9 +982,9 @@ function MarkdownEditor({
     const line = view.state.doc.lineAt(pos);
     if (LIST_ITEM_START.test(line.text)) {
       // A child item must start at or after its parent's content ("1. " is 3 wide: two spaces would leave it a sibling).
-      view.dispatch({ changes: { from: line.from, insert: " ".repeat(listIndentWidth(line.text)) } });
+      dispatchUserEdit(view, { changes: { from: line.from, insert: " ".repeat(listIndentWidth(line.text)) } });
     } else {
-      view.dispatch({ changes: { from: pos, insert: "  " } });
+      dispatchUserEdit(view, { changes: { from: pos, insert: "  " } });
     }
     return true;
   }, []);
@@ -991,11 +993,11 @@ function MarkdownEditor({
     if (view.composing) return false;
     const line = view.state.doc.lineAt(view.state.selection.main.head);
     if (line.text.startsWith("  ")) {
-      view.dispatch({ changes: { from: line.from, to: line.from + 2, insert: "" } });
+      dispatchUserEdit(view, { changes: { from: line.from, to: line.from + 2, insert: "" } }, "delete");
       return true;
     }
     if (line.text.startsWith("\t")) {
-      view.dispatch({ changes: { from: line.from, to: line.from + 1, insert: "" } });
+      dispatchUserEdit(view, { changes: { from: line.from, to: line.from + 1, insert: "" } }, "delete");
       return true;
     }
     return false;
@@ -1028,6 +1030,10 @@ function MarkdownEditor({
           editorBlocks,
           editorAnchors(() => nodeKeyRef.current),
           blockTaskTagRef.current.of(blockTaskWords.of(taskWords)),
+          taskNotice.of((notice) => addToast(
+            "created" in notice ? tRef.current("{n} tasks created", { n: notice.created })
+              : tRef.current(notice.refused === "heading" ? "A heading can't become a task. Put the words on a normal line first." : "A quote can't become a task. Put the words on a normal line first."),
+            "info")),
           lineTasksRef.current.of(lineTasks.of(noteLineTasksRef.current)),
           editorCitations((blockId, anchor) => openCitationsRef.current?.(blockId, anchor)),
           renderedExtensions,
@@ -1210,7 +1216,7 @@ function MarkdownEditor({
               e.preventDefault();
               const sel  = view.state.doc.sliceString(from, to);
               const link = `[${sel}](${pasted})`;
-              view.dispatch({
+              dispatchUserEdit(view, {
                 changes:   { from, to, insert: link },
                 selection: { anchor: from + link.length },
               });
@@ -1251,7 +1257,7 @@ function MarkdownEditor({
                     // length → RangeError (the rest of the images silently dropped).
                     // Clamp to the live doc before each insert.
                     const from = Math.min(cursor, view.state.doc.length);
-                    view.dispatch({
+                    dispatchUserEdit(view, {
                       changes: { from, insert: snippet },
                       selection: { anchor: from + snippet.length },
                     });

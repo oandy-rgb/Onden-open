@@ -508,5 +508,112 @@
     "settings/listValues.ts": 2
   },
   "fe-store-node-find": {},
-  "fe-store-write": {}
+  "fe-store-write": {},
+  "fe-ts-border-width": {
+    "components/CardNode.tsx": 3,
+    "components/MarkdownEditor.tsx": 1,
+    "components/SectionNode.tsx": 1,
+    "components/compare/TextCompareView.tsx": 1,
+    "lib/blockSafety/editorCitations.ts": 1,
+    "lib/editorBlocks.ts": 1,
+    "lib/editorCheckboxes.ts": 1,
+    "lib/editorTables.ts": 1
+  },
+  "fe-ts-color": {
+    "components/KnowledgeWorkspace.tsx": 1,
+    "components/SectionNode.tsx": 1,
+    "hooks/useGraphLayout.ts": 1,
+    "lib/canvasMinimap.ts": 1,
+    "lib/data/tagWriter.ts": 1,
+    "lib/edgeKinds.ts": 2,
+    "lib/editorLinks.ts": 1,
+    "lib/editorMarkdownLanguage.ts": 1,
+    "lib/ink/engine.ts": 1,
+    "lib/ink/penHover.ts": 1,
+    "lib/pageText/controller.ts": 1,
+    "lib/tagProjection.ts": 1
+  },
+  "fe-ts-control-height": {},
+  "fe-ts-duration": {
+    "lib/editorParagraphFrame.ts": 1
+  },
+  "fe-ts-easing": {
+    "lib/editorParagraphFrame.ts": 1
+  },
+  "fe-ts-focus-ring": {
+    "lib/editorEmbeds.ts": 2
+  },
+  "fe-ts-font-family": {
+    "components/CardNode.tsx": 2,
+    "components/MarkdownEditor.tsx": 1,
+    "lib/editorMarkdownLanguage.ts": 1,
+    "lib/editorMath.ts": 2
+  },
+  "fe-ts-font-size": {
+    "components/CardNode.tsx": 1,
+    "components/MarkdownEditor.tsx": 1,
+    "components/compare/TextCompareView.tsx": 1,
+    "lib/editorBlocks.ts": 1
+  },
+  "fe-ts-font-weight": {
+    "components/CardNode.tsx": 4,
+    "lib/editorCallouts.ts": 1,
+    "lib/editorFrontmatter.ts": 1,
+    "lib/editorMarkdownLanguage.ts": 6
+  },
+  "fe-ts-letter-spacing": {},
+  "fe-ts-line-height": {
+    "components/CardNode.tsx": 1,
+    "components/MarkdownEditor.tsx": 1,
+    "components/compare/TextCompareView.tsx": 1,
+    "lib/blockSafety/editorCitations.ts": 1,
+    "lib/editorBlocks.ts": 1,
+    "lib/editorCheckboxes.ts": 1,
+    "lib/editorFrontmatter.ts": 2,
+    "lib/editorMarkdownLanguage.ts": 2
+  },
+  "fe-ts-max-width": {},
+  "fe-ts-opacity": {
+    "components/KnowledgeWorkspace.tsx": 1,
+    "components/SectionNode.tsx": 1,
+    "hooks/useGraphLayout.ts": 5,
+    "lib/editorBlocks.ts": 1,
+    "lib/editorFrontmatter.ts": 1,
+    "lib/editorMath.ts": 2,
+    "lib/editorParagraphFrame.ts": 1
+  },
+  "fe-ts-position-fixed": {},
+  "fe-ts-radius": {
+    "components/CardNode.tsx": 1,
+    "components/SectionNode.tsx": 1,
+    "components/compare/TextCompareView.tsx": 2,
+    "lib/blockSafety/editorCitations.ts": 1,
+    "lib/editorBlocks.ts": 1,
+    "lib/editorCallouts.ts": 2,
+    "lib/editorCheckboxes.ts": 1,
+    "lib/editorEmbeds.ts": 1,
+    "lib/editorFrontmatter.ts": 1,
+    "lib/editorMarkdownLanguage.ts": 1,
+    "lib/editorTables.ts": 1
+  },
+  "fe-ts-shadow": {
+    "lib/editorBlocks.ts": 1,
+    "lib/editorCallouts.ts": 1,
+    "lib/editorMarkdownLanguage.ts": 1,
+    "lib/editorParagraphFrame.ts": 1
+  },
+  "fe-ts-spacing": {
+    "components/CardNode.tsx": 1,
+    "components/MarkdownEditor.tsx": 1,
+    "components/compare/TextCompareView.tsx": 5,
+    "lib/blockSafety/editorCitations.ts": 1,
+    "lib/editorBlocks.ts": 4,
+    "lib/editorCallouts.ts": 1,
+    "lib/editorEmbeds.ts": 2,
+    "lib/editorFrontmatter.ts": 1,
+    "lib/editorMarkdownLanguage.ts": 1,
+    "lib/editorMath.ts": 1,
+    "lib/editorTables.ts": 3
+  },
+  "fe-ts-z-index": {}
 }

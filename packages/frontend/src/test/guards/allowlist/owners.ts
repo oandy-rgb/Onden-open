@@ -51,6 +51,19 @@ export const COLOR_DATA_OWNERS: Record<string, string> = {
   "modules/tasks/tasks.css": "the task status hues (overdue, today, upcoming), light and dark",
 };
 
+/** Source files whose colour literals ARE data (what a person picked, what a file format needs), not the app's own colours (rule ts-color skips them). */
+// ratchet:list TS_COLOR_DATA_OWNERS
+export const TS_COLOR_DATA_OWNERS: Record<string, string> = {
+  "lib/ink/palette.ts": "the ink colours a person picks from, light and dark",
+  "lib/cardColors.ts": "the colours a card can be given; the card stores which one",
+  "modules/website/studio/StyleChoices.tsx": "the accent and surface colours offered as choices for the published site",
+  "lib/siteSettings.ts": "the published site's default accent colour, stored as site data",
+  "data/introSite.ts": "the sample site's own design data",
+  "settings/themeColor.ts": "the browser-chrome colour per theme (meta theme-color), which the page cannot read from CSS",
+  "modules/slides/exportPptx/": "colours written into the .pptx file; a file format cannot read CSS variables",
+  "modules/importers/": "fallback colours of the file being imported",
+};
+
 /** Where a layer may be pinned to the viewport (`position: fixed`): the overlay primitives. */
 // ratchet:list FIXED_POSITION_OWNERS
 export const FIXED_POSITION_OWNERS: readonly string[] = ["components/ui/"];

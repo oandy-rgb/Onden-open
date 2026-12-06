@@ -86,6 +86,28 @@ export const blockTaskWords = Facet.define<readonly string[], readonly string[]>
 
 const isTaskWord = (tag: string, words: readonly string[]) => isLineWord(tag, words);
 
+/** What the task tag did that the person should be told: `created` lines became tasks by one edit (reported from
+ *  two up: one task is plain to see), or the tag was refused because the block is a heading or a quote. */
+type TaskNotice = { created: number } | { refused: "heading" | "quote" };
+
+/** Who tells the person (MarkdownEditor: a toast). Without one the edit still happens, silently. */
+export const taskNotice = Facet.define<(notice: TaskNotice) => void, ((notice: TaskNotice) => void) | null>({
+  combine: (values) => values[0] ?? null,
+});
+
+/** Why the block at `pos` cannot take the tag `name`: it is the task tag and the block is a heading or a quote. Then
+ *  nothing may be written for it — a lone `{task}` there is a task that never counts — and the person is told
+ *  (`tellTask`). Null when the tag can go on. */
+export function taskTagRefusal(state: EditorState, doc: string, pos: number, name: string): "heading" | "quote" | null {
+  if (!isTaskWord(name.replace(/[\s{},]/g, ""), state.facet(blockTaskWords))) return null;
+  const edit = taskBoxEdit(doc, pos);
+  return edit && "refused" in edit ? edit.refused : null;
+}
+
+export function tellTask(state: EditorState, notice: TaskNotice): void {
+  state.facet(taskNotice)?.(notice);
+}
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 class TagChips extends WidgetType {
@@ -220,15 +242,24 @@ const boxWithTaskTag = EditorState.transactionFilter.of((tr) => {
   if (spots.length === 0) return tr;
   const doc = tr.newDoc.toString();
   const seen = new Set<number>();
-  const changes: { from: number; insert: string }[] = [];
+  const changes: { from: number; to: number; insert: string }[] = [];
+  let created = 0;
+  let refused: "heading" | "quote" | null = null;
   for (const pos of spots) {
     const slot = blockTagSlot(doc, pos);
     if (!slot?.braces || pos < slot.braces.from || pos >= slot.braces.to || seen.has(slot.start)) continue;
     seen.add(slot.start);
     if (!slot.tags.some((tag) => isTaskWord(tag, taskWords))) continue;
     const edit = taskBoxEdit(doc, slot.start);
-    if (edit) changes.push({ from: edit.at, insert: edit.insert });
+    if (edit && "refused" in edit) refused = edit.refused;
+    else if (edit) { changes.push(...edit.changes); created += edit.tasks; }
   }
+  if (refused) {
+    tellTask(tr.startState, { refused });
+    // A typed `}` stays what it was typed as; a tag written by a menu or the picker is not left behind half done.
+    if (changes.length === 0 && !tr.isUserEvent("input.type")) return {};
+  }
+  if (created >= 2) tellTask(tr.startState, { created });
   return changes.length === 0 ? tr : [tr, { changes, sequential: true }];
 });
 

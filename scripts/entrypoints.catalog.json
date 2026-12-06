@@ -278,6 +278,7 @@
       "rules": [
         "fe-native-element:dialog",
         "fe-css-position-fixed",
+        "fe-ts-position-fixed",
         "guard:interactionOwners"
       ],
       "why": "要使用者停下來回應的都用它（含確認）。它處理焦點鎖定、Esc、疊層與返回鍵；手寫的對話框常讓焦點跑到後面的頁面。"
@@ -680,6 +681,7 @@
       "replaces": "寫死的 #hex、rgb()、顏色名稱，以及舊的顏色別名（var(--accent)、--muted、--onden-text-muted…）",
       "rules": [
         "fe-css-color",
+        "fe-ts-color",
         "fe-css-legacy-token"
       ],
       "why": "顏色一律用 --ac-* token。寫死的顏色在深色模式和自訂主題下會不見或刺眼。",
@@ -697,7 +699,8 @@
       "use": "border-radius: var(--ac-radius-md);",
       "replaces": "寫死的 border-radius 數值",
       "rules": [
-        "fe-css-radius"
+        "fe-css-radius",
+        "fe-ts-radius"
       ],
       "why": "圓角用 token，整個 app 的圓潤程度才一致，改設計時改一處就好。",
       "useLang": "css"
@@ -714,7 +717,8 @@
       "use": "box-shadow: var(--ac-shadow-float);",
       "replaces": "寫死的 box-shadow",
       "rules": [
-        "fe-css-shadow"
+        "fe-css-shadow",
+        "fe-ts-shadow"
       ],
       "why": "陰影用 token；寫死的陰影在深色模式下常變成一圈髒灰。",
       "useLang": "css"
@@ -732,6 +736,7 @@
       "replaces": "寫死的 z-index 數字",
       "rules": [
         "fe-css-z-index",
+        "fe-ts-z-index",
         "guard:dup-b2-ui"
       ],
       "why": "疊層高低用 token 的層級名稱。亂寫數字會讓選單鑽到對話框底下，或提示蓋住鍵盤。",
@@ -749,7 +754,8 @@
       "use": "font-size: var(--ac-fs-small);",
       "replaces": "寫死的 font-size 數值",
       "rules": [
-        "fe-css-font-size"
+        "fe-css-font-size",
+        "fe-ts-font-size"
       ],
       "why": "字級用 token，使用者調字體大小時才會一起變；寫死的數字會留下一塊不跟著變的字。",
       "useLang": "css"
@@ -766,7 +772,8 @@
       "use": "padding: var(--ac-space-4);",
       "replaces": "寫死的 padding、margin、gap 數值（6px、10px…）",
       "rules": [
-        "fe-css-spacing"
+        "fe-css-spacing",
+        "fe-ts-spacing"
       ],
       "why": "間距只有 2／4／8／12／16／24／32／48 八級（--ac-space-*）；各處自己寫 6px、10px，畫面就會有五十種不同的留白，看起來不整齊。0 與 auto 不用 token。",
       "useLang": "css"
@@ -786,7 +793,8 @@
       "use": "line-height: var(--ac-lh-ui);",
       "replaces": "寫死的 line-height 數字（1.45、1.65…）",
       "rules": [
-        "fe-css-line-height"
+        "fe-css-line-height",
+        "fe-ts-line-height"
       ],
       "why": "行高用 --ac-lh-*，同一種文字在每個畫面疏密一致；寫死的數字會讓換行位置各畫面不同。normal 與 inherit 可以直接寫。",
       "useLang": "css"
@@ -806,7 +814,8 @@
       "use": "font-weight: var(--ac-fw-bold);",
       "replaces": "寫死的 font-weight（500、600、700、bold）",
       "rules": [
-        "fe-css-font-weight"
+        "fe-css-font-weight",
+        "fe-ts-font-weight"
       ],
       "why": "字重用 --ac-fw-*（regular／semibold／bold）；只有 @font-face 裡宣告可變字重範圍可以寫數字。",
       "useLang": "css"
@@ -823,7 +832,8 @@
       "use": "letter-spacing: var(--onden-tracking-tight);",
       "replaces": "寫死的 letter-spacing（0.02em、0.5px…）",
       "rules": [
-        "fe-css-letter-spacing"
+        "fe-css-letter-spacing",
+        "fe-ts-letter-spacing"
       ],
       "why": "字距用 --onden-tracking-*；中文介面幾乎不需要字距，需要時只在標題與全大寫小標籤用。0 與 normal 可以直接寫。",
       "useLang": "css"
@@ -840,7 +850,8 @@
       "use": "font-family: var(--ac-font-ui);",
       "replaces": "寫死的 font-family 名稱（ui-monospace、system-ui…）",
       "rules": [
-        "fe-css-font-family"
+        "fe-css-font-family",
+        "fe-ts-font-family"
       ],
       "why": "字體用 --ac-font-ui／prose／mono／kai；使用者換字體時才會一起變。@font-face 裡宣告字體名稱不算。",
       "useLang": "css"
@@ -857,7 +868,8 @@
       "use": "border: var(--ac-border-thin) solid var(--ac-line);",
       "replaces": "寫死的邊框粗細（1px、1.5px、2px、thin）",
       "rules": [
-        "fe-css-border-width"
+        "fe-css-border-width",
+        "fe-ts-border-width"
       ],
       "why": "邊框粗細只有 1／2／3 三級（--ac-border-thin／medium／thick）。方向 A 幾乎不用框線，先想能不能用淡色底或留白取代。",
       "useLang": "css"
@@ -874,7 +886,8 @@
       "use": "opacity: var(--ac-opacity-disabled);",
       "replaces": "寫死的 opacity（0.4、0.65、0.85…）",
       "rules": [
-        "fe-css-opacity"
+        "fe-css-opacity",
+        "fe-ts-opacity"
       ],
       "why": "透明度只有停用（0.5）與淡化（0.7）兩級；淡入淡出的 0 與 1 可以直接寫。能用顏色 token 表達層次時不要靠透明度。",
       "useLang": "css"
@@ -894,7 +907,8 @@
       "use": "transition: opacity var(--onden-motion-fast);",
       "replaces": "寫死的 transition／animation 時間（0.2s、150ms…）",
       "rules": [
-        "fe-css-duration"
+        "fe-css-duration",
+        "fe-ts-duration"
       ],
       "why": "動畫時間只有 120ms（--onden-motion-fast）與 200ms（--ac-duration-panel）；使用者開「減少動態」時這些 token 一起歸零。永遠循環的載入動畫（infinite）不受限。",
       "useLang": "css"
@@ -911,7 +925,8 @@
       "use": "transition: transform var(--onden-motion-fast) var(--onden-motion-ease);",
       "replaces": "寫死的緩動（ease、ease-out、cubic-bezier(…)）",
       "rules": [
-        "fe-css-easing"
+        "fe-css-easing",
+        "fe-ts-easing"
       ],
       "why": "緩動只有 --onden-motion-ease（進）與 --onden-ease-leave（出），動起來才像同一個 app。永遠循環的動畫（infinite）不受限。",
       "useLang": "css"
@@ -928,7 +943,8 @@
       "use": "min-height: var(--ac-control-md);",
       "replaces": "寫死的按鈕／輸入欄高度（26px、30px、36px、40px…）",
       "rules": [
-        "fe-css-control-height"
+        "fe-css-control-height",
+        "fe-ts-control-height"
       ],
       "why": "控制項高度桌面 28／32（--ac-control-sm／md）、觸控 44（--ac-tap）。規則只看「選擇器長得像控制項」的 height／min-height（button、input、含 btn／field／chip… 的 class），看不到的由外觀普查量。",
       "useLang": "css"
@@ -945,7 +961,8 @@
       "use": "max-width: var(--ac-prose-max);",
       "replaces": "寫死的 max-width（px、rem、ch）",
       "rules": [
-        "fe-css-max-width"
+        "fe-css-max-width",
+        "fe-ts-max-width"
       ],
       "why": "欄寬只有文字欄 640、頁面欄 720、對話框 560／400、側欄與選單 320（--ac-prose-max、--ac-list-max、--ac-width-*）。% 與 vw 不受限。",
       "useLang": "css"
@@ -962,7 +979,8 @@
       "use": "outline: var(--ac-focus-outline);\noutline-offset: var(--ac-focus-offset);",
       "replaces": "自己寫的 outline、outline-offset，以及在 :focus 規則裡用非焦點 token 的 box-shadow",
       "rules": [
-        "fe-css-focus-ring"
+        "fe-css-focus-ring",
+        "fe-ts-focus-ring"
       ],
       "why": "焦點框只有一種：2px 實線、焦點色、外距 2px（會被裁切的列用 --ac-focus-inset）。每個畫面長得一樣，鍵盤使用者才找得到焦點。",
       "useLang": "css"
@@ -2394,9 +2412,45 @@
       "use": "import { INK_PALETTE } from \"./lib/ink/palette\";",
       "replaces": "",
       "rules": [
-        "guard:color-swatches"
+        "guard:color-swatches",
+        "fe-ts-color"
       ],
       "why": "墨水顏色與筆的預設用它，最近用過的顏色才會在各處一致。"
+    },
+    {
+      "id": "data-colours",
+      "need": "要放一組當資料用的顏色（卡片色、站台強調色、主題色、匯出檔與匯入器的顏色）",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/cardColors.ts"
+        },
+        {
+          "file": "packages/frontend/src/modules/website/studio/StyleChoices.tsx"
+        },
+        {
+          "file": "packages/frontend/src/lib/siteSettings.ts"
+        },
+        {
+          "file": "packages/frontend/src/data/introSite.ts"
+        },
+        {
+          "file": "packages/frontend/src/settings/themeColor.ts"
+        },
+        {
+          "file": "packages/frontend/src/modules/slides/exportPptx/"
+        },
+        {
+          "file": "packages/frontend/src/modules/importers/"
+        }
+      ],
+      "use": "",
+      "useLang": "none",
+      "replaces": "",
+      "rules": [
+        "fe-ts-color"
+      ],
+      "why": "這些檔案裡的顏色字面值本身就是資料（使用者選的、檔案格式要的），不是介面的顏色；介面的顏色一律走 --ac-* token。新增這類檔案要登記在這裡並在 owners.ts 寫理由。"
     },
     {
       "id": "domain-writers",

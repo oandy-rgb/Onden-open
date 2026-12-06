@@ -68,6 +68,7 @@ const RECEIVED_EVENTS: Readonly<Record<string, Reach>> = {
   ai_edit_suggestion_items: { notThroughSync: "a decision is read from the items themselves (the note's suggestion bar, the inbox's filter of suggestions still waiting, services/inboxQueue.ts), never by /api/sync; the text an accept wrote arrives as the note's body, whose NODE_UPDATED re-ships it" },
   // a link's binding ships with the note it is written in (delta.ts note_link_bindings, for every re-shipped note): BLOCK_ANCHOR_LINKED on that note re-ships it, as a local link does
   block_link_bindings: { events: ["BLOCK_ANCHOR_LINKED"] },
+  stickers: { notThroughSync: "a person's stickers are read by /api/stickers, never by /api/sync; the writer's STICKER_* events are its own History of what was done there" },
 };
 
 // The map covers exactly what a bundle carries: a label without an entry would be taken silently (its rows written, no client told), an entry of a label

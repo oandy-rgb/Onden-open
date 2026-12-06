@@ -6,6 +6,10 @@
 //   * an event about a tag definition or one of its views: every member (tag
 //     definitions are global);
 //   * an event about a space: that space's members;
+//   * an event about a person's own data (PERSONAL_TARGETS: a sticker): only
+//     the actor who caused it, not even the workspace owner (each person has
+//     their own stickers, proposals/stickers-2026-12-06.md §8.3; the payload
+//     carries names);
 //   * any other event (workspace settings, members, tokens, agent tool calls,
 //     edges, outbox effects, reviews of other events): the workspace owner and
 //     the actor who caused it — but the actor only while the event names no
@@ -31,11 +35,15 @@ import { readableTrashedNodeIds } from "./readPolicy.js";
 const NOTE_TARGETS: readonly string[] = NODE_TARGET_TYPES;
 /** Target types about global tag definitions: every member sees the event. */
 const TAG_DEFINITION_TARGETS: readonly string[] = ["tag", "collection_view"];
+/** Target types about one person's own data: only the actor who caused the event sees it. */
+const PERSONAL_TARGETS: readonly string[] = ["sticker"];
 
 /** Who the reader is, for event visibility. Build it with eventAudience(). */
 export type EventAudience = {
   /** Live notes the reader can read, tasks included (readableNodeIdSet, from the caller's snapshot). */
   readable: ReadonlySet<string>;
+  /** The reader's own actor id: events about personal data (PERSONAL_TARGETS) show only to the actor who caused them. Null for a token or an anonymous reader. */
+  self: string | null;
   /** Events not about a note: "all" for the owner, "none" for a token or an
    *  anonymous reader, otherwise tag-definition events, events about the
    *  reader's spaces and the reader's own events. */
@@ -60,8 +68,8 @@ const sqlList = (types: readonly string[]) => `(${types.map((t) => `'${t}'`).joi
 /** The audience for `actor`; `readable` is the caller's readableNodeIdSet
  *  (all the reader's live notes, not only the ones a response carries). */
 export async function eventAudience(actor: ActorCtx | null, workspaceId: string, readable: ReadonlySet<string>): Promise<EventAudience> {
-  if (!actor || actor.tokenScope) return { readable, others: "none" };
-  if (await isWorkspaceOwner(actor)) return { readable, others: "all" };
+  if (!actor || actor.tokenScope) return { readable, self: null, others: "none" };
+  if (await isWorkspaceOwner(actor)) return { readable, self: actor.id, others: "all" };
   const spaces = await q<{ id: string }>(
     `SELECT m.space_id::text AS id FROM space_members m JOIN spaces s ON s.id = m.space_id
       WHERE s.workspace_id = $1 AND s.deleted_at IS NULL AND m.actor_id::text = $2`,
@@ -70,7 +78,7 @@ export async function eventAudience(actor: ActorCtx | null, workspaceId: string,
   const trashed = await readableTrashedNodeIds(actor, workspaceId);
   const allNotes = await db.selectFrom("content_nodes").select("id").where("workspace_id", "=", workspaceId).execute();
   const unreadableNoteIds = new Set(allNotes.map((r) => r.id).filter((id) => !readable.has(id) && !trashed.has(id)));
-  return { readable, others: { actorId: actor.id, spaceIds: spaces.rows.map((r) => r.id), unreadableNoteIds, hiddenTagIds: await hiddenTagIds(actor, workspaceId) } };
+  return { readable, self: actor.id, others: { actorId: actor.id, spaceIds: spaces.rows.map((r) => r.id), unreadableNoteIds, hiddenTagIds: await hiddenTagIds(actor, workspaceId) } };
 }
 
 /** The rule as a SQL predicate over an event row aliased `alias` (pushes its
@@ -79,11 +87,13 @@ export function eventVisibleSql(alias: string, audience: EventAudience, params: 
   const p = (value: unknown) => `$${params.push(value)}`;
   const note = `(${alias}.target_type IN ${sqlList(NOTE_TARGETS)} AND ${alias}.target_id = ANY(${p([...audience.readable])}::text[]))`;
   if (audience.others === "none") return note;
-  const other = `${alias}.target_type NOT IN ${sqlList(NOTE_TARGETS)}`;
-  if (audience.others === "all") return `(${note} OR ${other})`;
+  const personal = `(${alias}.target_type IN ${sqlList(PERSONAL_TARGETS)} AND ${alias}.actor_id::text = ${p(audience.self)})`;
+  const other = `${alias}.target_type NOT IN ${sqlList([...NOTE_TARGETS, ...PERSONAL_TARGETS])}`;
+  if (audience.others === "all") return `(${note} OR ${personal} OR ${other})`;
   const { actorId, spaceIds, unreadableNoteIds } = audience.others;
   const hiddenTagIds = audience.others.hiddenTagIds ?? new Set<string>();
   return `(${note}
+    OR ${personal}
     OR (${alias}.target_type IN ${sqlList(TAG_DEFINITION_TARGETS)}
         AND ${hiddenTagIds.size === 0 ? "true" : `${alias}.target_type = 'tag' AND NOT ${alias}.target_id = ANY(${p([...hiddenTagIds])}::text[])`})
     OR (${alias}.target_type = 'space' AND ${alias}.target_id = ANY(${p(spaceIds)}::text[]))
@@ -123,6 +133,7 @@ export function eventVisible(
 ): boolean {
   if (NOTE_TARGETS.includes(row.target_type)) return audience.readable.has(row.target_id);
   if (audience.others === "none") return false;
+  if (PERSONAL_TARGETS.includes(row.target_type)) return audience.self !== null && row.actor_id === audience.self;
   if (audience.others === "all") return true;
   if (TAG_DEFINITION_TARGETS.includes(row.target_type)) {
     const hiddenTagIds = audience.others.hiddenTagIds ?? new Set<string>();

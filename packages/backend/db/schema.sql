@@ -3958,6 +3958,7 @@ INSERT INTO schema_migrations (version) VALUES ('254_note_fields_are_units') ON 
 INSERT INTO schema_migrations (version) VALUES ('255_note_shown_bodies') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('256_space_sealing_reserved') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('257_rows_changed_notify') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('259_stickers') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -9104,3 +9105,44 @@ BEGIN
                    'FOR EACH STATEMENT EXECUTE FUNCTION onden_rows_changed(%s)', watched.tbl || '_rows_changed_delete', watched.tbl, args);
   END LOOP;
 END $$;
+
+-- 259: a person's stickers, one row per sticker, travelling between their devices (db/migrations/259_stickers.sql)
+CREATE TABLE IF NOT EXISTS stickers (
+  id           uuid PRIMARY KEY,
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  actor_id     uuid NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
+  name         text NOT NULL DEFAULT '',
+  set_name     text NOT NULL DEFAULT '',
+  content      jsonb NOT NULL,
+  source       text NOT NULL DEFAULT 'drawn',
+  origin       jsonb,
+  author       text NOT NULL DEFAULT '',
+  licence      text NOT NULL DEFAULT '',
+  favourite    boolean NOT NULL DEFAULT false,
+  deleted_at   timestamptz,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT stickers_content_object_chk CHECK (jsonb_typeof(content) = 'object')
+);
+CREATE INDEX IF NOT EXISTS stickers_actor_idx ON stickers (actor_id, deleted_at);
+
+CREATE OR REPLACE TRIGGER stickers_sync_stamp_insert AFTER INSERT ON stickers FOR EACH ROW WHEN (NOT sync_actor_is_session(NEW.actor_id::text))
+  EXECUTE FUNCTION sync_stamp_trigger('stickers', 'id', 'workspace_id', 'name=name,set=set_name,fav=favourite,deleted=deleted_at', '');
+CREATE OR REPLACE TRIGGER stickers_sync_stamp_update AFTER UPDATE ON stickers FOR EACH ROW
+  WHEN (NOT sync_actor_is_session(NEW.actor_id::text) AND (OLD.name IS DISTINCT FROM NEW.name OR OLD.set_name IS DISTINCT FROM NEW.set_name
+     OR OLD.favourite IS DISTINCT FROM NEW.favourite OR (OLD.deleted_at IS NULL) IS DISTINCT FROM (NEW.deleted_at IS NULL)))
+  EXECUTE FUNCTION sync_stamp_trigger('stickers', 'id', 'workspace_id', 'name=name,set=set_name,fav=favourite,deleted=deleted_at', '');
+CREATE OR REPLACE TRIGGER stickers_sync_stamp_delete AFTER DELETE ON stickers FOR EACH ROW WHEN (NOT sync_actor_is_session(OLD.actor_id::text))
+  EXECUTE FUNCTION sync_stamp_trigger('stickers', 'id', 'workspace_id', 'name=name,set=set_name,fav=favourite,deleted=deleted_at', '');
+
+-- every statement that writes it tells listeners which rows (migration 257)
+CREATE OR REPLACE TRIGGER stickers_rows_changed_insert AFTER INSERT ON stickers REFERENCING NEW TABLE AS onden_new_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION onden_rows_changed('id');
+CREATE OR REPLACE TRIGGER stickers_rows_changed_update AFTER UPDATE ON stickers REFERENCING OLD TABLE AS onden_old_rows NEW TABLE AS onden_new_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION onden_rows_changed('id');
+CREATE OR REPLACE TRIGGER stickers_rows_changed_delete AFTER DELETE ON stickers REFERENCING OLD TABLE AS onden_old_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION onden_rows_changed('id');
+
+-- the labels a change bundle carries (215 sync_carried_labels, for a restored server's renewal), in the order of dbUnits.ts CARRIED_LABELS
+CREATE OR REPLACE FUNCTION sync_carried_labels() RETURNS text[] AS $$
+  SELECT ARRAY['workspaces', 'actors', 'spaces', 'space_members', 'content_nodes', 'node_attributes', 'node_tags', 'node_edges', 'note_pointers', 'node_positions', 'note_anchor_places', 'block_anchors', 'block_nodes', 'block_node_tags', 'function_refs', 'rss_subscriptions', 'rss_mutes', 'rss_seen', 'external_calendars', 'actor_module_settings', 'ai_edit_suggestions', 'ai_edit_suggestion_items', 'actor_prefs', 'review_states', 'focus_sessions', 'block_link_bindings', 'stickers', 'content_nodes.tag_schema', 'spaces.capabilities', 'function_refs.config', 'workspaces.modules_off', 'workspaces.modules_confirmed']::text[];
+$$ LANGUAGE sql IMMUTABLE;

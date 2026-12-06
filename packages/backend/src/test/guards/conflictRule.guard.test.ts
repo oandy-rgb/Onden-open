@@ -11,6 +11,7 @@ const conflictRuleOf = (label: string): ConflictRule => UNIT_SOURCES.find((u) =>
 // ratchet:list later-wins-tables
 const LATER_WINS_TABLES: Readonly<Record<string, string>> = {
   rss_seen: "a person's seen mark on a feed article: the owner's decision of 2026-12-03 (proposal rss-seen-sync §6 question 2): the later wins, no conflict is kept or shown",
+  stickers: "a person's sticker's name, set, favourite and deleted state: the owner's decision 6 of 2026-12-06 (proposal stickers-2026-12-06 §8.3): the later rename or move wins, no conflict is shown",
 };
 
 describe("the tables that keep only the later write", () => {

@@ -90,6 +90,12 @@
   "wired": true,
   "snapshot": "rows"
  },
+ "stickers": {
+  "class": "stamped",
+  "note": "per sticker: name, set, favourite and deleted state each on their own, the later write of each wins; the content is written once with the row (it never changes); personal data (migration 259)",
+  "wired": true,
+  "snapshot": "rows"
+ },
  "actor_module_settings": {
   "class": "stamped",
   "note": "per key; personal data",

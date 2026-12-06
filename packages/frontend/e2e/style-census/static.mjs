@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 // Every kind that has a guard rule since 2026-11-17 is read by the guard's own detector, not a second one here.
-import { declarationContext, declarationLooks, iconLooks } from "../../scripts/appearanceLook.mjs";
+import { declarationContext, declarationLooks, iconLooks, tsStyleLooks } from "../../scripts/appearanceLook.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -21,6 +21,7 @@ const walk = (dir, ext) => readdirSync(dir).flatMap((n) => {
 });
 export const cssFiles = () => walk(SRC, [".css"]);
 export const tsxFiles = () => walk(SRC, [".tsx"]);
+export const tsFiles = () => walk(SRC, [".ts", ".tsx"]);
 const rel = (f) => relative(REPO, f);
 
 const VAR = /var\(\s*--[\w-]+\s*(?:,[^()]*(?:\([^)]*\)[^()]*)*)?\)/g;
@@ -128,6 +129,23 @@ export function scanTsx() {
     }
   }
   return { files, iconSize, stroke, inline, sizeUses };
+}
+
+/** Looks written as style objects in .ts/.tsx (CodeMirror themes, JSX / xyflow style objects, CSSProperties) and colour literals in code: the guard's detector, per kind. */
+export function scanTsStyles() {
+  const kinds = {};
+  let files = 0;
+  for (const file of tsFiles()) {
+    files++;
+    for (const look of tsStyleLooks(rel(file).replace(/^packages\/frontend\/src\//, ""), readFileSync(file, "utf8"))) {
+      const k = (kinds[look.kind] ||= { rawDecls: 0, excused: 0, raw: {}, byFile: {} });
+      if (look.excused) { k.excused++; continue; }
+      k.rawDecls++;
+      k.byFile[rel(file)] = (k.byFile[rel(file)] || 0) + 1;
+      for (const r of look.raw) k.raw[r] = (k.raw[r] || 0) + 1;
+    }
+  }
+  return { files, kinds };
 }
 
 /** A rule seen in the page → where it is written. Exact selector first, then each comma part, then its last class. */

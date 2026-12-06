@@ -190,6 +190,10 @@
 
 - **行內符號只淡化不隱藏**，文字本身永遠不改；整塊的東西三種畫法各選一種（都在 `lib/editorRendered.ts` 這一組）：永遠是成品（勾選框 `lib/editorCheckboxes`，點一下走 `taskToggleEdit`）、
   點了才變原文（表格 `lib/editorTables`、嵌入、公式）、只加樣式不換字（提示框 `lib/editorCallouts`）。輸入法組字中（`composingField`）三樣都不新增、移除或替換 widget。新增「畫成品」的東西先選一種。
+- **任務字（`{task}`）一次寫好框**：套用任務字時，同一次編輯（一次復原）給那一塊勾選框（`@onden/markdown` 的 `taskBoxEdit`，伺服器 `syncTaskLine` 共用）。
+  好幾行組成的一段（中間沒空行）一行一件：每個非空行變成 `- [ ] 那行 {task}`，段落原有的標記帶到每一行，完成後提示「已建立 N 件任務」；最後一行只有標籤（Enter 後才打 `{task}`）時，上面每行帶標籤、刪掉只剩標籤的那行；本來就寫成 `[ ] …` 的行只補 `- `。
+  伺服器端同一規則：在任務頁勾選或排時間給一件還沒有框的「好幾行段落」任務，筆記會拆成好幾件，只有第一行跟著變，其他行成為新的未完成任務。
+  標題與引用做不到：不寫標籤，提示原因（`taskTagRefusal`、`taskNotice`）；手打的 `}` 保持原樣但同樣提示。
 - **內文的 `#` 永遠只是 Markdown**；段落標籤輸入入口是 `{`（`detectPopupTrigger` 的 `blocktag`）。所有輸入清單（`{`、`((`、`[[`、`@`、`/`）共用 `popupBlockedAt`（`lib/editorCompletion`，讀語法樹：
   程式碼區塊、行內程式碼、公式不跳；```` ```steps ```` 例外；沒關上的行內 `$` 不擋）。建議順序由 `getCompletions` 擁有。
 - **小功能**：標題收起只是顯示（`lib/editorFold.ts`，快捷鍵 `Ctrl+Shift+[`／`]` 只綁標題收起，不用 CodeMirror 的 `foldKeymap`，它在 AltGr 鍵盤會吃字；記在 `PREFS.editorFolds`）；

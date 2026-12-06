@@ -2,10 +2,10 @@
 // what to tell the author. allowlist.guard.test.ts (every file, against the baseline) and
 // scripts/checkEditedFile.mjs (the file an agent just wrote) both call frontendViolations, so a rule added
 // here is enforced in both places.
-import { iconLooks } from "../../../../scripts/appearanceLook.mjs";
+import { iconLooks, TS_LOOK_RULES, tsStyleLooks } from "../../../../scripts/appearanceLook.mjs";
 import { CSS_RULES, cssViolations, type CssRule } from "./css";
 import { appStoreInlineSelectorLines, appStoreReachLines, appStoreWriteLines, editorScrollMarginLines, focusStealLines, keyboardStateLines, intrinsicElementSites, literalApiWriteLines, PLATFORM_GLOBALS, platformGlobalSites, searchInputSites, storeNodeFindLines, UI_ELEMENTS, viewportClampLines } from "./detect";
-import { COLOR_DATA_OWNERS, CSS_EXEMPT, ELEMENT_OWNERS, FIXED_POSITION_OWNERS, FLOATING_PLACEMENT_OWNERS, inOwners, PLATFORM_OWNERS, SEARCH_FIELD_OWNERS } from "./owners";
+import { COLOR_DATA_OWNERS, CSS_EXEMPT, ELEMENT_OWNERS, FIXED_POSITION_OWNERS, FLOATING_PLACEMENT_OWNERS, inOwners, PLATFORM_OWNERS, SEARCH_FIELD_OWNERS, TS_COLOR_DATA_OWNERS } from "./owners";
 
 export interface Violation { rule: string; line: number; what: string; owner: string }
 export interface RuleMeta { what: string; owner: string }
@@ -42,6 +42,12 @@ const ICON_META: Record<string, RuleMeta> = {
   "fe-icon-stroke": { what: "an icon strokeWidth={n} that is not 1.5", owner: "strokeWidth 1.5, the one icon line weight in docs/agents/appearance-rules.md" },
 };
 
+/** The look rules for styles written as objects in .ts/.tsx: the CSS rule's message, for the same kind (appearance-rules.md §五). */
+const TS_STYLE_META: Record<string, RuleMeta> = Object.fromEntries(TS_LOOK_RULES.map((rule) => {
+  const css = CSS_META[rule.replace(/^ts-/, "css-") as CssRule];
+  return [`fe-${rule}`, { what: `${css.what} written in TS code (a style object, or a colour literal)`, owner: css.owner }];
+}));
+
 /** Every rule id with its message, in the order the guard reports them (a rule with no violation still gets a test). */
 export const RULE_META: Record<string, RuleMeta> = {
   ...Object.fromEntries(PLATFORM_GLOBALS.map((g) => [`fe-platform-global:${g}`, { what: g, owner: `the owner file listed for ${g} in allowlist/owners.ts` }])),
@@ -58,6 +64,7 @@ export const RULE_META: Record<string, RuleMeta> = {
   "fe-editor-scroll-margin": { what: "EditorView.scrollMargins (how far the caret stays from the edges while writing)", owner: "lib/editorKeyboard (the one owner of \"the caret stays above the keyboard and the bar\")" },
   ...Object.fromEntries(CSS_RULES.map((r) => [`fe-${r}`, CSS_META[r]])),
   ...ICON_META,
+  ...TS_STYLE_META,
 };
 
 /** Whether the allowlist guards look at this file at all (`rel` is the path under src/). Tests and test helpers are not app code. */
@@ -80,6 +87,14 @@ export function frontendViolations(rel: string, source: string): Violation[] {
   const out = rel.endsWith(".tsx") && !inOwners(rel, Object.keys(CSS_EXEMPT))
     ? iconLooks(rel, source).filter((look) => look.off).map((look) => make(`fe-${look.rule}`, look.line))
     : [];
+  if (!inOwners(rel, Object.keys(CSS_EXEMPT))) {
+    for (const look of tsStyleLooks(rel, source)) {
+      if (look.excused) continue;
+      if (look.rule === "ts-position-fixed" && inOwners(rel, FIXED_POSITION_OWNERS)) continue;
+      if (look.rule === "ts-color" && inOwners(rel, Object.keys(TS_COLOR_DATA_OWNERS))) continue;
+      out.push(make(`fe-${look.rule}`, look.line));
+    }
+  }
   out.push(...platformGlobalSites(rel, source)
     .filter(({ name }) => !inOwners(rel, PLATFORM_OWNERS[name]!.owners))
     .map(({ name, line }) => make(`fe-platform-global:${name}`, line)));

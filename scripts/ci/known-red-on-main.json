@@ -15,7 +15,8 @@
       "evidence": "`ONDEN_SAW_SEED=431708 npm run test:pglite -- src/test/stampedSawThreeNodes.integration.test.ts` on main 5a09dcf0f (and on real Postgres 16): seed 431709 red, note B 10 parent null on A vs the re-made note on B/C (#1974 item 2); also red on 5f1345be2, b92bfdc4d, 28e430ece, 620032418 (https://github.com/oandy-rgb/Onden/pull/2039#issuecomment-7387680737)",
       "replay": "ONDEN_SAW_SEED=431708 npm run test:pglite -- src/test/stampedSawThreeNodes.integration.test.ts",
       "added": "2026-12-04",
-      "until": "2026-12-11"
+      "until": "2026-12-18",
+      "extended": "https://github.com/oandy-rgb/Onden/issues/2357#issuecomment-7452149924"
     }
   ]
 }

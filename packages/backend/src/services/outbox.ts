@@ -463,6 +463,10 @@ let kickChain: Promise<void> = Promise.resolve();
 /** Passes queued or running. */
 let kickPasses = 0;
 
+// Every drain call still running, the ones a route fires after answering (`void drainOutbox({ id })`: a new feed's
+// first fetch, an approved effect) included. Those are the request's own work, finishing after its reply.
+const drainsRunning = new Set<Promise<unknown>>();
+
 function kickOutboxDrain(): void {
   if (!instantDrainArmed || kickQueued) return; // the queued pass will see our row
   kickQueued = true;
@@ -479,8 +483,12 @@ function kickOutboxDrain(): void {
   });
 }
 
-// A pass still queued or running when the database closes finishes first (dbClose.ts onBeforePoolEnd).
-onBeforePoolEnd("outbox", { pending: () => kickPasses, drain: async () => { await kickChain; } });
+// A pass still queued or running when the database closes finishes first (dbClose.ts onBeforePoolEnd), and so does
+// a drain a route kicked directly.
+onBeforePoolEnd("outbox", {
+  pending: () => kickPasses + drainsRunning.size,
+  drain: async () => { await kickChain; await awaitOutboxDrains(); },
+});
 
 /** Tests only: arm the instant drain with an injected performer (no real
  *  git/GitHub/embed I/O) so enqueue→performed can be asserted without the
@@ -518,14 +526,30 @@ export async function _disarmInstantDrainForTests(): Promise<void> {
  * row runs. `perform` is injectable so tests can drive the state machine
  * without real git/GitHub I/O.
  */
-export async function drainOutbox(opts: {
+export function drainOutbox(opts: DrainOptions = {}): Promise<{ done: number; retried: number; dead: number }> {
+  const pass = drainOnce(opts);
+  drainsRunning.add(pass);
+  void pass.finally(() => drainsRunning.delete(pass)).catch(() => undefined);
+  return pass;
+}
+
+type DrainOptions = {
   limit?: number;
   perform?: Perform;
   /** Overrides every effect's timeout (tests). */
   timeoutMs?: number;
   workspaceId?: string; // scope the drain (tests; the reconciler drains all)
   id?: string;          // scope to ONE row (the inbox approve's immediate kick)
-} = {}): Promise<{ done: number; retried: number; dead: number }> {
+};
+
+/** Resolves once no drain call is running, counting ones that start while it waits. Closing the pool waits for it
+ *  (above); like awaitAllDispatchers, a test that compares rows after a request whose drain the route did not wait
+ *  for calls it, so a late write is not blamed on the next request. */
+export async function awaitOutboxDrains(): Promise<void> {
+  while (drainsRunning.size > 0) await Promise.allSettled([...drainsRunning]);
+}
+
+async function drainOnce(opts: DrainOptions): Promise<{ done: number; retried: number; dead: number }> {
   if (draining) return { done: 0, retried: 0, dead: 0 };
   draining = true;
   // The whole body is wrapped so `draining` is ALWAYS reset. Previously

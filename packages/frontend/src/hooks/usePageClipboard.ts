@@ -207,5 +207,7 @@ export function usePageClipboard(options: PageClipboardOptions) {
     return () => { for (const stop of stops) stop(); };
   }, [enabled, copy, paste]);
 
-  return { frame, setFrame, carry, copy: () => copy(), paste: () => paste(), undoPaste, redoPaste, forget, canUndoPaste, canRedoPaste };
+  /** What the frame holds right now, without copying it (「存成貼紙」); null, with the same hint as copy, when it holds nothing. */
+  const take = useCallback((): BoardClip | null => clipInFrame(), [clipInFrame]);
+  return { frame, setFrame, carry, copy: () => copy(), paste: () => paste(), take, undoPaste, redoPaste, forget, canUndoPaste, canRedoPaste };
 }

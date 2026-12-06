@@ -15,13 +15,16 @@
 // A control switches the claim off for one route and expects the sweep to see it.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
-// realPostgresAlso: a route that finishes its work after answering (an approved effect) only showed up on real Postgres.
+// realPostgresAlso: a route that finishes its work after answering (an approved effect, a new feed's first fetch) only
+// showed up on real Postgres; each send waits for that work (backgroundSettled) before the rows are compared.
 
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { APP_CSP_REPORT_PATH } from "@onden/markdown/contract";
 import { q } from "../db.js";
-import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
+import { awaitAllDispatchers, inflightNodeIds } from "../services/dispatcherQueue.js";
+import { awaitOutboxDrains } from "../services/outbox.js";
+import { __setFeedFetchForTests } from "../modules/rss/fetch.js";
 import { getRestoreJob } from "../services/backupRestoreJobs.js";
 import { committedIdempotencyKey } from "../spine/idempotency.js";
 import { resolvePeerCredential } from "../services/peerAdmission.js";
@@ -106,7 +109,7 @@ async function send(who: SweepSide, method: string, route: string, req: SweepReq
     ]);
     const text = await res.text();
     if (res.status === 202) await waitForRestoreJob(who, text);
-    await awaitAllDispatchers();
+    await backgroundSettled();
     return { status: res.status, text };
   } finally {
     session.externalId = null;
@@ -140,13 +143,24 @@ async function isDeviceRequest(who: SweepSide, req: SweepRequest): Promise<boole
   return bearer !== undefined && (await resolvePeerCredential(bearer)) !== null;
 }
 
-/** The workspace's rows once nothing more lands: some routes start their work after answering (an approved effect is
- *  performed by a drain the route does not wait for), and that is the first send's doing, not the retry's. */
+/** Work a request started and did not wait for: its cascades, and the outbox drains a route kicks after answering
+ *  (an approved effect, a new feed's first fetch). A drain lasts as long as its effect (a DNS lookup, a fetch), so
+ *  watching the rows for a quiet moment does not see it; waiting for the drain does. Each can start the other. */
+async function backgroundSettled(): Promise<void> {
+  do {
+    await awaitAllDispatchers();
+    await awaitOutboxDrains();
+  } while (inflightNodeIds().length > 0);
+}
+
+/** The workspace's rows once nothing more lands: some routes start their work after answering, and that is the first
+ *  send's doing, not the retry's. */
 async function settledSnapshot(ws: string): Promise<Map<string, string>> {
+  await backgroundSettled();
   let last = await snapshot(ws);
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 25));
-    await awaitAllDispatchers();
+    await backgroundSettled();
     const now = await snapshot(ws);
     if (diffSnapshots(last, now).length === 0) return now;
     last = now;
@@ -242,6 +256,29 @@ describe.skipIf(!enabled)("a retry with the same idempotency key writes once, on
     expect((await send(side, "PATCH", time, { json: { day_start_hour: (was + 1) % 7 } }, randomUUID())).status).toBe(200);
     expect(JSON.parse((await send(side, "PATCH", time, { json: { day_start_hour: was } }, timeKey)).text)).toEqual({ deduped: true });
     expect(await hour()).toBe((was + 1) % 7);
+  });
+
+  it("control: a feed's first fetch that ends after the reply counts as the first send's", async () => {
+    // POST /api/rss/opml answers, then fetches each new feed on the outbox (subscriptions.ts importOpml). A slow fetch
+    // whose failure mark (outbox attempts, the source's last_error) landed after the reply was read as the retry
+    // writing again (#2484). The fetch here takes far longer than a quiet moment between two snapshots.
+    const side = await sideOf("rtLateDrain");
+    const route = writes.find((r) => keyOf(r) === "POST /api/rss/opml")!;
+    const url = `https://feed.test/late-${STAMP}.xml`;
+    const req: SweepRequest = { json: { opml: `<?xml version="1.0"?><opml version="2.0"><body><outline text="Late" xmlUrl="${url}"/></body></opml>` } };
+    __setFeedFetchForTests(async () => {
+      await new Promise((r) => setTimeout(r, 1_500));
+      throw new Error("feed unreachable");
+    });
+    try {
+      expect((await send(side, route.method, route.path, req, randomUUID())).status).toBe(200);
+      await settledSnapshot(side.ws);
+      const marked = await q<{ last_error: string | null }>(`SELECT last_error FROM rss_subscriptions WHERE workspace_id = $1 AND url = $2`, [side.ws, url]);
+      expect(marked.rows).toEqual([{ last_error: "feed unreachable" }]);
+      expect(await retryFailures(route, side, "L")).toEqual([]);
+    } finally {
+      __setFeedFetchForTests(null);
+    }
   });
 
   it("control: a route that does not record its key is caught", async () => {

@@ -1,0 +1,8 @@
+.stickers-setting { display: flex; flex-direction: column; gap: var(--ac-space-2); }
+.stickers-setting-title { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.stickers-setting-note { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); }
+.stickers-setting-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ac-space-1); }
+.stickers-setting-row { display: flex; align-items: center; gap: var(--ac-space-2); flex-wrap: wrap; min-height: 44px; }
+.stickers-setting-name { flex: 1 1 8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stickers-setting-set { color: var(--ac-muted); font-size: var(--ac-fs-small); }
+.stickers-setting-edit { display: flex; flex-wrap: wrap; gap: var(--ac-space-1); align-items: center; width: 100%; }

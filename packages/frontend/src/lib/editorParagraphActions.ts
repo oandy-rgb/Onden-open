@@ -8,6 +8,7 @@
 // `#word` is never written here: only `{name}` on the block applies a tag.
 
 import type { EditorView } from "@codemirror/view";
+import { docString } from "./editorDocText";
 import { writeClipboard } from "./clipboard";
 import { addBlockTag, blockLinkSource, blockLinkText, blockTagSlot, blockTagSlotsIn, embedLine, listLinkTargets, type LinkTarget } from "@onden/markdown";
 import { anchorStartingAt } from "./editorAnchors";
@@ -183,7 +184,7 @@ export function startWikilink(view: EditorView): void {
  *  item or heading (with its section). A quote, table or code block stays where
  *  it is (the server refuses them too: services/blockChildNote.ts). */
 export function canMoveToChild(view: EditorView, pos: number): boolean {
-  const slot = blockTagSlot(view.state.doc.toString(), pos);
+  const slot = blockTagSlot(docString(view.state.doc), pos);
   return slot !== null && slot.kind !== "quote";
 }
 

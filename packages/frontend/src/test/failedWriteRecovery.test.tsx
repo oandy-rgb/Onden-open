@@ -74,6 +74,21 @@ describe("FailedWriteRecovery (data-loss recovery)", () => {
     expect(screen.getByRole("button", { name: "Copy to clipboard" })).toBeInTheDocument();
   });
 
+  it("draws only the beginning of a very long input; copying still takes all of it (issue #2391)", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(<FailedWriteRecovery />);
+    const long = `${"書籤 [影片](https://www.youtube.com/watch?v=abcdefghijk)\n".repeat(4000)}最後一行`;
+    dispatchFailure({ method: "PATCH", path: "/api/nodes/n", body: JSON.stringify({ markdown: long }) });
+    const shown = document.querySelector(".fwr-content")!.textContent!;
+    expect(shown.length).toBeLessThan(5000);
+    expect(shown).not.toContain("最後一行");
+    expect(screen.getByText(/Only the beginning is shown here/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy to clipboard" })); });
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(String((writeText.mock.calls[0] as unknown[])[0])).toContain("最後一行");
+  });
+
   it("mirrors the lost write to localStorage so it survives a reload", () => {
     const { unmount } = render(<FailedWriteRecovery />);
     dispatchFailure({ method: "POST", path: "/api/nodes", body: JSON.stringify({ markdown: "do not lose me" }) });

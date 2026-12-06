@@ -16,6 +16,7 @@ const { drafts } = await import("../lib/data");
 const { useAgentMentions } = await import("../hooks/useAgentMentions");
 const { replaceAllAnchors } = await import("../lib/blockAnchorStore");
 const { holdAnchored } = await import("./helpers/anchoredText");
+const { useSettledText, SETTLE_MS } = await import("../hooks/useSettledText");
 
 const apiMock = vi.mocked(api);
 const queued: AgentSessionBrief = {
@@ -130,6 +131,38 @@ describe("handing a note to an AI with a skill", () => {
     await waitFor(() => expect(drafts.flush).toHaveBeenCalled());
     expect(posts()).toHaveLength(0);
     expect(result.current.markdown).toContain("@ai /[[摘要論文]]");
+  });
+});
+
+// As the note editor wires it: the cards read the text as of the last pause in typing (hooks/useSettledText), and
+// what is written or sent starts from the text as typed this moment.
+const mountTyping = (initial: string) =>
+  renderHook(() => {
+    const [markdown, setMarkdown] = useState(initial);
+    const settled = useSettledText(markdown, "n1");
+    return { markdown, setMarkdown, ...useAgentMentions({ nodeId: "n1", markdown: settled, liveMarkdown: markdown, canEdit: true, online: true, onMarkdownChange: setMarkdown }) };
+  });
+
+describe("pressing a button right after typing", () => {
+  it("a skill button keeps what was just typed", async () => {
+    route();
+    const { result } = mountTyping("我的讀書筆記");
+    act(() => result.current.setMarkdown("我的讀書筆記，剛打的字"));
+    act(() => result.current.handOff("摘要論文"));
+    expect(result.current.markdown).toBe("我的讀書筆記，剛打的字\n\n@ai /[[摘要論文]]\n");
+    await waitFor(() => expect(posts()).toHaveLength(1), { timeout: SETTLE_MS * 5 });
+    expect(result.current.markdown).toBe("我的讀書筆記，剛打的字\n\n@ai /[[摘要論文]]\n");
+  });
+
+  it("send asks about the mention's words as just typed", async () => {
+    route();
+    const { result } = mountTyping("@ai 幫我");
+    await waitFor(() => expect(result.current.known).not.toBeNull());
+    const key = result.current.cards[0]!.key;
+    act(() => result.current.setMarkdown("@ai 幫我整理這段"));
+    await act(async () => { await result.current.act(key, "send"); });
+    expect(posts()).toHaveLength(1);
+    expect(JSON.parse(posts()[0]![1]!.body as string)).toEqual({ node_id: "n1", block_text: "@ai 幫我整理這段" });
   });
 });
 

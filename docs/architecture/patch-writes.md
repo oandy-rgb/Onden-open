@@ -18,7 +18,7 @@
 | 角色 | 唯一入口 |
 | --- | --- |
 | 產生差異、套用差異、雜湊 | `@onden/markdown` 的 `textPatch.ts`（`makePatch`／`applyPatch`／`hashText`） |
-| 前端什麼時候把「整份＋原稿」換成差異 | `lib/data/patchedBody.ts`，由 `writeQueue.ts` 在**送出當下**呼叫 |
+| 前端什麼時候把「整份＋原稿」換成差異 | `lib/data/patchedBody.ts`，由 `writeQueue.ts` 在**送出當下**呼叫（同一次送出會問兩次：keepalive 大小檢查與送出；同一份請求只算一次差異） |
 | 伺服器把差異還原成「新值」與「原稿」 | `services/patchedValue.ts` 的 `resolvePatched` |
 
 - **線上格式**：整份值 `X` 的欄位改送 `X_patch`（筆記內文 `markdown_patch`；手寫 `ink_data`、白板筆層 `board_ink` 與頁面圖層 `page_text`／`page_images` 為 `value_patch`）。

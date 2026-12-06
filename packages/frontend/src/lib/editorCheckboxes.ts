@@ -88,6 +88,15 @@ export function checkboxRanges(view: Pick<EditorView, "state">, from: number, to
   return out;
 }
 
+/** Whether line `lineFrom`..`lineTo` holds an unticked drawn box (as written in the text): what the paragraph tools ask on every render
+ *  to offer 「變成任務」. Reads the editor's own syntax tree (incremental), so a key in a long note costs that line, not a parse of the
+ *  whole note; the conversion itself re-checks with the renderer's parser (MarkdownEditor `unconvertedTaskAt`). */
+export function hasUntickedBoxOnLine(state: EditorState, lineFrom: number, lineTo: number): boolean {
+  // Most lines have no `[ ]` at all: answered without the tree.
+  if (!state.doc.sliceString(lineFrom, lineTo).includes("[ ]")) return false;
+  return checkboxRanges({ state }, lineFrom, lineTo).some((r) => state.doc.sliceString(r.from + 1, r.from + 2) === " ");
+}
+
 function build(view: EditorView): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   for (const { from, to } of view.visibleRanges) {

@@ -7,8 +7,8 @@
 # green run proves little; this catches it before merge (docs/agents/testing.md).
 # Backend tests need a database: DATABASE_URL must name a *_test database; with ONDEN_DB_DRIVER unset the script
 # uses PGlite, like the cloud verification runs.
-# Needs bash 4 (mapfile). Skipped on purpose: *.fuzz.test.ts (vitest's default config excludes them; `npm run test:fuzz`
-# runs them), and anything outside packages/{backend,frontend,markdown,site,contract}. packages/frontend/test-astro
+# Needs bash 4 (mapfile). Skipped on purpose, and named in the output: files the package's vitest config excludes (*.fuzz.test.ts,
+# *.lean.test.ts: they run under their own config; scripts/lib/vitestCollects.mjs asks vitest), and anything outside packages/{backend,frontend,markdown,site,contract}. packages/frontend/test-astro
 # files run with their own config (vitest.astro.config.ts). vitest filters by substring, so `a.test.ts` also runs a
 # sibling `a.test.tsx`; the script says so when that happens.
 # Every run gets its own random shuffle seed (--sequence.seed), printed before the run and again when it fails, so a red
@@ -36,11 +36,27 @@ else
     | grep -E '^packages/(backend|frontend|markdown|site|contract)/.*\.test\.tsx?$' | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 fi
 
-kept=()
+# Keep only the files the package's vitest config collects (scripts/lib/vitestCollects.mjs reads its include and exclude):
+# `vitest run <excluded file>` finds no test file and exits 1. One question per package and config, not per file.
+vitest_config() { [[ "${1#packages/*/}" == test-astro/* ]] && echo vitest.astro.config.ts; }
+declare -A groups=()
 for f in "${files[@]}"; do
-  if [[ "$f" == *.fuzz.test.* ]]; then echo "skip $f (a fuzz test: run it with npm run test:fuzz)"; else kept+=("$f"); fi
+  pkg=${f#packages/}; pkg=${pkg%%/*}
+  key="$pkg|$(vitest_config "$f")"
+  groups[$key]+="${f#packages/$pkg/}"$'\n'
 done
-files=("${kept[@]+"${kept[@]}"}")
+kept=()
+for key in "${!groups[@]}"; do
+  pkg=${key%%|*}; cfg=${key#*|}
+  mapfile -t rels < <(printf '%s' "${groups[$key]}")
+  collected=$(cd "packages/$pkg" && node ../../scripts/lib/vitestCollects.mjs ${cfg:+--config "$cfg"} "${rels[@]}") \
+    || { echo "could not read packages/$pkg's vitest config to see which changed files it collects" >&2; exit 2; }
+  for rel in "${rels[@]}"; do
+    if grep -qxF "$rel" <<< "$collected"; then kept+=("packages/$pkg/$rel")
+    else echo "skip packages/$pkg/$rel (its vitest config excludes it: a fuzz or Lean test, run under its own config)"; fi
+  done
+done
+mapfile -t files < <(printf '%s\n' "${kept[@]+"${kept[@]}"}" | grep . | sort)
 
 if [ ${#files[@]} -eq 0 ]; then echo "No test files changed since $base_ref; nothing to repeat."; exit 0; fi
 

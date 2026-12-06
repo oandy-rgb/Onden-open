@@ -41,8 +41,9 @@ export default defineConfig({
   } },
   test: {
     include: ["src/**/*.test.ts"],
-    // *.fuzz.test.ts run by `npm run test:fuzz` (vitest.fuzz.config.ts).
-    exclude: ["dist/**", "node_modules/**", "src/**/*.fuzz.test.ts"],
+    // *.fuzz.test.ts run by `npm run test:fuzz` (vitest.fuzz.config.ts); *.lean.test.ts by `npm run test:lean`
+    // (vitest.lean.config.ts: they need the Lean model's executable, built only in CI's weekly job).
+    exclude: ["dist/**", "node_modules/**", "src/**/*.fuzz.test.ts", "src/**/*.lean.test.ts"],
     // The *.integration.test.ts files all run against ONE shared onden_test and
     // each scrubs workspace-scoped tables in beforeAll (content_nodes, etc.).
     // Run files serially so one file's beforeAll can't delete another file's

@@ -60,7 +60,7 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "PUT /api/nodes/:id/position": (o) => ({ params: { id: o.note }, json: { surface: "graph", x: 1, y: 2 } }),
   "PUT /api/nodes/:id/tags/:tagId": (o, r) => ({ params: { id: o.otherNote, tagId: r.tag } }),
   "DELETE /api/nodes/:id/tags/:tagId": (o, r) => ({ params: { id: o.note, tagId: r.tag } }),
-  "POST /api/nodes/:id/paragraphs/:blockId/reassign": (o, r) => ({ params: { id: o.note, blockId: r.child }, json: { at: 0, body_hash: HASH } }),
+  "POST /api/nodes/:id/paragraphs/:blockId/reassign": (o, r) => ({ params: { id: o.blockNote, blockId: o.block }, json: { at: Number(r.blockAt), body_hash: r.blockNoteHash } }),
 
   // ── tags ─────────────────────────────────────────────────────────────────
   "POST /api/tags": (_o, r) => ({ json: { name: "sweeptagnew", parent_id: r.tag } }),
@@ -285,7 +285,6 @@ export const NO_POSITIVE: Array<{ route: string; reason: string }> = [
   { route: "POST /api/review/:nodeId/undo-grade", reason: "undoes the caller's last grade, and the world has none (grading it first would need the caller's session clock); the cross passes reach the lookup" },
   { route: "POST /api/tasks/focus/:id/end", reason: "ends a RUNNING session, and a person has one running at a time: a running one in the world would make POST /api/tasks/focus (same caller) a 409. The cross passes still reach the lookup (the request is valid)" },
   { route: "POST /api/nodes/:id/expand-child", reason: "needs a note whose body is exactly one embed line of its child; the sweep world has none (the request is otherwise valid, so the cross passes reach the lookup)" },
-  { route: "POST /api/nodes/:id/paragraphs/:blockId/reassign", reason: "needs a block row (a paragraph anchor) with a matching body hash; the world has none" },
   { route: "POST /api/mcp/sessions/:id/claim", reason: "the runner's side: only the agent's own resident token may pull a session (403 for a person); the sweep signs in as the workspace owner, so it can only see the refusal" },
   { route: "POST /api/mcp/sessions/:id/events", reason: "the runner's side: only the session token minted by claim may log to a session (403 'does not belong to this session'); the sweep signs in as the workspace owner" },
   { route: "POST /api/snapshot", reason: "fills only an EMPTY workspace of its own (409 join_not_empty: the sweep's workspaces hold notes); the request names nothing of A and writes nothing when refused. The positive case (200, two digests agree, the workspace is the database's) is src/test/stampedSnapshotTwoProcess.integration.test.ts, on real Postgres and PGlite, and the two-node PGlite route test in stampedSnapshot.integration.test.ts" },

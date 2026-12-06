@@ -12,6 +12,7 @@ import { db } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { StatusError } from "../../statusError.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
+import { withIdempotencyClaim } from "../../spine/idempotency.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import { assertAuthority, writesAsPerson } from "../../spine/authority.js";
 import { stampTransaction } from "../../spine/stamps.js";
@@ -40,7 +41,9 @@ export async function reassignBlockNodeAnchor(input: {
   actor: ActorCtx; workspaceId: string; noteId: string; blockNodeId: string; at: number; bodyHash: string;
 }): Promise<void> {
   const { workspaceId, noteId, blockNodeId } = input;
-  await withEventTransaction(workspaceId, async () => {
+  // Not a mutate() write, so it claims the request's key itself: a retry after a lost reply must not confirm the paragraph twice.
+  await withIdempotencyClaim(workspaceId, (claim) => withEventTransaction(workspaceId, async () => {
+    await claim();
     const actor = await resolveCurrentActor(input.actor, workspaceId);
     // Re-pointing an anchor moves where the paragraph's task, schedule and links point, and BLOCK_ANCHOR_CONFIRMED has no inverse
     // (restoreContract.ts): never a temporary session's (PR #1856 round 5).
@@ -60,5 +63,5 @@ export async function reassignBlockNodeAnchor(input: {
     await rehomeAnchor(workspaceId, row.anchor_id, noteId, note.markdown, span);
     await recordAnchorEvent(workspaceId, noteId, ANCHOR_EVENTS.confirmed, row.anchor_id, { actor },
       { parentVersion: input.bodyHash, device: null, how: "confirmed" });
-  });
+  }));
 }

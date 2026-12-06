@@ -8,6 +8,7 @@ import { eventPositionHeader } from "./eventPositionHeader.js";
 import { noteReplayedPosition } from "./spine/eventPosition.js";
 import { getWorkspaceId, pool } from "./db.js";
 import { mutate, requireActor, withIdempotencyKey, committedIdempotencyKey, UnauthorizedError } from "./spine/mutate.js";
+import { IdempotentReplay, spendIdempotencyKey } from "./spine/idempotency.js";
 import { apiOnError } from "./httpError.js";
 import { readJsonBody } from "./routes/params.js";
 import { log } from "./logger.js";
@@ -345,7 +346,10 @@ app.use("*", clientProtocolGate());
 // circuit to {deduped:true} → silent data loss. The claim now happens via q()
 // INSIDE spine mutate()'s transaction (see mutate.ts), so the key persists iff
 // the write commits. A genuine replay throws IdempotentReplay there, which the
-// error boundary maps to 200 {deduped:true} (httpError.ts).
+// error boundary maps to 200 {deduped:true} (httpError.ts). After a 2xx that
+// claimed nothing, the key is spent here (below), so every accepted request
+// with a key answers its retry with {deduped:true}
+// (idempotentRetrySweep.integration.test.ts checks every write route).
 app.use("*", async (c, next) => {
   if (!["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method)) return next();
   const key = c.req.header("idempotency-key");
@@ -362,7 +366,19 @@ app.use("*", async (c, next) => {
     noteReplayedPosition(committed.position);
     return c.json({ deduped: true }, 200);
   }
-  return withIdempotencyKey(key, next);
+  return withIdempotencyKey(key, async () => {
+    await next();
+    if (c.res.status < 200 || c.res.status >= 300 || !c.get("actor")) return;
+    // An accepted request whose key nothing claimed (an "already like that" answer, or a write outside mutate) spends it
+    // now, so a retry after a lost reply is acknowledged instead of running against whatever changed in between. A
+    // write claims its key in its own transaction (spine/idempotency.ts); this is a no-op then. The answer stands
+    // either way: the work is done, and turning it into an error would invite the very retry this guards against.
+    try {
+      await spendIdempotencyKey(await getWorkspaceId());
+    } catch (err) {
+      if (!(err instanceof IdempotentReplay)) log.error("idempotency", `could not record the key of ${c.req.method} ${c.req.path}`, { err });
+    }
+  });
 });
 
 // Lookup of the System actor (external_id='system') seeded at migration time.

@@ -197,10 +197,12 @@ function hash53(text: string): [number, number] {
 
 type LegacyFields = { pages?: Record<number, InkDocument>; annotations?: Array<{ id: string; type?: unknown }> };
 
-/** What identifies a stroke: strokes are immutable once committed, so its id,
- *  style and extent say everything an edit could change (the points themselves
- *  are not hashed: a save of a long drawing would cost more than the drawing). */
-function strokeKey(s: { id?: unknown; color?: unknown; size?: unknown; toolId?: unknown; points?: unknown }): unknown {
+/** What identifies a stroke, the one place that decides "is this the same stroke": its id, style, point
+ *  count and first and last point. A stroke's points change only by moving or scaling a selection, which
+ *  moves every point, so these say everything an edit could change (the points themselves are not hashed:
+ *  a save of a long drawing would cost more than the drawing). The app's page saver (lib/ink pageSignature)
+ *  and the legacy fingerprint both use it. */
+export function strokeKey(s: { id?: unknown; color?: unknown; size?: unknown; toolId?: unknown; points?: unknown }): unknown {
   const pts = Array.isArray(s.points) ? s.points : [];
   return [s.id, s.color, s.size, s.toolId, pts.length, pts[0], pts[pts.length - 1]];
 }

@@ -32,6 +32,9 @@ export type InkOp =
   | { type: "snap"; stroke: InkStroke; shape: InkShape }
   /** Strokes and shapes moved together (the board's selection). */
   | { type: "move"; strokeIds: string[]; shapeIds: string[]; dx: number; dy: number }
+  /** Strokes and shapes moved and scaled together (the selection frame's corner drag); the items as they were and as they became,
+   *  so undo gives back exactly the old points (no inverse arithmetic to drift). */
+  | { type: "reshape"; before: { strokes: InkStroke[]; shapes: InkShape[] }; after: { strokes: InkStroke[]; shapes: InkShape[] } }
   | {
       type: "erase";
       before: ErasedIntervals;

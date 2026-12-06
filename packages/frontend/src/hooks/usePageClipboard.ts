@@ -8,6 +8,10 @@
 // 歷史版本（`historyVersion`），復原前任一個不同（工具列插入、鍵盤刪除、在頁上畫…都會讓它變）就不整次退回；
 // 按到頁面時也直接作廢（`forget`），因為別頁的筆跡在另一個堆疊。
 // 貼完框留在貼上的範圍上（維持選取）。
+//
+// 搬移／縮放（`carry`）：拖動框或拉四角放開時，舊框裡的筆跡、文字框、圖片一起走到新框（等比例，
+// lib/ink/frameTransform）。各部分一樣各走自己的寫入（筆跡 `transformItems`、文字框 `placeBoxes`、圖片 `placeImages`，
+// 各一個復原步驟），再記成同一個「整次」步驟，所以復原一次退回一次搬移；規則同貼上。
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { InkRegion } from "@onden/markdown/ink";
@@ -17,8 +21,8 @@ import { writeClipboard } from "../lib/clipboard";
 import { onDocument } from "../lib/globalEvents";
 import { t } from "../lib/i18n";
 import {
-  extractLayers, isEmptyInkClip, isEmptyLayers, layersInRect, pageClipBounds, placeLayers, shiftIntoView,
-  type InkPageSession,
+  extractLayers, isEmptyInkClip, isEmptyLayers, layersInRect, mapImage, mapTextBox, pageClipBounds, placeLayers, shiftIntoView,
+  type FrameMap, type InkPageSession,
 } from "../lib/ink";
 import type { PageImagesController } from "../lib/pageImages";
 import { visiblePageBand } from "../lib/pageImages";
@@ -81,6 +85,52 @@ export function usePageClipboard(options: PageClipboardOptions) {
     return true;
   }, [clipInFrame]);
 
+  /** Make an edit that changed `counts` history steps on each stack the one undo / redo step it was. */
+  const recordStep = useCallback((pageKey: string, engine: NonNullable<ReturnType<PageClipboardOptions["session"]["engineOf"]>>, counts: { ink: number; text: number; image: number }) => {
+    const { session, texts, pics } = o.current;
+    const run = (direction: "undo" | "redo") => () => {
+      const live = session.engineOf(pageKey);
+      if (counts.ink && !live) return;
+      for (let i = 0; i < counts.ink; i++) live![direction]();
+      for (let i = 0; i < counts.text; i++) texts?.[direction]();
+      for (let i = 0; i < counts.image; i++) pics?.[direction]();
+    };
+    // The engine itself counts: a page whose engine was replaced is not the one edited.
+    const at = () => {
+      const live = session.engineOf(pageKey);
+      return `${live === engine ? live.historyVersion() : "gone"}/${texts?.historyVersion ?? 0}/${pics?.historyVersion ?? 0}`;
+    };
+    step.current = { undo: run("undo"), redo: run("redo"), at, atNow: at() };
+    undone.current = null;
+  }, []);
+
+  /** The frame moved or was resized from `from` to `to`: everything it held goes along, as one undo step. */
+  const carry = useCallback((from: InkRegion, to: InkRegion): boolean => {
+    const { session, texts, pics, pageSize, readOnly } = o.current;
+    const size = pageSize(from.page), engine = session.engineOf(from.page);
+    if (readOnly || !size || !engine) return false;
+    const rect = (r: InkRegion) => ({ x1: r.x, y1: r.y, x2: r.x + r.w, y2: r.y + r.h });
+    const map: FrameMap = { from: rect(from), to: rect(to) };
+    const contents = { texts: texts?.boxes(from.page) ?? [], images: pics?.images(from.page) ?? [] };
+    const held = layersInRect(contents, map.from);
+    const inkSel = engine.itemsInRect(map.from);
+    const counts = { ink: 0, text: 0, image: 0 };
+    if ((inkSel.strokeIds.length > 0 || inkSel.shapeIds.length > 0) && engine.transformItems(inkSel, map)) counts.ink = 1;
+    if (texts && held.textIds.length > 0) {
+      const before = texts.historyVersion;
+      texts.placeBoxes(from.page, held.textIds, (box) => mapTextBox(box, map, size));
+      if (texts.historyVersion !== before) counts.text = 1;
+    }
+    if (pics && held.imageIds.length > 0) {
+      const before = pics.historyVersion;
+      pics.placeImages(from.page, held.imageIds, (image) => mapImage(image, map, size));
+      if (pics.historyVersion !== before) counts.image = 1;
+    }
+    if (counts.ink + counts.text + counts.image === 0) return false;
+    recordStep(from.page, engine, counts);
+    return true;
+  }, [recordStep]);
+
   const paste = useCallback((clip: BoardClip | null = peekBoardClip()): boolean => {
     const { session, texts, pics, mainVisiblePage, pageSize, readOnly } = o.current;
     if (readOnly) return false;
@@ -112,23 +162,10 @@ export function usePageClipboard(options: PageClipboardOptions) {
       w: Math.max(24, Math.round(pasted.x2 - pasted.x1)), h: Math.max(24, Math.round(pasted.y2 - pasted.y1)),
     };
     setFrame(region);
-    const run = (direction: "undo" | "redo") => () => {
-      const live = session.engineOf(pageKey);
-      if (inkCount && !live) return;
-      for (let i = 0; i < inkCount; i++) live![direction]();
-      for (let i = 0; i < textCount; i++) texts?.[direction]();
-      for (let i = 0; i < imageCount; i++) pics?.[direction]();
-    };
-    // The engine itself counts: a page whose engine was replaced is not the one pasted on.
-    const at = () => {
-      const live = session.engineOf(pageKey);
-      return `${live === engine ? live.historyVersion() : "gone"}/${texts?.historyVersion ?? 0}/${pics?.historyVersion ?? 0}`;
-    };
-    step.current = { undo: run("undo"), redo: run("redo"), at, atNow: at() };
-    undone.current = null;
+    recordStep(pageKey, engine, { ink: inkCount, text: textCount, image: imageCount });
     o.current.onPasted();
     return true;
-  }, []);
+  }, [recordStep]);
 
   /** One undo / redo for the last paste, while it is still the last thing done (no stack has moved since). */
   const stepPaste = useCallback((direction: "undo" | "redo"): boolean => {
@@ -170,5 +207,5 @@ export function usePageClipboard(options: PageClipboardOptions) {
     return () => { for (const stop of stops) stop(); };
   }, [enabled, copy, paste]);
 
-  return { frame, setFrame, copy: () => copy(), paste: () => paste(), undoPaste, redoPaste, forget, canUndoPaste, canRedoPaste };
+  return { frame, setFrame, carry, copy: () => copy(), paste: () => paste(), undoPaste, redoPaste, forget, canUndoPaste, canRedoPaste };
 }

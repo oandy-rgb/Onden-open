@@ -19,6 +19,31 @@ const ids = (raw: string) => {
 
 const S1 = stroke("s1"), S2 = stroke("s2"), S3 = stroke("s3");
 
+describe("moving a stroke merges per id", () => {
+  const moved = (s: InkStroke, dx: number): InkStroke => ({ ...s, points: s.points.map(([x, y]) => [x + dx, y] as [number, number]) });
+
+  it("A moves a stroke while B draws a new one: both stay, the moved position is kept", () => {
+    const base = page([S1]);
+    const a = page([moved(S1, 100)]);
+    const b = page([S1, S2]);
+    for (const [stored, incoming] of [[a, b], [b, a]] as const) {
+      const result = merged(base, stored, incoming);
+      expect(result.conflicts).toEqual([]);
+      expect(ids(result.value)).toEqual(expect.arrayContaining(["s1", "s2"]));
+      const d = decodeInk(result.value);
+      expect(d.kind === "page" && d.doc.strokes.find((s) => s.id === "s1")!.points[0]).toEqual([100, 0]);
+    }
+  });
+
+  it("A and B move the same stroke to different places: a conflict is reported and no stroke is lost", () => {
+    const base = page([S1]);
+    const result = merged(base, page([moved(S1, 100)]), page([moved(S1, 300)]));
+    expect(result.conflicts).toEqual([{ kind: "stroke", id: "s1" }]);
+    expect(ids(result.value)).toEqual(["s1"]);
+    expect(merged(base, page([moved(S1, 300)]), page([moved(S1, 100)])).value).toBe(result.value);
+  });
+});
+
 describe("ink codec — the stored format round-trips unchanged", () => {
   const fixtures: string[] = [
     JSON.stringify({ version: 1, strokes: [

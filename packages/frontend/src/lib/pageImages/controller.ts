@@ -87,6 +87,15 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
     this.persist();
   }
 
+  /** Several pictures move and scale together (the select frame): one undo step, saved now. */
+  placeImages(pageKey: string, ids: readonly string[], place: (image: PageImage) => ImageRect): void {
+    if (this.readOnlyValue) return;
+    const picked = new Set(ids);
+    if (!this.images(pageKey).some((image) => picked.has(image.id))) return;
+    this.change(pageKey, (images) => images.map((image) => (picked.has(image.id) ? { ...image, ...place(image), updated_at: this.stamp() } : image)));
+    this.persist();
+  }
+
   /** A drag that was cancelled: the picture goes back to where it started. */
   cancelPreview(): void {
     if (this.dragging === null) return;

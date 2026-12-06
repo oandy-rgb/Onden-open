@@ -121,6 +121,23 @@ export class InkModel {
     this.record(op);
   }
 
+  /** Replace the chosen strokes and shapes with `map`ped copies (same ids), as one undo step. */
+  reshapeItems(strokeIds: ReadonlySet<string>, shapeIds: ReadonlySet<string>, map: { stroke: (s: InkStroke) => InkStroke; shape: (s: InkShape) => InkShape }): boolean {
+    if (this.readOnly) return false;
+    const before = { strokes: this.strokes.filter((s) => strokeIds.has(s.id)).map(cloneStroke), shapes: structuredClone(this.shapes.filter((s) => shapeIds.has(s.id))) };
+    if (before.strokes.length + before.shapes.length === 0) return false;
+    const op: Extract<InkOp, { type: "reshape" }> = { type: "reshape", before, after: { strokes: before.strokes.map(map.stroke), shapes: before.shapes.map(map.shape) } };
+    this.applyReshape(op.after);
+    this.record(op);
+    return true;
+  }
+
+  private applyReshape(items: { strokes: InkStroke[]; shapes: InkShape[] }): void {
+    const strokes = new Map(items.strokes.map((s) => [s.id, s])), shapes = new Map(items.shapes.map((s) => [s.id, s]));
+    this.strokes = this.strokes.map((s) => (strokes.has(s.id) ? cloneStroke(strokes.get(s.id)!) : s));
+    this.shapes = this.shapes.map((s) => (shapes.has(s.id) ? structuredClone(shapes.get(s.id)!) : s));
+  }
+
   private translate(op: Extract<InkOp, { type: "move" }>, sign: 1 | -1): boolean {
     const strokes = new Set(op.strokeIds), shapes = new Set(op.shapeIds);
     const dx = op.dx * sign, dy = op.dy * sign;
@@ -172,6 +189,9 @@ export class InkModel {
       case "move":
         this.translate(op, -1);
         break;
+      case "reshape":
+        this.applyReshape(op.before);
+        break;
     }
     this.redoStack.push(op);
     return true;
@@ -205,6 +225,9 @@ export class InkModel {
       }
       case "move":
         this.translate(op, 1);
+        break;
+      case "reshape":
+        this.applyReshape(op.after);
         break;
     }
     this.undoStack.push(op);

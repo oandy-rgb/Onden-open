@@ -9,10 +9,13 @@
 // per-page strokes AND its highlight/drawing records, so one PDF edit is one
 // attribute write.
 //
-// The model is append-shaped by construction: strokes and shapes are
-// immutable once committed (added or removed whole, by id) and erasure only
-// adds dead index intervals. So two saves made from the same base merge
-// exactly: strokes/shapes/records three-way by id, erasure as interval sets.
+// A stroke or shape is added or removed whole, by id; its points change only when
+// a selection is moved or scaled (same id, same number of points, new coordinates),
+// and erasure only adds dead index intervals (by point number, which a move or scale
+// keeps). Two saves made from the same base merge per id, three-way: a side that
+// moved a stroke wins over a side that left it alone; two different moves of the
+// same id are a reported conflict (the later one is kept, the other recoverable).
+// Strokes/shapes/records merge that way, erasure as interval sets.
 //
 // The stored format itself (types, decode/encode) is inkFormat.ts and the
 // drawing as a picture (stroke outlines, the static SVG) is inkSvg.ts; both
@@ -57,7 +60,7 @@ export {
   type PdfInkPagesReading, type PdfInkPagesRefusal, type PdfInkRecord, type PdfRecordStroke,
 } from "./pdfLegacyInk.js";
 export {
-  emptyInkPages, pdfPageRecord, pdfPageOfKey, inkPageOrder, notePages, noteDoc, blankPageRecord, withPageAppended, withPageDoc, legacyFingerprint, currentUnits, INK_PAGE_UNITS, INK_NOTE_MIN_HEIGHT,
+  emptyInkPages, pdfPageRecord, pdfPageOfKey, inkPageOrder, notePages, noteDoc, blankPageRecord, withPageAppended, withPageDoc, legacyFingerprint, strokeKey, currentUnits, INK_PAGE_UNITS, INK_NOTE_MIN_HEIGHT,
   type InkBackground, type InkPageSize, type InkPageRecord, type InkPages,
 } from "./inkPages.js";
 export {

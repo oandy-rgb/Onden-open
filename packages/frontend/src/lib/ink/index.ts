@@ -22,11 +22,15 @@
 export { usePenShortcutTool } from "./usePenShortcutTool";
 export { InkEngine, type InkEngineOptions, type InkGestureHost } from "./engine";
 export { registerInkEdit } from "./boardHistory";
-export type { InkSelection } from "./select";
+export type { InkRect, InkSelection } from "./select";
 export {
   extractLayers, imageRect, isEmptyLayers, layersInRect, pageClipBounds, placeLayers, shiftIntoView, textBoxRect,
   type ClipImage, type ClipTextBox, type PageClipLayers, type PageContents,
 } from "./pageClip";
+export {
+  FRAME_MIN_SIDE, frameScale, mapImage, mapShape, mapStrokePoint, mapTextBox, moveFrame, nearestTextSize, scaleFrameFromCorner,
+  type FrameCorner, type FrameMap,
+} from "./frameTransform";
 export { extractInkClip, inkClipBounds, isEmptyInkClip, placeInkClip, type InkClip } from "./clip";
 export {
   InkInputPolicy,

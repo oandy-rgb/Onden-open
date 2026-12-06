@@ -77,3 +77,26 @@
   cursor: move;
   touch-action: none;
 }
+
+/* The four corners of the selection box: pulling one scales the ink inside, proportions kept.
+   A 44px touch target around a small dot, so a finger or pen can catch it. */
+.canvas-ink-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  touch-action: none;
+}
+.canvas-ink-handle::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  background: var(--ac-elevated);
+  border: var(--ac-border-thin) solid var(--ac-accent);
+}
+.canvas-ink-handle--nw { left: -22px; top: -22px; cursor: nwse-resize; }
+.canvas-ink-handle--se { right: -22px; bottom: -22px; cursor: nwse-resize; }
+.canvas-ink-handle--ne { right: -22px; top: -22px; cursor: nesw-resize; }
+.canvas-ink-handle--sw { left: -22px; bottom: -22px; cursor: nesw-resize; }

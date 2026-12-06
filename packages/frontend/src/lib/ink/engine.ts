@@ -26,6 +26,7 @@ import { InkModel } from "./model";
 import { PICK_REACH_PX, colorInDrawing, registerColorSource } from "./colorPick";
 import { recognizeShape } from "./recognize";
 import { inkItemsInRect, inkSelectionBounds, type InkRect, type InkSelection } from "./select";
+import { frameScale, mapShape, mapStrokePoint, type FrameMap } from "./frameTransform";
 import { extractInkClip, isEmptyInkClip, placeInkClip, type InkClip } from "./clip";
 import { shapeStrokes, shapeTouches, shapeWidthFor } from "./shapes";
 import { shouldSimulatePressure } from "./outline";
@@ -425,6 +426,18 @@ export class InkEngine {
   moveItems(selection: InkSelection, dx: number, dy: number): void {
     this.model.moveItems(new Set(selection.strokeIds), new Set(selection.shapeIds), dx, dy);
     this.afterEdit();
+  }
+
+  /** Move and scale the selected ink so what was in `map.from` is in `map.to` (uniform scale): one undo step.
+   *  Returns false when nothing was selected, the drawing is read-only, or the map changes nothing. */
+  transformItems(selection: InkSelection, map: FrameMap): boolean {
+    if (frameScale(map) === 1 && map.from.x1 === map.to.x1 && map.from.y1 === map.to.y1) return false;
+    const done = this.model.reshapeItems(new Set(selection.strokeIds), new Set(selection.shapeIds), {
+      stroke: (s) => ({ ...s, points: s.points.map((p) => mapStrokePoint(p, map)) }),
+      shape: (shape) => mapShape(shape, map),
+    });
+    if (done) this.afterEdit();
+    return done;
   }
 
   /** Remove the selected ink as the eraser would (one undo step). */

@@ -242,8 +242,10 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
 /** One write of each of `ops` through the generator, as `peer`; returns what was done (a run that must reach every table asserts each is 1). The ops that write a note
  *  of the generator's own (a value, a tag, a pointer) need one the owner can write: when the random writes before left none live in the peer's space (all trashed or
  *  purged; the world's note in the friend's space is no note the owner may write: seed 451643100), one is made first, through the route, as writeEachRowKind does for a card.
- *  `unattr` is not drawn: a removal needs a value the owner may remove, and a random pick among the workspace's values can land on one it may not write (or find none),
- *  so it puts one value on that note of its own and removes it, both through the routes; every seed reaches it and draws nothing from `rng` for it. */
+ *  `unattr` and `unpoint` are not drawn: a removal needs a row the owner may remove, and a random pick among the workspace's rows can land on one it may not write (or find none):
+ *  a pointer whose parent an earlier random write trashed is refused (403: removing a pointer is a write on its parent, and a trashed note takes none; seed 915801145).
+ *  So `unattr` puts one value on that note of its own and removes it, and `unpoint` makes one note of its own, points it under that note and removes that pointer,
+ *  each through the routes, removing the row it just made; every seed reaches both. */
 export async function writeEachOp(peer: Peer, rng: Rng, ops: readonly Op[], trace?: string[]): Promise<Partial<Record<Op, number>>> {
   const done: Partial<Record<Op, number>> = {};
   const none = Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map((k) => [k, 0])) as Record<Op, number>;
@@ -258,8 +260,23 @@ export async function writeEachOp(peer: Peer, rng: Rng, ops: readonly Op[], trac
   });
   await ensureOwn();
   for (const op of ops) {
-    if (op !== "unattr") { done[op] = (await writeFor(peer, rng, 1, { weights: { ...none, [op]: 1 }, trace }))[op]; continue; }
+    if (op !== "unattr" && op !== "unpoint") { done[op] = (await writeFor(peer, rng, 1, { weights: { ...none, [op]: 1 }, trace }))[op]; continue; }
     await ensureOwn(); // a trash or purge drawn before may have taken it
+    if (op === "unpoint") {
+      done.unpoint = await onNode(peer.node, async () => {
+        // a new note as the target: no pointer can sit at (that note, this target) yet, which a random `point` before may have made of two older notes
+        const parent = (await ownLive())[0], title = `${peer.name} ${nextN(peer)}`, prefix = `${peer.name} pointer ${nextN(peer)}`;
+        await peer.call("POST", "/api/nodes", { id: uuidFrom(rng), title, markdown: "for the unpoint", space_id: peer.space });
+        trace?.push(`${peer.name}: create "${title}" under the top (for the unpoint)`);
+        const target = (await ownLive()).find((n) => n.title === title)!;
+        const made = await peer.call("POST", "/api/pointers", { target_id: target.id, parent_id: parent.id, display_prefix: prefix });
+        trace?.push(`${peer.name}: point "${prefix}": "${title}" under "${parent.title}" (for the unpoint)`);
+        await peer.call("DELETE", `/api/pointers/${made.id}`);
+        trace?.push(`${peer.name}: unpoint "${prefix}"`);
+        return 1;
+      });
+      continue;
+    }
     done.unattr = await onNode(peer.node, async () => {
       const n = (await ownLive())[0], key = ATTR_KEYS[0], value = `${peer.name} ${nextN(peer)}`;
       await peer.call("PUT", `/api/nodes/${n.id}/attributes/${key}`, { value });

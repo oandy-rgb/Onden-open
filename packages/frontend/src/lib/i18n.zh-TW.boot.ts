@@ -166,6 +166,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "It wasn't queued and may be lost. Your text is below — try again or copy it somewhere safe.":
     "它沒有排入佇列，可能會遺失。你的內容在下方——請重試，或複製到安全的地方。",
   "Copy to clipboard": "複製到剪貼簿",
+  "Only the beginning is shown here ({n} more characters). Copy to get all of it.": "這裡只顯示開頭（後面還有 {n} 字），按「複製到剪貼簿」可取得全文。",
 
   // ── Tag safe-delete (P2) ──
   "Delete tag": "刪除標籤",

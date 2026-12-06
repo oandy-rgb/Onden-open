@@ -117,6 +117,9 @@ const FEATURES = [
   ["localEditionNoGate.mjs"], ["localEditionNoGate.mjs", "mobile-chrome"],
   // A task typed into a note shows on the 「功能」 panel within the save's own wait, not after the echo of the "changed" broadcast.
   ["taskPanelLatency.mjs"],
+  // A 580k-character note (phone window, CPU slowed 4×): one key's input handling stays far below the seconds it took
+  // before (issue #2391), no save falls into the recovery panel, and the note is back after a pause and a reload.
+  ["hugeNoteTyping.mjs", "--keys", "10", "--no-heap", "--max-processing", "500"],
   // A 70-card board panned, zoomed to titles only and back, a card selected and cleared. It prints frame times and
   // judges none of them, but it fails when the board cannot be built or driven, so it runs here to keep it working.
   ["bigBoardPerf.mjs"],

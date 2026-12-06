@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, type Range, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { KATEX_OPTIONS } from "@onden/markdown";
+import { redrawRegions, regionsToRedo } from "./editorRegions";
 
 // Live preview of `$…$` and `$$…$$` in the editor (grammar: editorMathSyntax).
 // Like the other live-preview pieces (editorEmbeds, editorLinks), the text is
@@ -38,10 +39,11 @@ export function inlineMathSource(text: string, openLength: number): string {
 
 /** Formulas to draw as KaTeX: every math node the caret / selection does not
  *  touch. Pure over the state (tests read it). */
-export function mathRanges(state: EditorState): MathRange[] {
+export function mathRanges(state: EditorState, inFrom = 0, inTo = state.doc.length): MathRange[] {
   const doc = state.doc;
   const out: MathRange[] = [];
   syntaxTree(state).iterate({
+    from: inFrom, to: inTo,
     enter: (node) => {
       if (node.name !== "InlineMath" && node.name !== "BlockMath") return;
       const block = node.name === "BlockMath";
@@ -134,13 +136,17 @@ class MathWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-function build(state: EditorState): DecorationSet {
-  const ranges: Range<Decoration>[] = mathRanges(state).map((r) => {
+function drawIn(state: EditorState, from: number, to: number): Range<Decoration>[] {
+  return mathRanges(state, from, to).map((r) => {
     const open = r.display ? 0 : openingLength(state, r.from);
     return Decoration.replace({ widget: new MathWidget(r, open), block: r.display }).range(r.from, r.to);
   });
-  return Decoration.set(ranges, true);
 }
+
+function build(state: EditorState): DecorationSet {
+  return Decoration.set(drawIn(state, 0, state.doc.length), true);
+}
+
 
 function openingLength(state: EditorState, from: number): number {
   let n = 0;
@@ -165,8 +171,10 @@ export const editorMath: Extension = [
   StateField.define<DecorationSet>({
     create: build,
     update(deco, tr) {
-      if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return build(tr.state);
-      return deco;
+      // Only what the edit, the caret or the parse touched is drawn again (lib/editorRegions).
+      const redo = regionsToRedo(tr, deco, { caret: true });
+      if (redo === "all") return build(tr.state);
+      return redrawRegions(tr.docChanged ? deco.map(tr.changes) : deco, redo, (from, to) => drawIn(tr.state, from, to));
     },
     provide: (f) => EditorView.decorations.from(f),
   }),

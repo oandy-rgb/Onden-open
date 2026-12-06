@@ -16,6 +16,7 @@ import { useCapabilities, useIsOwner } from "../lib/capabilities";
 import type { ContentNode } from "../lib/api";
 import type { SaveStatus } from "../lib/appStore";
 import { useSaveNotice } from "../lib/useSaveNotice";
+import { useSettledText } from "../hooks/useSettledText";
 import { getApiBase } from "../lib/api";
 import { type InkSaveOptions, noteWriter, relationWriter, uploadMedia, drafts, writeErrors } from "../lib/data";
 import { changeModuleImport, hashtagSuggestionTags } from "../lib/moduleLibrary";
@@ -161,6 +162,9 @@ export default function OverviewEditor({
 }: Props) {
   useT(); // re-render the editor chrome on a language switch (labels via t())
   const saveNotice = useSaveNotice(saveStatus, online, node?.id ?? "", draft);
+  // What the panes beside the editor read the text for (the outline, the `@ai` cards), as of the last pause in typing:
+  // the editor and saving take every key, they do not (hooks/useSettledText).
+  const settledDraft = useSettledText(draft, node?.id ?? null);
   const [uploadCount, setUploadCount] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   // Insert-image toolbar button: a hidden file input is the only camera-roll-
@@ -229,7 +233,8 @@ export default function OverviewEditor({
   // `@ai` in the note: the menu, the card under each mention, and the skill buttons.
   const waitingReplies = useMemo(() => new Set((aiSuggestions.view?.suggestions ?? []).flatMap((s) => (s.session_id ? [s.session_id] : []))), [aiSuggestions.view]);
   const agentMentions = useAgentMentions({
-    nodeId: node?.id, markdown: draft, canEdit, online: aiOnline, onMarkdownChange: onDraftChange,
+    // Cards from the settled text; a skill button's write and a send start from the live draft.
+    nodeId: node?.id, markdown: settledDraft, liveMarkdown: draft, canEdit, online: aiOnline, onMarkdownChange: onDraftChange,
     waitingReplies, onReplyInserted: () => void aiSuggestions.refresh(),
   });
   const noteSkills = useNoteSkills({ autoload: false, online: aiOnline });
@@ -694,7 +699,7 @@ export default function OverviewEditor({
           </div>
 
           <NoteDecisions nodeId={node.id} onOpenNode={onSelectNode} />
-          {showsText && <Suspense fallback={null}><NoteEdgeOutline nodeId={node.id} markdown={draft} /></Suspense>}
+          {showsText && <Suspense fallback={null}><NoteEdgeOutline nodeId={node.id} markdown={settledDraft} /></Suspense>}
 
           {/* doc 09 #4 — the applied class-tag schema fields pinned as compact
               editable cells ON the node (not just the inspector). Renders

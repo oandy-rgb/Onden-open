@@ -10,6 +10,8 @@ const NodeInspector = lazyWithReload(() => import("../NodeInspector"));
 type Props = {
   node: ContentNode | null;
   collapsed: boolean;
+  /** The panel is on screen (it stays mounted while hidden): NodeInspector `onScreen`. */
+  onScreen?: boolean;
   /** The note's text is not on screen (another page, a board). */
   noHeadings?: boolean;
   nav: Pick<ReturnType<typeof useWorkspaceFocus>, "followLink" | "showBoardInLens">;
@@ -30,13 +32,14 @@ type Props = {
  * .workspace-grid col-3 sibling) — the call sites are mutually exclusive by
  * mode, so only one ever mounts.
  */
-export default function WorkspaceInspector({ node, collapsed, noHeadings, nav, setMode, refresh, onOpenFullRelations, onShowContent, onRunNoteCommand }: Props) {
+export default function WorkspaceInspector({ node, collapsed, onScreen, noHeadings, nav, setMode, refresh, onOpenFullRelations, onShowContent, onRunNoteCommand }: Props) {
   const functionNav = useMemo(() => ({ setMode, openCanvas: nav.showBoardInLens }), [setMode, nav.showBoardInLens]);
   return (
     <Suspense fallback={<div className="lazy-loading-pane" />}>
       <NodeInspector
         node={node}
         collapsed={collapsed}
+        onScreen={onScreen}
         noHeadings={noHeadings}
         onSelectNode={(id) => { nav.followLink(id); }}
         onAttrUpsert={propertyWriter.set}

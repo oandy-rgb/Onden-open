@@ -1,8 +1,9 @@
 import { type EditorState, type Line, type Text, type Extension, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import { syntaxTree } from "@codemirror/language";
+import { embedLine, fenceScanner, frontmatterEndLine, isHttpUrl, mediaSrc, type FenceLine } from "@onden/markdown";
 import { parsedTree } from "./editorSyntax";
-import { embedLine, fenceScanner, frontmatterEndLine, isHttpUrl, mediaSrc } from "@onden/markdown";
+import { redrawRegions, regionsToRedo } from "./editorRegions";
+import { docString } from "./editorDocText";
 import { embedSourceVersion, resolveEmbed, taskVersion } from "./embeds";
 import { setEmbeddedTaskDone } from "./embedTasks";
 import { mountEmbed, type EditableEmbed } from "./embedDom";
@@ -138,35 +139,50 @@ export function editorFocused(state: EditorState): boolean {
   return state.field(focusField, false) !== false;
 }
 
-/** Lines a widget may replace: not under the cursor or a selection (while the
- *  editor has focus) and not inside a code fence. The one place both kinds of
- *  line widget (embeds, images) decide that. */
-function* widgetLines(state: EditorState): Generator<Line> {
+/** Lines a widget may replace, within `from`..`to`: not under the cursor or a selection (while the editor has focus) and
+ *  not inside a code fence. The one place both kinds of line widget (embeds, images) decide that. `candidate` is a cheap
+ *  test on the line's text: the fence state (read from the note's start) is worked out only for lines that pass it, so a
+ *  region with no candidate costs its own lines (lib/editorRegions). */
+function* widgetLines(state: EditorState, from = 0, to = state.doc.length, candidate: (text: string) => boolean = () => true): Generator<Line> {
   const doc = state.doc;
+  const first = doc.lineAt(from).number, last = doc.lineAt(to).number;
   const touched = new Set<number>();
   // A state without the field (a bare test state) counts as focused.
   if (state.field(focusField, false) !== false) for (const r of state.selection.ranges) {
-    const first = doc.lineAt(r.from).number, last = doc.lineAt(r.to).number;
-    for (let n = first; n <= last; n++) touched.add(n);
+    const a = Math.max(first, doc.lineAt(r.from).number), b = Math.min(last, doc.lineAt(r.to).number);
+    for (let n = a; n <= b; n++) touched.add(n);
   }
   // Read from the text itself, so a line inside a code block never becomes a
   // widget even before the syntax tree has been parsed that far.
-  const fence = fenceScanner();
-  for (let n = 1; n <= doc.lines; n++) {
+  const fenceAt = fenceReader(doc);
+  for (let n = first; n <= last; n++) {
     const line = doc.line(n);
-    if (fence(line.text) === "outside" && !touched.has(n)) yield line;
+    if (candidate(line.text) && !touched.has(n) && fenceAt(n) === "outside") yield line;
   }
+}
+
+/** The fence state of line `n` (asked in increasing order), read from the note's first line once, as far as asked. */
+function fenceReader(doc: Text): (n: number) => FenceLine {
+  const scan = fenceScanner();
+  let next = 1;
+  let state: FenceLine = "outside";
+  return (n) => {
+    if (n < next) return state;
+    const lines = doc.iterLines(next, n + 1);
+    for (let r = lines.next(); !r.done; r = lines.next()) state = scan(r.value);
+    next = n + 1;
+    return state;
+  };
 }
 
 /** Lines shown as embeds: whole-line `![[…]]` naming a note, without the
  *  cursor or a selection on them while the editor has focus. Pure over the
  *  state (tests read it). */
-export function embedLineRanges(state: EditorState, context: () => EmbedContext): Array<{ from: number; to: number; body: string; version: string }> {
+export function embedLineRanges(state: EditorState, context: () => EmbedContext, inFrom = 0, inTo = state.doc.length): Array<{ from: number; to: number; body: string; version: string }> {
   const out: Array<{ from: number; to: number; body: string; version: string }> = [];
   let nodes: readonly WikilinkNode[] | null = null;
   let from: WikilinkSource | null = null;
-  for (const line of widgetLines(state)) {
-    if (!line.text.includes("![[")) continue;
+  for (const line of widgetLines(state, inFrom, inTo, (text) => text.includes("![["))) {
     const ref = embedLine(line.text);
     if (!ref) continue;
     if (nodes === null) ({ nodes, from } = context());
@@ -221,10 +237,10 @@ function imagesOfLine(state: EditorState, line: Line): EditorImage[] | null {
 
 /** Lines shown as pictures: whole-line markdown images, under the same
  *  cursor / fence rules as embeds. */
-export function imageLineRanges(state: EditorState): Array<{ from: number; to: number; images: EditorImage[] }> {
+export function imageLineRanges(state: EditorState, inFrom = 0, inTo = state.doc.length): Array<{ from: number; to: number; images: EditorImage[] }> {
   const out: Array<{ from: number; to: number; images: EditorImage[] }> = [];
-  for (const line of widgetLines(state)) {
-    if (!line.text.includes("![") || line.text.includes("![[") || inFrontmatter(state.doc, line.number)) continue;
+  for (const line of widgetLines(state, inFrom, inTo, (text) => text.includes("![") && !text.includes("![["))) {
+    if (inFrontmatter(state.doc, line.number)) continue;
     const images = imagesOfLine(state, line);
     if (images) out.push({ from: line.from, to: line.to, images });
   }
@@ -341,25 +357,29 @@ class ImageWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-/** Whether some line looks like an image line but is not a picture yet: the
- *  only thing a larger syntax tree can change. Cheap text checks first, so a
- *  parse step on a note without images costs one pass over its lines. */
-function unparsedImageLine(state: EditorState, shown: DecorationSet): boolean {
-  let pictures = 0;
-  shown.between(0, state.doc.length, (_from, _to, deco) => { if (deco.spec.widget instanceof ImageWidget) pictures++; });
-  let candidates = 0;
-  for (const line of widgetLines(state)) {
-    if (line.text.trimStart().startsWith("![") && !line.text.includes("![[") && !inFrontmatter(state.doc, line.number)) candidates++;
-  }
-  return candidates > pictures;
+function drawIn(state: EditorState, context: () => EmbedContext, from: number, to: number): Range<Decoration>[] {
+  const ranges: Range<Decoration>[] = embedLineRanges(state, context, from, to).map((r) =>
+    Decoration.replace({ widget: new EmbedWidget(r.body, r.version, context), block: true }).range(r.from, r.to));
+  for (const r of imageLineRanges(state, from, to)) ranges.push(Decoration.replace({ widget: new ImageWidget(r.images), block: true }).range(r.from, r.to));
+  return ranges;
+}
+
+/** `deco` with every embed resolved again against the host's notes; a note without `![[` has none to look for. */
+function refreshedEmbeds(deco: DecorationSet, state: EditorState, context: () => EmbedContext): DecorationSet {
+  const kept = deco.update({ filter: (_from, _to, d) => !(d.spec.widget instanceof EmbedWidget) });
+  if (!docString(state.doc).includes("![[")) return kept;
+  const add = embedLineRanges(state, context).map((r) => Decoration.replace({ widget: new EmbedWidget(r.body, r.version, context), block: true }).range(r.from, r.to));
+  return kept.update({ add, sort: true });
 }
 
 function build(state: EditorState, context: () => EmbedContext): DecorationSet {
-  const ranges: Range<Decoration>[] = embedLineRanges(state, context).map((r) =>
-    Decoration.replace({ widget: new EmbedWidget(r.body, r.version, context), block: true }).range(r.from, r.to));
-  for (const r of imageLineRanges(state)) ranges.push(Decoration.replace({ widget: new ImageWidget(r.images), block: true }).range(r.from, r.to));
-  return Decoration.set(ranges, true);
+  return Decoration.set(drawIn(state, context, 0, state.doc.length), true);
 }
+
+
+/** What `widgetLines` reads from the text rather than the tree: a code fence (`fenceScanner`) or frontmatter's `---`
+ *  changes which later lines may be widgets, so an edit to one redraws the whole note (lib/editorRegions). */
+const EMBED_TEXT_STRUCTURE = /`{3}|~{3}|^\s*---/m;
 
 /** Dispatch when the host's notes change (a note created, renamed or loaded):
  *  the lines are scanned again, so an embed that now names a note shows. */
@@ -383,12 +403,15 @@ export function editorEmbeds(context: () => EmbedContext): Extension {
   const field = StateField.define<DecorationSet>({
     create: (state) => build(state, context),
     update(deco, tr) {
-      if (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(refreshEmbeds) || e.is(embedEditorFocus))) return build(tr.state, context);
-      // A line is an image only once the parse covers it (a long note, a slow
-      // device, the language still loading), so a growing tree scans again —
-      // but only while a candidate line is still text (see unparsedImageLine).
-      if (syntaxTree(tr.startState) !== syntaxTree(tr.state) && unparsedImageLine(tr.state, deco)) return build(tr.state, context);
-      return deco;
+      // Focus came or went: the selection's lines show their text or their widget.
+      const also = tr.effects.some((e) => e.is(embedEditorFocus)) ? tr.state.selection.ranges.map((r) => ({ from: r.from, to: r.to })) : undefined;
+      // Only what the edit, the caret or the parse touched is scanned again (lib/editorRegions). A line is an image only
+      // once the parse covers it (a long note, a slow device, the language still loading): where the tree grew is redone.
+      const redo = regionsToRedo(tr, deco, { textStructure: EMBED_TEXT_STRUCTURE, caret: true, also });
+      const next = redo === "all" ? build(tr.state, context)
+        : redrawRegions(tr.docChanged ? deco.map(tr.changes) : deco, redo, (from, to) => drawIn(tr.state, context, from, to));
+      // The host's notes changed (a save, a rename): every embed may now resolve differently; pictures do not.
+      return tr.effects.some((e) => e.is(refreshEmbeds)) ? refreshedEmbeds(next, tr.state, context) : next;
     },
     provide: (f) => EditorView.decorations.from(f),
   });

@@ -2,7 +2,7 @@
 // `conflicts`, today rss_seen). The pure core only; the database end is test/rssSeenTravels.integration.test.ts. Each claim has its negative control (the same writes
 // under `keep`, every table's default, keep the loser as a conflict).
 import { describe, expect, it } from "vitest";
-import { type ConflictRules, type Store, createRow, deleteRow, effectiveUnit, mergeStore, rowOf, storeText, writeField } from "../spine/stampedMerge/store.js";
+import { type ConflictRules, type Store, STAR, createRow, deleteRow, effectiveUnit, mergeStore, parseAddress, rescue, rowOf, storeText, writeField } from "../spine/stampedMerge/store.js";
 import { type Cell, type ConflictRule, type Stamp, type Unit, conflictsOf, mergeUnit, settleHeads, writeUnit } from "../spine/stampedMerge/unit.js";
 import { UNIT_SOURCES } from "../spine/stampedMerge/dbUnits.js";
 /** A table's rule as dbUnits.ts reads it for storeUnit/readUnit (its `conflictRuleOf`): the RowSource setting, else every head kept. */
@@ -59,11 +59,12 @@ describe("settleHeads: one rule, read by the pure core and the database end", ()
 });
 
 describe("a store with a later-wins table (rss_seen), two nodes contradicting each other", () => {
-  it("both arrival orders give the same store, every unit of the table holds one head, and the later write is the value", () => {
+  it("both arrival orders give the same store, every unit of the table shows one head, and the later write is the value", () => {
     const { phone, desktop } = contradiction();
     const one = mergeStore(phone, desktop, undefined, DB_RULES), two = mergeStore(desktop, phone, undefined, DB_RULES);
     expect(storeText(one.store)).toBe(storeText(two.store));
-    for (const [key, unit] of one.store) if (key.startsWith("rss_seen")) expect(unit, key).toHaveLength(1);
+    // the store keeps both heads and the field shows the later (store.ts header: the rule is a view there; the database settles when it stores)
+    for (const key of one.store.keys()) if (key.startsWith("rss_seen") && parseAddress(key).field !== STAR) expect(effectiveUnit(one.store, parseAddress(key), DB_RULES), key).toHaveLength(1);
     expect(effectiveUnit(one.store, field, DB_RULES)).toEqual([expect.objectContaining({ value: mark(false, "2026-12-02T00:00:01Z") })]);
     expect(one.events.some((e) => e.result.losers.length > 0) || two.events.some((e) => e.result.losers.length > 0)).toBe(false);
   });
@@ -74,13 +75,13 @@ describe("a store with a later-wins table (rss_seen), two nodes contradicting ea
     expect(unit).toHaveLength(2);
     expect(conflictsOf(unit)).toHaveLength(1);
   });
-  it("two nodes that each make the mark first (the same row twice): one creation, one value, in both orders", () => {
+  it("two nodes that each make the mark first (the same row twice): one generation made twice, one value, in both orders", () => {
     const phone = createRow(new Map(), SEEN, st("phone", 1, T0 + 1), { seen: mark(true, "2026-12-01T00:00:00Z") });
     const desktop = createRow(new Map(), SEEN, st("desktop", 1, T0 + 2), { seen: mark(false, "2026-12-01T00:00:01Z") });
     const one = mergeStore(phone, desktop, undefined, DB_RULES).store, two = mergeStore(desktop, phone, undefined, DB_RULES).store;
     expect(storeText(one)).toBe(storeText(two));
     const view = rowOf(one, SEEN.table, SEEN.row, DB_RULES);
-    expect(view.star).toHaveLength(1);
+    expect(view.star!.map((c) => [c.gen, c.deleted])).toEqual([[1, false], [1, false]]); // every life event is kept (store.ts header); both made generation 1
     expect(view.fields.get("seen")).toEqual([expect.objectContaining({ value: mark(false, "2026-12-01T00:00:01Z") })]);
     // negative control: both creations stay, and the field follows both
     expect(effectiveUnit(mergeStore(phone, desktop, undefined, KEEP).store, field, KEEP)).toHaveLength(2);
@@ -98,6 +99,17 @@ describe("a store with a later-wins table (rss_seen), two nodes contradicting ea
       expect(win[0]!.stamp.origin).toBe(wall > T0 + 20 ? "phone" : "desktop");
     }
   });
+  it("a write on top of the shown winner has seen the loser too: after it the store holds one head, and a later delete that had seen none of it rescues nothing that was never shown", () => {
+    const { phone, desktop } = contradiction();
+    const centre = mergeStore(phone, desktop, undefined, DB_RULES).store;
+    const after = writeField(centre, field, st("centre", 1, T0 + 30), { value: mark(true, "2026-12-03T00:00:00Z") }, "person", DB_RULES);
+    // every head, not the view: the loser (phone's) must be covered by the new write
+    expect(effectiveUnit(after, field)!.map((c) => c.stamp.origin)).toEqual(["centre"]);
+    // a node that only ever held the creation deletes the row; the centre's write arrives: only the centre's own write is left for the person, never the phone's
+    const deleter = deleteRow(createRow(new Map(), SEEN, st("origin", 1, T0), { seen: mark(true, "2026-12-01T00:00:00Z") }), SEEN, st("other", 1, T0 + 40));
+    const met = mergeStore(after, deleter, undefined, DB_RULES).store;
+    expect(rescue(met, SEEN.table, SEEN.row).map((x) => x.cell.stamp.origin)).toEqual(["centre"]);
+  });
 });
 
 /** Random histories of `nodes` nodes on two marks of a later-wins table: each node makes, changes or deletes a mark and now and then takes another node's store.
@@ -113,7 +125,7 @@ function laterWinsConverges(seed: number, nodes = 3, rule: ConflictRule = "later
     const n = rng.int(nodes), row = rows[rng.int(rows.length)]!, s = st(`n${n}`, ++seq[n]!, clock += 1 + rng.int(3));
     const a = { table: "rss_seen", row }, store = stores[n]!;
     const exists = rowOf(store, a.table, a.row, rules).exists, op = rng.int(10);
-    stores[n] = !exists ? createRow(store, a, s, { seen: mark(op % 2 === 0, `t${clock}`) }, "person")
+    stores[n] = !exists ? createRow(store, a, s, { seen: mark(op % 2 === 0, `t${clock}`) })
       : op < 7 ? writeField(store, { ...a, field: "seen" }, s, { value: mark(op % 2 === 0, `t${clock}`) }, "person", rules)
       : deleteRow(store, a, s);
     if (rng.chance(0.4)) { const from = rng.int(nodes); stores[n] = mergeStore(stores[n]!, stores[from]!, undefined, rules).store; }
@@ -125,7 +137,8 @@ function laterWinsConverges(seed: number, nodes = 3, rule: ConflictRule = "later
     return out;
   });
   const texts = new Set([...stores, all].map(storeText));
-  const maxHeads = Math.max(...stores.flatMap((s) => [...s.values()].map((u: Unit) => u.length)));
+  // the heads a field shows (store.ts keeps every head and the rule is a view; a row's life events are all kept)
+  const maxHeads = Math.max(...stores.flatMap((s) => [...s.keys()].filter((k) => parseAddress(k).field !== STAR).map((k) => effectiveUnit(s, parseAddress(k), rules)?.length ?? 0)));
   return { same: texts.size === 1, maxHeads };
 }
 
@@ -134,7 +147,7 @@ describe("later-wins, random histories of three nodes (a mark made, changed, del
     for (let seed = 1; seed <= 300; seed++) {
       const r = laterWinsConverges(seed);
       expect(r.same, `seed ${seed}`).toBe(true);
-      expect(r.maxHeads, `seed ${seed}`).toBe(1);
+      expect(r.maxHeads, `seed ${seed}`).toBeLessThanOrEqual(1); // 0: every row ended up deleted for good
     }
   });
   it("negative control: under keep the same histories leave more than one head somewhere (the conflicts later-wins drops)", () => {

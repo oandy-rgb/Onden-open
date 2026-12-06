@@ -50,9 +50,9 @@ import {
   create,
   writeUnits,
   purge,
-  dismiss,
-  recover,
-  rescue,
+  refDismiss,
+  refRecover,
+  refRescue,
   view,
 } from "./model.js";
 
@@ -128,7 +128,7 @@ export function addedElements(before: State, after: State): State {
 }
 
 function findRescueCells(S: State, refs: readonly CellRef[], v: Variant): Cell[] {
-  const r = rescue(S, v);
+  const r = refRescue(S, v);
   return refs.map((ref) => {
     const c = r.find((x) => dotKey(x.dot) === ref.dot && x.unit === ref.unit);
     if (!c) throw new PreconditionError(`${ref.dot} 的 ${ref.unit} 不在救回清單裡`);
@@ -168,13 +168,13 @@ export function applyLocal(
       put(step.row, S, purge(S, dot, v));
       break;
     case "dismiss":
-      put(step.row, S, dismiss(S, dot, findRescueCells(S, step.cells, v), v));
+      put(step.row, S, refDismiss(S, dot, findRescueCells(S, step.cells, v), v));
       break;
     case "recover": {
       if (step.newRow === step.row) throw new PreconditionError("recover：新列必須是另一個 id");
       const N = get(step.newRow);
       const dismissDot: Dot = { origin: at, seq: dev.next + 1 };
-      const out = recover(S, dismissDot, findRescueCells(S, step.cells, v), N, dot, v);
+      const out = refRecover(S, dismissDot, findRescueCells(S, step.cells, v), N, dot, v);
       put(step.newRow, N, out.newRow);
       put(step.row, S, out.row);
       used = 2;

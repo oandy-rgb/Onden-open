@@ -16,9 +16,9 @@
 //   delete space   only a space that holds no note at all (services/spaces.ts deleteSpace)
 // A note's space is DERIVED, as the database derives it (rules/space.ts, the function the merge uses: the written space of the top ancestor, after the 4.10 cut).
 import { StampedWorld, type SimNode } from "./world.js";
-import { NOTE, createdOf } from "./domain.js";
+import { NOTE, createdOf, noticeSeenOf } from "./domain.js";
 import { createHash } from "node:crypto";
-import { type Store, createRow, effectiveUnit, rowKeys, rowOf, seenOfRow, storeText, writeField } from "../../../spine/stampedMerge/store.js";
+import { type Store, createRow, effectiveUnit, rowKeys, rowOf, storeText, writeField } from "../../../spine/stampedMerge/store.js";
 import { type Json, type Stamp, type Unit, stampKey } from "../../../spine/stampedMerge/unit.js";
 import { resolveMoveCycles, type ParentLink } from "../../../spine/stampedMerge/rules/moveCycle.js";
 import { trashOrphanedChildren, type Deletion, type TreeNote } from "../../../spine/stampedMerge/rules/trash.js";
@@ -166,7 +166,7 @@ export function applyTreeOp(w: StampedWorld, n: SimNode, op: TreeOp): void {
     }
     case "trash": {
       const taking = subtree(s, op.note).filter((x) => !isTrashed(s, x));
-      L((st, sp) => { let out = st; for (const m of taking) out = writeField(out, { table: NOTE, row: m, field: "trashed" }, sp, { deleted: true, meta: { seen: seenOfRow(st, NOTE, m) } }); return out; });
+      L((st, sp) => { let out = st; for (const m of taking) out = writeField(out, { table: NOTE, row: m, field: "trashed" }, sp, { deleted: true, meta: { seen: noticeSeenOf(st, NOTE, m) } }); return out; });
       return;
     }
     case "restore": {

@@ -154,6 +154,12 @@ export function buildSourceWorld(node: RealNode | null): Promise<SourceWorld> {
     const sub = randomUUID();
     await seedQ(`INSERT INTO rss_subscriptions (id, workspace_id, space_id, title, url, created_by_actor_id, etag, last_error) VALUES ($1, $2, $3, 'Feed', 'https://example.test/feed.xml', $4, 'etag-of-this-node', 'unreachable')`, [sub, ws, spaceA, owner.id]);
     await seedQ(`INSERT INTO rss_mutes (workspace_id, actor_id, keyword, expires_at) VALUES ($1, $2, 'spoiler', now() + interval '30 days')`, [ws, owner.id]);
+    // a person's stickers (migration 259): the owner's, renamed and in "recently deleted"; the friend's is theirs alone (notCarriedOnPurpose)
+    const stickerContent = JSON.stringify({ v: 1, box: { w: 20, h: 10 }, ink: { strokes: [{ id: "s1", points: [[0, 0], [20, 10]], color: "#15130d", size: 4, toolId: "pen" }], shapes: [] }, texts: [], images: [] });
+    const sticker = randomUUID();
+    await seedQ(`INSERT INTO stickers (id, workspace_id, actor_id, name, set_name, content) VALUES ($1, $2, $3, '貓', '動物', $4::jsonb)`, [sticker, ws, owner.id, stickerContent]);
+    await seedQ(`UPDATE stickers SET name = '小貓', favourite = true, deleted_at = now() WHERE id = $1`, [sticker]);
+    await seedQ(`INSERT INTO stickers (id, workspace_id, actor_id, name, content) VALUES (gen_random_uuid(), $1, $2, '朋友的', $3::jsonb)`, [ws, friend.id, stickerContent]);
     const staged = randomUUID();
     await seedQ(`INSERT INTO rss_staging (id, workspace_id, subscription_id, guid, title, url, body) VALUES ($1, $2, $3, 'guid-1', 'Article', 'https://example.test/a', 'body text')`, [staged, ws, sub]);
     await seedQ(`INSERT INTO rss_seen (subscription_id, guid, workspace_id, actor_id, seen, seen_at) VALUES ($1, 'guid-1', $2, $3, true, now())`, [sub, ws, owner.id]);
@@ -288,6 +294,7 @@ export function notCarriedOnPurpose(world: Pick<SourceWorld, "secretNote" | "sec
     node_attributes: `t.source NOT IN ('ui', 'explicit', 'dispatcher') OR t.node_id::text = '${world.secretNote}'`,
     node_edges: `t.origin <> 'manual'`,
     actor_prefs: `t.actor_id::text = ${friend}`,
+    stickers: `t.actor_id::text = ${friend}`,
     // (a decided suggestion item is carried since migration 236: its decision travels by bundle)
   };
 }

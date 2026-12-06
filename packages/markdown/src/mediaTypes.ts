@@ -112,6 +112,8 @@ export function isImageName(nameOrUrl: string | null | undefined): boolean {
  *  subset of the images the table takes (no gif, avif or ico). */
 export const SITE_IMAGE_EXTS: readonly string[] = [".png", ".jpg", ".jpeg", ".webp", ".svg"];
 export const isSiteImageName = (name: string): boolean => SITE_IMAGE_EXTS.includes(mediaExtension(name));
+/** The pictures a sticker can hold (sticker.ts): what an upload is stored as (WebP, or JPEG / PNG where the codec cannot write WebP) and SVG. */
+export const STICKER_IMAGE_EXTS: readonly string[] = [".webp", ".png", ".jpg", ".jpeg", ".svg"];
 /** The `accept` value for choosing a site image: the MIME types, then the extensions. */
 export const SITE_IMAGE_ACCEPT: string = [...new Set(SITE_IMAGE_EXTS.map((ext) => MEDIA_TYPES[ext].mime)), ...SITE_IMAGE_EXTS].join(",");
 

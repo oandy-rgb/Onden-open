@@ -11,3 +11,4 @@
 import "./tagMembership.js";
 import "./functionRefs.js";
 import "./backupRestoreUndo.js";
+import "./stickers.js";

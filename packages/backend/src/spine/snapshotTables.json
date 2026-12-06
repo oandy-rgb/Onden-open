@@ -507,6 +507,21 @@
    }
   ]
  },
+ "stickers": {
+  "pk": [
+   "id"
+  ],
+  "order": [
+   "t.id::text"
+  ],
+  "where": "t.workspace_id = $1 AND {person:t.actor_id}",
+  "stamps": [
+   {
+    "label": "stickers",
+    "rowKey": "t.id::text"
+   }
+  ]
+ },
  "ai_edit_suggestions": {
   "pk": [
    "id"

@@ -1,6 +1,6 @@
 # 邊界決定：本機備份與匯入（第 6–9 批，2026-09-12）
 
-> 狀態：現行（最後確認 2026-12-03）
+> 狀態：現行（最後確認 2026-12-06）
 > 涵蓋：packages/backend/src/modules/importers/**/*.ts, packages/backend/src/services/backupRestore.ts, packages/backend/src/services/backupExtras.ts, packages/backend/src/services/exportZip.ts, packages/backend/src/services/vaultPath.ts, packages/backend/src/services/taskListFile.ts, packages/backend/src/services/standaloneTasks.ts, packages/frontend/src/lib/localBackup.ts
 
 何時讀：改本機備份、資料夾副本，或 Markdown／Obsidian／圖片匯入之前。
@@ -153,6 +153,8 @@
   規則、屬性分類表與「新的工作區」的精確定義見 [backup-move.md](../architecture/backup-move.md)。
 - 新的還原行為要先在 `src/test/backupFidelity.integration.test.ts`／`backupWorkspaceMove.integration.test.ts` 加案例；
   新增要搬的資料放進 `backupExtras.ts`，不要在 `backupRestore.ts` 再加分支。
+- 貼紙（2026-12-06，貼紙第 1 批）也在 extras：圖片依雜湊重新存，存完雜湊對不上或缺檔的，`importExtras` 回 `stickerPicturesLeftOut`，
+  還原報告記進 `skipped.attachments_unreadable`，使用者看得到少了幾張。
 
 ## 備份還原的缺口補齊（2026-11-14，`fix/backup-restore-gaps`）
 

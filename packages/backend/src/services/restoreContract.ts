@@ -110,7 +110,8 @@ const handlers = new Map<string, RestoreHandler>();
 /** The event types eventRestore leaves to a registered domain inverse (it has
  *  no built-in case for them). services/restoreHandlers.ts imports every
  *  registrant; a test checks each type here has a handler once it is loaded. */
-export const DOMAIN_RESTORED_EVENT_TYPES: readonly string[] = ["TAG_APPLIED", "TAG_REMOVED", "BACKUP_RESTORED", "FUNCTION_REF_ADDED", "FUNCTION_REF_REMOVED", "FUNCTION_REF_CONFIG_CHANGED"];
+export const DOMAIN_RESTORED_EVENT_TYPES: readonly string[] = ["TAG_APPLIED", "TAG_REMOVED", "BACKUP_RESTORED", "FUNCTION_REF_ADDED", "FUNCTION_REF_REMOVED", "FUNCTION_REF_CONFIG_CHANGED",
+  "STICKER_SAVED", "STICKER_RENAMED", "STICKER_MOVED", "STICKER_FAVOURITE_CHANGED", "STICKER_DELETED", "STICKER_RESTORED"];
 
 /** The event types eventRestore inverts itself (services/eventRestore/restore.ts
  *  keys its built-in inverses by exactly this list, so the compiler rejects a

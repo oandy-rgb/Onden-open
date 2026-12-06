@@ -6,11 +6,18 @@
 //   await finishJoin({ workspaceId, pages, digest, localLogin})    // every page in, digests equal → the workspace is the database's
 //   (or) await abandonJoin(workspaceId)                  // nothing of the snapshot stays; the empty database, with the same person, is usable at once
 //
-// A BROWSER SHELL as the receiver (browser/prepareSnapshot.ts's database, the test in stampedSnapshot.integration.test.ts): the join is
-// refused with `join_not_empty` while ANY note of the person's own is there, in the trash too, and a first open makes sample notes
-// (browser/sampleNotes.ts). So the layer that offers "add this device" has to do, before startJoin: skip making the samples when the
-// database is not used yet, or purge them for good (the trash is not enough). Its one local sign-in (the auth account's id) is passed as
-// `localLogin` to finishJoin and opens the snapshot's person afterwards. No UI is built here.
+// WHILE A DATABASE WAITS FOR ANOTHER DEVICE'S NOTES, NOTHING IS MADE ON ITS OWN. The join is refused with `join_not_empty` while ANY write of the
+// person's is there (a note, in the trash too, a setting, even one deleted for good: its tombstone has an author), and that judgement is not relaxed for
+// what an app made by itself: the server cannot tell a note a first open made from one the person made. So the one rule, for every host that offers
+// "add this device": the host says so once (services/joinOffers.ts offerJoinHere), and while the database WAITS (a join offered here, and decideJoin
+// would accept one now: `waiting: true` in the readiness answer below) no first-open content is made: the app's today's note on landing and its
+// first-open marks (frontend hooks/useLandingNote.ts, hooks/useUnseenChanges.ts, through lib/data reads.workspace.waitingForJoin), and the browser
+// shell's sample notes (browser/worker.ts: its page offers a join when opened to take a file, and a first open is the packaged, empty database, so
+// "offered" is "waiting" there). The desktop offers through its join screen (routes/peer.ts, while ONDEN_PEER_TRANSPORT is on). The first write the
+// person makes ends the wait for good (decideJoin is no longer ready), and from then on everything is made as before; a host that offers nothing
+// waits for nothing. Purging made content before the join was the other way and is not taken: a purge leaves tombstones and events with the person
+// as author, so it would need the server to recognise "made by the app, never touched" without a mark, which is the relaxation refused above.
+// The one local sign-in (the auth account's id) is passed as `localLogin` to finishJoin and opens the snapshot's person afterwards. No UI is built here.
 //
 // A finish whose digests differ throws and leaves the join open: the caller abandons it (a half-filled workspace is never used).
 
@@ -19,6 +26,7 @@ import { withTransaction } from "../db.js";
 import { applyStampedPage, beginJoin, resumeChangeBundles, cancelJoin, decideJoin, joinRefused, markJoinDone, readJoinProgress, readJoinRemoval, type JoinInput, type JoinRemoval } from "../spine/stampedImport.js";
 import type { StampedPage, TableDigest } from "../spine/snapshotSql.js";
 import { refreshShownBodies } from "./shownBody.js";
+import { joinOfferedHere } from "./joinOffers.js";
 
 export type { StampedPage, JoinInput, JoinRemoval };
 export { joinRefused };
@@ -34,9 +42,10 @@ export async function joinLoginOf(actorId: string): Promise<string | null> {
  *  database `kind`, a stable code from spine/stampedImport.ts and never text for a person), and what this database's workspace holds of a person's own,
  *  all of which an accepted join deletes (counts only; a refused join deletes nothing). Nothing is changed. While a join RUNS the database has no
  *  owner to ask, so that one answer carries nothing else: `{ ready: false, code: "join_in_progress" }`. Two refusals depend on the file and are given
- *  when it is read: a file made on this very device (`join_from_self`) and a data shape of another version (`join_data_shape`). */
+ *  when it is read: a file made on this very device (`join_from_self`) and a data shape of another version (`join_data_shape`). `waiting`: a host here
+ *  offers a join as well, so nothing is to be made on its own (see the head of this file). */
 export type JoinReadiness =
-  | { ready: true; holds: JoinRemoval }
+  | { ready: true; holds: JoinRemoval; waiting: boolean }
   | { ready: false; code: "join_in_progress" }
   | { ready: false; code: string; kind: string | null; holds: JoinRemoval };
 
@@ -44,7 +53,7 @@ export type JoinReadiness =
 export async function databaseJoinReadiness(): Promise<JoinReadiness> {
   return withTransaction(async () => {
     const decision = await decideJoin(null);
-    if (decision.ready) return { ready: true, holds: await readJoinRemoval() };
+    if (decision.ready) return { ready: true, holds: await readJoinRemoval(), waiting: joinOfferedHere() };
     if (decision.code === "join_in_progress") return { ready: false, code: decision.code };
     return { ready: false, code: decision.code, kind: decision.kind, holds: await readJoinRemoval() };
   });

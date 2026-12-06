@@ -192,9 +192,10 @@ export async function makeDeviceFile(freshProofTicket: string, onProgress: (byte
 /** What a join would erase from this device, by kind (backend `JoinRemoval`): counts only. */
 export type JoinHolds = { own_notes: number; trash: number; own_tags: number; spaces: number; files: number; prefs: number };
 
-/** The backend's answer to "would you take a file now" (GET /api/snapshot/readiness): `kind` is a stable code of what stands in the way, never text. */
+/** The backend's answer to "would you take a file now" (GET /api/snapshot/readiness): `kind` is a stable code of what stands in the way, never text.
+ *  `waiting`: a host here offers a join too, so the app makes nothing on its own (lib/data reads.workspace.waitingForJoin). */
 export type SnapshotReadiness =
-  | { ready: true; holds: JoinHolds }
+  | { ready: true; holds: JoinHolds; waiting: boolean }
   | { ready: false; code: "join_in_progress" }
   | { ready: false; code: string; kind: string | null; holds: JoinHolds };
 

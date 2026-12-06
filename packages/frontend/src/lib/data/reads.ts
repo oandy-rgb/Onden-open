@@ -174,6 +174,11 @@ const workspace = {
   deviceFile: (freshProofTicket: string, signal?: AbortSignal) => apiFetch(DEVICE_FILE_PATH, { signal, headers: { "X-Onden-Fresh-Proof": freshProofTicket } }),
   /** Whether this device would take a file from another one now, and what that would erase (counts by kind; backend GET /api/snapshot/readiness). */
   snapshotReadiness: () => api<SnapshotReadiness>(`${DEVICE_FILE_PATH}/readiness`),
+  /** Whether this database is waiting to take another device's notes (backend services/stampedJoin.ts databaseJoinReadiness, its `waiting`): a host here offers a join and
+   *  nothing of the person's is in it yet. While it is, the app makes nothing on its own (no today's note on landing, no first-open marks), so the join
+   *  stays possible. Any failure (offline, not the owner) answers false: everything is made as before.
+   *    if (!(await reads.workspace.waitingForJoin())) await openDailyNote({ announce: false }) */
+  waitingForJoin: (): Promise<boolean> => workspace.snapshotReadiness().then((r) => r.ready && r.waiting, () => false),
   /** The notes two devices changed without seeing each other (backend services/noteConflicts.ts): readable live notes only, by title. */
   noteConflicts: <T>() => api<{ notes: T[] }>("/api/sync/conflicts").then((r) => r.notes),
   /** A structured query block's rows; the raw response, so the caller can

@@ -7,11 +7,15 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { EditorView } from "@codemirror/view";
 
 let serverPrefs: Record<string, unknown> = {};
+/** Whether the backend says the database waits for another device's notes (lib/data reads.workspace.waitingForJoin). */
+let waitingForJoin = false;
 const sendWrite = vi.hoisted(() => vi.fn());
 vi.mock("../lib/data/onlineWrite", async (importOriginal) => ({ ...await importOriginal<typeof import("../lib/data/onlineWrite")>(), sendWrite }));
 vi.mock("../lib/data/reads", async (importOriginal) => {
   const real = await importOriginal<typeof import("../lib/data/reads")>();
-  return { ...real, reads: { ...real.reads, people: { ...real.reads.people, myPref: vi.fn(async (key: string) => ({ value: serverPrefs[key] ?? null })) } } };
+  return { ...real, reads: { ...real.reads,
+    people: { ...real.reads.people, myPref: vi.fn(async (key: string) => ({ value: serverPrefs[key] ?? null })) },
+    workspace: { ...real.reads.workspace, waitingForJoin: vi.fn(async () => waitingForJoin) } } };
 });
 vi.mock("../hooks/useModuleFilter", () => ({ useModuleFilter: () => () => false }));
 
@@ -33,6 +37,7 @@ Range.prototype.getBoundingClientRect = () => rect as DOMRect;
 beforeEach(async () => {
   localStorage.clear();
   serverPrefs = {};
+  waitingForJoin = false;
   sendWrite.mockReset();
   sendWrite.mockImplementation(async (_m: string, path: string, body: { value: unknown }) => { serverPrefs[path.split("/").pop()!] = body.value; return { value: body.value }; });
   bindAccountStorage("unit-test-account", "");
@@ -105,6 +110,38 @@ describe("useHintOnce", () => {
     serverPrefs.hintsSeen = ["a"];
     await act(async () => { await hintsSeenStore.sync(); });
     await waitFor(() => expect(serverPrefs.hintsSeen).toEqual(["a", "b"]));
+  });
+});
+
+describe("while the database waits for another device's notes", () => {
+  const welcome = () => renderHook(() => useWelcomeBanner({ refresh: async () => {}, setMode: vi.fn(), setNotesView: vi.fn() }));
+  const prefWrites = () => sendWrite.mock.calls.filter(([, path]) => String(path).includes("/prefs/"));
+
+  it("closing the welcome card keeps the mark on this device, so the join stays open, and hands it to the account once it no longer waits", async () => {
+    waitingForJoin = true;
+    const first = welcome();
+    await waitFor(() => expect(first.result.current.visible).toBe(true));
+    act(() => first.result.current.dismiss());
+    expect(first.result.current.visible).toBe(false);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    // Nothing reached the server's account prefs: the backend still counts the database as empty (no actor_prefs row).
+    expect(prefWrites()).toEqual([]);
+    expect(serverPrefs.hintsSeen).toBeUndefined();
+    expect(getPrefJson(PREFS.hintsHeldForJoin)).toEqual(["welcome"]);
+    first.unmount();
+    // Opened again while still waiting: the card stays closed and still nothing is written.
+    const second = welcome();
+    await act(async () => { await Promise.resolve(); });
+    expect(second.result.current.visible).toBe(false);
+    expect(prefWrites()).toEqual([]);
+    second.unmount();
+
+    // The join is done (or the person started here): the next mount moves the mark into the account.
+    waitingForJoin = false;
+    const third = welcome();
+    await waitFor(() => expect(serverPrefs.hintsSeen).toEqual(["welcome"]));
+    expect(getPrefJson(PREFS.hintsHeldForJoin)).toBeNull();
+    expect(third.result.current.visible).toBe(false);
   });
 });
 

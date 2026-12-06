@@ -1,7 +1,9 @@
 // Excalidraw drawings in a folder import (frontend settings/drawingImport.ts
 // converts them; the request carries kind "drawing"): the note is a
-// handwriting note — its page in ink_data, its title the file name, its text
-// as the body. It is converted at import only: the original drawing is not
+// handwriting note — its page in ink_data, its title the file name, its own
+// text as the body, the drawing's text boxes in page_text and its pictures in
+// page_images (each picture sent as an image file; the page names it by that
+// path until the server swaps in the stored address). It is converted at import only: the original drawing is not
 // kept, even when an older client still sends it as drawing_source.
 // Re-importing the same source turns an earlier Markdown copy of the drawing
 // into the handwriting note in place, never a duplicate; strokes added since
@@ -28,7 +30,8 @@ vi.mock("../auth.js", () => ({
 const { app } = await import("../app.js");
 
 const SOURCE = { id: "legacy", name: "Older imports" };
-type ImportFile = { path: string; content: string; kind?: "drawing"; title?: string; ink_data?: string; drawing_source?: string };
+type ImportFile = { path: string; content: string; kind?: "drawing"; title?: string; ink_data?: string; drawing_source?: string; page_text?: string; page_images?: string }
+  | { path: string; base64: string; kind: "image" };
 async function importFiles(files: ImportFile[]) {
   const res = await app.request("/api/import/obsidian", {
     method: "POST",
@@ -147,5 +150,44 @@ describe.skipIf(!isTestDb)("excalidraw drawings import as handwriting notes", ()
       const rows = (await q<{ target_node_id: string }>(`SELECT target_node_id FROM node_edges WHERE source_node_id = $1`, [freshLinkerId])).rows;
       expect(rows.map((r) => r.target_node_id)).toContain(freshId);
     }, { timeout: 5000 });
+  });
+
+  // A 1×1 PNG.
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAfbLI3wAAAABJRU5ErkJggg==";
+  const textBox = (text: string) => ({ id: "t1", x: 24, y: 24, w: 120, text, size: 20, color: "#1e1e1e", align: "left", updated_at: "1970-01-01T00:00:00.000Z" });
+  const pictureAt = (src: string, id = "i1") => ({ id, x: 40, y: 80, w: 200, h: 100, src, alt: "", updated_at: "1970-01-01T00:00:00.000Z" });
+  const withLayers = (images: unknown[], text = "Label"): ImportFile => ({
+    ...(drawing(page(1)) as object), page_text: JSON.stringify({ v: 1, pages: { page: { boxes: [textBox(text)] } } }),
+    page_images: images.length ? JSON.stringify({ v: 1, pages: { page: { images } } }) : "",
+  } as ImportFile);
+
+  it("a drawing's text boxes and pictures become page_text and page_images; a re-import finds them unchanged, a changed one replaces them", async () => {
+    const png = { path: `${PATH.replace(/\.md$/, "")}.files/f1.png`, base64: PNG, kind: "image" as const };
+    expect(await importFiles([png, withLayers([pictureAt(png.path)])])).toMatchObject({ imported: 1 });
+    const [note] = (await notesAt(PATH)).rows;
+    const text = JSON.parse((await attr(note.id, "page_text"))!);
+    expect(text.pages.page.boxes).toMatchObject([{ id: "t1", text: "Label", size: 20 }]);
+    const images = JSON.parse((await attr(note.id, "page_images"))!).pages.page.images;
+    // The picture's file was stored and the page names it by its media address.
+    expect(images).toHaveLength(1);
+    expect(images[0].src).toMatch(/^\/api\/media\/[0-9a-f]{32}\.png$/);
+    expect(images[0]).toMatchObject({ id: "i1", x: 40, y: 80, w: 200, h: 100 });
+
+    expect(await importFiles([png, withLayers([pictureAt(png.path)])])).toMatchObject({ unchanged: 1, updated: 0, imported: 0 });
+    // The text changed in the file: the page text follows, the picture stays the same stored file.
+    expect(await importFiles([png, withLayers([pictureAt(png.path)], "Other")])).toMatchObject({ updated: 1 });
+    expect(JSON.parse((await attr(note.id, "page_text"))!).pages.page.boxes[0].text).toBe("Other");
+    expect(JSON.parse((await attr(note.id, "page_images"))!).pages.page.images[0].src).toBe(images[0].src);
+    // The drawing no longer has pictures: none are left on the page.
+    expect(await importFiles([{ ...withLayers([]), content: "A caption.\n" } as ImportFile])).toMatchObject({ updated: 1 });
+    expect(JSON.parse((await attr(note.id, "page_images"))!).pages).toEqual({});
+  });
+
+  it("a picture whose file was not sent, or that names a media address itself, is left out", async () => {
+    const result = await importFiles([withLayers([pictureAt("nowhere/missing.png", "gone"), pictureAt("/api/media/0123456789abcdef0123456789abcdef.png", "forged")])]);
+    expect(result).toMatchObject({ imported: 1 });
+    const [note] = (await notesAt(PATH)).rows;
+    expect(await attr(note.id, "page_images")).toBeNull();
+    expect(JSON.parse((await attr(note.id, "page_text"))!).pages.page.boxes).toHaveLength(1);
   });
 });

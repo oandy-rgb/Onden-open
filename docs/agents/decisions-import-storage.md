@@ -168,3 +168,20 @@
   備份不帶頭也不帶戳記，所以備份寫的是筆記顯示的文字（`exportZip.ts` `writeVault`，跟 Markdown 匯出一樣），錨點側檔量在同一份文字上（`backupArchive.ts`）。
   還原後那則筆記只有一個頭、顯示備份前畫面上的同一份文字，沒有投影列要重建；`note_shown_bodies` 在 `backupInventory.ts` 列為不進備份。
   守門：`backupFidelity.integration.test.ts`「a note that showed two heads merged comes back showing that text」。
+
+## Excalidraw 手繪圖匯入（2026-12-05，擁有者破例）
+
+- 一組 Excalidraw 元素轉成手寫頁物件只有一個純函式：`modules/importers/excalidrawElements.ts` 的 `elementsToInk`
+  （圖的匯入用它；之後匯入 `.excalidrawlib` 的每個項目也用它，不另寫第二套）。只用現有欄位：長方形（含圓角）、橢圓、菱形
+  → ink 形狀（有填色且樣式會上色 → `fill: "solid"`，填色用外框顏色）；文字 → `page_text` 的文字框（綁在形狀上的放形狀中央）；
+  圖片 → `page_images`。
+- ink 形狀沒有旋轉：旋轉過的形狀不用直的形狀充數，改成照角度畫的外框線條，有填色時在匯入報告寫「只保留外框」；
+  旋轉過的圖片與文字擺正（位置與大小保留），同樣寫進報告。
+- 圖片檔隨同一個請求以影像檔上傳（`<筆記路徑>.files/image-<第幾張>.<副檔名>`，依圖裡第一次出現的順序編號；不用 Excalidraw 的檔案 id，
+  因為沒存成的圖片會以這個路徑列在匯入結果裡給使用者看），頁面先以這個路徑指它，
+  後端 `importedDrawing` 用 `prepareImportedImages().urlFor` 換成 `/api/media/<id>`；沒存成的、或用戶端直接寫媒體位址的圖片一律丟掉。
+- 圖裡的文字不再放進筆記內文。本機搜尋讀 `page_text`（`localDbWorker`）；伺服器搜尋目前不讀 `page_text`
+  （手寫頁自己打的文字框也一樣）。這對匯入的圖是退步：以前圖裡的文字放在內文，伺服器搜尋找得到；
+  重新匯入後改放進 `page_text`，伺服器搜尋就找不到。追蹤：#2420（伺服器搜尋讀 `page_text`）。
+- 重新匯入：`ink_data`、`page_text`、`page_images` 全都相同才算「沒變」；新版圖沒有文字或圖片時，舊的那一層清成空的，不留下。
+  元素沒有 `updated` 時間用固定的 1970 時間，同一張圖每次轉出同樣的值。

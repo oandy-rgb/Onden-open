@@ -58,7 +58,10 @@ export class InkModel {
    *  whole board can register it there. */
   onRecord: ((op: InkOp) => void) | undefined;
 
+  private historySteps = 0;
+
   private record(op: InkOp): void {
+    this.historySteps += 1;
     this.undoStack.push(op);
     this.redoStack = [];
     this.onRecord?.(op);
@@ -137,11 +140,14 @@ export class InkModel {
 
   canUndo(): boolean { return this.undoStack.length > 0; }
   canRedo(): boolean { return this.redoStack.length > 0; }
+  /** Counts every change of the undo / redo stacks (an edit recorded, an undo, a redo); see lib/pageLayer PageLayerStore.historyVersion. */
+  historyVersion(): number { return this.historySteps; }
 
   undo(): boolean {
     if (this.readOnly) return false;
     const op = this.undoStack.pop();
     if (!op) return false;
+    this.historySteps += 1;
     switch (op.type) {
       case "add": {
         const idx = this.strokes.findIndex((s) => s.id === op.stroke.id);
@@ -175,6 +181,7 @@ export class InkModel {
     if (this.readOnly) return false;
     const op = this.redoStack.pop();
     if (!op) return false;
+    this.historySteps += 1;
     switch (op.type) {
       case "add":
         this.strokes.push(op.stroke);

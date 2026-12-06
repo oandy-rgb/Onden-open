@@ -39,12 +39,14 @@ type Props = {
   markSerial?: number;
   /** The pen touched the screen. */
   onPenSeen?: () => void;
+  /** Another job for the frame (the Select tool's copy and paste): its name, and the buttons under the frame in place of the quote ones. */
+  job?: { label: string; actions: React.ReactNode };
 };
 
 const CORNERS: RegionCorner[] = ["nw", "ne", "sw", "se"];
 const pct = (n: number, of: number) => `${(n / of) * 100}%`;
 
-export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, region, onRegionChange, onCopy, onAdd, notice, marked, markSerial = 0, onPenSeen }: Props) {
+export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, region, onRegionChange, onCopy, onAdd, notice, marked, markSerial = 0, onPenSeen, job }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mine = region && region.page === pageKey ? region : null;
@@ -68,7 +70,7 @@ export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, 
         />
       )}
       {shown && (
-        <div className="ink-region-frame" style={{ "--rl": pct(shown.x, pageSize.width), "--rt": pct(shown.y, pageSize.height), "--rw": pct(shown.w, pageSize.width), "--rh": pct(shown.h, pageSize.height) } as CSSProperties} role="group" aria-label={t("Quoted area")}
+        <div className="ink-region-frame" style={{ "--rl": pct(shown.x, pageSize.width), "--rt": pct(shown.y, pageSize.height), "--rw": pct(shown.w, pageSize.width), "--rh": pct(shown.h, pageSize.height) } as CSSProperties} role="group" aria-label={job?.label ?? t("Quoted area")}
           onPointerDown={active && !draft ? startOn("move") : undefined} {...forward}>
           {active && !draft && CORNERS.map((corner) => (
             <span key={corner} className={`ink-region-handle ink-region-handle--${corner}`} data-ink-region-handle={corner}
@@ -78,10 +80,12 @@ export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, 
       )}
       {marked && marked.page === pageKey && <div key={markSerial} className="ink-region-mark" style={{ "--rl": pct(marked.x, pageSize.width), "--rt": pct(marked.y, pageSize.height), "--rw": pct(marked.w, pageSize.width), "--rh": pct(marked.h, pageSize.height) } as CSSProperties} data-ink-region-mark="" aria-hidden="true" />}
       {active && mine && !draft && (
-        <div className={classNames("ink-region-bar", nearBottom && "ink-region-bar--above")} role="toolbar" aria-label={t("Quote")} style={{ "--rl": pct(mine.x, pageSize.width), "--rt": pct(mine.y + mine.h, pageSize.height), "--rb": pct(pageSize.height - mine.y, pageSize.height) } as CSSProperties} onPointerDown={(e) => e.stopPropagation()}>
-          {onAdd && <Pressable type="button" className="ink-region-copy" onClick={onAdd}>{t("Add to Content")}</Pressable>}
-          <Pressable type="button" className={onAdd ? "ink-region-cancel" : "ink-region-copy"} onClick={onCopy}>{t("Copy reference")}</Pressable>
-          <Pressable type="button" className="ink-region-cancel" onClick={() => onRegionChange(null)}>{t("Cancel")}</Pressable>
+        <div className={classNames("ink-region-bar", nearBottom && "ink-region-bar--above")} role="toolbar" aria-label={job?.label ?? t("Quote")} style={{ "--rl": pct(mine.x, pageSize.width), "--rt": pct(mine.y + mine.h, pageSize.height), "--rb": pct(pageSize.height - mine.y, pageSize.height) } as CSSProperties} onPointerDown={(e) => e.stopPropagation()}>
+          {job ? job.actions : <>
+            {onAdd && <Pressable type="button" className="ink-region-copy" onClick={onAdd}>{t("Add to Content")}</Pressable>}
+            <Pressable type="button" className={onAdd ? "ink-region-cancel" : "ink-region-copy"} onClick={onCopy}>{t("Copy reference")}</Pressable>
+            <Pressable type="button" className="ink-region-cancel" onClick={() => onRegionChange(null)}>{t("Cancel")}</Pressable>
+          </>}
           {notice?.kind === "copied" && <span className="ink-region-note" role="status">{t("Copied. Paste it into any note.")}</span>}
           {notice?.kind === "manual" && (
             <span className="ink-region-manual">

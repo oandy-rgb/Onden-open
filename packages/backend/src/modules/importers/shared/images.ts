@@ -91,6 +91,9 @@ export async function prepareImportedImages(options: {
   }
   // This request's own images win over an earlier batch's entry for the same path.
   const links = importedImageLinks(new Map([...known, ...urls]));
+  const urlMap = new Map([...known, ...urls]);
   return { imported, reused, pdfs, skippedFiles, urls: Object.fromEntries(urls),
+    /** The stored address of an image sent under `path` (this request or an earlier batch), or null when it was not stored. */
+    urlFor: (path: string): string | null => { const key = importPath(path); return key ? urlMap.get(key) ?? null : null; },
     rewrite: links.rewrite, get unresolvedReferences() { return links.unresolved; } };
 }

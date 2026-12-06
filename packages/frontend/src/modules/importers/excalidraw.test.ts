@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { compressToBase64 } from "lz-string";
 import { decodeExcalidraw, isExcalidrawFile, withoutPluginFrontmatter } from "./excalidraw";
+import { elementsToInk, type ExcalidrawElement } from "./excalidrawElements";
+import { convertDrawings } from "./drawingImport";
 import { decodeInk, encodeInk } from "@onden/markdown/ink";
 
 // An Obsidian Excalidraw note becomes a handwriting page: freehand strokes
 // keep their points (offset by x/y), pressure, colour and width; lines and
-// arrows become strokes; what can't be drawn is reported, not dropped.
+// arrows become strokes; shapes, text and pictures become the page's shapes,
+// text boxes and pictures; what can't be drawn is reported, not dropped.
 const scene = {
   type: "excalidraw", version: 2, source: "obsidian",
   elements: [
@@ -17,7 +20,7 @@ const scene = {
     { id: "l1", type: "line", x: 100, y: 120, strokeWidth: 1, points: [[0, 0], [0, 30]] },
     { id: "img", type: "image", x: 0, y: 0, fileId: "abc" },
     { id: "fr", type: "frame", x: 0, y: 0 },
-    { id: "t1", type: "text", x: 0, y: 0, text: "Label", originalText: "Label" },
+    { id: "t1", type: "text", x: 100, y: 60, width: 60, height: 25, fontSize: 20, text: "Label", originalText: "Label", strokeColor: "#1e1e1e" },
   ],
   appState: { viewBackgroundColor: "#ffffff" }, files: {},
 };
@@ -66,13 +69,15 @@ describe("excalidraw → handwriting", () => {
     // Simulated pressure → no pressure samples (the pen simulates it).
     expect(result.doc.strokes[1].points[0]).toHaveLength(2);
     expect(result.skipped).toEqual(expect.arrayContaining([
-      { type: "image", count: 1, reason: expect.stringContaining("images") },
+      { type: "image", count: 1, reason: expect.stringContaining("data is not in the drawing") },
       { type: "frame", count: 1, reason: expect.stringContaining("frames") },
-      { type: "text", count: 1, reason: expect.stringContaining("note body") },
     ]));
-    // The note's own text and the drawing's text labels; no plugin banner or data.
+    // The drawing's text is on the page, not in the note's text.
+    expect(result.boxes.map((b) => b.text)).toEqual(["Label"]);
+    expect(result.skipped.some((s) => s.type === "text")).toBe(false);
+    // The note's own text; no plugin banner or data, and not the drawing's labels.
     expect(result.body).toContain("My caption.");
-    expect(result.body).toContain("Label");
+    expect(result.body).not.toContain("Label");
     expect(result.body).not.toContain("EXCALIDRAW VIEW");
     expect(result.body).not.toContain("Excalidraw Data");
     // The plugin's frontmatter (its key, its #excalidraw tag) is dropped; the
@@ -137,5 +142,105 @@ describe("excalidraw → handwriting", () => {
     expect(withoutPluginFrontmatter("tags:\n  - excalidraw\naliases: [a]")).toBe("aliases: [a]");
     // A multi-line plugin value goes with its key.
     expect(withoutPluginFrontmatter("excalidraw-css: |\n  a { }\n  b { }\ncssclasses: x")).toBe("cssclasses: x");
+  });
+
+  describe("elements → page objects", () => {
+    const turn = (deg: number) => (deg * Math.PI) / 180;
+    const shape = (over: ExcalidrawElement): ExcalidrawElement => ({ id: "s", x: 100, y: 100, width: 200, height: 100, angle: 0, strokeColor: "#e03131", backgroundColor: "transparent", fillStyle: "solid", strokeWidth: 2, ...over });
+    // A reference stroke at the scene origin pins the page offset (24) so positions are easy to read.
+    const origin: ExcalidrawElement = { id: "o", type: "line", x: 0, y: 0, points: [[0, 0], [1, 0]] };
+
+    it("a rectangle becomes a rectangle shape, a rounded one a rounded rectangle, an ellipse and a diamond their own kinds", () => {
+      const page = elementsToInk([origin, shape({ id: "r", type: "rectangle" }), shape({ id: "rr", type: "rectangle", roundness: { type: 3 } }), shape({ id: "e", type: "ellipse" }), shape({ id: "d", type: "diamond" })]);
+      expect(page.shapes.map((s) => [s.id, s.kind])).toEqual([["r", "rectangle"], ["rr", "roundedRectangle"], ["e", "ellipse"], ["d", "diamond"]]);
+      expect(page.shapes[0]).toMatchObject({ start: [124, 124], end: [324, 224], color: "#e03131" });
+      expect(page.shapes[0]).not.toHaveProperty("fill");
+      expect(page.skipped).toEqual([]);
+    });
+
+    it("a painted background becomes a solid fill; a transparent one or an unpainted style does not", () => {
+      const page = elementsToInk([
+        shape({ id: "a", type: "rectangle", backgroundColor: "#e03131" }),
+        shape({ id: "b", type: "ellipse", backgroundColor: "#ffc9c9", fillStyle: "hachure" }),
+        shape({ id: "c", type: "diamond", backgroundColor: "transparent" }),
+        shape({ id: "d", type: "rectangle", backgroundColor: "#e03131", fillStyle: "zigzag" }),
+      ]);
+      expect(page.shapes.map((s) => [s.id, s.fill])).toEqual([["a", "solid"], ["b", "solid"], ["c", undefined], ["d", undefined]]);
+      // The fill takes the outline's colour (one colour per shape); a different background says so.
+      expect(page.skipped).toEqual([{ type: "ellipse", count: 1, reason: expect.stringContaining("outline colour") }]);
+    });
+
+    it("a rotated shape becomes the line along its turned outline, at the right angle", () => {
+      // A 200×100 rectangle turned a quarter: it is 100 wide and 200 tall about the same centre (200, 150).
+      const page = elementsToInk([shape({ id: "q", type: "rectangle", angle: turn(90) })]);
+      expect(page.shapes).toEqual([]);
+      const [outline] = page.strokes;
+      expect(outline.id).toBe("q");
+      const xs = outline.points.map((p) => p[0]), ys = outline.points.map((p) => p[1]);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(100, 1);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(200, 1);
+      // Corners (100,100) (300,100) (300,200) (100,200) turned 90° about (200,150) → (250,50) (250,250) (150,250) (150,50);
+      // the page offset moves the top-left (150,50) to (24,24).
+      const at = new Set(outline.points.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`));
+      for (const corner of ["124,224", "124,24", "24,224", "24,24"]) expect(at).toContain(corner);
+      // Every point stays on the turned rectangle's edges (x = 24 or 124, or y = 24 or 224): the edges are straight.
+      expect(outline.points.every(([x, y]) => [24, 124].includes(Math.round(x)) || [24, 224].includes(Math.round(y)))).toBe(true);
+    });
+
+    it("a rotated filled shape says only its outline is kept; a rotated line keeps its angle too", () => {
+      const filled = elementsToInk([shape({ id: "f", type: "ellipse", angle: turn(30), backgroundColor: "#e03131" })]);
+      expect(filled.skipped).toEqual([{ type: "ellipse", count: 1, reason: expect.stringContaining("keep only their outline") }]);
+      // A half-turned line (angle π) about its own centre is the same segment, reversed.
+      const [line] = elementsToInk([{ id: "l", type: "line", x: 0, y: 0, angle: Math.PI, points: [[0, 0], [100, 0]] }]).strokes;
+      expect([line.points[0][0], line.points[1][0]]).toEqual([124, 24]);
+    });
+
+    it("text becomes a text box with its position, size and colour; a label in a shape sits in the shape's middle", () => {
+      const page = elementsToInk([
+        origin,
+        { id: "t", type: "text", x: 50, y: 60, width: 100, height: 25, fontSize: 20, text: "Hello", strokeColor: "#1971c2", textAlign: "left" },
+        shape({ id: "box", type: "rectangle" }),
+        { id: "in", type: "text", x: 0, y: 0, width: 40, height: 25, fontSize: 16, text: "Inside", containerId: "box", textAlign: "center" },
+      ]);
+      const [free, inside] = page.boxes;
+      expect(free).toMatchObject({ id: "t", text: "Hello", size: 20, color: "#1971c2", align: "left", x: 74, y: 84 });
+      // Container centre (200, 150) → the box's middle, not the text's own corner.
+      expect(inside.align).toBe("center");
+      expect(inside.x + inside.w / 2).toBeCloseTo(200 + 24, 0);
+      expect(inside.y + 12.5).toBeCloseTo(150 + 24, 0);
+    });
+
+    it("a picture becomes a page picture with its file; one file shown twice is one file", () => {
+      const dataURL = "data:image/png;base64,iVBORw0KGgo=";
+      const image = (id: string, x: number): ExcalidrawElement => ({ id, type: "image", fileId: "f1", x, y: 10, width: 200, height: 100 });
+      const page = elementsToInk([origin, image("i1", 0), image("i2", 300), { id: "bad", type: "image", fileId: "none", x: 0, y: 0, width: 5, height: 5 }], { f1: { dataURL, mimeType: "image/png" } });
+      expect(page.images.map((i) => [i.id, i.fileId, i.ext, i.x, i.y, i.w, i.h, i.base64])).toEqual([
+        ["i1", "f1", ".png", 24, 34, 200, 100, "iVBORw0KGgo="], ["i2", "f1", ".png", 324, 34, 200, 100, "iVBORw0KGgo="],
+      ]);
+      expect(page.skipped).toEqual([{ type: "image", count: 1, reason: expect.stringContaining("data is not in the drawing") }]);
+      const turned = elementsToInk([{ ...image("r", 0), angle: turn(45) }], { f1: { dataURL } });
+      expect(turned.skipped).toEqual([{ type: "image", count: 1, reason: expect.stringContaining("rotated pictures") }]);
+    });
+
+    it("a picture's file goes up beside the note, named by its order, never by the Excalidraw file id; the page names that file", () => {
+      const hash = "3f2a9c41d0b7e6a58c1f2e3d4b5a69788f7e6d5c";
+      const dataURL = "data:image/png;base64,iVBORw0KGgo=";
+      const withPictures = { ...scene, elements: [
+        { id: "p1", type: "image", fileId: hash, x: 0, y: 0, width: 50, height: 50 },
+        { id: "p2", type: "image", fileId: "other", x: 60, y: 0, width: 50, height: 50 },
+        { id: "p3", type: "image", fileId: hash, x: 120, y: 0, width: 50, height: 50 },
+      ], files: { [hash]: { dataURL, mimeType: "image/png" }, other: { dataURL, mimeType: "image/png" } } };
+      const { files } = convertDrawings([{ path: "d/x.excalidraw.md", content: note("```json\n" + JSON.stringify(withPictures) + "\n```") }]);
+      const pictures = files.filter((f) => "kind" in f && f.kind === "image");
+      expect(pictures.map((f) => f.path)).toEqual(["d/x.excalidraw.files/image-1.png", "d/x.excalidraw.files/image-2.png"]);
+      expect(JSON.stringify(files.map((f) => f.path))).not.toContain(hash);
+      const drawing = files.find((f) => "kind" in f && f.kind === "drawing") as { page_images: string };
+      const srcs = Object.values(JSON.parse(drawing.page_images).pages as Record<string, { images: Array<{ src: string }> }>).flatMap((p) => p.images.map((i) => i.src));
+      expect(srcs).toEqual(["d/x.excalidraw.files/image-1.png", "d/x.excalidraw.files/image-2.png", "d/x.excalidraw.files/image-1.png"]);
+    });
+
+    it("converts the same elements to the same page, whatever the drawing around them", () => {
+      expect(elementsToInk([shape({ type: "rectangle" })])).toEqual(elementsToInk([shape({ type: "rectangle" })]));
+    });
   });
 });

@@ -40,7 +40,7 @@
 | 前端 `components/CanvasInkLayer.tsx` | 改 | 讀寫 `board_ink` |
 | 前端 `components/OverviewEditor.tsx`、`InkNodeView.tsx`、`PdfNodeView.tsx` | 不用改 | 只認 `ink_data`（這正是修正） |
 | 前端 `components/InboxReview.tsx`、`ConflictList.tsx` | 改 | 筆跡變更的預覽、筆跡衝突卡片用 `isInkPageAttr` |
-| 前端 `modules/importers/drawingImport.ts`、`excalidraw.ts` | 不用改 | 匯入的繪圖是手寫筆記，寫 `ink_data` |
+| 前端 `modules/importers/drawingImport.ts`、`excalidraw.ts` | 不用改 | 匯入的繪圖是手寫筆記，寫 `ink_data`；圖裡的文字寫 `page_text`、圖片寫 `page_images`（圖檔以影像檔隨同一個請求上傳，伺服器換成媒體位址） |
 | 前端 `modules/review/ReviewPanel.tsx`、後端 `modules/review/service.ts` | 不用改 | 複習卡的手寫面是筆記的手寫頁 |
 | 前端 `lib/pdf/*` | 不用改 | PDF 信封 |
 | 後端 `services/attributeWrites.ts` | 改 | `MERGED_KEYS` 含 `board_ink`（`base_value` 合併、衝突紀錄；合併沒留下送出的那一版時，紀錄多存 `submitted_value_ref`，還原兩個方向都拿得回來） |

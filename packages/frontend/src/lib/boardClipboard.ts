@@ -7,7 +7,7 @@ import { ellipsize, stripLineMarker } from "@onden/markdown";
 import type { CanvasNodeEntry, ContentNode, NodeEdge } from "./api";
 import { edgeRole } from "./edgeKinds";
 import { t } from "./i18n";
-import { inkClipBounds, isEmptyInkClip, type InkClip } from "./ink";
+import { inkClipBounds, isEmptyInkClip, isEmptyLayers, type InkClip, type PageClipLayers } from "./ink";
 import { displayTitle } from "./noteLabel";
 
 export type ClipCard = { nodeId: string; x: number; y: number; width?: number; title: string; markdown: string };
@@ -16,12 +16,20 @@ export type BoardClip = {
   /** Hand-drawn arrows with BOTH ends among `cards` (by their original note ids). */
   links: Array<{ source: string; target: string }>;
   ink: InkClip | null;
+  /** 手寫頁複製來的文字框與圖片；白板沒有這兩層，白板貼上不帶（並提示）。 */
+  layers?: PageClipLayers;
 };
 
 /** 複製一份：貼回原位偏移這麼多（board 單位）。 */
 export const DUPLICATE_OFFSET = 32;
 
-export const isEmptyBoardClip = (clip: BoardClip): boolean => clip.cards.length === 0 && isEmptyInkClip(clip.ink);
+export const isEmptyBoardClip = (clip: BoardClip): boolean => clip.cards.length === 0 && isEmptyInkClip(clip.ink) && isEmptyLayers(clip.layers);
+
+/** 白板放得下的部分是空的（例如手寫頁只複製了文字框）。 */
+export const isEmptyOnBoard = (clip: BoardClip): boolean => clip.cards.length === 0 && isEmptyInkClip(clip.ink);
+
+/** 這份剪貼簿帶著白板貼不出來的文字框或圖片。 */
+export const hasPageLayers = (clip: BoardClip): boolean => !isEmptyLayers(clip.layers);
 
 /** The clip for `cardIds` (cards on the board, in board order) plus the selected ink. */
 export function buildBoardClip(input: {
@@ -88,6 +96,9 @@ export function holdBoardClip(clip: BoardClip): string {
   held = { clip, text };
   return text;
 }
+
+/** The clip this tab last copied, whatever the system clipboard holds now (the paste buttons; ⌘V uses `heldBoardClip`). */
+export function peekBoardClip(): BoardClip | null { return held?.clip ?? null; }
 
 /** The held clip, only while the system clipboard still holds what we wrote there. */
 export function heldBoardClip(systemText: string): BoardClip | null {

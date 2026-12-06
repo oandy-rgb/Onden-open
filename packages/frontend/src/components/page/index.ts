@@ -5,3 +5,5 @@ export { TEXT_TOOL } from "./textTool";
 export { default as PageImageLayer, type PageImageMode } from "./PageImageLayer";
 export { default as InkRegionLayer, type CopyNotice } from "./InkRegionLayer";
 export { QUOTE_TOOL } from "./quoteTool";
+export { SELECT_TOOL } from "./selectTool";
+export { default as PageClipboardButtons } from "./PageClipboardButtons";

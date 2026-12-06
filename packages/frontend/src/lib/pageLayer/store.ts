@@ -23,6 +23,7 @@ export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
   protected selection: Sel | null = null;
   protected readonly readOnlyValue: boolean;
   private readonly listeners = new Set<() => void>();
+  private historySteps = 0;
 
   /** `encode` makes the settled stored value of a document; `save` writes one
    *  (with the value it was made from). */
@@ -51,6 +52,9 @@ export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
   get readOnly(): boolean { return this.readOnlyValue; }
   get canUndo(): boolean { return !this.readOnlyValue && this.past.length > 0; }
   get canRedo(): boolean { return !this.readOnlyValue && this.future.length > 0; }
+  /** Counts every change of the undo / redo stacks (an edit stacked, an undo, a redo). Unequal to an earlier reading: something was done
+   *  since (a stack's length cannot tell: it stays the same at the history limit, and after an undo then an edit). */
+  get historyVersion(): number { return this.historySteps; }
 
   undo(): boolean { return this.travel(this.past, this.future); }
   redo(): boolean { return this.travel(this.future, this.past); }
@@ -64,6 +68,7 @@ export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
 
   /** Put the current document on the undo stack, ahead of an edit; the redo stack is dropped. */
   protected stack(): void {
+    this.historySteps += 1;
     this.past.push(this.doc);
     if (this.past.length > HISTORY_LIMIT) this.past.shift();
     this.future = [];
@@ -72,6 +77,7 @@ export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
   private travel(from: Doc[], to: Doc[]): boolean {
     const target = this.readOnlyValue ? undefined : from.pop();
     if (!target) return false;
+    this.historySteps += 1;
     to.push(this.doc);
     this.doc = target;
     this.travelled();

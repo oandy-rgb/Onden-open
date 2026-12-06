@@ -65,6 +65,9 @@ export class InkPageSession<Envelope> {
     if (this.pointersDown === 0 && this.settlePending) this.strokesChanged();
   }
 
+  /** The engine drawing page `key`, while that page is near the screen. */
+  engineOf(key: string): InkEngine | undefined { return this.surfaces.get(key)?.engine; }
+
   touched(key: string): void {
     this.recent = [key, ...this.recent.filter((k) => k !== key)];
   }

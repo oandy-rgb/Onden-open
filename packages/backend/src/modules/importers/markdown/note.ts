@@ -11,6 +11,8 @@ import { canReadNode } from "../../../services/readPolicy.js";
 import { findImportedNotes, importedStateHashes, stampImportedNote, stampKeptOffApplied, keptOffAppliedFor, importSourceMeta } from "../shared/identity.js";
 import { KEPT_OFF_SITE, PUBLISHED_KEY } from "../../../services/systemAttributes.js";
 import { setNodeAttribute } from "../../../services/attributeWrites.js";
+import { PAGE_TEXT_ATTRIBUTE, decodePageText, emptyPageText, encodePageText } from "@onden/markdown/page-text";
+import { PAGE_IMAGES_ATTRIBUTE, decodePageImages, emptyPageImages, encodePageImages } from "@onden/markdown/page-images";
 import type { ActorCtx } from "../../../types.js";
 import { canPlaceUnder } from "../../../services/nodePlacement.js";
 import { updateNode, NodeUpdateError } from "../../../services/nodeUpdate.js";
@@ -19,13 +21,46 @@ import { clampNoteTitle, fieldList, fieldValue, noteSizeProblem, normalizeText, 
 import type { AdoptAnchor } from "../../../services/blockAnchors/index.js";
 import type { ImportSource } from "@onden/contract";
 
-/** An Excalidraw drawing converted in the browser: the note's title and its
- *  handwriting page (an encoded ink_data value). Converted at import only —
+/** An Excalidraw drawing converted in the browser: the note's title, its
+ *  handwriting page (an encoded ink_data value), and the page's text boxes
+ *  (page_text) and pictures (page_images; their `src` already the stored
+ *  media address) — "" when the drawing has none. Converted at import only —
  *  the original file is not kept. */
-export type ImportedDrawing = { title: string; inkData: string };
+export type ImportedDrawing = { title: string; inkData: string; pageText: string; pageImages: string };
 
-async function currentInkData(workspaceId: string, nodeId: string): Promise<string | null> {
-  return (await q<{ value: string }>(`SELECT value FROM node_attributes WHERE workspace_id=$1 AND node_id=$2 AND key='ink_data'`, [workspaceId, nodeId])).rows[0]?.value ?? null;
+/** The attributes a drawing sets, with the value each takes. */
+const drawingAttributes = (drawing: ImportedDrawing) => [
+  { key: "ink_data", value: drawing.inkData, empty: () => false },
+  { key: PAGE_TEXT_ATTRIBUTE, value: drawing.pageText, empty: (stored: string) => Object.values(decodePageText(stored).pages).every((page) => page.boxes.length === 0) },
+  { key: PAGE_IMAGES_ATTRIBUTE, value: drawing.pageImages, empty: (stored: string) => Object.values(decodePageImages(stored).pages).every((page) => page.images.length === 0) },
+];
+
+async function currentDrawingValues(workspaceId: string, nodeId: string): Promise<Map<string, string>> {
+  const rows = await q<{ key: string; value: string }>(
+    `SELECT key, value FROM node_attributes WHERE workspace_id=$1 AND node_id=$2 AND key = ANY($3)`,
+    [workspaceId, nodeId, ["ink_data", PAGE_TEXT_ATTRIBUTE, PAGE_IMAGES_ATTRIBUTE]]);
+  return new Map(rows.rows.map((row) => [row.key, row.value]));
+}
+
+/** Whether the note already is the drawing: every attribute the drawing sets holds its value (a drawing with no text or pictures: none stored). */
+async function drawingMatches(workspaceId: string, nodeId: string, drawing: ImportedDrawing): Promise<boolean> {
+  const stored = await currentDrawingValues(workspaceId, nodeId);
+  return drawingAttributes(drawing).every(({ key, value, empty }) => {
+    const current = stored.get(key);
+    return value === "" ? current === undefined || empty(current) : current === value;
+  });
+}
+
+/** Write the drawing's attributes. On an existing note a layer the new drawing no longer has is emptied, not left behind. */
+async function setDrawingAttributes(options: { workspaceId: string; actor: ActorCtx; nodeId: string; drawing: ImportedDrawing; eventId: string; existing: boolean }): Promise<void> {
+  const { workspaceId, actor, nodeId, drawing, eventId, existing } = options;
+  const stored = existing ? await currentDrawingValues(workspaceId, nodeId) : new Map<string, string>();
+  for (const { key, value, empty } of drawingAttributes(drawing)) {
+    const current = stored.get(key);
+    if (value === "" && (current === undefined || empty(current))) continue;
+    const written = value === "" ? (key === PAGE_TEXT_ATTRIBUTE ? encodePageText(emptyPageText()) : encodePageImages(emptyPageImages())) : value;
+    await setNodeAttribute({ workspaceId, actor, nodeId, attribute: { key, value: written }, triggeredBy: eventId });
+  }
 }
 
 async function hasPublishedFlag(nodeId: string): Promise<boolean> {
@@ -83,7 +118,7 @@ export async function importMarkdownNote(options: {
       if (existing) {
         if (existing.deleted_at || !(await canReadNode(actor,existing.id))) return { status: "refused", reason: "unavailable" };
         if (existing.title === title && existing.markdown === markdown
-          && (!drawing || (await currentInkData(workspaceId, existing.id)) === drawing.inkData)) {
+          && (!drawing || (await drawingMatches(workspaceId, existing.id, drawing)))) {
           // A file imported before the mark was read, unchanged since: the note still lacks it (public in a space that
           // publishes). Only a note with no answer yet is marked, and only if this file version was never marked:
           // a 「發布」 the person gave it since stays, and so does a note they put back on the site (mark removed).
@@ -117,7 +152,7 @@ export async function importMarkdownNote(options: {
           // The baseline hashes the note as created, so what the file sets (the handwriting page, 「不發布」) is written
           // first: a re-import of the unchanged file must find the state it recorded.
           afterDerived: async ({ nodeId, eventId, newNote }) => {
-            if (drawing) await setNodeAttribute({ workspaceId, actor, nodeId, attribute: { key: "ink_data", value: drawing.inkData }, triggeredBy: eventId });
+            if (drawing) await setDrawingAttributes({ workspaceId, actor, nodeId, drawing, eventId, existing: false });
             // the note createNote just made (its proof): the file's 「不發布」 is what the new note takes, written for anyone
             if (keptOff) await setNodeAttribute({ workspaceId, actor, nodeId, attribute: KEPT_OFF_SITE, triggeredBy: eventId, newNote });
             await stampImportedNote(workspaceId, nodeId, source, file.path, keptOff ? file.content : null);
@@ -143,9 +178,7 @@ export async function importMarkdownNote(options: {
           await syncFrontmatterAttributes(workspaceId,id,markdown,actor,eventId);
           // An earlier import of the same drawing as Markdown becomes the
           // handwriting note (same note: identity is the source path).
-          if (drawing) {
-            await setNodeAttribute({ workspaceId, actor, nodeId: id, attribute: { key: "ink_data", value: drawing.inkData }, triggeredBy: eventId });
-          }
+          if (drawing) await setDrawingAttributes({ workspaceId, actor, nodeId: id, drawing, eventId, existing: true });
           // An existing note: its 「不發布」 is a choice of the mark (a person's), not something a new note takes (PR #1856 round 6). A token or
           // a session is refused (publish_mark): this file is answered `site_mark` below and nothing of it is written; the other files go on.
           if (keptOff) await setNodeAttribute({ workspaceId, actor, nodeId: id, attribute: KEPT_OFF_SITE, triggeredBy: eventId });

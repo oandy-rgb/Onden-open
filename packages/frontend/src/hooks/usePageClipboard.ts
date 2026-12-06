@@ -1,0 +1,174 @@
+// 手寫頁的複製／貼上（選取工具的框：筆跡＋文字框＋圖片）。和白板是同一份剪貼簿（lib/boardClipboard）：
+// 複製放進 BoardClip（沒有卡片，帶 `layers`），白板貼上只取筆跡並提示；白板複製的筆跡也貼得進這裡。
+//
+// 貼上＝每個部分各走自己的既有寫入：筆跡 `engine.pasteClip`（新 id，跟畫一筆一樣經 session 存檔）、
+// 文字框 `addBox`、圖片 `addImage`（控制器各自換新 id、各自存檔）。三份各有自己的復原堆疊，
+// 所以貼上記一個「一整次」的步驟：復原／重做一次就把這次貼的三部分一起退回／重做。
+// 之後只要做了別的編輯，這個步驟就作廢，復原回到各堆疊自己的順序：貼上（與整次退回／重做）後記下三個堆疊的
+// 歷史版本（`historyVersion`），復原前任一個不同（工具列插入、鍵盤刪除、在頁上畫…都會讓它變）就不整次退回；
+// 按到頁面時也直接作廢（`forget`），因為別頁的筆跡在另一個堆疊。
+// 貼完框留在貼上的範圍上（維持選取）。
+
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { InkRegion } from "@onden/markdown/ink";
+import { addToast } from "../lib/appStore";
+import { heldBoardClip, holdBoardClip, peekBoardClip, type BoardClip } from "../lib/boardClipboard";
+import { writeClipboard } from "../lib/clipboard";
+import { onDocument } from "../lib/globalEvents";
+import { t } from "../lib/i18n";
+import {
+  extractLayers, isEmptyInkClip, isEmptyLayers, layersInRect, pageClipBounds, placeLayers, shiftIntoView,
+  type InkPageSession,
+} from "../lib/ink";
+import type { PageImagesController } from "../lib/pageImages";
+import { visiblePageBand } from "../lib/pageImages";
+import type { PageTextController } from "../lib/pageText";
+import { aimedAtBoard } from "./useBoardClipboard";
+
+/** The paste as one undo step. `at`: the three stacks' history versions it is valid at (read after the paste, or after its last undo / redo). */
+type Step = { undo: () => void; redo: () => void; at: () => string; atNow: string };
+
+type PageClipboardOptions = {
+  session: Pick<InkPageSession<unknown>, "engineOf">;
+  texts: PageTextController | null;
+  pics: PageImagesController | null;
+  /** The page most of the view is over, as the page book reports it (null: none is on screen). */
+  mainVisiblePage: () => { key: string; view: { top: number; bottom: number }; page: { top: number; bottom: number; width: number } } | null;
+  /** A page's size in units, by key. */
+  pageSize: (pageKey: string) => { width: number; height: number } | null;
+  readOnly: boolean;
+  /** The notebook's element: copy and paste keys count only while focus is in it (or nowhere). */
+  panel: RefObject<HTMLElement | null>;
+  /** Pasting shows the frame, so the select tool comes on. */
+  onPasted: () => void;
+};
+
+const inkSteps = (selection: { strokeIds: string[]; shapeIds: string[] }) => selection.strokeIds.length + selection.shapeIds.length;
+
+export function usePageClipboard(options: PageClipboardOptions) {
+  const o = useRef(options);
+  o.current = options;
+  const [frame, setFrame] = useState<InkRegion | null>(null);
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
+  const step = useRef<Step | null>(null);
+  const undone = useRef<Step | null>(null);
+
+  /** What the frame holds, as a clip; null (with a hint) when it holds nothing. */
+  const clipInFrame = useCallback((): BoardClip | null => {
+    const region = frameRef.current;
+    const { session, texts, pics } = o.current;
+    if (!region) return null;
+    const rect = { x1: region.x, y1: region.y, x2: region.x + region.w, y2: region.y + region.h };
+    const engine = session.engineOf(region.page);
+    const inkSel = engine?.itemsInRect(rect);
+    const ink = engine && inkSel ? engine.copyItems(inkSel) : null;
+    const contents = { texts: texts?.boxes(region.page) ?? [], images: pics?.images(region.page) ?? [] };
+    const layers = extractLayers(contents, layersInRect(contents, rect));
+    const clip: BoardClip = { cards: [], links: [], ink: ink && !isEmptyInkClip(ink) ? ink : null, ...(isEmptyLayers(layers) ? {} : { layers }) };
+    if (!clip.ink && !clip.layers) { addToast(t("Nothing in the frame to copy."), "info"); return null; }
+    return clip;
+  }, []);
+
+  /** Copy button / Ctrl+C. `event` present: write into the page's own copy event (no permission prompt). */
+  const copy = useCallback((event?: ClipboardEvent): boolean => {
+    const clip = clipInFrame();
+    if (!clip) return false;
+    const text = holdBoardClip(clip);
+    if (event?.clipboardData) { event.clipboardData.setData("text/plain", text); event.preventDefault(); }
+    else void writeClipboard(text).catch(() => { /* the app's own clipboard still holds it for the paste button */ });
+    addToast(t("Copied. Paste it on any handwriting page or board."), "info");
+    return true;
+  }, [clipInFrame]);
+
+  const paste = useCallback((clip: BoardClip | null = peekBoardClip()): boolean => {
+    const { session, texts, pics, mainVisiblePage, pageSize, readOnly } = o.current;
+    if (readOnly) return false;
+    if (!clip) { addToast(t("Nothing copied yet. Select an area and copy it first."), "info"); return false; }
+    const main = mainVisiblePage();
+    const size = main && pageSize(main.key);
+    const bounds = pageClipBounds(clip);
+    const engine = main && session.engineOf(main.key);
+    if (!main || !size || !bounds || !engine) return false;
+    const band = visiblePageBand(main.view, main.page, size.width);
+    const { dx, dy } = shiftIntoView(bounds, { x1: 0, y1: band.top, x2: size.width, y2: band.top + band.height }, size);
+
+    const pageKey = main.key;
+    let inkCount = 0, textCount = 0, imageCount = 0;
+    if (clip.ink && !isEmptyInkClip(clip.ink)) {
+      const added = engine.pasteClip(clip.ink, dx, dy);
+      if (added) inkCount = inkSteps(added);
+    }
+    const layers = clip.layers ? placeLayers(clip.layers, dx, dy, size) : null;
+    if (layers && texts) for (const box of layers.texts) if (texts.addBox(pageKey, box)) textCount += 1;
+    if (texts) texts.commit(); // the pasted boxes are one finished edit, not the start of a typing burst
+    if (layers && pics) for (const image of layers.images) if (pics.addImage(pageKey, image)) imageCount += 1;
+    if (inkCount + textCount + imageCount === 0) return false;
+    if (layers?.texts.length && !texts) addToast(t("This note cannot hold text boxes, so they were not pasted."), "info");
+
+    const pasted = pageClipBounds(clip)!;
+    const region: InkRegion = {
+      page: pageKey, x: Math.max(0, Math.round(pasted.x1 + dx)), y: Math.max(0, Math.round(pasted.y1 + dy)),
+      w: Math.max(24, Math.round(pasted.x2 - pasted.x1)), h: Math.max(24, Math.round(pasted.y2 - pasted.y1)),
+    };
+    setFrame(region);
+    const run = (direction: "undo" | "redo") => () => {
+      const live = session.engineOf(pageKey);
+      if (inkCount && !live) return;
+      for (let i = 0; i < inkCount; i++) live![direction]();
+      for (let i = 0; i < textCount; i++) texts?.[direction]();
+      for (let i = 0; i < imageCount; i++) pics?.[direction]();
+    };
+    // The engine itself counts: a page whose engine was replaced is not the one pasted on.
+    const at = () => {
+      const live = session.engineOf(pageKey);
+      return `${live === engine ? live.historyVersion() : "gone"}/${texts?.historyVersion ?? 0}/${pics?.historyVersion ?? 0}`;
+    };
+    step.current = { undo: run("undo"), redo: run("redo"), at, atNow: at() };
+    undone.current = null;
+    o.current.onPasted();
+    return true;
+  }, []);
+
+  /** One undo / redo for the last paste, while it is still the last thing done (no stack has moved since). */
+  const stepPaste = useCallback((direction: "undo" | "redo"): boolean => {
+    const from = direction === "undo" ? step : undone, to = direction === "undo" ? undone : step;
+    const s = from.current;
+    if (!s) return false;
+    if (s.at() !== s.atNow) { step.current = null; undone.current = null; return false; }
+    from.current = null;
+    to.current = s;
+    s[direction]();
+    s.atNow = s.at();
+    return true;
+  }, []);
+  const undoPaste = useCallback(() => stepPaste("undo"), [stepPaste]);
+  const redoPaste = useCallback(() => stepPaste("redo"), [stepPaste]);
+  /** The page was touched (an edit may follow on another page's stack): undo goes back to each part's own history. */
+  const forget = useCallback(() => { step.current = null; undone.current = null; }, []);
+  /** Whether undo / redo would act on the paste: the same check stepPaste makes, so a toolbar button these light is never a
+   *  press that does nothing. */
+  const stillLast = (s: Step | null) => s !== null && s.at() === s.atNow;
+  const canUndoPaste = () => stillLast(step.current);
+  const canRedoPaste = () => stillLast(undone.current);
+
+  const enabled = !options.readOnly;
+  useEffect(() => {
+    if (!enabled) return;
+    const panel = () => o.current.panel.current;
+    const pageSelection = () => !!window.getSelection()?.toString();
+    const stops = [
+      onDocument("copy", (e) => { if (frameRef.current && aimedAtBoard(e, panel()) && !pageSelection()) copy(e); }),
+      onDocument("paste", (e) => {
+        if (!aimedAtBoard(e, panel())) return;
+        const held = heldBoardClip(e.clipboardData?.getData("text/plain") ?? "");
+        if (!held) return; // text or pictures from elsewhere are not this paste
+        e.preventDefault();
+        paste(held);
+      }),
+    ];
+    return () => { for (const stop of stops) stop(); };
+  }, [enabled, copy, paste]);
+
+  return { frame, setFrame, copy: () => copy(), paste: () => paste(), undoPaste, redoPaste, forget, canUndoPaste, canRedoPaste };
+}

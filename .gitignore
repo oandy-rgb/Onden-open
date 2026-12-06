@@ -14,7 +14,7 @@ Onden-backend/.env
 Onden-frontend/.env
 
 # Dependencies
-node_modules/
+node_modules
 Onden-backend/node_modules/
 Onden-frontend/node_modules/
 

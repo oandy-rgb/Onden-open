@@ -399,6 +399,8 @@ export class InkEngine {
 
   canUndo(): boolean { return this.model.canUndo(); }
   canRedo(): boolean { return this.model.canRedo(); }
+  /** Unequal to an earlier reading: this page's history changed since (lib/ink/model historyVersion). */
+  historyVersion(): number { return this.model.historyVersion(); }
 
   /** False when there was nothing to undo. */
   undo(): boolean { return this.afterHistoryStep(this.model.undo()); }

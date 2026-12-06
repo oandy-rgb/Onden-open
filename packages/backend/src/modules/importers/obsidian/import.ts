@@ -10,7 +10,8 @@ import { getWorkspaceId, withBulkWrites } from "../../../db.js";
 import { requireActor } from "../../../spine/mutate.js";
 import { assertAuthority } from "../../../spine/authority.js";
 import type { ActorCtx } from "../../../types.js";
-import { importMarkdownNote, type ImportConflictReason } from "../markdown/note.js";
+import { importMarkdownNote, type ImportConflictReason, type ImportedDrawing } from "../markdown/note.js";
+import { decodePageImages, encodePageImages } from "@onden/markdown/page-images";
 import { importPath } from "../shared/imageLinks.js";
 import { importObsidianFolders } from "./folders.js";
 import { findImportedNotes } from "../shared/identity.js";
@@ -26,11 +27,24 @@ function isMarkdownPath(path: string): boolean {
   return path.toLowerCase().endsWith(".md");
 }
 
-/** A drawing file's handwriting page and original (modules/importers/markdown/note.ts). */
-function importedDrawing(file: object) {
+/** A drawing file's handwriting page, text boxes and pictures (modules/importers/markdown/note.ts).
+ *  A picture's `src` is the import path of its image file; `urlFor` swaps in the stored address, and a
+ *  picture whose file was not stored is left out (decodePageImages drops what has no media address). */
+function importedDrawing(file: object, urlFor: (path: string) => string | null): ImportedDrawing | undefined {
   if (!("kind" in file) || file.kind !== "drawing") return undefined;
-  const d = file as unknown as { title: string; ink_data: string };
-  return { title: d.title, inkData: d.ink_data };
+  const d = file as unknown as { title: string; ink_data: string; page_text?: string; page_images?: string };
+  return { title: d.title, inkData: d.ink_data, pageText: d.page_text ?? "", pageImages: storedPictures(d.page_images, urlFor) };
+}
+
+function storedPictures(raw: string | undefined, urlFor: (path: string) => string | null): string {
+  if (!raw) return "";
+  let doc: { pages?: Record<string, { images?: Array<{ src?: unknown }> }> };
+  try { doc = JSON.parse(raw); } catch { return ""; }
+  for (const page of Object.values(doc.pages ?? {})) {
+    for (const image of page.images ?? []) image.src = typeof image.src === "string" ? urlFor(image.src) ?? "" : "";
+  }
+  const kept = decodePageImages(JSON.stringify(doc));
+  return Object.values(kept.pages).some((page) => page.images.length) ? encodePageImages(kept) : "";
 }
 
 /** Checkbox lines (`- [ ] …`, outside code) of a note that are not Onden tasks, which carry a
@@ -59,7 +73,8 @@ export const obsidianImportSchema = z.object({
     // its body, title and handwriting page. The original file is not kept; an
     // older client may still send it as drawing_source, which is ignored.
     z.object({ path:z.string(),content:z.string(),kind:z.literal("drawing"),title:z.string().min(1).max(NODE_TITLE_MAX),
-      ink_data:z.string().min(1),drawing_source:z.string().optional() }),
+      ink_data:z.string().min(1),drawing_source:z.string().optional(),
+      page_text:z.string().max(2_000_000).optional(),page_images:z.string().max(2_000_000).optional() }),
     z.object({ path:z.string(),content:z.string(),kind:z.literal("markdown").optional() }),
     // A media file (any kind on the media table): its bytes. `kind` is a
     // hint only — the extension decides (importedImageLinks.isImportedMediaPath).
@@ -191,7 +206,7 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   const importFile = async (file: (typeof looseMarkdown)[number], parentId: string | null) => {
     const content = media.rewrite(file.content,file.path);
     const result = await importMarkdownNote({ actor,workspaceId,source,reuse:upsert,parentId,
-      file: { path:file.path,content,drawing:importedDrawing(file) } });
+      file: { path:file.path,content,drawing:importedDrawing(file, media.urlFor) } });
     if (result.status === "refused") { skipped++; conflicts.push({ path:file.path,reason:result.reason }); }
     else if (result.status === "unchanged") unchanged++;
     else {

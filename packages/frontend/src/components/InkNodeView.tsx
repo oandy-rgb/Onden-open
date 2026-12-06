@@ -13,7 +13,8 @@ import { useInkInputPrefs } from "../hooks/useInkInputPrefs";
 import { usePageTextController, type PageTextSource } from "../lib/pageText";
 import { centeredIn, insertedSize, undoTarget, usePageImagesController, visiblePageBand, type PageImagesSource } from "../lib/pageImages";
 import { useImageUpload } from "../hooks/useImageUpload";
-import { InkRegionLayer, PageImageLayer, QUOTE_TOOL, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
+import { InkRegionLayer, PageClipboardButtons, PageImageLayer, QUOTE_TOOL, SELECT_TOOL, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
+import { usePageClipboard } from "../hooks/usePageClipboard";
 import { inkRegionEmbedText, titleNamesNote } from "../lib/inkRegionQuote";
 import { onInkRegionFocus, takeInkRegionFocus } from "../lib/inkRegionFocus";
 import { copyText } from "../lib/clipboard";
@@ -28,7 +29,7 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { classNames } from "../lib/utils";
 import "./InkNodeView.css";
 import { onPageHide } from "../lib/pageHide";
-import { layerClass } from "./ui";
+import { layerClass, Pressable } from "./ui";
 import { PageBook, type PageBookApi, type PageBookProps, type PageContext } from "../pagebook";
 import type { InkToolEntry } from "./InkToolbar";
 
@@ -119,8 +120,8 @@ type Props = {
 
 /** The toolbar's tools: the ink engine's, Text (boxes on the page) and Quote (a frame over an area to
  *  copy a reference to) — the engine then only pans, like Hand. */
-type NoteTool = InkActiveTool | "text" | "quote" | "mark";
-const engineToolOf = (tool: NoteTool): InkActiveTool => (tool === "text" || tool === "quote" || tool === "mark" ? "hand" : tool);
+type NoteTool = InkActiveTool | "text" | "quote" | "mark" | "select";
+const engineToolOf = (tool: NoteTool): InkActiveTool => (tool === "text" || tool === "quote" || tool === "mark" || tool === "select" ? "hand" : tool);
 
 /** A notebook always has its first page, `page`, even before anything is drawn. */
 function withFirstPage(pages: InkPages | null | undefined): InkPages {
@@ -185,6 +186,15 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
   const shownPages = useMemo(() => withSizes(pagesFittingLayers(pages, textDoc, picDoc), pageSizes), [pages, textDoc, picDoc, pageSizes]);
 
   const setTool = useCallback((next: NoteTool) => setToolState(next), []);
+  // 「選取」: copy what a frame holds and paste it here or on another page / note / board (hooks/usePageClipboard).
+  const clip = usePageClipboard({
+    session, texts, pics, panel: wrapRef, readOnly,
+    mainVisiblePage: () => bookRef.current?.mainVisiblePage() ?? null,
+    pageSize: (key) => pagesRef.current.pages[key]?.size ?? null,
+    onPasted: () => setToolState("select"),
+  });
+  const selecting = tool === "select" && !readOnly;
+  useEffect(() => { if (!selecting) clip.setFrame(null); }, [selecting]); // eslint-disable-line react-hooks/exhaustive-deps -- setFrame is stable
 
   // 「引用」: the frame on a page and what the copy button last said. Leaving the tool puts the frame away.
   const [quote, setQuote] = useState<InkRegion | null>(null);
@@ -234,7 +244,7 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
   const onPenShortcut = usePenShortcutTool(engineToolOf(tool), setTool);
   // The text tool where the page has a text layer; the quote tool only on the surface a quote can name (quoteAs):
   // a note's 「手寫」 tab keeps its strokes elsewhere, and an area quoted from it could not be drawn.
-  const trailingTools: Array<InkToolEntry<"text" | "quote" | "mark">> = [...(texts ? [TEXT_TOOL] : []), ...(quoteAs && nodeId ? [QUOTE_TOOL] : []), ...(pageTool ? [pageTool.entry] : [])];
+  const trailingTools: Array<InkToolEntry<"text" | "quote" | "mark" | "select">> = [...(texts ? [TEXT_TOOL] : []), ...(readOnly ? [] : [SELECT_TOOL]), ...(quoteAs && nodeId ? [QUOTE_TOOL] : []), ...(pageTool ? [pageTool.entry] : [])];
 
   /** Apply one edit to the pages and save it — once (never inside a state updater, which
    *  StrictMode runs twice). */
@@ -276,9 +286,12 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
     imageSelected: picSelection !== null,
   });
   const stack = target === "text" ? texts : target === "images" ? pics : null;
-  const undo = () => { if (stack) stack.undo(); else session.undo(); };
-  const redo = () => { if (stack) stack.redo(); else session.redo(); };
-  const toolbarHistory = stack ? { canUndo: stack.canUndo, canRedo: stack.canRedo } : history;
+  const undo = () => { if (clip.undoPaste()) return; if (stack) stack.undo(); else session.undo(); };
+  const redo = () => { if (clip.redoPaste()) return; if (stack) stack.redo(); else session.redo(); };
+  // A paste of only text boxes or pictures leaves the selected stack (the strokes', under the select tool) empty: the
+  // buttons also light for the paste, so touch can take it back without a keyboard.
+  const stackHistory = stack ? { canUndo: stack.canUndo, canRedo: stack.canRedo } : history;
+  const toolbarHistory = { canUndo: stackHistory.canUndo || clip.canUndoPaste(), canRedo: stackHistory.canRedo || clip.canRedoPaste() };
 
   const currentPage = () => bookRef.current?.mainVisiblePage()?.key ?? null;
   const addPage = () => {
@@ -288,7 +301,8 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
     bookRef.current?.scrollToPage(key);
   };
   const removePage = pageActions?.remove;
-  const removeCurrentPage = removePage ? () => { const page = currentPage(); if (page) removePage(page); } : undefined;
+  // Deleting a page is an edit the paste step's stacks do not see: it ends the step, like a tap on the page.
+  const removeCurrentPage = removePage ? () => { const page = currentPage(); if (!page) return; clip.forget(); removePage(page); } : undefined;
   useEffect(() => {
     if (!onSurfaceReady) return;
     onSurfaceReady({
@@ -376,6 +390,8 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
       onPointerDown={(e) => {
         // A press inside a text box keeps the caret there.
         if (!(e.target as HTMLElement).closest(".page-text-layer, .page-image-layer")) wrapRef.current?.focus({ preventScroll: true });
+        // Any edit after a paste makes "undo the paste" no longer the last thing done.
+        if (!(e.target as HTMLElement).closest(".ink-note-toolbar, .ink-region-bar")) clip.forget();
       }}
     >
       {readOnly ? <div className="ink-note-readonly">
@@ -392,6 +408,7 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
         onUndo={undo}
         onRedo={redo}
         trailing={<>
+          {selecting && <PageClipboardButtons canCopy={clip.frame !== null} canPaste onCopy={clip.copy} onPaste={clip.paste} />}
           <PageMoreMenu
             fingerDraws={!input.stylusOnly}
             onToggleFingerDraws={input.toggleFingerDraws}
@@ -436,6 +453,23 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
                 tapTarget={host}
               />
             )}
+            <InkRegionLayer
+              pageKey={page.key}
+              pageSize={page.size}
+              active={selecting}
+              stylusOnly={input.stylusOnly}
+              region={clip.frame}
+              onRegionChange={clip.setFrame}
+              onCopy={clip.copy}
+              notice={null}
+              marked={null}
+              onPenSeen={input.onPenSeen}
+              job={{ label: t("Selected area"), actions: <>
+                <Pressable type="button" className="ink-region-copy" data-page-copy onClick={clip.copy}>{t("Copy")}</Pressable>
+                <Pressable type="button" className="ink-region-cancel" data-page-paste onClick={clip.paste}>{t("Paste")}</Pressable>
+                <Pressable type="button" className="ink-region-cancel" onClick={() => clip.setFrame(null)}>{t("Cancel")}</Pressable>
+              </> }}
+            />
             <InkRegionLayer
               pageKey={page.key}
               pageSize={page.size}

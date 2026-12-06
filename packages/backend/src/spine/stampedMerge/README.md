@@ -160,6 +160,12 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
   值、其他的頭、留著的值寫成信封形狀（有 `sealed` 物件的物件）是 `bundle_sealed_value`；空間的單位 `sealing` 不是 `none`，或那筆 `sealing` 寫入不是那一列的 `*` 建立本身（同一個來源與序號），是 `space_sealed_unsupported`。
   三條都只看那一包、那一筆寫入，不看這台已經收過什麼、誰先到（「合併只能是 join」的決定，PR #2330），所以兩種到達順序結果相同（`spaceSealing.integration.test.ts`）。
   快照照同樣的位置拒收（`join_bad_page`、`join_sealed_space`、`join_sealed_value`）；只有 `spine/spaceSealing.ts` 讀 `spaces.sealing`（`spaceSealing.guard.test.ts`）。
+- **每個標記帶 `parts`：它那一筆寫入一共留下幾個標記**（資料形狀 15，migration 260；[永久刪除重新設計](../../../../../docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 2.8 節「一個號碼收齊才算握有」、擁有者第 9 題 (a)）。
+  本機的寫入在 COMMIT 時數：同一個（來源, 序號）在 `sync_stamps` 與 `sync_stamp_heads` 共留下幾個標記，跨列、跨表都算（延後的觸發器 `sync_stamp_parts_fill`）；別台的寫入照它說的存；創世標記沒有。
+  合併為一個欄位留下建立的標記副本時（`storeUnit`），副本照那筆寫入其他標記的數字。只有之後的 `acked`（第 7 批）讀它：判斷一台是否收齊一筆寫入。
+  門口（快照與修改包同一個檢查，`stampedImport.ts` `partsProblem`）：不是創世的寫入一定要有、是至少 1 的整數，創世不准有（`bundle_data_shape`／`join_stamp_shape`）；同一個（來源, 序號）的每個標記與頭數字相同（不同是 `bundle_stamp_clash`／`join_stamp_conflict`）；
+  一包裡同一筆寫入的不同單位不多於它說的數字（`bundle_data_shape`）。只複製建立的欄位標記（沒有 `saw`、沒有 `meta`、同一列有同一筆的 `*`）不算，所以只會少算、不會拒收誠實的包；和這台已存的同一個標記比，由合併的「同一筆寫入、內容不同」擋。
+  不在表裡的列以 `kind: "life"` 送（舊名 `tombstone`），帶 `shredded_key: null`（加密空間預留：永久刪除銷毀的金鑰代號；沒有這個鍵是 `bundle_malformed`，不是 null 是 `bundle_sealed_space`，`spaceSealing.ts` `shreddedKeyProblem`）。
 - **`bundle_stamp_clash` 抓得到與抓不到**：抓得到——接收方的單位還握著那個標記：A 寫了標題（A, s），B 收下；A 被還原後又寫出（A, s）但內容不同，並多寫一筆讓這一列被送出 → 同一個（來源, 序號）內容不同，整包拒收（`stampedBundle.integration`「the same (origin, seq) with other content」）。
   抓不到——接收方的單位已經被後續寫入蓋掉：A 寫了（A, s）又寫了（A, s+1），B 只握有後者；還原後的 A 再寫出（A, s）不同內容 → 後者的 `saw` 已涵蓋（A, s），沒有東西可比，整包照收（已釘成測試：預期不拒收，`what bundle_stamp_clash cannot see`）。
   解法是還原後換新的節點編號：伺服器（`scripts/restore.sh`，任何年代的備份；換不了就拒絕）與桌面版（`packages/desktop/src/nodeRenewal.mjs`）都做了，見 [deploy.md「還原」](../../../../../docs/agents/deploy.md)。
@@ -475,7 +481,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
   每一頁要和第一行相同（`join_wrong_brought`）；一個帶來的來源的標記不得超過它那個標籤報的號碼（`join_stamp_beyond_brought`；只有快照帶、包不帶的標籤
   `content_nodes.collection_views` 沒有自己的號碼，取它所有標籤的最小值：這種標記只會經快照來，加入時不超過那時的最小值，之後只會變大——`broughtBound`）；
   來源自己的標記不得超過切點（`join_stamp_beyond_cut`）；誰都沒擔保的來源照舊 `join_stamp_origin`。
-- **快照帶來源握有的每一個標記**，包括沒有列的活標記（4.9 掛著的列、刪除留下的鍵）：和修改包的 `tombstone` 項同一組，摘要也算它們（`readTombstoneChunk`、`computeSnapshotDigest`；
+- **快照帶來源握有的每一個標記**，包括沒有列的活標記（4.9 掛著的列、刪除留下的鍵）：和修改包的 `life` 項（舊名 `tombstone`，資料形狀 15 改名）同一組，摘要也算它們（`readTombstoneChunk`、`computeSnapshotDigest`；
   第 1 輪審查 A1：以前只帶 `deleted` 的，加入的那台少了掛著的標記、`brought` 卻說它握有，之後沒有包會送）。
 - **舊編號那一列的號碼**取那一列寫了的標籤的最小值（`heldOfFormer`）：migration 213 只寫了當時的 19 個標籤，之後才搬得動的標籤舊編號沒寫過（第 1 輪審查 A2）。
 - **來源那一端先檢查自己**（`services/stampedSnapshot.ts` `snapshotSourceNode`，讀之前，也在花掉新鮮確認之前）：自己正在加入（`snapshot_source_joining`）；

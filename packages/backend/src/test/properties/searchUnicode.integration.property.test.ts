@@ -248,8 +248,8 @@ if (dbDriver === "postgres") describe.skipIf(!enabled)("a search over notes with
     viewed.neither = await pick(13);
     await seedQ(`UPDATE content_nodes SET markdown = 'the stored body says zanzibar' WHERE id = $1`, [viewed.storedHas]);
     for (const [id, shown] of [[viewed.shownHas, "the merged view says zanzibar"], [viewed.storedHas, "the merged view took it out"], [viewed.neither, "nothing here"]] as const) {
-      await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, value)
-                   VALUES ($1, 'content_nodes', $2, 'body', 'peer-node', 1, $3, 0, $4)`, [big, id, Date.now(), shown]);
+      await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, value, parts)
+                   VALUES ($1, 'content_nodes', $2, 'body', 'peer-node', 1, $3, 0, $4, 1)`, [big, id, Date.now(), shown]);
       await seedQ(`INSERT INTO note_shown_bodies (node_id, workspace_id, markdown, kind, head_row, head_origin, head_seq, head_content_hash)
                    VALUES ($1, $2, $3, 'merged', $4, 'peer-node', 1, '')`, [id, big, shown, id]); // the id twice: node_id is a uuid, head_row text
     }

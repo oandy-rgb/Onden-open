@@ -525,6 +525,8 @@ export const STAR_PRESENT: Json = {};
 export type StampRow = {
   origin: string; seq: string; hlc_wall: string; hlc_counter: number; author: string | null; device: string | null; deleted: boolean;
   saw: Record<string, number>; meta: Json | null;
+  /** How many stamps the write wrote in all (migration 260; unit.ts `parts`): NULL only on a genesis stamp. */
+  parts: number | null;
 };
 export type HeadRow = StampRow & { content_hash: string; value: string | null; valueless: boolean };
 /** A head as a cell: its value, or the mark that this copy has none (unit.ts `valueless`). */
@@ -540,8 +542,12 @@ export const stampValue = (kept: KeptValue, column: string | null | undefined): 
   kept && "text" in kept ? { value: kept.text } : kept && "none" in kept ? { value: null, valueless: true } : column !== undefined ? { value: column } : { value: null, valueless: true };
 
 export const stampOf = (r: StampRow): Stamp => ({ origin: r.origin, seq: Number(r.seq), wall: Number(r.hlc_wall), counter: r.hlc_counter, author: r.author, device: r.device });
-export const cellMetaOf = (r: StampRow): { meta?: Json } => (r.meta === null || r.meta === undefined ? {} : { meta: r.meta });
-export const STAMP_COLS = `origin, seq::text, hlc_wall::text, hlc_counter, author, device::text, deleted, saw, meta`;
+/** What a stamp row adds to its cell beyond stamp, saw and value: its `meta` and its `parts` (unit.ts), each only when it has one. */
+export const cellMetaOf = (r: StampRow): { meta?: Json; parts?: number } => ({
+  ...(r.meta === null || r.meta === undefined ? {} : { meta: r.meta }),
+  ...(r.parts === null || r.parts === undefined ? {} : { parts: r.parts }),
+});
+export const STAMP_COLS = `origin, seq::text, hlc_wall::text, hlc_counter, author, device::text, deleted, saw, meta, parts`;
 
 /** The unit as the database holds it, or undefined when it holds nothing of it (no stamp of its own and no creation stamp it follows). */
 export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Unit | undefined> {
@@ -799,22 +805,24 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
     if (!fresh) await snapshotRows(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);
   } else {
     await snapshotRows(
-      `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12::jsonb, $13::jsonb, $14::jsonb)
+      `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value, parts)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12::jsonb, $13::jsonb, $14::jsonb, $15::int)
        ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET
          origin = EXCLUDED.origin, seq = EXCLUDED.seq, hlc_wall = EXCLUDED.hlc_wall, hlc_counter = EXCLUDED.hlc_counter, author = EXCLUDED.author,
-         device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta,
+         device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta, parts = EXCLUDED.parts,
          -- the ids a creation keeps for its fields (migration 243) stay while it is the same creation
          kept_value = CASE WHEN EXCLUDED.field = '*' AND NOT EXCLUDED.deleted AND (sync_stamps.origin, sync_stamps.seq) = (EXCLUDED.origin, EXCLUDED.seq) THEN sync_stamps.kept_value ELSE EXCLUDED.kept_value END`,
-      [...key, isGenesis(win) ? GENESIS_STAMP_ORIGIN : win.stamp.origin, win.stamp.seq, win.stamp.wall, win.stamp.counter, win.stamp.author, win.stamp.device, win.deleted, JSON.stringify(win.saw), win.meta === undefined ? null : JSON.stringify(win.meta), keptValue]);
+      [...key, isGenesis(win) ? GENESIS_STAMP_ORIGIN : win.stamp.origin, win.stamp.seq, win.stamp.wall, win.stamp.counter, win.stamp.author, win.stamp.device, win.deleted, JSON.stringify(win.saw), win.meta === undefined ? null : JSON.stringify(win.meta), keptValue,
+        // a cell without a count (a creation's value: the creation counts once, unit.ts `parts`) takes the count its write's other stamps say, at COMMIT (migration 260)
+        win.parts ?? null]);
   }
   if (!fresh) await snapshotRows(`DELETE FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);
   for (const h of readFromCreation ? [] : others) {
     await snapshotRows(
-      `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12, $13::jsonb, $14::jsonb, $15, $16)`,
+      `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless, parts)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12, $13::jsonb, $14::jsonb, $15, $16, $17::int)`,
       [...key, h.stamp.origin, h.stamp.seq, isGenesis(h) ? genesisHashOf(h) : "", h.stamp.wall, h.stamp.counter, h.stamp.author, h.stamp.device, h.deleted, JSON.stringify(h.saw),
-        h.meta === undefined ? null : JSON.stringify(h.meta), h.deleted || a.field === STAR || h.valueless ? null : (h.value as string | null), !!h.valueless && !h.deleted && a.field !== STAR]);
+        h.meta === undefined ? null : JSON.stringify(h.meta), h.deleted || a.field === STAR || h.valueless ? null : (h.value as string | null), !!h.valueless && !h.deleted && a.field !== STAR, h.parts ?? null]);
   }
 }
 

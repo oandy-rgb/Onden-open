@@ -498,7 +498,7 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
       return code;
     };
     const lowered = JSON.parse(JSON.stringify(cap.summary.brought)) as Record<string, Record<string, number>>;
-    const stamped = cap.pages.flatMap((p) => p.items).flatMap((i) => (i.kind === "row" ? i.stamps : i.kind === "tombstone" ? [i.stamp] : [])).filter((s) => s.origin === bId);
+    const stamped = cap.pages.flatMap((p) => p.items).flatMap((i) => (i.kind === "row" ? i.stamps : i.kind === "life" ? [i.stamp] : [])).filter((s) => s.origin === bId);
     const top = stamped.reduce((m, s) => (s.seq > m.seq ? s : m));
     lowered[top.label]![bId] = top.seq - 1;
     const without = Object.fromEntries(Object.entries(cap.summary.brought).map(([l, of]) => [l, Object.fromEntries(Object.entries(of).filter(([o]) => o !== bId))]));

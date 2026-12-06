@@ -315,7 +315,7 @@ describe.runIf(isTestDb)("a refusal while a segment is taken", () => {
     const plant = (sql: string) => withTransaction(() => q(sql, [b.ws, star.rowKey, star.origin, star.seq, star.wall + 1, star.counter]));
     const refused = await withNowAt(now, () => onNode(b.node, () => receiveChangeBundle(b.ws, pages, {
       limits: { rows: 3, bytes: 4 * 1024 * 1024 },
-      afterSegment: async (n) => { if (n === 1) await plant(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter) VALUES ($1, 'content_nodes', $2, '*', $3, $4, $5, $6)`); },
+      afterSegment: async (n) => { if (n === 1) await plant(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, parts) VALUES ($1, 'content_nodes', $2, '*', $3, $4, $5, $6, 1)`); },
     }))).then(() => "taken", (e: unknown) => (e as { code?: string }).code);
     expect(refused, "part was taken: the caller is not told none was").toBe("bundle_refused_in_part");
     expect(await outcomeOf(b)).toMatchObject({ code: "bundle_stamp_clash", part: true, again: false });
@@ -1099,6 +1099,9 @@ describe.runIf(isTestDb)("people and AI operators in a bundle taken in segments 
     for (const st of row.stamps) Object.assign(st, { rowKey: person, origin: own.origin, seq: own.seq, wall: own.wall, counter: own.counter, author: own.author, device: own.device });
     Object.assign(row.values, { id: person, name: "Signs in", type: "human", external_id: "link-made-on-a-device" });
     pages.at(-1)!.items.push(row);
+    // that write's count of parts (migration 260) says the person's stamps too, so the door's count is not what refuses it (A holds nothing of that write yet)
+    const ofIt = pages.flatMap((p) => p.items).flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp])).flatMap((x) => [x, ...x.heads]).filter((w) => w.origin === own.origin && w.seq === own.seq);
+    for (const w of ofIt) w.parts = ofIt.length;
     const before = await copyOf(a, "a-before");
     const code = await onNode(a.node, () => receiveChangeBundle(a.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 } })).then(() => "taken", (e: unknown) => (e as { code?: string }).code);
     expect(code).toBe("bundle_actors_not_from_centre");

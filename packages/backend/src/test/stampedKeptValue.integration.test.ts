@@ -26,12 +26,12 @@ describe.skipIf(!isTestDb)("a write's value, or the mark that a copy has none, i
     const world = await buildSourceWorld(node);
     const row = "0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e01"; // no such row in block_nodes: what a row that went with its note is on this node
     const note = "0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e02", other = "0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e03";
-    const win: Cell = { stamp: st("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 5, 2_000), saw: { "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": 4 }, deleted: false, value: note };
-    const bare: Cell = { stamp: st("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 3, 1_000), saw: {}, deleted: false, value: null, valueless: true };
-    const valued: Cell = { stamp: st("cccccccc-cccc-4ccc-8ccc-cccccccccccc", 2, 900), saw: {}, deleted: false, value: other };
+    const win: Cell = { stamp: st("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 5, 2_000), saw: { "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": 4 }, deleted: false, value: note, parts: 1 };
+    const bare: Cell = { stamp: st("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 3, 1_000), saw: {}, deleted: false, value: null, valueless: true, parts: 1 };
+    const valued: Cell = { stamp: st("cccccccc-cccc-4ccc-8ccc-cccccccccccc", 2, 900), saw: {}, deleted: false, value: other, parts: 1 };
     const src = sourceOf("block_nodes");
     await onNode(node, () => withTransaction(async () => {
-      await storeUnit(world.ws, addressOfUnit(src, row, "*"), [{ stamp: st("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 1, 100), saw: {}, deleted: false, value: {} }], undefined, false, true);
+      await storeUnit(world.ws, addressOfUnit(src, row, "*"), [{ stamp: st("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 1, 100), saw: {}, deleted: false, value: {}, parts: 1 }], undefined, false, true);
       await storeUnit(world.ws, addressOfUnit(src, row, "note"), [win, bare, valued], new Set(["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:1"]), false, true);
     }));
     const stored = await onNode(node, async () => ({
@@ -64,7 +64,7 @@ describe.skipIf(!isTestDb)("a write's value, or the mark that a copy has none, i
     const world = await buildSourceWorld(node);
     const note = (await onNode(node, () => q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'content' ORDER BY id LIMIT 1`, [world.ws]))).rows[0]!.id;
     const src = sourceOf("content_nodes");
-    const bare: Cell = { stamp: st("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 9, 9_000_000_000_000), saw: { "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": 8 }, deleted: false, value: null, valueless: true };
+    const bare: Cell = { stamp: st("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 9, 9_000_000_000_000), saw: { "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": 8 }, deleted: false, value: null, valueless: true, parts: 1 };
     await onNode(node, () => withTransaction(() => storeUnit(world.ws, addressOfUnit(src, note, "title"), [bare])));
     const title = (await onNode(node, () => q<{ t: string }>(`SELECT title AS t FROM content_nodes WHERE id = $1`, [note]))).rows[0]!.t;
     expect(title).not.toBeNull(); // the column is not written from it

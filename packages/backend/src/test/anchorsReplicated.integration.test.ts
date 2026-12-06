@@ -864,7 +864,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await stampedSql(a, `DELETE FROM block_nodes WHERE id = $1`, [row]);
     await onNode(a.node, async () => {
       await seedQ(`UPDATE sync_stamps SET meta = jsonb_set(COALESCE(meta, '{}'::jsonb), '{seen}', COALESCE(meta -> 'seen', '{}'::jsonb) || '{"yyyy": 7}') WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
-      await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, deleted, origin, seq, hlc_wall, hlc_counter, saw, meta) SELECT workspace_id, table_name, row_key, 'label', false, 'zzzz', 3, hlc_wall, hlc_counter, '{}'::jsonb, NULL FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
+      await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, deleted, origin, seq, hlc_wall, hlc_counter, saw, meta, parts) SELECT workspace_id, table_name, row_key, 'label', false, 'zzzz', 3, hlc_wall, hlc_counter, '{}'::jsonb, NULL, 1 FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
     });
     await stampedSql(a, make, [row, a.ws, note]);
     const seen = await onNode(a.node, async () => (await q<{ s: Record<string, number> }>(`SELECT meta -> 'seen' AS s FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row])).rows[0]?.s);

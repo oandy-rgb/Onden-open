@@ -89,10 +89,11 @@ type Incoming = { row: string; values: Record<string, unknown> | undefined; stat
 
 /** What a copy of a write says it wrote: a value, or nothing (`NO_VALUE`: the sender kept the stamp without its value, unit.ts `valueless`). */
 const NO_VALUE = Symbol("no value");
-const wireCell = (s: Pick<WireStamp, "origin" | "seq" | "wall" | "counter" | "author" | "device" | "deleted" | "saw" | "meta">, value: Json | null | typeof NO_VALUE): Cell => ({
+const wireCell = (s: Pick<WireStamp, "origin" | "seq" | "wall" | "counter" | "author" | "device" | "deleted" | "saw" | "meta" | "parts">, value: Json | null | typeof NO_VALUE): Cell => ({
   stamp: { origin: s.origin, seq: s.seq, wall: s.wall, counter: s.counter, author: s.author, device: s.device },
   saw: s.saw ?? {}, deleted: s.deleted, ...(s.deleted ? { value: null } : value === NO_VALUE ? { value: null, valueless: true as const } : { value }),
   ...(s.meta === null || s.meta === undefined ? {} : { meta: s.meta as Json }),
+  ...(s.parts === null || s.parts === undefined ? {} : { parts: s.parts }),
 });
 
 /** The row source an item of a bundle belongs to (a JSON key's tombstone travels on its own: it belongs to the row that holds the column). */
@@ -471,19 +472,17 @@ export async function resendRowsOnRemadeNotes(workspaceId: string, notes: readon
   const answered = stars.flatMap((u) => (u ?? []).filter((c) => !c.deleted && !isResent(c) && typeof (c.meta as { seen?: unknown } | undefined)?.seen === "object"));
   const latest = answered.reduce<Stamp | null>((a, c) => (!a || compareStamps(c.stamp, a) > 0 ? c.stamp : a), null);
   const stamp = await allocateMergeStamp(workspaceId, latest ?? { wall: 0, counter: 0 });
-  const copy: Cell = { stamp, saw: {}, deleted: false, value: STAR_PRESENT, meta: { resent: true } };
-  let resent = 0;
-  const again = async (src: RowSource, row: string, star: Unit | undefined) => {
-    if (!star?.length || star[0]!.deleted) return;
-    await storeUnit(workspaceId, addressOfUnit(src, row, STAR), maximalHeads([...star, copy]));
-    resent++;
-  };
+  const targets: { src: RowSource; row: string; star: Unit }[] = [];
+  const again = (src: RowSource, row: string, star: Unit | undefined) => { if (star?.length && !star[0]!.deleted) targets.push({ src, row, star }); };
   // the note itself: the writes to its own fields a node dropped while it had no note come back with the row (README, the item of seed 977753)
-  for (const n of notes) await again(sourceOf(NOTES), n, await readUnit(workspaceId, { table: NOTES, row: n, field: STAR }));
+  for (const n of notes) again(sourceOf(NOTES), n, await readUnit(workspaceId, { table: NOTES, row: n, field: STAR }));
   const bySource = new Map<RowSource, string[]>();
   for (const h of hanging) (bySource.get(h.src) ?? bySource.set(h.src, []).get(h.src)!).push(h.row);
-  for (const [src, rows] of bySource) for (const [row, l] of await loadLocal(workspaceId, src, rows)) await again(src, row, l.state?.star);
-  return { resent };
+  for (const [src, rows] of bySource) for (const [row, l] of await loadLocal(workspaceId, src, rows)) again(src, row, l.state?.star);
+  // one stamp on every row it sends again: its count of parts is that number of rows (migration 260), said here because the merge's transaction is not its own
+  const copy: Cell = { stamp, saw: {}, deleted: false, value: STAR_PRESENT, meta: { resent: true }, parts: Math.max(1, targets.length) };
+  for (const t of targets) await storeUnit(workspaceId, addressOfUnit(t.src, t.row, STAR), maximalHeads([...t.star, copy]));
+  return { resent: targets.length };
 }
 
 /**
@@ -511,10 +510,12 @@ async function checkDeferredNow(): Promise<void> {
 const MALFORMED_CODES: ReadonlySet<string> = new Set(["23514", "23502", "22P02", "22003", "22007", "22008", "42804", "42703", "22023", "22001", "22P05", "54000"]);
 
 /** Each field's unit of a row as this node holds it: its own stamps and heads, or, for a field that has none, the value it was made with under the row's creation stamp
- *  (a field follows its row's creation until a write of its own: dbUnits.ts readUnit reads it the same way). */
+ *  (a field follows its row's creation until a write of its own: dbUnits.ts readUnit reads it the same way). A followed value carries no `parts` of its own, as
+ *  readUnit's and the merge's (rows.ts fieldsOf): the creation's count is its `*` cell's, and the creation counts once (unit.ts `parts`). */
 function fieldUnitsOf(src: RowSource, state: RowState | undefined): ReadonlyMap<string, Unit> | undefined {
   if (!state?.star) return undefined;
-  const created = state.star.find((c) => !c.deleted);
+  const found = state.star.find((c) => !c.deleted);
+  const created = found && (({ parts: _parts, ...cell }: Cell) => cell)(found);
   const out = new Map<string, Unit>();
   for (const f of Object.keys(src.fields)) {
     const own = state.own.get(f);

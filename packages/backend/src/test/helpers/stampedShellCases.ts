@@ -59,8 +59,8 @@ export const SHELL_CASES: ShellCase[] = [
 /** What a write that went through mutate() leaves: a stamp of this node with an author. */
 async function personStamp(c: ShellCtx, label: string, field: string): Promise<void> {
   await seedQ(
-    `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted)
-     VALUES ($1, $2, $3, $4, 'some-node', 5, 1700000000000, 0, $5, NULL, false)`, [c.ws, label, c.ws, field, c.caller]);
+    `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, parts)
+     VALUES ($1, $2, $3, $4, 'some-node', 5, 1700000000000, 0, $5, NULL, false, 1)`, [c.ws, label, c.ws, field, c.caller]);
 }
 
 /** Tables the snapshot carries (or lists as must-be-empty) that have no case of their own, and why. */

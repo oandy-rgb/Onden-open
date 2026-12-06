@@ -1087,6 +1087,7 @@ export interface SyncStampHeads {
   hlc_wall: Int8;
   meta: Json | null;
   origin: string;
+  parts: number | null;
   row_key: string;
   saw: Generated<Json>;
   seq: Int8;
@@ -1106,6 +1107,7 @@ export interface SyncStamps {
   kept_value: Json | null;
   meta: Json | null;
   origin: string;
+  parts: number | null;
   row_key: string;
   saw: Generated<Json>;
   seq: Int8;

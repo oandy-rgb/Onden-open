@@ -57,4 +57,8 @@
 // page and the first line of a snapshot stream carry `sealing`, the sealed spaces the package holds (always `{}`): spine/spaceSealing.ts. A node of version 13 ignores
 // a header key it does not know, so it would take a later bundle that carries sealed values as plain ones; this one refuses a package without the key, with a sealed
 // space in it, with a sealing that is not `none` or with a value written as a sealed envelope.
-export const SYNC_DATA_SHAPE_VERSION = 14;
+// 15 (every stamp says how many stamps its write wrote, migration 260; permanent-delete redesign batch 3, its first part; the number after 14, counted on main when it
+// merges): every stamp and head of a change bundle and a snapshot page carries `parts` (spine/snapshotSql.ts WireStamp; genesis none), and a row a package does not
+// hold travels as `kind: "life"` with `shredded_key: null` (was `kind: "tombstone"`; spine/spaceSealing.ts shreddedKeyProblem). A node of version 14 sends neither:
+// this one refuses its stamps at the door (stampedImport.ts partsProblem), and it would refuse this one's life items as an unknown kind.
+export const SYNC_DATA_SHAPE_VERSION = 15;

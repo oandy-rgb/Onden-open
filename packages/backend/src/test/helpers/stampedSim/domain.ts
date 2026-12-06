@@ -4,7 +4,7 @@
 // what the cross-row rules (spine/stampedMerge/rules) take.
 import { type Json, type Stamp, type Unit, compareStamps, conflictsOf, winnerOf } from "../../../spine/stampedMerge/unit.js";
 import { type Store, STAR, addressKey, createRow, deleteRow, effectiveUnit, fieldsOf, jsonObjectOf, keyField, rescue, rowKeys, rowOf, writeField } from "../../../spine/stampedMerge/store.js";
-import type { Deletion, FieldWrite, TreeNote } from "../../../spine/stampedMerge/rules/trash.js";
+import type { Deletion, TreeNote } from "../../../spine/stampedMerge/rules/trash.js";
 import type { FocusSession } from "../../../spine/stampedMerge/rules/focus.js";
 import type { ParentLink } from "../../../spine/stampedMerge/rules/moveCycle.js";
 import type { mergeDuplicateRefs } from "../../../spine/stampedMerge/rules/functionRefs.js";
@@ -21,7 +21,7 @@ export type OpKind =
   | "tag.new" | "tag.rename" | "tag.trash" | "view.new" | "view.rename" | "focus.start" | "focus.end" | "ref.new" | "ref.config" | "perm.set" | "note.edit-as" | "note.system" | "note.genesis"
   | "note.card" | "note.uncard";
 /** A card on a note's whiteboard: a row that belongs to the note, so in the model a field of the note (§2.11 `Unit`; store.ts header). Removing it is its tombstone. */
-export const CARD = "child:card:c1";
+export const CARD = "child:card:c1"; // a row hanging on the note: store.ts isChildField
 /** A step is data: every random choice is already a number in 0..1, so a list can be replayed and cut down. */
 export type Step = { t: "op"; node: number; kind: OpKind; p: [number, number, number] } | { t: "deliver"; n: number } | { t: "tick"; ms: number } | { t: "gossip"; a: number; b: number };
 
@@ -108,8 +108,9 @@ const deletionOf = (u: Unit | undefined): Deletion | null => {
   if (!win || !win.deleted) return null;
   return { stamp: win.stamp, seen: ((win.meta as { seen?: Record<string, number> } | undefined)?.seen) ?? {} };
 };
-const fieldWrites = (s: Store, table: string, row: string, fields: string[]): FieldWrite[] =>
-  fields.flatMap((field) => (effectiveUnit(s, { table, row, field }) ?? []).filter((c) => !c.deleted).map((c) => ({ field, stamp: c.stamp, value: c.value })));
+/** The stamps of the writes a note's fields show (what a trashed note's edit notice looks at). */
+const fieldWrites = (s: Store, table: string, row: string, fields: string[]): { stamp: Stamp }[] =>
+  fields.flatMap((field) => (effectiveUnit(s, { table, row, field }) ?? []).filter((c) => !c.deleted).map((c) => ({ stamp: c.stamp })));
 
 export const tagsOf = (s: Store) => live(s, TAG).filter((id) => rowOf(s, TAG, id).exists && !isTrashed(s, TAG, id))
   .map((id) => ({ id, parent: str(winnerValue(s, TAG, id, "parent")) || null, name: str(winnerValue(s, TAG, id, "name")), created: createdOf(s, TAG, id) }));

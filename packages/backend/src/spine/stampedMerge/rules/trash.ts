@@ -54,23 +54,6 @@ export function trashOrphanedChildren(notes: readonly TreeNote[]): { fixes: Tras
   return { fixes, notices: notices.sort(byNote) };
 }
 
-export type FieldWrite = { field: string; stamp: Stamp; value: unknown };
-export type RecoveryCopy = { to: string; row: string; fields: FieldWrite[]; notify: boolean };
-/** A row deleted for good while another node wrote to it (a write the deleter had not seen): the row stays gone, and each author gets those fields back as a recovery copy. */
-export function recoverLateEdits(rows: readonly { id: string; purged: Deletion | null; writes: readonly FieldWrite[] }[]): RecoveryCopy[] {
-  const out: RecoveryCopy[] = [];
-  for (const r of rows) {
-    if (!r.purged) continue;
-    const byAuthor = new Map<string, FieldWrite[]>();
-    for (const w of r.writes) {
-      if (hadSeen(r.purged, w.stamp) || w.stamp.author === null) continue;
-      byAuthor.set(w.stamp.author, [...(byAuthor.get(w.stamp.author) ?? []), w]);
-    }
-    for (const [to, fields] of byAuthor) out.push({ to, row: r.id, fields: fields.sort((a, b) => (a.field < b.field ? -1 : 1)), notify: to !== r.purged.stamp.author });
-  }
-  return out.sort((a, b) => (a.row + a.to < b.row + b.to ? -1 : 1));
-}
-
 /** A row of another table that hangs on a note (an attribute, a tag applied to it, a pointer to or under it, its position on a board, a reference it holds). */
 export type HangingRow = { table: string; row: string; on: string; created: Stamp };
 export type Hanging = { table: string; row: string; on: string };

@@ -37,14 +37,18 @@ describe("a re-sent `*`", () => {
     expect(rejectReason({ ...laterResend, deleted: true, value: null }), "one that deletes").toBe("malformed");
     expect(rejectReason({ ...made(st("C", 9), { B: 1 }) }), "control: a creation may cover what it saw").toBeNull();
   });
-  // Review of PR #2024, round 2, point 1: beside a later delete the re-send is no other value (it says nothing of its own), so a system or AI write to the row is
-  // taken, not refused until a person writes it. Migration 240 sync_stamp_put_over skips it the same way (stampedRowsOnRemadeNote.integration.test.ts).
-  it("is no conflict beside a later delete: no other value to see, and a system write to the row is taken", () => {
+  // Beside a later delete the re-send says nothing of its own. The core and the database answer a system write to that `*` differently until batch 3 of the
+  // permanent-delete redesign takes re-sending out:
+  //   - the core (this test): conflictsOf counts every head of the generation shown, the re-send too, so writeUnit leaves the unit to a person. The list of notes
+  //     with two versions does not read `*` (spine/noteConflicts.ts), so nobody is asked to choose there;
+  //   - the database: migration 240's sync_stamp_put_over still skips a re-send and takes the system write (stampedRowsOnRemadeNote.integration.test.ts, "a system
+  //     write (not a person's) to the row whose `*` holds a re-send beside a later delete").
+  it("beside a later delete, in the core: the delete is shown, the re-send ranks below it, and a system write to the `*` waits for a person", () => {
     const u = mergeUnit([deleteAfter], [laterResend]).unit;
-    expect(conflictsOf(u), "nothing for a person to choose").toEqual([]);
-    const w = writeUnit(u, st("A", 6), { value: {} }, "system");
-    expect(names(w), "the system's write replaced both heads").toEqual(["A:6"]);
-    expect(w[0]!.saw, "and says it saw both").toMatchObject({ A: 5, C: 9 });
+    expect(names(u), "the delete is what the row shows, the re-send beside it").toEqual(["A:5 deleted", "C:9 resent"]);
+    expect(names(conflictsOf(u)), "a head of the same generation: counted").toEqual(["C:9 resent"]);
+    expect(writeUnit(u, st("A", 6), { value: {} }, "system"), "the unit comes back unchanged").toBe(u);
+    expect(names(writeUnit(u, st("A", 6), { value: {} }, "person")), "a person's write replaces both").toEqual(["A:6"]);
   });
   // The control is a plain creation at C:4, not C:9 (review of PR #2024, round 3, point 4): unmarked, C:9 has the later clock and would be the head shown over the
   // delete (the second control above), a unit of another shape. C:4 is earlier than A:5 and A:5 had not seen it (saw B:2 only), so the unit has the shape of the

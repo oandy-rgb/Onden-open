@@ -1,9 +1,13 @@
 // A note whose units hold two versions nobody has chosen between (two devices changed the same note without seeing each other): which notes, and a person's choice of
 // the version this device shows, which ends the conflict on every device the choice reaches. The one definition of "two versions" is the merge core's (stampedMerge
-// unit.ts conflictsOf): what a list shows as a conflict is exactly what refuses a system or AI write (migration 240 sync_stamp_put_over, ON001).
+// unit.ts conflictsOf): what a list shows as a conflict is exactly what refuses a system or AI write (migration 240 sync_stamp_put_over, ON001), with one exception:
+// the row's `*`, which this list does not read (below) but the database still refuses a system write over when it holds another head (a creation beside a delete).
 //
 // Covered: the note's own row (content_nodes: title, text, place, …; its JSON keys) and its anchors unit (note_anchor_places). Units of other tables keyed on the note
-// (attributes, positions, tags) are not looked at here.
+// (attributes, positions, tags) are not looked at here. The row's `*` is not read: it holds the row's life events (its creations, deletes, and a holder's re-send of
+// them), not a value anyone chooses between (permanent-delete redesign §2.2). conflictsOf counts only the heads of one generation, but the database's cells carry no
+// generation yet (every one is generation 1), so today an earlier generation's write the delete had not seen is still listed as a second version (stampedMerge
+// README 「刪除之後再建立」); it leaves the list once the cells carry their generation (batch 3 of the redesign).
 //
 // A body whose heads merged cleanly (the note shows them merged, services/shownBody.ts kind 'merged') is not a conflict: `spine/` may not read that projection
 // (guards/shownBodyNeverTravels), so the caller reads which notes have one and names them (`mergedBodies`); their body unit and anchors unit (carried onto the
@@ -43,7 +47,7 @@ async function headAddresses(workspaceId: string, notes?: readonly string[]): Pr
   if (notes && notes.length === 0) return [];
   const rows = await sql<{ table_name: string; row_key: string; field: string }>`
     SELECT DISTINCT h.table_name, h.row_key, h.field FROM sync_stamp_heads h
-     WHERE h.workspace_id = ${workspaceId}::uuid AND h.table_name = ANY(${[...NOTE_TABLES]}::text[])
+     WHERE h.workspace_id = ${workspaceId}::uuid AND h.table_name = ANY(${[...NOTE_TABLES]}::text[]) AND h.field <> '*'
        ${notes ? sql`AND h.row_key = ANY(${[...notes]}::text[])` : sql``}
      ORDER BY 1, 2, 3`.execute(db);
   // every unit of these tables is keyed on a note id; a key that is not one (a head nobody's write could leave) is not a note's conflict, and is not read as one

@@ -19,7 +19,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate, q } from "../db.js";
 import { openPglite } from "../dbPglite.js";
-import { portableMigrationSql } from "../dbMigrations.js";
+import { portableMigrationSql, trigramStandInSql } from "../dbMigrations.js";
 import { judgeSchema } from "../browser/schemaCheck.js";
 import { readSchemaCatalog, schemaDifferences, type SchemaCatalog } from "../browser/schemaCatalog.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -57,9 +57,11 @@ async function schemaOf(list: string[]): Promise<SchemaCatalog> {
   const db = await openPglite({ dataDir: "memory://" });
   try {
     await db.exec("CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pgcrypto; CREATE EXTENSION IF NOT EXISTS pg_trgm");
-    for (const version of list) await db.exec(portableMigrationSql(readFileSync(join(migrationDir, `${version}.sql`), "utf8")));
-    // What migrate() itself adds on PGlite after the files (db.ts), so the reference is what migrate() leaves.
-    await db.exec("CREATE INDEX IF NOT EXISTS content_nodes_trgm_idx ON content_nodes USING gin (title gin_trgm_ops, markdown gin_trgm_ops)");
+    // The files as db.ts migrate() runs them on PGlite (with each pgroonga index's pg_trgm stand-in), so the reference is what migrate() leaves.
+    for (const version of list) {
+      const sql = readFileSync(join(migrationDir, `${version}.sql`), "utf8");
+      await db.exec(portableMigrationSql(sql) + trigramStandInSql(sql));
+    }
     return await readSchemaCatalog(async (sql, params) => db.query(sql, params) as Promise<{ rows: Record<string, unknown>[] }>);
   } finally { await db.close(); }
 }

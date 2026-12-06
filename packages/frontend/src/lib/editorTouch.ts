@@ -10,7 +10,7 @@ import { openParagraphAtEnd } from "./editorAfterBlock";
 // put its native selection on the content element itself, outside any line; CodeMirror then corrected it to a
 // line, sometimes once on pointerdown and again on pointerup, so the caret jumped to another line and back
 // (measured over adb, 2026-11-09). Here such a tap is mapped by CodeMirror itself, clamped to the nearest line
-// (below the last line: its end, or the new paragraph after a last block that is not plain text) and dispatched ONCE as the selection; the native default is prevented, so the
+// (below the last line: a new empty line at the end, added once, lib/editorAfterBlock) and dispatched ONCE as the selection; the native default is prevented, so the
 // native caret never lands outside a line.
 //
 // A single tap ON text is placed the same way (owner 2026-11-20, Tab S9: the browser's own caret scrolling on a tap
@@ -20,7 +20,7 @@ import { openParagraphAtEnd } from "./editorAfterBlock";
 // The blank BELOW the editor box (the empty rest of the note column down to the keyboard bar) is not the editor's DOM at all: a tap there
 // reaches `.cm-editor` or a container, never the content element, so no CodeMirror handler sees it. `blankTapTracker` below watches
 // press and release on the window (finger and pen; a mouse is left as it was): a press that did not move and was not cancelled (a scroll cancels the pointer) and is released
-// in that blank does what a tap just under the last line does: the caret goes to the end of the note (on a new empty paragraph when the last
+// in that blank does what a tap just under the last line does: the caret goes to a new empty line at the end of the note (its own paragraph when the last
 // block is not plain text, lib/editorAfterBlock) and it is focused. This was the
 // job of the empty block after the text (the end room) until #1931 removed it on Android; the tap is the room's, not the layout's.
 //

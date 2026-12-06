@@ -28,6 +28,7 @@ import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
 import { copyIsStored, createSaveLoop, type SaveLoop } from "./saveLoop.js";
 import { useMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
 import { useImageCodec } from "../services/imageCodec.js";
+import { joinOfferedHere, offerJoinHere } from "../services/joinOffers.js";
 import { canvasImageCodec } from "./imageCodec.js";
 import { memoryMediaFiles, openMediaFiles } from "./mediaStorage.js";
 import { startTemporarySession } from "./temporarySession.js";
@@ -58,6 +59,8 @@ const temporary = workerParams.get(BROWSER_APP_TEMP_PARAM) === "1";
 // notes of its own is refused by services/stampedJoin.ts) and saves its empty copy at once, so a page that is killed
 // half way reopens as that empty copy and not as a first open.
 const startEmpty = workerParams.get(DEVICE_FILE_EMPTY_PARAM) === "1" && !temporary;
+// the page offers a join: while its copy is still empty nothing is made on its own, the samples included (services/stampedJoin.ts, the head of that file)
+if (startEmpty) offerJoinHere(() => true);
 const storeReady = openSnapshotStore(temporary ? "none" : forceIndexedDb ? "indexeddb" : undefined);
 // Uploaded files live in the same kind of place as the saved copy (mediaStorage.ts); the backend reaches them only
 // through services/mediaFiles.ts, which boot() points at this.
@@ -141,7 +144,8 @@ async function boot() {
   let welcome: string | null = null;
   if (temporary) {
     welcome = await startTemporarySession((request) => session.fetchAsLocalUser(request), session.origin, workerParams.get(BROWSER_APP_LANG_PARAM) ?? "");
-  } else if (firstOpen && !seeded && !startEmpty) {
+  } else if (firstOpen && !seeded && !joinOfferedHere()) {
+    // a first open is the packaged database, empty by construction: offered here means waiting (services/stampedJoin.ts)
     await seedSampleNotes((request) => session.fetchAsLocalUser(request), session.origin);
     seeded = true;
     welcome = await welcomeNoteId();

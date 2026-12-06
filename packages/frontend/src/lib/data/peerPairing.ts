@@ -11,6 +11,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api, ApiError } from "../api";
 import { inDesktopShell } from "../desktopBridge";
+import { serverTruth } from "./serverTruthLoad";
 
 export type PairingRequest = { name: string; kind: "desktop" | "browser" | "server"; madeSecondsAgo: number; expiresInSeconds: number };
 export type HubState =
@@ -38,8 +39,17 @@ export const peerPairing = {
   startPairing: (hubUrl: string, name: string): Promise<HubState> => post("/api/peer/hub/pair", { hubUrl, name }),
   /** Ask the server once whether the phone confirmed; the screen calls this every 2 seconds while it shows the QR code. */
   collect: (): Promise<HubState> => post("/api/peer/hub/collect"),
-  /** Take the server's notes into this empty computer. Answers when every note is in (or throws: nothing was kept, try again). */
-  join: (): Promise<{ pages: number; rows: number }> => post("/api/peer/hub/join"),
+  /** Take the server's notes into this empty computer. Answers when every note is in. Throws only when the server did not
+   *  take the join (an ApiError; nothing was kept, try again): once it answered, the join stands, whatever this page could
+   *  record of it. */
+  join: async (): Promise<{ pages: number; rows: number }> => {
+    const done = await post<{ pages: number; rows: number }>("/api/peer/hub/join");
+    // The database under this page was swapped for the server's snapshot: the old log's positions mean nothing in it.
+    // databaseReplaced never throws; the lazy module may fail to load, and then the next sync pass finds the old positions
+    // as a going back and starts over there (the person is told once; nothing is lost).
+    await serverTruth().then((truth) => truth.databaseReplaced(), () => undefined);
+    return done;
+  },
   cancel: (): Promise<unknown> => post("/api/peer/hub/cancel"),
 };
 

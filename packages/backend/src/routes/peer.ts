@@ -7,6 +7,7 @@ import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
 import { collectCredential, confirmPairing, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, requestPairing, requirePeer } from "../services/peerAdmission.js";
 import { answerHave, answerPull, peerCentre, takePush } from "../services/peerExchange.js";
 import { cancelPairing, collectOnce, exchangeNow, isDesktopBackend, joinHub, joinScreenState, startPairing } from "../services/peerJoin.js";
+import { offerJoinHere } from "../services/joinOffers.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import type { ActorCtx, PeerCtx } from "../types.js";
 import { parseBody, uuidParam } from "./params.js";
@@ -107,6 +108,8 @@ router.post("/push", async (c) => {
 
 // the join screen's routes exist only on a device (the desktop app, decided when this file is loaded); a server is a centre and does not have them
 if (isDesktopBackend()) {
+  // the screen offers a join while the switch is on: an empty database then makes nothing on its own (services/stampedJoin.ts, the head of that file)
+  offerJoinHere(peerTransportOn);
   router.get("/hub", async (c) => c.json(await joinScreenState(requireActor(c.get("actor")))));
 
   const pairBody = z.object({ hubUrl: z.string().max(400), name: z.string().min(1).max(DEVICE_NAME_MAX) }).strict();

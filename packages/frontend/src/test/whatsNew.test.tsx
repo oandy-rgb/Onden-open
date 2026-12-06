@@ -6,11 +6,15 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 
 let serverPrefs: Record<string, unknown> = {};
 let createdAt: string | undefined;
+/** What the backend answers: whether the database waits for another device's notes (lib/data reads.workspace.waitingForJoin). */
+let waitingForJoin = false;
 const sendWrite = vi.hoisted(() => vi.fn());
 vi.mock("../lib/data/onlineWrite", async (importOriginal) => ({ ...await importOriginal<typeof import("../lib/data/onlineWrite")>(), sendWrite }));
 vi.mock("../lib/data/reads", async (importOriginal) => {
   const real = await importOriginal<typeof import("../lib/data/reads")>();
-  return { ...real, reads: { ...real.reads, people: { ...real.reads.people, myPref: vi.fn(async (key: string) => ({ value: serverPrefs[key] ?? null })) } } };
+  return { ...real, reads: { ...real.reads,
+    people: { ...real.reads.people, myPref: vi.fn(async (key: string) => ({ value: serverPrefs[key] ?? null })) },
+    workspace: { ...real.reads.workspace, waitingForJoin: vi.fn(async () => waitingForJoin) } } };
 });
 vi.mock("../lib/auth-client", () => ({
   authClient: { getSession: vi.fn(async () => ({ data: { user: { createdAt } } })) },
@@ -32,6 +36,7 @@ beforeEach(async () => {
   localStorage.clear();
   serverPrefs = {};
   createdAt = undefined;
+  waitingForJoin = false;
   sendWrite.mockReset();
   sendWrite.mockImplementation(async (_m: string, path: string, body: { value: unknown }) => { serverPrefs[path.split("/").pop()!] = body.value; return { value: body.value }; });
   bindAccountStorage("whats-new-account", "");
@@ -111,6 +116,33 @@ describe("useUnseenChanges", () => {
     const { result } = renderHook(() => useUnseenChanges(LIST, BUILT));
     await waitFor(() => expect(serverPrefs.changesSeen).toBe("2026-10-29-d"));
     expect(result.current.unseen).toEqual([]);
+  });
+
+  // A desktop offering 「加入我的裝置」 on an empty database: the mark is the app's own, and saved it would make the database "used" (the join refused).
+  it("a new account on a database waiting for another device's notes: nothing to show, and nothing saved", async () => {
+    waitingForJoin = true;
+    createdAt = "2026-10-28T18:00:00.000Z";
+    sendWrite.mockClear(); // the reset in beforeEach was a write of its own
+    const { result } = renderHook(() => useUnseenChanges(LIST, BUILT));
+    await waitFor(() => expect(authClient.getSession).toHaveBeenCalled());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(sendWrite).not.toHaveBeenCalled();
+    expect(serverPrefs.changesSeen ?? null).toBeNull();
+    expect(result.current.unseen).toEqual([]);
+  });
+
+  // Still waiting when the desktop app updates: the account now predates the build, but it never had a mark because it was waiting, not because it
+  // never saw the list. Shown, the card's close would write the mark and refuse the join.
+  it("still waiting for another device's notes after the app updated: no card, and nothing saved", async () => {
+    waitingForJoin = true;
+    createdAt = "2026-10-28T18:00:00.000Z";
+    sendWrite.mockClear();
+    const NEXT_BUILD = Date.parse("2026-11-20T00:00:00.000Z");
+    const { result } = renderHook(() => useUnseenChanges(LIST, NEXT_BUILD));
+    await waitFor(() => expect(authClient.getSession).toHaveBeenCalled());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(result.current.unseen).toEqual([]);
+    expect(sendWrite).not.toHaveBeenCalled();
   });
 
   it("made one UTC day before the newest change's date, but after the build: no card (calendar days in two zones used to say otherwise)", async () => {

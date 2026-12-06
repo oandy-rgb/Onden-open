@@ -148,12 +148,36 @@ export async function readNoteFromServer(id: string, before: string | undefined,
  *  missing on the server, once per going back: the copy says whether it owed one already (with no copy, every pass is a
  *  whole bootstrap, so each going back is found once). */
 export async function serverLostItsWrites(askForPass = true): Promise<void> {
+  // A join whose copy could not forget its old log (databaseReplaced) is found here as a going back: the same starting
+  // over, with nothing lost to tell.
+  const onPurpose = replacedCopyOwesForget;
   const told = !runsWithoutLocalCopy() && (await forgetCopyWatermark()).alreadyOwed;
+  replacedCopyOwesForget = false;
   forgetWatermark();
   // The rebuild and the membership check behind the gate start now, not at whatever sync comes next (a bootstrap or a
   // single read found it outside the loop, or a pass already past its start). The sync loop rebuilds there and then.
   if (askForPass) later.again();
-  if (told) return;
+  if (told || onPurpose) return;
   await dictionariesReady().catch(() => {});
   addToast(t("The server's copy is older than this device's last save: check your recent notes."), "warning");
+}
+
+/** Set while a replaced database's copy still remembers the old log (its forget failed): the next pass's copy refuses the
+ *  new log's answers as a going back, and serverLostItsWrites then forgets it without telling anyone. Page memory only: a
+ *  reload before that pass loses it, and the person sees the going-back warning once (nothing is lost either way). */
+let replacedCopyOwesForget = false;
+
+/** This device's database was replaced on purpose (joining the owner's server: the snapshot is the new whole state, its log
+ *  ends wherever the server's did): what the page and the copy remember of the old log is not a position in this one. The
+ *  same starting over as serverLostItsWrites, with nothing lost to tell: the copy owes a rebuild (this snapshot), a pass
+ *  is asked for. Called by the one door that replaces the database (peerPairing.join), never by an answer that merely reads low.
+ *  Never throws: the server already holds the join, so a copy that cannot be saved now is left for the next pass, which
+ *  finds its old watermark and starts over there (replacedCopyOwesForget). */
+export async function databaseReplaced(): Promise<void> {
+  if (!runsWithoutLocalCopy()) {
+    replacedCopyOwesForget = true;
+    try { await forgetCopyWatermark(); replacedCopyOwesForget = false; } catch { /* left for the next pass, see above */ }
+  }
+  forgetWatermark();
+  later.again();
 }

@@ -2,7 +2,7 @@ import { createContextSlot, currentDeviceId } from "./requestContext.js";
 import pg from "pg";
 import { PglitePool, asPgPool, type PoolClientLike } from "./dbPglite.js";
 import { nodeBuiltin } from "./nodeBuiltins.js";
-import { listMigrations, portableMigrationSql } from "./dbMigrations.js";
+import { listMigrations, portableMigrationSql, trigramStandInSql } from "./dbMigrations.js";
 import { afterCommit, withTxHookScope } from "./spine/txHooks.js";
 import { replayedOpId } from "./spine/replicatedOp.js";
 import { log } from "./logger.js";
@@ -440,7 +440,9 @@ export async function migrate({ seedNativeActor = nativeBypassEnabled() }: { see
         [version],
       );
       if (rows.length > 0) continue;
-      const sql = dbDriver === "pglite" ? portableMigrationSql(fileSql) : fileSql;
+      // On PGlite each pgroonga index this migration drops is replaced in the same transaction by its pg_trgm stand-in (portable search,
+      // services/textSearch.ts): made with the objects it is built on, whatever list of migrations this run has (dbMigrations.ts).
+      const sql = dbDriver === "pglite" ? portableMigrationSql(fileSql) + trigramStandInSql(fileSql) : fileSql;
       // SQL + bookkeeping in ONE transaction: a crash partway through rolls the
       // schema change back TOGETHER with its (unwritten) record, so the next
       // boot re-runs the migration cleanly instead of inheriting a half-applied,
@@ -463,13 +465,6 @@ export async function migrate({ seedNativeActor = nativeBypassEnabled() }: { see
         throw e;
       }
       log.info("migrate", `applied ${version}`);
-    }
-
-    if (dbDriver === "pglite") {
-      // What pgroonga's index is on a server: lets portable search (services/search) skip a full scan for 3+ characters.
-      await client.query("CREATE INDEX IF NOT EXISTS content_nodes_trgm_idx ON content_nodes USING gin (title gin_trgm_ops, markdown gin_trgm_ops)");
-      // And on a PDF's text (migration 245's pgroonga index, which portableMigrationSql drops).
-      await client.query("CREATE INDEX IF NOT EXISTS node_attributes_pdf_text_trgm_idx ON node_attributes USING gin (pdf_text_plain(value) gin_trgm_ops) WHERE key = 'pdf_text'");
     }
 
     // A snapshot import that was cut off (the process died between pages) left a half-filled workspace and a 'joining' record:

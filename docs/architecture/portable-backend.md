@@ -62,7 +62,7 @@ PGlite 只有一條連線，而後端假設「握著交易的 client 之外，�
 | `ONDEN_PGLITE_SNAPSHOT` | `dumpDataDir()` 產生的 tar：第一次開啟從它還原，不必重跑 150 支遷移（測試與桌面預建庫用）。 |
 | `ONDEN_SEARCH_ENGINE=portable\|pgroonga` | 強制搜尋引擎；預設依資料庫有沒有 pgroonga 自動選。 |
 
-PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`，並建 `content_nodes_trgm_idx` 與 `node_attributes_pdf_text_trgm_idx`（`pg_trgm` GIN，供可攜搜尋；後者建在 migration 245 的 `pdf_text_plain(value)` 上，取代被 `portableMigrationSql` 拿掉的 pgroonga 索引）。這些只在 PGlite 路徑做，正式伺服器的結構不變。
+PGlite 開機時另外 `CREATE EXTENSION vector, pgcrypto, pg_trgm`。每支遷移在 PGlite 上跑的是 `portableMigrationSql(檔案) + trigramStandInSql(檔案)`：被拿掉的 pgroonga 索引，在**同一支遷移、同一個交易**裡換成 `pg_trgm` GIN 替身（001 → `content_nodes_trgm_idx`、245 → `node_attributes_pdf_text_trgm_idx`，後者建在 245 自己的 `pdf_text_plain(value)` 上），供可攜搜尋。替身跟著它依賴的物件一起建，所以用較舊的遷移清單跑 `migrate()`（舊副本工具）也不會碰到還不存在的函式（#2457；以前這兩句寫死在遷移迴圈之後）。這些只在 PGlite 路徑做，正式伺服器的結構不變。
 
 ## 3. 請求上下文：結論
 

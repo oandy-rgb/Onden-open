@@ -7,7 +7,7 @@
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
@@ -55,7 +55,9 @@ async function brokenNote(): Promise<{ noteId: string; rowId: string; ref: strin
 }
 
 describe.skipIf(!isTestDb)("a split `{…} ^id` marker is put back (DB)", () => {
-  beforeAll(async () => {
+  // One workspace per test: anchor ids are unique per workspace and the repair renames an id another note's anchor
+  // already holds (by design), so tests sharing a workspace could rename each other's ~1000-value random ids.
+  beforeEach(async () => {
     workspaceId = (await q<{ id: string }>(`INSERT INTO workspaces(name,slug) VALUES('MarkerRepair',$1) RETURNING id`, [randomUUID()])).rows[0]!.id;
     actor = await persistActor(workspaceId, actor);
   });

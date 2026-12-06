@@ -111,7 +111,7 @@ async function settle(first: Peer, second: Peer): Promise<{ refusals: Refusal[];
       try {
         const r = await take(to, await bundleFor(from, to));
         stored += r.stored;
-        for (const e of r.lateEdits ?? []) lateEdits.push(`${to.name} got a late edit of ${JSON.stringify(e).slice(0, 80)}`);
+        for (const e of r.rescued ?? []) lateEdits.push(`${to.name} got a late edit of ${JSON.stringify(e).slice(0, 80)}`);
       } catch (e) {
         const err = e as { code?: string; status?: number; message?: string };
         refusals.push({ direction: `${from.name}→${to.name}`, code: err.code, status: err.status, message: String(err.message) });

@@ -7,7 +7,8 @@ import { type Cell, type Json, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENES
 import { type Store, STAR, createRow, deleteRow, effectiveUnit, jsonObjectOf, keyField, mergeStore, rescue, rowOf, storeText, writeField } from "../spine/stampedMerge/store.js";
 import { resolveSlugs, resolveTagNames, resolveViewNames } from "../spine/stampedMerge/rules/names.js";
 import { resolveRunningFocus } from "../spine/stampedMerge/rules/focus.js";
-import { noticesForEditedDeletes, recoverLateEdits, trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
+import { noticesForEditedDeletes, trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
+import { rescueOfGoneRow } from "../spine/stampedMerge/dbRescue.js";
 import { resolveMoveCycles } from "../spine/stampedMerge/rules/moveCycle.js";
 import { identityChangeAllowed, pendingNeedsConfirmation, permissionAt, verdictOfWrite, type PermissionChange } from "../spine/stampedMerge/rules/permission.js";
 import { mergeDuplicateRefs } from "../spine/stampedMerge/rules/functionRefs.js";
@@ -418,11 +419,19 @@ describe("4.9 a deletion meeting a change it had not seen", () => {
     expect(r.fixes).toHaveLength(1);
     expect(r.notices).toEqual([]);
   });
-  it("a permanent delete: the note does not come back; each author gets the writes the deleter had not seen as a recovery copy", () => {
-    const copies = recoverLateEdits([{ id: "gone", purged: del("u0", { b: 1 }), writes: [
-      { field: "title", stamp: st("b", 1, T0, "u1"), value: "seen" }, { field: "body", stamp: st("b", 2, T0, "u1"), value: "late" }, { field: "title", stamp: st("c", 1, T0, "u0"), value: "mine" },
-    ] }]);
-    expect(copies.map((c) => [c.to, c.fields.map((f) => f.value), c.notify])).toEqual([["u0", ["mine"], false], ["u1", ["late"], true]]);
+  it("a permanent delete as the database holds it: the note does not come back; the writes its delete had not held are its rescue list (the core's rescue)", () => {
+    // the database's delete says one number per origin for the whole row (migration 206): b up to 1 was held
+    const star = [{ stamp: st("d", 5, T0 + 5, "u0"), saw: {}, deleted: true, value: null, meta: { seen: { b: 1 } } }];
+    const own = new Map<string, Unit>([
+      ["title", [{ stamp: st("b", 1, T0, "u1"), saw: {}, deleted: false, value: "seen" }, { stamp: st("c", 1, T0, "u0"), saw: {}, deleted: false, value: "mine" }]],
+      ["body", [{ stamp: st("b", 2, T0, "u1"), saw: {}, deleted: false, value: "late" }]],
+    ]);
+    const rescued = rescueOfGoneRow("content_nodes", "gone", star, own);
+    expect(rescued.map((x) => [x.field, x.cell.value]).sort()).toEqual([["body", "late"], ["title", "mine"]]);
+    // a person set the body aside on some node: only the title is left, and a row that is alive has no rescue list
+    const aside = { stamp: st("e", 1, T0 + 9, "u0"), saw: {}, deleted: false, value: null, meta: { items: [{ gen: 1, field: "body", saw: { b: 2 } }], after: [] } };
+    expect(rescueOfGoneRow("content_nodes", "gone", star, new Map([...own, ["*dismissed", [aside]]])).map((x) => x.field)).toEqual(["title"]);
+    expect(rescueOfGoneRow("content_nodes", "gone", [{ stamp: st("a", 1), saw: {}, deleted: false, value: null }], own)).toEqual([]);
   });
 });
 

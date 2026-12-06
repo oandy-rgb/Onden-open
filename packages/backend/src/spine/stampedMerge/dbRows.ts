@@ -11,7 +11,8 @@
 //   - a key of a JSON column (`key:…`) is one unit: written into the column one key at a time, and kept as stamps when the row is gone (the delete trigger leaves the keys' tombstones);
 //   - what arrives from another device for a note is logged in structure_log the way a local move or delete is, with the stamp of the write (origin, sequence number, author and
 //     device kept): this device's history can show it. The log itself is never read into a bundle (stampedBundle.guard.test.ts). The other tables' log lines are not written (PR);
-//   - writes to a row that is gone are not stored (there is nothing to hold them): they are returned in `lateEdits`, for the caller to give back to their authors (rules/trash.ts).
+//   - writes to a note that is gone are not stored (there is nothing to hold them): the ones its delete had not held and nobody set aside are its rescue list
+//     (dbRescue.ts, the core's `rescue`), returned in `rescued`. Keeping them is batch 4 of the permanent-delete redesign (§2.1: their values need a place first).
 // What it does not do (named in the PR and pinned in stampedBundle.integration.test.ts): what is derived from a row's text (links, anchors, search index, events: batch 2b-2b).
 
 import { bumpMembershipEpoch, withSavepoint } from "../../db.js";
@@ -21,8 +22,9 @@ import { bundleRefused } from "../bundleRefusal.js";
 import { liveNodeSql, tagNodeSql } from "../nodeSql.js";
 import { SLUG_CLAIM_FIELDS as CLAIM_FIELDS, settleReceivedSlugs } from "../noteSlugs.js";
 import { followCarriedColumns, insertCarriedRow, overwriteCarriedColumns, snapshotRows, type BundleItem, type WireStamp } from "../snapshotSql.js";
-import { type Deletion, type FieldWrite, type Hanging, type HangingRow, type Notice, type RecoveryCopy, type TrashFix, type TreeNote, noticesForEditedDeletes, recoverLateEdits, rowsOnDeletedNotes, trashOrphanedChildren } from "./rules/trash.js";
+import { type Deletion, type Hanging, type HangingRow, type Notice, type TrashFix, type TreeNote, noticesForEditedDeletes, rowsOnDeletedNotes, trashOrphanedChildren } from "./rules/trash.js";
 import { type RowState, mergeRow } from "./rows.js";
+import { rescueOfGoneRow } from "./dbRescue.js";
 import type { ParentLink } from "./rules/moveCycle.js";
 import { type SpaceTreeRow, cutParents, notesOnLoops, spacesOfTree } from "./rules/space.js";
 import { type MergedRef, mergeDuplicateRefs } from "./rules/functionRefs.js";
@@ -31,7 +33,7 @@ import {
   NOT_AN_EDIT_FIELDS, STAMP_COLS, STAR_PRESENT, UNIT_SOURCES, UPDATED_AT_OF_STAMPS, addressOfUnit, cellMetaOf, jsonSourceOf, jsonSourcesOf, labelsOf, quote, replicatedColumnsOf, rowMatchOf, sourceOf, stampOf, storeUnit, unitName, unitTextsSql,
   clearMissingRefs, clearedOf, headValue, readUnit, stampValue, type HeadRow, type KeptValue, type RowSource, type StampRow,
 } from "./dbUnits.js";
-import { STAR, type StoreEvent } from "./store.js";
+import { STAR, type FieldCell, type StoreEvent } from "./store.js";
 import { seenByDelete } from "./remadeOverDelete.js";
 import { allocateMergeStamp } from "../stamps.js";
 import { KEPT_REF_UNITS, keptRefSql } from "../snapshotTables.js";
@@ -53,8 +55,8 @@ const STRUCTURE_FIELDS = ["parent", "deleted"];
 export type RowsReport = {
   events: StoreEvent[];
   rejected: { row: string; reason: Rejection; unit?: string; table?: string }[];
-  /** Writes made to a row that no longer exists, for the people who had not seen the delete (the rows stay gone). */
-  lateEdits: RecoveryCopy[];
+  /** Notes that no longer exist here, each with the writes to it its delete had not held and nobody set aside (dbRescue.ts): the rescue list of what arrived. */
+  rescued: { row: string; writes: FieldCell[] }[];
   /** Notes (of this bundle) made under a parent that was deleted for good before its deleter saw them (4.9), and whom to tell. REPORTED, not written: see `orphansOf`. */
   orphaned: TrashFix[];
   /** Rows of the other tables (of this bundle) that hang on a note deleted for good by someone who had not seen them (4.9 for attributes, tags, pointers, positions, references): not made, REPORTED. */
@@ -207,7 +209,7 @@ const textOf = (u: Unit | undefined): string | null => (u ? (u[0]!.value as stri
 
 /** The unit's writes as copies without their values (a tombstone stays a tombstone): what a node keeps of a row it does not hold, outside the tables that go with a note. */
 const withoutValues = (u: Unit): Unit => u.map((c) => (c.deleted ? c : { ...c, value: null, valueless: true as const }));
-const emptyReport = (): RowsReport => ({ events: [], rejected: [], lateEdits: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], remade: [], created: 0, removed: 0, stored: 0, structureLines: 0 });
+const emptyReport = (): RowsReport => ({ events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], remade: [], created: 0, removed: 0, stored: 0, structureLines: 0 });
 /** What the notes' table hands to the step after every table is in: the notes whose space is derived again, those made here, the notes whose slug is given again, and
  *  the names those notes wanted before the bundle (their old groups are settled again too: the note that held a name may have left it). */
 type TreeWork = { seeds: string[]; made: Set<string>; slugs: Set<string>; names: Set<string> };
@@ -247,7 +249,7 @@ export async function storeMergedRows(workspaceId: string, items: readonly Bundl
       if (code && MALFORMED_CODES.has(code)) throw bundleRefused("bundle_malformed", `a row of ${src.label} has a value this database does not hold`, 422);
       throw e;
     });
-    for (const k of ["events", "lateEdits", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "remade"] as const) (report[k] as unknown[]).push(...r[k]);
+    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "remade"] as const) (report[k] as unknown[]).push(...r[k]);
     for (const k of ["created", "removed", "stored", "structureLines"] as const) report[k] += r[k];
   }
   // LAST: the space each note is in follows its tree (rules/space.ts), for every note the bundle bears on and every note under them, so the deferred
@@ -926,10 +928,10 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
         // was never rewritten, and the text of a key of a note deleted for good stayed on the node that had not deleted it, and was sent on)
         if (!prior || canonical(prior) !== canonical(unit)) { await storeUnit(workspaceId, address(i.row, x.field), unit, creation); report.stored++; }
       }
-      const late = m.leftOver.map((x) => ({ ...x, cells: x.cells.filter((c) => !c.deleted) })).filter((x) => x.cells.length);
-      if (late.length) {
-        const seen = (win.meta as { seen?: Record<string, number> } | undefined)?.seen ?? {};
-        report.lateEdits.push(...recoverLateEdits([{ id: i.row, purged: { stamp: win.stamp, seen }, writes: late.flatMap((x) => x.cells.map((c): FieldWrite => ({ field: x.field, stamp: c.stamp, value: c.value }))) }]));
+      // the writes its delete had not held (the core's `rescue`, dbRescue.ts): a note's only, the one table whose rescue list a person sees
+      if (notes) {
+        const writes = rescueOfGoneRow(src.label, i.row, m.star, new Map(m.leftOver.map((x) => [x.field, x.cells] as const)));
+        if (writes.length) report.rescued.push({ row: i.row, writes });
       }
     }
   }

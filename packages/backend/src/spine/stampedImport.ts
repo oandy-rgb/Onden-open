@@ -1087,7 +1087,7 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
 
 /** Step 3 of receiveChangeBundle: every segment still in the inbox, then the finishing step. */
 async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Promise<SegmentedReport> {
-  const total: SegmentedReport = { events: [], rejected: [], lateEdits: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], remade: [],
+  const total: SegmentedReport = { events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], remade: [],
     created: 0, removed: 0, stored: 0, structureLines: 0, resent: 0, sender: "", segments: 0, advanced: {} };
   if (!receivedDerivation()) throw new Error(noDerivation().message);
   for (;;) {
@@ -1124,7 +1124,7 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       throw e;
     });
     if (step.done) return { ...total, sender: step.sender, advanced: step.advanced, resent: step.resent };
-    for (const k of ["events", "lateEdits", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces", "remade"] as const) (total[k] as unknown[]).push(...step.report[k]);
+    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces", "remade"] as const) (total[k] as unknown[]).push(...step.report[k]);
     total.keptSpaces = step.report.keptSpaces.length ? step.report.keptSpaces : total.keptSpaces;
     for (const k of ["created", "removed", "stored", "structureLines"] as const) total[k] += step.report[k];
     total.segments++;

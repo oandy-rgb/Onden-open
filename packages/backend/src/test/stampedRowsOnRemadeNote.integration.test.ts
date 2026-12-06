@@ -296,8 +296,9 @@ describe.skipIf(!isTestDatabase())("rows on a note made again under its id: the 
     for (const p of [a!, b!, c!]) expect(await cardOn(p), `${p.name}: the card stays deleted`).toBe(0);
     await expectSettled([a!, b!, c!], [DAY]);
   }, 900_000);
-  // Review of PR #2024, round 2, point 1: the re-send beside that later delete is no other value (unit.ts conflictsOf skips it, and so does migration 240's refusal
-  // of a system write). Before, the system and the AI could never write that row again: every write was refused with sync_unit_in_conflict until a person wrote it.
+  // The re-send beside that later delete is no other value to the database: migration 240's refusal of a system write skips it, so the system and the AI can
+  // still write that row. The pure core answers differently (stampedResend.test.ts: its conflictsOf counts every head of the generation shown, a re-send too)
+  // until batch 3 of the permanent-delete redesign takes re-sending out; the list of notes with two versions reads no `*` on either side.
   it("a system write (not a person's) to the row whose `*` holds a re-send beside a later delete is written, and reaches every node", async () => {
     const [a, b, c] = await deleteBesideResend();
     await onNode(a!.node, () => withTransaction(() => withEventTransaction(a!.ws, async () => {

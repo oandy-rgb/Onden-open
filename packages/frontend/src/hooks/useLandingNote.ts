@@ -9,6 +9,7 @@ import type { useUiMode } from "./useUiMode";
 import type { ContentNode } from "../lib/api";
 import { nodeOf } from "../lib/nodeIndex";
 import { isTag } from "@onden/markdown/contract";
+import { reads } from "../lib/data";
 
 /** The longest the boot cover waits for today's note. Starting it can wait on the spaces list, the journal
  *  setting and a create request with no timeout of its own; on a half-working network that is tens of
@@ -185,7 +186,9 @@ export function useLandingNote({ initialLocation, ui, openNote, openDailyNote }:
     const selectedAtLanding = getSelectedId();
     const entryAtLanding = currentEntryId();
     const stillWanted = () => getSelectedId() === selectedAtLanding && currentEntryId() === entryAtLanding;
-    void openDailyNote({ announce: false, stillWanted }).then(id => {
+    // A database waiting for another device's notes makes nothing on its own (lib/data reads.workspace.waitingForJoin): today's note is
+    // then one press away (the empty notes screen and the welcome card), and the landing starts it again from the first time the person wrote.
+    void reads.workspace.waitingForJoin().then((waiting) => (waiting ? null : openDailyNote({ announce: false, stillWanted }))).then(id => {
       if (stillWanted()) {
         if (id) setOverviewMobileTab("edit");
         else landOnFallback();

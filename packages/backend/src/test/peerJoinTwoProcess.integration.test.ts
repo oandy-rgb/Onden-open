@@ -1,5 +1,5 @@
 // realPostgresAlso: the centre's database is a real Postgres here (the way the owner's server runs); on PGlite both processes hold an in-memory PGlite.
-// Pairing and joining between TWO REAL PROCESSES over HTTP (transport batch 8; docs/architecture/proposals/own-node-transport-2026-11-22.md §3.1, §3.2, row 8 of
+// Pairing and joining between TWO REAL PROCESSES over HTTP, from the desktop app's first open (transport batch 8; docs/architecture/proposals/own-node-transport-2026-11-22.md §3.1, §3.2, row 8 of
 // §6): a centre (the backend's server.ts, on its own database) and a device (the desktop app's own server entry, packages/desktop/src/serverEntry.mjs, on
 // PGlite on disk, with the desktop's environment). Between them a proxy this test controls, to lose an answer, cut a stream or hold a request the way a
 // network or a stopped computer does. What is proved: a photographed QR code (the request id without S) collects nothing; another request's six digits are
@@ -80,6 +80,19 @@ class Browser {
     expect(res.status, res.text).toBe(200);
     expect((await this.call("/api/bootstrap")).status).toBe(200); // the first request as the person makes their actor (the owner: first sign-up)
   }
+}
+
+/** What the app's first open does that could write (frontend hooks/useLandingNote.ts: today's note; hooks/useUnseenChanges.ts: the newest change marked
+ *  seen for a new account): it asks the backend whether the database waits for another device's notes (lib/data reads.workspace.waitingForJoin) and makes
+ *  them only when it does not. The frontend's own tests check that the hooks ask; this replays the same requests, so the device's answer decides. */
+async function appFirstOpen(browser: Browser): Promise<{ made: string[] }> {
+  const asked = await browser.call("/api/snapshot/readiness");
+  if (asked.json?.ready === true && asked.json.waiting === true) return { made: [] };
+  const today = await browser.call("/api/nodes", { method: "POST", body: { title: new Date().toISOString().slice(0, 10), markdown: "" } });
+  expect(today.status, today.text).toBeLessThan(300);
+  const seen = await browser.call("/api/me/prefs/changesSeen", { method: "PUT", body: { value: "2026-12-05-first-open" } });
+  expect(seen.status, seen.text).toBe(200);
+  return { made: ["today's note", "changesSeen"] };
 }
 
 /** Between the device and the centre: passes every request on, and can lose the next answer of a path, or cut its answer after some bytes. */
@@ -208,6 +221,14 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
     if (!onPglite) await admin((c) => c.query(`DROP DATABASE IF EXISTS "${centreDb}" WITH (FORCE)`));
   }, 120_000);
+
+  it("the desktop app's first open makes nothing on its own: the database still takes a join (and opened again, still)", async () => {
+    for (const open of ["first", "again"]) {
+      expect(await appFirstOpen(device), `${open} open`).toEqual({ made: [] });
+      const readiness = await device.call("/api/snapshot/readiness");
+      expect(readiness.json, `${open} open`).toEqual({ ready: true, holds: { own_notes: 0, trash: 0, own_tags: 0, spaces: 0, files: 0, prefs: 0 }, waiting: true });
+    }
+  });
 
   it("pairs through the owner's phone, survives a lost answer, a join cut midway and a stop before the centre heard of the join, and the device then holds the centre's notes", async () => {
     const titles = ["第一則", "Second note", "第三則：有內文"];

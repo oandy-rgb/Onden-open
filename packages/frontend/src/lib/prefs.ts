@@ -216,6 +216,9 @@ export const PREFS = {
   /** The one-time hints this account has seen (lib/hintsSeenStore): this
    *  device's copy; the server keeps the account's. */
   hintsSeen: { key: "onden.hintsSeen", scope: "account" },
+  /** One-time hints closed while this database waits for another device's notes (hooks/useHintOnce):
+   *  kept on this device only, and moved into hintsSeen once it no longer waits. */
+  hintsHeldForJoin: { key: "onden.hintsHeldForJoin", scope: "account" },
   /** This device's copy of the built-in skills the person turned off for the
    *  AI's own picking (modules/skills/aiSkillsOffPref): the server keeps the account's. */
   aiSkillsOff: { key: "onden.aiSkillsOff", scope: "account" },

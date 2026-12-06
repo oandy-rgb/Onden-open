@@ -11,7 +11,7 @@
 // the creation day gave a new account the card whenever a note was dated
 // "tomorrow" in some zone.
 
-import { isBrowserOnline } from "../lib/data";
+import { isBrowserOnline, reads } from "../lib/data";
 import { useCallback, useEffect, useState } from "react";
 import { authClient } from "../lib/auth-client";
 import { changesSeenBound, changesSeenStore } from "../lib/changesSeenStore";
@@ -59,17 +59,29 @@ export function useUnseenChanges(given?: readonly Change[], builtAtMs: number | 
     return () => { live = false; };
   }, [needsCreatedAt]);
 
+  // Whether the database waits for another device's notes (lib/data reads.workspace.waitingForJoin; offline or any failure answers false). While it
+  // does, an account without a mark is treated as new whatever its age: it has no mark because nothing may be written yet, not because it never saw
+  // the list. So nothing is shown (a card closed would write the mark) and nothing saved (written, the mark makes the database "used" and the join
+  // is refused), also after the desktop app updated while still waiting.
+  const [waiting, setWaiting] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!needsCreatedAt) return;
+    let live = true;
+    void reads.workspace.waitingForJoin().then((answer) => { if (live) setWaiting(answer); });
+    return () => { live = false; };
+  }, [needsCreatedAt]);
+
   // An account made with this build starts at the newest change, as if it had already seen it.
   const startsFresh = needsCreatedAt && createdAtMs !== null && createdWithThisBuild(createdAtMs, builtAtMs);
   useEffect(() => {
-    if (startsFresh) save(newest.id);
-  }, [startsFresh, newest, save]);
+    if (startsFresh && waiting === false) save(newest.id);
+  }, [startsFresh, waiting, newest, save]);
 
   const markAllSeen = useCallback(() => {
     const current = changesSeenStore.get().value;
     if (newest && (current === null || newest.id > current)) save(newest.id);
   }, [newest, save]);
 
-  const ready = known && newest !== null && (value !== null || (createdAtMs !== null && !startsFresh));
+  const ready = known && newest !== null && (value !== null || (createdAtMs !== null && waiting === false && !startsFresh));
   return { unseen: ready ? unseenChanges(changes, value) : [], markAllSeen };
 }

@@ -458,6 +458,7 @@
 
 - 桌面版第一次開、或設定 › 我的裝置 › 「加入我的裝置」。
 - **桌面版必須是空的**才能加入（`decideJoin`：有自己的筆記就 `join_not_empty`，`stampedImport.ts:137-155`）。業主的桌面版**已經有自己的筆記時怎麼辦**是第 8 節第 6 題。
+- **等著加入的時候，什麼都不自動產生**（2026-12-05，交換試驗壞掉第 1 項）：新的桌面版一打開就自己建今天的日記、記下「這次更新」看到哪裡，之後一律 `join_not_empty`，丟垃圾桶、永久刪除都沒用（永久刪除留下的墓碑也有作者）。修法不放寬 `decideJoin`：提供「加入我的裝置」的那一層登記自己（`services/joinOffers.ts` `offerJoinHere`；桌面版在 `routes/peer.ts` 掛加入畫面時，開關打開才算），資料庫還是空的時 `GET /api/snapshot/readiness` 回 `waiting: true`，前端這時不自動建今天的日記（`hooks/useLandingNote.ts`）、不自動記「這次更新」（`hooks/useUnseenChanges.ts`）；首頁出現歡迎卡，「打開今天的日記」按一下就有。人寫了第一筆（打開日記、改一個設定）就不再等，之後照舊自動建。瀏覽器殼的範例筆記走同一個判斷（`browser/worker.ts`：為了收檔而開的頁才登記）。
 - 快照從中心串流進桌面版自己的後端：中心 `GET /api/peer/snapshot`（裝置憑證＋加入額度）→ 桌面版呼叫本機的 `importSnapshotStream`（`services/stampedSnapshotStream.ts:125`；服務呼叫，不經網路）。中途斷掉：加入沒完成，`cancelJoin` 留下可用的空資料庫（`services/stampedJoin.ts` 檔頭第 7 行），重新按一次。
 - 加入之後，桌面版的 `sync_origins` 有中心（`vouched_by = 'snapshot'`），中心有桌面版（`'admitted'`）：兩邊都收對方的包（`stampedImport.ts:628`）。
 

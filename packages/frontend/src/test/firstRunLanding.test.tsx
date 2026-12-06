@@ -10,12 +10,19 @@ import { beginFirstRunLanding, consumeFirstRunLanding, finishFirstRunLanding } f
 import { noWorkspaceData } from "../lib/api";
 import { resetAppState, setAppState } from "../lib/appStore";
 import * as prefs from "../lib/prefs";
+import { reads } from "../lib/data";
 
 const note = (id: string) => ({ id, title: id, slug: id, markdown: "", source_type: "manual", node_type: "content", hidden: false });
 const ui = { setMode: vi.fn(), setNotesView: vi.fn(), setOverviewMobileTab: vi.fn() };
 const loc = { view: "notes", nodeId: null, lens: "editor" } as never;
 
-beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); resetAppState(); consumeFirstRunLanding(); vi.clearAllMocks(); });
+// The landing asks the backend first whether the database waits for another device's notes; an ordinary one does not.
+let waiting = false;
+beforeEach(() => {
+  vi.restoreAllMocks(); localStorage.clear(); resetAppState(); consumeFirstRunLanding(); vi.clearAllMocks();
+  waiting = false;
+  vi.spyOn(reads.workspace, "waitingForJoin").mockImplementation(async () => waiting);
+});
 
 describe("useLandingNote on a brand-new workspace", () => {
   it("waits for the examples, then opens the first one instead of today's journal", () => {
@@ -30,11 +37,28 @@ describe("useLandingNote on a brand-new workspace", () => {
     expect(openDailyNote).not.toHaveBeenCalled();
   });
 
-  it("starts today's journal without announcing it when there is no welcome note", () => {
+  it("starts today's journal without announcing it when there is no welcome note", async () => {
     const openNote = vi.fn(); const openDailyNote = vi.fn(async () => null);
     setAppState({ bootstrapped: true, membershipGated: false, data: { ...noWorkspaceData, nodes: [note("a")] } as never });
     renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote, openDailyNote }));
+    await act(async () => {});
+    expect(reads.workspace.waitingForJoin).toHaveBeenCalledTimes(1);
     expect(openDailyNote).toHaveBeenCalledWith(expect.objectContaining({ announce: false }));
+  });
+});
+
+// A database waiting for another device's notes (a desktop offering 「加入我的裝置」, still empty) makes nothing on its own: a today's
+// note started by the landing would make it "used" and the join would be refused (backend services/stampedJoin.ts databaseJoinReadiness, its `waiting`).
+describe("useLandingNote on a database waiting for another device's notes", () => {
+  it("starts no today's note, and the launch still ends (on the empty notes screen)", async () => {
+    waiting = true;
+    const openNote = vi.fn(); const openDailyNote = vi.fn(async () => "today");
+    setAppState({ bootstrapped: true, membershipGated: false, data: { ...noWorkspaceData, nodes: [{ ...note("tag"), node_type: "class_tag" }] } as never });
+    const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote, openDailyNote }));
+    await act(async () => {});
+    expect(openDailyNote).not.toHaveBeenCalled();
+    expect(openNote).not.toHaveBeenCalled();
+    expect(result.current.landed).toBe(true);
   });
 });
 
@@ -49,6 +73,7 @@ describe("useLandingNote while today's note is still on its way", () => {
     const openDailyNote = vi.fn((options?: { stillWanted?: () => boolean }) => { asked = options; return new Promise<string | null>((done) => { arrive = done; }); });
     setAppState({ bootstrapped: true, membershipGated: false, data: { ...noWorkspaceData, nodes: [note("a"), note("b")] } as never });
     renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote, openDailyNote }));
+    await act(async () => {});
     expect(asked?.stillWanted?.()).toBe(true);
     act(() => setAppState({ selectedId: "b" })); // the person opens another note
     expect(asked?.stillWanted?.()).toBe(false);
@@ -116,7 +141,7 @@ describe("useLandingNote reports when the launch has landed", () => {
     setAppState({ bootstrapped: true, membershipGated: true, data: { ...noWorkspaceData, nodes: [note("a")] } as never });
     const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote: vi.fn(), openDailyNote }));
     expect(result.current.landed).toBe(false);
-    act(() => setAppState({ membershipGated: false }));
+    await act(async () => setAppState({ membershipGated: false }));
     expect(openDailyNote).toHaveBeenCalled();
     expect(result.current.landed).toBe(false);
     expect(ui.setOverviewMobileTab).not.toHaveBeenCalled();
@@ -135,6 +160,8 @@ describe("useLandingNote reports when the launch has landed", () => {
       const openDailyNote = vi.fn(() => new Promise<string | null>((done) => { arrive = done; }));
       setAppState({ bootstrapped: true, membershipGated: false, data: { ...noWorkspaceData, nodes: [note("a")] } as never });
       const { result } = renderHook(() => useLandingNote({ initialLocation: loc, ui, openNote: vi.fn(), openDailyNote }));
+      await act(async () => {}); // the backend says the database waits for nothing: today's note is asked for
+      expect(openDailyNote).toHaveBeenCalled();
       expect(result.current.landed).toBe(false);
       act(() => { vi.advanceTimersByTime(LANDING_COVER_MAX_MS - 1); });
       expect(result.current.landed).toBe(false);

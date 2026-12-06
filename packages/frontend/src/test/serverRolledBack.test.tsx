@@ -97,13 +97,13 @@ vi.mock("../lib/api", async (orig) => {
   return { ...real, api: (...a: unknown[]) => apiMock(...a) };
 });
 
-import { dataSync } from "../lib/data";
+import { dataSync, peerPairing } from "../lib/data";
 import { applySync, getAllMembershipIds, loadBootstrapList, persistBootstrap } from "../lib/localDb";
 import { ApiError } from "../lib/api";
 import { __resetSyncEngineForTests, hydrateNode, refresh, refreshMeta } from "../lib/data/syncEngine";
 import { getAppState, resetAppState } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { _resetLocalCopyForTests } from "../lib/localCopyState";
+import { _resetLocalCopyForTests, setLocalCopy } from "../lib/localCopyState";
 import { declareLocalOnlyHost } from "../lib/localOnlyStatus";
 import { forgetWatermark, pageWouldTake, startWatermarkFrom, syncPassEnded } from "../lib/data/writePositions";
 
@@ -418,6 +418,48 @@ describe("found outside the sync loop, or another identity", () => {
     expect([copy.server, warnings()]).toEqual([SERVER, 0]); // nothing of the new log stored over the old one
     expect(await dataSync.sync()).toEqual({ ok: true });
     expect([warnings(), bootstraps(), copy.server, copy.cursor]).toEqual([0, 1, "s2", 300]);
+  });
+});
+
+describe("joining the owner's server replaces the database on purpose", () => {
+  it("the snapshot's log ends below what this device remembered: no warning, one rebuild from the snapshot", async () => {
+    const answer = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => (path === "/api/peer/hub/join" ? { pages: 1, rows: 1 } : answer(path, init)));
+    expect(await peerPairing.join()).toEqual({ pages: 1, rows: 1 });
+    expect(copy.forgotten).toBe(1);
+    expect(await dataSync.sync()).toEqual({ ok: true });
+    expect([warnings(), bootstraps()]).toEqual([0, 1]);
+    expect(getAppState().data.nodes.map((n) => n.title)).toEqual(["from the restored server"]);
+    expect([copy.cursor, copy.owed]).toEqual([120, false]);
+  });
+
+  it("the copy cannot forget the old log right after the join: the join still answers, the next pass starts over without a warning", async () => {
+    const answer = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => (path === "/api/peer/hub/join" ? { pages: 1, rows: 1 } : answer(path, init)));
+    copy.forgetFails = 1;
+    expect(await peerPairing.join()).toEqual({ pages: 1, rows: 1 });
+    expect(copy.forgotten).toBe(0); // the copy still remembers 9000
+    expect(await dataSync.sync()).toEqual({ ok: true });
+    expect([warnings(), bootstraps(), copy.forgotten]).toEqual([0, 1, 1]);
+    expect([copy.cursor, copy.owed]).toEqual([120, false]);
+  });
+
+  it("a page with no local copy (the browser without one): the join resets the page's position only, no warning", async () => {
+    const answer = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string, init?: RequestInit) => (path === "/api/peer/hub/join" ? { pages: 1, rows: 1 } : answer(path, init)));
+    setLocalCopy("none");
+    copy.watermark = null; // the fake copy stands for no copy: it judges nothing (only the page remembers 9000)
+    expect(pageWouldTake(RESTORED_HEAD, SERVER)).toBe(false);
+    expect(await peerPairing.join()).toEqual({ pages: 1, rows: 1 });
+    expect(copy.forgotten).toBe(0); // no copy is asked
+    expect(pageWouldTake(RESTORED_HEAD, SERVER)).toBe(true);
+    expect(await dataSync.sync()).toEqual({ ok: true });
+    expect(warnings()).toBe(0);
+  });
+
+  it("the same low answer without a join is still the server going back: the person is told", async () => {
+    expect(await dataSync.sync()).toEqual({ ok: true });
+    expect(warnings()).toBe(1);
   });
 });
 

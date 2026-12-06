@@ -20,7 +20,7 @@ import { readBringState, writeBringState } from "../browserApp/bringNotes";
 
 const file = (text: string) => new File([text], "from-the-other-device.ndjson");
 const NONE = { own_notes: 0, trash: 0, own_tags: 0, spaces: 0, files: 0, prefs: 0 };
-const EMPTY = { ready: true, holds: NONE };
+const EMPTY = { ready: true, holds: NONE, waiting: false };
 const HOLDING = { ready: false, code: "join_not_empty", kind: "own_notes", holds: { ...NONE, own_notes: 3, trash: 2, own_tags: 1 } };
 const hello = '{"kind":"hello","workspaceId":"w","source":"s","cut":1,"person":"p"}\n';
 const join = vi.fn<(file: Blob, progress: (read: number, total: number) => void) => Promise<JoinFileResult>>();

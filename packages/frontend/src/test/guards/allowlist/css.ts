@@ -4,7 +4,7 @@
 // ratchet, which stylelint cannot express without a second baseline mechanism.
 import postcss, { type AtRule, type Declaration } from "postcss";
 // The detector for the look kinds added 2026-11-17 (spacing … focus ring) is shared with the style census (e2e/style-census/static.mjs).
-import { CSS_LOOK_RULES, declarationContext, declarationLooks, exemptedRules } from "../../../../scripts/appearanceLook.mjs";
+import { basicRule, CSS_LOOK_RULES, declarationContext, declarationLooks, exemptedRules } from "../../../../scripts/appearanceLook.mjs";
 
 export const CSS_RULES = [
   "css-color", "css-radius", "css-shadow", "css-z-index", "css-font-size", "css-media-width", "css-position-fixed",
@@ -18,37 +18,7 @@ export const SHARED_LOOK_CSS_RULES: readonly string[] = CSS_LOOK_RULES;
 /** The widths a layout may switch at (owner decision): phone / tablet / desktop. */
 export const MEDIA_WIDTHS_PX = [600, 900, 1280] as const;
 
-const COLOR_FUNCTION = /(^|[^-\w])(#[0-9a-f]{3,8}\b|(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\()/i;
-const NAMED_COLOR = /\b(white|black|red|green|blue|gray|grey|silver|yellow|orange|purple|pink|brown|cyan|magenta|navy|teal|lime|maroon|olive|aqua|fuchsia|gold|coral|crimson|indigo|violet|tomato|salmon|khaki|ivory|beige|tan|plum)\b/i;
-const COLOR_PROPERTY = /^(color|background|background-color|background-image|border|border-(top|right|bottom|left|block|inline)(-\w+)?-color|border-(top|right|bottom|left|block|inline)|border-color|outline|outline-color|fill|stroke|box-shadow|text-shadow|text-decoration|text-decoration-color|caret-color|accent-color|column-rule|column-rule-color|scrollbar-color|-webkit-text-fill-color|-webkit-tap-highlight-color)$/;
-/** Words that mean "no value of my own": they add no new look. */
-const NEUTRAL = new Set(["0", "none", "inherit", "initial", "unset", "revert", "auto", "normal", "/"]);
-
-const RELATIVE_SIZE = /^\d*\.?\d+(em|%)$/;
-
-/** A value made only of var(--token) references and neutral words. */
-function tokenOnly(value: string): boolean {
-  const rest = value.replace(/var\(\s*--[\w-]+\s*(,[^)]*)?\)/g, " ").trim();
-  return rest.split(/\s+/).filter(Boolean).every((word) => NEUTRAL.has(word));
-}
-
-function declarationRule(decl: Declaration): CssRule | null {
-  const prop = decl.prop.toLowerCase();
-  const value = decl.value.replace(/\s*!important\s*$/i, "");
-  if (/^(border(-\w+)*-radius)$/.test(prop)) return tokenOnly(value) ? null : "css-radius";
-  if (prop === "box-shadow") return tokenOnly(value) ? null : "css-shadow";
-  if (prop === "z-index") return tokenOnly(value) ? null : "css-z-index";
-  // em/% sizes are relative to the surrounding text (inline code, sub/superscript), so they add no absolute size.
-  if (prop === "font-size") return tokenOnly(value) || RELATIVE_SIZE.test(value.trim()) ? null : "css-font-size";
-  if (prop === "position" && /^fixed$/i.test(value.trim())) return "css-position-fixed";
-  const colorful = prop.startsWith("--") || COLOR_PROPERTY.test(prop);
-  if (colorful) {
-    // A literal color anywhere outside a var() fallback-free reference. `var(--x, #fff)` hides one in the fallback.
-    if (COLOR_FUNCTION.test(value)) return "css-color";
-    if (!prop.startsWith("--") && NAMED_COLOR.test(value.replace(/var\([^)]*\)/g, " "))) return "css-color";
-  }
-  return null;
-}
+const RULE_OF = (decl: Declaration): CssRule | null => basicRule(decl.prop, decl.value) as CssRule | null;
 
 /** Widths used by width conditions of a media query that are not one of MEDIA_WIDTHS_PX. */
 export function offStandardMediaWidths(params: string): string[] {
@@ -69,7 +39,7 @@ export function cssViolations(source: string, from = "style.css"): { rule: CssRu
   const out: { rule: CssRule; line: number }[] = [];
   const root = postcss.parse(source, { from });
   root.walkDecls((decl) => {
-    const rule = declarationRule(decl);
+    const rule = RULE_OF(decl);
     if (rule) out.push({ rule, line: decl.source?.start?.line ?? 0 });
     // One violation per declaration and rule, however many raw values it holds (`padding: 6px 10px` is one).
     const excused = exemptedRules(decl);

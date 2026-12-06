@@ -81,7 +81,7 @@
 - 入口：`frontend/src/components/ui/index.ts`（`Modal`）　項目 `ui-modal`
 - 寫法：`import { Modal } from "./components/ui";`
 - 取代：原生 &lt;dialog>、手寫 role="alertdialog"
-- 守門：`fe-native-element:dialog`、`fe-css-position-fixed`、`guard:interactionOwners`
+- 守門：`fe-native-element:dialog`、`fe-css-position-fixed`、`fe-ts-position-fixed`、`guard:interactionOwners`
 - 為什麼：要使用者停下來回應的都用它（含確認）。它處理焦點鎖定、Esc、疊層與返回鍵；手寫的對話框常讓焦點跑到後面的頁面。
 
 ### 要放手機從底部升起的面板
@@ -237,7 +237,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`；`frontend/src/styles/theme-tokens.css`　項目 `css-color-token`
 - 寫法：`color: var(--ac-muted);`
 - 取代：寫死的 #hex、rgb()、顏色名稱，以及舊的顏色別名（var(--accent)、--muted、--onden-text-muted…）
-- 守門：`fe-css-color`、`fe-css-legacy-token`
+- 守門：`fe-css-color`、`fe-ts-color`、`fe-css-legacy-token`
 - 為什麼：顏色一律用 --ac-* token。寫死的顏色在深色模式和自訂主題下會不見或刺眼。
 
 ### 要設圓角
@@ -245,7 +245,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-radius-token`
 - 寫法：`border-radius: var(--ac-radius-md);`
 - 取代：寫死的 border-radius 數值
-- 守門：`fe-css-radius`
+- 守門：`fe-css-radius`、`fe-ts-radius`
 - 為什麼：圓角用 token，整個 app 的圓潤程度才一致，改設計時改一處就好。
 
 ### 要設陰影
@@ -253,7 +253,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-shadow-token`
 - 寫法：`box-shadow: var(--ac-shadow-float);`
 - 取代：寫死的 box-shadow
-- 守門：`fe-css-shadow`
+- 守門：`fe-css-shadow`、`fe-ts-shadow`
 - 為什麼：陰影用 token；寫死的陰影在深色模式下常變成一圈髒灰。
 
 ### 要決定誰疊在誰上面（z-index）
@@ -261,7 +261,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-z-index-token`
 - 寫法：`z-index: var(--z-dropdown);`
 - 取代：寫死的 z-index 數字
-- 守門：`fe-css-z-index`、`guard:dup-b2-ui`
+- 守門：`fe-css-z-index`、`fe-ts-z-index`、`guard:dup-b2-ui`
 - 為什麼：疊層高低用 token 的層級名稱。亂寫數字會讓選單鑽到對話框底下，或提示蓋住鍵盤。
 
 ### 要設字級
@@ -269,7 +269,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-font-size-token`
 - 寫法：`font-size: var(--ac-fs-small);`
 - 取代：寫死的 font-size 數值
-- 守門：`fe-css-font-size`
+- 守門：`fe-css-font-size`、`fe-ts-font-size`
 - 為什麼：字級用 token，使用者調字體大小時才會一起變；寫死的數字會留下一塊不跟著變的字。
 
 ### 要設內距、外距或間距（padding／margin／gap）
@@ -277,7 +277,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-spacing-token`
 - 寫法：`padding: var(--ac-space-4);`
 - 取代：寫死的 padding、margin、gap 數值（6px、10px…）
-- 守門：`fe-css-spacing`
+- 守門：`fe-css-spacing`、`fe-ts-spacing`
 - 為什麼：間距只有 2／4／8／12／16／24／32／48 八級（--ac-space-*）；各處自己寫 6px、10px，畫面就會有五十種不同的留白，看起來不整齊。0 與 auto 不用 token。
 
 ### 要設行高
@@ -285,7 +285,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`；`frontend/src/styles/theme-tokens.css`　項目 `css-line-height-token`
 - 寫法：`line-height: var(--ac-lh-ui);`
 - 取代：寫死的 line-height 數字（1.45、1.65…）
-- 守門：`fe-css-line-height`
+- 守門：`fe-css-line-height`、`fe-ts-line-height`
 - 為什麼：行高用 --ac-lh-*，同一種文字在每個畫面疏密一致；寫死的數字會讓換行位置各畫面不同。normal 與 inherit 可以直接寫。
 
 ### 要設字重
@@ -293,7 +293,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`；`frontend/src/styles/theme-tokens.css`　項目 `css-font-weight-token`
 - 寫法：`font-weight: var(--ac-fw-bold);`
 - 取代：寫死的 font-weight（500、600、700、bold）
-- 守門：`fe-css-font-weight`
+- 守門：`fe-css-font-weight`、`fe-ts-font-weight`
 - 為什麼：字重用 --ac-fw-*（regular／semibold／bold）；只有 @font-face 裡宣告可變字重範圍可以寫數字。
 
 ### 要設字距
@@ -301,7 +301,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/theme-tokens.css`　項目 `css-letter-spacing-token`
 - 寫法：`letter-spacing: var(--onden-tracking-tight);`
 - 取代：寫死的 letter-spacing（0.02em、0.5px…）
-- 守門：`fe-css-letter-spacing`
+- 守門：`fe-css-letter-spacing`、`fe-ts-letter-spacing`
 - 為什麼：字距用 --onden-tracking-*；中文介面幾乎不需要字距，需要時只在標題與全大寫小標籤用。0 與 normal 可以直接寫。
 
 ### 要設字體
@@ -309,7 +309,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-font-family-token`
 - 寫法：`font-family: var(--ac-font-ui);`
 - 取代：寫死的 font-family 名稱（ui-monospace、system-ui…）
-- 守門：`fe-css-font-family`
+- 守門：`fe-css-font-family`、`fe-ts-font-family`
 - 為什麼：字體用 --ac-font-ui／prose／mono／kai；使用者換字體時才會一起變。@font-face 裡宣告字體名稱不算。
 
 ### 要設邊框粗細
@@ -317,7 +317,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-border-width-token`
 - 寫法：`border: var(--ac-border-thin) solid var(--ac-line);`
 - 取代：寫死的邊框粗細（1px、1.5px、2px、thin）
-- 守門：`fe-css-border-width`
+- 守門：`fe-css-border-width`、`fe-ts-border-width`
 - 為什麼：邊框粗細只有 1／2／3 三級（--ac-border-thin／medium／thick）。方向 A 幾乎不用框線，先想能不能用淡色底或留白取代。
 
 ### 要讓東西變淡（opacity）
@@ -325,7 +325,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-opacity-token`
 - 寫法：`opacity: var(--ac-opacity-disabled);`
 - 取代：寫死的 opacity（0.4、0.65、0.85…）
-- 守門：`fe-css-opacity`
+- 守門：`fe-css-opacity`、`fe-ts-opacity`
 - 為什麼：透明度只有停用（0.5）與淡化（0.7）兩級；淡入淡出的 0 與 1 可以直接寫。能用顏色 token 表達層次時不要靠透明度。
 
 ### 要設動畫或過場的時間
@@ -333,7 +333,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`；`frontend/src/styles/theme-tokens.css`　項目 `css-duration-token`
 - 寫法：`transition: opacity var(--onden-motion-fast);`
 - 取代：寫死的 transition／animation 時間（0.2s、150ms…）
-- 守門：`fe-css-duration`
+- 守門：`fe-css-duration`、`fe-ts-duration`
 - 為什麼：動畫時間只有 120ms（--onden-motion-fast）與 200ms（--ac-duration-panel）；使用者開「減少動態」時這些 token 一起歸零。永遠循環的載入動畫（infinite）不受限。
 
 ### 要設動畫的緩動
@@ -341,7 +341,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/theme-tokens.css`　項目 `css-easing-token`
 - 寫法：`transition: transform var(--onden-motion-fast) var(--onden-motion-ease);`
 - 取代：寫死的緩動（ease、ease-out、cubic-bezier(…)）
-- 守門：`fe-css-easing`
+- 守門：`fe-css-easing`、`fe-ts-easing`
 - 為什麼：緩動只有 --onden-motion-ease（進）與 --onden-ease-leave（出），動起來才像同一個 app。永遠循環的動畫（infinite）不受限。
 
 ### 要設按鈕或輸入欄的高度
@@ -349,7 +349,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-control-height-token`
 - 寫法：`min-height: var(--ac-control-md);`
 - 取代：寫死的按鈕／輸入欄高度（26px、30px、36px、40px…）
-- 守門：`fe-css-control-height`
+- 守門：`fe-css-control-height`、`fe-ts-control-height`
 - 為什麼：控制項高度桌面 28／32（--ac-control-sm／md）、觸控 44（--ac-tap）。規則只看「選擇器長得像控制項」的 height／min-height（button、input、含 btn／field／chip… 的 class），看不到的由外觀普查量。
 
 ### 要限制欄寬或對話框寬度（max-width）
@@ -357,7 +357,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 入口：`frontend/src/styles/tokens.css`　項目 `css-max-width-token`
 - 寫法：`max-width: var(--ac-prose-max);`
 - 取代：寫死的 max-width（px、rem、ch）
-- 守門：`fe-css-max-width`
+- 守門：`fe-css-max-width`、`fe-ts-max-width`
 - 為什麼：欄寬只有文字欄 640、頁面欄 720、對話框 560／400、側欄與選單 320（--ac-prose-max、--ac-list-max、--ac-width-*）。% 與 vw 不受限。
 
 ### 要設鍵盤焦點的外框
@@ -366,7 +366,7 @@ export const searchBox = SearchField; // <SearchField label={t("Search notes…"
 - 寫法：`outline: var(--ac-focus-outline);
 outline-offset: var(--ac-focus-offset);`
 - 取代：自己寫的 outline、outline-offset，以及在 :focus 規則裡用非焦點 token 的 box-shadow
-- 守門：`fe-css-focus-ring`
+- 守門：`fe-css-focus-ring`、`fe-ts-focus-ring`
 - 為什麼：焦點框只有一種：2px 實線、焦點色、外距 2px（會被裁切的列用 --ac-focus-inset）。每個畫面長得一樣，鍵盤使用者才找得到焦點。
 
 ### 要設圖示尺寸（lucide 圖示的 size）
@@ -519,7 +519,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（129）
+## 共用邏輯（130）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -987,8 +987,14 @@ export const edited = (pages: InkPages) => session.apply(pages);`
 
 - 入口：`frontend/src/lib/ink/palette.ts`（`INK_PALETTE`、`withRecentColor`）；`frontend/src/lib/inkPrefs.ts`（`inkPalettePref`）　項目 `ink-palette`
 - 寫法：`import { INK_PALETTE } from "./lib/ink/palette";`
-- 守門：`guard:color-swatches`
+- 守門：`guard:color-swatches`、`fe-ts-color`
 - 為什麼：墨水顏色與筆的預設用它，最近用過的顏色才會在各處一致。
+
+### 要放一組當資料用的顏色（卡片色、站台強調色、主題色、匯出檔與匯入器的顏色）
+
+- 入口：`frontend/src/lib/cardColors.ts`；`frontend/src/modules/website/studio/StyleChoices.tsx`；`frontend/src/lib/siteSettings.ts`；`frontend/src/data/introSite.ts`；`frontend/src/settings/themeColor.ts`；`frontend/src/modules/slides/exportPptx/`；`frontend/src/modules/importers/`　項目 `data-colours`
+- 守門：`fe-ts-color`
+- 為什麼：這些檔案裡的顏色字面值本身就是資料（使用者選的、檔案格式要的），不是介面的顏色；介面的顏色一律走 --ac-* token。新增這類檔案要登記在這裡並在 owners.ts 寫理由。
 
 ### 要寫入筆記、標籤、屬性、關聯、任務等伺服器資料
 

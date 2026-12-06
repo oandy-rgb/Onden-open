@@ -12,9 +12,9 @@ import { isControlSelector } from "../../../scripts/appearanceLook.mjs";
 import { compareGroups, jsonGroups } from "../../../../../scripts/ratchetLib.mjs";
 import { appStoreInlineSelectorUses, appStoreReachUses, appStoreWriteUses, editorScrollMarginUses, literalApiWriteUses, windowEventNames, focusStealUses, intrinsicElementUses, keyboardStateUses, platformGlobalUses, searchInputSites, storeNodeFindUses, viewportClampUses } from "./allowlist/detect";
 import { ownerCovered } from "../../../../../scripts/entrypointsCatalog.mjs";
-import { COLOR_DATA_OWNERS, CSS_EXEMPT, ELEMENT_OWNERS, FIXED_POSITION_OWNERS, FLOATING_PLACEMENT_OWNERS, inOwners, PLATFORM_OWNERS, SEARCH_FIELD_OWNERS, TOKEN_DEFINITION_EXEMPT, TOKEN_PREFIX_OWNERS } from "./allowlist/owners";
+import { COLOR_DATA_OWNERS, CSS_EXEMPT, ELEMENT_OWNERS, FIXED_POSITION_OWNERS, FLOATING_PLACEMENT_OWNERS, inOwners, PLATFORM_OWNERS, SEARCH_FIELD_OWNERS, TOKEN_DEFINITION_EXEMPT, TOKEN_PREFIX_OWNERS, TS_COLOR_DATA_OWNERS } from "./allowlist/owners";
 import { CSS_RULES, SHARED_LOOK_CSS_RULES } from "./allowlist/css";
-import { TSX_LOOK_RULES } from "../../../scripts/appearanceLook.mjs";
+import { TS_LOOK_RULES, TSX_LOOK_RULES } from "../../../scripts/appearanceLook.mjs";
 import { frontendViolations } from "./allowlist/fileRules";
 import { PLATFORM_GLOBALS } from "./allowlist/detect";
 
@@ -256,6 +256,15 @@ describe("look kinds: spacing, type, border, opacity, motion, control height, wi
       expect(result.errors[0], rule).toContain("請用：");
     }
   });
+  it("the rules of styles written in TS are the CSS rules by the same kinds, each with a baseline slot and a catalog hint", () => {
+    const baseline = readBaseline();
+    for (const rule of TS_LOOK_RULES.map((r) => `fe-${r}`)) {
+      const cleared = Object.keys(baseline[rule] ?? {}).length === 0;
+      expect(RATCHET_RULES.has(rule) || cleared, `${rule} in RATCHET_RULES, or cleared to an empty baseline`).toBe(true);
+      expect(baseline[rule], `${rule} has a baseline slot`).toBeDefined();
+      expect(compareToBaseline(rule, { "x.ts": 1 }, { what: "x" }, { [rule]: {} }).errors[0], rule).toContain("請用：");
+    }
+  });
   it("a grown count or a new file is refused, a smaller one is allowed (the ratchet of every new rule)", () => {
     const meta = { what: "a literal padding" };
     const base = { "fe-css-spacing": { "a.css": 3 } };
@@ -369,6 +378,7 @@ describe("every owner is a catalog entry", () => {
   it("stylesheets that define tokens or hold data colours", () => {
     expect(explain("CSS_EXEMPT", uncovered(Object.keys(CSS_EXEMPT), cssRules))).toBe("");
     expect(explain("COLOR_DATA_OWNERS", uncovered(Object.keys(COLOR_DATA_OWNERS), ["fe-css-color"]))).toBe("");
+    expect(explain("TS_COLOR_DATA_OWNERS", uncovered(Object.keys(TS_COLOR_DATA_OWNERS), ["fe-ts-color"]))).toBe("");
     expect(explain("TOKEN_DEFINITION_EXEMPT", uncovered(TOKEN_DEFINITION_EXEMPT, ["fe-css-legacy-token"]))).toBe("");
   });
 });
@@ -419,5 +429,75 @@ describe("keeping the editor's focus (fe-focus-steal-guard)", () => {
     expect(hit("lib/editorKeyboard.ts", code)).toBe(0);
     expect(hit("components/MarkdownEditor.tsx", code)).toBe(1);
     expect(hit("modules/tasks/Row.tsx", code)).toBe(1);
+  });
+});
+
+// Styles written as objects in .ts/.tsx (rule ids fe-ts-*): the same judgement as a stylesheet, fed through the same entry as the guard.
+describe("styles written as objects in TS", () => {
+  const ts = (code: string, rel = "lib/x.ts") => frontendViolations(rel, code).map((v) => v.rule).filter((r) => r.startsWith("fe-ts-"));
+  const FAIL: [string, string, string][] = [
+    ["CodeMirror theme: font size", "fe-ts-font-size", `EditorView.theme({ ".cm-x": { fontSize: "12.5px" } });`],
+    ["CodeMirror baseTheme: padding", "fe-ts-spacing", `EditorView.baseTheme({ ".cm-x": { padding: "4px 8px" } });`],
+    ["a number is px", "fe-ts-spacing", `EditorView.theme({ "&": { marginTop: 6 } });`],
+    ["a nested selector", "fe-ts-radius", `EditorView.theme({ "&": { ".cm-x": { borderRadius: "3px" } } });`],
+    ["a unitless line-height", "fe-ts-line-height", `EditorView.theme({ ".cm-x": { lineHeight: 1.65 } });`],
+    ["a font family", "fe-ts-font-family", `EditorView.theme({ ".cm-x": { fontFamily: "ui-monospace, Menlo, monospace" } });`],
+    ["a border width inside a shorthand", "fe-ts-border-width", `EditorView.theme({ ".cm-x": { border: "1.5px solid var(--ac-line)" } });`],
+    ["an animation duration and easing", "fe-ts-duration", `EditorView.theme({ ".cm-x": { animation: "cm-flash 1s ease-out" } });`],
+    ["an animation easing", "fe-ts-easing", `EditorView.theme({ ".cm-x": { animation: "cm-flash 1s ease-out" } });`],
+    ["a control's height by selector", "fe-ts-control-height", `EditorView.theme({ ".cm-button": { height: "30px" } });`],
+    ["a literal colour in a theme", "fe-ts-color", `EditorView.theme({ ".cm-x": { color: "#336699" } });`],
+    ["HighlightStyle weight", "fe-ts-font-weight", `HighlightStyle.define([{ tag: tags.heading, fontWeight: 700 }]);`],
+    ["JSX style", "fe-ts-spacing", `const a = <div style={{ padding: 10 }} />;`],
+    ["JSX style, colour", "fe-ts-color", `const a = <div style={{ background: "white" }} />;`],
+    ["JSX style, opacity", "fe-ts-opacity", `const a = <div style={{ opacity: 0.4 }} />;`],
+    ["an xyflow handleStyle", "fe-ts-radius", `const a = <Handle handleStyle={{ borderRadius: "50px" }} />;`],
+    ["an edge's style property", "fe-ts-color", `const e = { id: "a", style: { stroke: "#94a3b8" } };`],
+    ["an object typed CSSProperties", "fe-ts-opacity", `const s: React.CSSProperties = { opacity: 0.5 };`],
+    ["a function returning CSSProperties", "fe-ts-z-index", `function f(): CSSProperties { return { zIndex: 5 }; }`],
+    ["a colour literal outside any style", "fe-ts-color", `export const DEFAULT = "#8a94a3";`],
+    ["a functional colour literal outside any style", "fe-ts-color", `export const DEFAULT = "rgba(0, 0, 0, 0.4)";`],
+    ["a template with a literal length", "fe-ts-spacing", "const a = <div style={{ padding: `${n}px 12px` }} />;"],
+    ["either branch of a conditional", "fe-ts-opacity", `const a = <div style={{ opacity: on ? 1 : 0.35 }} />;`],
+  ];
+  it.each(FAIL)("%s is caught: %s", (_name, rule, code) => {
+    expect(ts(code, "components/X.tsx")).toContain(rule);
+  });
+  it("lets tokens, keywords, custom properties, dynamic values and plain objects through", () => {
+    const PASS = [
+      `EditorView.theme({ ".cm-x": { padding: "var(--ac-space-2) var(--ac-space-4)", fontSize: "var(--ac-fs-sm)", color: "var(--ac-text)", lineHeight: "var(--ac-lh-ui)", borderRadius: "var(--ac-radius-md)" } });`,
+      `EditorView.theme({ ".cm-x": { margin: 0, opacity: 1, fontFamily: "inherit", animation: "x 1s linear infinite", fontSize: "0.9em" } });`,
+      `const a = <div style={{ "--depth": depth, width, height: h, padding: gap }} />;`,
+      `const a = <div style={{ width: 240, height: 12, flex: 1 }} />;`,
+      `const o = { padding: 10, fontSize: 12, color: someColor }; const t = "#heading"; const id = "#a1";`,
+      `import x from "#fff-not-a-module"; const s: CSSProperties = { color: "var(--ac-text)" };`,
+    ];
+    for (const code of PASS) expect(ts(code, "components/X.tsx"), code).toEqual([]);
+  });
+  it("counts one violation per property and rule, however many literals it holds", () => {
+    expect(ts(`EditorView.theme({ ".cm-x": { padding: "1px 2px 3px 4px" } });`)).toEqual(["fe-ts-spacing"]);
+  });
+  it("the control-height heuristic reads the theme's selector, as the stylesheet rule does", () => {
+    expect(ts(`EditorView.theme({ ".cm-card": { height: "30px" } });`)).toEqual([]);
+    expect(ts(`EditorView.theme({ ".cm-toggle": { minHeight: "2rem" } });`)).toEqual(["fe-ts-control-height"]);
+  });
+  it("a reasoned appearance-ok comment before the property excuses that rule only", () => {
+    const body = (marker: string) => `EditorView.theme({ ".cm-x": {\n  ${marker}\n  padding: "4px", margin: "2px" } });`;
+    expect(ts(body("/* appearance-ok ts-spacing: a fixed gutter the editor measures */"))).toEqual(["fe-ts-spacing"]); // margin is a second property in the same object: only the next one is covered
+    expect(ts(`EditorView.theme({ ".cm-x": {\n  /* appearance-ok ts-spacing: a fixed gutter the editor measures */\n  padding: "4px",\n  /* appearance-ok ts-spacing: same gutter, other side */\n  margin: "2px" } });`)).toEqual([]);
+    expect(ts(`EditorView.theme({ ".cm-x": {\n  /* appearance-ok ts-spacing */\n  padding: "4px" } });`)).toEqual(["fe-ts-spacing"]);
+    expect(ts(`EditorView.theme({ ".cm-x": {\n  /* appearance-ok ts-opacity: dimmed by design */\n  padding: "4px" } });`)).toEqual(["fe-ts-spacing"]);
+    expect(ts(`export const DEFAULT = /* appearance-ok ts-color: the default of a stored setting */ "#8a94a3";`)).toEqual([]);
+  });
+  it("owners: data colours and overlay primitives are skipped, nobody else", () => {
+    expect(ts(`export const P = ["#112233"];`, "lib/ink/palette.ts")).toEqual([]);
+    expect(ts(`export const P = ["#112233"];`, "modules/importers/new.ts")).toEqual([]);
+    expect(ts(`export const P = ["#112233"];`, "lib/newPalette.ts")).toEqual(["fe-ts-color"]);
+    expect(ts(`const a = <div style={{ position: "fixed" }} />;`, "components/ui/Sheet.tsx")).toEqual([]);
+    expect(ts(`const a = <div style={{ position: "fixed" }} />;`, "components/X.tsx")).toEqual(["fe-ts-position-fixed"]);
+    expect(ts(`const a = <div style={{ padding: 10 }} />;`, "components/siteFrame/Frame.tsx")).toEqual([]);
+  });
+  it("tests are not app code", () => {
+    expect(ts(`const a = <div style={{ padding: 10 }} />;`, "components/X.test.tsx")).toEqual([]);
   });
 });

@@ -17,7 +17,7 @@ import { CENSUS_SOURCE } from "./collect.mjs";
 import { COMBOS } from "./viewports.mjs";
 import { AI_STAND_IN } from "./aiStandIn.mjs";
 import { KIND_IDS, classify, A_TOKENS_KEPT } from "./scale.mjs";
-import { scanCss, scanTsx, sourceOfRule } from "./static.mjs";
+import { scanCss, scanTsStyles, scanTsx, sourceOfRule } from "./static.mjs";
 import { renderReport } from "./report.mjs";
 import { writeSheets } from "./sheets.mjs";
 import { compareReports, renderComparison, summarize } from "./compare.mjs";
@@ -45,6 +45,7 @@ process.env.AUDIT_CLICK_TIMEOUT_MS ??= "6000"; // a button that is not there aft
 
 const css = scanCss();
 const tsx = scanTsx();
+const tsStyles = scanTsStyles();
 const site = await startSite(arg("--dir") ?? "dist-browser");
 const browser = await launch();
 
@@ -214,7 +215,7 @@ const report = {
   places: [...places.entries()].map(([key, p]) => ({ key, sel: p.sel, kindsOff: [...p.off], offN: p.offN, screens: [...p.screens], sources: [...p.sources], values: p.values }))
     .sort((a, b) => b.kindsOff.length - a.kindsOff.length || b.offN - a.offN).slice(0, 20),
   summary: null,
-  static: { css: { declarations: css.declarations, kinds: css.kinds, media: css.media, mediaOther: css.mediaOther }, tsx },
+  static: { css: { declarations: css.declarations, kinds: css.kinds, media: css.media, mediaOther: css.mediaOther }, tsx, tsStyles },
 };
 report.summary = summarize(report);
 // Tap-target ratchet (scripts/tap-target-baseline.json): a `--check-taps` / `--write-taps` run is a quick look at the touch targets,

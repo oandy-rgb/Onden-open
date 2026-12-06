@@ -178,7 +178,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 **下面到「筆記以同一個 id 重建時」一節是資料庫那一端今天的規則**（第 3 批改寫這一段，`rows.ts`、`dbRows.ts` 讀 `remadeOverDelete.ts`）：
 
 永久刪除寫一個墓碑，它的 `meta.seen` 是刪的人當時看過的（每個來源最大的序號）。**一則筆記的**永久刪除（migration 240，資料形狀 9）另外算進刪的人當時的**進度**：它自己在這筆交易之前的每一筆寫入，和每個別的來源在每個帶走的標籤都連續握有到的號碼裡最小的那個（`sync_progress_seen`；標籤清單 `sync_carried_labels()` ＝ `CARRIED_LABELS`，`stampedBundleSources` 對照）。收過的寫入就是看過的，不管它寫的是哪一個單位：掛在筆記上、在自己的交易裡寫的列（補找錨點、個人的模組設定）也在裡面（PR #2024 第 1 輪審查第 3 點）。同一個 id 再建立時，新的 `*` 把這個 `seen` 帶在自己的 `meta`（migration 206 的觸發器），
-所以**刪的人看過**的欄位寫入不再是新值旁邊的頭（`droppedBySeen`，`remadeOverDelete.ts`）；刪的人**沒看過**的寫入留下，成為衝突（它的作者看得到）。收到永久刪除時，沒看過刪除的寫入不再有列可存：回報在 `lateEdits`（`rules/trash.ts` 的 `recoverLateEdits`），由呼叫者還給作者。
+所以**刪的人看過**的欄位寫入不再是新值旁邊的頭（`droppedBySeen`，`remadeOverDelete.ts`）；刪的人**沒看過**的寫入留下，成為衝突（它的作者看得到）。收到永久刪除時，沒看過刪除的寫入不再有列可存：那則筆記的救回清單由核心的 `rescue` 算（`dbRescue.ts`），回報在 `rescued`；把它們的值留下來是永久刪除重做第 4 批（提案第 2.1 節）。
 
 ### 筆記以同一個 id 重建時，握有掛在它上面的列的節點把它們再送出（issue #2019，#1974 第 3 項，業主 2026-11-23 選甲）
 
@@ -220,7 +220,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 ### 系統寫入不解決衝突
 
-系統／背景工作（`systemJobOf`，`stampTransaction` 把 `system: true` 放進標記設定）寫到有**內容不同**的其他頭的單位，資料庫拒絕（`sync_unit_in_conflict`，409，可重試）；內容不同＝一個是墓碑一個不是，或欄位的值不同（寫入不知道欄位原本的值時，每個有值的頭都算），沒有值的副本不算，握有者的再送（`meta.resent`，`isResent`）也不算：它是一個建立的副本，不說任何自己的事，和之後的刪除並排時也不是另一個值。和核心的 `conflictsOf` 相同（migration 240；之前任何頭都算：`syncSystemWriteConflict` 那一則的最後一段，內容相同的頭旁邊照寫）；人的寫入看過所有頭，照舊取代。
+系統／背景工作（`systemJobOf`，`stampTransaction` 把 `system: true` 放進標記設定）寫到有**內容不同**的其他頭的單位，資料庫拒絕（`sync_unit_in_conflict`，409，可重試）；內容不同＝一個是墓碑一個不是，或欄位的值不同（寫入不知道欄位原本的值時，每個有值的頭都算），沒有值的副本不算，握有者的再送（`meta.resent`，`isResent`）也不算：它是一個建立的副本，不說任何自己的事，和之後的刪除並排時也不是另一個值。欄位單位和核心的 `conflictsOf` 相同（migration 240；之前任何頭都算：`syncSystemWriteConflict` 那一則的最後一段，內容相同的頭旁邊照寫）；人的寫入看過所有頭，照舊取代。再送只出現在列的 `*`：永久刪除重做第 2 批起，核心的 `conflictsOf` 只算同一代的頭、不再特別略過再送，「有兩個版本的筆記」也不讀 `*`（`*` 放的是列的生命事件，不是讓人選的值）；資料庫的拒絕照舊略過再送，到第 3 批拿掉再送時一起收。
 **衝突的畫面**（自己的裝置之間的交換第 7 批）：設定 › 資料與備份在有衝突時才出現一列「有兩個版本的筆記」，列出筆記本身（`content_nodes` 的欄位與 JSON 鍵、錨點單位 `note_anchor_places`）有衝突、而且讀得到的活筆記；判斷就是 `conflictsOf`（`spine/noteConflicts.ts`），所以清單上的就是會擋系統與 AI 寫入的。人按「保留這個版本」＝一筆人的寫入（`NODE_VERSION_CHOSEN`），用這台顯示的值把每個有衝突的單位重寫一次，新標記看過所有頭，這台與收到的每一台的其他頭都消失，筆記顯示的內容不變（`anchorsReplicated`「round 3, 7」、`noteConflicts.integration.test.ts`）。只做「保留這台顯示的」；改用另一個版本，人自己編輯筆記即可。筆記以外的表（屬性、位置、標籤關聯）上的衝突不在清單裡。這一批不另設重試上限：從 outbox 跑的工作是一般的可重試失敗，沿用 outbox 的額度（`RETRY_DAY_ATTEMPTS`，約一天，之後進入看得到的死亡列）；不是 outbox 的工作直接以 409 失敗（`syncSystemWriteConflict.integration` 釘住）。
 
 ## 每一張帶標記的表都跟著修改包走（第 2b-2a 批，migration 209）

@@ -181,12 +181,15 @@ export type MergeResult = {
 
 /**
  * Content of the heads that differ from the winner's: what keeps a system write off the unit (writeUnit), and what the list of notes with two versions shows
- * (spine/noteConflicts.ts), so that what a person is asked to choose between is what refuses a system write. A copy without a value is no value, and neither is a holder's re-send (isResent): a copy of a creation that says nothing of its own, also beside a later
- * delete of the row. Migration 240 sync_stamp_put_over skips the same two in the database's refusal of a system write.
+ * (spine/noteConflicts.ts), so that what a person is asked to choose between is what refuses a system write. Only the heads of ONE generation count: `gen`, or the
+ * winner's (permanent-delete redesign §2.2: a write of an earlier generation is never a value of a later one, so it is nobody's choice). A copy without a value is no
+ * value. A row's `*` holds its life events, not a value: the caller does not ask it (spine/noteConflicts.ts reads field units only).
  */
-export function conflictsOf(unit: Unit): Cell[] {
-  const win = unit[0]!;
-  return unit.filter((c) => c !== win && !c.valueless && !isResent(c) && (win.valueless || !sameContent(c, win)));
+export function conflictsOf(unit: Unit, gen?: number): Cell[] {
+  const shown = unit.filter((c) => cellGeneration(c) === (gen ?? cellGeneration(unit[0]!)));
+  const win = shown[0];
+  if (!win) return [];
+  return shown.filter((c) => c !== win && !c.valueless && (win.valueless || !sameContent(c, win)));
 }
 export const winnerOf = (unit: Unit): Cell => unit[0]!;
 

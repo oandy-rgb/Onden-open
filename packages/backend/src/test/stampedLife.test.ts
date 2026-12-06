@@ -3,14 +3,14 @@
 // rebuild of §2.3) and the two rescue cases of §6.6, each written out step by step, each checked in EVERY delivery order and by the simulator's generational
 // checks. Their negative controls (the core broken on purpose) are in stampedExhaustivePlanted.test.ts. Pure memory; no database.
 import { describe, expect, it } from "vitest";
-import { NOTE } from "./helpers/stampedSim/domain.js";
+import { CARD, NOTE } from "./helpers/stampedSim/domain.js";
 import { checkAgainstOracle, checkConvergence, checkNoLoss, checkViewsNow } from "./helpers/stampedSim/runner.js";
 import { wholeDots } from "./helpers/stampedSim/parts.js";
 import { checkAcrossDeletes } from "./helpers/stampedPlanted/checks.js";
 import { A, everyGrouping, heads, heldAnywhere, rescueCaseFive, rescueCaseFour, rescueCaseOne, rescueCaseTwo, rescued, scene, settledInEveryOrder } from "./helpers/stampedSim/lifeScenes.js";
 import { viewsAfter } from "./helpers/stampedSim/views.js";
-import { type FieldCell, type Store, DISMISSED, STAR, addressKey, dismiss, mergeStore, parseAddress, pending, recover, rescue, rowLife, rowOf } from "../spine/stampedMerge/store.js";
-import { type Cell, type Unit, stampKey } from "../spine/stampedMerge/unit.js";
+import { type FieldCell, type Store, DISMISSED, STAR, addressKey, dismiss, keptWithChildren, mergeStore, parseAddress, pending, recover, rescue, rowLife, rowOf, writeField } from "../spine/stampedMerge/store.js";
+import { type Cell, type Unit, conflictsOf, stampKey } from "../spine/stampedMerge/unit.js";
 
 describe("§6.4: the two smallest of the 186 interleavings that failed under the old rule (a re-creation that ended writes, deleted again)", () => {
   it("one node, five actions: make, slug, delete for good, make again, delete for good again — the slug edit is ended by the FIRST generation's delete, in every order", () => {
@@ -238,6 +238,36 @@ describe("rescue, dismiss, recover (the pure functions batch 2 puts in the produ
     expect(dismiss(store, A, stamp, notInList)).toBe(store);
     expect(recover(store, A, stamp, notInList, { table: NOTE, row: "z" })).toBe(store);
     expect(recover(store, A, stamp, rescue(store, A.table, A.row), A)).toBe(store); // the note itself is not alive: made again it would be a new generation of it, not a copy
+  });
+  it("「存成新筆記」 with the text brings the rescued card along (§2.5); a card alone is never kept, only set aside", () => {
+    const s = scene(2);
+    s.make(0); s.send(0, 1);
+    s.title(1, "離線改的標題");
+    s.w.local(s.at(1), "note.card", (st, sp) => writeField(st, { ...A, field: CARD }, sp, { value: "白板上的位置" }));
+    s.purge(0); s.send(0, 1); s.send(1, 0);
+    const store = s.at(0).store, list = rescue(store, A.table, A.row);
+    expect(list.map((x) => x.field).sort()).toEqual([CARD, "title"].sort());
+    const title = list.filter((x) => x.field === "title");
+    expect(keptWithChildren(store, A, title).map((x) => x.field).sort()).toEqual([CARD, "title"].sort());
+    expect(keptWithChildren(store, A, list.filter((x) => x.field === CARD))).toEqual([]);
+    const to = { table: NOTE, row: "kept-with-card" };
+    s.w.settleRescue(s.at(0), A, keptWithChildren(store, A, title), to);
+    s.w.settle();
+    expect([...checkConvergence(s.w), ...checkAgainstOracle(s.w), ...checkNoLoss(s.w), ...checkAcrossDeletes(s.w)]).toEqual([]);
+    for (const n of s.w.nodes) {
+      expect(rescued(n.store)).toEqual([]);
+      const copy = rowOf(n.store, to.table, to.row);
+      expect([copy.fields.get("title")![0]!.value, copy.fields.get(CARD)![0]!.value]).toEqual(["離線改的標題", "白板上的位置"]);
+    }
+  });
+  it("the list of notes with two versions counts only the heads of the generation the row is in: an earlier generation's write is in the rescue list, not a version", () => {
+    const stamp = (origin: string, seq: number) => ({ origin, seq, wall: 1_000 + seq, counter: 0, author: null, device: null });
+    const old: Cell = { stamp: stamp("n1", 1), saw: {}, deleted: false, value: "舊一代的標題", gen: 1 };
+    const now: Cell = { stamp: stamp("n0", 4), saw: {}, deleted: false, value: "這一代的標題", gen: 2 };
+    expect(conflictsOf([now, old])).toEqual([]);
+    expect(conflictsOf([old, now])).toEqual([]); // whichever is first, a head of another generation is no second version
+    expect(conflictsOf([now, { ...old, gen: 2 }])).toHaveLength(1); // the same write in the generation shown is one
+    expect(conflictsOf([now, old], 1)).toEqual([]); // asked of generation 1: one head, no conflict
   });
   it("two nodes delete one generation without seeing each other: one life, and what either held is ended (the two `seen` joined)", () => {
     const s = scene(2);

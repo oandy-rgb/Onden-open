@@ -140,6 +140,21 @@ export function rescue(store: Store, table: string, row: string): FieldCell[] {
     return maximalHeads(cells).map((cell) => ({ field, cell }));
   });
 }
+/** A field of a row that is a row hanging on it (a card's place on a board, a tag applied to it): `child:<kind>:<id>` (§2.11 `Unit`: such a row is a set of fields
+ *  of the row it hangs on, so it lives and dies with that row's generations). */
+export const isChildField = (field: string): boolean => field.startsWith("child:");
+/**
+ * What 「存成新筆記」 keeps of a row's rescue list (§2.5, the rescue of rows hanging on it): the chosen writes, and every write of a hanging row in the list with them.
+ * A card's place or a tag means nothing without the text it was on, so it is never kept alone (only set aside) and always goes with the text into the new row.
+ * Only writes that are in the list now are returned (a chosen write that is not is dropped, as `recover` drops it).
+ */
+export function keptWithChildren(store: Store, a: { table: string; row: string }, chosen: readonly FieldCell[]): FieldCell[] {
+  const list = rescue(store, a.table, a.row);
+  const key = (x: FieldCell) => `${x.field}${SEP}${canonical(x.cell)}`;
+  const picked = new Set(chosen.map(key));
+  const texts = list.filter((x) => !isChildField(x.field) && picked.has(key(x)));
+  return texts.length ? [...texts, ...list.filter((x) => isChildField(x.field))] : [];
+}
 /** The writes of a generation this node has not seen created: kept, never shown, until their generation's creation arrives (§2.2 rule 2, last case). */
 export function pending(store: Store, table: string, row: string): FieldCell[] {
   const facts = factsOf(store, table, row);

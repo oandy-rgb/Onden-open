@@ -17,7 +17,8 @@ jobs:
     name: Push main to the public repo and verify
     runs-on: ubuntu-latest
     # Only in the private repo: the public copy carries this file too, and has neither the key nor anything to mirror.
-    if: github.repository == 'oandy-rgb/Onden'
+    # By the repository's number, not its name: a rename keeps the number (issue #2425).
+    if: github.repository_id == '1250349735'
     timeout-minutes: 10
     steps:
       # persist-credentials off: checkout otherwise rewrites git@github.com: to https with this run's token, and the

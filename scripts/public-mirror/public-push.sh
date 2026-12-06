@@ -27,7 +27,7 @@ fi
 tools=$(mktemp -d); trap 'rm -rf "$tools"' EXIT
 mkdir -p "$tools/scripts/public-mirror"
 cp "$here/removedPaths.mjs" "$here/removed-paths.json" "$here/strip_links.py" "$tools/scripts/public-mirror/"
-cp "$here/../prCardLib.mjs" "$tools/scripts/"
+cp "$here/../prCardLib.mjs" "$here/../publishCheck.mjs" "$tools/scripts/"
 removed="$tools/scripts/public-mirror/removedPaths.mjs"
 git checkout -q --detach "$sha"
 # What the mirror leaves out is one piece of data (removed-paths.json): docs images, the scan reports, the deploy log
@@ -41,24 +41,12 @@ tree=$(git write-tree)
 # main stacks on public main; every other branch is rebuilt on it (see the top).
 parent=$(git rev-parse open/main)
 # Last look before anything becomes public: what this push ADDS compared with what is already public.
-# Stops on a new binary/media/archive file anywhere, a file over 1 MiB, or added text that looks like a key or token.
+# Stops on a new binary/media/archive file anywhere, a file over 1 MiB, or added text that looks like a key or token. The check is
+# scripts/publishCheck.mjs, the same one the guard lane runs on every PR.
 # PUBLIC_PUSH_ALLOW=1 skips it; use only after reading the list yourself.
-problems=""
-while IFS=$'\t' read -r status path; do
-  [ -n "$path" ] || continue
-  case "$path" in
-    *.png|*.jpg|*.jpeg|*.webp|*.gif|*.bmp|*.heic|*.mp4|*.mov|*.webm|*.mp3|*.wav|*.pdf|*.zip|*.tar|*.gz|*.tgz|*.7z|*.sqlite|*.db|*.dump|*.pem|*.key|*.p12|*.env)
-      problems="$problems\n  new file of a kind that is not pushed without a look: $path" ;;
-  esac
-  size=$(git cat-file -s ":$path" 2>/dev/null || echo 0)
-  [ "$size" -le 1048576 ] || problems="$problems\n  larger than 1 MiB ($size bytes): $path"
-done < <(git diff --cached --name-status --diff-filter=A "$parent")
-secrets=$(git diff --cached -U0 "$parent" | grep -E '^\+' | grep -vE '^\+\+\+' \
-  | grep -nE 'BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xox[bp]-[0-9A-Za-z-]{20,}|sk-ant-[A-Za-z0-9_-]{40,}|onden_[A-Za-z0-9]{32,}' \
-  | grep -vE 'abcdefghijklmnopqrstuvwxyz|PLAINTEXT|edgesedges|wpmwpm|"a"\.repeat|"z"\.repeat' | cut -c1-160 | head -5 || true)
-[ -z "$secrets" ] || problems="$problems\n  added text that looks like a key or token:\n$secrets"
+problems=$(node "$tools/scripts/publishCheck.mjs" added "$parent" --cached 2>&1 >/dev/null || true)
 if [ -n "$problems" ] && [ "${PUBLIC_PUSH_ALLOW:-}" != "1" ]; then
-  printf 'NOT pushed. This push would make public:%b\n' "$problems"
+  printf 'NOT pushed. This push would make public:\n%s\n' "$problems"
   git reset -q --hard; git checkout -q "$back"; exit 1
 fi
 # The ratchet check reads `ratchet-override:` lines from the commits between main and HEAD (scripts/ratchetLib.mjs). The branch
@@ -84,9 +72,9 @@ if [ -n "$pr_json" ] && ! PR_JSON="$pr_json" node "$tools/scripts/prCardLib.mjs"
 fi
 said=$( { git log --format=%B "$(git merge-base origin/main "$sha")..$sha"; printf '%s\n' "$pr_body"; } | sed 's/\r$//')
 # changes.mjs accepts the phrase anywhere in the text, so it travels as one line of its own instead of the sentence around it.
-overrides=$( { printf '%s\n' "$said" | grep -iE '^ratchet-override:[[:space:]]*[^[:space:]]|^[[:space:]]*文件不需要更新：[[:space:]]*[^[:space:]]';
+overrides=$( { printf '%s\n' "$said" | grep -iE '^ratchet-override:[[:space:]]*[^[:space:]]|^[[:space:]]*文件不需要更新：[[:space:]]*[^[:space:]]|^[[:space:]]*公開前已看過：[[:space:]]*[^[:space:]]';
   printf '%s\n' "$said" | grep -q '不需要更新說明' && echo '不需要更新說明'; } | sort -u || true)
-if printf '%s' "$overrides" | grep -qE 'BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xox[bp]-[0-9A-Za-z-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}' && [ "${PUBLIC_PUSH_ALLOW:-}" != "1" ]; then
+if ! printf '%s' "$overrides" | node "$tools/scripts/publishCheck.mjs" messages >/dev/null 2>&1 && [ "${PUBLIC_PUSH_ALLOW:-}" != "1" ]; then
   echo "NOT pushed. A carried line (ratchet-override / exemption) that would become public looks like it holds a key or an address:"; printf '%s\n' "$overrides"
   git reset -q --hard; git checkout -q "$back"; exit 1
 fi

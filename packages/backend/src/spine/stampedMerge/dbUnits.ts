@@ -24,6 +24,7 @@ import { type StoreMerge, type UnitAddress, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
 import { chooseAnchorHead, parseAnchorUnit } from "./anchorUnit.js";
 import { BLOCK_ID, NODE_MARKDOWN_MAX, TAG_NAME_MAX, hasLoneSurrogate, isUuid } from "@onden/markdown";
+import { stickerReceiveProblem } from "@onden/markdown/ink";
 import { isValidOrderKey } from "@onden/markdown/contract";
 import { sha256Hex } from "../../utils.js";
 import { STAMPED_ATTRIBUTE_SOURCES, stampedAttributeSourceSql } from "../attributeSource.js";
@@ -268,6 +269,23 @@ function checkSeenMark(r: ReceivedRow): string | null {
   if (typeof unit.seen !== "boolean") return "a seen mark that is neither seen nor unseen";
   return typeof unit.seen_at === "string" && !Number.isNaN(Date.parse(unit.seen_at)) ? null : "a seen mark without the time it was made";
 }
+/** A received sticker (migration 259): its content, carried with its creation, has the shape every honest version wrote (@onden/markdown stickerReceiveProblem:
+ *  never the size, stroke or name limits of a save, which a later version may raise); its source and licence are text. An unknown source is not refused (a later
+ *  version's: shown as "other"). The units (name, set, favourite, deleted) are held by the column types alone. */
+function checkSticker(r: ReceivedRow): string | null {
+  if (!r.values) return null;
+  let content = r.values.content;
+  if (typeof content === "string") {
+    try { content = JSON.parse(content) as unknown; } catch { return "a sticker's content is not JSON"; }
+  }
+  const problem = stickerReceiveProblem(content);
+  if (problem) return problem;
+  for (const column of ["source", "licence", "author"]) {
+    const v = r.values[column];
+    if (v !== undefined && v !== null && typeof v !== "string") return `a sticker's ${column} is not text`;
+  }
+  return null;
+}
 const uuidKey = (column = "id"): KeyPart[] => [{ column, type: "uuid" }];
 /**
  * The tables whose units this file reads and writes, in the order a bundle writes them (a row's parents first: a space before its members, a note before what hangs on it).
@@ -368,6 +386,11 @@ export const UNIT_SOURCES: readonly RowSource[] = [
     clearedOnDelete: { session: ["task_id"] }, check: NO_RULES_OF_ITS_OWN },
   { label: "block_link_bindings", table: "block_link_bindings", key: [{ column: "note_id", type: "uuid" }, { column: "link_text", type: "text" }], workspace: ws(), fields: { anchor: "anchor_id" },
     rows: true, check: NO_RULES_OF_ITS_OWN },
+  // A person's stickers (migration 259; proposal stickers-2026-12-06.md §2.2): the content is written once with the row and travels with its creation; name, set,
+  // favourite and deleted state are units of their own, so a rename on one device and a favourite on the other both stay. Two writes of one unit: the later wins and
+  // nothing else is kept (the owner's decision 6 of 2026-12-06: nobody has to judge which of two names of one person's sticker is right).
+  { label: "stickers", table: "stickers", key: uuidKey(), workspace: ws(), fields: { name: "name", set: "set_name", fav: "favourite", deleted: "deleted_at" }, rows: true,
+    conflicts: "later-wins", check: { row: checkSticker } },
 ];
 
 /** spine/snapshotTables.ts KEPT_REF_UNITS names exactly the units `clearedOnDelete` declares (its column, its label, whether it is a composite): the list that reads and

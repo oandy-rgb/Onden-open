@@ -45,7 +45,7 @@ const NOTES = "content_nodes";
 // A note's slug is the unit `slug` (the slug its write chose, written_slug: migration 235); the slug it HAS is settled last, by one rule on every node, among the
 // live notes of a space that want one name (spine/noteSlugs.ts settleReceivedSlugs). Batch 5, own-node-transport §2.12.6.
 /** Columns the write path sets from a unit (the time a note was deleted) follow that unit's winner. `updated_at` of a note is a function of the counting stamps (migration 206), or the carried value of a creation. */
-const DERIVED_WITH: Readonly<Record<string, Readonly<Record<string, string[]>>>> = { content_nodes: { deleted: ["deleted_at"] }, spaces: { deleted: ["written_deleted_at"] } };
+const DERIVED_WITH: Readonly<Record<string, Readonly<Record<string, string[]>>>> = { content_nodes: { deleted: ["deleted_at"] }, spaces: { deleted: ["written_deleted_at"] }, stickers: { deleted: ["deleted_at"] } };
 /** How many rows a bundle makes in one table before the table's statistics are brought up to date (`ANALYZE`, storeTable). */
 const ANALYZE_AFTER_ROWS = 100;
 // the fields the stamp trigger of content_nodes logs (migration 190), from their units; `space` is logged as the space the note is in, which the merge derives

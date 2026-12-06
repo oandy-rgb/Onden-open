@@ -2843,6 +2843,14 @@
         ]
       }
     },
+    "GET /api/stickers": {
+      "status": 200,
+      "shape": {
+        "stickers": [
+          "unknown"
+        ]
+      }
+    },
     "GET /api/sync": {
       "status": 200,
       "shape": {

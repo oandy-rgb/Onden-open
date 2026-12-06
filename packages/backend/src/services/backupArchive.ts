@@ -473,7 +473,15 @@ async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: st
   const spaces = await backupSpaces(actor, workspaceId);
   counts.spaces = spaces.length;
   await out.addText(SPACES_PATH, JSON.stringify(spaces, null, 2));
-  await out.addText(EXTRAS_PATH, JSON.stringify(await collectExtras(workspaceId, actor.id, await isWorkspaceOwner(actor), inBackup, spaces.map((sp) => sp.id))));
+  const extras = await collectExtras(workspaceId, actor.id, await isWorkspaceOwner(actor), inBackup, spaces.map((sp) => sp.id));
+  await out.addText(EXTRAS_PATH, JSON.stringify(extras));
+  // the files of the person's stickers' pictures, beside the notes' (one entry per file, whoever names it)
+  const carried = new Set(files.flatMap((f) => (f.kind === "media" ? [f.mediaName] : [])));
+  for (const file of extras.stickers.flatMap((st) => st.files)) {
+    if (carried.has(file.filename) || !(await mediaFiles().info(file.filename))) continue;
+    carried.add(file.filename);
+    await out.addMedia(file.filename, `attachments/${file.filename}`);
+  }
   await out.addText("README.txt", history.versions > 0 ? README_WITH_HISTORY : README);
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT, version: history.versions > 0 ? BACKUP_VERSION_WITH_HISTORY : BACKUP_VERSION, created_at: new Date().toISOString(),

@@ -118,6 +118,12 @@ export function renderReport(r) {
   const t = r.static.tsx;
   L(`圖示（.tsx 的 \`size={n}\`，共 ${t.sizeUses} 處）：${Object.entries(t.iconSize).sort((a, b) => b[1] - a[1]).map(([v, n]) => `${v}×${n}`).join("、")}。`);
   L(`\`strokeWidth={…}\`：${Object.entries(t.stroke).map(([v, n]) => `${v}×${n}`).join("、") || "無"}。行內 \`style={{…}}\`：${t.inline.total ?? 0} 處（只算同一行寫得出的；多半只是設自訂屬性）。`);
+  const ts = r.static.tsStyles;
+  if (ts) {
+    L();
+    L(`寫在程式裡的樣式（掃了 ${ts.files} 個 .ts／.tsx：CodeMirror 主題、行內 \`style\` 與 xyflow 樣式物件、\`CSSProperties\`，以及程式裡的顏色字面值）：`);
+    for (const [kind, k] of Object.entries(ts.kinds).sort((a, b) => b[1].rawDecls - a[1].rawDecls)) L(`- ${kind}：${k.rawDecls} 處／${Object.keys(k.byFile).length} 檔${k.excused ? `（另有 ${k.excused} 處已註明放行）` : ""}`);
+  }
   L();
   L(`媒體查詢寬度：${Object.entries(r.static.css.media).map(([m, n]) => `\`${m}\`×${n}`).join("、")}；其他條件：${Object.entries(r.static.css.mediaOther).map(([m, n]) => `\`${m}\`×${n}`).join("、")}。`);
   L();

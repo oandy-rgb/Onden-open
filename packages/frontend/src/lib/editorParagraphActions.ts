@@ -11,6 +11,7 @@ import type { EditorView } from "@codemirror/view";
 import { writeClipboard } from "./clipboard";
 import { addBlockTag, blockLinkSource, blockLinkText, blockTagSlot, blockTagSlotsIn, embedLine, listLinkTargets, type LinkTarget } from "@onden/markdown";
 import { anchorStartingAt } from "./editorAnchors";
+import { taskTagRefusal, tellTask } from "./editorBlocks";
 import { rememberCopiedPartLink } from "./copiedPartLink";
 import { rememberCopiedBlock } from "./recentBlocksStore";
 import { getCompletions, type TagItem } from "./editorCompletion";
@@ -66,8 +67,11 @@ function tagEdit(doc: string, offset: number, name: string): { from: number; to:
  *  addBlockTag) as one insertion, so one undo takes it back. False when there is
  *  no block there. */
 export function insertBlockTag(view: EditorView, pos: number, name: string): boolean {
-  const edit = tagEdit(view.state.doc.toString(), pos, name);
+  const doc = view.state.doc.toString();
+  const edit = tagEdit(doc, pos, name);
   if (edit === null) return false;
+  const refused = taskTagRefusal(view.state, doc, pos, name);
+  if (refused) { tellTask(view.state, { refused }); return true; }
   if (edit.from !== edit.to || edit.insert !== "") view.dispatch({ changes: edit });
   return true;
 }
@@ -80,12 +84,17 @@ export function insertBlockTags(view: EditorView, from: number, to: number, name
   const doc = view.state.doc.toString();
   const slots = blockTagSlotsIn(doc, from, to);
   if (slots.length === 0) return false;
+  // The blocks that cannot be tasks are left out, and the person is told once; the rest are written.
+  let refused: "heading" | "quote" | null = null;
   const changes = slots.flatMap((slot) => {
+    const no = taskTagRefusal(view.state, doc, slot.start, name);
+    if (no) { refused = no; return []; }
     const edit = tagEdit(doc, slot.start, name);
     return edit && (edit.from !== edit.to || edit.insert !== "") ? [edit] : [];
   }).sort((a, b) => a.from - b.from);
   // Two blocks never share a tag line; a pair that overlapped anyway would make the edit invalid.
   const apart = changes.filter((edit, i) => i === 0 || edit.from >= changes[i - 1]!.to);
+  if (refused) tellTask(view.state, { refused });
   if (apart.length > 0) view.dispatch({ changes: apart });
   return true;
 }

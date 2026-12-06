@@ -39,9 +39,13 @@ export async function syncTaskLine({ workspaceId, taskId, status, time, actor }:
   const changesLine = !!time || (status !== undefined && status !== "cancelled");
   if (!box && changesLine) {
     const edit = taskBoxEdit(markdown, block.start);
-    if (edit) {
-      markdown = markdown.slice(0, edit.at) + edit.insert + markdown.slice(edit.at);
-      box = { checked: false, at: edit.at + edit.insert.indexOf("[") + 1 };
+    if (edit && "changes" in edit) {
+      // The first change is the first line's box; a paragraph of several lines gets one per line, and this task is its first.
+      const first = edit.changes[0]!;
+      markdown = edit.markdown;
+      // A line already written as `[x] …` keeps its box, so its state is read, not assumed open.
+      const at = first.from + first.insert.indexOf("[") + 1;
+      box = { checked: markdown[at] === "x" || markdown[at] === "X", at };
     }
   }
   if (!box) return;

@@ -70,6 +70,8 @@
 | 斷點 `breakpoint` | 600、900、1280 | `fe-css-media-width`（只擋**寬度**條件） | 3 個；`height`、`orientation` 等沒人管 |
 | 固定位置 `position-fixed` | 只准 `components/ui` | `fe-css-position-fixed` | — |
 
+**寫在程式裡的樣式（2026-12-06，外觀守門一）**：同一批種類也管 `.ts`／`.tsx` 裡的樣式物件，規則 id 是 `fe-ts-*`（把 `fe-css-*` 的 `css` 換成 `ts`：`fe-ts-spacing`、`fe-ts-color`…，含顏色、圓角、陰影、字級、層級、`position: fixed`）。**今天凍結 109 處／24 檔**（間距 21、圓角 13、字重 12、透明度 12、邊框粗細 10、行高 10、字體 6、字級 4、陰影 4、焦點框 2、動畫時間 1、緩動 1、顏色字面值 13），逐檔計數、只准減；其中 `fe-ts-control-height`、`fe-ts-letter-spacing`、`fe-ts-max-width`、`fe-ts-z-index`、`fe-ts-position-fixed` 今天是 0，維持嚴格模式（任何一處就失敗）。下一批「搬到統一數值」的清單就是 `scripts/allowlist-baseline.json` 裡的 `fe-ts-*`。
+
 **這 14 條基準是待清的存量，不是許可**（擁有者 2026-11-20 決定接受「凍住現況、只准減不准增」，不算違反「例外清單全部清空」）：每一條都要有往下減的負責人或批次，搬完一種就把基準降到 0 並從 `RATCHET_RULES` 拿掉。**目前還沒有指派負責人或批次**——14 條都是空缺，由擁有者排定第一批時填在這裡（規則 → 批次 → 負責人）。
 
 **進度（2026-12-01，外觀第十至二十五批）**：14 條裡 `fe-css-font-family`、`fe-icon-stroke`、`fe-icon-size` 清到 0，已從 `RATCHET_RULES` 拿掉、變成嚴格模式，剩 11 條還在逐檔計數；`fe-css-max-width` 82 → 63（第十七批；對話框、小對話框、頁面欄、文字欄換成 `--ac-width-*`、`--ac-list-max`、`--ac-prose-max`，不屬於五種的保留）、`fe-icon-stroke` 1 → 0（待辦勾選框的勾從 3 改 1.5）；其中 `fe-css-focus-ring` 已從 44 降到 8（剩下的理由見上表），`fe-css-letter-spacing` 35 → 1（第十二批），`fe-css-duration` 66 → 10、`fe-css-easing` 29 → 11（第十三批，剩下的理由見上表），`fe-css-opacity` 149 → 8（第十四批；其餘都換成 `--ac-opacity-disabled`／`--ac-opacity-dim`），`fe-css-font-weight` 279 → 1（第十五批，剩 `MarkdownRenderer.css` 與網站共用），`fe-css-line-height` 159 → 25（第十六批，寫死的行高換成 `--ac-lh-*`，剩下的理由見上表；第二十八批把 token 的值對齊 §4.4，加 `--ac-lh-tight`，25 → 7），`fe-css-control-height` 157 → 11（第十八批：24–30 → `--ac-control-sm`、32–38 → `--ac-control-md`、觸控與手機版面的 40／44／48 → `--ac-tap`；無條件的 44 是手機面板與觸控優先的控制項，只換成 token、像素不變；名字像控制項的容器與多行文字欄的內容高度用 `appearance-ok` 放過 3 處）；`fe-icon-size` 336 → 0（第二十批：10、11→12；13、14、15、17→16；18、22→20；26、28→24，28 是空狀態的小插圖，併入 24，沒有保留的例外），已轉嚴格模式；`fe-css-border-width` 575 → 13（第十九批：細線與欄位 → `--ac-border-thin`、焦點與使用中底線 → `--ac-border-medium`、狀態條與提示左線 → `--ac-border-thick`；只改粗細，框出現的位置不動），`fe-css-spacing` 2265 → 125（第二十一至二十五批：padding、margin、gap 換成 `--ac-space-*`，6→8、10→12 最多；剩下的理由見上表）；14 條都已開始。「減少動態」的規則原本在 `global.css` 寫了兩次（第二份誤落在手機版的 `@media` 裡），現在只有一份，和 app 自己的「減少動態」開關一起放在 `theme-tokens.css`。字體也不再讀 Tailwind 的 `--font-*` 別名（app 裡有些根本沒定義，會落到 Georgia 或繼承），一律用 `--ac-font-*`；只有與已發布網站共用的 `MarkdownRenderer.css` 照舊。
@@ -329,6 +331,12 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | `fe-icon-stroke` | `lucide-react` 圖示的 `strokeWidth` 字面值，**不是 1.5** | 變數與運算式 | 1.5 |
 
 **誤判時的例外（只有這一種寫法）**：規則猜錯（例如名字像控制項的容器）時，在那一條宣告正上方寫 `/* appearance-ok <規則 id>: <理由> */`（理由至少 6 個字，沒有理由不算數；只放過那一條規則、那一條宣告）。它留在 diff 裡讓審查看得到；其他放行方式（owners 表、改基準）不適用於這 12 條 CSS 規則。
+
+**寫在程式裡的樣式（`fe-ts-*`）**：`tsStyleLooks`（同在 `appearanceLook.mjs`）找出 CodeMirror 的 `EditorView.theme`／`baseTheme` 與 `HighlightStyle.define` 的參數、任何叫 `style` 或 `*Style` 的屬性與 JSX 屬性（React 的 `style`、@xyflow 的 `handleStyle`、`defaultEdgeOptions.style`…）、型別是 `CSSProperties` 的物件（變數、`as`、回傳型別、`useMemo<CSSProperties>`）；每個屬性把 camelCase 轉成 CSS 名、數字照 React 當 px（`lineHeight`、`fontWeight`、`opacity`、`zIndex` 等不加單位），
+交給**同一個** `declarationLooks`／`basicRule` 判斷，不另寫數值規則（顏色、圓角、陰影、字級、層級的判斷原本寫在 `allowlist/css.ts`，現在搬到 `basicRule`，CSS 與 TS 共用）。CodeMirror 主題裡的選擇器（`".cm-button"`）照樣餵給控制項高度的「選擇器像控制項」判斷。
+程式裡其他地方的顏色字面值（`#rrggbb`、`rgb()`、`hsl()`…，整個字串就是顏色）也算 `fe-ts-color`；本身就是資料的檔案（墨水調色盤、卡片色、站台設定、匯出 pptx、匯入器…）列在 `owners.ts` 的 `TS_COLOR_DATA_OWNERS`，每檔一句理由，並登記在唯一入口清單的 `data-colours`。
+一條宣告一次計數、放行寫法與 CSS 相同：`/* appearance-ok ts-spacing: <理由> */` 寫在該屬性正上方。為什麼用獨立的 id 而不是併進 `fe-css-*`：顏色、圓角、陰影、字級、層級的 CSS 規則已是 0 的嚴格模式，其他的 CSS 基準也在減少中，併進去會讓它們變大、棘輪就擋下來。
+**已知缺口**（只能由普查看到）：變數與運算式算出來的值（`padding: gap`）、`style` 以外的名字（xyflow 節點本身的 `zIndex`、`strokeWidth` 沒有規則）、`el.style.x = …` 與 `setProperty` 的賦值、字串拼出來的 CSS（`cssText`）、具名顏色字（`"white"`）只在樣式屬性裡看、程式裡獨立的字串不看。
 
 不受規則管的檔案與既有規則一樣：`CSS_EXEMPT`（token 檔、已發布網站的樣式、列印樣式、`components/siteFrame/`）。
 **token 沒有對應 TSX 常數之前**，兩條圖示規則放行落在刻度上的數字（上面表中的「暫時」）；其餘 12 條 CSS 規則的 token 都已存在

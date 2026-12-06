@@ -136,6 +136,15 @@ describe.skipIf(!isTestDb)("task lines (B4)", () => {
       expect(await linked(id, task.id)).toBe(1);
     });
 
+    it("a paragraph of several lines is split into one task per line, and this task stays the first line's", async () => {
+      const { id, task } = await boxless();
+      expect((await save(id, "給你可以\n交報告 {task}\n")).status).toBe(200);
+      await seedQ("UPDATE content_nodes SET deleted_at = NULL WHERE id = $1", [task.id]);
+      expect((await send(`/tasks/${task.id}`, "PATCH", { status: "done" })).status).toBe(200);
+      expect(await bodyOf(id)).toBe("- [x] 給你可以 {task}\n- [ ] 交報告 {task}\n");
+      expect((await tasksOf(id)).filter((t) => !t.deleted)).toHaveLength(2);
+    });
+
     it("cancelling alone leaves the line as it is", async () => {
       const { id, task } = await boxless();
       expect((await send(`/tasks/${task.id}`, "PATCH", { status: "cancelled" })).status).toBe(200);

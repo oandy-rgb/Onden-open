@@ -124,6 +124,14 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
 
   // ── tasks (focus), review ────────────────────────────────────
   "PATCH /api/tasks/focus/:id": (o) => ({ params: { id: o.focus }, json: { note: "sweep" } }),
+  // ── stickers (a person's own) ────────────────────────────────
+  // with a picture of `ref`'s: a picture the caller cannot read is refused (404), so the cross passes are refused by what the request names
+  "POST /api/stickers": (_o, r) => ({ json: { id: randomUUID(), name: "sweep", content: { box: { w: 1, h: 1 }, ink: { strokes: [], shapes: [] }, texts: [],
+    images: [{ x: 0, y: 0, w: 1, h: 1, src: `/api/media/${r.media}`, alt: "" }] } } }),
+  "PATCH /api/stickers/:id": (o) => ({ params: { id: o.sticker }, json: { name: "sweep renamed" } }),
+  "POST /api/stickers/:id/delete": (o) => ({ params: { id: o.sticker } }),
+  "POST /api/stickers/:id/put-back": (o) => ({ params: { id: o.trashedSticker } }),
+  "DELETE /api/stickers/:id": (o) => ({ params: { id: o.trashedSticker } }),
   "POST /api/tasks/focus/:id/end": (o) => ({ params: { id: o.focus }, json: {} }),
   "POST /api/review/:nodeId/grade": (o) => ({ params: { nodeId: o.reviewNote }, json: { rating: 3 } }),
   "POST /api/review/:nodeId/undo-grade": (o) => ({ params: { nodeId: o.reviewNote }, json: {} }),

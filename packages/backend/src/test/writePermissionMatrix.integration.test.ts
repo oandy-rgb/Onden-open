@@ -187,6 +187,11 @@ const BODY_FILL: Record<string, BodyFill> = {
   "DELETE /api/push/subscriptions": json(() => ({ endpoint: "https://fcm.googleapis.com/fcm/send/wpm" })),
   "POST /api/tasks/focus/:id/end": json(() => ({})),
   "PATCH /api/tasks/focus/:id": json(() => ({ note: "wpm" })),
+  "POST /api/stickers": json(() => ({ id: randomUUID(), name: `wpm-${STAMP}`, content: { box: { w: 1, h: 1 }, ink: { strokes: [{ id: "s", points: [[0, 0], [1, 1]], color: "#000000", size: 1, toolId: "pen" }], shapes: [] }, texts: [], images: [] } })),
+  "PATCH /api/stickers/:id": json(() => ({ name: `wpm-${STAMP}` })),
+  "POST /api/stickers/:id/delete": none,
+  "POST /api/stickers/:id/put-back": none,
+  "DELETE /api/stickers/:id": none,
   "POST /api/tasks/:id/place": json((g) => ({ note_id: g.note })),
   "POST /api/tasks/:id/unplace": none,
   "PATCH /api/workspace": rename,
@@ -352,6 +357,10 @@ const ALLOW: Record<string, Allow> = {
   "PUT /api/me/prefs/:key": {
     reason: "the signed-in person's own preferences; no note, space or other member is involved",
     skip: [...MEMBERS],
+  },
+  "POST /api/stickers": {
+    reason: "saves a sticker into the caller's OWN list (personal, no space); it names no note, space or other member (another person's id answers 404 on every other sticker route)",
+    may2xx: [...MEMBERS],
   },
   "POST /api/tasks/focus": {
     reason: "begins the caller's OWN focus record (any_space_write); it names no space or note of anyone else (a task it names must be readable, judged separately)",

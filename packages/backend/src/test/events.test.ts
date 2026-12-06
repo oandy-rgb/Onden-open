@@ -104,29 +104,31 @@ describe("buildEventQuery — limit handling", () => {
 
 describe("buildEventQuery — read policy folded into SQL (finding 4)", () => {
   it("binds the readable-note clause BEFORE the limit param; the owner sees every other event", () => {
-    const r = buildEventQuery(WS, {}, { readable: new Set(["n1", "n2"]), others: "all" });
+    const r = buildEventQuery(WS, {}, { readable: new Set(["n1", "n2"]), self: "owner", others: "all" });
     expect(r.kind).toBe("ok");
     if (r.kind !== "ok") return;
-    // ws($1), readable ids($2), limit($3) — read policy is a WHERE param, limit last.
-    expect(r.params).toEqual([WS, ["n1", "n2"], 100]);
+    // ws($1), readable ids($2), self($3), limit($4) — read policy is a WHERE param, limit last.
+    expect(r.params).toEqual([WS, ["n1", "n2"], "owner", 100]);
     expect(r.sql).toContain("domain_events.target_type IN ('node','task','canvas') AND domain_events.target_id = ANY($2::text[])");
-    expect(r.sql).toContain("OR domain_events.target_type NOT IN ('node','task','canvas')");
-    expect(r.sql).toContain("LIMIT $3");
+    expect(r.sql).toContain("OR domain_events.target_type NOT IN ('node','task','canvas','sticker')");
+    // a sticker event shows to its own actor only, the owner included (eventVisibility.ts PERSONAL_TARGETS)
+    expect(r.sql).toContain("(domain_events.target_type IN ('sticker') AND domain_events.actor_id::text = $3)");
+    expect(r.sql).toContain("LIMIT $4");
   });
 
   it("a member sees tag-definition events, their spaces' events and their own events, not everyone's", () => {
-    const r = buildEventQuery(WS, {}, { readable: new Set(["n1"]), others: { actorId: "a1", spaceIds: ["s1"], unreadableNoteIds: new Set(["n9"]) } });
+    const r = buildEventQuery(WS, {}, { readable: new Set(["n1"]), self: "a1", others: { actorId: "a1", spaceIds: ["s1"], unreadableNoteIds: new Set(["n9"]) } });
     expect(r.kind).toBe("ok");
     if (r.kind !== "ok") return;
-    expect(r.params).toEqual([WS, ["n1"], ["s1"], "a1", ["n9"], 100]);
+    expect(r.params).toEqual([WS, ["n1"], "a1", ["s1"], "a1", ["n9"], 100]);
     expect(r.sql).toContain("domain_events.target_type IN ('tag','collection_view')");
-    expect(r.sql).toContain("domain_events.target_type = 'space' AND domain_events.target_id = ANY($3::text[])");
-    expect(r.sql).toContain("domain_events.actor_id::text = $4");
-    expect(r.sql).not.toMatch(/OR domain_events\.target_type NOT IN \('node','task','canvas'\)\)/);
+    expect(r.sql).toContain("domain_events.target_type = 'space' AND domain_events.target_id = ANY($4::text[])");
+    expect(r.sql).toContain("domain_events.actor_id::text = $5");
+    expect(r.sql).not.toMatch(/OR domain_events\.target_type NOT IN \('node','task','canvas','sticker'\)\)/);
   });
 
   it("delegated tokens see ONLY note events (no non-note OR arm)", () => {
-    const r = buildEventQuery(WS, {}, { readable: new Set(["n1"]), others: "none" });
+    const r = buildEventQuery(WS, {}, { readable: new Set(["n1"]), self: null, others: "none" });
     expect(r.kind).toBe("ok");
     if (r.kind !== "ok") return;
     expect(r.sql).toContain("domain_events.target_id = ANY($2::text[])");

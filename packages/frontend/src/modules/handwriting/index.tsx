@@ -15,6 +15,8 @@ import type { BuiltInModule } from "../types";
 
 // The note's 「手寫」 tab (layout "handwriting"): its screen and the pen's code load when the tab opens.
 const HandwritingPane = lazyWithReload(() => import("./HandwritingPane"));
+// Settings › 手寫 › 「我的貼紙」: the person's stickers (loads when the page opens).
+const StickersSetting = lazyWithReload(() => import("./StickersSetting"));
 
 export const handwritingModule: BuiltInModule = {
   id: "handwriting",
@@ -63,6 +65,14 @@ export const handwritingModule: BuiltInModule = {
       get: getFingerSetting,
       set: (v) => setFingerSetting(v as FingerSetting),
       subscribe: subscribeInkInputPrefs,
+    },
+    {
+      id: "handwriting.stickers",
+      tab: "handwriting",
+      label: "",
+      keywords: ["sticker", "stickers", "貼紙", "我的貼紙", "最近刪除的貼紙"],
+      type: "custom",
+      component: StickersSetting,
     },
   ],
 };

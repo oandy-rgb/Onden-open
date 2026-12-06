@@ -32,6 +32,7 @@ export {
   type FrameCorner, type FrameMap,
 } from "./frameTransform";
 export { extractInkClip, inkClipBounds, isEmptyInkClip, placeInkClip, type InkClip } from "./clip";
+export { stickerContentOf, type StickerClipContent } from "./stickerClip";
 export {
   InkInputPolicy,
   fingerDraws,

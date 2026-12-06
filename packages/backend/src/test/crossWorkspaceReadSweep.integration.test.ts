@@ -591,6 +591,9 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     // ── the rest of the tables a workspace owns: the owner's own settings, a paragraph with a tag and a link to it, the
     //    published snapshot, focus, reading and feed state, and the bookkeeping rows the product writes behind a feature ──
     await writePref(A.owner, "dayNoteParent", open.note);
+    // a sticker of A's owner whose name is a canary: no read of B's may show it
+    await seedQ(`INSERT INTO stickers (id, workspace_id, actor_id, name, content) VALUES (gen_random_uuid(), $1, $2, $3, $4::jsonb)`,
+      [A.ws, A.owner.id, canary("Sticker"), JSON.stringify({ v: 1, box: { w: 1, h: 1 }, ink: { strokes: [], shapes: [] }, texts: [{ x: 0, y: 0, w: 40, text: canary("StickerText"), size: 16, color: "#000000", align: "left" }], images: [] })]);
     // a drawing big enough to be stored as chunks (services/inkChunks.ts): its chunks and its manifest are A's rows
     const bigStrokes = Array.from({ length: Math.ceil(INK_CHUNK_THRESHOLD / 60) }, (_, i) => ({ id: `${canary("InkStroke")}-${i}`, points: [[i, i, 0.5], [i + 1, i + 2, 0.5]], color: "#000000", size: 2, toolId: "pen" }));
     await setNodeAttribute({ workspaceId: A.ws, actor: A.owner, nodeId: open.note, attribute: { key: "ink_data", value: JSON.stringify({ version: 1, strokes: bigStrokes, erased: {}, page: { width: 1000 } }), value_type: "text" } });

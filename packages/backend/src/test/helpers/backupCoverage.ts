@@ -65,6 +65,7 @@ export const BACKUP_COVERAGE: Record<string, BackupCoverage> = {
   review_states: extras("review", "paragraph-level review progress"),
   focus_sessions: extras("focus"),
   actor_prefs: extras("prefs"),
+  stickers: extras("stickers"),
   actor_module_settings: extras("moduleSettings"),
   rss_subscriptions: extras("rss"),
   rss_seen: left("which articles of a feed were read; the articles themselves are fetched again"),

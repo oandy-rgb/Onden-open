@@ -71,13 +71,11 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
 
 export const emptyPageText = (): PageTextDoc => ({ v: 1, pages: {} });
 
-/** One stored box repaired to a usable one, or null when it has no id. Fields
- *  this version does not know stay on it. */
-function readBox(raw: unknown): PageTextBox | null {
-  if (!isRecord(raw) || typeof raw.id !== "string" || raw.id === "") return null;
+/** The fields of a stored box that say what it shows (everything but its id and edit time), repaired to usable values. Fields this version does not know
+ *  stay on it. The one reader of a box's fields: a page's box (below) and a sticker's text (sticker.ts, which stores no id). */
+export function readTextBoxFields(raw: Record<string, unknown>): Omit<PageTextBox, "id" | "updated_at"> & Record<string, unknown> {
   return {
     ...raw,
-    id: raw.id,
     x: finite(raw.x) ? raw.x : 0,
     y: finite(raw.y) ? raw.y : 0,
     w: finite(raw.w) ? Math.max(PAGE_TEXT_MIN_WIDTH, raw.w) : PAGE_TEXT_DEFAULT_WIDTH,
@@ -85,8 +83,14 @@ function readBox(raw: unknown): PageTextBox | null {
     size: finite(raw.size) && raw.size > 0 ? raw.size : PAGE_TEXT_DEFAULT_SIZE,
     color: typeof raw.color === "string" && SAFE_COLOR.test(raw.color) ? raw.color : DEFAULT_COLOR,
     align: PAGE_TEXT_ALIGNS.includes(raw.align as PageTextAlign) ? (raw.align as PageTextAlign) : "left",
-    updated_at: typeof raw.updated_at === "string" ? raw.updated_at : "",
   };
+}
+
+/** One stored box repaired to a usable one, or null when it has no id. Fields
+ *  this version does not know stay on it. */
+function readBox(raw: unknown): PageTextBox | null {
+  if (!isRecord(raw) || typeof raw.id !== "string" || raw.id === "") return null;
+  return { ...readTextBoxFields(raw), id: raw.id, updated_at: typeof raw.updated_at === "string" ? raw.updated_at : "" };
 }
 
 /** The text boxes in a stored value; empty for none or an unreadable value.

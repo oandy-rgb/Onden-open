@@ -40,7 +40,7 @@
 - **內容相同不算衝突也不算修改，不管標記是否相同**：兩個頭都留，值與顯示的標記取較大的那個（兩邊一致）。
 - 創世對創世而值不同（兩台資料不同源）：不靜靜選一邊，兩個都留成衝突（add-device-snapshot §5 的「未知」）。真實寫入贏過創世值（值照提案），但沒看過的創世值仍留成衝突。
 - 同一個 `(origin, seq)` 內容不同、格式不合：**拒絕**，不是衝突，不改變任何東西。標記的時鐘超過本機時鐘 10 分鐘（`DEFAULT_MAX_SKEW_MS`，參數）：**延後**，見下。
-- **矛盾時較晚的贏**（`RowSource.conflicts: "later-wins"`，migration 253；只有這一張表能用的例外，見下一節）。
+- **矛盾時較晚的贏**（`RowSource.conflicts: "later-wins"`，migration 253、259；只有清單上的表能用的例外，見下一節）。
 
 ### 矛盾時較晚的贏：`conflicts: "later-wins"`
 
@@ -52,7 +52,11 @@
 - **同一個判斷，一處**：`unit.ts` `settleHeads(unit, rule)`。純函式那一端（`mergeUnit` 的第四個參數、`store.ts` `mergeStore`／`effectiveUnit`／`rowOf`／`writeField` 的 `rules`、`rows.ts` `mergeRow` 的第四個參數）
   與資料庫那一端（`dbUnits.ts` `storeUnit`、`readUnit`、`storeMergedUnits`，`dbRows.ts` 的每個 `mergeRow`）都經過它；兩端的規則都從同一個 `RowSource.conflicts` 讀（資料庫那一端經 `conflictRuleOf(label)`，測試照同一個設定做成 `rules` 交給純函式）。
 - **只給 `rss_seen`**（一個人對一篇文章的已讀／未讀）：擁有者 2026-12-03 決定「同一人兩台矛盾時較晚的贏，不顯示衝突」（[rss-seen-sync 提案](../../../../../docs/architecture/proposals/rss-seen-sync-2026-12-03.md) 第 6 節第 2 題），
-  因為這個狀態沒有需要人判斷的內容。允許的表是只准減少的清單（`test/guards/conflictRule.guard.test.ts`，加表要附擁有者同意的連結，照 `ratchet-override` 的格式）。
+  因為這個狀態沒有需要人判斷的內容。
+- **和 `stickers`**（一個人的貼紙的名稱、所屬貼紙集、收藏、在不在最近刪除；migration 259）：擁有者 2026-12-06 第 6 題「較晚改的名字（或集）直接贏，不跳衝突」
+  （貼紙提案 stickers-2026-12-06 第 8.3 節）；貼紙的內容建立時寫一次、跟著 `*` 走，所以輸掉的只會是一個名字或一個集名。
+  證明：`test/stickersTravel.integration.test.ts`（兩邊改名較晚的贏、改名＋收藏兩邊都留、快照帶列、收件檢查每種拒收各一則）。
+  允許的表是只准減少的清單（`test/guards/conflictRule.guard.test.ts`，加表要附擁有者同意的連結，照 `ratchet-override` 的格式）。
 - **代價**：輸的那筆不留，誰也看不到；之後的「衝突畫面」也不會列它。所以不能給有人要判斷的內容（筆記、標題、位置、權限）。
 - **限制**（載入時檢查）：這種表不能 `goesWithNote`、`expand`、`bearsOn`：那些機制依賴勝者旁邊的其他頭（重送的副本排在所有頭之後）。
 - 證明：`test/stampedLaterWins.test.ts`（兩種到達順序、反向對照、三台隨機歷史含「被丟掉的頭又被接上」）、`test/stampedRows.test.ts`（資料庫的合併與純函式相同）、`test/rssSeenTravels.integration.test.ts`（兩個真資料庫，`sync_stamp_heads` 沒有這張表的列；拿掉設定就出現衝突頭）。

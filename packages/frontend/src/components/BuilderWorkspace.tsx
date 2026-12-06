@@ -307,10 +307,13 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // note to inspect; the editor's first-note fallback must not expose
   // unrelated writable fields.
   const inspectorNode = mode === "notes" && notesView === "canvas" ? selectedNode : overviewSelectedNode;
+  const fullPage = pageLayout(mode) === "full";
+  const inspectorShown = !fullPage && !splitOn && panes.inspectorOpen && !!selectedNode && panes.showsSelection;
   const inspectorEl = (
     <WorkspaceInspector
       node={inspectorNode}
       collapsed={panes.inspectorCollapsed}
+      onScreen={phoneLayout ? displayedMobileTab === "info" : inspectorShown && !panes.inspectorCollapsed}
       noHeadings={!(mode === "notes" && notesView === "editor")}
       nav={focus}
       setMode={setMode}
@@ -339,7 +342,6 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     />
   );
 
-  const fullPage = pageLayout(mode) === "full";
   // Each column's switch sits at its own side of the top bar (decisions-ui.md):
   // the info panel's is the right end, a toggle for the pane beside the note,
   // absent on a full page. Phone: the one way to Info from the note page (what
@@ -350,7 +352,6 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const noteActionsWired = { ...noteActions, inspectorToggle: phoneInfoButton, runNoteCommand: modules.runNoteCommand };
   const inspectorToggle = phoneLayout || fullPage ? undefined : { pressed: panes.inspectorVisible, onToggle: panes.toggleInspector };
   const sidebarToggle = phoneLayout || fullPage ? undefined : { pressed: panes.sidebarVisible, onToggle: panes.toggleSidebar };
-  const inspectorShown = !fullPage && !splitOn && panes.inspectorOpen && !!selectedNode && panes.showsSelection;
 
   // Ctrl/⌘ + click on a link opens it on the other side; a plain click opens it where it was clicked.
   const centerFocus = {

@@ -6076,6 +6076,37 @@
       "why": "通知由資料表觸發器（migration 257）在每個陳述句發一次，交易提交才送、回滾不送；所有寫入路徑都經過同一組觸發器，所以只有一個機制。送到瀏覽器的 SSE 只帶這個人讀得到的 id（routes/events.ts）。"
     },
     {
+      "id": "editor-long-note-work",
+      "need": "編輯器裡要從整份筆記推導東西：畫區塊（嵌入、圖片、公式、表格）、要整份文字的字串、編輯器旁的窗格要讀全文",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/editorRegions.ts",
+          "exports": [
+            "regionsToRedo",
+            "redrawRegions"
+          ]
+        },
+        {
+          "file": "packages/frontend/src/lib/editorDocText.ts",
+          "exports": [
+            "docString"
+          ]
+        },
+        {
+          "file": "packages/frontend/src/hooks/useSettledText.ts",
+          "exports": [
+            "useSettledText",
+            "SETTLE_MS"
+          ]
+        }
+      ],
+      "use": "import { EditorState } from \"@codemirror/state\";\nimport { docString } from \"./lib/editorDocText\";\nexport const text = docString(EditorState.create({ doc: \"# A\" }).doc);",
+      "replaces": "StateField 每次按鍵重掃整份筆記、各處各呼叫 doc.toString()、每個旁邊的窗格各自加一份 debounce 或 useDeferredValue",
+      "rules": [],
+      "why": "一則 60 萬字的筆記，每處各掃一次全文，一個字就要好幾秒（issue #2391）。畫區塊的欄位用 regionsToRedo 只重做這次改到的區塊；整份文字的字串每個版本只做一次；旁邊的窗格讀停手後的文字，等待只在 useSettledText 一處。"
+    },
+    {
       "id": "board-parent-links",
       "need": "要知道白板上哪些卡片是上下層（筆記的主要位置加捷徑），畫上下層線或排版",
       "area": "共用邏輯",

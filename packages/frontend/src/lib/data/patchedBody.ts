@@ -53,6 +53,17 @@ export function parseFields(body: BodyInit | null | undefined): Fields | null {
  *  a patch; null when the request is not one that patches, carries no base,
  *  is small, or the patch would not be smaller. */
 export function patchedBody(method: string | undefined, path: string, body: BodyInit | null | undefined): string | null {
+  // One send asks twice for the same request (the keepalive size check, then the send): a note's whole text is parsed,
+  // diffed and hashed once (issue #2391: 600k characters cost ~100 ms each time on a phone).
+  if (typeof body === "string" && lastPatched?.body === body && lastPatched.method === method && lastPatched.path === path) return lastPatched.patched;
+  const patched = computePatchedBody(method, path, body);
+  if (typeof body === "string") lastPatched = { method, path, body, patched };
+  return patched;
+}
+
+let lastPatched: { method: string | undefined; path: string; body: string; patched: string | null } | null = null;
+
+function computePatchedBody(method: string | undefined, path: string, body: BodyInit | null | undefined): string | null {
   const route = routeOf(method, path);
   const fields = route ? parseFields(body) : null;
   if (!route || !fields) return null;

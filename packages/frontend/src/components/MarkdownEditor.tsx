@@ -19,7 +19,7 @@ import { editorLinks } from "../lib/editorLinks";
 import { publishCaret, registerEditorControls } from "../lib/editorCaretStore";
 import { composingEnded, composingField } from "../lib/editorComposing";
 import { blockTaskWords, editorBlocks, taskNotice } from "../lib/editorBlocks";
-import { lineTasks } from "../lib/editorCheckboxes";
+import { hasUntickedBoxOnLine, lineTasks } from "../lib/editorCheckboxes";
 import { lineTasksOf } from "../lib/taskLineBoxes";
 import { carriedInUpdate, editorAnchors, setEditorAnchors } from "../lib/editorAnchors";
 import { anchorSpansOf, anchorsVersion, watchAnchors } from "../lib/blockAnchorStore";
@@ -97,6 +97,7 @@ import { setTaskLine, taskAtLine, type TaskLine } from "../lib/taskLines";
 import { activeElement, createElement } from "../lib/documentAccess";
 import { onWindow } from "../lib/globalEvents";
 import { recordEditorUpdate, resetEditorChanges } from "../lib/editorChangeLog";
+import { docString } from "../lib/editorDocText";
 import type { BlockCitationRow } from "@onden/contract";
 
 /** Ask for one file through the browser's picker (null when cancelled). */
@@ -700,7 +701,7 @@ function MarkdownEditor({
     }
     const sel = update.state.selection.main;
     if (locked || !once.show || !sel.empty || !update.transactions.some((tr) => tr.isUserEvent("input.type"))) return;
-    const found = hashtagScopeHintAt(update.state.doc.toString(), sel.head, (pos) => popupBlockedAt(update.state, pos));
+    const found = hashtagScopeHintAt(docString(update.state.doc), sel.head, (pos) => popupBlockedAt(update.state, pos));
     const at = found && caretPoint(update.view, found.to);
     if (!found || !at) return;
     setHashtagHint({ ...found, at });
@@ -1085,7 +1086,7 @@ function MarkdownEditor({
               // host handler is wired — otherwise it falls through.
               if (!onCreateTaskRef.current && !taskWordRef.current) return false;
               const line = v.state.doc.lineAt(v.state.selection.main.head);
-              if (!unconvertedTaskAt(v.state.doc.toString(), line.number - 1)) return false;
+              if (!hasUntickedBoxOnLine(v.state, line.from, line.to)) return false;
               void convertCheckboxToTask(v.state.selection.main.head);
               return true;
             }},
@@ -1113,7 +1114,7 @@ function MarkdownEditor({
               // so the restore was still waiting for "the body" — and took the first key for it: it put the caret
               // back with a second transaction, which closed the list that key had just opened (`/` in a new note).
               if (nodeKeyRef.current) restoredForRef.current = nodeKeyRef.current;
-              onChangeRef.current(update.state.doc.toString());
+              onChangeRef.current(docString(update.state.doc));
               detectTrigger(update.view);
               setToolbar(null);
               trackHashtagHint(update);
@@ -1315,7 +1316,8 @@ function MarkdownEditor({
     if (textIsCarried.current) {
       carriedTextTimer.current = setTimeout(() => { textIsCarried.current = false; setCarriedSettled((n) => n + 1); }, 250);
     }
-    const cur = view.state.doc.toString();
+    // The same string the editor last handed out (lib/editorDocText) when `value` is its own echo: compared at once.
+    const cur = docString(view.state.doc);
     if (switched) {
       // Another note: its text replaces this one and the undo history starts
       // over, so undo can never bring the previous note's text into this one.
@@ -1374,7 +1376,12 @@ function MarkdownEditor({
   // text sync above, and again when the text changes: the places were counted
   // on the host's text, and a sync that lands after them would move them.
   const suggestionList = suggestions?.places;
+  // Nothing to draw and nothing drawn: no transaction (this runs on every key, and each one costs the whole editor an update).
+  const placesShown = useRef(false);
   useEffect(() => {
+    const any = !!suggestionList?.length;
+    if (!any && !placesShown.current) return;
+    placesShown.current = any;
     viewRef.current?.dispatch({ effects: setSuggestionPlaces.of(suggestionList ? [...suggestionList] : []) });
   }, [suggestionList, value]);
 
@@ -1682,7 +1689,7 @@ function MarkdownEditor({
     return {
       onBlockHistory: blockHistory.open && (() => blockHistory.open!(from)),
       blockChild: span && v ? { move: blockChild.selectionEntry({ ...span, text: v.state.doc.sliceString(span.from, span.to) }), expand: entries.expand } : entries,
-      onConvertTask: v && line && unconvertedTaskAt(v.state.doc.toString(), line.number - 1) ? () => void convertCheckboxToTask(from) : undefined,
+      onConvertTask: v && line && hasUntickedBoxOnLine(v.state, line.from, line.to) ? () => void convertCheckboxToTask(from) : undefined,
     };
   };
   const paragraphMenu = {

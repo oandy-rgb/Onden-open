@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { copyText } from "../lib/clipboard";
 import { X } from "lucide-react";
 import { addToast, getNode } from "../lib/appStore";
-import { clampNoteTitle } from "@onden/markdown";
+import { clampNoteTitle, ellipsize } from "@onden/markdown";
 import { targetIds } from "../lib/pendingWriteTargets";
 import { untitledTitle } from "../lib/noteLabel";
 import { noteWriter, writeErrors } from "../lib/data";
@@ -19,6 +19,11 @@ import { randomUUID } from "../lib/uuid";
 import "./FailedWriteRecovery.css";
 import { Button, Pressable, TopLayerPortal, layerClass } from "./ui";
 import { onWindow } from "../lib/globalEvents";
+
+/** How much of an input the panel draws. The whole input stays in recovery and 「複製」 copies all of it; drawing a long
+ *  note's text in full (one copy per failed save) put millions of characters on the page (issue #2391). */
+const SHOWN_CHARS = 4000;
+const shownPart = (text: string) => ellipsize(text, SHOWN_CHARS);
 
 export default function FailedWriteRecovery() {
   const t = useT();
@@ -106,7 +111,8 @@ export default function FailedWriteRecovery() {
               ? "Your input is saved on this device and will not be sent again automatically. Copy it before removing this recovery copy."
               : "It wasn't queued and may be lost. Your text is below — try again or copy it somewhere safe.")}</p>
             {w.rejection && <p className="fwr-note">{w.rejection}</p>}
-            {w.text && <pre className="fwr-content">{w.text}</pre>}
+            {w.text && <pre className="fwr-content">{shownPart(w.text)}</pre>}
+            {w.text.length > SHOWN_CHARS && <p className="fwr-note">{t("Only the beginning is shown here ({n} more characters). Copy to get all of it.", { n: w.text.length - SHOWN_CHARS })}</p>}
             <div className="fwr-actions">
               {!w.rejection && <Button type="button" variant="primary" onClick={() => void retry(w)}>
                 {t("Try again")}

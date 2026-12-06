@@ -3,6 +3,7 @@ import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type Vi
 import { syntaxTree } from "@codemirror/language";
 import { composingField, trackComposing } from "./editorComposing";
 import { editorFocused, type EmbedContext } from "./editorEmbeds";
+import { redrawRegions, regionsToRedo } from "./editorRegions";
 import { mountNoteText } from "./embedDom";
 import { t } from "./i18n";
 import "../styles/previewTable.css"; // the preview's table rules, which the drawn table borrows
@@ -31,10 +32,11 @@ import "../styles/previewTable.css"; // the preview's table rules, which the dra
 
 export type TableRange = { from: number; to: number };
 
-/** The top-level tables of the note. Pure over the state (tests read it). */
-export function tableRanges(state: EditorState): TableRange[] {
+/** The top-level tables of the note (those overlapping `from`..`to`). Pure over the state (tests read it). */
+export function tableRanges(state: EditorState, from = 0, to = state.doc.length): TableRange[] {
   const out: TableRange[] = [];
   syntaxTree(state).iterate({
+    from, to,
     enter: (node) => {
       if (node.name === "Table") {
         if (node.node.parent?.name === "Document" && state.doc.lineAt(node.from).from === node.from) out.push({ from: node.from, to: node.to });
@@ -64,7 +66,15 @@ export function cellOffset(row: string, col: number): number {
 /** The open table (the start of its text) and where on screen the press that opened it was. */
 const openTable = StateEffect.define<{ from: number; pressY?: number }>();
 
-type TableState = { open: number | null; deco: DecorationSet };
+/** `held`: the span edited while an IME composed (nothing is redrawn meanwhile); redone when the composition ends. */
+type TableState = { open: number | null; deco: DecorationSet; held?: { from: number; to: number } | null };
+
+/** `held` mapped through `tr` and grown by what `tr` changed. */
+function heldAfter(tr: Transaction, held: { from: number; to: number } | null | undefined): { from: number; to: number } | null {
+  let span = held ? { from: tr.changes.mapPos(held.from, -1), to: tr.changes.mapPos(held.to, 1) } : null;
+  tr.changes.iterChangedRanges((_fa, _ta, fromB, toB) => { span = span ? { from: Math.min(span.from, fromB), to: Math.max(span.to, toB) } : { from: fromB, to: toB }; });
+  return span;
+}
 
 const insideStrictly = (state: EditorState, t: TableRange) => state.selection.ranges.some((r) => r.from > t.from && r.to < t.to);
 const touches = (state: EditorState, t: TableRange) => state.selection.ranges.some((r) => r.to >= t.from && r.from <= t.to);
@@ -143,13 +153,25 @@ class TableWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-function drawn(state: EditorState, tables: TableRange[], open: number | null, context: () => EmbedContext): DecorationSet {
+function drawnRanges(state: EditorState, tables: TableRange[], open: number | null, context: () => EmbedContext): Range<Decoration>[] {
   const ranges: Range<Decoration>[] = [];
   for (const tb of tables) {
     if (tb.from === open) continue;
     ranges.push(Decoration.replace({ widget: new TableWidget(state.doc.sliceString(tb.from, tb.to), context), block: true }).range(tb.from, tb.to));
   }
-  return Decoration.set(ranges, true);
+  return ranges;
+}
+
+function drawn(state: EditorState, tables: TableRange[], open: number | null, context: () => EmbedContext): DecorationSet {
+  return Decoration.set(drawnRanges(state, tables, open, context), true);
+}
+
+
+/** The tables `openAfter` may pick: those the selection is on or in, and the open one. */
+function tablesNearCaret(state: EditorState, open: number | null): TableRange[] {
+  const near = state.selection.ranges.flatMap((r) => tableRanges(state, r.from, r.to));
+  if (open !== null && open <= state.doc.length && !near.some((t) => t.from === open)) near.push(...tableRanges(state, open, open));
+  return near;
 }
 
 function tableField(context: () => EmbedContext) {
@@ -162,12 +184,21 @@ function tableField(context: () => EmbedContext) {
       if (tr.state.field(composingField, false)) {
         // Held back: positions follow the edit, nothing opens, closes or is redrawn.
         return tr.docChanged
-          ? { open: prev.open === null ? null : tr.changes.mapPos(prev.open, 1), deco: prev.deco.map(tr.changes) }
+          ? { open: prev.open === null ? null : tr.changes.mapPos(prev.open, 1), deco: prev.deco.map(tr.changes), held: heldAfter(tr, prev.held) }
           : prev;
       }
-      const tables = tableRanges(tr.state);
-      const open = openAfter(tr, prev, tables);
-      return { open, deco: drawn(tr.state, tables, open, context) };
+      const mappedOpen = prev.open === null ? null : tr.changes.mapPos(prev.open, 1);
+      const pressed = tr.effects.reduce<number | null>((at, e) => (e.is(openTable) ? e.value.from : at), null);
+      const open = openAfter(tr, prev, tablesNearCaret(tr.state, pressed ?? mappedOpen));
+      // Only what the edit, the caret or the parse touched is drawn again, and the table that opened or closed (lib/editorRegions).
+      const opened = [mappedOpen, open].filter((at): at is number => at !== null).map((at) => ({ from: at, to: at }));
+      // The composition ended: what it wrote is drawn now.
+      const held = prev.held ? (tr.docChanged ? heldAfter(tr, prev.held) : prev.held) : null;
+      if (held) opened.push(held);
+      const redo = regionsToRedo(tr, prev.deco, { caret: true, also: opened });
+      if (redo === "all") return { open, deco: drawn(tr.state, tableRanges(tr.state), open, context) };
+      const deco = redrawRegions(tr.docChanged ? prev.deco.map(tr.changes) : prev.deco, redo, (from, to) => drawnRanges(tr.state, tableRanges(tr.state, from, to), open, context));
+      return { open, deco };
     },
     provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).deco)],
   });
@@ -232,7 +263,7 @@ export function editorTables(context: () => EmbedContext): Extension {
   const reveal = (forward: boolean) => (view: EditorView) => {
     const sel = view.state.selection.main;
     if (!sel.empty || view.composing || view.state.readOnly) return false;
-    const table = tableRanges(view.state).find((t) => (forward ? t.from : t.to) === sel.head);
+    const table = tableRanges(view.state, sel.head, sel.head).find((t) => (forward ? t.from : t.to) === sel.head);
     if (!table || view.state.field(field).open === table.from) return false;
     view.dispatch({ effects: openTable.of({ from: table.from }), selection: { anchor: forward ? table.from : table.to } });
     return true;

@@ -1,5 +1,6 @@
 import { isUuid } from "@onden/markdown";
 import { Hono } from "hono";
+import { z } from "zod";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import type { ActorCtx } from "../types.js";
 import { parsePage } from "../services/paging.js";
@@ -26,12 +27,18 @@ function uuidList(raw: unknown): string[] | null {
 }
 const badIds = { error: "bad_request", message: "ids must be UUIDs" };
 
+/** The event cursor a client resumes from: a non-negative safe integer, as a JSON number or as decimal digits only
+ *  (the query string, and a cursor a client kept as text). Absent is 0 (from the start). Anything else — `123abc`,
+ *  `1.5`, `-1`, an empty string, a value past 2^53 — is a 400 `bad_request` (httpError maps the ZodError), never read
+ *  as a prefix: a cursor that is silently some other number would skip or replay events. */
+const sinceCursor = z.union([
+  z.number().int().nonnegative().safe(),
+  z.string().regex(/^\d+$/).transform(Number).pipe(z.number().safe()),
+]).default(0);
+
 // GET ?since= — the event delta with no held-id set (no membership diff).
 router.get("/", async (c) => {
-  const sinceRaw = c.req.query("since") ?? "0";
-  const sinceParsed = parseInt(sinceRaw, 10);
-  // Guard against NaN (e.g., ?since= with empty value) — defaults to 0.
-  const since = Number.isFinite(sinceParsed) ? sinceParsed : 0;
+  const since = sinceCursor.parse(c.req.query("since"));
   return c.json(await buildSyncDelta(c.get("actor"), await getWorkspaceId(), { since, known: [] }));
 });
 
@@ -39,8 +46,7 @@ router.get("/", async (c) => {
 // adds the one-shot membership diff.
 router.post("/", async (c) => {
   const body = (await readJsonBody(c, { optional: true }) ?? {}) as { since?: unknown; known?: unknown };
-  const sinceParsed = typeof body.since === "number" ? body.since : parseInt(String(body.since ?? "0"), 10);
-  const since = Number.isFinite(sinceParsed) ? sinceParsed : 0;
+  const since = sinceCursor.parse(body.since);
   // LEGACY (Step C): the routine client no longer sends `known[]` — revocation +
   // grants now flow through GET /sync/membership + the epoch-gated client
   // reconcile (membership-and-permission-epoch.md). When omitted, `known` is []

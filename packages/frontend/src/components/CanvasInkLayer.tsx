@@ -5,6 +5,7 @@ import { BOARD_INK_ATTR, inkHasContent } from "@onden/markdown/ink";
 import { createCommittedRenderer, type ICommittedRenderer } from "../lib/ink/committed";
 import { InkEngine } from "../lib/ink/engine";
 import { useDrawingRestoreSerial } from "../hooks/useDrawingRestoreSerial";
+import { useInkSelectionScale } from "../hooks/useInkSelectionScale";
 import { InkSaver, isEmptyInkClip, registerInkEdit, usePenShortcutTool, type InkClip, type InkSelection } from "../lib/ink";
 import { flowInkTransform } from "../lib/ink/flowTransform";
 import type { InkActiveTool, InkDocument } from "../lib/ink/types";
@@ -21,6 +22,10 @@ import { isDarkTheme, observeTheme } from "../lib/documentAccess";
 import { pixelRatio } from "../lib/pageEnvironment";
 import { onPageHide } from "../lib/pageHide";
 import { capturePointer } from "../lib/pointerDrag";
+import { useT } from "../lib/i18n";
+import type { FrameCorner } from "../lib/ink";
+
+const CORNERS: FrameCorner[] = ["nw", "ne", "sw", "se"];
 
 // Ink layer over the knowledge canvas.
 //
@@ -82,6 +87,7 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
   canvasId, penActive, spaceHeld, pen, onInsertImages, boardHistory: board, onSelectionChange,
 }, handleRef) {
   const { tool, setTool } = pen;
+  const t = useT();
   const onToolChange = useCallback((next: InkActiveTool) => setTool(next), [setTool]);
   const layerRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -369,7 +375,15 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
   // Pen mode draws; it does not select.
   useEffect(() => { if (penActive && selectionRef.current) changeSelection(null); }, [penActive, changeSelection]);
 
-  const box = selection && engineRef.current?.selectionBounds(selection);
+  const selectedBox = selection && engineRef.current?.selectionBounds(selection);
+  const scale = useInkSelectionScale({
+    layerRef, viewportRef: vpRef, boxOf: () => (selectionRef.current && engineRef.current?.selectionBounds(selectionRef.current)) || null,
+    onScaled: (map) => {
+      const picked = selectionRef.current;
+      if (picked && engineRef.current?.transformItems(picked, map)) changeSelection({ ...picked }); // a new object: the box is measured again
+    },
+  });
+  const box = scale.preview ?? selectedBox;
   // Dragging the box moves only the ink; cards move by their own drag.
   const dragBox = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const picked = selectionRef.current;
@@ -424,7 +438,11 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
             "--ink-sel-h": `${(box.y2 - box.y1) * viewport.zoom + 8}px`,
           } as React.CSSProperties}
           onPointerDown={dragBox}
-        />
+        >
+          {CORNERS.map((corner) => (
+            <span key={corner} className={`canvas-ink-handle canvas-ink-handle--${corner}`} data-ink-handle={corner} aria-label={t("Resize the selection")} onPointerDown={scale.start(corner)} />
+          ))}
+        </div>
       )}
       <canvas ref={wetRef} className="canvas-ink-wet" />
       <div

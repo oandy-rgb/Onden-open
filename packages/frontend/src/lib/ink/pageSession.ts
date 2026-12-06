@@ -13,6 +13,7 @@
 // leaving, the page going away) is harmless and one call is one edit. How one page's drawing is
 // written into the envelope is the host's (`writePage`): the session knows pages only by key.
 
+import { strokeKey } from "@onden/markdown/ink";
 import type { InkEngine } from "./engine";
 import type { InkDocument } from "./types";
 
@@ -28,10 +29,11 @@ interface Surface {
   applied: string;
 }
 
-/** What changed in an engine page: a cheap equality key (strokes and shapes are
- *  immutable once committed, so ids + erased intervals say everything). */
+/** What changed in an engine page: a cheap equality key. Which stroke is "the same" is decided by
+ *  @onden/markdown's strokeKey (id, style, point count, first and last point), shared with the stored-value
+ *  fingerprint: a moved or scaled selection changes it, an untouched stroke never does. */
 export function pageSignature(doc: InkDocument): string {
-  return `${doc.strokes.map((s) => s.id).join(",")}|${JSON.stringify(doc.erased)}|${(doc.shapes ?? []).map((s) => s.id).join(",")}`;
+  return `${doc.strokes.map((s) => JSON.stringify(strokeKey(s))).join(";")}|${JSON.stringify(doc.erased)}|${(doc.shapes ?? []).map((s) => `${s.id}@${s.start},${s.end}`).join(";")}`;
 }
 
 export class InkPageSession<Envelope> {

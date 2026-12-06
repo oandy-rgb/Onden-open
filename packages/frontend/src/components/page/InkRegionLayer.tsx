@@ -41,16 +41,18 @@ type Props = {
   onPenSeen?: () => void;
   /** Another job for the frame (the Select tool's copy and paste): its name, and the buttons under the frame in place of the quote ones. */
   job?: { label: string; actions: React.ReactNode };
+  /** The frame is a selection: moving or resizing it carries what is inside (see useInkRegionFrame `onCarry`). */
+  onCarry?: (from: InkRegion, to: InkRegion) => void;
 };
 
 const CORNERS: RegionCorner[] = ["nw", "ne", "sw", "se"];
 const pct = (n: number, of: number) => `${(n / of) * 100}%`;
 
-export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, region, onRegionChange, onCopy, onAdd, notice, marked, markSerial = 0, onPenSeen, job }: Props) {
+export default function InkRegionLayer({ pageKey, pageSize, active, stylusOnly, region, onRegionChange, onCopy, onAdd, notice, marked, markSerial = 0, onPenSeen, job, onCarry }: Props) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mine = region && region.page === pageKey ? region : null;
-  const { draft, onCaptureDown, startOn, forward, fingerFrames } = useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, region: mine, onRegionChange, onPenSeen });
+  const { draft, onCaptureDown, startOn, forward, fingerFrames } = useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, region: mine, onRegionChange, onPenSeen, onCarry });
   const shown = draft ?? mine;
 
   // Esc and Back put the frame away (the one dismiss stack; Esc not while an input method is composing).

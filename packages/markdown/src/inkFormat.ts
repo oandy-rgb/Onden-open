@@ -58,8 +58,8 @@ export interface InkPage {
   background?: string;
 }
 
-/** A geometric annotation — append-only like strokes: immutable once
- *  committed, removed whole by id, never edited in place. Coordinates are
+/** A geometric annotation — added and removed whole by id like strokes; its
+ *  corners change only when a selection is moved or scaled. Coordinates are
  *  host-defined (the PDF host stores the capture-normalized pair its renderer
  *  consumes); the ink doc's job is the GOVERNABLE record. `start`/`end` are the
  *  two corners of the drag (the two ends of a line or arrow); geometry per kind

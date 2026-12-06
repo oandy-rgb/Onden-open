@@ -71,6 +71,18 @@ describe("the board's one history", () => {
     expect(save).toHaveBeenLastCalledWith(card("a", 50, 60), []);
   });
 
+  it("scaling the selected ink is one step in the board's history: one Ctrl+Z gives back the old points, one Ctrl+Shift+Z scales again", async () => {
+    const { engine, press } = setup(inkDoc());
+    const picked = engine.itemsInRect({ x1: 0, y1: 0, x2: 40, y2: 40 });
+    expect(engine.transformItems(picked, { from: { x1: 10, y1: 10, x2: 30, y2: 30 }, to: { x1: 10, y1: 10, x2: 50, y2: 50 } })).toBe(true);
+    expect(engine.serialize().strokes[0]!.points[2]).toEqual([50, 50]);
+
+    await press();
+    expect(engine.serialize().strokes[0]!.points[2]).toEqual([30, 30]);
+    await press(true);
+    expect(engine.serialize().strokes[0]!.points[2]).toEqual([50, 50]);
+  });
+
   it("the finger taps (engine undo request) take the same step the key takes", async () => {
     const { board, engine, draw } = setup();
     draw([5, 5], [15, 15], [25, 25]);

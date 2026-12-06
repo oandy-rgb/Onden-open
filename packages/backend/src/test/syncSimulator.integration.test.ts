@@ -212,33 +212,58 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
     // The same three situations with the devices, lines, order, offline stretches and lost replies drawn at random.
     type Burst = { client: 0 | 1; line: number; at: CaretAt["at"]; fate: Fate; goOffline: boolean; comeOnline: boolean };
     const burst: fc.Arbitrary<Burst> = fc.record({
-      client: fc.constantFrom<0 | 1>(0, 1), line: fc.nat(3), at: fc.constantFrom<CaretAt["at"]>("end", "end", "newLine"),
+      client: fc.constantFrom<0 | 1>(0, 1), line: fc.nat(3), at: fc.constantFrom<CaretAt["at"]>("end", "end", "middle", "newLine"),
       fate: fc.constantFrom<Fate>("deliver", "deliver", "deliver", "lose_response", "lose_request", "delay"),
       goOffline: fc.boolean(), comeOnline: fc.boolean(),
     });
+    /** Plays `bursts` (each: maybe go offline / come back, then type a numbered token) and checks every token is there once. */
+    async function playBursts(bursts: Burst[]): Promise<void> {
+      const tokens: string[] = [];
+      const r = await twoDevices(async (w, id) => {
+        for (const [i, b] of bursts.entries()) {
+          const c = w.clients[b.client]!;
+          if (b.goOffline) c.goOffline();
+          else if (b.comeOnline) await c.comeOnline([]);
+          const token = `【${c.name}${i}字詞${i}】`;
+          tokens.push(token);
+          await typeInto(c, id, { line: b.line, at: b.at }, token, b.fate);
+        }
+      });
+      for (const token of tokens) expect(countOf(r.server, token), `${token} in ${JSON.stringify(r.server)}`).toBe(1);
+      for (const base of splitLines(BASE)) expect(r.server).toContain(base.slice(0, 3)); // what was already there is still there
+      agree(r);
+    }
+    const typing = (client: 0 | 1, line: number, at: CaretAt["at"], more: Partial<Burst> = {}): Burst =>
+      ({ client, line, at, fate: "deliver", goOffline: false, comeOnline: false, ...more });
+
+    // Shrunk from a random run: B saves once more while offline, A keeps typing online; B's queued save must not wipe A's text.
+    it("a save queued offline on one device keeps everything the other device typed online meanwhile", async () => {
+      await playBursts([
+        typing(0, 0, "newLine"), typing(0, 0, "end"), typing(0, 0, "end"),
+        typing(1, 0, "end", { comeOnline: true }), typing(1, 0, "end", { goOffline: true }),
+        typing(0, 0, "end"), typing(0, 0, "end"), typing(0, 0, "end"), typing(0, 1, "end"), typing(0, 0, "end"), typing(0, 0, "newLine"),
+      ]);
+    }, 60_000);
+    // The same, with the offline device's queued save also typing on the line the online device appended to.
+    it("a save queued offline that types on a line the other device also typed on keeps both", async () => {
+      await playBursts([
+        typing(0, 1, "newLine"), typing(0, 0, "end"), typing(0, 2, "newLine"),
+        typing(1, 0, "end", { comeOnline: true }), typing(1, 2, "end", { goOffline: true }),
+        typing(0, 0, "end"), typing(0, 2, "end"), typing(0, 0, "end"), typing(0, 0, "end"), typing(0, 0, "end"), typing(0, 1, "newLine"),
+      ]);
+    }, 60_000);
+
     it("property: any interleaving of two devices typing (offline stretches, lost replies) ends equal everywhere with every typed text once and whole", async () => {
       const runs = Number(process.env.SYNC_SIM_TYPING_RUNS ?? 25);
-      // A new seed each run (owner, 2026-11-18: seeds are random); a failure prints it, and SYNC_SIM_SEED replays it.
+      // A new seed each run (owner, 2026-11-18: seeds are random); a failure prints it, and SYNC_SIM_SEED replays it
+      // (SYNC_SIM_PATH, the failure's fast-check path, replays only the shrunk case instead of searching again).
       const seed = Number(process.env.SYNC_SIM_SEED ?? Math.floor(Math.random() * 2 ** 31));
       try {
-        await fc.assert(fc.asyncProperty(fc.array(burst, { minLength: 2, maxLength: 12 }), async (bursts) => {
-          const tokens: string[] = [];
-          const r = await twoDevices(async (w, id) => {
-            for (const [i, b] of bursts.entries()) {
-              const c = w.clients[b.client]!;
-              if (b.goOffline) c.goOffline();
-              else if (b.comeOnline) await c.comeOnline([]);
-              const token = `【${c.name}${i}字詞${i}】`;
-              tokens.push(token);
-              await typeInto(c, id, { line: b.line, at: b.at }, token, b.fate);
-            }
-          });
-          for (const token of tokens) expect(countOf(r.server, token), `${token} in ${JSON.stringify(r.server)}`).toBe(1);
-          for (const base of splitLines(BASE)) expect(r.server).toContain(base.slice(0, 3)); // what was already there is still there
-          agree(r);
-        }), { seed, numRuns: runs, endOnFailure: false });
+        await fc.assert(fc.asyncProperty(fc.array(burst, { minLength: 2, maxLength: 12 }), playBursts), { seed, numRuns: runs, path: process.env.SYNC_SIM_PATH, endOnFailure: false });
       } catch (error) {
-        console.error(`\n[sync-sim typing] FAILED. Replay: SYNC_SIM_SEED=${seed} SYNC_SIM_TYPING_RUNS=${runs}`);
+        // The shrunk case alone: fast-check's report names its path.
+        const path = /path: "([^"]+)"/.exec(error instanceof Error ? error.message : "")?.[1];
+        console.error(`\n[sync-sim typing] FAILED. Replay: SYNC_SIM_SEED=${seed} SYNC_SIM_TYPING_RUNS=${runs}${path ? ` (shrunk case only: add SYNC_SIM_PATH=${path})` : ""}`);
         throw error;
       }
     }, 20 * 60_000);

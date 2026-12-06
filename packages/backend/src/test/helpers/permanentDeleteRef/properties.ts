@@ -15,13 +15,13 @@ import {
   type Frontier,
   ackedOf,
   meetFrontiers,
-  heads,
+  refHeads,
   itemKey,
   life,
   merge,
-  pending,
+  refPending,
   receiveWithFrontier,
-  rescue,
+  refRescue,
   seenCovers,
   SPEC,
   type State,
@@ -87,7 +87,7 @@ export function oldGenNotHead(S: State, known: Iterable<Cell>, v: Variant = SPEC
   const g = currentGen(S);
   for (const c of known) {
     if (c.gen >= g) continue;
-    if (heads(S, c.unit, v).some((h) => cellKey(h) === cellKey(c))) out.push(`舊一代：${dotKey(c.dot)} 是第 ${g} 代的頭`);
+    if (refHeads(S, c.unit, v).some((h) => cellKey(h) === cellKey(c))) out.push(`舊一代：${dotKey(c.dot)} 是第 ${g} 代的頭`);
   }
   return out;
 }
@@ -99,9 +99,9 @@ export function oldGenNotHead(S: State, known: Iterable<Cell>, v: Variant = SPEC
 export function seenGoneUnseenRescued(S: State, known: Iterable<Cell>, v: Variant = SPEC): string[] {
   const out: string[] = [];
   const inViews = new Set(
-    [...rescue(S, v), ...pending(S, v), ...[...S.cells.values()].flatMap((c) => heads(S, c.unit, v))].map(cellKey),
+    [...refRescue(S, v), ...refPending(S, v), ...[...S.cells.values()].flatMap((c) => refHeads(S, c.unit, v))].map(cellKey),
   );
-  const res = new Set(rescue(S, v).map(cellKey));
+  const res = new Set(refRescue(S, v).map(cellKey));
   const ds = dismissed(S);
   for (const c of known) {
     const k = dotKey(c.dot);

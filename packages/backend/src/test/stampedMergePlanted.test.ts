@@ -154,7 +154,7 @@ describe("planted bugs: the simulator's checks must catch each one", () => {
     { bug: "d-gate-after-take", promise: "a stamp too far ahead is deferred, not applied", sc: SKEW, opts: ROGUE, budget: 10, caughtBy: "existing" },
     { bug: "e-deferred-counted-received", promise: "a deferred write is offered again, never counted as received", sc: SKEW, opts: CATCH_UP, budget: 5, caughtBy: "arrivals (added)" },
     { bug: "f-system-settles-conflict", promise: "only a person's write ends a conflict", sc: byName("system writes beside a conflict"), budget: 15, caughtBy: "existing" },
-    { bug: "g-recreate-drops-unseen", promise: "a write the deleter had not seen is never lost", sc: byName("row made again over a row that is there (purged, or only partly held)"), budget: 20, caughtBy: "existing" },
+    { bug: "g-delete-ends-unseen", promise: "a write the deleter had not seen is never lost", sc: byName("row made again over a row that is there (purged, or only partly held)"), budget: 20, caughtBy: "existing" },
     { bug: "i1-real-write-replaces-every-genesis", promise: "a value from before stamps is kept unless seen", sc: byName("genesis values that differ"), budget: 10, caughtBy: "existing" },
     { bug: "i2-whole-unit-deferred", promise: "only the write that is too far ahead waits; the others of its unit are taken now", sc: SKEW, opts: ROGUE, budget: 5, caughtBy: "arrivals (added)" },
     { bug: "body-conflict-drops-offered", promise: "every line either side wrote is in the body or offered back", sc: byName("4.12 body on both sides"), budget: 15, caughtBy: "existing" },

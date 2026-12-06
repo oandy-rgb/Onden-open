@@ -14,7 +14,7 @@ import {
   itemKey,
   life,
   merge,
-  rescue,
+  refRescue,
   rowStateOf,
   type State,
   stateKey,
@@ -41,7 +41,7 @@ export type Action =
   | "cardRemove"
   | "purge"
   | "dismiss";
-export const CARD: Unit = "child:card:a";
+export const REF_CARD: Unit = "child:card:a";
 
 export interface ExploreOptions {
   readonly nodes: number;
@@ -126,12 +126,12 @@ export function localSteps(S: State, at: string, actions: readonly Action[], nex
     if (a === "title") out.push({ op: "write", at, row: ROW, fields: [["title", val("")]] });
     if (a === "slug") out.push({ op: "write", at, row: ROW, fields: [["slug", val("")]] });
     if (a === "rename") out.push({ op: "write", at, row: ROW, fields: [["title", val("t")], ["slug", val("s")]] });
-    if (a === "cardPut") out.push({ op: "write", at, row: ROW, fields: [[CARD, "placed"]] });
-    if (a === "cardRemove") out.push({ op: "write", at, row: ROW, fields: [[CARD, null]] });
+    if (a === "cardPut") out.push({ op: "write", at, row: ROW, fields: [[REF_CARD, "placed"]] });
+    if (a === "cardRemove") out.push({ op: "write", at, row: ROW, fields: [[REF_CARD, null]] });
     if (a === "purge") out.push({ op: "purge", at, row: ROW });
   }
   if (actions.includes("dismiss")) {
-    for (const c of rescue(S, v)) out.push({ op: "dismiss", at, row: ROW, cells: [{ dot: dotKey(c.dot), unit: c.unit }] });
+    for (const c of refRescue(S, v)) out.push({ op: "dismiss", at, row: ROW, cells: [{ dot: dotKey(c.dot), unit: c.unit }] });
   }
   return out;
 }
@@ -189,7 +189,7 @@ export function emptyExploreWorld(opts: ExploreOptions): World {
  * 走遍每一個世界（同一個世界只走一次），每走一步呼叫 `onTransition`，每到一個新世界呼叫 `onWorld`。回傳走到的世界數。
  * `onWorld` 的第二個參數是第一次走到它時的上一個世界（起點是 `null`）。
  */
-export function explore(
+export function exploreRef(
   opts: ExploreOptions,
   hooks: { onWorld?: (w: World, parent: World | null) => void; onTransition?: (t: Transition) => void },
 ): number {

@@ -10,13 +10,13 @@ import {
   compact,
   type Frontier,
   meetFrontiers,
-  dismiss,
+  refDismiss,
   dismissed,
   EMPTY,
   itemKey,
   merge,
   receiveWithFrontier,
-  rescue,
+  refRescue,
   SPEC,
   type State,
   stateKey,
@@ -88,21 +88,21 @@ describe("第 6.6 節第一則：救回清單在每一種到達順序下相同",
   ];
 
   it("第 4 步：乙的救回是 b，丙的救回是 c", () => {
-    expect(rescue(stateAfter(steps, 8, "乙")).map((c) => c.val)).toEqual(["b"]);
-    expect(rescue(stateAfter(steps, 9, "丙")).map((c) => c.val)).toEqual(["c"]);
+    expect(refRescue(stateAfter(steps, 8, "乙")).map((c) => c.val)).toEqual(["b"]);
+    expect(refRescue(stateAfter(steps, 9, "丙")).map((c) => c.val)).toEqual(["c"]);
   });
 
   it("四份狀態的每一種先後與分組：結果相同，救回清單是空的", () => {
     const results = everyGrouping(fourStates(SPEC));
     expect(results.size).toBe(1);
-    expect(rescue([...results.values()][0])).toEqual([]);
+    expect(refRescue([...results.values()][0])).toEqual([]);
   });
 
   it("負向對照：初稿的 `dismiss`（只記按的那幾格）破壞結合律，有一種順序的救回清單裡有 b", () => {
     const v: Variant = { ...SPEC, dismissItems: "clickedOnly" };
     const results = [...everyGrouping(fourStates(v), v).values()];
     expect(results.length).toBeGreaterThan(1);
-    expect(results.some((S) => rescue(S, v).some((c) => c.val === "b"))).toBe(true);
+    expect(results.some((S) => refRescue(S, v).some((c) => c.val === "b"))).toBe(true);
     // 具體的三份：(乙⊔丙按之後)⊔丙按之前 與 乙⊔(丙按之後⊔丙按之前)。
     const [, B, C4, C5] = fourStates(v);
     expect(stateKey(merge(merge(B, C5, v), C4, v))).not.toBe(stateKey(merge(B, merge(C5, C4, v), v)));
@@ -166,9 +166,9 @@ describe("第 6.6 節第三則：按掉要等每一台都收到才能壓實", ()
     const out = runScenario(steps, v);
     let hub = out.states.get("甲")!.get(R)!;
     let other = out.states.get("乙")!.get(R)!;
-    expect(rescue(hub, v).map((c) => c.val)).toEqual(["c"]);
-    expect(rescue(other, v).map((c) => c.val)).toEqual(["c"]);
-    hub = dismiss(hub, { origin: "甲", seq: 3 }, rescue(hub, v), v); // 甲#3：按掉，還沒送出
+    expect(refRescue(hub, v).map((c) => c.val)).toEqual(["c"]);
+    expect(refRescue(other, v).map((c) => c.val)).toEqual(["c"]);
+    hub = refDismiss(hub, { origin: "甲", seq: 3 }, refRescue(hub, v), v); // 甲#3：按掉，還沒送出
     hub = compact(F, hub, v); // 甲照 F 壓實
     hub = receiveWithFrontier(F, hub, other, v); // 甲收到乙（乙還沒收到按掉）
     other = receiveWithFrontier(F, other, hub, v); // 乙收到甲
@@ -181,16 +181,16 @@ describe("第 6.6 節第三則：按掉要等每一台都收到才能壓實", ()
 
   it("照提案（以「按掉」自己的 Dot 判斷）：兩台最後的救回清單都是空的", () => {
     const { hub, other } = play(SPEC);
-    expect(rescue(hub)).toEqual([]);
-    expect(rescue(other)).toEqual([]);
+    expect(refRescue(hub)).toEqual([]);
+    expect(refRescue(other)).toEqual([]);
     expect(rowViewKey(view(hub))).toBe(rowViewKey(view(other)));
   });
 
   it("負向對照第 8 條（用被按掉那筆的號碼判斷）：乙的救回清單永遠留著 c，兩台不一樣", () => {
     const v: Variant = { ...SPEC, stableDismissBy: "itemDots" };
     const { hub, other } = play(v);
-    expect(rescue(hub, v)).toEqual([]);
-    expect(rescue(other, v).map((c) => c.val)).toEqual(["c"]);
+    expect(refRescue(hub, v)).toEqual([]);
+    expect(refRescue(other, v).map((c) => c.val)).toEqual(["c"]);
   });
 });
 
@@ -218,7 +218,7 @@ describe("不照因果順序送達：按掉要等它依賴的刪除也穩定才�
     const out = runScenario(steps, v);
     const n2 = out.states.get("n2")!.get(R)!;
     const n1 = out.states.get("n1")!.get(R)!;
-    expect(rescue(n1, v)).toEqual([]); // n1：刪除之後按掉生效
+    expect(refRescue(n1, v)).toEqual([]); // n1：刪除之後按掉生效
     expect(view(n2, v).heads.title?.map((c) => c.val)).toEqual(["y"]); // n2：這一代還活著
     return {
       compacted: rowViewKey(view(receiveWithFrontier(F, compact(F, n2, v), n1, v), v)),

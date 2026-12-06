@@ -11,7 +11,7 @@ import {
   PreconditionError,
   purge,
   receiveWithFrontier,
-  rowLife,
+  refRowLife,
   stateKey,
   view,
   writeCell,
@@ -23,13 +23,13 @@ const d = (origin: string, seq: number) => ({ origin, seq });
 describe("參考模型：本機操作與檢視", () => {
   it("代數：0 → 建立 1 → 刪除 2 → 重建 3；第幾代 = ceil(life / 2)", () => {
     let S = EMPTY;
-    expect(rowLife(S)).toEqual({ life: 0, gen: 0, alive: false });
+    expect(refRowLife(S)).toEqual({ life: 0, gen: 0, alive: false });
     S = create(S, d("a", 1), [["title", "x"]]);
-    expect(rowLife(S)).toEqual({ life: 1, gen: 1, alive: true });
+    expect(refRowLife(S)).toEqual({ life: 1, gen: 1, alive: true });
     S = purge(S, d("a", 2));
-    expect(rowLife(S)).toEqual({ life: 2, gen: 1, alive: false });
+    expect(refRowLife(S)).toEqual({ life: 2, gen: 1, alive: false });
     S = create(S, d("a", 3), [["title", "y"]]);
-    expect(rowLife(S)).toEqual({ life: 3, gen: 2, alive: true });
+    expect(refRowLife(S)).toEqual({ life: 3, gen: 2, alive: true });
     expect(view(S).heads).toEqual({ title: [{ dot: "a#3", unit: "title", gen: 2, val: "y" }] });
   });
 

@@ -5,7 +5,7 @@
 // the grouping, compared by what the row shows and by what is stored of it. No database.
 import { describe, expect, it } from "vitest";
 import { type Cell, type Stamp, type Unit, canonical, conflictsOf, mergeUnit, writeUnit, GENESIS_STAMP_ORIGIN } from "../spine/stampedMerge/unit.js";
-import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenOfRow, storeText, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
+import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, storeText, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
 import { mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 
@@ -75,7 +75,9 @@ describe("the row merge (rows.ts): the same on every order, with itself, and gro
   };
   const shown = (r: ReturnType<typeof mergeRow>): string => ("rejected" in r ? `rejected ${r.rejected}` : `${r.exists}|${canonical(r.star)}|${[...r.fields].sort(([x], [y]) => (x < y ? -1 : 1)).map(([f, u]) => `${f}=${canonical(u)}`).join(";")}`);
 
-  function states(seed: number): Store[] {
+  /** `purges`: the nodes may also delete the row for good and make it again. The database form (rows.ts) does not keep generations until batch 3 of the
+   *  permanent-delete redesign (store.ts header), so its half takes histories without them; the store's half takes both. */
+  function states(seed: number, purges: boolean): Store[] {
     const rng = makeRng(seed);
     const base = createRow(new Map(), row, st("s", 1, T0), { title: "t", body: "b" });
     const out: Store[] = [];
@@ -85,10 +87,10 @@ describe("the row merge (rows.ts): the same on every order, with itself, and gro
         seq++; clock += 1 + rng.int(5);
         const op = rng.int(10), stamp = st(who, seq, clock);
         const exists = rowOf(s, "note", "n").exists;
-        s = !exists ? (op < 5 ? createRow(new Map([...s].filter(([k]) => k.endsWith("*"))), row, stamp, { title: `${who}new`, body: "x" }) : s)
+        s = !exists ? (op < 5 ? createRow(s, row, stamp, { title: `${who}new`, body: "x" }) : s)
           : op < 4 ? writeField(s, { ...row, field: "title" }, stamp, { value: `${who}${i}` })
-          : op < 7 ? writeField(s, { ...row, field: "body" }, stamp, { value: `${who}b${i}` })
-          : op < 9 ? deleteRow(s, row, stamp, { seen: seenOfRow(s, "note", "n") }) : s;
+          : op < 7 || !purges ? writeField(s, { ...row, field: "body" }, stamp, { value: `${who}b${i}` })
+          : op < 9 ? deleteRow(s, row, stamp) : s;
       }
       out.push(s);
     }
@@ -97,11 +99,11 @@ describe("the row merge (rows.ts): the same on every order, with itself, and gro
 
   it("any order of two states, a state with itself, and the store the same writes make", () => {
     for (let seed = 1; seed <= 60; seed++) {
-      const [a, b, c] = states(seed).map(stateOf) as [RowState, RowState, RowState];
+      const [a, b, c] = states(seed, false).map(stateOf) as [RowState, RowState, RowState];
       for (const [x, y] of [[a, b], [a, c], [b, c]] as const) expect(shown(mergeRow(x, y)), `seed ${seed}: commutative`).toBe(shown(mergeRow(y, x)));
       for (const x of [a, b, c]) expect(shown(mergeRow(x, x)), `seed ${seed}: idempotent`).toBe(shown(mergeRow(undefined, x)));
       // the merge of all three, in the store (where grouping is checked by storeText, bit for bit) in every order and grouping
-      const [sa, sb, sc] = states(seed) as [Store, Store, Store];
+      const [sa, sb, sc] = states(seed, true) as [Store, Store, Store];
       const all = [sa, sb, sc];
       const reference = storeText(mergeStore(mergeStore(sa, sb).store, sc).store);
       for (const order of permutations(all)) expect(storeText(order.reduce((acc, s) => mergeStore(acc, s).store)), `seed ${seed}: an order of three`).toBe(reference);

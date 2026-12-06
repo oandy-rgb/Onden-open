@@ -8,11 +8,11 @@
 //   creation   field → text, for each field that has no own unit: what it shows is what the creation(s) gave it.
 //
 // Invariant: for the same writes, mergeRow over what each database holds shows, field by field, what store.ts `mergeStore` and `rowOf` show (the same heads, the
-// same winner, the same answer to "does the row exist"), including a row made again over a delete: the writes the deleter had seen are gone (`droppedBySeen`), the
+// same winner, the same answer to "does the row exist"), including a row made again over a delete: the writes the deleter had seen are gone (remadeOverDelete.ts `droppedBySeen`; until batch 3 of the permanent-delete redesign the database does not keep generations, so on rows made again over a delete this file and store.ts part ways), the
 // others stay beside the new value. "What a database holds" of a field is `heldOnlyByCreation` below (dbUnits.ts storeUnit stores by it, and stampedRows.test.ts
 // builds each side's RowState by it), so the test and the database cannot keep a field in two different ways.
 
-import { droppedBySeen } from "./store.js";
+import { droppedBySeen } from "./remadeOverDelete.js";
 import { placedSort } from "./rules/place.js";
 import { type Cell, type ConflictRule, type Json, type Rejection, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, describeUnitChange, isResent, mergeUnit, maximalHeads, settleHeads, stampKey, rejectReason } from "./unit.js";
 

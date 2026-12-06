@@ -1,6 +1,6 @@
 # stampedMerge：帶標記的資料怎麼合成同一個結果
 
-> 狀態：現行（最後確認 2026-12-03）。核心與證明。**純函式**：沒有資料庫、沒有通道、沒有畫面、不碰既有寫入路徑。
+> 狀態：現行（最後確認 2026-12-04）。核心與證明。**純函式**：沒有資料庫、沒有通道、沒有畫面、不碰既有寫入路徑。
 > 涵蓋：packages/backend/src/spine/stampedMerge/**
 規則來源：[分散式準備 §4](../../../../../docs/architecture/proposals/distributed-ready-2026-11-12.md)、
 [來源標記](../../../../../docs/architecture/proposals/causal-stamps-2026-11-12.md)、
@@ -13,7 +13,9 @@
 | `index.ts` | 對外的入口：誰可以用什麼；哪些名稱目前沒有產品呼叫者也寫在檔頭 |
 | `dbUnits.ts` | 資料庫那一端（只到單位層）：把資料庫裡某個單位讀成核心的輸入，把合併結果寫回 |
 | `unit.ts` | 一個單位（欄位、JSON 鍵、整列、墓碑）兩邊怎麼合：`mergeUnit`、`writeUnit`、閘門 `rejectReason` |
-| `store.ts` | 一組單位（`(表, 列, 欄位)`）的合併；整列 `*` 與欄位標記的關係；JSON 逐鍵 |
+| `store.ts` | 一組單位（`(表, 列, 欄位)`）的合併；整列 `*` 與欄位標記的關係；JSON 逐鍵；永久刪除的分代、救回清單（`rescue`、`dismiss`、`recover`）（下面「刪除之後再建立」） |
+| `life.ts` | 一列的代數（`lifeOfRow`）與「這筆寫入被結束了嗎」（`isEnded`）：刪的人逐欄位握有什麼、人在救回清單按掉什麼 |
+| `remadeOverDelete.ts` | **只給資料庫那一端**：同一個 id 再建立時帶著刪除的 `seen`、丟掉它涵蓋的欄位寫入（`seenByDelete`、`droppedBySeen`）；永久刪除重做第 3 批連同這個檔一起拿掉 |
 | `body.ts` | 內文兩邊都改過：呼叫既有的 `mergeBody`（注入），找不到基底就兩份都留；`shownBodyOf` 是「這則筆記現在顯示什麼」的純函式（檢視，不寫回；下面「內文的頭合起來是檢視」） |
 | `anchorMerge.ts` | 幾個頭合成的文字上的錨點：`mergeAnchors`（只由 `body.ts` `resolveBodyAnchors` 呼叫） |
 | `anchorUnit.ts` | 一則筆記的錨點單位怎麼讀、怎麼檢查：`parseAnchorUnit`（存下來的文字）、`usableFact`（呼叫者給的值），外來的值只經過這一處 |
@@ -97,8 +99,8 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
   這也是為什麼**系統寫入不寫到有衝突的單位**（`writeUnit(..., "system")` 原樣回傳）：只看過勝出的那個頭，`saw` 說不出來，
   之後任何看過這筆系統寫入的寫入都會被當成也看過同來源較早的頭。只有人的寫入（看過所有頭）能結束衝突。
   頂層筆記換空間時伴隨的 `parent`／`sort` 標記也只看過勝出的那一筆，但它寫在一個人的寫入裡，而且照 `saw` 說得出來的範圍把被蓋住的頭（勝出那一筆的來源較早的）在寫的那台也丟掉，所以每台相同（下面「筆記的空間跟著它的樹」）。
-- 重新建立一列（`createRow` 遇到已在的列，例如永久刪除後在別台重建、算出來的 id 在第二台又建一次）：新的 `*` 涵蓋舊的 `*`，
-  每個本機已有值的欄位另外帶同一個標記寫一筆，涵蓋該欄位的頭；沒看過的寫入留成衝突。
+- 重新建立一列（永久刪除後在別台重建、算出來的 id 在第二台又建一次）：純函式的 `store.ts` 是新的一代（下面「刪除之後再建立」）；
+  資料庫那一端到永久刪除重做第 3 批之前照舊：新的 `*` 涵蓋舊的 `*`，每個本機已有值的欄位另外帶同一個標記寫一筆，涵蓋該欄位的頭；沒看過的寫入留成衝突。
 - 創世值也有「看過」：真實寫入的 `saw` 記它看過的創世值（以內容命名）。在 x 上寫 x2 取代 x，不取代另一台的創世值 y；y 留成衝突。
 - 標記的時鐘超前超過上限是**延後**（`deferred`），不是拒絕：收件端的時鐘會追上，被延後的寫入要再送一次，而且不可把「我已有某來源到第幾號」記過它。
   一個單位裡只有超前的那一筆延後，其他的照收。拒絕只留給格式錯與同編號不同內容。
@@ -170,8 +172,13 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 
 ### 刪除之後再建立
 
-永久刪除寫一個墓碑，它的 `meta.seen` 是刪的人當時看過的（每個來源最大的序號）。**一則筆記的**永久刪除（migration 240，資料形狀 9）另外算進刪的人當時的**進度**：它自己在這筆交易之前的每一筆寫入，和每個別的來源在每個帶走的標籤都連續握有到的號碼裡最小的那個（`sync_progress_seen`；標籤清單 `sync_carried_labels()` ＝ `CARRIED_LABELS`，`stampedBundleSources` 對照）。收過的寫入就是看過的，不管它寫的是哪一個單位：掛在筆記上、在自己的交易裡寫的列（補找錨點、個人的模組設定）也在裡面（PR #2024 第 1 輪審查第 3 點）。同一個 id 再建立時，新的 `*` 把這個 `seen` 帶在自己的 `meta`（migration 206 的觸發器與 `createRow`），
-所以**刪的人看過**的欄位寫入不再是新值旁邊的頭（`droppedBySeen`，`store.ts`）；刪的人**沒看過**的寫入留下，成為衝突（它的作者看得到）。收到永久刪除時，沒看過刪除的寫入不再有列可存：回報在 `lateEdits`（`rules/trash.ts` 的 `recoverLateEdits`），由呼叫者還給作者。
+**純函式的 `store.ts` 已經分代**（[永久刪除重新設計](../../../../../docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 1 批）：`*` 留每一筆建立與永久刪除（代數＝最大的那一筆，只會變大，`life.ts`），
+每筆寫入帶它那一代（`unit.ts` `gen`），`saw` 只談同一代；永久刪除逐欄位記刪的人握有什麼，同一代裡它握有的寫入被結束，沒握有的進救回清單（`rescue`），由人「存成新筆記」（`recover`）或「不要了」（`dismiss`）。
+合併只做聯集再去掉被結束、被同一代取代的，不寫任何新的標記。窮舉、負向對照與固定情境：`stampedExhaustive`、`stampedExhaustivePlanted`、`stampedLife`、`stampedLifeAlgebra`。
+**下面到「筆記以同一個 id 重建時」一節是資料庫那一端今天的規則**（第 3 批改寫這一段，`rows.ts`、`dbRows.ts` 讀 `remadeOverDelete.ts`）：
+
+永久刪除寫一個墓碑，它的 `meta.seen` 是刪的人當時看過的（每個來源最大的序號）。**一則筆記的**永久刪除（migration 240，資料形狀 9）另外算進刪的人當時的**進度**：它自己在這筆交易之前的每一筆寫入，和每個別的來源在每個帶走的標籤都連續握有到的號碼裡最小的那個（`sync_progress_seen`；標籤清單 `sync_carried_labels()` ＝ `CARRIED_LABELS`，`stampedBundleSources` 對照）。收過的寫入就是看過的，不管它寫的是哪一個單位：掛在筆記上、在自己的交易裡寫的列（補找錨點、個人的模組設定）也在裡面（PR #2024 第 1 輪審查第 3 點）。同一個 id 再建立時，新的 `*` 把這個 `seen` 帶在自己的 `meta`（migration 206 的觸發器），
+所以**刪的人看過**的欄位寫入不再是新值旁邊的頭（`droppedBySeen`，`remadeOverDelete.ts`）；刪的人**沒看過**的寫入留下，成為衝突（它的作者看得到）。收到永久刪除時，沒看過刪除的寫入不再有列可存：回報在 `lateEdits`（`rules/trash.ts` 的 `recoverLateEdits`），由呼叫者還給作者。
 
 ### 筆記以同一個 id 重建時，握有掛在它上面的列的節點把它們再送出（issue #2019，#1974 第 3 項，業主 2026-11-23 選甲）
 
@@ -314,10 +321,10 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
   產生器的全域狀態（`stampedBundleWorld.ts` 的 `ROW_TURNS`）讓單跑 P3 時寫入不同，所以要整個檔、同一個順序（那個檔現在每個測試先 `resetRowTurns`，種子每次新的，這個順序已經不存在）。
   手寫的幾種「永久刪除再以同一 id 重建」順序裡，收件那台確實會寫出這個欄位標記（A 把 N 丟進垃圾桶、B 沒看到就永久刪除再以同一 id 重建；收到時 A 的 `deleted` 換成 `(B, 重建的序號)`、`saw` 空），
   但之後那一列都被整列送過去，兩台、三台都相同；永遠送不到的那一步還沒找到，所以沒有 `it.fails` 釘住。
-- **永久刪除的 `seen` 是整列每台裝置一個號碼，結束的不只是刪的人看過的**（issue #2212，模擬器新種子找到，屬於合併核心，要業主決定）：`droppedBySeen` 以重建帶的 `seen`（每台裝置一個最大序號）結束欄位寫入，
+- **永久刪除的 `seen` 是整列每台裝置一個號碼，結束的不只是刪的人看過的**（issue #2212；純函式的 `store.ts` 已由分代修正，資料庫那一端等第 3 批）：`droppedBySeen` 以重建帶的 `seen`（每台裝置一個最大序號）結束欄位寫入，
   刪的人收到某台較晚的一筆、沒收到同一台較早的一筆時，較早那筆也被結束（輸入遺失，不留衝突、不還給作者）；被結束的寫入改掉的建立值，若那個建立仍是 `*` 的頭（刪的人沒握過它），又成為衝突（作者自己改掉的值回來）。
-  要讓 `seen` 說出看過哪些單位，改的是資料形狀 9（migration 240）墓碑 `meta.seen` 的意思。固定在 `stampedMergeFindings.test.ts` 的 finding 1、4（`it.fails`）。
-  模擬器的不變式 1、3 以紀錄判斷這條規則（`test/helpers/stampedSim/runner.ts` `endedByDelete`：刪的人當時握有的寫入、重建的人當時握有的刪除），所以只有這一類會讓它們紅。
+  要讓 `seen` 說出看過哪些單位，改的是資料形狀 9（migration 240）墓碑 `meta.seen` 的意思。`stampedMergeFindings.test.ts` 的 finding 1、4 在分代的 `store.ts` 上已是一般測試。
+  模擬器的不變式 1、3 以紀錄分代判斷（`test/helpers/stampedSim/runner.ts` `endedByDelete`：一筆寫入被結束＝它那一代已死而且刪掉那一代的人握有它，或人按掉了它）。
 
 
 - **擴大範圍時，讀者握有的進度以下、範圍外的舊列不會補送**：I5 只管「包扣下的寫入」（下面「讀者範圍外的寫入」）。一個節點用快照加入時沒拿到的空間（快照就不帶），之後讀者成了那個空間的成員，那個空間裡在它 `have` 以下的列（空間本身、舊筆記）永遠不會送；只有之後的寫入會到，掛在不在的空間上的筆記建不起來。範圍變大時要整份重送那些列（或分空間的 `have`）。
@@ -530,7 +537,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
     **跟著建立的欄位不另存標記列**（migration 243，issue #2157 業主選甲：帶 id）：欄位沒有自己的標記、只跟著 `*` 時，放不下的 id 存在那一列的 `*` 標記的 `kept_value`（`{"refs": {欄位: 單位文字}}`），不再另建一列「建立標記的複本」——那一列存不存取決於存的當下被指的列在不在，所以兩台握有相同的寫入卻有不同的標記（A 開專注在擁有者讀不到的任務上、送到擁有者的節點）。`*` 的 `kept_value` 不送、不比（`readStampsOf` 不帶；兩台比的標記本來就不含它）；讀單位的值的每一處都經 `sync_kept_ref`（欄位是空的、單位沒有自己的標記列時），有兩種讀法：**比與帶**（結尾與摘要比的值、包與快照帶的值與文字：`snapshotTables.ts` `KEPT_REF_UNITS` 產生的 `keptColumns`，`unitTextsSql` 預設）只在被指的列不在這台時讀留著的 id，所以被指的列回來卻沒補回的欄位看得出來；**引擎**（合併讀本機狀態的 `loadLocal`、`readUnit`）不論被指的列在不在都讀留著的 id，也就是那筆寫入說的值，所以合併不會只在一台把欄位補回（筆記的 `parent` 兩條路都不補，見下；之前留在複本列上的 id 也是這樣讀）。帶的值不是 `override`（那是「改寫後才帶」，`carriedActorColumns` 依它判斷哪些欄位原樣帶出）。推導空間的 `orphanedInto` 讀被清空的父層也是同一條：自己的 `parent` 標記列，否則 `*`。清單 `KEPT_REF_UNITS` 與 `clearedOnDelete` 是同一份（`dbUnits.ts` 載入時比對，不同就啟動不了）。快照帶出去的列也一樣：放不下的欄位寫 NULL、id 留在 `*`（`withMissingRefsKept`；之前原樣寫進欄位，加入失敗在外鍵上）。同一個 id 的列之後在這台出現（合併建列、快照、這台自己建；例如權限恢復後收到那則任務），留著它的欄位補回、留的 id 拿掉，不蓋標記，每台自己算出同一個結果（`sync_restore_kept_ids`，被指的表的 AFTER INSERT；#1974 第 2 項甲）——**筆記的 `parent` 除外**，見「接上傳輸前必須完成」。寫的一方也同一條規則：在建立那一列的同一個交易裡寫的欄位，`sync_stamp_put_over` 會存一列和建立同一個標記、`saw` 是空的複本，收的一方本來就把它併進建立，現在寫的一方也不留（`sync_stamps_copy_of_creation_folded`，只看本機寫入、旁邊沒有其他頭、沒有留值或 `meta`）。
     有自己標記列的單位，留下的 id 照舊存在它自己的標記上（`kept_value`，握有那一列也一樣；欄位照舊是 NULL，因為它指的那一列不在了）：寫回時欄位指向不在的列就存（`storeUnit`），資料庫清空欄位而沒有寫標記時由觸發器存（`sync_keep_emptied_id`：合併時觸發器站在一旁；段落列的標記歸在筆記之下，同一個語句先刪了筆記也沒有標記——產品的永久刪除一個語句刪掉筆記與底下的任務，列被刪時是否還指著任務取決於順序）。載入時標記的值優先於欄位；本機下一次寫那個單位時清掉（`sync_stamps_kept_value_cleared`）。從帶來的值建列時，指向不在的列的欄位是 NULL（`clearMissingRefs`，資料庫在那一列刪掉時也是這樣留下的）：之前那一列根本建不起來（4.9 的 `missing-ref`，`it.fails`「10」）。查「那一列在不在」都是被指的鍵上的一次查找，用那個鍵自己的型別（觸發器的參數帶著被指的表與欄，`dbUnits.ts` `namedRowHere` 讀外鍵的型別；第十輪第 1 點，之前是 `::text` 比對，讀整張表）；觸發器在沒有匯入、筆記也還在時一開始就返回。`anchorSaveCost`「keeping an emptied id costs a look-up」量一般存檔與一包有父層的筆記的讀取量。
   - **4.9 的 `hanging` 回報對這三張表不會發生**：一列到了、它的筆記這台已經永久刪除，走的是這條規則（列跟著筆記走了），不是 `makeCarriedRow` 的 `missing-ref`，所以不通知建立的人——筆記自己的墓碑就是訊息。這條規則的前提是「收件那台沒有一則筆記，只可能是它刪了」：握有整個工作區的節點才成立。**範圍同步（#1769，分空間的包）會打破這個前提**（收件那台沒有那則筆記，可能只是它不在範圍內），那一批要有自己的規則（見「接上傳輸前必須完成」）。
-  - 筆記還在時刪的列照舊寫墓碑（`sync_stamp_row_deleted`，和 `sync_stamp_trigger` 刪除那一段相同）；同一個鍵再被插入時，舊的欄位標記清掉，欄位跟著新的建立走（`sync_rows_made_afresh`），而且新的建立在 `meta.seen` 說它蓋過了哪些舊的寫入（和刪除後再建立同一個機制，`store.ts` `droppedBySeen`），所以別台也丟掉同樣那些，不會留成頭（第九輪第 5 點 c）。
+  - 筆記還在時刪的列照舊寫墓碑（`sync_stamp_row_deleted`，和 `sync_stamp_trigger` 刪除那一段相同）；同一個鍵再被插入時，舊的欄位標記清掉，欄位跟著新的建立走（`sync_rows_made_afresh`），而且新的建立在 `meta.seen` 說它蓋過了哪些舊的寫入（和刪除後再建立同一個機制，`remadeOverDelete.ts` `droppedBySeen`），所以別台也丟掉同樣那些，不會留成頭（第九輪第 5 點 c）。
   - 跟著筆記走的列、這台不建的列，不出事件（第九輪第 5 點 b）。
   - 列的工作區必須是它筆記的（`sync_rows_in_their_notes_workspace`，每次新增與更新；`content_nodes` 沒有 `(workspace_id, id)` 的唯一鍵可以讓外鍵指，所以由寫入端擋，合併時是 `bundle_malformed`）。
   測試：`anchorsReplicated`「round 5, 1 / round 6, 3」（三種：刪除前已送、刪除前有沒送的錨點寫入、單位有衝突；兩種到達順序；兩台的標記集合相同，那則筆記的列的鍵與它的字都不在）、「round 5, 1: … moves one of its paragraphs into a child note」、「round 6, 2 (a)／(b)／(c)」（產品的搬移：單一段落的「獨立出去」與選取的範圍兩種，後者走 `carryBlockRow`；兩種到達順序）、「round 8, 1 (a)／(b)」與「round 8, 2」（三台的星狀，兩種：兩筆並行的任務寫入；握有者的欄位不同而路上沒有有值的寫入）。每一則交換到穩定之後**再交換一輪**，再用空的 `have` **整份重送一次**（第九輪第 5 點 d：送的是每台存下來的狀態，不是空包），斷言什麼都沒變、沒有拒收，標記與頭（連同留著的值與記號）每台相同。「round 9, 1」（產品的永久刪除，任務與子筆記兩種欄位、兩種鍵的順序、第三台晚到）、「round 9, 2」（屬性值、JSON 鍵：刪除的那台搜不到那些字）、「round 9, 5 c」。

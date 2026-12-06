@@ -15,6 +15,7 @@ import { centeredIn, insertedSize, undoTarget, usePageImagesController, visibleP
 import { useImageUpload } from "../hooks/useImageUpload";
 import { InkRegionLayer, PageClipboardButtons, PageImageLayer, QUOTE_TOOL, SELECT_TOOL, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
 import { usePageClipboard } from "../hooks/usePageClipboard";
+import { SaveStickerButton } from "./stickers";
 import { inkRegionEmbedText, titleNamesNote } from "../lib/inkRegionQuote";
 import { onInkRegionFocus, takeInkRegionFocus } from "../lib/inkRegionFocus";
 import { copyText } from "../lib/clipboard";
@@ -466,6 +467,7 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
               onPenSeen={input.onPenSeen}
               job={{ label: t("Selected area"), actions: <>
                 <Pressable type="button" className="ink-region-copy" data-page-copy onClick={clip.copy}>{t("Copy")}</Pressable>
+                <SaveStickerButton take={clip.take} className="ink-region-cancel" />
                 <Pressable type="button" className="ink-region-cancel" data-page-paste onClick={clip.paste}>{t("Paste")}</Pressable>
                 <Pressable type="button" className="ink-region-cancel" onClick={() => clip.setFrame(null)}>{t("Cancel")}</Pressable>
               </> }}

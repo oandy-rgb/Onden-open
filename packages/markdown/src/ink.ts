@@ -65,6 +65,11 @@ export {
 } from "./inkFormat.js";
 export { INK_DATA_ATTR, BOARD_INK_ATTR, NOTE_INK_ATTR, HANDWRITING_LAYOUT, INK_PAGE_ATTRS, isInkPageAttr, INK_SHAPE_KINDS, INK_KINDS, INK_KIND_ATTR, isInkKind, type InkKind } from "./sharedContract.js";
 export { diffInk, isEmptyInkDiff, type InkDiff } from "./inkDiff.js";
+// A sticker's content is a piece of a handwriting page (sticker.ts): its strokes and shapes are this format's.
+export {
+  STICKER_LIMITS, decodeSticker, encodeSticker, stickerNameLength, stickerWriteProblem, stickerReceiveProblem, stickerImageTypeOf, stickerImageExts,
+  type StickerContent,
+} from "./sticker.js";
 export { inkChangeSummary, inkChangeView, type InkChangeSummary } from "./inkChange.js";
 export { INK_REGION_MIN, clampInkRegion, formatInkRegion, parseInkRegion, type InkRegion } from "./inkRegion.js";
 export { INK_SHAPE_FILL_ALPHA, INK_SHAPE_MIN_SIDE, inkShapeFillPolygon, inkShapeIsDrawable, inkShapeIsFilled, inkShapePathD, inkShapePolylines } from "./inkShapes.js";

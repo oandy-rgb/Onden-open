@@ -212,7 +212,9 @@ function asPoint(v: unknown): InkPoint | null {
   return v.length === 2 ? v as InkPoint : finite(v[2]) ? [v[0], v[1], v[2]] : [v[0], v[1]];
 }
 
-function asStroke(v: unknown): InkStroke | null {
+/** One stored stroke repaired to a drawable one, or null when nothing can draw it (no id, no readable point). Fields this version does not know stay on it.
+ *  The one reader of a stroke: a page (below) and a sticker (sticker.ts) both use it. */
+export function asStroke(v: unknown): InkStroke | null {
   if (!isRecord(v) || typeof v.id !== "string" || !v.id || !Array.isArray(v.points)) return null;
   const points = v.points.map(asPoint).filter((p): p is InkPoint => p !== null);
   if (!points.length) return null;
@@ -240,7 +242,8 @@ function asErased(v: unknown): ErasedIntervals {
 
 const SHAPE_KINDS: ReadonlySet<unknown> = new Set<InkShapeKind>([...INK_SHAPE_KINDS, "circle"]);
 const isPair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && finite(v[0]) && finite(v[1]);
-function asShape(v: unknown): InkShape | null {
+/** One stored shape, or null when it has no id or kind; a kind this version does not know is kept whole. The one reader of a shape (pages and stickers). */
+export function asShape(v: unknown): InkShape | null {
   if (!isRecord(v) || typeof v.id !== "string" || typeof v.kind !== "string" || !v.kind) return null;
   // A kind this version does not know has geometry it cannot validate: keep it
   // whole (the renderers skip it) rather than drop it from the stored drawing.

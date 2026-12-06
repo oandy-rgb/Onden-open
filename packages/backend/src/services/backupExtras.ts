@@ -8,6 +8,8 @@
 //     rss         the subscriptions of the spaces they belong to
 //     prefs       personal settings that follow them between devices (actor_prefs)
 //     moduleSettings   their per-tag module settings (actor_module_settings)
+//     stickers    their stickers (stickers, migration 259), the ones in "recently deleted" too. A sticker names its pictures by hash;
+//                 `files` says which stored file holds each, and the backup puts those files in attachments/ (backupArchive.ts).
 //   written for the workspace, for the notes, tags and spaces the backup holds:
 //     functionRefs     the functions a tag or space provides (function_refs rows with no view id). NOT the saved views (a
 //                      note's or tag's `views`), a task's own reference or a card's review reference: their carriers
@@ -29,6 +31,10 @@ import { db } from "../dbKysely.js";
 import { carriedActorId } from "../spine/authority.js";
 import type { ActorCtx } from "../types.js";
 import { isPrefKey, parsePref } from "./actorPrefs.js";
+import { STICKER_LIMITS, decodeSticker, encodeSticker, stickerImageExts, stickerReceiveProblem } from "@onden/markdown/ink";
+import type { Readable } from "node:stream";
+import { storeMedia } from "./media.js";
+import { stickerImageFile } from "./stickers.js";
 
 export const EXTRAS_VERSION = 1;
 
@@ -42,6 +48,12 @@ export type BackupExtras = {
   }>;
   prefs: Array<{ key: string; value: unknown }>;
   moduleSettings: Array<{ tag_id: string; settings: unknown }>;
+  stickers: Array<{
+    id: string; name: string; set_name: string; content: unknown; source: string; origin: unknown; author: string; licence: string; favourite: boolean;
+    deleted_at: string | null; created_at: string;
+    /** The stored file of each of its pictures (imported_media: hash and extension → file), for the backup to carry. */
+    files: Array<{ hash: string; filename: string }>;
+  }>;
   functionRefs: Array<{ holder_node_id: string | null; holder_space_id: string | null; function_id: string; config: Record<string, unknown> }>;
   modules: { modules: string[] | null; modules_off: string[]; modules_confirmed: string[] | null } | null;
   site: { title: string; home_node_id: string | null; payload: unknown; artifact_ref: string | null; created_at: string } | null;
@@ -69,6 +81,16 @@ export async function collectExtras(workspaceId: string, actorId: string, owner:
     .map((r) => ({ key: r.key, value: r.value }));
   const moduleSettings = (await db.selectFrom("actor_module_settings").select(["tag_id", "settings"]).where("actor_id", "=", actorId).execute())
     .map((r) => ({ tag_id: r.tag_id, settings: r.settings }));
+  const stickers = (await db.selectFrom("stickers")
+    .select(["id", "name", "set_name", "content", "source", "origin", "author", "licence", "favourite", "deleted_at", "created_at"])
+    .where("workspace_id", "=", workspaceId).where("actor_id", "=", actorId).orderBy("created_at").orderBy("id").execute())
+    .map((r) => ({ ...r, deleted_at: r.deleted_at ? iso(r.deleted_at as Date) : null, created_at: iso(r.created_at as Date), files: [] as Array<{ hash: string; filename: string }> }));
+  for (const sticker of stickers) {
+    for (const image of decodeSticker(sticker.content)?.images ?? []) {
+      const filename = await stickerImageFile(workspaceId, actorId, image.hash, image.type);
+      if (filename && !sticker.files.some((f) => f.hash === image.hash)) sticker.files.push({ hash: image.hash, filename });
+    }
+  }
 
   const functionRefs = (await db.selectFrom("function_refs").select(["holder_node_id", "holder_space_id", "function_id", "config"])
     .where("workspace_id", "=", workspaceId).where("instance", "=", "").where("function_id", "not in", CARRIED_BY_THE_NOTE)
@@ -85,7 +107,7 @@ export async function collectExtras(workspaceId: string, actorId: string, owner:
       .where("workspace_id", "=", workspaceId).orderBy("created_at", "desc").limit(1).executeTakeFirst();
     if (snap) site = { title: snap.title, home_node_id: snap.home_node_id, payload: snap.payload, artifact_ref: snap.artifact_ref, created_at: iso(snap.created_at as Date) };
   }
-  return { version: EXTRAS_VERSION, review, focus, rss, prefs, moduleSettings, functionRefs, modules, site };
+  return { version: EXTRAS_VERSION, review, focus, rss, prefs, moduleSettings, stickers, functionRefs, modules, site };
 }
 
 const rowsOf = <T extends z.ZodType>(shape: T) => z.array(shape).max(200_000).catch([]);
@@ -99,6 +121,12 @@ const extrasSchema = z.object({
   })),
   prefs: rowsOf(z.object({ key: z.string(), value: z.unknown() })),
   moduleSettings: rowsOf(z.object({ tag_id: z.string(), settings: z.unknown() })),
+  // a backup made before stickers has none
+  stickers: rowsOf(z.object({
+    id: z.string().uuid(), name: z.string(), set_name: z.string(), content: z.unknown(), source: z.string(), origin: z.unknown(), author: z.string(), licence: z.string(),
+    favourite: z.boolean(), deleted_at: z.string().nullable(), created_at: z.string(),
+    files: z.array(z.object({ hash: z.string(), filename: z.string() })).max(STICKER_LIMITS.images * 4).catch([]),
+  })).default([]),
   functionRefs: rowsOf(z.object({
     holder_node_id: z.string().nullable(), holder_space_id: z.string().nullable(), function_id: z.string().min(1).max(64),
     config: z.record(z.string(), z.unknown()).catch({}),
@@ -114,7 +142,9 @@ export function parseExtras(raw: unknown): BackupExtras | null {
   return parsed.success ? parsed.data as BackupExtras : null;
 }
 
-export type ExtrasImport = { review: number; focus: number; rss: number; prefs: number; moduleSettings: number; modules: boolean; site: boolean; /** Functions of tags or spaces that did not come across. */ functionsLeftOut: number };
+export type ExtrasImport = { review: number; focus: number; rss: number; prefs: number; moduleSettings: number; stickers: number; modules: boolean; site: boolean; /** Functions of tags or spaces that did not come across. */ functionsLeftOut: number;
+  /** Pictures of stickers that did not come across: the backup has no file for one, or the file stored here is not the one the sticker names (another hash). */
+  stickerPicturesLeftOut: number };
 
 /** Write the functions a backup's tags (and, in a move, spaces) provided. `ids` maps a backup tag id to its id here, `spaces`
  *  a backup space id to the new one; `only` limits it to holders the restore just made (an ordinary restore never touches a
@@ -163,11 +193,11 @@ export async function planRssIds(extras: BackupExtras, spaces: ReadonlyMap<strin
  *  restored is skipped. */
 export async function importExtras(
   workspaceId: string, by: ActorCtx, extras: BackupExtras, ids: Map<string, string>, spaces: Map<string, string>, owner: boolean,
-  rssIds?: ReadonlyMap<string, string>,
+  rssIds?: ReadonlyMap<string, string>, attachment?: (filename: string) => Promise<{ stream: Readable; size: number } | null>,
 ): Promise<ExtrasImport> {
   // `actorId` keys the restorer's own personal rows (whose they are); a carried "who did this" column records carriedActorId(by) (spine/authority.ts).
   const actorId = by.id;
-  const done: ExtrasImport = { review: 0, focus: 0, rss: 0, prefs: 0, moduleSettings: 0, modules: false, site: false, functionsLeftOut: 0 };
+  const done: ExtrasImport = { review: 0, focus: 0, rss: 0, prefs: 0, moduleSettings: 0, stickers: 0, modules: false, site: false, functionsLeftOut: 0, stickerPicturesLeftOut: 0 };
   const mapped = (id: string | null) => (id ? ids.get(id) ?? null : null);
 
   for (const r of extras.review) {
@@ -213,6 +243,32 @@ export async function importExtras(
     await db.insertInto("actor_module_settings").values({ actor_id: actorId, tag_id: tagId, settings })
       .onConflict((c) => c.columns(["actor_id", "tag_id"]).doUpdateSet({ settings, updated_at: new Date().toISOString() })).execute();
     done.moduleSettings++;
+  }
+  for (const r of extras.stickers) {
+    // the same checks as a save (services/stickers.ts), but the limits: a sticker another version saved within its own limits comes across
+    const content = decodeSticker(r.content);
+    if (!content || stickerReceiveProblem(content) || !Number.isFinite(Date.parse(r.created_at)) || (r.deleted_at && !Number.isFinite(Date.parse(r.deleted_at)))) continue;
+    const taken = await db.selectFrom("stickers").select("id").where("id", "=", r.id).executeTakeFirst();
+    await db.insertInto("stickers").values({
+      id: taken ? randomUUID() : r.id, workspace_id: workspaceId, actor_id: actorId, name: r.name, set_name: r.set_name, content: encodeSticker(content),
+      source: r.source, origin: r.origin === null || r.origin === undefined ? null : JSON.stringify(r.origin), author: r.author, licence: r.licence,
+      favourite: r.favourite, deleted_at: r.deleted_at, created_at: r.created_at,
+    }).execute();
+    // its pictures: the file the backup carried, stored again through the import path, which knows it by its hash for this person (one file per hash;
+    // a file left on disk by a move that then rolled back is an unused file, as for a note's). The sticker finds its picture by (hash, type)
+    // (stickerImageFile): when no stored file answers that after the import, the picture did not come across, and the report says so.
+    for (const image of content.images) {
+      const file = r.files.find((f) => f.hash === image.hash);
+      const ext = stickerImageExts(image.type).find((e) => file?.filename.endsWith(e));
+      const source = file && ext && attachment ? await attachment(file.filename) : null;
+      if (source && ext) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of source.stream) chunks.push(chunk as Buffer);
+        await storeMedia(Buffer.concat(chunks), ext, { actor: by, workspaceId, origin: "import", spaceId: null });
+      }
+      if (!(await stickerImageFile(workspaceId, actorId, image.hash, image.type))) done.stickerPicturesLeftOut++;
+    }
+    done.stickers++;
   }
   done.functionsLeftOut = (await importFunctionRefs(workspaceId, by, extras.functionRefs, ids, spaces)).left_out;
   if (owner && extras.modules) {

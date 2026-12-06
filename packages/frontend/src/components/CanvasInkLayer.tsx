@@ -5,6 +5,7 @@ import { BOARD_INK_ATTR, inkHasContent } from "@onden/markdown/ink";
 import { createCommittedRenderer, type ICommittedRenderer } from "../lib/ink/committed";
 import { InkEngine } from "../lib/ink/engine";
 import { useDrawingRestoreSerial } from "../hooks/useDrawingRestoreSerial";
+import { SaveStickerButton } from "./stickers";
 import { InkSaver, isEmptyInkClip, registerInkEdit, usePenShortcutTool, type InkClip, type InkSelection } from "../lib/ink";
 import { flowInkTransform } from "../lib/ink/flowTransform";
 import type { InkActiveTool, InkDocument } from "../lib/ink/types";
@@ -337,6 +338,12 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
     return () => el.removeEventListener("wheel", onWheel);
   }, [penActive, reactFlow, minZoom, maxZoom]);
 
+  /** The selected ink as the copy takes it (the copy, and 「存成貼紙」). */
+  const takeSelection = useCallback((): InkClip | null => {
+    const picked = selectionRef.current;
+    const clip = picked ? engineRef.current?.copyItems(picked) ?? null : null;
+    return clip && !isEmptyInkClip(clip) ? clip : null;
+  }, []);
   // ── Selection by area ─────────────────────────────────────────────────────
   useImperativeHandle(handleRef, () => ({
     selectIn: ({ x1, y1, x2, y2 }) => {
@@ -354,17 +361,13 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
       changeSelection(null);
       return true;
     },
-    copySelection: () => {
-      const picked = selectionRef.current;
-      const clip = picked && engineRef.current ? engineRef.current.copyItems(picked) : null;
-      return isEmptyInkClip(clip) ? null : clip;
-    },
+    copySelection: takeSelection,
     pasteClip: (clip, dx, dy) => {
       const added = engineRef.current?.pasteClip(clip, dx, dy) ?? null;
       if (added) changeSelection(added);
       return !!added;
     },
-  }), [changeSelection]);
+  }), [changeSelection, takeSelection]);
 
   // Pen mode draws; it does not select.
   useEffect(() => { if (penActive && selectionRef.current) changeSelection(null); }, [penActive, changeSelection]);
@@ -425,6 +428,18 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
           } as React.CSSProperties}
           onPointerDown={dragBox}
         />
+      )}
+      {box && (
+        <div
+          className="canvas-ink-selection-actions"
+          style={{
+            "--ink-sel-x": `${viewport.x + box.x1 * viewport.zoom - 4}px`,
+            "--ink-sel-y": `${viewport.y + box.y1 * viewport.zoom - 4}px`,
+            "--ink-sel-h": `${(box.y2 - box.y1) * viewport.zoom + 8}px`,
+          } as React.CSSProperties}
+        >
+          <SaveStickerButton take={() => { const ink = takeSelection(); return ink ? { ink } : null; }} className="canvas-ink-save-sticker" />
+        </div>
       )}
       <canvas ref={wetRef} className="canvas-ink-wet" />
       <div

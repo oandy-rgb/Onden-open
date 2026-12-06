@@ -966,13 +966,43 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # Lean pilot (issue #2332): the permanent-delete model and its proofs in formal/lean, and the differential test against the
+  # merge core. Weekly only (owner, 2026-12-04: Lean never runs on the laptop, and not on every push). A compile error is red;
+  # a theorem still proved with `sorry` is listed in the summary, not a failure (formal/lean/scripts/build.sh).
+  scheduled-lean:
+    name: Scheduled weekly — Lean model and proofs
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' && inputs.extended == 'weekly'
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lean (elan, then the version formal/lean/lean-toolchain pins)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          bash "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the model and the proofs (lists every sorry; fails if a proved theorem uses sorry)
+        working-directory: formal/lean
+        run: bash scripts/build.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Differential test (the model's executable against the merge core, without permanent deletes)
+        working-directory: packages/backend
+        env:
+          ONDEN_REQUIRE_LEAN: "1"
+        run: npm run test:lean
+
   # One issue collects every scheduled red: a comment per run (job, test names, seed lines, run link; no log text, which
   # could carry a note's words). Full-stack E2E reds already listed in packages/frontend/e2e/known-red-baseline.json are
   # counted, not listed, until main is green; that list only shrinks (scripts/ratchetLib.mjs).
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly]
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly, scheduled-lean]
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && github.repository == 'oandy-rgb/Onden-open'
     permissions:
       contents: read

@@ -3,18 +3,22 @@
 #   1. a test file whose tests depend on each other turns it red, and the message names the file, the run and the seed;
 #   2. an order-independent file passes, and each run uses a different seed;
 #   3. above MAX_FILES it runs the biggest changes and LISTS the rest, never skipping silently;
-#   4. past REPEAT_BUDGET_SECONDS it starts no new run, LISTS the runs left (files with no run apart) and passes.
+#   4. past REPEAT_BUDGET_SECONDS it starts no new run, LISTS the runs left (files with no run apart) and passes;
+#   5. a changed file the package's vitest config excludes (a fuzz or Lean test) is skipped by name, not run into
+#      "No test files found", while an ordinary changed file next to it still runs.
 # The fixtures are in scripts/ci/fixtures (no suite collects them); they are copied into packages/markdown as *.test.ts for the
-# run and removed on exit.
+# run (the excluded one into packages/backend as a *.lean.test.ts, which that config leaves to vitest.lean.config.ts) and removed on exit.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 dir=packages/markdown/src/test
 bad=$dir/zzRepeatSelftestDependent.test.ts
 good=$dir/zzRepeatSelftestIndependent.test.ts
+excluded=packages/backend/src/test/zzRepeatSelftestExcluded.lean.test.ts
 out=$(mktemp)
-trap 'rm -f "$bad" "$good" "$out"' EXIT
+trap 'rm -f "$bad" "$good" "$excluded" "$out"' EXIT
 cp scripts/ci/fixtures/orderDependent.fixture.ts "$bad"
 cp scripts/ci/fixtures/orderIndependent.fixture.ts "$good"
+cp scripts/ci/fixtures/orderIndependent.fixture.ts "$excluded"
 fail() { echo "SELF-TEST FAILED: $1" >&2; sed 's/^/  | /' "$out" | tail -40 >&2; exit 1; }
 
 if REPEAT_FILES="$bad" bash scripts/repeat-changed-tests.sh 5 > "$out" 2>&1; then fail "an order-dependent file passed 5 shuffled runs"; fi
@@ -33,4 +37,9 @@ grep -q "NOT repeated (time budget" "$out" || fail "runs left over the time budg
 for f in zzRepeatSelftestIndependent zzRepeatSelftestDependent; do
   sed -n '/not run even once/,$p' "$out" | grep -q "$f" || fail "a file the budget left with no run at all must be listed as such ($f)"
 done
+REPEAT_FILES="$excluded" bash scripts/repeat-changed-tests.sh 1 > "$out" 2>&1 || fail "a changed file the vitest config excludes turned it red"
+grep -q "skip $excluded (its vitest config excludes it" "$out" || fail "an excluded changed file must be named as skipped"
+[ "$(grep -c '^== ' "$out")" -eq 0 ] || fail "an excluded changed file must not be run"
+REPEAT_FILES="$excluded $good" bash scripts/repeat-changed-tests.sh 1 > "$out" 2>&1 || fail "an excluded file next to an ordinary one turned it red"
+grep -q "^== $good  run 1/1" "$out" && [ "$(grep -c '^== ' "$out")" -eq 1 ] || fail "the ordinary changed file must still run, and only it"
 echo "repeat-changed-tests self-test passed"

@@ -1,5 +1,5 @@
 // 驗收卡：每張 PR 說明最上面的五欄，業主只讀這一段（業主 2026-11-20 採用，取自 Tolaria 的 Ready for QA）。
-// 檢查在 scripts/public-mirror/public-push.sh：每張 PR 都要推公開庫跑檢查，推之前讀 PR 說明，缺卡就不推。
+// 檢查在守門通道（scripts/publishCheck.mjs，PR 的 CI 帶 PR 說明）；scripts/public-mirror/public-push.sh 推公開庫前也讀 PR 說明，缺卡就不推。
 // 測試：packages/markdown/src/test/guards/prCard.guard.test.ts。
 //
 //   ## 驗收卡
@@ -61,7 +61,7 @@ export function cardProblems(body, changedPaths = []) {
 /** 這張 PR 要不要驗收卡：在 CARD_REQUIRED_FROM（含）之後開的才要。createdAt 是 GitHub 的 ISO 時間。 */
 export const cardRequired = (createdAt) => typeof createdAt === "string" && createdAt.slice(0, 10) >= CARD_REQUIRED_FROM;
 
-// CLI（public-push.sh 用）：PR_JSON='{"body":…,"createdAt":…}' node scripts/prCardLib.mjs <改到的檔…>
+// CLI（public-push.sh 用；守門通道經 scripts/publishCheck.mjs 呼叫 cardProblems）：PR_JSON='{"body":…,"createdAt":…}' node scripts/prCardLib.mjs <改到的檔…>
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop())) {
   const pr = JSON.parse(process.env.PR_JSON || "{}");
   if (!cardRequired(pr.createdAt)) process.exit(0);

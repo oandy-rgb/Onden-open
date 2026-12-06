@@ -6,6 +6,8 @@
 // A run on another branch (a hand-started check of a CI change) goes to the job's summary page, not to the issue: the
 // issue is main's record.
 //   RUN_ID=<id> KIND=daily|weekly GH_TOKEN=… node scripts/ciScheduledReport.mjs [--dry-run]
+// Run by hand, do it in a checkout of the public repository or set GITHUB_REPOSITORY: without it gh uses this checkout's remote,
+// so in a private-repo checkout the report would read and post to the private repo.
 // The report job runs inside the run it reports on, so the run is not finished yet: `gh run view --log-failed` refuses
 // then. Each finished job's log is read on its own (actions/jobs/<id>/logs); a log that cannot be read is said, not skipped.
 import { execFileSync } from "node:child_process";
@@ -96,13 +98,16 @@ export function compose({ kind, branch = "main", sha, url, jobs, readLog, known 
 }
 
 function main() {
-  const repo = process.env.GITHUB_REPOSITORY ?? "oandy-rgb/Onden-open";
+  // In CI GitHub names the repository; run by hand, gh takes it from this checkout's remote (no --repo; `{owner}/{repo}` in an
+  // api path), so no repository name is written here: a rename would leave it pointing at the old one.
+  const repo = process.env.GITHUB_REPOSITORY;
+  const onRepo = repo ? ["--repo", repo] : [];
   const runId = process.env.RUN_ID;
   const kind = process.env.KIND ?? "daily";
   const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
-  const run = JSON.parse(gh("run", "view", runId, "--repo", repo, "--json", "jobs,headSha,headBranch,url"));
+  const run = JSON.parse(gh("run", "view", runId, ...onRepo, "--json", "jobs,headSha,headBranch,url"));
   const readLog = (job) => {
-    try { return gh("api", `repos/${repo}/actions/jobs/${job.databaseId}/logs`, "--allow-escape-sequences"); } catch { return null; }
+    try { return gh("api", `repos/${repo ?? "{owner}/{repo}"}/actions/jobs/${job.databaseId}/logs`, "--allow-escape-sequences"); } catch { return null; }
   };
   const known = JSON.parse(readFileSync(join(root, "packages/frontend/e2e/known-red-baseline.json"), "utf8")).tests ?? {};
   const text = compose({ kind, branch: run.headBranch, sha: run.headSha, url: run.url, jobs: run.jobs, readLog, known });
@@ -112,11 +117,11 @@ function main() {
     console.log(text);
     return;
   }
-  const open = JSON.parse(gh("issue", "list", "--repo", repo, "--label", LABEL, "--state", "open", "--json", "number", "--limit", "1"));
-  if (open.length) gh("issue", "comment", String(open[0].number), "--repo", repo, "--body", text);
+  const open = JSON.parse(gh("issue", "list", ...onRepo, "--label", LABEL, "--state", "open", "--json", "number", "--limit", "1"));
+  if (open.length) gh("issue", "comment", String(open[0].number), ...onRepo, "--body", text);
   else {
-    try { gh("label", "create", LABEL, "--repo", repo, "--color", "B60205", "--description", "每天、每週的定期檢查（ci.yml scheduled-report）"); } catch { /* exists */ }
-    gh("issue", "create", "--repo", repo, "--title", "定期檢查", "--label", LABEL, "--body", text);
+    try { gh("label", "create", LABEL, ...onRepo, "--color", "B60205", "--description", "每天、每週的定期檢查（ci.yml scheduled-report）"); } catch { /* exists */ }
+    gh("issue", "create", ...onRepo, "--title", "定期檢查", "--label", LABEL, "--body", text);
   }
   console.log(text);
 }

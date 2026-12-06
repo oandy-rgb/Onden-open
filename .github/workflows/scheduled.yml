@@ -26,7 +26,7 @@ jobs:
   start:
     name: Start ci.yml on main
     runs-on: ubuntu-latest
-    if: github.repository == 'oandy-rgb/Onden-open'
+    if: github.repository_id == '1458528879'
     steps:
       - name: Dispatch
         env:

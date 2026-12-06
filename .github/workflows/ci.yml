@@ -8,6 +8,8 @@ name: CI
 # - The full suites below run only when asked (2026-10-29: 「我說要跑才跑」): Actions → CI → Run workflow,
 #   or `gh workflow run ci.yml --ref <branch>`. Private-repo minutes ran out in October when every push
 #   ran everything, so on the private repo the heavy jobs stay manual.
+# - "The public mirror" in the conditions below is `github.repository_id == '1458528879'` (oandy-rgb/Onden-open): the number stays
+#   when a repository is renamed, a name does not (issue #2425; packages/markdown/src/test/guards/workflowRepository.guard.test.ts refuses a name compared in a workflow).
 # - On the public mirror (oandy-rgb/Onden-open, free minutes) every push runs the guard lane and the full suites by
 #   itself (owner, 2026-11-20): each branch scripts/public-mirror/public-push.sh sends, and main after every merge.
 #   The PR description it cannot see arrives as lines of the pushed commit (public-push.sh carries 「不需要更新說明」,
@@ -61,7 +63,7 @@ jobs:
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
-          ELIGIBLE: ${{ github.repository == 'oandy-rgb/Onden-open' && github.event_name != 'pull_request' && !inputs.extended }}
+          ELIGIBLE: ${{ github.repository_id == '1458528879' && github.event_name != 'pull_request' && !inputs.extended }}
         run: bash scripts/ci/sameTreeReceipt.sh
 
   guard:
@@ -70,7 +72,7 @@ jobs:
     # On a PR, and on a manual run: the public mirror has no PRs, its branches are pushed by scripts/public-mirror/public-push.sh
     # and started by hand, so without the second half this job never ran there and the lane stayed on a laptop.
     needs: receipt
-    if: needs.receipt.outputs.reused != 'true' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
+    if: needs.receipt.outputs.reused != 'true' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 20
     steps:
       # The ratchet and change-note checks compare against origin/main, so they need history.
@@ -88,9 +90,11 @@ jobs:
 
       # PR_BODY lets the change-note check see 「不需要更新說明」 in the PR description (scripts/changes.mjs),
       # so an internal-only PR passes without writing a note users would then be shown.
+      # PR_CREATED_AT is set only on a PR: it tells the 驗收卡 check (scripts/publishCheck.mjs) that PR_BODY is a PR description.
       - name: Guard lane
         env:
           PR_BODY: ${{ github.event.pull_request.body || inputs.pr_body || github.event.head_commit.message }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
         run: bash scripts/guard-lane.sh
 
   # Tests that changed on this branch, each alone, 5 times, every run with its own random shuffle seed (owner 2026-11-23: mistakes.md
@@ -102,7 +106,7 @@ jobs:
     name: Repeat changed tests (5 runs, random seeds)
     runs-on: ubuntu-24.04
     needs: receipt
-    if: needs.receipt.outputs.reused != 'true' && github.ref != 'refs/heads/main' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
+    if: needs.receipt.outputs.reused != 'true' && github.ref != 'refs/heads/main' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -136,7 +140,7 @@ jobs:
     name: Pairing and relay — typecheck · unit
     runs-on: ubuntu-24.04
     needs: receipt
-    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
       - uses: actions/checkout@v4
 
@@ -177,7 +181,7 @@ jobs:
     name: Backend — lint · typecheck · unit
     runs-on: ubuntu-24.04
     needs: receipt
-    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
       - uses: actions/checkout@v4
 
@@ -241,7 +245,7 @@ jobs:
     name: Backend — real Postgres (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     needs: receipt
-    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     strategy:
       fail-fast: false
       matrix:
@@ -398,7 +402,7 @@ jobs:
     name: Frontend — lint · typecheck · unit · build
     runs-on: ubuntu-24.04
     needs: receipt
-    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
       - uses: actions/checkout@v4
 
@@ -458,7 +462,7 @@ jobs:
     name: Known-red list — still red on main?
     runs-on: ubuntu-24.04
     needs: [receipt, backend, backend-postgres, frontend, pairing-relay]
-    if: always() && github.repository == 'oandy-rgb/Onden-open' && github.ref == 'refs/heads/main'
+    if: always() && github.repository_id == '1458528879' && github.ref == 'refs/heads/main'
     permissions:
       actions: read
       contents: read
@@ -490,7 +494,7 @@ jobs:
   known-red-replay:
     name: Known-red list — replay the recorded seeds
     runs-on: ubuntu-24.04
-    if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily' && github.ref == 'refs/heads/main' && github.repository == 'oandy-rgb/Onden-open'
+    if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily' && github.ref == 'refs/heads/main' && github.repository_id == '1458528879'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -519,7 +523,7 @@ jobs:
     # knows ("Playwright does not support chromium on ubuntu26.04-x64", first hosted run 2026-11-17). Move it with Playwright.
     runs-on: ubuntu-24.04
     needs: receipt
-    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -601,7 +605,7 @@ jobs:
     name: Critical-path E2E (PR subset)
     runs-on: ubuntu-24.04
     needs: receipt
-    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open'))
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -637,7 +641,7 @@ jobs:
     # Asked for by a manual run's input, or by the pushed commit (`public-push.sh … --fullstack` writes `ci-fullstack: true`).
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.fullstack) ||
-      (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open' && contains(github.event.head_commit.message, 'ci-fullstack: true'))
+      (github.event_name == 'push' && github.repository_id == '1458528879' && contains(github.event.head_commit.message, 'ci-fullstack: true'))
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -731,7 +735,7 @@ jobs:
     runs-on: ubuntu-24.04
     if: >-
       (github.event_name == 'workflow_dispatch' && !inputs.fullstack && inputs.extended != 'weekly') ||
-      (github.event_name == 'push' && github.repository == 'oandy-rgb/Onden-open' && !contains(github.event.head_commit.message, 'ci-fullstack: true'))
+      (github.event_name == 'push' && github.repository_id == '1458528879' && !contains(github.event.head_commit.message, 'ci-fullstack: true'))
     steps:
       - name: Say so
         env:
@@ -1003,7 +1007,7 @@ jobs:
     name: Scheduled — report
     runs-on: ubuntu-24.04
     needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly, scheduled-lean]
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && github.repository == 'oandy-rgb/Onden-open'
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && github.repository_id == '1458528879'
     permissions:
       contents: read
       actions: read

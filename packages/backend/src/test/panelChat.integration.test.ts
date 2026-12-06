@@ -11,6 +11,7 @@ import { addCredential } from "../services/aiCredentials.js";
 import { finish, loadSession, markDelivered, type AgentSession } from "../services/agentSessions.js";
 import { followPreview } from "../services/agentRuntime/index.js";
 import { drainOutbox } from "../services/outbox.js";
+import { IdempotentReplay, committedIdempotencyKey, withIdempotencyKey } from "../spine/idempotency.js";
 import { answerLinks, clearPanelChat, panelChatRoles, panelChatThread, startPanelChat } from "../services/panelChat.js";
 import { createNote } from "../services/noteCreate.js";
 import { acceptSuggestionItems } from "../services/aiSuggestions.js";
@@ -154,6 +155,27 @@ describe.skipIf(!isTestDb)("a question in the panel", () => {
     const nodeId = await w.note("筆記");
     await ask(w, nodeId, "還沒答");
     expect(await clearPanelChat(w.ws, nodeId, { actor: w.owner }).then(() => null, (e) => e.code)).toBe("chat_busy");
+  });
+
+  it("a retry of a clear with the same key clears nothing asked since; a refused clear leaves its key free", async () => {
+    const w = await apiWorld("chat-clear-retry");
+    const nodeId = await w.note("筆記");
+    const key = randomUUID();
+    const clearWith = (k: string) => withIdempotencyKey(k, () => clearPanelChat(w.ws, nodeId, { actor: w.owner }));
+    const busy = (await ask(w, nodeId, "還沒答")).sessionId;
+    // refused while an answer is being written: the key is not spent, so the same key may clear once the answer is in
+    expect(await clearWith(key).then(() => null, (e) => e.code)).toBe("chat_busy");
+    expect(await committedIdempotencyKey(w.ws, key)).toBeNull();
+    fake.state.script.push(() => textMessage("答案"));
+    await run(busy);
+    expect(await clearWith(key)).toEqual({ cleared: 1 });
+    expect(await committedIdempotencyKey(w.ws, key)).not.toBeNull();
+
+    // a question asked after the clear, then the clear's reply is lost and it is sent again with the same key
+    fake.state.script.push(() => textMessage("新的答案"));
+    await run((await ask(w, nodeId, "清除之後的問題")).sessionId);
+    expect(await clearWith(key).then(() => "applied", (e) => (e instanceof IdempotentReplay ? "replay" : e))).toBe("replay");
+    expect((await panelChatThread(w.ws, nodeId, { actor: w.owner })).turns.map((t) => t.text)).toEqual(["清除之後的問題"]);
   });
 
   it("the same request id is the same turn", async () => {

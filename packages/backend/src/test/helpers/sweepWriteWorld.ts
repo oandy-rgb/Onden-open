@@ -97,8 +97,8 @@ export type SweepObjects = {
   rewindNote: string; rewindId: string;
   /** a save of `note`'s handwriting */
   inkEvent: string;
-  /** a block node (a paragraph tagged with the review tag) */
-  block: string;
+  /** a block node (a paragraph tagged with the review tag), the note it is in, that note's body hash and where the paragraph starts in it */
+  block: string; blockNote: string; blockNoteHash: string; blockAt: string;
   /** a keyword mute of the owner's */
   mute: string;
   /** the own-node transport: a device's request waiting for the owner (its id and the six digits the device shows), a fresh-confirmation ticket for
@@ -126,7 +126,7 @@ const NEEDS: Partial<Record<keyof SweepObjects, Array<keyof SweepObjects>>> = {
   note: ["tag"], child: ["note"], edge: ["note", "otherNote"], noteView: ["note", "tag"], tagView: ["tag"], event: ["note"],
   pointer: ["child", "otherNote"], reviewNote: [], fnTag: ["moduleTag"], handle: ["agent"], agent: ["note"], aiNote: ["space", "agent"], deleteEvent: ["trashed"], placedTask: ["note"], focus: ["task"], article: ["feed"],
   temporarySession: ["space"], openSessionTicket: ["space"], session: ["aiNote"], endedSession: ["aiNote"], suggestion: ["session"], agentNote: ["aiNote"], agentEvent: ["agentNote"], agentRun: ["agentEvent"],
-  approval: ["agent"], deadEffect: ["deadKind"], conflictEvent: ["note"], upload: ["backupZipBase64"], rewindId: ["rewindNote"], inkEvent: ["note"], block: ["moduleTag"],
+  approval: ["agent"], deadEffect: ["deadKind"], conflictEvent: ["note"], upload: ["backupZipBase64"], rewindId: ["rewindNote"], inkEvent: ["note"], block: ["moduleTag"], blockNote: ["block"], blockNoteHash: ["block"], blockAt: ["block"],
   peerCode: ["peerRequest"], peerSecret: ["peerAdded"], peerCut: ["peerCredential"], peerHave: ["peerJoined"], peerPages: ["peerJoined"],
 };
 
@@ -175,7 +175,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     tag: "", otherTag: "", task: "", edge: "", canvas: id("canvas"), event: "", noteView: "", tagView: "", space: "", moduleTag: "", placedTask: "",
     pointer: "", deleteEvent: "", focus: "", reviewNote: id("reviewNote"), fnTag: "", agent: "", handle: "", aiNote: id("aiNote"), credential: "", member: "", memberToken: "", feed: "", article: "", media: "",
     temporarySession: "", openSessionTicket: "", session: "", endedSession: "", suggestion: "", agentNote: id("agentNote"), agentEvent: "", agentRun: "", approval: "", deadEffect: "", deadKind: need.has("deadKind") ? `sweepdead${canary.toLowerCase()}` : "",
-    conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", mute: "",
+    conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", blockNote: "", blockNoteHash: "", blockAt: "", mute: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
     peerJoined: "", peerHave: "", peerPages: "",
   };
@@ -339,6 +339,10 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     const blockNote = (await createNote({ ...common, title: c("BlockNote"), markdown: `${c("BlockPara")} a paragraph on its own {${tagName}}\n\nsecond ${c("BlockPara2")}` })).node.id as string;
     o.block = (await q<{ id: string }>(`SELECT id::text FROM block_nodes WHERE workspace_id = $1 AND note_id = $2 ORDER BY created_at LIMIT 1`, [ws, blockNote])).rows[0]?.id ?? "";
     if (!o.block) throw new Error("sweep: the tagged paragraph made no block node");
+    const saved = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [blockNote])).rows[0]!.markdown;
+    o.blockNote = blockNote;
+    o.blockNoteHash = createHash("sha256").update(saved).digest("hex");
+    o.blockAt = String(saved.indexOf(c("BlockPara")));
     workspaceSwitch.ws = ws; // grade asks for the deployment's workspace, which the sweep's mock answers from here
     await grade(actor, blockNote, 3, new Date(), { kind: "block", id: o.block }); // so there is a grade to undo
   }

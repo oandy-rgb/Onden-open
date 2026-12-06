@@ -3,6 +3,8 @@
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/services/patchedValue.ts, packages/frontend/src/lib/data/patchedBody.ts
 
+> 總圖：一次寫入從按鍵到別台裝置收到的全貌，見[線上操作冪等提案的第 6 節](proposals/online-op-idempotency-2026-12-06.md#6-一次寫入的總圖跨前後端)。
+
 業主 2026-10-30：「所有地方都改成只送差異，看能不能共用」。
 
 ## 為什麼

@@ -13,7 +13,7 @@
 //   clearPanelChat(ws, nodeId, { actor })    → 「清除這段對話」 (the sessions stay, for cost and history)
 import { BLOCK_ID, isUuid, splitWikilink, wikilinkBodies, wikilinkTarget } from "@onden/markdown";
 import { noteHoldsBlock } from "./blockRefLookup.js";
-import { q } from "../db.js";
+import { q, withTransaction } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { AgentSessionError } from "./agentSessionError.js";
 import { mentionablesFor, type AgentSession } from "./agentSessions.js";
@@ -28,6 +28,7 @@ import type { ChatScope } from "./panelChatPrompt.js";
 import type { ChatSource, ChatTurn } from "@onden/contract";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { assertUndoableBy } from "../spine/authority.js";
+import { withIdempotencyClaim } from "../spine/idempotency.js";
 import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export const CHAT_TEXT_MAX = 2_000;
@@ -199,14 +200,18 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
 export async function clearPanelChat(workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx }): Promise<{ cleared: number }> {
   assertUndoableBy(actor); // nothing brings a cleared AI conversation back to the panel
   if (actor.tokenScope || !(await canReadNode(actor, nodeId))) throw new AgentSessionError("not_found", "note not found", 404);
-  const open = await q(
-    `SELECT 1 FROM agent_sessions WHERE workspace_id = $1 AND node_id = $2 AND initiator_id = $3 AND kind = 'panel_chat' AND chat_cleared_at IS NULL AND status = ANY($4::text[]) LIMIT 1`,
-    [workspaceId, nodeId, actor.id, OPEN]);
-  if (open.rows.length > 0) throw new AgentSessionError("chat_busy", "an answer is still being written: stop it first", 409);
-  const done = await q(
-    `UPDATE agent_sessions SET chat_cleared_at = now()
-      WHERE workspace_id = $1 AND node_id = $2 AND initiator_id = $3 AND kind = 'panel_chat' AND chat_cleared_at IS NULL`,
-    [workspaceId, nodeId, actor.id]);
-  return { cleared: done.rowCount ?? 0 };
+  // The request's key is claimed with the clearing: a retry after a lost reply must not also clear what was asked since.
+  return withIdempotencyClaim(workspaceId, (claim) => withTransaction(async () => {
+    await claim();
+    const open = await q(
+      `SELECT 1 FROM agent_sessions WHERE workspace_id = $1 AND node_id = $2 AND initiator_id = $3 AND kind = 'panel_chat' AND chat_cleared_at IS NULL AND status = ANY($4::text[]) LIMIT 1`,
+      [workspaceId, nodeId, actor.id, OPEN]);
+    if (open.rows.length > 0) throw new AgentSessionError("chat_busy", "an answer is still being written: stop it first", 409);
+    const done = await q(
+      `UPDATE agent_sessions SET chat_cleared_at = now()
+        WHERE workspace_id = $1 AND node_id = $2 AND initiator_id = $3 AND kind = 'panel_chat' AND chat_cleared_at IS NULL`,
+      [workspaceId, nodeId, actor.id]);
+    return { cleared: done.rowCount ?? 0 };
+  }));
 }
 

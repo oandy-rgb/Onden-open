@@ -3,6 +3,8 @@
 > 狀態：現行（最後確認 2026-12-04）
 > 涵蓋：packages/backend/src/services/nodeUpdate.ts, packages/frontend/src/lib/data/noteWriter.ts
 
+> 總圖：一次寫入從按鍵到別台裝置收到的全貌，見[線上操作冪等提案的第 6 節](proposals/online-op-idempotency-2026-12-06.md#6-一次寫入的總圖跨前後端)。
+
 這次局部重構把「畫面想改什麼」與「如何可靠保存」分開。主要入口是
 `packages/frontend/src/lib/data/noteWriter.ts`，不是要求每個按鈕自行組合
 API、SQLite、離線佇列、回復與錯誤提示。

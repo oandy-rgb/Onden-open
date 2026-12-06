@@ -6,7 +6,7 @@ import { inFencedCode } from "./editorCompletion";
 // 在某塊之後開新的一段: two places end up wanting "the next thing I type is a NEW paragraph, not a continuation
 // of the block above":
 //   - a tap under the last line, when the last block is not plain text (a task, list, quote, table, picture, embed,
-//     code block): there is no line to put the caret on, so one is added;
+//     code block): the empty line added there (a tap after plain text adds one too, like Enter) must not glue onto the block;
 //   - Enter on an empty list / quote / task line, which leaves the block: the caret stays where the marker was.
 // In markdown a line directly under a list item or quote line is a lazy continuation of it (the preview, and the
 // published page, join it to the item), so the new line needs a blank line above it. This file owns that rule.
@@ -28,10 +28,10 @@ const NOT_PLAIN = /^(\s|[#>|<`~![\-*+_]|\d+[.)])|\|/;
 
 const isPlainParagraphLine = (text: string): boolean => /\S/.test(text) && !NOT_PLAIN.test(text);
 
-/** A tap under the last line: the caret goes to the end of the document. When the last block is not plain text, the end
- *  first gets an empty plain line that is its own paragraph (a blank line above it). A last line that is already such an
- *  empty line only gets the caret, however many times it is tapped; a plain paragraph is left as it always was (the caret
- *  at its end). One transaction, so one undo takes the added line back. A read-only editor only gets the caret: a
+/** A tap under the last line: the caret goes to a new empty line at the end of the document. After a plain paragraph that
+ *  line is what Enter at its end makes (one line break); after a block that is not plain text it is its own paragraph (a
+ *  blank line above it). A last line that is already empty only gets the caret, however many times it is tapped, so taps
+ *  never pile up empty lines. One transaction, so one undo takes the added line back. A read-only editor only gets the caret: a
  *  dispatched change is not stopped by `readOnly`/`editable`, and would reach `onChange` as the reader's own edit. */
 export function openParagraphAtEnd(view: EditorView): void {
   const doc = view.state.doc;
@@ -40,7 +40,7 @@ export function openParagraphAtEnd(view: EditorView): void {
   const canEdit = !view.state.readOnly && view.state.facet(EditorView.editable);
   let insert = "";
   if (canEdit && !inFencedCode(doc.toString())) {
-    if (/\S/.test(last.text)) insert = isPlainParagraphLine(last.text) ? "" : "\n\n";
+    if (/\S/.test(last.text)) insert = isPlainParagraphLine(last.text) ? "\n" : "\n\n";
     else if (doc.lines > 1 && !isPlainParagraphLine(doc.line(doc.lines - 1).text)) insert = gapBeforeNewParagraph(doc, doc.lines);
   }
   view.dispatch({

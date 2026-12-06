@@ -71,8 +71,18 @@ describe("a tap under the last line", () => {
     expect(v.state.doc.toString()).toBe("- a\n- b\n\ntyped");
   });
 
-  it("a last line that is a plain paragraph, or already empty after one, only gets the caret", () => {
-    for (const doc of ["hello", "hello\n", "hello\n\n", ""]) {
+  it("a plain paragraph last gets ONE new line, as Enter at its end would make; more taps add nothing", () => {
+    for (const taps of [1, 2, 3]) {
+      const v = open("hello");
+      for (let i = 0; i < taps; i++) openParagraphAtEnd(v);
+      expect(v.state.doc.toString()).toBe("hello\n");
+      expect(v.state.selection.main.head).toBe("hello\n".length);
+      v.destroy();
+    }
+  });
+
+  it("a last line that is already empty only gets the caret", () => {
+    for (const doc of ["hello\n", "hello\n\n", ""]) {
       const v = open(doc);
       openParagraphAtEnd(v);
       expect(v.state.doc.toString()).toBe(doc);

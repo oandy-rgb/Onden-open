@@ -19,6 +19,9 @@ export const RATCHET_RULES = new Set([
   // 外觀種類的守門（2026-11-17，docs/agents/appearance-rules.md）：今天的寫死值逐檔計數，只減不增；清到 0 就從這裡拿掉。
   "fe-css-spacing", "fe-css-line-height", "fe-css-font-weight", "fe-css-letter-spacing", "fe-css-border-width",
   "fe-css-opacity", "fe-css-duration", "fe-css-easing", "fe-css-control-height", "fe-css-max-width", "fe-css-focus-ring",
+  // 寫在 TS／TSX 樣式物件裡的同一批種類（2026-12-06）：凍結今天的數量，只減不增；清到 0 就從這裡拿掉。其餘 fe-ts-* 今天就是 0，嚴格。
+  "fe-ts-spacing", "fe-ts-line-height", "fe-ts-font-weight", "fe-ts-font-family", "fe-ts-border-width", "fe-ts-opacity",
+  "fe-ts-duration", "fe-ts-easing", "fe-ts-focus-ring", "fe-ts-font-size", "fe-ts-radius", "fe-ts-shadow", "fe-ts-color",
 ]);
 
 /** "off" 正常檢查；"lower" 重寫基準（只准往下）；"init" 另外允許建立還沒有基準的規則。 */

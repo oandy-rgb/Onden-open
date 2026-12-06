@@ -250,6 +250,45 @@ describe("加標籤", { timeout: 30_000 }, () => {
     expect(s.text()).toBe("one\n\ntwo words {task}");
   });
 
+  describe("「任務」 on a paragraph of several lines: one task per line", () => {
+    const tasksOn = () => blockFunctions([...moduleTags, tag({ id: "m-task", name: "task", schema_module: "tasks" })],
+      () => "on", { canImport: true, lineWords: { tasks: { words: ["task"], on: true }, review: lineWords.review } });
+    const tasksSetup = (value: string) => setup(value, { blockFunctions: tasksOn(), taskWords: ["task"] });
+    const THREE = "買牛奶\n交報告\n讀第九章";
+    const tapTask = (s: ReturnType<typeof setup>) => {
+      const picker = open(s);
+      act(() => { fireEvent.click(within(picker).getByText("Make this block a task").closest("button")!); });
+    };
+
+    it("the paragraph menu: three lines become three tasks, one undo, and the person is told", () => {
+      phone();
+      const s = tasksSetup(THREE);
+      s.caret(2);
+      tapTask(s);
+      expect(s.text()).toBe("- [ ] 買牛奶 {task}\n- [ ] 交報告 {task}\n- [ ] 讀第九章 {task}");
+      expect(getAppState().toasts.map((x) => x.message)).toContain("3 tasks created");
+      act(() => { undo(s.view); });
+      expect(s.text()).toBe(THREE);
+    });
+
+    it("a selection over the lines (加標籤 › 任務) gives the same text", () => {
+      phone();
+      const s = tasksSetup(THREE);
+      s.caret(0, THREE.length);
+      tapTask(s);
+      expect(s.text()).toBe("- [ ] 買牛奶 {task}\n- [ ] 交報告 {task}\n- [ ] 讀第九章 {task}");
+    });
+
+    it("a heading cannot be a task: nothing is written and the person is told why", () => {
+      phone();
+      const s = tasksSetup("# 標題\n\n段落");
+      s.caret(3);
+      tapTask(s);
+      expect(s.text()).toBe("# 標題\n\n段落");
+      expect(getAppState().toasts.map((x) => x.message)).toContain("A heading can't become a task. Put the words on a normal line first.");
+    });
+  });
+
   it("a person who can't decide sees the example but no 開啟並套用", () => {
     phone();
     const s = setup("para", { blockFunctions: functions(false), onImportModuleTag: undefined });

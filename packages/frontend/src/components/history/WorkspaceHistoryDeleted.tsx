@@ -20,7 +20,7 @@ import { NARROW, type DetailSlot } from "./detailSlot";
 import { failed, useLoad } from "./useLoad";
 import { displayTitle } from "../../lib/noteLabel";
 import EmptyState from "../EmptyState";
-import type { DeletedNote } from "@onden/contract";
+import type { DeletedNote, DeletedNotesPage } from "@onden/contract";
 
 const PurgeDeletedModal = lazyWithReload(() => import("../PurgeDeletedModal"));
 
@@ -53,20 +53,24 @@ export default function WorkspaceHistoryDeleted({ online, onNotice, detail = NAR
   const [blankShown, setBlankShown] = useState(PAGE);
 
   // 「顯示更早」: nothing is deleted by age, so the list goes on past the first page (the last 30 days) by the server's cursor.
-  const [older, setOlder] = useState<{ notes: DeletedNote[]; cursor: string | null; loading: boolean; failed: boolean } | null>(null);
-  const generation = useRef(0);
-  useEffect(() => { generation.current++; setOlder(null); }, [deleted]);
+  // Each earlier page belongs to the first page it was read after (`base`); once the list is read again
+  // the old base no longer matches and those pages are ignored, so nothing has to reset them in an effect
+  // that could run after a click.
+  type Earlier = { base: DeletedNotesPage; notes: DeletedNote[]; cursor: string | null; loading: boolean; failed: boolean };
+  const [olderState, setOlder] = useState<Earlier | null>(null);
   const firstPage = deleted.status === "ready" ? deleted.value : null;
+  const older = olderState !== null && olderState.base === firstPage ? olderState : null;
   const olderCursor = older ? older.cursor : firstPage?.older_cursor ?? null;
   const showEarlier = async () => {
-    if (olderCursor === null || older?.loading) return;
-    const mine = generation.current;
-    setOlder((o) => ({ notes: o?.notes ?? [], cursor: olderCursor, loading: true, failed: false }));
+    if (firstPage === null || olderCursor === null || older?.loading) return;
+    const base = firstPage;
+    const mine = (o: Earlier | null) => (o?.base === base ? o : null);
+    setOlder((o) => ({ base, notes: mine(o)?.notes ?? [], cursor: olderCursor, loading: true, failed: false }));
     try {
       const page = await fetchDeleted(undefined, spaceId, olderCursor);
-      if (mine === generation.current) setOlder((o) => ({ notes: [...(o?.notes ?? []), ...page.notes], cursor: page.older_cursor, loading: false, failed: false }));
+      setOlder((o) => (o && o.base !== base ? o : { base, notes: [...(mine(o)?.notes ?? []), ...page.notes], cursor: page.older_cursor, loading: false, failed: false }));
     } catch {
-      if (mine === generation.current) setOlder((o) => ({ notes: o?.notes ?? [], cursor: olderCursor, loading: false, failed: true }));
+      setOlder((o) => (o && o.base !== base ? o : { base, notes: mine(o)?.notes ?? [], cursor: olderCursor, loading: false, failed: true }));
     }
   };
 

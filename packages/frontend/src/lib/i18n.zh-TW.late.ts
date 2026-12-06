@@ -4,6 +4,9 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "{n} tasks created": "已建立 {n} 件任務",
+  "A heading can't become a task. Put the words on a normal line first.": "標題不能做成任務，請先把文字放到一般的行。",
+  "A quote can't become a task. Put the words on a normal line first.": "引用不能做成任務，請先把文字放到一般的行。",
   "→ Card": "→ 卡片",
   "Drag over the text, then mark it. Tap a mark to remove it or make it a card": "在文字上拖過去，再按「劃線」。點一下劃線可以移除或變成卡片",
   "Add to Content": "加到內容",

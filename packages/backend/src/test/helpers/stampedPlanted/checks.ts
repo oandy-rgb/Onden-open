@@ -15,10 +15,10 @@
 //   checkMoveFixes    rule 4.10 「搬動造成迴圈：較晚的那一筆不生效」: a move is undone only while it is part of a loop. Replayed fix by fix, each fixed note is on a loop
 //                     of the parents as they stand at that fix. The existing check sees only "no loop left" (mutant 388 undoes a move that leads INTO a loop). The simulator rarely makes that case
 //                     (a planted 388 was caught after 2 to more than 30 seeds), so it is also checked on a fixed case (moveFixBreaks).
-//   checkAcrossDeletes  README 「刪除之後再建立」, judged from the log (what each delete and each re-creation held), never from `saw`: a field write a deleter had seen
-//                     is ended once a live re-creation held that delete, and every other write is kept. The rule itself (stampedSim/runner.ts endedByDelete) is the one
-//                     checkNoLoss and the oracle use too; this check adds the other way (an ended write that is a head again). On that scenario the real code fails
-//                     this check (stampedMergeFindings.test.ts).
+//   checkAcrossDeletes  permanent deletes by generation (store.ts header), judged from the log (what each delete and each set-aside held, and which life events
+//                     each writer held), never from `saw` or `gen`: a write its generation's delete held, or a person set aside, is ended and held nowhere; every
+//                     other write is held. The rule itself (stampedSim/runner.ts endedByDelete) is the one checkNoLoss and the oracle use too; this check adds the
+//                     other way (an ended write that is a head, or rescued, again).
 //   genesisNamingBreaks    the README's naming of a value from before stamps (「字串＝s:＋原文，其他＝j:＋canonical JSON」, sha-256): two different values never share
 //                     a name, and the name is the one migration 205 makes. Deterministic.
 //   bodyThreeTextsBreaks   three different texts and a repeated one, no base: every different text is kept once, the shown one is not offered again. Deterministic;
@@ -28,11 +28,11 @@ import { sha256Hex } from "../../../utils.js";
 import { resolveBody } from "../../../spine/stampedMerge/body.js";
 import { resolveMoveCycles } from "../../../spine/stampedMerge/rules/moveCycle.js";
 import { type Cell, type Json, type Unit, canonical, covers, deferReason, genesisName, isGenesis, stampKey } from "../../../spine/stampedMerge/unit.js";
-import { type Store, STAR, addressKey, droppedBySeen, effectiveUnit, mergeStore, parseAddress, rowKeys, storeText } from "../../../spine/stampedMerge/store.js";
+import { type Store, STAR, addressKey, effectiveUnit, endedIn, mergeStore, parseAddress, rowKeys, storeText } from "../../../spine/stampedMerge/store.js";
 import { makeRng, type Rng } from "../distSim/rng.js";
 import { StampedWorld, type SimNode } from "../stampedSim/world.js";
 import { NOTE, applyStampedOp, linksOf, resetUnique, type Step } from "../stampedSim/domain.js";
-import { endedByDelete, type RunOptions } from "../stampedSim/runner.js";
+import { endedByDelete, keptAt, type RunOptions } from "../stampedSim/runner.js";
 
 const nameOf = (c: Unit[number]) => (isGenesis(c) ? genesisName(c) : stampKey(c.stamp));
 
@@ -46,14 +46,13 @@ class AccountedWorld extends StampedWorld {
     for (const [key, unit] of items) {
       if (refused.has(key)) continue;
       const address = parseAddress(key);
-      const heads = (address.field === STAR ? n.store.get(key) : effectiveUnit(n.store, address)) ?? [];
-      const star = n.store.get(addressKey({ ...address, field: STAR }));
+      const heads = keptAt(n.store, address) as Unit;
       const waiting = new Set((n.deferred.get(key) ?? []).map(nameOf));
       for (const c of unit) {
         const where = `${n.id}: a ${address.field === STAR ? "row" : "field"} write of ${address.table} from ${c.stamp.origin} #${c.stamp.seq}`;
         if (waiting.has(nameOf(c))) { if (deferReason(c, gate) === null) this.arrivalBreaks.push(`${where} was set aside although its clock is within the limit`); continue; }
         const kept = heads.some((h) => nameOf(h) === nameOf(c) || covers(h, c));
-        const endedByDelete = address.field !== STAR && droppedBySeen(star, [c]).length === 0;
+        const endedByDelete = endedIn(n.store, address, c);
         if (!kept && !endedByDelete) this.arrivalBreaks.push(`${where} arrived and is neither taken, nor refused, nor set aside to be offered again`);
       }
     }
@@ -169,9 +168,10 @@ export function moveFixBreaks(links: Parameters<typeof resolveMoveCycles>[0]): s
 }
 
 /**
- * Permanent deletes, both ways: README 「刪除之後再建立」 — a field write the deleter HAD seen ends with the delete once the row is made again by someone who
- * held that delete (it is not a head any more); a write the deleter had NOT seen stays (as a head, or seen by one). "Seen" here is the log (what each node held when it wrote, as checkAgainstOracle
- * builds it), never `saw`. The rule is stampedSim/runner.ts endedByDelete, shared with checkNoLoss and checkAgainstOracle.
+ * Permanent deletes, both ways, by generation: a write its generation's delete held (or a later write of its field and generation that had seen it), or one a
+ * person set aside, is ended and held nowhere; every other write is held, as a head, a rescued or a pending write, or seen by one. "Held" and "seen" are the log
+ * (what each node held when it wrote, as checkAgainstOracle builds it), never `saw` or `gen`. The rule is stampedSim/runner.ts endedByDelete, shared with checkNoLoss
+ * and checkAgainstOracle.
  */
 export function checkAcrossDeletes(w: StampedWorld): string[] {
   const ref = w.honest[0];
@@ -189,15 +189,11 @@ export function checkAcrossDeletes(w: StampedWorld): string[] {
   for (const x of w.writes) {
     if (!honest.has(x.node) || x.address.field === STAR) continue;
     const a = addressKey(x.address), dot = stampKey(x.cell.stamp);
-    const heads = (effectiveUnit(ref.store, x.address) ?? []).map((c) => stampKey(c.stamp));
-    if (closure(heads, a).has(dot) || waiting.has(`${dot}|${a}`)) continue;
-    if (endedByDelete(w, ref.store, x.address, dot, closure) === false) out.push(`(3) ${x.kind} by ${x.node} #${x.cell.stamp.seq} is lost: not kept, not seen by a later write, and no delete that had seen it was made again`);
-  }
-  // and the other way: a head of a field that a delete had ended (its deleter held it, and the row was made again by someone who held that delete) came back
-  for (const x of w.writes) {
-    if (!honest.has(x.node) || x.address.field === STAR) continue;
-    const heads = (effectiveUnit(ref.store, x.address) ?? []).map((c) => stampKey(c.stamp));
-    if (heads.includes(stampKey(x.cell.stamp)) && endedByDelete(w, ref.store, x.address, stampKey(x.cell.stamp), closure) === true) out.push(`(3) ${x.kind} by ${x.node} #${x.cell.stamp.seq} is a head again although a delete that had seen it was made again`);
+    const held = keptAt(ref.store, x.address).map((c) => stampKey(c.stamp));
+    const ended = endedByDelete(w, x.address, dot, closure);
+    if (!ended && !closure(held, a).has(dot) && !waiting.has(`${dot}|${a}`)) out.push(`(3) ${x.kind} by ${x.node} #${x.cell.stamp.seq} is lost: not held, not seen by a later write, and not ended by its generation's delete or a person`);
+    // and the other way: an ended write that is held again
+    if (ended && held.includes(dot)) out.push(`(3) ${x.kind} by ${x.node} #${x.cell.stamp.seq} is held again although its generation's delete held it or a person set it aside`);
   }
   return out;
 }

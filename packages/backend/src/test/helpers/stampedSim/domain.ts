@@ -3,7 +3,7 @@
 // focus sessions, function references (config per key), permission changes. Also the views that turn a converged store into
 // what the cross-row rules (spine/stampedMerge/rules) take.
 import { type Json, type Stamp, type Unit, compareStamps, conflictsOf, winnerOf } from "../../../spine/stampedMerge/unit.js";
-import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, jsonObjectOf, keyField, rowKeys, rowOf, seenOfRow, writeField } from "../../../spine/stampedMerge/store.js";
+import { type Store, STAR, addressKey, createRow, deleteRow, effectiveUnit, fieldsOf, jsonObjectOf, keyField, rescue, rowKeys, rowOf, writeField } from "../../../spine/stampedMerge/store.js";
 import type { Deletion, FieldWrite, TreeNote } from "../../../spine/stampedMerge/rules/trash.js";
 import type { FocusSession } from "../../../spine/stampedMerge/rules/focus.js";
 import type { ParentLink } from "../../../spine/stampedMerge/rules/moveCycle.js";
@@ -18,7 +18,10 @@ export const BASE_BODY = "第一行\n第二行\n第三行\n";
 
 export type OpKind =
   | "note.new" | "note.derived" | "note.title" | "note.body" | "note.move" | "note.trash" | "note.restore" | "note.purge" | "note.slug" | "note.publish"
-  | "tag.new" | "tag.rename" | "tag.trash" | "view.new" | "view.rename" | "focus.start" | "focus.end" | "ref.new" | "ref.config" | "perm.set" | "note.edit-as" | "note.system" | "note.genesis";
+  | "tag.new" | "tag.rename" | "tag.trash" | "view.new" | "view.rename" | "focus.start" | "focus.end" | "ref.new" | "ref.config" | "perm.set" | "note.edit-as" | "note.system" | "note.genesis"
+  | "note.card" | "note.uncard";
+/** A card on a note's whiteboard: a row that belongs to the note, so in the model a field of the note (§2.11 `Unit`; store.ts header). Removing it is its tombstone. */
+export const CARD = "child:card:c1";
 /** A step is data: every random choice is already a number in 0..1, so a list can be replayed and cut down. */
 export type Step = { t: "op"; node: number; kind: OpKind; p: [number, number, number] } | { t: "deliver"; n: number } | { t: "tick"; ms: number } | { t: "gossip"; a: number; b: number };
 
@@ -29,6 +32,17 @@ export const ACTOR_POOL = ["u0", "u1", "u2", "u3"];
 export const GENESIS_ROWS = ["g1", "g2"], GENESIS_VALUES = ["from a backup", "from here", "same everywhere"];
 
 const live = (store: Store, table: string): string[] => rowKeys(store, table).map((r) => r.row);
+/**
+ * What a node holds of a row, as one number per origin: what a TRASH write carries in its `meta.seen`, for rules/trash.ts to tell whom to notify (the database
+ * writes the same in migration 240 sync_row_seen). Only for who is told; a permanent delete carries what it held per field instead (store.ts deleteRow).
+ */
+export function noticeSeenOf(store: Store, table: string, row: string): Record<string, number> {
+  const seen: Record<string, number> = {};
+  const add = (u: Unit | undefined) => { for (const c of u ?? []) { for (const [o, n] of Object.entries(c.saw)) seen[o] = Math.max(seen[o] ?? -1, n); seen[c.stamp.origin] = Math.max(seen[c.stamp.origin] ?? -1, c.stamp.seq); } };
+  add(store.get(addressKey({ table, row, field: STAR })));
+  for (const f of fieldsOf(store, table, row)) add(effectiveUnit(store, { table, row, field: f }));
+  return seen;
+}
 const winnerValue = (store: Store, table: string, row: string, field: string): Json | undefined => { const u = effectiveUnit(store, { table, row, field }); return u && !u[0]!.deleted ? u[0]!.value : undefined; };
 const isTrashed = (store: Store, table: string, row: string): boolean => !!effectiveUnit(store, { table, row, field: "trashed" })?.[0]?.deleted;
 let uniq = 0;
@@ -60,9 +74,11 @@ export function applyStampedOp(w: StampedWorld, n: SimNode, kind: OpKind, [p, q,
     case "note.title": if (notes.length) L((st, sp) => writeField(st, { table: NOTE, row: at(notes, p), field: "title" }, sp, { value: q < 0.4 ? at(NAME_POOL, r) : `${n.id}的標題${++uniq}` })); return;
     case "note.body": if (notes.length) { const row = at(notes, p); const cur = winnerValue(s, NOTE, row, "body"); L((st, sp) => writeField(st, { table: NOTE, row, field: "body" }, sp, { value: editBody(String(cur ?? BASE_BODY), n.id, q, r) })); } return;
     case "note.move": if (notes.length) { const row = at(notes, p); const to = r < 0.2 ? null : at(notes, q); if (to === row) return; const from = winnerValue(s, NOTE, row, "parent") ?? null; L((st, sp) => writeField(st, { table: NOTE, row, field: "parent" }, sp, { value: to, meta: { from } })); } return;
-    case "note.trash": if (notes.length) { const row = at(notes, p); L((st, sp) => writeField(st, { table: NOTE, row, field: "trashed" }, sp, { deleted: true, meta: { seen: seenOfRow(st, NOTE, row) } })); } return;
+    case "note.trash": if (notes.length) { const row = at(notes, p); L((st, sp) => writeField(st, { table: NOTE, row, field: "trashed" }, sp, { deleted: true, meta: { seen: noticeSeenOf(st, NOTE, row) } })); } return;
     case "note.restore": if (notes.length) { const row = at(notes, p); if (isTrashed(s, NOTE, row)) L((st, sp) => writeField(st, { table: NOTE, row, field: "trashed" }, sp, { value: false })); } return;
-    case "note.purge": if (notes.length) { const row = at(notes, p); L((st, sp) => deleteRow(st, { table: NOTE, row }, sp, { seen: seenOfRow(st, NOTE, row) })); } return;
+    case "note.purge": if (notes.length) { const row = at(notes, p); L((st, sp) => deleteRow(st, { table: NOTE, row }, sp)); } return;
+    case "note.card": if (notes.length) L((st, sp) => writeField(st, { table: NOTE, row: at(notes, p), field: CARD }, sp, { value: `位置${n.id}${++uniq}` })); return;
+    case "note.uncard": if (notes.length) { const row = at(notes, p); if (winnerValue(s, NOTE, row, CARD) !== undefined) L((st, sp) => writeField(st, { table: NOTE, row, field: CARD }, sp, { deleted: true })); } return;
     case "note.slug": if (notes.length) L((st, sp) => writeField(st, { table: NOTE, row: at(notes, p), field: "slug" }, sp, { value: at(SLUG_POOL, q) })); return;
     case "note.publish": if (notes.length) L((st, sp) => writeField(st, { table: NOTE, row: at(notes, p), field: "published" }, sp, { value: true })); return;
     case "note.edit-as": if (notes.length) L((st, sp) => writeField(st, { table: NOTE, row: at(notes, p), field: "title" }, sp, { value: `${n.author}@${sp.wall}` })); return;
@@ -81,10 +97,11 @@ export function applyStampedOp(w: StampedWorld, n: SimNode, kind: OpKind, [p, q,
 
 // ── Views over a converged store ─────────────────────────────────────────────────────────────────────────
 const str = (v: Json | undefined): string => (typeof v === "string" ? v : "");
-/** When a row was made: the oldest write to its `*` (heads can hold several if two nodes made the same id). */
+/** When a row was made: the oldest creation of its latest generation (two nodes may have made the same id: both are that generation's creations). */
 export function createdOf(s: Store, table: string, row: string): Stamp {
-  const star = rowOf(s, table, row).star;
-  return [...(star ?? [])].map((c) => c.stamp).sort(compareStamps)[0]!;
+  const { star, life } = rowOf(s, table, row);
+  const gen = Math.ceil(life / 2);
+  return [...(star ?? [])].filter((c) => !c.deleted && (c.gen ?? 1) === gen).map((c) => c.stamp).sort(compareStamps)[0]!;
 }
 const deletionOf = (u: Unit | undefined): Deletion | null => {
   const win = u?.[0];
@@ -108,12 +125,10 @@ export const editsOf = (s: Store) => live(s, NOTE).filter((id) => rowOf(s, NOTE,
   id, deleted: deletionOf(effectiveUnit(s, { table: NOTE, row: id, field: "trashed" })),
   edits: fieldWrites(s, NOTE, id, ["title", "body"]).map((w) => w.stamp),
 }));
-export const purgedOf = (s: Store) => live(s, NOTE).map((id) => {
-  const star = rowOf(s, NOTE, id).star;
-  const win = star?.[0];
-  return { id, purged: win?.deleted ? { stamp: win.stamp, seen: ((win.meta as { seen?: Record<string, number> } | undefined)?.seen) ?? {} } : null, writes: fieldWrites(s, NOTE, id, fieldsOf(s, NOTE, id)) };
-});
-export const linksOf = (s: Store): ParentLink[] => live(s, NOTE).filter((id) => rowOf(s, NOTE, id).exists).map((id) => {
+/** Each note's writes left by a permanent delete that had not seen them (store.ts `rescue`), with whom they go back to. */
+export const rescuedOf = (s: Store) => live(s, NOTE).map((id) => ({ id, rescued: rescue(s, NOTE, id) }));
+// a row from before stamps (a genesis `*`) is alive with no parent written: it has no link
+export const linksOf = (s: Store): ParentLink[] => live(s, NOTE).filter((id) => effectiveUnit(s, { table: NOTE, row: id, field: "parent" })).map((id) => {
   const u = effectiveUnit(s, { table: NOTE, row: id, field: "parent" })!;
   const win = winnerOf(u);
   const from = (win.meta as { from?: string | null } | undefined)?.from;

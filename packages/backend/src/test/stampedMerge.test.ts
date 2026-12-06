@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { mergeBody } from "../services/eventLog/bodyMergeMoves.js";
 import { resolveBody } from "../spine/stampedMerge/body.js";
 import { type Cell, type Json, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, conflictsOf, mergeUnit, writeUnit } from "../spine/stampedMerge/unit.js";
-import { type Store, STAR, createRow, deleteRow, effectiveUnit, jsonObjectOf, keyField, mergeStore, rowOf, seenOfRow, storeText, writeField } from "../spine/stampedMerge/store.js";
+import { type Store, STAR, createRow, deleteRow, effectiveUnit, jsonObjectOf, keyField, mergeStore, rescue, rowOf, storeText, writeField } from "../spine/stampedMerge/store.js";
 import { resolveSlugs, resolveTagNames, resolveViewNames } from "../spine/stampedMerge/rules/names.js";
 import { resolveRunningFocus } from "../spine/stampedMerge/rules/focus.js";
 import { noticesForEditedDeletes, recoverLateEdits, trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
@@ -204,14 +204,15 @@ describe("rows, fields and JSON keys", () => {
     expect(u[0]!.value).toBe(2);
     expect(u[1]!.deleted).toBe(true);
   });
-  it("a permanent delete keeps the fields written to the row: they are somebody's words", () => {
+  it("a permanent delete ends what its node held; a field written that it had not seen is left to the rescue list: somebody's words", () => {
     const s = base();
-    const purged = deleteRow(s, row, st("a", 1, T0 + 5, "u0"), { seen: { s: 1 } });
+    const purged = deleteRow(s, row, st("a", 1, T0 + 5, "u0"));
     const edited = writeField(s, { ...row, field: "title" }, st("b", 1, T0 + 6, "u1"), { value: "late" });
     const m = mergeStore(purged, edited).store;
     expect(rowOf(m, "note", "n").exists).toBe(false);
-    expect(rowOf(m, "note", "n").fields.get("title")![0]!.value).toBe("late");
-    expect(effectiveUnit(m, { ...row, field: STAR })![0]!.deleted).toBe(true);
+    expect(rowOf(m, "note", "n").fields.size).toBe(0);
+    expect(rescue(m, "note", "n").map((x) => [x.field, x.cell.value])).toEqual([["title", "late"]]);
+    expect(effectiveUnit(m, { ...row, field: STAR })!.some((c) => c.deleted)).toBe(true);
   });
   it("units that are malformed, too far ahead, or reuse a (origin, seq) are left out and reported", () => {
     const local = base();
@@ -228,7 +229,7 @@ describe("rows, fields and JSON keys", () => {
 describe("making a row again, events, and system writes", () => {
   const row = { table: "note", row: "n" };
   const made = (): Store => createRow(new Map(), row, st("s", 1, T0, "u0"), { title: "t", body: "b" });
-  it("a row deleted for good and made again by another node: both nodes end with the same fields and the same conflicts", () => {
+  it("a row deleted for good and made again by another node: both nodes end with the same row; a write the deleter had not seen is rescued, never a head of the new generation", () => {
     const base = made();
     const edited = writeField(base, { ...row, field: "title" }, st("a", 1, T0 + 5, "u0"), { value: "edit before the delete" });
     const purged = deleteRow(edited, row, st("a", 2, T0 + 6, "u0"));
@@ -237,31 +238,31 @@ describe("making a row again, events, and system writes", () => {
     const m1 = mergeStore(again, concurrent).store, m2 = mergeStore(concurrent, again).store;
     expect(storeText(m1)).toBe(storeText(m2));
     const v = rowOf(m1, "note", "n");
-    expect(v.exists).toBe(true);
-    expect(v.fields.get("title")!.map((c) => c.value)).toEqual(["again"]); // the recreator saw the old title
-    expect(v.fields.get("body")!.map((c) => c.value).sort()).toEqual(["b2", "written while it was being deleted"]); // it never saw this one: a conflict, not a loss
+    expect([v.exists, v.life]).toEqual([true, 3]);
+    expect(v.fields.get("title")!.map((c) => c.value)).toEqual(["again"]);
+    expect(v.fields.get("body")!.map((c) => c.value)).toEqual(["b2"]); // the first generation's write never reaches the second
+    expect(rescue(m1, "note", "n").map((x) => [x.field, x.cell.value])).toEqual([["body", "written while it was being deleted"]]); // nor is it lost
   });
-  // A field write that the deleter had SEEN (the tombstone's meta.seen says so) ends with the deletion: after the same id is made again no old write stays beside the
-  // recreated value. `createRow` carries the delete's `seen` into the new creation (batch 2b-1) and `droppedBySeen` (store.ts) applies it when merging. The test after it is the other half:
-  // what the deleter had NOT seen stays, and rules/trash.ts tells its author.
+  // A field write that the deleter HELD ends with its generation: after the same id is made again it is nowhere, whatever the order. The test after it is the other
+  // half: what the deleter had NOT held is rescued (the person decides), never a head beside the new generation's values.
   it("a write the deleter had seen is not a head again once the row is made again (three nodes: a made and edited it, b deleted and made it again, c never heard of the delete)", () => {
     const a1 = writeField(made(), { ...row, field: "title" }, st("a", 1, T0 + 5, "u0"), { value: "edited by a" });
     const c = a1; // c holds what a made
-    const tombstoned = deleteRow(a1, row, st("b", 1, T0 + 6, "u1"), { seen: seenOfRow(a1, "note", "n") });
-    // the database drops a purged row's field stamps with the row (migration 190 trigger): what b holds afterwards is the tombstone alone
-    const b1 = new Map([...tombstoned].filter(([k]) => k.endsWith("*")));
+    const b1 = deleteRow(a1, row, st("b", 1, T0 + 6, "u1"));
     const b2 = createRow(b1, row, st("b", 2, T0 + 9, "u1"), { title: "again", body: "b2" });
     const everything = mergeStore(mergeStore(b2, c).store, b1).store, other = mergeStore(c, b2).store;
     expect(storeText(everything)).toBe(storeText(other)); // order does not matter
     expect(rowOf(everything, "note", "n").fields.get("title")!.map((x) => x.value)).toEqual(["again"]);
+    expect(rescue(everything, "note", "n")).toEqual([]);
   });
-  it("a write the deleter had NOT seen stays beside the recreated value, so its author can be told", () => {
+  it("a write the deleter had NOT seen is rescued, not a head beside the recreated value", () => {
     const base = made();
-    const deleted = deleteRow(base, row, st("b", 1, T0 + 6, "u1"), { seen: seenOfRow(base, "note", "n") });
+    const deleted = deleteRow(base, row, st("b", 1, T0 + 6, "u1"));
     const again = createRow(deleted, row, st("b", 2, T0 + 9, "u1"), { title: "again", body: "b2" });
     const unseen = writeField(base, { ...row, field: "title" }, st("a", 1, T0 + 5, "u0"), { value: "written before the delete, never seen by it" });
     const merged = mergeStore(again, unseen).store;
-    expect(rowOf(merged, "note", "n").fields.get("title")!.map((x) => x.value).sort()).toEqual(["again", "written before the delete, never seen by it"]);
+    expect(rowOf(merged, "note", "n").fields.get("title")!.map((x) => x.value)).toEqual(["again"]);
+    expect(rescue(merged, "note", "n").map((x) => x.cell.value)).toEqual(["written before the delete, never seen by it"]);
   });
   it("a recreated value does not cover a field write made by a node that had not seen it, even when the star's sequence number is higher", () => {
     // `*` of node a is write #9, and a wrote the title as #7 on another device's behalf of nobody: the title write is not seen by a creation value.

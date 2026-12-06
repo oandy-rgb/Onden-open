@@ -1,8 +1,9 @@
 // The database form of a row's merge (spine/stampedMerge/rows.ts mergeRow) gives what the pure store gives (store.ts mergeStore) for the same writes: the same fields with the same heads, and the same
-// answer to "does the row exist", for the cases of the merge tests (a row made again after a delete, what the deleter had seen, concurrent edits, a delete against an edit) and for random histories.
-// No database.
+// answer to "does the row exist", for the cases of the merge tests (concurrent edits, a delete against an edit, a row made on two nodes) and for random histories.
+// A row made again over a permanent delete is not here: the store keeps generations and the database does not until batch 3 of the permanent-delete redesign
+// (store.ts header); the database's own rule for it is pinned by its integration tests (stampedRowsOnRemadeNote and the others of the proposal's §1.2). No database.
 import { describe, expect, it } from "vitest";
-import { type ConflictRules, type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, seenOfRow, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
+import { type ConflictRules, type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
 import { type Cell, type ConflictRule, type Stamp, type Unit, canonical, conflictsOf, rejectReason, stampKey } from "../spine/stampedMerge/unit.js";
 import { heldOnlyByCreation, mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 import { makeRng } from "./helpers/distSim/rng.js";
@@ -21,11 +22,13 @@ function peerStateOf(store: Store, rule: ConflictRule = "keep"): RowState {
   const creation = new Map<string, string | null>();
   for (const f of fieldsOf(store, row.table, row.row)) {
     // a creation's value as a database holds it (rows.ts fieldsOf, dbUnits.ts readUnit): the creation's stamp, no saw, no meta (the store's copy carries the creation's)
-    const unit = effectiveUnit(store, { ...row, field: f }, () => rule)!.map((c): Cell => {
+    // a row this node holds dead: what is left of a field is the cells nothing ended (store.ts rescue), stored as they are
+    const unit = (effectiveUnit(store, { ...row, field: f }, () => rule) ?? store.get(addressKey({ ...row, field: f })) ?? []).map((c): Cell => {
       if (Object.keys(c.saw).length > 0 || !creations.has(stampKey(c.stamp))) return c;
       const { meta: _meta, ...value } = c;
       return value;
     });
+    if (!unit.length) continue;
     if (heldOnlyByCreation(unit, creations)) creation.set(f, unit[0]!.value as string);
     else own.set(f, unit);
   }
@@ -65,26 +68,22 @@ describe("a row's merge on a database equals the pure store's", () => {
     sameAs(writeField(base, { ...row, field: "title" }, st("a", 1, T0 + 1), { value: "A" }), writeField(base, { ...row, field: "body" }, st("b", 1, T0 + 2), { value: "B" }), "different fields");
     sameAs(writeField(base, { ...row, field: "title" }, st("a", 1, T0 + 1), { value: "A" }), writeField(base, { ...row, field: "title" }, st("b", 1, T0 + 2), { value: "B" }), "one field");
   });
-  it("a delete against an edit, and a row made again after a delete (what the deleter had seen, what it had not)", () => {
+  it("a delete against an edit", () => {
     const base = made();
-    const edited = writeField(base, { ...row, field: "title" }, st("a", 1, T0 + 5), { value: "edit before the delete" });
-    const purged = deleteRow(edited, row, st("b", 1, T0 + 6), { seen: seenOfRow(edited, "note", "n") });
-    const again = createRow(new Map([...purged].filter(([k]) => k.endsWith("*"))), row, st("b", 2, T0 + 9), { title: "again", body: "b2" });
-    sameAs(again, edited, "made again, the edit was seen");
-    const unseen = writeField(base, { ...row, field: "title" }, st("c", 1, T0 + 5), { value: "unseen" });
-    sameAs(again, unseen, "made again, an edit the deleter had not seen");
     sameAs(deleteRow(base, row, st("b", 1, T0 + 6)), writeField(base, { ...row, field: "body" }, st("a", 1, T0 + 7), { value: "late" }), "delete against an edit");
   });
-  // Each shape a field can be held in (rows.ts heldOnlyByCreation), on one side and merged with another. Issue #2129: a row made again whose creation value wins
-  // beside a write its maker had not seen (the store keeps both, the database stores both, the model of the database here kept only the write).
+  // Each shape a field can be held in (rows.ts heldOnlyByCreation), on one side and merged with another. Issue #2129: a creation value that wins beside a write
+  // its maker had not seen (the store keeps both, the database stores both, the model of the database here kept only the write). The store makes that shape
+  // from the row made on two nodes (one of them wrote the title over its own creation); the issue found it on a row made again over a delete, which the store
+  // now keeps as another generation (file header).
   it("every shape of a field: a creation value alone, two creations, a creation that wins or loses beside a write, a write beside an equal creation value", () => {
     const base = made();
     const title = { ...row, field: "title" };
-    // B wrote the title without seeing A delete the row for good and make it again
     const byB = writeField(base, title, st("b", 1, T0 + 2), { value: "b's title" });
-    const deleted = deleteRow(base, row, st("a", 1, T0 + 3), { seen: seenOfRow(base, "note", "n") });
-    const again = createRow(new Map([...deleted].filter(([k]) => k.endsWith("*"))), row, st("a", 2, T0 + 4), { title: "made again", body: "x" });
-    const winsBeside = mergeStore(again, byB).store; // title: A's creation value wins, B's write a head beside it
+    // D made the row and wrote its title; A made the same id later without hearing of D
+    const byBOwn = writeField(createRow(new Map(), row, st("d", 1, T0 + 1), { title: "d made", body: "x" }), title, st("d", 2, T0 + 2), { value: "d's title" });
+    const again = createRow(new Map(), row, st("a", 2, T0 + 4), { title: "made again", body: "x" });
+    const winsBeside = mergeStore(again, byBOwn).store; // title: A's creation value wins, D's write a head beside it
     sameAs(winsBeside, base, "a creation value that wins beside a write, against the row as made");
     sameAs(winsBeside, byB, "a creation value that wins beside a write, against the write");
     sameAs(base, winsBeside, "the other side holds it");
@@ -116,7 +115,7 @@ describe("a row's merge on a database equals the pure store's", () => {
   });
 });
 
-/** Two nodes write, delete and make again one row for six rounds from `seed`, merging now and then; the database's merge must show what the store shows. */
+/** Two nodes write one row for six rounds from `seed`, merging now and then; the database's merge must show what the store shows. */
 function twoNodeHistoryAgrees(seed: number, rule: ConflictRule = "keep"): void {
   const rules: ConflictRules = () => rule;
   const rng = makeRng(seed);
@@ -128,10 +127,9 @@ function twoNodeHistoryAgrees(seed: number, rule: ConflictRule = "keep"): void {
       const target = who === "a" ? a : b;
       const op = rowOf(target, "note", "n").exists || rng.chance(0.5) ? rng.int(10) : 9; // a database writes a field only of a row it holds
       const exists = rowOf(target, "note", "n").exists;
-      const next = !exists && op < 8 ? target : op < 4 ? writeField(target, { ...row, field: "title" }, s, { value: `${who}${i}` }, "person", rules)
-        : op < 7 ? writeField(target, { ...row, field: "body" }, s, { value: `${who}b${i}` }, "person", rules)
-        : op < 8 ? deleteRow(target, row, s, { seen: seenOfRow(target, "note", "n") })
-        : op < 9 && rowOf(target, "note", "n").exists === false ? createRow(new Map([...target].filter(([k]) => k.endsWith("*"))), row, s, { title: `${who}new${i}`, body: "x" })
+      // no permanent delete: the database does not keep generations yet (file header)
+      const next = !exists ? target : op < 4 ? writeField(target, { ...row, field: "title" }, s, { value: `${who}${i}` }, "person", rules)
+        : op < 8 ? writeField(target, { ...row, field: "body" }, s, { value: `${who}b${i}` }, "person", rules)
         : target;
       if (who === "a") a = next; else b = next;
     }

@@ -13,7 +13,7 @@ import type { Store } from "../../../spine/stampedMerge/store.js";
 
 export type PlantId =
   | "a-only-winning-head" | "b-saw-what-it-did-not" | "c-equal-content-asymmetric" | "d-gate-after-take" | "e-deferred-counted-received"
-  | "f-system-settles-conflict" | "g-recreate-drops-unseen" | "i1-real-write-replaces-every-genesis" | "i2-whole-unit-deferred"
+  | "f-system-settles-conflict" | "g-delete-ends-unseen" | "i1-real-write-replaces-every-genesis" | "i2-whole-unit-deferred"
   | "body-conflict-drops-offered" | "body-no-base-drops-copy"
   // the surviving mutants of the Stryker run judged real holes (the PR's table names each by its mutant id)
   | "m8-body-equal-texts-offered" | "m31-body-no-base-offers-oldest-only" | "m909-malformed-admitted-when-new"
@@ -95,17 +95,19 @@ export function plantedStore(real: S, unit: U, plant: PlantSwitch): S {
         default: return real.mergeStore(local, incoming, gate);
       }
     },
-    createRow(store: Store, a: { table: string; row: string }, stamp: Stamp, values: Record<string, Json>, by: "person" | "system" = "person"): Store {
-      const made = real.createRow(store, a, stamp, values, by);
-      if (plant.bug !== "g-recreate-drops-unseen") return made;
-      // g: made again over a permanent delete, the creation says the deleter had seen EVERY write of each origin it names (not only up to the number it held):
-      // a field write the deleter had not seen is dropped as if the delete had ended it
+    deleteRow(store: Store, a: { table: string; row: string }, stamp: Stamp): Store {
+      const made = real.deleteRow(store, a, stamp);
+      if (plant.bug !== "g-delete-ends-unseen" || made === store) return made;
+      // g: a permanent delete says its node had held EVERY write of each origin it names, in every field (not only what it held): a write of that generation the
+      // deleter had not held is ended as if it had (it is neither shown nor rescued)
       const key = real.addressKey({ ...a, field: real.STAR });
-      const star = made.get(key)!;
-      const seen = (star[0]!.meta as { seen?: Record<string, number> } | undefined)?.seen;
-      if (!seen) return made;
-      const all = Object.fromEntries(Object.keys(seen).map((o) => [o, Number.MAX_SAFE_INTEGER]));
-      return new Map(made).set(key, [{ ...star[0]!, meta: { ...(star[0]!.meta as object), seen: all } }, ...star.slice(1)]);
+      const star = made.get(key)!, end = star.find((c) => c.stamp.origin === stamp.origin && c.stamp.seq === stamp.seq)!;
+      const seen = (end.meta as { seen?: Record<string, Record<string, number>> } | undefined)?.seen ?? {};
+      const origins = new Set(Object.values(seen).flatMap((saw) => Object.keys(saw)));
+      const all = Object.fromEntries([...origins].map((o) => [o, Number.MAX_SAFE_INTEGER]));
+      const fields = real.fieldsOf(store, a.table, a.row);
+      const planted = { ...end, meta: { seen: Object.fromEntries(fields.map((f) => [f, all])) } };
+      return real.mergeStore(new Map([...made].filter(([k]) => k !== key)), new Map([[key, star.map((c) => (c === end ? planted : c))]])).store;
     },
   };
 }

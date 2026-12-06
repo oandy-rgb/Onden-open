@@ -28,7 +28,21 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
  * seen of the row (rules/). It travels with the write, is part of its identity, and is never compared when deciding
  * whether two writes say the same thing.
  */
-export type Cell<V extends Json = Json> = { stamp: Stamp; saw: Saw; deleted: boolean; value: V | null; meta?: Json; valueless?: true };
+export type Cell<V extends Json = Json> = { stamp: Stamp; saw: Saw; deleted: boolean; value: V | null; meta?: Json; valueless?: true; gen?: number; parts?: number };
+/**
+ * `parts`: how many elements the write's (origin, seq) wrote in all, the same on each of them (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.11
+ * `Dot`, and its table of where the model and the implementation differ): one per cell the change wrote, so a creation counts 1 (its fields travel inside its `*`
+ * cell), a field write 1, a permanent delete 1, a set-aside 1, summed over every row the one local change wrote (a stamp is
+ * one transaction). Only "has a node received every element of this write" reads it (§2.8 `acked`, a later batch); `saw`, `seen` and `items` never do. It is part of
+ * the write's identity like the rest of the cell: two copies of one write with different `parts` are refused as `same-stamp-different-content` (`sameWrite`).
+ * Absent on the database path and on cells made outside a counted local change. The gate: a positive integer (`rejectReason`), and one number per write (store.ts).
+ */
+/**
+ * `gen`: which generation of its row the write was made in (life.ts; docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.2). Read as 1 when absent:
+ * a value from before stamps, and every cell of the database path, which does not carry generations yet (batch 3 of that proposal). A write only ever covers writes of
+ * its own generation (`covers`), so a `saw` never reaches across a permanent delete.
+ */
+export const cellGeneration = (c: Pick<Cell, "gen">): number => c.gen ?? 1;
 /**
  * `valueless`: this copy of the write does not say what it wrote (a node kept the stamp of a row it no longer holds, and nothing told it the value). A mark of the
  * COPY, stored and sent as such (dbUnits.ts storeUnit, the wire's `kept` and a head's `valueless`), never a value: `value` is null, it is not checked, shown or counted
@@ -73,15 +87,21 @@ const genesisNameOf = (contentText: string): string => `${GENESIS_STAMP_ORIGIN}:
 /** What a write's `saw` calls a genesis value (every node's genesis stamp is the same, so only the content tells two apart). */
 export const genesisName = (c: Cell): string => genesisNameOf(genesisContent(c));
 
-/** `a` had seen `b` when it was written. A genesis value is seen only by a write made on top of that same value: a real write made over a different genesis value had not seen this one. */
+/** `saw` names `b`: a genesis value by its content's name, any other write by its origin's number. Within one unit and one generation that is exact (life.ts header). */
+export function sawHolds(saw: Saw, b: Cell): boolean {
+  if (isGenesis(b)) return saw[genesisName(b)] !== undefined;
+  return b.stamp.seq <= (saw[b.stamp.origin] ?? -1);
+}
+
+/** `a` had seen `b` when it was written. A genesis value is seen only by a write made on top of that same value: a real write made over a different genesis value had not seen this one.
+ *  Only within one generation of the row: what a write saw of an earlier generation is not in its `saw` (life.ts). */
 export function covers(a: Cell, b: Cell): boolean {
-  if (isGenesis(b)) return !isGenesis(a) && a.saw[genesisName(b)] !== undefined;
-  if (isGenesis(a)) return false;
-  return b.stamp.seq <= (a.saw[b.stamp.origin] ?? -1);
+  if (isGenesis(a) || cellGeneration(a) !== cellGeneration(b)) return false;
+  return sawHolds(a.saw, b);
 }
 
 /** The `saw` of a write made on top of `heads` (what a node that holds these heads has seen of this unit). */
-function sawOf(heads: Unit | undefined): Saw {
+export function sawOf(heads: Unit | undefined): Saw {
   const saw: Record<string, number> = {};
   for (const h of heads ?? []) {
     if (isGenesis(h)) { saw[genesisName(h)] = 0; continue; }
@@ -113,6 +133,8 @@ export function rejectReason(c: Cell): Rejection | null {
   if (c.saw[s.origin] !== undefined && c.saw[s.origin]! >= s.seq && !isGenesis(c)) return "malformed"; // a write cannot have seen itself or a later write of its own node
   // a re-send is a creation's copy beside the heads (never a tombstone, never genesis) and covers nothing: it settles nothing, so it can never take a head's place
   if (isResent(c) && (c.deleted || isGenesis(c) || Object.keys(c.saw).length > 0)) return "malformed";
+  if (c.gen !== undefined && !(Number.isSafeInteger(c.gen) && c.gen >= 1)) return "malformed";
+  if (c.parts !== undefined && !(Number.isSafeInteger(c.parts) && c.parts >= 1)) return "malformed";
   return null;
 }
 

@@ -460,6 +460,7 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
               stylusOnly={input.stylusOnly}
               region={clip.frame}
               onRegionChange={clip.setFrame}
+              onCarry={clip.carry}
               onCopy={clip.copy}
               notice={null}
               marked={null}

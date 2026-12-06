@@ -12,9 +12,9 @@ const SIZE = { width: 1000, height: 1400 };
 // 1 page unit = 0.5 css px: the page is 500 × 700 at the origin.
 const rect = { left: 0, top: 0, width: 500, height: 700, right: 500, bottom: 700, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
 
-function Host({ stylusOnly = false, onCopy = () => {}, notice = null, initial = null, onPenSeen }: { stylusOnly?: boolean; onCopy?: () => void; notice?: CopyNotice | null; initial?: InkRegion | null; onPenSeen?: () => void }) {
+function Host({ onCarry, stylusOnly = false, onCopy = () => {}, notice = null, initial = null, onPenSeen }: { onCarry?: (from: InkRegion, to: InkRegion) => void; stylusOnly?: boolean; onCopy?: () => void; notice?: CopyNotice | null; initial?: InkRegion | null; onPenSeen?: () => void }) {
   const [region, setRegion] = useState<InkRegion | null>(initial);
-  return <InkRegionLayer pageKey="p" pageSize={SIZE} active stylusOnly={stylusOnly} region={region} onRegionChange={setRegion} onCopy={onCopy} notice={notice} marked={null} onPenSeen={onPenSeen} />;
+  return <InkRegionLayer pageKey="p" pageSize={SIZE} active stylusOnly={stylusOnly} region={region} onRegionChange={setRegion} onCopy={onCopy} notice={notice} marked={null} onPenSeen={onPenSeen} onCarry={onCarry} />;
 }
 const pointer = (el: Element, type: string, x: number, y: number, pointerType = "mouse", id = 1) =>
   fireEvent(el, Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clientX: x, clientY: y, pointerId: id, pointerType, button: 0, isPrimary: true }));
@@ -61,6 +61,42 @@ describe("InkRegionLayer", () => {
     pointer(handle, "pointermove", 20, 20); // far past the opposite corner
     pointer(handle, "pointerup", 20, 20);
     expect(frame(container)!.style.getPropertyValue("--rw")).toBe("2.4%"); // 24 of 1000 units
+  });
+
+  it("as a selection (onCarry): moving reports old and new frame once, on release", () => {
+    const onCarry = vi.fn();
+    const { container } = render(<Host initial={{ page: "p", x: 100, y: 100, w: 300, h: 300 }} onCarry={onCarry} />);
+    const body = frame(container)!;
+    pointer(body, "pointerdown", 100, 100);
+    pointer(body, "pointermove", 130, 110); // 60 × 20 units
+    expect(onCarry).not.toHaveBeenCalled();
+    expect(body.style.getPropertyValue("--rl")).toBe("16%");
+    pointer(body, "pointerup", 130, 110);
+    expect(onCarry).toHaveBeenCalledExactlyOnceWith({ page: "p", x: 100, y: 100, w: 300, h: 300 }, { page: "p", x: 160, y: 120, w: 300, h: 300 });
+  });
+
+  it("as a selection: pulling a corner keeps the proportions and reports once", () => {
+    const onCarry = vi.fn();
+    const { container } = render(<Host initial={{ page: "p", x: 100, y: 100, w: 300, h: 150 }} onCarry={onCarry} />);
+    const handle = container.querySelector("[data-ink-region-handle=se]")!;
+    pointer(handle, "pointerdown", 200, 125);
+    pointer(handle, "pointermove", 300, 130); // the wider pull: x to 600 units → 500 wide → twice as tall too
+    pointer(handle, "pointerup", 300, 130);
+    expect(onCarry).toHaveBeenCalledExactlyOnceWith({ page: "p", x: 100, y: 100, w: 300, h: 150 }, { page: "p", x: 100, y: 100, w: 500, h: 250 });
+  });
+
+  it("as a selection: a press that moved nothing reports nothing; a cancelled press puts the frame back", () => {
+    const onCarry = vi.fn();
+    const { container } = render(<Host initial={{ page: "p", x: 100, y: 100, w: 300, h: 300 }} onCarry={onCarry} />);
+    const body = frame(container)!;
+    pointer(body, "pointerdown", 100, 100);
+    pointer(body, "pointerup", 100, 100);
+    expect(onCarry).not.toHaveBeenCalled();
+    pointer(body, "pointerdown", 100, 100);
+    pointer(body, "pointermove", 160, 160);
+    pointer(body, "pointercancel", 160, 160);
+    expect(onCarry).not.toHaveBeenCalled();
+    expect(body.style.getPropertyValue("--rl")).toBe("10%");
   });
 
   it("copy is the button's own click; the fallback text is shown when copying failed", () => {

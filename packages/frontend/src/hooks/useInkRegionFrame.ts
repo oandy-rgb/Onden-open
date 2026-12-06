@@ -3,19 +3,26 @@ import type { InkRegion } from "@onden/markdown/ink";
 import { moveRegion, regionFromDrag, resizeRegion, type RegionCorner } from "../lib/inkRegionQuote";
 import { capturePointer, DRAG_SLOP_PX } from "../lib/pointerDrag";
 import { isPrimaryPress } from "../lib/pageText";
-import { createFingerPress } from "../lib/ink";
+import { createFingerPress, moveFrame, scaleFrameFromCorner, type InkRect } from "../lib/ink";
 
 // The pointer work of the 「引用」 frame (components/page/InkRegionLayer): drag out a frame, pull a corner,
 // move it. Which pointer may frame is the page's input policy: the pen and the mouse always do, a finger
 // only when fingers draw (not "only scroll"), and a second finger is a pinch that drops the frame.
 // A finger that only scrolls still taps, and holds still to drag out a frame (lib/ink/fingerPress).
+//
+// With `onCarry` the frame is a selection: pulling a corner keeps the proportions, and letting go after a move or a
+// resize reports (old frame, new frame) once, so what is inside goes with it as one step (hooks/usePageClipboard).
+// While the pointer is down only the frame follows; a cancelled press (the system took the pointer) puts it back.
 
 type Press =
   | { kind: "draw"; id: number; from: { x: number; y: number }; moved: boolean }
-  | { kind: "move"; id: number; last: { x: number; y: number } }
-  | { kind: "resize"; id: number; corner: RegionCorner };
+  | { kind: "move"; id: number; last: { x: number; y: number }; start: InkRegion; latest: InkRegion }
+  | { kind: "resize"; id: number; corner: RegionCorner; start: InkRegion; latest: InkRegion };
 
-export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, region, onRegionChange, onPenSeen }: {
+const rectOf = (r: InkRegion): InkRect => ({ x1: r.x, y1: r.y, x2: r.x + r.w, y2: r.y + r.h });
+const regionOf = (page: string, r: InkRect): InkRegion => ({ page, x: Math.round(r.x1), y: Math.round(r.y1), w: Math.round(r.x2 - r.x1), h: Math.round(r.y2 - r.y1) });
+
+export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, region, onRegionChange, onPenSeen, onCarry }: {
   pageKey: string;
   pageSize: { width: number; height: number };
   rootRef: RefObject<HTMLElement | null>;
@@ -25,6 +32,8 @@ export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, regi
   onRegionChange: (region: InkRegion | null) => void;
   /** The pen touched the screen (the page learns this is a pen device). */
   onPenSeen?: () => void;
+  /** A finished move or resize of the frame: what was in `from` goes to `to` (proportions kept). */
+  onCarry?: (from: InkRegion, to: InkRegion) => void;
 }) {
   const press = useRef<Press | null>(null);
   const touches = useRef(new Set<number>());
@@ -73,10 +82,15 @@ export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, regi
       // While dragging the frame follows the pointer even below the smallest size; letting go decides.
       setDraft({ page: pageKey, x: Math.max(0, Math.min(p.from.x, at.x)), y: Math.max(0, Math.min(p.from.y, at.y)), w: Math.min(pageSize.width, Math.abs(at.x - p.from.x)), h: Math.min(pageSize.height, Math.abs(at.y - p.from.y)) });
     } else if (p.kind === "move" && mine) {
-      onRegionChange(moveRegion(mine, at.x - p.last.x, at.y - p.last.y, pageSize));
+      const next = onCarry ? regionOf(pageKey, moveFrame(rectOf(mine), at.x - p.last.x, at.y - p.last.y, pageSize)) : moveRegion(mine, at.x - p.last.x, at.y - p.last.y, pageSize);
+      p.latest = next;
+      onRegionChange(next);
       p.last = at;
     } else if (p.kind === "resize" && mine) {
-      onRegionChange(resizeRegion(mine, p.corner, at, pageSize));
+      // A selection keeps its proportions (the content scales evenly); the quote frame is free.
+      const next = onCarry ? regionOf(pageKey, scaleFrameFromCorner(rectOf(p.start), p.corner, at, pageSize)) : resizeRegion(mine, p.corner, at, pageSize);
+      p.latest = next;
+      onRegionChange(next);
     }
   };
   const onUp = (e: ReactPointerEvent<HTMLElement>) => {
@@ -85,7 +99,11 @@ export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, regi
     const p = press.current;
     if (!p || p.id !== e.pointerId) return;
     press.current = null;
-    if (p.kind !== "draw") return;
+    if (p.kind !== "draw") {
+      const { start, latest } = p;
+      if (onCarry && (start.x !== latest.x || start.y !== latest.y || start.w !== latest.w || start.h !== latest.h)) onCarry(start, latest);
+      return;
+    }
     setDraft(null);
     // A tap, or a frame too small to be meant, puts the old frame away: pressing elsewhere cancels.
     onRegionChange(p.moved ? regionFromDrag(pageKey, p.from, toUnits(e), pageSize) : null);
@@ -93,7 +111,12 @@ export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, regi
   const onCancel = (e: ReactPointerEvent<HTMLElement>) => {
     touches.current.delete(e.pointerId);
     finger.current!.cancel();
-    if (press.current?.id === e.pointerId) { press.current = null; setDraft(null); }
+    const p = press.current;
+    if (p?.id === e.pointerId) {
+      press.current = null;
+      setDraft(null);
+      if (p.kind !== "draw" && onCarry) onRegionChange(p.start); // the pointer was taken away: nothing moved
+    }
   };
   const startOn = (kind: "move" | "resize", corner?: RegionCorner) => (e: ReactPointerEvent<HTMLElement>) => {
     if (e.pointerType === "pen") onPenSeen?.();
@@ -101,7 +124,8 @@ export function useInkRegionFrame({ pageKey, pageSize, rootRef, stylusOnly, regi
     if (e.pointerType === "touch" && !fingerFrames) return;
     if (!isPrimaryPress(e) || !mine) return;
     e.stopPropagation();
-    press.current = kind === "move" ? { kind, id: e.pointerId, last: toUnits(e) } : { kind, id: e.pointerId, corner: corner! };
+    e.preventDefault(); // no native drag of the selected page text from under the frame or its corner (it cancels the pointer)
+    press.current = kind === "move" ? { kind, id: e.pointerId, last: toUnits(e), start: mine, latest: mine } : { kind, id: e.pointerId, corner: corner!, start: mine, latest: mine };
     capturePointer(e.currentTarget, e.pointerId);
   };
   // Handles and the frame body keep the pointer they captured: route their events through the same handlers.

@@ -102,6 +102,16 @@ export class PageTextController extends PageLayerStore<PageTextDoc, BoxSelection
     this.openStep = null;
   }
 
+  /** Several boxes move and scale together (the select frame): one undo step, saved now.
+   *  `place` gives each box's new position, width and size. */
+  placeBoxes(pageKey: string, ids: readonly string[], place: (box: PageTextBox) => BoxGeometry & BoxStyle): void {
+    if (this.readOnlyValue) return;
+    const picked = new Set(ids);
+    if (!this.boxes(pageKey).some((box) => picked.has(box.id))) return;
+    this.change(`place:${this.stamp()}:${ids.join(",")}`, (boxes) => boxes.map((box) => (picked.has(box.id) ? { ...box, ...this.clampGeometry(place(box)), updated_at: this.stamp() } : box)), pageKey, "now");
+    this.openStep = null;
+  }
+
   /** Size, colour or alignment: one undo step, saved now. */
   setStyle(pageKey: string, id: string, style: BoxStyle): void {
     this.edit(pageKey, id, style, `style:${id}`, "now");

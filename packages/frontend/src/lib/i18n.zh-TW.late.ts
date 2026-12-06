@@ -3621,6 +3621,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Reference": "引用",
   "Quoted area": "引用的區域",
   "Resize the frame": "調整框的大小",
+  "Resize the selection": "調整選取範圍大小",
   "This handwriting page was deleted": "這一頁手寫已經刪除了",
   "This note has no handwriting": "這則筆記沒有手寫內容",
   "Nothing is written in this area now": "這個區域現在沒有手寫內容",

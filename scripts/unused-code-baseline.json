@@ -8,7 +8,6 @@
       "packages/backend/src/admin.ts": "自架管理指令（`node dist/admin.js`，docs 與 docker 說明都是這樣叫），沒有 import 它的程式是正常的",
       "packages/backend/src/browser/makeOldCopy.ts": "升級夾具：`tsx src/browser/makeOldCopy.ts` 由 e2e/browser-app/smoke.mjs 手動執行；不動",
       "packages/backend/src/browser/prepareSnapshot.ts": "`tsx src/browser/prepareSnapshot.ts` 由 scripts/build-browser.mjs 以指令列執行",
-      "packages/backend/src/distributedSync/bridge/index.ts": "distributedSync 整個資料夾刻意保留（業主指示），暫無產品 import",
       "packages/backend/src/services/maintenance/prune.ts": "刻意保留的維運清理（業主指示），暫無產品 import",
       "packages/backend/src/spine/syncClasses.ts": "資料表分類表，由 syncClasses 的整合與守門測試核對；尚無執行期讀者",
       "packages/frontend/src/lib/i18n.zh-TW.ts": "完整 zh-TW 字典，只給測試與字串檢查用；App 載入的是 boot／late 兩份",
@@ -26,7 +25,6 @@
       "packages/backend/src/spine/stampedMerge/store.ts#*": "列層的純函式儲存（模擬器與核心測試的對象）；資料庫端目前只接單位層。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedImport.ts#mergeUnitsIntoWorkspace": "把合併結果寫回工作區的唯一入口；刻意還沒有產品呼叫者（guards/stampedMergeCallers 釘住：接傳輸前要先擋系統寫入）。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/browser/#*": "升級夾具與瀏覽器版啟動檔，由指令列或測試載入",
-      "packages/backend/src/distributedSync/": "distributedSync 整個資料夾刻意保留（業主指示）",
       "packages/backend/src/localDay.ts#supportedTimeZones": "localDayAgreement 屬性測試靠它列舉「伺服器接受的所有時區」核對資料庫；沒有它就列舉不了",
       "packages/markdown/src/snippet.ts#snippetAroundWholeNote": "snippetAround 視窗優化的對照實作：snippet.test 以它當正確答案逐案比對",
       "packages/relay/src/": "relay 套件刻意保留（業主指示）"

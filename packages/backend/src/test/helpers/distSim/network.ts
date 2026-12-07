@@ -1,14 +1,14 @@
 // An in-memory network that misbehaves on purpose: messages are dropped, duplicated, delayed and delivered in any order,
 // and pairs of nodes can be cut off. Everything is decided by the seeded generator, so a failing run replays exactly.
-import type { NodeId, SyncMessage } from "../../../distributedSync/types.js";
 import type { Rng } from "./rng.js";
 
 export type Faults = { drop: number; duplicate: number };
 export const RELIABLE: Faults = { drop: 0, duplicate: 0 };
 
-/** Any message that says who sent it and who it is for; the engine's own are `SyncMessage`s. */
+type NodeId = string;
+/** Any message that says who sent it and who it is for. */
 export type Addressed = { from: NodeId; to: NodeId };
-export class MemoryNetwork<M extends Addressed = SyncMessage> {
+export class MemoryNetwork<M extends Addressed> {
   private queue: M[] = [];
   private cut = new Set<string>();
   readonly stats = { sent: 0, dropped: 0, duplicated: 0, delivered: 0, cutOff: 0 };

@@ -1,6 +1,5 @@
-// Hybrid logical clock. Used by write stamps (spine/stamps.ts) and by the distributed-sync engine
-// (distributedSync/hlc.ts re-exports this file).
-export type Hlc = { wall: number; counter: number };
+// Hybrid logical clock, used by write stamps (spine/stamps.ts).
+type Hlc = { wall: number; counter: number };
 
 type OpOrder = { hlc: Hlc; origin: string; seq: number };
 

@@ -1,7 +1,4 @@
 {
-  "backend/src/distributedSync/bridge/genesis.ts": 3,
-  "backend/src/distributedSync/bridge/project.ts": 1,
-  "backend/src/distributedSync/bridge/view.ts": 2,
   "backend/src/modules/rss/fetch.ts": 1,
   "backend/src/modules/rss/sources.ts": 1,
   "backend/src/modules/rss/sourceSpace.ts": 1,

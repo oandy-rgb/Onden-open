@@ -26,8 +26,6 @@
   {"code": "rows_of_board_ink_moves", "sql": "SELECT 1 FROM board_ink_moves"},
   {"code": "rows_of_pdf_page_conversions", "sql": "SELECT 1 FROM pdf_page_conversions"},
   {"code": "rows_of_canvas_note_conversions", "sql": "SELECT 1 FROM canvas_note_conversions"},
-  {"code": "rows_of_ds_peers", "sql": "SELECT 1 FROM ds_peers"},
-  {"code": "rows_of_ds_ops", "sql": "SELECT 1 FROM ds_ops"},
   {"code": "own_tags", "sql": "SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title NOT IN ('admin-only', 'person', 'workspace-config', 'meeting', 'archive', 'book', 'project', 'task', 'page')"},
   {"code": "spaces", "sql": "SELECT 1 FROM spaces WHERE workspace_id = $1 AND NOT (is_default OR kind IN ('system', 'personal') OR (kind = 'shared' AND name = '受限'))"},
   {"code": "own_function_refs", "sql": "SELECT 1 FROM function_refs WHERE workspace_id = $1 AND NOT (function_id = 'tasks' AND config = '{}'::jsonb)"},

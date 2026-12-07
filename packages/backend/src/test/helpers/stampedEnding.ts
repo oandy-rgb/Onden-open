@@ -261,7 +261,7 @@ async function endGroups(rec: Record_, node: RealNode | null | undefined): Promi
       const at = (x: Peer) => peers[g.peers.indexOf(x)]!;
       const pairs = g.pairs.map(([x, y]) => [at(x), at(y)] as const);
       const claimed = claimedQuiet(g), exercised = new Set(g.events.map((e) => direction(g.peers, e.from!, e.to!)));
-      const { settleRounds, differences, resent } = await runEnding(peers, pairs, claimed, exercised);
+      const { settleRounds, differences } = await runEnding(peers, pairs, claimed, exercised);
       rec.settled.push(settleRounds);
       if (skippedWhy !== undefined) {
         // a skipped test must still need it: its ending finds something (or, below, a call of it came from no node); test/stampedEndingSetup.ts turns a skipped test
@@ -269,7 +269,7 @@ async function endGroups(rec: Record_, node: RealNode | null | undefined): Promi
         if (differences.length) skippedNeeded.add(rec.name);
         continue;
       }
-      const allowed = allowedRounds(peers, pairs, resent), long = exceptionEntryFor(ENDING_LONG_SETTLE, rec.name);
+      const allowed = allowedRounds(peers, pairs), long = exceptionEntryFor(ENDING_LONG_SETTLE, rec.name);
       if (settleRounds > allowed && long === undefined) {
         rec.error = new Error(`the ending needed ${settleRounds} exchange rounds to settle, more than the ${allowed} a group of ${peers.length} nodes needs to deliver what was written (one pair a round, then a round that stores nothing): a merge answered its own merge. Find out why, or give the test an entry in ENDING_LONG_SETTLE (stampedEndingExceptions.ts) saying why`);
         continue;
@@ -344,11 +344,10 @@ async function finish(rec: Record_): Promise<void> {
 /** The ending itself, for `peers` connected by `pairs` (default every pair, both ways); `claimed`: the test's own last exchanges were quiet (see `claimedQuiet`).
  *  Every step runs and every node is compared, whatever an earlier one found: what it returns is every difference (helpers/stampedEndingNames.ts `Difference`).
  *  It throws only when a step cannot go on (a refusal, a group that does not settle). */
-async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claimed: Map<string, string> | null, exercised: ReadonlySet<string>): Promise<{ settleRounds: number; differences: Difference[]; resent: boolean }> {
+async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claimed: Map<string, string> | null, exercised: ReadonlySet<string>): Promise<{ settleRounds: number; differences: Difference[] }> {
   ending = true;
   try {
     const differences: Difference[] = [];
-    let resent = false;
     const refusal = (what: string, x: Peer, y: Peer, e: unknown) => new Error(`${what}: ${x.name} → ${y.name} refused (${(e as { code?: string }).code ?? (e as Error).message})`, { cause: e });
     /** The units a take stored, as differences of `step` (a report that says more than it names: the rest without a unit). */
     const storedBy = (step: StoredStep, y: Peer, report: TakeReport): Difference[] => {
@@ -362,7 +361,6 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
         let report: TakeReport;
         try { report = await send(x, y); } catch (e) { throw refusal(what, x, y, e); }
         stored += report.stored;
-        if (report.resent) resent = true;
         if (as) differences.push(...storedBy(as, y, report));
       }
       return stored;
@@ -378,7 +376,6 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
       let report: TakeReport;
       try { report = await take(y, bundle); } catch (e) { throw refusal("settling", x, y, e); }
       stored += report.stored;
-      if (report.resent) resent = true;
       if (stillClaimed) differences.push(...storedBy("claimed quiet", y, report));
     }
     // the rounds until one stores nothing, that one included (a test that left the nodes quiet: 1); how many it may take is judged by the caller (ENDING_LONG_SETTLE)
@@ -387,7 +384,6 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
       const settling = (x: Peer, y: Peer) => exchangeOnce(x, y).catch((e: unknown) => { throw refusal("settling", x, y, e); });
       const more = await settleOver(peers, pairs, { maxRounds: SETTLE_ROUNDS - 1, judgeRounds: false, send: settling });
       settleRounds += more.rounds;
-      if (more.resent) resent = true;
     }
     const before = await Promise.all(peers.map((p) => fingerprint(p)));
     await step("one more round", exchangeOnce, "one more round");
@@ -404,13 +400,12 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
     });
     differences.push(...(await differencesBetween(peers)));
     groupsEnded++;
-    return { settleRounds, differences, resent };
+    return { settleRounds, differences };
   } finally {
     ending = false;
   }
 }
-/** `resent`: rows the receiver sent again while taking it (a note made again over a delete it had not seen: stampedMerge/dbRows.ts resendRowsOnRemadeNotes). */
-type TakeReport = { stored: number; resent?: number; events?: { address: { table: string; row: string; field: string } }[] };
+type TakeReport = { stored: number; events?: { address: { table: string; row: string; field: string } }[] };
 type StoredStep = "claimed quiet" | "one more round" | "full resend";
 /** The tables holding the stamps and other heads of a unit (`table_name` = the unit's label, `row_key` = its row). */
 const STAMP_TABLES = new Set(["sync_stamps", "sync_stamp_heads"]);

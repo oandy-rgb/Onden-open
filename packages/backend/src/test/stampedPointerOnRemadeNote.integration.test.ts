@@ -3,8 +3,9 @@
 // 回不來」 (PR #1965, issue #1974 item 3: which node sends the row again, and when, is the owner's decision), here with a pointer (`note_pointers`) instead of a card:
 // A points at note N while B has deleted N for good. The pointer reaches B as stamps only (B has no N to hang it on); B then makes N again under the same id. B's
 // re-creation reaches A as a creation over the old one, so A's N is written over, not removed, and A keeps the pointer. The pointer's write is under B's `have` of A,
-// so no exchange sent it again: A held the pointer, B never did, and a full resend from A made it on B. Issue #1974 item 3 (the owner chose 甲; issue #2019): A, which
-// holds the pointer and had not seen the delete, sends it again when B's new creation of N reaches it (README 「筆記以同一個 id 重建時，握有掛在它上面的列的節點把它們再送出」).
+// so no exchange sent it again: A held the pointer, B never did, and a full resend from A made it on B. Since generations (permanent-delete redesign batch 3, migration
+// 262; the owner's Q10, point 2): a pointer hangs on both its notes and carries each one's generation; N made again is a new generation, so the pointer A made at the
+// first one shows on neither node (A's own goes with the first N when the new one reaches it) and nobody sends it again. Point at the new N to have one.
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -41,11 +42,12 @@ async function pointerOnRemadeNote(): Promise<{ a: Peer; b: Peer; note: string; 
 }
 
 describe.skipIf(!isTestDb)("a pointer at a note one node deleted for good and made again under its id", () => {
-  it("A sends the pointer again when B's new N reaches it: B makes it; one more round stores nothing", async () => {
+  it("the pointer A made at the first N shows on neither node once the new N is everywhere; one more round stores nothing", async () => {
     const { a, b, note, pointer } = await pointerOnRemadeNote();
+    void pointer;
     for (const p of [a, b]) expect(await onNode(p.node, async () => (await q(`SELECT 1 FROM content_nodes WHERE id = $1`, [note])).rows.length), `${p.name} holds N`).toBe(1);
-    expect(await pointersAt(a, note), "A: the pointer").toEqual([pointer]);
-    expect(await pointersAt(b, note), "B: the pointer").toEqual([pointer]);
+    expect(await pointersAt(a, note), "A: its pointer went with the first N").toEqual([]);
+    expect(await pointersAt(b, note), "B: never made").toEqual([]);
     const again = await exchange(a, b);
     expect({ stored: again.stored, created: again.created }, "one more round sends nothing").toEqual({ stored: 0, created: 0 });
   }, 600_000);

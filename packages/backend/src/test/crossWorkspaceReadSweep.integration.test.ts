@@ -535,8 +535,8 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     await putBlob(shownBase); // the base both heads were written from, as this node holds it
     await seedQ(`UPDATE sync_stamps SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('base', $3::text)
                  WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [A.ws, shownNote, sha256Hex(shownBase)]);
-    await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, meta, value)
-                 VALUES ($1, 'content_nodes', $2, 'body', 'sweep-probe-node', 1, '', 0, 0, jsonb_build_object('base', $3::text), $4)`,
+    await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, meta, value, parts)
+                 VALUES ($1, 'content_nodes', $2, 'body', 'sweep-probe-node', 1, '', 0, 0, jsonb_build_object('base', $3::text), $4, 1)`,
       [A.ws, shownNote, sha256Hex(shownBase), shownBase.replace("second.", `${canary("ShownBody")} second.`)]);
     await withTransaction(() => refreshShownBodies(A.ws, [shownNote]));
     const shownRow = (await q<{ markdown: string }>(`SELECT markdown FROM note_shown_bodies WHERE node_id = $1`, [shownNote])).rows[0];

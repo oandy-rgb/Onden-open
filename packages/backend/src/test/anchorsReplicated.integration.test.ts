@@ -853,9 +853,10 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     }, 600_000);
   }
 
-  // Round 10, point 8: a row made again says which old field writes it was made over (sync_rows_made_afresh); it merges that, origin by origin, with what its creation
-  // already carried (a delete's `seen`, migration 206), never in place of it. A field write of another node left under the key, and a delete that had seen a third.
-  it("round 10, 8: a row made again keeps the seen its creation carried, beside the field writes it was made over", async () => {
+  // Round 10, point 8: a row made again says which old field writes it was made over (sync_rows_made_afresh), origin by origin. A field write of another node left
+  // under the key is in it. A creation no longer carries the `seen` of the delete under it (migration 262: an earlier generation's writes never count in a later one),
+  // so the third origin a delete had seen is not.
+  it("round 10, 8: a row made again says the field writes it was made over, and carries nothing of the delete under it", async () => {
     const { a } = await threeNodes(47);
     const note = await newNote(a, "f9f1f9f1-f9f1-4f9f-8f9f-f9f1f9f1f9f1", "Made again");
     const row = "0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0ef1";
@@ -864,11 +865,11 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await stampedSql(a, `DELETE FROM block_nodes WHERE id = $1`, [row]);
     await onNode(a.node, async () => {
       await seedQ(`UPDATE sync_stamps SET meta = jsonb_set(COALESCE(meta, '{}'::jsonb), '{seen}', COALESCE(meta -> 'seen', '{}'::jsonb) || '{"yyyy": 7}') WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
-      await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, deleted, origin, seq, hlc_wall, hlc_counter, saw, meta) SELECT workspace_id, table_name, row_key, 'label', false, 'zzzz', 3, hlc_wall, hlc_counter, '{}'::jsonb, NULL FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
+      await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, deleted, origin, seq, hlc_wall, hlc_counter, saw, meta, parts) SELECT workspace_id, table_name, row_key, 'label', false, 'zzzz', 3, hlc_wall, hlc_counter, '{}'::jsonb, NULL, 1 FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row]);
     });
     await stampedSql(a, make, [row, a.ws, note]);
     const seen = await onNode(a.node, async () => (await q<{ s: Record<string, number> }>(`SELECT meta -> 'seen' AS s FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'block_nodes' AND row_key = $2 AND field = '*'`, [a.ws, row])).rows[0]?.s);
-    expect(seen?.yyyy).toBe(7);
+    expect(seen?.yyyy, "the delete's seen is not carried").toBeUndefined();
     expect(seen?.zzzz).toBe(3);
   }, 600_000);
 

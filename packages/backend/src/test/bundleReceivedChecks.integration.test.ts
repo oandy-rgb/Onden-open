@@ -1,6 +1,7 @@
 // The declared checks of received anchor and paragraph rows (review of PR #1853, point 6; spine/stampedMerge/dbUnits.ts `check`): a bundle whose anchor or paragraph row
 // is not one a writer makes is refused whole (`bundle_malformed`) before anything is written, and a value the database will not hold is refused the same way, never as a
 // raw database error. Each case changes one thing in a real bundle between the sender and the receiver. Both engines.
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { q } from "../db.js";
@@ -32,13 +33,20 @@ type Row = Extract<ChangeBundle["items"][number], { kind: "row" }>;
 const rowsOf = (bundle: ChangeBundle, table: string): Row[] => bundle.items.filter((i): i is Row => i.kind === "row" && i.table === table);
 /** Change the note's anchors unit: its first anchor's entry, or the unit itself (its text and its column value together, so only the named rule can catch it). */
 type Stamp = Row["stamps"][number];
-/** Another head on the unit `field` of `row`, written by a number the sender used for another write (no clash). */
-function withHead(row: Row, field: string, value: string | null): void {
+/** A number of `origin` below `below` that no stamp or head of `items` carries: a forged write of its own, so the count of parts each write says (one, migration
+ *  260) is not what refuses the case (spine/stampParts.ts partsProblem: a package holds no more units of one write than it says). */
+function unusedSeq(items: readonly ChangeBundle["items"][number][], origin: string, below: number): number {
+  const used = new Set(items.flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp])).flatMap((st) => [st, ...st.heads]).filter((w) => w.origin === origin).map((w) => w.seq));
+  for (let n = below - 1; n >= 1; n--) if (!used.has(n)) return n;
+  throw new Error(`no number of ${origin} below ${below} is free`);
+}
+/** Another head on the unit `field` of `row`, written by a number the sender used (no clash), of a write of its own (`unusedSeq`). `items`: the bundle `row` is in. */
+function withHead(row: Row, field: string, value: string | null, items: readonly ChangeBundle["items"][number][] = [row]): void {
   const star = row.stamps.find((s) => s.field === "*")!;
   const newest = row.stamps.reduce((m, s) => (s.seq > m.seq ? s : m), star);
   const own = row.stamps.find((s) => s.field === field);
   // a number the sender used, and not the unit's own winner's (one write with two contents is another refusal)
-  const head = { origin: newest.origin, seq: (own?.seq ?? newest.seq) - 1, contentHash: "", wall: newest.wall - 1, counter: 0, author: newest.author, device: newest.device, deleted: false, saw: {}, meta: null, value };
+  const head = { origin: newest.origin, seq: unusedSeq(items, newest.origin, own?.seq ?? newest.seq), contentHash: "", wall: newest.wall - 1, counter: 0, author: newest.author, device: newest.device, deleted: false, saw: {}, meta: null, value, parts: 1, gen: newest.gen, gen_other: newest.gen_other };
   if (own) own.heads = [...own.heads, head as never];
   else row.stamps.push({ ...star, field, saw: {}, meta: null, heads: [head as never] } as Stamp);
 }
@@ -105,11 +113,11 @@ const UPDATES: Array<{ name: string; says: string; spoil: (bundle: ChangeBundle)
     const s = rowsOf(x, "note_anchor_places")[0]!.stamps.find((w) => w.label === "note_anchor_places" && w.field === "places")!;
     const u = JSON.parse(rowsOf(x, "note_anchor_places")[0]!.texts.places as string) as { h: string; a: Record<string, Entry> };
     const later = { h: "d".repeat(64), a: { [Object.keys(u.a).sort()[0]!]: [0, 3_000_000_000, "valid", null, null, false, "q", "", "", "e".repeat(64)] } };
-    s.heads.push({ origin: s.origin, seq: s.seq - 1, contentHash: "0".repeat(64), wall: s.wall - 1, counter: 0, author: s.author, device: s.device, deleted: false, saw: {}, meta: null, value: anchorUnitJson(later) });
+    s.heads.push({ origin: s.origin, seq: unusedSeq(x.items, s.origin, s.seq), contentHash: "0".repeat(64), wall: s.wall - 1, counter: 0, author: s.author, device: s.device, deleted: false, saw: {}, meta: null, value: anchorUnitJson(later), parts: 1, gen: s.gen, gen_other: s.gen_other });
   } },
   { name: "a head that is not chosen and is not usable", says: "anchors are not usable", spoil: (x) => {
     const s = rowsOf(x, "note_anchor_places")[0]!.stamps.find((w) => w.label === "note_anchor_places" && w.field === "places")!;
-    s.heads.push({ origin: s.origin, seq: s.seq - 1, contentHash: "0".repeat(64), wall: s.wall - 1, counter: 0, author: s.author, device: s.device, deleted: false, saw: {}, meta: null, value: "not a unit" });
+    s.heads.push({ origin: s.origin, seq: unusedSeq(x.items, s.origin, s.seq), contentHash: "0".repeat(64), wall: s.wall - 1, counter: 0, author: s.author, device: s.device, deleted: false, saw: {}, meta: null, value: "not a unit", parts: 1, gen: s.gen, gen_other: s.gen_other });
   } },
 ];
 
@@ -206,7 +214,7 @@ describe.skipIf(!isTestDb)("received anchors and paragraph rows are checked befo
       ["an item of another kind", (x) => { (x.items as unknown[]).push({ kind: "column", table: "block_nodes" }); }],
       ["a row whose stamps are not a list", (x) => { (rowsOf(x, "note_anchor_places")[0] as unknown as Record<string, unknown>).stamps = { a: 1 }; }],
       ["a stamp without heads", (x) => { delete (rowsOf(x, "note_anchor_places")[0]!.stamps[0] as unknown as Record<string, unknown>).heads; }],
-      ["a tombstone without its stamp", (x) => { (x.items as unknown[]).push({ kind: "tombstone", table: "block_nodes" }); }],
+      ["a tombstone without its stamp", (x) => { (x.items as unknown[]).push({ kind: "life", table: "block_nodes" }); }],
       ["a head whose value is a number", (x) => { const st = rowsOf(x, "note_anchor_places")[0]!.stamps[0]!; st.heads = [{ ...st, value: 5 } as never]; }],
       // round 8, point 4: what a write had seen is an object of whole numbers (Object.values let a list, a number and a boolean through, stored as they came), the
       // same test as a snapshot's (checkSaw); a stamp names its row and unit by text; a head marked without a value has none; a kept value is a text or null
@@ -219,17 +227,33 @@ describe.skipIf(!isTestDb)("received anchors and paragraph rows are checked befo
       ["a field that is not a text", (x) => { (rowsOf(x, "note_anchor_places")[0]!.stamps[0] as unknown as Record<string, unknown>).field = null; }],
       ["a head marked without a value that has one", (x) => { const st = rowsOf(x, "note_anchor_places")[0]!.stamps[0]!; st.heads = [{ ...st, heads: undefined, value: "x", valueless: true } as never]; }],
       ["a kept value that is not a text", (x) => { (rowsOf(x, "note_anchor_places")[0]!.stamps[0] as unknown as Record<string, unknown>).kept = { text: 5 }; }],
-      // round 10, point 2: an emptied id kept on a unit that has no check of its own, and a value kept where none may be kept
-      ["a note's kept parent that is not an id", (x) => { const st = rowsOf(x, "note_anchor_places")[0]!.stamps[0]!; (x.items as unknown[]).push({ kind: "tombstone", table: "content_nodes", stamp: { ...st, label: "content_nodes", field: "parent", deleted: false, heads: [], kept: { text: "x" } } }); }],
-      ["a space's kept owner that is not an id", (x) => { const st = rowsOf(x, "note_anchor_places")[0]!.stamps[0]!; (x.items as unknown[]).push({ kind: "tombstone", table: "spaces", stamp: { ...st, label: "spaces", field: "owner", deleted: false, heads: [], kept: { text: "x" } } }); }],
-      ["a value kept on a table that keeps none", (x) => { const st = rowsOf(x, "note_anchor_places")[0]!.stamps[0]!; (x.items as unknown[]).push({ kind: "tombstone", table: "content_nodes", stamp: { ...st, label: "content_nodes", field: "title", deleted: false, heads: [], kept: { text: "a title" } } }); }],
     ];
     for (const [name, spoil] of spoilers) {
       const spoilt = structuredClone(bundle);
       spoil(spoilt);
       const r = await refusalOf(b, spoilt);
       expect(r?.code, name).toBe("bundle_malformed");
-      expect(r?.message, name).toMatch(/has its list of heads|a value a stamp kept is not one it may keep/);
+      expect(r?.message, name).toContain("has its list of heads");
+      expect(await unitOn(b), name).toEqual(before);
+    }
+    // round 10, point 2: an emptied id kept on a unit that has no check of its own, and a value kept where none may be kept. Each is a well-formed life item (its
+    // destroyed key on the item, null) whose stamp is a write of its own (a number of the sender no other stamp carries, one part), so only keptProblem refuses it
+    const life = (x: ChangeBundle, label: string, field: string, kept: string) => {
+      const st = rowsOf(x, "note_anchor_places")[0]!.stamps[0]!;
+      (x.items as unknown[]).push({ kind: "life", table: label, shredded_key: null,
+        stamp: { ...st, label, field, seq: unusedSeq(x.items, st.origin, st.seq), parts: 1, saw: {}, meta: null, deleted: false, heads: [], kept: { text: kept } } });
+    };
+    const kept: Array<[string, (x: ChangeBundle) => void]> = [
+      ["a note's kept parent that is not an id", (x) => life(x, "content_nodes", "parent", "x")],
+      ["a space's kept owner that is not an id", (x) => life(x, "spaces", "owner", "x")],
+      ["a value kept on a table that keeps none", (x) => life(x, "content_nodes", "title", "a title")],
+    ];
+    for (const [name, spoil] of kept) {
+      const spoilt = structuredClone(bundle);
+      spoil(spoilt);
+      const r = await refusalOf(b, spoilt);
+      expect(r?.code, name).toBe("bundle_malformed");
+      expect(r?.message, name).toContain("a value a stamp kept is not one it may keep");
       expect(await unitOn(b), name).toEqual(before);
     }
   }, 600_000);
@@ -242,9 +266,9 @@ describe.skipIf(!isTestDb)("received anchors and paragraph rows are checked befo
     const spoilers: Array<[string, (x: ChangeBundle) => void]> = [
       ["a key that is not a uuid", (x) => { for (const st of rowsOf(x, "block_nodes")[0]!.stamps) st.rowKey = "not-a-uuid"; }],
       // round 9, point 5 a: a key of a table keyed by two columns that is not two parts (splitRowKey threw a plain Error before)
-      ["a two-column key that is one part", (x) => { const st = rowsOf(x, "block_nodes")[0]!.stamps[0]!; (x.items as unknown[]).push({ kind: "tombstone", table: "node_tags", stamp: { ...st, label: "node_tags", rowKey: "only-one-part", field: "*", deleted: true, heads: [] } }); }],
+      ["a two-column key that is one part", (x) => { const st = rowsOf(x, "block_nodes")[0]!.stamps[0]!; (x.items as unknown[]).push({ kind: "life", table: "node_tags", stamp: { ...st, label: "node_tags", rowKey: "only-one-part", field: "*", deleted: true, heads: [], shredded_key: null } }); }],
       ["a field's tombstone", (x) => { const st = rowsOf(x, "block_nodes")[0]!.stamps.find((w) => w.field !== "*") ?? rowsOf(x, "block_nodes")[0]!.stamps[0]!;
-        rowsOf(x, "block_nodes")[0]!.stamps.push({ ...st, field: "task", deleted: true, heads: [] }); }],
+        rowsOf(x, "block_nodes")[0]!.stamps.push({ ...st, seq: unusedSeq(x.items, st.origin, st.seq), parts: 1, field: "task", deleted: true, heads: [] }); }],
     ];
     for (const [name, spoil] of spoilers) {
       const spoilt = structuredClone(bundle);
@@ -254,6 +278,70 @@ describe.skipIf(!isTestDb)("received anchors and paragraph rows are checked befo
       expect({ unit: await unitOn(b), anchors: await anchorsOn(b) }, name).toEqual(before);
     }
     expect(await refusal(b, bundle)).toBeNull(); // the bundle itself is taken
+  }, 600_000);
+
+  // permanent-delete redesign §2.9, §2.10 (data shape 15): a row the sender does not hold travels as a life item that says which data key its delete destroyed,
+  // reserved for sealed spaces (spine/spaceSealing.ts shreddedKeyProblem): without the key the item is not of this shape; naming a key is a sealed space
+  it("a life item without its destroyed key: bundle_malformed; one naming a key: bundle_sealed_space; nothing written either way", async () => {
+    const { b, bundle } = await pendingUpdate();
+    const before = await unitOn(b);
+    const star = structuredClone(rowsOf(bundle, "note_anchor_places")[0]!.stamps.find((st) => st.field === "*") ?? rowsOf(bundle, "note_anchor_places")[0]!.stamps[0]!);
+    const without = structuredClone(bundle);
+    (without.items as unknown[]).push({ kind: "life", table: "note_anchor_places", stamp: star });
+    expect(await refusalOf(b, without)).toMatchObject({ code: "bundle_malformed", message: expect.stringContaining("data key") });
+    const naming = structuredClone(bundle);
+    (naming.items as unknown[]).push({ kind: "life", table: "note_anchor_places", stamp: star, shredded_key: { keyId: "k1", keyGen: 1 } });
+    expect((await refusalOf(b, naming))?.code).toBe("bundle_sealed_space");
+    expect(await unitOn(b)).toEqual(before);
+    expect(await refusal(b, bundle)).toBeNull(); // the bundle itself is taken
+  }, 600_000);
+
+  // the count of parts of a write this node already holds, said again with another number (another bundle, another unit): one write with
+  // two contents, refused at the door whatever unit the stamp is on; the same number is taken (the control)
+  it("a write B already holds, said with another count of parts: bundle_stamp_clash, nothing written; said with the same count: taken", async () => {
+    const { b, bundle } = await pendingUpdate();
+    const before = await unitOn(b);
+    const writes = bundle.items.flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp])).flatMap((st) => [st, ...st.heads]).filter((w) => w.origin !== "genesis");
+    const held = await onNode(b.node, async () => (await q<{ origin: string; seq: string; parts: number }>(
+      `SELECT origin, seq::text, parts FROM sync_stamps WHERE workspace_id = $1 AND parts IS NOT NULL AND (origin, seq) IN (SELECT x.o, x.s FROM jsonb_to_recordset($2::jsonb) x(o text, s bigint))
+        ORDER BY seq LIMIT 1`, [b.ws, JSON.stringify(writes.map((w) => ({ o: w.origin, s: w.seq })))])).rows[0]);
+    expect(held, "the bundle carries a write B already holds").toBeTruthy();
+    const said = writes.find((w) => w.origin === held!.origin && w.seq === Number(held!.seq))!;
+    expect(said.parts, "the bundle says the count B holds").toBe(held!.parts);
+    const other = structuredClone(bundle);
+    for (const i of other.items) for (const st of i.kind === "row" ? i.stamps : [i.stamp]) for (const w of [st, ...st.heads]) {
+      if (w.origin === held!.origin && w.seq === Number(held!.seq)) w.parts = held!.parts + 1;
+    }
+    const r = await refusalOf(b, other);
+    expect(r?.code).toBe("bundle_stamp_clash");
+    expect(r?.message, "the door's check, not the merge's").toContain("this node holds it as");
+    expect(await unitOn(b)).toEqual(before);
+    expect(await refusal(b, bundle)).toBeNull();
+  }, 600_000);
+
+  // the case only the door catches. The bundle holds one life item and nothing else, a tombstone of a row B never had, written
+  // by a write B already holds (in other units) and saying another count of parts. The package agrees with itself (one unit, one count: partsProblem), and no unit
+  // of B is written twice (the merge's sameWrite compares nothing), so without storedPartsClash B takes it and stores a second count for one write (checked by
+  // taking the check out: the bundle is taken). No "same item, held count" control: B would then hold a unit the write never wrote, which the ending's full
+  // resend refuses (one write holding more units than it says); the bundle as sent is taken instead.
+  it("a bundle of one life item for a row B lacks, by a write B holds, saying another count of parts: bundle_stamp_clash, nothing written", async () => {
+    const { b, bundle } = await pendingUpdate();
+    const writes = bundle.items.flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp])).filter((w) => w.origin !== "genesis");
+    const held = await onNode(b.node, async () => (await q<{ origin: string; seq: string; parts: number }>(
+      `SELECT origin, seq::text, parts FROM sync_stamps WHERE workspace_id = $1 AND parts IS NOT NULL AND (origin, seq) IN (SELECT x.o, x.s FROM jsonb_to_recordset($2::jsonb) x(o text, s bigint))
+        ORDER BY seq LIMIT 1`, [b.ws, JSON.stringify(writes.map((w) => ({ o: w.origin, s: w.seq })))])).rows[0]);
+    expect(held, "the bundle carries a write B already holds").toBeTruthy();
+    const from = writes.find((w) => w.origin === held!.origin && w.seq === Number(held!.seq))!;
+    const row = randomUUID();
+    const lone = (parts: number): ChangeBundle => ({ ...structuredClone(bundle), items: [{ kind: "life", table: "content_nodes", shredded_key: null,
+      stamp: { ...structuredClone(from), label: "content_nodes", rowKey: row, field: "*", deleted: true, saw: {}, meta: null, kept: null, heads: [], parts } }] });
+    const storedOn = () => onNode(b.node, async () => (await q<{ parts: number }>(
+      `SELECT parts FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2`, [b.ws, row])).rows);
+    const r = await refusalOf(b, lone(held!.parts + 1));
+    expect(r?.code).toBe("bundle_stamp_clash");
+    expect(r?.message, "the door's check").toContain("this node holds it as");
+    expect(await storedOn(), "nothing written").toEqual([]);
+    expect(await refusal(b, bundle)).toBeNull();
   }, 600_000);
 
   // round 7, point 2: every value a unit may take is checked, the heads too (a head that wins reaches the column). An old stamp of a field B holds, with a NEWER head whose
@@ -278,9 +366,9 @@ describe.skipIf(!isTestDb)("received anchors and paragraph rows are checked befo
       const next = await bundleFor(a, b);
       const newer = rowsOf(next, "note_anchor_places")[0]!.stamps[0]!;
       const star = held.stamps.find((st) => st.field === "*")!;
-      const head = { origin: newer.origin, seq: newer.seq, contentHash: "", wall: newer.wall, counter: newer.counter, author: newer.author, device: newer.device, deleted: false, saw: {}, meta: null, value: c.value };
+      const head = { origin: newer.origin, seq: unusedSeq(next.items, newer.origin, newer.seq), contentHash: "", wall: newer.wall, counter: newer.counter, author: newer.author, device: newer.device, deleted: false, saw: {}, meta: null, value: c.value, parts: 1, gen: newer.gen, gen_other: newer.gen_other };
       const fieldStamp = { ...star, field: c.field, saw: {}, meta: null, heads: [head] };
-      if (carrier === "tombstone") next.items.push({ kind: "tombstone", table: c.table, stamp: star } as never, { kind: "tombstone", table: c.table, stamp: fieldStamp } as never);
+      if (carrier === "tombstone") next.items.push({ kind: "life", table: c.table, stamp: star, shredded_key: null } as never, { kind: "life", table: c.table, stamp: fieldStamp, shredded_key: null } as never);
       else next.items.push({ ...held, stamps: [...held.stamps.filter((st) => st.field !== c.field), fieldStamp] } as never);
       const before = { unit: await unitOn(b), anchors: await anchorsOn(b) };
       const r = await refusalOf(b, next);
@@ -339,7 +427,7 @@ describe.skipIf(!isTestDb)("a received value of any carried table is checked, ev
   for (const c of HEADS) {
     it(`another head of a note's ${c.field}: ${c.name}: bundle_malformed, nothing written`, async () => {
       const { b, bundle, note } = await updated();
-      withHead(noteRow(bundle, note), c.field, c.value);
+      withHead(noteRow(bundle, note), c.field, c.value, bundle.items);
       const before = [await notesOn(b), await headsOn(b)];
       const r = await refusalOf(b, bundle);
       expect(r?.code).toBe("bundle_malformed");
@@ -354,7 +442,7 @@ describe.skipIf(!isTestDb)("a received value of any carried table is checked, ev
     const { b, bundle, note } = await updated();
     const row = noteRow(bundle, note);
     row.texts.title = "w".repeat(501); row.values.title = row.texts.title;
-    withHead(row, "title", "t".repeat(501));
+    withHead(row, "title", "t".repeat(501), bundle.items);
     expect(await refusalOf(b, bundle)).toBeNull();
     // the long title is on B, as the column or as a head
     const long = await onNode(b.node, async () => Number((await q<{ n: string }>(
@@ -451,7 +539,7 @@ describe.skipIf(!isTestDb)("a received value of any carried table is checked, ev
     const row = rowsOf(bundle, "workspaces")[0];
     expect(row, "the bundle carries the workspace's switches").toBeTruthy();
     const off = row!.stamps.find((s) => s.label === "workspaces.modules_off")!;
-    off.heads = [...off.heads, { origin: off.origin, seq: off.seq, contentHash: "", wall: off.wall - 1, counter: 0, author: off.author, device: off.device, deleted: false, saw: {}, meta: null, value: `"tasks"` } as never];
+    off.heads = [...off.heads, { origin: off.origin, seq: off.seq, contentHash: "", wall: off.wall - 1, counter: 0, author: off.author, device: off.device, deleted: false, saw: {}, meta: null, value: `"tasks"`, parts: off.parts, gen: off.gen, gen_other: off.gen_other } as never];
     const r = await refusalOf(b, bundle);
     expect(r?.code).toBe("bundle_malformed");
     expect(r?.message).toContain("not the element it names");
@@ -460,7 +548,7 @@ describe.skipIf(!isTestDb)("a received value of any carried table is checked, ev
   it("a head of the workspace's day start that the table's own CHECK refuses (0 to 6): bundle_malformed, the CHECK read from the database", async () => {
     const { b, bundle } = await updated();
     const row = rowsOf(bundle, "workspaces")[0]!;
-    withHead(row, "day_start", "9");
+    withHead(row, "day_start", "9", bundle.items);
     const r = await refusalOf(b, bundle);
     expect(r?.code).toBe("bundle_malformed");
     expect(r?.message).toContain("a check of the table refuses");
@@ -526,7 +614,7 @@ describe.skipIf(!isTestDb)("a value no column of its type can hold, for every un
             columns.forEach((c, k) => { if (values[k] !== null) r.values[c] = values[k]; });
             if (!r.stamps.some((s) => s.field === field)) { const star = r.stamps.find((s) => s.field === "*")!; r.stamps.push({ ...star, field, saw: {}, meta: null, heads: [] }); }
           }],
-          ["head", bundle, existing, (r) => withHead(r, field, text)],
+          ["head", bundle, existing, (r) => withHead(r, field, text, bundle.items)],
           // a new row: its carried values and the unit text the bundle says, both the impossible value (so only the cast can refuse it)
           ["new row", first, fresh, (r) => { r.texts[field] = text; columns.forEach((c, k) => { if (values[k] !== null) r.values[c] = values[k]; }); }],
         ];

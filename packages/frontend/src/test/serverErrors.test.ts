@@ -49,7 +49,7 @@ function codesTheBackendSends(sources: Source[] = backendSources()): Map<string,
   const snake = (text: string) => [...text.matchAll(/"([a-z][a-z0-9]*(?:_[a-z0-9]+)+)"/g)].map((c) => c[1]!);
   const sent = new Map<string, string>();
   // helpers that make a refusal: `const refuse = (code, message) => new FreshProofRefused(403, code, message)`. A call of one is a code in the file that defines it, and in a file that
-  // imports it (only an `export`ed helper can be imported): a same-named function elsewhere (`refuse(op, "reason")` in distributedSync) is not a refusal.
+  // imports it (only an `export`ed helper can be imported): a same-named function elsewhere (`refuse(op, "reason")` in a merge rule) is not a refusal.
   const makerPattern = /(export\s+)?\b(?:const|function)\s+(\w+)\s*=?\s*\([^)]*\)\s*(?::\s*[\w<>|\s]+?)?\s*(?:=>)?\s*\{?\s*(?:return\s+|throw\s+)?new\s+(\w+)\(/g;
   const exported = new Set<string>();
   const localHelpers = new Map<string, Set<string>>();

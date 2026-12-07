@@ -66,7 +66,7 @@
   逐類的表在[第二批提案](../architecture/proposals/sessions-reads-own-2026-11-17.md)第 2d 節。它也不能領取邀請，改成員、空間成員、擁有者、token、另一個工作階段的路由都是 403。
   它**不讓這台伺服器對外抓任何東西**（書籤、訂閱源、文章全文：`assertMayReachOut`，在抓之前；會抓的每一條路由也先檢查自己的權限再抓，所有人都一樣；`sessionNoOutboundFetch.integration.test.ts`）。
   這不是「每一種寫入都證明過」：走訪只走一個世界、一次，每條路由一個請求；寫入的內容不在掃描清單的不會被走到。
-  **還沒檢查的**：標記的 `author` 照原樣帶真的 id（是內容雜湊的一部分）；`distributedSync/bridge/*` 這條線；值是一個變數物件的查詢產生器寫入（例如 `.set(columns)`），寫入點掃描讀不到。
+  **還沒檢查的**：標記的 `author` 照原樣帶真的 id（是內容雜湊的一部分）；（已刪除的舊分散式同步橋接不再算在內）；值是一個變數物件的查詢產生器寫入（例如 `.set(columns)`），寫入點掃描讀不到。
 - 接納名單的移除畫面：還沒做。
 - 接納一台裝置（傳輸第 8 批，2026-11-28，開關 `ONDEN_PEER_TRANSPORT` 預設關）：`services/peerAdmission.ts`。裝置的憑證解析成 `PeerCtx`，**不是**操作者：在 `/api/peer/` 以外一律 401，任何讀 `actor` 的路由都收不下它（`peerPairing.integration`「the route matrix」對每一條掛上的路由各打一次）。
   只有業主在登入的頁面上、再輸入一次密碼（`admit_node`）才接納；QR 只帶請求編號，領憑證要裝置自己的祕密 `S`；請求 10 分鐘到期；每一種拒絕之後資料庫沒有變（同一個測試檔）。加入前中心查 A6 與 A1（`peer_assumption_tables`、`peer_assumption_scope`）。

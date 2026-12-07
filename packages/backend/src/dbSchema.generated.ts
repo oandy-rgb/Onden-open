@@ -419,71 +419,6 @@ export interface DomainEvents {
   workspace_id: string;
 }
 
-export interface DsCaptureCursor {
-  last_event_id: Generated<Int8>;
-  singleton: Generated<boolean>;
-}
-
-export interface DsCapturedEvents {
-  captured_at: Generated<Timestamp>;
-  event_id: Int8;
-  op_count: number;
-}
-
-export interface DsNode {
-  created_at: Generated<Timestamp>;
-  hlc_counter: Generated<number>;
-  hlc_wall: Generated<Int8>;
-  next_seq: Generated<Int8>;
-  node_id: string;
-  singleton: Generated<boolean>;
-}
-
-export interface DsOps {
-  author_actor: string;
-  body: Json;
-  hlc_counter: number;
-  hlc_wall: Int8;
-  kind: string;
-  op_id: string;
-  origin_node: string;
-  origin_seq: Int8;
-  received_at: Generated<Timestamp>;
-  received_from: string | null;
-  space_id: string;
-}
-
-export interface DsPeers {
-  actors: string[];
-  node_id: string;
-  paired_at: Generated<Timestamp>;
-}
-
-export interface DsProjectionFailures {
-  failed_at: Generated<Timestamp>;
-  id: Generated<Int8>;
-  note_id: string | null;
-  op_id: string | null;
-  reason: string;
-  step: string;
-}
-
-export interface DsRejections {
-  from_node: string;
-  id: Generated<Int8>;
-  op: Json | null;
-  op_id: string | null;
-  reason: string;
-  rejected_at: Generated<Timestamp>;
-}
-
-export interface DsUnsupported {
-  event_count: Generated<Int8>;
-  event_type: string;
-  first_event_id: Int8;
-  last_event_id: Int8;
-}
-
 export interface EventReviews {
   decision: string;
   event_id: Int8;
@@ -1191,14 +1126,6 @@ export interface DB {
   content_nodes: ContentNodes;
   dispatcher_pending: DispatcherPending;
   domain_events: DomainEvents;
-  ds_capture_cursor: DsCaptureCursor;
-  ds_captured_events: DsCapturedEvents;
-  ds_node: DsNode;
-  ds_ops: DsOps;
-  ds_peers: DsPeers;
-  ds_projection_failures: DsProjectionFailures;
-  ds_rejections: DsRejections;
-  ds_unsupported: DsUnsupported;
   event_reviews: EventReviews;
   external_calendar_events: ExternalCalendarEvents;
   external_calendars: ExternalCalendars;

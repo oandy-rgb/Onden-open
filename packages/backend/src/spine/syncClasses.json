@@ -372,38 +372,6 @@
   "class": "undecided",
   "note": "the proposal does not name this table"
  },
- "ds_capture_cursor": {
-  "class": "undecided",
-  "note": "the proposal does not name this table"
- },
- "ds_captured_events": {
-  "class": "undecided",
-  "note": "the proposal does not name this table"
- },
- "ds_node": {
-  "class": "undecided",
-  "note": "the proposal does not name this table"
- },
- "ds_ops": {
-  "class": "undecided",
-  "note": "the proposal does not name this table"
- },
- "ds_peers": {
-  "class": "undecided",
-  "note": "the proposal does not name this table"
- },
- "ds_projection_failures": {
-  "class": "undecided",
-  "note": "the proposal does not name this table"
- },
- "ds_rejections": {
-  "class": "undecided",
-  "note": "the proposal does not name this table"
- },
- "ds_unsupported": {
-  "class": "undecided",
-  "note": "the proposal does not name this table"
- },
  "event_reviews": {
   "class": "undecided",
   "note": "the proposal does not name this table"

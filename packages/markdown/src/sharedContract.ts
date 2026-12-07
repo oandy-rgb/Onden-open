@@ -345,8 +345,7 @@ export const DEVICE_FILE_EMPTY_PARAM = "empty";
 const TAG_NAME_FORBIDDEN = /[/#,:{};()[\]=<>"'`*|\\$\p{Cc}]/u;
 
 // One exception: the number a name gets when two tags of the same name meet — "idea (2)". Sync and merge give the later
-// one that name (tagClashName below is the one place it is formed: stampedMerge/rules/names.ts, the old distributedSync
-// bridge). The app makes such names itself, so they must be names, and `{idea (2)}` must be that tag. A person may type
+// one that name (tagClashName below is the one place it is formed: stampedMerge/rules/names.ts). The app makes such names itself, so they must be names, and `{idea (2)}` must be that tag. A person may type
 // such a name too; the code that numbers a clash takes the next number that is free.
 const CLASH_NUMBER = /(?: \(\d+\))+$/;
 

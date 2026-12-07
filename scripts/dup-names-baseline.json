@@ -167,13 +167,6 @@
         "packages/frontend/src/lib/agentMentions.ts"
       ]
     },
-    "Space": {
-      "reason": "後端是分散式同步引擎裡的模擬空間（owner、members Map）；前端是 GET /api/spaces 的回應列。",
-      "files": [
-        "packages/backend/src/distributedSync/materialize.ts",
-        "packages/frontend/src/lib/spaces.ts"
-      ]
-    },
     "TaskLine": {
       "reason": "後端是筆記中任務行的 block 對應（blockId/ref）；前端是行號與勾選框位置（line/markOffset），為編輯器用。",
       "files": [

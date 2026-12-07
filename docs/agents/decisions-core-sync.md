@@ -257,7 +257,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   共同開頭／結尾不會把圍欄式程式碼區塊切成兩半，但只在兩邊的中段都不為空時才退；一邊包含另一邊（例如一邊把程式碼區塊多打了一行）時取較長者整份。
   退的計算是線性的（共同結尾只讀共同行本身，沒關的圍欄最多試 64 行）。已知限制：新增的程式碼區塊緊鄰另一個程式碼區塊時，
   行 diff 可能把鄰居的圍欄當成新區塊的圍欄，兩邊的程式碼落進同一個圍欄（內容不丟）。
-  **這條會改變 `distributedSync/materialize` 重算出的內文**（每個副本自己呼叫 `threeWayMergeBody`）。分散式同步目前關著，所以現在可以改；
+  **這條會改變各副本重算出的內文**（每個副本自己呼叫 `threeWayMergeBody`；當時的第一版分散式引擎 `distributedSync/materialize` 已於 2026-12-04 刪除）。同步當時關著，所以可以改；
   **開啟之後再改這類合併規則必須跟協定版本走**（見提案第 4 節）。這個 PR 沒有加版本常數。
   **同一行字元層級的合併規則沒有動**（兩邊只加字就兩份都留，含貼在同一個字上的加字）；是否收緊見
   [提案](../architecture/proposals/body-merge-same-line-2026-11-13.md)，合併規則等於同步協定的一部分，須業主與同步工作階段看過才實作。
@@ -269,10 +269,10 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   ② 行級合併說乾淨、但兩邊都搬了逐字相同的單位時，若同一段被搬到不同地方（或拼出兩邊都沒寫過的順序），或行級的結果有重複／掉字，改判衝突：
   合併後的內文留 incoming 整份，`BODY_CONFLICT` 帶 current 整份（`before`／`after` 為空），與其他衝突一樣把沒留下的一邊交還；復原遇到它照舊要 `force` 才覆蓋。
   一邊刪、另一邊搬同一個單位時不套用 ②（順序判斷會隨誰是 incoming 而不同，不屬於這條規則）。
-  **合併規則版本**：`BODY_MERGE_RULE_VERSION`（`distributedSync/types.ts`）= 2（行級合併 = 1）。改變 `mergeBody` 回傳的內文就要加一，並依
+  **合併規則版本**：`CURRENT_BODY_MERGE_RULE`（`bodyMerge.ts`；2026-12-04 前由已刪除的 `distributedSync/types.ts` 以 `BODY_MERGE_RULE_VERSION` 轉公布）當時 = 2（行級合併 = 1）。改變 `mergeBody` 回傳的內文就要加一，並依
   [節點同步提案](../architecture/proposals/node-sync-channels-2026-11-14.md)第 12 項讓同步協定的版本閘門讀它；目前只有常數與測試，閘門本身還沒有（同步關著）。
   數字與限制：[量測報告](../research/body-merge-measurements-2026-11-15.md)。
-- **合併規則版本 3（2026-11-19）：合併出來的每一行都有人寫過，沒有一行出現兩次。** `BODY_MERGE_RULE_VERSION` = 3（數字定在 `bodyMerge.ts` 的 `CURRENT_BODY_MERGE_RULE`，同步這邊只讀它）；`mergeBody(base, incoming, current, rule)` 的
+- **合併規則版本 3（2026-11-19）：合併出來的每一行都有人寫過，沒有一行出現兩次。** `CURRENT_BODY_MERGE_RULE` = 3（數字定在 `bodyMerge.ts`，同步只讀它）；`mergeBody(base, incoming, current, rule)` 的
   `rule` 預設是目前版本，傳 1 或 2 得到當時的結果（`threeWayMergeBody(…, rule)` 同樣只在 3 改變），歷史上的合併可以重算。三件事：
   ① 行級合併的衝突區兩邊都改時，不再把整區當成一串字逐字比對（那會把舊行的字對到另一邊新寫的行，一邊改的字落進另一邊的新段落）。
   `bodyMerge.ts` 的 `mergeLineByLine`：相同的行照行 diff 配對，其餘每一行舊的配上每一邊唯一一行「只加了字」的行；配好之後逐行合（兩邊都改的那一行照 F03 逐字合，同一點各加的行照 `mergeInsertions`）。
@@ -284,7 +284,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   同一點兩邊各加一串段落時，後面接的空行取兩串中較寬的（以前取 incoming 的，交換寫作者會把段落黏到後面的清單）。
   性質（每次新種子）：`bodyMergeProvenance.property.test.ts`（後端 `src/test/properties/`）；量測：`docs/research/eg-walker-bench/bench/src/paraId/runRules.ts`，數字在[規則 3 的量測](../research/body-merge-rule3-2026-11-19.md)。
   已知未修：同一行兩邊只加字、加字位置有歧義時，一邊的字可能被另一邊的字從中間切開（`bodyMergeMoves.test.ts` 的 `it.fails`）。業主 2026-11-22 決定：維持現狀（選項 A，同一行兩邊只加字就都留），歧義時不改判衝突；一邊在行中間按 Enter、拆出只剩「。」或一個字的一片、另一邊同時改那一行時判衝突（隨機情境約 1.3%），接受。
-- **合併規則版本 4（2026-12-06）：配法有兩種時，先看哪一行是舊行「在一處插入一段字」得到的；看不出來就兩種都合，結果一樣才採用。** `BODY_MERGE_RULE_VERSION` = 4；`rule` 傳 3 得到規則 3 的結果。
+- **合併規則版本 4（2026-12-06）：配法有兩種時，先看哪一行是舊行「在一處插入一段字」得到的；看不出來就兩種都合，結果一樣才採用。** `CURRENT_BODY_MERGE_RULE` = 4；`rule` 傳 3 得到規則 3 的結果。
   規則 3 的 `mergeLineByLine` 在一行舊的被同一邊兩行「只加了字」的行藏住（從前面找和從後面找配到不同行）時整區判衝突，衝突區留 incoming，另一邊在**別行**打的字也一起離開內文。
   規則 4（`bodyMerge.ts` 的 `pairedReadings`／`oneInsertionReading`）：打字只從一個游標插入，所以兩行裡只有一行是「舊行在一處（開頭、結尾或中間）插入一段字」時，那一行就是被改的、另一行是新寫的
   （`【A0字詞0】【A8字詞8】` 是一處；`【A10字詞10】` 要在兩處插「1」）。只看三份文字決定，結果不隨誰是 incoming 而變。

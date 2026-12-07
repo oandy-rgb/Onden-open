@@ -2,10 +2,9 @@
 // item moved by one writer follows the other writer's edit of it; two writers moving the same one to different
 // places is a conflict that drops nothing. Two writers changing the same sentence is still a conflict.
 import { describe, expect, it } from "vitest";
-import { threeWayMergeBody } from "../services/eventLog/bodyMerge.js";
+import { CURRENT_BODY_MERGE_RULE, threeWayMergeBody } from "../services/eventLog/bodyMerge.js";
 import { mergeBody } from "../services/eventLog/bodyMergeMoves.js";
 import { mergeLossProblems } from "../services/eventLog/bodyMergeLoss.js";
-import { BODY_MERGE_RULE_VERSION } from "../distributedSync/types.js";
 
 const P = {
   a: "甲段的第一句。甲段的第二句。",
@@ -125,7 +124,7 @@ describe("mergeLossProblems: the line count that guards a rescued merge", () => 
 
 describe("merge rule version", () => {
   it("is 4: the line merge was 1, mergeBody's moved paragraphs 2, line-by-line characters and no doubled lines 3, every reading of an ambiguous pairing 4", () => {
-    expect(BODY_MERGE_RULE_VERSION).toBe(4);
+    expect(CURRENT_BODY_MERGE_RULE).toBe(4);
   });
 });
 

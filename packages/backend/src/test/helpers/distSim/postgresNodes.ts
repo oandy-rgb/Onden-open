@@ -1,4 +1,4 @@
-// A "node" of a single-process distributed-sync test on a REAL Postgres: a database of its own on the server of DATABASE_URL.
+// A "node" of a single-process multi-node test on a REAL Postgres: a database of its own on the server of DATABASE_URL.
 //
 // The backend reaches its database through one process-wide handle (db.ts `pool`). On PGlite a node is a PGlite and the handle is pointed
 // at it (realNode.ts). On a real server the same handle is one pg.Pool, whose new connections go to `pool.options.connectionString`:

@@ -25,7 +25,6 @@
 // Callers pass an actor that came from resolveCurrentActor (currentActor.ts).
 
 import { q } from "../db.js";
-import { replicatedAuthor } from "./replicatedOp.js";
 import type { ActorCtx } from "../types.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 import type { AccessBlock, SpacePermission } from "@onden/contract";
@@ -62,11 +61,6 @@ export function workspaceOwnerSql(actorIdAlias = "a", workspaceAlias = "w"): str
  *  `can_manage` is false unless `opts.manage` asks for it. */
 export function spaceAccessSql(actor: ActorCtx | null, params: unknown[], opts: { manage?: boolean } = {}): string {
   const a = params.push(actor?.id ?? "");
-  // Replaying a validated replicated op: the engine decided, not today's membership rows (spine/replicatedOp.ts).
-  if (replicatedAuthor(actor)) {
-    return `SELECT s.id AS space_id, true AS can_read, true AS can_write, true AS can_manage
-              FROM spaces s WHERE s.deleted_at IS NULL AND s.workspace_id = (SELECT workspace_id FROM actors WHERE id::text = $${a})`;
-  }
   const token = actor?.tokenScope;
   // A token reaches only spaces that let external AI in, and writes only when
   // its access is 'write'.

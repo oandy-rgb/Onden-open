@@ -19,7 +19,6 @@ import { isWorkspaceConfigNode, isWorkspaceConfigTag } from "./reservedNodes.js"
 import { canWriteSomewhere, isTagDefinition, spaceCanRead, spaceCanWrite, spaceWritable } from "./spaceScope.js";
 import { spaceAccess, workspaceOwnerSql } from "./spaceAccess.js";
 import { AuthorityError } from "./authorityError.js";
-import { replicatedAuthor } from "./replicatedOp.js";
 export { AuthorityError };
 import { assertSystemAuthority, systemJobOf } from "./systemJobs.js";
 
@@ -249,25 +248,7 @@ async function assertOwnerForConfig(actor: ActorCtx, what: string, op: Operation
 }
 
 
-/** The owner-only part of assertAuthority, kept for a replayed op: the config node and the config tag. */
-async function assertReplicatedConfig(actor: ActorCtx, a: Authority): Promise<void> {
-  if (a.kind === "irreversible") return assertReplicatedConfig(actor, a.of); // a replicated author is never a temporary session
-  if ((a.kind === "node" || a.kind === "retained_node") && a.op !== "read" && await isWorkspaceConfigNode(a.nodeId)) {
-    await assertOwnerForConfig(actor, `node ${a.nodeId}`, a.op);
-  }
-  if (a.kind === "tag_membership") {
-    if (await isWorkspaceConfigNode(a.nodeId)) await assertOwnerForConfig(actor, `node ${a.nodeId}`, "write_node");
-    if (await isWorkspaceConfigTag(a.tagId)) await assertOwnerForConfig(actor, `tag ${a.tagId}`, a.op);
-  }
-  if (a.kind === "tag" && a.op !== "read" && await isWorkspaceConfigTag(a.tagId)) {
-    await assertOwnerForConfig(actor, `tag ${a.tagId}`, a.op);
-  }
-}
-
 export async function assertAuthority(actor: ActorCtx, a: Authority): Promise<void> {
-  // Replaying a replicated op the sync engine already validated (spine/replicatedOp.ts): its author passes the space and node
-  // checks, but not the workspace-settings rule, which the engine does not model: a remote editor must not reach the settings.
-  if (replicatedAuthor(actor)) return assertReplicatedConfig(actor, a);
   // A system actor has no row in `actors`, no role and no owner shortcut: it
   // holds `system`/`cascade` and nothing else, whatever authority a caller asks.
   if (systemJobOf(actor) || a.kind === "system") {

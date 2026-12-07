@@ -98,14 +98,6 @@ export const BACKUP_COVERAGE: Record<string, BackupCoverage> = {
   board_ink_moves: left("a ledger of one-time migrations (172, 179)"),
   pdf_page_conversions: left("the ledger of the PDF page conversion run by hand on the server (services/pdfPageConversion.ts)"),
   canvas_note_conversions: left("a ledger of one-time migration 138"),
-  ds_capture_cursor: left("device-to-device sync state of this server"),
-  ds_captured_events: left("device-to-device sync state of this server"),
-  ds_node: left("device-to-device sync state of this server"),
-  ds_ops: left("device-to-device sync state of this server"),
-  ds_peers: left("device-to-device sync state of this server"),
-  ds_projection_failures: left("device-to-device sync state of this server"),
-  ds_rejections: left("device-to-device sync state of this server"),
-  ds_unsupported: left("device-to-device sync state of this server"),
 };
 
 /** The tables that have something a backup does not carry: a `no` that is a gap, and a carried table with a `missing`. */

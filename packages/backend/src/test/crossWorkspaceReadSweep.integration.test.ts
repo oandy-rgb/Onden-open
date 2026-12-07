@@ -262,14 +262,6 @@ const UNSEEDED_TABLES: Record<string, string> = {
   schema_migrations: "the server's migration ledger",
   read_later_done_removed_192: "the old read-later \"finished\" marks, kept one release after the feature was removed (migration 192); nothing reads or writes it any more",
   sync_node: "this installation's node id, sequence number and clock for write stamps (a singleton; the stamps themselves are in sync_stamps, which has workspace_id)",
-  ds_node: "distributed sync: this server's own node identity (a singleton), empty until sync is paired",
-  ds_ops: "distributed sync: operations from paired peers; needs a second server",
-  ds_peers: "distributed sync: paired peers; needs a second server",
-  ds_rejections: "distributed sync: operations refused from a peer; needs a second server",
-  ds_capture_cursor: "distributed sync: how far this server has captured its own events (a singleton)",
-  ds_captured_events: "distributed sync: bookkeeping of the capture above",
-  ds_unsupported: "distributed sync: counts of event types the bridge cannot carry",
-  ds_projection_failures: "distributed sync: failures applying a peer's operation; needs a second server",
 };
 
 type ForeignKey = { t: string; col: string; parent: string; parentCol: string };

@@ -136,6 +136,7 @@
 - 各套件另有一份就近的對照表（「在這裡要做 X，一律用 Y」＋守門測試）：[前端](packages/frontend/AGENTS.md)、[後端](packages/backend/AGENTS.md)、[markdown](packages/markdown/AGENTS.md)、[site](packages/site/AGENTS.md)；`components/ui`、`lib/data`、`spine/` 資料夾內也各有一份。其中的允許清單表由 `npm run agents:tables` 從 `owners.ts` 產生，不手改。
 - 最近更新排序 → `lib/noteOrder.ts`；存成檔案下載 → `lib/download.ts`；位元組轉 hex、SHA-256 → `lib/hex.ts`；月份鍵 → `lib/localDate.ts` 的 `monthId`；離開頁面時存檔 → `lib/pageHide.ts` 的 `onPageHide`（守門：`shared-helpers.guard.test.ts`）。
 - 寫檔即檢查：`.claude/settings.json` 的 PostToolUse hook 在每次 Write／Edit／MultiEdit 後跑 `scripts/checkEditedFile.mjs`，用上面允許清單守門的同一份規則（各套件 `allowlist/fileRules.ts`）只檢查那一個檔；次數高於 `scripts/allowlist-baseline.json` 就 exit 2 並寫出規則、行號與該用的主人。被擋時改用訊息裡的主人入口，不要改基準、`owners.ts` 或 `--no-verify`；新規則加在 `fileRules.ts`，hook 與守門測試才會一起生效。本機 session 也會多跑這一次（約 1 秒）。
+- 開 PR 前即守門：同一個檔的 PreToolUse hook 在 `gh pr create`（不是 `--draft`）與 `gh pr ready` 之前跑 `scripts/prOpenGate.mjs`：先要求全部 commit，再對這次要開的 PR 說明跑 `scripts/guard-lane.sh`（約 3.5 分鐘；同一個 commit、同一份說明過了就記住）；沒過就不開，訊息寫出沒過的步驟和紀錄檔。真的要先開時，在 PR 說明寫一行「守門略過：<原因>」，或開成草稿。
 - 收斂一處重複時，同一個 PR 加守門測試（`src/test/guards/*.guard.test.ts`）。
 - `npm run dup:check` 只准減、不准增逐字重複；變少時用 `npm run dup:baseline` 降低 `scripts/dup-baseline.json`。
 - `npm run dup:names` 只准減、不准增「同名匯出」（同一個函式／常數名稱在兩個以上檔案各自定義；jscpd 抓不到）；變少時用 `npm run dup:names:baseline`

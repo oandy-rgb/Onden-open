@@ -7,7 +7,8 @@
 // （基準只准降，由 npm run allowlist:baseline 與棘輪守）。沒有被擋的檔靜默 exit 0。
 // 偵測器是 TS，所以用 `node --import tsx` 執行；只載入該檔類型需要的那一側（前端或後端）。
 import { readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { hintForRule } from "./entrypointsCatalog.mjs";
 import { readBaseline, root } from "./allowlistLib.mjs";
 
@@ -67,7 +68,8 @@ export async function run(stdinText, options = {}) {
   return { code: 2, stderr: `${messages.join("\n")}\n改用上面的主人入口；不要改 scripts/allowlist-baseline.json 或 owners.ts 來讓它通過。\n` };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compared as paths: the file:// URL percent-encodes a path like ~/桌面/…, so a string test never matched there.
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const { code, stderr } = await run(readFileSync(0, "utf8"));
   if (stderr) process.stderr.write(stderr);
   process.exit(code);

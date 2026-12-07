@@ -266,7 +266,7 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
             // on a note this node does not hold (rule 4.9, dbRows.ts): its stamps travel all the same, so every node holds the same writes. A row that IS in the table and
             // out of the reader's scope is withheld (above), and so is a gone row whose key names what the reader may not read (goneOutOfScope). A gone row whose scope
             // only a column outside its key decided (a pointer's target) cannot be judged any more and is sent; a per-space bundle (#1769) must decide its own rule for those.
-            for (const st of own) add({ kind: "tombstone", table: st.label, stamp: st });
+            for (const st of own) add({ kind: "life", table: st.label, stamp: st, shredded_key: null });
           }
         }
       }

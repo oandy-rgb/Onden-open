@@ -1,0 +1,60 @@
+// What the owner's screens say of their devices' syncing (docs/architecture/proposals/own-node-transport-2026-11-22.md §5.1): one plain sentence per state.
+// The refusal code the server keeps is only the key that picks the sentence; it is never shown, and neither is an id or a time in milliseconds
+// (decisions/ui-no-technical-details.md). A code this file does not know reads as the general "stopped" sentence.
+//
+//   hubSyncSentence(state.sync)          the desktop's own line in Settings › My devices (backend services/peerSchedule.ts hubSyncOf)
+//   deviceSentence(device)               one device on the server's list (backend services/peerAdmission.ts listMyDevices)
+import type { HubSync, MyDevice } from "./data";
+import { t } from "./i18n";
+import { agoLabel, compactWhenLabel } from "./timeLabels";
+
+/** Refusals that say "this computer was removed" (§5.1 已移除). */
+const REMOVED: readonly string[] = ["peer_revoked", "peer_unknown", "unauthorized", "bundle_unknown_sender"];
+/** Refusals that say "your server was restored from a backup" (§5.1 伺服器還原過). */
+const RESTORED: readonly string[] = ["peer_hub_changed", "peer_hub_restored"];
+/** Refusals that say "this computer has to join again" (§5.1 需要重新加入). */
+const JOIN_AGAIN: readonly string[] = ["bundle_gap", "peer_assumption_full_resend"];
+/** Refusals that say "two copies of this computer" (§5.1 兩份副本). */
+const TWO_COPIES: readonly string[] = ["peer_clone_suspected", "bundle_stamp_clash", "bundle_sender_restored", "bundle_own_origin_ahead", "peer_device_restored"];
+
+/** The sentence for a refusal (stopped, or waiting to go on by itself). */
+function refusalSentence(code: string | null): string {
+  if (code && REMOVED.includes(code)) return t("This computer was removed from your devices and no longer syncs. What is on it stays.");
+  if (code && RESTORED.includes(code)) return t("Your server was restored from a backup, so syncing stopped. This computer has to join again.");
+  if (code && JOIN_AGAIN.includes(code)) return t("This computer was away too long and has to join again to go on syncing.");
+  if (code && TWO_COPIES.includes(code)) return t("There may be two copies of this computer, or its data was put back to an earlier time. Syncing stopped.");
+  if (code === "bundle_data_shape") return t("Your server and this computer are on different versions. Update the older one first.");
+  if (code === "peer_clock_apart" || code === "stamp_clock_ahead") return t("This computer's clock and your server's are too far apart, so syncing is paused. Set this computer's time to automatic.");
+  if (code === "peer_assumption_members") return t("Someone else is in this workspace now, so syncing between your devices is paused. It goes on by itself once they leave.");
+  if (code === "peer_assumption_scope" || code === "peer_assumption_tables") return t("Syncing between your devices is paused for now. It goes on by itself once this is sorted out.");
+  if (code === "peer_busy" || code === "merge_not_open" || code === "bundle_sender_joining" || code === "join_in_progress" || code === "workspace_busy" || code === "rate_limited") return t("Your server is busy taking in other changes. Syncing goes on in a minute.");
+  return t("What came from your server could not be taken, so syncing stopped. Your data did not change.");
+}
+
+/** The desktop's own line: synced (and when), not reachable (and when last), or why it stopped.
+ *    hubSyncSentence({ standing: "synced", lastSyncAt: "…", refusal: null, nextTryAt: "…" })   // "Synced · 3 minutes ago" */
+export function hubSyncSentence(sync: HubSync, now: number = Date.now()): string {
+  switch (sync.standing) {
+    case "never": return t("Not synced yet. It starts by itself in a moment.");
+    case "synced": return t("Synced · {when}", { when: agoLabel(sync.lastSyncAt, now) });
+    case "retrying": return sync.lastSyncAt
+      ? t("Cannot reach your server (last synced {when}). It tries again by itself.", { when: compactWhenLabel(sync.lastSyncAt, new Date(now)) })
+      : t("Cannot reach your server. It tries again by itself.");
+    case "waiting":
+    case "stopped": return refusalSentence(sync.refusal);
+  }
+}
+
+/** One device on the server's list, as this server last saw it (the server never calls a device, so "cannot reach" is not something it knows).
+ *    deviceSentence({ standing: "synced", lastSyncAt: "…", … })   // "Synced · 3 minutes ago" */
+export function deviceSentence(device: Pick<MyDevice, "standing" | "lastSyncAt" | "refusal">, now: number = Date.now()): string {
+  switch (device.standing) {
+    case "joining": return t("Added, not finished taking the notes yet.");
+    case "two_copies": return t("There may be two copies of this device, or its data was put back to an earlier time. Syncing stopped: remove it, and add it again.");
+    case "restored": return t("This server was restored from a backup after the device was added. The device has to join again.");
+    case "refused": return device.refusal === "peer_assumption_members"
+      ? t("Paused: someone else is in this workspace.")
+      : device.lastSyncAt ? t("Its last sync did not go through (last synced {when}).", { when: compactWhenLabel(device.lastSyncAt, new Date(now)) }) : t("Its last sync did not go through.");
+    case "synced": return device.lastSyncAt ? t("Synced · {when}", { when: agoLabel(device.lastSyncAt, now) }) : t("Not synced yet.");
+  }
+}

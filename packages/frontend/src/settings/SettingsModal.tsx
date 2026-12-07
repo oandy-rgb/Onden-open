@@ -7,7 +7,7 @@ import { useAboutIsNew, useListValues } from "./listValues";
 import { Avatar, useAccountName, useAccountStatus } from "./AccountSetting";
 import { useT } from "../lib/i18n";
 import { useIsOwner } from "../lib/capabilities";
-import { useJoinScreenHere } from "../lib/data";
+import { useDevicesListHere, useJoinScreenHere } from "../lib/data";
 import type { SettingContext, SettingDef, TabSpec } from "../lib/settingsTypes";
 import { resolveSettingsTab, type SettingsTab } from "../lib/settingsTab";
 import { MODULE_SETTINGS } from "../modules";
@@ -130,6 +130,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   const newNoteInSpace = onNewNoteInSpace && ((spaceId: string) => { onClose(); onNewNoteInSpace(spaceId); });
   // the join-devices row's `show` reads the server's answer; this asks it once and renders again when it comes
   useJoinScreenHere();
+  useDevicesListHere();
   const ctx: SettingContext = { online, onClose, onImportDone, onConnect, openTab: openFromPage, openTag, openNote, newNoteInSpace };
   const listed = (s: SettingDef) => (!s.show || s.show(ctx)) && (!s.desktopOnly || !phone) && (!s.ownerOnly || isOwner);
   const visible = SETTINGS.filter((s) => listed(s) && listedTabs.some((spec) => spec.id === s.tab));

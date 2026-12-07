@@ -336,6 +336,9 @@ describe.skipIf(!isTestDb)("the tables a snapshot carried with genesis stamps on
     for (const st of row.stamps) Object.assign(st, { origin: own.origin, seq: own.seq, wall: own.wall, counter: own.counter, author: own.author, device: own.device });
     row.values.name = "Made on the device";
     bundle.items.push(row);
+    // that write's count of parts (migration 260) says the operator's stamps too, so the door's count is not what refuses it (A holds nothing of that write yet)
+    const ofIt = bundle.items.flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp])).flatMap((x) => [x, ...x.heads]).filter((w) => w.origin === own.origin && w.seq === own.seq);
+    for (const w of ofIt) w.parts = ofIt.length;
     expect(await unchangedRefusal(a, bundle)).toBe("bundle_actors_not_from_centre");
   }, 600_000);
   // review of PR #1992, round 3, point 3: a row's sign-in link is the node's own (dbUnits.ts `ownColumns`): a creation that wins over the one this node holds (the row

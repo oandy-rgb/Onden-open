@@ -336,7 +336,7 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     expect(joined.json).toEqual({ pages: 0, rows: 0 });
     expect(proxy.passed.filter((p) => p === "/api/peer/snapshot").length).toBe(snapshotsTaken);
     expect(proxy.passed.at(-1)).toBe("/api/peer/joined");
-    expect((await device.call("/api/peer/hub")).json).toEqual({ state: "joined", hubUrl });
+    expect((await device.call("/api/peer/hub")).json).toMatchObject({ state: "joined", hubUrl });
     for (const [i, id] of made.entries()) {
       const there = await centre.call(`/api/nodes/${id}`), here = await device.call(`/api/nodes/${id}`);
       expect(here.status, `note ${i} on the device`).toBe(200);
@@ -357,13 +357,28 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     const onDevice = await device.call("/api/nodes", { method: "POST", body: { title: "寫在這台電腦", markdown: `這台 ${randomUUID()}` } });
     expect(onCentre.status, onCentre.text).toBeLessThan(300);
     expect(onDevice.status, onDevice.text).toBeLessThan(300);
+    const passedBefore = proxy.passed.length;
     const exchanged = await device.call("/api/peer/hub/exchange", { method: "POST" });
     expect([exchanged.status, exchanged.json.done], exchanged.text).toEqual([200, true]);
-    expect(proxy.passed.slice(-3)).toEqual(["/api/peer/have", "/api/peer/pull", "/api/peer/push"]);
+    // exchanges run one at a time (the schedule's first one after the join may come first, services/peerSchedule.ts): each is these three in this order
+    expect(proxy.passed.slice(passedBefore, passedBefore + 3)).toEqual(["/api/peer/have", "/api/peer/pull", "/api/peer/push"]);
     const centreNote = onCentre.json.id ?? onCentre.json.node?.id, deviceNote = onDevice.json.id ?? onDevice.json.node?.id;
     expect((await device.call(`/api/nodes/${centreNote}`)).json.title).toBe("寫在伺服器");
     expect((await centre.call(`/api/nodes/${deviceNote}`)).json.title).toBe("寫在這台電腦");
     const again = await device.call("/api/peer/hub/exchange", { method: "POST" });
     expect([again.status, again.json.done], again.text).toEqual([200, true]);
+
+    // by itself (services/peerSchedule.ts, batch 10): a write on the device reaches the centre once it has been quiet for 5 seconds, with no 「現在同步」
+    const byItself = await device.call("/api/nodes", { method: "POST", body: { title: "自己送出", markdown: `自己 ${randomUUID()}` } });
+    expect(byItself.status, byItself.text).toBeLessThan(300);
+    const byItselfNote = byItself.json.id ?? byItself.json.node?.id;
+    const deadline = Date.now() + 30_000;
+    let reached = false;
+    while (!reached && Date.now() < deadline) {
+      reached = (await centre.call(`/api/nodes/${byItselfNote}`)).status === 200;
+      if (!reached) await new Promise((r) => setTimeout(r, 500));
+    }
+    expect(reached, "the schedule pushed the write within 30 seconds").toBe(true);
+    expect((await device.call("/api/peer/hub")).json.sync).toMatchObject({ standing: "synced", refusal: null });
   }, 900_000);
 });

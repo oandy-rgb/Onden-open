@@ -273,6 +273,9 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/peer/have": (o) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN } }),
   "POST /api/peer/pull": (o, r) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, have: jsonOf(r.peerHave) } }),
   "POST /api/peer/push": (o, r) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, pages: jsonOf(r.peerPages) } }),
+  // the owner's list of devices: a device the owner added, renamed and removed by the owner signed in
+  "PATCH /api/peer/devices/:id": (o) => ({ params: { id: o.peerDevice }, json: { name: "Sweep laptop" } }),
+  "DELETE /api/peer/devices/:id": (o) => ({ params: { id: o.peerDevice } }),
 };
 
 /** Routes whose request cannot succeed inside the test, each with the reason. Only shrinks (ratchet). */

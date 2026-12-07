@@ -14,6 +14,9 @@
 //      value, a stamp's kept text, a row's value in a column that is not jsonb) it is refused (sealedTextProblem, sealedValuesProblem). A snapshot row's values needed
 //      a check of its own: before it, an object written into a text column was taken as the text of that JSON (jsonb_populate_recordset), i.e. a sealed title as a
 //      plain one. A jsonb column's value is not a place: its keys are the user's, and `{ "sealed": … }` there is taken as it always was.
+//   4. the key a permanent delete destroyed, `shredded_key: { keyId, keyGen } | null`, on every `kind: "life"` item of a bundle or a snapshot page (a row this node does
+//      not hold travels as one; permanent-delete redesign §2.9, §2.10; reserve §1.5): only a key's name and generation, never a key. A writer always writes it, null
+//      today; a receiver refuses an item without it (`absent`) and one that names a key (`set`): shreddedKeyProblem.
 //
 // WHY THESE ARE CHECKS ON ONE WRITE OR ONE PACKAGE ONLY (the sync decision "a merge is a join; anything else is a view, never written back"): a verdict never depends on what this node already
 // holds or on which of two packages came first, so two receivers that take the same writes in another order refuse, or take, the same.
@@ -56,13 +59,13 @@ export function outerSealingProblem(header: { sealing?: unknown }): "absent" | "
 /** A value written as a sealed envelope: an object with an own `sealed` key that is itself an object. Looked for only in ENVELOPE_PLACES. */
 const isSealedEnvelope = (value: unknown): boolean => isObject(value) && Object.hasOwn(value, "sealed") && isObject(value.sealed);
 
-/** The parts of an item these checks read: a bundle row (texts and values), a snapshot row (values), a tombstone (its one stamp). Loosely typed on purpose: the
+/** The parts of an item these checks read: a bundle row (texts and values), a snapshot row (values), a life item (its one stamp). Loosely typed on purpose: the
  *  checks run before the item's form is checked, so a malformed item is read as far as it goes and left to the form check. */
 type LooseStamp = { field?: unknown; origin?: unknown; seq?: unknown; heads?: unknown; kept?: unknown };
-type LooseItem = { kind?: unknown; table?: unknown; values?: unknown; texts?: unknown; stamps?: unknown; stamp?: unknown };
+type LooseItem = { kind?: unknown; table?: unknown; values?: unknown; texts?: unknown; stamps?: unknown; stamp?: unknown; shredded_key?: unknown };
 
 const stampsOf = (item: LooseItem): LooseStamp[] => {
-  const list = item.kind === "row" ? item.stamps : item.kind === "tombstone" ? [item.stamp] : [];
+  const list = item.kind === "row" ? item.stamps : item.kind === "life" ? [item.stamp] : [];
   return Array.isArray(list) ? list.filter(isObject) : [];
 };
 const headsOf = (stamp: LooseStamp): Record<string, unknown>[] => (Array.isArray(stamp.heads) ? stamp.heads.filter(isObject) : []);
@@ -114,7 +117,7 @@ export async function sealedValuesProblem(item: LooseItem, table: string): Promi
  * the item alone (never what this node holds, never which package came first):
  *   - the value is `none`: the row's `texts` and `values`, each head of a `sealing` stamp and the value a `sealing` stamp kept;
  *   - a `sealing` write is the row's creation itself: the same (origin, seq) as the `*` stamp of the same row item or one of its heads. Two creations of one row
- *     made apart (two heads of `*`) may each carry theirs. A `sealing` stamp in a tombstone has no creation beside it and is refused: an honest node holds no
+ *     made apart (two heads of `*`) may each carry theirs. A `sealing` stamp in a life item (a row the sender does not hold) has no creation beside it and is refused: an honest node holds no
  *     `sealing` stamp of its own (its copy of the creation is folded into `*`, migration 243), so it never sends one alone.
  */
 export function spaceSealingProblem(item: LooseItem): string | null {
@@ -134,4 +137,12 @@ export function spaceSealingProblem(item: LooseItem): string | null {
     }
   }
   return null;
+}
+
+/** What is wrong with the destroyed key a `kind: "life"` item names (place 4 above): `absent` (an item of this data shape always says it), `set` (it names a key: no
+ *  node destroys one yet), or null (null, or the item is no life item). */
+export function shreddedKeyProblem(item: LooseItem): "absent" | "set" | null {
+  if (item.kind !== "life") return null;
+  if (!Object.hasOwn(item, "shredded_key")) return "absent";
+  return item.shredded_key === null ? null : "set";
 }

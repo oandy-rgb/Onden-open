@@ -314,6 +314,9 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/peer/have": json(() => ({ turn: null, next: "t".repeat(43) })),
   "POST /api/peer/pull": json(() => ({ turn: null, next: "t".repeat(43), have: {} })),
   "POST /api/peer/push": json(() => ({ turn: null, next: "t".repeat(43), pages: [] })),
+  // the owner's list of devices (services/peerAdmission.ts): the workspace owner's sign-in only, so every leg here is refused
+  "PATCH /api/peer/devices/:id": json(() => ({ name: `wpm device ${STAMP}` })),
+  "DELETE /api/peer/devices/:id": none,
   "PUT /api/me/prefs/:key": json(() => ({ value: "x" })),
   "PUT /api/nodes/:id/attributes/:key": json(() => ({ value: "wpm", value_type: "text" })),
   "PUT /api/nodes/:id/position": json(() => ({ x: 1, y: 1 })),

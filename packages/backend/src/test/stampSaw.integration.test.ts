@@ -44,7 +44,8 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
   const heads = async (id: string, field: string) => (await q<{ origin: string; seq: number; content_hash: string; value: string | null }>(
     `SELECT origin, seq::int, content_hash, value FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = $3 ORDER BY origin, seq`, [ws, id, field])).rows;
   const peer = (seq: number, wall = Date.now()): Stamp => ({ origin: "peer-node", seq, wall, counter: 0, author: null, device: null });
-  const cell = (stamp: Stamp, value: string | null, saw: Record<string, number> = {}): Cell => ({ stamp, saw, deleted: false, value });
+  // a write of another node says how many parts it wrote (migration 260), as every bundle and snapshot carries it
+  const cell = (stamp: Stamp, value: string | null, saw: Record<string, number> = {}): Cell => ({ stamp, saw, deleted: false, value, parts: 1 });
   const genesisAt = (id: string, field: string, value: string) => seedQ(
     `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted) VALUES ($1, 'content_nodes', $2, $3, 'genesis', 0, 0, 0, NULL, NULL, false)
      ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET origin = 'genesis', seq = 0, hlc_wall = 0, hlc_counter = 0, author = NULL, device = NULL, deleted = false, saw = '{}'::jsonb, meta = NULL`, [ws, id, field]).then(() => value);
@@ -103,7 +104,7 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
   describe("what a field follows from its row's creation", () => {
     it("a row's creation with two heads (two nodes made the same id): the field follows both, and the write of a person has seen both, as the core says", async () => {
       const id = await create("two creations");
-      await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter) VALUES ($1, 'content_nodes', $2, '*', 'peer-node', 3, $3, 0)`, [ws, id, Date.now()]);
+      await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, parts) VALUES ($1, 'content_nodes', $2, '*', 'peer-node', 3, $3, 0, 1)`, [ws, id, Date.now()]);
       const core = writeUnit(await readUnit(ws, { table: "content_nodes", row: id, field: "title" }), { origin: "me", seq: 99, wall: Date.now(), counter: 0, author: null, device: null }, { value: "x" })[0]!.saw;
       expect(core).toHaveProperty(["peer-node"], 3); // the core: both creation heads are seen
       await call("PATCH", `/api/nodes/${id}`, { title: "settled over both creations" });
@@ -113,7 +114,7 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
     // Review of PR #2024, round 3, point 1: a holder's re-send of `*` (meta.resent) is no creation, nothing follows it (dbUnits.ts readUnit, rows.ts fieldsOf), so a
     // person's write to a field that follows `*` has not seen it, in the core and in the database (migration 240: sync_stamp_put_over and sync_stamp_put_beside).
     const resendBeside = (id: string) => seedQ(
-      `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, meta) VALUES ($1, 'content_nodes', $2, '*', 'peer-node', 7, $3, 0, '{"resent": true}'::jsonb)`, [ws, id, Date.now()]);
+      `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, meta, parts) VALUES ($1, 'content_nodes', $2, '*', 'peer-node', 7, $3, 0, '{"resent": true}'::jsonb, 1)`, [ws, id, Date.now()]);
     const coreSaw = async (id: string, field: string) =>
       writeUnit(await readUnit(ws, { table: "content_nodes", row: id, field }), { origin: "me", seq: 99, wall: Date.now(), counter: 0, author: null, device: null }, { value: "x" })[0]!.saw;
     it("a re-send of the row's creation beside it: the field does not follow it, and a person's write has not seen it, as the core says", async () => {
@@ -184,7 +185,7 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
       await call("PATCH", `/api/nodes/${id}`, { title: "edited" });
       await call("PATCH", `/api/nodes/${id}`, { markdown: "edited too" });
       const before = await stamps(id);
-      await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, value) VALUES ($1, 'content_nodes', $2, 'title', 'peer-node', 8, $3, 0, 'the other title')`, [ws, id, Date.now()]);
+      await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, value, parts) VALUES ($1, 'content_nodes', $2, 'title', 'peer-node', 8, $3, 0, 'the other title', 1)`, [ws, id, Date.now()]);
       await seedQ(`DELETE FROM content_nodes WHERE id = $1`, [id]);
       const star = (await stamps(id)).get("*")!;
       expect(star.deleted).toBe(true);

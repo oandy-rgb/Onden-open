@@ -133,7 +133,12 @@ describe.skipIf(!isTestDb)("trust line layer 1 on the receive side (docs/decisio
     const s = item.stamps.find((x) => x.field === "title" && x.origin === sender)!;
     // a write of A that this unit's winner had not seen (A wrote another note after it), that had seen what the winner had seen (an empty `saw` would read as a lost
     // creation value, rows.ts `staleCreation`), with an earlier clock: it loses and is kept as a conflict
-    s.heads.push({ origin: sender, seq: bundle.upTo[s.label]![sender]!, contentHash: "", wall: s.wall - 1, counter: 0, author: s.author, device: s.device, deleted: false, saw: { ...s.saw }, meta: null, value: "x".repeat(NODE_TITLE_MAX + 1) });
+    const seq = bundle.upTo[s.label]![sender]!;
+    // that write's count of parts (migration 260) says one more, the head: so the door's count is not what refuses it (B holds nothing of that write yet)
+    const ofIt = bundle.items.flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp])).flatMap((x) => [x, ...x.heads]).filter((w) => w.origin === sender && w.seq === seq);
+    const parts = (ofIt[0]?.parts ?? 0) + 1;
+    for (const w of ofIt) w.parts = parts;
+    s.heads.push({ origin: sender, seq, contentHash: "", wall: s.wall - 1, counter: 0, author: s.author, device: s.device, deleted: false, saw: { ...s.saw }, meta: null, value: "x".repeat(NODE_TITLE_MAX + 1), parts });
     const r = await refusal(take(b, bundle));
     const held = await titleOnB(b, note);
     console.info(`[stampedBundlePlanted] a head longer than the title limit: ${r ? `refused (${r.code})` : `taken; B now holds heads of length ${JSON.stringify(held.heads)} for that title`}`);

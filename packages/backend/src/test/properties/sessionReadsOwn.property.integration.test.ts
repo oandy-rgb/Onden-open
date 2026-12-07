@@ -28,6 +28,7 @@ import { registerShippedModules } from "../helpers/registerShippedModules.js";
 import { turnModuleOn } from "../helpers/setModulesOn.js";
 import { resolveTemporarySessionActor } from "../../services/participantSessions.js";
 import { PREF_KEYS, readPref, type PrefKey } from "../../services/actorPrefs.js";
+import { sessionMayReadPref } from "../../services/actorPrefsSession.js";
 import { addCalendar, eventsBetween, getCalendar, listCalendars } from "../../modules/external_calendars/store.js";
 import { listMutes } from "../../modules/rss/mutes.js";
 import { listStagedItems } from "../../modules/rss/itemList.js";
@@ -63,8 +64,8 @@ let w: World;
 let noteA = "", noteB = "", reviewTag = "", sourceA = "", sourceB = "";
 let sessionOfP: ActorCtx, sessionOfM: ActorCtx, credentialOfP = "";
 
-/** The preferences a session is NOT given (model; the code's own table is services/actorPrefs.ts SESSION_MAY_READ_PREF). */
-const HIDDEN_PREFS: ReadonlySet<PrefKey> = new Set<PrefKey>(["sidebarTags", "recentBlocks", "dayNoteParent", "captureDestination", "rssFeedCounts", "rssReadingPosition", "reviewScope", "splitPane", "splitPane.phone", "splitPane.desktop"]);
+/** The preferences a session is NOT given: the same table the read consults (services/actorPrefs.ts SESSION_MAY_READ_PREF), so a new key is decided once, there. */
+const HIDDEN_PREFS: ReadonlySet<PrefKey> = new Set<PrefKey>(PREF_KEYS.filter((key) => !sessionMayReadPref(key)));
 
 type Read = Awaited<ReturnType<typeof readEverything>>;
 /** Every personal read there is, as one actor sees it. */

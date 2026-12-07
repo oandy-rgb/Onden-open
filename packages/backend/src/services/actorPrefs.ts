@@ -6,6 +6,7 @@ import { mutatePersonal } from "../spine/mutate.js";
 import { personalDataOwnerId, isTemporarySessionActor } from "../spine/authority.js";
 import { currentStampWall } from "../spine/stamps.js";
 import type { ActorCtx } from "../types.js";
+import { sessionMayReadPref } from "./actorPrefsSession.js";
 
 // A person's own preferences that follow them to every device they sign in
 // on (actor_prefs, migration 124). They are nobody else's business and change
@@ -62,6 +63,9 @@ const PREF_SCHEMAS = {
     ref: z.string().min(1).max(64),
     at: z.number().int().positive(),
   }).strict()).max(10),
+  /** The stickers the person placed lately (frontend lib/stickerRecent): sticker ids, newest first, at most 24. A sticker is the person's own,
+   *  so an id names nothing of the workspace; one that no longer exists is skipped when shown. Placing one changes no sticker. */
+  recentStickers: z.array(z.string().uuid()).max(24),
   /** One-time hints this person has already been shown (frontend
    *  hooks/useHintOnce): the hint ids, each shown at most once per account on
    *  every device. Ids are the frontend's; the server only bounds their number
@@ -226,32 +230,10 @@ const FORWARD_ORDER: Partial<Record<PrefKey, (value: unknown) => number>> = {
   changesSeen: (value) => Date.parse(`${(value as string).slice(0, 10)}T00:00:00Z`),
 };
 
-/** Whether a temporary session may read the person's value of each key. Every key must say (the type), so a new preference is decided when it is
- *  added. `false` = the value holds ids of notes, tags, feeds or articles of the workspace, which may sit in a space the session cannot reach: it
- *  reads as never set, the same answer as a person who never chose. */
-const SESSION_MAY_READ_PREF: Record<PrefKey, boolean> = {
-  nav: true, // destination ids of the app's own pages
-  sidebarTags: false, // tag ids
-  toolbarLayout: true, "toolbarLayout.phone": true, "toolbarLayout.desktop": true,
-  recentBlocks: false, // note ids
-  hintsSeen: true, changesSeen: true,
-  dayNoteParent: false, captureDestination: false, // note ids
-  rssShowCounts: true,
-  rssFeedCounts: false, rssReadingPosition: false, // feed and article ids
-  rssLastVisit: true,
-  focusMinutes: true, focusCycle: true,
-  timeZoneAsk: true, timeZoneAnswered: true,
-  fonts: true, inkPalette: true, inkShape: true, inkAutoShape: true, inkShapeFill: true, inkPresets: true,
-  reviewsPerDay: true, reviewGroupBy: true,
-  reviewScope: false, // note and tag ids
-  aiSkillsOff: true, // ids of the built-in skills
-  splitPane: false, "splitPane.phone": false, "splitPane.desktop": false, // "note:<id>"
-};
-
 /** The caller's stored value, or null when they never set one. A temporary session reads its person's (personalDataOwnerId), without the keys
  *  that name things of the workspace (SESSION_MAY_READ_PREF). */
 export async function readPref(actor: ActorCtx, key: PrefKey): Promise<unknown> {
-  if (isTemporarySessionActor(actor) && !SESSION_MAY_READ_PREF[key]) return null;
+  if (isTemporarySessionActor(actor) && !sessionMayReadPref(key)) return null;
   return readPrefOf(personalDataOwnerId(actor), key);
 }
 

@@ -8,10 +8,6 @@
 /** Files that read content_nodes / rss_staging / rss_subscriptions only through `db` and are in none of the read gate's buckets yet (readGuard.test.ts). */
 // ratchet:list KYSELY_READERS_NOT_YET_CLASSIFIED
 export const READERS_NOT_YET_CLASSIFIED: readonly string[] = [
-  "distributedSync/bridge/capture.ts",
-  "distributedSync/bridge/genesis.ts",
-  "distributedSync/bridge/project.ts",
-  "distributedSync/bridge/view.ts",
   "modules/review/cards.ts",
   "modules/semantic/index.ts",
   "modules/semantic/indexing.ts",
@@ -35,11 +31,6 @@ export const READERS_NOT_YET_CLASSIFIED: readonly string[] = [
 /** "file#function": how many typed reads of those tables it makes WITHOUT a read scope in the same statement. A reviewed file is not here; see REVIEWED_UNSCOPED_READS. */
 // ratchet:list KYSELY_READ_SITES_NOT_YET_REVIEWED
 export const READ_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
-  "distributedSync/bridge/capture.ts#opsOf": 1,
-  "distributedSync/bridge/capture.ts#reconcileTouched": 1,
-  "distributedSync/bridge/genesis.ts#planGenesis": 2,
-  "distributedSync/bridge/project.ts#projectChange": 4,
-  "distributedSync/bridge/view.ts#dbView": 2,
   "modules/review/cards.ts#noteIsCard": 1,
   "modules/review/cards.ts#setNoteCard": 1,
   "modules/review/service.ts#groupTagScopes": 1,

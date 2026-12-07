@@ -106,9 +106,6 @@ export const NODE_TABLES: Record<string, Coverage> = {
   dispatcher_pending: notInBackup("the work queue of the edit log"),
   node_event_meta: notInBackup("a summary of the edit log"),
   domain_events: notInBackup("the edit log: a restore writes its own events; version history is format 3 (not in this format)"),
-  ds_node: notInBackup("device-sync bookkeeping"),
-  ds_peers: notInBackup("device-sync bookkeeping"),
-  ds_projection_failures: notInBackup("device-sync bookkeeping"),
   sync_node: notInBackup("device-sync bookkeeping"),
   sync_restore_kept_node_id: notInBackup("device-sync bookkeeping: node_id is a sync node id, not a note (migration 224)"),
 };

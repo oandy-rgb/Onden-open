@@ -16,6 +16,12 @@ describe.skipIf(!isTestDb)("every table is classified", () => {
     expect(tables.filter((t) => !(t in SYNC_CLASSES)), "add each table to SYNC_CLASSES with the class it belongs to").toEqual([]);
   });
 
+  it("the old distributed-sync trial's tables (ds_*, dropped by migration 258) are not in the schema again", async () => {
+    const tables = (await q<{ t: string }>(
+      `SELECT table_name AS t FROM information_schema.tables WHERE table_schema = current_schema() AND table_name LIKE 'ds\\_%' ORDER BY 1`)).rows.map((r) => r.t);
+    expect(tables).toEqual([]);
+  });
+
   it("every stamped table says what a snapshot does with it, and the tables a snapshot carries are exactly the ones snapshotTables.json describes", () => {
     const silent = Object.entries(SYNC_CLASSES).filter(([, e]) => e.class === "stamped" && !e.snapshot).map(([t]) => t);
     expect(silent, "say rows / genesis / no (with snapshotNote) in spine/syncClasses.json").toEqual([]);

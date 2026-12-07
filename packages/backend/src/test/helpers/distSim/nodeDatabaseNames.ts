@@ -1,4 +1,4 @@
-// The names of the databases a single-process distributed-sync test makes on a real Postgres, and how they are found and dropped.
+// The names of the databases a single-process multi-node test makes on a real Postgres, and how they are found and dropped.
 // No pool and no db.js here: the suite's global setup uses it before any worker exists.
 import { randomUUID } from "node:crypto";
 import pg from "pg";

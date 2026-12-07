@@ -5,7 +5,7 @@
 //
 // This counts the quoted literal 'class_tag' / "class_tag" and the text `deleted_at IS NULL` in backend and frontend
 // production source, and holds each file to its count in nodeKind.baseline.json. What is left there is on purpose
-// (see the PR that introduced this: `spaces.deleted_at`, the sync copy in distributedSync, INSERT values, SQL fragments
+// (see the PR that introduced this: `spaces.deleted_at`, INSERT values, SQL fragments
 // whose table alias a helper cannot know). The baseline only ratchets down: a new query uses the helpers.
 // After removing some: UPDATE_NODEKIND_BASELINE=1 npx vitest run src/test/guards/nodeKind
 import { readFileSync, writeFileSync } from "node:fs";

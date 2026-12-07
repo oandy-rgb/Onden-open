@@ -77,6 +77,5 @@ export const NO_OWN_SHELL_CASE: Record<string, string> = {
   agent_sessions: "see agent_runners", agent_session_events: "see agent_runners", ai_suggestions: "see agent_runners", media_uploads: "see agent_runners",
   imported_media: "see agent_runners", snapshot_media: "see agent_runners", publish_snapshots: "see agent_runners", backup_restore_jobs: "see agent_runners",
   event_reviews: "see agent_runners", member_removals: "see agent_runners", dispatcher_pending: "see agent_runners", push_reminder_sent: "see agent_runners",
-  board_copy_folds: "see agent_runners", board_copy_unparents: "see agent_runners", board_ink_moves: "see agent_runners", pdf_page_conversions: "see agent_runners", canvas_note_conversions: "see agent_runners",
-  ds_peers: "see agent_runners", ds_ops: "see agent_runners",
+  board_copy_folds: "see agent_runners", board_copy_unparents: "see agent_runners", board_ink_moves: "see agent_runners", pdf_page_conversions: "see agent_runners", canvas_note_conversions: "see agent_runners"
 };

@@ -36,8 +36,8 @@ const MAY_NAME_THE_TABLE: Record<string, string> = {
   "dbSchema.generated.ts": "the generated types of every table",
 };
 /** The files that read or write what travels: a change bundle (services/stampedBundle.ts) and a snapshot (services/stampedSnapshot*.ts), all of spine/, and
- *  the distributed sync bridge (distributedSync/: it reads the unit and sends state on). */
-const SENDING = (path: string) => path.startsWith("spine/") || path.startsWith("distributedSync/") || /^services\/stamped(Bundle|Snapshot)/.test(path);
+ *  nothing else sends state on. */
+const SENDING = (path: string) => path.startsWith("spine/") || /^services\/stamped(Bundle|Snapshot)/.test(path);
 
 describe("what a note shows is derived: one writer, never sent", () => {
   it("only services/shownBody.ts writes the projection", () => {
@@ -83,10 +83,6 @@ function storedBodyReads(text: string): string[] {
 const READS_THE_UNIT: Record<string, string> = {
   "services/shownBody.ts": "the owner: works the view out of the unit, and answers the stored body where the note holds one head",
   "spine/stampedMerge/dbRows.ts": "the merge core: replicated state",
-  "distributedSync/bridge/capture.ts": "the distributed-sync bridge: replicated state",
-  "distributedSync/bridge/genesis.ts": "the distributed-sync bridge: replicated state",
-  "distributedSync/bridge/project.ts": "the distributed-sync bridge: replicated state",
-  "distributedSync/bridge/view.ts": "the distributed-sync bridge: replicated state",
   "services/receivedDerivation.ts": "the stored bodies a change bundle wrote and replaced, kept as blobs (a later merge's base)",
   "services/eventRestore/restore.ts": "a restore is a write over the stored body (history is about writes)",
   "services/history/activity.ts": "history: what each write stored",

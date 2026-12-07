@@ -21,7 +21,7 @@
 //      the merged body keeps the incoming text and the conflict carries the whole current text, the
 //      same way every conflict offers the left-out side back.
 //
-// Changing what this returns is a merge rule version change (CURRENT_BODY_MERGE_RULE in bodyMerge.ts, published as BODY_MERGE_RULE_VERSION in distributedSync/types.ts): nodes on
+// Changing what this returns is a merge rule version change (CURRENT_BODY_MERGE_RULE in bodyMerge.ts): nodes on
 // different versions would compute different bodies. docs/architecture/proposals/node-sync-channels-2026-11-14.md item 12.
 
 import { bigrams, fenceScanner } from "@onden/markdown";

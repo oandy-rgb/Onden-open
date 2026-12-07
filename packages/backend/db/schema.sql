@@ -3805,88 +3805,9 @@ INSERT INTO schema_migrations (version) VALUES ('162_event_body_hash_base') ON C
 INSERT INTO schema_migrations (version) VALUES ('164_block_link_bindings') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('166_function_refs') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('172_board_ink_attribute') ON CONFLICT (version) DO NOTHING;
--- 173: distributed sync (the snapshot of db/migrations/173_distributed_sync.sql)
-
-CREATE TABLE IF NOT EXISTS ds_node (
-  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-  node_id text NOT NULL,
-  hlc_wall bigint NOT NULL DEFAULT 0,
-  hlc_counter integer NOT NULL DEFAULT 0,
-  next_seq bigint NOT NULL DEFAULT 1,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS ds_ops (
-  op_id text PRIMARY KEY,
-  origin_node text NOT NULL,
-  origin_seq bigint NOT NULL CHECK (origin_seq >= 1),
-  hlc_wall bigint NOT NULL,
-  hlc_counter integer NOT NULL,
-  author_actor text NOT NULL,
-  space_id text NOT NULL,
-  kind text NOT NULL,
-  body jsonb NOT NULL,
-  received_from text,
-  received_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT ds_ops_id_matches CHECK (op_id = origin_node || ':' || origin_seq::text),
-  CONSTRAINT ds_ops_origin_seq_uq UNIQUE (origin_node, origin_seq)
-);
-CREATE INDEX IF NOT EXISTS ds_ops_order_idx ON ds_ops (hlc_wall, hlc_counter, origin_node, origin_seq);
-CREATE INDEX IF NOT EXISTS ds_ops_space_idx ON ds_ops (space_id);
-
-CREATE OR REPLACE FUNCTION ds_ops_append_only() RETURNS trigger AS $$
-BEGIN
-  RAISE EXCEPTION 'ds_ops is append-only' USING ERRCODE = 'restrict_violation';
-END;
-$$ LANGUAGE plpgsql;
-CREATE OR REPLACE TRIGGER ds_ops_no_update BEFORE UPDATE ON ds_ops FOR EACH ROW EXECUTE FUNCTION ds_ops_append_only();
-CREATE OR REPLACE TRIGGER ds_ops_no_delete BEFORE DELETE ON ds_ops FOR EACH ROW EXECUTE FUNCTION ds_ops_append_only();
-
-CREATE TABLE IF NOT EXISTS ds_rejections (
-  id bigserial PRIMARY KEY,
-  op_id text,
-  from_node text NOT NULL,
-  reason text NOT NULL,
-  op jsonb,
-  rejected_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS ds_peers (
-  node_id text PRIMARY KEY,
-  actors text[] NOT NULL,
-  paired_at timestamptz NOT NULL DEFAULT now()
-);
+-- 173: distributed sync tables (dropped again by 258_drop_distributed_sync_trial; the seed below stays so the file names every migration)
 INSERT INTO schema_migrations (version) VALUES ('173_distributed_sync') ON CONFLICT (version) DO NOTHING;
--- 174: distributed sync bridge (the snapshot of db/migrations/174_distributed_sync_bridge.sql)
-
-
-CREATE TABLE IF NOT EXISTS ds_capture_cursor (
-  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-  last_event_id bigint NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS ds_captured_events (
-  event_id bigint PRIMARY KEY,
-  op_count integer NOT NULL CHECK (op_count >= 0),
-  captured_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS ds_unsupported (
-  event_type text PRIMARY KEY,
-  event_count bigint NOT NULL DEFAULT 0,
-  first_event_id bigint NOT NULL,
-  last_event_id bigint NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS ds_projection_failures (
-  id bigserial PRIMARY KEY,
-  op_id text,
-  note_id text,
-  step text NOT NULL,
-  reason text NOT NULL,
-  failed_at timestamptz NOT NULL DEFAULT now()
-);
-
+-- 174: distributed sync bridge (its four tables dropped by 258_drop_distributed_sync_trial; the constraint is the snapshot of db/migrations/174_distributed_sync_bridge.sql)
 ALTER TABLE space_members DROP CONSTRAINT IF EXISTS space_members_permission_check;
 ALTER TABLE space_members ADD CONSTRAINT space_members_permission_check CHECK (permission IN ('view', 'suggest', 'edit'));
 INSERT INTO schema_migrations (version) VALUES ('174_distributed_sync_bridge') ON CONFLICT (version) DO NOTHING;
@@ -3958,6 +3879,7 @@ INSERT INTO schema_migrations (version) VALUES ('254_note_fields_are_units') ON 
 INSERT INTO schema_migrations (version) VALUES ('255_note_shown_bodies') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('256_space_sealing_reserved') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('257_rows_changed_notify') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('258_drop_distributed_sync_trial') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('259_stickers') ON CONFLICT (version) DO NOTHING;
 
 --

@@ -1,12 +1,14 @@
 // A few nodes, each holding a stamped store (spine/stampedMerge), exchanging units over the engine's faulty network
 // (distSim/network.ts: drop, duplicate, delay, reorder, partition). In memory; no database. Local changes are stamped the way
 // the real thing will be (hlc.ts tick/receive), and what arrives goes through the same gate the merge core has (clock too far ahead = refused).
-import { receive, tick, type Hlc } from "../../../hlc.js";
+import { receive, tick } from "../../../hlc.js";
 import { type Cell, type Json, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, canonical, conflictsOf, genesisName, isGenesis, stampKey } from "../../../spine/stampedMerge/unit.js";
 import { type FieldCell, type Store, type UnitAddress, STAR, addressKey, dismiss, effectiveUnit, fieldsOf, mergeStore, parseAddress, recover, storeText } from "../../../spine/stampedMerge/store.js";
 import { MemoryNetwork } from "../distSim/network.js";
 import { handedElement, handedParts, withParts } from "./parts.js";
 import type { Rng } from "../distSim/rng.js";
+
+type Hlc = ReturnType<typeof tick>;
 
 export type Msg = { from: string; to: string; items: [string, Unit][] };
 export type Refused = { at: string; address: UnitAddress; stamp: Stamp; reason: string };

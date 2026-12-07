@@ -5,7 +5,9 @@
 > - 現在的實作：`packages/backend/src/spine/stampedMerge/README.md`（合併核心）、`spine/stampedImport.ts`（快照與修改包的入口）
 > - 設計對照論文與其他軟體：[調查紀錄](../research/sync-design-vs-literature-2026-11-16.md)；角色、空間、工作階段與傳輸的決定在提案「角色、空間、工作階段」（PR #1714，還沒合併）第 10 節
 >
-> `packages/backend/src/distributedSync/` 的程式**還在**（預設關閉，`ONDEN_DISTRIBUTED_SYNC=1` 才開；業主指示保留到新做法走完），它的模擬測試台仍在跑。下面的內容留作那一版的紀錄，**不要照它開新工作**。
+> `packages/backend/src/distributedSync/` 的程式、它的測試與八張 `ds_*` 表已於 2026-12-04 刪除（業主同意；這一版從沒開過，表是空的；遷移 `258_drop_distributed_sync_trial.sql`）。下面的內容留作那一版的紀錄，裡面的路徑與測試名稱都已不存在，**不要照它開新工作**。
+>
+> 重播遠端操作時讓作者跳過空間與筆記權限的作用域（`withReplicatedOp`，§「一」）也已於 2026-12-05 拿掉（業主同意，分散式負責人確認節點交換只經 `applyChangeBundle` 合併、不以原作者身分重播）；事件的 `tx_meta` 不再寫入 `ds_op_id`。
 >
 > 原狀態（2026-11-06）：**草案／beta**：第 1 步（設計＋模擬測試台＋最小引擎）與**第 2a 步（接上真資料：創世匯入、擷取、投影、權限對齊、兩個真後端的影子比對，§12）**
 > 已實作並測試；**沒有介面、沒有真傳輸（2b）、沒有簽章、不處理附件**，預設關閉（`ONDEN_DISTRIBUTED_SYNC=1` 才開），正式站行為完全不變。

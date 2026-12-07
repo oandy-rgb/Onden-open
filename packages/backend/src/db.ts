@@ -4,7 +4,6 @@ import { PglitePool, asPgPool, type PoolClientLike } from "./dbPglite.js";
 import { nodeBuiltin } from "./nodeBuiltins.js";
 import { listMigrations, portableMigrationSql, trigramStandInSql } from "./dbMigrations.js";
 import { afterCommit, withTxHookScope } from "./spine/txHooks.js";
-import { replayedOpId } from "./spine/replicatedOp.js";
 import { log } from "./logger.js";
 import { closeDatabase } from "./dbClose.js";
 import { translateUnitInConflict } from "./spine/unitInConflict.js";
@@ -891,7 +890,6 @@ async function insertEvent(
   // passes options.baseHash; otherwise the base is the previous body event of the
   // node (events before 162 only carry the hash in their payload).
   const bodyHash = typeof payload.body_hash === "string" ? payload.body_hash : null;
-  const replayedOp = replayedOpId();
   // The base is also handed to the note's `body` stamp (migration 250 sync_body_base_meta reads `onden.body_base_<note>`, 'none' for a first version), so a node
   // that takes the write records the base this event records. Only a write made after its event takes it (mutate's default order); one made before falls back to
   // the text it replaced, which is this base whenever the previous body event left that text.
@@ -913,8 +911,7 @@ async function insertEvent(
     [
       workspaceId, actorType, actorId, eventType, targetType, targetId,
       payload,
-      // An event written while replaying a replicated op says so, so distributed sync never sends it back (spine/replicatedOp.ts).
-      replayedOp ? { ...options.txMeta, ds_op_id: replayedOp } : options.txMeta ?? {},
+      options.txMeta ?? {},
       options.external ?? false,
       options.triggeredBy ?? null,
       bodyHash,

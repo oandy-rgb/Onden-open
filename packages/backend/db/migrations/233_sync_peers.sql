@@ -109,6 +109,16 @@ CREATE TABLE IF NOT EXISTS sync_peers (
 -- a device has one centre
 CREATE UNIQUE INDEX IF NOT EXISTS sync_peers_one_hub ON sync_peers (peer_role) WHERE peer_role = 'hub';
 
+-- ds_ops is the old distributed-sync trial's table, and migration 258 drops it. The condition below names it, so a rerun of this file on a database where it is
+-- gone (the tests do that) gets an empty stand-in with the same column for the length of its transaction; where the table exists nothing is made. migrate() runs a file
+-- once, by name, and 233 always runs before 258, so no database that ever applied this file goes through the stand-in.
+DO $$
+BEGIN
+  IF to_regclass('ds_ops') IS NULL THEN
+    CREATE TEMP TABLE ds_ops (space_id text) ON COMMIT DROP;
+  END IF;
+END $$;
+
 -- The empty owner-only space nobody ever used (WHAT THIS DELETES above; the same conditions as the preview).
 DELETE FROM spaces s
  WHERE s.kind = 'shared' AND NOT s.is_default AND s.name = '受限' AND s.owner_actor_id IS NULL AND s.deleted_at IS NULL

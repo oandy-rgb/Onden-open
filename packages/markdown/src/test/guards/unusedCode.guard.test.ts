@@ -63,13 +63,13 @@ describe("the unused-code detector", () => {
   it("build output does not make dead code look used; a folder that merely starts with dist is source", () => {
     const root = repo({
       "packages/frontend/src/main.tsx": 'import "./lib/dead";',
-      "packages/backend/src/main.ts": 'import "./distributedSync/a";',
+      "packages/backend/src/main.ts": 'import "./syncfolder/a";',
       "packages/frontend/src/lib/dead.ts": "export const deadName = 1;",
       "packages/frontend/dist-browser/assets/app.js": "console.log(deadName)",
-      "packages/backend/src/distributedSync/a.ts": "export const syncName = 1;",
+      "packages/backend/src/syncfolder/a.ts": "export const syncName = 1;",
     });
     expect(Object.keys(scanUnused(root).exports).sort()).toEqual([
-      "packages/backend/src/distributedSync/a.ts#syncName",
+      "packages/backend/src/syncfolder/a.ts#syncName",
       "packages/frontend/src/lib/dead.ts#deadName",
     ].sort());
   });

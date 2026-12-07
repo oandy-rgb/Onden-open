@@ -419,7 +419,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Saved on this device — it will sync when the server is reachable.": "已存在這台裝置，連上伺服器後會同步。",
 
   // ── Keys found by test/i18nKeys.test.ts (pins, time labels, trash, sharing, tokens) ──
-  "Allow pop-ups to print this note to PDF": "請允許彈出視窗，才能把這篇筆記列印成 PDF",
   "Approved — running now": "已核准，正在執行",
   "Back": "返回",
   "This file type can't be uploaded.": "這種檔案格式不能上傳。",

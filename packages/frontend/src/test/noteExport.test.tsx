@@ -19,6 +19,7 @@ import { replaceAllAnchors, replaceAllBindings } from "../lib/blockAnchorStore";
 const note: ContentNode = { id: "a", title: "中文筆記", slug: "old", markdown: "saved", source_type: "manual", node_type: "content" };
 const clipboard = vi.fn();
 let click: ReturnType<typeof vi.spyOn>;
+const framePrint = vi.fn<() => void>();
 const exportRequest = (title: string, markdown: string) =>
   ["/api/nodes/a/export-preview", { method: "POST", body: JSON.stringify({ title, markdown, format: "markdown" }) }];
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { resolve, promise }; }
@@ -28,6 +29,16 @@ beforeEach(() => {
   vi.stubGlobal("URL", URL);
   URL.createObjectURL = vi.fn(() => "blob:test"); URL.revokeObjectURL = vi.fn();
   click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  document.getElementById("note-export-print")?.remove();
+  // A test window has no print(): give the print frame one the moment it is attached, before its document is written
+  // (lib/noteExportPrint writes it right after appendChild, and its load may fire at once).
+  framePrint.mockReset();
+  const append = Node.prototype.appendChild;
+  vi.spyOn(document.body, "appendChild").mockImplementation(function (this: Node, child: Node) {
+    const added = append.call(this, child);
+    if (child instanceof HTMLIFrameElement && child.id === "note-export-print" && child.contentWindow) child.contentWindow.print = framePrint;
+    return added;
+  } as unknown as typeof document.body.appendChild);
   __resetDraftStateForTests();
   resetAppState({ data: { ...noWorkspaceData, nodes: [note] }, selectedId: "a", online: true });
 });
@@ -174,38 +185,47 @@ it("does not turn server failures or malformed HTML into downloads", async () =>
   expect(click).not.toHaveBeenCalled();
 });
 
-it("reports blocked print windows before requesting content", async () => {
-  vi.spyOn(window, "open").mockReturnValue(null);
-  const { result } = renderHook(() => useNoteExport(false));
-  await act(async () => { expect(await result.current.exportNote("pdf")).toBe(false); });
-  expect(request).not.toHaveBeenCalled();
-  expect(getAppState().toasts.at(-1)?.message).toBe("Allow pop-ups to print this note to PDF");
-});
+const printFrame = () => document.getElementById("note-export-print") as HTMLIFrameElement | null;
 
-it("opens print output during the gesture, prints only after load, and never claims a PDF download", async () => {
-  let load!: () => void;
-  const popup = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn(), title: "" },
-    opener: window, closed: false, close: vi.fn(), focus: vi.fn(), print: vi.fn(),
-    addEventListener: vi.fn((_event: string, listener: () => void) => { load = listener; }) };
-  const open = vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+it("prints from a hidden frame in this page, never a new window, and never claims a PDF download", async () => {
+  // Samsung Internet's installed web app crashes the browser when a window.open window prints (Tab S9, 2026-12-07).
+  const open = vi.spyOn(window, "open");
   const html = deferred<{ html: string }>(); request.mockReturnValue(html.promise);
   const { result } = renderHook(() => useNoteExport(false));
   let operation!: Promise<boolean>;
-  act(() => { operation = result.current.exportNote("pdf"); expect(open).toHaveBeenCalledOnce(); });
-  expect(popup.print).not.toHaveBeenCalled();
-  await act(async () => { html.resolve({ html: "<!doctype html><html><body>saved</body></html>" }); expect(await operation).toBe(true); });
-  expect(popup.document.write).toHaveBeenCalled(); expect(popup.opener).toBeNull();
-  expect(popup.print).not.toHaveBeenCalled(); load(); expect(popup.print).toHaveBeenCalledOnce();
-  expect(click).not.toHaveBeenCalled(); expect(getAppState().toasts).toHaveLength(0);
+  act(() => { operation = result.current.exportNote("pdf"); });
+  expect(printFrame()).toBeNull();
+  await act(async () => {
+    html.resolve({ html: "<!doctype html><html><head></head><body>saved</body></html>" });
+    expect(await operation).toBe(true);
+  });
+  expect(open).not.toHaveBeenCalled();
+  const frame = printFrame()!;
+  expect(frame).not.toBeNull();
+  expect(frame.contentDocument!.body.textContent).toContain("saved");
+  expect(frame.contentDocument!.getElementById("print-export")).not.toBeNull(); // the print page style
+  if (!framePrint.mock.calls.length) frame.contentWindow!.dispatchEvent(new Event("load"));
+  expect(framePrint).toHaveBeenCalledOnce();
+  frame.contentWindow!.dispatchEvent(new Event("afterprint")); vi.runOnlyPendingTimers();
+  expect(printFrame()).toBeNull();
+  expect(click).not.toHaveBeenCalled(); expect(getAppState().toasts.filter((x) => !x.working)).toHaveLength(0);
 });
 
-it("closes the empty print window on a conversion failure", async () => {
-  const popup = { document: { title: "" }, close: vi.fn(), opener: window };
-  vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+it("a second print replaces the first frame", async () => {
+  request.mockResolvedValue({ html: "<!doctype html><html><head></head><body>one</body></html>" });
+  const { result } = renderHook(() => useNoteExport(false));
+  await act(async () => { expect(await result.current.exportNote("pdf")).toBe(true); });
+  request.mockResolvedValue({ html: "<!doctype html><html><head></head><body>two</body></html>" });
+  await act(async () => { expect(await result.current.exportNote("pdf")).toBe(true); });
+  expect(document.querySelectorAll("#note-export-print")).toHaveLength(1);
+  expect(printFrame()!.contentDocument!.body.textContent).toContain("two");
+});
+
+it("leaves no print frame on a conversion failure", async () => {
   request.mockRejectedValue(new ApiError(404, "Not Found"));
   const { result } = renderHook(() => useNoteExport(false));
   await act(async () => { expect(await result.current.exportNote("pdf")).toBe(false); });
-  expect(popup.close).toHaveBeenCalledOnce();
+  expect(printFrame()).toBeNull();
   expect(getAppState().toasts.at(-1)?.message).toBe("HTML conversion is unavailable. Download Markdown for now.");
 });
 

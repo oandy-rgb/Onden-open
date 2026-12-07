@@ -1,6 +1,6 @@
 // Feature-audit deepening (2026-10-08): NOTE-13 — single-note export from the
 // note's More actions: Markdown with an unsaved draft, HTML with a private
-// image, Print / save as PDF (print called; cancelling the dialog), offline
+// image, Print / save as PDF (print called from the in-page frame, no new window), offline
 // (Markdown ok, HTML/PDF need a connection), a refused export-preview (403),
 // a blocked pop-up, and Copy as Markdown with clipboard denied.
 import { test, expect, type Page } from "@playwright/test";
@@ -16,7 +16,6 @@ test("NOTE-13: export markdown/html/pdf/copy — draft, media, offline, refused"
   const up = await page.request.post("/api/media", { headers: { origin: BASE }, multipart: { file: { name: "p.png", mimeType: "image/png", buffer: Buffer.from(PNG_B64, "base64") } } });
   const media = (await up.json()).url as string;
   const note = await (await page.request.post("/api/nodes", { ...H, data: { title: `Exp ${stamp}`, markdown: `# Exp heading\n\n![pic](${media})\n\nsaved line` } })).json();
-  await context.addInitScript(() => { (window as unknown as { __prints: number }).__prints = 0; const orig = window.open; window.open = function (...a: Parameters<typeof window.open>) { const w = orig.apply(window, a); if (w) { try { w.print = () => { (window as unknown as { __prints: number }).__prints++; }; } catch { /* cross-origin */ } } return w; }; });
   const toasts = async () => (await page.locator(".toast").allInnerTexts().catch(() => [])).join(" | ").replace(/\s+/g, " ").slice(-200);
   const exportVia = async (label: string) => {
     // Wide: "Export as ›" submenu; phone: the sheet's "Export" tile.
@@ -41,18 +40,22 @@ test("NOTE-13: export markdown/html/pdf/copy — draft, media, offline, refused"
   out.html = { file: dh.suggestedFilename(), hasDraft: html.includes("unsaved draft line"), img: (/<img[^>]*src="([^"]+)"/.exec(html) ?? [])[1] ?? null, scripts: (html.match(/<script/g) ?? []).length, bytes: html.length };
   const anon = await (await fetch(`${BASE}${media.startsWith("/") ? media : "/" + media}`).catch(() => null))?.status;
   out.imageAnonStatus = anon ?? "fetch failed";
-  // PDF (print).
-  const popupP = page.waitForEvent("popup", { timeout: 10_000 }).catch(() => null);
+  // PDF (print): printed from a hidden frame in the page (lib/noteExportPrint), never a new window.
+  await page.evaluate(() => {
+    const w = window as unknown as { __prints: number; __popups: number };
+    w.__prints = 0; w.__popups = 0;
+    const open = window.open; window.open = (...a: Parameters<typeof window.open>) => { w.__popups++; return open.apply(window, a); };
+    new MutationObserver(() => { const f = document.getElementById("note-export-print") as HTMLIFrameElement | null; if (f?.contentWindow) f.contentWindow.print = () => { w.__prints++; }; })
+      .observe(document.body, { childList: true });
+  });
   await exportVia("Print / save as PDF");
-  const popup = await popupP;
   await page.waitForTimeout(2500);
-  out.pdf = { popup: !!popup, popupHasDraft: popup ? (await popup.content().catch(() => "")).includes("unsaved draft line") : null, printsCalled: await page.evaluate(() => (window as unknown as { __prints: number }).__prints), toast: await toasts() };
-  if (popup) await popup.close().catch(() => {});
-  // Blocked pop-up.
-  await page.evaluate(() => { (window as unknown as { open: unknown }).open = () => null; });
-  await exportVia("Print / save as PDF");
-  await page.waitForTimeout(1500);
-  out.pdfBlocked = await toasts();
+  out.pdf = await page.evaluate(() => {
+    const w = window as unknown as { __prints: number; __popups: number };
+    const f = document.getElementById("note-export-print") as HTMLIFrameElement | null;
+    return { frame: !!f, frameHasDraft: f?.contentDocument?.body.textContent?.includes("unsaved draft line") ?? null, printsCalled: w.__prints, popups: w.__popups };
+  });
+  (out.pdf as Record<string, unknown>).toast = await toasts();
   await page.keyboard.press("Escape");
   // Refused export-preview.
   await page.route("**/export-preview", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden" }) }));

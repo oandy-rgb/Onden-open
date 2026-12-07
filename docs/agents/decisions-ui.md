@@ -51,7 +51,7 @@
 - **排版是後端的唯讀轉換**：`POST /nodes/:id/export-preview` 沿用既有 renderer／主題／安全過濾，沒有寫入、發布或離線重播；舊後端不支援就明確失敗，不退回下載舊正文。前後端要一起部署。
 - **單篇 Markdown＝zip 裡那篇**：下載與複製都送 `format: "markdown"`，由後端 `exportedSingleNoteFile` 套 zip 的同一規則；差別只有媒體（單檔改成原伺服器的絕對網址）。
   複製用待定的 ClipboardItem 在手勢內開始寫入（`lib/clipboard`）。
-- **結果如實**：剪貼簿接受後才顯示已複製，失敗保留選單並提供 Markdown 下載；PDF 是瀏覽器「列印／另存」，呼叫 print 不等於已存檔，失敗關閉自己開的空視窗；
+- **結果如實**：剪貼簿接受後才顯示已複製，失敗保留選單並提供 Markdown 下載；PDF 是瀏覽器「列印／另存」，呼叫 print 不等於已存檔；列印從頁內看不見的框框叫出（`lib/noteExportPrint` 的 `printInPage`），不開新視窗：Samsung Internet 主畫面模式在新視窗列印會整個當掉（2026-12-07 Tab S9 實測），也不必允許彈出視窗；失敗時不留框框；
   媒體仍是引用，單篇匯出不能說成完整離線備份。
 - 筆記標題列 ⋯ 只列 `NOTE_HEADER_ACTIONS`（歷史、複製一份、複製 Markdown、匯出、顯示、文字樣式、刪除）；`noteActionList` 是「哪些動作成立」的唯一來源，標題列、側欄選單、⌘K 共用，
   不各自組屬性寫入（釘選、顏色走 `lib/data/noteMarkActions`）。手機 ⋯ 是底部選單（`Menu` 的 `sheet`）。模組的筆記指令不在 ⋯，在資訊欄「功能」。

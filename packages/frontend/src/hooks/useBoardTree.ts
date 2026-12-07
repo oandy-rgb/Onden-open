@@ -8,6 +8,7 @@ import { effectiveTree, treeModeOf, type TreeMode } from "../lib/boardTreeSettin
 import { useMediaQuery, MOBILE_QUERY } from "./useIsMobile";
 import { useBoardTreeSettings } from "./useBoardTreeSettings";
 import { useBoardDisplaySettings } from "./useBoardDisplaySettings";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 /** Where a parent line leaves its parent card (the right edge) and enters its
  *  child (the left edge); lib/parentEdgePath draws it at right angles. */
@@ -34,7 +35,7 @@ type Options = {
  */
 export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
   const phone = useMediaQuery(MOBILE_QUERY);
-  const isNoteBoard = !!activeCanvas && !isTagBoard({ tags }, activeCanvas.id) && nodes.some((node) => node.id === activeCanvas.id);
+  const isNoteBoard = !!activeCanvas && !isTagBoard({ tags }, activeCanvas.id) && nodeIndexOf(nodes).has(activeCanvas.id);
   const boardId = shown && isNoteBoard ? activeCanvas!.id : null;
   const { settings, save } = useBoardTreeSettings(boardId);
   const { depth, choices } = effectiveTree(settings);
@@ -54,7 +55,7 @@ export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
   const [centred, setCentred] = useState<{ boardId: string; ids: readonly string[] } | null>(null);
   const path = useMemo(() => {
     if (!boardId || centred?.boardId !== boardId) return [boardId].filter((id): id is string => id !== null);
-    const live = centred.ids.findIndex((id) => !nodes.some((node) => node.id === id));
+    const live = centred.ids.findIndex((id) => !nodeIndexOf(nodes).has(id));
     return live < 0 ? centred.ids : centred.ids.slice(0, live);
   }, [boardId, centred, nodes]);
   const rootId = path.at(-1) ?? boardId;

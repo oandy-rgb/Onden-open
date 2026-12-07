@@ -19,6 +19,7 @@ import { getCompletions, type TagItem } from "./editorCompletion";
 import type { ContentNode } from "./api";
 import { resolveEmbed } from "./embeds";
 import { tagName } from "./hashtags";
+import { nodeIndexOf } from "./nodeIndex";
 
 const noteOfView = new WeakMap<EditorView, () => string | undefined>();
 
@@ -194,7 +195,7 @@ export function canMoveToChild(view: EditorView, pos: number): boolean {
 export function childEmbedAt(view: EditorView, pos: number, hostId: string, nodes: readonly ContentNode[]): ContentNode | null {
   const ref = embedLine(view.state.doc.lineAt(pos).text);
   if (!ref || ref.blockId || ref.heading) return null;
-  const embed = resolveEmbed(ref.body, { id: hostId, space_id: nodes.find((n) => n.id === hostId)?.space_id }, nodes);
+  const embed = resolveEmbed(ref.body, { id: hostId, space_id: nodeIndexOf(nodes).get(hostId)?.space_id }, nodes);
   if (embed.kind !== "note" || embed.node.parent_id !== hostId || embed.node.deleted_at) return null;
   return embed.node;
 }

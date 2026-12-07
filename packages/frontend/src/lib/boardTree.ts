@@ -13,6 +13,7 @@ import { byUpdatedDesc } from "./noteOrder";
 import { layoutTree } from "./treeLayout";
 import { EXPANDED_CARD_MAX_H } from "./cardDisplay";
 import { isTag } from "@onden/markdown/contract";
+import { nodeIndexOf } from "./nodeIndex";
 
 /** Children shown under one note; "+N" opens this many more each time. */
 export const TREE_CHILD_PAGE = 8;
@@ -104,7 +105,7 @@ export type BoardTreeInput = {
  * collapsed, each branch with the count of what is below it.
  */
 export function computeBoardTree({ nodes, rootId, depth, choices, extraPages, budget }: BoardTreeInput): TreeEntry[] {
-  const root = nodes.find((node) => node.id === rootId);
+  const root = nodeIndexOf(nodes).get(rootId);
   if (!root) return [];
   const index = childIndex(nodes);
   const open = new Set(choices.open);
@@ -177,7 +178,7 @@ export function toggleBranch(choices: BranchChoices, entry: Pick<TreeNoteEntry, 
  *  `[rootId, id]` when `id` does not lead back to the root. The way back after
  *  centring the tree on `id`. */
 export function pathFromRoot(nodes: readonly ContentNode[], rootId: string, id: string): string[] {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const byId = nodeIndexOf(nodes);
   const up = [id];
   for (let at = byId.get(id)?.parent_id; at && !up.includes(at) && up.length < 100; at = byId.get(at)?.parent_id) {
     up.push(at);

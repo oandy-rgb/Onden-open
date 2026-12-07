@@ -5,6 +5,7 @@ export type { PublishedNode };
 import { anchorHref, headingAnchors, linkSlug, mediaSrc } from "@onden/markdown";
 import { documentBaseUrl } from "../../lib/documentAccess";
 import { windowGlobal } from "../../lib/pageEnvironment";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 export type PublishedEdge = {
   source_node_id: string;
@@ -47,7 +48,7 @@ export function resolveNavItem(
       null;
     return { label: item, node };
   }
-  const node = item.nodeId ? (nodes.find((n) => n.id === item.nodeId) ?? null) : null;
+  const node = item.nodeId ? (nodeIndexOf(nodes).get(item.nodeId) ?? null) : null;
   const label = item.label || node?.title || "";
   return { label, node };
 }

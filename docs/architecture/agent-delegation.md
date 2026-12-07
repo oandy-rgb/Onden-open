@@ -76,6 +76,11 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 - 一次工具呼叫裡有好幾次各自提交的寫入時，移除前已提交的那幾次成立，之後的那次在鎖後被拒（401）；每一次寫入本身不會只寫一半。
   AI 工作階段裡的呼叫例外：工具的寫入全在 `runCascade` 的同一個交易裡，要嘛全部成立、要嘛全部不成立，但稽核紀錄仍在它之後另寫。
 
+**成功紀錄寫不進去（身分還在）：照樣回結果。** `AGENT_TOOL_CALLED` 在工具的寫入提交之後另寫（`registry.ts` 的 `runRecorded`，
+工具與 prompt 共用）。這一筆因為其他原因寫不進去時，回應仍是工具的結果，不寫 `AGENT_TOOL_FAILED`，伺服器記一行
+`[agent-tools]` 錯誤（工具名、token id；不含參數）。否則 AI 會以為筆記沒建成而重做一份。只有身分已經不見（上面那種）仍回 401。
+工具本身失敗照舊：寫 `AGENT_TOOL_FAILED` 再把錯誤丟給呼叫者。測試：`agentToolRecordAfterCommit.integration.test.ts`。
+
 其他時機都不會：驗證之前就移除的，在驗證就回 401，工具沒跑；工具的寫入在等鎖時移除的，`mutate` 鎖後重讀就拒絕，什麼都沒寫。
 測試：`toolWriteThenActorGone.integration.test.ts`（在兩個交易之間移除代理：筆記改了、沒有稽核紀錄、401、一行警告）、
 `removedActorCredentialConcurrent.integration.test.ts`（在等鎖時移除：什麼都沒寫、401）。

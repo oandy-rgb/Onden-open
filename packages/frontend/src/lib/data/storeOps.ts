@@ -9,6 +9,7 @@ import { applyCanvasMembershipChange } from "../canvasMemberships";
 import { pendingFields } from "./optimisticFields";
 import { nodeOf } from "../nodeIndex";
 import { isTag } from "@onden/markdown/contract";
+import { nodeIndexOf } from "../nodeIndex";
 
 function upsertById<T extends { id: string }>(list: T[], item: T): T[] {
   return [...list.filter((x) => x.id !== item.id), item];
@@ -20,7 +21,7 @@ export function patchNode(data: Bootstrap, nodeId: string, patch: Partial<Conten
   // chips / schema headings consistent through optimistic edits and rollback;
   // the schema pack's independent name is not renamed here (migration 074).
   // A tag's hidden flag (D104) is the same field on both projections.
-  const renamedTag = patch.title !== undefined && isTag(nodes.find(n => n.id === nodeId));
+  const renamedTag = patch.title !== undefined && isTag(nodeIndexOf(nodes).get(nodeId));
   const hiddenTag = patch.hidden !== undefined && !!data.tags?.some(tag => tag.id === nodeId);
   return { ...data, nodes, ...((renamedTag || hiddenTag) && data.tags ? {
     tags: data.tags.map(tag => tag.id !== nodeId ? tag : {
@@ -248,7 +249,7 @@ export function sharedRowsOver(prev: Bootstrap, next: Partial<Bootstrap>, held: 
 /** A whole bootstrap in place of the store (syncEngine.setWholeBootstrap). */
 export function wholeBootstrapOver(prev: Bootstrap, data: Bootstrap): { state: Bootstrap; held: Held } {
   const held: Held = { notes: [], rest: [] };
-  const before = new Map(prev.nodes.map((n) => [n.id, n]));
+  const before = nodeIndexOf(prev.nodes);
   const nodes = data.nodes.map((n) => { const copy = serverCopyOver(n, before.get(n.id)); if (copy.held) held.notes.push(n.id); return copy.row; });
   const tasks = rowsOver(data.tasks, prev.tasks, (t) => `task:${t.id}`, (t) => t.id, held.rest);
   return { state: { ...data, nodes, tasks, ...sharedRowsOver(prev, data, held.rest) }, held };
@@ -268,7 +269,7 @@ export function syncDeltaOver(prev: Bootstrap, delta: AppliedSyncDelta): { state
   // acknowledged gets here (lib/data/writePositions.ts takeAnswer). What an edit still waiting for its answer holds is
   // kept over it (keepUnanswered).
   const held: Held = { notes: [], rest: [] };
-  const before = new Map(prev.nodes.map((n) => [n.id, n]));
+  const before = nodeIndexOf(prev.nodes);
   let nodes = upsertRows(prev.nodes, delta.nodes.upsert.map((n) => { const copy = serverCopyOver(n, before.get(n.id)); if (copy.held) held.notes.push(n.id); return copy.row; }));
   // Node deletes include revocation deletes (a node that left the read set via a
   // permission change — HIGH gap #2). Prune the node's dependent tasks/edges too,

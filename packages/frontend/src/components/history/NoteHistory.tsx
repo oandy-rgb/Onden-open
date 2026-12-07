@@ -23,6 +23,7 @@ import RestoreVersionDialog from "./RestoreVersionDialog";
 import InkChangeDisclosure from "./InkChangeDisclosure";
 import { useLoad } from "./useLoad";
 import "./NoteHistory.css";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 const OverviewPreview = lazyWithReload(() => import("../OverviewPreview"));
 
@@ -83,7 +84,7 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
   const root = useRef<HTMLDivElement>(null);
   const openLink = (label: string, targetId: string | null) => {
     if (busy.current) return;
-    const target = targetId ? nodes.find((n) => n.id === targetId) : resolveWikilink(label, node, nodes);
+    const target = targetId ? nodeIndexOf(nodes).get(targetId) : resolveWikilink(label, node, nodes);
     if (target) { onOpenNote(target.id); onClose?.(); }
   };
 

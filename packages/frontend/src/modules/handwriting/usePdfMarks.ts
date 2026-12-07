@@ -14,6 +14,7 @@ import { useMemo } from "react";
 import { excerptBlockSpans, parseExcerpts, sameExcerpt, type Excerpt, type ExcerptSource } from "@onden/markdown";
 import { isNote } from "@onden/markdown/contract";
 import { addToast, useAllNodes } from "../../lib/appStore";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 import { nodeNeedsBody } from "../../lib/api";
 import { noteBodyEdits, writeErrors, type BodyEditResult } from "../../lib/data";
 import { t } from "../../lib/i18n";
@@ -57,7 +58,7 @@ function told(result: BodyEditResult, saved: string, queued: string): void {
 
 export function usePdfMarks(nodeId: string, readOnly: boolean) {
   const nodes = useAllNodes();
-  const own = nodes.find((n) => n.id === nodeId);
+  const own = nodeIndexOf(nodes).get(nodeId);
   const title = own?.title ?? "";
   const { movePart } = useBlockChildNote({ viewRef: NO_VIEW, nodeKey: nodeId, readOnly, confirmDialog });
 
@@ -68,7 +69,7 @@ export function usePdfMarks(nodeId: string, readOnly: boolean) {
   }, [nodes, nodeId]);
 
   const remove = (block: Block) => {
-    void noteBodyEdits.cutFromNote(block.noteId, { from: block.from, to: block.to, text: (nodes.find((n) => n.id === block.noteId)?.markdown ?? "").slice(block.from, block.to) })
+    void noteBodyEdits.cutFromNote(block.noteId, { from: block.from, to: block.to, text: (nodeIndexOf(nodes).get(block.noteId)?.markdown ?? "").slice(block.from, block.to) })
       .then((r) => told(r, t("Mark removed."), t("Mark removed on this device. It will sync when the server is reachable.")))
       .catch((e) => writeErrors.report(e, addToast));
   };
@@ -76,7 +77,7 @@ export function usePdfMarks(nodeId: string, readOnly: boolean) {
   const marksOf = (file: string, page: number): PdfPageMark[] => blocks
     .filter((b) => b.page === page && sameExcerpt({ url: b.url, exact: "" }, { url: file, exact: "" }))
     .map((b) => {
-      const text = (nodes.find((n) => n.id === b.noteId)?.markdown ?? "").slice(b.from, b.to);
+      const text = (nodeIndexOf(nodes).get(b.noteId)?.markdown ?? "").slice(b.from, b.to);
       return {
         key: `${b.noteId}:${b.from}`,
         quote: { exact: b.exact, prefix: b.prefix, suffix: b.suffix },

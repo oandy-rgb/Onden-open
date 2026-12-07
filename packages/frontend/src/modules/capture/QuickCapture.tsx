@@ -60,6 +60,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import { onWindow } from "../../lib/globalEvents";
 import { windowGlobal } from "../../lib/pageEnvironment";
 import { useHasKeyboard } from "../../hooks/useKbdHint";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 // The typed text outlives closing the sheet and reloading the page: Esc, the
 // close button and a click outside only hide it. Cleared by a successful send
@@ -228,7 +229,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
   // placement, audit D101): the server refuses a note under a tag (409) and a
   // note in a space where the person only reads (403).
   const noteCanHold = useCallback((noteId: string) => {
-    const note = nodes.find((n) => n.id === noteId);
+    const note = nodeIndexOf(nodes).get(noteId);
     return !!note && canHoldNewNotes(note) && canPlaceUnder(note, undefined, { canEdit });
   }, [nodes, canEdit]);
   // The account's setting, or — for this capture only — what was picked on the

@@ -18,6 +18,7 @@ import type { CreateFn } from "../hooks/useNodeCreation";
 import { Popover, Sheet, type PopoverState } from "./ui";
 import { PlacePicker } from "./PlacePicker";
 import "./CreateSheet.css";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 // The sidebar ＋: what to make (類型) and where it goes (放在), then one button.
 // Phone: a bottom sheet; desktop: a popover from the ＋. Both draw the same
@@ -78,7 +79,7 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
   // With more than one writable space the space is its own choice and the note
   // list holds only that space's notes.
   const writable = useMemo(() => writableSpaces(spaces), [spaces]);
-  const chosenNote = noteTargetId ? nodes.find((n) => n.id === noteTargetId) : undefined;
+  const chosenNote = noteTargetId ? nodeIndexOf(nodes).get(noteTargetId) : undefined;
   const space = !tagSheet && writable.length > 1
     ? writable.find((s) => s.id === chosenNote?.space_id) ?? topLevelSpace(spaces, noteTarget)
     : null;

@@ -17,6 +17,7 @@ import type { Space } from "../../../lib/spaces";
 import { PUBLISHED_ATTR, publishBlocker, siteStanding, type PublishBlocker } from "../publishBlocker";
 import { byUpdatedDesc } from "../../../lib/noteOrder";
 import { isNote } from "@onden/markdown/contract";
+import { nodeIndexOf } from "../../../lib/nodeIndex";
 
 const FIELD_COLUMNS_MAX = 4;
 
@@ -79,7 +80,7 @@ export function defaultDesignInputs(
   notes: readonly StudioNote[], nodes: readonly ContentNode[], tags: readonly Tag[], homeNodeId: string | null,
 ): { homeNoteId: string | null; topTagId: string | null } {
   const published = new Set(notes.filter((n) => n.published).map((n) => n.id));
-  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const byId = nodeIndexOf(nodes);
   let homeNoteId: string | null = homeNodeId && published.has(homeNodeId) ? homeNodeId : null;
   // Else the top untagged note of the space with the most pages on the site (backend publishing/siteHome.ts
   // siteHomeFor, which alone also weighs the slug and falls back to a tagged page; the default design has no cover
@@ -185,7 +186,8 @@ export function buildEditorMeta(input: MetaInput): SiteRenderMeta {
   // 「未發布」, in the studio only: the words never reach the canvas.
   const drafts: Record<string, { title: string }> = {};
   for (const id of referencedNoteIds(design)) {
-    const node = !onSite.has(id) ? nodes.find((n) => n.id === id && isNote(n)) : undefined;
+    const held = !onSite.has(id) ? nodeIndexOf(nodes).get(id) : undefined;
+    const node = held && isNote(held) ? held : undefined;
     if (node) drafts[id] = { title: node.title };
   }
 

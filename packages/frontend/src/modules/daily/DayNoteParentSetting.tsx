@@ -22,6 +22,7 @@ import { personalSpaceId } from "../../lib/spaces";
 import { Button, SearchField } from "../../components/ui";
 import type { SettingContext } from "../../lib/settingsTypes";
 import "./DayNoteParentSetting.css";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
   const t = useT();
@@ -32,7 +33,7 @@ export default function DayNoteParentSetting(_props: { ctx: SettingContext }) {
   const [picking, setPicking] = useState(false);
   const [moving, setMoving] = useState(false);
   const spaceId = personalSpaceId();
-  const parent = parentId ? nodes.find((n) => n.id === parentId) : undefined;
+  const parent = parentId ? nodeIndexOf(nodes).get(parentId) : undefined;
   const usable = usableDayNoteParent(nodes, parentId, spaceId);
 
   // Notes a day note may go under: your own (personal space), live, visible

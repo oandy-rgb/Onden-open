@@ -1,5 +1,6 @@
 import type { ActorCtx } from "../../types.js";
-import { appendEventAsCurrentActor } from "../../spine/currentActor.js";
+import { actorGoneDuring, appendEventAsCurrentActor } from "../../spine/currentActor.js";
+import { log } from "../../logger.js";
 import type { AgentTool, ToolCtx } from "./types.js";
 import { assertToolAllowed, isToolAllowed, withToolAuthority, ScopeError } from "../../spine/toolScope.js";
 import { checkRateLimit, RateLimitError } from "./rateLimit.js";
@@ -169,17 +170,7 @@ export async function callPrompt<T>(promptName: string, ctx: ToolCtx, render: ()
   const auditName = `prompt:${promptName}`;
   await assertCoreToolsOn(ctx.workspaceId, PROMPT_GRANT_TOOL);
   await admitCall(auditName, PROMPT_GRANT_TOOL, ctx);
-  const started = Date.now();
-  try {
-    const result = await render();
-    await appendEventAsCurrentActor(ctx.actor, ctx.workspaceId, "AGENT_TOOL_CALLED", "tool", auditName, { ok: true, duration_ms: Date.now() - started },
-      { txMeta: { tool_name: auditName, token_id: ctx.actor.tokenScope?.tokenId } });
-    return result;
-  } catch (err) {
-    await appendEventAsCurrentActor(ctx.actor, ctx.workspaceId, "AGENT_TOOL_FAILED", "tool", auditName, { ok: false, duration_ms: Date.now() - started, message: (err as Error).message },
-      { txMeta: { tool_name: auditName, token_id: ctx.actor.tokenScope?.tokenId } });
-    throw err;
-  }
+  return runRecorded({ auditName, ctx, recordSuccess: true, txMeta: { tool_name: auditName, token_id: ctx.actor.tokenScope?.tokenId } }, render);
 }
 
 const PROMPT_GRANT_TOOL = "getNode";
@@ -199,38 +190,62 @@ export async function callTool(
   const { sessionId, sessionRoot } = await admitCall(toolName, toolName, ctx);
 
   const args = tool.inputSchema.parse(rawArgs);
-  const started = Date.now();
-  try {
+  return runRecorded({
+    auditName: toolName,
+    ctx,
+    // Skip the success record on dry-run — the call didn't actually happen.
+    recordSuccess: !ctx.dryRun,
+    failureExtra: { dry_run: ctx.dryRun ?? false },
+    txMeta: { tool_name: toolName, token_id: ctx.actor.tokenScope?.tokenId, ...(sessionId ? { session_id: sessionId } : {}), args: auditedToolArgs(args) },
+  }, () =>
     // Keep the trusted invocation name through asynchronous waits. The write
     // boundary can then recheck its refreshed token's current tool grant.
     // A session's calls run inside its chain: whatever they write is caused by
     // the session's root event, so the inbox groups it and one reject reverts it.
-    const result = await withToolAuthority(toolName, () => sessionId && !ctx.dryRun
+    withToolAuthority(toolName, () => sessionId && !ctx.dryRun
       ? runCascade({ actor: ctx.actor, workspaceId: ctx.workspaceId, authority: { kind: "any_space_write" }, causeEventId: sessionRoot }, () => tool.handler(args, ctx))
-      : tool.handler(args, ctx));
-    // Skip audit on dry-run — the call didn't actually happen.
-    if (!ctx.dryRun) {
-      await appendEventAsCurrentActor(ctx.actor, ctx.workspaceId,
-        "AGENT_TOOL_CALLED",
-        "tool",
-        toolName,
-        { ok: true, duration_ms: Date.now() - started },
-        { txMeta: { tool_name: toolName, token_id: ctx.actor.tokenScope?.tokenId, ...(sessionId ? { session_id: sessionId } : {}), args: auditedToolArgs(args) } },
-      );
-    }
-    return result;
+      : tool.handler(args, ctx)));
+}
+
+/** Run an admitted agent call (a tool's handler, a prompt's render) and record
+ *  it: AGENT_TOOL_FAILED when the call itself throws (even on dry-run — it
+ *  surfaces what an agent probed), then the error propagates; AGENT_TOOL_CALLED
+ *  after it returns, when `recordSuccess`.
+ *
+ *  The success record is written AFTER the call's own writes committed (they
+ *  are separate transactions: a handler may run several mutates, and holding
+ *  the event lock across a whole tool would serialize the workspace behind it).
+ *  So a success record that cannot be written must not turn the answer into a
+ *  failure: the note was created, and an agent told otherwise retries and
+ *  creates it twice. It is logged (tool name, token id; never the arguments)
+ *  and the result returned. One exception keeps the boundary's answer: the
+ *  credential itself is gone since the request signed in (actor removed, token
+ *  revoked or expired) — that request is answered 401 like a never-issued
+ *  token (docs/architecture/agent-delegation.md, "寫入已提交、回應卻是 401"),
+ *  and it cannot retry. */
+async function runRecorded<T>(
+  record: { auditName: string; ctx: ToolCtx; recordSuccess: boolean; txMeta: Record<string, unknown>; failureExtra?: Record<string, unknown> },
+  run: () => Promise<T>,
+): Promise<T> {
+  const { auditName, ctx, txMeta } = record;
+  const started = Date.now();
+  let result: T;
+  try {
+    result = await run();
   } catch (err) {
-    // Always emit failures, even on dry-run — surfaces scope violations the
-    // agent attempted to probe. Cleaner forensic signal than silence.
-    await appendEventAsCurrentActor(ctx.actor, ctx.workspaceId,
-      "AGENT_TOOL_FAILED",
-      "tool",
-      toolName,
-      { ok: false, duration_ms: Date.now() - started, message: (err as Error).message, dry_run: ctx.dryRun ?? false },
-      { txMeta: { tool_name: toolName, token_id: ctx.actor.tokenScope?.tokenId, ...(sessionId ? { session_id: sessionId } : {}), args: auditedToolArgs(args) } },
-    );
+    await appendEventAsCurrentActor(ctx.actor, ctx.workspaceId, "AGENT_TOOL_FAILED", "tool", auditName,
+      { ok: false, duration_ms: Date.now() - started, message: (err as Error).message, ...record.failureExtra }, { txMeta });
     throw err;
   }
+  if (!record.recordSuccess) return result;
+  try {
+    await appendEventAsCurrentActor(ctx.actor, ctx.workspaceId, "AGENT_TOOL_CALLED", "tool", auditName,
+      { ok: true, duration_ms: Date.now() - started }, { txMeta });
+  } catch (err) {
+    if (await actorGoneDuring(ctx.actor, err)) throw err;
+    log.error("agent-tools", "call succeeded but its audit record was not written", { tool: auditName, token_id: ctx.actor.tokenScope?.tokenId ?? null, err });
+  }
+  return result;
 }
 
 /** What a tool call's audit event keeps of its arguments: their names and the

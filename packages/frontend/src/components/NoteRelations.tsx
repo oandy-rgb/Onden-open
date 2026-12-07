@@ -14,6 +14,7 @@ import { usePersistedFlag, PREFS } from "../lib/prefs";
 import { BacklinkSnippetView as Snippet } from "./BacklinkSnippetView";
 import "./NoteRelations.css";
 import { Pressable } from "./ui";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 // The sub-notes list: loaded when a note with sub-notes opens, and kept for
 // offline use (lib/offlineWarmup).
@@ -99,7 +100,7 @@ function NoteRelations({ node, onOpenNote, onOpenCanvas }: Props) {
   // recomputes mentions in a low-priority pass.
   const deferredNodeId = useDeferredValue(node.id);
   const unlinkedMentions = useMemo<{ node: ContentNode; snippet: BacklinkSnippet }[]>(() => {
-    const target = nodes.find((n) => n.id === deferredNodeId);
+    const target = nodeIndexOf(nodes).get(deferredNodeId);
     if (!target) return [];
     const linkedSourceIds = new Set(
       edges.filter((e) => e.target_node_id === target.id && countsAsBacklink(e)).map((e) => e.source_node_id),

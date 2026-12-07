@@ -9,6 +9,7 @@
 import type { ReactNode } from "react";
 import { drawnWikilinks, wikilinkLabel, type FrozenQueryBlock } from "@onden/markdown";
 import MarkdownRenderer from "./MarkdownRenderer";
+import { nodeIndexOf } from "../lib/nodeIndex";
 import { readerHtmlAsOneBlock } from "../lib/readerHtml";
 import type { WikilinkNode, WikilinkSource } from "../lib/wikilinks";
 
@@ -79,7 +80,7 @@ export function makeMarkdownRenderer(
     <MarkdownRenderer
       nodes={nodes}
       // The page's own frozen query results (D113).
-      queryBlocks={fromId ? nodes.find((n) => n.id === fromId)?.query_blocks ?? [] : everyBlock}
+      queryBlocks={fromId ? nodeIndexOf(nodes).get(fromId)?.query_blocks ?? [] : everyBlock}
       // Forward the optional `^block-id` (W2 P2) / heading so the host can
       // scroll to it.
       onNavigate={(slug, nodeId, blockId, heading) => { if (nodeId) navigateTo(nodeId, blockId, heading); }}

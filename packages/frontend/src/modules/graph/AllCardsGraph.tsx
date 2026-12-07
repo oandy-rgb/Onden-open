@@ -21,6 +21,7 @@ import { onWindow } from "../../lib/globalEvents";
 import { GRAPH_SHOW_DEFAULT, graphLines, graphView, lineCounts, type GraphShow } from "./graphVisibility";
 import { createLabelPlacer, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
 import { isTag } from "@onden/markdown/contract";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 /** More sub-notes than this fold into one 「子筆記 N」 point until it is clicked. */
 export const CHILD_GROUP_THRESHOLD = 8;
@@ -133,7 +134,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
   );
   // The note open in the app is drawn even with no line (highlighted), but only then: selecting another drawn note
   // must not rebuild the graph and restart the layout.
-  const keepSelectedId = !focus && selectedNodeId && !baseView.nodes.some((n) => n.id === selectedNodeId) ? selectedNodeId : null;
+  const keepSelectedId = !focus && selectedNodeId && !nodeIndexOf(baseView.nodes).has(selectedNodeId) ? selectedNodeId : null;
   const keptView = useMemo(
     () => keepSelectedId ? graphView(nodes, edges, tags, show, { keepId: keepSelectedId }) : null,
     [keepSelectedId, nodes, edges, tags, show],
@@ -185,7 +186,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
   // tap instead: that move is cheap to undo.
   const [litId, setLitId] = useState<string | null>(null);
   const lit = useMemo(
-    () => litId && graphData.nodes.some((n) => n.id === litId) ? { id: litId, ids: neighbourhoodOf(litId, graphData.links) } : null,
+    () => litId && nodeIndexOf(graphData.nodes).has(litId) ? { id: litId, ids: neighbourhoodOf(litId, graphData.links) } : null,
     [litId, graphData],
   );
   const displayMenu = usePopover({ open: displayOpen, onClose: () => setDisplayOpen(false), placement: "bottom-start" });

@@ -24,6 +24,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import "./PublishPreviewDialog.css";
 import EmptyState from "../../components/EmptyState";
 import type { LeftOutNote, PreviewNote } from "@onden/contract";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 // The home page of the candidate is drawn by the studio's components (the same
 // ones as the site) and their stylesheet: loaded when the owner asks to see
@@ -78,7 +79,7 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
   const refs = preview.unpublished_refs ?? [];
   const pictures = preview.embedded_pictures ?? [];
   const hasStanding = pictures.length > 0 || refs.length > 0 || leftOut.length > 0 || preview.private_links.length > 0 || preview.blocked_media.length > 0;
-  const titleOf = (id: string) => displayTitle(nodes.find((n) => n.id === id)?.title);
+  const titleOf = (id: string) => displayTitle(nodeIndexOf(nodes).get(id)?.title);
   const list = (items: PreviewNote[], extra?: (n: PreviewNote) => string | null) => (
     <ul className="publish-review-list publish-preview-list">
       {items.map((n) => (

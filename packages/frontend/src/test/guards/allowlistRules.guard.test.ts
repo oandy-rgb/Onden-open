@@ -63,8 +63,17 @@ describe("store node lookup by id", () => {
   it("catches the same lookup over a DataCtx's data and a variable named data", () => {
     expect(uses(`ctx.data.nodes.find((n) => n.id === id); data.nodes.some((n) => n.id === id); data.nodes.find((n) => n.id === id && n.node_type === "content");`)).toBe(3);
   });
-  it("lets other arrays, other predicates and getNode through", () => {
-    expect(uses(`spaces.find((s) => s.id === id); nodes.find((n) => n.id === id); ctx.data.nodes.find((n) => n.slug === x); data.nodes.some((n) => n.title === x); nodeOf(data, id); getNode(id);`)).toBe(0);
+  it("catches the same lookup over a local or parameter named nodes, and any .nodes", () => {
+    expect(uses(`nodes.find((n) => n.id === id); props.nodes.some((n) => id === n.id); nodes!.find((n) => n.id === id && isNote(n)); site.nodes.filter((n) => n.id === id);`)).toBe(4);
+  });
+  it("catches an id → node Map built from nodes, and a WeakMap cache of id Maps", () => {
+    expect(uses(`const a = new Map(nodes.map((n) => [n.id, n])); const b = new Map(data.nodes.map((node) => [node.id, node]));`)).toBe(2);
+    expect(uses(`const cache = new WeakMap<object, Map<string, Row>>();`)).toBe(1);
+  });
+  it("lets other arrays, derived tables, other predicates and the shared index through", () => {
+    expect(uses(`spaces.find((s) => s.id === id); tags.find((t) => t.id === id); ctx.data.nodes.find((n) => n.slug === x); data.nodes.some((n) => n.title === x); nodeOf(data, id); getNode(id); nodeIndexOf(nodes).get(id);`)).toBe(0);
+    expect(uses(`new Map(nodes.map((n) => [n.id, n.title])); new Map(tags.map((t) => [t.id, t])); new Map(spaces.map((s) => [s.id, s])); new WeakMap<object, number>();`)).toBe(0);
+    expect(uses(`nodes.filter((n) => pick(nodes, n.id) === n.id);`)).toBe(0);
   });
 });
 

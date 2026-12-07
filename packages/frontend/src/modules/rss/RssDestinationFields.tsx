@@ -17,6 +17,7 @@ import "../../components/NoteRelations.css";
 import "./RssSheets.css";
 import { isListNavKey, stepActive } from "../../lib/listNav";
 import { Pressable, TextField, keepFocus } from "../../components/ui";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 // 「存到」 — where a saved article goes: tags used like folders, and an
 // optional parent NOTE (never a tag: the picker lists notes only, the server
@@ -55,7 +56,7 @@ export default function RssDestinationFields({ value, onChange, quickTagIds = []
   // The list hangs under the input and leaves focus in it (the input owns ↑/↓/Enter/Esc).
   const options = useInlinePopover<HTMLInputElement>({ open: suggestions.length > 0, onClose: () => setQuery(""), placement: "bottom-start" });
 
-  const parent = value.parentId ? nodes.find((n) => n.id === value.parentId) ?? null : null;
+  const parent = value.parentId ? nodeIndexOf(nodes).get(value.parentId) ?? null : null;
   // A parent is a note, never a tag (or a board): only notes are offered.
   const notes = useMemo(() => nodes.filter(listsAsNote), [nodes]);
   const article = { id: NEW_ARTICLE_ID, parent_id: value.parentId } as ContentNode;

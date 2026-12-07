@@ -11,6 +11,7 @@ import {
 import { isModuleScreen } from "../modules";
 import type { AppMode } from "./useUiMode";
 import { useIsMobile } from "./useIsMobile";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 type Args = {
   mode: AppMode;
@@ -137,7 +138,7 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   }, [split.right, left && (left.kind === "note" ? `${left.id}:${left.tab}` : left.mode)]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed by the left's identity
 
   // The right note was deleted: nothing to show.
-  const rightGone = split.right?.kind === "note" && nodes.length > 0 && !nodes.some((n) => n.id === (split.right as { id: string }).id) && !splitRightIsTag(split.right.id);
+  const rightGone = split.right?.kind === "note" && nodes.length > 0 && !nodeIndexOf(nodes).has((split.right as { id: string }).id) && !splitRightIsTag(split.right.id);
   useEffect(() => { if (rightGone) setRight(null); }, [rightGone]);
 
   // A drop decides here, for every source.

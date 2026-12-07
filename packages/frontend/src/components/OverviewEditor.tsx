@@ -69,6 +69,7 @@ import { isPlaceholderTitle } from "../lib/noteLabel";
 import { queryElement } from "../lib/documentAccess";
 import { onWindow } from "../lib/globalEvents";
 import { randomUUID } from "../lib/uuid";
+import { nodeIndexOf } from "../lib/nodeIndex";
 const OverviewPreview = lazyWithReload(() => import("./OverviewPreview"));
 const BlockCitationsMenu = lazyWithReload(() => import("./BlockCitationsMenu"));
 const PdfNodeView = lazyWithReload(() => import("./PdfNodeView"));
@@ -375,7 +376,7 @@ export default function OverviewEditor({
   // An upload or created page that finished after the user moved to another
   // note goes into the note it was started in, and says so.
   const editLeftNote = useCallback((nodeId: string, edit: (body: string) => string) => {
-    const title = nodes.find((n) => n.id === nodeId)?.title || t("Untitled");
+    const title = nodeIndexOf(nodes).get(nodeId)?.title || t("Untitled");
     void drafts.beginSession(nodeId).edit(edit).then((result) => {
       if (result === "applied") addToast(t("Added to “{title}”", { title }), "info");
       else if (result === "missing") addToast(t("Could not add it to “{title}”. Open that note and try again.", { title }), "error");

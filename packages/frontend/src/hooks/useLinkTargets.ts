@@ -12,6 +12,7 @@ import { useOnline } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
 import { reads } from "../lib/data";
 import { parseTargetQuery, resolveNoteByTitle, targetRows, type LinkTargetRow } from "../lib/wikilinkTargets";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 export type LinkTargetList = { rows: LinkTargetRow[]; status: "ready" | "loading" | "unavailable" } | null;
 
@@ -27,7 +28,7 @@ export function useLinkTargets(wikilinkQuery: string | null, { nodes, currentId,
   const caps = useCapabilities(online);
   const parsed = useMemo(() => {
     if (wikilinkQuery === null) return null;
-    const current = nodes.find((n) => n.id === currentId);
+    const current = currentId ? nodeIndexOf(nodes).get(currentId) : undefined;
     return parseTargetQuery(wikilinkQuery, (name) => resolveNoteByTitle(name, nodes, current));
   }, [wikilinkQuery, nodes, currentId]);
 
@@ -36,7 +37,7 @@ export function useLinkTargets(wikilinkQuery: string | null, { nodes, currentId,
   const [loaded, setLoaded] = useState<{ id: string; targets: LinkTarget[] | null } | null>(null);
   const noteId = note?.id;
   useEffect(() => {
-    const target = nodes.find((n) => n.id === noteId);
+    const target = (noteId ? nodeIndexOf(nodes).get(noteId) : undefined);
     if (!target || same) return;
     let live = true;
     void reads.notes.body(target).then((markdown) => {

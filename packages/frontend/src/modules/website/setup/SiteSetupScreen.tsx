@@ -16,6 +16,7 @@ import { withDesign } from "./previewSite";
 import type { SiteSetupState } from "./useSiteSetup";
 import { nodeOf } from "../../../lib/nodeIndex";
 import "./SiteSetup.css";
+import { nodeIndexOf } from "../../../lib/nodeIndex";
 
 type Props = { site: SiteSetupState; onOpenLegacy: () => void };
 
@@ -28,7 +29,7 @@ export default function SiteSetupScreen({ site, onOpenLegacy }: Props) {
   const [noteChoice, setNoteChoice] = useState<string | null>(null);
   const [tagChoice, setTagChoice] = useState<string | null>(null);
 
-  const noteId = base && noteChoice && base.nodes.some((n) => n.id === noteChoice) ? noteChoice : site.sampleNote;
+  const noteId = base && noteChoice && nodeIndexOf(base.nodes).has(noteChoice) ? noteChoice : site.sampleNote;
   const tagId = base && tagChoice && tagChoice in base.design.tag_pages ? tagChoice : site.sampleTag;
   const page = useMemo<SitePage | null>(() => pageKind === "home" ? { kind: "home" }
     : pageKind === "note" ? (noteId ? { kind: "note", noteId } : null)

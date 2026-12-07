@@ -8,8 +8,8 @@ import {
   servedBlockPage, servedLinkTarget, sitePathFor, type ContextPiece, type DiagramLayout,
 } from "@onden/markdown";
 import { dateIdAt } from "../../lib/localDate";
-import { ancestorsOf, indexById } from "../../lib/treeWalk";
-import { nodeOf } from "../../lib/nodeIndex";
+import { ancestorsOf } from "../../lib/treeWalk";
+import { nodeIndexOf, nodeOf } from "../../lib/nodeIndex";
 import { firstLine, isPlaceholderTitle, placeholderName } from "../../lib/noteLabel";
 import { siteRedirectsOf } from "../../lib/siteRedirects";
 import { withBlockIds } from "../../lib/publishedNode";
@@ -94,12 +94,9 @@ export function siteDescription(data: SiteData): string | undefined {
   return summary || undefined;
 }
 
-const indexes = new WeakMap<readonly PublishedNode[], Map<string, PublishedNode>>();
 /** A note's folders, outermost first (the notes above it by `parent_id`; the walk and its rule for a looping chain are lib/treeWalk's). */
 export function folderTrail(node: PublishedNode, nodes: readonly PublishedNode[]): PublishedNode[] {
-  let byId = indexes.get(nodes);
-  if (!byId) indexes.set(nodes, (byId = indexById(nodes)));
-  return ancestorsOf(byId, node);
+  return ancestorsOf(nodeIndexOf(nodes), node);
 }
 
 /** The notes directly under a note, in the workspace's order. */
@@ -178,7 +175,7 @@ export function adjacentNotes(
   if (order.length < 2) {
     order = [];
     const first = (node.tags ?? []).map((t) => tagPageByName(design, t)).find((t) => t !== null);
-    if (first) order = first.page.rows.flatMap((r) => nodes.find((n) => n.id === r.id) ?? []);
+    if (first) order = first.page.rows.flatMap((r) => nodeIndexOf(nodes).get(r.id) ?? []);
   }
   const at = order.findIndex((n) => n.id === node.id);
   if (at < 0) return { prev: null, next: null };
@@ -214,7 +211,7 @@ export function backlinksOf(node: PublishedNode, nodes: readonly PublishedNode[]
   const out: Backlink[] = [];
   for (const e of edges) {
     if (e.target_node_id !== node.id || seen.has(e.source_node_id)) continue;
-    const source = nodes.find((n) => n.id === e.source_node_id);
+    const source = nodeIndexOf(nodes).get(e.source_node_id);
     if (!source) continue;
     seen.add(source.id);
     const embedded = new Set(source.embeds ?? []);

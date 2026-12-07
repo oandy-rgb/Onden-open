@@ -2,9 +2,9 @@
 // itself. Every write replaces the array (the store never mutates it), so an
 // index cannot drift from its array; a DataCtx that tests give their own data
 // gets its own index, and alternating between two arrays does not rebuild.
-const indexes = new WeakMap<object, Map<string, { id: string }>>();
+const indexes = new WeakMap<readonly unknown[], Map<string, { id: string }>>();
 
-export function nodeIndexOf<N extends { id: string }>(nodes: N[]): Map<string, N> {
+export function nodeIndexOf<N extends { id: string }>(nodes: readonly N[]): Map<string, N> {
   let index = indexes.get(nodes) as Map<string, N> | undefined;
   if (!index) {
     index = new Map();

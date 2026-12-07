@@ -19,6 +19,7 @@ import { diffBoard, isEmptyBoardChange, splitBoardChanges, materializeTagBoard }
 import { DEFAULT_CARD_W, SPAWN_GAP_X } from "../cardGeometry";
 import { nodeOf } from "../nodeIndex";
 import type { CanvasMembership } from "@onden/contract";
+import { nodeIndexOf } from "../nodeIndex";
 
 /** A canvas IS a note with a whiteboard tab (migration 138; before it, a node
  *  of node_type 'canvas'): the canvas list is those notes in `data`
@@ -212,7 +213,7 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
     const ticket = ++selection;
     selectedCanvasId = id;
     layouts.set(id, fresh.data);
-    ctx.setData((state) => state.nodes.some((row) => row.id === id) ? state : addNode(state, node));
+    ctx.setData((state) => nodeIndexOf(state.nodes).has(id) ? state : addNode(state, node));
     ctx.setActiveCanvas(fresh);
     await commit<CanvasMeta>(`canvas:${id}`, { method: "POST", path: "/api/canvases", body: JSON.stringify({ id, title, ...(options.spaceId ? { space_id: options.spaceId } : {}) }), idemKey: id }, {
       mirror: async () => {
@@ -230,7 +231,7 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
         const { title: savedTitle, created_at, updated_at } = saved.value;
         const replacement = { title: savedTitle, created_at, updated_at };
         ctx.setData((state) => {
-          const current = state.nodes.find((row) => row.id === id);
+          const current = nodeIndexOf(state.nodes).get(id);
           return current ? patchNode(state, id, reconcileFields<Partial<ContentNode>>(current, node, replacement)) : state;
         });
         ctx.setActiveCanvas((current) => current?.id === id ? reconcileFields(current, fresh, saved.value) : current);

@@ -22,6 +22,7 @@
 
 import type { ContentNode } from "../lib/api";
 import BaseRenderer from "./views/BaseRenderer";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 type Props = {
   source: string;
@@ -36,7 +37,7 @@ export default function OndenBaseBlock({ source, nodes, thisNodeId, onSelectNode
   // file.hasLink(this) / file.hasTag(this) want per SKILL.md §"The `this`
   // Keyword". Title (not id) because Bases predicates take strings.
   const thisTitle = thisNodeId
-    ? nodes.find((n) => n.id === thisNodeId)?.title
+    ? nodeIndexOf(nodes).get(thisNodeId)?.title
     : undefined;
   return <BaseRenderer source={source} nodes={nodes} thisTitle={thisTitle} onSelectNode={onSelectNode} />;
 }

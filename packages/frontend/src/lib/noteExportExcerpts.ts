@@ -6,6 +6,7 @@ import { resolveEmbed } from "./embeds";
 import { embedSource } from "./embedSources";
 import { untitledTitle } from "./noteLabel";
 import type { NoteExportSnapshot } from "./noteExport";
+import { nodeIndexOf } from "./nodeIndex";
 
 /** The snapshot with each `![[Note/words]]` (a part link) or old-form `![[Note#^id]]` line (`id`: the anchor's) that embeds an EXCERPT (a quote
  *  with its source link, @onden/markdown excerpt.ts) replaced by the quote and
@@ -28,7 +29,7 @@ export function expandExcerpts(snapshot: NoteExportSnapshot, wanted: ReturnType<
     // A part link: read the way the app reads it (its binding first, then its words); the part is the excerpt when its block is one.
     const read = readPartLink(m.target, { nodes, from: { id: snapshot.id } });
     if (read.kind !== "part" && read.kind !== "maybe") return;
-    const node = nodes.find((n) => n.id === read.part.noteId);
+    const node = nodeIndexOf(nodes).get(read.part.noteId);
     if (!node) return;
     const source = await embedSource(node);
     if (!source.ok) return;

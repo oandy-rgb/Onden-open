@@ -1,3 +1,4 @@
+import { nodeIndexOf } from "../../lib/nodeIndex";
 // Node-count cap + level-of-detail helper for the all-cards force graph.
 //
 // react-force-graph runs a d3 force simulation on every node + link each tick;
@@ -37,7 +38,7 @@ export function capGraphNodes<T extends { id: string }>(
   const shown = nodes.slice(0, cap);
   // Guarantee the selected node survives the cap even if it sat past the slice.
   if (keepId && !shown.some((n) => n.id === keepId)) {
-    const sel = nodes.find((n) => n.id === keepId);
+    const sel = nodeIndexOf(nodes).get(keepId);
     if (sel) {
       // Drop the last slot to make room, keeping length == cap.
       shown[shown.length - 1] = sel;

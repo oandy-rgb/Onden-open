@@ -3,6 +3,7 @@ import { t } from "./i18n";
 import { nodeNeedsBody, type ContentNode } from "./api";
 import { anchorsVersion, anchorSpansOf, heldAnchors, heldBindings, type NoteAnchor } from "./blockAnchorStore";
 import { resolveWikilink, type WikilinkNode, type WikilinkSource } from "./wikilinks";
+import { nodeIndexOf } from "./nodeIndex";
 
 // How the app reads `[[筆記/段落開頭]]` (the shared reading is @onden/markdown blockLink.ts): the editor, the
 // reading view, backlinks, the embeds and the export preview all call `readPartLink` / `partLinkWords`, so none of
@@ -16,12 +17,6 @@ export type PartLinkContext = {
 };
 
 type HeldNode = NonNullable<PartLinkContext["nodes"]>[number];
-const byIdCache = new WeakMap<object, Map<string, HeldNode>>();
-function byId(nodes: readonly HeldNode[]): Map<string, HeldNode> {
-  let map = byIdCache.get(nodes);
-  if (!map) byIdCache.set(nodes, map = new Map(nodes.map((n) => [n.id, n])));
-  return map;
-}
 
 // By anchor id, built the first time it is asked after a change.
 let indexed: { version: number; byId: Map<string, NoteAnchor> } | null = null;
@@ -44,7 +39,7 @@ export function partLinkEnv(ctx: PartLinkContext): BlockLinkEnv {
       return n && !n.deleted_at ? asNote(n) : null;
     },
     note: (id) => {
-      const n = byId(nodes).get(id);
+      const n = nodeIndexOf(nodes).get(id);
       // Not held: gone for good, or not this reader's to see. The two read alike so nothing about the note leaks.
       if (!n) return "unreadable";
       return n.deleted_at ? null : asNote(n);
@@ -161,7 +156,7 @@ export function partEmbedOf<T extends WikilinkNode>(
   const context: PartLinkContext = { nodes, from: from ? { id: from.id, space_id: from.space_id } : null };
   const read = readPartLink(target, context);
   const named = "part" in read ? read.part.noteId : "noteId" in read ? read.noteId : null;
-  const node = named ? nodes?.find((n) => n.id === named) : undefined;
+  const node = named ? nodes ? nodeIndexOf(nodes).get(named) : undefined : undefined;
   if (!node) return null;
   if (read.kind === "part" || read.kind === "maybe" || read.kind === "pending") return { kind: "part", node, context };
   return read.kind === "lost" ? { kind: "note", node, context } : null;

@@ -12,6 +12,7 @@ import { PlacePicker } from "./PlacePicker";
 import "./ConfirmDialog.css";
 import "./MoveToDialog.css";
 import { displayTitle } from "../lib/noteLabel";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 // "Move to…" and "Pin under another note…" from the note menu.
 //   • Move to…: one picker (PlacePicker) for the whole move — a space and a
@@ -63,7 +64,7 @@ function MovePlace({ node, nodes, onPick, onClose }: Omit<Props, "purpose">) {
 
   const origin = spaces.find((s) => s.id === node.space_id);
   const parentTitle = (id: string | null) => {
-    const parent = id ? nodes.find((n) => n.id === id) : undefined;
+    const parent = id ? nodeIndexOf(nodes).get(id) : undefined;
     return id ? displayTitle(parent?.title) : null;
   };
   const here = [origin && spaceLabel(origin), parentTitle(node.parent_id ?? null) ?? t("Top level")].filter(Boolean).join(" › ");

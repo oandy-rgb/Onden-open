@@ -13,6 +13,7 @@ import { useFocusOfDay } from "./useFocusOfDay";
 import { useNowMs } from "../../../hooks/useNowMs";
 import { collectDayItems } from "../../index";
 import { useDayLens, type DayLens } from "./useDayLens";
+import { nodeIndexOf } from "../../../lib/nodeIndex";
 
 /** The server's items minus the ones a module already handed over for the same note. */
 export function joinDayItems(local: readonly DayItem[], remote: readonly DayItem[], nowMs: number): DayItem[] {
@@ -40,7 +41,7 @@ export function useDayItems(date: string, today: string): { items: DayItem[]; no
   );
   const focusItems = useMemo(() => {
     if (!tasksOn || !focus) return [];
-    const titleOf = (id: string) => tasks.find((task) => task.id === id)?.title ?? nodes.find((node) => node.id === id)?.title;
+    const titleOf = (id: string) => tasks.find((task) => task.id === id)?.title ?? nodeIndexOf(nodes).get(id)?.title;
     return focusDayItems(date, focus.sessions, focus.running, titleOf, nowMs);
   }, [tasksOn, focus, date, tasks, nodes, nowMs]);
   const items = useMemo(() => joinDayItems(local, [...(lens?.items ?? []), ...focusItems], nowMs), [local, lens, focusItems, nowMs]);

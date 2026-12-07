@@ -139,6 +139,25 @@ describe("settings shell", () => {
     expect(document.querySelector('[data-setting-id="data.join_devices"]')).not.toBeNull();
   });
 
+  it("a signed-in viewer who is not the owner opens Settings without asking /api/peer/devices or /api/peer/hub, in the browser and in the desktop shell", async () => {
+    setAppState((s) => ({ data: { ...s.data, actor_role: "member", actor_is_owner: false } }));
+    const peerCalls = vi.fn();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/api/peer/")) peerCalls(String(input));
+      return new Response(JSON.stringify({ state: "none", devices: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    for (const shell of [false, true]) {
+      if (shell) vi.stubGlobal("ondenDesktop", { version: 1 });
+      const user = open();
+      await user.type(screen.getByRole("searchbox", { name: "Search settings…" }), "我的裝置");
+      // let any effect-started request go out before looking
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(peerCalls).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
   it("a search result's page name opens that page", async () => {
     const user = open();
     await user.type(screen.getByRole("searchbox", { name: "Search settings…" }), "text size");

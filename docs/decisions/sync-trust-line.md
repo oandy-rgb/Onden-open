@@ -67,7 +67,7 @@
   它**不讓這台伺服器對外抓任何東西**（書籤、訂閱源、文章全文：`assertMayReachOut`，在抓之前；會抓的每一條路由也先檢查自己的權限再抓，所有人都一樣；`sessionNoOutboundFetch.integration.test.ts`）。
   這不是「每一種寫入都證明過」：走訪只走一個世界、一次，每條路由一個請求；寫入的內容不在掃描清單的不會被走到。
   **還沒檢查的**：標記的 `author` 照原樣帶真的 id（是內容雜湊的一部分）；（已刪除的舊分散式同步橋接不再算在內）；值是一個變數物件的查詢產生器寫入（例如 `.set(columns)`），寫入點掃描讀不到。
-- 接納名單的移除畫面：還沒做。
+- 接納名單的移除畫面（傳輸第 10 批，2026-12-07，開關照舊預設關）：伺服器網頁的設定 › 我的裝置 › 「移除…」（`services/peerAdmission.ts` `removeMyDevice`，只有工作區擁有者）。移除寫 `revoked_at`、把憑證雜湊換成沒人握有的值，並把那台在 `sync_origins` 的列改成 `'revoked'`（`spine/stampedImport.ts` `revokeSyncNode`：`applyChangeBundle` 只收 `'snapshot'`／`'admitted'`，所以不論從哪條路送來的包都被拒）；在工作區的事件鎖下做，和收包互斥。同一個編號不會再被接納（`admitSyncNode` 不把 `'revoked'` 改回來），找回的裝置要清空、換新編號重新加入。證明：`peerExchange.integration`「removing a device」「a removed device joins again as a new node」。移除前那台已經送進來的寫入照舊留著。
 - 接納一台裝置（傳輸第 8 批，2026-11-28，開關 `ONDEN_PEER_TRANSPORT` 預設關）：`services/peerAdmission.ts`。裝置的憑證解析成 `PeerCtx`，**不是**操作者：在 `/api/peer/` 以外一律 401，任何讀 `actor` 的路由都收不下它（`peerPairing.integration`「the route matrix」對每一條掛上的路由各打一次）。
   只有業主在登入的頁面上、再輸入一次密碼（`admit_node`）才接納；QR 只帶請求編號，領憑證要裝置自己的祕密 `S`；請求 10 分鐘到期；每一種拒絕之後資料庫沒有變（同一個測試檔）。加入前中心查 A6 與 A1（`peer_assumption_tables`、`peer_assumption_scope`）。
 - 加入只收空的資料庫，「空」的判斷不為了 app 自己產生的東西放寬（2026-12-05，`fix/join-fresh-desktop`）：伺服器分不出第一次打開自動建的日記和人自己建的，所以改成「等著加入的時候什麼都不自動產生」——提供加入的那一層登記自己（`services/joinOffers.ts` `offerJoinHere`，`services/stampedJoin.ts` 的 readiness 回 `waiting`），`GET /api/snapshot/readiness` 回 `waiting`，前端與瀏覽器殼看它決定要不要自動建日記、記「這次更新」、做範例筆記。人寫過的任何一筆（日記裡一個字、自己改的設定）仍然 `join_not_empty`（`joinWaiting.integration.test.ts`；兩個行程從第一次打開走到加入：`peerJoinTwoProcess.integration.test.ts`）。

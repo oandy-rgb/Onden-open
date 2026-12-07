@@ -355,6 +355,8 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   peer_node_known: "Your server already knows this computer from before, so it cannot be added this way. Start again on that computer with a fresh copy of Onden.",
   peer_owner_only: "Only the owner of the workspace adds devices.",
   peer_code_mismatch: "That is not the number on the other computer's screen. Check it and type it again.",
+  peer_device_unknown: "This device is not among your devices any more. Close this and open the list again.",
+  peer_device_name: "A device's name can't be empty, and it has to be short.",
   peer_request_voided: "Three wrong numbers were typed, so this request to add a device is over. Start again on the computer being added.",
   peer_already_paired: "This computer was added before. To add it again, it has to start afresh.",
   peer_not_confirmed: "Waiting for you to confirm on your phone.",

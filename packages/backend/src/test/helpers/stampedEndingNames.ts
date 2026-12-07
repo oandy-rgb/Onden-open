@@ -35,6 +35,7 @@ export const ENDING_WRAPPED = ["applyChangeBundle", "beginJoin", "markJoinDone",
  *  two lists, so a new way in for received data cannot go unrecorded). */
 export const ENDING_NOT_RECEIVING: Record<string, string> = {
   joinRefused: "builds the error a refused join throws; writes nothing",
+  revokeSyncNode: "stops taking a removed device's bundles (its sync_origins row says 'revoked'); writes nothing it received",
   decideJoin: "reads whether a join may start; writes nothing",
   readJoinRemoval: "reads what a join would remove; writes nothing",
   readJoinProgress: "reads how far a join is; writes nothing",

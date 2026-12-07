@@ -109,6 +109,8 @@ export type SweepObjects = {
    *  as far as its join) and the pages of a bundle it pushes (JSON: nothing the centre lacks, its own node as the sender) */
   peerRequest: string; peerCode: string; admitTicket: string; peerAdded: string; peerSecret: string; peerCredential: string; peerCut: string;
   peerJoined: string; peerHave: string; peerPages: string;
+  /** an added device on the owner's list of devices (its sync_peers id), to rename and remove (services/peerAdmission.ts renameMyDevice, removeMyDevice) */
+  peerDevice: string;
 };
 
 export const SWEEP_ATTR_KEY = "sweepattr";
@@ -119,7 +121,7 @@ export const SWEEP_SECRET_KEY = "cd".repeat(32);
 /** Every id and name this world minted that must never show up in another workspace. */
 export function needlesOf(o: SweepObjects): string[] {
   return [o.canary, o.note, o.child, o.otherNote, o.trashed, o.tag, o.otherTag, o.task, o.edge, o.canvas, o.event,
-    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.sticker, o.trashedSticker, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined])
+    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.sticker, o.trashedSticker, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined, o.peerDevice])
     .filter((n) => n.length >= 12);
 }
 
@@ -166,7 +168,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   for (const k of wanted ?? (["note", "child", "otherNote", "trashed", "tag", "otherTag", "task", "edge", "canvas", "event", "noteView", "tagView", "space", "member",
     "memberToken", "feed", "article", "media", "moduleTag", "fnTag", "agent", "aiNote", "credential", "reviewNote", "placedTask", "pointer", "deleteEvent", "focus", "sticker", "trashedSticker",
     "temporarySession", "openSessionTicket", "session", "endedSession", "suggestion", "agentRun", "approval", "deadEffect", "conflictEvent", "calendar", "upload", "rewindId", "inkEvent", "block", "mute",
-    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined"] as const)) add(k);
+    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice"] as const)) add(k);
   if (need.has("memberToken")) add("member");
   const canary = `SWW${label}${randomUUID().slice(0, 8)}`;
   const c = (what: string) => `${canary}${what}`;
@@ -179,7 +181,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     temporarySession: "", openSessionTicket: "", session: "", endedSession: "", suggestion: "", agentNote: id("agentNote"), agentEvent: "", agentRun: "", approval: "", deadEffect: "", deadKind: need.has("deadKind") ? `sweepdead${canary.toLowerCase()}` : "",
     conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", blockNote: "", blockNoteHash: "", blockAt: "", mute: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
-    peerJoined: "", peerHave: "", peerPages: "",
+    peerJoined: "", peerHave: "", peerPages: "", peerDevice: "",
   };
   let agentActor: ActorCtx | undefined;
   if (need.has("tag")) o.tag = (await createTag({ actor, workspaceId: ws, name: c("Tag"), parentId: null })).id;
@@ -387,6 +389,10 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     o.peerPages = JSON.stringify(pages.map((p) => ({ ...p, sender: deviceNode })));
     await seedQ(`UPDATE sync_peers SET served_cut = 1, joined_cut = 1, joined_from = $3, credential_used_at = now() WHERE workspace_id = $1 AND peer_role = 'device' AND peer_node = $2`,
       [ws, deviceNode, got.hubNode]);
+  }
+  if (need.has("peerDevice")) {
+    const asked = await added();
+    o.peerDevice = (await q<{ peer_id: string }>(`SELECT peer_id::text FROM sync_peer_requests WHERE id = $1`, [asked.requestId])).rows[0]!.peer_id;
   }
   if (need.has("credential")) {
     o.credential = (await addCredential(ws, { label: c("Key"), apiKey: SWEEP_API_KEY, baseUrl: "https://api.example.test/v1", protocol: "v1_messages" }, { actor })).id;

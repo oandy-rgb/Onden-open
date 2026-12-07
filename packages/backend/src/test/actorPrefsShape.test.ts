@@ -283,3 +283,19 @@ describe("reviewScope", () => {
     for (const bad of ["status", "root.x", `root.${id}.x`, 1, {}]) expect(parsePref("reviewScope", bad), JSON.stringify(bad)).toEqual({ ok: false });
   });
 });
+
+describe("recentStickers", () => {
+  const id = "3f1c2b6e-1d4a-4c59-9a43-0a6f6d2f7b10";
+  it("is a known key holding at most 24 sticker ids", () => {
+    expect(isPrefKey("recentStickers")).toBe(true);
+    expect(parsePref("recentStickers", [id])).toEqual({ ok: true, value: [id] });
+    expect(parsePref("recentStickers", Array.from({ length: 24 }, () => id)).ok).toBe(true);
+    expect(parsePref("recentStickers", Array.from({ length: 25 }, () => id))).toEqual({ ok: false });
+  });
+
+  it("refuses anything that is not a list of ids", () => {
+    for (const bad of [id, ["not-an-id"], [1], [null], { id }]) {
+      expect(parsePref("recentStickers", bad), JSON.stringify(bad)).toEqual({ ok: false });
+    }
+  });
+});

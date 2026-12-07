@@ -692,7 +692,7 @@ function KnowledgeWorkspace({
 
   // ⌘C / ⌘V / ⌘D and the selection bar's 複製一份: cards (as new notes), their arrows and the selected ink.
   const allEdges = useAppSelector((st) => st.data.edges);
-  useBoardClipboard({
+  const { placeClip } = useBoardClipboard({
     enabled: !!clipboardOps && !!activeCanvasId && onScreen && !tagBoard && !(tree && tree.crumbs.length > 0) && canvasMode !== "pen",
     boardId: activeCanvasId, panelRef, rfInstance, history, inkRef, ops: clipboardOps!,
     layout: () => canvasData, notes: () => nodes, edges: () => allEdges,
@@ -1048,6 +1048,7 @@ function KnowledgeWorkspace({
                   spaceHeld={spaceHeld}
                   pen={pen}
                   onInsertImages={onInsertImages}
+                  onPlaceSticker={placeClip}
                 />
               </Suspense>}
             </ReactFlow>

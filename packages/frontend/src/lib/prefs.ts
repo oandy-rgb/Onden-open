@@ -101,8 +101,6 @@ export const PREFS = {
   apiBase: { key: "onden_api_base", scope: "device" },
   /** Which tab (零件／版面配置) the website studio's left column was last on. */
   siteStudioLeftTab: { key: "onden.siteStudio.leftTab", scope: "device" },
-  /** The published site's reader dark-mode toggle. */
-  siteDark: { key: "onden-site-dark", scope: "device" },
   /** The server's edge manifest, so an offline start still names and
    *  colours graph relations (lib/edgeKinds). Instance data, not a habit,
    *  but the same for every account on the server. */
@@ -233,6 +231,8 @@ export const PREFS = {
   changesSeen: { key: "onden.changesSeen", scope: "account" },
   /** This device's copy of the paragraphs a block link was last copied for (lib/recentBlocksStore): the server keeps the account's. */
   recentBlocks: { key: "onden.recentBlocks", scope: "account" },
+  /** This device's copy of the stickers placed lately (lib/stickerRecent): the server keeps the account's. */
+  recentStickers: { key: "onden.recentStickers", scope: "account" },
   /** This device's copy of the account's font choices (lib/fontPrefs): the server keeps the account's. */
   fontsCopy: { key: "onden.fontsCopy", scope: "account" },
   /** The note 「引用到筆記」 appends to by default (the last one chosen). */

@@ -62,6 +62,9 @@ const PREF_SCHEMAS = {
     ref: z.string().min(1).max(64),
     at: z.number().int().positive(),
   }).strict()).max(10),
+  /** The stickers the person placed lately (frontend lib/stickerRecent): sticker ids, newest first, at most 24. A sticker is the person's own,
+   *  so an id names nothing of the workspace; one that no longer exists is skipped when shown. Placing one changes no sticker. */
+  recentStickers: z.array(z.string().uuid()).max(24),
   /** One-time hints this person has already been shown (frontend
    *  hooks/useHintOnce): the hint ids, each shown at most once per account on
    *  every device. Ids are the frontend's; the server only bounds their number
@@ -234,6 +237,7 @@ const SESSION_MAY_READ_PREF: Record<PrefKey, boolean> = {
   sidebarTags: false, // tag ids
   toolbarLayout: true, "toolbarLayout.phone": true, "toolbarLayout.desktop": true,
   recentBlocks: false, // note ids
+  recentStickers: false, // sticker ids: a session has no stickers of its person to place
   hintsSeen: true, changesSeen: true,
   dayNoteParent: false, captureDestination: false, // note ids
   rssShowCounts: true,

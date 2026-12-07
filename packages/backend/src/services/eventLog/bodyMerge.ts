@@ -298,8 +298,8 @@ function mergeChars(base: string, incoming: string, current: string): string | n
  *  each reading and keeps the text only when every reading gives the same one (`pairedReadings`), where 3 made the
  *  whole region a conflict. */
 export type BodyMergeRule = 1 | 2 | 3 | 4;
-/** The rule writes, restore and sync use now. distributedSync/types.ts publishes it as BODY_MERGE_RULE_VERSION for the
- *  sync version gate; changing what mergeBody returns adds one here. */
+/** The rule writes, restore and sync use now. Nodes on different rules compute different bodies, so changing what mergeBody
+ *  returns adds one here (the sync version gate, docs/architecture/proposals/node-sync-channels-2026-11-14.md item 12, reads it). */
 export const CURRENT_BODY_MERGE_RULE: BodyMergeRule = 4;
 
 /** Rule 3's character merge of a conflicting region of whole lines. Rules 1–2 diffed the region as one string of

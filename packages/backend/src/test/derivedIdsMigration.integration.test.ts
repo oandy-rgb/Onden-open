@@ -248,8 +248,8 @@ describe.skipIf(!isTestDb)("migration 201: derived ids for what Onden makes by i
     // ratchet:list derived-ids-not-a-reference
     const notReference = [
       "content_nodes.written_space_id", // migration 218, after 201: it copied space_id once 201 had run; this file's beforeAll does that copy for its fixture
-      "ds_node.node_id", "ds_peers.node_id", "sync_node.node_id", "sync_restore_kept_node_id.node_id", // a server's own id, not a note's
-      "ds_ops.space_id", "ds_projection_failures.note_id", "owner_member_migration_log.space_id", // records of what was true then (the migration's header)
+      "sync_node.node_id", "sync_restore_kept_node_id.node_id", // a server's own id, not a note's
+      "owner_member_migration_log.space_id", // records of what was true then (the migration's header)
     ];
     // every unheld column is followed or named; a name here is unheld (no stale entry) and not also followed
     expect(unheld.filter((c) => !followed.includes(c) && !notReference.includes(c)), "followed by nothing and not named").toEqual([]);

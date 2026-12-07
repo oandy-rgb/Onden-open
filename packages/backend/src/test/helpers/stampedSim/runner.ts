@@ -1,6 +1,6 @@
 // Run a step list, bring the world to rest, and check what must hold. Every check returns what failed, as structure only
 // (node ids, kinds, sequence numbers): never a note's text.
-import { shrinkList } from "../distSim/run.js";
+import { shrinkList } from "./shrinkList.js";
 import { makeRng, type Rng } from "../distSim/rng.js";
 import { canonical, type Unit, compareStamps, conflictsOf, genesisName, isGenesis, sameContent, stampKey } from "../../../spine/stampedMerge/unit.js";
 import { type Store, type UnitAddress, DISMISSED, STAR, effectiveUnit, fieldsOf, mergeStore, parseAddress, pending, rescue, rowKeys, rowOf, storeText } from "../../../spine/stampedMerge/store.js";

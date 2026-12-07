@@ -12,8 +12,7 @@ import { SYNC_CLASSES, WIRED_TABLES } from "../../spine/syncClasses.js";
 // ratchet:list sync-class-undecided
 const UNDECIDED_TABLES = [
   "agent_runners", "agent_session_events", "agent_tokens", "ai_suggestions", "board_copy_folds",
-  "board_copy_unparents", "board_ink_moves", "canvas_note_conversions", "dispatcher_pending", "ds_capture_cursor",
-  "ds_captured_events", "ds_node", "ds_ops", "ds_peers", "ds_projection_failures", "ds_rejections", "ds_unsupported",
+  "board_copy_unparents", "board_ink_moves", "canvas_note_conversions", "dispatcher_pending",
   "event_reviews", "member_removals", "owner_member_migration_log", "push_reminder_sent", "push_subscriptions",
   "schema_migrations", "snapshot_media",
 ];
@@ -24,6 +23,12 @@ describe("sync classes", () => {
   it("every undecided table is in the ratchet list, and the list names no table that was decided since", () => {
     const undecided = Object.entries(SYNC_CLASSES).filter(([, e]) => e.class === "undecided").map(([name]) => name).sort();
     expect(undecided).toEqual([...UNDECIDED_TABLES].sort());
+  });
+
+  it("no ds_ table (the old distributed-sync trial, dropped by migration 258) is in the schema snapshot or in SYNC_CLASSES", () => {
+    const snapshot = readFileSync(join(migrations, "../schema.sql"), "utf8");
+    expect([...snapshot.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?(?:public\.)?(ds_\w+)/g)].map((m) => m[1])).toEqual([]);
+    expect(Object.keys(SYNC_CLASSES).filter((name) => name.startsWith("ds_"))).toEqual([]);
   });
 
   it("each entry has a known class and a reason", () => {

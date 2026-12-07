@@ -5,7 +5,7 @@
 // HTTP with two processes is peerJoinTwoProcess.integration.test.ts.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { pool, q } from "../db.js";
+import { pool, q, withTransaction } from "../db.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { newNote, newPerson, newWorkspace, standardWorld } from "./helpers/sessionWorld.js";
 import { rerunMigration } from "./helpers/rerunMigration.js";
@@ -22,6 +22,8 @@ import { pairingCode } from "../services/peerAdmission.js";
 import { localNodeId } from "../spine/stamps.js";
 
 registerShippedModules();
+
+class Rollback extends Error {}
 
 // A hook between the device's gate and the read (the first A1 check is behind, the read with its own A1 check ahead): a test sets `afterSpend` to change the
 // database in exactly that gap. Unset, the stream is the product's own.
@@ -599,7 +601,25 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
       const sql = (await listMigrations()).find((m) => m.version === "233_sync_peers")!.sql;
       const looked = [...sql.slice(sql.lastIndexOf("DELETE FROM spaces s")).matchAll(/FROM (\w+) x WHERE x\.(\w+) = s\.id(?:::text)?(?: OR x\.(\w+) = s\.id)?/g)]
         .flatMap((m) => [`${m[1]}.${m[2]}`, ...(m[3] ? [`${m[1]}.${m[3]}`] : [])]).sort();
-      expect(looked).toEqual(columns);
+      // 233 still names ds_ops (the old distributed-sync trial's table, dropped by 258); no such column is in the schema now, and the migration makes its own stand-in
+      expect(looked.filter((c) => c !== "ds_ops.space_id")).toEqual(columns);
+      expect(looked).toContain("ds_ops.space_id");
+    });
+
+    it("the file runs again where ds_ops is gone, with a stand-in that lasts one transaction, and a database that has the table never gets one", async () => {
+      expect((await q(`SELECT to_regclass('ds_ops') AS t`)).rows[0]).toEqual({ t: null }); // 258 dropped it
+      await rerunMigration("233_sync_peers");
+      expect((await q(`SELECT to_regclass('ds_ops') AS t`)).rows[0]).toEqual({ t: null }); // the stand-in went with the transaction
+      const guard = (await listMigrations()).find((m) => m.version === "233_sync_peers")!.sql.match(/DO \$\$\nBEGIN\n  IF to_regclass\('ds_ops'\) IS NULL THEN[\s\S]*?END \$\$;/)![0];
+      await withTransaction(async () => {
+        await q(`CREATE TABLE ds_ops (space_id text)`);
+        await q(guard); // the table exists: the file makes nothing
+        expect((await q(`SELECT count(*)::int AS n FROM pg_class WHERE relname = 'ds_ops' AND relpersistence = 't'`)).rows[0]).toEqual({ n: 0 });
+        await q(`DROP TABLE ds_ops`);
+        await q(guard); // it does not: a temporary one
+        expect((await q(`SELECT count(*)::int AS n FROM pg_class WHERE relname = 'ds_ops' AND relpersistence = 't'`)).rows[0]).toEqual({ n: 1 });
+        throw new Rollback();
+      }).catch((e) => { if (!(e instanceof Rollback)) throw e; });
     });
   });
 

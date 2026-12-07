@@ -1794,7 +1794,7 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 守門：`fe-import-boundaries`
 - 為什麼：殼層只透過這裡讀模組貢獻的東西，不 import 任何模組目錄；這樣模組才能被關掉或刪掉而殼層不壞。
 
-## 後端（65）
+## 後端（63）
 
 ### 要寫日誌
 
@@ -2229,29 +2229,6 @@ await seedQ("UPDATE content_nodes SET title = $2 WHERE id = $1", [id, "起點"])
 await awaitCountsOfEveryConnection();`
 - 取代：在測試裡只對 q() 那一條連線呼叫 pg_stat_force_next_flush()，或各自複製一份「每條閒置連線都送出」的迴圈
 - 為什麼：真 Postgres 的每條連線一秒最多送一次自己的計數、閒下來約十秒後才送，pg_stat_force_next_flush() 只管呼叫它的那一條；晚到的計數會讓量到的列數變少，或把剛 ANALYZE 過的表看成過期；回來時這個資料庫上沒有別的工作階段還留著（#1991、#1996 審查）。
-
-### 要讓多個節點（裝置、伺服器）不經單一裁決者同步筆記（分散式同步，beta，預設關閉）
-
-- 入口：`backend/src/distributedSync/index.ts`（`openSyncNode`、`materialize`、`spaceDigest`、`DistributedSyncOff`）　項目 `be-distributed-sync`
-- 寫法：`import { openSyncNode, type SyncDb } from "./distributedSync/index.js";
-export async function rename(db: SyncDb, spaceId: string, noteId: string) {
-  const node = await openSyncNode(db, { nodeId: "phone", actors: ["alice"], directory: {}, now: Date.now });
-  return node.submit("alice", spaceId, { kind: "note.title", note: noteId, title: "新標題" });
-}`
-- 取代：另寫一套節點間同步、合併或權限重驗證；把 domain_events 的游標當成跨節點的順序
-- 為什麼：狀態是「有效操作集合」的純函式（materialize.ts），所以任意順序、重送都收斂；權限在每個節點依自己的成員資料重驗，不信任送來的人。設計與限制見 docs/architecture/distributed-sync.md。
-
-### 要讓一個真的工作區（content_nodes、space_members、domain_events）成為分散式同步的節點：創世匯入、擷取本機寫入、把遠端操作投影回資料表（分散式同步 2a，beta，預設關閉）
-
-- 入口：`backend/src/distributedSync/bridge/index.ts`（`Replica`、`planGenesis`、`captureLocalWrites`、`projectChange`、`worldView`、`dbView`、`viewDifferences`）　項目 `be-distributed-sync-bridge`
-- 寫法：`import { Replica } from "./distributedSync/bridge/index.js";
-import type { SyncMessage } from "./distributedSync/index.js";
-export async function syncOnce(workspaceId: string, msg: SyncMessage) {
-  const replica = await Replica.open({ workspaceId, nodeId: "vps" });
-  return replica.handle(msg); // 先擷取本機寫入，再收遠端操作，並在同一交易投影回資料表
-}`
-- 取代：直接 UPDATE content_nodes／space_members 來套用遠端變更、另寫一套從 domain_events 轉操作的程式、把遠端寫入包成 open／cascade 授權
-- 為什麼：遠端操作走既有的 createNote、updateNode、applyTagToNode、trashNode、setMember，所以閘門、事件鎖、事件與狀態同一交易、membership epoch 都照舊；事件帶 tx_meta.ds_op_id，擷取看到就不回送。權限對齊與唯一性規則見 docs/architecture/distributed-sync.md §4.4、§5、§12。
 
 ### 要改碰面點服務（放密文塊的小型 HTTP 服務）的規則、上限或部署方式
 

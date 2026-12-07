@@ -1,0 +1,31 @@
+/* The sticker panel (StickerPanel.tsx): a phone's sheet and a tablet / desktop popover share one body. */
+.sticker-panel { display: flex; flex-direction: column; gap: var(--ac-space-2); min-height: 0; }
+.sticker-popover { width: 320px; max-height: min(var(--popover-room, 560px), 560px); overflow: hidden; padding: var(--ac-space-2); display: flex; flex-direction: column; }
+.sticker-sheet { display: flex; flex-direction: column; height: 50%; }
+.sticker-sheet--full { height: 100%; max-height: 100%; }
+.sticker-sheet .sticker-panel, .sticker-popover .sticker-panel { flex: 1 1 auto; }
+.sticker-sheet .sticker-panel { padding-inline: var(--ac-space-4); }
+.sticker-tabs { display: flex; gap: var(--ac-space-1); overflow-x: auto; flex: none; }
+.sticker-tab { flex: none; border: none; background: transparent; color: var(--ac-muted); padding: var(--ac-space-1) var(--ac-space-2); border-radius: var(--ac-radius-sm); white-space: nowrap; cursor: pointer; }
+.sticker-tab--on { background: var(--ac-accent-soft); color: var(--ac-link); }
+.sticker-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--ac-space-2); }
+.sticker-note { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); padding: var(--ac-space-2) var(--ac-space-1); }
+.sticker-bar { display: flex; justify-content: flex-end; }
+.sticker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ac-space-2); }
+.sticker-popover .sticker-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sticker-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--ac-space-1); min-width: 64px; min-height: 64px; padding: var(--ac-space-1); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); cursor: pointer; touch-action: pan-y; user-select: none; }
+.sticker-tile:hover { background: var(--ac-overlay-hover); }
+.sticker-tile--blocked { opacity: var(--ac-opacity-disabled); }
+.sticker-tile--picked { border-color: var(--ac-link); background: var(--ac-accent-soft); }
+.sticker-tile--dragging { cursor: grabbing; }
+.sticker-tile-art { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1; color: var(--ac-muted); }
+.sticker-tile-art img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
+.sticker-tile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.sticker-tile-star { position: absolute; top: 4px; right: 4px; color: var(--ac-link); }
+.sticker-tile-check { position: absolute; top: 4px; left: 4px; width: 18px; height: 18px; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: var(--ac-surface); display: flex; align-items: center; justify-content: center; color: var(--ac-link); }
+.sticker-pickbar { display: flex; align-items: center; gap: var(--ac-space-2); flex: none; }
+.sticker-pickbar-count { flex: 1 1 auto; color: var(--ac-muted); font-size: var(--ac-fs-small); }
+.sticker-drag-hint { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); }
+.sticker-set-choices { display: flex; flex-wrap: wrap; gap: var(--ac-space-1); }
+.sticker-set-choice { border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full); background: transparent; color: var(--ac-ink); padding: var(--ac-space-1) var(--ac-space-2); cursor: pointer; }
+.sticker-field { display: flex; flex-direction: column; gap: var(--ac-space-1); }

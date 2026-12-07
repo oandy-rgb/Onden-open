@@ -79,10 +79,10 @@ export function useBoardClipboard(options: Options) {
   const pasting = useRef(false);
 
   /** Where a paste lands: the pointer if it is over the board, else the middle of what is on screen. */
-  const anchor = (): { x: number; y: number } | null => {
+  const anchor = (centreOnly = false): { x: number; y: number } | null => {
     const { rfInstance, panelRef } = o.current;
     if (!rfInstance) return null;
-    const at = pointer.current;
+    const at = centreOnly ? null : pointer.current;
     if (at) return rfInstance.screenToFlowPosition(at);
     const wrap = panelRef.current?.querySelector(".kw-canvas-wrap")?.getBoundingClientRect();
     if (!wrap) return null;
@@ -134,14 +134,28 @@ export function useBoardClipboard(options: Options) {
     }
   });
 
-  const pasteAtAnchor = (clip: BoardClip) => {
+  /** 「貼紙」: a clip made for this board (`build` gets the visible width in board units; the sticker panel makes it, so the sticker code stays out of the boot
+   *  bundle) placed like a paste: its middle on `at` (a point of the window where a drag was let go) or the middle of what is on screen.
+   *  Never at the pointer: a tap on the toolbar leaves it there. True when something was placed. */
+  const placeClip = (build: (visibleWidth: number) => BoardClip | null, at?: { x: number; y: number }): boolean => {
+    const { rfInstance, panelRef } = o.current;
+    const wrap = panelRef.current?.querySelector(".kw-canvas-wrap")?.getBoundingClientRect();
+    if (!rfInstance || !wrap) return false;
+    const clip = build(wrap.width / Math.max(rfInstance.getZoom(), 0.01));
+    if (!clip) return false;
+    const target = at ? rfInstance.screenToFlowPosition(at) : anchor(true);
+    return pasteAtAnchor(clip, target);
+  };
+
+  const pasteAtAnchor = (clip: BoardClip, at: { x: number; y: number } | null = anchor()): boolean => {
     // A handwriting page's text boxes and pictures have no layer on a board: say so instead of dropping them silently.
     if (hasPageLayers(clip)) {
       addToast(isEmptyOnBoard(clip) ? t("A board has no text boxes or pictures, so there is nothing to paste.") : t("Pasted the handwriting only: a board has no text boxes or pictures."), "info");
-      if (isEmptyOnBoard(clip)) return;
+      if (isEmptyOnBoard(clip)) return false;
     }
-    const at = anchor();
-    if (at) runBackgroundWrite(pasteClip(clip, shiftToAnchor(clip, at)));
+    if (!at) return false;
+    runBackgroundWrite(pasteClip(clip, shiftToAnchor(clip, at)));
+    return true;
   };
 
   const pasteText = useStableCallback(async (text: string) => {
@@ -213,6 +227,8 @@ export function useBoardClipboard(options: Options) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers read the latest options through `o`
   }, [options.enabled, options.panelRef]);
+
+  return { placeClip };
 }
 
 /** The history step of one paste: undo takes the cards off the board and the new notes to the trash; redo brings them back. */

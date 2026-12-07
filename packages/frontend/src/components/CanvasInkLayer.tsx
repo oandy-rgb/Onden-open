@@ -5,7 +5,7 @@ import { BOARD_INK_ATTR, inkHasContent } from "@onden/markdown/ink";
 import { createCommittedRenderer, type ICommittedRenderer } from "../lib/ink/committed";
 import { InkEngine } from "../lib/ink/engine";
 import { useDrawingRestoreSerial } from "../hooks/useDrawingRestoreSerial";
-import { SaveStickerButton } from "./stickers";
+import { SaveStickerButton, StickerPanelButton, type PlaceSticker } from "./stickers";
 import { useInkSelectionScale } from "../hooks/useInkSelectionScale";
 import { InkSaver, isEmptyInkClip, registerInkEdit, usePenShortcutTool, type InkClip, type InkSelection } from "../lib/ink";
 import { flowInkTransform } from "../lib/ink/flowTransform";
@@ -82,10 +82,12 @@ type Props = {
   boardHistory: BoardHistory;
   /** Whether some ink is selected (the board's Delete key then removes it). */
   onSelectionChange?: (hasInk: boolean) => void;
+  /** 「貼紙」 in the toolbar: put a sticker's content on the board (the board's paste, useBoardClipboard.placeClip). */
+  onPlaceSticker?: PlaceSticker;
 };
 
 const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLayer({
-  canvasId, penActive, spaceHeld, pen, onInsertImages, boardHistory: board, onSelectionChange,
+  canvasId, penActive, spaceHeld, pen, onInsertImages, boardHistory: board, onSelectionChange, onPlaceSticker,
 }, handleRef) {
   const { tool, setTool } = pen;
   const t = useT();
@@ -477,7 +479,10 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
           {...engineToolbarProps(() => engineRef.current, board)}
           onUndo={() => void board.undo()}
           onRedo={() => void board.redo()}
-          trailing={<PageMoreMenu fingerDraws={!input.stylusOnly} onToggleFingerDraws={input.toggleFingerDraws} />}
+          trailing={<>
+            {onPlaceSticker && <StickerPanelButton surface="board" onPlace={onPlaceSticker} />}
+            <PageMoreMenu fingerDraws={!input.stylusOnly} onToggleFingerDraws={input.toggleFingerDraws} />
+          </>}
           insert={insertImages ? { onFiles: insertImages, busy: inserting } : undefined}
         />
       )}

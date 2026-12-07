@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { SRC } from "./sources";
 
 describe("colour swatches", () => {
-  it.each(["components/ContextMenu.tsx", "components/NoteColorDialog.tsx"])("%s uses ColorSwatchRow, not its own loop", (file) => {
+  it.each(["components/ContextMenu.tsx", "components/NoteColorDialogRoot.tsx"])("%s uses ColorSwatchRow, not its own loop", (file) => {
     const text = readFileSync(join(SRC, file), "utf8");
     expect(text).toMatch(/<ColorSwatchRow /);
     expect(text).not.toMatch(/CARD_COLORS/);

@@ -41,7 +41,8 @@ function Note({ canManage = true }: { canManage?: boolean }) {
 }
 const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Add a view" }));
 
-const panel = () => within(screen.getByRole("dialog", { name: "Add a view" }));
+// The panel loads when it is first opened (ViewTabs), so wait for it.
+const panel = async () => within(await screen.findByRole("dialog", { name: "Add a view" }));
 const view = (id: string, name: string, layout: string, pin_order = 0) =>
   ({ id, node_id: NODE, name, layout, filters: [], sorts: [], group_by: null, visible_fields: ["title"], layout_config: {}, pin_order });
 
@@ -51,13 +52,13 @@ describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, 
   it("lists the whiteboard first, then every built-in view, then 簡報", async () => {
     render(<Note />);
     openMenu();
-    expect(panel().getAllByRole("button").map((el) => el.textContent).slice(0, 6)).toEqual(["Canvas", "Table", "Calendar", "Board", "Cards", "Slides"]);
+    expect((await panel()).getAllByRole("button").map((el) => el.textContent).slice(0, 6)).toEqual(["Canvas", "Table", "Calendar", "Board", "Cards", "Slides"]);
   });
 
   it("a table is added at once under its own name and its tab opens", async () => {
     render(<Note />);
     openMenu();
-    fireEvent.click(panel().getByRole("button", { name: "Table" }));
+    fireEvent.click((await panel()).getByRole("button", { name: "Table" }));
     await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ name: "Table", layout: "table", visible_fields: ["title", "status", "updated_at"] })));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("new-id"));
   });
@@ -67,7 +68,7 @@ describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, 
     render(<Note />);
     await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
     openMenu();
-    fireEvent.click(panel().getByRole("button", { name: /^Table/ }));
+    fireEvent.click((await panel()).getByRole("button", { name: /^Table/ }));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("t1"));
     expect(writes.create).not.toHaveBeenCalled();
   });
@@ -75,7 +76,7 @@ describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, 
   it("the whiteboard is stored as a canvas view and the Canvas tab opens", async () => {
     render(<Note />);
     openMenu();
-    fireEvent.click(panel().getByRole("button", { name: "Canvas" }));
+    fireEvent.click((await panel()).getByRole("button", { name: "Canvas" }));
     await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "canvas" })));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("canvas"));
   });
@@ -83,7 +84,7 @@ describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, 
   it("Slides is added as a stored view of layout slides", async () => {
     render(<Note />);
     openMenu();
-    fireEvent.click(panel().getByRole("button", { name: "Slides" }));
+    fireEvent.click((await panel()).getByRole("button", { name: "Slides" }));
     await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "slides", name: "Slides" })));
   });
 
@@ -91,7 +92,7 @@ describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, 
     setAppState((s) => ({ data: { ...s.data, workspace: { ...s.data.workspace, modules: ["canvas"] } } }));
     render(<Note />);
     openMenu();
-    expect(panel().getByRole("button", { name: /Slides/ })).toBeTruthy();
+    expect((await panel()).getByRole("button", { name: /Slides/ })).toBeTruthy();
   });
 
   it("someone who may not change the page's views has no ＋", () => {

@@ -4330,4 +4330,9 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Extracted {n} review cards": "已抽出 {n} 張複習卡",
   "Extracted {n} review cards — placed on “{board}”": "已抽出 {n} 張複習卡——已放上「{board}」",
   "Study: {title}": "複習：{title}",
+  "Purple": "紫",
+  "Pink": "粉",
+  "Default": "預設",
+  "OK": "確定",
+  "Add view": "新增",
 };

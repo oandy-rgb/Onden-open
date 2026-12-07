@@ -247,7 +247,6 @@
       "packages/frontend/src/components/BoardSelectionBar.tsx": ["BoardSelectionBarProps"],
       "packages/frontend/src/components/BoardToolbar.tsx": ["BoardToolbarProps"],
       "packages/frontend/src/components/BoardViewMenu.tsx": ["BoardViewMenuProps"],
-      "packages/frontend/src/components/ConfirmDialog.tsx": ["ConfirmDialogOptions"],
       "packages/frontend/src/components/FeatureSwitch.tsx": ["FeatureSwitchState"],
       "packages/frontend/src/components/InboxReview.tsx": ["CASCADE_WAIT_HINT_MIN_CHANGES"],
       "packages/frontend/src/components/InfoRelationsTab.tsx": ["CHILDREN_SHOWN"],

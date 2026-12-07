@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { FileText, LayoutDashboard, Plus, Table2, type LucideIcon } from "lucide-react";
 import type { FieldDef } from "../../lib/api";
 import { useT } from "../../lib/i18n";
@@ -7,7 +7,7 @@ import { CANVAS_TAB, defaultTabKey, keepsFirstPlace, type ViewTab } from "../../
 import { NOTE_VIEW_MODULES, VIEW_MODULES } from "../../modules";
 import type { ViewOwner } from "../../lib/data";
 import { Menu, MenuItem, MenuSeparator, Pressable, Tab, TabList, usePopover } from "../ui";
-import AddViewPanel from "./AddViewPanel";
+import { lazyWithReload } from "../../lib/lazyWithReload";
 import { useViewTabActions } from "./useViewTabActions";
 import { useAddView, useOwnerTabs } from "./useAddView";
 import "./ViewTabs.css";
@@ -19,6 +19,9 @@ import { TextField } from "../ui";
 import { elementAtPoint } from "../../lib/documentAccess";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { requestSplitOpen, splitDrag } from "../../lib/splitViewStore";
+
+// The 「＋」 panel and its layout chooser load when it is first opened, not with the tab row (scripts/check-boot-bundle.mjs).
+const AddViewPanel = lazyWithReload(() => import("./AddViewPanel"));
 
 // The row of tabs at the left of a page's title strip (ViewStrip): 「內容」 first, then the
 // ways of seeing it that this page uses — whiteboard, table, calendar, board,
@@ -68,7 +71,7 @@ function AddViewButton({ ownerId, tabs, actions, fields, ownerKind, onSelect, on
         <Plus size={16} aria-hidden="true" />
         <span className="view-tab-add-label">{t("Add a view")}</span>
       </Pressable>
-      {open && <AddViewPanel popover={pop} source={addView} onEditFields={onEditFields} onClose={close} />}
+      {open && <Suspense fallback={null}><AddViewPanel popover={pop} source={addView} onEditFields={onEditFields} onClose={close} /></Suspense>}
     </>
   );
 }

@@ -17,6 +17,7 @@ import type { PaletteItem, PaletteAction } from "../lib/paletteItem";
 import { NOTE_TEMPLATES } from "../lib/noteTemplates";
 import type { AppMode, NotesView } from "./useUiMode";
 import { requestFocus } from "../lib/focus";
+import { openStickerPanel, stickerPanelAvailable } from "../lib/stickerPanelRequest";
 import { NOTE_COMMANDS, importedModules, noteCommandsOf, openQuickAddTask, openQuickCapture, slashInsertsOf, type ModuleTarget, type NoteCommand } from "../modules";
 import { useCanvasImported, useDailyNotesEnabled, useModuleFilter, useTasksEnabled } from "../hooks/useModuleFilter";
 import { containsTitle, rankByTitle } from "../lib/noteSearch";
@@ -215,6 +216,7 @@ export function useCommandPalette({
       group: "Templates",
       run: async () => { await cbRef.current.create?.("template", { templateId: tpl.id }); },
     })),
+    { kind: "action", id: "a-insert-sticker", label: t("Insert sticker…"), hint: "editor", group: "Actions", keywords: ["sticker", "貼紙", "貼圖"], when: stickerPanelAvailable, disabledReason: "Open a handwriting page or board first.", run: openStickerPanel },
     { kind: "action", id: "a-new-ink",   label: t("New handwritten note"),      hint: "action", group: "Actions",  keywords: ["pen", "ink", "write", "stylus", "手寫", "筆", "畫", "新增"], run: async () => { await cbRef.current.create?.("ink"); } },
     // shortcutId "daily-note" → real ⌘⇧D chord (was mislabeled ⌘D before).
     // Today's note: only while daily notes (日記) are on.

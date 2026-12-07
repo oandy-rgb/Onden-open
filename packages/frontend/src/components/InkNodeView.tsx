@@ -15,7 +15,7 @@ import { centeredIn, insertedSize, undoTarget, usePageImagesController, visibleP
 import { useImageUpload } from "../hooks/useImageUpload";
 import { InkRegionLayer, PageClipboardButtons, PageImageLayer, QUOTE_TOOL, SELECT_TOOL, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
 import { usePageClipboard } from "../hooks/usePageClipboard";
-import { SaveStickerButton } from "./stickers";
+import { SaveStickerButton, StickerPanelButton } from "./stickers";
 import { inkRegionEmbedText, titleNamesNote } from "../lib/inkRegionQuote";
 import { onInkRegionFocus, takeInkRegionFocus } from "../lib/inkRegionFocus";
 import { copyText } from "../lib/clipboard";
@@ -192,6 +192,13 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
     session, texts, pics, panel: wrapRef, readOnly,
     mainVisiblePage: () => bookRef.current?.mainVisiblePage() ?? null,
     pageSize: (key) => pagesRef.current.pages[key]?.size ?? null,
+    pageAtPoint: (x, y) => {
+      const hit = bookRef.current?.pageAt(x, y);
+      const size = hit && pagesRef.current.pages[hit.key]?.size;
+      if (!hit || !size) return null;
+      const rect = hit.element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 ? { key: hit.key, x: ((x - rect.left) / rect.width) * size.width, y: ((y - rect.top) / rect.height) * size.height } : null;
+    },
     onPasted: () => setToolState("select"),
   });
   const selecting = tool === "select" && !readOnly;
@@ -410,6 +417,7 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
         onRedo={redo}
         trailing={<>
           {selecting && <PageClipboardButtons canCopy={clip.frame !== null} canPaste onCopy={clip.copy} onPaste={clip.paste} />}
+          <StickerPanelButton surface="page" onPlace={clip.placeClip} />
           <PageMoreMenu
             fingerDraws={!input.stylusOnly}
             onToggleFingerDraws={input.toggleFingerDraws}

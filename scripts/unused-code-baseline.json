@@ -104,7 +104,7 @@
       "packages/backend/src/routes/mcpProtocol.ts": ["promptScope"],
       "packages/backend/src/routes/media.ts": ["PUBLIC_MEDIA_CACHE", "fileTooLargeBody"],
       "packages/backend/src/services/actorInvites.ts": ["INVITE_TTL_DAYS"],
-      "packages/backend/src/services/actorPrefs.ts": ["PREF_KEYS", "PrefKey"],
+      "packages/backend/src/services/actorPrefs.ts": ["PREF_KEYS"],
       "packages/backend/src/services/actors.ts": ["InviteLink", "SessionUser"],
       "packages/backend/src/services/adminAccounts.ts": ["ADMIN_CLI_ACTOR_ID", "AccountSummary", "assertPasswordAllowed"],
       "packages/backend/src/services/agentRuntime/api/index.ts": ["API_RUN_EFFECT"],

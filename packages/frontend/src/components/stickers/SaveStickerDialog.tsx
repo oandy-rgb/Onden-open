@@ -7,7 +7,8 @@ import { addToast } from "../../lib/appStore";
 import { stickerWriter, type StickerDraft } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { untitledTitle } from "../../lib/noteLabel";
-import { Button, Modal, TextField } from "../ui";
+import { Modal, TextField } from "../ui";
+import StickerFormFooter from "./StickerFormFooter";
 
 type Props = { content: StickerDraft["content"]; onClose: () => void };
 
@@ -43,11 +44,7 @@ export default function SaveStickerDialog({ content, onClose }: Props) {
           <span>{t("Sticker set")}</span>
           <TextField value={setName_} placeholder={t("Unsorted")} onChange={(e) => setSetName(e.target.value)} disabled={busy} data-sticker-set />
         </label>
-        {tooLong && <p className="confirm-dialog-message" role="alert">{t("A name can be at most {n} characters.", { n: STICKER_LIMITS.nameChars })}</p>}
-        <div className="confirm-dialog-actions">
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>{t("Cancel")}</Button>
-          <Button variant="primary" type="submit" disabled={busy || tooLong}>{busy ? t("Saving…") : t("Save")}</Button>
-        </div>
+        <StickerFormFooter tooLong={tooLong} busy={busy} onCancel={onClose} />
       </form>
     </Modal>
   );

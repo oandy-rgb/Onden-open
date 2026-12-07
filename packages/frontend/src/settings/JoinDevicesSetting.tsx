@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, reloadPage } from "../lib/api";
 import { peerPairing, type HubState } from "../lib/data";
+import { hubSyncSentence } from "../lib/peerStatus";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { useT } from "../lib/i18n";
 import { warnBeforeLeaving } from "../lib/pageHide";
@@ -72,9 +73,7 @@ export function JoinDevicesSetting() {
   const cancel = async () => { await peerPairing.cancel().catch(() => undefined); setState({ state: "none" }); setOpen(false); setProblem(null); };
 
   const title = tr("Join your devices");
-  if (state.state === "joined") {
-    return <DataRow title={title} hint={tr("This computer is joined to your server: {address}", { address: state.hubUrl })} note={tr("Version history, pictures and files do not go along yet.")} />;
-  }
+  if (state.state === "joined") return <JoinedDevice hubUrl={state.hubUrl} sync={state.sync} onSynced={setState} />;
   return (
     <DataRow
       title={title}
@@ -143,3 +142,38 @@ export function JoinDevicesSetting() {
     </DataRow>
   );
 }
+
+/** This computer once joined (§5.3): where its syncing stands, 「現在同步」, and what happens as Onden closes. The schedule syncs by itself (backend
+ *  services/peerSchedule.ts); the line is read again after a sync by hand, and every half minute while the row is open. */
+function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extract<HubState, { state: "joined" }>["sync"]; onSynced: (state: HubState) => void }) {
+  const tr = useT();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const timer = setInterval(() => { peerPairing.hubState().then((next) => { if (live && next) onSynced(next); }, () => undefined); }, READ_AGAIN_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [onSynced]);
+  const syncNow = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await peerPairing.syncNow();
+      const next = await peerPairing.hubState();
+      if (next) onSynced(next);
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : tr("Your server could not be reached. Check that this computer is on your own network, then try again."));
+    } finally { setBusy(false); }
+  };
+  return (
+    <DataRow
+      title={tr("My devices")}
+      hint={<><span role="status">{busy ? tr("Syncing…") : hubSyncSentence(sync)}</span><br />{tr("Your server: {address}", { address: hubUrl })}</>}
+      note={tr("Onden syncs once more before it closes; while it is closed, it does not sync. To remove a device, use My devices on your phone or on the server's page. Version history, pictures and files do not go along yet.")}
+      action={<Button type="button" variant="secondary" onClick={() => void syncNow()} disabled={busy}>{tr("Sync now")}</Button>}
+    >
+      {problem && <FieldError>{problem}</FieldError>}
+    </DataRow>
+  );
+}
+const READ_AGAIN_MS = 30_000;

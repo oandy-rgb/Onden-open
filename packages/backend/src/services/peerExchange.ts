@@ -342,10 +342,12 @@ export function thisDevice(workspaceId: string): DeviceSteps {
   };
 }
 
-/** The code of a refusal (a CodedStatusError, or what a transport threw with a `code`), or null for anything else. */
+/** The code of a refusal (a CodedStatusError, or what a transport threw with a `code`), or null for anything else. Refusal codes are lower-case words
+ *  (`peer_revoked`); a database's SQLSTATE (`57014`, `40P01`) or a system error (`ECONNRESET`) also has a `code` and is a fault, not a refusal: it is thrown on, and
+ *  the schedule backs off (services/peerSchedule.ts). */
 const codeOf = (e: unknown): string | null => {
   const code = (e as { code?: unknown } | null)?.code;
-  return typeof code === "string" ? code : null;
+  return typeof code === "string" && /^[a-z][a-z_]*$/.test(code) ? code : null;
 };
 
 /** Run `step`; a refusal becomes the outcome (what stopped the exchange), anything else is thrown on. */

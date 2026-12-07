@@ -32,7 +32,6 @@ const UNREGISTERED: readonly string[] = [
   "lib/data/incomingStatus.ts",
   "lib/data/notePurge.ts",
   "lib/data/optimisticFields.ts",
-  "lib/data/peerPairing.ts",
   "lib/data/queryCache.ts",
   "lib/data/sendingHere.ts",
   "lib/data/serverTruth.ts",

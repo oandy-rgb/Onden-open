@@ -140,6 +140,18 @@ export const AI_NAME_MAX = 80;
 /** A device's name as the owner's phone shows it when it asks to be added, and as the device list keeps it (sync_peer_requests and sync_peers: the CHECK
  *  of migrations 233 and 234 says the same, and peerPairing.integration.test.ts compares them). */
 export const DEVICE_NAME_MAX = 80;
+/** What a device last saw of its exchanges with its server (backend services/peerSchedule.ts hubSyncOf; the desktop's Settings › My devices, frontend
+ *  lib/peerStatus.ts). `refusal` is a server code that only picks the sentence the screen shows; it is never shown. Times are ISO strings.
+ *    never     joined, no exchange yet          synced    the last one went through
+ *    retrying  no answer; tried again by itself waiting   refused for a reason that may end by itself; asked again by itself
+ *    stopped   refused for a reason the owner has to act on; nothing runs by itself until a sync by hand goes through */
+export type PeerHubSync = { standing: "never" | "synced" | "retrying" | "waiting" | "stopped"; lastSyncAt: string | null; refusal: string | null; nextTryAt: string | null };
+/** One of the owner's devices on the server's list (backend services/peerAdmission.ts listMyDevices; frontend settings/MyDevicesSetting.tsx). `id` is only the
+ *  handle of its buttons, never shown; `refusal` only picks a sentence. */
+export type PeerDevice = {
+  id: string; name: string; kind: "desktop" | "browser" | "server";
+  standing: "joining" | "synced" | "refused" | "two_copies" | "restored"; lastSyncAt: string | null; refusal: string | null;
+};
 
 /** The fields a note row carries on its top level (everything else is an
  *  attribute). The saved-view filter, sort and column rules on the server

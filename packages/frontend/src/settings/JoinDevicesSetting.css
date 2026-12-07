@@ -27,3 +27,13 @@
   .join-devices-pair { flex-direction: column; align-items: stretch; }
   .join-devices-pair .qr-code { flex: none; width: min(100%, 14rem); margin-inline: auto; }
 }
+/* Settings › Your data › My devices on the server's page (MyDevicesSetting.tsx): one line per computer, its name and kind, where it stands, and its two buttons,
+   which wrap under the words when the row is narrow (a phone). */
+.my-devices { display: flex; flex-direction: column; gap: var(--ac-space-4); margin: 0; padding: 0; list-style: none; }
+.my-devices-item { display: flex; flex-wrap: wrap; gap: var(--ac-space-3) var(--ac-space-5); align-items: center; justify-content: space-between; }
+.my-devices-text { display: flex; flex-direction: column; gap: var(--ac-space-1); min-width: 0; flex: 1 1 14rem; }
+.my-devices-text p { margin: 0; line-height: var(--ac-lh-ui); overflow-wrap: anywhere; }
+.my-devices-name { font-weight: var(--ac-fw-semibold); }
+.my-devices-kind { margin-inline-start: var(--ac-space-3); font-weight: normal; font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
+.my-devices-status { font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
+.my-devices-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-3); }

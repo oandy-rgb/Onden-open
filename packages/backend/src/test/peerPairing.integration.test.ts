@@ -147,7 +147,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
     setSwitch(false);
     const before = await pairingState();
     const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
-    expect(peerRoutes.length).toBeGreaterThanOrEqual(15);
+    expect(peerRoutes.length).toBeGreaterThanOrEqual(18);
     for (const r of peerRoutes) {
       const path = r.path.replace(/:[A-Za-z_]+/g, device.requestId);
       const body = r.method === "GET" ? undefined : {};
@@ -181,6 +181,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         "GET /api/peer/snapshot": ["device credential"],
         "POST /api/peer/joined": ["device credential"],
         "POST /api/peer/have": ["device credential"], "POST /api/peer/pull": ["device credential"], "POST /api/peer/push": ["device credential"],
+        "GET /api/peer/devices": ["owner"], "PATCH /api/peer/devices/:id": ["owner"], "DELETE /api/peer/devices/:id": ["owner"],
         "GET /api/peer/hub": ["owner"], "POST /api/peer/hub/pair": ["owner"], "POST /api/peer/hub/collect": ["owner"], "POST /api/peer/hub/join": ["owner"], "POST /api/peer/hub/cancel": ["owner"], "POST /api/peer/hub/exchange": ["owner"],
       };
       const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
@@ -191,9 +192,11 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         for (const [who, cred] of Object.entries(credentials)) {
           // bodies a route refuses (400, 404) once past the door, so no allowed pair writes anything: an empty pairing request, a wrong secret, digits for no request,
           // a cut never served; the hub routes of this database ask a server that is not there and refuse before they write
-          const body = r.path.endsWith("/confirm") ? { code: "000000" } : r.path.endsWith("/joined") ? { cut: -1 } : r.path.endsWith("/hub/pair") ? { hubUrl: "ftp://nowhere", name: "x" } : {};
-          // digits for a request nobody made: the owner is told it is unknown (past the door) and no attempt is counted on any request
-          const path = r.path.replace(":requestId", r.path.endsWith("/confirm") ? randomUUID() : pending.requestId);
+          const body = r.path.endsWith("/confirm") ? { code: "000000" } : r.path.endsWith("/joined") ? { cut: -1 } : r.path.endsWith("/hub/pair") ? { hubUrl: "ftp://nowhere", name: "x" }
+            : r.path.startsWith("/api/peer/devices/") ? { name: "Renamed" } : {};
+          // digits for a request nobody made: the owner is told it is unknown (past the door) and no attempt is counted on any request; a device nobody added
+          // (the owner is told it is unknown: nothing renamed or removed)
+          const path = r.path.replace(":requestId", r.path.endsWith("/confirm") ? randomUUID() : pending.requestId).replace(":id", randomUUID());
           const res = r.path === "/api/peer/snapshot" && who === "device credential" ? { status: 200 } : await call(path, cred, { method: r.method, body: r.method === "GET" ? undefined : body });
           if (res.status !== 401 && res.status !== 403) passed.push(`${r.method} ${r.path} ${who}`);
         }
@@ -475,6 +478,32 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
     expect((await collect({ requestId: device.requestId, secret: randomBytes(32).toString("base64url") })).json.error).toBe("peer_request_unknown");
     const after = await pairingState();
     expect({ ...after, tickets: "" }).toEqual({ ...before, tickets: "" });
+  });
+
+  describe("removing (transport batch 10)", () => {
+    it("the owner removes a device on the list; its credential opens nothing, and the same node is never paired again (asked again: refused, nothing written)", async () => {
+      const device = await addedDevice("removed then asked again");
+      const id = (await q<{ id: string }>(`SELECT id::text FROM sync_peers WHERE peer_node = $1`, [device.node])).rows[0]!.id;
+      const removed = await call(`/api/peer/devices/${id}`, owner(), { method: "DELETE" });
+      expect([removed.status, removed.json], removed.text).toEqual([200, { removed: true }]);
+      expect((await call("/api/peer/snapshot", { bearer: device.credential })).status).toBe(401);
+
+      // the same node asks to be added again: refused at the request (this centre knows the node) or, if a request slipped in, at the owner's confirmation
+      const before = await pairingState();
+      const secret = randomBytes(32).toString("base64url");
+      const asked = await call("/api/peer/pair/request", nobody, { method: "POST", body: { node: device.node, kind: "desktop", name: "again", secretHash: sha256(secret) } });
+      if (asked.status === 200) {
+        const again = { node: device.node, secret, secretHash: sha256(secret), requestId: asked.json.requestId as string };
+        const confirmed = await confirm(again);
+        expect([confirmed.status, confirmed.json.error]).toEqual([409, expect.stringMatching(/^peer_(already_paired|node_known)$/)]);
+      } else {
+        expect([asked.status, asked.json.error]).toEqual([409, "peer_node_known"]);
+        expect(await pairingState()).toEqual(before);
+      }
+      expect((await q<{ vouched_by: string; revoked: boolean }>(
+        `SELECT o.vouched_by, p.revoked_at IS NOT NULL AS revoked FROM sync_origins o JOIN sync_peers p ON p.peer_node = o.origin WHERE o.origin = $1`, [device.node])).rows)
+        .toEqual([{ vouched_by: "revoked", revoked: true }]);
+    });
   });
 
   describe("joining", () => {

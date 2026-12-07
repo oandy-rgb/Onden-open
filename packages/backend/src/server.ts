@@ -6,6 +6,8 @@ import { PERMANENT_DELETE_BATCHES_1_TO_6_MERGED, UNFINISHED_TRANSPORT_TEST, peer
 import { countVersionMisses } from "./spine/noteVersions.js";
 import { config, isTest } from "./config.js";
 import { startPeriodicJob } from "./backgroundJobs.js";
+import { hubScheduleDeps, isDesktopBackend } from "./services/peerJoin.js";
+import { startPeerSchedule } from "./services/peerSchedule.js";
 import { startOutboxReconciler } from "./services/outbox.js";
 import { startRowChangeListener } from "./services/rowsChanged.js";
 import { repairBlockMarkers } from "./services/blockMarkerRepair.js";
@@ -144,6 +146,9 @@ if (!isTest()) {
   // remaining `^id` out of the notes' text into anchors (services/blockMarkerRepair.ts, blockIdMigration.ts).
   // First run soon after boot: until a note is converted its marks show as text.
   startPeriodicJob({ name: "block-marker-repair", everyMs: 6 * 60 * 60 * 1000, runFirstAfterMs: 5_000, exclusive: true }, async () => { await repairBlockMarkers(); });
+  // A desktop exchanges with the centre it joined by itself (services/peerSchedule.ts): at start, after its writes, every two minutes, with a backoff when the
+  // server does not answer. One small read every few seconds while ONDEN_PEER_TRANSPORT is on and this computer joined, nothing otherwise; a server never does.
+  if (isDesktopBackend()) startPeerSchedule(hubScheduleDeps);
   const hostname = config.listenHost();
   serve({ fetch: app.fetch, port, hostname });
   log.info("boot", `Onden backend listening on ${hostname ?? "all interfaces"}:${port}`);

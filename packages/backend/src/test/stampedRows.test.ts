@@ -1,7 +1,8 @@
 // The database form of a row's merge (spine/stampedMerge/rows.ts mergeRow) gives what the pure store gives (store.ts mergeStore) for the same writes: the same fields with the same heads, and the same
 // answer to "does the row exist", for the cases of the merge tests (concurrent edits, a delete against an edit, a row made on two nodes) and for random histories.
-// A row made again over a permanent delete is not here: the store keeps generations and the database does not until batch 3 of the permanent-delete redesign
-// (store.ts header); the database's own rule for it is pinned by its integration tests (stampedRowsOnRemadeNote and the others of the proposal's §1.2). No database.
+// A row made again over a permanent delete is not compared here field by field (the database form stores a creation's values in the row, not in `*`, and the
+// store keeps every life event): both keep generations since batch 3 of the permanent-delete redesign (migration 262); rows.ts's own laws over such histories are in
+// stampedMergeAlgebra, and the database's results in its integration tests (stampedRowsOnRemadeNote and the others of the proposal's §6.3). No database.
 import { describe, expect, it } from "vitest";
 import { type ConflictRules, type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, rowOf, writeField, STAR, addressKey } from "../spine/stampedMerge/store.js";
 import { type Cell, type ConflictRule, type Stamp, type Unit, canonical, conflictsOf, rejectReason, stampKey } from "../spine/stampedMerge/unit.js";

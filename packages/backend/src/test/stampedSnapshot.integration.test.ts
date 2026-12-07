@@ -294,7 +294,7 @@ describe.skipIf(!isTestDb)("a stamped snapshot import refuses what is wrong and 
     const page = clone(cap.pages[0]!);
     const row = page.items.find((i) => i.kind === "row" && i.stamps.length > 0);
     if (row?.kind === "row") row.stamps[0]!.origin = own;
-    else page.items.push({ kind: "tombstone", table: "spaces", stamp: { label: "spaces", rowKey: "x", field: "*", origin: own, seq: 1, wall: 1, counter: 0, author: null, device: null, deleted: true, saw: {}, meta: null, heads: [] } });
+    else page.items.push({ kind: "life", table: "spaces", stamp: { label: "spaces", rowKey: "x", field: "*", origin: own, seq: 1, wall: 1, counter: 0, author: null, device: null, deleted: true, saw: {}, meta: null, heads: [] }, shredded_key: null });
     await expect(apply(node, page)).rejects.toThrow(/made on this node/);
     await abandon(node);
   }, 60_000);
@@ -306,8 +306,8 @@ describe.skipIf(!isTestDb)("a stamped snapshot import refuses what is wrong and 
     const stampOf = (pages: StampedPage[]) => { const row = firstRow(pages, "content_nodes"); if (row.kind !== "row") throw new Error(); return row; };
     const withRow = (edit: (page: StampedPage) => void) => { const page = clone(page0); edit(page); return page; };
     const cases: [string, StampedPage, RegExp][] = [
-      ["a third origin", withRow((p) => { p.items.push({ kind: "tombstone", table: "spaces", stamp: { label: "spaces", rowKey: "k", field: "*", origin: "someone-else", seq: 1, wall: 1, counter: 0, author: null, device: null, deleted: true, saw: {}, meta: null, heads: [] } }); }), /does not vouch/],
-      ["one stamp number, two contents", withRow((p) => { const s = { label: "spaces", rowKey: "k", field: "*", origin: cap.summary.source, seq: 9, wall: 1, counter: 0, author: null, device: null, deleted: true, saw: {}, meta: null, heads: [] }; p.items.push({ kind: "tombstone", table: "spaces", stamp: s }, { kind: "tombstone", table: "spaces", stamp: { ...s, rowKey: "k2", wall: 2 } }); }), /two different contents/],
+      ["a third origin", withRow((p) => { p.items.push({ kind: "life", table: "spaces", stamp: { label: "spaces", rowKey: "k", field: "*", origin: "someone-else", seq: 1, wall: 1, counter: 0, author: null, device: null, deleted: true, saw: {}, meta: null, heads: [] }, shredded_key: null }); }), /does not vouch/],
+      ["one stamp number, two contents", withRow((p) => { const s = { label: "spaces", rowKey: "k", field: "*", origin: cap.summary.source, seq: 9, wall: 1, counter: 0, author: null, device: null, deleted: true, saw: {}, meta: null, heads: [] }; p.items.push({ kind: "life", table: "spaces", stamp: s, shredded_key: null }, { kind: "life", table: "spaces", stamp: { ...s, rowKey: "k2", wall: 2 }, shredded_key: null }); }), /two different contents/],
       ["a table that is not carried", withRow((p) => { p.items.push({ kind: "row", table: "domain_events", values: { id: 1 }, stamps: [] }); }), /does not carry/],
       ["a column that is not carried", withRow((p) => { (p.items.find((i) => i.kind === "row" && i.table === "workspaces") as { values: Record<string, unknown> }).values.membership_epoch = 99; }), /does not carry/],
       ["a row of another workspace", withRow((p) => { p.items = [{ kind: "row", table: "spaces", values: { ...(firstRow([page0], "spaces") as { values: Record<string, unknown> }).values, workspace_id: "00000000-0000-4000-8000-000000000000" }, stamps: [] }]; }), /another workspace/],
@@ -421,7 +421,7 @@ describe.skipIf(!isTestDb)("a stamped snapshot import refuses what is wrong and 
       const system = (await q<{ id: string }>(`SELECT id::text FROM actors WHERE workspace_id = $1 AND type = 'agent' LIMIT 1`, [ws])).rows[0]!.id;
       const node = (await q<{ node_id: string }>(`SELECT node_id FROM sync_node`)).rows[0]!.node_id;
       // what a background job's write leaves: a stamp of this node with the System account as its author
-      await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted) VALUES ($1, 'spaces', 'background-job-row', '*', $2, 900001, 1, 0, $3, NULL, false)`, [ws, node, system]);
+      await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, parts) VALUES ($1, 'spaces', 'background-job-row', '*', $2, 900001, 1, 0, $3, NULL, false, 1)`, [ws, node, system]);
     });
     await join(worked);
     await abandon(worked);

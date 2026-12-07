@@ -41,6 +41,7 @@ export const ENDING_NOT_RECEIVING: Record<string, string> = {
   applyStampedPage: "writes one page of a join's snapshot, which is not taken until markJoinDone (wrapped) finishes the join; a join cancelled before that leaves nothing taken",
   cancelJoin: "throws away a join that did not finish: nothing received stays",
   admitSyncNode: "records that a node may send (the pairing step): no data of the sender is written",
+  genProblem: "checks the form of the generations the stamps of a package say (pure); writes nothing",
 };
 
 /** One thing the ending found (helpers/stampedEnding.ts). It runs every step on every node and reports each of these; a pinned finding (ENDING_FAILS) takes out

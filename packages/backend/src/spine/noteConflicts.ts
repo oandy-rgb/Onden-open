@@ -1,13 +1,13 @@
 // A note whose units hold two versions nobody has chosen between (two devices changed the same note without seeing each other): which notes, and a person's choice of
 // the version this device shows, which ends the conflict on every device the choice reaches. The one definition of "two versions" is the merge core's (stampedMerge
-// unit.ts conflictsOf): what a list shows as a conflict is exactly what refuses a system or AI write (migration 240 sync_stamp_put_over, ON001), with one exception:
-// the row's `*`, which this list does not read (below) but the database still refuses a system write over when it holds another head (a creation beside a delete).
+// unit.ts conflictsOf): what a list shows as a conflict is exactly what refuses a system or AI write (migration 262 sync_stamp_put_over, ON001), with one exception:
+// the row's `*`, which this list does not read (below) but the database still refuses a system write over when it holds another head of the same generation (two
+// nodes deleted and made it in one generation without seeing each other).
 //
 // Covered: the note's own row (content_nodes: title, text, place, …; its JSON keys) and its anchors unit (note_anchor_places). Units of other tables keyed on the note
-// (attributes, positions, tags) are not looked at here. The row's `*` is not read: it holds the row's life events (its creations, deletes, and a holder's re-send of
-// them), not a value anyone chooses between (permanent-delete redesign §2.2). conflictsOf counts only the heads of one generation, but the database's cells carry no
-// generation yet (every one is generation 1), so today an earlier generation's write the delete had not seen is still listed as a second version (stampedMerge
-// README 「刪除之後再建立」); it leaves the list once the cells carry their generation (batch 3 of the redesign).
+// (attributes, positions, tags) are not looked at here. The row's `*` is not read: it holds the row's life events (its creations and deletes), not a value anyone
+// chooses between (permanent-delete redesign §2.2). conflictsOf counts only the heads of the generation the unit shows: every stamp carries its generation (migration
+// 262), so a write of an earlier generation, which the merge keeps but never shows on a later one, is never a second version (stampedMerge README 「刪除之後再建立」).
 //
 // A body whose heads merged cleanly (the note shows them merged, services/shownBody.ts kind 'merged') is not a conflict: `spine/` may not read that projection
 // (guards/shownBodyNeverTravels), so the caller reads which notes have one and names them (`mergedBodies`); their body unit and anchors unit (carried onto the

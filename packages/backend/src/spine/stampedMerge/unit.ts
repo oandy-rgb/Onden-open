@@ -28,7 +28,7 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
  * seen of the row (rules/). It travels with the write, is part of its identity, and is never compared when deciding
  * whether two writes say the same thing.
  */
-export type Cell<V extends Json = Json> = { stamp: Stamp; saw: Saw; deleted: boolean; value: V | null; meta?: Json; valueless?: true; gen?: number; parts?: number };
+export type Cell<V extends Json = Json> = { stamp: Stamp; saw: Saw; deleted: boolean; value: V | null; meta?: Json; valueless?: true; gen?: number; genOther?: number; parts?: number };
 /**
  * `parts`: how many elements the write's (origin, seq) wrote in all, the same on each of them (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.11
  * `Dot`, and its table of where the model and the implementation differ): one per cell the change wrote, so a creation counts 1 (its fields travel inside its `*`
@@ -38,9 +38,12 @@ export type Cell<V extends Json = Json> = { stamp: Stamp; saw: Saw; deleted: boo
  * Absent on the database path and on cells made outside a counted local change. The gate: a positive integer (`rejectReason`), and one number per write (store.ts).
  */
 /**
- * `gen`: which generation of its row the write was made in (life.ts; docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.2). Read as 1 when absent:
- * a value from before stamps, and every cell of the database path, which does not carry generations yet (batch 3 of that proposal). A write only ever covers writes of
- * its own generation (`covers`), so a `saw` never reaches across a permanent delete.
+ * `gen`: which generation of its row the write was made in (life.ts; docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.2). Read as 1 when absent
+ * (a cell of a pure store made without one). On the database path every stamp carries it (migration 262): a row of its own its own generation, a row that hangs on
+ * a note its NOTE's (the owner's Q10: such a row is a unit of its note in the model, §2.11 `Unit`). A write only ever covers writes of its own generation (`covers`),
+ * so a `saw` never reaches across a permanent delete.
+ * `genOther`: only on the database path, for a row that hangs on two notes (a link, a note's tag): the second note's generation. The pure core never reads it; the
+ * database merge shows such a row only while both notes are in the generations its writes carry (dbRows.ts). Part of the write's identity like `gen`.
  */
 export const cellGeneration = (c: Pick<Cell, "gen">): number => c.gen ?? 1;
 /**
@@ -131,23 +134,14 @@ export function rejectReason(c: Cell): Rejection | null {
   if (c.deleted && c.value !== null) return "malformed";
   if (c.valueless && (c.deleted || c.value !== null || isGenesis(c))) return "malformed"; // a tombstone and a genesis value say what they are
   if (c.saw[s.origin] !== undefined && c.saw[s.origin]! >= s.seq && !isGenesis(c)) return "malformed"; // a write cannot have seen itself or a later write of its own node
-  // a re-send is a creation's copy beside the heads (never a tombstone, never genesis) and covers nothing: it settles nothing, so it can never take a head's place
-  if (isResent(c) && (c.deleted || isGenesis(c) || Object.keys(c.saw).length > 0)) return "malformed";
   if (c.gen !== undefined && !(Number.isSafeInteger(c.gen) && c.gen >= 1)) return "malformed";
+  if (c.genOther !== undefined && !(Number.isSafeInteger(c.genOther) && c.genOther >= 1)) return "malformed";
   if (c.parts !== undefined && !(Number.isSafeInteger(c.parts) && c.parts >= 1)) return "malformed";
   return null;
 }
 
-/**
- * A row's `*` sent again by a node that holds the row (README 「筆記以同一個 id 重建時，握有掛在它上面的列的節點把它們再送出」): a new stamp of the holder whose only job
- * is to make the row travel whole again (a stamp above what any node holds of the holder). It sits BESIDE the heads of `*` (its `saw` is empty: it covers nothing,
- * rejectReason) and says nothing of its own: it ranks below every head that is not a re-send (byWinner), so it is never the row's creation, never shown over a
- * delete, and nothing follows it (a field without a unit of its own follows the creations: rows.ts fieldsOf, dbUnits.ts readUnit).
- */
-export const isResent = (c: Cell): boolean => (c.meta as { resent?: unknown } | null | undefined)?.resent === true;
-/** Largest first; equal stamps (only genesis against genesis) fall back to the content so the order is still total. A re-send ranks below every head that is not one
- *  (isResent): a delete another node wrote after one holder's re-send is not undone by a second holder's later re-send. */
-const byWinner = (a: Cell, b: Cell): number => Number(isResent(a)) - Number(isResent(b)) || compareStamps(b.stamp, a.stamp) || (cellText(a) < cellText(b) ? 1 : -1);
+/** Largest first; equal stamps (only genesis against genesis) fall back to the content so the order is still total. */
+const byWinner = (a: Cell, b: Cell): number => compareStamps(b.stamp, a.stamp) || (cellText(a) < cellText(b) ? 1 : -1);
 /** Heads in the order a unit holds them (the winner first): for a caller that has the heads already (stored or carried) and only orders them. */
 export const inWinnerOrder = (cells: readonly Cell[]): Cell[] => [...cells].sort(byWinner);
 

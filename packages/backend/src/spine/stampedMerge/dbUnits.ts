@@ -19,7 +19,7 @@
 
 import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.js";
 import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, KEPT_REF_UNITS, RETIRED_STAMP_LABELS, keptRefSql, type DerivedColumns } from "../snapshotTables.js";
-import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, genesisName, isResent, isGenesis, maximalHeads, mergeUnit, settleHeads } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, genesisName, isGenesis, maximalHeads, mergeUnit, settleHeads } from "./unit.js";
 import { type StoreMerge, type UnitAddress, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
 import { chooseAnchorHead, parseAnchorUnit } from "./anchorUnit.js";
@@ -29,6 +29,8 @@ import { isValidOrderKey } from "@onden/markdown/contract";
 import { sha256Hex } from "../../utils.js";
 import { STAMPED_ATTRIBUTE_SOURCES, stampedAttributeSourceSql } from "../attributeSource.js";
 
+/** A column that names the note a row hangs on, or a row of another hanging table whose note it is (RowSource `hangsOn`). */
+type NoteRef = string | { of: "block_nodes" | "ai_edit_suggestions"; column: string };
 /** One column of a row key, in the order `sync_key` (migration 194) joins them with '/'. Every part but the last is a uuid (36 characters), so a key is split without guessing. */
 type KeyPart = { column: string; type: "uuid" | "text" };
 /** How a row names its workspace, the same three forms as the stamp trigger's `sync_workspace` argument (migration 199): a column, the note one of its columns names, or the space one names. */
@@ -94,6 +96,11 @@ export type RowSource = {
   /** Carried columns of a row that are this node's own: when the same row was made twice and the other creation wins, its carried values replace the row's creation
    *  columns but never these (spine/snapshotSql.ts overwriteCarriedColumns `keep`; the units' columns are kept anyway, their own merge decides them). */
   ownColumns?: readonly string[];
+  /** The notes a row of this source hangs on (a foreign key to content_nodes that cascades, directly or through another hanging table), in the order migration
+   *  262's sync_hung_notes gives them: per note, the columns that may name it (the first that is set), each a note column or a column naming a row of another
+   *  hanging table whose note it is. Its writes carry those notes' generations, not one of its own (the owner's Q10; README 「刪除之後再建立」). Unset: a row of its
+   *  own, whose `*` is its life. stampGenerations.integration.test.ts compares how many with sync_hangs_on_notes in the database. */
+  hangsOn?: readonly (readonly NoteRef[])[];
 };
 /** How a merge compares two copies of one write of each unit a source declares `clearedOnDelete` (rows.ts mergeRow). */
 export const clearedOf = (src: RowSource): ReadonlyMap<string, { composite: boolean; columns: readonly string[] }> =>
@@ -320,22 +327,22 @@ export const UNIT_SOURCES: readonly RowSource[] = [
     // the slug a node shows is settled after the write-back (above); order_stamp follows the `sort` unit (the clock of the write that set the order key), not the creation
     ownColumns: ["order_stamp", "slug"] },
   { label: "node_attributes", table: "node_attributes", key: [{ column: "node_id", type: "uuid" }, { column: "key", type: "text" }], workspace: ws(),
-    fields: { value: "value", type: "value_type", inheritable: "is_inheritable" }, where: stampedAttributeSourceSql("t"), rows: true, check: { row: checkAttribute } },
-  { label: "node_tags", table: "node_tags", key: [{ column: "node_id", type: "uuid" }, { column: "tag_id", type: "uuid" }], workspace: { viaNode: "node_id" }, fields: {}, rows: true, check: NO_RULES_OF_ITS_OWN },
+    hangsOn: [["node_id"]], fields: { value: "value", type: "value_type", inheritable: "is_inheritable" }, where: stampedAttributeSourceSql("t"), rows: true, check: { row: checkAttribute } },
+  { label: "node_tags", table: "node_tags", key: [{ column: "node_id", type: "uuid" }, { column: "tag_id", type: "uuid" }], workspace: { viaNode: "node_id" }, hangsOn: [["node_id"], ["tag_id"]], fields: {}, rows: true, check: NO_RULES_OF_ITS_OWN },
   { label: "node_edges", table: "node_edges", key: [{ column: "source_node_id", type: "uuid" }, { column: "target_node_id", type: "uuid" }, { column: "edge_type", type: "text" }], workspace: ws(),
-    fields: { status: "status" }, where: "t.origin = 'manual'", rows: true, check: NO_RULES_OF_ITS_OWN },
-  { label: "note_pointers", table: "note_pointers", key: uuidKey(), workspace: ws(), fields: { sort: "order_key", prefix: "display_prefix" }, rows: true, check: { row: checkOrderKey } },
+    hangsOn: [["source_node_id"], ["target_node_id"]], fields: { status: "status" }, where: "t.origin = 'manual'", rows: true, check: NO_RULES_OF_ITS_OWN },
+  { label: "note_pointers", table: "note_pointers", key: uuidKey(), workspace: ws(), hangsOn: [["parent_id"], ["target_id"]], fields: { sort: "order_key", prefix: "display_prefix" }, rows: true, check: { row: checkOrderKey } },
   { label: "node_positions", table: "node_positions", key: [{ column: "node_id", type: "uuid" }, { column: "surface", type: "text" }], workspace: ws(),
-    fields: { position: "x+y", look: "width+height+color+folded", sub_canvas: "sub_canvas_id" }, rows: true, check: NO_RULES_OF_ITS_OWN },
+    hangsOn: [["node_id"]], fields: { position: "x+y", look: "width+height+color+folded", sub_canvas: "sub_canvas_id" }, rows: true, check: NO_RULES_OF_ITS_OWN },
   // A body write's anchors and paragraph rows (migration 215): ids minted once by the writer, carried, adopted by the receiver. The places of a note's anchors are ONE
   // unit (note_anchor_places), written by the same transaction as the body, so a head of it is the whole set of anchors of one body; an anchor row's place is its
   // expansion (expandAnchorUnits below, for every note a bundle bears on: `bearsOn`). Before function_refs (a card names its paragraph row) and the paragraph tags.
-  { label: "note_anchor_places", table: "note_anchor_places", key: uuidKey("note_id"), workspace: ws(), goesWithNote: "note_id", fields: { places: "places" }, rows: true,
+  { label: "note_anchor_places", table: "note_anchor_places", key: uuidKey("note_id"), workspace: ws(), goesWithNote: "note_id", hangsOn: [["note_id"]], fields: { places: "places" }, rows: true,
     check: { row: checkAnchorUnit, bodiesOf: "row" }, expand: expandAnchorUnits },
-  { label: "block_anchors", table: "block_anchors", key: [{ column: "anchor_id", type: "text" }], workspace: ws(), goesWithNote: "note_id", fields: { note: "note_id" }, rows: true,
+  { label: "block_anchors", table: "block_anchors", key: [{ column: "anchor_id", type: "text" }], workspace: ws(), goesWithNote: "note_id", hangsOn: [["note_id"]], fields: { note: "note_id" }, rows: true,
     check: { row: checkAnchor }, bearsOn: { on: "note_anchor_places", field: "note" } },
   { label: "block_nodes", table: "block_nodes", key: uuidKey(), workspace: ws(), goesWithNote: "note_id",
-    fields: { note: "note_id", anchor: "anchor_id", ref: "block_ref", task: "task_id", detached: "detached_note_id+detached_tags" }, rows: true,
+    hangsOn: [["note_id"]], fields: { note: "note_id", anchor: "anchor_id", ref: "block_ref", task: "task_id", detached: "detached_note_id+detached_tags" }, rows: true,
     clearedOnDelete: { task: ["task_id"], detached: ["detached_note_id"] },
     // a row made for the same anchor on two nodes has the same id (derivedIdName.blockNode), so these clash only after a rename or for rows made before that rule
     naturalKeys: [
@@ -344,10 +351,10 @@ export const UNIT_SOURCES: readonly RowSource[] = [
       { name: "block_nodes_task_uq", columns: ["{t}.task_id"], where: "{t}.task_id IS NOT NULL" },
       { name: "block_nodes_detached_uq", columns: ["{t}.detached_note_id"], where: "{t}.detached_note_id IS NOT NULL" },
     ], check: { row: checkParagraph } },
-  { label: "block_node_tags", table: "block_node_tags", key: [{ column: "block_node_id", type: "uuid" }, { column: "tag_id", type: "uuid" }], workspace: ws(), fields: {}, rows: true,
+  { label: "block_node_tags", table: "block_node_tags", key: [{ column: "block_node_id", type: "uuid" }, { column: "tag_id", type: "uuid" }], workspace: ws(), hangsOn: [[{ of: "block_nodes", column: "block_node_id" }], ["tag_id"]], fields: {}, rows: true,
     check: NO_RULES_OF_ITS_OWN },
   { label: "function_refs", table: "function_refs", key: uuidKey(), workspace: ws(),
-    fields: { function: "function_id", instance: "instance", holder: "holder_node_id", space: "holder_space_id" }, rows: true,
+    hangsOn: [["holder_node_id", { of: "block_nodes", column: "holder_block_id" }]], fields: { function: "function_id", instance: "instance", holder: "holder_node_id", space: "holder_space_id" }, rows: true,
     naturalKeys: [
       { name: "function_refs_holder_unique", columns: ["COALESCE({t}.holder_node_id, {t}.holder_space_id, {t}.holder_block_id)", "{t}.function_id", "{t}.instance"] },
       { name: "function_refs_view_instance_unique", columns: ["{t}.holder_node_id", "{t}.instance"], where: "{t}.instance <> '' AND {t}.holder_node_id IS NOT NULL" },
@@ -365,26 +372,26 @@ export const UNIT_SOURCES: readonly RowSource[] = [
     fields: { seen: "seen+seen_at" }, rows: true, conflicts: "later-wins", check: { row: checkSeenMark } },
   { label: "external_calendars", table: "external_calendars", key: uuidKey(), workspace: ws(), fields: { name: "name", color: "color", enabled: "enabled" }, rows: true, check: NO_RULES_OF_ITS_OWN },
   { label: "actor_module_settings", table: "actor_module_settings", key: [{ column: "actor_id", type: "text" }, { column: "tag_id", type: "uuid" }], workspace: { viaNode: "tag_id" },
-    fields: { settings: "settings" }, rows: true, check: NO_RULES_OF_ITS_OWN },
+    hangsOn: [["tag_id"]], fields: { settings: "settings" }, rows: true, check: NO_RULES_OF_ITS_OWN },
   // The tables a snapshot carried with genesis stamps only (migration 236; own-node transport §2.11). Each unit is ONE write of the product: merging its parts would
   // make a state nobody wrote (a review half from each node, a decision without who made it).
-  { label: "ai_edit_suggestions", table: "ai_edit_suggestions", key: uuidKey(), workspace: ws(), fields: {}, rows: true, check: { row: checkSuggestion } },
+  { label: "ai_edit_suggestions", table: "ai_edit_suggestions", key: uuidKey(), workspace: ws(), hangsOn: [["node_id"]], fields: {}, rows: true, check: { row: checkSuggestion } },
   // the decision a write made, and the acceptance on its own (written once): the shown status is accepted whenever an acceptance is there (the owner's decision of
   // 2026-11-23), worked out after every table is in (`expand`: migration 236 ai_edit_suggestion_items_settle)
   { label: "ai_edit_suggestion_items", table: "ai_edit_suggestion_items", key: uuidKey(), workspace: ws(),
-    fields: { decision: "written_status+written_decided_by+written_decided_at", accepted: "accepted+accepted_at+accepted_by" }, rows: true,
+    hangsOn: [[{ of: "ai_edit_suggestions", column: "suggestion_id" }]], fields: { decision: "written_status+written_decided_by+written_decided_at", accepted: "accepted+accepted_at+accepted_by" }, rows: true,
     naturalKeys: [{ name: "ai_edit_suggestion_items_suggestion_id_seq_key", columns: ["{t}.suggestion_id", "{t}.seq"] }], check: { row: checkSuggestionItem },
     expand: settleDecisions },
   { label: "actor_prefs", table: "actor_prefs", key: [{ column: "actor_id", type: "uuid" }, { column: "key", type: "text" }], workspace: ws(), fields: { value: "value+order_key+edited_at+updated_at" }, rows: true,
     check: { row: checkPref } },
   // keyed by an id derived from (card, person) (migration 236 review_state_id), so two nodes that each grade a card first make one row; rows made before that rule by
   // two nodes for one card and person are settled by the natural keys
-  { label: "review_states", table: "review_states", key: uuidKey(), workspace: ws(), fields: { progress: "state+previous_state+updated_at" }, rows: true,
+  { label: "review_states", table: "review_states", key: uuidKey(), workspace: ws(), hangsOn: [["node_id", { of: "block_nodes", column: "block_id" }]], fields: { progress: "state+previous_state+updated_at" }, rows: true,
     naturalKeys: [{ name: "review_states_node_actor", columns: ["{t}.node_id", "{t}.actor_id"] }, { name: "review_states_block_actor", columns: ["{t}.block_id", "{t}.actor_id"] }],
     check: { row: checkReview } },
   { label: "focus_sessions", table: "focus_sessions", key: uuidKey(), workspace: ws(), fields: { session: "task_id+started_at+ended_at+note+updated_at" }, rows: true,
     clearedOnDelete: { session: ["task_id"] }, check: NO_RULES_OF_ITS_OWN },
-  { label: "block_link_bindings", table: "block_link_bindings", key: [{ column: "note_id", type: "uuid" }, { column: "link_text", type: "text" }], workspace: ws(), fields: { anchor: "anchor_id" },
+  { label: "block_link_bindings", table: "block_link_bindings", key: [{ column: "note_id", type: "uuid" }, { column: "link_text", type: "text" }], workspace: ws(), hangsOn: [["note_id"]], fields: { anchor: "anchor_id" },
     rows: true, check: NO_RULES_OF_ITS_OWN },
   // A person's stickers (migration 259; proposal stickers-2026-12-06.md §2.2): the content is written once with the row and travels with its creation; name, set,
   // favourite and deleted state are units of their own, so a rename on one device and a favourite on the other both stay. Two writes of one unit: the later wins and
@@ -404,8 +411,9 @@ export const UNIT_SOURCES: readonly RowSource[] = [
     throw new Error(`snapshotTables.ts KEPT_REF_UNITS and the sources' clearedOnDelete differ: ${differ.join(", ")}`);
 }
 
-/** A `later-wins` table keeps one head per unit, so nothing of it may depend on the heads beside the winner: no copy of a row's presence re-sent beside its creation
- *  (`goesWithNote`, unit.ts isResent ranks it below every head) and no expansion that chooses among heads (`expand`, `bearsOn`). Checked when this module loads. */
+/** A `later-wins` table keeps one head per unit, so nothing of it may depend on the heads beside the winner: no row that goes with its note (`goesWithNote`: which
+ *  note it went with is read from its `note` unit's heads, dbRows.ts rowsThatGo) and no expansion that chooses among heads (`expand`, `bearsOn`). Checked when this
+ *  module loads. */
 {
   const odd = UNIT_SOURCES.filter((src) => src.conflicts === "later-wins" && (src.goesWithNote || src.expand || src.bearsOn)).map((src) => src.label);
   if (odd.length) throw new Error(`a later-wins table cannot go with a note or expand its heads: ${odd.join(", ")}`);
@@ -459,6 +467,8 @@ export const sourceOf = (label: string): RowSource => {
   return s;
 };
 export const jsonSourceOf = (label: string): JsonSource | undefined => JSON_SOURCES.find((j) => j.label === label);
+/** How many notes a row of a label (a table's, or a JSON column's: its row's) hangs on: 0 for a row of its own (RowSource `hangsOn`). */
+export const notesHungOn = (label: string): number => UNIT_SOURCES.find((u) => u.label === (jsonSourceOf(label)?.of ?? label))?.hangsOn?.length ?? 0;
 /** The conflict rule of a label (a JSON column's keys keep every head): what the pure core is given as its `rules` (store.ts ConflictRules) and what storeUnit keeps by. */
 const conflictRuleOf = (label: string): ConflictRule => UNIT_SOURCES.find((u) => u.label === label)?.conflicts ?? "keep";
 /** Every label a bundle carries: the scopes of `sync_origins.have`. */
@@ -548,6 +558,10 @@ export const STAR_PRESENT: Json = {};
 export type StampRow = {
   origin: string; seq: string; hlc_wall: string; hlc_counter: number; author: string | null; device: string | null; deleted: boolean;
   saw: Record<string, number>; meta: Json | null;
+  /** How many stamps the write wrote in all (migration 260; unit.ts `parts`): NULL only on a genesis stamp. */
+  parts: number | null;
+  /** The generation of its row the write was made in, and of the second note its row hangs on (migration 262; unit.ts `gen`, `genOther`). */
+  gen: number; gen_other: number | null;
 };
 export type HeadRow = StampRow & { content_hash: string; value: string | null; valueless: boolean };
 /** A head as a cell: its value, or the mark that this copy has none (unit.ts `valueless`). */
@@ -563,8 +577,17 @@ export const stampValue = (kept: KeptValue, column: string | null | undefined): 
   kept && "text" in kept ? { value: kept.text } : kept && "none" in kept ? { value: null, valueless: true } : column !== undefined ? { value: column } : { value: null, valueless: true };
 
 export const stampOf = (r: StampRow): Stamp => ({ origin: r.origin, seq: Number(r.seq), wall: Number(r.hlc_wall), counter: r.hlc_counter, author: r.author, device: r.device });
-export const cellMetaOf = (r: StampRow): { meta?: Json } => (r.meta === null || r.meta === undefined ? {} : { meta: r.meta });
-export const STAMP_COLS = `origin, seq::text, hlc_wall::text, hlc_counter, author, device::text, deleted, saw, meta`;
+/** What a stamp row adds to its cell beyond stamp, saw and value: its `meta`, `parts`, `gen` and `genOther` (unit.ts), each only when it has one. */
+export const cellMetaOf = (r: StampRow): { meta?: Json; parts?: number; gen?: number; genOther?: number } => ({
+  ...(r.meta === null || r.meta === undefined ? {} : { meta: r.meta }),
+  ...(r.parts === null || r.parts === undefined ? {} : { parts: r.parts }),
+  ...(r.gen === null || r.gen === undefined ? {} : { gen: r.gen }),
+  ...(r.gen_other === null || r.gen_other === undefined ? {} : { genOther: r.gen_other }),
+});
+/** The generations a creation's value carries for a field that follows it: the creation's own (unit.ts `gen`, `genOther`). */
+const creationGensOf = (r: Pick<StampRow, "gen" | "gen_other">): { gen?: number; genOther?: number } => ({
+  ...(r.gen === null || r.gen === undefined ? {} : { gen: r.gen }), ...(r.gen_other === null || r.gen_other === undefined ? {} : { genOther: r.gen_other }) });
+export const STAMP_COLS = `origin, seq::text, hlc_wall::text, hlc_counter, author, device::text, deleted, saw, meta, parts, gen, gen_other`;
 
 /** The unit as the database holds it, or undefined when it holds nothing of it (no stamp of its own and no creation stamp it follows). */
 export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Unit | undefined> {
@@ -595,13 +618,13 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
     if (value) {
       if (own) cells.push({ stamp: stampOf(own), saw: own.saw, deleted: own.deleted, ...(own.deleted ? { value: null } : stampValue(own.kept, value.v)), ...cellMetaOf(own) });
       else {
-        const star = (await snapshotRows<StampRow>(`SELECT ${STAMP_COLS} FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`, [workspaceId, a.table, a.row])).rows[0];
-        if (star) cells.push({ stamp: stampOf(star), saw: {}, deleted: false, value: value.v });
-      }
-      // the field follows EVERY head of its row's creation (two nodes made the same derived id), as store.ts `derived` does
-      // (a re-send of `*` is no creation: nothing follows it, unit.ts isResent)
-      for (const h of (await snapshotRows<StampRow>(`SELECT ${STAMP_COLS} FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*' AND NOT deleted`, [workspaceId, a.table, a.row])).rows) {
-        if (!own && !isResent({ stamp: stampOf(h), saw: h.saw, deleted: false, value: null, ...cellMetaOf(h) })) cells.push({ stamp: stampOf(h), saw: {}, deleted: false, value: value.v });
+        // the field follows EVERY creation of its row's current generation (two nodes made the same derived id), as store.ts `creationValues` does: the cell is
+        // the creation's stamp and generation with an empty saw
+        const stars = (await snapshotRows<StampRow>(
+          `SELECT ${STAMP_COLS} FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'
+           UNION ALL SELECT ${STAMP_COLS} FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`, [workspaceId, a.table, a.row])).rows;
+        const gen = Math.max(0, ...stars.map((h) => h.gen)), followed = stars.filter((h) => !h.deleted && h.gen === gen);
+        for (const h of followed) cells.push({ stamp: stampOf(h), saw: {}, deleted: false, value: value.v, ...creationGensOf(h) });
       }
     }
     for (const h of heads) cells.push({ stamp: stampOf(h), saw: h.saw, deleted: h.deleted, ...headValue(h), ...cellMetaOf(h) });
@@ -822,22 +845,26 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
     if (!fresh) await snapshotRows(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);
   } else {
     await snapshotRows(
-      `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12::jsonb, $13::jsonb, $14::jsonb)
+      `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value, parts, gen, gen_other)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12::jsonb, $13::jsonb, $14::jsonb, $15::int, $16::int, $17::int)
        ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET
          origin = EXCLUDED.origin, seq = EXCLUDED.seq, hlc_wall = EXCLUDED.hlc_wall, hlc_counter = EXCLUDED.hlc_counter, author = EXCLUDED.author,
-         device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta,
+         device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta, parts = EXCLUDED.parts, gen = EXCLUDED.gen, gen_other = EXCLUDED.gen_other,
          -- the ids a creation keeps for its fields (migration 243) stay while it is the same creation
          kept_value = CASE WHEN EXCLUDED.field = '*' AND NOT EXCLUDED.deleted AND (sync_stamps.origin, sync_stamps.seq) = (EXCLUDED.origin, EXCLUDED.seq) THEN sync_stamps.kept_value ELSE EXCLUDED.kept_value END`,
-      [...key, isGenesis(win) ? GENESIS_STAMP_ORIGIN : win.stamp.origin, win.stamp.seq, win.stamp.wall, win.stamp.counter, win.stamp.author, win.stamp.device, win.deleted, JSON.stringify(win.saw), win.meta === undefined ? null : JSON.stringify(win.meta), keptValue]);
+      [...key, isGenesis(win) ? GENESIS_STAMP_ORIGIN : win.stamp.origin, win.stamp.seq, win.stamp.wall, win.stamp.counter, win.stamp.author, win.stamp.device, win.deleted, JSON.stringify(win.saw), win.meta === undefined ? null : JSON.stringify(win.meta), keptValue,
+        // a cell without a count (a creation's value: the creation counts once, unit.ts `parts`) takes the count its write's other stamps say, at COMMIT (migration 260)
+        win.parts ?? null,
+        // a cell without a generation (none on this path today) is given its row's by the trigger (migration 262 sync_stamp_gen_fill)
+        win.gen ?? null, win.genOther ?? null]);
   }
   if (!fresh) await snapshotRows(`DELETE FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);
   for (const h of readFromCreation ? [] : others) {
     await snapshotRows(
-      `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12, $13::jsonb, $14::jsonb, $15, $16)`,
+      `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless, parts, gen, gen_other)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12, $13::jsonb, $14::jsonb, $15, $16, $17::int, $18::int, $19::int)`,
       [...key, h.stamp.origin, h.stamp.seq, isGenesis(h) ? genesisHashOf(h) : "", h.stamp.wall, h.stamp.counter, h.stamp.author, h.stamp.device, h.deleted, JSON.stringify(h.saw),
-        h.meta === undefined ? null : JSON.stringify(h.meta), h.deleted || a.field === STAR || h.valueless ? null : (h.value as string | null), !!h.valueless && !h.deleted && a.field !== STAR]);
+        h.meta === undefined ? null : JSON.stringify(h.meta), h.deleted || a.field === STAR || h.valueless ? null : (h.value as string | null), !!h.valueless && !h.deleted && a.field !== STAR, h.parts ?? null, h.gen ?? null, h.genOther ?? null]);
   }
 }
 

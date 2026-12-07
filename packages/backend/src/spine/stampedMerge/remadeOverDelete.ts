@@ -1,8 +1,8 @@
-// The DATABASE path's rule for a row made again over a permanent delete, as it stands until batch 3 of the permanent-delete redesign
-// (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §7; merge write-back inventory W2): a creation over a delete carries what the deleter had
-// seen (meta.seen, written by migration 206's trigger) and the field writes it covers are dropped. The pure store (store.ts) no longer works this way: it keeps
-// generations (life.ts), where a write of an earlier generation never reaches a later one. Only rows.ts `fieldsOf` and dbRows.ts `goneWithTheDelete` read this;
-// batch 3 removes the file with them, when the database carries generations.
+// The DATABASE path's rule for a key made again under another note: an anchor id adopted into a note after its row went with another, or a paragraph row's id
+// (migration 226 sync_rows_made_afresh). Generations (migration 262, life.ts) do not tell these apart: a row that hangs on a note carries its note's generation, and
+// two notes can both be in generation 1. So the new creation still says which of the key's old field writes it was made over (`meta.seen`, written by that
+// trigger), and the field writes it covers are dropped on every node. Only rows.ts `fieldsOf` reads this. A note made again over its own delete needs none of it:
+// the writes of its earlier generation never count in the new one (README 「刪除之後再建立」).
 
 import { type Cell, type Unit, GENESIS_STAMP_ORIGIN } from "./unit.js";
 

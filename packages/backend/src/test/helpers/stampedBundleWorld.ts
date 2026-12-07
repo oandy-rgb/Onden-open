@@ -501,11 +501,9 @@ export async function exchange(from: Peer, to: Peer, options: { pageBytes?: numb
 export const SETTLE_ROUNDS = 6;
 
 /** How many rounds a group may take to settle: a write crosses one pair a round, so it reaches every node within the group's widest gap (the longest of the shortest
- *  paths between two of its nodes, over the pairs that exchanged), and one more round stores nothing. Two nodes: 2. A holder's re-send (`resent`: a node took a note
- *  made again over a delete it had not seen, and sent what hangs on it again, README of spine/stampedMerge 「筆記以同一個 id 重建時」) is a write made while taking a
- *  bundle: it leaves the latest within the first wave and crosses the group in a second one, and makes no node send anything (only a creation that is not a re-send
- *  does), so a group with one takes at most twice the widest gap, and one more round. More than that is still a merge answering its own merge. */
-export function allowedRounds(peers: Peer[], pairs: readonly (readonly [Peer, Peer])[], resent = false): number {
+ *  paths between two of its nodes, over the pairs that exchanged), and one more round stores nothing. Two nodes: 2. Taking a bundle writes nothing of the taker's own
+ *  (since generations, migration 262, no holder sends a row again), so nothing starts a second wave. More than that is a merge answering its own merge. */
+export function allowedRounds(peers: Peer[], pairs: readonly (readonly [Peer, Peer])[]): number {
   let widest = 0;
   for (const start of peers) {
     const dist = new Map<Peer, number>([[start, 0]]);
@@ -515,7 +513,7 @@ export function allowedRounds(peers: Peer[], pairs: readonly (readonly [Peer, Pe
     }
     widest = Math.max(widest, ...dist.values());
   }
-  return (resent ? 2 * widest : widest) + 1;
+  return widest + 1;
 }
 
 type TakeReport = Awaited<ReturnType<typeof take>>;
@@ -531,41 +529,19 @@ type TakeReport = Awaited<ReturnType<typeof take>>;
  *   await settleOver([a, b, c], [[b, a], [c, a], [a, b], [a, c]]); // a star around A
  */
 export async function settleOver(peers: readonly Peer[], pairs: readonly (readonly [Peer, Peer])[],
-  options: { maxRounds?: number; judgeRounds?: boolean; send?: (x: Peer, y: Peer) => Promise<TakeReport> } = {}): Promise<{ rounds: number; resent: boolean }> {
+  options: { maxRounds?: number; judgeRounds?: boolean; send?: (x: Peer, y: Peer) => Promise<TakeReport> } = {}): Promise<{ rounds: number }> {
   const { maxRounds = SETTLE_ROUNDS, judgeRounds = true, send = exchange } = options;
-  let rounds = 0, resent = false;
+  let rounds = 0;
   for (let stored = 1; stored > 0; rounds++) {
     if (rounds >= maxRounds) throw new Error(`still storing after ${maxRounds} rounds`);
     stored = 0;
-    for (const [x, y] of pairs) { const report = await send(x, y); stored += report.stored; if (report.resent) resent = true; }
+    for (const [x, y] of pairs) { const report = await send(x, y); stored += report.stored; }
   }
-  const allowed = allowedRounds([...peers], pairs, resent);
-  if (judgeRounds && rounds > allowed) throw new Error(`${rounds} exchange rounds to settle, more than the ${allowed} these ${peers.length} nodes need (one pair a round, a re-send twice that, then a round that stores nothing)`);
-  return { rounds, resent };
+  const allowed = allowedRounds([...peers], pairs);
+  if (judgeRounds && rounds > allowed) throw new Error(`${rounds} exchange rounds to settle, more than the ${allowed} these ${peers.length} nodes need (one pair a round, then a round that stores nothing)`);
+  return { rounds };
 }
 
-/**
- * `to` takes `from`'s bundle (`exchange`); when that made `to` send rows again, `to` settles with each node of `next` (by default `from`): `settleOver`. Every
- * node of `next` must take bundles from `to` already (it admitted `to`, or joined from it): the caller admits beforehand, so what a node trusts never depends on
- * whether a seed made a re-send. A re-send never makes another (only a creation that is no re-send does), so those bundles must make none and be refused nowhere,
- * or this throws. A test that compares `to` with one of them, or counts from here what a later bundle of `to` changes on one of them, needs that. Returns the
- * report of `from`'s bundle.
- *
- *   const fromSource = await exchangePassingResends(a, c);   // a re-send C writes reaches A
- *   await exchangePassingResends(a, b, [a, c]);              // a re-send B writes reaches A and C
- */
-export async function exchangePassingResends(from: Peer, to: Peer, next: readonly Peer[] = [from]) {
-  const report = await exchange(from, to);
-  if (report.resent) {
-    const passing = async (x: Peer, y: Peer) => {
-      const passed = await exchange(x, y);
-      if (passed.resent || passed.rejected.length) throw new Error(`${y.name} taking ${x.name}'s re-send: ${passed.resent} rows sent again, ${passed.rejected.length} refused (a re-send makes none and is refused nowhere)`);
-      return passed;
-    };
-    await settleOver([to, ...next], next.map((n) => [to, n] as const), { send: passing });
-  }
-  return report;
-}
 
 export const nodeIdOf = (p: Peer): Promise<string> => onNode(p.node, () => localNodeId());
 export const admit = (centre: Peer, other: Peer): Promise<void> => nodeIdOf(other).then((id) => onNode(centre.node, () => admitSyncNode(centre.ws, id)));

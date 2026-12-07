@@ -28,6 +28,8 @@
 // snapshot; a page whose number was applied with other content. The page is written in one savepoint: a refusal leaves nothing.
 
 import { randomUUID } from "node:crypto";
+import { sql } from "kysely";
+import { db } from "../dbKysely.js";
 import { assertActorsFromTheCentre } from "./actorsInBundles.js";
 import { discardUnfinishedJoins, ensureShellWorkspace, planThisTransactionForTablesAsTheyAre, restoreShellPerson, withTransaction, type ShellPerson } from "../db.js";
 import { nativeBypassEnabled } from "../nativeBypass.js";
@@ -37,7 +39,7 @@ import { isSha256Hex, sha256Hex } from "../utils.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
-import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, keepOnCreation, localSlugsOf, resendRowsOnRemadeNotes, storeMergedRows, withMissingRefsKept, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
+import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, keepOnCreation, localSlugsOf, storeMergedRows, withMissingRefsKept, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
 import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, type Have } from "./stampedBundle.js";
 import { assertInboxEmpty, clearInbox, firstInboxSegment, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
 import { carriedColumns, compareDigests, computeSnapshotDigest, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
@@ -45,7 +47,8 @@ import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type 
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 import { systemActorFor } from "./systemJobs.js";
 import { SYNC_DATA_SHAPE_VERSION } from "./syncDataShape.js";
-import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem } from "./spaceSealing.js";
+import { partsProblem, genProblem } from "./stampParts.js";
+import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem, shreddedKeyProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
 
 class JoinRefused extends CodedStatusError {}
@@ -244,7 +247,7 @@ const sortedJson = (value: unknown): string => JSON.stringify(value, (_k, v) => 
   ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
 
 function stampsOf(item: SnapshotItem): WireStamp[] {
-  return item.kind === "row" ? item.stamps : item.kind === "tombstone" ? [item.stamp] : [];
+  return item.kind === "row" ? item.stamps : item.kind === "life" ? [item.stamp] : [];
 }
 
 /** What a write says it had seen: origin → whole number ≥ 0 (a genesis value is named `genesis:<hash>` with 0). Absent: a source that does not send it (every unit is
@@ -263,25 +266,42 @@ const isText = (v: unknown) => v === null || typeof v === "string";
  *  `parent` write moved it from, and `space`, the space a note that went for good was shown in (its tombstone, migration 218 section 8): an id as the database
  *  writes it, lower case, or null (the derivation casts it to uuid and matches it as text: round 3, point 4); `seen`, what a delete had seen: an object of
  *  whole numbers, as `saw`; `quiet`: true or false; `base`, the text a body write was made from (migration 250), recorded as its event's base_hash: a SHA-256 in
- *  lower-case hex, or null for none). Any other key is kept as it came. */
+ *  lower-case hex, or null for none). `resent` is refused: no node sends a row again since generations (migration 262), and a shape-15 copy that did is no write
+ *  this node can hold. Any other key is kept as it came. */
 const isNoteIdText = (v: unknown): boolean => v === null || (typeof v === "string" && isUuid(v) && v === v.toLowerCase());
 const isMeta = (m: unknown): boolean => m === undefined || m === null || (isObject(m)
   && (!Object.hasOwn(m, "from") || isNoteIdText(m.from)) && (!Object.hasOwn(m, "space") || isNoteIdText(m.space))
   && (!Object.hasOwn(m, "seen") || (m.seen !== undefined && isSaw(m.seen)))
   && (!Object.hasOwn(m, "quiet") || typeof m.quiet === "boolean")
-  && (!Object.hasOwn(m, "resent") || m.resent === true)
+  && !Object.hasOwn(m, "resent")
   && (!Object.hasOwn(m, "base") || m.base === null || isSha256Hex(m.base)));
 const isWireHead = (h: unknown): boolean => isObject(h) && (h.value === undefined || isText(h.value))
   && (h.valueless === undefined || h.valueless === false || (h.valueless === true && (h.value ?? null) === null)) && isSaw(h.saw) && isMeta(h.meta);
 const isKept = (k: unknown): boolean => k === undefined || k === null || (isObject(k) && Object.keys(k).length === 1 && ((Object.hasOwn(k, "text") && isText(k.text)) || k.none === true));
-/** A re-send (`meta.resent`, stampedMerge/unit.ts isResent) where an honest node writes one (review of PR #2024, round 1, point 4): only on a row's `*`, never as its
- *  winner (it ranks below every head that is not one, so a `*` whose winner is a re-send holds nothing but re-sends: no creation, no delete), never a tombstone, and
- *  covering nothing (an empty `saw`). Anything else would let a sender add a head nobody can write (a field "in conflict" for ever) or make a row out of nothing. */
-const isResentMark = (w: Record<string, unknown>): boolean => isObject(w.meta) && Object.hasOwn(w.meta, "resent");
-const resentInItsPlace = (st: Record<string, unknown>, heads: Record<string, unknown>[]): boolean => (!heads.some(isResentMark) && !isResentMark(st))
-  || (st.field === "*" && !isResentMark(st) && heads.every((h) => !isResentMark(h) || (h.deleted !== true && isObject(h.saw) && Object.keys(h.saw).length === 0)));
 const isWireStamp = (st: unknown): boolean => isObject(st) && typeof st.rowKey === "string" && st.rowKey.length > 0 && typeof st.field === "string" && st.field.length > 0
-  && isSaw(st.saw) && isMeta(st.meta) && isKept(st.kept) && Array.isArray(st.heads) && st.heads.every(isWireHead) && resentInItsPlace(st, st.heads as Record<string, unknown>[]);
+  && isSaw(st.saw) && isMeta(st.meta) && isKept(st.kept) && Array.isArray(st.heads) && st.heads.every(isWireHead);
+/**
+
+/**
+ * The count of parts a package says for a write against the count this node already stored for the same (origin, seq), in any unit and either table (migration
+ * 260): two counts of one write are one write with two contents, whichever came first (two bundles, two pages of a snapshot, two units). partsProblem compares
+ * a package with itself; the merge compares two copies of one unit (unit.ts sameWrite); this compares the package with every unit this node holds of the write.
+ * Inside the caller's transaction, before anything of the package is written. Returns what is wrong, or null. One look-up per write of the package
+ * (sync_stamps_write_idx, sync_stamp_heads_write_idx), in migration 260's sync_stamp_parts_held_clash, which keeps the planner on those indexes.
+ */
+async function storedPartsClash(workspaceId: string, stamps: Iterable<WireStamp>): Promise<string | null> {
+  const said = new Map<string, { origin: string; seq: number; parts: number }>();
+  for (const s of stamps) for (const w of [s, ...s.heads]) {
+    const parts = (w as { parts?: unknown }).parts;
+    if (w.origin !== GENESIS_ORIGIN && typeof parts === "number") said.set(`${w.origin}:${w.seq}`, { origin: w.origin, seq: w.seq, parts });
+  }
+  if (said.size === 0) return null;
+  const clash = await sql<{ origin: string; seq: string; said: number; held: number }>`
+    SELECT write_origin AS origin, write_seq::text AS seq, said, held FROM sync_stamp_parts_held_clash(${workspaceId}::uuid, ${JSON.stringify([...said.values()])}::jsonb)`.execute(db);
+  const c = clash.rows[0];
+  return c ? `one write (${c.origin}:${c.seq}) says it wrote ${c.said} parts, and this node holds it as ${c.held}` : null;
+}
+
 /**
  * A value a stamp says it kept, at the door (a snapshot and a change bundle alike; review of PR #1853, rounds 9 and 10): kept only where a value may be kept (a table
  * whose rows go with their note, a unit a foreign key empties: what migration 215's CHECK says, refused here with a code), an emptied id an id of the key it names
@@ -344,6 +364,9 @@ async function checkPage(page: StampedPage, join: JoinRow, local: string, spaces
     if (sealedValue) throw refuse("join_sealed_value", `${sealedValue}: this node cannot take sealed values yet`);
     const sealedSpace = spaceSealingProblem(item);
     if (sealedSpace) throw refuse("join_sealed_space", `${sealedSpace}: this node cannot take sealed spaces yet`);
+    const shredded = shreddedKeyProblem(item);
+    if (shredded === "absent") throw refuse("join_stamp_shape", "a row the source does not hold says which data key its delete destroyed (none today)");
+    if (shredded === "set") throw refuse("join_sealed_space", "a delete of the snapshot destroyed a data key of a sealed space, which this node cannot take yet");
     if (item.kind === "row") {
       const at = SNAPSHOT_SPECS.indexOf(spec);
       if (at < highest || (spacesAlreadyIn && (spec.table === "workspaces" || spec.table === "actors"))) throw refuse("join_order", "the rows of the snapshot are not in the order of its table list");
@@ -385,6 +408,12 @@ async function checkPage(page: StampedPage, join: JoinRow, local: string, spaces
       }
     }
   }
+  const parts = partsProblem(page.items.flatMap(stampsOf));
+  if (parts) throw refuse(parts.kind === "clash" ? "join_stamp_conflict" : "join_stamp_shape", parts.why);
+  const gens = genProblem(page.items.flatMap(stampsOf));
+  if (gens) throw refuse("join_stamp_shape", gens);
+  const held = await storedPartsClash(page.workspaceId, page.items.flatMap(stampsOf));
+  if (held) throw refuse("join_stamp_conflict", held);
   return readings;
 }
 
@@ -415,20 +444,20 @@ async function setRefs(spec: SnapshotSpec, refs: { key: Record<string, unknown>;
 async function insertStamps(workspaceId: string, stamps: WireStamp[]): Promise<void> {
   if (stamps.length === 0) return;
   await snapshotRows(
-    `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value)
-     SELECT $1::uuid, s."label", s."rowKey", s.field, s.origin, s.seq, s.wall, s.counter, s.author, s.device, s.deleted, COALESCE(s.saw, '{}'::jsonb), s.meta, s.kept
-       FROM jsonb_to_recordset($2::jsonb) AS s("label" text, "rowKey" text, field text, origin text, seq bigint, wall bigint, counter int, author text, device uuid, deleted boolean, saw jsonb, meta jsonb, kept jsonb)
+    `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value, parts, gen, gen_other)
+     SELECT $1::uuid, s."label", s."rowKey", s.field, s.origin, s.seq, s.wall, s.counter, s.author, s.device, s.deleted, COALESCE(s.saw, '{}'::jsonb), s.meta, s.kept, s.parts, s.gen, s.gen_other
+       FROM jsonb_to_recordset($2::jsonb) AS s("label" text, "rowKey" text, field text, origin text, seq bigint, wall bigint, counter int, author text, device uuid, deleted boolean, saw jsonb, meta jsonb, kept jsonb, parts int, gen int, gen_other int)
      ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET
        origin = EXCLUDED.origin, seq = EXCLUDED.seq, hlc_wall = EXCLUDED.hlc_wall, hlc_counter = EXCLUDED.hlc_counter,
-       author = EXCLUDED.author, device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta, kept_value = EXCLUDED.kept_value`,
+       author = EXCLUDED.author, device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta, kept_value = EXCLUDED.kept_value, parts = EXCLUDED.parts, gen = EXCLUDED.gen, gen_other = EXCLUDED.gen_other`,
     [workspaceId, JSON.stringify(stamps)]);
   const withHeads = stamps.filter((s) => s.heads.length > 0);
   if (withHeads.length === 0) return;
   await snapshotRows(
-    `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless)
-     SELECT $1::uuid, w."label", w."rowKey", w.field, h.origin, h.seq, h."contentHash", h.wall, h.counter, h.author, h.device, h.deleted, COALESCE(h.saw, '{}'::jsonb), h.meta, h.value, COALESCE(h.valueless, false)
+    `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless, parts, gen, gen_other)
+     SELECT $1::uuid, w."label", w."rowKey", w.field, h.origin, h.seq, h."contentHash", h.wall, h.counter, h.author, h.device, h.deleted, COALESCE(h.saw, '{}'::jsonb), h.meta, h.value, COALESCE(h.valueless, false), h.parts, h.gen, h.gen_other
        FROM jsonb_to_recordset($2::jsonb) AS w("label" text, "rowKey" text, field text, heads jsonb)
-      CROSS JOIN LATERAL jsonb_to_recordset(w.heads) AS h(origin text, seq bigint, "contentHash" text, wall bigint, counter int, author text, device uuid, deleted boolean, saw jsonb, meta jsonb, value text, valueless boolean)
+      CROSS JOIN LATERAL jsonb_to_recordset(w.heads) AS h(origin text, seq bigint, "contentHash" text, wall bigint, counter int, author text, device uuid, deleted boolean, saw jsonb, meta jsonb, value text, valueless boolean, parts int, gen int, gen_other int)
      ON CONFLICT DO NOTHING`,
     [workspaceId, JSON.stringify(withHeads.map((s) => ({ label: s.label, rowKey: s.rowKey, field: s.field, heads: s.heads })))]);
 }
@@ -481,7 +510,7 @@ export async function applyStampedPage(page: StampedPage): Promise<{ applied: bo
         await keepOnCreation(page.workspaceId, spec.table, carried.kept);
         written += group.length;
         if (spec.table === "workspaces" || spec.table === "actors") await clearWhatInsertTriggersMade(page.workspaceId);
-      } else if (first.kind === "tombstone") {
+      } else if (first.kind === "life") {
         await insertStamps(page.workspaceId, group.flatMap(stampsOf));
       } else {
         const refs = group.map((g) => g as Extract<SnapshotItem, { kind: "refs" }>);
@@ -618,9 +647,6 @@ export async function mergeUnitsIntoWorkspace(workspaceId: string, incoming: rea
 /** What taking a bundle did. */
 type BundleReport = RowsReport & {
   sender: string;
-  /** How many rows this node sent again (a note it held alive was made again over a delete it had not seen: stampedMerge/dbRows.ts resendRowsOnRemadeNotes). Written while
-   *  taking this bundle, so they reach the sender in the next exchange. */
-  resent: number;
   /** For each label and origin the receiver now holds further than before (or knew nothing of): the number it holds now (a Have). */
   advanced: Record<string, Record<string, number>>;
 };
@@ -685,14 +711,19 @@ function checkBundleShape(workspaceId: string, bundle: ChangeBundle): void {
       const sealedSpace = spaceSealingProblem(it);
       if (sealedSpace) throw bundleRefused("space_sealed_unsupported", `${sealedSpace}: this node cannot take sealed spaces yet`, 422);
     }
-    const wire = isObject(it) && it.kind === "row" ? it.stamps : isObject(it) && it.kind === "tombstone" ? [it.stamp] : undefined;
+    const wire = isObject(it) && it.kind === "row" ? it.stamps : isObject(it) && it.kind === "life" ? [it.stamp] : undefined;
     if (!Array.isArray(wire) || !wire.every(isWireStamp)) {
-      throw bundleRefused("bundle_malformed", "an item of the bundle is a row with its stamps or a tombstone with its stamp: each stamp names its row and unit by text, says what it had seen as an object of whole numbers, what it knew beyond (meta: a note it was moved from is a note id), and has its list of heads, each head's value a text or null", 422);
+      throw bundleRefused("bundle_malformed", "an item of the bundle is a row with its stamps or a life item with its stamp: each stamp names its row and unit by text, says what it had seen as an object of whole numbers, what it knew beyond (meta: a note it was moved from is a note id), and has its list of heads, each head's value a text or null", 422);
     }
+    // a row the sender does not hold says which data key its delete destroyed (spine/spaceSealing.ts, place 4): null today
+    const shredded = shreddedKeyProblem(it);
+    if (shredded === "absent") throw bundleRefused("bundle_malformed", "a row the sender does not hold says which data key its delete destroyed (none today)", 422);
+    if (shredded === "set") throw bundleRefused("bundle_sealed_space", "a delete of the bundle destroyed a data key of a sealed space, which this node cannot take yet", 422);
+
     // only the labels this node carries (stampedMerge/dbUnits.ts CARRIED_LABELS): anything else is not a bundle of this shape
     if (!CARRIED_LABELS.includes(item.table)) throw bundleRefused("bundle_scope", "a bundle item of a table a bundle does not carry", 422);
     // A row item is a row the sender holds: it carries the row's values and each unit's text, both objects. A row the sender does not hold travels as its stamps
-    // (`kind: "tombstone"` items, spine/stampedBundle.ts), each with the value it kept when it has one; its values are checked as any other (dbRows.ts checkReceived),
+    // (`kind: "life"` items, spine/stampedBundle.ts), each with the value it kept when it has one; its values are checked as any other (dbRows.ts checkReceived),
     // and a row item without values or texts is not a bundle of this shape (review of PR #1853, round 6, point 1).
     const objects = item.kind !== "row" || [item.values, item.texts].every((o) => typeof o === "object" && o !== null && !Array.isArray(o));
     if (item.kind === "row" && !(objects && Object.values(item.texts).every((t) => t === null || typeof t === "string"))) {
@@ -709,6 +740,10 @@ function checkBundleShape(workspaceId: string, bundle: ChangeBundle): void {
       if (w.seq > heldOf(bundle.holds, s.label, w.origin)) throw bundleRefused("bundle_stamp_beyond_cut", "a stamp of the bundle is beyond what its sender says it holds", 422);
     }
   }
+  const parts = partsProblem(bundle.items.flatMap((item) => (item.kind === "row" ? item.stamps : [item.stamp])));
+  if (parts) throw parts.kind === "clash" ? bundleRefused("bundle_stamp_clash", parts.why) : bundleRefused("bundle_data_shape", parts.why, 422);
+  const gens = genProblem(bundle.items.flatMap((item) => (item.kind === "row" ? item.stamps : [item.stamp])));
+  if (gens) throw bundleRefused("bundle_data_shape", gens, 422);
 }
 
 /** The highest clock reading among the stamps the receiver does not hold yet: a row is sent whole, so a bundle also carries stamps the receiver has (its own, or below `base`), and what it made itself is no foreign clock. */
@@ -753,9 +788,7 @@ export async function applyChangeBundle(workspaceId: string, bundle: ChangeBundl
     const local = await checkBundleAgainstNode(workspaceId, bundle);
     const report = await mergeBundleItems(workspaceId, bundle.items);
     const advanced = await advanceAfterBundle(workspaceId, bundle, local, highestForeignReading(bundle.items, local));
-    // a note this node held alive all along was made again over a delete it had not seen: what hangs on it here is sent again (README 「筆記以同一個 id 重建時」)
-    const again = await resendRowsOnRemadeNotes(workspaceId, report.remade);
-    return { ...report, ...again, sender: bundle.sender, advanced };
+    return { ...report, sender: bundle.sender, advanced };
   });
 }
 
@@ -791,6 +824,9 @@ async function checkBundleAgainstNode(workspaceId: string, bundle: ChangeBundle)
     const sealedValue = table ? await sealedValuesProblem(item, table) : null;
     if (sealedValue) throw bundleRefused("bundle_sealed_value", `${sealedValue}: this node cannot take sealed values yet`, 422);
   }
+  // the count of parts of a write this node already holds (migration 260): the same number, or the bundle says one write two ways
+  const held = await storedPartsClash(workspaceId, bundle.items.flatMap((item) => (item.kind === "row" ? item.stamps : [item.stamp])));
+  if (held) throw bundleRefused("bundle_stamp_clash", held);
   return local;
 }
 
@@ -854,7 +890,7 @@ async function advanceAfterBundle(workspaceId: string, bundle: Pick<ChangeBundle
 }
 
 /** What taking a bundle in segments did in this process: the reports of the segments it took (a segment taken before a restart reports nothing here), and at the end what moved. */
-type SegmentedReport = RowsReport & { sender: string; resent: number; segments: number; advanced: Record<string, Record<string, number>> };
+type SegmentedReport = RowsReport & { sender: string; segments: number; advanced: Record<string, Record<string, number>> };
 /** `limits`: the size of a segment (stampedInbox.ts SEGMENT_LIMITS). Test seams: `afterSegment` runs after segment `n` was committed, and with 0 once the plan is (a
  *  test throws there: the process died); `afterPlanStep` after each write of the plan; `inSegment` inside segment `n`'s transaction, before its rows are written. */
 type SegmentOptions = {
@@ -1087,23 +1123,20 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
 
 /** Step 3 of receiveChangeBundle: every segment still in the inbox, then the finishing step. */
 async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Promise<SegmentedReport> {
-  const total: SegmentedReport = { events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], remade: [],
-    created: 0, removed: 0, stored: 0, structureLines: 0, resent: 0, sender: "", segments: 0, advanced: {} };
+  const total: SegmentedReport = { events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [],
+    created: 0, removed: 0, stored: 0, structureLines: 0, sender: "", segments: 0, advanced: {} };
   if (!receivedDerivation()) throw new Error(noDerivation().message);
   for (;;) {
     const step = await withEventTransaction(workspaceId, async () => {
       const held = await lockInboxHeader(workspaceId);
-      if (!held || held.state !== "planned") return { done: true as const, sender: held?.bundle.sender ?? "", advanced: {}, resent: 0 };
+      if (!held || held.state !== "planned") return { done: true as const, sender: held?.bundle.sender ?? "", advanced: {} };
       const segment = await firstInboxSegment(workspaceId);
       if (!segment) {
         // the finishing step: what this node holds moves, the inbox is empty (the checks of the header were made when it was planned: no other bundle can have moved
         // what this node holds since, `peer_busy`; the clock caught up then)
         const advanced = await advanceAfterBundle(workspaceId, held.bundle, await localNodeId(), null);
-        // what hangs on the notes the bundle made again over a delete this node had not seen is sent again once, after every segment is in and `have` moved: what
-        // one piece does after the whole bundle (applyChangeBundle), so one stamp and one clock reading for all of them, and only the rows still here at the end
-        const again = await resendRowsOnRemadeNotes(workspaceId, held.remade ?? []);
         await clearInbox(INBOX_ACTOR, workspaceId);
-        return { done: true as const, sender: held.bundle.sender, advanced, resent: again.resent };
+        return { done: true as const, sender: held.bundle.sender, advanced };
       }
       await openMerge(workspaceId);
       await options.inSegment?.(segment.n);
@@ -1111,7 +1144,6 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       // changed since); a segment with none costs nothing
       await assertActorsFromTheCentre(workspaceId, { ...held.bundle, items: segment.items });
       const report = await mergeBundleItems(workspaceId, segment.items);
-      if (report.remade.length) await writeInboxHeader(workspaceId, { ...held, remade: [...new Set([...(held.remade ?? []), ...report.remade])] });
       await clearInbox(INBOX_ACTOR, workspaceId, { kind: "segment", n: segment.n });
       return { done: false as const, n: segment.n, report };
     }).catch(async (e: unknown) => {
@@ -1123,8 +1155,8 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       await countFailure(workspaceId, e);
       throw e;
     });
-    if (step.done) return { ...total, sender: step.sender, advanced: step.advanced, resent: step.resent };
-    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces", "remade"] as const) (total[k] as unknown[]).push(...step.report[k]);
+    if (step.done) return { ...total, sender: step.sender, advanced: step.advanced };
+    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces"] as const) (total[k] as unknown[]).push(...step.report[k]);
     total.keptSpaces = step.report.keptSpaces.length ? step.report.keptSpaces : total.keptSpaces;
     for (const k of ["created", "removed", "stored", "structureLines"] as const) total[k] += step.report[k];
     total.segments++;

@@ -1099,10 +1099,13 @@ export interface SyncStampHeads {
   deleted: Generated<boolean>;
   device: string | null;
   field: string;
+  gen: number;
+  gen_other: number | null;
   hlc_counter: number;
   hlc_wall: Int8;
   meta: Json | null;
   origin: string;
+  parts: number | null;
   row_key: string;
   saw: Generated<Json>;
   seq: Int8;
@@ -1117,11 +1120,14 @@ export interface SyncStamps {
   deleted: Generated<boolean>;
   device: string | null;
   field: string;
+  gen: number;
+  gen_other: number | null;
   hlc_counter: number;
   hlc_wall: Int8;
   kept_value: Json | null;
   meta: Json | null;
   origin: string;
+  parts: number | null;
   row_key: string;
   saw: Generated<Json>;
   seq: Int8;

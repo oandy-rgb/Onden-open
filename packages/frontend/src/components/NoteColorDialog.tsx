@@ -1,23 +1,7 @@
-import ShellDialog from "./ShellDialog";
-import ColorSwatchRow from "./ColorSwatchRow";
-import { noteMarkActions } from "../lib/data";
-import { useT } from "../lib/i18n";
-import { openModuleDialog } from "../lib/moduleDialog";
-import "./ContextMenu.css";
+import { loadNoteColorDialog } from "./lateShell";
 
-// The colour choice for one note, for where no menu is at hand (the ⌘K
-// palette's 「設定顏色」). The swatches are the context menu's.
-
-function NoteColorDialog({ nodeId, onClose }: { nodeId: string; onClose: () => void }) {
-  const tr = useT();
-  return (
-    <ShellDialog label={tr("Set color")} className="note-color-dialog" onClose={onClose}>
-      <h2 className="note-color-title">{tr("Set color")}</h2>
-      <ColorSwatchRow onPick={(color) => { noteMarkActions.setColor(nodeId, color); onClose(); }} />
-    </ShellDialog>
-  );
-}
-
+// The colour choice for one note, for where no menu is at hand (the ⌘K palette's 「設定顏色」).
+// The dialog (NoteColorDialogRoot) loads when it is opened, not with the app (scripts/check-boot-bundle.mjs).
 export function openNoteColorDialog(nodeId: string): void {
-  openModuleDialog((close) => <NoteColorDialog nodeId={nodeId} onClose={close} />);
+  void loadNoteColorDialog().then((m) => m.openNoteColorDialogNow(nodeId));
 }

@@ -181,8 +181,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Yellow": "黃",
   "Green": "綠",
   "Blue": "藍",
-  "Purple": "紫",
-  "Pink": "粉",
   // ── First-run welcome ──
   "Added {label} — find it in the tag panel": "已加入 {label} — 可在標籤面板找到",
   "Added {label}. Refresh to see it in the tag panel.": "已加入 {label}，重新整理後會出現在標籤面板",
@@ -489,7 +487,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   // The "Move to…" and 放在 place picker (components/PlacePicker, MoveToDialog)
   "Move “{title}” to…": "把「{title}」移到…",
   // The pin picker (MoveToDialog purpose="pin"; D101).
-  "Default": "預設",
   "suggested": "建議",
   "inside": "位於",
   "ATTRIBUTE_CONFLICT": "欄位衝突",
@@ -536,7 +533,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "parent": "父層",
   "embed": "嵌入",
   "Upload a file": "上傳檔案",
-  "OK": "確定",
   "Dismiss {kind} notification": "關閉{kind}通知",
   "Success": "成功",
   "Error": "錯誤",
@@ -643,7 +639,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "A tag above already has a field with this name. Rename it first.": "上層標籤已有同名欄位，請先改名。",
   "Show a tag's notes, or a note's sub-notes, as rows with a column per field; edit values in place and group rows by a field.": "把標籤的筆記或一則筆記的子筆記排成表格，每個欄位一欄；可以直接在格子裡改值，也能依欄位分組。",
   "Add a view": "新增檢視",
-  "Add view": "新增",
   "Date field": "日期欄位",
   "Columns by": "分欄依據",
   "Cover": "封面",

@@ -103,6 +103,10 @@
 - **每篇記住上次停在哪**：`PREFS.noteViewTabs`（帳號分區，節點 id → `canvas`／檢視 id）；從側欄開筆記回到記住的分頁，點目前已開的那篇或跟隨連結一律顯示內文。
 - 非內容分頁用整個筆記區寬度（`OwnerViewPane`＝標題＋`CollectionView`，一次只畫一個檢視）；檢視清單由 `lib/ownerViews` 共用。筆記下方「子筆記」只剩簡單清單（`SubNotesList`）。
 - **檢視一律可用**：檢視模組（表格、看板、月曆、圖庫）不參與「引入／關閉」（前端 `moduleFilterFor` 一律回 true，後端 `alwaysOn`），要不要用由分頁列的 ＋ 決定；不寫 migration。
+- **整個畫面不給雙指放大、介面文字不給選（業主 2026-12-07）**（`styles/global.css`）：根元素 `touch-action: pan-x pan-y`，手指只捲動，瀏覽器的雙指放大整頁與點兩下放大都沒有；
+  PDF、手寫頁、白板的雙指縮放是程式自己在兩指放下時接手（`lib/ink/touchSplit`、`useBoardCamera`），不靠瀏覽器，照舊。字要大一點用「內文大小」；瀏覽器協助工具的「強制縮放」仍可蓋過。
+  按鈕、分頁、選單、工具列、側欄、頂欄與底部導覽列的字不能選、長按不跳系統選單；筆記內文、AI 回答、歷史、錯誤訊息照舊能選；裡面的輸入框與編輯器把選字還回去。
+  桌面的瀏覽器縮放（Ctrl＋滾輪、Ctrl＋＝）不受影響。驗證：`e2e/browser-app/noPageZoom.mjs`（含把舊規則放回去就會放大的對照）。
 - **可拖曳清單與分頁的觸控手勢只有一套**（`lib/touchHold`）：按住 `HOLD_MS` 浮起、移動超過 `HOLD_SLOP` 是拖曳、原地放開開選單；新的可拖曳清單用 `beginTouchHold`／`createTouchPressGuard`，
   不自己寫計時；觸控時分頁不帶 `draggable`。滑鼠可拖、右鍵與 Shift+F10 開選單。
 - **「內容」分頁可以移除、從「＋」加回（2026-11-16，PDF 頁面提案步驟 1a，`docs/architecture/proposals/pdf-pages-in-note-2026-11-16.md` 第 2.5 節）**：

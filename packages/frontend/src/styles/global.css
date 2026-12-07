@@ -38,12 +38,30 @@
   box-sizing: border-box;
 }
 
-/* A tap is a tap at once. Without this the browser holds every tap back while it waits to see whether a second one
-   follows (double-tap zoom): measured on the owner's tablet (Samsung Internet, 2026-11-17) the click arrived 205–227 ms
-   after the finger lifted, and 4–5 ms with this. Panning and pinch zoom stay; surfaces that set their own
-   touch-action (ink, drag handles) keep it. */
+/* The app is not a web page to zoom. A finger pans; two fingers never zoom the whole window: that only pushed the
+   toolbars off screen when a pinch landed outside the surfaces that zoom themselves (PDF, handwriting pages,
+   board), which handle two fingers in script and keep doing so. Text size is the 內文大小 setting, and the
+   browser's own accessibility "force zoom" still overrides this for whoever needs it. Leaving out double-tap
+   zoom also keeps a tap at once: with it the click arrived 205–227 ms after the finger lifted on the owner's
+   tablet (Samsung Internet, 2026-11-17), 4–5 ms without. */
 html {
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
+}
+
+/* Interface words are not text to copy: a long press on a button, tab, menu, toolbar, the sidebar or the top and
+   bottom bars does nothing instead of selecting the label and raising the browser's copy menu. Notes, AI answers,
+   history and error messages are outside these and stay selectable. `:where` keeps this weaker than any surface
+   that sets its own selection; fields and editors inside the bars are given text back. */
+:where(button, summary, [role="button"], [role="tab"], [role="tablist"], [role="toolbar"], [role="menu"],
+  [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"],
+  .app-topbar, .mobile-bottom-nav, .obsidian-sidebar, .view-tabs) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+:where(input, textarea, [contenteditable]:not([contenteditable="false"])) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Scrollbars, one rule for the whole app. With a mouse: a thin, faint bar

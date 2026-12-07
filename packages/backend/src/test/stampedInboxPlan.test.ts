@@ -12,7 +12,7 @@ const stamp = (label: string, rowKey: string, extra: Partial<WireStamp> = {}): W
   ({ label, rowKey, field: "*", origin: "o", seq: 1, wall: 1, counter: 0, author: null, device: null, deleted: false, saw: {}, meta: null, heads: [], ...extra }) as WireStamp;
 const row = (table: string, key: string, values: Record<string, unknown> = {}): BundleItem =>
   ({ kind: "row", table, values, texts: {}, stamps: [stamp(table, key)] }) as BundleItem;
-const tomb = (table: string, key: string, extra: Partial<WireStamp> = {}): BundleItem => ({ kind: "tombstone", table, stamp: stamp(table, key, extra) }) as BundleItem;
+const tomb = (table: string, key: string, extra: Partial<WireStamp> = {}): BundleItem => ({ kind: "life", table, stamp: stamp(table, key, extra), shredded_key: null }) as BundleItem;
 const note = (id: string, values: Record<string, unknown> = {}) => row("content_nodes", id, { id, node_type: NODE_TYPE.content, slug: `s-${id.slice(0, 8)}`, ...values });
 const id = () => randomUUID();
 /** The plan alone (which segments lean on an earlier one is its own test below). */

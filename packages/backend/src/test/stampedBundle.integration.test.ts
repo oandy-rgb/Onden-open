@@ -12,7 +12,7 @@ import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
 import { inSeedOrder } from "./helpers/distSim/rng.js";
-import { ALL_TABLES, admit, bundleFor, expectSame, exchange, exchangePassingResends, heldAt, settleOver, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { ALL_TABLES, admit, bundleFor, expectSame, exchange, heldAt, settleOver, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { withTransaction } from "../db.js";
 import { addFunction } from "../services/functionRefs.js";
 import { registerStandInFunction } from "./helpers/registerStandInFunction.js";
@@ -57,7 +57,7 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
       await writeFor(a, rng, 30); await writeFor(b, rng, 30);
       // a node that took a note made again over a delete it had not seen sends what it holds on it again (README of stampedMerge 「筆記以同一個 id 重建時」): when A
       // did so while taking B's bundle, the re-send goes to B in one more leg
-      const ab = await exchange(a, b), ba = await exchangePassingResends(b, a);
+      const ab = await exchange(a, b), ba = await exchange(b, a);
       expect(ab.rejected).toEqual([]);
       expect(ba.rejected).toEqual([]);
       await expectSame(a, b, `round ${round}`);
@@ -89,7 +89,6 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
     await expectSame(a, a2, "the order of delivery");
     await expectSame(b, b2, "the order of delivery (B)");
     // and it reaches the other node in one more leg
-    if (taken.some((r) => r.resent)) { await exchange(a, b); await exchange(b, a); }
     await expectSame(a, b, "A and B");
   }, 300_000);
 
@@ -330,23 +329,21 @@ describe.skipIf(!isTestDb)("the rules of the merge, on a database", () => {
     await exchange(a, c); // C never heard of the delete
     for (const p of [a, c]) { expect(await titleOf(p, id)).toBe("made again by B"); expect(await titleHeads(p, id)).toEqual([]); }
     await exchange(a, b); await exchange(c, a);
-    // C held the note alive and had not seen the delete: it sent the note again when the new creation reached it (README of stampedMerge 「筆記以同一個 id 重建時」);
-    // that re-send reaches B through A in one more leg
     await exchange(a, b);
     await expectSame(a, c, "A and C"); await expectSame(a, b, "A and B");
   }, 400_000);
 
-  it("... and a write the deleter had NOT seen stays beside the new value, on every node, and is a conflict nobody lost", async () => {
+  // Since generations (migration 262): C's edit is of the first generation, which B's delete ended and its creation started anew; it is a head of the second on no
+  // node (it is the rescue of the first, dbRescue.ts), and nothing is sent again
+  it("... and a write the deleter had NOT seen is of the earlier generation: a head on no node, the new value on every node", async () => {
     const { a, b, c } = await cluster(8);
     const { id } = await shared(a);
     await purgeAndRemake(b, id, "made again by B"); // B deletes without anyone's edit
     await edit(c, id, "edited by C meanwhile"); // C writes the title without having seen the delete
     await exchange(b, a); await exchange(c, a); await exchange(a, b); await exchange(a, c);
-    // C held the note alive and had not seen the delete: it sends the note again (README of stampedMerge 「筆記以同一個 id 重建時」), to A and through A to B
     await exchange(c, a); await exchange(a, b);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
-    const winner = await titleOf(a, id), others = await titleHeads(a, id);
-    expect([winner, ...others].sort()).toEqual(["edited by C meanwhile", "made again by B"]);
+    for (const p of [a, b, c]) { expect(await titleOf(p, id)).toBe("made again by B"); expect(await titleHeads(p, id)).toEqual([]); }
   }, 400_000);
 
   it("what comes from another device is in this device's structure log, with the origin and the author of the write; the log itself is never part of a bundle", async () => {
@@ -771,7 +768,6 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
     await take(a2, ba2); await take(b2, ab2);
     await expectSame(a, a2, "A, both orders"); await expectSame(b, b2, "B, both orders");
     // a re-send written while taking a bundle (README of stampedMerge 「筆記以同一個 id 重建時」) reaches the other node in one more leg
-    if (taken.some((r) => r.resent)) { await exchange(a, b); await exchange(b, a); }
     await expectSame(a, b, "A and B");
   }, 400_000);
 

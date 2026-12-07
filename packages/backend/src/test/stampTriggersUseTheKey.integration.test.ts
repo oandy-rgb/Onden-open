@@ -42,8 +42,9 @@ describe.skipIf(!isTestDb)("the stamp triggers of a body write read the key, not
       let held = 0;
       for (const size of SIZES) {
         // other stamps of the same tables and workspace (other notes' anchors and paragraph rows), as a database that has been written to for a while holds
-        await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter)
-          SELECT $1, CASE WHEN g % 2 = 0 THEN 'block_anchors' ELSE 'block_nodes' END, 'other-' || g, f, 'other-node', g, 1, 0
+        // (each write g of the other node says its count of parts, as every stamp of another node does: migration 260)
+        await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, parts)
+          SELECT $1, CASE WHEN g % 2 = 0 THEN 'block_anchors' ELSE 'block_nodes' END, 'other-' || g, f, 'other-node', g, 1, 0, CASE WHEN g % 2 = 0 THEN 2 ELSE 1 END
             FROM generate_series($2::int + 1, $3::int) g CROSS JOIN (VALUES ('*'), ('quote')) AS x(f) WHERE g % 2 = 0 OR f = '*'`, [ws, held, size]);
         held = size;
         // the planner told how big the tables are now, as autovacuum tells it on a database in use: what this file pins is the shape of the statements (a value

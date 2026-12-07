@@ -30,7 +30,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { sql } from "kysely";
 import { isUuid } from "@onden/markdown";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
-import { config, isProduction } from "../config.js";
+import { config } from "../config.js";
 import { db } from "../dbKysely.js";
 import { log } from "../logger.js";
 import { UnauthorizedError } from "../spine/actor.js";
@@ -73,6 +73,23 @@ const requireOwner = (actor: ActorCtx) => requireOwnerPerson(actor, "peer_owner_
  *    if (!peerTransportOn()) return c.notFound(); */
 export function peerTransportOn(): boolean {
   return config.is("ONDEN_PEER_TRANSPORT", "1");
+}
+
+/** Whether batches 1–6 of the permanent-delete redesign (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §7) are all merged. Until then devices
+ *  must not exchange: the merge does not yet do everything the redesign asks (batch 4 clears what a delete ended and wires the rescue list, batches 5–6 the rest),
+ *  and the first device to join would exchange writes no later batch could take back. Batch 6's pull request, and nothing else, flips it to true. */
+export const PERMANENT_DELETE_BATCHES_1_TO_6_MERGED = false;
+/** The one way to start with the transport on before that mark: the two-process join test (peerJoinTwoProcess.integration.test.ts) sets it on its own throwaway
+ *  databases (its device process runs with the desktop app's own production settings, so the variable's exact name and value are the gate). Never set it on a
+ *  server or a device (docs/agents/deploy.md). */
+export const UNFINISHED_TRANSPORT_TEST = { name: "ONDEN_PEER_TRANSPORT_UNFINISHED_TEST", value: "two-process-test" } as const;
+/** Why the server must not start: the transport is switched on (ONDEN_PEER_TRANSPORT=1) before batches 1–6 of the permanent-delete redesign are all merged
+ *  (`batchesIn`), outside the two-process test (`testRun`). Null when it may. server.ts stops on it before anything listens or migrates.
+ *    transportStartProblem(peerTransportOn())   // null while off; the reason while on */
+export function transportStartProblem(transportOn: boolean, batchesIn: boolean = PERMANENT_DELETE_BATCHES_1_TO_6_MERGED,
+  testRun: boolean = config.is(UNFINISHED_TRANSPORT_TEST.name, UNFINISHED_TRANSPORT_TEST.value)): string | null {
+  if (!transportOn || batchesIn || testRun) return null;
+  return "ONDEN_PEER_TRANSPORT is on, but batches 1–6 of the permanent-delete redesign are not all merged: devices must not exchange yet. Switch it off.";
 }
 
 /** The six digits a device shows beside its QR code, which the owner types on the phone: worked out from the request id and the SHA-256 of the device's

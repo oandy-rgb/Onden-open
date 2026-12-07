@@ -503,7 +503,7 @@ describe.skipIf(!isTestDb)("what a snapshot names as the former ids of its sourc
       await onNode(shell, () => abandonJoin(world.ws));
     }
     // and the stamps as they are (every former stamp at or below what the source holds) are taken: the join of the previous tests
-    expect(cap.pages.flatMap((p) => p.items).flatMap((i) => (i.kind === "row" ? i.stamps : i.kind === "tombstone" ? [i.stamp] : [])).filter((s) => s.origin === oldId).every((s) => s.seq <= held)).toBe(true);
+    expect(cap.pages.flatMap((p) => p.items).flatMap((i) => (i.kind === "row" ? i.stamps : i.kind === "life" ? [i.stamp] : [])).filter((s) => s.origin === oldId).every((s) => s.seq <= held)).toBe(true);
   }, 300_000);
 
   it("through the snapshot routes (the stream: hello and pages carry former), a restored and renewed server fills an empty database that then holds both of its ids", async () => {

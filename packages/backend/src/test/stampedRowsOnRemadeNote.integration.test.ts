@@ -1,12 +1,12 @@
-// Issue #2019 (#1974 item 3, the owner chose 甲 on 2026-11-23: value convergence outranks bookkeeping convergence). A note that one node deleted for good and another
-// made again under its id (a day's note opened again): a third node that held the note alive all along, and had not seen the delete, holds rows on it that the nodes
-// which took the delete dropped (they had no note when those writes came) and that no exchange sends again (they are below everyone's `have`). The holder sends them
-// again when the new creation reaches it (README of spine/stampedMerge 「筆記以同一個 id 重建時，握有掛在它上面的列的節點把它們再送出」).
+// A note that one node deleted for good and another made again under its id (a day's note opened again), while a third held the note alive all along and wrote on
+// it without seeing the delete (issue #2019, #1974 item 3). Since generations (permanent-delete redesign batch 3, migration 262; the owner's Q10): the note made again
+// is a new generation, every row that hangs on a note carries its note's generation, and nothing of the first generation shows on the second, on any node, the
+// holder's own included (README of spine/stampedMerge 「刪除之後再建立」). Nothing is sent again (before: the holder sent its rows again, and every node made them).
 //
-// The PROPERTY, on every scenario: after the nodes exchanged until nothing moves, every row that hangs on the note made again (every carried table with a cascading key
-// to the note, read from the catalog here, through rows that hang on rows) is on every node with the same values, stamps and heads; the whole workspace is the same on
-// every node; one more round stores nothing; a full resend between any two nodes makes and removes no row and changes no stamp. Written out with no randomness; the
-// random three-node test (stampedSawThreeNodes, recreate) runs the same class with fresh seeds.
+// The PROPERTY, on every scenario: after the nodes exchanged until nothing moves, the rows that hang on the note made again (every carried table with a cascading key to
+// the note, read from the catalog here, through rows that hang on rows) are the same on every node, with the same stamps and heads, and none of them is a row written on
+// the first generation; the whole workspace is the same on every node; one more round stores nothing; a full resend between any two nodes makes and removes no row and
+// changes no stamp. Written out with no randomness; the random three-node test (stampedSawThreeNodes, recreate) runs the same class with fresh seeds.
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 import { afterEach, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
@@ -173,7 +173,7 @@ async function everyTable(): Promise<{ a: Peer; b: Peer; c: Peer; notes: string[
   return { a: a!, b: b!, c: c!, notes: [DAY, TAG_DAY], onB };
 }
 
-describe.skipIf(!isTestDatabase())("rows on a note made again under its id: the node that holds them sends them again", () => {
+describe.skipIf(!isTestDatabase())("rows on a note made again under its id: a new generation, and nothing of the first comes back", () => {
   it("the tables that hang on a note come from the catalog, chains included (and not a note's own children, nor a table that hangs on nothing of a note)", async () => {
     const [a] = await threePeers(open);
     const tables = await hangingTables(a!);
@@ -196,21 +196,21 @@ describe.skipIf(!isTestDatabase())("rows on a note made again under its id: the 
     expect(writtenBeforeTheirParent(edges, swapped)).toContain("block_node_tags -> block_nodes");
   }, 600_000);
 
-  it("every table that hangs on a note, and a chain: B's rows reach A and C; the paragraph A's delete had seen is on no node; everything settles", async () => {
+  it("XS9, every table that hangs on a note, and a chain: what B wrote on the first generation is on no node, B's own included; everything settles", async () => {
     const { a, b, c, notes, onB } = await everyTable();
     // B wrote a row of every table the catalog says hangs on a note (so a table added later is covered or this fails)
     expect(Object.keys(onB).sort(), "B holds a row of every table that hangs on a note").toEqual(await hangingTables(b));
     await exchange(b, a); await exchange(c, b); await exchange(c, a);
-    // (a control that the comparison sees a difference: A took B's rows while it had no D, so it holds only their stamps, and C has none of them yet)
-    expect(await rowsOn(a, notes), "A, before B learns that D was made again").not.toEqual(await rowsOn(b, notes));
     await settle([a, b, c]);
     const held = await expectSettled([a, b, c], notes);
-    expect(held, "every node holds B's rows").toEqual(await rowsOn(b, notes));
-    for (const t of Object.keys(onB)) expect(held[t]?.length ?? 0, `${t}: B's rows are on every node`).toBeGreaterThan(0);
-    // A's paragraph was in D when A deleted it for good: it went with D on A and C, and on B too (B dropped what the delete had seen when D's new creation came)
+    for (const [t, rows] of Object.entries(onB)) {
+      const keys = new Set(rows.map((r) => r.key));
+      expect((held[t] ?? []).filter((r) => keys.has(r.key)), `${t}: none of B's rows of the first generation on any node`).toEqual([]);
+    }
+    // neither A's paragraph (its delete had seen it) nor B's (written on the first generation) is an anchor of the new D, anywhere
     for (const p of [a, b, c]) {
       const quotes = await onNode(p.node, async () => (await q<{ quote: string }>(`SELECT quote FROM block_anchors WHERE note_id = $1 ORDER BY quote`, [DAY])).rows.map((r) => r.quote));
-      expect(quotes, `${p.name}: only B's paragraph is an anchor of D`).toEqual(["B's paragraph {booky}"]);
+      expect(quotes.filter((x) => /paragraph/.test(x)), `${p.name}: no paragraph of the first generation`).toEqual([]);
     }
   }, 900_000);
 
@@ -233,11 +233,11 @@ describe.skipIf(!isTestDatabase())("rows on a note made again under its id: the 
       for (const step of order) await exchange(peers[step[0]!]!, peers[step[1]!]!);
       await settle([a!, b!, c!]);
       const held = await expectSettled([a!, b!, c!], [DAY]);
-      expect(Object.keys(held).sort(), "B's card and attribute are on every node").toEqual(["node_attributes", "node_positions"]);
+      expect(Object.keys(held).sort(), "B's card and attribute were written on the first generation: on no node").toEqual([]);
     }, 900_000);
   }
 
-  it("the holder sent its card to a node without the note, is offline when the note is made again, and comes back later through the node that deleted it: its card reaches every node, the others' rows too", async () => {
+  it("the holder sent its card to a node without the note, is offline when the note is made again, and comes back later through the node that deleted it: its card is on no node, the second generation's rows on every node", async () => {
     const [a, b, c] = await threePeers(open);
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: DAY, title: "A day", markdown: "the day", space_id: a!.space }));
     await exchange(a!, b!); await exchange(a!, c!);
@@ -256,84 +256,34 @@ describe.skipIf(!isTestDatabase())("rows on a note made again under its id: the 
     await exchange(a!, b!); await exchange(b!, a!);
     await settle([a!, b!, c!]);
     const held = await expectSettled([a!, b!, c!], [DAY]);
-    expect(held.node_positions?.map((x) => x.key.split("/")[1]).sort(), "B's card and A's are on every node").toEqual(["other-board", "scale-board"]);
+    expect(held.node_positions?.map((x) => x.key.split("/")[1]).sort(), "A's card (second generation) is on every node, B's (first) on none").toEqual(["other-board"]);
     expect(held.node_attributes?.length, "C's attribute is on every node").toBe(1);
   }, 900_000);
 
-  /** The card's `*` on `p`: the head shown first, then the other heads, each as (deleted, a re-send, its clock reading). */
-  const cardStar = (p: Peer) => onNode(p.node, async () => {
-    const cols = `deleted, COALESCE((meta->>'resent')::boolean, false) AS resent, hlc_wall::text AS wall`, where = `table_name = 'node_positions' AND row_key = $1 AND field = '*'`;
-    const shown = (await q<{ deleted: boolean; resent: boolean; wall: string }>(`SELECT ${cols} FROM sync_stamps WHERE ${where}`, [`${DAY}/scale-board`])).rows;
-    return [...shown, ...(await q<{ deleted: boolean; resent: boolean; wall: string }>(`SELECT ${cols} FROM sync_stamp_heads WHERE ${where}`, [`${DAY}/scale-board`])).rows];
-  });
-  const cardOn = (p: Peer) => onNode(p.node, async () => (await q(`SELECT 1 FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [DAY])).rows.length);
+  const cardOn = (p: Peer, board = "scale-board") => onNode(p.node, async () => (await q(`SELECT 1 FROM node_positions WHERE node_id = $1 AND surface = $2`, [DAY, board])).rows.length);
 
-  // A delete written after the re-creation is not undone (the issue's "must not"). B and C both hold B's card; A deletes D for good and makes it again. B learns of the
-  // new D first and sends the card again; A takes it and deletes the card. C learns of the new D from B (not from A: C has not seen A's delete of the card) and sends
-  // the card again too, beside a delete it had not seen: the card stays deleted on every node.
-  async function deleteBesideResend(): Promise<Peer[]> {
+  // One answer in the core and the database (they differed while a holder re-sent: stampedResend.test.ts, removed): a head of ANOTHER generation is no conflict of
+  // this one (unit.ts conflictsOf, and migration 262's refusal of a system write counts only heads of the write's own generation). B and C held B's card on the first
+  // D; A deletes D for good and makes it again. A system write (the AI) places a card under the same key on the second D: written, not refused, and on every node.
+  it("a system write on the second generation beside a card's `*` of the first: written (another generation is no conflict), and on every node", async () => {
     const [a, b, c] = await threePeers(open);
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: DAY, title: "A day", markdown: "the day", space_id: a!.space }));
     await exchange(a!, b!); await exchange(a!, c!);
     await onNode(b!.node, () => writeAsOwner(b!, `INSERT INTO node_positions (node_id, surface, x, y, workspace_id) VALUES ($1, 'scale-board', 408, 86, $2)`, [DAY, b!.ws]));
-    await exchange(b!, c!);
+    await exchange(b!, c!); await exchange(b!, a!);
     await purge(a!, DAY);
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: DAY, title: "The same day again", markdown: "again", space_id: a!.space }));
-    await exchange(a!, b!); // B: D made again over a delete it had not seen: it sends the card again
-    await exchange(b!, a!); // A makes the card from B's re-send
-    expect(await cardOn(a!), "A holds the card B sent again").toBe(1);
-    await onNode(a!.node, () => writeAsOwner(a!, `DELETE FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [DAY]));
-    await exchange(b!, c!); // C: learns of the new D from B (B has not seen A's delete of the card): it sends the card again
-    await exchange(c!, a!);
-    const star = await cardStar(a!);
-    expect(star.find((x) => !x.deleted && x.resent), "C's re-send is a head on A, beside A's delete").toBeDefined();
-    expect(star[0], "the head A shows is its delete").toMatchObject({ deleted: true });
-    return [a!, b!, c!];
-  }
-  it("a delete written after one holder's re-send is not undone by a second holder's later re-send", async () => {
-    const [a, b, c] = await deleteBesideResend();
-    await settle([a!, b!, c!]);
-    for (const p of [a!, b!, c!]) expect(await cardOn(p), `${p.name}: the card stays deleted`).toBe(0);
-    await expectSettled([a!, b!, c!], [DAY]);
-  }, 900_000);
-  // The re-send beside that later delete is no other value to the database: migration 240's refusal of a system write skips it, so the system and the AI can
-  // still write that row. The pure core answers differently (stampedResend.test.ts: its conflictsOf counts every head of the generation shown, a re-send too)
-  // until batch 3 of the permanent-delete redesign takes re-sending out; the list of notes with two versions reads no `*` on either side.
-  it("a system write (not a person's) to the row whose `*` holds a re-send beside a later delete is written, and reaches every node", async () => {
-    const [a, b, c] = await deleteBesideResend();
+    await exchange(a!, b!); await exchange(b!, a!); await exchange(c!, a!);
+    for (const p of [a!, b!, c!]) expect(await cardOn(p), `${p.name}: B's card of the first generation`).toBe(p === c ? 1 : 0);
     await onNode(a!.node, () => withTransaction(() => withEventTransaction(a!.ws, async () => {
       await stampTransaction(a!.ws, a!.owner.id, { notAPerson: true });
       await q(`INSERT INTO node_positions (node_id, surface, x, y, workspace_id) VALUES ($1, 'scale-board', 5, 6, $2)`, [DAY, a!.ws]);
     })));
     expect(await cardOn(a!), "A: the system's card is written").toBe(1);
-    expect((await cardStar(a!)).map((x) => [x.deleted, x.resent]), "it had seen the delete and the re-send: one head").toEqual([[false, false]]);
     await settle([a!, b!, c!]);
-    for (const p of [a!, b!, c!]) expect(await cardOn(p), `${p.name}: the card is there`).toBe(1);
-    await expectSettled([a!, b!, c!], [DAY]);
-  }, 900_000);
-
-  // The case where the RANK decides, not the clock: a delete the holder had not seen, written before the note was made again. B and C hold B's card; C deletes it
-  // (and tells no one); A deletes D for good and makes it again; B learns of the new D and sends the card again, beside C's delete, which it never saw. B's re-send has
-  // the later clock reading (the new creation's), and still the card stays deleted: a re-send ranks below every head that is not one (unit.ts isResent).
-  it("a delete the holder had not seen, written before the note was made again, is not undone by its re-send (the rank decides, not the clock)", async () => {
-    const [a, b, c] = await threePeers(open);
-    await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: DAY, title: "A day", markdown: "the day", space_id: a!.space }));
-    await exchange(a!, b!); await exchange(a!, c!);
-    await onNode(b!.node, () => writeAsOwner(b!, `INSERT INTO node_positions (node_id, surface, x, y, workspace_id) VALUES ($1, 'scale-board', 408, 86, $2)`, [DAY, b!.ws]));
-    await exchange(b!, c!);
-    await onNode(c!.node, () => writeAsOwner(c!, `DELETE FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [DAY]));
-    await new Promise((r) => setTimeout(r, 30)); // the new creation has a later clock reading than C's delete
-    await purge(a!, DAY);
-    await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: DAY, title: "The same day again", markdown: "again", space_id: a!.space }));
-    await exchange(a!, b!); // B sends the card again
-    await exchange(b!, c!); // C takes B's re-send beside its own delete
-    const star = await cardStar(c!);
-    // the control: the re-send is the later stamp, so by the clock alone it would show the card again
-    expect(star.map((x) => [x.deleted, x.resent]), "C: its delete and B's re-send").toEqual([[true, false], [false, true]]);
-    expect(Number(star[1]!.wall), "B's re-send is later than C's delete").toBeGreaterThan(Number(star[0]!.wall));
-    expect(await cardOn(c!), "C: the card stays deleted").toBe(0);
-    await settle([a!, b!, c!]);
-    for (const p of [a!, b!, c!]) expect(await cardOn(p), `${p.name}: the card stays deleted`).toBe(0);
+    for (const p of [a!, b!, c!]) expect(await cardOn(p), `${p.name}: the second generation's card`).toBe(1);
+    const at = (p: Peer) => onNode(p.node, async () => (await q<{ x: number }>(`SELECT x FROM node_positions WHERE node_id = $1 AND surface = 'scale-board'`, [DAY])).rows[0]?.x);
+    for (const p of [a!, b!, c!]) expect(await at(p), `${p.name}: where the system placed it`).toBe(5);
     await expectSettled([a!, b!, c!], [DAY]);
   }, 900_000);
 
@@ -363,11 +313,10 @@ const rowOf = (p: Peer, table: string, id: string) => onNode(p.node, async () =>
 const makeAgain = (p: Peer, row: unknown) => onNode(p.node, () => writeAsOwner(p, `INSERT INTO content_nodes SELECT * FROM jsonb_populate_record(NULL::content_nodes, $1::jsonb)`, [JSON.stringify(row)]));
 const count = (p: Peer, sql: string, params: unknown[]) => onNode(p.node, async () => (await q(sql, params)).rows.length);
 
-// Review of PR #2024, round 1, points 2 and 3: a delete the deleter had SEEN is never sent back to life by the holder's re-send. Each scenario is a row that hangs on
-// a note A deletes for good after holding all of it, C makes the note again under its id, and B, which held the note alive all along, learns of the new creation:
-// B must let the row go as A's delete took it (dbRows.ts goneWithTheDelete, one rule for every table that hangs on a note), never send it again. The judge is what
-// A had seen when it deleted: since migration 240 the tombstone's `meta.seen` is A's progress of every origin, so a row written in a transaction of its own (a
-// module setting, an anchor recovery) is in it.
+// Review of PR #2024, round 1, points 2 and 3: a delete the deleter had SEEN never comes back. Each scenario is a row that hangs on a note A deletes for good after
+// holding all of it, C makes the note again under its id, and B, which held the note alive all along, learns of the new creation: the row is of the first generation,
+// so it goes on B with the first note (dbRows.ts: a note held here that arrives in a later generation is made again, and what hangs on it goes with the earlier one)
+// and no node makes it again, whichever way its table finds its workspace (a tag's module setting, a note's tag with both ends gone, anchors of a recovery).
 describe.skipIf(!isTestDatabase())("a delete the deleter had seen is never sent back to life", () => {
 
   // point 2 (a): actor_module_settings finds its workspace through its tag (`via:tag_id`, migration 198): when the tag goes, its trigger finds none and writes no
@@ -446,11 +395,10 @@ describe.skipIf(!isTestDatabase())("a delete the deleter had seen is never sent 
   }, 900_000);
 });
 
-// Review of PR #2024, round 1, point 5: a system job or the AI removes a tag from a day's note made again. The holder's re-send left a second head on the tag's `*`;
-// both say "the tag is on the note", so the core counts no conflict, and since migration 240 neither does the database (before, every such write was refused with
-// sync_unit_in_conflict until a person removed the tag). The control that a head with other content still refuses is syncSystemWriteConflict.integration.test.ts.
+// Review of PR #2024, round 1, point 5, with generations: B, offline, tags the old day; C made the day again. B's tag is of the first generation and is on no node;
+// the AI tags and untags the second day, and neither write is refused (no head of the first generation counts as a conflict of the second).
 describe.skipIf(!isTestDatabase())("a system write on a note made again", () => {
-  it("the AI (a write that is not a person's) removes the tag the holder sent again: written, and gone on every node", async () => {
+  it("B's tag of the first generation is on no node; the AI's tag and its removal on the second are written, and on every node", async () => {
     const [a, b, c] = await threePeers(open);
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: DAY, title: "A day", markdown: "the day", space_id: a!.space }));
     const tag = String((await onNode(a!.node, () => a!.call("POST", "/api/tags", { name: "daily" }))).id);
@@ -459,18 +407,17 @@ describe.skipIf(!isTestDatabase())("a system write on a note made again", () => 
     await exchange(a!, c!);
     await onNode(c!.node, () => c!.call("POST", "/api/nodes", { id: DAY, title: "The same day again", markdown: "again", space_id: c!.space }));
     await onNode(b!.node, () => b!.call("PUT", `/api/nodes/${DAY}/tags/${tag}`)); // B, offline, tags the old day
-    await exchange(c!, b!); // B sends the tag again
-    await exchange(b!, a!);
-    const key = `${DAY}/${tag}`;
-    const heads = (p: Peer) => count(p, `SELECT 1 FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'node_tags' AND row_key = $2 AND field = '*'`, [p.ws, key]);
-    expect(await heads(a!), "A: the tag's `*` holds the re-send beside its creation").toBe(1);
-    await onNode(a!.node, () => withTransaction(() => withEventTransaction(a!.ws, async () => {
-      await stampTransaction(a!.ws, a!.owner.id, { notAPerson: true });
-      await q(`DELETE FROM node_tags WHERE node_id = $1 AND tag_id = $2`, [DAY, tag]);
-    })));
+    await exchange(b!, c!); await exchange(c!, b!); await exchange(b!, a!); await exchange(c!, a!);
     const link = `SELECT 1 FROM node_tags WHERE node_id = $1 AND tag_id = $2`;
+    for (const p of [a!, b!, c!]) expect(await count(p, link, [DAY, tag]), `${p.name}: B's tag of the first generation`).toBe(0);
+    const asTheAi = (sql: string) => onNode(a!.node, () => withTransaction(() => withEventTransaction(a!.ws, async () => {
+      await stampTransaction(a!.ws, a!.owner.id, { notAPerson: true });
+      await q(sql, [DAY, tag]);
+    })));
+    await asTheAi(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`);
+    expect(await count(a!, link, [DAY, tag]), "A: the AI's tag is written").toBe(1);
+    await asTheAi(`DELETE FROM node_tags WHERE node_id = $1 AND tag_id = $2`);
     expect(await count(a!, link, [DAY, tag]), "A: the AI's removal is written").toBe(0);
-    expect(await heads(a!), "it had seen both heads").toBe(0);
     await settle([a!, b!, c!]);
     for (const p of [a!, b!, c!]) expect(await count(p, link, [DAY, tag]), `${p.name}: the tag is off`).toBe(0);
     await expectSettled([a!, b!, c!], [DAY]);

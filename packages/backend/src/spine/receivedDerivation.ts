@@ -19,6 +19,8 @@ export type ReceivedBundle = {
   units: RowsReport["events"];
   /** Notes whose space changed because their tree did (dbRows.ts RowsReport.followedSpaces). */
   followedSpaces: readonly { note: string; from: string | null; to: string | null }[];
+  /** Notes put back under a note made again under its id (dbRows.ts RowsReport.reattached): the tags among them are retyped. */
+  reattached: readonly string[];
 };
 
 type ReceivedDerivation<Prepared = unknown> = {

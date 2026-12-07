@@ -69,8 +69,8 @@ async function seedTwoHeads(workspaceId: string, noteId: string, base: string, t
   await putBlob(base);
   await seedQ(`UPDATE sync_stamps SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('base', $3::text)
                WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [workspaceId, noteId, sha256Hex(base)]);
-  await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, meta, value)
-               VALUES ($1, 'content_nodes', $2, 'body', 'fidelity-other-node', 1, '', 0, 0, jsonb_build_object('base', $3::text), $4)`, [workspaceId, noteId, sha256Hex(base), there]);
+  await seedQ(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, meta, value, parts)
+               VALUES ($1, 'content_nodes', $2, 'body', 'fidelity-other-node', 1, '', 0, 0, jsonb_build_object('base', $3::text), $4, 1)`, [workspaceId, noteId, sha256Hex(base), there]);
   await withTransaction(() => refreshShownBodies(workspaceId, [noteId]));
 }
 

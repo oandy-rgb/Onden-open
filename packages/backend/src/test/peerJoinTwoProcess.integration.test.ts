@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { UNFINISHED_TRANSPORT_TEST } from "../services/peerAdmission.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backendDir = resolve(here, "../..");
@@ -161,7 +162,9 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
       ...process.env, ...quiet,
       // not "test": server.ts does not boot under NODE_ENV=test
       NODE_ENV: "development",
-      ONDEN_PEER_TRANSPORT: "1", PORT: String(centrePort), ONDEN_LISTEN_HOST: "127.0.0.1",
+      // the transport is refused at start until batches 1–6 of the permanent-delete redesign are merged (peerAdmission.ts transportStartProblem); this test's own
+      // throwaway databases are the one place it runs before then
+      ONDEN_PEER_TRANSPORT: "1", [UNFINISHED_TRANSPORT_TEST.name]: UNFINISHED_TRANSPORT_TEST.value, PORT: String(centrePort), ONDEN_LISTEN_HOST: "127.0.0.1",
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), ONDEN_SECRET_KEY: randomBytes(32).toString("hex"),
       BETTER_AUTH_URL: centreBase, CORS_ORIGIN: centreBase, ONDEN_SIGNUP: "first-only",
     };
@@ -183,7 +186,7 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     // centre and a device made from it would be one node (the centre refuses that pairing: peer_node_is_self). On disk, so a restart keeps it.
     const deviceEnv = {
       ...desktop.backendEnv({ layout, secrets: { ONDEN_SECRET_KEY: randomBytes(32).toString("hex"), BETTER_AUTH_SECRET: randomBytes(32).toString("hex") }, backendPort: devicePort, origin: `http://127.0.0.1:${devicePort}`, timezone: "UTC" }),
-      ...quiet, ONDEN_PEER_TRANSPORT: "1", TSX_TSCONFIG_PATH: join(backendDir, "tsconfig.json"),
+      ...quiet, ONDEN_PEER_TRANSPORT: "1", [UNFINISHED_TRANSPORT_TEST.name]: UNFINISHED_TRANSPORT_TEST.value, TSX_TSCONFIG_PATH: join(backendDir, "tsconfig.json"),
     };
     const deviceLog: string[] = [];
     // tsx by its file (the process starts in the device's data folder, where the package name resolves to nothing)

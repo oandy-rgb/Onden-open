@@ -7,8 +7,8 @@ import { downloadBlob } from "../lib/download";
 import { ClipboardRefused, writeClipboardLater } from "../lib/clipboard";
 
 // The export library (HTML/Markdown writers, excerpt expansion) is fetched on the first export,
-// not at boot. The fetch starts inside the click, before the first await, so the print window
-// and the clipboard write still happen in the user's gesture.
+// not at boot. The fetch starts inside the click, before the first await, so the clipboard write
+// still happens in the user's gesture.
 const loadNoteExport = () => import("../lib/noteExport");
 // The words of the "saved" answer load with the export, not at boot.
 const savedAs = async (name: string) => (await import("../lib/pressFeedback")).savedMessage(name);
@@ -45,18 +45,12 @@ export function useNoteExport(editorVisible: boolean) {
         || now.membershipGated || !live || !!live.deleted_at) cancelled = true;
     });
     const current = () => mounted.current && !cancelled;
-    let popup: Window | null = null;
-    // A file for download is made first (the server writes the Markdown, Word is built here): say so, then what it was called.
-    const notice: WorkingNotice | null = format === "copy" || format === "pdf" ? null : startWorking(t("Preparing export…"));
+    // A file is made first (the server writes the Markdown, Word is built here, the page to print is rendered): say so, then
+    // what it was called. Copy answers with its own toast.
+    const notice: WorkingNotice | null = format === "copy" ? null : startWorking(t("Preparing export…"));
     running.current = true;
     setBusy(true);
     try {
-      if (format === "pdf") {
-        popup = window.open("", "_blank");
-        if (!popup) throw new WriteActionError(t("Allow pop-ups to print this note to PDF"));
-        popup.opener = null;
-        popup.document.title = t("Preparing export…");
-      }
       // The draft is read now, at the click: typing during the fetch below is not part of this export.
       const draft = editorVisible ? drafts.read(node.id) : null;
       const exportLib = loadNoteExport();
@@ -92,17 +86,13 @@ export function useNoteExport(editorVisible: boolean) {
         return true;
       }
       const html = await lib.renderNoteExport(snapshot);
-      // The print window gets the print page style; the downloaded HTML does not.
-      const printable = popup ? (await import("../lib/noteExportPrint")).withPrintStyle(html) : html;
-      if (!current() || popup?.closed) return false;
-      if (popup) {
-        const printWindow = popup;
-        printWindow.document.open();
-        printWindow.document.write(printable);
-        printWindow.addEventListener("load", () => {
-          if (!printWindow.closed) { printWindow.focus(); printWindow.print(); }
-        }, { once: true });
-        printWindow.document.close();
+      if (!current()) return false;
+      if (format === "pdf") {
+        // The printed page gets the print page style; the downloaded HTML does not. Printed from a frame in this page
+        // (lib/noteExportPrint says why not a new window).
+        const { printInPage, withPrintStyle } = await import("../lib/noteExportPrint");
+        if (!current()) return false;
+        printInPage(withPrintStyle(html));
       } else {
         const name = lib.noteExportFilename(snapshot.title, "html");
         lib.downloadNoteText(html, name, "text/html;charset=utf-8");
@@ -110,11 +100,9 @@ export function useNoteExport(editorVisible: boolean) {
       }
       return true;
     } catch (error) {
-      popup?.close();
       if (current()) writeErrors.report(error, addToast);
       return false;
     } finally {
-      if (!current()) popup?.close();
       unsubscribe();
       notice?.dismiss(); // still "preparing": it failed (reported below) or was cancelled
       running.current = false;

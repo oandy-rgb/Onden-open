@@ -6,7 +6,8 @@
 // Two things are checked: a file in the folder ending in ".gz", and a ".gz" address given to `new URL(…, import.meta.url)`
 // or `fetch(…)` in a script. A bare ".tar.gz" string that is only a label (PGlite's export file name) is not an address.
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const SCRIPT_EXTENSIONS = new Set([".js", ".mjs"]);
 const GZ_ADDRESS = /(?:new URL|fetch)\(\s*["'`]([^"'`]*\.gz)["'`]/g;
@@ -31,7 +32,8 @@ export function findFetchedGzFiles(folder) {
   return problems;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compared as paths: the file:// URL percent-encodes a path like ~/桌面/…, so a string test never matched there.
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const folder = process.argv[2] ?? "packages/frontend/dist-browser";
   const problems = findFetchedGzFiles(folder);
   if (problems.length) { console.error(`會被 fetch 的 .gz：\n- ${problems.join("\n- ")}`); process.exit(1); }

@@ -194,6 +194,10 @@ function snapshotSpecOf(table: string): SnapshotSpec {
 type WireHead = {
   origin: string; seq: number; contentHash: string; wall: number; counter: number; author: string | null; device: string | null; deleted: boolean;
   saw: Record<string, number>; meta: unknown | null; value: string | null;
+  /** How many stamps its write wrote in all (migration 260, stampedMerge/unit.ts `parts`): null only on a genesis head. */
+  parts?: number | null;
+  /** The generation of its row the write was made in, and of the second note a row hangs on (migration 262, stampedMerge/unit.ts `gen`, `genOther`). */
+  gen?: number; gen_other?: number | null;
   /** This copy of the write does not say its value (stampedMerge/unit.ts `valueless`; then `value` is null). Absent: false. */
   valueless?: boolean;
 };
@@ -201,14 +205,26 @@ type WireHead = {
 export type WireStamp = {
   label: string; rowKey: string; field: string; origin: string; seq: number; wall: number; counter: number; author: string | null; device: string | null; deleted: boolean;
   saw: Record<string, number>; meta: unknown | null; heads: WireHead[];
+  /** How many stamps its write wrote in all, across rows and tables (migration 260, stampedMerge/unit.ts `parts`): null only on a genesis stamp. The door checks it
+   *  (spine/stampParts.ts `partsProblem`). */
+  parts?: number | null;
+  /** The generation of its row the write was made in (migration 262, stampedMerge/unit.ts `gen`): a whole number ≥ 1 on every stamp. `gen_other`: the generation of
+   *  the second note a row that hangs on two notes hangs on (a link's target, a note's tag), null on every other row. The door checks both (spine/stampedImport.ts
+   *  `genProblem`). */
+  gen?: number; gen_other?: number | null;
   /** What the stamp says it wrote, over the row's text (stampedMerge/dbUnits.ts KeptValue): `{ text }` a value no column holds (a row that goes with its note and is
    *  not here; a column a foreign key emptied), `{ none: true }` this copy has no value; null or absent: the row's text (a row item's `texts`), or none for a row not held. */
   kept?: { text: string | null } | { none: true } | null;
 };
 
+/** Reserved: which data key of a sealed space a permanent delete destroyed (only its name and generation, never the key). No node writes one yet. */
+type ShreddedKey = { keyId: string; keyGen: number };
 export type SnapshotItem =
   | { kind: "row"; table: string; values: Record<string, unknown>; stamps: WireStamp[] }
-  | { kind: "tombstone"; table: string; stamp: WireStamp }
+  /** A row this node does not hold in its table: a permanent delete, a row it never made (it hangs on a note deleted for good), a JSON key a delete left. Its stamps
+   *  travel without the row's values. `shredded_key`: the data key a permanent delete destroyed, for a sealed space (docs/architecture/proposals/
+   *  encrypted-personal-space-reserve-2026-12-03.md §1.5, permanent-delete redesign §2.10); always null today, and anything else is refused at the door. */
+  | { kind: "life"; table: string; stamp: WireStamp; shredded_key: ShreddedKey | null }
   | { kind: "refs"; table: string; key: Record<string, unknown>; values: Record<string, unknown> };
 
 export type StampedPage = {
@@ -242,7 +258,7 @@ export type StampedPage = {
  * (`texts`, what `sync_logged_value` gives), so the receiver never works a value out of the JSON of `values`. Every page of one bundle has the same header.
  */
 type BundleRow = { kind: "row"; table: string; values: Record<string, unknown>; stamps: WireStamp[]; texts: Record<string, string | null> };
-export type BundleItem = BundleRow | Extract<SnapshotItem, { kind: "tombstone" }>;
+export type BundleItem = BundleRow | Extract<SnapshotItem, { kind: "life" }>;
 type ChangeBundleHeader = {
   layer: "changes";
   dataShape: number;
@@ -273,10 +289,10 @@ export type ChangeBundle = ChangeBundleHeader & { items: BundleItem[] };
 
 // `kept` of a `*` stamp (ids a foreign key emptied, migration 243) is this node's own and not sent: the row's values carry those ids (snapshotTables.ts KEPT_REF_UNITS)
 const STAMP_COLUMNS = `s.table_name AS label, s.row_key AS "rowKey", s.field, s.origin, s.seq::float8 AS seq, s.hlc_wall::float8 AS wall,
-  s.hlc_counter AS counter, s.author, s.device::text AS device, s.deleted, s.saw, s.meta,
+  s.hlc_counter AS counter, s.author, s.device::text AS device, s.deleted, s.saw, s.meta, s.parts, s.gen, s.gen_other,
   CASE WHEN s.field = '*' THEN NULL ELSE s.kept_value END AS kept,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('origin', h.origin, 'seq', h.seq, 'contentHash', h.content_hash, 'wall', h.hlc_wall, 'counter', h.hlc_counter, 'author', h.author,
-                                               'device', h.device::text, 'deleted', h.deleted, 'saw', h.saw, 'meta', h.meta, 'value', h.value, 'valueless', h.valueless) ORDER BY h.origin COLLATE "C", h.seq, h.content_hash)
+                                               'device', h.device::text, 'deleted', h.deleted, 'saw', h.saw, 'meta', h.meta, 'value', h.value, 'valueless', h.valueless, 'parts', h.parts, 'gen', h.gen, 'gen_other', h.gen_other) ORDER BY h.origin COLLATE "C", h.seq, h.content_hash)
               FROM sync_stamp_heads h WHERE h.workspace_id = s.workspace_id AND h.table_name = s.table_name AND h.row_key = s.row_key AND h.field = s.field), '[]'::jsonb) AS heads`;
 
 /** The stamps of the given rows: `pairs` are (label, row key). */
@@ -372,9 +388,9 @@ export async function computeSnapshotDigest(workspaceId: string, scopeOf: ScopeF
          SELECT count(*)::int AS n, COALESCE(string_agg(r.h, ',' ORDER BY r.k COLLATE "C"), '') AS agg FROM (
            SELECT concat_ws(chr(31), s.table_name, s.row_key, s.field) AS k,
                   encode(sha256(convert_to(concat_ws(chr(31), s.table_name, s.row_key, s.field, s.origin, s.seq, s.hlc_wall, s.hlc_counter,
-                    COALESCE(s.author, '~'), COALESCE(s.device::text, '~'), s.deleted, s.saw::text, COALESCE(s.meta::text, '~'),
+                    COALESCE(s.author, '~'), COALESCE(s.device::text, '~'), s.deleted, s.saw::text, COALESCE(s.meta::text, '~'), COALESCE(s.parts::text, '~'), s.gen, COALESCE(s.gen_other::text, '~'),
                     COALESCE((SELECT string_agg(concat_ws(chr(30), h.origin, h.seq, h.content_hash, h.hlc_wall, h.hlc_counter, COALESCE(h.author, '~'), COALESCE(h.device::text, '~'), h.deleted,
-                                                      h.saw::text, COALESCE(h.meta::text, '~'), COALESCE(h.value, '~')), chr(29) ORDER BY h.origin COLLATE "C", h.seq, h.content_hash)
+                                                      h.saw::text, COALESCE(h.meta::text, '~'), COALESCE(h.value, '~'), COALESCE(h.parts::text, '~'), h.gen, COALESCE(h.gen_other::text, '~')), chr(29) ORDER BY h.origin COLLATE "C", h.seq, h.content_hash)
                                 FROM sync_stamp_heads h WHERE h.workspace_id = s.workspace_id AND h.table_name = s.table_name AND h.row_key = s.row_key AND h.field = s.field), '~')), 'UTF8')), 'hex') AS h
              FROM sync_stamps s
             WHERE s.workspace_id = $1 AND s.table_name = ${label} AND ${stampMayLeaveSql()}

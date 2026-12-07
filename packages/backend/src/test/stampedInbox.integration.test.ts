@@ -315,7 +315,7 @@ describe.runIf(isTestDb)("a refusal while a segment is taken", () => {
     const plant = (sql: string) => withTransaction(() => q(sql, [b.ws, star.rowKey, star.origin, star.seq, star.wall + 1, star.counter]));
     const refused = await withNowAt(now, () => onNode(b.node, () => receiveChangeBundle(b.ws, pages, {
       limits: { rows: 3, bytes: 4 * 1024 * 1024 },
-      afterSegment: async (n) => { if (n === 1) await plant(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter) VALUES ($1, 'content_nodes', $2, '*', $3, $4, $5, $6)`); },
+      afterSegment: async (n) => { if (n === 1) await plant(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, parts) VALUES ($1, 'content_nodes', $2, '*', $3, $4, $5, $6, 1)`); },
     }))).then(() => "taken", (e: unknown) => (e as { code?: string }).code);
     expect(refused, "part was taken: the caller is not told none was").toBe("bundle_refused_in_part");
     expect(await outcomeOf(b)).toMatchObject({ code: "bundle_stamp_clash", part: true, again: false });
@@ -1099,6 +1099,9 @@ describe.runIf(isTestDb)("people and AI operators in a bundle taken in segments 
     for (const st of row.stamps) Object.assign(st, { rowKey: person, origin: own.origin, seq: own.seq, wall: own.wall, counter: own.counter, author: own.author, device: own.device });
     Object.assign(row.values, { id: person, name: "Signs in", type: "human", external_id: "link-made-on-a-device" });
     pages.at(-1)!.items.push(row);
+    // that write's count of parts (migration 260) says the person's stamps too, so the door's count is not what refuses it (A holds nothing of that write yet)
+    const ofIt = pages.flatMap((p) => p.items).flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp])).flatMap((x) => [x, ...x.heads]).filter((w) => w.origin === own.origin && w.seq === own.seq);
+    for (const w of ofIt) w.parts = ofIt.length;
     const before = await copyOf(a, "a-before");
     const code = await onNode(a.node, () => receiveChangeBundle(a.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 } })).then(() => "taken", (e: unknown) => (e as { code?: string }).code);
     expect(code).toBe("bundle_actors_not_from_centre");
@@ -1110,9 +1113,8 @@ describe.runIf(isTestDb)("people and AI operators in a bundle taken in segments 
 });
 
 describe.runIf(isTestDb)("notes made again over a delete this node had not seen, taken in segments", () => {
-  /** What hangs on a note this node holds alive, made again over a delete it had not seen, is sent again once the whole bundle is in (stampedMerge/dbRows.ts
-   *  resendRowsOnRemadeNotes): one stamp, one clock reading for every such note, and only the rows still here at the end. Taken in segments, the notes the segments
-   *  made again are kept with the inbox and sent again by the finishing step, so the result is the one piece's whichever segment the process died after. */
+  /** A note this node holds alive, made again over a delete it had not seen, is a new generation (permanent-delete redesign §2.2): what this node wrote on the first
+   *  one does not come back on the second, and nothing is sent again. Taken in segments, the result is the one piece's whichever segment the process died after. */
   it("two of them far apart in the bundle, each with a value this node wrote on it: killed after every segment, each run ends bit-identical to one piece", async () => {
     const { a, b } = await twoPeers();
     // the plan orders a bundle's rows by their keys: the two notes at either end, the fillers between them
@@ -1142,8 +1144,9 @@ describe.runIf(isTestDb)("notes made again over a delete this node had not seen,
     const now = Date.now();
     const whole = await copyOf(b, "b-whole");
     const one = await withNowAt(now, () => onNode(whole.node, () => applyChangeBundle(whole.ws, bundleOf(pages))));
-    expect(new Set(one.remade), "both notes were made again over a delete B had not seen").toEqual(new Set([x1, x2]));
-    expect(one.resent, "what B wrote on them is sent again").toBeGreaterThan(0);
+    expect(one.rejected).toEqual([]);
+    const colours = await onNode(whole.node, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM node_attributes WHERE node_id = ANY($1::uuid[]) AND key = 'colour'`, [[x1, x2]])).rows[0]!.n);
+    expect(colours, "what B wrote on the first generation is not on the second").toBe("0");
     const probe = await copyOf(b, "b-probe");
     let segmentOf = new Map<string, number>();
     const taken = await withNowAt(now, () => onNode(probe.node, () => receiveChangeBundle(probe.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 }, afterSegment: async (n) => {
@@ -1162,8 +1165,8 @@ describe.runIf(isTestDb)("notes made again over a delete this node had not seen,
     }
   }, 900_000);
 
-  /** A row that hangs on the note made again and comes in a later segment than the note (a pointer at it from a note whose key sorts last): one piece sends again what
-   *  hangs on the note once every row is in, that pointer with the rest; so does the finishing step. */
+  /** A row that hangs on the note made again and comes in a later segment than the note (a pointer at it from a note whose key sorts last): it is made on the new
+   *  generation in one piece and in segments alike, and what B wrote on the first generation is not. */
   it("a row hanging on it arrives in a later segment than the note: killed after every segment, each run ends bit-identical to one piece", async () => {
     const { a, b } = await twoPeers();
     const x = "00000002-0000-4000-8000-0000000000b2", parent = "fffffff2-0000-4000-8000-0000000000b2";
@@ -1186,7 +1189,7 @@ describe.runIf(isTestDb)("notes made again over a delete this node had not seen,
     const now = Date.now();
     const whole = await copyOf(b, "b-whole");
     const one = await withNowAt(now, () => onNode(whole.node, () => applyChangeBundle(whole.ws, bundleOf(pages))));
-    expect(one.remade, "X was made again over a delete B had not seen").toContain(x);
+    expect(one.rejected).toEqual([]);
     const probe = await copyOf(b, "b-probe");
     let segmentOf = new Map<string, number>();
     const taken = await withNowAt(now, () => onNode(probe.node, () => receiveChangeBundle(probe.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 }, afterSegment: async (n) => {

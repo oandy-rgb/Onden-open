@@ -74,7 +74,7 @@ async function before(workspaceId: string, items: readonly BundleItem[]): Promis
   const keys = [...new Set(items.filter((i) => i.table === NOTES).map(rowKeyOf).filter((k): k is string => !!k && isUuid(k)))];
   const notes = await notesAsTheyAre(workspaceId, keys);
   // a note held here whose row a tombstone may take: what a permanent delete erases besides the row, read while the row is still here
-  const going = items.filter((i) => i.kind === "tombstone" && i.table === NOTES && i.stamp.field === "*" && i.stamp.deleted).map(rowKeyOf).filter((k): k is string => !!k && notes.has(k));
+  const going = items.filter((i) => i.kind === "life" && i.table === NOTES && i.stamp.field === "*" && i.stamp.deleted).map(rowKeyOf).filter((k): k is string => !!k && notes.has(k));
   const purging = going.length ? { ids: going, content: await contentOfNotesToPurge(workspaceId, going) } : null;
   return { workspaceId, keys, notes, purging, events: await readBefore(workspaceId, items, going) };
 }

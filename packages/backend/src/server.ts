@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import { loadWorkspaceClock, startWorkspaceClockReload } from "./services/workspaceTime.js";
 import { DatabaseNewerThanCodeError, getWorkspaceId, migrate, pruneEvents, pool } from "./db.js";
 import { log } from "./logger.js";
+import { peerTransportOn, transportStartProblem } from "./services/peerAdmission.js";
 import { countVersionMisses } from "./spine/noteVersions.js";
 import { config, isTest } from "./config.js";
 import { startPeriodicJob } from "./backgroundJobs.js";
@@ -36,6 +37,11 @@ if (!isTest()) {
   process.on("unhandledRejection", (reason) => {
     log.error("process", "unhandled promise rejection", { err: reason });
   });
+  // devices must not exchange before batches 1–6 of the permanent-delete redesign are all merged (the guard of its §7): stop before anything is written
+  {
+    const problem = transportStartProblem(peerTransportOn());
+    if (problem) { log.error("boot", problem); process.exit(1); }
+  }
   try {
     await migrate();
   } catch (e) {

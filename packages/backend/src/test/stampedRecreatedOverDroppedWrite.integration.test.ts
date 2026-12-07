@@ -4,9 +4,9 @@
 //   4. A's title reaches B: B holds no row N, so it keeps no field unit of it (dbRows.ts dropFieldUnits, 「沒有那一列的欄位跟著 `*`」): the write is dropped.
 //   5. B makes N again under its id (the creation's saw covers what B held of N: not A's title write).
 //   6. The creation reaches A: A's title write is not covered by it, so A keeps it as another head (and a stamp row for the field, as every unit with a head).
-// No exchange sent A's title write to B again (it is below B's `have`), so the two held different heads for ever (the values were the same). Issue #2019 (#1974 item
-// 3, the owner chose 甲): A held N alive and had not seen the delete, so when B's new creation reaches it, A sends N again (a re-send of its `*`, README
-// 「筆記以同一個 id 重建時，握有掛在它上面的列的節點把它們再送出」): the whole row travels and B keeps A's title write as a head too.
+// No exchange sent A's title write to B again (it is below B's `have`), so the two held different heads for ever (the values were the same). Since generations
+// (permanent-delete redesign batch 3, migration 262): B's N is generation 2, A's title write is of generation 1, so it is a head on neither node: A's N goes when
+// the new one reaches it and is made again from it. Nothing is sent again. (The write A made after the delete it had not seen is its rescue: dbRescue.ts.)
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -49,11 +49,11 @@ const unitsOf = (p: Peer) => onNode(p.node, async () => (await q<{ r: string }>(
 const titleOf = (p: Peer) => onNode(p.node, async () => (await q<{ t: string }>(`SELECT title AS t FROM content_nodes WHERE id = $1`, [NOTE])).rows[0]?.t);
 
 describe.skipIf(!isTestDatabase())("a note made again under its id over a field write the maker dropped", () => {
-  it("A sends N again: the same title on both, and B holds A's title write as another head as A does", async () => {
+  it("the new generation's title on both, and A's title write of the first generation is a head on neither", async () => {
     const { a, b } = await recreatedOverADroppedTitle();
-    expect(await titleOf(a)).toBe(await titleOf(b));
+    for (const p of [a, b]) expect(await titleOf(p), `${p.name} shows the new generation's title`).toBe("Made again on B");
     const [onA, onB] = [await unitsOf(a), await unitsOf(b)];
-    for (const [name, on] of [["A", onA], ["B", onB]] as const) expect(on.some((u) => u.startsWith("h title") && u.includes("Changed on A")), `${name} keeps A's title write as a head`).toBe(true);
+    for (const [name, on] of [["A", onA], ["B", onB]] as const) expect(on.some((u) => u.includes("Changed on A")), `${name} keeps nothing of A's title write`).toBe(false);
   }, 300_000);
   it("A and B hold the same stamps and heads of N", async () => {
     const { a, b } = await recreatedOverADroppedTitle();
@@ -108,8 +108,8 @@ describe.skipIf(!isTestDatabase())("a creation value beside a stamp row of its f
 });
 
 // Issue #2129 (stampedRows, seeds 1162341960, 897591849, 1769478350), the shape on two databases: B changes a field of Y without having seen that A deleted Y for good
-// and made it again. On both, the field's winner is A's new creation value (a later stamp) and B's write stays beside it as another head (the deleter had not seen it):
-// the database stores such a field whole (rows.ts heldOnlyByCreation), as the pure store keeps it. Green before the fix too: what was wrong was stampedRows' model.
+// and made it again. Since generations (migration 262): B's write is of the first generation and the new creation is of the second, so B's write is a head on
+// neither node (it is the rescue of the first generation, dbRescue.ts), and both show the new creation's value, as the pure store does (store.ts).
 const Y = "f9a9f9a9-f9a9-4f9a-8f9a-f9a9f9a9f999";
 const titleUnitOf = (p: Peer) => onNode(p.node, async () => (await q<{ r: string }>(
   `SELECT 's ' || origin || ':' || seq || ' ' || saw::text AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'title'
@@ -118,7 +118,7 @@ const titleUnitOf = (p: Peer) => onNode(p.node, async () => (await q<{ r: string
 const titleOfY = (p: Peer) => onNode(p.node, async () => (await q<{ t: string }>(`SELECT title AS t FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.t);
 
 describe.skipIf(!isTestDatabase())("a row made again over a field write the deleter had not seen, on two databases", () => {
-  it("the new creation's value wins on both, B's write is a head beside it on both, and both hold the same stamps and heads", async () => {
+  it("the new creation's value on both, B's write of the first generation a head on neither, and both hold the same stamps and heads", async () => {
     const [na, nb] = [await openNode("a"), await openNode("b")];
     open.push(na, nb);
     const world = await buildSourceWorld(na);
@@ -136,7 +136,7 @@ describe.skipIf(!isTestDatabase())("a row made again over a field write the dele
     for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
     for (const p of [a, b]) {
       expect(await titleOfY(p), `${p.name} shows the new creation's title`).toBe("Made again on A");
-      expect((await titleUnitOf(p)).some((u) => u.startsWith("h ") && u.includes("Changed on B")), `${p.name} keeps B's title write as a head`).toBe(true);
+      expect((await titleUnitOf(p)).some((u) => u.includes("Changed on B")), `${p.name} keeps nothing of B's title write of the first generation`).toBe(false);
     }
     expect(await titleUnitOf(b)).toEqual(await titleUnitOf(a));
     await expectSame(a, b, "made again over B's unseen title");

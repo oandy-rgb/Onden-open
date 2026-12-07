@@ -20,7 +20,7 @@ vi.mock("../spine/stampedMerge/dbUnits.js", async (original) => {
 import { NODE_TITLE_MAX } from "../utils.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, expectSame, exchange, exchangePassingResends, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, expectSame, exchange, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import type { ChangeBundle } from "../spine/snapshotSql.js";
 import { q } from "../db.js";
 
@@ -57,7 +57,7 @@ async function writeAndExchange(seed: number): Promise<string | null> {
       await writeFor(a, rng, 25); await writeFor(b, rng, 25);
       // a node that took a note made again over a delete it had not seen sends what it holds on it again (README 「筆記以同一個 id 重建時」): when A did so while
       // taking B's bundle, its re-send goes to B in one more leg
-      const ab = await exchange(a, b), ba = await exchangePassingResends(b, a);
+      const ab = await exchange(a, b), ba = await exchange(b, a);
       if (ab.rejected.length || ba.rejected.length) return `round ${round}: a write was rejected`;
       await expectSame(a, b, `round ${round}`);
     }
@@ -133,7 +133,13 @@ describe.skipIf(!isTestDb)("trust line layer 1 on the receive side (docs/decisio
     const s = item.stamps.find((x) => x.field === "title" && x.origin === sender)!;
     // a write of A that this unit's winner had not seen (A wrote another note after it), that had seen what the winner had seen (an empty `saw` would read as a lost
     // creation value, rows.ts `staleCreation`), with an earlier clock: it loses and is kept as a conflict
-    s.heads.push({ origin: sender, seq: bundle.upTo[s.label]![sender]!, contentHash: "", wall: s.wall - 1, counter: 0, author: s.author, device: s.device, deleted: false, saw: { ...s.saw }, meta: null, value: "x".repeat(NODE_TITLE_MAX + 1) });
+    const seq = bundle.upTo[s.label]![sender]!;
+    // that write's count of parts (migration 260) says one more, the head: so the door's count is not what refuses it (B holds nothing of that write yet)
+    const ofIt = bundle.items.flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp])).flatMap((x) => [x, ...x.heads]).filter((w) => w.origin === sender && w.seq === seq);
+    // and its generation (migration 262) is the unit's, so the door's form check is not what refuses it either
+    const parts = (ofIt[0]?.parts ?? 0) + 1;
+    for (const w of ofIt) w.parts = parts;
+    s.heads.push({ origin: sender, seq, contentHash: "", wall: s.wall - 1, counter: 0, author: s.author, device: s.device, deleted: false, saw: { ...s.saw }, meta: null, value: "x".repeat(NODE_TITLE_MAX + 1), parts, gen: s.gen, gen_other: s.gen_other });
     const r = await refusal(take(b, bundle));
     const held = await titleOnB(b, note);
     console.info(`[stampedBundlePlanted] a head longer than the title limit: ${r ? `refused (${r.code})` : `taken; B now holds heads of length ${JSON.stringify(held.heads)} for that title`}`);

@@ -6,6 +6,7 @@ import type { ContentNode } from "../lib/api";
 import { editorLinkFollow, followLink, type LinkChip, type LinkFollowEnv } from "../lib/editorLinkFollow";
 import { resolveWikilink } from "../lib/wikilinks";
 import { readPartLink } from "../lib/blockLinks";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 /** Link following for a MarkdownEditor (lib/editorLinkFollow; read-only comes from the editor state): the extension
  *  to put in the editor's extensions, and the "Open" chip to render inside its
@@ -24,13 +25,13 @@ export function useEditorLinkFollow(args: {
   const [env] = useState<LinkFollowEnv>(() => ({
     resolveNote: (label) => {
       const { nodes, nodeKey } = latest.current;
-      const self = nodes.find((n) => n.id === nodeKey);
+      const self = nodeKey ? nodeIndexOf(nodes).get(nodeKey) : undefined;
       return resolveWikilink(label, self ? { id: self.id, space_id: self.space_id } : null, nodes);
     },
     selfId: () => latest.current.nodeKey ?? null,
     partTarget: (label) => {
       const { nodes, nodeKey } = latest.current;
-      const self = nodes.find((n) => n.id === nodeKey);
+      const self = nodeKey ? nodeIndexOf(nodes).get(nodeKey) : undefined;
       const read = readPartLink(label, { nodes, from: self ? { id: self.id, space_id: self.space_id } : null });
       switch (read.kind) {
         case "not-a-part": case "no-such-part": return null;

@@ -7,6 +7,7 @@
 import type { CanvasMeta, ContentNode } from "./api";
 import { isWhiteboardNote } from "./whiteboardNote";
 import { isTag } from "@onden/markdown/contract";
+import { nodeIndexOf } from "./nodeIndex";
 
 const metaByNode = new WeakMap<ContentNode, CanvasMeta>();
 
@@ -33,6 +34,6 @@ export function canvasList(nodes: readonly ContentNode[]): CanvasMeta[] {
  *  asks for the note, not for the tab; the list above is the notes that show
  *  as canvases. */
 export function canvasMeta(nodes: readonly ContentNode[], id: string): CanvasMeta | undefined {
-  const node = nodes.find((row) => row.id === id && !isTag(row));
-  return node ? metaOf(node) : undefined;
+  const node = nodeIndexOf(nodes).get(id);
+  return node && !isTag(node) ? metaOf(node) : undefined;
 }

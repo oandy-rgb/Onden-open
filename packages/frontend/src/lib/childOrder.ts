@@ -3,6 +3,7 @@ import { keysBetween } from "@onden/markdown/contract";
 import type { ContentNode } from "./api";
 import { isPinned } from "./noteMarks";
 import { isTag } from "@onden/markdown/contract";
+import { nodeIndexOf } from "./nodeIndex";
 
 type Ordered = Pick<ContentNode, "order_key" | "order_stamp" | "created_at">;
 
@@ -62,7 +63,7 @@ export function neighborAfterDelete(
   nodes: readonly Pick<ContentNode, "id" | "parent_id" | "node_type" | "hidden" | "order_key" | "order_stamp" | "created_at" | "attrs">[],
   id: string,
 ): string | null {
-  const gone = nodes.find((node) => node.id === id);
+  const gone = nodeIndexOf(nodes).get(id);
   if (!gone) return null;
   const parentId = gone.parent_id ?? null;
   const siblings = nodes
@@ -71,6 +72,6 @@ export function neighborAfterDelete(
   const at = siblings.findIndex((node) => node.id === id);
   const near = siblings[at + 1] ?? siblings[at - 1];
   if (near) return near.id;
-  const parent = parentId ? nodes.find((node) => node.id === parentId) : undefined;
+  const parent = parentId ? nodeIndexOf(nodes).get(parentId) : undefined;
   return parent && !isTag(parent) ? parent.id : null;
 }

@@ -8,6 +8,7 @@ import MarkdownDiagram from "../MarkdownDiagram";
 import StepsFigure, { type StepsLabels } from "../StepsFigure";
 import { withBlockIds } from "../../lib/publishedNode";
 import { makeT, resolveMediaSrc, type PublishedNode } from "../templates";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 const noop = () => {};
 
@@ -17,7 +18,7 @@ const noop = () => {};
  *  `(markdown, fromId?) → ReactNode`. `fromId` is the page the text is from, whose
  *  frozen query results it shows (D113); without it any page's block matches. */
 export function makeSiteMarkdown(nodes: PublishedNode[], { static: isStatic = false, locale, diagrams }: { static?: boolean; locale?: string; diagrams?: ReadonlyMap<string, DiagramLayout> } = {}): (markdown: string, fromId?: string | null) => ReactNode {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const byId = nodeIndexOf(nodes);
   const t = makeT(locale);
   const footnoteLabels = { heading: t("footnotes"), back: (n: number) => t("footnoteBack").replace("{n}", String(n)) };
   // The server draws a step-by-step figure as its list of steps; the page's

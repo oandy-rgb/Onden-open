@@ -21,6 +21,7 @@ import QuickNote from "./QuickNote";
 const OverviewPreview = lazyWithReload(() => import("../OverviewPreview"));
 import "./SplitView.css";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 const SchemaLens = lazyWithReload(() => import("../tagPage"));
 
@@ -51,7 +52,7 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
   const tags = useTagRows();
   const online = useOnline();
   const { canEdit } = useCapabilities(online);
-  const node = target.kind === "note" ? nodes.find((n) => n.id === target.id) ?? null : null;
+  const node = target.kind === "note" ? nodeIndexOf(nodes).get(target.id) ?? null : null;
   // A large workspace keeps bodies out of memory (lib/slimMode.ts) and hydrates only the left's note:
   // the right one is fetched here, or it would read as a title over nothing.
   const needsBody = !!node && nodeNeedsBody(node);

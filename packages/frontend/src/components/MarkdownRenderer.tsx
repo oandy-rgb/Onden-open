@@ -41,6 +41,7 @@ import { Pressable, Img, Link } from "./ui";
 import type { StepsFigureProps, StepsLabels } from "./StepsFigure";
 import { observeRootAttributes, rootAttribute } from "../lib/documentAccess";
 import { matchesMedia } from "../lib/mediaQuery";
+import { nodeIndexOf } from "../lib/nodeIndex";
 // Minimal shape required for wiki-link resolution — compatible with both
 // ContentNode and PublishedNode (lib/wikilinks).
 type LinkNode = WikilinkNode;
@@ -727,7 +728,7 @@ export default function MarkdownRenderer({
               source={String(ch).replace(/\n$/, "")}
               nodes={(nodes ?? []) as unknown as ComponentProps<typeof OndenBaseBlock>["nodes"]}
               onSelectNode={(id) => {
-                const n = nodes?.find(nn => nn.id === id);
+                const n = nodes ? nodeIndexOf(nodes).get(id) : undefined;
                 if (n) onNavigate?.(n.slug, id);
               }}
             />

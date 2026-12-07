@@ -177,21 +177,12 @@ export function viewportClampLines(path: string, source: string): number[] {
 }
 export const viewportClampUses = (path: string, source: string): number => viewportClampLines(path, source).length;
 
-/** Roots whose `.data.nodes` is an AppData's whole node list: a store snapshot (`getAppState().data`, `s`, `state`),
- *  a DataCtx's `ctx.data` (tests give it their own data) and any variable named `data` (hook, preview or site snapshot).
- *  Not listed: a bare `nodes` (props, filtered subsets) — its source is not provable from the expression alone. */
-const STORE_NODE_ROOTS = new Set(["s", "state", "start", "now"]);
-
-function isStoreNodes(node: ts.Expression): boolean {
-  if (!ts.isPropertyAccessExpression(node) || node.name.text !== "nodes") return false;
-  let data: ts.Expression = node.expression;
-  if (ts.isNonNullExpression(data)) data = data.expression;
-  // `data.nodes`, `ctx.data.nodes`
-  if (ts.isIdentifier(data)) return data.text === "data";
-  if (!ts.isPropertyAccessExpression(data) || data.name.text !== "data") return false;
-  const root = data.expression;
-  if (ts.isIdentifier(root)) return STORE_NODE_ROOTS.has(root.text) || root.text === "ctx";
-  return ts.isCallExpression(root) && ts.isIdentifier(root.expression) && root.expression.text === "getAppState";
+/** An AppData's node list or a copy of it passed around under the same name: any `.nodes` property
+ *  (`data.nodes`, `ctx.data.nodes`, `props.nodes`) and a bare identifier `nodes` (parameter, local). */
+function isNodesArray(node: ts.Expression): boolean {
+  while (ts.isNonNullExpression(node) || ts.isParenthesizedExpression(node)) node = node.expression;
+  if (ts.isIdentifier(node)) return node.text === "nodes";
+  return ts.isPropertyAccessExpression(node) && node.name.text === "nodes";
 }
 
 /** `p.id === x` / `x === p.id`, alone or as the first operand of `&&`. */
@@ -202,17 +193,45 @@ function isIdLookup(cb: ts.Expression): boolean {
   while (ts.isParenthesizedExpression(body)) body = body.expression;
   while (ts.isBinaryExpression(body) && body.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) body = body.left;
   if (!ts.isBinaryExpression(body) || ![ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken].includes(body.operatorToken.kind)) return false;
-  const isParamId = (e: ts.Expression) => ts.isPropertyAccessExpression(e) && e.name.text === "id" && ts.isIdentifier(e.expression) && e.expression.text === param;
-  return isParamId(body.left) || isParamId(body.right);
+  // The other side must be the id wanted, not something computed from the row (`pick(nodes, n.id) === n.id`).
+  const usesParam = (e: ts.Node): boolean => (ts.isIdentifier(e) && e.text === param) || e.getChildren().some(usesParam);
+  return (isParamId(body.left, param) && !usesParam(body.right)) || (isParamId(body.right, param) && !usesParam(body.left));
 }
 
-/** Looking one store node up by id with a linear `find` / `some`: `nodeOf(data, id)` (lib/nodeIndex) and appStore's `getNode(id)` / `useNode(id)` are O(1). */
+const isParamId = (e: ts.Expression, param: string) => ts.isPropertyAccessExpression(e) && e.name.text === "id" && ts.isIdentifier(e.expression) && e.expression.text === param;
+
+/** `new Map(nodes.map((n) => [n.id, n]))` (X is `nodes` or `.nodes`): an id → node table whose value is the element itself (a derived table such as `[n.id, n.title]` is not one). */
+function isNodeIdMapBuild(node: ts.NewExpression): boolean {
+  if (!ts.isIdentifier(node.expression) || node.expression.text !== "Map" || node.arguments?.length !== 1) return false;
+  const mapCall = node.arguments[0]!;
+  if (!ts.isCallExpression(mapCall) || !ts.isPropertyAccessExpression(mapCall.expression) || mapCall.expression.name.text !== "map" || mapCall.arguments.length !== 1) return false;
+  if (!isNodesArray(mapCall.expression.expression)) return false;
+  const cb = mapCall.arguments[0]!;
+  if (!ts.isArrowFunction(cb) || cb.parameters.length !== 1 || !ts.isIdentifier(cb.parameters[0]!.name)) return false;
+  const param = cb.parameters[0]!.name.text;
+  let body: ts.Node = cb.body;
+  while (ts.isParenthesizedExpression(body)) body = body.expression;
+  if (!ts.isArrayLiteralExpression(body) || body.elements.length !== 2) return false;
+  const [key, value] = body.elements as unknown as [ts.Expression, ts.Expression];
+  return isParamId(key, param) && ts.isIdentifier(value) && value.text === param;
+}
+
+/** A second WeakMap cache of id tables keyed by an array (what lib/nodeIndex.ts `nodeIndexOf` already is). */
+function isIdTableWeakMap(node: ts.NewExpression): boolean {
+  if (!ts.isIdentifier(node.expression) || node.expression.text !== "WeakMap") return false;
+  const value = node.typeArguments?.[1];
+  return !!value && ts.isTypeReferenceNode(value) && ts.isIdentifier(value.typeName) && value.typeName.text === "Map";
+}
+
+/** Looking one node up by id outside lib/nodeIndex: a linear `find` / `some` / `filter` over `nodes` / `x.nodes`, an id → node Map built from an array,
+ *  or a WeakMap cache of such Maps. `nodeOf(data, id)` / `nodeIndexOf(nodes)` (lib/nodeIndex) and appStore's `getNode(id)` / `useNode(id)` are O(1) and share one index. */
 export function storeNodeFindLines(path: string, source: string): number[] {
   const file = parse(path, source);
   const lines: number[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ["find", "some", "filter"].includes(node.expression.name.text)
-      && isStoreNodes(node.expression.expression) && node.arguments.length === 1 && isIdLookup(node.arguments[0] as ts.Expression)) lines.push(lineOf(file, node));
+      && isNodesArray(node.expression.expression) && node.arguments.length === 1 && isIdLookup(node.arguments[0] as ts.Expression)) lines.push(lineOf(file, node));
+    else if (ts.isNewExpression(node) && (isNodeIdMapBuild(node) || isIdTableWeakMap(node))) lines.push(lineOf(file, node));
     ts.forEachChild(node, visit);
   };
   visit(file);

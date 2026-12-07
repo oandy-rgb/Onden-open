@@ -31,6 +31,7 @@ import { AfterBreakSheet, BreakBody, CycleRow, breakInfo } from "./FocusCycle";
 import "./focus.css";
 import { useHasKeyboard } from "../../../hooks/useKbdHint";
 import { isEnterKey } from "../../../lib/keys";
+import { nodeIndexOf } from "../../../lib/nodeIndex";
 
 export default function FocusScreens({ onOpenNote }: { onOpenNote: (id: string) => void }) {
   const t = useT();
@@ -137,7 +138,7 @@ function FocusFullscreen({ running, task, minutes, now, run, onOpenNote }: Runni
   const nodes = useAllNodes();
   const tuck = useRef<HTMLButtonElement>(null);
   const noteId = task?.noteId ?? null;
-  const note = noteId ? nodes.find((node) => node.id === noteId) : undefined;
+  const note = noteId ? nodeIndexOf(nodes).get(noteId) : undefined;
   return (
     <Modal label={t("Focus timer")} className="focus-full-layer" onClose={() => setFocusExpanded(false)} initialFocus={tuck}>
       <div className={classNames("focus-full", run?.phase === "break" && "focus-full--break")}>

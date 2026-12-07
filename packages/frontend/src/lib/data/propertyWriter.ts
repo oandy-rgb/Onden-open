@@ -8,6 +8,7 @@ import { makeOnlineOperation } from "./onlineWrite";
 import { t } from "../i18n";
 import type { DataCtx } from "./types";
 import { nodeOf } from "../nodeIndex";
+import { nodeIndexOf } from "../nodeIndex";
 
 /** `keepalive`: the page is going away, so the request must outlive it. */
 export type PropertyOptions = { value_type?: string; is_inheritable?: boolean; keepalive?: boolean };
@@ -64,7 +65,7 @@ export function makePropertyWriter(ctx: DataCtx) {
         if (!Object.hasOwn(replacement, key)) return;
         desired = replacement[key] ?? (!nodeWasLoaded ? previousRecord?.value : undefined);
         ctx.setData((state) => {
-          if (state.nodes.find((node) => node.id === nodeId)?.attrs?.[key] !== expected[key]) return state;
+          if (nodeIndexOf(state.nodes).get(nodeId)?.attrs?.[key] !== expected[key]) return state;
           return desired === undefined ? dropNodeAttr(state, nodeId, key) : setNodeAttr(state, nodeId, key, desired);
         });
       },

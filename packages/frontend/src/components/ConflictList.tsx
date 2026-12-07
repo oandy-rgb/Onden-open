@@ -9,6 +9,7 @@ import { useT, tn } from "../lib/i18n";
 import { dayLabel, timeLabel } from "../lib/timeLabels";
 import { Pressable } from "./ui";
 import { fieldDisplayName } from "./viewLayoutKit";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 type Translate = ReturnType<typeof useT>;
 
@@ -76,7 +77,7 @@ export default function ConflictList({ conflicts, nodes, onOpenNode, onRevert, o
       </div>
       {conflicts.map((e) => {
         const p = e.payload as unknown as ConflictPayload;
-        const node = nodes.find((n) => n.id === e.target_id);
+        const node = nodeIndexOf(nodes).get(e.target_id);
         const drawing = isInkPageAttr(p.key);
         const pageText = p.key === "page_text";
         const pageImages = p.key === "page_images";

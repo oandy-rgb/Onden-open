@@ -17,6 +17,7 @@ import type { ContentNode } from "./api";
 import type { WikilinkNode } from "./wikilinks";
 import type { BlockHome } from "@onden/contract";
 import { registerModuleState } from "./moduleState";
+import { nodeIndexOf } from "./nodeIndex";
 
 /** Lookups made within this long ago are shared (an embed drawn in the editor
  *  and the preview at once, then a click on its source line). */
@@ -39,7 +40,7 @@ export async function blockHome<T extends WikilinkNode>(
   }
   const home = await recent.done;
   if (!home) return null;
-  return nodes?.find((n) => n.id === home.id) ?? home;
+  return (nodes ? nodeIndexOf(nodes).get(home.id) : undefined) ?? home;
 }
 
 /** Where a click on `[[named#^blockId]]` goes, and whether the paragraph is gone for good:

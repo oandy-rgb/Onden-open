@@ -12,6 +12,7 @@ import type { NoteDecision } from "../../lib/decisions";
 import { useDecisionsContext } from "../../hooks/DecisionsContext";
 import InboxReview from "../../components/InboxReview";
 import FailedJobsNotice from "../../components/FailedJobsNotice";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 type Translate = ReturnType<typeof useT>;
 
@@ -50,7 +51,7 @@ export default function DecideSection({ onOpenNode }: { onOpenNode: (id: string)
       {notes.length > 0 && (
         <ul className="capture-decide-list">
           {notes.map((d) => {
-            const title = displayTitle(nodes.find((n) => n.id === d.nodeId)?.title);
+            const title = displayTitle(nodeIndexOf(nodes).get(d.nodeId)?.title);
             return (
               <li key={d.nodeId}>
                 <Pressable type="button" className="capture-decide-row" onClick={() => open(d.nodeId)}

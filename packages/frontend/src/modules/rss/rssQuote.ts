@@ -10,6 +10,7 @@ import type { RssDestination } from "./useRssUnread";
 import { displayTitle } from "../../lib/noteLabel";
 import { untitledTitle } from "../../lib/noteLabel";
 import { isNote } from "@onden/markdown/contract";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 // Quote, don't hoard: what the reader writes into notes.
 //
@@ -77,7 +78,7 @@ export async function loadPageExcerpts(url: string | null): Promise<KnownExcerpt
   if (!nodes.some(nodeNeedsBody)) return found;
   try {
     for (const row of (await reads.notes.search(url.split("#")[0]!)).rows.slice(0, 8)) {
-      const node = nodes.find((n) => n.id === row.id);
+      const node = nodeIndexOf(nodes).get(row.id);
       if (!node || !nodeNeedsBody(node)) continue;
       const full = (await reads.notes.full(row.id)).markdown ?? "";
       for (const excerpt of excerptsOfPage(full, url, anchorSpansOf(row.id, full))) found.push({ noteId: row.id, excerpt });

@@ -2,6 +2,7 @@ import type { ContentNode, NodeEdge, Tag } from "./api";
 import { countsAsBacklink, drawsInGraph } from "./edgeKinds";
 import { appliedNoteTags, nodeHasTag } from "./nodeTags";
 import { isTag } from "@onden/markdown/contract";
+import { nodeIndexOf } from "./nodeIndex";
 
 // One note's 1-hop neighbourhood — the relations the graph draws (drawsInGraph),
 // its parent and its children. The one source for the info panel's 「關係」 tab,
@@ -37,7 +38,7 @@ export type NoteNeighborhood = {
 export function noteNeighborhood(node: ContentNode, nodes: readonly ContentNode[], edges: readonly NodeEdge[], tags: readonly Tag[] = []): NoteNeighborhood {
   const ids = new Set<string>([node.id]);
   const relations: NoteRelation[] = [];
-  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const byId = nodeIndexOf(nodes);
   for (const e of edges) {
     if (!drawsInGraph(e)) continue;
     const outgoing = e.source_node_id === node.id;

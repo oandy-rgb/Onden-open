@@ -37,6 +37,7 @@ import SuggestPanel from "./SuggestPanel";
 import { computeSuggestions, type Suggestion } from "./suggestions";
 import type { HomeStudioState } from "./useHomeStudio";
 import "./HomeStudio.css";
+import { nodeIndexOf } from "../../../lib/nodeIndex";
 
 const EmbedEditSheet = lazyWithReload(() => import("../../../components/EmbedEditSheet"));
 const usePuck = createUsePuck();
@@ -284,7 +285,7 @@ export default function HomeStudio({ site, onOpenNode, onBack }: { site: HomeStu
     const component = findComponent(design.home, componentId);
     if (!component || component.type !== "note") return;
     const noteId = String(component.props.noteId ?? "");
-    const node = nodes.find((n) => n.id === noteId);
+    const node = nodeIndexOf(nodes).get(noteId);
     if (!node) return;
     const blockId = String(component.props.blockId ?? "");
     // A whole note or its first paragraph has no paragraph id to edit by; the note is the place.
@@ -302,7 +303,7 @@ export default function HomeStudio({ site, onOpenNode, onBack }: { site: HomeStu
   const studioData = useMemo<StudioData>(() => ({
     notes, tags,
     markdownOf: (id) => {
-      const node = nodes.find((n) => n.id === id);
+      const node = nodeIndexOf(nodes).get(id);
       if (!node) return null;
       return nodeNeedsBody(node) ? site.bodies.get(id) ?? null : noteMarkdown(node);
     },

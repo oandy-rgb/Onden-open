@@ -7,6 +7,7 @@ import { dataSync } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import NoteHistory from "./NoteHistory";
 import EmptyState from "../EmptyState";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 type Props = {
   noteId: string;
@@ -21,7 +22,7 @@ type Props = {
 export default function WorkspaceHistoryNotePane({ noteId, day, online, onOpenNote, onChanged }: Props) {
   const t = useT();
   const nodes = useAllNodes();
-  const node = nodes.find((n) => n.id === noteId) ?? null;
+  const node = nodeIndexOf(nodes).get(noteId) ?? null;
   // The text being typed, when this is the note open in the editor.
   const draft = useAppSelector((s) => s.selectedId === noteId ? s.overviewDraft : null);
   const needsBody = nodeNeedsBody(node);

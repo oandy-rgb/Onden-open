@@ -7,6 +7,7 @@
 import type { Bootstrap, ContentNode } from "../api";
 import type { PendingWrite } from "../localDb";
 import { missingPendingNoteCreations, projectPendingNoteText } from "../pendingNoteProjection";
+import { nodeIndexOf } from "../nodeIndex";
 
 /** `next` with `pending` (active rows, replay order) applied, as persistBootstrap
  *  would return it. An empty queue returns `next` itself. */
@@ -24,8 +25,8 @@ const sameText = (a: ContentNode, b: ContentNode) =>
  *  text differs is updated only while the store still holds the painted text:
  *  anything the user typed since is newer than either and is kept. */
 export function reconcilePersistedBootstrap(current: Bootstrap, painted: Bootstrap, applied: Bootstrap): Bootstrap {
-  const paintedById = new Map(painted.nodes.map(n => [n.id, n]));
-  const currentById = new Map(current.nodes.map(n => [n.id, n]));
+  const paintedById = nodeIndexOf(painted.nodes);
+  const currentById = nodeIndexOf(current.nodes);
   const patched = new Map<string, ContentNode>();
   const added: ContentNode[] = [];
   for (const node of applied.nodes) {

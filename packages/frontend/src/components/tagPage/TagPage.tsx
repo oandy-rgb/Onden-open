@@ -34,6 +34,7 @@ import "./strings";
 import "../TagsPanel.css";
 import "../SchemaLens.css";
 import "./TagPage.css";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 // A tag is a node whose page opens on its NOTES: a breadcrumb (全部標籤 ›
 // its path), the title with the ⋯ menu, a line of description
@@ -136,7 +137,7 @@ function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], o
   const fieldModel = tagFieldModel(tag, structure.draft.fields, tree, nodes, canManage);
   const { extenderIds, childTagIds, instances } = tagMembersModel(tag, allTags, tree, nodes);
   const OpenPanel = fns.abilities.find((fn) => fn.id === openPanel)?.panel?.Component;
-  const tagNode = nodes.find((node) => node.id === tag.id);
+  const tagNode = nodeIndexOf(nodes).get(tag.id);
   // A module's own tag (#技能) carries the module's add dialog.
   const dialogEntry = tag.schema_module && isImported(tag.schema_module) ? dialogEntryOf(tag.schema_module) : undefined;
 

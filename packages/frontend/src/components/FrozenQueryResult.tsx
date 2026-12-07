@@ -9,6 +9,7 @@ import type { FrozenQueryBlock } from "@onden/markdown";
 import { useT } from "../lib/i18n";
 import EmptyState from "./EmptyState";
 import { Link, Pressable } from "./ui";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 type LinkNode = { id: string; slug: string };
 
@@ -31,7 +32,7 @@ export default function FrozenQueryResult({ block, nodes, onNavigate, linkHref }
   if (block.problem) return wrap(<p className="onden-query-frozen-problem">{block.problem}</p>);
   if (block.rows.length === 0) return wrap(<EmptyState size="inline" title={t("No matches")} />);
   const title = (row: FrozenQueryBlock["rows"][number]) => {
-    const page = nodes?.find((n) => n.id === row.id);
+    const page = nodes ? nodeIndexOf(nodes).get(row.id) : undefined;
     if (!page) return <span>{row.title}</span>;
     const href = linkHref?.(page);
     if (href) return <Link className="published-inline-link" href={href}>{row.title}</Link>;

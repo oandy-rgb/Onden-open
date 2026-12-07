@@ -11,6 +11,7 @@ import { createAccountPref } from "../../lib/accountPrefStore";
 import { t } from "../../lib/i18n";
 import { PREFS } from "../../lib/prefs";
 import { displayTitle } from "../../lib/noteLabel";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 export type CaptureDestination = { kind: "inbox" } | { kind: "today" } | { kind: "note"; noteId: string };
 
@@ -60,5 +61,5 @@ export function usableDestination(wanted: CaptureDestination, { journalOn, noteC
 export function captureDestinationWords(destination: CaptureDestination, nodes: readonly { id: string; title: string }[]): string {
   if (destination.kind === "inbox") return t("Inbox");
   if (destination.kind === "today") return t("Today's journal");
-  return displayTitle(nodes.find((n) => n.id === destination.noteId)?.title);
+  return displayTitle(nodeIndexOf(nodes).get(destination.noteId)?.title);
 }

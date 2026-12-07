@@ -14,6 +14,7 @@ import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
 import { isNote } from "@onden/markdown/contract";
 import { serverTruth } from "./serverTruthLoad";
+import { nodeIndexOf } from "../nodeIndex";
 
 export type NotePatch = Partial<Pick<ContentNode, "title" | "markdown" | "parent_id" | "hidden" | "slug" | "presentation" | "order_key">>;
 type CursorState = { anchor: number; head: number };
@@ -84,7 +85,7 @@ export function makeNoteWriter(ctx: DataCtx) {
 
   function reconcile(id: string, expected: ContentNode, replacement: Partial<ContentNode>) {
     ctx.setData((state) => {
-      const node = state.nodes.find(row => row.id === id);
+      const node = nodeIndexOf(state.nodes).get(id);
       if (!node) return state;
       const changes: Partial<ContentNode> = {};
       for (const key of Object.keys(replacement) as (keyof ContentNode)[]) {
@@ -181,10 +182,10 @@ export function makeNoteWriter(ctx: DataCtx) {
     const tagIds = input.tagIds ?? [];
     const attributes = input.attributes ?? [];
     const predictedSiteDefault = (state: typeof ctx.data) =>
-      newNoteSiteDefault(node.parent_id ? state.nodes.find((row) => row.id === node.parent_id)?.attrs : undefined) ?? {};
+      newNoteSiteDefault(node.parent_id ? nodeIndexOf(state.nodes).get(node.parent_id)?.attrs : undefined) ?? {};
     const siteDefaultAttributes = Object.entries(predictedSiteDefault(ctx.data)).map(([key, value]) => ({ key, value }));
     ctx.setData((state) => {
-      if (state.nodes.some((row) => row.id === node.id)) return state;
+      if (nodeIndexOf(state.nodes).has(node.id)) return state;
       let next = addNode(state, node);
       for (const tagId of tagIds) next = addNodeTag(next, node.id, tagId);
       for (const a of attributes) next = setNodeAttr(next, node.id, a.key, a.value);
@@ -267,7 +268,7 @@ export function makeNoteWriter(ctx: DataCtx) {
     return commit(id, previous, { method: "DELETE", path: `/api/nodes/${id}`, body: null }, () => {
       ctx.setData((state) => ({
         ...state,
-        nodes: state.nodes.some((node) => node.id === id) ? state.nodes : [...state.nodes, previous],
+        nodes: nodeIndexOf(state.nodes).has(id) ? state.nodes : [...state.nodes, previous],
         edges: [...state.edges, ...edges.filter((edge) => !state.edges.some((current) => current.id === edge.id))],
         tasks: [...state.tasks, ...tasks.filter((task) => !state.tasks.some((current) => current.id === task.id))],
         ...(state.tags && tags.length ? { tags: [...state.tags, ...tags.filter((tag) => !state.tags!.some((current) => current.id === tag.id))] } : {}),

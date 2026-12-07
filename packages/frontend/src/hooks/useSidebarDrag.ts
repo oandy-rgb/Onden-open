@@ -18,6 +18,7 @@ import { onPageHide } from "../lib/pageHide";
 import { splitDrag } from "../lib/splitViewStore";
 import { CONTENT_TAB } from "../lib/viewTabs";
 import { isTag } from "@onden/markdown/contract";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 interface UseSidebarDragOptions {
   nodes: ContentNode[];
@@ -115,13 +116,13 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
    *  while it stays in its own. A parent change never moves spaces by itself:
    *  such a drop is a move to that space (spaceDrop), confirmed first. */
   function dropAllowed(dragId: string, targetId: string, pos: DropPos): boolean {
-    const dragged = nodes.find((n) => n.id === dragId);
-    const target = nodes.find((n) => n.id === targetId);
+    const dragged = nodeIndexOf(nodes).get(dragId);
+    const target = nodeIndexOf(nodes).get(targetId);
     if (!dragged || !target || dragId === targetId) return false;
     const parentId = pos === "into" ? target.id : target.parent_id ?? null;
     if (parentId === null) return !dragged.space_id || !target.space_id || dragged.space_id === target.space_id;
     if (parentId === (dragged.parent_id ?? null)) return true;
-    return canPlaceUnder(nodes.find((n) => n.id === parentId), dragged, { nodes, canEdit });
+    return canPlaceUnder(nodeIndexOf(nodes).get(parentId), dragged, { nodes, canEdit });
   }
 
   /** Whether `dragged` may be moved into `to`: online, a note this person can edit, out of a
@@ -132,14 +133,14 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     if (!online || !from || from.id === to.id || isTag(dragged)) return false;
     if (!canEdit(dragged) || !canMoveOut(from) || !canMoveInto(to)) return false;
     if (parentId === null) return true;
-    return canPlaceUnder(nodes.find((n) => n.id === parentId), { ...dragged, space_id: to.id }, { nodes, canEdit });
+    return canPlaceUnder(nodeIndexOf(nodes).get(parentId), { ...dragged, space_id: to.id }, { nodes, canEdit });
   }
 
   /** Where dropping `dragId` at `pos` of row `targetId` would move it, when that row is in
    *  another space and the move is allowed: the space and the note it ends up under there. */
   function spaceDrop(dragId: string, targetId: string, pos: DropPos): { to: Space; parentId: string | null } | null {
-    const dragged = nodes.find((n) => n.id === dragId);
-    const target = nodes.find((n) => n.id === targetId);
+    const dragged = nodeIndexOf(nodes).get(dragId);
+    const target = nodeIndexOf(nodes).get(targetId);
     if (!dragged || !target || dragId === targetId || !dragged.space_id || !target.space_id || dragged.space_id === target.space_id) return null;
     const to = spaces.find((s) => s.id === target.space_id);
     const parentId = pos === "into" ? target.id : target.parent_id ?? null;
@@ -149,7 +150,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
   /** Whether `noteId` may take `tagId` by a drop: a note (not a tag) this
    *  person can edit that does not carry the tag yet. */
   function tagDropAllowed(noteId: string, tagId: string): boolean {
-    const note = nodes.find((n) => n.id === noteId);
+    const note = nodeIndexOf(nodes).get(noteId);
     if (!note || isTag(note) || !canEdit(note)) return false;
     return !nodeHasTag(note, tagId);
   }
@@ -203,7 +204,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     }
     const spaceHeadingId = hit?.closest<HTMLElement>("[data-sb-space-id]")?.dataset.sbSpaceId ?? null;
     const headingSpace = spaceHeadingId ? spaces.find((s) => s.id === spaceHeadingId) : undefined;
-    const dragged = nodes.find((n) => n.id === drag.id);
+    const dragged = nodeIndexOf(nodes).get(drag.id);
     const headingDrop = headingSpace && dragged && spaceMoveAllowed(dragged, headingSpace, null) ? headingSpace : null;
     sbSpaceDropRef.current = headingDrop?.id ?? null;
     setSbDropSpace(headingDrop ? { id: headingDrop.id, label: spaceLabel(headingDrop) } : null);
@@ -405,7 +406,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
   /** Opens the confirmation for moving `noteId` to `spaceId` (under `parentId` there); the move itself
    *  is `finishSpaceMove`, once the person has seen who gains and loses sight of the note. */
   function askToMoveToSpace(noteId: string, spaceId: string, parentId: string | null) {
-    const node = nodes.find((n) => n.id === noteId);
+    const node = nodeIndexOf(nodes).get(noteId);
     const to = spaces.find((s) => s.id === spaceId);
     if (node && to && spaceMoveAllowed(node, to, parentId)) setSbSpaceMove({ node, to, parentId });
   }
@@ -416,7 +417,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
    *  roll a refused move back and swallow the error, so the store is the answer. The one place the drag's
    *  opening becomes the saved open state. */
   async function landUnder(parentId: string, srcId: string, write: () => Promise<unknown>) {
-    const parent = nodes.find((n) => n.id === parentId);
+    const parent = nodeIndexOf(nodes).get(parentId);
     const path = [...(parent ? ancestorsOf(indexById(nodes), parent).map((n) => n.id) : []), parentId];
     setSpringOpened(new Set(path));
     try {
@@ -441,8 +442,8 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
 
   async function performSidebarDrop(srcId: string, targetId: string, isGroup: boolean, pos: DropPos) {
     if (!srcId || srcId === targetId || !online) return;
-    const srcNode = nodes.find((n) => n.id === srcId);
-    const tgtNode = nodes.find((n) => n.id === targetId);
+    const srcNode = nodeIndexOf(nodes).get(srcId);
+    const tgtNode = nodeIndexOf(nodes).get(targetId);
     if (!srcNode || !tgtNode) return;
     const moving = spaceDrop(srcId, targetId, pos);
     if (moving) { askToMoveToSpace(srcId, moving.to.id, moving.parentId); return; }
@@ -513,7 +514,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     sbDropSpace,
     sbSpaceMove,
     cancelSpaceMove: () => setSbSpaceMove(null),
-    nodeTitle: (id: string) => displayTitle(nodes.find((n) => n.id === id)?.title),
+    nodeTitle: (id: string) => displayTitle(nodeIndexOf(nodes).get(id)?.title),
     finishSpaceMove,
     sbTagDropId,
     springHint,

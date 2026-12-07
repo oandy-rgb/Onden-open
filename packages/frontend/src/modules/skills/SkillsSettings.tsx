@@ -13,6 +13,7 @@ import { BUILTIN_SKILL_TEXT } from "./builtinSkills";
 import { aiSkillsOffPref, withBuiltinAi } from "./aiSkillsOffPref";
 import { changeSkill } from "./changeSkill";
 import "./skills.css";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 // Dialogs load on the click (lib/moduleDialog shows them inside a Suspense).
 const ImportSkillDialog = lazyWithReload(() => import("./ImportSkillDialog"));
@@ -34,7 +35,7 @@ export default function SkillsSettings({ ctx }: { ctx: SettingContext }) {
   useEffect(() => { invalidateQueries("/api/skills"); void refresh(); }, [refresh]);
 
   const tagName = useMemo(() => new Map((tags ?? []).map((tag) => [tag.id, tag.name])), [tags]);
-  const notes = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const notes = useMemo(() => nodeIndexOf(nodes), [nodes]);
   const mine = (catalogue ?? []).filter((skill) => skill.kind === "note");
   const builtin = (catalogue ?? []).filter((skill) => skill.kind === "builtin");
 

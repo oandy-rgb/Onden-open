@@ -13,6 +13,7 @@ import CaptureWherePicker from "./CaptureWherePicker";
 import { captureDestinationPref, captureDestinationWords, destinationOf, storedOf } from "./captureDestination";
 import { usableDestination } from "./captureDestination";
 import { canHoldNewNotes } from "../../lib/newNoteTarget";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 
 export default function CaptureDestinationSetting({ ctx }: { ctx: SettingContext }) {
   const t = useT();
@@ -24,7 +25,7 @@ export default function CaptureDestinationSetting({ ctx }: { ctx: SettingContext
   // What happens now: a journal that is off, or a note that is gone, reads as the inbox.
   const usable = usableDestination(wanted, {
     journalOn,
-    noteCanHold: (id) => { const note = nodes.find((n) => n.id === id); return !!note && canHoldNewNotes(note); },
+    noteCanHold: (id) => { const note = nodeIndexOf(nodes).get(id); return !!note && canHoldNewNotes(note); },
   });
   const fellBack = usable.kind !== wanted.kind || (usable.kind === "note" && wanted.kind === "note" && usable.noteId !== wanted.noteId);
 

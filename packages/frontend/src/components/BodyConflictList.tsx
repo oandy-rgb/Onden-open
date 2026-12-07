@@ -6,6 +6,7 @@ import type { BodyConflictChoice, BodyConflictPayload, BodyConflictRegion } from
 import { useT } from "../lib/i18n";
 import { dayLabel, timeLabel } from "../lib/timeLabels";
 import { Pressable } from "./ui";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 /** The inbox's conflicting body edits: two writers changed the same lines of
  *  a note, the later save's text was kept. Each place shows the kept text and
@@ -39,7 +40,7 @@ export default function BodyConflictList({ conflicts, nodes, onOpenNode, onResol
       </div>
       {conflicts.map((e) => {
         const p = e.payload as unknown as BodyConflictPayload;
-        const node = nodes.find((n) => n.id === e.target_id);
+        const node = nodeIndexOf(nodes).get(e.target_id);
         const regions = p.conflicts ?? [];
         return (
           <div key={e.id} className="conflict-item">

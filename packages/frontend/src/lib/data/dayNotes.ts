@@ -62,6 +62,7 @@ import type { DataCtx } from "./types";
 import { todayId } from "../localDate";
 import { isNote } from "@onden/markdown/contract";
 import { isShownNote } from "../nodeTags";
+import { nodeIndexOf } from "../nodeIndex";
 
 /** What a day note that does not exist yet starts with (the template's
  *  scaffold). Applied only when this call creates the note. */
@@ -124,7 +125,7 @@ type NoteRow = Pick<ContentNode, "id" | "hidden" | "node_type" | "parent_id"> & 
  *  parent in another space would put it where findDayNode never looks. */
 export function usableDayNoteParent(nodes: readonly NoteRow[], parentId: string | null, spaceId: string | null): string | null {
   if (!parentId || !spaceId) return null;
-  const parent = nodes.find((n) => n.id === parentId);
+  const parent = nodeIndexOf(nodes).get(parentId);
   if (!parent || !isShownNote(parent) || !isNote(parent)) return null;
   if (parent.space_id && parent.space_id !== spaceId) return null;
   return parent.id;
@@ -138,7 +139,7 @@ export function usableDayNoteParent(nodes: readonly NoteRow[], parentId: string 
 export function dayNotesOutside<T extends NoteRow & { title?: string; slug?: string }>(
   nodes: readonly T[], parentId: string, spaceId: string | null,
 ): T[] {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const byId = nodeIndexOf(nodes);
   const above = new Set<string>();
   for (let at = byId.get(parentId); at && !above.has(at.id); at = at.parent_id ? byId.get(at.parent_id) : undefined) above.add(at.id);
   return nodes

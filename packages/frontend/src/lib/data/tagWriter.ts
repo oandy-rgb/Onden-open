@@ -17,7 +17,7 @@ export function makeTagWriter(ctx: DataCtx) {
 
   function membership(nodeId: string, tagId: string, apply: boolean) {
     const node = nodeOf(ctx.data, nodeId);
-    const after = (apply ? addNodeTag(ctx.data, nodeId, tagId) : dropNodeTag(ctx.data, nodeId, tagId)).nodes.find((row) => row.id === nodeId);
+    const after = nodeOf(apply ? addNodeTag(ctx.data, nodeId, tagId) : dropNodeTag(ctx.data, nodeId, tagId), nodeId);
     // One journal per note, one field per tag (storeOps.serverCopyOver keeps it over a server copy until answered).
     const settle = optimisticFields<Record<string, TagPlace>>(`membership:${nodeId}`, { [tagId]: tagPlace(node, tagId) }, { [tagId]: tagPlace(after, tagId) });
     ctx.setData((state) => apply ? addNodeTag(state, nodeId, tagId) : dropNodeTag(state, nodeId, tagId));

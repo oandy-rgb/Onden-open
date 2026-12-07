@@ -16,6 +16,7 @@ import { displayTitle } from "../lib/noteLabel";
 import { canDuplicateOnBoard, duplicateCardOnBoard } from "../lib/boardClipboard";
 import "./ContextMenu.css";
 import { isNote } from "@onden/markdown/contract";
+import { nodeIndexOf } from "../lib/nodeIndex";
 
 // A note's actions (duplicate, delete, move) and the
 // arrow actions run straight from lib/data (`nodeActions`, `relationWriter`).
@@ -70,7 +71,7 @@ function MenuHost(props: Props) {
   const [picking, setPicking] = useState<{ nodeId: string; purpose: "move" | "pin" | "inside" } | null>(null);
   const nodes = useAllNodes();
   const overviewNodes = useAppSelector(selectOverviewNodes);
-  const node = picking ? nodes.find((n) => n.id === picking.nodeId) : undefined;
+  const node = picking ? nodeIndexOf(nodes).get(picking.nodeId) : undefined;
   const { onCreatePointer } = props;
   if (node && picking?.purpose === "move") {
     return (
@@ -162,7 +163,7 @@ function MenuContents({
   return (
     <Menu popover={popover} className="ctx-menu" label={menu.kind === "graph-node" ? t("Card actions") : t("Actions")}>
       {menu.kind === "graph-node" && (() => {
-        const node = nodes.find((n) => n.id === menu.nodeId);
+        const node = nodeIndexOf(nodes).get(menu.nodeId);
         if (!node) return null;
         const actions = actionsOf(node);
         return (
@@ -242,7 +243,7 @@ function MenuContents({
         <MenuItem onSelect={() => onCreateAt(menu.flowX, menu.flowY)}>{t("Create note here")}</MenuItem>
       )}
       {menu.kind === "sidebar-node" && (() => {
-        const node = nodes.find((n) => n.id === menu.nodeId);
+        const node = nodeIndexOf(nodes).get(menu.nodeId);
         if (!node) return null;
         const actions = actionsOf(node);
         return (
@@ -278,7 +279,7 @@ function MenuContents({
         );
       })()}
       {menu.kind === "sidebar-pointer" && onDeletePointer && (() => {
-        const target = nodes.find((n) => n.id === menu.targetId);
+        const target = nodeIndexOf(nodes).get(menu.targetId);
         return (
           <>
             {target && (

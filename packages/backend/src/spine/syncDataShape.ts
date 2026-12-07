@@ -61,4 +61,13 @@
 // `stickers` is a carried label of UNIT_SOURCES (units `name`, `set`, `fav`, `deleted`, each `conflicts: "later-wins"`; the content travels with `*`, written once
 // at creation) and a snapshot carries its rows. A node of version 14 would refuse the label as `bundle_scope` instead of `bundle_data_shape`, so it could not say
 // "upgrade first". A later image type a sticker may carry is a change of this shape too: an older receiver's checkSticker refuses a type it does not know.
-export const SYNC_DATA_SHAPE_VERSION = 15;
+// 16 (every stamp says how many stamps its write wrote, migration 260; permanent-delete redesign batch 3, its first part; the number after 15, counted on main when it
+// merges): every stamp and head of a change bundle and a snapshot page carries `parts` (spine/snapshotSql.ts WireStamp; genesis none), and a row a package does not
+// hold travels as `kind: "life"` with `shredded_key: null` (was `kind: "tombstone"`; spine/spaceSealing.ts shreddedKeyProblem). A node of version 15 sends neither:
+// this one refuses its stamps at the door (stampParts.ts partsProblem), and it would refuse this one's life items as an unknown kind.
+// 17 (every stamp says which generation of its row it was written in, migration 262; permanent-delete redesign batch 3, its second part; the number after 16, counted on
+// main when it merges): every stamp and head of a change bundle and a snapshot page carries `gen`, and a row that hangs on two notes `gen_other` (spine/snapshotSql.ts
+// WireStamp; the door: stampParts.ts genProblem). A note made again under its id is a new generation, and nothing of an earlier one is shown on it: no node sends a
+// row again (`meta.resent`, which this version refuses at the door), and a creation no longer carries the `seen` of the delete under it. A node of version 16 sends no
+// generation (refused here), and would show a card of an earlier generation on a note made again.
+export const SYNC_DATA_SHAPE_VERSION = 17;

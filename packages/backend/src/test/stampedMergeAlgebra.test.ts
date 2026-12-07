@@ -75,8 +75,8 @@ describe("the row merge (rows.ts): the same on every order, with itself, and gro
   };
   const shown = (r: ReturnType<typeof mergeRow>): string => ("rejected" in r ? `rejected ${r.rejected}` : `${r.exists}|${canonical(r.star)}|${[...r.fields].sort(([x], [y]) => (x < y ? -1 : 1)).map(([f, u]) => `${f}=${canonical(u)}`).join(";")}`);
 
-  /** `purges`: the nodes may also delete the row for good and make it again. The database form (rows.ts) does not keep generations until batch 3 of the
-   *  permanent-delete redesign (store.ts header), so its half takes histories without them; the store's half takes both. */
+  /** `purges`: the nodes may also delete the row for good and make it again. Both halves take such histories: the database form (rows.ts) keeps generations
+   *  since batch 3 of the permanent-delete redesign (migration 262), as the store does. */
   function states(seed: number, purges: boolean): Store[] {
     const rng = makeRng(seed);
     const base = createRow(new Map(), row, st("s", 1, T0), { title: "t", body: "b" });
@@ -99,7 +99,7 @@ describe("the row merge (rows.ts): the same on every order, with itself, and gro
 
   it("any order of two states, a state with itself, and the store the same writes make", () => {
     for (let seed = 1; seed <= 60; seed++) {
-      const [a, b, c] = states(seed, false).map(stateOf) as [RowState, RowState, RowState];
+      const [a, b, c] = states(seed, true).map(stateOf) as [RowState, RowState, RowState];
       for (const [x, y] of [[a, b], [a, c], [b, c]] as const) expect(shown(mergeRow(x, y)), `seed ${seed}: commutative`).toBe(shown(mergeRow(y, x)));
       for (const x of [a, b, c]) expect(shown(mergeRow(x, x)), `seed ${seed}: idempotent`).toBe(shown(mergeRow(undefined, x)));
       // the merge of all three, in the store (where grouping is checked by storeText, bit for bit) in every order and grouping

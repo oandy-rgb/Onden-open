@@ -1,18 +1,20 @@
-// The rescue list of a row the DATABASE holds as deleted for good (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.5 option 1): the writes
-// to it that its delete had not held and nobody set aside. It is answered by the pure core's `rescue` (store.ts), the one judgement, over the units the
-// database holds of the row: this file only translates the database's form into the core's.
+// The rescue list of a row the DATABASE holds (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §2.5 option 1): the writes of its DEAD
+// generations that their delete had not held and nobody set aside. dbRows.ts asks it for a row deleted for good (rows.ts `leftOver`) and for a note made again
+// under its id (the earlier generations' writes rows.ts `earlier` names, which the database does not store until batch 4: the list is reported, not kept).
+// It is answered by the pure core's `rescue` (store.ts), the one judgement, over the units the database holds of the row: this file only translates the database's
+// form into the core's. Every cell carries its generation (migration 262), as the core's do.
 //
-// Two things of the database's form differ from the core's until batch 3 of the proposal (the database carries generations then, and this file goes):
-//   - no cell carries a generation: every cell is generation 1 (unit.ts `cellGeneration`), and the row is dead because its `*` winner is a delete;
-//   - a delete's `meta.seen` (migration 206's trigger) is ONE number per origin for the whole row, not per field (life.ts `DeleteHeld`). It is read as that number
-//     for every field. That can say more than the deleter held (issue #2212: a later write of an origin held, an earlier one of another field not), so a write
-//     can be missing from the list; it never puts a write the deleter held on the list.
+// What still differs from the core's form: a delete's `meta.seen` (migration 206's trigger) is ONE number per origin for the whole row, not per field (life.ts
+// `DeleteHeld`). It is read as that number for every field (rows.ts `deleteHeld` reads it the same way for what the merge lists). That can say more than the
+// deleter held (issue #2212: a later write of an origin held, an earlier one of another field not), so a write can be missing from the list; it never puts a write
+// the deleter held on the list. Per-field `seen` is batch 4's, with the rescue list's screen.
 //
 // Contract:
-//   rescueOfGoneRow(table, row, star, own) → FieldCell[]   star: the row's `*` heads as stored or merged; own: its field units (JSON keys included), and its
-//                                                           `*dismissed` unit when it has one. Writes without a value (unit.ts `valueless`) are left out: there
-//                                                           is nothing to give back. Empty when the row is alive.
-// Example: rescueOfGoneRow("content_nodes", id, m.star, new Map(m.leftOver.map((x) => [x.field, x.cells])))  // [{ field: "title", cell }]
+//   rescueOfRow(table, row, star, own) → FieldCell[]   star: the row's `*` heads as stored or merged; own: its field units (JSON keys included) that are not of the
+//                                                       generation it shows (rows.ts `leftOver`, `earlier`), and its `*dismissed` unit when it has one. Writes
+//                                                       without a value (unit.ts `valueless`) and removals are left out: there is nothing to give back.
+//                                                       Empty when the row has no dead generation.
+// Example: rescueOfRow("content_nodes", id, m.star, new Map(m.leftOver.map((x) => [x.field, x.cells])))  // [{ field: "title", cell }]
 
 import { type Cell, type Unit } from "./unit.js";
 import { type FieldCell, DISMISSED, STAR, addressKey, endedIn, rescue } from "./store.js";
@@ -27,9 +29,9 @@ function perField(c: Cell, fields: readonly string[]): Cell {
   return { ...c, meta: { ...(c.meta as object), seen: Object.fromEntries(fields.map((f) => [f, saw])) } };
 }
 
-/** The rescue list of a row the database holds as gone (see the file header). */
-export function rescueOfGoneRow(table: string, row: string, star: Unit, own: ReadonlyMap<string, Unit>): FieldCell[] {
-  if (!star.length || !star[0]!.deleted) return [];
+/** The rescue list of a row the database holds (see the file header). */
+export function rescueOfRow(table: string, row: string, star: Unit, own: ReadonlyMap<string, Unit>): FieldCell[] {
+  if (!star.length) return [];
   const fields = [...own.keys()].filter((f) => f !== DISMISSED && f !== STAR).sort();
   const store = new Map<string, Unit>([[addressKey({ table, row, field: STAR }), star.map((c) => perField(c, fields))]]);
   const dismissals = own.get(DISMISSED);

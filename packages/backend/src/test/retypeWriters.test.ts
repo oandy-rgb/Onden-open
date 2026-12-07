@@ -21,6 +21,12 @@ const WRITES = /(INSERT INTO|DELETE FROM)\s+node_tags\b|UPDATE\s+content_nodes\b
 const DYNAMIC_WRITERS = ["services/nodeUpdate.ts"];
 /** The undo's scalar fields (a tag back under its old parent) go through the save's applyNodeColumns, which retypes. */
 const THROUGH_NODE_COLUMNS = ["services/eventRestore/restore.ts"];
+/** Writers inside a received change bundle: the spine, which does not import services. Each reports what it wrote, and the bundle's derivation
+ *  (services/receivedDerivation.ts, in the same transaction) passes it to retypeGoverned; checked below by name. */
+const THROUGH_RECEIVED_DERIVATION: Record<string, { reports: RegExp; retypes: RegExp }> = {
+  // a note made again under its id (a new generation) gets back the notes under it, which the foreign key had emptied: a tag among them inherits the new row's fields
+  "spine/stampedMerge/dbRows.ts": { reports: /report\.reattached\.push\(/, retypes: /bundle\.reattached\b[\s\S]*\btagsChanged = idsOf\(\[[^\n]*\breattachedTags\b[\s\S]*\bretypeGoverned\(workspaceId, \{ nodeIds: tagged, tagIds: tagsChanged \}/ },
+};
 /** Writers whose rows no field governs differently afterwards. */
 const EXEMPT: Record<string, string> = {
   "services/siteConfig.ts": "tags the hidden Site Config row with its reserved tag; it has no attribute values to type",
@@ -46,12 +52,22 @@ describe("a write that changes which field governs a key retypes stored values (
     for (const known of ["services/tagMembershipWrites.ts", "services/tagMembership.ts", "services/tagWrites.ts", "services/tagMerge.ts", "services/nodeTrash.ts"]) {
       expect(writers.map(rel)).toContain(known);
     }
-    const silent = writers.filter((path) => !RETYPES.test(readFileSync(path, "utf8"))).map(rel).filter((path) => !(path in EXEMPT));
+    const silent = writers.filter((path) => !RETYPES.test(readFileSync(path, "utf8"))).map(rel).filter((path) => !(path in EXEMPT) && !(path in THROUGH_RECEIVED_DERIVATION));
     expect(silent).toEqual([]);
   });
 
   it("the event-history undo writes the note's columns through the function that retypes", () => {
     for (const file of THROUGH_NODE_COLUMNS) expect(readFileSync(join(SRC, file), "utf8")).toMatch(/\bapplyNodeColumns\(/);
+  });
+
+  it("a writer inside a received bundle reports what it wrote, and the bundle's derivation retypes it", () => {
+    const derivation = readFileSync(join(SRC, "services/receivedDerivation.ts"), "utf8");
+    for (const [file, { reports, retypes }] of Object.entries(THROUGH_RECEIVED_DERIVATION)) {
+      const text = readFileSync(join(SRC, file), "utf8");
+      expect(WRITES.test(text), `${file} still writes`).toBe(true);
+      expect(text, file).toMatch(reports);
+      expect(derivation, file).toMatch(retypes);
+    }
   });
 
   it("every exemption still names a writer", () => {

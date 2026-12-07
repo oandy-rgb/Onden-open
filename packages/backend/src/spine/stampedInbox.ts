@@ -53,10 +53,7 @@ type BundleHeader = Omit<ChangeBundle, "items">;
  *  `node`: this node's id when it was planned (a database restored under a new id gives the inbox up). `attempts`/`failure`: segments that failed without a refusal. */
 type InboxHeader = { bundle: BundleHeader; state: "receiving" | "planned"; segments: number; highest: ClockReading | null; bytes?: number; plan?: string; node?: string; attempts?: number; failure?: string;
   /** when the last page came in (ms since the epoch): a bundle still `receiving` that heard from its sender lately waits for its other pages (spine/stampedImport.ts resumeChangeBundles) */
-  pageAt?: number;
-  /** the notes the segments taken so far made again over a delete this node had not seen (stampedMerge/dbRows.ts `remade`), written with each segment: the finishing
-   *  step sends what hangs on them again once, as one piece does after the whole bundle (spine/stampedImport.ts takeInbox) */
-  remade?: string[] };
+  pageAt?: number };
 
 /** The most bytes one page and one bundle may hold in the inbox (a page a sender reads is at most 4 MB: spine/stampedBundle.ts PAGE_BYTES). Larger is `bundle_too_large`,
  *  before anything of it is kept. The routes of the transport (batch 9) admit the sender and bound the request before a page reaches this. */
@@ -169,7 +166,7 @@ export function rowOfItem(item: BundleItem): { table: string; key: string } {
  *  parent, its space or its trash state past what this node holds (`held`: the receiver's number for a label and an origin, the bundle's `base`). */
 export function movesNote(item: BundleItem, held: (label: string, origin: string) => number): boolean {
   if (rowOfItem(item).table !== NOTES) return false;
-  if (item.kind === "tombstone") return item.table === NOTES;
+  if (item.kind === "life") return item.table === NOTES;
   return item.stamps.some((s) => s.label === NOTES && MOVING_FIELDS.has(s.field) && [s, ...s.heads].some((w) => w.seq > held(s.label, w.origin)));
 }
 const MOVING_FIELDS = new Set(["parent", "space", "deleted"]);
@@ -177,7 +174,7 @@ const MOVING_FIELDS = new Set(["parent", "space", "deleted"]);
 /** Whether this node does not hold an item's row as the bundle leaves it, in a way a later segment can lean on: the bundle removes the row, makes it (its existence
  *  stamp is past what this node holds), or moves or trashes a note (movesNote). `held` as movesNote's. */
 export function changesWhatIsHere(item: BundleItem, held: (label: string, origin: string) => number): boolean {
-  if (item.kind === "tombstone") return true;
+  if (item.kind === "life") return true;
   if (movesNote(item, held)) return true;
   return item.stamps.some((s) => s.field === "*" && [s, ...s.heads].some((w) => w.seq > held(s.label, w.origin)));
 }
@@ -266,7 +263,7 @@ export function planWithLeans(items: readonly BundleItem[], slugsHere: ReadonlyM
   items.forEach((it, i) => {
     const n = slugNote[i];
     if (!n) return;
-    const leaves = n.here.own !== null && (n.here.moves || it.kind === "tombstone" || (n.wanted !== null && n.wanted !== n.here.own));
+    const leaves = n.here.own !== null && (n.here.moves || it.kind === "life" || (n.wanted !== null && n.wanted !== n.here.own));
     if (leaves) handed.add(n.here.own!);
     if (!n.here.moves) return;
     for (const x of n.names) {

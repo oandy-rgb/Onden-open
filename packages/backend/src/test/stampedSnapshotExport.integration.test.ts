@@ -84,7 +84,7 @@ describe.skipIf(!isTestDb)("the export half of a stamped snapshot, on one databa
     const title = rootRow.stamps.find((s) => s.label === "content_nodes" && s.field === "title")!;
     const whole = rootRow.stamps.find((s) => s.label === "content_nodes" && s.field === "*")!;
     expect(title.seq).toBeGreaterThan(whole.seq);
-    expect(items.filter((i) => i.kind === "tombstone").length).toBeGreaterThan(0);
+    expect(items.filter((i) => i.kind === "life").length).toBeGreaterThan(0);
     // a child's parent is set after every row is in
     expect(items.some((i) => i.kind === "refs" && i.table === "content_nodes" && i.values.parent_id === root)).toBe(true);
     // never what the owner cannot read, never what stays on a node
@@ -123,7 +123,7 @@ describe.skipIf(!isTestDb)("the export half of a stamped snapshot, on one databa
     await expect(readStampedPages(owner, ws, { since: null, layer: "history" }, none)).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
     await expect(readStampedPages(owner, ws, { since: null, layer: "blobs" }, none)).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
     await expect(readStampedPages({ ...owner, tokenScope: { access: "read", allowedTools: [], tokenId: "t" } as never }, ws, { since: null, layer: "rows" }, none)).rejects.toThrow(/reserved to a person/);
-    await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, deleted) VALUES ($1, 'content_nodes', $2, '*', 'another-node', 9, 1, 0, false)`, [ws, randomUUID()]);
+    await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, deleted, parts) VALUES ($1, 'content_nodes', $2, '*', 'another-node', 9, 1, 0, false, 1)`, [ws, randomUUID()]);
     try {
       await expect(readStampedPages(owner, ws, { since: null, layer: "rows" }, none)).rejects.toMatchObject({ code: "snapshot_foreign_origin", status: 409 });
     } finally {

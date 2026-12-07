@@ -46,7 +46,7 @@ describe.skipIf(!isTestDb)("a system write beside a conflict", () => {
 
   it("is refused while the unit holds another head, with a retryable code, and changes nothing; a person's write resolves it; then the system may write", async () => {
     const merged = await mergeUnitsIntoWorkspace(WS, [{ address: { table: "content_nodes", row: note, field: "title" },
-      unit: [{ stamp: { origin: "another-node", seq: 7, wall: Date.now(), counter: 0, author: null, device: null }, saw: {}, deleted: false, value: "Theirs" }] }]);
+      unit: [{ stamp: { origin: "another-node", seq: 7, wall: Date.now(), counter: 0, author: null, device: null }, saw: {}, deleted: false, value: "Theirs", parts: 1 }] }]);
     expect(merged.events[0]?.result.outcome).toBe("conflict");
     expect(await heads()).toBe(1);
     const before = await readUnit(WS, { table: "content_nodes", row: note, field: "title" });
@@ -108,7 +108,7 @@ describe.skipIf(!isTestDb)("a system write beside a conflict", () => {
       const mine = (await makeCaller(owner)("POST", "/api/nodes", { id: randomUUID(), title: "Same", markdown: "", space_id: space })).id as string;
       // an earlier clock reading than the note's creation: the head is kept beside the winner, not in its place (a winner's creation value equal to it would not be stored)
       const other = (s: number) => ({ origin: "another-node", seq: s, wall: 1_000, counter: 0, author: null, device: null });
-      const merged = await mergeUnitsIntoWorkspace(WS, [{ address: { table: "content_nodes", row: mine, field: "title" }, unit: [{ stamp: other(70), saw: {}, deleted: false, value: "Same" }] }]);
+      const merged = await mergeUnitsIntoWorkspace(WS, [{ address: { table: "content_nodes", row: mine, field: "title" }, unit: [{ stamp: other(70), saw: {}, deleted: false, value: "Same", parts: 1 }] }]);
       expect(merged.events.map((e) => e.result.outcome), "the same value: no conflict in the core").not.toContain("conflict");
       const titleHeads = async () => (await q(`SELECT 1 FROM sync_stamp_heads WHERE workspace_id = $1 AND row_key = $2 AND field = 'title'`, [WS, mine])).rows.length;
       expect(await titleHeads(), "the head is kept").toBe(1);
@@ -122,7 +122,7 @@ describe.skipIf(!isTestDb)("a system write beside a conflict", () => {
       const tag = (await makeCaller(owner)("POST", "/api/tags", { name: `same-${Date.now()}` })) as { id: string };
       await makeCaller(owner)("PUT", `/api/nodes/${tagged}/tags/${tag.id}`);
       const key = `${tagged}/${tag.id}`;
-      await mergeUnitsIntoWorkspace(WS, [{ address: { table: "node_tags", row: key, field: "*" }, unit: [{ stamp: other(71), saw: {}, deleted: false, value: {}, meta: { resent: true } }] }]);
+      await mergeUnitsIntoWorkspace(WS, [{ address: { table: "node_tags", row: key, field: "*" }, unit: [{ stamp: other(71), saw: {}, deleted: false, value: {}, meta: { resent: true }, parts: 1 }] }]);
       const starHeads = async () => (await q(`SELECT 1 FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'node_tags' AND row_key = $2 AND field = '*'`, [WS, key])).rows.length;
       expect(await starHeads(), "the row's `*` holds a second head").toBe(1);
       await mutate({ actor: scheduler, workspaceId: WS, authority: { kind: "system" }, event: { type: "TASK_OCCURRENCE_MISSED", targetType: "node", targetId: tagged },

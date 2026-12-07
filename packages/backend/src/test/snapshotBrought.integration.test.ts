@@ -32,7 +32,7 @@ import { inSeedOrder } from "./helpers/distSim/rng.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { buildSourceWorld, capture, fillFrom, openNode, outOfScopeIds, type Capture, type SourceWorld } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, exchange, exchangePassingResends, expectSame, makeRng, markWorld, nodeIdOf, peerOf, resendAll, resetRowTurns, take, withOriginAt, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, exchange, expectSame, makeRng, markWorld, nodeIdOf, peerOf, resendAll, resetRowTurns, take, withOriginAt, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { PROPS_SEED } from "./helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -156,10 +156,10 @@ async function hangingAttribute(a: Peer, b: Peer): Promise<string> {
  *   const { fromThird, onB, onC } = await oneBundleFromThird(a, b, c, () => writeFor(b, makeRng(7), 10).then(() => undefined));
  */
 async function oneBundleFromThird(a: Peer, b: Peer, c: Peer, write: () => Promise<void>) {
-  const caughtUp = await exchangePassingResends(a, b, [a, c]);
+  const caughtUp = await exchange(a, b);
   const bBefore = await everyStamp(b), cBefore = await everyStamp(c);
   await write();
-  const fromThird = await exchangePassingResends(b, c);
+  const fromThird = await exchange(b, c);
   return { caughtUp, fromThird, onB: changedUnits(bBefore, await everyStamp(b)), onC: changedUnits(cBefore, await everyStamp(c)) };
 }
 
@@ -220,7 +220,7 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     // a note made again over a delete C had not seen (C joined while A held it alive): C sends again what it holds on it while taking the bundle (README 「筆記以同一個 id
     // 重建時」), a write of C's own that reaches A in one more bundle: both counts and the comparison hold it. A takes bundles from C from here on, whatever the seed drew
     await admit(a, c);
-    const fromSource = await exchangePassingResends(a, c);
+    const fromSource = await exchange(a, c);
     expect(fromSource.rejected).toEqual([]);
     expect(changedUnits(cBefore, await everyStamp(c))).toEqual(changedUnits(aBefore, await everyStamp(a)));
     expect(fromSource.stored).toBeGreaterThan(0);
@@ -243,8 +243,8 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     expect((await resendAll(a, c)).stored).toBe(0);
   }, 900_000);
 
-  // P2's second half by hand, nothing random: A deletes for good a note B and C hold alive and makes it again under its id. C, taking that, sends the note again; so
-  // does B while it catches up from A, a write of B's own that C does not hold yet. The one bundle from B after B's next write stores on C exactly what B wrote.
+  // P2's second half by hand, nothing random: A deletes for good a note B and C hold alive and makes it again under its id (a new generation: nothing of the first
+  // is sent again by anyone). B catches up from A and writes; the one bundle from B after that write stores on C exactly what B wrote.
   it("P2, by hand: B and C each held alive a note A made again over a delete; after B catches up and writes, its one bundle stores on C exactly what B wrote", async () => {
     const na = track(await openNode("a")), nb = track(await openNode("b"));
     const world = await buildSourceWorld(na);
@@ -261,10 +261,10 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     await on(a, "POST", `/api/nodes/${x}/purge`, { expected_ids: [x] });
     await on(a, "POST", "/api/nodes", { id: x, title: "Made again", markdown: "again", space_id: a.space });
     await admit(a, c);
-    expect((await exchangePassingResends(a, c)).resent, "C held the note alive: it sends it again").toBeGreaterThan(0);
+    expect((await exchange(a, c)).rejected, "C held the note alive: it takes the new generation").toEqual([]);
     await admit(c, b); await admit(b, c);
     const { caughtUp, fromThird, onB, onC } = await oneBundleFromThird(a, b, c, () => on(b, "PATCH", `/api/nodes/${other}`, { title: "Retitled by B" }).then(() => undefined));
-    expect(caughtUp.resent, "B held the note alive: catching up from A, it sends it again").toBeGreaterThan(0);
+    expect(caughtUp.rejected).toEqual([]);
     expect(fromThird.rejected).toEqual([]);
     // the rename gives the note another slug ("b-retitles-it" to "retitled-by-b"), and the slug a write chose is a unit of its own (migration 235), derived from the
     // title by the same write: so B's one write is the title and its slug
@@ -339,15 +339,15 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     expect((await originsOfNode(c)).find((o) => o.origin === aId)!.vouched_by).toBe("admitted");
     await writeFor(c, makeRng(SEED + 33), 10, { weights: MIXED });
     for (let round = 0; round < 2; round++) {
-      expect((await exchangePassingResends(a, c)).rejected).toEqual([]);
-      expect((await exchangePassingResends(c, a)).rejected).toEqual([]);
+      expect((await exchange(a, c)).rejected).toEqual([]);
+      expect((await exchange(c, a)).rejected).toEqual([]);
     }
     // updated_at of every row is the same too (seeds 318921, 787109, 905894 went red on it before migration 232: review of PR #1965)
     await expectSame(a, c, "A and C");
     expect((await resendAll(a, c)).stored).toBe(0);
     expect((await resendAll(c, a)).stored).toBe(0);
     // and B, which neither A nor C sent to in between, catches up from A and is the same too (a re-send B writes while catching up reaches A)
-    await exchangePassingResends(a, b);
+    await exchange(a, b);
     await expectSame(a, b, "A and B");
   }, 900_000);
 
@@ -498,7 +498,7 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
       return code;
     };
     const lowered = JSON.parse(JSON.stringify(cap.summary.brought)) as Record<string, Record<string, number>>;
-    const stamped = cap.pages.flatMap((p) => p.items).flatMap((i) => (i.kind === "row" ? i.stamps : i.kind === "tombstone" ? [i.stamp] : [])).filter((s) => s.origin === bId);
+    const stamped = cap.pages.flatMap((p) => p.items).flatMap((i) => (i.kind === "row" ? i.stamps : i.kind === "life" ? [i.stamp] : [])).filter((s) => s.origin === bId);
     const top = stamped.reduce((m, s) => (s.seq > m.seq ? s : m));
     lowered[top.label]![bId] = top.seq - 1;
     const without = Object.fromEntries(Object.entries(cap.summary.brought).map(([l, of]) => [l, Object.fromEntries(Object.entries(of).filter(([o]) => o !== bId))]));

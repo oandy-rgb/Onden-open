@@ -8,7 +8,7 @@ import { type Store, STAR, createRow, deleteRow, effectiveUnit, jsonObjectOf, ke
 import { resolveSlugs, resolveTagNames, resolveViewNames } from "../spine/stampedMerge/rules/names.js";
 import { resolveRunningFocus } from "../spine/stampedMerge/rules/focus.js";
 import { noticesForEditedDeletes, trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
-import { rescueOfGoneRow } from "../spine/stampedMerge/dbRescue.js";
+import { rescueOfRow } from "../spine/stampedMerge/dbRescue.js";
 import { resolveMoveCycles } from "../spine/stampedMerge/rules/moveCycle.js";
 import { identityChangeAllowed, pendingNeedsConfirmation, permissionAt, verdictOfWrite, type PermissionChange } from "../spine/stampedMerge/rules/permission.js";
 import { mergeDuplicateRefs } from "../spine/stampedMerge/rules/functionRefs.js";
@@ -426,12 +426,12 @@ describe("4.9 a deletion meeting a change it had not seen", () => {
       ["title", [{ stamp: st("b", 1, T0, "u1"), saw: {}, deleted: false, value: "seen" }, { stamp: st("c", 1, T0, "u0"), saw: {}, deleted: false, value: "mine" }]],
       ["body", [{ stamp: st("b", 2, T0, "u1"), saw: {}, deleted: false, value: "late" }]],
     ]);
-    const rescued = rescueOfGoneRow("content_nodes", "gone", star, own);
+    const rescued = rescueOfRow("content_nodes", "gone", star, own);
     expect(rescued.map((x) => [x.field, x.cell.value]).sort()).toEqual([["body", "late"], ["title", "mine"]]);
     // a person set the body aside on some node: only the title is left, and a row that is alive has no rescue list
     const aside = { stamp: st("e", 1, T0 + 9, "u0"), saw: {}, deleted: false, value: null, meta: { items: [{ gen: 1, field: "body", saw: { b: 2 } }], after: [] } };
-    expect(rescueOfGoneRow("content_nodes", "gone", star, new Map([...own, ["*dismissed", [aside]]])).map((x) => x.field)).toEqual(["title"]);
-    expect(rescueOfGoneRow("content_nodes", "gone", [{ stamp: st("a", 1), saw: {}, deleted: false, value: null }], own)).toEqual([]);
+    expect(rescueOfRow("content_nodes", "gone", star, new Map([...own, ["*dismissed", [aside]]])).map((x) => x.field)).toEqual(["title"]);
+    expect(rescueOfRow("content_nodes", "gone", [{ stamp: st("a", 1), saw: {}, deleted: false, value: null }], own)).toEqual([]);
   });
 });
 

@@ -233,6 +233,8 @@ export const PREFS = {
   changesSeen: { key: "onden.changesSeen", scope: "account" },
   /** This device's copy of the paragraphs a block link was last copied for (lib/recentBlocksStore): the server keeps the account's. */
   recentBlocks: { key: "onden.recentBlocks", scope: "account" },
+  /** This device's copy of the stickers placed lately (lib/stickerRecent): the server keeps the account's. */
+  recentStickers: { key: "onden.recentStickers", scope: "account" },
   /** This device's copy of the account's font choices (lib/fontPrefs): the server keeps the account's. */
   fontsCopy: { key: "onden.fontsCopy", scope: "account" },
   /** The note 「引用到筆記」 appends to by default (the last one chosen). */

@@ -21,7 +21,7 @@ import { writeClipboard } from "../lib/clipboard";
 import { onDocument } from "../lib/globalEvents";
 import { t } from "../lib/i18n";
 import {
-  extractLayers, isEmptyInkClip, isEmptyLayers, layersInRect, mapImage, mapTextBox, pageClipBounds, placeLayers, shiftIntoView,
+  extractLayers, isEmptyInkClip, stickerPlacement, isEmptyLayers, layersInRect, mapImage, mapTextBox, pageClipBounds, placeLayers, shiftIntoView,
   type FrameMap, type InkPageSession,
 } from "../lib/ink";
 import type { PageImagesController } from "../lib/pageImages";
@@ -40,6 +40,8 @@ type PageClipboardOptions = {
   mainVisiblePage: () => { key: string; view: { top: number; bottom: number }; page: { top: number; bottom: number; width: number } } | null;
   /** A page's size in units, by key. */
   pageSize: (pageKey: string) => { width: number; height: number } | null;
+  /** The page under a point of the window and the point on it in page units (a sticker dragged onto the page); null when no page is there. */
+  pageAtPoint?: (x: number, y: number) => { key: string; x: number; y: number } | null;
   readOnly: boolean;
   /** The notebook's element: copy and paste keys count only while focus is in it (or nowhere). */
   panel: RefObject<HTMLElement | null>;
@@ -131,19 +133,23 @@ export function usePageClipboard(options: PageClipboardOptions) {
     return true;
   }, [recordStep]);
 
-  const paste = useCallback((clip: BoardClip | null = peekBoardClip()): boolean => {
+  /** `at`: put the clip's middle on this point of this page (a sticker dragged onto it) instead of the middle of what is on screen. */
+  const paste = useCallback((clip: BoardClip | null = peekBoardClip(), at?: { page: string; x: number; y: number }): boolean => {
     const { session, texts, pics, mainVisiblePage, pageSize, readOnly } = o.current;
     if (readOnly) return false;
     if (!clip) { addToast(t("Nothing copied yet. Select an area and copy it first."), "info"); return false; }
-    const main = mainVisiblePage();
-    const size = main && pageSize(main.key);
+    const main = at ? null : mainVisiblePage();
+    const pageKey = at?.page ?? main?.key;
+    const size = pageKey ? pageSize(pageKey) : null;
     const bounds = pageClipBounds(clip);
-    const engine = main && session.engineOf(main.key);
-    if (!main || !size || !bounds || !engine) return false;
-    const band = visiblePageBand(main.view, main.page, size.width);
-    const { dx, dy } = shiftIntoView(bounds, { x1: 0, y1: band.top, x2: size.width, y2: band.top + band.height }, size);
+    const engine = pageKey ? session.engineOf(pageKey) : null;
+    if (!pageKey || !size || !bounds || !engine) return false;
+    const view = at ? { x1: at.x, y1: at.y, x2: at.x, y2: at.y } : (() => {
+      const band = visiblePageBand(main!.view, main!.page, size.width);
+      return { x1: 0, y1: band.top, x2: size.width, y2: band.top + band.height };
+    })();
+    const { dx, dy } = shiftIntoView(bounds, view, size);
 
-    const pageKey = main.key;
     let inkCount = 0, textCount = 0, imageCount = 0;
     if (clip.ink && !isEmptyInkClip(clip.ink)) {
       const added = engine.pasteClip(clip.ink, dx, dy);
@@ -207,7 +213,21 @@ export function usePageClipboard(options: PageClipboardOptions) {
     return () => { for (const stop of stops) stop(); };
   }, [enabled, copy, paste]);
 
+  /** 「貼紙」: a sticker's content (as the server stores it) placed by the same paste as a copy: in the middle of what is on screen, or at `at` (a point of
+   *  the window where a drag was let go). The placed items stay selected. False, with a hint, when nothing was placed. */
+  const placeSticker = useCallback((raw: unknown, at?: { x: number; y: number }): boolean => {
+    const { mainVisiblePage, pageSize, pageAtPoint } = o.current;
+    const dropped = at ? pageAtPoint?.(at.x, at.y) ?? null : null;
+    if (at && !dropped) { addToast(t("Let go on a page to place the sticker."), "info"); return false; }
+    const key = dropped?.key ?? mainVisiblePage()?.key;
+    const size = key ? pageSize(key) : null;
+    const placement = size ? stickerPlacement(raw, size.width) : null;
+    if (!key || !placement) return false;
+    const clip: BoardClip = { cards: [], links: [], ink: placement.ink, ...(placement.layers ? { layers: placement.layers } : {}) };
+    return paste(clip, dropped ? { page: key, x: dropped.x, y: dropped.y } : undefined);
+  }, [paste]);
+
   /** What the frame holds right now, without copying it (「存成貼紙」); null, with the same hint as copy, when it holds nothing. */
   const take = useCallback((): BoardClip | null => clipInFrame(), [clipInFrame]);
-  return { frame, setFrame, carry, copy: () => copy(), paste: () => paste(), take, undoPaste, redoPaste, forget, canUndoPaste, canRedoPaste };
+  return { frame, setFrame, carry, copy: () => copy(), paste: () => paste(), placeSticker, take, undoPaste, redoPaste, forget, canUndoPaste, canRedoPaste };
 }

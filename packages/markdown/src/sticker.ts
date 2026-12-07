@@ -103,8 +103,8 @@ function stickerUnknownRequirements(content: Pick<StickerContent, "v" | "require
   const missing = (content.requires ?? []).filter((name) => !STICKER_KNOWN_FEATURES.includes(name));
   return content.v > STICKER_VERSION ? [`v${String(content.v)}`, ...missing] : missing;
 }
-/** Whether this version can place it (the sticker panel of a later batch will ask this; a save refuses what it could not place). */
-const canPlaceSticker = (content: Pick<StickerContent, "v" | "requires">): boolean => stickerUnknownRequirements(content).length === 0;
+/** Whether this version can place it (the sticker panel asks this; a save refuses what it could not place). */
+export const canPlaceSticker = (content: Pick<StickerContent, "v" | "requires">): boolean => stickerUnknownRequirements(content).length === 0;
 
 /** Characters (code points) of a name, as the limits count them. */
 export const stickerNameLength = (name: string): number => Array.from(name).length;

@@ -33,6 +33,8 @@ export {
 } from "./frameTransform";
 export { extractInkClip, inkClipBounds, isEmptyInkClip, placeInkClip, type InkClip } from "./clip";
 export { stickerContentOf, type StickerClipContent } from "./stickerClip";
+export { stickerFitScale, stickerPlaceability, stickerPlacement, STICKER_FIT_RATIO, type Placeability, type PlaceSurface, type StickerPlacement } from "./stickerPlace";
+export { stickerThumbUrl } from "./stickerThumb";
 export {
   InkInputPolicy,
   fingerDraws,

@@ -70,7 +70,7 @@ export { INK_DATA_ATTR, BOARD_INK_ATTR, NOTE_INK_ATTR, HANDWRITING_LAYOUT, INK_P
 export { diffInk, isEmptyInkDiff, type InkDiff } from "./inkDiff.js";
 // A sticker's content is a piece of a handwriting page (sticker.ts): its strokes and shapes are this format's.
 export {
-  STICKER_LIMITS, decodeSticker, encodeSticker, stickerNameLength, stickerWriteProblem, stickerReceiveProblem, stickerImageTypeOf, stickerImageExts,
+  STICKER_LIMITS, canPlaceSticker, decodeSticker, encodeSticker, stickerNameLength, stickerWriteProblem, stickerReceiveProblem, stickerImageTypeOf, stickerImageExts,
   type StickerContent,
 } from "./sticker.js";
 export { inkChangeSummary, inkChangeView, type InkChangeSummary } from "./inkChange.js";

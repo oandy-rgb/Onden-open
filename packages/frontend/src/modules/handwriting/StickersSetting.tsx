@@ -1,35 +1,24 @@
 // Settings › 手寫 › 「我的貼紙」: a plain list of the person's stickers (name and set) with rename, move to another set and delete, and the ones in
 // 「最近刪除的貼紙」 with put back and delete for good. The panel that browses and places stickers is a later batch; this list is how a saved sticker can
 // be seen until then. Needs the server: the list is read when the row is drawn.
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { STICKER_LIMITS, stickerNameLength } from "@onden/markdown/ink";
 import type { Sticker } from "@onden/contract";
-import { stickerWriter, writeErrors } from "../../lib/data";
+import { stickerWriter } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { displayTitle, untitledTitle } from "../../lib/noteLabel";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { Button, TextField } from "../../components/ui";
+import { useStickerLibrary } from "../../components/stickers";
 import "./StickersSetting.css";
 
 type Editing = { id: string; name: string; set: string };
 
 export default function StickersSetting() {
   const t = useT();
-  const [live, setLive] = useState<Sticker[] | null>(null);
-  const [deleted, setDeleted] = useState<Sticker[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { live, deleted, loadError, reload: load } = useStickerLibrary();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const [a, b] = await Promise.all([stickerWriter.list(false), stickerWriter.list(true)]);
-      setLive(a); setDeleted(b); setLoadError(null);
-    } catch (error) {
-      setLoadError(writeErrors.requestMessage(error, t("Could not load your stickers.")));
-    }
-  }, [t]);
-  useEffect(() => { void load(); }, [load]);
 
   /** One write, then the list again; a failure is reported by the data layer and leaves what was typed. */
   const run = async (write: () => Promise<unknown>): Promise<boolean> => {

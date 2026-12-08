@@ -17,11 +17,13 @@ type TableShape = {
   policies: Record<string, string>;
   rowSecurity: boolean;
 };
+type SequenceShape = { type: string; start: string; increment: string; min: string; max: string; cache: string; cycle: boolean; ownedBy: string | null };
 export type SchemaCatalog = {
   tables: Record<string, TableShape>;
   functions: Record<string, string>;
   views: Record<string, string>;
-  sequences: string[];
+  /** By name: what CREATE SEQUENCE needs, and the column that owns it (a serial column's sequence), so one a later migration dropped can be made again. */
+  sequences: Record<string, SequenceShape>;
   /** enum and domain types, by name and definition (a composite type of a table is the table's own). */
   types: Record<string, string>;
   /** Kinds this file reads but cannot step back (schemas, extensions, rules): they are compared, so one left behind is reported, not ignored. */
@@ -33,7 +35,7 @@ const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
 /** Read the catalog of schema `public` (objects that belong to an extension are not part of what a migration made). */
 export async function readSchemaCatalog(run: RunSql): Promise<SchemaCatalog> {
-  const catalog: SchemaCatalog = { tables: {}, functions: {}, views: {}, sequences: [], types: {}, unsteppable: {} };
+  const catalog: SchemaCatalog = { tables: {}, functions: {}, views: {}, sequences: {}, types: {}, unsteppable: {} };
   const tableOf = (name: string): TableShape => (catalog.tables[name] ??= { columns: {}, constraints: {}, indexes: {}, triggers: {}, policies: {}, rowSecurity: false });
   const notOfExtension = (alias: string, classId: string) =>
     `NOT EXISTS (SELECT 1 FROM pg_depend ext WHERE ext.classid = '${classId}'::regclass AND ext.objid = ${alias}.oid AND ext.deptype = 'e')`;
@@ -81,15 +83,25 @@ export async function readSchemaCatalog(run: RunSql): Promise<SchemaCatalog> {
   for (const row of (await run(`SELECT c.relname, pg_get_viewdef(c.oid) AS def FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('v', 'm') AND ${notOfExtension("c", "pg_class")}`)).rows) {
     catalog.views[text(row.relname)] = text(row.def);
   }
-  for (const row of (await run(`SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S' AND ${notOfExtension("c", "pg_class")}`)).rows) {
-    catalog.sequences.push(text(row.relname));
+  // The owner is the column a serial (or OWNED BY) ties the sequence to: dropping that table drops the sequence with it.
+  for (const row of (await run(`
+    SELECT c.relname, format_type(s.seqtypid, NULL) AS type, s.seqstart::text AS start, s.seqincrement::text AS increment, s.seqmin::text AS min,
+           s.seqmax::text AS max, s.seqcache::text AS cache, s.seqcycle AS cycle,
+           (SELECT quote_ident(t.relname) || '.' || quote_ident(a.attname) FROM pg_depend d JOIN pg_class t ON t.oid = d.refobjid
+              JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+             WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')) AS owned_by
+      FROM pg_class c JOIN pg_sequence s ON s.seqrelid = c.oid
+     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S' AND ${notOfExtension("c", "pg_class")}`)).rows) {
+    catalog.sequences[text(row.relname)] = {
+      type: text(row.type), start: text(row.start), increment: text(row.increment), min: text(row.min), max: text(row.max), cache: text(row.cache),
+      cycle: row.cycle === true, ownedBy: row.owned_by === null ? null : text(row.owned_by),
+    };
   }
   for (const row of (await run(`SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname NOT IN ('information_schema', 'public')`)).rows) catalog.unsteppable[`schema ${text(row.nspname)}`] = "";
   for (const row of (await run(`SELECT extname FROM pg_extension`)).rows) catalog.unsteppable[`extension ${text(row.extname)}`] = "";
   for (const row of (await run(`SELECT c.relname, r.rulename, pg_get_ruledef(r.oid) AS def FROM pg_rewrite r JOIN pg_class c ON c.oid = r.ev_class WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')`)).rows) {
     catalog.unsteppable[`rule ${text(row.relname)}.${text(row.rulename)}`] = text(row.def);
   }
-  catalog.sequences.sort();
   return catalog;
 }
 
@@ -107,7 +119,7 @@ export function schemaDifferences(wanted: SchemaCatalog, actual: SchemaCatalog):
   compareMap("view", wanted.views, actual.views);
   compareMap("type", wanted.types, actual.types);
   compareMap("(cannot be stepped back)", wanted.unsteppable, actual.unsteppable);
-  compareMap("sequence", Object.fromEntries(wanted.sequences.map((s) => [s, 1])), Object.fromEntries(actual.sequences.map((s) => [s, 1])));
+  compareMap("sequence", wanted.sequences, actual.sequences);
   const tableNames = new Set([...Object.keys(wanted.tables), ...Object.keys(actual.tables)]);
   for (const name of tableNames) {
     const a = wanted.tables[name];
@@ -124,6 +136,8 @@ export function schemaDifferences(wanted: SchemaCatalog, actual: SchemaCatalog):
   return out;
 }
 
+const sequenceSql = (name: string, s: SequenceShape) =>
+  `CREATE SEQUENCE ${quote(name)} AS ${s.type} INCREMENT ${s.increment} MINVALUE ${s.min} MAXVALUE ${s.max} START ${s.start} CACHE ${s.cache}${s.cycle ? " CYCLE" : " NO CYCLE"}`;
 const columnSql = (name: string, column: Column) =>
   `${quote(name)} ${column.type}${column.default === null ? "" : ` DEFAULT ${column.default}`}${column.notNull ? " NOT NULL" : ""}`;
 // A primary key or unique constraint before the foreign keys that point at it.
@@ -152,6 +166,11 @@ export async function stepBackTo(run: RunSql, target: SchemaCatalog): Promise<vo
   }
   for (const [name, def] of Object.entries(now.views)) if (target.views[name] !== def) await ddl(`DROP VIEW IF EXISTS ${quote(name)} CASCADE`);
   for (const table of Object.keys(now.tables)) if (!target.tables[table]) await ddl(`DROP TABLE IF EXISTS ${quote(table)} CASCADE`);
+  // What a table or column made again below can depend on comes back first: a serial column's default names its sequence, and a later
+  // migration that dropped the table dropped that sequence with it. (Read again: dropping a table above drops the sequences it owned.)
+  // Its owner is set once the column is back (below).
+  now = await readSchemaCatalog(run);
+  for (const [name, shape] of Object.entries(target.sequences)) if (!now.sequences[name]) await ddl(sequenceSql(name, shape));
   for (const [table, shape] of Object.entries(target.tables)) {
     if (now.tables[table]) continue;
     await ddl(`CREATE TABLE ${quote(table)} (${Object.entries(shape.columns).map(([name, column]) => columnSql(name, column)).join(", ")})`);
@@ -188,6 +207,9 @@ export async function stepBackTo(run: RunSql, target: SchemaCatalog): Promise<vo
     }
   }
   now = await readSchemaCatalog(run);
+  for (const [name, shape] of Object.entries(target.sequences)) {
+    if (now.sequences[name] && now.sequences[name]!.ownedBy !== shape.ownedBy) await ddl(`ALTER SEQUENCE ${quote(name)} OWNED BY ${shape.ownedBy ?? "NONE"}`);
+  }
   for (const [table, shape] of Object.entries(target.tables)) {
     const missing = Object.entries(shape.constraints).filter(([name]) => !(name in now.tables[table]!.constraints));
     for (const [name, def] of missing.sort((a, b) => constraintOrder(a[1]) - constraintOrder(b[1]))) {
@@ -217,7 +239,7 @@ export async function stepBackTo(run: RunSql, target: SchemaCatalog): Promise<vo
   }
   // A type only a later migration made goes once nothing uses it (its columns are gone above). One that was changed or taken away is not restored.
   for (const name of Object.keys((await readSchemaCatalog(run)).types)) if (!(name in target.types)) await ddl(`DROP TYPE IF EXISTS ${quote(name)} CASCADE`);
-  for (const name of (await readSchemaCatalog(run)).sequences) if (!target.sequences.includes(name)) await ddl(`DROP SEQUENCE IF EXISTS ${quote(name)} CASCADE`);
+  for (const name of Object.keys((await readSchemaCatalog(run)).sequences)) if (!target.sequences[name]) await ddl(`DROP SEQUENCE IF EXISTS ${quote(name)} CASCADE`);
 
   const left = schemaDifferences(target, await readSchemaCatalog(run));
   if (left.length > 0) throw new Error(`the schema could not be taken back to what the kept migrations left:\n  ${left.join("\n  ")}`);

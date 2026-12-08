@@ -26,7 +26,7 @@ export default function SpaceChip({ node, online, onMoved }: { node: ContentNode
     <>
       <Pressable type="button" className="space-chip tap-target" onClick={() => setOpen(true)} aria-haspopup="dialog"
         title={t("Who can see this note")}>
-        <Icon size={11} aria-hidden="true" /> {label}
+        <Icon size={11} aria-hidden="true" />{label}
       </Pressable>
       {open && (
         <SpaceDialog node={node} current={current} spaces={spaces} online={online}

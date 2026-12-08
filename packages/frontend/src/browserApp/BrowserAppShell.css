@@ -16,3 +16,6 @@
 .browser-app-choices { display: flex; flex-direction: column; gap: var(--ac-space-8); align-items: center; }
 .browser-app-choices > div { display: flex; flex-direction: column; gap: var(--ac-space-4); align-items: center; }
 .browser-app-choices p { color: var(--ac-ink-2); font-size: var(--ac-fs-small); }
+/* The app mounted before the worker was ready; the opening screen hides it while a backlog of changes is re-run. */
+.browser-app-frame { display: contents; }
+.browser-app-frame-covered { display: none; }

@@ -10,24 +10,27 @@ import { isTemporarySession } from "../lib/temporarySession";
 import { readUrlParams, reopenWithQuery } from "../lib/pageUrl";
 import { needsStartChoice } from "./startChoice";
 import { readBringState, writeBringState } from "./bringNotes";
-import { reloadPage } from "../lib/api";
+import { getApiBase, reloadPage } from "../lib/api";
+import { verifiedAccountFor } from "../lib/accountStorage";
 import { holdTabLock } from "../lib/webLock";
 import { beginFirstRunLanding, finishFirstRunLanding, markSampleNotesMade } from "../lib/firstRunLanding";
-import { installFetchBridge } from "../lib/browserAppBridge";
-import { declareLocalOnlyHost } from "../lib/localOnlyStatus";
+import { installFetchBridge, onEditAttemptWhileOpening } from "../lib/browserAppBridge";
+import { declareLocalOnlyHost, setLocalHostOpening } from "../lib/localOnlyStatus";
 import { answerMediaRequests, registerMediaServiceWorker, waitForMediaServing, type MediaServing } from "../lib/browserAppMedia";
 import { startWorkerClient, WorkerStartFailure, type WorkerClient } from "../lib/browserAppWorker";
 import { downloadBlob } from "../lib/download";
 import { notesWereLost } from "../lib/browserAppDataMark";
 import { requestPersistentStorage } from "../lib/storagePersist";
-import { startingText } from "./startingText";
+import { openingReadOnlyText, startingText } from "./startingText";
 import { watchNewBuild } from "./watchNewBuild";
 import "./BrowserAppShell.css";
 
 // The browser app's page: take the one-tab lock, start the worker, bridge /api to it, then mount the normal app.
 // Everything is plain words on this screen — it appears before the app's own dictionary and theme are loaded.
+// A browser that opened its notes before mounts the app while the worker is still starting (docs/architecture/browser-app.md §1.1).
 
-const AppRoot = lazyWithReload(() => import("../AppRoot"));
+const loadApp = () => import("../AppRoot");
+const AppRoot = lazyWithReload(loadApp);
 const TrialNotice = lazyWithReload(() => import("./TrialNotice"));
 const TemporaryNotice = lazyWithReload(() => import("./TemporaryNotice"));
 const StartChoice = lazyWithReload(() => import("./StartChoice"));
@@ -37,7 +40,8 @@ const BringNotes = lazyWithReload(() => import("./BringNotes"));
 const START_CHOICE = import.meta.env.VITE_BROWSER_START_CHOICE === "true";
 
 type Phase =
-  | { kind: "starting"; replay: { done: number; total: number } | null }
+  /** `early`: the app is already mounted on the page's own copy of the notes; requests wait for the worker in the bridge. */
+  | { kind: "starting"; replay: { done: number; total: number } | null; early?: boolean }
   | { kind: "choose"; use: () => void; temporary: () => void; bring: () => void }
   /** An empty copy waiting for a file from another device; the app is not mounted (nothing writes) until the person leaves this. */
   | { kind: "bring"; client: WorkerClient; interrupted: boolean; leave: () => void }
@@ -47,11 +51,13 @@ type Phase =
 
 export default function BrowserAppShell() {
   const [phase, setPhase] = useState<Phase>({ kind: "starting", replay: null });
+  const appShown = phase.kind === "ready" || (phase.kind === "starting" && phase.early === true);
 
   useEffect(() => {
     let cancelled = false;
     let stopWatching: (() => void) | undefined;
     let stopAnswering: (() => void) | undefined;
+    let stopTelling: (() => void) | undefined;
     void (async () => {
       const temporary = isTemporarySession();
       if (needsStartChoice({ enabled: START_CHOICE, temporary, askedForApp: readUrlParams().get("app") === "1", hadNotes: START_CHOICE && !temporary && await notesWereLost() })) {
@@ -73,7 +79,30 @@ export default function BrowserAppShell() {
       else if (store) workerUrl.searchParams.set("store", store); // ?store=indexeddb: take the Safari path on any browser (e2e)
       // Installed while the worker starts: the first picture already needs it (lib/browserAppMedia.ts).
       const mediaWorker = registerMediaServiceWorker();
-      const client = startWorkerClient(workerUrl, (done, total) => { if (!cancelled) setPhase({ kind: "starting", replay: { done, total } }); });
+      // Opened here before (the account this device verified, lib/accountStorage.ts): the page's own copy of the notes has
+      // them, so the app is mounted now and shows that copy while the worker reads the saved one. Its requests wait in the
+      // worker until it is ready (worker.ts answers none before), so nothing reads or writes the notes earlier. Until then
+      // nothing can be edited (lib/capabilities.ts): text typed then could be lost to a closed page or a failed start.
+      // A first open (the welcome landing below), a temporary session and a file being taken in wait for the worker as before.
+      const early = !temporary && !bringState && verifiedAccountFor(getApiBase()) !== null;
+      const client = startWorkerClient(workerUrl, (done, total) => { if (!cancelled) setPhase({ kind: "starting", replay: { done, total }, early }); });
+      const bridge = () => {
+        installFetchBridge(client);
+        // Before the app mounts: no accounts, members or membership gate here (lib/hostCapabilities.ts).
+        declareLocalOnlyHost();
+        stopAnswering = answerMediaRequests(client);
+      };
+      if (!temporary) {
+        // Bridged first: the app's code asks for the session as it loads, and that request must wait in the worker,
+        // not reach the static host. Then the code downloads while the worker starts.
+        bridge();
+        void loadApp().catch(() => {});
+        if (early && !cancelled) {
+          setLocalHostOpening(true);
+          stopTelling = onEditAttemptWhileOpening(toast(openingReadOnlyText));
+          setPhase({ kind: "starting", replay: null, early });
+        }
+      }
       let info: Awaited<WorkerClient["ready"]>;
       try {
         info = await client.ready;
@@ -81,17 +110,17 @@ export default function BrowserAppShell() {
         console.info(`[browser-app] worker ready in ${info.bootMs} ms (${info.firstOpen ? "first open, packaged database" : "saved copy"}; saved in ${info.store}; upgraded ${info.upgraded}, recovered ${info.recovered})`);
         // The first open made sample notes: the app lands on the welcome one, not an empty journal page.
         if (info.welcomeNoteId) { beginFirstRunLanding(); finishFirstRunLanding(info.welcomeNoteId); if (info.firstOpen && !info.temporary) markSampleNotesMade(); }
+        stopTelling?.();
+        setLocalHostOpening(false); // only a start that worked: after a failed one the app is taken away, nothing is edited
       } catch (error) {
+        stopTelling?.();
         console.warn(`[browser-app] the start failed: ${error instanceof Error ? error.message : String(error)}`); // for whoever reads the console; the page says it in words
         if (!cancelled) setPhase({ kind: "failed", reason: error instanceof WorkerStartFailure ? error.kind : "other", client });
         return;
       }
       // Started from the packaged database although this browser kept notes before: they went away (lib/browserAppDataMark.ts).
       const notesLost = !temporary && info.firstOpen && await notesWereLost();
-      installFetchBridge(client);
-      // Before the app mounts: no accounts, members or membership gate here (lib/hostCapabilities.ts).
-      declareLocalOnlyHost();
-      stopAnswering = answerMediaRequests(client);
+      if (temporary) bridge();
       const media = await waitForMediaServing(mediaWorker);
       if (media === "reloading") return; // one ordinary reload hands the page to the Service Worker
       // Ask the browser to keep this site's data under storage pressure (the answer is shown in the trial dialog).
@@ -106,26 +135,25 @@ export default function BrowserAppShell() {
       const ready: Phase = { kind: "ready", client, recovered: info.recovered, upgraded: info.upgraded, media, notesLost };
       if (!cancelled) setPhase(bringState ? { kind: "bring", client, interrupted: bringState === "joining", leave: () => { stopWatching = watchNewBuild(); setPhase(ready); } } : ready);
     })();
-    return () => { cancelled = true; stopWatching?.(); stopAnswering?.(); };
+    return () => { cancelled = true; stopWatching?.(); stopAnswering?.(); stopTelling?.(); };
   }, []);
 
-  if (phase.kind === "ready") {
-    return (
-      <>
-        <Suspense fallback={null}><AppRoot /></Suspense>
-        <Suspense fallback={null}>
-          {isTemporarySession()
-            ? <TemporaryNotice client={phase.client} media={phase.media} />
-            : <TrialNotice client={phase.client} recovered={phase.recovered} upgraded={phase.upgraded} media={phase.media} notesLost={phase.notesLost} />}
-        </Suspense>
-      </>
-    );
-  }
+  // The app keeps one place in the tree from its early mount to ready (it is not mounted twice); while the worker
+  // re-runs a backlog of changes the opening screen covers it.
+  const covered = phase.kind === "starting" && phase.replay !== null && phase.replay.total > 0;
   return (
     <>
+    {appShown && <div className={covered ? "browser-app-frame browser-app-frame-covered" : "browser-app-frame"}><Suspense fallback={null}><AppRoot /></Suspense></div>}
+    {phase.kind === "ready" && (
+      <Suspense fallback={null}>
+        {isTemporarySession()
+          ? <TemporaryNotice client={phase.client} media={phase.media} />
+          : <TrialNotice client={phase.client} recovered={phase.recovered} upgraded={phase.upgraded} media={phase.media} notesLost={phase.notesLost} />}
+      </Suspense>
+    )}
     {phase.kind === "choose" && <Suspense fallback={null}><StartChoice onUse={phase.use} onTemporary={phase.temporary} onBring={phase.bring} /></Suspense>}
     {phase.kind === "bring" && <Suspense fallback={null}><BringNotes client={phase.client} interrupted={phase.interrupted} onLeave={phase.leave} /></Suspense>}
-    {phase.kind !== "choose" && phase.kind !== "bring" && <main className="browser-app-status">
+    {phase.kind !== "choose" && phase.kind !== "bring" && phase.kind !== "ready" && (!appShown || covered) && <main className="browser-app-status">
       {phase.kind === "starting" && <p>{startingText(phase.replay)}</p>}
       {phase.kind === "other-tab" && (
         <>
@@ -138,6 +166,9 @@ export default function BrowserAppShell() {
     </>
   );
 }
+
+/** Says `text` in the app's own toast; the app (and its store) is already loaded when this is called. */
+const toast = (text: () => string) => () => { void import("../lib/appStore").then(({ addToast }) => addToast(text(), "info"), () => {}); };
 
 /** The start failed: say which of the three it is, and offer the way out that loses nothing. */
 function StartFailure({ reason, client }: { reason: "newer-copy" | "upgrade-failed" | "other"; client: WorkerClient }) {

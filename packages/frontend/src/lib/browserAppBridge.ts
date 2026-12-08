@@ -15,6 +15,7 @@ import { addToast } from "../lib/appStore";
 import { downloadBlob } from "../lib/download";
 import { t } from "../lib/i18n";
 import { forgetNotesMark } from "./browserAppDataMark";
+import { forgetVerifiedAccount } from "./accountStorage";
 import type { WorkerClient } from "./browserAppWorker";
 
 const BRIDGED_PATH = /^\/(api\/|health$)/;
@@ -31,6 +32,22 @@ export function installFetchBridge(client: WorkerClient): void {
   };
   window.EventSource = createEventSource(client) as unknown as typeof EventSource;
   document.addEventListener("click", downloadThroughBridge, true);
+}
+
+/** While the app shows the page's own copy and nothing may be edited yet (browserApp/BrowserAppShell.tsx): a tap or click on a
+ *  note's text or on a field that cannot be changed calls `say` (at most once in a few seconds). Typing always starts with one.
+ *  Returns the undo. */
+export function onEditAttemptWhileOpening(say: () => void): () => void {
+  let saidAt = 0;
+  const attempt = (event: Event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest(".cm-content, input[readonly], textarea[readonly]")) return;
+    if (Date.now() - saidAt < 4_000) return;
+    saidAt = Date.now();
+    say();
+  };
+  document.addEventListener("pointerup", attempt, true);
+  return () => document.removeEventListener("pointerup", attempt, true);
 }
 
 /** A link the page offers for download (`<a href="/api/backup/full.zip" download>`) is followed by the browser itself,
@@ -150,4 +167,5 @@ export async function eraseBrowserCopy(client: WorkerClient): Promise<void> {
   await client.reset();
   try { await deletePageDatabases(); } catch { /* a browser that will not list its databases: the reload still starts from the packaged notes */ }
   await forgetNotesMark(); // the person's own choice: the next start is not "the notes went missing"
+  forgetVerifiedAccount(); // the next start is a first open: the app waits for the worker instead of showing a copy (browserApp/BrowserAppShell.tsx)
 }

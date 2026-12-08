@@ -5,6 +5,7 @@ import { getLocale, t } from "./i18n";
 import { pageOrigin } from "./pageUrl";
 
 export { pageOrigin };
+import { isLocalHostOpening } from "./localOnlyStatus";
 import { CLIENT_NOW_HEADER, CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER, DEVICE_ID_HEADER, SERVER_PROTOCOL_HEADER, isSyncPath } from "@onden/markdown";
 import { deviceId } from "./deviceId";
 import { currentProtocolBlock, noteRefusedAsTooOld, noteServerProtocol, setProtocolProbe } from "./protocolGate";
@@ -176,6 +177,11 @@ export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   // the queue keeps what it has and nothing retries against the server. Other reads go out.
   const block = currentProtocolBlock();
   if (block && heldWhileBlocked(path, init?.method)) return Promise.reject(protocolBlockError(block));
+  // Read-only gate while the backend in this browser is still opening (lib/localOnlyStatus.ts): the one place every write
+  // passes, so a change made before it answers (a setting, a task tick, a capture, a paste) never reaches the worker's
+  // memory, where a closed page or a failed start would lose it. 503 is "retryable": a queued write keeps its place and is sent
+  // once the backend is ready; a direct one says so in words (lib/serverErrors.ts still_opening).
+  if (isLocalHostOpening() && isChangeRequest(init)) return Promise.reject(new ApiError(503, '{"error":"still_opening"}'));
   // A write may first wait for the sync answer on its way (lib/data/writePositions.ts, liveness); otherwise it leaves at
   // once (the gate answers synchronously), as every read does.
   const send = (release: () => void) => fetch(apiUrl(path), { credentials: "include", ...init, headers }).then((response) => {
@@ -196,6 +202,12 @@ export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   }, (error: unknown) => { release(); throw error; });
   const gate = writeGate?.(path, init) ?? (() => {});
   return typeof gate === "function" ? send(gate) : gate.then(send);
+}
+
+/** A request that changes data: PATCH/PUT/DELETE, or a POST that carries an Idempotency-Key (the POSTs without one are reads, postRead). */
+function isChangeRequest(init: RequestInit | undefined): boolean {
+  const method = (init?.method ?? "GET").toUpperCase();
+  return method === "PATCH" || method === "PUT" || method === "DELETE" || (method === "POST" && new Headers(init?.headers).has("Idempotency-Key"));
 }
 
 const heldWhileBlocked = (path: string, method: string | undefined) => isSyncPath(path) || !/^(GET|HEAD)$/i.test(method ?? "GET");

@@ -28,6 +28,7 @@ import type { ContentNode } from "./api";
 import { useAppSelector } from "./appStore";
 import { useSpaces, type Space } from "./spaces";
 import { isTag } from "@onden/markdown/contract";
+import { useLocalHostOpening } from "./localOnlyStatus";
 
 export type Capabilities = {
   isOwner: boolean;
@@ -44,7 +45,11 @@ export const canManageSpace = (space: Pick<Space, "can_manage">) => space.can_ma
 /** The server's `write` check: the 編輯 permission, which managing also covers. */
 export const canWriteSpace = (space: Pick<Space, "permission" | "can_manage">) => space.permission === "edit" || canManageSpace(space);
 
-export function capabilitiesFor(isOwner: boolean, spaces: Space[], loaded: boolean): Capabilities {
+/** Nothing may be changed: the backend in this browser is still opening (lib/localOnlyStatus.ts setLocalHostOpening). */
+const NOTHING: Omit<Capabilities, "isOwner"> = { canEdit: () => false, canMoveOut: () => false, canMoveInto: () => false, canManageSpace: () => false, canPurgeDeleted: () => false };
+
+export function capabilitiesFor(isOwner: boolean, spaces: Space[], loaded: boolean, opening = false): Capabilities {
+  if (opening) return { isOwner, ...NOTHING };
   return {
     isOwner,
     canEdit: (node) => {
@@ -69,7 +74,8 @@ export function capabilitiesFor(isOwner: boolean, spaces: Space[], loaded: boole
 export function useCapabilities(online: boolean): Capabilities {
   const isOwner = useAppSelector((s) => s.data.actor_is_owner === true);
   const { spaces, loaded } = useSpaces(online);
-  return useMemo(() => capabilitiesFor(isOwner, spaces, loaded), [isOwner, spaces, loaded]);
+  const opening = useLocalHostOpening();
+  return useMemo(() => capabilitiesFor(isOwner, spaces, loaded, opening), [isOwner, spaces, loaded, opening]);
 }
 
 /** Just the owner flag, for surfaces that don't need spaces. */

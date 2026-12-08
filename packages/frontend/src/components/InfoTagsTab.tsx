@@ -10,6 +10,7 @@ import { namesTakenAround, tagFields } from "../lib/tagFields";
 import { withPromotedField } from "../lib/tagFieldEdits";
 import { requestTagFields } from "../lib/tagPageRequest";
 import { capabilitiesFor, useIsOwner } from "../lib/capabilities";
+import { useLocalHostOpening } from "../lib/localOnlyStatus";
 import NodeAttributesPanel from "./NodeAttributesPanel";
 import TagCardTop from "./TagCardTop";
 import "./NoteTagCards.css";
@@ -54,7 +55,7 @@ export default function InfoTagsTab({ node, canEdit, onOpen, onAttrUpsert = prop
   const t = useT();
   const nodes = useAllNodes();
   const tags = useTagRows() ?? NO_TAGS;
-  const canEditTags = capabilitiesFor(useIsOwner(), [], true).canEdit(TAG_DEFINITION);
+  const canEditTags = capabilitiesFor(useIsOwner(), [], true, useLocalHostOpening()).canEdit(TAG_DEFINITION);
   const cardTags = useMemo(() => infoCardTags(node, tags), [node, tags]);
   // Every tag the note has claims its fields, so a value drawn in one card
   // never lands among the old properties.

@@ -7,6 +7,7 @@ import { appliedNoteTags, hiddenTags, nodeHasTag } from "../lib/nodeTags";
 import { isSystemTag } from "../lib/systemNodes";
 import { tagFields } from "../lib/tagFields";
 import { capabilitiesFor, useIsOwner } from "../lib/capabilities";
+import { useLocalHostOpening } from "../lib/localOnlyStatus";
 import { requestTagFields } from "../lib/tagPageRequest";
 import NodeAttributesPanel from "./NodeAttributesPanel";
 import TagCardTop from "./TagCardTop";
@@ -58,7 +59,7 @@ export default function NoteTagCards({
   const byId = useMemo(() => new Map(tags.map((tag) => [tag.id, tag])), [tags]);
   // Tag definitions are the owner's: only they get the way to the tag page's
   // field settings, and the inline new select option.
-  const canEditTags = capabilitiesFor(useIsOwner(), [], true).canEdit(TAG_DEFINITION);
+  const canEditTags = capabilitiesFor(useIsOwner(), [], true, useLocalHostOpening()).canEdit(TAG_DEFINITION);
 
   // A note fills values; the tag's fields are set on its page.
   const foot = (tag: Tag) => canEditTags ? (

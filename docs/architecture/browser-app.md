@@ -1,6 +1,6 @@
 # 瀏覽器版：不用伺服器的試用版（第 2、3、4 批）
 
-> 狀態：現行（最後確認 2026-11-23；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
+> 狀態：現行（最後確認 2026-12-07；開機順序見 §1.1；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
 > 地基是[可攜後端](portable-backend.md)（第 1 批，PR #1157）；實驗與數字的來源是 [browser-trial](../research/browser-trial/README.md)。
 > iPhone 真機要做的檢查：[browser-app-ios-checklist.md](browser-app-ios-checklist.md)。第 4 批做了圖片與檔案（§14）；沒做的（WebKit 實跑等）在 §15。
 > 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/media-sw.js, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs
@@ -15,12 +15,12 @@
 ┌──────────────────────────────────────┐   postMessage     ┌───────────────────────────────────────────────┐
 │ BrowserAppShell                      │  ───────────────▶ │ 一個串行佇列 queue.ts                          │
 │  1. Web Locks：同時只有一個分頁       │  {request id,     │   ├ 每個 /api 請求 ─▶ 本機登入的 cookie ─▶ app.fetch │
-│  2. 啟動 worker，等 ready             │   method, path,   │   ├ 週期工作（任務排程、工作區時鐘…）           │
+│  2. 啟動 worker，同時（§1.1）：       │   method, path,   │   ├ 週期工作（任務排程、工作區時鐘…）           │
 │  3. installFetchBridge：/api/*、/health│   headers, body}  │   └ 存檔（saveLoop）                           │
 │     與 EventSource 換成走 worker      │ ◀─────────────── │ PGlite（記憶體）← 首次：snapshot.bin         │
-│  4. 載入同一個 AppRoot                │  head/chunk/end   │                  ← 之後：OPFS／IndexedDB 的副本  │
-│ TrialNotice：「試用版」標示、備份、   │                   │ snapshotStore：OPFS（優先）／IndexedDB／無       │
-│   清範例、重新開始                    │                   └───────────────────────────────────────────────┘
+│  4. 同一個 AppRoot：開過的先掛，     │  head/chunk/end   │                  ← 之後：OPFS／IndexedDB 的副本  │
+│     沒開過的等 ready；TrialNotice：   │                   │ snapshotStore：OPFS（優先）／IndexedDB／無       │
+│   試用版標示、備份、清範例、重新開始  │                   └───────────────────────────────────────────────┘
 └──────────────────────────────────────┘
 建置（scripts/build-browser.mjs）：snapshot（Node 先套完遷移）＋ worker.js（esbuild，Node 模組換替身）＋ 頁面（vite）→ packages/frontend/dist-browser
 ```
@@ -39,6 +39,49 @@
 | `markdown/src/browserBridge.ts` | 頁面與 worker 的訊息型別（兩邊共用，型別而已） |
 | `frontend/src/browserApp/`、`frontend/src/lib/browserAppWorker.ts`、`lib/browserAppBridge.ts` | 頁面這一端：`browserAppWorker`（訊息→`Response`）、`browserAppBridge`（fetch／EventSource／下載連結；放在 `lib/` 是因為 `window`／`document` 的主人是 `lib/`）、`BrowserAppShell`、`TrialNotice` |
 | `frontend/vite.browser.config.ts`、`browser.html` | 獨立的頁面建置（與 Astro 的正式版、Capacitor 的 `vite.capacitor.config.ts` 都分開） |
+
+### 1.1 開機順序：頁面不閒著等 worker（2026-12-07）
+
+手機實測（2026-12-08，POCO F6 Pro，真實資料）重新整理到編輯器 4.4–6.3 秒，其中 worker 開機 2.1–2.5 秒（讀副本、解開、PGlite 啟動）期間頁面只顯示開機畫面；
+worker 回 `ready` 之後頁面才開始載 App 的程式、開頁面自己的本機副本（sql.js、IndexedDB）、畫出來。現在的順序（`browserApp/BrowserAppShell.tsx`）：
+
+1. 第一次造訪的選擇畫面（有開才有）→ 搶一個分頁的鎖（`onden-browser-app-owner`）。搶不到就只顯示「已在另一個分頁開啟」，什麼都不掛。
+2. 啟動 worker，**同時**：裝好 fetch 橋（`/api` 的請求送進 worker；worker 在 `ready` 之前收到的請求都先等著，開好才依序執行）、宣告本機版（`declareLocalOnlyHost`）、
+   接上圖片的 Service Worker，再開始下載 App 的程式。橋要先裝：App 的程式一載入就會問登入狀態，那個請求必須等 worker，不能跑到靜態主機拿 404。
+3. **這個瀏覽器開過筆記**（有上次確認過的帳號記號，`lib/accountStorage.ts` 的 `verifiedAccountFor`）：不等 worker，立刻掛上 App。
+   `LoginGate` 在本機版（`hostCan("accounts")` 為假）登入檢查還在等時，用那個帳號從頁面本機副本開工作區，與確認後同一個位置（答案回來不會重掛一次）；
+   本機版本來就不升起成員核對的閘門，所以畫面直接是上次的副本：清單與上次開著的筆記。
+   這段時間**沒有任何東西讀寫筆記資料庫**：所有請求都在 worker 裡等。**而且什麼都不能改**：殼先設 `setLocalHostOpening(true)`（`lib/localOnlyStatus.ts`），
+   `lib/capabilities.ts` 在這期間對所有「能不能改／移／管」都回否，所以編輯器、標題、標籤都是唯讀（筆記資訊列照既有規則顯示「唯讀」）。
+   理由是資料安全：開好之前打的字，遇到關分頁、worker 還沒載入、或開機失敗（App 被拿掉）都可能不見，或「看起來存了其實沒存」；
+   只有 OPFS 被清掉時畫的是已經不見的筆記，在那裡打的字 ready 後也一定寫不進去。唯讀讓這些情況都不會發生，而且「第一個字被收下」的時間幾乎沒變（見下表）。
+   點一下筆記內文或不能改的欄位，頁面說「還在開啟，等一下就能改。」（`onEditAttemptWhileOpening`，幾秒最多一次）；
+   `ready` 才設回 `false`（開機失敗則不設，App 已被拿掉）。沒經過 `capabilities` 的寫入（設定開關、任務打勾、捕捉、貼上圖片、拖放、白板與手寫）由 `apiFetch` 這一道關擋住：開好之前 PATCH／PUT／DELETE 與帶 `Idempotency-Key` 的 POST 都不離開頁面，回 503 `still_opening`（寫入佇列視為「可重試」，留著、開好後送出；直接送的寫入顯示「還在開啟」）。讀取照常。
+   被擋下的兩種寫入各自安全：
+   - **排隊的寫入**（筆記、捕捉、任務、標籤、拖放、貼圖…，`writeQueue.submitWrite`）：送出前先記進這台裝置的待送佇列（`recordWrite`，「送出前先記下」），
+   - **只能線上做的寫入**（設定、AI、備份…，`sendWrite`）：呼叫的畫面立刻收到「還在開啟」、保留輸入，不會顯示成已存。
+4. **沒有開過**（第一次開、「重新開始」之後、暫時使用、正在從另一台裝置帶筆記過來）：照舊等 `ready` 再掛 App（第一次開要落在歡迎筆記）。
+   「重新開始」與「為檔案清空」都經 `eraseBrowserCopy`，它會忘掉帳號記號，所以下一次是第一次開。暫時使用整段不變（`ready` 之後才裝橋、不先載程式）。
+5. `ready` 之後：照舊查「筆記是不是不見了」、等圖片的 Service Worker、要求持久儲存、看有沒有新版、離開前存檔，然後掛上試用版提示。
+   開機失敗（副本比程式新、升級失敗、副本壞了）時拿掉已經掛上的 App，顯示原本的失敗畫面；worker 重放日誌（有積壓）時，原本的「正在恢復…（n / N）」畫面蓋住 App（App 不卸下）。
+
+已知的邊界：只有 OPFS 被清掉、localStorage 與頁面副本還在時，先畫出的是已經不見的筆記；`ready` 回報 `firstOpen` 後照舊顯示「筆記不見了」的提示，
+同步發現是另一份資料後換成內建筆記；若內建資料庫的帳號與記號不同（不同建置），畫面是既有的「帳號已變更，請重新整理」。
+
+量測（`node e2e/browser-app/measure.mjs --reopen`：雲端容器 4 核、Chromium、Pixel 5 視窗、頁面與所有 worker CPU 降速 4 倍、約 400 則合成筆記、一則開著；同一台機器先後量改前（`origin/main` 的建置）與改後，各五次的中位數，從頁面開始算；改後一能編輯就打字）：
+
+| | 改前 | 改後 |
+| --- | --- | --- |
+| App 的框架出現 | 2571 ms | 619 ms |
+| 上次開著的筆記內文出現 | 4097 ms | 2344 ms |
+| 筆記可以編輯 | 4097 ms（一出現就能） | 2624 ms |
+| worker `ready` | 1981 ms | 2390 ms |
+| 第一個打的字被 worker 收下 | 6442 ms | 5043 ms |
+
+worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（頁面現在在這段時間有工作做）；手機的核心多，沒在實機量。
+冒煙測試（`smoke.mjs` 第 1b 段）把 `worker.js` 延後 6 秒送出：上次的筆記要在 worker `ready` 之前出現、那時打字不會改到筆記而且頁面說「還在開啟，等一下就能改」；
+開好之後同樣的打字要寫進筆記並存好（對照）；
+反向對照是第一次開（沒有記號）同樣延後時只顯示開機畫面、不掛 App；第二個分頁仍只顯示「已在另一個分頁開啟」。第 2、7、8 段確認恢復畫面與兩種開機失敗在先掛 App 的情況下照樣出現。
 
 ## 2. fetch 橋：為什麼放在頁面的 fetch，不用 Service Worker
 

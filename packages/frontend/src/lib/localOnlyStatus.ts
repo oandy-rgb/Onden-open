@@ -48,3 +48,19 @@ function subscribe(listener: () => void): () => void {
 export function useLocalOnlyStatus(): LocalOnlyStatus | null {
   return useSyncExternalStore(subscribe, () => status, () => null);
 }
+
+/** The backend in this browser is still opening while the app already shows the page's own copy (browserApp/BrowserAppShell.tsx):
+ *  nothing may be edited until it answers (lib/capabilities.ts), so nothing typed can be lost if the page closes or the start fails. */
+let opening = false;
+
+/** The shell, before it mounts the app early (true) and once the backend is ready (false). */
+export function setLocalHostOpening(next: boolean): void {
+  opening = next;
+  for (const listener of listeners) listener();
+}
+
+export function isLocalHostOpening(): boolean { return opening; }
+
+export function useLocalHostOpening(): boolean {
+  return useSyncExternalStore(subscribe, () => opening, () => false);
+}

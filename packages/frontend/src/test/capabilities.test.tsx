@@ -3,6 +3,8 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { refreshSpaces, resetSpacesForTest, type Space } from "../lib/spaces";
 import { resetAppState, setData, getAppState } from "../lib/appStore";
 import { capabilitiesFor, useCapabilities } from "../lib/capabilities";
+import { setLocalHostOpening } from "../lib/localOnlyStatus";
+import { act } from "@testing-library/react";
 
 // What the current person may do, with the server's rules (unification audit
 // W16): a note — the 編輯 permission in its space; a tag definition — the
@@ -79,5 +81,29 @@ describe("moving and managing", () => {
     expect(capabilitiesFor(false, [], true).canManageSpace(space("a", "shared", "editor"))).toBe(false);
     expect(capabilitiesFor(true, [], true).canManageSpace(space("a", "shared", "owner-outside"))).toBe(true);
     expect(capabilitiesFor(true, [], true).canManageSpace(space("p", "personal", "viewer"))).toBe(false);
+  });
+});
+
+// The browser version shows the page's own copy before the backend in the browser is open (browserApp/BrowserAppShell.tsx):
+// nothing may be changed until it is, so nothing typed can be lost to a closed page or a failed start.
+describe("while the backend in this browser is still opening", () => {
+  afterEach(() => setLocalHostOpening(false));
+
+  it("nothing can be changed, not even by the owner, and it can once the backend is open", () => {
+    asOwner(true);
+    const { result } = renderHook(() => useCapabilities(false));
+    expect(result.current.canEdit(note("s1"))).toBe(true); // negative control: the same note, not opening
+    act(() => setLocalHostOpening(true));
+    expect(result.current.canEdit(note("s1"))).toBe(false);
+    expect(result.current.canEdit(tag)).toBe(false);
+    const own = space("mine", "personal", "manager");
+    expect([result.current.canMoveInto(own), result.current.canMoveOut(own), result.current.canManageSpace(own), result.current.canPurgeDeleted("mine")]).toEqual([false, false, false, false]);
+    act(() => setLocalHostOpening(false));
+    expect(result.current.canEdit(note("s1"))).toBe(true);
+  });
+
+  it("the pure form says the same", () => {
+    expect(capabilitiesFor(true, [], true, true).canEdit(tag)).toBe(false);
+    expect(capabilitiesFor(true, [], true).canEdit(tag)).toBe(true);
   });
 });

@@ -10,7 +10,7 @@
 // Invariant: for the same writes, mergeRow over what each database holds shows, field by field, what store.ts `mergeStore` and `rowOf` show (the same heads, the
 // same winner, the same answer to "does the row exist"), including a row made again over a delete: only the writes of the generation the row is in are shown,
 // and a write of an earlier generation that its generation's delete had not held is that generation's rescue (`earlier`, never shown), the same writes the core
-// keeps for its rescue list (stampedRowsVsStore.test.ts compares the two). dbRows.ts reports them and does not store them until batch 4 (see `earlier`). "What a database holds" of a field is `heldOnlyByCreation` below (dbUnits.ts
+// keeps for its rescue list (stampedRowsVsStore.test.ts compares the two). dbRows.ts reports them and stores them, values and all, beside the shown generation (see `earlier`). "What a database holds" of a field is `heldOnlyByCreation` below (dbUnits.ts
 // storeUnit stores by it, and stampedRows.test.ts builds each side's RowState by it), so the test and the database cannot keep a field in two different ways.
 
 import { droppedBySeen } from "./remadeOverDelete.js";
@@ -35,7 +35,8 @@ export function heldOnlyByCreation(unit: Unit, creations: ReadonlySet<string>): 
   const win = unit[0]!;
   const follows = (c: Cell) => looksLikeCreationValue(c) && creations.has(stampKey(c.stamp));
   if (!follows(win) || win.deleted) return false;
-  return unit.slice(1).every((c) => follows(c) && !c.valueless && !win.valueless && !c.deleted && canonical(c.value) === canonical(win.value));
+  // a creation of another generation (an earlier one's rescue) is never read from this row's creation: its value is stored with it
+  return unit.slice(1).every((c) => follows(c) && cellGeneration(c) === cellGeneration(win) && !c.valueless && !win.valueless && !c.deleted && canonical(c.value) === canonical(win.value));
 }
 
 /** The units whose column (or columns of a composite) a foreign key empties when the row it names is deleted (dbUnits.ts `clearedOnDelete`). */
@@ -91,11 +92,15 @@ type RowMerge =
     /** A row that no longer exists: the units written to it by someone in the generation it is in, with the stamp of the write (dbRescue.ts tells which the delete had not held). */
     leftOver: { field: string; cells: Cell[] }[];
     /** Per field, the writes of EARLIER generations that nothing ended (no delete of their generation held them): that generation's rescue (store.ts `rescue`, the
-     *  owner's Q1; stampedRowsVsStore.test.ts), never shown, never a winner. Includes what an earlier creation gave a field, as a creation value. REPORTED, NOT
-     *  STORED: dbRows.ts puts them on the rescue list (dbRescue.ts) as for a note gone for good, and keeps no value of them. Storing them on the nodes that hold the
-     *  row only would make the nodes differ for ever: a node that took such a write while it did not hold the row kept no value of it (a row that is not here keeps
-     *  only its `*`), and nothing sends it again. Their values are kept from batch 4 of the redesign, with W7 and W8 (the proposal's §7). */
+     *  owner's Q1; stampedRowsVsStore.test.ts), never shown, never a winner. Includes what an earlier creation gave a field, as a creation value. Reported AND
+     *  STORED: dbRows.ts puts them on the rescue list (dbRescue.ts) as for a note gone for good, and keeps them with their values beside the shown generation's
+     *  heads, on every node alike: a node that takes such a write while it does not hold the row keeps its value on its stamp too (dbUnits.ts mayKeepValue;
+     *  permanent-delete redesign §2.1, batch 4: W7, W8). */
     earlier: Map<string, Cell[]>;
+    /** Per field of a row of its own that exists, the writes of a LATER generation than the one it is in: their generation's creation has not arrived (a bundle in
+     *  segments, a snapshot's pages; the core's `pending`, permanent-delete redesign §2.2 point 2). Never shown; stored, so that they are there when it arrives,
+     *  in this bundle or a later one. Empty for a row that does not exist (`leftOver` has them) and for a row that hangs on notes. */
+    pending: Map<string, Cell[]>;
   };
 
 const creationKeyOf = (star: Unit | undefined) => new Set((star ?? []).map((h) => stampKey(h.stamp)));
@@ -247,7 +252,7 @@ export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, 
   const earlier = new Map<string, Cell[]>();
   const earlierCreations = star.filter((h) => !h.deleted && now.older(h) && !now.ended("*", h));
   // a side says what an earlier creation gave only while that creation is the generation its own row is in (its row's columns are that creation's); once the
-  // side moved on, it holds no value of it (batch 4 keeps one)
+  // side moved on, its row's columns are another creation's: the value is then the one stored with the creation's copy (an own unit, dbRows.ts keeps it)
   const earlierValueOf = (h: Cell, field: string): string | null | undefined => {
     for (const side of [incoming, local]) {
       if (!side?.star || !creationKeyOf(side.star).has(stampKey(h.stamp)) || !side.creation.has(field)) continue;
@@ -278,10 +283,16 @@ export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, 
     if (unit[0]!.valueless) continue;
     const was = before.get(f)?.[0], how = cleared.get(f);
     if (was && how && stampKey(was.stamp) === stampKey(unit[0]!.stamp) && writtenCopy(was, unit[0]!, how)) continue;
-    const r = describeUnitChange(before.get(f), unit, [...(incoming.own.get(f) ?? [])]);
+    // what the bundle brought of the generation shown (a write of another generation it carries, a rescue kept beside, changes nothing anyone sees)
+    const r = describeUnitChange(before.get(f), unit, (incoming.own.get(f) ?? []).filter((c) => now.current(c)));
     if (r.outcome !== "same" || r.write || r.losers.length) events.push({ field: f, result: r });
   }
   const existedBefore = !!nowBefore?.exists;
   const leftOver = exists ? [] : [...mergedOwn].map(([field, cells]) => ({ field, cells: [...cells] }));
-  return { exists, star, fields, before, starChanged, created: exists && !existedBefore, removed: !exists && existedBefore, events, leftOver, earlier };
+  const pending = new Map<string, Cell[]>();
+  if (exists && !hung) {
+    const shown = generationOf(lifeOfRow(star));
+    for (const [f, cells] of mergedOwn) { const later = cells.filter((c) => cellGeneration(c) > shown); if (later.length) pending.set(f, later); }
+  }
+  return { exists, star, fields, before, starChanged, created: exists && !existedBefore, removed: !exists && existedBefore, events, leftOver, earlier, pending };
 }

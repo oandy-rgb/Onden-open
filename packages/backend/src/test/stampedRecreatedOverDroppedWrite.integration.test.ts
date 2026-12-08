@@ -72,10 +72,13 @@ describe.skipIf(!isTestDatabase())("a note made again under its id over a field 
 //   6. B puts X in the trash: its write said it had seen C's and A's writes but not its own creation, so A, which held the creation as a head, kept it as a
 //      conflict for ever; B and C held none.
 const X = "f9a8f9a8-f9a8-4f9a-8f9a-f9a8f9a8f988";
-const deletedUnitOf = (p: Peer) => onNode(p.node, async () => (await q<{ r: string }>(
-  `SELECT 's ' || origin || ':' || seq || ' ' || saw::text AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'deleted'
-   UNION ALL SELECT 'h ' || origin || ':' || seq || ' ' || saw::text || ' ' || COALESCE(value, '-') FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'deleted'
-   ORDER BY 1`, [p.ws, X])).rows.map((x) => x.r));
+/** X's `deleted` writes of the generation it is in (`earlier`: of the generations before it, its rescue, with their values). */
+const deletedUnitOf = (p: Peer, earlier = false) => onNode(p.node, async () => (await q<{ r: string }>(
+  `SELECT 's|' || origin || ':' || seq || '|' || saw::text || '|' || COALESCE(kept_value ->> 'text', '-') AS r FROM sync_stamps
+    WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'deleted' AND (gen < sync_note_gen($1, $2::uuid)) = $3
+   UNION ALL SELECT 'h|' || origin || ':' || seq || '|' || saw::text || '|' || COALESCE(value, '-') FROM sync_stamp_heads
+    WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'deleted' AND (gen < sync_note_gen($1, $2::uuid)) = $3
+   ORDER BY 1`, [p.ws, X, earlier])).rows.map((x) => x.r));
 
 describe.skipIf(!isTestDatabase())("a creation value beside a stamp row of its field, saying what the winner says", () => {
   it("restored on A and on C without the delete for good, made again on B, trashed on B: the same stamps and heads on all three, and B's trash saw its creation", async () => {
@@ -95,10 +98,17 @@ describe.skipIf(!isTestDatabase())("a creation value beside a stamp row of its f
     for (let r = 0; r < 3; r++) for (const [x, y] of [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]] as const) await exchange(x, y);
     const bId = await nodeIdOf(b);
     const onB = await deletedUnitOf(b);
-    expect(onB, "B's trash is the one write of X's `deleted` and it saw B's own creation").toHaveLength(1);
-    expect(JSON.parse(onB[0]!.split(" ").slice(2).join(" "))[bId], "B's trash saw its creation").toBeGreaterThan(0);
+    expect(onB, "B's trash is the one write of X's `deleted` in the second generation and it saw B's own creation").toHaveLength(1);
+    expect(JSON.parse(onB[0]!.split("|")[2]!)[bId], "B's trash saw its creation").toBeGreaterThan(0);
     expect(await deletedUnitOf(a)).toEqual(onB);
     expect(await deletedUnitOf(c)).toEqual(onB);
+    // A's and C's restores are of the first generation and B's delete for good had not held them: the first generation's rescue (batch 4), kept with their
+    // values on all three alike
+    const rescue = await deletedUnitOf(b, true);
+    expect(rescue.map((r) => `${r.split("|")[1]!.split(":")[0]} ${r.split("|")[3]}`).sort(), "A's and C's restores, \"not deleted\"").toEqual(
+      [`${await nodeIdOf(a)} false`, `${await nodeIdOf(c)} false`].sort());
+    expect(await deletedUnitOf(a, true)).toEqual(rescue);
+    expect(await deletedUnitOf(c, true)).toEqual(rescue);
     const [sa, sb, sc] = [await peerStateOf(a), await peerStateOf(b), await peerStateOf(c)];
     expect(JSON.stringify(sb.heads), "B against A: heads").toBe(JSON.stringify(sa.heads));
     expect(JSON.stringify(sc.heads), "C against A: heads").toBe(JSON.stringify(sa.heads));

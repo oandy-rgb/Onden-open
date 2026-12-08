@@ -4,10 +4,12 @@ import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { requirePerson } from "../spine/authority.js";
 import { requireActor } from "../spine/mutate.js";
 import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
-import { collectCredential, confirmPairing, listMyDevices, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, removeMyDevice, renameMyDevice, requestPairing, requirePeer } from "../services/peerAdmission.js";
+import { centreNode, collectCredential, confirmPairing, listMyDevices, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, removeMyDevice, renameMyDevice, requestPairing, requirePeer } from "../services/peerAdmission.js";
 import { answerHave, answerPull, peerCentre, takePush } from "../services/peerExchange.js";
 import { cancelPairing, collectOnce, exchangeNow, isDesktopBackend, joinHub, joinScreenState, startPairing } from "../services/peerJoin.js";
 import { offerJoinHere } from "../services/joinOffers.js";
+import { dutyState, takeDuty, takeDutyBack } from "../services/dutyNode.js";
+import { differenceOf, finishDifferences, leaveForRejoin, listDifferences, putBack } from "../services/peerRejoin.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import type { ActorCtx, PeerCtx } from "../types.js";
 import { parseBody, uuidParam } from "./params.js";
@@ -19,6 +21,8 @@ import { parseBody, uuidParam } from "./params.js";
 //   on the centre
 //     POST /pair/request                anyone who can reach this server (a public path): writes one request that runs out in 10 minutes, nothing else
 //     POST /pair/collect                anyone holding the request id AND the device's secret S (a public path): its credential, while it is unused
+//     GET  /node                        anyone who can reach this server (a public path): this server's node id, which a device whose credential stopped
+//                                       working asks to tell "removed" from "this server was restored from a backup" (§3.6); it opens nothing
 //     GET  /pair/:requestId             the owner's sign-in: the request's name, kind and time left (never its six digits)
 //     POST /pair/:requestId/confirm     the owner's sign-in, the six digits the device shows, and a fresh confirmation (purpose admit_node): admits the device
 //     GET  /snapshot                    a device credential, before the device joined: the whole workspace, as a snapshot
@@ -26,8 +30,15 @@ import { parseBody, uuidParam } from "./params.js";
 //     POST /have, /pull, /push          a device credential, after it joined: one exchange (services/peerExchange.ts; each writes the device's turn code, so POST)
 //     GET /devices, PATCH /devices/:id, DELETE /devices/:id
 //                                       the owner's sign-in: the list of the owner's devices, a device's name, removing a device (services/peerAdmission.ts)
+//     GET /duty                         the owner's sign-in: where the jobs with outside effects run (services/dutyNode.ts; on a device too)
+//     POST /devices/:id/duty-back       the owner's sign-in: run them on this server again, whatever that device last said (services/dutyNode.ts takeDutyBack)
 //   on the device (the desktop app's join screen; the owner of this database; not mounted on a server at all)
 //     GET /hub, POST /hub/pair, POST /hub/collect, POST /hub/join, POST /hub/cancel, POST /hub/exchange (one exchange with the centre, 「現在同步」)
+//     POST /hub/pair with `rebuilt`     route A of §3.6: pair as joined with a server rebuilt from this computer's snapshot file (`understood`: the warning confirmed)
+//     POST /hub/leave                   route B of §3.6 and §3.5: keep this computer's notes, clear it at the next start, join again (services/peerRejoin.ts)
+//     GET /hub/differences, GET /hub/differences/:id, POST /hub/differences/:id/put-back, POST /hub/differences/done
+//                                       after joining again: the notes that differ from before the clearing, both texts, 「放回這一份」, finished looking
+//     POST /hub/duty                    move the jobs with outside effects here, or back to the server (services/dutyNode.ts)
 // A device credential reaches only the device routes above: app.ts refuses it everywhere outside /api/peer (401), and every other route here asks for
 // `actor`, which is null for it. A person's sign-in never reaches the device routes (`requirePeer`: 403), nor does an AI's token or a temporary session,
 // which are also refused on the two public paths (requirePerson): what they may do is decided by their own rules, never by a path being public.
@@ -60,6 +71,11 @@ router.post("/pair/collect", async (c) => {
   return c.json(await collectCredential(requestId, secret));
 });
 
+router.get("/node", async (c) => {
+  anonymousOrPerson(c.get("actor"));
+  return c.json({ node: await centreNode() });
+});
+
 router.get("/pair/:requestId", async (c) => {
   return c.json(await readPairingRequest(requireActor(c.get("actor")), uuidParam(c, "requestId")));
 });
@@ -86,7 +102,8 @@ router.post("/joined", async (c) => {
 // One exchange (services/peerExchange.ts): every request carries the device's current turn code and the next one it kept (§3.7); the service checks the switch,
 // the device's record and A1–A6 again, so these routes only shape the body. A refusal answers its code (httpError.ts), and nothing was read for the device or written.
 const turnFields = { turn: z.string().max(64).nullable(), next: z.string().max(64) };
-const haveBody = z.object(turnFields).strict();
+// `duty`: whether the device holds the jobs with outside effects (services/dutyNode.ts)
+const haveBody = z.object({ ...turnFields, duty: z.boolean().optional() }).strict();
 router.post("/have", async (c) => {
   const peer = requirePeer(c.get("peer"), c.get("actor"));
   return c.json(await answerHave(peer, peerCentre, await parseBody(c, haveBody)));
@@ -117,6 +134,8 @@ router.patch("/devices/:id", async (c) => {
   return c.json(await renameMyDevice(requireActor(c.get("actor")), uuidParam(c, "id"), name));
 });
 router.delete("/devices/:id", async (c) => c.json(await removeMyDevice(requireActor(c.get("actor")), uuidParam(c, "id"))));
+router.get("/duty", async (c) => c.json(await dutyState(requireActor(c.get("actor")))));
+router.post("/devices/:id/duty-back", async (c) => c.json(await takeDutyBack(requireActor(c.get("actor")), uuidParam(c, "id"))));
 
 // the join screen's routes exist only on a device (the desktop app, decided when this file is loaded); a server is a centre and does not have them
 if (isDesktopBackend()) {
@@ -124,7 +143,8 @@ if (isDesktopBackend()) {
   offerJoinHere(peerTransportOn);
   router.get("/hub", async (c) => c.json(await joinScreenState(requireActor(c.get("actor")))));
 
-  const pairBody = z.object({ hubUrl: z.string().max(400), name: z.string().min(1).max(DEVICE_NAME_MAX) }).strict();
+  // `rebuilt` (route A of §3.6) is refused unless `understood` is true: the owner confirmed the warning (services/peerJoin.ts startPairing)
+  const pairBody = z.object({ hubUrl: z.string().max(400), name: z.string().min(1).max(DEVICE_NAME_MAX), rebuilt: z.boolean().optional(), understood: z.boolean().optional() }).strict();
   router.post("/hub/pair", async (c) => c.json(await startPairing(requireActor(c.get("actor")), await parseBody(c, pairBody))));
   router.post("/hub/collect", async (c) => c.json(await collectOnce(requireActor(c.get("actor")))));
   router.post("/hub/join", async (c) => c.json(await joinHub(requireActor(c.get("actor")))));
@@ -133,6 +153,15 @@ if (isDesktopBackend()) {
     await cancelPairing(requireActor(c.get("actor")));
     return c.json({ cancelled: true });
   });
+  router.post("/hub/leave", async (c) => c.json(await leaveForRejoin(requireActor(c.get("actor")))));
+  router.get("/hub/differences", async (c) => c.json({ differences: await listDifferences(requireActor(c.get("actor"))) }));
+  router.post("/hub/differences/done", async (c) => c.json(await finishDifferences(requireActor(c.get("actor")))));
+  router.get("/hub/differences/:id", async (c) => c.json(await differenceOf(requireActor(c.get("actor")), uuidParam(c, "id"))));
+  // `shownNow`: the text the page showed as this computer's now (null: the note was not here), the base of the write
+  const putBackBody = z.object({ shownNow: z.string().max(5_000_000).nullable() }).strict();
+  router.post("/hub/differences/:id/put-back", async (c) => c.json(await putBack(requireActor(c.get("actor")), uuidParam(c, "id"), await parseBody(c, putBackBody))));
+  const dutyBody = z.object({ here: z.boolean() }).strict();
+  router.post("/hub/duty", async (c) => c.json(await takeDuty(requireActor(c.get("actor")), (await parseBody(c, dutyBody)).here)));
 }
 
 export default router;

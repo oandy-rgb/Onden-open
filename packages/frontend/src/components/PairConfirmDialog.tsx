@@ -17,7 +17,7 @@ type Step =
   | { kind: "loading" }
   | { kind: "nothing" }
   | { kind: "asking"; request: PairingRequest }
-  | { kind: "added"; name: string }
+  | { kind: "added"; name: string; rebuilt: boolean }
   | { kind: "gone"; message: string };
 
 /** How long ago the request was made, in whole minutes: an owner sent a link to someone else's request sees that it is not the one they just started. */
@@ -61,7 +61,7 @@ export default function PairConfirmDialog({ requestId }: { requestId: string }) 
         onProof={async (ticket) => {
           try {
             const added = await peerPairing.confirm(requestId, code, ticket);
-            setStep({ kind: "added", name: added.name });
+            setStep({ kind: "added", name: added.name, rebuilt: request.rebuilt === true });
           } catch (error) {
             // the request is over (three wrong numbers, it ran out, or it is gone): nothing left to answer here
             if (error instanceof ApiError && (error.code === "peer_request_voided" || error.code === "peer_request_expired" || error.code === "peer_request_unknown")) {
@@ -81,7 +81,9 @@ export default function PairConfirmDialog({ requestId }: { requestId: string }) 
                 onChange={(event) => setTyped(event.target.value)} />
             </label>
             <p className="pair-confirm-fine">{tr("If you cannot see that computer's screen, do not add it. After three wrong numbers, start again on that computer.")}</p>
-            <p>{tr("Once added, that computer can take a copy of all your notes. Version history, pictures and files do not go along yet.")}</p>
+            <p>{request.rebuilt
+              ? tr("This server was made from that computer's file, so that computer keeps its notes and takes nothing again. Once added, the two update each other.")
+              : tr("Once added, that computer can take a copy of all your notes. Version history, pictures and files do not go along yet.")}</p>
           </div>
         )}
       />
@@ -93,7 +95,9 @@ export default function PairConfirmDialog({ requestId }: { requestId: string }) 
       <div className="pair-confirm pair-confirm--box">
         <h3 className="pair-confirm-title">{tr("Add a device")}</h3>
         {step.kind === "added"
-          ? <p role="status">{tr("“{name}” is added. Now, on that computer, press “Take the notes”.", { name: step.name })}</p>
+          ? <p role="status">{step.rebuilt
+            ? tr("“{name}” is added. It syncs with this server from now on.", { name: step.name })
+            : tr("“{name}” is added. Now, on that computer, press “Take the notes”.", { name: step.name })}</p>
           : <FieldError>{step.message}</FieldError>}
         <div className="pair-confirm-actions"><Button type="button" onClick={close}>{tr("Done")}</Button></div>
       </div>

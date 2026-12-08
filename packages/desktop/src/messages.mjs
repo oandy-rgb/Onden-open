@@ -45,6 +45,7 @@ const zh = {
   /** @param {string} from @param {string} to @param {string} when */
   backupLabel: (from, to, when) => `${when}　${from} → ${to}`,
   restoreRestoreLabel: "還原前的資料",
+  rejoinLabel: "重新加入前留下的整份",
   /** @param {string} when */
   restoreConfirm: (when) => [`確定還原到「${when}」的備份嗎？`, "Onden 會關閉，資料換回備份當時的樣子。"],
   restoreConfirmButton: "還原並關閉",
@@ -79,6 +80,7 @@ const en = {
   restorePickDetail: "Anything added or changed after that backup will be gone (your current data is saved first, so you can still switch back).",
   backupLabel: (from, to, when) => `${when}  ${from} → ${to}`,
   restoreRestoreLabel: "Data before a restore",
+  rejoinLabel: "Everything kept before joining again",
   restoreConfirm: (when) => [`Restore the backup from ${when}?`, "Onden will close and your data will go back to how it was then."],
   restoreConfirmButton: "Restore and close",
   restoreDone: ["Restored", "Please open Onden again with the older app version that matches that backup."],

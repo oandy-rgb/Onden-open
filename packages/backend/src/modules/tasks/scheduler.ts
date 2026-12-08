@@ -5,6 +5,7 @@ import { mutate } from "../../spine/mutate.js";
 import { systemActorFor } from "../../spine/systemJobs.js";
 import { log } from "../../logger.js";
 import { startPeriodicJob } from "../../backgroundJobs.js";
+import { onlyOnDuty } from "../../services/dutyNode.js";
 import { moveTaskLine } from "../../services/blockNodes.js";
 import { finishNewNote } from "../../services/newNoteDerived.js";
 import { K, TASK_JOIN_SQL, cancelTaskTx, insertTaskNodeTx, liveSuccessorTaskId, successorTaskId, taskBodyMarkdown, taskMintedNextOccurrence, type RecurMode } from "../../services/tasksStore.js";
@@ -202,5 +203,6 @@ export async function tickWithLeaderLock(): Promise<void> {
 export function startTaskScheduler(intervalMs = 10 * 60 * 1000): void {
   // One tick shortly after boot (a long-sleeping instance catches up fast),
   // then the steady interval. Each tick is leader-locked (one instance per pass).
-  startPeriodicJob({ name: "task-scheduler", everyMs: intervalMs, runFirstAfterMs: 15_000 }, tickWithLeaderLock);
+  // only on the node on duty (services/dutyNode.ts): one of the owner's nodes makes the next occurrences
+  startPeriodicJob({ name: "task-scheduler", everyMs: intervalMs, runFirstAfterMs: 15_000 }, onlyOnDuty(tickWithLeaderLock));
 }

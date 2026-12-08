@@ -149,6 +149,7 @@ API（都在 tasks 模組的 `/api/tasks/focus` 之下，模組關閉時寫入�
 
 1. **App 開著**（`useDueSoonNotifications`）：每 15 秒用手上的待辦清單核對，到了就用服務工作者顯示通知。已響的記在這台裝置。需要先在任務頁開啟通知。
 2. **App 沒開、手機鎖屏、分頁被凍結**：伺服器每分鐘（`modules/tasks/pushReminders.ts`）找「時刻已到、還沒送過」的任務，用 Web Push 送到
+   （開了自己節點傳輸、有多台自己的節點時，這一輪只在值班那台跑：`services/dutyNode.ts` 的 `onlyOnDuty`；只有一台時照舊。）
    有權讀這個任務的人、所有已開啟鎖屏提醒的裝置。Onden 的任務沒有「擁有者」或「指派對象」，所以對象就是**能讀到這個任務的成員**（與待辦清單給誰看相同，
    逐人用 `readableAmong` 判斷，撤權後就不再收到）。
    - 去重：`push_reminder_sent(task_id, moment)` 以 insert 當認領，重啟、多個 backend 行程都不會重送；該任務沒人可通知時**不認領**，之後才加入的裝置仍收得到。

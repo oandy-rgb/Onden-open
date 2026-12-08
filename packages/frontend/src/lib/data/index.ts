@@ -8,7 +8,7 @@ export { backupRestore } from "./backupRestore";
 export { backupLimits, sizeLabel } from "./backupLimits";
 export { freshProof } from "./freshProof";
 export { devicesListHere, joinScreenHere, peerPairing, useDevicesListHere, useJoinScreenHere } from "./peerPairing";
-export type { HubState, HubSync, MyDevice, PairingRequest } from "./peerPairing";
+export type { Difference, Duty, HubState, HubSync, MyDevice, PairingRequest } from "./peerPairing";
 export type { FreshProofPurpose } from "./freshProof";
 export type { UploadedBackup } from "./backupRestore";
 export { importCanvasFile } from "./canvasImport";

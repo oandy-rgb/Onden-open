@@ -1,6 +1,7 @@
 import { q } from "../../db.js";
 import { log } from "../../logger.js";
 import { startPeriodicJob } from "../../backgroundJobs.js";
+import { onlyOnDuty } from "../../services/dutyNode.js";
 import { dayClock, localDateTimeId, localDayId, addDays, workspaceTimeZone } from "../../localDay.js";
 import { TASKS_MODULE_ID } from "../../spine/taskIdentity.js";
 import { readableAmong } from "../../services/readPolicy.js";
@@ -148,5 +149,6 @@ async function sendDue(due: { task: TaskDueRow; moment: ReminderMoment }[], send
 /** Start the every-minute pass. Without VAPID keys nothing is scheduled at all. */
 export function startPushReminders(): void {
   if (!pushConfigured()) return;
-  startPeriodicJob({ name: "push-reminders", everyMs: 60_000, runFirstAfterMs: 20_000, exclusive: true }, async () => { await drainPushReminders(); });
+  // only on the node on duty (services/dutyNode.ts): a reminder is pushed from one of the owner's nodes
+  startPeriodicJob({ name: "push-reminders", everyMs: 60_000, runFirstAfterMs: 20_000, exclusive: true }, onlyOnDuty(async () => { await drainPushReminders(); }));
 }

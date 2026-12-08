@@ -143,6 +143,7 @@ async function boot() {
   log(`backend ready in ${Date.now() - t0} ms`);
 
   web = await startWebServer({ webRoot, webPort, backendPort, csp: await loadAppCsp(serverRoot) });
+  registerAppBridge(webPort);
   const url = `http://${LOOPBACK}:${webPort}/`;
   guardNavigation(url);
   await mainWindow?.loadURL(url);
@@ -213,7 +214,8 @@ async function restoreFromMenu() {
     return;
   }
   const when = (/** @type {string} */ iso) => new Date(iso).toLocaleString(locale);
-  const labels = backups.map((b) => (b.kind === "restore" ? `${when(b.createdAt)}　${t.restoreRestoreLabel}` : t.backupLabel(b.from, b.to, when(b.createdAt))));
+  const labels = backups.map((b) => (b.kind === "restore" ? `${when(b.createdAt)}　${t.restoreRestoreLabel}`
+    : b.kind === "rejoin" ? `${when(b.createdAt)}　${t.rejoinLabel}` : t.backupLabel(b.from, b.to, when(b.createdAt))));
   const pick = await dialog.showMessageBox({ type: "question", message: t.restorePick, detail: t.restorePickDetail, buttons: [...labels, t.cancel], cancelId: labels.length });
   const chosen = backups[pick.response];
   if (!chosen) return;
@@ -295,6 +297,24 @@ async function startAiAnswering(layout, backendPort, webPort) {
   }
   controller.subscribe((status) => mainWindow?.webContents.send(AI_CHANNELS.statusChanged, status));
 }
+
+/** 網頁能請外殼做的 App 動作（preload.cjs 的 `app`）：目前只有「重新開啟 Onden」，給「這台重新加入」用——後端已寫好標記，重開時後端入口先清空這台
+ *  （rejoin.mjs）。和 AI 的橋同樣只回應 App 自己的畫面。 @param {number} webPort */
+function registerAppBridge(webPort) {
+  const trustedOrigin = `http://${LOOPBACK}:${webPort}`;
+  ipcMain.removeHandler(APP_RELAUNCH_CHANNEL);
+  ipcMain.handle(APP_RELAUNCH_CHANNEL, async (event) => {
+    if (event.senderFrame !== event.sender.mainFrame || !isTrustedSender(event.senderFrame?.url, trustedOrigin)) throw new Error("bridge: untrusted sender");
+    if (quitting) return { ok: false };
+    quitting = true;
+    await shutdown();
+    app.relaunch();
+    app.exit(0);
+    return { ok: true };
+  });
+}
+/** preload.cjs 的同一個名字。 */
+const APP_RELAUNCH_CHANNEL = "onden:app:relaunch";
 
 async function shutdown() {
   await aiAnswering?.stopAll();

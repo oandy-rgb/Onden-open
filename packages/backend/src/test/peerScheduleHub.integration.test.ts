@@ -7,18 +7,26 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getWorkspaceId, q } from "../db.js";
 import { hubScheduleDeps } from "../services/peerJoin.js";
-import { exchangeWithHub } from "../services/peerExchange.js";
+import { exchangeWithHub, peerCentre } from "../services/peerExchange.js";
+import { dutyState, onlyOnDuty, takeDutyBack } from "../services/dutyNode.js";
+import { persistActor } from "./helpers/persistActor.js";
+import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { hubSyncOf } from "../services/peerSchedule.js";
 import { localNodeId } from "../spine/stamps.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-/** The fake server's answer to every /api/peer request. */
+/** The fake server's answer to every /api/peer request, and to the public GET /api/peer/node when `nodeAnswer` is set (else the same `answer`). */
 let answer: { status: number; body: unknown } = { status: 500, body: { error: "internal" } };
+let nodeAnswer: { status: number; body: unknown } | null = null;
 let server: Server;
 let hubUrl = "";
 
 beforeAll(async () => {
-  server = createServer((_req, res) => { res.writeHead(answer.status, { "content-type": "application/json" }); res.end(JSON.stringify(answer.body)); });
+  server = createServer((req, res) => {
+    const a = req.url === "/api/peer/node" && nodeAnswer ? nodeAnswer : answer;
+    res.writeHead(a.status, { "content-type": "application/json" });
+    res.end(JSON.stringify(a.body));
+  });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
   hubUrl = `http://127.0.0.1:${port}`;
@@ -29,17 +37,19 @@ let switchWas: string | undefined;
 beforeEach(() => { switchWas = process.env.ONDEN_PEER_TRANSPORT; process.env.ONDEN_PEER_TRANSPORT = "1"; });
 afterEach(async () => {
   if (switchWas === undefined) delete process.env.ONDEN_PEER_TRANSPORT; else process.env.ONDEN_PEER_TRANSPORT = switchWas;
-  await q(`DELETE FROM sync_peers WHERE peer_role = 'hub'`);
+  nodeAnswer = null;
+  await q(`DELETE FROM sync_peers`);
 });
 
-/** This database as a device that joined the fake server. */
-async function joined(): Promise<void> {
+/** This database as a device that joined the fake server; answers the server's node id as the device recorded it. */
+async function joined(): Promise<string> {
   const ws = await getWorkspaceId();
   const own = await localNodeId();
   const hub = randomUUID();
   await q(`DELETE FROM sync_peers WHERE peer_role = 'hub'`);
   await q(`INSERT INTO sync_peers (workspace_id, peer_role, peer_node, own_node_at_pairing, name, kind, hub_url, credential, joined_cut, joined_from)
            VALUES ($1, 'hub', $2, $3, 'server', 'server', $4, 'ondp_test', 1, $2)`, [ws, hub, own, hubUrl]);
+  return hub;
 }
 
 describe.skipIf(!isTestDatabase())("a scheduled exchange over HTTP: the server's answers", () => {
@@ -88,5 +98,100 @@ describe.skipIf(!isTestDatabase())("a scheduled exchange over HTTP: the server's
     const here = { nodeId: async () => "d", have: async () => ({}), read: async () => [], take: async () => { throw fault; }, now: () => Date.now() };
     const hub = { have: async () => { throw fault; }, pull: async () => [], push: async () => ({ stored: 0, advanced: {} }) };
     await expect(exchangeWithHub(ws, { hub, records, here })).rejects.toBe(fault);
+  });
+
+  it("a credential the server no longer knows (401): the same server says removed; a server with another id now was restored (§3.6), and the device is not told it was removed", async () => {
+    const hub = await joined();
+    answer = { status: 401, body: { error: "unauthorized" } };
+    // the same server: removed
+    nodeAnswer = { status: 200, body: { node: hub } };
+    let outcome = await hubScheduleDeps.exchange();
+    expect(outcome && !outcome.done ? outcome.code : "done").toBe("unauthorized");
+    // a server that does not answer its id: nothing better is known, still what it said
+    nodeAnswer = { status: 503, body: { error: "workspace_busy" } };
+    outcome = await hubScheduleDeps.exchange();
+    expect(outcome && !outcome.done ? outcome.code : "done").toBe("unauthorized");
+    // another id at the same address: restored from a backup older than the pairing
+    nodeAnswer = { status: 200, body: { node: randomUUID() } };
+    outcome = await hubScheduleDeps.exchange();
+    expect(outcome && !outcome.done ? outcome.code : "done").toBe("peer_hub_changed");
+    const row = (await hubScheduleDeps.readRow())!;
+    expect([hubSyncOf(row).standing, hubSyncOf(row).refusal, row.next_try_at]).toEqual(["stopped", "peer_hub_changed", null]);
+  });
+});
+
+describe.skipIf(!isTestDatabase())("which node runs the jobs with outside effects (services/dutyNode.ts, §2.13)", () => {
+  const ran: string[] = [];
+  const job = onlyOnDuty(() => { ran.push("ran"); });
+  const runs = async () => { ran.length = 0; await job(); return ran.length === 1; };
+  const device = async (duty: boolean, revoked = false) => {
+    await q(`INSERT INTO sync_peers (workspace_id, peer_role, peer_node, own_node_at_pairing, name, kind, credential_hash, joined_cut, joined_from, duty_taken_at, revoked_at)
+             VALUES ($1, 'device', $2, $3, '辦公室的筆電', 'desktop', $4, 1, $3, $5, $6)`,
+    [await getWorkspaceId(), randomUUID(), await localNodeId(), randomUUID(), duty ? new Date() : null, revoked ? new Date() : null]);
+  };
+
+  it("with the switch off every node runs them, as before the transport", async () => {
+    await joined();
+    delete process.env.ONDEN_PEER_TRANSPORT;
+    expect(await runs()).toBe(true);
+  });
+
+  it("a joined desktop runs them only once the owner moved them there; its server runs them until then, and stops while a device it did not remove holds them", async () => {
+    // a server (no hub row), no device holds them: it runs them
+    expect(await runs()).toBe(true);
+    await device(false);
+    expect(await runs()).toBe(true);
+    // a removed device's word counts for nothing
+    await device(true, true);
+    expect(await runs()).toBe(true);
+    await device(true);
+    expect(await runs()).toBe(false);
+    await q(`DELETE FROM sync_peers`);
+    // a desktop that joined: not until the owner moves them here
+    await joined();
+    expect(await runs()).toBe(false);
+    await q(`UPDATE sync_peers SET duty_taken_at = now() WHERE peer_role = 'hub'`);
+    expect(await runs()).toBe(true);
+  });
+
+  it("a computer that held them and was cleared to join again comes back under a new id: its old row keeps the word, and the centre's owner takes them back there", async () => {
+    const ws = await getWorkspaceId();
+    const ownerWas = (await q<{ owner_actor_id: string | null }>(`SELECT owner_actor_id FROM workspaces WHERE id = $1`, [ws])).rows[0]!.owner_actor_id;
+    const owner = await persistActor(ws, { id: "", name: "Owner", role: "admin", type: "human" });
+    try {
+      // the old id held the duty and was never removed (away too long, or two copies seen); the same computer paired again under a new id, holding nothing
+      await device(true);
+      await device(false);
+      expect(await runs()).toBe(false);
+      const held = await dutyState(owner);
+      expect(held).toMatchObject({ node: "server", where: "device", deviceName: "辦公室的筆電" });
+      // another workspace's (or no) device: refused, nothing cleared
+      await expect(takeDutyBack(owner, "00000000-0000-0000-0000-000000000000")).rejects.toMatchObject({ code: "peer_device_unknown" });
+      expect(await runs()).toBe(false);
+      expect(await takeDutyBack(owner, (held as { deviceId: string }).deviceId)).toEqual({ node: "server", where: "here", deviceName: null, deviceId: null });
+      expect(await runs()).toBe(true);
+      // a computer that still holds them says so at its next exchange and has them again (the owner's screen on the server says so)
+      const node = (await q<{ peer_node: string }>(`SELECT peer_node FROM sync_peers WHERE peer_role = 'device' LIMIT 1`)).rows[0]!.peer_node;
+      await peerCentre.records.noteDuty!({ workspaceId: ws, peerNode: node }, true);
+      expect(await runs()).toBe(false);
+      // only on the centre: a desktop that joined moves them from its own screen
+      await q(`DELETE FROM sync_peers`);
+      await joined();
+      await expect(takeDutyBack(owner, (held as { deviceId: string }).deviceId)).rejects.toMatchObject({ code: "peer_is_device" });
+    } finally {
+      await setWorkspaceOwner(ws, ownerWas);
+    }
+  });
+
+  it("a centre hears the device's word at its `have` step, and only then stops (or starts again)", async () => {
+    const node = randomUUID();
+    await q(`INSERT INTO sync_peers (workspace_id, peer_role, peer_node, own_node_at_pairing, name, kind, credential_hash, joined_cut, joined_from)
+             VALUES ($1, 'device', $2, $3, '辦公室的筆電', 'desktop', $4, 1, $3)`, [await getWorkspaceId(), node, await localNodeId(), randomUUID()]);
+    const peer = { workspaceId: await getWorkspaceId(), peerNode: node };
+    expect(await runs()).toBe(true);
+    await peerCentre.records.noteDuty!(peer, true);
+    expect(await runs()).toBe(false);
+    await peerCentre.records.noteDuty!(peer, false);
+    expect(await runs()).toBe(true);
   });
 });

@@ -37,3 +37,10 @@
 .my-devices-kind { margin-inline-start: var(--ac-space-4); font-weight: normal; font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .my-devices-status { font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .my-devices-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
+/* The desktop's ways back once its syncing stopped, the notes that differ after joining again, and where the jobs run (HubWayBack.tsx). Both texts of a note
+   scroll inside their own box, so a long note never pushes the buttons out of the dialog. */
+.hub-way-back, .hub-differences, .hub-duty { display: flex; flex-direction: column; gap: var(--ac-space-4); margin-block-start: var(--ac-space-4); }
+.hub-differences p, .hub-duty p { margin: 0; line-height: var(--ac-lh-ui); }
+.hub-way-back-steps { display: flex; flex-direction: column; gap: var(--ac-space-2); margin: 0; padding-inline-start: var(--ac-space-8); line-height: var(--ac-lh-ui); }
+.hub-differences-pair h4 { margin: 0 0 var(--ac-space-2); font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
+.hub-differences-text { margin: 0; max-height: 14rem; overflow: auto; padding: var(--ac-space-4); border-radius: var(--ac-radius-md); background: var(--ac-bg); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

@@ -152,6 +152,13 @@ export type PeerDevice = {
   id: string; name: string; kind: "desktop" | "browser" | "server";
   standing: "joining" | "synced" | "refused" | "two_copies" | "restored"; lastSyncAt: string | null; refusal: string | null;
 };
+/** Where the jobs with outside effects run (feeds, outside calendars, push reminders, the task scheduler; backend services/dutyNode.ts dutyState). On a desktop:
+ *  `here` (it took them over) or `server`, with how many whole days its server has been out of reach (`serverAwayDays`, null while it is reachable). On a
+ *  server: `here`, or `device` with the name of the device that took them over (`deviceName`, the owner's own words) and its handle for 「改回這台伺服器跑」
+ *  (`deviceId`, never shown). */
+export type PeerDuty =
+  | { node: "desktop"; where: "here" | "server"; serverAwayDays: number | null }
+  | { node: "server"; where: "here" | "device"; deviceName: string | null; deviceId: string | null };
 
 /** The fields a note row carries on its top level (everything else is an
  *  attribute). The saved-view filter, sort and column rules on the server

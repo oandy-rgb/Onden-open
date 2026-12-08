@@ -1,0 +1,17 @@
+-- 263: which node runs the jobs with outside effects (feed fetching, outside calendars, push reminders, the task scheduler) once a desktop took them over
+-- because the owner's server was away (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.13, N8; the reader: src/services/dutyNode.ts).
+--
+-- WHAT THIS ADDS
+--   sync_peers.duty_taken_at  timestamptz, null by default. On a device's `hub` row: the owner pressed 「改在這台跑」 on this computer (so this computer runs
+--                             those jobs and its centre does not). On a centre's `device` row: that device said so at its last exchange (the `have` step
+--                             carries it). A centre runs the jobs while no device it has not removed holds them; a device runs them only while it holds them.
+--
+-- WHY NODE-LOCAL AND NOT A STAMPED UNIT: sync_peers is node-local (spine/syncClasses.json) and travels in no bundle; the device's word reaches the centre in the
+-- exchange itself, so neither the merge core nor the data shape changes. Until the device and its centre exchange again both may run the jobs once (a reminder
+-- may be pushed twice; a repeating task is not made twice, its next id is worked out): the proposal's §2.13 says the same of the replicated design it replaces.
+--
+-- Nothing reads it while ONDEN_PEER_TRANSPORT is off (services/dutyNode.ts answers "on duty" then, as before). No existing row changes value.
+--
+-- Rolling back: restore the pre-upgrade backup (migrations only go forward). In place, nothing depends on it:
+--   ALTER TABLE sync_peers DROP COLUMN IF EXISTS duty_taken_at;
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS duty_taken_at timestamptz;

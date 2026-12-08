@@ -176,7 +176,8 @@ export function writeFileDurable(file, text) {
 
 // ── 備份 ─────────────────────────────────────────────────────────────────────
 
-/** @typedef {{ name: string, dir: string, kind: "update" | "restore", from: string, to: string, createdAt: string }} BackupInfo */
+/** @typedef {{ name: string, dir: string, kind: "update" | "restore" | "rejoin", from: string, to: string, createdAt: string }} BackupInfo
+ *  kind "rejoin": the whole database set aside before this computer was cleared to join again (rejoin.mjs); never pruned. */
 
 /** @param {string} label */
 const safeLabel = (label) => label.replace(/[^A-Za-z0-9._+-]/g, "_");
@@ -249,13 +250,14 @@ export function listBackups(layout) {
     try {
       const meta = JSON.parse(readFileSync(join(layout.backups, name, "meta.json"), "utf8"));
       if (typeof meta.createdAt !== "string") continue;
-      found.push({ name, dir: join(layout.backups, name), kind: meta.kind === "restore" ? "restore" : "update", from: String(meta.from), to: String(meta.to), createdAt: meta.createdAt });
+      const kind = meta.kind === "restore" || meta.kind === "rejoin" ? meta.kind : "update";
+      found.push({ name, dir: join(layout.backups, name), kind, from: String(meta.from), to: String(meta.to), createdAt: meta.createdAt });
     } catch { /* 不是完整的備份資料夾，不列 */ }
   }
   return found.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.name.localeCompare(a.name)));
 }
 
-/** 每種（換版／還原前）各留最近 keep 份，其餘與殘留的 .partial 刪掉。 @param {import("./dataLayout.mjs").DataLayout} layout @param {number} [keep] */
+/** 每種（換版／還原前）各留最近 keep 份，其餘與殘留的 .partial 刪掉。重新加入前留下的整份（kind "rejoin"）不刪：那是那台唯一的舊副本。 @param {import("./dataLayout.mjs").DataLayout} layout @param {number} [keep] */
 export function pruneBackups(layout, keep = DEFAULT_KEEP) {
   try {
     for (const name of readdirSync(layout.backups)) {

@@ -2,20 +2,26 @@
 // 後端本身沒有 SIGTERM 處理；PGlite 沒關就被砍，下次要走崩潰復原。這裡在收到主程序的 shutdown 訊息時
 // 先關資料庫再離開（Windows 沒有 SIGTERM，所以用訊息而不是訊號）。
 // 載入 server.js（它一開始就跑 migration）之前，先看資料是不是被還原過：是就換節點編號（nodeRenewal.mjs）；換不了就不開後端。
+// 更早、在打開資料庫之前：業主按了「這台重新加入」，就把整個資料庫搬進備份、換一個空的（rejoin.mjs）。
 // 用法：node serverEntry.mjs <後端 dist 資料夾>（環境變數見 backendProcess.mjs backendEnv）
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { dataLayout } from "./dataLayout.mjs";
 import { recordNodeState, renewBeforeBoot } from "./nodeRenewal.mjs";
+import { clearForRejoinIfAsked } from "./rejoin.mjs";
 
 const distDir = process.argv[2];
 if (!distDir) throw new Error("serverEntry.mjs needs the backend dist folder as its first argument");
 
-const db = await import(pathToFileURL(join(distDir, "db.js")).href);
 const dataDir = process.env.ONDEN_DESKTOP_DATA_DIR, renewalSqlFile = process.env.ONDEN_RENEWAL_SQL;
 if (!dataDir || !renewalSqlFile) throw new Error("serverEntry.mjs needs ONDEN_DESKTOP_DATA_DIR and ONDEN_RENEWAL_SQL (backendProcess.mjs backendEnv)");
 const layout = dataLayout(dataDir);
+// before db.js is loaded: PGlite opens the folder, so it is swapped while nothing holds it
+const cleared = clearForRejoinIfAsked(layout);
+if (cleared) console.log(`[desktop] this computer was cleared to join again; the whole database was kept in backups/${cleared.backup}`);
+
+const db = await import(pathToFileURL(join(distDir, "db.js")).href);
 /** @type {import("./nodeRenewal.mjs").Query} */
 const query = (text, params) => db.pool.query(text, params);
 

@@ -1,11 +1,12 @@
 // Settings › Your data › My devices, on the server's page (the owner's phone or any signed-in browser): the computers the owner added, where each stands as this
 // server last saw it, a new name, and removing one (backend services/peerAdmission.ts listMyDevices, renameMyDevice, removeMyDevice;
 // docs/architecture/proposals/own-node-transport-2026-11-22.md §3.5, §5.2). Shown only where the server answers the list (the feature switched on), to the owner.
+// When a computer holds the jobs with outside effects, 「改回這台伺服器跑」 takes them back here (services/dutyNode.ts takeDutyBack).
 // Removing waits for the server's answer before the row goes; a refusal keeps the row and says why in plain words (lib/serverErrors.ts through ApiError.message).
 
 import { useEffect, useState } from "react";
 import { ApiError } from "../lib/api";
-import { peerPairing, type MyDevice } from "../lib/data";
+import { loadPeerWaysBack, peerPairing, type Duty, type MyDevice } from "../lib/data";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { useT } from "../lib/i18n";
 import { deviceSentence } from "../lib/peerStatus";
@@ -18,6 +19,7 @@ import "./JoinDevicesSetting.css";
 export function MyDevicesSetting() {
   const tr = useT();
   const [devices, setDevices] = useState<MyDevice[] | null>(null);
+  const [duty, setDuty] = useState<Duty | null>(null);
   const [renaming, setRenaming] = useState<MyDevice | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,6 +30,7 @@ export function MyDevicesSetting() {
   useEffect(() => {
     let live = true;
     peerPairing.listDevices().then((list) => { if (live) setDevices(list); }, (error: unknown) => { if (live) { setDevices([]); setProblem(plain(error)); } });
+    loadPeerWaysBack().then((ways) => ways.duty()).then((d) => { if (live) setDuty(d); }, () => undefined);
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once when the row opens; `plain` only words an error
   }, []);
@@ -42,6 +45,19 @@ export function MyDevicesSetting() {
       const done = await peerPairing.renameDevice(renaming.id, name);
       setDevices((list) => list?.map((d) => (d.id === renaming.id ? { ...d, name: done.name } : d)) ?? null);
       setRenaming(null);
+    } catch (error) {
+      setProblem(plain(error));
+    } finally { setBusy(false); }
+  };
+
+  // waits for the server's answer: the line changes only once the server took the jobs back, a refusal stays on screen
+  const takeDutyBack = async () => {
+    if (duty?.node !== "server" || !duty.deviceId) return;
+    const holder = duty.deviceId;
+    setBusy(true);
+    setProblem(null);
+    try {
+      setDuty(await (await loadPeerWaysBack()).takeDutyBack(holder));
     } catch (error) {
       setProblem(plain(error));
     } finally { setBusy(false); }
@@ -83,6 +99,14 @@ export function MyDevicesSetting() {
           </li>
         ))}
       </ul>
+      {duty?.node === "server" && duty.where === "device" && (
+        <div className="my-devices-item">
+          <p className="my-devices-status">{tr("Repeating tasks, reminders and calendar updates run on “{name}” now, not on this server. If that computer was cleared and added again, or is gone, run them here again. If it is still in use, press “Run them on the server again” on it instead: otherwise it takes them back at its next sync.", { name: duty.deviceName ?? tr("Untitled") })}</p>
+          <div className="my-devices-actions">
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => void takeDutyBack()}>{tr("Run them on this server again")}</Button>
+          </div>
+        </div>
+      )}
       {problem && !renaming && <FieldError>{problem}</FieldError>}
       {renaming && (
         <Modal label={tr("Rename this device")} busy={busy} onClose={() => setRenaming(null)}>

@@ -8,6 +8,7 @@
 //     const state = await peerPairing.hubState()                         // null: nothing to show here (not the desktop app, or the feature is off)
 //     await peerPairing.startPairing(hubUrl, name); await peerPairing.collect(); await peerPairing.join()
 //     const report = await peerPairing.syncNow()                         // one exchange with the server (「現在同步」); the schedule runs the same by itself
+//   the ways back once syncing stopped, the notes that differ after joining again, and where the jobs run: lib/data/peerWaysBack.ts (out of the boot JS)
 //   on the server's page, Settings › My devices (the owner)
 //     const devices = await peerPairing.listDevices()                    // null: this server has no such list (the feature is off)
 //     await peerPairing.renameDevice(id, name); await peerPairing.removeDevice(id)
@@ -19,10 +20,11 @@ import { inDesktopShell } from "../desktopBridge";
 import { serverTruth } from "./serverTruthLoad";
 import { registerModuleState } from "../moduleState";
 
-export type PairingRequest = { name: string; kind: "desktop" | "browser" | "server"; madeSecondsAgo: number; expiresInSeconds: number };
+/** `rebuilt`: the device is the one this server was built from (route A of §3.6): it is added as joined and takes no notes. */
+export type PairingRequest = { name: string; kind: "desktop" | "browser" | "server"; madeSecondsAgo: number; expiresInSeconds: number; rebuilt?: boolean };
 export type HubState =
   | { state: "none" }
-  | { state: "pairing"; hubUrl: string; qr: string; code: string; expiresInSeconds: number }
+  | { state: "pairing"; hubUrl: string; qr: string; code: string; expiresInSeconds: number; rebuilt?: boolean }
   | { state: "added"; hubUrl: string }
   | { state: "joined"; hubUrl: string; sync: HubSync };
 /** What this computer last saw of its exchanges with the server, and one device on the server's list (the shapes both ends share). */
@@ -30,8 +32,8 @@ export type HubSync = PeerHubSync;
 export type MyDevice = PeerDevice;
 
 /** The answer of a route that does not exist on this server (no error code: the plain 404 of a path that is not there). */
-const isAbsent = (error: unknown) => error instanceof ApiError && error.status === 404 && !error.code;
-const post = <T>(path: string, body: unknown = {}, headers: Record<string, string> = {}) => api<T>(path, { method: "POST", headers, body: JSON.stringify(body) });
+export const isAbsent = (error: unknown) => error instanceof ApiError && error.status === 404 && !error.code;
+export const post = <T>(path: string, body: unknown = {}, headers: Record<string, string> = {}) => api<T>(path, { method: "POST", headers, body: JSON.stringify(body) });
 
 export const peerPairing = {
   /** What a request to add a device says, for the owner's confirmation; null when this server has no such route (nothing to show). Throws an

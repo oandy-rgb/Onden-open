@@ -2486,13 +2486,29 @@
         ]
       }
     },
+    "GET /api/peer/duty": {
+      "status": 200,
+      "shape": {
+        "deviceId": "null",
+        "deviceName": "null",
+        "node": "string",
+        "where": "string"
+      }
+    },
+    "GET /api/peer/node": {
+      "status": 200,
+      "shape": {
+        "node": "string"
+      }
+    },
     "GET /api/peer/pair/:requestId": {
       "status": 200,
       "shape": {
         "expiresInSeconds": "number",
         "kind": "string",
         "madeSecondsAgo": "number",
-        "name": "string"
+        "name": "string",
+        "rebuilt": "boolean"
       }
     },
     "GET /api/review/:nodeId/state": {

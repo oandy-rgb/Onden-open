@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { UNFINISHED_TRANSPORT_TEST } from "../services/peerAdmission.js";
+import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backendDir = resolve(here, "../..");
@@ -29,58 +29,11 @@ const desktopSrc = resolve(backendDir, "../desktop/src");
 const onPglite = process.env.ONDEN_DB_DRIVER === "pglite";
 const centreDb = `peerjoin_${randomUUID().replaceAll("-", "").slice(0, 10)}_test`;
 const urlOf = (database: string) => { const url = new URL(process.env.DATABASE_URL!); url.pathname = `/${database}`; return url.toString(); };
-const PASSWORD = "a long password for the owner";
 
 async function admin<T>(fn: (c: pg.Client) => Promise<T>, database?: string): Promise<T> {
   const c = new pg.Client({ connectionString: database ? urlOf(database) : process.env.DATABASE_URL });
   await c.connect();
   try { return await fn(c); } finally { await c.end(); }
-}
-
-async function freePort(): Promise<number> {
-  const s = createServer();
-  await new Promise<void>((ok) => s.listen(0, "127.0.0.1", ok));
-  const port = (s.address() as { port: number }).port;
-  await new Promise<void>((ok) => s.close(() => ok()));
-  return port;
-}
-
-async function waitForHealth(base: string, proc: ChildProcess, log: string[]): Promise<void> {
-  const end = Date.now() + 600_000;
-  while (Date.now() < end) {
-    if (proc.exitCode !== null) throw new Error(`the process left (${proc.exitCode}):\n${log.join("").slice(-4000)}`);
-    try { if ((await fetch(`${base}/health`)).ok) return; } catch { /* not listening yet */ }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error(`no answer from ${base}:\n${log.join("").slice(-4000)}`);
-}
-
-/** A person's browser on one server: keeps the sign-in cookie. */
-class Browser {
-  private cookies = new Map<string, string>();
-  constructor(readonly base: string) {}
-  async call(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
-    const res = await fetch(`${this.base}${path}`, {
-      method: init.method ?? "GET",
-      headers: {
-        ...(this.cookies.size ? { cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
-        ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
-        ...(path.startsWith("/api/auth/") ? { origin: this.base } : {}),
-        ...init.headers,
-      },
-      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-    });
-    for (const c of res.headers.getSetCookie()) { const [pair] = c.split(";"); const at = pair!.indexOf("="); this.cookies.set(pair!.slice(0, at), pair!.slice(at + 1)); }
-    const text = await res.text();
-    let json: any = null; // eslint-disable-line @typescript-eslint/no-explicit-any
-    try { json = JSON.parse(text); } catch { /* not JSON */ }
-    return { status: res.status, json, text };
-  }
-  async signUp(email: string) {
-    const res = await this.call("/api/auth/sign-up/email", { method: "POST", body: { email, password: PASSWORD, name: "Owner" } });
-    expect(res.status, res.text).toBe(200);
-    expect((await this.call("/api/bootstrap")).status).toBe(200); // the first request as the person makes their actor (the owner: first sign-up)
-  }
 }
 
 /** What the app's first open does that could write (frontend hooks/useLandingNote.ts: today's note; hooks/useUnseenChanges.ts: the newest change marked
@@ -156,18 +109,8 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
       await admin((c) => buildDatabase(c), centreDb);
     }
     const centrePort = await freePort(), devicePort = await freePort();
-    const quiet = { VITEST: "", VITEST_WORKER_ID: "", ONDEN_TEST_DB_KEEP: "", NODE_DISABLE_COMPILE_CACHE: "1", LOG_LEVEL: "warn" };
     const centreBase = `http://127.0.0.1:${centrePort}`;
-    const centreEnv: NodeJS.ProcessEnv = {
-      ...process.env, ...quiet,
-      // not "test": server.ts does not boot under NODE_ENV=test
-      NODE_ENV: "development",
-      // the transport is refused at start until batches 1–6 of the permanent-delete redesign are merged (peerAdmission.ts transportStartProblem); this test's own
-      // throwaway databases are the one place it runs before then
-      ONDEN_PEER_TRANSPORT: "1", [UNFINISHED_TRANSPORT_TEST.name]: UNFINISHED_TRANSPORT_TEST.value, PORT: String(centrePort), ONDEN_LISTEN_HOST: "127.0.0.1",
-      BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), ONDEN_SECRET_KEY: randomBytes(32).toString("hex"),
-      BETTER_AUTH_URL: centreBase, CORS_ORIGIN: centreBase, ONDEN_SIGNUP: "first-only",
-    };
+    const centreEnv = centreEnvOf(centrePort);
     if (onPglite) { centreEnv.ONDEN_PGLITE_DIR = "memory://"; } else centreEnv.DATABASE_URL = urlOf(centreDb);
     const centreLog: string[] = [];
     const c = spawn("npx", ["tsx", "src/server.ts"], { cwd: backendDir, env: centreEnv });
@@ -186,7 +129,7 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     // centre and a device made from it would be one node (the centre refuses that pairing: peer_node_is_self). On disk, so a restart keeps it.
     const deviceEnv = {
       ...desktop.backendEnv({ layout, secrets: { ONDEN_SECRET_KEY: randomBytes(32).toString("hex"), BETTER_AUTH_SECRET: randomBytes(32).toString("hex") }, backendPort: devicePort, origin: `http://127.0.0.1:${devicePort}`, timezone: "UTC" }),
-      ...quiet, ONDEN_PEER_TRANSPORT: "1", [UNFINISHED_TRANSPORT_TEST.name]: UNFINISHED_TRANSPORT_TEST.value, TSX_TSCONFIG_PATH: join(backendDir, "tsconfig.json"),
+      ...QUIET_CHILD, ...TRANSPORT_ON_IN_TEST, TSX_TSCONFIG_PATH: join(backendDir, "tsconfig.json"),
     };
     const deviceLog: string[] = [];
     // tsx by its file (the process starts in the device's data folder, where the package name resolves to nothing)
@@ -284,7 +227,7 @@ describe.skipIf(!isTestDatabase())("pairing and joining between two processes ov
     const page = await centre.call(`/api/peer/pair/${requestId}`);
     expect(page.json).toMatchObject({ name: "辦公室的筆電", kind: "desktop" });
     expect(page.text).not.toContain(shown.json.code);
-    const ticketFor = async () => (await centre.call("/api/fresh-proof", { method: "POST", body: { purpose: "admit_node", evidence: { kind: "password", password: PASSWORD } } })).json.ticket as string;
+    const ticketFor = () => centre.ticket("admit_node");
     const otherDigits = String((Number(shown.json.code) + 1) % 1_000_000).padStart(6, "0");
     const wrong = await centre.call(`/api/peer/pair/${requestId}/confirm`, { method: "POST", body: { code: otherDigits }, headers: { "x-onden-fresh-proof": await ticketFor() } });
     expect([wrong.status, wrong.json.error]).toEqual([409, "peer_code_mismatch"]);

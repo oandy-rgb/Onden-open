@@ -317,6 +317,8 @@ const BODY_FILL: Record<string, BodyFill> = {
   // the owner's list of devices (services/peerAdmission.ts): the workspace owner's sign-in only, so every leg here is refused
   "PATCH /api/peer/devices/:id": json(() => ({ name: `wpm device ${STAMP}` })),
   "DELETE /api/peer/devices/:id": none,
+  // the jobs with outside effects back on this server (services/dutyNode.ts takeDutyBack): the owner's sign-in only, so every leg here is refused
+  "POST /api/peer/devices/:id/duty-back": none,
   "PUT /api/me/prefs/:key": json(() => ({ value: "x" })),
   "PUT /api/nodes/:id/attributes/:key": json(() => ({ value: "wpm", value_type: "text" })),
   "PUT /api/nodes/:id/position": json(() => ({ x: 1, y: 1 })),

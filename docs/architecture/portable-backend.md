@@ -10,6 +10,7 @@
 | 責任 | 入口（catalog） | 說明 |
 | --- | --- | --- |
 | 組裝 | `src/app.ts`（`be-app`） | 只組路由與中介層：沒有 top-level await、不監聽埠、不跑遷移與背景工作。任何環境都能 import。守門：`guards/portableBackend.guard.test.ts`。 |
+|  | 公開路徑 | `app.ts` 的 `PUBLIC_PATHS` 之外，自己節點傳輸開著時另有 `/api/peer/pair/request`、`/pair/collect`、`/api/peer/node` 不需登入（`peerTransportOn()` 才算公開）。 |
 | Node 開機 | `src/server.ts` | 遷移、背景工作、`serve()`。`npm start`／`dev`、Dockerfile、persona 腳本改指它；測試改 import `app.ts`。 |
 | 資料庫 | `src/db.ts`＋`src/dbPglite.ts`（`be-db`） | `db.ts` 仍是唯一 import `pg` 的檔（守門規則 `be-pg-driver`）。`ONDEN_DB_DRIVER=pglite` 時 `pool` 換成 `PglitePool`；`q()`、`withTransaction`、`withSavepoint`、`withReadSnapshot` 不變。 |
 | 跨實例鎖 | `db.ts` `withLeaderLock` | 原本 `backgroundJobs`、`outbox`、`tasks/scheduler` 各寫一份「pool.connect＋pg_try_advisory_lock」，收成一個。PGlite 只有一個程序，直接執行。 |

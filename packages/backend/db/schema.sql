@@ -3883,6 +3883,7 @@ INSERT INTO schema_migrations (version) VALUES ('258_drop_distributed_sync_trial
 INSERT INTO schema_migrations (version) VALUES ('259_stickers') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('260_stamp_parts') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('262_stamp_generations') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('263_sync_peers_duty') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -9497,3 +9498,5 @@ BEGIN
     author = EXCLUDED.author, device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta;
 END;
 $$ LANGUAGE plpgsql;
+-- 263: which node runs the jobs with outside effects once a desktop took them over (db/migrations/263_sync_peers_duty.sql)
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS duty_taken_at timestamptz;

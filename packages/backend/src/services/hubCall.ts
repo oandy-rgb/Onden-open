@@ -14,6 +14,26 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 class HubUnreachable extends CodedStatusError {}
 const bad = () => new HubUnreachable(400, "peer_hub_address", "a server's address is https://name (http only for this computer itself), with no path");
 
+/** A code a centre answers is passed on only when it looks like one of ours. */
+const CENTRE_CODE = /^[a-z_]{1,64}$/;
+/** The centre's "busy now, ask again shortly" answers, with the status httpError.ts gives each: passed on as they are, so the schedule asks again in a minute
+ *  without counting a failure (services/peerSchedule.ts SOON_CODES). */
+const CENTRE_BUSY: Readonly<Record<string, number>> = { workspace_busy: 503, rate_limited: 429 };
+
+/** The code of a centre's answer that is not a success (status `status`, JSON `body` or null), for the caller to refuse with. The centre's busy answers (503
+ *  `workspace_busy`, 429 `rate_limited`) keep their code; any other 5xx, whatever its body says, is the centre failing for now, never its word on this device, and
+ *  reads like no answer (`peer_unreachable`, §2.5 first row: backoff); a 4xx passes the centre's own code on, or `fallback` when it gave none that looks like ours.
+ *  The exchange (services/peerJoin.ts hubTransportOf) and the join's calls (centreRefusal) both read an answer through this one.
+ *    centreCodeOf(500, { error: "internal" }, "peer_hub_refused")       // "peer_unreachable"
+ *    centreCodeOf(503, { error: "workspace_busy" }, "peer_unreachable") // "workspace_busy"
+ *    centreCodeOf(403, { error: "peer_revoked" }, "peer_hub_refused")   // "peer_revoked" */
+export function centreCodeOf(status: number, body: unknown, fallback: string): string {
+  const error = (body as { error?: unknown } | null)?.error;
+  if (typeof error === "string" && CENTRE_BUSY[error] === status) return error;
+  if (status >= 500) return "peer_unreachable";
+  return typeof error === "string" && CENTRE_CODE.test(error) ? error : fallback;
+}
+
 /** The centre's address as this device keeps it: `https://host[:port]`, or `http://` for this computer itself (a test, a server on the same machine); no
  *  user, path, query or fragment. Anything else is refused (400 `peer_hub_address`).
  *    hubAddress(" https://onden.tail1234.ts.net/ ")   // "https://onden.tail1234.ts.net" */

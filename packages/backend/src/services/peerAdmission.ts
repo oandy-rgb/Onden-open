@@ -9,6 +9,9 @@
 //   requirePeer           a route that answers only a device's credential asks this first
 //   peerSnapshot          a device that has not joined reads the whole workspace (the owner's stream, another gate) GET  /api/peer/snapshot
 //   recordJoined          the device says it joined at the cut it was handed                                        POST /api/peer/joined
+//   listMyDevices         the owner's list of devices, with what this centre saw of each last                       GET    /api/peer/devices
+//   renameMyDevice        a device's name on that list                                                              PATCH  /api/peer/devices/:id
+//   removeMyDevice        a device is lost: nothing it sends is taken any more (see the last section)               DELETE /api/peer/devices/:id
 //
 // WHAT A DEVICE CREDENTIAL IS: `ondp_` + 32 random bytes. Only its SHA-256 is stored (sync_peers.credential_hash); it is never logged, never in an event, never
 // in a URL. It is not a person: it resolves to a PeerCtx, which no route that reads `actor` accepts (app.ts), and it reaches only /api/peer/*. It can read the
@@ -29,7 +32,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { sql } from "kysely";
 import { isUuid } from "@onden/markdown";
-import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
+import { DEVICE_NAME_MAX, type PeerDevice } from "@onden/markdown/contract";
 import { config } from "../config.js";
 import { db } from "../dbKysely.js";
 import { log } from "../logger.js";
@@ -38,7 +41,7 @@ import { AuthorityError, requireOwnerPerson, requirePerson } from "../spine/auth
 import { assertTablesCarried } from "../spine/carriedTables.js";
 import { snapshotRows } from "../spine/snapshotSql.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
-import { admitSyncNode } from "../spine/stampedImport.js";
+import { admitSyncNode, revokeSyncNode } from "../spine/stampedImport.js";
 import { isNodeId, localNodeId } from "../spine/stamps.js";
 import { CodedStatusError, type RefusalStatus } from "../statusError.js";
 import type { ActorCtx, PeerCtx } from "../types.js";
@@ -377,4 +380,96 @@ export async function recordJoined(peer: PeerCtx, cut: number): Promise<void> {
     return true;
   });
   if (recorded) log.info("peer", "an added device finished joining", { workspaceId: peer.workspaceId });
+}
+
+// ── The owner's list of devices (batch 10) ───────────────────────────────────────────────────────────────────────────
+// Settings › My devices on the server's page (§3.5, §5.2): the workspace owner's sign-in only.
+// REMOVING IS FINAL FOR THAT DEVICE'S NODE ID. Its row keeps `revoked_at` (resolvePeerCredential then refuses its credential: 401), its credential hash is
+// replaced by one nobody holds, and its sync_origins row says 'revoked' (spine/stampedImport.ts revokeSyncNode: applyChangeBundle refuses its bundles whatever
+// way they come). Nothing it wrote before is taken back: it stays in the workspace like every write. The same id is never admitted again; the device comes back
+// by joining again from an empty database, which takes a new node id (§3.5). Removing asks no fresh confirmation: it only takes access away.
+// THE SAME LOCK AS AN EXCHANGE: the removal runs under the workspace's event lock, which a push takes too (services/peerExchange.ts takePush), so a push is either
+// taken before the removal commits or refused after it, never half.
+// What the list says of each device is read off its row only (no call to the device: the centre never calls a device, §2.1). The screen words it; no id, code
+// or time in milliseconds reaches the page (decisions/ui-no-technical-details.md): `id` is only the handle of the rename and remove buttons.
+
+const unknownDevice = () => refuse(404, "peer_device_unknown", "no such device among the owner's devices");
+
+/**
+ * Where a device stands, as the centre last saw it (the screen has one sentence for each, §5.1):
+ *   joining     added on the phone, has not finished taking the notes
+ *   synced      its last step with the centre went through (`lastSyncAt`)
+ *   refused     its last step was refused (`refusal`: the code, for the screen to choose its sentence; never shown)
+ *   two_copies  two copies of it were seen, or one rolled back (§3.7); every step is refused until it joins again
+ *   restored    this server was restored from a backup after the device was added (§3.6); the device joins again
+ */
+type DeviceStanding = PeerDevice["standing"];
+
+type DeviceRow = {
+  id: string; name: string; kind: string; joined_cut: string | null; own_node_at_pairing: string; clone_suspected_at: Date | null;
+  last_success_at: Date | null; last_refusal_code: string | null; last_refusal_at: Date | null;
+};
+
+/** One device's standing from its row; `ownNode` is this centre's node id now. Pure. */
+function standingOf(row: DeviceRow, ownNode: string): DeviceStanding {
+  if (row.own_node_at_pairing !== ownNode) return "restored";
+  if (row.clone_suspected_at !== null) return "two_copies";
+  if (row.joined_cut === null) return "joining";
+  const refusedLast = row.last_refusal_at !== null && row.last_refusal_code !== null && (row.last_success_at === null || row.last_refusal_at > row.last_success_at);
+  return refusedLast ? "refused" : "synced";
+}
+
+const LIST_COLUMNS = ["id", "name", "kind", "joined_cut", "own_node_at_pairing", "clone_suspected_at", "last_success_at", "last_refusal_code", "last_refusal_at"] as const;
+
+/** The devices the owner added and has not removed, oldest first. Changes nothing.
+ *    const devices = await listMyDevices(owner)   // [{ id, name: "辦公室的筆電", kind: "desktop", standing: "synced", lastSyncAt: "2026-12-07T…", refusal: null }] */
+export async function listMyDevices(actor: ActorCtx): Promise<PeerDevice[]> {
+  await requireOwner(actor);
+  const workspaceId = await getWorkspaceId();
+  const [rows, ownNode] = await Promise.all([
+    db.selectFrom("sync_peers").select(LIST_COLUMNS).where("workspace_id", "=", workspaceId).where("peer_role", "=", "device").where("revoked_at", "is", null)
+      .orderBy("created_at").orderBy("id").execute(),
+    localNodeId(),
+  ]);
+  return rows.map((row) => {
+    const standing = standingOf(row, ownNode);
+    return {
+      id: row.id, name: row.name, kind: row.kind as PeerDevice["kind"], standing, lastSyncAt: row.last_success_at?.toISOString() ?? null,
+      refusal: standing === "refused" ? row.last_refusal_code : null,
+    };
+  });
+}
+
+/** Give device `id` the name `name` (trimmed, 1 to DEVICE_NAME_MAX characters: 400 `peer_device_name` otherwise). A removed or unknown device is 404.
+ *    await renameMyDevice(owner, id, "家裡的電腦") */
+export async function renameMyDevice(actor: ActorCtx, id: string, name: string): Promise<{ name: string }> {
+  await requireOwner(actor);
+  const trimmed = name.trim();
+  if (trimmed.length < 1 || trimmed.length > DEVICE_NAME_MAX) throw refuse(400, "peer_device_name", `a device's name is 1 to ${DEVICE_NAME_MAX} characters`);
+  const workspaceId = await getWorkspaceId();
+  // under the workspace's event lock, like every write of sync_peers
+  const renamed = await withEventTransaction(workspaceId, () => db.updateTable("sync_peers").set({ name: trimmed })
+    .where("id", "=", id).where("workspace_id", "=", workspaceId).where("peer_role", "=", "device").where("revoked_at", "is", null)
+    .returning("id").executeTakeFirst());
+  if (!renamed) throw unknownDevice();
+  return { name: trimmed };
+}
+
+/** Remove device `id` (see the top). Removing one that is removed already answers the same and changes nothing (the answer to the first may have been lost);
+ *  an id that was never one of the owner's devices is 404.
+ *    await removeMyDevice(owner, id)   // { removed: true } */
+export async function removeMyDevice(actor: ActorCtx, id: string): Promise<{ removed: true }> {
+  await requireOwner(actor);
+  const workspaceId = await getWorkspaceId();
+  await withEventTransaction(workspaceId, async () => {
+    const row = await db.selectFrom("sync_peers").select(["peer_node", "revoked_at"])
+      .where("id", "=", id).where("workspace_id", "=", workspaceId).where("peer_role", "=", "device").forUpdate().executeTakeFirst();
+    if (!row) throw unknownDevice();
+    if (row.revoked_at !== null) return;
+    // a hash nobody holds: the credential the device has opens nothing, even to a check that forgot revoked_at
+    await db.updateTable("sync_peers").set({ revoked_at: new Date(), credential_hash: sha256Hex(randomBytes(32).toString("base64url")) }).where("id", "=", id).execute();
+    await revokeSyncNode(workspaceId, row.peer_node);
+  });
+  log.info("peer", "the owner removed a device", { workspaceId, actorId: actor.id });
+  return { removed: true };
 }

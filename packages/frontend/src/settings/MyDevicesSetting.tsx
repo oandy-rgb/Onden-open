@@ -1,0 +1,105 @@
+// Settings › Your data › My devices, on the server's page (the owner's phone or any signed-in browser): the computers the owner added, where each stands as this
+// server last saw it, a new name, and removing one (backend services/peerAdmission.ts listMyDevices, renameMyDevice, removeMyDevice;
+// docs/architecture/proposals/own-node-transport-2026-11-22.md §3.5, §5.2). Shown only where the server answers the list (the feature switched on), to the owner.
+// Removing waits for the server's answer before the row goes; a refusal keeps the row and says why in plain words (lib/serverErrors.ts through ApiError.message).
+
+import { useEffect, useState } from "react";
+import { ApiError } from "../lib/api";
+import { peerPairing, type MyDevice } from "../lib/data";
+import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
+import { useT } from "../lib/i18n";
+import { deviceSentence } from "../lib/peerStatus";
+import { confirmDialog } from "../components/ConfirmDialog";
+import EmptyState from "../components/EmptyState";
+import { Button, FieldError, Modal, TextField } from "../components/ui";
+import { DataRow } from "./DataRow";
+import "./JoinDevicesSetting.css";
+
+export function MyDevicesSetting() {
+  const tr = useT();
+  const [devices, setDevices] = useState<MyDevice[] | null>(null);
+  const [renaming, setRenaming] = useState<MyDevice | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const kindLabel = (kind: MyDevice["kind"]) => (kind === "desktop" ? tr("Desktop app") : kind === "browser" ? tr("Browser version") : tr("Server"));
+  const plain = (error: unknown) => (error instanceof ApiError ? error.message : tr("Your server could not be reached. Try again."));
+
+  useEffect(() => {
+    let live = true;
+    peerPairing.listDevices().then((list) => { if (live) setDevices(list); }, (error: unknown) => { if (live) { setDevices([]); setProblem(plain(error)); } });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once when the row opens; `plain` only words an error
+  }, []);
+
+  if (devices === null) return null;
+
+  const rename = async () => {
+    if (!renaming) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const done = await peerPairing.renameDevice(renaming.id, name);
+      setDevices((list) => list?.map((d) => (d.id === renaming.id ? { ...d, name: done.name } : d)) ?? null);
+      setRenaming(null);
+    } catch (error) {
+      setProblem(plain(error));
+    } finally { setBusy(false); }
+  };
+
+  const remove = async (device: MyDevice) => {
+    const sure = await confirmDialog(
+      tr("“{name}” stops syncing with your server, and nothing it sends is taken any more. What is on it stays there. To sync it again later, it joins again from the start.", { name: device.name }),
+      { title: tr("Remove this device?"), confirmLabel: tr("Remove"), danger: true },
+    );
+    if (!sure) return;
+    setProblem(null);
+    try {
+      await peerPairing.removeDevice(device.id);
+      setDevices((list) => list?.filter((d) => d.id !== device.id) ?? null);
+    } catch (error) {
+      setProblem(plain(error));
+    }
+  };
+
+  return (
+    <DataRow
+      title={tr("My devices")}
+      hint={tr("This server holds all your notes. The computers you added sync with it.")}
+      note={tr("To add a computer, open “Join your devices” on it and scan the code it shows with this phone. This phone is not a full copy: it follows the server.")}
+    >
+      <ul className="my-devices" aria-label={tr("My devices")}>
+        {devices.length === 0 && <EmptyState size="inline" as="li" title={tr("No computer is added yet.")} />}
+        {devices.map((device) => (
+          <li key={device.id} className="my-devices-item">
+            <div className="my-devices-text">
+              <p className="my-devices-name">{device.name}<span className="my-devices-kind">{kindLabel(device.kind)}</span></p>
+              <p className="my-devices-status">{deviceSentence(device)}</p>
+            </div>
+            <div className="my-devices-actions">
+              <Button type="button" variant="secondary" onClick={() => { setRenaming(device); setName(device.name); setProblem(null); }}>{tr("Rename")}</Button>
+              <Button type="button" variant="secondary" onClick={() => void remove(device)}>{tr("Remove this device…")}</Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {problem && !renaming && <FieldError>{problem}</FieldError>}
+      {renaming && (
+        <Modal label={tr("Rename this device")} busy={busy} onClose={() => setRenaming(null)}>
+          <div className="join-devices">
+            <h3 className="join-devices-title">{tr("Rename this device")}</h3>
+            <label className="join-devices-field">
+              <span>{tr("Name")}</span>
+              <TextField value={name} maxLength={DEVICE_NAME_MAX} onChange={(event) => setName(event.target.value)} />
+            </label>
+            {problem && <FieldError>{problem}</FieldError>}
+            <div className="join-devices-actions">
+              <Button type="button" onClick={() => void rename()} disabled={busy || name.trim().length === 0}>{tr("Save")}</Button>
+              <Button type="button" variant="secondary" onClick={() => setRenaming(null)} disabled={busy}>{tr("Cancel")}</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </DataRow>
+  );
+}

@@ -4,7 +4,7 @@ import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { requirePerson } from "../spine/authority.js";
 import { requireActor } from "../spine/mutate.js";
 import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
-import { collectCredential, confirmPairing, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, requestPairing, requirePeer } from "../services/peerAdmission.js";
+import { collectCredential, confirmPairing, listMyDevices, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, removeMyDevice, renameMyDevice, requestPairing, requirePeer } from "../services/peerAdmission.js";
 import { answerHave, answerPull, peerCentre, takePush } from "../services/peerExchange.js";
 import { cancelPairing, collectOnce, exchangeNow, isDesktopBackend, joinHub, joinScreenState, startPairing } from "../services/peerJoin.js";
 import { offerJoinHere } from "../services/joinOffers.js";
@@ -24,6 +24,8 @@ import { parseBody, uuidParam } from "./params.js";
 //     GET  /snapshot                    a device credential, before the device joined: the whole workspace, as a snapshot
 //     POST /joined                      a device credential: the cut it joined at
 //     POST /have, /pull, /push          a device credential, after it joined: one exchange (services/peerExchange.ts; each writes the device's turn code, so POST)
+//     GET /devices, PATCH /devices/:id, DELETE /devices/:id
+//                                       the owner's sign-in: the list of the owner's devices, a device's name, removing a device (services/peerAdmission.ts)
 //   on the device (the desktop app's join screen; the owner of this database; not mounted on a server at all)
 //     GET /hub, POST /hub/pair, POST /hub/collect, POST /hub/join, POST /hub/cancel, POST /hub/exchange (one exchange with the centre, 「現在同步」)
 // A device credential reaches only the device routes above: app.ts refuses it everywhere outside /api/peer (401), and every other route here asks for
@@ -105,6 +107,16 @@ router.post("/push", async (c) => {
   const body = await parseBody(c, pushBody);
   return c.json(await takePush(peer, peerCentre, { ...body, pages: body.pages as unknown as ChangeBundlePage[] }));
 });
+
+// Settings › My devices on the server's page (services/peerAdmission.ts): the owner's sign-in only (the services ask requireOwnerPerson).
+router.get("/devices", async (c) => c.json({ devices: await listMyDevices(requireActor(c.get("actor"))) }));
+// the name is trimmed before it is held to DEVICE_NAME_MAX (renameMyDevice), so the body may carry the spaces around it
+const renameBody = z.object({ name: z.string().max(DEVICE_NAME_MAX * 2) }).strict();
+router.patch("/devices/:id", async (c) => {
+  const { name } = await parseBody(c, renameBody);
+  return c.json(await renameMyDevice(requireActor(c.get("actor")), uuidParam(c, "id"), name));
+});
+router.delete("/devices/:id", async (c) => c.json(await removeMyDevice(requireActor(c.get("actor")), uuidParam(c, "id"))));
 
 // the join screen's routes exist only on a device (the desktop app, decided when this file is loaded); a server is a centre and does not have them
 if (isDesktopBackend()) {

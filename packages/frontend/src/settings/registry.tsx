@@ -11,7 +11,7 @@ import { chooseLocalBackupFolder, switchToBrowserStorage } from "../lib/localBac
 import { getLaunchPreference } from "../lib/launchPreference";
 import { PREFS, setPref } from "../lib/prefs";
 import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
-import { joinScreenHere, useStorageStepOwed, writeErrors } from "../lib/data";
+import { devicesListHere, joinScreenHere, useStorageStepOwed, writeErrors } from "../lib/data";
 import { installTagPack } from "../lib/moduleLibrary";
 import { BUILT_IN_SETTINGS } from "../modules";
 import { getLocalePref, setLocalePref, t, useT, type LocalePref } from "../lib/i18n";
@@ -592,6 +592,19 @@ export const SETTINGS: SettingDef[] = [
     ownerOnly: true,
     type: "custom",
     component: lazyWithReload(() => import("./JoinDevicesSetting").then((m) => ({ default: m.JoinDevicesSetting }))),
+  },
+  {
+    // The owner's list of devices on the server's page. Not listed where the server has no such list (the feature switched off) or in the desktop app (its
+    // own row is the join screen above); SettingsModal asks that once (useDevicesListHere).
+    id: "data.my_devices",
+    tab: "data",
+    section: "Backup and export",
+    label: "",
+    keywords: ["my devices", "devices", "remove device", "sync", "我的裝置", "裝置", "移除", "同步"],
+    show: () => devicesListHere(),
+    ownerOnly: true,
+    type: "custom",
+    component: lazyWithReload(() => import("./MyDevicesSetting").then((m) => ({ default: m.MyDevicesSetting }))),
   },
   {
     id: "data.export",

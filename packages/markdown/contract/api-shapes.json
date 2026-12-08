@@ -2478,6 +2478,14 @@
         }
       }
     },
+    "GET /api/peer/devices": {
+      "status": 200,
+      "shape": {
+        "devices": [
+          "unknown"
+        ]
+      }
+    },
     "GET /api/peer/pair/:requestId": {
       "status": 200,
       "shape": {

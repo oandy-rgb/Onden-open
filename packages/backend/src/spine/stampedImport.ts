@@ -672,6 +672,20 @@ export async function admitSyncNode(workspaceId: string, node: string, vouchedBy
     }
   });
 }
+
+/**
+ * Stop taking `node`'s bundles: an admitted sender's sync_origins row says `'revoked'` from now on, so applyChangeBundle refuses what it sends (`bundle_unknown_sender`:
+ * it takes only 'snapshot' and 'admitted' senders). The row stays, with what this node holds of that origin: its writes taken before stay held, and they are still passed
+ * on to others like every origin's. Admitting the same id again changes nothing (admitSyncNode's ON CONFLICT): a removed device comes back only as a new node (it joins
+ * again from an empty database, docs/architecture/proposals/own-node-transport-2026-11-22.md §3.5). Only a node this one ADMITTED is revoked; a snapshot's source or an
+ * origin another node brought is left as it is. Runs in the caller's transaction (the workspace's event lock, like every sender change).
+ *    await revokeSyncNode(workspaceId, device.peerNode)
+ */
+export async function revokeSyncNode(workspaceId: string, node: string): Promise<void> {
+  await withEventTransaction(workspaceId, async () => {
+    await snapshotRows(`UPDATE sync_origins SET vouched_by = 'revoked' WHERE workspace_id = $1 AND origin = $2 AND vouched_by = 'admitted'`, [workspaceId, node]);
+  });
+}
 const GENESIS_ORIGIN = "genesis";
 
 const isOrigin = (o: string): boolean => o === GENESIS_ORIGIN || isNodeId(o);

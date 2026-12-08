@@ -14,7 +14,9 @@ import {
 import { judgeTurn } from "../services/peerTurn.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { removeActor } from "../services/actors.js";
-import { admitSyncNode, receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport.js";
+import { listMyDevices, removeMyDevice, renameMyDevice } from "../services/peerAdmission.js";
+import { bundleOf } from "../spine/stampedBundle.js";
+import { admitSyncNode, applyChangeBundle, receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport.js";
 import { readHave } from "../spine/stampedBundle.js";
 import { localNodeId } from "../spine/stamps.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
@@ -758,6 +760,101 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       expect(await rowOf(w, d!)).toMatchObject({ clone: true, refusal: "peer_clone_suspected" });
       await write(d!.peer, "After the copy was seen", w.space);
       await refusedUnchanged(w, d!, "have:peer_clone_suspected", () => exchangeWithHub(d!.peer.ws, { hub: overHttp(w, credential), records: d!.records, here: stepsOf(d!.peer) }));
+    }, SLOW);
+
+    /** The centre's sync_peers id of device `d`, the handle of the owner's list (services/peerAdmission.ts). */
+    const peerIdOf = (w: World, d: Device) => onNode(w.centre.node, async () => (await q<{ id: string }>(`SELECT id::text FROM sync_peers WHERE peer_node = $1`, [d.id])).rows[0]!.id);
+    const overHttpOf = (w: World, d: Device, credential: string) => exchangeWithHub(d.peer.ws, { hub: overHttp(w, credential), records: d.records, here: stepsOf(d.peer) });
+
+    it("removing a device (batch 10, §3.5): every step it sends is refused, its bundle is refused whatever way it comes, the centre's database is unchanged; removing again changes nothing", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      const credential = await added(w, d!);
+      expectDone(await overHttpOf(w, d!, credential));
+      const id = await peerIdOf(w, d!);
+      expect((await onNode(w.centre.node, () => listMyDevices(w.centre.owner))).map((x) => [x.id, x.standing])).toEqual([[id, "synced"]]);
+
+      await write(d!.peer, "Written on the lost laptop", w.space);
+      expect(await onNode(w.centre.node, () => removeMyDevice(w.centre.owner, id))).toEqual({ removed: true });
+      const origin = await onNode(w.centre.node, async () => (await q<{ vouched_by: string }>(`SELECT vouched_by FROM sync_origins WHERE origin = $1`, [d!.id])).rows[0]!.vouched_by);
+      expect(origin).toBe("revoked");
+
+      const [c0, d0] = [await stateOf(w.centre), await stateOf(d!.peer)];
+      // over the centre's routes: its credential opens nothing any more (resolvePeerCredential: 401)
+      const outcome = await overHttpOf(w, d!, credential);
+      expect(refused(outcome)).toBe("have:unauthorized");
+      // its bundle handed to the one way a bundle is taken: refused as an unknown sender (sync_origins says 'revoked')
+      const pages = await stepsOf(d!.peer).read(await onNode(w.centre.node, () => readHave(d!.peer.ws)));
+      expect(await onNode(w.centre.node, () => codeOf(applyChangeBundle(d!.peer.ws, bundleOf(wire(pages)))))).toBe("bundle_unknown_sender");
+      expect(await stateOf(w.centre)).toBe(c0);
+      expect(await titlesOf(w.centre)).not.toContain("Written on the lost laptop");
+      // the device keeps what it has: nothing on it was touched (except the outcome it noted on its own records, which stateOf does not read)
+      expect(await stateOf(d!.peer)).toBe(d0);
+
+      expect(await onNode(w.centre.node, () => removeMyDevice(w.centre.owner, id))).toEqual({ removed: true });
+      expect(await stateOf(w.centre)).toBe(c0);
+      expect(await onNode(w.centre.node, () => listMyDevices(w.centre.owner))).toEqual([]);
+      expect(await onNode(w.centre.node, () => codeOf(renameMyDevice(w.centre.owner, id, "Found again")))).toBe("peer_device_unknown");
+      expect(await onNode(w.centre.node, () => codeOf(removeMyDevice(w.centre.owner, randomUUID())))).toBe("peer_device_unknown");
+      // the removed device holds a write the centre never takes, on purpose: the ending settles the centre alone
+      await endExchange([w.centre]);
+      endedByTheTest();
+    }, SLOW);
+
+    it("a removed device joins again as a new node: its new id is admitted and exchanges; admitting its old id again changes nothing, and the old credential stays refused", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      const oldCredential = await added(w, d!);
+      expectDone(await overHttpOf(w, d!, oldCredential));
+      await onNode(w.centre.node, async () => removeMyDevice(w.centre.owner, await peerIdOf(w, d!)));
+      // the same id admitted again (a pairing that slipped through) stays revoked: admitSyncNode never turns 'revoked' back
+      await onNode(w.centre.node, () => admitSyncNode(d!.peer.ws, d!.id));
+      expect(await onNode(w.centre.node, async () => (await q<{ vouched_by: string }>(`SELECT vouched_by FROM sync_origins WHERE origin = $1`, [d!.id])).rows[0]!.vouched_by)).toBe("revoked");
+
+      // joining again: an empty database (a new node id: sync_take_node_id at its first write) takes the centre's snapshot, and the owner adds it on the phone
+      const made = { ws: w.centre.ws, owner: w.centre.owner, spaceA: w.space };
+      const fresh = await openNode("again"); open.push(fresh);
+      await fillFrom(fresh, made, await capture(w.centre.node, made));
+      const again = peerOf("D1 again", fresh, made);
+      const newId = await onNode(fresh, () => localNodeId());
+      expect(newId).not.toBe(d!.id);
+      await onNode(w.centre.node, () => admitSyncNode(made.ws, newId));
+      const { box, records } = deviceRecords({ hubNode: w.centreId, ownNodeAtPairing: newId, turn: null, offered: null });
+      w.rows.set(newId, { ...w.rows.get(d!.id)!, peerNode: newId, revoked: false, turn: null });
+      const rejoined: Device = { peer: again, id: newId, ctx: { workspaceId: made.ws, peerNode: newId }, box, records };
+      const newCredential = await added(w, rejoined);
+
+      await write(again, "Written after joining again", w.space);
+      await write(w.centre, "Centre, after the removal", w.space);
+      expectDone(await overHttpOf(w, rejoined, newCredential));
+      expect(await titlesOf(w.centre)).toContain("Written after joining again");
+      expect(await titlesOf(again)).toContain("Centre, after the removal");
+      expect(refused(await overHttpOf(w, d!, oldCredential))).toBe("have:unauthorized");
+      expect((await onNode(w.centre.node, () => listMyDevices(w.centre.owner))).map((x) => x.standing)).toEqual(["synced"]);
+      // the old node is removed: the ending settles the centre and the device as it joined again
+      await endExchange([w.centre, again]);
+      endedByTheTest();
+    }, SLOW);
+
+    it("the owner's list says where each device stands, and names it as the owner renamed it", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      const credential = await added(w, d!);
+      const id = await peerIdOf(w, d!);
+      const list = () => onNode(w.centre.node, () => listMyDevices(w.centre.owner));
+      expect((await list())[0]).toMatchObject({ name: "Laptop", kind: "desktop", standing: "synced", lastSyncAt: null, refusal: null });
+      expectDone(await overHttpOf(w, d!, credential));
+      expect((await list())[0]!.lastSyncAt).not.toBeNull();
+      expect(await onNode(w.centre.node, () => renameMyDevice(w.centre.owner, id, "  辦公室的筆電  "))).toEqual({ name: "辦公室的筆電" });
+      for (const bad of ["   ", "x".repeat(81)]) expect(await onNode(w.centre.node, () => codeOf(renameMyDevice(w.centre.owner, id, bad)))).toBe("peer_device_name");
+      expect((await list())[0]!.name).toBe("辦公室的筆電");
+      // a copy seen: two_copies, refused from then on (the owner removes it and it joins again)
+      expect(await codeOf(overHttp(w, credential).have({ turn: newCode(), next: newCode() }))).toBe("peer_clone_suspected");
+      expect((await list())[0]).toMatchObject({ standing: "two_copies" });
+      await onNode(w.centre.node, () => seedQ(`UPDATE sync_peers SET clone_suspected_at = NULL, last_refusal_code = 'peer_assumption_members', last_refusal_at = now() + interval '1 second' WHERE id = $1`, [id]));
+      expect((await list())[0]).toMatchObject({ standing: "refused", refusal: "peer_assumption_members" });
+      await onNode(w.centre.node, () => seedQ(`UPDATE sync_peers SET own_node_at_pairing = $2 WHERE id = $1`, [id, randomUUID()]));
+      expect((await list())[0]).toMatchObject({ standing: "restored" });
     }, SLOW);
 
     it("a device that has not joined, and a body of the wrong shape, are refused before anything is read or written", async () => {

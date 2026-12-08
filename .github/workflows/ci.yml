@@ -225,7 +225,12 @@ jobs:
           files=$(sed -n '/export const POSTGRES_SKIPS/,/^};/p' src/test/helpers/pgliteSkipList.ts | grep -o '"src/test/[^"]*"' | tr -d '"')
           [ -n "$files" ] || { echo "POSTGRES_SKIPS could not be read"; exit 1; }
           for f in $files; do [ -f "$f" ] || { echo "POSTGRES_SKIPS names a file that does not exist: $f"; exit 1; }; done
-          npx vitest run --maxWorkers=2 $files
+          # And the files whose PGlite part is registered only on PGlite (`if (dbDriver === "pglite") describe`): the real-Postgres shards
+          # run their other describes, so they look reached, but nothing ran the PGlite part. On 2026-12-08 migration 258 broke the
+          # old-copy tool (src/browser/makeOldCopy.ts) on main and makeOldCopy.test.ts, which runs it, was red only here.
+          pgliteOnly=$(grep -rl 'if (dbDriver === "pglite") describe' src/test | sort)
+          [ -n "$pgliteOnly" ] || { echo "no file registers a PGlite-only describe: the pattern above no longer matches"; exit 1; }
+          npx vitest run --maxWorkers=2 $files $pgliteOnly
 
       # Per-test results (scripts/lib/testResultsReporter.mjs): the merge gate reads them to let through only a red that
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.

@@ -129,9 +129,15 @@ async function boot() {
     queue,
     store,
     // Through the pool's own lock: a copy is never made while some transaction still holds the connection.
+    // CHECKPOINT first (straight on PGlite, the lock is held): changed pages go to their files and the WAL before them is
+    // dropped, so a copy holds one WAL segment, not every change since the last one (a restore: about 100 MB). It costs a
+    // few ms next to the copy's 100+ (browser-app.md §4.1).
     copy: async (format) => {
       const held = await pglite!.connect();
-      try { return (await database.dumpDataDir(format)) as Blob; } finally { held.release(); }
+      try {
+        await database.exec("CHECKPOINT");
+        return (await database.dumpDataDir(format)) as Blob;
+      } finally { held.release(); }
     },
     writeMark: async () => (await pglite!.query("SELECT txid_snapshot_xmax(txid_current_snapshot())::text AS mark")).rows[0].mark as string,
     report: (state) => post({ t: "save-state", state }),

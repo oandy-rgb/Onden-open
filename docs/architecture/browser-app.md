@@ -1,6 +1,6 @@
 # 瀏覽器版：不用伺服器的試用版（第 2、3、4 批）
 
-> 狀態：現行（最後確認 2026-11-23；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
+> 狀態：現行（最後確認 2026-12-08；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
 > 地基是[可攜後端](portable-backend.md)（第 1 批，PR #1157）；實驗與數字的來源是 [browser-trial](../research/browser-trial/README.md)。
 > iPhone 真機要做的檢查：[browser-app-ios-checklist.md](browser-app-ios-checklist.md)。第 4 批做了圖片與檔案（§14）；沒做的（WebKit 實跑等）在 §15。
 > 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/media-sw.js, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs
@@ -98,6 +98,43 @@
 副本讀不出來（損毀）時**不會**默默換成預設資料庫：開機失敗並顯示訊息，由「重新開始」明確清掉。
 
 頁面這一端的本機副本（`lib/localDb` 的 sql.js 鏡像）照正式版的方式運作，但它是**第二份**：worker 若從較舊的副本還原，頁面鏡像的游標會比伺服器新；正式版對「伺服器退回」本來就有處理（`landBootstrap` 的 `rewound`），所以沿用，不另外關掉。「重新開始」會一併刪掉頁面的 IndexedDB。
+
+### 4.1 記憶體與 WAL（2026-12-08）
+
+業主手機（POCO F6 Pro，真實備份還原後：400 則筆記、3551 個版本）量到 PGlite worker 閒置時：記憶體檔案系統裡的資料庫目錄 489 MB，其中 **WAL（`pg_wal`）384 MB**（24 個 16 MB 段）、真正的資料 89 MB；wasm 堆積 189 MB。原因兩個：
+
+1. **PGlite 是單人模式的 Postgres，沒有 checkpointer**：WAL 量再大也不會自己做 checkpoint，`max_wal_size` 不起作用，只有明確的 `CHECKPOINT` 才回收段。所以每一次修改的 WAL 都留在記憶體裡，也進了每一份整份副本。
+2. **wasm 堆積只長不縮**，而且 0.5.x 的 `pglite.wasm` 自己宣告最少 128 MB（2048 頁，0.5.14～0.5.17 都一樣；`initialMemory` 給更小會載入失敗）。預設 `shared_buffers` 128 MB 加上其他配置就超過這個底，長到 189 MB；一次重的索引建立（`maintenance_work_mem` 預設 64 MB）再長到 227 MB，直到重新載入。
+
+做法（`dbPglite.ts`；所有 PGlite 節點一樣：瀏覽器、桌面、測試）：
+
+| 做法 | 在哪 | 為什麼 |
+| --- | --- | --- |
+| 設定放在 Postgres 的啟動參數（`-c 名稱=值`，`PGLITE_SETTINGS`） | `openPglite` 的 `startParams` | 新資料庫與已存的副本一樣生效，不必改副本裡的 `postgresql.conf`（舊副本是伺服器預設值）；也不用 `ALTER SYSTEM`＋reload。不用 PGlite 的 `postgresqlconf` 選項：它整份覆寫 `postgresql.conf` |
+| `shared_buffers` 16 MB | 同上 | 資料本來就在記憶體（瀏覽器）或作業系統快取（桌面），大的緩衝池是第二份；16 MB 讓堆積停在 128 MB 的底。32、48 MB 量過：記憶體一樣（都在底下），搜尋也沒有比較快 |
+| `min_wal_size`／`max_wal_size` 32 MB（允許的最小值：兩段）、`wal_recycle` 關 | 同上 | checkpoint 後只留正在寫的一段（16 MB），不把舊段改名留著 |
+| `maintenance_work_mem` 16 MB、`work_mem` 4 MB、`temp_buffers` 2 MB | 同上 | 一個查詢或一次建索引最多拿多少堆積。量到：在約 100 MB 的表上建 trigram 索引，64 MB 時堆積 128 → 184 MB 且不再縮，16 MB 時停在 128 MB，時間 23.5 → 22.3 秒（沒變慢）。超過 `work_mem` 的排序寫暫存檔，查詢結束就刪，不留在堆積裡 |
+| 代替 checkpointer：寫入超過 `max_wal_size` 就 `CHECKPOINT`（`recycleWal`） | `PglitePool`：連線交還後，最多每秒看一次 | 還原、匯入、帶資料進來都是一批一批的交易；批與批之間會插進來，WAL 不會在一次還原裡累積幾百 MB |
+| 每份整份副本之前 `CHECKPOINT` | `worker.ts` 的 `copy` | 副本只帶一段 WAL；小修改之後的 checkpoint 約 2 ms（p95 11 ms），副本本身要 100 ms 以上。重開時要重放的 WAL 也變少 |
+
+桌面版（Node 的 PGlite，資料在磁碟）用同一組設定：同樣是單人模式，`pg_wal` 在磁碟上一樣只長不收（直到關閉）；長時間開著的行程一樣只長不縮。代價：資料不在 16 MB 緩衝池裡時要從檔案讀，Node 實驗（約 100 MB 的表、全表掃描）128 MB 約 70 ms、16 MB 約 105 ms；桌面沒有實機量。
+
+量測（`e2e/browser-app/bench/memoryBench.mjs`，雲端容器 headless Chromium，合成資料：400 則筆記、還原後 3741 個版本、81 張圖，還原後資料表 57 MB；同一份備份還原進新的瀏覽器資料，改前改後交錯跑兩輪，數字是兩輪；另有後端測試同時在跑，延遲有雜訊）：
+
+| | 改前 | 改後 |
+| --- | ---: | ---: |
+| 還原時的高峰（檔案＋wasm＋JS） | 967／966 MB | 459／547 MB |
+| 還原完、存好之後閒置 | 444 MB（wasm 227） | 264／264 MB（wasm 128） |
+| 重新載入後閒置 | 399 MB（檔案 185、wasm 189、JS 24） | 256／256 MB（檔案 105、wasm 128、JS 23） |
+| 存下的副本（OPFS 合計） | 336 MB（`pg_wal` 96） | 176／176 MB（`pg_wal` 16） |
+| 存筆記 p50／p95 | 49／193、53／179 ms | 50／108、58／181 ms |
+| 搜尋 p50／p95 | 344／642、364／923 ms | 389／633、468／752 ms |
+
+- 搜尋 p50 兩輪之間差很多（改後 389／468 ms；同一組設定的 0.5.17 是 387／316 ms），改前 344／364 ms：看不出一致的變慢，也不能說證明一樣快；p95 改後不比改前差。
+- 目標「閒置總量約 250 MB 以下」：差一點（256 MB），剩下的大頭是 wasm 的 128 MB 底；目標「wasm 堆積 60～80 MB」在 0.5.x 做不到（模組本身宣告 128 MB）。
+- **還原後重開 worker 不划算**：還原完閒置 264 MB，重新載入後 256 MB，只差 8 MB（wasm 已經停在底，不會因還原而長）；所以沒有加「還原後重開 worker」。
+- 還原高峰剩下的大頭是整份副本本身：`dumpDataDir` 在記憶體裡做一份 tar，寫進 OPFS 時再複製一次。只寫改過部分的存檔（另一個分支）會處理這部分；它在做映像前也 `CHECKPOINT`，合併時以它為準，這裡 `copy` 裡的那一行跟著拿掉。
+- PGlite 0.5.17（含 0.5.15 的 initdb 省記憶體與中止交易 commit 的修正）量過：閒置記憶體與副本大小相同，高峰（553／494 MB）、存檔（55／146、45／131 ms）、搜尋（387／659、316／606 ms）都在同一組設定兩輪的雜訊範圍內，沒有變好也沒有變差；瀏覽器版從不跑 initdb（用預先遷移的快照），後端產品程式也不用 PGlite 的 `transaction()`（只有分散式同步的模擬節點用）；完整的後端測試沒有在 0.5.17 上跑（只跑了 PGlite 相關的幾支）。沒有量到好處，所以這一批不升級，留給單獨的升級批。
 
 ## 5. 預先遷移好的快照：首次開啟不跑遷移
 

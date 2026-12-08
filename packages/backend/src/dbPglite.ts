@@ -13,9 +13,51 @@
 //      back with the transaction; those writes are idempotent by content hash.
 // Session-level advisory locks never block here (one session), and db.ts
 // withLeaderLock() skips them. Design notes: docs/architecture/portable-backend.md.
+//
+// Memory and WAL (PGLITE_SETTINGS, recycleWal below): PGlite is Postgres in single-user mode, which has no checkpointer,
+// so WAL is recycled only by an explicit CHECKPOINT, and a wasm heap never shrinks. Measurements and the reasons for
+// each value: docs/architecture/browser-app.md §4.1.
 
 import type { PGlite, Results } from "@electric-sql/pglite";
 import type pg from "pg";
+import { log } from "./logger.js";
+
+/** The Postgres settings every PGlite node starts with, on its command line (`-c name=value`): they hold for a new
+ *  database and for a saved copy alike, whatever that copy's postgresql.conf says (copies made before these settings
+ *  carry the server defaults: 128MB of buffers, 1GB of WAL). Values and measurements: browser-app.md §4.1.
+ *  - shared_buffers: the database files are already in memory (the browser's MEMFS) or in the OS page cache (the
+ *    desktop), so a big buffer pool is a second copy; 16MB keeps the wasm heap at the module's own 128MB minimum.
+ *  - min/max_wal_size: the smallest allowed (two 16MB segments). In single-user mode they do not start a checkpoint by
+ *    themselves; recycleWal() uses max_wal_size as its budget.
+ *  - wal_recycle off: a CHECKPOINT deletes the segments it no longer needs instead of keeping them renamed for later, so
+ *    one 16MB segment is left instead of two (a new one is made when needed: in memory that is cheap).
+ *  - work_mem, maintenance_work_mem, temp_buffers: what one query or one index build may take from a heap that never
+ *    gives memory back; a bigger sort spills to temporary files, which are freed when the query ends. */
+const PGLITE_SETTINGS: Readonly<Record<string, string>> = {
+  shared_buffers: "16MB",
+  min_wal_size: "32MB",
+  max_wal_size: "32MB",
+  wal_recycle: "off",
+  work_mem: "4MB",
+  maintenance_work_mem: "16MB",
+  temp_buffers: "2MB",
+};
+
+/** The checkpointer single-user Postgres lacks: CHECKPOINT once more than max_wal_size of WAL was written since the
+ *  last one, so the WAL segments are recycled instead of piling up (in memory in the browser, then in every whole copy
+ *  it saves). Call it while holding the connection (no transaction open). Answers whether it checkpointed. */
+async function recycleWal(db: Pick<PGlite, "query" | "exec">): Promise<boolean> {
+  const { rows } = await db.query<{ due: boolean }>(
+    "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), redo_lsn) > pg_size_bytes(current_setting('max_wal_size')) AS due FROM pg_control_checkpoint()",
+  );
+  if (!rows[0]?.due) return false;
+  await db.exec("CHECKPOINT");
+  return true;
+}
+
+/** How often the pool looks at the WAL (one small query), at most: often enough that a restore's batches cannot pile up
+ *  much more than max_wal_size, rarely enough that ordinary requests do not pay for it. */
+const WAL_CHECK_EVERY_MS = 1_000;
 
 export type PgliteSettings = {
   /** `memory://`, a directory (Node), `idb://name` or `opfs-ahp://name` (browser). */
@@ -46,6 +88,8 @@ export async function openPglite(settings: Pick<PgliteSettings, "dataDir" | "loa
   const start = await settings.loadDataDir?.();
   const db = new PGlite(settings.dataDir, {
     extensions: { vector, pgcrypto, pg_trgm },
+    // PGlite's own start parameters stay (single-user mode, no fsync, ...); ours come after them.
+    startParams: [...PGlite.defaultStartParams, ...Object.entries(PGLITE_SETTINGS).flatMap(([name, value]) => ["-c", `${name}=${value}`])],
     ...(start ? { loadDataDir: start } : {}),
     // Same as `pg`: bigint and numeric come back as strings (event cursors, parseBigintId).
     parsers: { [types.INT8]: (v: string) => v, [types.NUMERIC]: (v: string) => v },
@@ -87,6 +131,8 @@ export class PglitePool {
   private endedBy: Error | null = null;
   private readonly mutex = new Mutex();
   private readonly listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  private walCheckedAt = 0;
+  private walCheck: Promise<void> | null = null;
   // pg.Pool counters some diagnostics read.
   totalCount = 1;
   idleCount = 0;
@@ -129,8 +175,21 @@ export class PglitePool {
         if (released) return Promise.reject(new Error("Client has already been released"));
         return this.run(text, params);
       },
-      release: () => { if (!released) { released = true; release(); } },
+      release: () => { if (!released) { released = true; release(); this.checkWalSoon(); } },
     };
+  }
+
+  /** After the connection is handed back: at most once per WAL_CHECK_EVERY_MS, queue a recycleWal() behind whoever waits
+   *  (it takes the connection like any client, so it never runs inside someone's transaction). */
+  private checkWalSoon(): void {
+    if (this.walCheck || this.endedBy || !this.opened || Date.now() - this.walCheckedAt < WAL_CHECK_EVERY_MS) return;
+    this.walCheckedAt = Date.now();
+    this.walCheck = (async () => {
+      const client = await this.connect();
+      try { await recycleWal(await this.database()); } finally { client.release(); }
+    })()
+      .catch((error: unknown) => { if (!this.endedBy) log.warn("pglite", `recycling the WAL failed: ${error instanceof Error ? error.message : String(error)}`); })
+      .finally(() => { this.walCheck = null; });
   }
 
   async query(text: string | QueryConfig, params?: unknown[]): ReturnType<PoolClientLike["query"]> {
@@ -146,6 +205,7 @@ export class PglitePool {
 
   async end(): Promise<void> {
     this.endedBy ??= new Error("pool.end() was called here");
+    await this.walCheck;
     if (!this.opened) return;
     const db = await this.opened;
     this.opened = null;

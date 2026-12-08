@@ -80,6 +80,12 @@ const CASES = [
     html: `<div class="ui-popover" style="position:fixed;left:100px;top:100px;width:100px;overflow:hidden;background:#fff"><div style="width:220px;white-space:nowrap">一行比浮層寬的選項文字</div></div>` },
   { rule: "R13", name: "內容在浮層裡折行，不比浮層寬", bad: false, vp: "desktop",
     html: `<div class="ui-popover" style="position:fixed;left:100px;top:100px;width:100px;overflow:hidden;background:#fff"><div>一行比浮層寬的選項文字會折行</div></div>` },
+  { rule: "R14", name: "對齊基準線的灰字行裡，圖示開頭的 inline-flex 按鈕把「＋ 標籤」抬高", bad: true, vp: "mobile",
+    html: `<div style="margin:20px;display:flex;align-items:baseline;gap:16px;font:13px/1.4 sans-serif"><span>只有我</span><span>剛剛修改</span><div style="display:inline-flex;align-items:baseline"><button style="display:inline-flex;align-items:center;gap:4px;font:inherit;line-height:inherit;padding:0;border:0;background:none"><svg width=12 height=12 viewBox='0 0 24 24'><path d='M5 12h14M12 5v14' stroke='#000'/></svg> 標籤</button></div></div>` },
+  { rule: "R14", name: "按鈕改成行內，但圖示是 display:block：🔒 掉到「只有我」上面一行", bad: true, vp: "mobile",
+    html: `<div style="margin:20px;display:flex;align-items:baseline;gap:16px;font:13px/1.4 sans-serif"><button style="display:inline-block;white-space:nowrap;font:inherit;line-height:inherit;padding:0;border:0;background:none"><svg width=12 height=12 viewBox='0 0 24 24' style='display:block'><path d='M5 12h14M12 5v14' stroke='#000'/></svg> 只有我</button><span>剛剛修改</span></div>` },
+  { rule: "R14", name: "同一顆按鈕改成行內：字回到同一條基準線", bad: false, vp: "mobile",
+    html: `<div style="margin:20px;display:flex;align-items:baseline;gap:16px;font:13px/1.4 sans-serif"><span>只有我</span><span>剛剛修改</span><div style="display:inline-flex;align-items:baseline"><button style="display:inline-block;font:inherit;line-height:inherit;padding:0;border:0;background:none"><svg width=12 height=12 viewBox='0 0 24 24'><path d='M5 12h14M12 5v14' stroke='#000'/></svg> 標籤</button></div></div>` },
 ];
 
 const browser = await playwright.chromium.launch();

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 
@@ -24,6 +24,7 @@ vi.mock("../lib/lazyWithReload", async () => {
   return { lazyWithReload: () => LoginForm };
 });
 import LoginGate from "../components/LoginGate";
+import { declareLocalOnlyHost } from "../lib/localOnlyStatus";
 
 beforeEach(() => {
   localStorage.removeItem("onden_verified_account");
@@ -216,5 +217,50 @@ describe("session verification at the login boundary", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Loading");
       expect(screen.queryByText("private workspace")).toBeNull();
     });
+  });
+});
+
+// The browser version mounts the app while the backend in the browser is still opening (browserApp/BrowserAppShell.tsx):
+// the session check waits for it, and only the local edition opens the account this device verified meanwhile.
+describe("a session check still waiting", () => {
+  function verifyOnce() {
+    auth.session = { user: { id: "same-user" } };
+    render(<LoginGate>private workspace</LoginGate>).unmount();
+    auth.session = null;
+  }
+  afterEach(() => declareLocalOnlyHost(false));
+
+  it("on a server, shows the loading line even for a device that verified an account (cached content waits)", () => {
+    verifyOnce();
+    auth.isPending = true;
+    render(<LoginGate>private workspace</LoginGate>);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.queryByText("private workspace")).toBeNull();
+  });
+
+  it("in the local edition, opens the verified account at once, and the answer keeps the same workspace mounted", () => {
+    verifyOnce();
+    declareLocalOnlyHost();
+    const unmounted = vi.fn();
+    function Editor() {
+      const [draft, setDraft] = useState("");
+      useEffect(() => () => unmounted(), []);
+      return <textarea aria-label="Draft" value={draft} onChange={event => setDraft(event.target.value)} />;
+    }
+    auth.isPending = true;
+    const { rerender } = render(<LoginGate><Editor /></LoginGate>);
+    fireEvent.change(screen.getByLabelText("Draft"), { target: { value: "typed while opening" } });
+    auth.isPending = false; auth.session = { user: { id: "same-user" } };
+    rerender(<LoginGate><Editor /></LoginGate>);
+    expect(screen.getByLabelText("Draft")).toHaveValue("typed while opening");
+    expect(unmounted).not.toHaveBeenCalled();
+  });
+
+  it("in the local edition, a device that never verified an account waits on the loading line", () => {
+    declareLocalOnlyHost();
+    auth.isPending = true;
+    render(<LoginGate>private workspace</LoginGate>);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.queryByText("private workspace")).toBeNull();
   });
 });

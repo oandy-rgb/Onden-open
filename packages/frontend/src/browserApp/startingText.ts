@@ -8,3 +8,8 @@ export function startingText(replay: { done: number; total: number } | null, tag
     ? `正在恢復上次關閉前還沒存好的修改（${replay.done} / ${replay.total}）…`
     : `Restoring changes you made before the last close (${replay.done} of ${replay.total})…`;
 }
+
+/** Said when someone tries to edit before the opening has finished (notes are read-only until then). Shown in the app before its dictionary may be loaded. */
+export function openingReadOnlyText(tag: string = systemLanguageTag()): string {
+  return /^zh/i.test(tag) ? "還在開啟，等一下就能改。" : "Still opening. You can edit in a moment.";
+}

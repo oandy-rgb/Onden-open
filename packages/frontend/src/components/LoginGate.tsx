@@ -9,6 +9,7 @@ import { Pressable } from "./ui";
 import AccountSessionBoundary from "./AccountSessionBoundary";
 import { pendingInviteToken } from "../lib/invite";
 import BootWatchdog from "./BootWatchdog";
+import { hostCan } from "../lib/hostCapabilities";
 
 // The sign-in form is only for someone who is not signed in: it loads on use,
 // behind the same "Loading…" line the session check shows.
@@ -70,11 +71,16 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     const recheck = () => { void refetch(); };
     return onAppResume(recheck, ["online"]);
   }, [offlineUserId, refetch]);
+  // The local edition has one person and no sign-in (lib/hostCapabilities.ts): its check only waits for the backend in
+  // this browser to finish opening, which the browser version lets run while the app is already on screen
+  // (browserApp/BrowserAppShell.tsx). Meanwhile the account this device verified opens from its local copy, in the same
+  // place in the tree as the verified one, so the answer does not mount the workspace a second time.
+  const shownUserId = verifiedUserId ?? (isPending && !sessionError && !hostCan("accounts") ? verifiedAccountFor(getApiBase()) : null);
   // better-auth retains the last verified session on transient failures. Keep
   // its mounted editor (including unsaved input).
-  if (verifiedUserId) {
+  if (shownUserId) {
     return (
-      <AccountSessionBoundary userId={verifiedUserId}>
+      <AccountSessionBoundary userId={shownUserId}>
         <InviteGate>{children}</InviteGate>
       </AccountSessionBoundary>
     );

@@ -11,9 +11,10 @@
 //   - a key of a JSON column (`key:…`) is one unit: written into the column one key at a time, and kept as stamps when the row is gone (the delete trigger leaves the keys' tombstones);
 //   - what arrives from another device for a note is logged in structure_log the way a local move or delete is, with the stamp of the write (origin, sequence number, author and
 //     device kept): this device's history can show it. The log itself is never read into a bundle (stampedBundle.guard.test.ts). The other tables' log lines are not written (PR);
-//   - writes to a note that is gone are not stored (there is nothing to hold them): the ones its delete had not held and nobody set aside are its rescue list
-//     (dbRescue.ts, the core's `rescue`), returned in `rescued`. So are the writes of a note's EARLIER generations its delete had not held, when it was made again
-//     under its id (rows.ts `earlier`). Keeping them is batch 4 of the permanent-delete redesign (§2.1: their values need a place first; W7, W8).
+//   - a row of its own that is gone keeps, on its stamps, the writes its delete had not held and nobody set aside, values and all (dbRescue.ts unendedOfRow; the
+//     product row that held the winners is gone): a note's are its rescue list (dbRescue.ts, the core's `rescue`), returned in `rescued`. So are the writes of a
+//     row's EARLIER generations its delete had not held, when it was made again under its id (rows.ts `earlier`), stored beside the heads of the generation it is
+//     in, and the writes of a LATER one whose creation has not arrived (rows.ts `pending`). Permanent-delete redesign §2.1, batch 4 (W7, W8).
 // What it does not do (named in the PR and pinned in stampedBundle.integration.test.ts): what is derived from a row's text (links, anchors, search index, events: batch 2b-2b).
 
 import { bumpMembershipEpoch, withSavepoint } from "../../db.js";
@@ -26,13 +27,13 @@ import { followCarriedColumns, insertCarriedRow, overwriteCarriedColumns, snapsh
 import { type Deletion, type Hanging, type HangingRow, type Notice, type TrashFix, type TreeNote, noticesForEditedDeletes, rowsOnDeletedNotes, trashOrphanedChildren } from "./rules/trash.js";
 import { type HungGens, type RowState, mergeRow } from "./rows.js";
 import { generationOf, lifeOfRow } from "./life.js";
-import { rescueOfRow } from "./dbRescue.js";
+import { rescueOfRow, unendedOfRow } from "./dbRescue.js";
 import type { ParentLink } from "./rules/moveCycle.js";
 import { type SpaceTreeRow, cutParents, notesOnLoops, spacesOfTree } from "./rules/space.js";
 import { type MergedRef, mergeDuplicateRefs } from "./rules/functionRefs.js";
-import { type Cell, type Json, type Rejection, type Stamp, type Unit, GENESIS_STAMP_ORIGIN, canonical, compareStamps, inWinnerOrder, isGenesis, maximalHeads, stampKey } from "./unit.js";
+import { type Cell, type Json, type Rejection, type Stamp, type Unit, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, compareStamps, inWinnerOrder, isGenesis, maximalHeads, stampKey } from "./unit.js";
 import {
-  NOT_AN_EDIT_FIELDS, STAMP_COLS, STAR_PRESENT, UNIT_SOURCES, UPDATED_AT_OF_STAMPS, addressOfUnit, cellMetaOf, jsonSourceOf, jsonSourcesOf, labelsOf, quote, replicatedColumnsOf, rowMatchOf, sourceOf, stampOf, storeUnit, unitName, unitTextsSql,
+  NOT_AN_EDIT_FIELDS, STAMP_COLS, mayKeepValue, STAR_PRESENT, UNIT_SOURCES, UPDATED_AT_OF_STAMPS, addressOfUnit, cellMetaOf, jsonSourceOf, jsonSourcesOf, labelsOf, quote, replicatedColumnsOf, rowMatchOf, sourceOf, stampOf, storeUnit, unitName, unitTextsSql,
   clearMissingRefs, clearedOf, headValue, readUnit, stampValue, type HeadRow, type KeptValue, type RowSource, type StampRow,
 } from "./dbUnits.js";
 import { STAR, type FieldCell, type StoreEvent } from "./store.js";
@@ -121,17 +122,20 @@ function incomingOf(src: RowSource, rowKey: string, items: readonly BundleItem[]
     if (s.label === src.label && s.field === STAR) {
       star.push(wireCell(s, STAR_PRESENT), ...s.heads.map((h) => wireCell({ ...h, meta: h.meta }, STAR_PRESENT)));
     } else if (s.label !== src.label || fields.includes(s.field)) {
-      hasOwn.add(name);
-      // the winner's value: what its stamp kept when the sender says so (a mark of no value; a kept value only where one may be kept: a row that goes with its note, a
-      // column a foreign key empties; review of PR #1853, round 9, point 2: another table's row the sender does not hold keeps no value), else the row's text, else none
-      const kept = s.kept && "none" in s.kept ? NO_VALUE : s.kept && "text" in s.kept && (src.goesWithNote || src.clearedOnDelete?.[s.field]) ? s.kept.text : undefined;
+      hasOwn.add(`${name}\u0000${s.gen ?? 1}`);
+      // the winner's value: what its stamp kept when the sender says so (a mark of no value; a kept value only where one may be kept, dbUnits.ts mayKeepValue: a row of
+      // its own the sender does not hold, a row that goes with its note, a column a foreign key empties; never a key of a JSON column), else the row's text, else none
+      const kept = s.kept && "none" in s.kept ? NO_VALUE : s.kept && "text" in s.kept && mayKeepValue(s.label, s.field) ? s.kept.text : undefined;
       const said = kept !== undefined ? kept : rowItem ? (texts[name] ?? null) : NO_VALUE;
       own.set(name, [wireCell(s, said), ...s.heads.map((h) => wireCell({ ...h, meta: h.meta }, h.valueless ? NO_VALUE : h.value))]);
     }
   }
   if (star.length === 0) return null;
   const creation = new Map<string, string | null>();
-  if (rowItem) for (const f of fields) if (!hasOwn.has(f) && Object.hasOwn(texts, f)) creation.set(f, texts[f] ?? null);
+  // a field follows the creation unless it has a write of its own in the generation the row is in (the row's columns are that generation's; a write of another
+  // generation kept beside it, its rescue, is not what the column shows)
+  const shown = generationOf(lifeOfRow(star));
+  if (rowItem) for (const f of fields) if (!hasOwn.has(`${f}\u0000${shown}`) && Object.hasOwn(texts, f)) creation.set(f, texts[f] ?? null);
   return { row: rowKey, values: rowItem?.values, state: { star: inWinnerOrder(star), own, creation } };
 }
 
@@ -161,7 +165,7 @@ async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): P
       const name = unitName(src, s.label, s.field);
       if (s.label === src.label && s.field === STAR) star.push({ stamp: stampOf(s), saw: s.saw, deleted: s.deleted, value: s.deleted ? null : STAR_PRESENT, ...cellMetaOf(s) });
       else if (isUnit(s.label, s.field)) {
-        hasOwn.add(name);
+        hasOwn.add(`${name}\u0000${s.gen}`);
         // the value is the row's column where the row is here, else what the stamp kept, else none (a stamp kept by a cascade that no one told the value)
         const said = s.deleted ? { value: null } : stampValue(s.kept, t ? (t[name] ?? null) : undefined);
         (own.get(name) ?? own.set(name, []).get(name)!).push({ stamp: stampOf(s), saw: s.saw, deleted: s.deleted, ...said, ...cellMetaOf(s) });
@@ -175,7 +179,9 @@ async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): P
       else if (isUnit(h.label, h.field)) (own.get(name) ?? own.set(name, []).get(name)!).push(cell);
     }
     const creation = new Map<string, string | null>();
-    if (t) for (const f of fields) if (!hasOwn.has(f)) creation.set(f, t[f] ?? null);
+    // as incomingOf: a field follows the creation unless it has a write of its own in the generation the row is in
+    const shown = generationOf(lifeOfRow(star));
+    if (t) for (const f of fields) if (!hasOwn.has(`${f}\u0000${shown}`)) creation.set(f, t[f] ?? null);
     out.set(row, { exists: !!t, state: star.length ? { star: inWinnerOrder(star), own, creation } : undefined });
   }
   return out;
@@ -210,8 +216,10 @@ function carriedFrom(src: RowSource, { i, l, m }: Merged): { overwrite: boolean;
 
 const textOf = (u: Unit | undefined): string | null => (u ? (u[0]!.value as string | null) : null);
 
-/** The unit's writes as copies without their values (a tombstone stays a tombstone): what a node keeps of a row it does not hold, outside the tables that go with a note. */
+/** The unit's writes as copies without their values (a tombstone stays a tombstone): what a node keeps of a row it does not hold where no value may be kept (dbUnits.ts mayKeepValue). */
 const withoutValues = (u: Unit): Unit => u.map((c) => (c.deleted ? c : { ...c, value: null, valueless: true as const }));
+/** The same cells, whatever order each side lists them in. */
+const sameCells = (a: readonly Cell[], b: readonly Cell[]): boolean => canonical(inWinnerOrder(a)) === canonical(inWinnerOrder(b));
 const emptyReport = (): RowsReport => ({ events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], reattached: [], created: 0, removed: 0, stored: 0, structureLines: 0 });
 /** What the notes' table hands to the step after every table is in: the notes whose space is derived again, those made here, the notes whose slug is given again, and
  *  the names those notes wanted before the bundle (their old groups are settled again too: the note that held a name may have left it). */
@@ -775,12 +783,13 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
     const here = l.exists || madeHere.has(i.row) || !src.rows;
     // what the merge says changed is said of a row that is here (round 9, point 5 b: not of a row that went with its note, nor of one this node does not make)
     if (here) for (const e of m.events) report.events.push({ address: address(i.row, e.field), result: { ...e.result, deferred: [] } });
-    // a row this node does not hold keeps its writes' values only where they go with a note (ids; round 9, point 2): another table's row hanging on a note or space
-    // deleted for good here keeps no value, and of its own table's units only its `*`: every field follows the creation, as on a node that removed the row (the
-    // delete trigger and the removals above, `dropFieldUnits`). A node without the row cannot tell which field units a node with it keeps (storeUnit drops a creation
-    // value equal to the winner's, and a copy without values equals nothing), so "none" is the one shape every node can reach (README 「沒有那一列的欄位跟著 `*`」).
-    // The keys of its JSON columns are units of their own and stay, as copies without their values.
-    const keeps = !here && !!src.goesWithNote;
+    // a row this node does not hold keeps its writes' values where one may be kept (dbUnits.ts mayKeepValue): a row of its own (its rescue and the writes that wait
+    // for their generation's creation, permanent-delete redesign §2.1) and a row that goes with its note. A row that hangs on a note or space deleted for good here
+    // keeps no value yet, and of its own table's units only its `*`: every field follows the creation, as on a node that removed the row (the delete trigger and the
+    // removals above, `dropFieldUnits`). A node without the row cannot tell which field units a node with it keeps (storeUnit drops a creation value equal to the
+    // winner's, and a copy without values equals nothing), so "none" is the one shape every node can reach (README 「沒有那一列的欄位跟著 `*`」). The keys of its
+    // JSON columns are units of their own and stay, as copies without their values.
+    const keeps = !here && (!src.hangsOn || !!src.goesWithNote);
     const followsStar = (f: string) => !here && !keeps && !isJson(f);
     const shape = (u: Unit | undefined): Unit | undefined => (u && !here && !keeps ? withoutValues(u) : u);
     const fresh = madeHere.has(i.row) && !l.state; // made here from the carried values, nothing of it held before: only stamps to write (storeUnit)
@@ -799,25 +808,33 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       if (from.overwrite) await overwriteCarriedColumns(src.table, workspaceId, match(i.row), i.values!, [...replicatedColumnsOf(src), ...(src.ownColumns ?? [])]);
       // what this node stored of such a row before (a field unit written by an older version of this rule) goes, with no unit written in its place
       if (l.state && [...l.state.own.keys()].some(followsStar)) await dropFieldUnits(i.row);
-      for (const f of new Set([...m.fields.keys(), ...m.before.keys()])) {
+      // a row of its own keeps, beside the heads of the generation it is in, the writes of other generations nothing ended: an earlier one's rescue (rows.ts
+      // `earlier`) and a later one's writes that wait for its creation (`pending`), values and all, on every node alike
+      const shownGen = generationOf(lifeOfRow(m.star));
+      // (a key of a JSON column keeps only the shown generation's: its value is read from the row's column, which is that generation's)
+      const besides = (f: string): Cell[] => (src.hangsOn || isJson(f) ? [] : [...(m.earlier.get(f) ?? []), ...(m.pending.get(f) ?? [])]);
+      const heldBesides = (f: string): Cell[] => (src.hangsOn || isJson(f) ? [] : (l.state?.own.get(f) ?? []).filter((c) => cellGeneration(c) !== shownGen));
+      for (const f of new Set([...m.fields.keys(), ...m.before.keys(), ...m.earlier.keys(), ...m.pending.keys()])) {
         if (followsStar(f)) continue;
-        const after = m.fields.get(f), prior = m.before.get(f);
+        const after = m.fields.get(f), prior = m.before.get(f), other = besides(f);
         const a = address(i.row, f);
-        if (!after) { // no cell is left for it (cannot happen while a creation gives every field a value): nothing of its own is kept
+        if (!after && !other.length) { // no cell is left for it (cannot happen while a creation gives every field a value): nothing of its own is kept
           await snapshotRows(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, [workspaceId, a.table, i.row, a.field]);
           await snapshotRows(`DELETE FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, [workspaceId, a.table, i.row, a.field]);
           continue;
         }
-        if ((here && !l.exists) || m.starChanged || !prior || canonical(shape(after)) !== canonical(prior)) {
-          await storeUnit(workspaceId, a, shape(after)!, creation, fresh, keeps); report.stored++;
-          if (counts(f, after, prior)) counted = true;
+        if ((here && !l.exists) || m.starChanged || !prior || canonical(shape(after) ?? null) !== canonical(prior) || !sameCells(other, heldBesides(f))) {
+          // the shown generation's heads first: storeUnit writes the column from the first (and orders by the row's life again, for a caller that does not)
+          // (a field with no head of the shown generation, only others': no column is written from them, their values stay on their stamps)
+          await storeUnit(workspaceId, a, [...(shape(after) ?? []), ...(shape(other) ?? [])], creation, fresh, keeps || !after); report.stored++;
+          if (after && counts(f, after, prior)) counted = true;
         }
       }
       // What the write path derives from a unit travels with the unit that won: the time a note was deleted; `updated_at` of a note that is only touched is a function of the stamps (sync_touch_updated_at); a creation that wins brings its own
       if (l.exists && i.values) await followCarriedColumns(src.table, workspaceId, match(i.row), i.values, from.copy, []);
       if (counted) await snapshotRows(`SELECT sync_touch_row_updated_at($1::uuid, $2, $3)`, [workspaceId, src.table, i.row]); // updated_at is a function of the stamps now written
       // a note made again: what its earlier generations left that their delete had not held is its rescue list (the core's `rescue`), reported as for a note gone for
-      // good and not stored (rows.ts `earlier`: their values are kept from batch 4, with W7 and W8)
+      // good, and stored above with the shown generation's heads (rows.ts `earlier`)
       if (notes && m.earlier.size) {
         const writes = rescueOfRow(src.label, i.row, m.star, m.earlier);
         if (writes.length) report.rescued.push({ row: i.row, writes });
@@ -830,11 +847,31 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       }
     } else {
       if (!l.state || m.starChanged) { await storeUnit(workspaceId, address(i.row, STAR), m.star); report.stored++; }
-      // a row deleted for good keeps only its `*` of its own table here too (the removals above did it for a row that was here; this is one that was not)
-      if (!l.exists && l.state && [...l.state.own.keys()].some((f) => !isJson(f))) await dropFieldUnits(i.row);
+      // its writes of the generation it was in (rows.ts `leftOver`) and of earlier ones (`earlier`), each field's cells together
+      const own = new Map<string, Unit>(m.leftOver.map((x) => [x.field, x.cells] as const));
+      for (const [f, cells] of m.earlier) own.set(f, [...(own.get(f) ?? []), ...cells]);
+      if (!src.hangsOn) {
+        // a row of its own deleted for good keeps every write nothing ended, of every generation, values and all: the model's `norm` (dbRescue.ts unendedOfRow). The
+        // removals above dropped its field units with the row; the values were read before (loadLocal: the row's columns), so they are written back here, onto
+        // nothing, together with what the bundle brought. A write the delete held, or one a person set aside, goes (the local clean-up, §2.8).
+        const unended = unendedOfRow(src.label, i.row, m.star, own);
+        for (const f of new Set([...unended.keys(), ...(l.state?.own.keys() ?? [])])) {
+          const unit = unended.get(f), prior = l.state?.own.get(f), a = address(i.row, f);
+          // a key of a JSON column keeps its stamps without values (its row's values are on its stamp rows only, and a key's stamp row keeps none: storeUnit)
+          const stored = unit && isJson(f) ? withoutValues(unit) : unit;
+          if (!stored) {
+            // (a row removed by this bundle had its field units dropped with it above)
+            if (prior && !l.exists) for (const t of ["sync_stamps", "sync_stamp_heads"]) await snapshotRows(`DELETE FROM ${t} WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, [workspaceId, a.table, i.row, a.field]);
+            continue;
+          }
+          if (l.exists || !prior || !sameCells(prior, stored)) { await storeUnit(workspaceId, a, stored, creation, false, true); report.stored++; }
+        }
+      } else if (!l.exists && l.state && [...l.state.own.keys()].some((f) => !isJson(f))) await dropFieldUnits(i.row);
+      // a row that hangs on notes deleted for good keeps only its `*` of its own table here too (the removals above did it for a row that was here; this is one that
+      // was not); what of it is a rescue is the next step of batch 4
       // the keys of a JSON column are units of their own and are kept when the row is gone (the delete trigger leaves their tombstones on the node that removed it)
-      // ... as their stamps only: a removed row's keys keep no value (round 9, point 2)
-      for (const x of m.leftOver.filter((x) => isJson(x.field))) {
+      // ... as their stamps only: a removed row's keys keep no value (round 9, point 2). A row of its own did it above.
+      for (const x of src.hangsOn ? m.leftOver.filter((x) => isJson(x.field)) : []) {
         const unit = withoutValues(x.cells);
         const prior = l.state?.own.get(x.field);
         // compared with what is stored, values and all: a head this node held WITH its text is written again without it (round 10, point 3: compared without values, it
@@ -844,8 +881,6 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       // the writes its delete had not held (the core's `rescue`, dbRescue.ts), of the generation it was in and of earlier ones (rows.ts `earlier`): a note's only,
       // the one table whose rescue list a person sees
       if (notes) {
-        const own = new Map<string, Unit>(m.leftOver.map((x) => [x.field, x.cells] as const));
-        for (const [f, cells] of m.earlier) own.set(f, [...(own.get(f) ?? []), ...cells]);
         const writes = rescueOfRow(src.label, i.row, m.star, own);
         if (writes.length) report.rescued.push({ row: i.row, writes });
       }

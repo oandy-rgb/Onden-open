@@ -23,7 +23,14 @@ const playwright = (() => { try { return require("playwright"); } catch { return
 const engineName = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "chromium";
 const dirFlag = process.argv.indexOf("--dir");
 const root = resolve(here, "../..", dirFlag > 0 ? process.argv[dirFlag + 1] : "dist-browser");
-const site = await serve(root);
+/** Set by a step that needs the worker to start late (1b): worker.js is held back this long, so "before the worker is
+ *  ready" is not a race a step can lose by chance. */
+let workerDelayMs = 0;
+const holdWorker = async (_request, _response, path) => {
+  if (workerDelayMs > 0 && path.endsWith("/worker.js")) await new Promise((resolve) => setTimeout(resolve, workerDelayMs));
+  return false; // then served as usual
+};
+const site = await serve(root, { handle: holdWorker });
 const sites = [site];
 const server = { close: () => sites.forEach((s) => s.close()) };
 const storeFlag = process.argv.indexOf("--store");
@@ -86,6 +93,10 @@ async function open({ permissions = [] } = {}) {
       if (globalThis.__dropFlush && message && message.t === "flush") return undefined;
       return post.call(this, message, ...rest);
     };
+    // Whether the opening screen said it was re-running changes a closed page left (it can last a few milliseconds).
+    new MutationObserver(() => {
+      if (document.querySelector(".browser-app-status")?.textContent?.includes("正在恢復")) globalThis.__sawRestoring = true;
+    }).observe(document, { subtree: true, childList: true, characterData: true });
   });
   const page = await context.newPage();
   watch(page);
@@ -232,6 +243,73 @@ try {
   await page.goto(base); // the app tidies unknown query parameters off the address, so the flag is sent again
   await page.getByText(SAMPLE_TEXT).first().waitFor({ state: "attached", timeout: 90_000 });
   check("the note is still there after a reload", (await search(page, needle)) >= 1, `reopened in ${Date.now() - t1} ms`);
+  // What a browser that opened its notes before keeps (lib/accountStorage.ts): 7 and 8 put it into their fresh profiles.
+  const openedBefore = await page.evaluate(() => localStorage.getItem("onden_verified_account"));
+
+  // ── 1b. A later open shows the page's own copy of the last note before the worker is ready ───────────────────────────
+  // (docs/architecture/browser-app.md §1.1) The worker is held back 6 s; the note must be on screen before it says ready but
+  // cannot be changed until it is, and a first open (negative control) must show only the opening screen.
+  {
+    const body = `早到的筆記內文 ${Date.now()}`;
+    const noteId = await page.evaluate(async (markdown) => (await (await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "早到的筆記", markdown }) })).json()).id, body);
+    await page.waitForTimeout(3_000); // the page's own copy has the new note before it is opened by address
+    const at = new URL(base);
+    at.searchParams.set("view", "notes");
+    at.searchParams.set("node", noteId);
+    const shown = () => page.evaluate((n) => [...document.querySelectorAll(".cm-content")].some((e) => e.textContent.includes(n)), body);
+    await page.goto(at.href);
+    check("(1b) the note to reopen is open", await until(page, shown, 60_000));
+    await savedAll(page);
+    let readyAt = 0;
+    const onReady = (message) => { if (message.text().startsWith("[browser-app] worker ready")) readyAt = Date.now(); };
+    page.on("console", onReady);
+    workerDelayMs = 6_000;
+    const t2 = Date.now();
+    await page.reload();
+    const early = await until(page, shown, 20_000);
+    const shownAt = Date.now();
+    check("opens with the saved copy and shows the last note before the worker is ready", early && readyAt === 0, early ? `note after ${shownAt - t2} ms, worker not ready yet` : "the note did not show");
+    // Nothing can be edited before the worker is ready (so nothing typed can be lost to a closed tab or a failed start):
+    // typing changes nothing and the page says, in words, that it is still opening. Once ready, the same typing is saved.
+    // The negative control is a build without the gate (lib/capabilities.ts `opening`): there the first check fails.
+    const typed = `earlytyped${Date.now()}`;
+    const editorHasTyped = () => page.evaluate((w) => [...document.querySelectorAll(".cm-content")].some((e) => e.textContent.includes(w)), typed);
+    if (early && readyAt === 0) {
+      await page.locator(".cm-content", { hasText: body }).first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(` ${typed} `);
+    }
+    const toldOpening = await until(page, () => page.getByText("還在開啟，等一下就能改").first().isVisible().catch(() => false), 3_500);
+    check("before the worker is ready the note cannot be changed, and the page says it is still opening", toldOpening && !(await editorHasTyped()) && readyAt === 0,
+      `told ${toldOpening}, typed text in the note ${await editorHasTyped()}, worker ready ${readyAt > 0}`);
+    const ready = await until(page, async () => readyAt > 0, 60_000);
+    const editable = ready && await until(page, () => page.locator(".cm-content[contenteditable='true']", { hasText: body }).count().then((n) => n > 0), 20_000);
+    if (editable) {
+      await page.locator(".cm-content", { hasText: body }).first().click();
+      await page.keyboard.press("End");
+      await page.keyboard.type(` ${typed} `);
+    }
+    check("once the worker is ready the same typing is in the note and saved", editable && await editorHasTyped() && await until(page, async () => (await search(page, typed)) >= 1, 30_000),
+      ready ? `worker ready ${readyAt - t2} ms after the reload` : "the worker never said ready");
+    page.off("console", onReady);
+    // The one-tab lock is taken before anything is mounted: a second tab of a browser that opened its notes before still
+    // gets only the "open in another tab" screen, not the early app.
+    const second = await context.newPage();
+    await second.goto(base);
+    const otherTab = await second.getByText("已在另一個分頁開啟").first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+    check("a second tab still says the app is open in another tab, and shows no notes", otherTab && (await second.locator(".app-shell").count()) === 0);
+    await second.close();
+    workerDelayMs = 6_000;
+    const fresh = await open();
+    await fresh.page.goto(base);
+    await fresh.page.waitForTimeout(3_000);
+    const opening = await fresh.page.getByText("正在開啟").first().isVisible().catch(() => false);
+    const appBefore = await fresh.page.locator(".app-shell").count();
+    check("negative control: a first open shows only the opening screen until the worker is ready", opening && appBefore === 0, `opening screen ${opening}, app frames ${appBefore}`);
+    workerDelayMs = 0;
+    await fresh.page.getByText(SAMPLE_TEXT).first().waitFor({ state: "attached", timeout: 90_000 });
+    await fresh.context.close();
+  }
 
   // ── 2. A change right before a reload is not lost (required) ─────────────────────────────────────────────────────────
   // The page's "save now" message is dropped, as if the tab were killed: only the journal can have the change.
@@ -243,6 +321,9 @@ try {
   await page.goto(base);
   await page.getByText(SAMPLE_TEXT).first().waitFor({ state: "attached", timeout: 90_000 });
   check("a change made just before an immediate reload survived", (await search(page, quick.slice(0, 4))) >= 1, afterAck.unsaved ? "journal path" : "copy path: the idle save came first");
+  // The app is mounted before the worker is ready on this later open; the screen that says changes are being restored still covers it.
+  if (afterAck.unsaved) check("the opening screen said it was restoring the changes", await page.evaluate(() => globalThis.__sawRestoring === true));
+  else info("the opening screen said it was restoring the changes (not asked: the idle save came first)", await page.evaluate(() => globalThis.__sawRestoring === true));
   info("the page said a change was recovered", await page.getByText("找回了頁面關閉前最後的").first().isVisible().catch(() => false));
   const quickest = `連續兩次 ${Date.now()}`;
   await page.evaluate(() => { globalThis.__dropFlush = true; });
@@ -782,6 +863,8 @@ try {
     const copy = oldCopy("newer");
     const o = await open();
     await plantCopy(o.page, copy, "999_from_a_newer_app");
+    // As a browser that opened its notes before: the app is mounted before the worker refuses the copy, and the refusal still shows.
+    if (openedBefore) await o.page.evaluate((v) => localStorage.setItem("onden_verified_account", v), openedBefore);
     const planted = await storedCopy(o.page);
     await o.page.goto(`${site.base}?store=indexeddb`);
     await o.page.getByText("這份資料比這個版本新").first().waitFor({ timeout: 90_000 });
@@ -797,6 +880,7 @@ try {
     const copy = oldCopy("poisoned");
     const o = await open();
     await plantCopy(o.page, copy, copy.last);
+    if (openedBefore) await o.page.evaluate((v) => localStorage.setItem("onden_verified_account", v), openedBefore); // mounted early, as in 7
     const planted = await storedCopy(o.page);
     await o.page.goto(`${site.base}?store=indexeddb`);
     await o.page.getByText("資料升級沒有成功").first().waitFor({ timeout: 90_000 });

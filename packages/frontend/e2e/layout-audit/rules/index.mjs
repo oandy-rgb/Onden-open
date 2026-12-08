@@ -11,6 +11,7 @@ import r10 from "./r10-list-over-content.mjs";
 import r11 from "./r11-split-pane-clip.mjs";
 import r12 from "./r12-overlay-outside-window.mjs";
 import r13 from "./r13-overlay-narrower-than-content.mjs";
+import r14 from "./r14-baseline.mjs";
 
 /** Every rule: { id, name, severity (1 broken · 2 hard to use · 3 off by a pixel or two), when?(viewport), run(page, ctx) }. */
-export const RULES = [r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13];
+export const RULES = [r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14];

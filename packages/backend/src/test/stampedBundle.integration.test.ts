@@ -310,6 +310,10 @@ describe.skipIf(!isTestDb)("what bundle_stamp_clash cannot see (pinned: the gap 
 describe.skipIf(!isTestDb)("the rules of the merge, on a database", () => {
   const shared = async (p: Peer) => (await onNode(p.node, async () => (await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND source_type = 'manual' AND node_type = 'content' AND title LIKE 'A %' ORDER BY created_at LIMIT 1`, [p.ws])).rows[0]!));
   const titleHeads = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ value: string }>(`SELECT value FROM sync_stamp_heads WHERE workspace_id = $1 AND row_key = $2 AND field = 'title' ORDER BY value`, [p.ws, id])).rows.map((r) => r.value));
+  /** A note's title writes of other generations than the one it is in: kept on its stamp row (`kept_value`) or as heads, with their values. */
+  const titleKept = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ gen: number; value: string }>(
+    `SELECT gen, kept_value ->> 'text' AS value FROM sync_stamps WHERE workspace_id = $1 AND row_key = $2 AND field = 'title' AND gen < sync_note_gen($1, $2::uuid)
+     UNION ALL SELECT gen, value FROM sync_stamp_heads WHERE workspace_id = $1 AND row_key = $2 AND field = 'title' AND gen < sync_note_gen($1, $2::uuid) ORDER BY 1, 2`, [p.ws, id])).rows);
   const titleOf = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE id = $1`, [id])).rows[0]?.title ?? null);
   const edit = (p: Peer, id: string, title: string) => onNode(p.node, () => p.call("PATCH", `/api/nodes/${id}`, { title }));
   const purgeAndRemake = (p: Peer, id: string, title: string) => onNode(p.node, async () => {
@@ -335,7 +339,7 @@ describe.skipIf(!isTestDb)("the rules of the merge, on a database", () => {
 
   // Since generations (migration 262): C's edit is of the first generation, which B's delete ended and its creation started anew; it is a head of the second on no
   // node (it is the rescue of the first, dbRescue.ts), and nothing is sent again
-  it("... and a write the deleter had NOT seen is of the earlier generation: a head on no node, the new value on every node", async () => {
+  it("... and a write the deleter had NOT seen is of the earlier generation: shown on no node, kept with its value on every node alike (its rescue), the new value on every node", async () => {
     const { a, b, c } = await cluster(8);
     const { id } = await shared(a);
     await purgeAndRemake(b, id, "made again by B"); // B deletes without anyone's edit
@@ -343,7 +347,12 @@ describe.skipIf(!isTestDb)("the rules of the merge, on a database", () => {
     await exchange(b, a); await exchange(c, a); await exchange(a, b); await exchange(a, c);
     await exchange(c, a); await exchange(a, b);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
-    for (const p of [a, b, c]) { expect(await titleOf(p, id)).toBe("made again by B"); expect(await titleHeads(p, id)).toEqual([]); }
+    for (const p of [a, b, c]) {
+      expect(await titleOf(p, id)).toBe("made again by B");
+      // C's title is the first generation's rescue (permanent-delete redesign §2.1, batch 4): kept, value and all, on every node, beside the second generation's
+      // title, which follows its creation (expectSame above compares the stamps and heads themselves)
+      expect(await titleKept(p, id), p.name).toEqual([{ gen: 1, value: "edited by C meanwhile" }]);
+    }
   }, 400_000);
 
   it("what comes from another device is in this device's structure log, with the origin and the author of the write; the log itself is never part of a bundle", async () => {

@@ -185,7 +185,7 @@ function TagRow({ node, tags, onToggleTag, expandedTagId, cardId, readOnly }: Pr
         <Pressable type="button" className="prop-tag prop-tag--add tap-target" disabled={busy} onClick={() => setAdding(true)}
           aria-label={applied.length > 0 ? t("Add a tag") : undefined}
           title={applied.length > 0 ? t("Add a tag") : undefined}>
-          <Plus size={12} aria-hidden="true" />{applied.length === 0 && <> {t("Tag")}</>}
+          <Plus size={12} aria-hidden="true" />{applied.length === 0 && t("Tag")}
         </Pressable>
       )}
       {confirming && (

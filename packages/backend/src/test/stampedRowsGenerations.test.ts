@@ -1,6 +1,6 @@
 // The database form of a row's merge (spine/stampedMerge/rows.ts mergeRow) against the pure store (store.ts) on what the earlier generations of a row made again
 // leave behind (permanent-delete redesign §2.4, §2.11; the owner's Q1): a write of the first generation that its delete had NOT held is never shown and is the rescue
-// list's (the store: `rescue`; rows.ts: `earlier`, which dbRows.ts reports, and stores from batch 4 on); one its delete held is ended, in both. stampedMergeAlgebra
+// list's (the store: `rescue`; rows.ts: `earlier`, which dbRows.ts reports and stores); one its delete held is ended, in both. stampedMergeAlgebra
 // compares what the two show, which these writes never are, so it could not tell the two apart here. Each case with its control. No database.
 import { describe, expect, it } from "vitest";
 import { type Store, createRow, deleteRow, mergeStore, rescue, writeField } from "../spine/stampedMerge/store.js";
@@ -64,5 +64,34 @@ describe("an earlier generation's writes, in the database form and the store", (
     const both = mergeStore(writeField(made, title, st("A", 2), { value: "A's" }), writeField(made, title, st("B", 1), { value: "B's" })).store;
     const store = createRow(deleteRow(both, row, st("A", 3)), row, st("A", 4), { title: "t2" });
     expect(rescue(store, row.table, row.row), "the store: nothing to rescue").toEqual([]);
+  });
+});
+
+// A write of a LATER generation than the row is in on this node: A deleted N for good, made it again and retitled it; this node holds N alive in its first
+// generation and takes the retitle before the delete and the creation (a bundle in segments, a snapshot's pages). It is not shown, and it is not lost: rows.ts
+// lists it in `pending` (the core's pending, §2.2 point 2), which dbRows.ts stores beside the shown heads; once the delete and the creation arrive it is the title.
+describe("a later generation's write that arrives before its creation", () => {
+  const c = (s: Stamp, gen: number, extra: Partial<Cell> = {}): Cell => ({ stamp: s, saw: {}, deleted: false, value: {}, gen, ...extra });
+  const local: RowState = { star: [c(st("A", 1), 1)], own: new Map(), creation: new Map([["title", "t"]]) };
+  const retitle = c(st("A", 5), 2, { value: "A's second title", saw: { A: 4 } });
+  it("is pending, not shown; once its creation arrives it is the title shown", () => {
+    const r = mergeRow(local, { star: [c(st("A", 1), 1)], own: new Map([["title", [retitle]]]), creation: new Map() });
+    if ("rejected" in r) throw new Error(r.rejected);
+    expect(r.fields.get("title")!.map((x) => x.value), "shown: the first generation's title").toEqual(["t"]);
+    expect((r.pending.get("title") ?? []).map((x) => stampKey(x.stamp)), "kept for its generation").toEqual(["A:5"]);
+    // what the database then holds of the row, with the delete and the creation arriving later
+    const held: RowState = { star: r.star, own: new Map([["title", [...r.fields.get("title")!, ...r.pending.get("title")!]]]), creation: new Map([["title", "t"]]) };
+    const later = mergeRow(held, {
+      star: [c(st("A", 4), 2), c(st("A", 3), 1, { deleted: true, value: null, saw: { A: 1 }, meta: { seen: { A: 2 } } })], own: new Map(), creation: new Map([["title", "t2"]]),
+    });
+    if ("rejected" in later) throw new Error(later.rejected);
+    expect(later.fields.get("title")!.map((x) => x.value), "the retitle of the second generation").toEqual(["A's second title"]);
+    expect(later.pending.size, "nothing waits any more").toBe(0);
+  });
+  it("control: a write of the generation the row is in is shown, not pending", () => {
+    const r = mergeRow(local, { star: [c(st("A", 1), 1)], own: new Map([["title", [{ ...retitle, gen: 1, saw: { A: 1 } }]]]), creation: new Map() });
+    if ("rejected" in r) throw new Error(r.rejected);
+    expect(r.fields.get("title")!.map((x) => x.value)).toEqual(["A's second title"]);
+    expect(r.pending.size).toBe(0);
   });
 });

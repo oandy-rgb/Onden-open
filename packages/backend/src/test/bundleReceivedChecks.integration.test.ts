@@ -245,8 +245,9 @@ describe.skipIf(!isTestDb)("received anchors and paragraph rows are checked befo
     };
     const kept: Array<[string, (x: ChangeBundle) => void]> = [
       ["a note's kept parent that is not an id", (x) => life(x, "content_nodes", "parent", "x")],
+      // a key of a JSON column never keeps its value on a stamp, of any row (dbUnits.ts mayKeepValue; migration 264's CHECK says the same)
+      ["a value kept on a key of a JSON column", (x) => life(x, "content_nodes.tag_schema", "key:x", "1")],
       ["a space's kept owner that is not an id", (x) => life(x, "spaces", "owner", "x")],
-      ["a value kept on a table that keeps none", (x) => life(x, "content_nodes", "title", "a title")],
     ];
     for (const [name, spoil] of kept) {
       const spoilt = structuredClone(bundle);

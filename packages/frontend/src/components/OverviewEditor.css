@@ -120,7 +120,14 @@
 .note-document .note-meta-line > .title-tag-row--empty { flex-wrap: nowrap; }
 /* nowrap: folded to max-width 0 (below), 「標籤」 would break a character per line and make
  * the line taller, so the note jumped each time the pointer came near the title. */
-.note-document .obsidian-prop-strip .prop-tag--add { color: var(--ac-muted); border: 0; gap: var(--ac-space-2); white-space: nowrap; font-family: inherit; }
+.note-document .obsidian-prop-strip .prop-tag--add { color: var(--ac-muted); border: 0; white-space: nowrap; font-family: inherit; }
+/* The words of the line that start with an icon (🔒 只有我, ＋ 標籤) are inline text, not their usual inline-flex:
+ * a flex box takes its baseline from its first item, the icon, which has none, so on a touch screen (the line
+ * aligns its words by baseline, below) they stood a pixel or two off 「剛剛修改」. Layout audit R14 checks it. */
+.note-document .note-meta-line :is(.space-chip, .prop-tag--add) { display: inline-block; line-height: inherit; white-space: nowrap; }
+.note-document .note-meta-line :is(.space-chip, .prop-tag--add) > svg { display: inline-block; vertical-align: -0.1em; }
+/* The space between icon and words is the flex gap they had (an inline box has no gap); a lone ＋ (the note has tags) has no words after it. */
+.note-document .note-meta-line :is(.space-chip, .title-tag-row--empty .prop-tag--add) > svg { margin-inline-end: var(--ac-space-2); }
 @media (hover: hover) {
   .note-document .prop-tag--applied:not(:hover, :focus-within, :has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { opacity: 0; }
 }
@@ -170,7 +177,7 @@
   .note-document .note-meta { margin: var(--ac-space-4) 0 var(--ac-space-2); }
   .note-document .note-meta-line { min-height: var(--onden-tap); align-items: baseline; row-gap: var(--ac-space-8); }
   .note-document .note-meta-line > .title-tag-row { --meta-inner-gap: var(--ac-space-5); align-items: baseline; row-gap: var(--ac-space-8); }
-  .note-document .note-meta-line .prop-tag--add { min-width: var(--ac-control-md); justify-content: center; }
+  .note-document .note-meta-line .prop-tag--add { min-width: var(--ac-control-md); text-align: center; }
   .note-document .note-meta-line :is(.space-chip, .note-history-link, .prop-tag-name, .prop-tag--add)::after {
     inset: auto -6px;
     top: -2px;

@@ -7,6 +7,7 @@
 // yet (anchorsReplicated "round 10, 4 (stamps)", two and three nodes, it.fails; README 「接上傳輸前必須完成」, waiting for the owner's choice): a seed that empties a
 // parent and makes its row again under the same id before the child arrives somewhere is red here for that reason (seeds 989453, and 304781 on PR #2043's branch).
 // A red prints what each node holds that the other does not (whatDiffers), every unit of it, not the cut assertion message.
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -83,6 +84,50 @@ describe.skipIf(!isTestDb)("a write relayed past a withheld one", () => {
     expect(await titleOn(c!)).toBe("A write 6");
     const again = await exchange(b!, c!);
     expect({ stored: again.stored, created: again.created, removed: again.removed }).toEqual({ stored: 0, created: 0, removed: 0 });
+  }, 600_000);
+});
+
+// Issue #2536 (seed 883142 of base 883141), written out. B's `have` of A stops before a write A withholds from it, so B's progress of A (what migration 240 adds
+// to a note's delete `seen`) is below A's later body edit, which B holds anyway: C wrote over that edit (its `saw` names it) and B took C's. B then deletes the
+// note for good. The delete held A's edit (the model's DeleteHeld is the `saw` a write on top of the heads would carry: unit.ts sawOf, C's `saw` included), but
+// a `seen` made only of the heads' own stamps and B's progress did not say so. A, which never took C's edit, kept its own as unended (with its value, since
+// migration 264), and B and C never held it again: the three did not converge.
+describe.skipIf(!isTestDb)("a delete holds what the heads it held had seen", () => {
+  it("A edits a note past a write it withholds from B, C edits over A's edit, B deletes the note for good: no node keeps A's edit; one more round and a full resend store nothing", async () => {
+    const peers = await threePeers(open);
+    const [a, b, c] = peers;
+    const note = randomUUID();
+    await onNode(b!.node, () => b!.call("POST", "/api/nodes", { id: note, title: "held through C", markdown: "# B\n\nfirst", space_id: b!.space }));
+    await exchange(b!, a!);
+    await exchange(b!, c!);
+    // A's write B may not see, then A's edit of the note: A's bundle to B withholds the first, so B's `have` of A (its progress) stays below the edit
+    await onNode(a!.node, () => writeAsOwner(a!, `UPDATE content_nodes SET title = 'withheld from the owner''s scope' WHERE id = $1`, [peers.secretNote]));
+    await onNode(a!.node, () => a!.call("PATCH", `/api/nodes/${note}`, { markdown: "# B\n\nfirst\nA's edit" }));
+    await exchange(a!, b!);
+    await exchange(a!, c!);
+    // C edits over A's edit; B takes C's (its body head is now C's, whose `saw` names A's edit)
+    await onNode(c!.node, () => c!.call("PATCH", `/api/nodes/${note}`, { markdown: "# B\n\nfirst\nA's edit\nC's edit" }));
+    await exchange(c!, b!);
+    await onNode(b!.node, async () => {
+      await b!.call("DELETE", `/api/nodes/${note}`);
+      const plan = (await b!.call("GET", `/api/nodes/${note}/purge-preview`)) as { ids: string[] };
+      await b!.call("POST", `/api/nodes/${note}/purge`, { expected_ids: plan.ids });
+    });
+    await exchange(b!, a!);
+    const bodyStamps = (p: Peer) => onNode(p.node, async () => (await q<{ origin: string; seq: string }>(
+      `SELECT origin, seq::text FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'
+       UNION ALL SELECT origin, seq::text FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [p.ws, note])).rows);
+    expect(await bodyStamps(a!), "B's delete held A's edit (C's edit, which B held, had seen it): A keeps nothing of the note's body").toEqual([]);
+    for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+    const saws = await Promise.all(peers.map(sawsOf));
+    expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+    expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+    for (const x of peers) for (const y of peers) if (x !== y) {
+      const again = await exchange(x, y);
+      expect({ stored: again.stored, created: again.created, removed: again.removed }, `${x.name} to ${y.name}, one more round`).toEqual({ stored: 0, created: 0, removed: 0 });
+      const all = await resendAll(x, y);
+      expect({ stored: all.stored, created: all.created, removed: all.removed }, `${x.name} to ${y.name}, everything again`).toEqual({ stored: 0, created: 0, removed: 0 });
+    }
   }, 600_000);
 });
 

@@ -87,9 +87,10 @@ const SKIP_AUTHED = (p: string) => p.startsWith("/api/auth") || p === "/api/even
 const SKIP_ALL = (p: string) => p.startsWith("/api/auth") || p.startsWith("/api/tasks");
 
 // Mirrors index.ts isPublicRead: /health, GET /api/site, GET /api/media/* and the
-// live site's search index GET /api/site/search.idx/*.
+// live site's search index GET /api/site/search.idx/*; and, while the own-node transport is on (this test switches it on),
+// GET /api/peer/node (app.ts PEER_PUBLIC_PATHS: the centre's node id, which a device asks after its credential stopped working).
 const PUBLIC = (p: string) =>
-  p === "/health" || p === "/api/site" || p.startsWith("/api/media/") || p.startsWith("/api/site/search.idx/");
+  p === "/health" || p === "/api/site" || p.startsWith("/api/media/") || p.startsWith("/api/site/search.idx/") || p === "/api/peer/node";
 
 describe.skipIf(!isTestDb)("permission matrix (real app, DB)", () => {
   let WS = "";

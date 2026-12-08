@@ -11,6 +11,7 @@
 //     pass skips a calendar tried in the last PASS_MIN_AGE_MS.
 
 import { startPeriodicJob } from "../../backgroundJobs.js";
+import { onlyOnDuty } from "../../services/dutyNode.js";
 import { log } from "../../logger.js";
 import { isTest } from "../../config.js";
 import { addDays, localDayId } from "../../localDay.js";
@@ -107,7 +108,8 @@ export async function refreshDueCalendars(): Promise<number> {
 /** Every 15 minutes; the first pass runs shortly after boot, so a server that was
  *  down catches up at once. exclusive: one process runs it at a time. */
 export function startCalendarScheduler(): void {
-  startPeriodicJob({ name: "external-calendars", everyMs: PASS_INTERVAL_MS, runFirstAfterMs: 10_000, exclusive: true }, async () => {
+  // only on the node on duty (services/dutyNode.ts): outside calendars are written on one of the owner's nodes
+  startPeriodicJob({ name: "external-calendars", everyMs: PASS_INTERVAL_MS, runFirstAfterMs: 10_000, exclusive: true }, onlyOnDuty(async () => {
     await refreshDueCalendars().catch((e) => log.error("external_calendars", "pass failed", { err: e instanceof Error ? e.name : "error" }));
-  });
+  }));
 }

@@ -996,6 +996,7 @@ export interface SyncPeers {
   credential: string | null;
   credential_hash: string | null;
   credential_used_at: Timestamp | null;
+  duty_taken_at: Timestamp | null;
   failures: Generated<number>;
   hub_url: string | null;
   id: Generated<string>;

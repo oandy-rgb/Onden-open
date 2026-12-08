@@ -2,7 +2,9 @@
 // services/peerAdmission.ts. The desktop's join screen calls these through routes/peer.ts (/api/peer/hub/*), signed in as the owner of this database.
 //
 //   joinScreenState   what the screen shows: nothing started, waiting for the phone (QR text, six digits), added (ready to take the notes), joined
-//   startPairing      the owner typed the centre's address: make S, ask the centre for a request, show its QR code and digits
+//   startPairing      the owner typed the centre's address: make S, ask the centre for a request, show its QR code and digits. `rebuilt`: route A of §3.6, the
+//                     owner rebuilt the server from this computer's snapshot file and pairs it as joined (only after the server was seen restored, and only
+//                     with the warning confirmed: `understood`)
 //   collectOnce       ask the centre once whether the owner confirmed on the phone; when yes, keep the credential (the `hub` row)
 //   joinHub           take the centre's snapshot into this empty database and tell the centre the cut
 //   cancelPairing     forget the pairing that is waiting (S is gone; the request runs out on the centre)
@@ -32,7 +34,7 @@ import { CodedStatusError, type RefusalStatus } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
 import { callHub, centreCodeOf, hubAddress } from "./hubCall.js";
-import { pairingCode, peerTransportOn } from "./peerAdmission.js";
+import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
 import { exchangeWithHub, thisDevice, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken } from "./peerExchange.js";
 import { hubSyncOf, scheduleAfter, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
 import type { PeerHubSync } from "@onden/markdown/contract";
@@ -62,11 +64,12 @@ type HubLink = { hubUrl: string; credential: string; hubNode: string; workspaceI
 
 type JoinScreenState =
   | { state: "none" }
-  | { state: "pairing"; hubUrl: string; qr: string; code: string; expiresInSeconds: number }
+  | { state: "pairing"; hubUrl: string; qr: string; code: string; expiresInSeconds: number; rebuilt: boolean }
   | { state: "added"; hubUrl: string }
   | { state: "joined"; hubUrl: string; sync: PeerHubSync };
 
-type Pending = { hubUrl: string; requestId: string; secret: string; code: string; expiresAt: number };
+/** `rebuilt`: route A of §3.6 (this computer pairs as joined with a server rebuilt from its snapshot file). */
+type Pending = { hubUrl: string; requestId: string; secret: string; code: string; expiresAt: number; rebuilt: boolean };
 let pending: Pending | null = null;
 
 /** This device's `hub` row, or null before a credential was collected. Changes nothing.
@@ -80,18 +83,22 @@ async function readHubLink(): Promise<HubLink | null> {
   } : null;
 }
 
-/** What the join screen shows now, for the owner of this database. A pairing whose 10 minutes ran out reads as nothing started. Changes nothing.
+/** What the join screen shows now, for the owner of this database. A pairing whose 10 minutes ran out reads as nothing started; a pairing waiting comes first
+ *  (a rebuilt server's pairing waits while the old link is still kept). Changes nothing.
  *    const { state } = await joinScreenState(owner) */
 export async function joinScreenState(actor: ActorCtx): Promise<JoinScreenState> {
   await requireOwnerPerson(actor, "peer_owner_only", OWNER_ONLY);
   const link = await readHubLink();
+  if (pending && pending.expiresAt > Date.now()) {
+    return { state: "pairing", hubUrl: pending.hubUrl, qr: `${pending.hubUrl}/?pair=${pending.requestId}`, code: pending.code, expiresInSeconds: Math.ceil((pending.expiresAt - Date.now()) / 1000), rebuilt: pending.rebuilt };
+  }
   if (link?.joined) return { state: "joined", hubUrl: link.hubUrl, sync: hubSyncOf((await readScheduleRow())!) };
   if (link) return { state: "added", hubUrl: link.hubUrl };
-  if (pending && pending.expiresAt > Date.now()) {
-    return { state: "pairing", hubUrl: pending.hubUrl, qr: `${pending.hubUrl}/?pair=${pending.requestId}`, code: pending.code, expiresInSeconds: Math.ceil((pending.expiresAt - Date.now()) / 1000) };
-  }
   return { state: "none" };
 }
+
+/** The refusals after which this computer's server is another node than the one it paired with (§3.6): it was restored from a backup (or replaced). */
+const HUB_RESTORED_CODES = new Set(["peer_hub_changed", "peer_hub_restored"]);
 
 /** This database's node id; a database that never wrote has none yet and takes one the way every first write does (migration 190 sync_lock_clock). */
 async function ownNodeId(): Promise<string> {
@@ -120,26 +127,40 @@ async function answerOf<T>(response: Response): Promise<T> {
 /** Start pairing: this database must be empty (it will hold the centre's notes; `join_not_empty` and the other answers of GET /api/snapshot/readiness), and
  *  not paired yet (`peer_already_paired`). Makes S, asks the centre at `hubUrl` for a request (POST /api/peer/pair/request), and answers what the screen
  *  shows: the QR text (the centre's address and the request id; never S) and the six digits. A pairing already waiting is replaced.
- *    const shown = await startPairing(owner, { hubUrl: "https://onden.tail1234.ts.net", name: "辦公室的筆電" }) */
-export async function startPairing(actor: ActorCtx, input: { hubUrl: string; name: string }): Promise<JoinScreenState> {
+ *  ROUTE A OF §3.6 (`rebuilt`): the owner's server was restored from a backup, and instead of joining again (route B, services/peerRejoin.ts) the owner
+ *  rebuilt the server from this computer's snapshot file. This computer is not empty then and keeps its notes: it pairs as joined. Allowed only when its last
+ *  exchange found the server restored (`peer_hub_not_restored` otherwise), and only with the warning confirmed (`understood`: the server's version history,
+ *  older handwriting, pictures and files are gone, this computer has none of them; `peer_rebuild_unconfirmed` otherwise). The old link stays until the
+ *  centre answers (collectOnce replaces it).
+ *    const shown = await startPairing(owner, { hubUrl: "https://onden.tail1234.ts.net", name: "辦公室的筆電" })
+ *    const again = await startPairing(owner, { hubUrl, name, rebuilt: true, understood: true }) */
+export async function startPairing(actor: ActorCtx, input: { hubUrl: string; name: string; rebuilt?: boolean; understood?: boolean }): Promise<JoinScreenState> {
   await requireOwnerPerson(actor, "peer_owner_only", OWNER_ONLY);
   const hubUrl = hubAddress(input.hubUrl);
-  if (await readHubLink()) throw refuse(409, "peer_already_paired", "this computer is joined to a server already");
-  const readiness = await snapshotReadiness(actor);
-  if (!readiness.ready) throw refuse(409, readiness.code, "this computer cannot take another server's notes now");
+  const rebuilt = input.rebuilt === true;
+  if (rebuilt) {
+    if (input.understood !== true) throw refuse(422, "peer_rebuild_unconfirmed", "rebuilding the server from this computer loses the server's history and files: confirm the warning first");
+    const row = await readScheduleRow();
+    if (!row?.joined_from || !HUB_RESTORED_CODES.has(row.last_refusal_code ?? "")) throw refuse(409, "peer_hub_not_restored", "this computer's server was not seen restored from a backup");
+  } else {
+    if (await readHubLink()) throw refuse(409, "peer_already_paired", "this computer is joined to a server already");
+    const readiness = await snapshotReadiness(actor);
+    if (!readiness.ready) throw refuse(409, readiness.code, "this computer cannot take another server's notes now");
+  }
   const secret = randomBytes(32).toString("base64url");
   const secretHash = sha256Hex(secret);
   const answer = await answerOf<{ requestId: string; expiresInSeconds: number }>(await callHub(hubUrl, "/api/peer/pair/request", {
     method: "POST", json: { node: await ownNodeId(), kind: "desktop", name: input.name, secretHash },
   }));
-  pending = { hubUrl, requestId: answer.requestId, secret, code: pairingCode(answer.requestId, secretHash), expiresAt: Date.now() + answer.expiresInSeconds * 1000 };
+  pending = { hubUrl, requestId: answer.requestId, secret, code: pairingCode(answer.requestId, secretHash), expiresAt: Date.now() + answer.expiresInSeconds * 1000, rebuilt };
   return joinScreenState(actor);
 }
 
 /** Ask the centre once whether the owner confirmed (POST /api/peer/pair/collect with S). Confirmed: the credential is kept in the `hub` row and S is
  *  forgotten (state `added`). Not yet: the state is unchanged. Any other answer forgets the pairing and is passed on: the request was voided by three wrong
  *  numbers (409 `peer_request_voided`), its time ran out (410 `peer_request_expired`), or the centre no longer knows it (404 `peer_request_unknown`). A lost
- *  answer is harmless: asking again collects a new credential, and the lost one opens nothing.
+ *  answer is harmless: asking again collects a new credential, and the lost one opens nothing. A route-A pairing (startPairing `rebuilt`) replaces the link to
+ *  the restored server with the rebuilt one, joined already, and admits it as a sender here (services/peerAdmission.ts admitRebuiltHub).
  *    const next = await collectOnce(owner)   // the screen asks every 2 seconds while it shows the QR code */
 export async function collectOnce(actor: ActorCtx): Promise<JoinScreenState> {
   await requireOwnerPerson(actor, "peer_owner_only", OWNER_ONLY);
@@ -152,11 +173,29 @@ export async function collectOnce(actor: ActorCtx): Promise<JoinScreenState> {
     if (pending === asked) pending = null;
     throw centreRefusal(response.status, body);
   }
-  const { credential, hubNode, workspaceId } = await answerOf<{ credential: string; hubNode: string; workspaceId: string }>(response);
+  const { credential, hubNode, workspaceId, rebuilt } = await answerOf<{ credential: string; hubNode: string; workspaceId: string; rebuilt?: boolean }>(response);
   const name = cutToUnits(new URL(asked.hubUrl).hostname, DEVICE_NAME_MAX);
   const ownNode = await ownNodeId();
+  const ownWorkspace = await getWorkspaceId();
+  // route A: the centre must say it was built from this computer, in this computer's workspace. It cannot say otherwise for a request this computer made
+  // (a node it was not built from and already holds is refused as peer_node_known), so this only guards a centre that answers wrongly
+  if (asked.rebuilt && (rebuilt !== true || workspaceId !== ownWorkspace)) {
+    if (pending === asked) pending = null;
+    throw refuse(409, "peer_not_rebuilt", "that server was not built from this computer's notes");
+  }
   // under this database's event lock, as every write of it is
-  await withEventTransaction(await getWorkspaceId(), async () => {
+  await withEventTransaction(ownWorkspace, async () => {
+    if (asked.rebuilt) {
+      // the link to the restored server becomes the link to the rebuilt one, joined from the start (this computer holds its notes), with nothing of the old
+      // exchanges kept (turn codes, outcomes, backoff, the duty), and the rebuilt server is admitted as a sender of this workspace
+      await admitRebuiltHub(workspaceId, hubNode);
+      await db.updateTable("sync_peers").set({
+        workspace_id: workspaceId, peer_node: hubNode, own_node_at_pairing: ownNode, name, kind: "server", hub_url: asked.hubUrl, credential, joined_cut: "0", joined_from: hubNode,
+        turn: null, turn_pending: null, last_success_at: null, last_attempt_at: null, last_refusal_code: null, last_refusal_at: null, last_peer_have: null,
+        next_try_at: null, failures: 0, duty_taken_at: null,
+      }).where("peer_role", "=", "hub").execute();
+      return;
+    }
     await db.insertInto("sync_peers")
       .values({ workspace_id: workspaceId, peer_role: "hub", peer_node: hubNode, own_node_at_pairing: ownNode, name, kind: "server", hub_url: asked.hubUrl, credential })
       .execute();
@@ -225,6 +264,12 @@ function hubTransportOf(link: HubLink): HubTransport {
     have: (ask) => post<HubHave>("have", ask),
     pull: (ask) => post<ChangeBundlePage[]>("pull", ask, BUNDLE_TIMEOUT_MS),
     push: (ask) => post<Taken>("push", ask, BUNDLE_TIMEOUT_MS),
+    // without the credential: the centre no longer knows it (a public path, services/peerAdmission.ts centreNode)
+    node: async () => {
+      const res = await callHub(link.hubUrl, "/api/peer/node", { method: "GET" });
+      const body = await res.json().catch(() => null) as { node?: unknown } | null;
+      return res.ok && typeof body?.node === "string" ? body.node : null;
+    },
   };
 }
 
@@ -233,8 +278,8 @@ function hubTransportOf(link: HubLink): HubTransport {
  *  lock (withEventTransaction) like the row's other writes (collectOnce, joinHub); no event: the row is node-local (src/spine/syncClasses.json). */
 const hubRowRecords: HubRecords = {
   read: async (): Promise<HubRecord | null> => {
-    const row = await db.selectFrom("sync_peers").select(["peer_node", "own_node_at_pairing", "turn", "turn_pending"]).where("peer_role", "=", "hub").executeTakeFirst();
-    return row ? { hubNode: row.peer_node, ownNodeAtPairing: row.own_node_at_pairing, turn: row.turn, offered: row.turn_pending } : null;
+    const row = await db.selectFrom("sync_peers").select(["peer_node", "own_node_at_pairing", "turn", "turn_pending", "duty_taken_at"]).where("peer_role", "=", "hub").executeTakeFirst();
+    return row ? { hubNode: row.peer_node, ownNodeAtPairing: row.own_node_at_pairing, turn: row.turn, offered: row.turn_pending, duty: row.duty_taken_at !== null } : null;
   },
   keepOffer: (workspaceId, code) => writeHubRow(workspaceId, { turn_pending: code }),
   keepTurn: (workspaceId, code) => writeHubRow(workspaceId, { turn: code, turn_pending: null }),

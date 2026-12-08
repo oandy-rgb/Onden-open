@@ -113,20 +113,32 @@ function sameCode(expected: string, typed: unknown): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** The node a request names must be new to this centre. A joiner is an empty database whose node id was just made, so an id this centre already holds in
- *  sync_origins is another thing: this centre's own id from before a restore (`self-restore`), an origin a snapshot or another node brought, or a sender
- *  already admitted. Admitting it would raise an id no node uses any more to a sender, or (a `self-restore` row, which spine/stampedImport.ts admitSyncNode
- *  leaves as it is) answer "added" for a device whose every bundle is then refused as `bundle_unknown_sender`. Refused with 409 `peer_node_known`, before
- *  anything is written. The one id already held that passes is a device's own, admitted by an earlier confirmation whose credential was never used: that
- *  device asks again (it lost S, or its answer) and is paired again in place.
- *    await assertNodeNew(workspaceId, request.node) */
-async function assertNodeNew(workspaceId: string, node: string): Promise<void> {
+/** The node a request names must be new to this centre, or be the node this centre was built from (route A of §3.6). A joiner is an empty database whose
+ *  node id was just made, so an id this centre already holds in sync_origins is another thing: this centre's own id from before a restore (`self-restore`), an
+ *  origin a snapshot or another node brought, or a sender already admitted. Admitting it would raise an id no node uses any more to a sender, or (a
+ *  `self-restore` row, which spine/stampedImport.ts admitSyncNode leaves as it is) answer "added" for a device whose every bundle is then refused as
+ *  `bundle_unknown_sender`. Refused with 409 `peer_node_known`, before anything is written. Two ids already held pass:
+ *    "new"      a device's own, admitted by an earlier confirmation whose credential was never used: that device asks again (it lost S, or its answer) and is
+ *               paired again in place
+ *    "rebuilt"  the node this centre's own join came from (sync_join done, `source_node`): the owner opened that device's snapshot file on this empty server
+ *               (§3.6 route A), so the device holds this centre's notes already and pairs as joined, with no snapshot (`confirmPairing`). Its sync_origins
+ *               row is the join's ('snapshot'), so its bundles are taken without admitting it again.
+ *    const kind = await pairingKindOf(workspaceId, request.node)   // "new" | "rebuilt" */
+async function pairingKindOf(workspaceId: string, node: string): Promise<"new" | "rebuilt"> {
   const known = await db.selectFrom("sync_origins").select("vouched_by").where("workspace_id", "=", workspaceId).where("origin", "=", node).executeTakeFirst();
-  if (!known) return;
+  if (!known) return "new";
+  if (known.vouched_by === "snapshot" && await builtFrom(workspaceId) === node) return "rebuilt";
   const unusedPairing = known.vouched_by === "admitted" && await db.selectFrom("sync_peers").select("id")
     .where("workspace_id", "=", workspaceId).where("peer_role", "=", "device").where("peer_node", "=", node)
     .where("credential_used_at", "is", null).where("revoked_at", "is", null).executeTakeFirst();
   if (!unusedPairing) throw refuse(409, "peer_node_known", "this server knows that device's id already; the device starts afresh");
+  return "new";
+}
+
+/** The node this centre's workspace was filled from by a finished snapshot join (sync_join), or null when it was not. Reads only. */
+async function builtFrom(workspaceId: string): Promise<string | null> {
+  const join = await db.selectFrom("sync_join").select(["source_node", "state"]).where("workspace_id", "=", workspaceId).executeTakeFirst();
+  return join?.state === "done" ? join.source_node : null;
 }
 
 type PairingRequestInput = { node: string; kind: PeerKind; name: string; secretHash: string };
@@ -144,7 +156,7 @@ async function assertRoomForRequest(workspaceId: string, fromAddress: string | n
 
 /** Step 2 of §3.1, anonymous: a device asks to be admitted. Writes one request good for 10 minutes (by the database's clock) and answers its id, which the
  *  device puts in its QR code. Refused, with nothing written, when the input is not what a device sends (400), when the node is this centre itself (409
- *  `peer_node_is_self`), when this centre knows the node already (409 `peer_node_known`, `assertNodeNew`), or when this centre holds 3 open requests or the request's address (authClientIp.ts clientAddress of `headers`) made 5 in the last 10 minutes (409 `peer_requests_full`). Those checks run
+ *  `peer_node_is_self`), when this centre knows the node already (409 `peer_node_known`, `pairingKindOf`; the node this centre was built from passes), or when this centre holds 3 open requests or the request's address (authClientIp.ts clientAddress of `headers`) made 5 in the last 10 minutes (409 `peer_requests_full`). Those checks run
  *  once before the workspace's event lock is taken (a flood of requests does not queue behind it) and the limits again under it (two at once do not both pass).
  *    const { requestId, expiresInSeconds } = await requestPairing({ node, kind: "desktop", name: "辦公室的筆電", secretHash }, c.req.raw.headers) */
 export async function requestPairing(input: PairingRequestInput, headers: Headers): Promise<{ requestId: string; expiresInSeconds: number }> {
@@ -155,7 +167,7 @@ export async function requestPairing(input: PairingRequestInput, headers: Header
   }
   if (input.node === (await localNodeId().catch(() => null))) throw refuse(409, "peer_node_is_self", "this server is not paired with itself");
   const workspaceId = await getWorkspaceId();
-  await assertNodeNew(workspaceId, input.node);
+  await pairingKindOf(workspaceId, input.node);
   await assertRoomForRequest(workspaceId, fromAddress);
   return withEventTransaction(workspaceId, async () => {
     await assertRoomForRequest(workspaceId, fromAddress);
@@ -190,13 +202,16 @@ function requireOpen(row: RequestRow | null): RequestRow {
 
 /** Step 4, for the owner's signed-in page: what the request says (the name and kind the device gave), how long ago it was made and how long it is good for,
  *  by the database's clock. How long ago is there so an owner sent a link to someone else's request can tell it is not the one they just started. Never its
- *  six digits (the owner reads them on the device and types them), its address or its node id. A request that is not open answers why (see the top); 403 for
- *  anyone but the owner. Changes nothing.
+ *  six digits (the owner reads them on the device and types them), its address or its node id. `rebuilt`: the device is the one this server was built from
+ *  (§3.6 route A), so it is added as joined and takes no notes (the page words it so). A request that is not open answers why (see the top); 403 for anyone but
+ *  the owner. Changes nothing.
  *    const { name, kind, madeSecondsAgo, expiresInSeconds } = await readPairingRequest(owner, requestId) */
-export async function readPairingRequest(actor: ActorCtx, requestId: string): Promise<{ name: string; kind: PeerKind; madeSecondsAgo: number; expiresInSeconds: number }> {
+export async function readPairingRequest(actor: ActorCtx, requestId: string): Promise<{ name: string; kind: PeerKind; madeSecondsAgo: number; expiresInSeconds: number; rebuilt: boolean }> {
   await requireOwner(actor);
-  const request = requireOpen(await requestRow(await getWorkspaceId(), requestId, false));
-  return { name: request.name, kind: request.kind, madeSecondsAgo: Math.max(0, request.made_ago), expiresInSeconds: request.expires_in };
+  const workspaceId = await getWorkspaceId();
+  const request = requireOpen(await requestRow(workspaceId, requestId, false));
+  const rebuilt = await builtFrom(workspaceId) === request.node;
+  return { name: request.name, kind: request.kind, madeSecondsAgo: Math.max(0, request.made_ago), expiresInSeconds: request.expires_in, rebuilt };
 }
 
 /** Assumption A6 (spine/carriedTables.ts), asked before a device is admitted, before it is handed a snapshot, and inside every pull and push of the exchange
@@ -211,11 +226,12 @@ export async function assertJoinable(): Promise<void> {
  *    2. the digits are compared; other digits count one wrong attempt (the third voids the request) and that count is committed while the confirmation is
  *       refused: 409 `peer_code_mismatch`, or `peer_request_voided` for the attempt that voided it. At most MAX_WRONG_CODES comparisons fail per request.
  *    3. A6 (`peer_assumption_tables`), a node already paired and used (`peer_already_paired`), and a node this centre knows otherwise (`peer_node_known`,
- *       `assertNodeNew`: asked again here, as the request may have been made before the id came to be known)
+ *       `pairingKindOf`: asked again here, as the request may have been made before the id came to be known)
  *    4. the fresh confirmation (purpose `admit_node`) is spent, so wrong digits or a refusal above never use it up
  *    5. the node is admitted as a sender (spine/stampedImport.ts admitSyncNode, the one way a node becomes one), its sync_peers row is written with a credential
  *       hash nobody holds (collect makes the credential), and the request is marked confirmed. A device paired before whose credential was never used is paired
- *       again in place (its old row is replaced).
+ *       again in place (its old row is replaced). The device this centre was built from (§3.6 route A, `pairingKindOf` "rebuilt") is not admitted again (it is
+ *       the join's source already) and its row is written joined: it takes no snapshot.
  *    await confirmPairing(owner, requestId, "482913", c.req.header(FRESH_PROOF_HEADER)) */
 export async function confirmPairing(actor: ActorCtx, requestId: string, code: string, freshProofTicket: string | null | undefined): Promise<{ name: string; kind: PeerKind }> {
   await requireOwner(actor);
@@ -232,16 +248,19 @@ export async function confirmPairing(actor: ActorCtx, requestId: string, code: s
     if (paired && (paired.credential_used_at !== null || paired.revoked_at !== null)) {
       throw refuse(409, "peer_already_paired", "this device was added before; to add it again it starts afresh");
     }
-    await assertNodeNew(workspaceId, request.node);
+    const pairing = await pairingKindOf(workspaceId, request.node);
     await assertJoinable();
     await consumeFreshProof(actor, "admit_node", freshProofTicket);
     const own = await localNodeId();
-    await admitSyncNode(workspaceId, request.node);
+    // a device this centre was built from holds its notes already: no snapshot, joined at cut 0 (it lacks no write this centre made: A3 asks nothing of it),
+    // and its bundles are the join source's, taken without admitting it again
+    const joined = pairing === "rebuilt" ? { joined_cut: "0", joined_from: request.node } : { joined_cut: null, joined_from: null };
+    if (pairing === "new") await admitSyncNode(workspaceId, request.node);
     // a hash nobody holds: the device's first collect replaces it with the hash of the credential it is handed
     const unheld = sha256Hex(randomBytes(32).toString("base64url"));
     const peer = await db.insertInto("sync_peers")
-      .values({ workspace_id: workspaceId, peer_role: "device", peer_node: request.node, own_node_at_pairing: own, name: request.name, kind: request.kind, credential_hash: unheld })
-      .onConflict((oc) => oc.columns(["workspace_id", "peer_role", "peer_node"]).doUpdateSet({ own_node_at_pairing: own, name: request.name, kind: request.kind, credential_hash: unheld, served_cut: null }))
+      .values({ workspace_id: workspaceId, peer_role: "device", peer_node: request.node, own_node_at_pairing: own, name: request.name, kind: request.kind, credential_hash: unheld, ...joined })
+      .onConflict((oc) => oc.columns(["workspace_id", "peer_role", "peer_node"]).doUpdateSet({ own_node_at_pairing: own, name: request.name, kind: request.kind, credential_hash: unheld, served_cut: null, ...joined }))
       .returning("id").executeTakeFirstOrThrow();
     await db.updateTable("sync_peer_requests").set({ confirmed_at: sql<Date>`now()`, confirmed_by: actor.id, peer_id: peer.id }).where("id", "=", request.id).execute();
     return { admitted: request };
@@ -255,8 +274,9 @@ export async function confirmPairing(actor: ActorCtx, requestId: string, code: s
  *  credential whose answer was lost is collected again and the lost one opens nothing. Refused once the credential was first used (409
  *  `peer_credential_used`), while the owner has not confirmed (409 `peer_not_confirmed`), for a voided or expired request (see the top), and as an unknown
  *  request (404) for a wrong S or an unknown id: a photographed QR code (the id without S) learns nothing.
- *    const { credential, hubNode, workspaceId } = await collectCredential(requestId, secret) */
-export async function collectCredential(requestId: string, secret: string): Promise<{ credential: string; hubNode: string; workspaceId: string }> {
+ *  `rebuilt`: the device is the one this centre was built from and is added as joined (`confirmPairing`); the device then takes no snapshot.
+ *    const { credential, hubNode, workspaceId, rebuilt } = await collectCredential(requestId, secret) */
+export async function collectCredential(requestId: string, secret: string): Promise<{ credential: string; hubNode: string; workspaceId: string; rebuilt: boolean }> {
   if (!isUuid(requestId) || typeof secret !== "string" || secret.length < 32 || secret.length > 256) throw unknownRequest();
   const workspaceId = await getWorkspaceId();
   // under the workspace's event lock, as confirmPairing writes the row: a collect and a confirmation at once are taken one after the other
@@ -270,9 +290,9 @@ export async function collectCredential(requestId: string, secret: string): Prom
     if (!row.confirmed || !row.peer_id) throw refuse(409, "peer_not_confirmed", "the owner has not added this device yet");
     const credential = CREDENTIAL_PREFIX + randomBytes(32).toString("base64url");
     const updated = await db.updateTable("sync_peers").set({ credential_hash: sha256Hex(credential) })
-      .where("id", "=", row.peer_id).where("credential_used_at", "is", null).where("revoked_at", "is", null).returning("id").executeTakeFirst();
+      .where("id", "=", row.peer_id).where("credential_used_at", "is", null).where("revoked_at", "is", null).returning(["peer_node", "joined_from"]).executeTakeFirst();
     if (!updated) throw refuse(409, "peer_credential_used", "this device's credential was used already; to add it again it starts afresh");
-    return { credential, hubNode: await localNodeId(), workspaceId };
+    return { credential, hubNode: await localNodeId(), workspaceId, rebuilt: updated.joined_from === updated.peer_node };
   });
 }
 
@@ -472,4 +492,24 @@ export async function removeMyDevice(actor: ActorCtx, id: string): Promise<{ rem
   });
   log.info("peer", "the owner removed a device", { workspaceId, actorId: actor.id });
   return { removed: true };
+}
+
+// ── Restored centres (batch 10, second part; §3.6) ───────────────────────────────────────────────────────────────────
+
+/** GET /api/peer/node, a public path while the switch is on: this centre's node id now (null before its first write). A device asks it only after the centre
+ *  stopped accepting its credential (401, services/peerExchange.ts CREDENTIAL_REFUSED): the same id as at pairing means the device was removed; another id means
+ *  the centre was restored from a backup (a restore always takes a new id, scripts/restore.sh), possibly one older than the pairing, which holds no row of the
+ *  device. The id names this server among the owner's nodes; it opens nothing (a credential does) and pair/request is public on the same network already.
+ *    return c.json({ node: await centreNode() }) */
+export async function centreNode(): Promise<string | null> {
+  return localNodeId().catch(() => null);
+}
+
+/** On a device that pairs as joined (§3.6 route A, services/peerJoin.ts collectOnce): admit the centre `hubNode` as a sender of this device's workspace. A
+ *  centre this device was joined to by a snapshot is the join's source ('snapshot'); a centre rebuilt from this device's own snapshot file is not, and without
+ *  this every bundle it sends would be refused as `bundle_unknown_sender`. The caller runs it in the transaction that writes the new `hub` row, under the
+ *  workspace's event lock. spine/stampedImport.ts admitSyncNode is the one way a node becomes a sender; this file is where admitting is done.
+ *    await admitRebuiltHub(workspaceId, hubNode) */
+export async function admitRebuiltHub(workspaceId: string, hubNode: string): Promise<void> {
+  await admitSyncNode(workspaceId, hubNode);
 }

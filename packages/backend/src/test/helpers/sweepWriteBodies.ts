@@ -276,6 +276,8 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   // the owner's list of devices: a device the owner added, renamed and removed by the owner signed in
   "PATCH /api/peer/devices/:id": (o) => ({ params: { id: o.peerDevice }, json: { name: "Sweep laptop" } }),
   "DELETE /api/peer/devices/:id": (o) => ({ params: { id: o.peerDevice } }),
+  // the jobs with outside effects back on the caller's own server, from one of its devices
+  "POST /api/peer/devices/:id/duty-back": (o) => ({ params: { id: o.peerDevice } }),
 };
 
 /** Routes whose request cannot succeed inside the test, each with the reason. Only shrinks (ratchet). */

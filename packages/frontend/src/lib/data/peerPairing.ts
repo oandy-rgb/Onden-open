@@ -8,26 +8,35 @@
 //     const state = await peerPairing.hubState()                         // null: nothing to show here (not the desktop app, or the feature is off)
 //     await peerPairing.startPairing(hubUrl, name); await peerPairing.collect(); await peerPairing.join()
 //     const report = await peerPairing.syncNow()                         // one exchange with the server (「現在同步」); the schedule runs the same by itself
+//     await peerPairing.startRebuilt(hubUrl, name)                      // route A of §3.6, after the warning was confirmed: pair as joined with a rebuilt server
+//     await peerPairing.leave()                                          // route B and joining again: keep this computer's notes, clear it at the next start
+//     const list = await peerPairing.differences()                       // after joining again: the notes that differ from before; difference(id), putBack(id, now), finishDifferences()
+//     await peerPairing.moveDuty(true)                                   // run the jobs with outside effects here (false: back on the server)
+//   on both, where the jobs with outside effects run: const duty = await peerPairing.duty()
 //   on the server's page, Settings › My devices (the owner)
 //     const devices = await peerPairing.listDevices()                    // null: this server has no such list (the feature is off)
 //     await peerPairing.renameDevice(id, name); await peerPairing.removeDevice(id)
 
 import { useEffect, useSyncExternalStore } from "react";
-import type { PeerDevice, PeerHubSync } from "@onden/markdown/contract";
+import type { PeerDevice, PeerDuty, PeerHubSync } from "@onden/markdown/contract";
 import { api, ApiError } from "../api";
 import { inDesktopShell } from "../desktopBridge";
 import { serverTruth } from "./serverTruthLoad";
 import { registerModuleState } from "../moduleState";
 
-export type PairingRequest = { name: string; kind: "desktop" | "browser" | "server"; madeSecondsAgo: number; expiresInSeconds: number };
+/** `rebuilt`: the device is the one this server was built from (route A of §3.6): it is added as joined and takes no notes. */
+export type PairingRequest = { name: string; kind: "desktop" | "browser" | "server"; madeSecondsAgo: number; expiresInSeconds: number; rebuilt?: boolean };
 export type HubState =
   | { state: "none" }
-  | { state: "pairing"; hubUrl: string; qr: string; code: string; expiresInSeconds: number }
+  | { state: "pairing"; hubUrl: string; qr: string; code: string; expiresInSeconds: number; rebuilt?: boolean }
   | { state: "added"; hubUrl: string }
   | { state: "joined"; hubUrl: string; sync: HubSync };
 /** What this computer last saw of its exchanges with the server, and one device on the server's list (the shapes both ends share). */
 export type HubSync = PeerHubSync;
 export type MyDevice = PeerDevice;
+export type Duty = PeerDuty;
+/** A note whose text before this computer was cleared differs from what it holds now: `changed`, or `missing` (not here now). `id` is only a handle. */
+export type Difference = { id: string; title: string; kind: "changed" | "missing" };
 
 /** The answer of a route that does not exist on this server (no error code: the plain 404 of a path that is not there). */
 const isAbsent = (error: unknown) => error instanceof ApiError && error.status === 404 && !error.code;
@@ -62,6 +71,24 @@ export const peerPairing = {
   cancel: (): Promise<unknown> => post("/api/peer/hub/cancel"),
   /** One exchange with the server now (「現在同步」). Answers what it did (`done`), or the step and the refusal's code, which only picks a sentence. */
   syncNow: (): Promise<{ done: boolean; code?: string }> => post("/api/peer/hub/exchange"),
+  /** Route A of §3.6: pair as joined with a server the owner rebuilt from this computer's file. `understood` is the warning's tick box; the server refuses
+   *  without it (`peer_rebuild_unconfirmed`). */
+  startRebuilt: (hubUrl: string, name: string): Promise<HubState> => post("/api/peer/hub/pair", { hubUrl, name, rebuilt: true, understood: true }),
+  /** Keep this computer's notes and clear it at its next start, to join again (route B of §3.6, §3.5). Nothing is cleared until Onden opens again. */
+  leave: (): Promise<{ reopen: true; keptNotes: number }> => post("/api/peer/hub/leave"),
+  /** After joining again: the notes that differ from before the clearing; null when there is no list to look through. */
+  differences: (): Promise<{ keptAt: string; notes: Difference[] } | null> => api<{ differences: { keptAt: string; notes: Difference[] } | null }>("/api/peer/hub/differences").then((a) => a.differences),
+  /** Both texts of one note on the list (`now`: null when the note is not on this computer). */
+  difference: (id: string): Promise<{ title: string; kept: string; now: string | null }> => api(`/api/peer/hub/differences/${encodeURIComponent(id)}`),
+  /** 「放回這一份」: write the kept text, made against `shownNow`, the text the page showed as now (a later edit is not overwritten: a conflict is refused). */
+  putBack: (id: string, shownNow: string | null): Promise<{ id: string }> => post(`/api/peer/hub/differences/${encodeURIComponent(id)}/put-back`, { shownNow }),
+  finishDifferences: (): Promise<{ done: true }> => post("/api/peer/hub/differences/done"),
+  /** Where the jobs with outside effects run; null when this server has no such answer (the feature is off). */
+  duty: (): Promise<Duty | null> => api<Duty>("/api/peer/duty").catch((error: unknown) => { if (isAbsent(error)) return null; throw error; }),
+  moveDuty: (here: boolean): Promise<Duty> => post("/api/peer/hub/duty", { here }),
+  /** On the server: run the jobs with outside effects here again, whatever a computer last said (one that still holds them takes them back at its next sync). */
+  /** 「改回這台伺服器跑」 from the device that holds them (`deviceId`, the handle dutyState gave; never shown). */
+  takeDutyBack: (deviceId: string): Promise<Duty> => post(`/api/peer/devices/${encodeURIComponent(deviceId)}/duty-back`),
   /** The owner's devices on this server; null when this server has no such list (the feature is off). */
   listDevices: (): Promise<MyDevice[] | null> => api<{ devices: MyDevice[] }>("/api/peer/devices").then(
     (answer) => { noteDevicesList(true); return answer.devices; },

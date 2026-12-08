@@ -15,6 +15,7 @@
 //   POST /api/peer/have  → answerHave(peer, peerCentre, { turn, next })
 //   POST /api/peer/pull  → answerPull(peer, peerCentre, { have, turn, next })
 //   POST /api/peer/push  → takePush(peer, peerCentre, { pages, turn, next })
+import { sql } from "kysely";
 import { log } from "../logger.js";
 import { withReadSnapshot } from "../db.js";
 import { db } from "../dbKysely.js";
@@ -71,12 +72,14 @@ type DeviceRecord = {
  *           a take never overlap: a push is taken before the removal commits, or refused after it.
  *   change  runs `fn` on the record as it is and keeps `next`, atomically (one row lock, `SELECT … FOR UPDATE`: two requests of one device never both read the old turn)
  *   note    keeps the last outcome of a step for the device list (last success, last refusal code); best effort, a failure to note never changes the step's outcome
+ *   noteDuty  keeps whether the device holds the jobs with outside effects, as its `have` step said (services/dutyNode.ts); optional, a centre without it ignores the word
  *    const verdict = await records.change(peer, (rec) => ({ next: { ...rec, turn: sha256Hex(next) }, result: true }));
  */
 type DeviceRecords = {
   read(peer: ExchangePeer): Promise<DeviceRecord | null>;
   change<T>(peer: ExchangePeer, fn: (rec: DeviceRecord) => { next: DeviceRecord; result: T }): Promise<T>;
   note(peer: ExchangePeer, outcome: { step: HubStep; code: string | null }): Promise<void>;
+  noteDuty?(peer: ExchangePeer, held: boolean): Promise<void>;
 };
 
 /** What the centre needs besides its records. `assertTablesCarried`: A6, every table a snapshot carries is carried by bundles or declared derived (batch 5's check, put in
@@ -118,9 +121,17 @@ const syncPeerRecords: DeviceRecords = {
   }),
   note: (peer, { code }) => withEventTransaction(peer.workspaceId, async () => {
     const now = new Date();
+    // a device added as joined (the one this centre was built from, §3.6 route A) takes no snapshot, so its first exchange is its credential's first use
+    const firstUse = { credential_used_at: sql<Date>`COALESCE(credential_used_at, now())` };
     await db.updateTable("sync_peers")
-      .set(code === null ? { last_attempt_at: now, last_success_at: now } : { last_attempt_at: now, last_refusal_code: code, last_refusal_at: now })
+      .set(code === null ? { last_attempt_at: now, last_success_at: now, ...firstUse } : { last_attempt_at: now, last_refusal_code: code, last_refusal_at: now, ...firstUse })
       .where("workspace_id", "=", peer.workspaceId).where("peer_role", "=", "device").where("peer_node", "=", peer.peerNode).execute();
+  }),
+  noteDuty: (peer, held) => withEventTransaction(peer.workspaceId, async () => {
+    // only a change is written: a device says its word at every `have`
+    await db.updateTable("sync_peers").set({ duty_taken_at: held ? sql<Date>`now()` : null })
+      .where("workspace_id", "=", peer.workspaceId).where("peer_role", "=", "device").where("peer_node", "=", peer.peerNode)
+      .where("duty_taken_at", held ? "is" : "is not", null).execute();
   }),
 };
 
@@ -130,8 +141,9 @@ export const peerCentre: Centre = { records: syncPeerRecords, assertTablesCarrie
 
 /** What a device keeps of its centre (batch 8's `sync_peers` row on the device). `hubNode`: the centre's node id at pairing (A5); `ownNodeAtPairing`: the device's own;
  *  `turn`: its current turn code, as it is (null before its first exchange); `offered`: the next code, offered in a request whose answer has not arrived (batch 8's
- *  `turn_pending` column on the device's row), null when none is. */
-export type HubRecord = { hubNode: string; ownNodeAtPairing: string; turn: string | null; offered: string | null };
+ *  `turn_pending` column on the device's row), null when none is; `duty`: the owner moved the jobs with outside effects to this device (services/dutyNode.ts),
+ *  which the `have` step tells the centre. */
+export type HubRecord = { hubNode: string; ownNodeAtPairing: string; turn: string | null; offered: string | null; duty?: boolean };
 
 /** The device's store of its centre record. Both writes are durable before they return: a code the centre may have taken is never lost by the device (the clone check
  *  relies on it, §3.7). `keepOffer`: the next code, before the request that offers it is sent. `keepTurn`: a request was answered, its offered code is now the turn
@@ -148,6 +160,8 @@ export type HubRecords = {
 
 /** The turn codes every request carries (§3.7): `turn`, the device's current code (null before its first exchange), and `next`, the code that becomes its turn. */
 type TurnAsk = { turn: string | null; next: string };
+/** The `have` step also says whether the device holds the jobs with outside effects (services/dutyNode.ts); a device that does not say leaves the centre's record. */
+type HaveAsk = TurnAsk & { duty?: boolean };
 /** The centre's answer to `have`: its node id, what it holds, its data shape and its clock (ms). */
 export type HubHave = { node: string; have: Have; dataShape: number; wall: number };
 /** `layer`: which layer of the exchange (§2.9); only "changes" (the change bundle) is done, anything else is `peer_layer_not_done`. */
@@ -160,10 +174,18 @@ export type Taken = { stored: number; advanced: Record<string, Record<string, nu
  *  arrives as a thrown error with a `code` (the centre's code as it sent it; a connection that failed: `peer_unreachable`); anything else is a fault of the caller and is thrown on.
  *    const answer = await hub.have({ turn: record.turn, next }); */
 export type HubTransport = {
-  have(ask: TurnAsk): Promise<HubHave>;
+  have(ask: HaveAsk): Promise<HubHave>;
   pull(ask: PullAsk): Promise<ChangeBundlePage[]>;
   push(ask: PushAsk): Promise<Taken>;
+  /** The centre's node id now, asked without the credential (GET /api/peer/node); null when it has none or did not answer. Asked only after the centre no
+   *  longer knew the credential (`CREDENTIAL_REFUSED`), to tell "removed" from "restored from a backup older than the pairing". */
+  node?(): Promise<string | null>;
 };
+
+/** The centre's answers when it does not know or no longer accepts this device's credential. The same answers come from a centre restored from a backup
+ *  made before the device paired (its sync_peers row is not in the backup), so the device asks the centre's node id once more before it believes it was
+ *  removed (§3.6; a restored centre has another node id, scripts/restore.sh). */
+const CREDENTIAL_REFUSED = new Set(["unauthorized", "peer_unknown", "peer_revoked"]);
 
 /** The device's own steps, on its own database (`thisDevice`); a test runs them on a database of its choice. */
 type DeviceSteps = {
@@ -267,13 +289,15 @@ async function assertOwnNodeTransport(workspaceId: string, owner: ActorCtx, cent
   await centre.assertTablesCarried();
 }
 /**
- * GET /api/peer/have: the centre's node id, what it holds, its data shape and clock. Writes the turn code only.
+ * GET /api/peer/have: the centre's node id, what it holds, its data shape and clock. Writes the turn code, and whether the device holds the jobs with outside
+ * effects when it says (`duty`: the centre stops running them while a device it has not removed holds them, services/dutyNode.ts).
  *   const answer = await answerHave({ workspaceId, peerNode }, centre, { turn: null, next });
  */
-export async function answerHave(peer: ExchangePeer, centre: Centre, ask: TurnAsk): Promise<HubHave> {
+export async function answerHave(peer: ExchangePeer, centre: Centre, ask: HaveAsk): Promise<HubHave> {
   return noted(peer, centre, "have", async () => {
     await deviceRecordOf(peer, centre);
     await takeTurn(peer, centre, ask);
+    if (ask.duty !== undefined) await centre.records.noteDuty?.(peer, ask.duty);
     const { node, have } = await withReadSnapshot(async () => ({ node: await localNodeId(), have: await readHave(peer.workspaceId) }));
     return { node, have, dataShape: SYNC_DATA_SHAPE_VERSION, wall: Date.now() };
   });
@@ -387,8 +411,16 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
     return answer;
   };
 
-  const asked = await stepOf("have", () => ask((turn) => link.hub.have(turn)));
-  if ("refused" in asked) return asked.refused;
+  const asked = await stepOf("have", () => ask((turn) => link.hub.have(rec.duty === undefined ? turn : { ...turn, duty: rec.duty })));
+  if ("refused" in asked) {
+    const refused = asked.refused as Extract<ExchangeOutcome, { done: false }>;
+    // a centre that no longer knows the credential and answers with another node id was restored, not told to remove this device
+    if (CREDENTIAL_REFUSED.has(refused.code) && link.hub.node) {
+      const now = await link.hub.node().catch(() => null);
+      if (now !== null && now !== rec.hubNode) return stop("have", "peer_hub_changed", { detail: `the centre refused the credential (${refused.code}) and is another node now` });
+    }
+    return refused;
+  }
   const answer = asked.value;
   if (answer.node !== rec.hubNode) return stop("have", "peer_hub_changed");
   if (answer.dataShape !== SYNC_DATA_SHAPE_VERSION) return stop("have", "bundle_data_shape");

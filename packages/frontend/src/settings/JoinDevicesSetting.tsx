@@ -6,13 +6,14 @@
 import { useEffect, useState } from "react";
 import { ApiError, reloadPage } from "../lib/api";
 import { peerPairing, type HubState } from "../lib/data";
-import { hubSyncSentence } from "../lib/peerStatus";
-import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
+import { hubSyncSentence, hubTrouble } from "../lib/peerStatus";
 import { useT } from "../lib/i18n";
 import { warnBeforeLeaving } from "../lib/pageHide";
 import { QrCode } from "../components/QrCode";
-import { Button, FieldError, Modal, TextField } from "../components/ui";
+import { Button, FieldError, Modal } from "../components/ui";
 import { DataRow } from "./DataRow";
+import { ServerAddressFields } from "./ServerAddressFields";
+import { DutyLine, HubWayBack, RejoinDifferences } from "./HubWayBack";
 import "./JoinDevicesSetting.css";
 
 const ASK_EVERY_MS = 2000;
@@ -74,6 +75,11 @@ export function JoinDevicesSetting() {
 
   const title = tr("Join your devices");
   if (state.state === "joined") return <JoinedDevice hubUrl={state.hubUrl} sync={state.sync} onSynced={setState} />;
+  // a rebuilt server's pairing (route A) is shown by JoinedDevice's own dialog; this screen meets it only after a reload, and offers to cancel it
+  if (state.state === "pairing" && state.rebuilt && !open) {
+    return <DataRow title={tr("My devices")} hint={tr("Waiting for your phone to confirm the rebuilt server.")}
+      action={<Button type="button" variant="secondary" onClick={() => void cancel()}>{tr("Cancel")}</Button>} />;
+  }
   return (
     <DataRow
       title={title}
@@ -87,14 +93,7 @@ export function JoinDevicesSetting() {
             <h3 className="join-devices-title">{title}</h3>
             {state.state === "none" && (
               <>
-                <label className="join-devices-field">
-                  <span>{tr("Your server's address")}</span>
-                  <TextField type="url" value={address} inputMode="url" autoComplete="url" onChange={(event) => setAddress(event.target.value)} />
-                </label>
-                <label className="join-devices-field">
-                  <span>{tr("A name for this computer, as your phone will show it")}</span>
-                  <TextField value={name} maxLength={DEVICE_NAME_MAX} onChange={(event) => setName(event.target.value)} />
-                </label>
+                <ServerAddressFields address={address} onAddress={setAddress} name={name} onName={setName} />
                 {problem && <FieldError>{problem}</FieldError>}
                 <div className="join-devices-actions">
                   <Button type="button" onClick={() => void start()} disabled={busy !== null || address.trim().length < 9}>{tr("Next")}</Button>
@@ -144,16 +143,19 @@ export function JoinDevicesSetting() {
 }
 
 /** This computer once joined (§5.3): where its syncing stands, 「現在同步」, and what happens as Onden closes. The schedule syncs by itself (backend
- *  services/peerSchedule.ts); the line is read again after a sync by hand, and every half minute while the row is open. */
+ *  services/peerSchedule.ts); the line is read again after a sync by hand, and every half minute while the row is open. When syncing stopped for good, the
+ *  ways back (HubWayBack); after joining again, the notes that differ (RejoinDifferences); where the jobs with outside effects run (DutyLine). */
 function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extract<HubState, { state: "joined" }>["sync"]; onSynced: (state: HubState) => void }) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    const timer = setInterval(() => { peerPairing.hubState().then((next) => { if (live && next) onSynced(next); }, () => undefined); }, READ_AGAIN_MS);
+    // only a joined answer: a rebuilt server's pairing waiting (route A, HubWayBack's dialog) must not take this row away under its dialog
+    const timer = setInterval(() => { peerPairing.hubState().then((next) => { if (live && next?.state === "joined") onSynced(next); }, () => undefined); }, READ_AGAIN_MS);
     return () => { live = false; clearInterval(timer); };
   }, [onSynced]);
+  const trouble = hubTrouble(sync);
   const syncNow = async () => {
     setBusy(true);
     setProblem(null);
@@ -173,6 +175,9 @@ function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extrac
       action={<Button type="button" variant="secondary" onClick={() => void syncNow()} disabled={busy}>{tr("Sync now")}</Button>}
     >
       {problem && <FieldError>{problem}</FieldError>}
+      {trouble && <HubWayBack trouble={trouble} hubUrl={hubUrl} onState={onSynced} />}
+      <RejoinDifferences />
+      <DutyLine />
     </DataRow>
   );
 }

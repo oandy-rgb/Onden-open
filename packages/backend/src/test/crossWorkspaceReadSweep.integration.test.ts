@@ -120,6 +120,7 @@ const PUBLIC: Array<{ test: (p: string) => boolean; reason: string }> = [
   { test: (p) => p === "/api/site", reason: "the published-site snapshot anonymous visitors render; only what the owner published" },
   { test: (p) => p.startsWith("/api/media/"), reason: "assets embedded in published pages; canReadMedia decides per file (checked for B below)" },
   { test: (p) => p.startsWith("/api/site/search.idx/"), reason: "the live site's search index, built from published pages only" },
+  { test: (p) => p === "/api/peer/node", reason: "while the own-node transport is on (app.ts PEER_PUBLIC_PATHS): this server's node id, which opens nothing; a device asks it after its credential stopped working" },
 ];
 const isPublic = (p: string) => PUBLIC.some((r) => r.test(p));
 

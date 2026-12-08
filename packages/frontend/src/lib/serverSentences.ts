@@ -361,7 +361,15 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   peer_already_paired: "This computer was added before. To add it again, it has to start afresh.",
   peer_not_confirmed: "Waiting for you to confirm on your phone.",
   peer_credential_used: "This computer was added already and has used its access. To add it again, it has to start afresh.",
-  peer_hub_restored: "Your server was restored from a backup after this computer was added. This computer has to join again.",
+  peer_hub_restored: "Your server was restored from a backup after this computer was added, so syncing stopped. Choose how to go on in My devices on this computer.",
+  peer_hub_changed: "Your server was restored from a backup, so syncing stopped. Choose how to go on in My devices on this computer.",
+  peer_rebuild_unconfirmed: "Tick the box to confirm that the server's version history, older handwriting, pictures and files will be gone.",
+  peer_hub_not_restored: "Your server was not restored from a backup, so there is nothing to rebuild. Use “Sync now”.",
+  peer_not_rebuilt: "That server was not made from this computer's file. Open this computer's file on it first.",
+  peer_not_desktop: "Only the desktop app joins again by clearing itself.",
+  peer_not_paired: "This computer is not one of your devices.",
+  peer_difference_unknown: "That note is not on the list any more.",
+  peer_difference_moved: "That note has changed since you looked. Open it again to see both versions.",
   peer_already_joined: "This computer has joined already.",
   peer_cut_unknown: "The server does not recognise what this computer received. Join again.",
   peer_assumption_tables: "Adding devices is not ready on this server yet: some of your data would not stay the same on both. Nothing was changed.",
@@ -383,6 +391,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   peer_layer_not_done: "This kind of sync isn't available yet. Only notes are synced between devices for now.",
   peer_sender_mismatch: "What arrived doesn't come from the computer that sent it, so it was not kept. Try again; if it keeps happening, join again.",
   peer_not_joined: "This computer hasn't joined a server yet. Add it to your server first.",
+  peer_is_device: "This computer is one of your devices. Move these jobs from its own settings.",
 };
 
 /** The wording for a coded refusal that is not in the boot table, or null. */

@@ -4,6 +4,8 @@
 //
 //   hubSyncSentence(state.sync)          the desktop's own line in Settings › My devices (backend services/peerSchedule.ts hubSyncOf)
 //   deviceSentence(device)               one device on the server's list (backend services/peerAdmission.ts listMyDevices)
+//   hubTrouble(sync)                     which way back the desktop's screen offers when its syncing stopped for good (§3.5, §3.6): join again, or for a
+//                                        restored server also rebuild it from this computer; null when nothing but waiting or 「現在同步」 helps
 import type { HubSync, MyDevice } from "./data";
 import { t } from "./i18n";
 import { agoLabel, compactWhenLabel } from "./timeLabels";
@@ -20,7 +22,7 @@ const TWO_COPIES: readonly string[] = ["peer_clone_suspected", "bundle_stamp_cla
 /** The sentence for a refusal (stopped, or waiting to go on by itself). */
 function refusalSentence(code: string | null): string {
   if (code && REMOVED.includes(code)) return t("This computer was removed from your devices and no longer syncs. What is on it stays.");
-  if (code && RESTORED.includes(code)) return t("Your server was restored from a backup, so syncing stopped. This computer has to join again.");
+  if (code && RESTORED.includes(code)) return t("Your server was restored from a backup, so syncing stopped.");
   if (code && JOIN_AGAIN.includes(code)) return t("This computer was away too long and has to join again to go on syncing.");
   if (code && TWO_COPIES.includes(code)) return t("There may be two copies of this computer, or its data was put back to an earlier time. Syncing stopped.");
   if (code === "bundle_data_shape") return t("Your server and this computer are on different versions. Update the older one first.");
@@ -29,6 +31,18 @@ function refusalSentence(code: string | null): string {
   if (code === "peer_assumption_scope" || code === "peer_assumption_tables") return t("Syncing between your devices is paused for now. It goes on by itself once this is sorted out.");
   if (code === "peer_busy" || code === "merge_not_open" || code === "bundle_sender_joining" || code === "join_in_progress" || code === "workspace_busy" || code === "rate_limited") return t("Your server is busy taking in other changes. Syncing goes on in a minute.");
   return t("What came from your server could not be taken, so syncing stopped. Your data did not change.");
+}
+
+/** What stopped the desktop's syncing for good, by the way back it has (§3.5, §3.6): `restored` (the server was restored from a backup: join again, the default,
+ *  or rebuild the server from this computer), `removed`, `joinAgain` (away too long) or `twoCopies` (join again). Null while it syncs, retries or waits.
+ *    hubTrouble({ standing: "stopped", refusal: "peer_hub_changed", … })   // "restored" */
+export function hubTrouble(sync: HubSync): "restored" | "removed" | "joinAgain" | "twoCopies" | null {
+  if (sync.standing !== "stopped" || !sync.refusal) return null;
+  if (RESTORED.includes(sync.refusal)) return "restored";
+  if (REMOVED.includes(sync.refusal)) return "removed";
+  if (JOIN_AGAIN.includes(sync.refusal)) return "joinAgain";
+  if (TWO_COPIES.includes(sync.refusal)) return "twoCopies";
+  return null;
 }
 
 /** The desktop's own line: synced (and when), not reachable (and when last), or why it stopped.

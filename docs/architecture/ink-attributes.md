@@ -12,6 +12,7 @@
 | `note_ink` | 「手寫」分頁（`modules/handwriting` 的 `HandwritingPane`） | 手寫筆記同一種頁面信封（第一頁＋`morePages`） | `NOTE_INK_ATTR` |
 
 常數與 `INK_PAGE_ATTRS`、`isInkPageAttr` 在 `@onden/markdown`（`sharedContract.ts`，也從 `@onden/markdown/ink` 匯出）。
+（同檔也放 `PeerDuty`：自己節點傳輸裡，有外部效果的工作現在在哪台跑；與手寫無關，只是共用型別的家。）
 **一個屬性＝一種視角的筆跡**：以前（migration 138 起）白板筆層也存在 `ink_data`，所以在白板上畫幾筆，「內容」分頁就變成手寫頁
 （`OverviewEditor` 看到 `ink_data` 就換成 `InkNodeView`），反過來手寫頁的筆畫也會出現在白板上，兩邊座標系又不同。
 現在 `OverviewEditor` 只讀 `ink_data`、白板只讀寫 `board_ink`，互相看不到。

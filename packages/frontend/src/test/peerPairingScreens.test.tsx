@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   readRequest: vi.fn(), confirm: vi.fn(), hubState: vi.fn(), startPairing: vi.fn(), collect: vi.fn(), join: vi.fn(), cancel: vi.fn(), issue: vi.fn(),
   syncNow: vi.fn(), listDevices: vi.fn(), renameDevice: vi.fn(), removeDevice: vi.fn(), confirmDialog: vi.fn(),
+  startRebuilt: vi.fn(), leave: vi.fn(), differences: vi.fn(), difference: vi.fn(), putBack: vi.fn(), finishDifferences: vi.fn(), duty: vi.fn(), moveDuty: vi.fn(), takeDutyBack: vi.fn(),
 }));
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: mocks.confirmDialog }));
 vi.mock("../lib/data", async (importOriginal) => ({
@@ -16,6 +17,11 @@ vi.mock("../lib/data", async (importOriginal) => ({
     readRequest: mocks.readRequest, confirm: mocks.confirm, hubState: mocks.hubState, startPairing: mocks.startPairing, collect: mocks.collect, join: mocks.join, cancel: mocks.cancel,
     syncNow: mocks.syncNow, listDevices: mocks.listDevices, renameDevice: mocks.renameDevice, removeDevice: mocks.removeDevice,
   },
+  // the ways back are loaded on use (lib/data/peerWaysBack.ts, out of the boot JS)
+  loadPeerWaysBack: async () => ({
+    startRebuilt: mocks.startRebuilt, leave: mocks.leave, differences: mocks.differences, difference: mocks.difference, putBack: mocks.putBack,
+    finishDifferences: mocks.finishDifferences, duty: mocks.duty, moveDuty: mocks.moveDuty, takeDutyBack: mocks.takeDutyBack,
+  }),
 }));
 
 import PairConfirmDialog from "../components/PairConfirmDialog";
@@ -26,7 +32,12 @@ import { ApiError } from "../lib/api";
 const refusedWith = (status: number, code: string) => new ApiError(status, JSON.stringify({ error: code }));
 const NO_TECH = /uuid|json|node|credential|token|ondp_|request id|[0-9a-f]{8}-[0-9a-f]{4}/i;
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  // nothing to look through and the server on duty, unless a test says otherwise
+  mocks.differences.mockResolvedValue(null);
+  mocks.duty.mockResolvedValue(null);
+});
 afterEach(() => { vi.useRealTimers(); });
 
 describe("the owner's answer on the server's page", () => {
@@ -242,5 +253,139 @@ describe("the owner's list of devices on the server's page (transport batch 10)"
     await waitFor(() => expect(screen.queryByText("辦公室的筆電")).toBeNull());
     expect(screen.getByText("家裡的電腦")).toBeTruthy();
     expect(mocks.removeDevice).toHaveBeenLastCalledWith(laptop.id);
+  });
+});
+
+describe("the desktop's ways back and what follows a new join (transport batch 10, second part)", () => {
+  const joined = (sync: object) => ({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "stopped", lastSyncAt: null, nextTryAt: null, ...sync } });
+  afterEach(() => { delete (window as unknown as { ondenDesktop?: unknown }).ondenDesktop; });
+
+  it("a restored server offers joining again (first) and rebuilding; rebuilding goes on only once its warning is ticked, and shows nothing technical", async () => {
+    mocks.hubState.mockResolvedValue(joined({ refusal: "peer_hub_changed" }));
+    mocks.startRebuilt.mockResolvedValue({ state: "pairing", hubUrl: "https://new.example.ts.net", qr: "https://new.example.ts.net/?pair=x", code: "482913", expiresInSeconds: 600, rebuilt: true });
+    mocks.collect.mockResolvedValue({ state: "pairing" });
+    const user = userEvent.setup();
+    const { container } = render(<JoinDevicesSetting />);
+    expect(await screen.findByText(/Your server was restored from a backup, so syncing stopped\./)).toBeTruthy();
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(buttons.indexOf("Join again (recommended)")).toBeLessThan(buttons.indexOf("Rebuild the server from this computer…"));
+    await user.click(screen.getByRole("button", { name: "Rebuild the server from this computer…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(/version history, older handwriting, pictures and files will all be gone/);
+    const next = screen.getByRole("button", { name: "Next" }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    // the steps and the address appear only once the warning is ticked
+    expect(screen.queryByLabelText("Your server's address")).toBeNull();
+    await user.click(screen.getByLabelText("I understand that these will be gone"));
+    const address = screen.getByLabelText("Your server's address");
+    await user.clear(address);
+    await user.type(address, "https://new.example.ts.net");
+    expect(next.disabled).toBe(false);
+    await user.click(next);
+    expect(mocks.startRebuilt).toHaveBeenCalledWith("https://new.example.ts.net", "This computer");
+    expect(await screen.findByText("482 913")).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).toMatch(/does not take them again/);
+    expect(container.textContent + screen.getByRole("dialog").textContent).not.toMatch(NO_TECH);
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/peer_/);
+  });
+
+  it("unticking the warning stops it again: no pairing is started without it", async () => {
+    mocks.hubState.mockResolvedValue(joined({ refusal: "peer_hub_restored" }));
+    const user = userEvent.setup();
+    render(<JoinDevicesSetting />);
+    await user.click(await screen.findByRole("button", { name: "Rebuild the server from this computer…" }));
+    const tick = screen.getByLabelText("I understand that these will be gone");
+    await user.click(tick);
+    await user.click(tick);
+    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(mocks.startRebuilt).not.toHaveBeenCalled();
+  });
+
+  it("a removed computer joins again only once the owner confirmed: its notes are kept and the shell opens Onden again", async () => {
+    mocks.hubState.mockResolvedValue(joined({ refusal: "unauthorized" }));
+    mocks.confirmDialog.mockResolvedValueOnce(false).mockResolvedValue(true);
+    mocks.leave.mockResolvedValue({ reopen: true, keptNotes: 12 });
+    const relaunch = vi.fn().mockResolvedValue({ ok: true });
+    (window as unknown as { ondenDesktop: unknown }).ondenDesktop = { app: { relaunch } };
+    const user = userEvent.setup();
+    render(<JoinDevicesSetting />);
+    expect(await screen.findByText(/This computer was removed from your devices/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Rebuild the server from this computer…" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Join again…" }));
+    expect(mocks.leave).not.toHaveBeenCalled(); // cancelled
+    await user.click(screen.getByRole("button", { name: "Join again…" }));
+    await waitFor(() => expect(relaunch).toHaveBeenCalledTimes(1));
+    expect(mocks.leave).toHaveBeenCalledTimes(1);
+    expect(mocks.confirmDialog.mock.calls[1]![0]).toMatch(/keeps everything on this computer as one backup first/);
+  });
+
+  it("after joining again lists the notes that differ; 「放回這一份」 sends the text the owner was shown as now, and the note leaves the list", async () => {
+    mocks.hubState.mockResolvedValue(joined({ standing: "synced", refusal: null, lastSyncAt: new Date().toISOString() }));
+    mocks.differences.mockResolvedValue({ keptAt: "2026-12-07T10:00:00Z", notes: [{ id: "n1", title: "讀書計畫", kind: "changed" }, { id: "n2", title: "", kind: "missing" }] });
+    mocks.difference.mockResolvedValue({ title: "讀書計畫", kept: "清空前的內容", now: "伺服器上的內容" });
+    mocks.putBack.mockResolvedValue({ id: "n1" });
+    const user = userEvent.setup();
+    render(<JoinDevicesSetting />);
+    expect(await screen.findByText(/2 notes on this computer were different before it was cleared/)).toBeTruthy();
+    expect(screen.getByText("Untitled")).toBeTruthy();
+    expect(screen.getByText("Not on this computer now")).toBeTruthy();
+    await user.click(screen.getAllByRole("button", { name: "Look at both" })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(/清空前的內容/);
+    expect(dialog.textContent).toMatch(/伺服器上的內容/);
+    await user.click(screen.getByRole("button", { name: "Put this one back" }));
+    await waitFor(() => expect(screen.queryByText("讀書計畫")).toBeNull());
+    expect(mocks.putBack).toHaveBeenCalledWith("n1", "伺服器上的內容");
+  });
+
+  it("offers to run the jobs here only after the server has been out of reach for days, and moves them back", async () => {
+    mocks.hubState.mockResolvedValue(joined({ standing: "retrying", refusal: "peer_unreachable" }));
+    mocks.duty.mockResolvedValueOnce({ node: "desktop", where: "server", serverAwayDays: 1 });
+    const user = userEvent.setup();
+    const first = render(<JoinDevicesSetting />);
+    await screen.findByText(/Cannot reach your server/);
+    await waitFor(() => expect(mocks.duty).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Run them on this computer" })).toBeNull();
+    first.unmount();
+    mocks.duty.mockResolvedValue({ node: "desktop", where: "server", serverAwayDays: 5 });
+    mocks.moveDuty.mockResolvedValueOnce({ node: "desktop", where: "here", serverAwayDays: 5 }).mockResolvedValueOnce({ node: "desktop", where: "server", serverAwayDays: 5 });
+    render(<JoinDevicesSetting />);
+    expect(await screen.findByText(/it has been out of reach for 5 days, so they are paused/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Run them on this computer" }));
+    expect(await screen.findByText("Repeating tasks, reminders and calendar updates run on this computer now.")).toBeTruthy();
+    expect(mocks.moveDuty).toHaveBeenLastCalledWith(true);
+    await user.click(screen.getByRole("button", { name: "Run them on the server again" }));
+    await waitFor(() => expect(mocks.moveDuty).toHaveBeenLastCalledWith(false));
+  });
+
+  it("the server's list says which computer runs the jobs, by the name the owner gave it", async () => {
+    mocks.listDevices.mockResolvedValue([]);
+    mocks.duty.mockResolvedValue({ node: "server", where: "device", deviceName: "辦公室的筆電", deviceId: "d-1" });
+    render(<MyDevicesSetting />);
+    expect(await screen.findByText(/run on “辦公室的筆電” now, not on this server/)).toBeTruthy();
+  });
+
+  it("the server takes the jobs back itself (a computer cleared and added again cannot let go of them): the line goes only once the server answered", async () => {
+    mocks.listDevices.mockResolvedValue([]);
+    mocks.duty.mockResolvedValue({ node: "server", where: "device", deviceName: "辦公室的筆電", deviceId: "d-1" });
+    mocks.takeDutyBack.mockRejectedValueOnce(refusedWith(403, "peer_owner_only")).mockResolvedValueOnce({ node: "server", where: "here", deviceName: null, deviceId: null });
+    render(<MyDevicesSetting />);
+    await userEvent.click(await screen.findByRole("button", { name: "Run them on this server again" }));
+    expect(mocks.takeDutyBack).toHaveBeenCalledTimes(1);
+    expect(mocks.takeDutyBack).toHaveBeenCalledWith("d-1"); // the holder the server named, nothing else
+    // refused: the line stays, with the reason in plain words
+    expect(await screen.findByText(/Only the owner of the workspace/)).toBeTruthy();
+    expect(screen.getByText(/run on “辦公室的筆電” now/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Run them on this server again" }));
+    await waitFor(() => expect(screen.queryByText(/run on “辦公室的筆電” now/)).toBeNull());
+    expect(screen.queryByRole("button", { name: "Run them on this server again" })).toBeNull();
+  });
+
+  it("the phone's confirmation of a rebuilt server's computer says it takes nothing again", async () => {
+    mocks.readRequest.mockResolvedValue({ name: "辦公室的筆電", kind: "desktop", madeSecondsAgo: 20, expiresInSeconds: 580, rebuilt: true });
+    render(<PairConfirmDialog requestId="2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f" />);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(/keeps its notes and takes nothing again/);
+    expect(dialog.textContent).not.toMatch(NO_TECH);
   });
 });

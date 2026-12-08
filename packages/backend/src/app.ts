@@ -251,8 +251,9 @@ app.route(APP_CSP_REPORT_PATH, cspReportRouter);
 //                         (POST upload still requires auth)
 // CORS preflight (OPTIONS) is always allowed.
 const PUBLIC_PATHS = new Set(["/health", "/api/site"]);
-// The two steps of pairing a device takes before it holds anything (services/peerAdmission.ts), public only while the own-node transport is on.
-const PEER_PUBLIC_PATHS = new Set(["/api/peer/pair/request", "/api/peer/pair/collect"]);
+// The two steps of pairing a device takes before it holds anything, and the centre's node id a device asks after its credential stopped working
+// (services/peerAdmission.ts centreNode, §3.6): public only while the own-node transport is on.
+const PEER_PUBLIC_PATHS = new Set(["/api/peer/pair/request", "/api/peer/pair/collect", "/api/peer/node"]);
 const isPublicPath = (path: string) => PUBLIC_PATHS.has(path) || (PEER_PUBLIC_PATHS.has(path) && peerTransportOn());
 app.use("*", async (c, next) => {
   if (c.req.path.startsWith("/api/auth/")) return next();

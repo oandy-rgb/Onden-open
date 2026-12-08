@@ -40,6 +40,7 @@ import { derivedId } from "../../services/derivedIds.js";
 import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import { startPeriodicJob } from "../../backgroundJobs.js";
+import { onlyOnDuty } from "../../services/dutyNode.js";
 import { log } from "../../logger.js";
 import { workspaceHasModule } from "../../services/workspaceModules.js";
 import type { OutboxEffect } from "../../services/outbox.js";
@@ -317,8 +318,9 @@ export async function sweepRssStaging(): Promise<RssSweepResult> {
  *  outbox reconciler. Each pass also runs the retention sweep (cheap indexed
  *  UPDATEs; almost always no-ops). */
 export function startRssScheduler(intervalMs = 60_000): void {
-  startPeriodicJob({ name: "rss", everyMs: intervalMs, exclusive: true }, async () => {
+  // only on the node on duty (services/dutyNode.ts): a joined desktop does not fetch the feeds its server fetches
+  startPeriodicJob({ name: "rss", everyMs: intervalMs, exclusive: true }, onlyOnDuty(async () => {
     await enqueueDueRssFetches().catch((e) => log.error("rss", "enqueue sweep failed", { err: e }));
     await sweepRssStaging().catch((e) => log.error("rss", "retention sweep failed", { err: e }));
-  });
+  }));
 }

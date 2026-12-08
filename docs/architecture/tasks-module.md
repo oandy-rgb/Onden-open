@@ -78,6 +78,7 @@
 - **after（完成後起算）**：完成時，下一次是**完成當天**加一個間隔，沒有 `when` 也可以。排程器完全不碰。
 - 下一次沿用 `evening`、`recur`、`recur_mode`；`deadline` 與 `remind_at` 保持與日子的相對距離；不沿用 `someday`（有了日子就不是「隨時」）。
 - `someday` 的任務、模組關掉的工作區：排程器不滾動。純函式在 `modules/tasks/recurrence.ts`（`nextOccurrence`），scheduler 與完成共用。
+- 排程器每一輪經 `onlyOnDuty`（`services/dutyNode.ts`）：自己節點傳輸開著且有多台節點時，只有值班那台滾動下一次；只有一台或開關關著時照舊每輪都跑。
 
 ## 放進筆記／拿出來
 

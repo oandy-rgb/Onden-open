@@ -185,6 +185,11 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         "POST /api/peer/have": ["device credential"], "POST /api/peer/pull": ["device credential"], "POST /api/peer/push": ["device credential"],
         "GET /api/peer/devices": ["owner"], "PATCH /api/peer/devices/:id": ["owner"], "DELETE /api/peer/devices/:id": ["owner"],
         "GET /api/peer/hub": ["owner"], "POST /api/peer/hub/pair": ["owner"], "POST /api/peer/hub/collect": ["owner"], "POST /api/peer/hub/join": ["owner"], "POST /api/peer/hub/cancel": ["owner"], "POST /api/peer/hub/exchange": ["owner"],
+        // batch 10, second part: the centre's node id is public like the two pairing steps (§3.6: a device whose credential stopped working asks it); where the
+        // jobs run is the owner's; joining again and the notes that differ are the desktop owner's (this database is no device: each refuses past the door)
+        "GET /api/peer/node": ["anonymous", "owner", "member", "device credential"],
+        "GET /api/peer/duty": ["owner"], "POST /api/peer/devices/:id/duty-back": ["owner"], "POST /api/peer/hub/duty": ["owner"], "POST /api/peer/hub/leave": ["owner"],
+        "GET /api/peer/hub/differences": ["owner"], "GET /api/peer/hub/differences/:id": ["owner"], "POST /api/peer/hub/differences/:id/put-back": ["owner"], "POST /api/peer/hub/differences/done": ["owner"],
       };
       const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
       expect(peerRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(Object.keys(allowed).sort());
@@ -195,7 +200,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
           // bodies a route refuses (400, 404) once past the door, so no allowed pair writes anything: an empty pairing request, a wrong secret, digits for no request,
           // a cut never served; the hub routes of this database ask a server that is not there and refuse before they write
           const body = r.path.endsWith("/confirm") ? { code: "000000" } : r.path.endsWith("/joined") ? { cut: -1 } : r.path.endsWith("/hub/pair") ? { hubUrl: "ftp://nowhere", name: "x" }
-            : r.path.startsWith("/api/peer/devices/") ? { name: "Renamed" } : {};
+            : r.path.startsWith("/api/peer/devices/") ? { name: "Renamed" } : r.path.endsWith("/put-back") ? { shownNow: null } : r.path.endsWith("/hub/duty") ? { here: false } : {};
           // digits for a request nobody made: the owner is told it is unknown (past the door) and no attempt is counted on any request; a device nobody added
           // (the owner is told it is unknown: nothing renamed or removed)
           const path = r.path.replace(":requestId", r.path.endsWith("/confirm") ? randomUUID() : pending.requestId).replace(":id", randomUUID());
@@ -283,7 +288,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
       const device = await askToPair();
       const shown = await call(`/api/peer/pair/${device.requestId}`, owner());
       expect(shown.status).toBe(200);
-      expect(Object.keys(shown.json).sort()).toEqual(["expiresInSeconds", "kind", "madeSecondsAgo", "name"]);
+      expect(Object.keys(shown.json).sort()).toEqual(["expiresInSeconds", "kind", "madeSecondsAgo", "name", "rebuilt"]);
       expect(shown.json).toMatchObject({ name: "辦公室的筆電", kind: "desktop" });
       expect(shown.text).not.toContain(pairingCode(device.requestId, device.secretHash));
       expect(shown.text).not.toContain(device.node);

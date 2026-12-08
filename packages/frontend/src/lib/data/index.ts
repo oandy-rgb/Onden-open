@@ -9,6 +9,11 @@ export { backupLimits, sizeLabel } from "./backupLimits";
 export { freshProof } from "./freshProof";
 export { devicesListHere, joinScreenHere, peerPairing, useDevicesListHere, useJoinScreenHere } from "./peerPairing";
 export type { HubState, HubSync, MyDevice, PairingRequest } from "./peerPairing";
+export type { Difference, Duty } from "./peerWaysBack";
+/** The desktop's ways back once its syncing stopped, the notes that differ after joining again, and where the jobs with outside effects run: loaded on use,
+ *  out of the boot JS (only two settings screens call them).
+ *    await (await loadPeerWaysBack()).leave() */
+export const loadPeerWaysBack = () => import("./peerWaysBack").then((m) => m.peerWaysBack);
 export type { FreshProofPurpose } from "./freshProof";
 export type { UploadedBackup } from "./backupRestore";
 export { importCanvasFile } from "./canvasImport";

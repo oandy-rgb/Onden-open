@@ -27,6 +27,13 @@ export function inDesktopShell(): boolean {
   return Boolean((window as unknown as { ondenDesktop?: unknown }).ondenDesktop);
 }
 
+/** The shell's 「open Onden again」 (packages/desktop/src/main.mjs registerAppBridge), or null in a normal browser or an older shell. Used after 「這台重新加入」:
+ *  the backend's entry clears this computer as Onden opens again (packages/desktop/src/rejoin.mjs). */
+export function desktopRelaunch(): (() => Promise<unknown>) | null {
+  const bridge = (window as unknown as { ondenDesktop?: { app?: { relaunch?: () => Promise<unknown> } } }).ondenDesktop;
+  return bridge?.app?.relaunch ?? null;
+}
+
 /** The shell's bridge, or null in a normal browser. */
 export function desktopAi(): DesktopAi | null {
   const bridge = (window as unknown as { ondenDesktop?: { ai?: DesktopAi } }).ondenDesktop;

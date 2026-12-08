@@ -1,0 +1,81 @@
+// What the multi-process tests of the owner's own devices share (peerJoinTwoProcess, peerHubRestoreThreeProcess): a free port, waiting for a process to answer,
+// a person's browser on one server (it keeps the sign-in cookie), and the environment a centre runs with. Each test starts its own processes.
+import type { ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { expect } from "vitest";
+import { UNFINISHED_TRANSPORT_TEST } from "../../services/peerAdmission.js";
+
+export const PASSWORD = "a long password for the owner";
+
+/** The variables that keep a child's backend from thinking it runs under this test runner, and keep its log short. */
+export const QUIET_CHILD = { VITEST: "", VITEST_WORKER_ID: "", ONDEN_TEST_DB_KEEP: "", NODE_DISABLE_COMPILE_CACHE: "1", LOG_LEVEL: "warn" };
+
+/** The transport switched on in a throwaway process: ONDEN_PEER_TRANSPORT, and the startup guard's test-only variable for the time before batches 1–6 of the
+ *  permanent-delete redesign are merged (services/peerAdmission.ts UNFINISHED_TRANSPORT_TEST; never set on a server or a device). */
+export const TRANSPORT_ON_IN_TEST = { ONDEN_PEER_TRANSPORT: "1", [UNFINISHED_TRANSPORT_TEST.name]: UNFINISHED_TRANSPORT_TEST.value };
+
+export async function freePort(): Promise<number> {
+  const s = createServer();
+  await new Promise<void>((ok) => s.listen(0, "127.0.0.1", ok));
+  const port = (s.address() as { port: number }).port;
+  await new Promise<void>((ok) => s.close(() => ok()));
+  return port;
+}
+
+export async function waitForHealth(base: string, proc: ChildProcess, log: string[]): Promise<void> {
+  const end = Date.now() + 600_000;
+  while (Date.now() < end) {
+    // PGlite's start-up failure prints its whole wasm module on one line: the lines around it say what went wrong
+    if (proc.exitCode !== null) throw new Error(`the process left (${proc.exitCode}):\n${log.join("").split("\n").filter((l) => l.length < 2000).join("\n").slice(-4000)}`);
+    try { if ((await fetch(`${base}/health`)).ok) return; } catch { /* not listening yet */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`no answer from ${base}:\n${log.join("").slice(-4000)}`);
+}
+
+/** A centre's environment (server.ts; not "test": server.ts does not boot under NODE_ENV=test), listening on `port` of this machine only. */
+export function centreEnvOf(port: number): NodeJS.ProcessEnv {
+  const base = `http://127.0.0.1:${port}`;
+  return {
+    ...process.env, ...QUIET_CHILD, ...TRANSPORT_ON_IN_TEST,
+    NODE_ENV: "development", PORT: String(port), ONDEN_LISTEN_HOST: "127.0.0.1",
+    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), ONDEN_SECRET_KEY: randomBytes(32).toString("hex"),
+    BETTER_AUTH_URL: base, CORS_ORIGIN: base, ONDEN_SIGNUP: "first-only",
+  };
+}
+
+/** A person's browser on one server: keeps the sign-in cookie. */
+export class Browser {
+  private cookies = new Map<string, string>();
+  constructor(readonly base: string) {}
+  /** `raw`: a body sent as it is (a snapshot file), instead of `body` as JSON. */
+  async call(path: string, init: { method?: string; body?: unknown; raw?: string; headers?: Record<string, string> } = {}) {
+    const res = await fetch(`${this.base}${path}`, {
+      method: init.method ?? "GET",
+      headers: {
+        ...(this.cookies.size ? { cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
+        ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(path.startsWith("/api/auth/") ? { origin: this.base } : {}),
+        ...init.headers,
+      },
+      body: init.raw ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
+    });
+    for (const c of res.headers.getSetCookie()) { const [pair] = c.split(";"); const at = pair!.indexOf("="); this.cookies.set(pair!.slice(0, at), pair!.slice(at + 1)); }
+    const text = await res.text();
+    let json: any = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: res.status, json, text };
+  }
+  async signUp(email: string) {
+    const res = await this.call("/api/auth/sign-up/email", { method: "POST", body: { email, password: PASSWORD, name: "Owner" } });
+    expect(res.status, res.text).toBe(200);
+    expect((await this.call("/api/bootstrap")).status).toBe(200); // the first request as the person makes their actor (the owner: first sign-up)
+  }
+  /** A ticket of a fresh confirmation (POST /api/fresh-proof) for `purpose`, with the owner's password. */
+  async ticket(purpose: "admit_node" | "snapshot_export"): Promise<string> {
+    const res = await this.call("/api/fresh-proof", { method: "POST", body: { purpose, evidence: { kind: "password", password: PASSWORD } } });
+    expect(res.status, res.text).toBe(200);
+    return res.json.ticket as string;
+  }
+}

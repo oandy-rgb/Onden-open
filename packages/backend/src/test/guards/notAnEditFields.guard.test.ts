@@ -49,6 +49,6 @@ describe("the fields that are no edit of a note: one list, as the database ends 
   it("negative control: without the migration that wrote the list last, migration 240's sync_stamp_put_over is named (it left 'slug' out); a list in another order too", () => {
     const upTo240 = migrations().filter(([f]) => f < "241");
     expect(offList(upTo240, NOT_AN_EDIT_FIELDS)).toEqual(["sync_stamp_put_over (240_note_delete_sees_what_hangs_on_it.sql)"]);
-    expect(offList(migrations(), [...NOT_AN_EDIT_FIELDS].reverse()).sort()).toEqual(["sync_stamp_put_over (262_stamp_generations.sql)", "sync_updated_at_wall (235_slug_is_a_unit.sql)"]);
+    expect(offList(migrations(), [...NOT_AN_EDIT_FIELDS].reverse()).sort()).toEqual(["sync_stamp_put_over (264_values_without_their_row.sql)", "sync_updated_at_wall (235_slug_is_a_unit.sql)"]);
   });
 });

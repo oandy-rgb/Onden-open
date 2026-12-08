@@ -39,7 +39,7 @@ import { isSha256Hex, sha256Hex } from "../utils.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
-import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, keepOnCreation, localSlugsOf, storeMergedRows, withMissingRefsKept, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
+import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, keepOnCreation, localSlugsOf, mayKeepValue, storeMergedRows, withMissingRefsKept, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
 import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, type Have } from "./stampedBundle.js";
 import { assertInboxEmpty, clearInbox, firstInboxSegment, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
 import { carriedColumns, compareDigests, computeSnapshotDigest, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
@@ -303,8 +303,8 @@ async function storedPartsClash(workspaceId: string, stamps: Iterable<WireStamp>
 }
 
 /**
- * A value a stamp says it kept, at the door (a snapshot and a change bundle alike; review of PR #1853, rounds 9 and 10): kept only where a value may be kept (a table
- * whose rows go with their note, a unit a foreign key empties: what migration 215's CHECK says, refused here with a code), an emptied id an id of the key it names
+ * A value a stamp says it kept, at the door (a snapshot and a change bundle alike): kept only where a value may be kept (dbUnits.ts mayKeepValue: a row of its own,
+ * a table whose rows go with their note, a unit a foreign key empties; never a key of a JSON column; what migration 264's CHECK says, refused here with a code), an emptied id an id of the key it names
  * (every such key is a uuid: stampedBundleSources.integration.test.ts), and a value like any other: the check of its table's unit (dbUnits.ts RowSource.check).
  */
 function keptProblem(st: WireStamp): string | null {
@@ -312,7 +312,7 @@ function keptProblem(st: WireStamp): string | null {
   if (!kept || !("text" in kept)) return null;
   const src = UNIT_SOURCES.find((x) => x.label === st.label);
   const cleared = src?.clearedOnDelete?.[st.field];
-  if (!src || (!src.goesWithNote && !cleared)) return "a value kept where no value is kept";
+  if (!src || !mayKeepValue(st.label, st.field)) return "a value kept where no value is kept";
   if (cleared && kept.text !== null) {
     const id = (v: unknown) => v === null || v === undefined || (typeof v === "string" && isUuid(v));
     let ok = false;

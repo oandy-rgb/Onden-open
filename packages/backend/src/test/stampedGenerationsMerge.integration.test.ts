@@ -6,9 +6,9 @@
 //     note for good and makes it again over rows this node held on it (what the holder's re-send did before, and what a cascade writing tombstones would do);
 //   - a tag made again under its id gets back the child tag another node made under its first generation (the foreign key had emptied the child's parent), and the
 //     values that child governs are typed by the new tag's fields (D94: the reattached tags go to retypeGoverned through the bundle's derivation);
-//   - writes of the earlier generation the deleter had not seen (the owner's Q1) are REPORTED on the rescue list of the node that takes
-//     them and stored on none (the same rule as a note gone for good; their values are kept from batch 4, with W7 and W8): B's title on the first generation of a
-//     note A deleted for good and made again. Control: a write the delete had held is not reported. B's card (a row hanging on that generation): batch 4.
+//   - writes of the earlier generation the deleter had not seen (the owner's Q1) are REPORTED on the rescue list of the node that takes them and KEPT, values and
+//     all, on every node alike (the same rule as a note gone for good; migration 264, batch 4): B's title on the first generation of a note A deleted for good and
+//     made again. Control: a write the delete had held is neither reported nor kept. B's card (a row hanging on that generation): the next step of batch 4.
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 import { afterEach, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
@@ -64,9 +64,8 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
   }, 600_000);
 
   // The owner's Q1: B, offline, retitles the first X; A deletes X for good and makes it again. B's title is of the first
-  // generation and A's delete had not held it: it shows on neither node, and A, taking it, reports it as the rescue of the first generation (stored from batch 4 of
-  // the redesign, with the values of a note gone for good: storing it on A alone would make A and B differ for ever). Control: A's first title, which its delete had
-  // held, is not reported.
+  // generation and A's delete had not held it: it shows on neither node, and A, taking it, reports it as the rescue of the first generation (and keeps it, as B
+  // does: below). Control: A's first title, which its delete had held, is not reported.
   it("an earlier generation's write the delete had not held is reported as its rescue and shown on neither node; one it held is not reported", async () => {
     const [a, b] = await threePeers(open);
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: X, title: "X", markdown: "x", space_id: a!.space }));
@@ -168,16 +167,19 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     }
   }, 600_000);
 
-  /** What a node stores of generation 1 of X and of what hung on it: every head of an earlier generation, with its value, as (label, field, origin, value). */
+  /** What a node stores of generation 1 of X and of what hung on it: every write of an earlier generation, on a stamp row (its kept value) or a head, with its
+   *  value, as (label, field, origin, value). */
   const keptEarlier = (p: Peer) => onNode(p.node, async () => (await q<{ t: string; f: string; o: string; v: string | null }>(
     `SELECT h.table_name AS t, h.field AS f, h.origin AS o, h.value AS v FROM sync_stamp_heads h
       WHERE h.workspace_id = $1 AND h.gen = 1 AND h.field <> '*' AND NOT h.deleted AND (h.row_key = $2 OR h.row_key LIKE $2 || '/%' OR h.table_name = 'node_positions')
+     UNION ALL SELECT s.table_name, s.field, s.origin, s.kept_value ->> 'text' FROM sync_stamps s
+      WHERE s.workspace_id = $1 AND s.gen = 1 AND s.field <> '*' AND NOT s.deleted AND (s.row_key = $2 OR s.row_key LIKE $2 || '/%' OR s.table_name = 'node_positions')
       ORDER BY 1, 2, 3, 4`, [p.ws, X])).rows);
 
-  // The same from B's side, with a card: B, taking A's note made again, lists its own title of the first generation as the rescue and stores nothing of that
-  // generation, the same as A (nothing of it is a head on either node: one node keeping it would make them differ for ever). Control: a delete that had seen B's
-  // writes ends them, and nothing is listed.
-  it("writes of the first generation the deleter had not seen: shown on neither node, stored on neither, B's title on B's rescue list (B's card: batch 4); control: a delete that had seen them ends them", async () => {
+  // The same from B's side, with a card: B, taking A's note made again, lists its own title of the first generation as the rescue, and both nodes keep the
+  // same of that generation (batch 3b kept nothing and measured A and B apart when one held it: 6 stamps and heads against 2). Control: a delete that had seen
+  // B's writes ends them, and nothing is listed or kept.
+  it("writes of the first generation the deleter had not seen: shown on neither node, the note's kept with their values on both alike, B's title on B's rescue list (B's card: the next step); control: a delete that had seen them ends them", async () => {
     for (const seenFirst of [false, true]) {
       const [a, b] = await threePeers(open);
       await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: X, title: "X", markdown: "x", space_id: a!.space }));
@@ -200,7 +202,10 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
       }
       const kept = await keptEarlier(a!);
       expect(await keptEarlier(b!), "both nodes store the same").toEqual(kept);
-      expect(kept, "nothing of the first generation is stored on either node (its values: batch 4, with W7 and W8)").toEqual([]);
+      // B's rename of the first generation (its title and the slug it chose, one write) is that generation's rescue: kept with its values on both nodes, beside
+      // the second generation's heads; the card hangs on the note and keeps the old rule until the next step of batch 4
+      expect(kept.map((k) => `${k.t}.${k.f}: ${k.v}`), seenFirst ? "control: the delete had held them, nothing is kept" : "the rescue of the first generation, on both nodes")
+        .toEqual(seenFirst ? [] : ["content_nodes.slug: bs-title-offline", "content_nodes.title: B's title, offline"]);
       const listed = first.rescued.filter((x) => x.row === X).flatMap((x) => x.writes).filter((w) => w.field === "title").map((w) => w.cell.value);
       if (seenFirst) { expect(listed, "control: the delete had held B's title: not listed").toEqual([]); continue; }
       expect(listed, "B's merge lists its title of the first generation, which A's delete had not held").toEqual(["B's title, offline"]);

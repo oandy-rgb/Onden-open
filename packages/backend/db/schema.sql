@@ -3883,6 +3883,7 @@ INSERT INTO schema_migrations (version) VALUES ('258_drop_distributed_sync_trial
 INSERT INTO schema_migrations (version) VALUES ('259_stickers') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('260_stamp_parts') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('262_stamp_generations') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('264_values_without_their_row') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -9495,5 +9496,109 @@ BEGIN
   ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET
     origin = EXCLUDED.origin, seq = EXCLUDED.seq, hlc_wall = EXCLUDED.hlc_wall, hlc_counter = EXCLUDED.hlc_counter,
     author = EXCLUDED.author, device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 264: a row of its own keeps the values of its writes on its stamps when this node does not hold the row (db/migrations/264_values_without_their_row.sql)
+CREATE OR REPLACE FUNCTION sync_stamp_may_keep_value(p_label text, p_field text) RETURNS boolean AS $$
+  SELECT (sync_hangs_on_notes(p_label) = 0 AND sync_row_table(p_label) = p_label)
+      OR p_label IN ('block_anchors', 'block_nodes', 'note_anchor_places')
+      OR (p_label, p_field) IN (('content_nodes', 'parent'), ('spaces', 'owner'), ('rss_subscriptions', 'auto_tag'), ('rss_subscriptions', 'default_parent'),
+                                ('focus_sessions', 'session'));
+$$ LANGUAGE sql IMMUTABLE;
+
+-- sync_stamp_put_over: migration 262's, but a write of another generation that it moves beside the new one keeps the value its stamp row KEPT (a row of its own
+-- that was not on this node keeps its writes' values there, above), not the column's: the column is the new generation's. Found by stampedBundle.integration
+-- ("after both wrote without exchanging"): a rescue taken while a note was gone, then the note made again here and trashed, was moved with a NULL and the
+-- other node refused it as the same write with other content. And such a write has seen its own generation's creation(s), as a write over a field that
+-- follows its creation has (262 left its saw empty: it looked like a creation's value, and a node that took it dropped it). Everything else as in 262.
+CREATE OR REPLACE FUNCTION sync_stamp_put_over(p_ws uuid, p_table text, p_key text, p_field text, p_deleted boolean, s jsonb, p_old text, p_old_known boolean, p_meta jsonb DEFAULT NULL) RETURNS void AS $$
+DECLARE
+  v_origin text := s->>'origin';
+  v_seq bigint := (s->>'seq')::bigint;
+  d record;
+  h record;
+  v_saw jsonb := '{}'::jsonb;
+  v_meta jsonb;
+  v_again boolean := false;
+  v_win_deleted boolean := false;
+  v_gen int;
+  v_mine int; -- the generation this write is made in (sync_write_gen): it replaces only the heads of that generation
+  v_quiet boolean := p_field <> '*' AND COALESCE(current_setting('onden.stamp_quiet', true), '') = 'on'; -- this write is housekeeping: it does not count for `updated_at`
+BEGIN
+  IF sync_import_active(p_ws) THEN RETURN; END IF;
+  v_mine := (sync_write_gen(p_ws, p_table, p_key, p_field, p_deleted)).gen;
+  SELECT * INTO d FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = p_field;
+  IF FOUND AND d.gen <> v_mine AND NOT (d.origin = v_origin AND d.seq = v_seq) THEN
+    -- the unit's write of another generation (a delete under a row made again: its life event, which every node keeps) is no head this write replaces: it stays,
+    -- beside it, as the core keeps it (unit.ts covers: a write covers only writes of its own generation)
+    INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless, parts, gen, gen_other)
+    VALUES (d.workspace_id, d.table_name, d.row_key, d.field, d.origin, d.seq, CASE WHEN d.origin = 'genesis' THEN sync_genesis_hash(CASE WHEN p_field = '*' THEN 'j:{}' ELSE sync_content_text(p_old) END) ELSE '' END,
+            d.hlc_wall, d.hlc_counter, d.author, d.device, d.deleted, d.saw, d.meta,
+            -- its value: what its stamp row kept (a row of its own that was not here keeps it there, migration 264), else the column's
+            CASE WHEN p_field = '*' OR d.deleted OR d.kept_value ? 'none' THEN NULL WHEN d.kept_value ? 'text' THEN d.kept_value ->> 'text' ELSE p_old END,
+            p_field <> '*' AND NOT d.deleted AND COALESCE(d.kept_value ? 'none', false), d.parts, d.gen, d.gen_other)
+    ON CONFLICT DO NOTHING;
+    -- and the write has seen what its own generation's creation(s) gave the field, as when the field has no stamp of its own (below): an empty saw would make it
+    -- look like a creation's value and be dropped once that creation is not a head (rows.ts looksLikeCreationValue)
+    IF p_field <> '*' THEN
+      v_gen := GREATEST(1, (sync_row_life(p_ws, p_table, p_key) + 1) / 2);
+      FOR h IN SELECT origin, seq FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*' AND NOT deleted AND gen = v_gen AND origin <> 'genesis'
+               UNION ALL SELECT origin, seq FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*' AND NOT deleted AND gen = v_gen AND origin <> 'genesis' LOOP
+        IF NOT (h.origin = v_origin AND h.seq = v_seq) THEN v_saw := sync_saw_merge(v_saw, jsonb_build_object(h.origin, h.seq)); END IF;
+      END LOOP;
+    END IF;
+  ELSIF FOUND THEN
+    v_win_deleted := d.deleted;
+    IF d.origin = v_origin AND d.seq = v_seq THEN
+      v_again := true; v_saw := d.saw; v_meta := d.meta; -- this transaction wrote the unit already: it has not seen itself
+    ELSIF d.origin = 'genesis' THEN
+      IF p_field = '*' THEN v_saw := jsonb_build_object('genesis:' || sync_genesis_hash('j:{}'), 0);
+      ELSIF p_old_known THEN v_saw := jsonb_build_object('genesis:' || sync_genesis_hash(sync_content_text(p_old)), 0); END IF;
+    ELSE
+      v_saw := sync_saw_merge(d.saw, jsonb_build_object(d.origin, d.seq));
+    END IF;
+  ELSIF p_field <> '*' THEN
+    -- no stamp of its own: the field was written together with its row and follows its creation(s) of the row's current generation
+    v_gen := GREATEST(1, (sync_row_life(p_ws, p_table, p_key) + 1) / 2);
+    SELECT * INTO d FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*';
+    IF FOUND AND NOT (d.origin = v_origin AND d.seq = v_seq) AND NOT d.deleted AND d.gen = v_gen THEN
+      IF d.origin = 'genesis' THEN
+        IF p_old_known THEN v_saw := jsonb_build_object('genesis:' || sync_genesis_hash(sync_content_text(p_old)), 0); END IF;
+      ELSE
+        -- what the creation gives a field has no saw of its own (README "跟著 `*` 的欄位"), only its stamp: the same state sawOf of the core is given
+        v_saw := jsonb_build_object(d.origin, d.seq);
+      END IF;
+    END IF;
+    FOR h IN SELECT * FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*' AND origin <> 'genesis'
+                AND NOT deleted AND gen = v_gen LOOP
+      IF NOT (h.origin = v_origin AND h.seq = v_seq) THEN v_saw := sync_saw_merge(v_saw, jsonb_build_object(h.origin, h.seq)); END IF;
+    END LOOP;
+  END IF;
+  -- a system job does not resolve a conflict nobody has looked at (unit.ts conflictsOf): a head whose content differs from the winner's
+  IF COALESCE(s->>'system', '') = 'true' AND NOT v_again
+     AND EXISTS (SELECT 1 FROM sync_stamp_heads x WHERE x.workspace_id = p_ws AND x.table_name = p_table AND x.row_key = p_key AND x.field = p_field AND NOT x.valueless
+                   AND x.gen = v_mine
+                   AND (x.deleted IS DISTINCT FROM v_win_deleted
+                        OR (p_field <> '*' AND NOT x.deleted AND (NOT p_old_known OR x.value IS DISTINCT FROM p_old)))) THEN
+    RAISE EXCEPTION 'sync_unit_in_conflict' USING ERRCODE = 'ON001';
+  END IF;
+  -- a write by this node has seen every head the unit had in its generation: they are replaced
+  FOR h IN DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = p_field AND gen = v_mine RETURNING * LOOP
+    IF h.origin = 'genesis' THEN v_saw := sync_saw_merge(v_saw, jsonb_build_object('genesis:' || h.content_hash, 0));
+    ELSIF NOT (h.origin = v_origin AND h.seq = v_seq) THEN v_saw := sync_saw_merge(v_saw, sync_saw_merge(h.saw, jsonb_build_object(h.origin, h.seq)));
+    END IF;
+  END LOOP;
+  IF p_meta IS NOT NULL THEN v_meta := p_meta;
+  ELSIF NOT v_again AND p_table = 'content_nodes' AND p_field = 'parent' AND p_old_known THEN v_meta := jsonb_build_object('from', p_old); END IF;
+  IF v_quiet THEN v_meta := COALESCE(v_meta, '{}'::jsonb) || '{"quiet": true}'::jsonb;
+  ELSIF v_meta ? 'quiet' THEN v_meta := NULLIF(v_meta - 'quiet', '{}'::jsonb); END IF;
+  INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta)
+  VALUES (p_ws, p_table, p_key, p_field, v_origin, v_seq, (s->>'wall')::bigint, (s->>'counter')::int,
+          s->>'author', NULLIF(s->>'device', '')::uuid, p_deleted, v_saw, v_meta)
+  ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET
+    origin = EXCLUDED.origin, seq = EXCLUDED.seq, hlc_wall = EXCLUDED.hlc_wall, hlc_counter = EXCLUDED.hlc_counter,
+    author = EXCLUDED.author, device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta;
+  IF p_table = 'content_nodes' AND NOT p_deleted AND NOT v_quiet AND p_field NOT IN ('*', 'sort', 'slug') THEN PERFORM sync_touch_updated_at(p_ws, p_key); END IF;
 END;
 $$ LANGUAGE plpgsql;

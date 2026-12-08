@@ -70,4 +70,10 @@
 // WireStamp; the door: stampParts.ts genProblem). A note made again under its id is a new generation, and nothing of an earlier one is shown on it: no node sends a
 // row again (`meta.resent`, which this version refuses at the door), and a creation no longer carries the `seen` of the delete under it. A node of version 16 sends no
 // generation (refused here), and would show a card of an earlier generation on a note made again.
-export const SYNC_DATA_SHAPE_VERSION = 17;
+// 18 (a row of its own keeps the values of the writes nothing ended, migration 264; permanent-delete redesign batch 4, its first part; the number after 17, counted
+// on main when it merges): 7 is undone for rows of their own. A note (a space, a person, a feed…) deleted for good keeps on its stamps, on every node, the writes its
+// delete had not held and nobody set aside, values and all (its rescue); a row made again keeps its earlier generations' such writes beside the heads of the one it
+// is in, and the writes of a later generation whose creation has not arrived. A stamp of such a row sends its value (`kept`) where it has no row. A node of version
+// 17 refuses a kept value there at the door (`bundle_malformed`) and keeps only the `*` of such a row: the two would hold different rescues of the same writes.
+// Rows that hang on notes keep the rule of 7.
+export const SYNC_DATA_SHAPE_VERSION = 18;

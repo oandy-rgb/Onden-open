@@ -1,6 +1,6 @@
 # 同步的信任界線：收到的一律檢查；不被信任的電腦只當工作階段；不防「已接納的節點說謊」
 
-> 狀態：現行（最後確認 2026-12-06）
+> 狀態：現行（最後確認 2026-12-07）
 > 涵蓋：packages/backend/src/spine/stampedImport.ts, packages/backend/src/services/stampedSnapshot.ts
 
 | 項目 | 內容 |
@@ -52,6 +52,7 @@
   同步 4b 收尾（migration 250–251，資料形狀 13）起：`meta` 多一個鍵 `base`（內文寫入的基底，收的那台記成事件的 `base_hash`），門口只收小寫十六進位的 SHA-256 或 `null`（`stampedImport.ts` `isMeta`，`utils.ts` `isSha256Hex`）；屬性列的來源 `import`（匯入的身分）只收 `_import_` 開頭的鍵（`dbUnits.ts` `checkAttribute`）。兩者都在 `stampedBundle.integration`、`bundleReceivedChecks.integration` 有拒收的測試。
   issue #2019（2026-11-24）起曾有 `meta.resent`（握有者再送一列的 `*`，資料形狀 9）；永久刪除重做第 3 批（migration 262，資料形狀 17）拿掉再送：同一個 id 重建是新的一代，沒有任何一台再送上一代的列，門口改成**一律拒收** `resent`（`stampedImport.ts` `isMeta`；包 `bundle_malformed`、快照 `join_stamp_shape`）。
   同一批起每個標記帶它寫在哪一代（`gen`；掛在兩則筆記上的列另帶 `gen_other`）：門口只查形式，`gen` 是至少 1 的整數、`gen_other` 只在掛在兩則筆記上的列是至少 1 的整數、其他列是 null（`stampedImport.ts` `genProblem`，快照與包共用；`bundle_data_shape`／`join_stamp_shape`）；比這台知道的代還新的不拒收（照提案第 2.2 節存下、等）。拒收的測試：`stampGenerationsDoor.test.ts`。
+  永久刪除重做第 4 批第一步（migration 264，資料形狀 18）起：標記上「留著的值」（`kept`）門口只收在可以留值的地方（`stampedImport.ts` `keptProblem`，快照與包同一套）：自己一列的（筆記、空間、人…）每個欄位、跟著筆記走的表、外鍵清空的欄位；JSON 欄位的鍵一律不收（不論是哪一種列的）。規則只有一處（`dbUnits.ts` `mayKeepValue`），資料庫的 CHECK（`sync_stamp_may_keep_value`）是同一條，`stampedBundleSources.integration` 對每一個帶走的標籤（含 JSON 鍵）逐一比對，另有寫死的代表案例與負向對照。其他地方帶值是有代碼的拒收（`bundle_malformed`／`join_stamp_shape`），不是資料庫的 23514。
   永久刪除重做第 3 批之一（migration 260，資料形狀 16）起：每個標記與頭帶 `parts`（那筆寫入一共留下幾個標記）。門口查三件事，快照與修改包同一套（`stampParts.ts` `partsProblem`）：不是創世的寫入一定帶 1 到 2147483647 的整數、創世不帶；同一份包裡同一個（來源, 序號）每處的數字相同；包裡這筆寫入的單位不多於它說的。另外查這台已經存的（`storedPartsClash`）：同一個（來源, 序號）這台已經存了不同的數字（另一包、快照的前一頁、別的單位），就是同一筆寫入兩種內容（`bundle_stamp_clash`，快照 `join_stamp_conflict`）。這一條看這台已經收過什麼：誠實的節點對一筆寫入只說一個數字，所以兩台收到同樣的包、順序不同，結果仍然一樣；只有說了兩種數字的包，先到的被收、後到的被拒。寄件那台不握有的列改名 `kind: "life"`，帶 `shredded_key`（今天一律 `null`，見上一段加密空間的位置）。每一種拒絕各一則測試，拒絕後資料庫沒有變（`stampParts.test.ts`、`bundleReceivedChecks.integration`、`stampParts.integration`）。
 - 第二層：臨時工作階段的後端核心 `packages/backend/src/services/participantSessions.ts`（PR #1800，2026-11-17 合併）。「工作階段的任何東西不離開這一台」（PR #1856）現在檢查的：
   工作階段的 `actors` 與 `space_members` 列、它們的標記與墓碑不進快照、修改包與摘要（`snapshotTables.ts` `stampMayLeaveSql`；兩節點測試 `sessionsStayOnTheirNode.integration.test.ts`）；

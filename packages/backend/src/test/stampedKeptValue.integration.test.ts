@@ -19,6 +19,9 @@ afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(()
 const st = (origin: string, seq: number, wall: number): Stamp => ({ origin, seq, wall, counter: 0, author: null, device: null });
 const codeOf = (p: Promise<unknown>) => p.then(() => null, (e: { code?: string }) => e.code ?? String(e));
 
+/** Tables whose rows hang on a note, keep no value where the row is not, and have a field of their own: one of them is in the source world's snapshot. */
+const HANGING_WITH_A_FIELD = ["node_attributes", "node_positions", "note_pointers", "node_edges", "function_refs", "review_states"];
+
 describe.skipIf(!isTestDb)("a write's value, or the mark that a copy has none, is stored and sent as it is", () => {
   it("a paragraph row this node does not hold: the winner's value kept on its stamp, a head without a value marked; read back and sent the same", async () => {
     const node = await openNode("kept");
@@ -111,7 +114,8 @@ describe.skipIf(!isTestDb)("a write's value, or the mark that a copy has none, i
       // round 10, point 2: an emptied id is an id of the key it names, for every unit a foreign key empties (a note's parent has no check of its own); and a value
       // kept where none may be kept is refused with the code, not by the database's CHECK
       ["a note's kept parent that is not an id", spoil("content_nodes", (w) => { w.field = "parent"; (w as unknown as Record<string, unknown>).kept = { text: "x" }; })],
-      ["a value kept on a table that keeps none", spoil("content_nodes", (w) => { w.field = "title"; (w as unknown as Record<string, unknown>).kept = { text: "a title" }; })],
+      // a row that hangs on a note keeps no value where it has no row (dbUnits.ts mayKeepValue; a note's own units may since migration 264: their rescue)
+      ["a value kept on a table that keeps none", spoil(HANGING_WITH_A_FIELD.find((l) => { try { find(l); return true; } catch { return false; } })!, (w) => { (w as unknown as Record<string, unknown>).kept = { text: "a value" }; })],
       // review of PR #1907, rounds 2 and 3, points 4 / 5: what a stamp knew beyond its `saw` has its form on a snapshot too, for the stamp and for each head
       ["a meta.from that is not a note id", spoil("content_nodes", (w) => { (w as unknown as Record<string, unknown>).meta = { from: "not-a-note" }; })],
       ["a meta.from in capitals", spoil("content_nodes", (w) => { (w as unknown as Record<string, unknown>).meta = { from: randomUUID().toUpperCase() }; })],

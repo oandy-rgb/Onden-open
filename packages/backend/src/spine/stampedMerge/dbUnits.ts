@@ -19,9 +19,10 @@
 
 import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.js";
 import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, KEPT_REF_UNITS, RETIRED_STAMP_LABELS, keptRefSql, type DerivedColumns } from "../snapshotTables.js";
-import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, genesisName, isGenesis, maximalHeads, mergeUnit, settleHeads } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, genesisName, inWinnerOrder, isGenesis, maximalHeads, mergeUnit, settleHeads } from "./unit.js";
 import { type StoreMerge, type UnitAddress, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
+import { generationOf } from "./life.js";
 import { chooseAnchorHead, parseAnchorUnit } from "./anchorUnit.js";
 import { BLOCK_ID, NODE_MARKDOWN_MAX, TAG_NAME_MAX, hasLoneSurrogate, isUuid } from "@onden/markdown";
 import { stickerReceiveProblem } from "@onden/markdown/ink";
@@ -105,6 +106,18 @@ export type RowSource = {
 /** How a merge compares two copies of one write of each unit a source declares `clearedOnDelete` (rows.ts mergeRow). */
 export const clearedOf = (src: RowSource): ReadonlyMap<string, { composite: boolean; columns: readonly string[] }> =>
   new Map(Object.entries(src.clearedOnDelete ?? {}).map(([f, columns]) => [f, { composite: (src.fields[f] ?? "").includes("+"), columns }] as const));
+/**
+ * Whether a stamp of label `label`'s unit `field` may say its write's value itself (`sync_stamps.kept_value`), where no row of this node holds it: every unit of a row
+ * of its own (one deleted for good keeps the writes its delete had not held, and a row made again keeps those of its earlier generations: their rescue, permanent-delete
+ * redesign §2.1, batch 4), a row that goes with its note, and a unit a foreign key empties. Rows that hang on notes keep no other value yet. A key of a JSON column
+ * (a label of JSON_SOURCES) never does, of any row: its stamps are kept without values (dbRows.ts storeMergedRows). Migration 264's sync_stamp_may_keep_value is
+ * the same rule (stampedBundleSources.integration.test.ts compares them on every carried label, JSON ones too); the door refuses a value kept anywhere else
+ * (stampedImport.ts keptProblem) and the merge reads none from there (dbRows.ts incomingOf).
+ */
+export const mayKeepValue = (label: string, field: string): boolean => {
+  const src = UNIT_SOURCES.find((x) => x.label === label);
+  return !!src && (!src.hangsOn || !!src.goesWithNote || !!src.clearedOnDelete?.[field]);
+};
 /** A row of a source with `expand`, as the merge core hands it over: its units (undefined when this node holds none) and its note's body (null: no such note here). */
 type ExpandRow = { row: string; units: ReadonlyMap<string, Unit> | undefined; body: string | null };
 /** A received row as `RowSource.check` sees it. */
@@ -617,19 +630,35 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
       `SELECT ${fieldTextSql(src, a.field, "t", "engine")} AS v FROM ${quote(src.table)} t WHERE ${rowWhere(src, "t", a.row, params)} AND ${workspaceWhere(src, "t", "$1")}`, params)).rows[0];
     if (value) {
       if (own) cells.push({ stamp: stampOf(own), saw: own.saw, deleted: own.deleted, ...(own.deleted ? { value: null } : stampValue(own.kept, value.v)), ...cellMetaOf(own) });
-      else {
-        // the field follows EVERY creation of its row's current generation (two nodes made the same derived id), as store.ts `creationValues` does: the cell is
-        // the creation's stamp and generation with an empty saw
-        const stars = (await snapshotRows<StampRow>(
-          `SELECT ${STAMP_COLS} FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'
-           UNION ALL SELECT ${STAMP_COLS} FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`, [workspaceId, a.table, a.row])).rows;
-        const gen = Math.max(0, ...stars.map((h) => h.gen)), followed = stars.filter((h) => !h.deleted && h.gen === gen);
-        for (const h of followed) cells.push({ stamp: stampOf(h), saw: {}, deleted: false, value: value.v, ...creationGensOf(h) });
+      const stars = (await snapshotRows<StampRow>(
+        `SELECT ${STAMP_COLS} FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'
+         UNION ALL SELECT ${STAMP_COLS} FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`, [workspaceId, a.table, a.row])).rows;
+      const gen = Math.max(0, ...stars.map((h) => h.gen));
+      // the field follows EVERY creation of its row's current generation (two nodes made the same derived id), as store.ts `creationValues` does, when it has no
+      // write of its own in that generation (a write of another one, its rescue, is kept beside, not what the column shows): the cell is the creation's stamp and
+      // generation with an empty saw
+      if (!own || own.gen !== gen) {
+        for (const h of stars.filter((x) => !x.deleted && x.gen === gen)) cells.push({ stamp: stampOf(h), saw: {}, deleted: false, value: value.v, ...creationGensOf(h) });
       }
     }
     for (const h of heads) cells.push({ stamp: stampOf(h), saw: h.saw, deleted: h.deleted, ...headValue(h), ...cellMetaOf(h) });
   }
-  return cells.length ? settleHeads(maximalHeads(cells), conflictRuleOf(a.table)) : undefined;
+  return cells.length ? settleHeads(await shownGenerationFirst(workspaceId, a, maximalHeads(cells)), conflictRuleOf(a.table)) : undefined;
+}
+
+/**
+ * A unit's heads with those of the generation its row is in now first, each part in winner order. A row of its own keeps the writes of its earlier generations
+ * that nothing ended beside the shown ones (their rescue, permanent-delete redesign §2.1) and the writes of a later one whose creation has not arrived (`pending`),
+ * so the largest stamp is not always a write of the shown generation: the winner, the column written from it and `conflictsOf` (which reads the winner's
+ * generation) must be. A unit of one generation, the common case, and `*` are returned as they are, without reading the row's life. A caller that writes a row's
+ * `*` and its fields writes the `*` first (dbRows.ts storeTable), so the life read here is the one the fields are written under.
+ */
+async function shownGenerationFirst(workspaceId: string, a: UnitAddress, unit: readonly Cell[]): Promise<Cell[]> {
+  // `*` is the row's life itself (its heads in winner order already say which generation it is in, and the stored life is the one before this write)
+  if (a.field === STAR || new Set(unit.map(cellGeneration)).size < 2) return [...unit];
+  const life = (await snapshotRows<{ l: number }>(`SELECT sync_row_life($1::uuid, $2, $3) AS l`, [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0]!.l;
+  const shown = Math.max(1, generationOf(life));
+  return [...inWinnerOrder(unit.filter((c) => cellGeneration(c) === shown)), ...inWinnerOrder(unit.filter((c) => cellGeneration(c) !== shown))];
 }
 
 /** The hash a genesis head is stored under (sync_stamp_heads.content_hash): the part of unit.ts `genesisName` after `genesis:`, which migration 205's `sync_genesis_hash` makes in SQL. */
@@ -800,10 +829,13 @@ async function writeJsonKey(workspaceId: string, j: JsonSource, a: UnitAddress, 
  */
 export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit, creation?: ReadonlySet<string>, fresh = false, kept = false): Promise<void> {
   // the callers merged under the same rule (rows.ts mergeRow, mergeUnit): this keeps a unit that reached here another way from storing what the table does not keep
-  const unit = settleHeads(given, conflictRuleOf(a.table));
+  const unit = settleHeads(await shownGenerationFirst(workspaceId, a, given), conflictRuleOf(a.table));
   const win = unit[0]!;
   const others = unit.slice(1);
-  // every head is a creation value saying what the winner says: nothing of the field is stored, it is read from its creation (rows.ts heldOnlyByCreation, the one rule)
+  // the writes of other generations than the shown one (a row of its own keeps them: its rescue, the writes waiting for their creation), after it in the unit
+  const otherGens = others.filter((c) => cellGeneration(c) !== cellGeneration(win));
+  // every head of the shown generation is a creation value saying what the winner says: nothing of it is stored, it is read from its creation (rows.ts
+  // heldOnlyByCreation, the one rule)
   let onlyByCreation = false;
   if (jsonSourceOf(a.table)) {
     if (!fresh && !kept && !win.valueless) await writeJsonKey(workspaceId, jsonSourceOf(a.table)!, a, win);
@@ -812,7 +844,7 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
       `SELECT origin, seq::text FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'
        UNION ALL SELECT origin, seq::text FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`, [workspaceId, a.table, a.row])).rows.map((r) => `${r.origin}:${r.seq}`));
     if (win.deleted) throw new Error("a field of a row is never a tombstone here");
-    onlyByCreation = heldOnlyByCreation(unit, keys);
+    onlyByCreation = heldOnlyByCreation(unit.filter((c) => !otherGens.includes(c)), keys);
     const src = sourceOf(a.table);
     if (!kept && !win.valueless && (!fresh || deferredColumnsOf(src.table).includes(src.fields[a.field]!))) await writeColumn(workspaceId, src, a, win.value as string | null);
   }
@@ -840,8 +872,16 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
     && (await snapshotRows<{ ok: boolean }>(`SELECT sync_kept_ref_put($1::uuid, $2, $3, $4, $5) AS ok`, [workspaceId, a.table, a.row, a.field, win.value])).rows[0]!.ok;
   // the id is not kept on `*` otherwise: the column holds it, or the unit's own stamp row says its value
   if (keptRef && !onStar) await snapshotRows(`SELECT sync_kept_ref_put($1::uuid, $2, $3, $4, NULL)`, [workspaceId, a.table, a.row, a.field]);
-  const readFromCreation = onlyByCreation && (onStar || kept || win.valueless || keptValue === null);
-  if (readFromCreation) {
+  // a row of its own that is not here has no creation to read from: what a creation gave its fields stays on a stamp row with its value (it is kept when its
+  // delete had not held that creation, permanent-delete redesign §2.1). A row that went with its note keeps the form its delete trigger leaves (migration 215
+  // sync_rows_go_with_note: only the stamp rows it had keep their values), so a field that follows its creation keeps none there
+  const keepsCreation = kept && !sourceOf(jsonSourceOf(a.table)?.of ?? a.table).hangsOn;
+  const readFromCreation = onlyByCreation && !keepsCreation && (onStar || kept || win.valueless || keptValue === null);
+  // read from its creation, with writes of other generations beside it: the stamp row holds the first of those (its value on it: no column holds that), the
+  // others are heads. The form a node that makes the row again over them holds (its creation's values follow the creation; the stamp rows it had stay)
+  const stampCell = readFromCreation ? otherGens[0] : win;
+  const stampKept = stampCell === win ? keptValue : !stampCell ? null : stampCell.valueless ? JSON.stringify({ none: true }) : JSON.stringify({ text: stampCell.value });
+  if (!stampCell) {
     if (!fresh) await snapshotRows(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);
   } else {
     await snapshotRows(
@@ -852,14 +892,15 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
          device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta, parts = EXCLUDED.parts, gen = EXCLUDED.gen, gen_other = EXCLUDED.gen_other,
          -- the ids a creation keeps for its fields (migration 243) stay while it is the same creation
          kept_value = CASE WHEN EXCLUDED.field = '*' AND NOT EXCLUDED.deleted AND (sync_stamps.origin, sync_stamps.seq) = (EXCLUDED.origin, EXCLUDED.seq) THEN sync_stamps.kept_value ELSE EXCLUDED.kept_value END`,
-      [...key, isGenesis(win) ? GENESIS_STAMP_ORIGIN : win.stamp.origin, win.stamp.seq, win.stamp.wall, win.stamp.counter, win.stamp.author, win.stamp.device, win.deleted, JSON.stringify(win.saw), win.meta === undefined ? null : JSON.stringify(win.meta), keptValue,
+      [...key, isGenesis(stampCell) ? GENESIS_STAMP_ORIGIN : stampCell.stamp.origin, stampCell.stamp.seq, stampCell.stamp.wall, stampCell.stamp.counter, stampCell.stamp.author, stampCell.stamp.device,
+        stampCell.deleted, JSON.stringify(stampCell.saw), stampCell.meta === undefined ? null : JSON.stringify(stampCell.meta), stampKept,
         // a cell without a count (a creation's value: the creation counts once, unit.ts `parts`) takes the count its write's other stamps say, at COMMIT (migration 260)
-        win.parts ?? null,
+        stampCell.parts ?? null,
         // a cell without a generation (none on this path today) is given its row's by the trigger (migration 262 sync_stamp_gen_fill)
-        win.gen ?? null, win.genOther ?? null]);
+        stampCell.gen ?? null, stampCell.genOther ?? null]);
   }
   if (!fresh) await snapshotRows(`DELETE FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, key);
-  for (const h of readFromCreation ? [] : others) {
+  for (const h of readFromCreation ? otherGens.slice(1) : others) {
     await snapshotRows(
       `INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless, parts, gen, gen_other)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::uuid, $12, $13::jsonb, $14::jsonb, $15, $16, $17::int, $18::int, $19::int)`,

@@ -416,7 +416,6 @@
       "packages/frontend/src/lib/history/eventSentence.ts": ["eventSubjectTitle"],
       "packages/frontend/src/lib/history/noteTimeline.ts": ["ShownBody"],
       "packages/frontend/src/lib/history/workspaceHistoryApi.ts": ["DELETED_DAYS"],
-      "packages/frontend/src/lib/indexedDbStorage.ts": ["LOCAL_PERSIST_FAILED_EVENT"],
       "packages/frontend/src/lib/infoPanel.ts": ["INFO_TABS"],
       "packages/frontend/src/lib/ink/committed.ts": ["Canvas2dCommittedOptions", "CreateCommittedRendererOptions", "ZOOM_SETTLE_MS"],
       "packages/frontend/src/lib/ink/glide.ts": ["FLING_MIN_SPEED"],

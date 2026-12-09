@@ -204,6 +204,9 @@ function stopUsingWorker(state: "none" | "unresponsive"): void {
     clearTimeout(slot.timer);
     slot.reject(reason);
   }
+  // No worker saves this device's copy from here on, and the copy's own notice says so ("none" or "unresponsive"):
+  // the storage-full one would be a second notice about the same copy, with a Retry that has no worker to ask.
+  setLocalCopyUnavailable(false);
   setLocalCopy(state);
 }
 

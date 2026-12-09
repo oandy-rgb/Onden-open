@@ -13,6 +13,7 @@
 //                for the wrong reason, so the "today" test of the same scenario (which asserts exactly how it fails) is what says the run happened.
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 import { randomUUID } from "node:crypto";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -148,7 +149,9 @@ async function rowsOn(p: Peer, ids: Ids, world: SourceWorld): Promise<Record<str
         out[k] = !sp ? "gone" : sp.deleted ? "deleted" : "live";
         continue;
       }
-      const r = (await q<{ parent: string | null; space: string | null; trashed: boolean }>(`SELECT parent_id::text AS parent, space_id::text AS space, deleted_at IS NOT NULL AS trashed FROM content_nodes WHERE id = $1`, [id])).rows[0];
+      // the parent a reader reads: a note that names one not here (deleted for good) is at the top (migration 265: the column keeps the id, spine/taskIdentity.ts presentNoteIdSql)
+      const r = (await q<{ parent: string | null; space: string | null; trashed: boolean }>(
+        `SELECT ${presentNoteIdSql("c.parent_id")}::text AS parent, c.space_id::text AS space, c.deleted_at IS NOT NULL AS trashed FROM content_nodes c WHERE c.id = $1`, [id])).rows[0];
       // and whether the owner can open it (GET /api/nodes/:id; a trashed note is not opened there)
       const opens = r && !r.trashed ? await p.call("GET", `/api/nodes/${id}`).then(() => true, () => false) : true;
       out[k] = r ? `under ${name(r.parent)} in ${name(r.space)}${r.trashed ? ", trashed" : ""}${opens ? "" : ", cannot be opened"}` : "gone";

@@ -13,6 +13,7 @@
 import { evenOrderKeys, isValidOrderKey, keyBetween, orderKeyNeedsRespace } from "@onden/markdown/contract";
 import { sql } from "kysely";
 import { db } from "../dbKysely.js";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { sqlIdentifier } from "../sqlText.js";
 import { mutate } from "../spine/mutate.js";
 import { StatusError } from "../statusError.js";
@@ -40,9 +41,12 @@ type SiblingKey = { id: string; order_key: string; sort_order: number | null };
 
 // content_nodes and note_pointers have the same columns this file uses (pointers have no deleted_at: a pointer is
 // removed, not trashed), so the typed builder is written once against content_nodes and given either table's name.
+/** The rows under `parentId` of `table`; for the top (null), the rows whose parent is none or a note that is not here (spine/taskIdentity.ts presentNoteIdSql). */
+const underParent = (table: OrderTable, parentId: string | null) =>
+  parentId === null ? sql<boolean>`${sql.raw(`${presentNoteIdSql(`${table}.parent_id`)} IS NULL`)}` : sql<boolean>`parent_id = ${parentId}`;
 const siblingsOf = (table: OrderTable, workspaceId: string, parentId: string | null) =>
   db.selectFrom(table as "content_nodes").where("workspace_id", "=", workspaceId)
-    .where("parent_id", parentId === null ? "is" : "=", parentId)
+    .where(underParent(table, parentId))
     .$if(table === "content_nodes", (qb) => qb.where("deleted_at", "is", null));
 
 async function liveSiblings(table: OrderTable, workspaceId: string, parentId: string | null, exceptId?: string): Promise<SiblingKey[]> {
@@ -95,7 +99,7 @@ export async function keyForRestore(table: OrderTable, workspaceId: string, pare
  *  and so under one write stamp. Returns how many rows it wrote. Callers call it when `needsRespace(key)`; a read never does. */
 async function respaceSiblings(table: OrderTable, workspaceId: string, parentId: string | null): Promise<number> {
   const rows = await db.selectFrom(table as "content_nodes").select("id").where("workspace_id", "=", workspaceId)
-    .where("parent_id", parentId === null ? "is" : "=", parentId)
+    .where(underParent(table, parentId))
     .orderBy(sql`order_key COLLATE "C"`).orderBy(sql`order_stamp COLLATE "C"`).orderBy("id").execute();
   const ids = rows.map((r) => r.id);
   const keys = evenOrderKeys(ids.length);

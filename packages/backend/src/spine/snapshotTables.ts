@@ -58,8 +58,6 @@ export type SnapshotSpec = {
   exclude?: string[];
   placeholders?: Record<string, string>;
   override?(s: Scope): Record<string, string>;
-  /** Columns of KEPT_REF_UNITS: SQL over `t` giving the id kept on `*` where the column is empty (valueSql takes it after the column, or its override). */
-  keptColumns?: Record<string, string>;
   deferred?: string[];
   /** The stamps of this table's rows; none for a table with no stamp trigger yet (its stamps are "equal to genesis"). */
   stamps?: StampDef[];
@@ -116,45 +114,9 @@ export function comparedSql(how: DerivedHow | undefined, expr: string): string |
   return null;
 }
 
-/**
- * The units whose column a foreign key empties when the row it names is deleted (spine/stampedMerge/dbUnits.ts `clearedOnDelete`, which is checked against this list
- * when it loads), each with the table its id names. Where the column cannot hold the id (that row is not on this node) and the unit follows its row's creation, the
- * id is kept on the row's `*` stamp (migration 243 `sync_kept_ref`), so every node holding the same writes holds the same stamps (issue #2157). Everything that reads
- * the unit's value reads it over the column: what a bundle and a snapshot carry and the digest (the `override` below), the merge (dbUnits.ts unitTextsSql, readUnit).
- * Every such row is keyed by `id` and has `workspace_id`; its stamps are filed under `label`.
- */
-type KeptRefUnit = { table: string; label: string; field: string; column: string; composite: boolean; names: "content_nodes" | "actors" };
-export const KEPT_REF_UNITS: readonly KeptRefUnit[] = [
-  { table: "content_nodes", label: "content_nodes", field: "parent", column: "parent_id", composite: false, names: "content_nodes" },
-  { table: "spaces", label: "spaces", field: "owner", column: "owner_actor_id", composite: false, names: "actors" },
-  { table: "block_nodes", label: "block_nodes", field: "task", column: "task_id", composite: false, names: "content_nodes" },
-  { table: "block_nodes", label: "block_nodes", field: "detached", column: "detached_note_id", composite: true, names: "content_nodes" },
-  { table: "rss_subscriptions", label: "rss_subscriptions", field: "auto_tag", column: "auto_tag_id", composite: false, names: "content_nodes" },
-  { table: "rss_subscriptions", label: "rss_subscriptions", field: "default_parent", column: "default_parent_id", composite: false, names: "content_nodes" },
-  { table: "focus_sessions", label: "focus_sessions", field: "session", column: "task_id", composite: true, names: "content_nodes" },
-];
-/**
- * SQL over row `alias`: the text of the unit `u` that its row's `*` stamp keeps, or NULL (none, or the unit has a stamp row of its own). `shown`: also NULL where the row
- * the id names is here — what two nodes compare and what is carried: a column not given back is not hidden behind its id. Not `shown` (`engine`): what the write
- * said, whether or not that row is here — what the merge reads as the unit's value, so a merge never gives a column back by itself on one node only (a note's
- * `parent` made again under its id is not given back on any node, README 「接上傳輸前必須完成」; the other units are given back by sync_restore_kept_ids on every node).
- */
-export const keptRefSql = (u: KeptRefUnit, alias: string, shown = true): string =>
-  `sync_kept_ref(${alias}.workspace_id, '${u.label}', ${alias}.id::text, '${u.field}', '${u.column}', ${u.composite}, '${shown ? u.names : ""}')`;
-/** SQL over row `alias`: the id the unit `u` names that its column cannot hold (the column is empty, the id kept on `*`), or NULL. */
-const keptColumnSql = (u: KeptRefUnit, alias: string): string =>
-  `(CASE WHEN ${alias}."${u.column}" IS NULL THEN (${u.composite ? `${keptRefSql(u, alias)}::jsonb ->> '${u.column}'` : keptRefSql(u, alias)})::uuid END)`;
-/** For each column of KEPT_REF_UNITS of `table`: SQL over `t`, the id kept on `*` where the column is empty. Not an `override`: the column is carried as it is,
- *  and where it is empty the id it named still is (valueSql applies it after the table's own override of the column, if any). */
-function keptColumnsOf(table: string): Record<string, string> | undefined {
-  const kept = KEPT_REF_UNITS.filter((u) => u.table === table);
-  return kept.length ? Object.fromEntries(kept.map((u) => [u.column, keptColumnSql(u, "t")])) : undefined;
-}
-
 export const SNAPSHOT_SPECS: SnapshotSpec[] = Object.entries(data as unknown as Record<string, Entry>).filter(([table]) => !table.startsWith("$")).map(([table, e]) => ({
   table, pk: e.pk, order: e.order, where: (s) => e.neverLeaves ? `(${fill(e.where, s)}) AND NOT (${e.neverLeaves})` : fill(e.where, s), neverLeaves: e.neverLeaves, exclude: e.exclude, placeholders: e.placeholders, deferred: e.deferred, stamps: e.stamps,
   override: e.override ? (s) => Object.fromEntries(Object.entries(e.override!).map(([c, sql]) => [c, fill(sql, s)])) : undefined,
-  keptColumns: keptColumnsOf(table),
 }));
 for (const spec of SNAPSHOT_SPECS) for (const d of spec.stamps ?? []) if (RETIRED_STAMP_LABELS.includes(d.label)) throw new Error(`snapshotTables.json: ${spec.table} lists the retired stamp label ${d.label}`);
 

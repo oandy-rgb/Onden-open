@@ -18,7 +18,7 @@ import { t, useT, tn } from "../lib/i18n";
 import { useOverviewSearch } from "../hooks/useOverviewSearch";
 import { useAppSelector, setOverviewPane, setOverviewSearch, openOverviewSearch, closeOverviewSearch, consumeOverviewSearchFocus, selectOverviewNodes, selectOverviewSelectedNode, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
 import EmptyState from "./EmptyState";
-import { classNames, groupNodes } from "../lib/utils";
+import { classNames, groupNodes, shownParentId } from "../lib/utils";
 import { noteActionsFor } from "../lib/data";
 import { useCapabilities } from "../lib/capabilities";
 import { useModuleFilter } from "../hooks/useModuleFilter";
@@ -182,15 +182,18 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
     ]),
     [visibleNodes, tags, allNodes],
   );
+  // every note held here, a parent shown or not: a child whose parent is not among them is at the top (lib/utils.ts shownParentId)
+  const heldIds = useMemo(() => new Set([...allNodes.map((n) => n.id), ...tagNodeIds]), [allNodes, tagNodeIds]);
   const treeChildren = useMemo(() => {
     const map = new Map<string, ContentNode[]>();
     for (const n of visibleNodes) {
-      if (!n.parent_id || isTag(n) || tagNodeIds.has(n.parent_id)) continue;
-      const arr = map.get(n.parent_id);
-      if (arr) arr.push(n); else map.set(n.parent_id, [n]);
+      const parent = shownParentId(n, heldIds);
+      if (!parent || isTag(n) || tagNodeIds.has(parent)) continue;
+      const arr = map.get(parent);
+      if (arr) arr.push(n); else map.set(parent, [n]);
     }
     return map;
-  }, [visibleNodes, tagNodeIds]);
+  }, [visibleNodes, tagNodeIds, heldIds]);
 
   // Look up the pointer rows whose parent_id matches a given node id —
   // the tree renderer unions these with the parent_id children to get the
@@ -227,8 +230,8 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
   const pageListEl = useCallback((el: HTMLDivElement | null) => { pageListRef.current = el; holdSurface(el); }, []);
   // Top-level rows for both the plain and the virtualized list.
   const treeRoots = useMemo(
-    () => visibleNodes.filter((n) => !isTag(n) && (!n.parent_id || tagNodeIds.has(n.parent_id))),
-    [visibleNodes, tagNodeIds],
+    () => visibleNodes.filter((n) => { const parent = shownParentId(n, heldIds); return !isTag(n) && (!parent || tagNodeIds.has(parent)); }),
+    [visibleNodes, tagNodeIds, heldIds],
   );
   // Generated nodes (RSS sources/articles) go where they belong (lib/sidebarTidy);
   // the tree has no switch to bring them back. Nesting is the real parent/child only.

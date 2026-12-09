@@ -7,6 +7,7 @@
 // (services/blockIdMigration.ts puts the anchors on). A paragraph that stood alone and came back is put on its anchor
 // by the save that brought it back (bodySideEffects adoptAnchors).
 
+import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
@@ -23,7 +24,7 @@ import { sha256Hex } from "../../utils.js";
 export async function linkBlockNodeAnchors(change: { workspaceId: string; noteId: string }): Promise<void> {
   const { workspaceId, noteId } = change;
   await db.updateTable("block_nodes as b").set((eb) => ({ anchor_id: eb.ref("b.block_ref") }))
-    .where("b.workspace_id", "=", workspaceId).where("b.note_id", "=", noteId).where("b.detached_note_id", "is", null)
+    .where("b.workspace_id", "=", workspaceId).where("b.note_id", "=", noteId).where(sql<boolean>`${sql.raw(presentNoteIdSql("b.detached_note_id"))} IS NULL`)
     .where(sql<boolean>`b.anchor_id IS DISTINCT FROM b.block_ref`)
     .where((eb) => eb.exists(eb.selectFrom("block_anchors as a").select("a.anchor_id")
       .whereRef("a.workspace_id", "=", "b.workspace_id").whereRef("a.anchor_id", "=", "b.block_ref").whereRef("a.note_id", "=", "b.note_id")))
@@ -55,7 +56,7 @@ export async function reassignBlockNodeAnchor(input: {
       .forShare().executeTakeFirst();
     const row = await db.selectFrom("block_nodes").select("anchor_id")
       .where("workspace_id", "=", workspaceId).where("note_id", "=", noteId).where("id", "=", blockNodeId)
-      .where("hidden_at", "is", null).where("detached_note_id", "is", null).executeTakeFirst();
+      .where("hidden_at", "is", null).where(sql<boolean>`${sql.raw(presentNoteIdSql("block_nodes.detached_note_id"))} IS NULL`).executeTakeFirst();
     if (!note || !row?.anchor_id) throw new StatusError(404, "paragraph not found");
     if (sha256Hex(note.markdown) !== input.bodyHash) throw new StatusError(409, "note_changed");
     const span = blockSpanAt(note.markdown, input.at);

@@ -11,6 +11,7 @@
 // a paragraph of this note, so the list never says more than the readers of the child could see.
 // Topics are the paragraph's own tags that the reader can see (readPolicy.canSeeTag via the tag's scope).
 
+import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
@@ -23,7 +24,7 @@ type Row = {
 };
 
 export async function listNoteParagraphs(actor: ActorCtx, workspaceId: string, noteId: string): Promise<NoteParagraph[]> {
-  const rows = (await sql<Row>`SELECT b.id::text, b.parent_block_id::text, b.label, b.block_ref, b.detached_note_id::text,
+  const rows = (await sql<Row>`SELECT b.id::text, b.parent_block_id::text, b.label, b.block_ref, ${sql.raw(presentNoteIdSql("b.detached_note_id"))}::text AS detached_note_id,
             a.status AS anchor_status, (a.note_id = b.note_id) AS anchor_here,
             coalesce(array_agg(t.tag_id::text) FILTER (WHERE t.tag_id IS NOT NULL), '{}') AS tag_ids
        FROM block_nodes b

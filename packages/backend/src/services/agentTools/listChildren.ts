@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
+import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { LISTED_NODE_SQL } from "../../spine/reservedNodes.js";
 import { spaceAccess } from "../../spine/spaceAccess.js";
 import { readableAmong } from "../readPolicy.js";
@@ -58,7 +59,7 @@ async function childRows(workspaceId: string, where: { spaceId: string }, limit:
   return db.selectFrom("content_nodes")
     .select(["id", "parent_id", "title", "slug", "node_type", "hidden"])
     .where("workspace_id", "=", workspaceId).where("deleted_at", "is", null).where(LISTED_SQL)
-    .where("space_id", "=", where.spaceId).where("parent_id", "is", null)
+    .where("space_id", "=", where.spaceId).where(sql<boolean>`${sql.raw(`${presentNoteIdSql("content_nodes.parent_id")} IS NULL`)}`)
     .orderBy(PINNED_SQL, "desc").orderBy(sql`order_key COLLATE "C"`).orderBy(sql`order_stamp COLLATE "C"`).orderBy("id")
     .limit(limit).offset(offset).execute() as Promise<Row[]>;
 }

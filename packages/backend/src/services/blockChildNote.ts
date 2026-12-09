@@ -52,6 +52,7 @@ import { taskLineWord } from "./tasksStore.js";
 import { blockSpanAt, freeAnchorId, listNoteAnchors, noteAnchorRanges, rehomeAnchor, type AdoptAnchor } from "./blockAnchors/index.js";
 import { shownBlocksOf } from "./shownBody.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { isNote } from "@onden/markdown/contract";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
@@ -233,7 +234,7 @@ async function moveToChildNote(
     // blocks inside it.
     const refs = [...(blockRef ? [blockRef] : []), ...plan.innerRefs];
     const rows = (await q<{ id: string; block_ref: string; task_id: string | null; hidden: boolean; tag_ids: string[]; anchor_id: string | null }>(
-      `SELECT b.id::text, b.block_ref, b.task_id::text, b.hidden_at IS NOT NULL AS hidden, b.anchor_id,
+      `SELECT b.id::text, b.block_ref, ${presentNoteIdSql("b.task_id")}::text AS task_id, b.hidden_at IS NOT NULL AS hidden, b.anchor_id,
               coalesce(array_agg(t.tag_id::text) FILTER (WHERE t.tag_id IS NOT NULL), '{}') AS tag_ids
          FROM block_nodes b LEFT JOIN block_node_tags t ON t.block_node_id = b.id
         WHERE b.workspace_id = $1 AND b.note_id = $2 AND b.block_ref = ANY($3::text[])
@@ -401,7 +402,7 @@ export async function expandChildNote(input: {
     // A paragraph that stood alone with its identity (獨立出去): the same row comes back, with the same `^id`,
     // and its `{…}` as it was written when the child's tags are still the ones it left with. Only into the note it
     // left: a child moved under another note comes back there as new text, not as that note's row.
-    const standing = await db.selectFrom("block_nodes").select(["id", "block_ref", "anchor_id", "task_id", "detached_tags"])
+    const standing = await db.selectFrom("block_nodes").select(["id", "block_ref", "anchor_id", sql<string | null>`${sql.raw(presentNoteIdSql("block_nodes.task_id"))}`.as("task_id"), "detached_tags"])
       .where("workspace_id", "=", workspaceId).where("note_id", "=", noteId).where("detached_note_id", "=", childId).executeTakeFirst();
     if (standing) tags = tagsBackInBraces(tags, standing, await taskLineWord(workspaceId));
 

@@ -23,6 +23,7 @@ import { gradeIdOf, lockReviewState, saveGradedState, lockForUndo, readReviewSta
 import { replacePersonalSettings, mergePersonalSettings, clearPersonalSettings } from "./settings.js";
 import { DEFAULT_PARAMS, isDue, parseReviewState, previewIntervals, schedule, type SchedulerParams } from "./fsrs.js";
 import { liveNodeSql, liveTagNodeSql } from "../../spine/nodeSql.js";
+import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { TAG_NODE_TYPE, isNote } from "@onden/markdown/contract";
 
 // The review service: what a person studies, and their grades. The HTTP
@@ -281,7 +282,7 @@ async function loadBlockCards(workspaceId: string, actor: ActorCtx, sourceIds: s
      FROM block_nodes b
      JOIN content_nodes n ON n.id=b.note_id
      LEFT JOIN review_states rs ON rs.block_id=b.id AND rs.actor_id=$2
-     WHERE b.workspace_id=$1 AND b.hidden_at IS NULL AND b.detached_note_id IS NULL
+     WHERE b.workspace_id=$1 AND b.hidden_at IS NULL AND ${presentNoteIdSql("b.detached_note_id")} IS NULL
        AND ${liveNodeSql("n")} AND n.hidden=false AND n.node_type='content'
        AND ${ownRefSql("block", "b.id", "review")}
        AND ${scope}

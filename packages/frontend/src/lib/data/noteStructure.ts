@@ -9,6 +9,7 @@
 
 import { keyBetween } from "@onden/markdown/contract";
 import { randomUUID } from "../uuid";
+import { shownParentId } from "../utils";
 import { addToast, getAppState, getNode } from "../appStore";
 import type { ContentNode } from "../api";
 import { planSiblingOrder, sortChildren } from "../childOrder";
@@ -81,8 +82,11 @@ export async function deleteNotes(submit: OnlineSubmit, ids: string[]): Promise<
 // back alone if refused. An order_key-only PATCH leaves the note's updated_at
 // alone on the server (services/nodeUpdate.ts).
 
-const childRows = (parentId: string | null) =>
-  getAppState().data.nodes.filter((n) => (n.parent_id ?? null) === parentId && !isTag(n));
+const childRows = (parentId: string | null) => {
+  const nodes = getAppState().data.nodes;
+  const held = new Set(nodes.map((n) => n.id));
+  return nodes.filter((n) => shownParentId(n, held) === parentId && !isTag(n));
+};
 
 /** A parent's children (tags excluded: they are listed apart), in display order. */
 export function childrenOf(parentId: string | null): ContentNode[] {

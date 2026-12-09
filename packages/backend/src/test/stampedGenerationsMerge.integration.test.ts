@@ -7,14 +7,13 @@
 //   - a tag made again under its id gets back the child tag another node made under its first generation (the foreign key had emptied the child's parent), and the
 //     values that child governs are typed by the new tag's fields (D94: the reattached tags go to retypeGoverned through the bundle's derivation);
 //   - writes of the earlier generation the deleter had not seen (the owner's Q1) are REPORTED on the rescue list of the node that takes them and KEPT, values and
-//     all, on every node alike (the same rule as a note gone for good; migration 264, batch 4): B's title on the first generation of a note A deleted for good and
-//     made again. Control: a write the delete had held is neither reported nor kept. B's card (a row hanging on that generation): the next step of batch 4.
+//     all, on every node alike (the same rule as a note gone for good; migrations 264 and 273): B's title on the first generation of a note A deleted for good and
+//     made again, and B's card on it (a row that hangs on that generation: the note's rescue too). Control: a write the delete had held is neither reported nor kept.
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 import { afterEach, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { setReceivedDerivation } from "../spine/receivedDerivation.js";
 import { exchange, nodeIdOf, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
 
 const open: RealNode[] = [];
@@ -29,12 +28,14 @@ const purge = (p: Peer, note: string) => onNode(p.node, async () => {
 });
 const linked = (p: Peer) => onNode(p.node, async () => (await q(`SELECT 1 FROM node_edges WHERE source_node_id = $1 AND target_node_id = $2 AND edge_type = 'related'`, [X, Y])).rows.length);
 const link = (p: Peer) => onNode(p.node, () => writeAsOwner(p, `INSERT INTO node_edges (workspace_id, source_node_id, target_node_id, edge_type, status, origin) VALUES ($1, $2, $3, 'related', 'active', 'manual')`, [p.ws, X, Y]));
-/** What this node has written itself: the next number of its clock, and how many stamps and heads carry its own origin. */
+/** What this node has written itself: the next number of its clock, and which of its own write numbers its stamps and heads carry (a write kept again, values
+ *  and all, as a note's rescue is the same write: migration 273; a new write of its own would be a number it did not carry before). */
 const ownWrites = (p: Peer) => onNode(p.node, async () => {
   const me = await nodeIdOf(p);
   const r = (await q<{ next: string; stamps: string }>(
     `SELECT (SELECT next_seq::text FROM sync_clock WHERE workspace_id = $1) AS next,
-            ((SELECT count(*) FROM sync_stamps WHERE workspace_id = $1 AND origin = $2) + (SELECT count(*) FROM sync_stamp_heads WHERE workspace_id = $1 AND origin = $2))::text AS stamps`, [p.ws, me])).rows[0]!;
+            (SELECT string_agg(DISTINCT seq::text, ',' ORDER BY seq::text) FROM (SELECT seq FROM sync_stamps WHERE workspace_id = $1 AND origin = $2
+              UNION SELECT seq FROM sync_stamp_heads WHERE workspace_id = $1 AND origin = $2) x) AS stamps`, [p.ws, me])).rows[0]!;
   return { next: r.next, stamps: r.stamps };
 });
 
@@ -131,6 +132,8 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     expect(await gens(b!)).toEqual(await gens(a!));
   }, 600_000);
 
+  // Batch 5 (migration 265): the child tag's parent column keeps X's id while X is gone, so nothing puts it back; which fields govern N is decided where it is
+  // read, through the child's parent column (attributeChange.ts retypeGoverned walks the heirs of the X made again, services/receivedDerivation.ts).
   it("a tag made again under its id gets back the child tag B made under the first one, and what that child governs on B follows the new tag's fields", async () => {
     const [a, b] = await threePeers(open);
     const N = "c3c3c3c3-0000-4c3c-8c3c-c3c3c3c3c3c3";
@@ -149,12 +152,8 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
       await a!.call("POST", "/api/tags", { name: "probe parent", id: X });
       await a!.call("PATCH", `/api/tags/${X}/schema`, { fields: [{ name: "pages", type: "text" }] });
     });
-    const reattached: string[] = [];
-    const real = setReceivedDerivation(null)!;
-    setReceivedDerivation({ before: real.before, after: async (prepared, bundle) => { reattached.push(...bundle.reattached); await real.after(prepared, bundle); } });
-    const report = await exchange(a!, b!).finally(() => setReceivedDerivation(real));
+    const report = await exchange(a!, b!);
     expect(report.rejected).toEqual([]);
-    expect(reattached, "B's merge reports the child tag it put back under the X made again").toEqual([Y]);
     const onB = await onNode(b!.node, async () => ({
       parent: (await q<{ p: string | null }>(`SELECT parent_id::text AS p FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.p,
       type: (await q<{ t: string }>(`SELECT value_type AS t FROM node_attributes WHERE node_id = $1 AND key = 'pages'`, [N])).rows[0]?.t,
@@ -177,9 +176,9 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
       ORDER BY 1, 2, 3, 4`, [p.ws, X])).rows);
 
   // The same from B's side, with a card: B, taking A's note made again, lists its own title of the first generation as the rescue, and both nodes keep the
-  // same of that generation (batch 3b kept nothing and measured A and B apart when one held it: 6 stamps and heads against 2). Control: a delete that had seen
-  // B's writes ends them, and nothing is listed or kept.
-  it("writes of the first generation the deleter had not seen: shown on neither node, the note's kept with their values on both alike, B's title on B's rescue list (B's card: the next step); control: a delete that had seen them ends them", async () => {
+  // same of that generation, the card's fields included (batch 3b kept nothing and measured A and B apart when one held it: 6 stamps and heads against 2).
+  // Control: a delete that had seen B's writes ends them, and nothing is listed or kept.
+  it("writes of the first generation the deleter had not seen: shown on neither node, the note's kept with their values on both alike, B's title on B's rescue list, B's card kept with them; control: a delete that had seen them ends them", async () => {
     for (const seenFirst of [false, true]) {
       const [a, b] = await threePeers(open);
       await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: X, title: "X", markdown: "x", space_id: a!.space }));
@@ -203,9 +202,10 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
       const kept = await keptEarlier(a!);
       expect(await keptEarlier(b!), "both nodes store the same").toEqual(kept);
       // B's rename of the first generation (its title and the slug it chose, one write) is that generation's rescue: kept with its values on both nodes, beside
-      // the second generation's heads; the card hangs on the note and keeps the old rule until the next step of batch 4
+      // the second generation's heads; the card hangs on that generation of the note and is its rescue too (the owner's Q10), its fields kept with their values
       expect(kept.map((k) => `${k.t}.${k.f}: ${k.v}`), seenFirst ? "control: the delete had held them, nothing is kept" : "the rescue of the first generation, on both nodes")
-        .toEqual(seenFirst ? [] : ["content_nodes.slug: bs-title-offline", "content_nodes.title: B's title, offline"]);
+        .toEqual(seenFirst ? [] : ["content_nodes.slug: bs-title-offline", "content_nodes.title: B's title, offline",
+          `node_positions.look: {"color": null, "width": null, "folded": false, "height": null}`, `node_positions.position: {"x": 408, "y": 86}`, "node_positions.sub_canvas: null"]);
       const listed = first.rescued.filter((x) => x.row === X).flatMap((x) => x.writes).filter((w) => w.field === "title").map((w) => w.cell.value);
       if (seenFirst) { expect(listed, "control: the delete had held B's title: not listed").toEqual([]); continue; }
       expect(listed, "B's merge lists its title of the first generation, which A's delete had not held").toEqual(["B's title, offline"]);

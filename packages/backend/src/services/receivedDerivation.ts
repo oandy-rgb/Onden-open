@@ -15,7 +15,8 @@
 //   it was made, came back, or its title or slug changed (and an `aliases` value changed: nodeCommits.ts)
 //                         → wikilinkEdges.ts relinkTarget: the links INTO it;
 //   a tag a block save made → blockNodes.ts markReceivedAutoTags (`_block_autotag`, derived: both nodes then drop the same stray tags);
-//   a tag applied or removed, a tag's schema, parent or trash changed, a tag put back under a note made again under its id (dbRows.ts RowsReport.reattached)
+//   a tag applied or removed, a tag's schema, parent or trash changed (a tag made again under its id changes its schema: the tags that name it as parent
+//                         inherit from it again, read from their parent column; migration 265)
 //                         → attributeChange.ts retypeGoverned, the rows whose type is no unit only;
 //   it was deleted for good (a `*` tombstone took the row)
 //                         → nodeTrash.ts forgetPurgedNotes: its events, queued work, blobs, uploads and stored snapshot copy, read before the row went;
@@ -204,9 +205,7 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
   const madeTags = made.filter((id) => now.get(id)!.tag);
   await step("the marks of tags a block save made", madeTags, async () => markReceivedAutoTags(workspaceId, await tagsMadeWithTheirMark(workspaceId, madeTags)));
   const tagRows = of("node_tags").map((r) => r.split("/"));
-  // a note put back under a note made again under its id (dbRows.ts RowsReport.reattached) is under a row of the new generation: a tag among them inherits its fields
-  const reattachedTags = [...(await notesAsTheyAre(workspaceId, idsOf(bundle.reattached)))].filter(([, n]) => n.tag).map(([id]) => id);
-  const tagsChanged = idsOf([...of("content_nodes.tag_schema"), ...[...of(NOTES, "parent"), ...trashed, ...restored].filter((id) => now.get(id)?.tag), ...reattachedTags]);
+  const tagsChanged = idsOf([...of("content_nodes.tag_schema"), ...[...of(NOTES, "parent"), ...trashed, ...restored].filter((id) => now.get(id)?.tag)]);
   // and the notes whose attributes came in: an attribute taken in a later transaction than the membership that governs its type (a later segment) is typed too
   const tagged = idsOf([...tagRows.map(([n]) => n!), ...of("node_attributes").map((row) => row.slice(0, row.indexOf("/")))]);
   await step("the value types that follow tags", [...tagged, ...tagsChanged], () => retypeGoverned(workspaceId, { nodeIds: tagged, tagIds: tagsChanged }, { unstamped: true }));

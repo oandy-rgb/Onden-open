@@ -76,6 +76,7 @@ export const SQL_FRAGMENT_HELPERS: Readonly<Record<string, { file: string; why: 
   attributeSortSql: { file: "services/collectionViewQuery.ts", why: "ORDER BY pieces for an attribute sort; the attribute key is a $n parameter" },
   "textSearchEngine().build": { file: "services/textSearch.ts", why: "the text-search predicate, ordering and terms; the query text is a $n parameter" },
   ownRefSql: { file: "services/functionRefSql.ts", why: "the EXISTS predicate for a note or paragraph holding its own function reference; the function id is a code constant checked against /^[a-z_]+$/" },
+  presentNoteIdSql: { file: "spine/taskIdentity.ts", why: "built only from constants and the caller's alias literal (a column name), never from a value" },
   pageSql: { file: "services/paging.ts", why: "LIMIT / OFFSET as $n parameters" },
   blockQuerySql: { file: "services/blockNodes.ts", why: "the SQL of the block nodes a tag query lists; tag ids and scope go through $n parameters" },
   LISTED_NODE_SQL: { file: "spine/reservedNodes.ts", why: "excludes tag definitions and system machinery from listings" },

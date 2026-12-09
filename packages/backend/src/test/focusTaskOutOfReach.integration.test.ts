@@ -1,8 +1,7 @@
 // A focus record whose task the reader of a node cannot read (the generator writes one directly; a person who loses the task after starting the record leaves the
-// same row): the task's id goes to the reader's node with the record and stays there, kept on a stamp, while the column is empty because the note is not there
-// (owner's decision on issue #2157: carry the id). Two things must hold: two nodes that exchanged hold the same stamps and the same values (issue #2157, seed 947487514),
-// and a node filled from a snapshot of the node that holds the task is filled (the snapshot used to carry the id into the column: focus_sessions_task_id_fkey).
-// spine/stampedMerge/README.md 「外鍵會清空的欄位」. Both engines.
+// same row): the task's id goes to the reader's node with the record and stays in its column (owner's decision on issue #2157: carry the id; migration 265: no
+// foreign key empties it, a reader reads a task that is not there as none). Two things must hold: two nodes that exchanged hold the same stamps and the same values
+// (issue #2157, seed 947487514), and a node filled from a snapshot of the node that holds the task is filled. spine/stampedMerge/README.md 「指向別列的欄位」. Both engines.
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
@@ -12,6 +11,7 @@ import { admit, exchange, peerOf, resendAll, writeAsOwner, type Peer } from "./h
 import { sameEverywhere } from "./helpers/stampedEnding.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { addressOfUnit, readUnit, sourceOf } from "../spine/stampedMerge/dbUnits.js";
+import { editFocus, editFocusSchema } from "../modules/tasks/focus.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -58,12 +58,12 @@ describe.skipIf(!isTestDb)("a focus record on a task the reader of a node cannot
     for (const p of [a, b]) await onNode(p.node, () => setModulesOn(p.ws, null));
     const record = await writeRecord(na, world);
     await exchange(a, b); await exchange(b, a); await exchange(a, b);
-    expect(await recordOn(nb, world, record)).toEqual({ column: null, said: world.secretNote });
+    expect(await recordOn(nb, world, record)).toEqual({ column: world.secretNote, said: world.secretNote });
     await sameEverywhere([a, b]);
   }, 300_000);
 
-  // issue #1974 item 2, option 甲: a row that comes back under the same id gives the column its id back, with no stamp of its own (every node works it out alike)
-  it("the owner may read the task again and it reaches B: B's column holds the id again, no stamp is written for it, both nodes the same", async () => {
+  // the column held the id all along: the note reaching B changes nothing of the record, and no stamp is written for it (every node alike)
+  it("the owner may read the task again and it reaches B: B's column still holds the id, no stamp is written for it, both nodes the same", async () => {
     const { a, na, world } = await worldOnA();
     const nb = await openNode("b");
     open.push(nb);
@@ -81,14 +81,14 @@ describe.skipIf(!isTestDb)("a focus record on a task the reader of a node cannot
       await writeAsOwner(a, `UPDATE content_nodes SET title = 'Friend only (shared now)' WHERE id = $1`, [world.secretNote]);
     });
     await resendAll(a, b); await exchange(b, a); await exchange(a, b);
-    expect(stampsBefore.kept).toHaveLength(1);
+    expect(stampsBefore.kept).toEqual([]);
     expect(await recordOn(nb, world, record)).toEqual({ column: world.secretNote, said: world.secretNote });
-    expect(await stampsOfRecord(nb, world, record)).toEqual({ ...stampsBefore, kept: [] });
+    expect(await stampsOfRecord(nb, world, record)).toEqual(stampsBefore);
     await sameEverywhere([a, b]);
   }, 300_000);
 
-  // a unit with a stamp row of its own says its value there, so the id `*` still keeps for it is no longer its value: the note coming back does not give the column
-  // that id (migration 243 sync_restore_kept_ids reads `*` only as sync_kept_ref does). Which value both nodes end with is issue #2237; here only that they are the same.
+  // B writes the record while the task is not there; the note reaching B later changes nothing of it. Which value both nodes end with is issue #2237; here only that
+  // they are the same.
   it("B edits the record while the task is out of its reach, then the task reaches B: the old id is not given back, both nodes the same", async () => {
     const { a, na, world } = await worldOnA();
     const nb = await openNode("b");
@@ -110,31 +110,41 @@ describe.skipIf(!isTestDb)("a focus record on a task the reader of a node cannot
     await sameEverywhere([a, b]);
   }, 300_000);
 
-  // the same rule on the node itself, with no exchange: the trigger on the named table (migration 243 sync_restore_kept_ids) gives the id back whoever makes the row
-  it("a node that keeps the id makes a note under that id itself: the column takes the id back, no stamp is written for it", async () => {
+  // the same on the node itself, with no exchange: a record that names a note this node does not hold reads it as no task, and the note made here later is read
+  // through it; nothing writes the record or its stamps
+  it("a node holds a record naming a note it does not hold, then makes that note itself: the record reads it, no stamp is written for it", async () => {
     const { a, na, world } = await worldOnA();
     const [record, note] = [randomUUID(), randomUUID()];
-    // the record as a node without its task holds it: the column empty, the id kept on its `*` (what storeUnit leaves; written here as a fixture)
-    await onNode(na, () => writeAsOwner(a, `INSERT INTO focus_sessions (id, workspace_id, actor_id, task_id, started_at, note) VALUES ($1, $2, $3, NULL, now() - interval '10 minutes', 'kept')`,
-      [record, world.ws, world.owner.id]));
-    const text = (await onNode(na, () => q<{ t: string }>(`SELECT sync_logged_value(jsonb_populate_record(f, jsonb_build_object('task_id', $2::text)), 'session', 'task_id+started_at+ended_at+note+updated_at') AS t FROM focus_sessions f WHERE id = $1`, [record, note]))).rows[0]!.t;
-    await onNode(na, () => withTransaction(() => q(`SELECT sync_kept_ref_put($1::uuid, 'focus_sessions', $2, 'session', $3)`, [world.ws, record, text])));
+    await onNode(na, () => writeAsOwner(a, `INSERT INTO focus_sessions (id, workspace_id, actor_id, task_id, started_at, note) VALUES ($1, $2, $3, $4, now() - interval '10 minutes', 'kept')`,
+      [record, world.ws, world.owner.id, note]));
     const stampsBefore = await stampsOfRecord(na, world, record);
-    expect(await recordOn(na, world, record)).toEqual({ column: null, said: note });
+    expect(await recordOn(na, world, record)).toEqual({ column: note, said: note });
     await onNode(na, () => writeAsOwner(a, `INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown, space_id) VALUES ($1, $2, 'manual', 'content', 'Made here', $3, '', $4)`,
       [note, world.ws, `made-${note}`, world.spaceA]));
-    expect(stampsBefore.kept).toHaveLength(1);
     expect(await recordOn(na, world, record)).toEqual({ column: note, said: note });
-    expect(await stampsOfRecord(na, world, record)).toEqual({ ...stampsBefore, kept: [] });
+    expect(await stampsOfRecord(na, world, record)).toEqual(stampsBefore);
   }, 300_000);
 
-  it("a node filled from A's snapshot is filled: the column is empty there (the note is not), the id stays on the record's stamp", async () => {
+  it("a node filled from A's snapshot is filled: the column holds the id there too (the note is not there)", async () => {
     const { na, world } = await worldOnA();
     const record = await writeRecord(na, world);
     const nc = await openNode("c");
     open.push(nc);
     await fillFrom(nc, world, await capture(na, world, 1_000_000));
-    expect(await recordOn(nc, world, record)).toEqual({ column: null, said: world.secretNote });
+    expect(await recordOn(nc, world, record)).toEqual({ column: world.secretNote, said: world.secretNote });
     expect(await recordOn(na, world, record)).toEqual({ column: world.secretNote, said: world.secretNote });
+  }, 300_000);
+
+  // the rule of this batch on a person's own edit: a record whose task is not here reads as one on no task, and editing only its sentence leaves the id its writer
+  // wrote in the column (modules/tasks/focus.ts editFocus), as every other path does (migration 265)
+  it("a record whose task is not here, edited in its sentence only: the column keeps the task's id", async () => {
+    const { a, na, world } = await worldOnA();
+    await onNode(na, () => setModulesOn(a.ws, null));
+    const [record, gone] = [randomUUID(), randomUUID()];
+    await onNode(na, () => writeAsOwner(a, `INSERT INTO focus_sessions (id, workspace_id, actor_id, task_id, started_at, ended_at, note) VALUES ($1, $2, $3, $4, now() - interval '20 minutes', now() - interval '10 minutes', 'before')`,
+      [record, world.ws, world.owner.id, gone]));
+    const edited = await onNode(na, () => editFocus(world.owner, record, editFocusSchema.parse({ note: "after" })));
+    expect(edited, "the record reads as one on no task").toMatchObject({ task_id: null, note: "after" });
+    expect(await recordOn(na, world, record), "the column keeps the id").toEqual({ column: gone, said: gone });
   }, 300_000);
 });

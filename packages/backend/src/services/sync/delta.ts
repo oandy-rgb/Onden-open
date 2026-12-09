@@ -29,6 +29,7 @@ import { isWorkspaceOwner } from "../../spine/authority.js";
 import { readSiteSettings } from "./bootstrap.js";
 import type { AttributeDelta, NodeEdge, SyncDelta, Workspace } from "@onden/contract";
 import { liveNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
+import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { serverIdentityField } from "../../spine/stamps.js";
 import type { RespacedGroup } from "../orderKeys.js";
 
@@ -266,7 +267,8 @@ export async function buildSyncDelta(
         continue;
       }
       const siblings = await db.selectFrom("content_nodes").select("id").where("workspace_id", "=", workspaceId)
-        .where("deleted_at", "is", null).where("parent_id", group.parent_id === null ? "is" : "=", group.parent_id).execute();
+        .where("deleted_at", "is", null)
+        .where(group.parent_id === null ? sql<boolean>`${sql.raw(`${presentNoteIdSql("content_nodes.parent_id")} IS NULL`)}` : sql<boolean>`parent_id = ${group.parent_id}`).execute();
       for (const { id } of siblings) if (!nodeDelete.has(id)) nodeUpsert.add(id);
     }
 

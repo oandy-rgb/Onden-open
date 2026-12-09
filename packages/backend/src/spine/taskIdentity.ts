@@ -45,11 +45,18 @@ export function isTaskSql(alias: string): string {
     WHERE scope_status.node_id = ${alias}.id AND scope_status.key = '${K.status}'))`;
 }
 
+/** SQL: the id `idExpr` names when that note is here, else NULL. A column that names a note (a parent, a task) keeps the id its writer wrote when that note
+ *  is deleted for good (migration 265, no foreign key empties it), so a reader resolves it here (in this file of SQL fragments that run no query of their own): a note that is not here reads as none, and a note made again
+ *  under the same id reads again. `idExpr` is trusted SQL from the calling query. */
+export function presentNoteIdSql(idExpr: string): string {
+  return `(SELECT present.id FROM content_nodes present WHERE present.id = ${idExpr})`;
+}
 /** A live task is readable only while its host note is live (a task in a
  *  trashed note is trashed with it, for readers). A standalone task (no
- *  parent) has no host to wait for. `alias` is a trusted alias. */
+ *  parent, or a parent that is not here: presentNoteIdSql) has no
+ *  host to wait for. `alias` is a trusted alias. */
 export function taskHostLiveSql(alias: string): string {
-  return `(${alias}.parent_id IS NULL OR NOT ${isTaskSql(alias)} OR EXISTS (
+  return `(${presentNoteIdSql(`${alias}.parent_id`)} IS NULL OR NOT ${isTaskSql(alias)} OR EXISTS (
     SELECT 1 FROM content_nodes task_host
     WHERE task_host.id = ${alias}.parent_id AND ${liveNodeSql("task_host")}))`;
 }

@@ -42,19 +42,19 @@ function sameAs(a: Store, b: Store, label: string, rule: ConflictRule = "keep"):
   const rules: ConflictRules = () => rule;
   // what a database holds of each side shows what that side's store shows (nothing lost in how the database keeps it)
   for (const [name, side] of [["first", a], ["second", b]] as const) {
-    const view = rowOf(side, row.table, row.row, rules), alone = mergeRow(undefined, peerStateOf(side, rule), new Map(), rule);
+    const view = rowOf(side, row.table, row.row, rules), alone = mergeRow(undefined, peerStateOf(side, rule), rule);
     if ("rejected" in alone) throw new Error(`${label}: ${name} side alone rejected ${alone.rejected}`);
     expect(alone.exists, `${label}: ${name} side alone, exists`).toBe(view.exists);
     if (view.exists) expect(shown(alone.fields), `${label}: ${name} side alone, fields`).toBe(shown(view.fields));
   }
   const store = mergeStore(a, b, undefined, rules).store;
   const view = rowOf(store, row.table, row.row, rules);
-  const merged = mergeRow(peerStateOf(a, rule), peerStateOf(b, rule), new Map(), rule);
+  const merged = mergeRow(peerStateOf(a, rule), peerStateOf(b, rule), rule);
   if ("rejected" in merged) throw new Error(`${label}: rejected ${merged.rejected}`);
   expect(merged.exists, `${label}: exists`).toBe(view.exists);
   if (view.exists) expect(shown(merged.fields), `${label}: fields`).toBe(shown(view.fields));
   // the other order gives the same
-  const other = mergeRow(peerStateOf(b, rule), peerStateOf(a, rule), new Map(), rule);
+  const other = mergeRow(peerStateOf(b, rule), peerStateOf(a, rule), rule);
   if (rule === "later-wins") for (const [f, u] of merged.fields) expect(u, `${label}: ${f} keeps one head`).toHaveLength(1);
   if ("rejected" in other) throw new Error(`${label}: rejected ${other.rejected}`);
   expect(shown(other.fields), `${label}: other order`).toBe(shown(merged.fields));
@@ -181,31 +181,18 @@ describe("a copy of a write without its value (unit.ts `valueless`: a mark of th
   });
 });
 
-describe("a unit a foreign key empties (dbUnits.ts clearedOnDelete; review of PR #1853, round 9, point 1)", () => {
+describe("a column that names another row (migration 265: no foreign key empties it, so one write says one id on every node)", () => {
   const c = st("A", 1, T0 - 10), s = st("A", 3, T0), t = st("B", 4, T0 + 5);
   const star: Cell[] = [{ stamp: c, saw: {}, deleted: false, value: {} }];
   const side = (field: string, cells: Array<{ stamp: Stamp; value: string | null }>): RowState =>
     ({ star, own: new Map([[field, cells.map((x): Cell => ({ stamp: x.stamp, saw: { A: 1 }, deleted: false, value: x.value }))]]), creation: new Map() });
-  const task = new Map([["task", { composite: false, columns: ["task_id"] }]]);
-  const detached = new Map([["detached", { composite: true, columns: ["detached_note_id"] }]]);
   const shown = (m: ReturnType<typeof mergeRow>, field: string) => ("rejected" in m ? m : m.fields.get(field)!.map((x) => `${x.stamp.origin}:${x.stamp.seq}:${String(x.value)}`));
-  it("one write held with its id and with NULL (the database emptied it): no clash, either way round, the copy with the id is kept", () => {
-    const named = side("task", [{ stamp: s, value: "T" }]), emptied = side("task", [{ stamp: s, value: null }]);
-    expect(shown(mergeRow(named, emptied, task), "task")).toEqual(["A:3:T"]);
-    expect(shown(mergeRow(emptied, named, task), "task")).toEqual(["A:3:T"]);
-    // the same in a composite: only the declared column may differ
-    const a = side("detached", [{ stamp: s, value: `{"detached_tags": ["x"], "detached_note_id": "D"}` }]), b = side("detached", [{ stamp: s, value: `{"detached_tags": ["x"], "detached_note_id": null}` }]);
-    expect(shown(mergeRow(a, b, detached), "detached")).toEqual([`A:3:{"detached_tags": ["x"], "detached_note_id": "D"}`]);
-    expect(shown(mergeRow(b, a, detached), "detached")).toEqual([`A:3:{"detached_tags": ["x"], "detached_note_id": "D"}`]);
-  });
-  it("without the declaration, or two different ids, or another column that differs: still refused", () => {
+  it("one write held with its id and with NULL is two contents under one stamp: refused, as for any unit (nothing empties a column without a write)", () => {
     expect(mergeRow(side("task", [{ stamp: s, value: "T" }]), side("task", [{ stamp: s, value: null }]))).toEqual({ rejected: "same-stamp-different-content", unit: "task" });
-    expect(mergeRow(side("task", [{ stamp: s, value: "T" }]), side("task", [{ stamp: s, value: "U" }]), task)).toEqual({ rejected: "same-stamp-different-content", unit: "task" });
-    expect(mergeRow(side("detached", [{ stamp: s, value: `{"detached_tags": ["x"], "detached_note_id": "D"}` }]), side("detached", [{ stamp: s, value: `{"detached_tags": ["y"], "detached_note_id": null}` }]), detached))
-      .toEqual({ rejected: "same-stamp-different-content", unit: "detached" });
+    expect(mergeRow(side("task", [{ stamp: s, value: "T" }]), side("task", [{ stamp: s, value: "U" }]))).toEqual({ rejected: "same-stamp-different-content", unit: "task" });
   });
   it("a NULL that is a write of its own (another stamp) is a write like any other: the later wins", () => {
-    expect((shown(mergeRow(side("task", [{ stamp: s, value: "T" }]), side("task", [{ stamp: t, value: null }]), task), "task") as string[])[0]).toBe("B:4:null");
+    expect((shown(mergeRow(side("task", [{ stamp: s, value: "T" }]), side("task", [{ stamp: t, value: null }])), "task") as string[])[0]).toBe("B:4:null");
   });
 });
 

@@ -34,14 +34,10 @@ import { type MergedRef, mergeDuplicateRefs } from "./rules/functionRefs.js";
 import { type Cell, type Json, type Rejection, type Stamp, type Unit, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, compareStamps, inWinnerOrder, isGenesis, maximalHeads, stampKey } from "./unit.js";
 import {
   NOT_AN_EDIT_FIELDS, STAMP_COLS, mayKeepValue, STAR_PRESENT, UNIT_SOURCES, UPDATED_AT_OF_STAMPS, addressOfUnit, cellMetaOf, jsonSourceOf, jsonSourcesOf, labelsOf, quote, replicatedColumnsOf, rowMatchOf, sourceOf, stampOf, storeUnit, unitName, unitTextsSql,
-  clearMissingRefs, clearedOf, headValue, readUnit, stampValue, type HeadRow, type KeptValue, type RowSource, type StampRow,
+  headValue, readUnit, stampValue, type HeadRow, type KeptValue, type RowSource, type StampRow,
 } from "./dbUnits.js";
 import { STAR, type FieldCell, type StoreEvent } from "./store.js";
 import { seenByDelete } from "./remadeOverDelete.js";
-import { KEPT_REF_UNITS, keptRefSql } from "../snapshotTables.js";
-
-/** The unit `content_nodes.parent` of spine/snapshotTables.ts KEPT_REF_UNITS (orphanedInto reads the id it keeps on `*`). */
-const PARENT_KEPT = KEPT_REF_UNITS.find((u) => u.label === "content_nodes" && u.field === "parent")!;
 
 const NOTES = "content_nodes";
 // A note's slug is the unit `slug` (the slug its write chose, written_slug: migration 235); the slug it HAS is settled last, by one rule on every node, among the
@@ -76,10 +72,6 @@ export type RowsReport = {
   /** Spaces whose deletion is written and that are shown all the same, because a live note is in them that came by a write the deleter had not seen (4.9 for a
    *  space): the deletion stays written, a head its author can see, and takes effect once the space is empty. A view, REPORTED. */
   keptSpaces: string[];
-  /** Notes put back under a note made again under its id (a new generation): the foreign key had emptied their parent here, and they get back the parent their own
-   *  stamp names, now a row of the new generation. A tag among them inherits that row's fields: services/receivedDerivation.ts retypes what it governs
-   *  (attributeChange.ts retypeGoverned; test/retypeWriters.test.ts holds this writer to it). */
-  reattached: string[];
   created: number;
   removed: number;
   /** How many units were written. */
@@ -122,9 +114,9 @@ function incomingOf(src: RowSource, rowKey: string, items: readonly BundleItem[]
     if (s.label === src.label && s.field === STAR) {
       star.push(wireCell(s, STAR_PRESENT), ...s.heads.map((h) => wireCell({ ...h, meta: h.meta }, STAR_PRESENT)));
     } else if (s.label !== src.label || fields.includes(s.field)) {
-      hasOwn.add(`${name}\u0000${s.gen ?? 1}`);
-      // the winner's value: what its stamp kept when the sender says so (a mark of no value; a kept value only where one may be kept, dbUnits.ts mayKeepValue: a row of
-      // its own the sender does not hold, a row that goes with its note, a column a foreign key empties; never a key of a JSON column), else the row's text, else none
+      hasOwn.add(`${name}\u0000${genKey(s.gen, s.gen_other)}`);
+      // the winner's value: what its stamp kept when the sender says so (a mark of no value; a kept value only where one may be kept, dbUnits.ts mayKeepValue: a row
+      // the sender does not hold; never a key of a JSON column, nor an emptied id: migration 265), else the row's text, else none
       const kept = s.kept && "none" in s.kept ? NO_VALUE : s.kept && "text" in s.kept && mayKeepValue(s.label, s.field) ? s.kept.text : undefined;
       const said = kept !== undefined ? kept : rowItem ? (texts[name] ?? null) : NO_VALUE;
       own.set(name, [wireCell(s, said), ...s.heads.map((h) => wireCell({ ...h, meta: h.meta }, h.valueless ? NO_VALUE : h.value))]);
@@ -134,9 +126,19 @@ function incomingOf(src: RowSource, rowKey: string, items: readonly BundleItem[]
   const creation = new Map<string, string | null>();
   // a field follows the creation unless it has a write of its own in the generation the row is in (the row's columns are that generation's; a write of another
   // generation kept beside it, its rescue, is not what the column shows)
-  const shown = generationOf(lifeOfRow(star));
+  const shown = shownGenKey(star);
   if (rowItem) for (const f of fields) if (!hasOwn.has(`${f}\u0000${shown}`) && Object.hasOwn(texts, f)) creation.set(f, texts[f] ?? null);
   return { row: rowKey, values: rowItem?.values, state: { star: inWinnerOrder(star), own, creation } };
+}
+
+/** The generation a write was made in, as a key: its row's (`gen`), and for a row that hangs on two notes the second note's too (`genOther`; a link to a note
+ *  made again under its id is a new generation of the link though its first note's is the same). */
+const genKey = (gen: number | null | undefined, genOther: number | null | undefined): string => `${gen ?? 1}/${genOther ?? ""}`;
+/** The generation a row's columns are (`genKey`): its `*` says it (life.ts), and of a row on two notes the second note's is the largest its `*` of that generation carries. */
+function shownGenKey(star: readonly Cell[]): string {
+  const gen = generationOf(lifeOfRow(star));
+  const others = star.filter((c) => cellGeneration(c) === gen && c.genOther !== undefined).map((c) => c.genOther!);
+  return genKey(gen, others.length ? Math.max(...others) : undefined);
 }
 
 type LocalRow = { exists: boolean; state: RowState | undefined };
@@ -151,7 +153,7 @@ async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): P
   const match = rowMatchOf(src, rows);
   const params: unknown[] = [workspaceId];
   const texts = new Map((await snapshotRows<{ id: string; texts: Record<string, string | null> }>(
-    `SELECT ${match.idSql("t")} AS id, ${unitTextsSql(src, "t", "engine")} AS texts FROM ${quote(src.table)} t WHERE ${match.match("t", params)} AND ${match.workspace("t", "$1")}`, params)).rows.map((r) => [r.id, r.texts] as const));
+    `SELECT ${match.idSql("t")} AS id, ${unitTextsSql(src, "t")} AS texts FROM ${quote(src.table)} t WHERE ${match.match("t", params)} AND ${match.workspace("t", "$1")}`, params)).rows.map((r) => [r.id, r.texts] as const));
   const out = new Map<string, LocalRow>();
   // grouped once: a filter over every stamp for every row was quadratic in the size of the bundle (10,000 rows took 438 s)
   const stampsOf = new Map<string, typeof stamps>(), headsOf = new Map<string, typeof heads>();
@@ -165,7 +167,7 @@ async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): P
       const name = unitName(src, s.label, s.field);
       if (s.label === src.label && s.field === STAR) star.push({ stamp: stampOf(s), saw: s.saw, deleted: s.deleted, value: s.deleted ? null : STAR_PRESENT, ...cellMetaOf(s) });
       else if (isUnit(s.label, s.field)) {
-        hasOwn.add(`${name}\u0000${s.gen}`);
+        hasOwn.add(`${name}\u0000${genKey(s.gen, s.gen_other)}`);
         // the value is the row's column where the row is here, else what the stamp kept, else none (a stamp kept by a cascade that no one told the value)
         const said = s.deleted ? { value: null } : stampValue(s.kept, t ? (t[name] ?? null) : undefined);
         (own.get(name) ?? own.set(name, []).get(name)!).push({ stamp: stampOf(s), saw: s.saw, deleted: s.deleted, ...said, ...cellMetaOf(s) });
@@ -180,7 +182,7 @@ async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): P
     }
     const creation = new Map<string, string | null>();
     // as incomingOf: a field follows the creation unless it has a write of its own in the generation the row is in
-    const shown = generationOf(lifeOfRow(star));
+    const shown = shownGenKey(star);
     if (t) for (const f of fields) if (!hasOwn.has(`${f}\u0000${shown}`)) creation.set(f, t[f] ?? null);
     out.set(row, { exists: !!t, state: star.length ? { star: inWinnerOrder(star), own, creation } : undefined });
   }
@@ -202,8 +204,9 @@ async function writeStructureLines(workspaceId: string, lines: readonly Structur
   await snapshotRows(`SELECT set_config('onden.merge_structure_line', '', true)`);
 }
 
-/** One row's merge: what the bundle says of it, what this node held, and what the merge decided. */
-type Merged = { i: Incoming; l: LocalRow; m: Extract<ReturnType<typeof mergeRow>, { exists: boolean }> };
+/** One row's merge: what the bundle says of it, what this node held, and what the merge decided. `hangingOn`: a row the bundle does not carry, that hangs on a
+ *  note the bundle removes here (keepWhatHangsOn): it goes with the note, and what of it the note's delete had not held is kept (values and all). */
+type Merged = { i: Incoming; l: LocalRow; m: Extract<ReturnType<typeof mergeRow>, { exists: boolean }>; hangingOn?: string; onDeadNote?: boolean };
 
 /** What of a row that exists here is taken from the bundle's copy besides the units: the creation columns (the creation that won is another than ours) and the columns that follow a unit that came from the bundle. */
 function carriedFrom(src: RowSource, { i, l, m }: Merged): { overwrite: boolean; copy: string[] } {
@@ -216,11 +219,11 @@ function carriedFrom(src: RowSource, { i, l, m }: Merged): { overwrite: boolean;
 
 const textOf = (u: Unit | undefined): string | null => (u ? (u[0]!.value as string | null) : null);
 
-/** The unit's writes as copies without their values (a tombstone stays a tombstone): what a node keeps of a row it does not hold where no value may be kept (dbUnits.ts mayKeepValue). */
+/** The unit's writes as copies without their values (a tombstone stays a tombstone): what a node keeps of the keys of a JSON column of a row it does not hold (their values are the row's, never kept on a stamp). */
 const withoutValues = (u: Unit): Unit => u.map((c) => (c.deleted ? c : { ...c, value: null, valueless: true as const }));
 /** The same cells, whatever order each side lists them in. */
 const sameCells = (a: readonly Cell[], b: readonly Cell[]): boolean => canonical(inWinnerOrder(a)) === canonical(inWinnerOrder(b));
-const emptyReport = (): RowsReport => ({ events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], reattached: [], created: 0, removed: 0, stored: 0, structureLines: 0 });
+const emptyReport = (): RowsReport => ({ events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], created: 0, removed: 0, stored: 0, structureLines: 0 });
 /** What the notes' table hands to the step after every table is in: the notes whose space is derived again, those made here, the notes whose slug is given again, and
  *  the names those notes wanted before the bundle (their old groups are settled again too: the note that held a name may have left it). */
 type TreeWork = { seeds: string[]; made: Set<string>; slugs: Set<string>; names: Set<string> };
@@ -250,7 +253,7 @@ export async function storeMergedRows(workspaceId: string, items: readonly Bundl
       if (code && MALFORMED_CODES.has(code)) throw bundleRefused("bundle_malformed", `a row of ${src.label} has a value this database does not hold`, 422);
       throw e;
     });
-    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "reattached"] as const) (report[k] as unknown[]).push(...r[k]);
+    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices"] as const) (report[k] as unknown[]).push(...r[k]);
     for (const k of ["created", "removed", "stored", "structureLines"] as const) report[k] += r[k];
   }
   // LAST: the space each note is in follows its tree (rules/space.ts), for every note the bundle bears on and every note under them, so the deferred
@@ -285,9 +288,11 @@ export async function storeMergedRows(workspaceId: string, items: readonly Bundl
  * (it is not made either: it names no note this node holds).
  */
 async function hungGensOf(workspaceId: string, src: RowSource, incoming: readonly Incoming[], local: ReadonlyMap<string, LocalRow>, noteLives: Map<string, number>,
-  plans: readonly { src: RowSource; merged: Merged[] }[]): Promise<Map<string, HungGens>> {
-  const notesOf = new Map<string, (string | null)[]>();
-  const held = incoming.filter((i) => local.get(i.row)?.exists).map((i) => i.row);
+  plans: readonly { src: RowSource; merged: Merged[] }[], noteDeaths: Map<string, Cell[]>, known: ReadonlyMap<string, (string | null)[]> = new Map()): Promise<Map<string, HungGens>> {
+  // `known`: the notes of rows read while they were here (keepWhatHangsOnOwnPurge: the rows are gone when this runs)
+  const notesOf = new Map<string, (string | null)[]>(known);
+  // a row held here, and one neither side holds (no values travel): the database says its notes (sync_hung_notes reads them from the row key where it names them)
+  const held = incoming.filter((i) => !known.has(i.row) && (local.get(i.row)?.exists || !i.values)).map((i) => i.row);
   for (const r of (await snapshotRows<{ k: string; n: string[] | null }>(`SELECT k, sync_hung_notes($1::uuid, $2, k)::text[] AS n FROM unnest($3::text[]) k`, [workspaceId, src.label, held])).rows)
     if (r.n) notesOf.set(r.k, r.n);
   const planned = (label: string, id: string): Record<string, unknown> | undefined => plans.find((p) => p.src.label === label)?.merged.find((x) => x.i.row === id)?.i.values;
@@ -317,6 +322,7 @@ async function hungGensOf(workspaceId: string, src: RowSource, incoming: readonl
   }
   const unknown = [...new Set([...notesOf.values()].flat().filter((n): n is string => !!n && isUuid(n) && !noteLives.has(n)))];
   for (const r of (await snapshotRows<{ k: string; l: number }>(`SELECT k, sync_row_life($1::uuid, 'content_nodes', k) AS l FROM unnest($2::text[]) k`, [workspaceId, unknown])).rows) noteLives.set(r.k, r.l);
+  for (const [k, d] of await deathsOf(workspaceId, unknown.filter((n) => !noteDeaths.has(n)))) noteDeaths.set(k, d);
   const genOf = (n: string | null | undefined): number | undefined => (n && noteLives.has(n) ? Math.max(1, generationOf(noteLives.get(n)!)) : undefined);
   const out = new Map<string, HungGens>();
   for (const [row, notes] of notesOf) {
@@ -324,8 +330,129 @@ async function hungGensOf(workspaceId: string, src: RowSource, incoming: readonl
     if (gen === undefined) continue;
     const other = (src.hangsOn?.length ?? 0) === 2 ? genOf(notes[1]) : undefined;
     if ((src.hangsOn?.length ?? 0) === 2 && other === undefined) continue;
-    out.set(row, { gen, ...(other === undefined ? {} : { genOther: other }) });
+    // a row that goes with its note (paragraph rows, anchors) keeps its own rule: it goes whole with its note and its stamps stay as the record that it went
+    // (rowsThatGo), on a node that can name its note from the carried values as on one that cannot (a bundle without values); its note's delete ends none of it
+    const deaths = src.goesWithNote ? undefined : { first: noteDeaths.get(notes[0] ?? "") ?? [], ...(other === undefined ? {} : { other: noteDeaths.get(notes[1] ?? "") ?? [] }) };
+    out.set(row, { gen, ...(other === undefined ? {} : { genOther: other }), ...(deaths ? { deaths } : {}) });
   }
+  return out;
+}
+
+/** A row that hangs on a note whose generation it counts in is dead (deleted for good) or that was made again since (`HungGens`): its writes nothing ended are
+ *  that note's rescue, kept with their values where the row is not (permanent-delete redesign §2.4). Also a row whose notes this node cannot name (neither side
+ *  holds it and its key does not say them: a pointer, a reference): it keeps what it is sent, values and all, as the node that could name them stored it. */
+const onDeadNote = (h: HungGens | undefined): boolean => !h || h.deaths?.first.some((d) => cellGeneration(d) >= h.gen) || !!h.deaths?.other?.some((d) => cellGeneration(d) >= (h.genOther ?? 1));
+
+/** The notes this bundle removes from this node (deleted for good) or makes again in a new generation over a row of a dead one: what hangs on them goes with them.
+ *  Also a note this node does not hold whose permanent delete the bundle brings and this node did not hold (its first death here, or another node's delete of the
+ *  same generation made at the same time): rows it holds only as stamps can hang on it (written on another node, kept here as they came, or the rescue of an
+ *  earlier delete), and what of them that delete held is ended here as on every node (a bundle sent again brings no new delete and changes nothing). */
+const notesGoingHere = (plans: readonly { src: RowSource; merged: Merged[] }[]): string[] =>
+  (plans.find((p) => p.src.label === NOTES)?.merged ?? []).filter(({ l, m }) => {
+    if (l.exists && l.state?.star) return !m.exists || generationOf(lifeOfRow(l.state.star)) !== generationOf(lifeOfRow(m.star));
+    if (m.exists) return false;
+    const had = new Set((l.state?.star ?? []).filter((c) => c.deleted).map((c) => stampKey(c.stamp)));
+    return m.star.some((c) => c.deleted && !had.has(stampKey(c.stamp)));
+  }).map(({ i }) => i.row);
+
+/** The rows of `src` (a table whose rows hang on notes, not one that goes with its note) that hang on one of `notes` here and that `carried` (the bundle's rows of
+ *  `src`) does not name: row key → the note. Read from the table, before anything is written (the cascade takes them once the note goes). */
+async function rowsHangingOn(workspaceId: string, src: RowSource, notes: readonly string[], carried: ReadonlySet<string>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!notes.length) return out;
+  const ofNote: Record<string, string> = { block_nodes: "note_id", ai_edit_suggestions: "node_id" };
+  for (const refs of src.hangsOn ?? []) for (const ref of refs) {
+    const noteSql = typeof ref === "string" ? `t.${quote(ref)}` : `(SELECT o.${ofNote[ref.of]} FROM ${quote(ref.of)} o WHERE o.id = t.${quote(ref.column)})`;
+    const found = await snapshotRows<{ k: string; n: string }>(
+      // (only the rows that are units: a table's derived rows, `where`, never travel and are no one's rescue)
+      `SELECT ${rowMatchOf(src, []).idSql("t")} AS k, ${noteSql}::text AS n FROM ${quote(src.table)} t WHERE ${noteSql} = ANY($1::uuid[])${src.where ? ` AND (${src.where})` : ""}`, [notes]);
+    for (const r of found.rows) if (!carried.has(r.k) && !out.has(r.k)) out.set(r.k, r.n);
+  }
+  // and the rows this node holds only as stamps (their row is not here: written on another node while it did not hold the note), whose key names the note
+  const keys = (await snapshotRows<{ k: string; n: string[] }>(
+    `SELECT s.k, h.n FROM (SELECT DISTINCT row_key AS k FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND field = '*') s,
+       LATERAL (SELECT sync_hung_notes($1::uuid, $2, s.k)::text[] AS n) h WHERE h.n && $3::text[]`, [workspaceId, src.label, notes])).rows;
+  for (const r of keys) if (!carried.has(r.k) && !out.has(r.k)) out.set(r.k, r.n.find((n) => notes.includes(n))!);
+  return out;
+}
+
+/**
+ * Rows that hang on a note this bundle removes here, that the bundle does not carry (the node that deleted the note never held them: another device wrote them
+ * while it did not see that). The database's cascade takes the product row with the note; what is kept of it is decided by the same merge as a row the bundle
+ * carries (rows.ts mergeRow, its `*` and fields judged by the note's delete): the writes that delete held are ended and go, the others are the note's rescue and
+ * stay, values and all, on every node alike (permanent-delete redesign §2.1 「救回格子的值在產品列刪掉前搬進它自己的標記」, §2.4; the owner's Q10). Merged as
+ * a row this node receives from itself and does not hold: storeTable writes it from nothing (`hangingOn`), so nothing the cascade left is kept by accident.
+ */
+async function keepWhatHangsOn(workspaceId: string, src: RowSource, rows: ReadonlyMap<string, string>, noteLives: Map<string, number>,
+  plans: readonly { src: RowSource; merged: Merged[] }[], noteDeaths: Map<string, Cell[]>): Promise<Merged[]> {
+  const local = await loadLocal(workspaceId, src, [...rows.keys()]);
+  const incoming: Incoming[] = [...local].filter(([, l]) => l.state).map(([row, l]) => ({ row, values: undefined, state: l.state! }));
+  const hung = await hungGensOf(workspaceId, src, incoming, local, noteLives, plans, noteDeaths);
+  const out: Merged[] = [];
+  for (const i of incoming) {
+    const m = mergeRow(undefined, i.state, src.conflicts, hung.get(i.row));
+    // what this node holds of the row was taken by its own merges: it cannot be refused (a refusal here would be a fault of this node's state)
+    if ("rejected" in m) throw new Error(`a row that hangs on a note this bundle removes does not merge with itself (${src.label} ${i.row}: ${m.rejected})`);
+    out.push({ i, l: { exists: true, state: undefined }, m, hangingOn: rows.get(i.row)!, ...(onDeadNote(hung.get(i.row)) ? { onDeadNote: true } : {}) });
+  }
+  return out;
+}
+
+/** What hangs on notes this node is about to delete for good itself, read while it is here (`readWhatHangsOnOwnPurge`), for `keepWhatHangsOnOwnPurge`. */
+export type HangingOnOwnPurge = { src: RowSource; rows: Map<string, string>; local: Map<string, LocalRow>; notes: Map<string, (string | null)[]> }[];
+
+/** The rows of every table that hangs on notes (not one that goes with its note) that hang on `notes` here, with what this node holds of them and the notes each
+ *  hangs on: read before this node's own permanent delete of `notes` (services/nodeTrash.ts purgeRows), while the rows are here. Reads only. */
+export async function readWhatHangsOnOwnPurge(workspaceId: string, notes: readonly string[]): Promise<HangingOnOwnPurge> {
+  const out: HangingOnOwnPurge = [];
+  for (const src of UNIT_SOURCES) {
+    if (!src.hangsOn || src.goesWithNote || !src.rows) continue;
+    // a row that hangs on a note through a row that goes with its note (a paragraph's tag, through its paragraph row) follows that row's rule: the purge's
+    // clean-up takes it with the paragraph (migration 273), as before
+    if (src.hangsOn.some((refs) => refs.some((ref) => typeof ref !== "string" && sourceOf(ref.of).goesWithNote))) continue;
+    const rows = await rowsHangingOn(workspaceId, src, notes, new Set());
+    if (!rows.size) continue;
+    const keys = [...rows.keys()];
+    const local = await loadLocal(workspaceId, src, keys);
+    const named = new Map((await snapshotRows<{ k: string; n: string[] | null }>(`SELECT k, sync_hung_notes($1::uuid, $2, k)::text[] AS n FROM unnest($3::text[]) k`, [workspaceId, src.label, keys])).rows
+      .filter((r) => r.n).map((r) => [r.k, r.n as (string | null)[]] as const));
+    out.push({ src, rows, local, notes: named });
+  }
+  return out;
+}
+
+/**
+ * This node's own permanent delete of notes, for the rows that hung on them (`before`, read by readWhatHangsOnOwnPurge): what of them its delete held is ended and
+ * goes, what it had not held is the notes' rescue and stays, values and all, by the SAME merge and the same storing as on a node that takes this delete by bundle
+ * (keepWhatHangsOn, rows.ts mergeRow judged by the notes' deaths). "Held" is what the delete's `seen` says (migration 240: the note's own stamps and this node's
+ * progress), the one record every node reads: the stamp trigger's local clean-up took every stamp of these rows (migration 273), and a write this node had but its
+ * `seen` does not cover (its progress of an origin waits behind a write withheld from its scope) is kept here as it is kept on every other node. PRECONDITION:
+ * inside the purge's transaction, after the notes' rows went.
+ */
+export async function keepWhatHangsOnOwnPurge(workspaceId: string, before: HangingOnOwnPurge): Promise<void> {
+  const noteLives = new Map<string, number>(), noteDeaths = new Map<string, Cell[]>();
+  const tree: TreeWork = { seeds: [], made: new Set(), slugs: new Set(), names: new Set() };
+  for (const { src, rows, local, notes } of before) {
+    const incoming: Incoming[] = [...local].filter(([, l]) => l.state).map(([row, l]) => ({ row, values: undefined, state: l.state! }));
+    const hung = await hungGensOf(workspaceId, src, incoming, local, noteLives, [], noteDeaths, notes);
+    const merged: Merged[] = [];
+    for (const i of incoming) {
+      const m = mergeRow(undefined, i.state, src.conflicts, hung.get(i.row));
+      if ("rejected" in m) throw new Error(`a row that hung on a note this node deleted for good does not merge with itself (${src.label} ${i.row}: ${m.rejected})`);
+      merged.push({ i, l: { exists: true, state: undefined }, m, hangingOn: rows.get(i.row)!, ...(onDeadNote(hung.get(i.row)) ? { onDeadNote: true } : {}) });
+    }
+    if (merged.length) await storeTable(workspaceId, src, merged, tree);
+  }
+}
+
+/** The permanent deletes among the `*` heads of `notes` as this database holds them (note id → its tombstones; a note never deleted for good has none). */
+async function deathsOf(workspaceId: string, notes: readonly string[]): Promise<Map<string, Cell[]>> {
+  const out = new Map<string, Cell[]>(notes.map((n) => [n, []]));
+  if (!notes.length) return out;
+  for (const r of (await snapshotRows<StampRow & { row_key: string }>(
+    `SELECT row_key, ${STAMP_COLS} FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = '*' AND deleted AND row_key = ANY($2::text[])
+     UNION ALL SELECT row_key, ${STAMP_COLS} FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = '*' AND deleted AND row_key = ANY($2::text[])`,
+    [workspaceId, notes])).rows) out.get(r.row_key)!.push({ stamp: stampOf(r), saw: r.saw, deleted: true, value: null, ...cellMetaOf(r) });
   return out;
 }
 
@@ -341,10 +468,12 @@ async function planMergedRows(workspaceId: string, items: readonly BundleItem[])
     (rows.get(key) ?? rows.set(key, []).get(key)!).push(item);
   }
   const plans: { src: RowSource; merged: Merged[] }[] = [];
-  const noteLives = new Map<string, number>();
+  const noteLives = new Map<string, number>(), noteDeaths = new Map<string, Cell[]>();
   for (const src of UNIT_SOURCES) {
-    const rows = byTable.get(src.label);
-    if (!rows) continue;
+    const rows = byTable.get(src.label) ?? new Map<string, BundleItem[]>();
+    // the rows of this table that hang on a note this bundle removes here, and that the bundle does not carry (keepWhatHangsOn)
+    const hangingHere = src.hangsOn && !src.goesWithNote && src.rows ? await rowsHangingOn(workspaceId, src, notesGoingHere(plans), new Set(rows.keys())) : new Map<string, string>();
+    if (!rows.size && !hangingHere.size) continue;
     const incoming = [...rows].map(([key, its]) => incomingOf(src, key, its)).filter((i): i is Incoming => i !== null);
     // a key the table cannot hold (not a uuid for a uuid key) fails the read here, before anything is written: refused with a code as a write's would be (round 8, point 4)
     const local = await loadLocal(workspaceId, src, incoming.map((i) => i.row)).catch((e: unknown) => {
@@ -352,16 +481,17 @@ async function planMergedRows(workspaceId: string, items: readonly BundleItem[])
       throw e;
     });
     const merged: Merged[] = [];
-    const hung = src.hangsOn ? await hungGensOf(workspaceId, src, incoming, local, noteLives, plans) : new Map<string, HungGens>();
+    const hung = src.hangsOn ? await hungGensOf(workspaceId, src, incoming, local, noteLives, plans, noteDeaths) : new Map<string, HungGens>();
     for (const i of incoming) {
       const l = local.get(i.row)!;
-      const m = mergeRow(l.state, i.state, clearedOf(src), src.conflicts, hung.get(i.row));
+      const m = mergeRow(l.state, i.state, src.conflicts, hung.get(i.row));
       if ("rejected" in m) { report.rejected.push({ row: i.row, reason: m.rejected, table: src.label, ...(m.unit ? { unit: m.unit } : {}) }); continue; }
-      merged.push({ i, l, m });
+      merged.push({ i, l, m, ...(src.hangsOn && onDeadNote(hung.get(i.row)) ? { onDeadNote: true } : {}) });
     }
+    if (hangingHere.size) merged.push(...await keepWhatHangsOn(workspaceId, src, hangingHere, noteLives, plans, noteDeaths));
     plans.push({ src, merged });
     // the notes' lives as this bundle leaves them: what the rows that hang on them are measured by (the notes come first in UNIT_SOURCES)
-    if (src.label === NOTES) for (const x of merged) noteLives.set(x.i.row, lifeOfRow(x.m.star));
+    if (src.label === NOTES) for (const x of merged) { noteLives.set(x.i.row, lifeOfRow(x.m.star)); noteDeaths.set(x.i.row, x.m.star.filter((c) => c.deleted)); }
   }
   if (!report.rejected.length) report.rejected.push(...await checkReceived(workspaceId, items, plans));
   return { plans, rejected: report.rejected };
@@ -497,7 +627,7 @@ async function carriedValuesDiffer(src: RowSource, carried: readonly { row: stri
   for (const part of inParts(carried, (c) => c.values)) {
     // in a savepoint: a value that fails its cast must not leave the bundle's transaction aborted (the next statement would fail with 25P02, a raw error: review of PR #1940, round 1, point 3)
     const said = await withSavepoint(() => snapshotRows<{ n: number; t: Record<string, string | null> }>(
-      `SELECT e.n::int AS n, ${unitTextsSql(src, "r", "none")} AS t FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(v, n), LATERAL jsonb_populate_record(NULL::${quote(src.table)}, e.v) r`,
+      `SELECT e.n::int AS n, ${unitTextsSql(src, "r")} AS t FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(v, n), LATERAL jsonb_populate_record(NULL::${quote(src.table)}, e.v) r`,
       [part.json])).catch((e: unknown) => { if (MALFORMED_CODES.has((e as { code?: string })?.code ?? "")) return null; throw e; });
     // values the table cannot hold (a text that is not of its column's type): the first row is named, the whole bundle is refused either way
     if (!said) return part.items[0]!.row;
@@ -658,6 +788,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
   const match = (row: string) => rowMatchOf(src, [row]);
   // whether a row is here (removed by a cascade of an earlier table of this bundle) is read once
   const merged = await withRowsGoneSincePlanned(workspaceId, src, given);
+  const goneSincePlanned = new Set(merged.filter((x, k) => !x.l.exists && given[k]!.l.exists).map((x) => x.i.row));
   const isJson = (name: string) => address("x", name).table !== src.label;
   const lines: StructureLine[] = [];
   /** The units of a row's own table other than its `*` (not the keys of its JSON columns: other labels), gone: what a row that is not on this node keeps of its
@@ -665,7 +796,14 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
   const dropFieldUnits = async (row: string): Promise<void> => {
     for (const t of ["sync_stamps", "sync_stamp_heads"]) await snapshotRows(`DELETE FROM ${t} WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field <> '*'`, [workspaceId, src.label, row]);
   };
-  const regenerated = new Map<string, string[]>(), ownKept = new Map<string, Record<string, unknown>>();
+  /** The notes whose parent column names `row` (it keeps the id when `row` goes: migration 265): their space is derived again when `row` goes or comes. */
+  const notesUnder = async (row: string): Promise<string[]> =>
+    (await snapshotRows<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND parent_id = $2::uuid`, [workspaceId, row])).rows.map((r) => r.id);
+  /** A note that goes leaves the group of its name: another note that wanted the name may have it now. */
+  const leavesItsName = async (row: string): Promise<void> => {
+    for (const r of (await snapshotRows<{ w: string | null }>(`SELECT written_slug AS w FROM content_nodes WHERE workspace_id = $1 AND id = $2::uuid`, [workspaceId, row])).rows) if (r.w !== null) tree.names.add(r.w);
+  };
+  const ownKept = new Map<string, Record<string, unknown>>();
   // A row of its own held here that the bundle brings in a later generation (deleted for good elsewhere and made again under its id, both in what this node had not
   // taken): its row here is of a dead generation. It goes first, and what hangs on it with it (the database's cascade, as on the node that deleted it), and it is made
   // again below from the values the bundle carries, as a row this node does not hold. Nothing of the earlier generation stays on it (README 「刪除之後再建立」).
@@ -673,11 +811,10 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
     const { i, l, m } = merged[k]!;
     if (src.hangsOn || !src.rows || !l.exists || !m.exists || !i.values || !l.state?.star) continue;
     if (generationOf(lifeOfRow(l.state.star)) === generationOf(lifeOfRow(m.star))) continue;
-    if (notes) for (const r of (await snapshotRows<{ w: string | null }>(`SELECT written_slug AS w FROM content_nodes WHERE workspace_id = $1 AND id = $2::uuid`, [workspaceId, i.row])).rows) if (r.w !== null) tree.names.add(r.w);
-    // the notes under it are their own rows, not of its generation (the owner's Q4, A1): the foreign key empties their parent when the row goes, and they are put back
-    // under it once it is made again (below), as on the node that made it again
-    const under = notes ? (await snapshotRows<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND parent_id = $2::uuid`, [workspaceId, i.row])).rows.map((r) => r.id) : [];
-    if (under.length) { regenerated.set(i.row, under); tree.seeds.push(...under); }
+    if (notes) await leavesItsName(i.row);
+    // the notes under it are their own rows, not of its generation (the owner's Q4, A1): their parent column keeps its id, and they are under the row of the new
+    // generation once it is made (below), as on the node that made it again. Their space is derived again with it.
+    if (notes) tree.seeds.push(...await notesUnder(i.row));
     // this node's own columns of the row (`ownColumns`: never carried, a sign-in link) stay, as for a creation that wins over the row; a note's slug is settled anyway
     const kept = (src.ownColumns ?? []).filter((c) => !(notes && c === "slug"));
     if (kept.length) {
@@ -690,8 +827,8 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
     await dropFieldUnits(i.row);
     merged[k] = { i, l: { ...l, exists: false }, m };
   }
-  // Removals first: a note that goes frees its slug for a note that comes (see below), and a parent that goes empties its children's parent column the way the database does
-  // (each unit it empties keeps the id on its stamp: migration 215 sync_keep_emptied_id)
+  // Removals first: a note that goes frees its slug for a note that comes (see below), and the notes under a parent that goes keep its id in their parent column
+  // (migration 265), read as none while it is not here
   for (const { i, l, m } of merged) {
     if (m.exists || !l.exists || !src.rows) continue;
     const win = m.star[0]!;
@@ -699,10 +836,10 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
     const gone = textOf(m.before.get("deleted")) ?? "false";
     await dropFieldUnits(i.row);
     const params: unknown[] = [workspaceId];
-    // a note that goes leaves the group of its name (another note that wanted it may have it now), and the notes under it at the top here (the foreign key empties
-    // their parent): their space is derived again
-    if (notes) for (const r of (await snapshotRows<{ w: string | null }>(`SELECT written_slug AS w FROM content_nodes WHERE workspace_id = $1 AND id = $2::uuid`, [workspaceId, i.row])).rows) if (r.w !== null) tree.names.add(r.w);
-    if (notes) tree.seeds.push(...(await snapshotRows<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND parent_id = $2::uuid`, [workspaceId, i.row])).rows.map((r) => r.id));
+    // a note that goes leaves the group of its name (another note that wanted it may have it now), and the notes under it are read at the top here (their parent
+    // is not here): their space is derived again
+    if (notes) await leavesItsName(i.row);
+    if (notes) tree.seeds.push(...await notesUnder(i.row));
     // and so do the notes a cut of a loop put back under it (their parent after the cut is something else now: review of PR #1907, round 2, point 3)
     if (notes) tree.seeds.push(...await cutBackUnder(workspaceId, [i.row]));
     await snapshotRows(`DELETE FROM ${quote(src.table)} t WHERE ${match(i.row).match("t", params)} AND ${match(i.row).workspace("t", "$1")}`, params);
@@ -758,9 +895,8 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       });
       if (outcome === "made") {
         madeHere.add(i.row); report.created++;
-        const under = regenerated.get(i.row);
-        if (under) report.reattached.push(...(await snapshotRows<{ id: string }>(
-          `UPDATE content_nodes SET parent_id = $2::uuid WHERE workspace_id = $1 AND id = ANY($3::uuid[]) AND parent_id IS NULL RETURNING id::text`, [workspaceId, i.row, under])).rows.map((r) => r.id));
+        // the notes that name it as their parent are under it now (their column kept the id; migration 265): their space is derived again
+        if (notes) tree.seeds.push(...await notesUnder(i.row));
         const own = ownKept.get(i.row);
         if (own) {
           const ps: unknown[] = [JSON.stringify(own), workspaceId];
@@ -776,22 +912,30 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
   // stampedBundleScale.integration.test.ts counts them). So the table is analyzed once here, inside the transaction. This node's own bookkeeping: it writes no row.
   // SKIP_LOCKED: the lock is held until the transaction ends, and a table another transaction is analyzing is about to have new statistics (db.ts large writes).
   if (report.created >= ANALYZE_AFTER_ROWS) await snapshotRows(`ANALYZE (SKIP_LOCKED) ${quote(src.table)}`);
-  for (const { i, l, m } of merged) {
+  for (const { i, l, m, hangingOn, onDeadNote: rescued } of merged) {
     if (went.has(i.row)) continue;
+    // a row whose every write its notes' delete held (`*` empty), and a row that went with a note this bundle removes (keepWhatHangsOn): what this node held of it
+    // goes, every label; the second is then written from nothing below (what of it is the note's rescue)
+    if (!m.star.length || hangingOn !== undefined) {
+      for (const t of ["sync_stamps", "sync_stamp_heads"]) await snapshotRows(`DELETE FROM ${t} WHERE workspace_id = $1 AND table_name = ANY($2::text[]) AND row_key = $3`, [workspaceId, labelsOf(src), i.row]);
+      if (!m.star.length) continue;
+      report.hanging.push({ table: src.label, row: i.row, on: hangingOn! });
+    }
     const win = m.star[0]!;
     const creation = new Set(m.star.map((h) => stampKey(h.stamp)));
     const here = l.exists || madeHere.has(i.row) || !src.rows;
     // what the merge says changed is said of a row that is here (round 9, point 5 b: not of a row that went with its note, nor of one this node does not make)
     if (here) for (const e of m.events) report.events.push({ address: address(i.row, e.field), result: { ...e.result, deferred: [] } });
-    // a row this node does not hold keeps its writes' values where one may be kept (dbUnits.ts mayKeepValue): a row of its own (its rescue and the writes that wait
-    // for their generation's creation, permanent-delete redesign §2.1) and a row that goes with its note. A row that hangs on a note or space deleted for good here
-    // keeps no value yet, and of its own table's units only its `*`: every field follows the creation, as on a node that removed the row (the delete trigger and the
-    // removals above, `dropFieldUnits`). A node without the row cannot tell which field units a node with it keeps (storeUnit drops a creation value equal to the
-    // winner's, and a copy without values equals nothing), so "none" is the one shape every node can reach (README 「沒有那一列的欄位跟著 `*`」). The keys of its
-    // JSON columns are units of their own and stay, as copies without their values.
-    const keeps = !here && (!src.hangsOn || !!src.goesWithNote);
+    // a row this node does not hold keeps its writes' values (migration 273): a row of its own (its rescue and the writes that wait for their generation's
+    // creation, permanent-delete redesign §2.1), a row that goes with its note, and a row that hangs on a note deleted for good or made again (what that
+    // note's delete had not held: the note's rescue, §2.4; what it held is ended by the merge, rows.ts nowOf). A row that hangs on a LIVE note and is not here
+    // (it names something else this node does not hold) keeps only its `*`, its fields following it, as before: README 「沒有那一列的欄位跟著 `*`」.
+    // The keys of its JSON columns are units of their own and stay.
+    const keeps = !here && (!src.hangsOn || !!src.goesWithNote || !!rescued);
     const followsStar = (f: string) => !here && !keeps && !isJson(f);
     const shape = (u: Unit | undefined): Unit | undefined => (u && !here && !keeps ? withoutValues(u) : u);
+    // a row the cascade of an earlier table of this bundle took (its note went): what it held was read while it was here; written again whole, values on its stamps
+    const tookByCascade = goneSincePlanned.has(i.row);
     const fresh = madeHere.has(i.row) && !l.state; // made here from the carried values, nothing of it held before: only stamps to write (storeUnit)
     if (m.exists) {
       // a unit that counts as an edit was written to a row that was here: only then can `updated_at` change (a row made here carries the sender's `updated_at`, which is
@@ -802,18 +946,20 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
         touches && l.exists && (!isJson(f) || f.startsWith(`${UPDATED_AT_OF_STAMPS[src.table]}:`)) && !NOT_AN_EDIT_FIELDS.includes(f)
         && after.some((c) => (c.meta as { quiet?: boolean } | undefined)?.quiet !== true && c.stamp.origin !== GENESIS_STAMP_ORIGIN
           && !(prior ?? []).some((p) => stampKey(p.stamp) === stampKey(c.stamp)));
-      if (!l.state || m.starChanged) { await storeUnit(workspaceId, address(i.row, STAR), m.star, undefined, fresh); report.stored++; }
+      if (!l.state || m.starChanged || tookByCascade) { await storeUnit(workspaceId, address(i.row, STAR), m.star, undefined, fresh); report.stored++; }
+      // what this node stored of a row it does not hold and keeps no value of (a field unit written by an older version of this rule) goes
+      if (l.state && [...l.state.own.keys()].some(followsStar)) await dropFieldUnits(i.row);
       // the same row made twice (two nodes made the same id, or this node still holds a row that another deleted and made again): the creation that wins is the row, on every node
       const from = carriedFrom(src, { i, l, m });
       if (from.overwrite) await overwriteCarriedColumns(src.table, workspaceId, match(i.row), i.values!, [...replicatedColumnsOf(src), ...(src.ownColumns ?? [])]);
-      // what this node stored of such a row before (a field unit written by an older version of this rule) goes, with no unit written in its place
-      if (l.state && [...l.state.own.keys()].some(followsStar)) await dropFieldUnits(i.row);
       // a row of its own keeps, beside the heads of the generation it is in, the writes of other generations nothing ended: an earlier one's rescue (rows.ts
       // `earlier`) and a later one's writes that wait for its creation (`pending`), values and all, on every node alike
       const shownGen = generationOf(lifeOfRow(m.star));
       // (a key of a JSON column keeps only the shown generation's: its value is read from the row's column, which is that generation's)
-      const besides = (f: string): Cell[] => (src.hangsOn || isJson(f) ? [] : [...(m.earlier.get(f) ?? []), ...(m.pending.get(f) ?? [])]);
-      const heldBesides = (f: string): Cell[] => (src.hangsOn || isJson(f) ? [] : (l.state?.own.get(f) ?? []).filter((c) => cellGeneration(c) !== shownGen));
+      // (a row that hangs on notes: the generations are its notes', so what it holds besides is every held cell the field does not show)
+      const besides = (f: string): Cell[] => (isJson(f) ? [] : [...(m.earlier.get(f) ?? []), ...(m.pending.get(f) ?? [])]);
+      const shownKeys = (f: string) => new Set((m.fields.get(f) ?? []).map((c) => stampKey(c.stamp)));
+      const heldBesides = (f: string): Cell[] => (isJson(f) ? [] : (l.state?.own.get(f) ?? []).filter((c) => (src.hangsOn ? !shownKeys(f).has(stampKey(c.stamp)) : cellGeneration(c) !== shownGen)));
       for (const f of new Set([...m.fields.keys(), ...m.before.keys(), ...m.earlier.keys(), ...m.pending.keys()])) {
         if (followsStar(f)) continue;
         const after = m.fields.get(f), prior = m.before.get(f), other = besides(f);
@@ -823,7 +969,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
           await snapshotRows(`DELETE FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, [workspaceId, a.table, i.row, a.field]);
           continue;
         }
-        if ((here && !l.exists) || m.starChanged || !prior || canonical(shape(after) ?? null) !== canonical(prior) || !sameCells(other, heldBesides(f))) {
+        if ((here && !l.exists) || tookByCascade || m.starChanged || !prior || canonical(shape(after) ?? null) !== canonical(prior) || !sameCells(other, heldBesides(f))) {
           // the shown generation's heads first: storeUnit writes the column from the first (and orders by the row's life again, for a caller that does not)
           // (a field with no head of the shown generation, only others': no column is written from them, their values stay on their stamps)
           await storeUnit(workspaceId, a, [...(shape(after) ?? []), ...(shape(other) ?? [])], creation, fresh, keeps || !after); report.stored++;
@@ -846,11 +992,14 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
         }
       }
     } else {
-      if (!l.state || m.starChanged) { await storeUnit(workspaceId, address(i.row, STAR), m.star); report.stored++; }
+      if (!l.state || m.starChanged || tookByCascade) { await storeUnit(workspaceId, address(i.row, STAR), m.star); report.stored++; }
       // its writes of the generation it was in (rows.ts `leftOver`) and of earlier ones (`earlier`), each field's cells together
       const own = new Map<string, Unit>(m.leftOver.map((x) => [x.field, x.cells] as const));
       for (const [f, cells] of m.earlier) own.set(f, [...(own.get(f) ?? []), ...cells]);
-      if (!src.hangsOn) {
+      // a row that hangs on notes and is not in its notes' generation (they were deleted for good, or made again since): its writes nothing ended stay the same
+      // way, values and all (its notes' rescue, §2.4). One whose own `*` removed it keeps only that, as before
+      const hungKept = !!src.hangsOn && m.star.some((c) => !c.deleted) && !m.star[0]!.deleted;
+      if (!src.hangsOn || hungKept) {
         // a row of its own deleted for good keeps every write nothing ended, of every generation, values and all: the model's `norm` (dbRescue.ts unendedOfRow). The
         // removals above dropped its field units with the row; the values were read before (loadLocal: the row's columns), so they are written back here, onto
         // nothing, together with what the bundle brought. A write the delete held, or one a person set aside, goes (the local clean-up, §2.8).
@@ -864,14 +1013,14 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
             if (prior && !l.exists) for (const t of ["sync_stamps", "sync_stamp_heads"]) await snapshotRows(`DELETE FROM ${t} WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = $4`, [workspaceId, a.table, i.row, a.field]);
             continue;
           }
-          if (l.exists || !prior || !sameCells(prior, stored)) { await storeUnit(workspaceId, a, stored, creation, false, true); report.stored++; }
+          if (l.exists || tookByCascade || !prior || !sameCells(prior, stored)) { await storeUnit(workspaceId, a, stored, creation, false, true); report.stored++; }
         }
       } else if (!l.exists && l.state && [...l.state.own.keys()].some((f) => !isJson(f))) await dropFieldUnits(i.row);
       // a row that hangs on notes deleted for good keeps only its `*` of its own table here too (the removals above did it for a row that was here; this is one that
       // was not); what of it is a rescue is the next step of batch 4
       // the keys of a JSON column are units of their own and are kept when the row is gone (the delete trigger leaves their tombstones on the node that removed it)
       // ... as their stamps only: a removed row's keys keep no value (round 9, point 2). A row of its own did it above.
-      for (const x of src.hangsOn ? m.leftOver.filter((x) => isJson(x.field)) : []) {
+      for (const x of src.hangsOn && !hungKept ? m.leftOver.filter((x) => isJson(x.field)) : []) {
         const unit = withoutValues(x.cells);
         const prior = l.state?.own.get(x.field);
         // compared with what is stored, values and all: a head this node held WITH its text is written again without it (round 10, point 3: compared without values, it
@@ -911,8 +1060,8 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
  * bundle (`bundle_unique_clash`): nothing is left out quietly.
  */
 async function makeCarriedRow(workspaceId: string, src: RowSource, row: string, carried: Record<string, unknown>, created: Stamp, report: RowsReport, removeLater: (row: string) => Promise<void>): Promise<"made" | "missing-ref" | "duplicate"> {
-  // a column a foreign key empties is NULL where the row it names is not here, as the database leaves it when that row goes (clearedOnDelete; round 9, point 1)
-  const values = await clearMissingRefs(src, carried);
+  // a column that names another row keeps the id as carried, whether or not that row is here (migration 265; XS5)
+  const values = carried;
   const attempt = () => withSavepoint(async () => insertCarriedRow(src.table, workspaceId, values)).catch((e) => { if (isMissingReference(e)) return -1; throw e; });
   for (let round = 0; round <= (src.naturalKeys?.length ?? 0); round++) {
     const made = await attempt();
@@ -1159,22 +1308,14 @@ export async function notesMovedWith(workspaceId: string, rootId: string, parent
  * The notes left without their parent because it went for good, and the space that parent was shown in when it went (its tombstone's `meta.space`, migration 218
  * section 8; review of PR #1907, round 3, point 1). Such a note is at the top, and it is in THAT space: the space once written for it is old (it was under a
  * parent, and an ancestor's move does not rewrite it), so a purge of another note does not move it to a space it was not in. Left without its parent: its parent
- * column was emptied by the foreign key (its `parent` stamp keeps the id, migration 215, or its `*` does, migration 243), or a cut of a loop puts it back under the note that went. A parent
+ * column names a note that is not here (migration 265: the id stays), or a cut of a loop puts it back under the note that went. A parent
  * with no such tombstone (a tag, a note this node never held) leaves the note with its own written space.
  */
 async function orphanedInto(workspaceId: string, nodeTree: NoteTree): Promise<Map<string, string>> {
   const rows = nodeTree.rows;
   const formerParent = new Map<string, string>();
   for (const id of rows.keys()) { const p = nodeTree.cutBackToAbsent(id); if (p) formerParent.set(id, p); }
-  const emptied = [...rows].filter(([id, r]) => r.parent === null && !r.tag && !formerParent.has(id)).map(([id]) => id);
-  if (emptied.length) {
-    for (const r of (await snapshotRows<{ id: string; p: string }>(
-      // the id is kept on the `parent` stamp row when the unit has one, else on the note's `*` (migration 243): both are read, as every reader of the unit does
-      `SELECT row_key AS id, kept_value->>'text' AS p FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = 'parent' AND row_key = ANY($2::text[]) AND kept_value ? 'text'
-       UNION ALL
-       SELECT t.id::text AS id, ${keptRefSql(PARENT_KEPT, "t")} AS p FROM content_nodes t WHERE t.workspace_id = $1 AND t.id = ANY($2::uuid[]) AND t.parent_id IS NULL`,
-      [workspaceId, emptied])).rows) if (r.p && !rows.has(r.p)) formerParent.set(r.id, r.p);
-  }
+  for (const [id, r] of rows) if (r.parent !== null && !rows.has(r.parent) && !r.tag && !formerParent.has(id)) formerParent.set(id, r.parent);
   if (!formerParent.size) return new Map();
   const shown = new Map((await snapshotRows<{ id: string; space: string }>(
     `SELECT row_key AS id, meta->>'space' AS space FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = '*' AND deleted AND row_key = ANY($2::text[]) AND meta ? 'space'`,

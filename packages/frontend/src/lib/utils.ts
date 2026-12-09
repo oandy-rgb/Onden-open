@@ -21,6 +21,12 @@ export function classNames(...parts: Array<string | false | null | undefined>): 
   return parts.filter(Boolean).join(" ");
 }
 
+/** The parent a node is shown under: its `parent_id` while that note is among `held`, else none (the top). A note deleted for good leaves the notes another
+ *  device made under it naming it (the server keeps the id, migration 265), and a note made again under that id has them back. */
+export function shownParentId(node: Pick<ContentNode, "parent_id">, held: ReadonlySet<string>): string | null {
+  return node.parent_id && held.has(node.parent_id) ? node.parent_id : null;
+}
+
 /** The nodes in `nodes` that are the parent of another node in `nodes`, in
  *  list order. Linear: the sidebar calls it on every render, and the old
  *  `filter(n => nodes.some(c => c.parent_id === n.id))` was quadratic

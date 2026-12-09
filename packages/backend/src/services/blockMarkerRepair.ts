@@ -23,6 +23,7 @@ import type { JobScope } from "./blockPass.js";
 import { rewriteOldBlockLinks, type LinkRewriteReport } from "./blockLinkRewrite.js";
 
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 export type SkippedMarker = { workspaceId: string; noteId: string; reason: "cannot_decide" | "note_changed" | "write_failed" };
 export type MarkerRepairReport = { notesRepaired: number; markersRepaired: number; skipped: SkippedMarker[]; conversion: ConversionReport; links: LinkRewriteReport };
 
@@ -31,7 +32,7 @@ type Candidate = { workspace_id: string; note_id: string; refs: string[] };
 export async function repairBlockMarkers(scope: JobScope = {}): Promise<MarkerRepairReport> {
   const candidates = (await sql<Candidate>`SELECT b.workspace_id::text, b.note_id::text, array_agg(b.block_ref ORDER BY b.block_ref) AS refs
        FROM block_nodes b JOIN content_nodes n ON n.id = b.note_id AND n.workspace_id = b.workspace_id
-      WHERE b.hidden_at IS NOT NULL AND b.detached_note_id IS NULL AND ${sql.raw(liveNodeSql("n"))} AND n.node_type = 'content'
+      WHERE b.hidden_at IS NOT NULL AND ${sql.raw(presentNoteIdSql("b.detached_note_id"))} IS NULL AND ${sql.raw(liveNodeSql("n"))} AND n.node_type = 'content'
         AND position('^' || b.block_ref IN n.markdown) > 0
         ${scope.workspaceId === undefined ? sql`` : sql`AND b.workspace_id = ${scope.workspaceId}`}
       GROUP BY b.workspace_id, b.note_id`.execute(db)).rows;

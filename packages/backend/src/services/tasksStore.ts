@@ -59,6 +59,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ActorCtx } from "../types.js";
 import { K, TASK_FUNCTION_ID, TASK_TAG_NAME, hasTaskRefSql } from "../spine/taskIdentity.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 export { TASK_TAG_NAME, K } from "../spine/taskIdentity.js";
 
 export type RecurMode = "fixed" | "after";
@@ -125,11 +126,11 @@ export const TASK_JOIN_SQL = `
  *  TASK_HOST_LIVE_WHERE in the WHERE. */
 export const TASK_HOST_JOIN_SQL = `
       LEFT JOIN content_nodes host ON host.id = t.parent_id AND ${liveNodeSql("host")}`;
-export const TASK_HOST_LIVE_WHERE = `(t.parent_id IS NULL OR host.id IS NOT NULL)`;
+export const TASK_HOST_LIVE_WHERE = `(host.id IS NOT NULL OR ${presentNoteIdSql("t.parent_id")} IS NULL)`;
 
 /** The columns of a TaskRow, from the TASK_JOIN_SQL aliases. */
 export const TASK_COLUMNS_SQL = `
-         t.id, t.workspace_id, t.parent_id AS node_id, t.title,
+         t.id, t.workspace_id, ${presentNoteIdSql("t.parent_id")} AS node_id, t.title,
          s.value AS status,
          w.value AS when_date, w.value AS due_date,
          COALESCE(ev.value = 'true', false) AS evening,
@@ -137,7 +138,7 @@ export const TASK_COLUMNS_SQL = `
          dl.value AS deadline, r.value AS recur,
          COALESCE(rm.value, 'fixed') AS recur_mode, ra.value AS remind_at,
          tm.value AS time, un.value AS until, da.value AS done_at,
-         (SELECT b.block_ref FROM block_nodes b WHERE b.task_id = t.id AND b.hidden_at IS NULL AND b.detached_note_id IS NULL) AS block_ref,
+         (SELECT b.block_ref FROM block_nodes b WHERE b.task_id = t.id AND b.hidden_at IS NULL AND ${presentNoteIdSql("b.detached_note_id")} IS NULL) AS block_ref,
          t.space_id, COALESCE(btrim(t.markdown), '') <> '' AS has_body,
          t.created_at, t.updated_at`;
 
@@ -231,7 +232,7 @@ export async function taskRowsForBootstrap(workspaceId: string, visibleNodeIds: 
         -- workspace's readable notes (1.9 s at 5.8k, 10 ms this way). The
         -- same holds for taskRowsByIds and taskNodeIdsAmong below/above.
         AND t.id IN (SELECT unnest($2::uuid[]))
-        AND (t.parent_id IS NULL OR t.parent_id IN (SELECT unnest($2::uuid[])))
+        AND (${presentNoteIdSql("t.parent_id")} IS NULL OR t.parent_id IN (SELECT unnest($2::uuid[])))
       ORDER BY t.created_at ASC`,
     [workspaceId, visibleNodeIds],
   );
@@ -541,7 +542,7 @@ export async function noteTaskLineStatuses(workspaceId: string, noteId: string):
     .leftJoin("node_attributes as s", (j) => j.onRef("s.node_id", "=", "t.id").on("s.key", "=", K.status))
     .select(["b.block_ref", "s.value as status"])
     .where("b.workspace_id", "=", workspaceId).where("b.note_id", "=", noteId)
-    .where("b.hidden_at", "is", null).where("b.detached_note_id", "is", null).where("t.deleted_at", "is", null)
+    .where("b.hidden_at", "is", null).where(sql<boolean>`${sql.raw(presentNoteIdSql("b.detached_note_id"))} IS NULL`).where("t.deleted_at", "is", null)
     .whereRef("t.space_id", "is not distinct from", "n.space_id")
     .execute();
   return new Map(rows.map((r) => [r.block_ref, r.status]));

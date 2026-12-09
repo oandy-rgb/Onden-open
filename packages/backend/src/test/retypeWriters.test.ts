@@ -23,10 +23,7 @@ const DYNAMIC_WRITERS = ["services/nodeUpdate.ts"];
 const THROUGH_NODE_COLUMNS = ["services/eventRestore/restore.ts"];
 /** Writers inside a received change bundle: the spine, which does not import services. Each reports what it wrote, and the bundle's derivation
  *  (services/receivedDerivation.ts, in the same transaction) passes it to retypeGoverned; checked below by name. */
-const THROUGH_RECEIVED_DERIVATION: Record<string, { reports: RegExp; retypes: RegExp }> = {
-  // a note made again under its id (a new generation) gets back the notes under it, which the foreign key had emptied: a tag among them inherits the new row's fields
-  "spine/stampedMerge/dbRows.ts": { reports: /report\.reattached\.push\(/, retypes: /bundle\.reattached\b[\s\S]*\btagsChanged = idsOf\(\[[^\n]*\breattachedTags\b[\s\S]*\bretypeGoverned\(workspaceId, \{ nodeIds: tagged, tagIds: tagsChanged \}/ },
-};
+const THROUGH_RECEIVED_DERIVATION: Record<string, { reports: RegExp; retypes: RegExp }> = {};
 /** Writers whose rows no field governs differently afterwards. */
 const EXEMPT: Record<string, string> = {
   "services/siteConfig.ts": "tags the hidden Site Config row with its reserved tag; it has no attribute values to type",

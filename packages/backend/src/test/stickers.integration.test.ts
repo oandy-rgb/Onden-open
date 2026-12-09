@@ -297,8 +297,10 @@ describe.skipIf(!isTestDatabase())("stickers keep the three preconditions of the
     expect(UNIT_SOURCES.find((s) => s.table === "stickers")).toMatchObject({ fields: { name: "name", set: "set_name", fav: "favourite", deleted: "deleted_at" }, conflicts: "later-wins" });
     expect(inUnitSources("rss_staging")).toBe(false);
   });
-  it("no ON DELETE SET NULL foreign key (negative control: focus_sessions has one, its task)", async () => {
+  // The control is a key that stays on purpose: a workspace's home note is no unit that travels, so migration 265 kept its key (focus_sessions' was the
+  // control until 265 dropped it).
+  it("no ON DELETE SET NULL foreign key (negative control: workspaces has one, its home note)", async () => {
     expect(await setNullForeignKeys("stickers")).toEqual([]);
-    expect((await setNullForeignKeys("focus_sessions")).length).toBeGreaterThan(0);
+    expect(await setNullForeignKeys("workspaces")).toContain("workspaces_home_node_id_fkey");
   });
 });

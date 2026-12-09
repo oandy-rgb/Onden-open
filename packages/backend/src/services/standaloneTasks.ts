@@ -17,6 +17,7 @@ import { q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { createNote } from "./noteCreate.js";
 import { isTaskSql } from "../spine/taskIdentity.js";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { addTaskRefTx } from "./tasksStore.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { STATUS_KEY } from "./taskListFile.js";
@@ -33,7 +34,7 @@ export type StandaloneTaskRow = {
 
 /** SQL: `alias` is a hidden root node referencing the tasks function. */
 export function standaloneTaskSql(alias: string): string {
-  return `(${alias}.hidden AND ${alias}.parent_id IS NULL AND ${alias}.node_type = 'content' AND ${isTaskSql(alias)})`;
+  return `(${alias}.hidden AND ${presentNoteIdSql(`${alias}.parent_id`)} IS NULL AND ${alias}.node_type = 'content' AND ${isTaskSql(alias)})`;
 }
 
 /** The live standalone tasks of `workspaceId` that `actor` may read, oldest first. */

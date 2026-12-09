@@ -58,6 +58,7 @@ import {
 } from "./purgedContent.js";
 import type { PurgeItemResult, PurgePreview, PurgeResult } from "@onden/contract";
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
+import { keepWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../spine/stampedMerge/index.js";
 import { isTag } from "@onden/markdown/contract";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
@@ -537,11 +538,14 @@ async function purgeRows(
     apply: async () => {
       // Read what they hold elsewhere before anything goes.
       const content = await purgedContent(workspaceId, ids);
+      // and what hangs on them, as this node holds it: what the delete had not held stays as their rescue, as on every node that takes this delete
+      const hanging = await readWhatHangsOnOwnPurge(workspaceId, ids);
       // node_positions has no foreign key on `surface` / `sub_canvas_id`: a purged board's placements and
       // the sub-board links other boards hold to it go here. (Stamped rows: a node that takes this purge by bundle takes these writes with it.)
       await db.deleteFrom("node_positions").where("workspace_id", "=", workspaceId).where("surface", "in", ids).execute();
       await db.updateTable("node_positions").set({ sub_canvas_id: null }).where("workspace_id", "=", workspaceId).where("sub_canvas_id", "in", ids).execute();
       const deleted = await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [workspaceId, ids]);
+      await keepWhatHangsOnOwnPurge(workspaceId, hanging);
       const mediaRemoved = await forgetPurgedNotes(workspaceId, ids, content);
       return { purged: deleted.rowCount ?? ids.length, media_removed: mediaRemoved };
     },

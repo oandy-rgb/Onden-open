@@ -36,18 +36,15 @@ export async function carriedColumns(spec: SnapshotSpec): Promise<string[]> {
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
-/** SQL over `t`: what a snapshot or a bundle carries of column `c` (its override, if any, else the column), and where that is empty, the id a foreign key emptied
- *  that the row's `*` keeps (spec.keptColumns, migration 243). The one reading for rows, refs and the digest. */
-const carriedValueSql = (spec: SnapshotSpec, override: Record<string, string>, c: string): string => {
-  const v = override[c] ?? `t.${quote(c)}`, kept = spec.keptColumns?.[c];
-  return kept ? `COALESCE(${v}, ${kept})` : v;
-};
+/** SQL over `t`: what a snapshot or a bundle carries of column `c` (its override, if any, else the column, an id of a row that is not here included: migration 265).
+ *  The one reading for rows, refs and the digest. */
+const carriedValueSql = (override: Record<string, string>, c: string): string => override[c] ?? `t.${quote(c)}`;
 
 /** `jsonb_build_object` of the carried columns of row `t`, each as the value to carry; with `derived` (a table's entry of DERIVED_PER_NODE_COLUMNS), each as a
  *  check of "two nodes hold the same" compares it (snapshotTables.ts comparedSql: a "left out" column is not in it). */
 export function valueSql(spec: SnapshotSpec, cols: string[], scope: Scope, derived: Readonly<Record<string, DerivedHow>> = {}): string {
   const override = spec.override?.(scope) ?? {};
-  const pairs = cols.map((c) => [c, comparedSql(derived[c], carriedValueSql(spec, override, c))] as const).filter((p): p is readonly [string, string] => p[1] !== null);
+  const pairs = cols.map((c) => [c, comparedSql(derived[c], carriedValueSql(override, c))] as const).filter((p): p is readonly [string, string] => p[1] !== null);
   return `jsonb_build_object(${pairs.map(([c, v]) => `${literal(c)}, ${v}`).join(", ")})`;
 }
 
@@ -212,8 +209,8 @@ export type WireStamp = {
    *  the second note a row that hangs on two notes hangs on (a link's target, a note's tag), null on every other row. The door checks both (spine/stampParts.ts
    *  `genProblem`). */
   gen?: number; gen_other?: number | null;
-  /** What the stamp says it wrote, over the row's text (stampedMerge/dbUnits.ts KeptValue): `{ text }` a value no column holds (a row that goes with its note and is
-   *  not here; a column a foreign key emptied), `{ none: true }` this copy has no value; null or absent: the row's text (a row item's `texts`), or none for a row not held. */
+  /** What the stamp says it wrote, over the row's text (stampedMerge/dbUnits.ts KeptValue): `{ text }` a value no column holds (a row of its own or one that goes with
+   *  its note, not here; a write of another generation than its row's: dbUnits.ts mayKeepValue), `{ none: true }` this copy has no value; null or absent: the row's text (a row item's `texts`), or none for a row not held. */
   kept?: { text: string | null } | { none: true } | null;
 };
 
@@ -287,7 +284,7 @@ export type ChangeBundlePage = ChangeBundleHeader & { page: number; items: Bundl
 /** The pages of one bundle, put together (spine/stampedBundle.ts `bundleOf`). */
 export type ChangeBundle = ChangeBundleHeader & { items: BundleItem[] };
 
-// `kept` of a `*` stamp (ids a foreign key emptied, migration 243) is this node's own and not sent: the row's values carry those ids (snapshotTables.ts KEPT_REF_UNITS)
+// `kept` of a `*` stamp is this node's own and not sent (a row's values say its units)
 const STAMP_COLUMNS = `s.table_name AS label, s.row_key AS "rowKey", s.field, s.origin, s.seq::float8 AS seq, s.hlc_wall::float8 AS wall,
   s.hlc_counter AS counter, s.author, s.device::text AS device, s.deleted, s.saw, s.meta, s.parts, s.gen, s.gen_other,
   CASE WHEN s.field = '*' THEN NULL ELSE s.kept_value END AS kept,
@@ -336,7 +333,7 @@ export async function readRefsChunk(
   const scope = scopeOf(params);
   const override = spec.override?.(scope) ?? {};
   const deferred = spec.deferred!;
-  const carried = deferred.map((c) => carriedValueSql(spec, override, c));
+  const carried = deferred.map((c) => carriedValueSql(override, c));
   let where = `(${spec.where(scope)}) AND (${carried.map((e) => `(${e}) IS NOT NULL`).join(" OR ")})`;
   const walk = await keyset(spec);
   if (after) where += ` AND (${walk.exprs.join(", ")}) > (${after.map((a, i) => walk.cast(i, `$${params.push(a)}`)).join(", ")})`;

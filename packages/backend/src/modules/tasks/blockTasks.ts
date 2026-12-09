@@ -27,6 +27,7 @@
 //
 // The other way — a status changed in Tasks ticks the box — is lines.ts.
 
+import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { randomUUID } from "node:crypto";
 import { q } from "../../db.js";
 import type { ActorCtx } from "../../types.js";
@@ -58,7 +59,7 @@ export async function syncBlockTasks(opts: {
 }): Promise<void> {
   const { workspaceId, noteId, actor, lines } = opts;
   const linked = new Map((await q<{ id: string; task_id: string; deleted: boolean; detached: boolean }>(
-    `SELECT b.id::text, b.task_id::text, t.deleted_at IS NOT NULL AS deleted, b.detached_note_id IS NOT NULL AS detached
+    `SELECT b.id::text, b.task_id::text, t.deleted_at IS NOT NULL AS deleted, ${presentNoteIdSql("b.detached_note_id")} IS NOT NULL AS detached
        FROM block_nodes b JOIN content_nodes t ON t.id = b.task_id
       WHERE b.workspace_id = $1 AND b.note_id = $2`, [workspaceId, noteId],
   )).rows.map((row) => [row.id, row]));

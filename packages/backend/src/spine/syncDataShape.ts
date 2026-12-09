@@ -76,4 +76,9 @@
 // is in, and the writes of a later generation whose creation has not arrived. A stamp of such a row sends its value (`kept`) where it has no row. A node of version
 // 17 refuses a kept value there at the door (`bundle_malformed`) and keeps only the `*` of such a row: the two would hold different rescues of the same writes.
 // Rows that hang on notes keep the rule of 7.
-export const SYNC_DATA_SHAPE_VERSION = 18;
+// 19 (a column that names another row keeps the id its writer wrote, migration 265; permanent-delete redesign batch 5; the number after 18, counted on main when it
+// merged): content_nodes.parent_id, block_nodes.task_id / detached_note_id, focus_sessions.task_id, rss_subscriptions.auto_tag_id / default_parent_id and
+// spaces.owner_actor_id have no foreign key that empties them, so a change bundle and a snapshot carry the id of a row the sender does not hold as it is (no
+// `kept_value.refs` on a `*`, no field stamp that keeps an emptied id: of 18's places that may keep a value, the units a foreign key empties are gone), and a reader
+// reads such a row as none. A node of version 18 would refuse to make the row (its foreign key) or empty the column on one node only.
+export const SYNC_DATA_SHAPE_VERSION = 19;

@@ -46,6 +46,10 @@ export type Cell<V extends Json = Json> = { stamp: Stamp; saw: Saw; deleted: boo
  * database merge shows such a row only while both notes are in the generations its writes carry (dbRows.ts). Part of the write's identity like `gen`.
  */
 export const cellGeneration = (c: Pick<Cell, "gen">): number => c.gen ?? 1;
+/** Two writes were made in the same generation of their row: the same `gen`, and of a row that hangs on two notes the same `genOther` (a link to a note made again
+ *  under its id is a new generation of the link though its first note's is the same). */
+export const sameGeneration = (a: Pick<Cell, "gen" | "genOther">, b: Pick<Cell, "gen" | "genOther">): boolean =>
+  cellGeneration(a) === cellGeneration(b) && (a.genOther ?? null) === (b.genOther ?? null);
 /**
  * `valueless`: this copy of the write does not say what it wrote (a node kept the stamp of a row it no longer holds, and nothing told it the value). A mark of the
  * COPY, stored and sent as such (dbUnits.ts storeUnit, the wire's `kept` and a head's `valueless`), never a value: `value` is null, it is not checked, shown or counted

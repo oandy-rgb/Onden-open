@@ -22,12 +22,6 @@ const PARENT_WRITERS = new Set([
   "services/nodeUpdate.ts",
   "services/tagMerge.ts",
   "services/spaces.ts",
-  // Receiving a bundle that makes a note again under its id (a new generation, permanent-delete redesign batch 3): the notes whose stamped parent is that id lost
-  // the column when the note was deleted here (the foreign key sets it NULL), and get it back. It writes the value their own parent stamp already says, not a new
-  // move, so the tree rules of a move do not apply; a loop it could close is the view's to cut, as for any merged parent. It reports the notes it put back
-  // (RowsReport.reattached), and the bundle's derivation retypes the tags among them (retypeWriters.test.ts). Gone with batch 5 (foreign keys read at read time, no
-  // SET NULL).
-  "spine/stampedMerge/dbRows.ts",
 ]);
 /** The writers that move a node within its space: each asks assertReparent. */
 const REPARENT_GATED = ["services/nodeUpdate.ts", "services/tagMerge.ts", "services/eventRestore/restore.ts"];

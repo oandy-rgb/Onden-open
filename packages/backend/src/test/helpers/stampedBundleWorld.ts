@@ -17,7 +17,7 @@ import { DERIVED_PER_NODE_COLUMNS, comparedSql, type DerivedColumns } from "../.
 import { setModulesOn } from "./setModulesOn.js";
 import { localNodeId, stampTransaction } from "../../spine/stamps.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
-import { CARRIED_LABELS } from "../../spine/stampedMerge/dbUnits.js";
+import { CARRIED_LABELS, UNIT_SOURCES, quote, rowMatchOf } from "../../spine/stampedMerge/dbUnits.js";
 import { exchanged, knownPeer, markIfOtherProcess } from "./stampedEnding.js";
 
 export type Peer = { name: string; node: RealNode | null; ws: string; owner: ActorCtx; space: string; call: ReturnType<typeof makeCaller> };
@@ -557,7 +557,25 @@ export async function peerStateOf(p: Peer, derived: DerivedColumns = DERIVED_PER
   return { digest, stamps, heads, conflicts };
 }
 
-/** Two peers hold the same replicated data: rows (the columns derived on each node compared as `derived` says), stamps and other heads. */
+/**
+ * XS11 "the product tables hold no skeleton" (permanent-delete redesign §2.7 guard 2, §6.1): no row of a table whose rows are their own is in its table while its
+ * life (its `*`: SQL sync_row_life) is even, i.e. deleted for good. The local clean-up (W9) removes the product row on every node that takes the delete. A row of a
+ * table that hangs on notes has no life of its own (the owner's Q10): its note's foreign key removes it. Returns the rows that break it (table/key).
+ */
+export async function skeletonsInProductTables(p: Peer): Promise<string[]> {
+  const out: string[] = [];
+  for (const src of UNIT_SOURCES.filter((s) => s.rows && !s.hangsOn)) {
+    const id = rowMatchOf(src, []).idSql("t");
+    const where = src.workspace && "column" in src.workspace ? `t.${quote(src.workspace.column)} = $1` : "$1::uuid IS NOT NULL";
+    const rows = await onNode(p.node, async () => (await q<{ k: string }>(
+      `SELECT ${id} AS k FROM ${quote(src.table)} t WHERE ${where} AND sync_row_life($1::uuid, $2, ${id}) % 2 = 0 AND sync_row_life($1::uuid, $2, ${id}) > 0`, [p.ws, src.label])).rows);
+    out.push(...rows.map((r) => `${src.label}/${r.k}`));
+  }
+  return out;
+}
+
+/** Two peers hold the same replicated data: rows (the columns derived on each node compared as `derived` says), stamps and other heads; and neither holds a row of
+ *  a dead generation in its product tables (XS11, `skeletonsInProductTables`). */
 export async function expectSame(a: Peer, b: Peer, label = "", derived: DerivedColumns = DERIVED_PER_NODE_COLUMNS): Promise<{ a: Awaited<ReturnType<typeof peerStateOf>>; b: Awaited<ReturnType<typeof peerStateOf>> }> {
   const [sa, sb] = [await peerStateOf(a, derived), await peerStateOf(b, derived)];
   const diff = compareDigests(sa.digest, sb.digest);
@@ -579,6 +597,7 @@ export async function expectSame(a: Peer, b: Peer, label = "", derived: DerivedC
   const firstDiff = (x: unknown[], y: unknown[]) => { const xs = new Set(x.map((v) => JSON.stringify(v))), ys = new Set(y.map((v) => JSON.stringify(v))); return { only: [...xs].filter((v) => !ys.has(v)).slice(0, 3), other: [...ys].filter((v) => !xs.has(v)).slice(0, 3) }; };
   if (JSON.stringify(sa.stamps) !== JSON.stringify(sb.stamps)) throw new Error(`${label} ${a.name} and ${b.name} hold different stamps: ${JSON.stringify(firstDiff(sa.stamps as unknown[], sb.stamps as unknown[]))}`);
   if (JSON.stringify(sa.heads) !== JSON.stringify(sb.heads)) throw new Error(`${label} ${a.name} and ${b.name} hold different other heads: ${JSON.stringify(firstDiff(sa.heads as unknown[], sb.heads as unknown[]))}`);
+  for (const p of [a, b]) { const s = await skeletonsInProductTables(p); if (s.length) throw new Error(`${label} ${p.name} holds rows deleted for good in its product tables (XS11): ${JSON.stringify(s.slice(0, 5))}`); }
   return { a: sa, b: sb };
 }
 

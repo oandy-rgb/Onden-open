@@ -39,7 +39,7 @@ import { isSha256Hex, sha256Hex } from "../utils.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
-import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, keepOnCreation, localSlugsOf, mayKeepValue, storeMergedRows, withMissingRefsKept, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
+import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, localSlugsOf, mayKeepValue, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
 import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, type Have } from "./stampedBundle.js";
 import { assertInboxEmpty, clearInbox, firstInboxSegment, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
 import { carriedColumns, compareDigests, computeSnapshotDigest, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
@@ -303,22 +303,16 @@ async function storedPartsClash(workspaceId: string, stamps: Iterable<WireStamp>
 }
 
 /**
- * A value a stamp says it kept, at the door (a snapshot and a change bundle alike): kept only where a value may be kept (dbUnits.ts mayKeepValue: a row of its own,
- * a table whose rows go with their note, a unit a foreign key empties; never a key of a JSON column; what migration 264's CHECK says, refused here with a code), an emptied id an id of the key it names
- * (every such key is a uuid: stampedBundleSources.integration.test.ts), and a value like any other: the check of its table's unit (dbUnits.ts RowSource.check).
+ * A value a stamp says it kept, at the door (a snapshot and a change bundle alike): kept only where a value may be kept (dbUnits.ts mayKeepValue: a row of any
+ * table, including since migration 273 a row that hangs on a note, its rescue; never a key of a JSON column; no column that names another row keeps an emptied
+ * id any more, migration 265; what migration 273's CHECK says, refused here with a code), and a value like any other: the check of its table's unit (dbUnits.ts
+ * RowSource.check).
  */
 function keptProblem(st: WireStamp): string | null {
   const kept = st.kept;
   if (!kept || !("text" in kept)) return null;
   const src = UNIT_SOURCES.find((x) => x.label === st.label);
-  const cleared = src?.clearedOnDelete?.[st.field];
   if (!src || !mayKeepValue(st.label, st.field)) return "a value kept where no value is kept";
-  if (cleared && kept.text !== null) {
-    const id = (v: unknown) => v === null || v === undefined || (typeof v === "string" && isUuid(v));
-    let ok = false;
-    if ((src.fields[st.field] ?? "").includes("+")) { try { const o = JSON.parse(kept.text) as Record<string, unknown>; ok = typeof o === "object" && o !== null && cleared.every((c) => id(o[c])); } catch { ok = false; } } else ok = id(kept.text);
-    if (!ok) return "a kept id that is not an id";
-  }
   return src.check?.row({ texts: { [st.field]: kept.text }, values: undefined, bodyLength: () => undefined }) ?? null;
 }
 
@@ -503,20 +497,16 @@ export async function applyStampedPage(page: StampedPage): Promise<{ applied: bo
       const group = page.items.slice(i, j);
       const spec = snapshotSpec(first.table)!;
       if (first.kind === "row") {
-        // a column whose id names a row this node does not hold is empty; the id is kept on the row's `*` (migration 243)
-        const carried = await withMissingRefsKept(spec.table, group.map((g) => (g as Extract<SnapshotItem, { kind: "row" }>).values), spec.deferred);
-        await insertRows(spec, carried.rows);
+        // a column whose id names a row this node does not hold keeps that id (migration 265: read as none until that row is here; XS7)
+        await insertRows(spec, group.map((g) => (g as Extract<SnapshotItem, { kind: "row" }>).values));
         await insertStamps(page.workspaceId, group.flatMap(stampsOf));
-        await keepOnCreation(page.workspaceId, spec.table, carried.kept);
         written += group.length;
         if (spec.table === "workspaces" || spec.table === "actors") await clearWhatInsertTriggersMade(page.workspaceId);
       } else if (first.kind === "life") {
         await insertStamps(page.workspaceId, group.flatMap(stampsOf));
       } else {
         const refs = group.map((g) => g as Extract<SnapshotItem, { kind: "refs" }>);
-        const carried = await withMissingRefsKept(spec.table, refs.map((r) => ({ ...r.key, ...r.values })));
-        await setRefs(spec, refs.map((r, n) => ({ key: r.key, values: Object.fromEntries(Object.keys(r.values).map((c) => [c, carried.rows[n]![c]])) })));
-        await keepOnCreation(page.workspaceId, spec.table, carried.kept);
+        await setRefs(spec, refs.map((r) => ({ key: r.key, values: r.values })));
       }
       i = j;
     }
@@ -856,7 +846,7 @@ async function mergeBundleItems(workspaceId: string, items: readonly BundleItem[
   const report = await storeMergedRows(workspaceId, items);
   if (report.rejected.length) throw refusalOf(report.rejected);
   // links, paragraph rows, trash and purge, spaces, types, the site, the epoch (batch 4a), once every row of `items` is in, in the same transaction
-  await deriving("the finishing step", [], () => derivation.after(prepared, { workspaceId, units: report.events, followedSpaces: report.followedSpaces, reattached: report.reattached }));
+  await deriving("the finishing step", [], () => derivation.after(prepared, { workspaceId, units: report.events, followedSpaces: report.followedSpaces }));
   return report;
 }
 
@@ -1137,7 +1127,7 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
 
 /** Step 3 of receiveChangeBundle: every segment still in the inbox, then the finishing step. */
 async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Promise<SegmentedReport> {
-  const total: SegmentedReport = { events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], reattached: [],
+  const total: SegmentedReport = { events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [],
     created: 0, removed: 0, stored: 0, structureLines: 0, sender: "", segments: 0, advanced: {} };
   if (!receivedDerivation()) throw new Error(noDerivation().message);
   for (;;) {
@@ -1170,7 +1160,7 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       throw e;
     });
     if (step.done) return { ...total, sender: step.sender, advanced: step.advanced };
-    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces", "reattached"] as const) (total[k] as unknown[]).push(...step.report[k]);
+    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces"] as const) (total[k] as unknown[]).push(...step.report[k]);
     total.keptSpaces = step.report.keptSpaces.length ? step.report.keptSpaces : total.keptSpaces;
     for (const k of ["created", "removed", "stored", "structureLines"] as const) total[k] += step.report[k];
     total.segments++;

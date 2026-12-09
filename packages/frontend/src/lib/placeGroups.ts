@@ -14,6 +14,7 @@ import { canHoldNewNotes, writableSpaces } from "./newNoteTarget";
 import type { Space } from "./spaces";
 import { displayTitle } from "./noteLabel";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { shownParentId } from "./utils";
 
 /** A note (or tag) a pick may go under, with where it stands in its group's tree. */
 export type PlaceEntry = {
@@ -38,7 +39,7 @@ function inTreeOrder<N extends Treelike>(items: readonly N[]): Array<{ item: N; 
   const ids = new Set(items.map((n) => n.id));
   const kids = new Map<string | null, N[]>();
   for (const n of items) {
-    const key = n.parent_id && ids.has(n.parent_id) ? n.parent_id : null;
+    const key = shownParentId(n, ids);
     const list = kids.get(key);
     if (list) list.push(n); else kids.set(key, [n]);
   }

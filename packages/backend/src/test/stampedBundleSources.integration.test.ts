@@ -56,16 +56,17 @@ describe.skipIf(!isTestDb)("what a change bundle carries is the stamp triggers' 
     }
   });
 
-  // round 9, points 1 and 2: every unit column a foreign key empties (ON DELETE SET NULL) is declared `clearedOnDelete`, read from the catalog; and where a stamp
-  // may keep a value (migration 264 sync_stamp_may_keep_value, the CHECK on sync_stamps) is exactly dbUnits.ts mayKeepValue, on every carried label (JSON ones too)
-  it("every unit column an ON DELETE SET NULL foreign key empties is declared, and a stamp may keep a value exactly where mayKeepValue says (rows of their own, the tables that go with their note, those units; never a JSON key)", async () => {
+  // XS5 (migration 265): no column a unit writes is emptied by the database when the row it names goes (no ON DELETE SET NULL foreign key on any unit column),
+  // so the column holds the id its writer wrote on every node and a reader resolves it; nothing keeps an emptied id beside a stamp or gives one back. And where a
+  // stamp may keep a value (sync_stamp_may_keep_value, the CHECK on sync_stamps: migration 273's rule) is exactly dbUnits.ts mayKeepValue, on every carried label
+  // (JSON ones too)
+  it("no unit column has a foreign key that empties it, nothing keeps or gives back an emptied id, and a stamp may keep a value exactly where mayKeepValue says (every unit of a row of a table; never a JSON key)", async () => {
     const setNull = new Set((await q<{ t: string; c: string }>(
       `SELECT c.conrelid::regclass::text AS t, a.attname AS c FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
         WHERE c.contype = 'f' AND c.confdeltype = 'n'`)).rows.map((r) => `${r.t}.${r.c}`));
     for (const src of UNIT_SOURCES) {
-      const want: Record<string, string[]> = {};
-      for (const [f, cols] of Object.entries(src.fields)) { const emptied = cols.split("+").filter((col) => setNull.has(`${src.table}.${col}`)); if (emptied.length) want[f] = emptied; }
-      expect(src.clearedOnDelete ?? {}, src.label).toEqual(want);
+      const emptied = Object.values(src.fields).flatMap((cols) => cols.split("+")).filter((col) => setNull.has(`${src.table}.${col}`));
+      expect(emptied, src.label).toEqual([]);
     }
     // one rule, SQL and TypeScript: every unit of every carried label, a key of each JSON column too (a sample key with its column's prefix)
     for (const label of CARRIED_LABELS) {
@@ -76,47 +77,32 @@ describe.skipIf(!isTestDb)("what a change bundle carries is the stamp triggers' 
         expect(may, `${label} ${f}`).toBe(mayKeepValue(label, f));
       }
     }
-    // the rule itself (migration 264), by cases written out: a row of its own keeps (a note's title), a row that hangs on notes does not (a tag on a note), unless
-    // it goes with its note (a paragraph); a key of a JSON column never does, of a row of its own (a tag's schema, a space's switches) or not (a reference's config)
+    // the rule itself (migrations 264, 265 and 273), by cases written out: a row of its own keeps (a note's title, its parent: the id as written), and so does a row
+    // that hangs on notes (a tag on a note, a value: the note's rescue) and one that goes with its note (a paragraph, its task line); a key of a JSON column never
+    // does, of a row of its own (a tag's schema, a space's switches) or not (a reference's config)
     const cases: [label: string, field: string, may: boolean][] = [
       ["content_nodes", "title", true], ["content_nodes", "*", true], ["spaces", "name", true],
-      ["node_tags", "*", false], ["node_attributes", "value", false],
-      ["block_nodes", "*", true], ["content_nodes", "parent", true],
+      ["node_tags", "*", true], ["node_attributes", "value", true],
+      ["block_nodes", "*", true], ["block_nodes", "task", true], ["content_nodes", "parent", true],
       ["content_nodes.tag_schema", "key:x", false], ["spaces.capabilities", "switch:x", false], ["function_refs.config", "key:x", false],
     ];
     for (const [label, field, want] of cases) {
       expect(mayKeepValue(label, field), `${label} ${field}`).toBe(want);
       expect((await q<{ ok: boolean }>(`SELECT sync_stamp_may_keep_value($1, $2) AS ok`, [label, field])).rows[0]!.ok, `${label} ${field}`).toBe(want);
     }
-    // negative control: the cases tell the rule from its near misses. Migration 236's (no row of its own keeps) and one that lets a JSON key keep what its row
-    // keeps (the first draft of 264) each disagree with them somewhere
+    // negative control: the cases tell the rule from its near misses. Migration 236's (no row of its own keeps), 264's and 265's (a row that hangs on notes keeps
+    // no value) and one that lets a JSON key keep what its row keeps (the first draft of 264) each disagree with them somewhere
     const rowOf = (label: string) => UNIT_SOURCES.find((x) => x.label === (jsonSourceOf(label)?.of ?? label));
-    const before264 = (label: string, field: string) => { const src = UNIT_SOURCES.find((x) => x.label === label); return !!src && (!!src.goesWithNote || !!src.clearedOnDelete?.[field]); };
-    const jsonLikeItsRow = (label: string, field: string) => { const src = rowOf(label); return !!src && (!src.hangsOn || !!src.goesWithNote || !!src.clearedOnDelete?.[field]); };
-    for (const near of [before264, jsonLikeItsRow]) expect(cases.some(([label, field, want]) => near(label, field) !== want), near.name).toBe(true);
-    // the trigger that keeps an emptied id on its stamp (migration 215 sync_keep_emptied_id) names exactly the declared units, with the unit's columns
-    for (const src of UNIT_SOURCES.filter((x) => x.clearedOnDelete)) {
-      const keep = (await q<{ args: string }>(`SELECT encode(t.tgargs, 'escape') AS args FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE t.tgrelid = $1::regclass AND p.proname = 'sync_keep_emptied_id'`, [src.table])).rows;
-      expect(keep.length, src.table).toBe(1);
-      const args = keep[0]!.args.split("\\000");
-      expect(args[0], src.table).toBe(src.label);
-      const said = Object.fromEntries(args[4]!.split(",").map((e) => e.split(":")).map(([f, col, spec, reft, refc]) => [f!, { col: col!, spec: spec!, named: `${reft}.${refc}` }]));
-      expect(Object.keys(said).sort(), src.table).toEqual(Object.keys(src.clearedOnDelete!).sort());
-      for (const [f, cols] of Object.entries(src.clearedOnDelete!)) {
-        const named = (await q<{ n: string }>(
-          `SELECT cf.relname || '.' || af.attname AS n FROM pg_constraint k JOIN pg_class cf ON cf.oid = k.confrelid JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
-             JOIN pg_attribute af ON af.attrelid = k.confrelid AND af.attnum = k.confkey[1] WHERE k.contype = 'f' AND k.conrelid = $1::regclass AND a.attname = $2`, [src.table, cols[0]])).rows[0]!.n;
-        expect(said[f], `${src.table}.${f}`).toEqual({ col: cols[0], spec: src.fields[f], named });
-        // the door checks a kept emptied id as a uuid (stampedImport.ts keptProblem): every key it names is one
-        const [t, c] = named.split(".");
-        expect((await q<{ ty: string }>(`SELECT format_type(atttypid, atttypmod) AS ty FROM pg_attribute WHERE attrelid = $1::regclass AND attname = $2`, [t, c])).rows[0]!.ty, named).toBe("uuid");
-      }
-    }
-    // and the database refuses a kept text anywhere else
-    const refused = await q(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, kept_value)
-      VALUES (gen_random_uuid(), 'node_attributes', 'x', 'value', 'o', 1, 1, 0, '{"text": "words"}')`).then(() => null, (e: { code?: string }) => e.code);
-    expect(refused).toBe("23514");
-    // nor on a key of a JSON column, even of a row of its own (migration 264: sync_row_table differs from the label)
+    const before264 = (label: string) => !!UNIT_SOURCES.find((x) => x.label === label)?.goesWithNote;
+    const jsonLikeItsRow = (label: string) => !!rowOf(label);
+    const as265 = (label: string) => { const src = UNIT_SOURCES.find((x) => x.label === label); return !!src && (!src.hangsOn || !!src.goesWithNote); };
+    for (const near of [before264, as265, jsonLikeItsRow]) expect(cases.some(([label, , want]) => near(label) !== want), near.name).toBe(true);
+    // the rule names no field (migration 265 dropped 264's list of the units a foreign key emptied)
+    const body = (await q<{ src: string }>(`SELECT prosrc AS src FROM pg_proc WHERE proname = 'sync_stamp_may_keep_value'`)).rows[0]!.src;
+    expect(body).not.toMatch(/p_field/);
+    const gone = (await q<{ n: string }>(`SELECT proname AS n FROM pg_proc WHERE proname IN ('sync_keep_emptied_id', 'sync_restore_kept_ids', 'sync_kept_ref', 'sync_kept_ref_put')`)).rows;
+    expect(gone).toEqual([]);
+    // the database refuses a kept text on a key of a JSON column, of any row (migration 273: sync_row_table differs from the label)
     const refusedJson = await q(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, kept_value)
       VALUES (gen_random_uuid(), 'content_nodes.tag_schema', gen_random_uuid()::text, 'key:x', 'o', 1, 1, 0, '{"text": "1"}')`).then(() => null, (e: { code?: string }) => e.code);
     expect(refusedJson).toBe("23514");

@@ -490,6 +490,9 @@ BEGIN
     FROM via v JOIN pg_attribute a ON a.attrelid = v.tbl AND a.attnum = v.attnum;
 
   -- The references that are not foreign keys: tbl, column, how it holds the id, what it names (node | space | any).
+  -- The last six had a foreign key when this ran on a server, and moved with m201_fk; migration 265 dropped those keys (a column keeps the id its
+  -- writer wrote), so a rerun on today's schema (src/test/helpers/rerunMigration.ts) moves them here. Where the key is there the rows have already
+  -- moved, and these updates find nothing: an upgrade and a new database end the same.
   DROP TABLE IF EXISTS pg_temp.m201_other;
   CREATE TEMP TABLE m201_other ON COMMIT DROP AS
   SELECT * FROM (VALUES
@@ -512,7 +515,13 @@ BEGIN
     ('function_refs', 'config', 'json', 'any', true),
     ('actor_prefs', 'value', 'json', 'any', false),
     ('actor_module_settings', 'settings', 'json', 'any', false),
-    ('ai_suggestions', 'payload', 'json', 'any', true)
+    ('ai_suggestions', 'payload', 'json', 'any', true),
+    ('content_nodes', 'parent_id', 'uuid', 'node', false),
+    ('block_nodes', 'task_id', 'uuid', 'node', false),
+    ('block_nodes', 'detached_note_id', 'uuid', 'node', false),
+    ('focus_sessions', 'task_id', 'uuid', 'node', false),
+    ('rss_subscriptions', 'auto_tag_id', 'uuid', 'node', false),
+    ('rss_subscriptions', 'default_parent_id', 'uuid', 'node', false)
   ) AS t(tbl, col, how, kind, by_workspace);
 
   FOR fk IN SELECT DISTINCT tbl, conname FROM (SELECT tbl, conname, condeferrable FROM m201_fk UNION ALL SELECT tbl, conname, condeferrable FROM m201_fk_via) x

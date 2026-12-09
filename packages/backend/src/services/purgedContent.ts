@@ -16,7 +16,8 @@
 //   - blobs: its saved versions and large field values, content-addressed
 //     and shared by hash. A blob goes when no remaining event references it;
 //   - uploaded files (media/<file>): a file goes when no remaining note —
-//     live or deleted — nor a remaining saved version references it;
+//     live or deleted — nor a remaining saved version references it, nor a
+//     write the delete had not held (its rescue, kept on its stamp);
 //   - the outbox and the dispatcher queue: pending backup copies of its body
 //     (git_commit / github_backup) and queued work about it;
 //   - AI suggestions about it.
@@ -39,6 +40,7 @@ import { presentationText } from "./mediaOwners.js";
 import { recordSnapshotMedia } from "./snapshotMedia.js";
 import { modulesSnapshotPurged } from "../spine/nodeHooks.js";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
+import { KEPT_VALUE_NAMES_FILE_SQL } from "../spine/stampedMerge/index.js";
 
 /** The payload and tx_meta an erased event keeps (migration 118 allows no other). */
 export const PURGED_MARKER = { purged: true } as const;
@@ -138,6 +140,9 @@ export async function mediaStillReferenced(
          OR EXISTS (SELECT 1 FROM node_attributes a
                      WHERE a.workspace_id = $1 AND a.node_id <> ALL($3::uuid[])
                        AND strpos(lower(coalesce(a.value, '')), lower($5 || f.file)) > 0)
+         -- a write a permanent delete had not held (its rescue, kept with its value on its stamp where its row is gone: permanent-delete redesign
+         -- §2.1, §2.8 — the local clean-up erases only what the delete ended)
+         OR ${KEPT_VALUE_NAMES_FILE_SQL}
          -- a saved version that stays: the file name alone (random hex, so
          -- unambiguous) keeps this a plain scan over large drawing blobs
          OR EXISTS (SELECT 1 FROM blobs b

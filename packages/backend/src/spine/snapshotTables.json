@@ -141,9 +141,9 @@
    "parent_id"
   ],
   "override": {
-   "parent_id": "CASE WHEN t.parent_id IS NULL THEN NULL WHEN EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.parent_id AND {row:p}) THEN t.parent_id END"
+   "parent_id": "CASE WHEN t.parent_id IS NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.parent_id) THEN t.parent_id WHEN EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.parent_id AND {row:p}) THEN t.parent_id END"
   },
-  "note": "a parent this reader cannot read is not named: the receiver would have no row for it",
+  "note": "a parent this reader cannot read is not named: the receiver would have no row for it. A parent that is not here (deleted for good) is named as written: the receiver reads it as none (migration 265, XS5)",
   "stamps": [
    {
     "label": "content_nodes",

@@ -18,6 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { trailingBlockId, blocksParsable, parseBlocks, type ParsedBlock, cutToUnits, derivedIdName, isUuid } from "@onden/markdown";
 import { event, q } from "../db.js";
+import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
@@ -36,6 +37,7 @@ import { lineIsTask, writtenTagName } from "./lineWordRules.js";
 import { reviewSeam } from "./reviewSeam.js";
 import { insertAnchors, listNoteAnchors, takeBackStrandedAnchors } from "./blockAnchors/index.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { derivedId } from "./derivedIds.js";
 
 /** What the text cache keeps of a block (a display index, not the source). */
@@ -69,7 +71,7 @@ export async function syncBlockNodes(change: {
   // its anchor and row come back to it.
   await takeBackStrandedAnchors(workspaceId, noteId, markdown);
   const rows = (await q<Row>(
-    `SELECT b.id, b.block_ref, b.parent_block_id, b.kind, b.label, b.text_cache, b.hidden_at IS NOT NULL AS hidden, b.detached_note_id::text,
+    `SELECT b.id, b.block_ref, b.parent_block_id, b.kind, b.label, b.text_cache, b.hidden_at IS NOT NULL AS hidden, ${presentNoteIdSql("b.detached_note_id")}::text AS detached_note_id,
             coalesce(array_agg(t.tag_id ORDER BY t.tag_id) FILTER (WHERE t.tag_id IS NOT NULL), '{}') AS tag_ids
        FROM block_nodes b LEFT JOIN block_node_tags t ON t.block_node_id = b.id
       WHERE b.workspace_id = $1 AND b.note_id = $2
@@ -237,7 +239,9 @@ async function storedBodyToDerive(workspaceId: string, noteId: string, markdown:
 export async function deriveBlockRows(workspaceId: string, noteId: string, markdown: string, touched: ReadonlySet<string> = new Set(),
   anchorsOnText?: ReadonlyArray<{ id: string; from: number }>): Promise<void> {
   if (!blocksParsable(markdown)) return; // too long to read: the rows stay as they are (syncBlockNodes says why)
-  const rows = (await db.selectFrom("block_nodes").select(["id", "block_ref", "parent_block_id", "kind", "label", "text_cache", "hidden_at", "detached_note_id"])
+  // a paragraph whose standing note is not here (deleted for good: the column keeps its id, migration 265) reads as not standing
+  const rows = (await db.selectFrom("block_nodes").select(["id", "block_ref", "parent_block_id", "kind", "label", "text_cache", "hidden_at",
+    sql<string | null>`${sql.raw(presentNoteIdSql("block_nodes.detached_note_id"))}`.as("detached_note_id")])
     .where("workspace_id", "=", workspaceId).where("note_id", "=", noteId).execute()).map((r) => ({ ...r, hidden: r.hidden_at !== null }));
   if (rows.length === 0) return;
   const refs = new Set(rows.map((r) => r.block_ref));
@@ -500,7 +504,7 @@ export function blockQuerySql(params: unknown[], opts: {
     + (opts.within ? ` AND n.id = ANY($${params.push(opts.within)}::uuid[])` : "");
   return `SELECT b.note_id, b.id AS block_id, b.block_ref, b.label, b.created_at AS block_at
        FROM block_nodes b JOIN content_nodes n ON n.id = b.note_id
-      WHERE b.workspace_id = $1 AND b.hidden_at IS NULL AND b.detached_note_id IS NULL AND ${scope}
+      WHERE b.workspace_id = $1 AND b.hidden_at IS NULL AND ${presentNoteIdSql("b.detached_note_id")} IS NULL AND ${scope}
         AND EXISTS (SELECT 1 FROM block_node_tags bt WHERE bt.block_node_id = b.id${tags === null ? "" : ` AND bt.tag_id = ANY($${tags}::uuid[])`})`;
 }
 

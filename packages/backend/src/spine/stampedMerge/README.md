@@ -91,6 +91,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
   所以兩邊一個改標題、一個改內文，兩個都留；建立之後寫的欄位贏過它看過的建立值，不贏它沒看過的寫入。
 - 本機修改**不重寫 `*`**（只建立與永久刪除）：整列寫入說不出「每個欄位各看過什麼」，說錯就會讓別人的修改被當成已被取代。
 - 儲存形式正規化：與「跟著 `*`」相同的欄位單位不存，所以握有相同寫入的兩個節點，存的內容逐位元相同。
+- 一列被永久刪除，刪的人沒握有的**建立**也和其他寫入一樣留成救回：模型的建立值在 `*` 上，`rescue` 一定列出；資料庫沒有列可放，就把那一代的建立給的值（從那一列還活在那一代的一方取）連同那一代的寫入交給 `dbRescue.ts` `unendedOfRow`（`rows.ts` `leftOver`），不論這台是握有那一列時收到刪除，還是列走了以後才收到那筆建立（issue #2538）。
 - JSON 欄位＝一組叫 `key:<名字>` 的欄位；移除一個鍵＝該欄位的墓碑。
 
 ## 這個設計成立的前提（模擬與審查找到的）
@@ -188,7 +189,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 - **掛在筆記上的列**（屬性、標籤、卡片、連結、段落…：對 `content_nodes` 有連鎖外鍵的表，`dbUnits.ts` `hangsOn`、SQL `sync_hangs_on_notes`；擁有者第 10 題）：**沒有自己的代數**。它的存在是筆記那一代裡的一個值（移除＝墓碑、加回＝在，較晚的贏），每一筆寫入帶它掛的那則筆記當時的代。掛在兩則筆記上的（連結、筆記的標籤、指標、段落的標籤）另外帶第二則的代（`gen_other`）；兩端任何一端以新的一代重建，舊的那一列就不顯示（不會接到碰巧同 id 的新筆記上），要的話再連一次。
 - **合併**（`rows.ts` `mergeRow`）：只顯示現在這一代的寫入（自己一列的：`*` 說的代、而且活著；掛著的：它的筆記現在的代，`dbRows.ts` `hungGensOf` 從這一包的計畫與資料庫讀）。上一代的寫入一律不顯示：那一代的刪除握有的（`meta.seen`，`deleteHeld`）就結束、不存；刪的人沒握有的是那一代的救回（和核心 `store.ts` 一樣，由人決定，擁有者第 1 題）：重建的筆記和永久刪除的筆記同一條規則，收包時回報在救回清單（`rows.ts` `earlier`、`dbRescue.ts` `rescueOfRow`），**連值一起存**在現在這一代的頭旁邊（第 4 批，migration 264；每一台都存，沒握有那一列的節點把值存在標記上，`dbUnits.ts` `mayKeepValue`），所以每一台存的一樣。`earlier` 和核心的救回清單一致，由差分測試 `stampedRowsVsStore.test.ts` 檢查（表的衝突規則只在同一代裡取捨）。掛在上一代筆記上的列，刪的人沒握有的寫入也還不進清單（第 4 批的下一步）。比這台知道的代還新的寫入先存著、不顯示，跨包也留（`rows.ts` `pending`）。合併不寫任何新的標記（[合併只能是 join](../../../../../docs/decisions/sync-merge-is-join.md)）。
 - 所以**不再有「握有者再送」**（issue #2019 的整套：`meta.resent`、`resendRowsOnRemadeNotes`、`goneWithTheDelete`、`rowsThatGo` 的 `went`，PR #2024 那幾輪的規則）：舊一代的卡片在筆記重建之後，任何一台都不會把它建回來、也不顯示（XS9，`stampedRowsOnRemadeNote.integration`）；刪的人沒看過的上一代寫入只回報在救回清單（上一條）。門口拒收 `meta.resent`；建立也不再帶它底下那次刪除的 `seen`。
-- 永久刪除寫一個墓碑，`meta.seen` 是刪的人當時看過的（每個來源的號碼；一則筆記另外算進刪的人的進度，migration 240）。資料庫那端的救回清單由核心的 `rescue` 算（`dbRescue.ts`）。
+- 永久刪除寫一個墓碑，`meta.seen` 是刪的人當時看過的（每個來源的號碼，含它握有的寫入看過的：模型的 `sawOf`，migration 270，issue #2536；一則筆記另外算進刪的人的進度，migration 240）。資料庫那端的救回清單由核心的 `rescue` 算（`dbRescue.ts`）。
 
 **第 3 批和第 4 批之間的中間狀態**（提案第 7 節末）：觸發器到第 4 批才在本機清理時讓開，所以**刪的那台**永久刪除時，連鎖仍替掛著的列寫墓碑（它自己那筆永久刪除的一部分，是本機寫入）；收包的那台不寫：合併時觸發器讓開（`sync_stamp_put_over` 直接返回），再送也拿掉了，所以「合併不產生這台的新寫入」（提案第 6.5 節守門 1）現在就成立，由 `stampedGenerationsMerge.integration` 檢查（附對照）。第 4 批要做的是刪的那台不寫那些墓碑、只清被結束的格子（W24）。這段期間 `ONDEN_PEER_TRANSPORT` 不准打開：第 1–6 批合併前開著，伺服器一律不啟動（`services/peerAdmission.ts` `transportStartProblem`、`PERMANENT_DELETE_BATCHES_1_TO_6_MERGED`）。資料和模型還不同的幾處（提案第 7 節末逐條列）：自己一列的（筆記、空間…）已由第 4 批第一步收掉（migration 264：比建立先到的寫入跨包保留、沒有重建的已刪列和上一代的救回連值存在標記上）；掛在筆記上的列（卡片、屬性…）還照舊只存 `*`、刪的那台還寫連鎖墓碑，是第 4 批的下一步。開關關著、開機防呆擋著，這段期間不會有兩台交換，所以碰不到這些情形。
 

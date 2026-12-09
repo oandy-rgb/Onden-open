@@ -12,12 +12,13 @@ import { needsStartChoice } from "./startChoice";
 import { readBringState, writeBringState } from "./bringNotes";
 import { getApiBase, reloadPage } from "../lib/api";
 import { verifiedAccountFor } from "../lib/accountStorage";
-import { holdTabLock } from "../lib/webLock";
+import { canHoldTabLock, holdTabLock } from "../lib/webLock";
 import { beginFirstRunLanding, finishFirstRunLanding, markSampleNotesMade } from "../lib/firstRunLanding";
 import { installFetchBridge, onEditAttemptWhileOpening } from "../lib/browserAppBridge";
 import { declareLocalOnlyHost, setLocalHostOpening } from "../lib/localOnlyStatus";
 import { answerMediaRequests, registerMediaServiceWorker, waitForMediaServing, type MediaServing } from "../lib/browserAppMedia";
 import { startWorkerClient, WorkerStartFailure, type WorkerClient } from "../lib/browserAppWorker";
+import type { BootFailureKind } from "@onden/markdown";
 import { downloadBlob } from "../lib/download";
 import { notesWereLost } from "../lib/browserAppDataMark";
 import { requestPersistentStorage } from "../lib/storagePersist";
@@ -46,7 +47,9 @@ type Phase =
   /** An empty copy waiting for a file from another device; the app is not mounted (nothing writes) until the person leaves this. */
   | { kind: "bring"; client: WorkerClient; interrupted: boolean; leave: () => void }
   | { kind: "other-tab" }
-  | { kind: "failed"; reason: "newer-copy" | "upgrade-failed" | "other"; client: WorkerClient }
+  /** No Web Locks: two tabs could not be kept apart, and two writers would mix their saves into one broken copy. */
+  | { kind: "no-tab-lock" }
+  | { kind: "failed"; reason: BootFailureKind; client: WorkerClient }
   | { kind: "ready"; client: WorkerClient; recovered: number; upgraded: number; media: MediaServing; notesLost: boolean };
 
 export default function BrowserAppShell() {
@@ -69,6 +72,9 @@ export default function BrowserAppShell() {
       }
       // A temporary session shares nothing with an ordinary one (no saved copy, no journal), so it neither needs the
       // one-tab lock nor may be kept out by an ordinary tab holding it.
+      // Without Web Locks a second tab could not be kept out, and two tabs writing the saved copy mix their changes into one
+      // the database cannot open (snapshotStore.ts): the saved copy is not opened at all; a temporary session still works.
+      if (!temporary && !canHoldTabLock()) { if (!cancelled) setPhase({ kind: "no-tab-lock" }); return; }
       if (!temporary && !(await holdTabLock(BROWSER_APP_LOCK))) { if (!cancelled) setPhase({ kind: "other-tab" }); return; }
       // Waiting for (or half way through) a file from another device: this start is on an empty copy, without the samples.
       const bringState = temporary ? null : readBringState();
@@ -161,6 +167,15 @@ export default function BrowserAppShell() {
           <p>試用版的資料只存在這個瀏覽器，同一時間只能在一個分頁使用，否則兩邊的修改會互相蓋掉。請回到那個分頁，或關掉它再重新整理這一頁。</p>
         </>
       )}
+      {phase.kind === "no-tab-lock" && (
+        <>
+          <h1>這個瀏覽器太舊</h1>
+          <p>試用版的資料存在這個瀏覽器裡，需要瀏覽器確保同一時間只有一個分頁在寫，這個瀏覽器做不到，所以不打開存的資料（也沒有動到它）。請更新瀏覽器再開；也可以先暫時試用，關掉後什麼都不留。</p>
+          <div className="browser-app-status-actions">
+            <Button type="button" onClick={() => reopenWithQuery(`?${BROWSER_APP_TEMP_PARAM}=1`)}>暫時試用</Button>
+          </div>
+        </>
+      )}
       {phase.kind === "failed" && <StartFailure reason={phase.reason} client={phase.client} />}
     </main>}
     </>
@@ -170,13 +185,19 @@ export default function BrowserAppShell() {
 /** Says `text` in the app's own toast; the app (and its store) is already loaded when this is called. */
 const toast = (text: () => string) => () => { void import("../lib/appStore").then(({ addToast }) => addToast(text(), "info"), () => {}); };
 
-/** The start failed: say which of the three it is, and offer the way out that loses nothing. */
-function StartFailure({ reason, client }: { reason: "newer-copy" | "upgrade-failed" | "other"; client: WorkerClient }) {
-  const [missing, setMissing] = useState(false);
+/** The start failed: say which it is, and offer the way out that loses nothing. */
+function StartFailure({ reason, client }: { reason: BootFailureKind; client: WorkerClient }) {
+  const [download, setDownload] = useState<"none" | "missing" | "unreadable" | "incomplete" | "saved">("none");
+  const [confirmingReset, setConfirmingReset] = useState(false);
   async function saveOldCopy() {
     const copy = await client.exportCopy();
-    if (!copy) { setMissing(true); return; }
-    downloadBlob(copy, "onden-old-data.tar");
+    if (copy === null || copy === "unreadable") { setDownload(copy === null ? "missing" : "unreadable"); return; }
+    setDownload(copy.complete ? "saved" : "incomplete");
+    downloadBlob(copy.file, copy.complete ? "onden-old-data.tar" : "onden-old-data-incomplete.tar");
+  }
+  async function startOver() {
+    await client.reset();
+    reloadPage();
   }
   return (
     <>
@@ -192,6 +213,12 @@ function StartFailure({ reason, client }: { reason: "newer-copy" | "upgrade-fail
           <p>新版需要先把你的資料升級，但這次沒有成功。你的舊資料原封不動地留在這個瀏覽器裡，可以先下載一份留著，再重新整理試一次。</p>
         </>
       )}
+      {reason === "damaged-copy" && (
+        <>
+          <h1>存的資料讀不出來</h1>
+          <p>這個瀏覽器裡存的資料有一部分壞掉了，試用版沒辦法打開它，也沒有動過它。請先下載一份留著；之後可以重新開始，從新的試用資料開始用。</p>
+        </>
+      )}
       {reason === "other" && (
         <>
           <h1>試用版打不開</h1>
@@ -201,8 +228,20 @@ function StartFailure({ reason, client }: { reason: "newer-copy" | "upgrade-fail
       <div className="browser-app-status-actions">
         <Button type="button" onClick={reloadPage}>重新整理</Button>
         {reason !== "other" && <Button type="button" variant="secondary" onClick={() => void saveOldCopy()}>下載舊資料</Button>}
+        {reason === "damaged-copy" && !confirmingReset && <Button type="button" variant="secondary" onClick={() => setConfirmingReset(true)}>重新開始</Button>}
       </div>
-      {missing && <p>找不到可以下載的舊資料。</p>}
+      {download === "missing" && <p>找不到可以下載的舊資料。</p>}
+      {download === "unreadable" && <p>存的資料讀不出來，沒辦法下載。請先別清除這個瀏覽器的資料。</p>}
+      {download === "incomplete" && <p>下載不完整：最近的修改讀不出來，這份是較早存的。請先別清除這個瀏覽器的資料。</p>}
+      {confirmingReset && (
+        <>
+          <p>重新開始會清掉這個瀏覽器裡存的資料，清掉就找不回來。{download === "saved" || download === "incomplete" ? "" : "還沒下載的話，請先按「下載舊資料」。"}</p>
+          <div className="browser-app-status-actions">
+            <Button type="button" variant="secondary" onClick={() => setConfirmingReset(false)}>取消</Button>
+            <Button type="button" variant="danger" onClick={() => void startOver()}>清掉並重新開始</Button>
+          </div>
+        </>
+      )}
     </>
   );
 }

@@ -9,6 +9,11 @@ export async function withTabLock<T>(name: string, operation: () => Promise<T>):
   return await operation();
 }
 
+/** Whether this browser has Web Locks, the one way `holdTabLock` can keep a second tab out. */
+export function canHoldTabLock(): boolean {
+  return typeof navigator !== "undefined" && typeof navigator.locks?.request === "function";
+}
+
 /** Take the named lock only if no other tab holds it, and keep it until this page closes. Resolves false when another tab
  *  has it (the browser app: two tabs would write one saved copy). Where the browser has no Web Locks it resolves true. */
 export function holdTabLock(name: string): Promise<boolean> {

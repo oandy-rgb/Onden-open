@@ -1,6 +1,6 @@
 import { createContextSlot, currentDeviceId } from "./requestContext.js";
 import pg from "pg";
-import { PglitePool, asPgPool, type PoolClientLike } from "./dbPglite.js";
+import { PglitePool, asPgPool, type PgliteSettings, type PoolClientLike } from "./dbPglite.js";
 import { nodeBuiltin } from "./nodeBuiltins.js";
 import { listMigrations, portableMigrationSql, trigramStandInSql } from "./dbMigrations.js";
 import { afterCommit, withTxHookScope } from "./spine/txHooks.js";
@@ -65,11 +65,18 @@ function createPostgresPool(): pg.Pool {
 export const pglite: PglitePool | undefined = dbDriver === "pglite" ? createPglitePool() : undefined;
 
 let snapshotSource: (() => Promise<Blob | undefined>) | undefined;
+let filesystem: PgliteSettings["fs"];
 /** A host without a file system (the browser worker) hands the database its starting point:
  *  the pre-migrated snapshot on a first open, or its own saved copy on later ones. Answering
  *  undefined starts an empty database. Call before the first query. */
 export function useDatabaseSnapshot(next: () => Promise<Blob | undefined>): void {
   snapshotSource = next;
+}
+
+/** The browser worker keeps the database directory in a file system of its own (browser/databaseFiles.ts), which already
+ *  holds the saved database: PGlite starts on it. Call before the first query. */
+export function useDatabaseFilesystem(next: NonNullable<PgliteSettings["fs"]>): void {
+  filesystem = next;
 }
 
 /** ONDEN_PGLITE_SNAPSHOT=<tar from dumpDataDir()>: start from a migrated database instead of an empty one
@@ -89,6 +96,7 @@ function createPglitePool(): PglitePool {
   return new PglitePool({
     dataDir: config.str("ONDEN_PGLITE_DIR") || "memory://",
     loadDataDir: pgliteSnapshot(),
+    fs: () => filesystem?.(),
     connectTimeoutMs: config.int("PG_CONNECT_TIMEOUT_MS", 10_000),
     ambientClient: () => txStorage.getStore() as unknown as PoolClientLike | undefined,
     onPoolQueryInTransaction: refusePoolQueryInTransaction,

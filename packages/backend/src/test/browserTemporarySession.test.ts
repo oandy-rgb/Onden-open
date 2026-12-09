@@ -61,7 +61,8 @@ describe("a temporary session never looks at the browser's storage", () => {
     const store = await openSnapshotStore("none");
     expect(store.kind).toBe("none");
     expect(await store.read()).toBeUndefined();
-    await expect(store.write(new Blob(["x"]), { journalSeq: 0, schema: "" })).rejects.toThrow();
+    await expect(store.writeImage({ parts: [new Uint8Array([1])], bytes: 1 }, { journalSeq: 0, schema: "" })).rejects.toThrow();
+    await expect(store.appendChange({ ops: [], files: [] }, { journalSeq: 0, schema: "" })).rejects.toThrow();
     await store.clear(); // "start over" in a temporary session erases nothing of an ordinary one
     expect(touched).toEqual([]);
   });
@@ -75,8 +76,8 @@ describe("a session that keeps no copy tells its page about every change", () =>
       const states: number[] = [];
       const loop = createSaveLoop({
         queue: createSerialQueue(),
-        store: { kind: "none", copyFormat: "gzip", read: async () => undefined, write: async () => { throw new Error("no"); }, clear: async () => {} },
-        copy: async () => new Blob(["x"]),
+        store: { kind: "none", read: async () => undefined, writeImage: async () => { throw new Error("no"); }, appendChange: async () => { throw new Error("no"); }, sizes: () => ({ image: null, records: 0, broken: false }), clear: async () => {} },
+        files: { pendingBytes: () => 0, takeChange: () => ({ ops: [], files: [] }), image: () => ({ parts: [], bytes: 0 }) },
         writeMark: async () => String(mark),
         report: (state) => states.push(state.changes),
         meta: () => ({ journalSeq: 0, schema: "" }),

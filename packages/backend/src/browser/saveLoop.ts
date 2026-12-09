@@ -1,38 +1,47 @@
-// When the worker writes a copy of the database to its store, and what that costs the person.
+// When the worker saves its database to its store, and what that costs the person.
 //
-// The database lives in memory; a copy is written (1) shortly after the last change, (2) at the latest
-// MAX_UNSAVED_MS after the first change not yet in a copy, (3) as soon as MAX_UNSAVED_CHANGES changes are not in one,
-// (4) when the page is hidden or closing.
-// So a closed tab loses nothing, and a killed one (a phone that drops the page in the background, a crash)
-// loses at most the changes of the last MAX_UNSAVED_MS plus the time one copy takes to write
-// (docs/architecture/browser-app.md §4). A copy is the whole database, so the page waits for it on a big one.
+// The database lives in memory; a save is (1) shortly after the last change, (2) at the latest MAX_UNSAVED_MS after the first
+// change not yet saved, (3) as soon as MAX_UNSAVED_CHANGES changes are not saved, (4) when the page is hidden or closing.
+// A save is usually a CHANGE: the bytes the database's files changed since the last save (databaseFiles.ts), a few KB for an
+// edit, taken in a moment inside the queue and written to the store after the queue has moved on. Now and then it is an
+// IMAGE, every file at once (snapshotStore `imageDue`): when there is none yet, after a record was lost, or when the records
+// have grown big — that one waits for a quiet moment (COMPACT_IDLE_MS without a change), since it holds the queue while it
+// is written. So a closed tab loses nothing, and a killed one (a phone that drops the page in the background, a crash)
+// loses at most what the journal had not yet put on disk (docs/architecture/browser-app.md §4).
 //
 // Every save made by a timer or by the count limit goes AHEAD of the requests still waiting in the queue (`runNext`):
 // at the back of the queue it would wait for all of them, and a page that keeps 300 requests outstanding saw no copy at all
-// for 80 s (2026-11-12). Only the request already running is waited for.
+// for 80 s (2026-11-12). Only the request already running is waited for. A change takes milliseconds there.
 
 import type { BridgeSaveState } from "@onden/markdown";
 import type { SerialQueue } from "./queue.js";
-import type { CopyMeta, SnapshotStore } from "./snapshotStore.js";
+import { imageDue, type CopyMeta, type SnapshotStore } from "./snapshotStore.js";
+import type { DatabaseFiles } from "./databaseFiles.js";
 
 export const IDLE_BEFORE_SAVE_MS = 500;
-export const MAX_UNSAVED_MS = 10_000;
+export const MAX_UNSAVED_MS = 2_000;
 /** Also bounds the write-ahead log: a reopen replays at most this many entries (about 0.1–0.4 s each, journal.ts). */
-export const MAX_UNSAVED_CHANGES = 100;
+export const MAX_UNSAVED_CHANGES = 20;
+/** A whole image that is due "soon" is written after this long without a change. */
+export const COMPACT_IDLE_MS = 5_000;
 
 export type SaveLoopDeps = {
   queue: SerialQueue;
   store: SnapshotStore;
-  /** A copy of the whole database, in the format the store wants. Runs inside the queue. */
-  copy: (format: SnapshotStore["copyFormat"]) => Promise<Blob>;
+  /** The database's files: what changed since the last save, or all of them. Read inside the queue. */
+  files: Pick<DatabaseFiles, "pendingBytes" | "takeChange" | "image">;
   /** Changes whenever a transaction wrote something (txid_snapshot_xmax). Runs inside the queue. */
   writeMark: () => Promise<string>;
   report: (state: BridgeSaveState) => void;
-  /** What the copy about to be made will say about itself (the last logged write that has finished running, the schema).
-   *  Runs inside the same queue job as the copy, so nothing is half-in. */
+  /** What the save about to be made will say about itself (the last logged write that has finished running, the schema).
+   *  Runs inside the same queue job as the save is taken in, so nothing is half-in. */
   meta: () => CopyMeta;
-  /** A copy with this `meta` is durable: whatever it covers no longer needs to be kept elsewhere (the journal trims). */
+  /** A save with this `meta` is durable: whatever it covers no longer needs to be kept elsewhere (the journal trims). */
   onDurable?: (meta: CopyMeta) => void | Promise<void>;
+  /** Runs `take` while nothing else can use the database (the worker holds the pool's connection). Default: just runs it. */
+  hold?: <T>(take: () => Promise<T>) => Promise<T>;
+  /** Runs inside `hold` right before a whole image is taken (the worker checkpoints, so the image holds little log). */
+  beforeImage?: () => Promise<void>;
 };
 
 export type SaveLoop = {
@@ -64,34 +73,52 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
   const state: BridgeSaveState = { store: deps.store.kind, lastSavedAt: null, lastCopyMs: null, lastCopyBytes: null, unsaved: false, changes: 0, failed: false, journal: false, journalSkipped: 0 };
   let lastMark: string | null = null;
   let firstUnsavedAt = 0;
-  /** Counts changes seen; a copy covers the changes up to the count it was made at. */
+  /** Counts changes seen; a save covers the changes up to the count it was taken at. */
   let changes = 0;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let maxTimer: ReturnType<typeof setTimeout> | undefined;
+  let compactTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Writes of changes still on their way to the store, in the order they were taken. */
   let writing: Promise<void> = Promise.resolve();
+  /** The whole image being written, if one is (inside a queue job). */
+  let imageWriting: Promise<void> = Promise.resolve();
   let stopped = false;
-  /** `changes` as of the last copy the store holds. */
+  /** `changes` as of the last save the store holds. */
   let savedChanges = 0;
-  /** `changes` as of the last copy that was tried, written or not: a store that refuses (it is full) is asked again a moment after
-   *  the next change and after another MAX_UNSAVED_CHANGES changes, not after every single change (a copy is the whole database). */
+  /** `changes` as of the last save that was tried, written or not: a store that refuses (it is full) is asked again a moment after
+   *  the next change and after another MAX_UNSAVED_CHANGES changes, not after every single change. */
   let triedChanges = 0;
   /** A save started by a timer or the count limit is queued or running: another one would only pile up behind it. */
   let autoSaving = false;
 
   const publish = () => deps.report({ ...state });
+  const hold = deps.hold ?? (<T>(take: () => Promise<T>) => take());
 
   function arm(): void {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => { idleTimer = undefined; autoSave(); }, IDLE_BEFORE_SAVE_MS);
-    // A timer that has fired forgets itself: one that fired while a copy was being written (and so did nothing) must not
+    // A timer that has fired forgets itself: one that fired while a save was being written (and so did nothing) must not
     // stop the next one from being set.
     if (!maxTimer) maxTimer = setTimeout(() => { maxTimer = undefined; autoSave(); }, Math.max(0, firstUnsavedAt + MAX_UNSAVED_MS - Date.now()));
+  }
+
+  /** A whole image is due "soon": write it once the page has been quiet for COMPACT_IDLE_MS (every change starts the wait again). */
+  function armCompact(): void {
+    clearTimeout(compactTimer);
+    compactTimer = undefined;
+    if (stopped || imageDue(deps.store.sizes(), 0) !== "soon") return;
+    compactTimer = setTimeout(() => {
+      compactTimer = undefined;
+      if (autoSaving) { armCompact(); return; }
+      autoSaving = true;
+      void save({ image: true }).finally(() => { autoSaving = false; });
+    }, COMPACT_IDLE_MS);
   }
 
   function autoSave(): void {
     if (autoSaving) return;
     autoSaving = true;
-    void save(true).finally(() => { autoSaving = false; });
+    void save({ front: true }).finally(() => { autoSaving = false; });
   }
 
   function disarm(): void {
@@ -101,48 +128,74 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
     maxTimer = undefined;
   }
 
-  async function save(front = false, inJob = false): Promise<void> {
+  /** Bookkeeping once the store holds a save that covers `covers` changes. */
+  function landed(covers: number, startedAt: number, startedWall: number, bytes: number): void {
+    state.lastSavedAt = Date.now();
+    state.lastCopyMs = Math.round(performance.now() - startedAt);
+    state.lastCopyBytes = bytes;
+    state.failed = false;
+    // "Saved" only once the store has it, and only if nothing changed while it was being written.
+    savedChanges = Math.max(savedChanges, covers);
+    // Changes made after this save was taken wait at most MAX_UNSAVED_MS more: counted from this save, not from the old first change.
+    if (covers === changes) { state.unsaved = false; firstUnsavedAt = 0; } else firstUnsavedAt = startedWall;
+  }
+
+  /** `front`: ahead of the waiting requests; `inJob`: the caller is already inside a queue job; `image`: a whole image even
+   *  when nothing is unsaved (folding the records into a new image). */
+  async function save({ front = false, inJob = false, image = false }: { front?: boolean; inJob?: boolean; image?: boolean } = {}): Promise<void> {
     disarm();
-    if (stopped || deps.store.kind === "none" || !state.unsaved) return;
+    if (stopped || deps.store.kind === "none" || (!state.unsaved && !image)) return;
     const run = inJob ? <T>(job: () => Promise<T>) => job() : front ? deps.queue.runNext : deps.queue.run;
     const startedAt = performance.now();
     const startedWall = Date.now();
-    let copy: Blob;
     let covers = 0;
     let meta!: CopyMeta;
+    let taken: { kind: "image"; bytes: number } | { kind: "change"; appended: Promise<number> };
     try {
-      copy = await run(async () => {
+      taken = await run(async () => {
+        if (stopped) throw new Error("stopped");
         covers = changes;
         meta = deps.meta();
         lastMark = await deps.writeMark();
-        return deps.copy(deps.store.copyFormat);
+        const whole = image || imageDue(deps.store.sizes(), deps.files.pendingBytes()) === "now";
+        // Changes taken earlier reach the store first: an image must not race a record of the image before it.
+        if (whole) await writing;
+        return hold(async () => {
+          if (whole) {
+            await deps.beforeImage?.();
+            const parts = deps.files.image();
+            const written = deps.store.writeImage(parts, meta);
+            imageWriting = written.catch(() => {});
+            await written;
+            return { kind: "image" as const, bytes: parts.bytes };
+          }
+          // Chained here, inside the job: records reach the store in the order they were taken (a later change written before
+          // an earlier one would put older bytes over newer ones).
+          const change = deps.files.takeChange();
+          const appended = writing.then(() => deps.store.appendChange(change, meta));
+          writing = appended.then(() => {}, () => {});
+          return { kind: "change" as const, appended };
+        });
       });
     } catch {
+      if (stopped) return;
       triedChanges = changes;
       state.failed = true;
       publish();
       return;
     }
     triedChanges = Math.max(triedChanges, covers);
-    writing = writing.then(async () => {
-      try {
-        await deps.store.write(copy, meta);
-        state.lastSavedAt = Date.now();
-        state.lastCopyMs = Math.round(performance.now() - startedAt);
-        state.lastCopyBytes = copy.size;
-        state.failed = false;
-        await Promise.resolve(deps.onDurable?.(meta)).catch(() => {});
-        // "Saved" only once the store has the copy, and only if nothing changed while it was being written.
-        savedChanges = Math.max(savedChanges, covers);
-        // Changes made after this copy was taken wait at most MAX_UNSAVED_MS more: counted from this copy, not from the old first change.
-        if (covers === changes) { state.unsaved = false; firstUnsavedAt = 0; } else firstUnsavedAt = startedWall;
-      } catch {
-        state.failed = true;
-      }
-      publish();
-    });
-    await writing;
+    try {
+      const bytes = taken.kind === "image" ? taken.bytes : await taken.appended;
+      landed(covers, startedAt, startedWall, bytes);
+      await Promise.resolve(deps.onDurable?.(meta)).catch(() => {});
+    } catch {
+      // The store is now "broken": the next save writes a whole image, which holds this change too.
+      state.failed = true;
+    }
+    publish();
     if (state.unsaved && !state.failed) { firstUnsavedAt ||= Date.now(); arm(); }
+    armCompact();
   }
 
   function markUnsaved(): void {
@@ -153,6 +206,7 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
     state.unsaved = true;
     firstUnsavedAt ||= Date.now();
     arm();
+    if (compactTimer) armCompact();
     if (changes - Math.max(savedChanges, triedChanges) >= MAX_UNSAVED_CHANGES) autoSave();
     // A session that keeps no copy never goes back to "saved": its page follows every change instead (BridgeSaveState.changes).
     if (!wasUnsaved || deps.store.kind === "none") publish();
@@ -167,9 +221,9 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
       lastMark = mark;
       markUnsaved();
     },
-    flush: () => save(true),
-    flushInJob: () => save(true, true),
-    async stop() { stopped = true; disarm(); await writing; },
+    flush: () => save({ front: true }),
+    flushInJob: () => save({ front: true, inJob: true }),
+    async stop() { stopped = true; disarm(); clearTimeout(compactTimer); await imageWriting; await writing; },
     state: () => ({ ...state }),
     setJournal(update) { Object.assign(state, update); publish(); },
   };

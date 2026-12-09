@@ -1,6 +1,6 @@
 # 瀏覽器版：不用伺服器的試用版（第 2、3、4 批）
 
-> 狀態：現行（最後確認 2026-12-08；開機順序見 §1.1；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
+> 狀態：現行（最後確認 2026-12-09；開機順序見 §1.1；存檔只寫改過的部分見 §4；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
 > 地基是[可攜後端](portable-backend.md)（第 1 批，PR #1157）；實驗與數字的來源是 [browser-trial](../research/browser-trial/README.md)。
 > iPhone 真機要做的檢查：[browser-app-ios-checklist.md](browser-app-ios-checklist.md)。第 4 批做了圖片與檔案（§14）；沒做的（WebKit 實跑等）在 §15。
 > 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/media-sw.js, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs
@@ -17,8 +17,8 @@
 │  1. Web Locks：同時只有一個分頁       │  {request id,     │   ├ 每個 /api 請求 ─▶ 本機登入的 cookie ─▶ app.fetch │
 │  2. 啟動 worker，同時（§1.1）：       │   method, path,   │   ├ 週期工作（任務排程、工作區時鐘…）           │
 │  3. installFetchBridge：/api/*、/health│   headers, body}  │   └ 存檔（saveLoop）                           │
-│     與 EventSource 換成走 worker      │ ◀─────────────── │ PGlite（記憶體）← 首次：snapshot.bin         │
-│  4. 同一個 AppRoot：開過的先掛，     │  head/chunk/end   │                  ← 之後：OPFS／IndexedDB 的副本  │
+│     與 EventSource 換成走 worker      │ ◀─────────────── │ PGlite（記憶體）← 首次：snapshot.bin            │
+│  4. 同一個 AppRoot：開過的先掛，     │  head/chunk/end   │                  ← 之後：OPFS／IndexedDB 的映像＋變更紀錄 │
 │     沒開過的等 ready；TrialNotice：   │                   │ snapshotStore：OPFS（優先）／IndexedDB／無       │
 │   試用版標示、備份、清範例、重新開始  │                   └───────────────────────────────────────────────┘
 └──────────────────────────────────────┘
@@ -30,7 +30,7 @@
 | `backend/src/browser/worker.ts` | Worker 入口：開機（開庫、遷移、本機登入、範例筆記）、訊息、回應。所有請求與週期工作都經 `queue` |
 | `backend/src/browser/env.ts`、`hostSetup.ts` | 在 import `db.ts` 之前設環境（`setEnvironment`）、裝串行 context provider、遷移來源、週期工作的佇列 |
 | `backend/src/browser/queue.ts` | 串行佇列：請求、週期工作、存檔一次只跑一個（可攜後端 §3 的前提） |
-| `backend/src/browser/saveLoop.ts`、`snapshotStore.ts` | 何時存、存到哪（§4） |
+| `backend/src/browser/saveLoop.ts`、`snapshotStore.ts`、`databaseFiles.ts`、`fileFormats.ts` | 何時存、存到哪、存什麼（只存改過的位元組；§4） |
 | `backend/src/browser/localSession.ts` | 單一本機使用者：worker 自己登入，替每個請求補 session cookie |
 | `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義） |
 | `backend/src/browser/unavailable.ts` | 試用版沒有的功能（§7） |
@@ -106,23 +106,69 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 ## 3. 一個佇列，一個分頁
 
 - 所有 `/api` 請求、週期工作（`useJobRunner`，`backgroundJobs.ts` 唯一的新增）、存檔都進同一個 `queue`；這是可攜後端 §3 說的「串行堆疊 context provider 夠用的前提」。
-- **同時只有一個分頁**：頁面以 Web Locks 搶 `onden-browser-app-owner`，搶不到的分頁顯示「已在另一個分頁開啟」（兩個 worker 寫同一份副本會互相蓋掉）。沒有 Web Locks 的舊瀏覽器直接繼續（兩個分頁時最後存的贏）。
+- **同時只有一個分頁**：頁面以 Web Locks 搶 `onden-browser-app-owner`，搶不到的分頁顯示「已在另一個分頁開啟」（兩個 worker 寫同一份副本會互相蓋掉）。沒有 Web Locks 的舊瀏覽器（Safari 15.4、Firefox 96 以前）**不打開存的資料**，畫面說「這個瀏覽器太舊」並提供「暫時試用」（`?temp=1`，什麼都不存）：存檔改成映像＋變更紀錄之後，兩個 worker 各自記著自己的世代與序號，混寫會把一邊的紀錄套到另一邊的映像上，資料庫就打不開了，不再是「最後存的贏」（`BrowserAppShell.tsx`、`webLock.ts` 的 `canHoldTabLock`）。另外 IndexedDB 的紀錄用 `add`（同一序號已有紀錄就失敗、改寫映像），但這只是補強，不能代替單一分頁。
 - 啟動的週期工作只有：工作區時鐘、dispatcher catch-up、任務模組的排程（週期任務滾動）。**沒有**：outbox（git／GitHub 備份）、RSS 抓取、推播提醒、事件修剪。
 
-## 4. 持久化：記憶體優先，整份副本定期存到 OPFS／IndexedDB
+## 4. 持久化：記憶體優先，只把改過的位元組存到 OPFS／IndexedDB
 
 實驗（[browser-trial §3.3](../research/browser-trial/README.md)）量到 PGlite 直接用 `opfs-ahp://` 首次建庫 13.5 秒、`idb://` 38 秒，Safari 又不支援 `opfs-ahp`。
-所以 PGlite 一律跑在記憶體，**整個資料庫的副本**（`dumpDataDir`）寫進瀏覽器的儲存空間：
+所以 PGlite 一律跑在記憶體。2026-11-30 以前每次存檔都把**整個資料庫**（`dumpDataDir`，約 71 MiB）重寫一次：平板上每次約 0.67 秒打包＋0.44 秒寫入，
+而且存檔插在請求前面，打字時每停一下，下一個請求就等到 0.6～1.2 秒。現在改成**只存改過的部分**：
+
+- **記錄改了什麼**（`databaseFiles.ts`）：PGlite 跑在它自己的 `MemfsFrontendFS`（PGlite 0.5 內建：一般的記憶體檔案系統，但每次寫入都被記下是哪個檔、哪段位元組）。
+  我們給它的 `StorageBackend` 每個查詢後只**記下路徑與範圍**，不碰儲存空間、不複製位元組。
+- **一次存檔通常是一筆「變更紀錄」**：在佇列的一個工作裡（請求之間，沒有交易進行中）把記下的範圍從記憶體讀出來（改一則筆記約 30 KB：Postgres 先寫交易日誌 WAL，改過的資料頁留在記憶體到 checkpoint 才寫回），
+  佇列立刻放行，紀錄在佇列外寫進儲存空間。量到的存檔工作佔用佇列 2～50 ms（以前約 0.4～1 秒）。
+- **偶爾是一份「整份映像」**：沒有映像時（首次開啟、舊格式升級）、有一筆紀錄沒寫成功時、或一次要存的量超過映像的一半（例如還原備份）立刻做；
+  紀錄累積到映像的 1/4（至少 16 MiB）時，等**頁面安靜 5 秒**（`COMPACT_IDLE_MS`，期間每次修改重新計時）才做；累積到和映像一樣大（至少 64 MiB）就不再等（`imageDue`）。
+  映像前先 `CHECKPOINT`（資料頁寫回檔案、WAL 可回收），然後**直接從記憶體寫進 OPFS**（不另外打包一份 71 MiB 的暫存）。映像會佔住佇列（桌機約 0.3 秒），所以只在安靜時做。
+- 存的格式（`fileFormats.ts`）：映像是資料庫目錄的 tar（和 `dumpDataDir` 同一種，所以**舊格式的副本就是一份「沒有紀錄的映像」**）；
+  紀錄是 24 位元組的標頭（`ODC1`、映像的世代、序號、長度、CRC-32 ×2）＋JSON（每個檔的大小、改了哪幾段）＋那幾段位元組。全新的檔案（例如新的 16 MiB WAL 段）只存非零的 8 KiB 頁。
 
 | 儲存空間 | 何時用 | 做法 |
 | --- | --- | --- |
-| OPFS | 有 `navigator.storage.getDirectory()` 且能建立 sync access handle（Chromium、Firefox、Safari 15.2+ 的 Worker） | 兩個槽位 `slot-a`／`slot-b` 輪流寫，最後才更新指標檔 `current`（槽位大小、類型）；寫到一半掛掉，指標仍指向上一份完整的。**未壓縮**的 tar（約 60 MiB，製作約 0.2 秒），所以存檔短 |
-| IndexedDB | OPFS 不能用（舊 Safari、部分無痕視窗、被拒）；測試用 `?store=indexeddb` 在任何瀏覽器強制走這條路 | 單一 `put`（原子），存 gzip 的副本（約 6 MiB，製作約 1 秒；IDB 寫大值慢，所以壓縮） |
+| OPFS | 有 `navigator.storage.getDirectory()` 且能建立 sync access handle（Chromium、Firefox、Safari 15.2+ 的 Worker） | 映像兩個槽位 `slot-a`／`slot-b` 輪流，各有一個紀錄檔 `changes-a`／`changes-b`；兩個指標檔 `pointer-a`／`pointer-b` 輪流寫，各帶遞增編號與 CRC。新映像：寫進另一個槽位並 flush → 清空那個槽位的紀錄檔 → 寫另一個指標檔。紀錄：附加在目前紀錄檔的結尾並 flush（不動指標）。舊版看的 `current` 放墓碑（見下方「舊版 App 打開新格式」） |
+| IndexedDB | OPFS 不能用（舊 Safari、部分無痕視窗、被拒）；測試用 `?store=indexeddb` 在任何瀏覽器強制走這條路 | 同一個 object store：映像在 `image`（gzip，約 6 MiB；IDB 寫大值慢），紀錄在 `change-0000000001`…；新映像、清掉紀錄、在 `database` 放墓碑是同一個交易，每筆紀錄一個交易（`durability: "strict"`、用 `add`）。資料庫版本不變（仍是 1）：舊版 App 要能打開資料庫、讀到墓碑而失敗，而不是打不開資料庫就當成「沒地方存」照樣跑 |
 | 無 | 兩者都不行 | 介面直說「這個瀏覽器沒有提供保存的地方，請下載備份」；從不宣稱已保存 |
 
-**何時存**（`saveLoop.ts`）：每個可能寫入的工作之後，以 `txid_snapshot_xmax`（只有寫入交易才會增加）判斷資料庫有沒有真的變動；變動後 **0.5 秒沒有新變動就存**，連續變動最久 **10 秒**內一定存，沒存的修改累積到 **100 筆**也立刻存（`MAX_UNSAVED_CHANGES`，同時限制重開要重放的日誌長度）。時間或筆數到了的那一次存檔**插在還在排隊的請求前面**（`queue.runNext`，只等正在跑的那一個）：2026-11-12 量到，頁面一次丟 300 個請求不等回答時，排在隊尾的存檔等了 80 秒以上、一份都沒存；
+**讀回來一定是某一次存檔時的資料庫，不會半新半舊**（`snapshotStore.ts` 檔頭）：
+
+- 紀錄有 CRC、映像世代與序號：讀到第一筆缺了、寫到一半（CRC 不符）、世代不對或序號跳號的就停，之後的都不用；下次附加前先把檔案截到最後一筆完整紀錄的結尾。
+- OPFS 的新映像要等槽位與清空的紀錄檔都 flush 了，才寫指標；指標本身寫到一半（CRC 不符）就用另一個指標檔，它指的舊映像與舊紀錄這時還沒被動過。
+- 讀指標時只有「檔案不存在」算沒有；兩個指標檔都在卻都讀不懂、讀取出錯、槽位大小不符、IndexedDB 只有墓碑沒有映像，都丟出錯誤，不會被當成「第一次開」而從預設資料庫開始、再蓋掉舊的映像（只有第一個指標寫到一半、沒有另一個可退時，才退回舊格式或「沒有」）。
+- **存的資料讀不出來或套不上**（上面這些錯誤、紀錄套不上、Postgres 在重建出的檔案上開不起來）：開機失敗，種類是 `damaged-copy`（`worker.ts` 的 `boot()`），畫面「存的資料讀不出來」提供「下載舊資料」與「重新開始」（要再按一次「清掉並重新開始」確認）。下載時能套的紀錄先套上，套不上的那筆起不再套，檔名帶 `incomplete`、畫面寫「下載不完整：最近的修改讀不出來，這份是較早存的」（`copyForDownload`）；連映像都讀不出來時說「存的資料讀不出來，沒辦法下載」，不說成「找不到」。冒煙 8b 段在瀏覽器裡走這條路。
+- 舊格式（指標檔 `current`，或 IndexedDB 沒有世代的 `database`）讀成「映像＋零筆紀錄」；第一次存檔就是新映像（寫在另一個槽位）。升級中途被殺，下次仍讀到原封不動的舊副本。
+- **舊版 App 打開新格式（降版、回滾）必須拒絕，不能當成「沒有存過」**（§12.1「不降版、不蓋掉」）。舊版找不到資料就從預設資料庫開始，第一次存檔寫進 `slot-a` 並寫 `current`，會蓋掉新格式的映像；IndexedDB 的舊版只讀 `database`，會開出沒有紀錄的舊映像再整份蓋回去。所以：
+  - OPFS：寫第一份新格式映像之前，先把舊指標另存為 `current-before`，再把 `current` 改成墓碑 `{"slot":"slot-a","bytes":-1,…}`（舊版解析得了，但沒有任何槽位是 -1 bytes，或槽位不存在，讀取就丟錯、開機失敗，不寫任何東西）。墓碑一次寫一個 512 位元組的磁區、不先截短，所以 `current` 不會變空或變短；儲存裝置以磁區為單位寫入，只有磁區內寫到一半這一種情形會讓舊版讀成「沒有」，下次新版寫映像時補好。新指標寫好後刪 `current-before`。
+  - IndexedDB：映像放新鍵 `image`，`database` 放墓碑（標成 gzip 但不是 gzip 的位元組；舊版交給 PGlite 的 `loadDataDir` 會失敗，開機失敗）。
+  - 測試：`browserSnapshotStore.test.ts` 的「an older app opening what this version saved」用 main 上舊的讀取邏輯（`test/helpers/olderBrowserStore.ts`）讀新格式，必須是失敗、不能是「沒有」；OPFS 另在升級的第一份映像的每一個時間點殺一次，舊版看到的不是原封不動的舊副本就是拒絕。拿掉墓碑時這兩則紅。
+- **檔案先變小、再變大**：PGlite 回報的 `truncate` 旗標表示這個檔案的大小被設過（被截短，或被 fallocate 長回來——記憶體補零，但不記範圍）。這時記下的範圍不足以重建，那個檔案整份取（非零的頁，從零重建；`databaseFiles.ts` 的 `apply`）。Postgres 很少設大小（VACUUM 截短、大量 COPY），一般修改只有寫入，量過一般的新增／修改不會走到這條。測試：`browserCrashSafety.test.ts` 的「a file made smaller and then bigger again」逐位元組比對映像＋紀錄與記憶體（拿掉這一行就紅），隨機當機測試也會隨機做 `DELETE`＋`VACUUM`＋`COPY`。
+- **兩次存檔之間的 CHECKPOINT**（§4.1 的 `recycleWal`）：`wal_recycle` 關掉時，CHECKPOINT 會刪掉不再需要的 WAL 檔、之後的新段是新檔；刪檔記在紀錄的 `ops`、新檔整份取（非零的頁），和其他寫入一樣。測試：「a CHECKPOINT between two saves」用 worker 同一個開法（`dbPglite.ts` 的 `openPglite`，同一組啟動參數），在一個存檔區間內換段＋CHECKPOINT，逐位元組比對並重開（讓 `applyChange` 不刪 `pg_wal` 的檔就紅）；隨機當機測試也隨機做這一步。
+- 測試：`browserCrashSafety.test.ts` 用真的 PGlite 和一個會在任意操作死掉的假 OPFS（沒 flush 的寫入可能到了、沒到或只到一半），隨機種子；第二個測試把同一筆紀錄的每一個時間點、同一份映像結尾的每一個時間點都殺一次，比對讀回來的每個檔案位元組。
+  負對照：把「寫指標」移到「寫映像」之前，兩個測試都紅（`saved copy is incomplete`）。瀏覽器裡的版本是 `e2e/browser-app/crashReopen.mjs`（`Worker.terminate()` 在隨機時間點，重開後每個已回「已存」的修改都在）。
+  兩支測試各守一半：當機測試直接呼叫儲存空間、一次一個操作，不經過 `saveLoop`；「紀錄在佇列外寫入時，下一筆已經在取」的交錯由 `browserSaveLoop.test.ts`（存檔時機）守住。
+  「下載舊資料」在紀錄套不上去時給映像加上套得上的那幾筆，並標成不完整（`copyForDownload`），不把較舊的一份當成全部；測試在 `browserSnapshotStore.test.ts`。
+  `takeChange` 假設取的時候 PGlite 沒有還沒交出來的寫入：存檔在佇列工作內、拿著連線池的鎖（`worker.ts` 的 `hold`）時取，所以成立；不經佇列與連線池直接跑查詢的程式會讓這個假設失效。
+
+**何時存**（`saveLoop.ts`）：每個可能寫入的工作之後，以 `txid_snapshot_xmax`（只有寫入交易才會增加）判斷資料庫有沒有真的變動；變動後 **0.5 秒沒有新變動就存**，連續變動最久 **2 秒**內一定存（`MAX_UNSAVED_MS`），沒存的修改累積到 **20 筆**也立刻存（`MAX_UNSAVED_CHANGES`，同時限制重開要重放的日誌長度：最多 20 筆，平板上每筆約 0.1～0.4 秒）。以前整份副本貴，這兩個數字是 10 秒與 100 筆；現在一次存檔只是幾十 KB，就縮短了。時間或筆數到了的那一次存檔**插在還在排隊的請求前面**（`queue.runNext`，只等正在跑的那一個）：2026-11-12 量到，頁面一次丟 300 個請求不等回答時，排在隊尾的存檔等了 80 秒以上、一份都沒存；
+紀錄依「取出的順序」寫進儲存空間（在佇列的工作內就串好，晚取的不會先寫，否則會把舊位元組蓋在新的上面；有單元測試）。
 重放日誌時開啟畫面顯示「恢復 N 筆中的第幾筆」（worker 的 `replay-progress` 訊息）。純讀的 `POST /api/sync` 不進日誌（以前它永遠不會被裁掉，每次重開都「recovered 1」並多存一份完整副本）。
-頁面隱藏或關閉時（`onPageHide`：`pagehide`＋`visibilitychange`）立刻存。「已保存」只在儲存空間真的收下副本、而且存的期間沒有新變動時才成立（有單元測試）。
+頁面隱藏或關閉時（`onPageHide`：`pagehide`＋`visibilitychange`）立刻存。「已保存」只在儲存空間真的收下那一筆、而且存的期間沒有新變動時才成立（有單元測試）。
+
+**量測**（`e2e/browser-app/bench/persistBench.mjs`，headless Chromium 桌機視窗，400 則約 2 KB 的筆記，用到的 20 則先各改一次不計；2026-11-30，雲端容器，**不是平板**）：
+
+| | 改之前（整份副本，`main` d5d63aed） | 改之後（變更紀錄） | 對照：完全不存（`?temp=1`） |
+| --- | --- | --- | --- |
+| 平均每次修改寫入（每 1.5 秒改一次） | 65.7 MiB | 0.03 MiB | — |
+| 連續打字（每 0.55 秒一次）的 PATCH | 中位 227 ms、最慢 610 ms；每次存檔 0.44～1.7 秒 | 中位 54 ms、最慢 295 ms；每次存檔 2～40 ms | 中位 83 ms、最慢 220 ms |
+| 連續 20 個 PATCH（不停） | 中位 30 ms、最慢 444 ms（碰到一次整份副本） | 中位 85 ms、最慢 563 ms；存檔 40 ms 以下 | 中位 361 ms、最慢 395 ms |
+| 儲存空間 | 約 131 MiB（兩個 71 MiB 槽位） | 約 73 MiB（一份映像＋紀錄）；第二次做整份映像之後兩個槽位都在，長期約兩份（約 131 MiB） | — |
+| 重開（到能回答） | 1.7 秒（worker 1.2 秒） | 1.6 秒（worker 1.1 秒） | — |
+
+不停的連續 PATCH 在這台機器上本來就會偶爾到 0.3～0.6 秒，**完全不存檔的對照組也一樣**（每次存檔只佔 40 ms 以下），所以那是資料庫本身的時間，不是存檔。手機視窗（Pixel 7 模擬）的數字同方向，見 PR 說明。
+重開要重放的日誌最多 `MAX_UNSAVED_CHANGES`＝20 筆（以前 100 筆）；紀錄在開機時於記憶體套用，最多約一份映像的大小（超過就會先做新映像）。
+
+開開關關：開機時把映像與之後的紀錄在記憶體裡套好（`savedTree`），再交給 PGlite；Postgres 照常從 WAL 做當機復原（和以前 `dumpDataDir` 的副本一樣，副本從來不是 checkpoint 過的乾淨狀態）。
 
 **最多可能丟多少**（第 3 批之後；寫入日誌見 §12.2）：
 
@@ -130,8 +176,8 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | --- | --- | --- |
 | 正常關分頁、重新整理、切到別的 App | **0**（日誌有收到、頁面也回「已存」的修改） | 每個寫入請求在後端執行**之前**先記進 IndexedDB 日誌，記好才回答頁面；下次開機把副本之後的日誌重放（冒煙測試必過項：丟掉頁面的「立刻存檔」訊息、馬上重新整理，修改仍在） |
 | 瀏覽器行程被殺（iOS 背景被系統回收、當機、斷電） | 日誌已寫入磁碟的都在；**最多丟瀏覽器還沒把日誌交給磁碟的最後一次修改**（IndexedDB 的 `durability: "strict"` 要求寫入前不回覆；Safari 忽略這個選項，所以 iOS 上這句話是「盡力」，要實機檢查，見 iOS 清單第 3、4 項） | 日誌是 IndexedDB；斷電時是否真的落盤由瀏覽器與作業系統決定 |
-| 單一請求內容超過 16 MiB（日誌不收） | 該次修改在下一份副本之前（**最多約 10 秒**）若行程被殺就會丟；頁面狀態的 `journalSkipped` 會記次數，診斷資訊也列出 | 日誌不存大內容；一般筆記遠小於此 |
-| 瀏覽器沒有 IndexedDB 可用（極少數無痕模式） | 回到第 2 批的數字：修改後立刻關頁可能丟最後 0.5～約 1 秒；行程被殺最多約 10 秒＋一份副本的寫入時間 | 沒有日誌，只剩整份副本；診斷資訊的「修改紀錄」寫「關」 |
+| 單一請求內容超過 16 MiB（日誌不收） | 該次修改在下一次存檔之前（**最多約 2 秒**）若行程被殺就會丟；頁面狀態的 `journalSkipped` 會記次數，診斷資訊也列出 | 日誌不存大內容；一般筆記遠小於此 |
+| 瀏覽器沒有 IndexedDB 可用（極少數無痕模式） | 修改後立刻關頁可能丟最後 0.5 秒左右；行程被殺最多約 2 秒＋一次存檔的寫入時間 | 沒有日誌（日誌與 IndexedDB 的存放處都要 IndexedDB），只剩 OPFS 的存檔；診斷資訊的「修改紀錄」寫「關」 |
 | 重放時某個請求被後端拒絕（例如重放時目標已不存在） | 那一項；伺服器回 4xx 的視為原本就被拒絕（不算遺失），只有 5xx 或例外才算「無法套用」，會在開機時回報（`recoveryFailed`） | 重放是依目前狀態再跑一次，沒有保證每一項都能成功 |
 | 還原備份剛結束就關頁 | **0**（盲測修正批起）：還原結束時 worker 在持有佇列的同一個工作內存一份副本（`saveLoop.flushInJob`），頁面的進度查詢排在後面，所以聽到「完成」時結果已在瀏覽器的儲存空間 | 還原的各步驟不進日誌（上傳只存在記憶體，重放時找不到），所以靠這份「結束時存一次」，不靠 0.5 秒的閒置存檔 |
 | 清除網站資料、換瀏覽器／裝置、Safari 7 天沒互動的 ITP 清除 | **全部**（沒有伺服器副本；日誌與副本都在同一個瀏覽器的儲存空間裡） | 所以「下載備份」常駐、會提醒（§12.3）；介面不叫它「已同步」 |
@@ -158,7 +204,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | `min_wal_size`／`max_wal_size` 32 MB（允許的最小值：兩段）、`wal_recycle` 關 | 同上 | checkpoint 後只留正在寫的一段（16 MB），不把舊段改名留著 |
 | `maintenance_work_mem` 16 MB、`work_mem` 4 MB、`temp_buffers` 2 MB | 同上 | 一個查詢或一次建索引最多拿多少堆積。量到：在約 100 MB 的表上建 trigram 索引，64 MB 時堆積 128 → 184 MB 且不再縮，16 MB 時停在 128 MB，時間 23.5 → 22.3 秒（沒變慢）。超過 `work_mem` 的排序寫暫存檔，查詢結束就刪，不留在堆積裡 |
 | 代替 checkpointer：寫入超過 `max_wal_size` 就 `CHECKPOINT`（`recycleWal`） | `PglitePool`：連線交還後，最多每秒看一次 | 還原、匯入、帶資料進來都是一批一批的交易；批與批之間會插進來，WAL 不會在一次還原裡累積幾百 MB |
-| 每份整份副本之前 `CHECKPOINT` | `worker.ts` 的 `copy` | 副本只帶一段 WAL；小修改之後的 checkpoint 約 2 ms（p95 11 ms），副本本身要 100 ms 以上。重開時要重放的 WAL 也變少 |
+| 每份整份映像之前 `CHECKPOINT` | `worker.ts` 的 `beforeImage`（§4） | 映像只帶一段 WAL；小修改之後的 checkpoint 約 2 ms（p95 11 ms），映像本身要 100 ms 以上。重開時要重放的 WAL 也變少。平常的存檔只是變更紀錄，不做 checkpoint；`recycleWal` 的 `CHECKPOINT` 寫回的資料頁和刪掉的 WAL 段，跟其他寫入一樣由 `databaseFiles.ts` 記下、進下一筆紀錄 |
 
 桌面版（Node 的 PGlite，資料在磁碟）用同一組設定：同樣是單人模式，`pg_wal` 在磁碟上一樣只長不收（直到關閉）；長時間開著的行程一樣只長不縮。代價：資料不在 16 MB 緩衝池裡時要從檔案讀，Node 實驗（約 100 MB 的表、全表掃描）128 MB 約 70 ms、16 MB 約 105 ms；桌面沒有實機量。
 
@@ -176,7 +222,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 - 搜尋 p50 兩輪之間差很多（改後 389／468 ms；同一組設定的 0.5.17 是 387／316 ms），改前 344／364 ms：看不出一致的變慢，也不能說證明一樣快；p95 改後不比改前差。
 - 目標「閒置總量約 250 MB 以下」：差一點（256 MB），剩下的大頭是 wasm 的 128 MB 底；目標「wasm 堆積 60～80 MB」在 0.5.x 做不到（模組本身宣告 128 MB）。
 - **還原後重開 worker 不划算**：還原完閒置 264 MB，重新載入後 256 MB，只差 8 MB（wasm 已經停在底，不會因還原而長）；所以沒有加「還原後重開 worker」。
-- 還原高峰剩下的大頭是整份副本本身：`dumpDataDir` 在記憶體裡做一份 tar，寫進 OPFS 時再複製一次。只寫改過部分的存檔（另一個分支）會處理這部分；它在做映像前也 `CHECKPOINT`，合併時以它為準，這裡 `copy` 裡的那一行跟著拿掉。
+- 還原高峰剩下的大頭是整份副本本身：以前 `dumpDataDir` 在記憶體裡做一份 tar，寫進 OPFS 時再複製一次。現在映像直接從記憶體檔案系統寫出（§4，不另外打包），平常的存檔只寫變更紀錄；這張表的數字是改之前量的，還原高峰沒有重量。
 - PGlite 0.5.17（含 0.5.15 的 initdb 省記憶體與中止交易 commit 的修正）量過：閒置記憶體與副本大小相同，高峰（553／494 MB）、存檔（55／146、45／131 ms）、搜尋（387／659、316／606 ms）都在同一組設定兩輪的雜訊範圍內，沒有變好也沒有變差；瀏覽器版從不跑 initdb（用預先遷移的快照），後端產品程式也不用 PGlite 的 `transaction()`（只有分散式同步的模擬節點用）；完整的後端測試沒有在 0.5.17 上跑（只跑了 PGlite 相關的幾支）。沒有量到好處，所以這一批不升級，留給單獨的升級批。
 
 ## 5. 預先遷移好的快照：首次開啟不跑遷移
@@ -328,14 +374,15 @@ npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # �
 
 ### 12.1 更新不弄壞資料（`schemaCheck.ts`、`worker.ts` 的 `boot()`）
 
-- 每份副本旁記 `meta`：`journalSeq`（它已包含到日誌第幾筆）與 `schema`（做這份時最新的遷移名）。OPFS 寫在指標檔，IndexedDB 與副本同一筆資料（`snapshotStore.ts` 的 `CopyMeta`）。沒有 meta 的第 2 批副本視為 `journalSeq: 0`。
+- 每份映像與每筆變更紀錄都記 `meta`：`journalSeq`（它已包含到日誌第幾筆）與 `schema`（做這份時最新的遷移名）；讀回來時用最後一筆完整紀錄的（沒有紀錄就用映像的）。OPFS 的映像記在指標檔，IndexedDB 與映像同一筆資料，紀錄記在紀錄自己裡（`snapshotStore.ts` 的 `CopyMeta`）。沒有 meta 的第 2 批副本視為 `journalSeq: 0`。
 - 開機時**先看副本裡實際套用了哪些遷移**（`schema_migrations`），再與這個建置內嵌的遷移比（`judgeSchema`，純函式、有單元測試）：
   - 相同：照常開。
-  - 副本缺遷移（舊副本）：在**記憶體裡**補跑（遷移 SQL 隨 worker 打包；沿用第 1 批的 `useMigrationSource`／`portableMigrationSql`）。成功後立刻存一份新副本，頁面並顯示「你的筆記已經升級…」；舊副本在新副本寫完、指標更新之前一直是目前的那一份（OPFS 兩個槽位輪流、指標最後才改；IndexedDB 單次 `put` 原子取代）。
-  - 補跑失敗：丟出 `upgrade-failed`，**不存任何東西**；頁面顯示「資料升級沒有成功，舊資料原封不動」，按鈕有「下載舊資料」（原樣的資料庫映像，給開發者復原，不是筆記檔；要能直接讀的備份只能用舊版開啟後下載）與「重新整理」。
+  - 副本缺遷移（舊副本）：在**記憶體裡**補跑（遷移 SQL 隨 worker 打包；沿用第 1 批的 `useMigrationSource`／`portableMigrationSql`）。成功後立刻存一份新映像，頁面並顯示「你的筆記已經升級…」；舊副本在新映像寫完、指標更新之前一直是目前的那一份（OPFS 兩個槽位輪流、指標最後才改；IndexedDB 映像與清掉紀錄同一個交易）。
+  - 補跑失敗：丟出 `upgrade-failed`，**不存任何東西**；頁面顯示「資料升級沒有成功，舊資料原封不動」，按鈕有「下載舊資料」（資料庫映像，有變更紀錄時先在記憶體套好再做成一個 tar，給開發者復原，不是筆記檔；要能直接讀的備份只能用舊版開啟後下載）與「重新整理」。
   - 副本比程式新（有這個建置不認得的遷移，例如開到舊的快取版本）：丟出 `newer-copy`，**拒絕開啟**，說明「這份資料比這個版本新」，同樣可「下載舊資料」。不降版、不蓋掉。
+  - 存的資料讀不出來或套不上：丟出 `damaged-copy`，畫面「存的資料讀不出來」，有「下載舊資料」與「重新開始」（§4）。
 - 「下載舊資料」與「重新開始」在開機失敗後仍可用（worker 把儲存空間的開啟與開機分開）。
-- 測試：`browserJournal.test.ts`（`judgeSchema` 的四種情況）；冒煙 e2e 用 `makeOldCopy.ts` 做出三種副本——只套到第 158 支遷移並含兩則筆記（升級後筆記都在、`schema` 變成最新、第二次開啟不再升級）、含不認得的遷移（被拒絕且儲存的副本位元組不變）、讓第 160 支遷移失敗（顯示說明、「下載舊資料」的位元組與原副本完全相同、儲存的副本不變）。`makeOldCopy.ts` 在套滿所有遷移的資料庫上用現行程式寫筆記，再依 catalog 把 schema 退回「只剩保留的遷移（第 192 支以前）所留下的樣子」（`schemaCatalog.ts`，不寫死任何遷移編號；表、欄位與序列都比對，被之後的遷移刪掉的序列先建回、再建用到它的表，最後設回擁有者；退不回去就報錯並指出差異），所以之後新增、請求路徑會讀的遷移不會弄壞它；`src/test/makeOldCopy.test.ts` 在後端套件跑三種模式並比對 catalog 與升級結果。已知限制（業主 2026-11-17 接受）：保留的遷移種下的列（預設空間、個人空間、內建標籤）會先經過被留下的遷移的資料步驟一次，不完全是舊版留下的樣子；稍後讀、複習、收件匣那幾筆是退回之後才寫入的，仍是舊版的樣子。
+- 測試：`browserJournal.test.ts`（`judgeSchema` 的四種情況）；冒煙 e2e（6～8 段；8b 段是「存的資料讀不出來」）用 `makeOldCopy.ts` 做出三種副本——只套到第 158 支遷移並含兩則筆記（升級後筆記都在、`schema` 變成最新、第二次開啟不再升級）、含不認得的遷移（被拒絕且儲存的副本位元組不變）、讓第 160 支遷移失敗（顯示說明、「下載舊資料」的位元組與原副本完全相同、儲存的副本不變）。`makeOldCopy.ts` 在套滿所有遷移的資料庫上用現行程式寫筆記，再依 catalog 把 schema 退回「只剩保留的遷移（第 192 支以前）所留下的樣子」（`schemaCatalog.ts`，不寫死任何遷移編號；表、欄位與序列都比對，被之後的遷移刪掉的序列先建回、再建用到它的表，最後設回擁有者；退不回去就報錯並指出差異），所以之後新增、請求路徑會讀的遷移不會弄壞它；`src/test/makeOldCopy.test.ts` 在後端套件跑三種模式並比對 catalog 與升級結果。已知限制（業主 2026-11-17 接受）：保留的遷移種下的列（預設空間、個人空間、內建標籤）會先經過被留下的遷移的資料步驟一次，不完全是舊版留下的樣子；稍後讀、複習、收件匣那幾筆是退回之後才寫入的，仍是舊版的樣子。
 
 ### 12.2 不丟最後一次修改：寫入日誌（`journal.ts`）
 

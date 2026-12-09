@@ -39,7 +39,7 @@
       "packages/backend/src/db.ts": ["DbDriver", "dbDriver", "observeCoreWritesWithoutEventLock", "unknownMigrationVersions"],
       "packages/backend/src/dbKysely.ts": ["qDialect"],
       "packages/backend/src/dbMigrations.ts": ["MigrationFile"],
-      "packages/backend/src/dbPglite.ts": ["PgliteSettings", "openPglite"],
+      "packages/backend/src/dbPglite.ts": ["openPglite"],
       "packages/backend/src/git.ts": ["STALE_INDEX_LOCK_MS"],
       "packages/backend/src/localDay.ts": ["DayClock", "MAX_DAY_START_HOUR"],
       "packages/backend/src/logger.ts": ["LogFields", "LogLevel", "Logger", "LoggerOptions", "createLogger"],

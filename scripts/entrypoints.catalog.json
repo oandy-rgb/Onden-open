@@ -4667,7 +4667,7 @@
     },
     {
       "id": "be-browser-host",
-      "need": "要把後端跑在瀏覽器的 Web Worker 裡：一次只跑一個流程的佇列、把資料庫副本存到 OPFS／IndexedDB、替單一使用者登入",
+      "need": "要把後端跑在瀏覽器的 Web Worker 裡：一次只跑一個流程的佇列、把資料庫存到 OPFS／IndexedDB（只寫改過的位元組）、替單一使用者登入",
       "area": "後端",
       "entry": [
         {
@@ -4686,6 +4686,12 @@
           "file": "packages/backend/src/browser/snapshotStore.ts",
           "exports": [
             "openSnapshotStore"
+          ]
+        },
+        {
+          "file": "packages/backend/src/browser/databaseFiles.ts",
+          "exports": [
+            "openDatabaseFiles"
           ]
         },
         {

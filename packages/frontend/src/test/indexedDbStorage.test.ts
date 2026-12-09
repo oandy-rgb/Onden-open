@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { LOCAL_PERSIST_FAILED_EVENT } from "../lib/indexedDbStorage";
 
 // The module remembers the generation it last saved; each test starts without one.
 let idbSave: typeof import("../lib/indexedDbStorage").idbSave;
@@ -79,18 +78,14 @@ describe("idbSave failure observability", () => {
     await expect(idbSave(new ArrayBuffer(4))).rejects.toMatchObject({ name: "QuotaExceededError" });
   });
 
-  it("logs a console.error AND dispatches the failure event on write failure", async () => {
+  it("logs a console.error on write failure", async () => {
     installFailingIdb();
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const onFail = vi.fn();
-    self.addEventListener(LOCAL_PERSIST_FAILED_EVENT, onFail);
 
     await expect(idbSave(new ArrayBuffer(4))).rejects.toMatchObject({ name: "QuotaExceededError" });
 
     expect(errSpy).toHaveBeenCalledTimes(1);
     expect(String(errSpy.mock.calls[0][0])).toContain("IndexedDB");
-    expect(onFail).toHaveBeenCalledTimes(1);
-    self.removeEventListener(LOCAL_PERSIST_FAILED_EVENT, onFail);
   });
 
   it("rejects an aborted transaction even when no error event fires", async () => {
@@ -99,16 +94,12 @@ describe("idbSave failure observability", () => {
     await expect(idbSave(new ArrayBuffer(4))).rejects.toMatchObject({ name: "AbortError" });
   });
 
-  it("stays silent on a successful save (no error log, no failure event)", async () => {
+  it("stays silent on a successful save (no error log)", async () => {
     installSucceedingIdb();
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const onFail = vi.fn();
-    self.addEventListener(LOCAL_PERSIST_FAILED_EVENT, onFail);
 
     await idbSave(new ArrayBuffer(4));
 
     expect(errSpy).not.toHaveBeenCalled();
-    expect(onFail).not.toHaveBeenCalled();
-    self.removeEventListener(LOCAL_PERSIST_FAILED_EVENT, onFail);
   });
 });

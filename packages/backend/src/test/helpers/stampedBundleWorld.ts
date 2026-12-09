@@ -51,12 +51,13 @@ const uuidFrom = (rng: Rng): string => { const hex = (n: number) => Array.from({
  *  sequence a seed draws, which two runs of one seed must repeat (seedReplay.integration.test.ts). */
 export type WriteOptions = { weights?: Partial<Record<Op, number>>; ids?: () => string; trace?: string[] };
 export type Op = "create" | "title" | "body" | "move" | "reorder" | "trash" | "undelete" | "purge" | "recreate"
-  | "attr" | "unattr" | "tagMake" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row";
+  | "attr" | "unattr" | "tagMake" | "tagShared" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row";
 /** The writes of the other tables (batch 2b-2a) are off by default, so a seed of an earlier test draws the same writes as before; `ALL_TABLES` turns them on. */
 const DEFAULT_WEIGHTS: Record<Op, number> = { create: 18, title: 16, body: 16, move: 14, reorder: 10, trash: 8, undelete: 3, purge: 6, recreate: 5,
-  attr: 0, unattr: 0, tagMake: 0, tag: 0, untag: 0, point: 0, unpoint: 0, schemaKey: 0, row: 0 };
-/** Weights that also write attributes (set, unset), tags (made, applied, removed, a key of a tag's schema set or removed: a JSON key unit) and pointers (made, removed). */
-export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16 };
+  attr: 0, unattr: 0, tagMake: 0, tagShared: 0, tag: 0, untag: 0, point: 0, unpoint: 0, schemaKey: 0, row: 0 };
+/** Weights that also write attributes (set, unset), tags (made, applied, removed, a key of a tag's schema set or removed: a JSON key unit) and pointers (made, removed).
+ *  `tagShared` (issue #2553): a tag of a name any peer may pick, so two nodes make one tag apart; it changed what an older seed draws from these weights. */
+export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tagShared: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16 };
 const ATTR_KEYS = ["status", "rating", "colour"];
 /** The notes this peer purged, with the title each had: a recreate picks among them by title. */
 const purgedIds = new WeakMap<Peer, Array<{ id: string; title: string }>>();
@@ -164,6 +165,13 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
           line = `tagMake "${name}"`;
           await peer.call("POST", "/api/tags", { name });
           done.tagMake++;
+        } else if (op === "tagShared") {
+          // a name every peer may pick (no peer's name in it): two nodes that each make it as the owner before they exchange make ONE tag (derivedIdName.tag, issue #2553);
+          // where this node holds it already the route refuses (409), which is part of the run
+          const name = `shared-tag-${rng.int(2)}`;
+          line = `tagShared "${name}"`;
+          await peer.call("POST", "/api/tags", { name });
+          done.tagShared++;
         } else if ((op === "tag" || op === "untag" || op === "schemaKey") && mine.length) {
           const tags = inSeedOrder((await q<{ id: string; title: string }>(
             `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title ~ '-tag-' AND deleted_at IS NULL`, [peer.ws])).rows, (t) => t.title);

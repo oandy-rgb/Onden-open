@@ -23,7 +23,7 @@ const OWNED_ELSEWHERE: Readonly<Record<string, string>> = {
   actors_workspace_id_external_id_key: "this node's own: a sign-in link is a column no bundle carries (dbUnits.ts actors ownColumns; a snapshot sends a person's as NULL), and a bundle that brings one is refused (spine/actorsInBundles.ts, bundle_actor_not_allowed), so only links this node set meet here",
   actors_pending_invite_email_uq: "this node's own: an invitation's columns are never carried (snapshotTables.json actors `exclude`), so two rows clash on it only by this node's own writes",
   actors_invite_token_hash_uq: "this node's own: the same, an invitation's token is never carried (snapshotTables.json actors `exclude`)",
-  content_nodes_class_tag_workspace_parent_title_uq: "NO OWNER YET: two nodes that each make a tag of one name under one parent clash (bundle_unique_clash), in one piece and in segments; spine/stampedMerge/README.md 「接上傳輸前必須完成」 (the owner decides the rule)",
+  content_nodes_class_tag_workspace_parent_title_uq: "decided by the id for one person: a tag's id is derived from its place, its name and its maker (derivedIdName.tag, the owner's rule of 2026-12-09, issue #2553), so one person's two nodes that each make a tag of one name under one parent make one row. Left (bundle_unique_clash): two PEOPLE's tags of one name (both to be kept and shown as \"name (2)\", pinned with it.fails), and a node whose derived id was taken (a random id); spine/stampedMerge/README.md 「接上傳輸前必須完成」",
 };
 
 type UniqueKey = { table: string; name: string; columns: string[] };

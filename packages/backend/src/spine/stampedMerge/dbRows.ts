@@ -20,6 +20,7 @@
 import { bumpMembershipEpoch, withSavepoint } from "../../db.js";
 import { sha256Hex } from "../../utils.js";
 import { isUuid } from "@onden/markdown";
+import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 import { bundleRefused } from "../bundleRefusal.js";
 import { liveNodeSql, tagNodeSql } from "../nodeSql.js";
 import { SLUG_CLAIM_FIELDS as CLAIM_FIELDS, settleReceivedSlugs } from "../noteSlugs.js";
@@ -31,6 +32,7 @@ import { rescueOfRow, unendedOfRow } from "./dbRescue.js";
 import type { ParentLink } from "./rules/moveCycle.js";
 import { type SpaceTreeRow, cutParents, notesOnLoops, spacesOfTree } from "./rules/space.js";
 import { type MergedRef, mergeDuplicateRefs } from "./rules/functionRefs.js";
+import { tagsMadeTwice } from "./rules/tagMadeTwice.js";
 import { type Cell, type Json, type Rejection, type Stamp, type Unit, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, compareStamps, inWinnerOrder, isGenesis, maximalHeads, stampKey } from "./unit.js";
 import {
   NOT_AN_EDIT_FIELDS, STAMP_COLS, mayKeepValue, STAR_PRESENT, UNIT_SOURCES, UPDATED_AT_OF_STAMPS, addressOfUnit, cellMetaOf, jsonSourceOf, jsonSourcesOf, labelsOf, quote, replicatedColumnsOf, rowMatchOf, sourceOf, stampOf, storeUnit, unitName, unitTextsSql,
@@ -1038,7 +1040,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
   await writeStructureLines(workspaceId, lines);
   if (notes) {
     const views = await orphansOf(workspaceId, merged);
-    report.orphaned = views.fixes; report.notices = views.notices;
+    report.orphaned = views.fixes; report.notices = [...views.notices, ...tagsMadeTwiceOf(merged)].sort((a, b) => (a.note + a.to + a.kind < b.note + b.to + b.kind ? -1 : 1));
     // the slugs are given after the notes' spaces are derived (storeMergedRows): a slug is unique among the live notes of a space. Each wants its unit's name (a restore
     // and a move made where they were written chose theirs there, and the write carries it)
     for (const x of slugRows) tree.slugs.add(x.i.row);
@@ -1099,6 +1101,18 @@ async function rowWithSameKey(workspaceId: string, src: RowSource, values: Recor
     return { row: hit.row, key: k.name, created: star ? stampOf(star) : { origin: GENESIS_STAMP_ORIGIN, seq: 0, wall: 0, counter: 0, author: null, device: null } };
   }
   return null;
+}
+
+/** The tags of this bundle a person made on two devices before they exchanged (rules/tagMadeTwice.ts `tagsMadeTwice`): a live tag row whose generation holds two creations.
+ *  Read from the merge's own result (the creations on `*`, each field's heads), so it is the same on every node that holds both. */
+function tagsMadeTwiceOf(merged: readonly Merged[]): Notice[] {
+  const tags = merged.filter((x) => x.m.exists && textOf(x.m.fields.get("type")) === TAG_NODE_TYPE).map((x) => {
+    const gen = generationOf(lifeOfRow(x.m.star));
+    const creations = x.m.star.filter((c) => !c.deleted && cellGeneration(c) === gen).map((c) => c.stamp);
+    const twoValued = [...x.m.fields].filter(([, u]) => new Set(u.filter((c) => !c.deleted && !c.valueless).map((c) => canonical(c.value))).size > 1).map(([f]) => f);
+    return { id: x.i.row, creations, twoValued };
+  });
+  return tagsMadeTwice(tags);
 }
 
 /** The notes a row of `src` names (its key columns and fields that point at content_nodes), from the values the bundle carries: what it hangs on. */

@@ -27,7 +27,7 @@ export const EXTERNAL_EVENT_NOTE_NAMESPACE = "7c1f2a9e-5b3d-4e8a-9c46-2d0b1a8f6e
 export const externalEventNoteIdName = (eventId: string): string => `external-event:${eventId}`;
 /** The namespace the ids of things Onden makes by itself are derived in (migration 201): the capture and skills tags, the
  *  site-settings tag and note, a workspace's default and system spaces, a person's personal space, the next occurrence of
- *  a recurring task and an RSS article. uuid v5 of `derivedIdName(...)` here, the same mechanism as a day note's id
+ *  a recurring task, an RSS article and a tag a person makes. uuid v5 of `derivedIdName(...)` here, the same mechanism as a day note's id
  *  (`DAY_NOTE_NAMESPACE`): two devices that each make one of these while offline make it with the same id, so a merge
  *  sees one row. A random v4, never change it: existing rows are found by this derivation. Migration 201 repeats it in SQL
  *  (`onden_uuid5`). */
@@ -48,6 +48,12 @@ export const derivedIdName = {
   rssArticle: (subscriptionId: string, guid: string): string => `rss-article/${subscriptionId}/${guid}`,
   /** The paragraph row (block_nodes) of an anchor: two nodes that each make the row for the same anchor make the same row (anchors proposal 2026-11-16, step 3). */
   blockNode: (workspaceId: string, anchorId: string): string => `block-node/${workspaceId}/${anchorId}`,
+  /** A tag a person makes, by its place, its name and who makes it (the owner's decision of 2026-12-09, issue #2553): ONE person who makes 「期中考」 under one
+   *  parent on two devices before they exchange makes ONE tag, and the merge joins what each device wrote on it field by field. Two people make two tags (the
+   *  rule for that is not done: the unique index on live tag names refuses such a bundle). `name` as stored (NFC, exact case: that index compares it so);
+   *  `parentId` null at the root; `creatorId` the maker's actor id. Taken already on this device (a tag of that name trashed, or renamed since): a random id,
+   *  as a day note does. */
+  tag: (workspaceId: string, parentId: string | null, name: string, creatorId: string): string => `tag/${workspaceId}/${parentId ?? ""}/${creatorId}/${name}`,
 };
 /** The title of the note a space's tasks with no day are written into. */
 export const TASKS_NOTE_TITLE = "任務";

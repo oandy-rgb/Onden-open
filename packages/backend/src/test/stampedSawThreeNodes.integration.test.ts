@@ -143,8 +143,9 @@ describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied col
     it(`seed ${seed} (replay: ONDEN_SAW_SEED=${BASE}): the same stamps and heads with the same saw on all three; one more round and a full resend store nothing`, async () => {
       const peers = await threePeers(open);
       const rng = makeRng(seed);
-      // purges and children made under notes another node deletes for good are what empty a column; moves after that write on the emptied column
-      const weights = { ...ALL_TABLES, create: 18, move: 16, purge: 10, recreate: 4, trash: 6, undelete: 3 };
+      // purges and children made under notes another node deletes for good are what empty a column; moves after that write on the emptied column. `tagShared`
+      // often enough that most seeds make one tag on two nodes apart (issue #2553: one row with two creations; printed below)
+      const weights = { ...ALL_TABLES, create: 18, move: 16, purge: 10, recreate: 4, trash: 6, undelete: 3, tagShared: 20 };
       for (let round = 0; round < 5; round++) {
         for (const p of peers) await writeFor(p, rng, 6, { weights });
         { const x = rng.pick(peers); await orphanOne(x, rng.pick(peers.filter((p) => p !== x)), rng); }
@@ -158,6 +159,11 @@ describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied col
       // how many units hold an id a foreign key emptied (kept on the stamp), and how many local writes were made over such a unit: printed, so a run shows it tried
       const kept = await Promise.all(peers.map((p) => onNode(p.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM sync_stamps WHERE workspace_id = $1 AND kept_value ? 'text'`, [p.ws])).rows[0]!.n))));
       console.log(`[saw] seed ${seed}: units keeping an emptied id on A, B, C: ${kept.join(", ")}`);
+      // tags of a name every node may pick (helpers/stampedBundleWorld.ts `tagShared`) made on two or three nodes apart: one row with more than one creation (issue #2553)
+      const madeTwice = await onNode(peers[0]!.node, async () => Number((await q<{ n: string }>(
+        `SELECT count(DISTINCT h.row_key)::text AS n FROM sync_stamp_heads h JOIN content_nodes c ON c.id::text = h.row_key
+          WHERE h.workspace_id = $1 AND h.table_name = 'content_nodes' AND h.field = '*' AND c.title LIKE 'shared-tag-%'`, [peers[0]!.ws])).rows[0]!.n));
+      console.log(`[saw] seed ${seed}: tags of one name made apart on more than one node: ${madeTwice}`);
       const saws = await Promise.all(peers.map(sawsOf));
       expect(saws[1], `seed ${seed}: B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
       expect(saws[2], `seed ${seed}: C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);

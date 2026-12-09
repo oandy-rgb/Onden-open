@@ -145,6 +145,25 @@ const search = (page, word) => page.evaluate(async (q) => (await (await fetch(`/
 const saveState = (page) => page.evaluate(async () => (await fetch("/api/browser-app/state")).json());
 const makeNote = (page, title) => page.evaluate(async (t) => (await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: t, markdown: "x" }) })).status, title);
 const savedAll = (page) => until(page, async () => { const s = await saveState(page); return !s.unsaved && s.lastSavedAt !== null; });
+/** Makes a note with the notes list's 建立 button and its dialog, and returns the new note's editor once it is the one on screen.
+ *  Until then the editor on screen is the note that was open before (the welcome note): a click and typing made in that moment
+ *  land in that note, and the new note then opens with its title focused (lib/cardTitleFocus), so the rest of the typing goes
+ *  into the title. That is the app doing what the person did, not a lost keystroke; the test waits as a person sees it:
+ *  the address names another note and its title field is the empty one of a new note. */
+async function newNoteEditor(p) {
+  const openNote = () => p.evaluate(() => new URLSearchParams(location.search).get("node"));
+  const before = await openNote();
+  await p.getByRole("button", { name: "建立", exact: true }).first().click();
+  await p.getByRole("dialog").getByRole("button", { name: "建立", exact: true }).click();
+  await p.waitForFunction((was) => {
+    const now = new URLSearchParams(location.search).get("node");
+    const title = document.querySelector(".obsidian-title-input");
+    return now !== null && now !== was && title !== null && title.value === "" && document.activeElement === title;
+  }, before, { timeout: 20_000 });
+  const editor = p.locator(".cm-content").first();
+  await editor.waitFor({ timeout: 20_000 });
+  return editor;
+}
 const shot = (page, name) => page.screenshot({ path: join(here, `failed-${engineName}-${name}.png`) }).catch(() => {});
 
 // ── The copy an older app left, planted in IndexedDB (the store the Safari path uses) ─────────────────────────────────
@@ -202,14 +221,7 @@ try {
   const title = `冒煙測試 ${Date.now()}`;
   if (!engineName.startsWith("mobile")) {
     await page.waitForTimeout(2_000); // the app's first landing (on the welcome note) has settled, as it has for a person who reads before typing
-    await page.getByRole("button", { name: "建立", exact: true }).first().click();
-    // The button opens the create popover: 建立 there makes the note. (The app opens on the welcome note, so the
-    // editor already on screen is NOT the new note: wait until the welcome note has made way for it.)
-    await page.getByRole("dialog").getByRole("button", { name: "建立", exact: true }).click();
-    await page.getByRole("heading", { name: "歡迎來到 Onden 試用版" }).waitFor({ state: "detached", timeout: 20_000 }).catch(() => {});
-    const editor = page.locator(".cm-content").first();
-    await editor.waitFor({ timeout: 20_000 });
-    await editor.click();
+    await (await newNoteEditor(page)).click();
     await page.keyboard.type(`# ${title}\n\n這是一則試用版的測試筆記。`);
   } else {
     await page.getByRole("button", { name: "捕捉", exact: true }).click();
@@ -668,12 +680,8 @@ try {
     {
       const o = await fresh();
       const word = `新筆記零秒${stamp}`;
-      if (!phone) {
-        await o.page.getByRole("button", { name: "建立", exact: true }).first().click();
-        await o.page.waitForTimeout(500);
-        await o.page.getByRole("button", { name: "建立", exact: true }).last().click();
-      }
-      await editorOf(o.page);
+      if (!phone) await (await newNoteEditor(o.page)).click();
+      else await editorOf(o.page);
       await o.page.keyboard.type(`# 標題${stamp}\n\n${word}`);
       await reload0(o.page);
       check(`${phone ? "text typed in a note" : "a new note with its text"}, reloaded at once (0 s), is back`, await foundSoon(o.page, word));

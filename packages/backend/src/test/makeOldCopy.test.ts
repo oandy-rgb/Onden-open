@@ -29,7 +29,7 @@ describe("schemaDifferences (what the tool's check is built on)", () => {
   const table = (columns: Record<string, { type: string; notNull: boolean; default: string | null }>) =>
     ({ columns, constraints: {}, indexes: {}, triggers: {}, policies: {}, rowSecurity: false });
   const catalog = (tables: SchemaCatalog["tables"], extra: Partial<SchemaCatalog> = {}): SchemaCatalog =>
-    ({ tables, functions: {}, views: {}, sequences: [], types: {}, unsteppable: {}, ...extra });
+    ({ tables, functions: {}, views: {}, sequences: {}, types: {}, unsteppable: {}, ...extra });
   const id = { type: "uuid", notNull: true, default: null };
 
   it("is empty for the same schema and names a table, a column and an object it cannot step back when they differ", () => {

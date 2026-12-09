@@ -89,7 +89,8 @@ type RowMerge =
     removed: boolean;
     /** What the merge says per unit that changed or now holds a conflict (`*` has the field name `*`). */
     events: { field: string; result: Omit<MergeResult, "deferred"> }[];
-    /** A row that no longer exists: the units written to it by someone in the generation it is in, with the stamp of the write (dbRescue.ts tells which the delete had not held). */
+    /** A row that no longer exists: the units written to it by someone in the generation it is in, with the stamp of the write, and what that generation's
+     *  creations gave its fields, as creation values (the core keeps them on `*`: store.ts creationValues). dbRescue.ts tells which the delete had not held. */
     leftOver: { field: string; cells: Cell[] }[];
     /** Per field, the writes of EARLIER generations that nothing ended (no delete of their generation held them): that generation's rescue (store.ts `rescue`, the
      *  owner's Q1; stampedRowsVsStore.test.ts), never shown, never a winner. Includes what an earlier creation gave a field, as a creation value. Reported AND
@@ -251,9 +252,9 @@ export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, 
   // values are not in any unit: each side says them, `valueOf`), listed as creation values the way the core keeps them (store.ts creationValues)
   const earlier = new Map<string, Cell[]>();
   const earlierCreations = star.filter((h) => !h.deleted && now.older(h) && !now.ended("*", h));
-  // a side says what an earlier creation gave only while that creation is the generation its own row is in (its row's columns are that creation's); once the
-  // side moved on, its row's columns are another creation's: the value is then the one stored with the creation's copy (an own unit, dbRows.ts keeps it)
-  const earlierValueOf = (h: Cell, field: string): string | null | undefined => {
+  // a side says what a creation gave only while that creation is the generation its own row is in (its row's columns are that creation's); once the side
+  // moved on, its row's columns are another creation's (or it has no row): the value is then the one stored with the creation's copy (an own unit, dbRows.ts keeps it)
+  const creationValueOf = (h: Cell, field: string): string | null | undefined => {
     for (const side of [incoming, local]) {
       if (!side?.star || !creationKeyOf(side.star).has(stampKey(h.stamp)) || !side.creation.has(field)) continue;
       if (generationOf(lifeOfRow(side.star)) === cellGeneration(h)) return side.creation.get(field);
@@ -263,7 +264,7 @@ export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, 
   for (const f of names) {
     const derived: Cell[] = [];
     for (const h of earlierCreations) {
-      const v = earlierValueOf(h, f);
+      const v = creationValueOf(h, f);
       if (v !== undefined && !now.ended(f, h)) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) });
     }
     const kept = maximalHeads([...derived, ...(olderOwn.get(f) ?? [])]);
@@ -288,7 +289,19 @@ export function mergeRow(rawLocal: RowState | undefined, rawIncoming: RowState, 
     if (r.outcome !== "same" || r.write || r.losers.length) events.push({ field: f, result: r });
   }
   const existedBefore = !!nowBefore?.exists;
-  const leftOver = exists ? [] : [...mergedOwn].map(([field, cells]) => ({ field, cells: [...cells] }));
+  // A row of its own that is gone keeps what its dead generation's creations gave beside that generation's writes, from whichever side still says it, on every
+  // node alike (issue #2538: the node that held the row alive under a creation kept its values, a node that took the creation after the row was gone kept nothing).
+  // What the delete held of them goes later, as for any write (dbRescue.ts unendedOfRow); a value an own write had seen is covered here (maximalHeads).
+  const leftOver: { field: string; cells: Cell[] }[] = [];
+  if (!exists) {
+    const dying = hung ? [] : star.filter((h) => !h.deleted && now.current(h));
+    for (const f of [...names].sort(SORT)) {
+      const derived: Cell[] = [];
+      for (const h of dying) { const v = creationValueOf(h, f); if (v !== undefined) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) }); }
+      const cells = derived.length ? settleHeads(maximalHeads([...derived, ...(mergedOwn.get(f) ?? [])]), rule) : mergedOwn.get(f);
+      if (cells?.length) leftOver.push({ field: f, cells: [...cells] });
+    }
+  }
   const pending = new Map<string, Cell[]>();
   if (exists && !hung) {
     const shown = generationOf(lifeOfRow(star));

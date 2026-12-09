@@ -7,6 +7,7 @@
 // yet (anchorsReplicated "round 10, 4 (stamps)", two and three nodes, it.fails; README 「接上傳輸前必須完成」, waiting for the owner's choice): a seed that empties a
 // parent and makes its row again under the same id before the child arrives somewhere is red here for that reason (seeds 989453, and 304781 on PR #2043's branch).
 // A red prints what each node holds that the other does not (whatDiffers), every unit of it, not the cut assertion message.
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -31,6 +32,19 @@ function whatDiffers(of: [string, string], against: [string, string]): string {
   return parts.map(([label, l]) => `\n  ${label} (${l.length}):\n    ${l.join("\n    ")}`).join("");
 }
 
+/**
+ * Whether `x` can delete `id` for good once it is in the trash: trashing takes the note's LIVE subtree and stops at a note already in the trash, and a live note
+ * under one (what an exchange can leave: 4.9, a delete and a move made apart) is still live afterwards, so the purge rightly refuses (live_descendant) and the
+ * step would not be the one orphanOne says it takes (seed 980034 of base 980033 picked such a note: B 3 > A 1 in the trash > A title 10 live).
+ * UNION, not UNION ALL: the stored parents can hold a loop (two moves made apart; 4.10 cuts it as a view, rules/moveCycle.ts, and writes nothing), and a walk
+ * down a loop that keeps every row it meets never ends. Seed 88737 (issue #2538) ran for 18 minutes and 3 GB there; a test's time limit cannot stop it, since
+ * PGlite runs the statement on the test's own thread. Each (note, under the trash) is met once, so the walk ends.
+ */
+const purgeableOn = (x: Peer, id: string) => onNode(x.node, async () => (await q(
+  `WITH RECURSIVE t AS (SELECT id, deleted_at IS NOT NULL AS under_trash FROM content_nodes WHERE parent_id = $1
+     UNION SELECT c.id, t.under_trash OR c.deleted_at IS NOT NULL FROM content_nodes c JOIN t ON c.parent_id = t.id)
+   SELECT 1 FROM t JOIN content_nodes n ON n.id = t.id WHERE t.under_trash AND n.deleted_at IS NULL LIMIT 1`, [id])).rows.length === 0);
+
 /** A note the generator made that both `x` and `y` hold alive: `y` makes a child under it and `x` deletes it for good (the product's way), before they exchange. When the
  *  delete reaches `y`, the foreign key empties the child's parent (its id kept on the stamp); later moves of the child write over that emptied column. */
 async function orphanOne(x: Peer, y: Peer, rng: ReturnType<typeof makeRng>): Promise<boolean> {
@@ -38,15 +52,8 @@ async function orphanOne(x: Peer, y: Peer, rng: ReturnType<typeof makeRng>): Pro
   const liveOn = (p: Peer) => onNode(p.node, async () => inSeedOrder((await q<{ id: string; title: string }>(
     `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND deleted_at IS NULL AND node_type = 'content' AND title ~ '^[ABC] (title )?[0-9]+$'`, [p.ws])).rows, (r) => r.title).map((r) => r.id));
   const onY = new Set(await liveOn(y));
-  // only a note `x` can delete for good once it is in the trash: trashing takes the note's LIVE subtree and stops at a note already in the trash, and a live
-  // note under one (what an exchange can leave: 4.9, a delete and a move made apart) is still live afterwards, so the purge rightly refuses (live_descendant)
-  // and the step would not be the one this helper says it takes (seed 980034 of base 980033 picked such a note: B 3 > A 1 in the trash > A title 10 live)
-  const purgeable = (id: string) => onNode(x.node, async () => (await q(
-    `WITH RECURSIVE t AS (SELECT id, deleted_at IS NOT NULL AS under_trash FROM content_nodes WHERE parent_id = $1
-       UNION ALL SELECT c.id, t.under_trash OR c.deleted_at IS NOT NULL FROM content_nodes c JOIN t ON c.parent_id = t.id)
-     SELECT 1 FROM t JOIN content_nodes n ON n.id = t.id WHERE t.under_trash AND n.deleted_at IS NULL LIMIT 1`, [id])).rows.length === 0);
   const both: string[] = [];
-  for (const id of await liveOn(x)) if (onY.has(id) && await purgeable(id)) both.push(id);
+  for (const id of await liveOn(x)) if (onY.has(id) && await purgeableOn(x, id)) both.push(id);
   if (!both.length) return false;
   const p = rng.pick(both);
   await onNode(y.node, () => y.call("POST", "/api/nodes", { title: `${y.name} orphan ${rng.int(1_000_000)}`, markdown: "made under a note the other node deletes", space_id: y.space, parent_id: p }));
@@ -86,6 +93,50 @@ describe.skipIf(!isTestDb)("a write relayed past a withheld one", () => {
   }, 600_000);
 });
 
+// Issue #2536 (seed 883142 of base 883141), written out. B's `have` of A stops before a write A withholds from it, so B's progress of A (what migration 240 adds
+// to a note's delete `seen`) is below A's later body edit, which B holds anyway: C wrote over that edit (its `saw` names it) and B took C's. B then deletes the
+// note for good. The delete held A's edit (the model's DeleteHeld is the `saw` a write on top of the heads would carry: unit.ts sawOf, C's `saw` included), but
+// a `seen` made only of the heads' own stamps and B's progress did not say so. A, which never took C's edit, kept its own as unended (with its value, since
+// migration 264), and B and C never held it again: the three did not converge.
+describe.skipIf(!isTestDb)("a delete holds what the heads it held had seen", () => {
+  it("A edits a note past a write it withholds from B, C edits over A's edit, B deletes the note for good: no node keeps A's edit; one more round and a full resend store nothing", async () => {
+    const peers = await threePeers(open);
+    const [a, b, c] = peers;
+    const note = randomUUID();
+    await onNode(b!.node, () => b!.call("POST", "/api/nodes", { id: note, title: "held through C", markdown: "# B\n\nfirst", space_id: b!.space }));
+    await exchange(b!, a!);
+    await exchange(b!, c!);
+    // A's write B may not see, then A's edit of the note: A's bundle to B withholds the first, so B's `have` of A (its progress) stays below the edit
+    await onNode(a!.node, () => writeAsOwner(a!, `UPDATE content_nodes SET title = 'withheld from the owner''s scope' WHERE id = $1`, [peers.secretNote]));
+    await onNode(a!.node, () => a!.call("PATCH", `/api/nodes/${note}`, { markdown: "# B\n\nfirst\nA's edit" }));
+    await exchange(a!, b!);
+    await exchange(a!, c!);
+    // C edits over A's edit; B takes C's (its body head is now C's, whose `saw` names A's edit)
+    await onNode(c!.node, () => c!.call("PATCH", `/api/nodes/${note}`, { markdown: "# B\n\nfirst\nA's edit\nC's edit" }));
+    await exchange(c!, b!);
+    await onNode(b!.node, async () => {
+      await b!.call("DELETE", `/api/nodes/${note}`);
+      const plan = (await b!.call("GET", `/api/nodes/${note}/purge-preview`)) as { ids: string[] };
+      await b!.call("POST", `/api/nodes/${note}/purge`, { expected_ids: plan.ids });
+    });
+    await exchange(b!, a!);
+    const bodyStamps = (p: Peer) => onNode(p.node, async () => (await q<{ origin: string; seq: string }>(
+      `SELECT origin, seq::text FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'
+       UNION ALL SELECT origin, seq::text FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [p.ws, note])).rows);
+    expect(await bodyStamps(a!), "B's delete held A's edit (C's edit, which B held, had seen it): A keeps nothing of the note's body").toEqual([]);
+    for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+    const saws = await Promise.all(peers.map(sawsOf));
+    expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+    expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+    for (const x of peers) for (const y of peers) if (x !== y) {
+      const again = await exchange(x, y);
+      expect({ stored: again.stored, created: again.created, removed: again.removed }, `${x.name} to ${y.name}, one more round`).toEqual({ stored: 0, created: 0, removed: 0 });
+      const all = await resendAll(x, y);
+      expect({ stored: all.stored, created: all.created, removed: all.removed }, `${x.name} to ${y.name}, everything again`).toEqual({ stored: 0, created: 0, removed: 0 });
+    }
+  }, 600_000);
+});
+
 describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied columns included", () => {
   // three fresh seeds, and 902 of base 900: the first that found a relayed write past a withheld one refused for ever (bundle_stamp_beyond_cut, fixed in this batch)
   for (const seed of [BASE, BASE + 1, BASE + 2, 902]) {
@@ -120,4 +171,78 @@ describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied col
       }
     }, 900_000);
   }
+});
+
+// Seed 434042 (issue #2538), written out. A note deleted for good is made again under its id on three nodes apart (its second generation); B and C see each other's
+// creation, B deletes the note for good, and A makes it again before that delete reaches it: B's delete did not hold A's creation. The model keeps what a creation
+// gave on its `*`, on every node (store.ts `rescue` lists it while no delete held it), so every node keeps A's values for the rescue list. Before, only a node that
+// held the row alive kept them, and only where they were heads of their own (A held C's creation too): B and C took A's creation after the row was gone and kept
+// nothing, and nothing ever sent the values again (the stamps are below every node's `have`).
+describe.skipIf(!isTestDb)("a note made again under one id on three nodes and deleted for good on one", () => {
+  const X = "c3c3c3c3-0000-4c3c-8c3c-c3c3c3c3c3c3";
+  const make = (p: Peer, title: string) => onNode(p.node, () => p.call("POST", "/api/nodes", { id: X, title, markdown: `${title} body`, space_id: p.space }));
+  const purge = (p: Peer) => onNode(p.node, async () => {
+    await p.call("DELETE", `/api/nodes/${X}`);
+    const plan = (await p.call("GET", `/api/nodes/${X}/purge-preview`)) as { ids: string[] };
+    await p.call("POST", `/api/nodes/${X}/purge`, { expected_ids: plan.ids });
+  });
+  /** The titles this node keeps of X's writes by `origin`, values and all (on its stamps or its heads). */
+  const titlesBy = (p: Peer, origin: string) => onNode(p.node, async () => (await q<{ v: string }>(
+    `SELECT kept_value->>'text' AS v FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'title' AND origin = $3 AND kept_value ? 'text'
+     UNION SELECT value FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'title' AND origin = $3 AND value IS NOT NULL
+     ORDER BY 1`, [p.ws, X, origin])).rows.map((r) => r.v));
+  it("B and C make it again and see each other's, B deletes it, A makes it again apart: every node keeps A's creation for the rescue list; also when A held only its own", async () => {
+    for (const aHeldC of [true, false]) {
+      const [a, b, c] = await threePeers(open);
+      const peers = [a!, b!, c!];
+      await make(a!, "X");
+      await exchange(a!, b!); await exchange(a!, c!);
+      await purge(a!);
+      await exchange(a!, b!); await exchange(a!, c!);
+      await make(b!, "B again"); await make(c!, "C again");
+      await exchange(c!, b!);
+      await purge(b!); // B holds its creation and C's, not A's (made below)
+      await make(a!, "A again");
+      await exchange(a!, b!); // B takes A's creation after the row is gone
+      if (aHeldC) await exchange(c!, a!); // A holds C's creation beside its own: the values that differ are heads of their own
+      await exchange(b!, a!); // A takes the delete over the row it holds alive
+      for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) expect((await exchange(x, y)).rejected).toEqual([]);
+      const saws = await Promise.all(peers.map(sawsOf));
+      expect(saws[1], `${aHeldC}: B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+      expect(saws[2], `${aHeldC}: C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+      const ofA = await nodeIdOf(a!);
+      for (const p of peers) expect(await titlesBy(p, ofA), `${aHeldC}: ${p.name} keeps the title A's creation gave, which B's delete had not held`).toEqual(["A again"]);
+    }
+  }, 900_000);
+});
+
+// Seed 88737 (issue #2538), written out: B moves P under Q while C moves Q under P. Once C's move reaches B, B's stored parents hold the loop (4.10 cuts it as a
+// view of the merged parents, rules/moveCycle.ts, and writes nothing), and the generator's check of what may be deleted for good walked down it for ever. The check
+// must end, and the step it chooses (delete P for good) must go through on the loop and settle on all three nodes. The time limit is the test's; the bound is the
+// walk's own (purgeableOn), since a statement that never ends cannot be stopped from the test.
+describe.skipIf(!isTestDb)("a loop of parents made by two moves apart", () => {
+  const P = "d4d4d4d4-0000-4d4d-8d4d-d4d4d4d4d4d4", Q = "e5e5e5e5-0000-4e5e-8e5e-e5e5e5e5e5e5";
+  it("B moves P under Q, C moves Q under P, C to B: B holds the loop, the check of P ends, P is deleted for good on B and all three settle alike", async () => {
+    const [a, b, c] = await threePeers(open);
+    const peers = [a!, b!, c!];
+    for (const [id, title] of [[P, "P"], [Q, "Q"]] as const) await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id, title, markdown: title, space_id: a!.space }));
+    await exchange(a!, b!); await exchange(a!, c!);
+    await onNode(b!.node, () => b!.call("PATCH", `/api/nodes/${P}`, { parent_id: Q }));
+    await onNode(c!.node, () => c!.call("PATCH", `/api/nodes/${Q}`, { parent_id: P }));
+    await exchange(c!, b!);
+    const parents = await onNode(b!.node, async () => (await q<{ id: string; parent: string | null }>(`SELECT id::text, parent_id::text AS parent FROM content_nodes WHERE id = ANY($1::uuid[]) ORDER BY id`, [[P, Q]])).rows);
+    expect(parents, "B stores both moves: the loop the generator met").toEqual([{ id: P, parent: Q }, { id: Q, parent: P }]);
+    const started = Date.now();
+    expect(await purgeableOn(b!, P), "nothing under P is in the trash").toBe(true);
+    expect(Date.now() - started, "the check ends at once").toBeLessThan(30_000);
+    await onNode(b!.node, async () => {
+      await b!.call("DELETE", `/api/nodes/${P}`);
+      const plan = (await b!.call("GET", `/api/nodes/${P}/purge-preview`)) as { ids: string[] };
+      await b!.call("POST", `/api/nodes/${P}/purge`, { expected_ids: plan.ids });
+    });
+    for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) expect((await exchange(x, y)).rejected).toEqual([]);
+    const saws = await Promise.all(peers.map(sawsOf));
+    expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+    expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+  }, 300_000);
 });

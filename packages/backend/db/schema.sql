@@ -3885,6 +3885,7 @@ INSERT INTO schema_migrations (version) VALUES ('260_stamp_parts') ON CONFLICT (
 INSERT INTO schema_migrations (version) VALUES ('262_stamp_generations') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('263_sync_peers_duty') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('264_values_without_their_row') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('270_delete_seen_includes_what_heads_saw') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -9605,3 +9606,24 @@ BEGIN
   IF p_table = 'content_nodes' AND NOT p_deleted AND NOT v_quiet AND p_field NOT IN ('*', 'sort', 'slug') THEN PERFORM sync_touch_updated_at(p_ws, p_key); END IF;
 END;
 $$ LANGUAGE plpgsql;
+
+-- 270: what a permanent delete had seen includes what the writes it held had seen (db/migrations/270_delete_seen_includes_what_heads_saw.sql)
+-- Migration 240's sync_row_seen, with what the row's stamps and heads had seen (`saws`) in each origin's number.
+CREATE OR REPLACE FUNCTION sync_row_seen(p_ws uuid, p_table text, p_key text) RETURNS jsonb AS $$
+  WITH u AS (
+    SELECT field, origin, seq FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND origin <> 'genesis'
+    UNION SELECT field, origin, seq FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND origin <> 'genesis'),
+  saws AS (
+    SELECT e.key AS origin, e.value::text::bigint AS seq
+      FROM (SELECT saw FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key
+            UNION ALL SELECT saw FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key) x,
+           jsonb_each(x.saw) e
+     WHERE jsonb_typeof(e.value) = 'number'),
+  progress AS (
+    SELECT key AS origin, value::text::bigint AS seq FROM jsonb_each(CASE WHEN p_table = 'content_nodes'
+      THEN sync_progress_seen(p_ws, NULLIF(current_setting(sync_stamp_setting(p_ws), true), '')::jsonb) ELSE '{}'::jsonb END)),
+  seen AS (SELECT origin, seq FROM u UNION ALL SELECT origin, seq FROM saws UNION ALL SELECT origin, seq FROM progress)
+  SELECT jsonb_build_object(
+    'seen', COALESCE((SELECT jsonb_object_agg(origin, m) FROM (SELECT origin, max(seq) AS m FROM seen GROUP BY origin) x), '{}'::jsonb),
+    'heads', COALESCE((SELECT jsonb_object_agg(field, hs) FROM (SELECT field, jsonb_agg(jsonb_build_array(origin, seq) ORDER BY origin, seq) AS hs FROM u GROUP BY field) y), '{}'::jsonb));
+$$ LANGUAGE sql STABLE;

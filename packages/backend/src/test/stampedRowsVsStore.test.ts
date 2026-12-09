@@ -9,18 +9,19 @@ import { type Store, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, 
 import { type Cell, type Stamp, type Unit, canonical, cellGeneration, stampKey } from "../spine/stampedMerge/unit.js";
 import { generationOf } from "../spine/stampedMerge/life.js";
 import { heldOnlyByCreation, mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
+import { rescueOfRow } from "../spine/stampedMerge/dbRescue.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 
 const T0 = 1_700_000_000_000;
 const row = { table: "note", row: "n" };
 const st = (origin: string, seq: number, wall: number): Stamp => ({ origin, seq, wall, counter: 0, author: origin, device: null });
 
-/** The writes of generations earlier than the row's that the store keeps (store.ts `rescue`, less the row's own generation when it is dead: that one is the
- *  intermediate state of batches 3–4, where a database keeps only a dead row's `*`). */
-function keptEarlier(store: Store): Map<string, Cell[]> {
+/** The writes of dead generations the store keeps (store.ts `rescue`): those of generations earlier than the row's, and with `dead` also those of the row's own
+ *  generation when it is dead (what a database stores of a row gone for good: dbRescue.ts unendedOfRow, creation values included, issue #2538). */
+function keptEarlier(store: Store, dead = false): Map<string, Cell[]> {
   const gen = generationOf(rowLife(store, row.table, row.row));
   const out = new Map<string, Cell[]>();
-  for (const { field, cell } of rescue(store, row.table, row.row)) if (cellGeneration(cell) < gen) (out.get(field) ?? out.set(field, []).get(field)!).push(cell);
+  for (const { field, cell } of rescue(store, row.table, row.row)) if (cellGeneration(cell) < gen || dead) (out.get(field) ?? out.set(field, []).get(field)!).push(cell);
   return out;
 }
 
@@ -30,7 +31,7 @@ function keptEarlier(store: Store): Map<string, Cell[]> {
 function peerStateOf(store: Store, rowWide = false): RowState {
   const star = store.get(addressKey({ ...row, field: STAR }));
   const creations = new Set((star ?? []).map((c) => stampKey(c.stamp)));
-  const earlier = keptEarlier(store);
+  const earlier = keptEarlier(store, true);
   const own = new Map<string, Unit>();
   const creation = new Map<string, string | null>();
   for (const f of new Set([...fieldsOf(store, row.table, row.row), ...earlier.keys()])) {
@@ -68,6 +69,18 @@ function keepsTheSame(a: Store, b: Store, label: string, rowWide = false): strin
     expect(keysOf(m.earlier), `${label}: what is listed of earlier generations`).toEqual(expected);
     const view = rowOf(store, row.table, row.row);
     expect(m.exists, `${label}: exists`).toBe(view.exists);
+    if (!view.exists) {
+      // a row gone for good: what the database lists of it (its own generation's writes and what that generation's creations gave, `leftOver`, with the earlier
+      // ones) is the store's rescue. The database's row-wide `seen` can say more than was held (dbRescue.ts header): it lists no more than the store, maybe less.
+      const own = new Map<string, Unit>(m.leftOver.map((x) => [x.field, x.cells] as const));
+      for (const [f, cells] of m.earlier) own.set(f, [...(own.get(f) ?? []), ...cells]);
+      const byField = new Map<string, Cell[]>();
+      for (const x of rescueOfRow(row.table, row.row, m.star, own)) (byField.get(x.field) ?? byField.set(x.field, []).get(x.field)!).push(x.cell);
+      const listed = keysOf(byField);
+      const all = keysOf(keptEarlier(store, true));
+      if (rowWide) expect(listed.filter((k) => !all.includes(k)), `${label}: listed of a row gone for good, row-wide`).toEqual([]);
+      else expect(listed, `${label}: listed of a row gone for good`).toEqual(all);
+    }
     if (view.exists) for (const [f, u] of view.fields) expect(canonical(m.fields.get(f)?.map((c) => c.value)), `${label}: ${f} shown`).toBe(canonical(u.map((c) => c.value)));
   }
   return expected;

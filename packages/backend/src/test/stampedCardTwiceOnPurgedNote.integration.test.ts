@@ -2,8 +2,9 @@
 // from other tests. A card's place on a board (`node_positions`, key: note + surface) is a row two nodes can make on their own under the same key. B and C each place
 // note N's card while A has already deleted N for good. A never holds the row; B and C lose it when A's purge reaches them (the cascade, and the delete trigger clears the
 // row's field units). Before the fix A stored a stamp and a head, without values, for every field of the two creations (it could not see that two of the three creation
-// values are equal), and B and C stored none: three units no exchange sent again. The rule now (README 「沒有那一列的欄位跟著 `*`」, dbRows.ts `dropFieldUnits`): a row
-// that is not on a node keeps only its `*` of its own table there, whichever way it came to be missing.
+// values are equal), and B and C stored none: three units no exchange sent again. The rule now (migration 273; permanent-delete redesign §2.4, the owner's Q10): a
+// card on a note deleted for good by a node that had not seen it is that note's rescue, so every node keeps its `*` and its fields WITH their values, the same on all
+// three, whichever way the row came to be missing (dbRows.ts keepWhatHangsOn reads a card the cascade is about to take; a card that arrives is stored the same way).
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -61,71 +62,73 @@ async function exchangeToTheEnd(a: Peer, b: Peer, c: Peer): Promise<void> {
   await settle(a, b, c);
 }
 
+/** The values a node keeps on the card's stamps and heads (field: value), the row being gone. */
+const keptValues = (p: Peer, note: string) => onNode(p.node, async () => (await q<{ k: string }>(
+  `SELECT field || ': ' || COALESCE(kept_value ->> 'text', '-') AS k FROM sync_stamps WHERE table_name = 'node_positions' AND row_key = $1 AND field <> '*'
+   UNION ALL SELECT field || ': ' || COALESCE(value, '-') FROM sync_stamp_heads WHERE table_name = 'node_positions' AND row_key = $1 AND field <> '*' ORDER BY 1`, [`${note}/${BOARD}`])).rows.map((r) => r.k));
+
 /** Every pair, both ways, three times. */
 async function settle(a: Peer, b: Peer, c: Peer): Promise<void> {
   for (let r = 0; r < 3; r++) for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) await exchange(x, y);
 }
-/** The card's units on A, B and C: the same on all three, nothing but the row's `*` (no node holds the row), and no node holds the card. */
-async function expectOnlyTheStar(a: Peer, b: Peer, c: Peer, note: string, names: Map<string, string>): Promise<string[]> {
+/** The card's units on A, B and C: the same on all three, its `*` and its fields each with a value (the note's rescue), and no node holds the card. */
+async function expectTheRescue(a: Peer, b: Peer, c: Peer, note: string, names: Map<string, string>): Promise<string[]> {
   for (const p of [a, b, c]) expect(await cardRow(p, note), `${p.name} holds no card of N`).toEqual([]);
   const [ua, ub, uc] = [await cardUnits(a, note, names), await cardUnits(b, note, names), await cardUnits(c, note, names)];
   expect(ub, "B against A").toEqual(ua);
   expect(uc, "C against A").toEqual(ua);
   expect(ua.length, "the row's own unit is there").toBeGreaterThan(0);
-  expect(ua.filter((u) => !u.startsWith("*")), "nothing but the row's own unit").toEqual([]);
+  const fields = ua.filter((u) => !u.startsWith("*"));
+  expect(fields.length, "the card's fields are kept (its note's rescue)").toBeGreaterThan(0);
+  expect(fields.filter((u) => u.includes("value null") && !u.startsWith("sub_canvas")), "every field kept with its value").toEqual([]);
+  expect(await keptValues(a, note), "the values are on the stamps, the same on all three").toEqual(await keptValues(b, note));
   return ua;
 }
 
 describe.skipIf(!isTestDb)("a card two nodes placed on their own, on a note a third deleted for good", () => {
-  it("after every pair has exchanged both ways: A, B and C hold the same stamps and heads of the card, only its `*`", async () => {
+  it("after every pair has exchanged both ways: A, B and C hold the same stamps and heads of the card, kept as the note's rescue", async () => {
     const { a, b, c, note, names } = await placeTwiceOnPurged();
     await exchangeToTheEnd(a, b, c);
-    await expectOnlyTheStar(a, b, c, note, names);
+    await expectTheRescue(a, b, c, note, names);
   }, 600_000);
 
   // the three controls of PR #1963 (each was the same on all three before the fix too, except the third)
-  it("control 1: only B places the card: the same on all three, only its `*`", async () => {
+  it("control 1: only B places the card: the same on all three, kept as the note's rescue", async () => {
     const { a, b, c, note, names } = await placeTwiceOnPurged({ onlyB: true });
     await settle(a, b, c);
-    await expectOnlyTheStar(a, b, c, note, names);
+    await expectTheRescue(a, b, c, note, names);
   }, 600_000);
 
-  it("control 2: the purge reaches B and C first (each loses its card), the cards meet after: the same on all three, only its `*`", async () => {
+  it("control 2: the purge reaches B and C first (each loses its card), the cards meet after: the same on all three, kept as the note's rescue", async () => {
     const { a, b, c, note, names } = await placeTwiceOnPurged({ purgeFirst: true });
     await settle(a, b, c);
-    await expectOnlyTheStar(a, b, c, note, names);
+    await expectTheRescue(a, b, c, note, names);
   }, 600_000);
 
-  it("control 3: B and C exchange first, then each sends to A: A keeps no field unit at once, and all three end the same", async () => {
+  it("control 3: B and C exchange first, then each sends to A: A keeps the cards at once, and all three end the same", async () => {
     const { a, b, c, note, names } = await placeTwiceOnPurged();
     await exchange(b, c); await exchange(c, b); await exchange(b, a); await exchange(c, a);
-    expect((await cardUnits(a, note, names)).filter((u) => !u.startsWith("*")), "A, as soon as the cards reach it").toEqual([]);
+    expect((await cardUnits(a, note, names)).filter((u) => !u.startsWith("*")).length, "A keeps the cards' fields as soon as they reach it").toBeGreaterThan(0);
     await settle(a, b, c);
-    await expectOnlyTheStar(a, b, c, note, names);
+    await expectTheRescue(a, b, c, note, names);
   }, 600_000);
 
-  // A node that stored the card the way the rule before this fix did (a stamp and a valueless head for each field) is not reached by an ordinary exchange (those
-  // stamps are below everyone's `have`): one full resend to it from a node that holds the row's `*` takes them away, and nothing else changes.
-  it("a node holding the old shape (three field units) is the same as the others after one full resend to it; an ordinary exchange leaves it", async () => {
+  // A node that stored the card without its values (the rule before migration 273: valueless copies) is not reached by an ordinary exchange (those stamps are below
+  // everyone's `have`): one full resend to it from a node that holds the values gives them back, and nothing else changes.
+  it("a node holding the card without its values is the same as the others after one full resend to it; an ordinary exchange leaves it", async () => {
     const { a, b, c, note, names } = await placeTwiceOnPurged();
     await exchangeToTheEnd(a, b, c);
-    const now = await expectOnlyTheStar(a, b, c, note, names);
+    const now = await expectTheRescue(a, b, c, note, names);
     const row = `${note}/${BOARD}`;
     await onNode(a.node, async () => {
-      for (const f of ["position", "look", "sub_canvas"]) {
-        await q(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value)
-          SELECT workspace_id, table_name, row_key, $3, origin, seq, hlc_wall, hlc_counter, author, device, false, '{}'::jsonb, NULL, '{"none": true}'::jsonb FROM sync_stamps
-          WHERE workspace_id = $1 AND table_name = 'node_positions' AND row_key = $2 AND field = '*'`, [a.ws, row, f]);
-        await q(`INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless)
-          SELECT workspace_id, table_name, row_key, $3, origin, seq, '', hlc_wall, hlc_counter, author, device, false, '{}'::jsonb, NULL, NULL, true FROM sync_stamp_heads
-          WHERE workspace_id = $1 AND table_name = 'node_positions' AND row_key = $2 AND field = '*'`, [a.ws, row, f]);
-      }
+      await q(`UPDATE sync_stamps SET kept_value = '{"none": true}'::jsonb WHERE workspace_id = $1 AND table_name = 'node_positions' AND row_key = $2 AND field <> '*'`, [a.ws, row]);
+      await q(`UPDATE sync_stamp_heads SET value = NULL, valueless = true WHERE workspace_id = $1 AND table_name = 'node_positions' AND row_key = $2 AND field <> '*'`, [a.ws, row]);
     });
-    expect((await cardUnits(a, note, names)).filter((u) => !u.startsWith("*")), "the old shape, planted on A").toHaveLength(6);
+    expect(await keptValues(a, note), "the old shape, planted on A").not.toEqual(await keptValues(b, note));
     await settle(a, b, c);
-    expect((await cardUnits(a, note, names)).filter((u) => !u.startsWith("*")), "an ordinary exchange does not reach it").toHaveLength(6);
+    expect(await keptValues(a, note), "an ordinary exchange does not reach it").not.toEqual(await keptValues(b, note));
     await resendAll(b, a);
-    expect(await expectOnlyTheStar(a, b, c, note, names), "after one full resend B to A").toEqual(now);
+    expect(await expectTheRescue(a, b, c, note, names), "after one full resend B to A").toEqual(now);
   }, 600_000);
 
   // Review of PR #1965, round 1, point 1, and XS9 of the permanent-delete redesign (§6.1; batch 3, migration 262): A deletes the day's note D for good; C takes the

@@ -80,56 +80,13 @@ describe.skipIf(!isTestDb)("what migration 215 adds to a save of a note with anc
   }
 });
 
-// Round 10, point 1: what keeps an emptied id on its stamp (migration 215 sync_keep_emptied_id, dbUnits.ts namesMissingRow / clearMissingRefs) costs a look-up on a
-// key, never a read of a whole table. A person's emptying of 50 tasks and 50 parents (「取消任務」, a move to the top level) reads about what it reads without those
-// triggers; a bundle that brings notes with a parent reads a few rows per note it brings. Both on a node that holds BULK more notes, so a read of the whole notes table
-// (what a comparison as text costs: no index on id::text) shows as BULK rows per look-up; on the small test world a table fits in one page and a scan costs no more.
+// Round 10, point 1: a bundle that brings notes with a parent reads a few rows per note it brings, never a whole table. (Migration 265 took away the triggers that
+// kept an emptied id, and the cost check of a person's emptying with them: no column a unit writes is emptied by the database any more.) On a node that holds BULK
+// more notes, so a read of the whole notes table shows as BULK rows per look-up; on the small test world a table fits in one page and a scan costs no more.
 const BULK = 3000;
 const bulkNotes = (ws: string, space: string) => seedQ(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown, space_id)
   SELECT gen_random_uuid(), $1, 'manual', 'content', 'bulk ' || g, 'keep-bulk-' || g, '', $2 FROM generate_series(1, $3::int) g`, [ws, space, BULK]);
-const KEEP_TRIGGERS = [["block_nodes_keep_emptied_id", "block_nodes"], ["content_nodes_keep_emptied_id", "content_nodes"]] as const;
-describe.skipIf(!isTestDb)("keeping an emptied id costs a look-up, not a table", () => {
-  /** On one node, two batches of 50 children with a task each: one emptied with the triggers disabled, the other with them (the same database, so the same plans). */
-  async function emptying(): Promise<{ without: number; withThem: number }> {
-    const node = await openNode("keep");
-    open.push(node);
-    const world = await buildSourceWorld(node);
-    const a = peerOf("A", node, world);
-    return onNode(node, async () => {
-      const batch = async (name: string) => {
-        const root = (await a.call("POST", "/api/nodes", { title: name, markdown: "", space_id: a.space })).id as string;
-        for (let i = 0; i < 50; i++) {
-          const kid = (await a.call("POST", "/api/nodes", { title: `${name} ${i}`, markdown: "", space_id: a.space, parent_id: root })).id as string;
-          await seedQ(`INSERT INTO block_nodes (workspace_id, note_id, block_ref, kind, label, text_cache, task_id) VALUES ($1, $2, $3, 'listItem', 't', 't', $4)`, [a.ws, root, `cost${i}`, kid]);
-        }
-        return root;
-      };
-      const [r1, r2] = [await batch("Off"), await batch("On")];
-      await bulkNotes(a.ws, a.space);
-      await q(`ANALYZE`);
-      const empty = async (root: string) => {
-        const s0 = await stats();
-        await withEventTransaction(a.ws, async () => {
-          await stampTransaction(a.ws, a.owner.id);
-          await q(`UPDATE block_nodes SET task_id = NULL WHERE note_id = $1`, [root]);
-          await q(`UPDATE content_nodes SET parent_id = NULL WHERE parent_id = $1`, [root]);
-        });
-        return (await stats()).read - s0.read;
-      };
-      for (const [t, table] of KEEP_TRIGGERS) await seedQ(`ALTER TABLE ${table} DISABLE TRIGGER ${t}`);
-      const without = await empty(r1);
-      for (const [t, table] of KEEP_TRIGGERS) await seedQ(`ALTER TABLE ${table} ENABLE TRIGGER ${t}`);
-      return { without, withThem: await empty(r2) };
-    });
-  }
-  it("a person empties 50 tasks and 50 parents: about the rows read without the triggers (a key look-up each at most)", async () => {
-    const { without, withThem } = await emptying();
-    console.log(`[emptied id cost] 50 tasks and 50 parents emptied: read without the triggers ${without}, with ${withThem}`);
-    // one look-up of the paragraph row's note per emptied task (its stamps are written: nothing kept); nothing for a parent a person empties
-    // (measured +50: before the look-up took its id into a variable, sync_column's volatile call kept it off the key index, +900 on this world)
-    expect(withThem - without).toBeLessThanOrEqual(100);
-  }, 600_000);
-
+describe.skipIf(!isTestDb)("a bundle of notes with a parent costs a look-up per note, not a table", () => {
   async function bundleOfParented(n: number): Promise<number> {
     const [na, nb] = [await openNode(`pa${n}`), await openNode(`pb${n}`)];
     open.push(na, nb);

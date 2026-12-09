@@ -16,7 +16,6 @@ import { GraduationCap, Sparkles, Layers } from "lucide-react";
 import type { FrontendModule, NoteHeaderActionProps } from "../types";
 import ReviewHomeSection from "./ReviewHomeSection";
 import { extractReviewCards } from "./reviewExtract";
-import { setNoteReviewCard } from "./reviewCard";
 import { noteHasReviewCards, noteIsReviewCard } from "./noteCardStatus";
 import { t } from "../../lib/i18n";
 import { noteStructure } from "../../lib/data";
@@ -59,14 +58,15 @@ export const reviewModule: FrontendModule = {
       keywords: ["study", "flashcard", "spaced", "review", "card"],
       // Both are shown by what the server said about this note: "make" until it is a card, "stop" once it is.
       available: (node) => noteIsReviewCard(node.id) !== true,
-      run: async ({ node }) => { await setNoteReviewCard(node.id, true); },
+      // The writer and its messages load when the command runs, not with the app (scripts/check-boot-bundle.mjs).
+      run: async ({ node }) => { await (await import("./reviewCard")).setNoteReviewCard(node.id, true); },
     },
     {
       id: "a-review-card-off",
       label: "Stop using this note as a review card",
       keywords: ["study", "flashcard", "spaced", "review", "card"],
       available: (node) => noteIsReviewCard(node.id) === true,
-      run: async ({ node }) => { await setNoteReviewCard(node.id, false); },
+      run: async ({ node }) => { await (await import("./reviewCard")).setNoteReviewCard(node.id, false); },
     },
     {
       // 抓題: Q:/A: blocks become child cards under the note.

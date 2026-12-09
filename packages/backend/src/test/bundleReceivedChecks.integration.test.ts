@@ -236,7 +236,7 @@ describe.skipIf(!isTestDb)("received anchors and paragraph rows are checked befo
       expect(r?.message, name).toContain("has its list of heads");
       expect(await unitOn(b), name).toEqual(before);
     }
-    // round 10, point 2: an emptied id kept on a unit that has no check of its own, and a value kept where none may be kept. Each is a well-formed life item (its
+    // round 10, point 2: an emptied id kept on a unit that has no check of its own, and a value kept where none may be kept (a key of a JSON column: since migration 273 every unit of a row may keep one). Each is a well-formed life item (its
     // destroyed key on the item, null) whose stamp is a write of its own (a number of the sender no other stamp carries, one part), so only keptProblem refuses it
     const life = (x: ChangeBundle, label: string, field: string, kept: string) => {
       const st = rowsOf(x, "note_anchor_places")[0]!.stamps[0]!;
@@ -245,7 +245,7 @@ describe.skipIf(!isTestDb)("received anchors and paragraph rows are checked befo
     };
     const kept: Array<[string, (x: ChangeBundle) => void]> = [
       ["a note's kept parent that is not an id", (x) => life(x, "content_nodes", "parent", "x")],
-      // a key of a JSON column never keeps its value on a stamp, of any row (dbUnits.ts mayKeepValue; migration 264's CHECK says the same)
+      // a key of a JSON column never keeps its value on a stamp, of any row (dbUnits.ts mayKeepValue; migration 273's CHECK says the same)
       ["a value kept on a key of a JSON column", (x) => life(x, "content_nodes.tag_schema", "key:x", "1")],
       ["a space's kept owner that is not an id", (x) => life(x, "spaces", "owner", "x")],
     ];
@@ -420,7 +420,8 @@ describe.skipIf(!isTestDb)("a received value of any carried table is checked, ev
     { name: "an empty title (the column is never empty)", field: "title", value: null, says: "never empty" },
     { name: "a hidden state that is not a boolean", field: "hidden", value: "perhaps", says: "not of its column's type" },
     { name: "a deleted state that is neither true nor false", field: "deleted", value: "2026-11-22", says: "neither true nor false" },
-    { name: "a parent that is not an id", field: "parent", value: "not-an-id", says: "not of its column's type" },
+    // the table's own rule says it before the column check (dbUnits.ts idsAreIds: a kept value of a row of its own is checked the same way)
+    { name: "a parent that is not an id", field: "parent", value: "not-an-id", says: "a parent that is not an id" },
     // review of PR #1940, round 2, point 2: an order key keyBetween refuses breaks every later insert under that parent; no honest node holds one
     { name: "an order key keyBetween does not accept (\"~\")", field: "sort", value: "~", says: "not one keyBetween accepts" },
     { name: "an order key keyBetween does not accept (\"a00\": the fraction ends in 0)", field: "sort", value: "a00", says: "not one keyBetween accepts" },

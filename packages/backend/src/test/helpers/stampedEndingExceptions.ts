@@ -13,17 +13,6 @@ export type PinnedFinding = { why: string; allows: (d: Difference, all: readonly
 const stampOf = (d: Difference, table: string, field: string) => (d.kind === "stamp" || d.kind === "head") && d.item.table_name === table && d.item.field === field;
 const resendStored = (d: Difference, table: string, field?: string) =>
   d.kind === "stored" && d.step === "full resend" && d.unit !== null && d.unit.table === table && (field === undefined || d.unit.field === field);
-/** A note's value that differs from another node's only in `parent`, on a row whose `parent` stamp one node holds and the other not (the row the cleared parent is on);
- *  `stampToo: false`: the stamps are the same on both and only the value differs (a node that caught up later took the stamp, but its row kept the parent). */
-const onlyParentDiffers = (d: Difference, all: readonly Difference[], stampToo = true): boolean => {
-  if (d.kind !== "value" || d.label !== "content_nodes") return false;
-  if (stampToo && !all.some((o) => o.kind === "stamp" && stampOf(o, "content_nodes", "parent") && o.item.row_key === d.row)) return false;
-  const other = all.find((o): o is Extract<Difference, { kind: "value" }> => o.kind === "value" && o.label === d.label && o.row === d.row && o.onlyOn === d.other && o.other === d.onlyOn);
-  if (!other) return false;
-  const rest = (text: string) => { const { parent, ...r } = JSON.parse(text) as Record<string, unknown>; return parent === undefined ? null : JSON.stringify(r); };
-  const [mine, theirs] = [rest(d.text), rest(other.text)];
-  return mine !== null && mine === theirs;
-};
 const ANCHOR_HEADS_FLIP: PinnedFinding = {
   why: "README 接上傳輸前必須完成: 錨點單位有兩個頭時，什麼都沒存的一輪或整份重送讓這台的錨點列換成另一個頭 (the anchor rows change though nothing is stored)",
   // an anchor row of a node that is another row after the two steps (the same anchor id before and after): not an anchor row that came or went
@@ -65,8 +54,6 @@ export const ENDING_FAILS: Record<string, PinnedFinding> = {
     ZEROS_WRITTEN_OUT,
   "nodeRenewal.integration.test.ts > what a snapshot names as the former ids of its source, and what a join takes from it > through the snapshot routes (the stream: hello and pages carry former), a restored and renewed server fills an empty database that then holds both of its ids":
     ZEROS_WRITTEN_OUT,
-  "stampedBundle.integration.test.ts > change bundles between two nodes > after both wrote without exchanging: the same rows, stamps and heads; taking a bundle again changes nothing; a second round holds":
-    { why: "README 接上傳輸前必須完成: 外鍵清空的欄位，被指的那一列之後以同一個 id 再建 (rng 11: A purges the world's \"Soon gone\", B, not knowing, moves two notes under it, A makes it again under its id; on A the two are at the top, on C, which catches up only in the ending, under it; the stamps are the same)", allows: (d, all) => onlyParentDiffers(d, all, false) },
 };
 
 // Tests meant to leave the nodes different (a bundle forged in a sender's name, a session's rows that stay on their node, a clock ahead, a node restored from a backup,

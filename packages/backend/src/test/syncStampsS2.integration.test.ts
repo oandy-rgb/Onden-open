@@ -169,14 +169,16 @@ describe.skipIf(!isTestDb)("write stamps on attributes, tags, edges, pointers an
         .toEqual([["tag", null, t], ["tag", t, null], ["tag", null, t]]);
     });
 
-    it("purging a note takes its tags along: each leaves a tombstone and a removal in the log", async () => {
+    // The tag's row goes with the note it hangs on: the local clean-up of the purge (migration 273, permanent-delete redesign §2.8, W24): no tombstone of its own is
+    // written (the note's delete ends it: it is a value of the note's generation, the owner's Q10), its stamps go, the log still says it went.
+    it("purging a note takes its tags along: no stamp of them is left, and a removal in the log", async () => {
       const id = await note();
       const t = await tag();
       await ok("PUT", `/api/nodes/${id}/tags/${t}`);
       await ok("DELETE", `/api/nodes/${id}`);
       const preview = await ok("GET", `/api/nodes/${id}/purge-preview`);
       await ok("POST", `/api/nodes/${id}/purge`, { expected_ids: preview.ids ?? [id] });
-      expect((await stampsOf("node_tags", `${id}/${t}`)).get("*")).toMatchObject({ deleted: true });
+      expect((await stampsOf("node_tags", `${id}/${t}`)).size).toBe(0);
       expect((await logOf("node_tags", id)).at(-1)).toMatchObject({ old_value: t, new_value: null });
     });
 

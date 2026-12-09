@@ -355,7 +355,7 @@ Obsidian 不支援連到引用、提示框、表格的**局部**，所以引用�
 - **收回原文**：子筆記文字放回原處、`^id` 還原成同一個（不另抽新的）；`syncBlockNodes` 看到文字回來就清掉 `detached_note_id`；
   復原獨立出去的事件（cascade）走同一條路，列與錨點都回原處。
 - **每個可見位置**（提案 §S4.3）：留在原處的段落沒有 `content_nodes` 列，所以不在左側樹、搜尋、git 備份、發布集合、向量裡另外出現（`blockAnchorsBatch1.integration.test.ts`「可見位置」）；
-  獨立出去的是真筆記，各處照一般筆記；`POST /api/query` 的段落查詢排除已獨立的列（`detached_note_id IS NULL`）。任務頁的 `block_ref` 對已獨立的列為空，點了開原筆記。
+  獨立出去的是真筆記，各處照一般筆記；`POST /api/query` 的段落查詢排除已獨立的列（`detached_note_id` 指向這台有的筆記才算已獨立；那則筆記被永久刪除時欄位留著 id、讀成沒有獨立出去，migration 265、`spine/taskIdentity.ts` `presentNoteIdSql`）。任務頁的 `block_ref` 對已獨立的列為空，點了開原筆記。
 - **「本篇的段落」**（資訊欄「標籤」分頁）：`GET /api/nodes/:id/paragraphs`（`services/blockAnchors/paragraphs.ts`）。依主題分組、巢狀、點了跳過去；
   已獨立的標「獨立成一篇」並開那篇（讀者沒有那篇的讀取權就只列出、不可點）；錨點 `lost` 的列在「找不到的段落」，資料全留，可「指定到這段」
   （`POST /api/nodes/:id/paragraphs/:blockId/reassign`，要寫入權，筆記內容與使用者看到的不同就 409）。離線時退回由筆記文字解析。

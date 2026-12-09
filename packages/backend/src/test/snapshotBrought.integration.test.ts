@@ -16,6 +16,7 @@
 //       form of `have` and of a bundle's header is refused with its own code, never read as labels.
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { q, withTransaction } from "../db.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { stampTransaction } from "../spine/stamps.js";
@@ -122,7 +123,7 @@ async function twoHeads(a: Peer, b: Peer): Promise<string> {
 /** A request through the routes, as the owner, on `p`'s database. */
 const on = (p: Peer, method: string, path: string, body?: unknown) => onNode(p.node, () => p.call(method, path, body));
 
-/** On A, a note moved by B under a parent A deleted for good without seeing the move: the emptied parent id is kept on the stamp (kept_value). */
+/** On A, a note moved by B under a parent A deleted for good without seeing the move: its parent column keeps that id (migration 265), nothing is kept on a stamp. */
 async function keptParent(a: Peer, b: Peer): Promise<string> {
   const [p, x] = [crypto.randomUUID(), crypto.randomUUID()];
   await on(a, "POST", "/api/nodes", { id: p, title: "Parent to purge", markdown: "", space_id: a.space });
@@ -180,7 +181,10 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     expect((await rows<{ n: string }>(a, `SELECT count(*)::text AS n FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'node_attributes' AND row_key LIKE $2 AND NOT deleted`, [a.ws, `${hung}/%`]))[0]!.n).not.toBe("0");
     expect((await rows<{ n: string }>(a, `SELECT count(*)::text AS n FROM node_attributes WHERE node_id = $1`, [hung]))[0]!.n).toBe("0");
     expect((await rows<{ n: string }>(a, `SELECT count(*)::text AS n FROM sync_stamp_heads WHERE workspace_id = $1 AND row_key = $2 AND field = 'title'`, [a.ws, note]))[0]!.n).not.toBe("0");
-    expect((await rows<{ n: string }>(a, `SELECT count(*)::text AS n FROM sync_stamps WHERE workspace_id = $1 AND row_key = $2 AND kept_value IS NOT NULL`, [a.ws, kept]))[0]!.n).not.toBe("0");
+    expect((await rows<{ n: string }>(a, `SELECT count(*)::text AS n FROM sync_stamps WHERE workspace_id = $1 AND row_key = $2 AND kept_value IS NOT NULL`, [a.ws, kept]))[0]!.n).toBe("0");
+    const place = (await rows<{ p: string | null; shown: string | null }>(a, `SELECT c.parent_id::text AS p, ${presentNoteIdSql("c.parent_id")}::text AS shown FROM content_nodes c WHERE c.id = $1`, [kept]))[0]!;
+    expect(place.p, "the parent A deleted, as B wrote it").not.toBeNull();
+    expect(place.shown, "read at the top").toBeNull();
     const [aId, bId] = [await nodeIdOf(a), await nodeIdOf(b)];
     // the cases the review asked for are in what is copied: genesis stamps, B's tombstones with meta.space and meta.seen
     const bTombstones = await rows<{ meta: Record<string, unknown> | null }>(a, `SELECT meta FROM sync_stamps WHERE workspace_id = $1 AND origin = $2 AND deleted AND field = '*'`, [a.ws, bId]);

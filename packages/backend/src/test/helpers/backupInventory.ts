@@ -59,7 +59,7 @@ export const TASK_STATUSES_CONVERTED: Record<string, string> = {
   later: "read as todo and 「someday」, as the migration did; backups of today do not hold it",
 };
 
-/** Every table that has a column naming a note (a foreign key to content_nodes, or node_id / note_id / … ). */
+/** Every table that has a column naming a note (a foreign key to content_nodes, or node_id / note_id / parent_id / … ). */
 export const NODE_TABLES: Record<string, Coverage> = {
   content_nodes: restored("the notes, tags and tasks themselves (sidecars)"),
   node_attributes: restored("attributes in the sidecar"),

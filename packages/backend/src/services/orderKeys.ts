@@ -13,6 +13,7 @@
 import { evenOrderKeys, isValidOrderKey, keyBetween, orderKeyNeedsRespace } from "@onden/markdown/contract";
 import { sql } from "kysely";
 import { db } from "../dbKysely.js";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { sqlIdentifier } from "../sqlText.js";
 import { mutate } from "../spine/mutate.js";
 import { StatusError } from "../statusError.js";
@@ -40,10 +41,20 @@ type SiblingKey = { id: string; order_key: string; sort_order: number | null };
 
 // content_nodes and note_pointers have the same columns this file uses (pointers have no deleted_at: a pointer is
 // removed, not trashed), so the typed builder is written once against content_nodes and given either table's name.
-const siblingsOf = (table: OrderTable, workspaceId: string, parentId: string | null) =>
-  db.selectFrom(table as "content_nodes").where("workspace_id", "=", workspaceId)
-    .where("parent_id", parentId === null ? "is" : "=", parentId)
+/** The rows under `parentId` of `table`; for the top (null), the rows whose parent is none or a note that is not here (spine/taskIdentity.ts presentNoteIdSql). */
+const underParent = (table: OrderTable, parentId: string | null) =>
+  parentId === null ? sql<boolean>`${sql.raw(`${presentNoteIdSql(`${table}.parent_id`)} IS NULL`)}` : sql<boolean>`parent_id = ${parentId}`;
+/** The live rows under `parentId`. The top is read in two parts, rows with no parent and rows whose parent is not here, so the first part is
+ *  answered by content_nodes_order_idx (workspace_id, parent_id IS NULL) as before migration 265: one condition for both made every new top-level
+ *  note read every note of the workspace and probe each one's parent (versionCommitCost.integration.test.ts, 500 notes: 270,362 -> 785,712 rows of
+ *  content_nodes). The second part reads the workspace's notes that have a parent, and looks each parent up by its key. */
+const siblingsOf = (table: OrderTable, workspaceId: string, parentId: string | null) => {
+  const live = db.selectFrom(table as "content_nodes").selectAll().where("workspace_id", "=", workspaceId)
     .$if(table === "content_nodes", (qb) => qb.where("deleted_at", "is", null));
+  const rows = parentId !== null ? live.where("parent_id", "=", parentId)
+    : live.where("parent_id", "is", null).unionAll(live.where("parent_id", "is not", null).where(underParent(table, null)));
+  return db.selectFrom(rows.as("sibling"));
+};
 
 async function liveSiblings(table: OrderTable, workspaceId: string, parentId: string | null, exceptId?: string): Promise<SiblingKey[]> {
   return (await siblingsOf(table, workspaceId, parentId)
@@ -95,7 +106,7 @@ export async function keyForRestore(table: OrderTable, workspaceId: string, pare
  *  and so under one write stamp. Returns how many rows it wrote. Callers call it when `needsRespace(key)`; a read never does. */
 async function respaceSiblings(table: OrderTable, workspaceId: string, parentId: string | null): Promise<number> {
   const rows = await db.selectFrom(table as "content_nodes").select("id").where("workspace_id", "=", workspaceId)
-    .where("parent_id", parentId === null ? "is" : "=", parentId)
+    .where(underParent(table, parentId))
     .orderBy(sql`order_key COLLATE "C"`).orderBy(sql`order_stamp COLLATE "C"`).orderBy("id").execute();
   const ids = rows.map((r) => r.id);
   const keys = evenOrderKeys(ids.length);

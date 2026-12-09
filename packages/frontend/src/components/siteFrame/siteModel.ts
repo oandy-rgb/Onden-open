@@ -14,6 +14,7 @@ import { firstLine, isPlaceholderTitle, placeholderName } from "../../lib/noteLa
 import { siteRedirectsOf } from "../../lib/siteRedirects";
 import { withBlockIds } from "../../lib/publishedNode";
 import { formatSiteDay, makeT, type PublishedEdge, type PublishedNode, type SiteChrome } from "../templates";
+import { shownParentId } from "../../lib/utils";
 
 /** The v3 design as `/api/site` serves it: the saved design plus what was
  *  fixed at publish time (rows by Puck component of the old home page, rows by tag, tag names). */
@@ -282,7 +283,8 @@ export function noteTree(nodes: readonly PublishedNode[]): TreeItem[] {
   const ids = new Set(nodes.map((n) => n.id));
   const kids = new Map<string | null, PublishedNode[]>();
   for (const n of nodes) {
-    const key = n.parent_id && ids.has(n.parent_id) && n.parent_id !== n.id ? n.parent_id : null;
+    const parent = shownParentId(n, ids);
+    const key = parent !== n.id ? parent : null;
     kids.set(key, [...(kids.get(key) ?? []), n]);
   }
   const build = (parent: string | null, depth: number): TreeItem[] =>

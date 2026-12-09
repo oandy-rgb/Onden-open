@@ -4,6 +4,11 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "Making a note a review card needs a connection. Try again once you are online.": "把筆記做成複習卡需要連線，連上網路後再試一次。",
+  "This note is a review card now.": "這篇筆記現在是複習卡了。",
+  "This note already is a review card.": "這篇筆記本來就是複習卡。",
+  "This note is no longer a review card. Your schedule is kept.": "這篇筆記不再是複習卡；你的複習進度還留著。",
+  "This note was not a review card.": "這篇筆記本來就不是複習卡。",
   "{n} tasks created": "已建立 {n} 件任務",
   "A heading can't become a task. Put the words on a normal line first.": "標題不能做成任務，請先把文字放到一般的行。",
   "A quote can't become a task. Put the words on a normal line first.": "引用不能做成任務，請先把文字放到一般的行。",

@@ -23,6 +23,7 @@ import type { Unit } from "../spine/stampedMerge/unit.js";
 import { FIND_BUDGET, recoverAnchors, rehomeAnchor, renameAnchor, retireAnchor } from "../services/blockAnchors/index.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { stampTransaction } from "../spine/stamps.js";
+import { presentNoteIdSql } from "../spine/taskIdentity.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -784,15 +785,16 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     }, 900_000);
   }
 
-  // Round 9, point 2: a value is kept with its stamp only where a row goes with its note (ids). Another table's row this node does not hold because its note was
-  // deleted for good here keeps its stamps and none of the text they carried, and takes none from another node; a bundle sent again changes nothing. (A note whose
-  // space row is gone: the product never removes a space row, spaces.ts deleteSpace sets deleted_at, so no note is left without its space.)
+  // Round 9, point 2, under the rule of migration 273 (the owner's Q10): a row that hangs on a note deleted for good keeps, values and all, the writes the delete had
+  // not held (the note's rescue), the same on both nodes: B's attribute value, which A's delete never saw, is on A as on B. A key of a JSON column keeps none of its
+  // text (its value is its row's column, never kept on a stamp). Either way a bundle sent again changes nothing. (A note whose space row is gone: the product never
+  // removes a space row, spaces.ts deleteSpace sets deleted_at, so no note is left without its space.)
   /** Every place a stamp table could hold a text: kept values and heads' values. */
   const wordsOn = (p: Peer, words: string) => onNode(p.node, async () => Number((await q<{ n: string }>(
     `SELECT ((SELECT count(*) FROM sync_stamps WHERE workspace_id = $1 AND kept_value::text LIKE $2) + (SELECT count(*) FROM sync_stamp_heads WHERE workspace_id = $1 AND value LIKE $2))::text AS n`,
     [p.ws, `%${words}%`])).rows[0]!.n));
   for (const what of ["an attribute's value", "a key of a JSON column"] as const) for (const order of ORDERS) {
-    it(`round 9, 2: ${what} written on B where A deletes for good at the same time (${order}): A keeps none of its text, and nothing changes when everything is sent again`, async () => {
+    it(`round 9, 2: ${what} written on B where A deletes for good at the same time (${order}): ${what === "an attribute's value" ? "both keep it as the note's rescue" : "A keeps none of its text"}, and nothing changes when everything is sent again`, async () => {
       const { a, b } = await threeNodes(42);
       const words = "words that must not stay";
       {
@@ -804,15 +806,18 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
         await purge(a, note);
       }
       await settle(a, b, order);
-      expect(await wordsOn(a, words)).toBe(0);
+      if (what === "an attribute's value") {
+        expect(await wordsOn(a, words), "A keeps B's value its delete had not seen").toBe(1);
+        expect(await wordsOn(b, words), "B keeps the same").toBe(1);
+      } else expect(await wordsOn(a, words)).toBe(0);
       for (const p of [a, b]) expect(await keptOutside(p), p.name).toBe(0);
     }, 600_000);
   }
 
   // Round 10, point 7: the one unit of another table a full resend stored again in these tests (a probe of every table's stamps around `resendAll`, rounds 5 to 10).
-  // B sets an attribute of N and changes it; A deletes N for good; B's writes reach A after (B first). B, taking A's delete in a merge, loses the row by the cascade,
-  // and the delete trigger clears the row's field stamps; its creation stamp stays. A never holds the row, and keeps of it only its `*` too (dbRows.ts
-  // `dropFieldUnits`; before, A kept B's value stamps without values and B did not, and only a full resend made B store them). Both hold the same; a resend stores none.
+  // B sets an attribute of N and changes it; A deletes N for good; B's writes reach A after (B first). A's delete had not seen the attribute: it is N's rescue
+  // (migration 273, the owner's Q10), and both nodes keep its `*` and its fields, values on their stamps, alike (A, which never held the row, as B, which loses
+  // it to the cascade). Both hold the same; a resend stores none.
   it("round 10, 7: an attribute written on B, its note deleted for good on A (B first): both nodes hold the same node_attributes stamps, and a full resend stores none", async () => {
     const { a, b } = await threeNodes(48);
     const note = await newNote(a, "f9f2f9f2-f9f2-4f9f-8f9f-f9f2f9f2f9f2", "Its attribute");
@@ -823,7 +828,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const attrs = (p: Peer) => onNode(p.node, async () => (await q<{ r: string }>(
       `SELECT row_key || ' ' || field || ' ' || deleted || ' ' || origin || ':' || seq AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'node_attributes' ORDER BY 1`, [p.ws])).rows.map((x) => x.r));
     expect(await attrs(a)).toEqual(await attrs(b));
-    expect((await attrs(a)).filter((r) => r.startsWith(`${note}/`)).map((r) => r.split(" ")[1]), "of the attribute's row, only its `*`").toEqual(["*"]);
+    expect((await attrs(a)).filter((r) => r.startsWith(`${note}/`)).map((r) => r.split(" ")[1]), "the attribute's row is N's rescue: its `*` and its fields").toEqual(["*", "inheritable", "type", "value"]);
     expect((await resendAll(a, b)).stored).toBe(0);
   }, 600_000);
 
@@ -877,7 +882,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
   // offline, makes K under note P; A deletes P for good; A's delete reaches B (B's K loses its parent, its stamp keeps P); A makes P again under the same id (a day's
   // note has an id worked out from its day); B's K reaches A only now, and A makes K under P. Both nodes hold the same stamps, and K is under P on A and at the top on
   // B for ever. The direction: a column follows the heads a node holds and the rows it holds, and a row made later fills in a column its stamps kept the id of.
-  it.fails("round 10, 4: a parent emptied, then made again with the same id before the child arrives elsewhere: both nodes hold the child in the same place", async () => {
+  it("round 10, 4: a parent emptied, then made again with the same id before the child arrives elsewhere: both nodes hold the child in the same place", async () => {
     const { a, b } = await threeNodes(45);
     const p = await newNote(a, "f9d1f9d1-f9d1-4f9d-8f9d-f9d1f9d1f9d1", "A day");
     await exchange(a, b);
@@ -911,7 +916,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
     return { a, b, k, p };
   };
-  it.fails("round 10, 4 (stamps): a parent emptied, then made again with the same id before the child arrives elsewhere: both nodes hold the same stamps of K's parent", async () => {
+  it("round 10, 4 (stamps): a parent emptied, then made again with the same id before the child arrives elsewhere: both nodes hold the same stamps of K's parent", async () => {
     const { a, b, k } = await emptiedThenMadeAgain();
     expect(await parentStamps(b, k)).toEqual(await parentStamps(a, k));
   }, 600_000);
@@ -937,7 +942,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     for (let r = 0; r < 3; r++) for (const [x, y] of [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]] as const) await exchange(x, y);
     return { a, b, c, k, p };
   };
-  it.fails("round 10, 4 (stamps, three nodes): a parent emptied on two nodes, made again on the third before the child arrives there: all three hold the same stamps of K's parent", async () => {
+  it("round 10, 4 (stamps, three nodes): a parent emptied on two nodes, made again on the third before the child arrives there: all three hold the same stamps of K's parent", async () => {
     const { a, b, c, k } = await emptiedOnTwoMadeAgainOnThird();
     expect(await parentStamps(a, k)).toEqual(await parentStamps(c, k));
     expect(await parentStamps(b, k)).toEqual(await parentStamps(c, k));
@@ -947,7 +952,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
   // into C, with its task T under C, and both deleted for good: on the node where the database empties the task before it removes the row, sync_keep_emptied_id adds the
   // task's stamp row (a copy of the genesis creation, keeping T); where the row goes first, there is none. A genesis stamp is never above a `have`, so the exchange
   // never sends it; the whole state sent again does, and the receiver stores it. Nothing is refused. (Here A deletes T, then C; B, taking it, deletes C first: key order.)
-  it.fails("round 10, 5: a genesis row whose task follows its creation, its note and task deleted for good: the same stamps on both, even with everything sent again", async () => {
+  it("round 10, 5: a genesis row whose task follows its creation, its note and task deleted for good: the same stamps on both, even with everything sent again", async () => {
     const { a, b } = await threeNodes(46);
     const parent = await newNote(a, "f9e1f9e1-f9e1-4f9e-8f9e-f9e1f9e1f9e1", "Parent");
     const c = await newNote(a, "10000000-0000-4000-8000-0000000000e1", "Child");
@@ -1247,7 +1252,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
 
   // Item 10 of the transport proposal (own-node-transport-2026-11-22 §4.2), with every write stamped and the product's delete for good: A links a paragraph row to task
   // note T (a person's stamped write of the row's `task`) while B deletes T for good; both orders, then a third node that took neither until the end. The property on
-  // every node: the same stamps give the same rows (the row's task link empty, the id kept on its stamp), one more round stores nothing, a full resend stores nothing,
+  // every node: the same stamps give the same rows (the row's task link keeps the id, read as no task: migration 265), one more round stores nothing, a full resend stores nothing,
   // and nothing is refused (settle). A snapshot-joined late node is not tried: a node that took a bundle cannot be a snapshot's source yet (item 7, batch 2).
   for (const order of ORDERS) {
     it(`10 (stamped, product purge; ${order}): a row linked to a task note the other node deletes for good: the same rows and stamps on all three, nothing stored again`, async () => {
@@ -1263,15 +1268,15 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
       await settle(a, c, order); await settle(b, c, order);
       const rowsOf3 = await Promise.all([a, b, c].map(async (p) => (await replicated(p, note)).rows));
       expect(rowsOf3[1]).toEqual(rowsOf3[0]); expect(rowsOf3[2]).toEqual(rowsOf3[0]);
-      expect(rowsOf3[0]!.join()).toContain('"task": null');
+      expect(rowsOf3[0]!.join()).toContain(`"task": "${task}"`);
       const stamps3 = await Promise.all([a, b, c].map((p) => keyStamps(p, [row])));
       expect(stamps3[1]).toEqual(stamps3[0]); expect(stamps3[2]).toEqual(stamps3[0]);
-      expect(stamps3[0]!.join("\n")).toContain(task); // the id stays on the stamp (dbUnits.ts clearedOnDelete)
+      expect(stamps3[0]!.every((r) => r.endsWith(" -")), "no stamp keeps the id beside it: the column holds it (migration 265)").toBe(true);
     }, 600_000);
   }
 
-  // point 10 (round 9, point 1): a task note deleted for good on B before B receives the paragraph row that names it. B makes the row with its task link empty, as the
-  // database leaves it when the task goes (dbUnits.ts clearedOnDelete), and A empties its own when the deletion reaches it: the same rows on both. Pinned as wrong before.
+  // point 10 (round 9, point 1): a task note deleted for good on B before B receives the paragraph row that names it. B makes the row with its task link as written
+  // (migration 265: no foreign key empties it), and A keeps its own when the deletion reaches it: the same rows on both. Pinned as wrong before.
   it("10: a task note deleted for good on the receiver, then the line's row arrives: both nodes hold the same rows", async () => {
     const { a, b } = await threeNodes(11);
     const note = await newNote(a, "cfcfcfcf-cfcf-4fcf-8fcf-cfcfcfcfcfcf", "Purged task");
@@ -1281,5 +1286,112 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await onNode(b.node, () => seedQ(`DELETE FROM content_nodes WHERE id = $1`, [task]));
     await exchange(a, b); await exchange(b, a);
     expect((await replicated(b, note)).rows).toEqual((await replicated(a, note)).rows);
+  }, 600_000);
+
+  // Batch 5 of the permanent-delete redesign (migration 265): a column that names another row keeps the id its writer wrote, on every node, and a reader resolves it
+  // (spine/taskIdentity.ts presentNoteIdSql). The four cases the proposal names (§7 row 5): XS5, XS7, a task line whose task goes for good or comes back in a new
+  // generation, and a day's note opened again (the owner's Q4 甲).
+  /** Where `k` is on `p`: the id its parent column holds, and the parent a reader reads (null: at the top). */
+  const placeOf = (p: Peer, k: string) => onNode(p.node, async () => (await q<{ stored: string | null; shown: string | null }>(
+    `SELECT c.parent_id::text AS stored, ${presentNoteIdSql("c.parent_id")}::text AS shown FROM content_nodes c WHERE c.id = $1`, [k])).rows[0] ?? null);
+  /** Every stamp of `k`'s row on `p` (field, write, saw, what it kept). */
+  const rowStamps = (p: Peer, table: string, k: string) => onNode(p.node, async () => (await q<{ r: string }>(
+    `SELECT field || ' ' || deleted || ' ' || origin || ':' || seq || ' ' || saw::text || ' ' || COALESCE(kept_value::text, '-') AS r FROM sync_stamps
+      WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 ORDER BY 1`, [p.ws, table, k])).rows.map((r) => r.r));
+
+  it("XS5: a parent deleted for good on A leaves the child B made under it naming it on both nodes, read at the top, with no stamp written for it", async () => {
+    const { a, b } = await threeNodes(51);
+    const p = await newNote(a, "f9d5f9d5-f9d5-4f9d-8f9d-f9d5f9d5f9d5", "A day");
+    await exchange(a, b);
+    const k = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made offline", markdown: "", space_id: b.space, parent_id: p })).id as string);
+    const before = await rowStamps(b, "content_nodes", k);
+    await purge(a, p);
+    await exchange(a, b);
+    // B took the delete before A took K: the column keeps P's id, and nothing on B wrote a stamp for it
+    expect(await placeOf(b, k), "B").toEqual({ stored: p, shown: null });
+    expect(await rowStamps(b, "content_nodes", k), "B: K's stamps as B wrote them").toEqual(before);
+    await exchange(b, a);
+    expect(await placeOf(a, k), "A").toEqual({ stored: p, shown: null });
+    expect(await rowStamps(a, "content_nodes", k)).toEqual(await rowStamps(b, "content_nodes", k));
+  }, 600_000);
+
+  it("XS7: a node that joins by snapshot holds the child naming the parent that went, as a node that took the bundles does", async () => {
+    const { a, b, world } = await threeNodes(52);
+    const p = await newNote(a, "f9d6f9d6-f9d6-4f9d-8f9d-f9d6f9d6f9d6", "A day");
+    await exchange(a, b);
+    const k = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made offline", markdown: "", space_id: b.space, parent_id: p })).id as string);
+    await purge(a, p);
+    await exchange(b, a);
+    await exchange(a, b);
+    // D joins from A's snapshot: K's column holds P's id there too (it was not emptied because P is not in the snapshot)
+    const nd = await openNode("d");
+    open.push(nd);
+    await fillFrom(nd, world, await capture(a.node, world, 12_000));
+    const d = peerOf("D", nd, world);
+    expect(await placeOf(d, k), "D, by snapshot").toEqual({ stored: p, shown: null });
+    expect(await placeOf(b, k), "B, by bundle").toEqual({ stored: p, shown: null });
+    expect(await rowStamps(d, "content_nodes", k)).toEqual(await rowStamps(b, "content_nodes", k));
+  }, 600_000);
+
+  /** The task line of `note` on `p`: the id its row names, and the task a reader reads through it (null: no task). */
+  const taskLineOf = (p: Peer, note: string) => onNode(p.node, async () => (await q<{ stored: string | null; shown: string | null }>(
+    `SELECT b.task_id::text AS stored, ${presentNoteIdSql("b.task_id")}::text AS shown FROM block_nodes b WHERE b.workspace_id = $1 AND b.note_id = $2 AND b.task_id IS NOT NULL`, [p.ws, note])).rows);
+  const taskStatus = (p: Peer, task: string) => onNode(p.node, async () => (await q<{ v: string }>(
+    `SELECT value AS v FROM node_attributes WHERE node_id = $1 AND key = '_task_status'`, [task])).rows[0]?.v ?? null);
+
+  it("a task line whose task is deleted for good: the line keeps the id on both nodes and reads as no task", async () => {
+    const { a, b } = await threeNodes(53);
+    const note = await newNote(a, "f9d7f9d7-f9d7-4f9d-8f9d-f9d7f9d7f9d7", "Week");
+    await write(a, note, "Plan\n\n- [ ] send the draft {task}\n");
+    await exchange(a, b);
+    const [line] = await taskLineOf(a, note);
+    expect(line?.shown).toBeTruthy();
+    const t = line!.stored!;
+    // the task deleted for good while its line stays (a node that does so: one stamped delete of the row; the product's purge takes the line out of the note first)
+    await stampedSql(a, `DELETE FROM content_nodes WHERE id = $1`, [t]);
+    await exchange(a, b);
+    for (const x of [a, b]) expect(await taskLineOf(x, note), x.name).toEqual([{ stored: t, shown: null }]);
+    expect(await rowStamps(b, "block_nodes", (await onNode(b.node, async () => (await q<{ id: string }>(`SELECT id::text FROM block_nodes WHERE task_id = $1`, [t])).rows[0]!.id))))
+      .toEqual(await rowStamps(a, "block_nodes", (await onNode(a.node, async () => (await q<{ id: string }>(`SELECT id::text FROM block_nodes WHERE task_id = $1`, [t])).rows[0]!.id))));
+  }, 600_000);
+
+  it("a task line whose task is made again under its id (a new generation): the line reads the new task on both nodes, and the old task's state does not come back", async () => {
+    const { a, b } = await threeNodes(54);
+    const note = await newNote(a, "f9d8f9d8-f9d8-4f9d-8f9d-f9d8f9d8f9d8", "Week");
+    await write(a, note, "Plan\n\n- [ ] send the draft {task}\n");
+    await exchange(a, b);
+    const t = (await taskLineOf(a, note))[0]!.stored!;
+    await stampedSql(a, `UPDATE node_attributes SET value = 'done' WHERE node_id = $1 AND key = '_task_status'`, [t]);
+    await exchange(a, b);
+    expect(await taskStatus(b, t)).toBe("done");
+    await stampedSql(a, `DELETE FROM content_nodes WHERE id = $1`, [t]);
+    await exchange(a, b);
+    // A makes a task again under the same id (a node may: the id is free), a new generation with nothing of the old one
+    await onNode(a.node, () => a.call("POST", "/api/nodes", { id: t, title: "send the draft", markdown: "", space_id: a.space }));
+    for (let r = 0; r < 2; r++) { await exchange(a, b); await exchange(b, a); }
+    for (const x of [a, b]) {
+      expect(await taskLineOf(x, note), x.name).toEqual([{ stored: t, shown: t }]);
+      expect(await taskStatus(x, t), `${x.name}: the done state was the old generation's`).not.toBe("done");
+    }
+  }, 600_000);
+
+  it("a day's note opened again (Q4 甲): the note another device made under it comes back under it, its old tag does not, the same on both nodes", async () => {
+    const { a, b } = await threeNodes(55);
+    const tag = await onNode(a.node, async () => (await a.call("POST", "/api/tags", { name: "diary probe" })).id as string);
+    const day = await onNode(a.node, async () => (await a.call("POST", "/api/nodes", { id: "f9d9f9d9-f9d9-4f9d-8f9d-f9d9f9d9f9d9", title: "2026-12-03", markdown: "", space_id: a.space, tag_ids: [tag] })).id as string);
+    await exchange(a, b);
+    const k = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Meeting notes", markdown: "", space_id: b.space, parent_id: day })).id as string);
+    await purge(a, day);
+    await exchange(a, b);
+    expect(await placeOf(b, k), "B, while the day is gone").toEqual({ stored: day, shown: null });
+    const remade = await onNode(a.node, async () => (await a.call("POST", "/api/nodes", { id: day, title: "2026-12-03", markdown: "", space_id: a.space })).id as string);
+    expect(remade).toBe(day);
+    for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
+    const tagsOf = (x: Peer) => onNode(x.node, async () => (await q<{ t: string }>(`SELECT tag_id::text AS t FROM node_tags WHERE node_id = $1`, [day])).rows.map((r) => r.t));
+    for (const x of [a, b]) {
+      expect(await placeOf(x, k), x.name).toEqual({ stored: day, shown: day });
+      expect(await tagsOf(x), `${x.name}: the tag was the old day's`).toEqual([]);
+    }
+    expect(await rowStamps(b, "content_nodes", k)).toEqual(await rowStamps(a, "content_nodes", k));
   }, 600_000);
 });

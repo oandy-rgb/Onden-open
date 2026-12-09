@@ -16,6 +16,7 @@
 // the owner of the workspace and the person it belongs to (eventVisibility).
 // There is no undo of a record: editing it is the correction.
 
+import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { z } from "zod";
 import { localDateTimeId, localDayId, sqlLocalDay } from "../../localDay.js";
 import { getWorkspaceId, q, withSavepoint } from "../../db.js";
@@ -62,7 +63,8 @@ export const editFocusSchema = z.object({
 export const focusDaySchema = z.object({ day: whenDateField.optional() });
 
 type FocusRow = { id: string; actor_id: string; task_id: string | null; started_at: Date; ended_at: Date | null; note: string };
-const COLUMNS = `id::text, actor_id::text, task_id::text, started_at, ended_at, note`;
+// a task deleted for good leaves its id in the record (migration 265): it reads as a record on no task
+const COLUMNS = `id::text, actor_id::text, ${presentNoteIdSql("focus_sessions.task_id")}::text AS task_id, started_at, ended_at, note`;
 const toSession = (row: FocusRow): FocusSession => ({
   id: row.id, task_id: row.task_id, started_at: row.started_at.toISOString(), ended_at: row.ended_at?.toISOString() ?? null, note: row.note,
 });
@@ -213,8 +215,10 @@ export async function editFocus(authenticated: ActorCtx | null, id: string, inpu
         txMeta: { ui_context: "focus.edit" },
       },
       apply: async () => toSession((await q<FocusRow>(
-        `UPDATE focus_sessions SET started_at = $2, ended_at = $3, note = $4, task_id = $5, updated_at = now() WHERE id = $1 RETURNING ${COLUMNS}`,
-        [id, startedAt, endedAt, note, taskId])).rows[0]!),
+        // no task given: the column keeps what its writer wrote (a task not here reads as none in `row`, but the id stays: migration 265)
+        `UPDATE focus_sessions SET started_at = $2, ended_at = $3, note = $4, task_id = CASE WHEN $6::boolean THEN task_id ELSE $5::uuid END, updated_at = now()
+          WHERE id = $1 RETURNING ${COLUMNS}`,
+        [id, startedAt, endedAt, note, taskId, input.task_id === undefined])).rows[0]!),
     });
   });
 }

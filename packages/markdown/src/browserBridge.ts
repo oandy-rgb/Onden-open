@@ -16,9 +16,10 @@ export type BridgeRequest = {
 export type BridgeSaveState = {
   /** Where the saved copy is kept: "opfs" (a file), "indexeddb" (Safari without usable file access), "none" (private window: nothing is kept). */
   store: "opfs" | "indexeddb" | "none";
-  /** Epoch ms of the last copy that reached the store, or null before the first one. */
+  /** Epoch ms of the last save that reached the store, or null before the first one. */
   lastSavedAt: number | null;
-  /** What the last copy cost, for the person who wants to know why a page paused: milliseconds to make and write it, and its size. */
+  /** What the last save cost, for the person who wants to know why a page paused: milliseconds to take and write it, and the bytes it
+   *  wrote (a change record of a few KB, or now and then a whole image of the database). */
   lastCopyMs: number | null;
   lastCopyBytes: number | null;
   /** Changes made since that copy. */
@@ -35,7 +36,9 @@ export type BridgeSaveState = {
 };
 
 /** Why the worker could not start, so the page can say the right thing. */
-export type BootFailureKind = "newer-copy" | "upgrade-failed" | "other";
+/** "damaged-copy": what is stored cannot be read back into a database (a pointer, an image or a change record is damaged,
+ *  or Postgres does not start on it). The page offers its download and 「重新開始」. */
+export type BootFailureKind = "newer-copy" | "upgrade-failed" | "damaged-copy" | "other";
 
 /** What the start did to the saved copy, for one short line to the person. */
 export type BootReport = {
@@ -68,7 +71,9 @@ export type FromWorker =
   /** While the start runs the changes a closed page left in the log: how many are done of how many (the opening screen says so). */
   | { t: "replay-progress"; done: number; total: number }
   | { t: "boot-failed"; kind: BootFailureKind; message: string }
-  | { t: "copy"; id: number; data: ArrayBuffer | null }
+  /** `complete: false`: some changes after the saved image could not be applied, so `data` lacks the latest edits.
+   *  `data: null`: nothing to hand over — nothing stored (`unreadable: false`), or what is stored cannot be read (`unreadable: true`). */
+  | { t: "copy"; id: number; data: ArrayBuffer | null; complete: boolean; unreadable: boolean }
   | { t: "head"; id: number; status: number; statusText: string; headers: Array<[string, string]> }
   | { t: "chunk"; id: number; data: ArrayBuffer }
   | { t: "end"; id: number }

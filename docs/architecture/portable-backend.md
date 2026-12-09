@@ -146,7 +146,7 @@ ONDEN_DB_DRIVER=pglite DATABASE_URL=postgres://onden:onden@localhost:5432/onden_
 
 - 完整設計、數字與沒做到的項目：[browser-app.md](browser-app.md)。這一批對後端本身只加了**四個注入點**（第 4 批又加兩個：`useMediaFiles`、`useImageCodec`）（正式伺服器行為不變）：`db.ts` 的 `useDatabaseSnapshot`（首次開啟從打包好的快照開始）、`backgroundJobs.ts` 的 `useJobRunner`（週期工作經宿主的佇列）、`config.ts` 的 `setEnvironment`（宿主在 import 前設環境）、`dbPglite.ts` 的 `loadDataDir` 可回 `undefined`。其餘都在 `src/browser/`（worker 入口）與 `browser-shims/`（只在打包時用的 Node 替身）。
 - §3 的結論成立：串行堆疊 provider 在「所有請求與背景工作經同一佇列」下夠用；佇列放在 worker 入口（`src/browser/queue.ts`），不放進後端。
-- §5 的接口清單全部用上：`app.fetch`、`useContextProvider`、`useMigrationSource`、`ONDEN_DB_DRIVER`、快照；`ONDEN_PGLITE_DIR` 在瀏覽器版固定 `memory://`（持久化是整份副本，理由見 browser-app.md §4）。
+- §5 的接口清單全部用上：`app.fetch`、`useContextProvider`、`useMigrationSource`、`ONDEN_DB_DRIVER`、快照；`ONDEN_PGLITE_DIR` 在瀏覽器版固定 `memory://`；瀏覽器版另外交給 PGlite 一個會記下改了哪些位元組的記憶體檔案系統（`useDatabaseFilesystem`），存檔只寫改過的部分（理由見 browser-app.md §4）。
 - 第 1 批留下兩個過期的文件路徑註解（`dbMigrations.ts` 提到不存在的 `services/search/portableSearch.ts`、`app.ts` 提到已不存在的 `routes/rss.ts`）與一個過期的守門例外，這批順手修正（markdown 的 `dup-b2-constants.guard.test.ts` 因此從失敗變通過）。
 
 ## 9. 怎麼寫新查詢：`db`（有型別的 SQL）

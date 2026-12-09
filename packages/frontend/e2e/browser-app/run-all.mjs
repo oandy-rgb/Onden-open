@@ -117,6 +117,8 @@ const FEATURES = [
   ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["tabletViews.mjs"],
   // The local edition has no sign-out and no membership gate, even with a check that never finishes (2026-11-23 owner report).
   ["localEditionNoGate.mjs"], ["localEditionNoGate.mjs", "mobile-chrome"],
+  // The worker killed at random moments while edits keep coming: every edit answered "saved" is there after a reopen (2026-11-30, saving only what changed).
+  ["crashReopen.mjs"], ["crashReopen.mjs", "mobile-chrome"],
   // A task typed into a note shows on the 「功能」 panel within the save's own wait, not after the echo of the "changed" broadcast.
   ["taskPanelLatency.mjs"],
   // A 580k-character note (phone window, CPU slowed 4×): one key's input handling stays far below the seconds it took

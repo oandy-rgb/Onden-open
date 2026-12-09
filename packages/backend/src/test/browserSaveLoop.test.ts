@@ -1,32 +1,56 @@
-// When the browser worker writes a copy of its database (src/browser/saveLoop.ts), with fake time and a fake store.
+// When the browser worker saves its database (src/browser/saveLoop.ts), with fake time, fake files and a fake store.
+// "writes" are the saves the store took (a whole image or a change record); "copies" the times the loop took something
+// from the database's files.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeSaveState } from "@onden/markdown";
 import { createSerialQueue } from "../browser/queue.js";
-import { createSaveLoop, IDLE_BEFORE_SAVE_MS, MAX_UNSAVED_CHANGES, MAX_UNSAVED_MS } from "../browser/saveLoop.js";
-import type { SnapshotStore } from "../browser/snapshotStore.js";
+import { COMPACT_IDLE_MS, createSaveLoop, IDLE_BEFORE_SAVE_MS, MAX_UNSAVED_CHANGES, MAX_UNSAVED_MS } from "../browser/saveLoop.js";
+import { imageDue, type SnapshotStore, type StoredSizes } from "../browser/snapshotStore.js";
+import type { FileChange } from "../browser/fileFormats.js";
 
-function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boolean; hold?: () => Promise<void> } = {}) {
+type Written = { kind: "image" | "change"; label: string; journalSeq: number };
+
+function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boolean; hold?: () => Promise<void>; recordBytes?: number; imageBytes?: number; hasImage?: boolean } = {}) {
   let mark = 1;
-  const writes: Blob[] = [];
+  const writes: Written[] = [];
   const states: BridgeSaveState[] = [];
   let copies = 0;
+  let taken = 0;
+  // `hasImage`: the store already holds an image (a later start), so saves are change records from the first one.
+  const sizes: StoredSizes = { image: options.hasImage ? (options.imageBytes ?? 64 * 1024 * 1024) : null, records: 0, broken: false };
   const store: SnapshotStore = {
     kind: options.kind ?? "opfs",
-    copyFormat: "none",
     read: async () => undefined,
-    write: async (copy, _meta) => { await options.hold?.(); if (options.writeFails?.()) throw new Error("full"); writes.push(copy); },
+    async writeImage(_image, meta) {
+      await options.hold?.();
+      if (options.writeFails?.()) { sizes.broken = true; throw new Error("full"); }
+      writes.push({ kind: "image", label: `image-${writes.length + 1}`, journalSeq: meta.journalSeq });
+      Object.assign(sizes, { image: options.imageBytes ?? 64 * 1024 * 1024, records: 0, broken: false });
+    },
+    async appendChange(change, meta) {
+      await options.hold?.();
+      if (options.writeFails?.() || sizes.broken || sizes.image === null) { sizes.broken = true; throw new Error("full"); }
+      writes.push({ kind: "change", label: change.ops[0]?.path ?? "", journalSeq: meta.journalSeq });
+      sizes.records += options.recordBytes ?? 1000;
+      return options.recordBytes ?? 1000;
+    },
+    sizes: () => ({ ...sizes }),
     clear: async () => {},
   };
   const queue = createSerialQueue();
   const loop = createSaveLoop({
     queue,
     store,
-    copy: async (_format) => { copies++; return new Blob([`copy-${writes.length + 1}`]); },
+    files: {
+      pendingBytes: () => 1000,
+      takeChange: (): FileChange => { copies++; taken++; return { ops: [{ op: "mkdir", path: `/taken-${taken}` }], files: [] }; },
+      image: () => { copies++; return { parts: [], bytes: 1 }; },
+    },
     writeMark: async () => String(mark),
     report: (state) => states.push(state),
-    meta: () => ({ journalSeq: writes.length, schema: "x" }),
+    meta: () => ({ journalSeq: mark, schema: "x" }),
   });
-  return { loop, queue, writes, states, write: () => { mark++; }, mark: () => mark, copies: () => copies };
+  return { loop, queue, writes, states, sizes, write: () => { mark++; }, mark: () => mark, copies: () => copies };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -135,16 +159,17 @@ describe("save loop", () => {
   });
 
   it("with a write every 200 ms and a copy that takes 800 ms, copies come about every MAX_UNSAVED_MS, not back to back and not rarer", async () => {
-    const t = setup({ hold: () => new Promise<void>((resolve) => { setTimeout(resolve, 800); }) });
+    const t = setup({ hasImage: true, hold: () => new Promise<void>((resolve) => { setTimeout(resolve, 800); }) });
     await t.loop.afterJob();
     for (let elapsed = 0; elapsed < 60_000; elapsed += 200) {
       t.write();
       await t.queue.run(() => t.loop.afterJob());
       await vi.advanceTimersByTimeAsync(200);
     }
-    // 60 s: one copy per ~10.8 s is 5; many more would be the loop copying all the time, fewer would be a gap above the limit.
-    expect(t.writes.length).toBeGreaterThanOrEqual(5);
-    expect(t.writes.length).toBeLessThanOrEqual(7);
+    // 60 s: about one save per MAX_UNSAVED_MS plus the 800 ms write; many more would be the loop saving all the time, fewer a
+    // gap above the limit.
+    expect(t.writes.length).toBeGreaterThanOrEqual(Math.floor(60_000 / (MAX_UNSAVED_MS + 1_000)));
+    expect(t.writes.length).toBeLessThanOrEqual(Math.ceil(60_000 / MAX_UNSAVED_MS) + 1);
   });
 
   it("makes a copy once MAX_UNSAVED_CHANGES changes are not in one, long before the time limit (the log a reopen must replay stays short)", async () => {
@@ -227,6 +252,67 @@ describe("save loop", () => {
     await vi.advanceTimersByTimeAsync(IDLE_BEFORE_SAVE_MS + 10);
     expect(t.writes).toHaveLength(2);
     expect(t.loop.state().unsaved).toBe(false);
+  });
+
+  it("the first save is a whole image (the store has none); the saves after it are change records", async () => {
+    const t = setup();
+    await t.loop.afterJob();
+    for (let i = 0; i < 3; i++) { t.write(); await t.loop.afterJob(); await t.loop.flush(); }
+    expect(t.writes.map((w) => w.kind)).toEqual(["image", "change", "change"]);
+    expect(t.loop.state()).toMatchObject({ unsaved: false, failed: false, lastCopyBytes: 1000 });
+  });
+
+  it("after a change record could not be written, the next save is a whole image (the records no longer lead to the database)", async () => {
+    let fail = false;
+    const t = setup({ writeFails: () => fail });
+    await t.loop.afterJob();
+    t.write(); await t.loop.afterJob(); await t.loop.flush(); // the image
+    t.write(); await t.loop.afterJob();
+    fail = true;
+    await t.loop.flush();
+    expect(t.loop.state()).toMatchObject({ unsaved: true, failed: true });
+    fail = false;
+    await t.loop.flush();
+    expect(t.writes.map((w) => w.kind)).toEqual(["image", "image"]);
+    expect(t.loop.state()).toMatchObject({ unsaved: false, failed: false });
+    t.write(); await t.loop.afterJob(); await t.loop.flush();
+    expect(t.writes.map((w) => w.kind)).toEqual(["image", "image", "change"]);
+  });
+
+  it("records reach the store in the order they were taken, even when the first one is slow to write", async () => {
+    let release!: () => void;
+    let slow = false;
+    const t = setup({ hold: () => (slow ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve()) });
+    await t.loop.afterJob();
+    t.write(); await t.loop.afterJob(); await t.loop.flush(); // the image
+    slow = true;
+    t.write(); await t.loop.afterJob();
+    const first = t.loop.flush(); // taken now, its write held
+    await vi.advanceTimersByTimeAsync(5);
+    slow = false;
+    t.write(); await t.loop.afterJob();
+    const second = t.loop.flush(); // taken after the first, must be written after it
+    await vi.advanceTimersByTimeAsync(5);
+    expect(t.writes.map((w) => w.label)).toEqual(["image-1"]);
+    release();
+    await Promise.all([first, second]);
+    expect(t.writes.map((w) => w.label)).toEqual(["image-1", "/taken-1", "/taken-2"]);
+  });
+
+  it("records that have grown big are folded into a new image only once the page has been quiet for COMPACT_IDLE_MS", async () => {
+    // Each record is a quarter of the image: after one, an image is due "soon".
+    const t = setup({ imageBytes: 64 * 1024 * 1024, recordBytes: 16 * 1024 * 1024 });
+    await t.loop.afterJob();
+    t.write(); await t.loop.afterJob(); await t.loop.flush(); // the image
+    t.write(); await t.loop.afterJob(); await t.loop.flush(); // a big record
+    expect(imageDue(t.sizes, 0)).toBe("soon");
+    // Typing goes on: every change starts the quiet wait again, so no image yet.
+    for (let i = 0; i < 4; i++) { await vi.advanceTimersByTimeAsync(COMPACT_IDLE_MS - 1_000); t.write(); await t.loop.afterJob(); }
+    expect(t.writes.filter((w) => w.kind === "image")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(COMPACT_IDLE_MS + IDLE_BEFORE_SAVE_MS + 100);
+    expect(t.writes.map((w) => w.kind).slice(-1)).toEqual(["image"]);
+    expect(t.writes.filter((w) => w.kind === "image")).toHaveLength(2);
+    expect(t.loop.state()).toMatchObject({ unsaved: false, failed: false });
   });
 
   it("with no place to keep a copy it reports that and never claims a save", async () => {

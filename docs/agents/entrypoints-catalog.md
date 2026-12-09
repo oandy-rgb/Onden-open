@@ -2171,9 +2171,9 @@ const small = await imageCodec().reencode(bytes, 2400); // { bytes, ext }`
 - 取代：在 services 裡直接 import sharp
 - 為什麼：伺服器用 sharp（預設）；瀏覽器沒有 sharp，開機時用 useImageCodec 換成 createImageBitmap＋OffscreenCanvas（browser/imageCodec.ts，並套用相機的 EXIF 旋轉）。回傳的 ext 說明實際寫出的格式。
 
-### 要把後端跑在瀏覽器的 Web Worker 裡：一次只跑一個流程的佇列、把資料庫副本存到 OPFS／IndexedDB、替單一使用者登入
+### 要把後端跑在瀏覽器的 Web Worker 裡：一次只跑一個流程的佇列、把資料庫存到 OPFS／IndexedDB（只寫改過的位元組）、替單一使用者登入
 
-- 入口：`backend/src/browser/queue.ts`（`createSerialQueue`）；`backend/src/browser/saveLoop.ts`（`createSaveLoop`）；`backend/src/browser/snapshotStore.ts`（`openSnapshotStore`）；`backend/src/browser/localSession.ts`（`createLocalSession`）　項目 `be-browser-host`
+- 入口：`backend/src/browser/queue.ts`（`createSerialQueue`）；`backend/src/browser/saveLoop.ts`（`createSaveLoop`）；`backend/src/browser/snapshotStore.ts`（`openSnapshotStore`）；`backend/src/browser/databaseFiles.ts`（`openDatabaseFiles`）；`backend/src/browser/localSession.ts`（`createLocalSession`）　項目 `be-browser-host`
 - 寫法：`import { createSerialQueue } from "./browser/queue.js";
 import { app } from "./app.js";
 const request = new Request("http://localhost/api/bootstrap");

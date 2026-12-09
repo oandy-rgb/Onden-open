@@ -18,7 +18,7 @@
 // so WAL is recycled only by an explicit CHECKPOINT, and a wasm heap never shrinks. Measurements and the reasons for
 // each value: docs/architecture/browser-app.md §4.1.
 
-import type { PGlite, Results } from "@electric-sql/pglite";
+import type { PGlite, PGliteOptions, Results } from "@electric-sql/pglite";
 import type pg from "pg";
 import { log } from "./logger.js";
 
@@ -43,6 +43,11 @@ const PGLITE_SETTINGS: Readonly<Record<string, string>> = {
   temp_buffers: "2MB",
 };
 
+/** PGlite's own start parameters (single-user mode, no fsync, ...) with PGLITE_SETTINGS after them. */
+function pgliteStartParams(defaults: readonly string[]): string[] {
+  return [...defaults, ...Object.entries(PGLITE_SETTINGS).flatMap(([name, value]) => ["-c", `${name}=${value}`])];
+}
+
 /** The checkpointer single-user Postgres lacks: CHECKPOINT once more than max_wal_size of WAL was written since the
  *  last one, so the WAL segments are recycled instead of piling up (in memory in the browser, then in every whole copy
  *  it saves). Call it while holding the connection (no transaction open). Answers whether it checkpointed. */
@@ -64,6 +69,8 @@ export type PgliteSettings = {
   dataDir: string;
   /** A tar from dumpDataDir(): the first open starts from it instead of an empty database. */
   loadDataDir?: () => Promise<Blob | undefined>;
+  /** A file system of the host's own for the database directory (the browser worker's, browser/databaseFiles.ts); `dataDir` is then unused. */
+  fs?: () => PGliteOptions["fs"];
   /** How long connect() may wait for the connection before failing (a stuck holder, not a busy one). */
   connectTimeoutMs: number;
   /** The client of the transaction the caller is inside, if any (db.ts passes its context slot). */
@@ -78,7 +85,7 @@ export type PoolClientLike = {
   release: (err?: Error) => void;
 };
 
-export async function openPglite(settings: Pick<PgliteSettings, "dataDir" | "loadDataDir">): Promise<PGlite> {
+export async function openPglite(settings: Pick<PgliteSettings, "dataDir" | "loadDataDir" | "fs">): Promise<PGlite> {
   const [{ PGlite, types }, { vector }, { pgcrypto }, { pg_trgm }] = await Promise.all([
     import("@electric-sql/pglite"),
     import("@electric-sql/pglite-pgvector"),
@@ -86,10 +93,11 @@ export async function openPglite(settings: Pick<PgliteSettings, "dataDir" | "loa
     import("@electric-sql/pglite/contrib/pg_trgm"),
   ]);
   const start = await settings.loadDataDir?.();
+  const fs = settings.fs?.();
   const db = new PGlite(settings.dataDir, {
     extensions: { vector, pgcrypto, pg_trgm },
-    // PGlite's own start parameters stay (single-user mode, no fsync, ...); ours come after them.
-    startParams: [...PGlite.defaultStartParams, ...Object.entries(PGLITE_SETTINGS).flatMap(([name, value]) => ["-c", `${name}=${value}`])],
+    ...(fs ? { fs } : {}),
+    startParams: pgliteStartParams(PGlite.defaultStartParams),
     ...(start ? { loadDataDir: start } : {}),
     // Same as `pg`: bigint and numeric come back as strings (event cursors, parseBigintId).
     parsers: { [types.INT8]: (v: string) => v, [types.NUMERIC]: (v: string) => v },

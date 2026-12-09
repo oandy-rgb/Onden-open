@@ -2,7 +2,7 @@
 // Entry of the worker bundle (scripts/build-browser.mjs). Design: docs/architecture/browser-app.md.
 //
 //   page ──postMessage──▶ this worker ──▶ queue ──▶ app.fetch(request) ──▶ PGlite (memory)
-//                                                                    └──▶ saveLoop ──▶ OPFS / IndexedDB
+//                                                    databaseFiles ◀──┘ (what changed) ──▶ saveLoop ──▶ OPFS / IndexedDB
 //
 // env.ts and hostSetup.ts first: they set what db.ts, config.ts and requestContext.ts read at import time.
 import "./env.js";
@@ -12,7 +12,7 @@ import { DEVICE_FILE_EMPTY_PARAM, DEVICE_FILE_PATH } from "@onden/markdown/contr
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, BROWSER_APP_TEMP_PARAM, BROWSER_APP_LANG_PARAM, TEMP_SESSION_MEDIA_LIMIT_BYTES } from "@onden/markdown";
 import { app } from "../app.js";
 import { auth } from "../auth.js";
-import { getWorkspaceId, migrate, pglite, pool, useDatabaseSnapshot } from "../db.js";
+import { getWorkspaceId, migrate, pglite, pool, useDatabaseFilesystem, useDatabaseSnapshot } from "../db.js";
 import { listMigrations } from "../dbMigrations.js";
 import { loadWorkspaceClock, startWorkspaceClockReload } from "../services/workspaceTime.js";
 import { MODULES, backfillModuleImports, startModuleBackground } from "../modules/index.js";
@@ -23,6 +23,7 @@ import { log } from "../logger.js";
 import { createLocalSession } from "./localSession.js";
 import { unavailableInBrowserApp } from "./unavailable.js";
 import { openSnapshotStore, type SnapshotStore } from "./snapshotStore.js";
+import { copyForDownload, openDatabaseFiles } from "./databaseFiles.js";
 import { isJournaled, MAX_BODY_BYTES, openJournal, type Journal } from "./journal.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
 import { copyIsStored, createSaveLoop, type SaveLoop } from "./saveLoop.js";
@@ -84,16 +85,25 @@ async function boot() {
   const t0 = performance.now();
   // `worker.js?store=indexeddb` (the page passes its own ?store=indexeddb on) is the test hook for the IndexedDB path.
   const store = await storeReady;
-  // A copy that cannot be read is never replaced by the packaged one behind the person's back: boot fails and
-  // the page offers 「重新開始」 (reset) explicitly.
-  const saved = await store.read();
+  // A copy that cannot be read is never replaced by the packaged one behind the person's back: boot fails as
+  // "damaged-copy" and the page offers its download and 「重新開始」 (reset) explicitly.
+  const damaged = (error: unknown) => {
+    log.warn("browser", `the saved copy cannot be read: ${String(error)}`);
+    return bootFailure("damaged-copy", "the saved copy cannot be read");
+  };
+  const saved = await store.read().catch((error: unknown) => { throw damaged(error); });
   const firstOpen = saved === undefined;
-  useDatabaseSnapshot(async () => saved?.blob ?? packagedSnapshot());
+  // PGlite starts on files that already hold the saved database (its image and the changes after it); a first open has
+  // none and loads the packaged database instead.
+  const files = await openDatabaseFiles(saved, { track: store.kind !== "none" }).catch((error: unknown) => { throw damaged(error); });
+  useDatabaseFilesystem(() => files.filesystem);
+  useDatabaseSnapshot(async () => (saved ? undefined : packagedSnapshot()));
 
   // Is this copy one this build can open? A copy newer than the app is refused before anything is changed; an older
   // one is brought up to date in memory, and only after that works is it saved over (the old copy stays until then).
   const bundled = (await listMigrations()).map((m) => m.version);
-  const applied = await appliedMigrations();
+  // The first query starts Postgres: on files rebuilt from a saved copy, a failure here is that copy's.
+  const applied = await appliedMigrations().catch((error: unknown) => { throw saved ? damaged(error) : error; });
   const verdict = judgeSchema(applied, bundled);
   if (verdict.kind === "newer") throw bootFailure("newer-copy", "the saved copy was made by a newer version of the app");
   try {
@@ -128,17 +138,19 @@ async function boot() {
   const saveLoop = createSaveLoop({
     queue,
     store,
-    // Through the pool's own lock: a copy is never made while some transaction still holds the connection.
-    // CHECKPOINT first (straight on PGlite, the lock is held): changed pages go to their files and the WAL before them is
-    // dropped, so a copy holds one WAL segment, not every change since the last one (a restore: about 100 MB). It costs a
-    // few ms next to the copy's 100+ (browser-app.md §4.1).
-    copy: async (format) => {
+    files,
+    // Through the pool's own lock: a save is never taken while some transaction still holds the connection. This is also
+    // what makes `files.takeChange()` see every write: PGlite reports a query's writes when it ends, and every query goes
+    // through this pool (a query run straight on PGlite outside the queue and the pool would break that).
+    // PGlite reports its writes at the end of each query; asking once more before taking costs nothing and covers one that
+    // has not (databaseFiles.ts: a change is only what PGlite has reported).
+    hold: async (take) => {
       const held = await pglite!.connect();
-      try {
-        await database.exec("CHECKPOINT");
-        return (await database.dumpDataDir(format)) as Blob;
-      } finally { held.release(); }
+      try { await database.syncToFs(); return await take(); } finally { held.release(); }
     },
+    // Straight on PGlite (the pool's lock is held): the changed pages go to their files and the log can be recycled, so the
+    // image holds little log and opening it replays little.
+    beforeImage: async () => { await database.exec("CHECKPOINT"); },
     writeMark: async () => (await pglite!.query("SELECT txid_snapshot_xmax(txid_current_snapshot())::text AS mark")).rows[0].mark as string,
     report: (state) => post({ t: "save-state", state }),
     meta: () => ({ journalSeq: progress.executed, schema }),
@@ -425,9 +437,12 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
   if (message.t === "cancel") { void readers.get(message.id)?.cancel().catch(() => {}); return; }
   // These two work when the start failed too: they are how a person gets out of "the saved copy cannot be opened".
   if (message.t === "export-copy") {
-    const saved = await (await storeReady).read().catch(() => undefined);
-    const data = saved ? await saved.blob.arrayBuffer() : null;
-    post({ t: "copy", id: message.id, data }, data ? [data] : []);
+    // A read that fails is said as such ("unreadable"), not as "nothing saved".
+    const saved = await (await storeReady).read().then((found) => found ?? null, (error: unknown) => { log.warn("browser", `the saved copy cannot be read for download: ${String(error)}`); return "unreadable" as const; });
+    const copy = saved && saved !== "unreadable" ? await copyForDownload(saved) : null;
+    if (copy && !copy.complete) log.warn("browser", "some saved changes could not be applied: the download lacks the latest ones");
+    const data = copy ? await copy.file.arrayBuffer() : null;
+    post({ t: "copy", id: message.id, data, complete: copy?.complete ?? true, unreadable: saved === "unreadable" }, data ? [data] : []);
     return;
   }
   if (message.t === "reset") {

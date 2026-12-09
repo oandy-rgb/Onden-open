@@ -27,8 +27,10 @@ export type WorkerClient = {
   flush(): Promise<void>;
   /** Forget the saved copy; the next start begins from the packaged database. */
   reset(): Promise<void>;
-  /** The saved copy as stored (a database image, not notes), or null when there is none. Works after a failed start. */
-  exportCopy(): Promise<Blob | null>;
+  /** The saved copy as stored (a database image, not notes); null when there is none; "unreadable" when what is stored
+   *  cannot be read at all. Works after a failed start.
+   *  `complete: false`: the latest saved changes could not be applied, so `file` is an older copy without them. */
+  exportCopy(): Promise<{ file: Blob; complete: boolean } | null | "unreadable">;
   /** Take the file another device made into this (empty) copy. Resolves once it is taken in and saved here, or refused; `onProgress`
    *  hears how much of the file has been read. While it runs the worker answers nothing else (it holds its queue). Rejects with `WorkerLost` when the worker ends first. */
   joinFile(file: Blob, onProgress: (readBytes: number, totalBytes: number) => void): Promise<JoinFileResult>;
@@ -50,7 +52,7 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
   let nextId = 1;
   const pending = new Map<number, Pending>();
   const done = new Map<number, () => void>();
-  const copies = new Map<number, (data: ArrayBuffer | null) => void>();
+  const copies = new Map<number, (data: ArrayBuffer | null, complete: boolean, unreadable: boolean) => void>();
   const joins = new Map<number, { progress: (readBytes: number, totalBytes: number) => void; finish: (result: JoinFileResult) => void; lost: (error: Error) => void }>();
   const listeners = new Set<(state: BridgeSaveState) => void>();
   let saveState: BridgeSaveState | null = null;
@@ -66,7 +68,7 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
       case "ready": resolveReady(message); return;
       case "replay-progress": onReplayProgress?.(message.done, message.total); return;
       case "boot-failed": rejectReady(new WorkerStartFailure(message.kind, message.message)); return;
-      case "copy": copies.get(message.id)?.(message.data); copies.delete(message.id); return;
+      case "copy": copies.get(message.id)?.(message.data, message.complete, message.unreadable); copies.delete(message.id); return;
       case "save-state":
         saveState = message.state;
         for (const listener of listeners) listener(message.state);
@@ -130,9 +132,9 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
     request,
     flush: () => roundTrip("flush"),
     reset: () => roundTrip("reset"),
-    exportCopy: () => new Promise<Blob | null>((resolve) => {
+    exportCopy: () => new Promise<{ file: Blob; complete: boolean } | null | "unreadable">((resolve) => {
       const id = nextId++;
-      copies.set(id, (data) => resolve(data ? new Blob([data], { type: "application/x-tar" }) : null));
+      copies.set(id, (data, complete, unreadable) => resolve(data ? { file: new Blob([data], { type: "application/x-tar" }), complete } : unreadable ? "unreadable" : null));
       send({ t: "export-copy", id });
     }),
     joinFile: (file, progress) => new Promise<JoinFileResult>((finish, lost) => {

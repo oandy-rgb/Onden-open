@@ -198,7 +198,10 @@ async function plantCopy(page, copy, schema) {
 const storedCopy = (page) => page.evaluate(async () => {
   const request = indexedDB.open("onden-browser-app", 1);
   const db = await new Promise((ok, fail) => { request.onsuccess = () => ok(request.result); request.onerror = () => fail(request.error); });
-  const saved = await new Promise((ok, fail) => { const get = db.transaction("copies").objectStore("copies").get("database"); get.onsuccess = () => ok(get.result); get.onerror = () => fail(get.error); });
+  // The image is under "image" once this app has saved (key "database" then holds what an older app must refuse to open);
+  // a copy only an older app left is under "database".
+  const get = (key) => new Promise((ok, fail) => { const request = db.transaction("copies").objectStore("copies").get(key); request.onsuccess = () => ok(request.result); request.onerror = () => fail(request.error); });
+  const saved = (await get("image")) ?? (await get("database"));
   db.close();
   return saved ? { size: saved.bytes.byteLength, schema: saved.meta?.schema ?? "" } : null;
 });
@@ -898,6 +901,52 @@ try {
     check("the old data can be downloaded, byte for byte", path !== null && readFileSync(path).length === planted.size, `${planted.size} bytes`);
     const kept = await storedCopy(o.page);
     check("the failed upgrade left the stored copy as it was", kept?.size === planted.size && kept?.schema === planted.schema);
+    await o.context.close();
+  }
+
+  // ── 8b. What is stored is damaged: the page says so, the old data downloads (marked incomplete), and 重新開始 works ─────
+  {
+    // A whole image (the older copy's database) and, after it, one change record that cannot be applied (its bytes lie past
+    // the end of its file): reading the record works, rebuilding the database from it does not.
+    const copy = oldCopy("old");
+    const record = Buffer.from(execFileSync("npx", ["tsx", "-e", [
+      'import { encodeChange } from "./src/browser/fileFormats.ts";',
+      'const change = { ops: [], files: [{ path: "/PG_VERSION", size: 3, full: false, chunks: [{ at: 4096, data: new Uint8Array(8).fill(1) }] }] };',
+      'process.stdout.write(Buffer.from(encodeChange(change, { journalSeq: 0, schema: "" }, 1, 1)).toString("base64"));',
+    ].join("\n")], { cwd: backendDir, encoding: "utf8" }).trim(), "base64");
+    const o = await open();
+    await o.page.route("**/__copy.bin", (route) => route.fulfill({ body: copy.bytes, contentType: "application/octet-stream" }));
+    await o.page.route("**/__record.bin", (route) => route.fulfill({ body: record, contentType: "application/octet-stream" }));
+    await o.page.goto(`${site.base}favicon.svg`);
+    await o.page.evaluate(async (schema) => {
+      const bytes = await (await fetch("__copy.bin")).arrayBuffer();
+      const change = await (await fetch("__record.bin")).arrayBuffer();
+      const request = indexedDB.open("onden-browser-app", 1);
+      request.onupgradeneeded = () => { request.result.createObjectStore("copies"); };
+      const db = await new Promise((ok, fail) => { request.onsuccess = () => ok(request.result); request.onerror = () => fail(request.error); });
+      await new Promise((ok, fail) => {
+        const transaction = db.transaction("copies", "readwrite");
+        transaction.objectStore("copies").put({ bytes, type: "application/x-gzip", meta: { journalSeq: 0, schema }, generation: 1 }, "image");
+        transaction.objectStore("copies").put(change, "change-0000000001");
+        transaction.oncomplete = ok;
+        transaction.onerror = () => fail(transaction.error);
+      });
+      db.close();
+    }, copy.last);
+    const planted = await storedCopy(o.page);
+    await o.page.goto(`${site.base}?store=indexeddb`);
+    check("damaged stored data is explained as such", await o.page.getByText("存的資料讀不出來").first().waitFor({ timeout: 90_000 }).then(() => true, () => false));
+    const [download] = await Promise.all([o.page.waitForEvent("download"), o.page.getByRole("button", { name: "下載舊資料" }).click()]);
+    check("its old data downloads, named and said to be incomplete", download.suggestedFilename() === "onden-old-data-incomplete.tar"
+      && await o.page.getByText(/下載不完整/).first().waitFor({ timeout: 15_000 }).then(() => true, () => false), download.suggestedFilename());
+    const downloaded = await download.path();
+    check("the download is the image as a database directory (a tar holding PG_VERSION)", downloaded !== null && readFileSync(downloaded).includes(Buffer.from("PG_VERSION")));
+    const kept = await storedCopy(o.page);
+    check("the damaged copy was left as it was", kept?.size === planted.size && kept?.schema === planted.schema);
+    if (process.env.SMOKE_SHOTS) await o.page.screenshot({ path: join(process.env.SMOKE_SHOTS, `damaged-copy-${engineName}.png`) });
+    await o.page.getByRole("button", { name: "重新開始" }).click();
+    await o.page.getByRole("button", { name: "清掉並重新開始" }).click();
+    check("重新開始 opens on the sample notes", await o.page.getByText(SAMPLE_TEXT).first().waitFor({ state: "attached", timeout: 90_000 }).then(() => true, () => false));
     await o.context.close();
   }
 

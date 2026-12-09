@@ -24,9 +24,9 @@ export function writeBringState(state: BringState | null): void {
   if (state === null) removePref(PREFS.bringNotes); else setPref(PREFS.bringNotes, state);
 }
 
-/** Room the browser needs for a file's notes, as a guard before reading it (not a measurement of every case): the notes are kept as a copy
- *  of the whole database (about 64 MB for a copy that holds a handful of notes, `lastCopyBytes` in the state the worker reports) which is
- *  written next to the copy already saved, and the file's lines grow to roughly this much once they are rows and indexes. */
+/** Room the browser needs for a file's notes, as a guard before reading it (not a measurement of every case): taking a file in can end with a
+ *  whole image of the database (about 64 MB for a copy that holds a handful of notes) written next to the image already saved, and the file's
+ *  lines grow to roughly this much once they are rows and indexes. */
 const ROOM_FACTOR = 3;
 const DATABASE_COPY_BYTES = 128 * 1024 * 1024;
 

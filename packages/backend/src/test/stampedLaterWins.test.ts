@@ -3,10 +3,10 @@
 // under `keep`, every table's default, keep the loser as a conflict).
 import { describe, expect, it } from "vitest";
 import { type ConflictRules, type Store, STAR, createRow, deleteRow, effectiveUnit, mergeStore, parseAddress, rescue, rowOf, storeText, writeField } from "../spine/stampedMerge/store.js";
-import { type Cell, type ConflictRule, type Stamp, type Unit, conflictsOf, mergeUnit, settleHeads, writeUnit } from "../spine/stampedMerge/unit.js";
+import { type Cell, type ConflictRule, type Stamp, type Unit, conflictsOf, mergeUnit, ruleOfField, settleHeads, writeUnit } from "../spine/stampedMerge/unit.js";
 import { UNIT_SOURCES } from "../spine/stampedMerge/dbUnits.js";
-/** A table's rule as dbUnits.ts reads it for storeUnit/readUnit (its `conflictRuleOf`): the RowSource setting, else every head kept. */
-const conflictRuleOf = (label: string): ConflictRule => UNIT_SOURCES.find((u) => u.label === label)?.conflicts ?? "keep";
+/** A unit's rule as dbUnits.ts reads it (its `conflictRuleOf`): the table's setting, read per unit by unit.ts ruleOfField. */
+const conflictRuleOf = (label: string, field: string) => ruleOfField(UNIT_SOURCES.find((u) => u.label === label)?.conflicts, field);
 import { makeRng } from "./helpers/distSim/rng.js";
 
 const T0 = 1_700_000_000_000;
@@ -36,8 +36,8 @@ describe("settleHeads: one rule, read by the pure core and the database end", ()
     expect(settleHeads([b], "later-wins")).toEqual([b]);
   });
   it("rss_seen is the one table the database end settles so (dbUnits.ts conflictRuleOf)", () => {
-    expect(conflictRuleOf("rss_seen")).toBe("later-wins");
-    expect(conflictRuleOf("rss_mutes")).toBe("keep");
+    expect(conflictRuleOf("rss_seen", "seen")).toBe("later-wins");
+    expect(conflictRuleOf("rss_mutes", "keyword")).toBe("keep");
   });
   it("mergeUnit: two writes that had not seen each other, either way round: the later is the unit, no conflict, no loser; a system write is not held back", () => {
     for (const [local, incoming] of [[[a], [b]], [[b], [a]]] as const) {

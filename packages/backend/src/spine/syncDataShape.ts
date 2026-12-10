@@ -81,4 +81,8 @@
 // spaces.owner_actor_id have no foreign key that empties them, so a change bundle and a snapshot carry the id of a row the sender does not hold as it is (no
 // `kept_value.refs` on a `*`, no field stamp that keeps an emptied id: of 18's places that may keep a value, the units a foreign key empties are gone), and a reader
 // reads such a row as none. A node of version 18 would refuse to make the row (its foreign key) or empty the column on one node only.
-export const SYNC_DATA_SHAPE_VERSION = 19;
+// 25 (a note's touch is a unit, migration 280, issue #2554; the number after the ones open pull requests hold, 20 to 24, counted on main when it merges): a note has
+// the unit `touched` (touched_at: the time a write that changed no other counting unit gave its `updated_at`), kept as the later of two (dbUnits.ts
+// `conflicts: { touched: "later-wins" }`), and when its stamp is among the newest counting ones the note's `updated_at` is its value. A node of an earlier version
+// reads a bundle's `touched` stamp as no unit of its own and keeps the time it had: the two would sort "recently changed" differently, with nothing refused.
+export const SYNC_DATA_SHAPE_VERSION = 25;

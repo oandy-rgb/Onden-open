@@ -3889,6 +3889,7 @@ INSERT INTO schema_migrations (version) VALUES ('265_refs_read_at_read_time') ON
 INSERT INTO schema_migrations (version) VALUES ('270_delete_seen_includes_what_heads_saw') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('272_own_delete_in_its_generation') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('273_purge_clears_only_ended') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('280_note_touch_is_a_unit') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -10034,5 +10035,71 @@ BEGIN
     END LOOP;
   END IF;
   RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 280: a write that moves a note's updated_at without another counting unit leaves a `touched` stamp (db/migrations/280_note_touch_is_a_unit.sql)
+ALTER TABLE content_nodes ADD COLUMN IF NOT EXISTS touched_at timestamptz;
+
+-- TG_ARGV[0]: the note's units that count, as sync_stamp_trigger names them (its fields without `sort` and `slug`); TG_ARGV[1]: its JSON column whose keys count.
+CREATE OR REPLACE FUNCTION content_nodes_written_touch() RETURNS trigger AS $$
+BEGIN
+  IF OLD.updated_at IS NOT DISTINCT FROM NEW.updated_at OR OLD.touched_at IS DISTINCT FROM NEW.touched_at
+     OR sync_import_active(NEW.workspace_id) OR current_setting('onden.updated_at_touch', true) = 'on' THEN RETURN NEW; END IF;
+  IF EXISTS (SELECT 1 FROM sync_units_changed('content_nodes', OLD, NEW, TG_ARGV[0], TG_ARGV[1])) THEN RETURN NEW; END IF; -- its stamp sets the time
+  NEW.touched_at := CASE WHEN NEW.updated_at IS DISTINCT FROM OLD.touched_at THEN NEW.updated_at ELSE NEW.updated_at + interval '1 microsecond' END;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE TRIGGER content_nodes_written_touch BEFORE UPDATE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION content_nodes_written_touch('title=title,body=markdown,parent=parent_id,hidden=hidden,space=written_space_id,deleted=deleted_at,color=tag_color,type=node_type,presentation=presentation,touched=touched_at',
+    'content_nodes.tag_schema=tag_schema=key:');
+
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_insert AFTER INSERT ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_update AFTER UPDATE ON content_nodes FOR EACH ROW
+  WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.markdown IS DISTINCT FROM NEW.markdown
+     OR OLD.parent_id IS DISTINCT FROM NEW.parent_id OR OLD.order_key IS DISTINCT FROM NEW.order_key
+     OR OLD.hidden IS DISTINCT FROM NEW.hidden OR OLD.space_id IS DISTINCT FROM NEW.space_id
+     OR OLD.written_space_id IS DISTINCT FROM NEW.written_space_id
+     OR (OLD.deleted_at IS NULL) IS DISTINCT FROM (NEW.deleted_at IS NULL)
+     OR OLD.written_slug IS DISTINCT FROM NEW.written_slug
+     OR OLD.tag_color IS DISTINCT FROM NEW.tag_color OR OLD.node_type IS DISTINCT FROM NEW.node_type
+     OR OLD.presentation IS DISTINCT FROM NEW.presentation OR OLD.touched_at IS DISTINCT FROM NEW.touched_at)
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_delete AFTER DELETE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+
+-- Migration 232's function, with a note's `touched`: when its stamp is among the newest counting ones, the note's time is the value it carries.
+CREATE OR REPLACE FUNCTION sync_touch_row_updated_at(p_ws uuid, p_table text, p_key text, p_else timestamptz DEFAULT NULL) RETURNS void AS $$
+DECLARE v_wall bigint := sync_updated_at_wall(p_ws, p_table, p_key); v_at timestamptz; v_touched timestamptz;
+BEGIN
+  v_at := CASE WHEN v_wall IS NOT NULL AND v_wall > 0 THEN to_timestamp(v_wall / 1000.0) ELSE p_else END;
+  IF p_table = 'content_nodes' AND v_wall IS NOT NULL AND v_wall > 0 THEN
+    SELECT n.touched_at INTO v_touched FROM content_nodes n
+     WHERE n.id = p_key::uuid AND n.workspace_id = p_ws
+       AND EXISTS (SELECT 1 FROM sync_stamps st WHERE st.workspace_id = p_ws AND st.table_name = 'content_nodes' AND st.row_key = p_key AND st.field = 'touched'
+                      AND st.hlc_wall = v_wall AND st.origin <> 'genesis' AND COALESCE(st.meta->>'quiet', '') <> 'true');
+    IF v_touched IS NOT NULL THEN v_at := v_touched; END IF;
+  END IF;
+  IF v_at IS NULL THEN RETURN; END IF;
+  -- this write of the column is the rule's own: the triggers that read a write of it stand aside (else a row with no counting stamp would be put back and forth for ever)
+  PERFORM set_config('onden.updated_at_touch', 'on', true);
+  IF p_table IN ('content_nodes', 'function_refs', 'block_nodes') THEN
+    EXECUTE format('UPDATE %I SET updated_at = $3 WHERE id = $2::uuid AND workspace_id = $1 AND updated_at IS DISTINCT FROM $3', p_table) USING p_ws, p_key, v_at;
+  ELSIF p_table = 'node_attributes' THEN
+    UPDATE node_attributes SET updated_at = v_at WHERE node_id = split_part(p_key, '/', 1)::uuid AND key = substr(p_key, 38) AND workspace_id = p_ws AND updated_at IS DISTINCT FROM v_at;
+  ELSIF p_table = 'node_positions' THEN
+    UPDATE node_positions SET updated_at = v_at WHERE node_id = split_part(p_key, '/', 1)::uuid AND surface = substr(p_key, 38) AND workspace_id = p_ws AND updated_at IS DISTINCT FROM v_at;
+  ELSIF p_table = 'actor_module_settings' THEN -- "<actor id>/<tag id>"; the workspace is the tag's
+    UPDATE actor_module_settings SET updated_at = v_at WHERE tag_id = right(p_key, 36)::uuid AND actor_id = left(p_key, length(p_key) - 37) AND updated_at IS DISTINCT FROM v_at;
+  END IF;
+  PERFORM set_config('onden.updated_at_touch', '', true);
 END;
 $$ LANGUAGE plpgsql;

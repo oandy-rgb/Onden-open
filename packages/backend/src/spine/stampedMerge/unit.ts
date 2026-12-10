@@ -200,6 +200,12 @@ export const winnerOf = (unit: Unit): Cell => unit[0]!;
  *               always has the larger stamp (a hybrid clock ticks past what it saw), so the winner of the union is the winner of the winners.
  */
 export type ConflictRule = "keep" | "later-wins";
+/** A table's setting (dbUnits.ts RowSource `conflicts`): one rule for every unit of the table, or the units that keep only the later write by name (the others, and
+ *  `*`, keep every head). A unit named here is one no person has to judge and nothing reads beside its winner (a note's `touched`: migration 280). */
+export type TableConflicts = ConflictRule | { readonly [field: string]: "later-wins" };
+/** The rule of one unit of a table whose setting is `conflicts` (unset: every head is kept). */
+export const ruleOfField = (conflicts: TableConflicts | undefined, field: string): ConflictRule =>
+  typeof conflicts === "object" ? (Object.hasOwn(conflicts, field) ? conflicts[field]! : "keep") : (conflicts ?? "keep");
 /** The heads a unit keeps under `rule` (largest first, as `maximalHeads` gives them). */
 export const settleHeads = (unit: Unit, rule: ConflictRule = "keep"): Unit => (rule === "later-wins" && unit.length > 1 ? [unit[0]!] : unit);
 

@@ -16,7 +16,7 @@
 import { droppedBySeen } from "./remadeOverDelete.js";
 import { placedSort } from "./rules/place.js";
 import { generationOf, isAlive, lifeOfRow } from "./life.js";
-import { type Cell, type ConflictRule, type Json, type Rejection, type Saw, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, describeUnitChange, inWinnerOrder, mergeUnit, maximalHeads, sameGeneration, sawHolds, settleHeads, stampKey, rejectReason } from "./unit.js";
+import { type Cell, type TableConflicts, type Json, type Rejection, type Saw, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, describeUnitChange, inWinnerOrder, mergeUnit, maximalHeads, ruleOfField, sameGeneration, sawHolds, settleHeads, stampKey, rejectReason } from "./unit.js";
 
 /** A cell that can only be a creation's value for a field: no `saw` and no `meta` (a real write over a row always says what it saw, migration 205), not genesis. Which
  *  creation it follows is its stamp; whether that creation is still a head of `*` is the caller's question. Never true of a key of a JSON column (its first write has an
@@ -140,7 +140,7 @@ function nowOf(star: Unit | undefined, hung: HungGens | undefined): Now {
 /** The fields of a row as the state shows them: the creation's value for a field that has none of its own, and the own units beside it, of the generation that
  *  counts now (`nowOf`). */
 function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueOf: (head: Cell, field: string) => string | null | undefined, names: Iterable<string>,
-  rule: ConflictRule, now: Now): Map<string, Unit> {
+  rule: TableConflicts, now: Now): Map<string, Unit> {
   const out = new Map<string, Unit>();
   if (!star || !now.exists) return out;
   const alive = star.filter((h) => !h.deleted && now.current(h));
@@ -156,7 +156,7 @@ function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueO
       if (v !== undefined) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) });
     }
     const cells = [...derived, ...droppedBySeen(star, (own.get(field) ?? []).filter((c) => now.current(c) && !staleCreation(c, field)))];
-    if (cells.length) out.set(field, settleHeads(maximalHeads(cells), rule));
+    if (cells.length) out.set(field, settleHeads(maximalHeads(cells), ruleOfField(rule, field)));
   }
   // a row's parent and order key are one place (rules/place.ts): the key shown is one the parent's write set or had seen
   if (out.has("parent") && out.has("sort")) out.set("sort", placedSort(out.get("parent"), out.get("sort")!));
@@ -173,7 +173,7 @@ const SORT = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * winner has none shows nothing new (no event; dbRows.ts writes no column from it). Review of PR #1853, round 8: P1 a write says the same on every node that holds it,
  * P2 what a field shows is a function of its heads, P3 two nodes that exchanged to the end exchange nothing more and are never refused.
  */
-export function mergeRow(local: RowState | undefined, incoming: RowState, rule: ConflictRule = "keep", hung?: HungGens): RowMerge {
+export function mergeRow(local: RowState | undefined, incoming: RowState, rule: TableConflicts = "keep", hung?: HungGens): RowMerge {
   for (const c of [...(incoming.star ?? []), ...[...incoming.own.values()].flat()]) { const r = rejectReason(c); if (r) return { rejected: r }; }
   // a field's write is a value: a tombstone of a field is no write any node makes (storeUnit could not store it), so it is refused here, before anything is written
   for (const [f, u] of incoming.own) if (!isJsonKey(f) && u.some((c) => c.deleted)) return { rejected: "malformed", unit: f };
@@ -191,7 +191,7 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
   // what the table keeps of writes that had not seen each other (dbUnits.ts RowSource `conflicts`): the row's `*`, its own units and what its fields show alike
   // the `*` keeps its heads of every generation (a write covers only its own generation's: unit.ts covers), so every node holds the same `*` whatever it took first;
   // which of them count is `nowOf`
-  const allStar = settleHeads(local?.star && incoming.star ? maximalHeads([...local.star, ...incoming.star]) : (local?.star ?? incoming.star)!, rule);
+  const allStar = settleHeads(local?.star && incoming.star ? maximalHeads([...local.star, ...incoming.star]) : (local?.star ?? incoming.star)!, ruleOfField(rule, "*"));
   // a row that hangs on notes: its `*` is a value of its note's generation (the owner's Q10), and what its notes' delete held of it is ended like any other write.
   // Every `*` ended: nothing of the row is kept (`star` empty; dbRows.ts drops what this node held of it)
   const star = hung ? allStar.filter((c) => !nowOf(allStar, hung).ended(STAR_FIELD, c)) : allStar;
@@ -214,7 +214,7 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
     // a table's rule (later-wins) settles the heads of one generation, never a write of one generation against another's: the earlier ones are set apart, all of them
     const cells = [...(incoming.own.get(f) ?? []), ...(local?.own.get(f) ?? [])].filter((c) => !now.ended(f, c));
     const kept = cells.filter((c) => !now.older(c)), earlier = cells.filter((c) => now.older(c));
-    if (kept.length) mergedOwn.set(f, settleHeads(maximalHeads(kept), rule));
+    if (kept.length) mergedOwn.set(f, settleHeads(maximalHeads(kept), ruleOfField(rule, f)));
     if (earlier.length) olderOwn.set(f, earlier);
   }
   // the writes of earlier generations nothing ended: each field's rescue. An earlier creation that nothing ended gave its fields their values (the creation's
@@ -265,7 +265,7 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
     for (const f of [...names].sort(SORT)) {
       const derived: Cell[] = [];
       for (const h of dying) { const v = creationValueOf(h, f); if (v !== undefined) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) }); }
-      const cells = derived.length ? settleHeads(maximalHeads([...derived, ...(mergedOwn.get(f) ?? [])]), rule) : mergedOwn.get(f);
+      const cells = derived.length ? settleHeads(maximalHeads([...derived, ...(mergedOwn.get(f) ?? [])]), ruleOfField(rule, f)) : mergedOwn.get(f);
       if (cells?.length) leftOver.push({ field: f, cells: [...cells] });
     }
   }

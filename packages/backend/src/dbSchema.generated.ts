@@ -370,6 +370,7 @@ export interface ContentNodes {
   tag_color: string | null;
   tag_schema: Json | null;
   title: string;
+  touched_at: Timestamp | null;
   updated_at: Generated<Timestamp>;
   workspace_id: string;
   written_slug: string | null;

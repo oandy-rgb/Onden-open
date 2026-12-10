@@ -19,7 +19,7 @@
 
 import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.js";
 import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, RETIRED_STAMP_LABELS, type DerivedColumns } from "../snapshotTables.js";
-import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, genesisName, inWinnerOrder, isGenesis, maximalHeads, mergeUnit, sameGeneration, settleHeads } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type TableConflicts, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, genesisName, inWinnerOrder, isGenesis, maximalHeads, mergeUnit, ruleOfField, sameGeneration, settleHeads } from "./unit.js";
 import { type StoreMerge, type UnitAddress, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
 import { generationOf } from "./life.js";
@@ -84,8 +84,9 @@ export type RowSource = {
    * write to the unit waits, 409 `sync_unit_in_conflict`). `"later-wins"`: only the winner (the larger stamp) stays, on every node and in every arrival order; nothing is
    * stored in sync_stamp_heads for the table, so no system write waits. The price: the losing write is gone, nobody can be shown it. Only for a table whose state no
    * person has to judge (README 「矛盾時較晚的贏」); the tables that may use it are a list that only shrinks (guards/conflictRule.guard.test.ts).
+   * `{ <field>: "later-wins" }`: the same for the named units only, every other unit (and `*`) keeps every head (unit.ts ruleOfField; a note's `touched`).
    */
-  conflicts?: "later-wins";
+  conflicts?: TableConflicts;
   /** Carried columns of a row that are this node's own: when the same row was made twice and the other creation wins, its carried values replace the row's creation
    *  columns but never these (spine/snapshotSql.ts overwriteCarriedColumns `keep`; the units' columns are kept anyway, their own merge decides them). */
   ownColumns?: readonly string[];
@@ -341,8 +342,11 @@ export const UNIT_SOURCES: readonly RowSource[] = [
     // `space` is the space a person WROTE (migration 218); space_id, the space the note is in, is derived after the write-back (dbRows.ts deriveNoteSpaces) and is no unit
     // `slug` is the slug the write chose (migration 235); slug, the one the note has, is settled after the write-back (spine/noteSlugs.ts settleReceivedSlugs) and is no unit
     // `color`, `type` and `presentation` (migration 254): a write after the creation travels too. `source_type` is written only by the creation, which carries it.
+    // `touched` (migration 280, issue #2554): the time a write that changed no other unit that counts gave the note's `updated_at` (a board's card moved, a canvas
+    // saved with no title, a function reference changed on its tag). It counts, and when it is the newest counting write the note's `updated_at` is its value, on the
+    // node that writes and on the node that takes it (sync_touch_row_updated_at). Nobody judges two touches: the later wins.
     fields: { title: "title", body: "markdown", parent: "parent_id", sort: "order_key", hidden: "hidden", space: "written_space_id", deleted: "deleted_at", slug: "written_slug",
-      color: "tag_color", type: "node_type", presentation: "presentation" }, rows: true,
+      color: "tag_color", type: "node_type", presentation: "presentation", touched: "touched_at" }, rows: true, conflicts: { touched: "later-wins" },
     bearsOn: { on: "note_anchor_places" }, check: { row: (r) => noteRules(r) ?? noteIds(r) ?? checkOrderKey(r) ?? checkSlug(r) },
     // the slug a node shows is settled after the write-back (above); order_stamp follows the `sort` unit (the clock of the write that set the order key), not the creation
     ownColumns: ["order_stamp", "slug"] },
@@ -426,6 +430,11 @@ export const UNIT_SOURCES: readonly RowSource[] = [
 {
   const odd = UNIT_SOURCES.filter((src) => src.conflicts === "later-wins" && (src.goesWithNote || src.expand || src.bearsOn)).map((src) => src.label);
   if (odd.length) throw new Error(`a later-wins table cannot go with a note or expand its heads: ${odd.join(", ")}`);
+  // a unit named later-wins on its own is a field of its table that no row going with a note and no expansion reads (`goesWithNote` reads `note`, `bearsOn` its `field`)
+  const read = new Set(UNIT_SOURCES.flatMap((src) => [...(src.goesWithNote ? [`${src.label}/note`] : []), ...(src.bearsOn?.field ? [`${src.label}/${src.bearsOn.field}`] : [])]));
+  const oddFields = UNIT_SOURCES.flatMap((src) => (typeof src.conflicts === "object" ? Object.keys(src.conflicts) : [])
+    .filter((f) => !Object.hasOwn(src.fields, f) || read.has(`${src.label}/${f}`)).map((f) => `${src.label}.${f}`));
+  if (oddFields.length) throw new Error(`a later-wins unit must be a field of its table that nothing reads beside its winner: ${oddFields.join(", ")}`);
 }
 
 /** The JSON columns whose keys travel one by one with their row: an object (a unit per key, its value the key's value) or a set (an array of strings: a unit per element,
@@ -478,8 +487,9 @@ export const sourceOf = (label: string): RowSource => {
 export const jsonSourceOf = (label: string): JsonSource | undefined => JSON_SOURCES.find((j) => j.label === label);
 /** How many notes a row of a label (a table's, or a JSON column's: its row's) hangs on: 0 for a row of its own (RowSource `hangsOn`). */
 export const notesHungOn = (label: string): number => UNIT_SOURCES.find((u) => u.label === (jsonSourceOf(label)?.of ?? label))?.hangsOn?.length ?? 0;
-/** The conflict rule of a label (a JSON column's keys keep every head): what the pure core is given as its `rules` (store.ts ConflictRules) and what storeUnit keeps by. */
-const conflictRuleOf = (label: string): ConflictRule => UNIT_SOURCES.find((u) => u.label === label)?.conflicts ?? "keep";
+/** The conflict rule of a unit, by its label and field (a JSON column's keys keep every head): what the pure core is given as its `rules` (store.ts ConflictRules)
+ *  and what storeUnit keeps by. */
+const conflictRuleOf = (label: string, field: string): ConflictRule => ruleOfField(UNIT_SOURCES.find((u) => u.label === label)?.conflicts, field);
 /** Every label a bundle carries: the scopes of `sync_origins.have`. */
 export const CARRIED_LABELS: readonly string[] = [...UNIT_SOURCES.map((s) => s.label), ...JSON_SOURCES.map((j) => j.label)];
 // a retired label (made before 2026-11, no longer made: snapshotTables.ts) is never carried, as no snapshot lists it either
@@ -645,7 +655,7 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
     }
     for (const h of heads) cells.push({ stamp: stampOf(h), saw: h.saw, deleted: h.deleted, ...headValue(h), ...cellMetaOf(h) });
   }
-  return cells.length ? settleHeads(await shownGenerationFirst(workspaceId, a, maximalHeads(cells)), conflictRuleOf(a.table)) : undefined;
+  return cells.length ? settleHeads(await shownGenerationFirst(workspaceId, a, maximalHeads(cells)), conflictRuleOf(a.table, a.field)) : undefined;
 }
 
 /**
@@ -753,7 +763,7 @@ async function writeJsonKey(workspaceId: string, j: JsonSource, a: UnitAddress, 
  */
 export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit, creation?: ReadonlySet<string>, fresh = false, kept = false): Promise<void> {
   // the callers merged under the same rule (rows.ts mergeRow, mergeUnit): this keeps a unit that reached here another way from storing what the table does not keep
-  const unit = settleHeads(await shownGenerationFirst(workspaceId, a, given), conflictRuleOf(a.table));
+  const unit = settleHeads(await shownGenerationFirst(workspaceId, a, given), conflictRuleOf(a.table, a.field));
   const win = unit[0]!;
   const others = unit.slice(1);
   // the writes of other generations than the shown one (a row of its own keeps them: its rescue, the writes waiting for their creation), after it in the unit
@@ -844,7 +854,7 @@ export async function storeMergedUnits(workspaceId: string, incoming: readonly I
   const report: UnitMergeReport = { events: [], rejected: [], deferred: [], stored: 0 };
   for (const { address, unit } of incoming) {
     const local = await readUnit(workspaceId, address);
-    const r: MergeResult = mergeUnit(local, unit, gate, conflictRuleOf(address.table));
+    const r: MergeResult = mergeUnit(local, unit, gate, conflictRuleOf(address.table, address.field));
     if (r.outcome === "rejected") { report.rejected.push({ address, reason: r.reason! }); continue; }
     if (r.deferred.length) report.deferred.push({ address, cells: r.deferred });
     if (r.outcome === "deferred") continue;

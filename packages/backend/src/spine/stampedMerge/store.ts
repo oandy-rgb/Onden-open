@@ -36,8 +36,8 @@ const SEP = "\u0001";
 export const addressKey = (a: UnitAddress): string => `${a.table}${SEP}${a.row}${SEP}${a.field}`;
 export const parseAddress = (key: string): UnitAddress => { const [table, row, field] = key.split(SEP) as [string, string, string]; return { table, row, field }; };
 const rowKeyOf = (a: { table: string; row: string }): string => `${a.table}${SEP}${a.row}`;
-/** Each table's conflict rule (unit.ts `settleHeads`; the database end reads the same from dbUnits.ts `conflictRuleOf`). Unset: every head is kept. */
-export type ConflictRules = (table: string) => ConflictRule;
+/** Each unit's conflict rule, by its table and field (unit.ts `settleHeads`; the database end reads the same from dbUnits.ts `conflictRuleOf`). Unset: every head is kept. */
+export type ConflictRules = (table: string, field: string) => ConflictRule;
 const KEEP_EVERY_HEAD: ConflictRules = () => "keep";
 /** A JSON column's key as a field name. */
 export const keyField = (key: string): string => `key:${key}`;
@@ -85,7 +85,7 @@ export function effectiveUnit(store: Store, a: UnitAddress, rules: ConflictRules
   if (!facts.alive) return undefined;
   const now = (c: Cell) => shownIn(c, facts.gen) && !isEnded(facts, a.field, c);
   const cells = [...creationValues(facts.star, a.field, now), ...(store.get(addressKey(a)) ?? []).filter(now)];
-  return cells.length ? settleHeads(maximalHeads(cells), rules(a.table)) : undefined;
+  return cells.length ? settleHeads(maximalHeads(cells), rules(a.table, a.field)) : undefined;
 }
 
 const indexes = new WeakMap<Store, Map<string, Set<string>>>();

@@ -21,3 +21,5 @@ export { blockHistory, headingAbove, paragraphIndexAt, RAW_VERSION_LIMIT, type B
 export { describeChange, type TextChange } from "./charDiff";
 export * from "./workspaceHistoryApi";
 export * from "./rewindApi";
+// What a row of the rescue list offers (「存成新筆記」, 「不要了」, and what other parts add).
+export { addRescueAction, rescueActionsFor, type RescueAction } from "./rescueActions";

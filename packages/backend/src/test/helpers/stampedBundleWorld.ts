@@ -18,6 +18,7 @@ import { setModulesOn } from "./setModulesOn.js";
 import { localNodeId, stampTransaction } from "../../spine/stamps.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { CARRIED_LABELS, UNIT_SOURCES, quote, rowMatchOf } from "../../spine/stampedMerge/dbUnits.js";
+import { holdWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../../spine/stampedMerge/dbRows.js";
 import { exchanged, knownPeer, markIfOtherProcess } from "./stampedEnding.js";
 
 export type Peer = { name: string; node: RealNode | null; ws: string; owner: ActorCtx; space: string; call: ReturnType<typeof makeCaller> };
@@ -318,6 +319,14 @@ export function resetRowTurns(): void { ROW_TURNS.clear(); }
 export const writeAsOwner = (peer: Peer, sql: string, params: unknown[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
   await stampTransaction(peer.ws, peer.owner.id);
   return (await q(sql, params)).rowCount ?? 0;
+}));
+/** A permanent delete of notes as this node's own purge makes it (services/nodeTrash.ts purgeRows), in one stamped transaction: it hands the delete what it holds of
+ *  the rows that hang on them (stampedMerge/dbRows.ts holdWhatHangsOnOwnPurge: the delete's `seen` names them, migration 275), then deletes the rows. Returns how
+ *  many notes went. */
+export const purgeAsOwner = (peer: Peer, ids: readonly string[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
+  await stampTransaction(peer.ws, peer.owner.id);
+  await holdWhatHangsOnOwnPurge(peer.ws, ids, await readWhatHangsOnOwnPurge(peer.ws, ids));
+  return (await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [peer.ws, [...ids]])).rowCount ?? 0;
 }));
 async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof ROW_KINDS)[number]): Promise<string | null> {
   const n = nextN(peer), owner = peer.owner.id;

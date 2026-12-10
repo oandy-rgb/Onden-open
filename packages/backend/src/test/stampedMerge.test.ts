@@ -420,8 +420,8 @@ describe("4.9 a deletion meeting a change it had not seen", () => {
     expect(r.notices).toEqual([]);
   });
   it("a permanent delete as the database holds it: the note does not come back; the writes its delete had not held are its rescue list (the core's rescue)", () => {
-    // the database's delete says one number per origin for the whole row (migration 206): b up to 1 was held
-    const star = [{ stamp: st("d", 5, T0 + 5, "u0"), saw: {}, deleted: true, value: null, meta: { seen: { b: 1 } } }];
+    // the database's delete says what it held per unit (migration 275): b's title (b up to 1 of the title) was held, nothing of the body
+    const star = [{ stamp: st("d", 5, T0 + 5, "u0"), saw: {}, deleted: true, value: null, meta: { seen: { title: { b: 1 } } } }];
     const own = new Map<string, Unit>([
       ["title", [{ stamp: st("b", 1, T0, "u1"), saw: {}, deleted: false, value: "seen" }, { stamp: st("c", 1, T0, "u0"), saw: {}, deleted: false, value: "mine" }]],
       ["body", [{ stamp: st("b", 2, T0, "u1"), saw: {}, deleted: false, value: "late" }]],

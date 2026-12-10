@@ -20,7 +20,7 @@
 import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.js";
 import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, RETIRED_STAMP_LABELS, type DerivedColumns } from "../snapshotTables.js";
 import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, genesisName, inWinnerOrder, isGenesis, maximalHeads, mergeUnit, sameGeneration, settleHeads } from "./unit.js";
-import { type StoreMerge, type UnitAddress, STAR } from "./store.js";
+import { type StoreMerge, type UnitAddress, DISMISSED, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
 import { generationOf } from "./life.js";
 import { chooseAnchorHead, parseAnchorUnit } from "./anchorUnit.js";
@@ -753,7 +753,8 @@ async function writeJsonKey(workspaceId: string, j: JsonSource, a: UnitAddress, 
  */
 export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit, creation?: ReadonlySet<string>, fresh = false, kept = false): Promise<void> {
   // the callers merged under the same rule (rows.ts mergeRow, mergeUnit): this keeps a unit that reached here another way from storing what the table does not keep
-  const unit = settleHeads(await shownGenerationFirst(workspaceId, a, given), conflictRuleOf(a.table));
+  // the set-asides of a row's rescue are a set of events, none a value of a field: every one is kept, whatever the table's conflict rule (store.ts DISMISSED)
+  const unit = a.field === DISMISSED ? inWinnerOrder(given) : settleHeads(await shownGenerationFirst(workspaceId, a, given), conflictRuleOf(a.table));
   const win = unit[0]!;
   const others = unit.slice(1);
   // the writes of other generations than the shown one (a row of its own keeps them: its rescue, the writes waiting for their creation), after it in the unit
@@ -763,7 +764,7 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
   let onlyByCreation = false;
   if (jsonSourceOf(a.table)) {
     if (!fresh && !kept && !win.valueless) await writeJsonKey(workspaceId, jsonSourceOf(a.table)!, a, win);
-  } else if (a.field !== STAR) {
+  } else if (a.field !== STAR && a.field !== DISMISSED) {
     const keys = creation ?? new Set((await snapshotRows<StampRow>(
       `SELECT origin, seq::text FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'
        UNION ALL SELECT origin, seq::text FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`, [workspaceId, a.table, a.row])).rows.map((r) => `${r.origin}:${r.seq}`));
@@ -783,7 +784,7 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
   // a stamp row says its value itself where no column holds it: a row that is not here (`kept`; a field that follows its creation then has none: the creation's
   // values are the row's) and a copy with no value (round 9, point 4: never the
   // column's). A key of a JSON column keeps nothing (its row's values are not kept, round 9, point 2).
-  const own = a.field !== STAR && !win.deleted && !jsonSourceOf(a.table);
+  const own = a.field !== STAR && a.field !== DISMISSED && !win.deleted && !jsonSourceOf(a.table);
   const keptValue = !own ? null
     : win.valueless ? JSON.stringify({ none: true })
     : kept ? JSON.stringify({ text: win.value }) : null;

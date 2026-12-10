@@ -80,7 +80,8 @@ export function peerTransportOn(): boolean {
 
 /** Whether batches 1–6 of the permanent-delete redesign (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §7) are all merged. Until then devices
  *  must not exchange: the merge does not yet do everything the redesign asks (batch 4 clears what a delete ended and wires the rescue list, batches 5–6 the rest),
- *  and the first device to join would exchange writes no later batch could take back. Batch 6's pull request, and nothing else, flips it to true. */
+ *  and the first device to join would exchange writes no later batch could take back. Batches 4, 5 and 6 are made at the same time and merge in no fixed order,
+ *  so none of them flips it: once all three are merged, a pull request of that one line does (the reviewer's, after the last merge), and nothing else. */
 export const PERMANENT_DELETE_BATCHES_1_TO_6_MERGED = false;
 /** The one way to start with the transport on before that mark: the two-process join test (peerJoinTwoProcess.integration.test.ts) sets it on its own throwaway
  *  databases (its device process runs with the desktop app's own production settings, so the variable's exact name and value are the gate). Never set it on a

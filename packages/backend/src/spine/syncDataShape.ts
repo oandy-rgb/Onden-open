@@ -81,4 +81,18 @@
 // spaces.owner_actor_id have no foreign key that empties them, so a change bundle and a snapshot carry the id of a row the sender does not hold as it is (no
 // `kept_value.refs` on a `*`, no field stamp that keeps an emptied id: of 18's places that may keep a value, the units a foreign key empties are gone), and a reader
 // reads such a row as none. A node of version 18 would refuse to make the row (its foreign key) or empty the column on one node only.
-export const SYNC_DATA_SHAPE_VERSION = 19;
+// 20 (a note Onden keeps itself is never deleted for good; permanent-delete redesign batch 6, migration 266 adds a column nobody replicates): a node of this version
+// never sends a permanent delete of a system note (services/nodeTrash.ts refuseSystemNotes: Site Config, the workspace-config tag), and a day note or any other row
+// with a derived id made again over a permanent delete is a new generation of it (stampedMerge/README). A node of version 19 may still delete Site Config for good
+// and send that delete: the node that takes it would lose the workspace settings to a delete this one refuses to make, so the two do not exchange.
+// 23 (what a person set aside of a rescue travels, migration 274; permanent-delete redesign batch 4, its third part; the number note-b0 gave it, 20 to batch 6 and 21–22 to
+// other batches): a row's `*dismissed` unit (spine/stampedMerge/store.ts DISMISSED: 「不要了」 and 「存成新筆記」) is a stamp of the row like `*`, with heads, no
+// value, `meta.items` (generation, field, what was set aside of it) and `meta.after` (the life events it came after), carried in change bundles and snapshot pages;
+// the door checks its form (stampedImport.ts keptProblem). The writes it names are ended on every node that holds it (life.ts isEnded), so every node shows the
+// same rescue list. A node of version 18 would drop the unit (not a field of the row) and keep showing what a person set aside elsewhere.
+// 24 (what a permanent delete held is said per unit, migration 275; permanent-delete redesign batch 4, its fourth part; the number note-b0 gave it): a delete's
+// `meta.seen` (a tombstone of a row's `*`) is unit name → per origin the largest number held of that unit in the generation it ends (stampedMerge/life.ts
+// DeleteHeld, the core's form), and a note's names the rows that hang on it as units `child:<table>:<row>:<unit>`; it was one number per origin for the whole row
+// (a note's widened by its node's progress), which said more than was held. The door refuses the old form (stampedImport.ts deleteSeenProblem). A node of
+// version 23 reads the new form as no number per origin, so a delete would end nothing there of what it held: the two would keep different rescues.
+export const SYNC_DATA_SHAPE_VERSION = 24;

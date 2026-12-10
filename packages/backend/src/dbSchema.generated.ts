@@ -687,6 +687,7 @@ export interface NoteVersions {
   clock_counter: number | null;
   clock_wall: Int8 | null;
   content_hash: string | null;
+  gen: Generated<number>;
   kind: string;
   note_id: string;
   ordinal: number;

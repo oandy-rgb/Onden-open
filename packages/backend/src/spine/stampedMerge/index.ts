@@ -6,7 +6,14 @@ export type { IncomingUnit, UnitMergeReport } from "./dbUnits.js";
 export { storeMergedUnits, KEPT_VALUE_NAMES_FILE_SQL, UNIT_SOURCES, CARRIED_LABELS, jsonColumns, jsonSourceOf, notesHungOn, labelsOf, mayKeepValue, readUnit, rowMatchOf, unitTextsSql, quote } from "./dbUnits.js";
 export type { RowsReport } from "./dbRows.js";
 export type { HangingOnOwnPurge } from "./dbRows.js";
-export { checkMergedRows, keepWhatHangsOnOwnPurge, localSlugsOf, notesMovedWith, readWhatHangsOnOwnPurge, storeMergedRows } from "./dbRows.js";
+export { checkMergedRows, holdWhatHangsOnOwnPurge, keepWhatHangsOnOwnPurge, localSlugsOf, notesMovedWith, readWhatHangsOnOwnPurge, storeMergedRows } from "./dbRows.js";
+// the unit of a row that holds what a person set aside of its rescue (the door checks its form: spine/stampedImport.ts)
+export { DISMISSED } from "./store.js";
+// the form of what a permanent delete held, per unit (the door checks it: spine/stampedImport.ts)
+export { isDeleteHeld } from "./life.js";
+// the rescue list of the notes deleted for good and a person's set-aside of a row of it (services/noteRescues.ts is the caller)
+export type { NoteRescue } from "./dbDismiss.js";
+export { rescuesOfDeadNotes, setAsideRescue } from "./dbDismiss.js";
 export type { SkewGate, Stamp } from "./unit.js";
 export { GENESIS_STAMP_ORIGIN, conflictsOf, winnerOf } from "./unit.js";
 // what a note shows of its body unit, a view of its heads (services/shownBody.ts is the caller: the one writer of the projection; readUnit is listed above)

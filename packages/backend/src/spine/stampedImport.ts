@@ -39,7 +39,7 @@ import { isSha256Hex, sha256Hex } from "../utils.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
-import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, localSlugsOf, mayKeepValue, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
+import { CARRIED_LABELS, DISMISSED, UNIT_SOURCES, checkMergedRows, isDeleteHeld, jsonSourceOf, localSlugsOf, mayKeepValue, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
 import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, type Have } from "./stampedBundle.js";
 import { assertInboxEmpty, clearInbox, firstInboxSegment, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
 import { carriedColumns, compareDigests, computeSnapshotDigest, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
@@ -264,14 +264,14 @@ const isText = (v: unknown) => v === null || typeof v === "string";
  *  text or null, or it says it has none (`valueless`, then no value); a stamp's `kept` is absent or null, `{ text }` with a text or null, or `{ none: true }`. */
 /** What a write knew beyond its `saw` (review of PR #1907, round 2, point 4): an object or nothing; the keys the merge reads have their form (`from`, the note a
  *  `parent` write moved it from, and `space`, the space a note that went for good was shown in (its tombstone, migration 218 section 8): an id as the database
- *  writes it, lower case, or null (the derivation casts it to uuid and matches it as text: round 3, point 4); `seen`, what a delete had seen: an object of
- *  whole numbers, as `saw`; `quiet`: true or false; `base`, the text a body write was made from (migration 250), recorded as its event's base_hash: a SHA-256 in
+ *  writes it, lower case, or null (the derivation casts it to uuid and matches it as text: round 3, point 4); `seen`, what a permanent delete had held: per unit
+ *  a `saw` (deleteSeenProblem checks a delete has this form), or on a creation over a row made afresh an object of whole numbers, as `saw`; `quiet`: true or false; `base`, the text a body write was made from (migration 250), recorded as its event's base_hash: a SHA-256 in
  *  lower-case hex, or null for none). `resent` is refused: no node sends a row again since generations (migration 262), and a shape-15 copy that did is no write
  *  this node can hold. Any other key is kept as it came. */
 const isNoteIdText = (v: unknown): boolean => v === null || (typeof v === "string" && isUuid(v) && v === v.toLowerCase());
 const isMeta = (m: unknown): boolean => m === undefined || m === null || (isObject(m)
   && (!Object.hasOwn(m, "from") || isNoteIdText(m.from)) && (!Object.hasOwn(m, "space") || isNoteIdText(m.space))
-  && (!Object.hasOwn(m, "seen") || (m.seen !== undefined && isSaw(m.seen)))
+  && (!Object.hasOwn(m, "seen") || (m.seen !== undefined && (isSaw(m.seen) || isDeleteHeld(m.seen))))
   && (!Object.hasOwn(m, "quiet") || typeof m.quiet === "boolean")
   && !Object.hasOwn(m, "resent")
   && (!Object.hasOwn(m, "base") || m.base === null || isSha256Hex(m.base)));
@@ -309,11 +309,40 @@ async function storedPartsClash(workspaceId: string, stamps: Iterable<WireStamp>
  * RowSource.check).
  */
 function keptProblem(st: WireStamp): string | null {
+  if (st.field === DISMISSED) return setAsideProblem(st);
   const kept = st.kept;
   if (!kept || !("text" in kept)) return null;
   const src = UNIT_SOURCES.find((x) => x.label === st.label);
   if (!src || !mayKeepValue(st.label, st.field)) return "a value kept where no value is kept";
   return src.check?.row({ texts: { [st.field]: kept.text }, values: undefined, bodyLength: () => undefined }) ?? null;
+}
+
+/** What a permanent delete (a tombstone of a row's `*`, the stamp or a head) says it held, at the door (a snapshot and a change bundle alike; data shape 24): per unit
+ *  (stampedMerge/life.ts `DeleteHeld`, migration 275), never one number per origin for the whole row (the form before, which said more than was held). A creation
+ *  over a row made afresh says what it was made over in that older form (rows.ts droppedBySeen), as before. Null when it is in its form; otherwise what is wrong. */
+function deleteSeenProblem(st: WireStamp): string | null {
+  if (st.field !== "*") return null;
+  for (const w of [st, ...st.heads]) {
+    const m = w.meta as Record<string, unknown> | null | undefined;
+    if (w.deleted && m && typeof m === "object" && Object.hasOwn(m, "seen") && !isDeleteHeld(m.seen)) return "what a permanent delete held is not said per unit";
+  }
+  return null;
+}
+
+/** One set-aside's `meta` (stampedMerge/life.ts dismissMeta): `items`, at least one, each a generation (a whole number ≥ 1), a field of the row (not `*` nor
+ *  `*dismissed`) and what was set aside of it (a `saw`); `after`, the life events it came after, each `origin:seq`. */
+const isSetAsideMeta = (m: unknown): boolean => isObject(m) && Array.isArray(m.items) && m.items.length > 0
+  && m.items.every((d) => isObject(d) && Number.isSafeInteger(d.gen) && (d.gen as number) >= 1 && typeof d.field === "string" && d.field.length > 0
+    && d.field !== DISMISSED && d.field !== "*" && isObject(d.saw) && isSaw(d.saw))
+  && Array.isArray(m.after) && m.after.every((k) => typeof k === "string" && /^[^:]+:\d+$/.test(k));
+/** A row's `*dismissed` stamp (data shape 23): of a table's row (not a key of a JSON column), never a tombstone, no value, an empty `saw` (a set-aside covers no
+ *  other), and the same of each head. Null when it is one; otherwise what is wrong. */
+function setAsideProblem(st: WireStamp): string | null {
+  if (!UNIT_SOURCES.some((x) => x.label === st.label)) return "a set-aside of a unit that is not a row's";
+  const one = (c: { deleted: boolean; saw: unknown; meta: unknown }, value: unknown) =>
+    !c.deleted && (value === undefined || value === null) && isObject(c.saw) && Object.keys(c.saw).length === 0 && isSetAsideMeta(c.meta);
+  if (!one(st, st.kept ?? undefined) || !st.heads.every((h) => one(h, h.value) && h.valueless !== true)) return "a set-aside that is not in its form";
+  return null;
 }
 
 /** Everything about the page that can be checked without writing: shape, tables, columns, workspace, stamps. Returns the readings. */
@@ -390,6 +419,8 @@ async function checkPage(page: StampedPage, join: JoinRow, local: string, spaces
       if (!isWireStamp(stamp)) throw refuse("join_stamp_shape", "a stamp that does not say its row, its unit, what it kept and its heads in the format");
       const kept = keptProblem(stamp);
       if (kept) throw refuse("join_stamp_shape", `a value a stamp kept is not one its table holds (${kept})`);
+      const seenWrong = deleteSeenProblem(stamp);
+      if (seenWrong) throw refuse("join_stamp_shape", `${seenWrong} (${stamp.label})`);
       for (const head of stamp.heads ?? []) {
         if (head.origin === local) throw refuse("join_stamp_from_this_node", "a stamp made on this node cannot come from a snapshot");
         if (!vouched.has(head.origin)) throw refuse("join_stamp_origin", "a stamp of an origin the snapshot does not vouch for");
@@ -736,6 +767,7 @@ function checkBundleShape(workspaceId: string, bundle: ChangeBundle): void {
     const stamps = item.kind === "row" ? item.stamps : [item.stamp];
     if (stamps.some((s) => !CARRIED_LABELS.includes(s.label))) throw bundleRefused("bundle_scope", "a stamp of a table a bundle does not carry", 422);
     for (const st of stamps) { const why = keptProblem(st); if (why) throw bundleRefused("bundle_malformed", `a value a stamp kept is not one it may keep (${st.label}.${st.field}: ${why})`, 422); }
+    for (const st of stamps) { const why = deleteSeenProblem(st); if (why) throw bundleRefused("bundle_malformed", `${why} (${st.label})`, 422); }
     for (const s of stamps) for (const w of [s, ...s.heads]) {
       if (![w.seq, w.wall, w.counter].every((n) => Number.isSafeInteger(n) && n >= 0)) throw bundleRefused("bundle_malformed", "a stamp number that is not a whole number", 422);
       if (!isOrigin(w.origin)) throw bundleRefused("bundle_malformed", "a stamp of the bundle names an origin that is not a node id", 422);

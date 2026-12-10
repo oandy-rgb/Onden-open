@@ -25,6 +25,7 @@ import { isTestDatabase } from "./helpers/testDatabase.js";
 import type { ActorCtx } from "../types.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { ensureConfigNode } from "./helpers/siteConfigFixture.js";
 
 registerShippedModules();
 
@@ -99,6 +100,63 @@ describe.skipIf(!isTestDatabase())("deleting a deleted note for good", () => {
 
   afterAll(() => {
     for (const file of files) rmSync(join(MEDIA_DIR, file), { force: true });
+  });
+
+  // A note Onden keeps itself (reservedNodes.ts NOT_SYSTEM_NODE_SQL: `source_type = 'system'`, Site Config) is never deleted for good (proposal
+  // permanent-delete-redesign-2026-12-03.md §2.3): the preview and the purge are refused with 409 system_note and the row stays; an ordinary note beside it is
+  // purged by the same calls (control).
+  it("a system note is never deleted for good: 409 system_note from the preview and the purge, the row stays; control: an ordinary note goes", async () => {
+    as(owner);
+    const machinery = await create(`PG machinery ${stamp}`);
+    const ordinary = await create(`PG ordinary ${stamp}`);
+    await del(machinery);
+    await del(ordinary);
+    await seedQ(`UPDATE content_nodes SET source_type = 'system' WHERE id = $1`, [machinery]);
+    const refusedPreview = await preview(machinery);
+    expect(refusedPreview.status).toBe(409);
+    expect(((await refusedPreview.json()) as { error?: string }).error).toBe("system_note");
+    const refused = await purge(machinery);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error?: string }).error).toBe("system_note");
+    expect(await exists(machinery)).toBe(true);
+    expect((await purge(ordinary)).status).toBe(200);
+    expect(await exists(ordinary)).toBe(false);
+  });
+
+  it("a system note under an ordinary one is refused with the whole subtree: 409 system_note, both stay; control: the same subtree without it goes", async () => {
+    as(owner);
+    const parent = await create(`PG parent of machinery ${stamp}`);
+    const child = await create(`PG machinery child ${stamp}`, { parent_id: parent });
+    await del(parent); // the child goes to the trash with it
+    await seedQ(`UPDATE content_nodes SET source_type = 'system' WHERE id = $1`, [child]);
+    const plan = await preview(parent);
+    expect(plan.status).toBe(409);
+    expect(((await plan.json()) as { error?: string }).error).toBe("system_note");
+    const refused = await purge(parent, [parent, child]);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error?: string }).error).toBe("system_note");
+    expect([await exists(parent), await exists(child)]).toEqual([true, true]);
+    // control: the child an ordinary note again, the same subtree is deleted for good
+    await seedQ(`UPDATE content_nodes SET source_type = 'manual' WHERE id = $1`, [child]);
+    expect((await purge(parent, [parent, child])).status).toBe(200);
+    expect([await exists(parent), await exists(child)]).toEqual([false, false]);
+  });
+
+  // NOT_SYSTEM_NODE_SQL's other branch is the workspace-config TAG itself. A tag definition never reaches refuseSystemNotes: purgeTarget refuses it first
+  // (not_purgeable), and a subtree or a space's purge leaves tag definitions out. This pins that the config tag is refused all the same.
+  it("the workspace-config tag is never deleted for good either: 409, and it stays", async () => {
+    as(owner);
+    await ensureConfigNode(WS);
+    const tag = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND reserved_key = 'workspace-config'`, [WS])).rows[0]!.id;
+    await seedQ(`UPDATE content_nodes SET deleted_at = now() WHERE id = $1`, [tag]);
+    try {
+      const refused = await purge(tag);
+      expect(refused.status).toBe(409);
+      expect(["not_purgeable", "system_note"]).toContain(((await refused.json()) as { error?: string }).error);
+      expect(await exists(tag)).toBe(true);
+    } finally {
+      await seedQ(`UPDATE content_nodes SET deleted_at = NULL WHERE id = $1`, [tag]);
+    }
   });
 
   it("removes exactly the subtree, its history and the files and blobs no one else uses", async () => {
@@ -361,6 +419,29 @@ describe.skipIf(!isTestDatabase())("deleting a shared space with deleted notes",
     expect(await spaceOf(b)).toBeUndefined();
     expect(await isDeletedSpace(space)).toBe(true);
     expect((await q(`SELECT 1 FROM domain_events WHERE payload::text LIKE '%sd secret ' || $1 || '%'`, [stamp])).rows).toEqual([]);
+  });
+
+  // Deleting a space with 「一起永久刪除」 goes through the same refusal as a single purge (services/nodeTrash.ts purgeSpaceDeleted): a system note among the
+  // space's deleted notes keeps the space and every note in it. Control: the same space without it is deleted, its notes with it.
+  it("「一起永久刪除」 is refused while a deleted system note is in the space: 409 system_note, nothing goes; control: without it the space goes", async () => {
+    as(owner);
+    const space = await makeSpace(WS, `Machinery space ${stamp}`, [{ id: owner.id, permission: "edit" }]);
+    const plain = await createIn(space, `SD plain ${stamp}`);
+    const machinery = await createIn(space, `SD machinery ${stamp}`);
+    for (const id of [plain, machinery]) expect((await call("DELETE", `/api/nodes/${id}`)).status).toBe(200);
+    await seedQ(`UPDATE content_nodes SET source_type = 'system' WHERE id = $1`, [machinery]);
+    const shown = (await (await call("GET", `/api/spaces/${space}/delete-preview`)).json()) as { deleted_ids: string[] };
+    const refused = await call("DELETE", `/api/spaces/${space}`, { deleted_notes: "purge", expected_deleted_ids: shown.deleted_ids });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toBe("system_note");
+    expect([await spaceOf(plain), await spaceOf(machinery)]).toEqual([space, space]);
+    expect(await isDeletedSpace(space)).toBe(false);
+    // control
+    await seedQ(`UPDATE content_nodes SET source_type = 'manual' WHERE id = $1`, [machinery]);
+    const res = await call("DELETE", `/api/spaces/${space}`, { deleted_notes: "purge", expected_deleted_ids: shown.deleted_ids });
+    expect(res.status).toBe(200);
+    expect([await spaceOf(plain), await spaceOf(machinery)]).toEqual([undefined, undefined]);
+    expect(await isDeletedSpace(space)).toBe(true);
   });
 
   it("「搬到我的個人空間」 moves them, still deleted and restorable, then deletes it", async () => {

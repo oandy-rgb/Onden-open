@@ -153,7 +153,7 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
   });
 
   describe("a row deleted for good keeps what its deleter had seen", () => {
-    it("the tombstone carries every field's heads and the largest number per origin, taken before the field stamps go", async () => {
+    it("the tombstone says, per unit, what its node held of each field (migration 275), taken before the field stamps go: another node's title says nothing of the body", async () => {
       const id = await create("to be purged");
       await call("PATCH", `/api/nodes/${id}`, { title: "edited" });
       await call("PATCH", `/api/nodes/${id}`, { markdown: "edited too" });
@@ -162,11 +162,13 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
       await seedQ(`DELETE FROM content_nodes WHERE id = $1`, [id]);
       const star = (await stamps(id)).get("*")!;
       expect(star.deleted).toBe(true);
-      const meta = star.meta as { seen: Record<string, number>; heads: Record<string, [string, number][]> };
-      expect(meta.seen["peer-node"]).toBe(8);
-      expect(meta.seen[before.get("title")!.origin]).toBe(Math.max(before.get("title")!.seq, before.get("body")!.seq, before.get("*")!.seq));
-      expect(meta.heads.title).toEqual(expect.arrayContaining([[before.get("title")!.origin, before.get("title")!.seq], ["peer-node", 8]]));
-      expect(meta.heads.body).toEqual([[before.get("body")!.origin, before.get("body")!.seq]]);
+      const meta = star.meta as { seen: Record<string, Record<string, number>>; heads?: unknown };
+      const own = before.get("title")!.origin;
+      expect(meta.seen.title, "the title: both heads").toMatchObject({ "peer-node": 8, [own]: before.get("title")!.seq });
+      expect(meta.seen.body?.[own], "the body: its write").toBe(before.get("body")!.seq);
+      expect(meta.seen.body?.["peer-node"], "the other node's title says nothing of the body").toBeUndefined();
+      expect(meta.seen.hidden, "a field nobody wrote: the creation").toEqual({ [own]: before.get("*")!.seq });
+      expect(meta.heads, "no `heads` beside it").toBeUndefined();
       expect([...(await stamps(id)).keys()]).toEqual(["*"]);
     });
   });

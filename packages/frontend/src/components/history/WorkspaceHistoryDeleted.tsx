@@ -16,6 +16,7 @@ import { fetchDeleted } from "../../lib/history";
 import { monthDay } from "./WorkspaceHistoryChart";
 import PurgeBlankNotesDialog from "./PurgeBlankNotesDialog";
 import WorkspaceHistoryDeletedPane from "./WorkspaceHistoryDeletedPane";
+import WorkspaceHistoryRescues from "./WorkspaceHistoryRescues";
 import { NARROW, type DetailSlot } from "./detailSlot";
 import { failed, useLoad } from "./useLoad";
 import { displayTitle } from "../../lib/noteLabel";
@@ -220,6 +221,7 @@ export default function WorkspaceHistoryDeleted({ online, onNotice, detail = NAR
         />,
         detail.host,
       )}
+      <WorkspaceHistoryRescues online={online} onNotice={onNotice} onChanged={reload} />
       {failed(deleted) && (
         <LoadError failed={t("Couldn't load the history.")} online={online} onRetry={reload} />
       )}

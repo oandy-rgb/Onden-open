@@ -189,7 +189,10 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 - **掛在筆記上的列**（屬性、標籤、卡片、連結、段落…：對 `content_nodes` 有連鎖外鍵的表，`dbUnits.ts` `hangsOn`、SQL `sync_hangs_on_notes`；擁有者第 10 題）：**沒有自己的代數**。它的存在是筆記那一代裡的一個值（移除＝墓碑、加回＝在，較晚的贏），每一筆寫入帶它掛的那則筆記當時的代。掛在兩則筆記上的（連結、筆記的標籤、指標、段落的標籤）另外帶第二則的代（`gen_other`）；兩端任何一端以新的一代重建，舊的那一列就不顯示（不會接到碰巧同 id 的新筆記上），要的話再連一次。
 - **合併**（`rows.ts` `mergeRow`）：只顯示現在這一代的寫入（自己一列的：`*` 說的代、而且活著；掛著的：它的筆記現在的代，`dbRows.ts` `hungGensOf` 從這一包的計畫與資料庫讀）。上一代的寫入一律不顯示：那一代的刪除握有的（`meta.seen`，`deleteHeld`）就結束、不存；刪的人沒握有的是那一代的救回（和核心 `store.ts` 一樣，由人決定，擁有者第 1 題）：重建的筆記和永久刪除的筆記同一條規則，收包時回報在救回清單（`rows.ts` `earlier`、`dbRescue.ts` `rescueOfRow`），**連值一起存**在現在這一代的頭旁邊（第 4 批，migration 264；每一台都存，沒握有那一列的節點把值存在標記上，migration 264、273），所以每一台存的一樣。`earlier` 和核心的救回清單一致，由差分測試 `stampedRowsVsStore.test.ts` 檢查（表的衝突規則只在同一代裡取捨）。掛在上一代筆記上的列，刪的人沒握有的寫入還不進清單（見「本機清理只清被結束的」末段）。比這台知道的代還新的寫入先存著、不顯示，跨包也留（`rows.ts` `pending`）。合併不寫任何新的標記（[合併只能是 join](../../../../../docs/decisions/sync-merge-is-join.md)）。
 - 所以**不再有「握有者再送」**（issue #2019 的整套：`meta.resent`、`resendRowsOnRemadeNotes`、`goneWithTheDelete`、`rowsThatGo` 的 `went`，PR #2024 那幾輪的規則）：舊一代的卡片在筆記重建之後，任何一台都不會把它建回來、也不顯示（XS9，`stampedRowsOnRemadeNote.integration`）；刪的人沒看過的上一代寫入只回報在救回清單（上一條）。門口拒收 `meta.resent`；建立也不再帶它底下那次刪除的 `seen`。
-- 永久刪除寫一個墓碑，`meta.seen` 是刪的人當時看過的（每個來源的號碼，含它握有的寫入看過的：模型的 `sawOf`，migration 270，issue #2536；一則筆記另外算進刪的人的進度，migration 240）。資料庫那端的救回清單由核心的 `rescue` 算（`dbRescue.ts`）。
+- 永久刪除寫一個墓碑，`meta.seen` 是刪的人握有的那一代，**逐單位**：單位名稱 → 每個來源握有到第幾號（核心 `life.ts` `DeleteHeld` 的形式，migration 275 `sync_row_seen`／`sync_row_held`；同一個欄位、同一代裡同一個來源的寫入後一筆一定看過前一筆，所以每個來源一個號碼在單一欄位裡就是確切的集合，跨欄位就是第 2.6 節要的缺口）。沒有自己寫入的欄位跟著建立，記建立的號碼（`sync_unit_fields`，和 `dbUnits.ts` 的 `fields` 相同）。一則筆記另外記掛在它上面的列，單位名稱 `child:<表>:<列>:<單位>`（`dbRows.ts` `childFieldPrefix`）：資料庫的連鎖刪除在筆記的觸發器之前就拿掉那些列與它們的標記，所以刪的那台的永久刪除先讀（`holdWhatHangsOnOwnPurge`）、用交易內的設定 `onden.held_hanging` 交給觸發器。不再算進刪的人的進度：migration 240 的 `sync_progress_seen` 現在沒有人呼叫，但**它是回退要用的**（migration 275 的回退跑回 270 的 `sync_row_seen`，那個函式叫它；重跑較早的遷移時也會先定義 240、270 的版本）。270 加的「握有的寫入各自看過的」（issue #2536）已含在 275 裡：`sync_row_held` 每個單位都算進各寫入的 `saw`，所以留著，不是可以刪的死函式。資料庫那端的救回清單由核心的 `rescue` 算（`dbRescue.ts`），讀的就是這份，所以和核心列的一樣（`stampedRowsVsStore.test.ts` 含部分送達、不照因果順序送達；`stampedDeleteSeen.integration`）。門口拒收舊形式（資料形狀 24，`stampedImport.ts` `deleteSeenProblem`）。
+- **算出來的 id**（日記 `services/dayNotes.ts`、`services/derivedIds.ts` `newIdFor`）：只看產品表，所以永久刪除過的 id 照常重建，就是下一代；兩台都收過刪除、各自重開同一天的日記，都從同一個偶數加一，是同一代（`derivedIdsRemade.integration`）。在垃圾桶裡的照舊換隨機 id。Onden 自己用的列（`reservedNodes.ts` `NOT_SYSTEM_NODE_SQL`）一律不准永久刪除（`nodeTrash.ts` `refuseSystemNotes`，409 `system_note`）：它們重建了也不能「存成新筆記」。
+- **放回那一天的日記**（擁有者第 8 題丙）：一台永久刪除某天的日記、另一台沒收到又開了同一天寫字，那幾行在救回清單；`store.ts` `putRescueBack` 把選的格子寫回同一個 id（死了就建下一代、活著就在這一代寫），同一個號碼記一筆 `DismissEvent`。資料庫那端的寫入是 `dayNotes.ts` `putBackIntoDayNote`（路由 `POST /api/nodes/:id/put-back-into-day`）；按掉那一半與畫面接在第 4 批的救回清單上。
+- **歷史版本的代**（migration 266）：`note_versions.gen` 是版本做出來時那則筆記的代。本機的版本由觸發器 `note_version_gen_fill` 蓋上；收到的版本不是那則筆記現在這一代就拒存（`OD266`），收歷史的那一層在存之前照同一條件把它算成「沒存」。
 
 **本機清理只清被結束的**（提案第 2.1、2.4、2.8 節；migration 273 `sync_stamp_row_deleted`，一處）：
 - **收包時**，合併替掛在筆記上的列決定留什麼，觸發器讓開（不寫墓碑、不刪標記：W24）。筆記被永久刪除時，掛在它上面的列（標籤、屬性、卡片…），刪的人握有的結束、清掉；沒握有的是那則筆記的救回，連值留在標記上，兩台一樣（`rows.ts` `nowOf` 以筆記的刪除判斷、`HungGens.deaths`；包沒帶的列由 `dbRows.ts` `keepWhatHangsOn` 在連鎖刪掉列之前讀進來、照同一個合併寫回；畫面上的「連同 2 個標籤」從回報的 `hanging` 取）。
@@ -199,7 +202,13 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 - 產品表沒有骨架（XS11）：`expectSame` 結尾檢查每一台的產品表沒有代數是偶數的列（測試輔助 `skeletonsInProductTables`）。
 - 清掉筆記之外的東西（`nodeTrash.ts` `forgetPurgedNotes`：事件、blob、上傳檔、網站副本）照舊，但救回的文字還指著的上傳檔留著（`purgedContent.ts` `mediaStillReferenced` 讀標記上留的值，`stampedRescueKeepsItsMedia.integration`）。
 
-還和模型不同的（開關關著、開機防呆擋著，碰不到）：刪除的「看過」仍是每個來源一個號碼，不是逐欄位，和刪的人實際握有的兩個方向都會差：號碼說得比握有的多時救回清單少列；刪的那台自己的本機清理也照這個「看過」判斷掛在筆記上的列（`dbRows.ts` `keepWhatHangsOnOwnPurge`），它握有、但「看過」沒涵蓋的也留下，也就是可能多列，每一台一樣；收件匣裡還沒收的段落若有被本機永久刪除結束的格子，要等那一段收進來時才清；「不要了」（`*dismissed`）資料庫還不存也不送。
+還和模型不同的（開關關著、開機防呆擋著，碰不到）：收件匣裡還沒收的段落若有被本機永久刪除結束的格子，要等那一段收進來時才清。
+
+**已知限制**（note-b0 2026-12-08 決定不另拆一張：兩條都只會多列、不會少列，方向安全）：
+- 刪除的「看過」不記存在欄位標記列上的創世值（升級前就有、從沒改過的值；值在已經刪掉的那一列裡，migration 275 檔頭；創世頭有存雜湊的照記），這種格子在收到的那台會多列在救回清單上。
+- 不經過永久刪除（`services/nodeTrash.ts`）直接刪筆記列時，沒有人交出掛著的列，那次刪除不記它們，它們照「沒看過」留成救回（產品裡刪筆記列只有那一處；測試用 `purgeAsOwner`）。
+
+「不要了」與「存成新筆記」（第 4 批之三，遷移 274、資料形狀 23）：人在「最近刪除」對一則救回按下時，寫一筆事件到那則筆記的 `*dismissed`（`store.ts` `DISMISSED`；`dbDismiss.ts` `setAsideRescue`，只有人能按，權限是 irreversible）。它和 `*` 一樣存成標記列加頭、不帶值，隨那一列的標記進修改包與快照，門口檢查它的形狀（`stampedImport.ts` `keptProblem`）。`items` 寫筆記自己的欄位，掛在筆記上的列寫成 `child:<表>:<列>:<欄位>`，所以掛著的列連 `*` 都被結束之後，紀錄仍跟著筆記。每一台照它結束同樣的格子（`life.ts` `isEnded`；掛著的列由 `rows.ts` `nowOf` 讀筆記的 `*dismissed`），本機清理只留沒被結束的（按的那台走收包同一條：`dbRows.ts` `storeOwnSetAside`、`keepWhatHangsOnOwnPurge`）。一次按掉一整行（筆記的救回與它的子列）；只按掉其中幾格的畫面還沒有。
 
 **和模型不同的地方**（提案第 2.11 節的對照表）：一個單位存的是頭（贏的一筆在 `sync_stamps`，其他在 `sync_stamp_heads`），同一代裡被看過的頭照舊被取代；建立的欄位值不存，跟著那一代的建立讀；一列同時有幾代的寫入時（上一代的救回、比建立先到的 `pending`），現在這一代的頭排前面（`dbUnits.ts` `shownGenerationFirst`：欄位的值、`conflictsOf` 只讀這一代），其他代的連值存在頭裡。一個 id 改掛到另一則筆記的錨點與段落列（它的 `note` 是單位）不是代數能分的情形：重新建立時照舊帶它看過的舊欄位寫入（`sync_rows_made_afresh` 的 `meta.seen`、`remadeOverDelete.ts` `droppedBySeen`）。
 
@@ -270,7 +279,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 ### 接上傳輸前必須完成
 
 （issue #1976 的三項在最前面，其次是 PR「fix/merge-space-follows-parent」加的十三項；之前的照舊。）
-- **永久刪除時找掛在筆記上、只剩標記的列，要量**（第 4 批之二審查）：`dbRows.ts` `rowsHangingOn` 的第二段，每一次收到或做永久刪除，對每一張掛在筆記上的表都把那張表在這個工作區的 `*` 標記整個掃一遍、逐列問 `sync_hung_notes`。標記多的大工作區可能變慢；接上傳輸前要用大工作區量，必要時改成照列鍵前綴查（鍵以筆記 id 開頭的表）或加索引。
+- **永久刪除時找掛在筆記上、只剩標記的列，要量**（第 4 批之二審查）：`dbRows.ts` `rowsHangingOn` 的第二段，每一次收到或做永久刪除，對每一張掛在筆記上的表都把那張表在這個工作區的 `*` 標記整個掃一遍、逐列問 `sync_hung_notes`。做永久刪除的那台，交給刪除的「看過」（`holdWhatHangsOnOwnPurge`，migration 275：每一列再問一次 `sync_row_held`）也算在內，量的時候一起量；它用的是同一次讀到的列鍵，不再掃第二次。標記多的大工作區可能變慢；接上傳輸前要用大工作區量，必要時改成照列鍵前綴查（鍵以筆記 id 開頭的表）或加索引。
 - **本機清理的情形 2 靠外鍵推出**（遷移 273 `sync_stamp_row_deleted`）：「它掛的筆記已經不在」＝這是那則筆記的永久刪除帶走的列，前提是掛在筆記上的表都對筆記有連鎖外鍵。之後若有掛在筆記上的表拿掉外鍵（例如提案第 5 批的讀時解析），列不會再隨筆記被刪，這條判斷要回來重看。
 - **第 5 批留下的兩項（永久刪除重做；note-b0 審查決定：開放傳輸那一批照這兩項收）**：
   - **本機重建一則筆記時，名字指向它的子樹跟著換空間，沒有經過領域操作**：migration 265 的 `content_nodes_children_follow`（本機寫入的 AFTER INSERT）直接改子樹的 `space_id`，不經 `mutate`、不記事件、不推 `membership_epoch`，也沒檢查寫的人能不能寫那些子筆記原本的空間。這關係到誰讀得到。只有「另一台在一則筆記底下建了東西、那則筆記被永久刪除、這台又以同一個 id 建回來」才碰得到，所以只會在交換打開之後發生；要改成一個依目前權限執行、記事件與 epoch 的領域操作。

@@ -15,6 +15,7 @@ const INVALID = "The request wasn't valid.";
  *  contract as SERVER_ERROR_MESSAGES; test/serverErrors.test.ts checks that every code
  *  the backend sends is in one of the two tables, and in neither twice. */
 const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
+  rescue_not_found: "Those changes are no longer waiting here. They may have been handled on another device.",
   owner_only: "Only the workspace owner can do that.",
   join_incomplete: "The file is cut short, so nothing was kept. Make it again on the other device.",
   join_source_failed: "The other device stopped before the file was finished, so nothing was kept. Make it again.",
@@ -153,6 +154,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   live_descendant: "A note under it is not deleted, so it cannot be deleted for good. Delete or move it first.",
   not_deleted: "Only a deleted note can be deleted for good.",
   not_purgeable: "A tag cannot be deleted for good from History.",
+  system_note: "Onden keeps this note itself, so it cannot be deleted for good.",
   parent_not_a_note: "The parent must be a note, not a tag.",
   only_tags_can_be_hidden: "Only a tag can be hidden.",
   extends_cycle: "These tags would end up extending each other. Change one of them first.",

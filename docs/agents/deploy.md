@@ -19,7 +19,7 @@
   （migration 137），後端啟動時讀入、改設定時立即更新（`localDay.ts`、`services/workspaceTime.ts`）。環境變數 `ONDEN_TIMEZONE` 現在只是
   **工作區從沒設過時的預設**（再沒有就 UTC）；已經設過的工作區不再看它。Postgres 連線一律 `TimeZone=UTC`，日期運算在 SQL 裡明寫時區與起算小時，
   所以改設定不需要重啟、也不會有連線留著舊時區。部署時不必為時區設定動 `.env`；要確認線上用的是哪個，看設定頁或 bootstrap 的 `workspace.time_zone`／`timezone`。
-- **`ONDEN_PEER_TRANSPORT`（自己的裝置之間的同步）只在永久刪除重做第 1–6 批都合併之後才打開**（[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）。在那之前開著，後端一律不啟動（`services/peerAdmission.ts` `transportStartProblem`：常數 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 只由第 6 批的 PR 改成 true；啟動紀錄寫原因）；不要改那個常數、也不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）來讓它起來。
+- **`ONDEN_PEER_TRANSPORT`（自己的裝置之間的同步）只在永久刪除重做第 1–6 批都合併之後才打開**（[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）。在那之前開著，後端一律不啟動（`services/peerAdmission.ts` `transportStartProblem`：常數 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 不由任何一批改：第 4、5、6 批同時做、合併順序不一定，三批都合併之後由審查者另開一張只改這一行的 PR 改成 true；啟動紀錄寫原因）；不要改那個常數、也不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）來讓它起來。
 - nginx 容器掛載某個舊 release 內的 `docker/nginx/nginx.conf`；只有 nginx 設定改變才重建 nginx（先在拋棄式 `nginx:1.31-alpine` 跑 `nginx -t`，再 `up -d --no-deps --force-recreate nginx`）。
 
 ## 部署指令：`scripts/deploy-vps.sh`

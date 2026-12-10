@@ -38,6 +38,7 @@ export { NOTE_ACTION_PALETTE_LABELS, NOTE_HEADER_ACTIONS, noteActionList, noteAc
 export type { NoteAction, NoteActionContext, NoteActionFacts, NoteActionId, NoteActionView } from "./noteActionList";
 export { noteMarkActions } from "./noteMarkActions";
 export { notePurge } from "./notePurge";
+export { noteRescues } from "./noteRescues";
 export { noteConflicts, useNoteConflicts } from "./noteConflicts";
 export { canPlaceUnder, placementCandidates, placementRefusal } from "./placement";
 export type { PlacementChild, PlacementContext, PlacementRefusal } from "./placement";

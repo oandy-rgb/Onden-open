@@ -26,7 +26,7 @@ import { SLUG_CLAIM_FIELDS as CLAIM_FIELDS, settleReceivedSlugs } from "../noteS
 import { followCarriedColumns, insertCarriedRow, overwriteCarriedColumns, snapshotRows, type BundleItem, type WireStamp } from "../snapshotSql.js";
 import { type Deletion, type Hanging, type HangingRow, type Notice, type TrashFix, type TreeNote, noticesForEditedDeletes, rowsOnDeletedNotes, trashOrphanedChildren } from "./rules/trash.js";
 import { type HungGens, type RowState, mergeRow } from "./rows.js";
-import { generationOf, lifeOfRow } from "./life.js";
+import { generationOf, heldIn, heldOfAnyUnit, lifeOfRow } from "./life.js";
 import { rescueOfRow, unendedOfRow } from "./dbRescue.js";
 import type { ParentLink } from "./rules/moveCycle.js";
 import { type SpaceTreeRow, cutParents, notesOnLoops, spacesOfTree } from "./rules/space.js";
@@ -36,7 +36,7 @@ import {
   NOT_AN_EDIT_FIELDS, STAMP_COLS, mayKeepValue, STAR_PRESENT, UNIT_SOURCES, UPDATED_AT_OF_STAMPS, addressOfUnit, cellMetaOf, jsonSourceOf, jsonSourcesOf, labelsOf, quote, replicatedColumnsOf, rowMatchOf, sourceOf, stampOf, storeUnit, unitName, unitTextsSql,
   headValue, readUnit, stampValue, type HeadRow, type KeptValue, type RowSource, type StampRow,
 } from "./dbUnits.js";
-import { STAR, type FieldCell, type StoreEvent } from "./store.js";
+import { DISMISSED, STAR, type FieldCell, type StoreEvent } from "./store.js";
 import { seenByDelete } from "./remadeOverDelete.js";
 
 const NOTES = "content_nodes";
@@ -113,6 +113,9 @@ function incomingOf(src: RowSource, rowKey: string, items: readonly BundleItem[]
     const name = unitName(src, s.label, s.field);
     if (s.label === src.label && s.field === STAR) {
       star.push(wireCell(s, STAR_PRESENT), ...s.heads.map((h) => wireCell({ ...h, meta: h.meta }, STAR_PRESENT)));
+    } else if (s.label === src.label && s.field === DISMISSED) {
+      // what a person set aside of the row's rescue: events without a value (store.ts DISMISSED)
+      own.set(DISMISSED, [wireCell(s, null), ...s.heads.map((h) => wireCell({ ...h, meta: h.meta }, null))]);
     } else if (s.label !== src.label || fields.includes(s.field)) {
       hasOwn.add(`${name}\u0000${genKey(s.gen, s.gen_other)}`);
       // the winner's value: what its stamp kept when the sender says so (a mark of no value; a kept value only where one may be kept, dbUnits.ts mayKeepValue: a row
@@ -144,7 +147,7 @@ function shownGenKey(star: readonly Cell[]): string {
 type LocalRow = { exists: boolean; state: RowState | undefined };
 
 /** What this database holds of each of `rows` of `src`: the stamps (own and heads, the JSON keys' too), and the text of each unit. */
-async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): Promise<Map<string, LocalRow>> {
+export async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): Promise<Map<string, LocalRow>> {
   const labels = labelsOf(src), fields = Object.keys(src.fields);
   const stamps = (await snapshotRows<StampRow & { label: string; row_key: string; field: string; kept: KeptValue }>(
     `SELECT table_name AS label, row_key, field, ${STAMP_COLS}, kept_value AS kept FROM sync_stamps WHERE workspace_id = $1 AND table_name = ANY($2::text[]) AND row_key = ANY($3::text[])`, [workspaceId, labels, rows])).rows;
@@ -166,6 +169,7 @@ async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): P
     for (const s of stampsOf.get(row) ?? []) {
       const name = unitName(src, s.label, s.field);
       if (s.label === src.label && s.field === STAR) star.push({ stamp: stampOf(s), saw: s.saw, deleted: s.deleted, value: s.deleted ? null : STAR_PRESENT, ...cellMetaOf(s) });
+      else if (s.label === src.label && s.field === DISMISSED) (own.get(DISMISSED) ?? own.set(DISMISSED, []).get(DISMISSED)!).push({ stamp: stampOf(s), saw: s.saw, deleted: false, value: null, ...cellMetaOf(s) });
       else if (isUnit(s.label, s.field)) {
         hasOwn.add(`${name}\u0000${genKey(s.gen, s.gen_other)}`);
         // the value is the row's column where the row is here, else what the stamp kept, else none (a stamp kept by a cascade that no one told the value)
@@ -178,6 +182,7 @@ async function loadLocal(workspaceId: string, src: RowSource, rows: string[]): P
       const isStar = h.label === src.label && h.field === STAR;
       const cell: Cell = { stamp: stampOf(h), saw: h.saw, deleted: h.deleted, ...(isStar ? { value: h.deleted ? null : STAR_PRESENT } : headValue(h)), ...cellMetaOf(h) };
       if (isStar) star.push(cell);
+      else if (h.label === src.label && h.field === DISMISSED) (own.get(DISMISSED) ?? own.set(DISMISSED, []).get(DISMISSED)!).push({ ...cell, value: null });
       else if (isUnit(h.label, h.field)) (own.get(name) ?? own.set(name, []).get(name)!).push(cell);
     }
     const creation = new Map<string, string | null>();
@@ -218,6 +223,12 @@ function carriedFrom(src: RowSource, { i, l, m }: Merged): { overwrite: boolean;
 }
 
 const textOf = (u: Unit | undefined): string | null => (u ? (u[0]!.value as string | null) : null);
+/** A row's units for dbRescue.ts, with its set-asides (`*dismissed`) beside them when it has any. */
+const withDismissed = (own: ReadonlyMap<string, Cell[]>, dismissed: readonly Cell[]): Map<string, Cell[]> => {
+  const out = new Map(own);
+  if (dismissed.length) out.set(DISMISSED, [...dismissed]);
+  return out;
+};
 
 /** The unit's writes as copies without their values (a tombstone stays a tombstone): what a node keeps of the keys of a JSON column of a row it does not hold (their values are the row's, never kept on a stamp). */
 const withoutValues = (u: Unit): Unit => u.map((c) => (c.deleted ? c : { ...c, value: null, valueless: true as const }));
@@ -288,7 +299,8 @@ export async function storeMergedRows(workspaceId: string, items: readonly Bundl
  * (it is not made either: it names no note this node holds).
  */
 async function hungGensOf(workspaceId: string, src: RowSource, incoming: readonly Incoming[], local: ReadonlyMap<string, LocalRow>, noteLives: Map<string, number>,
-  plans: readonly { src: RowSource; merged: Merged[] }[], noteDeaths: Map<string, Cell[]>, known: ReadonlyMap<string, (string | null)[]> = new Map()): Promise<Map<string, HungGens>> {
+  plans: readonly { src: RowSource; merged: Merged[] }[], noteDeaths: Map<string, Cell[]>, known: ReadonlyMap<string, (string | null)[]> = new Map(),
+  noteSetAsides: Map<string, Cell[]> = new Map()): Promise<Map<string, HungGens>> {
   // `known`: the notes of rows read while they were here (keepWhatHangsOnOwnPurge: the rows are gone when this runs)
   const notesOf = new Map<string, (string | null)[]>(known);
   // a row held here, and one neither side holds (no values travel): the database says its notes (sync_hung_notes reads them from the row key where it names them)
@@ -323,6 +335,8 @@ async function hungGensOf(workspaceId: string, src: RowSource, incoming: readonl
   const unknown = [...new Set([...notesOf.values()].flat().filter((n): n is string => !!n && isUuid(n) && !noteLives.has(n)))];
   for (const r of (await snapshotRows<{ k: string; l: number }>(`SELECT k, sync_row_life($1::uuid, 'content_nodes', k) AS l FROM unnest($2::text[]) k`, [workspaceId, unknown])).rows) noteLives.set(r.k, r.l);
   for (const [k, d] of await deathsOf(workspaceId, unknown.filter((n) => !noteDeaths.has(n)))) noteDeaths.set(k, d);
+  const notesNamed = [...new Set([...notesOf.values()].flat().filter((n): n is string => !!n && isUuid(n)))];
+  for (const [k, d] of await setAsidesOf(workspaceId, notesNamed.filter((n) => !noteSetAsides.has(n)))) noteSetAsides.set(k, d);
   const genOf = (n: string | null | undefined): number | undefined => (n && noteLives.has(n) ? Math.max(1, generationOf(noteLives.get(n)!)) : undefined);
   const out = new Map<string, HungGens>();
   for (const [row, notes] of notesOf) {
@@ -332,8 +346,10 @@ async function hungGensOf(workspaceId: string, src: RowSource, incoming: readonl
     if ((src.hangsOn?.length ?? 0) === 2 && other === undefined) continue;
     // a row that goes with its note (paragraph rows, anchors) keeps its own rule: it goes whole with its note and its stamps stay as the record that it went
     // (rowsThatGo), on a node that can name its note from the carried values as on one that cannot (a bundle without values); its note's delete ends none of it
-    const deaths = src.goesWithNote ? undefined : { first: noteDeaths.get(notes[0] ?? "") ?? [], ...(other === undefined ? {} : { other: noteDeaths.get(notes[1] ?? "") ?? [] }) };
-    out.set(row, { gen, ...(other === undefined ? {} : { genOther: other }), ...(deaths ? { deaths } : {}) });
+    const deaths = src.goesWithNote ? undefined
+      : { first: noteDeaths.get(notes[0] ?? "") ?? [], ...(other === undefined ? {} : { other: noteDeaths.get(notes[1] ?? "") ?? [] }), child: childFieldPrefix(src.label, row) };
+    const setAsides = deaths ? [...(noteSetAsides.get(notes[0] ?? "") ?? []), ...(other === undefined ? [] : noteSetAsides.get(notes[1] ?? "") ?? [])] : [];
+    out.set(row, { gen, ...(other === undefined ? {} : { genOther: other }), ...(deaths ? { deaths } : {}), ...(setAsides.length ? { setAsides: { cells: setAsides } } : {}) });
   }
   return out;
 }
@@ -344,15 +360,17 @@ async function hungGensOf(workspaceId: string, src: RowSource, incoming: readonl
 const onDeadNote = (h: HungGens | undefined): boolean => !h || h.deaths?.first.some((d) => cellGeneration(d) >= h.gen) || !!h.deaths?.other?.some((d) => cellGeneration(d) >= (h.genOther ?? 1));
 
 /** The notes this bundle removes from this node (deleted for good) or makes again in a new generation over a row of a dead one: what hangs on them goes with them.
- *  Also a note this node does not hold whose permanent delete the bundle brings and this node did not hold (its first death here, or another node's delete of the
- *  same generation made at the same time): rows it holds only as stamps can hang on it (written on another node, kept here as they came, or the rescue of an
+ *  Also a note this node does not hold whose permanent delete or set-aside the bundle brings and this node did not hold (its first death here, another node's
+ *  delete of the same generation made at the same time, a person's 「不要了」 made elsewhere): rows it holds only as stamps can hang on it (written on another node, kept here as they came, or the rescue of an
  *  earlier delete), and what of them that delete held is ended here as on every node (a bundle sent again brings no new delete and changes nothing). */
 const notesGoingHere = (plans: readonly { src: RowSource; merged: Merged[] }[]): string[] =>
   (plans.find((p) => p.src.label === NOTES)?.merged ?? []).filter(({ l, m }) => {
     if (l.exists && l.state?.star) return !m.exists || generationOf(lifeOfRow(l.state.star)) !== generationOf(lifeOfRow(m.star));
     if (m.exists) return false;
     const had = new Set((l.state?.star ?? []).filter((c) => c.deleted).map((c) => stampKey(c.stamp)));
-    return m.star.some((c) => c.deleted && !had.has(stampKey(c.stamp)));
+    // (or a set-aside of its rescue this node did not hold: it can name the rows that hang on it, `child:` items)
+    const hadSetAsides = new Set((l.state?.own.get(DISMISSED) ?? []).map((c) => stampKey(c.stamp)));
+    return m.star.some((c) => c.deleted && !had.has(stampKey(c.stamp))) || m.dismissed.some((c) => !hadSetAsides.has(stampKey(c.stamp)));
   }).map(({ i }) => i.row);
 
 /** The rows of `src` (a table whose rows hang on notes, not one that goes with its note) that hang on one of `notes` here and that `carried` (the bundle's rows of
@@ -384,10 +402,10 @@ async function rowsHangingOn(workspaceId: string, src: RowSource, notes: readonl
  * a row this node receives from itself and does not hold: storeTable writes it from nothing (`hangingOn`), so nothing the cascade left is kept by accident.
  */
 async function keepWhatHangsOn(workspaceId: string, src: RowSource, rows: ReadonlyMap<string, string>, noteLives: Map<string, number>,
-  plans: readonly { src: RowSource; merged: Merged[] }[], noteDeaths: Map<string, Cell[]>): Promise<Merged[]> {
+  plans: readonly { src: RowSource; merged: Merged[] }[], noteDeaths: Map<string, Cell[]>, noteSetAsides: Map<string, Cell[]> = new Map()): Promise<Merged[]> {
   const local = await loadLocal(workspaceId, src, [...rows.keys()]);
   const incoming: Incoming[] = [...local].filter(([, l]) => l.state).map(([row, l]) => ({ row, values: undefined, state: l.state! }));
-  const hung = await hungGensOf(workspaceId, src, incoming, local, noteLives, plans, noteDeaths);
+  const hung = await hungGensOf(workspaceId, src, incoming, local, noteLives, plans, noteDeaths, new Map(), noteSetAsides);
   const out: Merged[] = [];
   for (const i of incoming) {
     const m = mergeRow(undefined, i.state, src.conflicts, hung.get(i.row));
@@ -398,41 +416,66 @@ async function keepWhatHangsOn(workspaceId: string, src: RowSource, rows: Readon
   return out;
 }
 
-/** What hangs on notes this node is about to delete for good itself, read while it is here (`readWhatHangsOnOwnPurge`), for `keepWhatHangsOnOwnPurge`. */
-export type HangingOnOwnPurge = { src: RowSource; rows: Map<string, string>; local: Map<string, LocalRow>; notes: Map<string, (string | null)[]> }[];
+/** What hangs on notes this node is about to delete for good itself, read while it is here (`readWhatHangsOnOwnPurge`), for `holdWhatHangsOnOwnPurge` and
+ *  `keepWhatHangsOnOwnPurge`. `local` is empty for a table whose rows hang on a note through a row that goes with its note (`throughParagraph`): the purge's
+ *  clean-up takes those with the paragraph (migration 273), so they are only counted in what the delete held, never stored again. */
+export type HangingOnOwnPurge = { src: RowSource; rows: Map<string, string>; local: Map<string, LocalRow>; notes: Map<string, (string | null)[]>; throughParagraph?: true }[];
 
 /** The rows of every table that hangs on notes (not one that goes with its note) that hang on `notes` here, with what this node holds of them and the notes each
- *  hangs on: read before this node's own permanent delete of `notes` (services/nodeTrash.ts purgeRows), while the rows are here. Reads only. */
+ *  hangs on: read before this node's own permanent delete of `notes` (services/nodeTrash.ts purgeRows), while the rows are here, once for both the hand-over
+ *  to the delete and the clean-up after it (one pass over the stamp tables). Reads only. */
 export async function readWhatHangsOnOwnPurge(workspaceId: string, notes: readonly string[]): Promise<HangingOnOwnPurge> {
   const out: HangingOnOwnPurge = [];
   for (const src of UNIT_SOURCES) {
     if (!src.hangsOn || src.goesWithNote || !src.rows) continue;
     // a row that hangs on a note through a row that goes with its note (a paragraph's tag, through its paragraph row) follows that row's rule: the purge's
-    // clean-up takes it with the paragraph (migration 273), as before
-    if (src.hangsOn.some((refs) => refs.some((ref) => typeof ref !== "string" && sourceOf(ref.of).goesWithNote))) continue;
+    // clean-up takes it with the paragraph (migration 273), as before; it is a unit of the note all the same, so the delete counts it
+    const throughParagraph = src.hangsOn.some((refs) => refs.some((ref) => typeof ref !== "string" && sourceOf(ref.of).goesWithNote));
     const rows = await rowsHangingOn(workspaceId, src, notes, new Set());
     if (!rows.size) continue;
     const keys = [...rows.keys()];
-    const local = await loadLocal(workspaceId, src, keys);
+    const local = throughParagraph ? new Map<string, LocalRow>() : await loadLocal(workspaceId, src, keys);
     const named = new Map((await snapshotRows<{ k: string; n: string[] | null }>(`SELECT k, sync_hung_notes($1::uuid, $2, k)::text[] AS n FROM unnest($3::text[]) k`, [workspaceId, src.label, keys])).rows
       .filter((r) => r.n).map((r) => [r.k, r.n as (string | null)[]] as const));
-    out.push({ src, rows, local, notes: named });
+    out.push({ src, rows, local, notes: named, ...(throughParagraph ? { throughParagraph: true as const } : {}) });
   }
   return out;
 }
 
 /**
+ * What this node holds of the rows that hang on `notes` (`before`, read by readWhatHangsOnOwnPurge: every table that hangs on notes but the rows that go with
+ * their note, those through a paragraph row too), per unit, under each note's name for it (`child:<table>:<row>:<unit>`, childFieldPrefix): what the permanent
+ * delete of `notes` it is about to make had held of them (permanent-delete redesign §2.6, §2.11 `purge`: a hanging row is a set of units of its note). The
+ * database's cascade takes these rows, and their stamps, before the note's own stamp trigger writes the delete, so they are handed to it in the
+ * transaction-local setting `onden.held_hanging` (migration 275 sync_row_seen reads it; sync_row_held is the one count, for a row of its own and for a hanging
+ * one alike). Each row's units of the generation it is in now (its note's, and of a row on two notes the pair), counted when this runs. PRECONDITION: inside the
+ * purge's transaction, right before the notes' rows go, with `before` read in the same transaction.
+ */
+export async function holdWhatHangsOnOwnPurge(workspaceId: string, notes: readonly string[], before: HangingOnOwnPurge): Promise<void> {
+  const held: Record<string, Record<string, unknown>> = {};
+  for (const { src, rows, notes: named } of before) {
+    for (const r of (await snapshotRows<{ k: string; held: Record<string, unknown> }>(
+      `SELECT k, sync_row_held($1::uuid, $2, k, g.gen, g.gen_other, true) AS held FROM unnest($3::text[]) k, LATERAL sync_write_gen($1::uuid, $2, k, '*', true) g`,
+      [workspaceId, src.label, [...rows.keys()]])).rows) {
+      const on = new Set([rows.get(r.k)!, ...(named.get(r.k) ?? []).filter((n): n is string => !!n && notes.includes(n))]);
+      for (const note of on) for (const [unit, saw] of Object.entries(r.held)) (held[note] ??= {})[`${childFieldPrefix(src.label, r.k)}${unit}`] = saw;
+    }
+  }
+  await snapshotRows(`SELECT set_config('onden.held_hanging', $1, true)`, [JSON.stringify(held)]);
+}
+
+/**
  * This node's own permanent delete of notes, for the rows that hung on them (`before`, read by readWhatHangsOnOwnPurge): what of them its delete held is ended and
  * goes, what it had not held is the notes' rescue and stays, values and all, by the SAME merge and the same storing as on a node that takes this delete by bundle
- * (keepWhatHangsOn, rows.ts mergeRow judged by the notes' deaths). "Held" is what the delete's `seen` says (migration 240: the note's own stamps and this node's
- * progress), the one record every node reads: the stamp trigger's local clean-up took every stamp of these rows (migration 273), and a write this node had but its
- * `seen` does not cover (its progress of an origin waits behind a write withheld from its scope) is kept here as it is kept on every other node. PRECONDITION:
- * inside the purge's transaction, after the notes' rows went.
+ * (keepWhatHangsOn, rows.ts mergeRow judged by the notes' deaths). "Held" is what the delete's `seen` says of each unit of these rows (holdWhatHangsOnOwnPurge,
+ * migration 275), the one record every node reads: the stamp trigger's local clean-up took every stamp of these rows (migration 273). PRECONDITION: inside the
+ * purge's transaction, after the notes' rows went.
  */
 export async function keepWhatHangsOnOwnPurge(workspaceId: string, before: HangingOnOwnPurge): Promise<void> {
   const noteLives = new Map<string, number>(), noteDeaths = new Map<string, Cell[]>();
   const tree: TreeWork = { seeds: [], made: new Set(), slugs: new Set(), names: new Set() };
-  for (const { src, rows, local, notes } of before) {
+  for (const { src, rows, local, notes, throughParagraph } of before) {
+    if (throughParagraph) continue; // taken with its paragraph by the clean-up (readWhatHangsOnOwnPurge)
     const incoming: Incoming[] = [...local].filter(([, l]) => l.state).map(([row, l]) => ({ row, values: undefined, state: l.state! }));
     const hung = await hungGensOf(workspaceId, src, incoming, local, noteLives, [], noteDeaths, notes);
     const merged: Merged[] = [];
@@ -443,6 +486,43 @@ export async function keepWhatHangsOnOwnPurge(workspaceId: string, before: Hangi
     }
     if (merged.length) await storeTable(workspaceId, src, merged, tree);
   }
+}
+
+/** The notes this node holds as deleted for good (a permanent delete is the winner of their `*` and their row is not here), or only `only`; the latest delete
+ *  first. `space`: what the delete says the note was in; `wall`: the delete's wall clock, ms. Reads only. */
+export async function deadNotesHere(workspaceId: string, only?: readonly string[]): Promise<{ id: string; space: string | null; wall: number }[]> {
+  return (await snapshotRows<{ id: string; space: string | null; wall: string }>(
+    `SELECT s.row_key AS id, s.meta ->> 'space' AS space, s.hlc_wall::text AS wall FROM sync_stamps s
+      WHERE s.workspace_id = $1 AND s.table_name = 'content_nodes' AND s.field = '*' AND s.deleted
+        AND ($2::text[] IS NULL OR s.row_key = ANY($2::text[]))
+        AND NOT EXISTS (SELECT 1 FROM content_nodes c WHERE c.workspace_id = $1 AND c.id::text = s.row_key)
+      ORDER BY s.hlc_wall DESC, s.row_key`, [workspaceId, only ? [...only] : null])).rows.map((r) => ({ id: r.id, space: r.space, wall: Number(r.wall) }));
+}
+
+/** A person's set-aside of the rescue of `note` (a note deleted for good: dbDismiss.ts), stored as a node that takes it stores it: the note merged with itself and
+ *  the new event on its `*dismissed`, through the same storing as a change bundle's (storeTable): what the event ends is cleared, the rest is kept as it was. */
+export async function storeOwnSetAside(workspaceId: string, note: string, event: Cell): Promise<void> {
+  const src = sourceOf(NOTES);
+  const l = (await loadLocal(workspaceId, src, [note])).get(note)!;
+  if (!l.state) throw new Error("a set-aside of a note this node holds nothing of");
+  const state: RowState = { ...l.state, own: new Map(l.state.own).set(DISMISSED, [...(l.state.own.get(DISMISSED) ?? []), event]) };
+  const m = mergeRow(l.state, state, src.conflicts);
+  if ("rejected" in m) throw new Error(`a set-aside does not merge with its note (${m.rejected})`);
+  await storeTable(workspaceId, src, [{ i: { row: note, values: undefined, state }, l, m }], { seeds: [], made: new Set(), slugs: new Set(), names: new Set() });
+}
+
+/** The name a row that hangs on a note has among its note's units, in its delete's `seen` and its set-asides (store.ts isChildField: `child:<table>:<row>:`, then
+ *  the row's unit). */
+export const childFieldPrefix = (label: string, row: string): string => `child:${label}:${row}:`;
+/** What a person set aside of the rescue of each of `notes`, as this database holds it (their `*dismissed` cells; a note with none is not in the map). */
+async function setAsidesOf(workspaceId: string, notes: readonly string[]): Promise<Map<string, Cell[]>> {
+  const out = new Map<string, Cell[]>();
+  if (!notes.length) return out;
+  for (const r of (await snapshotRows<StampRow & { row_key: string }>(
+    `SELECT row_key, ${STAMP_COLS} FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = '*dismissed' AND row_key = ANY($2::text[])
+     UNION ALL SELECT row_key, ${STAMP_COLS} FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = '*dismissed' AND row_key = ANY($2::text[])`,
+    [workspaceId, notes])).rows) (out.get(r.row_key) ?? out.set(r.row_key, []).get(r.row_key)!).push({ stamp: stampOf(r), saw: r.saw, deleted: false, value: null, ...cellMetaOf(r) });
+  return out;
 }
 
 /** The permanent deletes among the `*` heads of `notes` as this database holds them (note id → its tombstones; a note never deleted for good has none). */
@@ -468,7 +548,7 @@ async function planMergedRows(workspaceId: string, items: readonly BundleItem[])
     (rows.get(key) ?? rows.set(key, []).get(key)!).push(item);
   }
   const plans: { src: RowSource; merged: Merged[] }[] = [];
-  const noteLives = new Map<string, number>(), noteDeaths = new Map<string, Cell[]>();
+  const noteLives = new Map<string, number>(), noteDeaths = new Map<string, Cell[]>(), noteSetAsides = new Map<string, Cell[]>();
   for (const src of UNIT_SOURCES) {
     const rows = byTable.get(src.label) ?? new Map<string, BundleItem[]>();
     // the rows of this table that hang on a note this bundle removes here, and that the bundle does not carry (keepWhatHangsOn)
@@ -481,17 +561,17 @@ async function planMergedRows(workspaceId: string, items: readonly BundleItem[])
       throw e;
     });
     const merged: Merged[] = [];
-    const hung = src.hangsOn ? await hungGensOf(workspaceId, src, incoming, local, noteLives, plans, noteDeaths) : new Map<string, HungGens>();
+    const hung = src.hangsOn ? await hungGensOf(workspaceId, src, incoming, local, noteLives, plans, noteDeaths, new Map(), noteSetAsides) : new Map<string, HungGens>();
     for (const i of incoming) {
       const l = local.get(i.row)!;
       const m = mergeRow(l.state, i.state, src.conflicts, hung.get(i.row));
       if ("rejected" in m) { report.rejected.push({ row: i.row, reason: m.rejected, table: src.label, ...(m.unit ? { unit: m.unit } : {}) }); continue; }
       merged.push({ i, l, m, ...(src.hangsOn && onDeadNote(hung.get(i.row)) ? { onDeadNote: true } : {}) });
     }
-    if (hangingHere.size) merged.push(...await keepWhatHangsOn(workspaceId, src, hangingHere, noteLives, plans, noteDeaths));
+    if (hangingHere.size) merged.push(...await keepWhatHangsOn(workspaceId, src, hangingHere, noteLives, plans, noteDeaths, noteSetAsides));
     plans.push({ src, merged });
     // the notes' lives as this bundle leaves them: what the rows that hang on them are measured by (the notes come first in UNIT_SOURCES)
-    if (src.label === NOTES) for (const x of merged) { noteLives.set(x.i.row, lifeOfRow(x.m.star)); noteDeaths.set(x.i.row, x.m.star.filter((c) => c.deleted)); }
+    if (src.label === NOTES) for (const x of merged) { noteLives.set(x.i.row, lifeOfRow(x.m.star)); noteDeaths.set(x.i.row, x.m.star.filter((c) => c.deleted)); noteSetAsides.set(x.i.row, x.m.dismissed); }
   }
   if (!report.rejected.length) report.rejected.push(...await checkReceived(workspaceId, items, plans));
   return { plans, rejected: report.rejected };
@@ -794,7 +874,8 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
   /** The units of a row's own table other than its `*` (not the keys of its JSON columns: other labels), gone: what a row that is not on this node keeps of its
    *  fields (nothing; they follow `*`). The delete trigger does the same on the node that removes the row (sync_stamp_trigger, migration 205). */
   const dropFieldUnits = async (row: string): Promise<void> => {
-    for (const t of ["sync_stamps", "sync_stamp_heads"]) await snapshotRows(`DELETE FROM ${t} WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field <> '*'`, [workspaceId, src.label, row]);
+    // (and not its `*dismissed`: what a person set aside of its rescue is the row's, as its `*` is)
+    for (const t of ["sync_stamps", "sync_stamp_heads"]) await snapshotRows(`DELETE FROM ${t} WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field NOT IN ('*', '*dismissed')`, [workspaceId, src.label, row]);
   };
   /** The notes whose parent column names `row` (it keeps the id when `row` goes: migration 265): their space is derived again when `row` goes or comes. */
   const notesUnder = async (row: string): Promise<string[]> =>
@@ -923,6 +1004,10 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
     }
     const win = m.star[0]!;
     const creation = new Set(m.star.map((h) => stampKey(h.stamp)));
+    // the set-asides of its rescue (store.ts DISMISSED), stored as `*` is: a stamp row and heads, no value (a row written from nothing above holds none)
+    if (m.dismissed.length && !sameCells(m.dismissed, hangingOn !== undefined ? [] : (l.state?.own.get(DISMISSED) ?? []))) {
+      await storeUnit(workspaceId, address(i.row, DISMISSED), m.dismissed); report.stored++;
+    }
     const here = l.exists || madeHere.has(i.row) || !src.rows;
     // what the merge says changed is said of a row that is here (round 9, point 5 b: not of a row that went with its note, nor of one this node does not make)
     if (here) for (const e of m.events) report.events.push({ address: address(i.row, e.field), result: { ...e.result, deferred: [] } });
@@ -982,7 +1067,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       // a note made again: what its earlier generations left that their delete had not held is its rescue list (the core's `rescue`), reported as for a note gone for
       // good, and stored above with the shown generation's heads (rows.ts `earlier`)
       if (notes && m.earlier.size) {
-        const writes = rescueOfRow(src.label, i.row, m.star, m.earlier);
+        const writes = rescueOfRow(src.label, i.row, m.star, withDismissed(m.earlier, m.dismissed));
         if (writes.length) report.rescued.push({ row: i.row, writes });
       }
       if (notes && here) {
@@ -996,6 +1081,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
       // its writes of the generation it was in (rows.ts `leftOver`) and of earlier ones (`earlier`), each field's cells together
       const own = new Map<string, Unit>(m.leftOver.map((x) => [x.field, x.cells] as const));
       for (const [f, cells] of m.earlier) own.set(f, [...(own.get(f) ?? []), ...cells]);
+      if (m.dismissed.length) own.set(DISMISSED, m.dismissed);
       // a row that hangs on notes and is not in its notes' generation (they were deleted for good, or made again since): its writes nothing ended stay the same
       // way, values and all (its notes' rescue, §2.4). One whose own `*` removed it keeps only that, as before
       const hungKept = !!src.hangsOn && m.star.some((c) => !c.deleted) && !m.star[0]!.deleted;
@@ -1005,6 +1091,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
         // nothing, together with what the bundle brought. A write the delete held, or one a person set aside, goes (the local clean-up, §2.8).
         const unended = unendedOfRow(src.label, i.row, m.star, own);
         for (const f of new Set([...unended.keys(), ...(l.state?.own.keys() ?? [])])) {
+          if (f === DISMISSED) continue; // stored above
           const unit = unended.get(f), prior = l.state?.own.get(f), a = address(i.row, f);
           // a key of a JSON column keeps its stamps without values (its row's values are on its stamp rows only, and a key's stamp row keeps none: storeUnit)
           const stored = unit && isJson(f) ? withoutValues(unit) : unit;
@@ -1115,7 +1202,7 @@ async function deletionsOf(workspaceId: string, notes: string[]): Promise<Map<st
   if (notes.length === 0) return dead;
   const rows = (await snapshotRows<StampRow & { row_key: string }>(
     `SELECT row_key, ${STAMP_COLS} FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND field = '*' AND deleted AND row_key = ANY($3::text[])`, [workspaceId, NOTES, notes])).rows;
-  for (const r of rows) dead.set(r.row_key, { stamp: stampOf(r), seen: ((r.meta as { seen?: Record<string, number> } | null)?.seen) ?? {} });
+  for (const r of rows) { const stamp = stampOf(r); dead.set(r.row_key, { stamp, seen: heldOfAnyUnit(heldIn({ stamp, saw: {}, deleted: true, value: null, ...cellMetaOf(r) })) }); }
   return dead;
 }
 

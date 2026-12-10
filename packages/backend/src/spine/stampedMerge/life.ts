@@ -82,6 +82,10 @@ export function heldIn(c: Cell): DeleteHeld {
   if (!isRecord(seen)) return {};
   return Object.fromEntries(Object.entries(seen).filter((e): e is [string, Saw] => isSaw(e[1])));
 }
+/** Whether `seen` is a `DeleteHeld` in its stored form (the door: spine/stampedImport.ts): unit name → saw, every name non-empty. */
+export const isDeleteHeld = (seen: unknown): seen is DeleteHeld => isRecord(seen) && Object.entries(seen).every(([f, s]) => f.length > 0 && isSaw(s));
+/** Per origin, the largest number a delete held of any unit: only to tell whom a late edit is news to (rules/trash.ts), never what is kept. */
+export const heldOfAnyUnit = (held: DeleteHeld): Saw => Object.values(held).reduce<Saw>((a, s) => joinSaw(a, s), {});
 /** The items a set-aside carries in its `meta.items`. */
 export function dismissItemsIn(c: Cell): DismissItem[] {
   const items = (c.meta as { items?: unknown } | undefined)?.items;

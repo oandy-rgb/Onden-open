@@ -37,6 +37,7 @@ import { kyselyReadsWatchedTable } from "./kyselyCalls.js";
 
 // relative path → primitive regex the file MUST reference (serving reads)
 const GATED = {
+  "services/noteRescues.ts": /readableSpaceScopeSql/, // the rescue list of notes deleted for good: a row is served only when its space is one the reader may read (SQL scope); the tag lookup of 「存成新筆記」 is scoped by readableScopeSql
   "services/agentTools/readableNote.ts": /readableAmong/,   // the lookup by id or slug: read access decides before a row is picked
   "services/agentTools/listChildren.ts": /readableAmong/,   // children of a readable note/space, ids re-checked before they leave
   "services/agentTools/listSuggestions.ts": /readableAmong/,   // suggestions only of a note the caller can read

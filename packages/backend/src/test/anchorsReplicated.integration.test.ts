@@ -14,7 +14,7 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, makeCaller, openNode } from "./helpers/stampedWorld.js";
 import { keepShownVersion } from "../services/noteConflicts.js";
 import type { ActorCtx } from "../types.js";
-import { admit, exchange, makeRng, markWorld, peerOf, resendAll, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, makeRng, markWorld, peerOf, purgeAsOwner, resendAll, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { readUnit } from "../spine/stampedMerge/dbUnits.js";
@@ -1347,8 +1347,9 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const [line] = await taskLineOf(a, note);
     expect(line?.shown).toBeTruthy();
     const t = line!.stored!;
-    // the task deleted for good while its line stays (a node that does so: one stamped delete of the row; the product's purge takes the line out of the note first)
-    await stampedSql(a, `DELETE FROM content_nodes WHERE id = $1`, [t]);
+    // the task deleted for good while its line stays (a node that does so: its own purge, which hands the delete the rows that hang on the task, such as the line's
+    // function_refs; the product's purge takes the line out of the note first)
+    await onNode(a.node, () => purgeAsOwner(a, [t]));
     await exchange(a, b);
     for (const x of [a, b]) expect(await taskLineOf(x, note), x.name).toEqual([{ stored: t, shown: null }]);
     expect(await rowStamps(b, "block_nodes", (await onNode(b.node, async () => (await q<{ id: string }>(`SELECT id::text FROM block_nodes WHERE task_id = $1`, [t])).rows[0]!.id))))
@@ -1364,7 +1365,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await stampedSql(a, `UPDATE node_attributes SET value = 'done' WHERE node_id = $1 AND key = '_task_status'`, [t]);
     await exchange(a, b);
     expect(await taskStatus(b, t)).toBe("done");
-    await stampedSql(a, `DELETE FROM content_nodes WHERE id = $1`, [t]);
+    await onNode(a.node, () => purgeAsOwner(a, [t]));
     await exchange(a, b);
     // A makes a task again under the same id (a node may: the id is free), a new generation with nothing of the old one
     await onNode(a.node, () => a.call("POST", "/api/nodes", { id: t, title: "send the draft", markdown: "", space_id: a.space }));

@@ -14,7 +14,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { exchange, nodeIdOf, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { setReceivedDerivation } from "../spine/receivedDerivation.js";
+import { exchange, nodeIdOf, threePeers, purgeAsOwner, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -147,7 +148,7 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     });
     // This app never deletes a tag for good (services/nodeTrash.ts purgeTarget: not_purgeable), but B takes what any node sends: A deletes the row as a node that
     // does would (one stamped delete: the tombstone that ends X's first generation), then makes X again under its id with a field
-    await onNode(a!.node, () => writeAsOwner(a!, `DELETE FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [a!.ws, X]));
+    await onNode(a!.node, () => purgeAsOwner(a!, [X]));
     await onNode(a!.node, async () => {
       await a!.call("POST", "/api/tags", { name: "probe parent", id: X });
       await a!.call("PATCH", `/api/tags/${X}/schema`, { fields: [{ name: "pages", type: "text" }] });

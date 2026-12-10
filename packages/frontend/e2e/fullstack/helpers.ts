@@ -746,6 +746,22 @@ export async function publishSite(request: APIRequestContext, data: Record<strin
   expect(res.status(), `POST /api/publish: ${await res.text()}`).toBe(201);
 }
 
+/** The published site's header search, as a reader uses it: the 「Search」 button (shown once its script runs) opens the
+ *  search popover (SiteFrames.tsx, SiteSearch.astro), and the typed query lists hits from the Pagefind index. That index
+ *  is built by the site_bundle job after the publish response, so the page is reloaded and the query typed again until
+ *  `hit` is listed. Returns the search input, open, with `query` typed in it. */
+export async function searchPublishedSite(page: Page, path: string, query: string, hit: string): Promise<Locator> {
+  const input = page.locator(".s-search__input");
+  await expect(async () => {
+    await page.goto(path, { waitUntil: "load" });
+    await page.locator(".s-search__open").click({ timeout: 3_000 });
+    await expect(page.locator(".s-search")).toBeVisible({ timeout: 3_000 });
+    await input.fill(query);
+    await expect(page.locator(".s-search__hit", { hasText: hit }).first()).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 90_000 });
+  return input;
+}
+
 /** POST /api/publish as the app sends it: preview the candidate, then publish exactly that one by its hash (the route
  *  refuses a publish without it). A refused preview (a 403 for someone who may not publish, a 400) is the answer. */
 export async function publishRequest(request: APIRequestContext, data: Record<string, unknown> = {}): Promise<APIResponse> {

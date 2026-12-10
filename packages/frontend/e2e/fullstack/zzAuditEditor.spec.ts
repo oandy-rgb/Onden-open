@@ -2,7 +2,7 @@
 // Browser-level evidence for rows that had no execution record. Chromium only
 // (CDP IME composition); not a substitute for real IME / device input.
 import { test, expect, type Page } from "@playwright/test";
-import { ready, H } from "./helpers";
+import { ready, H, PAGE } from "./helpers";
 import { createNoteFromFile } from "./createSheetHelpers";
 
 const server = async (page: Page, id: string) =>
@@ -174,10 +174,13 @@ test("PDF-02: text selection → card and Alt+drag area capture keep page + sour
 test("PDF-02 (a note's PDF pages): 劃線 → excerpt with file + page, → 卡片 keeps the mark, 引用 adds the area", async ({ page }) => {
   await ready(page, "/?view=notes");
   const form = { multipart: { file: { name: "cite.pdf", mimeType: "application/pdf", buffer: Buffer.from(onePagePdf("Mitochondria make energy")) } } };
-  const media = await (await page.request.post("/api/media", { ...H, ...form })).json();
-  const url = String(media.url);
+  // Not `H`: its JSON content-type would replace the multipart one, and the server answers 「no file」.
+  const upload = await page.request.post("/api/media", { headers: PAGE, ...form });
+  expect(upload.ok(), await upload.text()).toBe(true);
+  const url = String((await upload.json()).url);
   const made = await (await page.request.post("/api/nodes", { ...H, data: { title: `cite-pages-${Date.now()}`, markdown: "" } })).json();
-  await page.request.put(`/api/nodes/${made.id}/attributes/note_pages`, { ...H, data: { value: JSON.stringify({ version: 1, runs: [{ id: "r1", kind: "pdf", file: url, from: 1, to: 1 }] }), value_type: "text" } });
+  const pages = await page.request.put(`/api/nodes/${made.id}/attributes/note_pages`, { ...H, data: { value: JSON.stringify({ version: 1, runs: [{ id: "r1", kind: "pdf", file: url, from: 1, to: 1 }] }), value_type: "text" } });
+  expect(pages.ok(), await pages.text()).toBe(true);
   const tab = await (await page.request.post(`/api/nodes/${made.id}/views`, { ...H, data: { name: "PDF", layout: "handwriting", pin_order: 0 } })).json();
   await page.request.post(`/api/nodes/${made.id}/views`, { ...H, data: { name: "Content", layout: "content", visible_fields: [], layout_config: { hidden: true }, pin_order: 1 } });
   await ready(page, `/?view=notes&node=${made.id}&tab=${tab.id}`);

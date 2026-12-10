@@ -56,8 +56,8 @@ describe("timeline block detail", () => {
 describe("timeline CSS", () => {
   const css = readFileSync("src/modules/daily/day/day.css", "utf8");
   it("gives the hour label a gutter wide enough for HH:MM, never wrapping", () => {
-    expect(css).toMatch(/--day-gutter: 56px/);
-    expect(css).toMatch(/\.day-hour-label \{[^}]*width: calc\(var\(--day-gutter\) - 8px\)[^}]*white-space: nowrap/);
+    expect(css).toMatch(/\.tg \{[^}]*--tg-gutter: 52px/);
+    expect(css).toMatch(/\.tg-hour-label \{[^}]*white-space: nowrap/);
   });
   it("keeps the focus button inside its block: 36px wide, no taller than the block", () => {
     const rule = css.match(/\.day-block-focus \{[^}]*\}/)![0];

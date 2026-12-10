@@ -883,13 +883,21 @@ export async function expectNoPending(page: Page, { timeout }: { timeout?: numbe
   await expect.poll(() => pendingCount(page), { timeout }).toBe(0);
 }
 
-/** The Tasks page (modules/tasks/TasksMode): one of its four tabs — Today,
- *  Coming up, Anytime, Someday (English locale). A task's home tab is set by
- *  its own fields (lib/tasks/taskModel bucketTasks). */
-export async function openTasksTab(page: Page, name: "Today" | "Coming up" | "Anytime" | "Someday"): Promise<void> {
-  const tab = page.locator(".tasks-tabs").getByRole("tab", { name: new RegExp(`^${name}\\d*$`) });
-  await tab.click();
-  await expect(tab).toHaveAttribute("aria-selected", "true");
+/** The Tasks page's 「待辦」 (modules/tasks/TodoList, in the calendar since 2026-12-08): what has no day —
+ *  「Can go on today」 (late, due soon), 「Anytime」, 「Someday」 (English locale). Waits for it, opens every
+ *  group's 「See all」 and, on a phone, unfolds it. Returns the whole block. */
+export async function openTodo(page: Page): Promise<Locator> {
+  const todo = page.getByRole("region", { name: "To do", exact: true });
+  await expect(todo).toBeVisible();
+  const fold = todo.locator(".cal-todo-head[aria-expanded=false]");
+  if (await fold.count()) await fold.click();
+  for (const more of await todo.locator(".tk-group-all[aria-expanded=false]").all()) await more.click();
+  return todo;
+}
+
+/** One group of 「待辦」 by its name ("Anytime", "Someday", "Can go on today"); its heading carries a count. */
+export function todoGroup(page: Page, name: "Can go on today" | "Anytime" | "Someday"): Locator {
+  return page.getByRole("region", { name: new RegExp(`^${name} · \\d+$`) });
 }
 
 /** A task's row on the Tasks page (TaskRow: `li.tk-row`). */

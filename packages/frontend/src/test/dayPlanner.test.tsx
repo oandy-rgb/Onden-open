@@ -1,11 +1,12 @@
-// The Tasks page's 今天 plan (modules/daily/day/DayPane, mounted by modules/tasks/TasksMode):
-// 可以排進今天的 (late and due-soon tasks, with their own buttons), 還沒排時間, the timeline with its
-// 「現在」 line, and 3 天 / 週 (wide screens only) with dragging a not-yet-planned task onto a day. The Journal page's one-day view is journalScreen.test.tsx.
+// The Tasks page as a calendar (modules/daily/day/DayPane, mounted by modules/tasks/TasksMode; issue #2513):
+// a phone's 一天｜行事曆 (the narrow week, the month, 待辦 at the bottom), a wide screen's month and 待辦 on
+// the left with 一天｜3 天｜週｜月, and 待辦's 可以排進今天的 (late and due-soon tasks, with their own buttons).
+// The grid's gestures are dayPlanning.test.tsx and timelineBlockDrag.test.tsx; the Journal page is journalScreen.test.tsx.
 
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const sendOrQueue = vi.fn();
@@ -32,7 +33,8 @@ import type { ContentNode, NodeTask } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getAppState, resetAppState, setData } from "../lib/appStore";
 import { addDays, todayId } from "../lib/localDate";
-import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
+import { clearPhoneLayout } from "./phoneMedia";
+import { HOUR_PX } from "../modules/daily/day/timeGridLayout";
 
 const today = todayId();
 const note = (id: string, extra: Partial<ContentNode> = {}): ContentNode => ({
@@ -43,8 +45,20 @@ const patches = () => sendOrQueue.mock.calls.filter(([m]) => m === "PATCH").map(
 const seed = (tasks: NodeTask[], modules = ["daily", "tasks"]) =>
   setData((s) => ({ ...s, workspace: { ...s.workspace, modules }, nodes: tasks.map((t) => note(`n-${t.id}`, { title: `note of ${t.title}` })), tasks }));
 const renderTasks = () => render(<TasksMode online onSelectNode={vi.fn()} onRefresh={() => {}} onError={vi.fn()} reminderPermission="unsupported" onEnableReminders={() => {}} />);
-// The plan is a lazy chunk: wait for its header.
-const planner = () => screen.findByRole("region", { name: "Day timeline" });
+// The calendar is a lazy chunk: wait for it.
+const planner = () => screen.findByRole("region", { name: "Task calendar" });
+/** A phone: held upright (≤600 and portrait) or turned sideways (only the ≤900 layout). */
+function setPhone(upright: boolean) {
+  window.matchMedia = ((query: string) => ({
+    matches: query === "(max-width: 900px)" || (upright && query.includes("orientation: portrait")),
+    media: query, addEventListener: () => {}, removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+}
+const dropOn = (target: Element, id: string, clientY = 0) => {
+  const event = createEvent.drop(target, { dataTransfer: { getData: () => id, setData: () => {}, types: ["text/x-onden-task"] } });
+  Object.defineProperty(event, "clientY", { value: clientY });
+  fireEvent(target, event);
+};
 
 beforeEach(() => {
   resetAppState();
@@ -54,91 +68,83 @@ beforeEach(() => {
 });
 afterEach(() => clearPhoneLayout());
 
-describe("the Tasks page's 今天", () => {
-  it("has the timeline with its 「現在」 line and no ⋯ menu (收工 and 規劃今天 are gone); a task with a time is on the timeline once, with one timer button", async () => {
+describe("the Tasks page as a calendar, wide screen", () => {
+  it("has the month and 待辦 on the left, 一天｜3 天｜週｜月 in the middle, and no tabs", async () => {
     seed([taskRow("walk", today), taskRow("call", today, { time: "23:00" })]);
     renderTasks();
     const pane = await planner();
-    expect(within(pane).getByTestId("day-timeline")).toBeTruthy();
+    expect(within(pane).getByRole("complementary", { name: "Month and to do" })).toBeTruthy();
+    expect(within(pane).getAllByRole("radio").map((r) => r.textContent)).toEqual(["One day", "3 days", "Week", "Month"]);
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(within(pane).getByRole("separator", { name: "Now" })).toBeTruthy();
-    expect(within(pane).queryByRole("button", { name: "More" })).toBeNull();
     expect(screen.getAllByText("call")).toHaveLength(1);
-    expect(within(within(pane).getByTestId("day-timeline")).getByText("call")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Start focus on call" })).toHaveLength(1);
   });
 
-  it("is only on the 今天 tab", async () => {
-    seed([taskRow("walk", today)]);
-    renderTasks();
-    await planner();
-    await userEvent.click(screen.getByRole("tab", { name: /Coming up/ }));
-    expect(screen.queryByRole("region", { name: "Day timeline" })).toBeNull();
-  });
-
-  it("has the timeline on a phone too, but only one day: no 1 天 / 3 天 / 週 switch", async () => {
-    setPhoneLayout(true);
-    seed([taskRow("walk", today)]);
+  it("week is the same grid with seven columns; a task dropped on a column at 14:00 gets that day and time", async () => {
+    seed([taskRow("loose", null, { due_date: null })]);
     const { container } = renderTasks();
-    const pane = await planner();
-    expect(container.querySelector(".day-pane.is-phone")).not.toBeNull();
-    expect(within(pane).getByTestId("day-timeline")).toBeTruthy();
-    expect(within(pane).queryByRole("radiogroup", { name: "How many days" })).toBeNull();
+    await userEvent.click(within(await planner()).getByRole("radio", { name: "Week" }));
+    const columns = container.querySelectorAll("[data-grid-day]");
+    expect(columns).toHaveLength(7);
+    const day = columns[3]!.getAttribute("data-grid-day")!;
+    dropOn(columns[3]!, "loose", (14 * 60 * HOUR_PX) / 60);
+    await waitFor(() => expect(patches()).toEqual([["/api/tasks/loose", { time: "14:00", until: "14:30", when_date: day, someday: null }]]));
   });
 
-  it("a week picked on a wide screen is one day again when the screen is a phone", async () => {
-    let phone = false;
-    const listeners = new Set<() => void>();
-    window.matchMedia = ((query: string) => ({
-      get matches() { return phone && query === "(max-width: 900px)"; },
-      media: query,
-      addEventListener: (_: string, fn: () => void) => { listeners.add(fn); },
-      removeEventListener: (_: string, fn: () => void) => { listeners.delete(fn); },
-    })) as unknown as typeof window.matchMedia;
-    seed([taskRow("walk", today)]);
+  it("「排到今天」 in 待辦 plans a task without dragging", async () => {
+    seed([taskRow("loose", null, { due_date: null })]);
     renderTasks();
-    const pane = await planner();
-    await userEvent.click(within(pane).getByRole("radio", { name: "Week" }));
-    expect(screen.queryByTestId("day-timeline")).toBeNull();
-    phone = true;
-    act(() => listeners.forEach((fn) => fn()));
-    expect(await screen.findByTestId("day-timeline")).toBeTruthy();
-    expect(screen.queryByRole("radiogroup", { name: "How many days" })).toBeNull();
+    await userEvent.click(within(await planner()).getByRole("button", { name: "Plan loose for today" }));
+    await waitFor(() => expect(patches()).toEqual([["/api/tasks/loose", expect.objectContaining({ when_date: today })]]));
   });
 
-  describe("when today is empty", () => {
-    const anytime = (id: string) => taskRow(id, null, { due_date: null });
+  it("a day's heading on the week opens that day alone, and 「回到今天」 returns", async () => {
+    seed([]);
+    const { container } = renderTasks();
+    await userEvent.click(within(await planner()).getByRole("radio", { name: "3 days" }));
+    const later = addDays(today, 2);
+    await userEvent.click(container.querySelectorAll<HTMLElement>(".tg-day-name")[2]!);
+    expect([...container.querySelectorAll("[data-grid-day]")].map((el) => el.getAttribute("data-grid-day"))).toEqual([later]);
+    expect(within(screen.getByRole("radiogroup", { name: "How many days" })).getByRole("radio", { name: "One day" }).getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "Back to today" }));
+    expect([...container.querySelectorAll("[data-grid-day]")].map((el) => el.getAttribute("data-grid-day"))).toEqual([today]);
+  });
 
-    it("lists the first few 「隨時」 tasks under the sentence, with 排到今天, and 「看全部」 opens that tab", async () => {
-      seed(["a", "b", "c", "d", "e", "f", "g"].map(anytime));
-      renderTasks();
-      await planner();
-      expect(screen.getByText("Nothing for today.")).toBeTruthy();
-      const card = screen.getByRole("region", { name: "Can do anytime · 7" });
-      expect(within(card).getAllByRole("button", { name: /^Plan .* for today$/ })).toHaveLength(5);
-      expect(within(card).queryByText("f")).toBeNull();
-      await userEvent.click(within(card).getByRole("button", { name: "See all ›" }));
-      expect(screen.getByRole("tab", { name: /Anytime/ }).getAttribute("aria-selected")).toBe("true");
-    });
+  it("the month says what is due in each day (two lines, then +N); a task dropped on a day is planned for it, with no time", async () => {
+    const day = addDays(today, 3);
+    seed([
+      ...["r1", "r2", "r3"].map((id) => taskRow(id, null, { due_date: null, deadline: day })),
+      taskRow("loose", null, { due_date: null }),
+    ]);
+    const { container } = renderTasks();
+    await userEvent.click(within(await planner()).getByRole("radio", { name: "Month" }));
+    const cell = container.querySelector<HTMLElement>(`.month-board [data-day="${day}"]`)!;
+    expect([...cell.querySelectorAll(".month-board-line")].map((el) => el.textContent)).toEqual(["r1", "r2"]);
+    expect(cell.querySelector(".month-board-more")!.textContent).toBe("+1");
+    expect(cell.getAttribute("aria-label")).toContain("r3");
+    // A day with nothing due has no lines (the control).
+    expect(container.querySelector(`.month-board [data-day="${addDays(day, 1)}"] .month-board-line`)).toBeNull();
+    dropOn(cell, "loose");
+    await waitFor(() => expect(patches()).toEqual([["/api/tasks/loose", { when_date: day, someday: null }]]));
+  });
 
-    it("does not list them while today has a candidate or a task", async () => {
-      seed([anytime("a"), taskRow("late", addDays(today, -2))]);
-      const first = renderTasks();
-      await planner();
-      expect(screen.queryByRole("region", { name: /Can do anytime/ })).toBeNull();
-      first.unmount();
-      seed([anytime("a"), taskRow("walk", today)]);
-      renderTasks();
-      await planner();
-      expect(screen.queryByRole("region", { name: /Can do anytime/ })).toBeNull();
-    });
-
-    it("offers adding one thing when 「隨時」 is empty too", async () => {
-      seed([]);
-      renderTasks();
-      await planner();
-      expect(screen.getByText("Nothing for today.")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Add one thing" })).toBeTruthy();
-    });
+  it("a task that already has a day, dropped on a month day: only the date changes (time kept), told without a raw date, and 復原 gives the old day back; a done task stays", async () => {
+    const day = addDays(today, 3);
+    seed([taskRow("dated", today, { time: "10:00" }), taskRow("finished", today, { status: "done" })]);
+    const { container } = renderTasks();
+    await userEvent.click(within(await planner()).getByRole("radio", { name: "Month" }));
+    const cell = container.querySelector<HTMLElement>(`.month-board [data-day="${day}"]`)!;
+    dropOn(cell, "finished");
+    dropOn(cell, "dated");
+    await waitFor(() => expect(patches()).toEqual([["/api/tasks/dated", { when_date: day, someday: null }]]));
+    const toast = getAppState().toasts.find((entry) => entry.action)!;
+    expect(toast.message).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    act(() => toast.action!.onClick());
+    await waitFor(() => expect(patches()).toEqual([
+      ["/api/tasks/dated", { when_date: day, someday: null }],
+      ["/api/tasks/dated", { when_date: today, someday: null }],
+    ]));
   });
 
   it("is not there while the tasks module is off", () => {
@@ -153,60 +159,102 @@ describe("the Tasks page's 今天", () => {
     const pane = await planner();
     expect(within(pane).getByTestId("day-timeline")).toBeTruthy();
   });
+});
 
-  it("a task with no time waits in the dashed 「還沒排時間」 list, not on the timeline; it always shows, with its count", async () => {
-    seed([taskRow("walk", today), taskRow("call", today, { time: "23:00" })]);
-    renderTasks();
-    const pane = await planner();
-    const strip = within(pane).getByRole("region", { name: "Not scheduled yet" });
-    expect(within(strip).getByText("walk")).toBeTruthy();
-    expect(within(strip).getByRole("heading", { name: /Not scheduled yet/ }).textContent).toBe("Not scheduled yet1");
-    expect(within(strip).queryByText("call")).toBeNull();
-    expect(within(within(pane).getByTestId("day-timeline")).queryByText("walk")).toBeNull();
-    expect(screen.getAllByText("walk")).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Start focus on walk" })).toHaveLength(1);
-    expect(screen.queryByRole("region", { name: /Can go on today/ })).toBeNull();
-  });
-
-  it("an overdue task that had a time has no block today, so the card has it; a near deadline is there too", async () => {
-    seed([taskRow("late", addDays(today, -1), { time: "09:00" }), taskRow("soon", addDays(today, 3), { deadline: addDays(today, 1) })]);
-    renderTasks();
-    const card = within(await planner()).getByRole("region", { name: "Can go on today · 2" });
-    expect(within(card).getByText("late")).toBeTruthy();
-    expect(within(card).getByText("soon")).toBeTruthy();
-    expect(within(await planner()).queryByRole("region", { name: "Not scheduled yet" })).toBeNull();
-  });
-
-  it("has no strip when nothing is waiting, and no explanation line or 「今天」 heading above the timeline", async () => {
-    seed([taskRow("call", today, { time: "23:00" })]);
-    renderTasks();
+describe("the Tasks page as a calendar, on a phone", () => {
+  it("has two tabs, 一天 and 行事曆 (the old four are gone); 一天 is one day with 待辦 at the bottom, which folds", async () => {
+    setPhone(true);
+    seed([taskRow("walk", today), taskRow("loose", null, { due_date: null })]);
+    const { container } = renderTasks();
     await planner();
-    expect(screen.queryByRole("region", { name: "Not scheduled yet" })).toBeNull();
-    expect(screen.queryByText("Things to do today, plus ones with a deadline coming up")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["One day", "Calendar view"]);
+    expect(screen.queryByRole("tab", { name: /Coming up|Anytime|Someday/ })).toBeNull();
+    expect(container.querySelectorAll("[data-grid-day]")).toHaveLength(1);
+    expect(screen.queryByRole("radiogroup", { name: "How many days" })).toBeNull();
+    const fold = within(screen.getByRole("region", { name: "To do" })).getByRole("button", { name: /^To do/ });
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("loose")).toBeTruthy();
+    await userEvent.click(fold);
+    expect(screen.queryByText("loose")).toBeNull();
+    // ‹ › step a day.
+    await userEvent.click(screen.getByRole("button", { name: "Next day" }));
+    expect(container.querySelector("[data-grid-day]")!.getAttribute("data-grid-day")).toBe(addDays(today, 1));
   });
 
-  it("names the note a task sits in only when it is not that day's own journal page", async () => {
-    setData((s) => ({ ...s, workspace: { ...s.workspace, modules: ["daily", "tasks"] },
-      nodes: [note("diary", { title: today }), note("plans", { title: "Weekend plans" })],
-      tasks: [taskRow("in-diary", today, { node_id: "diary" }), taskRow("elsewhere", today, { node_id: "plans" })] }));
-    renderTasks();
-    const strip = within(await planner()).getByRole("region", { name: "Not scheduled yet" });
-    expect(within(strip).getByText("From Weekend plans")).toBeTruthy();
-    expect(within(strip).queryByText(/journal/)).toBeNull();
+  it("held upright, 行事曆's week is narrow: each column says how many, and a drop plans the day only", async () => {
+    setPhone(true);
+    seed([taskRow("walk", today), taskRow("loose", null, { due_date: null })]);
+    const { container } = renderTasks();
+    await planner();
+    await userEvent.click(screen.getByRole("tab", { name: "Calendar view" }));
+    expect(container.querySelector(".tg.is-narrow")).not.toBeNull();
+    expect(container.querySelectorAll("[data-grid-day]")).toHaveLength(7);
+    expect(within(container.querySelector<HTMLElement>(".tg-head")!).getByText("To do 1")).toBeTruthy();
+    const day = container.querySelectorAll("[data-grid-day]")[6]!;
+    dropOn(day, "loose", 600);
+    await waitFor(() => expect(patches()).toEqual([["/api/tasks/loose", { when_date: day.getAttribute("data-grid-day"), someday: null }]]));
   });
 
-  it("shows the date beside the title only for 3 天 / 週, not for 1 天", async () => {
+  it("held upright, a task that already has a day dropped on a narrow column moves there with 復原; a done one is not written", async () => {
+    setPhone(true);
+    seed([taskRow("dated", today, { time: "10:00" }), taskRow("finished", today, { status: "done" })]);
+    const { container } = renderTasks();
+    await planner();
+    await userEvent.click(screen.getByRole("tab", { name: "Calendar view" }));
+    const column = [...container.querySelectorAll("[data-grid-day]")].find((el) => el.getAttribute("data-grid-day") !== today)!;
+    const day = column.getAttribute("data-grid-day")!;
+    dropOn(column, "finished", 600);
+    dropOn(column, "dated", 600);
+    await waitFor(() => expect(patches()).toEqual([["/api/tasks/dated", { when_date: day, someday: null }]]));
+    const toast = getAppState().toasts.find((entry) => entry.action)!;
+    expect(toast.message).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    act(() => toast.action!.onClick());
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]).toEqual(["/api/tasks/dated", { when_date: today, someday: null }]);
+  });
+
+  it("turned sideways, the week has hours again (not narrow)", async () => {
+    setPhone(false);
     seed([]);
     const { container } = renderTasks();
-    const pane = await planner();
-    expect(container.querySelector(".day-pane-date")).toBeNull();
-    await userEvent.click(within(pane).getByRole("radio", { name: "3 days" }));
-    expect(container.querySelector(".day-pane-date")).not.toBeNull();
+    await planner();
+    await userEvent.click(screen.getByRole("tab", { name: "Calendar view" }));
+    expect(container.querySelectorAll("[data-grid-day]")).toHaveLength(7);
+    expect(container.querySelector(".tg.is-narrow")).toBeNull();
+  });
+
+  it("on the narrow week, things at the same time are one block with +N, which lists them all; apart, they are two", async () => {
+    setPhone(true);
+    const day = today;
+    seed([taskRow("a", day, { time: "10:00", until: "11:00" }), taskRow("b", day, { time: "10:30", until: "11:00" }), taskRow("c", day, { time: "15:00" })]);
+    const { container } = renderTasks();
+    await planner();
+    await userEvent.click(screen.getByRole("tab", { name: "Calendar view" }));
+    const stacks = [...container.querySelectorAll(".tg-stack")];
+    expect(stacks).toHaveLength(2);
+    expect(stacks[0]!.textContent).toBe("a+1");
+    expect(stacks[1]!.textContent).toBe("c");
+    await userEvent.click(stacks[0]!);
+    const sheet = await screen.findByRole("dialog", { name: "At this time" });
+    expect(within(sheet).getByText("a")).toBeTruthy();
+    expect(within(sheet).getByText("b")).toBeTruthy();
+  });
+
+  it("a day chosen on the week or the month opens it in 一天", async () => {
+    setPhone(true);
+    seed([]);
+    const { container } = renderTasks();
+    await planner();
+    await userEvent.click(screen.getByRole("tab", { name: "Calendar view" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Month" }));
+    const day = addDays(today, 5);
+    await userEvent.click(container.querySelector<HTMLElement>(`.month-board [data-day="${day}"]`)!);
+    expect(screen.getByRole("tab", { name: "One day" }).getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector("[data-grid-day]")!.getAttribute("data-grid-day")).toBe(day);
   });
 });
 
-describe("「可以排進今天的」 on the Tasks page's 今天", () => {
+describe("「可以排進今天的」 in 待辦", () => {
   const card = async (n: number) => within(await planner()).getByRole("region", { name: `Can go on today · ${n}` });
 
   it("late and due-soon tasks are one card with its count; late ones first, longest-waiting on top", async () => {
@@ -215,8 +263,8 @@ describe("「可以排進今天的」 on the Tasks page's 今天", () => {
     const c = await card(3);
     expect(within(c).getByRole("heading", { name: "Can go on today · 3" })).toBeTruthy();
     expect(within(c).getAllByText(/^(a|b|soon|walk)$/).map((el) => el.textContent)).toEqual(["b", "a", "soon"]);
-    // What is only dated today stays in the one-line list.
-    expect(within(within(await planner()).getByRole("region", { name: "Not scheduled yet" })).getByText("walk")).toBeTruthy();
+    // What is only dated today is on the grid's 「這天要做」, not in 待辦.
+    expect(within(screen.getByRole("region", { name: "To do" })).queryByText("walk")).toBeNull();
   });
 
   it("no candidates: no card; no 都留在今天 button anywhere", async () => {
@@ -305,48 +353,11 @@ describe("「可以排進今天的」 on the Tasks page's 今天", () => {
     await waitFor(() => expect(patches()).toEqual([["/api/tasks/a", { status: "todo" }]]));
   });
 
-  it("a row of the card still drags onto the timeline", async () => {
+  it("a row of the card can be carried onto the calendar", async () => {
     seed([taskRow("a", addDays(today, -1))]);
     const { container } = renderTasks();
     await card(1);
-    expect(container.querySelector(".tk-candidates .tk-row[draggable='true']")).not.toBeNull();
+    expect(container.querySelector(".tk-group .tk-row[draggable='true']")).not.toBeNull();
   });
 });
 
-describe("3 天 / 週 on the Tasks page", () => {
-  const dropOn = (target: HTMLElement, id: string) =>
-    fireEvent.drop(target, { dataTransfer: { getData: () => id, setData: () => {}, types: ["text/x-onden-task"] } });
-
-  it("the days go side by side; dragging a not-yet-planned task onto a day sets that day", async () => {
-    seed([taskRow("loose", null), taskRow("planned", today)]);
-    const { container } = renderTasks();
-    await userEvent.click(within(await planner()).getByRole("radio", { name: "Week" }));
-    expect(screen.queryByTestId("day-timeline")).toBeNull();
-    const shelf = screen.getByRole("complementary", { name: "Not planned yet" });
-    expect(within(shelf).getByText("loose")).toBeTruthy();
-    expect(within(shelf).queryByText("planned")).toBeNull();
-    const target = addDays(today, 1);
-    // The week may end before tomorrow (Sunday): the board then shows tomorrow's week.
-    const day = container.querySelector(`.week-column[data-date="${target}"]`) ? target : today;
-    dropOn(container.querySelector<HTMLElement>(`.week-column[data-date="${day}"]`)!, "loose");
-    await waitFor(() => expect(patches()).toEqual([["/api/tasks/loose", expect.objectContaining({ when_date: day })]]));
-  });
-
-  it("「排到今天」 plans a task without dragging", async () => {
-    seed([taskRow("loose", null)]);
-    renderTasks();
-    await userEvent.click(within(await planner()).getByRole("radio", { name: "3 days" }));
-    await userEvent.click(screen.getByRole("button", { name: "Plan for today" }));
-    await waitFor(() => expect(patches()).toEqual([["/api/tasks/loose", expect.objectContaining({ when_date: today })]]));
-  });
-
-  it("choosing a day's column goes to that day's timeline, and 「回到今天」 returns", async () => {
-    seed([taskRow("tomorrow-thing", addDays(today, 3))]);
-    renderTasks();
-    await userEvent.click(within(await planner()).getByRole("radio", { name: "3 days" }));
-    await userEvent.click(screen.getByRole("button", { name: new RegExp(`${Number(addDays(today, 2).slice(8))}$`) }));
-    expect(screen.getByTestId("day-timeline")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Back to today" }));
-    expect(screen.queryByRole("button", { name: "Back to today" })).toBeNull();
-  });
-});

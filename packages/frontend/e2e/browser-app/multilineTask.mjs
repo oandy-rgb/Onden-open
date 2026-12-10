@@ -17,6 +17,14 @@ const engine = process.argv[2] && !process.argv[2].startsWith("--") ? process.ar
 const flag = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
 const phone = engine === "mobile-chrome";
 const shots = flag("--shots", null);
+/** 待辦 on the Tasks page: unfolded (a phone), every group's 「看全部」 opened. */
+const openTodo = async () => {
+  const todo = page.getByRole("region", { name: "待辦", exact: true });
+  await todo.waitFor({ timeout: 30_000 });
+  const fold = todo.locator(".cal-todo-head[aria-expanded=false]");
+  if (await fold.count()) await fold.click();
+  for (const more of await todo.locator(".tk-group-all[aria-expanded=false]").all()) await more.click();
+};
 if (shots) mkdirSync(shots, { recursive: true });
 const site = await serve(resolve(here, "../..", flag("--dir", "dist-browser")));
 const browser = await playwright.chromium.launch();
@@ -59,10 +67,10 @@ try {
   const made = await until(async () => { const t = await myTasks(); return t.length === 3 ? t : null; });
   check("the server has three tasks, one per line", !!made && made.length === 3, `got ${made?.length ?? (await myTasks()).length}`);
 
-  // New tasks have no day: they sit under 隨時 (the 今天 tab only previews five).
+  // New tasks have no day: they sit in 待辦 › 隨時 (a group shows three until 「看全部」).
   await page.goto(`${site.base}?view=tasks`);
   await page.locator(".tasks-page").waitFor({ timeout: 30_000 });
-  await page.getByRole("tab", { name: /隨時/ }).first().click();
+  await openTodo();
   for (const l of LINES) await page.locator(".tk-row", { hasText: l }).first().waitFor({ timeout: 20_000 });
   check("the Tasks page lists three rows", (await page.locator(".tk-row", { hasText: new RegExp(LINES.join("|")) }).count()) === 3);
   await shot("3-tasks");
@@ -82,7 +90,7 @@ try {
   await page.getByText("交報告").first().waitFor({ timeout: 30_000 });
   await page.goto(`${site.base}?view=tasks`);
   await page.locator(".tasks-page").waitFor({ timeout: 30_000 });
-  await page.getByRole("tab", { name: /隨時/ }).first().click();
+  await openTodo();
   await page.locator(".tk-row", { hasText: LINES[0] }).first().waitFor({ timeout: 20_000 });
   // The ticked one has left the open list; the two others are still there.
   check("after a reload the open list has the two unticked rows", (await page.locator(".tk-row", { hasText: new RegExp(LINES.join("|")) }).count()) === 2 && (await page.locator(".tk-row", { hasText: LINES[1] }).count()) === 0);

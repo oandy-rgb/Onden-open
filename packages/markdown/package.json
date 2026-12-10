@@ -35,6 +35,10 @@
       "types": "./src/pageImages.ts",
       "default": "./dist/pageImages.js"
     },
+    "./note-schedule": {
+      "types": "./src/noteSchedule.ts",
+      "default": "./dist/noteSchedule.js"
+    },
     "./full": {
       "types": "./src/full.ts",
       "default": "./dist/full.js"

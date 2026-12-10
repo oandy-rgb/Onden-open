@@ -3,6 +3,7 @@
 // one list both PUT and DELETE /api/nodes/:id/attributes/:key check.
 
 import { isHexColor, isSystemAttr, PUBLISHED_ATTR_KEY } from "@onden/markdown";
+import { SCHEDULE_ATTR, isClassNoteKey, isNoteScheduleValue } from "@onden/markdown/note-schedule";
 import { NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { decodeNotePages } from "@onden/markdown/note-pages";
 import { db } from "../dbKysely.js";
@@ -58,6 +59,9 @@ const VALUE_RULES: Record<string, (value: string) => boolean> = {
   [PINNED_KEY]: isFlag,
   [COLOR_KEY]: isHexColor,
   [CAPTURED_KEY]: isFlag,
+  // A note's weekly time slots and the mark on the day's class note (@onden/markdown noteSchedule.ts; the note's own info line writes both).
+  [SCHEDULE_ATTR.schedule]: isNoteScheduleValue,
+  [SCHEDULE_ATTR.classNote]: isClassNoteKey,
 };
 
 /** Whether a client may set or remove this key at all. */

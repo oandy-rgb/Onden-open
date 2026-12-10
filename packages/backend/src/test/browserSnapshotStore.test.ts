@@ -288,8 +288,14 @@ describe("damage is not 'nothing saved'", () => {
     await store.writeImage(image(tree([["/a", bytes(10, 2)]])), meta(2));
     const dir = disk.directory(rng);
     for (const name of ["pointer-a", "pointer-b"]) {
-      const handle = await (await dir.getFileHandle(name)).createSyncAccessHandle();
-      handle.write(new TextEncoder().encode("{"), { at: 3 + rng.int(20) });
+      const file = await dir.getFileHandle(name);
+      // Damage a byte that really changes: writing "{" over a "{" that is already there leaves the file as it was.
+      const was = new Uint8Array(await (await file.getFile()).arrayBuffer());
+      const handle = await file.createSyncAccessHandle();
+      const brace = "{".charCodeAt(0);
+      const places = [...Array(20).keys()].map((i) => 3 + i).filter((at) => at < was.length && was[at] !== brace);
+      expect(places.length).toBeGreaterThan(0);
+      handle.write(new TextEncoder().encode("{"), { at: places[rng.int(places.length)]! });
       handle.flush();
       handle.close();
     }

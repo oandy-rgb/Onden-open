@@ -110,21 +110,19 @@ test("project manager: tasks partition into overdue, today, and unscheduled buck
   await mkTask(`Backlog grooming ${stamp}`);      // unscheduled
 
   await settled(page, "/?view=tasks");
-  // Tasks page since 2026-11-09 (changes/2026-11-09-tasks-today.md): 今天 lists what is late or
-  // due by tomorrow in its own card at the top, 「可以排進今天的」, each row saying which day it was
-  // left over from; the day's tasks without a slot are under 「還沒排時間」; a task with no date is in 隨時.
-  const today = page.getByRole("tabpanel", { name: /^Today/ });
-  const candidates = today.getByRole("region", { name: /^Can go on today/ });
-  const notScheduled = today.getByRole("region", { name: "Not scheduled yet" });
-  const row = (scope: typeof page | typeof today, title: string) => scope.locator(".tk-row", { hasText: title });
+  // Tasks page since 2026-12-08 (a calendar): 「待辦」 has what is late or due by tomorrow in
+  // 「可以排進今天的」, each row saying which day it was left over from, and a task with no date under 隨時;
+  // today's tasks without a time are the grid's 「這天要做」, not in 待辦.
+  const todo = page.getByRole("region", { name: "To do", exact: true });
+  const candidates = todo.getByRole("region", { name: /^Can go on today/ });
+  const anytime = todo.getByRole("region", { name: /^Anytime/ });
+  const row = (scope: typeof todo, title: string) => scope.locator(".tk-row", { hasText: title });
   await expect(row(candidates, `Ship release ${stamp}`)).toBeVisible({ timeout: 15_000 });
   await expect(row(candidates, `Ship release ${stamp}`)).toContainText(/Left over from/);
-  await expect(row(notScheduled, `Ship release ${stamp}`)).toHaveCount(0);
-  await expect(row(notScheduled, `Standup ${stamp}`)).toBeVisible();
-  await expect(row(candidates, `Standup ${stamp}`)).toHaveCount(0);
-  await expect(row(today, `Backlog grooming ${stamp}`)).toHaveCount(0);
-  await page.getByRole("tab", { name: /^Anytime/ }).click();
-  const anytime = page.getByRole("tabpanel", { name: /^Anytime/ });
+  await expect(row(todo, `Standup ${stamp}`)).toHaveCount(0);
+  await page.getByTestId("day-timeline").getByRole("button", { name: /^To do this day/ }).click();
+  await expect(page.getByTestId("day-timeline").getByText(`Standup ${stamp}`)).toBeVisible();
+  for (const more of await anytime.locator(".tk-group-all[aria-expanded=false]").all()) await more.click();
   await expect(row(anytime, `Backlog grooming ${stamp}`)).toBeVisible();
   await expect(row(anytime, `Ship release ${stamp}`)).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/persona-pm-agenda.png`, fullPage: true });

@@ -65,6 +65,17 @@ describe("ConflictList", () => {
     expect(screen.getAllByText(/Revert/)).toHaveLength(5);
   });
 
+  it("a class-times conflict says how many both devices changed, never the stored JSON", () => {
+    const stored = '{"slots":[{"id":"a1b2c3","weekday":2,"start":"10:10","end":"12:00"}]}';
+    render(<ConflictList nodes={[note]} onOpenNode={vi.fn()} onRevert={vi.fn(async () => true)} onDismiss={vi.fn()} conflicts={[
+      { ...conflict(1, "n1"), payload: { key: "_schedule", incoming_value: stored, overridden_value: stored, schedule_conflicts: [{ list: "overrides", id: "a1b2c3:2026-12-08" }], server_updated_at: "", client_updated_at: "" } },
+    ]} />);
+    expect(screen.getByText("1 class time changed on both devices")).toBeInTheDocument();
+    expect(screen.getByText("Class times")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("slots");
+    expect(document.body.textContent).not.toContain("a1b2c3");
+  });
+
   it("a conflict on a deleted note cannot be reverted, and an empty list renders nothing", () => {
     const { container, rerender } = render(<ConflictList conflicts={[conflict(1, "gone")]} nodes={[note]} onOpenNode={vi.fn()} onRevert={vi.fn()} onDismiss={vi.fn()} />);
     expect(screen.getByText("(deleted note)")).toBeDisabled();

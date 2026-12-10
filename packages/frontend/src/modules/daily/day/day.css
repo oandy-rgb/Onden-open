@@ -1,16 +1,31 @@
-/* 這一天 — the day pane. Quiet like the journal: tokens only, no boxes except
-   where an item needs a shape. Past items are a soft solid, coming ones an outline. */
-.day-pane { min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-5); position: sticky; top: 12px; }
-.day-pane.is-board, .day-pane.is-phone { position: static; }
-.day-pane-list, .day-pane-main { min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-5); }
-.day-pane-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4) var(--ac-space-5); }
-.day-pane-title { margin: 0; font-family: var(--onden-font-display); font-size: var(--onden-text-xl, 22px); font-weight: var(--ac-fw-semibold); }
-.day-pane-date { color: var(--ac-muted); font-size: var(--onden-text-sm2, 13px); }
-.day-pane-ranges { margin-left: auto; }
-/* On a phone the segments are narrow: 「1 天」 broke at its space onto two lines. */
-.day-pane-ranges .ui-segment { white-space: nowrap; }
-.day-pane-more { flex: none; margin-left: auto; }
-.day-pane-ranges + .day-pane-more { margin-left: 0; }
+/* The Tasks page as a calendar (DayPane): quiet like the journal, tokens only. Things with a time are
+   boxes on the time grid (TimeGrid): a task a white card with an outline and a box to tick, a focus record a soft solid. */
+.day-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.cal-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); padding-top: var(--ac-space-4); }
+/* On a phone only the grid gives up height: the tabs, the switch, the day line keep theirs; 待辦 takes at most its share and scrolls. */
+.day-pane.is-phone > .cal-tabs, .cal-panel > .cal-spans, .cal-panel > .cal-nav { flex: none; }
+.day-pane.is-phone .cal-main { flex: 1 1 0; min-height: 180px; }
+.cal-wide { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--ac-space-6); }
+.cal-side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--ac-space-6); }
+.cal-center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
+.cal-views { margin-left: auto; }
+.cal-views .ui-segment, .cal-spans .ui-segment { white-space: nowrap; }
+.cal-spans { align-self: center; }
+.cal-nav { display: flex; align-items: center; gap: var(--ac-space-2); min-width: 0; }
+.day-pane.is-phone .cal-nav { justify-content: center; }
+.cal-nav-label { min-width: 0; font-weight: var(--ac-fw-semibold); font-variant-numeric: tabular-nums; text-align: center; }
+.cal-nav-today { color: var(--ac-accent); }
+.ui-btn.cal-back { color: var(--ac-accent); }
+.cal-main { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+/* 待辦: the left column's on a wide screen; on a phone a block at the bottom that folds to its heading. */
+.cal-todo { min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-2); }
+.cal-todo.is-drawer { flex: 0 1 auto; max-height: 34%; overflow: hidden; border-top: var(--ac-border-thin) solid var(--ac-line); }
+.cal-todo.is-drawer.is-folded { flex: none; }
+.cal-todo-body { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.cal-todo-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); padding: 0 var(--ac-space-2); border: 0; background: transparent; font: inherit; color: var(--ac-ink); cursor: pointer; }
+.cal-todo-title { display: flex; align-items: center; gap: var(--ac-space-4); margin: 0; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
+.cal-mini { width: 100%; }
 
 /* The week row or the month (DayStrip): one ‹ range › row over either; the day cells are ui/MonthDayCell. */
 .day-strip { display: flex; flex-direction: column; gap: var(--ac-space-1); }
@@ -26,55 +41,88 @@
 .day-check--none { border-style: dotted; cursor: default; opacity: var(--ac-opacity-disabled); }
 @media (hover: none) { .day-check { width: 22px; height: 22px; } .day-check[aria-checked="true"]::after { left: 7px; top: 2px; } }
 
-/* Timeline: an hour is HOUR_PX tall (DayTimeline.tsx), so a gap is a stretch of empty page. */
-.day-timeline { max-height: min(62vh, 640px); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--ac-radius-lg); }
-.day-pane.is-phone .day-timeline { max-height: calc(100dvh - 360px); min-height: 240px; }
-/* The hour labels sit half above their line: room above the first one (00:00) and below the last keeps them from being clipped by the scroller. */
-.day-timeline-body { --day-gutter: 56px; position: relative; height: var(--h); margin-block: var(--ac-space-4); }
-.day-hour { position: absolute; top: var(--top); left: 0; right: 0; height: 0; border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-muted) 22%, transparent); }
-.day-hour-label { position: absolute; top: -8px; left: 0; width: calc(var(--day-gutter) - 8px); box-sizing: border-box; padding-left: var(--ac-space-1); white-space: nowrap; overflow: visible; font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); font-variant-numeric: tabular-nums; background: var(--ac-bg); }
-.day-lanes { position: absolute; top: 0; bottom: 0; left: var(--day-gutter); right: 4px; --ext-w: 0px; }
+/* The time grid (TimeGrid.tsx): an hour is HOUR_PX tall in every column, so a gap is a stretch of empty page.
+   One scroll box; the days' headings stick to its top and the 到期 row to its bottom, so the columns line up. */
+/* No minimum height: with a tablet's keyboard open the page is ~370px tall, and a fixed minimum pushed the 到期 row out of view. */
+.tg { --tg-gutter: 52px; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-bg); }
+.tg.is-narrow { --tg-gutter: 34px; }
+.tg-row { display: grid; grid-template-columns: var(--tg-gutter) repeat(var(--days), minmax(0, 1fr)); }
+/* A week on a wide grid keeps columns a block can be read in; narrower than that it scrolls sideways inside the box. */
+.tg:not(.is-narrow):not(.is-one) .tg-row { min-width: calc(var(--tg-gutter) + var(--days) * 88px); }
+.tg-head { position: sticky; top: 0; z-index: var(--z-local-5); background: var(--ac-bg); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+.tg-day { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--ac-space-1); padding: var(--ac-space-2) var(--ac-space-1); border-left: var(--ac-border-thin) solid var(--ac-line); }
+.tg.is-one .tg-day { padding: var(--ac-space-2); }
+.tg-day-name { display: flex; flex-direction: column; align-items: center; padding: var(--ac-space-1); border: 0; border-radius: var(--ac-radius-md); background: transparent; font: inherit; color: var(--ac-muted); cursor: pointer; }
+.tg-day-name:hover:not(:disabled) { background: var(--ac-overlay-hover); }
+.tg-day-name:disabled { cursor: default; }
+.tg-day-weekday { font-size: var(--ac-fs-caption); }
+.tg-day-num { font-size: var(--ac-fs-lg); color: var(--ac-ink); font-variant-numeric: tabular-nums; }
+.tg-day.is-today .tg-day-weekday, .tg-day.is-today .tg-day-num { color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
+.tg-counts { display: flex; flex-direction: column; align-items: center; min-height: 1.3em; font-size: var(--ac-fs-caption); line-height: var(--ac-lh-title); color: var(--ac-muted); text-align: center; overflow-wrap: anywhere; }
+.tg-todo-count { min-height: 32px; padding: var(--ac-space-1) var(--ac-space-2); border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-ink); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-todo-count[aria-expanded="true"] { border-style: solid; background: var(--ac-overlay-subtle); }
+.tg-todos { background: var(--ac-bg); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+.tg-todo-list { min-width: 0; list-style: none; margin: 0; padding: var(--ac-space-2) var(--ac-space-1); display: flex; flex-direction: column; gap: var(--ac-space-1); border-left: var(--ac-border-thin) solid var(--ac-line); }
+/* A task with no time, carried onto an hour: a finger scrolls the list until the hold lifts it (lib/touchHold). */
+.tg-todo { min-width: 0; display: flex; align-items: center; gap: var(--ac-space-2); padding: var(--ac-space-1) var(--ac-space-2); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.tg-todo-open { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 0; border: 0; background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-ink); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.tg-todo.is-done .tg-todo-open { text-decoration: line-through; color: var(--ac-muted); }
+.tg-body { position: relative; height: var(--h); margin-block: var(--ac-space-4); }
+.tg-hours { position: relative; }
+.tg-hour-label { position: absolute; top: calc(var(--top) - 8px); right: var(--ac-space-2); font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tg.is-narrow .tg-hour-label { right: var(--ac-space-1); font-size: var(--ac-fs-caption); }
+.day-hour { position: absolute; top: var(--top); left: var(--tg-gutter); right: 0; height: 0; border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-muted) 22%, transparent); pointer-events: none; }
+.tg-col { position: relative; min-width: 0; border-left: var(--ac-border-thin) solid var(--ac-line); }
+.tg-col.is-today { background: color-mix(in srgb, var(--ac-accent) 4%, transparent); }
+.tg-col.is-over { box-shadow: var(--ac-inset-ring-thin); background: var(--ac-accent-soft); }
+/* Fixed weekly slots (a course): solid blocks under the tasks; only what is drawn takes the pointer. */
+.tg-underlay { position: absolute; inset: 0; pointer-events: none; }
+.tg-underlay > * { pointer-events: auto; }
+.day-lanes { position: absolute; top: 0; bottom: 0; left: 2px; right: 2px; --ext-w: 0px; }
 /* Subscribed-calendar events take the right part of the lanes (external_calendars/day/external.css). */
 .day-lanes.has-ext { --ext-w: 38%; }
-.day-block { position: absolute; top: var(--top); height: var(--h); left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w))); width: calc((100% - var(--ext-w)) / var(--lanes) - 4px); display: flex; flex-direction: row; align-items: baseline; box-sizing: border-box; padding: var(--ac-space-2) var(--ac-space-4); overflow: hidden; border-radius: var(--ac-radius-md); flex-wrap: wrap; align-content: flex-start; column-gap: var(--ac-space-4); font: inherit; font-size: var(--onden-text-sm2, 13px); text-align: left; cursor: pointer; color: var(--ac-ink); z-index: var(--z-local-1); }
+.day-block { position: absolute; top: var(--top); height: var(--h); left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w))); width: calc((100% - var(--ext-w)) / var(--lanes) - 3px); display: flex; flex-direction: row; align-items: baseline; box-sizing: border-box; padding: var(--ac-space-1) var(--ac-space-2); overflow: hidden; border-radius: var(--ac-radius-md); flex-wrap: wrap; align-content: flex-start; column-gap: var(--ac-space-2); font: inherit; font-size: var(--onden-text-sm2, 13px); text-align: left; cursor: pointer; color: var(--ac-ink); z-index: var(--z-local-1); }
 .day-block:disabled { cursor: default; }
 .day-block.is-past { background: color-mix(in srgb, var(--ac-accent) 12%, var(--ac-bg)); border: var(--ac-border-thin) solid transparent; color: var(--ac-muted); }
 .day-block.is-coming { background: var(--ac-bg); border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 70%, transparent); }
+.day-block--task.is-past { background: var(--ac-bg); border-color: var(--ac-line); }
+.day-block.is-done .day-block-title { text-decoration: line-through; }
 .day-block--edit.is-past, .day-block--created.is-past, .day-block--capture.is-past, .day-block--agent.is-past { background: var(--ac-overlay-subtle); }
-.day-block.is-compact { flex-wrap: nowrap; align-items: center; padding-top: 0; padding-bottom: 0; column-gap: var(--ac-space-4); font-size: var(--onden-text-xs, 11px); line-height: var(--ac-lh-title); }
+.day-block.is-compact { flex-wrap: nowrap; align-items: center; padding-top: 0; padding-bottom: 0; font-size: var(--onden-text-xs, 11px); line-height: var(--ac-lh-title); }
 .day-block-time { font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .day-block-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day-block-detail { flex-basis: 100%; font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.day-now { position: absolute; top: var(--top); left: calc(-1 * var(--day-gutter)); right: -4px; height: 0; border-top: var(--ac-border-medium) solid var(--ac-danger); pointer-events: none; }
-/* The line has no z-index of its own (blocks sit above it); only the time pill rides on top. */
-.day-now span { z-index: var(--z-local-3); position: absolute; left: 0; top: -9px; padding: 0 var(--ac-space-2); border-radius: var(--ac-radius-sm); background: var(--ac-danger); color: var(--ac-accent-ink); font-size: var(--onden-text-xs, 11px); font-variant-numeric: tabular-nums; }
+/* The box to tick: on a block, at its top left (the block leaves it room); in 這天要做, at the row's start. */
+.day-block-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: var(--ac-border-medium) solid var(--ac-muted); border-radius: var(--ac-radius-sm); background: var(--ac-bg); color: var(--ac-accent-ink); cursor: pointer; }
+.day-block-check[aria-checked="true"] { background: var(--ac-accent); border-color: var(--ac-accent); }
+.day-block.has-check { padding-left: calc(var(--ac-space-8) + var(--ac-space-1)); }
+.day-lanes .day-block-check { position: absolute; z-index: var(--z-local-2); top: calc(var(--top) + 4px); left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w)) + 5px); }
+/* Narrow week (a phone held upright): one block per run of overlapping things, the title only, 「+N」 for the rest. */
+.tg-stack { position: absolute; top: var(--top); height: var(--h); left: 1px; right: 1px; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; box-sizing: border-box; padding: 0 var(--ac-space-1); overflow: hidden; border-radius: var(--ac-radius-sm); font: inherit; font-size: var(--ac-fs-caption); line-height: var(--ac-lh-title); text-align: left; color: var(--ac-ink); cursor: pointer; z-index: var(--z-local-1); }
+.tg-stack.is-coming { background: var(--ac-bg); border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 70%, transparent); }
+.tg-stack.is-past { background: color-mix(in srgb, var(--ac-accent) 12%, var(--ac-bg)); border: var(--ac-border-thin) solid transparent; color: var(--ac-muted); }
+.tg-stack.is-done .tg-stack-title { text-decoration: line-through; }
+.tg-stack-title { overflow: hidden; overflow-wrap: anywhere; }
+.tg-stack-more { align-self: flex-end; margin-top: auto; padding: 0 var(--ac-space-1); border-radius: var(--ac-radius-sm); background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); font-variant-numeric: tabular-nums; }
+.tg-stack-list { list-style: none; margin: 0; padding: var(--ac-space-4); display: flex; flex-direction: column; gap: var(--ac-space-2); }
+.tg-stack-row { display: flex; align-items: baseline; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); padding: 0 var(--ac-space-2); border: 0; border-radius: var(--ac-radius-md); background: transparent; font: inherit; color: var(--ac-ink); text-align: left; cursor: pointer; }
+.tg-stack-row:hover { background: var(--ac-overlay-hover); }
+.tg-stack-row-title { min-width: 0; overflow-wrap: anywhere; }
+/* 到期: tasks whose deadline is that day, at the bottom of the box. */
+.tg-due { position: sticky; bottom: 0; z-index: var(--z-local-5); background: var(--ac-bg); border-top: var(--ac-border-thin) solid var(--ac-line); }
+.tg-due-label { padding: var(--ac-space-2) var(--ac-space-2) 0 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); text-align: right; }
+.tg-due-cell { min-width: 0; min-height: 28px; list-style: none; margin: 0; padding: var(--ac-space-1); display: flex; flex-direction: column; gap: var(--ac-space-1); border-left: var(--ac-border-thin) solid var(--ac-line); }
+.tg-due-item { display: block; width: 100%; min-height: 24px; padding: 0 var(--ac-space-1); border: 0; border-radius: var(--ac-radius-sm); background: transparent; font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-danger); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.tg-due-item:hover { background: var(--ac-overlay-hover); }
+.tg-due-item.is-done { color: var(--ac-muted); text-decoration: line-through; }
+.day-now { position: absolute; top: var(--top); left: -2px; right: -2px; height: 0; border-top: var(--ac-border-medium) solid var(--ac-danger); pointer-events: none; z-index: var(--z-local-3); }
 
-/* 3 天 / 週 */
-.week-board { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--ac-space-6); align-items: start; }
-.week-shelf { display: flex; flex-direction: column; gap: var(--ac-space-4); }
-.week-shelf-title { margin: 0; font-size: var(--onden-text-sm2, 13px); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
-.week-columns { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--ac-space-4); min-width: 0; }
-.week-column { min-width: 0; min-height: 240px; display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-4); border-radius: var(--ac-radius-lg); border: var(--ac-border-thin) solid transparent; }
-.week-column.is-selected { background: color-mix(in srgb, var(--ac-accent) 7%, transparent); }
-.week-column.is-over { border-color: var(--ac-accent); background: color-mix(in srgb, var(--ac-accent) 12%, transparent); }
-.week-column-head { display: flex; align-items: baseline; gap: var(--ac-space-4); border: 0; background: transparent; padding: var(--ac-space-1) var(--ac-space-2); font: inherit; cursor: pointer; text-align: left; color: var(--ac-ink); }
-.week-column.is-today .week-column-num { color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
-.week-column-weekday { font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); }
-.week-column-num { font-size: var(--onden-text-lg, 18px); font-variant-numeric: lining-nums; }
-.week-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); }
-.week-card { display: flex; flex-direction: column; gap: var(--ac-space-2); padding: var(--ac-space-4) var(--ac-space-4); border-radius: var(--ac-radius-md); background: var(--ac-overlay-subtle); font-size: var(--onden-text-sm2, 13px); cursor: grab; }
-.week-card.is-past { color: var(--ac-muted); }
-.week-card.is-done .week-card-title { text-decoration: line-through; color: var(--ac-muted); }
-.week-card-open { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ac-space-1); border: 0; background: transparent; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.week-card-time { font-size: var(--onden-text-xs, 11px); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
-.week-card-title { overflow-wrap: anywhere; }
 
 /* 去年今天 */
 .last-year-open { display: flex; align-items: baseline; gap: var(--ac-space-4); width: 100%; min-width: 0; padding: var(--ac-space-2) var(--ac-space-4); border: 0; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-subtle); font: inherit; font-size: var(--ac-fs-small); text-align: left; color: var(--ac-ink); cursor: pointer; }
 .last-year-label { flex: none; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .last-year-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-@media (max-width: 900px) { .week-board { grid-template-columns: minmax(0, 1fr); } }
 
 /* 日記 · 單天頁 */
 .day-page { min-width: 0; display: flex; flex-direction: column; gap: var(--ac-space-5); }
@@ -121,9 +169,9 @@
   top: calc(var(--top) + (var(--h) - var(--focus-h)) / 2); left: calc((var(--lane) + 1) / var(--lanes) * (100% - var(--ext-w)) - 43px); }
 
 /* Planning on the timeline */
-.day-timeline-body.is-plannable { cursor: cell; }
-.day-pane.is-phone .day-timeline-body.is-plannable { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.day-block-slot { position: absolute; top: var(--top); height: var(--h); left: 0; right: 0; box-sizing: border-box; padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--onden-radius-md); pointer-events: none; z-index: var(--z-local-1); }
+.tg-body.is-plannable { cursor: cell; }
+.day-pane.is-phone .tg-body.is-plannable { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.day-block-slot { position: absolute; top: var(--top); height: var(--h); left: 0; right: 0; overflow: hidden; white-space: nowrap; box-sizing: border-box; padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--onden-radius-md); pointer-events: none; z-index: var(--z-local-1); }
 .day-block-slot--draft { border: var(--ac-border-thin) dashed var(--ac-accent); background: var(--ac-accent-soft); }
 .day-block-slot--preview { border: var(--ac-border-thin) solid var(--ac-accent); background: var(--ac-accent-soft); opacity: var(--ac-opacity-dim); }
 .day-plan { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-5); }
@@ -131,7 +179,7 @@
 .day-plan-popover .day-plan { width: min(380px, 92vw); }
 
 /* Moving a planned block and pulling its lower edge (useBlockDrag). Only open tasks the reader may write get these. */
-.day-block.is-movable { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.day-block.is-movable { cursor: grab; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .day-block.is-dragging { cursor: grabbing; z-index: var(--z-local-2); border: var(--ac-border-medium) solid var(--ac-accent); background: var(--ac-accent-soft); color: var(--ac-ink); }
 .day-block.is-selected { border: var(--ac-border-medium) solid var(--ac-accent); }
 .day-block-grip { position: absolute; z-index: var(--z-local-2); top: calc(var(--top) + var(--h) - 8px); height: 14px; left: calc(var(--lane) / var(--lanes) * (100% - var(--ext-w))); width: calc((100% - var(--ext-w)) / var(--lanes) - 4px); cursor: ns-resize; display: flex; align-items: center; justify-content: center; }
@@ -140,14 +188,9 @@
 /* Selected (held on a phone): a finger-sized target. */
 .day-block-grip.is-selected { touch-action: none; top: calc(var(--top) + var(--h) - 20px); height: 32px; }
 .day-live { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.week-card.is-lifted { opacity: var(--ac-opacity-dim); background: var(--ac-accent-soft); }
 
-/* A folded empty stretch: one quiet line in the lanes' column, opened by a tap. */
-/* Above the lanes, which cover the whole day and are drawn after it: a tap must reach the fold, not the empty lane over it. */
-.day-fold { position: absolute; top: var(--top); height: var(--h); left: var(--day-gutter); right: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 var(--ac-space-4); border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-muted); cursor: pointer; font-variant-numeric: tabular-nums; z-index: var(--z-local-1); }
-.day-fold:hover, .day-fold:focus-visible { color: var(--ac-ink); border-style: solid; }
-
-/* Touch: the fold bar (a stretch of empty hours) is at least a finger tall. */
-@media (pointer: coarse) {
-  .day-fold { min-height: var(--onden-tap); }
-}
+/* 月 (MonthBoard): scrolls inside its area, so 待辦 below it stays where it is; a phone's cells are shorter. */
+.month-board { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.month-board-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ac-danger); }
+.month-board-more { color: var(--ac-muted); font-variant-numeric: tabular-nums; }
+.day-pane.is-phone .month-board .ui-month-day { min-height: var(--ac-tap); }

@@ -28,6 +28,7 @@ import { t } from "./i18n";
 import { isSystemNode, tagsById } from "./systemNodes";
 import { canvasList } from "./canvasList";
 import { hostCan } from "./hostCapabilities";
+import { isNote } from "@onden/markdown/contract";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -443,6 +444,16 @@ export function useLineWords(): Workspace["line_words"] {
 
 export function useNode(id: string | null | undefined): ContentNode | undefined {
   return useAppSelector((s) => (id ? nodeIndexOf(s.data.nodes).get(id) : undefined));
+}
+
+/** Whether `id` has at least one child note (a folder note): re-renders only when that answer changes. */
+export function useHoldsNotes(id: string): boolean {
+  return useAppSelector((s) => s.data.nodes.some((n) => n.parent_id === id && isNote(n)));
+}
+
+/** The id of the one note whose attribute `key` is `value` (a reserved mark, e.g. the day's class note), or null. */
+export function useNoteIdMarked(key: string, value: string | null): string | null {
+  return useAppSelector((s) => value === null ? null : s.data.nodes.find((n) => n.attrs?.[key] === value)?.id ?? null);
 }
 
 const selectedNodeOf = memoLast((nodes: ContentNode[], selectedId: string | null) =>

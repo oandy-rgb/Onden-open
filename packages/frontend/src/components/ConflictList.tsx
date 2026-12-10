@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { isInkPageAttr } from "@onden/markdown/ink";
 import { isSystemAttr } from "@onden/markdown";
+import { SCHEDULE_ATTR } from "@onden/markdown/note-schedule";
 import { X } from "lucide-react";
 import type { ContentNode } from "../lib/api";
 import type { LiveEvent } from "../lib/liveEvent";
@@ -46,6 +47,13 @@ function pageImagesConflictSummary(p: ConflictPayload, t: Translate): string {
   return tn("1 picture changed on both devices", "{count} pictures changed on both devices", count);
 }
 
+/** And for a note's weekly class times: never their stored text, only how many both devices changed. */
+function scheduleConflictSummary(p: ConflictPayload, t: Translate): string {
+  const count = p.schedule_conflicts?.length ?? 0;
+  if (count === 0) return t("The class times changed on both devices");
+  return tn("1 class time changed on both devices", "{count} class times changed on both devices", count);
+}
+
 /** The inbox's "Recent conflicts": which field on which note lost a value to a
  *  later write, with Revert (give the lost value back, by the server) and
  *  Dismiss. A drawing shows a summary of the strokes both devices changed. */
@@ -81,18 +89,19 @@ export default function ConflictList({ conflicts, nodes, onOpenNode, onRevert, o
         const drawing = isInkPageAttr(p.key);
         const pageText = p.key === "page_text";
         const pageImages = p.key === "page_images";
+        const schedule = p.key === SCHEDULE_ATTR.schedule;
         return (
           <div key={e.id} className="conflict-item">
             <div className="conflict-item-head">
               <Pressable className="conflict-item-node" onClick={() => node && onOpenNode(node.id)} title={t("Open node")} disabled={!node}>
                 {node?.title ?? t("(deleted note)")}
               </Pressable>
-              <span className="conflict-item-key">{pageText ? t("Text on pages") : pageImages ? t("Pictures on pages") : isSystemAttr(p.key) ? (fieldDisplayName(p.key, t) === p.key ? t("A built-in property") : fieldDisplayName(p.key, t)) : `#${p.key}`}</span>
+              <span className="conflict-item-key">{pageText ? t("Text on pages") : pageImages ? t("Pictures on pages") : schedule ? t("Class times") : isSystemAttr(p.key) ? (fieldDisplayName(p.key, t) === p.key ? t("A built-in property") : fieldDisplayName(p.key, t)) : `#${p.key}`}</span>
               <time className="conflict-item-time">{`${dayLabel(e.created_at)} ${timeLabel(e.created_at)}`}</time>
             </div>
             <div className="conflict-item-values">
-              {drawing || pageText || pageImages ? (
-                <span className="conflict-item-summary">{drawing ? inkConflictSummary(p, t) : pageText ? pageTextConflictSummary(p, t) : pageImagesConflictSummary(p, t)}</span>
+              {drawing || pageText || pageImages || schedule ? (
+                <span className="conflict-item-summary">{drawing ? inkConflictSummary(p, t) : pageText ? pageTextConflictSummary(p, t) : pageImages ? pageImagesConflictSummary(p, t) : scheduleConflictSummary(p, t)}</span>
               ) : (
                 <>
                   <span className="conflict-item-prev" title={t("Previous value (overridden)")}>
@@ -114,6 +123,8 @@ export default function ConflictList({ conflicts, nodes, onOpenNode, onRevert, o
                       ? t("Restore the other device's version of these text boxes; every other box stays")
                       : pageImages
                       ? t("Restore the other device's version of these pictures; every other picture stays")
+                      : schedule
+                      ? t("Restore the other device's version of these class times; every other class time stays")
                       : t("Restore the previous value (overriding the LWW winner)")}
                   onClick={() => void revert(e.id, node.id, p.key)}>
                   ↶ {t("Revert")}

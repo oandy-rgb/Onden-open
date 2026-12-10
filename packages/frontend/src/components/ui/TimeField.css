@@ -1,0 +1,2 @@
+/* TimeField: hour and minute side by side. Its own file: the task sheet, the quick-add slot and a note's weekly slots all draw it. */
+.tk-time-field { display: inline-flex; align-items: center; gap: var(--ac-space-2); }

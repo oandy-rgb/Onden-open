@@ -113,12 +113,12 @@ describe("what the modules hand over for a day", () => {
   });
 });
 
-describe("the day timeline (the Tasks page's DayPane; the Journal page has none)", () => {
+describe("the time grid (the Tasks page's calendar, DayPane; the Journal page has none)", () => {
   it("edits the server sends are not on the timeline (History shows them), but a focus session is", async () => {
     const at = new Date().toISOString();
     lens.mockResolvedValue(dayLensOf(today, { items: [{ kind: "edit", title: "", count: 3, at, until: at, ref: { type: "note", id: "n1" }, past: true }] }));
     setData((s) => ({ ...s, nodes: [note(today)] }));
-    render(<DayPane onOpenNode={props.onOpenNode} />);
+    render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
     await screen.findByTestId("day-timeline");
     await waitFor(() => expect(lens).toHaveBeenCalledWith(today));
     expect(within(screen.getByTestId("day-timeline")).queryByText(/Edited 3 notes/)).toBeNull();
@@ -126,22 +126,34 @@ describe("the day timeline (the Tasks page's DayPane; the Journal page has none)
 
   it("a note the server did not send is not on the timeline (read policy is the server's)", async () => {
     setData((s) => ({ ...s, nodes: [note(today)] }));
-    render(<DayPane onOpenNode={props.onOpenNode} />);
+    render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
     await screen.findByTestId("day-timeline");
     expect(screen.queryByText("secret")).toBeNull();
   });
 
-  it("a timed task sits on the timeline; the pane has no list of its own for the untimed", () => {
+  it("a timed task is a block; one with no time is only counted in 「這天要做」 until that is opened", () => {
     setData((s) => ({ ...s, nodes: [note(today), note("other", { title: "Weekend" })], tasks: [task("walk", today, { node_id: "other" }), task("call", today, { time: "23:00", node_id: "other" })] }));
-    render(<DayPane onOpenNode={props.onOpenNode} />);
-    const pane = screen.getByRole("region", { name: "Day timeline" });
-    expect(within(pane).queryByRole("region", { name: "Not scheduled yet" })).toBeNull();
-    expect(within(screen.getByTestId("day-timeline")).getByText("call")).toBeTruthy();
+    const { container } = render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
+    const grid = screen.getByTestId("day-timeline");
+    expect(container.querySelector(".day-block")!.textContent).toContain("call");
+    expect(within(grid).queryByText("walk")).toBeNull();
+    fireEvent.click(within(grid).getByRole("button", { name: "To do this day 1" }));
+    expect(within(grid).getByText("walk")).toBeTruthy();
+    expect(container.querySelectorAll(".day-block")).toHaveLength(1);
+  });
+
+  it("a task's deadline is in that day's 「到期」 row, not a block", () => {
+    setData((s) => ({ ...s, nodes: [note(today)], tasks: [task("report", null, { deadline: today } as Partial<TimedTask>), task("later", null, { deadline: addDays(today, 3) } as Partial<TimedTask>)] }));
+    const { container } = render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
+    const due = within(screen.getByRole("list", { name: /^Due on / }));
+    expect(due.getByText("report")).toBeTruthy();
+    expect(due.queryByText("later")).toBeNull();
+    expect(container.querySelector(".day-block")).toBeNull();
   });
 
   it("draws a red 「現在」 line on today", () => {
     setData((s) => ({ ...s, nodes: [note(today)] }));
-    render(<DayPane onOpenNode={props.onOpenNode} />);
+    render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
     expect(screen.getByRole("separator", { name: "Now" })).toBeTruthy();
   });
 
@@ -149,7 +161,7 @@ describe("the day timeline (the Tasks page's DayPane; the Journal page has none)
     setData((s) => ({ ...s, nodes: [note(today)], tasks: [task("call", today, { time: "23:00" })] }));
     render(<JournalScreen {...props} />);
     expect(screen.queryByTestId("day-timeline")).toBeNull();
-    expect(screen.queryByRole("region", { name: "Day timeline" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Task calendar" })).toBeNull();
   });
 
   it("hides the hour label near now, and draws a short item as one compact line with its full text on hover", async () => {
@@ -158,51 +170,35 @@ describe("the day timeline (the Tasks page's DayPane; the Journal page has none)
     // A task: the timeline lists only tasks and focus (onTimeline).
     lens.mockResolvedValue(dayLensOf(today, { items: [{ kind: "task", title: "short thing", at: start, until: clockInstant(today, "12:10")!, ref: { type: "task", id: "t2" }, past: false }] }));
     setData((s) => ({ ...s, nodes: [note(today)] }));
-    const { container } = render(<DayPane onOpenNode={props.onOpenNode} />);
+    const { container } = render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
     const block = await waitFor(() => {
       const el = container.querySelector<HTMLElement>(".day-block.is-compact");
       expect(el).not.toBeNull();
       return el!;
     });
     expect(block.getAttribute("title")).toMatch(/short thing/);
-    const labels = [...container.querySelectorAll(".day-hour-label")].map((el) => el.textContent);
+    const labels = [...container.querySelectorAll(".tg-hour-label")].map((el) => el.textContent);
     expect(labels).not.toContain("12:00");
     expect(labels).toContain("13:00");
   });
 
-  it("folds the empty stretches around now into one line each; now, the hour before and the hours coming up stay open", async () => {
+  it("never folds an empty stretch: every hour has its line, from 00:00 to 24:00", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${today}T12:00:00`) });
     lens.mockResolvedValue(dayLensOf(today, { items: [{ kind: "task", title: "lunch", at: clockInstant(today, "12:05")!, until: clockInstant(today, "12:30")!, ref: { type: "task", id: "t3" }, past: false }] }));
     setData((s) => ({ ...s, nodes: [note(today)] }));
-    const { container } = render(<DayPane onOpenNode={props.onOpenNode} />);
+    const { container } = render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
     await waitFor(() => expect(container.querySelector(".day-block")).not.toBeNull());
-    expect([...container.querySelectorAll(".day-fold")].map((el) => el.textContent)).toEqual(["00:00–11:00 empty · Show", "21:00–24:00 empty · Show"]);
-    // The hours inside a fold have no line of their own.
-    const labels = [...container.querySelectorAll(".day-hour-label")].map((el) => el.textContent);
-    expect(labels).toContain("11:00");
-    expect(labels).toContain("15:00");
-    expect(labels).not.toContain("22:00");
-    expect(labels).not.toContain("03:00");
-    // The line that ends the day reads 24:00, as the fold above it does.
-    expect(labels).toContain("24:00");
-    expect(labels).not.toContain("00:00");
-  });
-
-  it("a fold opens on a tap, and only that one", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${today}T12:00:00`) });
-    setData((s) => ({ ...s, nodes: [note(today)] }));
-    const { container } = render(<DayPane onOpenNode={props.onOpenNode} />);
-    await screen.findByTestId("day-timeline");
-    fireEvent.click(screen.getByRole("button", { name: "21:00–24:00 empty · Show" }));
-    expect([...container.querySelectorAll(".day-fold")].map((el) => el.textContent)).toEqual(["00:00–11:00 empty · Show"]);
-    expect([...container.querySelectorAll(".day-hour-label")].map((el) => el.textContent)).toContain("22:00");
+    expect(container.querySelector(".day-fold")).toBeNull();
+    const labels = [...container.querySelectorAll(".tg-hour-label")].map((el) => el.textContent);
+    for (const hour of ["00:00", "03:00", "11:00", "22:00", "24:00"]) expect(labels).toContain(hour);
+    expect(container.querySelectorAll(".day-hour")).toHaveLength(25);
   });
 
   it("scrolls the timeline to now when the day opens", () => {
     const scrollTo = vi.fn();
     Element.prototype.scrollTo = scrollTo as unknown as typeof Element.prototype.scrollTo;
     setData((s) => ({ ...s, nodes: [note(today)] }));
-    render(<DayPane onOpenNode={props.onOpenNode} />);
+    render(<DayPane onOpenNode={props.onOpenNode} todo={null} todoCount={0} />);
     expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 

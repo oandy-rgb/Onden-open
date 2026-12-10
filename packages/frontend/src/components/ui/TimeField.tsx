@@ -1,4 +1,4 @@
-import { Select } from "../../components/ui";
+import { Select } from "./Fields";
 import "./TimeField.css";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
@@ -16,7 +16,7 @@ export type TimeFieldProps = {
   className?: string;
 };
 
-/** A time of day on the 24-hour clock (the task sheet, the slot being planned), the same in every browser and locale.
+/** A time of day on the 24-hour clock (the task sheet, the slot being planned, a note's weekly time slots), the same in every browser and locale.
  *  The native time box shows 12 hours with 上午/下午 on some devices while the
  *  timeline and every label in the app read 24 hours. Choosing an hour first
  *  fills in :00, so one choice already gives a valid time. */

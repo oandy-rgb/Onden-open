@@ -1,8 +1,7 @@
 // Quick-add inside a timeline slot: the length and clock of the slot, and the existing tasks that can
 // go into it. Rendered by QuickAddPanel when it is given a slot; the writes are the panel's.
 
-import { Button } from "../../components/ui";
-import { TimeField } from "./TimeField";
+import { Button, TimeField } from "../../components/ui";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
 import { clockPlus, dayLabel, durationLabel } from "./quickAddTask";

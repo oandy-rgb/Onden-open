@@ -20,7 +20,7 @@
 ## 同一條路，鍵是參數
 
 不是第二套寫入：`saveInk(nodeId, doc, base, { attr })`（`lib/data/inkWriter.ts`）、`loadInkPage(nodeId, attr)`（`lib/ink/store.ts`）、
-`PUT /api/nodes/:id/attributes/:key`（`services/attributeWrites.ts` 的 `MERGED_KEYS`＝`INK_PAGE_ATTRS` ＋ 頁面圖層 ＋ `note_pages`）走同一個 codec、
+`PUT /api/nodes/:id/attributes/:key`（`services/attributeWrites.ts` 的 `MERGED_KEYS`＝`INK_PAGE_ATTRS` ＋ 頁面圖層 ＋ `note_pages`；依 id 合併的那張表 `ITEM_MERGES` 也放了不是手寫的筆記每週時段 `_schedule`，見[週課表決定](../decisions/weekly-timetable-note-attribute.md)）走同一個 codec、
 `base_value` 三方合併（`mergeInk`）、`value_patch`（`patchedBody.ts`）、離線佇列與 ATTRIBUTE_SET 事件（內容定址：`attributeSnapshot.encodeSnapshot`）。
 懶 bootstrap 把兩者都留到打開才載（`BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`、本機資料庫 worker 的 `DRAWING_KEYS_SQL`），`/sync/drawings` 依鍵列出。
 

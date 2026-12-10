@@ -13,7 +13,6 @@
     "packages/frontend/e2e/browser-app/profileWorker.mjs": "只量數字、不判通過與否（run-all.mjs 註解）",
     "packages/frontend/e2e/browser-app/saveUnderWrites.mjs": "只量數字、不判通過與否（run-all.mjs 註解）",
     "packages/frontend/e2e/browser-app/paragraphs.mjs": "壞了：「收回原文」的請求現在要 child_id，腳本沒跟上（2026-11-14 記下，2026-11-22 重跑仍是 4/9）；要修或刪",
-    "packages/frontend/e2e/browser-app/timelineDrag.mjs": "壞了：時間軸頁跟「今天」一起改版後腳本找不到元素（2026-11-14 記下，2026-11-22 重跑仍逾時）；要修或刪",
     "packages/frontend/e2e/fullstack/officialSite.spec.ts": "產生官方網站截圖的工具，不是測試；匯入 ../../src，在 e2e 容器裡載入會讓整套停掉（playwright.config.ts 註解）"
   },
   "scripts": {

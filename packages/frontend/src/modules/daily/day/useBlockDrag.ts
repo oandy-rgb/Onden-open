@@ -1,5 +1,6 @@
-// The gestures on a planned block: pressed and dragged to move it, its lower edge
-// pulled to change the length, Alt+↑↓ / Alt+Shift+↑↓ from the keyboard. Each one only
+// The gestures on a planned block: pressed and dragged to move it (on a grid of several days, to
+// another day's column too), its lower edge pulled to change the length, Alt+↑↓ / Alt+Shift+↑↓ from
+// the keyboard (the time only; another day is the task sheet's 何時做). Each one only
 // previews (the block is drawn at the slot it would have); the write happens once, when
 // the gesture is done, through `commit`. A refused write leaves the data as it was, so
 // the block goes back by itself. The pointer part is lib/pointerDrag (mouse; finger and
@@ -13,19 +14,23 @@ import { trackPointerDrag, type PointerDragRun } from "../../../lib/pointerDragS
 import { moveSpan, resizeSpan, slotSpan, type BlockSpan } from "./timelineDrag";
 import { SNAP_MINUTES, type PlacedSlot } from "./timelineSlots";
 
-export type BlockGesture = { id: string; mode: "move" | "resize"; slot: PlacedSlot };
+/** `date`: the day the block would be on (its own, or the column it is carried over). */
+export type BlockGesture = { id: string; date: string; mode: "move" | "resize"; slot: PlacedSlot };
 
 /** Keys pressed one after another make one write, this long after the last. */
 export const KEY_COMMIT_MS = 600;
 
 type Options = {
-  day: DayWindow;
+  /** The window of a day on the grid. */
+  windowOf: (date: string) => DayWindow;
   /** Minutes after the day's start at a viewport y (follows the scroll). */
   minutesAt: (clientY: number) => number;
+  /** The day of the column under a viewport point, or null (outside every column: the block keeps its day). */
+  dayAt?: (clientX: number, clientY: number) => string | null;
   /** The element that scrolls while a block is dragged near its edge. */
   scroller: () => HTMLElement | null;
-  /** Writes the slot; resolves when it was accepted or refused (the writer has already told the person). */
-  commit: (id: string, slot: PlacedSlot) => Promise<unknown>;
+  /** Writes the day and slot; resolves when it was accepted or refused (the writer has already told the person). */
+  commit: (id: string, date: string, slot: PlacedSlot) => Promise<unknown>;
   /** A keyboard step happened: say it in words. */
   onKeyStep: (slot: PlacedSlot, mode: BlockGesture["mode"]) => void;
 };
@@ -42,7 +47,7 @@ export function useBlockDrag(options: Options) {
 
   const finish = async (next: BlockGesture) => {
     setGesture(next); // stays drawn where it was dropped until the write answers
-    try { await latest.current.options.commit(next.id, next.slot); } finally { setGesture((now) => (now === next ? null : now)); }
+    try { await latest.current.options.commit(next.id, next.date, next.slot); } finally { setGesture((now) => (now === next ? null : now)); }
   };
   const flushKeys = () => {
     if (keyTimer.current) { clearTimeout(keyTimer.current); keyTimer.current = null; }
@@ -60,17 +65,20 @@ export function useBlockDrag(options: Options) {
   useEffect(() => () => { if (keyTimer.current) flushKeys(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- unmount only
 
   /** Pointer press on a block (`edge` false: moves it) or its grip (`edge` true: stretches it). */
-  const press = (id: string, span: BlockSpan, edge: boolean) => (event: React.PointerEvent) => {
+  const press = (id: string, date: string, span: BlockSpan, edge: boolean) => (event: React.PointerEvent) => {
     // A finger only pulls the grip of a block it has selected (held); otherwise the touch is a scroll.
     if (edge && event.pointerType !== "mouse" && latest.current.selectedId !== id) return;
     if (keyTimer.current) flushKeys();
-    const { day, minutesAt, scroller } = options;
+    const { windowOf, minutesAt, scroller } = options;
     const mode = edge ? "resize" : "move";
     const from = minutesAt(event.clientY);
     let last: BlockGesture | null = null;
-    const preview = (y: number) => {
-      const slot = (edge ? resizeSpan : moveSpan)(day, span, minutesAt(y) - from);
-      last = slot ? { id, mode, slot } : null;
+    const preview = (x: number, y: number) => {
+      // Read through `latest`: the grid may have been redrawn (scrolled, another week) since the press.
+      const to = edge ? date : latest.current.options.dayAt?.(x, y) ?? date;
+      const delta = minutesAt(y) - from;
+      const slot = edge ? resizeSpan(windowOf(date), span, delta) : moveSpan(windowOf(to), span, delta, to !== date);
+      last = slot ? { id, date: to, mode, slot } : null;
       setGesture(last);
     };
     running.current = trackPointerDrag(event, {
@@ -78,7 +86,7 @@ export function useBlockDrag(options: Options) {
       hold: !edge,
       scroller,
       onLift: () => setSelected(id),
-      onDrag: (_x, y) => preview(y),
+      onDrag: (x, y) => preview(x, y),
       onEnd: (_x, _y, dragged) => {
         running.current = null;
         if (!dragged) { if (!edge) setSelected(id); return; }
@@ -89,15 +97,15 @@ export function useBlockDrag(options: Options) {
   };
 
   /** Alt+↑↓ moves by one grid step, Alt+Shift+↑↓ changes the length. */
-  const keyDown = (id: string, span: BlockSpan) => (event: React.KeyboardEvent) => {
+  const keyDown = (id: string, date: string, span: BlockSpan) => (event: React.KeyboardEvent) => {
     if (isImeComposing(event) || !event.altKey || event.ctrlKey || event.metaKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
     event.preventDefault();
     const mode = event.shiftKey ? "resize" : "move";
     const base = latest.current.gesture?.id === id ? slotSpan(latest.current.gesture.slot) : span;
     const step = (event.key === "ArrowUp" ? -1 : 1) * SNAP_MINUTES;
-    const slot = (mode === "resize" ? resizeSpan : moveSpan)(options.day, base, step);
+    const slot = (mode === "resize" ? resizeSpan : moveSpan)(options.windowOf(date), base, step);
     if (!slot) return;
-    const next = { id, mode, slot } as const;
+    const next = { id, date, mode, slot } as const;
     latest.current.gesture = next;
     setGesture(next);
     options.onKeyStep(slot, mode);

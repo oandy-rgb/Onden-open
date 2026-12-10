@@ -46,10 +46,10 @@ for (const width of [1280, 390, 320]) {
       await page.addInitScript(() => localStorage.setItem("onden.welcomeDismissed", "1"));
       await ready(page, "/?view=tasks");
       await expect(page.locator(".membership-gate")).toHaveCount(0);
-      // Tasks page since 2026-11-06: a task with no date is in the 隨時 tab (the page opens on
-      // 今天, and a reload opens it there again); its box is the row's role=checkbox button.
-      const anytime = page.locator("#tasks-tab-anytime");
-      await anytime.click();
+      // Tasks page since 2026-12-08: a task with no date is in 「待辦」 › 隨時 (the calendar's left column on
+      // a computer, the block under the day on a phone); its box is the row's role=checkbox button.
+      const todo = page.getByRole("region", { name: "To do", exact: true });
+      await expect(todo).toBeVisible();
       const row = page.locator(".tk-row", { hasText: title });
       await expect(row).toBeVisible();
       // A real task PATCH must be allowed by the host's space, not the #task tag.
@@ -66,8 +66,7 @@ for (const width of [1280, 390, 320]) {
       await page.reload({ waitUntil: "load" });
       await expect(page.locator(".tasks-mode")).toBeVisible();
       await expect(page.locator(".membership-gate")).toHaveCount(0);
-      await anytime.click();
-      await expect(anytime).toHaveAttribute("aria-selected", "true");
+      await expect(todo).toBeVisible();
       await expect(row).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       await page.screenshot({ path: `/tmp/pw-output/shots/task-scope-saved-${width}.png` });
@@ -85,11 +84,9 @@ for (const width of [1280, 390, 320]) {
       expect(byId.tasks).toEqual([]);
       await page.reload({ waitUntil: "load" });
       // Negative assertions alone could pass on the boot spinner. Require
-      // the loaded agenda and its confirmed empty count before checking absence: every tab's
-      // count is 0 (今天, 接下來, 隨時, 某天).
+      // the loaded calendar and 「待辦」's confirmed empty count before checking absence.
       await expect(page.locator(".tasks-mode")).toBeVisible();
-      await expect(page.locator(".tasks-tab-count")).toHaveText(["0", "0", "0", "0"]);
-      await anytime.click();
+      await expect(todo.locator(".cal-todo-title .tasks-mode-count")).toHaveText("0");
       await expect(page.locator(".membership-gate")).toHaveCount(0);
       await expect(row).toHaveCount(0);
       expect(automaticCreates, "revocation must not seed example notes in a filtered empty workspace").toEqual([]);

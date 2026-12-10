@@ -223,6 +223,23 @@
       "why": "選日期一律用它：可打字也有月曆，手機是底部面板，「今天」用工作區時區。原生日期框在各瀏覽器長得不同，也會用裝置時區算錯日。"
     },
     {
+      "id": "ui-time-field",
+      "need": "要讓使用者選一天裡的時間（幾點幾分）",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/components/ui/index.ts",
+          "exports": [
+            "TimeField"
+          ]
+        }
+      ],
+      "use": "import { TimeField } from \"./components/ui\";",
+      "replaces": "原生 <input type=\"time\">",
+      "rules": [],
+      "why": "24 小時制的時、分兩個選單，每個瀏覽器長得一樣；原生時間框在某些裝置顯示上午／下午，跟 app 其他地方的 24 小時不一致。任務的時段、筆記的上課時間共用。"
+    },
+    {
       "id": "ui-month-grid",
       "need": "要畫一個月的日期格子讓人點選某一天",
       "area": "介面零件",
@@ -241,7 +258,7 @@
       "rules": [
         "guard:tasks-time"
       ],
-      "why": "日期選擇器和日記的月曆都用它：七欄平均分配寬度、數字置中、44px 好點，有東西的日子底下有點（實心＝寫了、空心＝排了任務），鍵盤可用方向鍵移動。日記的一週列畫同一個格子（MonthDayCell），選中的日子兩邊同樣是實心圓。各畫各的會歪（2026-11-01 日記月曆數字靠左、固定 308px）。月曆檢視那種每格放筆記的大月曆是另一件事，不用它。"
+      "why": "日期選擇器和日記的月曆都用它：七欄平均分配寬度、數字置中、44px 好點，有東西的日子底下有點（實心＝寫了、空心＝排了任務），鍵盤可用方向鍵移動。日記的一週列畫同一個格子（MonthDayCell），選中的日子兩邊同樣是實心圓。各畫各的會歪（2026-11-01 日記月曆數字靠左、固定 308px）。月曆檢視那種每格放筆記的大月曆是另一件事，不用它。格子裡要放幾行字（任務頁的月：到期的事）用 dayContent，要當放置區用 dayAttrs。"
     },
     {
       "id": "css-hover-with-pointer",
@@ -1532,6 +1549,33 @@
       "why": "拖曳時鎖住指標、判斷拖曳門檻用它。門檻數字不一樣，同一個手勢在某處是點擊、在另一處變成拖曳。 移動、拉長一個東西（時間軸區塊、週看板卡片）整段手勢用 trackPointerDrag：滑鼠超過門檻才算拖、手指先長按、靠近邊緣自動捲動、Esc 由呼叫者的 useEscapeKey 取消。"
     },
     {
+      "id": "task-drag",
+      "need": "要把任務拖到行事曆的某天或某個時段（滑鼠與手指同一套），拖的時候在指標旁說會落在哪",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/taskDrag.ts",
+          "exports": [
+            "taskDragSource",
+            "registerTaskDropZone",
+            "taskDropHandlers"
+          ]
+        },
+        {
+          "file": "packages/frontend/src/components/ui/index.ts",
+          "exports": [
+            "DragTag"
+          ]
+        }
+      ],
+      "use": "import { taskDragSource, taskDropHandlers, registerTaskDropZone } from \"./lib/taskDrag\";",
+      "replaces": "各自 dataTransfer.setData 任務 id、各自再寫一套手指長按拖曳與找放置的欄",
+      "rules": [
+        "guard:taskDrag"
+      ],
+      "why": "拖的來源（待辦的列、這天要做）用 taskDragSource：滑鼠走瀏覽器拖放，手指與筆長按後拖（trackPointerDrag）。放的地方（時間格的欄、月曆的格子）用 registerTaskDropZone＋taskDropHandlers：兩種拖法到同一個放置區，放置區回答「會落在哪」，DragTag 在指標旁寫「12/10 14:00」。以前週看板自己寫一套手指拖、時間軸自己讀拖放資料，兩邊規則不同。"
+    },
+    {
       "id": "page-hide",
       "need": "要在使用者離開頁面前存檔，或問一句「還有沒存的東西，確定要離開？」",
       "area": "共用邏輯",
@@ -2784,6 +2828,26 @@
         "guard:tasks-time"
       ],
       "why": "任務分到逾期、今天、即將、某天用它，任務頁、日記、提醒才會分得一樣（後端 SQL 用同一規則）。"
+    },
+    {
+      "id": "note-schedule",
+      "need": "要知道某一天有哪些課（筆記的每週固定時段），或讀、寫、合併一則筆記的時段",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/markdown/src/noteSchedule.ts",
+          "exports": [
+            "slotsOnDay",
+            "decodeNoteSchedule",
+            "encodeNoteSchedule",
+            "mergeNoteSchedule"
+          ]
+        }
+      ],
+      "use": "import { slotsOnDay } from \"@onden/markdown/note-schedule\"; slotsOnDay([{ id: \"n1\", attrs: {} }], \"2026-12-08\");",
+      "replaces": "各畫面自己解析 _schedule、自己算星期與 skip／move",
+      "rules": [],
+      "why": "時段存在筆記的保留屬性 _schedule；那天有哪幾堂、什麼顏色、有沒有被停課或改時間，只有這一個算法，時間格、月曆、灰字都用它。"
     },
     {
       "id": "uuid-check",

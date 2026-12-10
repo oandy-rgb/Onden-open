@@ -196,7 +196,7 @@ export const looksAtTasksPage = step("5 任務頁（只記錄，不判斷）", a
   const text = await page.locator("main, .workspace-grid").first().innerText();
   report.observe("任務頁有「做歷屆 BA2_A」", text.includes("做歷屆 BA2_A"));
   report.observe("任務頁有「讀完第 4 章」", text.includes("讀完第 4 章"));
-  report.observe("任務頁的分頁標籤", text.match(/(今天|接下來|隨時|某天)\d+/g) ?? []);
+  report.observe("任務頁的待辦分組", text.match(/(可以排進今天的|隨時|某天) · \d+/g) ?? []);
   const plus = await page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0 && /^[+＋]$|新增|建立|加上/.test((b.getAttribute("aria-label") || b.innerText).trim())).map((b) => `${(b.getAttribute("aria-label") || b.innerText).trim()}@${Math.round(b.getBoundingClientRect().x)},${Math.round(b.getBoundingClientRect().y)}`));
   report.observe("任務頁看得見的「＋／新增／建立」按鈕", plus);
   await w.press(topbar(w).getByRole("button", { name: "筆記", exact: true }));

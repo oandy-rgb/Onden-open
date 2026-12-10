@@ -103,8 +103,7 @@ for (const script of chromiumRan ? ["handwritingTab.mjs"] : []) {
 // The feature scripts that were written one at a time and listed by no runner (2026-11-14 audit: they could rot
 // unseen). Each is one Chromium run, with the window its usage line names; all pass against dist-browser today.
 // Left out on purpose, because they fail against today's UI (checked again 2026-11-22; named with the reason in
-// scripts/ci-reach-baseline.json): paragraphs.mjs (the 「收回原文」 request now needs child_id), timelineDrag.mjs (the
-// timeline page was reworked with Today). measure.mjs, profileWorker.mjs and saveUnderWrites.mjs measure and take no
+// scripts/ci-reach-baseline.json): paragraphs.mjs (the 「收回原文」 request now needs child_id). measure.mjs, profileWorker.mjs and saveUnderWrites.mjs measure and take no
 // pass/fail; touchHold.mjs and the slide scripts have their own npm scripts. The last row (bigInk … phoneViewTabs) was
 // listed by no runner until 2026-11-22; each passed against dist-browser that day.
 const FEATURES = [
@@ -121,9 +120,15 @@ const FEATURES = [
   ["crashReopen.mjs"], ["crashReopen.mjs", "mobile-chrome"],
   // A task typed into a note shows on the 「功能」 panel within the save's own wait, not after the echo of the "changed" broadcast.
   ["taskPanelLatency.mjs"],
+  // A course note's weekly class times on a desktop and a touch tablet: set, shown in the grey line, today's class note made once and found again.
+  ["courseSlots.mjs"],
   // A 580k-character note (phone window, CPU slowed 4×): one key's input handling stays far below the seconds it took
   // before (issue #2391), no save falls into the recovery panel, and the note is back after a pause and a reload.
   ["hugeNoteTyping.mjs", "--keys", "10", "--no-heap", "--max-processing", "500"],
+  // The Tasks page as a calendar (issue #2513): a 待辦 row carried onto an hour and a day, a block moved to another day,
+  // the month, the narrow week held upright and sideways; and a planned block dragged, stretched and keyed on the grid.
+  ["tasksCalendar.mjs", "desktop"], ["tasksCalendar.mjs", "tablet"], ["tasksCalendar.mjs", "phone"],
+  ["timelineDrag.mjs"], ["timelineDrag.mjs", "mobile-chrome"],
   // A 70-card board panned, zoomed to titles only and back, a card selected and cleared. It prints frame times and
   // judges none of them, but it fails when the board cannot be built or driven, so it runs here to keep it working.
   ["bigBoardPerf.mjs"],

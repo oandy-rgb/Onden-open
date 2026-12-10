@@ -1,4 +1,4 @@
-// The pieces of the timeline and the week board that show subscribed-calendar events.
+// The pieces of the time grid that show subscribed-calendar events.
 // All read-only: no drag, no resize, no checkbox. They look different from tasks on
 // purpose (a dashed outline in the calendar's colour), so nobody tries to move one.
 
@@ -8,7 +8,6 @@ import { Pressable } from "../../../../components/ui";
 import type { ExternalEvent } from "../../../../lib/externalCalendars";
 import { displayTitle } from "../../../../lib/noteLabel";
 import { useT } from "../../../../lib/i18n";
-import { classNames } from "../../../../lib/utils";
 import { eventClock } from "./eventText";
 import "../strings";
 import "./external.css";
@@ -56,17 +55,5 @@ export function ExternalBlocks({ events, window, hourPx, yOf, onOpen }: {
         </Pressable>
       ))}
     </div>
-  );
-}
-
-/** One event as a card in a week-board column. */
-export function ExternalCard({ event, onOpen }: { event: ExternalEvent; onOpen: (event: ExternalEvent) => void }) {
-  return (
-    <li className={classNames("week-card", "ext-card")} style={{ "--ext-color": event.color } as CSSProperties}>
-      <Pressable type="button" className="week-card-open" onClick={() => onOpen(event)}>
-        {!event.all_day && <span className="week-card-time">{eventClock(event)}</span>}
-        <span className="week-card-title">{displayTitle(event.title)}</span>
-      </Pressable>
-    </li>
   );
 }

@@ -30,6 +30,8 @@ export type ConflictPayload = {
   page_text_conflicts?: Array<{ pageKey: string; id: string }>;
   /** Pictures on a page (`page_images`): the ones both sides changed. */
   page_images_conflicts?: Array<{ pageKey: string; id: string }>;
+  /** A note's weekly class times (`_schedule`): the slots and day changes both sides changed. */
+  schedule_conflicts?: Array<{ list: "slots" | "overrides"; id: string }>;
   server_updated_at: string;
   client_updated_at: string;
   actor_id?: string | null;

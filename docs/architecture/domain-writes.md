@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | `taskWriter` | `create / patch / remove` | 穩定任務 ID、狀態／截止日／重複規則、保存與拒絕回復；`remove` 是任務的刪除（任務節點不在筆記清單，不能走 `noteWriter.remove`）：先從清單拿掉，送 `DELETE /api/nodes/:id`（離線排進佇列、被拒絕就放回去），寫在筆記裡的任務由伺服器把那一行一起拿掉，成功後重新讀筆記 |
 | `taskAgenda` | `reads.workspace.taskAgenda`（伺服器議程） | 伺服器議程；bucket 規則是 `@onden/markdown` 的 `taskBucket`（後端 SQL 版由 `taskBucketRule.integration.test.ts` 對齊） |
-| `propertyWriter` | `set / remove` | 值、型別、繼承與來源、本機 metadata 還原、欄位 URL 編碼 |
+| `propertyWriter` | `set / remove` | 值、型別、繼承與來源、本機 metadata 還原、欄位 URL 編碼；合併寫入的鍵（例如筆記的每週上課時間 `_schedule`）帶 `{ base }`＝它出發的值，伺服器依 id 合併後，本機改成伺服器存的值 |
 | `tagWriter` | `create / apply / remove` | 標籤節點與清單、分類／標籤成員關係及冪等的回復 |
 | `relationWriter` | `connect / remove` | 連結 ID、伺服器既有連結去重、刪除確認與回復 |
 | `canvasWriter` | `select / create / rename / save / remove` | 白板資料、本機布局、選擇競態、保存排序與回復 |

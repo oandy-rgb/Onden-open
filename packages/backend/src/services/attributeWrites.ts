@@ -16,6 +16,10 @@
 // mergePageText, page-images mergePageImages); one both sides changed is the
 // conflict. Typing, pictures and drawing are separate keys, so they never meet.
 //
+// A note's weekly time slots (_schedule) merge per slot and per day override
+// the same way (@onden/markdown mergeNoteSchedule): two devices that each add a
+// slot keep both; a skip and a move of the same day is the conflict.
+//
 // A conflict is reverted here too (revertAttributeConflict, the inbox's
 // Revert): a drawing gets back only the items both sides changed, merged into
 // the drawing as it is now; any other key its overridden value and type.
@@ -38,6 +42,7 @@ import { resolvePatched } from "./patchedValue.js";
 import { readInkValue } from "./inkChunks.js";
 
 import { INK_PAGE_ATTRS, type AttributeValueType } from "@onden/markdown";
+import { SCHEDULE_ATTR, mergeNoteSchedule, revertNoteScheduleConflicts, type ScheduleConflict } from "@onden/markdown/note-schedule";
 import { NOTE_PAGES_ATTR } from "@onden/markdown/contract";
 import { decodeNotePages, mergeNotePages } from "@onden/markdown/note-pages";
 import { inkConflictLosers, mergeInkHeads, revertInkConflicts, type InkMergeConflict } from "@onden/markdown/ink";
@@ -70,29 +75,30 @@ export type AttributeInput = {
   base_value?: string;
 };
 
-/** The keys of a page's layers (the text boxes, the pictures): each merges per
- *  item by id, and says what both sides changed in its own field of the
- *  conflict record / API answer. */
-const PAGE_LAYERS = {
+/** The keys that merge per item by id — a page's layers (the text boxes, the
+ *  pictures) and a note's weekly time slots — each saying what both sides
+ *  changed in its own field of the conflict record / API answer. */
+const ITEM_MERGES = {
   page_text: { field: "page_text_conflicts", merge: mergePageText, revert: revertPageTextConflicts },
   page_images: { field: "page_images_conflicts", merge: mergePageImages, revert: revertPageImagesConflicts },
+  [SCHEDULE_ATTR.schedule]: { field: "schedule_conflicts", merge: mergeNoteSchedule, revert: revertNoteScheduleConflicts },
 } as const;
-type PageLayerKey = keyof typeof PAGE_LAYERS;
-const isPageLayerKey = (key: string): key is PageLayerKey => Object.hasOwn(PAGE_LAYERS, key);
+type ItemMergedKey = keyof typeof ITEM_MERGES;
+const isItemMergedKey = (key: string): key is ItemMergedKey => Object.hasOwn(ITEM_MERGES, key);
 
 /** Keys whose writes merge with a concurrent stored value when the writer
  *  sends its base: a note's drawing — a page, or a PDF's envelope with its
  *  highlight records (the legacy pdf_annotations key is read-only since W20) —
- *  and the text boxes and pictures on its pages, and the list of its pages (`note_pages`: a union of the pages
+ *  and the text boxes and pictures on its pages, its weekly time slots, and the list of its pages (`note_pages`: a union of the pages
  *  both sides have, @onden/markdown/note-pages mergeNotePages — it has no items two devices can both change, so it
  *  never reports a conflict). */
-export const MERGED_KEYS: ReadonlySet<string> = new Set([...INK_PAGE_ATTRS, ...Object.keys(PAGE_LAYERS), NOTE_PAGES_ATTR]);
+export const MERGED_KEYS: ReadonlySet<string> = new Set([...INK_PAGE_ATTRS, ...Object.keys(ITEM_MERGES), NOTE_PAGES_ATTR]);
 
 /** What a merge reports as changed on both sides, and the field of the
  *  ATTRIBUTE_CONFLICT record / API answer that carries it. */
 type MergeConflicts =
   | { field: "ink_conflicts"; items: InkMergeConflict[] }
-  | { field: (typeof PAGE_LAYERS)[PageLayerKey]["field"]; items: Array<PageTextConflict | PageImagesConflict> };
+  | { field: (typeof ITEM_MERGES)[ItemMergedKey]["field"]; items: Array<PageTextConflict | PageImagesConflict | ScheduleConflict> };
 
 function mergeAttribute(key: string, base: string, stored: string, incoming: string): { value: string; conflicts: MergeConflicts } {
   // "" = the writer's note had no list: no base, so nothing is removed.
@@ -102,8 +108,8 @@ function mergeAttribute(key: string, base: string, stored: string, incoming: str
     if (unread(stored) || unread(incoming)) throw new AttributeWriteError(409, "pages_version", "the pages of this note are in a version this server does not read");
     return { value: mergeNotePages(base === "" ? null : base, incoming, stored).merged, conflicts: { field: "ink_conflicts", items: [] } };
   }
-  if (isPageLayerKey(key)) {
-    const layer = PAGE_LAYERS[key];
+  if (isItemMergedKey(key)) {
+    const layer = ITEM_MERGES[key];
     const merged = layer.merge(base, stored, incoming);
     return { value: merged.value, conflicts: { field: layer.field, items: merged.conflicts } };
   }
@@ -120,6 +126,8 @@ export type AttributeConflict = {
   page_text_conflicts?: PageTextConflict[];
   /** Merged pictures: the ones both sides changed (the incoming side's kept). */
   page_images_conflicts?: PageImagesConflict[];
+  /** Merged weekly time slots: the slots and day overrides both sides changed (the incoming side's kept). */
+  schedule_conflicts?: ScheduleConflict[];
 };
 
 export type AttributeWriteResult = {
@@ -361,10 +369,10 @@ export async function revertAttributeConflict(input: {
     )).rows[0];
     if (!current) throw new AttributeWriteError(409, "attribute_changed", `${key} was removed after this conflict`);
     const keep = { key, is_inheritable: current.is_inheritable };
-    if (isPageLayerKey(key)) {
-      const layer = PAGE_LAYERS[key];
+    if (isItemMergedKey(key)) {
+      const layer = ITEM_MERGES[key];
       const recorded = found.payload[layer.field];
-      const items = Array.isArray(recorded) ? recorded as PageTextConflict[] & PageImagesConflict[] : [];
+      const items = Array.isArray(recorded) ? recorded as PageTextConflict[] & PageImagesConflict[] & ScheduleConflict[] : [];
       const value = layer.revert(incoming, overridden, items);
       return setNodeAttribute({ workspaceId, actor, nodeId, attribute: { ...keep, value, base_value: incoming } });
     }

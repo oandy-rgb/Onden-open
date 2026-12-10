@@ -17,5 +17,6 @@
 | 標籤、徽章 | `Chip` | `dup-b2-ui.guard.test.ts` |
 | 一排篩選標籤（全部／每個來源、標籤；數量不固定、橫向捲動） | `FilterChips`（5 個以內的固定選項用 `Segmented`） | `entrypointsCatalog.guard.test.ts`（目錄登記） |
 | 選日期 | `DatePicker`（不用原生 date input） | `packages/markdown/src/test/guards/tasks-time.guard.test.ts` |
+| 選時間（幾點幾分） | `TimeField`（24 小時制的兩個選單；不用原生 time input） | 無專屬守門，靠審查 |
 
 新增元件前先確認上表沒有；`position: fixed`、`z-index`、`@keyframes` 的主人是這個資料夾，其他檔案要用就改用這裡的元件。

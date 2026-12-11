@@ -46,8 +46,8 @@ async function setup(tasks: TaskRow[] = TASKS) {
   const onError = vi.fn();
   const onSelectNode = vi.fn();
   render(<TasksMode online onSelectNode={onSelectNode} onRefresh={() => {}} onError={onError} reminderPermission="unsupported" onEnableReminders={() => {}} />);
-  // 今天 is the timeline (lazy); the strip of tasks with no slot is inside it.
-  await screen.findByRole("region", { name: "Day timeline" });
+  // The calendar is a lazy chunk; 「待辦」 is inside it.
+  await screen.findByRole("region", { name: "Task calendar" });
   return { onError, onSelectNode };
 }
 
@@ -65,57 +65,41 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe("task page tabs", () => {
-  it("shows four tabs with open counts; 今天 has no explanation line (the tab already says it)", async () => {
+describe("the page is a calendar with 「待辦」", () => {
+  it("has no tabs on a wide screen; 待辦 groups what could go on today, any time and someday", async () => {
     await setup();
-    const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Today4", "Coming up4", "Anytime1", "Someday1"]);
-    expect(screen.getByRole("tab", { name: /Today/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByText(/ones with a deadline coming up/)).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: /Coming up/ }));
-    expect(screen.getByText(/they move to Today by themselves/)).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).toBeNull();
+    const todo = screen.getByRole("region", { name: "To do" });
+    expect(within(todo).getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Can go on today · 1", "Anytime · 1", "Someday · 1"]);
+    expect(within(screen.getByRole("region", { name: "Can go on today · 1" })).getByText("買電池")).toBeInTheDocument(); // 10/20: late
+    expect(within(screen.getByRole("region", { name: "Anytime · 1" })).getByText("整理書桌")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Someday · 1" })).getByText("學吉他")).toBeInTheDocument();
+    // Planned for a day (today's, a later one): on the calendar, not in 待辦.
+    expect(within(todo).queryByText("寄信給教授")).toBeNull();
+    expect(within(todo).queryByText("澆花")).toBeNull();
   });
 
-  it("today has 「可以排進今天的」 (the late task) above one 「還沒排時間」 list (today's, tonight, the deadline two days off)", async () => {
+  it("today's tasks with no time are 「這天要做」 on the grid, listed when it is opened", async () => {
     await setup();
-    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Can go on today · 1", "Not scheduled yet3"]);
-    expect(within(screen.getByRole("region", { name: "Can go on today · 1" })).getByText("買電池")).toBeInTheDocument(); // 10/20: late (4 days before the 24th)
-    expect(within(screen.getByRole("region", { name: "Not scheduled yet" })).getAllByRole("listitem")).toHaveLength(3);
-    expect(screen.getAllByText(/Left over from /)).toHaveLength(1);
-    expect(screen.getByText("Left over from Tue.")).toBeInTheDocument();
-    expect(screen.getByText("洗衣服")).toBeInTheDocument();
-    expect(screen.getByText("交報告")).toBeInTheDocument();
-    expect(screen.queryByText("整理書桌")).toBeNull();
+    const grid = screen.getByTestId("day-timeline");
+    fireEvent.click(within(grid).getByRole("button", { name: "To do this day 2" }));
+    const list = within(grid).getByRole("list", { name: /^To do on / });
+    expect(within(list).getByText("寄信給教授")).toBeInTheDocument();
+    expect(within(list).getByText("洗衣服")).toBeInTheDocument();
   });
 
-  it("每個分頁各顯示自己的任務", async () => {
-    await setup();
-    fireEvent.click(screen.getByRole("tab", { name: /Coming up/ }));
-    // One entry per day with something, starting on today; the days between are grey lines.
-    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Today 10/24 Sat.", "Mon. 10/26", "Mon. 11/2"]);
-    expect(screen.getByText("Sun. 10/25 Nothing planned")).toBeInTheDocument();
-    expect(screen.getByText("Tue. 10/27 – Sun. 11/1 Nothing planned")).toBeInTheDocument();
-    expect(screen.getByText("Tue. 11/3 – Fri. 11/6 Nothing planned")).toBeInTheDocument();
-    expect(screen.getByText("澆花")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /Anytime/ }));
-    expect(screen.getByText("整理書桌")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /Someday/ }));
-    expect(screen.getByText("學吉他")).toBeInTheDocument();
-  });
-
-  it("an evening task on a later day says Evening, not Tonight", async () => {
-    await setup([{ id: "h", node_id: null, title: "看電影", status: "todo", when_date: "2026-10-26", evening: true }]);
-    fireEvent.click(screen.getByRole("tab", { name: /Coming up/ }));
-    const row = screen.getByText("看電影").closest("li")!;
-    expect(row).toHaveTextContent("Evening");
-    expect(row).not.toHaveTextContent("Tonight");
+  it("a task due soon that is also any time is listed once, under 「可以排進今天的」", async () => {
+    await setup([{ id: "x", node_id: null, title: "交作業", status: "todo", deadline: "2026-10-25" }]);
+    expect(screen.getAllByText("交作業")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: "Can go on today · 1" })).getByText("交作業")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^Anytime/ })).toBeNull();
   });
 });
 
 describe("TaskRow, three sources", () => {
   it("a standalone task, a task in a note and a recurring one all draw the same row", async () => {
-    await setup();
-    const standalone = screen.getByText("寄信給教授", { selector: ".tk-title" }).closest("li")!;
+    await setup([...TASKS, { id: "s", node_id: null, title: "寄明信片", status: "todo", deadline: "2026-10-25" }, { id: "w", node_id: "n2", title: "倒垃圾", status: "todo", recur: "1w", recur_mode: "after" }]);
+    const standalone = screen.getByText("寄明信片", { selector: ".tk-title" }).closest("li")!;
     const inNote = screen.getByText("買電池").closest("li")!;
     for (const row of [standalone, inNote]) {
       expect(within(row).getByRole("checkbox")).toBeInTheDocument();
@@ -123,14 +107,11 @@ describe("TaskRow, three sources", () => {
     }
     expect(within(standalone).queryByText(/週末計畫/)).toBeNull();
     expect(within(inNote).getByText("From 週末計畫")).toBeInTheDocument();
-    // 何時做 shows on the row outside 接下來, except when it is simply today; a past day reads as overdue
+    // a past day reads as late
     expect(within(inNote).getByText("Left over from Tue.")).toBeInTheDocument();
-    expect(within(standalone).queryByText("Today")).toBeNull();
     // deadline: solid within two days
-    const soon = screen.getByText("交報告").closest("li")!;
-    expect(within(soon).getByText(/Due/)).toHaveClass("tk-chip--deadline-soon");
-    fireEvent.click(screen.getByRole("tab", { name: /Coming up/ }));
-    const water = screen.getByText("澆花").closest("li")!;
+    expect(within(standalone).getByText(/Due/)).toHaveClass("tk-chip--deadline-soon");
+    const water = screen.getByText("倒垃圾").closest("li")!;
     expect(within(water).getByText(/\(from completion\)/)).toHaveClass("tk-chip--recur");
   });
 
@@ -146,7 +127,7 @@ describe("completing", () => {
     await setup();
     fireEvent.click(screen.getByLabelText("Mark 買電池 done"));
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/b", expect.objectContaining({ status: "done" })]));
-    // stays on the page, struck through, until the tab changes
+    // stays on the page, struck through
     const row = screen.getByText("買電池").closest("li")!;
     expect(row).toHaveClass("tk-row--done");
     const toast = getAppState().toasts.at(-1)!;
@@ -154,17 +135,10 @@ describe("completing", () => {
     toast.action!.onClick();
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/b", { status: "todo" }]));
     await waitFor(() => expect(screen.getByText("買電池").closest("li")).not.toHaveClass("tk-row--done"));
-    // leaving the tab folds away a finished task
-    fireEvent.click(screen.getByLabelText("Mark 買電池 done"));
-    await waitFor(() => expect(screen.getByText("買電池").closest("li")).toHaveClass("tk-row--done"));
-    fireEvent.click(screen.getByRole("tab", { name: /Anytime/ }));
-    fireEvent.click(screen.getByRole("tab", { name: /Today/ }));
-    expect(screen.queryByText("買電池")).toBeNull();
   });
 
   it("a repeating task says when the next one comes", async () => {
-    await setup();
-    fireEvent.click(screen.getByRole("tab", { name: /Coming up/ }));
+    await setup([{ id: "e", node_id: "n2", title: "澆花", status: "todo", when_date: "2026-10-20", recur: "1w", recur_mode: "after" }]);
     fireEvent.click(screen.getByLabelText("Mark 澆花 done"));
     await waitFor(() => expect(getAppState().toasts.length).toBe(1));
     expect(getAppState().toasts[0]!.message).toMatch(/^Done “澆花”\. Next: /);
@@ -173,19 +147,15 @@ describe("completing", () => {
   it("a refused write keeps the row open and reports once", async () => {
     apiMock.mockRejectedValue(new (await import("../lib/api")).ApiError(403, JSON.stringify({ error: "forbidden", detail: "no" })));
     const { onError } = await setup();
-    fireEvent.click(screen.getByLabelText("Mark 寄信給教授 done"));
+    fireEvent.click(screen.getByLabelText("Mark 整理書桌 done"));
     await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
     expect(getAppState().toasts).toEqual([]);
-    expect(screen.getByText("寄信給教授", { selector: ".tk-title" }).closest("li")).not.toHaveClass("tk-row--done");
+    expect(screen.getByText("整理書桌", { selector: ".tk-title" }).closest("li")).not.toHaveClass("tk-row--done");
   });
 });
 
 describe("settings sheet", () => {
-  const open = (title: string) => {
-    // 整理書桌 lives on 隨時
-    if (title === "整理書桌") fireEvent.click(screen.getByRole("tab", { name: /Anytime/ }));
-    fireEvent.click(screen.getByLabelText(`Edit ${title}`));
-  };
+  const open = (title: string) => fireEvent.click(screen.getByLabelText(`Edit ${title}`));
 
   it("says where the task lives and offers the right footer for each source", async () => {
     await setup();
@@ -199,32 +169,29 @@ describe("settings sheet", () => {
 
   it("a standalone task can open its own content", async () => {
     const { onSelectNode } = await setup();
-    open("寄信給教授");
+    open("整理書桌");
     expect(screen.getByText("A standalone task.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Write details" }));
-    expect(onSelectNode).toHaveBeenCalledWith("a");
+    expect(onSelectNode).toHaveBeenCalledWith("f");
   });
 
-  it("changing 何時做 writes the three fields and the task moves tab at once", async () => {
+  it("changing 何時做 writes the three fields and the task leaves 待辦 at once (it has a day now)", async () => {
     await setup();
-    open("寄信給教授");
+    open("整理書桌");
     fireEvent.click(within(screen.getByRole("group", { name: "When" })).getByRole("button", { name: "Tomorrow" }));
-    await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/a", {
+    await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", {
       when_date: "2026-10-25", evening: false, someday: false,
     }]));
-    // gone from 今天, present under 接下來
-    await waitFor(() => expect(screen.queryByText("寄信給教授", { selector: ".tk-title" })).toBeNull());
-    fireEvent.click(screen.getByRole("tab", { name: /Coming up/ }));
-    expect(screen.getByText("寄信給教授", { selector: ".tk-title" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Task title" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByText("整理書桌", { selector: ".tk-title" })).toBeNull());
   });
 
-  it("someday and anytime move a task to their tabs", async () => {
+  it("someday moves a task to the 某天 group of 待辦", async () => {
     await setup();
-    open("寄信給教授");
+    open("整理書桌");
     fireEvent.click(screen.getAllByRole("button", { name: "Someday" })[0]!);
-    await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/a", { when_date: null, evening: false, someday: true }]));
-    fireEvent.click(screen.getByRole("tab", { name: /Someday/ }));
-    expect(screen.getByText("寄信給教授", { selector: ".tk-title" })).toBeInTheDocument();
+    await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { when_date: null, evening: false, someday: true }]));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Someday · 2" })).getByText("整理書桌", { selector: ".tk-title" })).toBeInTheDocument());
   });
 
   it("sets deadline, repeat and its counting mode, and reminder", async () => {

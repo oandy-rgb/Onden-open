@@ -7,5 +7,3 @@ export { CANDIDATES_SHOWN, todayCandidates } from "./todayCandidates";
 export type { LeftOverAge, PlannedChange } from "./leftOver";
 export { hostNoteLabel, taskDayItems } from "./dayItems";
 export type { TaskTimes } from "./dayItems";
-export { AGENDA_DAYS, agendaWeek, upcomingAgenda } from "./upcomingAgenda";
-export type { AgendaSegment } from "./upcomingAgenda";

@@ -103,10 +103,11 @@ test("developer: a dev log keeps a code snippet and its deploy task is checked o
   await page.screenshot({ path: `${SHOTS}/persona-developer-log.png`, fullPage: true });
 
   // Check the deploy task off on the Tasks page → it persists as done. A task with no date is
-  // in 隨時 (Tasks page since 2026-11-06); its box is the row's checkbox button.
+  // in 「待辦」 › 隨時 (the page is a calendar since 2026-12-08); its box is the row's checkbox button.
   await settled(page, "/?view=tasks");
-  await page.getByRole("tab", { name: /^Anytime/ }).click();
-  const row = page.getByRole("tabpanel", { name: /^Anytime/ }).locator(".tk-row", { hasText: taskTitle });
+  const anytime = page.getByRole("region", { name: /^Anytime/ });
+  for (const more of await anytime.locator(".tk-group-all[aria-expanded=false]").all()) await more.click();
+  const row = anytime.locator(".tk-row", { hasText: taskTitle });
   await expect(row).toBeVisible({ timeout: 15_000 });
   await row.getByRole("checkbox", { name: `Mark ${taskTitle} done` }).click();
   await expect

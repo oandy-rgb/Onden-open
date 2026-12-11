@@ -7,7 +7,6 @@
 .ext-block { position: absolute; top: var(--top); height: var(--h); left: calc(var(--lane) / var(--lanes) * 100%); width: calc(100% / var(--lanes) - 4px); box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; padding: var(--ac-space-2) var(--ac-space-4); overflow: hidden; border: var(--ac-border-thin) dashed var(--ext-color); border-left-style: solid; border-left-width: var(--ac-border-thick); border-radius: var(--ac-radius-md); background: color-mix(in srgb, var(--ext-color) 10%, var(--ac-bg)); color: var(--ac-ink); font: inherit; font-size: var(--onden-text-xs, 11px); text-align: left; cursor: pointer; z-index: var(--z-local-1); }
 .ext-block-time { color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .ext-block-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--onden-text-sm2, 13px); }
-.week-card.ext-card { cursor: default; background: color-mix(in srgb, var(--ext-color) 10%, var(--ac-bg)); border: var(--ac-border-thin) dashed var(--ext-color); }
 .ext-sheet { width: min(440px, 100%); }
 .ext-sheet-body { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-6); }
 .ext-sheet-title { margin: 0; font-size: var(--onden-text-lg, 18px); overflow-wrap: anywhere; }

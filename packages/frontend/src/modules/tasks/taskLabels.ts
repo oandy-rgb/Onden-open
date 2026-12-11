@@ -1,6 +1,6 @@
 // Words for the task page's dates and rules. Pure, given the translator.
 
-import { parseRecur, weekdayOf } from "@onden/markdown";
+import { parseRecur } from "@onden/markdown";
 import { daysBetween } from "../../lib/localDate";
 import { describeDay, type DayDescription, type LeftOverAge, type TaskItem } from "../../lib/tasks";
 
@@ -13,20 +13,6 @@ export function dayLabel(day: DayDescription, t: TFn): string {
   if (day.kind === "today") return t("Today");
   if (day.kind === "tomorrow") return t("Tomorrow");
   return t("{weekday} {month}/{day}", { weekday: t(WEEKDAYS[day.weekday]!), month: day.month, day: day.day });
-}
-
-/** 週三 11/11: a day by its weekday and date, whatever day today is. */
-export function plainDayLabel(date: string, t: TFn): string {
-  const [, month, day] = date.split("-").map(Number);
-  return t("{weekday} {month}/{day}", { weekday: t(WEEKDAYS[weekdayOf(date)]!), month, day });
-}
-
-/** 今天 11/9 週一 / 明天 11/10 週二 / 週三 11/11: a heading of the agenda. */
-export function agendaDayTitle(date: string, today: string, t: TFn): string {
-  const diff = daysBetween(today, date);
-  if (diff !== 0 && diff !== 1) return plainDayLabel(date, t);
-  const [, month, day] = date.split("-").map(Number);
-  return t(diff === 0 ? "Today {month}/{day} {weekday}" : "Tomorrow {month}/{day} {weekday}", { month, day, weekday: t(WEEKDAYS[weekdayOf(date)]!) });
 }
 
 /** 週五截止 / 明天截止 / 今天截止. A deadline already past reads as a plain

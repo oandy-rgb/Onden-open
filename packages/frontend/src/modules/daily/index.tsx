@@ -17,8 +17,8 @@ import { isNote } from "@onden/markdown/contract";
 
 const DayNoteParentSetting = lazyWithReload(() => import("./DayNoteParentSetting"));
 const WeekPreview = lazyWithReload(() => import("./WeekPreview"));
-/** The timeline with 規劃今天 / 收工: the Tasks page's 今天 plan, and this module's right column. */
-export const DayPlanner = lazyWithReload(() => import("./day/DayPane"));
+/** The Tasks page's calendar: 一天｜行事曆 on a phone, the time grid and the month on a wide screen. */
+export const TaskCalendar = lazyWithReload(() => import("./day/DayPane"));
 
 export const dailyModule: FrontendModule = {
   id: "daily",

@@ -264,7 +264,8 @@ export const CENSUS_SCREENS = [
   } },
   { id: "tasks-sheet", name: "任務：打開一則任務", async go(h) {
     await open(h, "?view=tasks");
-    await click(h.page.getByText("今天要做的任務", { exact: true }), "今天要做的任務"); await settle(h, 800);
+    // The sheet opens from a row of 待辦 (the page is a calendar since 2026-12-08; today's tasks are on the grid).
+    await click(h.page.getByText("隨時可做的任務", { exact: true }), "隨時可做的任務"); await settle(h, 800);
   } },
   { id: "search-empty", name: "搜尋：沒有結果", async go(h) {
     await open(h, note(IDS.long));

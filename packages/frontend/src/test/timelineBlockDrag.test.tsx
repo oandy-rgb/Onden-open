@@ -1,9 +1,10 @@
-// Moving a planned block and pulling its lower edge on the 日子 timeline: the slot maths
-// (timelineDrag), then the gestures — mouse, finger, keyboard — on the real timeline. Nothing is
+// Moving a planned block and pulling its lower edge on the time grid: the slot maths
+// (timelineDrag), then the gestures — mouse, finger, keyboard — on the real grid, and a block
+// carried to another day's column. Nothing is
 // written while dragging; one write when it is let go, with a 復原; a refusal puts the block back.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const sendOrQueue = vi.fn();
 vi.mock("../lib/data/writeQueue", async (original) => ({
@@ -25,11 +26,13 @@ import { getAppState, resetAppState, setData, useAppSelector } from "../lib/appS
 import { bindAccountStorage } from "../lib/accountStorage";
 import { todayId, setWorkspaceTimeZoneSource } from "../lib/localDate";
 import { HOLD_MS } from "../lib/touchHold";
-import { TASK_DRAG_TYPE } from "../lib/taskDrag";
 import { dayWindow } from "../lib/dayWindow";
+import { addDays } from "../lib/localDate";
+import { HOUR_PX } from "../modules/daily/day/timeGridLayout";
 
 const today = todayId();
-const HOUR_PX = 56;
+/** The phone layout a test set up (phoneMedia), as the calendar pane passes it down. */
+const phoneNow = () => window.matchMedia?.("(max-width: 900px)").matches ?? false;
 const at = (minutes: number) => (minutes * HOUR_PX) / 60;
 const task = (id: string, extra: Partial<NodeTask> = {}): NodeTask => ({ id, node_id: null, title: id, status: "todo", when_date: today, due_date: today, ...extra });
 
@@ -40,16 +43,20 @@ describe("slot maths", () => {
   afterEach(() => setWorkspaceTimeZoneSource(() => undefined));
   const m = (h: number, min = 0) => h * 60 + min;
 
-  it("moves on the 15-minute grid and keeps the length", () => {
+  it("moves on the 30-minute grid and keeps the length", () => {
     expect(moveSpan(day, { startMinutes: m(10), endMinutes: m(11) }, 37)).toMatchObject({ time: "10:30", until: "11:30" });
-    expect(moveSpan(day, { startMinutes: m(10), endMinutes: m(11) }, -7)).toBeNull(); // rounds back to where it was
-    expect(moveSpan(day, { startMinutes: m(10), endMinutes: m(11) }, -8)).toMatchObject({ time: "09:45", until: "10:45" });
+    expect(moveSpan(day, { startMinutes: m(10), endMinutes: m(11) }, -14)).toBeNull(); // rounds back to where it was
+    expect(moveSpan(day, { startMinutes: m(10), endMinutes: m(11) }, -16)).toMatchObject({ time: "09:30", until: "10:30" });
+  });
+  it("carried to another day, the same time is a change; on its own day it is not", () => {
+    expect(moveSpan(day, { startMinutes: m(10), endMinutes: m(11) }, 5, true)).toMatchObject({ time: "10:00", until: "11:00" });
+    expect(moveSpan(day, { startMinutes: m(10), endMinutes: m(11) }, 5, false)).toBeNull();
   });
   it("stays inside the day and does not push its end past midnight", () => {
     expect(moveSpan(day, { startMinutes: m(10), endMinutes: m(11) }, -m(20))).toMatchObject({ time: "00:00", until: "01:00" });
     // 1h long, pushed to the last hour: it ends at midnight, which a line cannot write, so it slides earlier
     const last = moveSpan(day, { startMinutes: m(22), endMinutes: m(23) }, m(5))!;
-    expect(last).toMatchObject({ time: "22:45", until: "23:45" });
+    expect(last).toMatchObject({ time: "22:30", until: "23:30" });
   });
   it("a task with no end moves without gaining one", () => {
     expect(moveSpan(day, { startMinutes: m(9), endMinutes: null }, 60)).toMatchObject({ time: "10:00", until: null });
@@ -62,21 +69,21 @@ describe("slot maths", () => {
     const near = moveSpan(late, { startMinutes: m(18), endMinutes: m(19) }, m(2))!;
     expect(near.until === null || near.until > near.time).toBe(true);
   });
-  it("stretches the end on the grid, at least 15 minutes, never moving the start", () => {
+  it("stretches the end on the grid, at least 30 minutes, never moving the start", () => {
     const span = { startMinutes: m(10), endMinutes: m(11) };
     expect(resizeSpan(day, span, 31)).toMatchObject({ time: "10:00", until: "11:30" });
-    expect(resizeSpan(day, span, -m(5))).toMatchObject({ time: "10:00", until: "10:15" });
+    expect(resizeSpan(day, span, -m(5))).toMatchObject({ time: "10:00", until: "10:30" });
     expect(resizeSpan(day, span, 3)).toBeNull();
   });
   it("gives a task with no end one", () => {
-    expect(resizeSpan(day, { startMinutes: m(10), endMinutes: null }, 45)).toMatchObject({ time: "10:00", until: "10:45" });
-    expect(resizeSpan(day, { startMinutes: m(10), endMinutes: null }, 4)).toBeNull();
-    expect(resizeSpan(day, { startMinutes: m(10), endMinutes: null }, 8)).toMatchObject({ until: "10:15" });
+    expect(resizeSpan(day, { startMinutes: m(10), endMinutes: null }, 40)).toMatchObject({ time: "10:00", until: "10:30" });
+    expect(resizeSpan(day, { startMinutes: m(10), endMinutes: null }, 14)).toBeNull();
+    expect(resizeSpan(day, { startMinutes: m(10), endMinutes: null }, 16)).toMatchObject({ until: "10:30" });
   });
   it("cannot be stretched to a midnight the line cannot write", () => {
-    const edge = resizeSpan(day, { startMinutes: m(23), endMinutes: m(23, 30) }, m(3))!;
-    expect(edge.until).toBe("23:45");
-    expect(resizeSpan(day, { startMinutes: m(23, 45), endMinutes: null }, 60)).toBeNull();
+    const edge = resizeSpan(day, { startMinutes: m(22, 30), endMinutes: m(23) }, m(3))!;
+    expect(edge.until).toBe("23:30");
+    expect(resizeSpan(day, { startMinutes: m(23, 30), endMinutes: null }, 60)).toBeNull();
   });
   it("reads the block off a day item, and refuses ones this day cannot hold", () => {
     const start = day.startMs;
@@ -90,12 +97,12 @@ describe("slot maths", () => {
   });
 });
 
-function mount(tasks: NodeTask[], { writable = true, foldEmpty = false }: { writable?: boolean; foldEmpty?: boolean } = {}) {
+const gridDays = (dates: string[], tasks: NodeTask[]) => dates.map((date) => ({ date, items: taskDayItems({ date, today, nodes: [], tasks, tags: [] }), due: [] }));
+function mount(tasks: NodeTask[], { writable = true, dates = [today] }: { writable?: boolean; dates?: string[] } = {}) {
   setData((s) => ({ ...s, tasks }));
   const refs = taskRefsFrom(tasks, [], () => writable);
   registerTaskRefs({ tasks: () => refs, subscribe: () => () => {} });
-  const items = taskDayItems({ date: today, today, nodes: [], tasks, tags: [] });
-  render(<TimelinePlanner enabled foldEmpty={foldEmpty} date={today} items={items} nowMs={dayWindow(today).startMs + 3 * 3_600_000} onOpen={vi.fn()} autoScroll={false} />);
+  render(<TimelinePlanner phone={phoneNow()} enabled days={gridDays(dates, tasks)} today={today} nowMs={dayWindow(today).startMs + 3 * 3_600_000} onOpen={vi.fn()} autoScroll={false} />);
 }
 const bodies = () => sendOrQueue.mock.calls.map(([, , b]) => JSON.parse(b as string));
 const block = (name: RegExp | string) => screen.getByRole("button", { name });
@@ -115,90 +122,6 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => { registerTaskRefs(null); vi.useRealTimers(); });
-
-describe("dragging a block on a timeline with folded empty stretches", () => {
-  const folds = () => document.querySelectorAll(".day-fold").length;
-
-  it("opens every fold while the block is moved, so it can be dropped on any hour; they fold again after", async () => {
-    mount([task("busy", { time: "10:00", until: "11:00" })], { foldEmpty: true });
-    expect(folds()).toBe(2); // 00–02, 12–24 (now is 03:00)
-    pointer(block(/10:00–11:00/), "pointerdown", { clientY: 250 });
-    expect(folds()).toBe(2); // a press alone (a tap) changes nothing
-    pointer(window, "pointermove", { clientY: 300 });
-    expect(folds()).toBe(0);
-    pointer(window, "pointerup", { clientY: 300 });
-    await waitFor(() => expect(folds()).toBeGreaterThan(0));
-  });
-});
-
-describe("opening the folds under a dragged block when the scroll box is short", () => {
-  it("makes up what the browser would cut off with padding, and takes it away after, so the block does not move", async () => {
-    mount([task("late", { time: "22:00", until: "23:00" })], { foldEmpty: true });
-    const scroller = screen.getByTestId("day-timeline");
-    // A scroll box that can scroll at most 100px (plus whatever padding is given), like a short box.
-    let top = 0;
-    Object.defineProperty(scroller, "scrollTop", {
-      configurable: true,
-      get: () => top,
-      set: (value: number) => { top = Math.min(value, 100 + (parseFloat(scroller.style.paddingBottom) || 0)); },
-    });
-    pointer(block(/22:00–23:00/), "pointerdown", { clientY: 300 });
-    pointer(window, "pointermove", { clientY: 330 });
-    expect(document.querySelectorAll(".day-fold").length).toBe(0);
-    // Opening the folds above the block pushes it down by far more than 100px: all of it is scrolled.
-    expect(parseFloat(scroller.style.paddingBottom)).toBeGreaterThan(0);
-    expect(top).toBeGreaterThan(100);
-    pointer(window, "pointerup", { clientY: 330 });
-    await waitFor(() => expect(scroller.style.paddingBottom).toBe(""));
-  });
-});
-
-describe("folds closing again after a drop", () => {
-  // jsdom has no layout: the scroll box's position is a plain number, and a line's place in the box is its --top minus it.
-  function scrollBox() {
-    const el = screen.getByTestId("day-timeline");
-    let top = 0;
-    Object.defineProperty(el, "scrollTop", { configurable: true, get: () => top, set: (value: number) => { top = value; } });
-    const lineAt = (label: string) => {
-      const line = [...document.querySelectorAll<HTMLElement>(".day-hour")].find((node) => node.textContent === label)!;
-      return parseFloat(line.style.getPropertyValue("--top")) - top;
-    };
-    return { lineAt };
-  }
-  const hourLabels = () => [...document.querySelectorAll(".day-hour-label")].map((node) => node.textContent);
-
-  it("the dropped block stays where it is in the scroll box (the fold above it shrinks, the scroll follows)", async () => {
-    mount([task("late", { time: "22:00", until: "23:00" })], { foldEmpty: true });
-    const box = scrollBox();
-    pointer(block(/22:00–23:00/), "pointerdown", { clientY: 250 });
-    pointer(window, "pointermove", { clientY: 300 });
-    expect(document.querySelectorAll(".day-fold").length).toBe(0);
-    const during = box.lineAt("22:00");
-    pointer(window, "pointerup", { clientY: 300 });
-    await waitFor(() => expect(document.querySelectorAll(".day-fold").length).toBeGreaterThan(0));
-    expect(box.lineAt("22:00")).toBeCloseTo(during, 5);
-  });
-
-  it("a task dropped on an hour keeps that hour open until its write is done, then the stretch folds", async () => {
-    let finish = () => {};
-    sendOrQueue.mockImplementation(() => new Promise((resolve) => { finish = () => resolve(undefined); }));
-    mount([task("loose")], { foldEmpty: true });
-    const body = screen.getByTestId("day-timeline-body");
-    const dragEvent = (type: "dragOver" | "drop", clientY: number) => {
-      const event = createEvent[type](body, { dataTransfer: { types: [TASK_DRAG_TYPE], getData: () => "loose" } });
-      Object.defineProperty(event, "clientY", { value: clientY });
-      fireEvent(body, event);
-    };
-    dragEvent("dragOver", at(60));
-    expect(document.querySelectorAll(".day-fold").length).toBe(0);
-    dragEvent("drop", at(14 * 60));
-    await waitFor(() => expect(document.querySelectorAll(".day-fold").length).toBeGreaterThan(0));
-    expect(hourLabels()).toContain("14:00"); // not folded away while the write is pending
-    await act(async () => { finish(); });
-    // This harness does not feed the new time back as an item, so once the write is done nothing holds that hour.
-    await waitFor(() => expect(hourLabels()).not.toContain("14:00"));
-  });
-});
 
 describe("dragging a block with the mouse", () => {
   it("shows the new time while dragging, writes nothing until it is let go, then once, with 復原", async () => {
@@ -247,10 +170,10 @@ describe("dragging a block with the mouse", () => {
     await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(1));
     expect(bodies()[0]).toEqual({ time: "10:00", until: "11:30" });
     pointer(second!, "pointerdown", { clientY: at(14 * 60) });
-    pointer(window, "pointermove", { clientY: at(14 * 60 + 45) });
-    pointer(window, "pointerup", { clientY: at(14 * 60 + 45) });
+    pointer(window, "pointermove", { clientY: at(14 * 60 + 30) });
+    pointer(window, "pointerup", { clientY: at(14 * 60 + 30) });
     await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(2));
-    expect(bodies()[1]).toEqual({ time: "14:00", until: "14:45" });
+    expect(bodies()[1]).toEqual({ time: "14:00", until: "14:30" });
   });
 });
 
@@ -328,27 +251,27 @@ describe("with the keyboard", () => {
     function Live() {
       const tasks = useAppSelector((s) => s.data.tasks);
       const items = taskDayItems({ date: today, today, nodes: [], tasks, tags: [] });
-      return <TimelinePlanner enabled date={today} items={items} nowMs={dayWindow(today).startMs + 3 * 3_600_000} onOpen={vi.fn()} autoScroll={false} />;
+      return <TimelinePlanner phone={phoneNow()} enabled days={[{ date: today, items, due: [] }]} today={today} nowMs={dayWindow(today).startMs + 3 * 3_600_000} onOpen={vi.fn()} autoScroll={false} />;
     }
     render(<Live />);
     const el = block(/10:00–11:00/);
     el.focus();
     fireEvent.keyDown(el, { key: "ArrowDown", altKey: true });
     await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(1), { timeout: KEY_COMMIT_MS + 1500 });
-    await waitFor(() => expect(screen.getByRole("button", { name: /10:15–11:15/ })).toBeTruthy());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /10:15–11:15/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /10:30–11:30/ })).toBeTruthy());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /10:30–11:30/ }));
   });
-  it("Alt+↓ moves by 15 minutes, Alt+Shift+↓ lengthens by 15; one write after the last key, read aloud", async () => {
+  it("Alt+↓ moves by 30 minutes, Alt+Shift+↓ lengthens by 30; one write after the last key, read aloud", async () => {
     mount([task("busy", { time: "10:00", until: "11:00" })]);
     const el = block(/10:00–11:00/);
     fireEvent.keyDown(el, { key: "ArrowDown", altKey: true });
     fireEvent.keyDown(el, { key: "ArrowDown", altKey: true });
-    expect(screen.getByRole("status").textContent).toBe("Moved to 10:30–11:30");
-    fireEvent.keyDown(block(/10:30–11:30/), { key: "ArrowDown", altKey: true, shiftKey: true });
-    expect(screen.getByRole("status").textContent).toBe("Length is now 10:30–11:45");
+    expect(screen.getByRole("status").textContent).toBe("Moved to 11:00–12:00");
+    fireEvent.keyDown(block(/11:00–12:00/), { key: "ArrowDown", altKey: true, shiftKey: true });
+    expect(screen.getByRole("status").textContent).toBe("Length is now 11:00–12:30");
     expect(sendOrQueue).not.toHaveBeenCalled();
     await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(1), { timeout: KEY_COMMIT_MS + 1500 });
-    expect(bodies()[0]).toEqual({ time: "10:30", until: "11:45" });
+    expect(bodies()[0]).toEqual({ time: "11:00", until: "12:30" });
   });
   it("Alt+↑ at the top of the day does nothing; plain arrows are left alone", () => {
     mount([task("first", { time: "00:00", until: "00:30" })]);
@@ -356,5 +279,43 @@ describe("with the keyboard", () => {
     fireEvent.keyDown(el, { key: "ArrowUp", altKey: true });
     fireEvent.keyDown(el, { key: "ArrowDown" });
     expect(screen.getByRole("status").textContent).toBe("");
+  });
+});
+
+describe("a block carried to another day's column (3 天／週)", () => {
+  const tomorrow = addDays(today, 1);
+  afterEach(() => { delete (document as { elementFromPoint?: unknown }).elementFromPoint; });
+  const over = (date: string | null) => {
+    (document as { elementFromPoint?: unknown }).elementFromPoint = () => (date ? document.querySelector(`[data-grid-day="${date}"]`) : null);
+  };
+
+  it("lands on that day at the hour under the pointer: one write with the new day and time, with 復原", async () => {
+    mount([task("busy", { time: "10:00", until: "11:00" })], { dates: [today, tomorrow] });
+    pointer(block(/10:00–11:00/), "pointerdown", { clientY: at(10 * 60 + 10) });
+    over(tomorrow);
+    pointer(window, "pointermove", { clientY: at(13 * 60 + 10), clientX: 300 });
+    expect(document.querySelector(`[data-grid-day="${tomorrow}"]`)!.textContent).toContain("13:00–14:00");
+    pointer(window, "pointerup", { clientY: at(13 * 60 + 10), clientX: 300 });
+    await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(1));
+    expect(bodies()[0]).toEqual({ time: "13:00", until: "14:00", when_date: tomorrow, someday: null });
+    getAppState().toasts.find((entry) => entry.action)!.action!.onClick();
+    await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(2));
+    expect(bodies()[1]).toEqual({ when_date: today, someday: null, time: "10:00", until: "11:00" });
+  });
+
+  it("carried to tomorrow at the same hour still writes the day (the control: on its own day the same hour writes nothing)", async () => {
+    mount([task("busy", { time: "10:00", until: "11:00" })], { dates: [today, tomorrow] });
+    pointer(block(/10:00–11:00/), "pointerdown", { clientY: at(10 * 60 + 10) });
+    over(today);
+    pointer(window, "pointermove", { clientY: at(10 * 60 + 12), clientX: 300 });
+    pointer(window, "pointerup", { clientY: at(10 * 60 + 12), clientX: 300 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sendOrQueue).not.toHaveBeenCalled();
+    pointer(block(/10:00–11:00/), "pointerdown", { clientY: at(10 * 60 + 10) });
+    over(tomorrow);
+    pointer(window, "pointermove", { clientY: at(10 * 60 + 12), clientX: 300 });
+    pointer(window, "pointerup", { clientY: at(10 * 60 + 12), clientX: 300 });
+    await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(1));
+    expect(bodies()[0]).toEqual({ time: "10:00", until: "11:00", when_date: tomorrow, someday: null });
   });
 });

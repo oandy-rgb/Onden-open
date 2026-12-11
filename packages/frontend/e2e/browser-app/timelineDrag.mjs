@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Drag a planned block on the 日記 timeline in the browser app (a real engine): the task line's time changes.
+// Drag a planned block on the Tasks page's time grid in the browser app (a real engine): the task line's time changes.
 //   node e2e/browser-app/timelineDrag.mjs [chromium|mobile-chrome] [--dir dist-browser] [--shots <dir>]
 // "mobile-chrome" is Chromium emulating a Pixel 5 viewport and touch — not a phone. It checks that a scroll
 // does not drag and that a hold-then-drag does; real fingers and real scrolling inertia are not covered.
@@ -62,7 +62,7 @@ try {
   const lineOf = () => page.evaluate(async (id) => (await (await fetch("/api/bootstrap")).json()).tasks.find((row) => row.id === id), taskId);
   // The write is accepted a moment after the gesture ends: wait for the value, up to 15 s.
   const lineIs = async (field, value) => { for (let i = 0; i < 75; i++) { if ((await lineOf())[field] === value) return true; await page.waitForTimeout(200); } return false; };
-  const hourPx = 56;
+  const hourPx = 48;
   const box = async () => (await block.boundingBox());
   const b0 = await box();
   await shot("0-before");
@@ -99,9 +99,9 @@ try {
     await block.focus();
     await page.keyboard.press("Alt+ArrowUp");
     await page.keyboard.press("Alt+ArrowUp");
-    await lineIs("time", "10:30");
+    await lineIs("time", "10:00");
     const keyed = await lineOf();
-    check("Alt+↑ twice: 30 minutes earlier", keyed.time === "10:30" && keyed.until === "12:00", `${keyed.time}–${keyed.until}`);
+    check("Alt+↑ twice: an hour earlier (30 minutes a step)", keyed.time === "10:00" && keyed.until === "11:30", `${keyed.time}–${keyed.until}`);
   } else {
     const x = b0.x + b0.width / 2;
     const y = b0.y + 12;

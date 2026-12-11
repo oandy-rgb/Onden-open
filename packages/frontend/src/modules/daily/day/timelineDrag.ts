@@ -1,5 +1,5 @@
 // Moving a planned block and stretching its lower edge, as the slot the task line
-// would carry afterwards. Pure, built on timelineSlots (the same 15-minute grid,
+// would carry afterwards. Pure, built on timelineSlots (the same 30-minute grid,
 // the same day window — a day starting at 04:00 or a daylight-saving day still
 // lines up — and the same rule that a line's times cannot cross midnight).
 // Nothing is written here: the pointer and the keyboard only ever ask "what would
@@ -37,8 +37,9 @@ function withinTheDay(window: DayWindow, start: number, end: number, keepEnd: bo
 }
 
 /** The block moved by `deltaMinutes`: starts on the grid, keeps its length, stays inside the day.
- *  A block with an end is stopped at midnight rather than losing its end. Null: nothing changes. */
-export function moveSpan(window: DayWindow, span: BlockSpan, deltaMinutes: number): PlacedSlot | null {
+ *  A block with an end is stopped at midnight rather than losing its end. Null: nothing changes —
+ *  unless `toOtherDay` (the block is carried to another day's column: the same time there is a change). */
+export function moveSpan(window: DayWindow, span: BlockSpan, deltaMinutes: number, toOtherDay = false): PlacedSlot | null {
   const keepEnd = span.endMinutes !== null;
   const duration = keepEnd ? Math.max(span.endMinutes! - span.startMinutes, SNAP_MINUTES) : SNAP_MINUTES;
   const latest = Math.floor((windowMinutes(window) - duration) / SNAP_MINUTES) * SNAP_MINUTES;
@@ -49,7 +50,7 @@ export function moveSpan(window: DayWindow, span: BlockSpan, deltaMinutes: numbe
     start -= SNAP_MINUTES;
     slot = slotBetween(window, start, start + duration);
   }
-  if (slot.startMinutes === span.startMinutes) return null;
+  if (slot.startMinutes === span.startMinutes && !toOtherDay) return null;
   return keepEnd ? slot : { ...slot, until: null, endMinutes: slot.startMinutes + SNAP_MINUTES };
 }
 

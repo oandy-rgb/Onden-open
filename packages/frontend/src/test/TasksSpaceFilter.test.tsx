@@ -37,7 +37,8 @@ const TASKS: TaskRow[] = [
 function setup() {
   setAppState({ data: { ...noWorkspaceData, nodes: [note("mine", "Mine", "sp-me"), note("club", "Roadmap", "sp-shared")], tasks: TASKS as never } });
   render(<TasksMode online onSelectNode={() => {}} onRefresh={() => {}} onError={() => {}} reminderPermission="unsupported" onEnableReminders={() => {}} />);
-  fireEvent.click(screen.getByRole("tab", { name: /Anytime/ }));
+  // The tasks with no day are in the calendar's 「待辦」 (a lazy chunk).
+  return screen.findByRole("region", { name: /^Anytime/ });
 }
 async function loadSpaces(spaces: Space[]) {
   vi.spyOn(reads.people, "spaces").mockResolvedValue({ spaces } as never);
@@ -50,14 +51,14 @@ afterEach(() => { vi.restoreAllMocks(); resetSpacesForTest(); clearPhoneLayout()
 describe("task page space filter", () => {
   it("is not shown with one space, and lists everything", async () => {
     await loadSpaces([PERSONAL]);
-    setup();
+    await setup();
     expect(screen.queryByRole("button", { name: /All spaces/ })).toBeNull();
     expect(screen.getAllByText(/的事/)).toHaveLength(3);
   });
 
   it("lists every task by default and narrows to one space on choice", async () => {
     await loadSpaces([PERSONAL, SHARED]);
-    setup();
+    await setup();
     const filter = await screen.findByRole("button", { name: /All spaces/ });
     expect(screen.getAllByText(/的事/)).toHaveLength(3);
     fireEvent.click(filter);

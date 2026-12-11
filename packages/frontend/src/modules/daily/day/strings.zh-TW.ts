@@ -14,5 +14,28 @@ export const DAY_BLOCK_DRAG_ZH_TW: Record<string, string> = {
   "Moved to {time}": "已移到 {time}",
   "Moved to {date}": "已移到 {date}",
   "Length is now {time}": "時間改為 {time}",
-  "Alt + ↑ ↓ moves it by 15 minutes; Alt + Shift + ↑ ↓ changes its length": "Alt＋上下鍵移動 15 分鐘；Alt＋Shift＋上下鍵改變長度",
+  "Alt + ↑ ↓ moves it by 30 minutes; Alt + Shift + ↑ ↓ changes its length": "Alt＋上下鍵移動 30 分鐘；Alt＋Shift＋上下鍵改變長度",
+};
+
+// 任務頁的行事曆（DayPane、TimeGrid、MonthBoard）。
+export const TASK_CALENDAR_ZH_TW: Record<string, string> = {
+  "Task calendar": "任務行事曆",
+  "One day": "一天",
+  "Calendar view": "行事曆",
+  "Month": "月",
+  "Week or month": "週或月",
+  "Month and to do": "月曆與待辦",
+  "Previous day": "前一天",
+  "Next day": "後一天",
+  "Previous days": "前幾天",
+  "Next days": "後幾天",
+  "{date}, open the day": "{date}，打開這一天",
+  "To do {n}": "要做 {n}",
+  "Due {n}": "到期 {n}",
+  "To do this day {n}": "這天要做 {n}",
+  "To do on {date}": "{date} 要做的",
+  "Due on {date}": "{date} 到期的",
+  "At this time": "這個時段",
+  "{title} and {n} more": "{title}，還有 {n} 件",
+  "Due: {titles}": "到期：{titles}",
 };

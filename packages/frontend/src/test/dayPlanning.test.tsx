@@ -1,4 +1,4 @@
-// Planning a time on the 日子 timeline: a tap on an empty stretch, a task dropped
+// Planning a time on the time grid (one day): a tap on an empty stretch, a task dropped
 // on an hour. What is written is the task's time/until (the server rewrites the line in its note);
 // every plan comes back with a 復原. The pure position maths and the press machine are in
 // timelineSlots.test.ts.
@@ -29,19 +29,22 @@ import { bindAccountStorage } from "../lib/accountStorage";
 import { todayId } from "../lib/localDate";
 import { DRAW_HOLD_MS as HOLD_MS } from "../modules/daily/day/longPressDraw";
 import { dayWindow } from "../lib/dayWindow";
+import { HOUR_PX, landingText } from "../modules/daily/day/timeGridLayout";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 
 const today = todayId();
-const HOUR_PX = 56;
+/** The phone layout a test set up (phoneMedia), as the calendar pane passes it down. */
+const phoneNow = () => window.matchMedia?.("(max-width: 900px)").matches ?? false;
 const task = (id: string, extra: Partial<NodeTask> = {}): NodeTask => ({ id, node_id: null, title: id, status: "todo", when_date: today, due_date: today, ...extra });
 
-function mount(tasks: NodeTask[], enabled = true, foldEmpty = false) {
+function mount(tasks: NodeTask[], enabled = true) {
   setData((s) => ({ ...s, tasks }));
   const items = taskDayItems({ date: today, today, nodes: [], tasks, tags: [] });
-  render(<TimelinePlanner enabled={enabled} foldEmpty={foldEmpty} date={today} items={items} nowMs={dayWindow(today).startMs + 3 * 3_600_000} onOpen={vi.fn()} autoScroll={false} />);
+  render(<TimelinePlanner phone={phoneNow()} enabled={enabled} days={[{ date: today, items, due: [] }]} today={today} nowMs={dayWindow(today).startMs + 3 * 3_600_000} onOpen={vi.fn()} autoScroll={false} />);
   return items;
 }
-const body = () => screen.getByTestId("day-timeline-body");
+/** The day's column: taps, drops and presses land in it (the hours' body is at y 0 in the test DOM). */
+const body = () => document.querySelector<HTMLElement>(`[data-grid-day="${today}"]`)!;
 /** Clock y of `minutes` after the day starts (the jsdom body is at 0). */
 const at = (minutes: number) => (minutes * HOUR_PX) / 60;
 /** Set a 24-hour clock field (hour, then minute) in the slot's form. */
@@ -69,42 +72,6 @@ beforeEach(() => {
 });
 
 const box = async () => within(await screen.findByRole("dialog", { name: "Plan a time" })).findByRole("combobox", { name: "Task" });
-
-describe("folded empty stretches never get in the way of planning", () => {
-  // now is 03:00: 00:00–02:00 and 12:00–24:00 are folded.
-  const folds = () => [...document.querySelectorAll(".day-fold")].map((el) => el.textContent);
-
-  it("a task dragged over the timeline opens every fold, so the drop lands on a real hour; they fold again after", async () => {
-    mount([task("a")], true, true);
-    expect(folds()).toEqual(["00:00–02:00 empty · Show", "12:00–24:00 empty · Show"]);
-    dragEvent("dragOver", at(60), "a");
-    expect(folds()).toEqual([]);
-    dragEvent("drop", at(15 * 60), "a");
-    await waitFor(() => expect(bodies()).toEqual([expect.objectContaining({ time: "15:00", until: "15:30" })]));
-    // The drop ends the drag: folded again (this harness does not feed the new time back as an item).
-    await waitFor(() => expect(folds()).toEqual(["00:00–02:00 empty · Show", "12:00–24:00 empty · Show"]));
-  });
-
-  it("leaving the timeline with a task in hand folds it again", () => {
-    mount([task("a")], true, true);
-    dragEvent("dragOver", at(60), "a");
-    expect(folds()).toEqual([]);
-    fireEvent.dragLeave(body(), { relatedTarget: null });
-    expect(folds()).toHaveLength(2);
-  });
-
-  it("the fold is a button: a tap opens it, it does not start a plan", () => {
-    mount([], true, true);
-    fireEvent.click(screen.getByRole("button", { name: "12:00–24:00 empty · Show" }));
-    expect(folds()).toEqual(["00:00–02:00 empty · Show"]);
-    expect(screen.queryByRole("dialog", { name: "Plan a time" })).toBeNull();
-  });
-
-  it("without foldEmpty nothing folds", () => {
-    mount([]);
-    expect(folds()).toEqual([]);
-  });
-});
 
 describe("tap an empty stretch", () => {
   it("opens the quick-add with the time of the place, 30 minutes long; Enter adds a task there", async () => {
@@ -227,14 +194,14 @@ describe("drag an untimed task onto the timeline", () => {
     mount([task("a")]);
     drop("a", 11 * 60 + 20);
     await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(1));
-    expect(bodies()[0]).toEqual({ time: "11:15", until: "11:45" });
+    expect(bodies()[0]).toEqual({ time: "11:30", until: "12:00" });
     expect(getAppState().toasts.some((entry) => entry.action?.label === "Undo")).toBe(true);
   });
 
-  it("shows where it would land while it is over the timeline", () => {
+  it("shows where it would land while it is over the grid, in the day and the hour, on 30-minute steps", () => {
     mount([task("a")]);
-    dragEvent("dragOver", at(9 * 60), "");
-    expect(screen.getByTestId("day-timeline").textContent).toContain("09:00–09:30");
+    dragEvent("dragOver", at(9 * 60 + 20), "");
+    expect(screen.getByTestId("day-timeline").textContent).toContain(landingText(today, today, { time: "09:30" }));
   });
 
   it("a day other than the task's own gives the task that day too", async () => {
@@ -292,13 +259,13 @@ describe("press and hold on a phone", () => {
     act(() => { vi.advanceTimersByTime(1); });
     expect(vibrate).toHaveBeenCalledTimes(1);
     touch("pointerMove", at(11 * 60 + 40));
-    expect(screen.getByTestId("day-timeline").textContent).toContain("10:00–11:45");
+    expect(screen.getByTestId("day-timeline").textContent).toContain(landingText(today, today, { time: "10:00" }));
     touch("pointerUp", at(11 * 60 + 40));
     // the click that follows a lifted finger is not a tap
     fireEvent.click(body(), { clientY: at(11 * 60 + 40) });
     vi.useRealTimers();
     const dialog = await screen.findByRole("dialog", { name: "Plan a time" });
-    expect(await within(dialog).findByText(/10:00–11:45/)).toBeTruthy();
+    expect(await within(dialog).findByText(/10:00–12:00/)).toBeTruthy();
   });
 
   it("moving before the hold is up is a scroll: nothing is drawn", () => {
@@ -308,6 +275,47 @@ describe("press and hold on a phone", () => {
     touch("pointerMove", at(10 * 60) + 30);
     act(() => { vi.advanceTimersByTime(HOLD_MS * 2); });
     touch("pointerUp", at(10 * 60) + 30);
+    expect(screen.queryByRole("dialog", { name: "Plan a time" })).toBeNull();
+  });
+});
+
+describe("where a carried task can land", () => {
+  const drop = (target: Element, id: string, minutes: number) => {
+    const event = createEvent.drop(target, { dataTransfer: { types: [TASK_DRAG_TYPE], getData: () => id } });
+    Object.defineProperty(event, "clientY", { value: at(minutes) });
+    fireEvent(target, event);
+  };
+  const narrowMount = (tasks: NodeTask[], narrow: boolean) => {
+    setData((s) => ({ ...s, tasks }));
+    const days = [today, "2999-01-02"].map((date) => ({ date, items: taskDayItems({ date, today, nodes: [], tasks, tags: [] }), due: [] }));
+    render(<TimelinePlanner phone={phoneNow()} enabled narrow={narrow} days={days} today={today} nowMs={dayWindow(today).startMs + 3 * 3_600_000} onOpen={vi.fn()} autoScroll={false} />);
+  };
+
+  it("on the hour labels (not a day's column) nothing is planned", async () => {
+    mount([task("a")]);
+    drop(document.querySelector(".tg-hours")!, "a", 10 * 60);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sendOrQueue).not.toHaveBeenCalled();
+  });
+
+  it("a narrow column (a phone held upright) plans the day only: no time is written", async () => {
+    narrowMount([task("loose", { when_date: null, due_date: null })], true);
+    drop(document.querySelector('[data-grid-day="2999-01-02"]')!, "loose", 10 * 60);
+    await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(1));
+    expect(bodies()[0]).toEqual({ when_date: "2999-01-02", someday: null });
+  });
+
+  it("the same drop on a wide column plans the hour too (the control)", async () => {
+    narrowMount([task("loose", { when_date: null, due_date: null })], false);
+    drop(document.querySelector('[data-grid-day="2999-01-02"]')!, "loose", 10 * 60);
+    await waitFor(() => expect(sendOrQueue).toHaveBeenCalledTimes(1));
+    expect(bodies()[0]).toEqual({ time: "10:00", until: "10:30", when_date: "2999-01-02", someday: null });
+  });
+
+  it("a narrow column takes no tap to plan an hour (it cannot be aimed)", async () => {
+    narrowMount([], true);
+    fireEvent.click(document.querySelector(`[data-grid-day="${today}"]`)!, { clientY: at(600) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole("dialog", { name: "Plan a time" })).toBeNull();
   });
 });

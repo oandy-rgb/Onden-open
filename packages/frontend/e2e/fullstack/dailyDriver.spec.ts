@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ready, openQuickCapture, saveQuickCapture, ensureInbox, openTasksTab, taskRow, pollBootstrap, H } from "./helpers";
+import { ready, openQuickCapture, saveQuickCapture, ensureInbox, openTodo, todoGroup, taskRow, pollBootstrap, H } from "./helpers";
 
 // Behaviour-driven journeys over the daily-driver loop (capture → task →
 // daily-note → link) — the retention core. Drive the real UI the way a person
@@ -64,7 +64,7 @@ test("task checkbox toggle persists as done", { tag: "@critical" }, async ({ pag
   await page.request.post(`/api/nodes/${node.id}/tasks`, { ...H, data: { title } });
 
   await ready(page, "/?view=tasks");
-  await openTasksTab(page, "Anytime");
+  await openTodo(page);
   const row = taskRow(page, title);
   await expect(row).toBeVisible();
   await row.getByRole("checkbox", { name: `Mark ${title} done` }).click();
@@ -74,17 +74,15 @@ test("task checkbox toggle persists as done", { tag: "@critical" }, async ({ pag
   const task = await pollBootstrap(page, (b) =>
     b.tasks.find((t: { title: string; status: string }) => t.title === title && t.status === "done"));
   expect(task.status).toBe("done");
-  await openTasksTab(page, "Today");
-  await openTasksTab(page, "Anytime");
+  await ready(page, "/?view=tasks");
+  await openTodo(page);
   await expect(row).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/dd-tasks.png`, fullPage: false });
 });
 
-// 4 — The page sorts tasks onto its tabs by their own fields: no day →
-// Anytime, parked (`status: "later"` is todo + someday, backend tasks/update)
-// → Someday, done → nowhere. An empty Today only OFFERS the Anytime ones
-// (「Can do anytime」, modules/tasks/TasksMode emptyToday); they are not on its plan.
-test("task tabs partition open, parked and done tasks", { tag: "@critical" }, async ({ page }) => {
+// 4 — 「待辦」 sorts tasks by their own fields: no day → Anytime, parked (`status: "later"` is todo + someday,
+// backend tasks/update) → Someday, done → nowhere (modules/tasks/TodoList; the page is a calendar since 2026-12-08).
+test("待辦 partitions open, parked and done tasks", { tag: "@critical" }, async ({ page }) => {
   const stamp = Date.now();
   const pending = `PENDING ${stamp}`;
   const parked = `PARKED ${stamp}`;
@@ -99,14 +97,12 @@ test("task tabs partition open, parked and done tasks", { tag: "@critical" }, as
   expect((await page.request.patch(`/api/tasks/${byTitle(finished).id}`, { ...H, data: { status: "done" } })).ok()).toBeTruthy();
 
   await ready(page, "/?view=tasks");
-  for (const [tab, shown] of [["Today", []], ["Coming up", []], ["Anytime", [pending]], ["Someday", [parked]]] as const) {
-    await openTasksTab(page, tab);
+  await openTodo(page);
+  for (const [group, shown] of [["Anytime", [pending]], ["Someday", [parked]]] as const) {
     for (const title of [pending, parked, finished]) {
-      // An empty Today offers the open no-day tasks under 「Can do anytime」 (an offer, not a plan: TasksMode
-      // `emptyToday`), so a row inside that section does not count as being on Today.
-      const offered = tab === "Today" ? page.getByRole("region", { name: /^Can do anytime/ }).locator(".tk-row", { hasText: title }) : null;
-      await expect.poll(async () => (await taskRow(page, title).count()) - (offered ? await offered.count() : 0), { message: `${title} on ${tab}` })
+      await expect.poll(() => todoGroup(page, group).locator(".tk-row", { hasText: title }).count(), { message: `${title} in ${group}` })
         .toBe((shown as readonly string[]).includes(title) ? 1 : 0);
     }
   }
+  await expect(taskRow(page, finished)).toHaveCount(0);
 });

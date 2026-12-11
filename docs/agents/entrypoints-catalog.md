@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（64）
+## 介面零件（65）
 
 ### 要讓使用者從一串選項裡選一個換成它，並在原位看到結果再決定存不存（換版型、換區塊樣式）
 
@@ -60,13 +60,20 @@
 - 守門：`guard:tasks-time`
 - 為什麼：選日期一律用它：可打字也有月曆，手機是底部面板，「今天」用工作區時區。原生日期框在各瀏覽器長得不同，也會用裝置時區算錯日。
 
+### 要讓使用者選一天裡的時間（幾點幾分）
+
+- 入口：`frontend/src/components/ui/index.ts`（`TimeField`）　項目 `ui-time-field`
+- 寫法：`import { TimeField } from "./components/ui";`
+- 取代：原生 &lt;input type="time">
+- 為什麼：24 小時制的時、分兩個選單，每個瀏覽器長得一樣；原生時間框在某些裝置顯示上午／下午，跟 app 其他地方的 24 小時不一致。任務的時段、筆記的上課時間共用。
+
 ### 要畫一個月的日期格子讓人點選某一天
 
 - 入口：`frontend/src/components/ui/index.ts`（`MonthGrid`、`MonthDayCell`、`MONDAY_FIRST_WEEKDAYS`）　項目 `ui-month-grid`
 - 寫法：`import { MonthGrid } from "./components/ui";`
 - 取代：自己用 buildMonthGrid 畫的月曆格子
 - 守門：`guard:tasks-time`
-- 為什麼：日期選擇器和日記的月曆都用它：七欄平均分配寬度、數字置中、44px 好點，有東西的日子底下有點（實心＝寫了、空心＝排了任務），鍵盤可用方向鍵移動。日記的一週列畫同一個格子（MonthDayCell），選中的日子兩邊同樣是實心圓。各畫各的會歪（2026-11-01 日記月曆數字靠左、固定 308px）。月曆檢視那種每格放筆記的大月曆是另一件事，不用它。
+- 為什麼：日期選擇器和日記的月曆都用它：七欄平均分配寬度、數字置中、44px 好點，有東西的日子底下有點（實心＝寫了、空心＝排了任務），鍵盤可用方向鍵移動。日記的一週列畫同一個格子（MonthDayCell），選中的日子兩邊同樣是實心圓。各畫各的會歪（2026-11-01 日記月曆數字靠左、固定 308px）。月曆檢視那種每格放筆記的大月曆是另一件事，不用它。格子裡要放幾行字（任務頁的月：到期的事）用 dayContent，要當放置區用 dayAttrs。
 
 ### 要在滑鼠移過時換底色或顏色（hover）
 
@@ -519,7 +526,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（131）
+## 共用邏輯（133）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -690,6 +697,14 @@ export const makeNote = (file: File, upload: () => Promise<string>, notify: (mes
 - 取代：element.setPointerCapture、各自寫的拖曳門檻數字
 - 守門：`fe-platform-global:setPointerCapture`、`guard:dup-b2-interaction-b`
 - 為什麼：拖曳時鎖住指標、判斷拖曳門檻用它。門檻數字不一樣，同一個手勢在某處是點擊、在另一處變成拖曳。 移動、拉長一個東西（時間軸區塊、週看板卡片）整段手勢用 trackPointerDrag：滑鼠超過門檻才算拖、手指先長按、靠近邊緣自動捲動、Esc 由呼叫者的 useEscapeKey 取消。
+
+### 要把任務拖到行事曆的某天或某個時段（滑鼠與手指同一套），拖的時候在指標旁說會落在哪
+
+- 入口：`frontend/src/lib/taskDrag.ts`（`taskDragSource`、`registerTaskDropZone`、`taskDropHandlers`）；`frontend/src/components/ui/index.ts`（`DragTag`）　項目 `task-drag`
+- 寫法：`import { taskDragSource, taskDropHandlers, registerTaskDropZone } from "./lib/taskDrag";`
+- 取代：各自 dataTransfer.setData 任務 id、各自再寫一套手指長按拖曳與找放置的欄
+- 守門：`guard:taskDrag`
+- 為什麼：拖的來源（待辦的列、這天要做）用 taskDragSource：滑鼠走瀏覽器拖放，手指與筆長按後拖（trackPointerDrag）。放的地方（時間格的欄、月曆的格子）用 registerTaskDropZone＋taskDropHandlers：兩種拖法到同一個放置區，放置區回答「會落在哪」，DragTag 在指標旁寫「12/10 14:00」。以前週看板自己寫一套手指拖、時間軸自己讀拖放資料，兩邊規則不同。
 
 ### 要在使用者離開頁面前存檔，或問一句「還有沒存的東西，確定要離開？」
 
@@ -1105,6 +1120,13 @@ export const current = isCurrentAnswer("12", "11");`
 - 取代：各畫面自己比日期分組（後端 agenda SQL 是同一規則的 SQL 寫法）
 - 守門：`guard:tasks-time`
 - 為什麼：任務分到逾期、今天、即將、某天用它，任務頁、日記、提醒才會分得一樣（後端 SQL 用同一規則）。
+
+### 要知道某一天有哪些課（筆記的每週固定時段），或讀、寫、合併一則筆記的時段
+
+- 入口：`markdown/src/noteSchedule.ts`（`slotsOnDay`、`decodeNoteSchedule`、`encodeNoteSchedule`、`mergeNoteSchedule`）　項目 `note-schedule`
+- 寫法：`import { slotsOnDay } from "@onden/markdown/note-schedule"; slotsOnDay([{ id: "n1", attrs: {} }], "2026-12-08");`
+- 取代：各畫面自己解析 _schedule、自己算星期與 skip／move
+- 為什麼：時段存在筆記的保留屬性 _schedule；那天有哪幾堂、什麼顏色、有沒有被停課或改時間，只有這一個算法，時間格、月曆、灰字都用它。
 
 ### 要判斷一個字串是不是 UUID
 

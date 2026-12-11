@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+// The Tasks page as a calendar, in the browser app (a real engine): the time grid, 待辦, the week and the month.
+//   node e2e/browser-app/tasksCalendar.mjs [desktop|tablet|phone] [--dir dist-browser] [--shots <dir>]
+// desktop: Chromium 1440×900 with a mouse — carry a 待辦 row onto tomorrow 14:00 of the week (the card beside
+//   the pointer says where), move a planned block to another day and hour, drop a row on a day of the month.
+// tablet: Chromium emulating a Galaxy Tab S4 held sideways (touch) — hold a 待辦 row, then carry it onto an hour.
+// phone: Chromium emulating a Pixel 5 (touch) — 一天｜行事曆, the narrow week (counts, a drop plans the day only),
+//   turned sideways (wide week). Emulation, not a device: real fingers, inertia and Samsung Internet are not covered.
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { mkdirSync } from "node:fs";
+import { serve } from "./serve.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const playwright = (() => { try { return require("playwright"); } catch { return require(join(process.env.PLAYWRIGHT_LIB ?? "/opt/node-tools/node_modules", "playwright")); } })();
+const mode = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "desktop";
+const flag = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
+const root = resolve(here, "../..", flag("--dir", "dist-browser"));
+const shots = flag("--shots", null);
+if (shots) mkdirSync(shots, { recursive: true });
+const device = {
+  desktop: { ...playwright.devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+  tablet: playwright.devices["Galaxy Tab S4 landscape"],
+  phone: playwright.devices["Pixel 5"],
+}[mode];
+const site = await serve(root);
+const results = [];
+const check = (name, ok, detail = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`); };
+
+const browser = await playwright.chromium.launch();
+const context = await browser.newContext({ ...device, locale: "zh-TW", timezoneId: "Asia/Taipei", deviceScaleFactor: shots ? 2 : device.deviceScaleFactor });
+const page = await context.newPage();
+const errors = [];
+page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
+const shot = (name) => (shots ? page.screenshot({ path: join(shots, `${mode}-${name}.png`) }) : Promise.resolve());
+const welcome = () => page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 });
+
+try {
+  await page.goto(site.base);
+  await welcome();
+  const { today, tomorrow } = await page.evaluate(() => {
+    const day = (offset) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date(Date.now() + offset * 86_400_000));
+    return { today: day(0), tomorrow: day(1) };
+  });
+  // One note with four task lines: planned today 10:00–11:00, today with no time, due tomorrow, any time.
+  const ids = await page.evaluate(async ({ today, tomorrow }) => {
+    await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "行事曆測試", markdown: "- [ ] 讀第 8 章 {task}\n- [ ] 買洗衣精 {task}\n- [ ] 作業 3 {task}\n- [ ] 練習題 {task}" }) });
+    const boot = await (await fetch("/api/bootstrap")).json();
+    const id = (title) => boot.tasks.find((row) => row.title.includes(title)).id;
+    const patch = (taskId, body) => fetch(`/api/tasks/${taskId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const out = { read: id("讀第 8 章"), soap: id("買洗衣精"), hw: id("作業 3"), drill: id("練習題") };
+    await patch(out.read, { when_date: today, time: "10:00", until: "11:00" });
+    await patch(out.soap, { when_date: today });
+    await patch(out.hw, { when_date: null, deadline: tomorrow });
+    await patch(out.drill, { when_date: null });
+    return out;
+  }, { today, tomorrow });
+  for (let i = 0; i < 60; i++) {
+    const state = await page.evaluate(async () => (await fetch("/api/browser-app/state")).json());
+    if (!state.unsaved && state.lastSavedAt !== null) break;
+    await page.waitForTimeout(400);
+  }
+  await page.goto(site.base);
+  await welcome();
+  const tasksEntry = page.getByRole("button", { name: "任務", exact: true }).or(page.getByRole("link", { name: "任務", exact: true }));
+  await (mode === "desktop" ? tasksEntry.first() : tasksEntry.last()).click({ timeout: 20_000 });
+  const grid = page.getByTestId("day-timeline");
+  await grid.waitFor({ timeout: 30_000 });
+  const taskOf = (id) => page.evaluate(async (taskId) => (await (await fetch("/api/bootstrap")).json()).tasks.find((row) => row.id === taskId), id);
+  const becomes = async (id, test) => { for (let i = 0; i < 75; i++) { const row = await taskOf(id); if (test(row)) return row; await page.waitForTimeout(200); } return taskOf(id); };
+  const column = (date) => page.locator(`[data-grid-day="${date}"]`);
+  const hourPx = 48;
+  // The trial space has more 隨時 tasks than a group shows at first: open them all.
+  const seeAll = async () => { for (const more of await page.locator(".cal-todo .tk-group-all[aria-expanded=false]").all()) await more.click(); };
+  // The y of a clock time in a column (the column's top is 00:00).
+  const yAt = async (date, hour) => (await column(date).boundingBox()).y + hour * hourPx;
+
+  // Common: the grid opens on now, with no folded stretch, and the red line.
+  check("no folded empty stretch: every hour has its line", (await page.locator(".day-hour").count()) === 25);
+  check("the red line at now", (await page.getByRole("separator", { name: "現在" }).count()) === 1);
+  check("a planned task is a block on the grid", (await page.locator(".day-block", { hasText: "讀第 8 章" }).count()) === 1);
+  check("「這天要做」 counts today's task with no time", /這天要做 1/.test(await grid.innerText()));
+  await shot("0-day");
+
+  if (mode === "desktop") {
+    check("left column: the month and 待辦", (await page.getByRole("complementary", { name: "月曆與待辦" }).count()) === 1);
+    await page.getByRole("radio", { name: "週", exact: true }).click();
+    await page.waitForTimeout(300);
+    const days = await page.locator("[data-grid-day]").count();
+    check("週 is the same grid with 7 columns", days === 7, `${days}`);
+    const nextDay = (await column(tomorrow).count()) > 0 ? tomorrow : today;
+    // Carry 練習題 from 待辦 onto 14:00 of that day, with the mouse.
+    await seeAll();
+    const row = page.locator(".cal-todo .tk-row", { hasText: "練習題" });
+    await row.scrollIntoViewIfNeeded();
+    await column(nextDay).evaluate((el) => el.closest(".tg").scrollTo({ top: 12 * 48 }));
+    const r = await row.boundingBox();
+    const c = await column(nextDay).boundingBox();
+    const y14 = await yAt(nextDay, 14) + 6;
+    await page.mouse.move(r.x + 20, r.y + r.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(r.x + 60, r.y + r.height / 2, { steps: 4 });
+    await page.mouse.move(c.x + c.width / 2, y14, { steps: 10 });
+    await page.waitForTimeout(150);
+    const tag = await page.getByTestId("drag-tag").innerText().catch(() => "");
+    check("while carried, the card beside the pointer says the day and the hour", /練習題 · \d+\/\d+ 14:00/.test(tag), tag);
+    await shot("1-carry");
+    await page.mouse.up();
+    const drill = await becomes(ids.drill, (t) => t.time === "14:00");
+    check("let go on the week at 14:00: planned for that day, 14:00–14:30", drill.when_date?.slice(0, 10) === nextDay && drill.time === "14:00" && drill.until === "14:30", `${drill.when_date} ${drill.time}–${drill.until}`);
+
+    // Move the planned block (讀第 8 章, today 10:00–11:00) to another column at 15:00.
+    const other = nextDay === today ? (await page.locator("[data-grid-day]").nth(0).getAttribute("data-grid-day")) : nextDay;
+    const block = page.locator(".day-block", { hasText: "讀第 8 章" });
+    await column(today).evaluate((el) => el.closest(".tg").scrollTo({ top: 8 * 48 }));
+    const b = await block.boundingBox();
+    const o = await column(other).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + 30, { steps: 3 });
+    await page.mouse.move(o.x + o.width / 2, b.y + 8 + 5 * hourPx, { steps: 10 });
+    await shot("2-move-block");
+    await page.mouse.up();
+    const read = await becomes(ids.read, (t) => t.time === "15:00");
+    check("a planned block carried to another day, 5 hours down: that day, 15:00–16:00", read.when_date?.slice(0, 10) === other && read.time === "15:00" && read.until === "16:00", `${read.when_date} ${read.time}–${read.until}`);
+
+    // A drag swallows the click that trails it for half a second (lib/touchHold swallowNextClick); a person's next click comes later.
+    await page.waitForTimeout(700);
+    // 月: what is due is written in its cell; a row dropped on a day plans it for that day.
+    await page.getByRole("radio", { name: "月", exact: true }).click();
+    await page.waitForTimeout(300);
+    const cell = page.locator(`.month-board [data-day="${tomorrow}"]`);
+    check("月: tomorrow's cell says 作業 3 is due", /作業 3/.test(await cell.innerText()));
+    await shot("3-month");
+    const soap = page.locator(".cal-todo .tk-row", { hasText: "作業 3" });
+    const s = await soap.boundingBox();
+    const m = await cell.boundingBox();
+    await page.mouse.move(s.x + 20, s.y + s.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(s.x + 60, s.y + s.height / 2, { steps: 4 });
+    await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2, { steps: 10 });
+    await page.mouse.up();
+    const hw = await becomes(ids.hw, (t) => !!t.when_date);
+    check("let go on a day of the month: planned for that day, no time", hw.when_date?.slice(0, 10) === tomorrow && !hw.time, `${hw.when_date} ${hw.time}`);
+  } else {
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    /** Hold `from` (past the lift), then carry it to (x, y) and let go. */
+    const holdCarry = async (from, x, y, beforeLetGo = async () => {}) => {
+      const f = await from.boundingBox();
+      const fx = f.x + Math.min(40, f.width / 3), fy = f.y + f.height / 2;
+      await touch("touchStart", fx, fy);
+      await page.waitForTimeout(450);
+      for (let i = 1; i <= 10; i++) await touch("touchMove", fx + ((x - fx) * i) / 10, fy + ((y - fy) * i) / 10);
+      await page.waitForTimeout(100);
+      await beforeLetGo();
+      await touch("touchEnd", x, y);
+    };
+    if (mode === "tablet") {
+      check("a tablet held sideways has the left column (month and 待辦)", (await page.getByRole("complementary", { name: "月曆與待辦" }).count()) === 1);
+      await seeAll();
+      const row = page.locator(".cal-todo .tk-row", { hasText: "練習題" });
+      await row.scrollIntoViewIfNeeded();
+      await grid.evaluate((el) => el.scrollTo({ top: 12 * 48 }));
+      const c = await column(today).boundingBox();
+      let tag = "";
+      await holdCarry(row, c.x + c.width / 2, await yAt(today, 14) + 6, async () => { tag = await page.getByTestId("drag-tag").innerText().catch(() => ""); await shot("1-carry"); });
+      check("held and carried: the card says the day and the hour", /練習題 · \d+\/\d+ 14:00/.test(tag), tag);
+      const drill = await becomes(ids.drill, (t) => t.time === "14:00");
+      check("held and carried onto 14:00: planned today 14:00–14:30", drill.when_date?.slice(0, 10) === today && drill.time === "14:00", `${drill.when_date} ${drill.time}`);
+      // A swipe over a row (moved before the hold) scrolls; it must not plan anything.
+      const soap = page.locator(".cal-todo .tk-row", { hasText: "作業 3" });
+      const s = await soap.boundingBox();
+      await touch("touchStart", s.x + 40, s.y + s.height / 2);
+      for (let i = 1; i <= 6; i++) await touch("touchMove", s.x + 40, s.y + s.height / 2 - i * 15);
+      await touch("touchEnd", s.x + 40, s.y + s.height / 2 - 90);
+      await page.waitForTimeout(800);
+      check("a swipe over a 待辦 row plans nothing", !(await taskOf(ids.hw)).when_date);
+    } else {
+      check("a phone has the tabs 一天 and 行事曆", (await page.getByRole("tab", { name: "一天" }).count()) === 1 && (await page.getByRole("tab", { name: "行事曆" }).count()) === 1);
+      check("the old tabs are gone", (await page.getByRole("tab", { name: /接下來|隨時|某天/ }).count()) === 0);
+      check("待辦 sits at the bottom of 一天", (await page.locator(".cal-todo.is-drawer").count()) === 1);
+      await page.getByRole("tab", { name: "行事曆" }).click();
+      await page.waitForTimeout(300);
+      check("held upright, the week is narrow: counts only", (await page.locator(".tg.is-narrow").count()) === 1 && /要做/.test(await page.locator(".tg-head").innerText()));
+      await shot("1-week-upright");
+      const nextDay = (await column(tomorrow).count()) > 0 ? tomorrow : today;
+      await seeAll();
+      const row = page.locator(".cal-todo .tk-row", { hasText: "練習題" });
+      await row.scrollIntoViewIfNeeded();
+      const c = await column(nextDay).boundingBox();
+      const g = await grid.boundingBox();
+      let tag = "";
+      await holdCarry(row, c.x + c.width / 2, g.y + g.height * 0.6, async () => { tag = await page.getByTestId("drag-tag").innerText().catch(() => ""); });
+      check("on a narrow column the card says the day only", /練習題 · \d+\/\d+$/.test(tag.trim()), tag);
+      const drill = await becomes(ids.drill, (t) => !!t.when_date);
+      check("let go on a narrow column: planned for that day, no time", drill.when_date?.slice(0, 10) === nextDay && !drill.time, `${drill.when_date} ${drill.time}`);
+      // The click that trails a lifted finger is swallowed for a moment (lib/touchHold): a person's next tap comes later.
+      await page.waitForTimeout(700);
+      await page.getByRole("radio", { name: "月", exact: true }).click();
+      await page.waitForTimeout(300);
+      await shot("2-month");
+      await page.locator(`.month-board [data-day="${tomorrow}"]`).click();
+      check("a day of the month opens it in 一天", (await page.getByRole("tab", { name: "一天", selected: true }).count()) === 1);
+      await page.getByRole("tab", { name: "行事曆" }).click();
+      await page.getByRole("radio", { name: "週", exact: true }).click();
+      await page.setViewportSize({ width: 851, height: 393 });
+      await page.waitForTimeout(400);
+      check("turned sideways, the week has hours to drop on (not narrow)", (await page.locator(".tg.is-narrow").count()) === 0 && (await page.locator("[data-grid-day]").count()) === 7);
+      await shot("3-week-sideways");
+    }
+  }
+  check("no script errors", errors.length === 0, errors.join(" | "));
+} catch (error) {
+  check(`run to the end (${String(error.message).split("\n").slice(0, 8).join(" / ")})`, false);
+  await page.screenshot({ path: join(shots ?? here, `failed-tasks-calendar-${mode}.png`) }).catch(() => {});
+}
+await browser.close();
+site.close();
+console.log(`\n${mode}: ${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);

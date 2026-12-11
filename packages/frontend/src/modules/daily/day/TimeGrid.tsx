@@ -1,0 +1,433 @@
+// The time grid: one day, three days or a week, drawn the same way (業主 2026-12-08, issue #2513:
+// 「我覺得要渲染成新版，舊的時間軸不好用」). Left, an hour on every line; then a column a day, each thing
+// at the height of its start and as tall as it lasts; a red line at now. Above the hours, a day's
+// 「這天要做 N」 (its tasks with no time: opened, they can be carried onto an hour); below them, its
+// 「到期」 row (tasks whose deadline is that day). Empty hours are never folded; the grid opens at now.
+//
+// Two widths:
+//   - wide (a computer, a tablet, a phone turned sideways): overlapping things side by side, a
+//     planned task dragged to another hour or another day's column, its lower edge pulled; a task
+//     carried in lands on the hour under it (30-minute steps); a tap on an empty stretch plans one there.
+//   - narrow (a phone held upright, a week): each column only says how many (「要做 3 · 到期 1」),
+//     things are small blocks with their title, overlapping ones are one block with 「+N」 (tapped,
+//     it lists them), and a task carried onto a column is planned for that day only — the column is
+//     too thin to aim at an hour.
+//
+// The data and the writes are the timeline's, unchanged: DayItems from the modules (useDayItems /
+// collectDayItems), the slot maths (timelineSlots, timelineDrag), the block gestures (useBlockDrag),
+// the writes (dayTaskWrites, moveTaskToDay) through the caller's `plan`. A carried task is lib/taskDrag.
+// `underlay` is where a day's fixed weekly slots (courses) will be drawn: solid, under the tasks.
+
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Check, Timer } from "lucide-react";
+import { formatLineTime, layoutDayItems, type DayItem, type DayWindow } from "@onden/markdown";
+import { Button, Pressable, Sheet } from "../../../components/ui";
+import { requestFocus } from "../../../lib/focus";
+import { useT } from "../../../lib/i18n";
+import { clockLabel, dayWindow } from "../../../lib/dayWindow";
+import { holdSurface } from "../../../lib/touchHold";
+import { closestAtPoint } from "../../../lib/pointerDragSession";
+import { registerTaskDropZone, taskDragSource, taskDropHandlers, type TaskDropZone } from "../../../lib/taskDrag";
+import { taskRefById, useTaskRefs } from "../../../lib/taskRefs";
+import { classNames } from "../../../lib/utils";
+import { itemTimeText, itemTitle } from "./dayItemText";
+import { dayNumber, weekdayText } from "./DayStrip";
+import { AllDayStrip, ExternalBlocks } from "./external/ExternalDayParts";
+import type { ExternalEvent } from "../../../lib/externalCalendars";
+import { slotAt, slotDrawn, type PlacedSlot } from "./timelineSlots";
+import { itemSpan } from "./timelineDrag";
+import { HOUR_PX, MIN_BLOCK_MINUTES, MIN_BLOCK_PX, landingText, minutesAtOffset, px, stackOverlaps } from "./timeGridLayout";
+import { useBlockDrag } from "./useBlockDrag";
+import { useLongPressDraw, type DrawnRange } from "./useLongPressDraw";
+
+/** One column's things. `items`: the day's DayItems on the timeline (tasks and focus; with and without a
+ *  time). `due`: the tasks whose deadline is that day. `external`: subscribed-calendar events touching it. */
+export type GridDay = { date: string; items: readonly DayItem[]; due: readonly DayItem[]; external?: readonly ExternalEvent[] };
+
+/** A slot being planned on a day. */
+export type GridDraft = { date: string; slot: PlacedSlot };
+
+type GridPlan = {
+  /** An empty stretch was tapped (or, on a phone, held and drawn). */
+  onSlot: (date: string, slot: PlacedSlot) => void;
+  /** A task was let go on a day: on an hour (`slot`), or on a narrow column (null: the day only). */
+  onDropTask: (taskId: string, date: string, slot: PlacedSlot | null) => void | Promise<unknown>;
+  /** A planned, open task the reader may write was moved or stretched; called once when the gesture is done. */
+  onMoveBlock?: (taskId: string, date: string, slot: PlacedSlot) => Promise<unknown>;
+};
+
+type Props = {
+  days: readonly GridDay[];
+  today: string;
+  nowMs: number;
+  /** A phone held upright showing a week: counts only, stacked blocks, a drop plans the day. */
+  narrow?: boolean;
+  onOpen: (item: DayItem) => void;
+  /** Tick or untick a task (its box on the block and in the lists). */
+  onToggle?: (item: DayItem) => void;
+  /** A day's heading was chosen (to see that day alone). Absent: the heading is only a label. */
+  onPickDay?: (date: string) => void;
+  onOpenExternal?: (event: ExternalEvent) => void;
+  /** Absent: the grid only shows. */
+  plan?: GridPlan;
+  draft?: GridDraft | null;
+  draftRef?: Ref<HTMLDivElement>;
+  /** What is drawn under a day's tasks (solid blocks of fixed weekly slots); given the day and where a minute is. */
+  underlay?: (date: string, y: (minutes: number) => number) => ReactNode;
+  /** Scroll to now (or the first thing on another day) when the days change. */
+  autoScroll?: boolean;
+};
+
+/** Presses and taps on these are a thing's own, not an empty stretch's. */
+const BLOCK_SELECTOR = ".day-block, .day-block-focus, .day-block-check, .day-block-grip, .ext-block, .tg-stack, .tg-underlay > *";
+/** The hour label hides when "now" is this close to it (its time pill would cover it). */
+const HOUR_LABEL_CLEARANCE_MINUTES = 12;
+const isOpenTask = (item: DayItem) => item.kind === "task" && item.done === false;
+
+export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, onToggle, onPickDay, onOpenExternal, plan, draft, draftRef, underlay, autoScroll = true }: Props) {
+  const t = useT();
+  const taskRefs = useTaskRefs();
+  const windows = useMemo(() => new Map(days.map((day) => [day.date, dayWindow(day.date)])), [days]);
+  const windowOf = (date: string): DayWindow => windows.get(date) ?? dayWindow(date);
+  const first = days[0]!;
+  const firstWindow = windowOf(first.date);
+  const lengthMinutes = (firstWindow.endMs - firstWindow.startMs) / 60_000;
+  const hours = Array.from({ length: Math.floor(lengthMinutes / 60) + 1 }, (_, i) => i);
+  const hourLabel = (hour: number) => { const label = clockLabel(new Date(firstWindow.startMs + hour * 3_600_000).toISOString()); return hour > 0 && label === "00:00" ? "24:00" : label; };
+  const scroller = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const minutesAt = (clientY: number) => minutesAtOffset(clientY - (body.current?.getBoundingClientRect().top ?? 0));
+  const dayOfElement = (el: Element | null) => el?.closest<HTMLElement>("[data-grid-day]")?.dataset.gridDay ?? null;
+  const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState<GridDraft | null>(null);
+  const [overDay, setOverDay] = useState<string | null>(null);
+  const [stackOpen, setStackOpen] = useState<readonly DayItem[] | null>(null);
+  const [said, setSaid] = useState("");
+
+  const columns = useMemo(() => days.map((day) => {
+    const window = windowOf(day.date);
+    const { placed, untimed } = layoutDayItems(day.items, window, undefined, MIN_BLOCK_MINUTES);
+    const external = day.external ?? [];
+    return {
+      ...day, window, placed, untimed: untimed.filter((item) => item.kind === "task"),
+      allDay: external.filter((e) => e.all_day), timedExternal: external.filter((e) => !e.all_day),
+    };
+  }), [days, windows]); // eslint-disable-line react-hooks/exhaustive-deps -- windowOf reads `windows`
+
+  // Moving and stretching a planned block, to another hour or another day's column.
+  const blocks = useBlockDrag({
+    windowOf, minutesAt, scroller: () => scroller.current,
+    dayAt: (x, y) => (narrow ? null : closestAtPoint(x, y, "[data-grid-day]")?.dataset.gridDay ?? null),
+    commit: (id, date, slot) => plan?.onMoveBlock?.(id, date, slot) ?? Promise.resolve(false),
+    onKeyStep: (slot, mode) => setSaid(t(mode === "move" ? "Moved to {time}" : "Length is now {time}", { time: formatLineTime(slot.time, slot.until) })),
+  });
+
+  // The grid opens at now (or at the first thing of a day that is not today), once per set of days.
+  const firstTop = columns.flatMap((c) => c.placed.map((p) => p.topMinutes)).sort((a, b) => a - b)[0];
+  const showsToday = days.some((d) => d.date === today);
+  const nowMinutes = (nowMs - windowOf(today).startMs) / 60_000;
+  const dayKey = days.map((d) => d.date).join(",");
+  useEffect(() => {
+    const el = scroller.current;
+    if (!autoScroll || !el || typeof el.scrollTo !== "function") return;
+    const target = showsToday ? nowMinutes : firstTop ?? 8 * 60;
+    el.scrollTo({ top: Math.max(0, px(target) - 120) });
+  }, [dayKey]); // eslint-disable-line react-hooks/exhaustive-deps -- once per set of days, not per tick
+
+  // A slot opened elsewhere may be off screen: bring it in.
+  const draftTop = draft ? px(draft.slot.startMinutes) : null;
+  useEffect(() => {
+    const el = scroller.current;
+    if (draftTop === null || !el || typeof el.scrollTo !== "function" || el.clientHeight === 0) return;
+    if (draftTop < el.scrollTop || draftTop > el.scrollTop + el.clientHeight - MIN_BLOCK_PX * 2) el.scrollTo({ top: Math.max(0, draftTop - el.clientHeight / 3) });
+  }, [draftTop]);
+
+  // A task carried in (lib/taskDrag: the mouse's drag and a finger's hold reach the same zone).
+  const zone: TaskDropZone = {
+    over: (_x, y, at) => {
+      const date = dayOfElement(at);
+      if (!plan || !date) { setPreview(null); setOverDay(null); return null; }
+      setOverDay(date);
+      if (narrow) { setPreview(null); return landingText(date, today, null); }
+      const slot = slotAt(windowOf(date), minutesAt(y));
+      setPreview({ date, slot });
+      return landingText(date, today, slot);
+    },
+    leave: () => { setPreview(null); setOverDay(null); },
+    drop: (id, _x, y, at) => {
+      const date = dayOfElement(at);
+      setPreview(null);
+      setOverDay(null);
+      if (!plan || !date) return;
+      void plan.onDropTask(id, date, narrow ? null : slotAt(windowOf(date), minutesAt(y)));
+    },
+  };
+
+  // A held finger draws a stretch on a phone (mouse: a tap).
+  const drawDay = useRef<string | null>(null);
+  const press = useLongPressDraw<HTMLDivElement>({
+    enabled: !!plan && !narrow,
+    ignore: BLOCK_SELECTOR,
+    onChange: (range: DrawnRange | null) => {
+      const date = drawDay.current;
+      setPreview(range && date ? { date, slot: slotDrawn(windowOf(date), minutesAt(range.startY), minutesAt(range.endY)) } : null);
+    },
+    onDone: (range) => { const date = drawDay.current; if (date) plan?.onSlot(date, slotDrawn(windowOf(date), minutesAt(range.startY), minutesAt(range.endY))); },
+  });
+  const tap = (event: React.MouseEvent) => {
+    const target = event.target as Element;
+    const date = dayOfElement(target);
+    if (!plan || narrow || !date || target.closest(BLOCK_SELECTOR)) return;
+    plan.onSlot(date, slotAt(windowOf(date), minutesAt(event.clientY)));
+  };
+
+  const slotBlock = (slot: PlacedSlot, className: string, label: string, ref?: Ref<HTMLDivElement>) => (
+    <div ref={ref} className={classNames("day-block-slot", className)} style={{ "--top": `${px(slot.startMinutes)}px`, "--h": `${Math.max(px(slot.endMinutes - slot.startMinutes) - 2, MIN_BLOCK_PX)}px` } as CSSProperties} aria-hidden="true">
+      <span className="day-block-time">{label}</span>
+    </div>
+  );
+
+  // A task with no time, in a day's 「這天要做」 list: carried onto an hour to plan it.
+  const untimedRow = (item: DayItem, date: string) => {
+    const id = item.ref?.id;
+    const movable = !!plan && !!id && isOpenTask(item) && taskRefById(id, taskRefs)?.task.writable === true;
+    return (
+      <li key={id ?? item.title} className={classNames("tg-todo", item.done && "is-done")} {...(movable && id ? taskDragSource(id, item.title) : {})}>
+        {onToggle && item.kind === "task" && item.ref && (
+          <Pressable type="button" className="day-block-check" role="checkbox" aria-checked={item.done === true}
+            aria-label={item.done ? t("Reopen {title}", { title: item.title }) : t("Mark {title} done", { title: item.title })} onClick={() => onToggle(item)}>
+            {item.done && <Check size={12} aria-hidden="true" />}
+          </Pressable>
+        )}
+        <Pressable type="button" className="tg-todo-open" disabled={!item.ref} onClick={() => onOpen(item)} aria-label={date === today ? undefined : `${itemTitle(item, t)}`}>
+          {itemTitle(item, t)}
+        </Pressable>
+      </li>
+    );
+  };
+
+  const openCount = (items: readonly DayItem[]) => items.filter(isOpenTask).length;
+  const anyUntimed = columns.some((c) => c.untimed.length > 0);
+
+  return (
+    <div ref={(el) => { scroller.current = el; holdSurface(el); }} className={classNames("tg", narrow && "is-narrow", days.length === 1 && "is-one")}
+      style={{ "--days": days.length } as CSSProperties} data-testid="day-timeline"
+      onPointerDown={(event) => { if (!(event.target as Element).closest(BLOCK_SELECTOR)) blocks.deselect(); }}>
+      <p className="day-live" role="status" aria-live="polite">{said}</p>
+      <div className="tg-row tg-head">
+        <div className="tg-gutter" />
+        {columns.map((column) => (
+          <div key={column.date} className={classNames("tg-day", column.date === today && "is-today")}>
+            {days.length > 1 && (
+              <Pressable type="button" className="tg-day-name" disabled={!onPickDay} onClick={() => onPickDay?.(column.date)}
+                aria-label={t("{date}, open the day", { date: landingText(column.date, today, null) })}>
+                <span className="tg-day-weekday">{weekdayText(column.date)}</span>
+                <span className="tg-day-num">{dayNumber(column.date)}</span>
+              </Pressable>
+            )}
+            {narrow ? (
+              <span className="tg-counts">
+                {openCount(column.untimed) + column.placed.filter((p) => isOpenTask(p.item)).length > 0 && <span>{t("To do {n}", { n: openCount(column.untimed) + column.placed.filter((p) => isOpenTask(p.item)).length })}</span>}
+                {openCount(column.due) > 0 && <span>{t("Due {n}", { n: openCount(column.due) })}</span>}
+              </span>
+            ) : column.untimed.length > 0 && (
+              <Pressable type="button" className="tg-todo-count" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+                {t("To do this day {n}", { n: openCount(column.untimed) })}
+              </Pressable>
+            )}
+            {!narrow && <AllDayStrip events={column.allDay} onOpen={onOpenExternal ?? (() => {})} />}
+          </div>
+        ))}
+      </div>
+      {!narrow && expanded && anyUntimed && (
+        <div className="tg-row tg-todos">
+          <div className="tg-gutter" />
+          {columns.map((column) => (
+            <ul key={column.date} className="tg-todo-list" aria-label={t("To do on {date}", { date: landingText(column.date, today, null) })}>
+              {column.untimed.map((item) => untimedRow(item, column.date))}
+            </ul>
+          ))}
+        </div>
+      )}
+
+      <div ref={(el) => { body.current = el; press.ref.current = el; }} className={classNames("tg-row tg-body", plan && !narrow && "is-plannable")}
+        style={{ "--h": `${px(lengthMinutes)}px` } as CSSProperties} data-testid="day-timeline-body"
+        {...press.handlers}
+        onPointerDown={(event) => { drawDay.current = dayOfElement(event.target as Element); press.handlers.onPointerDown(event); }}
+        onClick={tap}
+        {...(plan ? taskDropHandlers(zone) : {})}>
+        <div className="tg-gutter tg-hours" aria-hidden="true">
+          {hours.map((h) => (
+            <span key={h} className="tg-hour-label" style={{ "--top": `${px(h * 60)}px` } as CSSProperties}>
+              {!(showsToday && days.length === 1 && Math.abs(nowMinutes - h * 60) <= HOUR_LABEL_CLEARANCE_MINUTES) && (narrow ? Number(hourLabel(h).split(":")[0]) : hourLabel(h))}
+            </span>
+          ))}
+        </div>
+        {hours.map((h) => <div key={h} className="day-hour" style={{ "--top": `${px(h * 60)}px` } as CSSProperties} />)}
+        {columns.map((column) => {
+          const { date, window, placed, timedExternal } = column;
+          const yOf = (minutes: number) => px(minutes);
+          const colNow = (nowMs - window.startMs) / 60_000;
+          const showNow = date === today && colNow >= 0 && colNow <= lengthMinutes;
+          return (
+            <div key={date} data-grid-day={date} ref={(el) => registerTaskDropZone(el, zone)}
+              className={classNames("tg-col", date === today && "is-today", overDay === date && "is-over")}>
+              {underlay && <div className="tg-underlay">{underlay(date, yOf)}</div>}
+              <div className={classNames("day-lanes", !narrow && timedExternal.length > 0 && "has-ext")}>
+                {!narrow && timedExternal.length > 0 && <ExternalBlocks events={timedExternal} window={window} hourPx={HOUR_PX} onOpen={onOpenExternal ?? (() => {})} />}
+                {narrow ? stackOverlaps(placed).map((stack) => {
+                  const item = stack.first.item;
+                  const more = stack.all.length - 1;
+                  return (
+                    <Pressable key={`${item.kind}-${item.ref?.id ?? stack.topMinutes}`} type="button"
+                      className={classNames("tg-stack", `day-block--${item.kind}`, item.past ? "is-past" : "is-coming", item.done && "is-done")}
+                      style={{ "--top": `${px(stack.topMinutes)}px`, "--h": `${Math.max(px(stack.heightMinutes) - 2, MIN_BLOCK_PX)}px` } as CSSProperties}
+                      aria-label={more > 0 ? t("{title} and {n} more", { title: itemTitle(item, t), n: more }) : `${itemTimeText(item)} ${itemTitle(item, t)}`}
+                      onClick={() => (more > 0 ? setStackOpen(stack.all.map((p) => p.item)) : onOpen(item))}>
+                      <span className="tg-stack-title">{itemTitle(item, t)}</span>
+                      {more > 0 && <span className="tg-stack-more">+{more}</span>}
+                    </Pressable>
+                  );
+                }) : placed.map(({ item, topMinutes, heightMinutes, lane, lanes }, index) => {
+                  const id = item.ref?.id;
+                  // Only an open, timed task the reader may write moves; a done task's time is a record,
+                  // a focus record is what happened, and neither shows a way to be dragged.
+                  const span = itemSpan(window, item);
+                  const movable = !!plan?.onMoveBlock && !!span && !!id && isOpenTask(item) && taskRefById(id, taskRefs)?.task.writable === true;
+                  const live = movable && blocks.gesture?.id === id ? blocks.gesture : null;
+                  // Carried to another day's column: drawn there (below), not here.
+                  if (live && live.date !== date) return null;
+                  return (
+                    <GridBlock key={id ? `${item.kind}-${id}` : `${item.kind}-${index}-${item.at}`} item={item} date={date} today={today}
+                      top={live ? live.slot.startMinutes : topMinutes}
+                      height={live ? (live.slot.until ? live.slot.endMinutes - live.slot.startMinutes : heightMinutes) : heightMinutes}
+                      lane={lane} lanes={lanes} live={live?.slot ?? null} focusButton={days.length === 1}
+                      movable={movable && !!span ? { span, blocks } : null} onOpen={onOpen} onToggle={onToggle} />
+                  );
+                })}
+                {/* A block carried over from another day's column. */}
+                {!narrow && blocks.gesture && blocks.gesture.date === date && !placed.some((p) => p.item.ref?.id === blocks.gesture!.id) && (() => {
+                  const from = columns.find((c) => c.placed.some((p) => p.item.ref?.id === blocks.gesture!.id));
+                  const carried = from?.placed.find((p) => p.item.ref?.id === blocks.gesture!.id);
+                  if (!carried) return null;
+                  const slot = blocks.gesture.slot;
+                  return (
+                    <GridBlock item={carried.item} date={date} today={today} top={slot.startMinutes}
+                      height={slot.until ? slot.endMinutes - slot.startMinutes : carried.heightMinutes} lane={0} lanes={1} live={slot} focusButton={false} movable={null} onOpen={onOpen} />
+                  );
+                })()}
+                {draft?.date === date && slotBlock(draft.slot, "day-block-slot--draft", formatLineTime(draft.slot.time, draft.slot.until), draftRef)}
+                {preview?.date === date && slotBlock(preview.slot, "day-block-slot--preview", landingText(date, today, preview.slot))}
+                {showNow && (
+                  <div className="day-now" role="separator" aria-label={t("Now")} style={{ "--top": `${px(colNow)}px` } as CSSProperties}>
+                    {(days.length === 1 || !narrow) && <span>{clockLabel(new Date(nowMs).toISOString())}</span>}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {!narrow && (
+        <div className="tg-row tg-due">
+          <div className="tg-gutter tg-due-label">{t("Due")}</div>
+          {columns.map((column) => (
+            <ul key={column.date} className="tg-due-cell" aria-label={t("Due on {date}", { date: landingText(column.date, today, null) })}>
+              {column.due.map((item) => (
+                <li key={item.ref?.id ?? item.title}>
+                  <Pressable type="button" className={classNames("tg-due-item", item.done && "is-done")} disabled={!item.ref} onClick={() => onOpen(item)}>{itemTitle(item, t)}</Pressable>
+                </li>
+              ))}
+            </ul>
+          ))}
+        </div>
+      )}
+      {stackOpen && (
+        <Sheet label={t("At this time")} onClose={() => setStackOpen(null)}>
+          <ul className="tg-stack-list">
+            {stackOpen.map((item, index) => (
+              <li key={`${item.ref?.id ?? index}`}>
+                <Pressable type="button" className="tg-stack-row" disabled={!item.ref} onClick={() => { setStackOpen(null); onOpen(item); }}>
+                  <span className="day-block-time">{itemTimeText(item)}</span>
+                  <span className="tg-stack-row-title">{itemTitle(item, t)}</span>
+                </Pressable>
+              </li>
+            ))}
+          </ul>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+type BlockProps = {
+  item: DayItem;
+  date: string;
+  today: string;
+  top: number;
+  height: number;
+  lane: number;
+  lanes: number;
+  /** Where the block is being dragged to, or null. */
+  live: PlacedSlot | null;
+  /** The timer button (one day: there is room for it). */
+  focusButton: boolean;
+  movable: { span: NonNullable<ReturnType<typeof itemSpan>>; blocks: ReturnType<typeof useBlockDrag> } | null;
+  onOpen: (item: DayItem) => void;
+  onToggle?: (item: DayItem) => void;
+};
+
+/** One thing with a time: a task is a white card with an outline and a box to tick; a focus record a soft solid. */
+function GridBlock({ item, date, today, top, height, lane, lanes, live, focusButton, movable, onOpen, onToggle }: BlockProps) {
+  const t = useT();
+  const id = item.ref?.id;
+  const blocks = movable?.blocks;
+  // Shorter than the drawn minimum: one compact line, the full text on hover / long press.
+  const compact = height < MIN_BLOCK_MINUTES * 1.5;
+  const title = itemTitle(item, t);
+  const topPx = `${px(top)}px`;
+  const heightPx = `${Math.max(px(height) - 2, MIN_BLOCK_PX)}px`;
+  const hasFocus = focusButton && isOpenTask(item) && !!item.ref;
+  const check = !!onToggle && item.kind === "task" && !!item.ref;
+  // While dragged, the card says where it would land (「12/10 14:00–15:00」).
+  const timeText = live ? `${landingText(date, today, null)} ${formatLineTime(live.time, live.until)}` : itemTimeText(item);
+  return (
+    <Fragment>
+      <Pressable
+        type="button"
+        className={classNames("day-block", `day-block--${item.kind}`, item.past ? "is-past" : "is-coming", item.live && "is-live", compact && "is-compact",
+          hasFocus && "has-focus", check && "has-check", item.done && "is-done", movable && "is-movable", live && "is-dragging", movable && blocks!.selectedId === id && "is-selected")}
+        title={compact ? `${timeText} ${title}`.trim() : undefined}
+        style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties}
+        disabled={!item.ref} onClick={() => onOpen(item)}
+        {...(movable && id ? {
+          ...blocks!.reveal(id),
+          onPointerDown: blocks!.press(id, date, movable.span, false),
+          onKeyDown: blocks!.keyDown(id, date, movable.span),
+          onContextMenu: (event: React.MouseEvent) => { if ((event.nativeEvent as PointerEvent).pointerType !== "mouse") event.preventDefault(); },
+          "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown Alt+Shift+ArrowUp Alt+Shift+ArrowDown",
+          "aria-description": t("Alt + ↑ ↓ moves it by 30 minutes; Alt + Shift + ↑ ↓ changes its length"),
+        } : {})}>
+        <span className="day-block-time">{timeText}</span>
+        <span className="day-block-title">{title}</span>
+        {item.detail && !compact && height >= 60 && <span className="day-block-detail">{item.detail}</span>}
+      </Pressable>
+      {check && (
+        <Pressable type="button" className="day-block-check" role="checkbox" aria-checked={item.done === true} style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties}
+          aria-label={item.done ? t("Reopen {title}", { title: item.title }) : t("Mark {title} done", { title: item.title })}
+          onClick={() => onToggle!(item)}>
+          {item.done && <Check size={12} aria-hidden="true" />}
+        </Pressable>
+      )}
+      {movable && id && (
+        <div className={classNames("day-block-grip", blocks!.revealed(id) && "is-shown", blocks!.selectedId === id && "is-selected")} data-testid="day-block-grip"
+          style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties} aria-hidden="true" {...blocks!.reveal(id)} onPointerDown={blocks!.press(id, date, movable.span, true)} />
+      )}
+      {hasFocus && (
+        <Button variant="icon" size="sm" className="day-block-focus" aria-label={t("Start focus on {title}", { title: item.title })}
+          style={{ "--top": topPx, "--h": heightPx, "--lane": lane, "--lanes": lanes } as CSSProperties} onClick={() => requestFocus(item.ref!.id)}><Timer size={16} aria-hidden="true" /></Button>
+      )}
+    </Fragment>
+  );
+}

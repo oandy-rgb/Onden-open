@@ -84,10 +84,12 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // components/BoardController, loaded right after the first paint together with the board screen; boot code keeps only the
 // small store lib/boardController. measured + 5 KiB (305_465) is lower than today's budget, so the budget stays at 310_204
 // (it is not raised, and now has 9.6 KiB of room).
-export const BOOT_BUDGET_GZIP = 310_204;
+// Raised 2026-12-10 by the owner's decision (+2 KiB, 310_204 → 312_252): main had 0.3 KiB of room (302.6 KiB, about
+// 309_862 B) and every change that touched the boot JS failed; the owner chose a higher budget over another slimming round now.
+export const BOOT_BUDGET_GZIP = 312_252;
 // The boot JS of main when the budget was last set. Update it with the budget, or when
 // a merge moves the boot JS by more than 1 KiB, so the delta below stays meaningful.
-export const BOOT_MEASURED_GZIP = 300_345;
+export const BOOT_MEASURED_GZIP = 309_862;
 /** Growth over this much (bytes, gzip) needs a reason in the PR description. */
 export const BOOT_GROWTH_NOTE = 1_024;
 // Libraries only a screen needs, which must never be in the boot JS: a value

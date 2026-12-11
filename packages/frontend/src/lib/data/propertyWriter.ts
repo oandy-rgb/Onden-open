@@ -7,11 +7,13 @@ import { makeWriteLifecycle } from "./writeLifecycle";
 import { makeOnlineOperation } from "./onlineWrite";
 import { t } from "../i18n";
 import type { DataCtx } from "./types";
-import { nodeOf } from "../nodeIndex";
-import { nodeIndexOf } from "../nodeIndex";
+import { nodeIndexOf, nodeOf } from "../nodeIndex";
 
-/** `keepalive`: the page is going away, so the request must outlive it. */
-export type PropertyOptions = { value_type?: string; is_inheritable?: boolean; keepalive?: boolean };
+/** `keepalive`: the page is going away, so the request must outlive it.
+ *  `base`: for a key the server merges (backend attributeWrites MERGED_KEYS, e.g. a note's weekly time slots), the value
+ *  this one was made from (null: the note had none). It rides with the write, also in the offline queue, so the server
+ *  merges it into what another device stored meanwhile; once accepted, the note holds what the server stored. */
+export type PropertyOptions = { value_type?: string; is_inheritable?: boolean; keepalive?: boolean; base?: string | null };
 
 /** Owns attribute metadata as well as the visible value. Deleting a required
  * field and being rejected must not recreate it as an unrelated text field. */
@@ -33,7 +35,7 @@ export function makePropertyWriter(ctx: DataCtx) {
       method: value === undefined ? "DELETE" : "PUT",
       ...(opts.keepalive ? { init: { keepalive: true } } : {}),
       path: `/api/nodes/${nodeId}/attributes/${encodeURIComponent(key)}`,
-      body: value === undefined ? null : JSON.stringify({ value, ...(opts.value_type === undefined ? {} : { value_type: opts.value_type }), ...(opts.is_inheritable === undefined ? {} : { is_inheritable: opts.is_inheritable }), client_updated_at: new Date().toISOString() }),
+      body: value === undefined ? null : JSON.stringify({ value, ...(opts.value_type === undefined ? {} : { value_type: opts.value_type }), ...(opts.is_inheritable === undefined ? {} : { is_inheritable: opts.is_inheritable }), ...(opts.base === undefined ? {} : { base_value: opts.base ?? "" }), client_updated_at: new Date().toISOString() }),
     }, {
       mirror: async () => {
         if (!readPrevious) {
@@ -58,6 +60,13 @@ export function makePropertyWriter(ctx: DataCtx) {
         const storedFlag = result.status === "synced" ? result.value?.is_inheritable : undefined;
         if (typeof storedFlag === "boolean") metadata.is_inheritable = storedFlag;
         settle(true);
+        // A merged write: the server may have kept another device's items too. The note (and its local copy, mirrored
+        // next) takes the stored value while it still shows the one this write sent.
+        const storedValue = result.status === "synced" ? result.value?.value : undefined;
+        if (opts.base !== undefined && value !== undefined && typeof storedValue === "string" && storedValue !== value) {
+          desired = storedValue;
+          ctx.setData((state) => nodeOf(state, nodeId)?.attrs?.[key] === value ? setNodeAttr(state, nodeId, key, storedValue) : state);
+        }
       },
       unconfirmed: () => { settle(true); },
       rejected: () => {

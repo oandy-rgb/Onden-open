@@ -145,6 +145,20 @@ describe("domain write contract", () => {
     expect(db.upsertAttribute).toHaveBeenLastCalledWith("n1", "rating", "4", "number", false, "ui");
   });
 
+  it("a merged property (weekly class times) sends its base, and the note takes the value the server merged", async () => {
+    const h = harness();
+    mocks.api.mockResolvedValue({ key: "_schedule", value: "merged", value_type: "text", is_inheritable: false, source: "ui" });
+    await makePropertyWriter(h.ctx).set("n1", "_schedule", "mine", { base: "before" });
+    expect(JSON.parse(mocks.api.mock.calls[0]![1].body as string)).toMatchObject({ value: "mine", base_value: "before" });
+    expect(h.get().nodes[0]!.attrs?._schedule).toBe("merged");
+    expect(db.upsertAttribute).toHaveBeenLastCalledWith("n1", "_schedule", "merged", "text", false, expect.anything());
+    // Negative control: without a base, nothing is sent as one and the value stays the one written.
+    mocks.api.mockReset(); mocks.api.mockResolvedValue({ key: "rating", value: "other", value_type: "text", is_inheritable: false, source: "ui" });
+    await makePropertyWriter(h.ctx).set("n1", "rating", "5");
+    expect(JSON.parse(mocks.api.mock.calls[0]![1].body as string)).not.toHaveProperty("base_value");
+    expect(h.get().nodes[0]!.attrs?.rating).toBe("5");
+  });
+
   it("tag rollback respects no-op membership and keeps a later sibling tag", async () => {
     const h = harness(); const writer = makeTagWriter(h.ctx); const response = deferred<unknown>();
     mocks.api.mockReturnValueOnce(response.promise).mockResolvedValueOnce({});

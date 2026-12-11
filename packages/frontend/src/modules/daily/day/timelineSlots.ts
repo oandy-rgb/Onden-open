@@ -1,13 +1,13 @@
 // Where on the timeline a tap, a drop or a drawn stretch lands, as the clock
 // times a task line starts and ends with (taskTime: `14:00–14:30`). Pure: the
-// timeline gives it minutes (from its foldLayout) and the day's window (dayWindow, so a day
+// time grid gives it minutes after the day's start and the day's window (dayWindow, so a day
 // that starts at 04:00 or crosses a daylight-saving change still lines up).
 
 import type { DayWindow } from "@onden/markdown";
 import { clockLabel } from "../../../lib/dayWindow";
 
-/** Times are put on this grid. */
-export const SNAP_MINUTES = 15;
+/** Times are put on this grid: half an hour a step (業主 2026-12-08, issue #2513). */
+export const SNAP_MINUTES = 30;
 /** A slot made by a tap or a drop is this long. */
 export const DEFAULT_SLOT_MINUTES = 30;
 

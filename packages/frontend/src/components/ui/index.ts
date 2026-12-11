@@ -1,4 +1,4 @@
-// The UI primitives' one entry: Button, CloseButton, fields (TextField, SearchField, Select, ...), Link, Img, DatePicker, MonthGrid, Modal, Sheet, Popover/Menu, Tabs, Segmented, FilterChips and usePopover.
+// The UI primitives' one entry: Button, CloseButton, fields (TextField, SearchField, Select, ...), Link, Img, DatePicker, TimeField, MonthGrid, Modal, Sheet, Popover/Menu, Tabs, Segmented, FilterChips and usePopover.
 // Files inside import each other directly.
 
 export { Button, buttonClass } from "./Button";
@@ -6,7 +6,8 @@ export { CloseButton } from "./CloseButton";
 export { DISMISS_PROPS } from "./initialFocus";
 export { Chip, type ChipTone } from "./Chip";
 export { DatePicker, type DatePickerProps } from "./DatePicker";
-export { MonthGrid, MonthDayCell, MONDAY_FIRST_WEEKDAYS, type MonthGridProps } from "./MonthGrid";
+export { TimeField, type TimeFieldProps } from "./TimeField";
+export { MonthGrid, MonthDayCell, MONDAY_FIRST_WEEKDAYS, type DayContent, type MonthGridProps } from "./MonthGrid";
 export { Modal } from "./Modal";
 export { Sheet } from "./Sheet";
 export { DockedSheet, type SheetDockHeight } from "./SheetDock";
@@ -26,6 +27,7 @@ export { Switch } from "./Switch";
 export { ChoiceCards, PreviewBlock, Segmented, type ChoiceOption } from "./Choice";
 export { FilterChips, type FilterChipOption } from "./FilterChips";
 export { TopLayerPortal } from "./TopLayerPortal";
+export { DragTag } from "./DragTag";
 export { layerClass } from "./layer";
 export { Checkbox, ColorInput, FileInput, RangeInput, Radio, Select, TextArea, TextField } from "./Fields";
 export { SearchField, type SearchFieldProps, type SearchNav } from "./SearchField";

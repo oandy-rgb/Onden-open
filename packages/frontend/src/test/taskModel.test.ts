@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { todayId } from "../lib/localDate";
 import {
-  bucketTasks, describeDay, homeTab, isOverdue, nextMonday, tabCounts, thisFriday, toTaskItem,
+  bucketTasks, describeDay, homeTab, isOverdue, nextMonday, thisFriday, toTaskItem,
   whenChanges, whenChoiceOf, type TaskItem, type TaskRow,
 } from "../lib/tasks/taskModel";
 
@@ -69,7 +69,7 @@ describe("bucketTasks", () => {
     expect(ids(bucketTasks(tasks, TODAY).today.today)).toEqual(["o"]);
     const kept = bucketTasks(tasks, TODAY, new Set(["d"]));
     expect(ids(kept.today.today)).toEqual(["d", "o"]);
-    expect(tabCounts(kept).today).toBe(1);
+    expect(kept.today.today.filter((task) => task.status !== "done")).toHaveLength(1);
   });
 
   it("rolls the day over in the workspace zone, not the machine's", () => {
@@ -79,12 +79,13 @@ describe("bucketTasks", () => {
     expect(ids(bucketTasks([task], todayId(instant, "America/New_York")).today.today)).toEqual([]);
   });
 
-  it("counts open tasks per tab", () => {
+  it("puts each task where it belongs; a near deadline also floats onto today", () => {
     const b = bucketTasks([
       item({ id: "1", whenDate: TODAY }), item({ id: "2", whenDate: "2026-10-30" }), item({ id: "3" }), item({ id: "4", someday: true }),
       item({ id: "5", deadline: TODAY }),
     ], TODAY);
-    expect(tabCounts(b)).toEqual({ today: 2, upcoming: 1, anytime: 2, someday: 1 });
+    expect([ids(b.today.today), ids(b.today.dueSoon), b.upcoming.map((g) => g.date), ids(b.anytime), ids(b.someday)])
+      .toEqual([["1"], ["5"], ["2026-10-30"], ["3", "5"], ["4"]]);
   });
 });
 

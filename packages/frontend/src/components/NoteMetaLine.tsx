@@ -6,6 +6,7 @@ import { lazyWithReload } from "../lib/lazyWithReload";
 import SpaceChip from "./SpaceChip";
 import NoteEditedLine, { type OpenNoteHistory } from "./NoteEditedLine";
 import TitleTagRow from "./TitleTagRow";
+import CourseSlotLine from "./CourseSlotLine";
 import "./NoteTagCards.css";
 import { Chip } from "./ui";
 import { isNote } from "@onden/markdown/contract";
@@ -16,12 +17,15 @@ const NoteTagCards = lazyWithReload(() => import("./NoteTagCards"));
 /** The one grey line under the note's title, the same at every width:
  *  「🔒 只有我 · 11 天前修改 · #標籤 ＋」. Who can see the note (the space,
  *  read-only, an AI / RSS source), when it changed (opens the history) and its
- *  tags (TitleTagRow: the chips and one ＋). Clicking a chip opens that tag's
+ *  tags (TitleTagRow: the chips and one ＋), and a course's weekly class times
+ *  (CourseSlotLine: 「每週二 10:10–12:00」, 「開今天的課堂筆記」 while one is on). Clicking a chip opens that tag's
  *  card (its fields and values) right below the line; clicking it again, or
  *  another chip, closes it or switches. The card links to the tag's own page. */
-export default function NoteMetaLine({ node, tags, canEdit, online, onOpenTag, onMoved, onOpenHistory, aiEdits }: {
+export default function NoteMetaLine({ node, tags, canEdit, online, onOpenTag, onOpenNote, onMoved, onOpenHistory, aiEdits }: {
   node: ContentNode; tags: Tag[]; canEdit: boolean; online: boolean;
   onOpenTag: (tagId: string) => void;
+  /** Open another note (the day's class note, CourseSlotLine). */
+  onOpenNote?: (noteId: string) => void;
   /** The note was moved to another space (SpaceChip). */
   onMoved?: () => void;
   onOpenHistory?: OpenNoteHistory;
@@ -49,6 +53,7 @@ export default function NoteMetaLine({ node, tags, canEdit, online, onOpenTag, o
         )}
         {/* When it was last changed; the phrase opens the note's history. */}
         {node.updated_at && <NoteEditedLine updatedAt={node.updated_at} onOpenHistory={onOpenHistory} aiEdits={aiEdits} />}
+        {isNote(node) && <CourseSlotLine node={node} canEdit={canEdit} onOpenNote={onOpenNote} />}
         {/* A #word in the body is not a tag (T10) and is not listed here. */}
         {isNote(node) && (
           <TitleTagRow node={node} tags={tags} readOnly={!canEdit} onToggleTag={toggle}

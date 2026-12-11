@@ -1,7 +1,8 @@
 // The task page's model: one normalised task shape and the pure rules that
-// sort tasks onto the four tabs (今天 / 接下來 / 隨時 / 某天).
+// sort tasks by where they belong (today / a later day / any time / someday).
+// The page is a calendar (業主 2026-12-08); its 「待辦」 lists any time and someday.
 //
-// Which tab a task lives on is @onden/markdown's rule (taskHome), the same one the
+// Where a task belongs is @onden/markdown's rule (taskHome), the same one the
 // server's agenda and the exported list follow.
 
 import { taskBucket, taskHome, weekdayOf } from "@onden/markdown";
@@ -57,8 +58,8 @@ export type TaskItem = {
   hasBody: boolean;
 };
 
-export type TaskTab = "today" | "upcoming" | "anytime" | "someday";
-export const TASK_TABS: readonly TaskTab[] = ["today", "upcoming", "anytime", "someday"];
+/** Where a task belongs by its own fields: today (or late), a later day, any time, someday. */
+type TaskTab = "today" | "upcoming" | "anytime" | "someday";
 
 /** A deadline this close (in days, today included) floats onto 今天. */
 export const DEADLINE_SOON_DAYS = 2;
@@ -95,15 +96,15 @@ export function toTaskItem(row: TaskRow, noteTitleOf: (noteId: string) => string
 
 export type DayGroup = { date: string; items: TaskItem[] };
 
-export type TaskBuckets = {
+type TaskBuckets = {
   today: { today: TaskItem[]; evening: TaskItem[]; dueSoon: TaskItem[] };
   upcoming: DayGroup[];
   anytime: TaskItem[];
   someday: TaskItem[];
 };
 
-/** Which tab the task lives on by its own fields (the 快到期 section is an
- *  extra view onto 今天, not a home). */
+/** Where the task belongs by its own fields (快到期 is an extra view onto
+ *  today, not a home). */
 export function homeTab(task: TaskItem, today: string): TaskTab {
   return taskHome({ when: task.whenDate, someday: task.someday }, today);
 }
@@ -119,10 +120,10 @@ export function deadlineIsSoon(deadline: string | null, today: string, days = DE
   return deadline !== null && daysBetween(today, deadline) <= days;
 }
 
-/** Sort tasks onto the four tabs. `today` is the workspace's YYYY-MM-DD
+/** Sort tasks by where they belong. `today` is the workspace's YYYY-MM-DD
  *  (lib/localDate todayId), so the day rolls over in the workspace's zone.
  *  Open tasks only, plus any id in `keepDone` — a task just ticked stays on
- *  its row, struck through, until the page moves on to another tab. */
+ *  its row, struck through, until the page moves on. */
 export function bucketTasks(tasks: readonly TaskItem[], today: string, keepDone: ReadonlySet<string> = new Set()): TaskBuckets {
   const out: TaskBuckets = { today: { today: [], evening: [], dueSoon: [] }, upcoming: [], anytime: [], someday: [] };
   const groups = new Map<string, TaskItem[]>();
@@ -142,19 +143,6 @@ export function bucketTasks(tasks: readonly TaskItem[], today: string, keepDone:
   out.upcoming = [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, items]) => ({ date, items }));
   out.today.dueSoon.sort((a, b) => (a.deadline! < b.deadline! ? -1 : a.deadline! > b.deadline! ? 1 : 0));
   return out;
-}
-
-/** Open tasks per tab: what the tab labels show. A task floating into 今天
- *  for its deadline counts there as well as on its own tab. */
-export function tabCounts(buckets: TaskBuckets): Record<TaskTab, number> {
-  const open = (items: TaskItem[]) => items.filter((task) => isOpen(task.status)).length;
-  const { today, evening, dueSoon } = buckets.today;
-  return {
-    today: open(today) + open(evening) + open(dueSoon),
-    upcoming: buckets.upcoming.reduce((sum, group) => sum + open(group.items), 0),
-    anytime: open(buckets.anytime),
-    someday: open(buckets.someday),
-  };
 }
 
 // ── Days ─────────────────────────────────────────────────────────────────

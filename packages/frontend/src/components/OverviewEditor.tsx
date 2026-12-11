@@ -696,7 +696,7 @@ export default function OverviewEditor({
                 not a tag (T10) and is not listed there. Word count and reading
                 time are in the info panel. */}
             <NoteMetaLine node={node} tags={extractTags ?? []} canEdit={canEdit} online={online}
-              onOpenTag={(id) => onSelectNode(id)} onMoved={() => void onRefresh?.()} onOpenHistory={onOpenHistory} aiEdits={aiEdits} />
+              onOpenTag={(id) => onSelectNode(id)} onOpenNote={onSelectNode} onMoved={() => void onRefresh?.()} onOpenHistory={onOpenHistory} aiEdits={aiEdits} />
           </div>
 
           <NoteDecisions nodeId={node.id} onOpenNode={onSelectNode} />

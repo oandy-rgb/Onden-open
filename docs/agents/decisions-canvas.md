@@ -174,7 +174,7 @@
 
 - 文字框（`page_text`）與圖片（`page_images`）是**核心書寫層**，各是獨立屬性、不放進 `ink_data`；格式與合併在 `@onden/markdown/page-text`、`page-images`（頁面單位、同一套 `pageKey`）。`v` 大於 1 只讀，未知欄位原樣保留。
 - 元件 `components/page/TextBoxLayer.tsx`、`PageImageLayer.tsx`；狀態與存檔時機在 `lib/pageText/controller.ts`、`lib/pageImages/controller.ts`，共用骨架 `lib/pageLayer/store.ts`（文件、復原堆疊、選取、與上次不同才存並帶 base）與 `useLayerController`。
-- 後端合併走 `attributeWrites` 的 `PAGE_LAYERS` 表（依 id 三方合併；兩邊都改→後存的為準並記成 `ATTRIBUTE_CONFLICT`，欄位 `page_text_conflicts`／`page_images_conflicts`；一邊刪一邊改→保留修改）。
+- 後端合併走 `attributeWrites` 的 `ITEM_MERGES` 表（依 id 三方合併；兩邊都改→後存的為準並記成 `ATTRIBUTE_CONFLICT`，欄位 `page_text_conflicts`／`page_images_conflicts`；一邊刪一邊改→保留修改）。
   一次儲存是一筆 `ATTRIBUTE_SET`，不開新事件類型或路由。輸入法組字中不存、不動作。
 - 圖片的 `src` 只認 `/api/media/<id>`，其他位址讀取時丟掉；圖片本體在墨水下面（`part="art"`），控制在墨水上面（`part="controls"`）且只在手形工具時出現。
 - **復原目標只有一處**（`lib/pageImages/undoTarget.ts`，按鈕與 ⌘Z 共用）：選著圖片且圖片層有步驟→圖片層；文字工具→文字框；手形→文字框有步驟給文字框，否則圖片層有步驟給圖片層，否則筆跡；其他工具一律筆跡。

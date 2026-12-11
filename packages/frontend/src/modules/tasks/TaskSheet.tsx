@@ -6,8 +6,7 @@
 import { useDismiss } from "../../hooks/useEscapeKey";
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { DatePicker, Pressable, Select, Sheet, TextField, SearchField } from "../../components/ui";
-import { TimeField } from "./TimeField";
+import { DatePicker, Pressable, Select, Sheet, TextField, SearchField, TimeField } from "../../components/ui";
 import { ChoiceRow as Row } from "./ChoiceRow";
 import { requestFocus } from "../../lib/focus";
 import { useT } from "../../lib/i18n";

@@ -51,80 +51,38 @@ button.tasks-reminder--cta:focus-visible {
   color: var(--ac-muted); font: inherit; cursor: pointer; white-space: nowrap;
 }
 .tasks-tab--on { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); border-bottom-color: var(--ac-accent); }
-.tasks-tab-count { margin-left: var(--ac-space-4); font-size: var(--ac-fs-xs); color: var(--ac-muted); }
-.tasks-tab-hint { margin: var(--ac-space-2) 0 var(--ac-space-5); font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .tasks-section { margin-bottom: var(--ac-space-8); }
 .tasks-section-title { display: flex; align-items: center; gap: var(--ac-space-4); margin: 0 0 var(--ac-space-2); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .tasks-section-title--soon { color: var(--task-orange); }
 
 
-/* 還沒排時間: a dashed frame, so it is not mistaken for a block on the timeline. */
-.tk-unscheduled { border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-lg); padding: var(--ac-space-1) var(--ac-space-5) var(--ac-space-4); }
-.tk-unscheduled-head { display: flex; align-items: center; gap: var(--ac-space-4); min-height: 36px; margin: 0; font: inherit; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-regular); color: var(--ac-muted); }
-
-/* 可以排進今天的: a filled card without a frame (late and due-soon tasks), its rows carry their own buttons. */
-.tk-candidates { border: var(--ac-border-thin) solid transparent; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-hover); padding: var(--ac-space-1) var(--ac-space-5) var(--ac-space-2); }
-.tk-candidates-head { display: flex; align-items: center; gap: var(--ac-space-4); min-height: 44px; }
-.tk-candidates-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
-.tk-candidates-all { flex: none; min-height: 44px; padding: 0 var(--ac-space-2); border: 0; background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-accent); cursor: pointer; }
+/* 待辦 (TodoList): one group per kind, each a filled card without a frame; its rows carry their own buttons. */
+.tk-group { border: var(--ac-border-thin) solid transparent; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-hover); padding: var(--ac-space-1) var(--ac-space-4) var(--ac-space-2); }
+.tk-group-head { display: flex; align-items: center; gap: var(--ac-space-4); min-height: 40px; }
+.tk-group-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
+.tk-group-all { flex: none; min-height: 44px; padding: 0 var(--ac-space-2); border: 0; background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-accent); cursor: pointer; }
 
 /* The page is exactly the screen under the top bar (and above a phone's bottom bar), so it does not
-   scroll itself: the body scrolls, and on 今天 the timeline fills what the list leaves, down to the
-   bottom. One rule for a phone and a computer; only the page's height differs. */
+   scroll itself: the calendar's own parts scroll (the time grid, 待辦). One rule for a phone and a
+   computer; only the page's height differs. */
 .workspace-grid:has(> .tasks-page) { padding-bottom: 0; min-height: 0; }
 .tasks-page { height: calc(100dvh - 48px); min-height: 0; }
-.tasks-mode-body:has(> .day-pane) { display: flex; flex-direction: column; }
-.tasks-mode-body > .day-pane { flex: 1 1 0; min-height: 300px; position: static; }
-.tasks-mode-body > .day-pane.is-board { flex: 0 0 auto; }
-.tasks-mode-body > .day-pane .day-pane-main { flex: 1 1 auto; min-height: 0; }
-.tasks-mode-body > .day-pane:not(.is-board) .day-timeline { flex: 1; min-height: 0; max-height: none; }
+.tasks-mode-body:has(> .day-pane) { display: flex; flex-direction: column; min-height: 0; }
+.tasks-mode-body > .day-pane { flex: 1 1 0; min-height: 0; }
 @media (max-width: 900px) {
   .tasks-page { height: calc(100dvh - 48px - 56px - env(safe-area-inset-bottom)); }
   .app-shell:has(.mobile-sync-strip) .tasks-page { height: calc(100dvh - 48px - 100px - env(safe-area-inset-bottom)); }
 }
-
-/* A wide page (what the page itself has, not the window: the side bars open and close): 今天 is two
-   columns. Left, the lists (today's, 「可以排進今天的」, 「還沒排時間」); right, the timeline. Each column
-   scrolls by itself, so a task is dragged from the left onto an hour on the right. The week and
-   3-day boards need the width, so they stay under the lists, full width (the page then scrolls). */
-.tasks-mode { container: tasks-page / inline-size; --tasks-list-w: 440px; }
-@container tasks-page (min-width: 1000px) {
-  .tasks-mode-body > :not(.day-pane) { max-width: var(--tasks-list-w); }
-  .tasks-mode-body > .day-pane:not(.is-board):not(.is-phone) {
-    display: grid; min-height: 0; column-gap: var(--ac-space-8); row-gap: var(--ac-space-5);
-    grid-template-columns: minmax(340px, var(--tasks-list-w)) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: "list head" "list main";
-  }
-  .day-pane:not(.is-board):not(.is-phone) > .day-pane-head { grid-area: head; }
-  .day-pane:not(.is-board):not(.is-phone) > .day-pane-list { grid-area: list; min-height: 0; overflow-y: auto; }
-  .day-pane:not(.is-board):not(.is-phone) > .day-pane-main { grid-area: main; display: flex; flex-direction: column; }
-  /* Nothing in the list column: the timeline takes the width. */
-  .day-pane:not(.is-board):not(.is-phone):not(:has(> .day-pane-list)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "main"; }
-}
-/* A narrower page keeps the reading column it always had. */
-@container tasks-page (max-width: 999px) {
-  .tasks-mode > * { width: 100%; max-width: var(--ac-list-max); margin-inline: auto; box-sizing: border-box; }
-}
+.tasks-mode { container: tasks-page / inline-size; }
+/* With the tasks module off the page is a list: it keeps the reading column it always had. */
+.tasks-mode:not(:has(.day-pane)) > * { width: 100%; max-width: var(--ac-list-max); margin-inline: auto; box-sizing: border-box; }
 
 /* The row's own buttons (排到今天, 某天): they keep their height and line up with the 38px focus button at the top.
    A row stretches its children (.tk-row). */
 .tk-plan-today, .tk-someday { flex: none; min-height: 32px; white-space: nowrap; align-self: flex-start; margin-top: var(--ac-space-2); }
-
-/* 接下來 as an agenda: the week row stays in view while the days scroll under it; a day with
-   nothing is one grey line; 「之後」 has its date on the left. */
-.tk-agenda-week { position: sticky; top: 0; z-index: var(--z-local-2); padding-bottom: var(--ac-space-2); background: var(--ac-bg); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
-.tk-agenda-day { margin-top: var(--ac-space-5); scroll-margin-top: 84px; }
-.tk-agenda-title { margin-bottom: var(--ac-space-1); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
-.tk-agenda-quiet { margin: var(--ac-space-5) 0 0; padding: var(--ac-space-2) var(--ac-space-1); font-size: var(--ac-fs-caption); color: var(--ac-muted); scroll-margin-top: 84px; }
-.tk-agenda-later { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: start; }
-.tk-agenda-date { padding-top: var(--ac-space-6); font-size: var(--ac-fs-caption); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
-/* The second line of an agenda row is one line: the time or 「截止」 chip, then where it was written. */
-.tk-agenda .tk-main { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: var(--ac-space-4); row-gap: var(--ac-space-1); }
-.tk-agenda .tk-title { flex: 1 0 100%; }
-@container tasks-page (min-width: 1000px) {
-  .tasks-mode-body > .day-pane.is-board > .day-pane-list { max-width: var(--tasks-list-w); }
-}
+/* A row of 待辦 is carried to the calendar: a finger scrolls the list until the hold lifts it (lib/touchHold). */
+.tk-row[draggable="true"] { touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tk-row.is-lifted { opacity: var(--ac-opacity-dim); }
 
 /* A section's title row: the title, an optional note, and a button at the right end (TaskSection). */
 .tasks-section-head { display: flex; align-items: center; gap: var(--ac-space-2); }

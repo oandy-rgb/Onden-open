@@ -12,11 +12,11 @@ afterEach(() => setWorkspaceTimeZoneSource(() => undefined));
 describe("position to time", () => {
   const zone = (name: string) => setWorkspaceTimeZoneSource(() => name);
 
-  it("a tap starts on the nearest 15 minutes and lasts 30", () => {
+  it("a tap starts on the nearest half hour and lasts 30", () => {
     zone("Asia/Taipei");
     const day = dayWindow("2026-10-30", "Asia/Taipei", 0);
-    expect(slotAt(day, 14 * 60 + 6)).toMatchObject({ time: "14:00", until: "14:30" });
-    expect(slotAt(day, 14 * 60 + 8)).toMatchObject({ time: "14:15", until: "14:45" });
+    expect(slotAt(day, 14 * 60 + 14)).toMatchObject({ time: "14:00", until: "14:30" });
+    expect(slotAt(day, 14 * 60 + 16)).toMatchObject({ time: "14:30", until: "15:00" });
     expect(DEFAULT_SLOT_MINUTES).toBe(30);
   });
 
@@ -31,16 +31,16 @@ describe("position to time", () => {
     zone("Asia/Taipei");
     const day = dayWindow("2026-10-30", "Asia/Taipei", 0);
     expect(slotAt(day, -50)).toMatchObject({ time: "00:00" });
-    // the day ends at midnight: 23:45 has no end time, a line's times cannot say 24:00
-    expect(slotAt(day, 24 * 60)).toMatchObject({ time: "23:45", until: null });
-    expect(slotAt(day, 23 * 60 + 20)).toMatchObject({ time: "23:15", until: "23:45" });
+    // the day ends at midnight: 23:30 has no end time, a line's times cannot say 24:00
+    expect(slotAt(day, 24 * 60)).toMatchObject({ time: "23:30", until: null });
+    expect(slotAt(day, 23 * 60 + 10)).toMatchObject({ time: "23:00", until: "23:30" });
   });
 
   it("drops an end that would wrap past midnight on a late-starting day", () => {
     zone("Asia/Taipei");
     const day = dayWindow("2026-10-30", "Asia/Taipei", 4);
-    // 23:45 → 00:15 next calendar day: "00:15" is not later than "23:45" on the clock
-    expect(slotAt(day, 19 * 60 + 45)).toMatchObject({ time: "23:45", until: null });
+    // 23:30 → 00:00 next calendar day: "00:00" is not later than "23:30" on the clock
+    expect(slotAt(day, 19 * 60 + 30)).toMatchObject({ time: "23:30", until: null });
   });
 
   it("follows the wall clock over a daylight-saving change (25-hour day)", () => {

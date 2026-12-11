@@ -32,8 +32,8 @@
       "fixedLayer": 0
     },
     "journal-today": {
-      "mediaWidth": 1,
-      "viewportUnit": 4,
+      "mediaWidth": 0,
+      "viewportUnit": 2,
       "widthCheck": 2,
       "fixedLayer": 0
     },

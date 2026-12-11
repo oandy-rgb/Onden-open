@@ -88,6 +88,15 @@ export const TASK_ATTR = {
   doneAt: "_task_done_at",
 } as const;
 
+/** The reserved attribute keys of a note's weekly time slots (noteSchedule.ts; decision
+ *  docs/decisions/weekly-timetable-note-attribute.md). `schedule`: the slots, a NoteSchedule as JSON. `classNote`: on a
+ *  note made by 「開今天的課堂筆記」, which course note's slot and day it is for (classNoteKey), so the button finds it again
+ *  whatever its title. */
+export const SCHEDULE_ATTR = {
+  schedule: "_schedule",
+  classNote: "_class_note",
+} as const;
+
 /** Edge types a published page renders. The server's snapshot query takes
  *  exactly these; the app's `isPublishedEdge` applies the same rule. */
 export const PUBLISHED_EDGE_TYPES = ["knowledge_link", "suggested_link", "nav_link"] as const;

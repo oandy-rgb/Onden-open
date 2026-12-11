@@ -13,7 +13,9 @@
 //   P5  every malformed or over-cap origin list, a page that names other origins than the first line, a stamp past the number given for its origin, and a stamp of
 //       an origin nobody vouched for are refused with a code, and the database is as before (an empty shell that then joins);
 //   P6  the progress a node stored before the shape change is read as it is (sync_origins.have is per label since migration 206); the old one-number-per-origin
-//       form of `have` and of a bundle's header is refused with its own code, never read as labels.
+//       form of `have` and of a bundle's header is refused with its own code, never read as labels;
+//   P7  a row that is not in its table (a hanging attribute) has its creation and the fields that copy it on one page wherever the byte budget falls, so the
+//       joiner's count of parts (spine/stampParts.ts partsProblem, per page) does not refuse an honest snapshot; split by hand, the same page is refused.
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";
@@ -540,4 +542,44 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     expect(JSON.stringify(await everyStamp(b)) + JSON.stringify(await originsOfNode(b))).toBe(before);
     expect((await take(b, bundle)).rejected).toEqual([]);
   }, 900_000);
+
+  // Issue #2591 (CI seed 147964): a page ended right after a hanging attribute's `*`, so the fields that copy it opened the next page without it and the joiner
+  // counted them as three parts of a one-part write. The budget below makes the page end exactly there, whatever the ids and the random writes.
+  it("P7: a row that is not in its table keeps its creation and the fields that copy it on one page, wherever a page ends; split by hand, the page is refused", async () => {
+    const na = track(await openNode("a")), nb = track(await openNode("b"));
+    const world = await buildSourceWorld(na);
+    const a = peerOf("A", na, world);
+    await markWorld(a);
+    await fillFrom(nb, world, await capture(na, world, 12_000));
+    const b = peerOf("B", nb, world);
+    await admit(a, b);
+    const hung = await hangingAttribute(a, b);
+    const ofHung = (it: StampedPage["items"][number]) => it.kind === "life" && it.table === "node_attributes" && it.stamp.rowKey.startsWith(`${hung}/`);
+    const fieldOf = (it: StampedPage["items"][number]) => (it.kind === "life" ? it.stamp.field : "");
+
+    const whole = await capture(na, world, Number.MAX_SAFE_INTEGER);
+    expect(whole.pages).toHaveLength(1);
+    const items = whole.pages[0]!.items;
+    const star = items.findIndex((it) => ofHung(it) && fieldOf(it) === "*");
+    const copies = items.filter((it) => ofHung(it) && fieldOf(it) !== "*");
+    expect(star, "the hanging row's creation is sent as a life item").toBeGreaterThanOrEqual(0);
+    expect(copies.length, "with the fields it wrote").toBeGreaterThan(1);
+    // the size the exporter counts (services/stampedSnapshot.ts sizeOf) of every item up to and including the creation: the budget is reached exactly there
+    const budget = items.slice(0, star + 1).reduce((n, it) => n + new TextEncoder().encode(JSON.stringify(it)).length, 0);
+
+    const cap = await capture(na, world, budget);
+    const pagesOfHung = new Set(cap.pages.flatMap((p, i) => (p.items.some(ofHung) ? [i] : [])));
+    expect(pagesOfHung.size, "the creation and every field that copies it on one page").toBe(1);
+    const { peer: c } = await joinFrom("c", a, world, cap);
+    expect(await everyStamp(c)).toEqual(await everyStamp(a));
+
+    // negative control: the same snapshot with that page split by hand after the creation is refused by the door's count of parts, so the check above is live
+    const at = [...pagesOfHung][0]!;
+    const page = cap.pages[at]!;
+    const cut = page.items.findIndex((it) => ofHung(it) && fieldOf(it) === "*") + 1;
+    const split = [...cap.pages.slice(0, at), { ...page, items: page.items.slice(0, cut) }, { ...page, items: page.items.slice(cut) }, ...cap.pages.slice(at + 1)]
+      .map((p, i) => ({ ...p, page: i + 1 }));
+    const nd = track(await openNode("d"));
+    expect(await codeOf(fillFrom(nd, world, { ...cap, pages: split, summary: { ...cap.summary, pages: split.length } }))).toBe("join_stamp_shape");
+  }, 300_000);
 });

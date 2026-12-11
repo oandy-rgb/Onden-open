@@ -27,7 +27,10 @@ async function setUp(page: Page) {
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth(); // 0-based
   const ym = `${year}-${String(month + 1).padStart(2, "0")}`;
-  const monthsToDec = 11 - month;
+  // In December the coming 31 Dec would sit on the opening month itself (and be counted in its grid), so the boundary is then next
+  // year's: the year-end rows always land on a month of their own (red every December until 2026-12-10, issue #2573).
+  const endYear = month === 11 ? year + 1 : year;
+  const monthsToDec = 11 - month + (endYear - year) * 12;
   const tag = await (await page.request.post("/api/tags/import", { ...H, data: { name: `C06T${stamp}`, fields: [
     { name: "due", type: "date" },
     { name: "exam", type: "date" },
@@ -40,8 +43,8 @@ async function setUp(page: Page) {
     return n.id as string;
   };
   const idMid = await mk(`Mid15 ${stamp}`, `${ym}-15`, `${ym}-20`);
-  await mk(`Dec31 ${stamp}`, `${year}-12-31`);
-  await mk(`Jan01 ${stamp}`, `${year + 1}-01-01`);
+  await mk(`Dec31 ${stamp}`, `${endYear}-12-31`);
+  await mk(`Jan01 ${stamp}`, `${endYear + 1}-01-01`);
   await mk(`Undated ${stamp}`);
   for (let i = 1; i <= 5; i++) await mk(`Crowd${i} ${stamp}`, `${ym}-22`);
   const view = await (await page.request.post(`/api/tags/${tag.id}/views`, { ...H, data: { name: "Cal", layout: "calendar", visible_fields: ["title", "due"], layout_config: { date_field: "due" } } })).json();
@@ -66,14 +69,14 @@ async function setUp(page: Page) {
   const title = (p: Page) => p.locator(".cv-cal-title");
   const step = async (p: Page, label: "Next month" | "Previous month", n = 1) => { for (let i = 0; i < n; i++) await p.getByRole("button", { name: label }).click(); };
   const today = (p: Page) => p.locator(".cv-cal-today").click(); // the topbar has a 「Today」 of its own
-  return { stamp, year, month, ym, monthsToDec, tag, idMid, vPath, openCal, grid, title, step, today };
+  return { stamp, year, endYear, month, ym, monthsToDec, tag, idMid, vPath, openCal, grid, title, step, today };
 }
 
 test.describe("COL-06: saved-view calendar", () => {
   test.setTimeout(240_000);
 
   test("date change, year boundary, undated, crowded day, no-hint field, reopen, timezone, phone", async ({ page, browser }) => {
-    const { stamp, year, month, ym, monthsToDec, tag, idMid, vPath, openCal, grid, title, step, today } = await setUp(page);
+    const { stamp, year, endYear, month, ym, monthsToDec, tag, idMid, vPath, openCal, grid, title, step, today } = await setUp(page);
     await openCal(page);
 
     // The calendar opens on the workspace's current month (CalendarLayout.tsx: 「Open on the workspace's current month」), says which field
@@ -93,10 +96,10 @@ test.describe("COL-06: saved-view calendar", () => {
 
     // Year boundary: this month → December → January → 「Today」 brings back the current month.
     await step(page, "Next month", monthsToDec);
-    await expect(title(page)).toHaveText(monthName(year, 11));
+    await expect(title(page)).toHaveText(monthName(endYear, 11));
     expect(await grid(page)).toEqual({ "31": ["Dec31"] });
     await step(page, "Next month");
-    await expect(title(page)).toHaveText(monthName(year + 1, 0));
+    await expect(title(page)).toHaveText(monthName(endYear + 1, 0));
     expect(await grid(page)).toEqual({ "1": ["Jan01"] });
     await today(page);
     await expect(title(page)).toHaveText(monthName(year, month));
@@ -164,10 +167,10 @@ test.describe("COL-06: saved-view calendar", () => {
     await expect(title(lp)).toHaveText(monthName(year, month)); // the workspace's current month, not the browser's
     await expect.poll(() => grid(lp)).toEqual({ "9": ["Mid15"], "22": ["Crowd1", "Crowd2", "Crowd3", "+2 more"] });
     await step(lp, "Next month", monthsToDec);
-    await expect(title(lp)).toHaveText(monthName(year, 11));
+    await expect(title(lp)).toHaveText(monthName(endYear, 11));
     expect(await grid(lp)).toEqual({ "31": ["Dec31"] });
     await step(lp, "Next month");
-    await expect(title(lp)).toHaveText(monthName(year + 1, 0));
+    await expect(title(lp)).toHaveText(monthName(endYear + 1, 0));
     expect(await grid(lp)).toEqual({ "1": ["Jan01"] });
     await step(lp, "Previous month");
     expect(await grid(lp)).toEqual({ "31": ["Dec31"] });

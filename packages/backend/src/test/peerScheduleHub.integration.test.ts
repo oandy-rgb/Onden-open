@@ -124,10 +124,13 @@ describe.skipIf(!isTestDatabase())("which node runs the jobs with outside effect
   const ran: string[] = [];
   const job = onlyOnDuty(() => { ran.push("ran"); });
   const runs = async () => { ran.length = 0; await job(); return ran.length === 1; };
-  const device = async (duty: boolean, revoked = false) => {
+  /** Adds a paired device row and answers its node id. */
+  const device = async (duty: boolean, revoked = false): Promise<string> => {
+    const node = randomUUID();
     await q(`INSERT INTO sync_peers (workspace_id, peer_role, peer_node, own_node_at_pairing, name, kind, credential_hash, joined_cut, joined_from, duty_taken_at, revoked_at)
              VALUES ($1, 'device', $2, $3, '辦公室的筆電', 'desktop', $4, 1, $3, $5, $6)`,
-    [await getWorkspaceId(), randomUUID(), await localNodeId(), randomUUID(), duty ? new Date() : null, revoked ? new Date() : null]);
+    [await getWorkspaceId(), node, await localNodeId(), randomUUID(), duty ? new Date() : null, revoked ? new Date() : null]);
+    return node;
   };
 
   it("with the switch off every node runs them, as before the transport", async () => {
@@ -160,7 +163,7 @@ describe.skipIf(!isTestDatabase())("which node runs the jobs with outside effect
     const owner = await persistActor(ws, { id: "", name: "Owner", role: "admin", type: "human" });
     try {
       // the old id held the duty and was never removed (away too long, or two copies seen); the same computer paired again under a new id, holding nothing
-      await device(true);
+      const oldNode = await device(true);
       await device(false);
       expect(await runs()).toBe(false);
       const held = await dutyState(owner);
@@ -171,8 +174,7 @@ describe.skipIf(!isTestDatabase())("which node runs the jobs with outside effect
       expect(await takeDutyBack(owner, (held as { deviceId: string }).deviceId)).toEqual({ node: "server", where: "here", deviceName: null, deviceId: null });
       expect(await runs()).toBe(true);
       // a computer that still holds them says so at its next exchange and has them again (the owner's screen on the server says so)
-      const node = (await q<{ peer_node: string }>(`SELECT peer_node FROM sync_peers WHERE peer_role = 'device' LIMIT 1`)).rows[0]!.peer_node;
-      await peerCentre.records.noteDuty!({ workspaceId: ws, peerNode: node }, true);
+      await peerCentre.records.noteDuty!({ workspaceId: ws, peerNode: oldNode }, true);
       expect(await runs()).toBe(false);
       // only on the centre: a desktop that joined moves them from its own screen
       await q(`DELETE FROM sync_peers`);

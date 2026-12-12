@@ -36,8 +36,8 @@ const SEP = "\u0001";
 export const addressKey = (a: UnitAddress): string => `${a.table}${SEP}${a.row}${SEP}${a.field}`;
 export const parseAddress = (key: string): UnitAddress => { const [table, row, field] = key.split(SEP) as [string, string, string]; return { table, row, field }; };
 const rowKeyOf = (a: { table: string; row: string }): string => `${a.table}${SEP}${a.row}`;
-/** Each table's conflict rule (unit.ts `settleHeads`; the database end reads the same from dbUnits.ts `conflictRuleOf`). Unset: every head is kept. */
-export type ConflictRules = (table: string) => ConflictRule;
+/** Each unit's conflict rule, by its table and field (unit.ts `settleHeads`; the database end reads the same from dbUnits.ts `conflictRuleOf`). Unset: every head is kept. */
+export type ConflictRules = (table: string, field: string) => ConflictRule;
 const KEEP_EVERY_HEAD: ConflictRules = () => "keep";
 /** A JSON column's key as a field name. */
 export const keyField = (key: string): string => `key:${key}`;
@@ -85,7 +85,7 @@ export function effectiveUnit(store: Store, a: UnitAddress, rules: ConflictRules
   if (!facts.alive) return undefined;
   const now = (c: Cell) => shownIn(c, facts.gen) && !isEnded(facts, a.field, c);
   const cells = [...creationValues(facts.star, a.field, now), ...(store.get(addressKey(a)) ?? []).filter(now)];
-  return cells.length ? settleHeads(maximalHeads(cells), rules(a.table)) : undefined;
+  return cells.length ? settleHeads(maximalHeads(cells), rules(a.table, a.field)) : undefined;
 }
 
 const indexes = new WeakMap<Store, Map<string, Set<string>>>();
@@ -322,7 +322,7 @@ export function dismiss(store: Store, a: { table: string; row: string }, stamp: 
 /**
  * A person keeps writes of the row's `rescue` as a new row ("存成新筆記"): `to` is made with each chosen field's value (the winner where two were chosen; a removal
  * gives no value), and the chosen writes are set aside on the row, in the same change (one stamp). `to` is another row, not alive here; else nothing happens
- * (putting the writes back on the row itself is a new generation of it: §2.3, a later batch).
+ * (putting the writes back on the row itself is `putRescueBack`).
  */
 export function recover(store: Store, a: { table: string; row: string }, stamp: Stamp, chosen: readonly FieldCell[], to: { table: string; row: string }): Store {
   const taken = inRescue(store, a, chosen);
@@ -331,6 +331,24 @@ export function recover(store: Store, a: { table: string; row: string }, stamp: 
   for (const { field, cell } of [...taken].sort((x, y) => (inWinnerOrder([x.cell, y.cell])[0] === x.cell ? 1 : -1))) if (!cell.deleted) values[field] = cell.value!;
   const made = createRow(store, to, stamp, values);
   return made === store ? store : dismiss(made, a, stamp, taken);
+}
+
+/**
+ * A person puts writes of the row's `rescue` back on the row itself (「放回 <那一天> 的日記」, §2.3, the owner's question 8 丙): a row whose id is derived (a day
+ * note) that a device made again while it had not heard of the delete. `values` are what the person's write gives each field: the caller decides them from the
+ * chosen writes (a day note's text is the text of the generation it is in, with the rescued lines after it). One local change, one stamp: the row is made again
+ * when it is dead here (a new generation, one more than its even life: the same generation a device that reopens the day makes), or those fields are written in
+ * the generation it is in; and the chosen writes are set aside on the row (`dismiss`), so they leave the list on every node the change reaches. Nothing happens
+ * when none of `chosen` is in the list now.
+ * Example: putRescueBack(store, { table: "content_nodes", row: dayNoteId }, stamp, rescue(store, "content_nodes", dayNoteId), { body: "離線寫的\n" })
+ */
+export function putRescueBack(store: Store, a: { table: string; row: string }, stamp: Stamp, chosen: readonly FieldCell[], values: Fields): Store {
+  const taken = inRescue(store, a, chosen);
+  if (!taken.length) return store;
+  const written = factsOf(store, a.table, a.row).alive
+    ? Object.entries(values).reduce<Store>((st, [field, value]) => writeField(st, { ...a, field }, stamp, { value }), store)
+    : createRow(store, a, stamp, values);
+  return dismiss(written, a, stamp, taken);
 }
 
 /** The keys of a JSON column as they stand: key → value, for keys whose winning write is not a tombstone. */

@@ -20,7 +20,8 @@
 //
 // WHAT AN OUTCOME MEANS (§2.5; `kindOfOutcome`):
 //   done      the next on the clock; the failures count goes back to 0
-//   retry     no answer (no connection, time out, a fault): backoff 30 s, 1, 2, 4, 8, 16 minutes, at most 30 minutes, counted in `failures`
+//   retry     no answer (no connection, time out, a fault), or a bundle one end could not take because of a fault in its code (it goes through once that end is
+//             updated): backoff 30 s, 1, 2, 4, 8, 16 minutes, at most 30 minutes, counted in `failures`
 //   soon      the other end is busy taking a bundle or joining: again in a minute, not counted
 //   wait      something that may come right by itself (the clocks apart, another person in the workspace): asked again on the clock, so it goes on by itself once
 //             it holds again (§2.5 "假設恢復成立時自動接著交換")
@@ -64,6 +65,12 @@ const SOON_CODES = new Set(["peer_busy", "merge_not_open", "bundle_sender_joinin
 const WAIT_CODES = new Set(["peer_clock_apart", "stamp_clock_ahead", "peer_assumption_members", "peer_assumption_scope", "peer_assumption_tables", "peer_transport_off"]);
 /** No answer: the network's, never the centre's word. */
 const RETRY_CODES = new Set(["peer_unreachable"]);
+/** A bundle one end could not take because of a fault in that end's code (spine/receivedDerivation.ts `deriving`; services/stuckBundle.ts keeps on which notes):
+ *  the same bundle fails until that end runs a version without the fault, so it is offered again with the backoff of no answer, never stopped for good. */
+const AFTER_A_FIX_CODES = new Set(["bundle_derivation_failed"]);
+/** The centre refused a word of the version it had said it reads (services/peerExchange.ts PEER_EXCHANGE_VERSION): the device forgot that version and the next
+ *  exchange leaves the word out. Counted with the backoff like no answer, so a centre that keeps saying a version it does not read is not asked again and again. */
+const CENTRE_OLDER_CODES = new Set(["peer_centre_older"]);
 
 /** What an exchange's outcome means for the next (see the top). `null`: a fault that is no refusal (thrown), counted like no answer. Pure.
  *    kindOfOutcome({ done: false, step: "push", code: "peer_revoked" })   // "stop" */
@@ -71,7 +78,7 @@ function kindOfOutcome(outcome: Pick<ExchangeOutcome, "done"> & { code?: string 
   if (outcome === null) return "retry";
   if (outcome.done) return "done";
   const code = outcome.code ?? "";
-  if (RETRY_CODES.has(code)) return "retry";
+  if (RETRY_CODES.has(code) || AFTER_A_FIX_CODES.has(code) || CENTRE_OLDER_CODES.has(code)) return "retry";
   if (SOON_CODES.has(code)) return "soon";
   if (WAIT_CODES.has(code)) return "wait";
   return "stop";
@@ -97,7 +104,7 @@ export type HubScheduleRow = {
 
 /** The screen's view of the `hub` row (§5.1; @onden/markdown/contract PeerHubSync says each standing). Pure.
  *    hubSyncOf(row)   // { standing: "retrying", lastSyncAt: "2026-12-06T13:40:00.000Z", refusal: "peer_unreachable", nextTryAt: "…" } */
-export function hubSyncOf(row: HubScheduleRow): PeerHubSync {
+export function hubSyncOf(row: HubScheduleRow): Omit<PeerHubSync, "stuckOn"> {
   const lastSyncAt = row.last_success_at?.toISOString() ?? null;
   const nextTryAt = row.next_try_at?.toISOString() ?? null;
   const refusedLast = row.last_refusal_at !== null && row.last_refusal_code !== null && (row.last_success_at === null || row.last_refusal_at > row.last_success_at);

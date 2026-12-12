@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { type Store, createRow, deleteRow, mergeStore, rescue, writeField } from "../spine/stampedMerge/store.js";
 import { type Cell, type Stamp, stampKey } from "../spine/stampedMerge/unit.js";
-import { mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
+import { type HungGens, mergeRow, type RowState } from "../spine/stampedMerge/rows.js";
 
 const T0 = 1_700_000_000_000;
 const row = { table: "note", row: "n" };
@@ -21,10 +21,10 @@ function history() {
   const again = createRow(deleteRow(onA, row, st("A", 3)), row, st("A", 4), { title: "t2" });
   const store: Store = mergeStore(again, onB).store;
   // the database forms: A holds the delete beside the new creation and no field unit of the first generation (its purge took them; the new title follows its
-  // creation); B holds the first generation alive, with both changes as heads of the title. A delete says what it held per origin (migration 240's `meta.seen`).
+  // creation); B holds the first generation alive, with both changes as heads of the title. A delete says what it held per unit (migration 275's `meta.seen`).
   const c = (s: Stamp, gen: number, extra: Partial<Cell> = {}): Cell => ({ stamp: s, saw: {}, deleted: false, value: {}, gen, ...extra });
   const local: RowState = {
-    star: [c(st("A", 4), 2), c(st("A", 3), 1, { deleted: true, value: null, saw: { A: 1 }, meta: { seen: { A: 2 } } })],
+    star: [c(st("A", 4), 2), c(st("A", 3), 1, { deleted: true, value: null, saw: { A: 1 }, meta: { seen: { title: { A: 2 } } } })],
     own: new Map(), creation: new Map([["title", "t2"]]),
   };
   const incoming: RowState = {
@@ -55,7 +55,7 @@ describe("an earlier generation's writes, in the database form and the store", (
   });
   it("control: a delete that had held B's change too ends it, in both", () => {
     const { local, incoming } = history();
-    const held: RowState = { ...local, star: local.star!.map((x) => (x.deleted ? { ...x, meta: { seen: { A: 2, B: 1 } } } : x)) };
+    const held: RowState = { ...local, star: local.star!.map((x) => (x.deleted ? { ...x, meta: { seen: { title: { A: 2, B: 1 } } } } : x)) };
     const r = mergeRow(held, incoming);
     if ("rejected" in r) throw new Error(r.rejected);
     expect(r.earlier.get("title") ?? [], "nothing listed").toEqual([]);
@@ -82,7 +82,7 @@ describe("a later generation's write that arrives before its creation", () => {
     // what the database then holds of the row, with the delete and the creation arriving later
     const held: RowState = { star: r.star, own: new Map([["title", [...r.fields.get("title")!, ...r.pending.get("title")!]]]), creation: new Map([["title", "t"]]) };
     const later = mergeRow(held, {
-      star: [c(st("A", 4), 2), c(st("A", 3), 1, { deleted: true, value: null, saw: { A: 1 }, meta: { seen: { A: 2 } } })], own: new Map(), creation: new Map([["title", "t2"]]),
+      star: [c(st("A", 4), 2), c(st("A", 3), 1, { deleted: true, value: null, saw: { A: 1 }, meta: { seen: { title: { A: 2 } } } })], own: new Map(), creation: new Map([["title", "t2"]]),
     });
     if ("rejected" in later) throw new Error(later.rejected);
     expect(later.fields.get("title")!.map((x) => x.value), "the retitle of the second generation").toEqual(["A's second title"]);
@@ -93,5 +93,17 @@ describe("a later generation's write that arrives before its creation", () => {
     if ("rejected" in r) throw new Error(r.rejected);
     expect(r.fields.get("title")!.map((x) => x.value)).toEqual(["A's second title"]);
     expect(r.pending.size).toBe(0);
+  });
+});
+
+// 掛著的列在它筆記的刪除裡叫 `child:<表>:<列>:<單位>`：有 `deaths` 卻沒給 `child`，單位會被當成筆記自己同名的單位去查（屬性的 `type` 撞筆記的 `type`），
+// 判錯而且不報錯。所以型別讓 `deaths` 一定帶 `child`：把 rows.ts HungGens 的 `child` 改回選填，下面的 @ts-expect-error 就沒有錯可等，tsc 會失敗。
+describe("HungGens: a row judged by its notes' deaths names itself among their units", () => {
+  it("deaths need child (checked by tsc); a row that goes with its note has neither", () => {
+    // @ts-expect-error — deaths without child
+    const unnamed: HungGens = { gen: 1, deaths: { first: [] } };
+    const named: HungGens = { gen: 1, deaths: { first: [], child: "child:node_attributes:x:" } };
+    const goesWithNote: HungGens = { gen: 1 };
+    expect([unnamed.gen, named.gen, goesWithNote.gen]).toEqual([1, 1, 1]);
   });
 });

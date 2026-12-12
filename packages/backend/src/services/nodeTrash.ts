@@ -58,7 +58,8 @@ import {
 } from "./purgedContent.js";
 import type { PurgeItemResult, PurgePreview, PurgeResult } from "@onden/contract";
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
-import { keepWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../spine/stampedMerge/index.js";
+import { NOT_SYSTEM_NODE_SQL } from "../spine/reservedNodes.js";
+import { holdWhatHangsOnOwnPurge, keepWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../spine/stampedMerge/index.js";
 import { isTag } from "@onden/markdown/contract";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
@@ -407,10 +408,24 @@ async function purgeSubtree(workspaceId: string, nodeId: string): Promise<{ dele
   };
 }
 
+/** A row Onden keeps itself (reservedNodes.ts NOT_SYSTEM_NODE_SQL: Site Config and the rest of `source_type = 'system'`, and the
+ *  workspace-config tag) is never deleted for good: made again from its derived id on a device that had not heard of the delete, it
+ *  would be the same row of an earlier generation, whose writes no "save as a new note" can keep (proposal
+ *  permanent-delete-redesign-2026-12-03.md §2.3). Throws NodeTrashError 409 system_note when any of `ids` is one. Tags are refused
+ *  before this (purgeTarget: not_purgeable) and spaces are never purged (spaces.ts deletableSpace). */
+async function refuseSystemNotes(workspaceId: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const system = await db.selectFrom("content_nodes as n").select("n.id")
+    .where("n.workspace_id", "=", workspaceId).where("n.id", "in", ids).where(sql<boolean>`NOT ${sql.raw(NOT_SYSTEM_NODE_SQL("n"))}`)
+    .limit(1).executeTakeFirst();
+  if (system) throw new NodeTrashError(409, "a note Onden keeps itself is not deleted for good", "system_note");
+}
+
 async function buildPurgePreview(actor: ActorCtx, workspaceId: string, nodeId: string): Promise<PurgePreview & { space_id: string }> {
   const target = await purgeTarget(actor, workspaceId, nodeId);
   const under = await purgeSubtree(workspaceId, nodeId);
   const ids = [target.id, ...under.deleted.map((row) => row.id)];
+  await refuseSystemNotes(workspaceId, ids);
   const tasks = await taskNodeIdsAmong(workspaceId, ids);
   const content = await purgedContent(workspaceId, ids);
   const kept = await mediaStillReferenced(workspaceId, content.mediaFiles, ids, content.hashes);
@@ -453,7 +468,7 @@ export async function purgePreview(actor: ActorCtx, workspaceId: string, nodeId:
  *  Needs to manage the note's space (the owner in a shared space, the person
  *  in their personal one). Throws
  *  NodeTrashError 404 not_found (no such note — a second purge of the same
- *  id — or not readable), 409 not_deleted / not_purgeable /
+ *  id — or not readable), 409 not_deleted / not_purgeable / system_note /
  *  live_descendant, and 409 plan_changed when `expected` (PurgePreview.ids)
  *  is not exactly what would go now. */
 export async function purgeDeleted(
@@ -509,6 +524,7 @@ export async function purgeSpaceDeleted(actor: ActorCtx, workspaceId: string, sp
   if (rows.rows.some((row) => !row.deleted)) {
     throw new NodeTrashError(409, "the space still has notes that are not deleted", "live_descendant");
   }
+  await refuseSystemNotes(workspaceId, rows.rows.map((row) => row.id));
   return purgeRows(actor, workspaceId, spaceId, rows.rows.map((row) => row.id), "space.delete.purge");
 }
 
@@ -544,6 +560,8 @@ async function purgeRows(
       // the sub-board links other boards hold to it go here. (Stamped rows: a node that takes this purge by bundle takes these writes with it.)
       await db.deleteFrom("node_positions").where("workspace_id", "=", workspaceId).where("surface", "in", ids).execute();
       await db.updateTable("node_positions").set({ sub_canvas_id: null }).where("workspace_id", "=", workspaceId).where("sub_canvas_id", "in", ids).execute();
+      // and tell the delete what of those rows it holds (its `seen` names them; the cascade takes them before the delete is written)
+      await holdWhatHangsOnOwnPurge(workspaceId, ids, hanging);
       const deleted = await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [workspaceId, ids]);
       await keepWhatHangsOnOwnPurge(workspaceId, hanging);
       const mediaRemoved = await forgetPurgedNotes(workspaceId, ids, content);

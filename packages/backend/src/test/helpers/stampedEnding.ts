@@ -21,7 +21,8 @@
 //   3. a full resend (`resendAll`, the receiver as if it held nothing): nothing stored, nothing refused;
 //   4. every node's own state did not change through 2 and 3 (`fingerprint`: every table of the workspace, the stamps and heads too, before and after; not what the engine
 //      reports), and the stamps (saw, meta, kept values), the other heads (values) and every unit's value are the same on every node, in the owner's scope (`sameUnits`).
-//      Not whole rows across nodes: some columns are no unit and are each node's own or worked out later on purpose (README).
+//      Not whole rows across nodes: some columns are no unit and are each node's own or worked out later on purpose (README). Not the stamps of rows that never
+//      leave their node (spine/snapshotTables.ts stampMayLeaveSql: a temporary session's membership), which no other node can hold.
 // A test is left out only by ENDING_SKIPPED (meant to stay different: say why) or pinned by ENDING_FAILS (a finding with a README line: its ending must still fail) in
 // stampedEndingExceptions.ts, two lists that each only shrink.
 //
@@ -34,7 +35,7 @@ import { basename } from "node:path";
 import { q } from "../../db.js";
 import type { ChangeBundle } from "../../spine/snapshotSql.js";
 import { UNIT_SOURCES, labelsOf, quote, rowMatchOf, unitTextsSql } from "../../spine/stampedMerge/dbUnits.js";
-import { SNAPSHOT_SPECS, wholeWorkspace } from "../../spine/snapshotTables.js";
+import { SNAPSHOT_SPECS, stampMayLeaveSql, wholeWorkspace } from "../../spine/snapshotTables.js";
 import { localNodeId } from "../../spine/stamps.js";
 import { snapshotScopeFor } from "../../services/readPolicy.js";
 import { withActorReadSnapshot } from "../../services/actorReadSnapshot.js";
@@ -567,13 +568,26 @@ async function sameUnits(p: Peer): Promise<{ stamps: string[]; heads: string[]; 
     }
     return out.sort();
   }));
+  // a stamp that names a row which never leaves its node (a temporary session's membership: syncClasses.json neverLeaves) is carried by no snapshot, bundle or
+  // digest (spine/snapshotTables.ts stampMayLeaveSql, the one rule for that), so no other node can ever hold it: it is not compared here. Each node's own copy of it
+  // is still in its fingerprint (nothing may change it in the ending's last two steps); that it never leaves is sessionsStayOnTheirNode.integration.test.ts's
+  const staying = await onNode(p.node, async () => new Set((await q<{ k: string }>(
+    `SELECT s.table_name || ' ' || s.row_key || ' ' || s.field AS k FROM sync_stamps s WHERE s.workspace_id = $1 AND NOT (${stampMayLeaveSql("s")})`, [p.ws])).rows.map((r) => r.k)));
+  const leaving = (state.stamps as { table_name: string; row_key: string; field: string }[]).filter((x) => !staying.has(`${x.table_name} ${x.row_key} ${x.field}`));
   const texts = (xs: unknown) => (xs as unknown[]).map((x) => JSON.stringify(x)).sort();
-  return { stamps: texts(state.stamps), heads: texts(state.heads), values };
+  return { stamps: texts(leaving), heads: texts(state.heads), values };
 }
 
 /** The running test ran the ending itself (endExchange) on what it exchanged: nothing more is run after it (the negative control, whose nodes are left different on purpose). */
 export function endedByTheTest(): void {
   if (current) for (const e of current.events) e.consumed = true;
+}
+
+/** The running test (or the file's beforeAll) ran the ending itself (endExchange) on every exchange it had with `node`, and `node` takes part in nothing after: those
+ *  calls are ended, the others of the test are not (a test that builds such a node among other exchanges: helpers/rescueFromNode.ts). */
+export async function endedWith(node: RealNode): Promise<void> {
+  const id = await onNode(node, () => localNodeId());
+  for (const rec of [current, fileRecord]) for (const e of rec?.events ?? []) if (e.receiver === node || e.sender === id) e.consumed = true;
 }
 
 /** The error the ending of the running test found so far, taken (the negative control asserts it instead of failing). */

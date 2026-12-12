@@ -40,7 +40,17 @@ export function resolveNameClashes(items: readonly NameItem[], rule: NameRule): 
   return { shown, clashes };
 }
 
-/** Tags with the same name under one parent (4.2). The earlier-created keeps `#name`. Soft-deleted tags are left out by the caller: a deleted tag frees its name. */
+/**
+ * Tags with the same name under one parent (4.2). The owner's rule of 2026-12-09 (issue #2553) turns on WHO made them, one rule for both cases:
+ *   - one person's (on two devices, before they exchanged): ONE tag. A tag's id is derived from its place, its name and its maker (`derivedIdName.tag`), so
+ *     both devices made the same row, and the merge joins what each wrote on it unit by unit, the later write shown and the other kept as a conflict
+ *     (unit.ts mergeUnit; rules/tagMadeTwice.ts tells the person). This view never sees them: they are one row.
+ *   - two people's: two rows (their makers differ), BOTH kept. This view: the earlier-created keeps `#name`, the later is SHOWN as "name (2)", nothing renamed
+ *     in the data, and both are told (a merge or a rename is theirs to choose). Not done in the database yet: its unique index on live tag names refuses
+ *     such a bundle (`bundle_unique_clash`; README 「接上傳輸前必須完成」 says how it is to be relaxed; stampedSameNameTags pins it with `it.fails`).
+ * The same view covers a device whose derived id was taken (a trashed or renamed tag of that name: a random id). Soft-deleted tags are left out by the
+ * caller: a deleted tag frees its name.
+ */
 export const resolveTagNames = (tags: readonly { id: string; parent: string | null; name: string; created: Stamp }[]): NameResolution =>
   resolveNameClashes(tags.map((t) => ({ id: t.id, scope: t.parent ?? "", name: t.name, created: t.created })), { format: tagClashName });
 
@@ -64,3 +74,4 @@ export function resolveSlugs(items: readonly SlugItem[]): SlugResolution {
   const r = resolveNameClashes(items.map((i) => ({ id: i.id, scope: "", name: i.slug, created: i.created })), { rank, format: (n, k) => `${n}-${k}`, fold: (n) => n });
   return { ...r, publishedUrlChanged: [...r.shown.keys()].filter((id) => byId.get(id)!.published !== null).sort() };
 }
+

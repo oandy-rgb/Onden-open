@@ -3886,9 +3886,22 @@ INSERT INTO schema_migrations (version) VALUES ('262_stamp_generations') ON CONF
 INSERT INTO schema_migrations (version) VALUES ('263_sync_peers_duty') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('264_values_without_their_row') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('265_refs_read_at_read_time') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('266_note_version_generations') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('270_delete_seen_includes_what_heads_saw') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('272_own_delete_in_its_generation') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('273_purge_clears_only_ended') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('274_rescue_set_asides') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('275_delete_seen_per_field') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('283_sync_peers_centre_exchange_and_stuck') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('286_naming_notes_follow_through_domain') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('291_delete_takes_json_keys') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('292_reserved_role_is_derived') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('293_workspace_home_is_a_unit') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('294_events_written_at_index') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('295_note_touch_is_a_unit') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('296_hanging_rows_keep_their_notes') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('297_parent_names_a_generation') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('299_sync_join_history') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -9659,6 +9672,28 @@ CREATE OR REPLACE FUNCTION sync_stamp_may_keep_value(p_label text, p_field text)
   SELECT (sync_hangs_on_notes(p_label) = 0 AND sync_row_table(p_label) = p_label)
       OR p_label IN ('block_anchors', 'block_nodes', 'note_anchor_places');
 $$ LANGUAGE sql IMMUTABLE;
+
+-- 266: every version of a note says which generation of the note it was made in (db/migrations/266_note_version_generations.sql)
+ALTER TABLE note_versions ADD COLUMN IF NOT EXISTS gen integer NOT NULL DEFAULT 0;
+ALTER TABLE note_versions DROP CONSTRAINT IF EXISTS note_versions_gen_positive;
+ALTER TABLE note_versions ADD CONSTRAINT note_versions_gen_positive CHECK (gen >= 1);
+
+CREATE OR REPLACE FUNCTION note_version_gen_fill() RETURNS trigger AS $$
+DECLARE
+  now_gen int := sync_note_gen(NEW.workspace_id, NEW.note_id);
+BEGIN
+  IF NEW.gen IS NULL OR NEW.gen = 0 THEN
+    NEW.gen := now_gen;
+  ELSIF NEW.gen <> now_gen THEN
+    RAISE EXCEPTION 'a version of generation % of a note that is in generation % here is not stored', NEW.gen, now_gen USING ERRCODE = 'OD266';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS note_versions_gen_fill ON note_versions;
+CREATE TRIGGER note_versions_gen_fill BEFORE INSERT ON note_versions FOR EACH ROW EXECUTE FUNCTION note_version_gen_fill();
+
 -- 270: what a permanent delete had seen includes what the writes it held had seen (db/migrations/270_delete_seen_includes_what_heads_saw.sql)
 -- Migration 240's sync_row_seen, with what the row's stamps and heads had seen (`saws`) in each origin's number.
 CREATE OR REPLACE FUNCTION sync_row_seen(p_ws uuid, p_table text, p_key text) RETURNS jsonb AS $$
@@ -9679,6 +9714,7 @@ CREATE OR REPLACE FUNCTION sync_row_seen(p_ws uuid, p_table text, p_key text) RE
     'seen', COALESCE((SELECT jsonb_object_agg(origin, m) FROM (SELECT origin, max(seq) AS m FROM seen GROUP BY origin) x), '{}'::jsonb),
     'heads', COALESCE((SELECT jsonb_object_agg(field, hs) FROM (SELECT field, jsonb_agg(jsonb_build_array(origin, seq) ORDER BY origin, seq) AS hs FROM u GROUP BY field) y), '{}'::jsonb));
 $$ LANGUAGE sql STABLE;
+
 -- 272: a node's own permanent delete is written in the generation it ends (db/migrations/272_own_delete_in_its_generation.sql)
 -- Migration 264's sync_stamp_put_over, with the replaced heads taken out after the stamp row is written (the generation trigger reads the life before the write).
 CREATE OR REPLACE FUNCTION sync_stamp_put_over(p_ws uuid, p_table text, p_key text, p_field text, p_deleted boolean, s jsonb, p_old text, p_old_known boolean, p_meta jsonb DEFAULT NULL) RETURNS void AS $$
@@ -10036,3 +10072,789 @@ BEGIN
   RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
+
+-- 274: what a person set aside of a row's rescue is stored and carried as the row's `*dismissed` unit (db/migrations/274_rescue_set_asides.sql)
+CREATE OR REPLACE FUNCTION sync_stamp_row_deleted(p_ws uuid, p_table text, p_key text, p_notes uuid[] DEFAULT NULL) RETURNS void AS $$
+DECLARE v_seen jsonb; v_gen int; f record; h record;
+BEGIN
+  IF sync_hangs_on_notes(p_table) > 0 THEN
+    -- 1. a merge: what of a row that hangs on notes stays is the merge's (dbRows.ts)
+    IF sync_import_active(p_ws) THEN RETURN; END IF;
+    -- 2. this node deleted a note it hangs on for good: the local clean-up (every write of it here, the delete held)
+    IF EXISTS (SELECT 1 FROM unnest(COALESCE(p_notes, '{}'::uuid[])) n WHERE n IS NOT NULL AND NOT EXISTS (SELECT 1 FROM content_nodes c WHERE c.id = n)) THEN
+      DELETE FROM sync_stamps WHERE workspace_id = p_ws AND (table_name = p_table OR sync_row_table(table_name) = p_table) AND row_key = p_key;
+      DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND (table_name = p_table OR sync_row_table(table_name) = p_table) AND row_key = p_key;
+      RETURN;
+    END IF;
+  END IF;
+  -- 3. a delete: `*` a tombstone with what the deleter held, the fields' stamps of the generation it ends gone
+  v_seen := sync_row_seen(p_ws, p_table, p_key); -- before the fields' stamps go
+  IF sync_hangs_on_notes(p_table) > 0 THEN
+    DELETE FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field NOT IN ('*', '*dismissed');
+    DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field NOT IN ('*', '*dismissed');
+  ELSE
+    v_gen := GREATEST(1, (sync_row_life(p_ws, p_table, p_key) + 1) / 2);
+    DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field NOT IN ('*', '*dismissed') AND COALESCE(gen, v_gen) = v_gen;
+    FOR f IN DELETE FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field NOT IN ('*', '*dismissed') AND COALESCE(gen, v_gen) = v_gen RETURNING field LOOP
+      -- the field's writes of other generations (its rescue): the first of them in winner order takes the stamp row, with its value
+      SELECT * INTO h FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = f.field
+       ORDER BY (origin = 'genesis'), hlc_wall DESC, hlc_counter DESC, origin DESC, seq DESC LIMIT 1;
+      IF FOUND THEN
+        DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = f.field AND origin = h.origin AND seq = h.seq;
+        INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value, parts, gen, gen_other)
+        VALUES (p_ws, p_table, p_key, f.field, h.origin, h.seq, h.hlc_wall, h.hlc_counter, h.author, h.device, h.deleted, h.saw, h.meta,
+                CASE WHEN h.deleted THEN NULL WHEN h.valueless THEN '{"none": true}'::jsonb ELSE jsonb_build_object('text', h.value) END, h.parts, h.gen, h.gen_other);
+      END IF;
+    END LOOP;
+  END IF;
+  PERFORM sync_stamp_put_over(p_ws, p_table, p_key, '*', true, sync_stamp_current(p_ws), NULL, false, v_seen);
+END;
+$$ LANGUAGE plpgsql;
+
+-- 275: what a permanent delete had seen is stored per field, the form the merge core keeps (db/migrations/275_delete_seen_per_field.sql)
+CREATE OR REPLACE FUNCTION sync_unit_fields(p_label text) RETURNS text[] AS $$
+  SELECT CASE p_label
+    WHEN 'workspaces' THEN ARRAY['time_zone', 'day_start']
+    WHEN 'actors' THEN ARRAY['name', 'write']
+    WHEN 'spaces' THEN ARRAY['name', 'kind', 'owner', 'deleted', 'sealing']
+    WHEN 'space_members' THEN ARRAY['permission']
+    WHEN 'content_nodes' THEN ARRAY['title', 'body', 'parent', 'sort', 'hidden', 'space', 'deleted', 'slug', 'color', 'type', 'presentation']
+    WHEN 'node_attributes' THEN ARRAY['value', 'type', 'inheritable']
+    WHEN 'node_edges' THEN ARRAY['status']
+    WHEN 'note_pointers' THEN ARRAY['sort', 'prefix']
+    WHEN 'node_positions' THEN ARRAY['position', 'look', 'sub_canvas']
+    WHEN 'note_anchor_places' THEN ARRAY['places']
+    WHEN 'block_anchors' THEN ARRAY['note']
+    WHEN 'block_nodes' THEN ARRAY['note', 'anchor', 'ref', 'task', 'detached']
+    WHEN 'function_refs' THEN ARRAY['function', 'instance', 'holder', 'space']
+    WHEN 'rss_subscriptions' THEN ARRAY['title', 'url', 'space', 'interval', 'auto_tag', 'embed', 'dismiss', 'default_tags', 'default_parent', 'fulltext', 'voice', 'display']
+    WHEN 'rss_mutes' THEN ARRAY['keyword', 'source', 'expires']
+    WHEN 'rss_seen' THEN ARRAY['seen']
+    WHEN 'external_calendars' THEN ARRAY['name', 'color', 'enabled']
+    WHEN 'actor_module_settings' THEN ARRAY['settings']
+    WHEN 'ai_edit_suggestion_items' THEN ARRAY['decision', 'accepted']
+    WHEN 'actor_prefs' THEN ARRAY['value']
+    WHEN 'review_states' THEN ARRAY['progress']
+    WHEN 'focus_sessions' THEN ARRAY['session']
+    WHEN 'block_link_bindings' THEN ARRAY['anchor']
+    WHEN 'stickers' THEN ARRAY['name', 'set', 'fav', 'deleted']
+    ELSE ARRAY[]::text[] END;
+$$ LANGUAGE sql IMMUTABLE;
+
+-- What this node holds of generation (gen, gen_other) of a row, per unit (the header). The writes are the unit's stamp row and heads of that generation; a genesis
+-- head is named by its hash (unit.ts genesisName), a genesis `*` by the hash of `{}`; a genesis value on a field's stamp row is not named (the header).
+CREATE OR REPLACE FUNCTION sync_row_held(p_ws uuid, p_table text, p_key text, p_gen int, p_gen_other int, p_with_star boolean) RETURNS jsonb AS $$
+  WITH labels AS (SELECT l FROM unnest(sync_carried_labels()) l WHERE sync_row_table(l) = p_table UNION SELECT p_table),
+  w AS (
+    SELECT table_name, field, origin, seq, saw, deleted, NULL::text AS content_hash FROM sync_stamps
+     WHERE workspace_id = p_ws AND table_name IN (SELECT l FROM labels) AND row_key = p_key AND field <> '*dismissed'
+       AND gen = p_gen AND (p_gen_other IS NULL OR gen_other IS NOT DISTINCT FROM p_gen_other)
+    UNION ALL
+    SELECT table_name, field, origin, seq, saw, deleted, content_hash FROM sync_stamp_heads
+     WHERE workspace_id = p_ws AND table_name IN (SELECT l FROM labels) AND row_key = p_key AND field <> '*dismissed'
+       AND gen = p_gen AND (p_gen_other IS NULL OR gen_other IS NOT DISTINCT FROM p_gen_other)),
+  named AS (
+    SELECT CASE WHEN table_name = p_table THEN field ELSE table_name || ':' || field END AS unit, origin, seq, saw, deleted, field = '*' AND table_name = p_table AS star,
+           CASE WHEN origin <> 'genesis' THEN origin
+                WHEN content_hash IS NOT NULL AND content_hash <> '' THEN 'genesis:' || content_hash
+                WHEN field = '*' THEN 'genesis:' || sync_genesis_hash('j:{}') END AS name
+      FROM w),
+  entries AS (
+    -- each write of a unit, and what it had seen
+    SELECT unit, name, CASE WHEN origin = 'genesis' THEN 0 ELSE seq END AS n FROM named WHERE name IS NOT NULL AND (p_with_star OR NOT star)
+    UNION ALL
+    SELECT x.unit, e.key, e.value::text::bigint FROM named x, jsonb_each(x.saw) e WHERE (p_with_star OR NOT x.star) AND jsonb_typeof(e.value) = 'number'
+    UNION ALL
+    -- a creation of the generation gives every field that follows it its value (store.ts creationValues: its stamp, an empty saw)
+    SELECT f, c.name, c.seq FROM named c, unnest(sync_unit_fields(sync_row_table(p_table))) f WHERE c.star AND NOT c.deleted AND c.origin <> 'genesis'),
+  per AS (SELECT unit, name, max(n) AS n FROM entries GROUP BY unit, name)
+  SELECT COALESCE(jsonb_object_agg(unit, saw), '{}'::jsonb) FROM (SELECT unit, jsonb_object_agg(name, n) AS saw FROM per GROUP BY unit) y;
+$$ LANGUAGE sql STABLE;
+
+-- A delete's `meta`: what this node holds of the generation it ends, per unit, and for a note the units of the rows that hang on it as the purge handed them over.
+CREATE OR REPLACE FUNCTION sync_row_seen(p_ws uuid, p_table text, p_key text) RETURNS jsonb AS $$
+  SELECT jsonb_build_object('seen', sync_row_held(p_ws, p_table, p_key, g.gen, g.gen_other, false)
+    || CASE WHEN p_table = 'content_nodes'
+            THEN COALESCE(NULLIF(current_setting('onden.held_hanging', true), '')::jsonb -> p_key, '{}'::jsonb) ELSE '{}'::jsonb END)
+    FROM sync_write_gen(p_ws, p_table, p_key, '*', true) g;
+$$ LANGUAGE sql STABLE;
+
+-- the tombstones in the old form (the header)
+UPDATE sync_stamps s SET meta = (s.meta - 'heads') || jsonb_build_object('seen', (
+    SELECT COALESCE(jsonb_object_agg(f, s.meta -> 'seen'), '{}'::jsonb) FROM (
+      SELECT unnest(sync_unit_fields(sync_row_table(s.table_name))) AS f
+      UNION SELECT k FROM jsonb_object_keys(COALESCE(s.meta -> 'heads', '{}'::jsonb)) k WHERE k NOT IN ('*', '*dismissed')) fs))
+ WHERE s.field = '*' AND s.deleted AND jsonb_typeof(s.meta -> 'seen') = 'object'
+   AND EXISTS (SELECT 1 FROM jsonb_each(s.meta -> 'seen') e WHERE jsonb_typeof(e.value) = 'number');
+UPDATE sync_stamp_heads s SET meta = (s.meta - 'heads') || jsonb_build_object('seen', (
+    SELECT COALESCE(jsonb_object_agg(f, s.meta -> 'seen'), '{}'::jsonb) FROM (
+      SELECT unnest(sync_unit_fields(sync_row_table(s.table_name))) AS f
+      UNION SELECT k FROM jsonb_object_keys(COALESCE(s.meta -> 'heads', '{}'::jsonb)) k WHERE k NOT IN ('*', '*dismissed')) fs))
+ WHERE s.field = '*' AND s.deleted AND jsonb_typeof(s.meta -> 'seen') = 'object'
+   AND EXISTS (SELECT 1 FROM jsonb_each(s.meta -> 'seen') e WHERE jsonb_typeof(e.value) = 'number');
+-- 283: the exchange version a device's centre speaks, and the last bundle of a peer this node could not take (db/migrations/283_sync_peers_centre_exchange_and_stuck.sql)
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS centre_exchange integer;
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS stuck_bundle jsonb;
+-- 286: a note made here again takes back the notes that name it through the domain operation, not a trigger (db/migrations/286_naming_notes_follow_through_domain.sql)
+DROP TRIGGER IF EXISTS content_nodes_children_follow ON content_nodes;
+DROP FUNCTION IF EXISTS content_nodes_children_follow();
+-- 291: a row deleted here takes the stamps of its JSON columns' keys with it, and stamps no removal of each key (db/migrations/291_delete_takes_json_keys.sql)
+CREATE OR REPLACE FUNCTION sync_stamp_row_deleted(p_ws uuid, p_table text, p_key text, p_notes uuid[] DEFAULT NULL) RETURNS void AS $$
+DECLARE v_seen jsonb; v_gen int; f record; h record;
+BEGIN
+  IF sync_hangs_on_notes(p_table) > 0 THEN
+    -- 1. a merge: what of a row that hangs on notes stays is the merge's (dbRows.ts)
+    IF sync_import_active(p_ws) THEN RETURN; END IF;
+    -- 2. this node deleted a note it hangs on for good: the local clean-up (every write of it here, the delete held)
+    IF EXISTS (SELECT 1 FROM unnest(COALESCE(p_notes, '{}'::uuid[])) n WHERE n IS NOT NULL AND NOT EXISTS (SELECT 1 FROM content_nodes c WHERE c.id = n)) THEN
+      DELETE FROM sync_stamps WHERE workspace_id = p_ws AND (table_name = p_table OR sync_row_table(table_name) = p_table) AND row_key = p_key;
+      DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND (table_name = p_table OR sync_row_table(table_name) = p_table) AND row_key = p_key;
+      RETURN;
+    END IF;
+  END IF;
+  -- 3. a delete: `*` a tombstone with what the deleter held, the fields' stamps of the generation it ends gone, its JSON columns' keys among them
+  v_seen := sync_row_seen(p_ws, p_table, p_key); -- before the fields' stamps go
+  IF sync_hangs_on_notes(p_table) > 0 THEN
+    DELETE FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field NOT IN ('*', '*dismissed');
+    DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field NOT IN ('*', '*dismissed');
+    -- its JSON columns' keys (labels `<table>.<column>`)
+    DELETE FROM sync_stamps WHERE workspace_id = p_ws AND table_name <> p_table AND sync_row_table(table_name) = p_table AND row_key = p_key;
+    DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name <> p_table AND sync_row_table(table_name) = p_table AND row_key = p_key;
+  ELSE
+    v_gen := GREATEST(1, (sync_row_life(p_ws, p_table, p_key) + 1) / 2);
+    DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field NOT IN ('*', '*dismissed') AND COALESCE(gen, v_gen) = v_gen;
+    FOR f IN DELETE FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field NOT IN ('*', '*dismissed') AND COALESCE(gen, v_gen) = v_gen RETURNING field LOOP
+      -- the field's writes of other generations (its rescue): the first of them in winner order takes the stamp row, with its value
+      SELECT * INTO h FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = f.field
+       ORDER BY (origin = 'genesis'), hlc_wall DESC, hlc_counter DESC, origin DESC, seq DESC LIMIT 1;
+      IF FOUND THEN
+        DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = f.field AND origin = h.origin AND seq = h.seq;
+        INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta, kept_value, parts, gen, gen_other)
+        VALUES (p_ws, p_table, p_key, f.field, h.origin, h.seq, h.hlc_wall, h.hlc_counter, h.author, h.device, h.deleted, h.saw, h.meta,
+                CASE WHEN h.deleted THEN NULL WHEN h.valueless THEN '{"none": true}'::jsonb ELSE jsonb_build_object('text', h.value) END, h.parts, h.gen, h.gen_other);
+      END IF;
+    END LOOP;
+    -- its JSON columns' keys of that generation (labels `<table>.<column>`)
+    DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name <> p_table AND sync_row_table(table_name) = p_table AND row_key = p_key AND COALESCE(gen, v_gen) = v_gen;
+    DELETE FROM sync_stamps WHERE workspace_id = p_ws AND table_name <> p_table AND sync_row_table(table_name) = p_table AND row_key = p_key AND COALESCE(gen, v_gen) = v_gen;
+  END IF;
+  PERFORM sync_stamp_put_over(p_ws, p_table, p_key, '*', true, sync_stamp_current(p_ws), NULL, false, v_seen);
+END;
+$$ LANGUAGE plpgsql;
+
+-- A JSON column's units (migration 199), but a DELETE stamps nothing (the header): only its structure lines, as before.
+CREATE OR REPLACE FUNCTION sync_stamp_json_trigger() RETURNS trigger AS $$
+DECLARE
+  o jsonb;
+  n jsonb;
+  ws uuid;
+  rkey text;
+  u record;
+  s jsonb;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN o := sync_column_jsonb(OLD, TG_ARGV[3]); END IF;
+  IF TG_OP <> 'DELETE' THEN n := sync_column_jsonb(NEW, TG_ARGV[3]); END IF;
+  IF o IS NOT DISTINCT FROM n THEN RETURN NULL; END IF;
+  IF TG_OP = 'DELETE' THEN ws := sync_workspace(OLD, TG_ARGV[2]); rkey := sync_column(OLD, TG_ARGV[1]);
+  ELSE ws := sync_workspace(NEW, TG_ARGV[2]); rkey := sync_column(NEW, TG_ARGV[1]); END IF;
+  IF ws IS NULL THEN RETURN NULL; END IF; -- the workspace is already gone
+  IF TG_OP = 'DELETE' THEN
+    IF TG_ARGV[6] <> '' THEN
+      FOR u IN SELECT k, v FROM sync_json_units(o, TG_ARGV[4]) LOOP
+        IF s IS NULL THEN s := sync_stamp_current(ws); END IF;
+        PERFORM sync_structure_put(ws, TG_ARGV[6], rkey, TG_ARGV[7] || u.k, u.v::text, NULL, s, false);
+      END LOOP;
+    END IF;
+    RETURN NULL;
+  END IF;
+  PERFORM sync_stamp_json_diff(ws, TG_ARGV[0], rkey, TG_ARGV[4], TG_ARGV[5], TG_ARGV[6], TG_ARGV[7], o, n);
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 292: a tag's claim of a reserved role is a unit (written_reserved_key); the role a tag has is settled from the claims (db/migrations/292_reserved_role_is_derived.sql)
+ALTER TABLE content_nodes ADD COLUMN IF NOT EXISTS written_reserved_key text;
+-- (only while no trigger watches the new column, i.e. on the first run, as 235 did for written_slug)
+UPDATE content_nodes SET written_reserved_key = reserved_key WHERE written_reserved_key IS DISTINCT FROM reserved_key
+   AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'content_nodes_written_reserved' AND tgrelid = 'content_nodes'::regclass);
+
+-- the notes the rule reads: every claimant, and every note that shows a role (a handful per workspace)
+CREATE INDEX IF NOT EXISTS content_nodes_reserved_claims_idx ON content_nodes (workspace_id) WHERE reserved_key IS NOT NULL OR written_reserved_key IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION content_nodes_written_reserved() RETURNS trigger AS $$
+BEGIN
+  IF sync_import_active(NEW.workspace_id) OR current_setting('onden.reserved_settle', true) = 'on' THEN RETURN NEW; END IF;
+  IF TG_OP = 'INSERT' OR NEW.reserved_key IS DISTINCT FROM OLD.reserved_key THEN NEW.written_reserved_key := NEW.reserved_key; END IF;
+  -- a note brought back from the trash keeps its claim, but another live note may have the role now: it shows none until the rule, after this write, decides
+  -- (the unique index counts live notes only)
+  IF TG_OP = 'UPDATE' AND OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL AND NEW.reserved_key IS NOT NULL
+     AND EXISTS (SELECT 1 FROM content_nodes o WHERE o.workspace_id = NEW.workspace_id AND o.reserved_key = NEW.reserved_key AND o.deleted_at IS NULL AND o.id <> NEW.id) THEN
+    NEW.reserved_key := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+-- (only rows that hold a role, or are given or lose one, run it: a delete or restore of any other note does not)
+CREATE OR REPLACE TRIGGER content_nodes_written_reserved_insert BEFORE INSERT ON content_nodes FOR EACH ROW
+  WHEN (NEW.reserved_key IS NOT NULL OR NEW.written_reserved_key IS NOT NULL) EXECUTE FUNCTION content_nodes_written_reserved();
+CREATE OR REPLACE TRIGGER content_nodes_written_reserved BEFORE UPDATE OF reserved_key, deleted_at ON content_nodes FOR EACH ROW
+  WHEN (OLD.reserved_key IS DISTINCT FROM NEW.reserved_key OR NEW.reserved_key IS NOT NULL) EXECUTE FUNCTION content_nodes_written_reserved();
+
+-- The one rule (header), for every note of the workspace that claims a role or shows one. In the caller's transaction; the writes are no person's
+-- (onden.reserved_settle): they write reserved_key only, which no stamp trigger watches.
+CREATE OR REPLACE FUNCTION content_nodes_settle_reserved(p_ws uuid) RETURNS void AS $$
+DECLARE v_clear uuid[]; v_ids uuid[]; v_wants text[];
+BEGIN
+  WITH claim AS (
+    SELECT c.id, c.reserved_key AS shown, c.written_reserved_key AS w, c.deleted_at IS NULL AS live,
+           row_number() OVER (PARTITION BY c.written_reserved_key, c.deleted_at IS NULL
+                              ORDER BY COALESCE(cl.wall, 0), COALESCE(cl.counter, 0), cl.origin COLLATE "C" NULLS FIRST, COALESCE(cl.seq, 0), c.id::text COLLATE "C") AS rank
+      FROM content_nodes c
+      -- the claim's stamp: the winning head of the unit `reserved` (its stamp row), or the creation's when the claim came with it (the field follows `*`). A stamp
+      -- of the unit from another generation of the row is no claim of this one (a note made again under its id: its earlier generation's writes stay on their stamps)
+      LEFT JOIN LATERAL (SELECT s.hlc_wall AS wall, s.hlc_counter AS counter, s.origin, s.seq FROM sync_stamps s
+                          WHERE s.workspace_id = p_ws AND s.table_name = 'content_nodes' AND s.row_key = c.id::text
+                            AND (s.field = '*' OR (s.field = 'reserved' AND COALESCE(s.gen, 1) = COALESCE(
+                                  (SELECT g.gen FROM sync_stamps g WHERE g.workspace_id = p_ws AND g.table_name = 'content_nodes' AND g.row_key = c.id::text AND g.field = '*'), 1)))
+                          ORDER BY (s.field = 'reserved') DESC LIMIT 1) cl ON true
+     WHERE c.workspace_id = p_ws AND (c.reserved_key IS NOT NULL OR c.written_reserved_key IS NOT NULL)
+  ), wanted AS (
+    SELECT id, shown, CASE WHEN w IS NULL THEN NULL WHEN NOT live OR rank = 1 THEN w END AS want FROM claim
+  )
+  SELECT array_agg(id ORDER BY id) FILTER (WHERE shown IS NOT NULL AND shown IS DISTINCT FROM want),
+         array_agg(id ORDER BY id) FILTER (WHERE want IS NOT NULL AND shown IS DISTINCT FROM want),
+         array_agg(want ORDER BY id) FILTER (WHERE want IS NOT NULL AND shown IS DISTINCT FROM want)
+    INTO v_clear, v_ids, v_wants FROM wanted;
+  IF v_clear IS NULL AND v_ids IS NULL THEN RETURN; END IF;
+  PERFORM set_config('onden.reserved_settle', 'on', true);
+  -- every note that changes lets go of its role first, so none of them stands in another's way (a role is unique among the live notes)
+  UPDATE content_nodes SET reserved_key = NULL WHERE workspace_id = p_ws AND id = ANY(COALESCE(v_clear, '{}'));
+  UPDATE content_nodes c SET reserved_key = v.want FROM unnest(COALESCE(v_ids, '{}'), COALESCE(v_wants, '{}')) AS v(id, want) WHERE c.workspace_id = p_ws AND c.id = v.id;
+  PERFORM set_config('onden.reserved_settle', '', true);
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION content_nodes_reserved_inputs_changed() RETURNS trigger AS $$
+DECLARE v_ws uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.workspace_id ELSE NEW.workspace_id END;
+BEGIN
+  IF sync_import_active(v_ws) OR current_setting('onden.reserved_settle', true) = 'on' THEN RETURN NULL; END IF;
+  PERFORM content_nodes_settle_reserved(v_ws);
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+-- named to run AFTER the stamp triggers of content_nodes (AFTER row triggers run in name order: `then` after `sync_stamp_*`), so the rule reads the claim this
+-- very write makes. Only notes that claim a role, before or after the write, fire them.
+CREATE OR REPLACE TRIGGER content_nodes_then_settle_reserved AFTER UPDATE OF reserved_key, written_reserved_key, deleted_at ON content_nodes FOR EACH ROW
+  WHEN (OLD.written_reserved_key IS NOT NULL OR NEW.written_reserved_key IS NOT NULL) EXECUTE FUNCTION content_nodes_reserved_inputs_changed();
+CREATE OR REPLACE TRIGGER content_nodes_then_settle_reserved_insert AFTER INSERT ON content_nodes FOR EACH ROW
+  WHEN (NEW.written_reserved_key IS NOT NULL) EXECUTE FUNCTION content_nodes_reserved_inputs_changed();
+CREATE OR REPLACE TRIGGER content_nodes_then_settle_reserved_delete AFTER DELETE ON content_nodes FOR EACH ROW
+  WHEN (OLD.written_reserved_key IS NOT NULL AND OLD.deleted_at IS NULL) EXECUTE FUNCTION content_nodes_reserved_inputs_changed();
+
+-- The unit `reserved` (written_reserved_key) in the stamp triggers of content_nodes: migration 254's three triggers with one field more.
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_insert AFTER INSERT ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_update AFTER UPDATE ON content_nodes FOR EACH ROW
+  WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.markdown IS DISTINCT FROM NEW.markdown
+     OR OLD.parent_id IS DISTINCT FROM NEW.parent_id OR OLD.order_key IS DISTINCT FROM NEW.order_key
+     OR OLD.hidden IS DISTINCT FROM NEW.hidden OR OLD.space_id IS DISTINCT FROM NEW.space_id
+     OR OLD.written_space_id IS DISTINCT FROM NEW.written_space_id
+     OR (OLD.deleted_at IS NULL) IS DISTINCT FROM (NEW.deleted_at IS NULL)
+     OR OLD.written_slug IS DISTINCT FROM NEW.written_slug
+     OR OLD.tag_color IS DISTINCT FROM NEW.tag_color OR OLD.node_type IS DISTINCT FROM NEW.node_type
+     OR OLD.presentation IS DISTINCT FROM NEW.presentation
+     OR OLD.written_reserved_key IS DISTINCT FROM NEW.written_reserved_key)
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_delete AFTER DELETE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+
+-- The unit `reserved` among the fields that follow a note's creation (275 sync_unit_fields, word for word but for 'reserved'): a delete's `seen` names what it held
+-- of each unit (275 sync_row_held), and a claim that came with the creation is held through it. Kept equal to dbUnits.ts UNIT_SOURCES `fields`
+-- (stampedDeleteSeen.integration.test.ts).
+CREATE OR REPLACE FUNCTION sync_unit_fields(p_label text) RETURNS text[] AS $$
+  SELECT CASE p_label
+    WHEN 'workspaces' THEN ARRAY['time_zone', 'day_start']
+    WHEN 'actors' THEN ARRAY['name', 'write']
+    WHEN 'spaces' THEN ARRAY['name', 'kind', 'owner', 'deleted', 'sealing']
+    WHEN 'space_members' THEN ARRAY['permission']
+    WHEN 'content_nodes' THEN ARRAY['title', 'body', 'parent', 'sort', 'hidden', 'space', 'deleted', 'slug', 'color', 'type', 'presentation', 'reserved']
+    WHEN 'node_attributes' THEN ARRAY['value', 'type', 'inheritable']
+    WHEN 'node_edges' THEN ARRAY['status']
+    WHEN 'note_pointers' THEN ARRAY['sort', 'prefix']
+    WHEN 'node_positions' THEN ARRAY['position', 'look', 'sub_canvas']
+    WHEN 'note_anchor_places' THEN ARRAY['places']
+    WHEN 'block_anchors' THEN ARRAY['note']
+    WHEN 'block_nodes' THEN ARRAY['note', 'anchor', 'ref', 'task', 'detached']
+    WHEN 'function_refs' THEN ARRAY['function', 'instance', 'holder', 'space']
+    WHEN 'rss_subscriptions' THEN ARRAY['title', 'url', 'space', 'interval', 'auto_tag', 'embed', 'dismiss', 'default_tags', 'default_parent', 'fulltext', 'voice', 'display']
+    WHEN 'rss_mutes' THEN ARRAY['keyword', 'source', 'expires']
+    WHEN 'rss_seen' THEN ARRAY['seen']
+    WHEN 'external_calendars' THEN ARRAY['name', 'color', 'enabled']
+    WHEN 'actor_module_settings' THEN ARRAY['settings']
+    WHEN 'ai_edit_suggestion_items' THEN ARRAY['decision', 'accepted']
+    WHEN 'actor_prefs' THEN ARRAY['value']
+    WHEN 'review_states' THEN ARRAY['progress']
+    WHEN 'focus_sessions' THEN ARRAY['session']
+    WHEN 'block_link_bindings' THEN ARRAY['anchor']
+    WHEN 'stickers' THEN ARRAY['name', 'set', 'fav', 'deleted']
+    ELSE ARRAY[]::text[] END;
+$$ LANGUAGE sql IMMUTABLE;
+
+-- 293: the workspace's home note is a unit (db/migrations/293_workspace_home_is_a_unit.sql)
+-- 1. the stamp triggers
+CREATE OR REPLACE TRIGGER workspaces_sync_stamp_insert AFTER INSERT ON workspaces FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('workspaces', 'id', 'id', 'time_zone=time_zone,day_start=day_start_hour,home=home_node_id', '', '', '');
+CREATE OR REPLACE TRIGGER workspaces_sync_stamp_update AFTER UPDATE OF time_zone, day_start_hour, home_node_id ON workspaces FOR EACH ROW
+  WHEN (OLD.time_zone IS DISTINCT FROM NEW.time_zone OR OLD.day_start_hour IS DISTINCT FROM NEW.day_start_hour OR OLD.home_node_id IS DISTINCT FROM NEW.home_node_id)
+  EXECUTE FUNCTION sync_stamp_trigger('workspaces', 'id', 'id', 'time_zone=time_zone,day_start=day_start_hour,home=home_node_id', '', '', '');
+
+-- 2. the home note's foreign key
+ALTER TABLE workspaces DROP CONSTRAINT IF EXISTS workspaces_home_node_id_fkey;
+
+-- 3. the unit `home` among the fields that follow a workspace's creation (292 sync_unit_fields, word for word but for 'home')
+CREATE OR REPLACE FUNCTION sync_unit_fields(p_label text) RETURNS text[] AS $$
+  SELECT CASE p_label
+    WHEN 'workspaces' THEN ARRAY['time_zone', 'day_start', 'home']
+    WHEN 'actors' THEN ARRAY['name', 'write']
+    WHEN 'spaces' THEN ARRAY['name', 'kind', 'owner', 'deleted', 'sealing']
+    WHEN 'space_members' THEN ARRAY['permission']
+    WHEN 'content_nodes' THEN ARRAY['title', 'body', 'parent', 'sort', 'hidden', 'space', 'deleted', 'slug', 'color', 'type', 'presentation', 'reserved']
+    WHEN 'node_attributes' THEN ARRAY['value', 'type', 'inheritable']
+    WHEN 'node_edges' THEN ARRAY['status']
+    WHEN 'note_pointers' THEN ARRAY['sort', 'prefix']
+    WHEN 'node_positions' THEN ARRAY['position', 'look', 'sub_canvas']
+    WHEN 'note_anchor_places' THEN ARRAY['places']
+    WHEN 'block_anchors' THEN ARRAY['note']
+    WHEN 'block_nodes' THEN ARRAY['note', 'anchor', 'ref', 'task', 'detached']
+    WHEN 'function_refs' THEN ARRAY['function', 'instance', 'holder', 'space']
+    WHEN 'rss_subscriptions' THEN ARRAY['title', 'url', 'space', 'interval', 'auto_tag', 'embed', 'dismiss', 'default_tags', 'default_parent', 'fulltext', 'voice', 'display']
+    WHEN 'rss_mutes' THEN ARRAY['keyword', 'source', 'expires']
+    WHEN 'rss_seen' THEN ARRAY['seen']
+    WHEN 'external_calendars' THEN ARRAY['name', 'color', 'enabled']
+    WHEN 'actor_module_settings' THEN ARRAY['settings']
+    WHEN 'ai_edit_suggestion_items' THEN ARRAY['decision', 'accepted']
+    WHEN 'actor_prefs' THEN ARRAY['value']
+    WHEN 'review_states' THEN ARRAY['progress']
+    WHEN 'focus_sessions' THEN ARRAY['session']
+    WHEN 'block_link_bindings' THEN ARRAY['anchor']
+    WHEN 'stickers' THEN ARRAY['name', 'set', 'fav', 'deleted']
+    ELSE ARRAY[]::text[] END;
+$$ LANGUAGE sql IMMUTABLE;
+
+-- 294: an index on the time a change was written (db/migrations/294_events_written_at_index.sql)
+CREATE OR REPLACE FUNCTION event_written_at(p_tx_meta jsonb, p_created_at timestamptz) RETURNS timestamptz AS $$
+  SELECT coalesce((p_tx_meta->>'written_at')::timestamptz, p_created_at);
+$$ LANGUAGE sql IMMUTABLE PARALLEL SAFE;
+
+-- the cuts of a kind of event (a note's life, its saves, the notes born after T) by the written time
+CREATE INDEX IF NOT EXISTS domain_events_written_at_idx ON domain_events (workspace_id, event_type, event_written_at(tx_meta, created_at));
+-- the received changes by the written time (spine/receivedEvents.ts receivedEventSql, word for word, so the planner proves the predicate)
+CREATE INDEX IF NOT EXISTS domain_events_received_written_at_idx ON domain_events (workspace_id, event_written_at(tx_meta, created_at))
+  WHERE coalesce((tx_meta->>'received')::boolean, false);
+
+-- 295: a write that moves a note's updated_at without another counting unit leaves a `touched` stamp (db/migrations/295_note_touch_is_a_unit.sql)
+ALTER TABLE content_nodes ADD COLUMN IF NOT EXISTS touched_at timestamptz;
+
+-- TG_ARGV[0]: the note's units that count, as sync_stamp_trigger names them (its fields without `sort` and `slug`); TG_ARGV[1]: its JSON column whose keys count.
+CREATE OR REPLACE FUNCTION content_nodes_written_touch() RETURNS trigger AS $$
+BEGIN
+  IF OLD.updated_at IS NOT DISTINCT FROM NEW.updated_at OR OLD.touched_at IS DISTINCT FROM NEW.touched_at
+     OR sync_import_active(NEW.workspace_id) OR current_setting('onden.updated_at_touch', true) = 'on' THEN RETURN NEW; END IF;
+  IF EXISTS (SELECT 1 FROM sync_units_changed('content_nodes', OLD, NEW, TG_ARGV[0], TG_ARGV[1])) THEN RETURN NEW; END IF; -- its stamp sets the time
+  NEW.touched_at := CASE WHEN NEW.updated_at IS DISTINCT FROM OLD.touched_at THEN NEW.updated_at ELSE NEW.updated_at + interval '1 microsecond' END;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE TRIGGER content_nodes_written_touch BEFORE UPDATE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION content_nodes_written_touch('title=title,body=markdown,parent=parent_id,hidden=hidden,space=written_space_id,deleted=deleted_at,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key,touched=touched_at',
+    'content_nodes.tag_schema=tag_schema=key:');
+
+-- The unit `touched` in the stamp triggers of content_nodes: migration 292's three triggers with one field more.
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_insert AFTER INSERT ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_update AFTER UPDATE ON content_nodes FOR EACH ROW
+  WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.markdown IS DISTINCT FROM NEW.markdown
+     OR OLD.parent_id IS DISTINCT FROM NEW.parent_id OR OLD.order_key IS DISTINCT FROM NEW.order_key
+     OR OLD.hidden IS DISTINCT FROM NEW.hidden OR OLD.space_id IS DISTINCT FROM NEW.space_id
+     OR OLD.written_space_id IS DISTINCT FROM NEW.written_space_id
+     OR (OLD.deleted_at IS NULL) IS DISTINCT FROM (NEW.deleted_at IS NULL)
+     OR OLD.written_slug IS DISTINCT FROM NEW.written_slug
+     OR OLD.tag_color IS DISTINCT FROM NEW.tag_color OR OLD.node_type IS DISTINCT FROM NEW.node_type
+     OR OLD.presentation IS DISTINCT FROM NEW.presentation
+     OR OLD.written_reserved_key IS DISTINCT FROM NEW.written_reserved_key OR OLD.touched_at IS DISTINCT FROM NEW.touched_at)
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_delete AFTER DELETE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+
+-- Migration 232's function, with a note's `touched`: when its stamp is among the newest counting ones, the note's time is the value it carries.
+CREATE OR REPLACE FUNCTION sync_touch_row_updated_at(p_ws uuid, p_table text, p_key text, p_else timestamptz DEFAULT NULL) RETURNS void AS $$
+DECLARE v_wall bigint := sync_updated_at_wall(p_ws, p_table, p_key); v_at timestamptz; v_touched timestamptz;
+BEGIN
+  v_at := CASE WHEN v_wall IS NOT NULL AND v_wall > 0 THEN to_timestamp(v_wall / 1000.0) ELSE p_else END;
+  IF p_table = 'content_nodes' AND v_wall IS NOT NULL AND v_wall > 0 THEN
+    SELECT n.touched_at INTO v_touched FROM content_nodes n
+     WHERE n.id = p_key::uuid AND n.workspace_id = p_ws
+       AND EXISTS (SELECT 1 FROM sync_stamps st WHERE st.workspace_id = p_ws AND st.table_name = 'content_nodes' AND st.row_key = p_key AND st.field = 'touched'
+                      AND st.hlc_wall = v_wall AND st.origin <> 'genesis' AND COALESCE(st.meta->>'quiet', '') <> 'true');
+    IF v_touched IS NOT NULL THEN v_at := v_touched; END IF;
+  END IF;
+  IF v_at IS NULL THEN RETURN; END IF;
+  -- this write of the column is the rule's own: the triggers that read a write of it stand aside (else a row with no counting stamp would be put back and forth for ever)
+  PERFORM set_config('onden.updated_at_touch', 'on', true);
+  IF p_table IN ('content_nodes', 'function_refs', 'block_nodes') THEN
+    EXECUTE format('UPDATE %I SET updated_at = $3 WHERE id = $2::uuid AND workspace_id = $1 AND updated_at IS DISTINCT FROM $3', p_table) USING p_ws, p_key, v_at;
+  ELSIF p_table = 'node_attributes' THEN
+    UPDATE node_attributes SET updated_at = v_at WHERE node_id = split_part(p_key, '/', 1)::uuid AND key = substr(p_key, 38) AND workspace_id = p_ws AND updated_at IS DISTINCT FROM v_at;
+  ELSIF p_table = 'node_positions' THEN
+    UPDATE node_positions SET updated_at = v_at WHERE node_id = split_part(p_key, '/', 1)::uuid AND surface = substr(p_key, 38) AND workspace_id = p_ws AND updated_at IS DISTINCT FROM v_at;
+  ELSIF p_table = 'actor_module_settings' THEN -- "<actor id>/<tag id>"; the workspace is the tag's
+    UPDATE actor_module_settings SET updated_at = v_at WHERE tag_id = right(p_key, 36)::uuid AND actor_id = left(p_key, length(p_key) - 37) AND updated_at IS DISTINCT FROM v_at;
+  END IF;
+  PERFORM set_config('onden.updated_at_touch', '', true);
+END;
+$$ LANGUAGE plpgsql;
+
+-- The unit `touched` among the fields that follow a note's creation (293 sync_unit_fields, word for word but for 'touched'): a delete's `seen` names what it held
+-- of each unit (275 sync_row_held). Kept equal to dbUnits.ts UNIT_SOURCES `fields` (stampedDeleteSeen.integration.test.ts).
+CREATE OR REPLACE FUNCTION sync_unit_fields(p_label text) RETURNS text[] AS $$
+  SELECT CASE p_label
+    WHEN 'workspaces' THEN ARRAY['time_zone', 'day_start', 'home']
+    WHEN 'actors' THEN ARRAY['name', 'write']
+    WHEN 'spaces' THEN ARRAY['name', 'kind', 'owner', 'deleted', 'sealing']
+    WHEN 'space_members' THEN ARRAY['permission']
+    WHEN 'content_nodes' THEN ARRAY['title', 'body', 'parent', 'sort', 'hidden', 'space', 'deleted', 'slug', 'color', 'type', 'presentation', 'reserved', 'touched']
+    WHEN 'node_attributes' THEN ARRAY['value', 'type', 'inheritable']
+    WHEN 'node_edges' THEN ARRAY['status']
+    WHEN 'note_pointers' THEN ARRAY['sort', 'prefix']
+    WHEN 'node_positions' THEN ARRAY['position', 'look', 'sub_canvas']
+    WHEN 'note_anchor_places' THEN ARRAY['places']
+    WHEN 'block_anchors' THEN ARRAY['note']
+    WHEN 'block_nodes' THEN ARRAY['note', 'anchor', 'ref', 'task', 'detached']
+    WHEN 'function_refs' THEN ARRAY['function', 'instance', 'holder', 'space']
+    WHEN 'rss_subscriptions' THEN ARRAY['title', 'url', 'space', 'interval', 'auto_tag', 'embed', 'dismiss', 'default_tags', 'default_parent', 'fulltext', 'voice', 'display']
+    WHEN 'rss_mutes' THEN ARRAY['keyword', 'source', 'expires']
+    WHEN 'rss_seen' THEN ARRAY['seen']
+    WHEN 'external_calendars' THEN ARRAY['name', 'color', 'enabled']
+    WHEN 'actor_module_settings' THEN ARRAY['settings']
+    WHEN 'ai_edit_suggestion_items' THEN ARRAY['decision', 'accepted']
+    WHEN 'actor_prefs' THEN ARRAY['value']
+    WHEN 'review_states' THEN ARRAY['progress']
+    WHEN 'focus_sessions' THEN ARRAY['session']
+    WHEN 'block_link_bindings' THEN ARRAY['anchor']
+    WHEN 'stickers' THEN ARRAY['name', 'set', 'fav', 'deleted']
+    ELSE ARRAY[]::text[] END;
+$$ LANGUAGE sql IMMUTABLE;
+-- 296: the creation of a row that hangs on notes, where its key does not name them, says which notes it hangs on (db/migrations/296_hanging_rows_keep_their_notes.sql)
+CREATE OR REPLACE FUNCTION sync_notes_said_by_creation(p_label text) RETURNS boolean AS $$
+  SELECT p_label IN ('note_pointers', 'block_node_tags', 'function_refs', 'ai_edit_suggestions', 'ai_edit_suggestion_items', 'review_states');
+$$ LANGUAGE sql IMMUTABLE;
+
+-- Migration 262's sync_stamp_gen_fill, with `meta.on` on a creation of this transaction's own write of a row whose creation says its notes.
+CREATE OR REPLACE FUNCTION sync_stamp_gen_fill() RETURNS trigger AS $$
+DECLARE
+  s jsonb;
+  own boolean;
+  w record;
+  notes uuid[];
+BEGIN
+  IF NEW.origin = 'genesis' THEN NEW.gen := COALESCE(NEW.gen, 1); RETURN NEW; END IF;
+  s := NULLIF(current_setting(sync_stamp_setting(NEW.workspace_id), true), '')::jsonb;
+  own := s IS NOT NULL AND NEW.origin = s->>'origin' AND NEW.seq = (s->>'seq')::bigint AND NOT sync_import_active(NEW.workspace_id);
+  -- the same write stored again (a unit this transaction wrote twice, the count of parts filled at COMMIT): the generation it was given
+  IF TG_OP = 'UPDATE' AND NEW.origin = OLD.origin AND NEW.seq = OLD.seq AND (own OR NEW.gen IS NULL) THEN
+    NEW.gen := OLD.gen; NEW.gen_other := OLD.gen_other;
+    IF own AND NEW.field = '*' AND NOT NEW.deleted AND OLD.meta ? 'on' AND NOT COALESCE(NEW.meta ? 'on', false) THEN NEW.meta := COALESCE(NEW.meta, '{}'::jsonb) || jsonb_build_object('on', OLD.meta -> 'on'); END IF;
+    RETURN NEW;
+  END IF;
+  IF NOT own AND NEW.gen IS NOT NULL THEN RETURN NEW; END IF; -- a merge, a snapshot: what the writer said
+  w := sync_write_gen(NEW.workspace_id, NEW.table_name, NEW.row_key, NEW.field, NEW.deleted);
+  NEW.gen := w.gen; NEW.gen_other := w.gen_other;
+  -- a creation of a row whose key does not name its notes says them, so a node that holds it only as stamps can name them too
+  IF own AND NEW.field = '*' AND NOT NEW.deleted AND sync_notes_said_by_creation(NEW.table_name) THEN
+    notes := sync_hung_notes(NEW.workspace_id, NEW.table_name, NEW.row_key);
+    IF notes IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(notes) n WHERE n IS NOT NULL) THEN
+      NEW.meta := COALESCE(NEW.meta, '{}'::jsonb) || jsonb_build_object('on', to_jsonb(notes));
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION sync_held_notes(p_ws uuid, p_table text, p_key text) RETURNS uuid[] AS $$
+  SELECT COALESCE(sync_hung_notes(p_ws, p_table, p_key),
+    (SELECT ARRAY(SELECT sync_uuid_or_null(e.v) FROM jsonb_array_elements_text(c.meta -> 'on') WITH ORDINALITY AS e(v, i) ORDER BY e.i)
+       FROM (SELECT meta FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*' AND NOT deleted AND meta ? 'on'
+             UNION ALL SELECT meta FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*' AND NOT deleted AND meta ? 'on') c
+      LIMIT 1));
+$$ LANGUAGE sql STABLE;
+
+-- the creations already here (the header)
+UPDATE sync_stamps s SET meta = COALESCE(s.meta, '{}'::jsonb) || jsonb_build_object('on', to_jsonb(n.notes))
+  FROM (SELECT x.workspace_id, x.table_name, x.row_key, sync_hung_notes(x.workspace_id, x.table_name, x.row_key) AS notes FROM sync_stamps x
+         WHERE x.field = '*' AND NOT x.deleted AND sync_notes_said_by_creation(x.table_name)) n
+ WHERE s.workspace_id = n.workspace_id AND s.table_name = n.table_name AND s.row_key = n.row_key AND s.field = '*' AND NOT s.deleted AND n.notes IS NOT NULL
+   AND NOT COALESCE(s.meta ? 'on', false);
+UPDATE sync_stamp_heads s SET meta = COALESCE(s.meta, '{}'::jsonb) || jsonb_build_object('on', to_jsonb(n.notes))
+  FROM (SELECT DISTINCT x.workspace_id, x.table_name, x.row_key, sync_hung_notes(x.workspace_id, x.table_name, x.row_key) AS notes FROM sync_stamp_heads x
+         WHERE x.field = '*' AND NOT x.deleted AND sync_notes_said_by_creation(x.table_name)) n
+ WHERE s.workspace_id = n.workspace_id AND s.table_name = n.table_name AND s.row_key = n.row_key AND s.field = '*' AND NOT s.deleted AND n.notes IS NOT NULL
+   AND NOT COALESCE(s.meta ? 'on', false);
+
+-- 297: a note's parent names a generation of that note; the parent it shows is none once that generation ended (db/migrations/297_parent_names_a_generation.sql)
+-- 1. the column, and the copy (only while no trigger watches it: on the first run)
+ALTER TABLE content_nodes ADD COLUMN IF NOT EXISTS written_parent_id uuid;
+UPDATE content_nodes SET written_parent_id = parent_id WHERE written_parent_id IS DISTINCT FROM parent_id
+   AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'content_nodes_written_parent' AND tgrelid = 'content_nodes'::regclass);
+CREATE INDEX IF NOT EXISTS content_nodes_written_parent_idx ON content_nodes (written_parent_id) WHERE written_parent_id IS NOT NULL;
+
+-- 2. a write made here names the parent it sets
+CREATE OR REPLACE FUNCTION content_nodes_written_parent() RETURNS trigger AS $$
+BEGIN
+  IF sync_import_active(NEW.workspace_id) THEN RETURN NEW; END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.written_parent_id IS NULL THEN NEW.written_parent_id := NEW.parent_id; END IF;
+  ELSIF NEW.written_parent_id IS NOT DISTINCT FROM OLD.written_parent_id
+        AND (NEW.parent_id IS DISTINCT FROM OLD.parent_id
+             -- a note that shows no parent (the generation its write named ended) placed at the top of another space: this write names no parent
+             OR (NEW.parent_id IS NULL AND NEW.space_id IS DISTINCT FROM OLD.space_id)) THEN
+    NEW.written_parent_id := NEW.parent_id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE TRIGGER content_nodes_written_parent BEFORE INSERT OR UPDATE OF parent_id, written_parent_id, space_id ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION content_nodes_written_parent();
+
+-- 3. the generation a note's parent write named: its own `parent` stamp of the note's current generation, else its creation (the field follows it); 1 when
+-- the stamp does not say (every write before this migration, genesis)
+CREATE OR REPLACE FUNCTION sync_parent_named_gen(p_ws uuid, p_note text) RETURNS int AS $$
+  SELECT COALESCE(
+    (SELECT COALESCE((s.meta ->> 'parent_gen')::int, 1) FROM sync_stamps s WHERE s.workspace_id = p_ws AND s.table_name = 'content_nodes' AND s.row_key = p_note
+        AND s.field = 'parent' AND NOT s.deleted AND (s.gen IS NULL OR s.gen = GREATEST(1, (sync_row_life(p_ws, 'content_nodes', p_note) + 1) / 2))),
+    (SELECT COALESCE((s.meta ->> 'parent_gen')::int, 1) FROM sync_stamps s WHERE s.workspace_id = p_ws AND s.table_name = 'content_nodes' AND s.row_key = p_note
+        AND s.field = '*' AND NOT s.deleted),
+    1);
+$$ LANGUAGE sql STABLE;
+
+-- 4. the parent a note shows: the one its write named, unless the generation it named has ended here (the one place of the rule)
+CREATE OR REPLACE FUNCTION sync_parent_shown(p_ws uuid, p_note text) RETURNS uuid AS $$
+  SELECT CASE WHEN c.written_parent_id IS NULL THEN NULL
+              WHEN sync_row_life(p_ws, 'content_nodes', c.written_parent_id::text) >= 2 * sync_parent_named_gen(p_ws, p_note) THEN NULL
+              ELSE c.written_parent_id END
+    FROM content_nodes c WHERE c.workspace_id = p_ws AND c.id = sync_uuid_or_null(p_note);
+$$ LANGUAGE sql STABLE;
+
+-- 5. a merge shows the parents of the notes it bore on and of the notes that name them (triggers stand aside: the caller's merge setting is on)
+CREATE OR REPLACE FUNCTION content_nodes_show_parents(p_ws uuid, p_ids uuid[]) RETURNS SETOF uuid AS $$
+  UPDATE content_nodes c SET parent_id = s.shown
+    FROM (SELECT k.id, sync_parent_shown(p_ws, k.id::text) AS shown FROM content_nodes k
+           WHERE k.workspace_id = p_ws AND (k.id = ANY(p_ids) OR k.written_parent_id = ANY(p_ids))) s
+   WHERE c.id = s.id AND c.parent_id IS DISTINCT FROM s.shown
+  RETURNING c.id;
+$$ LANGUAGE sql;
+
+-- 6. a note's creation and its `parent` writes carry `parent_gen` (273's sync_stamp_put_over, the meta below)
+CREATE OR REPLACE FUNCTION sync_stamp_put_over(p_ws uuid, p_table text, p_key text, p_field text, p_deleted boolean, s jsonb, p_old text, p_old_known boolean, p_meta jsonb DEFAULT NULL) RETURNS void AS $$
+DECLARE
+  v_origin text := s->>'origin';
+  v_seq bigint := (s->>'seq')::bigint;
+  d record;
+  h record;
+  v_saw jsonb := '{}'::jsonb;
+  v_meta jsonb;
+  v_again boolean := false;
+  v_win_deleted boolean := false;
+  v_gen int;
+  v_mine int; -- the generation this write is made in (sync_write_gen): it replaces only the heads of that generation
+  v_mine_other int; -- and, for a row that hangs on two notes, the second note's: a generation is the pair
+  v_quiet boolean := p_field <> '*' AND COALESCE(current_setting('onden.stamp_quiet', true), '') = 'on'; -- this write is housekeeping: it does not count for `updated_at`
+BEGIN
+  IF sync_import_active(p_ws) THEN RETURN; END IF;
+  SELECT w.gen, w.gen_other INTO v_mine, v_mine_other FROM sync_write_gen(p_ws, p_table, p_key, p_field, p_deleted) w;
+  SELECT * INTO d FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = p_field;
+  IF FOUND AND (d.gen <> v_mine OR (v_mine_other IS NOT NULL AND d.gen_other IS DISTINCT FROM v_mine_other)) AND NOT (d.origin = v_origin AND d.seq = v_seq) THEN
+    -- the unit's write of another generation (a delete under a row made again: its life event, which every node keeps) is no head this write replaces: it stays,
+    -- beside it, as the core keeps it (unit.ts covers: a write covers only writes of its own generation)
+    INSERT INTO sync_stamp_heads (workspace_id, table_name, row_key, field, origin, seq, content_hash, hlc_wall, hlc_counter, author, device, deleted, saw, meta, value, valueless, parts, gen, gen_other)
+    VALUES (d.workspace_id, d.table_name, d.row_key, d.field, d.origin, d.seq, CASE WHEN d.origin = 'genesis' THEN sync_genesis_hash(CASE WHEN p_field = '*' THEN 'j:{}' ELSE sync_content_text(p_old) END) ELSE '' END,
+            d.hlc_wall, d.hlc_counter, d.author, d.device, d.deleted, d.saw, d.meta,
+            -- its value: what its stamp row kept (a row of its own that was not here keeps it there, migration 264), else the column's
+            CASE WHEN p_field = '*' OR d.deleted OR d.kept_value ? 'none' THEN NULL WHEN d.kept_value ? 'text' THEN d.kept_value ->> 'text' ELSE p_old END,
+            p_field <> '*' AND NOT d.deleted AND COALESCE(d.kept_value ? 'none', false), d.parts, d.gen, d.gen_other)
+    ON CONFLICT DO NOTHING;
+    -- and the write has seen what its own generation's creation(s) gave the field, as when the field has no stamp of its own (below): an empty saw would make it
+    -- look like a creation's value and be dropped once that creation is not a head (rows.ts looksLikeCreationValue)
+    IF p_field <> '*' THEN
+      v_gen := GREATEST(1, (sync_row_life(p_ws, p_table, p_key) + 1) / 2);
+      FOR h IN SELECT origin, seq FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*' AND NOT deleted AND gen = v_gen AND origin <> 'genesis'
+               UNION ALL SELECT origin, seq FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*' AND NOT deleted AND gen = v_gen AND origin <> 'genesis' LOOP
+        IF NOT (h.origin = v_origin AND h.seq = v_seq) THEN v_saw := sync_saw_merge(v_saw, jsonb_build_object(h.origin, h.seq)); END IF;
+      END LOOP;
+    END IF;
+  ELSIF FOUND THEN
+    v_win_deleted := d.deleted;
+    IF d.origin = v_origin AND d.seq = v_seq THEN
+      v_again := true; v_saw := d.saw; v_meta := d.meta; -- this transaction wrote the unit already: it has not seen itself
+    ELSIF d.origin = 'genesis' THEN
+      IF p_field = '*' THEN v_saw := jsonb_build_object('genesis:' || sync_genesis_hash('j:{}'), 0);
+      ELSIF p_old_known THEN v_saw := jsonb_build_object('genesis:' || sync_genesis_hash(sync_content_text(p_old)), 0); END IF;
+    ELSE
+      v_saw := sync_saw_merge(d.saw, jsonb_build_object(d.origin, d.seq));
+    END IF;
+  ELSIF p_field <> '*' THEN
+    -- no stamp of its own: the field was written together with its row and follows its creation(s) of the row's current generation
+    v_gen := GREATEST(1, (sync_row_life(p_ws, p_table, p_key) + 1) / 2);
+    SELECT * INTO d FROM sync_stamps WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*';
+    IF FOUND AND NOT (d.origin = v_origin AND d.seq = v_seq) AND NOT d.deleted AND d.gen = v_gen THEN
+      IF d.origin = 'genesis' THEN
+        IF p_old_known THEN v_saw := jsonb_build_object('genesis:' || sync_genesis_hash(sync_content_text(p_old)), 0); END IF;
+      ELSE
+        -- what the creation gives a field has no saw of its own (README "跟著 `*` 的欄位"), only its stamp: the same state sawOf of the core is given
+        v_saw := jsonb_build_object(d.origin, d.seq);
+      END IF;
+    END IF;
+    FOR h IN SELECT * FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = '*' AND origin <> 'genesis'
+                AND NOT deleted AND gen = v_gen LOOP
+      IF NOT (h.origin = v_origin AND h.seq = v_seq) THEN v_saw := sync_saw_merge(v_saw, jsonb_build_object(h.origin, h.seq)); END IF;
+    END LOOP;
+  END IF;
+  -- a system job does not resolve a conflict nobody has looked at (unit.ts conflictsOf): a head whose content differs from the winner's
+  IF COALESCE(s->>'system', '') = 'true' AND NOT v_again
+     AND EXISTS (SELECT 1 FROM sync_stamp_heads x WHERE x.workspace_id = p_ws AND x.table_name = p_table AND x.row_key = p_key AND x.field = p_field AND NOT x.valueless
+                   AND x.gen = v_mine AND (v_mine_other IS NULL OR x.gen_other IS NOT DISTINCT FROM v_mine_other)
+                   AND (x.deleted IS DISTINCT FROM v_win_deleted
+                        OR (p_field <> '*' AND NOT x.deleted AND (NOT p_old_known OR x.value IS DISTINCT FROM p_old)))) THEN
+    RAISE EXCEPTION 'sync_unit_in_conflict' USING ERRCODE = 'ON001';
+  END IF;
+  -- a write by this node has seen every head the unit had in its generation: they are replaced (taken out below, once the write is stored)
+  FOR h IN SELECT * FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = p_field AND gen = v_mine
+                AND (v_mine_other IS NULL OR gen_other IS NOT DISTINCT FROM v_mine_other) LOOP
+    IF h.origin = 'genesis' THEN v_saw := sync_saw_merge(v_saw, jsonb_build_object('genesis:' || h.content_hash, 0));
+    ELSIF NOT (h.origin = v_origin AND h.seq = v_seq) THEN v_saw := sync_saw_merge(v_saw, sync_saw_merge(h.saw, jsonb_build_object(h.origin, h.seq)));
+    END IF;
+  END LOOP;
+  IF p_meta IS NOT NULL THEN v_meta := p_meta;
+  ELSIF NOT v_again AND p_table = 'content_nodes' AND p_field = 'parent' AND p_old_known THEN v_meta := jsonb_build_object('from', p_old); END IF;
+  -- 297: a note's creation and its `parent` writes say which generation of the parent they named, when it is not the first (the rule: sync_parent_named_gen)
+  IF p_table = 'content_nodes' AND p_field IN ('*', 'parent') AND NOT p_deleted THEN
+    v_meta := NULLIF(COALESCE(v_meta, '{}'::jsonb) - 'parent_gen' || COALESCE((SELECT jsonb_build_object('parent_gen', g) FROM (SELECT sync_note_gen(p_ws, c.written_parent_id) AS g
+                FROM content_nodes c WHERE c.workspace_id = p_ws AND c.id = sync_uuid_or_null(p_key) AND c.written_parent_id IS NOT NULL) x WHERE g > 1), '{}'::jsonb), '{}'::jsonb);
+  END IF;
+  IF v_quiet THEN v_meta := COALESCE(v_meta, '{}'::jsonb) || '{"quiet": true}'::jsonb;
+  ELSIF v_meta ? 'quiet' THEN v_meta := NULLIF(v_meta - 'quiet', '{}'::jsonb); END IF;
+  INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted, saw, meta)
+  VALUES (p_ws, p_table, p_key, p_field, v_origin, v_seq, (s->>'wall')::bigint, (s->>'counter')::int,
+          s->>'author', NULLIF(s->>'device', '')::uuid, p_deleted, v_saw, v_meta)
+  ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET
+    origin = EXCLUDED.origin, seq = EXCLUDED.seq, hlc_wall = EXCLUDED.hlc_wall, hlc_counter = EXCLUDED.hlc_counter,
+    author = EXCLUDED.author, device = EXCLUDED.device, deleted = EXCLUDED.deleted, saw = EXCLUDED.saw, meta = EXCLUDED.meta;
+  -- only now: the generation trigger read the row's life with them (a delete of `*` takes out the creation of the generation it ends)
+  DELETE FROM sync_stamp_heads WHERE workspace_id = p_ws AND table_name = p_table AND row_key = p_key AND field = p_field AND gen = v_mine
+     AND (v_mine_other IS NULL OR gen_other IS NOT DISTINCT FROM v_mine_other);
+  IF p_table = 'content_nodes' AND NOT p_deleted AND NOT v_quiet AND p_field NOT IN ('*', 'sort', 'slug') THEN PERFORM sync_touch_updated_at(p_ws, p_key); END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 7. the stamp triggers: `parent` is the written parent (migration 295's three, the newest: `reserved` (292) and `touched` (295) stay; `parent` reads written_parent_id, and a write of
+-- written_parent_id alone fires the update trigger)
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_insert AFTER INSERT ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=written_parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_update AFTER UPDATE ON content_nodes FOR EACH ROW
+  WHEN (OLD.title IS DISTINCT FROM NEW.title OR OLD.markdown IS DISTINCT FROM NEW.markdown
+     OR OLD.parent_id IS DISTINCT FROM NEW.parent_id OR OLD.written_parent_id IS DISTINCT FROM NEW.written_parent_id OR OLD.order_key IS DISTINCT FROM NEW.order_key
+     OR OLD.hidden IS DISTINCT FROM NEW.hidden OR OLD.space_id IS DISTINCT FROM NEW.space_id
+     OR OLD.written_space_id IS DISTINCT FROM NEW.written_space_id
+     OR (OLD.deleted_at IS NULL) IS DISTINCT FROM (NEW.deleted_at IS NULL)
+     OR OLD.written_slug IS DISTINCT FROM NEW.written_slug
+     OR OLD.tag_color IS DISTINCT FROM NEW.tag_color OR OLD.node_type IS DISTINCT FROM NEW.node_type
+     OR OLD.presentation IS DISTINCT FROM NEW.presentation
+     OR OLD.written_reserved_key IS DISTINCT FROM NEW.written_reserved_key OR OLD.touched_at IS DISTINCT FROM NEW.touched_at)
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=written_parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_delete AFTER DELETE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('content_nodes', 'id', 'workspace_id',
+    'title=title,body=markdown,parent=written_parent_id,sort=order_key,hidden=hidden,space=written_space_id,deleted=deleted_at,slug=written_slug,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key,touched=touched_at',
+    'parent=parent_id,sort=order_key,space=space_id,deleted=deleted_at');
+
+-- and the rule of migration 295 that turns a write moving updated_at and no counting unit into a touch (content_nodes_written_touch): its list of the note's
+-- counting units names the unit `parent` by its column, written_parent_id now, as the stamp triggers above. Its function is 295's with one line more: a write
+-- that changes the parent a note shows changes its `parent` unit too, though written_parent_id may stay (a note shown at the top put back under the same id
+-- here, now of the generation alive: 8. stamps that `parent` write), so it is no touch. A local write that changes parent_id either names a new parent
+-- (content_nodes_written_parent, 2.) or is that case: the shown parent is the written one or none.
+CREATE OR REPLACE FUNCTION content_nodes_written_touch() RETURNS trigger AS $$
+BEGIN
+  IF OLD.updated_at IS NOT DISTINCT FROM NEW.updated_at OR OLD.touched_at IS DISTINCT FROM NEW.touched_at
+     OR sync_import_active(NEW.workspace_id) OR current_setting('onden.updated_at_touch', true) = 'on' THEN RETURN NEW; END IF;
+  IF OLD.parent_id IS DISTINCT FROM NEW.parent_id THEN RETURN NEW; END IF; -- a `parent` write (above): its stamp sets the time
+  IF EXISTS (SELECT 1 FROM sync_units_changed('content_nodes', OLD, NEW, TG_ARGV[0], TG_ARGV[1])) THEN RETURN NEW; END IF; -- its stamp sets the time
+  NEW.touched_at := CASE WHEN NEW.updated_at IS DISTINCT FROM OLD.touched_at THEN NEW.updated_at ELSE NEW.updated_at + interval '1 microsecond' END;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE TRIGGER content_nodes_written_touch BEFORE UPDATE ON content_nodes FOR EACH ROW
+  EXECUTE FUNCTION content_nodes_written_touch('title=title,body=markdown,parent=written_parent_id,hidden=hidden,space=written_space_id,deleted=deleted_at,color=tag_color,type=node_type,presentation=presentation,reserved=written_reserved_key,touched=touched_at',
+    'content_nodes.tag_schema=tag_schema=key:');
+
+-- 8. a note shown at the top whose write named a generation that ended, put under the same id again here (the generation alive now): a write of `parent` whose
+-- column does not change (the id is the same), so the stamp trigger above does not see it; it is stamped here, and names the generation alive now (6.)
+CREATE OR REPLACE FUNCTION sync_stamp_parent_named_again() RETURNS trigger AS $$
+BEGIN
+  IF sync_import_active(NEW.workspace_id) THEN RETURN NULL; END IF;
+  PERFORM sync_stamp_put_row(NEW.workspace_id, 'content_nodes', NEW.id::text, 'parent', false, sync_stamp_current(NEW.workspace_id), OLD, 'written_parent_id');
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE TRIGGER content_nodes_sync_stamp_parent_again AFTER UPDATE OF parent_id ON content_nodes FOR EACH ROW
+  WHEN (OLD.parent_id IS NULL AND NEW.parent_id IS NOT NULL AND OLD.written_parent_id IS NOT DISTINCT FROM NEW.written_parent_id AND NEW.written_parent_id = NEW.parent_id)
+  EXECUTE FUNCTION sync_stamp_parent_named_again();
+
+-- 299: the join remembers how far the history part of a snapshot has arrived (db/migrations/299_sync_join_history.sql)
+ALTER TABLE sync_join ADD COLUMN IF NOT EXISTS history_hashes jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE sync_join ADD COLUMN IF NOT EXISTS history_through integer NOT NULL DEFAULT 0;
+ALTER TABLE sync_join ADD COLUMN IF NOT EXISTS history_scope text NOT NULL DEFAULT 'all' CHECK (history_scope IN ('all', 'body'));
+ALTER TABLE sync_join ADD COLUMN IF NOT EXISTS history_left_out integer NOT NULL DEFAULT 0;
+ALTER TABLE sync_join ADD COLUMN IF NOT EXISTS history_skipped jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE sync_join ADD COLUMN IF NOT EXISTS history_from jsonb;
+ALTER TABLE sync_join ADD COLUMN IF NOT EXISTS history_state text NOT NULL DEFAULT 'arriving' CHECK (history_state IN ('arriving', 'done', 'given_up', 'missing'));
+CREATE OR REPLACE FUNCTION note_version_digest(p_note uuid, p_unit text, p_key text, p_kind text, p_title text, p_hash text, p_at text, p_wall bigint, p_counter int,
+                                               p_ordinal int, p_author_kind text, p_author uuid, p_restored text, p_source text, p_positions jsonb) RETURNS text AS $$
+  SELECT encode(sha256(convert_to(jsonb_build_array(p_note, p_unit, p_key, p_kind, p_title, p_hash, CASE WHEN p_key LIKE 'b:%' THEN NULL ELSE p_at END, p_wall, p_counter,
+                                                    p_ordinal, p_author_kind, p_author, p_restored, p_source, COALESCE(p_positions, '[]'::jsonb))::text, 'UTF8')), 'hex');
+$$ LANGUAGE sql IMMUTABLE;
+
+-- A version this node received is removed while the history part is arriving (its note deleted for good here meanwhile, by the cascade): its digest is kept in
+-- history_skipped, so the history part still completes (review of PR #1988 point 4b). Before the row goes, so its positions are still there.
+CREATE OR REPLACE FUNCTION note_version_keep_skipped() RETURNS trigger AS $$
+DECLARE v_local text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM sync_join j WHERE j.workspace_id = OLD.workspace_id AND j.state = 'done' AND j.history_state = 'arriving') THEN RETURN OLD; END IF;
+  SELECT node_id INTO v_local FROM sync_node WHERE singleton;
+  IF NOT EXISTS (SELECT 1 FROM note_version_positions p WHERE p.note_id = OLD.note_id AND p.unit = OLD.unit AND p.version_key = OLD.version_key AND p.origin IS DISTINCT FROM v_local) THEN RETURN OLD; END IF;
+  UPDATE sync_join SET history_skipped = history_skipped || jsonb_build_array(jsonb_build_object(
+      'k', OLD.note_id::text || '/' || OLD.unit || '/' || OLD.version_key, 'nu', OLD.note_id::text || '/' || OLD.unit, 'unit', OLD.unit, 'restoredFrom', OLD.restored_from,
+      'h', note_version_digest(OLD.note_id, OLD.unit, OLD.version_key, OLD.kind, OLD.title, OLD.content_hash, OLD.at, OLD.clock_wall, OLD.clock_counter, OLD.ordinal, OLD.author_kind,
+             OLD.author_id, OLD.restored_from, OLD.source_name,
+             (SELECT jsonb_agg(jsonb_build_array(p.origin, p.seq) ORDER BY p.origin COLLATE "C", p.seq) FROM note_version_positions p
+               WHERE p.note_id = OLD.note_id AND p.unit = OLD.unit AND p.version_key = OLD.version_key AND p.origin IS DISTINCT FROM v_local)),
+      'c', CASE WHEN OLD.content_hash IS NULL THEN NULL WHEN OLD.unit = 'body' THEN 'body:' || OLD.content_hash ELSE 'ink:' || OLD.note_id || ':' || OLD.content_hash END))
+   WHERE workspace_id = OLD.workspace_id;
+  RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS note_versions_keep_skipped ON note_versions;
+CREATE TRIGGER note_versions_keep_skipped BEFORE DELETE ON note_versions FOR EACH ROW EXECUTE FUNCTION note_version_keep_skipped();

@@ -8,6 +8,7 @@
 //                                        restored server also rebuild it from this computer; null when nothing but waiting or 「現在同步」 helps
 import type { HubSync, MyDevice } from "./data";
 import { t } from "./i18n";
+import { displayTitle } from "./noteLabel";
 import { agoLabel, compactWhenLabel } from "./timeLabels";
 
 /** Refusals that say "this computer was removed" (§5.1 已移除). */
@@ -16,6 +17,8 @@ const REMOVED: readonly string[] = ["peer_revoked", "peer_unknown", "unauthorize
 const RESTORED: readonly string[] = ["peer_hub_changed", "peer_hub_restored"];
 /** Refusals that say "this computer has to join again" (§5.1 需要重新加入). */
 const JOIN_AGAIN: readonly string[] = ["bundle_gap", "peer_assumption_full_resend"];
+/** This computer was put back from a backup that kept its old identity (backend services/peerExchange.ts assertIdRenewed): the way back is joining again too. */
+const DEVICE_ID_KEPT = "peer_device_id_kept";
 /** Refusals that say "two copies of this computer" (§5.1 兩份副本). */
 const TWO_COPIES: readonly string[] = ["peer_clone_suspected", "bundle_stamp_clash", "bundle_sender_restored", "bundle_own_origin_ahead", "peer_device_restored"];
 
@@ -24,6 +27,8 @@ function refusalSentence(code: string | null): string {
   if (code && REMOVED.includes(code)) return t("This computer was removed from your devices and no longer syncs. What is on it stays.");
   if (code && RESTORED.includes(code)) return t("Your server was restored from a backup, so syncing stopped.");
   if (code && JOIN_AGAIN.includes(code)) return t("This computer was away too long and has to join again to go on syncing.");
+  if (code === DEVICE_ID_KEPT) return t("This computer's data was put back from a backup in a way that stops syncing. Join again to go on syncing.");
+  if (code === "peer_hub_id_kept") return t("Your server was put back from a backup in a way that stops syncing. Restore it again the usual way to go on.");
   if (code && TWO_COPIES.includes(code)) return t("There may be two copies of this computer, or its data was put back to an earlier time. Syncing stopped.");
   if (code === "bundle_data_shape") return t("Your server and this computer are on different versions. Update the older one first.");
   if (code === "peer_clock_apart" || code === "stamp_clock_ahead") return t("This computer's clock and your server's are too far apart, so syncing is paused. Set this computer's time to automatic.");
@@ -40,9 +45,18 @@ export function hubTrouble(sync: HubSync): "restored" | "removed" | "joinAgain" 
   if (sync.standing !== "stopped" || !sync.refusal) return null;
   if (RESTORED.includes(sync.refusal)) return "restored";
   if (REMOVED.includes(sync.refusal)) return "removed";
-  if (JOIN_AGAIN.includes(sync.refusal)) return "joinAgain";
+  if (JOIN_AGAIN.includes(sync.refusal) || sync.refusal === DEVICE_ID_KEPT) return "joinAgain";
   if (TWO_COPIES.includes(sync.refusal)) return "twoCopies";
   return null;
+}
+
+/** Changes that could not be taken in because of a fault in Onden (backend services/stuckBundle.ts): what happened, the notes it stopped at (by title; 「未命名」
+ *  for one without), and that it goes on by itself once Onden is updated.
+ *    stuckSentence(["讀書計畫"], lead)   // "… Stopped at: “讀書計畫”. It tries again by itself; updating Onden fixes it." */
+function stuckSentence(titles: readonly string[], lead: string): string {
+  const named = titles.map((title) => t("“{title}”", { title: displayTitle(title) })).join(t(", "));
+  const at = named ? ` ${t("Stopped at: {notes}.", { notes: named })}` : "";
+  return `${lead}${at} ${t("It tries again by itself; updating Onden fixes it.")}`;
 }
 
 /** The desktop's own line: synced (and when), not reachable (and when last), or why it stopped.
@@ -51,7 +65,15 @@ export function hubSyncSentence(sync: HubSync, now: number = Date.now()): string
   switch (sync.standing) {
     case "never": return t("Not synced yet. It starts by itself in a moment.");
     case "synced": return t("Synced · {when}", { when: agoLabel(sync.lastSyncAt, now) });
-    case "retrying": return sync.lastSyncAt
+    case "retrying":
+      // the same backoff as no answer, for two refusals that are not about the connection: say which
+      if (sync.refusal === "bundle_derivation_failed") {
+        return sync.stuckOn
+          ? stuckSentence(sync.stuckOn, t("Some changes from your server could not be taken in on this computer."))
+          : t("Your server could not take in some changes from this computer. It tries again by itself; updating Onden on your server fixes it.");
+      }
+      if (sync.refusal === "peer_centre_older") return t("Your server is on an older version of Onden now. It tries again by itself.");
+      return sync.lastSyncAt
       ? t("Cannot reach your server (last synced {when}). It tries again by itself.", { when: compactWhenLabel(sync.lastSyncAt, new Date(now)) })
       : t("Cannot reach your server. It tries again by itself.");
     case "waiting":
@@ -61,12 +83,12 @@ export function hubSyncSentence(sync: HubSync, now: number = Date.now()): string
 
 /** One device on the server's list, as this server last saw it (the server never calls a device, so "cannot reach" is not something it knows).
  *    deviceSentence({ standing: "synced", lastSyncAt: "…", … })   // "Synced · 3 minutes ago" */
-export function deviceSentence(device: Pick<MyDevice, "standing" | "lastSyncAt" | "refusal">, now: number = Date.now()): string {
+export function deviceSentence(device: Pick<MyDevice, "standing" | "lastSyncAt" | "refusal" | "stuckOn">, now: number = Date.now()): string {
   switch (device.standing) {
     case "joining": return t("Added, not finished taking the notes yet.");
     case "two_copies": return t("There may be two copies of this device, or its data was put back to an earlier time. Syncing stopped: remove it, and add it again.");
     case "restored": return t("This server was restored from a backup after the device was added. The device has to join again.");
-    case "refused": return device.refusal === "peer_assumption_members"
+    case "refused": if (device.stuckOn) return stuckSentence(device.stuckOn, t("Some changes from this device could not be taken in on this server.")); return device.refusal === "peer_assumption_members"
       ? t("Paused: someone else is in this workspace.")
       : device.lastSyncAt ? t("Its last sync did not go through (last synced {when}).", { when: compactWhenLabel(device.lastSyncAt, new Date(now)) }) : t("Its last sync did not go through.");
     case "synced": return device.lastSyncAt ? t("Synced · {when}", { when: agoLabel(device.lastSyncAt, now) }) : t("Not synced yet.");

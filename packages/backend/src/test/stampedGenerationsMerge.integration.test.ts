@@ -4,8 +4,8 @@
 //   - the same with the link's SOURCE deleted for good and made again;
 //   - taking a bundle writes nothing of this node's own: its sequence number does not move and no stamp of its own origin appears, also when the bundle deletes a
 //     note for good and makes it again over rows this node held on it (what the holder's re-send did before, and what a cascade writing tombstones would do);
-//   - a tag made again under its id gets back the child tag another node made under its first generation (the foreign key had emptied the child's parent), and the
-//     values that child governs are typed by the new tag's fields (D94: the reattached tags go to retypeGoverned through the bundle's derivation);
+//   - a tag made again under its id does NOT get back the child tag another node made under its first generation (the owner's rule of 2026-12-09, issue #2547,
+//     migration 297: the child's parent named the generation that ended), and the values that child governs are not typed by the new tag's fields;
 //   - writes of the earlier generation the deleter had not seen (the owner's Q1) are REPORTED on the rescue list of the node that takes them and KEPT, values and
 //     all, on every node alike (the same rule as a note gone for good; migrations 264 and 273): B's title on the first generation of a note A deleted for good and
 //     made again, and B's card on it (a row that hangs on that generation: the note's rescue too). Control: a write the delete had held is neither reported nor kept.
@@ -14,7 +14,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { exchange, nodeIdOf, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { setReceivedDerivation } from "../spine/receivedDerivation.js";
+import { exchange, nodeIdOf, threePeers, purgeAsOwner, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -132,9 +133,9 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     expect(await gens(b!)).toEqual(await gens(a!));
   }, 600_000);
 
-  // Batch 5 (migration 265): the child tag's parent column keeps X's id while X is gone, so nothing puts it back; which fields govern N is decided where it is
-  // read, through the child's parent column (attributeChange.ts retypeGoverned walks the heirs of the X made again, services/receivedDerivation.ts).
-  it("a tag made again under its id gets back the child tag B made under the first one, and what that child governs on B follows the new tag's fields", async () => {
+  // Migration 297 (issue #2547): the child tag's written parent keeps X's id, and the generation of X it named ended, so it shows none on every node, also once X
+  // is made again; which fields govern N is decided through the parent it shows (attributeChange.ts retypeGoverned walks the heirs of the X made again: Y is none).
+  it("a tag made again under its id does not get back the child tag B made under the first one, and what that child governs on B keeps its type", async () => {
     const [a, b] = await threePeers(open);
     const N = "c3c3c3c3-0000-4c3c-8c3c-c3c3c3c3c3c3";
     await onNode(a!.node, () => a!.call("POST", "/api/tags", { name: "probe parent", id: X }));
@@ -147,7 +148,7 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     });
     // This app never deletes a tag for good (services/nodeTrash.ts purgeTarget: not_purgeable), but B takes what any node sends: A deletes the row as a node that
     // does would (one stamped delete: the tombstone that ends X's first generation), then makes X again under its id with a field
-    await onNode(a!.node, () => writeAsOwner(a!, `DELETE FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [a!.ws, X]));
+    await onNode(a!.node, () => purgeAsOwner(a!, [X]));
     await onNode(a!.node, async () => {
       await a!.call("POST", "/api/tags", { name: "probe parent", id: X });
       await a!.call("PATCH", `/api/tags/${X}/schema`, { fields: [{ name: "pages", type: "text" }] });
@@ -158,11 +159,12 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
       parent: (await q<{ p: string | null }>(`SELECT parent_id::text AS p FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.p,
       type: (await q<{ t: string }>(`SELECT value_type AS t FROM node_attributes WHERE node_id = $1 AND key = 'pages'`, [N])).rows[0]?.t,
     }));
-    expect(onB, "B: the child tag is under X again, and N's value is typed by the new X's text field through it").toEqual({ parent: X, type: "text" });
-    // control: the other way, A takes B's child tag and its note; every node ends with the child under X
+    expect(onB, "B: the child tag is at the top, and N's value keeps its type (the new X governs nothing under it)").toEqual({ parent: null, type: "number" });
+    // the other way, A takes B's child tag and its note; every node ends with the child at the top, its written parent X on both
     for (let r = 0; r < 2; r++) { await exchange(b!, a!); await exchange(a!, b!); }
     for (const p of [a!, b!]) {
-      expect(await onNode(p.node, async () => (await q<{ p: string | null }>(`SELECT parent_id::text AS p FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.p), p.name).toBe(X);
+      expect(await onNode(p.node, async () => (await q<{ p: string | null }>(`SELECT parent_id::text AS p FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.p), p.name).toBe(null);
+      expect(await onNode(p.node, async () => (await q<{ w: string | null }>(`SELECT written_parent_id::text AS w FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.w), p.name).toBe(X);
     }
   }, 600_000);
 

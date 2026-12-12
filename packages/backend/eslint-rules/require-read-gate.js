@@ -33,10 +33,12 @@
 // Keys are paths RELATIVE TO src/ (basenames collide).
 
 import { usesGate } from "./gateEvidence.js";
-import { kyselyReadsWatchedTable } from "./kyselyCalls.js";
+import { kyselyReadsTable, kyselyReadsWatchedTable } from "./kyselyCalls.js";
 
 // relative path → primitive regex the file MUST reference (serving reads)
 const GATED = {
+  "services/noteRescues.ts": /readableSpaceScopeSql/, // the rescue list of notes deleted for good: a row is served only when its space is one the reader may read (SQL scope); the tag lookup of 「存成新筆記」 is scoped by readableScopeSql
+  "services/peerRejoin.ts": /readableScopeSql/, // the list of notes kept before a computer joins again, and the differences shown after: the owner's notes with their text, read through the reader's scope in SQL (readableScopeSql)
   "services/agentTools/readableNote.ts": /readableAmong/,   // the lookup by id or slug: read access decides before a row is picked
   "services/agentTools/listChildren.ts": /readableAmong/,   // children of a readable note/space, ids re-checked before they leave
   "services/agentTools/listSuggestions.ts": /readableAmong/,   // suggestions only of a note the caller can read
@@ -110,6 +112,7 @@ const INTERNAL = {
   "services/aiSessionStart.ts": "write path: reads the note's space under the event lock AFTER the spine asserted the sender\'s authority (write_node for a selection, read for an info-panel question); only the space id is read, nothing is served",
   "services/agentSessions.ts": "write path: reads the note under the event lock AFTER the spine asserted write_node for the sender (start) or the agent (reply); the text is parsed for a mention or spliced, never served",
   "services/backupRestoreUndo.ts": "undo check of a backup restore: counts its created notes still live, after the space-manager check; serves a number",
+  "services/syncProjection.ts": "workspaceColumnsSql looks the home note's id up only to answer none for a note that is not here (the id travels as its writer wrote it, migration 293); serves the id it already served, no note data",
   "services/nodeTree.ts": "subtree/ancestor id walks (D25); returns ids only, every caller gates or authorizes what it does with them",
   "services/pointers.ts": "write path (D101): reads the pointer target's node_type under the event lock to apply the placement rule (assertParentKind); answers allowed/refused, serves nothing",
   "services/parentKind.ts": "write-path check of a new parent's node_type (T12); answers only allowed/refused, never serves the row",
@@ -239,10 +242,15 @@ const EVENT_READS = {
   "services/nodeUpdate.ts": "version restore reads the version it restores (an event of that note) only after the note's write_node authority under the event lock; the body becomes the note's own",
   "services/purgedContent.ts": "a purge reads its notes' events for the blobs they reference and erases them; no event data served",
   "services/attributeWrites.ts": /canReadNode/,               // conflict revert reads its ATTRIBUTE_CONFLICT only for a note the actor can read
+  "services/backupExtras.ts": "owner-only restore of the site: MAX(id) of the log as the restored snapshot's event cursor; no event data",
+  "services/backupRestore.ts": "restore decides whether a note it wrote was edited since (an existence probe over that note's edit events); serves nothing",
+  "services/nodeTrash.ts": "the tx_meta of the delete event that holds one note in the trash, for the undo of that delete; the delete's own metadata, no event row served",
+  "services/tasksStore.ts": "whether a task already minted its next occurrence (an existence probe over NODE_CREATED events); serves a boolean",
 };
 
+// As for the node tables: a read written with the typed builder (`db.selectFrom("domain_events")`) has no FROM/JOIN text and is a read all the same.
 function readsEvents(src) {
-  return /\b(from|join)\s+(public\.)?domain_events\b/i.test(src);
+  return /\b(from|join)\s+(public\.)?domain_events\b/i.test(src) || kyselyReadsTable(src, "domain_events");
 }
 
 // Shared with readGuard.test.ts (the vitest backstop) so the lint and the test

@@ -361,10 +361,10 @@ describe.skipIf(!isTestDb)("the tables a snapshot carried with genesis stamps on
   }, 600_000);
 
   // review of PR #1992, round 3, point 6: a person removed on the main server through the product's route (removeActor: their personal space is orphaned first, then
-  // the row goes and its memberships with it). PINNED (README 接上傳輸前必須完成, 「中心刪掉一個人」): the tombstones of the person's memberships of spaces the
-  // device's owner cannot read (the person's personal space, a space only they were in) reach the device as every gone row's stamps do (spine/stampedBundle.ts:
-  // "its stamps travel all the same"), so the device holds stamps naming spaces it does not hold, which the main server's owner-scoped view leaves out.
-  it.fails("actors, NOT SETTLED (membership tombstones of spaces the reader cannot read reach it): a person the device holds, removed on the main server by DELETE /api/actors/:id: both nodes end the same", async () => {
+  // the row goes and its memberships with it). The tombstones of the person's memberships of spaces the device's owner cannot read (the person's personal space, a
+  // space only they were in) are withheld from the device by their key, by a bundle and by the snapshot it joined from alike (snapshotTables.ts goneOutOfScopeSql), and
+  // a deleted row's JSON keys go with its delete on every node (migration 291): both nodes end the same (README 接上傳輸前必須完成, 「中心刪掉一個人」).
+  it("actors, removed: a person the device holds, removed on the main server by DELETE /api/actors/:id: both nodes end the same", async () => {
     const { a, b } = await pair();
     const friend = (await one<{ id: string }>(a, `SELECT id::text FROM actors WHERE workspace_id = $1 AND type = 'human' AND name = 'Friend'`, [a.ws]))!.id;
     expect(await one(b, `SELECT count(*)::int AS n FROM actors WHERE id = $1`, [friend])).toEqual({ n: 1 });

@@ -10,9 +10,11 @@
 // caller's Scope answers (services/readPolicy.ts snapshotScope for one operator; `wholeWorkspace` below for "everything"):
 //   {row:a}      the content node row on alias `a` is in scope        {node:c}    the content node whose id is in `c` is
 //   {space:c}    the space whose id is in `c` is readable             {person:c}  `c` (an actor id) is the operator
-// `$1` is always the workspace id. `deferred` columns point back at rows that come later (workspaces.owner_actor_id,
-// content_nodes.parent_id …): they are written empty, and a `refs` item sets them once every row is in, so no page has to hold a
-// row's parent. `exclude` columns stay on the node (and keep their default, or `placeholders`, on the receiver); `override` gives the
+// `$1` is always the workspace id. `deferred` columns point back at rows that may come later (workspaces.owner_actor_id,
+// content_nodes.parent_id …): a `refs` item sets them once every row is in, so no page has to hold a row's parent. That is what
+// travels. Whether the receiver first writes such a column EMPTY is a separate thing, decided by the database (snapshotSql.ts
+// columnsEmptyUntilAllIn): only where a foreign key would refuse an id whose row is not in yet; a column without one
+// (content_nodes.parent_id since migration 265) is written as carried, since its empty value is a real one (the top). `exclude` columns stay on the node (and keep their default, or `placeholders`, on the receiver); `override` gives the
 // SQL of the value to carry in place of the column.
 
 import data from "./snapshotTables.json" with { type: "json" };
@@ -125,16 +127,55 @@ export const snapshotSpec = (table: string): SnapshotSpec | undefined => SNAPSHO
 /** A reference of a table's `where` to the note, space or person a row hangs on, through one column of the row itself (`{node:t.c}`, `{space:t.c}`, `{person:t.c}`). */
 type ScopeRef = { kind: "node" | "space" | "person"; column: string };
 /**
- * The references of `table`'s `where` through one of `keyColumns`: what decides, from a row's key alone, that the reader's scope leaves the row out. A row that is gone
- * has only its key left (its stamps), and is judged by these (spine/stampedBundle.ts `goneOutOfScope`), as `stampMayLeaveSql` judges a stamp by its key. A reference
+ * The columns a stamp's row key of `label` is made of, in order: the label's `rowKey` in snapshotTables.json ("t.<column> || '/' || t.<column> …"), the one place
+ * a row key is defined (the stamp triggers and dbUnits.ts write the same text). Not the table's primary key: a value's key is its note and name, its id is not in it
+ * (node_attributes), and a link binding's key leaves its workspace out (block_link_bindings). Every label's key is checked when this file loads.
+ */
+const KEY_COLUMNS: ReadonlyMap<string, { table: string; columns: string[] }> = new Map(Object.entries(data as unknown as Record<string, Entry>)
+  .filter(([table]) => !table.startsWith("$"))
+  .flatMap(([table, e]) => (e.stamps ?? []).map((def) => {
+    const columns = def.rowKey.split("|| '/' ||").map((part) => /^\s*t\.(\w+)(?:::text)?\s*$/.exec(part)?.[1]);
+    if (columns.some((c) => c === undefined)) throw new Error(`snapshotTables.json: the row key of ${def.label} is not "t.<column> || '/' || …": ${def.rowKey}`);
+    return [def.label, { table, columns: columns as string[] }] as const;
+  })));
+
+/**
+ * The references of the `where` of `label`'s table through a column of its row key: what decides, from a row's key alone, that the reader's scope leaves the row out.
+ * A row that is gone has only its key left (its stamps), and is judged by these (`goneOutOfScopeSql`), as `stampMayLeaveSql` judges a stamp by its key. A reference
  * through any other column (a pointer's target, a subscription's space) says nothing once the row is gone.
  */
-export function keyScopeRefs(table: string, keyColumns: readonly string[]): ScopeRef[] {
-  const entry = (data as unknown as Record<string, Entry>)[table];
-  if (!entry) return [];
-  return [...entry.where.matchAll(/\{(node|space|person):t\.(\w+)\}/g)]
+function keyScopeRefs(label: string): { refs: ScopeRef[]; columns: string[] } {
+  const key = KEY_COLUMNS.get(label);
+  const entry = key && (data as unknown as Record<string, Entry>)[key.table];
+  if (!key || !entry) return { refs: [], columns: [] };
+  const refs = [...entry.where.matchAll(/\{(node|space|person):t\.(\w+)\}/g)]
     .map((m) => ({ kind: m[1] as ScopeRef["kind"], column: m[2]! }))
-    .filter((r) => keyColumns.includes(r.column));
+    .filter((r) => key.columns.includes(r.column));
+  return { refs, columns: key.columns };
+}
+
+/** The tables a note, a space and a person are rows of (what a ScopeRef names). */
+const HELD_IN = { node: "content_nodes", space: "spaces", person: "actors" } as const;
+
+/**
+ * SQL that is true when the row whose stamps are filed under `label` and whose key is the text `keyExpr` ("<column>/<column>…" as the label's `rowKey` says; the
+ * last column holds the rest) is left out by `scope` through what its key names: a note, a space or a person this node still holds and the reader may not read
+ * (`keyScopeRefs`). The one rule for a row that is gone, wherever its stamps could reach that reader: a change bundle withholds them (spine/stampedBundle.ts), a
+ * snapshot leaves them out and its digest does not count them (spine/snapshotSql.ts readTombstoneChunk, computeSnapshotDigest); all three pass the label, so they
+ * read the key the same way. Otherwise a node that joined from a snapshot holds the delete of a row no bundle would bring it, and the two nodes differ for ever. A
+ * key that names nothing held any more (the note was deleted for good) is not left out: the row went with what it hung on, which the reader may have held. `false`
+ * when no key column decides the table's scope. `$1` is the workspace id.
+ *   goneOutOfScopeSql("node_attributes", "s.row_key", scope)   // the key is "<note>/<name>": judged by the note
+ */
+export function goneOutOfScopeSql(label: string, keyExpr: string, scope: Scope): string {
+  const { refs, columns } = keyScopeRefs(label);
+  if (refs.length === 0) return "false";
+  const n = columns.length;
+  const part = (i: number) => (i < n - 1 ? `split_part(${keyExpr}, '/', ${i + 1})` : n === 1 ? keyExpr : `regexp_replace(${keyExpr}, '^([^/]*/){${n - 1}}', '')`);
+  return `(${refs.map((r) => {
+    const col = part(columns.indexOf(r.column));
+    return `(EXISTS (SELECT 1 FROM ${HELD_IN[r.kind]} x WHERE x.workspace_id = $1 AND x.id::text = ${col}) AND NOT ${scope[r.kind](`(${col})::uuid`)})`;
+  }).join(" OR ")})`;
 }
 
 /**

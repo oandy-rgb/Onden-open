@@ -18,6 +18,7 @@ import { setModulesOn } from "./setModulesOn.js";
 import { localNodeId, stampTransaction } from "../../spine/stamps.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { CARRIED_LABELS, UNIT_SOURCES, quote, rowMatchOf } from "../../spine/stampedMerge/dbUnits.js";
+import { holdWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../../spine/stampedMerge/dbRows.js";
 import { exchanged, knownPeer, markIfOtherProcess } from "./stampedEnding.js";
 
 export type Peer = { name: string; node: RealNode | null; ws: string; owner: ActorCtx; space: string; call: ReturnType<typeof makeCaller> };
@@ -51,12 +52,14 @@ const uuidFrom = (rng: Rng): string => { const hex = (n: number) => Array.from({
  *  sequence a seed draws, which two runs of one seed must repeat (seedReplay.integration.test.ts). */
 export type WriteOptions = { weights?: Partial<Record<Op, number>>; ids?: () => string; trace?: string[] };
 export type Op = "create" | "title" | "body" | "move" | "reorder" | "trash" | "undelete" | "purge" | "recreate"
-  | "attr" | "unattr" | "tagMake" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row";
+  | "attr" | "unattr" | "tagMake" | "tagShared" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row" | "touch";
 /** The writes of the other tables (batch 2b-2a) are off by default, so a seed of an earlier test draws the same writes as before; `ALL_TABLES` turns them on. */
 const DEFAULT_WEIGHTS: Record<Op, number> = { create: 18, title: 16, body: 16, move: 14, reorder: 10, trash: 8, undelete: 3, purge: 6, recreate: 5,
-  attr: 0, unattr: 0, tagMake: 0, tag: 0, untag: 0, point: 0, unpoint: 0, schemaKey: 0, row: 0 };
-/** Weights that also write attributes (set, unset), tags (made, applied, removed, a key of a tag's schema set or removed: a JSON key unit) and pointers (made, removed). */
-export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16 };
+  attr: 0, unattr: 0, tagMake: 0, tagShared: 0, tag: 0, untag: 0, point: 0, unpoint: 0, schemaKey: 0, row: 0, touch: 0 };
+/** Weights that also write attributes (set, unset), tags (made, applied, removed, a key of a tag's schema set or removed: a JSON key unit), pointers (made, removed),
+ *  and a note's touch (its `updated_at` moved with no other unit: what a canvas save with no title, a board's card move or a function reference's change does).
+ *  `tagShared` (issue #2553): a tag of a name any peer may pick, so two nodes make one tag apart; it changed what an older seed draws from these weights. */
+export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tagShared: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16, touch: 6 };
 const ATTR_KEYS = ["status", "rating", "colour"];
 /** The notes this peer purged, with the title each had: a recreate picks among them by title. */
 const purgedIds = new WeakMap<Peer, Array<{ id: string; title: string }>>();
@@ -143,6 +146,12 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
           const titleOf = new Map(notes.map((x) => [x.id, x.title]));
           purgedIds.set(peer, [...(purgedIds.get(peer) ?? []), ...ids.map((id) => ({ id, title: titleOf.get(id) ?? id }))]);
           done.purge++;
+        } else if (op === "touch" && live.length) {
+          // the statement services/functionRefs.ts touchTag and services/boardWrites.ts run on the note (migration 295: its `touched` unit carries the time)
+          const n = rng.pick(live);
+          line = `touch "${n.title}"`;
+          await writeAsOwner(peer, `UPDATE content_nodes SET updated_at = now() WHERE id = $1 AND workspace_id = $2`, [n.id, peer.ws]);
+          done.touch++;
         } else if (op === "attr" && mine.length) {
           const n = rng.pick(mine), key = rng.pick(ATTR_KEYS), value = `${peer.name} ${nextN(peer)}`;
           line = `attr "${n.title}" ${key} = "${value}"`;
@@ -164,6 +173,13 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
           line = `tagMake "${name}"`;
           await peer.call("POST", "/api/tags", { name });
           done.tagMake++;
+        } else if (op === "tagShared") {
+          // a name every peer may pick (no peer's name in it): two nodes that each make it as the owner before they exchange make ONE tag (derivedIdName.tag, issue #2553);
+          // where this node holds it already the route refuses (409), which is part of the run
+          const name = `shared-tag-${rng.int(2)}`;
+          line = `tagShared "${name}"`;
+          await peer.call("POST", "/api/tags", { name });
+          done.tagShared++;
         } else if ((op === "tag" || op === "untag" || op === "schemaKey") && mine.length) {
           const tags = inSeedOrder((await q<{ id: string; title: string }>(
             `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title ~ '-tag-' AND deleted_at IS NULL`, [peer.ws])).rows, (t) => t.title);
@@ -318,6 +334,14 @@ export function resetRowTurns(): void { ROW_TURNS.clear(); }
 export const writeAsOwner = (peer: Peer, sql: string, params: unknown[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
   await stampTransaction(peer.ws, peer.owner.id);
   return (await q(sql, params)).rowCount ?? 0;
+}));
+/** A permanent delete of notes as this node's own purge makes it (services/nodeTrash.ts purgeRows), in one stamped transaction: it hands the delete what it holds of
+ *  the rows that hang on them (stampedMerge/dbRows.ts holdWhatHangsOnOwnPurge: the delete's `seen` names them, migration 275), then deletes the rows. Returns how
+ *  many notes went. */
+export const purgeAsOwner = (peer: Peer, ids: readonly string[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
+  await stampTransaction(peer.ws, peer.owner.id);
+  await holdWhatHangsOnOwnPurge(peer.ws, ids, await readWhatHangsOnOwnPurge(peer.ws, ids));
+  return (await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [peer.ws, [...ids]])).rowCount ?? 0;
 }));
 async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof ROW_KINDS)[number]): Promise<string | null> {
   const n = nextN(peer), owner = peer.owner.id;

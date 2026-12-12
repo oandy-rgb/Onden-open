@@ -14,7 +14,10 @@
 //   4. 建空的 pgdata
 //   5. 刪掉 rejoin-requested.json
 // 重開時標記還在：找到沒有 meta.json 的 before-rejoin-* 資料夾就從那一步接著做；pgdata 還在原處（停在 1 之後）就照常搬。
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+// 停在 3 或 4 之後（這一次的備份已記下、標記還在）：meta.json 的 request 是標記內容的摘要，對得上就表示這一次已經搬過，只做 4、5；
+// 不再搬一次——那會把空的（或不存在的）pgdata 記成第二份「重新加入前」的備份，業主選到它就還原出空的資料庫。
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileDurable } from "./safeUpdate.mjs";
 
@@ -34,9 +37,14 @@ const timeStamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\
 export function clearForRejoinIfAsked(layout, { now = new Date() } = {}) {
   const marker = join(layout.root, REJOIN_MARKER);
   if (!existsSync(marker)) return null;
+  const request = createHash("sha256").update(readFileSync(marker)).digest("hex");
   mkdirSync(layout.backups, { recursive: true, mode: 0o700 });
+  const ours = readdirSync(layout.backups).filter((n) => n.startsWith(PREFIX));
+  // 這一次的備份已經記下（停在第 3 或第 4 步之後）：只做完剩下的步驟
+  const recorded = ours.find((n) => requestOf(join(layout.backups, n)) === request);
+  if (recorded) return finish(layout, marker, recorded);
   // 上次做到一半的那一份（沒有 meta.json）：接著做，不另開一份
-  const unfinished = readdirSync(layout.backups).find((n) => n.startsWith(PREFIX) && !existsSync(join(layout.backups, n, "meta.json")));
+  const unfinished = ours.find((n) => !existsSync(join(layout.backups, n, "meta.json")));
   let name = unfinished;
   if (!name) {
     name = `${PREFIX}${timeStamp(now)}`;
@@ -45,8 +53,18 @@ export function clearForRejoinIfAsked(layout, { now = new Date() } = {}) {
   }
   const dir = join(layout.backups, name);
   if (!existsSync(join(dir, "pgdata")) && existsSync(layout.pgdata)) renameSync(layout.pgdata, join(dir, "pgdata"));
-  writeFileDurable(join(dir, "meta.json"), JSON.stringify({ kind: "rejoin", from: "", to: "", createdAt: now.toISOString(), items: ["pgdata"] }, null, 2));
+  writeFileDurable(join(dir, "meta.json"), JSON.stringify({ kind: "rejoin", from: "", to: "", createdAt: now.toISOString(), items: ["pgdata"], request }, null, 2));
+  return finish(layout, marker, name);
+}
+
+/** 第 4、5 步：建空的 pgdata（已經有就不動）、刪標記。 @param {import("./dataLayout.mjs").DataLayout} layout @param {string} marker @param {string} name */
+function finish(layout, marker, name) {
   mkdirSync(layout.pgdata, { recursive: true, mode: 0o700 });
   rmSync(marker, { force: true });
   return { backup: name };
+}
+
+/** 一份「重新加入前」備份是哪一次要求留下的（meta.json 的 request）；沒有記錄或讀不到回 null。 @param {string} dir */
+function requestOf(dir) {
+  try { return JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")).request ?? null; } catch { return null; }
 }

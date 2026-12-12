@@ -14,13 +14,17 @@ import {
 import { judgeTurn } from "../services/peerTurn.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { removeActor } from "../services/actors.js";
-import { listMyDevices, removeMyDevice, renameMyDevice } from "../services/peerAdmission.js";
+import { confirmPairing, listMyDevices, peerSnapshot, removeMyDevice, renameMyDevice, requestPairing } from "../services/peerAdmission.js";
+import { unknownWordsOf } from "../services/hubCall.js";
 import { bundleOf } from "../spine/stampedBundle.js";
 import { admitSyncNode, applyChangeBundle, receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport.js";
 import { readHave } from "../spine/stampedBundle.js";
 import { localNodeId } from "../spine/stamps.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
+import type { StuckNote } from "../services/stuckBundle.js";
+import { scheduleAfter } from "../services/peerSchedule.js";
+import { deriving, setReceivedDerivation } from "../spine/receivedDerivation.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -57,6 +61,8 @@ afterEach(() => { if (switchWas === undefined) delete process.env.ONDEN_PEER_TRA
 function centreRecords() {
   const rows = new Map<string, DeviceRecord>();
   const notes: { peer: string; step: string; code: string | null }[] = [];
+  const stuck = new Map<string, StuckNote[]>();
+  const duties: { peer: string; held: boolean }[] = [];
   const records: Centre["records"] = {
     read: async (peer) => (rows.has(peer.peerNode) ? { ...rows.get(peer.peerNode)! } : null),
     change: async (peer, fn) => {
@@ -68,18 +74,22 @@ function centreRecords() {
       return result;
     },
     note: async (peer, o) => { notes.push({ peer: peer.peerNode, ...o }); },
+    keepStuck: async (peer, kept) => { if (kept) stuck.set(peer.peerNode, kept); else stuck.delete(peer.peerNode); },
+    noteDuty: async (peer, held) => { duties.push({ peer: peer.peerNode, held }); },
   };
-  return { rows, notes, records };
+  return { rows, notes, stuck, duties, records };
 }
 
 /** A device's record of its centre (batch 8's `sync_peers` row on the device): here an object. A copy of the device's folder copies it too. */
 function deviceRecords(record: HubRecord) {
-  const box = { record: { ...record }, outcomes: [] as ExchangeOutcome[] };
+  const box = { record: { ...record }, outcomes: [] as ExchangeOutcome[], stuck: null as StuckNote[] | null };
   const records: HubRecords = {
     read: async () => ({ ...box.record }),
     keepOffer: async (_ws, code) => { box.record = { ...box.record, offered: code }; },
     keepTurn: async (_ws, code) => { box.record = { ...box.record, turn: code, offered: null }; },
     note: async (_ws, outcome) => { box.outcomes.push(outcome); },
+    keepCentreExchange: async (_ws, version) => { box.record = { ...box.record, centreExchange: version }; },
+    keepStuck: async (_ws, notes) => { box.stuck = notes; },
   };
   return { box, records };
 }
@@ -126,6 +136,7 @@ function stepsOf(device: Peer, options: { clockMs?: number; pageBytes?: number; 
   const at = <T,>(run: () => Promise<T>) => withClockAhead(options.clockMs ?? 0, () => onNode(device.node, run));
   return {
     nodeId: () => at(own.nodeId),
+    refuseIfIdKept: () => at(own.refuseIfIdKept),
     have: () => at(own.have).then((h) => (options.have ? options.have(h) : h)),
     read: (have) => (options.pageBytes ? at(() => readChangeBundle(device.owner, device.ws, have, { pageBytes: options.pageBytes })) : at(() => own.read(have))),
     take: (bundle) => at(() => own.take(bundle)),
@@ -134,7 +145,11 @@ function stepsOf(device: Peer, options: { clockMs?: number; pageBytes?: number; 
 }
 
 type Device = { peer: Peer; id: string; ctx: ExchangePeer; box: ReturnType<typeof deviceRecords>["box"]; records: HubRecords };
-type World = { centre: Peer; centreId: string; deps: Centre & { tables: { refuse: boolean } }; rows: Map<string, DeviceRecord>; devices: Device[]; space: string };
+type World = {
+  centre: Peer; centreId: string; deps: Centre & { tables: { refuse: boolean } }; rows: Map<string, DeviceRecord>; devices: Device[]; space: string;
+  /** what the centre's records kept: the notes each device's last bundle got stuck on, and every `duty` word a `have` carried */
+  stuck: Map<string, StuckNote[]>; duties: { peer: string; held: boolean }[];
+};
 
 /**
  * A centre with the owner (the only person), a space of theirs and three notes, and `count` devices that joined from its snapshot, each paired the way batch 8 will:
@@ -154,7 +169,7 @@ async function world(count = 1, pageBytes?: number): Promise<World> {
   await onNode(nc, async () => { for (const t of ["one", "two", "three"]) await centre.call("POST", "/api/nodes", { id: randomUUID(), title: `Centre ${t}`, markdown: `# ${t}\n\nfirst`, space_id: made.spaceA }); });
   const centreId = await onNode(nc, () => localNodeId());
   const cap = await capture(nc, made, pageBytes);
-  const { rows, records } = centreRecords();
+  const { rows, records, stuck, duties } = centreRecords();
   const tables = { refuse: false };
   const deps = { records, pageBytes, tables, assertTablesCarried: async () => { if (tables.refuse) throw peerRefused("peer_assumption_tables", "a table is not carried yet"); } };
   const devices: Device[] = [];
@@ -168,7 +183,7 @@ async function world(count = 1, pageBytes?: number): Promise<World> {
     const { box, records: hubRecords } = deviceRecords({ hubNode: centreId, ownNodeAtPairing: id, turn: null, offered: null });
     devices.push({ peer, id, ctx: { workspaceId: made.ws, peerNode: id }, box, records: hubRecords });
   }
-  return { centre, centreId, deps, rows, devices, space: made.spaceA };
+  return { centre, centreId, deps, rows, devices, space: made.spaceA, stuck, duties };
 }
 
 /** One exchange of `d`, through a transport with `faults`, its own steps as `steps` says. */
@@ -710,6 +725,176 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     }, SLOW);
   });
 
+  describe("stage 1 before the switch (docs/research/sync-stage1-remaining-2026-12-09.md C1, A71, A72)", () => {
+    /** A centre of a version before PEER_EXCHANGE_VERSION 2 (before PR #2502): its routes refuse a body with a word they do not know (`.strict()`, 400
+     *  `bad_request`), and its `have` answer says no version. Otherwise the centre's own functions, as transportTo. */
+    const olderCentre = (w: World, d: Device): HubTransport & { asked: TurnAsk[] } => {
+      const now = transportTo(w.centre, w.deps, d.ctx);
+      const asked: TurnAsk[] = [];
+      const strict = (ask: object) => {
+        const unknown = Object.keys(ask).filter((k) => !["turn", "next", "have", "pages", "layer"].includes(k));
+        if (unknown.length) throw Object.assign(new Error(`unrecognized keys: ${unknown.join(", ")}`), { code: "bad_request", unknownWords: unknown });
+      };
+      return {
+        asked,
+        have: async (ask) => { asked.push(ask); strict(ask); const { exchange: _e, ...answer } = await now.have(ask); return answer; },
+        pull: async (ask) => { strict(ask); return now.pull(ask); },
+        push: async (ask) => { strict(ask); return now.push(ask); },
+      };
+    };
+
+    it("C1: a device that holds the jobs with outside effects still exchanges with a centre older than the `duty` word; once the centre says it reads it, the device tells it", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      d!.box.record = { ...d!.box.record, duty: true };
+      await write(d!.peer, "Written before the server was updated", w.space);
+      const older = olderCentre(w, d!);
+      expectDone(await exchangeWithHub(d!.peer.ws, { hub: older, records: d!.records, here: stepsOf(d!.peer) }));
+      expect(older.asked.map((a) => Object.keys(a).sort().join(","))).toEqual(["next,turn"]);
+      expect(d!.box.record.centreExchange ?? null).toBeNull();
+      expect(await titlesOf(w.centre)).toContain("Written before the server was updated");
+      // the server is updated: its first answer says its version (this exchange does not carry the word yet), the next one carries it
+      expectDone(await exchangeOf(w, d!));
+      expect(d!.box.record.centreExchange).toBe(2);
+      expect(w.duties).toEqual([]);
+      expectDone(await exchangeOf(w, d!));
+      expect(w.duties).toEqual([{ peer: d!.id, held: true }]);
+      // a server put back to the older version (a deploy rolled back): the one exchange that still carries the word is refused and the device forgets the
+      // version (asked again in a minute, not stopped); the next one leaves the word out and goes through
+      const rolledBack = olderCentre(w, d!);
+      const once = await exchangeWithHub(d!.peer.ws, { hub: rolledBack, records: d!.records, here: stepsOf(d!.peer) });
+      expect(refused(once)).toBe("have:peer_centre_older");
+      // counted with the backoff (a centre that keeps saying a version it does not read is not asked again and again)
+      expect(scheduleAfter(once, 2, 0)).toEqual({ nextTryAt: new Date(2 * 60_000), failures: 3 });
+      expect(d!.box.record.centreExchange).toBeNull();
+      expectDone(await exchangeWithHub(d!.peer.ws, { hub: rolledBack, records: d!.records, here: stepsOf(d!.peer) }));
+    }, SLOW);
+
+    it("C1 negative control: a body refused for anything but the optional word alone is that refusal, and the version the device kept stays", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      d!.box.record = { ...d!.box.record, duty: true, centreExchange: 2 };
+      const realCentre = transportTo(w.centre, w.deps, d!.ctx);
+      for (const unknownWords of [[], ["duty", "extra"], ["extra"]]) {
+        const refusing: HubTransport = { ...realCentre, have: async () => { throw Object.assign(new Error("bad body"), { code: "bad_request", unknownWords }); } };
+        const outcome = await exchangeWithHub(d!.peer.ws, { hub: refusing, records: d!.records, here: stepsOf(d!.peer) });
+        expect(refused(outcome), JSON.stringify(unknownWords)).toBe("have:bad_request");
+        expect(d!.box.record.centreExchange).toBe(2);
+      }
+      expectDone(await exchangeWithHub(d!.peer.ws, { hub: realCentre, records: d!.records, here: stepsOf(d!.peer) }));
+    }, SLOW);
+
+    /** The derivation of received rows on the node `broken.node`, failing in `deriving` for `note` while `broken.on` (a fault of that node's code: what an update
+     *  fixes); every other node derives as it does. */
+    async function withBrokenDerivation<T>(broken: { on: boolean; note: string; node: string }, run: () => Promise<T>): Promise<T> {
+      const real = setReceivedDerivation(null)!;
+      setReceivedDerivation({
+        before: real.before,
+        after: async (prepared, bundle) => {
+          if (broken.on && (await localNodeId()) === broken.node) await deriving("the links out", [broken.note], async () => { throw new Error("a fault of this version"); });
+          return real.after(prepared, bundle);
+        },
+      });
+      try { return await run(); } finally { setReceivedDerivation(real); }
+    }
+    const writeWithId = async (p: Peer, title: string, space: string) => {
+      const id = randomUUID();
+      await onNode(p.node, () => p.call("POST", "/api/nodes", { id, title, markdown: `# ${title}`, space_id: space }));
+      return id;
+    };
+
+    it("A71: the centre cannot work out what follows from a device's bundle: the push is refused, the centre keeps which notes it is stuck on (titles from the bundle), the device offers it again with the backoff; after a fix it goes through and nothing is stuck", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      const note = await writeWithId(d!.peer, "Stuck on the centre", w.space);
+      const broken = { on: true, note, node: w.centreId };
+      await withBrokenDerivation(broken, async () => {
+        const c0 = await stateOf(w.centre);
+        const outcome = await exchangeOf(w, d!);
+        expect(refused(outcome)).toBe("push:bundle_derivation_failed");
+        expect(await stateOf(w.centre)).toBe(c0);
+        expect(w.stuck.get(d!.id)).toEqual([{ id: note, title: "Stuck on the centre" }]);
+        expect(scheduleAfter(outcome, 0, 0).nextTryAt).not.toBeNull();
+        // offered again while the fault is there: still refused, still kept
+        expect(refused(await exchangeOf(w, d!))).toBe("push:bundle_derivation_failed");
+        expect(w.stuck.get(d!.id)).toHaveLength(1);
+        broken.on = false;
+        expectDone(await exchangeOf(w, d!));
+      });
+      expect(w.stuck.has(d!.id)).toBe(false);
+      expect(await titlesOf(w.centre)).toContain("Stuck on the centre");
+      await expectSame(w.centre, d!.peer);
+    }, SLOW);
+
+    it("A71: the device cannot work out what follows from the centre's bundle: it takes nothing and pushes nothing, keeps which notes it is stuck on, and goes on after a fix; any other refusal keeps nothing stuck (negative control)", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      const note = await writeWithId(w.centre, "Stuck on the device", w.space);
+      await write(d!.peer, "Waits on the device", w.space);
+      const broken = { on: true, note, node: d!.id };
+      await withBrokenDerivation(broken, async () => {
+        await refusedUnchanged(w, d!, "take:bundle_derivation_failed", () => exchangeOf(w, d!));
+        expect(d!.box.stuck).toEqual([{ id: note, title: "Stuck on the device" }]);
+        broken.on = false;
+        expectDone(await exchangeOf(w, d!));
+      });
+      expect(d!.box.stuck).toBeNull();
+      expect(await titlesOf(d!.peer)).toContain("Stuck on the device");
+      expect(await titlesOf(w.centre)).toContain("Waits on the device");
+      // a refusal that is no derivation failure (a page lost) is kept as its code only
+      await write(w.centre, `Later ${"x".repeat(300)}`, w.space);
+      await write(w.centre, `Later again ${"x".repeat(300)}`, w.space);
+      w.deps.pageBytes = 300;
+      expect(refused(await exchangeOf(w, d!, { pulled: (pages) => pages.slice(1) }))).toBe("take:bundle_page_missing");
+      expect(d!.box.stuck).toBeNull();
+    }, SLOW);
+
+    it("A72: a device whose node id a restore kept does not exchange (nothing is asked of the centre); once it no longer says so, it goes on", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await write(d!.peer, "From a device that kept its id", w.space);
+      await onNode(d!.peer.node, () => seedQ(`INSERT INTO sync_restore_kept_node_id (workspace_id, node_id, reason) VALUES ($1, $2, 'no-origins-table')`, [d!.peer.ws, d!.id]));
+      const hub = transportTo(w.centre, w.deps, d!.ctx);
+      await refusedUnchanged(w, d!, "check:peer_device_id_kept", () => exchangeWithHub(d!.peer.ws, { hub, records: d!.records, here: stepsOf(d!.peer) }));
+      expect(hub.calls).toEqual({ have: 0, pull: 0, push: 0 });
+      // negative control: the same device without the row (it joined again or was restored with a new id) exchanges
+      await onNode(d!.peer.node, () => seedQ(`DELETE FROM sync_restore_kept_node_id WHERE workspace_id = $1`, [d!.peer.ws]));
+      expectDone(await exchangeOf(w, d!));
+      // the node id is the database's: a row of another workspace (the restore wrote rows only for the workspaces it held) stops this one too
+      const other = randomUUID();
+      await onNode(d!.peer.node, async () => {
+        await seedQ(`INSERT INTO workspaces (id, name, slug) VALUES ($1, 'Made after the restore', $2)`, [other, `after-${other}`]);
+        await seedQ(`INSERT INTO sync_restore_kept_node_id (workspace_id, node_id, reason) VALUES ($1, $2, 'no-origins-table')`, [other, d!.id]);
+      });
+      await refusedUnchanged(w, d!, "check:peer_device_id_kept", () => exchangeOf(w, d!));
+    }, SLOW);
+
+    it("A72: a centre whose node id a restore kept answers no step (have, pull, push), both databases as they were", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      await write(d!.peer, "Not for a centre that kept its id", w.space);
+      await onNode(w.centre.node, () => seedQ(`INSERT INTO sync_restore_kept_node_id (workspace_id, node_id, reason) VALUES ($1, $2, 'no-origins-table')`, [w.centre.ws, w.centreId]));
+      await refusedUnchanged(w, d!, "have:peer_hub_id_kept", () => exchangeOf(w, d!));
+      const codes = await onNode(w.centre.node, async () => Promise.all([
+        codeOf(answerPull(d!.ctx, w.deps, { have: {}, turn: null, next: newCode() })),
+        codeOf(takePush(d!.ctx, w.deps, { pages: [], turn: null, next: newCode() })),
+      ]));
+      expect(codes).toEqual(["peer_hub_id_kept", "peer_hub_id_kept"]);
+      // nor does it take a pairing request, confirm one, or serve the snapshot a device joins from
+      const newDevice = { node: randomUUID(), kind: "desktop" as const, name: "New laptop", secretHash: "a".repeat(64) };
+      const ctx = { kind: "peer" as const, peerId: randomUUID(), peerNode: newDevice.node, workspaceId: w.centre.ws } as unknown as Parameters<typeof peerSnapshot>[0];
+      expect(await onNode(w.centre.node, async () => [
+        await codeOf(requestPairing(newDevice, new Headers())),
+        await codeOf(confirmPairing(w.centre.owner, randomUUID(), "123456", null)),
+        await codeOf(peerSnapshot(ctx)),
+      ])).toEqual(["peer_hub_id_kept", "peer_hub_id_kept", "peer_hub_id_kept"]);
+      await onNode(w.centre.node, () => seedQ(`DELETE FROM sync_restore_kept_node_id WHERE workspace_id = $1`, [w.centre.ws]));
+      expectDone(await exchangeOf(w, d!));
+      // negative control: without the row the same request is taken
+      expect(await onNode(w.centre.node, async () => codeOf(requestPairing(newDevice, new Headers())))).toBeNull();
+    }, SLOW);
+  });
+
   describe("through /api/peer with a device credential (routes/peer.ts, the centre's sync_peers row)", () => {
     const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
     /** The device added on the centre the way pairing leaves it after the join: its sync_peers row with the hash of its credential and the cut it joined at. */
@@ -857,6 +1042,31 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       expect((await list())[0]).toMatchObject({ standing: "restored" });
     }, SLOW);
 
+    it("A71 on the real row: a bundle the centre cannot take is kept on the device's row with the titles of its notes, the owner's list shows them, and a take after a fix clears them", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      const credential = await added(w, d!);
+      const list = () => onNode(w.centre.node, () => listMyDevices(w.centre.owner));
+      const note = randomUUID();
+      await onNode(d!.peer.node, () => d!.peer.call("POST", "/api/nodes", { id: note, title: "卡住的那一則", markdown: "# 卡住的那一則", space_id: w.space }));
+      const real = setReceivedDerivation(null)!;
+      const broken = { on: true };
+      setReceivedDerivation({ before: real.before, after: async (p, b) => { if (broken.on && (await localNodeId()) === w.centreId) await deriving("the links out", [note], async () => { throw new Error("a fault of this version"); }); return real.after(p, b); } });
+      try {
+        expect(refused(await overHttpOf(w, d!, credential))).toBe("push:bundle_derivation_failed");
+        expect((await list())[0]).toMatchObject({ standing: "refused", refusal: "bundle_derivation_failed", stuckOn: ["卡住的那一則"] });
+        expect(refused(await overHttpOf(w, d!, credential))).toBe("push:bundle_derivation_failed");
+        const kept = await onNode(w.centre.node, async () => (await q<{ stuck: { tries: number } }>(`SELECT stuck_bundle AS stuck FROM sync_peers WHERE peer_node = $1`, [d!.id])).rows[0]!.stuck);
+        expect(kept.tries).toBe(2);
+        // a later refusal of another kind is what the list says then, not the notes of the stuck bundle
+        await onNode(w.centre.node, () => seedQ(`UPDATE sync_peers SET last_refusal_code = 'peer_assumption_members', last_refusal_at = last_refusal_at + interval '1 millisecond' WHERE peer_node = $1`, [d!.id]));
+        expect((await list())[0]).toMatchObject({ standing: "refused", refusal: "peer_assumption_members", stuckOn: null });
+        broken.on = false;
+        expectDone(await overHttpOf(w, d!, credential));
+      } finally { setReceivedDerivation(real); }
+      expect((await list())[0]).toMatchObject({ standing: "synced", stuckOn: null });
+    }, SLOW);
+
     it("a device that has not joined, and a body of the wrong shape, are refused before anything is read or written", async () => {
       const w = await world();
       const [d] = w.devices;
@@ -869,6 +1079,14 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const { have } = await direct(d!, (t) => hub.have(t));
       const pages = await stepsOf(d!.peer).read(have);
       expect(await codeOf(direct(d!, (t) => hub.push({ ...t, pages })))).toBe("peer_assumption_not_joined");
+      // what the device reads of such a refusal (hubCall.ts unknownWordsOf): the unknown words of a body refused for them alone, nothing for any other refusal
+      const answerTo = (body: unknown) => onNode(w.centre.node, async () => {
+        const res = await app.request("/api/peer/have", { method: "POST", headers: { authorization: `Bearer ${credential}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+        return unknownWordsOf(res.status, await res.json());
+      });
+      expect(await answerTo({ turn: null, next: newCode(), extra: 1 })).toEqual(["extra"]);
+      expect(await answerTo({ turn: null, extra: 1 })).toEqual([]);
+      expect(await answerTo({ turn: null, next: "x".repeat(65) })).toEqual([]);
       for (const bad of [{ turn: null }, { turn: null, next: "x".repeat(65) }, { turn: null, next: newCode(), extra: 1 }]) {
         expect(await codeOf(hub.have(bad as never))).toBe("bad_request");
       }

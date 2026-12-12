@@ -58,15 +58,19 @@ export type SaveLoop = {
   state(): BridgeSaveState;
   /** The journal's part of the state (it is not the loop's business, but the page reads one object). */
   setJournal(update: Partial<Pick<BridgeSaveState, "journal" | "journalSkipped">>): void;
-  /** Never write a copy again, and wait for the one being written to finish. "Start over" calls this before it erases
-   *  the store: a copy that finished after the erase would put the old notes back (or leave a pointer to a file that is gone). */
+  /** Never write a copy again, and wait for the one being written to finish; a save already waiting for its turn in the queue writes nothing either.
+   *  "Start over" calls this before it erases the store: a copy that finished after the erase would put the old notes back (or leave a pointer to a file that
+   *  is gone). A file the screen said was not kept calls it too (worker.ts joinFile): what is in memory then must never reach the store, not even by the
+   *  flush of a page being hidden, or the next load would have what the screen said is not there. */
   stop(): Promise<void>;
 };
 
-/** Whether the copy is really in the browser's storage now: written without failing and nothing changed since. A store of kind "none" (a private window, no
- *  usable storage) never writes and never says "failed", so "not failed" alone would call a copy kept that is gone at the next load. */
-export function copyIsStored(state: BridgeSaveState): boolean {
-  return state.store !== "none" && !state.failed && !state.unsaved && state.lastSavedAt !== null;
+/** The database in memory is what the next load of this page has: the browser keeps a copy (not a private window), the last write did not fail, and nothing changed
+ *  since (a page that changed nothing since it opened has the copy it opened from). A store of kind "none" never writes and never says "failed", so "not failed"
+ *  alone would call a copy kept that is gone at the next load. The one judgement behind "your notes are here" after a file (worker.ts joinFile): a screen may ask
+ *  this database what it holds only when it is true. */
+export function memoryIsStored(state: BridgeSaveState): boolean {
+  return state.store !== "none" && !state.failed && !state.unsaved;
 }
 
 export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
@@ -153,6 +157,7 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
     let taken: { kind: "image"; bytes: number } | { kind: "change"; appended: Promise<number> };
     try {
       taken = await run(async () => {
+        // stop() may have been called while this save waited for its turn (a flush queued behind the job that stopped the loop)
         if (stopped) throw new Error("stopped");
         covers = changes;
         meta = deps.meta();
@@ -172,7 +177,8 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
           // Chained here, inside the job: records reach the store in the order they were taken (a later change written before
           // an earlier one would put older bytes over newer ones).
           const change = deps.files.takeChange();
-          const appended = writing.then(() => deps.store.appendChange(change, meta));
+          // a change taken before stop() but not yet written stays out of the store too
+          const appended = writing.then(() => { if (stopped) throw new Error("stopped"); return deps.store.appendChange(change, meta); });
           writing = appended.then(() => {}, () => {});
           return { kind: "change" as const, appended };
         });
@@ -190,11 +196,12 @@ export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
       landed(covers, startedAt, startedWall, bytes);
       await Promise.resolve(deps.onDurable?.(meta)).catch(() => {});
     } catch {
+      if (stopped) return;
       // The store is now "broken": the next save writes a whole image, which holds this change too.
       state.failed = true;
     }
     publish();
-    if (state.unsaved && !state.failed) { firstUnsavedAt ||= Date.now(); arm(); }
+    if (!stopped && state.unsaved && !state.failed) { firstUnsavedAt ||= Date.now(); arm(); }
     armCompact();
   }
 

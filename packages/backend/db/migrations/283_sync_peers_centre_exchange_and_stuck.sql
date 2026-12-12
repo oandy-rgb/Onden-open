@@ -1,0 +1,25 @@
+-- 283: two node-local columns of sync_peers for the exchange between the owner's own devices (docs/architecture/proposals/own-node-transport-2026-11-22.md §2.5,
+-- §7; docs/research/sync-stage1-remaining-2026-12-09.md rows C1 and A71). Adds only: two columns, null by default. No existing row is read, changed or deleted.
+--
+-- WHAT THIS ADDS
+--   sync_peers.centre_exchange  integer. On a device's `hub` row: the exchange version its centre said it speaks in its last `have` answer
+--                               (services/peerExchange.ts PEER_EXCHANGE_VERSION); NULL: no answer said one yet, so the centre is a version that reads no optional
+--                               word. The device sends an optional word (`duty`, services/dutyNode.ts) only to a centre whose version reads it: a centre older
+--                               than the word refuses a request body with a field it does not know (routes/peer.ts `.strict()`), and would refuse every
+--                               exchange until it is upgraded (row C1). Unused on a centre's `device` rows.
+--   sync_peers.stuck_bundle     jsonb. The last bundle of this peer that this node could not take because working out what follows from its rows failed
+--                               (spine/receivedDerivation.ts `deriving`, code `bundle_derivation_failed`): { at, tries, notes: [{ id, title }] }, the notes the
+--                               failing step named (at most 3; their titles as the bundle or this node had them, for the owner's screen). On the centre it is on
+--                               the sending device's row, on a device on its `hub` row. Written after the take rolled back, cleared by the next bundle of that
+--                               peer this node takes (row A71). NULL: nothing is stuck.
+--
+-- WHY NODE-LOCAL: sync_peers is node-local (spine/syncClasses.json) and travels in no bundle; neither the merge core nor the data shape changes.
+--
+-- Rolling back: restore the pre-upgrade backup (migrations only go forward). In place, nothing depends on them but this version's code:
+--   ALTER TABLE sync_peers DROP COLUMN IF EXISTS centre_exchange, DROP COLUMN IF EXISTS stuck_bundle;
+-- drill: no allowance needed. This migration writes no row of any table the drill compares.
+--
+-- Read-only preview for the production database (SELECT only; counts only):
+--   SELECT 'sync_peers rows (unchanged)' AS part, count(*) AS rows FROM sync_peers;
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS centre_exchange integer;
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS stuck_bundle jsonb;

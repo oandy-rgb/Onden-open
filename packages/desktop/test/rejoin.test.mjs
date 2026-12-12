@@ -74,4 +74,35 @@ describe("clearing this computer to join again", () => {
     assert.equal(readFileSync(join(layout.backups, done.backup, "pgdata", "notes"), "utf8"), "the old database");
     assert.equal(readdirSync(layout.backups).length, 1);
   });
+  // C3：第 3 步（記成備份）之後、第 5 步（刪標記）之前被關掉，重開時那一次清空已做完：不得再搬一次（多出一份空的「重新加入前」備份，
+  // 業主可能選到它、還原出空的資料庫），只把剩下的步驟做完。
+  for (const [stoppedAfter, leaveEmptyPgdata] of /** @type {const} */ ([["step 3 (recorded, no new pgdata)", false], ["step 4 (empty pgdata made, marker still there)", true]])) {
+    it(`stopped after ${stoppedAfter}: started again, it finishes without a second, empty backup`, () => {
+      const layout = freshLayout();
+      ask(layout);
+      const first = clearForRejoinIfAsked(layout, { now: new Date("2026-12-07T10:00:00Z") });
+      assert.ok(first);
+      // put the clearing back to where it stopped: the marker is still there; pgdata is gone or empty
+      ask(layout);
+      if (!leaveEmptyPgdata) rmSync(layout.pgdata, { recursive: true, force: true });
+      const again = clearForRejoinIfAsked(layout, { now: new Date("2026-12-07T10:05:00Z") });
+      assert.equal(again?.backup, first.backup);
+      assert.deepEqual(listBackups(layout).map((b) => b.name), [first.backup]);
+      assert.equal(readFileSync(join(layout.backups, first.backup, "pgdata", "notes"), "utf8"), "the old database");
+      assert.deepEqual(readdirSync(layout.pgdata), []);
+      assert.equal(existsSync(join(layout.root, REJOIN_MARKER)), false);
+    });
+  }
+
+  it("a second rejoin asked later still keeps its own backup (the earlier one does not swallow it)", () => {
+    const layout = freshLayout();
+    ask(layout);
+    const first = clearForRejoinIfAsked(layout, { now: new Date("2026-12-07T10:00:00Z") });
+    writeFileSync(join(layout.pgdata, "notes"), "the joined database");
+    writeFileSync(join(layout.root, REJOIN_MARKER), JSON.stringify({ askedAt: "y", kept: "kept-2.json" }));
+    const second = clearForRejoinIfAsked(layout, { now: new Date("2026-12-08T10:00:00Z") });
+    assert.notEqual(second?.backup, first?.backup);
+    assert.equal(readFileSync(join(layout.backups, second.backup, "pgdata", "notes"), "utf8"), "the joined database");
+    assert.equal(listBackups(layout).length, 2);
+  });
 });

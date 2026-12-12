@@ -342,7 +342,7 @@
 
 **已做（4b 收尾 PR，migration 254，資料形狀 13；業主 2026-12-03 選乙，issue #2301）**：`tag_color`、`node_type`、`presentation` 成為 `content_nodes` 的單位 `color`、`type`、`presentation`，建立之後的寫入跟著包走；兩台各寫同一個值不算衝突，不同的值留兩個頭（`test/noteFieldsTravel.integration.test.ts`）。屬性的 `source` 放進衍生清單，理由「來源只用來決定同一台上誰能蓋過誰，不是內容」，兩台各自被內文蓋過時結果可能不同（`spine/stampedMerge/README.md` 的已知限制）。守門併進 `test/carriedColumns.integration.test.ts`：從產品的 TypeScript（SQL 文字與查詢產生器）與資料庫裡的函式找出每一個「列建立之後的寫入」，每個欄位要嘛是單位、要嘛在寫明理由的衍生清單裡，負向對照是新加一個沒歸類的欄位就紅。和原文不同：
 - **`source_type` 不成為單位，改成只在建立時寫**：產品裡沒有建立之後改它的地方（前端的存檔不送它，RSS 文章「留下」也不改它；只有 REST 的 PATCH 接受這個鍵、事件復原會寫回它），所以存檔改它回 422、重送同一個值不算改變，改過它的舊事件不能復原（`unsupported`）。
-- 守門另外找到三個有寫入者、卻不是單位也不是衍生的欄位：`workspaces.home_node_id`、`workspaces.owner_actor_id`、`content_nodes.reserved_key`。這批沒改它們，列在只准減少的 `NOT_A_UNIT_YET`，也寫進 README「接上傳輸前必須完成」。
+- 守門另外找到三個有寫入者、卻不是單位也不是衍生的欄位：`workspaces.home_node_id`、`workspaces.owner_actor_id`、`content_nodes.reserved_key`。這批沒改它們，寫進 README「接上傳輸前必須完成」；之後由 migration 293 收了兩個（首頁成為單位，擁有者宣告為每台自己的，盤點 A57）；認領由 migration 292 做成單位，顯示的角色由認領推導。
 
 #### 2.12.5 收包時寫的事件（4b，第 2 輪第 6 點、第 3 輪第 6、7 點）
 

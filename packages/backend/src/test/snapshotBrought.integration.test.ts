@@ -182,7 +182,8 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     expect((await rows<{ n: string }>(a, `SELECT count(*)::text AS n FROM node_attributes WHERE node_id = $1`, [hung]))[0]!.n).toBe("0");
     expect((await rows<{ n: string }>(a, `SELECT count(*)::text AS n FROM sync_stamp_heads WHERE workspace_id = $1 AND row_key = $2 AND field = 'title'`, [a.ws, note]))[0]!.n).not.toBe("0");
     expect((await rows<{ n: string }>(a, `SELECT count(*)::text AS n FROM sync_stamps WHERE workspace_id = $1 AND row_key = $2 AND kept_value IS NOT NULL`, [a.ws, kept]))[0]!.n).toBe("0");
-    const place = (await rows<{ p: string | null; shown: string | null }>(a, `SELECT c.parent_id::text AS p, ${presentNoteIdSql("c.parent_id")}::text AS shown FROM content_nodes c WHERE c.id = $1`, [kept]))[0]!;
+    // the parent B wrote is the `parent` unit (written_parent_id, migration 297); parent_id is the parent shown: none, the generation B named ended
+    const place = (await rows<{ p: string | null; shown: string | null }>(a, `SELECT c.written_parent_id::text AS p, ${presentNoteIdSql("c.parent_id")}::text AS shown FROM content_nodes c WHERE c.id = $1`, [kept]))[0]!;
     expect(place.p, "the parent A deleted, as B wrote it").not.toBeNull();
     expect(place.shown, "read at the top").toBeNull();
     const [aId, bId] = [await nodeIdOf(a), await nodeIdOf(b)];

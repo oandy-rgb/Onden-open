@@ -33,7 +33,7 @@ import { localNodeId } from "../spine/stamps.js";
 import { CodedStatusError, type RefusalStatus } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
-import { callHub, centreCodeOf, hubAddress } from "./hubCall.js";
+import { callHub, centreCodeOf, hubAddress, unknownWordsOf } from "./hubCall.js";
 import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
 import { exchangeWithHub, thisDevice, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken } from "./peerExchange.js";
 import { hubSyncOf, scheduleAfter, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
@@ -41,6 +41,7 @@ import type { PeerHubSync } from "@onden/markdown/contract";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import { importSnapshotStream, joinedCut, snapshotReadiness } from "./stampedSnapshotStream.js";
 import { getWorkspaceId } from "./workspaceId.js";
+import { keepStuck, stuckTitles, type StuckBundle } from "./stuckBundle.js";
 
 class JoinRefused extends CodedStatusError {}
 const refuse = (status: RefusalStatus, code: string, message: string) => new JoinRefused(status, code, message);
@@ -92,7 +93,13 @@ export async function joinScreenState(actor: ActorCtx): Promise<JoinScreenState>
   if (pending && pending.expiresAt > Date.now()) {
     return { state: "pairing", hubUrl: pending.hubUrl, qr: `${pending.hubUrl}/?pair=${pending.requestId}`, code: pending.code, expiresInSeconds: Math.ceil((pending.expiresAt - Date.now()) / 1000), rebuilt: pending.rebuilt };
   }
-  if (link?.joined) return { state: "joined", hubUrl: link.hubUrl, sync: hubSyncOf((await readScheduleRow())!) };
+  if (link?.joined) {
+    const row = (await readScheduleRow())!;
+    const sync = hubSyncOf(row);
+    // the notes only while the last refusal is the derivation's: a later refusal of another kind is what the line says then
+    const stuckOn = sync.refusal === "bundle_derivation_failed" ? await stuckTitles(actor, link.workspaceId, row.stuck_bundle as StuckBundle | null) : null;
+    return { state: "joined", hubUrl: link.hubUrl, sync: { ...sync, stuckOn } };
+  }
   if (link) return { state: "added", hubUrl: link.hubUrl };
   return { state: "none" };
 }
@@ -192,7 +199,7 @@ export async function collectOnce(actor: ActorCtx): Promise<JoinScreenState> {
       await db.updateTable("sync_peers").set({
         workspace_id: workspaceId, peer_node: hubNode, own_node_at_pairing: ownNode, name, kind: "server", hub_url: asked.hubUrl, credential, joined_cut: "0", joined_from: hubNode,
         turn: null, turn_pending: null, last_success_at: null, last_attempt_at: null, last_refusal_code: null, last_refusal_at: null, last_peer_have: null,
-        next_try_at: null, failures: 0, duty_taken_at: null,
+        next_try_at: null, failures: 0, duty_taken_at: null, centre_exchange: null, stuck_bundle: null,
       }).where("peer_role", "=", "hub").execute();
       return;
     }
@@ -255,7 +262,8 @@ function hubTransportOf(link: HubLink): HubTransport {
     const body = await res.json().catch(() => null) as { error?: unknown } | null;
     // the exchange reads only the code (it becomes the outcome, exchangeWithHub). A 5xx other than busy, whatever its body says, is the server failing for now,
     // not a refusal of this device (§2.5: backed off like no answer); so is an answer without a code, which no centre route gives (hubCall.ts centreCodeOf)
-    if (res.status !== 200) throw refuse(409, centreCodeOf(res.status, body, "peer_unreachable"), `the server refused the ${step} (${res.status})`);
+    // `unknownWords`: the words of the body the centre does not know, which the exchange reads to tell a centre older than its words (peerExchange.ts)
+    if (res.status !== 200) throw Object.assign(refuse(409, centreCodeOf(res.status, body, "peer_unreachable"), `the server refused the ${step} (${res.status})`), { unknownWords: unknownWordsOf(res.status, body) });
     // a success whose body did not arrive whole (the time ran out while it streamed) is no answer either
     if (body === null) throw refuse(503, "peer_unreachable", `the server's answer to the ${step} did not arrive whole`);
     return body as T;
@@ -278,12 +286,14 @@ function hubTransportOf(link: HubLink): HubTransport {
  *  lock (withEventTransaction) like the row's other writes (collectOnce, joinHub); no event: the row is node-local (src/spine/syncClasses.json). */
 const hubRowRecords: HubRecords = {
   read: async (): Promise<HubRecord | null> => {
-    const row = await db.selectFrom("sync_peers").select(["peer_node", "own_node_at_pairing", "turn", "turn_pending", "duty_taken_at"]).where("peer_role", "=", "hub").executeTakeFirst();
-    return row ? { hubNode: row.peer_node, ownNodeAtPairing: row.own_node_at_pairing, turn: row.turn, offered: row.turn_pending, duty: row.duty_taken_at !== null } : null;
+    const row = await db.selectFrom("sync_peers").select(["peer_node", "own_node_at_pairing", "turn", "turn_pending", "duty_taken_at", "centre_exchange"]).where("peer_role", "=", "hub").executeTakeFirst();
+    return row ? { hubNode: row.peer_node, ownNodeAtPairing: row.own_node_at_pairing, turn: row.turn, offered: row.turn_pending, duty: row.duty_taken_at !== null, centreExchange: row.centre_exchange } : null;
   },
   keepOffer: (workspaceId, code) => writeHubRow(workspaceId, { turn_pending: code }),
   keepTurn: (workspaceId, code) => writeHubRow(workspaceId, { turn: code, turn_pending: null }),
   note: (workspaceId, outcome) => noteOnHubRow(workspaceId, outcome),
+  keepCentreExchange: (workspaceId, version) => writeHubRow(workspaceId, { centre_exchange: version }),
+  keepStuck: (workspaceId, notes) => keepStuck(workspaceId, { hub: true }, notes),
 };
 
 /** Keep an exchange's outcome on the `hub` row: the last attempt, success or refusal code, and the schedule's next try and failures in a row
@@ -301,9 +311,9 @@ async function noteOnHubRow(workspaceId: string, outcome: ExchangeOutcome | null
 }
 
 /** The `hub` row's columns the schedule and the screen read; null before a credential was collected. */
-async function readScheduleRow(): Promise<HubScheduleRow | null> {
+async function readScheduleRow(): Promise<(HubScheduleRow & { stuck_bundle: unknown }) | null> {
   return (await db.selectFrom("sync_peers")
-    .select(["joined_from", "last_success_at", "last_attempt_at", "last_refusal_code", "last_refusal_at", "next_try_at", "failures"])
+    .select(["joined_from", "last_success_at", "last_attempt_at", "last_refusal_code", "last_refusal_at", "next_try_at", "failures", "stuck_bundle"])
     .where("peer_role", "=", "hub").executeTakeFirst()) ?? null;
 }
 
@@ -313,7 +323,7 @@ async function writeHubRow(workspaceId: string, columns: HubRowColumns): Promise
     await db.updateTable("sync_peers").set(columns).where("peer_role", "=", "hub").execute();
   });
 }
-type HubRowColumns = { turn?: string; turn_pending?: string | null };
+type HubRowColumns = { turn?: string; turn_pending?: string | null; centre_exchange?: number | null };
 
 /** What the owner's screen is told of an exchange: the outcome without its `detail`, which is for the log only (never shown). */
 type ExchangeReport = Omit<Extract<ExchangeOutcome, { done: false }>, "detail"> | Extract<ExchangeOutcome, { done: true }>;

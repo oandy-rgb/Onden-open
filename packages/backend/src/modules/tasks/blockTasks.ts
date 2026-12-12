@@ -37,6 +37,7 @@ import { trashNode, undeleteNode } from "../../services/nodeTrash.js";
 import type { TaskLine } from "../../services/taskSeam.js";
 
 import { TASK_TITLE_MAX, cutToUnits, parseLineTime } from "@onden/markdown";
+import { namingNotesFollow } from "../../services/spaces.js";
 
 // A standalone task being placed into a note (placement.ts) is written into the
 // note as a new task line; the line's save must link THAT task rather than make
@@ -79,7 +80,7 @@ export async function syncBlockTasks(opts: {
     }
     if (!link) {
       const taskId = randomUUID();
-      await createTaskNode({ workspaceId, actor, hostId: noteId, id: taskId, title, time, until, uiContext: "block.task.create" });
+      await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId, actor, hostId: noteId, id: taskId, title, time, until, uiContext: "block.task.create" });
       await q("UPDATE block_nodes SET task_id = $2 WHERE id = $1", [line.blockId, taskId]);
       if (line.checked) await updateTask(actor, taskId, { status: "done" }, { fromLine: true });
       continue;

@@ -157,6 +157,14 @@ describe("read guard — files that read domain_events are classified", () => {
     });
   }
 
+  it("a read of domain_events is found whether it is SQL text or the typed builder; a write or another table is not a read of it", () => {
+    expect(readsEvents("q(`SELECT id FROM domain_events WHERE workspace_id = $1`)")).toBe(true);
+    expect(readsEvents(`export async function f() { return db.selectFrom("domain_events").select("id").execute(); }`)).toBe(true);
+    expect(readsEvents(`export async function f() { return db.selectFrom("content_nodes as n").innerJoin("domain_events as e", "e.id", "n.deleted_by_event_id").execute(); }`)).toBe(true);
+    expect(readsEvents(`export async function f() { return db.insertInto("domain_events").values({}).execute(); }`)).toBe(false);
+    expect(readsEvents(`export async function f() { return db.selectFrom("domain_events_archive").select("id").execute(); }`)).toBe(false);
+  });
+
   it("every EVENT_READS entry still reads domain_events", () => {
     const live = new Set(readers.map((r) => r.rel));
     for (const f of Object.keys(EVENT_READS)) {

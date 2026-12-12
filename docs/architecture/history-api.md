@@ -22,6 +22,9 @@ AI 執行只列該空間的筆記，一篇都不在該空間的執行不出現�
 | `GET /api/history/deleted?days=30` | `{ notes: [{ id, title, deleted_at, space_id, blank }] }`，`days` 1–365；救回用既有 `POST /api/nodes/:id/undelete` |
 | `GET /api/history/deleted/:id` | `{ id, title, markdown, deleted_at }`：一篇刪除筆記刪除前最後的內文（兩欄版右欄的預覽）。不是已刪除、已永久刪除、或呼叫者讀不到（`canReadRetainedNode`）一律 404 |
 | `POST /api/history/deleted/purge` body `{ items: [{ node_id, expected_ids }] }` | `{ results: [{ node_id, purged: true, media_removed } \| { node_id, purged: false, code }] }`，1–200 筆 |
+| `GET /api/history/rescues` | `{ rows: [RescueRow] }`：被永久刪除時另一台還在改的筆記，與那些修改的白話說法（`packages/contract/src/history.ts` `RescueRow`：`title`、`items`、`with`；`id` 只給動作用）。只列呼叫者讀得到的空間的 |
+| `POST /api/history/rescues/:id/save`，body `{ default_title }` | `{ note_id }`：「存成新筆記」：用救回的標題（救回沒留標題時用畫面送來的 `default_title`，已是使用者語言；缺或空 400）、內文在原空間建一則新筆記，套上還存在的救回標籤，再把這一行處理掉（同一筆交易）。沒有這一行或讀不到 404 `rescue_not_found` |
+| `POST /api/history/rescues/:id/dismiss` | `{ set_aside }`：「不要了」：這一行的修改（連同掛在筆記上的列）在每一台都處理掉。只有人能按（權限 irreversible），404 同上 |
 | `POST /api/history/agent-runs/:runId/undo` body `{ node_ids }` | `{ undone, conflicts, skipped }`（皆為筆記 id 陣列） |
 | `POST /api/history/agent-runs/:runId/redo` | 同上 |
 | `GET /api/history/at?t=<ISO>&space=` | 見〈回到某個時間點〉：`{ at, counts, notes }` |

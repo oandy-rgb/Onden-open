@@ -1,16 +1,15 @@
-import type { ContentNode, Tag } from "../api";
-import { upsertNode, removeNode } from "../localDb";
-import { randomUUID } from "../uuid";
-import { t } from "../i18n";
+import type { ContentNode } from "../api";
+import { upsertNode } from "../localDb";
 import { addNodeTag, dropNodeTag, patchNode, tagPlace, type TagPlace } from "./storeOps";
 import { optimisticFields } from "./optimisticFields";
 import { makeWriteLifecycle } from "./writeLifecycle";
-import { reportWriteFailure, WriteActionError } from "./writeErrors";
 import type { DataCtx } from "./types";
-import { slugify } from "@onden/markdown";
 import { nodeHasTag } from "../nodeTags";
 import { nodeOf } from "../nodeIndex";
-import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { loadedOnFirstUse } from "./loadedOnFirstUse";
+
+/** The code of tagWriter.create (lib/offlineWarmup fetches it ahead, so a first tag made offline still queues). */
+export const loadTagCreate = () => import("./tagCreate");
 
 export function makeTagWriter(ctx: DataCtx) {
   const commit = makeWriteLifecycle(ctx);
@@ -46,40 +45,10 @@ export function makeTagWriter(ctx: DataCtx) {
     });
   }
 
-  /** Create a plain tag (no schema) named `name` — the same tag `#name` in
-   *  Quick capture creates, allowed to anyone who can write somewhere (editors too).
-   *  The id is minted here and kept by POST /api/tags, so the optimistic tag
-   *  stays put; it doubles as the Idempotency-Key for a queued replay.
-   *  `parentId`: under that tag (the server refuses a note or a function).
-   *  `queued`: persisted in the offline queue, not yet accepted by the server.
-   *  A refusal (409 name taken, 403 read-only) rolls the tag back and throws.
-   *  A name with "/" is refused (reported, thrown) before anything is written:
-   *  it is a path, which only a block's `{a/b}` (or the tag page's parent) creates (resolve-path, online,
-   *  server-minted ids — nothing this queued, client-id write can reconcile). */
-  async function create(name: string, { parentId = null }: { parentId?: string | null } = {}): Promise<{ id: string; queued: boolean }> {
-    if (name.includes("/")) {
-      const error = new WriteActionError(t("A tag name can't contain “/”. To make a nested tag, create it first, then pick its parent tag in “Edit structure” on its tag page."));
-      reportWriteFailure(error, ctx.addToast);
-      throw error;
-    }
-    const id = randomUUID();
-    const node: ContentNode = { id, title: name, slug: `tag-${slugify(name)}`, markdown: "", source_type: "manual", node_type: TAG_NODE_TYPE, ...(parentId ? { parent_id: parentId } : {}) };
-    const tag: Tag = { id, name, color: "#888888", schema_id: null, ...(parentId ? { parent_id: parentId } : {}) };
-    ctx.setData((state) => ({ ...state, nodes: [...state.nodes, node], tags: [...(state.tags ?? []), tag] }));
-    const result = await commit(`node:${id}`, { method: "POST", path: "/api/tags", body: JSON.stringify(parentId ? { id, name, parent_id: parentId } : { id, name }), idemKey: id }, {
-      mirror: async () => {
-        const current = nodeOf(ctx.data, id);
-        if (current) await upsertNode(current);
-        else await removeNode(id);
-      },
-      rejected: () => ctx.setData((state) => ({ ...state, nodes: state.nodes.filter((row) => row.id !== id), tags: (state.tags ?? []).filter((row) => row.id !== id) })),
-    });
-    if (result.status === "synced") {
-      // Refresh failure is a read failure after a successful write.
-      void ctx.refresh().catch(() => ctx.addToast(t("The change is saved. Refresh to load the latest details."), "info"));
-    }
-    return { id, queued: result.status === "queued" };
-  }
+  /** Create a plain tag named `name` (`parentId`: under that tag). tagCreate.ts says how; its code loads on the first call. */
+  const create = loadedOnFirstUse<{ create: (name: string, options?: { parentId?: string | null }) => Promise<{ id: string; queued: boolean }> }>(
+    () => loadTagCreate().then((m) => ({ create: (name, options) => m.createPlainTag(ctx, commit, name, options) })), ["create"],
+  ).create;
 
   /** Hide or show a tag (「隱藏標籤」, D104 — only tags can be hidden). The
    *  same node update every edit goes through (PATCH /api/nodes/:id

@@ -45,7 +45,7 @@ import { newNoteProof, type NewNoteProof } from "./newNoteProof.js";
 import { applyTagToNode, TagMembershipError } from "./tagMembershipWrites.js";
 import { setNodeAttribute, type AttributeInput } from "./attributeWrites.js";
 import { canPlaceUnder } from "./nodePlacement.js";
-import { newNoteSpace } from "./spaces.js";
+import { namingNotesFollow, newNoteSpace } from "./spaces.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { assertNoteSize } from "./noteSize.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
@@ -216,6 +216,8 @@ export async function createNote(input: NewNote): Promise<CreatedNote | DryRunNo
             parentId, input.hidden ?? false, orderKey, spaceId],
         )).rows[0]!;
         const newNote = newNoteProof(id); // inserted just above (services/newNoteProof.ts)
+        // notes another device made under this id, before it was deleted for good here, come back under it and take its space (a move, A3)
+        await namingNotesFollow(current, workspaceId, { noteId: id, spaceId: node.space_id });
         // The note's first version (spine/noteVersions.ts), the text putBlob stored above.
         await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: bodyHash, kind: "created", title });
         await respaceIfTooLong("content_nodes", workspaceId, parentId, orderKey, { actor, nodeId: id });

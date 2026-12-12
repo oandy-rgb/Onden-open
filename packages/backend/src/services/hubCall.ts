@@ -34,6 +34,21 @@ export function centreCodeOf(status: number, body: unknown, fallback: string): s
   return typeof error === "string" && CENTRE_CODE.test(error) ? error : fallback;
 }
 
+/** The words of a request body the centre refused because it does not know them: the keys of its `unrecognized_keys` issues when it answered 400 `bad_request`
+ *  for a body its route reads strictly (httpError.ts answers a ZodError with its issues as `detail`). Empty for any other answer, or one that names something
+ *  else wrong too: only a refusal of nothing but unknown words says the centre is older than the words (services/peerExchange.ts PEER_EXCHANGE_VERSION).
+ *    unknownWordsOf(400, { error: "bad_request", detail: [{ code: "unrecognized_keys", keys: ["duty"], path: [] }] })   // ["duty"] */
+export function unknownWordsOf(status: number, body: unknown): string[] {
+  const answer = body as { error?: unknown; detail?: unknown } | null;
+  if (status !== 400 || answer?.error !== "bad_request" || !Array.isArray(answer.detail) || answer.detail.length === 0) return [];
+  const words: string[] = [];
+  for (const issue of answer.detail as { code?: unknown; keys?: unknown; path?: unknown }[]) {
+    if (issue?.code !== "unrecognized_keys" || !Array.isArray(issue.keys) || (Array.isArray(issue.path) && issue.path.length > 0)) return [];
+    for (const key of issue.keys) if (typeof key === "string") words.push(key);
+  }
+  return words;
+}
+
 /** The centre's address as this device keeps it: `https://host[:port]`, or `http://` for this computer itself (a test, a server on the same machine); no
  *  user, path, query or fragment. Anything else is refused (400 `peer_hub_address`).
  *    hubAddress(" https://onden.tail1234.ts.net/ ")   // "https://onden.tail1234.ts.net" */

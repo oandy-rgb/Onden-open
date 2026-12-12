@@ -233,6 +233,11 @@ async function oneSave(saves: number, more: number): Promise<{ small: number; la
       return cost.work;
     };
     let ms = 0;
+    // The statistics the measurement starts from are set here, not inherited: a node's database is a copy of the run's template, and what the template's
+    // statistics say of content_nodes (never analyzed, or analyzed by the server's autovacuum while the migrations ran, depending on timing) decides the
+    // plan of the read check once the table has grown. Analyzed once while small, then grown by hand with no analyze: the case of a desktop or a browser,
+    // which have no autovacuum (and of a server whose autovacuum has not come round yet).
+    await q(`ANALYZE`);
     const smallRows = await perSave("small");
     const small = sumRows(smallRows) / saves;
     // one ordinary transaction each, as a workspace grows by hand: no large write brings the statistics up to date
@@ -401,7 +406,8 @@ describe.skipIf(!isTestDb)("the version machinery's cost in one large write", ()
   // Pinned (statistics, not a cached plan, and not new): the read check of a save (spine/spaceScope.ts, `SELECT 1 FROM content_nodes n WHERE n.id = $1
   // … n.space_id IN (writable spaces)`, three times a save) is planned on content_nodes_space_idx instead of the primary key when the statistics say
   // the table holds a few rows: every save reads every note of the space. A server's autovacuum analyzes the table; the desktop and the browser
-  // (PGlite) have none. Postgres 16 without autovacuum, 20 saves of one note: 528 → 29,046 rows a save before every write transaction planned each
+  // (PGlite) have none. The measurement starts from statistics taken while the workspace is small (oneSave): inherited from the template, they once
+  // let a run on the public CI plan the read check on the primary key and pass this by chance (content_nodes read about 1 row a save there, 8,000 here). Postgres 16 without autovacuum, 20 saves of one note: 528 → 29,046 rows a save before every write transaction planned each
   // statement for the tables as they are; 528–714 → 6,250–8,253 while every one did (content_nodes about 8,000 of them). Ordinary saves keep the
   // cached plans again (a large write is declared, db.ts withBulkWrites), so the first numbers hold.
   it.fails("one ordinary save reads no more rows after 2,000 more notes were made in the workspace (fails today: its read check reads every note of the space)", async () => {

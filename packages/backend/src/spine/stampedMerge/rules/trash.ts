@@ -5,7 +5,8 @@
 import type { Saw, Stamp } from "../unit.js";
 
 export type Deletion = { stamp: Stamp; seen: Saw };
-export type Notice = { to: string; note: string; kind: "edit-kept-in-trash" | "created-under-deleted-parent" };
+/** `fields`: only on "tag-made-twice" (rules/tagMadeTwice.ts tagsMadeTwice), the settings the two devices gave different values. */
+export type Notice = { to: string; note: string; kind: "edit-kept-in-trash" | "created-under-deleted-parent" | "tag-made-twice"; fields?: string[] };
 
 const hadSeen = (d: Deletion, w: Stamp): boolean => w.seq <= (d.seen[w.origin] ?? -1);
 const byNote = (a: Notice, b: Notice) => (a.note + a.to + a.kind < b.note + b.to + b.kind ? -1 : 1);

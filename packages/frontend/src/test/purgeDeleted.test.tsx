@@ -13,6 +13,8 @@ import { capabilitiesFor, useCapabilities, type Capabilities } from "../lib/capa
 import { api, ApiError } from "../lib/api";
 import type { Space } from "../lib/spaces";
 
+// the rescue block above the deleted list reads its own list (lib/data/noteRescues.ts): none here
+vi.mock("../lib/data/noteRescues", () => ({ noteRescues: { list: vi.fn(async () => []), save: vi.fn(), dismiss: vi.fn() } }));
 vi.mock("../lib/history/workspaceHistoryApi", async (original) => ({
   ...await original<typeof import("../lib/history/workspaceHistoryApi")>(),
   fetchActivity: vi.fn(async () => []), fetchFeed: vi.fn(async () => ({ days: [], earlier_day: null })), fetchDeleted: vi.fn(),

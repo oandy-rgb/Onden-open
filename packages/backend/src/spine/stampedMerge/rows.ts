@@ -14,9 +14,10 @@
 // storeUnit stores by it, and stampedRows.test.ts builds each side's RowState by it), so the test and the database cannot keep a field in two different ways.
 
 import { droppedBySeen } from "./remadeOverDelete.js";
+import { DISMISSED } from "./store.js";
 import { placedSort } from "./rules/place.js";
-import { generationOf, isAlive, lifeOfRow } from "./life.js";
-import { type Cell, type ConflictRule, type Json, type Rejection, type Saw, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, describeUnitChange, inWinnerOrder, mergeUnit, maximalHeads, sameGeneration, sawHolds, settleHeads, stampKey, rejectReason } from "./unit.js";
+import { dismissItemsIn, generationOf, heldIn, isAlive, lifeOfRow } from "./life.js";
+import { type Cell, type TableConflicts, type Json, type Rejection, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, describeUnitChange, inWinnerOrder, mergeUnit, maximalHeads, ruleOfField, sameGeneration, sawHolds, settleHeads, stampKey, rejectReason } from "./unit.js";
 
 /** A cell that can only be a creation's value for a field: no `saw` and no `meta` (a real write over a row always says what it saw, migration 205), not genesis. Which
  *  creation it follows is its stamp; whether that creation is still a head of `*` is the caller's question. Never true of a key of a JSON column (its first write has an
@@ -78,6 +79,10 @@ type RowMerge =
      *  segments, a snapshot's pages; the core's `pending`, permanent-delete redesign §2.2 point 2). Never shown; stored, so that they are there when it arrives,
      *  in this bundle or a later one. Empty for a row that does not exist (`leftOver` has them) and for a row that hangs on notes. */
     pending: Map<string, Cell[]>;
+    /** The row's `*dismissed` unit after the merge (store.ts DISMISSED: what a person set aside of its rescue, 「不要了」 and 「存成新筆記」): every set-aside either side
+     *  holds, each kept (a set of events, never one value: they never cover each other). Empty when neither holds one. The writes they set aside are ended, as a
+     *  delete's held writes are (life.ts isEnded): not in `earlier`, `leftOver` or any field. */
+    dismissed: Cell[];
   };
 
 const STAR_FIELD = "*";
@@ -94,39 +99,48 @@ const creationKeyOf = (star: Unit | undefined) => new Set((star ?? []).map((h) =
 export type HungGens = {
   gen: number; genOther?: number;
   /** The permanent deletes (`*` tombstones) of the note(s) the row hangs on, first and other: a write of the row of a dead generation that such a delete of its
-   *  generation held is ended; one it had not held is that generation's value the delete had not seen, the note's rescue (§2.4, the owner's Q10). */
-  deaths?: { first: readonly Cell[]; other?: readonly Cell[] };
+   *  generation held is ended; one it had not held is that generation's value the delete had not seen, the note's rescue (§2.4, the owner's Q10). `child`: this
+   *  row's name among its notes' units (dbRows.ts childFieldPrefix, `child:<table>:<row>:`; store.ts isChildField: a hanging row is a set of fields of its note):
+   *  a delete names what it held of `field` of this row as `${child}${field}` in its `seen`, and a set-aside names it so in its items. Required with the deaths,
+   *  so no caller can judge a row by its notes' deletes under the wrong name. */
+  deaths?: { first: readonly Cell[]; other?: readonly Cell[]; child: string };
+  /** What a person set aside of the notes' rescue (their `*dismissed` cells, first and other note together): a write `c` of `field` of this row is set aside when an
+   *  item of a dead generation names `${deaths.child}${field}`. Only read with `deaths`. */
+  setAsides?: { cells: readonly Cell[] };
 };
 type Now = { exists: boolean; current: (c: Cell) => boolean; older: (c: Cell) => boolean; ended: (field: string, c: Cell) => boolean };
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 /**
- * Whether the permanent delete `d` had held the write `c` of `field` when it was made: its `meta.seen` in the core's form (field → saw, life.ts `DeleteHeld`) or in
- * the database's (one number per origin for the whole row, migration 206; for a note it counts this node's progress too, so it covers what hangs on the note:
- * migration 240). A write made under the delete's own stamp is its clean-up (the database's cascade writes the tombstones of what hangs on the note and of its JSON
- * keys under the delete until batch 4, W24): held too. dbRescue.ts reads `seen` the same way.
+ * Whether the permanent delete `d` had held the write `c` of `field` when it was made: its `meta.seen`, per unit (life.ts `DeleteHeld`, the core's form; the
+ * database writes the same, migration 275). `field` is the unit's name in the deleted row: a row that hangs on a note is named in its note's delete by
+ * `HungGens.child`. A write made under the delete's own stamp is its clean-up (a tombstone the cascade of a delete wrote on the node that made it): held too.
  */
 function deleteHeld(d: Cell, field: string, c: Cell, sameStamp = true): boolean {
   if (stampKey(d.stamp) === stampKey(c.stamp)) return sameStamp;
-  const seen = (d.meta as { seen?: unknown } | undefined)?.seen;
-  if (!isRecord(seen)) return false;
-  const perField = seen[field];
-  if (isRecord(perField)) return sawHolds(perField as Saw, c);
-  const rowWide = Object.fromEntries(Object.entries(seen).filter((e): e is [string, number] => typeof e[1] === "number"));
-  return Object.keys(rowWide).length > 0 && sawHolds(rowWide, c);
+  const held = heldIn(d)[field];
+  return !!held && sawHolds(held, c);
 }
 /** A delete of generation `gen` in `star` had held `c` (`deleteHeld`). */
 const endedIn = (star: Unit | undefined, gen: number, field: string, c: Cell): boolean => (star ?? []).some((d) => d.deleted && cellGeneration(d) === gen && deleteHeld(d, field, c));
 
-function nowOf(star: Unit | undefined, hung: HungGens | undefined): Now {
+/** The write `c` of a row that hangs on notes is of a generation of its note(s) that a permanent delete ended (a set-aside acts only there, as life.ts isEnded). */
+const onDeadGen = (hung: HungGens, c: Cell): boolean =>
+  (hung.deaths?.first ?? []).some((d) => d.deleted && cellGeneration(d) === cellGeneration(c)) || (hung.deaths?.other ?? []).some((d) => d.deleted && cellGeneration(d) === (c.genOther ?? 1));
+/** A person set `c` of `field` aside (`dismissed`: the row's `*dismissed` cells; life.ts isEnded's second half). */
+const setAside = (dismissed: readonly Cell[], field: string, c: Cell): boolean =>
+  dismissed.some((d) => dismissItemsIn(d).some((x) => x.gen === cellGeneration(c) && x.field === field && sawHolds(x.saw, c)));
+
+function nowOf(star: Unit | undefined, hung: HungGens | undefined, dismissed: readonly Cell[] = []): Now {
   if (hung) {
     const current = (c: Cell) => cellGeneration(c) === hung.gen && (hung.genOther === undefined || c.genOther === hung.genOther);
     const older = (c: Cell) => cellGeneration(c) < hung.gen || (hung.genOther !== undefined && (c.genOther ?? 1) < hung.genOther);
     // a write a delete of its note's generation held is ended (its note's delete is its own: a row that hangs on a note has no life of its own, the owner's Q10)
     // (a write under the delete's own stamp is not ended by it here: a tombstone the cascade of a delete wrote on the node that made it, where the stamp trigger
     // could not tell the row went with its note (a paragraph's tag: its paragraph row is gone first, migration 273), is a write every node keeps alike)
-    const heldBy = (deaths: readonly Cell[] | undefined, gen: number, field: string, c: Cell) => (deaths ?? []).some((d) => d.deleted && cellGeneration(d) === gen && deleteHeld(d, field, c, false));
-    const endedByNotes = (field: string, c: Cell) => heldBy(hung.deaths?.first, cellGeneration(c), field, c) || heldBy(hung.deaths?.other, c.genOther ?? 1, field, c);
+    const heldBy = (deaths: readonly Cell[] | undefined, gen: number, field: string, c: Cell) =>
+      (deaths ?? []).some((d) => d.deleted && cellGeneration(d) === gen && deleteHeld(d, `${hung.deaths!.child}${field}`, c, false));
+    const endedByNotes = (field: string, c: Cell) => heldBy(hung.deaths?.first, cellGeneration(c), field, c) || heldBy(hung.deaths?.other, c.genOther ?? 1, field, c)
+      || (onDeadGen(hung, c) && (setAside(dismissed, field, c) || (!!hung.setAsides && !!hung.deaths && setAside(hung.setAsides.cells, `${hung.deaths.child}${field}`, c))));
     const win = (star ?? []).find((c) => current(c) && !endedByNotes("*", c));
     // a write of an earlier generation of its note that its generation's delete had not held is that generation's rescue (`earlier`: kept, never shown), as a
     // write of an earlier generation of a row of its own is
@@ -134,13 +148,14 @@ function nowOf(star: Unit | undefined, hung: HungGens | undefined): Now {
   }
   const life = lifeOfRow(star), gen = generationOf(life);
   const older = (c: Cell) => cellGeneration(c) < gen;
-  return { exists: isAlive(life), current: (c) => cellGeneration(c) === gen, older, ended: (field, c) => older(c) && endedIn(star, cellGeneration(c), field, c) };
+  const dead = (c: Cell) => life >= 2 * cellGeneration(c);
+  return { exists: isAlive(life), current: (c) => cellGeneration(c) === gen, older, ended: (field, c) => (older(c) && endedIn(star, cellGeneration(c), field, c)) || (dead(c) && setAside(dismissed, field, c)) };
 }
 
 /** The fields of a row as the state shows them: the creation's value for a field that has none of its own, and the own units beside it, of the generation that
  *  counts now (`nowOf`). */
 function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueOf: (head: Cell, field: string) => string | null | undefined, names: Iterable<string>,
-  rule: ConflictRule, now: Now): Map<string, Unit> {
+  rule: TableConflicts, now: Now): Map<string, Unit> {
   const out = new Map<string, Unit>();
   if (!star || !now.exists) return out;
   const alive = star.filter((h) => !h.deleted && now.current(h));
@@ -156,7 +171,7 @@ function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, valueO
       if (v !== undefined) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) });
     }
     const cells = [...derived, ...droppedBySeen(star, (own.get(field) ?? []).filter((c) => now.current(c) && !staleCreation(c, field)))];
-    if (cells.length) out.set(field, settleHeads(maximalHeads(cells), rule));
+    if (cells.length) out.set(field, settleHeads(maximalHeads(cells), ruleOfField(rule, field)));
   }
   // a row's parent and order key are one place (rules/place.ts): the key shown is one the parent's write set or had seen
   if (out.has("parent") && out.has("sort")) out.set("sort", placedSort(out.get("parent"), out.get("sort")!));
@@ -173,7 +188,7 @@ const SORT = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * winner has none shows nothing new (no event; dbRows.ts writes no column from it). Review of PR #1853, round 8: P1 a write says the same on every node that holds it,
  * P2 what a field shows is a function of its heads, P3 two nodes that exchanged to the end exchange nothing more and are never refused.
  */
-export function mergeRow(local: RowState | undefined, incoming: RowState, rule: ConflictRule = "keep", hung?: HungGens): RowMerge {
+export function mergeRow(local: RowState | undefined, incoming: RowState, rule: TableConflicts = "keep", hung?: HungGens): RowMerge {
   for (const c of [...(incoming.star ?? []), ...[...incoming.own.values()].flat()]) { const r = rejectReason(c); if (r) return { rejected: r }; }
   // a field's write is a value: a tombstone of a field is no write any node makes (storeUnit could not store it), so it is refused here, before anything is written
   for (const [f, u] of incoming.own) if (!isJsonKey(f) && u.some((c) => c.deleted)) return { rejected: "malformed", unit: f };
@@ -191,15 +206,23 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
   // what the table keeps of writes that had not seen each other (dbUnits.ts RowSource `conflicts`): the row's `*`, its own units and what its fields show alike
   // the `*` keeps its heads of every generation (a write covers only its own generation's: unit.ts covers), so every node holds the same `*` whatever it took first;
   // which of them count is `nowOf`
-  const allStar = settleHeads(local?.star && incoming.star ? maximalHeads([...local.star, ...incoming.star]) : (local?.star ?? incoming.star)!, rule);
+  // the set-asides: every one either side holds (a set: maximalHeads keeps them all, none covers another), apart from the fields
+  const dismissed = inWinnerOrder(maximalHeads([...(incoming.own.get(DISMISSED) ?? []), ...(local?.own.get(DISMISSED) ?? [])]));
+  const allStar = settleHeads(local?.star && incoming.star ? maximalHeads([...local.star, ...incoming.star]) : (local?.star ?? incoming.star)!, ruleOfField(rule, "*"));
   // a row that hangs on notes: its `*` is a value of its note's generation (the owner's Q10), and what its notes' delete held of it is ended like any other write.
-  // Every `*` ended: nothing of the row is kept (`star` empty; dbRows.ts drops what this node held of it)
-  const star = hung ? allStar.filter((c) => !nowOf(allStar, hung).ended(STAR_FIELD, c)) : allStar;
+  // Each of its units is judged alone, as the core judges each field of the note (store.ts isChildField, life.ts isEnded): a delete that held the row's `*` has
+  // not ended a later write of another unit it did not hold (issue #2548), which stays the note's rescue. Here a row is its `*` (loadLocal, incomingOf), so while
+  // a write of it is not ended its `*` is kept, ended or not (an ended `*` is no rescue wherever it is judged: nowOf, dbRescue.ts on the note). Every write
+  // ended: nothing of the row is kept (`star` empty; dbRows.ts drops what this node held of it)
+  const hungNow = hung ? nowOf(allStar, hung, dismissed) : undefined;
+  const liveStar = hungNow ? allStar.filter((c) => !hungNow.ended(STAR_FIELD, c)) : allStar;
+  const unitLeft = !!hungNow && [incoming.own, local?.own].some((own) => [...(own ?? [])].some(([f, cells]) => f !== DISMISSED && cells.some((c) => !hungNow.ended(f, c))));
+  const star = liveStar.length || !unitLeft ? liveStar : allStar;
   if (!star.length) {
     const wasThere = !!local?.star && nowOf(local.star, hung).exists;
-    return { exists: false, star: [], fields: new Map(), before: new Map(), starChanged: !!local?.star?.length, created: false, removed: wasThere, events: [], leftOver: [], earlier: new Map(), pending: new Map() };
+    return { exists: false, star: [], fields: new Map(), before: new Map(), starChanged: !!local?.star?.length, created: false, removed: wasThere, events: [], leftOver: [], earlier: new Map(), pending: new Map(), dismissed: [] };
   }
-  const now = nowOf(star, hung);
+  const now = nowOf(star, hung, dismissed);
   const incomingStar = creationKeyOf(incoming.star);
   const valueOf = (head: Cell, field: string): string | null | undefined => {
     const key = stampKey(head.stamp);
@@ -208,13 +231,14 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
     return theirs !== undefined ? theirs : ours;
   };
   const names = new Set<string>([...(local?.own.keys() ?? []), ...incoming.own.keys(), ...(local?.creation.keys() ?? []), ...incoming.creation.keys()]);
+  names.delete(DISMISSED);
   const mergedOwn = new Map<string, Unit>(), olderOwn = new Map<string, Cell[]>();
   for (const f of names) {
     // the same write twice: this node's copy of it is kept (put last), unless it has no value and the other has (maximalHeads)
     // a table's rule (later-wins) settles the heads of one generation, never a write of one generation against another's: the earlier ones are set apart, all of them
     const cells = [...(incoming.own.get(f) ?? []), ...(local?.own.get(f) ?? [])].filter((c) => !now.ended(f, c));
     const kept = cells.filter((c) => !now.older(c)), earlier = cells.filter((c) => now.older(c));
-    if (kept.length) mergedOwn.set(f, settleHeads(maximalHeads(kept), rule));
+    if (kept.length) mergedOwn.set(f, settleHeads(maximalHeads(kept), ruleOfField(rule, f)));
     if (earlier.length) olderOwn.set(f, earlier);
   }
   // the writes of earlier generations nothing ended: each field's rescue. An earlier creation that nothing ended gave its fields their values (the creation's
@@ -241,7 +265,7 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
   }
   const exists = now.exists;
   const localValueOf = (head: Cell, field: string): string | null | undefined => (creationKeyOf(local?.star).has(stampKey(head.stamp)) ? local?.creation.get(field) : undefined);
-  const nowBefore = local?.star ? nowOf(local.star, hung) : undefined;
+  const nowBefore = local?.star ? nowOf(local.star, hung, local.own.get(DISMISSED) ?? []) : undefined;
   const before = local && nowBefore ? fieldsOf(local.star, local.own, localValueOf, names, rule, nowBefore) : new Map<string, Unit>();
   const fields = fieldsOf(star, mergedOwn, valueOf, [...names].sort(SORT), rule, now);
   const events: { field: string; result: Omit<MergeResult, "deferred"> }[] = [];
@@ -259,13 +283,16 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
   // A row of its own that is gone keeps what its dead generation's creations gave beside that generation's writes, from whichever side still says it, on every
   // node alike (issue #2538: the node that held the row alive under a creation kept its values, a node that took the creation after the row was gone kept nothing).
   // What the delete held of them goes later, as for any write (dbRescue.ts unendedOfRow); a value an own write had seen is covered here (maximalHeads).
+  // A removed row that hangs on notes the same (its units are fields of its note, store.ts isChildField: a creation gives each a value): what its removal had not
+  // held of a creation stays on every node, also on one that held that creation only as the row's columns (stepwise seed 71150: B and A dropped B's value, C
+  // held it as a head beside A's creation and kept it). What its notes' delete held of a creation is ended already (nowOf), as in `earlier`.
   const leftOver: { field: string; cells: Cell[] }[] = [];
   if (!exists) {
-    const dying = hung ? [] : star.filter((h) => !h.deleted && now.current(h));
+    const dying = star.filter((h) => !h.deleted && now.current(h));
     for (const f of [...names].sort(SORT)) {
       const derived: Cell[] = [];
-      for (const h of dying) { const v = creationValueOf(h, f); if (v !== undefined) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) }); }
-      const cells = derived.length ? settleHeads(maximalHeads([...derived, ...(mergedOwn.get(f) ?? [])]), rule) : mergedOwn.get(f);
+      for (const h of dying) { const v = creationValueOf(h, f); if (v !== undefined && !(hung && now.ended(f, h))) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) }); }
+      const cells = derived.length ? settleHeads(maximalHeads([...derived, ...(mergedOwn.get(f) ?? [])]), ruleOfField(rule, f)) : mergedOwn.get(f);
       if (cells?.length) leftOver.push({ field: f, cells: [...cells] });
     }
   }
@@ -274,5 +301,5 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
     const shown = generationOf(lifeOfRow(star));
     for (const [f, cells] of mergedOwn) { const later = cells.filter((c) => cellGeneration(c) > shown); if (later.length) pending.set(f, later); }
   }
-  return { exists, star, fields, before, starChanged, created: exists && !existedBefore, removed: !exists && existedBefore, events, leftOver, earlier, pending };
+  return { exists, star, fields, before, starChanged, created: exists && !existedBefore, removed: !exists && existedBefore, events, leftOver, earlier, pending, dismissed };
 }

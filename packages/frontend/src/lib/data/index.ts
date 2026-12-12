@@ -7,6 +7,7 @@ export { backgroundWrite, runBackgroundWrite } from "./backgroundWrite";
 export { backupRestore } from "./backupRestore";
 export { backupLimits, sizeLabel } from "./backupLimits";
 export { freshProof } from "./freshProof";
+export { deviceFileHistory } from "./deviceFileHistory";
 export { devicesListHere, joinScreenHere, peerPairing, useDevicesListHere, useJoinScreenHere } from "./peerPairing";
 export type { HubState, HubSync, MyDevice, PairingRequest } from "./peerPairing";
 export type { Difference, Duty } from "./peerWaysBack";
@@ -38,6 +39,7 @@ export { NOTE_ACTION_PALETTE_LABELS, NOTE_HEADER_ACTIONS, noteActionList, noteAc
 export type { NoteAction, NoteActionContext, NoteActionFacts, NoteActionId, NoteActionView } from "./noteActionList";
 export { noteMarkActions } from "./noteMarkActions";
 export { notePurge } from "./notePurge";
+export { noteRescues } from "./noteRescues";
 export { noteConflicts, useNoteConflicts } from "./noteConflicts";
 export { canPlaceUnder, placementCandidates, placementRefusal } from "./placement";
 export type { PlacementChild, PlacementContext, PlacementRefusal } from "./placement";
@@ -63,6 +65,7 @@ export { reads } from "./reads";
 /** A block added to the end of a note's text, or one block taken out of it, from outside its editor (an excerpt, a quote's
  *  embed, a quoted area of a page). Its code loads on the first call. */
 export { noteBodyEdits, loadNoteBodyEdits } from "./noteBodyEditsLazy";
+export { loadTagCreate } from "./tagWriter";
 export type { BodyEditResult } from "./noteBodyEdits";
 export type { InkVersion, NoteSearchOutcome, NoteSearchRow, NoteVersion } from "./reads";
 export { usePendingWrites, usePendingStuck, usePendingRetry } from "./syncStatus";

@@ -13,7 +13,7 @@
 //
 // A NOTE PUT BACK THAT WAS NOT HERE gets a new note whose id is worked out from the kept note's id and the list's time (putBackIdOf), not a random one: the
 // list compares against that id too, so the note is not offered again once it is back, and a second 「放回這一份」 (pressed again after the page was opened
-// again, or after an answer was lost) finds it already made and is refused instead of making a second copy. Nothing extra is written beside the list.
+// again, or after an answer was lost) finds it already made: the same success while it holds the kept text, never a second copy. Nothing extra is written beside the list.
 //
 // WHAT IS KEPT, AND WHERE (§3.5 step 1): the WHOLE database is set aside untouched by the backend entry before the backend starts (rejoin.mjs moves `pgdata` into
 // `backups/`, where the desktop's own restore can bring it back). The list written here, `<userData>/rejoin/kept-<time>.json`, is only what the comparison reads:
@@ -25,7 +25,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "../config.js";
-import { db } from "../dbKysely.js";
+import { db, numberedSql } from "../dbKysely.js";
 import { log } from "../logger.js";
 import { requireOwnerPerson } from "../spine/authority.js";
 import { CodedStatusError, type RefusalStatus } from "../statusError.js";
@@ -33,9 +33,8 @@ import type { ActorCtx } from "../types.js";
 import { sha256Hex, uuidV5 } from "../utils.js";
 import { createNote, isNoteIdTaken } from "./noteCreate.js";
 import { updateNode } from "./nodeUpdate.js";
-import { readableTitles } from "./agentSessionMemory.js";
-import { canReadRetainedNode, readableNodeIdSet } from "./readPolicy.js";
-import { shownBodiesOf } from "./shownBody.js";
+import { canReadRetainedNode, readableScopeSql } from "./readPolicy.js";
+import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
 import { getWorkspaceId } from "./workspaceId.js";
 
 class RejoinRefused extends CodedStatusError {}
@@ -70,13 +69,15 @@ function keepOnDisk(file: string, text: string): void {
   renameSync(tmp, file);
 }
 
-/** The live notes `actor` reads (services/readPolicy.ts), each with its title and the text a person sees of it (services/shownBody.ts: where two nodes
- *  each changed a note, the joined view, which is also what an edit starts from). */
+/** The live notes `actor` reads (services/readPolicy.ts), each with its title and the text a person sees of it (services/shownBodySql.ts shownMarkdownSql: the
+ *  stored body, or where two nodes each changed a note, the joined view, which is also what an edit starts from). Not shownBody.ts shownBodiesOf alone: that
+ *  holds only the notes with two heads, and every other note would read as empty (kept empty before a clearing, put back empty). */
 async function notesShown(actor: ActorCtx, workspaceId: string): Promise<KeptNote[]> {
-  const ids = [...await readableNodeIdSet(actor, workspaceId)].sort();
-  if (ids.length === 0) return [];
-  const [titles, bodies] = await Promise.all([readableTitles(actor, workspaceId, ids), shownBodiesOf(workspaceId, ids)]);
-  return ids.filter((id) => titles.has(id)).map((id) => ({ id, title: titles.get(id)!, markdown: bodies.get(id) ?? "" }));
+  const params: unknown[] = [workspaceId];
+  const scope = readableScopeSql(actor, "n", params);
+  const rows = await numberedSql<{ id: string; title: string; markdown: string | null }>(
+    `SELECT n.id::text AS id, n.title, ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes n WHERE n.workspace_id = $1 AND ${scope} ORDER BY n.id::text`, params).execute(db);
+  return rows.rows.map((r) => ({ id: r.id, title: r.title, markdown: r.markdown ?? "" }));
 }
 
 /**
@@ -182,12 +183,16 @@ async function keptAndHere(actor: ActorCtx, id: string): Promise<{ keptAt: strin
  * POST /api/peer/hub/differences/:id/put-back: 「放回這一份」. A note that is here gets the kept text through the ordinary edit (services/nodeUpdate.ts updateNode),
  * merged against `shownNow`, the text the page showed as "now": an edit made since that the owner did not see is not overwritten (overlapping: refused with
  * updateNode's conflict, and the page shows both again). A note that is not here is written as a new note with the kept title and text, under putBackIdOf:
- * a second try finds it made and is refused (`peer_difference_moved`), never a second copy. Either way it is a write of the owner's, with its own history,
- * and syncs like any other.
+ * never a second copy. A press when the note here already holds the kept text (the first press's answer was lost) answers the same success and writes nothing;
+ * a press after the note put back was changed again is refused (`peer_difference_moved`). Either way it is a write of the owner's, with its own history, and
+ * syncs like any other.
  *   await putBack(owner, id, { shownNow: difference.now })   // { id }: the note that holds the kept text now
  */
 export async function putBack(actor: ActorCtx, id: string, input: { shownNow: string | null }): Promise<{ id: string }> {
   const { keptAt, note, now } = await keptAndHere(actor, id);
+  // what 「放回這一份」 promises is a state: the note here holds the kept text. Already so (a press again after its answer was lost, from a page that still shows
+  // the text before it): the same success, and nothing is written
+  if (now !== null && now.markdown === note.markdown) return { id: now.id };
   const workspaceId = await getWorkspaceId();
   if (now === null) {
     if (await putBackBefore(actor, keptAt, id)) throw moved();

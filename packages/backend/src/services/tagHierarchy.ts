@@ -24,7 +24,8 @@
 //   - Obsidian nested tags: in-memory recursive lookup. Onden uses SQL
 //     recursive CTE for descendantsOf (set semantics, single query).
 
-import { normalizeText } from "@onden/markdown";
+import { derivedIdName, normalizeText } from "@onden/markdown";
+import { derivedId, newIdFor } from "./derivedIds.js";
 import { pool, q } from "../db.js";
 import { db } from "../dbKysely.js";
 import { insertTagRow } from "./tagWrites.js";
@@ -174,7 +175,10 @@ const RESERVED_TITLES: ReadonlySet<string> = new Set([...Object.values(RESERVED_
  *     committed with the insert.
  *
  * `id` keeps a client-minted id (the offline/optimistic tag writer reconciles
- * by it); omitted, a fresh UUID. Under the event lock a given id is looked up
+ * by it; it mints the tag's derived id, `derivedIdName.tag`); omitted, the
+ * derived id (place, name, the actor), or a fresh UUID when a row here has it. A given
+ * id that is this name's derived id and is held here by another tag (trashed,
+ * renamed) falls back to that fresh UUID too: the answer's `id` says which. Under the event lock a given id is looked up
  * first: the live tag with this name and parent is returned as it is (a replay
  * whose idempotency key has expired — no second TAG_CREATED); any other row
  * holding the id is TagCreateRefusal("id_conflict"). `parentId` must be a live
@@ -193,7 +197,9 @@ export async function createTag(input: {
   // Tag names are stored in NFC (D58), as note titles are.
   const name = normalizeText(input.name);
   const parentId = input.parentId ?? null;
-  const insert = () => mutate({
+  // The tag's derived id: its place, its name and who makes it (derivedIdName.tag, issue #2553).
+  const derivedOf = () => derivedIdName.tag(workspaceId, parentId, name, actor.id);
+  const insert = (id: string | undefined) => mutate({
     actor, workspaceId,
     authority: { kind: "any_space_write" },
     event: {
@@ -217,21 +223,24 @@ export async function createTag(input: {
       if (parentId !== null && !(await db.selectFrom("content_nodes").select("id").where("workspace_id", "=", workspaceId).where("id", "=", parentId).where("deleted_at", "is", null).executeTakeFirst())) {
         throw new CodedStatusError(404, "parent_not_found", "The parent tag does not exist.");
       }
-      await assertTagNameAvailable(workspaceId, input.id ?? NO_TAG, { title: name, parentId });
-      const row = await insertTagRow(workspaceId, { id: input.id, title: name, parentId });
+      await assertTagNameAvailable(workspaceId, id ?? NO_TAG, { title: name, parentId });
+      const row = await insertTagRow(workspaceId, { id: id ?? await newIdFor("content_nodes", derivedOf()), title: name, parentId });
       return { id: row.id, name: row.title, parent_id: parentId, color: row.color };
     },
   });
-  if (!input.id) return insert();
+  if (!input.id) return insert(undefined);
   const id = input.id;
   return withEventTransaction(workspaceId, async () => {
     const held = (await q<{ workspace_id: string; node_type: string; title: string; parent_id: string | null; deleted_at: Date | null; color: string | null }>(
       `SELECT workspace_id::text, node_type, title, parent_id::text, deleted_at, tag_color AS color
          FROM content_nodes WHERE id = $1`, [id],
     )).rows[0];
-    if (!held) return insert();
+    if (!held) return insert(id);
     const sameTag = held.workspace_id === workspaceId && isTag(held) && held.deleted_at === null
       && held.title === name && held.parent_id === parentId;
+    // The device asked for this name's derived id (frontend tagWriter.create), and a tag here has it already (trashed, or renamed since): the derivation's own
+    // fallback, a random id, which the answer carries back. Any other id held by another row is a conflict, as before.
+    if (!sameTag && id === derivedId(derivedOf())) return insert(undefined);
     if (!sameTag) throw new TagCreateRefusal("id_conflict");
     // Answer the replay only to someone who could have made it.
     await assertAuthority(await resolveCurrentActor(actor, workspaceId), { kind: "any_space_write" });

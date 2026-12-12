@@ -370,8 +370,11 @@ export interface ContentNodes {
   tag_color: string | null;
   tag_schema: Json | null;
   title: string;
+  touched_at: Timestamp | null;
   updated_at: Generated<Timestamp>;
   workspace_id: string;
+  written_parent_id: string | null;
+  written_reserved_key: string | null;
   written_slug: string | null;
   written_space_id: string | null;
 }
@@ -687,6 +690,7 @@ export interface NoteVersions {
   clock_counter: number | null;
   clock_wall: Int8 | null;
   content_hash: string | null;
+  gen: Generated<number>;
   kind: string;
   note_id: string;
   ordinal: number;
@@ -947,6 +951,13 @@ export interface SyncJoin {
   applied_through: Generated<number>;
   cut_seq: Int8;
   finished_at: Timestamp | null;
+  history_from: Json | null;
+  history_hashes: Generated<Json>;
+  history_left_out: Generated<number>;
+  history_scope: Generated<string>;
+  history_skipped: Generated<Json>;
+  history_state: Generated<string>;
+  history_through: Generated<number>;
   import_batches: Generated<Int8>;
   page_hashes: Generated<Json>;
   person_actor_id: string | null;
@@ -991,6 +1002,7 @@ export interface SyncPeerRequests {
 }
 
 export interface SyncPeers {
+  centre_exchange: number | null;
   clone_suspected_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   credential: string | null;
@@ -1016,6 +1028,7 @@ export interface SyncPeers {
   revoked_at: Timestamp | null;
   scope: Generated<string>;
   served_cut: Int8 | null;
+  stuck_bundle: Json | null;
   turn: string | null;
   turn_pending: string | null;
   workspace_id: string;

@@ -9,13 +9,24 @@ import { randomUUID } from "node:crypto";
 import { q, getWorkspaceId } from "../db.js";
 import { nativeOwnerActor } from "./helpers/persistActor.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
-import { NODE_COLUMNS_WITHOUT_MARKDOWN } from "../services/nodeRowProjection.js";
+import { NODE_COLUMNS_WITHOUT_MARKDOWN, withoutBookkeeping } from "../services/nodeRowProjection.js";
 import { ensureConfigNode } from "./helpers/siteConfigFixture.js";
 
 // A workspace of its own: the full-body bootstrap caps at 5000 notes, oldest
 // first, so in a shared workspace that holds other tests' notes this file's
 // newest note could fall past the cap.
 let WS = "";
+/** The columns of content_nodes, as this database has them. */
+const contentNodeColumns = async (): Promise<string[]> => (await q<{ column_name: string }>(
+  `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'content_nodes'`)).rows.map((r) => r.column_name);
+/** The bookkeeping columns among `columns`: those withoutBookkeeping (the product's one use of the list) takes off a row that holds them all. */
+const bookkeepingOf = (columns: readonly string[]): string[] => {
+  const kept = new Set(Object.keys(withoutBookkeeping(Object.fromEntries(columns.map((c) => [c, `value of ${c}`])))));
+  return columns.filter((c) => !kept.has(c)).sort();
+};
+/** The `written_*` columns of `columns` that `listed` leaves out. */
+const unlistedWrittenColumns = (columns: readonly string[], listed: readonly string[]): string[] =>
+  columns.filter((c) => c.startsWith("written_") && !listed.includes(c)).sort();
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => WS }));
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -107,11 +118,23 @@ describe.skipIf(!isTestDb)("slim bootstrap + lazy-body door (P0-3)", () => {
     }
   });
 
-  it("the slim column list covers every content_nodes column except markdown, the frozen sort_order (migration 200), written_space_id (218) and written_slug (235): the sync's bookkeeping, never sent", async () => {
-    const cols = (await q<{ column_name: string }>(
-      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'content_nodes' AND column_name NOT IN ('markdown', 'sort_order', 'written_space_id', 'written_slug')`,
-    )).rows.map((r) => r.column_name);
+  it("the slim column list covers every content_nodes column except markdown and the sync's bookkeeping (what withoutBookkeeping takes off), never sent", async () => {
+    const all = await contentNodeColumns();
+    const bookkeeping = bookkeepingOf(all);
+    const cols = all.filter((c) => c !== "markdown" && !bookkeeping.includes(c));
     expect([...NODE_COLUMNS_WITHOUT_MARKDOWN].sort()).toEqual(cols.sort());
+  });
+
+  it("every `written_*` column of content_nodes (what a write chose, beside the column a reader uses) is bookkeeping on the one list; control: a list without one is caught", async () => {
+    const columns = await contentNodeColumns();
+    expect(columns.filter((c) => c.startsWith("written_")).length, "the table has written_* columns").toBeGreaterThanOrEqual(3);
+    const bookkeeping = bookkeepingOf(columns);
+    expect(bookkeeping, "sort_order, touched_at and the written_* columns, nothing a client reads").toEqual(expect.arrayContaining(["sort_order", "touched_at", "written_reserved_key", "written_slug", "written_space_id"]));
+    // the two that are no `written_*` column, each by name: the frozen order, and the note's `touched` unit (a client reads updated_at, which it only feeds)
+    expect(bookkeeping.filter((c) => c !== "sort_order" && c !== "touched_at" && !c.startsWith("written_")), "only bookkeeping is taken off").toEqual([]);
+    expect(unlistedWrittenColumns(columns, bookkeeping), "add it to nodeRowProjection.ts NODE_BOOKKEEPING_COLUMNS").toEqual([]);
+    // negative control: the same check over a list that lacks one finds that one
+    expect(unlistedWrittenColumns(columns, bookkeeping.filter((c) => c !== "written_reserved_key"))).toEqual(["written_reserved_key"]);
   });
 
   it("X-Onden-Bootstrap: lean keeps the older lean format (cached shells)", async () => {

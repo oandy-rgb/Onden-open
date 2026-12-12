@@ -395,7 +395,7 @@ function mergeBootstrapMeta(prev: Bootstrap, meta: Bootstrap): { state: Bootstra
     ...(meta.tags !== undefined ? { tags: meta.tags } : {}),
   };
   return { state: {
-    ...prev, ...carried, suggestions: meta.suggestions, events: meta.events, actor_role: meta.actor_role, actor_is_owner: meta.actor_is_owner,
+    ...prev, ...carried, suggestions: meta.suggestions, events: meta.events, actor_role: meta.actor_role, actor_is_owner: meta.actor_is_owner, actor_id: meta.actor_id,
     can_review: meta.can_review, timezone: meta.timezone, canvas_memberships: meta.canvas_memberships, ...sharedRowsOver(prev, carried, held.rest),
   }, held };
 }

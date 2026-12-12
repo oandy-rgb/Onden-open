@@ -11,6 +11,7 @@ import { eventAudience, eventVisible, eventVisibleSql } from "./eventVisibility.
 import { chainRootIds, eventChain } from "./eventChain.js";
 
 import { isRestorable } from "./restoreContract.js";
+import { RECEIVED_EVENT_E_SQL } from "../spine/receivedEvents.js";
 
 // AGENT_TOOL_CALLED / AGENT_TOOL_FAILED are per-call AUDIT envelopes, not
 // reviewable changes — every agent action already emits its own mutation
@@ -91,7 +92,7 @@ export async function inboxQueue(actor: ActorCtx | null, workspaceId: string, fi
       WHERE e.workspace_id = $1
         AND e.actor_type = 'ai_agent'
         -- an AI's change made on another device and taken by bundle (spine/receivedEvents.ts) is reviewed on the device where the AI worked, not again here
-        AND NOT coalesce((e.tx_meta->>'received')::boolean, false)
+        AND NOT ${RECEIVED_EVENT_E_SQL}
         AND e.event_type <> ALL($2::text[])
         AND r.event_id IS NULL
         AND ${suggestionStillWaitingSql("e")}

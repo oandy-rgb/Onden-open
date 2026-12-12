@@ -23,6 +23,7 @@ import { reminderAfterMove } from "@onden/markdown/contract";
 import { nextOccurrence, taskDayFromLegacyDue } from "./recurrence.js";
 import { deadlineField, dueDateField, recurField, recurModeField, remindAtField, sameDay, SAME_DAY_MESSAGE, timeField, UNTIL_MESSAGE, untilAfterTime, whenDateField } from "./fields.js";
 import { TASK_TITLE_MAX } from "@onden/markdown";
+import { namingNotesFollow } from "../../services/spaces.js";
 
 /** The fields a task PATCH may carry. `null` clears a field (a flag cleared
  *  is off). `due_date` is the older name of `when_date`, which older clients
@@ -229,7 +230,7 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
         if (!occurrence) return;
         const successorId = await successorTaskId(id);
         if (!successorId) return; // another node made it already
-        await createTaskNode({
+        await createTaskNode({ followNamingNotes: namingNotesFollow,
           id: successorId,
           workspaceId,
           actor,

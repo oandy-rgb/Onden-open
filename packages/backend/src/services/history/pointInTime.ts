@@ -6,6 +6,10 @@
 //     with a body_hash at or before T (the text is in `blobs`);
 //   * whether the note existed — a body event at or before T, and the last
 //     NODE_CREATED / NODE_DELETED / NODE_UNDELETED at or before T is not a delete.
+// "At or before T" is the time a change was WRITTEN (bodyEvents.ts EVENT_WRITTEN_AT_CUT_SQL): a change taken from
+// another node (spine/receivedEvents.ts) was there at T when it was written before T, however late it arrived. It
+// mints no version here, so a note with versions reads its received title and text from those events, whichever of
+// its last version and its last received change at or before T is later.
 // Not rebuilt: position (parent_id) and tags. A NODE_CREATED does not always
 // record its parent, and notes move through several paths (space moves, tag
 // merges, promotion) whose events do not all carry the old place, so a
@@ -27,7 +31,8 @@
 import { sql } from "kysely";
 import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
-import { STATE_VERSION_SQL, bodiesByHash, bodyEventSql } from "./bodyEvents.js";
+import { EVENT_WRITTEN_AT_CUT_SQL, STATE_VERSION_SQL, bodiesByHash, bodyEventSql, titleOrBodyEventSql } from "./bodyEvents.js";
+import { receivedEventSql } from "../../spine/receivedEvents.js";
 import { VERSION_ORDER_DESC_SQL, keepVersionStatisticsCurrent } from "./storedVersions.js";
 import { readableNotesSql } from "./readableNotes.js";
 import { summarizeChange, type ChangeSummary } from "@onden/markdown";
@@ -70,6 +75,7 @@ export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Dat
   const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: true });
   const onlyNote = onlyId ? sql` AND n.id::text = ${onlyId}` : sql``;
   const atTime = at.toISOString();
+  const written = sql.raw(EVENT_WRITTEN_AT_CUT_SQL); // the indexes of migration 294 serve these cuts
   const rows = await sql<{
     id: string; title_now: string; space_id: string | null; deleted_now: boolean; deleted_then: boolean;
     title_then: string | null; body_hash: string | null; existed: boolean; born_after: boolean; same_text: boolean;
@@ -81,34 +87,54 @@ export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Dat
           AND ${numberedSql(readable, params)}${onlyNote}
      ),
      -- a note's text at T: its last version at or before T (the order of storedVersions.ts); a system note has no versions, and reads its saves
-     body AS (
-       SELECT DISTINCT ON (v.note_id) v.note_id::text AS target_id, v.title, v.content_hash AS body_hash
+     version AS (
+       SELECT DISTINCT ON (v.note_id) v.note_id::text AS target_id, v.title, v.content_hash AS body_hash, v.at::timestamptz AS at
          FROM note_versions v
         WHERE v.workspace_id = ${workspaceId} AND v.unit = 'body' AND ${sql.raw(STATE_VERSION_SQL)} AND v.at::timestamptz <= ${atTime}::timestamptz
           AND v.note_id IN (SELECT id FROM cand WHERE versioned)
         ORDER BY v.note_id, ${sql.raw(VERSION_ORDER_DESC_SQL)}
      ),
+     -- the changes of a note with versions taken from another node at or before T: they minted no version here
+     received AS (
+       SELECT e.id, e.target_id, e.payload->>'title' AS title, e.payload->>'body_hash' AS body_hash, ${written} AS at
+         FROM domain_events e
+        WHERE e.workspace_id = ${workspaceId} AND ${sql.raw(receivedEventSql("e"))} AND ${written} <= ${atTime}::timestamptz
+          AND ${sql.raw(titleOrBodyEventSql("e"))}
+          AND e.target_id IN (SELECT id::text FROM cand WHERE versioned)
+     ),
+     received_title AS (SELECT DISTINCT ON (target_id) target_id, title, at FROM received WHERE title IS NOT NULL ORDER BY target_id, at DESC, id DESC),
+     received_body AS (SELECT DISTINCT ON (target_id) target_id, body_hash, at FROM received WHERE body_hash IS NOT NULL ORDER BY target_id, at DESC, id DESC),
+     body AS (
+       SELECT c.id::text AS target_id,
+              CASE WHEN rt.at > v.at OR (v.at IS NULL AND rt.at IS NOT NULL) THEN rt.title ELSE v.title END AS title,
+              CASE WHEN rb.at > v.at OR v.at IS NULL THEN rb.body_hash ELSE v.body_hash END AS body_hash
+         FROM cand c
+         LEFT JOIN version v ON v.target_id = c.id::text
+         LEFT JOIN received_title rt ON rt.target_id = c.id::text
+         LEFT JOIN received_body rb ON rb.target_id = c.id::text
+        WHERE c.versioned AND (v.target_id IS NOT NULL OR rb.target_id IS NOT NULL)
+     ),
      body_events AS (
        SELECT DISTINCT ON (e.target_id) e.target_id, e.payload->>'title' AS title, e.payload->>'body_hash' AS body_hash
          FROM domain_events e
-        WHERE e.workspace_id = ${workspaceId} AND e.created_at <= ${atTime}::timestamptz
+        WHERE e.workspace_id = ${workspaceId} AND ${written} <= ${atTime}::timestamptz
           AND ${sql.raw(bodyEventSql("e"))}
           AND e.target_id IN (SELECT id::text FROM cand WHERE NOT versioned)
-        ORDER BY e.target_id, e.created_at DESC, e.id DESC
+        ORDER BY e.target_id, ${written} DESC, e.id DESC
      ),
      then_body AS (SELECT * FROM body UNION ALL SELECT * FROM body_events),
      life AS (
        SELECT DISTINCT ON (e.target_id) e.target_id, e.event_type
          FROM domain_events e
-        WHERE e.workspace_id = ${workspaceId} AND e.created_at <= ${atTime}::timestamptz
+        WHERE e.workspace_id = ${workspaceId} AND ${written} <= ${atTime}::timestamptz
           AND e.event_type IN ('NODE_CREATED','NODE_DELETED','NODE_UNDELETED')
           AND e.target_id IN (SELECT id::text FROM cand)
-        ORDER BY e.target_id, e.created_at DESC, e.id DESC
+        ORDER BY e.target_id, ${written} DESC, e.id DESC
      ),
      born AS (
        SELECT DISTINCT e.target_id
          FROM domain_events e
-        WHERE e.workspace_id = ${workspaceId} AND e.created_at > ${atTime}::timestamptz AND e.event_type = 'NODE_CREATED'
+        WHERE e.workspace_id = ${workspaceId} AND ${written} > ${atTime}::timestamptz AND e.event_type = 'NODE_CREATED'
           AND e.target_id IN (SELECT id::text FROM cand)
      )
      SELECT c.id::text AS id, c.title AS title_now, c.space_id::text AS space_id, (c.deleted_at IS NOT NULL) AS deleted_now,

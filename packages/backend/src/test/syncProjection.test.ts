@@ -55,6 +55,7 @@ describe("sync projection contract", () => {
     // The owner's module decisions, which workspaceWireRow turns into the
     // `modules` and `modules_to_confirm` the client mirrors, and the workspace's
     // calendar clock (time_zone, day_start_hour) the client's "today" reads.
-    expect(workspaceColumnsSql("w")).toBe("w.id, w.name, w.slug, w.home_node_id, w.modules_off, w.modules_confirmed, w.time_zone, w.day_start_hour");
+    // The home note keeps the id its writer wrote (migration 293): one that is not here is read as none.
+    expect(workspaceColumnsSql("w")).toBe("w.id, w.name, w.slug, (SELECT h.id FROM content_nodes h WHERE h.id = w.home_node_id) AS home_node_id, w.modules_off, w.modules_confirmed, w.time_zone, w.day_start_hour");
   });
 });

@@ -180,7 +180,7 @@ export async function advanceClockFor(workspaceId: string, readings: ClockReadin
 export const FOREIGN_CLOCK_BOUND_MS = MAX_FOREIGN_CLOCK_AHEAD_MS;
 
 /** A node id as sync_take_node_id (migration 213) and db.ts make it: gen_random_uuid() as text. The one check for an id another node names: a
- *  snapshot's or a change bundle's source or sender, its former ids, the origins it holds (spine/stampedImport.ts), and a device's pairing request
+ *  snapshot's or a change bundle's source or sender, its former ids, the origins it holds, the node that recorded a version it carries (spine/stampedImport.ts), and a device's pairing request
  *  (services/peerAdmission.ts). `sync_origins.vouched_by` also holds the words 'snapshot', 'admitted' and 'self-restore', and a node named like one of
  *  them would make a row mean something else (applyChangeBundle: who may send; snapshotSourceNode: an id of this very node). Genesis is not a node id;
  *  it is dropped or allowed by name where it may appear. LOWER CASE only, as the database writes them: every comparison of ids is of text, so `A…` and

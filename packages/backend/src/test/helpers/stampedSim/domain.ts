@@ -34,7 +34,8 @@ export const GENESIS_ROWS = ["g1", "g2"], GENESIS_VALUES = ["from a backup", "fr
 const live = (store: Store, table: string): string[] => rowKeys(store, table).map((r) => r.row);
 /**
  * What a node holds of a row, as one number per origin: what a TRASH write carries in its `meta.seen`, for rules/trash.ts to tell whom to notify (the database
- * writes the same in migration 240 sync_row_seen). Only for who is told; a permanent delete carries what it held per field instead (store.ts deleteRow).
+ * reads a permanent delete's per-unit `seen` the same way for that, dbRows.ts deletionsOf: life.ts heldOfAnyUnit). Only for who is told; a permanent delete
+ * carries what it held per unit (store.ts deleteRow; the database's migration 275).
  */
 export function noticeSeenOf(store: Store, table: string, row: string): Record<string, number> {
   const seen: Record<string, number> = {};

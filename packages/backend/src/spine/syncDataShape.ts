@@ -81,4 +81,41 @@
 // spaces.owner_actor_id have no foreign key that empties them, so a change bundle and a snapshot carry the id of a row the sender does not hold as it is (no
 // `kept_value.refs` on a `*`, no field stamp that keeps an emptied id: of 18's places that may keep a value, the units a foreign key empties are gone), and a reader
 // reads such a row as none. A node of version 18 would refuse to make the row (its foreign key) or empty the column on one node only.
-export const SYNC_DATA_SHAPE_VERSION = 19;
+// 20 (a note Onden keeps itself is never deleted for good; permanent-delete redesign batch 6, migration 266 adds a column nobody replicates): a node of this version
+// never sends a permanent delete of a system note (services/nodeTrash.ts refuseSystemNotes: Site Config, the workspace-config tag), and a day note or any other row
+// with a derived id made again over a permanent delete is a new generation of it (stampedMerge/README). A node of version 19 may still delete Site Config for good
+// and send that delete: the node that takes it would lose the workspace settings to a delete this one refuses to make, so the two do not exchange.
+// 23 (what a person set aside of a rescue travels, migration 274; permanent-delete redesign batch 4, its third part; the number note-b0 gave it, 20 to batch 6 and 21–22 to
+// other batches): a row's `*dismissed` unit (spine/stampedMerge/store.ts DISMISSED: 「不要了」 and 「存成新筆記」) is a stamp of the row like `*`, with heads, no
+// value, `meta.items` (generation, field, what was set aside of it) and `meta.after` (the life events it came after), carried in change bundles and snapshot pages;
+// the door checks its form (stampedImport.ts keptProblem). The writes it names are ended on every node that holds it (life.ts isEnded), so every node shows the
+// same rescue list. A node of version 18 would drop the unit (not a field of the row) and keep showing what a person set aside elsewhere.
+// 24 (what a permanent delete held is said per unit, migration 275; permanent-delete redesign batch 4, its fourth part; the number note-b0 gave it): a delete's
+// `meta.seen` (a tombstone of a row's `*`) is unit name → per origin the largest number held of that unit in the generation it ends (stampedMerge/life.ts
+// DeleteHeld, the core's form), and a note's names the rows that hang on it as units `child:<table>:<row>:<unit>`; it was one number per origin for the whole row
+// (a note's widened by its node's progress), which said more than was held. The door refuses the old form (stampedImport.ts lifeMetaProblem). A node of
+// version 23 reads the new form as no number per origin, so a delete would end nothing there of what it held: the two would keep different rescues.
+// 32 (a tag's claim of a reserved role travels, migration 292): content_nodes has the unit `reserved` (written_reserved_key), and the role a tag has
+// (reserved_key) is settled from replicated state on every node. A node of the shape before reads a bundle's `reserved` stamps as no unit of its own and keeps
+// the roles it had: the two would show different system tags of the same writes, with nothing refused.
+// 33 (a workspace's home note travels, migration 293; A57 of docs/research/sync-stage1-remaining-2026-12-09.md): workspaces has the unit `home`. A node of
+// the shape before reads a bundle's `home` stamps as no unit of its own and keeps what it had: the two would show different home notes of the same writes,
+// with nothing refused.
+// 34 (a note's touch is a unit, migration 295, issue #2554): a note has the unit `touched` (touched_at: the time a write that changed no other counting unit gave
+// its `updated_at`), kept as the later of two (dbUnits.ts `conflicts: { touched: "later-wins" }`), and when its stamp is among the newest counting ones the note's
+// `updated_at` is its value. A node of the shape before reads a bundle's `touched` stamps as no unit of its own and keeps the time it had: the two would sort
+// "recently changed" differently, with nothing refused.
+// 35 (a creation says the notes its row hangs on, migration 296; the number note-b0 gave it, after 34): the `*` creation of a row that hangs on
+// notes and whose key does not name them (a pointer, a block's tag, a reference, a review card, a suggestion) carries `meta.on`, those notes in the slots of its
+// table's `hangsOn` (a pointer: its parent, its target). A node that holds such a row only as stamps (taken while its note was dead there, or from a node that held
+// it so) reads its notes from there (SQL sync_held_notes), so a later delete of a note that held the row ends it on every node alike. The door checks its form
+// (stampedImport.ts lifeMetaProblem). A node of the shape before keeps `meta.on` as it came but cannot read it: it keeps such a row a delete ended.
+// 36 (a note's parent names a generation of that note, migration 297; the owner's rule of 2026-12-09; the number note-b0 gave it, after 35): the `parent`
+// unit is the column written_parent_id (a snapshot page carries it), and a note's creation and its `parent` writes say on their meta which generation of the
+// parent they named (`parent_gen`, when it is not the first). A note whose parent named a generation that ended shows none, also once the parent is made again
+// under its id. A node of the shape before would put such a note under the parent made again: the two would show it in different places.
+// 38 (a snapshot carries the earlier versions, history-replication batch 3, migration 299; the number note-b0 gave it, after 36 with 37 held for another batch): after the rows a snapshot stream has a `rows-done` line, then the
+// history part (pages of layer `blobs`, the content by hash, then `history`, the versions with their positions: spine/historyLayer.ts), and its manifest says what
+// the history part adds up to. A node of an earlier version would take the rows and refuse the first page of the history part (`join_layer_not_done`) with the join done,
+// and a source of an earlier version sends none: the joiner would never learn that versions are missing.
+export const SYNC_DATA_SHAPE_VERSION = 38;

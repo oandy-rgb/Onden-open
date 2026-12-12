@@ -17,8 +17,8 @@ import { appendFile, writeFile } from "node:fs/promises";
 import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import { StatusError } from "../statusError.js";
-import { sha256Hex } from "../utils.js";
-import { appendImportedVersions, ImportedHistoryError, isImportedAt, type ImportedVersion } from "../spine/importedHistory.js";
+import { appendImportedVersions, ImportedHistoryError, type ImportedVersion } from "../spine/importedHistory.js";
+import { contentMatchesHash, isImportedAt } from "../spine/versionIdentity.js";
 import type { ActorCtx } from "../types.js";
 import { shownAuthorName, versionAuthor } from "./authorName.js";
 import { NO_INVERSE_PATCH } from "./eventLog/index.js";
@@ -187,7 +187,7 @@ export async function importNoteHistory(actor: ActorCtx, workspaceId: string, no
   for await (const text of readLines()) {
     if (text === "") continue;
     const l = parseHistoryLine(text);
-    if (sha256Hex(l.markdown) !== l.hash) throw new ImportedHistoryError("hashMismatch", "a version's text does not match its hash");
+    if (!contentMatchesHash(l.markdown, l.hash)) throw new ImportedHistoryError("hashMismatch", "a version's text does not match its hash");
   }
   // Pass 2 writes IMPORT_BATCH versions at a time.
   let versions = 0, alreadyThere = 0, batch: ImportedVersion[] = [];

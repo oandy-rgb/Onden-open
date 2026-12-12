@@ -50,6 +50,8 @@ import { q } from "../db.js";
 import { sql } from "kysely";
 import { functionTagNames, insertFunctionRefs } from "./functionRefs.js";
 import { db } from "../dbKysely.js";
+// type only: spaces.ts imports this module through nodeTrash, so the function is handed in by the caller (as finishNewNote is)
+import type { namingNotesFollow } from "./spaces.js";
 import { localDayId } from "../localDay.js";
 import type { finishNewNote } from "./newNoteDerived.js";
 import { UPCOMING_DAYS, derivedIdName, freeFormType, isCalendarDay, isUuid, type TaskStatus } from "@onden/markdown";
@@ -309,6 +311,8 @@ export function taskFieldsOfAttributes(attributes: ReadonlyArray<{ key: string; 
 
 /** What a new note's text brings with it (links, anchors, backup): services/newNoteDerived finishNewNote. */
 type FinishNewNote = typeof finishNewNote;
+/** services/spaces.ts namingNotesFollow, handed in by the caller (importing it here would close an import cycle). */
+type NamingNotesFollow = typeof namingNotesFollow;
 
 /** Raw inserts for one task node (node + tasks reference + attrs). Runs via q() so it
  *  joins whatever transaction is open — a mutate() apply, or the scheduler's
@@ -323,6 +327,9 @@ export async function insertTaskNodeTx(opts: TaskFields & {
   title: string;
   /** The details text it starts with (the next occurrence of a repeating task copies the one before). Needs `bodyFrom`. */
   markdown?: string;
+  /** Who makes it: notes another device made under this id, before it was deleted for good here, come back under it and take its space under this
+   *  actor's permissions (services/spaces.ts namingNotesFollow, handed in as `follow`; a repeating task's next occurrence has a derived id). */
+  maker: { actor: ActorCtx; follow: NamingNotesFollow };
   /** Who makes it and in which event: what the text gives a new note (links, backup, search) follows them. `finish` is
    *  services/newNoteDerived finishNewNote, handed in by the caller (importing it here would close an import cycle). */
   bodyFrom?: { eventId: string; actor: ActorCtx; finish: FinishNewNote };
@@ -337,6 +344,8 @@ export async function insertTaskNodeTx(opts: TaskFields & {
     [opts.id, opts.workspaceId, opts.title, `task-${opts.id}`, opts.hostId, opts.hostId ? null : (opts.spaceId ?? null), markdown],
   );
   await recordVersion({ workspaceId: opts.workspaceId, noteId: opts.id, unit: "body", contentHash: bodyHash, kind: "created", title: opts.title });
+  const made = await db.selectFrom("content_nodes").select("space_id").where("id", "=", opts.id).executeTakeFirstOrThrow();
+  await opts.maker.follow(opts.maker.actor, opts.workspaceId, { noteId: opts.id, spaceId: made.space_id });
   await addTaskRefTx(opts.workspaceId, opts.id);
   const status = opts.status ?? "todo";
   await setTaskAttrTx(opts.workspaceId, opts.id, K.status, status);
@@ -419,14 +428,21 @@ export async function cancelTaskTx(workspaceId: string, taskId: string): Promise
   await setTaskAttrTx(workspaceId, taskId, K.status, "cancelled");
 }
 
-/** Whether this task already minted its next occurrence (a NODE_CREATED event whose `rolled_from` is the task), whether
- *  by its own tick or the scheduler, and whether or not that occurrence still exists. The event log keeps the link after
- *  a delete, so a deleted next occurrence is not recreated by a later tick. Serves a boolean only. */
+/** Whether this task already minted its next occurrence, whether by its own tick or the scheduler, here or on another
+ *  device, and whether or not that occurrence still exists: a NODE_CREATED whose `rolled_from` is the task, or one of the
+ *  occurrence's derived id (migration 201; a creation taken from another node records that, spine/receivedEvents.ts, but
+ *  no `rolled_from`). The event log keeps the link after a delete, so a deleted next occurrence is not recreated by a later
+ *  tick; a permanent delete erases it (purgedContent.ts eraseEventsAbout: the owner's rule, made anew when finished again).
+ *  Serves a boolean only. */
 export async function taskMintedNextOccurrence(workspaceId: string, taskId: string): Promise<boolean> {
-  // Written to match the partial index domain_events_rolled_from_idx (migration 184): the event type as a literal.
+  // The first written to match the partial index domain_events_rolled_from_idx (migration 184): the event type as a literal;
+  // the second domain_events_target_idx.
   const found = await db.selectFrom("domain_events").select("id")
     .where("workspace_id", "=", workspaceId).where(sql<boolean>`event_type = 'NODE_CREATED'`)
-    .where(sql<string>`payload->>'rolled_from'`, "=", taskId).limit(1).executeTakeFirst();
+    .where(sql<string>`payload->>'rolled_from'`, "=", taskId).limit(1).executeTakeFirst()
+    ?? await db.selectFrom("domain_events").select("id")
+      .where("target_type", "=", "node").where("target_id", "=", successorTaskIdOf(taskId))
+      .where("workspace_id", "=", workspaceId).where(sql<boolean>`event_type = 'NODE_CREATED' AND NOT (tx_meta ? 'purged')`).limit(1).executeTakeFirst();
   return found !== undefined;
 }
 
@@ -488,6 +504,8 @@ export async function createTaskNode(opts: TaskFields & {
   markdown?: string;
   /** services/newNoteDerived finishNewNote, when `markdown` is given (see insertTaskNodeTx bodyFrom). */
   finishBody?: FinishNewNote;
+  /** services/spaces.ts namingNotesFollow (see insertTaskNodeTx `maker`). */
+  followNamingNotes: NamingNotesFollow;
   /** Extra NODE_CREATED payload fields (e.g. rolled_from for minted occurrences). */
   payloadExtra?: Record<string, unknown>;
   uiContext?: string;
@@ -519,7 +537,7 @@ export async function createTaskNode(opts: TaskFields & {
         txMeta: { inverse_op: "node.deleted", ui_context: opts.uiContext ?? "task.create" },
       },
       apply: async ({ eventId }) => {
-        await insertTaskNodeTx({ ...opts, id, ...(opts.markdown && opts.finishBody ? { bodyFrom: { eventId, actor: opts.actor, finish: opts.finishBody } } : {}) });
+        await insertTaskNodeTx({ ...opts, id, maker: { actor: opts.actor, follow: opts.followNamingNotes }, ...(opts.markdown && opts.finishBody ? { bodyFrom: { eventId, actor: opts.actor, finish: opts.finishBody } } : {}) });
       },
     });
     return id;

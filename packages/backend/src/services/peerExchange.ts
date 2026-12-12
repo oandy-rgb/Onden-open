@@ -28,11 +28,12 @@ import { rowsOutsideScope, type ChangeBundle, type ChangeBundlePage } from "../s
 import { localNodeId } from "../spine/stamps.js";
 import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
 import type { ActorCtx, PeerCtx } from "../types.js";
-import { assertJoinable, peerTransportOn } from "./peerAdmission.js";
+import { assertIdRenewed, assertJoinable, peerTransportOn } from "./peerAdmission.js";
 import { freshTurn, isTurnCode, judgeTurn } from "./peerTurn.js";
 import { bundleScopeFor } from "./readPolicy.js";
 import { ownerOf } from "./receivedDerivation.js";
 import { readChangeBundle } from "./stampedBundle.js";
+import { keepStuck, stuckNotesOf, type StuckNote } from "./stuckBundle.js";
 
 class PeerRefused extends CodedStatusError {}
 /** A refusal of a step of the exchange, with the code a device and a screen branch on (§2.5). Nothing was read for the asker or written when one is thrown.
@@ -42,6 +43,20 @@ const peerRefused = (code: string, message: string, status: 403 | 404 | 409 | 42
 /** How far apart the device's clock and the centre's may be before the device neither pulls nor pushes (§2.5): a receiver refuses stamps more than 10 minutes ahead of its own
  *  clock (spine/stamps.ts), so at 5 minutes apart the device stops before either end refuses the other's writes. */
 const PEER_CLOCK_APART_MS = 5 * 60 * 1000;
+
+/** The version of the exchange's own words (the steps' bodies, not the bundle's data shape, spine/syncDataShape.ts), which the centre says in every `have` answer
+ *  (`exchange`) and a device keeps (HubRecord.centreExchange, migration 283). A centre refuses a request body with a word it does not know (routes/peer.ts
+ *  `.strict()`), so a device sends an optional word only to a centre whose version reads it; a centre that says no version is 1.
+ *    1  turn codes, `have` / `layer` (batch 9)
+ *    2  the `have` step may say `duty` (services/dutyNode.ts)
+ *  BUMP IT, and add a line here, when a step's body gains a word: the device then sends it from the exchange after the one that learned the centre reads it.
+ *  The order of a deploy (docs/agents/deploy.md): the server first, then the devices; a device updated first only leaves the new word out until then. */
+const PEER_EXCHANGE_VERSION = 2;
+/** The version from which the `have` step reads `duty`. */
+const DUTY_SINCE = 2;
+/** The version a centre said, or 1 when it said none (or something that is no version). */
+const exchangeVersionOf = (said: unknown): number => (Number.isInteger(said) && (said as number) >= 1 ? (said as number) : 1);
+
 
 // ── What the two ends keep (batch 8's `sync_peers`) ─────────────────────────────────────────────────────────────────
 
@@ -73,6 +88,7 @@ type DeviceRecord = {
  *   change  runs `fn` on the record as it is and keeps `next`, atomically (one row lock, `SELECT … FOR UPDATE`: two requests of one device never both read the old turn)
  *   note    keeps the last outcome of a step for the device list (last success, last refusal code); best effort, a failure to note never changes the step's outcome
  *   noteDuty  keeps whether the device holds the jobs with outside effects, as its `have` step said (services/dutyNode.ts); optional, a centre without it ignores the word
+ *   keepStuck keeps which notes the device's last bundle got stuck on (services/stuckBundle.ts; null: its last push was taken), after the take rolled back
  *    const verdict = await records.change(peer, (rec) => ({ next: { ...rec, turn: sha256Hex(next) }, result: true }));
  */
 type DeviceRecords = {
@@ -80,6 +96,7 @@ type DeviceRecords = {
   change<T>(peer: ExchangePeer, fn: (rec: DeviceRecord) => { next: DeviceRecord; result: T }): Promise<T>;
   note(peer: ExchangePeer, outcome: { step: HubStep; code: string | null }): Promise<void>;
   noteDuty?(peer: ExchangePeer, held: boolean): Promise<void>;
+  keepStuck(peer: ExchangePeer, notes: StuckNote[] | null): Promise<void>;
 };
 
 /** What the centre needs besides its records. `assertTablesCarried`: A6, every table a snapshot carries is carried by bundles or declared derived (batch 5's check, put in
@@ -133,6 +150,7 @@ const syncPeerRecords: DeviceRecords = {
       .where("workspace_id", "=", peer.workspaceId).where("peer_role", "=", "device").where("peer_node", "=", peer.peerNode)
       .where("duty_taken_at", held ? "is" : "is not", null).execute();
   }),
+  keepStuck: (peer, notes) => keepStuck(peer.workspaceId, { device: peer.peerNode }, notes),
 };
 
 /** The centre as the routes run it: the device records on `sync_peers`, and A6 as a join asks it (services/peerAdmission.ts assertJoinable).
@@ -142,8 +160,8 @@ export const peerCentre: Centre = { records: syncPeerRecords, assertTablesCarrie
 /** What a device keeps of its centre (batch 8's `sync_peers` row on the device). `hubNode`: the centre's node id at pairing (A5); `ownNodeAtPairing`: the device's own;
  *  `turn`: its current turn code, as it is (null before its first exchange); `offered`: the next code, offered in a request whose answer has not arrived (batch 8's
  *  `turn_pending` column on the device's row), null when none is; `duty`: the owner moved the jobs with outside effects to this device (services/dutyNode.ts),
- *  which the `have` step tells the centre. */
-export type HubRecord = { hubNode: string; ownNodeAtPairing: string; turn: string | null; offered: string | null; duty?: boolean };
+ *  which the `have` step tells the centre; `centreExchange`: the exchange version the centre said in its last `have` answer (null: none yet, PEER_EXCHANGE_VERSION). */
+export type HubRecord = { hubNode: string; ownNodeAtPairing: string; turn: string | null; offered: string | null; duty?: boolean; centreExchange?: number | null };
 
 /** The device's store of its centre record. Both writes are durable before they return: a code the centre may have taken is never lost by the device (the clone check
  *  relies on it, §3.7). `keepOffer`: the next code, before the request that offers it is sent. `keepTurn`: a request was answered, its offered code is now the turn
@@ -154,6 +172,10 @@ export type HubRecords = {
   keepOffer(workspaceId: string, code: string): Promise<void>;
   keepTurn(workspaceId: string, code: string): Promise<void>;
   note(workspaceId: string, outcome: ExchangeOutcome): Promise<void>;
+  /** The exchange version the centre said in a `have` answer, kept when it differs from the record's. */
+  keepCentreExchange(workspaceId: string, version: number | null): Promise<void>;
+  /** Which notes the centre's last bundle got stuck on here (services/stuckBundle.ts; null: it was taken), after the take rolled back. */
+  keepStuck(workspaceId: string, notes: StuckNote[] | null): Promise<void>;
 };
 
 // ── The steps on the wire ───────────────────────────────────────────────────────────────────────────────────────────
@@ -162,8 +184,9 @@ export type HubRecords = {
 type TurnAsk = { turn: string | null; next: string };
 /** The `have` step also says whether the device holds the jobs with outside effects (services/dutyNode.ts); a device that does not say leaves the centre's record. */
 type HaveAsk = TurnAsk & { duty?: boolean };
-/** The centre's answer to `have`: its node id, what it holds, its data shape and its clock (ms). */
-export type HubHave = { node: string; have: Have; dataShape: number; wall: number };
+/** The centre's answer to `have`: its node id, what it holds, its data shape, its clock (ms) and the version of the exchange's words it reads
+ *  (PEER_EXCHANGE_VERSION; absent from a centre older than the number). */
+export type HubHave = { node: string; have: Have; dataShape: number; wall: number; exchange?: number };
 /** `layer`: which layer of the exchange (§2.9); only "changes" (the change bundle) is done, anything else is `peer_layer_not_done`. */
 type PullAsk = TurnAsk & { have: Have; layer?: string };
 type PushAsk = TurnAsk & { pages: ChangeBundlePage[]; layer?: string };
@@ -171,7 +194,8 @@ type PushAsk = TurnAsk & { pages: ChangeBundlePage[]; layer?: string };
 export type Taken = { stored: number; advanced: Record<string, Record<string, number>> };
 
 /** The device's way to its centre, one function per step (services/peerJoin.ts: HTTPS to the centre it paired with; tests: the functions below, on the centre's database). A refusal
- *  arrives as a thrown error with a `code` (the centre's code as it sent it; a connection that failed: `peer_unreachable`); anything else is a fault of the caller and is thrown on.
+ *  arrives as a thrown error with a `code` (the centre's code as it sent it; a connection that failed: `peer_unreachable`) and, for a body the centre refused for
+ *  words it does not know, `unknownWords` (hubCall.ts unknownWordsOf); anything else is a fault of the caller and is thrown on.
  *    const answer = await hub.have({ turn: record.turn, next }); */
 export type HubTransport = {
   have(ask: HaveAsk): Promise<HubHave>;
@@ -190,6 +214,8 @@ const CREDENTIAL_REFUSED = new Set(["unauthorized", "peer_unknown", "peer_revoke
 /** The device's own steps, on its own database (`thisDevice`); a test runs them on a database of its choice. */
 type DeviceSteps = {
   nodeId(): Promise<string>;
+  /** Refuses (`peer_device_id_kept`) while this device's id is one a restore kept (assertIdRenewed). */
+  refuseIfIdKept(): Promise<void>;
   have(): Promise<Have>;
   read(have: Have): Promise<ChangeBundlePage[]>;
   take(bundle: ChangeBundle): Promise<Taken>;
@@ -214,10 +240,11 @@ async function assertStanding(rec: DeviceRecord): Promise<void> {
   if (rec.ownNodeAtPairing !== (await localNodeId())) throw peerRefused("peer_hub_restored", "this server was restored from a backup after the device paired");
 }
 
-/** The device's record, refused when the switch is off, the device is unknown, or it does not stand (assertStanding). The check before the turn code is judged: a
+/** The device's record, refused when the switch is off, this centre kept its id at a restore (assertIdRenewed), the device is unknown, or it does not stand (assertStanding). The check before the turn code is judged: a
  *  restored centre holds an older turn, and would take its device for a copy. */
 async function deviceRecordOf(peer: ExchangePeer, centre: Centre): Promise<DeviceRecord> {
   if (!peerTransportOn()) throw peerRefused("peer_transport_off", "exchanging with your own devices is not switched on", 404);
+  await assertIdRenewed("peer_hub_id_kept");
   const rec = await centre.records.read(peer);
   if (!rec) throw peerRefused("peer_unknown", "this device is not one of the owner's devices", 403);
   await assertStanding(rec);
@@ -299,7 +326,7 @@ export async function answerHave(peer: ExchangePeer, centre: Centre, ask: HaveAs
     await takeTurn(peer, centre, ask);
     if (ask.duty !== undefined) await centre.records.noteDuty?.(peer, ask.duty);
     const { node, have } = await withReadSnapshot(async () => ({ node: await localNodeId(), have: await readHave(peer.workspaceId) }));
-    return { node, have, dataShape: SYNC_DATA_SHAPE_VERSION, wall: Date.now() };
+    return { node, have, dataShape: SYNC_DATA_SHAPE_VERSION, wall: Date.now(), exchange: PEER_EXCHANGE_VERSION };
   });
 }
 
@@ -339,14 +366,32 @@ export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk)
     await takeTurn(peer, centre, ask);
     const bundle = bundleOf(ask.pages);
     if (bundle.sender !== peer.peerNode) throw peerRefused("peer_sender_mismatch", "the bundle's sender is not the device that sends it", 403);
-    return withEventTransaction(peer.workspaceId, async () => {
+    return keepingStuck(bundle, (notes) => centre.records.keepStuck(peer, notes), () => withEventTransaction(peer.workspaceId, async () => {
       // the record and the owner as of this transaction, under the lock that a removal of the device and a change of members take too
       await assertRecordAllows(peer, centre, null);
       await assertOwnNodeTransport(peer.workspaceId, await ownerOf(peer.workspaceId), centre);
       const report = await applyChangeBundle(peer.workspaceId, bundle);
       return { stored: report.stored, advanced: report.advanced };
-    });
+    }));
   });
+}
+
+/** Take `bundle` by `take` and keep on the sender's record whether it got stuck (services/stuckBundle.ts): after a derivation failure, once the take rolled
+ *  back, the notes the failing step named; after a take that went through, nothing. The one way both ends take a bundle in an exchange (the centre's push, the
+ *  device's take). Keeping is best effort, like `noted`: the take's outcome is never changed by it.
+ *    return keepingStuck(bundle, (notes) => records.keepStuck(peer, notes), () => applyChangeBundle(workspaceId, bundle)); */
+async function keepingStuck<T>(bundle: ChangeBundle, keep: (notes: StuckNote[] | null) => Promise<void>, take: () => Promise<T>): Promise<T> {
+  const kept = (notes: StuckNote[] | null) => keep(notes).catch((err: unknown) => log.warn("peer", "whether a bundle is stuck was not kept", { err }));
+  let taken: T;
+  try {
+    taken = await take();
+  } catch (e) {
+    const notes = stuckNotesOf(e, bundle);
+    if (notes) await kept(notes);
+    throw e;
+  }
+  await kept(null);
+  return taken;
 }
 
 // ── The device's half ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -359,6 +404,7 @@ export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk)
 export function thisDevice(workspaceId: string): DeviceSteps {
   return {
     nodeId: () => localNodeId(),
+    refuseIfIdKept: async () => { await assertIdRenewed("peer_device_id_kept"); },
     have: () => withReadSnapshot(() => readHave(workspaceId)),
     read: async (have) => readChangeBundle(await ownerOf(workspaceId), workspaceId, have),
     take: async (bundle) => { const r = await applyChangeBundle(workspaceId, bundle); return { stored: r.stored, advanced: r.advanced }; },
@@ -396,6 +442,8 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
   const rec = await link.records.read(workspaceId);
   if (!rec) return stop("check", "peer_not_paired");
   if ((await here.nodeId()) !== rec.ownNodeAtPairing) return stop("check", "peer_device_restored");
+  const kept = await stepOf("check", () => here.refuseIfIdKept());
+  if ("refused" in kept) return kept.refused;
 
   const codes = { turn: rec.turn, offered: rec.offered };
   /** One request to the centre with the turn codes; the answer makes the offered code the turn. */
@@ -411,9 +459,25 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
     return answer;
   };
 
-  const asked = await stepOf("have", () => ask((turn) => link.hub.have(rec.duty === undefined ? turn : { ...turn, duty: rec.duty })));
+  // an optional word only to a centre that said it reads it (PEER_EXCHANGE_VERSION): an older centre refuses a body with a word it does not know
+  const tellsDuty = rec.duty !== undefined && exchangeVersionOf(rec.centreExchange) >= DUTY_SINCE;
+  const asked = await stepOf("have", () => ask(async (turn) => {
+    try {
+      return await link.hub.have(tellsDuty ? { ...turn, duty: rec.duty } : turn);
+    } catch (e) {
+      // refused for nothing but the optional word: the centre runs an older version than it said (a deploy rolled back). Any other refusal, a body refused
+      // for something else included, stays what it is
+      const unknown = (e as { unknownWords?: unknown }).unknownWords;
+      if (tellsDuty && Array.isArray(unknown) && unknown.length > 0 && unknown.every((w) => w === "duty")) {
+        throw peerRefused("peer_centre_older", "the centre refused a word of the version it said it reads: it runs an older version now", 422);
+      }
+      throw e;
+    }
+  }));
   if ("refused" in asked) {
     const refused = asked.refused as Extract<ExchangeOutcome, { done: false }>;
+    // forget the centre's version, so the next exchange (with the backoff: services/peerSchedule.ts) leaves the word out until the centre says it again
+    if (refused.code === "peer_centre_older") await link.records.keepCentreExchange(workspaceId, null);
     // a centre that no longer knows the credential and answers with another node id was restored, not told to remove this device
     if (CREDENTIAL_REFUSED.has(refused.code) && link.hub.node) {
       const now = await link.hub.node().catch(() => null);
@@ -423,6 +487,8 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
   }
   const answer = asked.value;
   if (answer.node !== rec.hubNode) return stop("have", "peer_hub_changed");
+  const speaks = answer.exchange === undefined ? null : exchangeVersionOf(answer.exchange);
+  if (speaks !== (rec.centreExchange ?? null)) await link.records.keepCentreExchange(workspaceId, speaks);
   if (answer.dataShape !== SYNC_DATA_SHAPE_VERSION) return stop("have", "bundle_data_shape");
   const ownWall = here.now();
   if (Math.abs(ownWall - answer.wall) > PEER_CLOCK_APART_MS) return stop("have", "peer_clock_apart", { clock: { hubWall: answer.wall, ownWall } });
@@ -432,7 +498,7 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
   const took = await stepOf("take", async () => {
     const bundle = bundleOf(pulled.value);
     if (bundle.sender !== rec.hubNode) throw peerRefused("peer_sender_mismatch", "the bundle is not the centre's", 403);
-    return here.take(bundle);
+    return keepingStuck(bundle, (notes) => link.records.keepStuck(workspaceId, notes), () => here.take(bundle));
   });
   if ("refused" in took) return took.refused;
 

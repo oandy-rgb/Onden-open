@@ -9,6 +9,7 @@
 // itself lives in spaceScope.ts.
 
 import { q } from "../db.js";
+import { db } from "../dbKysely.js";
 import { relinkTarget, syncWikilinkEdges } from "./nodes.js";
 import { settleSlugs } from "../spine/noteSlugs.js";
 import { canReadNode } from "./readPolicy.js";
@@ -17,6 +18,7 @@ import { hasTaskRefSql } from "../spine/taskIdentity.js";
 import { spaceAccess, writableSpaceIds, type StoredSpacePermission } from "../spine/spaceAccess.js";
 export { canWriteSomewhere, spaceReadableNodeIds, spaceScopeSql };
 import { mutate } from "../spine/mutate.js";
+import { systemJobOf } from "../spine/systemJobs.js";
 import { assertAuthority, assertKeepsReaders, isTemporarySessionActor, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { AuthorityError } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -302,22 +304,7 @@ export async function moveToSpace(
       apply: async ({ eventId: id }) => {
         eventId = id;
         await q(`UPDATE content_nodes SET parent_id = $2, updated_at = now() WHERE id = $1`, [nodeId, parentAfter]);
-        // Slugs are unique per space. Every moved note holds `~<id>` while the space changes (in one statement, so a note never holds a slug in a space
-        // where it may be another note's), then takes its slug by the rule a node that takes this move by bundle runs too (spine/noteSlugs.ts settleSlugs):
-        // this move is the newest write here, so a moved note whose slug a note of the target space holds takes the next free one, and that note keeps its own.
-        const movedSlugs = await q<{ id: string; slug: string }>(
-          `SELECT id::text, slug FROM content_nodes WHERE id = ANY($1::uuid[]) AND ${liveNodeSql()}`, [ids]);
-        const slugs = new Map(movedSlugs.rows.map((row) => [row.id, `~${row.id}`] as const));
-        // Only the root is written (its space; migration 218): the notes under it are in the target space because of where they are, so their
-        // `updated_at`, a function of their own writes (migration 206 sync_touch_updated_at), stays as it was, on this node as on every node that takes the move.
-        await q(
-          `UPDATE content_nodes c SET space_id = $2, updated_at = CASE WHEN c.id = $5::uuid THEN now() ELSE c.updated_at END, slug = COALESCE(v.slug, c.slug)
-             FROM unnest($1::uuid[]) AS i(id)
-             LEFT JOIN unnest($3::uuid[], $4::text[]) AS v(id, slug) ON v.id = i.id
-            WHERE c.id = i.id`,
-          [ids, toSpaceId, [...slugs.keys()], [...slugs.values()], nodeId]);
-        await settleSlugs(workspaceId, movedSlugs.rows);
-        await relinkAfterMove(workspaceId, ids);
+        await placeInSpace(workspaceId, ids, toSpaceId, nodeId);
         // One observation per moved descendant, chained to this move: the sync
         // re-ships every node an event targets, so other devices learn each
         // row's new space. Undo moves the whole subtree from the root event;
@@ -339,6 +326,80 @@ export async function moveToSpace(
     return { moved: ids.length, from: from.id, event_id: eventId };
   });
   return result;
+}
+
+/**
+ * Put `ids` (notes that move together) in `toSpaceId`: their slugs, settled, and their links, resolved again in the new space. `root`: the one note the move
+ * wrote (its `updated_at` moves), or null when every note moves because of where it is. Inside a mutate that asserted the move (moveToSpace,
+ * namingNotesFollow).
+ */
+async function placeInSpace(workspaceId: string, ids: readonly string[], toSpaceId: string, root: string | null): Promise<void> {
+  // Slugs are unique per space. Every moved note holds `~<id>` while the space changes (in one statement, so a note never holds a slug in a space
+  // where it may be another note's), then takes its slug by the rule a node that takes this move by bundle runs too (spine/noteSlugs.ts settleSlugs):
+  // this move is the newest write here, so a moved note whose slug a note of the target space holds takes the next free one, and that note keeps its own.
+  const movedSlugs = await q<{ id: string; slug: string }>(
+    `SELECT id::text, slug FROM content_nodes WHERE id = ANY($1::uuid[]) AND ${liveNodeSql()}`, [ids]);
+  const slugs = new Map(movedSlugs.rows.map((row) => [row.id, `~${row.id}`] as const));
+  // Only the root is written (its space; migration 218): the notes under it are in the target space because of where they are, so their
+  // `updated_at`, a function of their own writes (migration 206 sync_touch_updated_at), stays as it was, on this node as on every node that takes the move.
+  await q(
+    `UPDATE content_nodes c SET space_id = $2, updated_at = CASE WHEN c.id = $5::uuid THEN now() ELSE c.updated_at END, slug = COALESCE(v.slug, c.slug)
+       FROM unnest($1::uuid[]) AS i(id)
+       LEFT JOIN unnest($3::uuid[], $4::text[]) AS v(id, slug) ON v.id = i.id
+      WHERE c.id = i.id`,
+    [ids, toSpaceId, [...slugs.keys()], [...slugs.values()], root]);
+  await settleSlugs(workspaceId, movedSlugs.rows);
+  await relinkAfterMove(workspaceId, [...ids]);
+}
+
+/**
+ * A note made here again under an id that notes still name (another device made them under it, and it was deleted for good before they arrived; migration 265:
+ * the id stays in their parent column) has them back: they and every note under them take its space, as a note is in its parent's space
+ * (content_nodes_check_space, at COMMIT). This is a move to a space like moveToSpace, under the maker's current permissions: they may take each note out of
+ * the space it is in (sourceAuthority; the new note's own space the creation checked). Each note moved records a NODE_SPACE_CHANGED chained to the creation
+ * (the sync re-ships it), and the workspace's membership_epoch moves (who can read those notes changed). Refused (AuthorityError) before anything is moved,
+ * and the creation with it. Call inside the creation's mutate, after its row is in; returns how many notes moved (0: none named it, or all are in its space).
+ *   await namingNotesFollow(current, workspaceId, { noteId: id, spaceId });
+ */
+export async function namingNotesFollow(actor: ActorCtx, workspaceId: string, made: { noteId: string; spaceId: string | null }): Promise<number> {
+  if (!made.spaceId) return 0;
+  const toSpaceId = made.spaceId;
+  // the notes that follow it: the same subtree a move to a space and a received move take (dbRows.ts notesMovedWith), its root (the note itself) left out
+  const parent = (await db.selectFrom("content_nodes").select("parent_id").where("id", "=", made.noteId).executeTakeFirst())?.parent_id ?? null;
+  const under = (await notesMovedWith(workspaceId, made.noteId, parent)).slice(1);
+  if (!under.length) return 0;
+  const moving = await db.selectFrom("content_nodes").select(["id", "space_id"])
+    .where("id", "in", under).where((eb) => eb.or([eb("space_id", "is", null), eb("space_id", "<>", toSpaceId)]))
+    .orderBy("id").execute();
+  if (!moving.length) return 0;
+  // Who may take each note out of its space, as moveToSpace asks; a space that cannot be read is refused, never skipped. A system job's own write (the
+  // task scheduler making a repeating task's next occurrence) holds the system authority its mutate asserted, which no space permission adds to.
+  if (!systemJobOf(actor)) {
+    for (const fromId of new Set(moving.map((n) => n.space_id))) {
+      const from = fromId ? await loadSpace(workspaceId, fromId) : null;
+      if (!from) throw new SpaceMoveError(404, "not_found", "space not found");
+      await sourceAuthority(actor, from);
+    }
+  }
+  const ids = moving.map((n) => n.id);
+  // a task moving away from the note it is a line of leaves that note first, as a move to a space does (taskSeam takeLinesOutForMove); the new note
+  // is passed with them as moveToSpace passes its root
+  if ((await taskSeam()?.takeLinesOutForMove(actor, workspaceId, [made.noteId, ...ids])) === "refused") {
+    throw new SpaceMoveError(403, "task_line_note_not_writable", "this task is a line of a note you cannot edit, so it was not moved");
+  }
+  for (const [i, id] of ids.entries()) {
+    await mutate({
+      actor, workspaceId,
+      authority: { kind: "cascade" },
+      // the first carries the move itself and the epoch; each note's event tells the sync to re-ship it
+      affectsMembership: i === 0,
+      event: { type: "NODE_SPACE_CHANGED", targetType: "node", targetId: id, payload: { space_id: toSpaceId, moved_with: made.noteId } },
+      apply: async () => { if (i === 0) await placeInSpace(workspaceId, ids, toSpaceId, null); },
+    });
+  }
+  // modules whose output follows a note's space (the published site) record their follow-up in this transaction, as after moveToSpace
+  await spaceAudienceCommitted({ workspaceId, actor });
+  return ids.length;
 }
 
 /** [[title]] links resolve within a space: after a move, drop wikilink edges

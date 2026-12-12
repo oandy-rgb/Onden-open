@@ -188,7 +188,7 @@ export async function readStampedPages(
       for (const def of spec.stamps ?? []) {
         let after: string[] | null = null;
         for (;;) {
-          const chunk = await readTombstoneChunk(spec, workspaceId, def.label, after, CHUNK_ROWS * 4);
+          const chunk = await readTombstoneChunk(spec, workspaceId, def.label, scopeOf, after, CHUNK_ROWS * 4);
           for (const stamp of chunk) await add({ kind: "life", table: spec.table, stamp, shredded_key: null });
           if (chunk.length < CHUNK_ROWS * 4) break;
           const last = chunk[chunk.length - 1]!;

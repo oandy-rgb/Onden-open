@@ -29,7 +29,7 @@ import { inTransaction } from "../db.js";
 import { FOREIGN_CLOCK_BOUND_MS } from "./stamps.js";
 import { SYNC_DATA_SHAPE_VERSION } from "./syncDataShape.js";
 import { carriedKeys, readCarriedRows, readStampsOf, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type ScopeFactory } from "./snapshotSql.js";
-import { keyScopeRefs, wholeWorkspace } from "./snapshotTables.js";
+import { goneOutOfScopeSql, wholeWorkspace } from "./snapshotTables.js";
 import { CARRIED_LABELS, GENESIS_STAMP_ORIGIN, UNIT_SOURCES, labelsOf, quote, rowMatchOf, unitTextsSql } from "./stampedMerge/index.js";
 
 /** What a bundle speaks about: every label in CARRIED_LABELS, read at one cut. */
@@ -142,29 +142,17 @@ export function broughtBound(have: Have, label: string, origin: string): number 
   return Math.min(...CARRIED_LABELS.map((l) => haveAt(have, l, origin) ?? 0));
 }
 
-/** The tables a note, a space and a person are rows of (what a ScopeRef names). */
-const HELD_IN = { node: "content_nodes", space: "spaces", person: "actors" } as const;
-
 /**
- * Of `keys`, rows of `src` that are not in the table (gone, or never made here), those the reader's scope leaves out by what their key names: a note, a space or a person
- * this node still holds and the reader may not read (snapshotTables.ts `keyScopeRefs`). Such a row is withheld like one that is there (I5): a position taken off a card of a
- * space the reader is not in must not reach the reader when putting it down did not.
- * A key that names nothing held any more (the note was deleted for good) leaves its row to be sent: the row went with what it hung on, which the reader may have held.
+ * Of `keys`, rows of `src` that are not in the table (gone, or never made here), those the reader's scope leaves out by what their key names (snapshotTables.ts
+ * `goneOutOfScopeSql`, the one rule the snapshot follows too). Such a row is withheld like one that is there (I5): a position taken off a card of a space the reader is
+ * not in must not reach the reader when putting it down did not.
  */
 async function goneOutOfScope(src: (typeof UNIT_SOURCES)[number], workspaceId: string, keys: readonly string[], scopeOf: ScopeFactory): Promise<Set<string>> {
-  const refs = keyScopeRefs(src.table, src.key.map((k) => k.column));
-  if (refs.length === 0 || keys.length === 0) return new Set();
+  if (keys.length === 0) return new Set();
   const params: unknown[] = [workspaceId];
-  const scope = scopeOf(params);
-  const n = src.key.length;
-  // the key's parts as the columns they are ("<column>/<column>…" in key order; the last column holds the rest, so a text that holds a "/" stays whole)
-  const columns = src.key.map((k, i) => `${i === n - 1 ? (n === 1 ? "g.key" : `regexp_replace(g.key, '^([^/]*/){${n - 1}}', '')`) : `split_part(g.key, '/', ${i + 1})`}::${k.type} AS ${quote(k.column)}`);
-  const out = refs.map((r) => {
-    const col = `t.${quote(r.column)}`;
-    return `(EXISTS (SELECT 1 FROM ${HELD_IN[r.kind]} x WHERE x.workspace_id = $1 AND x.id::text = ${col}::text) AND NOT ${scope[r.kind](col)})`;
-  });
-  const r = await snapshotRows<{ key: string }>(
-    `SELECT g.key FROM unnest($${params.push(keys)}::text[]) AS g(key), LATERAL (SELECT ${columns.join(", ")}) t WHERE ${out.join(" OR ")}`, params);
+  const out = goneOutOfScopeSql(src.label, "g.key", scopeOf(params));
+  if (out === "false") return new Set();
+  const r = await snapshotRows<{ key: string }>(`SELECT g.key FROM unnest($${params.push(keys)}::text[]) AS g(key) WHERE ${out}`, params);
   return new Set(r.rows.map((x) => x.key));
 }
 
@@ -262,7 +250,7 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
             // gone, and its key names a note, space or person this node holds that the reader may not read: withheld as it was while it was there (goneOutOfScope)
             withhold(own);
           } else {
-            // a row that is not in the table: gone for good (its tombstone, and the keys of its JSON columns: the delete trigger leaves theirs), or never made here because it hangs
+            // a row that is not in the table: gone for good (its tombstone, and keys of its JSON columns its delete had not held), or never made here because it hangs
             // on a note this node does not hold (rule 4.9, dbRows.ts): its stamps travel all the same, so every node holds the same writes. A row that IS in the table and
             // out of the reader's scope is withheld (above), and so is a gone row whose key names what the reader may not read (goneOutOfScope). A gone row whose scope
             // only a column outside its key decided (a pointer's target) cannot be judged any more and is sent; a per-space bundle (#1769) must decide its own rule for those.

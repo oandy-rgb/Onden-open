@@ -9,7 +9,7 @@ import { actorKindOf } from "./history/index.js";
 import { canReadNode } from "./readPolicy.js";
 import type { ServerNode } from "@onden/contract";
 import { nodeRowColumnsSql, nodeEventMetaJoinSql } from "./nodeRowProjection.js";
-import { STATE_VERSION_SQL, bodyEventSql } from "./history/index.js";
+import { EVENT_WRITTEN_AT_SQL, STATE_VERSION_SQL, bodyEventSql } from "./history/index.js";
 import { hasVersionList } from "../spine/noteVersions.js";
 import { AUTHOR_REF, VERSION_ORDER_DESC, authorColumns, listBodyVersionHeads } from "./history/index.js";
 import { sql } from "kysely";
@@ -44,11 +44,11 @@ export async function listBodyHistoryRows(actor: ActorCtx, workspaceId: string, 
     return await listBodyVersionHeads(workspaceId, nodeId, 50);
   }
   const result = await pool.query(
-    `SELECT e.id, (e.payload->>'title') AS title, e.created_at AS changed_at
+    `SELECT e.id, (e.payload->>'title') AS title, ${EVENT_WRITTEN_AT_SQL} AS changed_at
      FROM domain_events e
      WHERE e.target_id = $1 AND e.workspace_id = $2
        AND ${bodyEventSql("e")}
-     ORDER BY e.created_at DESC, e.id DESC LIMIT 50`,
+     ORDER BY ${EVENT_WRITTEN_AT_SQL} DESC, e.id DESC LIMIT 50`,
     [nodeId, workspaceId],
   );
   return result.rows;

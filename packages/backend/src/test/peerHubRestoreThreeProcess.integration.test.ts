@@ -175,17 +175,19 @@ describe.skipIf(!isTestDatabase())("the ways back between the owner's devices, t
     expect(diff1.notes.find((n) => n.id === afterRemoval)).toMatchObject({ title: "移除之後寫的", kind: "missing" });
     const both = await device.call(`/api/peer/hub/differences/${afterRemoval}`);
     expect(both.json.now).toBeNull();
+    // the text kept before the clearing is the note's own (never an empty one), and that is what goes back
+    expect(both.json.kept).toMatch(/^移除之後寫的\n\n[0-9a-f-]{36}$/);
     const putBack = await device.call(`/api/peer/hub/differences/${afterRemoval}/put-back`, { method: "POST", body: { shownNow: null } });
     expect(putBack.status, putBack.text).toBe(200);
-    // the same note put back again (the page opened again before 「都看完了」, or an answer lost): refused, never a second copy; and it is not listed again
+    // the same note put back again (the page opened again before 「都看完了」, or an answer lost): the same success, never a second copy (C2); and it is not listed again
     const again = await device.call(`/api/peer/hub/differences/${afterRemoval}/put-back`, { method: "POST", body: { shownNow: null } });
-    expect([again.status, again.json.error]).toEqual([409, "peer_difference_moved"]);
+    expect([again.status, again.json.id]).toEqual([200, putBack.json.id]);
     const diffAfter = (await device.call("/api/peer/hub/differences")).json.differences as { notes: Array<{ id: string }> };
     expect(diffAfter.notes.find((n) => n.id === afterRemoval)).toBeUndefined();
     expect((await device.call(`/api/peer/hub/differences/${afterRemoval}`)).json.now).toBe(both.json.kept);
     expect((await exchange(device)).done).toBe(true);
     const back = await phone.call(`/api/nodes/${putBack.json.id}`);
-    expect([back.status, back.json.title]).toEqual([200, "移除之後寫的"]);
+    expect([back.status, back.json.title, back.json.markdown]).toEqual([200, "移除之後寫的", both.json.kept]);
     expect((await device.call("/api/peer/hub/differences/done", { method: "POST" })).json).toEqual({ done: true });
     expect((await device.call("/api/peer/hub/differences")).json.differences).toBeNull();
 

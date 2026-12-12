@@ -1,6 +1,6 @@
 import type { ReviewHold } from "@onden/contract";
 import { sql } from "kysely";
-import { q } from "../../db.js";
+import { getWorkspaceId, q } from "../../db.js";
 import { db } from "../../dbKysely.js";
 
 // One person's review schedule for one card (review_states, migration 092; a
@@ -20,11 +20,14 @@ const COLUMN = { node: "node_id", block: "block_id" } as const;
  *  text ('' for a card never graded). */
 export async function lockReviewState(workspaceId: string, target: CardTarget, actorId: string): Promise<string | null> {
   const col = COLUMN[target.kind];
+  // a paragraph card two devices each made for one line is read with its twin's (migration 298 review_state_shown), before this person's own row is made (a
+  // row made now would be the later one); a grade then writes the person's own row, the later write from then on
+  const twinShown = target.kind === "block" ? await twinShownState(target.id, actorId) : undefined;
   await q(`INSERT INTO review_states(workspace_id,${col},actor_id,state) VALUES($1,$2,$3,'')
       ON CONFLICT(${col},actor_id) DO NOTHING`, [workspaceId, target.id, actorId]);
   const prevRow = await q<{ state: string }>(
     `SELECT state FROM review_states WHERE ${col}=$1 AND actor_id=$2 FOR UPDATE`, [target.id, actorId]);
-  return prevRow.rows[0]?.state || null;
+  return (twinShown ?? prevRow.rows[0]?.state) || null;
 }
 
 // What `previous_state` says about the one-step undo (no migration: the marker
@@ -83,10 +86,11 @@ export function scheduleWithoutHold(raw: string | null | undefined): string | nu
 }
 
 /** Put the person's hold on a card, or clear it (null), keeping its schedule
- *  and its one-step undo. Creates the row for a card never graded. */
-export async function saveHold(workspaceId: string, target: CardTarget, actorId: string, hold: ReviewHold | null): Promise<void> {
+ *  and its one-step undo. Creates the row for a card never graded. `locked`: the state the caller already read and locked (lockReviewState), read
+ *  once: a second read would meet the row the first one made (a card of a twin task's line reads the later of two rows: the new row is it). */
+export async function saveHold(workspaceId: string, target: CardTarget, actorId: string, hold: ReviewHold | null, locked?: string | null): Promise<void> {
   const col = COLUMN[target.kind];
-  const current = readJson(await lockReviewState(workspaceId, target, actorId));
+  const current = readJson(locked !== undefined ? locked : await lockReviewState(workspaceId, target, actorId));
   const { hold: _previous, ...rest } = current;
   const next = hold ? { ...rest, hold } : rest;
   await db.updateTable("review_states").set({ state: Object.keys(next).length ? JSON.stringify(next) : "", updated_at: sql`now()` })
@@ -103,7 +107,15 @@ export async function lockForUndo(target: CardTarget, actorId: string): Promise<
 /** The person's current state text for a card (undefined when never graded). */
 export async function readReviewState(target: CardTarget, actorId: string): Promise<string | undefined> {
   const col = COLUMN[target.kind];
+  const twinShown = target.kind === "block" ? await twinShownState(target.id, actorId) : undefined;
+  if (twinShown !== undefined) return twinShown;
   return (await q<{ state: string }>(`SELECT state FROM review_states WHERE ${col}=$1 AND actor_id=$2`, [target.id, actorId])).rows[0]?.state;
+}
+
+/** A paragraph card two devices each made for one line: the later progress of its and its twin's (migration 298 review_state_shown); undefined when it has
+ *  no twin (its own row is what is read). */
+async function twinShownState(block: string, actorId: string): Promise<string | undefined> {
+  return (await sql<{ state: string | null }>`SELECT review_state_shown(${await getWorkspaceId()}::uuid, ${block}::uuid, ${actorId}) AS state`.execute(db)).rows[0]?.state ?? undefined;
 }
 
 /** Step back one grade: a first grade removes the row (the card is new

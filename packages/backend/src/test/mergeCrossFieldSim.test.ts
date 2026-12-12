@@ -8,7 +8,7 @@
 //   R1 parent × space      a note is in its parent's space (db/schema.sql content_nodes_check_space: at COMMIT, so a red here is a stalled bundle on a database)
 //   R2 space × spaces.deleted   no note, live or in the trash, in a deleted space after the view of a space's deletion (services/spaces.ts deleteSpace refuses it locally)
 //   R3 parent (cycles)     no loop after the 4.10 view (rules/moveCycle.ts resolveMoveCycles)
-//   R4 trash × parent      no live note under a trashed one after the 4.9 view (rules/trash.ts trashOrphanedChildren)
+//   R4 trash × parent      no live note under a trashed one after the 4.9 view, in the tree after the 4.10 cut (rules/trash.ts trashOrphanedChildren)
 //
 //   MERGE_INVARIANT_SEED   pins the seed of the random run (default: a fresh one each run, printed on failure)
 //   MERGE_INVARIANT_RUNS   seeds per random run (default 12), MERGE_INVARIANT_STEPS steps per seed (default 160)
@@ -17,9 +17,8 @@
 import { describe, expect, it } from "vitest";
 import { makeRng, type Rng } from "./helpers/distSim/rng.js";
 import type { StampedWorld, SimNode } from "./helpers/stampedSim/world.js";
-import { type Relation, type TreeKind, CheckedWorld, applyTreeOp, deletionWritten, randomTreeOp, resetTreeIds, seedSpaces, spaceDeleted, treeForTrash, treeNotes, treeSpaces, linkOf } from "./helpers/stampedSim/tree.js";
+import { type Relation, type TreeKind, CheckedWorld, applyTreeOp, deletionWritten, randomTreeOp, resetTreeIds, seedSpaces, spaceDeleted, trashView, treeNotes, treeSpaces, linkOf } from "./helpers/stampedSim/tree.js";
 import { resolveMoveCycles } from "../spine/stampedMerge/rules/moveCycle.js";
-import { trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
 
 /** Red today; each has a pinned seed below. // ratchet:list merge-cross-field-known-open */
 const KNOWN_OPEN: readonly Relation[] = [];
@@ -113,7 +112,7 @@ describe("relations between units hold after every merge step (pure simulator)",
       const s = runSeed(seed, 160).nodes[0]!.store, all = treeNotes(s);
       loops += resolveMoveCycles(all.map((id) => linkOf(s, id))).fixes.length;
       kept += treeSpaces(s).filter((id) => deletionWritten(s, id) && !spaceDeleted(s, id)).length;
-      orphans += trashOrphanedChildren(treeForTrash(s)).fixes.length;
+      orphans += trashView(s).fixes.length;
     }
     console.info(`[mergeCrossFieldSim] seeds 1..40: ${loops} loops the 4.10 view cut, ${orphans} notes the 4.9 view put in the trash, ${kept} spaces whose deletion the view kept`);
     expect(loops, "R3 is only evidence if the 4.10 view had loops to cut").toBeGreaterThan(0);

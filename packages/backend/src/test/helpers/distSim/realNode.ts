@@ -71,6 +71,9 @@ export class RealNode {
   /** Also when the test failed: a PGlite is closed, a database is dropped (connections and all). */
   async close(): Promise<void> {
     OPEN_NODES.delete(this);
+    // on PGlite, the process's handle left on this node goes back to the process's own PGlite (onNode(null, …) does the same)
+    const held = (pglite as unknown as Holder | null)?.opened;
+    if (this.pg && ownPglite && held && (await held.catch(() => null)) === this.pg) (pglite as unknown as Holder).opened = ownPglite.opened;
     if (this.database) await dropNodeDatabase(this.database);
     else if (this.pg && !this.pg.closed) await this.pg.close();
   }
@@ -83,6 +86,8 @@ export const currentNode = (): RealNode | null => { const s = current.getStore()
 /** Stands in for "the database this process was started with" while it holds the lock (real Postgres only). */
 const PROCESS_OWN = { name: "(this process's own database)", database: null, pg: null } as unknown as RealNode;
 let tail: Promise<unknown> = Promise.resolve();
+/** The process's own PGlite handle, kept when a node first takes the handle (PGlite only): what onNode(null, …) points it back at. */
+let ownPglite: { opened: Holder["opened"] } | null = null;
 
 /** Run `fn` against `node`'s database, alone (`null`: the one this process has). Nested calls for the same node join; for another node they are a bug (they would deadlock).
  *  When `fn` is done the node's own after-commit work (the dispatcher queue's cascades, which the routes do not wait for) is awaited, and
@@ -91,8 +96,13 @@ export function onNode<T>(node: RealNode | null, fn: () => Promise<T>): Promise<
   // null: the database this process is connected to, as it is (a process that has one database of its own, on a real Postgres)
   // (on a real Postgres other nodes may have pointed the pool elsewhere since: it is pointed back, in line with the nodes)
   if (node === null) {
-    if (dbDriver !== "postgres" || current.getStore()) return fn();
-    return exclusive(PROCESS_OWN, () => pointPoolAt(baseUrl), fn);
+    if (current.getStore()) return fn();
+    if (dbDriver === "postgres") return exclusive(PROCESS_OWN, () => pointPoolAt(baseUrl), fn);
+    // on PGlite the handle is pointed back at the process's own PGlite once a node has taken it (the ending of a test that exchanges between this database and
+    // a node, helpers/stampedEnding.ts, reads both sides through onNode); before any node did, it is still there
+    if (!ownPglite) return fn();
+    const own = ownPglite;
+    return exclusive(PROCESS_OWN, async () => { (pglite as unknown as Holder).opened = own.opened; }, fn);
   }
   const inside = current.getStore();
   if (inside) {
@@ -101,7 +111,10 @@ export function onNode<T>(node: RealNode | null, fn: () => Promise<T>): Promise<
   }
   return exclusive(node, async () => {
     if (node.database) await pointPoolAt(urlOfDatabase(node.database));
-    else (pglite as unknown as Holder).opened = Promise.resolve(node.lite);
+    else {
+      ownPglite ??= { opened: (pglite as unknown as Holder).opened };
+      (pglite as unknown as Holder).opened = Promise.resolve(node.lite);
+    }
   }, fn);
 }
 

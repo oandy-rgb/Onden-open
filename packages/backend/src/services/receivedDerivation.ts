@@ -49,6 +49,7 @@ import { readBefore, receivedEventsOf, type EventsBefore, type MergedReads } fro
 import { encodeSnapshot, type AttributeSnapshot } from "./eventLog/index.js";
 import { refreshShownBodies, shownBlocksOf, shownBodiesOf } from "./shownBody.js";
 import { appendReceivedEvents } from "../spine/receivedEvents.js";
+import { refreshTwinPairs } from "./tasksStore.js";
 
 /** What the derivation reads of a note, before the merge and after it. */
 type NoteState = { live: boolean; space: string | null; hidden: boolean; title: string; slug: string; tag: boolean; markdown: string };
@@ -195,6 +196,10 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
     const view = shown.has(id) && shown.get(id) !== n.markdown ? await shownBlocksOf(workspaceId, id) : null;
     await step("the links and paragraph rows of the text", [id], () => deriveFromBody(workspaceId, id, view?.markdown ?? n.markdown, undefined, view?.anchors));
   }
+
+  // 2b. which task of a line two devices each made is read with which (services/tasksStore.ts refreshTwinPairs), after the paragraph rows: which of the two
+  // the text shows is a pair's half
+  await step("the twin tasks shown as one", [], () => refreshTwinPairs(workspaceId));
 
   // 3. what names a note, or where it is, changed: the links that cross spaces, and the links into it
   if (moved.length) await step("the links of notes that changed space", moved, () => relinkAfterMove(workspaceId, moved));

@@ -27,6 +27,7 @@ import { copyForDownload, openDatabaseFiles } from "./databaseFiles.js";
 import { isJournaled, MAX_BODY_BYTES, openJournal, type Journal } from "./journal.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
 import { copyIsStored, createSaveLoop, type SaveLoop } from "./saveLoop.js";
+import { createRestoreRelay, type RestoreRelay } from "./restoreKept.js";
 import { useMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
 import { useImageCodec } from "../services/imageCodec.js";
 import { joinOfferedHere, offerJoinHere } from "../services/joinOffers.js";
@@ -235,19 +236,14 @@ ready.then(
   (error) => post({ t: "boot-failed", kind: bootFailureKind(error), message: error instanceof Error ? error.message : String(error) }),
 );
 
-const RESTORE_APPLY = /^\/api\/backup\/restore\/[^/]+\/apply$/;
 const RESTORE_WAIT_MS = 10 * 60_000;
 
-/** The job a "restore started" answer names. Read before the answer's bytes are handed to the page: a transferred
- *  buffer is empty here afterwards, and a restore nobody waits for is saved only by luck (2026-11-02). */
-function restoreJobOf(started: ArrayBuffer): string | undefined {
-  try {
-    return (JSON.parse(new TextDecoder().decode(started)) as { job?: { id?: string } }).job?.id;
-  } catch {
-    log.warn("browser", "a restore answer named no job; its end is not waited for");
-    return undefined;
-  }
-}
+let restoreRelay: RestoreRelay | undefined;
+const restoreRelayOf = (running: Running): RestoreRelay => (restoreRelay ??= createRestoreRelay({
+  saveLoop: running.saveLoop,
+  waitForRestore,
+  onNoJob: () => log.warn("browser", "a restore answer named no job; its end is not waited for"),
+}));
 
 async function waitForRestore(jobId: string): Promise<void> {
   const giveUpAt = Date.now() + RESTORE_WAIT_MS;
@@ -345,25 +341,20 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
       }
       return;
     }
-    const data = await response.arrayBuffer();
-    const status = response.status;
+    // A restore's "started" names its job; a poll of a restore the browser did not store says so instead of "done" (restoreKept.ts).
+    const answered = await restoreRelayOf(running).relay(message.method, path, response);
+    const { body: data, status, restoreJob } = answered;
     // Before the page hears the answer: once it has, "unsaved" must already be true, or a page that closes right
     // after its last edit would see "everything is saved" for a change that is only in memory.
     if (message.method.toUpperCase() !== "GET" && message.method.toUpperCase() !== "HEAD") await running.saveLoop.afterJob();
-    const restoreJob = RESTORE_APPLY.test(path) && message.method.toUpperCase() === "POST" && status === 202 ? restoreJobOf(data) : undefined;
-    post({ t: "head", id, status, statusText: response.statusText, headers });
+    post({ t: "head", id, status, statusText: response.statusText, headers: answered.headers });
     if (data.byteLength) post({ t: "chunk", id, data }, [data]);
     post({ t: "end", id });
       // A restore keeps working after it answered "started" (services/backupRestoreJobs.ts runs it on its own).
       // The browser app runs one thing at a time, so the queue is held until it is done: a request in the middle of
       // its batches would share its transaction. The page's progress polls wait behind it and are answered at the end.
-      if (restoreJob) {
-        await waitForRestore(restoreJob);
-        await running.saveLoop.afterJob();
-        // The restore's steps are not in the journal: until a copy holds the result, closing the page right now would lose
-        // it. The page's progress poll waits behind this job, so it hears "done" only when the browser has the notes.
-        await running.saveLoop.flushInJob();
-      }
+      // The page's progress poll waits behind this job, so it hears "done" only when the browser has the notes.
+      if (restoreJob) await restoreRelayOf(running).afterRestore(restoreJob);
     } finally {
       if (logged) running.progress.executed = logged;
     }

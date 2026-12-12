@@ -36,7 +36,7 @@
   "backend/src/spine/stampedBundle.ts": 3,
   "backend/src/spine/stampedImport.ts": 7,
   "backend/src/spine/stampedMerge/anchorUnit.ts": 4,
-  "backend/src/spine/stampedMerge/dbRows.ts": 22,
+  "backend/src/spine/stampedMerge/dbRows.ts": 20,
   "backend/src/spine/stampedMerge/dbUnits.ts": 11,
   "backend/src/spine/stampedMerge/rows.ts": 2,
   "backend/src/spine/stampedMerge/rules/space.ts": 1,

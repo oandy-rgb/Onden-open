@@ -33,6 +33,7 @@ import type { ActorCtx } from "../../types.js";
 import { whenDateField } from "./fields.js";
 import { TaskUpdateRefusal } from "./update.js";
 import type { FocusSession } from "@onden/contract";
+import { resolveRunningFocus } from "../../spine/stampedMerge/index.js";
 
 const instant = z.string().refine((value) => !Number.isNaN(Date.parse(value)), "an ISO time, e.g. 2026-10-30T09:30:00Z").transform((value) => new Date(value).toISOString());
 
@@ -90,9 +91,28 @@ async function assertTaskReadable(actor: ActorCtx, workspaceId: string, taskId: 
   await assertAuthority(actor, { kind: "node", nodeId: taskId, op: "read" });
 }
 
-async function ownRow(actor: ActorCtx, id: string): Promise<FocusRow> {
-  const row = (await q<FocusRow>(`SELECT ${COLUMNS} FROM focus_sessions WHERE id = $1 AND actor_id = $2 FOR UPDATE`, [id, actor.id])).rows[0];
-  return row ?? refuse(404, "focus_not_found");
+type OwnRecords = { row: FocusRow | undefined; running: FocusRow | undefined; endsAt: Map<string, Date> };
+/** The one read of a person's records: record `id` when one is named (theirs only), and their open records as the view shows them (decision 4.4,
+ *  spine/stampedMerge/rules/focus.ts). Where two devices each began one, a merge keeps both with no end; an open record followed by a later one of the person
+ *  (running or ended) counts as ended when that one began. `endsAt` holds those ends; `running` is the one record still running in the view, if any. On one
+ *  node a record cannot begin while another runs (migration 298's trigger reads the same view), so there `endsAt` is empty. `ownerId`: the writer's own id
+ *  on a write path (after requirePerson), personalDataOwnerId on a read. `lock` takes the rows for the write that follows. */
+async function ownRow(ownerId: string, id: string | null, lock: boolean): Promise<OwnRecords> {
+  const forUpdate = lock ? " FOR UPDATE" : "";
+  const row = id === null ? undefined : (await q<FocusRow>(`SELECT ${COLUMNS} FROM focus_sessions WHERE id = $1 AND actor_id = $2${forUpdate}`, [id, ownerId])).rows[0];
+  const open = (await q<FocusRow>(`SELECT ${COLUMNS} FROM focus_sessions WHERE actor_id = $1 AND ended_at IS NULL ORDER BY started_at, id${forUpdate}`, [ownerId])).rows;
+  if (open.length === 0) return { row, running: undefined, endsAt: new Map() };
+  // every record from the earliest open one on: each open one's next record is among them
+  const since = (await q<{ id: string; started_at: Date; ended_at: Date | null }>(
+    `SELECT id::text, started_at, ended_at FROM focus_sessions WHERE actor_id = $1 AND started_at >= $2`, [ownerId, open[0]!.started_at])).rows;
+  const endsAt = new Map(resolveRunningFocus(since.map((r) => ({ id: r.id, actor: ownerId, startedAt: r.started_at.getTime(), endedAt: r.ended_at?.getTime() ?? null })))
+    .map((fix) => [fix.id, new Date(fix.endedAt)] as const));
+  return { row, running: open.find((r) => !endsAt.has(r.id)), endsAt };
+}
+/** Record `id` of the writer, for end and edit, with the view's ends of the writer's open records. */
+async function ownRecord(actor: ActorCtx, id: string): Promise<FocusRow & { shownEnd: Date | null }> {
+  const { row, endsAt } = await ownRow(actor.id, id, true);
+  return row ? { ...row, shownEnd: row.ended_at ?? endsAt.get(id) ?? null } : refuse(404, "focus_not_found");
 }
 
 /** Begin a focus record. Refusals: 409 `focus_running` (one is running; end it
@@ -107,8 +127,7 @@ export async function startFocus(authenticated: ActorCtx | null, input: z.infer<
     const replay = (await q<FocusRow>(`SELECT ${COLUMNS} FROM focus_sessions WHERE id = $1`, [id])).rows[0];
     if (replay) return replay.actor_id === actor.id ? toSession(replay) : refuse(409, "id_conflict");
     if (input.task_id) await assertTaskReadable(actor, workspaceId, input.task_id);
-    const running = (await q(`SELECT 1 FROM focus_sessions WHERE actor_id = $1 AND ended_at IS NULL`, [actor.id])).rows[0];
-    if (running) refuse(409, "focus_running");
+    if ((await ownRow(actor.id, null, false)).running) refuse(409, "focus_running");
     const startedAt = input.started_at ? new Date(input.started_at) : new Date();
     assertTimes(startedAt, null);
     return mutate({
@@ -143,13 +162,18 @@ export async function endFocus(authenticated: ActorCtx | null, id: string, input
   return withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(requireActor(authenticated), workspaceId);
     requirePerson(actor, "focus"); // a focus record is its person's own: a temporary session never writes one (these writes go through mutate, not mutatePersonal)
-    const row = await ownRow(actor, id);
+    const { shownEnd, ...row } = await ownRecord(actor, id);
     const written = { diary: false, task: false };
     if (row.ended_at) return { ...toSession(row), written };
+    // a record the view shows ended (4.4: another device began a later one) ends there, not now
     // No end sent: now, but a record left open past the limit ends at the limit
     // (the person forgot to stop it; refusing would leave it running forever).
-    // An end the client sent is judged as sent.
-    const endedAt = input.ended_at ? new Date(input.ended_at) : new Date(Math.min(Date.now(), row.started_at.getTime() + MAX_FOCUS_MS));
+    // An end the client sent is judged as sent, but never past where the view ends it.
+    const sent = input.ended_at ? new Date(input.ended_at) : null;
+    if (sent) assertTimes(row.started_at, sent);
+    const limit = row.started_at.getTime() + MAX_FOCUS_MS;
+    const endedAt = shownEnd ? new Date(Math.min(sent && sent < shownEnd ? sent.getTime() : shownEnd.getTime(), limit))
+      : sent ?? new Date(Math.min(Date.now(), limit));
     assertTimes(row.started_at, endedAt);
     const note = input.note ?? row.note;
     const ended = await mutate({
@@ -199,10 +223,13 @@ export async function editFocus(authenticated: ActorCtx | null, id: string, inpu
   return withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(requireActor(authenticated), workspaceId);
     requirePerson(actor, "focus"); // a focus record is its person's own: a temporary session never writes one (these writes go through mutate, not mutatePersonal)
-    const row = await ownRow(actor, id);
-    if (input.ended_at !== undefined && row.ended_at === null) refuse(400, "focus_still_running");
+    // a record the view shows ended (4.4: another device began a later one) has an end to move
+    const { shownEnd, ...row } = await ownRecord(actor, id);
+    if (input.ended_at !== undefined && shownEnd === null) refuse(400, "focus_still_running");
     const startedAt = input.started_at ? new Date(input.started_at) : row.started_at;
-    const endedAt = input.ended_at ? new Date(input.ended_at) : row.ended_at;
+    // an end moved on a record the view ends (4.4) stays at or before where the next record began, as endFocus ends it
+    const sent = input.ended_at ? new Date(input.ended_at) : null;
+    const endedAt = sent && row.ended_at === null && shownEnd && sent > shownEnd ? shownEnd : sent ?? row.ended_at;
     assertTimes(startedAt, endedAt);
     const taskId = input.task_id === undefined ? row.task_id : input.task_id;
     if (taskId && taskId !== row.task_id) await assertTaskReadable(actor, workspaceId, taskId);
@@ -233,10 +260,11 @@ export async function focusOfDay(authenticated: ActorCtx | null, input: z.infer<
   const actor = requireActor(authenticated);
   const owner = personalDataOwnerId(actor);
   const day = input.day ?? localDayId();
+  // where a merge kept two running records, the earlier ones read as ended when the next began (ownRow)
+  const { running: runningRow, endsAt } = await ownRow(owner, null, false);
   const found = (await q<FocusRow>(
-    `SELECT ${COLUMNS} FROM focus_sessions WHERE actor_id = $1 AND ${sqlLocalDay("started_at")} = $2 ORDER BY started_at, id`, [owner, day])).rows;
-  // the later running record where a merge kept two (decision 4.4: the earlier one counts as ended when the next began; migration 236); on one node there is one
-  const runningRow = (await q<FocusRow>(`SELECT ${COLUMNS} FROM focus_sessions WHERE actor_id = $1 AND ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT 1`, [owner])).rows[0];
+    `SELECT ${COLUMNS} FROM focus_sessions WHERE actor_id = $1 AND ${sqlLocalDay("started_at")} = $2 ORDER BY started_at, id`, [owner, day])).rows
+    .map((row) => (row.ended_at === null && endsAt.has(row.id) ? { ...row, ended_at: endsAt.get(row.id)! } : row));
   let rows = found;
   let running: FocusRow | undefined = runningRow;
   if (isTemporarySessionActor(actor)) {

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DAY_NOTE_NAMESPACE, TASKS_NOTE_TITLE, dayNoteIdName, derivedIdName } from "@onden/markdown";
 import { uuidV5 } from "../utils.js";
-import { pool, q } from "../db.js";
+import { pool, q, withTransaction } from "../db.js";
 import { derivedId } from "../services/derivedIds.js";
 import { appendToDayNote } from "../services/dayNotes.js";
 import { updateNode } from "../services/nodeUpdate.js";
@@ -156,6 +156,11 @@ describe.skipIf(!isTestDb)("migration 201: derived ids for what Onden makes by i
     // On a real database 201 ran long before 218, whose copy (written_space_id := space_id) then took the rewritten ids. This fixture is built on today's schema,
     // where the column is filled when a note is made (with the old id, before 201 runs here), so 218's copy is done for the fixture's notes in the same order.
     await seedQ(`UPDATE content_nodes SET written_space_id = space_id WHERE workspace_id = ANY($1::uuid[]) AND written_space_id IS DISTINCT FROM space_id`, [[wsA, wsB, wsC]]);
+    // and 297's copy (written_parent_id := parent_id), the same way: 297 makes it before its triggers watch the column, so nothing is stamped (triggers off here too)
+    await withTransaction(async () => {
+      await q(`SET LOCAL session_replication_role = replica`);
+      await q(`UPDATE content_nodes SET written_parent_id = parent_id WHERE workspace_id = ANY($1::uuid[]) AND written_parent_id IS DISTINCT FROM parent_id`, [[wsA, wsB, wsC]]);
+    });
   }, 60_000);
   afterAll(async () => { await pool.end(); });
 

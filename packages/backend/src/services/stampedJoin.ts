@@ -26,6 +26,7 @@ import { withTransaction } from "../db.js";
 import { applyStampedPage, beginJoin, resumeChangeBundles, cancelJoin, decideJoin, joinRefused, markJoinDone, readJoinProgress, readJoinRemoval, type JoinInput, type JoinRemoval } from "../spine/stampedImport.js";
 import type { StampedPage, TableDigest } from "../spine/snapshotSql.js";
 import { refreshShownBodies } from "./shownBody.js";
+import { refreshTwinPairs } from "./tasksStore.js";
 import { joinOfferedHere } from "./joinOffers.js";
 
 export type { StampedPage, JoinInput, JoinRemoval };
@@ -72,6 +73,9 @@ export async function finishJoin(input: { workspaceId: string; pages: number; di
   // function of the pages already in, so running it twice writes the same rows); if "done" fails after it, the rows are already what the pages give.
   await withTransaction(() => refreshShownBodies(input.workspaceId));
   await markJoinDone(input.workspaceId, { pages: input.pages, digest: input.digest }, input.localLogin);
+  // which twin task is read with which (tasksStore.ts refreshTwinPairs): this node's own answer from what the pages brought, as after a bundle; after "done",
+  // so the digest compares only what was sent
+  await withTransaction(() => refreshTwinPairs(input.workspaceId));
 }
 
 /** A change bundle a previous process was taking in segments goes on from the node-local inbox by itself, never waiting for its sender (spine/stampedImport.ts

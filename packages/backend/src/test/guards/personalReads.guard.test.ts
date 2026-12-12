@@ -42,7 +42,7 @@ const READERS: Record<string, string> = {
   "modules/rss/mutes.ts::notMutedSql": "helper: builds SQL over a placeholder the caller fills (READ_HELPERS)",
   "modules/rss/mutes.ts::listMutes": "owner",
   "modules/tasks/focus.ts::focusOfDay": "owner",
-  "modules/tasks/focus.ts::ownRow": "write path: the lookup of the record that end/edit change, after requirePerson; keyed by the writer's own id",
+  "modules/tasks/focus.ts::ownRow": "the one read of a person's records, keyed by the id its caller names: the writer's own id on the write paths (after requirePerson), personalDataOwnerId in focusOfDay",
   "modules/tasks/focus.ts::startFocus": "write path: the running-record check of a start, after requirePerson; keyed by the writer's own id",
   "services/actorPrefs.ts::readPrefOf": "helper: handed the id (READ_HELPERS: readPref gives personalDataOwnerId; services/harness/aiSkills.ts gives the token's issuer, listed there)",
   "services/actorPrefs.ts::writePrefStamped": "write: called inside mutatePersonal (writePref), which refuses a session",

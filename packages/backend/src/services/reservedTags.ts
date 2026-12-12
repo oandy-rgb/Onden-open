@@ -2,10 +2,17 @@
 // migration 100) instead of by title. A reserved tag is an ordinary tag to the
 // user — renameable, colourable — but the code that gives it meaning (tasks,
 // pages, site settings) must not depend on what it is called.
+// A claim travels to the person's other devices (the unit `reserved`,
+// written_reserved_key, migration 292); the role a tag HAS (reserved_key, what
+// every reader uses) is settled from replicated state: among the live tags that
+// claim one role, the oldest claim has it, so two devices that each claimed it
+// for a different tag end with the same holder, and when that tag goes the role
+// moves to the next claim.
 
 import { q } from "../db.js";
 import { db } from "../dbKysely.js";
 import { mutate } from "../spine/mutate.js";
+import { withQuietStamps } from "../spine/stamps.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ActorCtx } from "../types.js";
 import { insertTagRow } from "./tagWrites.js";
@@ -30,7 +37,10 @@ export async function reservedTagId(workspaceId: string, key: ReservedTagKey): P
 /** Give `key` to the live root tag titled `key` when no tag holds it — a tag
  *  restored from a backup or created by hand before the key existed. Returns
  *  the adopted id. Records a role, not a user-visible change, so it appends no
- *  event; it runs under the event lock so it cannot race a concurrent ensure. */
+ *  event and its stamp is housekeeping (it does not move the tag's
+ *  `updated_at`); it runs under the event lock so it cannot race a concurrent
+ *  ensure. The claim travels; the role the tag then has is settled by the
+ *  database after the write (migration 292 content_nodes_settle_reserved). */
 export async function adoptReservedTag(workspaceId: string, key: ReservedTagKey): Promise<string | null> {
   // Read first: this runs on every site-config read, and only a restored or
   // hand-made tag ever needs the write (which takes the event lock).
@@ -39,7 +49,7 @@ export async function adoptReservedTag(workspaceId: string, key: ReservedTagKey)
     .where("parent_id", "is", null).where("title", "=", key).where("reserved_key", "is", null)
     .limit(1).executeTakeFirst();
   if (!candidate) return null;
-  return withEventTransaction(workspaceId, async () => {
+  return withEventTransaction(workspaceId, () => withQuietStamps(async () => {
     const r = await q<{ id: string }>(
       `UPDATE content_nodes SET reserved_key = $2
         WHERE id = (SELECT id FROM content_nodes
@@ -51,7 +61,7 @@ export async function adoptReservedTag(workspaceId: string, key: ReservedTagKey)
       [workspaceId, key],
     );
     return r.rows[0]?.id ?? null;
-  });
+  }));
 }
 
 /** A change to a reserved tag's definition that would break the code that

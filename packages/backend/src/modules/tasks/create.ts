@@ -10,7 +10,7 @@ import { requireActor } from "../../spine/mutate.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import { canReadNode } from "../../services/readPolicy.js";
-import { newNoteSpace } from "../../services/spaces.js";
+import { newNoteSpace, namingNotesFollow } from "../../services/spaces.js";
 import { createTaskNode, taskRowById, type TaskFields, type TaskRow } from "../../services/tasksStore.js";
 import type { ActorCtx } from "../../types.js";
 import { deadlineField, dueDateField, recurField, recurModeField, remindAtField, sameDay, SAME_DAY_MESSAGE, timeField, titleField, UNTIL_MESSAGE, untilAfterTime, whenDateField } from "./fields.js";
@@ -105,7 +105,7 @@ export async function createTask(
       newNoteSpace(await resolveCurrentActor(actor, workspaceId), workspaceId, { spaceId: input.space_id }));
     // Spine create: NODE_CREATED + node + tasks reference + _task_* attrs, attributed.
     // Authority: write on the host note, or in the space of a standalone task.
-    const id = await createTaskNode({ ...fields, workspaceId, actor, hostId, spaceId, id: input.id, title: input.title });
+    const id = await createTaskNode({ followNamingNotes: namingNotesFollow, ...fields, workspaceId, actor, hostId, spaceId, id: input.id, title: input.title });
     if (input.into && !hostId) await placeTask(actor, id, input.into);
     return id;
   });

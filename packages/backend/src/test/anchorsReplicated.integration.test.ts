@@ -14,7 +14,7 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, makeCaller, openNode } from "./helpers/stampedWorld.js";
 import { keepShownVersion } from "../services/noteConflicts.js";
 import type { ActorCtx } from "../types.js";
-import { admit, exchange, makeRng, markWorld, peerOf, resendAll, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, makeRng, markWorld, peerOf, purgeAsOwner, resendAll, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { readUnit } from "../spine/stampedMerge/dbUnits.js";
@@ -24,6 +24,9 @@ import { FIND_BUDGET, recoverAnchors, rehomeAnchor, renameAnchor, retireAnchor }
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { stampTransaction } from "../spine/stamps.js";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";
+import { updateTask } from "../modules/tasks/update.js";
+import { taskRowById } from "../services/tasksStore.js";
+import { lockReviewState, readReviewState, saveHold } from "../modules/review/state.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -339,6 +342,10 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await onNode(a.node, () => recoverAnchors(a.ws, calm));
     expect(await onNode(a.node, async () => (await q<{ s: string }>(`SELECT status AS s FROM block_anchors WHERE note_id = $1`, [calm])).rows.map((r) => r.s))).toEqual(["valid"]);
     expect(await without()).toBe(w0);
+    // the rows were left by a write the stamp triggers stood aside for (leavePending), which no product path makes: a person's save, the product's way out of
+    // two heads, writes the unit from the rows again, so the nodes end in a state a product write leaves (one more round and a full resend change nothing)
+    await write(a, note, "Only paragraph here, B edited it, A saved it {plan}\n");
+    await write(a, calm, "Only paragraph here, A saved it {plan}\n");
   }, 600_000);
 
   // round 3, point 1: a note with no anchor writes no unit, so a bundle can bring a body and nothing of the anchors. Every note whose body, anchors unit or anchor rows a
@@ -375,6 +382,29 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await exchange(b, a);
     expect(await body(a, note)).toBe(b1);
     expect(JSON.parse((await replicated(a, note)).anchors[0]!)).toMatchObject({ status: "lost", from: 0, to: 0, hash: sha256Hex(b1) }); // A's head, on b1
+    // B's body was written without its anchors (the fixture above; no product path does): B's rows still stand on the body B wrote before. A person's save on
+    // B, the product's way out, writes body and anchors together, so the nodes end in a state a product write leaves
+    await write(b, note, "Only paragraph here, B saved it again {plan}\n");
+  }, 600_000);
+
+  // A11: a note whose anchors unit has two heads (two devices edited one paragraph), taken by three nodes in different orders:
+  // every node's anchor rows (what replicates of them) are the same, and one more round and a full resend change none of them. No fixture writes a row here.
+  it("A11: two heads of a note's anchors unit taken in different orders: the same anchor rows on three nodes, unchanged by one more round and a full resend", async () => {
+    const { a, b, c } = await threeNodes(17);
+    const note = await newNote(a, "a11a11a1-1a11-4a11-8a11-a11a11a11a11", "Two heads");
+    await write(a, note, "First paragraph here {plan}\n\nSecond paragraph {^two}\n");
+    for (const p of [b, c]) await exchange(a, p);
+    await write(a, note, "First paragraph here, A edited it {plan}\n\nSecond paragraph {^two}\n");
+    await write(b, note, "First paragraph here, B edited it {plan}\n\nSecond paragraph, B too {^two}\n");
+    await exchange(a, c); await exchange(b, c); // C: A first
+    await exchange(b, a); // A: its own, then B's
+    await exchange(a, b); // B: its own, then A's
+    const all = async () => [await replicated(a, note), await replicated(b, note), await replicated(c, note)].map((r) => r.anchors);
+    const first = await all();
+    expect(first[1], "B").toEqual(first[0]); expect(first[2], "C").toEqual(first[0]);
+    for (const [x, y] of [[a, b], [b, c], [c, a]] as const) await exchange(x, y);
+    for (const [x, y] of [[a, b], [b, a], [a, c], [c, b]] as const) await resendAll(x, y);
+    expect(await all()).toEqual(first);
   }, 600_000);
 
   // round 3, point 2: an anchor the chosen head does not name takes its words from the newest head that names it, not from the row this node made: C made the row from
@@ -878,11 +908,12 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     expect(seen?.zzzz).toBe(3);
   }, 600_000);
 
-  // Round 10, point 4 (pinned, before the transport: README "接上傳輸前必須完成"): a column a foreign key emptied, whose row is later made again with the same id. B,
-  // offline, makes K under note P; A deletes P for good; A's delete reaches B (B's K loses its parent, its stamp keeps P); A makes P again under the same id (a day's
-  // note has an id worked out from its day); B's K reaches A only now, and A makes K under P. Both nodes hold the same stamps, and K is under P on A and at the top on
-  // B for ever. The direction: a column follows the heads a node holds and the rows it holds, and a row made later fills in a column its stamps kept the id of.
-  it("round 10, 4: a parent emptied, then made again with the same id before the child arrives elsewhere: both nodes hold the child in the same place", async () => {
+  // Round 10, point 4, and issue #2547 (the owner's rule, 2026-12-09): a note's parent names a GENERATION of that note. B, offline, makes K under note P; A deletes P
+  // for good and makes it again under the same id (a day's note has an id worked out from its day). The P made again is a new generation, and K's parent named the
+  // one that ended: K stays at the top of its space on EVERY node, whatever arrived first (spine/stampedMerge/README.md "指向別列的欄位"; migration 297). Every node
+  // holds the same stamps and the same written parent (the unit's value), and shows none.
+  const shownParent = (x: Peer, k: string) => onNode(x.node, async () => (await q<{ p: string | null }>(`SELECT parent_id::text AS p FROM content_nodes WHERE id = $1`, [k])).rows[0]?.p ?? null);
+  it("round 10, 4: a parent emptied, then made again with the same id before the child arrives elsewhere: the child is at the top on both nodes", async () => {
     const { a, b } = await threeNodes(45);
     const p = await newNote(a, "f9d1f9d1-f9d1-4f9d-8f9d-f9d1f9d1f9d1", "A day");
     await exchange(a, b);
@@ -891,20 +922,14 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await exchange(a, b);
     await newNote(a, p, "The same day again");
     await exchange(b, a); await exchange(a, b);
-    const parentOf = (x: Peer) => onNode(x.node, async () => (await q<{ p: string | null }>(`SELECT parent_id::text AS p FROM content_nodes WHERE id = $1`, [k])).rows[0]?.p ?? null);
-    expect(await parentOf(b)).toBe(await parentOf(a));
+    expect(await shownParent(a, k), "A took K after P was made again").toBeNull();
+    expect(await shownParent(b, k), "B took P's delete, then P made again").toBeNull();
   }, 600_000);
 
-  // The same case, as the random test of three nodes found it (stampedSawThreeNodes, seed 989453 of base 989452; red before and after the fix of a row that is not on a
-  // node, so not caused by it): besides the place, the STAMPS of K differ. B's K lost its parent to the cascade while P was gone, so B keeps a stamp row for K's
-  // `parent` holding P's id (sync_keep_emptied_id; the field otherwise follows K's creation). A makes K when P is back, so the column holds P and storeUnit keeps no
-  // stamp row for a field that follows its creation (dbUnits.ts `namesMissingRow` finds P). Whether that row exists depends on whether P was on the node when K's unit
-  // was stored: the order of arrival. No exchange sends it again (it is a copy of K's creation stamp, below every `have`).
-  // Since migration 243 no node makes that copy (the id is kept on K's `*`), and this test's own assertion holds. It stays pinned for what its ending still finds,
-  // round 10, 4's value: B's column stays empty while P is back, and a full resend puts K under P on B (the merge takes P for the column then), which the ending
-  // reads as a store. Giving a note's parent back when the note is made again under its id waits for the owner (README 「接上傳輸前必須完成」, issue #2157).
+  // The same case, as the random test of three nodes found it (stampedSawThreeNodes, seed 989453 of base 989452): the stamps of K's parent are the same on both.
   const parentStamps = (x: Peer, k: string) => onNode(x.node, async () => (await q<{ r: string }>(
-    `SELECT field || ' ' || origin || ':' || seq || ' ' || saw::text || ' ' || COALESCE(kept_value::text, '-') AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'parent'`, [x.ws, k])).rows.map((r) => r.r));
+    `SELECT field || ' ' || origin || ':' || seq || ' ' || saw::text || ' ' || COALESCE(meta::text, '-') AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field IN ('*', 'parent')
+     ORDER BY 1`, [x.ws, k])).rows.map((r) => r.r));
   const emptiedThenMadeAgain = async () => {
     const { a, b } = await threeNodes(49);
     const p = await newNote(a, "f9d2f9d2-f9d2-4f9d-8f9d-f9d2f9d2f9d2", "A day");
@@ -919,15 +944,13 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
   it("round 10, 4 (stamps): a parent emptied, then made again with the same id before the child arrives elsewhere: both nodes hold the same stamps of K's parent", async () => {
     const { a, b, k } = await emptiedThenMadeAgain();
     expect(await parentStamps(b, k)).toEqual(await parentStamps(a, k));
+    expect([await shownParent(a, k), await shownParent(b, k)]).toEqual([null, null]);
   }, 600_000);
 
   // The same case on three nodes, as the random test found it again (stampedSawThreeNodes, seed 304781 of base 304780 on the branch of PR #2043, issue #2084): the
-  // node that makes P again is not the one that deleted it first, and the third node takes K while P is gone and the new P only later, from the merge. B makes K
-  // under P; A and C each delete P for good; C's delete reaches B (B's K loses its parent, the stamp row keeps P's id); B sends K to A, which holds no P (A keeps a
-  // stamp row too); C makes P again under its id; B sends K to C, which makes K under P (no stamp row: the field follows K's creation). Then every pair, until nothing
-  // moves: the new P reaches A and B, and neither drops its stamp row, because no exchange sends K's parent again (a copy of K's creation, below every `have`). The one
-  // missing stamp is that copy: on the node that holds P when K arrives it is never made. Since migration 243 no node makes it; pinned, as the two-node case above,
-  // for the parent's value its ending still finds (a note's parent given back when the note is made again waits for the owner: issue #2157).
+  // node that makes P again is not the one that deleted it first, and the third node takes K while P is gone and the new P only later. B makes K under P; A and C
+  // each delete P for good; C's delete reaches B; B sends K to A, which holds no P; C makes P again under its id; B sends K to C, which takes K after the new P.
+  // Then every pair, until nothing moves: the same stamps on all three, K at the top on all three.
   const emptiedOnTwoMadeAgainOnThird = async () => {
     const { a, b, c } = await threeNodes(50);
     const p = await newNote(a, "f9d3f9d3-f9d3-4f9d-8f9d-f9d3f9d3f9d3", "A day");
@@ -946,6 +969,54 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const { a, b, c, k } = await emptiedOnTwoMadeAgainOnThird();
     expect(await parentStamps(a, k)).toEqual(await parentStamps(c, k));
     expect(await parentStamps(b, k)).toEqual(await parentStamps(c, k));
+    expect([await shownParent(a, k), await shownParent(b, k), await shownParent(c, k)]).toEqual([null, null, null]);
+  }, 600_000);
+
+  // Issue #2547, its sequence as written: B, offline, makes K under P; A deletes P for good and makes it again under the same id; only then does K travel (B hears of
+  // nothing until both are made). K is at the top on both, in the space it was made in, and both hold the same stamps and the same written parent.
+  it("#2547: B makes K under P offline, A deletes P for good and makes it again, then K travels: K at the top of its space on both, the same stamps", async () => {
+    const { a, b } = await threeNodes(52);
+    const p = await newNote(a, "f9d4f9d4-f9d4-4f9d-8f9d-f9d4f9d4f9d4", "A day");
+    await exchange(a, b);
+    const k = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made offline", markdown: "", space_id: b.space, parent_id: p })).id as string);
+    await purge(a, p);
+    await newNote(a, p, "The same day again");
+    for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
+    expect([await shownParent(a, k), await shownParent(b, k)]).toEqual([null, null]);
+    expect(await parentStamps(b, k)).toEqual(await parentStamps(a, k));
+    const placeOf = (x: Peer) => onNode(x.node, async () => (await q<{ r: string }>(`SELECT written_parent_id::text || ' ' || space_id::text AS r FROM content_nodes WHERE id = $1`, [k])).rows[0]?.r);
+    expect(await placeOf(a)).toBe(`${p} ${b.space}`);
+    expect(await placeOf(b)).toBe(`${p} ${b.space}`);
+  }, 600_000);
+
+  // The control: the rule is about the generation, not about the id. After the same sequence, B (now holding the P made again) makes a note under it and moves K
+  // under it: both are under P on both nodes, since those writes named the generation that is alive.
+  it("#2547, the control: a note made under, or moved under, the P made again is under it on both nodes", async () => {
+    const { a, b } = await threeNodes(53);
+    const p = await newNote(a, "f9d5f9d5-f9d5-4f9d-8f9d-f9d5f9d5f9d5", "A day");
+    await exchange(a, b);
+    const k = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made offline", markdown: "", space_id: b.space, parent_id: p })).id as string);
+    await purge(a, p);
+    await newNote(a, p, "The same day again");
+    for (let r = 0; r < 2; r++) { await exchange(b, a); await exchange(a, b); }
+    expect(await shownParent(b, k)).toBeNull();
+    const k2 = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made under the new day", markdown: "", space_id: b.space, parent_id: p })).id as string);
+    // putting K back under the P made again changes only the parent K shows (its written parent is P already): that write is a `parent` write, stamped by
+    // content_nodes_sync_stamp_parent_again, not a touch as well (migration 295's `touched` is for a write that moves updated_at and changes no counting unit)
+    const stampsOfK = () => onNode(b.node, async () => ({
+      at: (await q<{ at: string }>(`SELECT updated_at::text AS at FROM content_nodes WHERE id = $1`, [k])).rows[0]?.at,
+      parent: (await q<{ s: string }>(`SELECT seq::text AS s FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'parent'`, [b.ws, k])).rows[0]?.s ?? null,
+      touched: (await q<{ s: string }>(`SELECT seq::text AS s FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'touched'`, [b.ws, k])).rows[0]?.s ?? null,
+    }));
+    const before = await stampsOfK();
+    await onNode(b.node, () => b.call("PATCH", `/api/nodes/${k}`, { parent_id: p }));
+    const after = await stampsOfK();
+    expect(after.at, "control: the write moved K's updated_at").not.toBe(before.at);
+    expect(after.parent, "a `parent` write of its own").not.toBe(before.parent);
+    expect(after.touched, "no touch besides it").toBe(before.touched);
+    for (let r = 0; r < 2; r++) { await exchange(b, a); await exchange(a, b); }
+    expect([await shownParent(a, k2), await shownParent(b, k2)]).toEqual([p, p]);
+    expect([await shownParent(a, k), await shownParent(b, k)]).toEqual([p, p]);
   }, 600_000);
 
   // Round 10, point 5 (pinned, before the transport): a row older than the stamps (genesis: every row on the production server today) whose task follows its creation. Moved
@@ -1222,32 +1293,262 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     expect(saved).toEqual([{ cards: 1, hidden: true, status: "lost" }, { cards: 1, hidden: true, status: "lost" }]);
   }, 600_000);
 
-  // point 9: two nodes tag the same new paragraph at once: two anchors (two ids), two rows, two tasks. The next save keeps the row of the anchor made first (ORDER BY
-  // created_at, anchor_id: the minting node's wall clock, carried with the row), hides the other and trashes its task. Pinned; the rule proposed is in the PR.
-  // Since batch 4a each node shows that same row as soon as it takes the bundle (deriveBlockRows: the first anchor listed for a start), and hides the other; the
-  // other's task is a replicated write, which only a save makes (a node that takes a bundle never writes one).
-  it("9: the same new task line written on two nodes: two anchors and two tasks after the exchange, one row shown on both; the next save on each keeps that row", async () => {
-    const { a, b } = await threeNodes(10);
-    const note = await newNote(a, "bebebebe-bebe-4ebe-8ebe-bebebebebebe", "Twice");
+  // point 9 (A43; the owner's (a), 2026-11-22): two nodes tag the same new paragraph at once: two anchors, two rows, two tasks. The text shows one row (the
+  // first anchor listed at its start: deriveBlockRows); the other row's task is its twin. Both tasks stay as they are and travel as they are; the kept task is
+  // READ as one with its twin (spine/stampedMerge/twins.ts): each field the later write of the two, before any save, whatever arrived first. Its status is its
+  // line's own. The next save puts the twin task in the trash and writes the pair down on it (`_twin_of`).
+  const twinTasks = async (a: Peer, b: Peer, id: string) => {
+    const note = await newNote(a, id, "Twice");
     await write(a, note, "Intro\n\n- [ ] the shared task\n");
     await exchange(a, b);
     await write(a, note, "Intro\n\n- [ ] the shared task {task}\n");
     await write(b, note, "Intro\n\n- [ ] the shared task {task}\n");
+    return note;
+  };
+  /** The note's rows with a task: which one the text shows, and its task. */
+  const taskRows = (p: Peer, note: string) => onNode(p.node, async () => (await q<{ id: string; task: string; ref: string; hidden: boolean; trashed: boolean }>(
+    `SELECT b.id::text, b.task_id::text AS task, b.block_ref AS ref, b.hidden_at IS NOT NULL AS hidden, (SELECT c.deleted_at IS NOT NULL FROM content_nodes c WHERE c.id = b.task_id) AS trashed
+       FROM block_nodes b WHERE b.note_id = $1 AND b.task_id IS NOT NULL ORDER BY b.id`, [note])).rows);
+  /** A task's fields as every reader reads them (the one task join: services/tasksStore.ts), its status included. */
+  const shownTask = (p: Peer, task: string) => onNode(p.node, async () => {
+    const t = await taskRowById(p.ws, task);
+    return t && { status: t.status, when: t.when_date, deadline: t.deadline, remind: t.remind_at };
+  });
+  /** A task's own rows, as stored. */
+  const ownFields = (p: Peer, task: string) => onNode(p.node, async () => Object.fromEntries((await q<{ key: string; value: string }>(
+    `SELECT key, value FROM node_attributes WHERE node_id = $1 AND key LIKE '\_task\_%' AND key NOT IN ('_task_status', '_task_done_at') ORDER BY key`, [task])).rows.map((r) => [r.key, r.value])));
+  const progressOf = (p: Peer, block: string) => onNode(p.node, () => readReviewState({ kind: "block", id: block }, p.owner.id));
+  const twinRecord = (p: Peer, task: string) => onNode(p.node, async () => (await q<{ value: string }>(`SELECT value FROM node_attributes WHERE node_id = $1 AND key = '_twin_of'`, [task])).rows.map((r) => r.value));
+  /** The node's own answer (never carried): which twin task it reads with which. */
+  const pairsHere = (p: Peer) => onNode(p.node, async () => (await q<{ r: string }>(
+    `SELECT node_id::text || '>' || value AS r FROM node_attributes WHERE workspace_id = $1 AND key = '_twin_shown_in' AND source = 'derived' AND value <> '' ORDER BY 1`, [p.ws])).rows.map((r) => r.r));
+  /** Two task lines for one paragraph on A and B, exchanged both ways; the twin written on B (an older deadline, a day, a reminder, a review), the kept task on A (a later deadline). */
+  const twinsWritten = async (a: Peer, b: Peer, id: string) => {
+    const note = await twinTasks(a, b, id);
     await exchange(a, b); await exchange(b, a);
-    const live = (p: Peer) => onNode(p.node, async () => (await q<{ id: string; task: string | null; trashed: boolean | null }>(
-      `SELECT b.id::text, b.task_id::text AS task, (SELECT c.deleted_at IS NOT NULL FROM content_nodes c WHERE c.id = b.task_id) AS trashed
-         FROM block_nodes b WHERE b.note_id = $1 AND b.hidden_at IS NULL ORDER BY b.id`, [note])).rows);
-    const shown = await live(a);
-    expect(shown).toHaveLength(1);
-    expect(await live(b)).toEqual(shown);
-    const rows = (p: Peer) => onNode(p.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM block_nodes WHERE note_id = $1 AND task_id IS NOT NULL`, [note])).rows[0]!.n));
-    expect([await rows(a), await rows(b)]).toEqual([2, 2]); // two rows, two tasks: nothing replicated was written by taking the bundle
+    const rows = await taskRows(a, note);
+    const [twin, kept] = [rows.find((r) => r.hidden)!, rows.find((r) => !r.hidden)!];
+    await onNode(b.node, () => updateTask(b.owner, twin.task, { deadline: "2026-12-22", when_date: "2026-12-20", remind_at: "2026-12-20T09:00" }));
+    await onNode(a.node, () => updateTask(a.owner, kept.task, { deadline: "2026-12-24" }));
+    await stampedSql(b, `INSERT INTO review_states (workspace_id, block_id, actor_id, state, updated_at) VALUES ($1, $2, $3, '{"reps":3}', now())`, [b.ws, twin.id, b.owner.id]);
+    return { note, twin, kept };
+  };
+  const JOINED = { status: "todo", when: "2026-12-20", deadline: "2026-12-24", remind: "2026-12-20T09:00" };
+
+  it("9: the same new task line written on two nodes: one row shown on both, and the kept task reads as one with the twin, the later write of each field, before any save", async () => {
+    const { a, b } = await threeNodes(10);
+    const { note, twin, kept } = await twinsWritten(a, b, "bebebebe-bebe-4ebe-8ebe-bebebebebebe");
+    expect((await taskRows(a, note)).filter((r) => !r.hidden)).toHaveLength(1);
+    expect(await taskRows(b, note)).toEqual(await taskRows(a, note));
+    await exchange(a, b); await exchange(b, a);
+    for (const p of [a, b]) {
+      expect(await shownTask(p, kept.task), `${p.name}: the kept task, before any save`).toEqual(JOINED);
+      expect(await progressOf(p, kept.id), p.name).toBe('{"reps":3}');
+      expect(await ownFields(p, kept.task), `${p.name}: nothing written to the kept task`).toEqual({ _task_deadline: "2026-12-24" });
+      expect(await ownFields(p, twin.task), `${p.name}: the twin keeps its own`).toEqual({ _task_deadline: "2026-12-22", _task_remind_at: "2026-12-20T09:00", _task_when: "2026-12-20" });
+    }
+    // the next save on each keeps the shown row, puts the twin task in the trash and writes the pair down on it; the kept task reads as before
     await write(a, note, "Intro, edited\n\n- [ ] the shared task {task}\n");
     await write(b, note, "Intro, edited\n\n- [ ] the shared task {task}\n");
-    const [la, lb] = [await live(a), await live(b)];
-    expect(la).toHaveLength(1);
-    expect(lb).toEqual(la); // the same row stays on both
-    expect(la[0]!.id).toBe(shown[0]!.id); // the row the save keeps is the one shown since the exchange
+    await exchange(a, b); await exchange(b, a);
+    for (const p of [a, b]) {
+      expect((await taskRows(p, note)).map((r) => [r.id, r.hidden, r.trashed]), p.name).toEqual([[twin.id, true, true], [kept.id, false, false]].sort());
+      expect(await twinRecord(p, twin.task), p.name).toEqual([kept.task]);
+      expect(await shownTask(p, kept.task), p.name).toEqual(JOINED);
+      expect(await pairsHere(p), p.name).toEqual([`${twin.task}>${kept.task}`]);
+    }
+  }, 600_000);
+
+  // The view is a function of the writes a node holds, so who arrives first does not matter: three nodes, the kept task written on A while the twin's writes are on
+  // their way from B, and C, which takes the two lines in either order, or nothing until A's save ended the two heads (C never holds two heads: it finds the pair
+  // by what that save wrote down).
+  for (const order of ["C takes A first", "C takes B first", "C takes only the end"] as const) {
+    it(`9, orders (${order}): the kept task reads the same on three nodes, the later write of each field`, async () => {
+      const { a, b, c } = await threeNodes(11);
+      const { note, twin, kept } = await twinsWritten(a, b, "bcbcbcbc-bcbc-4cbc-8cbc-bcbcbcbcbcbc");
+      if (order === "C takes A first") { await exchange(a, c); await exchange(b, c); }
+      if (order === "C takes B first") { await exchange(b, c); await exchange(a, c); }
+      await exchange(b, a); await exchange(a, b);
+      await write(a, note, "Intro, edited on A\n\n- [ ] the shared task {task}\n");
+      if (order === "C takes only the end") await exchange(a, c);
+      for (const [x, y] of [[a, b], [b, c], [c, a], [a, c], [c, b], [b, a]] as const) await exchange(x, y);
+      for (const p of [a, b, c]) {
+        expect(await shownTask(p, kept.task), `${p.name}: the kept task`).toEqual(JOINED);
+        expect(await progressOf(p, kept.id), p.name).toBe('{"reps":3}');
+        expect(await pairsHere(p), p.name).toEqual([`${twin.task}>${kept.task}`]);
+      }
+    }, 600_000);
+  }
+
+  // A field the kept task reads from its twin is cleared on the kept task: the removal is the kept task's, the later write from then on, on every node.
+  it("9, cleared: a day and a reminder read from the twin, cleared on the kept task: gone on both nodes", async () => {
+    const { a, b } = await threeNodes(19);
+    const { kept } = await twinsWritten(a, b, "bdbdbdbd-8888-4dbd-8dbd-bdbdbdbdbdbd");
+    await exchange(a, b); await exchange(b, a);
+    expect(await shownTask(a, kept.task)).toEqual(JOINED);
+    await onNode(a.node, () => updateTask(a.owner, kept.task, { when_date: null, remind_at: null }));
+    await exchange(a, b); await exchange(b, a);
+    for (const p of [a, b]) expect(await shownTask(p, kept.task), p.name).toEqual({ ...JOINED, when: null, remind: null });
+  }, 600_000);
+
+  // A node that joins by snapshot reads the pair as the node it joined from does, before any bundle or save of its own.
+  it("9, joined: a node that joins from a snapshot reads the kept task as its source does", async () => {
+    const { a, b, world } = await threeNodes(21);
+    const { note, twin, kept } = await twinsWritten(a, b, "bdbdbdbd-9999-4dbd-8dbd-bdbdbdbdbdbd");
+    await exchange(a, b); await exchange(b, a);
+    await write(a, note, "Intro, edited\n\n- [ ] the shared task {task}\n");
+    const nd = await openNode("d");
+    open.push(nd);
+    await fillFrom(nd, world, await capture(a.node!, world, 12_000));
+    const d = peerOf("D", nd, world);
+    expect(await pairsHere(d)).toEqual([`${twin.task}>${kept.task}`]);
+    expect(await shownTask(d, kept.task)).toEqual(await shownTask(a, kept.task));
+    expect(await shownTask(d, kept.task)).toEqual(JOINED);
+  }, 600_000);
+
+  // A hold put on the kept line's card keeps the schedule it reads (its twin's progress) when the state is read once and passed on (review/service.ts
+  // changeHold: lockReviewState, then saveHold with what it read). Read a second time, the person's own row the first read made is the later one: the
+  // schedule would be lost. (A task line is not a `{review}` card today, so this is the state layer the queue's 明天再說 goes through.)
+  it("9, hold: a hold on the kept card, the state read once, keeps the twin's schedule on both nodes", async () => {
+    const { a, b } = await threeNodes(23);
+    const { kept } = await twinsWritten(a, b, "bdbdbdbd-aaaa-4dbd-8dbd-bdbdbdbdbdbd");
+    await exchange(a, b); await exchange(b, a);
+    expect(await progressOf(a, kept.id)).toBe('{"reps":3}');
+    const hold = { suspended: false, until: new Date(Date.now() + 86_400_000).toISOString() };
+    await onNode(a.node, () => withEventTransaction(a.ws, async () => {
+      await stampTransaction(a.ws, a.owner.id);
+      const target = { kind: "block" as const, id: kept.id };
+      await saveHold(a.ws, target, a.owner.id, hold, await lockReviewState(a.ws, target, a.owner.id));
+    }));
+    await exchange(a, b); await exchange(b, a);
+    for (const p of [a, b]) expect(JSON.parse((await progressOf(p, kept.id))!), p.name).toEqual({ reps: 3, hold });
+  }, 600_000);
+
+  // A write to the kept task that is newer than the twin's wins, whichever node saves and whenever (a save writes nothing of the twin's to the kept task).
+  it("9, newer kept write: B saves while A's newer write to the kept task is on its way: the newer write wins on both", async () => {
+    const { a, b } = await threeNodes(12);
+    const note = await twinTasks(a, b, "bdbdbdbd-1111-4dbd-8dbd-bdbdbdbdbdbd");
+    await exchange(a, b); await exchange(b, a);
+    const rows = await taskRows(a, note);
+    const [twin, kept] = [rows.find((r) => r.hidden)!, rows.find((r) => !r.hidden)!];
+    await onNode(b.node, () => updateTask(b.owner, twin.task, { deadline: "2026-12-22" }));
+    await onNode(a.node, () => updateTask(a.owner, kept.task, { deadline: "2026-12-24" }));
+    await write(b, note, "Intro, edited on B\n\n- [ ] the shared task {task}\n");
+    await exchange(a, b); await exchange(b, a);
+    for (const p of [a, b]) expect((await shownTask(p, kept.task))?.deadline, p.name).toBe("2026-12-24");
+  }, 600_000);
+
+  // The kept line moved into a child note of its own (its task keeps its identity): the two are no pair any more, on every node alike; the kept task reads its own
+  // fields again, and nothing it read before was ever written.
+  it("9, moved: the kept line moved into a child note: no pair, the kept task reads its own on both nodes", async () => {
+    const { a, b } = await threeNodes(17);
+    const { note, twin, kept } = await twinsWritten(a, b, "bdbdbdbd-6666-4dbd-8dbd-bdbdbdbdbdbd");
+    await exchange(a, b); await exchange(b, a);
+    expect(await shownTask(a, kept.task)).toEqual(JOINED);
+    await onNode(a.node, () => a.call("POST", `/api/nodes/${note}/block-to-child`, { block_ref: kept.ref, keep_identity: true }));
+    await exchange(a, b); await exchange(b, a);
+    for (const p of [a, b]) {
+      expect(await pairsHere(p), p.name).toEqual([]);
+      expect(await shownTask(p, kept.task), p.name).toMatchObject({ deadline: "2026-12-24", when: null, remind: null });
+      expect(await ownFields(p, twin.task), p.name).toEqual({ _task_deadline: "2026-12-22", _task_remind_at: "2026-12-20T09:00", _task_when: "2026-12-20" });
+    }
+  }, 600_000);
+
+  // The twin task deleted for good after the save that put it in the trash: nothing of the exchange is refused, the kept task reads its own again on both nodes.
+  it("9, purged: the twin task deleted for good: no bundle refused, the kept task reads its own on both nodes", async () => {
+    const { a, b } = await threeNodes(18);
+    const { note, twin, kept } = await twinsWritten(a, b, "bdbdbdbd-7777-4dbd-8dbd-bdbdbdbdbdbd");
+    await exchange(a, b); await exchange(b, a);
+    await write(a, note, "Intro, edited\n\n- [ ] the shared task {task}\n");
+    await exchange(a, b); await exchange(b, a);
+    expect(await twinRecord(b, twin.task)).toEqual([kept.task]);
+    await onNode(a.node, () => purgeAsOwner(a, [twin.task]));
+    await exchange(a, b); await exchange(b, a);
+    await onNode(b.node, () => updateTask(b.owner, kept.task, { when_date: "2026-12-30" }));
+    await exchange(b, a); await exchange(a, b);
+    for (const p of [a, b]) {
+      expect(await pairsHere(p), p.name).toEqual([]);
+      expect(await shownTask(p, kept.task), p.name).toMatchObject({ deadline: "2026-12-24", when: "2026-12-30", remind: null });
+    }
+  }, 600_000);
+
+  // Twins are in ONE paragraph. Two nodes write the same words in two paragraphs: both lines stay after the exchange, and when one is then taken out (while
+  // the anchors unit still has the two heads), its task goes to the trash and the other task reads nothing of it.
+  it("9, two paragraphs: the same words added in two places on two nodes, then one taken out: no pair", async () => {
+    const { a, b } = await threeNodes(13);
+    const note = await newNote(a, "bdbdbdbd-2222-4dbd-8dbd-bdbdbdbdbdbd", "Two places");
+    await write(a, note, "One\n\nTwo\n");
+    await exchange(a, b);
+    await write(a, note, "- [ ] same words {task}\n\nOne\n\nTwo\n");
+    await write(b, note, "One\n\nTwo\n\n- [ ] same words {task}\n");
+    await exchange(a, b); await exchange(b, a);
+    const rows = await taskRows(a, note);
+    expect(rows.map((r) => r.hidden)).toEqual([false, false]); // both lines are in the text both nodes show
+    const tasks = await onNode(a.node, async () => new Map((await q<{ id: string; mine: boolean }>(
+      `SELECT b.task_id::text AS id, EXISTS (SELECT 1 FROM sync_stamps s WHERE s.table_name = 'block_anchors' AND s.row_key = b.anchor_id AND s.field = '*' AND s.origin = (SELECT node_id FROM sync_node LIMIT 1)) AS mine
+         FROM block_nodes b WHERE b.note_id = $1 AND b.task_id IS NOT NULL`, [note])).rows.map((r) => [r.mine ? "A" : "B", r.id] as const)));
+    await onNode(b.node, () => updateTask(b.owner, tasks.get("B")!, { deadline: "2026-12-22" }));
+    await onNode(a.node, () => updateTask(a.owner, tasks.get("A")!, { deadline: "2026-12-23", when_date: "2026-12-19" }));
+    await exchange(b, a); await exchange(a, b);
+    expect(await unitHeads(a, note), "the anchors unit still has two heads").toBeGreaterThan(0);
+    await write(a, note, "One\n\nTwo\n\n- [ ] same words {task}\n"); // A takes its own line out
+    await exchange(a, b); await exchange(b, a);
+    for (const p of [a, b]) {
+      expect(await shownTask(p, tasks.get("B")!), `${p.name}: B's task reads its own`).toMatchObject({ deadline: "2026-12-22", when: null });
+      expect(await twinRecord(p, tasks.get("A")!), p.name).toEqual([]);
+      expect(await pairsHere(p), p.name).toEqual([]);
+      expect((await taskRows(p, note)).find((r) => r.task === tasks.get("A"))?.trashed, p.name).toBe(true);
+    }
+  }, 600_000);
+
+  // Pairs written down that no save writes: a→b and b→a, a chain, a pair whose kept task is not a task line of the note. No pair is taken from them (twins.ts
+  // pairsOf: one rule, checked against the paragraph rows), every task reads its own, and no bundle is refused for them.
+  it("9, pairs no save writes: a cycle, a chain and a pair outside the note are no pairs, and stop no bundle", async () => {
+    const { a, b } = await threeNodes(15);
+    const note = await newNote(a, "bdbdbdbd-4444-4dbd-8dbd-bdbdbdbdbdbd", "Cycle");
+    await write(a, note, "- [ ] one {task}\n\n- [ ] two {task}\n\n- [ ] three {task}\n\n- [ ] four {task}\n\n- [ ] five {task}\n");
+    const other = await newNote(a, "bdbdbdbd-5555-4dbd-8dbd-bdbdbdbdbdbd", "Elsewhere");
+    await write(a, other, "- [ ] six {task}\n");
+    await exchange(a, b);
+    const [t1, t2, t3, t4, t5] = (await taskRows(a, note)).map((r) => r.task);
+    const [t6] = (await taskRows(a, other)).map((r) => r.task);
+    for (const [t, d] of [[t1, "21"], [t2, "22"], [t3, "23"], [t4, "24"], [t5, "25"]] as const) await onNode(a.node, () => updateTask(a.owner, t!, { deadline: `2026-12-${d}` }));
+    const record = (twin: string, kept: string) => stampedSql(a, `INSERT INTO node_attributes (workspace_id, node_id, key, value, source) VALUES ($1, $2, '_twin_of', $3, 'ui')
+      ON CONFLICT (node_id, key) DO UPDATE SET value = EXCLUDED.value`, [a.ws, twin, kept]);
+    await record(t1!, t2!); await record(t2!, t1!); // a cycle
+    await record(t3!, t4!); await record(t4!, t5!); // a chain
+    await record(t5!, t6!); // a kept task in another note
+    await exchange(a, b); await exchange(b, a);
+    await onNode(b.node, () => updateTask(b.owner, t3!, { deadline: "2026-12-26" })); // a later write still travels
+    await exchange(b, a); await exchange(a, b);
+    for (const p of [a, b]) {
+      expect(await pairsHere(p), p.name).toEqual([]);
+      for (const [t, d] of [[t1, "21"], [t2, "22"], [t3, "26"], [t4, "24"], [t5, "25"]] as const) expect((await shownTask(p, t!))?.deadline, p.name).toBe(`2026-12-${d}`);
+    }
+  }, 600_000);
+
+  // control for A43: a person taking out one of two lines with the same words is a removal, not a twin, in that save and in every save after it: the other task takes nothing of the removed one's, and the other card takes none of its review progress
+  it("9, control: one of two task lines with the same words taken out by a person: its task goes to the trash, the other task and card take nothing of it, then or later", async () => {
+    const { a } = await threeNodes(16);
+    const note = await newNote(a, "bfbfbfbf-bfbf-4fbf-8fbf-bfbfbfbfbfbf", "Same words");
+    await write(a, note, "- [ ] the same words {task}\n\n- [ ] the same words {task}\n");
+    const lines = await onNode(a.node, async () => (await q<{ id: string; task: string }>(`SELECT id::text, task_id::text AS task FROM block_nodes WHERE note_id = $1 AND task_id IS NOT NULL ORDER BY id`, [note])).rows);
+    expect(lines).toHaveLength(2);
+    for (const l of lines) await onNode(a.node, () => updateTask(a.owner, l.task, { deadline: l === lines[0] ? "2026-12-22" : "2026-12-23" }));
+    for (const l of lines) await stampedSql(a, `INSERT INTO review_states (workspace_id, block_id, actor_id, state, updated_at) VALUES ($1, $2, $3, $4, now() - interval '1 day')`, [a.ws, l.id, a.owner.id, `{"reps":${l === lines[0] ? 1 : 2}}`]);
+    await write(a, note, "- [ ] the same words {task}\n");
+    // the removed line's card was reviewed last (its progress is the newer one): a fold would carry it over
+    await stampedSql(a, `UPDATE review_states SET updated_at = now() WHERE block_id IN (SELECT id FROM block_nodes WHERE note_id = $1 AND hidden_at IS NOT NULL)`, [note]);
+    await write(a, note, "Above\n\n- [ ] the same words {task}\n"); // a later save: the hidden row is still not a twin
+    const left = await onNode(a.node, async () => (await q<{ id: string; trashed: boolean }>(
+      `SELECT c.id::text, c.deleted_at IS NOT NULL AS trashed FROM content_nodes c WHERE c.id = ANY($1::uuid[]) ORDER BY c.id`, [lines.map((l) => l.task)])).rows);
+    expect(left.filter((t) => t.trashed)).toHaveLength(1);
+    const kept = left.find((t) => !t.trashed)!;
+    const keptLine = lines.find((l) => l.task === kept.id)!;
+    // as every reader reads them: no pair, so its own deadline and its own card's progress
+    expect(await pairsHere(a)).toEqual([]);
+    expect((await shownTask(a, kept.id))?.deadline).toBe(keptLine === lines[0] ? "2026-12-22" : "2026-12-23");
+    expect(await progressOf(a, keptLine.id)).toBe(`{"reps":${keptLine === lines[0] ? 1 : 2}}`);
   }, 600_000);
 
   // Item 10 of the transport proposal (own-node-transport-2026-11-22 §4.2), with every write stamped and the product's delete for good: A links a paragraph row to task
@@ -1290,10 +1591,10 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
 
   // Batch 5 of the permanent-delete redesign (migration 265): a column that names another row keeps the id its writer wrote, on every node, and a reader resolves it
   // (spine/taskIdentity.ts presentNoteIdSql). The four cases the proposal names (§7 row 5): XS5, XS7, a task line whose task goes for good or comes back in a new
-  // generation, and a day's note opened again (the owner's Q4 甲).
-  /** Where `k` is on `p`: the id its parent column holds, and the parent a reader reads (null: at the top). */
+  // generation, and a day's note opened again (the owner's Q4 甲, which the owner's rule of 2026-12-09 replaced for a note's parent: issue #2547, migration 297).
+  /** Where `k` is on `p`: the parent its write named (the `parent` unit, written_parent_id), and the parent a reader reads (null: at the top). */
   const placeOf = (p: Peer, k: string) => onNode(p.node, async () => (await q<{ stored: string | null; shown: string | null }>(
-    `SELECT c.parent_id::text AS stored, ${presentNoteIdSql("c.parent_id")}::text AS shown FROM content_nodes c WHERE c.id = $1`, [k])).rows[0] ?? null);
+    `SELECT c.written_parent_id::text AS stored, ${presentNoteIdSql("c.parent_id")}::text AS shown FROM content_nodes c WHERE c.id = $1`, [k])).rows[0] ?? null);
   /** Every stamp of `k`'s row on `p` (field, write, saw, what it kept). */
   const rowStamps = (p: Peer, table: string, k: string) => onNode(p.node, async () => (await q<{ r: string }>(
     `SELECT field || ' ' || deleted || ' ' || origin || ':' || seq || ' ' || saw::text || ' ' || COALESCE(kept_value::text, '-') AS r FROM sync_stamps
@@ -1347,8 +1648,9 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const [line] = await taskLineOf(a, note);
     expect(line?.shown).toBeTruthy();
     const t = line!.stored!;
-    // the task deleted for good while its line stays (a node that does so: one stamped delete of the row; the product's purge takes the line out of the note first)
-    await stampedSql(a, `DELETE FROM content_nodes WHERE id = $1`, [t]);
+    // the task deleted for good while its line stays (a node that does so: its own purge, which hands the delete the rows that hang on the task, such as the line's
+    // function_refs; the product's purge takes the line out of the note first)
+    await onNode(a.node, () => purgeAsOwner(a, [t]));
     await exchange(a, b);
     for (const x of [a, b]) expect(await taskLineOf(x, note), x.name).toEqual([{ stored: t, shown: null }]);
     expect(await rowStamps(b, "block_nodes", (await onNode(b.node, async () => (await q<{ id: string }>(`SELECT id::text FROM block_nodes WHERE task_id = $1`, [t])).rows[0]!.id))))
@@ -1364,7 +1666,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await stampedSql(a, `UPDATE node_attributes SET value = 'done' WHERE node_id = $1 AND key = '_task_status'`, [t]);
     await exchange(a, b);
     expect(await taskStatus(b, t)).toBe("done");
-    await stampedSql(a, `DELETE FROM content_nodes WHERE id = $1`, [t]);
+    await onNode(a.node, () => purgeAsOwner(a, [t]));
     await exchange(a, b);
     // A makes a task again under the same id (a node may: the id is free), a new generation with nothing of the old one
     await onNode(a.node, () => a.call("POST", "/api/nodes", { id: t, title: "send the draft", markdown: "", space_id: a.space }));
@@ -1375,7 +1677,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     }
   }, 600_000);
 
-  it("a day's note opened again (Q4 甲): the note another device made under it comes back under it, its old tag does not, the same on both nodes", async () => {
+  it("a day's note opened again (#2547): the note another device made under it stays at the top, its old tag does not come back either, the same on both nodes", async () => {
     const { a, b } = await threeNodes(55);
     const tag = await onNode(a.node, async () => (await a.call("POST", "/api/tags", { name: "diary probe" })).id as string);
     const day = await onNode(a.node, async () => (await a.call("POST", "/api/nodes", { id: "f9d9f9d9-f9d9-4f9d-8f9d-f9d9f9d9f9d9", title: "2026-12-03", markdown: "", space_id: a.space, tag_ids: [tag] })).id as string);
@@ -1389,7 +1691,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
     const tagsOf = (x: Peer) => onNode(x.node, async () => (await q<{ t: string }>(`SELECT tag_id::text AS t FROM node_tags WHERE node_id = $1`, [day])).rows.map((r) => r.t));
     for (const x of [a, b]) {
-      expect(await placeOf(x, k), x.name).toEqual({ stored: day, shown: day });
+      expect(await placeOf(x, k), `${x.name}: K named the day's first generation`).toEqual({ stored: day, shown: null });
       expect(await tagsOf(x), `${x.name}: the tag was the old day's`).toEqual([]);
     }
     expect(await rowStamps(b, "content_nodes", k)).toEqual(await rowStamps(a, "content_nodes", k));

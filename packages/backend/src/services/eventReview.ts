@@ -15,12 +15,15 @@
 //   An event with no inverse to run (a marker, already reverted) is recorded
 //   as rejected with no restore event, so it still leaves the queue.
 
-import { pool, q, withTransaction } from "../db.js";
+import { q, withTransaction } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { mutate, spineErrorStatus } from "../spine/mutate.js";
 import { restoreEvent, type RestoreResult } from "./eventRestore/index.js";
 import { canReadRetainedNode } from "./readPolicy.js";
 import { targetsNode } from "./eventTargets.js";
+import { receivedEventSql } from "../spine/receivedEvents.js";
+import { db } from "../dbKysely.js";
+import { sql } from "kysely";
 
 export type ReviewDecision = "approve" | "reject";
 
@@ -50,14 +53,14 @@ const NOT_REVIEWABLE = "no reviewable agent event with that id";
 
 /** An agent-authored event in this workspace whose target the reviewer may
  *  read (trash included). Anything else reads as missing — no existence
- *  oracle, no blind governance of restricted content. */
+ *  oracle, no blind governance of restricted content. An AI's change taken from
+ *  another node (spine/receivedEvents.ts) is reviewed on the node where the AI
+ *  worked, as the inbox says (inboxQueue.ts): it is no reviewable event here. */
 async function isReviewable(actor: ActorCtx, workspaceId: string, eventId: string): Promise<boolean> {
-  const evt = await pool.query<{ target_type: string; target_id: string }>(
-    `SELECT target_type, target_id FROM domain_events
-      WHERE id = $1::bigint AND workspace_id = $2 AND actor_type = 'ai_agent'`,
-    [eventId, workspaceId],
-  );
-  const row = evt.rows[0];
+  const row = await db.selectFrom("domain_events").select(["target_type", "target_id"])
+    .where("id", "=", eventId).where("workspace_id", "=", workspaceId).where("actor_type", "=", "ai_agent")
+    .where(sql<boolean>`NOT ${sql.raw(receivedEventSql("domain_events"))}`)
+    .executeTakeFirst();
   if (!row) return false;
   return !targetsNode(row.target_type) || await canReadRetainedNode(actor, row.target_id);
 }

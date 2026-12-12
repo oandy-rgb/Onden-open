@@ -4,10 +4,8 @@
 // It is answered by the pure core's `rescue` (store.ts), the one judgement, over the units the database holds of the row: this file only translates the database's
 // form into the core's. Every cell carries its generation (migration 262), as the core's do.
 //
-// What still differs from the core's form: a delete's `meta.seen` (migration 206's trigger) is ONE number per origin for the whole row, not per field (life.ts
-// `DeleteHeld`). It is read as that number for every field (rows.ts `deleteHeld` reads it the same way for what the merge lists). That can say more than the
-// deleter held (issue #2212: a later write of an origin held, an earlier one of another field not), so a write can be missing from the list; it never puts a write
-// the deleter held on the list. Per-field `seen` is batch 4's, with the rescue list's screen.
+// A delete's `meta.seen` is in the core's form (life.ts `DeleteHeld`: per unit, what its node held of the generation it ended; migration 275 writes it so, and a
+// note's names the rows that hang on it as `child:` units), so it is read as it is: the list is exactly the core's.
 //
 // Contract:
 //   rescueOfRow(table, row, star, own) → FieldCell[]   star: the row's `*` heads as stored or merged; own: its field units (JSON keys included) that are not of the
@@ -20,21 +18,11 @@
 import { type Cell, type Unit } from "./unit.js";
 import { type FieldCell, DISMISSED, STAR, addressKey, endedIn, rescue } from "./store.js";
 
-/** A delete's row-wide `meta.seen` (origin → number) as the core's per-field form, for `fields`. A `seen` already in the per-field form is kept as it is. */
-function perField(c: Cell, fields: readonly string[]): Cell {
-  const seen = (c.meta as { seen?: unknown } | undefined)?.seen;
-  if (!c.deleted || seen === null || typeof seen !== "object" || Array.isArray(seen)) return c;
-  const rowWide = Object.entries(seen).filter((e): e is [string, number] => typeof e[1] === "number");
-  if (rowWide.length === 0) return c;
-  const saw = Object.fromEntries(rowWide);
-  return { ...c, meta: { ...(c.meta as object), seen: Object.fromEntries(fields.map((f) => [f, saw])) } };
-}
-
-/** The core's store of one row from what the database holds of it: its `*` (each delete's `seen` in the per-field form), its `*dismissed` when it has one, and each
+/** The core's store of one row from what the database holds of it: its `*`, its `*dismissed` when it has one, and each
  *  field's cells that nothing ended (store.ts putRow normalises so: what the delete held or a person set aside is not in it). */
 function storeOfRow(table: string, row: string, star: Unit, own: ReadonlyMap<string, Unit>): { store: Map<string, Unit>; fields: string[] } {
   const fields = [...own.keys()].filter((f) => f !== DISMISSED && f !== STAR).sort();
-  const store = new Map<string, Unit>([[addressKey({ table, row, field: STAR }), star.map((c) => perField(c, fields))]]);
+  const store = new Map<string, Unit>([[addressKey({ table, row, field: STAR }), star]]);
   const dismissals = own.get(DISMISSED);
   if (dismissals?.length) store.set(addressKey({ table, row, field: DISMISSED }), dismissals);
   // whether a write is ended reads only the row's `*` and `*dismissed`, which are in place above

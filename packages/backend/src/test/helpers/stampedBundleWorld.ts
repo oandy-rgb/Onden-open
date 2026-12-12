@@ -18,6 +18,7 @@ import { setModulesOn } from "./setModulesOn.js";
 import { localNodeId, stampTransaction } from "../../spine/stamps.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { CARRIED_LABELS, UNIT_SOURCES, quote, rowMatchOf } from "../../spine/stampedMerge/dbUnits.js";
+import { holdWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../../spine/stampedMerge/dbRows.js";
 import { exchanged, knownPeer, markIfOtherProcess } from "./stampedEnding.js";
 
 export type Peer = { name: string; node: RealNode | null; ws: string; owner: ActorCtx; space: string; call: ReturnType<typeof makeCaller> };
@@ -28,13 +29,13 @@ export const peerOf = (name: string, node: RealNode | null, world: { ws: string;
   return p;
 };
 
-type Note = { id: string; title: string; parent_id: string | null; deleted: boolean; order_key: string | null; markdown: string };
+type Note = { id: string; title: string; parent_id: string | null; deleted: boolean; order_key: string | null; markdown: string; space_id: string | null };
 
 /** The live and trashed notes this peer holds that people made (not tags, not the system's), in the order of their titles (inSeedOrder: every seeded pick
  *  below chooses from rows ordered by a name the run gave them, never by an id the server made, so one seed replays the same writes). */
 async function notesOf(p: Peer): Promise<Note[]> {
   return inSeedOrder((await q<Note>(
-    `SELECT id::text, title, parent_id::text, (deleted_at IS NOT NULL) AS deleted, order_key, markdown FROM content_nodes
+    `SELECT id::text, title, parent_id::text, (deleted_at IS NOT NULL) AS deleted, order_key, markdown, space_id::text FROM content_nodes
       WHERE workspace_id = $1 AND node_type = 'content' AND source_type = 'manual'`, [p.ws])).rows, (n) => n.title);
 }
 
@@ -48,15 +49,18 @@ export async function withClockAhead<T>(offsetMs: number, fn: () => Promise<T>):
 const uuidFrom = (rng: Rng): string => { const hex = (n: number) => Array.from({ length: n }, () => Math.floor(rng.next() * 16).toString(16)).join(""); return `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`; };
 
 /** `trace`: each write is appended as one line naming what was picked by its name (never an id), with " → refused" when the route said no: the
- *  sequence a seed draws, which two runs of one seed must repeat (seedReplay.integration.test.ts). */
-export type WriteOptions = { weights?: Partial<Record<Op, number>>; ids?: () => string; trace?: string[] };
+ *  sequence a seed draws, which two runs of one seed must repeat (seedReplay.integration.test.ts). `ownSpace`: the notes of its own a write picks (`mine`) are only
+ *  those in the peer's space; the workspace also holds the friend's note, which the owner may not write (writeEachOp, where a refusal is not part of the run). */
+export type WriteOptions = { weights?: Partial<Record<Op, number>>; ids?: () => string; trace?: string[]; ownSpace?: boolean };
 export type Op = "create" | "title" | "body" | "move" | "reorder" | "trash" | "undelete" | "purge" | "recreate"
-  | "attr" | "unattr" | "tagMake" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row";
+  | "attr" | "unattr" | "tagMake" | "tagShared" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row" | "touch";
 /** The writes of the other tables (batch 2b-2a) are off by default, so a seed of an earlier test draws the same writes as before; `ALL_TABLES` turns them on. */
 const DEFAULT_WEIGHTS: Record<Op, number> = { create: 18, title: 16, body: 16, move: 14, reorder: 10, trash: 8, undelete: 3, purge: 6, recreate: 5,
-  attr: 0, unattr: 0, tagMake: 0, tag: 0, untag: 0, point: 0, unpoint: 0, schemaKey: 0, row: 0 };
-/** Weights that also write attributes (set, unset), tags (made, applied, removed, a key of a tag's schema set or removed: a JSON key unit) and pointers (made, removed). */
-export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16 };
+  attr: 0, unattr: 0, tagMake: 0, tagShared: 0, tag: 0, untag: 0, point: 0, unpoint: 0, schemaKey: 0, row: 0, touch: 0 };
+/** Weights that also write attributes (set, unset), tags (made, applied, removed, a key of a tag's schema set or removed: a JSON key unit), pointers (made, removed),
+ *  and a note's touch (its `updated_at` moved with no other unit: what a canvas save with no title, a board's card move or a function reference's change does).
+ *  `tagShared` (issue #2553): a tag of a name any peer may pick, so two nodes make one tag apart; it changed what an older seed draws from these weights. */
+export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tagShared: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16, touch: 6 };
 const ATTR_KEYS = ["status", "rating", "colour"];
 /** The notes this peer purged, with the title each had: a recreate picks among them by title. */
 const purgedIds = new WeakMap<Peer, Array<{ id: string; title: string }>>();
@@ -95,7 +99,7 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
       const notes = await notesOf(peer);
       const live = notes.filter((n) => !n.deleted), trashed = notes.filter((n) => n.deleted && !WORLD_NOTES.has(n.id));
       // trash and purge only what the generator made: a note of the world has attributes, edges, pointers and positions, which cascade away with it, and a bundle carries no tombstones of those tables yet
-      const mine = live.filter((n) => !WORLD_NOTES.has(n.id));
+      const mine = live.filter((n) => !WORLD_NOTES.has(n.id) && (!options.ownSpace || n.space_id === peer.space));
       let line = "";
       try {
         if (op === "create" || (live.length === 0 && op !== "recreate")) {
@@ -143,6 +147,12 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
           const titleOf = new Map(notes.map((x) => [x.id, x.title]));
           purgedIds.set(peer, [...(purgedIds.get(peer) ?? []), ...ids.map((id) => ({ id, title: titleOf.get(id) ?? id }))]);
           done.purge++;
+        } else if (op === "touch" && live.length) {
+          // the statement services/functionRefs.ts touchTag and services/boardWrites.ts run on the note (migration 295: its `touched` unit carries the time)
+          const n = rng.pick(live);
+          line = `touch "${n.title}"`;
+          await writeAsOwner(peer, `UPDATE content_nodes SET updated_at = now() WHERE id = $1 AND workspace_id = $2`, [n.id, peer.ws]);
+          done.touch++;
         } else if (op === "attr" && mine.length) {
           const n = rng.pick(mine), key = rng.pick(ATTR_KEYS), value = `${peer.name} ${nextN(peer)}`;
           line = `attr "${n.title}" ${key} = "${value}"`;
@@ -164,6 +174,13 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
           line = `tagMake "${name}"`;
           await peer.call("POST", "/api/tags", { name });
           done.tagMake++;
+        } else if (op === "tagShared") {
+          // a name every peer may pick (no peer's name in it): two nodes that each make it as the owner before they exchange make ONE tag (derivedIdName.tag, issue #2553);
+          // where this node holds it already the route refuses (409), which is part of the run
+          const name = `shared-tag-${rng.int(2)}`;
+          line = `tagShared "${name}"`;
+          await peer.call("POST", "/api/tags", { name });
+          done.tagShared++;
         } else if ((op === "tag" || op === "untag" || op === "schemaKey") && mine.length) {
           const tags = inSeedOrder((await q<{ id: string; title: string }>(
             `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title ~ '-tag-' AND deleted_at IS NULL`, [peer.ws])).rows, (t) => t.title);
@@ -245,8 +262,11 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
  *  `unattr` and `unpoint` are not drawn: a removal needs a row the owner may remove, and a random pick among the workspace's rows can land on one it may not write (or find none):
  *  a pointer whose parent an earlier random write trashed is refused (403: removing a pointer is a write on its parent, and a trashed note takes none; seed 915801145).
  *  So `unattr` puts one value on that note of its own and removes it, and `unpoint` makes one note of its own, points it under that note and removes that pointer,
- *  each through the routes, removing the row it just made; every seed reaches both. */
-export async function writeEachOp(peer: Peer, rng: Rng, ops: readonly Op[], trace?: string[]): Promise<Partial<Record<Op, number>>> {
+ *  each through the routes, removing the row it just made; every seed reaches both. `point` is not drawn either: the random one picks among all the workspace's live
+ *  notes, and the friend's note is one the owner may not even read (404: issue #2621), so it makes one note of its own and points it under that note.
+ *  The ops left to the generator pick only notes in the peer's space (`ownSpace`). With `mustWrite` (a caller that counts on each op writing once), one of them that
+ *  writes nothing (a refusal, or nothing to pick) throws, with what it drew; without it (a trash, a purge or an untag may find nothing), it counts 0. */
+export async function writeEachOp(peer: Peer, rng: Rng, ops: readonly Op[], trace?: string[], options: { mustWrite?: boolean } = {}): Promise<Partial<Record<Op, number>>> {
   const done: Partial<Record<Op, number>> = {};
   const none = Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map((k) => [k, 0])) as Record<Op, number>;
   const ownLive = async () => inSeedOrder((await q<{ id: string; title: string }>(
@@ -260,8 +280,28 @@ export async function writeEachOp(peer: Peer, rng: Rng, ops: readonly Op[], trac
   });
   await ensureOwn();
   for (const op of ops) {
-    if (op !== "unattr" && op !== "unpoint") { done[op] = (await writeFor(peer, rng, 1, { weights: { ...none, [op]: 1 }, trace }))[op]; continue; }
+    if (op !== "unattr" && op !== "unpoint" && op !== "point") {
+      const drawn: string[] = [];
+      done[op] = (await writeFor(peer, rng, 1, { weights: { ...none, [op]: 1 }, trace: drawn, ownSpace: true }))[op];
+      trace?.push(...drawn);
+      // a skipped write the caller counts on would show only as a 0 in the count, far from why
+      if (options.mustWrite && done[op] !== 1) throw new Error(`writeEachOp: ${peer.name}'s ${op} wrote nothing (${drawn.join("; ") || "nothing to pick"})`);
+      continue;
+    }
     await ensureOwn(); // a trash or purge drawn before may have taken it
+    if (op === "point") {
+      done.point = await onNode(peer.node, async () => {
+        // a new note as the target: no pointer can sit at (that note, this target) yet, which a random `point` before may have made of two older notes
+        const parent = (await ownLive())[0], title = `${peer.name} ${nextN(peer)}`, prefix = `${peer.name} pointer ${nextN(peer)}`;
+        await peer.call("POST", "/api/nodes", { id: uuidFrom(rng), title, markdown: "for the point", space_id: peer.space });
+        trace?.push(`${peer.name}: create "${title}" under the top (for the point)`);
+        const target = (await ownLive()).find((n) => n.title === title)!;
+        await peer.call("POST", "/api/pointers", { target_id: target.id, parent_id: parent.id, display_prefix: prefix });
+        trace?.push(`${peer.name}: point "${prefix}": "${title}" under "${parent.title}"`);
+        return 1;
+      });
+      continue;
+    }
     if (op === "unpoint") {
       done.unpoint = await onNode(peer.node, async () => {
         // a new note as the target: no pointer can sit at (that note, this target) yet, which a random `point` before may have made of two older notes
@@ -309,9 +349,11 @@ export async function writeEachRowKind(peer: Peer, rng: Rng, trace?: string[]): 
 const ROW_KINDS = ["position", "spaceName", "capability", "member", "feed", "mute", "calendar", "moduleSettings", "config", "moduleSwitch",
   // the tables a snapshot carried with genesis stamps only (migrations 236, 237)
   "pref", "review", "focus", "suggestion", "binding", "operator"] as const;
-const ROW_TURNS = new Map<string, number>();
-/** Forget whose turn each row kind is (ROW_TURNS is kept per peer NAME, across tests): a test that calls this first draws the same writes for a seed whatever ran before it
- *  in its file (the shuffled order otherwise changes them: review of the snapshot-source batch, round 1, A3). */
+/** Whose turn each row kind is, kept per database and peer name as the title counters are: a node a test opens starts at the first kind, so a seed draws the same
+ *  writes whatever ran before it in its file. (Kept per name alone, the turns of an earlier test's "B" carried into the next test's "B", and a seed of the
+ *  star-order test drew other writes in one in-file order: issue #2621.) */
+const ROW_TURNS = new Map<RealNode | null, Map<string, number>>();
+/** Forget whose turn each row kind is on every database: only the database of this process (node null), which every test shares, still holds turns of an earlier test. */
 export function resetRowTurns(): void { ROW_TURNS.clear(); }
 /** A local write as the owner, in one stamped transaction (what mutate gives a root write; a stamped table refuses a write without one), on the database this
  *  process is on (wrap it in `onNode`). Returns the rows the statement touched. */
@@ -319,13 +361,23 @@ export const writeAsOwner = (peer: Peer, sql: string, params: unknown[]): Promis
   await stampTransaction(peer.ws, peer.owner.id);
   return (await q(sql, params)).rowCount ?? 0;
 }));
+/** A permanent delete of notes as this node's own purge makes it (services/nodeTrash.ts purgeRows), in one stamped transaction: it hands the delete what it holds of
+ *  the rows that hang on them (stampedMerge/dbRows.ts holdWhatHangsOnOwnPurge: the delete's `seen` names them, migration 275), then deletes the rows. Returns how
+ *  many notes went. */
+export const purgeAsOwner = (peer: Peer, ids: readonly string[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
+  await stampTransaction(peer.ws, peer.owner.id);
+  await holdWhatHangsOnOwnPurge(peer.ws, ids, await readWhatHangsOnOwnPurge(peer.ws, ids));
+  return (await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [peer.ws, [...ids]])).rowCount ?? 0;
+}));
 async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof ROW_KINDS)[number]): Promise<string | null> {
   const n = nextN(peer), owner = peer.owner.id;
   // what was written, named for a trace (WriteOptions.trace), or null when the statement touched no row
   const one = async (what: string, sql: string, params: unknown[]) => ((await writeAsOwner(peer, sql, params)) > 0 ? what : null);
   // the kinds take turns (each peer goes through all ten every ten row writes), so a run with a handful of row writes per peer reaches every table; what is written is random
-  const turn = ROW_TURNS.get(peer.name) ?? 0;
-  if (!only) ROW_TURNS.set(peer.name, turn + 1);
+  const turns = ROW_TURNS.get(peer.node) ?? new Map<string, number>();
+  ROW_TURNS.set(peer.node, turns);
+  const turn = turns.get(peer.name) ?? 0;
+  if (!only) turns.set(peer.name, turn + 1);
   switch (only ?? ROW_KINDS[turn % ROW_KINDS.length]!) {
     case "position": {
       if (!mine.length) return null;

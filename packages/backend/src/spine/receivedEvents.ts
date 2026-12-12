@@ -17,6 +17,15 @@ import { db } from "../dbKysely.js";
 import type { Stamp } from "./stampedMerge/index.js";
 import { NO_INVERSE_PATCH } from "./inversePatch.js";
 
+/** Whether the domain_events row `alias` (SQL) was taken from another node: the one test of the mark `received` above, for every reader that leaves a
+ *  received event out. Which readers do, and why, is test/receivedEventReaders.integration.test.ts RECEIVED_EVENT_READERS. */
+export const receivedEventSql = (alias: string): string => `coalesce((${alias}.tx_meta->>'received')::boolean, false)`;
+/** receivedEventSql over the alias `e`, as a constant a hand-written SQL text may hold (the guard be-sql-interpolation reads constants as safe). */
+export const RECEIVED_EVENT_E_SQL = receivedEventSql("e");
+
+/** The same test over an event's tx_meta as read (an object, or absent). */
+export const isReceivedEvent = (txMeta: unknown): boolean => (txMeta as { received?: unknown } | null | undefined)?.received === true;
+
 /** actor_id of a received event whose author this node does not hold (a temporary session's, whose row never leaves its node; a write outside the roots).
  *  Not uuid-shaped, so the actor check of migration 071 lets it through, like the other signatures that name no actor row. */
 const UNKNOWN_AUTHOR = "another-device";

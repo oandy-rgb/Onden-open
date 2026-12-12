@@ -33,7 +33,9 @@ export type TaskSeam = {
   linesAreTasks(workspaceId: string): Promise<boolean>;
   /** Bring the note's line-made tasks in step with its task lines. Call in the
    *  note's write transaction, after its block nodes are synced. */
-  syncLines(opts: { workspaceId: string; noteId: string; actor: ActorCtx; lines: TaskLine[] }): Promise<void>;
+  /** `twins`: rows the text no longer shows because two devices each made a row for one paragraph (blockNodes.ts), each to the row kept: its task goes to the
+   *  trash naming the kept row's task (spine/stampedMerge/twins.ts TWIN_OF_KEY; sync-stage1-remaining A43). */
+  syncLines(opts: { workspaceId: string; noteId: string; actor: ActorCtx; lines: TaskLine[]; twins?: ReadonlyMap<string, string> }): Promise<void>;
   /** Change fields of a task the way PATCH /api/tasks/:id does; throws what it throws. */
   updateTask(actor: ActorCtx, id: string, patch: Record<string, unknown>): Promise<unknown>;
   /** Delete task `id` as a line of its note: the line leaves the note and the task goes to the trash, one transaction

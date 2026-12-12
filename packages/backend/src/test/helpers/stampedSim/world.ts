@@ -3,7 +3,7 @@
 // the real thing will be (hlc.ts tick/receive), and what arrives goes through the same gate the merge core has (clock too far ahead = refused).
 import { receive, tick } from "../../../hlc.js";
 import { type Cell, type Json, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, canonical, conflictsOf, genesisName, isGenesis, stampKey } from "../../../spine/stampedMerge/unit.js";
-import { type FieldCell, type Store, type UnitAddress, STAR, addressKey, dismiss, effectiveUnit, fieldsOf, mergeStore, parseAddress, recover, storeText } from "../../../spine/stampedMerge/store.js";
+import { type FieldCell, type Store, type UnitAddress, STAR, addressKey, dismiss, effectiveUnit, fieldsOf, mergeStore, parseAddress, putRescueBack, recover, storeText } from "../../../spine/stampedMerge/store.js";
 import { MemoryNetwork } from "../distSim/network.js";
 import { handedElement, handedParts, withParts } from "./parts.js";
 import type { Rng } from "../distSim/rng.js";
@@ -121,6 +121,14 @@ export class StampedWorld {
   settleRescue(n: SimNode, a: { table: string; row: string }, chosen: readonly FieldCell[], to?: { table: string; row: string }): void {
     const seqBefore = n.seq;
     this.local(n, to ? "rescue.recover" : "rescue.dismiss", (st, sp) => (to ? recover(st, a, sp, chosen, to) : dismiss(st, a, sp, chosen)));
+    if (n.seq !== seqBefore) this.dismissals.push({ ...a, dot: `${n.id}:${seqBefore}`, held: new Set(chosen.map((x) => `${x.cell.stamp.origin}:${x.cell.stamp.seq}@${x.field}`)) });
+  }
+
+  /** A person puts writes of a row's rescue back on the row itself (store.ts `putRescueBack`: 「放回那天的日記」), with `values` as the person's write gives them. The
+   *  writes leave the list as a set-aside does, so they are logged in `dismissals` too, for the checks. */
+  putBackRescue(n: SimNode, a: { table: string; row: string }, chosen: readonly FieldCell[], values: Record<string, Json>): void {
+    const seqBefore = n.seq;
+    this.local(n, "rescue.putRescueBack", (st, sp) => putRescueBack(st, a, sp, chosen, values));
     if (n.seq !== seqBefore) this.dismissals.push({ ...a, dot: `${n.id}:${seqBefore}`, held: new Set(chosen.map((x) => `${x.cell.stamp.origin}:${x.cell.stamp.seq}@${x.field}`)) });
   }
 

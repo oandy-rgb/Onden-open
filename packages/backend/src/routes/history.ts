@@ -1,4 +1,4 @@
-import { isCalendarDay } from "@onden/markdown";
+import { isCalendarDay, NODE_TITLE_MAX } from "@onden/markdown";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { getWorkspaceId } from "../services/workspaceId.js";
@@ -11,6 +11,7 @@ import {
 } from "../services/history/index.js";
 import { parseCount } from "../services/paging.js";
 import { purgeDeletedEach } from "../services/nodeTrash.js";
+import { dismissNoteRescue, listNoteRescues, saveNoteRescueAsNote } from "../services/noteRescues.js";
 import { parseBody, parseQuery, uuidParam, uuidQuery } from "./params.js";
 import { StatusError } from "../statusError.js";
 
@@ -120,6 +121,17 @@ router.post("/deleted/purge", async (c) => {
     input.items.map((item) => ({ nodeId: item.node_id, expected: item.expected_ids })),
   );
   return c.json({ results });
+});
+
+// The rescue list (「最近刪除」's block above the deleted notes): what another device was still writing in a note deleted for good. Each row: 「存成新筆記」
+// (save) and 「不要了」 (dismiss), services/noteRescues.ts. 404 rescue_not_found for a row that is gone or set aside already.
+router.get("/rescues", async (c) => c.json({ rows: await listNoteRescues(requireActor(c.get("actor")), await getWorkspaceId()) }));
+router.post("/rescues/:id/dismiss", async (c) => c.json(await dismissNoteRescue(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"))));
+// `default_title`: the title for a rescue that kept none (the person's language is the screen's, so the screen says it; the backend has no wording).
+const rescueSaveBody = z.object({ default_title: z.string().trim().min(1).max(NODE_TITLE_MAX) });
+router.post("/rescues/:id/save", async (c) => {
+  const input = await parseBody(c, rescueSaveBody);
+  return c.json(await saveNoteRescueAsNote(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"), input.default_title));
 });
 
 // The notes as they were at an instant, against now (docs/architecture/history-api.md,

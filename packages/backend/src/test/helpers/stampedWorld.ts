@@ -19,6 +19,7 @@ import tagRouter from "../../routes/tags.js";
 import canvasRouter from "../../routes/canvases.js";
 import boardRouter from "../../routes/boards.js";
 import syncRouter from "../../routes/sync.js";
+import historyRouter from "../../routes/history.js";
 import { withRequestDevice } from "../../requestContext.js";
 import { ensureOwnNodeId } from "../../browser/nodeIdentity.js";
 import { readStampedPages } from "../../services/stampedSnapshot.js";
@@ -59,6 +60,7 @@ export function makeCaller(actor: ActorCtx): (method: string, path: string, body
   server.route("/api/canvases", canvasRouter);
   server.route("/api/boards", boardRouter);
   server.route("/api/sync", syncRouter);
+  server.route("/api/history", historyRouter);
   return async (method, path, body) => {
     const res = await server.request(path, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const text = await res.text();

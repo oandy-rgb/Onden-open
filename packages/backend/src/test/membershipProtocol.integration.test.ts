@@ -11,6 +11,7 @@ import { createTaskNode } from "../services/tasksStore.js";
 import type { ActorCtx } from "../types.js";
 import { deleteWorkspaceActors } from "./helpers/setOwner.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { namingNotesFollow } from "../services/spaces.js";
 
 let ws: string, actor: ActorCtx;
 vi.mock("../db.js", async original => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => ws }));
@@ -177,7 +178,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("membership pro
   });
 
   it("a grant deleted while it was being hydrated is left to the event scan, not lost", async () => {
-    const taskId = await createTaskNode({ workspaceId: ws, actor, hostId: c, title: "Hydrated task" });
+    const taskId = await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId: ws, actor, hostId: c, title: "Hydrated task" });
     // Also verify that the completeness check accepts task rows and that the
     // matching projection carries tasks/edges through this client boundary.
     const edge = (await seedQ<{ id: string }>("INSERT INTO node_edges(workspace_id,source_node_id,target_node_id,edge_type,status) VALUES($1,$2,$3,'related','active') RETURNING id", [ws,c,e])).rows[0].id;

@@ -34,6 +34,7 @@ import { seedQ } from "./helpers/seedQ.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { namingNotesFollow } from "../services/spaces.js";
 
 const backend = resolve(import.meta.dirname, "../..");
 const drawing = (...ids: string[]) => JSON.stringify({ v: 1, strokes: ids.map((id, i) => ({ id, points: [[i, i], [i + 4, i + 4]] })) });
@@ -105,7 +106,7 @@ async function newSaves(c: Ctx, existing: string[]) {
   });
   // a task made with a body
   await setModulesOn(c.ws, null);
-  const task = await createTaskNode({ workspaceId: c.ws, actor: c.actor, hostId: null, spaceId: c.space, title: "Water plants", markdown: "the ones by the window", finishBody: finishNewNote });
+  const task = await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId: c.ws, actor: c.actor, hostId: null, spaceId: c.space, title: "Water plants", markdown: "the ones by the window", finishBody: finishNewNote });
   made.push(task);
   // drawings: handwriting saves (one repeated), a removal, the board's layer
   const sketch = await note("Sketch", "");

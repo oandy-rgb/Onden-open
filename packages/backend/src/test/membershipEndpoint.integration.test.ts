@@ -21,6 +21,7 @@ import { adminOnlySpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { createTaskNode } from "../services/tasksStore.js";
 import type { ActorCtx } from "../types.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { namingNotesFollow } from "../services/spaces.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -165,7 +166,7 @@ describe.skipIf(!isTestDb)("GET /sync/membership (Step B1) (DB)", () => {
 
   it("POST /sync/nodes sends a task node as its task row, never its attribute rows (as bootstrap and delta do)", async () => {
     // A task on an open note (a task row needs a live host).
-    const task = await createTaskNode({ workspaceId: WS, actor: admin, hostId: openIds[0]!, title: `mep task ${stamp}` });
+    const task = await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId: WS, actor: admin, hostId: openIds[0]!, title: `mep task ${stamp}` });
     expect((await q(`SELECT 1 FROM node_attributes WHERE node_id = $1`, [task])).rowCount).toBeGreaterThan(0);
     // An ordinary note's attribute, so the channel is shown to carry the rest (tests run in a random order).
     await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type)

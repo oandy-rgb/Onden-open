@@ -7,6 +7,7 @@ import { type Store, STAR, addressKey, createRow, deleteRow, effectiveUnit, fiel
 import type { Deletion, TreeNote } from "../../../spine/stampedMerge/rules/trash.js";
 import type { FocusSession } from "../../../spine/stampedMerge/rules/focus.js";
 import type { ParentLink } from "../../../spine/stampedMerge/rules/moveCycle.js";
+import { cutParents, type ShownParents } from "../../../spine/stampedMerge/rules/space.js";
 import type { mergeDuplicateRefs } from "../../../spine/stampedMerge/rules/functionRefs.js";
 type FunctionRefRow = Parameters<typeof mergeDuplicateRefs>[0][number];
 import type { PermissionChange, Permission } from "../../../spine/stampedMerge/rules/permission.js";
@@ -34,7 +35,8 @@ export const GENESIS_ROWS = ["g1", "g2"], GENESIS_VALUES = ["from a backup", "fr
 const live = (store: Store, table: string): string[] => rowKeys(store, table).map((r) => r.row);
 /**
  * What a node holds of a row, as one number per origin: what a TRASH write carries in its `meta.seen`, for rules/trash.ts to tell whom to notify (the database
- * writes the same in migration 240 sync_row_seen). Only for who is told; a permanent delete carries what it held per field instead (store.ts deleteRow).
+ * reads a permanent delete's per-unit `seen` the same way for that, dbRows.ts deletionsOf: life.ts heldOfAnyUnit). Only for who is told; a permanent delete
+ * carries what it held per unit (store.ts deleteRow; the database's migration 275).
  */
 export function noticeSeenOf(store: Store, table: string, row: string): Record<string, number> {
   const seen: Record<string, number> = {};
@@ -121,7 +123,12 @@ export const slugsOf = (s: Store): SlugItem[] => live(s, NOTE).filter((id) => ro
 export const focusOf = (s: Store): FocusSession[] => live(s, FOCUS).filter((id) => rowOf(s, FOCUS, id).exists)
   .map((id) => ({ id, actor: str(winnerValue(s, FOCUS, id, "actor")), startedAt: Number(winnerValue(s, FOCUS, id, "startedAt")), endedAt: (winnerValue(s, FOCUS, id, "endedAt") ?? null) as number | null }));
 export const treeOf = (s: Store): TreeNote[] => live(s, NOTE).filter((id) => rowOf(s, NOTE, id).exists)
-  .map((id) => ({ id, parent: (winnerValue(s, NOTE, id, "parent") ?? null) as string | null, created: createdOf(s, NOTE, id), deleted: deletionOf(effectiveUnit(s, { table: NOTE, row: id, field: "trashed" })) }));
+  .map((id) => ({ id, created: createdOf(s, NOTE, id), deleted: deletionOf(effectiveUnit(s, { table: NOTE, row: id, field: "trashed" })) }));
+/** The tree the 4.9 view reads: the merged parents after the 4.10 cut (rules/space.ts cutParents; no space here, so none is written). */
+export const shownParentsOf = (s: Store): ShownParents => {
+  const links = new Map(linksOf(s).map((l) => [l.note, l] as const));
+  return cutParents(new Map([...links].map(([id, l]) => [id, { parent: l.parent, written: null, tag: false }] as const)), (id) => links.get(id)!).parents;
+};
 export const editsOf = (s: Store) => live(s, NOTE).filter((id) => rowOf(s, NOTE, id).exists).map((id) => ({
   id, deleted: deletionOf(effectiveUnit(s, { table: NOTE, row: id, field: "trashed" })),
   edits: fieldWrites(s, NOTE, id, ["title", "body"]).map((w) => w.stamp),

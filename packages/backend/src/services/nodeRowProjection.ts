@@ -35,10 +35,28 @@ export function nodeEventMetaJoinSql(alias: string): string {
   ) em ON true`;
 }
 
-/** Every content_nodes column except markdown, in table order. A slim
+/** The content_nodes columns a client is never sent: the sync's bookkeeping. `sort_order` is the integer order frozen by migration 200
+ *  (nothing reads it). Each `written_*` column is what a write chose, a unit that travels between nodes, beside the column every reader uses,
+ *  which is derived from it: written_space_id (migration 218) → space_id, written_slug (235) → slug, written_reserved_key (292) → reserved_key.
+ *  Clients read the derived one; written_space_id can also name a space the reader cannot read. touched_at (295) is the unit `touched`, the time a
+ *  write that changed no other counting unit gave the note: clients read updated_at, which it only feeds. THE one list: the node rows of write responses
+ *  and events (`withoutBookkeeping`, through functionRefs.ts withViews) and the slim bootstrap's columns (NODE_COLUMNS_WITHOUT_MARKDOWN, compared
+ *  with the table by bootstrapSlim.integration.test.ts) both follow it, and every `written_*` column of the table must be on it (same test, which
+ *  reads the list through withoutBookkeeping: the function is how the list is used). */
+const NODE_BOOKKEEPING_COLUMNS = ["sort_order", "written_space_id", "written_slug", "written_reserved_key", "touched_at", "written_parent_id"] as const;
+type NodeBookkeepingColumn = (typeof NODE_BOOKKEEPING_COLUMNS)[number];
+
+/** A node row (`SELECT *` / `RETURNING *`) without the bookkeeping columns above: what a client may be sent. */
+export function withoutBookkeeping<T extends object>(row: T): Omit<T, NodeBookkeepingColumn> {
+  const sent = { ...row } as Record<string, unknown>;
+  for (const c of NODE_BOOKKEEPING_COLUMNS) delete sent[c];
+  return sent as Omit<T, NodeBookkeepingColumn>;
+}
+
+/** Every content_nodes column except markdown and the bookkeeping columns, in table order. A slim
  *  bootstrap names them so Postgres never reads the bodies (`n.*` then
  *  blanking markdown in JS sorted 20 MB of text on disk at 20k notes). A new
- *  column must be added here, or to the test's list of columns never sent;
+ *  column must be added here, or to NODE_BOOKKEEPING_COLUMNS when no client reads it;
  *  bootstrapSlim.integration.test.ts compares this list with the table. */
 export const NODE_COLUMNS_WITHOUT_MARKDOWN = [
   "id", "workspace_id", "source_type", "node_type", "title", "slug", "created_at", "updated_at",

@@ -50,6 +50,8 @@ import { q } from "../db.js";
 import { sql } from "kysely";
 import { functionTagNames, insertFunctionRefs } from "./functionRefs.js";
 import { db } from "../dbKysely.js";
+// type only: spaces.ts imports this module through nodeTrash, so the function is handed in by the caller (as finishNewNote is)
+import type { namingNotesFollow } from "./spaces.js";
 import { localDayId } from "../localDay.js";
 import type { finishNewNote } from "./newNoteDerived.js";
 import { UPCOMING_DAYS, derivedIdName, freeFormType, isCalendarDay, isUuid, type TaskStatus } from "@onden/markdown";
@@ -57,9 +59,10 @@ import { derivedId } from "./derivedIds.js";
 import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ActorCtx } from "../types.js";
-import { K, TASK_FUNCTION_ID, TASK_TAG_NAME, hasTaskRefSql } from "../spine/taskIdentity.js";
+import { K, TASK_FUNCTION_ID, TASK_TAG_NAME, TWIN_OF_KEY, hasTaskRefSql } from "../spine/taskIdentity.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";
+import { concurrentTwinAnchors, notesWithAnchorHeads, pairsOf, readUnit } from "../spine/stampedMerge/index.js";
 export { TASK_TAG_NAME, K } from "../spine/taskIdentity.js";
 
 export type RecurMode = "fixed" | "after";
@@ -103,21 +106,34 @@ export type TaskRow = {
 // function (function_refs; the index is function_refs_holder_node_idx) with a _task_status attribute. Aliases: t = the task node,
 // s/w/ev/sd/dl/r/rm/ra = its attrs (status, when, evening, someday, deadline,
 // recur, recur mode, remind-at; tm/un/da = time, until, done-at). (Soft-deleted task nodes drop out here —
-// same as CASCADE used to.)
+// same as CASCADE used to.) A task line two devices each made for one paragraph is read as one task with its twin's: each field but status and done-at
+// is the later write of the two (migration 298 task_field_shown; `twn` = its twins, refreshTwinPairs: none for almost every task, which reads its own rows, w0…).
+/** On a twin task, the task this node reads it with (refreshTwinPairs, below; source `derived`, never carried). Migration 298 task_twins_of reads it too. */
+const TWIN_SHOWN_KEY = "_twin_shown_in";
 export const TASK_JOIN_SQL = `
     FROM content_nodes t
     JOIN function_refs tref ON tref.holder_node_id = t.id
      AND tref.function_id = '${TASK_FUNCTION_ID}' AND tref.instance = ''
     JOIN node_attributes s ON s.node_id = t.id AND s.key = '${K.status}'
-    LEFT JOIN node_attributes w ON w.node_id = t.id AND w.key = '${K.when}'
-    LEFT JOIN node_attributes ev ON ev.node_id = t.id AND ev.key = '${K.evening}'
-    LEFT JOIN node_attributes sd ON sd.node_id = t.id AND sd.key = '${K.someday}'
-    LEFT JOIN node_attributes dl ON dl.node_id = t.id AND dl.key = '${K.deadline}'
-    LEFT JOIN node_attributes r ON r.node_id = t.id AND r.key = '${K.recur}'
-    LEFT JOIN node_attributes rm ON rm.node_id = t.id AND rm.key = '${K.recurMode}'
-    LEFT JOIN node_attributes ra ON ra.node_id = t.id AND ra.key = '${K.remindAt}'
-    LEFT JOIN node_attributes tm ON tm.node_id = t.id AND tm.key = '${K.time}'
-    LEFT JOIN node_attributes un ON un.node_id = t.id AND un.key = '${K.until}'
+    LEFT JOIN node_attributes w0 ON w0.node_id = t.id AND w0.key = '${K.when}'
+    LEFT JOIN node_attributes ev0 ON ev0.node_id = t.id AND ev0.key = '${K.evening}'
+    LEFT JOIN node_attributes sd0 ON sd0.node_id = t.id AND sd0.key = '${K.someday}'
+    LEFT JOIN node_attributes dl0 ON dl0.node_id = t.id AND dl0.key = '${K.deadline}'
+    LEFT JOIN node_attributes r0 ON r0.node_id = t.id AND r0.key = '${K.recur}'
+    LEFT JOIN node_attributes rm0 ON rm0.node_id = t.id AND rm0.key = '${K.recurMode}'
+    LEFT JOIN node_attributes ra0 ON ra0.node_id = t.id AND ra0.key = '${K.remindAt}'
+    LEFT JOIN node_attributes tm0 ON tm0.node_id = t.id AND tm0.key = '${K.time}'
+    LEFT JOIN node_attributes un0 ON un0.node_id = t.id AND un0.key = '${K.until}'
+    LEFT JOIN LATERAL (SELECT task_twins_of(t.workspace_id, t.id) AS ids) twn ON true
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN w0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.when}') END AS value) w
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN ev0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.evening}') END AS value) ev
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN sd0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.someday}') END AS value) sd
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN dl0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.deadline}') END AS value) dl
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN r0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.recur}') END AS value) r
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN rm0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.recurMode}') END AS value) rm
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN ra0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.remindAt}') END AS value) ra
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN tm0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.time}') END AS value) tm
+    CROSS JOIN LATERAL (SELECT CASE WHEN twn.ids IS NULL THEN un0.value ELSE task_field_shown(t.workspace_id, t.id, twn.ids, '${K.until}') END AS value) un
     LEFT JOIN node_attributes da ON da.node_id = t.id AND da.key = '${K.doneAt}'`;
 
 /** The host of a task row, which must be alive when there is one: a task in a
@@ -309,6 +325,8 @@ export function taskFieldsOfAttributes(attributes: ReadonlyArray<{ key: string; 
 
 /** What a new note's text brings with it (links, anchors, backup): services/newNoteDerived finishNewNote. */
 type FinishNewNote = typeof finishNewNote;
+/** services/spaces.ts namingNotesFollow, handed in by the caller (importing it here would close an import cycle). */
+type NamingNotesFollow = typeof namingNotesFollow;
 
 /** Raw inserts for one task node (node + tasks reference + attrs). Runs via q() so it
  *  joins whatever transaction is open — a mutate() apply, or the scheduler's
@@ -323,6 +341,9 @@ export async function insertTaskNodeTx(opts: TaskFields & {
   title: string;
   /** The details text it starts with (the next occurrence of a repeating task copies the one before). Needs `bodyFrom`. */
   markdown?: string;
+  /** Who makes it: notes another device made under this id, before it was deleted for good here, come back under it and take its space under this
+   *  actor's permissions (services/spaces.ts namingNotesFollow, handed in as `follow`; a repeating task's next occurrence has a derived id). */
+  maker: { actor: ActorCtx; follow: NamingNotesFollow };
   /** Who makes it and in which event: what the text gives a new note (links, backup, search) follows them. `finish` is
    *  services/newNoteDerived finishNewNote, handed in by the caller (importing it here would close an import cycle). */
   bodyFrom?: { eventId: string; actor: ActorCtx; finish: FinishNewNote };
@@ -337,6 +358,8 @@ export async function insertTaskNodeTx(opts: TaskFields & {
     [opts.id, opts.workspaceId, opts.title, `task-${opts.id}`, opts.hostId, opts.hostId ? null : (opts.spaceId ?? null), markdown],
   );
   await recordVersion({ workspaceId: opts.workspaceId, noteId: opts.id, unit: "body", contentHash: bodyHash, kind: "created", title: opts.title });
+  const made = await db.selectFrom("content_nodes").select("space_id").where("id", "=", opts.id).executeTakeFirstOrThrow();
+  await opts.maker.follow(opts.maker.actor, opts.workspaceId, { noteId: opts.id, spaceId: made.space_id });
   await addTaskRefTx(opts.workspaceId, opts.id);
   const status = opts.status ?? "todo";
   await setTaskAttrTx(opts.workspaceId, opts.id, K.status, status);
@@ -419,14 +442,21 @@ export async function cancelTaskTx(workspaceId: string, taskId: string): Promise
   await setTaskAttrTx(workspaceId, taskId, K.status, "cancelled");
 }
 
-/** Whether this task already minted its next occurrence (a NODE_CREATED event whose `rolled_from` is the task), whether
- *  by its own tick or the scheduler, and whether or not that occurrence still exists. The event log keeps the link after
- *  a delete, so a deleted next occurrence is not recreated by a later tick. Serves a boolean only. */
+/** Whether this task already minted its next occurrence, whether by its own tick or the scheduler, here or on another
+ *  device, and whether or not that occurrence still exists: a NODE_CREATED whose `rolled_from` is the task, or one of the
+ *  occurrence's derived id (migration 201; a creation taken from another node records that, spine/receivedEvents.ts, but
+ *  no `rolled_from`). The event log keeps the link after a delete, so a deleted next occurrence is not recreated by a later
+ *  tick; a permanent delete erases it (purgedContent.ts eraseEventsAbout: the owner's rule, made anew when finished again).
+ *  Serves a boolean only. */
 export async function taskMintedNextOccurrence(workspaceId: string, taskId: string): Promise<boolean> {
-  // Written to match the partial index domain_events_rolled_from_idx (migration 184): the event type as a literal.
+  // The first written to match the partial index domain_events_rolled_from_idx (migration 184): the event type as a literal;
+  // the second domain_events_target_idx.
   const found = await db.selectFrom("domain_events").select("id")
     .where("workspace_id", "=", workspaceId).where(sql<boolean>`event_type = 'NODE_CREATED'`)
-    .where(sql<string>`payload->>'rolled_from'`, "=", taskId).limit(1).executeTakeFirst();
+    .where(sql<string>`payload->>'rolled_from'`, "=", taskId).limit(1).executeTakeFirst()
+    ?? await db.selectFrom("domain_events").select("id")
+      .where("target_type", "=", "node").where("target_id", "=", successorTaskIdOf(taskId))
+      .where("workspace_id", "=", workspaceId).where(sql<boolean>`event_type = 'NODE_CREATED' AND NOT (tx_meta ? 'purged')`).limit(1).executeTakeFirst();
   return found !== undefined;
 }
 
@@ -488,6 +518,8 @@ export async function createTaskNode(opts: TaskFields & {
   markdown?: string;
   /** services/newNoteDerived finishNewNote, when `markdown` is given (see insertTaskNodeTx bodyFrom). */
   finishBody?: FinishNewNote;
+  /** services/spaces.ts namingNotesFollow (see insertTaskNodeTx `maker`). */
+  followNamingNotes: NamingNotesFollow;
   /** Extra NODE_CREATED payload fields (e.g. rolled_from for minted occurrences). */
   payloadExtra?: Record<string, unknown>;
   uiContext?: string;
@@ -519,7 +551,7 @@ export async function createTaskNode(opts: TaskFields & {
         txMeta: { inverse_op: "node.deleted", ui_context: opts.uiContext ?? "task.create" },
       },
       apply: async ({ eventId }) => {
-        await insertTaskNodeTx({ ...opts, id, ...(opts.markdown && opts.finishBody ? { bodyFrom: { eventId, actor: opts.actor, finish: opts.finishBody } } : {}) });
+        await insertTaskNodeTx({ ...opts, id, maker: { actor: opts.actor, follow: opts.followNamingNotes }, ...(opts.markdown && opts.finishBody ? { bodyFrom: { eventId, actor: opts.actor, finish: opts.finishBody } } : {}) });
       },
     });
     return id;
@@ -546,4 +578,66 @@ export async function noteTaskLineStatuses(workspaceId: string, noteId: string):
     .whereRef("t.space_id", "is not distinct from", "n.space_id")
     .execute();
   return new Map(rows.map((r) => [r.block_ref, r.status]));
+}
+
+// ── Two task lines devices made for one paragraph, read as one task ─────────────────────────────────────────────────────────────────────────────────────
+// (item A43 of docs/research/sync-stage1-remaining-2026-12-09.md; the owner's (a), 2026-11-22). Each device tagged the same new paragraph, so it minted an
+// anchor, a paragraph row and a task of its own. The text shows one row; its task is the kept one, the other row's task is its TWIN. Both stay as they are and
+// travel as they are; TASK_JOIN_SQL reads the kept task with its twin (migration 298 task_field_shown), and so does review progress (review_state_shown). Which
+// tasks are a pair is worked out from replicated state only, the same on every node that holds the same:
+//   - the heads of a note's anchors unit name two anchors minted apart for one paragraph (stampedMerge/anchorUnit.ts concurrentTwinAnchors), and the text the
+//     note shows has that paragraph ONCE: one of the two rows is shown and the other hidden (blockNodes.ts deriveBlockRows). Two lines with the same words in
+//     two paragraphs are both shown: never a pair;
+//   - the save that ended those heads wrote the pair down (TWIN_OF_KEY on the twin task, modules/tasks/blockTasks.ts): a node that never held the two heads
+//     finds the pair by it.
+// Each candidate must be two task lines of one note; stampedMerge/rules/twins.ts pairsOf picks the pairs. This node keeps its answer as TWIN_SHOWN_KEY on the
+// twin task, source `derived` (never stamped, never carried), worked out again after every merge's paragraph rows (receivedDerivation.ts) and every save of a
+// note (bodySideEffects.ts). A pair that no longer holds (a line moved to another note, a task deleted for good) has its answer emptied, never deleted.
+
+/** Work out which twin task is read with which, and keep the answer. Writes nothing that travels, and nothing when nothing changed. */
+export async function refreshTwinPairs(workspaceId: string): Promise<void> {
+  const candidates: { twin: string; kept: string }[] = [];
+  for (const note of await notesWithAnchorHeads(workspaceId)) {
+    const unit = await readUnit(workspaceId, { table: "note_anchor_places", row: note, field: "places" });
+    const pairs = unit ? concurrentTwinAnchors(unit) : [];
+    if (!pairs.length) continue;
+    const rows = new Map((await db.selectFrom("block_nodes").select(["anchor_id", "task_id", sql<boolean>`hidden_at IS NOT NULL`.as("hidden")])
+      .where("workspace_id", "=", workspaceId).where("note_id", "=", note).where("anchor_id", "in", pairs.flat()).execute()).map((r) => [r.anchor_id, r] as const));
+    for (const [p, q2] of pairs) {
+      const [x, y] = [rows.get(p), rows.get(q2)];
+      if (!x?.task_id || !y?.task_id || x.hidden === y.hidden) continue;
+      const [twin, kept] = x.hidden ? [x, y] : [y, x];
+      candidates.push({ twin: twin.task_id!, kept: kept.task_id! });
+    }
+  }
+  for (const r of await db.selectFrom("node_attributes").select(["node_id", "value"]).where("workspace_id", "=", workspaceId).where("key", "=", TWIN_OF_KEY).execute()) {
+    candidates.push({ twin: r.node_id, kept: r.value });
+  }
+  const json = JSON.stringify(candidates);
+  // two task lines of one note, neither standing alone as a note, and the twin a task that is here (its status row)
+  const valid = new Set(candidates.length === 0 ? [] : (await sql<{ twin: string; kept: string }>`
+    SELECT DISTINCT c.twin, c.kept FROM jsonb_to_recordset(${json}::jsonb) AS c(twin text, kept text)
+      JOIN block_nodes t ON t.workspace_id = ${workspaceId}::uuid AND t.task_id::text = c.twin AND t.detached_note_id IS NULL
+      JOIN block_nodes k ON k.workspace_id = ${workspaceId}::uuid AND k.task_id::text = c.kept AND k.detached_note_id IS NULL
+      JOIN node_attributes st ON st.node_id = t.task_id AND st.key = ${K.status}
+     WHERE t.note_id = k.note_id AND t.id <> k.id`.execute(db)).rows.map((r) => `${r.twin} ${r.kept}`));
+  const pairs = JSON.stringify(pairsOf(candidates.map((c) => ({ ...c, valid: valid.has(`${c.twin} ${c.kept}`) }))).map((p) => ({ twin: p.twinTask, kept: p.keptTask })));
+  // an answer that no longer holds is emptied (an empty answer names no task); the pairs are set
+  await sql`UPDATE node_attributes a SET value = '' WHERE a.workspace_id = ${workspaceId}::uuid AND a.key = ${TWIN_SHOWN_KEY} AND a.source = 'derived' AND a.value <> ''
+     AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(${pairs}::jsonb) AS p(twin text, kept text) WHERE p.twin = a.node_id::text AND p.kept = a.value)`.execute(db);
+  await sql`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, is_inheritable, source)
+     SELECT ${workspaceId}::uuid, p.twin::uuid, ${TWIN_SHOWN_KEY}, p.kept, 'text', false, 'derived' FROM jsonb_to_recordset(${pairs}::jsonb) AS p(twin text, kept text)
+     ON CONFLICT (node_id, key) DO UPDATE SET value = EXCLUDED.value WHERE node_attributes.source = 'derived' AND node_attributes.value IS DISTINCT FROM EXCLUDED.value`.execute(db);
+}
+
+/** The task fields of `nodeId` as every reader reads them, when it is read with twins (TASK_JOIN_SQL's rule, migration 298 task_field_shown): key → value, null
+ *  for a field the later write removed. Null when it has no twin (its own rows are what is read). For a reader that lists a note's attributes (an agent's
+ *  get_node). */
+export async function shownTaskFieldsWithTwins(workspaceId: string, nodeId: string): Promise<Map<string, string | null> | null> {
+  const keys = [K.when, K.evening, K.someday, K.deadline, K.recur, K.recurMode, K.remindAt, K.time, K.until];
+  const rows = (await sql<{ key: string; value: string | null; twins: boolean }>`
+    SELECT k AS key, task_field_shown(${workspaceId}::uuid, ${nodeId}::uuid, tw.ids, k) AS value, tw.ids IS NOT NULL AS twins
+      FROM (SELECT task_twins_of(${workspaceId}::uuid, ${nodeId}::uuid) AS ids) tw CROSS JOIN unnest(ARRAY[${sql.join(keys)}]::text[]) k`.execute(db)).rows;
+  if (!rows[0]?.twins) return null;
+  return new Map(rows.map((r) => [r.key, r.value] as const));
 }

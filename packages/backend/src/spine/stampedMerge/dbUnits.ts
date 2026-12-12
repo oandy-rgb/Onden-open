@@ -19,12 +19,12 @@
 
 import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.js";
 import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, RETIRED_STAMP_LABELS, type DerivedColumns } from "../snapshotTables.js";
-import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, genesisName, inWinnerOrder, isGenesis, maximalHeads, mergeUnit, sameGeneration, settleHeads } from "./unit.js";
-import { type StoreMerge, type UnitAddress, STAR } from "./store.js";
+import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type TableConflicts, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, conflictsByField, genesisName, inWinnerOrder, isGenesis, maximalHeads, mergeUnit, ruleOfField, sameGeneration, settleHeads } from "./unit.js";
+import { type StoreMerge, type UnitAddress, DISMISSED, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
 import { generationOf } from "./life.js";
 import { chooseAnchorHead, parseAnchorUnit } from "./anchorUnit.js";
-import { BLOCK_ID, NODE_MARKDOWN_MAX, TAG_NAME_MAX, hasLoneSurrogate, isUuid } from "@onden/markdown";
+import { BLOCK_ID, NODE_MARKDOWN_MAX, RESERVED_TAGS, TAG_NAME_MAX, hasLoneSurrogate, isUuid } from "@onden/markdown";
 import { stickerReceiveProblem } from "@onden/markdown/ink";
 import { isValidOrderKey } from "@onden/markdown/contract";
 import { sha256Hex } from "../../utils.js";
@@ -84,8 +84,11 @@ export type RowSource = {
    * write to the unit waits, 409 `sync_unit_in_conflict`). `"later-wins"`: only the winner (the larger stamp) stays, on every node and in every arrival order; nothing is
    * stored in sync_stamp_heads for the table, so no system write waits. The price: the losing write is gone, nobody can be shown it. Only for a table whose state no
    * person has to judge (README 「矛盾時較晚的贏」); the tables that may use it are a list that only shrinks (guards/conflictRule.guard.test.ts).
+   * `{ furthest }`: every head stays as when unset, and the one shown is the furthest forward (unit.ts `FurthestShown`): a value that only moves forward.
+   * `{ <field>: "later-wins" }`: the same as `"later-wins"` for the named units only, every other unit (and `*`) keeps every head (unit.ts ruleOfField; a note's
+   * `touched`).
    */
-  conflicts?: "later-wins";
+  conflicts?: TableConflicts;
   /** Carried columns of a row that are this node's own: when the same row was made twice and the other creation wins, its carried values replace the row's creation
    *  columns but never these (spine/snapshotSql.ts overwriteCarriedColumns `keep`; the units' columns are kept anyway, their own merge decides them). */
   ownColumns?: readonly string[];
@@ -246,6 +249,15 @@ function checkSlug(r: ReceivedRow): string | null {
   return s.startsWith("~") ? "a slug that is the name a note holds only while slugs are given" : null;
 }
 const noteRules = textsAreText("title", "body", "slug");
+/** A tag's claim of a reserved role (`reserved`, migration 292) is one of the roles a writer gives (@onden/markdown RESERVED_TAGS), or none: no honest node holds
+ *  another (migrations 114 and 135 cleared the retired ones; 292's read-only preview counts them). Whether the row is a root tag is NOT held to: an honest node keeps
+ *  the claim on a tag moved or renamed after it was claimed, and on a config tag a past bug turned into a note (services/siteConfig.ts ensureConfigNodeId), so
+ *  that check would refuse honest nodes for ever. */
+const KNOWN_RESERVED_ROLES: ReadonlySet<string> = new Set(Object.values(RESERVED_TAGS));
+function checkReservedKey(r: ReceivedRow): string | null {
+  const t = r.texts.reserved;
+  return t === null || t === undefined || KNOWN_RESERVED_ROLES.has(t) ? null : "a reserved tag role no writer gives";
+}
 const noteIds = idsAreIds("parent", "space");
 /** A received person or AI operator: never a temporary session (its row never leaves the node it was opened on: syncClasses.json neverLeaves), and a name a database keeps. */
 function checkActor(r: ReceivedRow): string | null {
@@ -256,6 +268,14 @@ function checkActor(r: ReceivedRow): string | null {
 /** The longest preference value a writer stores, as the text of its unit (value, forward order and edit time): every key's shape is small (services/actorPrefs.ts
  *  parsePref; the longest is a list of pinned places), so a million characters is far past any honest value and still bounds what one row may make a node hold. */
 const PREF_UNIT_MAX = 1_000_000;
+/** How far forward a preference's write is: the `order_key` of its unit's value (the composite's JSON text), null when the key has none (it does not move forward). */
+function prefOrderKey(c: Cell): number | null {
+  if (typeof c.value !== "string") return null;
+  try {
+    const order = (JSON.parse(c.value) as { order_key?: unknown } | null)?.order_key;
+    return typeof order === "number" && Number.isFinite(order) ? order : null;
+  } catch { return null; }
+}
 function checkPref(r: ReceivedRow): string | null {
   const t = r.texts.value;
   return typeof t === "string" && t.length > PREF_UNIT_MAX ? "a preference longer than any a writer stores" : null;
@@ -320,7 +340,10 @@ const uuidKey = (column = "id"): KeyPart[] => [{ column, type: "uuid" }];
  * `stamped` table of spine/syncClasses.json that is wired and has no entry here unless its NOT_CARRIED_YET names it with the reason.
  */
 export const UNIT_SOURCES: readonly RowSource[] = [
-  { label: "workspaces", table: "workspaces", key: uuidKey(), workspace: ws("id"), fields: { time_zone: "time_zone", day_start: "day_start_hour" }, rows: false, check: NO_RULES_OF_ITS_OWN },
+  // `home` (migration 293): the home note keeps the id its writer wrote; a reader takes a note that is not here as none (services/syncProjection.ts workspaceColumnsSql).
+  // The owner is each node's own (test/carriedColumns.integration.test.ts PER_NODE, with its reason and guard).
+  { label: "workspaces", table: "workspaces", key: uuidKey(), workspace: ws("id"), fields: { time_zone: "time_zone", day_start: "day_start_hour", home: "home_node_id" }, rows: false,
+    check: { row: idsAreIds("home") } },
   // the people and AI operators, written on the main server only (migration 237); a temporary session's row never leaves its node (`where`; syncClasses.json neverLeaves).
   // Before every table that names an actor (a space's owner, a member, a suggestion's AI).
   // A person's sign-in link (external_id) is this node's own: a snapshot sends a person's as NULL (snapshotTables.json override), so a carried creation never empties
@@ -341,11 +364,20 @@ export const UNIT_SOURCES: readonly RowSource[] = [
     // `space` is the space a person WROTE (migration 218); space_id, the space the note is in, is derived after the write-back (dbRows.ts deriveNoteSpaces) and is no unit
     // `slug` is the slug the write chose (migration 235); slug, the one the note has, is settled after the write-back (spine/noteSlugs.ts settleReceivedSlugs) and is no unit
     // `color`, `type` and `presentation` (migration 254): a write after the creation travels too. `source_type` is written only by the creation, which carries it.
-    fields: { title: "title", body: "markdown", parent: "parent_id", sort: "order_key", hidden: "hidden", space: "written_space_id", deleted: "deleted_at", slug: "written_slug",
-      color: "tag_color", type: "node_type", presentation: "presentation" }, rows: true,
-    bearsOn: { on: "note_anchor_places" }, check: { row: (r) => noteRules(r) ?? noteIds(r) ?? checkOrderKey(r) ?? checkSlug(r) },
-    // the slug a node shows is settled after the write-back (above); order_stamp follows the `sort` unit (the clock of the write that set the order key), not the creation
-    ownColumns: ["order_stamp", "slug"] },
+    // `parent` is the parent a write NAMED (written_parent_id, migration 297); parent_id, the parent the note shows (none once the generation of it the write
+    // named has ended: README 「指向別列的欄位」), is derived after the write-back (dbRows.ts storeMergedRows, content_nodes_show_parents) and is no unit
+    // `reserved` is the reserved role a write claimed for a tag (migration 292); reserved_key, the role the tag has, is settled after the write-back (dbRows.ts
+    // settleReservedRoles: among the live claimants of a role, the smallest claim stamp) and is no unit
+    // `touched` (migration 295, issue #2554): the time a write that changed no other unit that counts gave the note's `updated_at` (a board's card moved, a canvas
+    // saved with no title, a function reference changed on its tag). It counts, and when it is the newest counting write the note's `updated_at` is its value, on the
+    // node that writes and on the node that takes it (sync_touch_row_updated_at). Nobody judges two touches: the later wins.
+    fields: { title: "title", body: "markdown", parent: "written_parent_id", sort: "order_key", hidden: "hidden", space: "written_space_id", deleted: "deleted_at", slug: "written_slug",
+      color: "tag_color", type: "node_type", presentation: "presentation", reserved: "written_reserved_key", touched: "touched_at" }, rows: true,
+      conflicts: { touched: "later-wins" },
+    bearsOn: { on: "note_anchor_places" }, check: { row: (r) => noteRules(r) ?? noteIds(r) ?? checkOrderKey(r) ?? checkSlug(r) ?? checkReservedKey(r) },
+    // the slug and the reserved role a node shows are settled after the write-back (above); order_stamp follows the `sort` unit (the clock of the write that set
+    // the order key), not the creation; the parent a node shows is derived after the write-back (above)
+    ownColumns: ["order_stamp", "slug", "reserved_key", "parent_id"] },
   { label: "node_attributes", table: "node_attributes", key: [{ column: "node_id", type: "uuid" }, { column: "key", type: "text" }], workspace: ws(),
     hangsOn: [["node_id"]], fields: { value: "value", type: "value_type", inheritable: "is_inheritable" }, where: stampedAttributeSourceSql("t"), rows: true, check: { row: checkAttribute } },
   { label: "node_tags", table: "node_tags", key: [{ column: "node_id", type: "uuid" }, { column: "tag_id", type: "uuid" }], workspace: { viaNode: "node_id" }, hangsOn: [["node_id"], ["tag_id"]], fields: {}, rows: true, check: NO_RULES_OF_ITS_OWN },
@@ -402,8 +434,10 @@ export const UNIT_SOURCES: readonly RowSource[] = [
     hangsOn: [[{ of: "ai_edit_suggestions", column: "suggestion_id" }]], fields: { decision: "written_status+written_decided_by+written_decided_at", accepted: "accepted+accepted_at+accepted_by" }, rows: true,
     naturalKeys: [{ name: "ai_edit_suggestion_items_suggestion_id_seq_key", columns: ["{t}.suggestion_id", "{t}.seq"] }], check: { row: checkSuggestionItem },
     expand: settleDecisions },
+  // A preference that only moves forward (services/actorPrefs.ts FORWARD_ORDER) carries how far forward it is (`order_key`) in its unit: of two devices' moves that
+  // had not seen each other the further one is shown, whichever was written later (A59); every other key has no order_key and shows the later write as before.
   { label: "actor_prefs", table: "actor_prefs", key: [{ column: "actor_id", type: "uuid" }, { column: "key", type: "text" }], workspace: ws(), fields: { value: "value+order_key+edited_at+updated_at" }, rows: true,
-    check: { row: checkPref } },
+    conflicts: { furthest: prefOrderKey }, check: { row: checkPref } },
   // keyed by an id derived from (card, person) (migration 236 review_state_id), so two nodes that each grade a card first make one row; rows made before that rule by
   // two nodes for one card and person are settled by the natural keys
   { label: "review_states", table: "review_states", key: uuidKey(), workspace: ws(), hangsOn: [["node_id", { of: "block_nodes", column: "block_id" }]], fields: { progress: "state+previous_state+updated_at" }, rows: true,
@@ -426,6 +460,11 @@ export const UNIT_SOURCES: readonly RowSource[] = [
 {
   const odd = UNIT_SOURCES.filter((src) => src.conflicts === "later-wins" && (src.goesWithNote || src.expand || src.bearsOn)).map((src) => src.label);
   if (odd.length) throw new Error(`a later-wins table cannot go with a note or expand its heads: ${odd.join(", ")}`);
+  // a unit named later-wins on its own is a field of its table that no row going with a note and no expansion reads (`goesWithNote` reads `note`, `bearsOn` its `field`)
+  const read = new Set(UNIT_SOURCES.flatMap((src) => [...(src.goesWithNote ? [`${src.label}/note`] : []), ...(src.bearsOn?.field ? [`${src.label}/${src.bearsOn.field}`] : [])]));
+  const oddFields = UNIT_SOURCES.flatMap((src) => Object.keys(conflictsByField(src.conflicts) ?? {})
+    .filter((f) => !Object.hasOwn(src.fields, f) || read.has(`${src.label}/${f}`)).map((f) => `${src.label}.${f}`));
+  if (oddFields.length) throw new Error(`a later-wins unit must be a field of its table that nothing reads beside its winner: ${oddFields.join(", ")}`);
 }
 
 /** The JSON columns whose keys travel one by one with their row: an object (a unit per key, its value the key's value) or a set (an array of strings: a unit per element,
@@ -478,8 +517,9 @@ export const sourceOf = (label: string): RowSource => {
 export const jsonSourceOf = (label: string): JsonSource | undefined => JSON_SOURCES.find((j) => j.label === label);
 /** How many notes a row of a label (a table's, or a JSON column's: its row's) hangs on: 0 for a row of its own (RowSource `hangsOn`). */
 export const notesHungOn = (label: string): number => UNIT_SOURCES.find((u) => u.label === (jsonSourceOf(label)?.of ?? label))?.hangsOn?.length ?? 0;
-/** The conflict rule of a label (a JSON column's keys keep every head): what the pure core is given as its `rules` (store.ts ConflictRules) and what storeUnit keeps by. */
-const conflictRuleOf = (label: string): ConflictRule => UNIT_SOURCES.find((u) => u.label === label)?.conflicts ?? "keep";
+/** The conflict rule of a unit, by its label and field (a JSON column's keys keep every head): what the pure core is given as its `rules` (store.ts ConflictRules)
+ *  and what storeUnit keeps by. */
+const conflictRuleOf = (label: string, field: string): ConflictRule => ruleOfField(UNIT_SOURCES.find((u) => u.label === label)?.conflicts, field);
 /** Every label a bundle carries: the scopes of `sync_origins.have`. */
 export const CARRIED_LABELS: readonly string[] = [...UNIT_SOURCES.map((s) => s.label), ...JSON_SOURCES.map((j) => j.label)];
 // a retired label (made before 2026-11, no longer made: snapshotTables.ts) is never carried, as no snapshot lists it either
@@ -601,6 +641,13 @@ const creationGensOf = (r: Pick<StampRow, "gen" | "gen_other">): { gen?: number;
   ...(r.gen === null || r.gen === undefined ? {} : { gen: r.gen }), ...(r.gen_other === null || r.gen_other === undefined ? {} : { genOther: r.gen_other }) });
 export const STAMP_COLS = `origin, seq::text, hlc_wall::text, hlc_counter, author, device::text, deleted, saw, meta, parts, gen, gen_other`;
 
+/** The notes whose anchors unit holds more than one head here (two writes of its anchors that never saw each other), sorted: where two task lines devices made
+ *  for one paragraph apart can be (services/tasksStore.ts refreshTwinPairs). */
+export async function notesWithAnchorHeads(workspaceId: string): Promise<string[]> {
+  return (await snapshotRows<{ n: string }>(
+    `SELECT DISTINCT row_key AS n FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'note_anchor_places' AND field = 'places' ORDER BY 1`, [workspaceId])).rows.map((r) => r.n);
+}
+
 /** The unit as the database holds it, or undefined when it holds nothing of it (no stamp of its own and no creation stamp it follows). */
 export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Unit | undefined> {
   const own = (await snapshotRows<StampRow & { kept: KeptValue }>(
@@ -645,7 +692,7 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
     }
     for (const h of heads) cells.push({ stamp: stampOf(h), saw: h.saw, deleted: h.deleted, ...headValue(h), ...cellMetaOf(h) });
   }
-  return cells.length ? settleHeads(await shownGenerationFirst(workspaceId, a, maximalHeads(cells)), conflictRuleOf(a.table)) : undefined;
+  return cells.length ? settleHeads(await shownGenerationFirst(workspaceId, a, maximalHeads(cells)), conflictRuleOf(a.table, a.field)) : undefined;
 }
 
 /**
@@ -753,7 +800,8 @@ async function writeJsonKey(workspaceId: string, j: JsonSource, a: UnitAddress, 
  */
 export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit, creation?: ReadonlySet<string>, fresh = false, kept = false): Promise<void> {
   // the callers merged under the same rule (rows.ts mergeRow, mergeUnit): this keeps a unit that reached here another way from storing what the table does not keep
-  const unit = settleHeads(await shownGenerationFirst(workspaceId, a, given), conflictRuleOf(a.table));
+  // the set-asides of a row's rescue are a set of events, none a value of a field: every one is kept, whatever the table's conflict rule (store.ts DISMISSED)
+  const unit = a.field === DISMISSED ? inWinnerOrder(given) : settleHeads(await shownGenerationFirst(workspaceId, a, given), conflictRuleOf(a.table, a.field));
   const win = unit[0]!;
   const others = unit.slice(1);
   // the writes of other generations than the shown one (a row of its own keeps them: its rescue, the writes waiting for their creation), after it in the unit
@@ -763,7 +811,7 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
   let onlyByCreation = false;
   if (jsonSourceOf(a.table)) {
     if (!fresh && !kept && !win.valueless) await writeJsonKey(workspaceId, jsonSourceOf(a.table)!, a, win);
-  } else if (a.field !== STAR) {
+  } else if (a.field !== STAR && a.field !== DISMISSED) {
     const keys = creation ?? new Set((await snapshotRows<StampRow>(
       `SELECT origin, seq::text FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'
        UNION ALL SELECT origin, seq::text FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`, [workspaceId, a.table, a.row])).rows.map((r) => `${r.origin}:${r.seq}`));
@@ -783,7 +831,7 @@ export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit
   // a stamp row says its value itself where no column holds it: a row that is not here (`kept`; a field that follows its creation then has none: the creation's
   // values are the row's) and a copy with no value (round 9, point 4: never the
   // column's). A key of a JSON column keeps nothing (its row's values are not kept, round 9, point 2).
-  const own = a.field !== STAR && !win.deleted && !jsonSourceOf(a.table);
+  const own = a.field !== STAR && a.field !== DISMISSED && !win.deleted && !jsonSourceOf(a.table);
   const keptValue = !own ? null
     : win.valueless ? JSON.stringify({ none: true })
     : kept ? JSON.stringify({ text: win.value }) : null;
@@ -844,7 +892,7 @@ export async function storeMergedUnits(workspaceId: string, incoming: readonly I
   const report: UnitMergeReport = { events: [], rejected: [], deferred: [], stored: 0 };
   for (const { address, unit } of incoming) {
     const local = await readUnit(workspaceId, address);
-    const r: MergeResult = mergeUnit(local, unit, gate, conflictRuleOf(address.table));
+    const r: MergeResult = mergeUnit(local, unit, gate, conflictRuleOf(address.table, address.field));
     if (r.outcome === "rejected") { report.rejected.push({ address, reason: r.reason! }); continue; }
     if (r.deferred.length) report.deferred.push({ address, cells: r.deferred });
     if (r.outcome === "deferred") continue;
@@ -852,5 +900,8 @@ export async function storeMergedUnits(workspaceId: string, incoming: readonly I
     if (changed) { await storeUnit(workspaceId, address, r.unit); report.stored++; }
     if (r.outcome !== "same" || r.write || r.losers.length) report.events.push({ address, result: r });
   }
+  // the parent a note shows follows its `parent` unit and the generation it named (migration 297), as after a bundle (dbRows.ts storeMergedRows)
+  const notes = [...new Set(incoming.filter((u) => u.address.table === "content_nodes" && isUuid(u.address.row)).map((u) => u.address.row))];
+  if (notes.length) await snapshotRows(`SELECT content_nodes_show_parents($1::uuid, $2::uuid[])`, [workspaceId, notes]);
   return report;
 }

@@ -10,7 +10,8 @@
 //       its own value: `updated_at` of these tables is derived on each node (decision 甲, issue #2020), left out of every check of "the same" (negative controls);
 //       a paragraph row's hidden_at, set to each node's own now() when the body loses the paragraph, is compared only for whether it is set (negative
 //       controls: shown on one node and hidden on the other is red, and would pass were it left out whole);
-//       a note touched the same way is a gap of its own, pinned (a note's updated_at replicates and people see it);
+//       a note touched the same way leaves a stamp of its `touched` unit (migration 295, issue #2554: a note's updated_at replicates and people see it): both hold the
+//       time the writer wrote (negative control: without the rule's trigger the node that takes the bundle keeps its own);
 //   T3  every table of the rule: a paragraph row (its task), a function reference (its config keys), a person's module settings (its key "<actor>/<tag>").
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 
@@ -222,30 +223,38 @@ describe.skipIf(!isTestDatabase())("updated_at follows the stamps (migration 232
     await expectSame(a, b, "hidden_at left out whole", leftOutWhole); // why it is "set or not": left out, the difference would pass in silence
   }, 300_000);
 
-  // A NOTE's updated_at is replicated (a function of its stamps, migration 206) and people see it (the canvas list, "recently changed", exports). Three writes
-  // touch a note's updated_at without a unit, the same gap as T2 (issue #2020, found while answering it; services/canvasNodes.ts updateCanvas without a title,
-  // services/boardWrites.ts when cards move, services/functionRefs.ts touchTag). The decision 甲 does not cover notes (nothing else gives a note's time), so it is
-  // pinned until the owner decides (README of stampedMerge 「接上傳輸前必須完成」).
-  async function noteTouchedOnly() {
+  // A NOTE's updated_at is replicated (a function of its stamps, migration 206) and people see it (the canvas list, "recently changed", exports). A write that moves
+  // it without any other unit that counts (services/canvasNodes.ts updateCanvas without a title, services/boardWrites.ts when cards move, services/functionRefs.ts
+  // touchTag…) leaves a stamp of the note's `touched` unit, whose value is the time the statement wrote (migration 295; the owner's decision 乙 of issue #2554).
+  // The other writers and the scenarios on two and three nodes: noteTouchStamped.integration.test.ts.
+  async function noteTouchedOnly(options: { withoutTheRule?: boolean } = {}) {
     const { a, b } = await twoNodes();
     const canvas = await onNode(b.node, async () => (await b.call("POST", "/api/canvases", { title: "Its board", space_id: b.space })).id as string);
     await exchange(b, a);
     const at = (p: Peer) => valueOf<string>(p, `SELECT updated_at::text AS v FROM content_nodes WHERE id = $1`, [canvas]);
     const before = await at(b);
     await pause();
+    if (options.withoutTheRule) await onNode(b.node, () => seedQ(`ALTER TABLE content_nodes DISABLE TRIGGER content_nodes_written_touch`, []));
     await onNode(b.node, () => b.call("PATCH", `/api/canvases/${canvas}`, {})); // "just its updated_at so the canvas list re-sorts"
+    if (options.withoutTheRule) await onNode(b.node, () => seedQ(`ALTER TABLE content_nodes ENABLE TRIGGER content_nodes_written_touch`, []));
+    const touched = await valueOf<string>(b, `SELECT touched_at::text AS v FROM content_nodes WHERE id = $1`, [canvas]);
     expect((await exchange(b, a)).rejected).toEqual([]);
-    return { a, b, before, onB: await at(b), onA: await at(a) };
+    return { a, b, canvas, before, touched, onB: await at(b), onA: await at(a) };
   }
-  it("a note touched without a unit (a canvas PATCH with no title): it moves on the writer, as on main, and the note carries no new stamp", async () => {
-    const { before, onB, onA } = await noteTouchedOnly();
+  it("a note touched without a unit (a canvas PATCH with no title): it moves on the writer as on main, its `touched` unit carries that time, and both nodes hold it", async () => {
+    const { a, b, canvas, before, touched, onB, onA } = await noteTouchedOnly();
     expect(onB, "moved on B").not.toBe(before);
-    expect(onA, "today A keeps the time it had").toBe(before);
-  }, 300_000);
-  it.fails("a note touched without a unit, pinned: both nodes hold the same updated_at of the note (a column that replicates and people see)", async () => {
-    const { a, b, onB, onA } = await noteTouchedOnly();
-    expect(onA).toBe(onB);
+    expect(touched, "the unit holds what the statement wrote").toBe(onB);
+    expect(await quietOf(b, "content_nodes", canvas), "the stamps of the note's own units on B").toEqual({ touched: false });
+    expect(onA, "A holds B's time").toBe(onB);
     await expectSame(a, b, "a touched note");
+  }, 300_000);
+  it("a note touched without a unit, negative control: without the rule's trigger the write leaves no stamp, A keeps the time it had and the check is red", async () => {
+    const { a, b, before, touched, onB, onA } = await noteTouchedOnly({ withoutTheRule: true });
+    expect(onB, "moved on B, as on main").not.toBe(before);
+    expect(touched, "no touch was written").toBeNull();
+    expect(onA, "A keeps the time it had").toBe(before);
+    await expect(expectSame(a, b, "a touched note, without the rule"), "the note's updated_at differs").rejects.toThrow(/content_nodes/);
   }, 300_000);
 
   it("a derived attribute whose value changes, on one server: updated_at moves, and a person's later write that had not seen it is recorded as a conflict", async () => {

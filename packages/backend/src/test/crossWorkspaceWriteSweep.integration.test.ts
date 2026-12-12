@@ -176,6 +176,10 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
   let A: SweepSide; let C: SweepSide; let D: SweepSide; let E: SweepSide;
   let aObjects: SweepObjects;
   let aNeedles: string[];
+  /** The worlds of the routes that act on a rescue (helpers/rescueFromNode.ts), by "<route> <side>", built before any request runs: the node that makes the rescue
+   *  joins the workspace from a snapshot, and a request of the sweep that changes what the owner may read there (a member who leaves a space) would put rows in
+   *  that snapshot which a bundle withholds, so the ending run on the two would find them. */
+  const early = new Map<string, SweepObjects>();
 
   let aiService: Awaited<ReturnType<typeof startFakeMessagesService>> | undefined;
   beforeAll(async () => {
@@ -188,7 +192,13 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
     aObjects = await buildSweepObjects(A, "A");
     aNeedles = needlesOf(aObjects);
     writes = mountedRoutes(app, (m) => ["POST", "PUT", "PATCH", "DELETE"].includes(m)).filter((r) => !SKIP(r.path));
-  }, 120_000);
+    for (const r of writes) {
+      const content = WRITE_CONTENT[keyOf(r)];
+      if (!content || !fieldsUsed(content).has("rescue")) continue;
+      const own = ONE_PERSON.includes(keyOf(r)) ? E : D;
+      for (const [side, label] of [[own, own === E ? "E" : "D"], [C, "C"]] as const) early.set(`${keyOf(r)} ${label}`, await buildSweepObjects(side, label, fieldsUsed(content)));
+    }
+  }, 240_000);
 
   afterAll(async () => {
     workspaceSwitch.ws = ""; delete process.env.ONDEN_SECRET_KEY; delete process.env.ONDEN_AI_BASE_URL_OVERRIDE;
@@ -213,7 +223,8 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
       const content = WRITE_CONTENT[keyOf(r)];
       if (!content || NO_POSITIVE.some((e) => e.route === keyOf(r))) continue;
       const side = ONE_PERSON.includes(keyOf(r)) ? E : D;
-      const own = await buildSweepObjects(side, side === E ? "E" : "D", fieldsUsed(content));
+      const label = side === E ? "E" : "D";
+      const own = early.get(`${keyOf(r)} ${label}`) ?? await buildSweepObjects(side, label, fieldsUsed(content));
       for (const req of asList(content(own, own))) {
         const { res, path } = await send(side, r.method, r.path, req);
         if (res.status < 200 || res.status >= 300) failures.push(`${keyOf(r)} -> ${res.status} ${(await res.text()).slice(0, 200)} (${path})`);
@@ -245,7 +256,7 @@ describe.skipIf(!enabled)("cross-workspace write sweep with valid requests (real
     for (const r of writes) {
       const content = WRITE_CONTENT[keyOf(r)];
       if (!content) continue;
-      const own = mode === "cross" ? aObjects : await buildSweepObjects(C, "C", fieldsUsed(content));
+      const own = mode === "cross" ? aObjects : early.get(`${keyOf(r)} C`) ?? await buildSweepObjects(C, "C", fieldsUsed(content));
       for (const req of asList(content(own, aObjects))) {
       const { res, path } = await send(C, r.method, r.path, req);
       const echoed = [...aNeedles.filter((n) => path.includes(n) || JSON.stringify(req.json ?? "").includes(n))];

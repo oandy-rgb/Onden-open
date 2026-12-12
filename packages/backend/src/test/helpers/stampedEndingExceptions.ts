@@ -40,10 +40,6 @@ const ZEROS_WRITTEN_OUT: PinnedFinding = {
 // 「接上傳輸前必須完成」 in spine/stampedMerge/README.md.
 // ratchet:list stamped-ending-fails
 export const ENDING_FAILS: Record<string, PinnedFinding> = {
-  "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > find again meets a note whose anchors unit has two heads: refused, the heads stay; elsewhere taken; never a write without mutate":
-    ANCHOR_HEADS_FLIP,
-  "anchorsReplicated.integration.test.ts > a body write's anchors, paragraph rows and task notes on three nodes > round 3, 1: a body-only bundle makes another head the one on the stored body: the receiver's rows show that head":
-    ANCHOR_HEADS_FLIP,
   "nodeRenewal.integration.test.ts > what a snapshot names as the former ids of its source, and what a join takes from it > a former value that is not node ids with whole numbers is refused whole (join_bad_former), the source must be a node id (join_bad_source); the shell can still join after":
     ZEROS_WRITTEN_OUT,
   "nodeRenewal.integration.test.ts > what a snapshot names as the former ids of its source, and what a join takes from it > a renewed server that also holds a real foreign origin gives a snapshot (former + brought); a device that joined from a renewed server gives one too":
@@ -56,7 +52,7 @@ export const ENDING_FAILS: Record<string, PinnedFinding> = {
     ZEROS_WRITTEN_OUT,
 };
 
-// Tests meant to leave the nodes different (a bundle forged in a sender's name, a session's rows that stay on their node, a clock ahead, a node restored from a backup,
+// Tests meant to leave the nodes different (a bundle forged in a sender's name, a clock ahead, a node restored from a backup,
 // a planted bug), or that take what no node of the test sent. Say why.
 // ratchet:list stamped-ending-skipped
 export const ENDING_SKIPPED: Record<string, string> = {
@@ -80,14 +76,6 @@ export const ENDING_SKIPPED: Record<string, string> = {
     "a node restored from a backup sends under the id it had before (the receiver refuses it, bundle_own_origin_ahead, as it should): the nodes are meant to differ until it renews",
   "receivedDerivation.integration.test.ts > what a node derives from a bundle it took (batch 4a) > P1 sees a replicated write: a derivation that runs the replicated half of a body write again (blockNodes.ts syncBlockNodes, as a node would if it ran the whole local chain) is caught":
     "a wrong derivation run on the receiver on purpose (it writes a paragraph's tag mark the sender never wrote), to show the check sees it: the nodes are meant to differ",
-  "sessionsStayOnTheirNode.integration.test.ts > nothing of a temporary session leaves the node it was opened on > a session that ran out: its membership is cleared by the next opening (the way the product does), and still nothing of it reaches B":
-    "a temporary session's rows stay on the node it was opened on, on purpose: that node holds a membership stamp the other never gets",
-  "sessionsStayOnTheirNode.integration.test.ts > nothing of a temporary session leaves the node it was opened on > a session that still lives: the same (its rows are out of the scope of what a bundle carries)":
-    "a temporary session's rows stay on the node it was opened on, on purpose: that node holds a membership stamp the other never gets",
-  "sessionsStayOnTheirNode.integration.test.ts > nothing of a temporary session leaves the node it was opened on > an ended session: B holds its note and the stamps of its writes, and nothing of the session itself":
-    "a temporary session's rows stay on the node it was opened on, on purpose: that node holds a membership stamp the other never gets",
-  "sessionsStayOnTheirNode.integration.test.ts > nothing of a temporary session leaves the node it was opened on > on the wire: neither a snapshot nor a bundle (nor a digest) carries the session's id anywhere but as the author of a stamp, and the digests of the two nodes agree":
-    "a temporary session's rows stay on the node it was opened on, on purpose: that node holds a membership stamp the other never gets",
   "stampSaw.integration.test.ts > what a stamp says its writer had seen > the unit-level reader and writer > a merged move is not written to the structure log (kept as it is: the log is this device's own history, and a line for a change from another device is for batch 2b)":
     "the test merges units it wrote by hand (mergeUnitsIntoWorkspace), from no node: there is no other node to end anything with",
   "stampSaw.integration.test.ts > what a stamp says its writer had seen > the unit-level reader and writer > a value from before stamps survives a write that was made over a different value (it never saw it)":
@@ -113,7 +101,7 @@ export const ENDING_SKIPPED: Record<string, string> = {
   "stampedBundleTwoProcess.integration.test.ts > change bundles between three processes > A↔B and A↔C, twice: the same digest in all three; a bundle twice changes nothing; a sender nobody admitted is refused":
     "the exchanges happen in three worker processes, each with its own database (helpers/stampedBundleWorker.ts): this process cannot reach them to end them; the test itself compares the digests of all three after exchanging twice",
   "stampedInbox.integration.test.ts > a tag of the same name made on both nodes > made here through the API while the bundle is taken: refused at its segment, the earlier segments stay, (i)–(iv) hold":
-    "the test keeps copies of B under B's node id (one takes the smaller bundle that (i) compares with, one the whole bundle in one piece) while B writes on: copies of one node that differ, as a backup restored without a new id would (bundle_sender_restored, bundle_stamp_clash); the test itself compares B with each copy, and the two nodes after the sender's next bundle. Waits for the owner's rule for two tags of one name under one parent (spine/stampedMerge/README.md 「接上傳輸前必須完成」): once two such tags are both kept, nothing is refused, the test asserts the bundle taken and needs no copy",
+    "the test keeps copies of B under B's node id (one takes the smaller bundle that (i) compares with, one the whole bundle in one piece) while B writes on: copies of one node that differ, as a backup restored without a new id would (bundle_sender_restored, bundle_stamp_clash); the test itself compares B with each copy, and the two nodes after the sender's next bundle. Two tags of one name under one parent under two ids are what the owner's rule of 2026-12-09 leaves (issue #2553: one person's tag made on two nodes is one row by its derived id; two people's tags, and a node whose derived id was taken, make two ids, spine/stampedMerge/README.md 「接上傳輸前必須完成」): once that is settled too, nothing is refused, the test asserts the bundle taken and needs no copy",
   "stampedInbox.integration.test.ts > what the rehearsal cannot see: refused once an earlier segment is in (pinned as it is) > a segment that leans on an earlier one and is refused for its own sake: the earlier segment stays, (i)–(iv) hold":
     "the test keeps copies of B under B's node id (one takes the smaller bundle that (i) compares with, one the whole bundle in one piece) while B writes on: copies of one node that differ, as a backup restored without a new id would (bundle_sender_restored, bundle_stamp_clash); the test itself compares B with each copy, and the two nodes after the sender's next bundle. Waits for an ending that leaves a test's comparison copies out (issue #2337); the refusal it pins is kind 2 of spine/stampedMerge/README.md, made only by a sender of another version",
   "stampedInbox.integration.test.ts > what the rehearsal cannot see: refused once an earlier segment is in (pinned as it is) > two rows of the bundle in two segments clash on a key no source declares: the first segment stays, (i)–(iv) hold":

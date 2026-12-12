@@ -24,6 +24,7 @@ import { isWorkspaceOwner } from "../spine/authority.js";
 import { nativeBypassEnabled } from "../nativeBypass.js";
 import type { ActorCtx } from "../types.js";
 import { ActorAdminError } from "./actors.js";
+import { joinedACentre, removeDevicesOfPreviousOwner } from "./peerAdmission.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { SYSTEM_EXTERNAL_ID } from "../spine/systemActor.js";
 
@@ -57,6 +58,11 @@ export async function transferOwnership(
     if (input.confirmName !== target.name) {
       throw new ActorAdminError(400, { error: "confirm_name_mismatch", detail: "type the new owner's name exactly to confirm" });
     }
+    // The owner is each node's own (not carried by sync): a device that joined a centre keeps the owner it joined under, so the workspace is handed
+    // over on the centre, where the transfer removes the previous owner's devices below.
+    if (await joinedACentre(workspaceId)) {
+      throw new ActorAdminError(409, { error: "owner_transfer_on_device", detail: "hand the workspace over on the server this computer syncs with" });
+    }
 
     await mutate({
       actor, workspaceId,
@@ -72,6 +78,8 @@ export async function transferOwnership(
         // this transaction.
         await q(`SELECT set_config('onden.owner_transfer', $1, true)`, [target.id]);
         await q(`UPDATE workspaces SET owner_actor_id = $2 WHERE id = $1`, [workspaceId, target.id]);
+        // the previous owner's devices stop with the hand-over: they would hold the previous owner for ever (peerAdmission.ts)
+        await removeDevicesOfPreviousOwner(workspaceId);
       },
     });
     return { ok: true as const, owner_id: target.id, previous_owner_id: current };

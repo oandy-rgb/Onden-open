@@ -27,7 +27,7 @@ export const EXTERNAL_EVENT_NOTE_NAMESPACE = "7c1f2a9e-5b3d-4e8a-9c46-2d0b1a8f6e
 export const externalEventNoteIdName = (eventId: string): string => `external-event:${eventId}`;
 /** The namespace the ids of things Onden makes by itself are derived in (migration 201): the capture and skills tags, the
  *  site-settings tag and note, a workspace's default and system spaces, a person's personal space, the next occurrence of
- *  a recurring task and an RSS article. uuid v5 of `derivedIdName(...)` here, the same mechanism as a day note's id
+ *  a recurring task, an RSS article and a tag a person makes. uuid v5 of `derivedIdName(...)` here, the same mechanism as a day note's id
  *  (`DAY_NOTE_NAMESPACE`): two devices that each make one of these while offline make it with the same id, so a merge
  *  sees one row. A random v4, never change it: existing rows are found by this derivation. Migration 201 repeats it in SQL
  *  (`onden_uuid5`). */
@@ -48,6 +48,12 @@ export const derivedIdName = {
   rssArticle: (subscriptionId: string, guid: string): string => `rss-article/${subscriptionId}/${guid}`,
   /** The paragraph row (block_nodes) of an anchor: two nodes that each make the row for the same anchor make the same row (anchors proposal 2026-11-16, step 3). */
   blockNode: (workspaceId: string, anchorId: string): string => `block-node/${workspaceId}/${anchorId}`,
+  /** A tag a person makes, by its place, its name and who makes it (the owner's decision of 2026-12-09, issue #2553): ONE person who makes 「期中考」 under one
+   *  parent on two devices before they exchange makes ONE tag, and the merge joins what each device wrote on it field by field. Two people make two tags (the
+   *  rule for that is not done: the unique index on live tag names refuses such a bundle). `name` as stored (NFC, exact case: that index compares it so);
+   *  `parentId` null at the root; `creatorId` the maker's actor id. Taken already on this device (a tag of that name trashed, or renamed since): a random id,
+   *  as a day note does. */
+  tag: (workspaceId: string, parentId: string | null, name: string, creatorId: string): string => `tag/${workspaceId}/${parentId ?? ""}/${creatorId}/${name}`,
 };
 /** The title of the note a space's tasks with no day are written into. */
 export const TASKS_NOTE_TITLE = "任務";
@@ -154,12 +160,19 @@ export const DEVICE_NAME_MAX = 80;
  *    never     joined, no exchange yet          synced    the last one went through
  *    retrying  no answer; tried again by itself waiting   refused for a reason that may end by itself; asked again by itself
  *    stopped   refused for a reason the owner has to act on; nothing runs by itself until a sync by hand goes through */
-export type PeerHubSync = { standing: "never" | "synced" | "retrying" | "waiting" | "stopped"; lastSyncAt: string | null; refusal: string | null; nextTryAt: string | null };
+export type PeerHubSync = {
+  standing: "never" | "synced" | "retrying" | "waiting" | "stopped"; lastSyncAt: string | null; refusal: string | null; nextTryAt: string | null;
+  /** The titles of the notes the server's last bundle got stuck on here (backend services/stuckBundle.ts; "" for a note without one), while the last refusal is
+   *  `bundle_derivation_failed` and it was this computer that could not take it; null otherwise (the server could not take this computer's: `refusal` alone). */
+  stuckOn: string[] | null;
+};
 /** One of the owner's devices on the server's list (backend services/peerAdmission.ts listMyDevices; frontend settings/MyDevicesSetting.tsx). `id` is only the
  *  handle of its buttons, never shown; `refusal` only picks a sentence. */
 export type PeerDevice = {
   id: string; name: string; kind: "desktop" | "browser" | "server";
   standing: "joining" | "synced" | "refused" | "two_copies" | "restored"; lastSyncAt: string | null; refusal: string | null;
+  /** The titles of the notes this device's last bundle got stuck on on this server (backend services/stuckBundle.ts; "" for a note without one), null when nothing is stuck. */
+  stuckOn: string[] | null;
 };
 /** Where the jobs with outside effects run (feeds, outside calendars, push reminders, the task scheduler; backend services/dutyNode.ts dutyState). On a desktop:
  *  `here` (it took them over) or `server`, with how many whole days its server has been out of reach (`serverAwayDays`, null while it is reachable). On a

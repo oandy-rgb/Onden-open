@@ -56,8 +56,10 @@ type Row = {
  *  is replicated, so the writer's node already wrote it and the bundle carried it (a second task for one `- [ ] x {task}` line otherwise). */
 export async function syncBlockNodes(change: {
   workspaceId: string; noteId: string; markdown: string; actor: ActorCtx; eventId: string;
+  /** Pairs of anchors two devices minted for one paragraph apart, read before this save settled the anchors unit (stampedMerge concurrentTwinAnchors; A43). */
+  twinAnchors?: ReadonlyArray<readonly [string, string]>;
 }): Promise<{ retagged: ReadonlySet<string>; body: string }> {
-  const { workspaceId, noteId, markdown, actor, eventId } = change;
+  const { workspaceId, noteId, markdown, actor, eventId, twinAnchors = [] } = change;
   const none = { retagged: new Set<string>(), body: markdown };
   // Too long to read: the block nodes stay as they are (BLOCK_PARSE_MAX) —
   // never silently: logged here; the editor shows the note is too long (B2).
@@ -206,7 +208,20 @@ export async function syncBlockNodes(change: {
     if (stillWritten.has(row.block_ref) && !row.hidden) wordlessBlockIds.push(row.id);
   }
   await dropUnusedAutoTags(workspaceId, new Set([...before].filter((t) => !stillUsed.has(t))), actor);
-  await tasks?.syncLines({ workspaceId, noteId, actor, lines: taskLines });
+  // Two anchors minted for one new paragraph on two devices (sync-stage1-remaining A43; the owner's (a), 2026-11-22): `twinAnchors` names such pairs from the heads
+  // of the note's anchors unit (writes that never saw each other), read before this save settled them; a person's own removal of a line with the same words is
+  // never one. The text the note showed had that paragraph ONCE: one of the two rows shown, the other hidden (two lines with the same words in two paragraphs are
+  // both shown: never twins). The hidden row's task is read as one with the shown row's (spine/stampedMerge/twins.ts, the same pairs);
+  // this save ends the heads, so it writes the pair down with the twin task as it puts that task in the trash (blockTasks.ts): a node that never held the two
+  // heads finds the pair by it.
+  const rowOfAnchor = new Map(rows.map((row) => [row.block_ref, row] as const));
+  const twins = new Map(twinAnchors.flatMap(([x, y]) => {
+    const [rx, ry] = [rowOfAnchor.get(x), rowOfAnchor.get(y)];
+    if (!rx || !ry || rx.hidden === ry.hidden || rx.detached_note_id !== null || ry.detached_note_id !== null) return [];
+    const [twin, kept] = rx.hidden ? [rx, ry] : [ry, rx];
+    return present.has(twin.block_ref) ? [] : [[twin.id, kept.id] as const];
+  }));
+  await tasks?.syncLines({ workspaceId, noteId, actor, lines: taskLines, twins });
   // Syncing task lines may save this note again, inside this save (storedBodyToDerive says when): the caller derives from the body as stored then.
   const body = tasks && taskLines.length > 0 ? await storedBodyToDerive(workspaceId, noteId, markdown) : markdown;
   // A paragraph that says it is a card is one (its own reference, remembered as made by the word). Taking the word out takes that

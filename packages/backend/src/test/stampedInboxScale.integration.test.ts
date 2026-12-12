@@ -19,6 +19,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { bundleOf, readHave } from "../spine/stampedBundle.js";
 import { applyChangeBundle, receiveChangeBundle } from "../spine/stampedImport.js";
 import { stampTransaction } from "../spine/stamps.js";
+import { holdWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../spine/stampedMerge/dbRows.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
@@ -142,8 +143,13 @@ async function threeBundles(n: number): Promise<Record<"new" | "subtree" | "dele
     await q(`UPDATE content_nodes SET space_id = $3 WHERE workspace_id = $1 AND (id = $2 OR parent_id = $2)`, [a.ws, folder, spaceB]);
   });
   const subtree = await takeBoth(a, b, "a folder of 1,000 notes moved to another space");
-  // 6: the n new notes deleted for good
-  for (let at = 0; at < made.length; at += 1_000) await stamped(a, async () => { await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [a.ws, made.slice(at, at + 1_000)]); });
+  // 6: the n new notes deleted for good, as this node's own purge makes it: the delete is handed the rows that hang on them first (their tags and attributes;
+  // dbRows.ts holdWhatHangsOnOwnPurge, as helpers/stampedBundleWorld.ts purgeAsOwner)
+  for (let at = 0; at < made.length; at += 1_000) await stamped(a, async () => {
+    const ids = made.slice(at, at + 1_000);
+    await holdWhatHangsOnOwnPurge(a.ws, ids, await readWhatHangsOnOwnPurge(a.ws, ids));
+    await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [a.ws, ids]);
+  });
   const deleted = await takeBoth(a, b, `${n} notes deleted for good`);
   return { new: created, subtree, deleted };
 }

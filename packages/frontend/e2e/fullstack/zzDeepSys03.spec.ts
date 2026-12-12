@@ -8,7 +8,7 @@
 // C. offline body edit of an existing note; on replay PATCH gets 401 (session
 //    expired): the write must stay pending (not "rejected"), then drain.
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
-import { ready, openQuickCapture, saveQuickCapture, ensureInbox, BASE, H, expectOffline, expectPending, pendingCount } from "./helpers";
+import { ready, openQuickCapture, saveQuickCapture, ensureInbox, BASE, H, expectOffline, expectOfflineReady, expectPending, pendingCount } from "./helpers";
 // Rewritten 2026-11-18 for the current flows: a quick capture lands in the inbox and the box stays open after saving
 // (docs/decisions/quick-capture-inbox.md; helpers saveQuickCapture), the server is read through the API (no database access, so it also runs on the
 // cloud stack), and the written rules are the offline queue's (docs/agents/decisions-offline-account.md: a refused write keeps its input in the recovery
@@ -58,7 +58,10 @@ test("SYS-03: dependent replay, refused create, lost response, 401", async ({ pa
   await ensureInbox(page); // an offline capture needs the inbox's tag to exist already (helpers ensureInbox)
   await ready(page, "/?view=notes");
   await settle(page);
-  await page.waitForTimeout(2000); // the lazily loaded capture box has to be in before the network goes (the offline cold-start limit, decisions-offline-account.md)
+  // Every screen that loads on use has to be on the device before the network goes (lib/offlineWarmup.ts): the capture box, and
+  // what opening and editing a note pulls in. A fixed wait went offline before the warm-up had finished now and then; the
+  // note's next screen then failed to load, the whole app became "Not available offline yet" and the queue badge read 0.
+  await expectOfflineReady(page);
 
   // ── A ── offline: capture A and B, then edit A's body (a PATCH that depends on A's create).
   await goOffline(page, context);

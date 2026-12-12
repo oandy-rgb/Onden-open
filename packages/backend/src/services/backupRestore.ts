@@ -147,6 +147,7 @@ import { editEventSql } from "./history/index.js";
 import type { RestoreMode, RestoreMovePreview, RestoreParentNote, RestorePreview, RestoreReport } from "@onden/contract";
 import { liveNodeSql, liveTagNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
 import { isCanvas, isTag } from "@onden/markdown/contract";
+import { namingNotesFollow } from "./spaces.js";
 
 /** The `_task_*` values an ordinary note may keep on itself (it was a task by its tag until 2026-11-12; the values
  *  stay as inert data, see migration 191), with what the Tasks page could write: only these come back from a backup,
@@ -1238,6 +1239,15 @@ async function placeable(run: RestoreRun, actor: ActorCtx, parentId: string | nu
   }
 }
 
+/** Whether the note a backed-up row names as its parent is here: a row of the backup, or a note of this workspace in any state. Since
+ *  migration 265 a parent_id keeps the id its writer wrote, and a parent that is not here reads as none: another device deleted it for good,
+ *  and a backup made after that holds a task whose host is nowhere. Such a task comes back with no host (a standalone task), as every reader
+ *  reads it; a host that is here but where this restore cannot place it still skips the task (placeable). */
+async function hostIsHere(run: RestoreRun, parentId: string): Promise<boolean> {
+  if (run.itemIds.has(parentId)) return true;
+  return !!await db.selectFrom("content_nodes").select("id").where("id", "=", parentId).where("workspace_id", "=", run.workspaceId).executeTakeFirst();
+}
+
 /** The newest creation time among the notes that already reference an
  *  ownerless file `item` names (ownerlessReferences), or null. The restored
  *  note is stored just after it if the backup dates it earlier, so it is
@@ -1301,7 +1311,8 @@ async function restoreNote(run: RestoreRun, actor: ActorCtx, item: Item): Promis
   // A task with no host note (a standalone task) comes back through
   // createNote like a note: its body, every `_task_*` field and its other
   // tags and attributes are its own; only #task and the fields are system rows.
-  const standalone = !!item.task && !item.parent_id && !lineTaskFallback;
+  // A host that is not here reads as none (hostIsHere): the task is one with no host, not one to skip.
+  const standalone = !!item.task && !lineTaskFallback && !(item.parent_id && await hostIsHere(run, item.parent_id));
   if (item.task && !standalone) {
     // A task made in Tasks: a task again, under its host.
     if (!parentId) { report.skipped.tasks++; return; }
@@ -1309,7 +1320,7 @@ async function restoreNote(run: RestoreRun, actor: ActorCtx, item: Item): Promis
     // update, which would mint the next occurrence of a finished repeating
     // task that the backup already holds.
     const fields = taskFieldsOfAttributes(full.attributes);
-    await createTaskNode({ ...fields, workspaceId, actor, hostId: parentId, spaceId: noteSpace, id: newId, title: full.title, uiContext: "backup.restore" });
+    await createTaskNode({ followNamingNotes: namingNotesFollow, ...fields, workspaceId, actor, hostId: parentId, spaceId: noteSpace, id: newId, title: full.title, uiContext: "backup.restore" });
     // Its body, tags and the other attributes were written on the task node itself: they come back with it.
     await restoreTaskBody(run, actor, newId, full);
     await restoreOwnContent(run, actor, item, action, full, newId);

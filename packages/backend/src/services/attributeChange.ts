@@ -97,6 +97,9 @@ export type AttributeChange = {
   /** Extra payload fields (which tag default wrote it, …). */
   payload?: Record<string, unknown>;
   triggeredBy?: string;
+  /** A removal when this node holds no row of the key: the value read is another row's (a task line two devices each made, read as one task:
+   *  services/tasksStore.ts), so the removal is written all the same, as a removal stamp of this row, the later write from then on. */
+  removeWhatIsShown?: boolean;
   /** Writes that belong to this event (a conflict record). */
   within?: (ctx: {
     eventId: string; previous: AttributeState | null; previousUpdatedAt: string | null; row: AttributeState | null;
@@ -194,7 +197,7 @@ export async function recordAttributeChange(change: AttributeChange): Promise<At
         source: next.source ?? (previous ? writableSource(previous.source) : PERSON_SOURCE),
       };
     } else {
-      if (!previous) {
+      if (!previous && !change.removeWhatIsShown) {
         // Nothing to remove, nothing written: but an explicit removal still answers only to someone who may remove,
         // so "not there" and "not yours" cannot be told apart by who is asking (the key's rule included: storeAttributeState's).
         if (change.rule === "always") {
@@ -231,6 +234,8 @@ export async function recordAttributeChange(change: AttributeChange): Promise<At
         if (!row) {
           // The trigger leaves a derived row's removal alone; if the row was stamped at creation, say it is gone.
           if (previous && !STAMPED_SOURCES.includes(previous.source ?? "")) await tombstoneStampedAttribute(workspaceId, nodeId, key);
+          // a value read from another row (a twin task's: services/tasksStore.ts) is removed by a removal of this one, newer than what is read
+          if (!previous && change.removeWhatIsShown) await putAttributeStamp(workspaceId, nodeId, key, true);
         }
         if (row && change.inheritedAtCreation && !STAMPED_SOURCES.includes(row.source ?? "")) await putAttributeStamp(workspaceId, nodeId, key, false);
         await change.within?.({

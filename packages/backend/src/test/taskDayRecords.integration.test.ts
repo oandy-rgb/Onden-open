@@ -7,7 +7,7 @@
 //   * focus records: begin, end (with the sentence into the day's note and under
 //     the task), fix, and a day's list, each person's own.
 // SAFETY: only runs against a *_test database; skips otherwise.
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { DAY_NOTE_NAMESPACE, dayNoteIdName } from "@onden/markdown";
@@ -154,6 +154,9 @@ describe.skipIf(!isTestDatabase())("day-timeline data (DB)", () => {
       note = await newNote(day, "今天\n");
       taskId = (await json<{ id: string }>(await send("/tasks", "POST", { title: "寫報告", into: { note_id: await newNote(`專注 ${randomUUID().slice(0, 6)}`) } }))).id;
     });
+    // each test starts with none of the person's records: a record with a later one of the same person after it counts as ended when that one began
+    // (decision 4.4, spine/stampedMerge/rules/focus.ts), so another test's records would end this one's, in whichever order the tests run
+    beforeEach(async () => { await seedQ(`DELETE FROM focus_sessions WHERE actor_id = $1`, [actor.id]); });
     const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
     // Up to n minutes ago, but never before today began: a focus is written into the
     // diary of the day it began, so a start that falls on yesterday (a run in the

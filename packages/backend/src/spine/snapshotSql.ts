@@ -8,7 +8,7 @@ import { inTransaction } from "../db.js";
 import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
 import type { DerivedColumns, DerivedHow, Scope, SnapshotSpec } from "./snapshotTables.js";
-import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS, comparedSql, stampMayLeaveSql, wholeWorkspace } from "./snapshotTables.js";
+import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS, comparedSql, goneOutOfScopeSql, stampMayLeaveSql, wholeWorkspace } from "./snapshotTables.js";
 
 export type ScopeFactory = (params: unknown[]) => Scope;
 
@@ -31,6 +31,27 @@ export async function carriedColumns(spec: SnapshotSpec): Promise<string[]> {
   const cols = r.rows.map((c) => c.column_name).filter((c) => !(spec.exclude ?? []).includes(c));
   columnCache.set(spec.table, cols);
   return cols;
+}
+
+const emptiedCache = new Map<string, Set<string>>();
+
+/**
+ * The `deferred` columns of `spec.table` a row is written WITHOUT, until every row is in: only those a foreign key checks, which would refuse an id whose row comes
+ * later. A deferred column with no foreign key (content_nodes.parent_id since migration 265: it keeps the id as written, whether or not that row is here) is
+ * written as carried: its empty value is a real one (a parent's: the top), and a row standing there for a moment meets the unique keys of the rows that are
+ * there (two tags of one name under different parents met under none: content_nodes_class_tag_workspace_parent_title_uq). Its `refs` item or its
+ * unit still writes it once every row is in, as before: what a deferred column ends with does not change, nor what travels.
+ */
+export async function columnsEmptyUntilAllIn(spec: SnapshotSpec): Promise<Set<string>> {
+  const hit = emptiedCache.get(spec.table);
+  if (hit) return hit;
+  const deferred = spec.deferred ?? [];
+  const checked = deferred.length === 0 ? [] : (await snapshotRows<{ column_name: string }>(
+    `SELECT a.attname AS column_name FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY(k.conkey)
+      WHERE k.contype = 'f' AND k.conrelid = to_regclass(quote_ident(current_schema()) || '.' || quote_ident($1)) AND a.attname = ANY($2::text[])`, [spec.table, deferred])).rows.map((r) => r.column_name);
+  const out = new Set(checked);
+  emptiedCache.set(spec.table, out);
+  return out;
 }
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -133,12 +154,12 @@ export async function rowsOutsideScope(tables: readonly string[], workspaceId: s
   return left;
 }
 
-/** Write a row a bundle carries that this database does not hold, with the values a snapshot carries, the deferred columns (a parent) empty (the units' write-back sets them once every row is in) and the placeholders of columns a snapshot never carries. A row that is there is left as it is. */
+/** Write a row a bundle carries that this database does not hold, with the values a snapshot carries, the deferred columns a foreign key checks empty (columnsEmptyUntilAllIn; the units' write-back sets every deferred column once every row is in) and the placeholders of columns a snapshot never carries. A row that is there is left as it is. */
 /** Returns how many rows it made: 0 when a unique key of the table already holds the row (ON CONFLICT DO NOTHING; a bundle decides what that means, dbRows.ts). */
 export async function insertCarriedRow(table: string, workspaceId: string, values: Record<string, unknown>): Promise<number> {
   const spec = snapshotSpecOf(table);
   const cols = await carriedColumns(spec);
-  const deferred = new Set(spec.deferred ?? []);
+  const deferred = await columnsEmptyUntilAllIn(spec);
   const placeholders = Object.entries(spec.placeholders ?? {});
   const ws = cols.includes("workspace_id") ? `WHERE r.workspace_id = $2` : "";
   const r = await snapshotRows(
@@ -303,24 +324,26 @@ export async function readStampsOf(workspaceId: string, pairs: { label: string; 
 }
 
 /** Every stamp of a row that is not in the table: its tombstone (a deleted row's stamp stays), and the live stamps of a row that was never made here because it
- *  hangs on a note this node deleted for good (rule 4.9, stampedMerge/dbRows.ts) or the keys a delete left: the same stamps a change bundle sends as `tombstone`
- *  items (spine/stampedBundle.ts), so a node that joins holds every stamp its source holds (review of the snapshot-source batch, round 1, A1). The digest counts
- *  the same set (computeSnapshotDigest). After `after` (label, row key, field), in that order. NOT cut by any
- *  reader's scope: fine for the owner's whole-workspace copy; before an export for a limited reader the ids of rows the reader cannot
+ *  hangs on a note this node deleted for good (rule 4.9, stampedMerge/dbRows.ts) or the keys of a JSON column its delete had not held: the same stamps a change bundle
+ *  sends as `life` items (spine/stampedBundle.ts), so a node that joins holds every stamp its source would send it (review of the snapshot-source batch, round 1, A1).
+ *  A row whose key names a note, space or person this node holds and `scopeOf`'s reader may not read is left out, as the bundle withholds it (snapshotTables.ts
+ *  goneOutOfScopeSql, one rule). The digest counts the same set (computeSnapshotDigest). After `after` (label, row key, field), in that order. Not cut by any
+ *  other column: fine for the owner's whole-workspace copy; before an export for a limited reader the ids of rows the reader cannot
  *  read must not appear here (guards/snapshotLimitedScope.guard.test.ts).
  */
 export async function readTombstoneChunk(
-  spec: SnapshotSpec, workspaceId: string, label: string, after: string[] | null, limit: number,
+  spec: SnapshotSpec, workspaceId: string, label: string, scopeOf: ScopeFactory, after: string[] | null, limit: number,
 ): Promise<WireStamp[]> {
   const def = spec.stamps!.find((d) => d.label === label)!;
   const params: unknown[] = [workspaceId, label];
+  const goneOut = goneOutOfScopeSql(label, "s.row_key", scopeOf(params));
   let cursor = "";
   if (after) cursor = ` AND (s.row_key COLLATE "C", s.field COLLATE "C") > ($${params.push(after[0])}::text, $${params.push(after[1])}::text)`;
   params.push(limit);
   const r = await snapshotRows<WireStamp>(
     `SELECT ${STAMP_COLUMNS} FROM sync_stamps s
       WHERE s.workspace_id = $1 AND s.table_name = $2 AND ${stampMayLeaveSql()}${cursor}
-        AND NOT EXISTS (SELECT 1 FROM ${quote(spec.table)} t WHERE ${def.when ? `(${def.when}) AND ` : ""}${def.rowKey} = s.row_key)
+        AND NOT EXISTS (SELECT 1 FROM ${quote(spec.table)} t WHERE ${def.when ? `(${def.when}) AND ` : ""}${def.rowKey} = s.row_key) AND NOT ${goneOut}
       ORDER BY s.row_key COLLATE "C", s.field COLLATE "C" LIMIT $${params.length}`, params);
   return r.rows;
 }
@@ -392,7 +415,7 @@ export async function computeSnapshotDigest(workspaceId: string, scopeOf: ScopeF
              FROM sync_stamps s
             WHERE s.workspace_id = $1 AND s.table_name = ${label} AND ${stampMayLeaveSql()}
               AND (EXISTS (SELECT 1 FROM inscope i WHERE i.k = s.row_key)
-                   OR NOT EXISTS (SELECT 1 FROM every e WHERE e.k = s.row_key))) r`, sp)).rows[0]!;
+                   OR (NOT EXISTS (SELECT 1 FROM every e WHERE e.k = s.row_key) AND NOT ${goneOutOfScopeSql(def.label, "s.row_key", sscope)}))) r`, sp)).rows[0]!;
       stamps += r.n;
       stampAgg += `${def.label}=${r.agg};`;
     }

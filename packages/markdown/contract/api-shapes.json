@@ -138,6 +138,7 @@
     "GET /api/bootstrap [full]": {
       "status": 200,
       "shape": {
+        "actor_id": "string",
         "actor_is_owner": "boolean",
         "attributes": [
           {
@@ -454,6 +455,7 @@
     "GET /api/bootstrap [lean2 decoded]": {
       "status": 200,
       "shape": {
+        "actor_id": "string",
         "actor_is_owner": "boolean",
         "attributes": [
           {
@@ -772,6 +774,7 @@
     "GET /api/bootstrap [lean2 wire]": {
       "status": 200,
       "shape": {
+        "actor_id": "string",
         "actor_is_owner": "boolean",
         "attribute_groups": [
           [
@@ -1090,6 +1093,7 @@
     "GET /api/bootstrap [lean]": {
       "status": 200,
       "shape": {
+        "actor_id": "string",
         "actor_is_owner": "boolean",
         "attributes": [
           {
@@ -1408,6 +1412,7 @@
     "GET /api/bootstrap [slim]": {
       "status": 200,
       "shape": {
+        "actor_id": "string",
         "actor_is_owner": "boolean",
         "attributes": [
           {
@@ -2122,6 +2127,14 @@
           }
         ],
         "earlier_day": "null"
+      }
+    },
+    "GET /api/history/rescues": {
+      "status": 200,
+      "shape": {
+        "rows": [
+          "unknown"
+        ]
       }
     },
     "GET /api/import/sources": {

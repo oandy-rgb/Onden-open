@@ -1044,8 +1044,9 @@ describe.runIf(isTestDb)("a failure without a refusal while planning, and other 
 });
 
 describe.runIf(isTestDb)("a tag of the same name made on both nodes", () => {
-  /** Two honest nodes of one version: a live tag may not share its name with another under the same parent (content_nodes_class_tag_workspace_parent_title_uq), the
-   *  tags' ids are random (services/tagWrites.ts), and no rule of the merge settles two of them. The receiver makes the tag through the API after the rehearsal, before
+  /** A live tag may not share its name with another under the same parent (content_nodes_class_tag_workspace_parent_title_uq). A tag's id is its place, name and
+   *  maker (derivedIdName.tag, issue #2553), so one person's tag made on both nodes is one row (the next test); what is left are two such tags under two ids
+   *  (two people's, or a node whose derived id was taken made one under a random id, as the ids given here stand for). The receiver makes the tag through the API after the rehearsal, before
    *  the segment that brings the sender's: that segment is refused, the segments before it stay. Pinned as it is, with (i)–(iv). */
   it("made here through the API while the bundle is taken: refused at its segment, the earlier segments stay, (i)–(iv) hold", async () => {
     const { a, b } = await twoPeers();
@@ -1062,17 +1063,24 @@ describe.runIf(isTestDb)("a tag of the same name made on both nodes", () => {
     });
   }, 300_000);
 
-  /** The same two tags made apart, before any exchange, and the bundle taken in one piece: refused, and so is every bundle after it, for the sender sends that row
-   *  each time, until someone renames one of the tags. What should happen (the names rule shows two such tags as "name (2)" and keeps both) is the owner's to decide:
-   *  README of spine/stampedMerge, 「接上傳輸前必須完成」. Fails today. */
-  it.fails("made on both nodes before they exchange: the bundle is taken and both tags kept (fails today: bundle_unique_clash for every bundle)", async () => {
+  /** The same two tags made apart by one person, before any exchange (issue #2553, the owner's rule of 2026-12-09): a tag's id is its place, name and
+   *  maker (derivedIdName.tag), so both nodes made ONE row, and the bundle is taken, in one piece and in segments alike, with one tag on the receiver.
+   *  Was `it.fails` (bundle_unique_clash for every bundle) while tags had random ids. The rest of the rule: stampedSameNameTags.integration.test.ts. */
+  it("made on both nodes before they exchange: the bundle is taken, in one piece and in segments, and the two are one tag", async () => {
     const { a, b } = await twoPeers();
-    await onNode(a.node, () => a.call("POST", "/api/tags", { name: "期中考", id: "f0000002-0000-4000-8000-0000000000a7" }));
-    await onNode(b.node, () => b.call("POST", "/api/tags", { name: "期中考", id: "f0000003-0000-4000-8000-0000000000a7" }));
+    const madeA = await onNode(a.node, () => a.call("POST", "/api/tags", { name: "期中考" })) as { id: string };
+    const madeB = await onNode(b.node, () => b.call("POST", "/api/tags", { name: "期中考" })) as { id: string };
+    expect(madeB.id, "one id on both nodes").toBe(madeA.id);
     const pages = await pagesFor(a, b);
-    await onNode(b.node, () => applyChangeBundle(b.ws, bundleOf(pages)));
-    const tags = await onNode(b.node, async () => (await q(`SELECT id FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = '期中考' AND deleted_at IS NULL`, [b.ws])).rows.length);
-    expect(tags).toBe(2);
+    const inSegments = await copyOf(b, "b-segments");
+    const now = Date.now();
+    await withNowAt(now, () => onNode(b.node, () => applyChangeBundle(b.ws, bundleOf(pages))));
+    await withNowAt(now, () => onNode(inSegments.node, () => receiveChangeBundle(inSegments.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 } })));
+    for (const p of [b, inSegments]) {
+      const tags = await onNode(p.node, async () => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = '期中考' AND deleted_at IS NULL`, [p.ws])).rows.map((r) => r.id));
+      expect(tags, p.name).toEqual([madeA.id]);
+    }
+    await expectBitIdentical(inSegments, b, "segments and one piece");
   }, 300_000);
 });
 

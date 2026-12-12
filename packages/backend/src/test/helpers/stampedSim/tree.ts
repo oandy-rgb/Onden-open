@@ -22,7 +22,7 @@ import { type Store, createRow, effectiveUnit, rowKeys, rowOf, storeText, writeF
 import { type Json, type Stamp, type Unit, stampKey } from "../../../spine/stampedMerge/unit.js";
 import { resolveMoveCycles, type ParentLink } from "../../../spine/stampedMerge/rules/moveCycle.js";
 import { trashOrphanedChildren, type Deletion, type TreeNote } from "../../../spine/stampedMerge/rules/trash.js";
-import { cutParents, spacesOfTree, type SpaceTreeRow } from "../../../spine/stampedMerge/rules/space.js";
+import { cutParents, spacesOfTree, type ShownParents, type SpaceTreeRow } from "../../../spine/stampedMerge/rules/space.js";
 
 export const SPACE = "space";
 export type Relation = "R1 parent × space" | "R2 note in a deleted space" | "R3 a loop after the 4.10 view" | "R4 live note under a trashed one after the 4.9 view";
@@ -42,7 +42,7 @@ export const linkOf = (s: Store, id: string): ParentLink => {
   return { note: id, parent: (win.value ?? null) as string | null, ...(from === undefined ? {} : { from }), stamp: win.stamp };
 };
 /** The parents after the 4.10 cut (rules/space.ts cutParents; the store holds every note: nothing is missing). */
-export const cutTree = (s: Store): Map<string, string | null> => cutParents(spaceRows(s), (id) => linkOf(s, id)).parents;
+export const cutTree = (s: Store): ShownParents => cutParents(spaceRows(s), (id) => linkOf(s, id)).parents;
 const spaceRows = (s: Store) => new Map<string, SpaceTreeRow>(treeNotes(s).map((id) => [id, { parent: parentOf(s, id), written: (winner(s, NOTE, id, "space") ?? null) as string | null, tag: false }]));
 /** The space each note is in: derived from the tree, as the database does after a merge (rules/space.ts). */
 export const noteSpaces = (s: Store): Map<string, string | null> => { const rows = spaceRows(s); return spacesOfTree(rows, cutParents(rows, (id) => linkOf(s, id)).parents, null); };
@@ -196,12 +196,14 @@ function hasLoop(parents: ReadonlyMap<string, string | null>): boolean {
   }
   return false;
 }
-/** The notes as the 4.9 view reads them. */
-export const treeForTrash = (s: Store): TreeNote[] => treeNotes(s).map((id) => ({ id, parent: parentOf(s, id), created: createdOf(s, NOTE, id), placed: linkOf(s, id).stamp, deleted: deletionOf(effectiveUnit(s, { table: NOTE, row: id, field: "trashed" })) }));
+/** The notes as the 4.9 view reads them (where they are is the shown tree, `cutTree`). */
+export const treeForTrash = (s: Store): TreeNote[] => treeNotes(s).map((id) => ({ id, created: createdOf(s, NOTE, id), placed: linkOf(s, id).stamp, deleted: deletionOf(effectiveUnit(s, { table: NOTE, row: id, field: "trashed" })) }));
+/** What the 4.9 view puts in the trash, on the shown tree (rules/trash.ts, the parents after the 4.10 cut: the same tree a note's space follows). */
+export const trashView = (s: Store) => trashOrphanedChildren(treeForTrash(s), cutTree(s));
 /** The notes shown in the trash: written there, or put there by the 4.9 view. */
 export const shownTrashed = (s: Store): Set<string> => {
-  const tree = treeForTrash(s), fixed = new Set(trashOrphanedChildren(tree).fixes.map((f) => f.note));
-  return new Set(tree.filter((t) => t.deleted || fixed.has(t.id)).map((t) => t.id));
+  const fixed = new Set(trashView(s).fixes.map((f) => f.note));
+  return new Set(treeNotes(s).filter((id) => isTrashed(s, id) || fixed.has(id)));
 };
 /** Every relation broken in `s`, each as "<relation>: <what>". */
 export function brokenRelations(s: Store): { relation: Relation; what: string }[] {
@@ -214,19 +216,27 @@ export function brokenRelations(s: Store): { relation: Relation; what: string }[
     if (sp && spaceDeleted(s, sp, inSpace)) out.push({ relation: "R2 note in a deleted space", what: `${id} in ${sp}${isTrashed(s, id) ? " (in the trash)" : ""}` });
   }
   if (hasLoop(resolveMoveCycles(all.map((id) => linkOf(s, id))).parents)) out.push({ relation: "R3 a loop after the 4.10 view", what: "" });
-  const trashed = shownTrashed(s);
-  for (const t of treeForTrash(s)) if (!trashed.has(t.id) && t.parent && trashed.has(t.parent)) out.push({ relation: "R4 live note under a trashed one after the 4.9 view", what: `${t.id} under ${t.parent}` });
+  for (const what of trashAcrossCut(s)) out.push({ relation: "R4 live note under a trashed one after the 4.9 view", what });
   return out;
 }
 
 /**
- * The 4.9 view walks the merged parents (rules/trash.ts), the shown tree is the one after the 4.10 cut (rules/space.ts): a live note whose parent in the
- * shown tree is in the trash, each as "<note> under <parent>". Not one of R1–R4: which tree the 4.9 view should read is an open question
- * (docs/architecture/proposals/sync-exchange-properties-2026-12-01.md XQ7), so the exhaustive run reports it on its own.
+ * R4 in the tree every node shows (XT4 and XT4b, docs/architecture/proposals/sync-exchange-properties-2026-12-01.md §2d): a note that is shown live although
+ * a note above it in the shown tree (the parents after the 4.10 cut) was put in the trash by a person, each as "<note> under <that note>". Judged by walking
+ * the shown tree here, not by asking rules/trash.ts again, so a view that walks another tree is caught (`trashed`: what such a view shows in the trash; the
+ * exhaustive run's control hands it a view over the merged parents).
  */
-export function trashAcrossCut(s: Store): string[] {
-  const parents = cutTree(s), trashed = shownTrashed(s);
-  return treeNotes(s).filter((id) => !trashed.has(id) && trashed.has(parents.get(id) ?? "")).map((id) => `${id} under ${parents.get(id)}`);
+export function trashAcrossCut(s: Store, trashed: ReadonlySet<string> = shownTrashed(s)): string[] {
+  const parents = cutTree(s), out: string[] = [];
+  for (const id of treeNotes(s)) {
+    if (trashed.has(id)) continue;
+    const seen = new Set([id]);
+    for (let p = parents.get(id) ?? null; p !== null && !seen.has(p); p = parents.get(p) ?? null) {
+      seen.add(p);
+      if (isTrashed(s, p)) { out.push(`${id} under ${p}`); break; }
+    }
+  }
+  return out;
 }
 
 /** What every node shows of the tree: the parents after the 4.10 cut, each note's space, and the notes in the trash (after the 4.9 view). A function of the store. */
@@ -235,8 +245,8 @@ export const shownTree = (s: Store): string => {
   return treeNotes(s).sort().map((id) => `${id}<${parents.get(id) ?? "-"}@${spaces.get(id) ?? "-"}${trashed.has(id) ? " trashed" : ""}`).join(" ");
 };
 
-/** Everything this file judges a store by, computed once per store: the relations, the shown tree, XT4b, and whether the 4.10 cut and the 4.9 view changed anything. */
-export type TreeView = { broken: ReturnType<typeof brokenRelations>; shown: string; acrossCut: string[]; loopCut: boolean; orphans: number };
+/** Everything this file judges a store by, computed once per store: the relations (R4 is XT4b), the shown tree, and whether the 4.10 cut and the 4.9 view changed anything. */
+export type TreeView = { broken: ReturnType<typeof brokenRelations>; shown: string; loopCut: boolean; orphans: number };
 /** A function of the store: the exhaustive run meets the same stores again and again (bounded: it is a cache, not a record). */
 const viewCache = new Map<string, TreeView>();
 export function treeView(s: Store): TreeView {
@@ -245,7 +255,7 @@ export function treeView(s: Store): TreeView {
   if (!hit) {
     if (viewCache.size >= 200_000) viewCache.clear();
     const cut = cutTree(s);
-    hit = { broken: brokenRelations(s), shown: shownTree(s), acrossCut: trashAcrossCut(s), loopCut: treeNotes(s).some((id) => (cut.get(id) ?? null) !== linkOf(s, id).parent), orphans: trashOrphanedChildren(treeForTrash(s)).fixes.length };
+    hit = { broken: brokenRelations(s), shown: shownTree(s), loopCut: treeNotes(s).some((id) => (cut.get(id) ?? null) !== linkOf(s, id).parent), orphans: trashView(s).fixes.length };
     viewCache.set(key, hit);
   }
   return hit;

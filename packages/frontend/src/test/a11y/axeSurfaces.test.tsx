@@ -30,6 +30,8 @@ vi.mock("../../lib/history/workspaceHistoryApi", async (original) => ({
   fetchActivity: vi.fn(), fetchFeed: vi.fn(), fetchDeleted: vi.fn(),
 }));
 // The settings widgets that fetch on their own are covered by their own tests.
+// the rescue block above the deleted list reads its own list (lib/data/noteRescues.ts): none here
+vi.mock("../../lib/data/noteRescues", () => ({ noteRescues: { list: vi.fn(async () => []), save: vi.fn(), dismiss: vi.fn() } }));
 vi.mock("../../settings/spacesAndMembers", () => ({ default: () => <div>spaces widget</div> }));
 vi.mock("../../settings/ModulesSetting", () => ({ default: () => <div>modules widget</div> }));
 // ReactFlow needs real layout; the canvas toolbar is KnowledgeWorkspace's own markup.

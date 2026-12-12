@@ -523,7 +523,6 @@
     "components/SectionNode.tsx": 1,
     "hooks/useGraphLayout.ts": 1,
     "lib/canvasMinimap.ts": 1,
-    "lib/data/tagWriter.ts": 1,
     "lib/edgeKinds.ts": 2,
     "lib/editorLinks.ts": 1,
     "lib/editorMarkdownLanguage.ts": 1,

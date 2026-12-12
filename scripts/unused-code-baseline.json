@@ -2,8 +2,7 @@
   "說明": "unused:check 的基準，只准減少（ratchet:check）。intentional＝刻意保留，必須寫理由；leftover＝尚未清掉的死碼。新的死碼請直接刪，不要加進這裡。",
   "intentional": {
     "files": {
-      "packages/backend/src/spine/stampedMerge/rules/focus.ts": "跨列規則（焦點）；規則接到畫面那批才有呼叫者。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
-      "packages/backend/src/spine/stampedMerge/rules/names.ts": "跨列規則（同層重名）；同上。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
+      "packages/backend/src/spine/stampedMerge/rules/names.ts": "跨列規則（同層重名）；規則接到畫面那批才有呼叫者。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedMerge/rules/permission.ts": "跨列規則（權限）；同上。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/admin.ts": "自架管理指令（`node dist/admin.js`，docs 與 docker 說明都是這樣叫），沒有 import 它的程式是正常的",
       "packages/backend/src/browser/makeOldCopy.ts": "升級夾具：`tsx src/browser/makeOldCopy.ts` 由 e2e/browser-app/smoke.mjs 手動執行；不動",

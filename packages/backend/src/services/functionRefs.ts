@@ -45,6 +45,7 @@ import {
   type EventRow, type RestoreContext, type RestoreError, type RestoreResult,
 } from "./restoreContract.js";
 import { liveNodeSql, liveTagNodeSql } from "../spine/nodeSql.js";
+import { withoutBookkeeping } from "./nodeRowProjection.js";
 import { CONTENT_LAYOUT, TAG_NODE_TYPE, isTag } from "@onden/markdown/contract";
 
 // ── 型別 ────────────────────────────────────────────────────────────────────
@@ -640,10 +641,8 @@ export async function removeView(workspaceId: string, holderId: string, viewId: 
  *  寫入的回應、事件的節點列都要經過這裡（或用 nodeRowColumnsSql），否則客戶端會用 NULL 蓋掉 store 裡的檢視。 */
 export async function withViews<T extends { id: string; node_type: string }>(workspaceId: string, row: T): Promise<T & { collection_views: ViewRecord[] | null }> {
   const views = await viewRecordsOf(isTag(row) ? "tag" : "note", workspaceId, row.id);
-  // sort_order is the integer order frozen by migration 200: nothing reads it, so it is not sent either. written_space_id (migration 218) and written_slug
-  // (235) are the sync's bookkeeping: clients do not read them, and the first can name a space the reader cannot read.
-  const { sort_order: _frozenSortOrder, written_space_id: _writtenSpace, written_slug: _writtenSlug, ...sent } = row as T & { sort_order?: unknown; written_space_id?: unknown; written_slug?: unknown };
-  return { ...(sent as unknown as T), collection_views: views.length > 0 ? views : null };
+  // the sync's bookkeeping columns are never sent (nodeRowProjection.ts NODE_BOOKKEEPING_COLUMNS, the one list)
+  return { ...(withoutBookkeeping(row) as unknown as T), collection_views: views.length > 0 ? views : null };
 }
 
 /** 讓同步的標籤目錄看到變化（標籤列的更新時間；筆記的檢視事件指向筆記，由事件帶出）。 */

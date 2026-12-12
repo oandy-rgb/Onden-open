@@ -19,7 +19,7 @@
   （migration 137），後端啟動時讀入、改設定時立即更新（`localDay.ts`、`services/workspaceTime.ts`）。環境變數 `ONDEN_TIMEZONE` 現在只是
   **工作區從沒設過時的預設**（再沒有就 UTC）；已經設過的工作區不再看它。Postgres 連線一律 `TimeZone=UTC`，日期運算在 SQL 裡明寫時區與起算小時，
   所以改設定不需要重啟、也不會有連線留著舊時區。部署時不必為時區設定動 `.env`；要確認線上用的是哪個，看設定頁或 bootstrap 的 `workspace.time_zone`／`timezone`。
-- **`ONDEN_PEER_TRANSPORT`（自己的裝置之間的同步）只在永久刪除重做第 1–6 批都合併之後才打開**（[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）。在那之前開著，後端一律不啟動（`services/peerAdmission.ts` `transportStartProblem`：常數 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 只由第 6 批的 PR 改成 true；啟動紀錄寫原因）；不要改那個常數、也不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）來讓它起來。
+- **`ONDEN_PEER_TRANSPORT`（自己的裝置之間的同步）只在永久刪除重做第 1–6 批都合併之後才打開**（[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）。在那之前開著，後端一律不啟動（`services/peerAdmission.ts` `transportStartProblem`：常數 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 不由任何一批改：第 4、5、6 批同時做、合併順序不一定，三批都合併之後由審查者另開一張只改這一行的 PR 改成 true；啟動紀錄寫原因）；不要改那個常數、也不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）來讓它起來。
 - nginx 容器掛載某個舊 release 內的 `docker/nginx/nginx.conf`；只有 nginx 設定改變才重建 nginx（先在拋棄式 `nginx:1.31-alpine` 跑 `nginx -t`，再 `up -d --no-deps --force-recreate nginx`）。
 
 ## 部署指令：`scripts/deploy-vps.sh`
@@ -267,6 +267,19 @@
 - 訂閱（裝置位址與加密金鑰）存在資料庫 `push_subscriptions`，備份會帶；它們不是登入憑證，但仍不要公開。
 - 送出的內容只有任務標題與提醒時間，不含筆記內文。同一個提醒時刻只送一次（記在 `push_reminder_sent`），多個 backend 行程不會重送。
 - 裝置端限制：iOS 要先「加到主畫面」才收得到推播；Android 的 Brave 預設關閉 Google 推播服務，要到 Brave 設定開「使用 Google 服務進行推播通知」。
+
+## 自己的裝置之間的同步：先升伺服器，再升裝置（2026-12-10）
+
+只在 `ONDEN_PEER_TRANSPORT` 開著時有關（正式站與裝置今天都關著）。交換的每一步由裝置發問，伺服器對它不認得的欄位一律拒收（`routes/peer.ts` 的 `.strict()`）。
+所以**順序是伺服器先、裝置後**：
+
+1. 先部署伺服器，確認健康檢查與版本號（上面「部署步驟」）。
+2. 再更新桌面版（之後手機）。
+3. 新版裝置遇到舊版伺服器也不會卡住：伺服器每次回答 `have` 都說它讀得懂的交換版本（`services/peerExchange.ts` `PEER_EXCHANGE_VERSION`），
+   裝置記在自己的 `hub` 列（migration 283 `centre_exchange`），只對說過讀得懂的伺服器送新的欄位（例：「值班」`duty`）；伺服器升級後，下一次交換起才帶。
+   伺服器退回舊版時，那一次交換被拒（`peer_centre_older`），裝置忘掉記下的版本，一分鐘後的交換就不帶，不會一直失敗。
+4. 交換的字（步驟的請求內容）多一個欄位時：`PEER_EXCHANGE_VERSION` 加一、在它的註解多寫一行，裝置只在版本夠時送。這和資料形狀（`SYNC_DATA_SHAPE_VERSION`）不同：
+   資料形狀變了，兩台在兩邊都升級之前不交換（`bundle_data_shape`）。
 
 ## 移除 Apache AGE 的部署順序（2026-10-31）
 

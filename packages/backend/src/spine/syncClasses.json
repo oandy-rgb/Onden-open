@@ -134,7 +134,7 @@
  },
  "workspaces": {
   "class": "stamped",
-  "note": "time zone, day-change hour; each module switch on its own (modules_off, modules_confirmed) (S3)",
+  "note": "time zone, day-change hour, home note (migration 293); each module switch on its own (modules_off, modules_confirmed) (S3); the owner is each node's own (test/carriedColumns.integration.test.ts PER_NODE)",
   "wired": true,
   "snapshot": "rows"
  },

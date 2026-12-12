@@ -24,6 +24,8 @@ const NODE_KINDS: Record<string, EventKind> = {
   NODE_DELETED: "delete",
   NODE_PURGED: "delete",
   NODES_PURGED: "delete",
+  // 「存成新筆記」 / 「不要了」 on the rescue list: what another device changed after a delete is set aside
+  RESCUE_SET_ASIDE: "delete",
   // Visibility and the space a note is in are properties of the note, not
   // body edits.
   NODE_HIDDEN_CHANGED: "attr",

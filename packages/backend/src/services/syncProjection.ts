@@ -28,5 +28,7 @@ export function pointerColumnsSql(alias: string): string {
  *  Not membership_epoch: the delta reports that on its own. The module
  *  decisions come as stored; workspaceWireRow turns them into `modules`. */
 export function workspaceColumnsSql(alias: string): string {
-  return `${alias}.id, ${alias}.name, ${alias}.slug, ${alias}.home_node_id, ${alias}.modules_off, ${alias}.modules_confirmed, ${alias}.time_zone, ${alias}.day_start_hour`;
+  // the home note keeps the id its writer wrote (it travels: migration 293); a note that is not here is no home
+  const home = `(SELECT h.id FROM content_nodes h WHERE h.id = ${alias}.home_node_id) AS home_node_id`;
+  return `${alias}.id, ${alias}.name, ${alias}.slug, ${home}, ${alias}.modules_off, ${alias}.modules_confirmed, ${alias}.time_zone, ${alias}.day_start_hour`;
 }

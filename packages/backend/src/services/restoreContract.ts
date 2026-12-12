@@ -6,6 +6,7 @@
 // the other.
 
 import type { ActorCtx } from "../types.js";
+import { isReceivedEvent } from "../spine/receivedEvents.js";
 
 export interface RestoreResult {
   restored: true;
@@ -164,12 +165,13 @@ const restoredTypes = new Set<string>([...BUILT_IN_RESTORED_EVENT_TYPES, ...DOMA
 export function restoreBlockedReason(e: RestoreClassifiable): RestoreBlockedReason | null {
   if (e.external === true) return "external";
   const type = LEGACY_NODE_EVENT_TYPES[e.event_type] ?? e.event_type;
-  if (type === "NODE_PURGED" || type === "NODES_PURGED") return "irreversible";
+  // (and a set-aside of a rescue: what it set aside is gone from every device's list and the writes it ended are cleared; services/noteRescues.ts)
+  if (type === "NODE_PURGED" || type === "NODES_PURGED" || type === "RESCUE_SET_ASIDE") return "irreversible";
   // An event of a note deleted for good, its content erased (migration 118).
   if ((e.tx_meta as { purged?: unknown } | null | undefined)?.purged === true) return "irreversible";
   // A change another node made, taken by bundle (spine/receivedEvents.ts): its inverse was never recorded here, whatever its kind (a creation, a trash,
   // a move, a body). Undone alone it would act on what this node did not write; a person restores a version instead (a new local write).
-  if ((e.tx_meta as { received?: unknown } | null | undefined)?.received === true) return "made_elsewhere";
+  if (isReceivedEvent(e.tx_meta)) return "made_elsewhere";
   // One rule for every kind of an imported version, the created one included (checked before the per-type rules below).
   if ((e.tx_meta as { history_import?: unknown } | null | undefined)?.history_import != null) return "imported_history";
   // DOMAIN_RESTORED_EVENT_TYPES answers before the registrants have loaded

@@ -9,7 +9,8 @@ import { resolveSlugs, resolveTagNames, resolveViewNames } from "../spine/stampe
 import { resolveRunningFocus } from "../spine/stampedMerge/rules/focus.js";
 import { noticesForEditedDeletes, trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
 import { rescueOfRow } from "../spine/stampedMerge/dbRescue.js";
-import { resolveMoveCycles } from "../spine/stampedMerge/rules/moveCycle.js";
+import { cutParents, spacesOfTree, type ShownParents } from "../spine/stampedMerge/rules/space.js";
+import { type ParentLink, resolveMoveCycles } from "../spine/stampedMerge/rules/moveCycle.js";
 import { identityChangeAllowed, pendingNeedsConfirmation, permissionAt, verdictOfWrite, type PermissionChange } from "../spine/stampedMerge/rules/permission.js";
 import { mergeDuplicateRefs } from "../spine/stampedMerge/rules/functionRefs.js";
 
@@ -381,10 +382,18 @@ describe("4.4 two running focus sessions", () => {
     ]);
     expect(fixes).toEqual([{ id: "a", endedAt: 200 }, { id: "b", endedAt: 300 }]);
   });
+  it("the next session ended does not bring the earlier one back as running: it still ends when the next began (A60)", () => {
+    expect(resolveRunningFocus([{ id: "a", actor: "u", startedAt: 100, endedAt: null }, { id: "b", actor: "u", startedAt: 200, endedAt: 250 }])).toEqual([{ id: "a", endedAt: 200 }]);
+    // control: an open session with nothing after it is the running one; an ended one before it changes nothing
+    expect(resolveRunningFocus([{ id: "a", actor: "u", startedAt: 100, endedAt: 150 }, { id: "b", actor: "u", startedAt: 200, endedAt: null }])).toEqual([]);
+  });
 });
 
 describe("4.9 a deletion meeting a change it had not seen", () => {
   const del = (author: string | null, seen: Record<string, number>) => ({ stamp: st("d", 5, T0 + 5, author), seen });
+  /** A tree with no loop, as the 4.9 view takes it (the tree after the 4.10 cut: with no loop, the parents as they are). */
+  const shownTree = (parents: Record<string, string | null>): ShownParents =>
+    cutParents(new Map(Object.entries(parents).map(([id, parent]) => [id, { parent, written: null, tag: false }] as const)), () => { throw new Error("no loop"); }).parents;
   it("an edit the deleter had not seen: the note is in the trash with the edit, and the editor is told", () => {
     const n = noticesForEditedDeletes([{ id: "note", deleted: del("u0", { b: 1 }), edits: [st("b", 1, T0, "u1"), st("b", 2, T0 + 1, "u1"), st("c", 1, T0, "u0")] }]);
     expect(n).toEqual([{ to: "u1", note: "note", kind: "edit-kept-in-trash" }]); // b:1 was seen, b:2 was not; u0's own edit on another device is not told
@@ -395,11 +404,11 @@ describe("4.9 a deletion meeting a change it had not seen", () => {
   });
   it("a note made under a parent that was deleted before the deleter saw it follows the parent to the trash; its creator is told", () => {
     const r = trashOrphanedChildren([
-      { id: "parent", parent: null, created: st("s", 1), deleted: del("u0", { s: 1 }) },
-      { id: "kid", parent: "parent", created: st("b", 1, T0, "u1"), deleted: null },
-      { id: "grandkid", parent: "kid", created: st("b", 2, T0, "u1"), deleted: null },
-      { id: "seen", parent: "parent", created: st("s", 1, T0, "u1"), deleted: null },
-    ]);
+      { id: "parent", created: st("s", 1), deleted: del("u0", { s: 1 }) },
+      { id: "kid", created: st("b", 1, T0, "u1"), deleted: null },
+      { id: "grandkid", created: st("b", 2, T0, "u1"), deleted: null },
+      { id: "seen", created: st("s", 1, T0, "u1"), deleted: null },
+    ], shownTree({ parent: null, kid: "parent", grandkid: "kid", seen: "parent" }));
     // "seen": the deleter's `seen` says it held this note's creation, and still it is live under the deleted note (its cascade would have taken it, so `seen`
     // claimed more than the deleter held, or a later write brought it there): it goes to the trash with the parent, and nobody is told (the simulator's R4)
     expect(r.fixes).toEqual([{ note: "grandkid", trashedWith: "parent" }, { note: "kid", trashedWith: "parent" }, { note: "seen", trashedWith: "parent" }]);
@@ -407,21 +416,40 @@ describe("4.9 a deletion meeting a change it had not seen", () => {
   });
   it("a note made long before and MOVED under a parent the deleter had trashed without seeing the move goes to the trash with it; the mover is told, and the notes under it go too", () => {
     const r = trashOrphanedChildren([
-      { id: "parent", parent: null, created: st("s", 1), deleted: del("u0", { s: 1, b: 1 }) },
-      { id: "moved", parent: "parent", created: st("b", 1, T0, "u1"), placed: st("b", 3, T0 + 3, "u2"), deleted: null },
-      { id: "under", parent: "moved", created: st("b", 1, T0, "u1"), deleted: null },
-    ]);
+      { id: "parent", created: st("s", 1), deleted: del("u0", { s: 1, b: 1 }) },
+      { id: "moved", created: st("b", 1, T0, "u1"), placed: st("b", 3, T0 + 3, "u2"), deleted: null },
+      { id: "under", created: st("b", 1, T0, "u1"), deleted: null },
+    ], shownTree({ parent: null, moved: "parent", under: "moved" }));
     expect(r.fixes).toEqual([{ note: "moved", trashedWith: "parent" }, { note: "under", trashedWith: "parent" }]);
     expect(r.notices).toEqual([{ to: "u2", note: "moved", kind: "created-under-deleted-parent" }]); // the mover; the note under it was made where the deleter saw it
   });
   it("the one who deleted is not told about their own device's child", () => {
-    const r = trashOrphanedChildren([{ id: "p", parent: null, created: st("s", 1), deleted: del("u0", {}) }, { id: "k", parent: "p", created: st("b", 1, T0, "u0"), deleted: null }]);
+    const r = trashOrphanedChildren([{ id: "p", created: st("s", 1), deleted: del("u0", {}) }, { id: "k", created: st("b", 1, T0, "u0"), deleted: null }], shownTree({ p: null, k: "p" }));
     expect(r.fixes).toHaveLength(1);
     expect(r.notices).toEqual([]);
   });
+  // Issue #2287: a and b at the top, c under a. One node moves b under c; another, not having seen it, moves c under b (from a) and trashes a. The merged parents
+  // are a loop (b under c, c under b); the 4.10 cut puts c, the later move, back under a. The 4.9 view reads that tree: c and b go to the trash with a.
+  it("a note the 4.10 cut puts back under a trashed note goes to the trash with it, and so does the note under it (the view reads the tree after the cut)", () => {
+    const links: Record<string, ParentLink> = {
+      a: { note: "a", parent: null, stamp: st("s", 1) },
+      b: { note: "b", parent: "c", from: null, stamp: st("x", 1, T0 + 1, "u0") },
+      c: { note: "c", parent: "b", from: "a", stamp: st("y", 1, T0 + 2, "u1") },
+    };
+    const rows = new Map(Object.values(links).map((l) => [l.note, { parent: l.parent, written: "S1", tag: false }] as const));
+    const shown = cutParents(rows, (id) => links[id]!).parents;
+    expect([...shown].sort()).toEqual([["a", null], ["b", "c"], ["c", "a"]]);
+    const r = trashOrphanedChildren([
+      { id: "a", created: st("s", 1), deleted: del("u1", { s: 1 }) },
+      { id: "b", created: st("s", 1), placed: links.b!.stamp, deleted: null },
+      { id: "c", created: st("s", 1), placed: links.c!.stamp, deleted: null },
+    ], shown);
+    expect(r.fixes).toEqual([{ note: "b", trashedWith: "a" }, { note: "c", trashedWith: "a" }]);
+    expect(spacesOfTree(rows, shown, null)).toEqual(new Map([["a", "S1"], ["b", "S1"], ["c", "S1"]]));
+  });
   it("a permanent delete as the database holds it: the note does not come back; the writes its delete had not held are its rescue list (the core's rescue)", () => {
-    // the database's delete says one number per origin for the whole row (migration 206): b up to 1 was held
-    const star = [{ stamp: st("d", 5, T0 + 5, "u0"), saw: {}, deleted: true, value: null, meta: { seen: { b: 1 } } }];
+    // the database's delete says what it held per unit (migration 275): b's title (b up to 1 of the title) was held, nothing of the body
+    const star = [{ stamp: st("d", 5, T0 + 5, "u0"), saw: {}, deleted: true, value: null, meta: { seen: { title: { b: 1 } } } }];
     const own = new Map<string, Unit>([
       ["title", [{ stamp: st("b", 1, T0, "u1"), saw: {}, deleted: false, value: "seen" }, { stamp: st("c", 1, T0, "u0"), saw: {}, deleted: false, value: "mine" }]],
       ["body", [{ stamp: st("b", 2, T0, "u1"), saw: {}, deleted: false, value: "late" }]],

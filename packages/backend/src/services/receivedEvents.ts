@@ -263,7 +263,10 @@ export async function receivedEventsOf(workspaceId: string, units: Units, notes:
     // The writer's base, only when the text stored here IS the text that write wrote: a text the merge composed of two writes (or one a later write of the bundle
     // replaced) was made from no single base this node knows, so its base stays "not known" (spine/receivedEvents.ts).
     const baseHash = bodyHash && x?.body && sha256Hex(x.body.text) === bodyHash ? { base: x.body.base } : undefined;
-    if (fields.length) add("NODE_UPDATED", "node", id, { fields, ...(bodyHash ? { body_hash: bodyHash } : {}) }, x?.stamp, baseHash);
+    // A changed title or text says the title, as a local save does (services/nodeUpdate.ts): a reader of the note at a moment reads it from here, since a
+    // received change mints no version (services/history/pointInTime.ts)
+    const said = bodyHash || x?.fields.has("title") ? { title: now.title } : {};
+    if (fields.length) add("NODE_UPDATED", "node", id, { fields, ...said, ...(bodyHash ? { body_hash: bodyHash } : {}) }, x?.stamp, baseHash);
   }
   for (const [space, gone] of [...purged].sort(([a], [b]) => (a < b ? -1 : 1))) {
     add("NODES_PURGED", "space", space, { count: gone.length, node_ids: gone.filter((id) => !before.tasks.has(id)), task_ids: gone.filter((id) => before.tasks.has(id)) }, undefined);

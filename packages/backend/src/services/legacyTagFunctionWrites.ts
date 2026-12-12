@@ -14,7 +14,7 @@ import { resolveCurrentActor } from "../spine/currentActor.js";
 import { canSeeTag } from "./readPolicy.js";
 import { changeTagSchema } from "./tagWrites.js";
 import {
-  addFunction, lockTag, FunctionRefError, functionsOf, jsonObject, loadExtendsGraph, registeredFunctionIds, removeFunction,
+  addFunction, lockTag, lockTagAsAdmin, FunctionRefError, functionsOf, jsonObject, loadExtendsGraph, registeredFunctionIds, removeFunction,
   wouldCreateExtendsCycle,
 } from "./functionRefs.js";
 import { isViewLayout } from "./viewLayouts.js";
@@ -29,11 +29,7 @@ export function putTagExtends(input: { actor: ActorCtx; workspaceId: string; tag
   if (targets.some((id) => !isUuid(id))) return Promise.reject(new FunctionRefError(400, "extends lists tag ids"));
   if (targets.includes(tagId)) return Promise.reject(new FunctionRefError(400, "a tag cannot extend itself"));
   return withEventTransaction(workspaceId, async () => {
-    const actor = await resolveCurrentActor(input.actor, workspaceId);
-    await assertAuthority(actor, { kind: "principal_admin" });
-    if (!(await canSeeTag(actor, tagId))) throw new FunctionRefError();
-    const tag = await lockTag(workspaceId, tagId);
-    if (!tag) throw new FunctionRefError();
+    const { actor, tag } = await lockTagAsAdmin(input.actor, workspaceId, tagId);
     const targetRows = targets.length ? (await q<{ id: string; module: string | null }>(
       `SELECT id::text, tag_schema->>'module' AS module FROM content_nodes
         WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND ${liveTagNodeSql()}`, [workspaceId, targets],

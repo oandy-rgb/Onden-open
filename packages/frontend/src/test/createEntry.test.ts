@@ -194,6 +194,32 @@ describe("create under a parent", () => {
     expect(posts().at(-1)!.body).not.toHaveProperty("space_id");
   });
 
+  it("a board made inside a note of a shared space is made in that note's space, then filed under it", async () => {
+    resetAppState({ data: { ...ownerData, nodes: [{ id: "parent-1", title: "Course", space_id: "sp-shared" } as never] }, online: true });
+    const create = vi.spyOn(canvasWriter, "create").mockResolvedValue({ id: "cv", title: "Untitled canvas", created_at: "", updated_at: "", data: { nodes: [] } });
+    const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();
+    try {
+      expect(await useNodeCreation(params()).create("canvas", { parentId: "parent-1" })).toBe("cv");
+      expect(create).toHaveBeenCalledExactlyOnceWith("Untitled canvas", { spaceId: "sp-shared" });
+      expect(assign).toHaveBeenCalledExactlyOnceWith("cv", "parent-1");
+      // A space asked for by the menu does not override the parent's.
+      create.mockClear();
+      await useNodeCreation(params()).create("canvas", { parentId: "parent-1", spaceId: "sp-web" });
+      expect(create).toHaveBeenCalledExactlyOnceWith("Untitled canvas", { spaceId: "sp-shared" });
+    } finally { create.mockRestore(); assign.mockRestore(); }
+  });
+
+  it("a bookmark made inside a note of a shared space is made in that note's space", async () => {
+    resetAppState({ data: { ...ownerData, nodes: [{ id: "parent-1", title: "Course", space_id: "sp-shared" } as never] }, online: true });
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue("https://example.com");
+    respond(() => new Response(JSON.stringify({ id: "bm" }), { status: 200 }));
+    const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();
+    try {
+      await useNodeCreation(params()).create("bookmark", { parentId: "parent-1" });
+      expect(requests.find((r) => r.url.endsWith("/api/bookmark"))!.body).toMatchObject({ url: "https://example.com", space_id: "sp-shared" });
+    } finally { prompt.mockRestore(); assign.mockRestore(); }
+  });
+
   it("a top-level board is not filed anywhere", async () => {
     const create = vi.spyOn(canvasWriter, "create").mockResolvedValue({ id: "cv", title: "Untitled canvas", created_at: "", updated_at: "", data: { nodes: [] } });
     const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();

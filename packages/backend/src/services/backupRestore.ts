@@ -117,7 +117,7 @@ import { TaskUpdateRefusal } from "./taskSeam.js";
 import { reviewSeam } from "./reviewSeam.js";
 import { createStandaloneTask } from "./standaloneTasks.js";
 import { createEdge } from "./edgeWrites.js";
-import { applyBoardChanges, moveGraphPosition } from "./boardWrites.js";
+import { applyBoardChanges, BoardSpaceError, cardsRefusedByBoardSpace, moveGraphPosition } from "./boardWrites.js";
 import { createPointer } from "./pointers.js";
 import { ParentKindError } from "./parentKind.js";
 import { addWhiteboardTab, hasWhiteboardTab, type BoardCard, type BoardSection } from "./boardStore.js";
@@ -589,7 +589,10 @@ function isRefusal(error: unknown): boolean {
     || error instanceof AttributeWriteError || error instanceof TagCreateRefusal || error instanceof TagNameShapeError
     || error instanceof TaskUpdateRefusal || error instanceof NodeUpdateError || isTagNameConflict(error)
     // A system or module tag among the samples to clear stays (services/reservedTags.ts).
-    || error instanceof ReservedTagError;
+    || error instanceof ReservedTagError
+    // A board card refused where its note is (boardCardSpaceRefused): the restore leaves those cards off before it
+    // writes (cardsRefusedByBoardSpace), so this is only the write lock's own check finding one after that.
+    || error instanceof BoardSpaceError;
 }
 async function tryWrite(write: () => Promise<unknown>): Promise<boolean> {
   try { await withSavepoint(write); return true; }
@@ -1110,8 +1113,16 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
     await progress("positions", index, boards.length);
     await batch(run, async (actor) => {
       const kind = (await q<{ node_type: "content" | "canvas" | "class_tag" }>(`SELECT node_type FROM content_nodes WHERE id = $1 AND ${liveNodeSql()} AND node_type IN ('content', 'canvas', 'class_tag')`, [surface])).rows[0]?.node_type;
-      if (!kind || !await tryWrite(() => applyBoardChanges(actor, run.workspaceId, { id: surface, node_type: kind }, { upsertCards: cards, removeCards: [], upsertSections: sections, removeSections: [] }))) {
-        run.report.skipped.positions += cards.length + sections.length;
+      if (!kind) { run.report.skipped.positions += cards.length + sections.length; return; }
+      const board = { id: surface, node_type: kind };
+      // A card the board does not take where its note is now (a note in 「只有我」 on a board in another space,
+      // boardCardSpaceRefused) stays off on its own: a moved restore puts each note back in its own space, so one
+      // slice can hold both kinds, and the rest of the slice and the board's sections still go on.
+      const refused = await cardsRefusedByBoardSpace(run.workspaceId, board, cards.map((card) => card.nodeId));
+      const taken = cards.filter((card) => !refused.has(card.nodeId));
+      run.report.skipped.positions += cards.length - taken.length;
+      if (!await tryWrite(() => applyBoardChanges(actor, run.workspaceId, board, { upsertCards: taken, removeCards: [], upsertSections: sections, removeSections: [] }))) {
+        run.report.skipped.positions += taken.length + sections.length;
       }
     });
   }

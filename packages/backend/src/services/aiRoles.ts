@@ -11,7 +11,6 @@
 // There is NO default model: the API needs one the owner picked from the key's list.
 import type { ActorCtx, WriteMode } from "../types.js";
 import { q } from "../db.js";
-import { db } from "../dbKysely.js";
 import { mutate } from "../spine/mutate.js";
 import { AuthorityError, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { AgentSessionError } from "./agentSessionError.js";
@@ -46,7 +45,6 @@ export type RoleRuntimes = {
 };
 
 const iso = (value: Date | string | null): string | null => (value ? new Date(value).toISOString() : null);
-const latest = (a: Date | string | null, b: Date | string | null): Date | string | null => (!a ? b : !b ? a : new Date(a) >= new Date(b) ? a : b);
 
 async function monthUsage(workspaceId: string) {
   const rows = (await q<{ agent_actor_id: string; input: number; output: number; api_sessions: number; api_unpriced: number; api_cost: number }>(
@@ -70,9 +68,6 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
   const memberships = (await q<{ actor_id: string; space_id: string; permission: "view" | "edit" }>(
     `SELECT m.actor_id::text, m.space_id::text, m.permission FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
       WHERE s.workspace_id = $1 AND m.actor_id IN (SELECT actor_id FROM agent_runners WHERE workspace_id = $1)`, [workspaceId])).rows;
-  const mcpSeen = new Map((await db.selectFrom("agent_tokens")
-    .select(["actor_id", (eb) => eb.fn.max("last_used_at").as("seen")])
-    .where("session_id", "is", null).where("revoked_at", "is", null).groupBy("actor_id").execute()).map((r) => [r.actor_id, r.seen]));
   const rows = (await q<{ actor_id: string; name: string; write_mode: WriteMode; credential_id: string | null; key_label: string | null; key_last4: string | null }>(
     `SELECT r.actor_id::text, a.name, a.write_mode, c.id::text AS credential_id, c.label AS key_label, c.secret_last4 AS key_last4
        FROM agent_runners r JOIN actors a ON a.id = r.actor_id
@@ -83,7 +78,7 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
     const role = (await loadRunner(workspaceId, { actorId: row.actor_id }))!;
     const runtimes = (await runtimeAvailability(role)).map((r) => ({
       kind: r.kind, available: r.ok, unavailable_reason: r.ok ? null : r.reason,
-      last_seen_at: r.kind === "mcp" ? iso(latest(role.runner_seen_at, mcpSeen.get(row.actor_id) ?? null)) : null,
+      last_seen_at: r.kind === "mcp" ? iso(role.runner_seen_at) : null,
     }));
     // The api section exists only where the api runtime does (a key and the server's secret).
     const apiShown = runtimes.some((r) => r.kind === "api");
@@ -208,7 +203,9 @@ export async function setRoleReviewRule(
   });
 }
 
-/** A client just polled for queued sessions. Diagnostic only (no event): part of the mcp runtime's "last seen". Written at most every 10 seconds per role. */
+/** An answerer just did something only a running answerer does: polled for queued sessions, claimed one, or reported on one it holds
+ *  (progress, status check, result). Its `last_seen_at` is only this: a call made with the role's key by some other client (an MCP
+ *  tool in an editor) is not an answerer taking questions. Diagnostic only (no event). Written at most every 10 seconds per role. */
 export async function touchRunnerSeen(agentActorId: string): Promise<void> {
   await q(`UPDATE agent_runners SET runner_seen_at = now()
             WHERE actor_id = $1 AND (runner_seen_at IS NULL OR runner_seen_at < now() - interval '10 seconds')`, [agentActorId]);

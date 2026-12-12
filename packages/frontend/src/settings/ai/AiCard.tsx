@@ -39,6 +39,10 @@ export default function AiCard({ role, connection, state, merged, online, onEdit
   const off = state.state === "off";
   // 「停用中」 is for an AI with no working connection; one that only needs a space to edit in is not stopped, just not ready.
   const lostConnection = state.state === "off" && (state.reason === "key_deleted" || state.reason === "no_connection");
+  // A new AI is in no space (the server never adds one): the next step is the owner's, so the card says it and offers
+  // it, whatever the connection. It takes the place of the API's own "needs a space" reason, which says less.
+  const inNoSpace = Object.keys(role.spaces).length === 0;
+  const reasonShown = off && !(inNoSpace && state.reason === "external_ai_off");
   const seenAt = role.runtimes.find((r) => r.kind === "mcp")?.last_seen_at ?? null;
   const stateText = state.state === "ready" ? (connection.kind === "code" ? t("Connected") : t("Ready"))
     : state.state === "waiting" ? t("Waiting for it to connect") : state.state === "away" ? t("Not connected now")
@@ -53,7 +57,13 @@ export default function AiCard({ role, connection, state, merged, online, onEdit
         </div>
         <span className={`ai-state ai-state--${state.state}`}>{stateText}</span>
       </div>
-      {off && <p className="ai-card-reason" role="status">{offReason(state.reason)}</p>}
+      {reasonShown && <p className="ai-card-reason" role="status">{offReason(state.reason)}</p>}
+      {inNoSpace && (
+        <div className="ai-card-next">
+          <p className="ai-card-reason" role="status">{t("It isn't in any space yet, so it can't read any notes. Add it to a space and choose what it may do there.")}</p>
+          <Button variant="primary" size="sm" className="ai-touch" disabled={!online} onClick={onEdit}>{t("Add {name} to a space", { name: role.name })}</Button>
+        </div>
+      )}
       <p className="ai-card-line"><ConnectionLine connection={connection} seenAt={seenAt} />{model && !merged && <> · {model}</>}</p>
       {merged && model && <p className="ai-card-line">{t("Model: {model}", { model })}</p>}
       <div className="ai-card-actions">

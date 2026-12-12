@@ -15,24 +15,28 @@ import { ownerData } from "./ownerData";
 
 // Putting an existing note on a board whose space has people who can't see it: one reminder (the
 // sidebar's move confirmation) for all such notes, and nothing at all when everybody can see them.
+// A note of 「只有我」 goes on a board in another space only once moved (boardCardSpaceRefused, the
+// server's rule too): it is always asked about, and 「Place anyway」 leaves it off.
 
 const space = (id: string, name: string, over: Partial<Space> = {}): Space => ({
   id, name, kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: false, ...over,
 });
 const ME = space("sp-me", "me", { kind: "personal", can_manage: true });
 const TEAM = space("sp-team", "Team", { is_default: true });
+const CLUB = space("sp-club", "Club");
 const note = (id: string, title: string, space_id: string) => ({ id, title, parent_id: null, space_id, node_type: "content" }) as ContentNode;
-const NODES = [note("board", "Board", "sp-team"), note("mine", "Mine", "sp-me"), note("mine2", "Mine too", "sp-me"), note("team1", "Team note", "sp-team")];
+const NODES = [note("board", "Board", "sp-team"), note("mine", "Mine", "sp-me"), note("mine2", "Mine too", "sp-me"), note("team1", "Team note", "sp-team"),
+  note("club1", "Club note", "sp-club")];
 const look = (id: string, gain: MovePreviewNumericEpoch["gain"]): MovePreviewNumericEpoch => ({
-  node_id: id, from: { id: "sp-me", name: "me", kind: "personal" }, to: { id: "sp-team", name: "Team", kind: "shared" },
-  notes: 1, gain, lose: [], membership_epoch: 3,
+  node_id: id, from: id.startsWith("club") ? { id: "sp-club", name: "Club", kind: "shared" } : { id: "sp-me", name: "me", kind: "personal" },
+  to: { id: "sp-team", name: "Team", kind: "shared" }, notes: 1, gain, lose: [], membership_epoch: 3,
 });
 const ANN = { id: "ann", name: "Ann", type: "human" as const };
 
 beforeEach(async () => {
   setLocalePref("en");
   resetSpacesForTest();
-  vi.spyOn(reads.people, "spaces").mockResolvedValue({ spaces: [ME, TEAM] } as never);
+  vi.spyOn(reads.people, "spaces").mockResolvedValue({ spaces: [ME, TEAM, CLUB] } as never);
   await refreshSpaces();
   resetAppState({ data: { ...ownerData, nodes: NODES } });
 });
@@ -46,14 +50,14 @@ describe("chooseNotesToPlace", () => {
   });
 
   it("places without asking when nobody gains sight (the note is not narrower than the board)", async () => {
-    vi.spyOn(spaceApi, "previewMove").mockResolvedValue(look("mine", [{ id: "sys", name: "System", type: "agent" }]));
-    await expect(chooseNotesToPlace("board", ["mine"])).resolves.toEqual(["mine"]);
+    vi.spyOn(spaceApi, "previewMove").mockResolvedValue(look("club1", [{ id: "sys", name: "System", type: "agent" }]));
+    await expect(chooseNotesToPlace("board", ["club1"])).resolves.toEqual(["club1"]);
     expect(document.querySelector(".move-to-dialog")).toBeNull();
   });
 
   it("places when the look fails: the server stays the judge", async () => {
     vi.spyOn(spaceApi, "previewMove").mockRejectedValue(new Error("offline"));
-    await expect(chooseNotesToPlace("board", ["mine"])).resolves.toEqual(["mine"]);
+    await expect(chooseNotesToPlace("board", ["club1"])).resolves.toEqual(["club1"]);
   });
 
   describe("when the board has people who can't see the note", () => {
@@ -62,9 +66,9 @@ describe("chooseNotesToPlace", () => {
 
     it("「Place anyway」 places and moves nothing", async () => {
       const move = vi.spyOn(moveLib, "moveToSpace");
-      const result = ask(["mine"]);
+      const result = ask(["club1"]);
       await userEvent.click(await screen.findByRole("button", { name: "Place anyway" }));
-      await expect(result).resolves.toEqual(["mine"]);
+      await expect(result).resolves.toEqual(["club1"]);
       expect(move).not.toHaveBeenCalled();
     });
 
@@ -112,10 +116,10 @@ describe("chooseNotesToPlace", () => {
 
     it("two placements in a row ask one after the other, and both settle", async () => {
       render(<BoardCardAudienceConfirm />);
-      const first = chooseNotesToPlace("board", ["mine"]);
+      const first = chooseNotesToPlace("board", ["club1"]);
       const second = chooseNotesToPlace("board", ["mine2"]);
       await userEvent.click(await screen.findByRole("button", { name: "Place anyway" }));
-      await expect(first).resolves.toEqual(["mine"]);
+      await expect(first).resolves.toEqual(["club1"]);
       await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
       await expect(second).resolves.toEqual([]);
     });
@@ -131,8 +135,49 @@ describe("chooseNotesToPlace", () => {
     it("a refused look (may not move it there) still places, and says some people may not see the card", async () => {
       vi.spyOn(spaceApi, "previewMove").mockRejectedValue(new ApiError(403, "{}"));
       const toast = vi.spyOn(appStore, "addToast");
-      await expect(chooseNotesToPlace("board", ["mine"])).resolves.toEqual(["mine"]);
+      await expect(chooseNotesToPlace("board", ["club1"])).resolves.toEqual(["club1"]);
       expect(toast).toHaveBeenCalledWith("Placed. Some people on the board may not be able to see this card.", "info");
+    });
+  });
+
+  describe("a note of 「只有我」 on a board in another space", () => {
+    const ask = (ids: string[]) => { render(<BoardCardAudienceConfirm />); return chooseNotesToPlace("board", ids); };
+
+    it("is asked about even when nobody else would see it, with no 「Place anyway」", async () => {
+      vi.spyOn(spaceApi, "previewMove").mockImplementation(async (id) => look(id, [{ id: "sys", name: "System", type: "agent" }]));
+      const move = vi.spyOn(moveLib, "moveToSpace").mockResolvedValue({ moved: 1 });
+      const result = ask(["mine"]);
+      expect(await screen.findByText("“Mine” is in “Only me”: move it to this board's space to put it on the board")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Place anyway" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Move to this space" }));
+      await expect(result).resolves.toEqual(["mine"]);
+      expect(move).toHaveBeenCalledWith("mine", "sp-team", expect.objectContaining({ node_id: "mine" }));
+    });
+
+    it("with only such notes to ask about there is no 「Place anyway」, and the reminder says why", async () => {
+      vi.spyOn(spaceApi, "previewMove").mockImplementation(async (id) => look(id, [ANN]));
+      const result = ask(["mine"]);
+      expect(await screen.findByText("A note in “Only me” goes on a board in another space only once it is moved there.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Place anyway" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await expect(result).resolves.toEqual([]);
+    });
+
+    it("「Place anyway」 places the other notes and leaves it off", async () => {
+      vi.spyOn(spaceApi, "previewMove").mockImplementation(async (id) => look(id, [ANN]));
+      const move = vi.spyOn(moveLib, "moveToSpace");
+      const result = ask(["mine", "team1", "club1"]);
+      await userEvent.click(await screen.findByRole("button", { name: "Place anyway" }));
+      await expect(result).resolves.toEqual(["team1", "club1"]);
+      expect(move).not.toHaveBeenCalled();
+    });
+
+    it("stays off with the server's words when it can't be looked at (offline), and the rest go on", async () => {
+      vi.spyOn(spaceApi, "previewMove").mockRejectedValue(new Error("offline"));
+      const toast = vi.spyOn(appStore, "addToast");
+      await expect(chooseNotesToPlace("board", ["mine", "club1"])).resolves.toEqual(["club1"]);
+      expect(toast).toHaveBeenCalledWith("A note in “Only me” goes on a board in another space only after it is moved to the board's space. It was not placed.", "error");
+      expect(toast).not.toHaveBeenCalledWith("Placed. Some people on the board may not be able to see this card.", "info");
     });
   });
 });

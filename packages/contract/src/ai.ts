@@ -26,10 +26,9 @@ export type AiConnectionInput =
   | { kind: "mcp"; key_name?: string };
 
 /** POST /api/ai/roles: make an AI and everything it needs in one step (nothing is left half done).
- *  It starts suggest-only, answers to `@handle` (the first free one starting with `ai` when none is given),
- *  and stands in each shared space exactly where that space already lets AI read: "edit" there (owner 2026-11-11: it can run at once, and it is
- *  suggest-only, so every change still waits for the owner), not in the others.
- *  It never turns a space's "AI can read" switch on. */
+ *  It starts suggest-only and answers to `@handle` (the first free one starting with `ai` when none is given).
+ *  It is in no space (owner 2026-12-11): the owner adds it space by space and picks 可看 or 可編輯 there
+ *  (PUT /api/spaces/:id/members/:actorId). It never turns a space's "AI can read" switch on. */
 export type SetUpAiRequest = { name: string; handle?: string; connection: AiConnectionInput };
 export type SetUpAiResult = {
   actor_id: string; handle: string;
@@ -37,8 +36,6 @@ export type SetUpAiResult = {
   credential_id: string | null;
   /** The connection code, once (mcp). */
   token: string | null;
-  /** The shared spaces it was put in (where AI reading was already on). */
-  joined_space_ids: string[];
 };
 
 /** GET /api/ai/roles: the `api` part of one AI. `credential_id` is the live key it uses, null when none
@@ -103,6 +100,8 @@ export type ChatTurn = {
   /** How the AI is run: "api" or "mcp" (the app reads an unknown newer kind as a string). */
   runtime: string;
   agent_name: string | null;
+  /** When an answerer last polled, claimed or reported for this AI (null: never). A refused key, or a call made with the key by another client, never moves this. */
+  answerer_seen_at: string | null;
   created_at: string;
   scope: { notes: Array<{ id: string; title: string }>; tags: Array<{ id: string; name: string }> };
   /** Notes the AI read for this answer (checked against its log), each with the paragraph it linked, if any. */

@@ -11,6 +11,7 @@
 .ai-card-title small { font-size: var(--ac-fs-caption); color: var(--ac-muted); overflow-wrap: anywhere; }
 .ai-card-line { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-ink); overflow-wrap: anywhere; }
 .ai-card-reason { margin: 0; padding: var(--ac-space-4) var(--ac-space-4); border-radius: var(--ac-radius-md); font-size: var(--ac-fs-small); color: var(--ac-warning); background: var(--ac-warning-soft); }
+.ai-card-next { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ac-space-4); }
 .ai-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
 .ai-state { flex: none; font-size: var(--ac-fs-caption); padding: var(--ac-space-1) var(--ac-space-4); border-radius: var(--ac-radius-full); border: var(--ac-border-thin) solid var(--ac-line); color: var(--ac-muted); }
 .ai-state--ready { color: var(--ac-accent); background: var(--ac-accent-soft); border-color: transparent; }

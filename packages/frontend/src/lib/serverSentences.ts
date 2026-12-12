@@ -140,6 +140,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   same_space: "The note is already in that space.",
   task_line_note_not_writable: "This task is a line in a note you can't edit, so it wasn't moved. Ask someone who can edit that note to take it out first.",
   not_movable: "Tags belong to every space and cannot be moved.",
+  board_space_mismatch: "A note in “Only me” goes on a board in another space only after it is moved to the board's space. It was not placed.",
   last_manager: "A shared space needs at least one manager.",
   not_empty: "Move or delete the notes in this space first. Deleted notes don't block it.",
   has_subscriptions: "This space still has subscriptions. Move them to another space or unsubscribe first.",

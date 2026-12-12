@@ -134,6 +134,7 @@ export const WRITE_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
 
 /** Reviewed: a typed read of a watched table that is not scoped in its own statement, and why that is fine. The count is exact: one more read in the function fails. */
 export const REVIEWED_UNSCOPED_READS: Readonly<Record<string, { count: number; why: string }>> = {
+  "services/boardStore.ts#newCardSpaces": { count: 2, why: "the space of a board and of the notes a board write is about to place, inside that write (applyBoardChanges), after boardCardNotesAmong kept only the readable notes and the route checked the board; serves nothing, only decides whether the write is refused" },
   "modules/rss/destination.ts#assertDestination": { count: 2, why: "answers whether the chosen tags and parent note exist (ids only, nothing is served); read access to the parent is checked by the save itself (noteCreate)" },
   "modules/rss/destination.ts#saveDefaults": { count: 1, why: "which default tags are still live: a tag definition is global, readable by every member; the parent notes in the same function are read through readableScopeSql" },
   "modules/rss/fetch.ts#enqueueDueRssFetches": { count: 1, why: "the scheduler's sweep over every workspace's due sources; reads ids and files an outbox intent, serves nothing" },

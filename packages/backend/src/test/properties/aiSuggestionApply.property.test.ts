@@ -120,3 +120,14 @@ describe("AI suggestion items: the AI's own example", () => {
     expect(proposeItems("a\n\nb\n", "a\n\n\n\nb\n")).toEqual([]);
   });
 });
+
+// Nightly 2026-12-04, PROPS_SEED=20261204 (run 124 of 5000). `it.fails`: goes red when the fix lands;
+// then delete `.fails`. The proposal repeats `^length` on two blocks; accepting every item drops the
+// second one ("一 ^length" comes back as "一").
+describe("nightly findings", () => {
+  it.fails("FINDING duplicate-block-id: accepting every item returns the proposal verbatim even when it repeats a `^id`", () => {
+    const base = "| a | a |\n| --- | --- |\n| 1 | 2 |\n\n「幻覺」\n\na ^length\n\n一\n\n- a\n一 ^length\n\n- 一\n  - 一\n";
+    const proposed = "a ^length\n\n- 一\n  - 一 改\n一 ^length\n";
+    expect(apply(base, proposeItems(base, proposed))).toBe(proposed);
+  });
+});

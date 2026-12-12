@@ -31,6 +31,8 @@ node packages/ai-answerer/bin/onden-ai-answerer.mjs run --server https://你的�
 # Linux：裝成使用者層級的背景服務（systemd，記憶體上限 768 MB，掛了會自動重啟）
 node packages/ai-answerer/bin/onden-ai-answerer.mjs install --server https://你的網址 --key-file ~/.config/onden/ai.key
 node packages/ai-answerer/bin/onden-ai-answerer.mjs status
+# 連線碼被撤銷或換過之後：貼上新的（從標準輸入讀，不重新安裝；背景服務會自動重啟）
+node packages/ai-answerer/bin/onden-ai-answerer.mjs rekey --key-file ~/.config/onden/ai.key
 node packages/ai-answerer/bin/onden-ai-answerer.mjs uninstall
 ```
 
@@ -94,6 +96,18 @@ Antigravity 1.5.16 不問就讀了密語檔，現在直接不用。Codex CLI 0.1
 只要會下面的 HTTP 呼叫，任何語言都能做同一件事。把 AI 工具接進來時要做到上面「為什麼安全」的每一點，並在真的工具上試過它關得住（像上面的自我檢查），否則筆記裡的文字就能操作那台電腦。
 連線碼放在只有腳本讀得到的地方；金鑰不要放進命令列。輪詢與重試的規則：沒事時用 `wait=25` 長輪詢，被拒絕（401／403）等一分鐘，
 斷線等 15 秒，不要緊密重試；結果交不出去時重試 3 次。
+
+## 連線碼被拒絕、換新連線碼
+
+一個角色的連線碼是**每台回答的電腦各存一份**：在「設定 › AI」撤銷或重發那個角色的連線碼，等於舊的在**每一台**電腦上都失效，
+所以每一台都要換。換法是 `onden-ai-answerer rekey --key-file <路徑>`，把新的連線碼貼進去（不重新安裝；不要寫在命令列上）。
+
+回答程式發現連線碼被拒絕時會：在記錄裡寫一行、跳一次桌面通知（Linux `notify-send`、macOS `osascript`；沒有這些工具就只有記錄；
+連續被拒絕只通知一次，連上之後才會再通知）、讓 `status` 顯示「連線碼被拒絕（從何時起）」。
+伺服器這邊分不出「被拒絕的連線碼」屬於哪個角色（它不是有效的連線碼），所以筆記旁的 AI 面板只能說
+「這個 AI 的回答程式最近沒有連上」——依據是伺服器記下的、這個角色的回答程式最後一次有動靜的時間（成功輪詢、領題、回報進度或交回結果；約 2 分鐘內沒有就這樣說）。
+用這個角色的鑰匙做別的事（例如編輯器裡的 MCP 呼叫）不算「回答程式有連上」，設定頁的「可用／離開」也用同一個依據。
+回答程式不會去讀其他 AI 工具的設定檔來找連線碼。
 
 ## 注意
 

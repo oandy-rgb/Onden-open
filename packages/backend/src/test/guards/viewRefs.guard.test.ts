@@ -50,7 +50,7 @@ describe("saved views are function references", () => {
   it("a tag's and a note's views are stored by the same functions", () => {
     for (const file of ["services/tagViews.ts", "services/noteViews.ts"]) {
       const text = read(file);
-      expect(text, `${file} stores a view`).toMatch(/\binsertView\(/);
+      expect(text, `${file} stores a view`).toMatch(/\binsert(New)?View\(/);
       expect(text, `${file} removes a view`).toMatch(/\bremoveView\(/);
       expect(text, `${file} patches a view`).toMatch(/\bpatchView\(/);
       expect(text, `${file} must not keep views in a JSON array`).not.toMatch(/jsonb_array_elements/);

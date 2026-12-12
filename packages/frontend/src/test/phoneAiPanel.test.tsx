@@ -29,7 +29,7 @@ const ROLES = { roles: [{
 }] };
 const turn = (extra: Record<string, unknown> = {}) => ({
   session_id: "s1", text: "有哪些相關的筆記？", status: "completed", fail_code: null, reply: "這是答案的第一句，後面還有很長的說明", runtime: "api",
-  agent_name: "小助手", created_at: "2026-10-31T10:00:00Z", scope: { notes: [], tags: [] },
+  agent_name: "小助手", answerer_seen_at: null, created_at: "2026-10-31T10:00:00Z", scope: { notes: [], tags: [] },
   sources: [], suggestions: { pending: 0, accepted: 0, rejected: 0 }, pending: [], ...extra,
 });
 
@@ -198,7 +198,7 @@ describe("the phone's panel: three heights", () => {
   });
 
   it("an answer that is pending keeps the bar on screen even after it was dismissed, with no way to hide it", async () => {
-    turns = [turn({ status: "queued", reply: null, runtime: "mcp", created_at: new Date().toISOString() })];
+    turns = [turn({ status: "queued", reply: null, runtime: "mcp", created_at: new Date().toISOString(), answerer_seen_at: new Date().toISOString() })];
     toggleNoteAi(note.id);
     dismissNoteAi(note.id);
     phone();
@@ -307,7 +307,7 @@ describe("the question box", () => {
 });
 
 describe("waiting for an AI that connects by itself", () => {
-  const mcpTurn = (extra: Record<string, unknown> = {}) => turn({ status: "queued", reply: null, runtime: "mcp", created_at: new Date().toISOString(), ...extra });
+  const mcpTurn = (extra: Record<string, unknown> = {}) => turn({ status: "queued", reply: null, runtime: "mcp", created_at: new Date().toISOString(), answerer_seen_at: new Date().toISOString(), ...extra });
 
   it("says what the session really reports: waiting for the computer, then received, then working", async () => {
     turns = [mcpTurn()];
@@ -325,6 +325,22 @@ describe("waiting for an AI that connects by itself", () => {
     toggleNoteAi(note.id);
     phone();
     expect(await screen.findByText(/may not be on or online/)).toBeInTheDocument();
+  });
+
+  it("with an answerer that polls, a long wait keeps the plain 'not picked up' words (not the 'not connected' ones)", async () => {
+    turns = [mcpTurn({ created_at: new Date(Date.now() - 10 * 60_000).toISOString() })];
+    toggleNoteAi(note.id);
+    phone();
+    expect(await screen.findByText(/may not be on or online/)).toBeInTheDocument();
+    expect(screen.queryByText(/has not connected lately/)).toBeNull();
+  });
+
+  it.each([[null], [new Date(Date.now() - 10 * 60_000).toISOString()]])("when no answerer has polled lately (%s) it says so at once, without technical words", async (seen) => {
+    turns = [mcpTurn({ answerer_seen_at: seen })];
+    toggleNoteAi(note.id);
+    phone();
+    expect(await screen.findByText("The program that answers for this AI has not connected lately. It may be off, or its key may no longer work.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/401|403|refused|token/i);
   });
 
   it("Cancel really cancels the session", async () => {

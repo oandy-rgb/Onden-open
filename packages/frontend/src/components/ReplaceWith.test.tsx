@@ -24,7 +24,7 @@ describe("ReplaceWith", () => {
     expect(preview).toHaveBeenLastCalledWith(null);
   });
 
-  it("previews on a mouse resting on an option, on focus and on a tap, and keeps the last one shown", () => {
+  it("previews on a mouse resting on an option, and chooses on focus and on a click", () => {
     const { preview, apply } = setup();
     fireEvent.mouseEnter(screen.getByRole("radio", { name: "Beta" }));
     expect(preview).toHaveBeenLastCalledWith("b");
@@ -35,6 +35,21 @@ describe("ReplaceWith", () => {
     expect(apply).not.toHaveBeenCalled(); // nothing is saved by looking
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(apply).toHaveBeenCalledWith("b");
+  });
+
+  it("applies the option clicked, however many other rows the pointer passes over on the way to Apply", () => {
+    const { preview, apply } = setup();
+    fireEvent.click(screen.getByRole("radio", { name: "Beta" }));
+    fireEvent.mouseEnter(screen.getByRole("radio", { name: "Gamma" }));
+    expect(preview).toHaveBeenLastCalledWith("c"); // a look only
+    fireEvent.mouseLeave(screen.getByRole("radiogroup"));
+    expect(preview).toHaveBeenLastCalledWith("b"); // leaving the list shows the choice again
+    fireEvent.mouseEnter(screen.getByRole("radio", { name: "Alpha" }));
+    fireEvent.mouseLeave(screen.getByRole("radiogroup"));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply).toHaveBeenCalledWith("b");
+    expect(screen.getByRole("radio", { name: "Beta" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("walks the options with the arrow keys, and puts the content back when it closes", () => {

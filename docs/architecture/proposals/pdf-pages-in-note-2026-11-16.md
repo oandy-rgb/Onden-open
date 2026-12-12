@@ -242,7 +242,7 @@ insertBlankPage(noteId, { afterPageKey: string | "end" }): Promise<{ key: string
 
 做法：新增 `packages/backend/scripts/pdf-notes-preview.sql`，格式跟 `order-keys-preview.sql` 與 `mixed-parent-rows.sql` 一樣：檔頭寫「READ-ONLY、只有數字、不含標題／內文／id」、`BEGIN READ ONLY;`、用 `psql "$DATABASE_URL" -f` 跑。
 （migration 195／196／201 的「預覽」是寫在檔頭註解、貼到唯讀連線的 SELECT，沒有獨立檔；這份比較長，所以用獨立檔。）
-`jsonb` 轉型用 `pg_input_is_valid(value, 'jsonb')` 先擋壞值（需要 PG 16 以上，正式站是 PG 18）。**這份腳本這次沒有寫、沒有跑**；寫它是第 0 步。
+`jsonb` 轉型用 `pg_input_is_valid(value, 'jsonb')` 先擋壞值（需要 PG 16 以上，正式站是 PG 18）。**腳本已寫（[`pdf-notes-preview.sql`](../../../packages/backend/scripts/pdf-notes-preview.sql)，整合測試 `pdfNotesPreview.integration.test.ts` 證明數字、輸出沒有標題／內文／id、只讀），待在正式站跑**；這一步沒有連過任何正式站。輸出是一張表 `k｜item｜live｜trashed`（十二項各分「使用中／垃圾桶」）；伺服器數不出的（PDF 總頁數、`unitsFrom` 是否相符、`requires` 是否認得、嵌入只能比對標題）腳本檔頭逐項寫明替代數字。
 
 要回報的數字（每項分「使用中／垃圾桶」兩欄）：
 
@@ -303,7 +303,7 @@ insertBlankPage(noteId, { afterPageKey: string | "end" }): Promise<{ key: string
 
 | 步 | 做什麼 | 完成後業主可以試 | 相依 | 大小 |
 | --- | --- | --- | --- | --- |
-| 0 | 預覽腳本（第 5 節）＋把本提案轉進 `decisions-canvas.md`。**只讀、不改資料** | 在正式資料看那 12 個數字 | 無 | 小：一個 SQL 檔＋文件；難在表名要對照，沒有別的風險 |
+| 0 | 預覽腳本（第 5 節）＋把本提案轉進 `decisions-canvas.md`。**只讀、不改資料**。**腳本已寫，待在正式站跑**（`packages/backend/scripts/pdf-notes-preview.sql`；轉進 `decisions-canvas.md` 尚未做） | 在正式資料看那 12 個數字 | 無 | 小：一個 SQL 檔＋文件；難在表名要對照，沒有別的風險 |
 | 1a | **「內容」分頁可以隱藏、預設分頁＝第一個看得到的**（第 2.5 節）：後端放寬分頁種類、`buildViewTabs`、`defaultTabOf`、記住的分頁、「＋」加回、`ensureContentTab`、複製與備份還原。與 PDF 無關，任何筆記都能用 | 隨便一則筆記：移除「內容」分頁、用「＋」加回，文字都還在；既有筆記沒有任何差別 | 無 | 中：碰分頁列、預設分頁、網址還原與兩處複製／還原，但每處都有現成的白板做法可抄 |
 | 1 | `note_pages` 格式與兩種形狀都能讀：markdown 編解碼、沒有第一頁的本子（載體首頁）、合併規則（純函式，`MERGED_KEYS` 與 #1733 的合併核心共用）、`PageBook` 每頁各自的檔案背景（多個 `usePdfDocument`）、建立時決定的分頁名、PDF 檔不在本機時的顯示、`pagesFromPdfUrl`（舊筆記顯示不變）、`pdf_text` 與搜尋接線 | 開發者測試資料：手動寫一則帶 `note_pages` 的筆記，看得到、可畫。畫面沒有新入口 | #1577（`note_ink` 作為引用來源）最好先合；#1742（蓋章接線）影響寫入入口 | **大**：碰格式、合併、畫面、搜尋四處，要先寫「沒有第一頁」與合併的測試再改 |
 | 2 | 新的放進來：沒開筆記／側欄／拖到手寫分頁用新形狀（上傳、抽字進 `pdf_text`、`insertPdfPages`）；新筆記建立時一個請求帶 `note_pages`、手寫分頁、隱藏的「內容」；舊的「文字裡拖入」「`/`」暫維持舊行為 | 拖一個 PDF 到空畫面：新筆記、分頁列最左邊是 PDF、沒有內容分頁、可從「＋」加上 | 步驟 1a、1（建立筆記時能不能一次帶分頁：`canvasWriter` 的建立帶了 `collection_views`，`noteWriter.create` 是否同樣可以沒有確認，第 10 節） | 中：三個入口＋一個寫入操作；已有 `uploadPdfAsNode` 可改 |

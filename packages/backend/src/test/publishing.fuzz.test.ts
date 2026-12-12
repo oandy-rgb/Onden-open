@@ -110,3 +110,14 @@ describe("custom CSS fuzz", () => {
     }
   });
 });
+
+// FINDING nightly 2026-12-05, FUZZ_LONG=1 FUZZ_SEED=1694859947 (md2html fuzz, run 1996): a link that opens an HTML
+// tag and a `key:: value` line inside the same heading text makes `allHidden` (markdown/src/headingAnchors.ts) read
+// `.position` of a heading child that has none, so publishing throws instead of rendering. Passes (it.fails) while it throws;
+// goes red when fixed — then turn it into a normal test.
+describe("md2html finding: heading with a raw tag and a hidden property line", () => {
+  it.fails("FINDING md2html does not throw on a heading child without a position", () => {
+    const md = "[<meta http-equiv=\"refresh\" content=\"0;url=https://evil.\n---\nkey:: vexample\">";
+    expect(() => md2html(md)).not.toThrow();
+  });
+});

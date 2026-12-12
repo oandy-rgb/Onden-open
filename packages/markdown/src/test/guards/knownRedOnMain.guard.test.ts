@@ -219,7 +219,7 @@ describe("the merge gate's judgement of a red run (judgeRedRun; the whole gate: 
       changed: ["docs/deploy-log.md"], tree, today: "2026-12-03", ...over });
 
   it("lets through a listed red with its signature in a train that does not touch its area, and names its issue", () => {
-    expect(judge()).toEqual({ refusals: [], released: [{ test: TEST, job: SHARD, issue: good.issue }] });
+    expect(judge()).toEqual({ refusals: [], released: [{ test: TEST, job: SHARD, issue: good.issue }], mustFix: [] });
   });
 
   it("refuses an unhandled error, an unexpected skip, an interrupted run, a file error and a hook error, even beside a listed red", () => {
@@ -276,7 +276,7 @@ describe("a test whose name carries its random seed (normalizeSeeds: only the se
 
   it("an entry written with `seed *` is valid, and catches the run's `seed 431709` red", () => {
     expect(check([listed]).join()).not.toMatch(/test 要寫成/);
-    expect(judge(name(431709))).toEqual({ refusals: [], released: [{ test: name(431709), job: SHARD, issue: good.issue }] });
+    expect(judge(name(431709))).toEqual({ refusals: [], released: [{ test: name(431709), job: SHARD, issue: good.issue }], mustFix: [] });
     expect(judge(name(9000001)).refusals).toEqual([]);
   });
 

@@ -340,6 +340,19 @@ export async function lockTag(workspaceId: string, tagId: string): Promise<Locke
   )).rows[0];
 }
 
+/** 標籤的功能寫入共用的開頭（須在事件交易內）：以目前身分重讀 actor、要求管理員、確認看得到並鎖住這個標籤。
+ *  看不到或不存在都拋 `FunctionRefError`（不洩漏標籤是否存在）。 */
+export async function lockTagAsAdmin(
+  actorInput: ActorCtx, workspaceId: string, tagId: string,
+): Promise<{ actor: ActorCtx; tag: LockedTag }> {
+  const actor = await resolveCurrentActor(actorInput, workspaceId);
+  await assertAuthority(actor, { kind: "principal_admin" });
+  if (!(await canSeeTag(actor, tagId))) throw new FunctionRefError();
+  const tag = await lockTag(workspaceId, tagId);
+  if (!tag) throw new FunctionRefError();
+  return { actor, tag };
+}
+
 /** 這個功能的模組標籤（live、標記 tag_schema.module＝功能 id、最早建立者）。 */
 async function moduleTagOf(workspaceId: string, functionId: string): Promise<string | null> {
   return (await q<{ id: string }>(
@@ -394,11 +407,7 @@ export function addFunction(input: {
   const config = input.config ?? {};
   if (Object.hasOwn(config, "source_tag_id")) return Promise.reject(new FunctionRefError(400, "source_tag_id is not a setting"));
   return withEventTransaction(workspaceId, async () => {
-    const actor = await resolveCurrentActor(input.actor, workspaceId);
-    await assertAuthority(actor, { kind: "principal_admin" });
-    if (!(await canSeeTag(actor, tagId))) throw new FunctionRefError();
-    const tag = await lockTag(workspaceId, tagId);
-    if (!tag) throw new FunctionRefError();
+    const { actor, tag } = await lockTagAsAdmin(input.actor, workspaceId, tagId);
     const existing = (await q<RefRow>(
       `SELECT id::text, function_id, instance, config, holder_node_id::text FROM function_refs WHERE holder_node_id = $1 AND function_id = $2 AND instance = ''`, [tagId, functionId],
     )).rows[0];
@@ -605,6 +614,26 @@ export async function insertView(input: {
     created_by: input.by ? carriedActorId(input.by) : null,
   }).execute();
   await keepContentTabShowing(input.workspaceId, input.holderId);
+}
+
+/** 新增一個使用者剛建立的檢視：欄位取自建立請求，建立與更新時間同為現在。名字與權限由呼叫者先檢查。 */
+export async function insertNewView(input: {
+  workspaceId: string; holderId: string; viewId: string; by: ActorCtx;
+  view: {
+    name: string; layout: string; filters: unknown; sorts: unknown; group_by?: unknown;
+    visible_fields: unknown; layout_config: unknown; pin_order: unknown;
+  };
+}): Promise<void> {
+  const { view } = input;
+  const now = new Date().toISOString();
+  await insertView({
+    workspaceId: input.workspaceId, holderId: input.holderId, viewId: input.viewId, layout: view.layout, by: input.by,
+    element: {
+      name: view.name, filters: view.filters, sorts: view.sorts, group_by: view.group_by ?? null,
+      visible_fields: view.visible_fields, layout_config: view.layout_config,
+      pin_order: view.pin_order, created_at: now, updated_at: now,
+    },
+  });
 }
 
 /** 把改到的欄位併進檢視（版面變成 function_id，其餘併進 config）。回傳有沒有這個檢視。 */

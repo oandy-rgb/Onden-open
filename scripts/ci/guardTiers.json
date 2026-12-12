@@ -1,0 +1,935 @@
+{
+  "說明": "守門分兩級（擁有者 2026-12-10）。block：紅了不能合併。must-fix：不擋合併，合併閘門把它記進 scripts/ci/must-fix-on-main.json，3 天內要修；任何一筆過期就停掉所有合併，只收修帳本的 PR。沒列在這裡的守門一律算 block，並讓 packages/markdown/src/test/guards/guardTiers.guard.test.ts 與守門通道紅。laneSteps：scripts/guard-lane.sh 的每一步；ciJobs：每個 workflow 的每個工作（<檔案>#<工作鍵>）；ciSteps：必跑工作裡和工作本身分級不同的步驟（<工作名> › <步驟名>）；guardTests：每個 *.guard.test.ts，加上幾個擁有者列為 must-fix 的非守門測試檔；其他測試檔是行為測試，算 block。規則與流程：docs/agents/testing.md「守門分級」、scripts/ci/mustFixLib.mjs。",
+  "laneSteps": {
+    "markdown tests + cross-package guards": {
+      "tier": "block",
+      "reason": "markdown 的行為測試；其中守門檔依 guardTests 逐檔分級"
+    },
+    "site tests": {
+      "tier": "block",
+      "reason": "site 的行為測試；其中守門檔依 guardTests 逐檔分級"
+    },
+    "pairing typecheck + tests": {
+      "tier": "block",
+      "reason": "型別錯誤與行為測試"
+    },
+    "relay typecheck + tests": {
+      "tier": "block",
+      "reason": "型別錯誤與行為測試"
+    },
+    "ai-answerer typecheck + tests": {
+      "tier": "block",
+      "reason": "型別錯誤與 AI 介面卡安全測試"
+    },
+    "backend lint": {
+      "tier": "block",
+      "reason": "含 require-read-gate、route-input、no-route-writes（權限與輸入邊界）"
+    },
+    "backend guards (no-database run)": {
+      "tier": "block",
+      "reason": "後端守門資料夾；依 guardTests 逐檔分級，沒列的算 BLOCK"
+    },
+    "frontend guards (no-database run)": {
+      "tier": "block",
+      "reason": "前端守門資料夾；依 guardTests 逐檔分級，沒列的算 BLOCK"
+    },
+    "frontend import boundaries": {
+      "tier": "must-fix",
+      "reason": "import 分層：結構規則，不保護資料或權限（寫入入口另由前端 lint 擋）"
+    },
+    "unused code": {
+      "tier": "must-fix",
+      "reason": "沒人用的程式基準（擁有者列為 MUST-FIX）"
+    },
+    "licences and third-party notices": {
+      "tier": "block",
+      "reason": "授權違規一旦發布收不回"
+    },
+    "ratchet": {
+      "tier": "block",
+      "reason": "基準只准減少，含安全公告、route-input 例外這些安全基準；MUST-FIX 的紅不靠放寬基準過"
+    },
+    "change notes": {
+      "tier": "must-fix",
+      "reason": "更新說明（擁有者列為 MUST-FIX）"
+    },
+    "before it is public": {
+      "tier": "block",
+      "reason": "公開前掃描與驗收卡（publishCheck，擁有者列為 BLOCK）"
+    },
+    "known-red list": {
+      "tier": "block",
+      "reason": "main 已知紅清單（合併閘門的一部分）"
+    },
+    "guard tiers and must-fix ledger": {
+      "tier": "block",
+      "reason": "守門分級完整、帳本只由合併閘門增加（合併閘門的一部分）"
+    },
+    "merge gate self-test": {
+      "tier": "block",
+      "reason": "合併閘門自測（擁有者列為 BLOCK）"
+    },
+    "dependency advisories (critical/high)": {
+      "tier": "block",
+      "reason": "critical／high 安全公告（擁有者列為 BLOCK）"
+    },
+    "dependency advisories (moderate/low)": {
+      "tier": "must-fix",
+      "reason": "moderate／low 安全公告與過期的基準項（擁有者列為 MUST-FIX）"
+    },
+    "docs covered by changes": {
+      "tier": "must-fix",
+      "reason": "文件涵蓋（docs:covered，擁有者列為 MUST-FIX）"
+    }
+  },
+  "ciJobs": {
+    ".github/workflows/android-apk.yml#apk": {
+      "tier": "block",
+      "reason": "Android 殼的建置與單元測試"
+    },
+    ".github/workflows/ci.yml#receipt": {
+      "tier": "block",
+      "reason": "同一棵樹已綠的收據：只決定略過，不判紅綠"
+    },
+    ".github/workflows/ci.yml#guard": {
+      "tier": "block",
+      "reason": "守門通道：MUST-FIX 的紅在通道內轉成警告並上傳分級結果，這個工作紅就是 BLOCK"
+    },
+    ".github/workflows/ci.yml#repeat-changed": {
+      "tier": "block",
+      "reason": "改過的測試重跑 5 次（擁有者列為 BLOCK）"
+    },
+    ".github/workflows/ci.yml#pairing-relay": {
+      "tier": "block",
+      "reason": "型別錯誤與行為測試"
+    },
+    ".github/workflows/ci.yml#backend": {
+      "tier": "block",
+      "reason": "後端 lint、型別、單元測試；守門檔依 guardTests 逐檔分級"
+    },
+    ".github/workflows/ci.yml#backend-postgres": {
+      "tier": "block",
+      "reason": "真 Postgres 整合測試（擁有者列為 BLOCK）"
+    },
+    ".github/workflows/ci.yml#restore-scripts": {
+      "tier": "block",
+      "reason": "備份還原腳本（資料可靠）"
+    },
+    ".github/workflows/ci.yml#frontend": {
+      "tier": "block",
+      "reason": "前端 lint、型別、單元測試與建置；守門檔依 guardTests、開機 JS 預算依 ciSteps 分級"
+    },
+    ".github/workflows/ci.yml#known-red-fresh": {
+      "tier": "block",
+      "reason": "main 已知紅清單是否仍紅（合併閘門的一部分）"
+    },
+    ".github/workflows/ci.yml#known-red-replay": {
+      "tier": "block",
+      "reason": "已知紅種子重放（合併閘門的一部分）"
+    },
+    ".github/workflows/ci.yml#parity": {
+      "tier": "block",
+      "reason": "三宿主對照（參考模型／行為）"
+    },
+    ".github/workflows/ci.yml#e2e-critical": {
+      "tier": "block",
+      "reason": "關鍵路徑 E2E（擁有者列為 BLOCK）"
+    },
+    ".github/workflows/ci.yml#e2e-fullstack": {
+      "tier": "block",
+      "reason": "全端 E2E（擁有者列為 BLOCK）"
+    },
+    ".github/workflows/ci.yml#e2e-fullstack-not-run": {
+      "tier": "block",
+      "reason": "提醒全端 E2E 沒跑的工作"
+    },
+    ".github/workflows/ci.yml#scheduled-unit": {
+      "tier": "block",
+      "reason": "排程：模糊測試等行為測試（不在合併必跑清單）"
+    },
+    ".github/workflows/ci.yml#scheduled-browser": {
+      "tier": "block",
+      "reason": "排程：瀏覽器版行為與版面稽核（不在合併必跑清單）"
+    },
+    ".github/workflows/ci.yml#scheduled-webkit": {
+      "tier": "block",
+      "reason": "排程：WebKit 行為掃描（不在合併必跑清單）"
+    },
+    ".github/workflows/ci.yml#scheduled-probe": {
+      "tier": "block",
+      "reason": "排程：正式站探測（不在合併必跑清單）"
+    },
+    ".github/workflows/ci.yml#scheduled-weekly": {
+      "tier": "block",
+      "reason": "排程：每週長測試（不在合併必跑清單）"
+    },
+    ".github/workflows/ci.yml#scheduled-lean": {
+      "tier": "block",
+      "reason": "排程：Lean 模型與證明（不在合併必跑清單）"
+    },
+    ".github/workflows/ci.yml#scheduled-report": {
+      "tier": "block",
+      "reason": "排程：結果回報（不在合併必跑清單）"
+    },
+    ".github/workflows/public-mirror.yml#mirror": {
+      "tier": "block",
+      "reason": "推到公開庫並核對內容（公開／祕密）"
+    },
+    ".github/workflows/release.yml#build": {
+      "tier": "block",
+      "reason": "發布映像建置"
+    },
+    ".github/workflows/release.yml#merge": {
+      "tier": "block",
+      "reason": "發布映像清單"
+    },
+    ".github/workflows/release.yml#release": {
+      "tier": "block",
+      "reason": "GitHub 發布"
+    },
+    ".github/workflows/scheduled.yml#start": {
+      "tier": "block",
+      "reason": "排程啟動 ci.yml"
+    }
+  },
+  "ciSteps": {
+    "Frontend — lint · typecheck · unit · build › Boot bundle budget": {
+      "tier": "must-fix",
+      "reason": "開機 JS 大小預算（擁有者列為 MUST-FIX）；建置本身的錯誤在「Build」那一步，仍是 BLOCK"
+    }
+  },
+  "guardTests": {
+    "packages/ai-answerer/src/adapters/safety.guard.test.ts": {
+      "tier": "block",
+      "reason": "AI CLI 介面卡的隔離旗標：拿掉就讓筆記裡的指令能動到這台電腦（安全邊界）"
+    },
+    "packages/ai-answerer/src/adapters/sessionKey.guard.test.ts": {
+      "tier": "block",
+      "reason": "單次 session 金鑰不交給 AI 工具（憑證邊界）"
+    },
+    "packages/backend/src/test/guards/aiAnswererToolNames.guard.test.ts": {
+      "tier": "block",
+      "reason": "AI 回答者能叫的工具名與 MCP 工具一致（AI 權限邊界）"
+    },
+    "packages/backend/src/test/guards/aiRuntime.guard.test.ts": {
+      "tier": "block",
+      "reason": "模型 SDK 只在 agentRuntime/api 內（AI 執行邊界，擁有者列為 BLOCK）"
+    },
+    "packages/backend/src/test/guards/aiVendorNames.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "文案不出現 AI 廠商名：用字規則，不保護資料或權限"
+    },
+    "packages/backend/src/test/guards/allowlist.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "後端允許清單計數（process.env、console…）：樣式／主人規則；route 直接寫 SQL 另由後端 lint 的 no-route-writes 擋"
+    },
+    "packages/backend/src/test/guards/allowlistRules.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "允許清單偵測器自測：只服務 MUST-FIX 的允許清單規則"
+    },
+    "packages/backend/src/test/guards/anchorFindBudget.guard.test.ts": {
+      "tier": "block",
+      "reason": "存檔的查找上限不能由呼叫者改：改了兩台會算出不同狀態（同步資料一致）"
+    },
+    "packages/backend/src/test/guards/backgroundWriters.guard.test.ts": {
+      "tier": "block",
+      "reason": "背景寫入與關池走既有交易入口（事件與交易）"
+    },
+    "packages/backend/src/test/guards/backupCoverage.guard.test.ts": {
+      "tier": "block",
+      "reason": "每張資料表都在備份涵蓋裡（資料可靠）"
+    },
+    "packages/backend/src/test/guards/blockRef.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "區塊連結規則只寫一處：重複程式"
+    },
+    "packages/backend/src/test/guards/bodyAnchors.guard.test.ts": {
+      "tier": "block",
+      "reason": "內文錨點寫入只走一個入口（同步內文寫入）"
+    },
+    "packages/backend/src/test/guards/browserFsShim.guard.test.ts": {
+      "tier": "block",
+      "reason": "瀏覽器版 fs 殼要有後端用到的每個函式：少了執行時就壞（行為測試）"
+    },
+    "packages/backend/src/test/guards/conflictRule.guard.test.ts": {
+      "tier": "block",
+      "reason": "同步衝突規則的資料表對照（同步資料一致）"
+    },
+    "packages/backend/src/test/guards/dbTypes.guard.test.ts": {
+      "tier": "block",
+      "reason": "資料庫型別由 migrations 重新產生後要一致（資料形狀）"
+    },
+    "packages/backend/src/test/guards/dup-b2-infra.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "基礎設施用法只准主人：重複程式"
+    },
+    "packages/backend/src/test/guards/dup-b2-input.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "請求輸入解析不重寫：重複程式；輸入邊界本身由後端 lint 的 route-input 擋"
+    },
+    "packages/backend/src/test/guards/dup-b2-responses.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "錯誤回應寫法不重複：重複程式；拒絕本身由政策與行為測試擋"
+    },
+    "packages/backend/src/test/guards/dup-b2-test-helpers.guard.test.ts": {
+      "tier": "block",
+      "reason": "測試輔助不連到非測試資料庫（保護真實資料）"
+    },
+    "packages/backend/src/test/guards/dupPatterns.guard.test.ts": {
+      "tier": "block",
+      "reason": "含非同步權限判斷漏 await 的樣式（權限邊界）"
+    },
+    "packages/backend/src/test/guards/dupSweep.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "重複程式清掃的主人規則"
+    },
+    "packages/backend/src/test/guards/freshProof.guard.test.ts": {
+      "tier": "block",
+      "reason": "新鮮證明票券的身分規則（權限／身分）"
+    },
+    "packages/backend/src/test/guards/functionRefs.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "標籤功能來源只一處：重複程式"
+    },
+    "packages/backend/src/test/guards/history.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "歷史規則只寫一處：重複程式"
+    },
+    "packages/backend/src/test/guards/jsonBodyDoor.guard.test.ts": {
+      "tier": "block",
+      "reason": "重複鍵的 JSON body 只從一個門進（輸入安全邊界）"
+    },
+    "packages/backend/src/test/guards/neverLeaves.guard.test.ts": {
+      "tier": "block",
+      "reason": "不離開節點的資料不外送（擁有者列為 BLOCK）"
+    },
+    "packages/backend/src/test/guards/nodeStoreOwnership.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "節點資料表讀寫的主人計數：只減不增的主人規則"
+    },
+    "packages/backend/src/test/guards/notAnEditFields.guard.test.ts": {
+      "tier": "block",
+      "reason": "migration 的「不算編輯欄位」清單一致（migration／資料形狀）"
+    },
+    "packages/backend/src/test/guards/orderKeyWriters.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "排序鍵寫入者清單：主人規則"
+    },
+    "packages/backend/src/test/guards/orderStampSet.guard.test.ts": {
+      "tier": "block",
+      "reason": "排序戳記集合在 migrations 間一致（migration／同步）"
+    },
+    "packages/backend/src/test/guards/outboundFetch.guard.test.ts": {
+      "tier": "block",
+      "reason": "對外連線只走一個門（安全邊界，擁有者列為 BLOCK）"
+    },
+    "packages/backend/src/test/guards/personalReads.guard.test.ts": {
+      "tier": "block",
+      "reason": "個人資料讀取歸屬（權限，擁有者列為 BLOCK）"
+    },
+    "packages/backend/src/test/guards/portableBackend.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "非 Node 宿主依賴的寫法：文字掃描；行為由三宿主對照（BLOCK）擋"
+    },
+    "packages/backend/src/test/guards/publishSnapshotReads.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "發布快照只在一處讀：重複程式"
+    },
+    "packages/backend/src/test/guards/receiveMintsNoVersion.guard.test.ts": {
+      "tier": "block",
+      "reason": "收包不自造版本（同步資料一致）"
+    },
+    "packages/backend/src/test/guards/restoreRenewsNodeId.guard.test.ts": {
+      "tier": "block",
+      "reason": "備份還原與節點 id（資料可靠）"
+    },
+    "packages/backend/src/test/guards/routeInput.guard.test.ts": {
+      "tier": "block",
+      "reason": "route-input 規則本身（輸入邊界，擁有者列為 BLOCK）"
+    },
+    "packages/backend/src/test/guards/runtimePackages.guard.test.ts": {
+      "tier": "block",
+      "reason": "執行映像要有的套件（建置／部署錯誤）"
+    },
+    "packages/backend/src/test/guards/scopedSyncSlug.guard.test.ts": {
+      "tier": "block",
+      "reason": "有範圍的同步識別（同步／可讀集合）"
+    },
+    "packages/backend/src/test/guards/serverSecret.guard.test.ts": {
+      "tier": "block",
+      "reason": "伺服器祕密不外流（祕密）"
+    },
+    "packages/backend/src/test/guards/sessionDeletes.guard.test.ts": {
+      "tier": "block",
+      "reason": "暫時 session 不得刪不可復原的東西（權限，擁有者列為 BLOCK）"
+    },
+    "packages/backend/src/test/guards/shownBodyNeverTravels.guard.test.ts": {
+      "tier": "block",
+      "reason": "衍生內文不進同步（同步資料一致）"
+    },
+    "packages/backend/src/test/guards/singleWorkspaceHead.guard.test.ts": {
+      "tier": "block",
+      "reason": "同步前提：每個工作區一個頭（同步資料一致）"
+    },
+    "packages/backend/src/test/guards/site.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "發布圖片規則只一處：重複程式"
+    },
+    "packages/backend/src/test/guards/snapshotLimitedScope.guard.test.ts": {
+      "tier": "block",
+      "reason": "快照僅限擁有者（權限）"
+    },
+    "packages/backend/src/test/guards/spaceSealing.guard.test.ts": {
+      "tier": "block",
+      "reason": "空間封存與加密預留（權限）"
+    },
+    "packages/backend/src/test/guards/stampTablesServerSide.guard.test.ts": {
+      "tier": "block",
+      "reason": "戳記表留在伺服器（同步）"
+    },
+    "packages/backend/src/test/guards/stampedBundle.guard.test.ts": {
+      "tier": "block",
+      "reason": "戳記修改包的內容（同步）"
+    },
+    "packages/backend/src/test/guards/stampedEndingReach.guard.test.ts": {
+      "tier": "block",
+      "reason": "收包測試的包裝不得漏（參考模型測試完整）"
+    },
+    "packages/backend/src/test/guards/stampedImport.guard.test.ts": {
+      "tier": "block",
+      "reason": "快照匯入入口（同步／權限）"
+    },
+    "packages/backend/src/test/guards/stampedMergeCallers.guard.test.ts": {
+      "tier": "block",
+      "reason": "戳記合併的呼叫者（同步）"
+    },
+    "packages/backend/src/test/guards/stampedWrites.guard.test.ts": {
+      "tier": "block",
+      "reason": "戳記寫入走交易入口（同步／交易）"
+    },
+    "packages/backend/src/test/guards/syncClasses.guard.test.ts": {
+      "tier": "block",
+      "reason": "每張資料表的同步分類（同步／資料形狀）"
+    },
+    "packages/backend/src/test/guards/syncStampPut.guard.test.ts": {
+      "tier": "block",
+      "reason": "戳記寫入在 migrations 間一致（migration／同步）"
+    },
+    "packages/backend/src/test/guards/systemActor.guard.test.ts": {
+      "tier": "block",
+      "reason": "system 身分只在列出的地方用（權限）"
+    },
+    "packages/backend/src/test/guards/taskLineExits.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "任務行方框輸出只一處：重複程式"
+    },
+    "packages/backend/src/test/guards/tasks-time.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "日期與任務規則只准主人：重複程式"
+    },
+    "packages/backend/src/test/guards/testFileTeardown.guard.test.ts": {
+      "tier": "block",
+      "reason": "測試檔清理自己的資料（行為測試可信）"
+    },
+    "packages/backend/src/test/guards/viewRefs.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "凍結欄位的讀寫主人：主人規則"
+    },
+    "packages/frontend/src/test/guards/accountPrefs.guard.test.ts": {
+      "tier": "block",
+      "reason": "帳號偏好的範圍與後端接受的鍵一致（帳號資料，鍵不合就存不進去）"
+    },
+    "packages/frontend/src/test/guards/agentsTables.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "AGENTS 表格是產生的：文件新鮮度（擁有者列為 MUST-FIX）"
+    },
+    "packages/frontend/src/test/guards/aiSettingsPage.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "AI 設定頁不出現廠商與模型名：用字規則"
+    },
+    "packages/frontend/src/test/guards/aiVendorNames.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "介面不出現 AI 廠商名：用字規則"
+    },
+    "packages/frontend/src/test/guards/allowlist.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "前端允許清單（平台全域、原生元素、樣式值）：擁有者列為 MUST-FIX"
+    },
+    "packages/frontend/src/test/guards/allowlistBoundaries.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "import 分層：結構規則，不保護資料或權限"
+    },
+    "packages/frontend/src/test/guards/allowlistRules.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "允許清單偵測器自測：只服務 MUST-FIX 的規則"
+    },
+    "packages/frontend/src/test/guards/answerDoor.guard.test.ts": {
+      "tier": "block",
+      "reason": "帶資料的回應只經一個門、照水位判斷（同步資料一致）"
+    },
+    "packages/frontend/src/test/guards/appShell.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "外殼 <head> 只一個來源：重複程式"
+    },
+    "packages/frontend/src/test/guards/appStoreSurface.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "window 事件名稱數量：表面寬度基準"
+    },
+    "packages/frontend/src/test/guards/appearanceTokens.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "外觀 token 集合不增：擁有者列為 MUST-FIX"
+    },
+    "packages/frontend/src/test/guards/board-copies.guard.test.ts": {
+      "tier": "block",
+      "reason": "不再建立「某筆記的白板」複本（資料形狀：migration 139 收回過的重複）"
+    },
+    "packages/frontend/src/test/guards/boardChrome.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "白板外框樣式主人：樣式規則"
+    },
+    "packages/frontend/src/test/guards/browserAliases.guard.test.ts": {
+      "tier": "block",
+      "reason": "瀏覽器版 alias 指到存在的檔（建置錯誤）"
+    },
+    "packages/frontend/src/test/guards/browserApp.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "瀏覽器版不進一般 build：包大小類，和開機 JS 預算同級"
+    },
+    "packages/frontend/src/test/guards/browserNoGz.guard.test.ts": {
+      "tier": "block",
+      "reason": "Android 殼不抓 .gz（行為：抓了就載不起來）"
+    },
+    "packages/frontend/src/test/guards/browserRelease.guard.test.ts": {
+      "tier": "block",
+      "reason": "發布前掃金鑰、內網位址（祕密掃描）"
+    },
+    "packages/frontend/src/test/guards/changes.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "changes/ 的寫法：更新說明（擁有者列為 MUST-FIX）"
+    },
+    "packages/frontend/src/test/guards/changesCheck.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "更新說明檢查本身：擁有者列為 MUST-FIX"
+    },
+    "packages/frontend/src/test/guards/checkEditedFile.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "寫檔 hook 本身：只服務允許清單規則"
+    },
+    "packages/frontend/src/test/guards/color-swatches.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "色票只有一個畫法：重複程式"
+    },
+    "packages/frontend/src/test/guards/createList.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "建立清單只有內建種類：登記規則"
+    },
+    "packages/frontend/src/test/guards/dataEntryCycle.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "資料層入口不循環：結構規則；壞了行為測試會紅"
+    },
+    "packages/frontend/src/test/guards/dialogFocus.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "對話框焦點寫法：無障礙樣式規則"
+    },
+    "packages/frontend/src/test/guards/dismissStack.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "Esc／返回走同一個堆疊：主人規則"
+    },
+    "packages/frontend/src/test/guards/dup-b2-interaction-a.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "瀏覽器工作各有一個主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/dup-b2-interaction-b.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "長按、震動等各有一個主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/dup-b2-logic.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "共用邏輯只准主人：重複程式；前端判斷不是授權依據"
+    },
+    "packages/frontend/src/test/guards/dup-b2-test-helpers.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "e2e 輔助只有一個入口：重複程式"
+    },
+    "packages/frontend/src/test/guards/dup-b2-text.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "Markdown 顯示元件只准主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/dup-b2-ui.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "斷點、空狀態等樣式主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/dup-b2-wording.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "固定用語只寫一次：用字規則"
+    },
+    "packages/frontend/src/test/guards/dup-owners.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "共用小函式只准主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/dup.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "逐字／同名／近似重複基準：擁有者列為 MUST-FIX"
+    },
+    "packages/frontend/src/test/guards/e2eClientProtocol.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "e2e 腳本不手寫 client protocol：測試寫法規則"
+    },
+    "packages/frontend/src/test/guards/e2eOfflineReady.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "離線 e2e 先等 offline-ready：測試寫法規則"
+    },
+    "packages/frontend/src/test/guards/e2eSelectors.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "e2e 找不到的選擇器基準：測試寫法規則"
+    },
+    "packages/frontend/src/test/guards/editorSyntaxTree.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "只有一處叫 ensureSyntaxTree：主人規則"
+    },
+    "packages/frontend/src/test/guards/editorUserEdit.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "使用者編輯帶 scrollIntoView：寫法規則"
+    },
+    "packages/frontend/src/test/guards/entrypointsCatalog.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "共用入口清單與程式一致：文件（擁有者列為 MUST-FIX）"
+    },
+    "packages/frontend/src/test/guards/everyJournalAtTheDoor.guard.test.ts": {
+      "tier": "block",
+      "reason": "每種編輯日誌都由 storeOps 處理（離線保存，漏了就丟輸入）"
+    },
+    "packages/frontend/src/test/guards/excerpts.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "摘錄格式只一處：重複程式"
+    },
+    "packages/frontend/src/test/guards/fieldDraft.guard.test.ts": {
+      "tier": "block",
+      "reason": "失焦存檔的輸入框離開頁面也要存（保存，漏了就丟輸入）"
+    },
+    "packages/frontend/src/test/guards/fileIntake.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "檔案種類對應只一處：重複程式"
+    },
+    "packages/frontend/src/test/guards/history.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "歷史畫面各說一次：重複程式"
+    },
+    "packages/frontend/src/test/guards/hover-with-pointer.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "觸控 hover 殘留：樣式規則"
+    },
+    "packages/frontend/src/test/guards/imeKeys.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "按鍵處理走 lib/keys：寫法規則（文字掃描）"
+    },
+    "packages/frontend/src/test/guards/infoPanelTestImports.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "資訊面板測試的載入方式：測試寫法規則"
+    },
+    "packages/frontend/src/test/guards/ink-shapes.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "手寫形狀、墨水顏色只一個主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/ink.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "手寫／PDF／媒體整併：重複程式"
+    },
+    "packages/frontend/src/test/guards/inkPaper.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "紙永遠白：樣式規則"
+    },
+    "packages/frontend/src/test/guards/inkToolState.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "筆工具狀態只在 useInkPen：重複程式"
+    },
+    "packages/frontend/src/test/guards/input-font.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "手機輸入框字級：樣式規則"
+    },
+    "packages/frontend/src/test/guards/interactionOwners.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "互動 API 只准主人：主人規則"
+    },
+    "packages/frontend/src/test/guards/lineWords.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "任務行用字只一處：重複程式"
+    },
+    "packages/frontend/src/test/guards/moduleState.guard.test.ts": {
+      "tier": "block",
+      "reason": "模組層狀態登記清除：失去工作區時舊資料留在畫面（帳號／工作區隔離）"
+    },
+    "packages/frontend/src/test/guards/narrowColumn.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "窄欄版面：樣式規則"
+    },
+    "packages/frontend/src/test/guards/nav-ui.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "導覽介面主人：主人規則"
+    },
+    "packages/frontend/src/test/guards/note-pages.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "筆記頁面 key 只一處：重複程式"
+    },
+    "packages/frontend/src/test/guards/noteSearch.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "搜尋筆記只一個入口：重複程式"
+    },
+    "packages/frontend/src/test/guards/page-images.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "頁面圖片寫入只一個主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/page-text.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "頁面文字框只一個主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/paragraph-tools.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "段落工具單一清單：重複程式"
+    },
+    "packages/frontend/src/test/guards/prOpenGate.guard.test.ts": {
+      "tier": "block",
+      "reason": "開 PR 前的守門 hook 本身（合併流程的一部分）"
+    },
+    "packages/frontend/src/test/guards/regionBoundary.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "錯誤邊界的位置：結構規則（文字掃描）"
+    },
+    "packages/frontend/src/test/guards/runtimeFiles.guard.test.ts": {
+      "tier": "block",
+      "reason": "執行時載入的檔案在每個 build 裡（建置錯誤）"
+    },
+    "packages/frontend/src/test/guards/settingsPageSize.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "設定視窗尺寸：樣式規則"
+    },
+    "packages/frontend/src/test/guards/shared-helpers.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "共用小工具只准主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/sheet.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "底部面板只一個元件：樣式規則"
+    },
+    "packages/frontend/src/test/guards/sheetHeader.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "關閉鈕只在標準標頭：重複程式"
+    },
+    "packages/frontend/src/test/guards/sidebarToggleReach.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "側欄觸控範圍：點擊目標（擁有者列為 MUST-FIX）"
+    },
+    "packages/frontend/src/test/guards/site.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "網站模組共用規則各一個主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/sourcesCache.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "文字掃描守門的讀檔快取：只服務 MUST-FIX 守門"
+    },
+    "packages/frontend/src/test/guards/springOpen.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "spring-open 計時器只一處：重複程式"
+    },
+    "packages/frontend/src/test/guards/tag-function-catalog.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "模組標籤要有功能與範例：登記完整"
+    },
+    "packages/frontend/src/test/guards/tapAreaOneRule.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "隱形點擊區一條規則：點擊目標（擁有者列為 MUST-FIX）"
+    },
+    "packages/frontend/src/test/guards/tapDelay.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "根的 touch-action：點擊目標"
+    },
+    "packages/frontend/src/test/guards/tapDelayEntries.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "每個頁面入口載入 global.css：點擊目標"
+    },
+    "packages/frontend/src/test/guards/tapTargetBaseline.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "點擊目標 44px 基準：擁有者列為 MUST-FIX"
+    },
+    "packages/frontend/src/test/guards/tasks-time.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "日期與任務規則只准主人：重複程式"
+    },
+    "packages/frontend/src/test/guards/text-compare.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "版本比較只用一個套件：重複程式"
+    },
+    "packages/frontend/src/test/guards/ui-owners.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "position: fixed 等樣式主人：樣式規則"
+    },
+    "packages/frontend/src/test/guards/windowWidthDeps.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "跟視窗寬度走的次數：版面基準"
+    },
+    "packages/frontend/src/test/guards/wording.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "排除用字：用字規則"
+    },
+    "packages/frontend/src/test/aiReadWording.test.ts": {
+      "tier": "must-fix",
+      "reason": "「AI 可以讀」用字一致：用字規則（文字掃描）"
+    },
+    "packages/frontend/src/test/i18nKeys.test.ts": {
+      "tier": "must-fix",
+      "reason": "每個 t() 鍵都有中文：i18n 完整度（擁有者列為 MUST-FIX）"
+    },
+    "packages/frontend/src/test/properties/serverRefusalWording.property.test.ts": {
+      "tier": "must-fix",
+      "reason": "伺服器拒絕句都有白話：拒絕用字（擁有者列為 MUST-FIX）"
+    },
+    "packages/frontend/src/test/properties/restoreRefusalWording.property.test.ts": {
+      "tier": "must-fix",
+      "reason": "復原拒絕碼都有白話：拒絕用字（擁有者列為 MUST-FIX）"
+    },
+    "packages/markdown/src/test/guards/asvs.guard.test.ts": {
+      "tier": "block",
+      "reason": "ASVS L2 對照表（安全驗收）"
+    },
+    "packages/markdown/src/test/guards/audit.guard.test.ts": {
+      "tier": "block",
+      "reason": "相依公告檢查本身的邏輯（嚴重度分級靠它）"
+    },
+    "packages/markdown/src/test/guards/ciReach.guard.test.ts": {
+      "tier": "block",
+      "reason": "每個測試檔都有 CI 在跑：否則行為測試默默不跑"
+    },
+    "packages/markdown/src/test/guards/ciScheduledReport.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "排程報告的寫法：回報工具，不保護資料"
+    },
+    "packages/markdown/src/test/guards/crossPackage.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "前後端共用常數只准主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/diagramUpload.guard.test.ts": {
+      "tier": "block",
+      "reason": "惡意圖表上傳（安全）"
+    },
+    "packages/markdown/src/test/guards/docs.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "文件連結與狀態行（check-md-links，擁有者列為 MUST-FIX）"
+    },
+    "packages/markdown/src/test/guards/docsFreshness.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "文件新鮮度（擁有者列為 MUST-FIX）"
+    },
+    "packages/markdown/src/test/guards/dup-b2-constants.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "共用常數只准主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/dup-b2-text.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "Markdown 文字規則只准主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/guardTimeout.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "守門的逾時設定：只服務掃描類守門"
+    },
+    "packages/markdown/src/test/guards/guardTiers.guard.test.ts": {
+      "tier": "block",
+      "reason": "守門分級與 MUST-FIX 帳本本身（合併閘門的一部分）"
+    },
+    "packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts": {
+      "tier": "block",
+      "reason": "main 已知紅清單（合併閘門的一部分）"
+    },
+    "packages/markdown/src/test/guards/licencePolicy.guard.test.ts": {
+      "tier": "block",
+      "reason": "授權政策：違規一旦發布收不回"
+    },
+    "packages/markdown/src/test/guards/lockfileComplete.guard.test.ts": {
+      "tier": "block",
+      "reason": "鎖檔完整（建置可重現）"
+    },
+    "packages/markdown/src/test/guards/mistakes.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "錯誤紀錄的格式：文件"
+    },
+    "packages/markdown/src/test/guards/nodeKind.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "節點種類字串數量基準：重複程式"
+    },
+    "packages/markdown/src/test/guards/ownership.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "只准主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/parityList.guard.test.ts": {
+      "tier": "block",
+      "reason": "三宿主已知差異只准減少（行為對照的基準）"
+    },
+    "packages/markdown/src/test/guards/prCard.guard.test.ts": {
+      "tier": "block",
+      "reason": "驗收卡檢查本身：publishCheck 的一部分（擁有者列為 BLOCK）"
+    },
+    "packages/markdown/src/test/guards/publicMirror.guard.test.ts": {
+      "tier": "block",
+      "reason": "公開庫同步只出去該出去的（公開／祕密）"
+    },
+    "packages/markdown/src/test/guards/publishCheck.guard.test.ts": {
+      "tier": "block",
+      "reason": "公開前掃描（擁有者列為 BLOCK）"
+    },
+    "packages/markdown/src/test/guards/ratchet.guard.test.ts": {
+      "tier": "block",
+      "reason": "基準只准減少：含安全公告、route-input 例外等安全基準"
+    },
+    "packages/markdown/src/test/guards/render-parity.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "網站與匯出渲染只准主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/reviewHistoryComments.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "註解不寫審查歷史（擁有者列為 MUST-FIX）"
+    },
+    "packages/markdown/src/test/guards/site.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "閱讀時間只准主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/stickerFields.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "貼圖欄位只一處：重複程式"
+    },
+    "packages/markdown/src/test/guards/surface.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "API 表面寬度基準：結構規則"
+    },
+    "packages/markdown/src/test/guards/tagBraces.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "行尾 {…} 判斷只走 isTagList：重複程式"
+    },
+    "packages/markdown/src/test/guards/tasks-time.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "日期與任務規則只准主人：重複程式"
+    },
+    "packages/markdown/src/test/guards/textCut.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "切字只走 graphemes：寫法基準（文字掃描）"
+    },
+    "packages/markdown/src/test/guards/trackedNodeModules.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "git 不追蹤 node_modules：版本控制衛生"
+    },
+    "packages/markdown/src/test/guards/unusedCode.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "沒人用的程式基準（擁有者列為 MUST-FIX）"
+    },
+    "packages/markdown/src/test/guards/workflowRepository.guard.test.ts": {
+      "tier": "block",
+      "reason": "workflow 以 repository_id 分辨公開／私人庫（祕密與推送只在對的庫）"
+    },
+    "packages/site/src/test/guards/look.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "簡報只經 @onden/site/look 讀外觀：分層規則"
+    },
+    "packages/site/src/test/guards/site.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "首頁共用資料只一個主人：重複程式"
+    }
+  }
+}

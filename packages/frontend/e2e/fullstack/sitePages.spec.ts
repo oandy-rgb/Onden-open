@@ -1,6 +1,6 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { hostDefaultDesign } from "./hostContract";
-import { createPublishingSpace, defaultSpaceId, keepOffSite, markPublished, publishSite, requireAdmin, saveSiteDesign, siteDesign, tagNote, H } from "./helpers";
+import { createPublishingSpace, defaultSpaceId, keepOffSite, markPublished, publishSite, requireAdmin, saveSiteDesign, searchPublishedSite, siteDesign, tagNote, H } from "./helpers";
 
 // The published site's pages (docs/architecture/proposals/publish-redesign-2026-10-24.md
 // §3, §4, §6): the home page is the owner's design rendered on the server, every
@@ -8,6 +8,12 @@ import { createPublishingSpace, defaultSpaceId, keepOffSite, markPublished, publ
 // and the header search is the only client JavaScript. Assertions read the
 // SERVED HTML (what a reader or crawler receives before any script runs), and the
 // browser only where layout or the search island is the point.
+
+// The page's own controls, which do something on the page and go nowhere: the header search's open and close (a popover
+// since #1928, SiteFrames.tsx) and the reader's light/dark switch (foot box). Any other <button> in the served HTML would be
+// navigation through a button.
+const navigatingButtons = (html: string) =>
+  (html.match(/<button[^>]*>/g) ?? []).filter((tag) => !/class="[^"]*\bs-(search__open|search__close|scheme)\b/.test(tag));
 
 // A note is made in a space that publishes (it is on the site at the next publish), or with
 // `privateNote` in the default space, which keeps its notes off the site (publish by space, 2026-11-10).
@@ -58,7 +64,7 @@ test("the home page draws the saved design on the server, with the tagline under
   expect(body).toContain(`Garden ${stamp}`);
   expect(body).toContain(`<p class="s-frame-tagline">Slowly ${stamp}</p>`);
   // nothing here navigates through a button
-  expect(body).not.toContain("<button");
+  expect(navigatingButtons(body)).toEqual([]);
 
   await page.goto("/site/", { waitUntil: "load" });
   await expect(page.locator(".s-frame-brand")).toBeVisible();
@@ -111,8 +117,8 @@ test("a published note has an article page: title, date for date tags, tag links
   // The canonical is the address readers use (APP_URL), port included (GAP-200).
   expect(body).toContain(`<link rel="canonical" href="${new URL(res.url()).origin}/site/`);
   expect(body).toMatch(/分鐘讀完|min read/); // reading time (frames.article.readingTime, on by default)
-  // Nothing navigates through a button; the one button is the reader's own light/dark switch (foot box).
-  expect(body.replace(/<button[^>]*class="[^"]*\bs-scheme\b[^"]*"/g, "")).not.toContain("<button");
+  // Nothing navigates through a button.
+  expect(navigatingButtons(body)).toEqual([]);
 
   // The dated note shows its date itself; a note without a date tag shows no date of its own,
   // only when it was last updated (the 資訊行's 「Updated …」, siteWidgetData.metaPieces).
@@ -211,16 +217,10 @@ test("the header search finds published notes with real links and the only scrip
   await publishSite(page.request, { home_node_id: note.id });
   expect(priv.id).toBeTruthy();
 
-  // The box shows once the publish's search index is built (the site_bundle job, after the response).
-  await expect(async () => {
-    await page.goto("/site/", { waitUntil: "load" });
-    await expect(page.locator(".s-search")).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 90_000 });
+  // The header's 「Search」 opens the search once the publish's index is built (the site_bundle job, after the response).
+  await searchPublishedSite(page, "/site/", word, `Search target ${stamp}`);
   expect(await page.locator("astro-island").count()).toBe(0); // no framework island: the search is a small script over the Pagefind index
-  const input = page.locator(".s-search__input");
-  await input.fill(word);
   const hit = page.locator(".s-search__hit", { hasText: `Search target ${stamp}` });
-  await expect(hit).toBeVisible({ timeout: 15_000 });
   await expect(hit).toHaveAttribute("href", new RegExp(`/site/${note.slug}/?$`)); // Pagefind's page address
   await expect(page.locator(".s-search__hit", { hasText: `Search private ${stamp}` })).toHaveCount(0);
   await hit.click();

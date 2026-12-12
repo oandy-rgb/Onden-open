@@ -558,7 +558,8 @@ function assertShownAsIs(raw: string | null, now: Date, { dueToo }: { dueToo: bo
  *  event. A retried request (same Idempotency-Key) does not count twice.
  *  `seenReps` is the card's reps the client saw (0 for a new card); when given
  *  and different from the stored schedule's, another device graded it first:
- *  409, nothing written. Omitted (older clients) grades whatever is stored.
+ *  409, nothing written. Omitted (older clients): the card must be due and not put off, as the queue shows it, else the
+ *  same 409 (a second grade of a card the first already moved out of the queue is not applied).
  *  ReviewError 404 when the card's note is not readable, 409 when it is not
  *  content or the card has no enabled review tag. `nodeId` is the note for a
  *  note card and the block node's id for a block card (`target`). */

@@ -103,6 +103,8 @@ export type ChatTurn = {
   /** How the AI is run: "api" or "mcp" (the app reads an unknown newer kind as a string). */
   runtime: string;
   agent_name: string | null;
+  /** When an answerer last polled, claimed or reported for this AI (null: never). A refused key, or a call made with the key by another client, never moves this. */
+  answerer_seen_at: string | null;
   created_at: string;
   scope: { notes: Array<{ id: string; title: string }>; tags: Array<{ id: string; name: string }> };
   /** Notes the AI read for this answer (checked against its log), each with the paragraph it linked, if any. */

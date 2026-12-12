@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { testResultsReporters } from "../../scripts/lib/testResultsReporter.mjs";
 const GUARD_TIMEOUT_SETUP = fileURLToPath(new URL("../../scripts/lib/guardTimeoutSetup.mjs", import.meta.url));
 
 // Two workers and shuffled order, as in the markdown package.
@@ -14,6 +15,8 @@ export default defineConfig({
   esbuild: { jsx: "automatic" },
   test: {
     maxWorkers: 2,
+    // ONDEN_TEST_RESULTS=<file> also writes the per-test results: the guard lane reads which test files were red (scripts/ci/guardTiers.mjs lane).
+    reporters: ["default", ...testResultsReporters()],
     // Repo-scanning guards get a longer time limit (scripts/lib/guardTimeout.mjs).
     setupFiles: [GUARD_TIMEOUT_SETUP],
     sequence: { shuffle: { files: true, tests: true } },

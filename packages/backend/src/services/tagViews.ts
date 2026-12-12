@@ -19,7 +19,7 @@ import { resolveCurrentActor } from "../spine/currentActor.js";
 import { libraryModuleIds, ModuleNotImportedError, workspaceHasModule } from "./workspaceModules.js";
 import { effectiveFieldsOf } from "./tagFields.js";
 import {
-  insertView, patchView, removeView, touchViewHolder, viewNameTaken, viewRecordById, viewRecordsOfMany, type ViewRecord,
+  insertNewView, patchView, removeView, touchViewHolder, viewNameTaken, viewRecordById, viewRecordsOfMany, type ViewRecord,
 } from "./functionRefs.js";
 import { isNoteOnlyViewLayout, isStoredViewLayout } from "./viewLayouts.js";
 import { CodedStatusError } from "../statusError.js";
@@ -229,15 +229,7 @@ export async function appendTagView(
       if (!tag) throw new Error("tag not found");
       if (await viewNameTaken(workspaceId, tagId, v.name)) throw new TagViewNameConflictError(v.name);
       const viewId = randomUUID();
-      const now = new Date().toISOString();
-      await insertView({
-        workspaceId, holderId: tagId, viewId, layout: v.layout, by: actor,
-        element: {
-          name: v.name, filters: v.filters, sorts: v.sorts, group_by: v.group_by ?? null,
-          visible_fields: v.visible_fields, layout_config: v.layout_config,
-          pin_order: v.pin_order, created_at: now, updated_at: now,
-        },
-      });
+      await insertNewView({ workspaceId, holderId: tagId, viewId, by: actor, view: v });
       await touchViewHolder(tagId);
       return { id: viewId };
     },

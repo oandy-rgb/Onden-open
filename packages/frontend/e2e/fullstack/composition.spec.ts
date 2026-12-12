@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createAgent, ready, requireAdmin, openSidebarSearch, defaultSpaceId, addToDefaultSpace, createPublishingSpace, keepOffSite, BASE, H, FEED_ORIGIN, closeSideBySide, openNavDestination, publishRequest } from "./helpers";
+import { createAgent, ready, requireAdmin, openSidebarSearch, defaultSpaceId, addToDefaultSpace, createPublishingSpace, keepOffSite, BASE, H, FEED_ORIGIN, closeSideBySide, openNavDestination, publishRequest, searchPublishedSite } from "./helpers";
 import { makeReviewCard } from "./reviewFixtures";
 
 // COMPOSITION — braided end-to-end journeys. Single-feature specs walk one
@@ -407,16 +407,10 @@ test("braid 3 — publish chain: rich note renders on /site; the private sibling
   const sitemap = await (await page.request.get("/site/sitemap.xml")).text();
   expect(sitemap).toContain(`/site/${rich.slug}`);
   expect(sitemap).not.toContain(`/site/${priv.slug}`);
-  // …(e) and the site search index (Pagefind, bbff7215). The box shows once
-  // the publish's index is built — the site_bundle job, after the response —
-  // so reload until it is there (sitePages.spec does the same).
-  await expect(async () => {
-    await page.goto(`/site/${rich.slug}`, { waitUntil: "load" });
-    await expect(page.locator(".s-search")).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 90_000 });
-  const search = page.locator(".s-search__input");
-  await search.fill(`Braid rich ${stamp}`);
-  await expect(page.locator(".s-search__hit", { hasText: `Braid rich ${stamp}` }).first()).toBeVisible({ timeout: 15_000 });
+  // …(e) and the site search index (Pagefind, bbff7215). The index is built
+  // after the publish response (the site_bundle job), so the helper reloads,
+  // opens the header's search and asks again until the rich note is listed.
+  const search = await searchPublishedSite(page, `/site/${rich.slug}`, `Braid rich ${stamp}`, `Braid rich ${stamp}`);
   // The private note's own word: Pagefind matches words, so a query sharing
   // "Braid" would still list the rich note; the secret is in no published text.
   await search.fill(secret);

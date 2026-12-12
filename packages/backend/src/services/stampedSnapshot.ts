@@ -159,10 +159,12 @@ export async function readStampedPages(
       items = []; bytes = 0;
       await emit(page);
     };
-    const add = async (item: SnapshotItem) => {
+    // A page ends once it reaches the budget, but never between two stamps of one row that is not in its table (`sameRow`): the joiner counts a write's parts
+    // per page (spine/stampParts.ts partsProblem), and a field that copies its row's creation is not counted only beside that creation's `*`.
+    const add = async (item: SnapshotItem, sameRow = false) => {
+      if (bytes >= budget && !sameRow) await flush();
       items.push(item);
       bytes += sizeOf(item);
-      if (bytes >= budget) await flush();
     };
 
     for (const spec of SNAPSHOT_SPECS) {
@@ -187,9 +189,13 @@ export async function readStampedPages(
     for (const spec of SNAPSHOT_SPECS) {
       for (const def of spec.stamps ?? []) {
         let after: string[] | null = null;
+        let lastRow: string | null = null; // the chunks come in (row, field) order, so a row's stamps are next to each other, across chunks too
         for (;;) {
           const chunk = await readTombstoneChunk(spec, workspaceId, def.label, after, CHUNK_ROWS * 4);
-          for (const stamp of chunk) await add({ kind: "life", table: spec.table, stamp, shredded_key: null });
+          for (const stamp of chunk) {
+            await add({ kind: "life", table: spec.table, stamp, shredded_key: null }, stamp.rowKey === lastRow);
+            lastRow = stamp.rowKey;
+          }
           if (chunk.length < CHUNK_ROWS * 4) break;
           const last = chunk[chunk.length - 1]!;
           after = [last.rowKey, last.field];

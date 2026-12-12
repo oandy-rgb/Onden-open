@@ -24,7 +24,7 @@ import { canReadNode, readableNodeIdSet } from "./readPolicy.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { effectiveTagFields, loadTagFieldRows } from "./tagFields.js";
 import { assertLayoutImported, byPinThenName, TagViewNameConflictError, viewCreateSchema, type ViewCreate, type ViewPatch } from "./tagViews.js";
-import { contentTabRemovable, insertView, patchView, removeView, viewNameTaken, viewRecordById, viewRecordsOf } from "./functionRefs.js";
+import { contentTabRemovable, insertNewView, insertView, patchView, removeView, viewNameTaken, viewRecordById, viewRecordsOf } from "./functionRefs.js";
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
 
 /** A note that can own views: live and not a tag (a tag's views are its
@@ -149,15 +149,7 @@ export async function createNoteView(actor: ActorCtx, workspaceId: string, nodeI
       apply: async () => {
         // The note's row is locked (readableNoteUnderLock), so this name check and the insert see the same names.
         if (v.layout !== CONTENT_LAYOUT && await viewNameTaken(workspaceId, nodeId, v.name)) throw new TagViewNameConflictError(v.name);
-        const now = new Date().toISOString();
-        await insertView({
-          workspaceId, holderId: nodeId, viewId, layout: v.layout, by: actor,
-          element: {
-            name: v.name, filters: v.filters, sorts: v.sorts, group_by: v.group_by ?? null,
-            visible_fields: v.visible_fields, layout_config: v.layout_config,
-            pin_order: v.pin_order, created_at: now, updated_at: now,
-          },
-        });
+        await insertNewView({ workspaceId, holderId: nodeId, viewId, by: actor, view: v });
       },
     });
     return { id: viewId };

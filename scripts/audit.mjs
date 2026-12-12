@@ -2,6 +2,8 @@
 // 相依套件的安全公告只准減少：把 `npm audit --omit=dev`（正式出貨的套件）找到的公告，和 scripts/audit-baseline.json
 // 列的公告比對（業主 2026-11-20：「要自動更新 寫對應守門」）。
 //   npm run audit:check            多了基準檔沒有的公告 → 1；基準檔列著、已經不存在的公告 → 1（請刪掉，讓基準往下走）
+//   npm run audit:check -- --severity critical,high          只看這些嚴重度的新公告（守門通道的 block 步驟；擁有者 2026-12-10 分級）
+//   npm run audit:check -- --severity moderate,low,info --stale   這些嚴重度的新公告，加上基準檔裡已經不存在的公告（must-fix 步驟）
 //   npm run audit:check -- --write 依現況重寫基準檔（只刪不加：加新公告會被 ratchet 擋下，除非 commit 有附擁有者同意連結的 ratchet-override，見 ratchetLib.mjs 的 overrideLines）
 // 以公告編號（GHSA）比對而不是數量：修掉一個、同時多一個，數量不變，但這裡會擋。
 // 新公告是外面公布的，不是這次改動造成的，所以它可能讓不相干的 PR 變紅：那就是要先處理它（升級，或由業主在 commit
@@ -63,9 +65,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(0);
   }
   const baseline = JSON.parse(readFileSync(BASELINE, "utf8")).advisories;
-  const { added, gone } = compare(actual, baseline);
+  const at = process.argv.indexOf("--severity");
+  const only = at >= 0 ? new Set((process.argv[at + 1] ?? "").split(",")) : null;
+  const compared = compare(actual, baseline);
+  const added = only ? compared.added.filter(([, what]) => only.has(what.split(" ")[0])) : compared.added;
+  const gone = !only || process.argv.includes("--stale") ? compared.gone : [];
   if (added.length === 0 && gone.length === 0) {
-    console.log(`audit:check 通過：${actual.size} 則公告，都已列在基準檔。`);
+    console.log(`audit:check 通過${only ? `（${[...only].join("、")}）` : ""}：${actual.size} 則公告，${only ? "這些嚴重度沒有基準檔以外的" : "都已列在基準檔"}。`);
     process.exit(0);
   }
   if (added.length) {

@@ -164,6 +164,19 @@ describe("並排: following the caret of the note's own text", () => {
     expect(on()).toBe(1);
   });
 
+  it("a page chosen by hand stays when the caret goes unreported for a while and comes back to the same place", () => {
+    pane();
+    act(() => setRight({ kind: "page", mode: "tasks" }));
+    caretAt(MD.indexOf("- c"));
+    fireEvent.click(thumbs()[1]);
+    expect(on()).toBe(1);
+    act(() => publishCaret(NODE_ID, null)); // e.g. a dialog (the PPTX export) over the editor
+    caretAt(MD.indexOf("- c"));
+    expect(on()).toBe(1);
+    caretAt(MD.indexOf("- a")); // the caret really moving still takes it along
+    expect(on()).toBe(0);
+  });
+
   it("a thumbnail scrolls the text to that page, without moving the caret", () => {
     const scrollTo = vi.fn(); const focusAt = vi.fn();
     registerEditorControls(NODE_ID, { scrollTo, focusAt, placeCaret: vi.fn(), replaceText: vi.fn() });

@@ -86,9 +86,15 @@ test("note navigation and card selection keep their distinct views", async ({ pa
     await expect(page).toHaveURL(new RegExp(`node=${boardB.id}.*lens=canvas`));
 
     // A card selected on it keeps that board (not A's other board, not A's
-    // remembered editor view).
+    // remembered editor view). A card is not a page: picking it selects it and
+    // the address keeps naming the board (#2207, changes/2026-11-30-board-card-url.md),
+    // so a reload comes back to this board.
     await card(page, a.id).click();
-    await expect(page).toHaveURL(new RegExp(`node=${a.id}.*lens=canvas`));
+    await expect(card(page, a.id)).toHaveClass(/\bselected\b/);
+    await expect(page).toHaveURL(new RegExp(`node=${boardB.id}.*lens=canvas`));
+    await expect(card(page, b.id)).toBeVisible();
+    await page.reload();
+    await expect(card(page, a.id)).toBeVisible();
     await expect(card(page, b.id)).toBeVisible();
 
     // Explicit navigation to A shows its text again.

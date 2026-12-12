@@ -48,8 +48,8 @@ function installBridge(over: Partial<Record<keyof DesktopAi, unknown>> = {}) {
   } as typeof bridge;
   (window as unknown as { ondenDesktop?: unknown }).ondenDesktop = { ai: bridge };
 }
-const renderSection = (data: AiPageData = emptyData, onChanged = vi.fn()) =>
-  render(<ThisComputerAnswering data={data} aiOn online onChanged={onChanged} />);
+const renderSection = (data: AiPageData = emptyData, onChanged = vi.fn(), onAddToSpace = vi.fn()) =>
+  render(<ThisComputerAnswering data={data} aiOn online onChanged={onChanged} onAddToSpace={onAddToSpace} />);
 const turnOnOwn = () => screen.findByRole("button", { name: "Answer with the AI on this computer" });
 
 beforeEach(() => { status = OFF; listener = null; freshRoles = []; for (const k of Object.keys(tokenLists)) delete tokenLists[k]; vi.clearAllMocks(); installBridge(); });
@@ -150,6 +150,29 @@ describe("notes in this app", () => {
     renderSection();
     await userEvent.click(await turnOnOwn());
     expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong. Try again.");
+  });
+
+  it("when the AI it made is in no space yet, says so and offers adding it to one (opens that AI's editor)", async () => {
+    status = { ...OFF, own: { enabled: true, phase: "waiting", actorId: ACTOR, codeId: "t1" } };
+    const onAddToSpace = vi.fn();
+    const data: AiPageData = { ...emptyData, roles: [{ actor_id: ACTOR, default_runtime: "mcp", name: "AI on this computer", handle: "ai", spaces: {} } as never] };
+    renderSection(data, vi.fn(), onAddToSpace);
+    expect(await screen.findByText(/isn't in any space yet, so it can't read any notes/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add AI on this computer to a space" }));
+    expect(onAddToSpace).toHaveBeenCalledWith(ACTOR);
+  });
+
+  it("says nothing more once that AI is in a space, or while answering is off", async () => {
+    status = { ...OFF, own: { enabled: true, phase: "waiting", actorId: ACTOR, codeId: "t1" } };
+    const inSpace: AiPageData = { ...emptyData, roles: [{ actor_id: ACTOR, default_runtime: "mcp", name: "AI on this computer", handle: "ai", spaces: { s1: "edit" } } as never] };
+    renderSection(inSpace);
+    await screen.findByText(/Questions are answered as they come in/);
+    expect(screen.queryByRole("button", { name: /to a space/ })).toBeNull();
+    cleanup();
+    status = OFF;
+    renderSection({ ...inSpace, roles: [{ actor_id: ACTOR, default_runtime: "mcp", name: "AI on this computer", handle: "ai", spaces: {} } as never] });
+    await turnOnOwn();
+    expect(screen.queryByRole("button", { name: /to a space/ })).toBeNull();
   });
 
   it("follows the shell's status changes", async () => {

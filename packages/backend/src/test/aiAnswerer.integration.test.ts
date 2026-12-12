@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pool } from "../db.js";
 import { createToken } from "../services/agentTokens.js";
-import { cancel, configureRunner, loadSession, startSession } from "../services/agentSessions.js";
+import { cancel, configureRunner, loadRunner, loadSession, startSession } from "../services/agentSessions.js";
 // @ts-expect-error — a plain .mjs program with no declaration file (packages/ai-answerer; same as browserShimsCrypto.test.ts)
 import { createAdapters, createClient, runLoop } from "../../../ai-answerer/src/index.mjs";
 // @ts-expect-error — plain .mjs, see above
@@ -78,6 +78,56 @@ async function runUntil(w: World, adapter: Adapter, done: () => Promise<boolean>
 }
 const statusOf = async (id: string) => (await loadSession(id))!.status;
 const finished = (id: string) => async () => !["queued", "delivered", "running"].includes(await statusOf(id));
+
+describe.skipIf(!isTestDb)("what the server remembers of an answerer polling", () => {
+  const poll = (code: string) => app.request("/api/mcp/sessions/pending?wait=0", { headers: { authorization: `Bearer ${code}` } });
+
+  it("a poll with a working key stamps the role's last-polled time; a refused key stamps nothing", async () => {
+    const w = await agentWorld("ans-seen");
+    expect((await loadRunner(w.ws, { actorId: w.agent.id }))!.runner_seen_at).toBeNull();
+    const refused = await poll("ondt_not_a_real_key");
+    expect([401, 403]).toContain(refused.status);
+    expect((await loadRunner(w.ws, { actorId: w.agent.id }))!.runner_seen_at).toBeNull();
+    expect((await poll(await codeFor(w))).status).toBe(200);
+    expect((await loadRunner(w.ws, { actorId: w.agent.id }))!.runner_seen_at).not.toBeNull();
+  });
+});
+
+describe.skipIf(!isTestDb)("an answerer busy with one question still counts as connected", () => {
+  it("claim, progress, status check and result each refresh the time; a call with a key that is not valid does not", async () => {
+    const w = await agentWorld("ans-busy");
+    const { session } = await ask(w, "長時間的問題");
+    const code = await codeFor(w);
+    const seenAgo = async () => Date.now() - new Date((await loadRunner(w.ws, { actorId: w.agent.id }))!.runner_seen_at ?? 0).getTime();
+    const makeOld = () => pool.query("UPDATE agent_runners SET runner_seen_at = now() - interval '10 minutes' WHERE actor_id = $1", [w.agent.id]);
+    const call = (path: string, token: string, body?: unknown) => app.request(`/api/mcp/sessions/${path}`, {
+      method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+    await makeOld();
+    const claimed = await call(`${session.id}/claim`, code, {});
+    expect(claimed.status).toBe(200);
+    expect(await seenAgo()).toBeLessThan(60_000);
+    const key = (await claimed.json()).mcp.token as string;
+
+    await makeOld();
+    await call(`${session.id}/events`, key, { seq: 0, kind: "ack" });
+    expect(await seenAgo()).toBeLessThan(60_000);
+
+    await makeOld();
+    await call(session.id, key);
+    expect(await seenAgo()).toBeLessThan(60_000);
+
+    await makeOld(); // negative control: a key that is not valid is nobody's activity
+    await call(session.id, "ondt_not_a_real_key");
+    await call(`${session.id}/events`, "ondt_not_a_real_key", { seq: 1, kind: "ack" });
+    expect(await seenAgo()).toBeGreaterThan(9 * 60_000);
+
+    await makeOld();
+    await call(`${session.id}/finish`, key, { status: "completed", result_markdown: "好" });
+    expect(await seenAgo()).toBeLessThan(60_000);
+  });
+});
 
 describe.skipIf(!isTestDb)("ai answering program against the backend", () => {
   it("answers: the reply lands in the note, the tool got the question and a session key that works against the MCP endpoint", async () => {

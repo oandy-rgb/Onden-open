@@ -96,8 +96,12 @@ export default function SlidesPane({ node, canEdit, onOpenNode }: NoteViewPanePr
   const dataRef = useRef(data);
   dataRef.current = data;
   // Follow when the caret moves to another page. A page chosen here by hand stays until the caret goes to another one.
+  // The caret going unreported for a moment (a dialog over the editor, such as the PPTX export, or the editor being
+  // redrawn) is not the caret moving: the page last followed is only forgotten when following is switched off, so the
+  // same caret coming back does not pull a page chosen by hand away.
   useEffect(() => {
-    if (!follow || caretPage === null) { followed.current = null; return; }
+    if (!follow) { followed.current = null; return; }
+    if (caretPage === null) return;
     if (holdFollow.current || followed.current === caretPage) return;
     followed.current = caretPage;
     setSelected(caretPage);

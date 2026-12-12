@@ -224,8 +224,7 @@ async function madeOnTheAiPage(w: World, name: string): Promise<Role> {
   const made = await send(w.who, "POST", "/api/ai/roles", { json: { name, connection: { kind: "mcp", key_name: `${name} code` } } });
   expect(made.status, made.text).toBe(201);
   const actorId = made.body.actor_id as string;
-  // it joined every shared space that lets AI read; keep it to `inSpace` (a view of what "meant to write" is)
-  await q(`DELETE FROM space_members WHERE actor_id = $1 AND space_id <> $2`, [actorId, w.inSpace]);
+  // a new AI is in no space; the owner puts it in `inSpace` with 可編輯 (a view of what "meant to write" is)
   await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit') ON CONFLICT (space_id, actor_id) DO UPDATE SET permission = 'edit'`, [w.inSpace, actorId]);
   return { actorId, token: made.body.token as string };
 }

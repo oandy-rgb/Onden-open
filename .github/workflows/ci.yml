@@ -95,7 +95,19 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body || inputs.pr_body || github.event.head_commit.message }}
           PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+          GUARD_LANE_RESULTS: ${{ github.workspace }}/guard-lane
         run: bash scripts/guard-lane.sh
+
+      # The lane's tiers verdict (guard-lane.json: block and must-fix reds) with each step's log and per-test results. The merge gate
+      # (scripts/ci/mergeGate.sh) reads guard-lane.json to write must-fix reds into scripts/ci/must-fix-on-main.json; without it the gate refuses.
+      - name: Keep the tiers verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guard-lane-tiers
+          path: guard-lane/
+          if-no-files-found: ignore
+          retention-days: 30
 
   # Tests that changed on this branch, each alone, 5 times, every run with its own random shuffle seed (owner 2026-11-23: mistakes.md
   # 「測試互相依賴」「看運氣的 it.fails」「新測試只在一種跑法驗過」 said 「連跑尚無機制強制」). Not on main: main already ran them as a
@@ -445,8 +457,16 @@ jobs:
       # Built when the tests were red too, so a red the known-red list lets through still has a build that was checked.
       - name: Build
         if: success() || failure()
+        id: build
         working-directory: packages/frontend
-        run: npm run build
+        run: npm run build:app
+
+      # The boot JS budget (scripts/check-boot-bundle.mjs) is its own step because it is a must-fix check (scripts/ci/guardTiers.json
+      # ciSteps): red here does not stop a merge, the merge gate writes it into the MUST-FIX ledger. A red build above stays block.
+      - name: Boot bundle budget
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        working-directory: packages/frontend
+        run: node scripts/check-boot-bundle.mjs
 
       # Per-test results (scripts/lib/testResultsReporter.mjs): the merge gate reads them to let through only a red that
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.

@@ -129,15 +129,6 @@ export async function filterByCapability(workspaceId: string, capability: "backu
   return new Set([...ids].filter((id) => allowed.has(id)));
 }
 
-/** The live shared spaces whose switch for `capability` is on (the spaces AI may read, for "external_ai").
- *  Spaces, not notes: filterByCapability is the note-level twin. */
-export async function sharedSpaceIdsWithCapability(workspaceId: string, capability: "backup" | "external_ai"): Promise<string[]> {
-  const rows = await db.selectFrom("spaces").select(sql<string>`id::text`.as("id"))
-    .where("workspace_id", "=", workspaceId).where("kind", "=", "shared").where("deleted_at", "is", null)
-    .where(sql<boolean>`(capabilities->>${capability}) = 'true'`).orderBy("id").execute();
-  return rows.map((row) => row.id);
-}
-
 /** Can `actor` write in at least one space? Every person can (they manage
  *  their personal space); a token needs a space in its write scope with
  *  external_ai on. The bar for creating content before its space is chosen

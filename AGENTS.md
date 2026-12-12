@@ -136,7 +136,8 @@
 - 各套件另有一份就近的對照表（「在這裡要做 X，一律用 Y」＋守門測試）：[前端](packages/frontend/AGENTS.md)、[後端](packages/backend/AGENTS.md)、[markdown](packages/markdown/AGENTS.md)、[site](packages/site/AGENTS.md)；`components/ui`、`lib/data`、`spine/` 資料夾內也各有一份。其中的允許清單表由 `npm run agents:tables` 從 `owners.ts` 產生，不手改。
 - 最近更新排序 → `lib/noteOrder.ts`；存成檔案下載 → `lib/download.ts`；位元組轉 hex、SHA-256 → `lib/hex.ts`；月份鍵 → `lib/localDate.ts` 的 `monthId`；離開頁面時存檔 → `lib/pageHide.ts` 的 `onPageHide`（守門：`shared-helpers.guard.test.ts`）。
 - 寫檔即檢查：`.claude/settings.json` 的 PostToolUse hook 在每次 Write／Edit／MultiEdit 後跑 `scripts/checkEditedFile.mjs`，用上面允許清單守門的同一份規則（各套件 `allowlist/fileRules.ts`）只檢查那一個檔；次數高於 `scripts/allowlist-baseline.json` 就 exit 2 並寫出規則、行號與該用的主人。被擋時改用訊息裡的主人入口，不要改基準、`owners.ts` 或 `--no-verify`；新規則加在 `fileRules.ts`，hook 與守門測試才會一起生效。本機 session 也會多跑這一次（約 1 秒）。
-- 開 PR 前即守門：同一個檔的 PreToolUse hook 在 `gh pr create`（不是 `--draft`）與 `gh pr ready` 之前跑 `scripts/prOpenGate.mjs`：先要求全部 commit，再對這次要開的 PR 說明跑 `scripts/guard-lane.sh`（約 3.5 分鐘；同一個 commit、同一份說明過了就記住）；沒過就不開，訊息寫出沒過的步驟和紀錄檔。真的要先開時，在 PR 說明寫一行「守門略過：<原因>」，或開成草稿。
+- 開 PR 前即守門：同一個檔的 PreToolUse hook 在 `gh pr create`（不是 `--draft`）與 `gh pr ready` 之前跑 `scripts/prOpenGate.mjs`：先要求全部 commit，再對這次要開的 PR 說明跑 `scripts/guard-lane.sh`（約 3.5 分鐘；同一個 commit、同一份說明過了就記住）；沒過就不開，訊息寫出沒過的步驟和紀錄檔。只有 block 的紅會擋；must-fix 的紅印成警告。真的要先開時，在 PR 說明寫一行「守門略過：<原因>」，或開成草稿。
+- 守門分兩級（業主 2026-12-10）：**block**（行為測試、migration／資料形狀、權限與安全邊界、公開前掃描、critical／high 公告、建置與型別、合併閘門自己的檢查）紅了不能合併；**must-fix**（更新說明、文件檢查、重複與沒人用的程式基準、樣式／允許清單、開機 JS 預算、拒絕用字與 i18n 完整度、moderate／low 公告、其他不保護資料或權限的掃文字規則）不擋合併，合併閘門記進 `scripts/ci/must-fix-on-main.json`，**3 天內要修**；任何一筆過期就停掉所有合併，直到修完。每一步、每個 CI 工作、每個守門測試都在 `scripts/ci/guardTiers.json` 有分級與理由，沒分級的算 block 並讓守門測試紅；新守門要在同一個 PR 分級。帳本只由閘門增加。細節：[testing.md](docs/agents/testing.md)「守門分級」。
 - 收斂一處重複時，同一個 PR 加守門測試（`src/test/guards/*.guard.test.ts`）。
 - `npm run dup:check` 只准減、不准增逐字重複；變少時用 `npm run dup:baseline` 降低 `scripts/dup-baseline.json`。
 - `npm run dup:names` 只准減、不准增「同名匯出」（同一個函式／常數名稱在兩個以上檔案各自定義；jscpd 抓不到）；變少時用 `npm run dup:names:baseline`
@@ -169,7 +170,7 @@
 - 改了使用者看得到的東西（`packages/frontend/src`、`packages/site/src` 的非測試檔），就在 `changes/` 加一個檔案（寫法見 [changes/README.md](changes/README.md)：
   日期加一到兩句白話，不寫版本、PR 編號、檔名等技術字）；`npm run changes:check` 會比對 `origin/main...HEAD` 提醒。
   確實使用者看不出差別時，在 PR 說明寫「不需要更新說明」並以 `--skip` 略過。
-- 新 PR 必須通過 `npm run dup:check` 與 `npm run dup:names`（前端完整 vitest 的 `src/test/guards/dup.guard.test.ts` 會跑）；
+- 新 PR 必須通過 `npm run dup:check` 與 `npm run dup:names`（前端完整 vitest 的 `src/test/guards/dup.guard.test.ts` 會跑；它是 must-fix：紅了照樣合，但 3 天內要修）；
   新增工具函式在 PR 說明寫為什麼不用現成的。
 - 針對改動的不變條件測試：權限涵蓋允許／拒絕、workspace／scope 邊界、撤權；交易涵蓋事件回滾、重試去重；
   保存與復原涵蓋輸入保留、後續編輯、衝突與離線重連。政策有逐筆與集合兩種實作時驗證兩者一致。

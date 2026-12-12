@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { browserAliases, checkBrowserAliases, findPackageDir } from "./browserAliases.mjs";
 import { findFetchedGzFiles } from "./browserNoGzFetch.mjs";
+import { cacheHeaders } from "./browserCacheHeaders.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const backend = join(root, "packages/backend");
@@ -203,6 +204,8 @@ mkdirSync(outDir, { recursive: true });
 step("page", buildPage);
 step("snapshot", packageSnapshot);
 await step("worker", bundleWorker);
+// After the worker files are in: the list names every file that is not hashed.
+step("headers", () => writeFileSync(join(outDir, "_headers"), cacheHeaders(outDir)));
 // The sizes report is the shipped page's (dist-browser-sizes.json); the development build must not overwrite it.
 if (!reactDev && (!only || only === "sizes")) sizes();
 // Last: nothing the page or worker fetches may be named "*.gz" (see browserNoGzFetch.mjs). Skipped for a partial --only= run.

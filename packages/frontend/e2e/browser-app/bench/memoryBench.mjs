@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "../serve.mjs";
+import { percentile, savedAll, timeSaves, until, workerUp } from "./lib/appProbe.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -44,17 +45,14 @@ const site = await serve(resolve(here, "../../..", arg("--dir", "dist-browser"))
   },
 });
 const browser = await playwright.chromium.launch();
-const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; };
 
 async function openApp() {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(site.base);
-  const up = await until(() => page.evaluate(async () => { try { return (await fetch("/api/browser-app/state")).ok; } catch { return false; } }), 120_000);
-  if (!up) throw new Error("the worker did not start");
+  if (!(await workerUp(page))) throw new Error("the worker did not start");
   return { context, page };
 }
-const savedAll = (page) => until(() => page.evaluate(async () => { const s = await (await fetch("/api/browser-app/state")).json(); return !s.unsaved && s.lastSavedAt !== null; }), 300_000);
 
 /** A CDP session on the worker that runs PGlite (worker.js), and the two numbers read from it. */
 async function attachWorker() {
@@ -169,8 +167,6 @@ async function makeBackup() {
   console.log(JSON.stringify({ made, seconds: Math.round((Date.now() - t0) / 1000), backupMB: MB(ok), copy: Object.fromEntries(Object.entries(copy.parts).map(([k, v]) => [k, MB(v)])) }));
 }
 
-const percentile = (values, p) => { const sorted = [...values].sort((a, b) => a - b); return Math.round(sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))]); };
-
 async function measureRestore() {
   const { context, page } = await openApp();
   await savedAll(page);
@@ -211,30 +207,19 @@ async function measureRestore() {
   result.copyAfterRestore = await savedCopy(page);
 
   // Latency: one note saved 40 times, then a search 20 times.
-  const latency = await page.evaluate(async () => {
-    const found = await (await fetch(`/api/nodes/search?q=${encodeURIComponent("合成筆記 7")}`)).json();
-    const id = found[0].id;
-    let markdown = (await (await fetch(`/api/nodes/${id}`)).json()).markdown;
-    const saves = [];
-    for (let i = 0; i < 40; i++) {
-      const next = `${markdown}\n\n量測第 ${i} 次`;
-      const t = performance.now();
-      const response = await fetch(`/api/nodes/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ markdown: next, base_markdown: markdown }) });
-      await response.arrayBuffer();
-      saves.push(performance.now() - t);
-      markdown = next;
-      await new Promise((r) => setTimeout(r, 150));
-    }
+  const id = await page.evaluate(async () => (await (await fetch(`/api/nodes/search?q=${encodeURIComponent("合成筆記 7")}`)).json())[0].id);
+  const saves = await timeSaves(page, id, { count: 40, gapMs: 150 });
+  const searches = await page.evaluate(async () => {
     const searches = [];
     for (const [i, q] of ["資料結構", "transactions", "合成筆記 3", "演算法 時間", "clever index"].flatMap((q) => Array(8).fill(q)).entries()) {
       const t = performance.now();
       await (await fetch(`/api/nodes/search?q=${encodeURIComponent(q)}&n=${i}`)).arrayBuffer();
       searches.push(performance.now() - t);
     }
-    return { saves, searches };
+    return searches;
   });
-  result.saveMs = { p50: percentile(latency.saves, 50), p95: percentile(latency.saves, 95) };
-  result.searchMs = { p50: percentile(latency.searches, 50), p95: percentile(latency.searches, 95) };
+  result.saveMs = { p50: percentile(saves, 50), p95: percentile(saves, 95) };
+  result.searchMs = { p50: percentile(searches, 50), p95: percentile(searches, 95) };
   await savedAll(page);
   await page.waitForTimeout(3000);
   result.afterEdits = shape(await worker.sample({ gc: true }));
@@ -242,7 +227,7 @@ async function measureRestore() {
 
   // A reload: a new worker opens the saved copy.
   await page.reload();
-  await until(() => page.evaluate(async () => { try { return (await fetch("/api/browser-app/state")).ok; } catch { return false; } }), 120_000);
+  await workerUp(page);
   await savedAll(page);
   await page.waitForTimeout(3000);
   const again = await attachWorker();

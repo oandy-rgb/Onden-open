@@ -17,12 +17,12 @@ import { beginFirstRunLanding, finishFirstRunLanding, markSampleNotesMade } from
 import { installFetchBridge, onEditAttemptWhileOpening } from "../lib/browserAppBridge";
 import { declareLocalOnlyHost, setLocalHostOpening } from "../lib/localOnlyStatus";
 import { answerMediaRequests, registerMediaServiceWorker, waitForMediaServing, type MediaServing } from "../lib/browserAppMedia";
-import { startWorkerClient, WorkerStartFailure, type WorkerClient } from "../lib/browserAppWorker";
+import { startWorkerClient, WorkerStartFailure, type BootPhase, type WorkerClient } from "../lib/browserAppWorker";
 import type { BootFailureKind } from "@onden/markdown";
 import { downloadBlob } from "../lib/download";
 import { notesWereLost } from "../lib/browserAppDataMark";
 import { requestPersistentStorage } from "../lib/storagePersist";
-import { openingReadOnlyText, startingText } from "./startingText";
+import { openingEarlyText, openingReadOnlyText, startingRetryLabel, startingStalledText, startingText, STARTING_STALL_MS } from "./startingText";
 import { watchNewBuild } from "./watchNewBuild";
 import "./BrowserAppShell.css";
 
@@ -42,7 +42,7 @@ const START_CHOICE = import.meta.env.VITE_BROWSER_START_CHOICE === "true";
 
 type Phase =
   /** `early`: the app is already mounted on the page's own copy of the notes; requests wait for the worker in the bridge. */
-  | { kind: "starting"; replay: { done: number; total: number } | null; early?: boolean }
+  | { kind: "starting"; replay: { done: number; total: number } | null; early?: boolean; step?: BootPhase }
   | { kind: "choose"; use: () => void; temporary: () => void; bring: () => void }
   /** An empty copy waiting for a file from another device; the app is not mounted (nothing writes) until the person leaves this. */
   | { kind: "bring"; client: WorkerClient; interrupted: boolean; leave: () => void }
@@ -91,7 +91,11 @@ export default function BrowserAppShell() {
       // nothing can be edited (lib/capabilities.ts): text typed then could be lost to a closed page or a failed start.
       // A first open (the welcome landing below), a temporary session and a file being taken in wait for the worker as before.
       const early = !temporary && !bringState && verifiedAccountFor(getApiBase()) !== null;
-      const client = startWorkerClient(workerUrl, (done, total) => { if (!cancelled) setPhase({ kind: "starting", replay: { done, total }, early }); });
+      const client = startWorkerClient(
+        workerUrl,
+        (done, total) => { if (!cancelled) setPhase({ kind: "starting", replay: { done, total }, early }); },
+        (step) => { if (!cancelled) setPhase((now) => (now.kind !== "starting" || now.replay ? now : { kind: "starting", replay: null, early, step })); },
+      );
       const bridge = () => {
         installFetchBridge(client);
         // Before the app mounts: no accounts, members or membership gate here (lib/hostCapabilities.ts).
@@ -105,7 +109,10 @@ export default function BrowserAppShell() {
         void loadApp().catch(() => {});
         if (early && !cancelled) {
           setLocalHostOpening(true);
-          stopTelling = onEditAttemptWhileOpening(toast(openingReadOnlyText));
+          const stopAttempts = onEditAttemptWhileOpening(toast(openingReadOnlyText));
+          // A standing line, so the read-only phase is visible before anyone tries to type; it ends with the opening.
+          const standing = import("../lib/appStore").then(({ startWorking }) => startWorking(openingEarlyText()), () => null);
+          stopTelling = () => { stopAttempts(); void standing.then((notice) => notice?.dismiss()); };
           setPhase({ kind: "starting", replay: null, early });
         }
       }
@@ -146,6 +153,16 @@ export default function BrowserAppShell() {
 
   // The app keeps one place in the tree from its early mount to ready (it is not mounted twice); while the worker
   // re-runs a backlog of changes the opening screen covers it.
+  // The opening that stops moving says so: a step that is not followed by the next one in time. Any new step (or replay
+  // progress) restarts the count; the worker itself is left running, so waiting on is still possible.
+  const [stalled, setStalled] = useState(false);
+  const startingStep = phase.kind === "starting" ? `${phase.step ?? ""}|${phase.replay?.done ?? ""}` : null;
+  useEffect(() => {
+    setStalled(false);
+    if (startingStep === null) return;
+    const timer = setTimeout(() => setStalled(true), STARTING_STALL_MS);
+    return () => clearTimeout(timer);
+  }, [startingStep]);
   const covered = phase.kind === "starting" && phase.replay !== null && phase.replay.total > 0;
   return (
     <>
@@ -160,7 +177,8 @@ export default function BrowserAppShell() {
     {phase.kind === "choose" && <Suspense fallback={null}><StartChoice onUse={phase.use} onTemporary={phase.temporary} onBring={phase.bring} /></Suspense>}
     {phase.kind === "bring" && <Suspense fallback={null}><BringNotes client={phase.client} interrupted={phase.interrupted} onLeave={phase.leave} /></Suspense>}
     {phase.kind !== "choose" && phase.kind !== "bring" && phase.kind !== "ready" && (!appShown || covered) && <main className="browser-app-status">
-      {phase.kind === "starting" && <p>{startingText(phase.replay)}</p>}
+      {phase.kind === "starting" && <p>{stalled ? startingStalledText() : startingText(phase.replay, undefined, phase.step ?? null)}</p>}
+      {phase.kind === "starting" && stalled && <div className="browser-app-status-actions"><Button type="button" onClick={reloadPage}>{startingRetryLabel()}</Button></div>}
       {phase.kind === "other-tab" && (
         <>
           <h1>已在另一個分頁開啟</h1>

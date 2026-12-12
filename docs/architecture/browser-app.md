@@ -1,6 +1,6 @@
 # 瀏覽器版：不用伺服器的試用版（第 2、3、4 批）
 
-> 狀態：現行（最後確認 2026-12-09；開機順序見 §1.1；存檔只寫改過的部分見 §4；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
+> 狀態：現行（最後確認 2026-12-12；開機順序見 §1.1（含開啟步驟與卡住提示）；存檔只寫改過的部分見 §4；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
 > 地基是[可攜後端](portable-backend.md)（第 1 批，PR #1157）；實驗與數字的來源是 [browser-trial](../research/browser-trial/README.md)。
 > iPhone 真機要做的檢查：[browser-app-ios-checklist.md](browser-app-ios-checklist.md)。第 4 批做了圖片與檔案（§14）；沒做的（WebKit 實跑等）在 §15。
 > 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/media-sw.js, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs
@@ -64,6 +64,14 @@ worker 回 `ready` 之後頁面才開始載 App 的程式、開頁面自己的�
    「重新開始」與「為檔案清空」都經 `eraseBrowserCopy`，它會忘掉帳號記號，所以下一次是第一次開。暫時使用整段不變（`ready` 之後才裝橋、不先載程式）。
 5. `ready` 之後：照舊查「筆記是不是不見了」、等圖片的 Service Worker、要求持久儲存、看有沒有新版、離開前存檔，然後掛上試用版提示。
    開機失敗（副本比程式新、升級失敗、副本壞了）時拿掉已經掛上的 App，顯示原本的失敗畫面；worker 重放日誌（有積壓）時，原本的「正在恢復…（n / N）」畫面蓋住 App（App 不卸下）。
+
+**開啟畫面說明做到哪一步**（2026-12-11）：worker 每進入一步送 `boot-phase`（`browserBridge.ts` 的 `BootPhase`：讀取存的資料、啟動資料庫、檢查升級、準備畫面），
+開啟畫面照著換字（`browserApp/startingText.ts`）。`STARTING_STALL_MS`（30 秒）內沒有進到下一步，畫面說「可能卡住了，筆記沒有被動到」並給「重試」（重新載入頁面）；
+worker 下載內建資料庫的 `fetch` 另有 90 秒逾時，不讓開啟畫面永遠停著。頁面先掛上 App 時，同步列在試用版提示回報之前先顯示「啟動中…」（`lib/localOnlyStatus.ts`），不會被當成「伺服器沒回應」。
+
+**內建英文標籤改成隱藏**（2026-12-11，`backend/src/browser/sampleNotes.ts`）：第一次開啟時用不到的內建標籤（`UNUSED_SEED_TAG_NAMES`）設成隱藏，不再放進垃圾桶，
+所以「最近刪除」只會有使用者自己刪的東西。以前開過、標籤已在垃圾桶裡的副本，開啟時一次性（`hideRetiredSeedTags`，記號 `seed-tags-hidden`）
+把其中確實是標籤定義的（`deletedTagsAmong` 用 SQL 核對，同名的一般筆記不動）救回並隱藏；有一個失敗就不寫記號，下次開啟再試。
 
 已知的邊界：只有 OPFS 被清掉、localStorage 與頁面副本還在時，先畫出的是已經不見的筆記；`ready` 回報 `firstOpen` 後照舊顯示「筆記不見了」的提示，
 同步發現是另一份資料後換成內建筆記；若內建資料庫的帳號與記號不同（不同建置），畫面是既有的「帳號已變更，請重新整理」。
@@ -256,7 +264,8 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | 任務、日記、複習、白板、表格／看板／月曆／圖庫、簡報、關係圖、收件匣、匯入器 | **可用** | 同一套後端 |
 | 稍後閱讀 | 可存網址；**抓網頁標題不可用** | `/api/bookmark` 回 `browser_app_unavailable`（瀏覽器不能跨網域讀別人的頁面） |
 | 技能（skills，AI 用）、外部行事曆（external_calendars） | **預設關閉** | 快照裡 `modules_off = [skills, external_calendars]`；後端自己的閘門回 `module_not_imported`（`moduleOffNoTrace`：關著不留痕跡）。擁有者仍可在設定打開，但它們需要網路，會失敗；外部行事曆的抓取迴圈在試用版不啟動 |
-| AI（`ai` 模組）、RSS、發布網站、語意搜尋 | **預設關閉**（需擁有者一次同意的 `confirmOnce` 模組，試用版從不問） | 新工作區本來就關著（遷移 159：只有已用 AI 的工作區才開）；發布另需 `pagefind`／`simple-git`／`@octokit`，打包時換成「被用到才說沒有」的替身；AI 與 MCP 的路由由 AI 模組自己的閘門擋（409 `module_not_imported`）；API 金鑰的 AES 加密（`createCipheriv`）不提供 |
+| 發布網站 | **沒有**（2026-12-11 起） | 前端以 `hostCan("publishing")`（`lib/hostCapabilities.ts`）在本機版一律關掉：不管工作區的模組清單怎麼寫，畫面、指令、設定與模組庫都不出現（`modules/index.ts` 的 `unavailableHere`）。理由：沒有伺服器替讀者提供網頁。後端打包的替身見下一列 |
+| AI（`ai` 模組）、RSS、語意搜尋 | **預設關閉**（需擁有者一次同意的 `confirmOnce` 模組，試用版從不問） | 新工作區本來就關著（遷移 159：只有已用 AI 的工作區才開）；發布另需 `pagefind`／`simple-git`／`@octokit`，打包時換成「被用到才說沒有」的替身；AI 與 MCP 的路由由 AI 模組自己的閘門擋（409 `module_not_imported`）；API 金鑰的 AES 加密（`createCipheriv`）不提供 |
 | 推播提醒 | **沒有** | `/api/push` 回 `browser_app_unavailable`；提醒迴圈沒有啟動 |
 | 上傳檔案、圖片、音檔、PDF | **可用**（第 4 批） | 貼上、拖放、「上傳檔案」、手機拍照／選圖、白板上的圖；存在瀏覽器的檔案空間（§14） |
 | 匯出 | **可用** | 下載完整備份（`/api/backup/full.zip`）、單篇匯出；zip 由 `archiver` 的 fflate 替身在 worker 裡做（`browser-shims/archiver.mjs`） |
@@ -444,7 +453,8 @@ npm run scan:browser        # 只掃描建置結果，不複製
   | `worker.meta.json` 裡的 `/home/user/Onden/…` | esbuild 的建置副產品，**真的**含這台機器的路徑 | 不發布（`notPublished`）；掃描也不看它 |
   新增的排除要改 `browserReleaseScan.mjs` 並附理由；沒有「全部放行」的開關。守門測試 `browserRelease.guard.test.ts`（10 個）涵蓋掃描與發布腳本的各個拒絕與成功情況。
 - **子路徑修正（這一批找到的真問題）**：PGlite 的 contrib 擴充（`pgcrypto`、`pg_trgm`）在打包後的 `worker.js` 裡以 `new URL("../pgcrypto.tar.gz", import.meta.url)` 取檔（2026-11-30 起建置時連檔名一起改成 `pgcrypto.bin`、`pg_trgm.bin`、`vector.bin`，並在建置最後檢查沒有會被 fetch 的 `.gz`：`scripts/browserNoGzFetch.mjs`），`../` 在 `/onden/worker.js` 會跳出子路徑，第 2 批只在根目錄測過所以沒發現。建置時把這三處（`pgcrypto`、`pg_trgm`、`vector`）改成 `./`（`build-browser.mjs`，只准剛好三處，數量變了就讓建置失敗而不是讓頁面壞掉）。冒煙 e2e 現在固定在 `/onden-trial/` 子路徑跑一遍。
-- 發布位置要 HTTPS（OPFS、Web Locks 需要安全來源；`localhost` 也算）。純靜態：不需要任何伺服器設定，只有 `.wasm` 要 `application/wasm`（GitHub Pages 預設就是）。
+- 發布位置要 HTTPS（OPFS、Web Locks 需要安全來源；`localhost` 也算）。純靜態：不需要伺服器程式，只有 `.wasm` 要 `application/wasm`（GitHub Pages 預設就是）。
+- 快取規則（2026-12-11）：建置最後寫出 `_headers`（`scripts/browserCacheHeaders.mjs`；Cloudflare Pages 讀它，其他靜態主機忽略）：`assets/` 底下檔名帶內容雜湊的檔案快取一年；頁面、`worker.js`、`snapshot.bin`、wasm 等檔名不變的檔案逐一列出、每次都要問。逐檔列而不用萬用規則，因為主機會把所有符合的規則合起來。守門：`browserCacheHeaders.guard.test.ts`。
 
 ## 14. 圖片與檔案（第 4 批）
 

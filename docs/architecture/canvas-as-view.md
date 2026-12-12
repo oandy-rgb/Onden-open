@@ -1,6 +1,6 @@
 # 白板是筆記的視角（migration 138）
 
-> 狀態：現行（最後確認 2026-11-19）
+> 狀態：現行（最後確認 2026-12-11）
 > 涵蓋：packages/backend/src/services/boardStore.ts, packages/backend/scripts/restoreCanvasNotes.sql, packages/backend/scripts/restoreFoldedBoards.sql, packages/frontend/src/lib/whiteboardNote.ts, packages/frontend/src/lib/whiteboardTab.ts, packages/frontend/src/lib/boardTree.ts, packages/frontend/src/hooks/useBoardTree.ts, packages/frontend/src/hooks/useBoardTreeSettings.ts
 
 2026-10-27。使用者決定「白板是看筆記的一種視角，不是一種筆記類型」。筆記標題上方的分頁列（內容｜白板｜表格…｜＋，見
@@ -31,6 +31,11 @@
   ＋白板分頁（`opens_first`），前端立刻以相同形狀樂觀顯示。
 - 筆記標題上方「＋ → 白板」：`POST /api/nodes/:id/views`（`layout: "canvas"`）。
 - 放卡片、移動、分區：`PATCH /api/boards/:id`，`:id` 可以是任何可寫的筆記（權限＝該筆記的 `write_node`；事件 `CANVAS_UPDATED`）。
+- **哪些筆記能放上哪張白板**（業主 2026-12-11「另開一批做後端檢查」）：「只有我」（個人空間）的筆記不能**新**放上另一個空間的白板，要先移到白板的空間；
+  共用空間的筆記放上任何白板、任何筆記放上標籤的白板（沒有空間）都照舊；已經在白板上的卡片移動、改大小、拿掉都不再問。
+  規則只有一條 `boardCardSpaceRefused`（`@onden/markdown/contract`）：伺服器在 `services/boardWrites.ts` 的 `applyBoardChanges`
+  （所有寫白板卡片的路都經過它：`PATCH /api/boards/:id`、備份還原）於寫入鎖內判斷，違反就整個變更不寫、回 409 `board_space_mismatch`；
+  前端 `lib/boardCardAudience.ts` 用同一條在放之前先問（只給「移到這個空間」與「取消」）。
 
 ## 轉換（migration 138）
 
@@ -121,6 +126,7 @@ psql "$DATABASE_URL" -1 -f packages/backend/scripts/restoreFoldedBoards.sql
 | 層數 | 1／2／3／全部，預設 2；每張白板記住自己的選擇（使用者改了才存） |
 | 每個節點 | 最多露 8 個子筆記，最近修改（`updated_at`）的排前面；其餘收成一張「+N 篇」卡，點一下再多露 8 個（本次瀏覽狀態，不存） |
 | 分支 | 每張卡可單獨收起／展開；收起時顯示底下所有層的筆記總數；展開／收起後版面重排（`layoutTree` 依畫出的卡片重算，不留空位） |
+| 整理 | 按「整理」時，收在「+N 篇」裡的子筆記也算進換欄門檻（`foldedSubNoteCounts`，只算數量、不給位置）；整理過的子卡片排成幾欄時，「+N 篇」卡放在排序最後一張的下一格（[decisions-canvas.md](../agents/decisions-canvas.md) 的「寬的上層換欄」） |
 | 總量上限 | 手機 30 張、電腦 100 張（`TREE_CARD_BUDGET`；「+N」卡也算一張）；從根往外一層層（廣度優先）排，滿了就停，後面的分支保持收起並顯示數量 |
 | 即時 | 只算不存：子筆記新增、搬走、刪除、改標題時白板自己跟著變；只是打開看不寫任何資料（不建白板分頁、不寫卡片） |
 | 點卡片 | 照舊是選取那篇筆記，白板保持開著（`useWorkspaceFocus` 的 `onActiveBoard` 把樹畫出的子筆記算作「在這張白板上」） |

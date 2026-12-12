@@ -11,8 +11,10 @@ export type AudienceChoice = "move" | "keep" | "cancel";
 /** The cards waiting for the person's answer: one confirmation for all of them. */
 export type CardAudienceReview = {
   to: Space;
-  /** Notes that some people of the board cannot see, with where each lives now. */
-  hidden: Array<{ node: ContentNode; from: string }>;
+  /** Notes that some people of the board cannot see, or that may not go on it where they are, with where each lives
+   *  now. `mustMove`: the note is in a personal space and the board in another (boardCardSpaceRefused): the server
+   *  takes it only once it is moved there, so 「照樣放」 does not place it. */
+  hidden: Array<{ node: ContentNode; from: string; mustMove: boolean }>;
   /** What moving them all would change (merged over the notes). */
   preview: MovePreviewNumericEpoch;
   /** `moved`: how many of `hidden` are in the board's space now (only for "move"). */

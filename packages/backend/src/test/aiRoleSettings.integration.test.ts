@@ -105,7 +105,7 @@ describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
     expect((await loadRunner(w.ws, { actorId: w.agent.id }))!.runner_seen_at).not.toBeNull();
   });
 
-  it("mcp: no key, then a key never used, then the time of the last call", async () => {
+  it("mcp: no key, then a key never used; a call made with the key is not an answerer taking questions", async () => {
     const w = await agentWorld("rr-mcp");
     const mcp = async () => (await roleOf(w)).runtimes.find((r) => r.kind === "mcp")!;
     await q(`UPDATE agent_tokens SET revoked_at = now() WHERE actor_id = $1`, [w.agent.id]); // the fixture agent has one
@@ -113,7 +113,7 @@ describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
     const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id });
     expect(await mcp()).toMatchObject({ available: true, last_seen_at: null });
     await q(`UPDATE agent_tokens SET last_used_at = now() WHERE id = $1`, [token.id]);
-    expect((await mcp()).last_seen_at).not.toBeNull();
+    expect((await mcp()).last_seen_at).toBeNull();
   });
 
   it("this month's tokens are summed; money only when every API session was priced", async () => {

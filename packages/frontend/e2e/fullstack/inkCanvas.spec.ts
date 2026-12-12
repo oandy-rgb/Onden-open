@@ -152,25 +152,94 @@ test("canvas ink: pen mode, viewport-synced strokes, persistence, eraser", async
   }).toMatch(/^canvas2d$/);
 
   // ── P → eraser (toolbar) → drag across stroke 1's path ───────────────────
-  // Fresh default viewport after reload (empty board → fitView no-op), so
-  // stroke 1's model coords ≈ its original pane coords: cross it vertically.
+  // Where stroke 1 is on screen is read from the board's current viewport, not assumed to be the pane centre: since
+  // #2365 the reloaded board does not always come back at the viewport it saved (issue #2573: the saved and the shown
+  // viewport differed by the earlier pan in some runs), and this test is about the strokes and the eraser, not the camera.
   await pressPen(page);
   await page.locator(".canvas-ink-toolbar .ink-tool-btn[title='Eraser']").click();
-  const box2 = (await page.locator(".canvas-ink-layer").boundingBox())!;
-  const ex = box2.x + box2.width / 2;
-  const ey = box2.y + box2.height / 2;
+  const stroke1 = reloaded!.strokes[0].points;
+  const [mx, my] = stroke1[Math.floor(stroke1.length / 2)];
+  const onScreen = () => page.evaluate(([x, y]) => {
+    const pane = document.querySelector(".react-flow")!.getBoundingClientRect();
+    const m = (document.querySelector(".react-flow__viewport") as HTMLElement).style.transform
+      .match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([\d.]+)\)/)!;
+    const [tx, ty, z] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    return [pane.left + tx + x * z, pane.top + ty + y * z] as [number, number];
+  }, [mx, my] as [number, number]);
   // Retry the erase gesture until it lands: the workspace re-runs an ANIMATED
-  // fitView ~60ms after mount (KnowledgeWorkspace), so a drag inside that
-  // window maps to moving model coords and can miss the stroke. Erasing is
-  // additive-only (dead ranges, never new strokes), so repeating is safe.
+  // fitView ~60ms after mount (KnowledgeWorkspace), so the viewport is read
+  // again for each try. Erasing is additive-only (dead ranges, never new
+  // strokes), so repeating is safe.
   await expect(async () => {
-    await drawStroke(page, [[ex, ey - 90], [ex, ey + 50]]);
+    const [ex, ey] = await onScreen();
+    await drawStroke(page, [[ex, ey - 40], [ex, ey + 40]]);
     const doc = await fetchInkDoc(page, canvas.id);
     expect(doc ? Object.keys(doc.erased).length : 0).toBeGreaterThan(0);
   }).toPass({ timeout: 20_000 });
   // Interval erase never deletes strokes — both survive with dead ranges.
   const final = await fetchInkDoc(page, canvas.id);
   expect(final?.strokes.length).toBe(2);
+});
+
+// FINDING (issue #2586): a reloaded board comes back at the viewport it showed before the reload
+// (useBoardCamera: the board's last viewport is restored, fitView only on a cold start). Since #2365 (perf/big-board-smooth,
+// 2026-12-06) the first reload after a zoom and a Space pan does not (measured 2026-12-10: before
+// translate(492.75px, 337.438px) scale(0.125), after translate(332.75px, 224.5px) scale(0.125)). Without test.fail this
+// check is red 4 of 4 on main 88d2943e (12 of 12 boards) and green 3 of 3 on 95811bbb, the merge before #2365.
+// Remove test.fail with the fix.
+test("FINDING: a reloaded board shows the viewport it showed before the reload", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "chromium-scoped, like the test above");
+  test.setTimeout(150_000);
+  test.fail();
+  const shown = () => page.evaluate(() => {
+    const m = (document.querySelector(".react-flow__viewport") as HTMLElement | null)?.style.transform
+      .match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([\d.]+)\)/);
+    return m ? { x: Number(m[1]), y: Number(m[2]), zoom: Number(m[3]) } : null;
+  });
+  // The first reload of a new board after a zoom and a Space pan is the one that misses (17 of 18 on 2026-12-10; later
+  // reloads of the same board come back right), so three new boards keep a test.fail red while the defect is there.
+  // Same zoom, same place within 10px: before #2365 a reload drifted 3px vertically (337.4 → 334.5), which this does not pin.
+  const misses: string[] = [];
+  for (let board = 1; board <= 3; board++) {
+    const canvas = (await (await page.request.post("/api/canvases", { ...H, data: { title: `Ink view ${board} ${Date.now()}` } })).json()) as { id: string };
+    await ready(page, `/?view=notes&node=${canvas.id}`);
+    await pressPen(page);
+    const box = (await page.locator(".canvas-ink-layer").boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await drawStroke(page, [[cx - 120, cy - 40], [cx, cy - 10], [cx + 120, cy - 30]]);
+    await expect.poll(async () => (await fetchInkDoc(page, canvas.id))?.strokes.length ?? 0, { timeout: 10_000 }).toBe(1);
+    await page.mouse.move(cx, cy);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, 400);
+    await page.keyboard.up("Control");
+    await page.keyboard.down(" ");
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 160, cy + 110, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up(" ");
+    await drawStroke(page, [[cx - 120, cy - 40], [cx, cy - 10], [cx + 120, cy - 30]]);
+    await expect.poll(async () => (await fetchInkDoc(page, canvas.id))?.strokes.length ?? 0, { timeout: 10_000 }).toBe(2);
+    const before = (await shown())!;
+    await page.reload({ waitUntil: "load" });
+    await ready(page, `/?view=notes&node=${canvas.id}`);
+    await expect(page.locator(".canvas-ink-layer")).toBeVisible();
+    // Settled: the camera has written the viewport it shows back to the board's saved one (lib/canvasViewport.ts writes it
+    // at the end of each move), so no restore or later camera move is still on its way. Not settled in 10s is a miss too.
+    const settled = await expect.poll(() => page.evaluate((id) => {
+      const m = (document.querySelector(".react-flow__viewport") as HTMLElement | null)?.style.transform
+        .match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([\d.]+)\)/);
+      const raw = sessionStorage.getItem(`onden.canvasViewport.${id}`);
+      const saved = raw ? JSON.parse(raw) as { x: number; y: number; zoom: number } : null;
+      // The style rounds to 3 decimals (a saved 337.4375 shows as 337.438).
+      return !!m && !!saved && Math.abs(Number(m[1]) - saved.x) < 0.01 && Math.abs(Number(m[2]) - saved.y) < 0.01 && Math.abs(Number(m[3]) - saved.zoom) < 0.001;
+    }, canvas.id), { timeout: 10_000 }).toBe(true).then(() => true, () => false);
+    const after = settled ? await shown() : null;
+    const same = !!after && after.zoom === before.zoom && Math.abs(after.x - before.x) <= 10 && Math.abs(after.y - before.y) <= 10;
+    if (!same) misses.push(`board ${board}: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+  }
+  expect(misses).toEqual([]);
 });
 
 // ── Composite helpers (shared by the journey tests below) ───────────────────

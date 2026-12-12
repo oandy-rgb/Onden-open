@@ -20,15 +20,16 @@ vi.mock("../lib/localDb", () => ({
   getRejectedWrites: vi.fn(async () => []),
   dismissRejectedWrite: vi.fn(async () => {}),
   storeRejectedWrite: vi.fn(),
+  rejectPendingWrite: vi.fn(),
 }));
 
-import { getRejectedWrites, dismissRejectedWrite, storeRejectedWrite } from "../lib/localDb";
-import { refreshRecoveryWrites, preserveDirectRejection } from "../lib/data/writeRecovery";
+import { getRejectedWrites, dismissRejectedWrite, storeRejectedWrite, rejectPendingWrite } from "../lib/localDb";
+import { refreshRecoveryWrites, preserveDirectRejection, preserveRejectedWrite, getRecoveryWrites } from "../lib/data/writeRecovery";
 import FailedWriteRecovery from "../components/FailedWriteRecovery";
 import { OFFLINE_QUEUE_FAILED_EVENT, queueWrite, type OfflineQueueFailedDetail } from "../lib/data/writeQueue";
 import { setPending, getPendingCount } from "../lib/data/syncStatus";
 import { accountStorageKey, bindAccountStorage } from "../lib/accountStorage";
-import { reportWriteFailure } from "../lib/data/writeErrors";
+import { reportWriteFailure, WriteStorageError } from "../lib/data/writeErrors";
 import { noteWriter } from "../lib/data";
 import { resetAppState, setData } from "../lib/appStore";
 import { ownerData } from "./ownerData";
@@ -243,6 +244,48 @@ describe("rejected queued input", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove recovery copy" })); });
     expect(screen.getByText("My offline input")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove recovery copy" })).toBeEnabled();
+  });
+});
+
+describe("a queued save refused again, after its text was already refused directly", () => {
+  // The same request (method, path, body) the app already kept as a direct refusal, now sent from the queue and
+  // refused for another reason.
+  const body = JSON.stringify({ title: "T".repeat(501), markdown: "typed before the reload" });
+  const directRow = { id: 30, method: "PATCH", path: "/api/nodes/n1", body, idem_key: "direct-key", attempts: 0, rejection: "This note is no longer available." };
+  const queued = { id: 40, method: "PATCH", path: "/api/nodes/n1", body, idem_key: "queued-key", attempts: 1 };
+  const refusedRows = () => getRecoveryWrites().filter((write) => write.id.startsWith("rejected:"));
+  beforeEach(async () => {
+    cleanup(); localStorage.clear();
+    vi.mocked(getRejectedWrites).mockResolvedValue([directRow]);
+    vi.mocked(dismissRejectedWrite).mockReset().mockResolvedValue(undefined);
+    vi.mocked(rejectPendingWrite).mockReset().mockImplementation(async (write, rejection) => ({ ...write, rejection }));
+    await refreshRecoveryWrites();
+  });
+
+  it("keeps one copy, under the newer reason", async () => {
+    await preserveRejectedWrite(queued, "The title is too long.");
+    expect(rejectPendingWrite).toHaveBeenCalledExactlyOnceWith(queued, "The title is too long.");
+    expect(dismissRejectedWrite).toHaveBeenCalledExactlyOnceWith(directRow);
+    expect(refusedRows().map((write) => [write.id, write.rejection])).toEqual([["rejected:40", "The title is too long."]]);
+  });
+
+  it("a failed removal of the older copy keeps both and does not report the stored newer copy as failed", async () => {
+    vi.mocked(dismissRejectedWrite).mockRejectedValueOnce(new Error("disk full"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(preserveRejectedWrite(queued, "The title is too long.")).resolves.toBeUndefined();
+    expect(refusedRows().map((write) => [write.id, write.rejection]).sort()).toEqual([
+      ["rejected:30", "This note is no longer available."],
+      ["rejected:40", "The title is too long."],
+    ]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("a failed store of the newer copy still fails, and the older copy stays", async () => {
+    vi.mocked(rejectPendingWrite).mockRejectedValueOnce(new Error("disk full"));
+    await expect(preserveRejectedWrite(queued, "The title is too long.")).rejects.toBeInstanceOf(WriteStorageError);
+    expect(dismissRejectedWrite).not.toHaveBeenCalled();
+    expect(refusedRows().map((write) => write.id)).toEqual(["rejected:30"]);
   });
 });
 

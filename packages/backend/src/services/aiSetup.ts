@@ -1,12 +1,14 @@
 // Making an AI as the owner's 設定 › AI page does: the connection it runs on, the AI itself, its @handle,
-// where it stands in each space, and switched on — in ONE transaction, so a refusal at any step (a key the
-// service rejects, a taken name, a model that is gone) leaves nothing behind: no AI without a connection,
-// no key nobody asked to keep. Every step is the existing domain operation (createActor, configureRunner,
-// setRoleRuntime, setMember, mintToken); this file only orders them.
+// and switched on — in ONE transaction, so a refusal at any step (a key the service rejects, a taken name, a
+// model that is gone) leaves nothing behind: no AI without a connection, no key nobody asked to keep. Every
+// step is the existing domain operation (createActor, configureRunner, setRoleRuntime, mintToken); this file
+// only orders them.
 //
-// Where it stands: "edit" in each shared space whose "AI can read" switch is ON, nowhere else (owner 2026-11-11:
-// the API runtime needs "edit", so with "view" the first use stopped at 「還不能用」). It never
-// turns that switch on, and an AI is born suggest-only (createActor starts every agent in `suggest`).
+// Where it stands: nowhere. A new AI is in no space, not even one whose "AI can read" switch is on (owner
+// 2026-12-11: 「不自動加入任何空間」): which notes an AI may read is the owner's choice, made space by space with
+// the one write path for standings (services/spaces.ts setMember, drawn by 設定 › AI's space rows). Until then
+// the API runtime says `external_ai_off` and a connection code reaches nothing. An AI is born suggest-only
+// (createActor starts every agent in `suggest`).
 import type { AiConnectionInput, SetUpAiRequest, SetUpAiResult } from "@onden/contract";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
@@ -19,8 +21,6 @@ import { addCredential, assertOwner, normalizeBaseUrl } from "./aiCredentials.js
 import { askService, detect } from "./aiCredentialSetup.js";
 import { setRoleRuntime } from "./aiRoles.js";
 import { isProtocolId, listModels, type ApiModel, type ProtocolId } from "./agentRuntime/index.js";
-import { sharedSpaceIdsWithCapability } from "../spine/spaceScope.js";
-import { setMember } from "./spaces.js";
 
 /** `ai`, else `ai2`, `ai3`… : the first handle no other AI in the workspace answers to. */
 async function freeHandle(workspaceId: string, wanted: string | undefined): Promise<string> {
@@ -78,10 +78,8 @@ export async function setUpAi(workspaceId: string, input: SetUpAiRequest, { acto
         defaultRuntime: "api", api: { credentialId: credentialId!, model: connection.model, cap: connection.cap, knownModels: models },
       }, { actor: owner });
     }
-    const open = await sharedSpaceIdsWithCapability(workspaceId, "external_ai");
-    for (const spaceId of open) await setMember(owner, workspaceId, spaceId, actorId, "edit");
     await setRunnerEnabled(workspaceId, actorId, true, { actor: owner });
     const minted = connection.kind === "mcp" ? await mintToken(owner, actorId, { name: connection.key_name?.trim() || name, access: "write" }) : null;
-    return { actor_id: actorId, handle, credential_id: connection.kind === "api_new" ? credentialId : null, token: minted?.token ?? null, joined_space_ids: open };
+    return { actor_id: actorId, handle, credential_id: connection.kind === "api_new" ? credentialId : null, token: minted?.token ?? null };
   });
 }

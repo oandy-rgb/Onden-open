@@ -27,6 +27,22 @@ describe("what this environment can do", () => {
     expect([hostCan("accounts"), hostCan("members"), hostCan("membershipCheck")]).toEqual([false, false, false]);
   });
 
+  it("publishing a website needs a server: the local edition has none, and the website module is off there whatever the workspace says", async () => {
+    const { moduleFilterFor, SITE_MODULE, inModuleLibrary, MODULES } = await import("../modules");
+    const site = MODULES.find((m) => m.id === SITE_MODULE)!;
+    expect(hostCan("publishing")).toBe(true);
+    expect([moduleFilterFor([SITE_MODULE!])(SITE_MODULE!), inModuleLibrary(site)]).toEqual([true, true]);
+    declareLocalOnlyHost();
+    expect(hostCan("publishing")).toBe(false);
+    expect([moduleFilterFor([SITE_MODULE!])(SITE_MODULE!), inModuleLibrary(site)]).toEqual([false, false]);
+  });
+
+  it("the local edition makes its own downloads, so it never waits for the browser to start one", () => {
+    expect(hostCan("browserDownloads")).toBe(true);
+    declareLocalOnlyHost();
+    expect(hostCan("browserDownloads")).toBe(false);
+  });
+
   it("the membership gate is raised on a server and never in the local edition", () => {
     setMembershipGated(true);
     expect(getAppState().membershipGated).toBe(true);

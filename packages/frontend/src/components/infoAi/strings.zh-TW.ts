@@ -49,6 +49,8 @@ export const INFO_AI_ZH_TW: Record<string, string> = {
   "Waiting for your computer…": "等你的電腦來接…",
   "Waiting — your computer may be offline": "等了很久，你的電腦可能沒開機或沒連線",
   "Nobody has picked this up yet. The computer that answers may not be on or online.": "還沒有人來接這個問題。負責回答的電腦可能沒開機，或沒有連上網路。",
+  "The program that answers for this AI has not connected lately. It may be off, or its key may no longer work.": "這個 AI 的回答程式最近沒有連上（可能沒開、或它的鑰匙已失效）。",
+  "Waiting — the answering program is not connected": "等待中——回答程式沒有連上",
   "Hide the AI bar": "收起 AI 列",
   "Half screen": "半版",
 };

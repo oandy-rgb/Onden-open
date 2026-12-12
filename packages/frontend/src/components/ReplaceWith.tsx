@@ -18,8 +18,9 @@ import "./ReplaceWith.css";
 //   )}
 //   …draw `preview ?? current` where the content is.
 //
-// Hovering (a mouse), focusing (Tab, arrows) or tapping an option previews it (a tap is also a click); the last one shown stays shown until
-// another is, so the pointer can travel to 「套用」 without the preview going away. 「套用」 saves it; 取消 or closing
+// A mouse resting on an option only previews it; clicking, tapping or moving keyboard focus onto it chooses it (as a
+// radio group does). Leaving the list shows the choice again, so the pointer can travel to 「套用」 over other rows
+// without changing what is applied. 「套用」 saves the choice; 取消 or closing
 // puts the content back (onPreview(null)). On a desktop the panel sits in the page beside the content (the caller
 // places it); on a phone it is a bottom sheet short enough to leave the content visible above it.
 
@@ -48,7 +49,11 @@ type Props = {
 
 export function ReplaceWith({ title, applyLabel, options, current, onPreview, onApply, onClose, mobile, className }: Props) {
   const t = useT();
-  const [shown, setShown] = useState(current);
+  // `chosen` is what 「套用」 applies: set by a click, a tap or keyboard focus. `peek` is only a look: the mouse resting on a
+  // row. What is drawn is the peek, else the choice; leaving the list puts the choice back.
+  const [chosen, setChosen] = useState(current);
+  const [peek, setPeek] = useState<string | null>(null);
+  const shown = peek ?? chosen;
   const list = useRef<HTMLDivElement>(null);
   const preview = useRef(onPreview);
   preview.current = onPreview;
@@ -58,7 +63,7 @@ export function ReplaceWith({ title, applyLabel, options, current, onPreview, on
   // A phone's sheet closes itself on Esc (ui/Sheet); beside the content the panel is not a dialog, so Esc and Back are asked for here.
   useDismiss(() => { onClose(); }, !mobile);
 
-  const index = Math.max(0, options.findIndex((option) => option.id === shown));
+  const index = Math.max(0, options.findIndex((option) => option.id === chosen));
   function onKey(e: KeyboardEvent) {
     const next = stepActive(e.key, index, options.length);
     if (next === null) return;
@@ -69,12 +74,13 @@ export function ReplaceWith({ title, applyLabel, options, current, onPreview, on
   const body = (
     <div className={classNames("ui-replace", mobile && "ui-replace--sheet", className)} role={mobile ? undefined : "group"} aria-label={mobile ? undefined : title}>
       <h2 className="ui-replace-title">{title}</h2>
-      <div ref={list} className="ui-replace-list" role="radiogroup" aria-label={title} onKeyDown={onKey}>
+      <div ref={list} className="ui-replace-list" role="radiogroup" aria-label={title} onKeyDown={onKey} onMouseLeave={() => setPeek(null)}>
         {options.map((option) => (
-          <Pressable key={option.id} role="radio" aria-checked={option.id === shown} title={option.hint}
+          <Pressable key={option.id} role="radio" aria-checked={option.id === chosen} title={option.hint}
             className={classNames("ui-replace-item", option.id === shown && "is-shown")}
-            onMouseEnter={() => setShown(option.id)}
-            onFocus={() => setShown(option.id)} onClick={() => setShown(option.id)}>
+            onMouseEnter={() => setPeek(option.id)}
+            onFocus={() => { setChosen(option.id); setPeek(null); }}
+            onClick={() => { setChosen(option.id); setPeek(null); }}>
             {option.thumb && <span className="ui-replace-thumb" aria-hidden="true" inert>{option.thumb}</span>}
             <span className="ui-replace-name">
               {option.label}
@@ -85,7 +91,7 @@ export function ReplaceWith({ title, applyLabel, options, current, onPreview, on
       </div>
       <div className="ui-replace-actions">
         <Button size="sm" onClick={onClose}>{t("Cancel")}</Button>
-        <Button size="sm" variant="primary" disabled={shown === current} onClick={() => onApply(shown)}>{applyLabel}</Button>
+        <Button size="sm" variant="primary" disabled={chosen === current} onClick={() => onApply(chosen)}>{applyLabel}</Button>
       </div>
     </div>
   );

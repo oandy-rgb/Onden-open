@@ -321,6 +321,19 @@ export const BOARD_CARDS_PER_REQUEST_MAX = 5000;
 /** The same for `sections.upsert` and `sections.remove`. */
 export const BOARD_SECTIONS_PER_REQUEST_MAX = 1000;
 
+/** Whether a note stays off a board it is not on yet because of where the two are: a note in a personal space
+ *  (「只有我」) does not go onto a board in another space; it is moved into the board's space first. A tag's board
+ *  has no space (`boardSpaceId` null) and takes any note; a note of a shared space may go onto any board. Cards
+ *  already on a board are not asked again (moving or resizing one adds no one). One rule for the server, which
+ *  refuses the board write (`board_space_mismatch`, packages/backend/src/services/boardWrites.ts), and the app,
+ *  which asks before placing (packages/frontend/src/lib/boardCardAudience.ts). */
+export function boardCardSpaceRefused(
+  note: { readonly spaceId: string | null; readonly spaceKind: string | null },
+  boardSpaceId: string | null,
+): boolean {
+  return boardSpaceId !== null && note.spaceKind === "personal" && note.spaceId !== boardSpaceId;
+}
+
 /** The kinds a content node can be (`content_nodes.node_type`). The one place the names are written:
  *  the server's SQL (`spine/nodeSql.ts`) and the app's predicates below build on these, so no
  *  other file spells `'class_tag'` out (guards/nodeKind.guard.test.ts counts the ones left). */

@@ -179,7 +179,7 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
   存的值仍保留（角色的 MCP 金鑰照它）。從「先給我看」改成「直接改」前畫面確認一次，說明後果（修改馬上進筆記、不等接受、可從歷史復原）；反方向不用確認。
 - **只有擁有者、不收委派 token**：`GET`／`PATCH`／`PUT runtime` 先 `requirePerson`（403），再 `isWorkspaceOwner`；路徑 id 不是 uuid 回 400；
   body 不認識的欄位（含想直接傳 `write_mode`）回 400。
-- **跑法能不能用從事實算**：API 沿用 `apiAvailability`；MCP＝有沒有未撤銷的角色金鑰（`mcpRuntime.availability`），畫面另顯示「上次來」（`last_seen_at`：輪詢 `/api/mcp/sessions/pending` 的時間 `agent_runners.runner_seen_at`（遷移 152）與金鑰 `last_used_at` 較晚者）。
+- **跑法能不能用從事實算**：API 沿用 `apiAvailability`；MCP＝有沒有未撤銷的角色金鑰（`mcpRuntime.availability`），畫面另顯示「上次來」（`last_seen_at`：回答程式最後一次有動靜的時間 `agent_runners.runner_seen_at`（遷移 152）；2026-12 起不再與金鑰 `last_used_at` 取較晚者——別的用戶端用同一把金鑰做 MCP 呼叫不算回答程式有連上）。
   **這只影響顯示**：沒有「離線」或「從沒來過」的不可用狀態，MCP 角色的工作階段一律排隊（見〈加入 AI 角色只剩 API 與 MCP〉）。
 - **本月用量**：本月（UTC）`agent_sessions` 的輸入／輸出 token 加總（回應的 `usage_this_month`）；金額只在「本月有 API 工作階段且每一筆都有價格」時給（價格是使用者在金鑰上自己填的），
   否則為 null、畫面不顯示金額。MCP 沒有金額。
@@ -262,7 +262,7 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 
 - `RuntimeKind` 只有 `api`、`mcp`，沒有 `subscription` 的跑法檔案。遷移 `157_ai_runtime_api_or_mcp.sql` 把角色與 session 的 `subscription` 轉成 `mcp`，
   金鑰、排隊中的 session、`runner_seen_at` 都保留；領工作的 `pending`／`claim` 只看 `runtime <> 'api'`，已在跑的 runner 不用改。
-- 沒有「離線」或「從沒來過」的不可用狀態：mcp 的「上次來」是 `last_seen_at`（輪詢時間與金鑰最近使用時間較晚者），只用來顯示。
+- 沒有「離線」或「從沒來過」的不可用狀態：mcp 的「上次來」是 `last_seen_at`（`runner_seen_at`：成功輪詢 `pending`、領題、回報進度、查狀態、交回結果，每 10 秒最多寫一次），設定頁與筆記面板都用 `answererConnected`（`lib/aiRuntimeText.ts`，2 分鐘）判斷有沒有回答程式連著。
   `chooseRuntime` 沒指定 `wanted` 時，mcp 一律排隊等用戶端來領；指定 `wanted`（「這次用…」）時，mcp 必須現在可用（有未撤銷的金鑰、角色未停用），否則回 `runtime_unavailable`。
 - 前端「加入 AI 角色」兩個選項：API（選金鑰、模型、token 上限；建好後直接設成 API）、MCP（發金鑰，顯示一次）。兩者都設 @名稱並啟用。
 - 自動領工作的做法：`docs/self-host/ai-client-on-a-machine.md`；程式是 `packages/ai-answerer`（2026-11-15 起取代手寫輪詢腳本）。AI 命令列工具一律被關起來執行（無內建工具、不讀個人設定、空資料夾、只用 session 金鑰連 Onden 的 MCP），旗標由 `adapters/safety.guard.test.ts` 鎖住。
@@ -307,8 +307,8 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 - **連線與 AI 身分分開**。連線＝一把 API 金鑰，或一組連線碼（`agent_tokens`，屬於一個 AI）；AI＝用某條連線的那個角色。連線不見了（金鑰被刪、或沒選過）的 AI 仍在，頁面顯示「停用中」＋原因＋「換連線」。目前沒有「停用金鑰」狀態，只有刪除（撤銷）；要加停用得動資料表，這次不做。
 - **一條連線＋一個 AI（最常見）畫成一張合併卡**；連線或 AI 超過一個才分「連線」「你的 AI」兩區。兩種排法用同一批卡片元件（`settings/ai/AiCard`、`ConnectionCards`），版面由 `model.ts` 的 `aiPageLayout` 只看數量決定：`first-use`／`merged`／`split`；一變多、多變一時畫面自然切換。
 - **金鑰先「測試」才能儲存**：`POST /api/ai/credentials/test`（未儲存的金鑰）與 `POST /api/ai/credentials/:id/test`（已儲存的）回格式與該金鑰回報的模型清單；失敗分「金鑰不被接受」（`credential_rejected`）與「連不上」（`service_unreachable`）。模型只來自這份清單，沒有預設模型，整頁不出現廠商或模型品牌名（`aiSettingsPage.guard.test.ts`）。
-- **第一條連線自動建 `@ai`**：`POST /api/ai/roles`（`services/aiSetup.ts` 的 `setUpAi`）在**一個交易**裡依序呼叫既有的領域操作——存金鑰（要的話）、`createActor`、`configureRunner`、`setRoleRuntime`、`setMember`、`setRunnerEnabled`、`mintToken`（連線碼）——任何一步被拒就全部回滾，不會留下沒有連線的 AI 或沒人用的金鑰。查服務（偵測格式）在交易之前，不佔事件鎖。`@ai` 被用了就取第一個沒被用的 `ai2`、`ai3`…（自己指定的代號撞名則回 `handle_taken`，不默默改）。新 AI 一律「先給我審」（`createActor` 本來就讓 agent 從 `suggest` 開始）。前端在建好 AI 後用 `changeModuleImport("ai", true)` 把 AI 模組打開。
-- **空間權限跟著「AI 可以讀」，而且這個流程絕不打開它**：新 AI 只在「AI 可以讀」已經開著的共用空間得到「可看」，關著的空間不在。任何流程（第一次使用、新增連線、新增 AI、換連線）都沒有寫空間的程式路徑；`aiSetup.integration.test.ts` 與 `AiSettings.test.tsx` 各自鎖住這點。已知後果：API 跑法要在「AI 可以讀」開著的空間有「可編輯」才可用（`limits.ts` 的 `reachesAnySpace`），所以新建的 AI 一開始會顯示「在一個開啟「AI 可以讀」的空間給它「可編輯」，它才能在那裡提建議」，由擁有者在「編輯 AI」的空間列調整。
+- **第一條連線自動建 `@ai`**：`POST /api/ai/roles`（`services/aiSetup.ts` 的 `setUpAi`）在**一個交易**裡依序呼叫既有的領域操作——存金鑰（要的話）、`createActor`、`configureRunner`、`setRoleRuntime`、`setRunnerEnabled`、`mintToken`（連線碼）——任何一步被拒就全部回滾，不會留下沒有連線的 AI 或沒人用的金鑰。查服務（偵測格式）在交易之前，不佔事件鎖。`@ai` 被用了就取第一個沒被用的 `ai2`、`ai3`…（自己指定的代號撞名則回 `handle_taken`，不默默改）。新 AI 一律「先給我審」（`createActor` 本來就讓 agent 從 `suggest` 開始）。前端在建好 AI 後用 `changeModuleImport("ai", true)` 把 AI 模組打開。
+- **新 AI 不加入任何空間（擁有者 2026-12-11：「不自動加入任何空間」；取代 2026-11-10「空間跟著讓 AI 讀」與 2026-11-11「第一次建立的 AI 要給可編輯」）**：`setUpAi` 不寫任何 `space_members`，任何流程（第一次使用、新增連線、新增 AI、換連線）都不把 AI 放進空間，也不打開「AI 可以讀」。理由：外部測試發現新 AI 自動進了每個開著「AI 可以讀」的共用空間（含擁有者不在的、別人的空間），而且是可編輯；AI 能讀哪些筆記是安全邊界，要擁有者逐一空間確認。擁有者在 AI 卡片按「把 {名稱} 加進空間」（打開「編輯 AI」的空間列，同一個 `useStandingWriter`／`setMember` 寫入路徑）並選「可看／可編輯」。在那之前 API 跑法回 `external_ai_off`（卡片顯示「還不能用」＋上面那一步，不重複說「給它可編輯」），連線碼讀不到任何筆記。`POST /api/ai/roles` 的回應不再有 `joined_space_ids`（沒有呼叫端讀它）。舊的自動加入留下的成員列不動（沒有資料遷移）。`aiSetup.integration.test.ts` 與 `AiSettings.test.tsx` 鎖住這點。
 - **空間權限只有一份元件與一條寫入路徑**：`settings/ai/standing.tsx` 的 `useStandingWriter`（`setMember`＋復原提示）、`useAllowAiRead`（先確認再開關）、`StandingCell`（一個空間一列；「AI 可以讀」關著的空間，選單停用並寫明「這個空間沒有開啟「AI 可以讀」」，旁邊一顆「打開「AI 可以讀」」）。這次接「AI 看各空間」（編輯 AI）與「空間與成員」原本的「人看各空間」；第 2 步「空間看各 AI」直接用同一個 hook 與 cell，不另寫。`PermissionControl` 也搬到 `settings/ai/`。
 - **舊入口先留著但同一批元件**：「空間與成員」的金鑰區塊改用同一組金鑰卡與新增表單（含「測試」），上方加一行提示與「前往 AI 設定」；連線碼、`FreshKey`（只顯示一次）、AI 統計（`AiActivity`）、暫停（`toggleMention`）、`ApiSettingsFields`／`ApiRuntimeSetup`／`AiRoleStatus`／`HelperMention` 都搬到 `settings/ai/` 並由舊位置 import。加入 AI 角色精靈暫時保留它自己「逐空間挑選」的建立順序（第 2 步一起拿掉）。
 - **API 契約**：`GET /api/ai/roles` 的 `api` 多了 `credential_id`（只回還有效的金鑰；金鑰名與末四碼不變）；新增 `/credentials/test`、`/credentials/:id/test`、`POST /roles`。型別在 `@onden/contract` 的 `ai.ts`（前端 `aiRoleInfo.ts` 用它，不再各寫一份）。呼叫端只有 `packages/frontend`（瀏覽器版 browser-app 與 MCP 都不呼叫這些路徑）。
@@ -330,7 +330,7 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
   - 「放進筆記」與「到筆記裡看」會先縮成一列，再把位置顯示出來。
 - **Sheet 只有一個主人（`components/ui`）**：非 modal 的底部面板是同資料夾的 `DockedSheet`（`SheetDock.tsx`，三種高度），`ui/Sheet` 原本 modal 的路徑沒動。獨立成檔是為了開機預算：它跟著面板的程式載入，不進第一個畫面。面板把自己的高度發佈成 `--ui-dock-clearance`，頁面底部留出同樣的空間，筆記最後幾行不會被蓋住。
 - **用詞**：不出現 MCP。`runtimeName`／`targetLine`（`lib/handToAi.ts`）改用設定頁的白話：「API 金鑰」「你自己的 AI」；一個 AI 只有一種跑法時只顯示 AI 的名字，真的有選擇（一個 AI 有兩種跑法）才顯示「名字 · 跑法」。「交給 AI」選單與 @ 提及共用同一組字。
-- **等待**：不串流的跑法（連線碼）等待時用 session 真的回報的狀態說話：排隊中＝「等你的電腦來接這個問題…」、已送達＝「你的 AI 收到了，正要開始…」、執行中＝「你的 AI 正在處理…」；排隊超過 45 秒沒人接＝「負責回答的電腦可能沒開機，或沒有連上網路」。「取消」呼叫既有的 `/api/agent-sessions/:id/cancel`。伺服器沒有回報「用了某個工具」，所以這裡不編造那個狀態（只有 API 串流有步驟）。一列的高度說同樣的狀態（短版）。
+- **等待**：不串流的跑法（連線碼）等待時用 session 真的回報的狀態說話：排隊中＝「等你的電腦來接這個問題…」、已送達＝「你的 AI 收到了，正要開始…」、執行中＝「你的 AI 正在處理…」；排隊超過 45 秒沒人接＝「負責回答的電腦可能沒開機，或沒有連上網路」；回答程式（`ChatTurn.answerer_seen_at`）超過 2 分鐘沒動靜＝立刻說「這個 AI 的回答程式最近沒有連上（可能沒開、或它的鑰匙已失效）」，不等 45 秒（被拒絕的鑰匙在伺服器端歸不到角色，所以只能用「沒動靜」這個訊號）。「取消」呼叫既有的 `/api/agent-sessions/:id/cancel`。伺服器沒有回報「用了某個工具」，所以這裡不編造那個狀態（只有 API 串流有步驟）。一列的高度說同樣的狀態（短版）。
 - **輸入框**：空的時候一行高，長到約六行再捲動，沒有縮放把手；送出是框內右邊的箭頭圖示按鈕（有名稱，手機 44px，可送／不可送看得出來）。桌面 Enter 送出、Shift+Enter 換行；手機 Enter 換行、⌘/Ctrl+Enter 送出；輸入法選字的 Enter 永遠不送（`lib/keys.ts` 的 `isImeComposing`，`imeKeys.guard.test.ts` 的掃描與 `e2e/fullstack/imeInputs.spec.ts` 都涵蓋）。
 - **空白狀態**：一句話（它是做什麼的；你同意之前 AI 不改任何內容）加三個可以直接點的開頭（摘要這則筆記、找相關筆記、建議怎麼改），點了就送出，輸入框裡打到一半的字不動。沒有插圖。
 - **AI 會讀的內容**：輸入框上方的小標籤：這則筆記（固定，沒有 ✕）、用 `@` 加進來的筆記與標籤（可以移除）。`ScopeBox` 改樣式，沒有重做。

@@ -1,6 +1,6 @@
 # 邊界決定：本機備份與匯入（第 6–9 批，2026-09-12）
 
-> 狀態：現行（最後確認 2026-12-06）
+> 狀態：現行（最後確認 2026-12-11）
 > 涵蓋：packages/backend/src/modules/importers/**/*.ts, packages/backend/src/services/backupRestore.ts, packages/backend/src/services/backupExtras.ts, packages/backend/src/services/exportZip.ts, packages/backend/src/services/vaultPath.ts, packages/backend/src/services/taskListFile.ts, packages/backend/src/services/standaloneTasks.ts, packages/frontend/src/lib/localBackup.ts
 
 何時讀：改本機備份、資料夾副本，或 Markdown／Obsidian／圖片匯入之前。
@@ -163,6 +163,8 @@
 - 新增要搬的種類：先在 `test/helpers/backupInventory.ts` 登記為「帶」或「不在備份裡（理由）」，保真測試才會過。
 
 > 2026-11-18：備份還原「清除內建範例」遇到被保護的標籤（reserved、任務、在用模組的標籤）時，保留該標籤並照常繼續（`ReservedTagError` 算清除的拒絕，`cleared.tags` 不計）；其他還原規則不變。
+
+> 2026-12-11：還原的卡片也守白板放卡的空間規則（[canvas-as-view.md](../architecture/canvas-as-view.md)〈誰怎麼建立〉）：合併還原時，重建在「只有我」的筆記遇上原樣留在另一個空間的白板，只略過被拒的那幾張：每一批先用 `cardsRefusedByBoardSpace`（`services/boardWrites.ts`）挑出被拒的卡片，只把它們記進 `skipped.positions`；同一批其他卡片和白板分區照放，合併還原和搬家還原都一樣，還原照常完成。`applyBoardChanges` 寫入鎖裡的 `BoardSpaceError` 只是保險（挑選與寫入在同一個事件交易裡，正常不會走到）。
 
 ## 備份帶的是筆記顯示的文字（2026-12-03，內文合併檢視）
 

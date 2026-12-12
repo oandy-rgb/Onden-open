@@ -1,6 +1,8 @@
-/* The export panel (ExportPptxDialog). The slide drawn off screen is the measuring stage, not shown. */
-.pe-card { display: flex; flex-direction: column; gap: var(--ac-space-4); width: min(480px, 100%); padding-bottom: var(--ac-space-4); }
-.pe-body { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: 0 var(--ac-space-4); }
+/* The export panel (ExportPptxDialog). The slide drawn off screen is the measuring stage, not shown.
+   The card holds the inset (ui/Sheet: the card's own class gives the padding; SheetHeader has none), so the title,
+   the ✕ and the body line up; on a phone ui.css replaces only the bottom padding (the safe area). */
+.pe-card { background: var(--ac-surface); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); box-shadow: var(--ac-shadow-modal); display: flex; flex-direction: column; gap: var(--ac-space-4); width: min(480px, 100%); box-sizing: border-box; padding: var(--ac-space-5) var(--ac-space-6) var(--ac-space-6); }
+.pe-body { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .pe-label { font-size: var(--ac-fs-small); color: var(--ac-muted); }
 .pe-note { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .pe-warn { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-ink-2); }

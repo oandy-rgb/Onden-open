@@ -104,7 +104,8 @@ export default function AiSettings({ ctx }: { ctx: SettingContext }) {
         </>
       )}
 
-      {layout !== "first-use" && <ThisComputerAnswering data={data} aiOn={aiOn} online={ctx.online} onChanged={() => void reload()} />}
+      {layout !== "first-use" && <ThisComputerAnswering data={data} aiOn={aiOn} online={ctx.online} onChanged={() => void reload()}
+        onAddToSpace={(id) => setDialog({ kind: "edit", id })} />}
 
       {dialog?.kind === "connection" && (
         <Modal label={t("New connection")} className="confirm-dialog-backdrop" onClose={close}>

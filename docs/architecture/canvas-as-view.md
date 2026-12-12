@@ -1,6 +1,6 @@
 # 白板是筆記的視角（migration 138）
 
-> 狀態：現行（最後確認 2026-11-19）
+> 狀態：現行（最後確認 2026-12-11）
 > 涵蓋：packages/backend/src/services/boardStore.ts, packages/backend/scripts/restoreCanvasNotes.sql, packages/backend/scripts/restoreFoldedBoards.sql, packages/frontend/src/lib/whiteboardNote.ts, packages/frontend/src/lib/whiteboardTab.ts, packages/frontend/src/lib/boardTree.ts, packages/frontend/src/hooks/useBoardTree.ts, packages/frontend/src/hooks/useBoardTreeSettings.ts
 
 2026-10-27。使用者決定「白板是看筆記的一種視角，不是一種筆記類型」。筆記標題上方的分頁列（內容｜白板｜表格…｜＋，見
@@ -31,6 +31,11 @@
   ＋白板分頁（`opens_first`），前端立刻以相同形狀樂觀顯示。
 - 筆記標題上方「＋ → 白板」：`POST /api/nodes/:id/views`（`layout: "canvas"`）。
 - 放卡片、移動、分區：`PATCH /api/boards/:id`，`:id` 可以是任何可寫的筆記（權限＝該筆記的 `write_node`；事件 `CANVAS_UPDATED`）。
+- **哪些筆記能放上哪張白板**（業主 2026-12-11「另開一批做後端檢查」）：「只有我」（個人空間）的筆記不能**新**放上另一個空間的白板，要先移到白板的空間；
+  共用空間的筆記放上任何白板、任何筆記放上標籤的白板（沒有空間）都照舊；已經在白板上的卡片移動、改大小、拿掉都不再問。
+  規則只有一條 `boardCardSpaceRefused`（`@onden/markdown/contract`）：伺服器在 `services/boardWrites.ts` 的 `applyBoardChanges`
+  （所有寫白板卡片的路都經過它：`PATCH /api/boards/:id`、備份還原）於寫入鎖內判斷，違反就整個變更不寫、回 409 `board_space_mismatch`；
+  前端 `lib/boardCardAudience.ts` 用同一條在放之前先問（只給「移到這個空間」與「取消」）。
 
 ## 轉換（migration 138）
 

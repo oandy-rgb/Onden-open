@@ -11,7 +11,7 @@ import { AI_NAME_MAX } from "./model";
 import "./strings";
 
 // ＋ 新增 AI: a name and the connection it runs on (a key that is kept, or a connection code for your own AI).
-// The AI starts suggest-only and stands (可編輯) only in spaces that already let AI read; this never opens a space.
+// The AI starts suggest-only and in no space; its card then offers 「把 AI 加進空間」. This never opens a space.
 // A connection that is not there yet is made with 「＋ 新增連線」, which can give it to a new AI as well.
 
 export default function NewAiFlow({ data, online, aiOn, onDone, onFresh, onCancel }: {

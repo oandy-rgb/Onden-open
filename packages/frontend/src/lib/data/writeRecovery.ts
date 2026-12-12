@@ -249,12 +249,28 @@ export async function refreshRecoveryWrites(): Promise<void> {
 }
 
 /** Called after terminal replay refusal, before any later request is sent.
- * Durability failure leaves the queue row pending and stops the drain. */
+ * Failing to store the refusal leaves the queue row pending and stops the drain (thrown `WriteStorageError`). Once it
+ * is stored, removing older copies of the same request is cleanup only (keepOnlyNewest): it never throws. */
 export async function preserveRejectedWrite(write: PendingWrite, reason: string): Promise<void> {
   let row: RejectedWrite;
   try { row = await rejectPendingWrite(write, reason); }
   catch (cause) { throw new WriteStorageError(cause); }
-  receiveRejected([...rejectedRows.filter(existing => existing.id !== write.id), row]);
+  await keepOnlyNewest(row);
+}
+
+/** The refusals kept so far plus `row`, without the older copies of exactly its request (method, path, body): the same
+ *  text refused again (after a reload, or for another reason: the note was gone, now its title is too long) is one
+ *  entry, under the newest reason. The newest copy is already stored, so a failed removal leaves a duplicate (the same
+ *  text, the older reason), never a loss: it is logged, not thrown, so the caller does not report the stored text as
+ *  unsaved, and a queue drain goes on to the writes behind it. */
+async function keepOnlyNewest(row: RejectedWrite): Promise<void> {
+  const older = rejectedRows.filter((kept) => kept.id !== row.id && kept.method === row.method && kept.path === row.path && kept.body === row.body);
+  const gone = new Set<number>();
+  for (const kept of older) {
+    try { await dismissRejectedWrite(kept); gone.add(kept.id); }
+    catch (cause) { console.warn("[onden] an older copy of a refused change could not be removed; both stay in recovery", cause); }
+  }
+  receiveRejected([...rejectedRows.filter((kept) => kept.id !== row.id && !gone.has(kept.id)), row]);
 }
 
 /** A direct refusal has no queued row. Preserve it outside replay, including
@@ -274,8 +290,8 @@ export async function preserveDirectRejection(request: OfflineQueueFailedDetail 
   persist(existing ? current.map(write => write.id === existing.id ? entry : write) : [...current, entry]);
   // The entry is on screen from here on (even if durable storage then fails).
   markRecoveryEntryShown(refusal);
-  // The same refusal of the same text is already kept (the page was reloaded and the same save was refused again):
-  // one durable copy is enough, and discarding it must not leave a second one behind.
+  // The same text is already kept under this reason (the page was reloaded and the same save was refused again):
+  // nothing to store. Under another reason, the new copy replaces it (keepOnlyNewest).
   if (rejectedRows.some((row) => row.method === request.method && row.path === request.path && row.body === request.body && row.rejection === reason)) {
     confirmRecoveredWrite(request.idemKey);
     return;
@@ -283,8 +299,8 @@ export async function preserveDirectRejection(request: OfflineQueueFailedDetail 
   let row: RejectedWrite;
   try { row = await storeRejectedWrite({ method: request.method, path: request.path, body: request.body, idem_key: request.idemKey }, reason); }
   catch (cause) { throw new WriteStorageError(cause); }
-  receiveRejected([...rejectedRows.filter(existingRow => existingRow.id !== row.id), row]);
   confirmRecoveredWrite(request.idemKey);
+  await keepOnlyNewest(row);
 }
 
 function persist(writes: LostWrite[]): void {

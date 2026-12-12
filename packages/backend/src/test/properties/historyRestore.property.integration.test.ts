@@ -31,6 +31,8 @@
 // #21 (backup restore job event id) is not an event restore and out of reach.
 // F1 (an undo that changes nothing answered 200) is fixed: it is refused as
 // already_in_state, in the random run and in the F1 case below.
+// Nightly 2026-12-01 (undoing two moves after a top-level create is refused on
+// order_key) is not fixed: the it.fails "nightly 2026-12-01" below reproduces it.
 //
 // Run count and seed: PROPS_RUNS (default 20 here: every run is ~30 database
 // writes) and PROPS_SEED, like the other property tests; a failure prints the
@@ -900,6 +902,25 @@ const plan = fc.array(fc.record({ pick: fc.nat(30), again: fc.boolean(), any: fc
     );
     console.log(`[history props] seed ${PROPS_SEED}: ${JSON.stringify(stats)}`);
   }, 600_000);
+
+  // Nightly 2026-12-01, seed 1452420953 (measured 2026-12-01; no fix yet): move note 101 to the top level, move it back
+  // under 100, create a note at the top level, undo the second move, then undo the first move. The first undo is answered
+  // 200; the second is refused with patch_conflict on order_key although no surviving event depends on it. Without the
+  // create step both undos pass. Likely cause (read from the code, not verified): undoing the second move finds 101's old
+  // top-level order_key taken by the new note, so keyForRestore (services/orderKeys.ts) gives it a substitute key; undoing
+  // the first move then sees an order_key other than the one that event left and conflictingNodeFields reports it.
+  it.fails("nightly 2026-12-01: after a top-level create, undoing the second move and then the first is not refused for order_key alone", async () => {
+    const sels = [{ kind: "move", a: 4, b: 0, c: 0 }, { kind: "move", a: 4, b: 0, c: 0 }, { kind: "createNote", a: 0, b: 0, c: 0 }];
+    const steps = [{ pick: 1, again: false, any: true }, { pick: 0, again: false, any: true }];
+    await fc.assert(
+      fc.asyncProperty(fc.constant(sels), fc.constant(steps), async (s, st) => {
+        const w = new World();
+        await w.run(s as never);
+        await restorePhase(w, st as never);
+      }),
+      { examples: [[sels, steps]], numRuns: 1, seed: PROPS_SEED },
+    );
+  }, 120_000);
 
   // ── Named cases ───────────────────────────────────────────────────────────
 

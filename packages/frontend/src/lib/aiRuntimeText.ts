@@ -8,6 +8,17 @@ import { agoLabel } from "./timeLabels";
 export type RuntimeKind = "api" | "mcp" | (string & {});
 export type RuntimeEntry = { kind: RuntimeKind; available: boolean; unavailable_reason: string | null; last_seen_at: string | null };
 
+/** How lately an answerer must have been heard from to count as connected. It polls every ~25 s and reports every few seconds
+ *  while it works, and the server notes it at most every 10 s, so two minutes is several missed beats. */
+const ANSWERER_CONNECTED_WITHIN_MS = 2 * 60_000;
+
+/** Is a program answering for this AI right now? The one rule for the settings card and the note panel. `seenAt` is the server's
+ *  `last_seen_at` / `answerer_seen_at`: the last time an answerer polled, claimed or reported (never merely a call made with the key). */
+export const answererConnected = (seenAt: string | null | undefined, now: number): boolean => {
+  const seen = seenAt ? Date.parse(seenAt) : NaN;
+  return now - seen <= ANSWERER_CONNECTED_WITHIN_MS;
+};
+
 /** The words for a way of running: its name, why it cannot be used, and how it is doing. */
 export function useRuntimeText() {
   const t = useT();

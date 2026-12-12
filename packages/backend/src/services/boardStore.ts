@@ -261,6 +261,28 @@ export async function boardCardNotesAmong(actor: ActorCtx, workspaceId: string, 
   return new Set(r.rows.map((row) => row.id));
 }
 
+/** Of `nodeIds`, the notes not on board `boardId` yet, each with the space it is in (and that space's kind), and
+ *  the board's own space: what `boardCardSpaceRefused` (@onden/markdown/contract) judges a new card by. */
+export async function newCardSpaces(workspaceId: string, boardId: string, nodeIds: string[]): Promise<{
+  boardSpaceId: string | null;
+  notes: Array<{ id: string; spaceId: string | null; spaceKind: string | null }>;
+}> {
+  const board = await db.selectFrom("content_nodes").select("space_id")
+    .where("id", "=", boardId).where("workspace_id", "=", workspaceId).executeTakeFirst();
+  if (nodeIds.length === 0) return { boardSpaceId: board?.space_id ?? null, notes: [] };
+  const rows = await db.selectFrom("content_nodes as n")
+    .leftJoin("spaces as s", "s.id", "n.space_id")
+    .select(["n.id", "n.space_id", "s.kind"])
+    .where("n.workspace_id", "=", workspaceId).where("n.id", "in", nodeIds)
+    .where(({ not, exists, selectFrom }) => not(exists(selectFrom("node_positions as np").select("np.node_id")
+      .whereRef("np.node_id", "=", "n.id").where("np.workspace_id", "=", workspaceId).where("np.surface", "=", boardId))))
+    .execute();
+  return {
+    boardSpaceId: board?.space_id ?? null,
+    notes: rows.map((row) => ({ id: row.id, spaceId: row.space_id, spaceKind: row.kind ?? null })),
+  };
+}
+
 /** Store a board's section frames (an empty list removes the attribute). */
 export async function writeSections(workspaceId: string, boardId: string, sections: readonly unknown[]): Promise<void> {
   requireTransaction("writeSections");

@@ -31,9 +31,12 @@ async function englishOn(page: Page, noteTitles: string[]): Promise<string[]> {
     // Puck's own editor chrome (undo/redo, sidebar toggles, "Blocks"/"Outline") is
     // third-party and not localizable; our block names inside it are checked.
     // The site preview's page bodies and page-list entries (title + excerpt)
-    // are notes' text, the user's content like the editor's.
+    // are notes' text, the user's content like the editor's. A drawing of the published site (.site-scope, the website
+    // module's preview) is in the site's own language, the owner's site setting (other specs publish an English site),
+    // not the app's interface language. A saved excerpt's source (.rss-week-from: a feed's name, or a PDF mark's 「Page n」
+    // written into the note's text in the language of the day it was marked) is the note's text too.
     const puckChrome = (el: Element | null) => !!el?.closest("[class*='PuckHeader'], [class*='PuckLayout-leftSideBar'] h2, [class*='SidebarSection-title'], [class*='Loader'], [class*='IconButton'], [class*='ViewportControls']");
-    const skip = (el: Element | null) => puckChrome(el) || !!el?.closest(".cm-content, .cm-editor, .obsidian-title-input, .day-lens-row-title, .sb-item-title, .sidebar-node, [data-user-content], .react-flow__node, .card-node, script, style, code, pre, .tiptap, .markdown-body, .md-preview, .published-body, .published-page-list-item, .tl-title-btn, .note-edge-outline, .wh-note-sample");
+    const skip = (el: Element | null) => puckChrome(el) || !!el?.closest(".cm-content, .cm-editor, .obsidian-title-input, .day-lens-row-title, .sb-item-title, .sidebar-node, [data-user-content], .react-flow__node, .card-node, script, style, code, pre, .tiptap, .markdown-body, .md-preview, .published-body, .published-page-list-item, .site-scope, .rss-week-from, .tl-title-btn, .note-edge-outline, .wh-note-sample");
     const consider = (raw: string, where: string) => {
       let text = raw.replace(/\s+/g, " ").trim();
       for (const title of userTitles) if (text.includes(title)) text = text.split(title).join(" ").replace(/\s+/g, " ").trim();
@@ -90,6 +93,9 @@ test("zh-TW: no English left on the main screens", async ({ page }) => {
   await Promise.all([page.request.put(`/api/nodes/${note.id}/tags/${tag.id}`, { ...H, data: {} }), makeReviewCard(page.request, note.id)]);
 
   const spaces = ((await (await page.request.get("/api/spaces")).json()).spaces as Array<{ name?: string }>);
+  // People and agents are named by the owner (other specs leave agents such as 「Drafting agent …」, whose runs a history row
+  // names): their names are the user's words like titles.
+  const actors = (await (await page.request.get("/api/actors", H)).json()) as Array<{ name?: string }>;
   const nodes = (await (await page.request.get("/api/bootstrap")).json()).nodes as Array<{ title?: string; markdown?: string }>;
   // Task titles show in labels like 「Plan {title} for today」 and a note's headings in 「added N paragraphs under “…”」:
   // the user's words inside interface text. They are cut out like titles, so the sentence around them is still checked.
@@ -100,6 +106,7 @@ test("zh-TW: no English left on the main screens", async ({ page }) => {
   const noteTitles = [
     ...nodes.map((node) => node.title),
     ...spaces.map((space) => space.name),
+    ...(Array.isArray(actors) ? actors : []).map((actor) => actor.name),
     ...taskTitles,
     ...headings,
   ].map((name) => name?.replace(/\s+/g, " ").trim() ?? "").filter(Boolean);

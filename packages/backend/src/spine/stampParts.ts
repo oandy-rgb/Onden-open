@@ -10,7 +10,8 @@ import type { WireStamp } from "./snapshotSql.js";
  *   - every stamp and head of one (origin, seq) says the same number                              → "clash"  (one write, two contents)
  *   - the package holds no more different units of one (origin, seq) than it says it wrote        → "shape"
  * A unit is (table, row, unit name). Not counted: a field's stamp that only copies its row's creation (no `saw`, no `meta`, the dot of a `*` of the same row in the
- * package): a node keeps such a copy beside a head (dbUnits.ts storeUnit) and the creation counts once. A field written in the creation's transaction looks the same
+ * package; a row's stamps are never split between two packages: a row item carries them all, and a snapshot page does not end between the stamps of a row that is
+ * not in its table, services/stampedSnapshot.ts readStampedPages): a node keeps such a copy beside a head (dbUnits.ts storeUnit) and the creation counts once. A field written in the creation's transaction looks the same
  * and is not counted either, so the count can only say too few, never refuse an honest package. The count is a column of type integer: above its range is "shape",
  * not the database's own error at the write. What this node already holds of the same write, in any unit, is stampedImport.ts `storedPartsClash`.
  */

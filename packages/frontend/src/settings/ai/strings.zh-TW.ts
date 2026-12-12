@@ -41,6 +41,8 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "The key it used was deleted.": "它用的金鑰已刪除。",
   "It has no connection yet.": "它還沒有連線。",
   "Give it “Can edit” in a space that lets AI read, so it can suggest changes there.": "在一個開啟「AI 可以讀」的空間給它「可編輯」，它才能在那裡提建議。",
+  "It isn't in any space yet, so it can't read any notes. Add it to a space and choose what it may do there.": "它還不在任何空間，所以讀不到任何筆記。把它加進空間，並選它在那裡能做什麼。",
+  "Add {name} to a space": "把 {name} 加進空間",
   "Stopped": "停用中",
   "Not ready yet": "還不能用",
 

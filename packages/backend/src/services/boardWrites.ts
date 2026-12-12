@@ -4,6 +4,7 @@
 // is the operation. Moved verbatim from routes/boards.ts.
 
 import { isUuid } from "@onden/markdown";
+import { boardCardSpaceRefused } from "@onden/markdown/contract";
 import type { BoardCardPatch, BoardSectionPatch } from "@onden/contract";
 import { mergeSections } from "./boardSections.js";
 import { q } from "../db.js";
@@ -12,8 +13,9 @@ import { sql } from "kysely";
 import { mutate } from "../spine/mutate.js";
 import type { Authority } from "../spine/authority.js";
 import type { ActorCtx } from "../types.js";
+import { CodedStatusError } from "../statusError.js";
 import {
-  isNoteBoard, readSections, boardCardNotesAmong, patchNodePosition, writeSections, setNodePosition,
+  isNoteBoard, readSections, boardCardNotesAmong, patchNodePosition, writeSections, setNodePosition, newCardSpaces,
   type BoardNode, type BoardSection, type Position,
 } from "./boardStore.js";
 
@@ -48,6 +50,23 @@ export async function moveGraphPosition(
 }
 
 
+/** A board write that would put a note in a personal space (「只有我」) on a board in another space
+ *  (`boardCardSpaceRefused`). Nothing of the change is written. */
+export class BoardSpaceError extends CodedStatusError {
+  constructor() {
+    super(409, "board_space_mismatch", "a note in a personal space goes on a board in another space only after it is moved to the board's space");
+  }
+}
+
+/** Of `nodeIds` (cards a change would place on `board`), the notes not on it yet that may not join it where they are
+ *  (`boardCardSpaceRefused`). A tag's board has no space and refuses none. `applyBoardChanges` refuses a change with any;
+ *  a backup restore leaves exactly these off and writes the rest. */
+export async function cardsRefusedByBoardSpace(workspaceId: string, board: BoardNode, nodeIds: string[]): Promise<Set<string>> {
+  if (!isNoteBoard(board) || nodeIds.length === 0) return new Set();
+  const { boardSpaceId, notes } = await newCardSpaces(workspaceId, board.id, nodeIds);
+  return new Set(notes.filter((note) => boardCardSpaceRefused(note, boardSpaceId)).map((note) => note.id));
+}
+
 export type BoardChanges = {
   upsertCards: BoardCardPatch[];
   removeCards: string[];
@@ -57,7 +76,9 @@ export type BoardChanges = {
 
 /** Apply one change to board `board` (found and readable — the caller's
  *  check). Only cards of notes the actor can read (trashed ones too) are placed or removed; a non-note
- *  card id (an old client's temporary card) is skipped. */
+ *  card id (an old client's temporary card) is skipped. A new card whose note may not join this board
+ *  where it is (`boardCardSpaceRefused`) refuses the whole change: BoardSpaceError (409 `board_space_mismatch`).
+ *  Every writer of a board's cards comes here (PATCH /api/boards/:id, a backup restore), so this is the one check. */
 export async function applyBoardChanges(
   actor: ActorCtx, workspaceId: string, board: BoardNode,
   { upsertCards, removeCards, upsertSections, removeSections }: BoardChanges,
@@ -100,6 +121,10 @@ export async function applyBoardChanges(
         const named = Object.fromEntries(Object.entries(card).filter(([, v]) => v !== undefined));
         cards.set(card.nodeId, { ...cards.get(card.nodeId), ...named } as BoardCardPatch);
       }
+      // Asked under the write lock, of the cards this change would create (an entry with x and y for a note not
+      // on the board yet); a tag's board has no space.
+      const placing = [...cards.values()].filter((card) => card.x !== undefined && card.y !== undefined).map((card) => card.nodeId);
+      if ((await cardsRefusedByBoardSpace(workspaceId, board, placing)).size > 0) throw new BoardSpaceError();
       for (const card of cards.values()) {
         await patchNodePosition(workspaceId, card.nodeId, id, {
           ...card,

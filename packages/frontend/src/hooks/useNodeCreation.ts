@@ -87,6 +87,10 @@ export function useNodeCreation({
     // A top-level note made while a board is open is made in the board's space, so everybody who sees
     // the board sees its card (a note placed on it from elsewhere is lib/boardCardAudience's reminder).
     const spaceId = parentId || kind === "tag" ? null : requestedSpaceId ?? boardSpaceId(data.nodes, activeCanvas?.id);
+    // A board and a bookmark are made by endpoints that take a space, not a parent: under a parent they
+    // are made in the parent's space and then filed (placeUnderParent), since a note and its parent share
+    // a space. Made in the default space instead, the filing is refused whenever the parent is elsewhere.
+    const placedSpaceId = parentId ? getNode(parentId)?.space_id ?? null : spaceId;
     const env: CreateEnv = {
       parentId,
       createPlainNote: () => createNodeRaw(untitledTitle(), "markdown", data.nodes.length, parentId, spaceId),
@@ -99,7 +103,7 @@ export function useNodeCreation({
         await nodeActions.assignToGroup(id, parentId);
       },
       askBookmarkUrl: () => (typeof window === "undefined" ? null : window.prompt(t("Bookmark URL:"))?.trim() || null),
-      postBookmark: async (url) => captureWriter.bookmark(url, spaceId),
+      postBookmark: async (url) => captureWriter.bookmark(url, placedSpaceId),
       createTag: async () => {
         const tagName = name?.trim();
         if (!tagName) return null;
@@ -107,7 +111,7 @@ export function useNodeCreation({
         if (queued) addToast(writeErrors.queuedMessage(), "info");
         return id;
       },
-      createCanvas: async () => (await canvasWriter.create(t("Untitled canvas"), spaceId ? { spaceId } : {})).id,
+      createCanvas: async () => (await canvasWriter.create(t("Untitled canvas"), placedSpaceId ? { spaceId: placedSpaceId } : {})).id,
       openNote,
       openQuickAddTask: () => {
         const open = getNode(getAppState().selectedId);

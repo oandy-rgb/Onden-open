@@ -110,6 +110,7 @@ const INTERNAL = {
   "services/aiSessionStart.ts": "write path: reads the note's space under the event lock AFTER the spine asserted the sender\'s authority (write_node for a selection, read for an info-panel question); only the space id is read, nothing is served",
   "services/agentSessions.ts": "write path: reads the note under the event lock AFTER the spine asserted write_node for the sender (start) or the agent (reply); the text is parsed for a mention or spliced, never served",
   "services/backupRestoreUndo.ts": "undo check of a backup restore: counts its created notes still live, after the space-manager check; serves a number",
+  "browser/sampleNotes.ts": "browser app only (one local person, no other reader): personalNoteCount counts the notes the person wrote, for the page's lost-notes mark; serves a number, never a row",
   "services/nodeTree.ts": "subtree/ancestor id walks (D25); returns ids only, every caller gates or authorizes what it does with them",
   "services/pointers.ts": "write path (D101): reads the pointer target's node_type under the event lock to apply the placement rule (assertParentKind); answers allowed/refused, serves nothing",
   "services/parentKind.ts": "write-path check of a new parent's node_type (T12); answers only allowed/refused, never serves the row",

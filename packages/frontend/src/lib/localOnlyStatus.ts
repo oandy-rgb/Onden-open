@@ -4,6 +4,7 @@
 // localCopyStatus.
 
 import { useSyncExternalStore } from "react";
+import { t } from "./i18n";
 
 export type LocalOnlyStatus = {
   /** The calm line: where the notes are and that they are saved. */
@@ -45,8 +46,15 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+/** What a local-only page says before its shell has reported (the shell's notice loads lazily, after the app is up): the
+ *  page already knows it has no server (`declareLocalOnlyHost`), so no screen may read this gap as "a server, not answering". */
+const BEFORE_STATUS = (): LocalOnlyStatus => ({ label: t("Starting…"), trouble: null, open: () => {} });
+let beforeStatus: LocalOnlyStatus | null = null;
+
 export function useLocalOnlyStatus(): LocalOnlyStatus | null {
-  return useSyncExternalStore(subscribe, () => status, () => null);
+  const reported = useSyncExternalStore(subscribe, () => status, () => null);
+  if (reported || !localOnlyHost) return reported;
+  return (beforeStatus ??= BEFORE_STATUS());
 }
 
 /** The backend in this browser is still opening while the app already shows the page's own copy (browserApp/BrowserAppShell.tsx):

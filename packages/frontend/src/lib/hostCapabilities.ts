@@ -17,7 +17,12 @@ type HostCapability =
   /** Other people: members, invites, sharing a space. */
   | "members"
   /** The workspace waits for the read-membership check (lib/data/syncEngine.ts, AppState.membershipGated). */
-  | "membershipCheck";
+  | "membershipCheck"
+  /** Putting notes on a public website: it needs a server that serves the pages to readers. */
+  | "publishing"
+  /** A link to a file of the server is followed by the browser itself, which then also tells when it started. Where the
+   *  backend lives in this page, the page makes the file and answers for the whole job (lib/browserAppBridge.ts). */
+  | "browserDownloads";
 
 /** Whether this environment has `capability`. */
 export function hostCan(capability: HostCapability): boolean {
@@ -25,6 +30,8 @@ export function hostCan(capability: HostCapability): boolean {
     case "accounts":
     case "members":
     case "membershipCheck":
+    case "publishing":
+    case "browserDownloads":
       // One person, one copy of the notes, no server to ask who else may read them.
       return !isLocalOnlyHost();
   }

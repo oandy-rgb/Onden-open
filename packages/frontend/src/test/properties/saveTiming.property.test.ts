@@ -34,7 +34,7 @@
 //
 // STATUS (fix/save-in-flight-across-reload, 2026-11-19): the random property and the named cases are ordinary tests;
 // the literal expected failures (`known`, it.fails) are "open (seed 432211385)" (a refused text typed again after a
-// reload is sent again, #6) and the nightly 2026-11-22 case (seed 697871, S3: a rename after a reload carries a replaced base). The random property takes a fresh seed every run (printed; PROPS_SEED replays one).
+// reload is sent again, #6; still open: which texts were refused is page memory) and the nightly 2026-11-22 case (seed 697871, S3: a rename after a reload carries a replaced base). The random property takes a fresh seed every run (printed; PROPS_SEED replays one).
 // A reload is a real one (loadPage / reloadPage): the app's modules are loaded afresh, the old page's unanswered
 // requests are decided by the server and heard by nobody. Before this the simulated reload kept the old page's
 // memory, and seed 11 (S3) failed only there.
@@ -655,6 +655,12 @@ describe("save path under random timing", () => {
     C.longTitle(), C.type({ kind: "append", k: 0 }), C.reload(), C.longTitle(),
   ], /gone from note/);
 
+  // Issue #2448 (seed 706587216): the note a refused title was pasted into is deleted elsewhere, the page reloads, and the
+  // same title is pasted again: the one refused save must be in recovery once, not once per page.
+  regression("a refused title of a note deleted elsewhere is in recovery once after a reload (seed 706587216)", [
+    C.longTitle(), C.vanish(), C.reload(), C.longTitle(), C.syncStarts(),
+  ], /#6/);
+
   // Nightly 2026-11-22, PROPS_SEED=697871 PROPS_RUNS=1000 (found at run 178), still open. Invariant S3: a save request never carries
   // a base this device already replaced by an acknowledged save. Likely cause: after the reload, the version the keepalive flush
   // got acknowledged does not reach the base the next title rename starts from.
@@ -985,15 +991,13 @@ describe("save path under random timing", () => {
     expect(problems.filter((p) => /#6 /.test(p)), problems.join("\n")).toEqual([]);
   }, 20_000);
 
-  // Found by a fresh seed after the fix (PROPS_SEED=609062751 PROPS_RUNS=5000), NOT fixed here (nothing is lost: the
-  // text is in recovery twice). A title the app itself refuses (over 500 characters) on a note deleted on another
-  // device, a reload, the same title pasted again: the page-exit save keeps a second copy of the same refusal (#6,
-  // "in recovery once"). The app's own refusals get a fresh key each time and the copy that says "already kept" is
-  // looked up only among durable rows written by this page. Fails the same without this branch's product change.
-  known("open (seed 609062751): a refusal of the app's own, reload, the same refusal again is kept twice (#6)", async () => {
-    const problems = await runSequence([C.longTitle(), C.vanish(), C.reload(), C.longTitle(), C.background()]);
-    expect(problems.filter((p) => /#6 /.test(p)), problems.join("\n")).toEqual([]);
-  }, 20_000);
+  // Found by a fresh seed (PROPS_SEED=609062751 PROPS_RUNS=5000); the same as issue #2448 above. A title the app itself
+  // refuses on a note deleted on another device ("no longer available"), a reload (the note is back from the server), the
+  // same title pasted again ("title too long"): the same text refused for another reason is one recovery entry, under the
+  // newest reason (writeRecovery keepOnlyNewest).
+  regression("a refusal of the app's own, reload, the same text refused again for another reason is kept once (seed 609062751)", [
+    C.longTitle(), C.vanish(), C.reload(), C.longTitle(), C.background(),
+  ], /#6/);
 
   // Public run 44646109326 on main 037892ea1 (owner note 2026-11-20, PROPS_SEED=1082554938 PROPS_RUNS=100): the same family
   // without a reload. The keepalive save at pagehide is built on the autosave still in flight (its text as base); the

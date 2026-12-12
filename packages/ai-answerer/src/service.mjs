@@ -65,3 +65,8 @@ export async function status() {
   const enabled = await systemctl(["is-enabled", UNIT_NAME]).then((r) => r.stdout.trim(), (e) => String(e.stdout ?? "").trim() || "未安裝");
   return { active, enabled };
 }
+
+/** After a new key is in the file: restart the background service so it reads it. False when the service is not installed. */
+export async function restart() {
+  try { await systemctl(["restart", UNIT_NAME]); return true; } catch { return false; }
+}

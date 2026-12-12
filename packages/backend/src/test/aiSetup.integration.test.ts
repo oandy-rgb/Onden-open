@@ -1,6 +1,7 @@
 // 設定 › AI: making an AI with its connection in one step (services/aiSetup.ts), testing a key before it is
-// kept, and who may. The rule that matters most: a space that does not let AI read stays closed and the new AI
-// is not in it, whatever the flow (first use, a new connection, a new AI, a changed connection).
+// kept, and who may. The rule that matters most: a new AI is in no space at all, whatever the flow (first use, a
+// new connection, a new AI, a changed connection), even where AI reading is on; the owner adds it space by space
+// and picks what it may do there. No flow turns a space's AI-reading switch on.
 //
 // SAFETY: skips entirely unless DATABASE_URL points at a *_test database. No test reaches a real service.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import { pool, q } from "../db.js";
 import { addCredential, revokeCredential } from "../services/aiCredentials.js";
 import { testCredential, testStoredCredential } from "../services/aiCredentialSetup.js";
 import { setUpAi } from "../services/aiSetup.js";
+import { setMember } from "../services/spaces.js";
 import { roleRuntimes, setRoleRuntime } from "../services/aiRoles.js";
 import { AuthorityError } from "../spine/authority.js";
 import { agentWorld } from "./helpers/agentSessionFixture.js";
@@ -52,6 +54,7 @@ const agentCount = (ws: string) => count(`SELECT count(*)::int AS n FROM actors 
 const keyCount = (ws: string) => count(`SELECT count(*)::int AS n FROM ai_credentials WHERE workspace_id = $1`, [ws]);
 const switchOf = async (spaceId: string) =>
   (await q<{ on: string | null }>(`SELECT capabilities->>'external_ai' AS on FROM spaces WHERE id = $1`, [spaceId])).rows[0]!.on;
+const membershipCount = (actorId: string) => count(`SELECT count(*)::int AS n FROM space_members WHERE actor_id = $1`, [actorId]);
 const standing = async (spaceId: string, actorId: string) =>
   (await q<{ permission: string }>(`SELECT permission FROM space_members WHERE space_id = $1 AND actor_id = $2`, [spaceId, actorId])).rows[0]?.permission ?? null;
 const newKey = (label = "my key") => ({
@@ -60,34 +63,55 @@ const newKey = (label = "my key") => ({
 });
 
 describe.skipIf(!isTestDb)("設定 › AI: setting up an AI", () => {
-  it("first connection: one AI named AI, suggest-only, standing only where AI reading is already on", async () => {
+  it("first connection: one AI named AI, suggest-only, in no space at all (not even where AI reading is on)", async () => {
     process.env.ONDEN_AI_BASE_URL_OVERRIDE = fake.url;
     const w = await agentWorld("setup-first");
     const open = await makeSpace(w.ws, `open ${w.stamp}`, [{ id: w.owner.id, role: "manager" }], { publish: false, external_ai: true, backup: true });
     const closed = await makeSpace(w.ws, `closed ${w.stamp}`, [{ id: w.owner.id, role: "manager" }], { publish: false, external_ai: false, backup: true });
+    // Someone else's space that lets AI read: the owner is not even in it.
+    const member = await persistActor(w.ws, { id: "", name: `Member ${w.stamp}`, role: "editor", type: "human" });
+    const theirs = await makeSpace(w.ws, `theirs ${w.stamp}`, [{ id: member.id, permission: "edit" }], { publish: false, external_ai: true, backup: true });
     const agentsBefore = await agentCount(w.ws);
     const keysBefore = await keyCount(w.ws);
 
     const made = await setUpAi(w.ws, { name: "AI", connection: newKey() }, { actor: w.owner });
 
+    expect(await membershipCount(made.actor_id)).toBe(0);
+    for (const spaceId of [open, closed, theirs]) expect(await standing(spaceId, made.actor_id)).toBeNull();
     expect(await agentCount(w.ws)).toBe(agentsBefore + 1);
     expect(await keyCount(w.ws)).toBe(keysBefore + 1);
     expect(made.handle).toMatch(/^ai\d*$/);
     expect(made.credential_id).not.toBeNull();
     expect(made.token).toBeNull();
+    expect(Object.keys(made).sort()).toEqual(["actor_id", "credential_id", "handle", "token"]);
     const writeMode = (await q<{ write_mode: string }>(`SELECT write_mode FROM actors WHERE id = $1`, [made.actor_id])).rows[0]!.write_mode;
     expect(writeMode).toBe("suggest");
-    expect(await standing(open, made.actor_id)).toBe("edit"); // it can run at once; suggest-only keeps every change waiting for the owner
-    expect(await standing(closed, made.actor_id)).toBeNull();
     expect(await switchOf(closed)).toBe("false"); // never opened by this flow
-    expect(made.joined_space_ids).toContain(open);
-    expect(made.joined_space_ids).not.toContain(closed);
 
     const role = (await roleRuntimes(w.ws, { actor: w.owner })).find((r) => r.actor_id === made.actor_id)!;
     expect(role.enabled).toBe(true);
     expect(role.default_runtime).toBe("api");
     expect(role.api?.credential_id).toBe(made.credential_id);
     expect(role.api?.model).toBe("test-model");
+    expect(role.spaces).toEqual({});
+    // Not ready until the owner puts it in a space: the page shows that step.
+    expect(role.runtimes.find((r) => r.kind === "api")).toMatchObject({ available: false, unavailable_reason: "external_ai_off" });
+  });
+
+  it("the owner adds the new AI to a space by hand and picks its role there; with 可編輯 it can run", async () => {
+    process.env.ONDEN_AI_BASE_URL_OVERRIDE = fake.url;
+    const w = await agentWorld("setup-by-hand");
+    const open = await makeSpace(w.ws, `open ${w.stamp}`, [{ id: w.owner.id, role: "manager" }], { publish: false, external_ai: true, backup: true });
+    const made = await setUpAi(w.ws, { name: "AI", connection: newKey() }, { actor: w.owner });
+    const apiWay = async () => (await roleRuntimes(w.ws, { actor: w.owner })).find((r) => r.actor_id === made.actor_id)!.runtimes.find((r) => r.kind === "api");
+
+    await setMember(w.owner, w.ws, open, made.actor_id, "view");
+    expect(await standing(open, made.actor_id)).toBe("view");
+    expect(await apiWay()).toMatchObject({ available: false, unavailable_reason: "external_ai_off" }); // 可看 only: it can't suggest yet
+    await setMember(w.owner, w.ws, open, made.actor_id, "edit");
+    expect(await standing(open, made.actor_id)).toBe("edit");
+    expect(await apiWay()).toMatchObject({ available: true, unavailable_reason: null });
+    expect(await membershipCount(made.actor_id)).toBe(1); // only the space it was put in
   });
 
   it("a second AI on the same key gets the next free @name and the closed space stays closed", async () => {
@@ -100,6 +124,7 @@ describe.skipIf(!isTestDb)("設定 › AI: setting up an AI", () => {
     }, { actor: w.owner });
     expect(second.handle).not.toBe(first.handle);
     expect(second.credential_id).toBeNull(); // it uses a key that was already there
+    expect(await membershipCount(second.actor_id)).toBe(0);
     expect(await standing(closed, second.actor_id)).toBeNull();
     expect(await switchOf(closed)).toBe("false");
     const role = (await roleRuntimes(w.ws, { actor: w.owner })).find((r) => r.actor_id === second.actor_id)!;
@@ -149,6 +174,7 @@ describe.skipIf(!isTestDb)("設定 › AI: setting up an AI", () => {
     expect(await keyCount(w.ws)).toBe(keysBefore);
     const live = await count(`SELECT count(*)::int AS n FROM agent_tokens WHERE actor_id = $1 AND revoked_at IS NULL`, [made.actor_id]);
     expect(live).toBe(1);
+    expect(await membershipCount(made.actor_id)).toBe(0); // the code reaches nothing until the owner adds the AI to a space
   });
 
   it("only the owner: a member is refused for every entry, and nothing is made", async () => {
@@ -188,6 +214,7 @@ describe.skipIf(!isTestDb)("設定 › AI: testing a key and losing one", () => 
     const w = await agentWorld("lose-key");
     const open = await makeSpace(w.ws, `open ${w.stamp}`, [{ id: w.owner.id, role: "manager" }]);
     const made = await setUpAi(w.ws, { name: "AI", connection: newKey("one") }, { actor: w.owner });
+    await setMember(w.owner, w.ws, open, made.actor_id, "edit"); // the owner's own step: a new AI is in no space
     await revokeCredential(w.ws, made.credential_id!, { actor: w.owner });
     const lost = (await roleRuntimes(w.ws, { actor: w.owner })).find((r) => r.actor_id === made.actor_id)!;
     // Still an AI that runs through the API, with no live key: `api` is null once the workspace has no live key at all.
@@ -196,7 +223,7 @@ describe.skipIf(!isTestDb)("設定 › AI: testing a key and losing one", () => 
     expect(lost.runtimes.find((r) => r.kind === "api")?.available ?? false).toBe(false);
     const other = await addCredential(w.ws, { label: "two", apiKey: KEY, baseUrl: fake.url, protocol: "v1_messages" }, { actor: w.owner });
     await setRoleRuntime(w.ws, made.actor_id, { api: { credentialId: other.id, model: "test-model" } }, { actor: w.owner });
-    // Born "edit" where AI may read (the API needs it in one such space), so the new key is all it took.
+    // Already "edit" in a space that lets AI read (the API needs one such space), so the new key is all it took.
     const back = (await roleRuntimes(w.ws, { actor: w.owner })).find((r) => r.actor_id === made.actor_id)!;
     expect(back.api?.credential_id).toBe(other.id);
     expect(back.runtimes.find((r) => r.kind === "api")).toMatchObject({ available: true, unavailable_reason: null });

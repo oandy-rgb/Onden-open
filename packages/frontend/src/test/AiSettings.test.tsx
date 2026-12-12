@@ -1,7 +1,8 @@
 // 設定 › AI: one card or two areas from the counts, first use, a key that is tested before it is kept, an AI that
-// lost its key, and above all: no flow ever turns a space's 「AI 可以讀」 switch on.
+// lost its key, and above all: no flow ever turns a space's 「AI 可以讀」 switch on or puts an AI in a space; a new
+// AI's card offers that step (「把 AI 加進空間」) and the owner picks the role.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn(), postRead: vi.fn() }));
@@ -70,9 +71,9 @@ function serve() {
       const conn = body!.connection as { kind: string };
       const id = "ai";
       if (conn.kind === "api_new") keys = [...keys, key("k-new", "ai.example.com")];
-      roles = [...roles, role(id, { name: body!.name, handle: id, api: conn.kind === "mcp" ? null : { ...(role(id).api as object), credential_id: conn.kind === "api_new" ? "k-new" : (conn as { credential_id?: string }).credential_id }, default_runtime: conn.kind === "mcp" ? "mcp" : "api" })];
+      roles = [...roles, role(id, { name: body!.name, handle: id, spaces: {}, api: conn.kind === "mcp" ? null : { ...(role(id).api as object), credential_id: conn.kind === "api_new" ? "k-new" : (conn as { credential_id?: string }).credential_id }, default_runtime: conn.kind === "mcp" ? "mcp" : "api" })];
       if (conn.kind === "mcp") codes[id] = [{ id: "t1", name: String(body!.name), access: "write", last_used_at: null, revoked_at: null }];
-      return { actor_id: id, handle: id, credential_id: conn.kind === "api_new" ? "k-new" : null, token: conn.kind === "mcp" ? "onden_CODE_once" : null, joined_space_ids: ["open"] };
+      return { actor_id: id, handle: id, credential_id: conn.kind === "api_new" ? "k-new" : null, token: conn.kind === "mcp" ? "onden_CODE_once" : null };
     }
     if (method === "POST" && path === "/api/ai/credentials") { keys = [...keys, key("k-saved", String(body!.label))]; return { credential: { id: "k-saved" } }; }
     if (method === "PUT" && /^\/api\/ai\/roles\/[^/]+\/runtime$/.test(path)) {
@@ -280,6 +281,44 @@ describe("設定 › AI: a space that does not let AI read", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(writes().some((c) => c.path === "/api/ai/credentials")).toBe(true));
     expect(spaceWrites()).toEqual([]);
+  });
+});
+
+describe("設定 › AI: a new AI is in no space until the owner adds it", () => {
+  const notInAnySpace = /isn't in any space yet/;
+
+  it("first use: the AI made is in no space, and its card says so and offers 「把 AI 加進空間」", async () => {
+    const user = await openPage();
+    await user.click(screen.getByRole("button", { name: /Let your own AI connect in/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes().some((c) => c.path === "/api/ai/roles")).toBe(true));
+    expect(spaceWrites()).toEqual([]);
+    expect(await screen.findByText(notInAnySpace)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add AI to a space" })).toBeInTheDocument();
+  });
+
+  it("「把 AI 加進空間」 opens its spaces; the owner picks 可編輯 in one space and only that is written", async () => {
+    keys = [key("k1")];
+    roles = [role("ai", { spaces: {}, runtimes: [{ kind: "api", available: false, unavailable_reason: "external_ai_off", last_seen_at: null }, { kind: "mcp", available: false, unavailable_reason: "no_token", last_seen_at: null }] })];
+    const user = await openPage();
+    expect(screen.getByText(notInAnySpace)).toBeInTheDocument();
+    // The next step replaces the API's own "needs a space" sentence; it is not said twice.
+    expect(screen.queryByText("Give it “Can edit” in a space that lets AI read, so it can suggest changes there.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add AI to a space" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit AI" });
+    const open = within(dialog).getAllByRole("listitem").find((li) => li.dataset.aiRead === "on")!;
+    fireEvent.click(within(open).getByRole("button", { name: "AI in Lab: Not in" }));
+    const entry = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((el) => /^Can edit/.test(el.textContent ?? ""))!;
+    fireEvent.click(entry);
+    await waitFor(() => expect(spaceWrites()).toHaveLength(1));
+    expect(spaceWrites()[0]).toMatchObject({ method: "PUT", path: "/api/spaces/open/members/ai", body: { permission: "edit" } });
+  });
+
+  it("an AI that is in a space shows no such step", async () => {
+    keys = [key("k1")]; roles = [role("ai")];
+    await openPage();
+    expect(screen.queryByText(notInAnySpace)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add AI to a space" })).toBeNull();
   });
 });
 

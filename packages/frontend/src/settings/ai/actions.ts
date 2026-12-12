@@ -16,7 +16,7 @@ import type { KeyConnection, CodeConnection } from "./model";
 export const capOf = (settings: ApiSettings): AiMonthlyCap => apiSettingsBody(settings).cap;
 
 /** Make an AI with the connection it runs on, in one step: nothing is left half made when a step is refused. The
- *  AI starts suggest-only and stands (可編輯) only in spaces that already let AI read; this never opens one.
+ *  AI starts suggest-only and in no space (the owner adds it space by space); this never opens a space.
  *  `idemKey`: the same for a retry of the same form, so a lost reply cannot make two. */
 export async function createAiWithConnection(request: SetUpAiRequest, idemKey: string): Promise<CreatedAi | null> {
   try {

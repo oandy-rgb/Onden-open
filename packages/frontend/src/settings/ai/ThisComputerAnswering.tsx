@@ -16,13 +16,15 @@ import "./strings";
 // shell, so only a sentence pointing at the guide. The connection code is made by the existing operations, handed to
 // the shell once, and is never kept, shown or logged here.
 
-export default function ThisComputerAnswering({ data, aiOn, online, onChanged }: {
+export default function ThisComputerAnswering({ data, aiOn, online, onChanged, onAddToSpace }: {
   data: AiPageData; aiOn: boolean; online: boolean; onChanged: () => void;
+  /** Opens 「Edit AI」 on that AI's per-space rows: the step a new AI needs before it can read anything. */
+  onAddToSpace: (actorId: string) => void;
 }) {
   const bridge = desktopAi();
   // In a normal browser there is no shell to do this: the section is not shown at all.
   if (!bridge) return null;
-  return <DesktopSection bridge={bridge} data={data} aiOn={aiOn} online={online} onChanged={onChanged} />;
+  return <DesktopSection bridge={bridge} data={data} aiOn={aiOn} online={online} onChanged={onChanged} onAddToSpace={onAddToSpace} />;
 }
 
 function useRefusalText() {
@@ -53,8 +55,8 @@ function usePhaseText() {
   };
 }
 
-function DesktopSection({ bridge, data, aiOn, online, onChanged }: {
-  bridge: DesktopAi; data: AiPageData; aiOn: boolean; online: boolean; onChanged: () => void;
+function DesktopSection({ bridge, data, aiOn, online, onChanged, onAddToSpace }: {
+  bridge: DesktopAi; data: AiPageData; aiOn: boolean; online: boolean; onChanged: () => void; onAddToSpace: (actorId: string) => void;
 }) {
   const t = useT();
   const refusal = useRefusalText();
@@ -151,6 +153,10 @@ function DesktopSection({ bridge, data, aiOn, online, onChanged }: {
   }
 
   const own = status.own, remote = status.remote;
+  // The server adds a new AI to no space, so the AI this button made reads nothing until the owner adds it to one:
+  // said here too, where it was turned on, not only on its card further up the page.
+  const ownRole = own.enabled ? data.roles.find((r) => r.actor_id === own.actorId) : undefined;
+  const ownInNoSpace = !!ownRole && Object.keys(ownRole.spaces).length === 0;
   return (
     <section className="ai-area ai-computer" aria-label={t("Answer with the AI on this computer")}>
       <h3>{t("Answer with the AI on this computer")}</h3>
@@ -159,6 +165,12 @@ function DesktopSection({ bridge, data, aiOn, online, onChanged }: {
       <div className="ai-card" data-target="own">
         <strong>{t("Notes in this app")}</strong>
         {own.enabled ? <p className="ai-card-line" role="status">{phaseText(own.phase)}</p> : <p className="ai-card-line">{t("Off")}</p>}
+        {ownInNoSpace && (
+          <div className="ai-card-next">
+            <p className="ai-card-reason" role="status">{t("It isn't in any space yet, so it can't read any notes. Add it to a space and choose what it may do there.")}</p>
+            <Button variant="primary" size="sm" className="ai-touch" onClick={() => onAddToSpace(ownRole.actor_id)}>{t("Add {name} to a space", { name: ownRole.name })}</Button>
+          </div>
+        )}
         <div className="ai-card-actions">
           {own.enabled
             ? <Button variant="secondary" size="sm" className="ai-touch" disabled={busy !== null} onClick={() => void turnOffOwn()}>{t("Turn off")}</Button>

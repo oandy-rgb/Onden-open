@@ -11,9 +11,10 @@
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, type BrowserAppState } from "@onden/markdown";
 import { pageOrigin } from "../lib/api";
 import { documentBaseUrl } from "../lib/documentAccess";
-import { addToast } from "../lib/appStore";
+import { addToast, startWorking } from "../lib/appStore";
 import { downloadBlob } from "../lib/download";
 import { t } from "../lib/i18n";
+import { savedMessage } from "./pressFeedback";
 import { forgetNotesMark } from "./browserAppDataMark";
 import { forgetVerifiedAccount } from "./accountStorage";
 import type { WorkerClient } from "./browserAppWorker";
@@ -59,9 +60,13 @@ function downloadThroughBridge(event: MouseEvent): void {
   const url = new URL(link.href, documentBaseUrl());
   if (!isBridged(url)) return;
   event.preventDefault();
+  // One notice for the whole job: it says the file is being made and turns into the answer (made, or not) in place,
+  // so a press never leaves a "preparing" line behind after the file is already on the device.
+  const notice = startWorking(t("Making your file. Your browser saves it when it is ready."));
+  const failed = () => notice.fail(t("The download could not be made. Try again."));
   void saveBridgedFile(url, link.getAttribute("download") || "onden-download")
-    .then((name) => { if (name) announceDownload(name); else addToast(t("The download could not be made. Try again."), "error"); })
-    .catch(() => addToast(t("The download could not be made. Try again."), "error"));
+    .then((name) => { if (name) notice.done(savedMessage(name)); else failed(); })
+    .catch(failed);
 }
 
 /** The browser's own download bar is easy to miss (and absent in some browsers): say that the file was made and what it is called. */

@@ -5,6 +5,7 @@
 // tag-function ids equal to the backend modules declaring `tagFunction: true`
 // (checked by test/tagFunctionRegistry.test.ts).
 
+import { hostCan } from "../lib/hostCapabilities";
 import { functionModule, moduleTagOf, tagHasModule, type TagAbilities, type TagFunctionSpec } from "../lib/tagModules";
 import { sortDayItems, type DayItem } from "@onden/markdown";
 import type { BuiltInModule, NoteViewModule, DayItemsContext, DialogEntry, FrontendModule, NoteSwitchSpec, TagPageSectionProps, ModuleScreen, NoteCommand, ReadingSection, SitePublisher } from "./types";
@@ -122,7 +123,13 @@ export function moduleFilterFor(modules: readonly string[] | null | undefined): 
   if (!Array.isArray(modules)) return ALL_MODULES;
   const imported = new Set(modules);
   // Always-on and built-in modules are never switched (2026-10-28), whatever the list says.
-  return (id) => imported.has(id) || ALWAYS_ON_IDS.has(id) || isBuiltInModuleId(id);
+  return (id) => !unavailableHere(id) && (imported.has(id) || ALWAYS_ON_IDS.has(id) || isBuiltInModuleId(id));
+}
+
+/** A module this host cannot run at all (lib/hostCapabilities.ts): the website, where there is no server to serve readers. It is off
+ *  whatever the workspace's list says, so its screen, commands, rows and settings are not there. */
+function unavailableHere(id: string): boolean {
+  return id === siteModule?.id && !hostCan("publishing");
 }
 
 function isBuiltInModuleId(id: string): boolean {
@@ -307,8 +314,8 @@ export function isAlwaysOn(mod: Pick<FrontendModule, "view" | "library">): boole
 const ALWAYS_ON_IDS: ReadonlySet<string> = new Set(MODULES.filter(isAlwaysOn).map((m) => m.id));
 
 /** Whether Settings › Features lists a module: the always-on ones are not. */
-export function inModuleLibrary(mod: Pick<FrontendModule, "view" | "library">): boolean {
-  return !isAlwaysOn(mod);
+export function inModuleLibrary(mod: Pick<FrontendModule, "view" | "library" | "sitePublisher">): boolean {
+  return !isAlwaysOn(mod) && !(mod.sitePublisher && !hostCan("publishing"));
 }
 
 /** Every feature's own settings, each with the feature it belongs to. */

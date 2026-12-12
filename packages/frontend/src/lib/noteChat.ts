@@ -1,6 +1,7 @@
 import { replaceWikilinks, splitWikilink, wikilinkTarget } from "@onden/markdown";
 import { t } from "./i18n";
 import type { ChatTurn } from "@onden/contract";
+import { answererConnected } from "./aiRuntimeText";
 import { chooseTarget, handFailureText, noRoleText, type HandOptions, type HandPick, type HandTarget } from "./handToAi";
 import { displayTitle } from "./noteLabel";
 
@@ -65,10 +66,14 @@ const NO_PICKUP_AFTER_MS = 45_000;
 /** What an open question is waiting on, in plain words, from the status the session really reports
  *  (queued → delivered → running; only an API answer streams steps, so no tool use is claimed here).
  *  `short` is the same state for the panel's one-row bar. `stuck`: nobody picked it up for a long time. */
-export function waitingLine(turn: Pick<ChatTurn, "status" | "runtime" | "created_at">, now: number): { text: string; short: string; stuck: boolean } {
+export function waitingLine(turn: Pick<ChatTurn, "status" | "runtime" | "created_at"> & { answerer_seen_at?: string | null }, now: number): { text: string; short: string; stuck: boolean } {
   if (turn.runtime === "api") return { text: t("The AI is working…"), short: t("The AI is answering…"), stuck: false };
   if (turn.status === "running") return { text: t("Your AI is working on it…"), short: t("The AI is answering…"), stuck: false };
   if (turn.status === "delivered") return { text: t("Your AI has it and is getting started…"), short: t("The AI is answering…"), stuck: false };
+  // Nobody has polled for this AI lately: say that, which is true whether the program is off or its key stopped working.
+  if (!answererConnected(turn.answerer_seen_at, now)) {
+    return { text: t("The program that answers for this AI has not connected lately. It may be off, or its key may no longer work."), short: t("Waiting — the answering program is not connected"), stuck: true };
+  }
   const waited = now - Date.parse(turn.created_at);
   if (Number.isFinite(waited) && waited > NO_PICKUP_AFTER_MS) {
     return { text: t("Nobody has picked this up yet. The computer that answers may not be on or online."), short: t("Waiting — your computer may be offline"), stuck: true };

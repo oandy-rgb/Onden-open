@@ -6,9 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";
 import { sha256Hex } from "../utils.js";
 import { seedQ } from "./helpers/seedQ.js";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseAnchorUnit } from "../spine/stampedMerge/anchorUnit.js";
 import { moveAnchorsForBodyChange } from "../services/blockAnchors/index.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -104,14 +101,39 @@ describe.skipIf(!isTestDb)("a note's anchors unit is its anchor rows", () => {
     expect((await unitOf(note))!.a[u1]![7]).toBe("two");
   }));
 
-  // round 4, point 3: a writer never writes a unit a receiver refuses; both count the bytes of the unit's text
-  it("the bound on a unit's size is the same number in the database and in the received-unit check", () => onNode(node, async () => {
-    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../spine/stampedMerge/anchorUnit.ts"), "utf8");
-    const ts = Number(/const ANCHOR_UNIT_BYTES_MAX = ([\d_]+);/.exec(source)![1]!.replaceAll("_", ""));
-    expect(Number((await q<{ n: string }>(`SELECT anchor_unit_bytes_max()::text AS n`)).rows[0]!.n)).toBe(ts);
-  }));
   const unitBytes = async (note: string) => Number((await q<{ n: string }>(`SELECT octet_length(places::text)::text AS n FROM note_anchor_places WHERE note_id = $1`, [note])).rows[0]!.n);
+  const unitText = async (note: string) => (await q<{ t: string }>(`SELECT places::text AS t FROM note_anchor_places WHERE note_id = $1`, [note])).rows[0]!.t;
   const MAX = 16_000_000;
+  // round 4, point 3: a writer never writes a unit a receiver refuses; both count the bytes of the unit's text. The bound is read from the writer's database, and a
+  // unit at it and one byte over goes through both sides: a bound that differs either way gives two verdicts.
+  it("at the database's bound and one byte over, the writer's database and the received-unit check reach the same verdict", () => onNode(node, async () => {
+    const cap = Number((await q<{ n: string }>(`SELECT anchor_unit_bytes_max()::text AS n`)).rows[0]!.n);
+    const note = await noteWithAnchors();
+    const lost = `lb${note.slice(0, 8)}`;
+    await seedQ(`INSERT INTO block_anchors (workspace_id, anchor_id, note_id, from_utf16, to_utf16, at_body_hash, quote, status) VALUES ($1, $2, $3, 0, 0, $4, '', 'lost')`,
+      [context.workspaceId, lost, note, sha256Hex(BODY)]);
+    const base = await unitBytes(note);
+    // the unit at the bound, as the writer writes it: the lost anchor's words are the only run of x in it
+    await seedQ(`UPDATE block_anchors SET quote = repeat('x', $3) WHERE workspace_id = $1 AND anchor_id = $2`, [context.workspaceId, lost, cap - base]);
+    const atBound = await unitText(note);
+    expect(new TextEncoder().encode(atBound).length, "the unit the writer wrote at the bound is exactly the bound's bytes (words added count one byte each)").toBe(cap);
+    const run = atBound.indexOf("x".repeat(1000));
+    expect(run).toBeGreaterThan(0);
+    const verdicts: Array<{ size: number; writerKeepsIt: boolean; receiverTakesIt: boolean }> = [];
+    for (const size of [cap, cap + 1]) {
+      // the writer: the rows that make a unit of `size` bytes, written through the database
+      await seedQ(`UPDATE block_anchors SET quote = repeat('x', $3) WHERE workspace_id = $1 AND anchor_id = $2`, [context.workspaceId, lost, size - base]);
+      const written = await unitBytes(note); // the whole unit, or one with words given up
+      // the receiver: that same unit of `size` bytes, as a sender that kept every word would send it
+      const sent = atBound.slice(0, run) + "x".repeat(size - cap) + atBound.slice(run);
+      expect(new TextEncoder().encode(sent).length).toBe(size);
+      verdicts.push({ size, writerKeepsIt: written === size, receiverTakesIt: parseAnchorUnit(sent).ok });
+    }
+    expect(verdicts).toEqual([
+      { size: cap, writerKeepsIt: true, receiverTakesIt: true },
+      { size: cap + 1, writerKeepsIt: false, receiverTakesIt: false },
+    ]);
+  }));
   it("a note whose anchors' words would make a unit over the bound: the writer gives up the oldest lost anchors' words first, and its unit is under the bound", () => onNode(node, async () => {
     const note = await noteWithAnchors();
     const tag = note.slice(0, 8);

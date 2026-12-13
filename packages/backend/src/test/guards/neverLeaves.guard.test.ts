@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SYNC_CLASSES } from "../../spine/syncClasses.js";
-import { SNAPSHOT_SPECS, stampMayLeaveSql } from "../../spine/snapshotTables.js";
+import { SNAPSHOT_SPECS } from "../../spine/snapshotTables.js";
 
 const SRC = join(import.meta.dirname, "..", "..");
 const marked = Object.entries(SYNC_CLASSES).filter(([, e]) => e.neverLeaves).map(([table]) => table).sort();
@@ -62,24 +62,9 @@ describe("rows that never leave the node", () => {
     }
   });
 
-  // The invariant is kept by the DATABASE (migration 217; its tests are in sessionActorKept.integration.test.ts, which need a database). This guard
-  // runs without one: it checks that the trigger is in the migration and in the schema, and, as a second layer, reads the source for a delete that
-  // forgot sessions (a text scan cannot see every spelling; the trigger can).
-  it("the database keeps a session's row: migration 217 and the schema define the trigger on DELETE and on UPDATE of id, workspace_id, type, and on TRUNCATE", () => {
-    for (const text of [readFileSync(join(MIGRATIONS, "217_keep_session_actor_rows.sql"), "utf8"), readFileSync(join(BACKEND, "db", "schema.sql"), "utf8")]) {
-      expect(text).toMatch(/CREATE TRIGGER actors_keep_session_row BEFORE DELETE OR UPDATE OF id, workspace_id, type ON actors\s+FOR EACH ROW EXECUTE FUNCTION actors_keep_session_row\(\)/);
-      expect(text).toMatch(/CREATE TRIGGER actors_keep_session_rows_truncate BEFORE TRUNCATE ON actors\s+FOR EACH STATEMENT EXECUTE FUNCTION actors_keep_session_row\(\)/);
-      // run under session_replication_role = replica too, and read the real tables whatever the connection's search_path
-      expect(text).toMatch(/ENABLE ALWAYS TRIGGER actors_keep_session_row;/);
-      expect(text).toMatch(/ENABLE ALWAYS TRIGGER actors_keep_session_rows_truncate;/);
-      expect(text).toMatch(/SET search_path = public, pg_temp/);
-    }
-    // nothing after 217 drops or disables it
-    for (const { file, text } of migrationFiles().filter((m) => Number(/(\d+)_/.exec(m.file)![1]) > 217)) {
-      expect(text, `${file} drops or disables the trigger that keeps a session's actors row`).not.toMatch(/(DROP\s+TRIGGER|DISABLE\s+TRIGGER)[^;]*actors_keep_session_row|DROP\s+FUNCTION[^;]*actors_keep_session_row/i);
-    }
-  });
-
+  // The invariant is kept by the DATABASE (migration 217): sessionActorKept.integration.test.ts runs every way of taking the row away against the trigger and
+  // goes red when the trigger is missing (a later migration that drops it, or a schema without it). This guard runs without a database: it only keeps the
+  // inventory of deletes, so a new one has to be looked at (a text scan cannot see every spelling; the trigger can).
   it("second layer, in the source: every DELETE FROM actors in src/, scripts/ and the migrations excludes type 'session'; no query-builder delete of actors", () => {
     const files = [...sourceFiles(), ...sourceFiles(join(BACKEND, "scripts")), ...migrationFiles()];
     const deletes = files.flatMap(({ file, text }) => [...text.matchAll(/DELETE\s+FROM\s+(?:ONLY\s+)?(?:public\.)?"?actors\b"?[^`;]*/gi)].map((m) => ({ file, statement: m[0] })));
@@ -90,11 +75,9 @@ describe("rows that never leave the node", () => {
     expect(files.filter(({ text }) => /deleteFrom\(\s*["'](?:public\.)?actors\b/.test(text)).map((f) => f.file)).toEqual([]);
   });
 
-  it("the rule is not repeated: no `where` of the snapshot list names a session, and the stamp filter is the one function every stamp read asks", () => {
+  // That every stamp read (a snapshot's tombstones, a change bundle, a digest) asks the stamp filter is what sessionsStayOnTheirNode.integration.test.ts
+  // "on the wire" sees: a session's membership tombstone in none of them.
+  it("the rule is not repeated: no `where` of the snapshot list names a session", () => {
     for (const spec of SNAPSHOT_SPECS) expect(spec.where({ nodeRow: () => "true", node: () => "true", space: () => "true", person: () => "true" }).replace(spec.neverLeaves ?? "", ""), `${spec.table} filters sessions by itself`).not.toMatch(/session/);
-    const asked = (file: string) => readFileSync(join(SRC, file), "utf8").includes("stampMayLeaveSql(");
-    expect(["spine/snapshotSql.ts"].map(asked)).toEqual([true]);
-    expect(readFileSync(join(SRC, "spine/snapshotSql.ts"), "utf8").match(/stampMayLeaveSql\(\)/g)?.length).toBe(3); // readStampsOf, readTombstoneChunk, the digest
-    expect(stampMayLeaveSql()).toContain("space_members");
   });
 });

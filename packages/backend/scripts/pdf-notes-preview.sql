@@ -85,7 +85,9 @@ body_saves AS (
 body_versions AS (
   SELECT x.note_id, x.person AND x.later AND x.hash IS DISTINCT FROM x.prev_hash AS person_changed_text
     FROM (SELECT v.note_id, v.content_hash AS hash,
-                 lag(v.content_hash) OVER (PARTITION BY v.note_id ORDER BY v.ordinal) AS prev_hash,
+                 -- The history's own order (services/history/storedVersions.ts VERSION_ORDER_ASC_SQL). Not ordinal alone: it is a version's
+                 -- place inside its own transaction, 1 for nearly every save, and a tie let a rename come first and count as a person's text (#2644).
+                 lag(v.content_hash) OVER (PARTITION BY v.note_id ORDER BY coalesce(v.clock_wall, floor(extract(epoch FROM v.at::timestamptz) * 1000)::bigint), coalesce(v.clock_counter, 0), v.ordinal, v.version_key) AS prev_hash,
                  v.kind NOT IN ('created', 'baseline') AS later,
                  v.author_kind <> 'automatic' AS person
             FROM note_versions v JOIN g ON v.note_id = g.id

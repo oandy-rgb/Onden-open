@@ -4,8 +4,9 @@
 //   (b) the output has only labels and numbers: no title, body text, id or file name;
 //   (c) the script changes nothing: it opens a READ ONLY transaction, a write spliced into it fails, and the row counts are the same after;
 //   (d) a value that is not JSON is counted, not fatal.
-// The report counts the whole database and other tests may leave PDF notes behind, so each number is checked as the difference
-// between a run before and a run after this file's notes are seeded. SAFETY: only runs against a *_test database.
+// The report counts the whole database and other tests may leave PDF notes behind. The numbers of (a) are read from the same script
+// limited to this file's notes (ownNotes), so a note another test left cannot move them. Lines this file has no note for are checked
+// as the difference between a run before and a run after this file's notes are seeded. SAFETY: only runs against a *_test database.
 
 import { describe, it, expect, beforeAll } from "vitest";
 import { Hono } from "hono";
@@ -35,6 +36,13 @@ const select = (script: string) => script.slice(script.indexOf(BEGIN) + BEGIN.le
 
 type Line = { k: string; item: string; live: string | null; trashed: string | null };
 type Report = Map<string, Line>;
+/** The script with its PDF notes limited to the given ids: the rest of it (children, links, embeds, files) is unchanged. */
+const PDF_NOTES = "    FROM content_nodes c\n    JOIN node_attributes u ON u.node_id = c.id AND u.key = 'pdf_url'\n),";
+const ownNotes = (noteIds: string[]) => {
+  if (!SCRIPT.includes(PDF_NOTES)) throw new Error("pdf-notes-preview.sql: the pdf CTE's FROM changed; update PDF_NOTES in this test");
+  for (const id of noteIds) if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error(`not a note id: ${id}`);
+  return SCRIPT.replace(PDF_NOTES, PDF_NOTES.replace("\n),", `\n   WHERE c.id = ANY('{${noteIds.join(",")}}'::uuid[])\n),`));
+};
 /** Runs the script's SELECT the way psql does after `BEGIN READ ONLY`: in a read-only transaction. */
 const run = async (script: string = SCRIPT): Promise<Report> => {
   const rows = await withReadSnapshot(async () => (await q<Line>(select(script))).rows);
@@ -61,6 +69,7 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
   let WS = "";
   let before: Report;
   let after: Report;
+  let own: Report;
   let outputText = "";
   let rowCountsBefore: Record<string, number> = {};
   const fileNames: string[] = [];
@@ -80,7 +89,6 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
     await seedQ(`INSERT INTO workspaces (name, slug) VALUES ('Test','default') ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name`);
     WS = await getWorkspaceId();
     before = await run();
-
     const f1 = `shared-${randomUUID()}.pdf`, f3 = `missing-${randomUUID()}.pdf`, f6 = `trashed-${randomUUID()}.pdf`;
     fileNames.push(f1, f3, f6);
     for (const f of [f1, f6]) await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, 'test')`, [f, WS]);
@@ -189,6 +197,10 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
     };
     const n7 = await made("lecture.pdf");
     await updateNode(WS, n7, { title: "lecture (renamed)" }, { actor: currentActor });
+    // #2644: `ordinal` is a version's place inside its own transaction, not its place in the note's history (each save is a transaction of
+    // its own, so both of N7's versions have 1). Give the rename the lower one: a report that orders a note's versions by ordinal reads the
+    // rename as the first save, with no text before it, and calls it a person's change (10.3). The history's own order does not.
+    await seedQ(`UPDATE note_versions SET ordinal = CASE WHEN kind = 'created' THEN 2 ELSE 1 END WHERE note_id = $1 AND unit = 'body'`, [n7]);
     const n8 = await made("slides.pdf");
     await updateNode(WS, n8, { markdown: "Extracted text of the PDF.\n\nMy own note under it." }, { actor: currentActor });
     const n9 = await made("handout.pdf");
@@ -197,10 +209,12 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
 
     rowCountsBefore = await counts();
     after = await run();
+    own = await run(ownNotes(ids));
     outputText = JSON.stringify([...after.values()]);
   }, 120_000);
 
   const delta = (k: string, side: "live" | "trashed") => (num(after.get(k)?.[side]) ?? 0) - (num(before.get(k)?.[side]) ?? 0);
+  const ofOwn = (k: string, side: "live" | "trashed") => num(own.get(k)?.[side]) ?? 0;
 
   it("counts what the notes in the old shape hold, notes in use and notes in the trash apart", () => {
     const expected: Record<string, [number, number]> = {
@@ -220,11 +234,11 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
       "11.1": [1, 0], "11.2": [2, 0],
       "12.0": [1, 1], "12.1": [2, 1], "12.2": [1, 1],
     };
-    for (const [k, [live, trashed]] of Object.entries(expected)) {
-      expect({ k, live: delta(k, "live"), trashed: delta(k, "trashed") }, `line ${k}`).toEqual({ k, live, trashed });
-    }
+    // All lines in one comparison, so a red names every line that is off (#2644 stopped at 10.2 and never showed 10.3).
+    const got = Object.fromEntries(Object.keys(expected).map((k) => [k, [ofOwn(k, "live"), ofOwn(k, "trashed")]]));
+    expect(got).toEqual(expected);
     // 11.3 counts a file used on both sides once; it has no trash column.
-    expect(delta("11.3", "live")).toBe(1);
+    expect(ofOwn("11.3", "live")).toBe(1);
     expect(after.get("11.3")!.trashed).toBeNull();
     // Every line this file has no note for did not move.
     for (const k of after.keys()) {
@@ -241,8 +255,8 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
   });
 
   it("a link by title or a longer title is told apart, and a suggested link is not a link", () => {
-    expect(delta("06.3", "live")).toBe(1); // "embeds it" only; "embeds a longer title" names another note
-    expect(delta("06.1", "live")).toBe(1); // the suggested link of the other note is left out
+    expect(ofOwn("06.3", "live")).toBe(1); // "embeds it" only; "embeds a longer title" names another note
+    expect(ofOwn("06.1", "live")).toBe(1); // the suggested link of the other note is left out
   });
 
   it("prints labels and numbers only: no title, body text, id or file name", () => {

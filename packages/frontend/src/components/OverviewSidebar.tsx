@@ -8,7 +8,6 @@ import "../styles/sidebar.css";
 import type { ContentNode, NotePointer } from "../lib/api";
 import { flattenSidebarTree, groupRootsBySpace, sidebarWindow, type FlatRow } from "../lib/sidebarFlatten";
 import { tidySidebarRoots, withoutTasksNote } from "../lib/sidebarTidy";
-import { compareChildren } from "../lib/childOrder";
 import { noteLabel, untitledTitle } from "../lib/noteLabel";
 import { spaceLabel, useSpaces } from "../lib/spaces";
 import SpaceHeading from "./SpaceHeading";
@@ -18,9 +17,9 @@ import { t, useT, tn } from "../lib/i18n";
 import { useOverviewSearch } from "../hooks/useOverviewSearch";
 import { useAppSelector, setOverviewPane, setOverviewSearch, openOverviewSearch, closeOverviewSearch, consumeOverviewSearchFocus, selectOverviewNodes, selectOverviewSelectedNode, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
 import EmptyState from "./EmptyState";
-import { classNames, groupNodes, shownParentId } from "../lib/utils";
-import { nodeIndexOf } from "../lib/nodeIndex";
-import { noteActionsFor } from "../lib/data";
+import { classNames, groupNodes } from "../lib/utils";
+import { noteActionsFor, useNoteTreeRead } from "../lib/data";
+import { NOTE_ORDERS } from "../lib/noteTree";
 import { useCapabilities } from "../lib/capabilities";
 import { useModuleFilter } from "../hooks/useModuleFilter";
 import { useIsMobile } from "../hooks/useIsMobile";
@@ -36,7 +35,6 @@ import { splitTagSections, tagParentIds, TAG_SORT_KEYS } from "../lib/tagTree";
 import { PREFS, getPref, setPref, usePersistedChoice } from "../lib/prefs";
 import type { CreateFn } from "../hooks/useNodeCreation";
 import type { SidebarNav, SidebarNodeActions, SidebarRename, SidebarTree } from "./sidebarGroups";
-import { byUpdatedDesc } from "../lib/noteOrder";
 import { observeSize } from "../lib/observeSize";
 import { INBOX_PAGE } from "../modules";
 import NavMarks from "./NavMarks";
@@ -65,9 +63,6 @@ type Props = {
 
 /** The row buttons the arrow keys walk: note rows, the tag section's header and tag rows. */
 const NAV_ROWS = ".obsidian-page-button, .sb-tagtree-section-toggle, .sb-tagtree-name";
-
-/** The sidebar list's sort orders; the chosen one is remembered on this device. */
-const SORT_KEYS = ["natural", "modified", "title", "created"] as const;
 
 function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Props) {
   const { openNote } = nav;
@@ -135,7 +130,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
   const [searchIdx, setSearchIdx] = useState(0);
   useEffect(() => setSearchIdx(0), [overviewSearchResults]);
 
-  const [sortBy, setSortBy] = usePersistedChoice(PREFS.sidebarSort, SORT_KEYS, "natural");
+  const [sortBy, setSortBy] = usePersistedChoice(PREFS.sidebarSort, NOTE_ORDERS, "natural");
   const [sortDropOpen, setSortDropOpen] = useState(false);
   const sortMenu = usePopover({ open: sortDropOpen, onClose: () => setSortDropOpen(false), placement: "bottom-start" });
   // The phone's ⋯ menu (both tabs) and the ＋ create sheet (phone sheet / desktop popover from the ＋).
@@ -151,51 +146,8 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
 
   const SORT_LABELS: Record<string, string> = { natural: t("Order"), modified: t("Modified"), title: t("Title"), created: t("Created date") };
 
-  const visibleNodes = useMemo(() => {
-    return [...overviewNodes].sort((a, b) => {
-      // Pinned notes (⋯ › 釘選) lead their siblings, whatever the sort.
-      const pin = Number(isPinned(b)) - Number(isPinned(a));
-      if (pin) return pin;
-      if (sortBy === "title") return a.title.localeCompare(b.title);
-      // Newest first, like "modified". The store's array order means nothing:
-      // a synced or edited row is moved to its end.
-      if (sortBy === "created") return (b.created_at ?? "").localeCompare(a.created_at ?? "");
-      if (sortBy === "modified") return byUpdatedDesc(a, b);
-      // Natural order is the sibling order every other surface shows.
-      return compareChildren(a, b);
-    });
-  }, [overviewNodes, sortBy]);
-
-  // Tree children index — renderItem used to run visibleNodes.filter() for
-  // EVERY row, making each sidebar render O(N²) over the workspace (9M
-  // comparisons at 3k notes — the single biggest list-jank source). One pass
-  // builds the parent→children index; lookups are O(1) per row.
-  // Tags are listed once, under TAGS below (a chip opens the tag's page), not
-  // again among the notes. A note filed under a tag node shows at the top
-  // level — a hidden tag too (D104: its row is in no list, from the catalog),
-  // and so does a note under a hidden row (a note hidden before only tags
-  // could be): a hidden parent never takes its children out of the list.
-  const tagNodeIds = useMemo(
-    () => new Set([
-      ...visibleNodes.filter((n) => isTag(n)).map((n) => n.id),
-      ...(tags ?? []).map((tag) => tag.id),
-      ...allNodes.filter((n) => n.hidden).map((n) => n.id),
-    ]),
-    [visibleNodes, tags, allNodes],
-  );
-  // every note held here, a parent shown or not: a child whose parent is not among them is at the top (lib/utils.ts shownParentId). A tag only the
-  // catalog lists is not among them; its children are at the top either way (tagNodeIds).
-  const heldIds = nodeIndexOf(allNodes);
-  const treeChildren = useMemo(() => {
-    const map = new Map<string, ContentNode[]>();
-    for (const n of visibleNodes) {
-      const parent = shownParentId(n, heldIds);
-      if (!parent || isTag(n) || tagNodeIds.has(parent)) continue;
-      const arr = map.get(parent);
-      if (arr) arr.push(n); else map.set(parent, [n]);
-    }
-    return map;
-  }, [visibleNodes, tagNodeIds, heldIds]);
+  // Tags are listed once, under TAGS below (a chip opens the tag's page), not again among the notes.
+  const noteTree = useNoteTreeRead({ order: sortBy });
 
   // Look up the pointer rows whose parent_id matches a given node id —
   // the tree renderer unions these with the parent_id children to get the
@@ -230,18 +182,13 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
   // effect below). Same boundary as the mobile layout media query.
   const pageListRef = useRef<HTMLDivElement | null>(null);
   const pageListEl = useCallback((el: HTMLDivElement | null) => { pageListRef.current = el; holdSurface(el); }, []);
-  // Top-level rows for both the plain and the virtualized list.
-  const treeRoots = useMemo(
-    () => visibleNodes.filter((n) => { const parent = shownParentId(n, heldIds); return !isTag(n) && (!parent || tagNodeIds.has(parent)); }),
-    [visibleNodes, tagNodeIds, heldIds],
-  );
   // Generated nodes (RSS sources/articles) go where they belong (lib/sidebarTidy);
   // the tree has no switch to bring them back. Nesting is the real parent/child only.
   const { spaces: mySpaces, loaded: spacesLoaded } = useSpaces(online);
   const spaceIds = useMemo(() => mySpaces.map((sp) => sp.id), [mySpaces]);
-  const tidy = useMemo(() => tidySidebarRoots(treeRoots, tags ?? [], spaceIds), [treeRoots, tags, spaceIds]);
+  const tidy = useMemo(() => tidySidebarRoots(noteTree.roots, tags ?? [], spaceIds), [noteTree, tags, spaceIds]);
   const rootNodes = tidy.roots;
-  const childrenByParent = useMemo(() => withoutTasksNote(treeChildren, spaceIds), [treeChildren, spaceIds]);
+  const childrenByParent = useMemo(() => withoutTasksNote(noteTree.childrenByParent, spaceIds), [noteTree, spaceIds]);
   // Top-level notes are grouped under their space (docs/architecture/spaces.md
   // 「介面」): personal first, then shared ones — once more than one space has
   // notes (a single group needs no heading).
@@ -537,7 +484,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
             ? TAG_SORT_KEYS.map((s) => (
               <MenuItem key={s} className="sidebar-sort-menu-item" checked={tagSort === s} onSelect={() => setTagSort(s)}>{TAG_SORT_LABELS[s]}</MenuItem>
             ))
-            : SORT_KEYS.map((s) => (
+            : NOTE_ORDERS.map((s) => (
               <MenuItem key={s} className="sidebar-sort-menu-item" checked={sortBy === s} onSelect={() => setSortBy(s)}>{SORT_LABELS[s]}</MenuItem>
             ))}
           <MenuSeparator />
@@ -559,7 +506,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
         </Pressable>
         {sortDropOpen && (
           <Menu popover={sortMenu} className="sidebar-sort-menu" label={t("Sort")}>
-            {SORT_KEYS.map((s) => (
+            {NOTE_ORDERS.map((s) => (
               <MenuItem
                 key={s}
                 className="sidebar-sort-menu-item"

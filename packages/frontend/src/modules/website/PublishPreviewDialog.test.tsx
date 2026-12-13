@@ -74,6 +74,42 @@ describe("publish preview dialog", () => {
     expect(screen.getByText("b.png: the file is missing on the server")).toBeInTheDocument();
   });
 
+  it("says the whole publish in one line; what becomes public stays listed, the rest is folded", () => {
+    const changedAndMoved = base.diff.changed;
+    render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}}
+      pending={pending({ ...base, diff: { ...base.diff, moved: changedAndMoved, settings_changed: true } })} />);
+    expect(screen.getByText("1 added · 1 changed · 1 moved · 1 leaving · the site's name, home page or design changed")).toBeInTheDocument();
+    expect(screen.getByText("New on the site (1)").closest("details")).toBeNull();
+    // One note changed and moved, one leaving: two notes, not three.
+    const others = screen.getByText("See the other changes (2)").closest("details")!;
+    expect(others).not.toHaveAttribute("open");
+    expect(within(others).getByText("Changed (1)")).toBeInTheDocument();
+    expect(within(others).getByText("Leaving the site (1)")).toBeInTheDocument();
+    expect(screen.getByText(/^Images readers won't see/).closest("details")).not.toHaveAttribute("open");
+    // the words of a link to a private note go public: shown without a click
+    expect(screen.getByText(/^Links to private notes/).closest("details")).toHaveAttribute("open");
+  });
+
+  it("the pictures start open while one comes from a drawing with no page on the site, and folded otherwise", () => {
+    const picture = { source_id: "d1", node_ids: ["n1"], picture: "data:image/svg+xml;base64,PHN2Zy8+" };
+    const fold = () => screen.getByText(/^Pictures published with the notes/).closest("details")!;
+    const first = render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}} pending={pending({ ...base, embedded_pictures: [picture] })} />);
+    expect(fold()).toHaveAttribute("open");
+    first.unmount();
+    render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}} pending={pending({ ...base, embedded_pictures: [{ ...picture, source_on_site: true }] })} />);
+    expect(fold()).not.toHaveAttribute("open");
+  });
+
+  it("the pictures stay open when the preview is built again without the drawing that opened them", () => {
+    const own = { source_id: "d1", node_ids: ["n1"], picture: "data:image/svg+xml;base64,PHN2Zy8+" };
+    const paged = { ...own, source_id: "d2", source_on_site: true };
+    const dialog = (embedded_pictures: PublishPreview["embedded_pictures"]) => (
+      <PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}} pending={pending({ ...base, embedded_pictures })} />);
+    const { rerender } = render(dialog([own, paged]));
+    rerender(dialog([paged]));
+    expect(screen.getByText(/^Pictures published with the notes/).closest("details")).toHaveAttribute("open");
+  });
+
   it("keeps what the site shows apart from what this publish changes, so 'nothing changed' does not sit over a long list", () => {
     render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}}
       pending={pending({ ...base, diff: { ...nothing } })} />);
@@ -161,7 +197,7 @@ describe("publish preview dialog", () => {
     render(<PublishPreviewDialog online publishing={false} onConfirm={() => {}} onCancel={() => {}} onChanged={onChanged}
       pending={pending({ ...base, embedded_pictures: pictures })} />);
     expect(screen.getByText("Pictures published with the notes (2)")).toBeInTheDocument();
-    const section = screen.getByText("Pictures published with the notes (2)").closest("section")!;
+    const section = screen.getByText("Pictures published with the notes (2)").closest("details")!;
     // Part of what readers will see, with the other standing points.
     expect(section.closest(".publish-review-standing")).not.toBeNull();
     // One thumbnail per picture the snapshot will hold, the same image readers get.
@@ -186,7 +222,7 @@ describe("publish preview dialog", () => {
         { source_id: "d1", node_ids: ["n1"], picture: same, source_on_site: true },
         { source_id: "d2", node_ids: ["n2"], picture: same, source_on_site: false },
       ] })} />);
-    const section = screen.getByText("Pictures published with the notes (2)").closest("section")!;
+    const section = screen.getByText("Pictures published with the notes (2)").closest("details")!;
     expect(within(section).getAllByRole("button", { name: "Don't make public" })).toHaveLength(2);
     // React warns about a repeated key; the rows are keyed by drawing and picture.
     expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);

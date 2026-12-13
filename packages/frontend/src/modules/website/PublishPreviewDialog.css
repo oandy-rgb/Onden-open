@@ -9,6 +9,12 @@
 .publish-review-title { margin: 0 0 var(--ac-space-2); font-size: var(--ac-fs-lg); }
 .publish-review h3 { margin: var(--ac-space-6) 0 var(--ac-space-4); font-size: var(--ac-fs-caption); }
 .publish-review-hint, .publish-review-note { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
+.publish-review-summary { margin: var(--ac-space-4) 0 0; }
+/* One line per subject; its list opens on demand. The line is a full touch target. */
+.publish-review-fold { margin-top: var(--ac-space-2); }
+.publish-review-fold > summary { cursor: pointer; padding: var(--ac-space-4) 0; font-size: var(--ac-fs-caption); }
+@media (pointer: coarse) { .publish-review-fold > summary { min-height: var(--ac-tap); box-sizing: border-box; padding-block: var(--ac-space-5); } }
+.publish-review-fold > :last-child:not(summary) { margin-bottom: var(--ac-space-5); }
 .publish-review-empty { color: var(--ac-muted); }
 .publish-review-list { margin: 0; padding-left: 1.1em; display: grid; gap: var(--ac-space-2); overflow-wrap: anywhere; }
 .publish-review-slug { color: var(--ac-muted); font-family: var(--onden-font-mono, monospace); font-size: 0.85em; }

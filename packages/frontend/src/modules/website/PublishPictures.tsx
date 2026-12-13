@@ -1,4 +1,4 @@
-// 「會一起公開的圖」 in the publish dialog: the pictures of the drawings the
+// Inside 「會一起公開的圖」 in the publish dialog (the dialog draws the heading): the pictures of the drawings the
 // published notes embed, which go on the site with those notes even when the
 // drawing itself is in a space that does not publish (backend
 // publishing/drawingEmbeds.ts; owner 2026-11-20). Each shows small, with the
@@ -47,8 +47,7 @@ export default function PublishPictures({ pictures, titleOf, online, busy, onCha
   }
 
   return (
-    <section className="publish-review-warn publish-pictures">
-      <h3>{t("Pictures published with the notes ({n})", { n: pictures.length })}</h3>
+    <section className="publish-pictures">
       <p className="publish-review-hint">{t("A picture embedded in a published note goes on the site with it, even when the drawing is in a private space. Only the picture is published: not the drawing's note, its name or the rest of it.")}</p>
       <ul className="publish-pictures-list">
         {pictures.map((p) => (

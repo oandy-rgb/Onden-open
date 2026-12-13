@@ -6062,6 +6062,30 @@
       "why": "值只放伺服器確認的資料；狀態每次從「還沒確認的寫入」與「被拒絕的寫入」推導，不另存，所以不會和佇列各說各話。推導只在 readStatusOf 一處，來源換成手機本機節點時畫面不用改。 任務變了由資料庫在提交時通知（後端 rowsChanged），taskChanges 是前端唯一收這個通知的地方，一次重讀、所有任務畫面同一次重畫。"
     },
     {
+      "id": "note-tree-read",
+      "need": "要把整個工作區的筆記畫成一棵樹（誰在最上層、誰在誰底下、照哪種順序）",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/data/noteTreeRead.ts",
+          "exports": [
+            "useNoteTreeRead"
+          ]
+        },
+        {
+          "file": "packages/frontend/src/lib/noteTree.ts",
+          "exports": [
+            "noteTreeOf",
+            "NOTE_ORDERS"
+          ]
+        }
+      ],
+      "use": "import { useNoteTreeRead } from \"./lib/data\";\nexport function useTopNotes() {\n  return useNoteTreeRead({ order: \"natural\" }).roots;\n}",
+      "replaces": "在元件裡自己讀所有筆記、排序、沿 parent_id 分組，再各自處理上層被隱藏或是標籤的筆記",
+      "rules": [],
+      "why": "上層沒有自己的列（隱藏、標籤、這台裝置沒有）時筆記要回到最上層，這條規則只寫一次。noteTreeOf 是純函式，不問 store。"
+    },
+    {
       "id": "module-state-clear",
       "need": "我的檔案在模組頂層留著狀態（store、Map、最近一次請求），要怎麼清",
       "area": "共用邏輯",

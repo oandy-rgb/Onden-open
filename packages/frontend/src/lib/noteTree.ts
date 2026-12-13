@@ -1,0 +1,59 @@
+// The notes as a tree: which sit at the top, which sit under which, in what order. Pure, from rows to rows, so it
+// asks no store and the same answer can be worked out from any set of notes. Where a module's notes or a space's
+// 任務 note go is not decided here (lib/sidebarTidy).
+import type { ContentNode, Tag } from "./api";
+import { compareChildren } from "./childOrder";
+import { nodeIndexOf } from "./nodeIndex";
+import { isPinned } from "./noteMarks";
+import { byUpdatedDesc } from "./noteOrder";
+import { shownParentId } from "./utils";
+import { isTag } from "@onden/markdown/contract";
+
+/** The orders a list of notes can be read in; "natural" is the order people drag notes into. */
+export const NOTE_ORDERS = ["natural", "modified", "title", "created"] as const;
+export type NoteOrder = typeof NOTE_ORDERS[number];
+
+export type NoteTree = {
+  /** Top-level notes, in order. */
+  roots: ContentNode[];
+  /** A note's id → the notes under it, in order. Tags and what sits under them are not in it. */
+  childrenByParent: Map<string, ContentNode[]>;
+};
+
+function compareIn(order: NoteOrder): (a: ContentNode, b: ContentNode) => number {
+  return (a, b) => {
+    // Pinned notes (⋯ › 釘選) lead their siblings, whatever the order.
+    const pin = Number(isPinned(b)) - Number(isPinned(a));
+    if (pin) return pin;
+    if (order === "title") return a.title.localeCompare(b.title);
+    // Newest first, like "modified". The store's array order means nothing: a synced or edited row is moved to its end.
+    if (order === "created") return (b.created_at ?? "").localeCompare(a.created_at ?? "");
+    if (order === "modified") return byUpdatedDesc(a, b);
+    // Natural order is the sibling order every other surface shows.
+    return compareChildren(a, b);
+  };
+}
+
+/** `listed` (the notes a list may show) as a tree, one pass over them. `held` is every note this device has, shown or
+ *  not: a note whose parent is not among them is at the top, and so is one filed under a tag or a hidden note, because
+ *  that parent has no row here and a hidden parent never takes its children out of the list (D104). Tags are listed on
+ *  their own, so they are not rows of the tree. */
+export function noteTreeOf({ listed, held, tags, order }: {
+  listed: readonly ContentNode[]; held: ContentNode[]; tags: readonly Pick<Tag, "id">[]; order: NoteOrder;
+}): NoteTree {
+  const heldIds = nodeIndexOf(held);
+  // A hidden tag's row is in no list: it is known from the catalog (`tags`).
+  const rowless = new Set([
+    ...listed.filter((n) => isTag(n)).map((n) => n.id), ...tags.map((tag) => tag.id), ...held.filter((n) => n.hidden).map((n) => n.id),
+  ]);
+  const roots: ContentNode[] = [];
+  const childrenByParent = new Map<string, ContentNode[]>();
+  for (const note of [...listed].sort(compareIn(order))) {
+    if (isTag(note)) continue;
+    const parent = shownParentId(note, heldIds);
+    if (!parent || rowless.has(parent)) { roots.push(note); continue; }
+    const siblings = childrenByParent.get(parent);
+    if (siblings) siblings.push(note); else childrenByParent.set(parent, [note]);
+  }
+  return { roots, childrenByParent };
+}

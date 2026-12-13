@@ -40,7 +40,7 @@ export default function PublishLeftOut({ items, online, busy, onChanged, onClose
   return (
     <>
     {keptOff.length > 0 && (
-      <details className="publish-left-out-kept">
+      <details className="publish-review-fold">
         <summary>{t("{n} notes in publishing spaces stay off the site", { n: keptOff.length })}</summary>
         <p className="publish-review-hint">{t("Blank notes and articles saved from feeds stay off unless you publish them; a note set to stay off is your choice.")}</p>
         <ul className="publish-review-list">

@@ -526,7 +526,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（133）
+## 共用邏輯（134）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1592,6 +1592,16 @@ export function useCounts(noteId: string) {
 }`
 - 取代：在畫面自己讀寫入佇列或復原清單來猜「存好了沒」、把草稿裡還沒確認的任務行疊在清單上；直接讀 useTaskRows() 再靠「有東西變了」的廣播與 1.5 秒回聲合併等畫面更新
 - 為什麼：值只放伺服器確認的資料；狀態每次從「還沒確認的寫入」與「被拒絕的寫入」推導，不另存，所以不會和佇列各說各話。推導只在 readStatusOf 一處，來源換成手機本機節點時畫面不用改。 任務變了由資料庫在提交時通知（後端 rowsChanged），taskChanges 是前端唯一收這個通知的地方，一次重讀、所有任務畫面同一次重畫。
+
+### 要把整個工作區的筆記畫成一棵樹（誰在最上層、誰在誰底下、照哪種順序）
+
+- 入口：`frontend/src/lib/data/noteTreeRead.ts`（`useNoteTreeRead`）；`frontend/src/lib/noteTree.ts`（`noteTreeOf`、`NOTE_ORDERS`）　項目 `note-tree-read`
+- 寫法：`import { useNoteTreeRead } from "./lib/data";
+export function useTopNotes() {
+  return useNoteTreeRead({ order: "natural" }).roots;
+}`
+- 取代：在元件裡自己讀所有筆記、排序、沿 parent_id 分組，再各自處理上層被隱藏或是標籤的筆記
+- 為什麼：上層沒有自己的列（隱藏、標籤、這台裝置沒有）時筆記要回到最上層，這條規則只寫一次。noteTreeOf 是純函式，不問 store。
 
 ### 我的檔案在模組頂層留著狀態（store、Map、最近一次請求），要怎麼清
 

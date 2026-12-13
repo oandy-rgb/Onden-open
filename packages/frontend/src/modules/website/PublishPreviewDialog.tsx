@@ -4,7 +4,7 @@
 // see as private, media they won't get — and the site itself as it will look.
 // Confirming publishes that candidate by its hash; how it went is the working
 // notice's answer (usePublishReview → publishedAnswer).
-import { Suspense, useState } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import ShellDialog from "../../components/ShellDialog";
 import { Button, Select } from "../../components/ui";
 import { getNode, hasChildNote, useAllNodes } from "../../lib/appStore";
@@ -32,6 +32,14 @@ import { nodeIndexOf } from "../../lib/nodeIndex";
 const PublishedHomePreview = lazyWithReload(() => import("./studio/PublishedHomePreview"));
 
 type CandidateNode = { id: string; title?: string };
+
+/** One line with its count; the list opens on demand. For what the owner may check but need not decide. Once `open` was
+ *  true it stays so: a preview built again must not close the list the owner is working in. */
+function Fold({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) {
+  const [startsOpen, setStartsOpen] = useState(open);
+  if (open && !startsOpen) setStartsOpen(true);
+  return <details className="publish-review-fold" open={startsOpen}><summary>{title}</summary>{children}</details>;
+}
 
 export default function PublishPreviewDialog({ pending, publishing, online, language, onConfirm, onCancel, onInclude, onChanged }: {
   pending: PendingPublish;
@@ -90,6 +98,20 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
       ))}
     </ul>
   );
+
+  // The whole publish in one sentence. The notes that become public are then listed in full; every other change is behind one fold.
+  const returning = diff.returning ?? [];
+  // Notes, not list entries: a note can be both changed and moved.
+  const otherChanges = new Set([...diff.changed, ...diff.moved, ...diff.links_changed, ...diff.removed].map((n) => n.id)).size;
+  const summary = [
+    diff.added.length > 0 && t("{n} added", { n: diff.added.length }),
+    returning.length > 0 && t("{n} coming back", { n: returning.length }),
+    diff.changed.length > 0 && t("{n} changed", { n: diff.changed.length }),
+    diff.moved.length > 0 && t("{n} moved", { n: diff.moved.length }),
+    diff.links_changed.length > 0 && t("{n} with changed links", { n: diff.links_changed.length }),
+    diff.removed.length > 0 && t("{n} leaving", { n: diff.removed.length }),
+    diff.settings_changed && t("the site's name, home page or design changed"),
+  ].filter(Boolean).join(" · ");
 
   // What else this publish applies when no note changed: said instead of a bare "nothing changed" above long lists.
   const checksFollow = pictures.length > 0 || preview.private_links.length > 0 || refs.length > 0 || leftOut.length > 0
@@ -150,6 +172,7 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
         </p>
       ) : (
         <>
+          {summary && <p className="publish-review-summary">{summary}</p>}
           {showRuleHint && (
             <section className="publish-review-warn">
               <p>{t("Every note in a space that publishes goes on the site. To keep a note off, mark it “Don't publish”.")}</p>
@@ -161,44 +184,31 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
               {list(diff.added)}
             </section>
           )}
-          {(diff.returning?.length ?? 0) > 0 && (
+          {returning.length > 0 && (
             <section>
-              <h3>{t("Coming back to the site ({n})", { n: diff.returning!.length })}</h3>
+              <h3>{t("Coming back to the site ({n})", { n: returning.length })}</h3>
               <p className="publish-review-hint">{t("These were taken off the site earlier. They return only with this publish, with their text as it is now.")}</p>
-              {list(diff.returning!)}
+              {list(returning)}
             </section>
           )}
-          {diff.changed.length > 0 && (
-            <section>
-              <h3>{t("Changed ({n})", { n: diff.changed.length })}</h3>
-              {list(diff.changed)}
-            </section>
+          {otherChanges > 0 && (
+            <Fold title={t("See the other changes ({n})", { n: otherChanges })}>
+              {diff.changed.length > 0 && <><h3>{t("Changed ({n})", { n: diff.changed.length })}</h3>{list(diff.changed)}</>}
+              {diff.moved.length > 0 && <><h3>{t("Moved ({n})", { n: diff.moved.length })}</h3>{list(diff.moved)}</>}
+              {diff.links_changed.length > 0 && <><h3>{t("Links changed ({n})", { n: diff.links_changed.length })}</h3>{list(diff.links_changed)}</>}
+              {diff.removed.length > 0 && (
+                <>
+                  <h3>{t("Leaving the site ({n})", { n: diff.removed.length })}</h3>
+                  {list(diff.removed, (n) => (diff.removed.find((r) => r.id === n.id)?.taken_down ? t("already hidden from readers") : null))}
+                </>
+              )}
+            </Fold>
           )}
-          {diff.moved.length > 0 && (
-            <section>
-              <h3>{t("Moved ({n})", { n: diff.moved.length })}</h3>
-              {list(diff.moved)}
-            </section>
-          )}
-          {diff.links_changed.length > 0 && (
-            <section>
-              <h3>{t("Links changed ({n})", { n: diff.links_changed.length })}</h3>
-              {list(diff.links_changed)}
-            </section>
-          )}
-          {diff.removed.length > 0 && (
-            <section>
-              <h3>{t("Leaving the site ({n})", { n: diff.removed.length })}</h3>
-              {list(diff.removed, (n) => (diff.removed.find((r) => r.id === n.id)?.taken_down ? t("already hidden from readers") : null))}
-            </section>
-          )}
-          {diff.settings_changed && <p className="publish-review-hint">{t("The site's name, home page or design changed.")}</p>}
         </>
       )}
 
       {(preview.new_media ?? []).length > 0 && (
-        <section>
-          <h3>{t("Newly public files ({n})", { n: preview.new_media!.length })}</h3>
+        <Fold title={t("Newly public files ({n})", { n: preview.new_media!.length })}>
           <ul className="publish-review-list">
             {preview.new_media!.map((m) => (
               <li key={m.filename}>
@@ -209,12 +219,11 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
               </li>
             ))}
           </ul>
-        </section>
+        </Fold>
       )}
 
       {(preview.large_videos ?? []).length > 0 && (
-        <section className="publish-review-warn">
-          <h3>{t("Videos too large for the copy ({n})", { n: preview.large_videos!.length })}</h3>
+        <Fold title={t("Videos too large for the copy ({n})", { n: preview.large_videos!.length })}>
           <p className="publish-review-note">{t("On a copy hosted elsewhere they become a link back here.")}</p>
           <ul className="publish-review-list">
             {preview.large_videos!.map((v) => (
@@ -223,7 +232,7 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
               </li>
             ))}
           </ul>
-        </section>
+        </Fold>
       )}
 
       {hasStanding && (
@@ -255,26 +264,28 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
           onChanged={() => onChanged?.()} onClose={onCancel} />
       )}
 
+      {/* Open while a picture comes from a drawing that has no page on the site: nothing else here says it goes public. */}
       {pictures.length > 0 && (
-        <PublishPictures pictures={pictures} titleOf={titleOf} online={online} busy={publishing}
-          onChanged={() => onChanged?.()} />
+        <Fold title={t("Pictures published with the notes ({n})", { n: pictures.length })} open={pictures.some((p) => !p.source_on_site)}>
+          <PublishPictures pictures={pictures} titleOf={titleOf} online={online} busy={publishing}
+            onChanged={() => onChanged?.()} />
+        </Fold>
       )}
 
+      {/* Open: the text of these links goes public, and nothing else here says so. */}
       {preview.private_links.length > 0 && (
-        <section className="publish-review-warn">
-          <h3>{t("Links to private notes ({n})", { n: preview.private_links.length })}</h3>
+        <Fold open title={t("Links to private notes ({n})", { n: preview.private_links.length })}>
           <p className="publish-review-hint">{t("Readers see the text below instead of a link; the private note stays private.")}</p>
           <ul className="publish-review-list">
             {preview.private_links.map((l, i) => (
               <li key={i}>{t("In “{note}”, the link to “{target}” reads “{shown}”", { note: displayTitle(l.node_title), target: l.target, shown: l.shown_as })}</li>
             ))}
           </ul>
-        </section>
+        </Fold>
       )}
 
       {preview.blocked_media.length > 0 && (
-        <section className="publish-review-warn">
-          <h3>{t("Images readers won't see ({n})", { n: preview.blocked_media.length })}</h3>
+        <Fold title={t("Images readers won't see ({n})", { n: preview.blocked_media.length })}>
           <ul className="publish-review-list">
             {preview.blocked_media.map((m) => (
               <li key={m.filename}>
@@ -285,7 +296,7 @@ export default function PublishPreviewDialog({ pending, publishing, online, lang
               </li>
             ))}
           </ul>
-        </section>
+        </Fold>
       )}
         </div>
       )}

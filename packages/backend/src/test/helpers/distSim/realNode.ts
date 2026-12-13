@@ -10,6 +10,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { dbDriver, pglite, pool } from "../../../db.js";
 import { describeOutstanding, outstanding, trackConnections } from "./connectionLedger.js";
 import { awaitAllDispatchers } from "../../../services/dispatcherQueue.js";
+import { awaitVersionStatistics } from "../../../services/history/storedVersions.js";
 import { openPglite } from "../../../dbPglite.js";
 import { baseUrl, urlOfDatabase } from "./nodeDatabaseNames.js";
 import { createNodeDatabase, dropNodeDatabase, leaveDatabase, pointPoolAt } from "./postgresNodes.js";
@@ -71,9 +72,17 @@ export class RealNode {
   /** Also when the test failed: a PGlite is closed, a database is dropped (connections and all). */
   async close(): Promise<void> {
     OPEN_NODES.delete(this);
+    await awaitNodeWork(); // a node that failed may have left it running; dropping its database waits for every connection to be back
     if (this.database) await dropNodeDatabase(this.database);
     else if (this.pg && !this.pg.closed) await this.pg.close();
   }
+}
+
+/** The work a request starts and does not wait for: the dispatcher queue's cascades (after commit) and the version statistics refresh a History
+ *  read triggers (services/history/storedVersions.ts). Each is also registered with onBeforePoolEnd (dbClose.ts), which only closing runs. */
+async function awaitNodeWork(): Promise<void> {
+  await awaitAllDispatchers();
+  await awaitVersionStatistics();
 }
 
 const OPEN_NODES = new Set<RealNode>();
@@ -85,7 +94,7 @@ const PROCESS_OWN = { name: "(this process's own database)", database: null, pg:
 let tail: Promise<unknown> = Promise.resolve();
 
 /** Run `fn` against `node`'s database, alone (`null`: the one this process has). Nested calls for the same node join; for another node they are a bug (they would deadlock).
- *  When `fn` is done the node's own after-commit work (the dispatcher queue's cascades, which the routes do not wait for) is awaited, and
+ *  When `fn` is done the node's own background work (awaitNodeWork: what the routes start and do not wait for) is awaited, and
  *  every connection must be back: leaving the node with work still running would let it land on the next node's database. Both engines. */
 export function onNode<T>(node: RealNode | null, fn: () => Promise<T>): Promise<T> {
   // null: the database this process is connected to, as it is (a process that has one database of its own, on a real Postgres)
@@ -109,7 +118,7 @@ function exclusive<T>(node: RealNode, enter: () => Promise<void>, fn: () => Prom
   const run = tail.then(() => current.run(node, async () => {
     await enter();
     const outcome = await fn().then((value) => ({ value }), (error: unknown) => ({ error }));
-    await awaitAllDispatchers();
+    await awaitNodeWork();
     await new Promise((resolve) => setImmediate(resolve)); // a connection is given back one tick after the query that used it
     if (outstanding() > 0 && !("error" in outcome)) throw new Error(`leaving ${node.name} with connections still out; its work is not over:\n${describeOutstanding()}`);
     if ("error" in outcome) throw outcome.error;

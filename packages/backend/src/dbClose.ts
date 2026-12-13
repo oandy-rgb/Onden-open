@@ -71,13 +71,13 @@ export async function closeDatabase(endPool: () => Promise<void>): Promise<void>
     const outcome = await Promise.race([draining, limit]);
     if (outcome !== "limit") {
       // The test run only: a test file that leaves work behind without awaiting it becomes visible (log only; the drain
-      // made the run safe), so it can get its own awaitAllDispatchers(). The line's shape is read by
+      // made the run safe), so it can await its work with each registrant's own wait. The line's shape is read by
       // scripts/lib/skipGateReporter.mjs, which lists these per file at the end of the run: change both together.
       if (outcome.size > 0 && caller) {
         const file = /src\/test\/([^:)\s]+)/.exec(caller)?.[1] ?? "an unknown test file";
         const jobs = [...outcome.values()].reduce((a, b) => a + b, 0);
         const byName = [...outcome].map(([name, n]) => `${name}: ${n}`).join(", ");
-        log.warn("tests", `pool.end() waited for ${jobs} background job(s) in ${file} [${byName}]; await them in the test (awaitAllDispatchers)`);
+        log.warn("tests", `pool.end() waited for ${jobs} background job(s) in ${file} [${byName}]; await them in the test with each one's own wait (dispatcher: awaitAllDispatchers, outbox: awaitOutboxDrains, version-statistics: awaitVersionStatistics)`);
       }
     } else {
       const waiting = [...registered].map(([name, d]) => [name, d.pending()] as const).filter(([, n]) => n > 0);

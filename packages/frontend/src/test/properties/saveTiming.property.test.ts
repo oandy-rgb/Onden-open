@@ -960,6 +960,13 @@ describe("save path under random timing", () => {
     C.failPermanent(0), C.type({ kind: "append", k: 0 }),
   ], /#S4/);
 
+  // Nightly 2026-12-12, PROPS_SEED=335199853 PROPS_RUNS=5000 (found at run 1020), still open. Invariant S4: with no other writer the server
+  // never merges a save of this device. Likely cause: after a 501-character title and a body over the cap are both refused by the app,
+  // the autosave after the body was evicted from memory is sent on a base the server has already moved past (same family as the S4 cases below).
+  regression("nightly 2026-12-12: offline, typing, body evicted, a 501-character title, a body over the cap, autosave: merged with no other writer (seed 335199853)", [
+    C.offline(), C.type({ kind: "insert", k: 0 }), C.evict(), C.longTitle(), C.typeTooLong({ kind: "delete", k: 4 }), C.tick(),
+  ], /#S4/, true);
+
   // Red on main 48f861028 and after, every time (the task of fix/save-in-flight-across-reload): one person typing, and the
   // next save was sent on top of the text the server had refused, so the server merged it "with another writer". Real.
   regression("type, reload, type, request #0 refused (422): #S4", [C.type({ kind: "append", k: 0 }), C.reload(), C.type({ kind: "append", k: 0 }), C.failPermanent(0)], /#S4/);

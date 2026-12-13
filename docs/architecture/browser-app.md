@@ -1,6 +1,6 @@
 # 瀏覽器版：不用伺服器的試用版（第 2、3、4 批）
 
-> 狀態：現行（最後確認 2026-12-09；開機順序見 §1.1；存檔只寫改過的部分見 §4；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
+> 狀態：現行（最後確認 2026-12-13；開機順序見 §1.1；存檔只寫改過的部分見 §4；記憶體與 WAL 見 §4.1；盲測修正批見 §16；環境能做什麼見 §19；當業主自己的裝置之一見 §20）。第 2 批（能用）、第 3 批（可以給朋友用，§12）與第 4 批（圖片與檔案，§14）已實作並測試（Chromium 桌機與手機視窗實跑；WebKit／iOS 沒有跑，原因見 §15）。
 > 地基是[可攜後端](portable-backend.md)（第 1 批，PR #1157）；實驗與數字的來源是 [browser-trial](../research/browser-trial/README.md)。
 > iPhone 真機要做的檢查：[browser-app-ios-checklist.md](browser-app-ios-checklist.md)。第 4 批做了圖片與檔案（§14）；沒做的（WebKit 實跑等）在 §15。
 > 涵蓋：packages/backend/src/browser/**, packages/backend/browser-shims/**, packages/frontend/src/browserApp/**, packages/frontend/browser-sw/media-sw.js, scripts/build-browser.mjs, scripts/deploy-browser.mjs, scripts/browserReleaseScan.mjs
@@ -179,7 +179,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | 單一請求內容超過 16 MiB（日誌不收） | 該次修改在下一次存檔之前（**最多約 2 秒**）若行程被殺就會丟；頁面狀態的 `journalSkipped` 會記次數，診斷資訊也列出 | 日誌不存大內容；一般筆記遠小於此 |
 | 瀏覽器沒有 IndexedDB 可用（極少數無痕模式） | 修改後立刻關頁可能丟最後 0.5 秒左右；行程被殺最多約 2 秒＋一次存檔的寫入時間 | 沒有日誌（日誌與 IndexedDB 的存放處都要 IndexedDB），只剩 OPFS 的存檔；診斷資訊的「修改紀錄」寫「關」 |
 | 重放時某個請求被後端拒絕（例如重放時目標已不存在） | 那一項；伺服器回 4xx 的視為原本就被拒絕（不算遺失），只有 5xx 或例外才算「無法套用」，會在開機時回報（`recoveryFailed`） | 重放是依目前狀態再跑一次，沒有保證每一項都能成功 |
-| 還原備份剛結束就關頁 | **0**（盲測修正批起）：還原結束時 worker 在持有佇列的同一個工作內存一份副本（`saveLoop.flushInJob`），頁面的進度查詢排在後面，所以聽到「完成」時結果已在瀏覽器的儲存空間 | 還原的各步驟不進日誌（上傳只存在記憶體，重放時找不到），所以靠這份「結束時存一次」，不靠 0.5 秒的閒置存檔 |
+| 還原備份剛結束就關頁 | **0**（盲測修正批起）：還原結束時 worker 在持有佇列的同一個工作內存一份副本（`saveLoop.flushInJob`），頁面的進度查詢排在後面，所以聽到「完成」時結果已在瀏覽器的儲存空間；存不下時（存檔失敗：滿了、被擋；和帶入另一台的檔案同一個判斷 `copyIsStored`。本來就不留副本的——臨時工作階段、沒有可用的儲存空間——不算失敗，照常說完成），查詢聽到的不是完成而是 `restore_not_kept`，畫面說重新載入會回到還原前（`browser/restoreKept.ts`，issue #2028） | 還原的各步驟不進日誌（上傳只存在記憶體，重放時找不到），所以靠這份「結束時存一次」，不靠 0.5 秒的閒置存檔 |
 | 清除網站資料、換瀏覽器／裝置、Safari 7 天沒互動的 ITP 清除 | **全部**（沒有伺服器副本；日誌與副本都在同一個瀏覽器的儲存空間裡） | 所以「下載備份」常駐、會提醒（§12.3）；介面不叫它「已同步」 |
 
 第 2 批的寫法（沒有日誌時）留作對照：修改後立刻重新整理，Chromium 實測會丟那次修改；2 秒後重新整理則保住。
@@ -390,7 +390,8 @@ npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # �
 - 每份副本在**與製作副本同一個佇列工作內**記下「已執行完的最後一筆日誌編號」；副本寫入成功後才把日誌裁到那個編號。所以日誌裡「副本之後」的紀錄界線是精確的，重放不會把已在副本裡的修改再做一次。
 - 開機時（副本載入、遷移之後）依序重放編號大於副本 `journalSeq` 的紀錄；重放的請求帶著原本的標頭（包含既有的冪等鍵），所以即使界線有誤，後端自己的冪等機制也是第二道保護。重放用的是目前的狀態再跑一遍：伺服器 4xx 視為原本就被拒絕，只有 5xx／例外算「無法套用」並回報。編號在副本的 `journalSeq` 之上繼續累加（日誌被裁空後也不會與舊編號衝突）。
 - 重放完（或升級完）立刻存一份副本，再讓頁面開始；頁面顯示「找回了頁面關閉前最後的 N 項修改」。
-- **限制**：重放不保證每一項都能套用（§4 的表）；伺服器產生、後面請求又引用的 ID，重放時會是新的（Onden 的前端幾乎都由客戶端產生 ID，沒有逐一驗證）。Safari 不支援 `durability` 選項，iOS 上「日誌落盤」要靠實機確認。
+- **重放用同一個 ID**：重放是把請求再跑一次，後端當場產生的東西（新列的 ID）也會再產生一次，但頁面已經拿到第一次回答的 ID 在用（打開 `?node=<id>`、接著存檔）。所以「呼叫者可以指定新列 ID、不指定就亂數產生」的建立請求（`POST /api/nodes`、`/api/nodes/:id/duplicate`、`/api/edges`、`/api/canvases`、`/api/tasks`、`/api/nodes/:id/tasks`、`/api/tasks/focus`），沒帶 `id` 時 worker 在記進日誌、執行**之前**先補一個（`journal.ts` 的 `withCallerId`），第一次執行與重放做出同一列。App 送這幾種時本來就帶 ID；會缺的是直接呼叫 API 的（2026-12-13 手機節點的端對端測試這樣建筆記、馬上重新載入，打開原本的 ID 是 404，`browserJournalReplayIds.integration.test.ts`）。標籤不補：沒帶 ID 時每次都得到同一個 ID（`tagWrites.ts`），補亂數反而會變。
+- **限制**：重放不保證每一項都能套用（§4 的表）。路由不收客戶端 ID、由伺服器亂數產生的建立，重放時仍會是新的 ID，而 App 自己就會送這幾種、之後又用回答的 ID：檢視（`POST /api/nodes/:id/views`、`/api/tags/:tagId/views`，之後 `PATCH …/views/:viewId`）、空間（`POST /api/spaces`，之後 `PATCH /api/spaces/:id`）、段落獨立成子筆記（`POST /api/nodes/:id/block-to-child`，父筆記內文引用子筆記的 ID）。在「已回答、還沒存成副本」的那一段重新載入，頁面手上的 ID 會找不到。要修得讓這些路由收客戶端 ID，另案追蹤。
 - 冒煙必過項（`smoke.mjs` §2）：頁面的「立刻存檔」訊息被丟掉（模擬行程被殺前沒機會存檔）、寫入收到回覆後**立刻**重新整理，筆記仍在；連續兩次寫入也都各剩一則（不重複）。
 
 ### 12.3 持久儲存、備份與還原
@@ -548,7 +549,7 @@ interface MediaFiles {
 - 「登出」按鈕在試用版仍看得到（worker 回成功但什麼都不做，第 2 批的設計）。
 - 多分頁同時使用仍只允許一個；PGlite `opfs-ahp://`、SharedWorker、`pgcrypto` 瘦身（省 1.1 MiB）都沒做。
 - 還原備份沒有大備份的壓力測試；還原期間佇列被持有（§12.3）。
-- 重放日誌時，伺服器產生的 ID 若被後續請求引用會對不上（§12.2）；沒有逐一驗證每一種寫入。
+- 重放日誌時，檢視、空間、段落獨立成子筆記的建立由伺服器亂數產生 ID，重放後和頁面手上的對不上（§12.2）；沒有逐一驗證每一種寫入。
 - 發布 repo 沒有建、沒有推（照指示）；`--report-url` 沒有預設值。
 
 ## 16. 盲測修正第 2 批：離開前一定落地、完成就是真的存好、試用版說實話（2026-11-02）
@@ -654,7 +655,7 @@ interface MediaFiles {
 瀏覽器版沿用正式版的整個前端，卻沒有「這個環境能做什麼」的判斷，所以正式版的登出與成員確認閘門也跟著出現。
 
 - **一個入口**：`lib/hostCapabilities.ts` 的 `hostCan("accounts" | "members" | "membershipCheck")`。依據是殼在掛上 app **之前**
-  宣告的 `declareLocalOnlyHost()`（`lib/localOnlyStatus.ts`；`BrowserAppShell.tsx` 在接上 fetch 橋之後呼叫，一般與臨時使用都算）。
+  宣告的環境種類（2026-12-13 起是 `declareHost("localTrial")`，同一個檔；`BrowserAppShell.tsx` 在接上 fetch 橋之後呼叫，一般與臨時使用都算；見 §21）。
   不用 `localOnlyStatus` 的狀態列本身：它要等 `TrialNotice` 延後載入後才設，同步引擎開機第一次檢查時還不知道。
 - **成員確認閘門：本機版不啟動**（不是「保證放得下來」）。理由：這裡只有一個人，沒有人的權限會變，閘門擋不住任何人；
   而「保證放得下來」得證明每一條讓檢查失敗的路徑都會收斂，正是這次沒做到的事。做法是在閘門唯一的開關
@@ -667,3 +668,68 @@ interface MediaFiles {
   （`e2e/browser-app/localEditionNoGate.mjs`，Chromium 與 Pixel 5 視窗；修前紅、修後綠）。
 - **還沒接上的**（下一步）：設定裡的「空間與成員」頁內的成員、邀請、轉移擁有權（空間本身本機版仍要用，入口保留）；邀請連結的領取畫面；
   側欄與空間晶片的「成員」按鈕；存取被移除的通知；推播提醒的設定列；伺服器網址設定；AI 的連線碼與 MCP。
+
+## 20. 當業主自己的裝置之一（傳輸第 11 批，2026-12-12）
+
+[傳輸提案](proposals/own-node-transport-2026-11-22.md)第 3.3 節、第 6 節第 11 列；[手機節點提案](proposals/phone-pglite-node-2026-11-30.md)第 6 節第 4 步。
+瀏覽器版和桌面版跑同一份配對、加入、交換、排程與退避（`services/peerJoin.ts`、`peerExchange.ts`、`peerSchedule.ts`），只有「主機」不同，不同的地方全在 `browser/peerNode.ts`：
+
+- **開關預設關**：沿用 `ONDEN_PEER_TRANSPORT`，在**建置時**決定（`scripts/build-browser.mjs` 把它寫進 worker，`browser/env.ts` 讀）。一般建置沒設就關；
+  開著時一樣受永久刪除重做第 1–6 批的啟動檢查（`transportStartProblem`）：伺服器遇到會停止啟動，瀏覽器版改成**把開關關掉並記一行錯誤**（頁面打不開對誰都沒幫助）。
+  這個判斷在開機**第一步**做（`settlePeerSwitch`），在決定放不放範例筆記之前：開關一開，加入畫面就「提供加入」，第一次打開不放範例；不准啟動的建置因此仍然有範例。
+  `--peer-test` 另建一份 `dist-browser-peer-test`，帶測試專用的變數，只給 `e2e/browser-app/peerNode.mjs` 用，**不是要發布的那一份**。臨時使用（`?temp=1`）一律不是裝置。
+- **一個佇列**：worker 所有工作都經同一個佇列（§3）。交換在每一步之間要等伺服器回答（最久到該次呼叫的時限），不能佔著佇列等：
+  排程的工作用 `ownSteps`（`backgroundJobs.ts`），每個資料庫步驟各自經佇列（`runOnHost`）、打給伺服器的呼叫在步驟之間、佇列外；
+  頁面的「現在同步」由 `peerNode.ts` 在佇列外回答（`peerJoin.ts` `exchangeFromOwnPage`，步驟同樣各自經佇列）。加入畫面的其他路由照一般請求在佇列裡：
+  配對是短呼叫；收快照本來就要擋住其他寫入（和「從另一台裝置帶過來」一樣）。
+- **記憶體優先**：資料庫在存檔迴圈寫出之前只在記憶體（§4）。三個地方先寫出再往下走（`peerJoin.ts` `useDurableWrites`）：要送出的輪替碼（分頁被殺後回來的副本少了它，
+  伺服器會當成第二份副本：`services/peerTurn.ts`）、領到的憑證、收完快照之後告訴伺服器切點之前（先說了、副本卻沒留下，這台回來是空的，伺服器不會再給快照）。
+  加入在這裡記下之後也先寫出（畫面不會在重新整理後退回「已加入、還沒收筆記」）。存不下來（無痕視窗、空間滿）就拒絕（`peer_copy_not_kept`），什麼都不送；排程把它當成連不上那樣退避重試（空間可能自己空出來），畫面說「這個瀏覽器沒辦法存下你的筆記（無痕視窗或空間不夠）……能存下之後會自動繼續」。
+  再按一次「收下筆記」時（切點已在記憶體、不再拿快照），也是先寫出才告訴伺服器。
+- **加入畫面的請求不進寫入日誌**（`journal.ts` `isJournaled`）：它們是和伺服器的對話，不是編輯；留在日誌裡，下次打開會在業主不知道時重新配對或加入
+  （e2e 抓到的：收完快照後分頁被殺，下次打開時日誌重放了「加入」）。要撐過關分頁的，靠上一點的「先寫出」。
+- **背景工作的寫入也存檔**：worker 的工作執行器在每個工作之後問一次存檔迴圈（`afterJob`）。之前背景工作（派送、週期任務）寫的東西要等下一個請求才算「沒存」，
+  分頁在那之前關掉，關閉前的存檔會以為沒東西要存。
+- **分頁中途關掉**：下次打開時接著做——送出的輪替碼已經留下，再送一次；加入已在這裡做完的，只再告訴伺服器一次切點；正在收的包經收件匣分段收
+  （`peerExchange.ts` `thisDevice` 用 `receiveChangeBundle`，傳輸第 9 批收尾），存下的副本裡是上一次存檔時的收件匣，所以瀏覽器版是裝置時也跑「接著收」的週期工作
+  （`services/stampedJoin.ts` `startResumingReceivedChangeBundles`，和 `server.ts` 同一個；`browser/peerNode.ts` `startPeerNode` 在排程之前啟動）：打開時一次，之後每 5 分鐘。
+  頁沒收齊的包放棄、伺服器下次再送；收齊的接著收完。沒有它，收到一半的包會讓之後每一次交換都被拒（`peer_busy`）。這一條讓瀏覽器版成為加入服務的呼叫者
+  （`stampedImport.guard.test.ts` 的只減清單；業主 2026-12-13 決定，PR #2631）。守門 `browserPeerInbox.guard.test.ts` 看 `startPeerNode` 的程式（不看註解）有沒有啟動它。
+  一輪接著收在 worker 的佇列裡跑完（和交換裡收包那一步一樣，收的期間頁面的請求等它），跑完存檔。
+  關分頁時**不**推最後一次（桌面版關掉前那一次在瀏覽器沒有對應：頁面關閉時不能等網路），下次打開的第一次交換送出。
+- **不在瀏覽器版的**：整份留下後重新加入、列出不同的筆記（`peerRejoin.ts` 動磁碟上的資料夾）、把有外部效果的工作移到這台（`dutyNode.ts`；那些工作要伺服器）——
+  `routes/peer.ts` 只在桌面版掛。設定頁的「我的裝置」列在瀏覽器版只顯示同步狀態與「現在同步」。
+- **伺服器那一端**：瀏覽器版的請求是跨來源的，伺服器的 `CORS_ORIGIN` 要列出瀏覽器版的來源（傳輸提案第 2.1 節），否則瀏覽器讀不到回答；
+  帶裝置憑證的請求不受來源檢查，配對的兩條公開路由（`pair/request`、`pair/collect`）沒有憑證，也靠同一個設定放行。
+
+驗證（2026-12-12，雲端容器，Chromium 桌機視窗）：`node scripts/build-browser.mjs --peer-test` 之後 `node e2e/browser-app/peerNode.mjs`：一個中心行程（`server.ts`，記憶體 PGlite）、
+Chromium 跑的瀏覽器版、中間一個可注入故障的代理；跑配對、加入（中途切斷、收完快照後分頁被殺）、交換（佇列外、交換中分頁被殺）、批 9 的故障（拉的回答切斷、推送兩次、頁順序反過來、
+伺服器時鐘快或慢 11 分鐘）、排程自己送、被移除後被拒。`src/test/peerScheduleHostQueue.test.ts`：排程等伺服器時頁面請求照常回答（改前卡住）。
+**沒有做的**：手機與平板實機；WebKit；中心用真 Postgres（桌面版的兩行程測試有）；中心被還原後瀏覽器版的路甲、路乙；`online` 事件觸發交換。
+
+## 21. 本機節點＋帳號（2026-12-13，開關預設關）
+
+[本機節點＋帳號模式](proposals/local-node-account-mode-2026-12-07.md)第 11 節的第一張；[手機節點提案](proposals/phone-pglite-node-2026-11-30.md)第 6 節第 5 步。§20 的瀏覽器版加入業主的伺服器之後，
+頁面仍是「試用版」：沒有帳號與成員的畫面，頁面那一端還開著一份 sql.js 鏡像與待送佇列（§1 的表）。這一節讓它變成第三種頁面。
+
+- **三種頁面**：`lib/hostCapabilities.ts` 的 `HostKind`（`server`、`localTrial`、`localNode`），只有殼在掛上 app 之前 `declareHost` 一次；能力表多了 `deviceSync`、`worksOffline`。
+  `localNode`：有帳號、有成員、沒有成員確認閘門（沒有頁面副本可核對）、和中心交換。
+- **怎麼變成 `localNode`**：只有用 `--local-node` 建置的那一份（`scripts/build-browser.mjs`；`--peer-test --local-node` 另放 `dist-browser-node-test`，給 e2e）。殼在 worker 起來之後問
+  `/api/peer/hub`，答 `joined` 才是 `localNode`，其餘（還沒配對、配對了還沒收筆記、交換開關關著）照試用版（`browserApp/hostKind.ts`）。這種建置不先畫頁面副本（§1.1）：
+  掛上之前要先知道是哪一種。**還沒做**：拿不到 `persist()` 時不當節點（設計第 7 節，5e）。
+- **不開 sql.js**：`lib/localCopyState.ts` 多一個狀態 `keptByNode`，頁面種類決定、整頁不變；`lib/localDb.ts` 不啟動它的 worker（sql.js 只在那個 worker 裡）。
+  寫入走既有「沒有副本」的路：不排佇列，直接送給這台的後端，它答應就算存好（worker 的日誌寫好才回答，§16）。「讓副本跟上」的呼叫直接算做完、只有副本才有的清單是空的，
+  所以存檔後不會跳「本機副本無法更新」；讀筆記的呼叫拒絕，呼叫者改問 `/api`（就是這台）。守門：`src/test/guards/localNodeNoSqlJs.guard.test.ts`
+  （用 sql.js 的檔只被那個 worker 載入、worker 只在一處啟動、節點頁的呼叫一個 worker 都不起、只有殼宣告種類）。
+- **斷網照寫**：`lib/data/connectivity.ts` 在節點頁不跟瀏覽器的 online／offline 事件（它們說的是網路，不是這台的後端），寫入不會因為斷網被當成「離線、排隊」。
+- **狀態列**：`browserApp/NodeNotice.tsx`（取代試用版的 `TrialNotice`）。worker 的存檔狀態說「存在這台了沒」，`/api/peer/hub` 的交換狀態說「送到伺服器了沒」；頁面看到的最後一次修改比上次交換晚，
+  就說「已存在這台，還沒送到伺服器與其他裝置。」，交換過了說「已存在這台，也送到伺服器了。」，連不上或被拒時另加 §20 的那句原因。送出靠排程「寫完停 5 秒就交換」（`services/peerSchedule.ts`），不用按「現在同步」。
+  **還沒做**：筆數（後端的 `PeerHubSync.unsent`，設計 5c）。
+- **還沒做（後續幾張，順序在設計第 11 節）**：帳號畫面顯示的是這個瀏覽器的本機帳號（「我」），成員清單才是中心的人；登出後重新載入，worker 會再登入同一人（5d：帳號分區用中心網址、登出的意思）；
+  `WriteResult` 改名與「本機後端提交算保存確認」的硬規則（5b，要業主答設計第 10 節第 9 題）；`onlineWrite` 與搜尋的離線判斷；被拒的輸入改存別處（今天存在 SQLite，節點頁只留在記憶體與 localStorage）；
+  桌面版與 Android 外殼的宣告。
+
+驗證（2026-12-13，雲端容器）：`node scripts/build-browser.mjs --peer-test --local-node` 之後 `node e2e/browser-app/localNodeAccount.mjs`，Chromium 模擬 Pixel 5 的視窗與觸控（**不是實機**）：
+加入前是試用版且開著 sql.js（對照）；加入並重開後沒有 sql.js 的 worker 與檔案、沒有成員確認請求；帳號選單有「登出」、成員頁列出中心的人；在筆記裡打字存進這台的後端，狀態列先說還沒送，
+不按同步也在 45 秒內到中心、狀態列改說送到了，過程沒有存檔錯誤提示（修前有兩則）；斷網時打字照存、狀態列說還沒送，網路回來後到中心。
+

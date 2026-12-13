@@ -8,30 +8,105 @@ import { cleanup, render, screen } from "@testing-library/react";
 vi.mock("../lib/accountSession", () => ({ useAccountSession: () => ({ user: { id: "u1", name: "我", email: "me@this-browser.onden" } }) }));
 vi.mock("../lib/capabilities", () => ({ useIsOwner: () => true }));
 
-import { hostCan } from "../lib/hostCapabilities";
-import { declareLocalOnlyHost } from "../lib/localOnlyStatus";
+import { declareHost, declareStorageKept, hostCan, hostKind } from "../lib/hostCapabilities";
+import { browserHostKind, pageFor } from "../browserApp/hostKind";
 import { getAppState, resetAppState, setMembershipGated } from "../lib/appStore";
 import AccountPanel from "../components/AccountPanel";
 import { SignOutSetting } from "../settings/AccountSetting";
 import { SETTINGS } from "../settings/registry";
 
-afterEach(() => { cleanup(); declareLocalOnlyHost(false); resetAppState(); });
+afterEach(() => { cleanup(); resetAppState(); });
 
 describe("what this environment can do", () => {
   it("a page with a server has accounts, members and the membership check", () => {
-    expect([hostCan("accounts"), hostCan("members"), hostCan("membershipCheck")]).toEqual([true, true, true]);
+    expect(hostKind()).toBe("server");
+    expect([hostCan("accounts"), hostCan("members"), hostCan("membershipCheck"), hostCan("deviceSync"), hostCan("worksOffline")]).toEqual([true, true, true, false, true]);
   });
 
   it("the local edition has none of them once its shell declared it", () => {
-    declareLocalOnlyHost();
+    declareHost("localTrial");
     expect([hostCan("accounts"), hostCan("members"), hostCan("membershipCheck")]).toEqual([false, false, false]);
+  });
+
+  it("one of the owner's devices (localNode) has accounts and members, syncs with the server, and has no membership check", () => {
+    declareHost("localNode", "https://onden.example.ts.net");
+    expect(hostKind()).toBe("localNode");
+    expect([hostCan("accounts"), hostCan("members"), hostCan("membershipCheck"), hostCan("deviceSync"), hostCan("worksOffline")]).toEqual([true, true, false, true, true]);
+  });
+
+  it("only a device changes its people on the server's page, and it is declared with that server's address", () => {
+    expect(hostCan("managePeople")).toBe(true);
+    expect(() => declareHost("localNode")).toThrow();
+    declareHost("localNode", "https://onden.example.ts.net");
+    expect(hostCan("managePeople")).toBe(false);
+  });
+
+  // owner 2026-12-13 (PR #2639 comment 7670193482): a commit by this device's backend is the third save confirmation, only on a
+  // localNode page whose storage the browser promised to keep
+  it("a commit here counts as kept only on a localNode page with the browser's promise (true; not false, not null, not unasked)", () => {
+    expect(hostCan("keepsSavesHere")).toBe(false);
+    declareStorageKept(true);
+    expect(hostCan("keepsSavesHere")).toBe(false); // a server page: the server's acceptance is its confirmation
+  });
+
+  it.each([[true, true], [false, false], [null, false], [undefined, false]] as const)("localNode with persist() answering %s → keepsSavesHere %s", (answer, kept) => {
+    declareHost("localNode", "https://onden.example.ts.net");
+    if (answer !== undefined) declareStorageKept(answer);
+    expect(hostCan("keepsSavesHere")).toBe(kept);
+  });
+
+  it("a server page tells every acceptance as saved, as before (savedFor), and its website save state is unchanged", async () => {
+    const { savedFor } = await import("../lib/data/writeQueue");
+    const { saveStatusKey } = await import("../modules/website/studio/designAutosave");
+    expect(savedFor({ status: "accepted", where: "server" })).toBe(true);
+    expect(savedFor({ status: "accepted" })).toBe(true);
+    expect(savedFor({ status: "queued" })).toBe(false);
+    expect(saveStatusKey("accepted")).toBe("Website changes saved");
+  });
+
+  it("the trial never counts a commit as a confirmation of this kind, even with the promise", () => {
+    declareHost("localTrial");
+    declareStorageKept(true);
+    expect(hostCan("keepsSavesHere")).toBe(false);
+  });
+
+  it("the promise is fixed for the page like its kind: a later answer changes nothing", () => {
+    declareHost("localNode", "https://onden.example.ts.net");
+    declareStorageKept(false);
+    declareStorageKept(true);
+    expect(hostCan("keepsSavesHere")).toBe(false);
+  });
+
+  it("a page does not change kind: the same declaration again is fine, another one throws", () => {
+    declareHost("localNode", "https://onden.example.ts.net");
+    declareHost("localNode", "https://onden.example.ts.net");
+    expect(() => declareHost("localTrial")).toThrow();
+    expect(hostKind()).toBe("localNode");
+  });
+
+  it("the browser version is a device only once the worker says it joined", async () => {
+    const answering = (status: number, body: unknown) => ({ request: async () => new Response(JSON.stringify(body), { status }) });
+    expect(await browserHostKind(answering(200, { state: "joined", hubUrl: "https://hub.example", sync: {} }))).toEqual({ kind: "localNode", hubUrl: "https://hub.example" });
+    for (const body of [{ state: "none" }, { state: "added", hubUrl: "x" }, { state: "pairing" }, { state: "joined" }, null, "joined"]) expect((await browserHostKind(answering(200, body))).kind).toBe("localTrial");
+    // the transport switched off in the worker (no such route), or no answer at all
+    expect((await browserHostKind(answering(404, { state: "joined", hubUrl: "https://hub.example" }))).kind).toBe("localTrial");
+    expect((await browserHostKind({ request: async () => { throw new Error("gone"); } })).kind).toBe("localTrial");
+  });
+
+  it("a joined browser is a device only with the browser's promise to keep its data; refused or unknown, the page is only a way to the server", () => {
+    const joined = { kind: "localNode" as const, hubUrl: "https://hub.example" };
+    expect(pageFor(joined, true)).toEqual(joined);
+    expect(pageFor(joined, false)).toEqual({ kind: "onlineOnly", hubUrl: "https://hub.example", persisted: false });
+    expect(pageFor(joined, null)).toEqual({ kind: "onlineOnly", hubUrl: "https://hub.example", persisted: null });
+    // the trial is the trial whatever the answer (it says so in its own dialog)
+    for (const answer of [true, false, null]) expect(pageFor({ kind: "localTrial", hubUrl: null }, answer)).toEqual({ kind: "localTrial", hubUrl: null });
   });
 
   it("the membership gate is raised on a server and never in the local edition", () => {
     setMembershipGated(true);
     expect(getAppState().membershipGated).toBe(true);
     setMembershipGated(false);
-    declareLocalOnlyHost();
+    declareHost("localTrial");
     setMembershipGated(true);
     expect(getAppState().membershipGated).toBe(false);
   });
@@ -42,7 +117,7 @@ describe("signing out", () => {
     const { unmount } = render(<AccountPanel onBusyChange={() => {}} onOpenMembers={() => {}} />);
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
     unmount();
-    declareLocalOnlyHost();
+    declareHost("localTrial");
     render(<AccountPanel onBusyChange={() => {}} onOpenMembers={() => {}} />);
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
     // The person's own spaces are still managed from here (members inside that screen are the next step).
@@ -53,7 +128,7 @@ describe("signing out", () => {
     const { unmount } = render(<SignOutSetting />);
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
     unmount();
-    declareLocalOnlyHost();
+    declareHost("localTrial");
     render(<SignOutSetting />);
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
@@ -62,7 +137,15 @@ describe("signing out", () => {
     const row = SETTINGS.find((s) => s.id === "account.sign_out")!;
     const ctx = {} as Parameters<NonNullable<typeof row.show>>[0];
     expect(row.show?.(ctx) ?? true).toBe(true);
-    declareLocalOnlyHost();
+    declareHost("localTrial");
     expect(row.show?.(ctx) ?? true).toBe(false);
+  });
+});
+
+describe("signing out on one of the owner's devices", () => {
+  it("is offered, as on a server (the account screens are there; what signing out keeps is a later step)", () => {
+    declareHost("localNode", "https://onden.example.ts.net");
+    render(<SignOutSetting />);
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 });

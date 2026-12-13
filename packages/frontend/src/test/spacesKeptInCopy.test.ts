@@ -6,6 +6,7 @@ import { openWorker, reopen, rpc } from "./helpers/localDbWorkerHarness";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));
 vi.mock("../lib/indexedDbStorage", () => ({
+  idbIsStale: async () => false,
   idbLoad: async () => disk.bytes,
   idbSave: async (bytes: ArrayBuffer) => { disk.bytes = bytes; },
 }));

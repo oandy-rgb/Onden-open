@@ -16,6 +16,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { pushNoteToBackup } from "../services/githubBackup.js";
+import { gitBlobSha } from "../utils.js";
 import type { CreateOrUpdateFilesClient } from "../modules/website/publishing/types.js";
 
 const ENV_KEYS = [
@@ -34,8 +35,15 @@ afterEach(() => {
   }
 });
 
-function client(impl: CreateOrUpdateFilesClient["createOrUpdateFiles"]): CreateOrUpdateFilesClient {
-  return { createOrUpdateFiles: impl };
+/** A client whose repository holds no file yet (getContent answers 404, as GitHub does), unless `held` names the file's text. */
+function client(impl: CreateOrUpdateFilesClient["createOrUpdateFiles"], held: Record<string, string> = {}): CreateOrUpdateFilesClient {
+  return {
+    createOrUpdateFiles: impl,
+    rest: { repos: { getContent: async ({ path }) => {
+      if (!(path in held)) throw Object.assign(new Error("Not Found"), { status: 404 });
+      return { data: { type: "file", sha: gitBlobSha(held[path]!) } };
+    } } },
+  };
 }
 
 describe("pushNoteToBackup — failures are surfaced, not swallowed", () => {
@@ -115,5 +123,60 @@ describe("pushNoteToBackup — failures are surfaced, not swallowed", () => {
     await pushNoteToBackup(`${space}/日記.md`, "x", "NODE_UPDATED", ok);
     await pushNoteToBackup("a/b/c.md", "x", "NODE_UPDATED", ok);
     expect(paths).toEqual(["notes/論文筆記.md", "notes/論文筆記-2.md", `notes/${space}/日記.md`, "notes/a_b_c.md"]);
+  });
+});
+
+// Every one of the owner's nodes queues the push of every save it holds, its own and the ones it took from another node (services/receivedDerivation.ts); the
+// node on duty sends them, and rows a node held while off duty go out once it is on duty (services/outbox.ts `onDutyOnly`). The plugin makes a commit for every
+// call, even of a file that is already there as it is: so a text the repository already holds is not committed again (one commit per change, not per node).
+describe("pushNoteToBackup — a text the repository already holds is not committed again", () => {
+  beforeEach(() => { process.env.GITHUB_BACKUP_TOKEN = "tok"; process.env.GITHUB_BACKUP_REPO = "owner/repo"; });
+
+  it("the same text: no commit; another text, or no file yet: one commit", async () => {
+    const commits: string[] = [];
+    const commit: CreateOrUpdateFilesClient["createOrUpdateFiles"] = async (args) => {
+      commits.push(String(args.changes[0].files["notes/my-note.md"]));
+      return { data: { commit: { sha: "abc123" } } };
+    };
+    const held = { "notes/my-note.md": "# 同一份內文\n" };
+    await pushNoteToBackup("my-note", "# 同一份內文\n", "RECEIVED: my note", client(commit, held));
+    expect(commits).toEqual([]);
+    await pushNoteToBackup("my-note", "# 改過的內文\n", "NODE_UPDATED", client(commit, held));
+    await pushNoteToBackup("my-note", "# 同一份內文\n", "NODE_CREATED", client(commit));
+    expect(commits).toEqual(["# 改過的內文\n", "# 同一份內文\n"]);
+  });
+
+  it("a file over 1 MB: asked for as an object (GitHub's default answer refuses it, 403 too_large); a too_large answer still commits, never a dead backup", async () => {
+    const big = `# 很長的筆記\n${"字".repeat(400_000)}\n`; // over 1 MB in UTF-8
+    const commits: number[] = [];
+    const commit: CreateOrUpdateFilesClient["createOrUpdateFiles"] = async () => { commits.push(1); return { data: { commit: { sha: "abc123" } } }; };
+    // GitHub as documented: files of 1–100 MB come back only in the raw or object form; the default form answers 403 too_large
+    const asGithub = (held: string | null): CreateOrUpdateFilesClient => ({
+      createOrUpdateFiles: commit,
+      rest: { repos: { getContent: async (args) => {
+        if ((args as { mediaType?: { format?: string } }).mediaType?.format !== "object") throw Object.assign(new Error("too_large"), { status: 403, response: { data: { errors: [{ code: "too_large" }] } } });
+        if (held === null) throw Object.assign(new Error("Not Found"), { status: 404 });
+        return { data: { type: "file", sha: gitBlobSha(held) } };
+      } } },
+    });
+    await pushNoteToBackup("big", big, "NODE_UPDATED", asGithub(big));
+    expect(commits).toHaveLength(0);
+    await pushNoteToBackup("big", `${big}改`, "NODE_UPDATED", asGithub(big));
+    expect(commits).toHaveLength(1);
+    // a GitHub that still answers too_large: not known, so it commits as before this check existed
+    const tooLarge: CreateOrUpdateFilesClient = {
+      createOrUpdateFiles: commit,
+      rest: { repos: { getContent: async () => { throw Object.assign(new Error("This API returns blobs up to 1 MB in size"), { status: 403, response: { data: { errors: [{ code: "too_large" }] } } }); } } },
+    };
+    await pushNoteToBackup("big", big, "NODE_UPDATED", tooLarge);
+    expect(commits).toHaveLength(2);
+  });
+
+  it("a failure to read what the repository holds (not a missing file) throws, so the outbox tries again", async () => {
+    const failing: CreateOrUpdateFilesClient = {
+      createOrUpdateFiles: async () => { throw new Error("should not be called"); },
+      rest: { repos: { getContent: async () => { throw Object.assign(new Error("502 Bad Gateway"), { status: 502 }); } } },
+    };
+    await expect(pushNoteToBackup("my-note", "# hi", "NODE_UPDATED", failing)).rejects.toThrow(/github backup push failed.*502/);
   });
 });

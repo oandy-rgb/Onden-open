@@ -29,7 +29,7 @@ import { inTransaction } from "../db.js";
 import { FOREIGN_CLOCK_BOUND_MS } from "./stamps.js";
 import { SYNC_DATA_SHAPE_VERSION } from "./syncDataShape.js";
 import { carriedKeys, readCarriedRows, readStampsOf, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type ScopeFactory } from "./snapshotSql.js";
-import { keyScopeRefs, wholeWorkspace } from "./snapshotTables.js";
+import { goneOutOfScopeSql, wholeWorkspace } from "./snapshotTables.js";
 import { CARRIED_LABELS, GENESIS_STAMP_ORIGIN, UNIT_SOURCES, labelsOf, quote, rowMatchOf, unitTextsSql } from "./stampedMerge/index.js";
 
 /** What a bundle speaks about: every label in CARRIED_LABELS, read at one cut. */
@@ -142,29 +142,17 @@ export function broughtBound(have: Have, label: string, origin: string): number 
   return Math.min(...CARRIED_LABELS.map((l) => haveAt(have, l, origin) ?? 0));
 }
 
-/** The tables a note, a space and a person are rows of (what a ScopeRef names). */
-const HELD_IN = { node: "content_nodes", space: "spaces", person: "actors" } as const;
-
 /**
- * Of `keys`, rows of `src` that are not in the table (gone, or never made here), those the reader's scope leaves out by what their key names: a note, a space or a person
- * this node still holds and the reader may not read (snapshotTables.ts `keyScopeRefs`). Such a row is withheld like one that is there (I5): a position taken off a card of a
- * space the reader is not in must not reach the reader when putting it down did not.
- * A key that names nothing held any more (the note was deleted for good) leaves its row to be sent: the row went with what it hung on, which the reader may have held.
+ * Of `keys`, rows of `src` that are not in the table (gone, or never made here), those the reader's scope leaves out by what their key names (snapshotTables.ts
+ * `goneOutOfScopeSql`, the one rule the snapshot follows too). Such a row is withheld like one that is there (I5): a position taken off a card of a space the reader is
+ * not in must not reach the reader when putting it down did not.
  */
 async function goneOutOfScope(src: (typeof UNIT_SOURCES)[number], workspaceId: string, keys: readonly string[], scopeOf: ScopeFactory): Promise<Set<string>> {
-  const refs = keyScopeRefs(src.table, src.key.map((k) => k.column));
-  if (refs.length === 0 || keys.length === 0) return new Set();
+  if (keys.length === 0) return new Set();
   const params: unknown[] = [workspaceId];
-  const scope = scopeOf(params);
-  const n = src.key.length;
-  // the key's parts as the columns they are ("<column>/<column>…" in key order; the last column holds the rest, so a text that holds a "/" stays whole)
-  const columns = src.key.map((k, i) => `${i === n - 1 ? (n === 1 ? "g.key" : `regexp_replace(g.key, '^([^/]*/){${n - 1}}', '')`) : `split_part(g.key, '/', ${i + 1})`}::${k.type} AS ${quote(k.column)}`);
-  const out = refs.map((r) => {
-    const col = `t.${quote(r.column)}`;
-    return `(EXISTS (SELECT 1 FROM ${HELD_IN[r.kind]} x WHERE x.workspace_id = $1 AND x.id::text = ${col}::text) AND NOT ${scope[r.kind](col)})`;
-  });
-  const r = await snapshotRows<{ key: string }>(
-    `SELECT g.key FROM unnest($${params.push(keys)}::text[]) AS g(key), LATERAL (SELECT ${columns.join(", ")}) t WHERE ${out.join(" OR ")}`, params);
+  const out = goneOutOfScopeSql(src.label, "g.key", scopeOf(params));
+  if (out === "false") return new Set();
+  const r = await snapshotRows<{ key: string }>(`SELECT g.key FROM unnest($${params.push(keys)}::text[]) AS g(key) WHERE ${out}`, params);
   return new Set(r.rows.map((x) => x.key));
 }
 
@@ -182,8 +170,15 @@ const sizeOf = (item: BundleItem) => new TextEncoder().encode(JSON.stringify(ite
  * the sender holds. MUST run inside the read snapshot of the caller (services/stampedBundle.ts `readChangeBundle` opens it, as the actor's, and gives `scopeOf`: the rows the bundle may carry
  * are the rows the actor's snapshot carries, so a node joined by snapshot is never sent a row its snapshot left out).
  */
-export async function readBundlePages(workspaceId: string, have: Have, scopeOf: ScopeFactory, options: { pageBytes?: number; /** test seam: runs between the read of the cut and the read of the stamps (stampedBundleCut.integration.test.ts commits a write there) */ afterCut?: () => Promise<void> } = {}): Promise<ChangeBundlePage[]> {
+export async function readBundlePages(workspaceId: string, have: Have, scopeOf: ScopeFactory, options: {
+  pageBytes?: number;
+  /** labels sent WHOLE, genesis rows included (a label carried after the receiver joined: realignedLabels below) */
+  realign?: readonly string[];
+  /** test seam: runs between the read of the cut and the read of the stamps (stampedBundleCut.integration.test.ts commits a write there) */
+  afterCut?: () => Promise<void>;
+} = {}): Promise<ChangeBundlePage[]> {
   const base = normalizeHave(have);
+  const realign = realignedLabels(options.realign ?? []);
   const budget = options.pageBytes ?? PAGE_BYTES;
   if (!inTransaction()) throw new Error("a bundle is read inside one read snapshot that the caller opened (services/stampedBundle.ts)");
   await refreshSenderStatistics(BUNDLE_READ_TABLES); // a node without autovacuum plans this read on statistics a server would have (spine/senderStatistics.ts)
@@ -209,7 +204,7 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
     const pages: ChangeBundlePage[] = [];
     let items: BundleItem[] = [];
     let bytes = 0;
-    const header = { layer: "changes" as const, dataShape: SYNC_DATA_SHAPE_VERSION, workspaceId, scope: BUNDLE_SCOPE, sender: node, cut, base, upTo: holds, holds, sealing: await sealedSpacesOf(workspaceId) };
+    const header = { layer: "changes" as const, dataShape: SYNC_DATA_SHAPE_VERSION, workspaceId, scope: BUNDLE_SCOPE, sender: node, cut, base, upTo: holds, holds, sealing: await sealedSpacesOf(workspaceId), realign };
     const flush = () => { if (items.length) { pages.push({ ...header, pages: 0, page: pages.length + 1, items }); items = []; bytes = 0; } };
     /** per label and origin, the largest number among the stamps and heads the bundle sends: a node can hold writes of an origin past its `have` of it (a bundle it took stopped
      *  its `upTo` below a write it withheld, I5, and still carried the later ones), and it sends what it holds, so `holds` covers them (or the next node refuses its
@@ -232,8 +227,8 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
         `SELECT s.row_key FROM (
            SELECT row_key, table_name, origin, seq FROM sync_stamps WHERE workspace_id = $1 AND table_name = ANY($2::text[])
            UNION ALL SELECT row_key, table_name, origin, seq FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = ANY($2::text[])) s
-          WHERE s.origin <> 'genesis' AND s.seq > COALESCE(($3::jsonb -> s.table_name ->> s.origin)::bigint, 0)
-          GROUP BY s.row_key ORDER BY s.row_key COLLATE "C"`, [workspaceId, labels, JSON.stringify(base)])).rows.map((r) => r.row_key);
+          WHERE (s.origin <> 'genesis' AND s.seq > COALESCE(($3::jsonb -> s.table_name ->> s.origin)::bigint, 0)) OR s.table_name = ANY($4::text[])
+          GROUP BY s.row_key ORDER BY s.row_key COLLATE "C"`, [workspaceId, labels, JSON.stringify(base), realign])).rows.map((r) => r.row_key);
       for (let at = 0; at < changed.length; at += CHUNK_ROWS) {
         const keys = changed.slice(at, at + CHUNK_ROWS);
         const rows = await readCarriedRows(src.table, workspaceId, rowMatchOf(src, keys), unitTextsSql(src), scopeOf);
@@ -262,7 +257,7 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
             // gone, and its key names a note, space or person this node holds that the reader may not read: withheld as it was while it was there (goneOutOfScope)
             withhold(own);
           } else {
-            // a row that is not in the table: gone for good (its tombstone, and the keys of its JSON columns: the delete trigger leaves theirs), or never made here because it hangs
+            // a row that is not in the table: gone for good (its tombstone, and keys of its JSON columns its delete had not held), or never made here because it hangs
             // on a note this node does not hold (rule 4.9, dbRows.ts): its stamps travel all the same, so every node holds the same writes. A row that IS in the table and
             // out of the reader's scope is withheld (above), and so is a gone row whose key names what the reader may not read (goneOutOfScope). A gone row whose scope
             // only a column outside its key decided (a pointer's target) cannot be judged any more and is sent; a per-space bundle (#1769) must decide its own rule for those.
@@ -283,6 +278,61 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
   }
 }
 
+/**
+ * A label carried LATER than the receiver joined (a version that adds a table to UNIT_SOURCES after a device joined) holds, on each of the two nodes, rows that only
+ * carry genesis stamps: each node gave its rows the genesis stamp when it took up the label (sync_genesis_pass), and genesis stamps never travel by themselves
+ * (the `changed` read above skips them). So that label is REALIGNED once between the two (own-node transport §2.11, last part; N3): one bundle each way that
+ * carries every row of the label, its genesis stamps with it. The merge core does the rest (stampedMerge/README 「一個單位怎麼合」): the same genesis value on both
+ * is one head, not a conflict; two different genesis values both stay, a conflict a person sees; a row only one node had is made on the other, and the receiver lists
+ * it (services/labelRealign.ts). Who decides which labels: the centre, from the labels the device's snapshot carried (sync_peers.served_labels, A3).
+ * The labels, checked (each one a bundle carries, each once) and sorted, as a bundle's header names them; empty for an ordinary bundle.
+ */
+export function realignedLabels(labels: unknown): string[] {
+  const bad = (why: string) => bundleRefused("bundle_malformed", `the labels a bundle realigns are a list of carried labels, each once (${why})`, 422);
+  if (!Array.isArray(labels)) throw bad("not a list");
+  if (!labels.every((l): l is string => typeof l === "string" && CARRIED_LABELS.includes(l))) throw bad("a label a bundle does not carry");
+  if (new Set(labels).size !== labels.length) throw bad("a label twice");
+  return [...labels].sort();
+}
+
+/**
+ * The rows a realigning bundle (its `realign` labels) would MAKE here: rows of those labels the sender holds at genesis (every head of their `*` is a genesis stamp:
+ * the sender had the row before it carried the label) that this node does not hold. Row keys, per label (a label with none is absent). Read in the caller's
+ * transaction or read snapshot, before the bundle is taken: they are the rows the owner is shown as 「多出來的列」 (services/labelRealign.ts). A row made on the sender
+ * after it carried the label is no such row: it has a real creation and would have reached this node by an ordinary bundle as well.
+ */
+export async function realignExtras(workspaceId: string, bundle: Pick<ChangeBundle, "realign" | "items">): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  for (const label of bundle.realign) {
+    const src = UNIT_SOURCES.find((s) => s.label === label);
+    if (!src) continue; // a JSON column's label: its rows are its table's
+    const keys = bundle.items.flatMap((item) => {
+      if (item.kind !== "row" || item.table !== label) return [];
+      const star = item.stamps.filter((st) => st.field === "*");
+      return star.length > 0 && star.every((st) => st.origin === GENESIS_STAMP_ORIGIN && st.heads.every((h) => h.origin === GENESIS_STAMP_ORIGIN)) ? [star[0]!.rowKey] : [];
+    });
+    if (keys.length === 0) continue;
+    const present = await rowsPresent(src, workspaceId, keys);
+    const extra = keys.filter((k) => !present.has(k)).sort();
+    if (extra.length) out[label] = extra;
+  }
+  return out;
+}
+
+/** Of `extras` (realignExtras' answer), the rows that ARE here now: after the take, a row the bundle carried and this node had deleted since it took the label up
+ *  stays deleted (the delete wins), so it is no row the other node added here. Read in the caller's transaction. */
+export async function realignExtrasMade(workspaceId: string, extras: Readonly<Record<string, readonly string[]>>): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  for (const [label, keys] of Object.entries(extras)) {
+    const src = UNIT_SOURCES.find((s) => s.label === label);
+    if (!src || keys.length === 0) continue;
+    const present = await rowsPresent(src, workspaceId, [...keys]);
+    const made = keys.filter((k) => present.has(k));
+    if (made.length) out[label] = made;
+  }
+  return out;
+}
+
 /** The pages of one bundle, put together. Refused when they are not the pages of one bundle (another header, a page missing or twice). */
 export function bundleOf(pages: readonly ChangeBundlePage[]): ChangeBundle {
   const first = pages[0];
@@ -298,6 +348,25 @@ export function bundleOf(pages: readonly ChangeBundlePage[]): ChangeBundle {
   }
   if (seen.size !== header.pages) throw bundleRefused("bundle_page_missing", "a page of the bundle did not arrive", 409);
   return { ...header, items: [...pages].sort((a, b) => a.page - b.page).flatMap((p) => p.items) };
+}
+
+/**
+ * How many rows hold a write of this node (`own`) that a receiver holding `held` (a Have; a label it does not name is held up to 0) does not hold: the same rule
+ * readBundlePages uses to find a bundle's changed rows, for one origin, so it counts the rows the next bundle to that receiver carries. A row counts once however often
+ * it changed. What a device has not sent to its centre yet (services/peerSchedule.ts unsentOf).
+ *    await unsentRowsOf(workspaceId, own, { content_nodes: { [own]: 40 } })   // 3
+ */
+export async function unsentRowsOf(workspaceId: string, own: string, held: Have): Promise<number> {
+  const numbers = CARRIED_LABELS.map((label) => haveAt(held, label, own) ?? 0);
+  // only stamps past the least held of any label can be news: the index on (workspace_id, origin, seq) finds them without the rest
+  const least = Math.min(...numbers);
+  const row = (await snapshotRows<{ n: string }>(
+    `SELECT count(*)::text AS n FROM (
+       SELECT DISTINCT s.table_name, s.row_key FROM (
+         SELECT table_name, row_key, seq FROM sync_stamps WHERE workspace_id = $1 AND origin = $2 AND seq > $3
+         UNION ALL SELECT table_name, row_key, seq FROM sync_stamp_heads WHERE workspace_id = $1 AND origin = $2 AND seq > $3) s
+       WHERE s.seq > COALESCE(($4::jsonb -> s.table_name ->> $2)::bigint, 0)) x`, [workspaceId, own, least, JSON.stringify(held)])).rows[0];
+  return Number(row?.n ?? 0);
 }
 
 /**

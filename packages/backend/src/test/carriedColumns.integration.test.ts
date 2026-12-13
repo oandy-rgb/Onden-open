@@ -23,6 +23,7 @@ const DERIVED: Readonly<Record<string, string>> = {
   "node_attributes.source": "來源只用來決定同一台上誰能蓋過誰，不是內容 (which path wrote an attribute's value decides only which write may replace it on the device that writes; the owner's choice 乙, 2026-12-03; the known limit is in stampedMerge/README.md)",
   "content_nodes.updated_at": "a function of the note's counting stamps (migration 232 sync_updated_at_wall; dbUnits.ts UPDATED_AT_OF_STAMPS): every node works it out from the units it holds",
   "content_nodes.space_id": "the space the note is in: worked out from the written space (the unit `space`) and the tree, by the writer and after every write-back (dbRows.ts deriveNoteSpaces)",
+  "content_nodes.trashed_with": "the 4.9 view (migration 300): worked out from the rows this node holds, on the tree after the 4.10 cut (dbRows.ts showTrashView, after every merge and every delete, restore or purge here). A snapshot carries the source's value: the receiver then holds the same rows, so it is the value it would work out itself (stampedTrashView.integration.test.ts, the node that joins later)",
   "content_nodes.created_at": "a restored note gets the time its backup recorded (services/backupRestore.ts stampTimes) in the batch transaction that makes it, so its creation carries it",
   "content_nodes.anchor_form": "this node's own progress of turning `^id` markers into anchors (services/blockIdMigration.ts): what the conversion changes is the body, a unit",
   "spaces.deleted_at": "worked out from the written deletion (written_deleted_at, the unit `deleted`, migration 218) on every node",
@@ -36,10 +37,13 @@ const DERIVED: Readonly<Record<string, string>> = {
 /** Carried columns some code writes after the row was made that are neither a unit nor derived: a write of them does not reach the person's other device.
  *  Each is a known gap with why it is left for now (spine/stampedMerge/README.md 「接上傳輸前必須完成」 names them). Only shrinks. */
 // ratchet:list n11-not-a-unit-yet
-const NOT_A_UNIT_YET: Readonly<Record<string, string>> = {
-  "workspaces.home_node_id": "the workspace's home note (settings): the workspaces row has no unit of its own for it yet, so a home note chosen on one device stays there",
-  "workspaces.owner_actor_id": "the owner: in the first phase only the owner's own devices exchange (a workspace with other members is refused, peer_assumption_members), and a transfer needs another member",
-  "content_nodes.reserved_key": "a tag claimed as a reserved one (services/reservedTags.ts) when this node reads its site settings: each node claims by the same rule, but the claim itself does not travel",
+const NOT_A_UNIT_YET: Readonly<Record<string, string>> = {};
+
+/** Carried columns some code writes after the row was made that are each node's own, not a unit and not derived from units: a write of them stays on the node
+ *  that made it, and each names the guard that keeps two nodes that exchange from ever holding different values of it. */
+// ratchet:list n11-per-node
+const PER_NODE: Readonly<Record<string, string>> = {
+  "workspaces.owner_actor_id": "the owner changes only through an ownership transfer (services/ownerTransfer.ts: the only writer this scan finds, refused by the database otherwise, migration 128), whose new owner must be another person who has signed in; while another person is in the workspace no device exchanges (services/peerExchange.ts A2, peer_assumption_members, test 「A2: another person」 of peerExchange.integration.test.ts); a hand-over on a centre removes every device the previous owner added, and a device that joined a centre refuses one (services/peerAdmission.ts removeDevicesOfPreviousOwner, joinedACentre; test/ownerTransferDevices.integration.test.ts): two nodes that exchange hold the owner the device joined under",
 };
 
 const SRC = join(import.meta.dirname, "..");
@@ -161,12 +165,12 @@ function nonUnitWrites(texts: readonly { at: string; text: string }[], carried: 
   return writes;
 }
 
-/** The writes no list accounts for: neither a unit nor derived, in no source's ownColumns, not named in NOT_A_UNIT_YET. */
-function unaccounted(writes: readonly Write[], derived = DERIVED, notYet = NOT_A_UNIT_YET): string[] {
+/** The writes no list accounts for: neither a unit nor derived, in no source's ownColumns, not named in PER_NODE. */
+function unaccounted(writes: readonly Write[], derived = DERIVED, perNode = PER_NODE): string[] {
   return [...new Set(writes.filter((w) => {
     const [table, column] = w.column.split(".") as [string, string];
     const src = UNIT_SOURCES.find((s) => s.table === table)!;
-    return !(w.column in derived) && !(w.column in notYet) && DERIVED_PER_NODE_COLUMNS[table]?.[column] === undefined && !(src.ownColumns ?? []).includes(column);
+    return !(w.column in derived) && !(w.column in perNode) && !(w.column in NOT_A_UNIT_YET) && DERIVED_PER_NODE_COLUMNS[table]?.[column] === undefined && !(src.ownColumns ?? []).includes(column);
   }).map((w) => `${w.column} (${w.at})`))].sort();
 }
 
@@ -191,14 +195,15 @@ async function codeTexts(): Promise<{ at: string; text: string }[]> {
 }
 
 describe.skipIf(!isTestDb)("N11: a carried column some code writes after its row was made is a unit or derived (found in the code)", () => {
-  it("every such write is a unit's, derived with why, a source's own column, or a gap named in NOT_A_UNIT_YET; and each list names only columns written so", async () => {
+  it("every such write is a unit's, derived with why, a source's own column, or each node's own with its guard (PER_NODE); and each list names only columns written so", async () => {
     const carried = await carriedColumns();
     const writes = nonUnitWrites(await codeTexts(), carried);
     expect(unaccounted(writes), "a carried column written after its row was made: make it a unit, or say in DERIVED why it need not travel").toEqual([]);
     const written = new Set(writes.map((w) => w.column));
     expect(Object.keys(DERIVED).filter((c) => !written.has(c)), "a derived column nothing writes after the creation any more: take it out").toEqual([]);
+    expect(Object.keys(PER_NODE).filter((c) => !written.has(c)), "no longer written: take it out of PER_NODE").toEqual([]);
     expect(Object.keys(NOT_A_UNIT_YET).filter((c) => !written.has(c)), "a gap closed: take it out of NOT_A_UNIT_YET").toEqual([]);
-    for (const [c, why] of Object.entries({ ...DERIVED, ...NOT_A_UNIT_YET })) expect(why.length, c).toBeGreaterThan(20);
+    for (const [c, why] of Object.entries({ ...DERIVED, ...PER_NODE, ...NOT_A_UNIT_YET })) expect(why.length, c).toBeGreaterThan(20);
     // the units of N11 are units now; the note's source is written by its creation only
     const notes = UNIT_SOURCES.find((s) => s.table === "content_nodes")!;
     expect(Object.values(notes.fields)).toEqual(expect.arrayContaining(["tag_color", "node_type", "presentation"]));

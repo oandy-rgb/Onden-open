@@ -23,7 +23,7 @@
 // its sub-tags having moved to the target first).
 //
 // Deleting for good (purgeDeleted, from History's 「已刪除的筆記」, one note at
-// a time; purgeSpaceDeleted, from deleting a shared space) is the only hard
+// a time; purgeSpaceDeletedBatch, from deleting a shared space) is the only hard
 // delete of a note row, and test/nodeLifecycleOwner.test.ts keeps it so. It
 // takes an already deleted note with everything under it (all deleted: a live
 // descendant refuses), and erases its content wherever the server kept it
@@ -51,14 +51,17 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { assertAuthority, assertUndoableBy, AuthorityError } from "../spine/authority.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { taskNodeIdsAmong } from "./tasksStore.js";
+import { purgeGroups } from "./purgeGroups.js";
 import { taskSeam } from "./taskSeam.js";
 import { MEDIA_TYPES } from "@onden/markdown";
 import {
   deleteUnreferencedBlobs, dropQueuedWorkAbout, eraseEventsAbout, forgetNodesInSnapshots, forgetUnreferencedMedia, mediaStillReferenced, purgedContent, type PurgedContent,
 } from "./purgedContent.js";
 import type { PurgeItemResult, PurgePreview, PurgeResult } from "@onden/contract";
-import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
-import { keepWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../spine/stampedMerge/index.js";
+import { liveNodeSql, notTagNodeSql, trashedNodeSql } from "../spine/nodeSql.js";
+import { notesTrashedWith, showTrashViewUnder } from "../spine/stampedMerge/index.js";
+import { NOT_SYSTEM_NODE_SQL } from "../spine/reservedNodes.js";
+import { holdWhatHangsOnOwnPurge, keepWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../spine/stampedMerge/index.js";
 import { isTag } from "@onden/markdown/contract";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
@@ -232,6 +235,9 @@ export async function trashLive(
       });
     }
     await recordGroupsSharingStamp(workspaceId, nodeId, ids);
+    // and the 4.9 view under it: the walk above follows parent_id, which can be a loop a merge left; the cut tree can put more notes under this one (a note the
+    // cut puts back under it), and they go to the trash with it here as on every node that takes this delete
+    await showTrashViewUnder(workspaceId, [nodeId]);
   });
   // In the same transaction: modules record their follow-up durably.
   await nodeLifecycleCommitted({ workspaceId, actor, nodeIds: [nodeId, ...ids], change: "trashed" });
@@ -283,6 +289,8 @@ export async function restoreLive(
         apply: async () => { await markLive(workspaceId, d.id); },
       });
     }
+    // and what the 4.9 view had put in the trash with them (a note another device made under one of them before it saw the delete) comes back too (trashLive's mirror)
+    await showTrashViewUnder(workspaceId, [...plan.ancestors.map((a) => a.id), nodeId]);
   });
   await nodeLifecycleCommitted({
     workspaceId, actor, change: "restored",
@@ -398,7 +406,7 @@ async function purgeSubtree(workspaceId: string, nodeId: string): Promise<{ dele
   const ids = await subtreeIds(workspaceId, nodeId, { lifecycle: "all", skipTagDefinitions: true });
   if (ids.length === 0) return { deleted: [], live: [] };
   const rows = await q<TitledNode & { deleted: boolean }>(
-    `SELECT id::text, title, deleted_at IS NOT NULL AS deleted FROM content_nodes WHERE id = ANY($1::uuid[])`, [ids]);
+    `SELECT id::text, title, ${trashedNodeSql()} AS deleted FROM content_nodes WHERE id = ANY($1::uuid[])`, [ids]);
   const byId = new Map(rows.rows.map((row) => [row.id, row]));
   const ordered = ids.map((id) => byId.get(id)).filter((row): row is TitledNode & { deleted: boolean } => !!row);
   return {
@@ -407,10 +415,24 @@ async function purgeSubtree(workspaceId: string, nodeId: string): Promise<{ dele
   };
 }
 
+/** A row Onden keeps itself (reservedNodes.ts NOT_SYSTEM_NODE_SQL: Site Config and the rest of `source_type = 'system'`, and the
+ *  workspace-config tag) is never deleted for good: made again from its derived id on a device that had not heard of the delete, it
+ *  would be the same row of an earlier generation, whose writes no "save as a new note" can keep (proposal
+ *  permanent-delete-redesign-2026-12-03.md §2.3). Throws NodeTrashError 409 system_note when any of `ids` is one. Tags are refused
+ *  before this (purgeTarget: not_purgeable) and spaces are never purged (spaces.ts deletableSpace). */
+async function refuseSystemNotes(workspaceId: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const system = await db.selectFrom("content_nodes as n").select("n.id")
+    .where("n.workspace_id", "=", workspaceId).where("n.id", "in", ids).where(sql<boolean>`NOT ${sql.raw(NOT_SYSTEM_NODE_SQL("n"))}`)
+    .limit(1).executeTakeFirst();
+  if (system) throw new NodeTrashError(409, "a note Onden keeps itself is not deleted for good", "system_note");
+}
+
 async function buildPurgePreview(actor: ActorCtx, workspaceId: string, nodeId: string): Promise<PurgePreview & { space_id: string }> {
   const target = await purgeTarget(actor, workspaceId, nodeId);
   const under = await purgeSubtree(workspaceId, nodeId);
   const ids = [target.id, ...under.deleted.map((row) => row.id)];
+  await refuseSystemNotes(workspaceId, ids);
   const tasks = await taskNodeIdsAmong(workspaceId, ids);
   const content = await purgedContent(workspaceId, ids);
   const kept = await mediaStillReferenced(workspaceId, content.mediaFiles, ids, content.hashes);
@@ -453,7 +475,7 @@ export async function purgePreview(actor: ActorCtx, workspaceId: string, nodeId:
  *  Needs to manage the note's space (the owner in a shared space, the person
  *  in their personal one). Throws
  *  NodeTrashError 404 not_found (no such note — a second purge of the same
- *  id — or not readable), 409 not_deleted / not_purgeable /
+ *  id — or not readable), 409 not_deleted / not_purgeable / system_note /
  *  live_descendant, and 409 plan_changed when `expected` (PurgePreview.ids)
  *  is not exactly what would go now. */
 export async function purgeDeleted(
@@ -495,21 +517,42 @@ export async function purgeDeletedEach(
   return results;
 }
 
-/** Delete for good every note in `spaceId` — all of them deleted — inside
- *  the caller's event transaction (services/spaces.ts deleteSpace, 「一起永久刪
- *  除」). Same erasure and event as purgeDeleted; needs to manage the space. Throws
- *  NodeTrashError 409 live_descendant if a live note is still in the space. */
-export async function purgeSpaceDeleted(actor: ActorCtx, workspaceId: string, spaceId: string): Promise<PurgeResult> {
+/** How many notes one batch of a space's permanent delete takes (purgeSpaceDeletedBatch), unless one group is larger: that group is a batch of its own.
+ *  Measured in test/spacePurgeBatches.integration.test.ts (5,000 notes of 20 anchors each): see the README of spine/stampedMerge 「接上傳輸前必須完成」. */
+const SPACE_PURGE_BATCH_NOTES = 100;
+
+/** One batch of deleting for good every note in `spaceId` — all of them deleted — inside the caller's event transaction (services/spaces.ts deleteSpace,
+ *  「一起永久刪除」, calls it once per transaction until `left` is 0). Each batch is the same erasure and event as purgeDeleted (NODES_PURGED, ui_context
+ *  space.delete.purge) over whole groups (purgeGroups: a deleted subtree and the notes the trash keeps with it are never split), the first groups in the order
+ *  the notes were deleted, up to `notes` notes. Every batch checks the whole space again, as one piece did: needs to manage the space; throws NodeTrashError 409
+ *  live_descendant while a live note is in it and 409 system_note while a note Onden keeps itself is among its deleted notes (before anything of the batch goes).
+ *  WHY batches: one transaction for a large space held the event lock past the 15 s statement_timeout (db.ts); between two batches saves go on as usual, and a
+ *  process killed after a batch leaves notes that are each either gone for good or still deleted, which the same delete again takes from where it stopped. */
+export async function purgeSpaceDeletedBatch(
+  actor: ActorCtx, workspaceId: string, spaceId: string, opts: { notes?: number } = {},
+): Promise<PurgeResult & { left: number }> {
   await assertAuthority(actor, { kind: "irreversible", of: { kind: "space", spaceId, need: "manage" } });
-  const rows = await q<{ id: string; deleted: boolean }>(
-    `SELECT id::text, deleted_at IS NOT NULL AS deleted FROM content_nodes
-      WHERE workspace_id = $1 AND space_id = $2 AND ${notTagNodeSql()} FOR UPDATE`,
+  const rows = await q<{ id: string; deleted: boolean; parent: string | null; named: string | null; with_note: string | null }>(
+    `SELECT id::text, ${trashedNodeSql()} AS deleted, parent_id::text AS parent, written_parent_id::text AS named, trashed_with::text AS with_note
+       FROM content_nodes
+      WHERE workspace_id = $1 AND space_id = $2 AND ${notTagNodeSql()}
+      ORDER BY deleted_at NULLS LAST, id FOR UPDATE`,
     [workspaceId, spaceId],
   );
   if (rows.rows.some((row) => !row.deleted)) {
     throw new NodeTrashError(409, "the space still has notes that are not deleted", "live_descendant");
   }
-  return purgeRows(actor, workspaceId, spaceId, rows.rows.map((row) => row.id), "space.delete.purge");
+  const ids = rows.rows.map((row) => row.id);
+  await refuseSystemNotes(workspaceId, ids);
+  const groupedBy = ids.length === 0 ? [] : await db.selectFrom("trash_groups").select(["root_id", "note_id"])
+    .where("workspace_id", "=", workspaceId).where("root_id", "in", ids).where("note_id", "in", ids).execute();
+  const ties = [
+    ...rows.rows.flatMap((row) => [row.parent, row.named, row.with_note].filter((other): other is string => !!other).map((other) => [row.id, other] as const)),
+    ...groupedBy.map((g) => [g.root_id, g.note_id] as const),
+  ];
+  const batch = purgeGroups(ids, ties, opts.notes ?? SPACE_PURGE_BATCH_NOTES)[0] ?? [];
+  const done = await purgeRows(actor, workspaceId, spaceId, batch, "space.delete.purge");
+  return { ...done, left: ids.length - batch.length };
 }
 
 /** The purge itself, over rows the caller planned and checked, inside its
@@ -544,8 +587,14 @@ async function purgeRows(
       // the sub-board links other boards hold to it go here. (Stamped rows: a node that takes this purge by bundle takes these writes with it.)
       await db.deleteFrom("node_positions").where("workspace_id", "=", workspaceId).where("surface", "in", ids).execute();
       await db.updateTable("node_positions").set({ sub_canvas_id: null }).where("workspace_id", "=", workspaceId).where("sub_canvas_id", "in", ids).execute();
+      // and tell the delete what of those rows it holds (its `seen` names them; the cascade takes them before the delete is written)
+      await holdWhatHangsOnOwnPurge(workspaceId, ids, hanging);
+      // the notes the 4.9 view put in the trash with one of them that the purge does not take (its walk follows parent_id; the cut tree put them under it)
+      const withThem = await notesTrashedWith(workspaceId, ids);
       const deleted = await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [workspaceId, ids]);
       await keepWhatHangsOnOwnPurge(workspaceId, hanging);
+      // ...are seen again on the tree without them (a parent gone for good is no parent: migration 297), as on every node that takes this purge
+      await showTrashViewUnder(workspaceId, withThem);
       const mediaRemoved = await forgetPurgedNotes(workspaceId, ids, content);
       return { purged: deleted.rowCount ?? ids.length, media_removed: mediaRemoved };
     },

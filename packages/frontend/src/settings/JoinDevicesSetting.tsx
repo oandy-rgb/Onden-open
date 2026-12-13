@@ -1,7 +1,9 @@
-// Settings › Your data › Join your devices: the desktop app's half of adding this computer to the owner's server (backend services/peerJoin.ts;
+// Settings › Your data › Join your devices: the desktop app's (or the browser version's) half of adding this computer to the owner's server (backend services/peerJoin.ts;
 // docs/architecture/proposals/own-node-transport-2026-11-22.md §5.3). The owner types the server's address, this computer shows a QR code and six digits,
 // the owner scans it with the phone (signed in to the server) and confirms there with the password; then this computer takes the server's notes.
-// It shows nothing at all unless the server under this page answers the join screen's routes (the desktop app with the feature switched on).
+// It shows nothing at all unless the server under this page answers the join screen's routes (the desktop app or the browser version with the feature switched
+// on). The browser version has no ways back that set its copy aside, and runs no jobs with outside effects (backend routes/peer.ts mounts those on the desktop
+// only): its joined row shows the sync line and 「現在同步」 alone.
 
 import { useEffect, useState } from "react";
 import { ApiError, reloadPage } from "../lib/api";
@@ -9,6 +11,7 @@ import { peerPairing, type HubState } from "../lib/data";
 import { hubSyncSentence, hubTrouble } from "../lib/peerStatus";
 import { useT } from "../lib/i18n";
 import { warnBeforeLeaving } from "../lib/pageHide";
+import { hostCan, hostKind } from "../lib/hostCapabilities";
 import { QrCode } from "../components/QrCode";
 import { Button, FieldError, Modal } from "../components/ui";
 import { DataRow } from "./DataRow";
@@ -156,6 +159,8 @@ function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extrac
     return () => { live = false; clearInterval(timer); };
   }, [onSynced]);
   const trouble = hubTrouble(sync);
+  // the browser version (its backend in this page) has none of the ways back nor the duty: backend routes/peer.ts mounts them on the desktop only
+  const desktop = hostKind() === "server";
   const syncNow = async () => {
     setBusy(true);
     setProblem(null);
@@ -171,13 +176,18 @@ function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extrac
     <DataRow
       title={tr("My devices")}
       hint={<><span role="status">{busy ? tr("Syncing…") : hubSyncSentence(sync)}</span><br />{tr("Your server: {address}", { address: hubUrl })}</>}
-      note={tr("Onden syncs once more before it closes; while it is closed, it does not sync. To remove a device, use My devices on your phone or on the server's page. Version history, pictures and files do not go along yet.")}
+      note={desktop
+        ? tr("Onden syncs once more before it closes; while it is closed, it does not sync. To remove a device, use My devices on your phone or on the server's page. Version history, pictures and files do not go along yet.")
+        // one of the owner's devices lists the server's devices right below this row, and removes one there (settings/MyDevicesSetting.tsx)
+        : hostCan("deviceSync")
+          ? tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. Your server's list of devices is below; a device can be removed there. Version history, pictures and files do not go along yet.")
+          : tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. To remove a device, use My devices on your phone or on the server's page. Version history, pictures and files do not go along yet.")}
       action={<Button type="button" variant="secondary" onClick={() => void syncNow()} disabled={busy}>{tr("Sync now")}</Button>}
     >
       {problem && <FieldError>{problem}</FieldError>}
-      {trouble && <HubWayBack trouble={trouble} hubUrl={hubUrl} onState={onSynced} />}
-      <RejoinDifferences />
-      <DutyLine />
+      {desktop && trouble && <HubWayBack trouble={trouble} hubUrl={hubUrl} onState={onSynced} />}
+      {desktop && <RejoinDifferences />}
+      {desktop && <DutyLine />}
     </DataRow>
   );
 }

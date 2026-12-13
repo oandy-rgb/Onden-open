@@ -109,8 +109,8 @@ export function makeNoteWriter(ctx: DataCtx) {
         } else if (deleted || created) await removeNode(id);
       },
       accepted: (saved) => {
-        deduped = saved.status === "synced" && (saved.value as { deduped?: boolean } | null)?.deduped === true;
-        if (saved.status === "synced" && saved.value?.id === id) {
+        deduped = saved.status === "accepted" && (saved.value as { deduped?: boolean } | null)?.deduped === true;
+        if (saved.status === "accepted" && saved.value?.id === id) {
           // `noop`: the server found nothing to change and wrote nothing (no
           // history point); the row it returns is the note as it is.
           serverNode = saved.value;

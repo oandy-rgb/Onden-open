@@ -106,6 +106,13 @@ export function queuedWriteMessage(): string {
   return t("Saved on this device — it will sync when the server is reachable.");
 }
 
+/** The one sentence for a change this device's backend took on a page whose storage the browser has not promised to keep
+ *  (lib/hostCapabilities.ts: localNode without "keepsSavesHere"): it is in this browser, which may clear it, and not on the
+ *  server yet — never "saved" and never 「已存在這台」 (writeQueue.savedFor; the save line says the same, browserApp/nodeLine.ts). */
+export function notKeptWriteMessage(): string {
+  return t("In this browser, which has not promised to keep it, and not yet sent to your server and other devices.");
+}
+
 /** What a failed request that is not a write (a read, a run, a token action)
  *  tells the user: the server's refusal in the words of lib/serverErrors.ts,
  *  the connection sentence when it could not be reached, otherwise `fallback`.

@@ -153,7 +153,7 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
   });
 
   describe("a row deleted for good keeps what its deleter had seen", () => {
-    it("the tombstone carries every field's heads and the largest number per origin, taken before the field stamps go", async () => {
+    it("the tombstone says, per unit, what its node held of each field (migration 275), taken before the field stamps go: another node's title says nothing of the body", async () => {
       const id = await create("to be purged");
       await call("PATCH", `/api/nodes/${id}`, { title: "edited" });
       await call("PATCH", `/api/nodes/${id}`, { markdown: "edited too" });
@@ -162,11 +162,13 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
       await seedQ(`DELETE FROM content_nodes WHERE id = $1`, [id]);
       const star = (await stamps(id)).get("*")!;
       expect(star.deleted).toBe(true);
-      const meta = star.meta as { seen: Record<string, number>; heads: Record<string, [string, number][]> };
-      expect(meta.seen["peer-node"]).toBe(8);
-      expect(meta.seen[before.get("title")!.origin]).toBe(Math.max(before.get("title")!.seq, before.get("body")!.seq, before.get("*")!.seq));
-      expect(meta.heads.title).toEqual(expect.arrayContaining([[before.get("title")!.origin, before.get("title")!.seq], ["peer-node", 8]]));
-      expect(meta.heads.body).toEqual([[before.get("body")!.origin, before.get("body")!.seq]]);
+      const meta = star.meta as { seen: Record<string, Record<string, number>>; heads?: unknown };
+      const own = before.get("title")!.origin;
+      expect(meta.seen.title, "the title: both heads").toMatchObject({ "peer-node": 8, [own]: before.get("title")!.seq });
+      expect(meta.seen.body?.[own], "the body: its write").toBe(before.get("body")!.seq);
+      expect(meta.seen.body?.["peer-node"], "the other node's title says nothing of the body").toBeUndefined();
+      expect(meta.seen.hidden, "a field nobody wrote: the creation").toEqual({ [own]: before.get("*")!.seq });
+      expect(meta.heads, "no `heads` beside it").toBeUndefined();
       expect([...(await stamps(id)).keys()]).toEqual(["*"]);
     });
   });
@@ -317,11 +319,61 @@ describe.skipIf(!isTestDb)("what a stamp says its writer had seen", () => {
       expect(Number(rows[1]!.rows)).toBe(Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM sync_stamps`)).rows[0]!.n));
       for (const r of rows) for (const v of Object.values(r)) expect(String(v)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/); // no id, title or value
     });
-    it("a stamp that was there before the migration keeps saw = {} and meta NULL: nothing is rewritten", async () => {
+    // The one exception, migration 296: a creation (`*`, not a delete) of a row of the six tables whose key does not name the notes it hangs on carries those
+    // notes as exactly `{"on": [...]}`, genesis included (a receiver must know where a row hangs, also for a stamp made before 296). Anything else is a rewrite.
+    const SAYS_ITS_NOTES = ["note_pointers", "block_node_tags", "function_refs", "ai_edit_suggestions", "ai_edit_suggestion_items", "review_states"];
+    const rewrittenGenesis = async () => Number((await q<{ n: string }>(
+      `SELECT count(*)::text AS n FROM sync_stamps WHERE origin = 'genesis' AND (saw <> '{}'::jsonb OR (meta IS NOT NULL
+         AND NOT (table_name = ANY($1::text[]) AND field = '*' AND NOT deleted AND meta - 'on' = '{}'::jsonb AND jsonb_typeof(meta -> 'on') = 'array')))`,
+      [SAYS_ITS_NOTES])).rows[0]!.n);
+    /** A creation that was there before migration 296, of a row that hangs on notes: a pointer with a genesis creation stamp, given `meta.on` as the migration's
+     *  backfill gives it (its statement, for this row only). Made here, whatever else the database holds: the real Postgres of the CI loads the generated schema
+     *  into an empty database, so no stamp there predates 296 unless a test makes one. */
+    const genesisPointer = async () => {
+      const [parent, target] = [await create(), await create()];
+      // the row's id is the one derived from its key (the insert trigger replaces the one given), so it is read back
+      const id = (await seedQ<{ id: string }>(`INSERT INTO note_pointers (workspace_id, parent_id, target_id) VALUES ($1, $2, $3) RETURNING id::text`, [ws, parent, target])).rows[0]!.id;
+      await seedQ(
+        `INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, author, device, deleted) VALUES ($1, 'note_pointers', $2, '*', 'genesis', 0, 0, 0, NULL, NULL, false)
+         ON CONFLICT (workspace_id, table_name, row_key, field) DO UPDATE SET origin = 'genesis', seq = 0, hlc_wall = 0, hlc_counter = 0, author = NULL, device = NULL, deleted = false, saw = '{}'::jsonb, meta = NULL`, [ws, id]);
+      await seedQ(`UPDATE sync_stamps s SET meta = COALESCE(s.meta, '{}'::jsonb) || jsonb_build_object('on', to_jsonb(sync_hung_notes(s.workspace_id, s.table_name, s.row_key)))
+         WHERE s.workspace_id = $1 AND s.table_name = 'note_pointers' AND s.row_key = $2 AND s.field = '*' AND NOT s.deleted AND NOT COALESCE(s.meta ? 'on', false)
+           AND sync_hung_notes(s.workspace_id, s.table_name, s.row_key) IS NOT NULL`, [ws, id]);
+      return { id, parent, target };
+    };
+    it("a stamp that was there before the migration keeps saw = {} and meta NULL (a creation of a row that says its notes: only meta.on): nothing else is rewritten", async () => {
       const id = await create();
       expect((await stamps(id)).get("*")).toMatchObject({ saw: {}, meta: null });
-      const unfilled = await q<{ n: string }>(`SELECT count(*)::text AS n FROM sync_stamps WHERE origin = 'genesis' AND (saw <> '{}'::jsonb OR meta IS NOT NULL)`);
-      expect(unfilled.rows[0]!.n).toBe("0");
+      expect(await rewrittenGenesis()).toBe(0);
+      // the exception is used here: a genesis creation of one of those tables says its notes, and nothing more
+      const pointer = await genesisPointer();
+      const said = await q<{ meta: Record<string, unknown> }>(`SELECT meta FROM sync_stamps WHERE workspace_id = $1 AND origin = 'genesis' AND field = '*' AND NOT deleted AND table_name = 'note_pointers' AND row_key = $2`, [ws, pointer.id]);
+      expect(said.rows.length).toBe(1);
+      expect(said.rows[0]!.meta).toEqual({ on: [pointer.parent, pointer.target] });
+      expect(await rewrittenGenesis()).toBe(0);
+    });
+    it("negative control: any other meta on a genesis stamp is still a rewrite (another key beside `on`, `on` on a table that does not say its notes)", async () => {
+      // its own rows: a pointer's genesis creation with `meta.on`, and a note's genesis creation with no meta
+      const pointer = await genesisPointer(), noteId = await create();
+      await genesisAt(noteId, "*", "");
+      const withOn = (await q<{ table_name: string; row_key: string; meta: unknown }>(
+        `SELECT table_name, row_key, meta FROM sync_stamps WHERE workspace_id = $1 AND origin = 'genesis' AND field = '*' AND table_name = 'note_pointers' AND row_key = $2 AND meta ? 'on'`, [ws, pointer.id])).rows[0]!;
+      const note = (await q<{ row_key: string }>(`SELECT row_key FROM sync_stamps WHERE workspace_id = $1 AND origin = 'genesis' AND table_name = 'content_nodes' AND field = '*' AND row_key = $2 AND meta IS NULL`, [ws, noteId])).rows[0]!;
+      expect(withOn, "the pointer's genesis creation says its notes").toBeDefined();
+      expect(note, "the note's genesis creation has no meta").toBeDefined();
+      expect(await rewrittenGenesis(), "before anything is changed").toBe(0);
+      const restore = async () => {
+        await q(`UPDATE sync_stamps SET meta = $3::jsonb WHERE origin = 'genesis' AND field = '*' AND table_name = $1 AND row_key = $2`, [withOn.table_name, withOn.row_key, JSON.stringify(withOn.meta)]);
+        await q(`UPDATE sync_stamps SET meta = NULL WHERE origin = 'genesis' AND field = '*' AND table_name = 'content_nodes' AND row_key = $1`, [note.row_key]);
+      };
+      try {
+        await q(`UPDATE sync_stamps SET meta = meta || '{"x": 1}'::jsonb WHERE origin = 'genesis' AND field = '*' AND table_name = $1 AND row_key = $2`, [withOn.table_name, withOn.row_key]);
+        expect(await rewrittenGenesis(), "another key beside on").toBe(1);
+        await restore();
+        await q(`UPDATE sync_stamps SET meta = '{"on": []}'::jsonb WHERE origin = 'genesis' AND field = '*' AND table_name = 'content_nodes' AND row_key = $1`, [note.row_key]);
+        expect(await rewrittenGenesis(), "on on a note's own creation").toBe(1);
+      } finally { await restore(); }
+      expect(await rewrittenGenesis()).toBe(0);
     });
   });
 });

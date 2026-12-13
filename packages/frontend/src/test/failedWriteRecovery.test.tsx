@@ -312,7 +312,7 @@ describe("recovery shows only what the user typed", () => {
 
   it("typed text refused because its note was deleted elsewhere can be kept as a new note; a note that still exists offers no such button", async () => {
     resetAppState({ data: { ...ownerData, nodes: [{ id: "here", title: "Here", markdown: "", node_type: "content" } as never] } });
-    const create = vi.spyOn(noteWriter, "create").mockResolvedValue({ status: "synced", node: { id: "new" } } as never);
+    const create = vi.spyOn(noteWriter, "create").mockResolvedValue({ status: "accepted", node: { id: "new" } } as never);
     render(<FailedWriteRecovery />);
     await act(async () => { await preserveDirectRejection({ method: "PATCH", path: "/api/nodes/here", body: JSON.stringify({ markdown: "kept text" }), idemKey: "g0" }, "Refused."); });
     expect(screen.queryByRole("button", { name: "Keep as a new note" })).toBeNull();

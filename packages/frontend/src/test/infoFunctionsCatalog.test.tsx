@@ -17,7 +17,7 @@ await loadNoteFunctionModules();
 vi.mock("../lib/localDb", async (original) => ({ ...await original<typeof import("../lib/localDb")>(), getPendingWrites: vi.fn(async () => []) }));
 vi.mock("../lib/data", async (original) => {
   const actual = await original<typeof import("../lib/data")>();
-  return { ...actual, tagWriter: { ...actual.tagWriter, apply: vi.fn(async () => ({ status: "synced" })) } };
+  return { ...actual, tagWriter: { ...actual.tagWriter, apply: vi.fn(async () => ({ status: "accepted" })) } };
 });
 
 const note = { id: "n1", title: "An article", node_type: "content", parent_id: null, hidden: false, markdown: "", class_tag_ids: [], label_tag_ids: [] } as unknown as ContentNode;

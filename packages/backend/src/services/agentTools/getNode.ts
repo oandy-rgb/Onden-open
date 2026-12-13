@@ -2,6 +2,7 @@ import { z } from "zod";
 import { q } from "../../db.js";
 import { readableNote } from "./readableNote.js";
 import { taskLinesShown } from "../taskLineDisplay.js";
+import { shownTaskFieldsWithTwins } from "../tasksStore.js";
 import { bodyMediaIds, describeAttachment, type NoteAttachment } from "./attachmentRefs.js";
 import { isInkPageAttr } from "@onden/markdown";
 import { NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
@@ -79,6 +80,16 @@ export const getNodeTool: AgentTool<z.infer<typeof Args>, GetNodeResult> = {
       ),
     ]);
 
+    // a task line two devices each made, read as one task with its twin's (services/tasksStore.ts): its fields as every reader reads them
+    const shown = await shownTaskFieldsWithTwins(workspaceId, node.id);
+    if (shown) {
+      const own = new Map(attrsRes.rows.map((a) => [a.key, a] as const));
+      for (const [key, value] of shown) {
+        if (value === null) own.delete(key);
+        else own.set(key, { key, value, value_type: own.get(key)?.value_type ?? "text" });
+      }
+      attrsRes.rows = [...own.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    }
     const pdfText = pdfTextPlain(attrsRes.rows.find((a) => a.key === PDF_TEXT_ATTR)?.value);
     const pdfNote = pdfNoteSummary(attrsRes.rows, node.markdown, pdfText);
     return {

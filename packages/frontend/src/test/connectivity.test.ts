@@ -219,6 +219,22 @@ describe("online / offline events", () => {
   });
 });
 
+describe("one of the owner's devices (the backend in this browser)", () => {
+  it("does not follow the browser's online/offline events: no network does not make the page offline for its own backend", async () => {
+    const { declareHost } = await import("../lib/hostCapabilities");
+    declareHost("localNode", "https://onden.example.ts.net");
+    const { host, listeners, fire } = fakeWindow();
+    attach(host);
+    bootResult.resolve({ endedOffline: false });
+    setOnline(true);
+    await flush();
+    expect(listeners.online.size + listeners.offline.size).toBe(0);
+    fire("offline");
+    expect(engine.wentOffline).not.toHaveBeenCalled();
+    expect(getAppState().online).toBe(true);
+  });
+});
+
 describe("dispose", () => {
   it("removes listeners, the retry, the unload flush and the access-revoked handler", async () => {
     const win = fakeWindow(true);

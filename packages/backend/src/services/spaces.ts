@@ -9,7 +9,9 @@
 // itself lives in spaceScope.ts.
 
 import { q } from "../db.js";
-import { relinkTarget, syncWikilinkEdges } from "./nodes.js";
+import { db } from "../dbKysely.js";
+import { relinkTarget } from "./nodes.js";
+import { syncWikilinkEdges } from "./wikilinkEdges.js";
 import { settleSlugs } from "../spine/noteSlugs.js";
 import { canReadNode } from "./readPolicy.js";
 import { canWriteSomewhere, spaceReadableNodeIds, spaceScopeSql } from "../spine/spaceScope.js";
@@ -17,6 +19,7 @@ import { hasTaskRefSql } from "../spine/taskIdentity.js";
 import { spaceAccess, writableSpaceIds, type StoredSpacePermission } from "../spine/spaceAccess.js";
 export { canWriteSomewhere, spaceReadableNodeIds, spaceScopeSql };
 import { mutate } from "../spine/mutate.js";
+import { systemJobOf } from "../spine/systemJobs.js";
 import { assertAuthority, assertKeepsReaders, isTemporarySessionActor, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { AuthorityError } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -25,7 +28,7 @@ import { spaceAudienceCommitted } from "../spine/nodeHooks.js";
 import type { ActorCtx } from "../types.js";
 import { notesMovedWith } from "../spine/stampedMerge/index.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "../spine/systemActor.js";
-import { purgeSpaceDeleted } from "./nodeTrash.js";
+import { purgeSpaceDeletedBatch } from "./nodeTrash.js";
 import { taskSeam } from "./taskSeam.js";
 import { CodedStatusError } from "../statusError.js";
 import type { DeletedNotesChoice, MovePreview, SpaceDeletePreview, SpaceKind, SpacePermission } from "@onden/contract";
@@ -302,22 +305,7 @@ export async function moveToSpace(
       apply: async ({ eventId: id }) => {
         eventId = id;
         await q(`UPDATE content_nodes SET parent_id = $2, updated_at = now() WHERE id = $1`, [nodeId, parentAfter]);
-        // Slugs are unique per space. Every moved note holds `~<id>` while the space changes (in one statement, so a note never holds a slug in a space
-        // where it may be another note's), then takes its slug by the rule a node that takes this move by bundle runs too (spine/noteSlugs.ts settleSlugs):
-        // this move is the newest write here, so a moved note whose slug a note of the target space holds takes the next free one, and that note keeps its own.
-        const movedSlugs = await q<{ id: string; slug: string }>(
-          `SELECT id::text, slug FROM content_nodes WHERE id = ANY($1::uuid[]) AND ${liveNodeSql()}`, [ids]);
-        const slugs = new Map(movedSlugs.rows.map((row) => [row.id, `~${row.id}`] as const));
-        // Only the root is written (its space; migration 218): the notes under it are in the target space because of where they are, so their
-        // `updated_at`, a function of their own writes (migration 206 sync_touch_updated_at), stays as it was, on this node as on every node that takes the move.
-        await q(
-          `UPDATE content_nodes c SET space_id = $2, updated_at = CASE WHEN c.id = $5::uuid THEN now() ELSE c.updated_at END, slug = COALESCE(v.slug, c.slug)
-             FROM unnest($1::uuid[]) AS i(id)
-             LEFT JOIN unnest($3::uuid[], $4::text[]) AS v(id, slug) ON v.id = i.id
-            WHERE c.id = i.id`,
-          [ids, toSpaceId, [...slugs.keys()], [...slugs.values()], nodeId]);
-        await settleSlugs(workspaceId, movedSlugs.rows);
-        await relinkAfterMove(workspaceId, ids);
+        await placeInSpace(workspaceId, ids, toSpaceId, nodeId);
         // One observation per moved descendant, chained to this move: the sync
         // re-ships every node an event targets, so other devices learn each
         // row's new space. Undo moves the whole subtree from the root event;
@@ -341,6 +329,80 @@ export async function moveToSpace(
   return result;
 }
 
+/**
+ * Put `ids` (notes that move together) in `toSpaceId`: their slugs, settled, and their links, resolved again in the new space. `root`: the one note the move
+ * wrote (its `updated_at` moves), or null when every note moves because of where it is. Inside a mutate that asserted the move (moveToSpace,
+ * namingNotesFollow).
+ */
+async function placeInSpace(workspaceId: string, ids: readonly string[], toSpaceId: string, root: string | null): Promise<void> {
+  // Slugs are unique per space. Every moved note holds `~<id>` while the space changes (in one statement, so a note never holds a slug in a space
+  // where it may be another note's), then takes its slug by the rule a node that takes this move by bundle runs too (spine/noteSlugs.ts settleSlugs):
+  // this move is the newest write here, so a moved note whose slug a note of the target space holds takes the next free one, and that note keeps its own.
+  const movedSlugs = await q<{ id: string; slug: string }>(
+    `SELECT id::text, slug FROM content_nodes WHERE id = ANY($1::uuid[]) AND ${liveNodeSql()}`, [ids]);
+  const slugs = new Map(movedSlugs.rows.map((row) => [row.id, `~${row.id}`] as const));
+  // Only the root is written (its space; migration 218): the notes under it are in the target space because of where they are, so their
+  // `updated_at`, a function of their own writes (migration 206 sync_touch_updated_at), stays as it was, on this node as on every node that takes the move.
+  await q(
+    `UPDATE content_nodes c SET space_id = $2, updated_at = CASE WHEN c.id = $5::uuid THEN now() ELSE c.updated_at END, slug = COALESCE(v.slug, c.slug)
+       FROM unnest($1::uuid[]) AS i(id)
+       LEFT JOIN unnest($3::uuid[], $4::text[]) AS v(id, slug) ON v.id = i.id
+      WHERE c.id = i.id`,
+    [ids, toSpaceId, [...slugs.keys()], [...slugs.values()], root]);
+  await settleSlugs(workspaceId, movedSlugs.rows);
+  await relinkAfterMove(workspaceId, [...ids]);
+}
+
+/**
+ * A note made here again under an id that notes still name (another device made them under it, and it was deleted for good before they arrived; migration 265:
+ * the id stays in their parent column) has them back: they and every note under them take its space, as a note is in its parent's space
+ * (content_nodes_check_space, at COMMIT). This is a move to a space like moveToSpace, under the maker's current permissions: they may take each note out of
+ * the space it is in (sourceAuthority; the new note's own space the creation checked). Each note moved records a NODE_SPACE_CHANGED chained to the creation
+ * (the sync re-ships it), and the workspace's membership_epoch moves (who can read those notes changed). Refused (AuthorityError) before anything is moved,
+ * and the creation with it. Call inside the creation's mutate, after its row is in; returns how many notes moved (0: none named it, or all are in its space).
+ *   await namingNotesFollow(current, workspaceId, { noteId: id, spaceId });
+ */
+export async function namingNotesFollow(actor: ActorCtx, workspaceId: string, made: { noteId: string; spaceId: string | null }): Promise<number> {
+  if (!made.spaceId) return 0;
+  const toSpaceId = made.spaceId;
+  // the notes that follow it: the same subtree a move to a space and a received move take (dbRows.ts notesMovedWith), its root (the note itself) left out
+  const parent = (await db.selectFrom("content_nodes").select("parent_id").where("id", "=", made.noteId).executeTakeFirst())?.parent_id ?? null;
+  const under = (await notesMovedWith(workspaceId, made.noteId, parent)).slice(1);
+  if (!under.length) return 0;
+  const moving = await db.selectFrom("content_nodes").select(["id", "space_id"])
+    .where("id", "in", under).where((eb) => eb.or([eb("space_id", "is", null), eb("space_id", "<>", toSpaceId)]))
+    .orderBy("id").execute();
+  if (!moving.length) return 0;
+  // Who may take each note out of its space, as moveToSpace asks; a space that cannot be read is refused, never skipped. A system job's own write (the
+  // task scheduler making a repeating task's next occurrence) holds the system authority its mutate asserted, which no space permission adds to.
+  if (!systemJobOf(actor)) {
+    for (const fromId of new Set(moving.map((n) => n.space_id))) {
+      const from = fromId ? await loadSpace(workspaceId, fromId) : null;
+      if (!from) throw new SpaceMoveError(404, "not_found", "space not found");
+      await sourceAuthority(actor, from);
+    }
+  }
+  const ids = moving.map((n) => n.id);
+  // a task moving away from the note it is a line of leaves that note first, as a move to a space does (taskSeam takeLinesOutForMove); the new note
+  // is passed with them as moveToSpace passes its root
+  if ((await taskSeam()?.takeLinesOutForMove(actor, workspaceId, [made.noteId, ...ids])) === "refused") {
+    throw new SpaceMoveError(403, "task_line_note_not_writable", "this task is a line of a note you cannot edit, so it was not moved");
+  }
+  for (const [i, id] of ids.entries()) {
+    await mutate({
+      actor, workspaceId,
+      authority: { kind: "cascade" },
+      // the first carries the move itself and the epoch; each note's event tells the sync to re-ship it
+      affectsMembership: i === 0,
+      event: { type: "NODE_SPACE_CHANGED", targetType: "node", targetId: id, payload: { space_id: toSpaceId, moved_with: made.noteId } },
+      apply: async () => { if (i === 0) await placeInSpace(workspaceId, ids, toSpaceId, null); },
+    });
+  }
+  // modules whose output follows a note's space (the published site) record their follow-up in this transaction, as after moveToSpace
+  await spaceAudienceCommitted({ workspaceId, actor });
+  return ids.length;
+}
+
 /** [[title]] links resolve within a space: after a move, drop wikilink edges
  *  that now cross spaces and resolve the moved notes' links (out and in) in
  *  their new space. Also what a node runs for the notes whose space a change
@@ -356,7 +418,7 @@ export async function relinkAfterMove(workspaceId: string, ids: string[]): Promi
     [workspaceId, ids]);
   const moved = await q<{ id: string; markdown: string | null }>(
     `SELECT id::text, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown FROM content_nodes WHERE id = ANY($1::uuid[]) AND ${liveNodeSql()}`, [ids]);
-  for (const n of moved.rows) await syncWikilinkEdges(workspaceId, n.id, n.markdown ?? "");
+  await syncWikilinkEdges(workspaceId, moved.rows.map((n) => ({ id: n.id, markdown: n.markdown ?? "" })));
   await relinkTarget(workspaceId, moved.rows.map((n) => n.id));
 }
 
@@ -531,8 +593,8 @@ export async function setMember(
   });
 }
 
-const sameIdSet = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && [...a].sort().join() === [...b].sort().join();
+/** Every id of `ids` is among `of`. */
+const isSubsetOf = (ids: readonly string[], of: readonly string[]) => { const among = new Set(of); return ids.every((id) => among.has(id)); };
 
 async function deletableSpace(actor: ActorCtx, workspaceId: string, spaceId: string): Promise<SpaceMeta> {
   // A temporary session must not be able to tell a space it cannot read from one that is not there. (A member keeps the 403 they have always had.)
@@ -598,14 +660,35 @@ export async function previewSpaceDelete(authenticated: ActorCtx, workspaceId: s
  *  `deletedNotes`: "purge" deletes them for good first (NODES_PURGED, the
  *  same erasure as History's 永久刪除), "move" moves them to the deleter's
  *  personal space, still deleted and restorable from History. Then
- *  SPACE_DELETED; all in one transaction. Needs the owner. Throws SpaceMoveError 409 not_empty (live notes), has_subscriptions (RSS feeds), deleted_notes
- *  (deleted notes and no choice), plan_changed ("purge" whose
- *  `expectedDeletedIds` are not exactly its deleted rows now), no_personal_space ("move" by someone
+ *  SPACE_DELETED. "move" is one transaction; "purge" is one transaction per batch of notes (nodeTrash.ts purgeSpaceDeletedBatch), the last
+ *  batch with SPACE_DELETED, and every transaction checks everything again as the first did (a refusal after some batches leaves those notes gone
+ *  for good, the rest still deleted and the space there). A delete stopped half way (the process killed, the request lost) is finished by the
+ *  same delete again: `expectedDeletedIds` refuses only a deleted note it does not name, so the confirmation that started it still holds.
+ *  `afterBatch`: called after each batch that left notes to go has committed (tests stop the process there). Needs the owner.
+ *  Throws SpaceMoveError 409 not_empty (live notes), has_subscriptions (RSS feeds), deleted_notes
+ *  (deleted notes and no choice), plan_changed ("purge" while a deleted note of the space is not among
+ *  `expectedDeletedIds`), no_personal_space ("move" by someone
  *  without one), not_deletable / default_space, 404 not_found. */
 export async function deleteSpace(
   authenticated: ActorCtx, workspaceId: string, spaceId: string,
-  opts: { deletedNotes?: DeletedNotesChoice; expectedDeletedIds?: readonly string[] } = {},
+  opts: { deletedNotes?: DeletedNotesChoice; expectedDeletedIds?: readonly string[]; batchNotes?: number; afterBatch?: (batch: number) => Promise<void> } = {},
 ): Promise<{ purged: number; moved: number }> {
+  let purged = 0;
+  for (let batch = 1; ; batch++) {
+    const step = await deleteSpaceStep(authenticated, workspaceId, spaceId, opts, purged);
+    purged += step.purged;
+    if (step.done) return { purged, moved: step.moved };
+    await opts.afterBatch?.(batch);
+  }
+}
+
+/** One transaction of deleteSpace: the checks, then a batch of the purge that leaves notes to go (done: false), or the last batch, the move or nothing,
+ *  and SPACE_DELETED (done: true). `purgedBefore`: notes the earlier batches of this delete purged (the event's count; and a batch after one goes on
+ *  until the space has no deleted note, also one the trash holds only by its view). */
+async function deleteSpaceStep(
+  authenticated: ActorCtx, workspaceId: string, spaceId: string,
+  opts: { deletedNotes?: DeletedNotesChoice; expectedDeletedIds?: readonly string[]; batchNotes?: number }, purgedBefore: number,
+): Promise<{ done: boolean; purged: number; moved: number }> {
   return withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(authenticated, workspaceId);
     const space = await deletableSpace(actor, workspaceId, spaceId);
@@ -619,16 +702,20 @@ export async function deleteSpace(
     let purged = 0;
     let moved = 0;
     let movedTo: string | null = null;
-    if (contents.deleted.length > 0) {
+    // `purgedBefore > 0`: a later batch goes on while only notes the trash holds by its view are left (not in contents.deleted). purgeGroups puts each
+    // with the note it is in the trash with, so this does not happen today; the clause keeps such a note from being left in a deleted space if it did.
+    if (contents.deleted.length > 0 || (opts.deletedNotes === "purge" && purgedBefore > 0)) {
       if (!opts.deletedNotes) {
         throw new SpaceMoveError(409, "deleted_notes", "choose what happens to the space's deleted notes");
       }
       if (opts.deletedNotes === "purge") {
-        // Nothing the person did not see goes for good (SpaceDeletePreview.deleted_ids).
-        if (opts.expectedDeletedIds !== undefined && !sameIdSet(opts.expectedDeletedIds, contents.deleted.map((row) => row.id))) {
+        // Nothing the person did not see goes for good (SpaceDeletePreview.deleted_ids); one they saw that is gone already (an earlier batch) is no change.
+        if (opts.expectedDeletedIds !== undefined && !isSubsetOf(contents.deleted.map((row) => row.id), opts.expectedDeletedIds)) {
           throw new SpaceMoveError(409, "plan_changed", "the space's deleted notes changed since the confirmation; check again");
         }
-        purged = (await purgeSpaceDeleted(actor, workspaceId, spaceId)).purged;
+        const batch = await purgeSpaceDeletedBatch(actor, workspaceId, spaceId, opts.batchNotes ? { notes: opts.batchNotes } : {});
+        if (batch.left > 0) return { done: false, purged: batch.purged, moved: 0 };
+        purged = batch.purged;
       } else {
         movedTo = await personalSpaceOf(workspaceId, actor);
         if (!movedTo) throw new SpaceMoveError(409, "no_personal_space", "you have no personal space to move them to");
@@ -641,6 +728,7 @@ export async function deleteSpace(
         moved = r.rowCount ?? 0;
       }
     }
+    const purgedInAll = purgedBefore + purged;
     await mutate({
       actor, workspaceId,
       authority: { kind: "space", spaceId, need: "manage" },
@@ -649,12 +737,12 @@ export async function deleteSpace(
         type: "SPACE_DELETED", targetType: "space", targetId: spaceId,
         payload: {
           name: space.name,
-          ...(purged > 0 ? { deleted_notes: "purged", purged } : {}),
+          ...(purgedInAll > 0 ? { deleted_notes: "purged", purged: purgedInAll } : {}),
           ...(moved > 0 ? { deleted_notes: "moved", moved, moved_to_space_id: movedTo } : {}),
         },
       },
       apply: async () => { await q(`UPDATE spaces SET deleted_at = now() WHERE id = $1`, [spaceId]); },
     });
-    return { purged, moved };
+    return { done: true, purged, moved };
   });
 }

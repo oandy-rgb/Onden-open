@@ -7,7 +7,7 @@ import initSqlJs from "sql.js";
 import { prepareLocalDatabase } from "../lib/localDbSchema";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));
-vi.mock("../lib/indexedDbStorage", () => ({ idbLoad: async () => disk.bytes, idbSave: async (bytes: ArrayBuffer) => { disk.bytes = bytes; } }));
+vi.mock("../lib/indexedDbStorage", () => ({ idbIsStale: async () => false, idbLoad: async () => disk.bytes, idbSave: async (bytes: ArrayBuffer) => { disk.bytes = bytes; } }));
 vi.mock("sql.js", async (original) => {
   const real = await original<typeof import("sql.js")>();
   return { default: () => real.default() };

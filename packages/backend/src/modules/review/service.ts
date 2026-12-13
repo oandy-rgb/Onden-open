@@ -277,7 +277,7 @@ async function loadBlockCards(workspaceId: string, actor: ActorCtx, sourceIds: s
   const params: unknown[] = [workspaceId, personalDataOwnerId(actor)];
   const scope = readableScopeSql(actor, "n", params);
   const rows = await q<BlockCardRow>(
-    `SELECT b.id,b.block_ref,b.label,b.note_id,n.title AS note_title,${bodies ? "n.markdown" : "'' AS markdown"},rs.state AS state_raw,
+    `SELECT b.id,b.block_ref,b.label,b.note_id,n.title AS note_title,${bodies ? "n.markdown" : "'' AS markdown"},COALESCE(review_state_shown(b.workspace_id,b.id,$2),rs.state) AS state_raw,
        to_char(b.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS created_at
      FROM block_nodes b
      JOIN content_nodes n ON n.id=b.note_id
@@ -640,10 +640,11 @@ async function changeHold(identity: ActorCtx | null, target: CardTarget, holdFor
   const authenticated = requireActor(identity);
   return mutatePersonal({ actor: authenticated, workspaceId, apply: async ({ actor }) => {
     const noteId = mustBeEnrolled ? (await enrolledCard(actor, workspaceId, target)).noteId : await cardNote(actor, workspaceId, target);
-    // "Tomorrow" is chosen on the queue's screen: a card stopped elsewhere since stays stopped.
-    if (shownInQueue) assertShownAsIs(await lockReviewState(workspaceId, target, actor.id), shownInQueue, { dueToo: false });
+    // the state is read and locked once (saveHold takes it): "tomorrow" is chosen on the queue's screen, and a card stopped elsewhere since stays stopped
+    const locked = await lockReviewState(workspaceId, target, actor.id);
+    if (shownInQueue) assertShownAsIs(locked, shownInQueue, { dueToo: false });
     const hold = holdFor();
-    await saveHold(workspaceId, target, actor.id, hold);
+    await saveHold(workspaceId, target, actor.id, hold, locked);
     return { node_id: noteId, ...(target.kind === "block" ? { block_id: target.id } : {}), hold };
   } });
 }

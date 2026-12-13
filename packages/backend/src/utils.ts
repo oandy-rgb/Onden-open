@@ -14,6 +14,13 @@ export function sha256Hex(input: string | Uint8Array): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
+/** The git blob id GitHub gives `content` (sha1 of `blob <length>\0<bytes>`): a file a branch already holds is not uploaded or committed again
+ *  (modules/website/publishing/githubPages.ts mirrorToBranch, services/githubBackup.ts). */
+export function gitBlobSha(content: string | Buffer): string {
+  const buf = typeof content === "string" ? Buffer.from(content, "utf8") : content;
+  return createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
+}
+
 /** Whether `v` is a digest sha256Hex could have made (64 lower-case hex digits): the form a received one is checked against. */
 export const isSha256Hex = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 
@@ -176,3 +183,8 @@ export function extractFrontmatterAttributes(markdown: string): Record<string, s
 
 /** `n` is `first` times a power of two (first, 2·first, 4·first …): a schedule whose total work stays linear in `n` (db.ts large writes). */
 export const atDoubling = (n: number, first: number): boolean => n >= first && n % first === 0 && ((n / first) & (n / first - 1)) === 0;
+
+/** A text as the database stores it: a lone surrogate (half of a pair, as a cut between the two may leave) is U+FFFD. Sent as a text parameter it became that on the
+ *  way (UTF-8 has no lone surrogate); inside a jsonb parameter it refuses the whole statement (22P02), so a text sent in JSON is made so first and stays what it
+ *  was as a text parameter (blockAnchors/store.ts quotes; wikilinkEdges.ts a note's text and links). */
+export const wellFormed = (text: string): string => text.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");

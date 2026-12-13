@@ -14,7 +14,7 @@ vi.mock("../lib/data/writeQueue", async (original) => ({
     submitted.calls.push({ method: r.method, path: r.path, body });
     const failure = submitted.fail.shift();
     if (failure) throw failure;
-    return { status: "synced", value: body };
+    return { status: "accepted", where: "server", value: body };
   },
 }));
 vi.mock("../lib/localDb", () => ({ upsertNode: vi.fn(async () => {}), removeNode: vi.fn(async () => {}), upsertAttribute: vi.fn(async () => {}) }));

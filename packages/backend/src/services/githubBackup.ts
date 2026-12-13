@@ -41,6 +41,7 @@ import { CreateOrUpdateFiles } from "octokit-commit-multiple-files";
 import { log } from "../logger.js";
 import { config } from "../config.js";
 import { isUuid } from "@onden/markdown";
+import { gitBlobSha } from "../utils.js";
 
 // The `octokit-commit-multiple-files` plugin attaches createOrUpdateFiles() to
 // the Octokit instance at runtime but ships no types. This is the slice of its
@@ -54,6 +55,8 @@ export interface CreateOrUpdateFilesClient {
     createBranch?: boolean;
     changes: Array<{ message: string; files: Record<string, string | Buffer> }>;
   }): Promise<{ data?: { commit?: { sha?: string } } }>;
+  /** Octokit's own: what the branch holds at `path` (a file's git blob id), or a 404. */
+  rest: { repos: { getContent(args: { owner: string; repo: string; path: string; ref: string; mediaType?: { format: string } }): Promise<{ data: unknown }> } };
 }
 
 const OctokitWithFiles = Octokit.plugin(CreateOrUpdateFiles);
@@ -72,10 +75,32 @@ function getOctokit(token: string): Octokit {
 }
 
 type BackupResult = {
-  url: string;             // commit URL on github
+  url: string;             // commit URL on github (the file's URL when nothing was committed)
   branch: string;
   filePath: string;
+  /** The branch already held this text: nothing was committed. */
+  unchanged?: true;
 };
+
+/** Whether the branch already holds `content` at `filePath`. The plugin commits on every call, even a file that is there as it is, and every one of the
+ *  owner's nodes queues the push of every save it holds (its own and the ones it took by change bundle: services/receivedDerivation.ts), sending the ones it
+ *  held while off duty once it is on duty (services/outbox.ts `onDutyOnly`): without this, each such push of a text GitHub already has would be one more commit
+ *  (one more run of the owner's Actions). This holds with the transport switched off too: on a lone server a save whose text the repository already has makes no commit.
+ *  Asked for as an object: GitHub answers a file of 1–100 MB only in the raw or object form (the default form is a 403 `too_large`). A missing file or branch is
+ *  "not held"; a `too_large` answer is "not known" and commits as before this check; any other failure throws, and the outbox tries again. */
+async function alreadyHeld(client: CreateOrUpdateFilesClient, at: { owner: string; repo: string; branch: string }, filePath: string, content: string): Promise<boolean> {
+  try {
+    const { data } = await client.rest.repos.getContent({ owner: at.owner, repo: at.repo, path: filePath, ref: at.branch, mediaType: { format: "object" } });
+    const sha = (data as { type?: unknown; sha?: unknown } | null)?.type === "file" ? (data as { sha?: unknown }).sha : null;
+    return typeof sha === "string" && sha === gitBlobSha(content);
+  } catch (err) {
+    const status = (err as { status?: unknown } | null)?.status;
+    if (status === 404 || status === 409) return false; // no such file, no such branch, or an empty repository
+    const errors = (err as { response?: { data?: { errors?: { code?: unknown }[] } } } | null)?.response?.data?.errors;
+    if (status === 403 && errors?.some((e) => e.code === "too_large")) return false;
+    throw err;
+  }
+}
 
 /**
  * Push a single note's markdown to the configured backup repo.
@@ -139,6 +164,9 @@ export async function pushNoteToBackup(
   const octokit = injectedClient ?? (getOctokit(token) as unknown as CreateOrUpdateFilesClient);
 
   try {
+    if (await alreadyHeld(octokit, { owner, repo: repoName, branch }, filePath, content)) {
+      return { url: `https://github.com/${owner}/${repoName}/tree/${branch}/${filePath}`, branch, filePath, unchanged: true };
+    }
     const result = await octokit.createOrUpdateFiles({
       owner,
       repo: repoName,

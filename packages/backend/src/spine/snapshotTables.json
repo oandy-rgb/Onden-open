@@ -141,9 +141,10 @@
    "parent_id"
   ],
   "override": {
-   "parent_id": "CASE WHEN t.parent_id IS NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.parent_id) THEN t.parent_id WHEN EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.parent_id AND {row:p}) THEN t.parent_id END"
+   "parent_id": "CASE WHEN t.parent_id IS NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.parent_id) THEN t.parent_id WHEN EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.parent_id AND {row:p}) THEN t.parent_id END",
+   "written_parent_id": "CASE WHEN t.written_parent_id IS NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.written_parent_id) THEN t.written_parent_id WHEN EXISTS (SELECT 1 FROM content_nodes p WHERE p.id = t.written_parent_id AND {row:p}) THEN t.written_parent_id END"
   },
-  "note": "a parent this reader cannot read is not named: the receiver would have no row for it. A parent that is not here (deleted for good) is named as written: the receiver reads it as none (migration 265, XS5)",
+  "note": "a parent this reader cannot read is not named: the receiver would have no row for it. A parent that is not here (deleted for good) is named as written: the receiver reads it as none (migration 265, XS5). written_parent_id is the parent a write named (the `parent` unit), parent_id the one the note shows (none once the generation named ended, migration 276): both the same rule",
   "stamps": [
    {
     "label": "content_nodes",

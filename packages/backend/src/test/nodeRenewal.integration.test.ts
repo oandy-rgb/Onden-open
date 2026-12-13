@@ -7,8 +7,8 @@
 // gave; no (origin, seq) pair is handed out twice across the two lives (property over write counts); a change bundle it reads names both origins;
 // what its peers see; and a database that was not restored keeps its id through boots.
 // SAFETY: node databases made from the migrated template (PGlite) or databases of the test server (real Postgres), dropped after each test. The same function on this process's own database, a real
-// Postgres included, is nodeRenewalOwnDatabase.integration.test.ts (its own file: on PGlite, onNode(null, …) runs on whatever handle the last node left, it does not point back to the process's own PGlite;
-// on a real Postgres it does, since #1780).
+// Postgres included, is nodeRenewalOwnDatabase.integration.test.ts (its own file: a plain query, outside onNode, runs on whatever handle the last node left on PGlite;
+// onNode(null, …) points it back at the process's own database on both engines).
 import fc from "fast-check";
 import type { QueryResultRow } from "pg";
 import { afterEach, describe, expect, it } from "vitest";

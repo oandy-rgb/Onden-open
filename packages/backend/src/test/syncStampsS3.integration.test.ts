@@ -138,12 +138,15 @@ describe.skipIf(!isTestDb)("write stamps on JSON keys, spaces, space members and
       expect(Number(await clock())).toBe(Number(before) + 1);
     });
 
-    it("removing the row leaves a tombstone for every key it had", async () => {
+    it("removing the row takes every key's stamp with it: the row's tombstone says it held them, no key is stamped again", async () => {
       const id = await tag();
       await setJson("tag_schema", id, JSON.stringify({ a: 1, b: 2 }));
+      const keys = await stampsOf(T, id);
       await stamped(() => q(`DELETE FROM content_nodes WHERE id = $1`, [id]));
-      const left = await stampsOf(T, id);
-      expect([...left].map(([k, v]) => [k, v.deleted]).sort()).toEqual([["key:a", true], ["key:b", true]]);
+      expect([...(await stampsOf(T, id)).keys()]).toEqual([]);
+      const tomb = (await q<{ meta: { seen: Record<string, Record<string, number>> } }>(
+        `SELECT meta FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = '*' AND deleted`, [ws, id])).rows[0]!;
+      for (const k of ["key:a", "key:b"]) expect(tomb.meta.seen[`${T}:${k}`]?.[keys.get(k)!.origin], k).toBeGreaterThanOrEqual(keys.get(k)!.seq);
     });
 
     it("the real schema write (PATCH) stamps only the keys it changed", async () => {
@@ -191,9 +194,9 @@ describe.skipIf(!isTestDb)("write stamps on JSON keys, spaces, space members and
       expect(removed.get("view:v2")).toMatchObject({ deleted: true });
       expect(removed.get("view:v1")).toEqual(created.get("view:v1"));
 
+      // the row goes: every view's stamp goes with it (sync_stamp_row_deleted, migration 291), none is stamped removed
       await stamped(() => q(`DELETE FROM content_nodes WHERE id = $1`, [id]));
-      const gone = await stampsOf(T, id);
-      expect([...gone].map(([k, v]) => [k, v.deleted]).sort()).toEqual([["view:v1", true], ["view:v2", true], ["view:v3", true]]);
+      expect([...(await stampsOf(T, id)).keys()]).toEqual([]);
     });
 
     it("an element without a string id is not a unit and a column that is not an array has none", async () => {
@@ -236,7 +239,7 @@ describe.skipIf(!isTestDb)("write stamps on JSON keys, spaces, space members and
       expect(await capabilityProblems(ws, id)).toEqual([]);
     });
 
-    it("a switch removed from the column is a tombstone and a log line with a new value of NULL; removing the row tombstones the rest", async () => {
+    it("a switch removed from the column is a tombstone and a log line with a new value of NULL; removing the row takes the switches' stamps with it and logs the rest", async () => {
       const id = (await q<{ id: string }>(`INSERT INTO spaces (workspace_id, name, kind, capabilities) VALUES ($1, 's3 raw', 'shared', $2) RETURNING id::text`, [ws, JSON.stringify({ publish: true, backup: false })])).rows[0]!.id;
       await stamped(() => q(`UPDATE spaces SET capabilities = $2::jsonb WHERE id = $1`, [id, JSON.stringify({ backup: false })]));
       const stamps = await stampsOf("spaces.capabilities", id);
@@ -244,7 +247,8 @@ describe.skipIf(!isTestDb)("write stamps on JSON keys, spaces, space members and
       expect(stamps.get("switch:backup")).toMatchObject({ deleted: false });
       expect((await logOf("spaces", id, "capability:publish")).map((r) => [r.old_value, r.new_value])).toEqual([[null, "true"], ["true", null]]);
       await stamped(() => q(`DELETE FROM spaces WHERE id = $1`, [id]));
-      expect((await stampsOf("spaces.capabilities", id)).get("switch:backup")).toMatchObject({ deleted: true });
+      expect([...(await stampsOf("spaces.capabilities", id)).keys()]).toEqual([]);
+      expect((await logOf("spaces", id, "capability:backup")).map((r) => [r.old_value, r.new_value])).toEqual([[null, "false"], ["false", null]]);
       expect((await stampsOf("spaces", id)).get("*")).toMatchObject({ deleted: true });
       expect(await capabilityProblems(ws, id)).toEqual([]);
     });

@@ -1,5 +1,5 @@
 import { addToast } from "../../lib/appStore";
-import { isBrowserOnline } from "../../lib/browserNetwork";
+import { backendReachable } from "../../lib/browserNetwork";
 import { reviewCardWriter, writeErrors } from "../../lib/data";
 import { t } from "../../lib/i18n";
 import { rememberNoteReviewCard } from "./noteCardStatus";
@@ -7,7 +7,7 @@ import { rememberNoteReviewCard } from "./noteCardStatus";
 /** Make a whole note a review card (`on`) or stop. Needs a connection: the change is the shared note's, so it is saved or refused by the
  *  server (nothing is queued). True once the server accepted it; a refusal was reported to the person. */
 export async function setNoteReviewCard(noteId: string, on: boolean): Promise<boolean> {
-  if (!isBrowserOnline()) { addToast(t("Making a note a review card needs a connection. Try again once you are online."), "error"); return false; }
+  if (!backendReachable()) { addToast(t("Making a note a review card needs a connection. Try again once you are online."), "error"); return false; }
   try {
     const result = await reviewCardWriter.set(noteId, on);
     rememberNoteReviewCard(noteId, on);

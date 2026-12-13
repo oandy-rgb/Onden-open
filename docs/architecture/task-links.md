@@ -32,7 +32,7 @@
 
 ## 後端
 
-- `wikilinkEdges.linkMatchesNodeSql` 多一個條件：`onden://node/<id>` 等於該節點 id。`syncWikilinkEdges`、`relinkTarget`（目標端還原／改名後重算）共用，
+- `wikilinkEdges.linkMatchesNodeSql` 多一個條件：`onden://node/<id>` 等於該節點 id。`syncWikilinkEdges`（一則，或搬空間時多則一起，同一條規則）、`relinkTarget`（目標端還原／改名後重算）共用，
   所以隱藏的任務節點也有邊與反向連結。讀取仍走各讀取入口的既有政策。
 - `nodeSearch.searchNodes(…, { tasks: true })`（`GET /api/nodes/search?tasks=1`）才回傳任務，結果帶 `is_task`；預設仍不含任務，
   範圍限制照舊推進 SQL（`readableScopeSql`）。筆記樹（bootstrap `nodes`）仍排除任務（`notATaskNodeSql`）。

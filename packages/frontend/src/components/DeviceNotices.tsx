@@ -76,7 +76,8 @@ export default function DeviceNotices() {
     }
   }
 
-  const deviceNotice = localCopy !== "ok" || newVersion || serverOld || copyUnsaved;
+  // "keptByNode": the backend on this device keeps the notes; nothing is missing, so nothing to say.
+  const deviceNotice = (localCopy !== "ok" && localCopy !== "keptByNode") || newVersion || serverOld || copyUnsaved;
   // One notice at a time: 「這次更新」 is the least urgent, so it waits for the device
   // notices and toasts, and for a dialog / sheet / palette to close. It is NOT in the top
   // layer: whatever is open paints over it.

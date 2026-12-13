@@ -16,7 +16,7 @@ import { FIND_BUDGET, recoverAnchors } from "../services/blockAnchors/index.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { exchange, expectSame, peerStateOf, resendAll, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, expectSame, peerStateOf, resendAll, threePeers, purgeAsOwner, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
 import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS } from "../spine/snapshotTables.js";
 import { asCompared } from "./helpers/stampedWorld.js";
 import { UNIT_SOURCES, labelsOf, rowMatchOf } from "../spine/stampedMerge/index.js";
@@ -144,7 +144,7 @@ async function everyTable(): Promise<{ a: Peer; b: Peer; c: Peer; notes: string[
   await exchange(a!, b!); await exchange(a!, c!);
   const tagRow = await onNode(c!.node, async () => (await q<{ v: unknown }>(`SELECT to_jsonb(t) AS v FROM content_nodes t WHERE id = $1`, [TAG_DAY])).rows[0]!.v);
   await purge(a!, DAY);
-  await onNode(a!.node, () => writeAsOwner(a!, `DELETE FROM content_nodes WHERE id = $1`, [TAG_DAY]));
+  await onNode(a!.node, () => purgeAsOwner(a!, [TAG_DAY]));
   await exchange(a!, c!);
   await onNode(c!.node, () => c!.call("POST", "/api/nodes", { id: DAY, title: "The same day again", markdown: "again", space_id: c!.space }));
   await onNode(c!.node, () => writeAsOwner(c!, `INSERT INTO content_nodes SELECT * FROM jsonb_populate_record(NULL::content_nodes, $1::jsonb)`, [JSON.stringify(tagRow)]));
@@ -327,7 +327,7 @@ describe.skipIf(!isTestDatabase())("a delete the deleter had seen is never sent 
     await onNode(a!.node, () => writeAsOwner(a!, `INSERT INTO actor_module_settings (actor_id, tag_id, settings) VALUES ($1, $2, '{"by": "A"}'::jsonb)`, [a!.owner.id, tag]));
     await exchange(a!, b!); await exchange(a!, c!);
     const tagRow = await rowOf(c!, "content_nodes", tag);
-    await onNode(a!.node, () => writeAsOwner(a!, `DELETE FROM content_nodes WHERE id = $1`, [tag]));
+    await onNode(a!.node, () => purgeAsOwner(a!, [tag]));
     await exchange(a!, c!);
     await makeAgain(c!, tagRow);
     const setting = `SELECT 1 FROM actor_module_settings WHERE tag_id = $1`;
@@ -348,7 +348,7 @@ describe.skipIf(!isTestDatabase())("a delete the deleter had seen is never sent 
     await onNode(a!.node, () => a!.call("PUT", `/api/nodes/${note}/tags/${tag}`));
     await exchange(a!, b!); await exchange(a!, c!);
     const rows = [await rowOf(c!, "content_nodes", note), await rowOf(c!, "content_nodes", tag)];
-    await onNode(a!.node, () => writeAsOwner(a!, `DELETE FROM content_nodes WHERE id = ANY($1::uuid[])`, [[note, tag]]));
+    await onNode(a!.node, () => purgeAsOwner(a!, [note, tag]));
     await exchange(a!, c!);
     for (const r of rows) await makeAgain(c!, r);
     const link = `SELECT 1 FROM node_tags WHERE node_id = $1 AND tag_id = $2`;

@@ -6,8 +6,10 @@
 // an outsider aims at). It is deliberately smaller than the read sweep's world: it only needs one id per kind.
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { DAY_NOTE_NAMESPACE, dayNoteIdName } from "@onden/markdown";
 import sharp from "sharp";
 import { q } from "../../db.js";
+import { uuidV5 } from "../../utils.js";
 import { createNote } from "../../services/noteCreate.js";
 import { createTag } from "../../services/tagHierarchy.js";
 import { createEdge } from "../../services/edgeWrites.js";
@@ -40,6 +42,7 @@ import { muteKeyword } from "../../modules/rss/mutes.js";
 import { collectCredential, confirmPairing, pairingCode, requestPairing } from "../../services/peerAdmission.js";
 import { readChangeBundle } from "../../services/stampedBundle.js";
 import { readHave } from "../../spine/stampedBundle.js";
+import { rescueFromNode } from "./rescueFromNode.js";
 import { freshWorkspace } from "./roundTripWorld.js";
 import { placeTask } from "../../modules/tasks/placement.js";
 import { awaitAllDispatchers } from "../../services/dispatcherQueue.js";
@@ -111,7 +114,14 @@ export type SweepObjects = {
   peerJoined: string; peerHave: string; peerPages: string;
   /** an added device on the owner's list of devices (its sync_peers id), to rename and remove (services/peerAdmission.ts renameMyDevice, removeMyDevice) */
   peerDevice: string;
+  /** the owner's day note of SWEEP_DAY in their personal space, under the id the app derives for that day (dayNotes.ts putBackIntoDayNote writes to it) */
+  dayNote: string;
+  /** a note deleted for good here while a device was renaming it, so the rescue list (services/noteRescues.ts) has its row: the row's id (the note's) */
+  rescue: string;
 };
+
+/** The day of `dayNote`. */
+export const SWEEP_DAY = "2026-06-11";
 
 export const SWEEP_ATTR_KEY = "sweepattr";
 /** A well-formed API key and the 32-byte secret that lets the server keep it (the test sets ONDEN_SECRET_KEY). */
@@ -121,7 +131,7 @@ export const SWEEP_SECRET_KEY = "cd".repeat(32);
 /** Every id and name this world minted that must never show up in another workspace. */
 export function needlesOf(o: SweepObjects): string[] {
   return [o.canary, o.note, o.child, o.otherNote, o.trashed, o.tag, o.otherTag, o.task, o.edge, o.canvas, o.event,
-    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.sticker, o.trashedSticker, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined, o.peerDevice])
+    o.noteView, o.tagView, o.space, o.moduleTag, o.fnTag, o.agent, o.aiNote, o.credential, o.reviewNote, o.placedTask, o.pointer, o.deleteEvent, o.focus, o.sticker, o.trashedSticker, o.member, o.memberToken, o.feed, o.article, o.media].concat([o.temporarySession, o.session, o.endedSession, o.suggestion, o.agentNote, o.agentEvent, o.agentRun, o.approval, o.deadEffect, o.deadKind, o.conflictEvent, o.calendar, o.upload, o.rewindNote, o.rewindId, o.block, o.mute, o.peerRequest, o.peerAdded, o.peerCredential, o.peerJoined, o.peerDevice, o.dayNote, o.rescue])
     .filter((n) => n.length >= 12);
 }
 
@@ -168,7 +178,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   for (const k of wanted ?? (["note", "child", "otherNote", "trashed", "tag", "otherTag", "task", "edge", "canvas", "event", "noteView", "tagView", "space", "member",
     "memberToken", "feed", "article", "media", "moduleTag", "fnTag", "agent", "aiNote", "credential", "reviewNote", "placedTask", "pointer", "deleteEvent", "focus", "sticker", "trashedSticker",
     "temporarySession", "openSessionTicket", "session", "endedSession", "suggestion", "agentRun", "approval", "deadEffect", "conflictEvent", "calendar", "upload", "rewindId", "inkEvent", "block", "mute",
-    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice"] as const)) add(k);
+    "peerRequest", "admitTicket", "peerAdded", "peerCredential", "peerJoined", "peerDevice", "dayNote", "rescue"] as const)) add(k);
   if (need.has("memberToken")) add("member");
   const canary = `SWW${label}${randomUUID().slice(0, 8)}`;
   const c = (what: string) => `${canary}${what}`;
@@ -181,7 +191,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     temporarySession: "", openSessionTicket: "", session: "", endedSession: "", suggestion: "", agentNote: id("agentNote"), agentEvent: "", agentRun: "", approval: "", deadEffect: "", deadKind: need.has("deadKind") ? `sweepdead${canary.toLowerCase()}` : "",
     conflictEvent: "", calendar: "", upload: "", backupZipBase64: "", rewindNote: id("rewindNote"), rewindId: "", inkEvent: "", block: "", blockNote: "", blockNoteHash: "", blockAt: "", mute: "",
     peerRequest: "", peerCode: "", admitTicket: "", peerAdded: "", peerSecret: "", peerCredential: "", peerCut: "",
-    peerJoined: "", peerHave: "", peerPages: "", peerDevice: "",
+    peerJoined: "", peerHave: "", peerPages: "", peerDevice: "", dayNote: "", rescue: id("rescue"),
   };
   let agentActor: ActorCtx | undefined;
   if (need.has("tag")) o.tag = (await createTag({ actor, workspaceId: ws, name: c("Tag"), parentId: null })).id;
@@ -394,6 +404,12 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     const asked = await added();
     o.peerDevice = (await q<{ peer_id: string }>(`SELECT peer_id::text FROM sync_peer_requests WHERE id = $1`, [asked.requestId])).rows[0]!.peer_id;
   }
+  // another node with a database of its own renames a note this database then deletes for good, and the rename arrives after (helpers/rescueFromNode.ts): one
+  // row per world, so a route that sets it aside (「不要了」, 「存成新筆記」) finds its own
+  if (need.has("rescue")) {
+    await createNote({ ...common, id: o.rescue, title: c("Rescue"), markdown: c("RescueBody") });
+    await rescueFromNode(actor, ws, { note: o.rescue, title: c("RescueRenamed") });
+  }
   if (need.has("credential")) {
     o.credential = (await addCredential(ws, { label: c("Key"), apiKey: SWEEP_API_KEY, baseUrl: "https://api.example.test/v1", protocol: "v1_messages" }, { actor })).id;
   }
@@ -429,5 +445,13 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   }
   o.epoch = (await q<{ e: string }>(`SELECT membership_epoch::text AS e FROM workspaces WHERE id = $1`, [ws])).rows[0]!.e;
   await awaitAllDispatchers();
+  if (need.has("dayNote")) {
+    const personal = (await q<{ id: string }>(
+      `SELECT id::text FROM spaces WHERE workspace_id = $1 AND owner_actor_id = $2 AND kind = 'personal' AND deleted_at IS NULL`, [ws, actor.id])).rows[0]!.id;
+    o.dayNote = uuidV5(DAY_NOTE_NAMESPACE, dayNoteIdName(personal, SWEEP_DAY));
+    // one per person and day: a world built again for the same side finds the one an earlier build made
+    const made = (await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [ws, o.dayNote])).rows.length > 0;
+    if (!made) await createNote({ ...common, spaceId: personal, id: o.dayNote, title: SWEEP_DAY, markdown: c("DayBody") });
+  }
   return o;
 }

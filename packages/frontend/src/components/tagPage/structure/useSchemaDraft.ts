@@ -65,7 +65,7 @@ export function useSchemaDraft({ tag, onSaved }: { tag: Tag; onSaved?: () => voi
         // edit — the server applies it when the write drains.
         const res = await tagSchemaWriter.update(tag.id, body);
         setStatus(res.status === "queued" ? "queued" : "saved");
-        if (res.status === "synced") onSaved?.(); // refresh only when actually applied
+        if (res.status === "accepted") onSaved?.(); // refresh only when actually applied
       } catch { setStatus("error"); }
   }, [tag.id, onSaved, debounce]);
 

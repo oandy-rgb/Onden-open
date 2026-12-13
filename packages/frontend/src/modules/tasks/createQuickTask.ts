@@ -5,7 +5,7 @@
 // `- [ ] 15:00 title {task}` into it as it makes the task, in one request. A
 // clock time given with the day is the time at the start of that line.
 
-import { dayNotes, taskWriter } from "../../lib/data";
+import { dayNotes, savedFor, taskWriter } from "../../lib/data";
 
 export type QuickTaskFields = {
   title: string;
@@ -31,8 +31,10 @@ export type QuickTaskFields = {
   spaceId?: string | null;
 };
 
-/** "saved" = the server accepted it; "queued" = durably stored here, sent when online. */
-export type QuickTaskSaved = "saved" | "queued";
+/** "saved" = it may be told as saved (lib/data savedFor: the server accepted it, or this device's backend did where the
+ *  browser promised to keep it); "queued" = durably stored in the offline queue, sent when online; "notKept" = this device's
+ *  backend took it in a browser that has not promised to keep it (writeErrors.notKeptMessage). */
+export type QuickTaskSaved = "saved" | "queued" | "notKept";
 
 /** Where the line went: the note's title (empty for an untitled one). */
 export type QuickTaskResult = { saved: QuickTaskSaved; noteTitle: string };
@@ -65,5 +67,5 @@ export async function createQuickTask(fields: QuickTaskFields): Promise<QuickTas
     remindAt: fields.remind_at,
     into: note.id,
   });
-  return { saved: result.status === "synced" ? "saved" : "queued", noteTitle: note.title };
+  return { saved: savedFor(result) ? "saved" : result.status === "queued" ? "queued" : "notKept", noteTitle: note.title };
 }

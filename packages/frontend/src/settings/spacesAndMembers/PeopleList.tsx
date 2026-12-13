@@ -38,13 +38,13 @@ export default function PeopleList({ people, space, selectedId, detail, defaultS
           <li className="sm-divider">{space.kind === "personal" ? t("This is your own space. You can't add people.") : t("Not here")}</li>
         )}
         {away.map(row)}
-        {ctx.editable && <AddRow roster={ctx.roster} online={ctx.online} defaultSpaceId={defaultSpaceId} onInvite={onInvite} onAiCreated={onAiCreated} />}
+        {ctx.editable && <AddRow roster={ctx.roster} online={ctx.online} peopleHere={ctx.peopleHere} defaultSpaceId={defaultSpaceId} onInvite={onInvite} onAiCreated={onAiCreated} />}
       </ul>
     </>
   );
 }
 
-function MemberRow({ person, space, selected, detail, onSelect, roster, editable, online, busyCell, actions }: ListContext & {
+function MemberRow({ person, space, selected, detail, onSelect, roster, editable, online, busyCell, actions }: Omit<ListContext, "peopleHere"> & {
   person: RosterPerson;
   space: Space | null;
   selected: boolean;
@@ -82,8 +82,8 @@ function MemberRow({ person, space, selected, detail, onSelect, roster, editable
 }
 
 /** 「＋ 邀請成員或加入 AI」: a menu of the two, and the form for the one chosen. */
-function AddRow({ roster, online, defaultSpaceId, onInvite, onAiCreated }: {
-  roster: ListContext["roster"]; online: boolean; defaultSpaceId?: string;
+function AddRow({ roster, online, peopleHere, defaultSpaceId, onInvite, onAiCreated }: {
+  roster: ListContext["roster"]; online: boolean; peopleHere: boolean; defaultSpaceId?: string;
   onInvite: (person: NewPerson) => Promise<boolean>; onAiCreated: () => void;
 }) {
   const t = useT();
@@ -96,6 +96,16 @@ function AddRow({ roster, online, defaultSpaceId, onInvite, onAiCreated }: {
   }
   if (adding === "ai") {
     return <li className="sm-row sm-row--form"><AddAiRoleWizard spaces={roster.spaces} online={online} defaultSpaceId={defaultSpaceId} onCreated={onAiCreated} onCancel={() => setAdding(null)} /></li>;
+  }
+  // one of the owner's devices: people are invited on the server's page (SpacesAndMembers says where); an AI role is still added here
+  if (!peopleHere) {
+    return aiOn ? (
+      <li className="sm-row sm-row--add">
+        <Pressable className="sm-row-main" onClick={() => setAdding("ai")}>
+          <Plus size={16} aria-hidden="true" className="sm-row-icon" /> {t("Add an AI role")}
+        </Pressable>
+      </li>
+    ) : null;
   }
   return (
     <li className="sm-row sm-row--add">

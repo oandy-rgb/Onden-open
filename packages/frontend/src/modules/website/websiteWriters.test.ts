@@ -188,7 +188,7 @@ describe("website and workspace domain contract", () => {
 
   it("an undelete refresh failure stays an accepted write", async () => {
     const h = harness(); vi.mocked(api).mockResolvedValue({ undeleted: true }); vi.mocked(h.ctx.refresh).mockRejectedValue(new Error("read failed"));
-    expect((await makeNoteHistoryWriter(h.ctx).undelete("n")).status).toBe("synced");
+    expect((await makeNoteHistoryWriter(h.ctx).undelete("n")).status).toBe("accepted");
     expect(h.ctx.addToast).toHaveBeenCalledWith(expect.stringContaining("Refresh"), "info");
   });
 

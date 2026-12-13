@@ -112,8 +112,8 @@ export async function beginFocus(taskId: string | null, minutes: number, expand:
   const run = cycle && minutes > 0 ? (await import("./focusRunSteps")).startRun(id, minutes, cycle) : null;
   try {
     const result = await focusWriter.start({ id, taskId, startedAt });
-    const record = result.status === "synced" ? result.value : { id, task_id: taskId, started_at: startedAt, ended_at: null, note: "" };
-    setRun(run, { running: { ...record, synced: result.status === "synced" }, request: null, expanded: expand });
+    const record = result.status === "accepted" ? result.value : { id, task_id: taskId, started_at: startedAt, ended_at: null, note: "" };
+    setRun(run, { running: { ...record, synced: result.status === "accepted" }, request: null, expanded: expand });
   } catch (error) {
     // Another device may have begun one meanwhile: show it, so the person is asked about it.
     await refreshFocus();
@@ -123,14 +123,14 @@ export async function beginFocus(taskId: string | null, minutes: number, expand:
 
 /** End the running record with what was done. `queued` when only this device
  *  has it (offline); otherwise `written` says where the sentence landed. */
-export async function endFocusWith(input: Omit<EndFocusInput, "endedAt">): Promise<{ status: "queued" } | { status: "synced"; written: FocusWritten }> {
+export async function endFocusWith(input: Omit<EndFocusInput, "endedAt">): Promise<{ status: "queued" } | { status: "accepted"; written: FocusWritten }> {
   const { running, ending } = state;
   if (!running || !ending) throw new Error("no focus to end");
   // A run's pending record ends at the instant its time was up, so that instant goes to the server (a plain end lets it stamp "now").
   const result = await focusWriter.end(running.id, { ...input, endedAt: ending.endedAt, ...(state.run && state.run.phase !== "focus" ? { fixedEnd: true } : {}) });
   endedHere.add(running.id);
   setRun(null, { running: null, ending: null, expanded: false });
-  return result.status === "synced" ? { status: "synced", written: result.value.written } : { status: "queued" };
+  return result.status === "accepted" ? { status: "accepted", written: result.value.written } : { status: "queued" };
 }
 
 /** Sessions whose time-is-up prompt came up in this page's life: it comes once. True the first time asked. */

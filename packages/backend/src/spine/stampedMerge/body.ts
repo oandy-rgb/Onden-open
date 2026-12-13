@@ -1,5 +1,6 @@
 // A body written on two nodes. Not a merge written here: `merge` is the one body merge (services/eventLog/bodyMergeMoves.ts
-// `mergeBody`, rule version 2), passed in because spine/ may not import services/ (the caller, in services/, holds the reference).
+// `mergeBody` under the current rule, CURRENT_BODY_MERGE_RULE), passed in because spine/ may not import services/ (the caller, in
+// services/, holds the reference). Two nodes exchange only on one rule: spine/syncDataShape.ts BODY_MERGE_RULE_SINCE_SHAPE.
 //
 // The answer is a VIEW of the unit's heads, not a new write: every node holding the same heads computes the same text, and it is
 // never written back as a write when heads meet (docs/decisions/sync-merge-is-join.md point 4): a node that wrote it would end the

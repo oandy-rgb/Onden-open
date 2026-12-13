@@ -28,7 +28,8 @@
 
 import { randomUUID } from "node:crypto";
 import { cutToUnits, findParagraph, pairParagraphs, paragraphOccurrence, splitParagraphs } from "@onden/markdown";
-import { q, withSavepoint } from "../db.js";
+import { sql } from "kysely";
+import { withSavepoint } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { mutate } from "../spine/mutate.js";
@@ -58,9 +59,8 @@ const refuse = (status: 400 | 404 | 409, code: string, message: string) => new C
 type NodeRow = { id: string; space_id: string; markdown: string; title: string };
 
 async function liveNode(workspaceId: string, nodeId: string, lock: boolean): Promise<NodeRow | null> {
-  return (await q<NodeRow>(
-    `SELECT id::text, space_id::text, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS markdown, title FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}${lock ? " FOR UPDATE" : ""}`, [workspaceId, nodeId])).rows[0] ?? null;
+  return (await sql<NodeRow>`SELECT id::text, space_id::text, ${sql.raw(SHOWN_MARKDOWN_OF_CONTENT_NODES)} AS markdown, title FROM content_nodes
+      WHERE workspace_id = ${workspaceId} AND id = ${nodeId} AND ${sql.raw(liveNodeSql())}${sql.raw(lock ? " FOR UPDATE" : "")}`.execute(db)).rows[0] ?? null;
 }
 
 // ── proposing ───────────────────────────────────────────────────────────────
@@ -116,13 +116,13 @@ export async function createSuggestions(workspaceId: string, input: CreateInput)
 
     const { agentActorId, sessionId } = input.proposer;
     const proposalHash = sha256Hex(JSON.stringify([baseMarkdown, baseTitle, items]));
-    const same = await q<{ id: string }>(
-      `SELECT s.id::text FROM ai_edit_suggestions s
-        WHERE s.node_id = $1 AND s.agent_actor_id = $2 AND s.session_id IS NOT DISTINCT FROM $3::uuid AND s.proposal_hash = $4
-          AND EXISTS (SELECT 1 FROM ai_edit_suggestion_items i WHERE i.suggestion_id = s.id AND i.status = 'pending')
-        ORDER BY s.created_at DESC LIMIT 1`,
-      [input.nodeId, agentActorId, sessionId, proposalHash]);
-    if (same.rows[0]) return { suggestionId: same.rows[0].id, itemCount: items.length, deduped: true };
+    const same = await db.selectFrom("ai_edit_suggestions as s").select("s.id")
+      .where("s.node_id", "=", input.nodeId).where("s.agent_actor_id", "=", agentActorId)
+      .where(sql<boolean>`s.session_id IS NOT DISTINCT FROM ${sessionId}::uuid`).where("s.proposal_hash", "=", proposalHash)
+      .where(({ exists, selectFrom }) => exists(selectFrom("ai_edit_suggestion_items as i").select(sql<number>`1`.as("one"))
+        .whereRef("i.suggestion_id", "=", "s.id").where("i.status", "=", "pending")))
+      .orderBy("s.created_at", "desc").limit(1).executeTakeFirst();
+    if (same) return { suggestionId: same.id, itemCount: items.length, deduped: true };
 
     await claim();
     const suggestionId = randomUUID();
@@ -141,23 +141,20 @@ export async function createSuggestions(workspaceId: string, input: CreateInput)
         // pending, and a comment is never replaced: it is not a version of anything.
         const places = items.filter((i) => i.kind !== "comment");
         if (sessionId && places.length > 0) {
-          await q(
-            `UPDATE ai_edit_suggestion_items i SET status = 'replaced'
+          await sql`UPDATE ai_edit_suggestion_items i SET status = 'replaced'
               WHERE i.status = 'pending' AND i.kind <> 'comment'
-                AND i.suggestion_id IN (SELECT id FROM ai_edit_suggestions WHERE node_id = $1 AND session_id = $2 AND agent_actor_id = $3)
-                AND EXISTS (SELECT 1 FROM unnest($4::boolean[], $5::text[], $6::int[]) AS n(is_title, base_text, base_occurrence)
-                             WHERE n.is_title = (i.kind = 'title') AND n.base_text = i.base_text AND n.base_occurrence = i.base_occurrence)`,
-            [input.nodeId, sessionId, agentActorId, places.map((i) => i.kind === "title"), places.map((i) => i.baseText), places.map((i) => i.baseOccurrence)]);
+                AND i.suggestion_id IN (SELECT id FROM ai_edit_suggestions WHERE node_id = ${input.nodeId} AND session_id = ${sessionId} AND agent_actor_id = ${agentActorId})
+                AND EXISTS (SELECT 1 FROM unnest(${places.map((i) => i.kind === "title")}::boolean[], ${places.map((i) => i.baseText)}::text[], ${places.map((i) => i.baseOccurrence)}::int[]) AS n(is_title, base_text, base_occurrence)
+                             WHERE n.is_title = (i.kind = 'title') AND n.base_text = i.base_text AND n.base_occurrence = i.base_occurrence)`.execute(db);
         }
-        await q(
-          `INSERT INTO ai_edit_suggestions (id, workspace_id, space_id, node_id, agent_actor_id, session_id, base_markdown, base_title, proposal_hash, created_event_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::bigint)`,
-          [suggestionId, workspaceId, note.space_id, input.nodeId, agentActorId, sessionId, baseMarkdown, baseTitle, proposalHash, eventId]);
-        await q(
-          `INSERT INTO ai_edit_suggestion_items (suggestion_id, seq, kind, base_text, base_occurrence, new_text)
-           SELECT $1, x.seq - 1, x.kind, x.base_text, x.base_occurrence, x.new_text
-             FROM unnest($2::text[], $3::text[], $4::int[], $5::text[]) WITH ORDINALITY AS x(kind, base_text, base_occurrence, new_text, seq)`,
-          [suggestionId, items.map((i) => i.kind), items.map((i) => i.baseText), items.map((i) => i.baseOccurrence), items.map((i) => i.newText)]);
+        await db.insertInto("ai_edit_suggestions").values({
+          id: suggestionId, workspace_id: workspaceId, space_id: note.space_id, node_id: input.nodeId, agent_actor_id: agentActorId, session_id: sessionId,
+          base_markdown: baseMarkdown, base_title: baseTitle, proposal_hash: proposalHash, created_event_id: sql<string>`${eventId}::bigint`,
+        }).execute();
+        // One row per item, seq from 0 in the order given (unnest WITH ORDINALITY: one statement however many items).
+        await sql`INSERT INTO ai_edit_suggestion_items (suggestion_id, seq, kind, base_text, base_occurrence, new_text)
+           SELECT ${suggestionId}, x.seq - 1, x.kind, x.base_text, x.base_occurrence, x.new_text
+             FROM unnest(${items.map((i) => i.kind)}::text[], ${items.map((i) => i.baseText)}::text[], ${items.map((i) => i.baseOccurrence)}::int[], ${items.map((i) => i.newText)}::text[]) WITH ORDINALITY AS x(kind, base_text, base_occurrence, new_text, seq)`.execute(db);
       },
     });
     return { suggestionId, itemCount: items.length, deduped: false };
@@ -180,14 +177,16 @@ export type RejectResult = { rejected: string[]; void: string[]; alreadyDecided:
 async function loadForDecision(
   workspaceId: string, suggestionId: string, itemIds: string[] | "all", actor: ActorCtx, open: readonly SuggestionItemStatus[] = ["pending"],
 ): Promise<Loaded> {
-  const suggestion = (await q<Loaded["suggestion"]>(
-    `SELECT id::text, node_id::text, space_id::text, agent_actor_id::text, session_id::text, base_markdown, base_title
-       FROM ai_edit_suggestions WHERE id = $1 AND workspace_id = $2`, [suggestionId, workspaceId])).rows[0];
+  const suggestion: Loaded["suggestion"] | undefined = await db.selectFrom("ai_edit_suggestions")
+    .select(["id", "node_id", "space_id", "agent_actor_id", "session_id", "base_markdown", "base_title"])
+    .where("id", "=", suggestionId).where("workspace_id", "=", workspaceId).executeTakeFirst();
   if (!suggestion || !(await canReadNode(actor, suggestion.node_id))) throw refuse(404, "not_found", "suggestion not found");
-  const rows = (await q<Loaded["chosen"][number] & { status: SuggestionItemStatus }>(
-    `SELECT id::text, seq, kind, base_text, base_occurrence, new_text, status FROM ai_edit_suggestion_items
-      WHERE suggestion_id = $1 ${itemIds === "all" ? "" : "AND id = ANY($2::uuid[])"} ORDER BY seq FOR UPDATE`,
-    itemIds === "all" ? [suggestionId] : [suggestionId, itemIds])).rows;
+  const rows = (await db.selectFrom("ai_edit_suggestion_items")
+    .select(["id", "seq", "kind", "base_text", "base_occurrence", "new_text", "status"])
+    .where("suggestion_id", "=", suggestionId)
+    .$if(itemIds !== "all", (qb) => qb.where(sql<boolean>`id = ANY(${itemIds}::uuid[])`))
+    .orderBy("seq").forUpdate().execute())
+    .map((r) => ({ ...r, kind: r.kind as SuggestionItemKind, status: r.status as SuggestionItemStatus }));
   if (itemIds !== "all" && rows.length !== new Set(itemIds).size) throw refuse(404, "not_found", "item not found");
   return {
     suggestion,
@@ -205,11 +204,11 @@ async function placeGone(workspaceId: string, suggestion: Loaded["suggestion"]):
 
 async function settle(ids: string[], status: SuggestionItemStatus, actor: ActorCtx, eventId: string | null, from: readonly SuggestionItemStatus[] = ["pending"]): Promise<void> {
   if (ids.length === 0) return;
-  const r = await q(
-    `UPDATE ai_edit_suggestion_items SET status = $2, decided_by = $3, decided_at = now(), decided_event_id = $4::bigint
-      WHERE id = ANY($1::uuid[]) AND status = ANY($5::text[])`, [ids, status, carriedActorId(actor), eventId, from]);
+  const r = await db.updateTable("ai_edit_suggestion_items")
+    .set({ status, decided_by: carriedActorId(actor), decided_at: sql`now()`, decided_event_id: sql<string | null>`${eventId}::bigint` })
+    .where(sql<boolean>`id = ANY(${ids}::uuid[])`).where(sql<boolean>`status = ANY(${from}::text[])`).executeTakeFirst();
   // The rows are locked and the workspace event lock is held: a loser here is a bug, not a race.
-  if ((r.rowCount ?? 0) !== ids.length) throw new Error("suggestion items changed while deciding");
+  if (Number(r.numUpdatedRows) !== ids.length) throw new Error("suggestion items changed while deciding");
 }
 
 const decisionPayload = (s: Loaded["suggestion"], ids: string[]) => ({
@@ -380,11 +379,10 @@ export async function rejectSuggestionItems(
 async function skillsBehind(workspaceId: string, actor: ActorCtx, sessionIds: string[]): Promise<Map<string, NonNullable<NoteSuggestion["skill"]>>> {
   const out = new Map<string, NonNullable<NoteSuggestion["skill"]>>();
   if (sessionIds.length === 0) return out;
-  const rows = (await q<{ id: string; named: string | null; picked: string | null; reason: string | null }>(
-    `SELECT s.id::text, c.title AS named, s.picked_skill_name AS picked, s.picked_skill_reason AS reason
-       FROM agent_sessions s LEFT JOIN content_nodes c ON c.id = s.skill_node_id AND ${liveNodeSql("c")}
-      WHERE s.workspace_id = $1 AND s.id = ANY($2::uuid[]) AND s.initiator_id = $3`,
-    [workspaceId, sessionIds, actor.id])).rows;
+  const rows = (await sql<{ id: string; named: string | null; picked: string | null; reason: string | null }>`
+    SELECT s.id::text, c.title AS named, s.picked_skill_name AS picked, s.picked_skill_reason AS reason
+       FROM agent_sessions s LEFT JOIN content_nodes c ON c.id = s.skill_node_id AND ${sql.raw(liveNodeSql("c"))}
+      WHERE s.workspace_id = ${workspaceId} AND s.id = ANY(${sessionIds}::uuid[]) AND s.initiator_id = ${actor.id}`.execute(db)).rows;
   for (const r of rows) {
     if (r.named) out.set(r.id, { name: r.named, picked: false, reason: null });
     else if (r.picked) out.set(r.id, { name: r.picked, picked: true, reason: r.reason });
@@ -400,21 +398,22 @@ export async function suggestionsForNode(
   workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx },
 ): Promise<{ suggestions: NoteSuggestion[]; canDecide: boolean } | null> {
   if (!(await canReadNode(actor, nodeId))) return null;
-  const rows = (await q<Omit<NoteSuggestion, "items" | "skill"> & { base_markdown: string; note_markdown: string }>(
-    `SELECT s.id::text, s.agent_actor_id::text, COALESCE(a.name, '') AS agent_name, s.session_id::text, s.created_at,
-            s.base_markdown, ${SHOWN_MARKDOWN_OF_N} AS note_markdown,
-            s.created_at < now() - make_interval(days => $3) AS older
+  const rows = (await sql<Omit<NoteSuggestion, "items" | "skill"> & { base_markdown: string; note_markdown: string }>`
+    SELECT s.id::text, s.agent_actor_id::text, COALESCE(a.name, '') AS agent_name, s.session_id::text, s.created_at,
+            s.base_markdown, ${sql.raw(SHOWN_MARKDOWN_OF_N)} AS note_markdown,
+            s.created_at < now() - make_interval(days => ${OLDER_AFTER_DAYS}) AS older
        FROM ai_edit_suggestions s
-       JOIN content_nodes n ON n.id = s.node_id AND ${liveNodeSql("n")} AND n.space_id = s.space_id
+       JOIN content_nodes n ON n.id = s.node_id AND ${sql.raw(liveNodeSql("n"))} AND n.space_id = s.space_id
        LEFT JOIN actors a ON a.id = s.agent_actor_id
-      WHERE s.workspace_id = $1 AND s.node_id = $2
-        AND EXISTS (SELECT 1 FROM ai_edit_suggestion_items i WHERE i.suggestion_id = s.id AND i.status = ANY($4::text[]))
-      ORDER BY s.created_at DESC, s.id`,
-    [workspaceId, nodeId, OLDER_AFTER_DAYS, LISTED])).rows;
-  const items = rows.length === 0 ? [] : (await q<SuggestionItem & { suggestion_id: string }>(
-    `SELECT suggestion_id::text, id::text, seq, kind, base_text, base_occurrence, new_text, status
-       FROM ai_edit_suggestion_items WHERE suggestion_id = ANY($1::uuid[]) AND status = ANY($2::text[]) ORDER BY suggestion_id, seq`,
-    [rows.map((r) => r.id), LISTED])).rows;
+      WHERE s.workspace_id = ${workspaceId} AND s.node_id = ${nodeId}
+        AND EXISTS (SELECT 1 FROM ai_edit_suggestion_items i WHERE i.suggestion_id = s.id AND i.status = ANY(${LISTED}::text[]))
+      ORDER BY s.created_at DESC, s.id`.execute(db)).rows;
+  const items = rows.length === 0 ? [] : (await db.selectFrom("ai_edit_suggestion_items")
+    // `::text`: the ids as text, and the order by that text, as the statement always had (same plan).
+    .select([sql<string>`suggestion_id::text`.as("suggestion_id"), sql<string>`id::text`.as("id"), "seq", "kind", "base_text", "base_occurrence", "new_text", "status"])
+    .where(sql<boolean>`suggestion_id = ANY(${rows.map((r) => r.id)}::uuid[])`).where(sql<boolean>`status = ANY(${LISTED}::text[])`)
+    .orderBy("suggestion_id").orderBy("seq").execute())
+    .map((r) => ({ ...r, kind: r.kind as SuggestionItemKind, status: r.status as SuggestionItemStatus }));
   const skills = await skillsBehind(workspaceId, actor, rows.flatMap((r) => (r.session_id ? [r.session_id] : [])));
   let canDecide = false;
   try { await assertAuthority(actor, { kind: "node", nodeId, op: "write_node" }); canDecide = true; } catch { /* a reader only */ }

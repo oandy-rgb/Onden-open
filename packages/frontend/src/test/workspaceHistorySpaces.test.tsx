@@ -12,6 +12,8 @@ import type { Space } from "../lib/spaces";
 import { activityFixture, feedDayFixture, feedFixture } from "./workspaceHistoryFixtures";
 import { todayId } from "../lib/localDate";
 // History rows read the session; the real store keeps a 1 s unmount timer that can outlive the test environment.
+// the rescue block above the deleted list reads its own list (lib/data/noteRescues.ts): none here
+vi.mock("../lib/data/noteRescues", () => ({ noteRescues: { list: vi.fn(async () => []), save: vi.fn(), dismiss: vi.fn() } }));
 vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));
 
 vi.mock("../lib/history/workspaceHistoryApi", async (original) => ({

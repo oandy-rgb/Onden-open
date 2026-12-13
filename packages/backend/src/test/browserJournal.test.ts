@@ -60,6 +60,9 @@ describe("journal", () => {
     // replayed it, reported "recovered 1" and saved a whole copy for nothing.
     expect(isJournaled("POST", "/api/sync")).toBe(false);
     expect(isJournaled("POST", "/api/sync/bodies")).toBe(false);
+    // the join screen talks to the owner's server: replayed at the next open, a pairing or a join would start again behind the owner's back
+    // (e2e/browser-app/peerNode.mjs: a tab killed in the middle of a join came back joined by the replay)
+    for (const step of ["pair", "collect", "join", "cancel", "exchange"]) expect(isJournaled("POST", `/api/peer/hub/${step}`)).toBe(false);
   });
 });
 

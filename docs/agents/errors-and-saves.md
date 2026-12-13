@@ -1,6 +1,6 @@
 # 一致的錯誤與保存契約
 
-> 狀態：現行（最後確認 2026-11-23）
+> 狀態：現行（最後確認 2026-12-13）
 > 涵蓋：packages/backend/src/httpError.ts, packages/frontend/src/lib/data/writeLifecycle.ts, packages/frontend/src/lib/data/writeQueue.ts, packages/frontend/src/lib/data/writeErrors.ts, packages/frontend/src/lib/data/backgroundWrite.ts, packages/frontend/src/lib/data/storageSteps.ts
 
 何時讀：改前端保存／離線佇列／錯誤處理、依成功才關閉的表單，或後端 HTTP 錯誤映射之前。
@@ -18,8 +18,19 @@
   新功能不得各自發明 HTTP 分類、通知、重試或離線成功的定義。
 - 每次保存先寫成佇列的一列（`writeQueue.recordWrite`），之後才更新本機副本、才送出；頁面沒有任何事件就結束，
   重開時寫入不是在伺服器就是在會送出或看得到的地方（[筆記寫入：送出前先記下](../architecture/note-writes.md#送出前先記下2026-11-18)）。
-- 保存確認必須來自伺服器接受，或離線佇列已持久化；兩者在 UI 上須能區分。
-  只有記憶體更新不能顯示已保存，待同步也不能顯示已同步。
+- 保存確認只有三種，在 UI 上須能區分；只有記憶體更新不能顯示已保存，待同步也不能顯示已同步。
+  - 伺服器接受：`submitWrite` 回 `{ status: "accepted", where: "server" }`。
+  - 離線佇列已持久化：回 `{ status: "queued" }`，畫面說「已存在這台裝置，連上伺服器後會同步」（`writeErrors.queuedWriteMessage`）。
+  - 本機後端提交（[業主 2026-12-13 同意](https://github.com/oandy-rgb/Onden/pull/2639#issuecomment-7670193482)）：頁面是業主的一台裝置
+    （`lib/hostCapabilities.ts` 的 `localNode`，後端就在這個瀏覽器），回 `{ status: "accepted", where: "thisDevice" }`，沒有佇列、不會回 `queued`。
+    它只在 `hostCan("keepsSavesHere")` 時算保存確認：瀏覽器對 `navigator.storage.persist()` 回答 true（殼在掛上 app 前以 `declareStorageKept` 宣告）；
+    沒拿到保存承諾的頁面不說「已存在這台」（`browserApp/nodeLine.ts`），之後由「只能連線」的頁面接手（設計第 7 節、5e）。
+    畫面要說「已建立／已存成…」之前一律問 `writeQueue.savedFor`（或用 `writeAckMessage` 選句子），不直接比 `status === "accepted"`；
+    不成立又不是 `queued` 時只說 `writeErrors.notKeptWriteMessage` 那一句。
+    每筆寫入安靜；「已送到伺服器」是整台的狀態（`browserApp/NodeNotice.tsx`），不是每筆寫入的，兩句不互相代替。
+    本機後端拒絕時照一般拒絕處理：輸入保留在這個瀏覽器的儲存（`writeRecovery.preserveDirectRejection`），不自動重送；
+    本機後端沒回答就是沒存到這台（`WriteStorageError`），請求留在救回清單、沿用原冪等鍵。
+    設計：[本機節點＋帳號模式](../architecture/proposals/local-node-account-mode-2026-12-07.md) 第 3.2、5 節。
 - 區分永久拒絕、登入失效、可重試失敗與本機儲存失敗，採用既有對應策略。
   回復只影響本次操作，保留較新的修改及可恢復輸入。
 - 儲存步驟（寫本機副本、清佇列、倒回同步游標、寫使用者的資料夾）失敗不吞：走 `lib/data/storageSteps.ts` 的 `storageStep`，失敗的步驟「欠著」直到同一步成功，讀它的地方寫明欠著時守住什麼（告訴使用者，或改走整份重讀、不再重送）。吃掉是對的只限已有冪等鍵或只是快取的步驟，並在那一行寫理由。

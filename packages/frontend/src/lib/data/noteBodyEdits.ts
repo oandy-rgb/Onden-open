@@ -18,9 +18,9 @@ import { noteWriter } from "./domainWriters";
 import { reads } from "./reads";
 import { WriteActionError } from "./writeErrors";
 
-/** `status`: "synced" accepted by the server, "queued" durably saved on this device (it syncs later). `undo` puts the
+/** `status`: "accepted" by the server (or this device's backend), "queued" durably saved on this device (it syncs later). `undo` puts the
  *  text back: true when it did, false when what was changed is no longer there to undo (edited away). */
-export type BodyEditResult = { status: "synced" | "queued"; undo: () => Promise<boolean> };
+export type BodyEditResult = { status: "accepted" | "queued"; undo: () => Promise<boolean> };
 
 /** A note's current body: the store's copy, or the server's when the store holds a slim row without one. */
 async function bodyOf(noteId: string): Promise<string> {
@@ -35,7 +35,7 @@ async function bodyOf(noteId: string): Promise<string> {
   }
 }
 
-const statusOf = (res: { status: string }): BodyEditResult["status"] => (res.status === "queued" ? "queued" : "synced");
+const statusOf = (res: { status: string }): BodyEditResult["status"] => (res.status === "queued" ? "queued" : "accepted");
 
 /** Append `block` to the end of note `noteId` (`block` may be made from the body being appended to). Throws (already
  *  reported by the writer, or a WriteActionError for the caller to show) when refused. */

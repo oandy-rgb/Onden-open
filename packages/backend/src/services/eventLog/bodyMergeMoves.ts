@@ -21,8 +21,9 @@
 //      the merged body keeps the incoming text and the conflict carries the whole current text, the
 //      same way every conflict offers the left-out side back.
 //
-// Changing what this returns is a merge rule version change (CURRENT_BODY_MERGE_RULE in bodyMerge.ts): nodes on
-// different versions would compute different bodies. docs/architecture/proposals/node-sync-channels-2026-11-14.md item 12.
+// Changing what this returns is a merge rule version change (CURRENT_BODY_MERGE_RULE in bodyMerge.ts) and a new sync data
+// shape (spine/syncDataShape.ts BODY_MERGE_RULE_SINCE_SHAPE): nodes on different versions would compute different bodies.
+// Guard: test/guards/bodyMergeRuleGate.guard.test.ts pins this function's output per rule.
 
 import { bigrams, fenceScanner } from "@onden/markdown";
 import { diffRuns } from "./bodyPatch.js";

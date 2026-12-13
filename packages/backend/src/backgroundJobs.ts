@@ -28,6 +28,10 @@ export interface PeriodicJobOptions {
   runFirstAfterMs?: number;
   /** Only one instance runs each pass (advisory lock). Default false. */
   exclusive?: boolean;
+  /** The pass puts each of its own database steps through the host itself (runOnHost), and is not run through the host as a whole: a pass that waits on
+   *  the network between its steps (a device's exchange with its centre, services/peerSchedule.ts) must not hold the browser worker's one queue while it
+   *  waits. On Node it changes nothing. Default false. */
+  ownSteps?: boolean;
 }
 
 export interface PeriodicJob {
@@ -46,6 +50,14 @@ export function useJobRunner(next: JobRunner): void {
   runJob = next;
 }
 
+/** Run `job` the way this host runs its work: straight on Node, through the browser worker's one queue there. For the database steps of a pass started
+ *  with `ownSteps` (and only those: a pass without it already runs through the host, and the queue would wait for itself).
+ *    await runOnHost(() => readRow()) */
+export function runOnHost<T>(job: () => Promise<T>): Promise<T> {
+  let result!: T;
+  return runJob(async () => { result = await job(); }).then(() => result);
+}
+
 async function runExclusive(name: string, run: () => Promise<void> | void): Promise<void> {
   await withLeaderLock({ name: `onden-job:${name}` }, async () => run());
 }
@@ -54,7 +66,7 @@ export function startPeriodicJob(opts: PeriodicJobOptions, run: () => Promise<vo
   const existing = running.get(opts.name);
   if (existing) return existing;
 
-  const runPass = (): Promise<void> => runJob(async () => {
+  const runPass = (): Promise<void> => (opts.ownSteps ? (pass: () => Promise<void>) => pass() : runJob)(async () => {
     try {
       if (opts.exclusive) await runExclusive(opts.name, run);
       else await run();

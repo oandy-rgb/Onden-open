@@ -1,5 +1,7 @@
-// The device's half of joining the owner's devices (docs/architecture/proposals/own-node-transport-2026-11-22.md §3.1, §3.2; batch 8). The centre's half is
-// services/peerAdmission.ts. The desktop's join screen calls these through routes/peer.ts (/api/peer/hub/*), signed in as the owner of this database.
+// The device's half of joining the owner's devices (docs/architecture/proposals/own-node-transport-2026-11-22.md §3.1–§3.3; batches 8 and 11). The centre's half is
+// services/peerAdmission.ts. The join screen calls these through routes/peer.ts (/api/peer/hub/*), signed in as the owner of this database. A device is the desktop
+// app or the browser version (deviceKind); the browser version's worker (browser/peerNode.ts) runs the same functions, with two differences it installs here:
+// its writes are durable only once its save loop wrote them (useDurableWrites), and its 「現在同步」 is run outside its one queue (exchangeFromOwnPage).
 //
 //   joinScreenState   what the screen shows: nothing started, waiting for the phone (QR text, six digits), added (ready to take the notes), joined
 //   startPairing      the owner typed the centre's address: make S, ask the centre for a request, show its QR code and digits. `rebuilt`: route A of §3.6, the
@@ -9,6 +11,7 @@
 //   joinHub           take the centre's snapshot into this empty database and tell the centre the cut
 //   cancelPairing     forget the pairing that is waiting (S is gone; the request runs out on the centre)
 //   readHubLink       this device's centre and credential
+//   hubDevices        the owner's devices as the centre lists them, and removeHubDevice: removing one there with the owner's password (Settings › My devices on a device)
 //   exchangeNow       one exchange with the centre (the manual 「現在同步」): services/peerExchange.ts exchangeWithHub over HTTPS, its records on the `hub` row
 //   hubScheduleDeps   the same exchange for the schedule (services/peerSchedule.ts: when it runs by itself, and the backoff it keeps on the `hub` row)
 //
@@ -22,7 +25,7 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "kysely";
 import { cutToUnits } from "@onden/markdown";
-import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
+import { DEVICE_NAME_MAX, type PeerDevice } from "@onden/markdown/contract";
 import { config } from "../config.js";
 import { db } from "../dbKysely.js";
 import { withTransaction } from "../db.js";
@@ -33,14 +36,16 @@ import { localNodeId } from "../spine/stamps.js";
 import { CodedStatusError, type RefusalStatus } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
-import { callHub, centreCodeOf, hubAddress } from "./hubCall.js";
+import { runOnHost } from "../backgroundJobs.js";
+import { callHub, centreCodeOf, hubAddress, unknownWordsOf } from "./hubCall.js";
 import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
 import { exchangeWithHub, thisDevice, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken } from "./peerExchange.js";
-import { hubSyncOf, scheduleAfter, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
+import { heldOfOwn, hubSyncOf, scheduleAfter, unsentOf, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
 import type { PeerHubSync } from "@onden/markdown/contract";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import { importSnapshotStream, joinedCut, snapshotReadiness } from "./stampedSnapshotStream.js";
 import { getWorkspaceId } from "./workspaceId.js";
+import { keepStuck, stuckTitles, type StuckBundle } from "./stuckBundle.js";
 
 class JoinRefused extends CodedStatusError {}
 const refuse = (status: RefusalStatus, code: string, message: string) => new JoinRefused(status, code, message);
@@ -50,12 +55,34 @@ const OWNER_ONLY = "only the owner of this computer's notes joins it to a server
 /** A snapshot is read for as long as it takes to arrive (a large workspace over the owner's network), but not for ever. */
 const SNAPSHOT_TIMEOUT_MS = 60 * 60 * 1000;
 
-/** Whether this backend is a device with a join screen: the desktop app, whose shell starts the backend with ONDEN_DESKTOP_DATA_DIR
- *  (packages/desktop/src/backendProcess.mjs). Asked once, when routes/peer.ts is loaded: a server is a centre, and the join screen's routes are not
- *  mounted on it at all (the browser version comes later). The own-node switch is still asked at every request (routes/peer.ts).
- *    if (isDesktopBackend()) router.get("/hub", …) */
+/** Whether this backend is the desktop app, whose shell starts the backend with ONDEN_DESKTOP_DATA_DIR (packages/desktop/src/backendProcess.mjs). server.ts
+ *  starts the schedule on it; the browser version starts its own (browser/peerNode.ts).
+ *    if (isDesktopBackend()) startPeerSchedule(hubScheduleDeps) */
 export function isDesktopBackend(): boolean {
   return Boolean(config.str("ONDEN_DESKTOP_DATA_DIR"));
+}
+
+/** Which kind of device this backend is, or null on a server (a centre). Asked once, when routes/peer.ts is loaded: the join screen's routes are not mounted on
+ *  a server at all, and the ways back that set the whole database aside on disk (peerRejoin.ts) and the duty (dutyNode.ts: the jobs with outside effects need a
+ *  server, which the browser version is not) only on the desktop. The browser version is the backend in a page's worker (browser/env.ts sets ONDEN_BROWSER_APP).
+ *  The own-node switch is still asked at every request (routes/peer.ts).
+ *    deviceKind()   // "desktop" | "browser" | null */
+export function deviceKind(): "desktop" | "browser" | null {
+  if (isDesktopBackend()) return "desktop";
+  return config.is("ONDEN_BROWSER_APP", "1") ? "browser" : null;
+}
+
+/** What makes this device's writes so far survive its host stopping right now. A database on disk (the desktop app) has them once they committed: nothing to do.
+ *  The browser version's database is in memory until its save loop wrote it (browser/peerNode.ts installs the save). Called, inside a database step or a
+ *  request, where losing the write would cost more than its own time: before the turn code it keeps is offered (a copy that comes back without it is a second
+ *  copy to the centre: peerTurn.ts), after the credential is collected, and after the snapshot is taken in and before the centre is told the cut (a device that
+ *  comes back empty after the centre recorded its join can never join again), and once the join is recorded here (the screen does not go back to "added"). The
+ *  join screen's requests are not in the browser version's journal (browser/journal.ts isJournaled), so these are what outlive a closed tab. A write it could
+ *  not keep refuses with `peer_copy_not_kept`. */
+let keepWrites: () => Promise<void> = async () => {};
+/** browser/peerNode.ts, once its save loop runs. */
+export function useDurableWrites(keep: () => Promise<void>): void {
+  keepWrites = keep;
 }
 
 /** This device's centre, as the exchange uses it. `joinedCut`: the cut this database joined the centre at, null until `joined`; `joined`: the centre recorded
@@ -92,7 +119,14 @@ export async function joinScreenState(actor: ActorCtx): Promise<JoinScreenState>
   if (pending && pending.expiresAt > Date.now()) {
     return { state: "pairing", hubUrl: pending.hubUrl, qr: `${pending.hubUrl}/?pair=${pending.requestId}`, code: pending.code, expiresInSeconds: Math.ceil((pending.expiresAt - Date.now()) / 1000), rebuilt: pending.rebuilt };
   }
-  if (link?.joined) return { state: "joined", hubUrl: link.hubUrl, sync: hubSyncOf((await readScheduleRow())!) };
+  if (link?.joined) {
+    const row = (await readScheduleRow())!;
+    const sync = hubSyncOf(row);
+    // the notes only while the last refusal is the derivation's: a later refusal of another kind is what the line says then
+    const stuckOn = sync.refusal === "bundle_derivation_failed" ? await stuckTitles(actor, link.workspaceId, row.stuck_bundle as StuckBundle | null) : null;
+    const unsent = await unsentOf(link.workspaceId, row.last_peer_have);
+    return { state: "joined", hubUrl: link.hubUrl, sync: { ...sync, stuckOn, unsent } };
+  }
   if (link) return { state: "added", hubUrl: link.hubUrl };
   return { state: "none" };
 }
@@ -150,7 +184,7 @@ export async function startPairing(actor: ActorCtx, input: { hubUrl: string; nam
   const secret = randomBytes(32).toString("base64url");
   const secretHash = sha256Hex(secret);
   const answer = await answerOf<{ requestId: string; expiresInSeconds: number }>(await callHub(hubUrl, "/api/peer/pair/request", {
-    method: "POST", json: { node: await ownNodeId(), kind: "desktop", name: input.name, secretHash },
+    method: "POST", json: { node: await ownNodeId(), kind: deviceKind() ?? "desktop", name: input.name, secretHash },
   }));
   pending = { hubUrl, requestId: answer.requestId, secret, code: pairingCode(answer.requestId, secretHash), expiresAt: Date.now() + answer.expiresInSeconds * 1000, rebuilt };
   return joinScreenState(actor);
@@ -192,7 +226,7 @@ export async function collectOnce(actor: ActorCtx): Promise<JoinScreenState> {
       await db.updateTable("sync_peers").set({
         workspace_id: workspaceId, peer_node: hubNode, own_node_at_pairing: ownNode, name, kind: "server", hub_url: asked.hubUrl, credential, joined_cut: "0", joined_from: hubNode,
         turn: null, turn_pending: null, last_success_at: null, last_attempt_at: null, last_refusal_code: null, last_refusal_at: null, last_peer_have: null,
-        next_try_at: null, failures: 0, duty_taken_at: null,
+        next_try_at: null, failures: 0, duty_taken_at: null, centre_exchange: null, stuck_bundle: null,
       }).where("peer_role", "=", "hub").execute();
       return;
     }
@@ -200,6 +234,7 @@ export async function collectOnce(actor: ActorCtx): Promise<JoinScreenState> {
       .values({ workspace_id: workspaceId, peer_role: "hub", peer_node: hubNode, own_node_at_pairing: ownNode, name, kind: "server", hub_url: asked.hubUrl, credential })
       .execute();
   });
+  await keepWrites();
   if (pending === asked) pending = null;
   log.info("peer", "this computer was added to the owner's devices", {});
   return joinScreenState(actor);
@@ -227,12 +262,47 @@ export async function joinHub(actor: ActorCtx): Promise<{ pages: number; rows: n
     cut = await joinedCut(link.workspaceId);
     if (cut === null) throw refuse(503, "peer_unreachable", "the server's notes stopped arriving");
   }
+  // kept before the centre hears of it, whether the snapshot came in now or at an earlier press whose keeping failed (its cut is then in memory only): told first and
+  // lost after, this device would come back empty to a centre that sends it no snapshot again
+  await keepWrites();
   await answerOf(await callHub(link.hubUrl, "/api/peer/joined", { method: "POST", credential: link.credential, json: { cut } }));
   await withEventTransaction(await getWorkspaceId(), async () => {
     await db.updateTable("sync_peers").set({ joined_cut: String(cut), joined_from: link.hubNode }).where("peer_role", "=", "hub").execute();
   });
+  await keepWrites();
   log.info("peer", "this computer joined the owner's server", { workspaceId: link.workspaceId, pages: result.pages });
   return result;
+}
+
+/** The owner's devices as this device's centre lists them (Settings › My devices on a device; services/peerAdmission.ts listMyDevicesForDevice): asked with this
+ *  device's credential. Refused before anything is asked when this device has not joined (`peer_not_joined`); no answer is `peer_unreachable`.
+ *    const devices = await hubDevices(owner) */
+export async function hubDevices(actor: ActorCtx): Promise<PeerDevice[]> {
+  await requireOwnerPerson(actor, "peer_owner_only", OWNER_ONLY);
+  const link = await joinedLink();
+  return (await answerOf<{ devices: PeerDevice[] }>(await callHub(link.hubUrl, "/api/peer/owner-devices", { method: "POST", credential: link.credential, json: {} }))).devices;
+}
+
+/** Remove one of the owner's devices on the centre, from this device: `password` is the owner's password on the centre, which this device forwards once and
+ *  keeps nowhere (services/peerAdmission.ts removeMyDeviceForDevice checks it). A refusal is the centre's code (a wrong password: `fresh_proof_wrong_password`).
+ *    await removeHubDevice(owner, id, typedPassword)   // { removed: true } */
+export async function removeHubDevice(actor: ActorCtx, id: string, password: string): Promise<{ removed: true }> {
+  await requireOwnerPerson(actor, "peer_owner_only", OWNER_ONLY);
+  const link = await joinedLink();
+  return answerOf(await callHub(link.hubUrl, `/api/peer/owner-devices/${encodeURIComponent(id)}/remove`, { method: "POST", credential: link.credential, json: { password } }));
+}
+
+/** Only the owner of this database asks the centre for the owner's devices. Its route asks it before it reads the body (routes/peer.ts), as every route asks who
+ *  is calling first. */
+export async function requireDeviceOwner(actor: ActorCtx): Promise<void> {
+  await requireOwnerPerson(actor, "peer_owner_only", OWNER_ONLY);
+}
+
+/** This device's centre, once joined; refused otherwise. */
+async function joinedLink(): Promise<HubLink> {
+  const link = await readHubLink();
+  if (!link?.joined) throw refuse(409, "peer_not_joined", "this computer has not joined a server yet");
+  return link;
 }
 
 /** Forget the pairing that is waiting. The centre's request runs out by itself; a credential collected already is not touched.
@@ -255,7 +325,8 @@ function hubTransportOf(link: HubLink): HubTransport {
     const body = await res.json().catch(() => null) as { error?: unknown } | null;
     // the exchange reads only the code (it becomes the outcome, exchangeWithHub). A 5xx other than busy, whatever its body says, is the server failing for now,
     // not a refusal of this device (§2.5: backed off like no answer); so is an answer without a code, which no centre route gives (hubCall.ts centreCodeOf)
-    if (res.status !== 200) throw refuse(409, centreCodeOf(res.status, body, "peer_unreachable"), `the server refused the ${step} (${res.status})`);
+    // `unknownWords`: the words of the body the centre does not know, which the exchange reads to tell a centre older than its words (peerExchange.ts)
+    if (res.status !== 200) throw Object.assign(refuse(409, centreCodeOf(res.status, body, "peer_unreachable"), `the server refused the ${step} (${res.status})`), { unknownWords: unknownWordsOf(res.status, body) });
     // a success whose body did not arrive whole (the time ran out while it streamed) is no answer either
     if (body === null) throw refuse(503, "peer_unreachable", `the server's answer to the ${step} did not arrive whole`);
     return body as T;
@@ -278,12 +349,14 @@ function hubTransportOf(link: HubLink): HubTransport {
  *  lock (withEventTransaction) like the row's other writes (collectOnce, joinHub); no event: the row is node-local (src/spine/syncClasses.json). */
 const hubRowRecords: HubRecords = {
   read: async (): Promise<HubRecord | null> => {
-    const row = await db.selectFrom("sync_peers").select(["peer_node", "own_node_at_pairing", "turn", "turn_pending", "duty_taken_at"]).where("peer_role", "=", "hub").executeTakeFirst();
-    return row ? { hubNode: row.peer_node, ownNodeAtPairing: row.own_node_at_pairing, turn: row.turn, offered: row.turn_pending, duty: row.duty_taken_at !== null } : null;
+    const row = await db.selectFrom("sync_peers").select(["peer_node", "own_node_at_pairing", "turn", "turn_pending", "duty_taken_at", "centre_exchange"]).where("peer_role", "=", "hub").executeTakeFirst();
+    return row ? { hubNode: row.peer_node, ownNodeAtPairing: row.own_node_at_pairing, turn: row.turn, offered: row.turn_pending, duty: row.duty_taken_at !== null, centreExchange: row.centre_exchange } : null;
   },
-  keepOffer: (workspaceId, code) => writeHubRow(workspaceId, { turn_pending: code }),
+  keepOffer: async (workspaceId, code) => { await writeHubRow(workspaceId, { turn_pending: code }); await keepWrites(); },
   keepTurn: (workspaceId, code) => writeHubRow(workspaceId, { turn: code, turn_pending: null }),
   note: (workspaceId, outcome) => noteOnHubRow(workspaceId, outcome),
+  keepCentreExchange: (workspaceId, version) => writeHubRow(workspaceId, { centre_exchange: version }),
+  keepStuck: (workspaceId, notes) => keepStuck(workspaceId, { hub: true }, notes),
 };
 
 /** Keep an exchange's outcome on the `hub` row: the last attempt, success or refusal code, and the schedule's next try and failures in a row
@@ -295,15 +368,18 @@ async function noteOnHubRow(workspaceId: string, outcome: ExchangeOutcome | null
     if (!row) return;
     const now = new Date();
     const next = scheduleAfter(outcome, row.failures, now.getTime());
-    const result = outcome?.done ? { last_success_at: now } : { last_refusal_code: outcome?.code ?? "peer_unreachable", last_refusal_at: now };
+    // a success keeps how far the centre now holds this device's own writes (for what is not sent yet: services/peerSchedule.ts unsentOf)
+    const result = outcome?.done
+      ? { last_success_at: now, last_peer_have: JSON.stringify(heldOfOwn(outcome.centreHolds, await localNodeId())) }
+      : { last_refusal_code: outcome?.code ?? "peer_unreachable", last_refusal_at: now };
     await db.updateTable("sync_peers").set({ last_attempt_at: now, ...result, next_try_at: next.nextTryAt, failures: next.failures }).where("peer_role", "=", "hub").execute();
   });
 }
 
 /** The `hub` row's columns the schedule and the screen read; null before a credential was collected. */
-async function readScheduleRow(): Promise<HubScheduleRow | null> {
+async function readScheduleRow(): Promise<(HubScheduleRow & { stuck_bundle: unknown; last_peer_have: unknown }) | null> {
   return (await db.selectFrom("sync_peers")
-    .select(["joined_from", "last_success_at", "last_attempt_at", "last_refusal_code", "last_refusal_at", "next_try_at", "failures"])
+    .select(["joined_from", "last_success_at", "last_attempt_at", "last_refusal_code", "last_refusal_at", "next_try_at", "failures", "stuck_bundle", "last_peer_have"])
     .where("peer_role", "=", "hub").executeTakeFirst()) ?? null;
 }
 
@@ -313,10 +389,10 @@ async function writeHubRow(workspaceId: string, columns: HubRowColumns): Promise
     await db.updateTable("sync_peers").set(columns).where("peer_role", "=", "hub").execute();
   });
 }
-type HubRowColumns = { turn?: string; turn_pending?: string | null };
+type HubRowColumns = { turn?: string; turn_pending?: string | null; centre_exchange?: number | null };
 
 /** What the owner's screen is told of an exchange: the outcome without its `detail`, which is for the log only (never shown). */
-type ExchangeReport = Omit<Extract<ExchangeOutcome, { done: false }>, "detail"> | Extract<ExchangeOutcome, { done: true }>;
+type ExchangeReport = Omit<Extract<ExchangeOutcome, { done: false }>, "detail"> | Omit<Extract<ExchangeOutcome, { done: true }>, "centreHolds">;
 
 /**
  * POST /api/peer/hub/exchange: one exchange of this device with its centre, for the owner of this database (the manual 「現在同步」; batch 10 adds the
@@ -326,32 +402,81 @@ type ExchangeReport = Omit<Extract<ExchangeOutcome, { done: false }>, "detail"> 
  */
 export async function exchangeNow(actor: ActorCtx): Promise<ExchangeReport> {
   await requireOwnerPerson(actor, "peer_owner_only", OWNER_ONLY);
-  const outcome = await runHubExchange();
+  return reportOf(await runHubExchange(straight));
+}
+
+/** The browser version's 「現在同步」 (browser/worker.ts answers POST /api/peer/hub/exchange with this, outside its one queue): exchangeNow's report, its database
+ *  steps each through that queue (as the schedule's), so the page's other requests go on while it waits for the centre. Only for a host whose one caller is
+ *  the owner's own page: the worker answers nothing else, and its page is always signed in as the one person of its copy, its owner (browser/localSession.ts);
+ *  a server never calls it.
+ *    const report = await exchangeFromOwnPage(); */
+export async function exchangeFromOwnPage(): Promise<ExchangeReport> {
+  return reportOf(await runHubExchange(runOnHost));
+}
+
+function reportOf(outcome: ExchangeOutcome | null): ExchangeReport {
   if (!outcome) throw refuse(409, "peer_not_joined", "this computer has not joined a server yet");
-  if (outcome.done) return outcome;
+  // what the centre holds is the device's own bookkeeping (the `hub` row), not the screen's
+  if (outcome.done) { const { centreHolds: _held, ...report } = outcome; return report; }
   const { detail: _detail, ...report } = outcome;
   return report;
 }
 
+/** How the exchange's own database steps run: `straight` inside the request that asked (it already runs on the host), or each through the host (runOnHost) when
+ *  the exchange runs on its own and waits for the centre between them (the schedule, the browser's 「現在同步」). */
+type StepRunner = <T>(step: () => Promise<T>) => Promise<T>;
+const straight: StepRunner = (step) => step();
+
+/** The `hub` row's records, each a database step run through `run`. */
+function recordsThrough(run: StepRunner): HubRecords {
+  const r = hubRowRecords;
+  if (run === straight) return r;
+  return {
+    read: (workspaceId) => run(() => r.read(workspaceId)),
+    keepOffer: (workspaceId, code) => run(() => r.keepOffer(workspaceId, code)),
+    keepTurn: (workspaceId, code) => run(() => r.keepTurn(workspaceId, code)),
+    note: (workspaceId, outcome) => run(() => r.note(workspaceId, outcome)),
+    keepCentreExchange: (workspaceId, version) => run(() => r.keepCentreExchange(workspaceId, version)),
+    keepStuck: (workspaceId, notes) => run(() => r.keepStuck(workspaceId, notes)),
+  };
+}
+
+/** This database's steps of the exchange (peerExchange.ts thisDevice), each that reads or writes it run through `run`. The clock is not a step and stays a
+ *  plain call: wrapped, it would answer a promise, and the clocks-apart check (an absolute difference) would never see the centre's clock as far off. */
+function deviceThrough(workspaceId: string, run: StepRunner): ReturnType<typeof thisDevice> {
+  const d = thisDevice(workspaceId);
+  if (run === straight) return d;
+  return {
+    nodeId: () => run(() => d.nodeId()),
+    refuseIfIdKept: () => run(() => d.refuseIfIdKept()),
+    have: () => run(() => d.have()),
+    read: (have) => run(() => d.read(have)),
+    take: (bundle) => run(() => d.take(bundle)),
+    now: d.now,
+  };
+}
+
 /** One exchange of this device with its centre, by hand or by the schedule; null when this device has not joined. Its outcome is kept on the `hub` row
- *  (hubRowRecords.note), and a refusal is logged with its detail (the log only). */
-async function runHubExchange(): Promise<ExchangeOutcome | null> {
-  const link = await readHubLink();
+ *  (hubRowRecords.note), and a refusal is logged with its detail (the log only). `run`: how its database steps run (StepRunner); the calls to the centre run
+ *  between them, outside it. */
+async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> {
+  const link = await run(readHubLink);
   if (!link?.joined) return null;
-  const exchange: ExchangeLink = { hub: hubTransportOf(link), records: hubRowRecords, here: thisDevice(link.workspaceId) };
+  const exchange: ExchangeLink = { hub: hubTransportOf(link), records: recordsThrough(run), here: deviceThrough(link.workspaceId, run) };
   const outcome = await exchangeWithHub(link.workspaceId, exchange);
   if (!outcome.done) log.info("peer", "an exchange with the server stopped", { step: outcome.step, code: outcome.code, detail: outcome.detail });
   return outcome;
 }
 
-/** The schedule of this device (services/peerSchedule.ts startPeerSchedule; server.ts starts it on a desktop's backend): the same exchange as 「現在同步」, the
- *  `hub` row, and this database's write counter.
+/** The schedule of this device (services/peerSchedule.ts startPeerSchedule; server.ts starts it on a desktop's backend, browser/peerNode.ts on the browser
+ *  version): the same exchange as 「現在同步」, the `hub` row, and this database's write counter. Its pass is not run through the host as a whole (the schedule's
+ *  job is `ownSteps`): each database step is (runOnHost), and the calls to the centre run between them.
  *    startPeerSchedule(hubScheduleDeps) */
 export const hubScheduleDeps: ScheduleDeps = {
   on: peerTransportOn,
-  readRow: readScheduleRow,
-  writeCounter: async () => writeCounterOf(await getWorkspaceId()),
-  exchange: runHubExchange,
-  noteFault: async () => noteOnHubRow((await readHubLink())?.workspaceId ?? await getWorkspaceId(), null),
+  readRow: () => runOnHost(readScheduleRow),
+  writeCounter: () => runOnHost(async () => writeCounterOf(await getWorkspaceId())),
+  exchange: () => runHubExchange(runOnHost),
+  noteFault: () => runOnHost(async () => noteOnHubRow((await readHubLink())?.workspaceId ?? await getWorkspaceId(), null)),
   now: () => Date.now(),
 };

@@ -649,7 +649,7 @@ describe("toolbar", () => {
     expect(css).not.toBeNull();
   });
   it("shows whether the design is saved on the server, saved on this device, or not saved", () => {
-    const { rerender } = mount(makeSite(designOf(), { save: { status: "synced", retry: vi.fn() } as never }));
+    const { rerender } = mount(makeSite(designOf(), { save: { status: "accepted", retry: vi.fn() } as never }));
     expect(screen.getByRole("status")).toHaveTextContent("Website changes saved");
     rerender(<HomeStudio site={makeSite(designOf(), { save: { status: "queued", retry: vi.fn() } as never })} onOpenNode={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent("Website changes saved locally");

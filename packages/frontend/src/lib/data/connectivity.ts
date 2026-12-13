@@ -30,6 +30,7 @@ import { getAppState, subscribeApp } from "../appStore";
 import { onAccessRevoked } from "../accessRevoked";
 import { currentProtocolBlock, onProtocolBlockChange } from "../protocolGate";
 import { installUnloadFlush } from "../localDb";
+import { hostCan } from "../hostCapabilities";
 import { boot, forgetWorkspace, reconnect, refreshIfStale, sync, wentOffline } from "./syncEngine";
 
 /** Wait before retrying a reconnect that failed while the browser was online. */
@@ -131,8 +132,14 @@ function start(host: ConnectivityHost): () => void {
     cancelRetry(); // the real 'online' event drives the next attempt
     wentOffline();
   }
-  host.addEventListener("online", handleOnline);
-  host.addEventListener("offline", handleOffline);
+  // A page whose backend is in this browser (lib/hostCapabilities.ts "localNode") reaches it with no network: the browser's
+  // online/offline events say nothing about it, so they are not followed and a write is never held back as "offline". What
+  // has not reached the owner's server is the exchange's to say (browserApp/NodeNotice.tsx).
+  const followsNetwork = !hostCan("deviceSync");
+  if (followsNetwork) {
+    host.addEventListener("online", handleOnline);
+    host.addEventListener("offline", handleOffline);
+  }
 
   // data-loss fix: relay pagehide / visibilitychange→hidden to the worker so
   // the debounced sql.js snapshot lands on disk before the tab closes.
@@ -171,8 +178,10 @@ function start(host: ConnectivityHost): () => void {
 
   return () => {
     stopped = true;
-    host.removeEventListener("online", handleOnline);
-    host.removeEventListener("offline", handleOffline);
+    if (followsNetwork) {
+      host.removeEventListener("online", handleOnline);
+      host.removeEventListener("offline", handleOffline);
+    }
     cancelRetry();
     unsubscribe();
     disposeUnloadFlush();

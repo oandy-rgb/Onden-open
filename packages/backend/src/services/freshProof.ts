@@ -47,7 +47,7 @@ import { sha256Hex } from "../utils.js";
 import { getWorkspaceId } from "./workspaceId.js";
 
 /** What a ticket is for. A new guarded route adds its own name here. */
-export const FRESH_PROOF_PURPOSES = ["snapshot_export", "open_session", "admit_node"] as const;
+export const FRESH_PROOF_PURPOSES = ["snapshot_export", "open_session", "admit_node", "remove_device"] as const;
 type FreshProofPurpose = (typeof FRESH_PROOF_PURPOSES)[number];
 
 /** The request header that carries a ticket to the guarded route (never a URL: URLs are logged). A custom header also makes a cross-site GET go through a
@@ -56,6 +56,9 @@ type FreshProofPurpose = (typeof FRESH_PROOF_PURPOSES)[number];
 export const FRESH_PROOF_HEADER = "x-onden-fresh-proof";
 
 const FRESH_PROOF_TTL_SECONDS = 120;
+// Wrong passwords are counted per person, whatever the purpose: a lock set by wrong passwords for one purpose holds for every other. Whoever holds this person's
+// session can set it, and so can whoever holds one of the owner's device credentials (purpose remove_device, services/peerAdmission.ts
+// removeMyDeviceForDevice, asks for the owner's password with a device's credential); the owner then removes that device on the server's page.
 /** Wrong passwords in a row that are free; the one after them locks for LOCK_BASE_SECONDS, then each wrong attempt after a lock ends doubles it, up to LOCK_MAX_SECONDS. */
 const FREE_WRONG_PASSWORDS = 5;
 const LOCK_BASE_SECONDS = 15 * 60;

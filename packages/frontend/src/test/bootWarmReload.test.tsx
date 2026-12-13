@@ -147,7 +147,7 @@ describe("warm reload", () => {
 
   const meta = {
     bodies: "full", nodes_omitted: true, workspace: cached.workspace, nodes: [], edges: [], tasks: [], suggestions: [], events: [],
-    actor_role: "admin", tags: [], canvas_memberships: [{ canvas_id: "c1", canvas_title: "Board", node_id: "n1" }], graph_positions: [{ nodeId: "n1", x: 1, y: 2 }],
+    actor_role: "admin", actor_id: "actor-me", tags: [], canvas_memberships: [{ canvas_id: "c1", canvas_title: "Board", node_id: "n1" }], graph_positions: [{ nodeId: "n1", x: 1, y: 2 }],
   };
 
   it("a big workspace refreshed today: gate after sync, then only ?nodes=none, never the slim bootstrap", async () => {
@@ -190,6 +190,8 @@ describe("warm reload", () => {
     for (const cb of idleQueue.splice(0)) cb();
     await waitFor(() => expect(result.current.data.canvas_memberships).toEqual(meta.canvas_memberships));
     expect(result.current.data.nodes[0]!.markdown).toBe("cached body");
+    // the local copy does not keep who is asking; the meta refresh brings it (a new tag's id is derived from it, tagCreate.ts)
+    expect(result.current.data.actor_id).toBe("actor-me");
     expect(calls.filter((p) => p.startsWith("/api/bootstrap"))).toEqual(["/api/bootstrap?nodes=none"]);
   });
 

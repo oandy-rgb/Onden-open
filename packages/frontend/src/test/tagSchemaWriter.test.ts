@@ -75,7 +75,7 @@ describe("tag schema writer: a whole-list save is built from the latest copy", (
     const b = h.addField("Author");
     first.reject(new ApiError(400, "bad"));
     expect(await a).toBe("refused");
-    expect(await b).toEqual({ status: "synced", value: {} });
+    expect(await b).toEqual({ status: "accepted", where: "server", value: {} });
     expect(names(mocks.api.mock.calls[1]![1].body)).toEqual(["Pages", "Author"]);
     expect(h.fieldsInStore().map((f) => f.name)).toEqual(["Pages", "Author"]);
   });

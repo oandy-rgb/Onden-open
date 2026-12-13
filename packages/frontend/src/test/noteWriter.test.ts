@@ -323,7 +323,7 @@ describe("note write lifecycle", () => {
     const h = harness();
     vi.mocked(upsertNode).mockRejectedValue(new Error("cache failed"));
     mocks.api.mockResolvedValue({ ...note, markdown: "saved" });
-    await expect(h.writer.patch(note.id, { markdown: "saved" })).resolves.toMatchObject({ status: "synced" });
+    await expect(h.writer.patch(note.id, { markdown: "saved" })).resolves.toMatchObject({ status: "accepted" });
     expect(h.ctx.addToast).toHaveBeenCalledWith(expect.stringContaining("local copy"), "error");
     expect(h.get().nodes[0]!.markdown).toBe("saved");
   });
@@ -370,7 +370,7 @@ describe("note write lifecycle", () => {
     expect(getRecoveryWrites().filter((w) => w.path === `/api/nodes/${note.id}` && w.rejection).map((w) => w.rejection)).toEqual(["A note title can't be longer than 500 characters."]);
     // At the caps exactly, the write goes ahead.
     mocks.api.mockResolvedValueOnce({ ...note, title: "t".repeat(500) });
-    await expect(harness().writer.patch(note.id, { title: "t".repeat(500) })).resolves.toMatchObject({ status: "synced" });
+    await expect(harness().writer.patch(note.id, { title: "t".repeat(500) })).resolves.toMatchObject({ status: "accepted" });
   });
 
   it("reports unavailable notes through the same user-facing error boundary", async () => {

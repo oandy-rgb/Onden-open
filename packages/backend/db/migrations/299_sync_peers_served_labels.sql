@@ -1,0 +1,21 @@
+-- 299: one node-local column of sync_peers for the exchange between the owner's own devices (docs/architecture/proposals/own-node-transport-2026-11-22.md §4.1 A3,
+-- row 9 of §6). Adds only: one column, null by default. No existing row is read, changed or deleted.
+--
+-- WHAT THIS ADDS
+--   sync_peers.served_labels  text[]. On a centre's `device` row: the labels (spine/stampedMerge CARRIED_LABELS) the snapshot carried that this centre last
+--                             handed the device to its end, written in the same transaction as `served_cut` (services/peerAdmission.ts peerSnapshot). A device
+--                             joins at `served_cut` only (recordJoined requires joined_cut = served_cut), so once it joined these are the labels it holds from
+--                             the centre at least as far as the cut, and A3 asks each of them of its `have` (services/peerExchange.ts assertRecordAllows). A
+--                             label an upgrade of the centre carries later is not in it: the device starts it at 0 and is not asked to join again for it.
+--                             NULL: a row served before this column (or one added as joined without a snapshot, §3.6 route A, whose cut is 0): A3 asks every
+--                             label the centre carries now, as it did before this migration (it errs on the side of refusing). Unused on a device's `hub` row.
+--
+-- WHY NODE-LOCAL: sync_peers is node-local (spine/syncClasses.json) and travels in no bundle; neither the merge core nor the data shape changes.
+--
+-- Rolling back: restore the pre-upgrade backup (migrations only go forward). In place, nothing depends on it but this version's code:
+--   ALTER TABLE sync_peers DROP COLUMN IF EXISTS served_labels;
+-- drill: no allowance needed. This migration writes no row of any table the drill compares.
+--
+-- Read-only preview for the production database (SELECT only; counts only):
+--   SELECT 'sync_peers rows (unchanged)' AS part, count(*) AS rows FROM sync_peers;
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS served_labels text[];

@@ -136,6 +136,8 @@ function phaseLabel(tr: ReturnType<typeof useT>, job: RestoreJob): string {
 
 /** Why a job failed, and whether its upload can be tried again. */
 function jobFailure(tr: ReturnType<typeof useT>, job: RestoreJob): { message: string; retry: boolean } {
+  // The browser version: the restore ran, but the browser could not store the copy that holds it (backend browser/restoreKept.ts).
+  if (job.error === "restore_not_kept") return { message: serverErrorMessage("restore_not_kept", undefined), retry: false };
   // After a commit the upload is gone: trying again means choosing the file again.
   if (job.event_id && job.rolled_back) {
     return { message: tr("The restore did not finish. What it had added was removed, so your notes are as they were. Choose the backup file again to try again; that is safe."), retry: false };

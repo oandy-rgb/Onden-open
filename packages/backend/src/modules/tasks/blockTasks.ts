@@ -23,11 +23,17 @@
 //   - a line the save did not change writes nothing (its box, title and time
 //     stay the task's, whatever the copy in the text says);
 //   - removing `{task}` or the line trashes the task; putting it back
-//     restores it, due date and all (block nodes keep their data, 已決定 1).
+//     restores it, due date and all (block nodes keep their data, 已決定 1);
+//   - two devices each made a task for one new line (two anchors at one
+//     paragraph; the text shows one row): the other row's task (its twin) is
+//     read as one with the kept task, each field the later write of the two
+//     (services/tasksStore.ts; the owner's (a), 2026-11-22). The save
+//     that ends the two heads writes the pair down on the twin task as it puts
+//     it in the trash (`TWIN_OF_KEY`).
 //
 // The other way — a status changed in Tasks ticks the box — is lines.ts.
 
-import { presentNoteIdSql } from "../../spine/taskIdentity.js";
+import { TWIN_OF_KEY, presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { randomUUID } from "node:crypto";
 import { q } from "../../db.js";
 import type { ActorCtx } from "../../types.js";
@@ -35,8 +41,10 @@ import { createTaskNode, taskRowById } from "../../services/tasksStore.js";
 import { updateTask, type TaskPatch } from "./update.js";
 import { trashNode, undeleteNode } from "../../services/nodeTrash.js";
 import type { TaskLine } from "../../services/taskSeam.js";
+import { recordAttributeChange } from "../../services/attributeChange.js";
 
 import { TASK_TITLE_MAX, cutToUnits, parseLineTime } from "@onden/markdown";
+import { namingNotesFollow } from "../../services/spaces.js";
 
 // A standalone task being placed into a note (placement.ts) is written into the
 // note as a new task line; the line's save must link THAT task rather than make
@@ -55,9 +63,9 @@ export function adoptTaskForLine(noteId: string, ref: string, taskId: string): (
 /** Bring the note's line-made tasks in step with its task lines. Call in the
  *  note's write transaction, after its block nodes are synced. */
 export async function syncBlockTasks(opts: {
-  workspaceId: string; noteId: string; actor: ActorCtx; lines: TaskLine[];
+  workspaceId: string; noteId: string; actor: ActorCtx; lines: TaskLine[]; twins?: ReadonlyMap<string, string>;
 }): Promise<void> {
-  const { workspaceId, noteId, actor, lines } = opts;
+  const { workspaceId, noteId, actor, lines, twins = new Map() } = opts;
   const linked = new Map((await q<{ id: string; task_id: string; deleted: boolean; detached: boolean }>(
     `SELECT b.id::text, b.task_id::text, t.deleted_at IS NOT NULL AS deleted, ${presentNoteIdSql("b.detached_note_id")} IS NOT NULL AS detached
        FROM block_nodes b JOIN content_nodes t ON t.id = b.task_id
@@ -79,7 +87,7 @@ export async function syncBlockTasks(opts: {
     }
     if (!link) {
       const taskId = randomUUID();
-      await createTaskNode({ workspaceId, actor, hostId: noteId, id: taskId, title, time, until, uiContext: "block.task.create" });
+      await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId, actor, hostId: noteId, id: taskId, title, time, until, uiContext: "block.task.create" });
       await q("UPDATE block_nodes SET task_id = $2 WHERE id = $1", [line.blockId, taskId]);
       if (line.checked) await updateTask(actor, taskId, { status: "done" }, { fromLine: true });
       continue;
@@ -104,6 +112,14 @@ export async function syncBlockTasks(opts: {
   // note (detached_note_id) has no line here on purpose: its task stays, due date and all.
   for (const [blockId, link] of linked) {
     if (current.has(blockId) || link.deleted || link.detached) continue;
+    // a twin row (blockNodes.ts): the pair, written down with the trash, in the same write
+    const kept = linked.get(twins.get(blockId) ?? "")?.task_id;
+    if (kept && kept !== link.task_id) {
+      await recordAttributeChange({
+        workspaceId, nodeId: link.task_id, key: TWIN_OF_KEY, actor, next: { value: kept }, rule: "always",
+        authority: { kind: "node", nodeId: link.task_id, op: "set_attribute" }, uiContext: "block.task.twin",
+      });
+    }
     await trashNode(actor, workspaceId, link.task_id, { uiContext: "block.task.removed" });
   }
 }

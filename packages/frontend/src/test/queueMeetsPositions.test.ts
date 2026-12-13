@@ -70,7 +70,7 @@ afterEach(() => { stopWriteRetry(); vi.unstubAllGlobals(); vi.restoreAllMocks();
 describe("1. the queue row goes only after the copy was told the position", () => {
   it("an online save: queued first, its position handed to the copy, then the row cleared", async () => {
     const result = await submitWrite({ method: "PATCH", path: "/api/nodes/a", body: JSON.stringify({ markdown: "x" }) });
-    expect(result.status).toBe("synced");
+    expect(result.status).toBe("accepted");
     expect(store.order).toEqual(["queued", "position 101", "cleared"]);
   });
 
@@ -101,7 +101,7 @@ describe("3. a write held for liveness and #1888's queue row and lock: nothing w
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect([drained, sent]).toEqual([false, []]);
     syncPassEnded(); // the pass ends (caught up, failed or offline): synchronous, it waits for nothing; held writes go
-    expect((await write).status).toBe("synced");
+    expect((await write).status).toBe("accepted");
     await drain;
     expect(drained).toBe(true);
     expect(sent).toEqual(["PATCH /api/nodes/a"]);
@@ -122,7 +122,7 @@ describe("3. a write held for liveness and #1888's queue row and lock: nothing w
       await takeAnswer({ head: "40", serverId: "s1", toCopy: async () => ({ value: null }), toStore: () => {} });
     }
     answer(new Response("{}", { status: 200, headers: { [EVENT_POSITION_HEADER]: "77" } }));
-    expect((await write).status).toBe("synced");
+    expect((await write).status).toBe("accepted");
     expect(store.order).toEqual(["queued", "position 77", "cleared"]);
     // A write sent through the gate now waits, and goes once the pass ends.
     serve();

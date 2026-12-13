@@ -10,6 +10,8 @@
 import type { ActorCtx } from "../types.js";
 import { relinkTarget, syncAuthorizedNodeAttributes } from "./nodes.js";
 import { syncBlockNodes } from "./blockNodes.js";
+import { concurrentTwinAnchors, readUnit } from "../spine/stampedMerge/index.js";
+import { refreshTwinPairs } from "./tasksStore.js";
 import { deriveFromBody } from "./bodyDerivation.js";
 import { enqueueBackup } from "./outbox.js";
 import { queueDispatcher, enqueueCascadeIntent } from "./dispatcherQueue.js";
@@ -80,6 +82,9 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
     await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${view.markdown}`, triggeredByEventId: eventId, actor, markdown: view.markdown });
     return;
   }
+  // Anchors two devices minted for one new paragraph apart (A43): only the heads of the note's anchors unit say so, and this save settles them, so they are read first
+  const unit = await readUnit(workspaceId, { table: "note_anchor_places", row: nodeId, field: "places" });
+  const twinAnchors = unit ? concurrentTwinAnchors(unit) : [];
   // The anchors first, in the same transaction as the body: a block's identity is its anchor, so the block nodes
   // below read the positions that just followed this change (services/blockAnchors, services/blockNodes.ts).
   if (change.previousMarkdown !== markdown || change.anchorsOnPrevious) {
@@ -91,10 +96,13 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   if (change.adoptAnchors?.length) await adoptAnchorsInto(workspaceId, nodeId, markdown, change.adoptAnchors, { actor, eventId });
   await anchorExcerpts(workspaceId, nodeId, markdown, { actor, eventId });
   // `body`: the text as stored once the task lines are synced (they may save this note again inside this save); what follows takes it, not `markdown`.
-  const { retagged, body } = await syncBlockNodes({ workspaceId, noteId: nodeId, markdown, actor, eventId });
+  const { retagged, body } = await syncBlockNodes({ workspaceId, noteId: nodeId, markdown, actor, eventId, twinAnchors });
   await linkBlockNodeAnchors({ workspaceId, noteId: nodeId });
   // The derived half, after every replicated write above: the one function a node that takes this body by bundle runs too (services/bodyDerivation.ts).
   await deriveFromBody(workspaceId, nodeId, body, retagged);
+  // which twin task is read with which (tasksStore.ts refreshTwinPairs): this save may have ended the anchors unit's heads, written a pair down or changed which row
+  // the text shows; once its paragraph rows are derived
+  await refreshTwinPairs(workspaceId);
   await enqueueBackup({ workspaceId, nodeId, markdown: body, message: `${backupPrefix}: ${title}`, triggeredByEventId: eventId });
   await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${body}`, triggeredByEventId: eventId, actor, markdown: body });
   // A system job (spine/systemJobs.ts) holds no authority to write attributes, and what it changes in a body

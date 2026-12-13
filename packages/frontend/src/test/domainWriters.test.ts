@@ -233,7 +233,7 @@ describe("domain write contract", () => {
 
   it("acknowledged saves survive mirror failure and errors are reported once at the UI boundary", async () => {
     const h = harness(); vi.mocked(db.upsertTask).mockRejectedValue(new Error("cache")); mocks.api.mockResolvedValue({});
-    await expect(makeTaskWriter(h.ctx).patch("t1", { recur: "1d" })).resolves.toMatchObject({ status: "synced" });
+    await expect(makeTaskWriter(h.ctx).patch("t1", { recur: "1d" })).resolves.toMatchObject({ status: "accepted" });
     expect(h.ctx.addToast).toHaveBeenCalledWith(expect.stringContaining("local copy"), "error");
     vi.mocked(db.upsertTask).mockResolvedValue(); mocks.api.mockRejectedValue(denied()); vi.mocked(h.ctx.addToast).mockClear();
     await makeTaskWriter(h.ctx).patch("t1", { recur: "bad" }).catch((error: unknown) => reportWriteFailure(error, h.ctx.addToast));

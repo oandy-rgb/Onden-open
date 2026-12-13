@@ -98,6 +98,8 @@ export const SQL_FRAGMENT_HELPERS: Readonly<Record<string, { file: string; why: 
   isTaskSql: { file: "spine/taskIdentity.ts", why: "the task-identity predicate" },
   taskHostLiveSql: { file: "spine/taskIdentity.ts", why: "whether a task's note is live" },
   liveNodeSql: { file: "spine/nodeSql.ts", why: "the node is not in the trash; the alias is a literal from the caller" },
+  trashedNodeSql: { file: "spine/nodeSql.ts", why: "the node is in the trash (deleted, or with a note above it by the 4.9 view): NOT liveNodeSql; the alias is a literal from the caller" },
+  holdsUniqueKeysSql: { file: "spine/nodeSql.ts", why: "the node holds its slug / reserved role in the unique indexes (the predicate those indexes are partial on); the alias is a literal from the caller" },
   tagNodeSql: { file: "spine/nodeSql.ts", why: "the node is a tag definition; the alias is a literal from the caller" },
   liveTagNodeSql: { file: "spine/nodeSql.ts", why: "the node is a tag definition and not in the trash; the alias is a literal from the caller" },
   notTagNodeSql: { file: "spine/nodeSql.ts", why: "the node is not a tag definition; the alias is a literal from the caller" },

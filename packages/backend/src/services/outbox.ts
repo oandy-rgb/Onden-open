@@ -69,6 +69,16 @@ export type OutboxEffect<P = unknown> = {
   /** How long one attempt may run before it counts as failed and the drain
    *  moves on (default EFFECT_TIMEOUT_MS). */
   timeoutMs?: number;
+  /** The effect reaches beyond this node (the push of every save to GitHub):
+   *  of the owner's nodes only the one on duty performs it
+   *  (services/dutyNode.ts; docs/architecture/proposals/own-node-transport-2026-11-22.md
+   *  §2.13). Off duty the drain leaves such a row pending as it is (no attempt
+   *  used, no backoff), and performs it once this node is on duty again. Leave
+   *  it out for work that stays on this node (the local git commit, the
+   *  embedding, the stored site copy) and for work a person asked for here
+   *  (the static host deploy of this node's own published site: held and sent
+   *  days later it would put an older site back over a newer one). */
+  onDutyOnly?: true;
 };
 
 /** One attempt of an effect may not hold the drain longer than this. */
@@ -407,6 +417,9 @@ registerOutboxEffect({
 registerOutboxEffect({
   kind: "github_backup",
   parse: parseBackup,
+  // Every node queues it for every save it holds, its own and the ones it took
+  // by change bundle (services/receivedDerivation.ts): only the node on duty pushes.
+  onDutyOnly: true,
   // A push of one file over the GitHub API; slower than a local commit.
   timeoutMs: 120_000,
   perform: async (p) => {
@@ -567,6 +580,30 @@ async function drainOnce(opts: DrainOptions): Promise<{ done: number; retried: n
   }
 }
 
+/** The kinds this pass must not perform: every `onDutyOnly` kind while this
+ *  node is not on duty (services/dutyNode.ts onDuty), none while it is. Asked at
+ *  every pass, so rows held while the duty was elsewhere go out at the first
+ *  pass after it comes back. A failure to read the rule holds them too: a push
+ *  that waits a pass is never sent by a node that may not be on duty. Loaded on
+ *  use. dutyNode.ts must not reach this file again: it reads the transport switch
+ *  from peerTransportSwitch.ts, not peerAdmission.ts (which reaches this file through
+ *  receivedDerivation.ts; test/importCycles.test.ts counts this import() too). */
+async function kindsHeldOffDuty(): Promise<string[]> {
+  const held = [...effects.values()].filter((e) => e.onDutyOnly).map((e) => e.kind);
+  if (held.length === 0) return [];
+  return (await stillOnDuty()) ? [] : held;
+}
+
+/** Whether this node is on duty now (services/dutyNode.ts onDuty); false when the rule cannot be read. Asked again before each `onDutyOnly` row of a pass
+ *  too: a pass may run 20 rows of up to minutes each, and the duty may move away meanwhile. */
+async function stillOnDuty(): Promise<boolean> {
+  const { onDuty } = await import("./dutyNode.js");
+  return onDuty().catch((err: unknown) => {
+    log.warn("outbox", "could not read which node is on duty; the effects that leave this node wait for the next pass", { err });
+    return false;
+  });
+}
+
 /** The drain body proper — runs while the caller holds the advisory lock. */
 async function runDrain(
   perform: Perform,
@@ -592,6 +629,11 @@ async function runDrain(
       params.push([...abandonedKeys.keys()]);
       wsClause += ` AND (dedup_key IS NULL OR NOT (dedup_key = ANY($${params.length}::text[])))`;
     }
+    const heldOffDuty = await kindsHeldOffDuty();
+    if (heldOffDuty.length > 0) {
+      params.push(heldOffDuty);
+      wsClause += ` AND NOT (effect_kind = ANY($${params.length}::text[]))`;
+    }
     const due = await pool.query<{
       id: string;
       effect_kind: OutboxEffectKind;
@@ -615,6 +657,8 @@ async function runDrain(
     );
     let done = 0, retried = 0, dead = 0, superseded = 0;
     for (const row of due.rows) {
+      // the duty moved away during this pass: the row stays as it is (no attempt used) for the node on duty to send
+      if (effects.get(row.effect_kind)?.onDutyOnly && !(await stillOnDuty())) continue;
       try {
         const timeoutMs = opts.timeoutMs ?? effects.get(row.effect_kind)?.timeoutMs ?? EFFECT_TIMEOUT_MS;
         await attemptWithTimeout(row.effect_kind, timeoutMs, (signal) => perform(row.effect_kind, row.payload, signal));

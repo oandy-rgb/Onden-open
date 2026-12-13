@@ -700,7 +700,7 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
     // and every kind of direct row write once on each node, at the same time (each its own, none seen by the others)
     for (const p of [a, b, c]) expect(await writeEachRowKind(p, rng), `${p.name}: kinds that wrote nothing`).toEqual([]);
     // and one of each write through a route whose table the check below names (the random rounds reach them most of the time, not always)
-    for (const p of [a, b, c]) expect(await writeEachOp(p, rng, ["attr", "tag", "point", "schemaKey"]), p.name).toEqual({ attr: 1, tag: 1, point: 1, schemaKey: 1 });
+    for (const p of [a, b, c]) expect(await writeEachOp(p, rng, ["attr", "tag", "point", "schemaKey"], undefined, { mustWrite: true }), p.name).toEqual({ attr: 1, tag: 1, point: 1, schemaKey: 1 });
     for (const r of [await exchange(b, a), await exchange(c, a), await exchange(a, b), await exchange(a, c)]) expect(r.rejected).toEqual([]);
     await exchange(a, b); await exchange(a, c);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");

@@ -12,6 +12,8 @@ export const loadTimeZoneAsk = () => import("./TimeZoneAsk");
 export const loadConfirmDialog = () => import("./ConfirmDialogRoot");
 export const loadNoteColorDialog = () => import("./NoteColorDialogRoot");
 export const loadParentPicker = () => import("./ParentPicker");
+// The account sheet behind the top bar's avatar (components/AppTopbar.tsx): only after a tap.
+export const loadAccountPanel = () => import("./AccountPanel");
 
 const LATE_SHELL_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   loadTagDeleteConfirm,
@@ -22,6 +24,7 @@ const LATE_SHELL_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   loadParentPicker,
   loadConfirmDialog,
   loadNoteColorDialog,
+  loadAccountPanel,
 ];
 
 /** Fetches every screen above (lib/offlineWarmup), one at a time like the rest of the warm-up. */

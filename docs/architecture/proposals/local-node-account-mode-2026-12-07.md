@@ -293,7 +293,7 @@ await data.writers.task.complete(task.id);
 
 為什麼每筆寫入不再說「已存在這台」：節點模式下那是常態，每筆都說等於一直跳通知；而「送到伺服器」是交換一次送一批，不是一筆一筆，所以只能在整台的層次說【推論】。狀態模型第 162 行業主已定「只在面板或頁首標一次、列不標」，和這個一致。
 
-**這一列改了硬規則，要業主先決定（第 10 節第 9 題）**：`AGENTS.md` 與 [錯誤與保存契約](../../agents/errors-and-saves.md) 只認「伺服器接受」與「佇列已持久化」兩種保存確認，本機後端提交不在其中。這份提案不能自己加第三種；業主答之前，5b 不開工。
+**這一列改了硬規則，業主 2026-12-13 已同意（第 10 節第 9 題）**：本機後端提交是第三種保存確認，只在 `localNode` 而且拿到保存承諾時成立；`AGENTS.md` 與 [錯誤與保存契約](../../agents/errors-and-saves.md) 已在 5b 改寫。
 
 ### 5.2 數字從哪來
 
@@ -395,6 +395,7 @@ await data.writers.task.complete(task.id);
 9. **本機後端提交算不算保存確認**：硬規則（`AGENTS.md`「錯誤與保存」、`errors-and-saves.md` 第 21–22 行）只認「伺服器接受」與「離線佇列已持久化」。節點模式每筆寫入在本機後端交易提交後就安靜當作存好（第 5.1 節）。
    它和「佇列已持久化」的差別：佇列列是一筆待送的請求，伺服器之後還可能拒絕，拒絕時要保留輸入；本機後端提交是這台的正本之一已經照權限與交易寫進去（本機日誌寫好才回答，`packages/backend/src/browser/journal.ts:5-7`），之後只剩「送到中心」。兩者共同的風險是這份副本會不會被瀏覽器清掉——正好接第 7 節與第 4 題：拿不到 `persist()` 就不當節點。
    **建議**：算，作為第三種保存確認，但只在 `localNode` 且拿到保存承諾時成立；畫面照第 5.1 節區分「已存在這台」與「已送到伺服器」。業主同意後，5b 同一張 PR 更新 `AGENTS.md` 與 `errors-and-saves.md` 的那一條。
+   **已答（業主 2026-12-13，[#2639 留言](https://github.com/oandy-rgb/Onden/pull/2639#issuecomment-7670193482)）：同意。** 本機後端提交算第三種保存確認，但只在 `localNode` 而且拿到保存承諾（`persist()`）時成立；畫面分開顯示「已存在這台」和「已送到伺服器」。5b 已照做（第 11 節）。
 
 ## 11. 分步（每步一張 PR，都在節點提案第 6 節第 5 步之內）
 
@@ -402,11 +403,48 @@ await data.writers.task.complete(task.id);
 | --- | --- | --- |
 | 5a | `HostKind` 與 `declareHost`；能力表第 2.2 節；守門：只有殼宣告 | 單元測試每種環境的能力；本機版 e2e（`e2e/browser-app/localEditionNoGate.mjs`，瀏覽器版第 540 行）照舊綠 |
 | 5b | 設計甲的寫入路：`WriteResult` 改名並遷移呼叫者；節點模式不 import 第 4 節「不載入」的檔；`onlineWrite` 的前提 | 業主已答第 10 節第 9 題；同一張 PR 更新 `AGENTS.md` 與 `errors-and-saves.md` 的保存確認那一條；節點模式的開機包不含 sql.js；斷網時改設定成功；本機拒絕時輸入保留 |
-| 5c | `PeerHubSync.unsent`；頁首第三支；`readStatus` 的節點事實 | 有沒送的修改時狀態不是 `current`；歸零後是 |
-| 5d | 帳號分區用中心網址、殼提早綁定、節點資料庫照分區命名 | 同一個瀏覽器兩個帳號各開各的；換帳號要重新載入；登出不刪資料；從 `server` 或 `localTrial` 換成 `localNode` 的那台，舊分區的資料（偏好 `prefs.ts`、屬性衝突 `useAttributeConflicts.ts`、使用者資料夾設定 `fileSystemStorage.ts`）搬過來，或在畫面與文件明說不搬 |
-| 5e | 拿不到保存承諾時的只能連線頁 | 模擬 `persist()` 回 false／null 各一則；畫面那一句；斷網時不顯示「已存好」 |
+| 5c | `PeerHubSync.unsent`；頁首第三支；`readStatus` 的節點事實（**已做**，見下） | 有沒送的修改時狀態不是 `current`；歸零後是 |
+| 5d | 帳號分區用中心網址、殼提早綁定、節點資料庫照分區命名（**已做一部分**，見下：節點資料庫的分區命名沒做） | 同一個瀏覽器兩個帳號各開各的；換帳號要重新載入；登出不刪資料；從 `server` 或 `localTrial` 換成 `localNode` 的那台，舊分區的資料（偏好 `prefs.ts`、屬性衝突 `useAttributeConflicts.ts`、使用者資料夾設定 `fileSystemStorage.ts`）搬過來，或在畫面與文件明說不搬 |
+| 5e | 拿不到保存承諾時的只能連線頁（**已做**，見下：做成連到中心網頁的一頁） | 模擬 `persist()` 回 false／null 各一則；畫面那一句；斷網時不顯示「已存好」 |
 
 每步都要手機尺寸的 e2e（節點提案第 113 行的關卡），以及業主手機和平板各看一次（`AGENTS.md`「交付紀律」）。
+
+**2026-12-13 第一張已做（PR「feat/phone-node-b2-local-account」，開回 `sync/next`）**：5a 全部，加上 5b、5c 各一部分，開關（建置的 `--local-node`）預設關。和上文不同的地方：
+- `declareHost` 只在瀏覽器版殼呼叫；桌面版與 Android 外殼仍是 `server`（第 2.3 節那兩列沒做）。`localTrial`／`localNode` 由 worker 回答 `/api/peer/hub` 是不是 `joined` 決定；還沒看保存承諾（5e）。
+- 節點頁不開 sql.js 的做法不是在每個 writer 拿掉寫鏡像的那幾行（第 3.2 節第 2 點），而是在 `lib/localDb.ts` 這一個邊界：新的副本狀態 `keptByNode`，worker 永不啟動；「讓副本跟上」的呼叫直接算做完、只有副本才有的清單是空的、讀筆記的呼叫拒絕（呼叫者改問 `/api`）。37 個「留·改」檔這一張沒動。
+- `WriteResult` 沒改名；節點頁的寫入走既有「沒有副本」的路（直接送、不排佇列），本機後端答應就回 `synced`。第 10 節第 9 題（保存確認的硬規則）業主還沒在文件裡答，`AGENTS.md` 與 `errors-and-saves.md` 沒改。
+- 「斷網不等於不能寫」只做了連線生命週期那一處（`connectivity.ts` 在節點頁不跟瀏覽器的 online／offline 事件）；`onlineWrite`、搜尋的離線判斷（第 3.4、8 節）沒改。
+- 狀態列沒有筆數（5c 的 `PeerHubSync.unsent` 沒做）：頁面記下自己看到的最後一次修改，比上次交換晚就說「還沒送到伺服器與其他裝置」（`browserApp/NodeNotice.tsx`）。
+- 帳號畫面在，但顯示的是這個瀏覽器的本機帳號（「我」），成員清單才是中心的人；登出會在重新載入後由 worker 再登入同一人。這兩件是 5d。
+
+**2026-12-13 5c 已做（PR「feat/phone-node-b2-5c-unsent」，疊在上一張之後，開回 `sync/next`）**：
+- 後端：`PeerHubSync.unsent` 是**數字**（不是設計第 5.2 節的 `number | null`）：交換成功時，裝置把「中心現在握有這台自己的寫入到哪裡」（`have` 步中心說的，加上中心收下推送後說前進到哪，`services/peerExchange.ts` `centreHoldsOf`）存進 `hub` 列原本沒人用的 `last_peer_have`；`services/peerSchedule.ts` `unsentOf` 用和修改包「哪些列有對方沒有的寫入」同一條規則，數這台自己的寫入裡中心還沒有的**列**。還沒交換過時從 0 算（加入時資料庫是空的，所以只數加入後在這台寫的）。
+- 單位（第 10 節第 3 題業主還沒答）：數「幾項」＝幾列（一則筆記、筆記上的一個標籤、一個空間、一項設定…），同一列改十次算一項；不是設計建議的「幾則筆記」——把每張表的列對回筆記要逐表解析主鍵，這張不做。狀態列說「已存在這台，還有 N 項修改沒送到伺服器與其他裝置」。
+- 前端：`lib/data/deviceSendState.ts` 一個 store（問 `/api/peer/hub`，有沒送的每 5 秒、否則每 30 秒；這頁寫完 0.5 秒再問），狀態列（`browserApp/NodeNotice.tsx`）和讀取狀態共用它，不會兩邊說法不同。上一張「頁面自己記最後一次修改時間」的推測拿掉，改用後端的數，只保留「最後一次回答之後又寫了」這一條。
+- 讀取狀態：`lib/data/waitingFacts.ts` 是讀取狀態事實的唯一來源；節點頁有任何沒送的就**整頁** `pending`（第 9 節的「粗」做法），交換一直連不上時 `offline`。守門 `src/test/guards/nodeUnsentReadStatus.guard.test.ts`：有沒送的修改時不是 `current`，歸零後是。
+- 審查建議的守門：`localNodeNoSqlJs.guard.test.ts` 加一段，副本 worker 的每個 op 必須在 `KEPT_BY_NODE_ANSWERS`（算做完或空）或測試裡的「刻意拒絕」清單之一，不能兩邊都在或都不在。
+- 頁首的安靜規則（第 10 節第 6 題）沒做：狀態列照上一張一樣一直有那一句，只在連不上、被拒時變成要處理的狀態。
+
+**2026-12-13 5b 已做（PR「feat/phone-node-b2-5b-save-confirmation」，開回 `sync/next`；5c 合併後對齊）**，開關仍預設關。和上文不同的地方：
+- `WriteResult` 照第 3.2 節改成 `{ status: "accepted"; value; where: "thisDevice" | "server" } | { status: "queued" }`，所有比對 `"synced"` 的呼叫者一起遷移（連同從它推出的型別：`AutosaveStatus`、`BodyEditResult`、`OpenedDayNote`、RSS 草稿、專注紀錄）。
+- 節點頁的寫入在 `writeQueue.submitWrite` 開頭依 `hostCan("deviceSync")` 分路（`sendHere`）：不寫佇列列、不呼叫 `sendingHere`／`writePositions`，本機後端回答就是 `accepted`／`thisDevice`；沒回答是 `WriteStorageError`（沒存到這台），請求留在救回清單、原冪等鍵，下次開頁直接再送本機後端（`adoptUnconfirmedWrites` 的節點分支），不會回 `queued`。
+- **「不載入」7 檔仍在同一個 JS 包裡**（`writeQueue.ts` 被所有 writer 靜態 import，拆成動態載入等於改寫整個寫入層）：這張做到的是節點頁執行時不呼叫它們、sql.js 不載入（第一張的 `localDb.ts` 邊界與守門），真的拿掉要等 sql.js 整個拆。
+- 本機後端拒絕時，輸入存在這個瀏覽器的儲存（`writeRecovery.preserveDirectRejection` 的節點分支；被拒的紀錄不再找 SQLite），不跳「無法存到這台」。
+- 「能不能問後端」只有一個判斷：`lib/browserNetwork.ts` 的 `backendReachable()`（節點頁永遠是，其他頁看瀏覽器網路）；搜尋、複習卡、背景抓圖改用它。`onlineWrite` 在節點頁不再等佇列（沒有佇列），`ctx.online` 就是本機後端有沒有回答。搜尋一個字：節點頁沒有本機索引，改在已載入的筆記裡找（標題先、內文後），不是錯字容忍（它不比一個字）。
+- 第 10 節第 9 題的「拿到保存承諾」用一個入口：`hostCan("keepsSavesHere")`（`localNode` 且殼以 `declareStorageKept` 宣告 `persist()` 回 true）。殼在宣告頁面種類之前先問 `persist()`。沒拿到的節點頁仍是 `localNode`（5e 還沒做），但狀態列不說「已存在這台」，有沒送的修改就當問題顯示。5e 已接上（見下）：殼用同一個 `persist()` 答案先決定是不是節點，沒拿到就不宣告 `localNode`，所以每個節點頁都拿到了保存承諾；`hostCan("keepsSavesHere")` 仍是畫面問「算不算存好」的唯一入口，它對保存承諾的檢查留著當底線。
+
+**2026-12-13 5d 已做（PR「feat/phone-node-b2-5d-account」，疊在 5c 上）**：
+- 帳號分區：`declareHost("localNode", hubUrl)` 記下中心的網址（`hostHubUrl()`）；`lib/accountStorage.ts` 在節點頁把分區鍵的「伺服器」換成中心網址（`bindAccountStorage`、`matchesAccountStorageServer`、離線冷開機的已驗證帳號都走同一處），呼叫者不用改。第一次以節點綁定時，試用時同一人存在頁面網址底下的 localStorage 項目（偏好、屬性衝突…）複製一份到新分區，已有的不覆蓋、舊的留著；使用者資料夾的設定（存在 IndexedDB）**不搬**：節點目前沒有自己的資料夾副本，之後有了再選一次。
+- **沒做**：第 6.2 節第 2 點「節點的資料庫本身照分區命名」。瀏覽器版 worker 的資料庫仍是一個瀏覽器一份，所以「同一個瀏覽器兩個帳號各開各的」還不成立（加入中心時資料庫必須是空的，第二個帳號沒辦法在同一個瀏覽器加入）。這要改 worker 的存放處命名與 `BrowserAppShell` 的分頁鎖，另一張做。
+- 帳號選單（`components/AccountPanel.tsx`）：節點頁顯示自己在中心上的人（從同步來的成員裡找 `actor_id`）與「你在 <中心主機> 上的帳號」，不再顯示這個瀏覽器自己登入用的「我」與假信箱。
+- 登出（第 10 節第 5 題照建議的前半）：不刪這台的資料；還有沒送的修改時先說筆數、問「同步後登出」；登出後頁面停在「你已登出」（`BrowserAppShell` 讀 `deviceSignedOut()`），worker 仍在背景同步，按「回到筆記」才回來。**節點頁的登出不是上鎖**：回到筆記不用密碼（本機後端自己登入），用同一個瀏覽器的任何人都能打開這些筆記，畫面照實這樣說。要真的鎖（例如回來要輸入中心密碼）或「從這台移除我的資料」都還沒做。
+- 成員（第 10 節第 1 題照建議）：能力 `managePeople` 在節點頁是 false，成員畫面照樣列出同步來的人，但不邀請、不移除人、不轉移擁有權，改顯示一句話加中心網址的連結；AI 角色仍可在這裡加。
+- 我的裝置（第 10 節第 2 題照建議）：節點的「我的裝置」列出中心上的清單（裝置後端用自己的憑證問中心 `POST /api/peer/owner-devices`），移除一台要輸入業主在中心的密碼：裝置後端轉送一次、不留存，中心用「是我本人」票的同一套檢查（新用途 `remove_device`，算次數、錯太多次鎖住）後才移除（`services/peerAdmission.ts` `removeMyDeviceForDevice`）。改名、工作改回伺服器跑仍只在中心的頁面。和建議字面不同的地方：節點不拿業主在中心的身分或票，而是用**自己的裝置憑證**加上業主當下打的密碼，中心在同一個請求裡發票、用掉；兩件事是新的：(a) 只憑裝置憑證就能讀到業主所有裝置的名字和狀態（以前要業主登入）；(b) 拿裝置憑證來猜密碼也會算進業主「是我本人」的錯誤次數（照人計，不分用途），遺失手機的憑證可以讓業主的快照匯出、加入節點等動作被鎖一段時間，業主在中心頁登入後移除那台即可。不存在的裝置在檢查密碼之前就被拒絕，不算次數。移除這台自己時，確認對話框會多說一句這台也會停止同步。
+
+**2026-12-13 5e 已做（PR「feat/phone-node-b2-5e-persist」，原本疊在 5d 上，5d 合併後開回 `sync/next`）**，開關仍預設關：
+- `browserApp/hostKind.ts` `pageFor`：已加入中心的瀏覽器，要瀏覽器答應保留資料（`requestPersistentStorage()` 回 true）才當節點；回 false 或說不出來（null）都不當（第 10 節第 4 題照建議：null 算沒拿到，不做「不保證的節點」）。沒加入的試用版不受影響。
+- 和第 7 節不同的地方：沒有做成「宣告 `server`、`/api` 打中心」的頁面——那要讓瀏覽器版的頁面跨網域登入中心，這張不做。改成殼停在「這裡只能連線使用」：一句為什麼、「怎麼改」（安裝成 App 或在網站設定允許保留資料）、「到伺服器的網頁繼續」連到中心自己的網頁（中心本來就有完整的線上版）。app 不掛上，所以沒有任何可編輯、也不會說「已存好」的東西；這個瀏覽器裡已有的資料不動。worker 仍會先啟動（要問它有沒有加入），只是不載入 sql.js；它和中心的排程交換也照跑（`browser/peerNode.ts` `startPeerNode` 不知道頁面拿沒拿到承諾，同 5d「你已登出」時 worker 仍在背景同步），所以先前當節點時沒送的修改，分頁開著時仍會送到中心。
+- 保存承諾在宣告頁面種類之前就等它回答（5b 為了 `keepsSavesHere` 已經這樣問）；5e 用同一個答案再決定這頁是不是節點，沒拿到就不宣告、不掛 app。
 
 ## 12. 不做的事
 

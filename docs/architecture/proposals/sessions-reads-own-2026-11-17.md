@@ -192,7 +192,7 @@ P 開的工作階段讀到的**等於 P 自己讀的減去上表拿掉的**（�
 | 類 | 路由（2xx 的） | 寫的事件 | 可復原？ | 處理 |
 | --- | --- | --- | --- | --- |
 | `history/deleted` | `POST /api/history/deleted/purge` | 沒有：每筆被空間的 manage 擋下（`purgeDeletedEach` 把拒絕收成 `purged: false`），整批仍回 200——**工作階段沒有永久刪除任何東西** | **否**：永久刪除 | **403**（入口） |
-| （同類，原本就 403） | `POST /api/nodes/:id/purge`；刪空間時的「一起永久刪除」（`purgeSpaceDeleted`） | `NODES_PURGED` | **否** | **403**（`irreversible` 種類；原本靠空間的 manage） |
+| （同類，原本就 403） | `POST /api/nodes/:id/purge`；刪空間時的「一起永久刪除」（`purgeSpaceDeletedBatch`） | `NODES_PURGED` | **否** | **403**（`irreversible` 種類；原本靠空間的 manage） |
 | `nodes/views` 的刪除 | `DELETE /api/nodes/:id/views/:viewId` | `COLLECTION_VIEW_DELETED` | **否**：`unsupported` | **403** |
 | `edges` 的刪除 | `DELETE /api/edges/:id` | `EDGE_DELETED` | **否**：`unsupported` | **403** |
 | `pointers` 的刪除 | `DELETE /api/pointers/:id` | `POINTER_DELETED` | **否**：`unsupported` | **403** |

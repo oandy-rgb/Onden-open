@@ -14,7 +14,7 @@ import { PROPS_RUNS, PROPS_SEED } from "../../../../markdown/src/test/helpers/pr
 import { searchCorpus, searchFold, pieceOf, hasLoneSurrogate, toFullwidth } from "../../../../markdown/src/test/helpers/unicodeText";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));
-vi.mock("../../lib/indexedDbStorage", () => ({ idbLoad: async () => disk.bytes, idbSave: async (bytes: ArrayBuffer) => { disk.bytes = bytes; } }));
+vi.mock("../../lib/indexedDbStorage", () => ({ idbIsStale: async () => false, idbLoad: async () => disk.bytes, idbSave: async (bytes: ArrayBuffer) => { disk.bytes = bytes; } }));
 vi.mock("sql.js", async (original) => {
   const real = await original<typeof import("sql.js")>();
   return { default: () => real.default() };

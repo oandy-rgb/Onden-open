@@ -29,7 +29,9 @@
 
 
 import { registeredPersonalTables } from "./moduleCatalog.js";
-import { pool, q, getWorkspaceId, withTransaction } from "../db.js";
+import { sql } from "kysely";
+import { q, getWorkspaceId, withTransaction } from "../db.js";
+import { db } from "../dbKysely.js";
 import { sqlIdentifier } from "../sqlText.js";
 import type { ActorCtx, ActorType, TokenAccess } from "../types.js";
 import { mutate, requireActor, UnauthorizedError } from "../spine/mutate.js";
@@ -69,12 +71,10 @@ async function principal(authenticated: ActorCtx | null, detail = OWNER_ONLY): P
  *  token (an owner-level credential nobody needs), and while the bypass is on
  *  it cannot be removed; in production (bypass forced off) the owner may. */
 async function isSystemActor(workspaceId: string, id: string): Promise<boolean> {
-  // q(), not the pool: inside a transaction (setUpAi) the actor may be one this transaction has just made.
-  const r = await q(
-    `SELECT 1 FROM actors WHERE workspace_id = $1 AND id::text = $2 AND external_id = ${SYSTEM_EXTERNAL_ID_SQL}`,
-    [workspaceId, id],
-  );
-  return r.rows.length > 0;
+  // db (q()), not the pool: inside a transaction (setUpAi) the actor may be one this transaction has just made.
+  const r = await db.selectFrom("actors").select(sql<number>`1`.as("one"))
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id::text = ${id}`).where(sql<boolean>`external_id = ${sql.raw(SYSTEM_EXTERNAL_ID_SQL)}`).execute();
+  return r.length > 0;
 }
 
 const SYSTEM_NO_TOKENS = new ActorAdminError(403, {
@@ -83,10 +83,10 @@ const SYSTEM_NO_TOKENS = new ActorAdminError(403, {
 });
 
 async function requireMember(workspaceId: string, id: string, error = "actor not found"): Promise<void> {
-  // q(), not the pool: another connection does not see an actor made earlier in the caller's transaction
+  // db (q()), not the pool: another connection does not see an actor made earlier in the caller's transaction
   // (setUpAi makes the AI and its connection code together; on PGlite's one connection this never showed).
-  const exists = await q(`SELECT 1 FROM actors WHERE id = $1 AND workspace_id = $2`, [id, workspaceId]);
-  if (!exists.rows[0]) throw new ActorAdminError(404, { error });
+  const exists = await db.selectFrom("actors").select(sql<number>`1`.as("one")).where("id", "=", id).where("workspace_id", "=", workspaceId).executeTakeFirst();
+  if (!exists) throw new ActorAdminError(404, { error });
 }
 
 /** Fields the owner/member change removed. A client that still sends one
@@ -110,21 +110,20 @@ export async function listActors(authenticated: ActorCtx | null) {
   await principal(authenticated, "the actor roster is reserved to the workspace owner");
   const workspaceId = await getWorkspaceId();
   // is_owner marks the one row that is the workspace owner.
-  const result = await pool.query(
-    `SELECT a.id, a.name, a.type, a.external_id, a.created_at, a.invite_email,
-            CASE WHEN a.external_id IS NULL THEN a.invite_expires_at END AS invite_expires_at,
-            (a.type = 'human' AND a.external_id IS NULL AND a.invite_email IS NOT NULL) AS invite_pending,
-            (a.id = w.owner_actor_id) IS TRUE AS is_owner,
-            (a.external_id = ${SYSTEM_EXTERNAL_ID_SQL}) IS TRUE AS is_system
-       FROM actors a JOIN workspaces w ON w.id = a.workspace_id
-      WHERE a.workspace_id = $1 AND a.type <> 'session' ORDER BY a.created_at ASC`,
-    [workspaceId],
-  );
+  const rows = await db.selectFrom("actors as a").innerJoin("workspaces as w", "w.id", "a.workspace_id")
+    .select([
+      "a.id", "a.name", "a.type", "a.external_id", "a.created_at", "a.invite_email",
+      sql<Date | null>`CASE WHEN a.external_id IS NULL THEN a.invite_expires_at END`.as("invite_expires_at"),
+      sql<boolean>`(a.type = 'human' AND a.external_id IS NULL AND a.invite_email IS NOT NULL)`.as("invite_pending"),
+      sql<boolean>`(a.id = w.owner_actor_id) IS TRUE`.as("is_owner"),
+      sql<boolean>`(a.external_id = ${sql.raw(SYSTEM_EXTERNAL_ID_SQL)}) IS TRUE`.as("is_system"),
+    ])
+    .where("a.workspace_id", "=", workspaceId).where("a.type", "<>", "session").orderBy("a.created_at", "asc").execute();
   // The System row carries the native bypass state, for the roster to say
   // whether anyone can sign in as it: "on" (tests / dev with
   // ALLOW_NATIVE_BYPASS=1), "off_production" (forced off) or "off".
   const nativeBypass = nativeBypassState();
-  return result.rows.map((row: { is_system: boolean }) => row.is_system ? { ...row, native_bypass: nativeBypass } : row);
+  return rows.map((row) => row.is_system ? { ...row, native_bypass: nativeBypass } : row);
 }
 
 export type NewActor = { name: string; type: "human" | "agent"; external_id?: string; email?: string };
@@ -182,16 +181,16 @@ export async function createActor(authenticated: ActorCtx | null, readInput: () 
       timing: "after", // actor id is DB-generated
       apply: async () => {
         if (input.type === "human" && input.external_id) await liftMemberRemoval(workspaceId, input.external_id);
-        const res = await q<{ id: string }>(
+        return db.insertInto("actors").values({
+          workspace_id: workspaceId, name: input.name, type: input.type, external_id: input.external_id ?? null,
+          invite_email: inviteEmail, invite_token_hash: link?.hash ?? null, invite_expires_at: link?.expiresAt ?? null,
           // A new agent starts in suggest mode: its note edits are suggestions a
           // person accepts. (Agents made before suggestions keep writing directly.)
-          `INSERT INTO actors (workspace_id, name, type, external_id, invite_email, invite_token_hash, invite_expires_at, write_mode)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $3::text = 'agent' THEN 'suggest' ELSE 'apply' END)
-           RETURNING id, name, type, external_id, invite_email, invite_expires_at, created_at,
-                     (type = 'human' AND external_id IS NULL AND invite_email IS NOT NULL) AS invite_pending`,
-          [workspaceId, input.name, input.type, input.external_id ?? null, inviteEmail, link?.hash ?? null, link?.expiresAt ?? null],
-        );
-        return res.rows[0];
+          write_mode: sql<string>`CASE WHEN ${input.type}::text = 'agent' THEN 'suggest' ELSE 'apply' END`,
+        }).returning([
+          "id", "name", "type", "external_id", "invite_email", "invite_expires_at", "created_at",
+          sql<boolean>`(type = 'human' AND external_id IS NULL AND invite_email IS NOT NULL)`.as("invite_pending"),
+        ]).executeTakeFirstOrThrow();
       },
     });
     return link ? { ...created, ...inviteLink(link.token, link.expiresAt) } : created;
@@ -208,11 +207,10 @@ export async function regenerateInvite(authenticated: ActorCtx | null, id: strin
   const actor = await principal(authenticated);
   const workspaceId = await getWorkspaceId();
   await requireMember(workspaceId, id);
-  const pending = await pool.query(
-    `SELECT 1 FROM actors WHERE workspace_id = $1 AND id = $2 AND type = 'human' AND external_id IS NULL AND invite_email IS NOT NULL`,
-    [workspaceId, id],
-  );
-  if (!pending.rows[0]) throw new ActorAdminError(409, { error: "invite_not_pending", detail: "only a person who has not signed in yet has an invite link" });
+  const pending = await db.selectFrom("actors").select(sql<number>`1`.as("one"))
+    .where("workspace_id", "=", workspaceId).where("id", "=", id).where("type", "=", "human")
+    .where("external_id", "is", null).where("invite_email", "is not", null).executeTakeFirst();
+  if (!pending) throw new ActorAdminError(409, { error: "invite_not_pending", detail: "only a person who has not signed in yet has an invite link" });
   const link = mintInviteToken();
   await mutate({
     actor,
@@ -221,12 +219,10 @@ export async function regenerateInvite(authenticated: ActorCtx | null, id: strin
     event: { type: "ACTOR_INVITE_RENEWED", targetType: "actor", targetId: id, payload: { expires_at: link.expiresAt.toISOString() } },
     apply: async () => {
       // Re-checked in the write: a claim that landed meanwhile keeps its row.
-      const res = await q(
-        `UPDATE actors SET invite_token_hash = $3, invite_expires_at = $4, invite_used_at = NULL
-          WHERE workspace_id = $1 AND id = $2 AND external_id IS NULL AND invite_email IS NOT NULL`,
-        [workspaceId, id, link.hash, link.expiresAt],
-      );
-      if (res.rowCount === 0) throw new ActorAdminError(409, { error: "invite_not_pending" });
+      const res = await db.updateTable("actors").set({ invite_token_hash: link.hash, invite_expires_at: link.expiresAt, invite_used_at: null })
+        .where("workspace_id", "=", workspaceId).where("id", "=", id).where("external_id", "is", null).where("invite_email", "is not", null)
+        .executeTakeFirst();
+      if (res.numUpdatedRows === 0n) throw new ActorAdminError(409, { error: "invite_not_pending" });
     },
   });
   return inviteLink(link.token, link.expiresAt);
@@ -240,23 +236,18 @@ async function assertInviteEmail(workspaceId: string, raw: unknown): Promise<str
   }
   const email = normalizeInviteEmail(raw);
   if (!email) throw new ActorAdminError(400, { error: "invalid_email" });
-  const pending = await pool.query(
-    `SELECT 1 FROM actors WHERE workspace_id = $1 AND type = 'human' AND external_id IS NULL AND invite_email = $2`,
-    [workspaceId, email],
-  );
-  if (pending.rows[0]) throw new ActorAdminError(409, { error: "invite_email_taken" });
+  const pending = await db.selectFrom("actors").select(sql<number>`1`.as("one"))
+    .where("workspace_id", "=", workspaceId).where("type", "=", "human").where("external_id", "is", null).where("invite_email", "=", email)
+    .executeTakeFirst();
+  if (pending) throw new ActorAdminError(409, { error: "invite_email_taken" });
   // Someone already signed in with this address is already a member here: an
   // invite for them would never be claimed. (The auth tables exist once the
   // auth library has migrated; a bare schema.sql database has none yet.)
-  const member = await pool.query(
-    `SELECT 1 WHERE to_regclass('public."user"') IS NOT NULL`,
-  );
+  // ("user" is the auth library's table, not in the typed schema: these two stay SQL text.)
+  const member = await sql`SELECT 1 WHERE to_regclass('public."user"') IS NOT NULL`.execute(db);
   if (member.rows[0]) {
-    const existing = await pool.query(
-      `SELECT 1 FROM actors a JOIN "user" u ON u.id = a.external_id
-        WHERE a.workspace_id = $1 AND lower(btrim(u.email)) = $2 LIMIT 1`,
-      [workspaceId, email],
-    );
+    const existing = await sql`SELECT 1 FROM actors a JOIN "user" u ON u.id = a.external_id
+        WHERE a.workspace_id = ${workspaceId} AND lower(btrim(u.email)) = ${email} LIMIT 1`.execute(db);
     if (existing.rows[0]) throw new ActorAdminError(409, { error: "already_member" });
   }
   return email;
@@ -302,16 +293,18 @@ const sessionName = (user: SessionUser): string => (user.name?.trim() || user.em
 export async function actorForSession(
   user: SessionUser, workspaceId: string, opts: { inviteToken?: string | null } = {},
 ): Promise<ActorCtx> {
-  const byLogin = `SELECT id, name, type FROM actors WHERE workspace_id = $1 AND external_id = $2`;
+  const byLogin = async (): Promise<ActorRow | undefined> => (await db.selectFrom("actors").select(["id", "name", "type"])
+    .where("workspace_id", "=", workspaceId).where("external_id", "=", user.id).executeTakeFirst()) as ActorRow | undefined;
   const inviteToken = opts.inviteToken ?? null; // "" = a claim that brought no link (refused)
   const alreadyMember = async (row: ActorRow): Promise<ActorCtx> => {
     if (inviteToken === null) return row;
-    const own = await q(`SELECT 1 FROM actors WHERE id = $1 AND invite_token_hash = $2`, [row.id, hashInviteToken(inviteToken)]);
-    if (own.rows[0]) return row;
+    const own = await db.selectFrom("actors").select(sql<number>`1`.as("one"))
+      .where("id", "=", row.id).where("invite_token_hash", "=", hashInviteToken(inviteToken)).executeTakeFirst();
+    if (own) return row;
     throw new InviteError("already_member", 409);
   };
-  const existing = await pool.query<ActorRow>(byLogin, [workspaceId, user.id]);
-  if (existing.rows[0]) return alreadyMember(existing.rows[0]);
+  const existing = await byLogin();
+  if (existing) return alreadyMember(existing);
   // Audit #5: check-then-insert raced — two concurrent FIRST logins could both
   // see "no humans yet" and both become admin (and insert duplicate actor rows
   // for the same external_id), and two tabs could both claim one invite. A
@@ -319,8 +312,8 @@ export async function actorForSession(
   // re-check inside the lock handles the loser.
   return withTransaction(async () => {
     await q(`SELECT pg_advisory_xact_lock(hashtext('actor-bootstrap:' || $1))`, [workspaceId]);
-    const raced = await q<ActorRow>(byLogin, [workspaceId, user.id]);
-    if (raced.rows[0]) return alreadyMember(raced.rows[0]);
+    const raced = await byLogin();
+    if (raced) return alreadyMember(raced);
     const name = sessionName(user);
 
     if (inviteToken !== null) {
@@ -338,12 +331,9 @@ export async function actorForSession(
         event: { type: "ACTOR_CLAIMED", targetType: "actor", targetId: inviteId, payload: { name } },
         apply: async () => {
           await liftMemberRemoval(workspaceId, user.id);
-          const claimed = await q<ActorRow>(
-            `UPDATE actors SET external_id = $2, name = $3, invite_used_at = now()
-              WHERE id = $1 RETURNING id, name, type`,
-            [inviteId, user.id, name],
-          );
-          return claimed.rows[0]!;
+          const claimed = await db.updateTable("actors").set({ external_id: user.id, name, invite_used_at: sql<Date>`now()` })
+            .where("id", "=", inviteId).returning(["id", "name", "type"]).executeTakeFirst();
+          return claimed! as ActorRow;
         },
       });
     }
@@ -352,19 +342,15 @@ export async function actorForSession(
     // not re-create the actor (GAP-237). Read under the bootstrap lock, so a
     // concurrent removal is seen either as the actor row above or as this.
     if (await isMemberRemoved(workspaceId, user.id)) throw new UnauthorizedError("membership_removed");
-    const isFirst = (await q(`SELECT 1 FROM actors WHERE workspace_id = $1 AND type = 'human' LIMIT 1`, [workspaceId])).rows.length === 0;
+    const isFirst = (await db.selectFrom("actors").select(sql<number>`1`.as("one"))
+      .where("workspace_id", "=", workspaceId).where("type", "=", "human").limit(1).executeTakeFirst()) === undefined;
     // Default-deny for self-signup (governance): only the FIRST human to land on
     // an empty workspace becomes its owner (the insert trigger sets
     // workspaces.owner_actor_id). Every later self-signup is a plain member in
     // no shared space; the owner adds them to spaces, or invites the email
     // beforehand with the spaces they want.
-    const created = await q<ActorRow>(
-      `INSERT INTO actors (workspace_id, name, type, external_id)
-       VALUES ($1, $2, 'human', $3)
-       RETURNING id, name, type`,
-      [workspaceId, name, user.id],
-    );
-    const row = created.rows[0]!;
+    const row = await db.insertInto("actors").values({ workspace_id: workspaceId, name, type: "human", external_id: user.id })
+      .returning(["id", "name", "type"]).executeTakeFirstOrThrow() as ActorRow;
     // Recorded as the new member's own act. The row is inserted first because
     // the spine reloads its actor from the database before anything else; the
     // event still commits with it (same transaction).
@@ -397,13 +383,9 @@ export async function updateActor(authenticated: ActorCtx | null, id: string, re
       payload: { ...(input.name != null ? { name: input.name } : {}) },
     },
     apply: async () => {
-      const res = await q<Record<string, unknown>>(
-        `UPDATE actors SET name = COALESCE($3, name)
-         WHERE workspace_id = $1 AND id = $2
-         RETURNING id, name, type, external_id, created_at`,
-        [workspaceId, id, input.name ?? null],
-      );
-      return res.rows[0];
+      return db.updateTable("actors").set({ name: sql<string>`COALESCE(${input.name ?? null}, name)` })
+        .where("workspace_id", "=", workspaceId).where("id", "=", id)
+        .returning(["id", "name", "type", "external_id", "created_at"]).executeTakeFirst();
     },
   });
   return updated;
@@ -475,6 +457,9 @@ export async function mintToken(authenticated: ActorCtx | null, id: string, body
   };
 }
 
+/** What the owner sees of a token (never the plaintext or its hash). */
+const TOKEN_LIST_COLUMNS = ["id", "name", "created_at", "last_used_at", "access", "allowed_tools", "expires_at", "revoked_at"] as const;
+
 // List token metadata (never plaintext). Includes access so the UI can render
 // what each token can do. Reserved to the workspace owner via the SAME
 // notOwner gate as the token MUTATIONS — token metadata is
@@ -483,12 +468,7 @@ export async function listTokens(authenticated: ActorCtx | null, id: string) {
   await principal(authenticated);
   const workspaceId = await getWorkspaceId();
   await requireMember(workspaceId, id);
-  const res = await pool.query(
-    `SELECT id, name, created_at, last_used_at, access, allowed_tools, expires_at, revoked_at
-     FROM agent_tokens WHERE actor_id = $1 ORDER BY created_at DESC`,
-    [id],
-  );
-  return res.rows;
+  return db.selectFrom("agent_tokens").select(TOKEN_LIST_COLUMNS).where("actor_id", "=", id).orderBy("created_at", "desc").execute();
 }
 
 // Change a live token between read and write in place. Tokens used to be
@@ -511,12 +491,10 @@ export async function changeTokenAccess(
   // Confirm the token is live (exists + not revoked) before emitting an event —
   // changing a phantom/revoked token must not write a spurious audit event,
   // and a revoked token must stay revoked (this is not a back-door revive).
-  const live = await pool.query<{ access: TokenAccess }>(
-    `SELECT access FROM agent_tokens WHERE id = $1 AND actor_id = $2 AND revoked_at IS NULL`,
-    [tokenId, id],
-  );
-  if (!live.rows[0]) throw new ActorAdminError(404, { error: "token not found" });
-  const from = live.rows[0].access;
+  const live = await db.selectFrom("agent_tokens").select("access")
+    .where("id", "=", tokenId).where("actor_id", "=", id).where("revoked_at", "is", null).executeTakeFirst();
+  if (!live) throw new ActorAdminError(404, { error: "token not found" });
+  const from = live.access as TokenAccess;
 
   await mutate({
     actor,
@@ -531,12 +509,7 @@ export async function changeTokenAccess(
     apply: async () => setTokenAccess(id, tokenId, { access: to, allowedTools, issuedBy: actor.id }),
   });
 
-  const updated = await pool.query(
-    `SELECT id, name, created_at, last_used_at, access, allowed_tools, expires_at, revoked_at
-     FROM agent_tokens WHERE id = $1 AND actor_id = $2`,
-    [tokenId, id],
-  );
-  return updated.rows[0];
+  return db.selectFrom("agent_tokens").select(TOKEN_LIST_COLUMNS).where("id", "=", tokenId).where("actor_id", "=", id).executeTakeFirst();
 }
 
 // P1 治理 cost stats: what has this actor actually been DOING — tool calls
@@ -550,33 +523,25 @@ export async function actorStats(authenticated: ActorCtx | null, id: string, day
   const workspaceId = await getWorkspaceId();
   await requireMember(workspaceId, id);
 
-  const tools = await pool.query<{ tool: string; ok: string; failed: string; total_ms: string }>(
-    `SELECT target_id AS tool,
+  // The audit trail is read as SQL text, so the read checks that look for domain_events (require-read-gate.js EVENT_READS) still see it.
+  const tools = await sql<{ tool: string; ok: string; failed: string; total_ms: string }>`SELECT target_id AS tool,
             count(*) FILTER (WHERE event_type = 'AGENT_TOOL_CALLED') AS ok,
             count(*) FILTER (WHERE event_type = 'AGENT_TOOL_FAILED') AS failed,
             COALESCE(sum((payload->>'duration_ms')::bigint), 0) AS total_ms
        FROM domain_events
-      WHERE workspace_id = $1 AND actor_id = $2 AND target_type = 'tool'
-        AND created_at > now() - make_interval(days => $3)
+      WHERE workspace_id = ${workspaceId} AND actor_id = ${id} AND target_type = 'tool'
+        AND created_at > now() - make_interval(days => ${days})
       GROUP BY target_id
-      ORDER BY count(*) DESC`,
-    [workspaceId, id, days],
-  );
-  const changes = await pool.query<{ event_type: string; count: string }>(
-    `SELECT event_type, count(*) AS count
+      ORDER BY count(*) DESC`.execute(db);
+  const changes = await sql<{ event_type: string; count: string }>`SELECT event_type, count(*) AS count
        FROM domain_events
-      WHERE workspace_id = $1 AND actor_id = $2 AND target_type <> 'tool'
-        AND created_at > now() - make_interval(days => $3)
+      WHERE workspace_id = ${workspaceId} AND actor_id = ${id} AND target_type <> 'tool'
+        AND created_at > now() - make_interval(days => ${days})
       GROUP BY event_type
       ORDER BY count(*) DESC
-      LIMIT 8`,
-    [workspaceId, id, days],
-  );
-  const last = await pool.query<{ last_active: string | null }>(
-    `SELECT to_char(max(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_active
-       FROM domain_events WHERE workspace_id = $1 AND actor_id = $2`,
-    [workspaceId, id],
-  );
+      LIMIT 8`.execute(db);
+  const last = await sql<{ last_active: string | null }>`SELECT to_char(max(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_active
+       FROM domain_events WHERE workspace_id = ${workspaceId} AND actor_id = ${id}`.execute(db);
   const toolRows = tools.rows.map((r) => ({ tool: r.tool, ok: Number(r.ok), failed: Number(r.failed), total_ms: Number(r.total_ms) }));
   return {
     days,
@@ -598,11 +563,9 @@ export async function revokeTokenOf(authenticated: ActorCtx | null, id: string, 
   await requireMember(workspaceId, id);
   // Idempotency without a spurious audit event: skip the mutation (and its
   // TOKEN_REVOKED event) when the token is already revoked or absent.
-  const live = await pool.query(
-    `SELECT 1 FROM agent_tokens WHERE id = $1 AND actor_id = $2 AND revoked_at IS NULL`,
-    [tokenId, id],
-  );
-  if (!live.rows[0]) return { ok: true, revoked: false };
+  const live = await db.selectFrom("agent_tokens").select(sql<number>`1`.as("one"))
+    .where("id", "=", tokenId).where("actor_id", "=", id).where("revoked_at", "is", null).executeTakeFirst();
+  if (!live) return { ok: true, revoked: false };
   const changed = await mutate({
     actor,
     workspaceId,
@@ -624,8 +587,8 @@ export async function deleteToken(authenticated: ActorCtx | null, id: string, to
   await requireMember(workspaceId, id);
   // Confirm the token actually exists before emitting TOKEN_DELETED — deleting a
   // phantom token must not write a spurious audit event.
-  const tokenExists = await pool.query(`SELECT 1 FROM agent_tokens WHERE id = $1 AND actor_id = $2`, [tokenId, id]);
-  if (!tokenExists.rows[0]) return { ok: true }; // nothing to delete, no event
+  const tokenExists = await db.selectFrom("agent_tokens").select(sql<number>`1`.as("one")).where("id", "=", tokenId).where("actor_id", "=", id).executeTakeFirst();
+  if (!tokenExists) return { ok: true }; // nothing to delete, no event
   await mutate({
     actor,
     workspaceId,
@@ -635,7 +598,7 @@ export async function deleteToken(authenticated: ActorCtx | null, id: string, to
     authority: { kind: "principal_admin" },
     event: { type: "TOKEN_DELETED", targetType: "token", targetId: tokenId, payload: { actor_id: id } },
     apply: async () => {
-      await q(`DELETE FROM agent_tokens WHERE id = $1 AND actor_id = $2`, [tokenId, id]);
+      await db.deleteFrom("agent_tokens").where("id", "=", tokenId).where("actor_id", "=", id).execute();
     },
   });
   return { ok: true };
@@ -653,24 +616,23 @@ export async function removeActor(authenticated: ActorCtx | null, id: string): P
   if (actor.id === id) throw new ActorAdminError(403, { error: "cannot delete self" });
   const workspaceId = await getWorkspaceId();
   // Confirm the actor exists before emitting an ACTOR_DELETED event.
-  const target = await pool.query<{ name: string; is_system: boolean; type: string }>(
-    `SELECT name, type, (external_id = ${SYSTEM_EXTERNAL_ID_SQL}) IS TRUE AS is_system FROM actors WHERE workspace_id = $1 AND id = $2`,
-    [workspaceId, id],
-  );
-  if (!target.rows[0]) return { ok: true }; // absent → no-op, no event
+  const target = await db.selectFrom("actors")
+    .select(["name", "type", sql<boolean>`(external_id = ${sql.raw(SYSTEM_EXTERNAL_ID_SQL)}) IS TRUE`.as("is_system")])
+    .where("workspace_id", "=", workspaceId).where("id", "=", id).executeTakeFirst();
+  if (!target) return { ok: true }; // absent → no-op, no event
   // A temporary session is ended, never removed: its `actors` row is what this node keeps as the evidence that the id was a session's, for as long as
   // anything names the id (the stamps of its membership, which must never leave: spine/snapshotTables.json `neverLeaves`; the authors of its writes,
   // shown as a session: services/authorName.ts). Ending it is services/participantSessions.ts endTemporarySession.
-  if (isSessionActorType(target.rows[0].type)) {
+  if (isSessionActorType(target.type)) {
     throw new ActorAdminError(409, { error: "session_not_removable", detail: "a temporary session is ended, not removed" });
   }
   // The owner is handed over, never removed (services/ownerTransfer.ts): removing
   // them would leave the workspace with no owner.
-  const isOwner = await pool.query(`SELECT 1 FROM workspaces WHERE id = $1 AND owner_actor_id = $2`, [workspaceId, id]);
-  if (isOwner.rows[0]) {
+  const isOwner = await db.selectFrom("workspaces").select(sql<number>`1`.as("one")).where("id", "=", workspaceId).where("owner_actor_id", "=", id).executeTakeFirst();
+  if (isOwner) {
     throw new ActorAdminError(409, { error: "owner_cannot_be_removed", detail: "hand the workspace to someone else first (transfer ownership)" });
   }
-  if (target.rows[0].is_system && nativeBypassEnabled()) {
+  if (target.is_system && nativeBypassEnabled()) {
     throw new ActorAdminError(409, {
       error: "system_actor_in_use",
       detail: "the sign-in-free development admin is on here and signs in as System; it can be removed where that is off (production)",
@@ -682,7 +644,7 @@ export async function removeActor(authenticated: ActorCtx | null, id: string): P
     // The tokens they issued stop reading anything (below) → bump.
     affectsMembership: true,
     authority: { kind: "principal_admin" },
-    event: { type: "ACTOR_DELETED", targetType: "actor", targetId: id, payload: { name: target.rows[0].name } },
+    event: { type: "ACTOR_DELETED", targetType: "actor", targetId: id, payload: { name: target.name } },
     apply: async () => {
       // A token never outlives the person who issued it: whichever agent holds
       // it, it is revoked with them (the delete would otherwise null issued_by).
@@ -695,24 +657,22 @@ export async function removeActor(authenticated: ActorCtx | null, id: string): P
       // Their personal space becomes a shared space nobody is in, every
       // switch off — through the space service, so its SPACE_UPDATED is
       // recorded and the published site drops their pages (D118).
-      await orphanPersonalSpace(actor, workspaceId, id, target.rows[0]!.name);
-      const row = await q<{ type: string; external_id: string | null }>(
-        // `type <> 'session'`: the one statement that deletes an actor never takes a session's row (above; the invariant
-        // guards/neverLeaves.guard.test.ts names and sessionActorKept.integration.test.ts tests).
-        `DELETE FROM actors WHERE workspace_id = $1 AND id = $2 AND type <> 'session'
-         RETURNING type, external_id`,
-        [workspaceId, id],
-      );
+      await orphanPersonalSpace(actor, workspaceId, id, target.name);
+      // `type <> 'session'`: the one statement that deletes an actor never takes a session's row (above; the invariant
+      // guards/neverLeaves.guard.test.ts names and sessionActorKept.integration.test.ts tests). SQL text, not deleteFrom(): that guard reads it.
+      const gone = (await sql<{ type: string; external_id: string | null }>`DELETE FROM actors WHERE workspace_id = ${workspaceId} AND id = ${id} AND type <> 'session'
+         RETURNING type, external_id`.execute(db)).rows[0];
       // Personal progress keyed by actor id (migration 092) goes with them:
       // their module settings and each module's declared personal tables.
-      if (row.rows[0]) {
+      if (gone) {
+        // The table names are data (the module registry): this statement stays SQL text.
         for (const table of ["actor_module_settings", ...registeredPersonalTables()]) {
           await q(`DELETE FROM ${sqlIdentifier(table)} WHERE actor_id = $1`, [id]);
         }
       }
       // A human's login would otherwise re-create this actor on its next
       // request (GAP-237); the record commits with the delete.
-      const externalId = row.rows[0]?.type === "human" ? row.rows[0].external_id : null;
+      const externalId = gone?.type === "human" ? gone.external_id : null;
       if (externalId) await recordMemberRemoval(workspaceId, externalId);
       return externalId;
     },

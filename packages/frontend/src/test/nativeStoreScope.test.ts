@@ -11,6 +11,7 @@ const disk = vi.hoisted(() => new Map<string, ArrayBuffer>());
 vi.mock("../lib/indexedDbStorage", () => {
   const key = (scope: string | null) => (scope === null ? "db" : `db:account-v1:${scope}`);
   return {
+    idbIsStale: async () => false,
     idbLoad: async (scope: string | null = null) => disk.get(key(scope)) ?? null,
     idbSave: async (bytes: ArrayBuffer, scope: string | null = null) => { disk.set(key(scope), bytes); },
     idbAdoptLegacy: async (bytes: ArrayBuffer, scope: string) => { disk.set(key(scope), bytes); disk.delete("db"); },

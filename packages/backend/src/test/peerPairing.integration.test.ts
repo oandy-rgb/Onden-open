@@ -190,6 +190,10 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         "GET /api/peer/node": ["anonymous", "owner", "member", "device credential"],
         "GET /api/peer/duty": ["owner"], "POST /api/peer/devices/:id/duty-back": ["owner"], "POST /api/peer/hub/duty": ["owner"], "POST /api/peer/hub/leave": ["owner"],
         "GET /api/peer/hub/differences": ["owner"], "GET /api/peer/hub/differences/:id": ["owner"], "POST /api/peer/hub/differences/:id/put-back": ["owner"], "POST /api/peer/hub/differences/done": ["owner"],
+        // the owner's devices asked by one of them (local-node-account-mode §10, question 2): the list and removing one, with a device credential on the centre
+        // (removing also needs the owner's password: a device nobody added is refused before it is checked); asked through this device by its owner
+        "POST /api/peer/owner-devices": ["device credential"], "POST /api/peer/owner-devices/:id/remove": ["device credential"],
+        "GET /api/peer/hub/devices": ["owner"], "POST /api/peer/hub/devices/:id/remove": ["owner"],
       };
       const peerRoutes = mountedRoutes(app, (m) => m !== "ALL").filter((r) => r.path.startsWith("/api/peer/"));
       expect(peerRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(Object.keys(allowed).sort());
@@ -200,7 +204,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
           // bodies a route refuses (400, 404) once past the door, so no allowed pair writes anything: an empty pairing request, a wrong secret, digits for no request,
           // a cut never served; the hub routes of this database ask a server that is not there and refuse before they write
           const body = r.path.endsWith("/confirm") ? { code: "000000" } : r.path.endsWith("/joined") ? { cut: -1 } : r.path.endsWith("/hub/pair") ? { hubUrl: "ftp://nowhere", name: "x" }
-            : r.path.startsWith("/api/peer/devices/") ? { name: "Renamed" } : r.path.endsWith("/put-back") ? { shownNow: null } : r.path.endsWith("/hub/duty") ? { here: false } : {};
+            : r.path.startsWith("/api/peer/devices/") ? { name: "Renamed" } : r.path.endsWith("/devices/:id/remove") ? { password: "not the password" } : r.path.endsWith("/put-back") ? { shownNow: null } : r.path.endsWith("/hub/duty") ? { here: false } : {};
           // digits for a request nobody made: the owner is told it is unknown (past the door) and no attempt is counted on any request; a device nobody added
           // (the owner is told it is unknown: nothing renamed or removed)
           const path = r.path.replace(":requestId", r.path.endsWith("/confirm") ? randomUUID() : pending.requestId).replace(":id", randomUUID());

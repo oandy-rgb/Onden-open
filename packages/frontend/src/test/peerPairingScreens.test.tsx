@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   readRequest: vi.fn(), confirm: vi.fn(), hubState: vi.fn(), startPairing: vi.fn(), collect: vi.fn(), join: vi.fn(), cancel: vi.fn(), issue: vi.fn(),
-  syncNow: vi.fn(), listDevices: vi.fn(), renameDevice: vi.fn(), removeDevice: vi.fn(), confirmDialog: vi.fn(),
+  syncNow: vi.fn(), listDevices: vi.fn(), renameDevice: vi.fn(), removeDevice: vi.fn(), confirmDialog: vi.fn(), hubDevices: vi.fn(), removeHubDevice: vi.fn(),
   startRebuilt: vi.fn(), leave: vi.fn(), differences: vi.fn(), difference: vi.fn(), putBack: vi.fn(), finishDifferences: vi.fn(), duty: vi.fn(), moveDuty: vi.fn(), takeDutyBack: vi.fn(),
 }));
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: mocks.confirmDialog }));
@@ -16,6 +16,7 @@ vi.mock("../lib/data", async (importOriginal) => ({
   peerPairing: {
     readRequest: mocks.readRequest, confirm: mocks.confirm, hubState: mocks.hubState, startPairing: mocks.startPairing, collect: mocks.collect, join: mocks.join, cancel: mocks.cancel,
     syncNow: mocks.syncNow, listDevices: mocks.listDevices, renameDevice: mocks.renameDevice, removeDevice: mocks.removeDevice,
+    hubDevices: mocks.hubDevices, removeHubDevice: mocks.removeHubDevice,
   },
   // the ways back are loaded on use (lib/data/peerWaysBack.ts, out of the boot JS)
   loadPeerWaysBack: async () => ({
@@ -28,6 +29,7 @@ import PairConfirmDialog from "../components/PairConfirmDialog";
 import { JoinDevicesSetting } from "../settings/JoinDevicesSetting";
 import { MyDevicesSetting } from "../settings/MyDevicesSetting";
 import { ApiError } from "../lib/api";
+import { declareHost } from "../lib/hostCapabilities";
 
 const refusedWith = (status: number, code: string) => new ApiError(status, JSON.stringify({ error: code }));
 const NO_TECH = /uuid|json|node|credential|token|ondp_|request id|[0-9a-f]{8}-[0-9a-f]{4}/i;
@@ -158,7 +160,7 @@ describe("the desktop app's join screen", () => {
   });
 
   it("a computer already joined says so, with the server's address the owner typed", async () => {
-    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "never", lastSyncAt: null, refusal: null, nextTryAt: null } });
+    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "never", lastSyncAt: null, refusal: null, nextTryAt: null, stuckOn: null } });
     render(<JoinDevicesSetting />);
     expect(await screen.findByText(/Your server: https:\/\/onden\.example\.ts\.net/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Join your devices…" })).toBeNull();
@@ -167,7 +169,7 @@ describe("the desktop app's join screen", () => {
 
 describe("the desktop app once it joined (transport batch 10)", () => {
   const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
-  const joined = (sync: object) => ({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { lastSyncAt: null, refusal: null, nextTryAt: null, ...sync } });
+  const joined = (sync: object) => ({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { lastSyncAt: null, refusal: null, nextTryAt: null, stuckOn: null, ...sync } });
 
   it("says where its syncing stands in plain words, and 「現在同步」 syncs and reads the line again", async () => {
     mocks.hubState.mockResolvedValueOnce(joined({ standing: "retrying", lastSyncAt: minutesAgo(90), refusal: "peer_unreachable" }))
@@ -184,14 +186,34 @@ describe("the desktop app once it joined (transport batch 10)", () => {
     expect(mocks.syncNow).toHaveBeenCalledTimes(1);
   });
 
+  it("on the browser version (transport batch 11): the sync line and 「現在同步」 only, no way back that sets the copy aside and no duty, and what closing the tab means", async () => {
+    // the page's kind is emptied after every test (src/test/setup.ts, lib/moduleState.ts)
+    declareHost("localTrial");
+    {
+      mocks.hubState.mockResolvedValue(joined({ standing: "stopped", refusal: "peer_revoked", lastSyncAt: minutesAgo(5) }));
+      const { container } = render(<JoinDevicesSetting />);
+      expect(await screen.findByText(/removed from your devices/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Sync now" })).toBeTruthy();
+      expect(container.textContent).toMatch(/syncs while Onden is open in it/);
+      expect(container.textContent).not.toMatch(/syncs once more before it closes/);
+      // the ways back and the duty are the desktop's (backend routes/peer.ts mounts them there only)
+      expect(screen.queryByRole("button", { name: /join again/i })).toBeNull();
+      expect(mocks.duty).not.toHaveBeenCalled();
+      expect(mocks.differences).not.toHaveBeenCalled();
+    }
+  });
+
   it("each kind of stop has its own sentence, and none shows a code", async () => {
     for (const [refusal, sentence] of [
       ["peer_revoked", /removed from your devices/], ["peer_hub_changed", /restored from a backup/], ["peer_clone_suspected", /two copies of this computer/],
       ["bundle_gap", /has to join again/], ["peer_clock_apart", /clock and your server's are too far apart/], ["bundle_data_shape", /different versions/],
       ["workspace_busy", /busy taking in other changes/], ["rate_limited", /busy taking in other changes/],
       ["something_new", /could not be taken, so syncing stopped/],
+      ["peer_device_id_kept", /put back from a backup in a way that stops syncing\. Join again/], ["peer_hub_id_kept", /Your server was put back from a backup/],
+      ["peer_centre_older", /older version of Onden now\. It tries again by itself/],
+      ["peer_copy_not_kept", /could not keep your notes \(a private window, or too little space\), so nothing was sent\. It goes on by itself/],
     ] as const) {
-      const standing = refusal === "workspace_busy" || refusal === "rate_limited" ? "waiting" : "stopped";
+      const standing = refusal === "workspace_busy" || refusal === "rate_limited" ? "waiting" : refusal === "peer_centre_older" || refusal === "peer_copy_not_kept" ? "retrying" : "stopped";
       mocks.hubState.mockResolvedValue(joined({ standing, refusal, lastSyncAt: minutesAgo(5) }));
       const { container, unmount } = render(<JoinDevicesSetting />);
       await waitFor(() => expect(container.textContent).toMatch(sentence));
@@ -202,9 +224,35 @@ describe("the desktop app once it joined (transport batch 10)", () => {
   });
 });
 
+describe("changes that could not be taken in because of a fault in Onden (A71)", () => {
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+  it("the desktop names the notes its server's changes stopped at, by title (「未命名」 for one without), says it tries again by itself, and shows no code", async () => {
+    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "retrying", lastSyncAt: minutesAgo(5), refusal: "bundle_derivation_failed", nextTryAt: minutesAgo(-1), stuckOn: ["讀書計畫", ""] } });
+    const { container } = render(<JoinDevicesSetting />);
+    await waitFor(() => expect(container.textContent).toMatch(/could not be taken in on this computer\. Stopped at: “讀書計畫”, “Untitled”\. It tries again by itself; updating Onden fixes it\./));
+    expect(container.textContent).not.toMatch(/Cannot reach your server/);
+    expect(container.textContent).not.toMatch(/bundle_derivation_failed/);
+    expect(container.textContent).not.toMatch(NO_TECH);
+  });
+
+  it("the desktop whose own changes the server could not take in says so (no notes: they are on the server's list), never that it cannot reach the server", async () => {
+    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "retrying", lastSyncAt: minutesAgo(5), refusal: "bundle_derivation_failed", nextTryAt: minutesAgo(-1), stuckOn: null } });
+    const { container } = render(<JoinDevicesSetting />);
+    await waitFor(() => expect(container.textContent).toMatch(/Your server could not take in some changes from this computer\. It tries again by itself; updating Onden on your server fixes it\./));
+    expect(container.textContent).not.toMatch(/Cannot reach your server/);
+  });
+
+  it("the server's list says the same of a device whose changes it could not take in", async () => {
+    mocks.listDevices.mockResolvedValue([{ id: "2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f", name: "辦公室的筆電", kind: "desktop", standing: "refused", lastSyncAt: null, refusal: "bundle_derivation_failed", stuckOn: ["期中考"] }]);
+    const { container } = render(<MyDevicesSetting />);
+    await waitFor(() => expect(container.textContent).toMatch(/could not be taken in on this server\. Stopped at: “期中考”\. It tries again by itself/));
+    expect(container.textContent).not.toMatch(NO_TECH);
+  });
+});
+
 describe("the owner's list of devices on the server's page (transport batch 10)", () => {
-  const laptop = { id: "2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f", name: "辦公室的筆電", kind: "desktop", standing: "synced", lastSyncAt: new Date(Date.now() - 3 * 60_000).toISOString(), refusal: null };
-  const home = { id: "7d1e2f43-6a3e-4c7f-9a51-1f3b2c4d5e70", name: "家裡的電腦", kind: "desktop", standing: "two_copies", lastSyncAt: null, refusal: null };
+  const laptop = { id: "2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f", name: "辦公室的筆電", kind: "desktop", standing: "synced", lastSyncAt: new Date(Date.now() - 3 * 60_000).toISOString(), refusal: null, stuckOn: null };
+  const home = { id: "7d1e2f43-6a3e-4c7f-9a51-1f3b2c4d5e70", name: "家裡的電腦", kind: "desktop", standing: "two_copies", lastSyncAt: null, refusal: null, stuckOn: null };
 
   it("is not there at all where the server has no list", async () => {
     mocks.listDevices.mockResolvedValue(null);
@@ -253,6 +301,36 @@ describe("the owner's list of devices on the server's page (transport batch 10)"
     await waitFor(() => expect(screen.queryByText("辦公室的筆電")).toBeNull());
     expect(screen.getByText("家裡的電腦")).toBeTruthy();
     expect(mocks.removeDevice).toHaveBeenLastCalledWith(laptop.id);
+  });
+});
+
+describe("the owner's list of devices on one of the devices (local-node-account-mode §10, question 2)", () => {
+  const laptop = { id: "2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f", name: "辦公室的筆電", kind: "desktop", standing: "synced", lastSyncAt: null, refusal: null, stuckOn: null };
+  const lost = { id: "7d1e2f43-6a3e-4c7f-9a51-1f3b2c4d5e70", name: "遺失的平板", kind: "browser", standing: "synced", lastSyncAt: null, refusal: null, stuckOn: null };
+
+  it("lists the server's devices through this device, and removes one there only with the owner's password of the server; a wrong one removes nothing", async () => {
+    declareHost("localNode", "https://onden.example.ts.net");
+    mocks.hubDevices.mockResolvedValue([laptop, lost]);
+    mocks.confirmDialog.mockResolvedValue(true);
+    mocks.removeHubDevice.mockRejectedValueOnce(refusedWith(403, "fresh_proof_wrong_password")).mockResolvedValue({ removed: true });
+    const user = userEvent.setup();
+    render(<MyDevicesSetting />);
+    expect(await screen.findByText("遺失的平板")).toBeTruthy();
+    expect(mocks.listDevices).not.toHaveBeenCalled();
+    // the server's page renames; here the list is only the server's
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+    await user.click(screen.getAllByRole("button", { name: "Remove this device…" })[1]!);
+    const field = await screen.findByLabelText("Password");
+    await user.type(field, "wrong");
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("That password is not right.")).toBeTruthy();
+    expect(screen.getByText("遺失的平板")).toBeTruthy();
+    expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
+    await user.type(screen.getByLabelText("Password"), "right one");
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByText("遺失的平板")).toBeNull());
+    expect(mocks.removeHubDevice).toHaveBeenLastCalledWith(lost.id, "right one");
+    expect(screen.getByText("辦公室的筆電")).toBeTruthy();
   });
 });
 

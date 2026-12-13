@@ -1,6 +1,6 @@
 # 同步的信任界線：收到的一律檢查；不被信任的電腦只當工作階段；不防「已接納的節點說謊」
 
-> 狀態：現行（最後確認 2026-12-07）
+> 狀態：現行（最後確認 2026-12-12）
 > 涵蓋：packages/backend/src/spine/stampedImport.ts, packages/backend/src/services/stampedSnapshot.ts
 
 | 項目 | 內容 |
@@ -46,7 +46,7 @@
 - 第一層，加密空間的位置（2026-12-03，加密個人空間預留提案批 A，issue #2342，資料形狀 14）：快照、修改包、快照串流第一行與備份 manifest 都說「裡面有哪些加密空間」（外層 `sealing`，今天只准 `{}`）；空間的 `sealing` 只准 `none` 而且只能由建立那一筆寫入帶；值寫成信封形狀一律拒收。每一種拒收只看那一份、那一筆寫入，不看這台已經收過什麼，拒收後什麼都不寫（`packages/backend/src/spine/spaceSealing.ts`；`spaceSealing.integration.test.ts`）。在這之前，快照列的值放一個物件進文字欄會被當成那段 JSON 的明文收下。
   自己的裝置之間的交換第 2 批（2026-11-22，migration 222）起：快照的來源可以握有別台的修改，第一行與每一頁帶「來源握有的其他來源」（`brought`：每個標籤、每個來源握有到第幾號，最多 32 個來源，和舊編號同一個上限），
   每一頁要和第一行相同、節點編號只收小寫、不得含來源自己、舊編號或 genesis（含這台自己：`join_origin_is_this_node`）、舊的「每個來源一個數字」形狀不被讀成標籤（`join_bad_brought`、`join_wrong_brought`），帶來的來源的標記不得超過它那個標籤報的號碼（`join_stamp_beyond_brought`），
-  來源自己的標記不得超過切點（`join_stamp_beyond_cut`）；來源那一端在讀之前先確認自己擔保得了握有的每一個標記（`snapshot_foreign_origin`、`snapshot_source_unsettled`、`snapshot_source_joining`、`snapshot_too_many_origins`）；收件匣裡還有一包沒收完時先回 `peer_busy`（分段收的中途，標記已收、`have` 還沒推進），收完或放棄後照常。
+  來源自己的標記不得超過切點（`join_stamp_beyond_cut`）；來源那一端在讀之前先確認自己擔保得了握有的每一個標記（`snapshot_foreign_origin`、`snapshot_source_unsettled`、`snapshot_source_joining`、`snapshot_too_many_origins`）；收件匣裡還有一包沒收完時先回 `peer_busy`（分段收的中途，標記已收、`have` 還沒推進），收完或放棄後照常。收過一包「對這台的讀者扣住某筆寫入（讀者不在那個空間），又帶了同一來源同一標籤之後的寫入」的節點，握有的標記本來就超過 `have`：在那筆寫入送到之前，它一樣以 `snapshot_source_unsettled` 拒絕當來源，一次收完與分段收相同（`stampedInbox.integration.test.ts` 的種子 1178496157）。自己的裝置之間的交換在第一階段不會送出這種包：工作區有業主讀不到的列就整個拒絕交換（`services/peerExchange.ts` 的 A1）。
   `have` 與包頭的 `base`／`upTo`／`holds` 改成每個標籤一個，舊形狀以 `bundle_have_per_origin` 拒收。每一種拒絕在 `snapshotBrought.integration.test.ts` 有測試，拒絕後資料庫沒有變。
   同步 4a 批（2026-11-22）起：收下的列寫完之後、同一個交易裡，由 `spine/receivedDerivation.ts` 這個插槽（`services/receivedDerivation.ts` 填）算出衍生資料（連結、段落列的顯示欄位、永久刪除的清理、空間與 slug、型別、網站重建、成員 epoch），它不寫任何單位；插槽是空的就整包拒收（`bundle_no_derivation`），所以收包永遠不會只寫了列、沒有衍生。
   同步 4b 收尾（migration 250–251，資料形狀 13）起：`meta` 多一個鍵 `base`（內文寫入的基底，收的那台記成事件的 `base_hash`），門口只收小寫十六進位的 SHA-256 或 `null`（`stampedImport.ts` `isMeta`，`utils.ts` `isSha256Hex`）；屬性列的來源 `import`（匯入的身分）只收 `_import_` 開頭的鍵（`dbUnits.ts` `checkAttribute`）。兩者都在 `stampedBundle.integration`、`bundleReceivedChecks.integration` 有拒收的測試。
@@ -69,7 +69,7 @@
   它**不讓這台伺服器對外抓任何東西**（書籤、訂閱源、文章全文：`assertMayReachOut`，在抓之前；會抓的每一條路由也先檢查自己的權限再抓，所有人都一樣；`sessionNoOutboundFetch.integration.test.ts`）。
   這不是「每一種寫入都證明過」：走訪只走一個世界、一次，每條路由一個請求；寫入的內容不在掃描清單的不會被走到。
   **還沒檢查的**：標記的 `author` 照原樣帶真的 id（是內容雜湊的一部分）；（已刪除的舊分散式同步橋接不再算在內）；值是一個變數物件的查詢產生器寫入（例如 `.set(columns)`），寫入點掃描讀不到。
-- 接納名單的移除畫面（傳輸第 10 批，2026-12-07，開關照舊預設關）：伺服器網頁的設定 › 我的裝置 › 「移除…」（`services/peerAdmission.ts` `removeMyDevice`，只有工作區擁有者）。移除寫 `revoked_at`、把憑證雜湊換成沒人握有的值，並把那台在 `sync_origins` 的列改成 `'revoked'`（`spine/stampedImport.ts` `revokeSyncNode`：`applyChangeBundle` 只收 `'snapshot'`／`'admitted'`，所以不論從哪條路送來的包都被拒）；在工作區的事件鎖下做，和收包互斥。同一個編號不會再被接納（`admitSyncNode` 不把 `'revoked'` 改回來），找回的裝置要清空、換新編號重新加入。證明：`peerExchange.integration`「removing a device」「a removed device joins again as a new node」。移除前那台已經送進來的寫入照舊留著。
+- 接納名單的移除畫面（傳輸第 10 批，2026-12-07，開關照舊預設關）：伺服器網頁的設定 › 我的裝置 › 「移除…」（`services/peerAdmission.ts` `removeMyDevice`，只有工作區擁有者）。移除寫 `revoked_at`、把憑證雜湊換成沒人握有的值，並把那台在 `sync_origins` 的列改成 `'revoked'`（`spine/stampedImport.ts` `revokeSyncNode`：`applyChangeBundle` 只收 `'snapshot'`／`'admitted'`，所以不論從哪條路送來的包都被拒）；在工作區的事件鎖下做，和收包互斥（第 9 批收尾起交換的推走分段收包：中心在放頁之前與「計畫寫完、接受這一包」的交易裡各查一次那台的紀錄，同一把事件鎖；移除在接受之前提交就整包拒絕、什麼都不收，在接受之後提交，接受了的那一包照樣收完，證明：`peerExchange.integration`「a device removed while its pages wait」）。同一個編號不會再被接納（`admitSyncNode` 不把 `'revoked'` 改回來），找回的裝置要清空、換新編號重新加入。證明：`peerExchange.integration`「removing a device」「a removed device joins again as a new node」。移除前那台已經送進來的寫入照舊留著。
 - 接納一台裝置（傳輸第 8 批，2026-11-28，開關 `ONDEN_PEER_TRANSPORT` 預設關）：`services/peerAdmission.ts`。裝置的憑證解析成 `PeerCtx`，**不是**操作者：在 `/api/peer/` 以外一律 401，任何讀 `actor` 的路由都收不下它（`peerPairing.integration`「the route matrix」對每一條掛上的路由各打一次）。
   只有業主在登入的頁面上、再輸入一次密碼（`admit_node`）才接納；QR 只帶請求編號，領憑證要裝置自己的祕密 `S`；請求 10 分鐘到期；每一種拒絕之後資料庫沒有變（同一個測試檔）。加入前中心查 A6 與 A1（`peer_assumption_tables`、`peer_assumption_scope`）。
 - 加入只收空的資料庫，「空」的判斷不為了 app 自己產生的東西放寬（2026-12-05，`fix/join-fresh-desktop`）：伺服器分不出第一次打開自動建的日記和人自己建的，所以改成「等著加入的時候什麼都不自動產生」——提供加入的那一層登記自己（`services/joinOffers.ts` `offerJoinHere`，`services/stampedJoin.ts` 的 readiness 回 `waiting`），`GET /api/snapshot/readiness` 回 `waiting`，前端與瀏覽器殼看它決定要不要自動建日記、記「這次更新」、做範例筆記。人寫過的任何一筆（日記裡一個字、自己改的設定）仍然 `join_not_empty`（`joinWaiting.integration.test.ts`；兩個行程從第一次打開走到加入：`peerJoinTwoProcess.integration.test.ts`）。

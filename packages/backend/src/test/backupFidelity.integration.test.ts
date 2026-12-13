@@ -223,11 +223,12 @@ describe.skipIf(!enabled)("every kind of note data is restored or listed as not 
   it("every table that keeps data about a note", async () => {
     const byKey = (await q<{ t: string }>(`SELECT DISTINCT conrelid::regclass::text AS t FROM pg_constraint WHERE contype = 'f' AND confrelid = 'content_nodes'::regclass`)).rows.map((r) => r.t);
     // A column that names a note without a key is found by its name: since migration 265 a parent (content_nodes.parent_id), a feed's default parent and
-    // tag (rss_subscriptions) and a detached paragraph's note keep the id their writer wrote, with no foreign key to content_nodes.
+    // tag (rss_subscriptions) and a detached paragraph's note, and since migration 293 a workspace's home note (workspaces.home_node_id), keep the id
+    // their writer wrote, with no foreign key to content_nodes.
     const byColumn = (await q<{ t: string }>(
       `SELECT DISTINCT table_name AS t FROM information_schema.columns
         WHERE table_schema = 'public' AND column_name IN ('node_id', 'note_id', 'task_id', 'holder_node_id', 'source_node_id', 'target_node_id', 'target_id',
-                                                          'parent_id', 'default_parent_id', 'auto_tag_id', 'detached_note_id')`)).rows.map((r) => r.t);
+                                                          'parent_id', 'default_parent_id', 'auto_tag_id', 'detached_note_id', 'home_node_id')`)).rows.map((r) => r.t);
     const found = [...new Set([...byKey, ...byColumn])].sort();
     expect(found, "a new table about notes: the backup must carry it, or NODE_TABLES must say why not").toEqual(keysOf(NODE_TABLES));
   });

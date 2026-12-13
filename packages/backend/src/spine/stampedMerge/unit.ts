@@ -195,13 +195,47 @@ export const winnerOf = (unit: Unit): Cell => unit[0]!;
  * What a unit keeps of the writes that had not seen each other: the one setting of a table (dbUnits.ts RowSource `conflicts`), read by the pure core (store.ts, rows.ts,
  * `mergeUnit`) and by the database end (dbUnits.ts storeUnit, readUnit) through `settleHeads` below, so the two cannot keep a unit in two ways.
  *   keep        every head stays: the larger stamp is the value, the others are a conflict a person resolves (and a system write waits: `writeUnit`).
- *   later-wins  only the winner stays: an ordinary last-writer-wins register. For a table whose state no person has to judge (README 「矛盾時較晚的贏」): the loser is
- *               gone, on every node and in every arrival order, because the winner of a set of writes is its largest by `byWinner` and a write that covers another
- *               always has the larger stamp (a hybrid clock ticks past what it saw), so the winner of the union is the winner of the winners.
+ *   later-wins  only the winner of each generation stays: an ordinary last-writer-wins register per generation. For a table whose state no person has to judge
+ *               (README 「矛盾時較晚的贏」): the loser is gone, on every node and in every arrival order, because the winner of a set of writes is its largest by
+ *               `byWinner` and a write that covers another always has the larger stamp (a hybrid clock ticks past what it saw), so the winner of the union is the
+ *               winner of the winners. Never a write of one generation against another's (rows.ts mergeRow says the same): a row keeps the writes of its other
+ *               generations beside the shown ones (their rescue, the writes waiting for their creation; dbUnits.ts shownGenerationFirst), so a node that took a
+ *               new generation holds them as the node that made it does.
  */
-export type ConflictRule = "keep" | "later-wins";
-/** The heads a unit keeps under `rule` (largest first, as `maximalHeads` gives them). */
-export const settleHeads = (unit: Unit, rule: ConflictRule = "keep"): Unit => (rule === "later-wins" && unit.length > 1 ? [unit[0]!] : unit);
+export type ConflictRule = "keep" | "later-wins" | FurthestShown;
+/**
+ *   furthest    every head stays, as under `keep`, but the head shown (the first) is the one `rank` puts furthest forward; heads it does not rank (null) and ties
+ *               come after, in winner order. For a value that only ever moves forward (a person's 「這次更新」 read up to, services/actorPrefs.ts FORWARD_ORDER): two
+ *               devices that each moved it without seeing the other's move show the further one, not the later-written one (A59). Only the order of the heads
+ *               changes, and it is a function of the set of heads (rank, then `byWinner`), so the merge stays commutative; a write that saw both heads replaces
+ *               them as under `keep`. Ranks only the shown generation's heads: the heads of other generations stay after them as `shownGenerationFirst` put them.
+ */
+type FurthestShown = { furthest: (c: Cell) => number | null };
+/** A table's setting (dbUnits.ts RowSource `conflicts`): one rule for every unit of the table, or the units that keep only the later write by name (the others, and
+ *  `*`, keep every head). A unit named here is one no person has to judge and nothing reads beside its winner (a note's `touched`: migration 295). */
+export type TableConflicts = ConflictRule | { readonly [field: string]: "later-wins" };
+/** The units a table names one by one (`{ <field>: "later-wins" }`), or undefined when its setting is one rule for every unit (`furthest` is one rule too). */
+export const conflictsByField = (conflicts: TableConflicts | undefined): { readonly [field: string]: "later-wins" } | undefined =>
+  typeof conflicts === "object" && typeof (conflicts as FurthestShown).furthest !== "function" ? (conflicts as { readonly [field: string]: "later-wins" }) : undefined;
+/** The rule of one unit of a table whose setting is `conflicts` (unset: every head is kept). */
+export function ruleOfField(conflicts: TableConflicts | undefined, field: string): ConflictRule {
+  const byField = conflictsByField(conflicts);
+  if (byField) return Object.hasOwn(byField, field) ? byField[field]! : "keep";
+  return (conflicts as ConflictRule | undefined) ?? "keep";
+}
+/** The heads a unit keeps under `rule` (largest first, as `maximalHeads` gives them; under `furthest` the furthest first). */
+export function settleHeads(unit: Unit, rule: ConflictRule = "keep"): Unit {
+  if (unit.length < 2 || rule === "keep") return unit;
+  if (rule === "later-wins") return unit.filter((c) => !unit.some((o) => o !== c && sameGeneration(o, c) && byWinner(o, c) < 0));
+  const shown = unit.filter((c) => sameGeneration(c, unit[0]!));
+  const rank = (c: Cell): number | null => (c.deleted || c.valueless ? null : rule.furthest(c));
+  const ordered = [...shown].sort((a, b) => {
+    const ra = rank(a), rb = rank(b);
+    if (ra !== rb) return rb === null ? -1 : ra === null ? 1 : rb - ra;
+    return byWinner(a, b);
+  });
+  return [...ordered, ...unit.filter((c) => !shown.includes(c))];
+}
 
 const unitText = (u: Unit | undefined): string => (u ? u.map(cellText).join("\n") : "");
 

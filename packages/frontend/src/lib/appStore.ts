@@ -393,6 +393,11 @@ export function useOnline(): boolean {
 }
 
 /** The workspace's first load has come back: before that an empty list means "not read yet", not "nothing there". */
+/** The person this page works as, as the server said with the workspace (bootstrap `actor_id`); null before it arrived. */
+export function useMyActorId(): string | null {
+  return useAppSelector((s) => s.data.actor_id ?? null);
+}
+
 export function useBootstrapped(): boolean {
   return useAppSelector((s) => s.bootstrapped);
 }

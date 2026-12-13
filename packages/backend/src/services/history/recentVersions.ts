@@ -6,7 +6,7 @@ import { sql } from "kysely";
 import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { type PageInput, pageOf, pageSql } from "../paging.js";
-import { EDIT_VERSION_SQL, bodyEventSql } from "./bodyEvents.js";
+import { EDIT_VERSION_SQL, EVENT_WRITTEN_AT_SQL, bodyEventSql } from "./bodyEvents.js";
 import { keepVersionStatisticsCurrent } from "./storedVersions.js";
 import { readableNotesSql } from "./readableNotes.js";
 import type { Page } from "@onden/contract";
@@ -30,7 +30,7 @@ export async function recentVersions(actor: ActorCtx, workspaceId: string, page:
          FROM note_versions v JOIN blobs b ON b.hash = v.content_hash
         WHERE v.workspace_id = ${workspaceId} AND v.unit = 'body' AND ${sql.raw(EDIT_VERSION_SQL)}
        UNION ALL
-       SELECT e.id::text, e.target_id, (e.payload->>'title'), e.created_at, e.id, false
+       SELECT e.id::text, e.target_id, (e.payload->>'title'), ${sql.raw(EVENT_WRITTEN_AT_SQL)}, e.id, false
          FROM domain_events e JOIN content_nodes en ON en.id::text = e.target_id
         WHERE e.workspace_id = ${workspaceId} AND ${sql.raw(bodyEventSql("e"))} AND NOT note_version_in_scope(en.node_type, en.source_type)
      ) s

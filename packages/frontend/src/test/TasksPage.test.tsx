@@ -47,8 +47,9 @@ async function setup(tasks: TaskRow[] = TASKS) {
   const onError = vi.fn();
   const onSelectNode = vi.fn();
   render(<TasksMode online onSelectNode={onSelectNode} onRefresh={() => {}} onError={onError} reminderPermission="unsupported" onEnableReminders={() => {}} />);
-  // The calendar is a lazy chunk; 「待辦」 is inside it.
-  await screen.findByRole("region", { name: "Task calendar" });
+  // The calendar is a lazy chunk; 「待辦」 is inside it. The first test of the file pays for loading it (about a second
+  // alone, more on a busy machine), past findBy's one-second default.
+  await screen.findByRole("region", { name: "Task calendar" }, { timeout: 4000 });
   return { onError, onSelectNode };
 }
 

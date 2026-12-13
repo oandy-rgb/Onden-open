@@ -19,7 +19,7 @@ const NOT_YET_WAITING: readonly string[] = [
   "inkColdStart.spec.ts", "mobilePanels.spec.ts", "offlineFlakyNetwork.spec.ts", "offlineOrganize.spec.ts",
   "offlineTaskTag.spec.ts", "syncStatus.spec.ts", "taskScopeContract.spec.ts", "zzDeepCan02.spec.ts", "zzDeepCol01.spec.ts",
   "zzDeepCol02.spec.ts", "zzDeepCol03.spec.ts", "zzDeepCol05.spec.ts", "zzDeepHist05.spec.ts", "zzDeepHist08.spec.ts",
-  "zzDeepRev02.spec.ts", "zzDeepRss05.spec.ts", "zzDeepRss05b.spec.ts", "zzDeepSys03.spec.ts", "zzDeepTag10.spec.ts",
+  "zzDeepRev02.spec.ts", "zzDeepRss05.spec.ts", "zzDeepRss05b.spec.ts", "zzDeepTag10.spec.ts",
 ];
 
 const goingOfflineWithoutWaiting = (files: Record<string, string>) =>

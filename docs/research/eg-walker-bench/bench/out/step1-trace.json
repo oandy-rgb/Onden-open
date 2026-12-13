@@ -1,0 +1,89 @@
+{
+  "measuredAt": "2026-12-13T14:21:03.416Z",
+  "node": "v22.23.5",
+  "debounceMs": 1500,
+  "results": [
+    {
+      "trace": "automerge-paper",
+      "grouping": "every 17 keystroke txns (the trace's times are not typing times)",
+      "keystrokeTxns": 259778,
+      "endChars": 104852,
+      "endBytes": 104852,
+      "spanDays": 0,
+      "activeDays": 1,
+      "saves": 15282,
+      "savesPerActiveDay": 15282,
+      "sectionsPerSave": {
+        "median": 1,
+        "p95": 3,
+        "max": 13
+      },
+      "editRecordBytes": {
+        "changeSetJson": {
+          "median": 36,
+          "p95": 52,
+          "total": 524310
+        },
+        "triples": {
+          "median": 31,
+          "p95": 47,
+          "total": 456291
+        }
+      },
+      "insertedUtf16": 178724,
+      "fullTextPerSaveToday": {
+        "median": 75922,
+        "total": 999983921
+      },
+      "cpuMs": {
+        "verifyMedian": 0.087,
+        "verifyP95": 0.161,
+        "deriveMedian": 0.232,
+        "deriveP95": 0.467,
+        "deriveSectionsMedian": 1,
+        "editorSectionsOfSampleMedian": 1
+      }
+    },
+    {
+      "trace": "seph-blog1",
+      "grouping": "idle 1500 ms",
+      "keystrokeTxns": 137154,
+      "endChars": 56769,
+      "endBytes": 56769,
+      "spanDays": 90.2,
+      "activeDays": 18,
+      "saves": 7894,
+      "savesPerActiveDay": 439,
+      "sectionsPerSave": {
+        "median": 1,
+        "p95": 2,
+        "max": 22
+      },
+      "editRecordBytes": {
+        "changeSetJson": {
+          "median": 35,
+          "p95": 93,
+          "total": 377251
+        },
+        "triples": {
+          "median": 27,
+          "p95": 84,
+          "total": 318071
+        }
+      },
+      "insertedUtf16": 186731,
+      "fullTextPerSaveToday": {
+        "median": 37310,
+        "total": 285629336
+      },
+      "cpuMs": {
+        "verifyMedian": 0.049,
+        "verifyP95": 0.117,
+        "deriveMedian": 0.142,
+        "deriveP95": 0.309,
+        "deriveSectionsMedian": 2,
+        "editorSectionsOfSampleMedian": 1
+      }
+    }
+  ]
+}

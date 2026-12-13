@@ -299,7 +299,9 @@ function mergeChars(base: string, incoming: string, current: string): string | n
  *  whole region a conflict. */
 export type BodyMergeRule = 1 | 2 | 3 | 4;
 /** The rule writes, restore and sync use now. Nodes on different rules compute different bodies, so changing what mergeBody
- *  returns adds one here (the sync version gate, docs/architecture/proposals/node-sync-channels-2026-11-14.md item 12, reads it). */
+ *  returns adds one here, and a new rule takes a new sync data shape (spine/syncDataShape.ts BODY_MERGE_RULE_SINCE_SHAPE):
+ *  nodes exchange only on an equal shape, so two nodes on different rules refuse each other's bundles instead of merging.
+ *  Nothing in sync reads this number at run time; the shape carries it. Guard: test/guards/bodyMergeRuleGate.guard.test.ts. */
 export const CURRENT_BODY_MERGE_RULE: BodyMergeRule = 4;
 
 /** Rule 3's character merge of a conflicting region of whole lines. Rules 1–2 diffed the region as one string of

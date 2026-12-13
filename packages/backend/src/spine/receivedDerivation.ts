@@ -9,7 +9,6 @@
 // replicated state after the merge, the same on every node that holds that state.
 import type { RowsReport } from "./stampedMerge/index.js";
 import { snapshotRows, type BundleItem } from "./snapshotSql.js";
-import { bundleRefused } from "./bundleRefusal.js";
 import { CodedStatusError } from "../statusError.js";
 
 /** What the bundle wrote, as the derivation reads it after the merge. */
@@ -68,7 +67,16 @@ export async function deriving<T>(what: string, notes: readonly string[], fn: ()
     const sqlState = (e as { code?: unknown }).code;
     if (e instanceof CodedStatusError || (typeof sqlState === "string" && TRANSIENT.test(sqlState))) throw e;
     // the first three notes (an array, not a text: no cut of anyone's words)
-    const named = notes.length > 3 ? `${notes.filter((_, i) => i < 3).join(", ")} and ${notes.length - 3} more` : notes.join(", ");
-    throw bundleRefused("bundle_derivation_failed", `what follows from the received rows could not be worked out (${what}${named ? ` of ${named}` : ""}): ${e instanceof Error ? e.message : String(e)}; nothing was taken`, 422);
+    const first = notes.filter((_, i) => i < 3);
+    const named = notes.length > 3 ? `${first.join(", ")} and ${notes.length - 3} more` : notes.join(", ");
+    throw new DerivationFailed(first, `what follows from the received rows could not be worked out (${what}${named ? ` of ${named}` : ""}): ${e instanceof Error ? e.message : String(e)}; nothing was taken`);
+  }
+}
+
+/** The refusal `deriving` throws (`bundle_derivation_failed`, 422), with the notes the failing step named (at most 3; none for a step that names none). The
+ *  exchange keeps them where the owner sees which bundle is stuck on what (services/peerExchange.ts keepingStuck, services/stuckBundle.ts, migration 283 `sync_peers.stuck_bundle`). */
+export class DerivationFailed extends CodedStatusError {
+  constructor(readonly notes: readonly string[], message: string) {
+    super(422, "bundle_derivation_failed", message);
   }
 }

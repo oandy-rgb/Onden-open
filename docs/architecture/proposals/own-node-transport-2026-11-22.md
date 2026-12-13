@@ -1,6 +1,6 @@
 # 提案：自己的裝置之間怎麼交換（第一階段：整個工作區、只有業主一個人）
 
-> 狀態：提案（最後確認 2026-11-22；業主已決定，可以據以實作）。**只寫文件，不含產品程式、測試、migration。** 第 8 節的 13 題業主已於 2026-11-22 照建議決定（見第 8 節）；各批照第 6 節的順序與依賴開工。
+> 狀態：提案（最後確認 2026-12-13；業主已決定，可以據以實作）。第 4 節與第 6 節表第 1、3、4a 批已在 2026-12-12 逐項對照 `sync/next`（d5eabb9）的程式與測試（第 4.4 節）；其他各節的狀態仍以各批 PR 為準。**只寫文件，不含產品程式、測試、migration。** 第 8 節的 13 題業主已於 2026-11-22 照建議決定（見第 8 節）；各批照第 6 節的順序與依賴開工。
 > 完成後：歸檔
 > 各批做完時，現行的規則寫進 [合併核心 README](../../../packages/backend/src/spine/stampedMerge/README.md) 與之後的「裝置同步」現行文件。
 > 上層文件：[節點同步](node-sync-channels-2026-11-14.md)、[角色、空間、工作階段](roles-spaces-sessions-2026-11-15.md) §10、[同步哪些空間](scoped-sync-2026-11-16.md)、
@@ -82,8 +82,8 @@
 | --- | --- | --- | --- |
 | 問 | `GET /api/peer/have`：中心的節點編號、`have`、中心此刻的時鐘 | 讀 | `readHave`（`packages/backend/src/spine/stampedBundle.ts:55`） |
 | 拉 | `POST /api/peer/pull`，帶裝置的 `have` | 在一個唯讀快照裡讀「裝置缺的」 | `readChangeBundle`（`packages/backend/src/services/stampedBundle.ts:18`）→ `readBundlePages`（`spine/stampedBundle.ts:90`） |
-| 裝置收 | 把回來的頁合成一包、一段一段收下（第 2.10 節） | — | `bundleOf`（`spine/stampedBundle.ts:155`）→ `applyChangeBundle`（`spine/stampedImport.ts:618`） |
-| 推 | 拉完整之後，在本機讀一包；`POST /api/peer/push` 送出 | 收下 | 裝置端 `readChangeBundle`；中心端 `bundleOf` → `applyChangeBundle` |
+| 裝置收 | 把回來的頁合成一包、一段一段收下（第 2.10 節） | — | `bundleOf`（`spine/stampedBundle.ts:155`）→ `receiveChangeBundle`（`spine/stampedImport.ts`，第 9 批收尾起；原寫 `applyChangeBundle`） |
+| 推 | 拉完整之後，在本機讀一包；`POST /api/peer/push` 送出 | 收下 | 裝置端 `readChangeBundle`；中心端 `bundleOf` → `receiveChangeBundle`（同上） |
 
 **欄位**（沿用現有的格式；第 5 批把 `have` 改成逐標籤，見下）：
 
@@ -185,7 +185,7 @@
 6. 新鮮確認多一個用途 `admit_node`（`FRESH_PROOF_PURPOSES`，`services/freshProof.ts:50`；檔頭第 9–10 行就是這樣說的）。
 7. `pair/request`、`pair/collect` 加進 `PUBLIC_PATHS`（`app.ts:210`），其餘 `/api/peer/*` 要 `PeerCtx`。
 
-**不能加**：第二條合併路徑；繞過 `applyChangeBundle` 的收件入口（例如逐筆 `mergeUnitsIntoWorkspace`：那是單筆用的，`stampedImport.ts:517-522`）；把 `have` 另存一份當真；伺服器主動連裝置；任何外部服務；讓裝置憑證成為任何路由的 `actor`。
+**不能加**：第二條合併路徑；繞過 `applyChangeBundle`／`receiveChangeBundle`（第 6 批的分段收包，同一套檢查與合併）的收件入口（例如逐筆 `mergeUnitsIntoWorkspace`：那是單筆用的，`stampedImport.ts:517-522`）；把 `have` 另存一份當真；伺服器主動連裝置；任何外部服務；讓裝置憑證成為任何路由的 `actor`。
 
 ### 2.8 （原版的「中心還原後在手機重新確認」已撤回，見第 3.6 節）
 
@@ -233,7 +233,7 @@
 - **連結指向的筆記先收**（第 1 輪審查第 3 點）：內文帶 `[[…]]` 的筆記排在包裡被它的連結指到的筆記（依標題或 slug，和 `wikilinkEdges.ts` 比對的規則相同）之後，所以它的連結是在那些筆記改名、丟進垃圾桶、還原、新建之後才算，和一次收完相同（隨機內文帶連結、標籤、任務行的測試；拿掉這條順序它就紅）。屬性比它的標籤成員資格晚到另一段時，屬性的型別也照算（`receivedDerivation.ts` 對收進來的屬性的筆記也跑 `retypeGoverned`，一次收完的結果不變）。
 - **兩段之間的本機存檔**（第 6 點）：計畫寫完時這台的時鐘就跟上包裡最高的讀數（不再等收尾），所以兩段之間存的東西蓋的標記在包裡每一筆之後，和「收完之後才存」一樣贏；測試在兩段之間改名，這台的改名贏、兩台交換後相同。
 - **計畫到一半被殺**（第 4 點）：計畫的第一個交易在標頭寫一個記號，之後計畫的每一筆寫入都在標頭的鎖下比對記號（第二個執行者會讓第一個停下）；重新計畫時先刪掉舊計畫的所有段。
-- **收件匣存了什麼、備份與還原**（第 8 點）：頁在任何檢查之前原樣存下，所以每頁至多 8 MB、一包至多 512 MB（`bundle_too_large`），之後的路由（第 9 批）要先做接納與請求大小上限；計畫寫完之前頁與段會同時在（之後頁就刪掉）。整個資料庫的備份帶著它；標頭記著計畫時的節點編號，還原成新編號的資料庫開機時放棄那個收件匣（`inbox_node_changed`），不接著收。
+- **收件匣存了什麼、備份與還原**（第 8 點）：頁在任何檢查之前原樣存下，所以每頁至多 8 MB、一包至多 512 MB（`bundle_too_large`），之後的路由（第 9 批）要先做接納與請求大小上限（第 9 批收尾已做：`push` 先查裝置、本體至多 `PEER_PUSH_MAX_BYTES`，見第 6 節第 9 列）；計畫寫完之前頁與段會同時在（之後頁就刪掉）。整個資料庫的備份帶著它；標頭記著計畫時的節點編號，還原成新編號的資料庫開機時放棄那個收件匣（`inbox_node_changed`），不接著收。
 - **拒收：做了選項 A；信任界線 2026-11-24 放寬**（第 1 輪獨立審查第 1 點）：形狀、寄件者、缺口、時鐘，以及每一段的列的合併檢查（`checkMergedRows`，即 `checkReceived`）在計畫時就查完。只有寫的時候才會出現的拒絕（`storeMergedRows` 裡沒宣告的唯一鍵 23505、CHECK、`deriveNoteSpaces`、`expandTouched` 的 OD215、`checkDeferredNow` 的延後檢查、4a 的 `bundle_derivation_failed`），在第一段寫入之前由**試跑**找：每一段單獨收一次再回滾，每次試跑握事件鎖的時間和那一段一樣（同一個上界），總時間約多一倍（數字在 PR #1987）。不倚靠前面一段的段在試跑被拒，整包就被拒、什麼都不留；倚靠前面一段的段，試跑不算數、不誤拒。試跑也看不到、仍會留下前面幾段的四種情形，以及留下的狀態滿足的四個性質，列在 [stampedMerge README](../../../packages/backend/src/spine/stampedMerge/README.md)「接上傳輸前必須完成」。[信任界線](../../decisions/sync-trust-line.md)允許分段收時留下「各自通過全部檢查的段」，條件是那四個性質（擁有者 2026-11-24 同意）。
 - **頁沒收齊時行程死了**：開機時整包放棄（還沒收任何東西），寄件那台下次重送。收件匣有東西時另一包的頁一樣回 `peer_busy`。
 - **一段的大小**：100 列或 1 MB（原寫「例如 2,000 列或 4 MB」）。量到 PGlite 上一則筆記連同 4a 的衍生約 17 毫秒，2,000 列一段會擋住存檔半分鐘以上，超過 PGlite 排隊的 10 秒。
@@ -249,7 +249,7 @@
   | 永久刪除 1,000 則（3,000 列，第 6 項） | 12.5 秒、17,060 個語句 | 30 段；741 個語句；1.3 秒 | 14 個語句 |
   | 永久刪除 5,000 則（15,000 列） | 56.5 秒、85,060 個語句 | 150 段；741 個語句；1.1 秒 | 14 個語句 |
 
-  上表是加試跑之前量的。2026-12-01 併入 main 之後再量一次（PGlite，同一個測試）：新筆記最大的一段 1,560 個語句、永久刪除 850 個，1,000 與 5,000 則時相同；那個資料夾搬到別的空間是一組，3,122 個語句（每則約 3.1 個：跟著上層換空間的筆記不再算成新建，收進來的事件只拿一次鎖），測試的上限是每則 4 個。
+  上表是加試跑之前量的。2026-12-01 併入 main 之後再量一次（PGlite，同一個測試）：新筆記最大的一段 1,560 個語句、永久刪除 850 個，1,000 與 5,000 則時相同；那個資料夾搬到別的空間是一組，3,122 個語句（每則約 3.1 個：跟著上層換空間的筆記不再算成新建，收進來的事件只拿一次鎖），測試的上限是每則 4 個。2026-12-13（第 21 項）搬動後的連結改成整批之後：1,129 個語句，上限改為每則 2 個。
 
   分段的總時間和一次收完差不多（−10% 到 +31%：計畫每頁讀一次、每段檢查一次、寫一次）。第 21 項：搬動的那一列是一組、不能分；4a 之後這一列的交易是 1 萬個語句（每則的 slug 與搬動後的連結），PGlite 上 5.5–6 秒，改成整批仍是必修（這批沒做，見第 4 節第 21 項）。
 
@@ -280,6 +280,20 @@
 2. 中心對那個標籤做一次**包含起始標記**的交換（只這一個標籤、只這一次，例外於 `:125`）；兩台同一列的起始標記內容相同＝不是衝突，不同＝兩個都留成衝突（合併核心 README 第 2 條規則），人看得到、自己選。
 3. 做完之後那個標籤照一般的逐標籤進度走；A3 對那個標籤從「對齊完成」那一刻算起。
 已知的後果：一列在一台被刪掉、在另一台還在（刪的那台沒有觸發器、沒有墓碑），對齊後**又出現**。資料不會無聲消失，但刪掉的東西可能回來；畫面在對齊後列出「這張表在另一台多出來的列」。所以預設是走上面那條（第一台加入之前就接好），這一節只給第 8 節第 10 題答「否」或之後新功能的表用。
+
+**整份對齊做了什麼**（PR「feat/transport-n3-label-realign」，migration 302，資料形狀 37；和上面三步不同的地方）：
+
+- **誰要對齊、對齊哪個標籤由中心決定，不用 `sync_labels` 記接上的日期**：中心對每台裝置記著它加入時的快照帶了哪些標籤（`sync_peers.served_labels`，migration 299）。這一版帶、那份清單沒有的標籤，就是那台裝置要對齊的。所以「哪一天接上」用不到；`sync_labels`（`node-local`）改記「收過哪個標籤的整份、跟哪一台、什麼時候」與「對方有、這台原本沒有的列」，也就是畫面要列的那份清單。
+- **一次交換裡兩個方向各一包**：中心給這台裝置的拉，把要對齊的標籤整份讀出來（含只有起始標記的列：`spine/stampedBundle.ts` `readBundlePages` 的 `realign`），包頭寫 `realign`。裝置收下之後，推的那一包也把同一個標籤整份送回去。中心收下推的那一包，才把標籤加進那台的 `served_labels`。之後那個標籤就是一般的逐標籤進度，A3 也從這時起問它（裝置的進度在對齊那次拉的時候已經到中心的切點，不低於加入的切點）。推的包帶了中心沒要求的標籤會被拒（`peer_realign_unasked`）。中途失敗什麼都不記，下一次交換再對齊一次；收兩次不多存任何東西。
+- **新標籤不會被拒，也不是整份重送**：A3 只問 `served_labels` 裡的標籤，新標籤不在裡面；拉的那一包只有要對齊的標籤是整份，其他標籤照舊只送對方沒有的。
+- **合併核心的修正**（`stampedMerge/rows.ts` `valuesOf`）：兩台各自給一列起始標記時，`*` 的起始標記在兩台相同，欄位的值跟著各自的 `*`。原本資料庫那一端只拿送來的那一邊的值，**不同的起始值會被靜靜蓋掉**（測試在修之前失敗：留下的頭是 0 個，不是 1 個）。現在兩邊的起始值各算一個頭：相同是同一個頭，不同兩個都留成衝突（README「一個單位怎麼合」的規則）。從起始建立的列只有一個起始值時，和寄件那台一樣不另存欄位標記（`heldOnlyByCreation`）。
+- **畫面還沒有**：每台列出的「多出來的列」記在自己的 `sync_labels`，但還沒有讀它的路由或畫面（「我的裝置」頁沒有顯示）。第一階段沒有任何標籤會在裝置加入之後才接上，所以這份清單現在一定是空的；之後真的新加表的那一批要把它接到畫面上。
+- **證明**：測試專用的假標籤（`spine/lateTestLabel.ts`，只有變數 `ONDEN_TEST_LATE_LABEL=two-node-realign-test` 時才加進 `UNIT_SOURCES`）。同一個行程的兩個資料庫（`test/labelRealign.integration.test.ts`）：都沒動、接上之後一邊改、接上之前兩邊就不同、接上之後兩邊改得不同、兩邊各多一列，一次交換後兩台逐位元相同；下一次交換不送整份、不存任何東西；反向對照（不對齊時多的列到不了、不同的值各自留著）；推了沒被要求的標籤被拒、中心不變；包頭沒寫 `realign` 或寫了不帶的標籤在門口被拒。兩個真行程（`test/labelRealignTwoProcess.integration.test.ts`，中心真 Postgres 與 PGlite 各跑一次，裝置是桌面版的 PGlite）：先用沒有那個標籤的版本配對、加入、交換，再兩邊停掉、用帶那個標籤的版本重開（開機時各自接上、給起始標記），一次「現在同步」之後兩台的列、標記、頭相同，各自列出對方多的那一列，中心的 `served_labels` 有了它。
+- **中心從這台裝置重建的配對（第 3.6 節路甲）**：那台裝置沒有拿快照，加入切點是 0；原本 `served_labels` 寫成空（null），讀的一方把空讀成「中心現在帶的每一個標籤」，之後新加的標籤就永遠不會對齊。現在加入時寫成中心那一刻帶的標籤（`services/peerAdmission.ts` `confirmPairing`），之後新加的標籤照樣對齊（測試「a device the centre was rebuilt from」，修前失敗：讀到的是 null）。302 之前用這條路加入的那一列仍是空的：那種裝置在之後新加標籤時不會對齊，要重新配對。
+- **299 之前加入、`served_labels` 是空、切點大於 0 的裝置**：之後新加標籤時 A3 會要求它重新加入（`peer_assumption_full_resend`），這是 299 寫好的「寧可拒絕」，不是這一批造成的。
+- **「多出來的列」清單只給人看，還不精確**：收包之前算、收完之後只留這台真的有的列；收包已提交、清單還沒寫進去時行程停掉，下一次就不會再列出那些列。接畫面的那一批要把它放進收包最後一個交易。
+- **資料形狀的號碼**：這一批用 37；#1988 用 38。哪一張先合都不用改號；若 #1988 先合，這一張合進去時要改成 39（每次改形狀拿下一個號）。
+- **「一邊動」分兩種**：接上**之後**一邊改，是一筆真的寫入，看過自己那份起始值；另一台的起始值相同就被它蓋過，不是衝突。接上**之前**就改了的，起始標記分不出誰改過，和「兩邊不同」一樣留成衝突，人自己選。
 
 ### 2.12 收進來的修改要看得到（2b-2b）
 
@@ -342,7 +356,7 @@
 
 **已做（4b 收尾 PR，migration 254，資料形狀 13；業主 2026-12-03 選乙，issue #2301）**：`tag_color`、`node_type`、`presentation` 成為 `content_nodes` 的單位 `color`、`type`、`presentation`，建立之後的寫入跟著包走；兩台各寫同一個值不算衝突，不同的值留兩個頭（`test/noteFieldsTravel.integration.test.ts`）。屬性的 `source` 放進衍生清單，理由「來源只用來決定同一台上誰能蓋過誰，不是內容」，兩台各自被內文蓋過時結果可能不同（`spine/stampedMerge/README.md` 的已知限制）。守門併進 `test/carriedColumns.integration.test.ts`：從產品的 TypeScript（SQL 文字與查詢產生器）與資料庫裡的函式找出每一個「列建立之後的寫入」，每個欄位要嘛是單位、要嘛在寫明理由的衍生清單裡，負向對照是新加一個沒歸類的欄位就紅。和原文不同：
 - **`source_type` 不成為單位，改成只在建立時寫**：產品裡沒有建立之後改它的地方（前端的存檔不送它，RSS 文章「留下」也不改它；只有 REST 的 PATCH 接受這個鍵、事件復原會寫回它），所以存檔改它回 422、重送同一個值不算改變，改過它的舊事件不能復原（`unsupported`）。
-- 守門另外找到三個有寫入者、卻不是單位也不是衍生的欄位：`workspaces.home_node_id`、`workspaces.owner_actor_id`、`content_nodes.reserved_key`。這批沒改它們，列在只准減少的 `NOT_A_UNIT_YET`，也寫進 README「接上傳輸前必須完成」。
+- 守門另外找到三個有寫入者、卻不是單位也不是衍生的欄位：`workspaces.home_node_id`、`workspaces.owner_actor_id`、`content_nodes.reserved_key`。這批沒改它們，寫進 README「接上傳輸前必須完成」；之後由 migration 293 收了兩個（首頁成為單位，擁有者宣告為每台自己的，盤點 A57）；認領由 migration 292 做成單位，顯示的角色由認領推導。
 
 #### 2.12.5 收包時寫的事件（4b，第 2 輪第 6 點、第 3 輪第 6、7 點）
 
@@ -404,7 +418,7 @@
 值班節點記在**複製的狀態**裡（工作區的一個單位，例如 `workspaces.duty_node`），所以每台對「誰值班」有同一個答案；改它是一筆普通的寫入。（第 10 批第二張改了做法：不是複製的單位，而是每台自己的 `sync_peers.duty_taken_at`，裝置在交換的 `have` 步告訴中心；見第 6.1 節末「第 10 批第二張」。）
 **中心永遠不見時**：裝置畫面說「週期任務、提醒、行事曆更新在伺服器上跑；已經 N 天連不到伺服器，它們暫停中。［改在這台跑］」。業主按下去＝在這台寫 `duty_node = 這台`。
 中心之後又回來：它收到那筆寫入（較晚的標記贏）就停下；在它收到之前的那一段，兩台可能都跑——提醒可能多推一次，算出來的 id 讓任務不會多一份。畫面不必說這一點；文件記著。
-證明（第 9 批）：兩個行程跑一天的模擬時間，提醒只推一次；把值班移到裝置、中心回來後只剩一台在跑。
+證明（第 9 批）：兩個行程跑一天的模擬時間，提醒只推一次；把值班移到裝置、中心回來後只剩一台在跑。**已做**（第 6.1 節末「值班的缺口」：outbox 裡往外送的效果也只在值班的那台送，`dutyTwoProcess.integration.test.ts` 跑一天半的模擬時間）；提醒在值班移交後 12 小時內會由接手的那台再推一次（每台的推播紀錄與訂閱是自己的），等業主決定，見同一段。
 
 ### 2.14 段落裡的任務：內文的核取方塊與任務的狀態（第 4c 批的設計，草稿）
 
@@ -465,6 +479,8 @@
 ### 3.3 瀏覽器版 ↔ 伺服器
 
 同 3.2，差別：清空走「重新開始」同一條清除（#1756 的 `eraseBrowserCopy`，那個 PR 還沒合併）；請求是跨來源（第 2.1 節）；確認發生在伺服器上（手機），所以要密碼。晚一批（第 8 節第 3 題）。
+
+**第 11 批已做（PR「feat/peer-browser-node」，不需要 migration）**：配對、加入、交換、排程與退避、分頁中途關掉後接著做，和桌面版同一份程式；瀏覽器版那一層的差別（開關在建置時決定、交換不佔 worker 的佇列、輪替碼與憑證與加入切點先寫出再往下走、背景工作的寫入也存檔）寫在[瀏覽器版](../browser-app.md)第 20 節。和上文不同：清空與重新加入（第 3.5 節、第 3.6 節路乙）與值班移動**沒有做**，那幾條路由只在桌面版掛；瀏覽器版需要重新加入時，業主用「重新開始」清掉再配對。
 
 ### 3.4 伺服器 → 全新的伺服器
 
@@ -582,34 +598,36 @@
 | A5 | 中心與裝置都沒有在配對之後被還原 | 中心：`own_node_at_pairing` ＝ 現在的編號；裝置：`have` 回的中心編號 ＝ 配對時的（第 3.6 節） | 不恢復：走第 3.6 節 |
 | A6 | 快照帶的每一張表，在包裡也走得到（第一台加入之前就接好） | 每一張快照帶的表要嘛在 `CARRIED_LABELS`，要嘛在寫明理由的「衍生、不帶」清單（`peer_assumption_tables`）；加入與每次交換都查（第 2.11 節） | 接好之後；之後新加的標籤走「整份對齊」 |
 
+**2026-12-12 對照：A1–A6 都已做**（第 9 批，PR #2039）。A1、A2、A6 在 `services/peerExchange.ts` `assertOwnNodeTransport`（第 310–317 行，讀包的唯讀快照與收包的交易裡；A2 比 A1 先查）；A3、A4 與範圍在 `assertRecordAllows`（第 258–268 行，A3 用的標籤清單是中心現在的 `CARRIED_LABELS`，`sync_peers` 記加入時的標籤由另一個工作階段「feat/peer-exchange-batch9-finish」做）；A5 在 `assertStanding`（第 240 行，`peer_hub_restored`）。測試：`peerExchange.integration.test.ts` 第 557、577 行（A1）、588（A2）、609（A3）、621（A4）、635（A5）、659（A6）；A6 的表清單另有 `peerAssumptionTables.integration.test.ts`。
+
 ### 4.2 31 項
 
 | # | 項目（README 原標題） | 類 | 一行理由 | 證據 |
 | --- | --- | --- | --- | --- |
 | 1 | 範圍同步的包不能沿用「筆記不在就是刪了」（main 第 190 行） | (2) | 整個工作區時「沒有那則筆記」只可能是刪了 | A1；`rowsThatGo`（`dbRows.ts`），README 第 260、269 行 |
 | 2 | 送的一方的統計要是新的（第 191–192 行） | (1)，**已做**（#1940：讀包前照 autovacuum 的線判斷、過時才 `ANALYZE`，`spine/senderStatistics.ts`；和這一列寫的「每 N 次交換」不同，N 改成資料庫自己記的改動數與頁數）。#1991：「統計是新的就什麼都不分析」那則在真 Postgres 間歇紅，原因是測試在每條連線的改動數送齊之前就 `ANALYZE`，產品不改，測試改成先等齊（`test/helpers/statisticsOfEveryConnection.ts`） | 桌面版也是 PGlite，沒有 autovacuum；桌面版、瀏覽器版都沒有送件端的 `ANALYZE`（我 grep `packages/desktop/src`、`packages/backend/src/browser`、`packages/frontend/src` 沒有結果；後端只有收件端 `dbRows.ts` 在一包建了 100 列以上時做），完全沒有統計時「4 倍的標記讀 14.4 倍的列」 | `stampedBundleScale.integration.test.ts:127`；修法：讀包前若這張表沒有統計就 `ANALYZE`，之後每 N 次交換一次 |
-| 3 | 只有錨點、段落列、段落標籤有收件檢查（第 193 行） | (1) | 信任界線第一層「收到的一律檢查（要做足）」是業主已定的；其他表今天只靠資料表自己的 CHECK；第 2.11 節新帶的 9 張表也要有 | `docs/decisions/sync-trust-line.md` 第 15 行；`RowSource.check`（`dbUnits.ts`）、`bundleReceivedChecks.integration.test.ts` |
+| 3 | 只有錨點、段落列、段落標籤有收件檢查（第 193 行） | (1)，**已做**（第 1 批：`RowSource.check` 型別上必填，`spine/stampedMerge/dbUnits.ts:69`，每張帶走的表都宣告；共同一層 `dbRows.ts` `columnProblems`／`carriedValuesDiffer`，每張表每段一個語句；`bundleReceivedChecks.integration.test.ts:135`「bundle_malformed, nothing written」；第 2.11 節新帶的表由 `snapshotTablesTravel.integration` 各測收件檢查） | 信任界線第一層「收到的一律檢查（要做足）」是業主已定的；其他表今天只靠資料表自己的 CHECK；第 2.11 節新帶的 9 張表也要有 | `docs/decisions/sync-trust-line.md` 第 15 行；`RowSource.check`（`dbUnits.ts`）、`bundleReceivedChecks.integration.test.ts` |
 | 4 | 錨點單位有兩個頭時，那則筆記「不是人」的寫入被拒；衝突沒有畫面（第 194 行） | (1)，**已做**（第 7 批：設定 › 資料與備份「有兩個版本的筆記」，保留這台顯示的版本；「round 3, 7」改成選了之後寫入通過；這一項已從 README 的清單拿掉） | 業主一人就會發生：桌面版離線改一則、手機經伺服器改同一則；之後 AI 與背景工作在那則筆記上 409，人看不到衝突 | `anchorsReplicated.integration.test.ts:1050`「round 3, 7」；最小修法：「我的裝置」列出有衝突的筆記、讓人選一個（人的寫入會結束衝突） |
 | 5 | 收件檢查對每一列新建的列各跑一個查詢（第 195 行） | (1)，**已做**（第 6 批） | 原版放 (3)；第 1 輪審查第 9 點對：一包不可分、在 PGlite 上收大包期間本機存檔排隊失敗。修法是分段（第 2.10 節），合成一個語句仍做，量的數字變成分段的上限。量到：5,000 則新筆記一次收完 83.9 秒，分段後最久的交易 1.6 秒（第 2.10 節的表） | `dbPglite.ts:6-10`、`db.ts:93`；`stampedImport.ts:620` |
-| 6 | 大量刪除仍比 main 慢；`purgeSpaceDeleted` 是一個語句（第 196 行） | (1)，收的一端**已做**（第 6 批），本機刪的一端沒做 | 同第 5 項：收到一包刪除一整個空間時，收件那台在一個交易裡做；本機做也會碰 15 秒 `statement_timeout`（`packages/backend/src/db.ts:53`）。要分批刪（README 自己寫的「後續」）。量到：收一包永久刪除 5,000 則，一次 56.5 秒，分段後最久的交易 1.1 秒；同一棵子樹底下的刪除是一組（它們交接 slug），不分。本機的 `purgeSpaceDeleted` 仍是一個語句 | `anchorBulkCost.integration.test.ts` |
+| 6 | 大量刪除仍比 main 慢；`purgeSpaceDeleted` 是一個語句（第 196 行） | (1)，**已做**：收的一端在第 6 批分段；本機刪的一端 2026-12-13 分批（`services/spaces.ts` `deleteSpace`、`services/nodeTrash.ts` `purgeSpaceDeletedBatch`，migration 303） | 收到一包刪除一整個空間時，收件那台分段做（第 6 批）。本機「一起永久刪除」原本在一個事件交易裡一次刪完，大空間碰 15 秒 `statement_timeout`（`packages/backend/src/db.ts:53`）。現在一批一個交易（100 則，一組比這大就自己一批），同一棵子樹底下的刪除、垃圾桶跟著某則一起收的筆記是一組，不拆；最後一批和 `SPACE_DELETED` 同一個交易；批與批之間存檔照常。行程在任一批後被殺：已刪的就是永久刪除了、其餘仍在垃圾桶，同一個刪除再送一次接著做完（確認時看過的 id 只擋「沒看過的」），結果和沒被殺逐位元相同（只差 `SPACE_DELETED` 的計數是後來那次刪的）。量到（5,000 則、每則 20 個錨點與段落列）：真 Postgres 一次刪 15.6 秒被 `statement_timeout` 取消（57014，什麼都沒刪），分批 50 批、最久的交易 1.07 秒、共 27 秒；PGlite 一次 22.3 秒，分批最久 1.2 秒。量的時候找到每刪一則筆記就把整個工作區的標記掃一遍（JSON 欄位鍵的那一句用了欄位上的函式，主鍵用不上）：migration 303 改成照標籤找，分批最久從 4.75 秒降到 1.07 秒 | `spacePurgeBatches.integration.test.ts`（`anchorBulkCost.integration.test.ts` 的做法） |
 | 7 | 快照的來源不能有別台的標記（第 197 行） | (1)，**已做**（#1939：這一項已從 README 的清單拿掉） | 第一台裝置推過之後，中心就不能再被快照：第二台裝置、換主機、第 3.6 節路 甲都卡住 | `services/stampedSnapshot.ts:64-72`；`anchorsReplicated.integration.test.ts:1035`；第 3.4 節的來源清單 |
 | 8 | 一則筆記的錨點數沒有上限（第 198 行） | (3) | 單位有 16,000,000 位元組的上限；沒上限的是個數，影響包的大小與存檔成本 | 必修門檻：業主資料裡最大的錨點單位超過 1 MB（200 個錨點約 62 KB：README 第 206 行） |
-| 9 | 兩台同時替同一個新段落各鑄錨點（第 199 行） | (1) | 業主一人就會發生（兩台離線改同一段）；下一次存檔把其中一個任務丟進垃圾桶，人不知道 | `anchorsReplicated.integration.test.ts`「9」；README 提議的規則：同一段的兩個有效錨點合成一個；業主 2026-11-22 照 PR #1940 的建議定為 (a)：留下的任務吸收另一個的欄位、逐單位取較新的（由 note-91 轉述） |
-| 10 | 任務筆記在收的一方已永久刪除，之後才收到指著它的段落列（第 200 行） | (1) | 清空垃圾桶是業主會做的事；兩台永遠不同 | `anchorsReplicated`「10」（`it.fails`） |
-| 11 | 外鍵清空的欄位，被指的那一列之後以同一個 id 再建（第 201 行） | (1) | 日記的 id 由日期算出：離線在日記底下建子筆記、另一台永久刪除再打開同一天，就是這個情況；兩台永遠不同 | `anchorsReplicated.integration.test.ts:867`「round 10, 4」（`it.fails`） |
-| 12 | 起始標記的列，任務跟著建立走，筆記與任務都永久刪除（第 202 行） | (2) | 只在整份重送時兩台才不同；整份重送不會發生：A3 擋、補表靠逐標籤進度（第 2.2 節；第 1 輪審查第 2 點提出的「補標籤就變整份重送」由它關掉） | A3；`anchorsReplicated.integration.test.ts:884`「round 10, 5」 |
+| 9 | 兩台同時替同一個新段落各鑄錨點（第 199 行） | (1)，**已做**（#2583，migration 298：讀的時候推導，兩列、兩個任務都留，顯示一列，留下的任務讀成兩者合起來、逐欄取較新；資料形狀不變；`anchorsReplicated.integration.test.ts:1338`「9: the same new task line written on two nodes」及其後 9 則） | 業主一人就會發生（兩台離線改同一段）；下一次存檔把其中一個任務丟進垃圾桶，人不知道 | `anchorsReplicated.integration.test.ts`「9」；README 提議的規則：同一段的兩個有效錨點合成一個；業主 2026-11-22 照 PR #1940 的建議定為 (a)：留下的任務吸收另一個的欄位、逐單位取較新的（由 note-91 轉述） |
+| 10 | 任務筆記在收的一方已永久刪除，之後才收到指著它的段落列（第 200 行） | (1)，**已做**（`it.fails` 已翻成一般測試：`anchorsReplicated.integration.test.ts:1581`「10: a task note deleted for good on the receiver, then the line's row arrives」） | 清空垃圾桶是業主會做的事；兩台永遠不同 | `anchorsReplicated`「10」（`it.fails`） |
+| 11 | 外鍵清空的欄位，被指的那一列之後以同一個 id 再建（第 201 行） | (1)，**已做**（migration 297：父層一欄名指一代，顯示的父層每台推導；`anchorsReplicated.integration.test.ts:916`、`:944`、`:968`「round 10, 4」三則都是一般的 `it`） | 日記的 id 由日期算出：離線在日記底下建子筆記、另一台永久刪除再打開同一天，就是這個情況；兩台永遠不同 | `anchorsReplicated.integration.test.ts:867`「round 10, 4」（`it.fails`） |
+| 12 | 起始標記的列，任務跟著建立走，筆記與任務都永久刪除（第 202 行） | (2)，**已做**（第 5 批，migration 265；`anchorsReplicated.integration.test.ts:1026`「round 10, 5」連整份重送也相同） | 只在整份重送時兩台才不同；整份重送不會發生：A3 擋、補表靠逐標籤進度（第 2.2 節；第 1 輪審查第 2 點提出的「補標籤就變整份重送」由它關掉） | A3；`anchorsReplicated.integration.test.ts:884`「round 10, 5」 |
 | 13 | 別的表：收件那台的連鎖清掉欄位標記（第 203 行） | (2)，**已做**（分支 fix/sync-valueless-heads-follow-row：這台沒有的列只留 `*`，和連鎖刪掉那一列的節點相同；這一項已從 README 的清單拿掉） | 同第 12 項 | `anchorsReplicated.integration.test.ts`「round 10, 7」（現在是一般的 `it`）、`stampedCardTwiceOnPurgedNote.integration.test.ts` |
-| 14 | `saw` 由清空的欄位算出（第 204 行） | (1) | 審查的疑慮、沒找到反例；「傳輸那一批再看一次」＝在第 1 批的證明裡加三台隨機操作、含外鍵清空，比對 `saw` | README 第 204 行；沒有釘住的測試 |
+| 14 | `saw` 由清空的欄位算出（第 204 行） | (1)，**已做**（`test/stampedSawThreeNodes.integration.test.ts:145`：三台隨機寫入、隨機兩兩交換，比對每台的標記與 `saw`，再一輪與整份重送都不存任何東西；每次跑新種子） | 審查的疑慮、沒找到反例；「傳輸那一批再看一次」＝在第 1 批的證明裡加三台隨機操作、含外鍵清空，比對 `saw` | README 第 204 行；沒有釘住的測試 |
 | 15 | 215 之前各台各自衍生的錨點與段落列（第 205 行） | (2) | 每台都從另一台用快照加入，列來自同一份；被還原的中心不和握有較新狀態的裝置交換（第 3.6 節；第 1 輪審查第 3 點指出的情況由 A5 擋）；第 2 輪審查第 3 點指出的「每張起始標記的表各發生一次」由 A6 擋（第一台加入之前全部接好），之後新加的標籤走「整份對齊」（第 2.11 節） | A4、A5、A6 |
 | 16 | 包的大小（第 206 行） | (3) | 一次存檔帶整個錨點單位；不壓縮 | 必修門檻：tailnet 上一次存檔之後的推超過 2 秒，或中位數的包超過 256 KB；`anchorBundleSize.integration.test.ts` |
-| 17 | 觸發器不知道誰在寫（第 207 行） | (1) | 同一份 README 的「系統寫入不解決衝突」一節說資料庫已拒絕系統寫入（`sync_unit_in_conflict`，`syncSystemWriteConflict.integration.test.ts`），這一項看起來已過時；必修的是**確認並刪掉這一項**，不是重做 | README 第 158–160 行對照第 207 行 |
-| 18 | `upgrade.sh rollback` 先切版本再還原；213 之前的備份還原後節點編號不變（第 208–209 行） | (1) | 業主手上的舊備份就是 213 之前的；有了傳輸，撞號就是真的 | `restoreRenewsNodeId.guard.test.ts:141`；第 3 批（已派） |
+| 17 | 觸發器不知道誰在寫（第 207 行） | (1)，**已確認並刪項**（README 的清單已沒有這一項；現行規則在 README「系統寫入不解決衝突」一節，`syncSystemWriteConflict.integration.test.ts:47`） | 同一份 README 的「系統寫入不解決衝突」一節說資料庫已拒絕系統寫入（`sync_unit_in_conflict`，`syncSystemWriteConflict.integration.test.ts`），這一項看起來已過時；必修的是**確認並刪掉這一項**，不是重做 | README 第 158–160 行對照第 207 行 |
+| 18 | `upgrade.sh rollback` 先切版本再還原；213 之前的備份還原後節點編號不變（第 208–209 行） | (1)，**已做**（第 3 批：`scripts/restore.sh` 先載入新資料庫、最後換號再換上；`upgrade.sh rollback` 先拉映像、載入與換上時 `.env` 才是舊版；桌面版 `packages/desktop/src/nodeRenewal.mjs`。`restoreRenewsNodeId.guard.test.ts:227`「a backup older than migration 213」、`:427`「the pull runs with .env still on the newer version」，原本的 `it.fails` 已不在；`packages/desktop/test/nodeRenewal.test.mjs`） | 業主手上的舊備份就是 213 之前的；有了傳輸，撞號就是真的 | `restoreRenewsNodeId.guard.test.ts:141`；第 3 批（已派） |
 | 19 | **#1907** 擴大範圍時，範圍外的舊列不會補送（#1907 第 195 行） | (2) | 範圍不會變：一直是整個工作區 | A1 |
 | 20 | **#1907** `upTo` 被扣下時，每一包都再送同一段（第 196 行） | (2) | A1 的檢查就是「扣下的寫入數是 0」 | A1 |
-| 21 | **#1907** 大子樹換空間的成本在 slug（第 197 行） | (1)，量了、**沒修** | 原版放 (3)；第 1 輪審查第 9 點：一棵子樹是同一組、同一段（第 2.10 節），1,000 則在 Postgres 上 1.5 秒；PGlite 上量到 5.5–6.0 秒、10,201 個語句（第 6 批，含 4a 的衍生，第 2.10 節的表）：給 slug 的那一步（4a 起是 `settleSlugs`）與搬動後的連結每則幾個語句，要改成整批（#1907 自己寫的做法），還是必修 | #1907 README 同一項 |
+| 21 | **#1907** 大子樹換空間的成本在 slug（第 197 行） | (1)，**已做**（分支 feat/transport-item21-settle-slugs-batch，2026-12-13）：`spine/noteSlugs.ts` `settleSlugs` 整批：照 id 順序在記憶體裡走同一條規則，一次讀筆記、一次讀它們要的名字（有讓位時加讀那個名字開頭的名字），讓位的宣稱一個遞迴查詢（`claimOf`），寫入兩個語句（先放開要換的、再一起寫）；搬動後的連結（`wikilinkEdges.ts` `syncWikilinkEdges` 的多則寫法）索引、刪邊、加邊各一個語句，只有寫了連結的筆記各查一次目標（存檔用的同一個語句；寫成一個語句時真 Postgres 計畫成整張連結表讀一次）；送進 jsonb 的文字先把孤立的代理字元換成 U+FFFD（`utils.ts` `wellFormed`，和用文字參數時一樣）。與逐則版逐位元相同：`settleSlugsBatch.integration.test.ts`（隨機子樹，逐則版留在 `test/helpers/settleSlugsOneByOne.ts`，比對列、標記、頭與結構紀錄；故意打亂順序時失敗）。**例外**：受影響的名字組裡有讓位給收到的名字的筆記（收過修改包的節點才有）時，逐則版每寫一則都會讓觸發器在迴圈中途重新整理那一組，整批版不在記憶體裡模擬這一步，而是先用一個語句檢查，有就照舊逐則跑，所以結果仍相同（比對測試的半數種子帶這種筆記；審查留言的種子 16）。單機上不會有這種筆記，永遠走整批。1,000 則（7 層、50 則撞名、三分之一寫了連結）搬到別的空間，寫的那台（`moveToSpaceScale.integration.test.ts`）：PGlite 10,624 → 4,802 個語句、8.4–9.0 → 5.1–5.2 秒；PostgreSQL 16（無 pgroonga）10,623 → 4,802 個語句、6.4–7.1 → 3.5–4.3 秒；收的那台（`stampedInboxScale`，PGlite）3,129 → 1,129 個語句，時間 6.5–8.3 → 5.9–6.8 秒（上限改為每則 2 個）。一般存檔不變：語句數相同（PostgreSQL 57、PGlite 58），60 次的中位數 PostgreSQL 41.8／48.5 → 44.1／45.4 毫秒、PGlite 48.7／46.4 → 46.5／47.6 毫秒。**剩下的**：寫的那台每則被搬的筆記仍各記一個 `NODE_SPACE_CHANGED` 事件（約 4.4 個語句一則，佔剩下的大半）；收的那台每則約 1.1 個語句是收進來的事件，時間主要不在語句數 | 原版放 (3)；第 1 輪審查第 9 點：一棵子樹是同一組、同一段（第 2.10 節），1,000 則在 Postgres 上 1.5 秒；PGlite 上量到 5.5–6.0 秒、10,201 個語句（第 6 批，含 4a 的衍生，第 2.10 節的表）。2026-12-12 對照時 `settleSlugs` 仍逐則；README 記 2026-12-01 在 PGlite 上 1,000 則 3.9 秒、3,122 個語句 | #1907 README 同一項 |
 | 22 | **#1907** 跟著樹換空間的筆記沒有通知（第 198 行） | (2) | 通知的是「能讀到它的人跟著變」：只有業主一人 | A2 |
 | 23 | **#1907** 寫下的空間這台沒有（第 199 行） | (2) | 空間的列和筆記在同一包、空間在第一段；空間從不刪 | A1；#1907 README 同一項 |
-| 24 | **#1907** 4.9 在丟進垃圾桶的父層底下（第 200 行） | (1) | 業主一人就會發生：桌面版離線在 P 底下建子筆記、手機把 P 丟進垃圾桶；那則筆記活著卻看不到它的父層 | `rules/trash.ts` `trashOrphanedChildren` 只在模擬器（`mergeCrossFieldSim.test.ts` R4）；要接到 `orphansOf` 與讀取 |
+| 24 | **#1907** 4.9 在丟進垃圾桶的父層底下（第 200 行） | (1)，**已做**（PR「feat/peer-batch7-item24」，migration 300：每台自己衍生的 `content_nodes.trashed_with`，讀取由 `liveNodeSql` 一處認得；這一項已從 README 的清單拿掉） | 業主一人就會發生：桌面版離線在 P 底下建子筆記、手機把 P 丟進垃圾桶；那則筆記活著卻看不到它的父層 | `rules/trash.ts` `trashOrphanedChildren` 只在模擬器（`mergeCrossFieldSim.test.ts` R4）；接到 `dbRows.ts` `showTrashView`（合併，和 `orphansOf` 同一棵樹）與 `showTrashViewUnder`（本機還原）；`stampedTrashView.integration.test.ts` |
 | 25 | **#1907** 被扣下的不只別人的個人空間（第 201 行） | (2) | 沒有別人；扣下的寫入數由 A1 檢查 | A1、A2 |
 | 26 | **#1907** 被留下的空間的檢視不是每次都重算（第 202 行） | (1)，**已做**（第 7 批，migration 247：新增、改空間、永久刪除都重算，改變時同一交易推進 epoch；這一項已從 README 的清單拿掉） | 業主一人就會發生；沒推進成員 epoch，手機鏡像停在舊畫面 | AGENTS.md「政策改變……沿用 `membership_epoch`」；#1907 README 同一項 |
 | 27 | **#1907** 合併把丟進垃圾桶的筆記帶進「寫下已刪除」的空間（第 203 行） | (1)，**已做**（第 7 批，migration 247：垃圾桶裡的筆記也讓空間顯示，打開、還原、永久刪除沿用既有入口；這一項已從 README 的清單拿掉） | 那則筆記打不開、也沒有清除或搬走的入口：業主的資料卡住 | #1907 README 同一項 |
@@ -619,26 +637,36 @@
 | 31 | **#1907** 4.9 的 `seen` 只能決定通知誰（第 207 行） | (2) | 只影響「通知別的作者」；只有業主一人 | A2 |
 
 合計：**(1) 16 項**（2、3、4、5、6、7、9、10、11、14、17、18、21、24、26、27）、**(2) 12 項**（1、12、13、15、19、20、22、23、25、28、30、31）、**(3) 3 項**（8、16、29）。
+2026-12-12 對照後：(1) 已做 13 項（2、3、4、5、7、9、10、11、14、17、18、26、27），沒做 3 項（6 的本機一端、21、24）；(2) 已做 2 項（12、13），其餘 10 項仍由 A1、A2、A3、A5、A6 擋住；(3) 3 項沒有新的量測（第 4.4 節）。
 和原版不同的：5、6、21 從 (3) 改成 (1)（第 1 輪審查第 9 點）；12、13、15 仍是 (2)，但擋住它們的機制換了（逐標籤進度；A5），第 1 輪審查第 2、3 點各自的反例因此不成立——請第 2 輪再找。
 
 ### 4.3 這份清單沒有、但第一階段一定碰到的（全部必修）
 
 | # | 項目 | 為什麼 | 哪一批 |
 | --- | --- | --- | --- |
-| N1 | 收進來的修改看得到（2b-2b） | 第 2.12 節 | 第 4 批 |
+| N1 | 收進來的修改看得到（2b-2b） | 第 2.12 節 | 第 4 批，**已做**（4a #1941、4b #1997 與收尾、4c） |
 | N2 | 快照帶、包不帶的 9 張表 | 第 2.11 節 | 第 5 批（七張已做；`rss_seen` 在 migration 253 做完） |
-| N3 | 每個標籤自己的進度 | 第 2.2 節 | 第 2 批已做（`have` 逐標籤）；之後加標籤的「整份對齊」還沒做 |
-| N4 | 時鐘差太多的出口（兩個方向） | 第 2.5 節 | 第 9 批 |
-| N5 | 分身偵測 | 第 3.7 節 | 第 9 批 |
+| N3 | 每個標籤自己的進度 | 第 2.2 節 | 第 2 批已做（`have` 逐標籤）；之後加標籤的「整份對齊」**已做**（PR「feat/transport-n3-label-realign」，migration 302，資料形狀 37；做法與和第 2.11 節不同處見該節末「整份對齊做了什麼」；證明 `test/labelRealign.integration.test.ts`、兩個行程 `test/labelRealignTwoProcess.integration.test.ts`） |
+| N4 | 時鐘差太多的出口（兩個方向） | 第 2.5 節 | 第 9 批，**已做**（`peerExchange.integration.test.ts:299`） |
+| N5 | 分身偵測 | 第 3.7 節 | 第 9 批，**已做**（`services/peerTurn.ts`；`peerExchange.integration.test.ts:938`） |
 | N6 | `actors` 跟著包走（臨時工作階段除外） | 第 2.11 節第一列 | 第 5 批，**已做**（migration 237） |
 | N7 | 包要有上界（先存好整包，再分段收） | 第 2.10 節 | 第 6 批，**已做**（讀的一端仍是一個快照、沒有分：第 2.10 節） |
-| N8 | 「只做一次」的工作屬於指名的值班節點，連不到中心時可以移 | 第 2.13 節 | 第 9、10 批 |
-| N9 | 重新加入（整份留下、清空、換新編號、列出不同的筆記） | 第 3.5 節 | 第 10 批 |
-| N10 | 本機寫入之後的工作分成衍生／複製／這台自己的；內文以外的衍生（含網站重建，外洩方向）；讀本機事件做判斷的地方改掉 | 第 2.12 節 | 第 4a、4b 批 |
+| N8 | 「只做一次」的工作屬於指名的值班節點，連不到中心時可以移 | 第 2.13 節 | 第 10 批，**已做**（`services/dutyNode.ts`、值班移動在第 10 批第二張）；缺口由另一個工作階段「fix/peer-duty-gaps」在補 |
+| N9 | 重新加入（整份留下、清空、換新編號、列出不同的筆記） | 第 3.5 節 | 第 10 批，**已做**（第二張，migration 263；`peerRejoinPutBack.integration.test.ts`） |
+| N10 | 本機寫入之後的工作分成衍生／複製／這台自己的；內文以外的衍生（含網站重建，外洩方向）；讀本機事件做判斷的地方改掉 | 第 2.12 節 | 第 4a、4b 批，**已做**（`spine/receivedDerivation.ts`；`receivedDerivation.integration.test.ts:165`、`:451`；讀本機事件的清單 `receivedEventReaders.integration.test.ts`） |
 | N11 | **已做**（migration 254）：有寫入者、卻不是單位的欄位（`tag_color`、`node_type`、`presentation` 成為單位；`source_type` 只在建立時寫；屬性的 `source` 是衍生的），以及 `markdown`／`frontmatter` 來源的屬性（4a） | 第 2.12.1、2.12.4 節 | 第 4a、5 批 |
-| N12 | 段落裡的任務：內文的核取方塊與任務的狀態 | 第 2.14 節 | 第 4c 批 |
+| N12 | 段落裡的任務：內文的核取方塊與任務的狀態 | 第 2.14 節 | 第 4c 批，**已做** |
 
 另外：#1907 要先合併（migration 218）；「收不進去」三個原因的出口（節點重新取號）第一階段不做，遇到就停（第 2.5 節）。
+
+### 4.4 2026-12-12 逐項對照（`sync/next` d5eabb9）
+
+對照方法：每一項打開程式與測試，看測試是不是一般的 `it`（`it.fails` 不算做完）；沒跑全套，只跑了下面「小的、獨立的」那一項的測試。結論已寫進 4.1–4.3 的表與第 6 節的表。
+
+- **還沒做、要在打開業主的真實資料之前做的（大，不在這次動）**：~~第 6 項本機一端（分批刪）~~ 2026-12-13 已做（見上表第 6 項）、第 21 項（`settleSlugs` 整批、祖先一個遞迴查詢）、第 24 項（4.9 的讀取，另一個工作階段在做）、N3 的「整份對齊」（新加標籤之前；2026-12-13 已做，見第 2.11 節末）。
+- **(3) 成本的三項（8、16、29）**：沒有新的量測，門檻也沒有在業主大小的資料上量過；第 7 節打開真實資料之前要量。
+- **README「接上傳輸前必須完成」裡、這份分類沒有的一項，這次修掉**：還原一則已永久刪除的筆記的刪除事件回 403（權限錯誤）（`properties/deletedTogether.property.integration.test.ts` 的 `it.fails`）：PR #2628（「fix/restore-purged-note-target-gone」），和預覽一樣回「找不到事件」（404）：「歷史」不給任何人看已永久刪除筆記的事件，回別的答案會讓看不到的人分出它曾存在。
+- **README 清單裡其餘還開著的**（例如最上層捷徑不會傳出、`bundle_derivation_failed` 把程式錯誤變成永久拒收、不在根寫入裡的寫入碰到衝突回原始錯誤、兩個人各建同名標籤）不在這份 31 項的分類裡，各自要決定或要大改，這次不分類、不動；以 README 為準。
 
 ## 5. 業主看到什麼
 
@@ -755,19 +783,19 @@
 | 批 | 內容 | 主要檔案 | migration | 必須附的證明 | 預設 |
 | --- | --- | --- | --- | --- | --- |
 | 0 | **已做**（#1907，3c64672）：#1907 合併 | （那個 PR） | 218 | 它自己的 | — |
-| 1 | 第 4 節必修的引擎項：2（統計）、3（收件檢查補齊）、9、10、11、14、17（確認並刪項） | `spine/stampedMerge/dbRows.ts`、`dbUnits.ts`、`spine/stampedBundle.ts`、README | 視修法 | `it.fails`「9」「10」「round 10, 4」翻成通過；三台隨機操作比對 `saw` | 沒有傳輸，不影響產品 |
+| 1 | **已做**（2026-12-12 對照，第 4.2 節各列附證據）：第 4 節必修的引擎項：2（統計，#1940）、3（收件檢查補齊）、9（#2583，migration 298）、10、11（migration 297）、14（`stampedSawThreeNodes`）、17（確認並刪項） | `spine/stampedMerge/dbRows.ts`、`dbUnits.ts`、`spine/stampedBundle.ts`、README | 視修法 | `it.fails`「9」「10」「round 10, 4」翻成通過；三台隨機操作比對 `saw` | 沒有傳輸，不影響產品 |
 | 2 | **已做**（#1939，89abe46）：第 7 項：被收過包的節點可以被快照；快照帶「來源握有的其他來源」（第 3.4 節）；`have` 改成逐標籤（第 2.2 節） | `services/stampedSnapshot.ts`、`spine/stampedImport.ts`（`checkPage`、`markJoinDone`）、`spine/stampedBundle.ts` | 可能（`sync_join` 記那份清單；`SYNC_DATA_SHAPE_VERSION` 升版） | `anchorsReplicated:1035` 翻轉；中心收過一台的包後，第二台用快照加入、再收一包；清單的每一種拒絕（超過 32 個、頁與頁不同、標記超過報的號碼） | 同上 |
-| 3 | 第 18 項＋桌面版還原換號（已派：`fix/restore-always-renews-node-id`） | `scripts/upgrade.sh`、`scripts/restore.sh`、`packages/desktop` 的還原 | 否 | `restoreRenewsNodeId.guard.test.ts:141` 翻轉；桌面版還原後節點編號不同 | 同上 |
-| 4a | 衍生（第 2.12.1–2.12.4、2.12.6 節）：先定屬性規則（第 8 節第 12 題，建議 (b)）；拆出 `deriveFromBody` 共用（只含分割表的「衍生」）；內文以外的衍生（連結、型別、**網站重建**、永久刪除的清理、成員 epoch）；slug 後綴 | `services/bodySideEffects.ts`、`services/blockNodes.ts`、`services/wikilinkEdges.ts`、`services/nodeTrash.ts`、`modules/website/index.ts`、`services/attributeChange.ts`、`spine/stampedMerge/dbUnits.ts`、`dbRows.ts` | 要（`markdown`／`frontmatter` 來源的標記觸發器） | 第 2.12 節「證明 4a」；收包後每張帶標記的表 0 列寫入 | 同上 |
+| 3 | **已做**（2026-12-12 對照）：第 18 項＋桌面版還原換號（`fix/restore-always-renews-node-id`；`restoreRenewsNodeId.guard.test.ts` 的 `it.fails` 已翻轉，桌面版 `nodeRenewal.mjs`；保留舊編號的節點不交換：`services/peerAdmission.ts` `assertIdRenewed`，交換的兩端在 `peerExchange.ts` 呼叫） | `scripts/upgrade.sh`、`scripts/restore.sh`、`packages/desktop` 的還原 | 否 | `restoreRenewsNodeId.guard.test.ts:141` 翻轉；桌面版還原後節點編號不同 | 同上 |
+| 4a | **已做**（#1941，2026-12-12 對照：`spine/receivedDerivation.ts`、`receivedDerivation.integration.test.ts:165`「no unit is written by the derivation」、slug 與網站重建各有測試）：衍生（第 2.12.1–2.12.4、2.12.6 節）：先定屬性規則（第 8 節第 12 題，建議 (b)）；拆出 `deriveFromBody` 共用（只含分割表的「衍生」）；內文以外的衍生（連結、型別、**網站重建**、永久刪除的清理、成員 epoch）；slug 後綴 | `services/bodySideEffects.ts`、`services/blockNodes.ts`、`services/wikilinkEdges.ts`、`services/nodeTrash.ts`、`modules/website/index.ts`、`services/attributeChange.ts`、`spine/stampedMerge/dbUnits.ts`、`dbRows.ts` | 要（`markdown`／`frontmatter` 來源的標記觸發器） | 第 2.12 節「證明 4a」；收包後每張帶標記的表 0 列寫入 | 同上 |
 | 4b | **已做**（#1997，加上「4b 收尾」PR，migration 250–252；和上文不同的地方在第 2.12.5 節末「4b 做了什麼」）。**做了**：事件（第 2.12.5 節）：收包事件與它的守門、`received`／`written_at`／`NO_INVERSE_PATCH`、收進來的事件一律不准單獨復原；表裡讀本機事件的各列已有答案（垃圾桶由歷史第 5 批做、週期任務維持 main）。收尾 PR：內文寫入的 `meta` 帶寫的那台的基底（250）、匯入身分改成帶標記的來源 `import`（251）、`tagPacks` 的 `via_approval` 改成標籤上帶標記的值（252），資料形狀升到 13。和原文不同：匯入身分多帶來源 id、名稱與 `_import_kept_off`；核准的值用既有的來源 `dispatcher`，不是新的來源；合成的內文仍記「不知道」基底 | `spine/stampedImport.ts`、`db.ts` 的事件寫入、`services/tasksStore.ts`、`services/nodeTrash.ts`、`modules/importers/shared/identity.ts`、`services/tagPacks.ts` | 可能（內文寫入 `meta` 的基底；匯入身分的來源） | 第 2.12 節「證明 4b」；`stampedBundle.integration.test.ts:603` 的事件 `it.fails` 翻轉；blob 清理不刪收進來的內文 | 同上 |
 | 4c | **已做**（PR「同步傳輸第 4c 批」，不需要 migration）：段落裡的任務（第 2.14 節） | `modules/tasks/blockTasks.ts`、編輯器、預覽與卡片、匯出、網站、AI 讀筆記的讀出 | 否 | 第 2.14 節的證明（`test/blockTasksTwoNodes.integration.test.ts` T1–T4、前端 `test/editorTaskLineBox.test.ts`、`test/previewTaskLineBox.test.tsx`；出口守門 `test/guards/taskLineExits.guard.test.ts`） | 第 13 題已決定（甲）。**和文字不同的地方**（issue #2298 留言，照最保守的讀法）：讀出時**只換勾選框**，不換標題（換標題會改變長度，網站與匯出量在原文上的位置會錯開；第 2 小題本來也只問狀態），共用的換法在 `services/taskLineDisplay.ts`（`@onden/markdown` `withTaskBoxes`）；存檔時**不改寫內文**，改成「一次存檔只把它改到的那一行的部分（框、文字與時間）寫進任務」，比對存檔前那一行（段落列的 `text_cache`），沒改到的部分以任務為準；編輯器、預覽與白板卡片（`MarkdownRenderer`）讀同一份任務列、同一條規則（前端 `lib/taskLineBoxes.ts`：框顯示任務、按下直接寫任務）；AI 讀筆記（`getNode`、`getSlides`、執行範圍）也經 `taskLinesShown`；取消的任務與任務模組關掉時照內文的框 |
-| 5 | **大部分已做**（PR「同步第 5 批」，migration 235–237；和下面的文字不同處見本列最後）：8 張表跟著包走、`rss_staging` 宣告為衍生（N2、N6；`block_link_bindings` 第 8 節第 10 題已決定：先回答 5.3 第 4 題）＋逐標籤進度（N3）＋A6 的檢查與守門＋之後加標籤的「整份對齊」 | `dbUnits.ts` `UNIT_SOURCES`、各表的觸發器、`spine/stampedBundle.ts` `readHave`／`normalizeHave`、`spine/syncClasses.json` | 要（觸發器；`sync_labels`；`SYNC_DATA_SHAPE_VERSION` 升版） | 每張表的單位、合併、自然鍵、收件檢查各有測試；守門：快照帶的表＝包帶的表＋衍生清單；中心沒接好的表就拒絕加入（A6）；整份對齊：起始對起始相同不算衝突、不同留成衝突、多出來的列列出來；複習進度在兩台相同；AI 操作者的成員列到得了；裝置上建操作者被拒 | 同上。**和文字不同的地方**：七張表跟著走（AI 建議與項目、個人偏好、複習進度、專注紀錄、段落連結的對應、成員與 AI 助手）；**`rss_seen` 已做**（migration 253，[rss-seen-sync-2026-12-03.md](rss-seen-sync-2026-12-03.md) 的存法乙：記號的鍵改成（訂閱, 人, guid），不再掛在每台自己抓的文章上；兩台矛盾時較晚的贏、不留衝突；共用已讀還不同步），所以 A6 的檢查（傳輸接上之前在 `test/carriedTables.integration.test.ts`，由那一批搬進產品碼）現在通過，只准減少的清單已清空；逐標籤進度第 2 批已做，這一批沒有再改 `have`；**「整份對齊」沒做**（七張表都在第一台加入之前接上，用不到）；**§2.12.4 的筆記欄位（N11）已做（4b 收尾 PR，migration 254；業主 2026-12-03 選乙，見第 2.12.4 節末）**。另外：slug 成為單位（`written_slug`，§2.12.6），收包的一台讓位的一律是 `-<id 前八碼>`；成員只在中心寫，用「這台是從別台加入的」判斷（`sync_join` 完成）；專注紀錄的唯一索引換成只管本機寫入的觸發器；複習進度加了由（卡、人）算出的 id。 |
+| 5 | **大部分已做**（PR「同步第 5 批」，migration 235–237；和下面的文字不同處見本列最後）：8 張表跟著包走、`rss_staging` 宣告為衍生（N2、N6；`block_link_bindings` 第 8 節第 10 題已決定：先回答 5.3 第 4 題）＋逐標籤進度（N3）＋A6 的檢查與守門＋之後加標籤的「整份對齊」 | `dbUnits.ts` `UNIT_SOURCES`、各表的觸發器、`spine/stampedBundle.ts` `readHave`／`normalizeHave`、`spine/syncClasses.json` | 要（觸發器；`sync_labels`；`SYNC_DATA_SHAPE_VERSION` 升版） | 每張表的單位、合併、自然鍵、收件檢查各有測試；守門：快照帶的表＝包帶的表＋衍生清單；中心沒接好的表就拒絕加入（A6）；整份對齊：起始對起始相同不算衝突、不同留成衝突、多出來的列列出來；複習進度在兩台相同；AI 操作者的成員列到得了；裝置上建操作者被拒 | 同上。**和文字不同的地方**：七張表跟著走（AI 建議與項目、個人偏好、複習進度、專注紀錄、段落連結的對應、成員與 AI 助手）；**`rss_seen` 已做**（migration 253，[rss-seen-sync-2026-12-03.md](rss-seen-sync-2026-12-03.md) 的存法乙：記號的鍵改成（訂閱, 人, guid），不再掛在每台自己抓的文章上；兩台矛盾時較晚的贏、不留衝突；共用已讀還不同步），所以 A6 的檢查（傳輸接上之前在 `test/carriedTables.integration.test.ts`，由那一批搬進產品碼）現在通過，只准減少的清單已清空；逐標籤進度第 2 批已做，這一批沒有再改 `have`；**「整份對齊」已做**（另一張 PR「feat/transport-n3-label-realign」，migration 302，資料形狀 37；七張表都在第一台加入之前接上，用不到它；它給之後在有裝置加入之後才接上的表用，做法見第 2.11 節末）；**§2.12.4 的筆記欄位（N11）已做（4b 收尾 PR，migration 254；業主 2026-12-03 選乙，見第 2.12.4 節末）**。另外：slug 成為單位（`written_slug`，§2.12.6），收包的一台讓位的一律是 `-<id 前八碼>`；成員只在中心寫，用「這台是從別台加入的」判斷（`sync_join` 完成）；專注紀錄的唯一索引換成只管本機寫入的觸發器；複習進度加了由（卡、人）算出的 id。 |
 | 6 | **已做**（和本文不同處見第 2.10 節末）：分段收包（N7；第 5、6、21 項）：`sync_inbox` 收件匣、計畫（分段與 slug）、啟動時接著做、收尾 | `spine/stampedImport.ts`、`dbRows.ts`、啟動流程 | 要（`sync_inbox`，`node-local`） | 第 2.10 節的證明（任一段後殺掉收件那台、寄件那台不再回來，仍自己做完且逐位元相同；slug 跨段；收件匣不空時回 `peer_busy`）；第 5、6、21 項與收尾的數字在業主大小的資料上量 | 同上 |
-| 7 | **第 4、26、27 項已做**（PR「傳輸第 7 批」，migration 247）；**第 24 項沒做**（4.9 的讀取，`rules/trash.ts` 由另一張 PR 在改）。第 4、24、26、27 項（衝突的最小畫面、4.9 讀取、空間檢視重算、卡住的筆記） | `rules/trash.ts`、讀取、前端一個清單 | 可能 | 兩台情境＋手機鏡像看到正確結果；畫面桌面與手機尺寸 | 畫面只在有衝突時出現。**和文字不同的地方**：「我的裝置」頁還沒有（第 8 批在做），清單放在設定 › 資料與備份，有衝突才出現；選法只有「保留這台顯示的版本」（一筆人的寫入，`NODE_VERSION_CHOSEN`），要用另一個版本就自己編輯筆記；只看筆記本身與錨點單位，屬性、位置、標籤關聯的衝突不在清單。第 27 項的修法是改檢視（垃圾桶裡的筆記也讓空間顯示），不是另開垃圾桶的讀取路：打開、還原、永久刪除、再刪一次空間都沿用既有入口。手機鏡像的證明是伺服器給鏡像的回應（`/api/sync` 的 epoch、`/api/spaces`、垃圾桶清單），不是真的手機。 |
+| 7 | **第 4、26、27 項已做**（PR「傳輸第 7 批」，migration 247）；**第 24 項已做**（PR「feat/peer-batch7-item24」，migration 300；`rules/trash.ts` 那張是 #2297，已合，規則不用改，只接上讀取）。第 4、24、26、27 項（衝突的最小畫面、4.9 讀取、空間檢視重算、卡住的筆記） | `rules/trash.ts`、讀取、前端一個清單 | 可能 | 兩台情境＋手機鏡像看到正確結果；畫面桌面與手機尺寸 | 畫面只在有衝突時出現。**和文字不同的地方**：「我的裝置」頁還沒有（第 8 批在做），清單放在設定 › 資料與備份，有衝突才出現；選法只有「保留這台顯示的版本」（一筆人的寫入，`NODE_VERSION_CHOSEN`），要用另一個版本就自己編輯筆記；只看筆記本身與錨點單位，屬性、位置、標籤關聯的衝突不在清單。第 27 項的修法是改檢視（垃圾桶裡的筆記也讓空間顯示），不是另開垃圾桶的讀取路：打開、還原、永久刪除、再刪一次空間都沿用既有入口。手機鏡像的證明是伺服器給鏡像的回應（`/api/sync` 的 epoch、`/api/spaces`、垃圾桶清單），不是真的手機。 |
 | 8 | **已做**（和上文不同的地方在第 6.1 節末）：`sync_peers`、`PeerCtx`、配對、加入（快照的門二選一）、`joined_cut`；桌面版先 | `routes/peer.ts`、`app.ts`、`services/peerAdmission.ts`、`services/stampedSnapshotStream.ts`、`services/freshProof.ts`、前端確認頁、桌面版加入畫面 | 要（`sync_peers`、`sync_peer_requests`） | 路由矩陣：每種憑證打每條路由，只有該准的准；`PeerCtx` 打一般 API 一律 401；配對、加入、中途斷線重來；QR 被拍到但沒有 `S` 領不到；`collect` 回應丟了可重領、用過後不行；六位數不同不能確認；請求 10 分鐘到期 | 開關 `ONDEN_PEER_TRANSPORT` 關；業主打開才出現「加入我的裝置」 |
-| 9 | **大部分已做（PR #2039）**：`services/peerExchange.ts` 的兩端（裝置的 `exchangeWithHub`；中心的 `answerHave`／`answerPull`／`takePush`）、`routes/peer.ts` 的 `POST /have`／`/pull`／`/push`（只認配對過的裝置憑證，開關關時 404；三條都寫輪替碼，所以是 POST）、桌面版的「現在同步」`POST /api/peer/hub/exchange`（`services/peerJoin.ts` `exchangeNow`，記錄在裝置的 `hub` 列）、中心的裝置紀錄就是 `sync_peers` 的 `device` 列（`peerCentre`）、A1–A6 的檢查（A6 用第 8 批的 `assertJoinable`）、`sender` 檢查、時鐘出口（N4）、分身偵測（N5，第 3.7 節的新做法，規則在 `services/peerTurn.ts`）、本機一次一個交換；裝置紀錄（撤除、分身、加入切點、範圍）在拉的唯讀快照與送的收包交易裡再讀一次。證明：同一個行程的兩個資料庫經傳輸介面跑全部故障注入（`peerExchange.integration.test.ts`），經組裝好的 app 與真的 `sync_peers` 跑交換與分身；兩個真行程經網路跑「加入後兩邊各寫、交換」（`peerJoinTwoProcess.integration.test.ts`）。和上文不同：A3 對「加入時快照帶的每一個標籤」各自要求不低於切點，但 `sync_peers` 沒有記那份清單，用的是中心現在帶的標籤（中心升級後新加的標籤會讓裝置被要求重新加入：偏向拒絕）；A2 比 A1 先查；A1 數的是「列」不是「寫入」（2,000 則筆記的工作區：每次拉或送數 2,025 列，在事件鎖內約 35–50 毫秒，PGlite）。**還沒做**：把交換的收包從 `applyChangeBundle` 換成分段收包 `receiveChangeBundle`（第 6 批已合進 main；第 9 批的兩端仍用 `applyChangeBundle`，整包在事件鎖下一個交易套完，N7 的疑慮還在；大包只會出現在手動同步，所以留到第 10 批加排程之前換，並補 `push` 的請求大小上限）、故障注入經兩個真行程（目前只有正常的一次交換）、`sync_peers` 記加入時帶的標籤（要一個 migration）、移除裝置與業主選定分身（第 10 批，要拿同一把工作區事件鎖）、值班節點 N8（業主 2026-11-28 決定延到第 10 批，和排程、「我的裝置」畫面一起做）、第 2.13 節的證明。原文：交換：`have`／`pull`／`push`、`services/peerExchange.ts`、A1–A6、`sender` 檢查、時鐘出口（N4）、分身偵測（N5：重發同一個碼、本機一次只跑一個交換）、值班節點（N8：`duty_node` 單位，非值班的節點不啟動那幾個工作）；只有手動「現在同步」 | `routes/peer.ts`、`services/peerExchange.ts`、`services/peerAdmission.ts`、`server.ts` 的工作啟動 | 要（`duty_node` 單位，移到第 10 批） | 全部故障注入；兩邊在分開時都寫；交換兩輪之後再交換一輪什麼都不變；`push` 的 `sender` 不符拒絕；每個假設不成立各一則、恢復後自動接著來；第 3.7 節與第 2.13 節的證明 | 開關關 |
+| 9 | **已做（PR #2039；收尾見第 6.1 節末「第 9 批收尾」）**：`services/peerExchange.ts` 的兩端（裝置的 `exchangeWithHub`；中心的 `answerHave`／`answerPull`／`takePush`）、`routes/peer.ts` 的 `POST /have`／`/pull`／`/push`（只認配對過的裝置憑證，開關關時 404；三條都寫輪替碼，所以是 POST）、桌面版的「現在同步」`POST /api/peer/hub/exchange`（`services/peerJoin.ts` `exchangeNow`，記錄在裝置的 `hub` 列）、中心的裝置紀錄就是 `sync_peers` 的 `device` 列（`peerCentre`）、A1–A6 的檢查（A6 用第 8 批的 `assertJoinable`）、`sender` 檢查、時鐘出口（N4）、分身偵測（N5，第 3.7 節的新做法，規則在 `services/peerTurn.ts`）、本機一次一個交換；裝置紀錄（撤除、分身、加入切點、範圍）在拉的唯讀快照與送的收包交易裡再讀一次。證明：同一個行程的兩個資料庫經傳輸介面跑全部故障注入（`peerExchange.integration.test.ts`），經組裝好的 app 與真的 `sync_peers` 跑交換與分身；兩個真行程經網路跑「加入後兩邊各寫、交換」（`peerJoinTwoProcess.integration.test.ts`）。和上文不同：A3 對「加入時快照帶的每一個標籤」各自要求不低於切點（收尾起讀 `sync_peers.served_labels`；之前的列沒有那一欄，照舊用中心現在帶的標籤）；A2 比 A1 先查；A1 數的是「列」不是「寫入」（2,000 則筆記的工作區：每次拉或送數 2,025 列，在事件鎖內約 35–50 毫秒，PGlite）。**原本還沒做、收尾已做**（PR「feat/peer-exchange-batch9-finish」，migration 299）：交換的收包換成分段收包 `receiveChangeBundle`、`push` 的請求大小上限、故障注入經兩個真行程、`sync_peers` 記加入時帶的標籤（細節在第 6.1 節末）。**還沒做**：業主選定分身（移除裝置已在第 10 批第一張做了）。**值班節點 N8 與第 2.13 節的證明已做**：值班在第 10 批第二張（`services/dutyNode.ts`，migration 263 的 `sync_peers.duty_taken_at`，不是 `duty_node` 單位）；outbox 裡往外送的效果與兩個行程的證明在第 6.1 節末「值班的缺口」。原文：交換：`have`／`pull`／`push`、`services/peerExchange.ts`、A1–A6、`sender` 檢查、時鐘出口（N4）、分身偵測（N5：重發同一個碼、本機一次只跑一個交換）、值班節點（N8：`duty_node` 單位，非值班的節點不啟動那幾個工作）；只有手動「現在同步」 | `routes/peer.ts`、`services/peerExchange.ts`、`services/peerAdmission.ts`、`server.ts` 的工作啟動 | 要（值班改在第 10 批第二張做：migration 263 的 `sync_peers.duty_taken_at`，不是 `duty_node` 單位） | 全部故障注入；兩邊在分開時都寫；交換兩輪之後再交換一輪什麼都不變；`push` 的 `sender` 不符拒絕；每個假設不成立各一則、恢復後自動接著來；第 3.7 節與第 2.13 節的證明 | 開關關 |
 | 10 | **已做，分兩張（見第 6.1 節末「第 10 批第一張」「第 10 批第二張」）**：第一張（PR「feat/peer-transport-batch10」）排程與退避、關掉前推一次、狀態、「我的裝置」的清單／改名／移除；第二張（PR「feat/peer-transport-batch10b」，migration 263）桌面版的整份留下、清空、換號、重新加入、列出不同的筆記，中心還原的狀態機（路乙預設、路甲帶警告與「已加入」的配對確認、被比配對更早的備份還原後的 401 不說成「已移除」），值班移動。原文：排程、退避、`before-quit` 推一次、狀態、「我的裝置」畫面、移除、重新加入（N9：整份留下、清空、換號、加入、列出不同的筆記）、中心還原後的狀態機（第 3.6 節：路 乙預設；路 甲帶警告、經快照檔、「已加入」的配對確認）、中心不見時把值班移到這台 | `backgroundJobs.ts` 的一個工作、`packages/desktop/src/main.mjs`、前端設定頁、`services/peerAdmission.ts` | 否 | 退避的時間表；移除之後那台的推被拒、資料庫不變；被移除的裝置重新加入用新編號；中心還原之後路 甲、路 乙各一則（三個行程）；路 甲的警告不確認就不能繼續；值班移動之後只有一台在跑 | 開關關 |
-| 11 | 瀏覽器版當節點（若第 8 節第 3 題答是）。**2026-12-09 業主：「先走 App 外殼」**：先做 Android 外殼（Capacitor，`com.onden.local`）裡的瀏覽器版，App 的私有儲存；手機瀏覽器（`persist()`）之後，在那之前拿不到 `persist()` 的手機瀏覽器只能連線使用。只在外殼裡就能驗的前置（存檔成本 #2195、外殼的儲存與簽章、打包、記憶體、背景）先做、**不等**本表前面各批；這一批本身（配對、交換）與業主裝置上的真實資料試用等第一階段收斂。順序與關卡見[手機節點提案](phone-pglite-node-2026-11-30.md)第 6 節（A、B 兩段） | 瀏覽器 worker、`CORS_ORIGIN` 設定說明；外殼：`packages/frontend/capacitor.config.ts`、`android/` | 否 | 同第 9 批，裝置換成外殼裡的瀏覽器版；App 中途被殺（外殼）、分頁中途關掉（之後的網頁版） | 開關關 |
+| 11 | **已做（PR「feat/peer-browser-node」，見第 3.3 節末）**：瀏覽器版當節點（第 8 節第 3 題 2026-12-03 改為與第 10 批並行）。**2026-12-09 業主：「先走 App 外殼」**：先做 Android 外殼（Capacitor，`com.onden.local`）裡的瀏覽器版，App 的私有儲存；手機瀏覽器（`persist()`）之後，在那之前拿不到 `persist()` 的手機瀏覽器只能連線使用。只在外殼裡就能驗的前置（存檔成本 #2195、外殼的儲存與簽章、打包、記憶體、背景）先做；配對、交換在外殼裡的驗證與業主裝置上的真實資料試用等第一階段收斂。順序與關卡見[手機節點提案](phone-pglite-node-2026-11-30.md)第 6 節（A、B 兩段） | `browser/peerNode.ts`、`browser/worker.ts`、`services/peerJoin.ts`、`backgroundJobs.ts`、`scripts/build-browser.mjs`；`CORS_ORIGIN` 的說明在[瀏覽器版](../browser-app.md)第 20 節；外殼：`packages/frontend/capacitor.config.ts`、`android/` | 否 | 同第 9 批，裝置換成瀏覽器版；分頁中途關掉（`e2e/browser-app/peerNode.mjs`）；外殼裡 App 中途被殺。和原文不同：重新加入、值班移動不在瀏覽器版；中心被還原的情況沒有跑 | 開關關（建置時的 `ONDEN_PEER_TRANSPORT`） |
 | 12 | 換中心（若需要） | — | 可能 | 舊中心、新中心、一台裝置三個行程 | 關 |
 
 依賴（第 2 輪審查第 12 點、第 3 輪第 9 點）：4a 需要第 0 批（#1907，已合併；第 12 題已決定：(b)）；4b 需要 4a；4c 需要 4b（第 13 題已決定：甲）；第 7 批的鏡像證明需要 4b；第 6 批的進度存在它自己的 `sync_inbox`（原版放在第 8 批才建的 `sync_peers.partial`：改掉）；第 8 批（第一台加入）需要第 5 批（A6）。
@@ -844,7 +872,7 @@ type PeerCtx = {
 - **關掉前推一次**不在 `main.mjs` 的 `before-quit`：那個掛鉤本來就停後端，後端關資料庫時先跑 `onBeforePoolEnd` 的工作（`dbClose.ts`），排程在那裡登記「關之前交換一次，最多等 3 秒」（這 3 秒包在 `dbClose.ts` 等所有關閉工作的 5 秒裡面，不是另外加上去；5 秒在 `serverEntry.mjs` 8 秒的強制結束之內）。交換一次只跑一個：關的時候剛好有排程中的交換在跑，關之前那一次排在它後面，可能來不及開始（那時正在跑的那一次就是最後一次推）。不論哪種，關閉都有上限、不丟資料。桌面版外殼沒有改。
 - **「我的裝置」的路由**是 `GET /api/peer/devices`、`PATCH`／`DELETE /api/peer/devices/:id`（本文寫 `/api/me/devices`）：和其他裝置路由同一個開關、同一張權限矩陣。服務在 `services/peerAdmission.ts`（`listMyDevices`、`renameMyDevice`、`removeMyDevice`）。移除照第 3.5 節，`sync_origins` 改 `'revoked'` 的是 `spine/stampedImport.ts` 新的 `revokeSyncNode`（只加一個函式，沒有改收包）。移除重複按一次回同樣的答案。
 - **畫面**：伺服器網頁的設定 › 你的資料 › 我的裝置（`settings/MyDevicesSetting.tsx`；伺服器回答清單時才出現，只給擁有者）；桌面版加入之後同一列換成同步狀態與「現在同步」（`settings/JoinDevicesSetting.tsx`）。句子在 `lib/peerStatus.ts`，代碼只用來選句子。兩邊共用的形狀在 `@onden/markdown/contract`（`PeerHubSync`、`PeerDevice`）。
-- **沒做的**：桌面版的「其他裝置（伺服器上看到的）」清單；分身時讓業主選「留哪一台」（現在是移除、重新加入）；收包換成分段的 `receiveChangeBundle` 與 `push` 的大小上限（第 9 批留下的，還是 `applyChangeBundle` 一包一個交易）；桌面版的整份留下、清空、換號、列出不同的筆記（後端只證明了「被移除的裝置用新編號重新加入可以交換、舊編號一律被拒」）；中心還原的狀態機、值班移動（第二張）。
+- **沒做的**：桌面版的「其他裝置（伺服器上看到的）」清單；分身時讓業主選「留哪一台」（現在是移除、重新加入）；收包換成分段的 `receiveChangeBundle` 與 `push` 的大小上限（第 9 批留下的；第 9 批收尾已做）；桌面版的整份留下、清空、換號、列出不同的筆記（後端只證明了「被移除的裝置用新編號重新加入可以交換、舊編號一律被拒」）；中心還原的狀態機、值班移動（第二張）。
 - **交給第二張**：伺服器從比配對更早的備份還原之後，那一列 `sync_peers` 不在了，裝置的憑證解析不到、收到 401，畫面會說「這台已從你的裝置移除」，其實是伺服器還原過。第二張的中心還原狀態機要分出這種情況（例如 401 之後再問一次中心的節點編號）。
 
 #### 第 10 批第二張：已做（PR「feat/peer-transport-batch10b」，migration 263）
@@ -857,7 +885,45 @@ type PeerCtx = {
 - **路甲的「已加入」配對**不另開路由：同一條配對，裝置帶 `rebuilt: true`，而且一定要帶 `understood: true`（警告打過勾，否則 422 `peer_rebuild_unconfirmed`），只在這台最後一次交換看到中心還原過時才准（`peer_hub_not_restored`）。中心自己判斷：請求的節點編號就是自己 `sync_join` 的來源時算「已加入」（`pairingKindOf` 回 `"rebuilt"`），不再接納（它本來就是快照的來源 `'snapshot'`）、`sync_peers` 那一列直接寫 `joined_cut = 0`、`joined_from = 那台`，不發快照；手機的確認頁說「這台伺服器是用那台電腦的檔案建的」。裝置領到憑證後把原本那一列 `hub` 原地換成新的中心（不刪列），並經 `admitRebuiltHub` 接納新中心為寄件者。新伺服器開檔案用今天的 `POST /api/snapshot`；**伺服器網頁上還沒有開檔案的畫面**（只有瀏覽器版有），三個行程的測試走那條路由。
 - **值班（第 2.13 節）不放在複製的狀態裡，改成 `sync_peers.duty_taken_at`（migration 263，`node-local`）＋交換時說一聲**：複製的單位要動合併核心與資料形狀，和永久刪除第 4–6 批改的地方重疊。規則在 `services/dutyNode.ts`：開關關著時每台照舊都跑；加入過的桌面版只有業主在這台按「改在這台跑」才跑；中心在它沒移除的裝置裡有一台說「我在跑」時不跑。裝置每次 `have` 帶 `duty`，中心記在那台的 `device` 列。四個有外部效果的工作（訂閱、外部行事曆、推播提醒、任務排程）的每一輪都經 `onlyOnDuty` 問一次。業主在伺服器連不上滿 3 天時看到「改在這台跑」；改回伺服器在那台電腦上按。被移除的裝置，它的話跟著那一列失效，中心自己接回來。清空重新加入的電腦換了新編號，舊編號那一列（離開太久、可能有兩份時中心沒有撤銷它）還留著它最後說的「我在跑」，那台再也不會替它改口：伺服器的「我的裝置」因此有「改回這台伺服器跑」（`POST /api/peer/devices/:id/duty-back`，`dutyNode.ts` `takeDutyBack`，清掉畫面上說「在跑」的那一台的值班；請求點名那一台，所以跨工作區的寫入掃描照常拒絕別人的編號）；還在用、仍然說「我在跑」的電腦下次交換會再接回去，畫面寫明。中心只在值有變時才寫那一列。
 - **證明**：`peerHubRestoreThreeProcess.integration.test.ts`（中心、桌面版後端入口、還原或重新架好的中心，最多三個同時跑）走過：被移除之後的同步說「已移除」、中心什麼都沒收；清空、整份留在備份、用新編號重新加入（中心認得舊編號，同一個編號會被拒）、列出中心沒有的那一則並放回；中心從比配對更早的備份還原，401 被說成「伺服器還原過」；路乙重新加入並列出還原的中心沒有的筆記；路甲沒打勾被拒、打勾後經快照檔與「已加入」配對、兩邊互相交換；值班移到裝置後只有裝置在跑、移回後只有中心。`peerScheduleHub.integration` 補 401 三種回答與值班規則；桌面版 `test/rejoin.test.mjs` 補清空的每一個中斷點。
-- **沒做的**：伺服器網頁上開快照檔的畫面；桌面版的「其他裝置」清單；分身時讓業主選留哪一台；收包換成分段的 `receiveChangeBundle` 與 `push` 的大小上限（第 9 批留下的）；「伺服器還原過」那一句沒有寫「這台有 N 則伺服器沒有的修改」（還原過的中心不回答，算不出來）。
+- **沒做的**：伺服器網頁上開快照檔的畫面；桌面版的「其他裝置」清單；分身時讓業主選留哪一台；收包換成分段的 `receiveChangeBundle` 與 `push` 的大小上限（第 9 批留下的；第 9 批收尾已做）；「伺服器還原過」那一句沒有寫「這台有 N 則伺服器沒有的修改」（還原過的中心不回答，算不出來）。
+
+#### 第 9 批收尾：已做（PR「feat/peer-exchange-batch9-finish」，migration 299）
+
+照第 2.2、2.5、2.10 節與第 6 節第 9 列「還沒做」的四項做；開關照舊預設關。和本文不同的地方：
+
+- **兩端收包都經 `receiveChangeBundle`**（`services/peerExchange.ts`：中心 `takePush`、裝置 `thisDevice().take`）：一個交易至多一段（100 列或 1 MB，或一個不能分的組），不再整包在事件鎖下一個交易，N7 的疑慮在交換上解除。推的回答仍等每一段收完才回（本文第 2.10 節寫的 `taken: queued` 沒做：裝置照舊拿到 `stored`／`advanced`；大包超過 nginx 的 120 秒時裝置看到沒有回應、照退避重試，中心這時回 `peer_busy`，收完之後那一次推什麼都不存）。
+- **中心在哪裡查裝置**：放第一頁之前，在事件鎖下查一次（不成立就什麼都不留，連收件匣的結果列都沒有）；計畫寫完、把這一包標成「已計畫」的那個交易裡再查一次（`spine/stampedImport.ts` `SegmentOptions.admit`，同一把事件鎖）。這個交易提交之後，這一包就是中心自己的，之後被移除也照樣收完（和「移除提交之前收下的推」一樣）；在那之前被移除、分身、或 A1／A2／A6 不成立，整包拒絕、什麼都不收。這次請求在計畫時遇到不是拒絕的失敗（連線斷了、逾時），或中心在計畫完之前重開，收件匣留著頁；計時器與開機時接手的那一方沒有裝置可查，所以收件匣的標頭記著「這一包要查過寄件者才接受」，接手的一方不計畫、整包放棄（`inbox_sender_unchecked`，算「同一包可以再送」），裝置下一次推再送一次（note-ae 審查指出：原本會不查 A1／A2／A6 與分身就收完）。
+- **瀏覽器版也接著收**（第 11 批的瀏覽器版比這張先合）：裝置一改成分段收包，分頁在收包途中關掉會在存下的副本留下半包，不接著收的話之後每一次交換都是 `peer_busy`。`server.ts` 的週期工作搬成 `services/stampedJoin.ts` `startResumingReceivedChangeBundles`，伺服器、桌面版與瀏覽器版（是裝置時，`browser/peerNode.ts` `startPeerNode`，排程之前）都啟動它；瀏覽器版因此是加入服務的呼叫者（`stampedImport.guard.test.ts` 的只減清單，業主 2026-12-13 決定）。守門 `browserPeerInbox.guard.test.ts` 看 `startPeerNode` 的程式本身（註解裡的名字不算）。**沒測到**：瀏覽器版收包途中真的關分頁、下次打開接著收完的 e2e（`e2e/browser-app/peerNode.mjs` 沒有跑，見[瀏覽器版](../browser-app.md)第 20 節）。
+- **`push` 的上限是一般請求的上限**（`PEER_PUSH_MAX_BYTES`＝`@onden/markdown` 的 `MAX_REQUEST_BYTES`，20 MB；nginx 對 `/api/` 也是 20 MB）：路由在讀本體之前擋（`hono/body-limit`），回 413 `peer_push_too_large`，什麼都沒讀、沒記、輪替碼不動；裝置送之前自己量，超過就停在同一個代碼、不送、不花輪替碼（不然 nginx 回的 413 是一頁 HTML，裝置只能當成沒有回應、一直重試）。**沒做**：一包超過 20 MB 的推分成幾個請求送（收件匣本來就是一頁一頁收的，要做的是讓 `push` 一次帶幾頁、最後一頁到了才計畫）；在那之前這台停下（排程把不認得的代碼當成「停下等業主」），畫面用通用的句子（前端沒有為這個代碼加句子）。
+- **被拒的包連合併次數都不留**：分段收包的計畫在一個交易裡開合併、查包、提交，所以一包在試跑或之後被拒時 `sync_clock.merge_batches` 已經多了 1（第 6 批起就這樣；這批把交換換過去之後，「拒絕後資料庫沒變」的測試抓到）。現在那個只讀的交易查完就回滾。
+- **`sync_peers.served_labels`**（migration 299，`node-local`）：中心在快照送到結尾、記下 `served_cut` 的同一個交易裡，記下那份快照帶的標籤（中心那時的 `CARRIED_LABELS`）。裝置只能在 `served_cut` 加入，所以加入之後這就是它握有到切點的標籤；A3 只對這份清單逐標籤要求，中心升級後新帶的標籤從 0 開始、不要求重新加入。沒有這一欄的舊列（加入早於 299，或第 3.6 節路甲以切點 0 加入）照舊用中心現在帶的標籤（偏向拒絕）。清單裡中心現在已不帶的標籤（之後某版拿掉或改名）不要求：那個標籤不會出現在任何裝置的 `have` 裡。
+- **兩個真行程的故障注入**（`peerExchangeTwoProcess.integration.test.ts`：中心是 `server.ts`，真 Postgres 時接真的資料庫、PGlite 時是磁碟上的資料夾；裝置是桌面版的後端入口、PGlite 在磁碟上；中間一個測試控制的代理）：拉的回答傳到一半斷掉、推的請求傳到一半斷掉、推的回答丟了；同一個推送兩次、推裡同一頁兩次；拉與推的頁順序反過來（每包多於一頁）；裝置的時鐘快 10.5 分鐘與中心的時鐘快 10.5 分鐘（兩邊都先停在 `peer_clock_apart`；校正之後，快的那台寫的東西被另一邊以 `stamp_clock_ahead` 拒收，等真實時間追上之後才過）；把裝置的資料夾放回較早的副本（`peer_clone_suspected`）。每一種拒絕之後另一邊沒有變（真 Postgres 時直接讀中心的資料庫比對每一列、標記、來源、時鐘與事件）。裝置自己的排程會在測試之外自己交換，代理只放行測試按的那一次（其他的回一個排程不認得的代碼，排程因此停下）。中心被還原仍是 `peerHubRestoreThreeProcess.integration.test.ts`。
+- **還沒做**：裝置那一端的時鐘模擬只移動應用程式的 `Date.now()` 與 `new Date()`，資料庫自己的 `clock_timestamp()` 不動（測試的寫入都走應用程式的標記）；真機上兩台的時鐘不同沒有量過。
+
+#### 值班的缺口：已做（PR「fix/peer-duty-gaps」，不需要 migration）
+
+照第 2.13 節，沿用第 10 批第二張每台自己記的 `sync_peers.duty_taken_at`（`services/dutyNode.ts`）。逐一查過的背景工作：
+
+| 工作 | 會不會碰到這台以外 | 怎麼做 |
+| --- | --- | --- |
+| outbox `github_backup` | 會（推到 GitHub） | 只在值班的那台送（`OutboxEffect.onDutyOnly`，`services/outbox.ts` `kindsHeldOffDuty`）。**收包時會排**：收進來的每一則內文都排一筆（`services/receivedDerivation.ts` 第 5 步），所以沒有這條規則時每台都推 |
+| outbox `pages_push` | 會（部署到靜態主機） | **每台照舊、不扣下**：只在有人在這台按「發布」時排，部署的是這台自己的發布快照（`publish_snapshots` 每台各自）。扣到值班移過來才送，會把另一台在這期間部署的較新網站換回舊的（審查第 1 輪第 1 點），所以照發布的先後當下送 |
+| outbox `git_commit`、`site_bundle`、`embed`、`embed_backfill`、`block_anchor_recover`、`tag_pack` | 不會（這台自己的 git、網站副本、向量、錨點；套件安裝是這台的寫入） | 每台照舊 |
+| outbox `site_rebuild` | 不會（只把 `pages_push` 排進去） | 每台照舊；它排的推送照上面的規則 |
+| outbox `rss_fetch` | 只讀外面的訂閱 | 排程的那一輪已經只在值班的那台跑（第 10 批第二張）；人在這台加訂閱時的第一次抓照舊 |
+| outbox `agent_session_run` | 會（用業主自己的 API 金鑰呼叫模型） | 每台照舊：只在有人在這台要求時排，收包不會排，也不會兩台各排一次 |
+| `dispatcher-catchup`（`services/dispatcherQueue.ts`） | 不會（補完這台自己當掉前那一筆寫入的屬性與行為） | 每台照舊 |
+| semantic 模組的 `startBackground` | 不會（只排 `embed_backfill`） | 每台照舊 |
+
+- **不在值班時**：`github_backup` 的列留在 outbox，原樣不動（不用掉次數、不退避、不寫錯誤）；值班回到這台後下一輪（5 秒內）送出，每列一次。讀不到值班規則時也留著（寧可晚一輪，不讓可能不在值班的那台送）。`services/dutyNode.ts` 用到時才載（它經 `peerAdmission.ts`、`receivedDerivation.ts` 又會載到 `outbox.ts`）。
+- **一輪送到一半值班移走**：一輪最多 20 列、每列最長幾分鐘，所以 `onDutyOnly` 的每一列送出前再問一次值班；移走了就原樣留著（`dutyOutbox` 釘住）。
+- **開關關著時也有的改變**：「內容一樣不 commit」不看開關，單機的伺服器也一樣：存檔的內文 GitHub 已經有時，不再多一個 commit（也不再觸發 Actions），每次推送多一次讀檔。大於 1 MB 的檔用 object 格式讀（預設格式對 1–100 MB 回 403 `too_large`）；仍回 `too_large` 時當成「不知道」，照舊 commit，不會變成死信。
+- **量與畫面**：常態不值班的桌面版，每則碰過的筆記留一筆帶整份內文的待送列（每則一筆，有上限），每輪 drain 先掃過再排除；不值班的那台按「核准」或「重試死信」後的立即送出什麼都不做，畫面沒說在等值班。都留給之後。
+- **值班移過來、還沒交換之前**：桌面版留著的是它當時知道的內文；若那則筆記在伺服器上又改過、已推了較新的，桌面版會先把舊版 commit 上去，下次交換收到新版再 commit 一次（最後對，中間多兩個 commit）。所以「改在這台跑」之前先同步一次；每次推送多一次讀檔（`getContent`），GitHub API 用量約兩倍，大量匯入後補送時可能碰到上限。
+- **留著的列在值班移過來時送出，不重送**：每台都為自己有的每一次存檔排一筆，值班移過來時送的多半是對方早已推過的同一份內文。外掛（`octokit-commit-multiple-files`）每次呼叫都做一個 commit，連內容一樣的也做；所以 `services/githubBackup.ts` 先問 GitHub 那個檔現在的 blob id（`getContent`），一樣就不 commit（`gitBlobSha` 搬到 `utils.ts`，網站推送也用它）。這也補上 outbox 檔頭說的「重送一樣的內容不會有變化」原本不成立的地方。
+- **證明**：`dutyOutbox.integration.test.ts`（同一個行程的兩個資料庫：收包排了 GitHub 推送；不在值班時做本機 commit 與在這台按的部署，推送原樣留著；值班後送一次；中心在裝置值班時也留著；開關關著時照舊都送）；`dutyTwoProcess.integration.test.ts`（兩個真行程：中心與桌面版自己的後端入口，跑一天半的模擬時間，在 web-push 的最後一步與一個兩邊共用的假 GitHub 儲存庫數：三個提醒各推一次、都由當時值班的那台推；四則筆記各 commit 一次，寫在哪一台、值班在哪一台都一樣）；`githubBackup.test.ts`（內容一樣不 commit；讀不到現況時丟出讓 outbox 再試）。
+- **已知缺口，等業主決定**（`dutyTwoProcess` 照現況釘住：接手的那台再推一次；不用 `it.fails`，因為它會把途中任何錯都當成預期失敗）：提醒的「推過了」（`push_reminder_sent`）與訂閱（`push_subscriptions`）都是每台自己的（`spine/syncClasses.json` 標 `undecided`）。值班在一個提醒時刻之後 12 小時內移交，接手的那台會補推那個提醒給它自己的訂閱。另一面：手機只在伺服器上訂閱，所以值班在桌面版時，那段時間的提醒手機收不到（值班回到伺服器時，12 小時內的會補推）。要讓「哪支手機由哪台推」成立，得先決定這兩張表跟不跟著包走；這張 PR 不改。
+- **順手看到、沒改的**：內文是空的筆記（例如獨立任務）的 GitHub 備份每次都被外掛拒絕（`No file contents provided`），會重試一天後變成死信——不是這張 PR 造成的。
 
 每一批都在 PR 說明寫「實作提案：docs/architecture/proposals/own-node-transport-2026-11-22.md」，並把這份文件對應的段落改成「已做」。
 

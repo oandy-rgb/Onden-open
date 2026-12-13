@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
-import { focusOfDay } from "../modules/tasks/focus.js";
+import { editFocus, endFocus, focusOfDay, startFocus } from "../modules/tasks/focus.js";
 import { removeActor } from "../services/actors.js";
 import type { ChangeBundle } from "../spine/snapshotSql.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -145,6 +145,69 @@ describe.skipIf(!isTestDb)("the tables a snapshot carried with genesis stamps on
       // what the day's view calls running (modules/tasks/focus.ts): the later one
       expect(await onNode(p.node, async () => (await focusOfDay(p.owner, {})).running?.id)).toBe(r2);
     }
+  }, 600_000);
+
+  // A60 (sync-stage1-remaining 2026-12-09; README「接上傳輸前必須完成」, PR #1992 round 2 point 5): the same person began a focus record on each device.
+  // Decision 4.4 (rules/focus.ts): both stay, the earlier one counts as ended when the later one began. The day's list, a new start, ending either one and the
+  // line written into the day's note all follow that view.
+  it("focus_sessions: two records one person began on two devices read, end and start again by decision 4.4 (the earlier ends where the later began)", async () => {
+    const { a, b } = await pair();
+    const [r1, r2] = [randomUUID(), randomUUID()];
+    const start = (p: Peer, id: string, minutesAgo: number) => onNode(p.node, () => startFocus(p.owner, { id, started_at: new Date(Date.now() - minutesAgo * 60_000).toISOString() }));
+    const first = await start(a, r1, 40), second = await start(b, r2, 15);
+    await settle(a, b, "two running records");
+    for (const p of [a, b]) {
+      const day = await onNode(p.node, () => focusOfDay(p.owner, {}));
+      expect(day.running?.id, `${p.name}: running`).toBe(r2);
+      expect(day.sessions.find((s) => s.id === r1)?.ended_at, `${p.name}: the earlier one in the day's list`).toBe(second.started_at);
+    }
+    // one is running (the later): a new start is refused as before
+    expect(await onNode(a.node, () => startFocus(a.owner, {}).then(() => null, (e: { error?: string }) => e.error))).toBe("focus_running");
+    // B ends the earlier one with a sentence for the day's note: it ends where the later one began, not now
+    const ended = await onNode(b.node, () => endFocus(b.owner, r1, { note: "讀完第三章", to_diary: true }));
+    expect(ended.ended_at).toBe(second.started_at);
+    // the length the end records (the event, and the line for the day's note is made from the same end): 25 minutes, not 40
+    expect(await one(b, `SELECT payload->>'ended_at' AS ended_at FROM domain_events WHERE event_type = 'FOCUS_ENDED' AND target_id = $1`, [r1])).toEqual({ ended_at: second.started_at });
+    expect(Date.parse(ended.ended_at!) - Date.parse(first.started_at)).toBeLessThan(26 * 60_000);
+    // A ends the later one: the earlier one (still without an end on A) does not come back as running, and a new one can begin there (the API and the
+    // trigger behind it, migration 298)
+    await onNode(a.node, () => endFocus(a.owner, r2, {}));
+    expect(await one(a, `SELECT ended_at FROM focus_sessions WHERE id = $1`, [r1])).toEqual({ ended_at: null });
+    const afterA = await onNode(a.node, () => focusOfDay(a.owner, {}));
+    expect(afterA.running).toBeNull();
+    expect(afterA.sessions.find((s) => s.id === r1)?.ended_at).toBe(second.started_at);
+    const next = await onNode(a.node, () => startFocus(a.owner, {}));
+    expect((await onNode(a.node, () => focusOfDay(a.owner, {}))).running?.id).toBe(next.id);
+    // control: while that one runs, a second start is still refused, by the API and by the trigger
+    expect(await onNode(a.node, () => startFocus(a.owner, {}).then(() => null, (e: { error?: string }) => e.error))).toBe("focus_running");
+    expect(await as(a, `INSERT INTO focus_sessions (id, workspace_id, actor_id, started_at) VALUES ($1, $2, $3, now())`, [randomUUID(), a.ws, a.owner.id]).then(() => null, (e: { code?: string }) => e.code)).toBe("23505");
+    // control: one record on one node still ends now when no end is sent
+    const before = Date.now();
+    const alone = await onNode(a.node, () => endFocus(a.owner, next.id, {}));
+    expect(Date.parse(alone.ended_at!)).toBeGreaterThanOrEqual(before - 1_000);
+    // B's end of the earlier one is its only write: it reaches A, no conflict, and nothing runs on either node
+    await settle(a, b, "all ended");
+    expect(await headsOf(a, "focus_sessions")).toBe(0);
+    for (const p of [a, b]) {
+      expect(await one(p, `SELECT ended_at, note FROM focus_sessions WHERE id = $1`, [r1]), p.name).toEqual({ ended_at: new Date(second.started_at), note: "讀完第三章" });
+      expect((await onNode(p.node, () => focusOfDay(p.owner, {}))).running, p.name).toBeNull();
+    }
+  }, 600_000);
+
+  it("focus_sessions: a record the view shows ended (4.4) has an end a person can move, as any ended record", async () => {
+    const { a, b } = await pair();
+    const [r1, r2] = [randomUUID(), randomUUID()];
+    await onNode(a.node, () => startFocus(a.owner, { id: r1, started_at: new Date(Date.now() - 40 * 60_000).toISOString() }));
+    const second = await onNode(b.node, () => startFocus(b.owner, { id: r2, started_at: new Date(Date.now() - 15 * 60_000).toISOString() }));
+    await settle(a, b, "two running records");
+    const earlier = new Date(Date.parse(second.started_at) - 5 * 60_000).toISOString();
+    // an end moved past where the next record began stays there
+    const past = new Date(Date.parse(second.started_at) + 5 * 60_000).toISOString();
+    expect(await onNode(a.node, () => editFocus(a.owner, r1, { ended_at: past }).then((x) => x.ended_at))).toBe(second.started_at);
+    expect(await onNode(a.node, () => editFocus(a.owner, r1, { ended_at: earlier }).then((x) => x.ended_at, (e: { error?: string }) => e.error))).toBe(earlier);
+    // control: the record still running in the view has no end to move
+    expect(await onNode(a.node, () => editFocus(a.owner, r2, { ended_at: earlier }).then(() => null, (e: { error?: string }) => e.error))).toBe("focus_still_running");
+    await settle(a, b, "the earlier one's end moved");
   }, 600_000);
 
   it("block_link_bindings: a link bound on one node names the same paragraph on the other; one link text bound to two paragraphs on two nodes ends the same on both, the other a head", async () => {
@@ -361,10 +424,10 @@ describe.skipIf(!isTestDb)("the tables a snapshot carried with genesis stamps on
   }, 600_000);
 
   // review of PR #1992, round 3, point 6: a person removed on the main server through the product's route (removeActor: their personal space is orphaned first, then
-  // the row goes and its memberships with it). PINNED (README 接上傳輸前必須完成, 「中心刪掉一個人」): the tombstones of the person's memberships of spaces the
-  // device's owner cannot read (the person's personal space, a space only they were in) reach the device as every gone row's stamps do (spine/stampedBundle.ts:
-  // "its stamps travel all the same"), so the device holds stamps naming spaces it does not hold, which the main server's owner-scoped view leaves out.
-  it.fails("actors, NOT SETTLED (membership tombstones of spaces the reader cannot read reach it): a person the device holds, removed on the main server by DELETE /api/actors/:id: both nodes end the same", async () => {
+  // the row goes and its memberships with it). The tombstones of the person's memberships of spaces the device's owner cannot read (the person's personal space, a
+  // space only they were in) are withheld from the device by their key, by a bundle and by the snapshot it joined from alike (snapshotTables.ts goneOutOfScopeSql), and
+  // a deleted row's JSON keys go with its delete on every node (migration 291): both nodes end the same (README 接上傳輸前必須完成, 「中心刪掉一個人」).
+  it("actors, removed: a person the device holds, removed on the main server by DELETE /api/actors/:id: both nodes end the same", async () => {
     const { a, b } = await pair();
     const friend = (await one<{ id: string }>(a, `SELECT id::text FROM actors WHERE workspace_id = $1 AND type = 'human' AND name = 'Friend'`, [a.ws]))!.id;
     expect(await one(b, `SELECT count(*)::int AS n FROM actors WHERE id = $1`, [friend])).toEqual({ n: 1 });

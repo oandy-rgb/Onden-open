@@ -133,3 +133,20 @@ export function chooseAnchorHead(unit: Unit, bodyHash: string, bodyLength: numbe
   for (const x of heads) for (const f of x.unit.anchors) if (!named.has(f.anchorId) && !(f.anchorId in words)) words[f.anchorId] = [f.quote, f.prefix, f.suffix];
   return here ? { text: here.text, hash: here.unit.hash, words } : { text: null, hash: heads[0]?.unit.hash ?? null, words };
 }
+
+/** Anchors two writes minted for one paragraph without seeing each other (sync-stage1-remaining A43): an anchor valid in one usable head of the note's anchors unit
+ *  and an anchor valid in another, with the same words (quote), where neither head names the other's anchor. Heads are writes no other write saw, so two anchors
+ *  of one device, or of a write that saw the other, are never twins: only devices that each tagged the same new paragraph make them. Pairs, each sorted, sorted. */
+export function concurrentTwinAnchors(unit: Unit): Array<[string, string]> {
+  const heads = usableHeads(unit);
+  const out = new Set<string>();
+  for (const [i, x] of heads.entries()) for (const y of heads.slice(i + 1)) {
+    const named = (h: UsableHead, id: string) => h.unit.anchors.some((f) => f.anchorId === id);
+    for (const fx of x.unit.anchors) for (const fy of y.unit.anchors) {
+      if (fx.anchorId === fy.anchorId || fx.status !== "valid" || fy.status !== "valid" || fx.quote === "" || fx.quote !== fy.quote) continue;
+      if (named(x, fy.anchorId) || named(y, fx.anchorId)) continue;
+      out.add(JSON.stringify([fx.anchorId, fy.anchorId].sort()));
+    }
+  }
+  return [...out].sort().map((p) => JSON.parse(p) as [string, string]);
+}

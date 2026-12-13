@@ -248,7 +248,9 @@ export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
 // stays a read of the whole table however large the table grows: a transaction that made N notes read N × N rows at its COMMIT, and so did N
 // one-note imports on one connection (issue #2001; versionCommitCost.integration.test.ts counts them). A large write plans each statement for the
 // tables as they are now (plan_cache_mode = force_custom_plan). Not every write: on PGlite (the desktop and the browser) planning every statement
-// of an ordinary save cost about 5 % of its time, so ordinary saves keep the cached plans. Three ways in, one setting:
+// of an ordinary save cost about 5 % of its time, so ordinary saves keep the cached plans; a workspace that grows one ordinary write at a time has
+// those plans made again by the ANALYZE that its growth triggers (an ANALYZE invalidates every connection's plans on that table: spine/senderStatistics.ts
+// refreshStatisticsOfGrowingTables). Three ways in, one setting:
 //   * withBulkWrites(fn): every write transaction fn begins, and the one it runs in (the import route, a backup restore);
 //   * planThisTransactionForTablesAsTheyAre(): the rest of the current transaction (a merge, spine/stampedImport.ts openMerge; a transaction that has
 //     minted many versions, spine/noteVersions.ts recordVersion);
@@ -263,7 +265,10 @@ export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
 // about to be new, and waiting would make a second large write wait for the first's COMMIT, or the merge's table-by-table ANALYZE and this list
 // wait for each other (largeWrites.integration.test.ts).
 const PLAN_FOR_TABLES_AS_THEY_ARE = "SET LOCAL plan_cache_mode = force_custom_plan";
-const ANALYZE_TABLES_OF_LARGE_WRITE = "ANALYZE (SKIP_LOCKED) content_nodes, node_attributes, note_link_index, node_edges, domain_events, note_versions, note_version_positions, note_version_events, sync_stamps";
+/** The tables a note write fills: their statistics are brought up to date by a large write (here) and, as a workspace grows one write at a time, by
+ *  spine/senderStatistics.ts refreshStatisticsOfGrowingTables. */
+export const TABLES_A_NOTE_WRITE_FILLS = ["content_nodes", "node_attributes", "note_link_index", "node_edges", "domain_events", "note_versions", "note_version_positions", "note_version_events", "sync_stamps", "blobs"] as const;
+const ANALYZE_TABLES_OF_LARGE_WRITE = `ANALYZE (SKIP_LOCKED) ${TABLES_A_NOTE_WRITE_FILLS.join(", ")}`;
 const bulkWrites = createContextSlot<{ transactions: number }>();
 
 /** Bring the statistics of the tables a note write fills up to date, inside the current transaction (see above). */
@@ -276,6 +281,11 @@ export async function analyzeTablesOfLargeWrite(): Promise<void> {
 export async function planThisTransactionForTablesAsTheyAre(): Promise<void> {
   requireTransaction("planThisTransactionForTablesAsTheyAre");
   await q(PLAN_FOR_TABLES_AS_THEY_ARE);
+}
+
+/** Whether this code runs inside withBulkWrites (which brings the statistics of the tables it fills up to date itself). */
+export function inBulkWrites(): boolean {
+  return bulkWrites.getStore() !== undefined;
 }
 
 /** Every write transaction `fn` begins (in the BEGIN's own round trip: a simple query, two statements), and the one it runs in if any, plans each

@@ -24,7 +24,7 @@ import { log } from "../logger.js";
 import { CodedStatusError } from "../statusError.js";
 import { requireOwnerPerson } from "../spine/authority.js";
 import { requireActor } from "../spine/mutate.js";
-import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
+import { SYNC_DATA_SHAPE_VERSION, mergeRulesOfShapes } from "../spine/syncDataShape.js";
 import { outerSealingProblem, type OuterSealing } from "../spine/spaceSealing.js";
 import type { ActorCtx } from "../types.js";
 import type { StampedPage, TableDigest } from "../spine/snapshotSql.js";
@@ -164,7 +164,7 @@ export async function importSnapshotStream(actor: ActorCtx, body: ReadableStream
         if (message.dataShape !== SYNC_DATA_SHAPE_VERSION) {
           throw joinRefused("join_data_shape", message.dataShape === undefined
             ? "the file does not say which data shape it has, so it was not made by a version that can be read here"
-            : `the file has data shape ${String(message.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION}: make the file again on a device with the same version`, 409);
+            : `the file has data shape ${String(message.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION} (${mergeRulesOfShapes(message.dataShape)}): make the file again on a device with the same version`, 409);
         }
         // which sealed spaces the file holds (spine/spaceSealing.ts): none, or it is not taken; the key is there in every file of this data shape
         const sealing = outerSealingProblem(message);

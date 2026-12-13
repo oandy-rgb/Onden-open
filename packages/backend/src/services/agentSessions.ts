@@ -40,7 +40,9 @@ import { randomUUID } from "node:crypto";
 import { AI_MENTION_ALIAS, findMentions, isMentionHandle, normalizeText, parseMention, type Mention, type MentionTarget, cutToUnits } from "@onden/markdown";
 import { ensureBlockAnchor, noteAnchorRanges } from "./blockAnchors/index.js";
 import { shownBlocksOf } from "./shownBody.js";
-import { getWorkspaceId, q, withSavepoint, withTransaction } from "../db.js";
+import { sql } from "kysely";
+import { getWorkspaceId, withSavepoint, withTransaction } from "../db.js";
+import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { config } from "../config.js";
 import { AuthorityError, isWorkspaceOwner, reviewAuthority } from "../spine/authority.js";
@@ -127,20 +129,21 @@ export async function configureRunner(
     authority: { kind: "principal_admin" },
     event: { type: "AGENT_RUNNER_CONFIGURED", targetType: "actor", targetId: agentActorId, payload: { handle: config.handle } },
     apply: async () => {
-      const agent = await q(`SELECT 1 FROM actors WHERE id = $1 AND workspace_id = $2 AND type = 'agent'`, [agentActorId, workspaceId]);
-      if (agent.rows.length === 0) throw new AgentSessionError("invalid_runner", "not an agent of this workspace", 422);
-      const clash = await q(`SELECT 1 FROM agent_runners WHERE workspace_id = $1 AND handle = $2 AND actor_id <> $3`, [workspaceId, config.handle, agentActorId]);
-      if (clash.rows.length > 0) throw new AgentSessionError("handle_taken", "another agent already uses this handle", 409);
-      const r = await q<AgentRunner>(
-        `INSERT INTO agent_runners (actor_id, workspace_id, handle, max_concurrent, max_per_hour, timeout_seconds)
-         VALUES ($1, $2, $3, COALESCE($4, 2), COALESCE($5, 30), COALESCE($6, 600))
+      const agent = await db.selectFrom("actors").select(sql<number>`1`.as("one"))
+        .where("id", "=", agentActorId).where("workspace_id", "=", workspaceId).where("type", "=", "agent").execute();
+      if (agent.length === 0) throw new AgentSessionError("invalid_runner", "not an agent of this workspace", 422);
+      const clash = await db.selectFrom("agent_runners").select(sql<number>`1`.as("one"))
+        .where("workspace_id", "=", workspaceId).where("handle", "=", config.handle).where("actor_id", "<>", agentActorId).execute();
+      if (clash.length > 0) throw new AgentSessionError("handle_taken", "another agent already uses this handle", 409);
+      // A limit left out keeps its stored value (a new runner: the default). RUNNER_COLS: the runner as AgentRunner reads it.
+      const maxConcurrent = config.maxConcurrent ?? null, maxPerHour = config.maxPerHour ?? null, timeoutSeconds = config.timeoutSeconds ?? null;
+      const r = await sql<AgentRunner>`INSERT INTO agent_runners (actor_id, workspace_id, handle, max_concurrent, max_per_hour, timeout_seconds)
+         VALUES (${agentActorId}, ${workspaceId}, ${config.handle}, COALESCE(${maxConcurrent}, 2), COALESCE(${maxPerHour}, 30), COALESCE(${timeoutSeconds}, 600))
          ON CONFLICT (actor_id) DO UPDATE SET handle = EXCLUDED.handle,
-           max_concurrent = COALESCE($4, agent_runners.max_concurrent),
-           max_per_hour = COALESCE($5, agent_runners.max_per_hour),
-           timeout_seconds = COALESCE($6, agent_runners.timeout_seconds)
-         RETURNING ${RUNNER_COLS}`,
-        [agentActorId, workspaceId, config.handle, config.maxConcurrent ?? null, config.maxPerHour ?? null, config.timeoutSeconds ?? null],
-      );
+           max_concurrent = COALESCE(${maxConcurrent}, agent_runners.max_concurrent),
+           max_per_hour = COALESCE(${maxPerHour}, agent_runners.max_per_hour),
+           timeout_seconds = COALESCE(${timeoutSeconds}, agent_runners.timeout_seconds)
+         RETURNING ${sql.raw(RUNNER_COLS)}`.execute(db);
       return r.rows[0]!;
     },
   });
@@ -160,15 +163,13 @@ export async function setRunnerEnabled(
     authority: { kind: "principal_admin" },
     event: { type: "AGENT_RUNNER_TOGGLED", targetType: "actor", targetId: agentActorId, payload: { enabled } },
     apply: async () => {
-      const r = await q<AgentRunner>(`UPDATE agent_runners SET enabled = $3 WHERE workspace_id = $1 AND actor_id = $2 RETURNING ${RUNNER_COLS}`,
-        [workspaceId, agentActorId, enabled]);
+      const r = await sql<AgentRunner>`UPDATE agent_runners SET enabled = ${enabled} WHERE workspace_id = ${workspaceId} AND actor_id = ${agentActorId} RETURNING ${sql.raw(RUNNER_COLS)}`.execute(db);
       if (!r.rows[0]) throw new AgentSessionError("unknown_agent", "this agent has no @handle yet", 404);
       let cancelled = 0;
       if (!enabled) {
-        const open = await q<{ id: string }>(
-          `SELECT id::text FROM agent_sessions WHERE agent_actor_id = $1 AND status = ANY($2::text[]) ORDER BY created_at FOR UPDATE`,
-          [agentActorId, OPEN]);
-        for (const row of open.rows) {
+        const open = await db.selectFrom("agent_sessions").select("id")
+          .where("agent_actor_id", "=", agentActorId).where(sql<boolean>`status = ANY(${OPEN}::text[])`).orderBy("created_at").forUpdate().execute();
+        for (const row of open) {
           if (await closeSession(workspaceId, row.id, "cancelled", { failCode: "agent_disabled", endedBy: actor.id })) cancelled++;
         }
       }
@@ -180,9 +181,8 @@ export async function setRunnerEnabled(
 /** The agents with an @handle, for the owner's settings. */
 export async function listRunners(workspaceId: string, { actor }: { actor: ActorCtx }): Promise<Array<AgentRunner & { name: string }>> {
   if (!(await isWorkspaceOwner(actor))) throw new AuthorityError("principal_admin", "only the workspace owner manages agent runners");
-  return (await q<AgentRunner & { name: string }>(
-    `SELECT r.*, a.name FROM (SELECT ${RUNNER_COLS} FROM agent_runners) r JOIN actors a ON a.id = r.actor_id::uuid
-      WHERE r.workspace_id = $1 ORDER BY r.handle`, [workspaceId])).rows;
+  return (await sql<AgentRunner & { name: string }>`SELECT r.*, a.name FROM (SELECT ${sql.raw(RUNNER_COLS)} FROM agent_runners) r JOIN actors a ON a.id = r.actor_id::uuid
+      WHERE r.workspace_id = ${workspaceId} ORDER BY r.handle`.execute(db)).rows;
 }
 
 // ── ending a session (the one place status becomes terminal) ────────────────
@@ -190,10 +190,10 @@ export async function listRunners(workspaceId: string, { actor }: { actor: Actor
 /** Fail every open session past its deadline (queued ones nobody claimed too).
  *  Run by the sweep in index.ts. Returns how many it ended. */
 export async function expireOverdue(): Promise<number> {
-  const overdue = await q<{ id: string; workspace_id: string }>(
-    `SELECT id::text, workspace_id::text FROM agent_sessions WHERE status = ANY($1::text[]) AND deadline_at < now()`, [OPEN]);
+  const overdue = await db.selectFrom("agent_sessions").select(["id", "workspace_id"])
+    .where(sql<boolean>`status = ANY(${OPEN}::text[])`).where("deadline_at", "<", sql<Date>`now()`).execute();
   let ended = 0;
-  for (const row of overdue.rows) {
+  for (const row of overdue) {
     if (await closeSession(row.workspace_id, row.id, "failed", { failCode: "timed_out" })) ended++;
   }
   return ended;
@@ -211,29 +211,27 @@ class ExistingSession extends Error {
  *  spends, proposal §4.4). */
 export async function mayDirect(initiator: ActorCtx, agentActorId: string): Promise<boolean> {
   if (await isWorkspaceOwner(initiator)) return true;
-  const issued = await q(
-    `SELECT 1 FROM agent_tokens WHERE actor_id = $1 AND issued_by = $2 AND session_id IS NULL AND revoked_at IS NULL
-        AND (expires_at IS NULL OR expires_at > now()) LIMIT 1`,
-    [agentActorId, initiator.id]);
-  return issued.rows.length > 0;
+  const issued = await db.selectFrom("agent_tokens").select(sql<number>`1`.as("one"))
+    .where("actor_id", "=", agentActorId).where("issued_by", "=", initiator.id).where("session_id", "is", null).where("revoked_at", "is", null)
+    .where((eb) => eb.or([eb("expires_at", "is", null), eb("expires_at", ">", sql<Date>`now()`)]))
+    .limit(1).execute();
+  return issued.length > 0;
 }
 
 /** The agent can write in the note's space and that space lets external AI in:
  *  the same two facts a session token's reach rests on (spaceScope.ts). */
 export async function agentCanWriteSpace(agentActorId: string, spaceId: string): Promise<boolean> {
-  const r = await q(
-    `SELECT 1 FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
-      WHERE m.actor_id = $1 AND m.space_id = $2 AND m.permission = 'edit'
-        AND s.capabilities->>'external_ai' = 'true'`,
-    [agentActorId, spaceId]);
-  return r.rows.length > 0;
+  const r = await db.selectFrom("space_members as m")
+    .innerJoin("spaces as s", (join) => join.onRef("s.id", "=", "m.space_id").on("s.deleted_at", "is", null))
+    .select(sql<number>`1`.as("one"))
+    .where("m.actor_id", "=", agentActorId).where("m.space_id", "=", spaceId).where("m.permission", "=", "edit")
+    .where(sql<boolean>`s.capabilities->>'external_ai' = 'true'`).execute();
+  return r.length > 0;
 }
 
 async function latestSession(workspaceId: string, nodeId: string, anchor: string): Promise<AgentSession | null> {
-  return (await q<AgentSession>(
-    `SELECT ${SESSION_COLS} FROM agent_sessions s
-      WHERE s.workspace_id = $1 AND s.node_id = $2 AND s.anchor_block_id = $3 ORDER BY s.revision DESC LIMIT 1`,
-    [workspaceId, nodeId, anchor])).rows[0] ?? null;
+  return (await sql<AgentSession>`SELECT ${sql.raw(SESSION_COLS)} FROM agent_sessions s
+      WHERE s.workspace_id = ${workspaceId} AND s.node_id = ${nodeId} AND s.anchor_block_id = ${anchor} ORDER BY s.revision DESC LIMIT 1`.execute(db)).rows[0] ?? null;
 }
 
 export type StartInput = {
@@ -324,9 +322,8 @@ async function anchorForMention(workspaceId: string, nodeId: string, target: Men
  *  actor re-read). Throws ExistingSession to discard its own STARTED event. */
 async function createSession(workspaceId: string, input: StartInput, rootEventId: string): Promise<AgentSession> {
   const { actor, nodeId, target } = input;
-  const note = (await q<{ id: string; space_id: string; markdown: string }>(
-    `SELECT id::text, space_id::text, markdown FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()} FOR UPDATE`, [workspaceId, nodeId])).rows[0];
+  const note = (await sql<{ id: string; space_id: string; markdown: string }>`SELECT id::text, space_id::text, markdown FROM content_nodes
+      WHERE workspace_id = ${workspaceId} AND id = ${nodeId} AND ${sql.raw(liveNodeSql())} FOR UPDATE`.execute(db)).rows[0];
   if (!note) throw new AgentSessionError("not_found", "note not found", 404);
 
   // the mention as the person sees it: on the text the note shows, with its anchors there (shownBody.ts)
@@ -355,9 +352,9 @@ async function createSession(workspaceId: string, input: StartInput, rootEventId
   // One mention, one session: an existing block id with a session answers it.
   const prior = mention.blockId ? await latestSession(workspaceId, nodeId, mention.blockId) : null;
   if (prior && !input.resend) throw new ExistingSession(prior);
-  const recent = await q<{ n: number }>(
-    `SELECT count(*)::int AS n FROM agent_sessions WHERE agent_actor_id = $1 AND created_at > now() - interval '1 hour'`, [runner.actor_id]);
-  if (recent.rows[0]!.n >= runner.max_per_hour) {
+  const recent = await db.selectFrom("agent_sessions").select(sql<number>`count(*)::int`.as("n"))
+    .where("agent_actor_id", "=", runner.actor_id).where("created_at", ">", sql<Date>`now() - interval '1 hour'`).executeTakeFirstOrThrow();
+  if (recent.n >= runner.max_per_hour) {
     throw new AgentSessionError("agent_rate_limited", `@${mention.handle} reached ${runner.max_per_hour} sessions in the last hour`, 429);
   }
 
@@ -368,25 +365,24 @@ async function createSession(workspaceId: string, input: StartInput, rootEventId
   if (!anchor) throw new AgentSessionError("mention_not_found", "no paragraph to anchor the @mention to", 404);
 
   if (prior) {
-    for (const open of (await q<{ id: string }>(
-      `SELECT id::text FROM agent_sessions WHERE workspace_id = $1 AND node_id = $2 AND anchor_block_id = $3 AND status = ANY($4::text[]) FOR UPDATE`,
-      [workspaceId, nodeId, anchor, OPEN])).rows) {
+    for (const open of await db.selectFrom("agent_sessions").select("id")
+      .where("workspace_id", "=", workspaceId).where("node_id", "=", nodeId).where("anchor_block_id", "=", anchor)
+      .where(sql<boolean>`status = ANY(${OPEN}::text[])`).forUpdate().execute()) {
       await closeSession(workspaceId, open.id, "cancelled", { failCode: "superseded", endedBy: actor.id });
     }
   }
-  const parent = (await q<{ id: string }>(
-    `SELECT id::text FROM agent_sessions WHERE workspace_id = $1 AND node_id = $2 AND status = 'completed' ORDER BY created_at DESC LIMIT 1`,
-    [workspaceId, nodeId])).rows[0];
+  const parent = await db.selectFrom("agent_sessions").select("id")
+    .where("workspace_id", "=", workspaceId).where("node_id", "=", nodeId).where("status", "=", "completed")
+    .orderBy("created_at", "desc").limit(1).executeTakeFirst();
 
-  const created = await q<AgentSession>(
-    `INSERT INTO agent_sessions AS s
+  // RETURNING SESSION_COLS (the `s.` columns AgentSession reads), so the table carries the alias s.
+  const created = await sql<AgentSession>`INSERT INTO agent_sessions AS s
        (workspace_id, agent_actor_id, initiator_id, node_id, space_id, anchor_block_id, revision, parent_session_id,
         prompt, lead_in, skill_node_id, root_event_id, deadline_at, runtime, model, write_mode)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::bigint, now() + make_interval(secs => $13), $14, $15, $16)
-     RETURNING ${SESSION_COLS}`,
-    [workspaceId, runner.actor_id, actor.id, nodeId, note.space_id, anchor, (prior?.revision ?? 0) + 1, parent?.id ?? null,
-      mention.prompt, mention.leadIn, skillNodeId, rootEventId, runner.timeout_seconds,
-      runtime, model, runtime === "api" ? "suggest" : "apply"]);
+     VALUES (${workspaceId}, ${runner.actor_id}, ${actor.id}, ${nodeId}, ${note.space_id}, ${anchor}, ${(prior?.revision ?? 0) + 1}, ${parent?.id ?? null},
+       ${mention.prompt}, ${mention.leadIn}, ${skillNodeId}, ${rootEventId}::bigint, now() + make_interval(secs => ${runner.timeout_seconds}),
+       ${runtime}, ${model}, ${runtime === "api" ? "suggest" : "apply"})
+     RETURNING ${sql.raw(SESSION_COLS)}`.execute(db);
   // Hand it over inside this transaction: the hand-over commits or rolls back with the session.
   await runtimeFor(runtime).dispatch(created.rows[0]!);
   return created.rows[0]!;
@@ -406,13 +402,11 @@ function assertSessionActor(actor: ActorCtx, session: AgentSession): void {
  *  (attempt increases; the caller revokes the previous session token). Null:
  *  already taken by someone else, or no longer open. */
 export async function markDelivered(sessionId: string, runnerTokenId: string): Promise<AgentSession | null> {
-  const r = await q<AgentSession>(
-    `UPDATE agent_sessions s SET status = 'delivered', attempt = s.attempt + 1, claimed_by_token_id = $2,
+  const r = await sql<AgentSession>`UPDATE agent_sessions s SET status = 'delivered', attempt = s.attempt + 1, claimed_by_token_id = ${runnerTokenId},
             delivered_at = COALESCE(s.delivered_at, now())
-      WHERE s.id = $1 AND s.deadline_at > now()
-        AND (s.status = 'queued' OR (s.status = 'delivered' AND s.claimed_by_token_id = $2))
-      RETURNING ${SESSION_COLS}`,
-    [sessionId, runnerTokenId]);
+      WHERE s.id = ${sessionId} AND s.deadline_at > now()
+        AND (s.status = 'queued' OR (s.status = 'delivered' AND s.claimed_by_token_id = ${runnerTokenId}))
+      RETURNING ${sql.raw(SESSION_COLS)}`.execute(db);
   return r.rows[0] ?? null;
 }
 
@@ -431,18 +425,16 @@ export async function appendEvent(
   const body = entry.kind === "action"
     ? { tool: cutToUnits(entry.tool ?? "", 100), target_id: cutToUnits(entry.targetId ?? "", 100) }
     : { text: cutToUnits(entry.text ?? "", LOG_TEXT_MAX) };
-  const inserted = await q(
-    `INSERT INTO agent_session_events (session_id, seq, kind, body) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (session_id, seq) DO NOTHING RETURNING seq`,
-    [sessionId, entry.seq, entry.kind, body]);
+  const inserted = await db.insertInto("agent_session_events").values({ session_id: sessionId, seq: entry.seq, kind: entry.kind, body })
+    .onConflict((oc) => oc.columns(["session_id", "seq"]).doNothing()).returning("seq").execute();
   let status = session.status;
   if (entry.kind === "ack") {
-    const moved = await q<{ status: SessionStatus }>(
-      `UPDATE agent_sessions SET status = 'running', acked_at = now() WHERE id = $1 AND status = 'delivered' RETURNING status`, [sessionId]);
-    if (moved.rows[0]) status = "running";
+    const moved = await db.updateTable("agent_sessions").set({ status: "running", acked_at: sql<Date>`now()` })
+      .where("id", "=", sessionId).where("status", "=", "delivered").returning("status").executeTakeFirst();
+    if (moved) status = "running";
     if (session.runtime === "mcp") ensureLive(sessionId);
   }
-  const deduped = (inserted.rowCount ?? 0) === 0;
+  const deduped = inserted.length === 0;
   if (!deduped && session.runtime === "mcp") {
     if (entry.kind === "action") {
       ensureLive(sessionId);
@@ -459,10 +451,11 @@ export async function appendEvent(
   return { status, deduped };
 }
 
-export type SessionLogEntry = { seq: number; kind: LogKind; body: Record<string, unknown>; created_at: string };
+export type SessionLogEntry = { seq: number; kind: LogKind; body: Record<string, unknown>; created_at: Date };
 export async function sessionLog(sessionId: string): Promise<SessionLogEntry[]> {
-  return (await q<SessionLogEntry>(
-    `SELECT seq, kind, body, created_at FROM agent_session_events WHERE session_id = $1 ORDER BY seq`, [sessionId])).rows;
+  return (await db.selectFrom("agent_session_events").select(["seq", "kind", "body", "created_at"])
+    .where("session_id", "=", sessionId).orderBy("seq").execute())
+    .map((r) => ({ ...r, kind: r.kind as LogKind, body: r.body as Record<string, unknown> }));
 }
 
 const FAIL_CODE = /^[a-z][a-z0-9_]{0,39}$/;
@@ -516,7 +509,7 @@ export async function finish(sessionId: string, input: FinishInput): Promise<Fin
     // session and the person decides whether it goes in (a suggestion). An answer in the
     // info panel always waits there, whatever the agent is set to: it was never an @mention reply.
     if (session.kind === "panel_chat" || input.actor.tokenScope?.writeMode === "suggest") {
-      await q(`UPDATE agent_sessions SET reply_markdown = $2 WHERE id = $1`, [sessionId, text]);
+      await db.updateTable("agent_sessions").set({ reply_markdown: text }).where("id", "=", sessionId).execute();
       const done = await closeSession(workspaceId, sessionId, "completed");
       if (!done) throw new AgentSessionError("session_ended", "session ended while finishing", 409);
       return { session: { ...done, reply_markdown: text }, replayed: false };
@@ -564,8 +557,7 @@ function withReplyBlock(
 async function writeReply(session: AgentSession, actor: ActorCtx, markdown: string): Promise<string | null> {
   const { workspace_id: workspaceId, node_id: nodeId, anchor_block_id: anchor } = session;
   if (!anchor) throw new AgentSessionError("mention_not_found", "this session has no @mention to answer under", 404);
-  const locked = (await q<{ id: string }>(
-    `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()} FOR UPDATE`, [workspaceId, nodeId])).rows[0];
+  const locked = (await sql<{ id: string }>`SELECT id::text FROM content_nodes WHERE workspace_id = ${workspaceId} AND id = ${nodeId} AND ${sql.raw(liveNodeSql())} FOR UPDATE`.execute(db)).rows[0];
   // the reply goes into the text the note shows (shownBody.ts), found by the anchors there; the save is over that text (its base)
   const note = locked ? await shownBlocksOf(workspaceId, nodeId) : null;
   if (!note) throw new NodeUpdateError("node not found", 404);
@@ -599,8 +591,7 @@ export async function insertReplyAsSuggestion(sessionId: string, { actor }: { ac
   const session = await sessionView(sessionId, { actor });
   if (session.status !== "completed" || !session.reply_markdown) return { suggestionId: null };
   const workspaceId = session.workspace_id;
-  const live = (await q<{ id: string }>(
-    `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [workspaceId, session.node_id])).rows[0];
+  const live = (await sql<{ id: string }>`SELECT id::text FROM content_nodes WHERE workspace_id = ${workspaceId} AND id = ${session.node_id} AND ${sql.raw(liveNodeSql())}`.execute(db)).rows[0];
   const note = live ? await shownBlocksOf(workspaceId, session.node_id) : null; // what the note shows, and its anchors there (shownBody.ts)
   if (!note) throw new AgentSessionError("not_found", "note not found", 404);
   if (!session.anchor_block_id) throw new AgentSessionError("mention_not_found", "this session has no @mention to answer under", 404);
@@ -620,16 +611,13 @@ export async function insertReplyAsSuggestion(sessionId: string, { actor }: { ac
 async function approveIfReplyOnly(session: AgentSession, replyEventId: string): Promise<void> {
   if (!session.root_event_id) return;
   const chain = (await eventChain(session.workspace_id, session.root_event_id)).map((e) => e.id);
-  const others = await q(
-    `SELECT 1 FROM domain_events e LEFT JOIN event_reviews r ON r.event_id = e.id
-      WHERE e.id = ANY($1::bigint[]) AND e.id <> $2::bigint AND e.actor_type = 'ai_agent'
-        AND e.event_type <> ALL($3::text[]) AND r.event_id IS NULL LIMIT 1`,
-    [chain, replyEventId, AUDIT_EVENT_TYPES]);
+  const others = await sql`SELECT 1 FROM domain_events e LEFT JOIN event_reviews r ON r.event_id = e.id
+      WHERE e.id = ANY(${chain}::bigint[]) AND e.id <> ${replyEventId}::bigint AND e.actor_type = 'ai_agent'
+        AND e.event_type <> ALL(${AUDIT_EVENT_TYPES}::text[]) AND r.event_id IS NULL LIMIT 1`.execute(db);
   if (others.rows.length > 0) return;
-  await q(
-    `INSERT INTO event_reviews (event_id, workspace_id, decision, reviewed_by, note)
-     VALUES ($1::bigint, $2, 'approved', $3, 'session_reply') ON CONFLICT (event_id) DO NOTHING`,
-    [replyEventId, session.workspace_id, session.initiator_id]);
+  await db.insertInto("event_reviews").values({
+    event_id: sql<string>`${replyEventId}::bigint`, workspace_id: session.workspace_id, decision: "approved", reviewed_by: session.initiator_id, note: "session_reply",
+  }).onConflict((oc) => oc.column("event_id").doNothing()).execute();
 }
 
 
@@ -654,13 +642,11 @@ export async function pendingSessions(actor: ActorCtx): Promise<PendingSession[]
   assertRunnerActor(actor);
   const runner = await loadRunner(await getWorkspaceId(), { actorId: actor.id });
   if (!agentSessionsEnabled() || !runner || !runnerAvailable(runner)) return [];
-  const r = await q<PendingSession & { prompt: string }>(
-    `SELECT s.id::text, s.node_id::text, s.anchor_block_id, s.revision, s.status, s.prompt, s.created_at, s.deadline_at, s.attempt
+  const r = await sql<PendingSession & { prompt: string }>`SELECT s.id::text, s.node_id::text, s.anchor_block_id, s.revision, s.status, s.prompt, s.created_at, s.deadline_at, s.attempt
        FROM agent_sessions s
-      WHERE s.agent_actor_id = $1 AND s.deadline_at > now() AND s.runtime <> 'api'
-        AND (s.status = 'queued' OR (s.status = 'delivered' AND s.claimed_by_token_id = $2))
-      ORDER BY s.created_at LIMIT 20`,
-    [actor.id, actor.tokenScope!.tokenId]);
+      WHERE s.agent_actor_id = ${actor.id} AND s.deadline_at > now() AND s.runtime <> 'api'
+        AND (s.status = 'queued' OR (s.status = 'delivered' AND s.claimed_by_token_id = ${actor.tokenScope!.tokenId}))
+      ORDER BY s.created_at LIMIT 20`.execute(db);
   return r.rows.map(({ prompt, ...row }) => ({ ...row, prompt_preview: cutToUnits(prompt, 80) }));
 }
 
@@ -707,17 +693,16 @@ export async function claimSession(sessionId: string, { actor }: { actor: ActorC
     await closeSession(workspaceId, sessionId, "failed", { failCode: "space_unavailable" });
     throw new AgentSessionError("space_unavailable", "the agent can no longer write in this note's space", 409);
   }
-  const busy = await q<{ n: number }>(
-    `SELECT count(*)::int AS n FROM agent_sessions WHERE agent_actor_id = $1 AND status IN ('delivered','running') AND id <> $2`,
-    [actor.id, sessionId]);
-  if (busy.rows[0]!.n >= runner.max_concurrent) {
+  const busy = await db.selectFrom("agent_sessions").select(sql<number>`count(*)::int`.as("n"))
+    .where("agent_actor_id", "=", actor.id).where("status", "in", ["delivered", "running"]).where("id", "<>", sessionId).executeTakeFirstOrThrow();
+  if (busy.n >= runner.max_concurrent) {
     throw new AgentSessionError("too_many_running", `${runner.max_concurrent} sessions are already running`, 429);
   }
 
   const taken = await withTransaction(async () => {
     const delivered = await markDelivered(sessionId, actor.tokenScope!.tokenId);
     if (!delivered) return null;
-    await q(`UPDATE agent_tokens SET revoked_at = now() WHERE session_id = $1 AND revoked_at IS NULL`, [sessionId]);
+    await db.updateTable("agent_tokens").set({ revoked_at: sql<Date>`now()` }).where("session_id", "=", sessionId).where("revoked_at", "is", null).execute();
     const token = await createToken(actor.id, {
       name: `session ${sessionId}`,
       access: actor.tokenScope!.access, allowedTools: actor.tokenScope!.allowedTools,
@@ -788,7 +773,7 @@ export async function sessionView(sessionId: string, { actor }: { actor: ActorCt
     && await canReadNode(actor, session.node_id);
   if (!session || !visible) throw new AgentSessionError("not_found", "session not found", 404);
   const runner = await loadRunner(session.workspace_id, { actorId: session.agent_actor_id });
-  const agentName = (await q<{ name: string }>(`SELECT name FROM actors WHERE id = $1`, [session.agent_actor_id])).rows[0]?.name ?? null;
+  const agentName = (await db.selectFrom("actors").select("name").where("id", "=", session.agent_actor_id).executeTakeFirst())?.name ?? null;
   return { ...session, agent_handle: runner?.handle ?? null, agent_name: agentName, log: await sessionLog(sessionId) };
 }
 
@@ -800,13 +785,12 @@ export type SessionBrief = AgentSession & { agent_handle: string | null; agent_n
 export async function sessionsForNode(workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx }): Promise<SessionBrief[]> {
   if (actor.tokenScope || !(await canReadNode(actor, nodeId))) throw new AgentSessionError("not_found", "note not found", 404);
   const owner = await isWorkspaceOwner(actor);
-  const rows = await q<SessionBrief>(
-    `SELECT DISTINCT ON (s.anchor_block_id) ${SESSION_COLS}, r.handle AS agent_handle, a.name AS agent_name
+  const rows = await sql<SessionBrief>`SELECT DISTINCT ON (s.anchor_block_id) ${sql.raw(SESSION_COLS)}, r.handle AS agent_handle, a.name AS agent_name
        FROM agent_sessions s
        LEFT JOIN agent_runners r ON r.actor_id = s.agent_actor_id
        LEFT JOIN actors a ON a.id = s.agent_actor_id
-      WHERE s.workspace_id = $1 AND s.node_id = $2 AND ($3::boolean OR s.initiator_id = $4)
-      ORDER BY s.anchor_block_id, s.revision DESC`, [workspaceId, nodeId, owner, actor.id]);
+      WHERE s.workspace_id = ${workspaceId} AND s.node_id = ${nodeId} AND (${owner}::boolean OR s.initiator_id = ${actor.id})
+      ORDER BY s.anchor_block_id, s.revision DESC`.execute(db);
   return rows.rows;
 }
 
@@ -815,9 +799,8 @@ export type Mentionable = { actor_id: string; handle: string; name: string; avai
 /** Every agent with a handle, oldest agent first, each with why sending to it
  *  would not work now (the three checks startSession makes), null when it would. */
 async function runnersFor(workspaceId: string, actor: ActorCtx, spaceId: string): Promise<Array<{ runner: AgentRunner; name: string; reason: Mentionable["reason"] }>> {
-  const runners = await q<AgentRunner & { name: string }>(
-    `SELECT r.*, a.name FROM (SELECT ${RUNNER_COLS} FROM agent_runners) r JOIN actors a ON a.id = r.actor_id::uuid
-      WHERE r.workspace_id = $1 ORDER BY a.created_at, r.handle`, [workspaceId]);
+  const runners = await sql<AgentRunner & { name: string }>`SELECT r.*, a.name FROM (SELECT ${sql.raw(RUNNER_COLS)} FROM agent_runners) r JOIN actors a ON a.id = r.actor_id::uuid
+      WHERE r.workspace_id = ${workspaceId} ORDER BY a.created_at, r.handle`.execute(db);
   const out: Array<{ runner: AgentRunner; name: string; reason: Mentionable["reason"] }> = [];
   for (const runner of runners.rows) {
     const reason = !runnerAvailable(runner) || !agentSessionsEnabled() ? "disabled"
@@ -846,7 +829,7 @@ async function resolveMentionRunner(workspaceId: string, handle: string, { actor
  *  (null when the space has no agent at all). */
 export async function mentionablesFor(workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx }): Promise<{ agents: Mentionable[]; defaultActorId: string | null }> {
   if (actor.tokenScope || !(await canReadNode(actor, nodeId))) throw new AgentSessionError("not_found", "note not found", 404);
-  const note = (await q<{ space_id: string }>(`SELECT space_id::text FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`, [workspaceId, nodeId])).rows[0];
+  const note = (await sql<{ space_id: string }>`SELECT space_id::text FROM content_nodes WHERE workspace_id = ${workspaceId} AND id = ${nodeId} AND ${sql.raw(liveNodeSql())}`.execute(db)).rows[0];
   if (!note) throw new AgentSessionError("not_found", "note not found", 404);
   const rows = await runnersFor(workspaceId, actor, note.space_id);
   const named = rows.find((r) => r.runner.handle === AI_MENTION_ALIAS);
@@ -881,10 +864,9 @@ export async function revertSession(sessionId: string, { actor }: { actor: Actor
 async function revertChainWrites(session: SessionView, actor: ActorCtx): Promise<RevertResult> {
   if (!session.root_event_id) return { reverted: 0, skipped: [] };
   const chain = (await eventChain(session.workspace_id, session.root_event_id)).map((e) => e.id);
-  const written = await q<{ id: string; target_type: string; target_id: string; actor_id: string; payload: Record<string, unknown> | null; tx_meta: unknown }>(
-    `SELECT id::text, target_type, target_id, actor_id, payload, tx_meta FROM domain_events
-      WHERE id = ANY($1::bigint[]) AND actor_type = 'ai_agent' AND event_type <> ALL($2::text[]) ORDER BY domain_events.id`,
-    [chain, AUDIT_EVENT_TYPES]);
+  const written = await sql<{ id: string; target_type: string; target_id: string; actor_id: string; payload: Record<string, unknown> | null; tx_meta: unknown }>`
+    SELECT id::text, target_type, target_id, actor_id, payload, tx_meta FROM domain_events
+      WHERE id = ANY(${chain}::bigint[]) AND actor_type = 'ai_agent' AND event_type <> ALL(${AUDIT_EVENT_TYPES}::text[]) ORDER BY domain_events.id`.execute(db);
   // The same visibility rule as the inbox: an event the person may not see is not theirs to undo.
   const audience = await eventAudience(actor, session.workspace_id, await readableNodeIdSet(actor, session.workspace_id));
   const members = written.rows.filter((e) => eventVisible(e, audience)).map((e) => e.id);
@@ -899,11 +881,12 @@ async function revertChainWrites(session: SessionView, actor: ActorCtx): Promise
 /** The suggestions of this session: pending places rejected, accepted places taken back. */
 async function revertSuggestions(session: SessionView, actor: ActorCtx): Promise<RevertResult> {
   const workspaceId = session.workspace_id;
-  const pending = await q<{ id: string }>(
-    `SELECT s.id::text FROM ai_edit_suggestions s
-      WHERE s.session_id = $1 AND EXISTS (SELECT 1 FROM ai_edit_suggestion_items i WHERE i.suggestion_id = s.id AND i.status = 'pending')`,
-    [session.id]);
-  for (const row of pending.rows) {
+  const pending = await db.selectFrom("ai_edit_suggestions as s").select("s.id")
+    .where("s.session_id", "=", session.id)
+    .where(({ exists, selectFrom }) => exists(selectFrom("ai_edit_suggestion_items as i").select(sql<number>`1`.as("one"))
+      .whereRef("i.suggestion_id", "=", "s.id").where("i.status", "=", "pending")))
+    .execute();
+  for (const row of pending) {
     try {
       await rejectSuggestionItems(workspaceId, { actor, suggestionId: row.id, itemIds: "all" });
     } catch (error) {
@@ -911,10 +894,9 @@ async function revertSuggestions(session: SessionView, actor: ActorCtx): Promise
       if (!(error instanceof AuthorityError || error instanceof ScopeError || (error instanceof CodedStatusError && error.status === 404))) throw error;
     }
   }
-  const accepted = await q<{ id: string; target_id: string }>(
-    `SELECT id::text, target_id FROM domain_events
-      WHERE workspace_id = $1 AND event_type = 'NODE_UPDATED' AND tx_meta->'suggested_by'->>'session_id' = $2
-        AND tx_meta->>'undoes_agent_run' IS NULL ORDER BY domain_events.id`, [workspaceId, session.id]);
+  const accepted = await sql<{ id: string; target_id: string }>`SELECT id::text, target_id FROM domain_events
+      WHERE workspace_id = ${workspaceId} AND event_type = 'NODE_UPDATED' AND tx_meta->'suggested_by'->>'session_id' = ${session.id}
+        AND tx_meta->>'undoes_agent_run' IS NULL ORDER BY domain_events.id`.execute(db);
   if (accepted.rows.length === 0) return { reverted: 0, skipped: [] };
   const nodeIds = [...new Set(accepted.rows.map((e) => e.target_id))];
   const outcome = await undoAgentRun(workspaceId, session.id, nodeIds, { actor });

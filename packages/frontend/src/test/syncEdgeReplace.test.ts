@@ -6,7 +6,7 @@ import type { AppliedSyncDelta } from "../lib/localDb";
 import type { Bootstrap, NodeEdge } from "../lib/api";
 import { applySyncDelta } from "../lib/data/storeOps";
 
-vi.mock("../lib/indexedDbStorage", () => ({ idbLoad: async () => null, idbSave: async () => {} }));
+vi.mock("../lib/indexedDbStorage", () => ({ idbIsStale: async () => false, idbLoad: async () => null, idbSave: async () => {} }));
 vi.mock("sql.js", async original => {
   const real = await original<typeof import("sql.js")>();
   return { default: () => real.default() };

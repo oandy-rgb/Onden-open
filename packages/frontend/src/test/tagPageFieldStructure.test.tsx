@@ -31,7 +31,7 @@ const nodes = [
 
 beforeEach(() => {
   resetAppState();
-  vi.mocked(tagSchemaWriter.update).mockReset().mockResolvedValue({ status: "synced" } as never);
+  vi.mocked(tagSchemaWriter.update).mockReset().mockResolvedValue({ status: "accepted" } as never);
   vi.mocked(api).mockReset().mockImplementation(async (path) => {
     if (path === "/api/tags") return [{ id: book.id, schema_fields: book.schema_fields, schema_behaviour: {} }] as never;
     if (path.endsWith("/delete-preview")) return { fields: [] } as never;

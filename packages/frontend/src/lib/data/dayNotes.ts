@@ -74,9 +74,9 @@ export type OpenToday = {
   create?: boolean | DayNoteSeed;
 };
 
-/** Today's note. `created`: this call started it — "synced" when the server
+/** Today's note. `created`: this call started it — "accepted" when the server
  *  accepted it, "queued" when it is durably queued (offline). */
-export type OpenedDayNote = { node: ContentNode; created: false } | { node: ContentNode; created: true; status: "synced" | "queued" };
+export type OpenedDayNote = { node: ContentNode; created: false } | { node: ContentNode; created: true; status: "accepted" | "queued" };
 
 /** openDay with something that is not a calendar date (YYYY-MM-DD). */
 export class InvalidDayNoteDateError extends Error {

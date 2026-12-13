@@ -27,8 +27,8 @@ function typeTag(text: string) {
 }
 
 beforeEach(() => {
-  vi.mocked(tagWriter.apply).mockReset().mockResolvedValue({ status: "synced", value: undefined });
-  vi.mocked(tagWriter.remove).mockReset().mockResolvedValue({ status: "synced", value: undefined });
+  vi.mocked(tagWriter.apply).mockReset().mockResolvedValue({ status: "accepted", where: "server", value: undefined });
+  vi.mocked(tagWriter.remove).mockReset().mockResolvedValue({ status: "accepted", where: "server", value: undefined });
   vi.mocked(tagWriter.create).mockReset().mockResolvedValue({ id: "new-tag", queued: false });
 });
 

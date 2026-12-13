@@ -280,6 +280,23 @@ describe("Settings › Your Data › full backup", () => {
     expect(screen.queryByLabelText(/restore preview/i)).not.toBeInTheDocument();
   });
 
+  it("issue #2028: a restore the browser could not store is not said to be done, and the words say a reload brings back the notes as they were", async () => {
+    confirm.mockResolvedValue(true);
+    api.apply.mockResolvedValueOnce(jobOf({ status: "running" }));
+    // what the browser worker answers for the poll (backend browser/restoreKept.ts): the restore committed (event_id) but no copy holds it
+    api.job.mockResolvedValueOnce(jobOf({ status: "failed", phase: "done", error: "restore_not_kept", error_status: 507, event_id: "9", retryable: false }));
+    const user = userEvent.setup();
+    render(<FullBackupRestore ctx={ctx} />);
+    await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
+    await screen.findByText("New notes: 3");
+    await user.click(screen.getByRole("button", { name: /^restore$/i }));
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+    expect(alert).toHaveTextContent(/no room to keep the restored notes/);
+    expect(alert).toHaveTextContent(/reloading.*as they were/i);
+    expect(alert).not.toHaveTextContent(/undo the restore/);
+    expect(screen.queryByText("Notes added: 3")).not.toBeInTheDocument();
+  });
+
   it("a failed restore whose upload expired, or that was already done, offers no retry", async () => {
     confirm.mockResolvedValue(true);
     api.apply.mockResolvedValueOnce(jobOf({ status: "failed", error: "interrupted", error_status: 500, retryable: false }));

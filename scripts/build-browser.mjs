@@ -19,7 +19,15 @@ const frontend = join(root, "packages/frontend");
 // --react-dev: the page with React's development build (full error messages with the component stack; unminified, so
 // slower to load) in its own folder, for `smoke.mjs --dir dist-browser-react-dev`. Never what is shipped.
 const reactDev = process.argv.includes("--react-dev");
-const outDir = join(frontend, reactDev ? "dist-browser-react-dev" : "dist-browser");
+// --peer-test: the browser version as one of the owner's devices with the transport's startup guard's test-only variable set (packages/backend/src/browser/peerNode.ts;
+// services/peerAdmission.ts UNFINISHED_TRANSPORT_TEST), in its own folder for e2e/browser-app/peerNode.mjs. Never what is shipped: an ordinary build takes the
+// switch from ONDEN_PEER_TRANSPORT in the environment (off when unset) and never the test-only variable, so it stays off until the guard lets it start.
+const peerTest = process.argv.includes("--peer-test");
+// --local-node: once this browser joined the owner's server, the page is one of the owner's devices with accounts and members and no copy of
+// its own (packages/frontend/src/lib/hostCapabilities.ts "localNode"; docs/architecture/proposals/local-node-account-mode-2026-12-07.md). Off unless
+// asked: no published build has it yet. With --peer-test it goes to its own folder for e2e/browser-app/localNodeAccount.mjs.
+const localNode = process.argv.includes("--local-node");
+const outDir = join(frontend, reactDev ? "dist-browser-react-dev" : peerTest ? (localNode ? "dist-browser-node-test" : "dist-browser-peer-test") : "dist-browser");
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7);
 // Build parameters (docs/architecture/browser-app.md §13): --tag=<label> names the version in the help page's report;
 // --report-url=<address> adds a "where to report" link there (absent: nothing is shown).
@@ -123,6 +131,10 @@ async function bundleWorker() {
     nodePaths: [join(root, "node_modules")],
     conditions: ["import", "module", "browser"],
     mainFields: ["browser", "module", "main"],
+    define: {
+      __ONDEN_PEER_TRANSPORT__: JSON.stringify(peerTest || process.env.ONDEN_PEER_TRANSPORT === "1" ? "1" : ""),
+      __ONDEN_PEER_TRANSPORT_UNFINISHED_TEST__: JSON.stringify(peerTest ? "two-process-test" : ""),
+    },
   });
   // PGlite names its extension files "<name>.tar.gz": "../pgcrypto.tar.gz" (one folder up from its dist/contrib/) and
   // "./vector.tar.gz". Both are gzip tars that PGlite fetches and gunzips itself whatever the file is called, so the build
@@ -166,6 +178,7 @@ function buildPage() {
     ...(flag("tag") ? { VITE_TRIAL_TAG: flag("tag") } : {}),
     ...(flag("report-url") ? { VITE_TRIAL_REPORT_URL: flag("report-url") } : {}),
     ...(process.argv.includes("--start-choice") ? { VITE_BROWSER_START_CHOICE: "true" } : {}),
+    ...(localNode ? { VITE_BROWSER_LOCAL_NODE: "true" } : {}),
   } });
   // The page is browser.html in the source tree (index.html there is the Capacitor app's); a static host wants index.html.
   renameSync(join(outDir, "browser.html"), join(outDir, "index.html"));

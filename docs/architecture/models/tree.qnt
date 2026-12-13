@@ -5,7 +5,7 @@
 // 這是規格，不是程式：每台顯示的樹是它握有的寫入集合的函式。三個檢視照設計寫：
 //   4.10 切環（spine/stampedMerge/rules/moveCycle.ts）：有環時，環上最晚、可以退回的移動退回它搬走前的父層；都不能退回就最晚的那一則到頂層。
 //   空間（rules/space.ts）：筆記的空間＝切環之後頂層祖先寫下的空間。
-//   4.9 垃圾桶（rules/trash.ts）：活的筆記，沿著合併後的父層（不切環）往上有被丟進垃圾桶的，就跟著它在垃圾桶裡。
+//   4.9 垃圾桶（rules/trash.ts）：活的筆記，沿著切環之後顯示的父層往上有被丟進垃圾桶的，就跟著它在垃圾桶裡（和空間讀同一棵樹，#2287）。
 // 變體（常數）只改：合併後切不切環、本機移動檢不檢查「不能搬到自己底下」、垃圾桶的檢視開不開。
 // 跑法（工具不進 repo，見文件第 5 節）：quint verify --backend=tlc --main=treeDesign --invariant=TreeSafety tree_runs.qnt
 module tree {
@@ -95,9 +95,11 @@ module tree {
     1.to(3).fold(x, (cur, i) => if (parents.get(cur) == TOP) cur else parents.get(cur))
   pure def spaceOf(h: Set[W], x: str): str = valueOr(h, topOf(shownParents(h), x), "space", "")
 
-  /** 4.9：自己寫下在垃圾桶，或沿著合併後的父層（不切環）往上有在垃圾桶的。 */
-  pure def shownTrashed(h: Set[W], x: str): bool =
-    trashWritten(h, x) or (TRASH_VIEW and NOTES.exists(y => y != x and trashWritten(h, y) and reaches(rawParents(h), rawParent(h, x), y)))
+  /** 4.9：自己寫下在垃圾桶，或沿著切環之後顯示的父層往上有在垃圾桶的（和空間讀同一棵樹：先切環，再在切好的樹上算垃圾桶與空間）。 */
+  pure def shownTrashed(h: Set[W], x: str): bool = {
+    val shown = shownParents(h)
+    trashWritten(h, x) or (TRASH_VIEW and NOTES.exists(y => y != x and trashWritten(h, y) and reaches(shown, shown.get(x), y)))
+  }
 
   /** x 與合併後的父層（資料庫的 parent_id，本機寫入讀的那一棵）裡在它底下的每一則。 */
   pure def subtree(h: Set[W], x: str): Set[str] = NOTES.filter(y => y == x or reaches(rawParents(h), rawParent(h, y), x))
@@ -178,12 +180,12 @@ module tree {
     val h = held.get(n)
     SPACES.contains(spaceOf(h, x)) and (shownParents(h).get(x) == TOP or spaceOf(h, x) == spaceOf(h, shownParents(h).get(x)))
   }))
-  /** XT4 垃圾桶的子樹是完整的：活的筆記，合併後的父層（4.9 讀的那一棵）不在垃圾桶。 */
+  /** XT4 垃圾桶的子樹是完整的：活的筆記，合併後的父層不在垃圾桶（4.9 讀切環之後的樹，所以只在不成環的地方和 XT4b 相同；設計只承諾 XT4b，這一條留給對照三）。 */
   val XT4_trashWhole: bool = NODES.forall(n => NOTES.forall(x => {
     val h = held.get(n)
     (not(shownTrashed(h, x)) and rawParent(h, x) != TOP) implies not(shownTrashed(h, rawParent(h, x)))
   }))
-  /** XT4b 同一件事，在切環之後顯示的那一棵樹上（4.9 與 4.10 讀的是不是同一棵樹：題目 XQ7）。 */
+  /** XT4b 同一件事，在切環之後顯示的那一棵樹上：4.9 與空間讀的那一棵（題目 XQ7，#2287）。 */
   val XT4b_trashWholeAfterCut: bool = NODES.forall(n => NOTES.forall(x => {
     val h = held.get(n)
     (not(shownTrashed(h, x)) and shownParents(h).get(x) != TOP) implies not(shownTrashed(h, shownParents(h).get(x)))
@@ -200,5 +202,5 @@ module tree {
     (caughtUp(h) and moves.forall(a => moves.forall(b => a == b or a.past.contains(dotOf(b)) or b.past.contains(dotOf(a))))) implies shownParents(h) == rawParents(h)
   })
 
-  val TreeSafety: bool = XT1_noLoop and XT2_sameTree and XT3_spaceFollowsTop and XT4_trashWhole and XT5_restoreBringsBack and XT6_cutOnlyConcurrent
+  val TreeSafety: bool = XT1_noLoop and XT2_sameTree and XT3_spaceFollowsTop and XT4b_trashWholeAfterCut and XT5_restoreBringsBack and XT6_cutOnlyConcurrent
 }

@@ -55,14 +55,14 @@ export function makePropertyWriter(ctx: DataCtx) {
       accepted: (result) => {
         // The server stores the type its rule decides (a schema field's own),
         // not necessarily the hint sent: the local copy takes the stored one.
-        const stored = result.status === "synced" ? result.value?.value_type : undefined;
+        const stored = result.status === "accepted" ? result.value?.value_type : undefined;
         if (typeof stored === "string") metadata.value_type = stored;
-        const storedFlag = result.status === "synced" ? result.value?.is_inheritable : undefined;
+        const storedFlag = result.status === "accepted" ? result.value?.is_inheritable : undefined;
         if (typeof storedFlag === "boolean") metadata.is_inheritable = storedFlag;
         settle(true);
         // A merged write: the server may have kept another device's items too. The note (and its local copy, mirrored
         // next) takes the stored value while it still shows the one this write sent.
-        const storedValue = result.status === "synced" ? result.value?.value : undefined;
+        const storedValue = result.status === "accepted" ? result.value?.value : undefined;
         if (opts.base !== undefined && value !== undefined && typeof storedValue === "string" && storedValue !== value) {
           desired = storedValue;
           ctx.setData((state) => nodeOf(state, nodeId)?.attrs?.[key] === value ? setNodeAttr(state, nodeId, key, storedValue) : state);

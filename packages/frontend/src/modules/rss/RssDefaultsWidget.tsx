@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAppSelector } from "../../lib/appStore";
 import { useIsOwner } from "../../lib/capabilities";
-import { workspaceWriter, writeErrors } from "../../lib/data";
+import { writeAckMessage, workspaceWriter, writeErrors } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { Button } from "../../components/ui";
 import type { SettingContext } from "../../lib/settingsTypes";
@@ -39,7 +39,7 @@ export default function RssDefaultsWidget({ ctx }: { ctx: SettingContext }) {
     try {
       const result = await workspaceWriter.saveDesign({ config: { [TAGS_KEY]: next.tagIds.join(","), [PARENT_KEY]: next.parentId ?? "" } });
       setDest(next);
-      setStatus(result.status === "queued" ? writeErrors.queuedMessage() : t("Saved."));
+      setStatus(writeAckMessage(result, t("Saved."), writeErrors.queuedMessage()));
     } catch {
       // The writer reported it.
     } finally {

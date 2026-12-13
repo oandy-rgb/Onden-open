@@ -437,7 +437,7 @@ describe("online, a save behind another page-held save is sent, not queued", () 
       void w.start(a, () => writer.patch("n0", { markdown: "v2" })); // recorded now, waits for v1 in n0's lane
       const other = w.start(a, () => writer.patch("n1", { markdown: "v3" }));
       const result = await w.drive(other, "deliver", 300);
-      expect(result?.status).toBe("synced");
+      expect(result?.status).toBe("accepted");
       expect(errorToasts(a)).toEqual([]);
       expect(a.mods.appStore.getAppState().toasts.map((x) => x.message).filter((m) => /sync|queued|device/i.test(m))).toEqual([]);
       expect(a.unexpected).toEqual([]);
@@ -458,7 +458,7 @@ describe("online, a save behind another page-held save is sent, not queued", () 
       void w.start(a, () => writer.patch("n0", { markdown: "v1" }), () => {}); // its row exists; it waits for the restore
       const other = w.start(a, () => writer.patch("n1", { markdown: "v2" }));
       const result = await w.drive(other, (req) => (req.path.endsWith("/restore") ? null : "deliver"), 300);
-      expect(result?.status).toBe("synced");
+      expect(result?.status).toBe("accepted");
       expect(w.server.appliedNs.has(2)).toBe(true);
       expect(a.unexpected).toEqual([]);
     } finally { w.uninstall(); }

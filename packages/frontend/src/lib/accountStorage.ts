@@ -5,6 +5,7 @@
 // authorization. Displays read the session through useAccountSession
 // (lib/accountSession.ts), which shows only this account.
 import { pageOrigin } from "./pageUrl";
+import { hostHubUrl } from "./hostCapabilities";
 
 let storageScope: string | undefined;
 
@@ -12,12 +13,43 @@ let storageScope: string | undefined;
  * page lifetime, so delayed work cannot be redirected into another account. */
 export function bindAccountStorage(userId: string, serverUrl: string): boolean {
   if (!userId) return false;
-  const scope = JSON.stringify([canonicalServer(serverUrl), userId]);
+  const scope = JSON.stringify([accountServer(serverUrl), userId]);
   if (storageScope === undefined) {
     storageScope = scope;
     claimLegacyNativeStore(scope);
+    if (hostHubUrl() !== null) carryOverPageKeys(JSON.stringify([canonicalServer(serverUrl), userId]), scope);
   }
   return storageScope === scope;
+}
+
+/** The server an account belongs to. On a page that is one of the owner's devices (lib/hostCapabilities.ts "localNode") every request goes to
+ *  the backend in this browser, whose address is the same for every account; the account is the owner's server's, so that server's address
+ *  keys it: the same person on the same server is the same storage, another server or person another one (local-node-account-mode §6.2). */
+function accountServer(serverUrl: string): string {
+  return canonicalServer(hostHubUrl() ?? serverUrl);
+}
+
+/** A browser that was the trial (or a device page of an older build) kept this person's things in this page's own storage under the page's
+ *  address (preferences, open attribute conflicts: everything keyed by accountStorageKey in localStorage). Once it is a device they are keyed by
+ *  the server's address: copied over the first time, a key already there is never overwritten, and the old ones stay (a later trial page of
+ *  this browser reads them as before). What is kept elsewhere (the folder chosen for backups, in IndexedDB) is not carried: a device keeps no
+ *  folder copy of its own yet, and chooses it again once it does. */
+function carryOverPageKeys(fromScope: string, toScope: string): void {
+  if (fromScope === toScope) return;
+  try {
+    const suffix = `:account-v1:${fromScope}`;
+    // the keys first, then the copies: adding keys while walking them may reorder what localStorage.key(i) answers
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.endsWith(suffix)) keys.push(key);
+    }
+    for (const key of keys) {
+      const moved = `${key.slice(0, -suffix.length)}:account-v1:${toScope}`;
+      const value = localStorage.getItem(key);
+      if (value !== null && localStorage.getItem(moved) === null) localStorage.setItem(moved, value);
+    }
+  } catch { /* storage unavailable: nothing to carry */ }
 }
 
 /** The account this page is bound to (null before the boundary binds it). */
@@ -82,7 +114,7 @@ function canonicalServer(serverUrl: string): string {
 
 /** Changing the server preference cannot redirect an already open queue. */
 export function matchesAccountStorageServer(serverUrl: string): boolean {
-  return storageScope === undefined || JSON.parse(storageScope)[0] === canonicalServer(serverUrl);
+  return storageScope === undefined || JSON.parse(storageScope)[0] === accountServer(serverUrl);
 }
 
 // GAP-20: offline cold start. The last account the server VERIFIED on this
@@ -96,7 +128,7 @@ const VERIFIED_ACCOUNT_KEY = "onden_verified_account";
 
 export function rememberVerifiedAccount(userId: string, serverUrl: string): void {
   if (!userId) return;
-  try { localStorage.setItem(VERIFIED_ACCOUNT_KEY, JSON.stringify({ server: canonicalServer(serverUrl), userId })); }
+  try { localStorage.setItem(VERIFIED_ACCOUNT_KEY, JSON.stringify({ server: accountServer(serverUrl), userId })); }
   catch { /* storage unavailable: offline start stays locked */ }
 }
 
@@ -108,6 +140,31 @@ export function forgetVerifiedAccount(): void {
 export function verifiedAccountFor(serverUrl: string): string | null {
   try {
     const saved = JSON.parse(localStorage.getItem(VERIFIED_ACCOUNT_KEY) ?? "null") as { server?: string; userId?: string } | null;
-    return saved?.userId && saved.server === canonicalServer(serverUrl) ? saved.userId : null;
+    return saved?.userId && saved.server === accountServer(serverUrl) ? saved.userId : null;
   } catch { return null; }
+}
+
+// Signing out on one of the owner's devices (lib/hostCapabilities.ts "localNode"): the backend in this browser signs its one person in by itself, and
+// its notes are one of the copies, not a cache, so signing out neither deletes them nor ends anything the backend holds (local-node-account-mode §6.2
+// point 5). What it does: the page stays signed out — the shell shows that the notes are still here and offers to sign in again — until the person
+// signs in. Kept per server; cleared by signing in.
+const DEVICE_SIGNED_OUT_KEY = "onden.deviceSignedOut";
+
+/** lib/signOut.ts on a device page, before it reloads. */
+export function markDeviceSignedOut(): void {
+  const hub = hostHubUrl();
+  if (hub === null) return;
+  try { localStorage.setItem(DEVICE_SIGNED_OUT_KEY, canonicalServer(hub)); } catch { /* storage unavailable: the page signs in again by itself */ }
+}
+
+/** Whether the person signed out of this device page (browserApp/BrowserAppShell.tsx, once the page's kind is declared). */
+export function deviceSignedOut(): boolean {
+  const hub = hostHubUrl();
+  if (hub === null) return false;
+  try { return localStorage.getItem(DEVICE_SIGNED_OUT_KEY) === canonicalServer(hub); } catch { return false; }
+}
+
+/** The person signs in again on the shell's screen. */
+export function forgetDeviceSignedOut(): void {
+  try { localStorage.removeItem(DEVICE_SIGNED_OUT_KEY); } catch { /* nothing stored */ }
 }

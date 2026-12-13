@@ -2,7 +2,8 @@
 // a takedown deletes files instead of leaving them served, and the branch
 // history keeps no earlier site.
 import { describe, expect, it } from "vitest";
-import { gitBlobSha, mirrorToBranch, type PagesGitClient } from "../modules/website/publishing/githubPages.js";
+import { mirrorToBranch, type PagesGitClient } from "../modules/website/publishing/githubPages.js";
+import { gitBlobSha } from "../utils.js";
 
 type Entry = { path: string; sha: string };
 

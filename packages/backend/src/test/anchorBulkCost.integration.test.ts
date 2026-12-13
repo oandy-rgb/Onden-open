@@ -1,5 +1,5 @@
 // What migration 215 adds to a transaction that touches the anchors of many notes at once (review of PR #1853, rounds 4 and 5): a space of 2,000 notes with 20
-// anchors each, and a paragraph row on every anchor, is deleted (the rows go with their notes, as purgeSpaceDeleted's one statement does), and one transaction writes the
+// anchors each, and a paragraph row on every anchor, is deleted (the rows go with their notes, as one statement of a space's permanent delete does: services/nodeTrash.ts purgeSpaceDeletedBatch), and one transaction writes the
 // anchors of 500 notes (what an import or a whole-space rewrite does). Each on a node with the triggers of 215 and on one where they are dropped (the write path of main).
 // Rows read and written (pg_stat_user_tables) and the time are printed; rows read are asserted to stay within a constant factor of main's (the unit's bookkeeping is per
 // statement and per note, never per note per row), and a deletion to write main's rows and at most two more per note (no tombstone per row gone with its note). Both engines.

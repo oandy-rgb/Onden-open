@@ -57,9 +57,11 @@ describe.skipIf(!isTestDatabase())("the backend itself does not limit the size o
     } finally { signedInAs = null; }
   }, 120_000);
 
-  it("only the upload route and the CSP report route have a limit of their own in the backend (a bodyLimit( call)", () => {
+  it("only the upload route, the CSP report route and the device push have a limit of their own in the backend (a bodyLimit( call)", () => {
     const users = sourceFiles(SRC).filter((file) => /\bbodyLimit\(/.test(readFileSync(file, "utf8"))).map((file) => relative(SRC, file).split("\\").join("/")).sort();
     // routes/cspReport.ts: browsers post reports there with no session, so anyone can reach it; its 16 KB cap is not a limit on a person's request.
-    expect(users).toEqual(["routes/cspReport.ts", "routes/media.ts"]);
+    // routes/peer.ts: a device's push (not a person's request) is capped at PEER_PUSH_MAX_BYTES = MAX_REQUEST_BYTES, the same bound nginx already holds /api/ to,
+    // so it is no tighter than any other request; the cap only turns the proxy's bare 413 page into the coded refusal `peer_push_too_large` (#2631).
+    expect(users).toEqual(["routes/cspReport.ts", "routes/media.ts", "routes/peer.ts"]);
   });
 });

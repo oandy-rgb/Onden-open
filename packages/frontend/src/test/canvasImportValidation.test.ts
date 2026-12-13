@@ -8,7 +8,7 @@ vi.mock("../lib/data/writeQueue", async (original) => ({
     const body = JSON.parse(r.body ?? "{}");
     submitted.calls.push({ method: r.method, path: r.path, body });
     if (submitted.fail && r.path === "/api/edges") throw submitted.fail;
-    return { status: "synced", value: body };
+    return { status: "accepted", where: "server", value: body };
   },
 }));
 // The board's tree setting is stored in its whiteboard tab: record the write.

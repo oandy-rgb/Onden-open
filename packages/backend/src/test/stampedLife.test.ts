@@ -85,6 +85,39 @@ describe("§2.3 and §6.4: one node deletes for good, the other, offline, makes 
     // the body edit replaced n1's own creation body; the creation's title and parent are still n1's words nobody ended
     expect(rescued(end)).toEqual([`${body1}@body`, `${made1}@parent`, `${made1}@title`].sort());
   });
+  // The owner's question 8 丙: the rescue list's 「放回 <那一天> 的日記」 puts the offline node's lines back on the same id, as a new generation (life 2 → 3), in
+  // one local write that also sets them aside. Both nodes: the day note alive in generation 2 with those lines, the list empty, every check of the simulator clean.
+  it("「放回那天的日記」: the offline node's lines go back on the same id as generation 2, and leave the rescue list on both nodes", () => {
+    const s = scene(2);
+    s.make(0); s.body(0, "n0 的內容\n"); s.purge(0);
+    s.make(1); s.body(1, "n1 離線寫的\n");
+    s.send(0, 1); s.send(1, 0);
+    const list = rescue(s.at(1).store, A.table, A.row);
+    const lines = list.filter((x) => x.field === "body").map((x) => x.cell.value).join("");
+    expect(lines).toBe("n1 離線寫的\n");
+    s.w.putBackRescue(s.at(1), A, list, { title: "固定a", body: lines, parent: null });
+    s.w.settle();
+    expect([...checkConvergence(s.w), ...checkAgainstOracle(s.w), ...checkNoLoss(s.w), ...checkAcrossDeletes(s.w)]).toEqual([]);
+    for (const n of s.w.nodes) {
+      const row = rowOf(n.store, A.table, A.row);
+      expect([row.exists, row.life], `${n.id}: the day note is back, made again over the delete`).toEqual([true, 3]);
+      expect(row.fields.get("body")!.map((c) => [c.value, c.gen])).toEqual([["n1 離線寫的\n", 2]]);
+      expect(rescued(n.store), `${n.id}: nothing left on the list`).toEqual([]);
+    }
+    // a node that reopened the day first: the lines go after what the new generation already says, in a write of that generation (no new creation)
+    const t = scene(2);
+    t.make(0); t.purge(0); t.make(1); t.body(1, "離線的\n"); t.send(0, 1); t.send(1, 0);
+    t.make(1); t.body(1, "今天重開後寫的\n");
+    const again = rescue(t.at(1).store, A.table, A.row);
+    t.w.putBackRescue(t.at(1), A, again, { body: "今天重開後寫的\n離線的\n" });
+    t.w.settle();
+    expect([...checkConvergence(t.w), ...checkNoLoss(t.w), ...checkAcrossDeletes(t.w)]).toEqual([]);
+    for (const n of t.w.nodes) {
+      expect(rowOf(n.store, A.table, A.row).life).toBe(3);
+      expect(rowOf(n.store, A.table, A.row).fields.get("body")!.map((c) => c.value)).toEqual(["今天重開後寫的\n離線的\n"]);
+      expect(rescued(n.store)).toEqual([]);
+    }
+  });
 });
 
 describe("§6.6: the rescue list is the same in every arrival order and grouping", () => {

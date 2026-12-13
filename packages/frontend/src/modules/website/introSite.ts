@@ -102,7 +102,7 @@ export async function buildIntroSite(): Promise<{ url: string; homeId: string } 
       const id = earlier ?? randomUUID();
       createdIds.set(page.title, id);
       const { status } = await noteWriter.create({ id, title: page.title, markdown: page.markdown, space_id: space.id, attributes: [PUBLISHED] });
-      if (status !== "synced") throw refuse(t("Publishing needs a connection."));
+      if (status !== "accepted") throw refuse(t("Publishing needs a connection."));
       idByTitle[page.title] = id;
     }
     const homeId = idByTitle[INTRO_HOME_TITLE];
@@ -114,7 +114,7 @@ export async function buildIntroSite(): Promise<{ url: string; homeId: string } 
     const nav = INTRO_PAGES.filter((p) => p.nav && idByTitle[p.title]).map((p) => ({ label: p.title, nodeId: idByTitle[p.title]! }));
     const before = getAppState().data;
     const design = await workspaceWriter.saveDesign({ config: { ...introSiteConfig(before.site_config), nav } });
-    if (design.status !== "synced") throw refuse(t("Publishing needs a connection."));
+    if (design.status !== "accepted") throw refuse(t("Publishing needs a connection."));
     // The workspace's home is Home unless the user already chose one, so a
     // later Publish from the Studio keeps it. Not needed for this publish
     // (it names its home): a failure is reported by the writer and ignored.

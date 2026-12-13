@@ -27,6 +27,12 @@ describe("readStatusOf", () => {
   it("ignores writes that point at something else (negative control)", () => {
     expect(readStatusOf(facts({ waiting: [write("other")], refused: [write("other")], online: false }))).toBe("current");
   });
+  it("changes whose targets are not known (a device's changes not sent) hold every value back: pending, offline, and a refusal still outranks them", () => {
+    expect(readStatusOf(facts({ waitingEverywhere: true }))).toBe("pending");
+    expect(readStatusOf(facts({ waitingEverywhere: true, online: false }))).toBe("offline");
+    expect(readStatusOf(facts({ waitingEverywhere: true, refused: [write("mine")] }))).toBe("failed");
+    expect(readStatusOf(facts({ waitingEverywhere: false, waiting: [write("other")] }))).toBe("current");
+  });
   it("offline alone, with nothing waiting, is still current: nothing is owed", () => {
     expect(readStatusOf(facts({ online: false }))).toBe("current");
   });

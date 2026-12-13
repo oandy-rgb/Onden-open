@@ -33,8 +33,13 @@ proved Onden.no_resurrection
 proved Onden.receive_uncompacted
 proved Onden.receive_uncompacted_view
 proved Onden.creceive_idem
-sorry Onden.compact_then_receive
-sorry Onden.creceive_comm
-sorry Onden.creceive_assoc
+# 定理 7b、7c 的核心（前提版）與它在系統裡用的不變條件
+proved Onden.creceive_represents
+proved Onden.dismissDead_reachable
+proved Onden.creceive_exact
+proved Onden.goodFrontier_future
+proved Onden.compact_then_receive
+proved Onden.creceive_comm
+proved Onden.creceive_assoc
 # 初稿的反例
 proved Onden.Counterexample.original_dismiss_not_assoc

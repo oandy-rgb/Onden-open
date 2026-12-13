@@ -43,6 +43,8 @@ const history = {
   deleted: <T>(days: number, space?: string, before?: string) =>
     api<T>(`/api/history/deleted?${before ? `before=${enc(before)}` : `days=${days}`}${space ? `&space=${enc(space)}` : ""}`),
   deletedBody: <T>(id: string) => api<T>(`/api/history/deleted/${enc(id)}`),
+  /** The rescue list: notes deleted for good while another device was still writing them (lib/data/noteRescues.ts). */
+  rescues: <T>() => api<T>("/api/history/rescues"),
   /** The notes as they were at the instant `t` (ISO), against now; `space` as above. */
   at: <T>(t: string, space?: string) => api<T>(`/api/history/at?t=${enc(t)}${space ? `&space=${enc(space)}` : ""}`),
   /** One note then and now. */

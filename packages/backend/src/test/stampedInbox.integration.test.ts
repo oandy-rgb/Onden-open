@@ -11,7 +11,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { q, withTransaction } from "../db.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
-import { bundleOf, readHave } from "../spine/stampedBundle.js";
+import { bundleOf, haveAt, readHave } from "../spine/stampedBundle.js";
 import { applyChangeBundle, receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport.js";
 import { putInboxPage } from "../spine/stampedInbox.js";
 import { mediaFiles } from "../services/mediaFiles.js";
@@ -248,30 +248,73 @@ describe.runIf(isTestDb)("while the inbox is not empty", () => {
     expect((await nodeLocalOf(b)).inbox).toEqual([]);
   }, 300_000);
 
-  it("a snapshot asked for (GET /api/snapshot) is peer_busy, before the ticket is spent and before anything is read; once the inbox is taken, it is made", async () => {
-    const { a, b } = await twoPeers();
-    await writeFor(a, freshRng(), 20, { weights: ALL_TABLES });
-    const pages = await pagesFor(a, b);
-    await onNode(b.node, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 }, afterSegment: async (n) => { if (n === 1) throw new Killed("killed"); } }))
-      .catch((e: unknown) => { if (!(e instanceof Killed)) throw e; });
-    expect((await nodeLocalOf(b)).inbox.length).toBeGreaterThan(0);
-    const held = await copyOf(b, "b-held-snapshot");
-    const ticket = await onNode(b.node, () => ticketWithoutEvidence(b.owner));
-    const res = await onNode(b.node, async () => snapshotApp(b.owner).request("/api/snapshot", { headers: { [FRESH_PROOF_HEADER]: ticket } }));
-    expect(res.status).toBe(409);
-    expect(((await res.json()) as { error?: string }).error).toBe("peer_busy");
-    // the ticket is still live (the refusal came before it was spent), and nothing on B moved (not even the genesis pass a read starts with)
-    expect((await onNode(b.node, () => q(`SELECT used_at FROM fresh_proofs WHERE ticket_hash = $1`, [sha256Hex(ticket)]))).rows).toEqual([{ used_at: null }]);
-    await expectBitIdentical(b, held, "snapshot refused while busy");
-    expect((await onNode(b.node, () => resumeChangeBundles({ startup: true }))).map((r) => r.outcome)).toEqual(["taken"]);
-    const made = await onNode(b.node, async () => {
-      const r = await snapshotApp(b.owner).request("/api/snapshot", { headers: { [FRESH_PROOF_HEADER]: ticket } });
-      return { status: r.status, last: (await r.text()).trim().split("\n").at(-1) ?? "" };
-    });
-    expect(made.status).toBe(200);
-    expect((JSON.parse(made.last) as { kind: string }).kind).toBe("manifest");
+  it("a snapshot asked for (GET /api/snapshot) is peer_busy, before the ticket is spent and before anything is read; once the inbox is taken, it is answered as after one piece", async () => {
+    await snapshotWhileBusyThenTaken(freshRng());
+  }, 300_000);
+
+  /** Seed 1178496157 (found red on a real Postgres and on PGlite): A's random writes touched the note of a space only A's friend is in. A bundle for B's owner
+   *  withholds that write (I5, spine/stampedBundle.ts) and still carries A's later writes to notes, so B ends holding A's content_nodes stamps past its `have` of them, in
+   *  one piece as in segments. Such a node cannot vouch for every stamp it holds and refuses to be a snapshot source (services/stampedSnapshot.ts, snapshot_source_unsettled):
+   *  a refusal of the bundle's content, not of the inbox. This world has a second person and a space the owner is not in, so the own-node transport would refuse to
+   *  exchange it at all (services/peerExchange.ts assertOwnNodeTransport, A1/A2); the bundle here is read directly, past those checks. */
+  it("seed 1178496157: a bundle that withheld a write leaves B unable to be a source, after one piece and after segments alike; the inbox is not what refuses", async () => {
+    const { whole, taken, pastUpTo } = await snapshotWhileBusyThenTaken(makeRng(1178496157));
+    expect(pastUpTo, "the bundle withheld a write of A's to notes and carried later ones").toBe(true);
+    expect(whole).toEqual({ status: 409, error: "snapshot_source_unsettled" });
+    expect(taken).toEqual(whole);
   }, 300_000);
 });
+
+type SnapshotAnswer = { status: number; error?: string; last?: string };
+
+/** GET /api/snapshot on `p` with a ticket: the status, and the error code or the kind of the last line. */
+async function snapshotOf(p: Peer, ticket: string): Promise<SnapshotAnswer> {
+  return onNode(p.node, async () => {
+    const r = await snapshotApp(p.owner).request("/api/snapshot", { headers: { [FRESH_PROOF_HEADER]: ticket } });
+    const text = (await r.text()).trim();
+    if (r.status !== 200) return { status: r.status, error: (JSON.parse(text) as { error?: string }).error };
+    return { status: r.status, last: (JSON.parse(text.split("\n").at(-1) ?? "{}") as { kind: string }).kind };
+  });
+}
+
+/** The bundle carries a stamp (or a head of one) past its own `upTo`: a write after one it withheld (I5, spine/stampedBundle.ts). Its receiver then holds stamps past
+ *  its `have` of them and cannot be a snapshot source (services/stampedSnapshot.ts, snapshot_source_unsettled). That the bundle withheld something (`upTo` below
+ *  `holds`) is not enough: with nothing carried past the gap, the receiver can still be a source. */
+function carriesPastUpTo(bundle: ChangeBundle): boolean {
+  return bundle.items.some((it) => (it.kind === "row" ? it.stamps : [it.stamp])
+    .some((st) => [st, ...st.heads].some((w) => w.origin !== "genesis" && w.seq > (haveAt(bundle.upTo, st.label, w.origin) ?? 0))));
+}
+
+/** A writes from `rng`; B takes the bundle in segments and is killed after the first. While the inbox holds it, a snapshot is peer_busy before anything is spent or
+ *  moved; once taken, B holds exactly what a copy of B that took the bundle in one piece holds, and answers a snapshot as it does: 200 and a manifest, or, when the
+ *  bundle carried a write past its `upTo` (carriesPastUpTo), snapshot_source_unsettled, whichever way it was taken. */
+async function snapshotWhileBusyThenTaken(rng: Rng): Promise<{ whole: SnapshotAnswer; taken: SnapshotAnswer; pastUpTo: boolean }> {
+  const { a, b } = await twoPeers();
+  await writeFor(a, rng, 20, { weights: ALL_TABLES });
+  const pages = await pagesFor(a, b);
+  const bundle = bundleOf(pages);
+  const pastUpTo = carriesPastUpTo(bundle);
+  const now = Date.now();
+  const one = await copyOf(b, "b-one-piece");
+  await withNowAt(now, () => onNode(one.node, () => applyChangeBundle(one.ws, bundle)));
+  await withNowAt(now, () => onNode(b.node, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 }, afterSegment: async (n) => { if (n === 1) throw new Killed("killed"); } })))
+    .catch((e: unknown) => { if (!(e instanceof Killed)) throw e; });
+  expect((await nodeLocalOf(b)).inbox.length).toBeGreaterThan(0);
+  const held = await copyOf(b, "b-held-snapshot");
+  const ticket = await onNode(b.node, () => ticketWithoutEvidence(b.owner));
+  expect(await snapshotOf(b, ticket)).toEqual({ status: 409, error: "peer_busy" });
+  // the ticket is still live (the refusal came before it was spent), and nothing on B moved (not even the genesis pass a read starts with)
+  expect((await onNode(b.node, () => q(`SELECT used_at FROM fresh_proofs WHERE ticket_hash = $1`, [sha256Hex(ticket)]))).rows).toEqual([{ used_at: null }]);
+  await expectBitIdentical(b, held, "snapshot refused while busy");
+  expect((await withNowAt(now, () => onNode(b.node, () => resumeChangeBundles({ startup: true })))).map((r) => r.outcome)).toEqual(["taken"]);
+  // the inbox's end moved B's `have` as one piece does (a B that did not would also be refused as a source, and the answers below could not tell)
+  await expectBitIdentical(b, one, "taken in segments, then the snapshot's copy in one piece");
+  const whole = await snapshotOf(one, await onNode(one.node, () => ticketWithoutEvidence(one.owner)));
+  const taken = await snapshotOf(b, ticket);
+  expect(taken, "once the inbox is taken, B answers as the copy that took the bundle in one piece").toEqual(whole);
+  expect(taken).toEqual(pastUpTo ? { status: 409, error: "snapshot_source_unsettled" } : { status: 200, last: "manifest" });
+  return { whole, taken, pastUpTo };
+}
 
 describe.runIf(isTestDb)("a bundle the checks refuse", () => {
   it("is refused with the code of one piece before any segment is taken, and leaves the inbox empty", async () => {
@@ -1044,8 +1087,9 @@ describe.runIf(isTestDb)("a failure without a refusal while planning, and other 
 });
 
 describe.runIf(isTestDb)("a tag of the same name made on both nodes", () => {
-  /** Two honest nodes of one version: a live tag may not share its name with another under the same parent (content_nodes_class_tag_workspace_parent_title_uq), the
-   *  tags' ids are random (services/tagWrites.ts), and no rule of the merge settles two of them. The receiver makes the tag through the API after the rehearsal, before
+  /** A live tag may not share its name with another under the same parent (content_nodes_class_tag_workspace_parent_title_uq). A tag's id is its place, name and
+   *  maker (derivedIdName.tag, issue #2553), so one person's tag made on both nodes is one row (the next test); what is left are two such tags under two ids
+   *  (two people's, or a node whose derived id was taken made one under a random id, as the ids given here stand for). The receiver makes the tag through the API after the rehearsal, before
    *  the segment that brings the sender's: that segment is refused, the segments before it stay. Pinned as it is, with (i)–(iv). */
   it("made here through the API while the bundle is taken: refused at its segment, the earlier segments stay, (i)–(iv) hold", async () => {
     const { a, b } = await twoPeers();
@@ -1062,17 +1106,24 @@ describe.runIf(isTestDb)("a tag of the same name made on both nodes", () => {
     });
   }, 300_000);
 
-  /** The same two tags made apart, before any exchange, and the bundle taken in one piece: refused, and so is every bundle after it, for the sender sends that row
-   *  each time, until someone renames one of the tags. What should happen (the names rule shows two such tags as "name (2)" and keeps both) is the owner's to decide:
-   *  README of spine/stampedMerge, 「接上傳輸前必須完成」. Fails today. */
-  it.fails("made on both nodes before they exchange: the bundle is taken and both tags kept (fails today: bundle_unique_clash for every bundle)", async () => {
+  /** The same two tags made apart by one person, before any exchange (issue #2553, the owner's rule of 2026-12-09): a tag's id is its place, name and
+   *  maker (derivedIdName.tag), so both nodes made ONE row, and the bundle is taken, in one piece and in segments alike, with one tag on the receiver.
+   *  Was `it.fails` (bundle_unique_clash for every bundle) while tags had random ids. The rest of the rule: stampedSameNameTags.integration.test.ts. */
+  it("made on both nodes before they exchange: the bundle is taken, in one piece and in segments, and the two are one tag", async () => {
     const { a, b } = await twoPeers();
-    await onNode(a.node, () => a.call("POST", "/api/tags", { name: "期中考", id: "f0000002-0000-4000-8000-0000000000a7" }));
-    await onNode(b.node, () => b.call("POST", "/api/tags", { name: "期中考", id: "f0000003-0000-4000-8000-0000000000a7" }));
+    const madeA = await onNode(a.node, () => a.call("POST", "/api/tags", { name: "期中考" })) as { id: string };
+    const madeB = await onNode(b.node, () => b.call("POST", "/api/tags", { name: "期中考" })) as { id: string };
+    expect(madeB.id, "one id on both nodes").toBe(madeA.id);
     const pages = await pagesFor(a, b);
-    await onNode(b.node, () => applyChangeBundle(b.ws, bundleOf(pages)));
-    const tags = await onNode(b.node, async () => (await q(`SELECT id FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = '期中考' AND deleted_at IS NULL`, [b.ws])).rows.length);
-    expect(tags).toBe(2);
+    const inSegments = await copyOf(b, "b-segments");
+    const now = Date.now();
+    await withNowAt(now, () => onNode(b.node, () => applyChangeBundle(b.ws, bundleOf(pages))));
+    await withNowAt(now, () => onNode(inSegments.node, () => receiveChangeBundle(inSegments.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 } })));
+    for (const p of [b, inSegments]) {
+      const tags = await onNode(p.node, async () => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = '期中考' AND deleted_at IS NULL`, [p.ws])).rows.map((r) => r.id));
+      expect(tags, p.name).toEqual([madeA.id]);
+    }
+    await expectBitIdentical(inSegments, b, "segments and one piece");
   }, 300_000);
 });
 

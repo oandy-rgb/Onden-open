@@ -55,9 +55,9 @@ export async function beginNextRound(): Promise<void> {
   const startedAt = new Date().toISOString();
   try {
     const result = await focusWriter.start({ id, taskId: running.task_id, startedAt });
-    const record = result.status === "synced" ? result.value : { id, task_id: running.task_id, started_at: startedAt, ended_at: null, note: "" };
+    const record = result.status === "accepted" ? result.value : { id, task_id: running.task_id, started_at: startedAt, ended_at: null, note: "" };
     setRun({ ...run, recordId: id, round: run.round + 1, phase: "focus", endedAt: null, restStartedAt: null, recordEnded: false, nextId: null },
-      { running: { ...record, synced: result.status === "synced" } });
+      { running: { ...record, synced: result.status === "accepted" } });
   } catch (error) {
     await refreshFocus();
     throw error;

@@ -117,7 +117,7 @@ describe("a running focus", () => {
 
 describe("beginning one", () => {
   it("asks the length, starts with the one chosen and remembers it as the account's choice", async () => {
-    api.start.mockResolvedValue({ status: "synced", value: running({ started_at: new Date().toISOString() }) });
+    api.start.mockResolvedValue({ status: "accepted", where: "server", value: running({ started_at: new Date().toISOString() }) });
     mount();
     act(() => requestFocus("t1"));
     const sheet = await screen.findByRole("dialog", { name: "Start focus", hidden: true });
@@ -133,7 +133,7 @@ describe("beginning one", () => {
   });
 
   it("a length of one's own: typed, started with, and one of the choices next time", async () => {
-    api.start.mockResolvedValue({ status: "synced", value: running({ started_at: new Date().toISOString() }) });
+    api.start.mockResolvedValue({ status: "accepted", where: "server", value: running({ started_at: new Date().toISOString() }) });
     mount();
     act(() => requestFocus("t1"));
     const sheet = await screen.findByRole("dialog", { name: "Start focus", hidden: true });
@@ -198,7 +198,7 @@ describe("time running out and 「做了什麼？」", () => {
   });
 
   it("offers both places, writes with the ticks, and tells the person where it landed", async () => {
-    api.end.mockResolvedValue({ status: "synced", value: { ...running(), ended_at: START, written: { diary: true, task: false } } });
+    api.end.mockResolvedValue({ status: "accepted", where: "server", value: { ...running(), ended_at: START, written: { diary: true, task: false } } });
     const sheet = await runningUntilTimeIsUp();
     const diary = within(sheet).getByRole("checkbox", { name: "Write it in today's journal", hidden: true });
     const task = within(sheet).getByRole("checkbox", { name: "Write it under the task", hidden: true });
@@ -214,7 +214,7 @@ describe("time running out and 「做了什麼？」", () => {
   });
 
   it("the end is when time ran out, not when the person got to the sheet", async () => {
-    api.end.mockResolvedValue({ status: "synced", value: { ...running(), ended_at: START, written: { diary: false, task: false } } });
+    api.end.mockResolvedValue({ status: "accepted", where: "server", value: { ...running(), ended_at: START, written: { diary: false, task: false } } });
     const sheet = await runningUntilTimeIsUp();
     await userEvent.click(within(sheet).getByRole("button", { name: "Skip writing", hidden: true }));
     await waitFor(() => expect(api.end).toHaveBeenCalled());
@@ -328,8 +328,8 @@ describe("a cycle: focus → break → focus", () => {
   });
 
   it("「Skip the break」 ends the pending record where its time was up, with no sentence, then begins the next round on the same task", async () => {
-    api.end.mockResolvedValue({ status: "synced", value: { ...running(), ended_at: minutesAfter(25).toISOString(), written: { diary: false, task: false } } });
-    api.start.mockImplementation(async (input: { id: string; taskId: string | null }) => ({ status: "synced", value: running({ id: input.id, task_id: input.taskId, started_at: new Date().toISOString() }) }));
+    api.end.mockResolvedValue({ status: "accepted", where: "server", value: { ...running(), ended_at: minutesAfter(25).toISOString(), written: { diary: false, task: false } } });
+    api.start.mockImplementation(async (input: { id: string; taskId: string | null }) => ({ status: "accepted", where: "server", value: running({ id: input.id, task_id: input.taskId, started_at: new Date().toISOString() }) }));
     await mountRun(breakRun(), minutesAfter(27));
     act(() => setFocusExpanded(true));
     await userEvent.click(within(await sheet("Focus timer")).getByRole("button", { name: "Skip the break", hidden: true }));
@@ -353,7 +353,7 @@ describe("a cycle: focus → break → focus", () => {
   });
 
   it("when the break is over it asks, and nothing starts until the person answers; a failed begin keeps the question with the reason", async () => {
-    api.end.mockResolvedValue({ status: "synced", value: { ...running(), ended_at: minutesAfter(25).toISOString(), written: { diary: false, task: false } } });
+    api.end.mockResolvedValue({ status: "accepted", where: "server", value: { ...running(), ended_at: minutesAfter(25).toISOString(), written: { diary: false, task: false } } });
     api.start.mockRejectedValue(new Error("boom"));
     await mountRun(breakRun(), minutesAfter(32));
     const ask = await sheet("Break is over");
@@ -364,7 +364,7 @@ describe("a cycle: focus → break → focus", () => {
     expect(await within(ask).findByRole("alert", { hidden: true })).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Break is over", hidden: true })).toBeInTheDocument();
     // The pending record is ended; trying again does not end it a second time.
-    api.start.mockResolvedValue({ status: "synced", value: running({ id: "f2", started_at: new Date().toISOString() }) });
+    api.start.mockResolvedValue({ status: "accepted", where: "server", value: running({ id: "f2", started_at: new Date().toISOString() }) });
     await userEvent.click(within(ask).getByRole("button", { name: "Start round 2", hidden: true }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Break is over", hidden: true })).toBeNull());
     expect(api.end).toHaveBeenCalledTimes(1);
@@ -373,7 +373,7 @@ describe("a cycle: focus → break → focus", () => {
   });
 
   it("「That's it for today」 asks 「做了什麼？」 once, for the whole run, and the sentence goes on the pending record at its fixed end", async () => {
-    api.end.mockResolvedValue({ status: "synced", value: { ...running(), ended_at: minutesAfter(25).toISOString(), written: { diary: true, task: true } } });
+    api.end.mockResolvedValue({ status: "accepted", where: "server", value: { ...running(), ended_at: minutesAfter(25).toISOString(), written: { diary: true, task: true } } });
     await mountRun({ ...breakRun(), round: 3, finishedMinutes: [25, 25] }, minutesAfter(27));
     act(() => setFocusExpanded(true));
     await userEvent.click(within(await sheet("Focus timer")).getByRole("button", { name: "That's it for today", hidden: true }));
@@ -389,7 +389,7 @@ describe("a cycle: focus → break → focus", () => {
   });
 
   it("「End focus」 during a round is today's 「做了什麼？」 at that moment, and the run is over once answered", async () => {
-    api.end.mockResolvedValue({ status: "synced", value: { ...running(), ended_at: START, written: { diary: false, task: false } } });
+    api.end.mockResolvedValue({ status: "accepted", where: "server", value: { ...running(), ended_at: START, written: { diary: false, task: false } } });
     await mountRun(roundRun(), minutesAfter(10));
     await userEvent.click(screen.getByRole("button", { name: "End focus" }));
     const ask = await sheet("What did you get done?");
@@ -433,7 +433,7 @@ describe("a cycle: focus → break → focus", () => {
   });
 
   describe("the start sheet's Cycle row", () => {
-    beforeEach(() => { api.start.mockImplementation(async (input: { id: string }) => ({ status: "synced", value: running({ id: input.id, started_at: new Date().toISOString() }) })); });
+    beforeEach(() => { api.start.mockImplementation(async (input: { id: string }) => ({ status: "accepted", where: "server", value: running({ id: input.id, started_at: new Date().toISOString() }) })); });
     async function openRow() {
       mount();
       act(() => requestFocus("t1"));

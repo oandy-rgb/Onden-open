@@ -72,7 +72,11 @@ type OriginRow = { origin: string; vouched_by: string; have: Record<string, numb
  *   snapshot_source_joining     the workspace is being filled from a snapshot itself (sync_join 'joining'): half a copy is no source
  *   snapshot_foreign_origin     a stamp (or another head of a unit) of an origin this node has no sync_origins row for: it cannot say how far it holds it
  *   snapshot_source_unsettled   a stamp of an origin beyond what this node says it holds of it (per label; a former id: the least over the labels its row names): a merge whose
- *                               progress was not written with it. A joiner would refuse it (join_stamp_beyond_brought / _former); refused here, before the read
+ *                               progress was not written with it, or a bundle that WITHHELD a write from this node's reader (spine/stampedBundle.ts, I5: a row of a space
+ *                               the reader is not in) and carried that origin's later writes to the same label, so `have` stops below the withheld one while the later
+ *                               stamps are held. Either way a joiner would refuse it (join_stamp_beyond_brought / _former); refused here, before the read. The second
+ *                               lasts until a later bundle brings the withheld write (stampedInbox.integration.test.ts, seed 1178496157). The own-node transport
+ *                               never sends such a bundle in the first stage: it refuses a workspace with rows outside the owner's scope (services/peerExchange.ts, A1)
  *   snapshot_too_many_origins   more other origins than a snapshot may name (spine/stampedImport.ts MAX_BROUGHT_ORIGINS)
  * The ids this node had before it was restored and renewed (migration 213: sync_origins rows vouched 'self-restore') travel as `former`; every other origin it
  * holds (a snapshot's source, a node it admitted, an origin a sender brought) as `brought`.
@@ -191,7 +195,7 @@ export async function readStampedPages(
         let after: string[] | null = null;
         let lastRow: string | null = null; // the chunks come in (row, field) order, so a row's stamps are next to each other, across chunks too
         for (;;) {
-          const chunk = await readTombstoneChunk(spec, workspaceId, def.label, after, CHUNK_ROWS * 4);
+          const chunk = await readTombstoneChunk(spec, workspaceId, def.label, scopeOf, after, CHUNK_ROWS * 4);
           for (const stamp of chunk) {
             await add({ kind: "life", table: spec.table, stamp, shredded_key: null }, stamp.rowKey === lastRow);
             lastRow = stamp.rowKey;

@@ -12,6 +12,7 @@ import { K, TASK_JOIN_SQL, cancelTaskTx, insertTaskNodeTx, liveSuccessorTaskId, 
 import { TASKS_MODULE_ID } from "../../spine/taskIdentity.js";
 import { isParsableRecur, nextOccurrence } from "./recurrence.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
+import { namingNotesFollow } from "../../services/spaces.js";
 
 // D8's time-trigger primitive — deliberately minimal (the dispatcher has no
 // notion of time; this is the one genuinely new piece of infra). Same posture
@@ -158,6 +159,7 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
             await insertTaskNodeTx({
               workspaceId: t.workspace_id,
               id: nextId,
+              maker: { actor: scheduler, follow: namingNotesFollow },
               hostId: t.node_id,
               spaceId: t.space_id,
               title: t.title,

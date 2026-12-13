@@ -16,7 +16,7 @@ import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { readableSpaceIdsSql, spaceAccess, workspaceOwnerSql, writableSpaceIds, writableSpaceIdsSql } from "./spaceAccess.js";
 import { taskHostLiveSql } from "./taskIdentity.js";
-import { liveNodeSql, tagNodeSql } from "./nodeSql.js";
+import { liveNodeSql, tagNodeSql, trashedNodeSql } from "./nodeSql.js";
 
 /** The tag-definition branch of the read rule, as a predicate on tag alias `alias`.
  *
@@ -58,7 +58,7 @@ export async function spaceReadableNodeIds(
 ): Promise<Set<string>> {
   const params: unknown[] = [workspaceId];
   const scope = spaceScopeSql(actor, "n", params);
-  const life = lifecycle === "live" ? `AND ${liveNodeSql("n")} AND ${taskHostLiveSql("n")}` : lifecycle === "trashed" ? "AND n.deleted_at IS NOT NULL" : "";
+  const life = lifecycle === "live" ? `AND ${liveNodeSql("n")} AND ${taskHostLiveSql("n")}` : lifecycle === "trashed" ? `AND ${trashedNodeSql("n")}` : "";
   const r = await q<{ id: string }>(`SELECT n.id FROM content_nodes n WHERE n.workspace_id = $1 ${life} AND ${scope}`, params);
   return new Set(r.rows.map((row) => row.id));
 }

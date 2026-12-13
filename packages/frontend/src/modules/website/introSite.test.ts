@@ -65,14 +65,14 @@ beforeEach(() => {
     created.push(input);
     const node = { ...userNote(input.id, input.title), markdown: input.markdown, space_id: input.space_id };
     setAppState({ data: { ...getAppState().data, nodes: [...getAppState().data.nodes, node] } });
-    return { status: "synced", node };
+    return { status: "accepted", node };
   });
   writers.saveDesign.mockImplementation(async (input: { config: object }) => {
     calls.push("save design");
     setAppState({ data: { ...getAppState().data, site_config: { ...getAppState().data.site_config, ...input.config } } });
-    return { status: "synced" };
+    return { status: "accepted" };
   });
-  writers.setHome.mockImplementation(async () => { calls.push("set home"); return { status: "synced" }; });
+  writers.setHome.mockImplementation(async () => { calls.push("set home"); return { status: "accepted" }; });
   writers.previewPublish.mockImplementation(async () => {
     calls.push("preview");
     const nodes = publishable().map((p) => ({ id: p.id, title: p.title, slug: p.title.toLowerCase().replace(/\s+/g, "-") }));

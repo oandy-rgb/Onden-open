@@ -17,7 +17,7 @@ import { createToken } from "../services/agentTokens.js";
 import { toolsForAccess } from "../services/agentTools/index.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
-import { purgeSpaceDeleted } from "../services/nodeTrash.js";
+import { purgeSpaceDeletedBatch } from "../services/nodeTrash.js";
 import { AuthorityError } from "../spine/mutate.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import type { ActorCtx } from "../types.js";
@@ -100,7 +100,7 @@ describe.skipIf(!isTestDatabase())("member management is the owner's", () => {
   });
 
   it("an editing member cannot permanently delete a space's trash", async () => {
-    await expect(withEventTransaction(WS, async () => purgeSpaceDeleted(await resolveCurrentActor(editor, WS), WS, team)))
+    await expect(withEventTransaction(WS, async () => purgeSpaceDeletedBatch(await resolveCurrentActor(editor, WS), WS, team)))
       .rejects.toBeInstanceOf(AuthorityError);
   });
 

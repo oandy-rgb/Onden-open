@@ -7,7 +7,7 @@ import type { AppliedSyncDelta, PendingWrite } from "../lib/localDb";
 import { applySyncDelta } from "../lib/data/storeOps";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null, save: vi.fn() }));
-vi.mock("../lib/indexedDbStorage", () => ({ idbLoad: async () => disk.bytes, idbSave: disk.save }));
+vi.mock("../lib/indexedDbStorage", () => ({ idbIsStale: async () => false, idbLoad: async () => disk.bytes, idbSave: disk.save }));
 vi.mock("sql.js", async original => {
   const real = await original<typeof import("sql.js")>();
   return { default: () => real.default() };

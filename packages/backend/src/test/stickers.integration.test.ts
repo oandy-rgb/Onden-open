@@ -297,10 +297,11 @@ describe.skipIf(!isTestDatabase())("stickers keep the three preconditions of the
     expect(UNIT_SOURCES.find((s) => s.table === "stickers")).toMatchObject({ fields: { name: "name", set: "set_name", fav: "favourite", deleted: "deleted_at" }, conflicts: "later-wins" });
     expect(inUnitSources("rss_staging")).toBe(false);
   });
-  // The control is a key that stays on purpose: a workspace's home note is no unit that travels, so migration 265 kept its key (focus_sessions' was the
-  // control until 265 dropped it).
-  it("no ON DELETE SET NULL foreign key (negative control: workspaces has one, its home note)", async () => {
+  // The control is a key that stays on purpose: rss_staging is derived (each node fetches its own articles), it never travels, so the article's saved
+  // note keeps its key. (A key of a table that travels is no lasting control: migrations 265 and 293 dropped those, focus_sessions' and the workspace's
+  // home note's, when their columns became units.)
+  it("no ON DELETE SET NULL foreign key (negative control: rss_staging has one, the note an article was saved as)", async () => {
     expect(await setNullForeignKeys("stickers")).toEqual([]);
-    expect(await setNullForeignKeys("workspaces")).toContain("workspaces_home_node_id_fkey");
+    expect(await setNullForeignKeys("rss_staging")).toContain("rss_staging_saved_node_id_fkey");
   });
 });

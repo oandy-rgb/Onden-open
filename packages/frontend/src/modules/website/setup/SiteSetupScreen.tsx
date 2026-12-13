@@ -7,7 +7,7 @@ import { applyHomePreset, usesLegacyHome, type HomePresetId, type SiteDesign, ty
 import { articleFacts, siteFacts, tagFacts } from "../../../components/siteFrame";
 import { useT } from "../../../lib/i18n";
 import SitePublishDialog from "../SitePublishDialog";
-import { SAVE_STATUS_TEXT } from "../studio/designAutosave";
+import { saveStatusKey } from "../studio/designAutosave";
 import type { SitePage } from "../SiteRender";
 import AdvancedSection from "./AdvancedSection";
 import SetupBar, { WIDTHS, type PageKind, type WidthId } from "./SetupBar";
@@ -55,7 +55,7 @@ export default function SiteSetupScreen({ site, onOpenLegacy }: Props) {
       ? { label: t("Tag to preview"), value: tagId ?? "", options: Object.entries(base.design.tag_pages).map(([id, p]) => ({ id, title: p.name })), onChange: setTagChoice }
       : undefined;
 
-  const saveKey = SAVE_STATUS_TEXT[site.save.status];
+  const saveKey = saveStatusKey(site.save.status);
   const px = WIDTHS.find((w) => w.id === width)?.px ?? null;
 
   return (

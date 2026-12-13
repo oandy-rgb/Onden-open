@@ -33,8 +33,9 @@ API、SQLite、離線佇列、回復與錯誤提示。
 
 `submitWrite` 只在兩種情況下成功：
 
-- `{ status: "synced", value }`：收到伺服器成功回應。
-- `{ status: "queued" }`：本機佇列的持久化已完成。
+- `{ status: "accepted", value, where }`：收到成功回應。`where: "server"` 是伺服器；`where: "thisDevice"` 是業主一台裝置上的本機後端
+  （`localNode` 頁，沒有佇列；算不算保存確認見[錯誤與保存契約](../agents/errors-and-saves.md)「保存確認」）。
+- `{ status: "queued" }`：本機佇列的持久化已完成（`localNode` 頁不會回這個）。
 
 佇列持久化失敗會拋出 `WriteStorageError`，並保留原始要求及同一個冪等鍵供復原。
 因此 `sendOrQueue` 的舊式 `undefined` 回傳也代表**已確認持久化**，不代表正在嘗試。

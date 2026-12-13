@@ -185,6 +185,10 @@ export type Bootstrap = {
    *  definitions and the site. Another admin is not. Missing (an older
    *  server) reads as not the owner. */
   actor_is_owner?: boolean;
+  /** The caller's actor id: a new tag's id is derived from its place, its name and this (`derivedIdName.tag`, issue #2553), so one person's tag of one
+   *  name made on two devices is one row. Missing (an older
+   *  server or local copy, no session): the frontend makes the tag under a random id. */
+  actor_id?: string | null;
   /** The caller may approve or reject agent changes in the inbox (backend
    *  spine/authority.ts reviewAuthority). Missing reads as no. */
   can_review?: boolean;

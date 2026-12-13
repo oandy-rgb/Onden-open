@@ -6,10 +6,10 @@
 // treat that as "no remote target, skip deploy step").
 
 import { compareText } from "@onden/markdown";
-import { createHash } from "node:crypto";
 import { sep } from "node:path";
 import { Octokit } from "@octokit/rest";
 import { config } from "../../../config.js";
+import { gitBlobSha } from "../../../utils.js";
 
 // One file in a deployed bundle. Text assets (html/js/css/json) carry their
 // content as a utf8 string; binary assets (copied media blobs) carry a Buffer,
@@ -38,13 +38,6 @@ export type PagesGitClient = {
   updateRef(p: { owner: string; repo: string; ref: string; sha: string; force: boolean }): Promise<unknown>;
   createRef(p: { owner: string; repo: string; ref: string; sha: string }): Promise<unknown>;
 };
-
-/** The git blob id GitHub would give `content`, so an unchanged file is not
- *  uploaded again. */
-export function gitBlobSha(content: string | Buffer): string {
-  const buf = typeof content === "string" ? Buffer.from(content, "utf8") : content;
-  return createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
-}
 
 /**
  * Make the pages branch hold exactly `files`, as one commit with no parent,

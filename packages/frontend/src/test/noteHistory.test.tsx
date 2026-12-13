@@ -387,7 +387,7 @@ describe("restore, undo and save as new note", () => {
   });
 
   it("saves the shown version as a note beside the original and offers to open it", async () => {
-    h.create.mockResolvedValue({ status: "synced", node: { ...node, id: "copy" } });
+    h.create.mockResolvedValue({ status: "accepted", node: { ...node, id: "copy" } });
     const { props } = show({ initialVersionId: "v2" });
     await screen.findByText("Buy milk");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save as new note" })); });

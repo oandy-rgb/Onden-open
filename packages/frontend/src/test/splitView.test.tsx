@@ -49,7 +49,7 @@ describe("the landing shown while dragging", () => {
 
 describe("記一下", () => {
   it("writes the line into the right note and empties the box once the write is accepted", async () => {
-    appendToNote.mockResolvedValue({ status: "synced", undo: vi.fn() });
+    appendToNote.mockResolvedValue({ status: "accepted", undo: vi.fn() });
     render(<QuickNote noteId="n1" />);
     fireEvent.change(screen.getByLabelText("Jot down"), { target: { value: "  remember this  " } });
     fireEvent.submit(screen.getByLabelText("Jot down").closest("form")!);

@@ -61,7 +61,7 @@ describe("createStandaloneTask", () => {
     const h = harness();
     mocks.api.mockImplementation(async (_path: string, init: RequestInit) => ({ ...JSON.parse(init.body as string), node_id: null, status: "todo", space_id: "s1" }));
     const result = await makeTaskWriter(h.ctx).createStandaloneTask("  Buy milk ", { when: "2026-10-24", evening: true, deadline: "2026-10-30", recurMode: "after", recur: "3d", remindAt: "2026-10-24T18:00" });
-    expect(result).toMatchObject({ status: "synced" });
+    expect(result).toMatchObject({ status: "accepted" });
     const [call] = sent();
     expect(call).toMatchObject({ path: "/api/tasks", method: "POST" });
     expect(call!.body).toEqual({
@@ -156,7 +156,7 @@ describe("deleting a task (DELETE /api/nodes/:id, the one delete)", () => {
     expect(h.ctx.refresh).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(mocks.api).toHaveBeenCalled()); // the request goes out after the write's turn in the queue
     release({ deleted: true });
-    expect((await removing)?.status).toBe("synced");
+    expect((await removing)?.status).toBe("accepted");
     expect(sent()).toEqual([{ path: "/api/nodes/t1", method: "DELETE", body: undefined }]);
     expect(db.removeTask).toHaveBeenCalledWith("t1");
     expect(h.ctx.refresh).toHaveBeenCalledTimes(1);
@@ -165,7 +165,7 @@ describe("deleting a task (DELETE /api/nodes/:id, the one delete)", () => {
   it("a standalone task is deleted the same way, with no note to read again", async () => {
     const h = harness(true, [{ ...task, node_id: null }]);
     mocks.api.mockResolvedValueOnce({ deleted: true });
-    expect((await makeTaskWriter(h.ctx).remove("t1"))?.status).toBe("synced");
+    expect((await makeTaskWriter(h.ctx).remove("t1"))?.status).toBe("accepted");
     expect(sent()).toEqual([{ path: "/api/nodes/t1", method: "DELETE", body: undefined }]);
     expect(h.ctx.refresh).not.toHaveBeenCalled();
   });

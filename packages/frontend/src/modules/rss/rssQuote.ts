@@ -42,7 +42,7 @@ export type Passage = { text: string; prefix: string; suffix: string };
 /** "— [title](url) · feed" (the untitled name is the app's). */
 export const quoteSourceLine = (source: QuoteSource): string => excerptSourceLine(source, untitledTitle());
 
-/** `status`: "synced" accepted by the server, "queued" durably saved on this
+/** `status`: "accepted" by the server (or this device's backend), "queued" durably saved on this
  *  device (it syncs later). `undo` removes the appended text: true when it
  *  did, false when the note no longer ends with it anywhere (edited away). */
 export type AppendResult = BodyEditResult;
@@ -97,16 +97,16 @@ export function knownExcerpt(known: readonly KnownExcerpt[], url: string | null,
  *  note and tags; with no parent, under today's note, as quick capture
  *  does. Carries this session's excerpts as embeds (or just the source line)
  *  and room to write. */
-export async function startDraft({ embeds, source, destination }: { embeds: readonly string[]; source: QuoteSource; destination: RssDestination }): Promise<{ nodeId: string; status: "synced" | "queued" }> {
+export async function startDraft({ embeds, source, destination }: { embeds: readonly string[]; source: QuoteSource; destination: RssDestination }): Promise<{ nodeId: string; status: "accepted" | "queued" }> {
   return createDraft(t("On “{title}”", { title: displayTitle(source.title.trim()) }), `${draftBlock(embeds, source)}\n\n`, destination);
 }
 
 /** 「這週讀到的」 › a draft: the week's excerpts shown as embeds (never copied), room to write. */
-export async function startWeekDraft({ embeds, destination }: { embeds: readonly string[]; destination: RssDestination }): Promise<{ nodeId: string; status: "synced" | "queued" }> {
+export async function startWeekDraft({ embeds, destination }: { embeds: readonly string[]; destination: RssDestination }): Promise<{ nodeId: string; status: "accepted" | "queued" }> {
   return createDraft(t("What I read this week"), `${embeds.join("\n\n")}\n\n`, destination);
 }
 
-async function createDraft(title: string, markdown: string, destination: RssDestination): Promise<{ nodeId: string; status: "synced" | "queued" }> {
+async function createDraft(title: string, markdown: string, destination: RssDestination): Promise<{ nodeId: string; status: "accepted" | "queued" }> {
   const parentId = destination.parentId ?? (await dayNotes.openToday())!.node.id;
   const created = await noteWriter.create({
     id: randomUUID(),
@@ -115,7 +115,7 @@ async function createDraft(title: string, markdown: string, destination: RssDest
     parent_id: parentId,
     ...(destination.tagIds.length ? { tagIds: destination.tagIds } : {}),
   });
-  return { nodeId: created.node.id, status: created.status === "queued" ? "queued" : "synced" };
+  return { nodeId: created.node.id, status: created.status === "queued" ? "queued" : "accepted" };
 }
 
 /** What 「引用到筆記」 starts with: the excerpts' embeds, each showing its quote

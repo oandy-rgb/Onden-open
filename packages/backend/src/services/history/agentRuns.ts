@@ -14,7 +14,10 @@
 //     before, are one run, named `legacy:<actor id>:<first event id>`.
 //
 // Only body-changing events (NODE_CREATED / NODE_UPDATED / NODE_RESTORED with
-// body_hash) count, the same events the version list is built from.
+// body_hash) count, the same events the version list is built from. An AI's save
+// taken from another node (spine/receivedEvents.ts) is no run here: the run is
+// undone on the node where the AI worked, and undoing it here would undo a change
+// this node did not write (as the review inbox leaves it out, inboxQueue.ts).
 
 import { isUuid } from "@onden/markdown";
 import { sql } from "kysely";
@@ -22,6 +25,7 @@ import { db, numberedSql } from "../../dbKysely.js";
 import type { ActorCtx } from "../../types.js";
 import { bodyEventSql, lastBodyHashBeforeSql } from "./bodyEvents.js";
 import { readableNotesSql } from "./readableNotes.js";
+import { receivedEventSql } from "../../spine/receivedEvents.js";
 
 export const RUN_GAP = "10 minutes";
 
@@ -74,7 +78,7 @@ async function runEvents(workspaceId: string, only?: { sessionId: string } | { a
               e.payload->>'body_hash' AS body_hash, e.payload->>'title' AS title
          FROM domain_events e
         WHERE e.workspace_id = ${workspaceId} AND (e.actor_type = 'ai_agent' OR e.tx_meta->'suggested_by'->>'session_id' IS NOT NULL)
-          AND ${sql.raw(bodyEventSql("e"))} ${narrow}
+          AND ${sql.raw(bodyEventSql("e"))} AND NOT ${sql.raw(receivedEventSql("e"))} ${narrow}
      ),
      gapped AS (
        SELECT *, (session_id IS NULL) AS legacy,

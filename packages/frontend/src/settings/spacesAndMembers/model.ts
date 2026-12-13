@@ -22,6 +22,9 @@ export type ListContext = {
   roster: Roster;
   /** The owner changes things; a member sees the same lists read-only. */
   editable: boolean;
+  /** People are invited, removed and handed the workspace on this page (false on one of the owner's devices: on the server's page). AI roles are not people
+   *  of the server's in this sense: they are added and removed here either way. */
+  peopleHere: boolean;
   online: boolean;
   /** `personId:spaceId` of the standing being written. */
   busyCell: string | null;

@@ -17,6 +17,7 @@ import { persistActor } from "./helpers/persistActor.js";
 import { makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { namingNotesFollow } from "../services/spaces.js";
 
 let ws: string;
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => ws }));
@@ -110,7 +111,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("sync policy an
     await withEventTransaction(ws, async () => {
       host = await node(); peer = await node(); task = randomUUID();
       hostSpace = await makeSpace(ws, `host-${randomUUID()}`, [{ id: admin.id, permission: "edit" }, { id: viewer.id, permission: "view" }]);
-      await insertTaskNodeTx({ workspaceId: ws, id: task, hostId: host, title: "public task" });
+      await insertTaskNodeTx({ workspaceId: ws, id: task, maker: { actor: admin, follow: namingNotesFollow }, hostId: host, title: "public task" });
       await putInSpace(host, hostSpace); // with its task
       // An insert after the first mutate() in this transaction lands in the
       // admin's personal space (onden.actor_space); peer belongs in the default.

@@ -34,7 +34,7 @@ describe("the 「存成貼紙」 dialog", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("saves the name and set, says saved, and closes", async () => {
-    mocks.save.mockResolvedValue({ status: "synced", value: { sticker: {} } });
+    mocks.save.mockResolvedValue({ status: "accepted", where: "server", value: { sticker: {} } });
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(<SaveStickerDialog content={content} onClose={onClose} />);

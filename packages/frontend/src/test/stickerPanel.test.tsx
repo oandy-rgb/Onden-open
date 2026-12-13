@@ -46,7 +46,7 @@ beforeEach(() => {
   live = [sticker("cat", { name: "貓", set_name: "動物", favourite: true }), sticker("dog", { name: "狗", set_name: "動物" }), sticker("star", { name: "星星" })];
   deleted = [];
   mocks.list.mockImplementation(async (isDeleted = false) => (isDeleted ? deleted : live));
-  const ok = { status: "synced" };
+  const ok = { status: "accepted" };
   for (const fn of [mocks.rename, mocks.moveToSet, mocks.setFavourite, mocks.remove, mocks.putBack, mocks.purge]) fn.mockResolvedValue(ok);
   mocks.confirm.mockResolvedValue(true);
 });
@@ -160,13 +160,13 @@ describe("the sticker panel", () => {
     const user = userEvent.setup();
     render(<Harness onPlace={() => true} />);
     await user.pointer({ keys: "[MouseRight]", target: await screen.findByRole("button", { name: "貓" }) });
-    mocks.remove.mockImplementationOnce(async () => { deleted = [{ ...live[0]!, deleted_at: "2026-12-06T01:00:00Z" }]; live = live.slice(1); return { status: "synced" }; });
+    mocks.remove.mockImplementationOnce(async () => { deleted = [{ ...live[0]!, deleted_at: "2026-12-06T01:00:00Z" }]; live = live.slice(1); return { status: "accepted" }; });
     await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
     expect(mocks.remove).toHaveBeenCalledWith("cat");
     expect(mocks.confirm).not.toHaveBeenCalled();
     await user.click(await screen.findByRole("tab", { name: "Recently deleted stickers" }));
     await user.click(await screen.findByRole("button", { name: "貓" })); // a tap there opens its menu
-    mocks.putBack.mockImplementationOnce(async () => { live = [{ ...deleted[0]!, deleted_at: null }, ...live]; deleted = []; return { status: "synced" }; });
+    mocks.putBack.mockImplementationOnce(async () => { live = [{ ...deleted[0]!, deleted_at: null }, ...live]; deleted = []; return { status: "accepted" }; });
     await user.click(await screen.findByRole("menuitem", { name: "Put back" }));
     expect(mocks.putBack).toHaveBeenCalledWith("cat");
     await waitFor(() => expect(screen.getAllByRole("tab").map((x) => x.textContent)).toContain("動物"));

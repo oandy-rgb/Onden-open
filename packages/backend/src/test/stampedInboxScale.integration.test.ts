@@ -7,10 +7,9 @@
 // bundle (the bound: a segment is at most SEGMENT_LIMITS rows, or one group; the finishing step is O(origins)), while in one piece they do; and the result is the same
 // as in one piece. Times are printed for the PR (`[segments]` lines), not asserted.
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
-import { performance } from "node:perf_hooks";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { pool, q, withTransaction } from "../db.js";
+import { q, withTransaction } from "../db.js";
 import { withRequestDevice } from "../requestContext.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { putBlob } from "../services/blobs.js";
@@ -19,39 +18,16 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { bundleOf, readHave } from "../spine/stampedBundle.js";
 import { applyChangeBundle, receiveChangeBundle } from "../spine/stampedImport.js";
 import { stampTransaction } from "../spine/stamps.js";
+import { holdWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../spine/stampedMerge/dbRows.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
+import { transactionsOf, type Tx } from "./helpers/transactionsOf.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { admit, expectSame, peerOf, type Peer } from "./helpers/stampedBundleWorld.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
-
-type Tx = { statements: number; ms: number };
-/** Every transaction `fn` opens (BEGIN … COMMIT/ROLLBACK on one client): how many statements it ran and how long it was open. */
-async function transactionsOf<T>(fn: () => Promise<T>): Promise<{ result: T; txs: Tx[] }> {
-  const txs: Tx[] = [];
-  const real = pool.connect.bind(pool) as (callback?: unknown) => Promise<{ query: (...a: unknown[]) => unknown; release: (e?: Error) => void }>;
-  (pool as unknown as { connect: (callback?: unknown) => unknown }).connect = async (callback?: unknown) => {
-    // pg-pool's callback form is pool.query's own connection (queryOnSeparateConnection: autocommit, outside the measured transactions); a wrapper
-    // that dropped the callback left that query waiting for ever on a real server
-    if (typeof callback === "function") return real(callback);
-    const client = await real();
-    const query = client.query, release = client.release;
-    let at: { statements: number; start: number } | null = null;
-    client.query = (...args: unknown[]) => {
-      const text = typeof args[0] === "string" ? args[0] : (args[0] as { text: string }).text;
-      if (/^BEGIN/.test(text)) at = { statements: 0, start: performance.now() };
-      else if (at && (text === "COMMIT" || text === "ROLLBACK")) { txs.push({ statements: at.statements, ms: performance.now() - at.start }); at = null; }
-      else if (at) at.statements++;
-      return query.apply(client, args);
-    };
-    client.release = (e?: Error) => { client.query = query; client.release = release; release.call(client, e); };
-    return client;
-  };
-  try { return { result: await fn(), txs }; } finally { (pool as unknown as { connect: unknown }).connect = real; }
-}
 
 const stamped = (p: Peer, fn: () => Promise<void>) => onNode(p.node, () => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(p.ws, async () => { await stampTransaction(p.ws, p.owner.id); await fn(); }))));
 
@@ -142,8 +118,13 @@ async function threeBundles(n: number): Promise<Record<"new" | "subtree" | "dele
     await q(`UPDATE content_nodes SET space_id = $3 WHERE workspace_id = $1 AND (id = $2 OR parent_id = $2)`, [a.ws, folder, spaceB]);
   });
   const subtree = await takeBoth(a, b, "a folder of 1,000 notes moved to another space");
-  // 6: the n new notes deleted for good
-  for (let at = 0; at < made.length; at += 1_000) await stamped(a, async () => { await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [a.ws, made.slice(at, at + 1_000)]); });
+  // 6: the n new notes deleted for good, as this node's own purge makes it: the delete is handed the rows that hang on them first (their tags and attributes;
+  // dbRows.ts holdWhatHangsOnOwnPurge, as helpers/stampedBundleWorld.ts purgeAsOwner)
+  for (let at = 0; at < made.length; at += 1_000) await stamped(a, async () => {
+    const ids = made.slice(at, at + 1_000);
+    await holdWhatHangsOnOwnPurge(a.ws, ids, await readWhatHangsOnOwnPurge(a.ws, ids));
+    await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [a.ws, ids]);
+  });
   const deleted = await takeBoth(a, b, `${n} notes deleted for good`);
   return { new: created, subtree, deleted };
 }
@@ -163,10 +144,11 @@ describe.runIf(isTestDb)("taking a bundle in segments: no transaction grows with
       // and every transaction of the plan reads at most one page, or the slugs of SLUG_READ_IDS notes, or checks one segment
       expect(Math.max(...large[kind].plan.map((t) => t.statements)), kind).toBeLessThanOrEqual(1.25 * Math.max(...small[kind].plan.map((t) => t.statements)) + 5);
     }
-    // the subtree is one row (its folder moved): it cannot be split, and what it costs follows the notes under it here, not the bundle. Measured: about 3.1 statements a
-    // note under it (the moved notes' slugs and links, and one event a note recording its change of space, every event written under one take of the event lock; a note
-    // that follows its folder is no note made here, so nothing of it is stored again). The bound is 4 a note: one more statement a note is a change worth a look
-    for (const m of [small.subtree, large.subtree]) expect(m.largest.statements, "the moved subtree of 1,000 notes").toBeLessThanOrEqual(4 * 1_000 + 300);
+    // the subtree is one row (its folder moved): it cannot be split, and what it costs follows the notes under it here, not the bundle. Measured: about 1.1 statements a
+    // note under it (the event each note records of its change of space, every event written under one take of the event lock; a note that follows its folder is no
+    // note made here, so nothing of it is stored again); the links of the moved notes are a set since transport item 21 (services/wikilinkEdges.ts
+    // syncWikilinkEdges with the notes: 3.1 a note before). The bound is 2 a note: one more statement a note is a change worth a look
+    for (const m of [small.subtree, large.subtree]) expect(m.largest.statements, "the moved subtree of 1,000 notes").toBeLessThanOrEqual(2 * 1_000 + 300);
     expect(large.subtree.largest.statements).toBeLessThanOrEqual(1.1 * small.subtree.largest.statements);
   }, 3_600_000);
 });

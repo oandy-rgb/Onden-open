@@ -27,7 +27,7 @@ step "ai-answerer typecheck + tests" in_package ai-answerer sh -c "npx tsc --noE
 step "backend lint" in_package backend npm run -s lint
 # The guard folders need no database: say so, or the skip gate (scripts/lib/skipGateReporter.mjs) fails the run.
 NO_DB=ONDEN_TESTS_WITHOUT_DATABASE=1
-step "backend guards (no-database run)" in_package backend env $NO_DB npx vitest run src/test/guards
+step "backend guards (no-database run)" in_package backend env $NO_DB npx vitest run src/test/guards src/test/readGuard.test.ts src/test/spineGate.test.ts
 step "frontend guards (no-database run)" in_package frontend env $NO_DB npx vitest run src/test/guards
 # The import layers (eslint.boundaries.config.js): about 30 s, and before 2026-11-22 no job ran it at all.
 step "frontend import boundaries" in_package frontend npm run -s lint:boundaries

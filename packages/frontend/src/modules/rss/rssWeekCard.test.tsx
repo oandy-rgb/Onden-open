@@ -30,7 +30,7 @@ const dest = { tagIds: [], parentId: null };
 beforeEach(() => {
   localStorage.clear();
   startWeekDraft.mockReset();
-  startWeekDraft.mockResolvedValue({ nodeId: "draft-1", status: "synced" });
+  startWeekDraft.mockResolvedValue({ nodeId: "draft-1", status: "accepted" });
 });
 
 describe("the week card", () => {

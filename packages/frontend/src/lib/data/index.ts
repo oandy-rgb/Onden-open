@@ -38,6 +38,7 @@ export { NOTE_ACTION_PALETTE_LABELS, NOTE_HEADER_ACTIONS, noteActionList, noteAc
 export type { NoteAction, NoteActionContext, NoteActionFacts, NoteActionId, NoteActionView } from "./noteActionList";
 export { noteMarkActions } from "./noteMarkActions";
 export { notePurge } from "./notePurge";
+export { lazyNoteRescues as noteRescues } from "./onlineWriters";
 export { noteConflicts, useNoteConflicts } from "./noteConflicts";
 export { canPlaceUnder, placementCandidates, placementRefusal } from "./placement";
 export type { PlacementChild, PlacementContext, PlacementRefusal } from "./placement";
@@ -63,12 +64,15 @@ export { reads } from "./reads";
 /** A block added to the end of a note's text, or one block taken out of it, from outside its editor (an excerpt, a quote's
  *  embed, a quoted area of a page). Its code loads on the first call. */
 export { noteBodyEdits, loadNoteBodyEdits } from "./noteBodyEditsLazy";
+export { loadTagCreate } from "./tagWriter";
 export type { BodyEditResult } from "./noteBodyEdits";
 export type { InkVersion, NoteSearchOutcome, NoteSearchRow, NoteVersion } from "./reads";
 export { usePendingWrites, usePendingStuck, usePendingRetry } from "./syncStatus";
 export { useTasksRead, useWorkspaceTasksRead } from "./tasksRead";
 export { useNoteTreeRead } from "./noteTreeRead";
 export { readStatusOf, useShownStatus, SLOW_UNCONFIRMED_MS } from "./readStatus";
+export { deviceHasUnsent, deviceReachesServer, noteDeviceWrite, useDeviceSendState, type DeviceSendState } from "./deviceSendState";
+export { useWaitingFacts } from "./waitingFacts";
 export type { Read, ReadStatus } from "./readStatus";
 export type { SendFailureReason, SendRetry } from "./syncStatus";
 export { useIncomingProblem } from "./incomingStatus";
@@ -82,7 +86,7 @@ export type { EndFocusInput, FocusWritten } from "./focusWriter";
 export type { StickerDraft } from "./stickerWriter";
 export { WriteActionError } from "./writeErrors";
 export { noteStructure, pins, writeErrors } from "./groups";
-export { sendOrQueue, moveStuckWritesToRecovery, flushPendingWrites } from "./writeQueue";
+export { sendOrQueue, moveStuckWritesToRecovery, flushPendingWrites, savedFor, writeAckMessage, loadDeviceCode } from "./writeQueue";
 export { dataSync, localCopy, recovery } from "./sync";
 export type { OfflineQueueFailedDetail } from "./writeQueue";
 export type { LostWrite } from "./writeRecovery";

@@ -22,6 +22,8 @@ vi.mock("../lib/data", async (original) => ({
   ...await original<typeof import("../lib/data")>(),
   nodeMutations: { undeleteNode: vi.fn() },
   historyWriter: writer,
+  // the rescue block above the deleted list reads its own list (lib/data/noteRescues.ts): none here
+  noteRescues: { list: vi.fn(async () => []), save: vi.fn(), dismiss: vi.fn() },
 }));
 
 afterEach(() => { setLocalePref("system"); localStorage.clear(); vi.restoreAllMocks(); });

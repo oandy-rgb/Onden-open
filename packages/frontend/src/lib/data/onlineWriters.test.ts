@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { createDomainContext } from "./domainWriters";
 import { loadedOnFirstUse } from "./loadedOnFirstUse";
-import { blockChildWriterFor, blockLinkWriterFor, historyWriterFor } from "./onlineWriters";
+import { blockChildWriterFor, blockLinkWriterFor, historyWriterFor, lazyNoteRescues } from "./onlineWriters";
 import { makeBlockChildWriter } from "./blockChildWriter";
 import { makeBlockLinkWriter } from "./blockLinkWriter";
 import { makeNoteHistoryWriter } from "./noteHistoryWriter";
+import { noteRescues } from "./noteRescues";
 
 // A method added to a writer but not to its list in onlineWriters.ts would be missing from the
 // lazy copy the app uses: the lists must name exactly the real writer's methods.
@@ -14,6 +15,7 @@ describe("onlineWriters method lists", () => {
     ["history", historyWriterFor(ctx), makeNoteHistoryWriter(ctx)],
     ["block child", blockChildWriterFor(ctx), makeBlockChildWriter(ctx)],
     ["block link", blockLinkWriterFor(ctx), makeBlockLinkWriter(ctx)],
+    ["note rescues", lazyNoteRescues, noteRescues],
   ];
   it.each(cases)("%s writer", (_name, lazy, real) => {
     expect(Object.keys(lazy).sort()).toEqual(Object.keys(real).sort());

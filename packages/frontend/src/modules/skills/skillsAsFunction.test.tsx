@@ -52,8 +52,8 @@ function seed(nodes: ContentNode[], tags: Tag[] = [SKILL_TAG, PAPER, OS]) {
 beforeEach(() => {
   setLocalePref("zh-TW");
   setOnline(true);
-  vi.mocked(tagWriter.apply).mockReset().mockResolvedValue({ status: "synced", value: undefined });
-  vi.mocked(tagWriter.remove).mockReset().mockResolvedValue({ status: "synced", value: undefined });
+  vi.mocked(tagWriter.apply).mockReset().mockResolvedValue({ status: "accepted", where: "server", value: undefined });
+  vi.mocked(tagWriter.remove).mockReset().mockResolvedValue({ status: "accepted", where: "server", value: undefined });
   vi.mocked(editNoteText).mockReset().mockResolvedValue("applied");
 });
 afterEach(cleanup);

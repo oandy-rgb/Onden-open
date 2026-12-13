@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeSaveState } from "@onden/markdown";
 import { createSerialQueue } from "../browser/queue.js";
-import { COMPACT_IDLE_MS, createSaveLoop, IDLE_BEFORE_SAVE_MS, MAX_UNSAVED_CHANGES, MAX_UNSAVED_MS } from "../browser/saveLoop.js";
+import { COMPACT_IDLE_MS, createSaveLoop, IDLE_BEFORE_SAVE_MS, MAX_UNSAVED_CHANGES, MAX_UNSAVED_MS, savingJobRunner } from "../browser/saveLoop.js";
 import { imageDue, type SnapshotStore, type StoredSizes } from "../browser/snapshotStore.js";
 import type { FileChange } from "../browser/fileFormats.js";
 
@@ -55,6 +55,25 @@ function setup(options: { kind?: SnapshotStore["kind"]; writeFails?: () => boole
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
+
+describe("a background job's writes (savingJobRunner)", () => {
+  it("count as unsaved once the job ends, and are saved a moment later; run through the bare queue (as before), nobody noticed them", async () => {
+    const bare = setup();
+    await bare.queue.run(() => bare.loop.afterJob()); // the mark as the worker starts
+    await bare.queue.run(async () => { bare.write(); });
+    expect(bare.loop.state().unsaved).toBe(false);
+    await vi.advanceTimersByTimeAsync(MAX_UNSAVED_MS * 2);
+    expect(bare.writes).toEqual([]);
+
+    const t = setup();
+    await t.queue.run(() => t.loop.afterJob());
+    await savingJobRunner(t.queue, t.loop)(async () => { t.write(); });
+    expect(t.loop.state().unsaved).toBe(true);
+    await vi.advanceTimersByTimeAsync(IDLE_BEFORE_SAVE_MS + 10);
+    expect(t.writes.length).toBe(1);
+    expect(t.loop.state().unsaved).toBe(false);
+  });
+});
 
 describe("save loop", () => {
   it("saves a moment after the last change, not before", async () => {

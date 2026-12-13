@@ -1,83 +1,109 @@
-// 差分測試的骨架：Lean 模型（formal/lean，永久刪除新設計第 2.11 節）的執行檔 vs 今天的合併核心（spine/stampedMerge 的純函式
-// `writeUnit`、`mergeUnit`），在**不涉及永久刪除**的小情境裡比「每一台、每個欄位的頭」（號碼與值的集合）。
+// 隨機對拍：Lean 模型（formal/lean 的執行檔 `onden-model`，永久刪除新設計第 2.11 節）、TypeScript 參考模型（helpers/permanentDeleteRef，
+// 精確的點集合）與實作（spine/stampedMerge/store.ts 的純函式，`saw` 是每個來源的最大序號），同一串操作，比每一台的檢視
+// （代數、存在與否、第幾代、每個欄位的頭、救回清單、待顯示）。三方怎麼對應、哪些刻意不比：helpers/leanDifferential.ts 檔頭。
 //
-// 新設計還沒實作，所以只比兩邊應該已經一樣的部分。會因新設計而不同、這裡刻意不比的地方：
-//   - 代數：模型每一列有 `life`、每一格有 `gen`；今天沒有，整列的 `*` 是建立值或墓碑（store.ts）。這裡只建立一次、從不刪除，兩邊都只有第 1 代。
-//   - 看過什麼：模型的 `saw` 是號碼的集合；今天是「每個來源看過的最大序號」（unit.ts `sawOf`）。整份送達時兩者表示同一件事，
-//     所以只用整份送達（`deliver` = 把來源那一台的整個欄位交給 `mergeUnit`）。只送一部分的情境要等新設計實作後再加。
-//   - 顯示哪一個：模型只說頭的集合（提案「顯示的值＝標記最大的頭（今天的 compareOps）」），不比順序與勝者。
-//   - 永久刪除、救回、重建：今天的核心另有一套（rules/trash.ts），新設計第 1 批實作後才比。
+// 三條斷言（每一組都檢查）：
+//   1. 實作 ＝ 參考模型（提案現行版）：任何送達，含亂序與只送一部分。
+//   2. Lean ＝ 參考模型（2026-12-04 以前的版本，`seen` 只記號碼）：Lean 證的是這一版（formal/lean/README.md），兩份獨立寫法要一致。
+//   3. 實作 ＝ Lean：整份送達（照因果順序）時，或只有一個欄位時（號碼與「號碼＋欄位」是同一件事）。
+//      多個欄位又只送一部分時，兩版的 `seen` 會不同（提案第 6.6 節第四則，參考模型 PR #2381 找到的反例）：這種不同由 1、2 推得出來，
+//      這裡只數有幾組、印出來，並另外用固定情境釘住（下面「已知的模型版本差」）。
+//
+// 失敗時印出 fast-check 縮小後的意圖、解成的步驟與第一個不同的地方，和重放用的 `PROPS_SEED`、`LEAN_DIFF_RUNS`。
 //
 // 執行檔要先在 formal/lean 裡 `lake build`（需要 Lean，見 formal/lean/README.md）。沒有它的機器上整組略過並在標題寫明原因；
 // 這個檔不在一般的 vitest 設定裡（vitest.config.ts 排除 *.lean.test.ts），只由 vitest.lean.config.ts 跑（`npm run test:lean`），
 // 所以不會增加 PGlite／Postgres 那幾輪的略過數。CI 的每週工作設 ONDEN_REQUIRE_LEAN=1：沒有執行檔就失敗，不略過。
-import { execFileSync } from "node:child_process";
+// 不需要 Lean 的那一半（實作 ＝ 參考模型、`saw` 的最大序號和點集合等價）在一般的 vitest 裡跑：stampedSawExactness.test.ts。
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Stamp, type Unit, mergeUnit, writeUnit } from "../spine/stampedMerge/unit.js";
+import { type Mode, type Outcome, type Step, OLD_SEEN, firstViewDifference, intentsArb, runImpl, runLeanBatch, runRef, stepsOf } from "./helpers/leanDifferential.js";
+import { SPEC } from "./helpers/permanentDeleteRef/model.js";
+import { PROPS_SEED } from "./helpers/propsConfig.js";
 
 const BINARY = process.env.ONDEN_LEAN_MODEL ?? fileURLToPath(new URL("../../../../formal/lean/.lake/build/bin/onden-model", import.meta.url));
 const REQUIRED = process.env.ONDEN_REQUIRE_LEAN === "1";
 const HAVE_BINARY = existsSync(BINARY);
+/** 每一種模式跑幾組（三種模式加起來是三倍）。 */
+const RUNS = Number(process.env.LEAN_DIFF_RUNS) > 0 ? Number(process.env.LEAN_DIFF_RUNS) : 3000;
+const NODES = ["a", "b", "c"] as const;
 
-type Step =
-  | { op: "create"; at: string; fields: [string, string][] }
-  | { op: "write"; at: string; unit: string; val: string }
-  | { op: "deliver"; from: string; to: string };
+/** 每組最多幾個意圖（約等於步數）；每週工作可用 `LEAN_DIFF_MAX_STEPS` 拉長。 */
+const MAX_STEPS = Number(process.env.LEAN_DIFF_MAX_STEPS) > 0 ? Number(process.env.LEAN_DIFF_MAX_STEPS) : 24;
 
-/** 每一台、每個欄位的頭，寫成排序過的 `來源:序號=值`。 */
-type Heads = Record<string, Record<string, string[]>>;
+type ModeCase = { name: string; mode: Mode; implEqualsLean: boolean; runs: number; minSteps: number; maxSteps: number };
+const MODES: ModeCase[] = [
+  { name: "兩個欄位、整份送達（照因果順序）", mode: { units: ["title", "slug"], partial: false, nodes: NODES }, implEqualsLean: true, runs: RUNS, minSteps: 4, maxSteps: MAX_STEPS },
+  { name: "一個欄位、亂序與只送一部分", mode: { units: ["title"], partial: true, nodes: NODES }, implEqualsLean: true, runs: RUNS, minSteps: 4, maxSteps: MAX_STEPS },
+  { name: "兩個欄位、亂序與只送一部分", mode: { units: ["title", "slug"], partial: true, nodes: NODES }, implEqualsLean: false, runs: RUNS, minSteps: 4, maxSteps: MAX_STEPS },
+  { name: "兩個欄位、亂序與只送一部分、長序列（30–50 步）", mode: { units: ["title", "slug"], partial: true, nodes: NODES }, implEqualsLean: false, runs: Math.max(1, Math.round(RUNS / 3)), minSteps: 30, maxSteps: Math.max(50, MAX_STEPS) },
+];
 
-const T0 = 1_700_000_000_000;
+type Verdict = { problem: string | null; versionGap: boolean };
+function judge(steps: readonly Step[], lean: Outcome, implEqualsLean: boolean): Verdict {
+  const impl: Outcome = { views: runImpl(steps, NODES).views };
+  const spec = runRef(steps, NODES, SPEC), old = runRef(steps, NODES, OLD_SEEN);
+  const a = firstViewDifference(impl, spec);
+  if (a) return { problem: `實作 ≠ 參考模型（現行版）：${a}`, versionGap: false };
+  const b = firstViewDifference(lean, old);
+  if (b) return { problem: `Lean ≠ 參考模型（2026-12-04 以前的版本）：${b}`, versionGap: false };
+  const c = firstViewDifference(impl, lean);
+  if (c && implEqualsLean) return { problem: `實作 ≠ Lean：${c}`, versionGap: false };
+  return { problem: null, versionGap: c !== null };
+}
 
-/** 今天的核心：每一台每個欄位一個 Unit；序號與模型一樣，每台從 1 起、每個本機操作加一。 */
-function runToday(steps: Step[]): Heads {
-  const units = new Map<string, Map<string, Unit>>();
-  const next = new Map<string, number>();
-  let clock = 0;
-  const of = (n: string) => units.get(n) ?? units.set(n, new Map()).get(n)!;
-  const stamp = (n: string): Stamp => {
-    const seq = next.get(n) ?? 1;
-    next.set(n, seq + 1);
-    clock += 1;
-    return { origin: n, seq, wall: T0 + clock, counter: 0, author: null, device: null };
-  };
-  for (const s of steps) {
-    if (s.op === "create") {
-      const st = stamp(s.at);
-      for (const [u, v] of s.fields) of(s.at).set(u, writeUnit(of(s.at).get(u), st, { value: v }));
-    } else if (s.op === "write") {
-      of(s.at).set(s.unit, writeUnit(of(s.at).get(s.unit), stamp(s.at), { value: s.val }));
-    } else {
-      for (const [u, incoming] of of(s.from)) of(s.to).set(u, mergeUnit(of(s.to).get(u), incoming).unit);
+const show = (steps: readonly Step[]) => steps.map((s) => JSON.stringify(s)).join("\n  ");
+
+/**
+ * 先一次把全部組數交給執行檔（快）；有任何一組不對時，再用 fast-check 從同一顆種子重跑、每組各叫一次執行檔，讓它縮小反例。
+ * `fc.sample` 與 `fc.assert` 同一顆種子產生同一串值，所以重跑一定會遇到同一組。
+ */
+type Coverage = Record<string, number>;
+/** 這一組碰到了什麼（印出來，確認產生器真的走到永久刪除、按掉、救回、待顯示，而不是只有寫入）。 */
+function coverageOf(steps: readonly Step[], lean: Outcome, into: Coverage): void {
+  for (const s of steps) into[s.op] = (into[s.op] ?? 0) + 1;
+  if (!("views" in lean)) return;
+  const vs = Object.values(lean.views);
+  const add = (k: string, yes: boolean) => { if (yes) into[k] = (into[k] ?? 0) + 1; };
+  add("組：結尾有救回", vs.some((v) => v.rescue.length > 0));
+  add("組：結尾有待顯示", vs.some((v) => v.pending.length > 0));
+  add("組：結尾有衝突", vs.some((v) => Object.values(v.heads).some((h) => h.length > 1)));
+  add("組：第 2 代以上", vs.some((v) => v.currentGen >= 2));
+}
+const coverageText = (c: Coverage) => Object.entries(c).map(([k, n]) => `${k} ${n}`).join("、");
+
+function runMode({ mode, implEqualsLean, runs, minSteps, maxSteps }: ModeCase, seed: number): { runs: number; versionGaps: number; steps: number; coverage: Coverage } {
+  const arb = intentsArb(maxSteps, minSteps);
+  const all = fc.sample(arb, { seed, numRuns: runs }).map((intents) => stepsOf(intents, mode));
+  const leans = runLeanBatch(BINARY, all, NODES);
+  let versionGaps = 0, bad = false, total = 0;
+  const coverage: Coverage = {};
+  all.forEach((steps, i) => {
+    total += steps.length;
+    coverageOf(steps, leans[i]!, coverage);
+    const v = judge(steps, leans[i]!, implEqualsLean);
+    if (v.problem) bad = true;
+    if (v.versionGap) versionGaps += 1;
+  });
+  if (bad) {
+    try {
+      fc.assert(fc.property(arb, (intents) => {
+        const steps = stepsOf(intents, mode);
+        const v = judge(steps, runLeanBatch(BINARY, [steps], NODES)[0]!, implEqualsLean);
+        if (v.problem) throw new Error(`${v.problem}\n步驟：\n  ${show(steps)}`);
+      }), { seed, numRuns: runs });
+    } catch (e) {
+      throw new Error(`${e instanceof Error ? e.message : String(e)}\n\nreplay: PROPS_SEED=${PROPS_SEED} LEAN_DIFF_RUNS=${RUNS} LEAN_DIFF_MAX_STEPS=${MAX_STEPS} npm run test:lean`, { cause: e });
     }
+    throw new Error(`批次比對有不一致，但逐組重跑沒有重現（種子 ${seed}）：執行檔的批次與單組輸出不同？`);
   }
-  const out: Heads = {};
-  for (const [n, us] of units) {
-    out[n] = {};
-    for (const [u, cells] of us) out[n][u] = cells.map((c) => `${c.stamp.origin}:${c.stamp.seq}=${String(c.value)}`).sort();
-  }
-  return out;
+  return { runs: all.length, versionGaps, steps: total, coverage };
 }
 
-type LeanDevice = { exists: boolean; currentGen: number; heads: Record<string, { origin: string; seq: number; val: string }[]> };
-
-/** Lean 模型：同一組步驟交給執行檔。 */
-function runLean(steps: Step[]): { heads: Heads; devices: Record<string, LeanDevice> } {
-  const text = execFileSync(BINARY, [], { input: JSON.stringify({ steps }), encoding: "utf8" });
-  const parsed = JSON.parse(text) as { devices?: Record<string, LeanDevice>; error?: string };
-  if (parsed.error !== undefined || !parsed.devices) throw new Error(`Lean 模型拒絕了這組步驟：${parsed.error ?? "沒有輸出"}`);
-  const heads: Heads = {};
-  for (const [n, d] of Object.entries(parsed.devices)) {
-    heads[n] = {};
-    for (const [u, hs] of Object.entries(d.heads)) heads[n][u] = hs.map((h) => `${h.origin}:${h.seq}=${h.val}`).sort();
-  }
-  return { heads, devices: parsed.devices };
-}
-
-/** 不涉及永久刪除的小情境：建立一次，之後只有寫入與整份送達（重複送、晚到、轉送都有）。 */
-const SCENARIOS: { name: string; steps: Step[] }[] = [
+/** 固定情境：建立一次，之後只有寫入與整份送達（從 3 個寫死的案例留下來的回歸）。 */
+const FIXED: { name: string; steps: Step[] }[] = [
   {
     name: "兩台互不知情改同一個欄位，交換之後兩台都留兩個頭（衝突）",
     steps: [
@@ -97,53 +123,84 @@ const SCENARIOS: { name: string; steps: Step[] }[] = [
       { op: "deliver", from: "a", to: "c" },
       { op: "write", at: "a", unit: "title", val: "A" },
       { op: "write", at: "b", unit: "title", val: "B" },
-      { op: "deliver", from: "b", to: "c" }, // c 先只拿到 B（晚到的 A 等一下才來）
+      { op: "deliver", from: "b", to: "c" },
       { op: "deliver", from: "a", to: "b" },
       { op: "write", at: "b", unit: "title", val: "AB" },
       { op: "deliver", from: "b", to: "a" },
       { op: "deliver", from: "a", to: "c" },
       { op: "deliver", from: "b", to: "c" },
-      { op: "deliver", from: "b", to: "c" }, // 重複送
+      { op: "deliver", from: "b", to: "c" },
     ],
   },
   {
-    name: "三台、不同欄位各自改，經過一台只轉送的裝置（等於晚到的包）",
+    name: "刪的人只收到別台網址代稱的那一格：Lean（舊的 seen）連帶結束沒收到的標題，實作與現行提案把它留在救回清單",
+    // 提案第 6.6 節第四則的最小形狀：a、b 互不知情各建一次（同一代）；c 只拿到 a 的建立，改網址代稱（saw 含 a:1）；
+    // b 只收到 c 的那一格就永久刪除。舊的 seen 只記號碼，含 a:1，連帶結束 a:1 的標題（b 從沒收到它）；
+    // 記號碼＋欄位時只結束 a:1 的網址代稱，a:1 的標題進救回清單（性質 5：沒看過的不默默不見）。
     steps: [
-      { op: "create", at: "a", fields: [["title", "t0"], ["body", "b0"], ["slug", "s0"]] },
-      { op: "deliver", from: "a", to: "relay" }, // 轉送台先拿到建立時的狀態
-      { op: "deliver", from: "a", to: "b" },
+      { op: "create", at: "a", fields: [["title", "ta"], ["slug", "sa"]] },
+      { op: "create", at: "b", fields: [["title", "tb"], ["slug", "sb"]] },
       { op: "deliver", from: "a", to: "c" },
-      { op: "write", at: "b", unit: "body", val: "b1" },
-      { op: "write", at: "c", unit: "title", val: "t1" },
-      { op: "write", at: "c", unit: "title", val: "t2" },
-      { op: "deliver", from: "c", to: "a" },
+      { op: "write", at: "c", unit: "slug", val: "s1" },
+      { op: "deliverPart", from: "c", to: "b", items: [{ origin: "c", seq: 1, unit: "slug" }] },
+      { op: "purge", at: "b" },
       { op: "deliver", from: "b", to: "a" },
-      { op: "write", at: "a", unit: "slug", val: "s1" },
-      { op: "deliver", from: "relay", to: "c" }, // 舊的狀態晚到
-      { op: "deliver", from: "a", to: "b" },
-      { op: "deliver", from: "a", to: "c" },
-      { op: "deliver", from: "relay", to: "b" },
     ],
   },
 ];
 
 describe.skipIf(!HAVE_BINARY && !REQUIRED)(
-  HAVE_BINARY || REQUIRED ? "Lean 模型與今天的合併核心（不涉及永久刪除）" : "略過：這台機器沒有 Lean 模型的執行檔（formal/lean 裡 lake build 才有；CI 的每週工作會跑）",
+  HAVE_BINARY || REQUIRED ? "Lean 模型、參考模型與實作的隨機對拍" : "略過：這台機器沒有 Lean 模型的執行檔（formal/lean 裡 lake build 才有；CI 的每週工作會跑）",
   () => {
     it("找得到執行檔", () => {
       expect(existsSync(BINARY), `找不到 ${BINARY}：先在 formal/lean 裡跑 lake build`).toBe(true);
     });
-    for (const { name, steps } of SCENARIOS) {
-      it(name, () => {
-        const lean = runLean(steps);
-        // 這幾個情境都只建立一次、不刪除：每一台都是第 1 代、存在
-        for (const d of Object.values(lean.devices)) expect([d.exists, d.currentGen]).toEqual([true, 1]);
-        expect(lean.heads).toEqual(runToday(steps));
+
+    for (const { name, steps } of FIXED.slice(0, 2)) {
+      it(`固定：${name}`, () => {
+        const [lean] = runLeanBatch(BINARY, [steps], NODES);
+        expect(judge(steps, lean!, true)).toEqual({ problem: null, versionGap: false });
       });
     }
-    it("反向對照：比較本身抓得到不同（少送一次，兩邊的結果就不一樣）", () => {
-      const steps = SCENARIOS[0]!.steps;
-      expect(runLean(steps).heads).not.toEqual(runToday(steps.slice(0, -1)));
+
+    it(`已知的模型版本差：${FIXED[2]!.name}`, () => {
+      const steps = FIXED[2]!.steps;
+      const [lean] = runLeanBatch(BINARY, [steps], NODES);
+      const impl = runImpl(steps, NODES).views;
+      expect(judge(steps, lean!, false)).toEqual({ problem: null, versionGap: true });
+      // b 刪除時沒握有 a:1 的標題；實作與現行提案把它留給 a 的救回清單，Lean（舊的 seen）把它結束
+      expect(impl.a!.rescue).toContain("title|a:1|1=ta");
+      expect("views" in lean! && lean.views.a!.rescue).not.toContain("title|a:1|1=ta");
+    });
+
+    it("建立一次之後兩台來回整份送 30 次，5 秒內跑完（執行檔存的狀態不能越送越長）", () => {
+      const steps: Step[] = [{ op: "create", at: "a", fields: [["title", "t0"], ["slug", "s0"]] }];
+      for (let i = 0; i < 30; i++) steps.push({ op: "deliver", from: "a", to: "b" }, { op: "deliver", from: "b", to: "a" });
+      const t0 = Date.now();
+      const [lean] = runLeanBatch(BINARY, [steps], NODES, 5_000);
+      expect(Date.now() - t0).toBeLessThan(5_000);
+      expect(judge(steps, lean!, true)).toEqual({ problem: null, versionGap: false });
+    }, 20_000);
+
+    it("反向對照：比較本身抓得到不同（少送一次，結果就不一樣）", () => {
+      const steps = FIXED[0]!.steps;
+      const [lean] = runLeanBatch(BINARY, [steps], NODES);
+      expect(firstViewDifference(lean!, { views: runImpl(steps.slice(0, -1), NODES).views })).not.toBeNull();
+    });
+
+    MODES.forEach((c, i) => {
+      it(`隨機 ${c.runs} 組：${c.name}（種子 ${PROPS_SEED + i}）`, () => {
+        const r = runMode(c, PROPS_SEED + i);
+        console.log(`[lean-diff] ${c.name}：${r.runs} 組、${r.steps} 步；實作與 Lean 因 seen 版本不同而不同的 ${r.versionGaps} 組\n  ${coverageText(r.coverage)}`);
+        expect(r.runs).toBe(c.runs);
+        if (c.implEqualsLean) expect(r.versionGaps).toBe(0);
+        // 產生器真的走到這次的重點（改產生器時不會悄悄掉到 0）：每 1000 組至少這麼多
+        const per = (k: string) => ((r.coverage[k] ?? 0) * 1000) / r.runs;
+        expect(per("purge"), "永久刪除太少").toBeGreaterThan(200);
+        expect(per("dismiss") + per("recover"), "按掉與存成新筆記太少").toBeGreaterThan(50);
+        expect(per("組：結尾有救回"), "結尾有救回清單的組太少").toBeGreaterThan(50);
+        if (c.mode.partial) expect(per("組：結尾有待顯示"), "結尾有待顯示的組太少").toBeGreaterThan(1);
+      }, 600_000);
     });
   },
 );

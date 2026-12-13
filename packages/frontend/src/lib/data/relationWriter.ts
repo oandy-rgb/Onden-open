@@ -21,7 +21,7 @@ export function makeRelationWriter(ctx: DataCtx) {
         else await removeEdge(storedId);
       },
       accepted: async (saved) => {
-        if (saved.status !== "synced" || !saved.value?.id) return;
+        if (saved.status !== "accepted" || !saved.value?.id) return;
         const server = saved.value;
         ctx.setData((state) => ({ ...state, edges: state.edges.filter((row) => row.id === id || row.id !== server.id).map((row) => row.id === id ? reconcileFields(row, edge, server) : row) }));
         storedId = server.id;

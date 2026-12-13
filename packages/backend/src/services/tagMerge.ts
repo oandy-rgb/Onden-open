@@ -190,8 +190,9 @@ export async function mergeTags(actor: ActorCtx, workspaceId: string, sourceId: 
   // Both tags must be visible to the caller (a tag-scoped admin cannot merge
   // tags outside its scope); an invisible tag answers exactly like a missing one.
   await assertBothVisible(actor, sourceId, targetId);
-  // reserved_key is set when a tag is created or adopted and never cleared,
-  // so checking before the lock is as good as under it.
+  // Refused early (before anything is read under the lock) and again under it:
+  // a tag's reserved role can change while this request waits, when another
+  // device's claim arrives (the role is settled from the claims, migration 292).
   await assertMergeable(workspaceId, sourceId, targetId);
   // Merging a parent into its own descendant would point that descendant's
   // parent_id at itself once #source's children are reparented onto #target.
@@ -212,6 +213,7 @@ export async function mergeTags(actor: ActorCtx, workspaceId: string, sourceId: 
     const source = tags.rows.find((t) => t.id === sourceId);
     const target = tags.rows.find((t) => t.id === targetId);
     if (!source || !target) return null;
+    await assertMergeable(workspaceId, sourceId, targetId);
     // Trashed members are included: a note restored later must still carry
     // #target, since #source is gone. They get the link only (see below).
     const members = await q<{ node_id: string; trashed: boolean }>(

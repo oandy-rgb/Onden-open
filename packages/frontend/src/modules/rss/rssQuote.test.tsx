@@ -108,7 +108,7 @@ describe("the appended text", () => {
 
   it("is appended through the note writer with the body it was read from (never an overwrite)", async () => {
     const r = await appendQuote("reading-notes", { passage: PASSAGE, source: SOURCE });
-    expect(r.status).toBe("synced");
+    expect(r.status).toBe("accepted");
     const [patch] = sent();
     expect(patch!.method).toBe("PATCH");
     expect(patch!.path).toBe("/api/nodes/reading-notes");

@@ -93,7 +93,7 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
     setBusy(true);
     let queued = false;
     try {
-      for (const write of writes) queued = (await write()).status !== "synced" || queued;
+      for (const write of writes) queued = (await write()).status !== "accepted" || queued;
     } finally {
       setBusy(false);
       await load();

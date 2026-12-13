@@ -60,7 +60,8 @@ describe("sync details at phone width", () => {
     writes.list = stuckQueue();
     await act(async () => { await refreshPendingCount("server"); });
     fireEvent.click(screen.getByRole("button", { name: /Andy/ }));
-    const sheet = screen.getByRole("dialog");
+    // The account panel loads on the first avatar click (#2689): wait for its sheet.
+    const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByText(/server keeps answering with an error/)).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "Trip plan" })).toBeTruthy();
   });

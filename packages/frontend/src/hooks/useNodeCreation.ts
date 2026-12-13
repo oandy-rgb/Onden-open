@@ -1,7 +1,7 @@
 import { randomUUID } from "../lib/uuid";
 import { boardSpaceId } from "../lib/boardLayout";
 import { markdownExportUrl, nodeNeedsBody, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
-import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, captureWriter, writeErrors, pins, PersonalSpaceUnknownError } from "../lib/data";
+import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, captureWriter, writeErrors, pins, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
 import type { CreateNote, DayNoteSeed } from "../lib/data";
 import { addToast, getAppState, getNode } from "../lib/appStore";
 import { t } from "../lib/i18n";
@@ -163,7 +163,7 @@ export function useNodeCreation({
     if (!opened || options?.stillWanted?.() === false) return null;
     if (opened.created && options?.announce !== false) {
       const title = opened.node.title;
-      addToast(t(opened.status === "synced" ? '"{title}" created' : '"{title}" saved locally', { title }));
+      addToast(writeAckMessage(opened, t('"{title}" created', { title }), t('"{title}" saved locally', { title })));
     }
     setSelectedId(opened.node.id);
     setMode("notes");

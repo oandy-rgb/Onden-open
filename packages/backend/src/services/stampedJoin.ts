@@ -23,9 +23,12 @@
 
 import { db } from "../dbKysely.js";
 import { withTransaction } from "../db.js";
+import { startPeriodicJob } from "../backgroundJobs.js";
+import { log } from "../logger.js";
 import { applyStampedPage, beginJoin, resumeChangeBundles, cancelJoin, decideJoin, joinRefused, markJoinDone, readJoinProgress, readJoinRemoval, type JoinInput, type JoinRemoval } from "../spine/stampedImport.js";
 import type { StampedPage, TableDigest } from "../spine/snapshotSql.js";
 import { refreshShownBodies } from "./shownBody.js";
+import { refreshTwinPairs } from "./tasksStore.js";
 import { joinOfferedHere } from "./joinOffers.js";
 
 export type { StampedPage, JoinInput, JoinRemoval };
@@ -72,9 +75,24 @@ export async function finishJoin(input: { workspaceId: string; pages: number; di
   // function of the pages already in, so running it twice writes the same rows); if "done" fails after it, the rows are already what the pages give.
   await withTransaction(() => refreshShownBodies(input.workspaceId));
   await markJoinDone(input.workspaceId, { pages: input.pages, digest: input.digest }, input.localLogin);
+  // which twin task is read with which (tasksStore.ts refreshTwinPairs): this node's own answer from what the pages brought, as after a bundle; after "done",
+  // so the digest compares only what was sent
+  await withTransaction(() => refreshTwinPairs(input.workspaceId));
 }
 
-/** A change bundle a previous process was taking in segments goes on from the node-local inbox by itself, never waiting for its sender (spine/stampedImport.ts
- *  resumeChangeBundles; migration 228). The node's start-up and a timer call it (server.ts): the operator is this node, going on with a bundle it already checked and
- *  planned, as the inbox's system job. An empty inbox costs one SELECT. */
-export const resumeReceivedChangeBundles = (options: { startup?: boolean } = {}): ReturnType<typeof resumeChangeBundles> => resumeChangeBundles(options);
+/** A change bundle a previous process (or a closed tab) was taking in segments goes on from the node-local inbox by itself, never waiting for its sender
+ *  (spine/stampedImport.ts resumeChangeBundles; migration 228): at start, then every five minutes (a segment that failed is tried again; after a few failures the
+ *  inbox is given up). The operator is this node, going on with a bundle it already checked and planned, as the inbox's system job. An empty inbox costs one
+ *  SELECT. Started once by each host that takes bundles: the server and the desktop app (server.ts), and the browser version while it is one of the owner's
+ *  devices (browser/peerNode.ts startPeerNode; there the pass runs through the worker's one queue, as any job without `ownSteps`, and its writes are saved after it).
+ *    startResumingReceivedChangeBundles();
+ */
+export function startResumingReceivedChangeBundles(): void {
+  let resumedOnce = false;
+  startPeriodicJob({ name: "resume-change-bundles", everyMs: 5 * 60 * 1000, runFirstAfterMs: 0, exclusive: true }, async () => {
+    // the first run is the start: what a process (or a tab) before this one left is this one's to go on with (one process per database)
+    const startup = !resumedOnce;
+    resumedOnce = true;
+    for (const d of await resumeChangeBundles({ startup })) log[d.outcome === "taken" ? "info" : "warn"]("sync", `a change bundle left in the inbox was ${d.outcome}${d.code ? ` (${d.code})` : ""}${d.error ? `: ${d.error}` : ""}`);
+  });
+}

@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from "react";
 import { BROWSER_APP_LANG_PARAM, BROWSER_APP_LOCK, BROWSER_APP_TEMP_PARAM } from "@onden/markdown";
 import { DEVICE_FILE_EMPTY_PARAM } from "@onden/markdown/contract";
 import { systemLanguageTag } from "../lib/i18n";
-import { Button } from "../components/ui";
+import { Button, Link, buttonClass } from "../components/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { documentBaseUrl } from "../lib/documentAccess";
 import { onPageHide } from "../lib/pageHide";
@@ -11,11 +11,13 @@ import { readUrlParams, reopenWithQuery } from "../lib/pageUrl";
 import { needsStartChoice } from "./startChoice";
 import { readBringState, writeBringState } from "./bringNotes";
 import { getApiBase, reloadPage } from "../lib/api";
-import { verifiedAccountFor } from "../lib/accountStorage";
+import { deviceSignedOut, forgetDeviceSignedOut, verifiedAccountFor } from "../lib/accountStorage";
 import { canHoldTabLock, holdTabLock } from "../lib/webLock";
 import { beginFirstRunLanding, finishFirstRunLanding, markSampleNotesMade } from "../lib/firstRunLanding";
 import { installFetchBridge, onEditAttemptWhileOpening } from "../lib/browserAppBridge";
-import { declareLocalOnlyHost, setLocalHostOpening } from "../lib/localOnlyStatus";
+import { setLocalHostOpening } from "../lib/localOnlyStatus";
+import { declareHost, declareStorageKept } from "../lib/hostCapabilities";
+import { browserHostKind, pageFor } from "./hostKind";
 import { answerMediaRequests, registerMediaServiceWorker, waitForMediaServing, type MediaServing } from "../lib/browserAppMedia";
 import { startWorkerClient, WorkerStartFailure, type WorkerClient } from "../lib/browserAppWorker";
 import type { BootFailureKind } from "@onden/markdown";
@@ -34,11 +36,16 @@ const loadApp = () => import("../AppRoot");
 const AppRoot = lazyWithReload(loadApp);
 const TrialNotice = lazyWithReload(() => import("./TrialNotice"));
 const TemporaryNotice = lazyWithReload(() => import("./TemporaryNotice"));
+// The save line of one of the owner's devices (lib/hostCapabilities.ts "localNode").
+const NodeNotice = lazyWithReload(() => import("./NodeNotice"));
 const StartChoice = lazyWithReload(() => import("./StartChoice"));
 // Taking a file from another device: loaded only when the person chose it (browserApp/bringNotes.ts).
 const BringNotes = lazyWithReload(() => import("./BringNotes"));
 /** Built with `--start-choice` (scripts/build-browser.mjs): a first visit starts on a choice (browserApp/startChoice.ts). */
 const START_CHOICE = import.meta.env.VITE_BROWSER_START_CHOICE === "true";
+/** Built with `--local-node` (scripts/build-browser.mjs; off unless asked): once this browser joined the owner's server, the page is a
+ *  "localNode" (lib/hostCapabilities.ts): accounts and members shown, no copy of its own (no sql.js), the save line says what is not sent. */
+const LOCAL_NODE = import.meta.env.VITE_BROWSER_LOCAL_NODE === "true";
 
 type Phase =
   /** `early`: the app is already mounted on the page's own copy of the notes; requests wait for the worker in the bridge. */
@@ -50,7 +57,13 @@ type Phase =
   /** No Web Locks: two tabs could not be kept apart, and two writers would mix their saves into one broken copy. */
   | { kind: "no-tab-lock" }
   | { kind: "failed"; reason: BootFailureKind; client: WorkerClient }
-  | { kind: "ready"; client: WorkerClient; recovered: number; upgraded: number; media: MediaServing; notesLost: boolean };
+  | { kind: "ready"; client: WorkerClient; recovered: number; upgraded: number; media: MediaServing; notesLost: boolean; node: boolean }
+  /** One of the owner's devices the person signed out of (lib/accountStorage.ts deviceSignedOut): the notes stay here; `signIn` goes on to `ready` with no
+   *  password (the backend in this browser signs its person in by itself), so the screen says signing out is no lock. */
+  | { kind: "signed-out"; signIn: () => void }
+  /** Joined to the owner's server, but the browser did not promise to keep this site's data (browserApp/hostKind.ts pageFor): no device here, and
+   *  nothing is mounted that could be edited; the way on is the server's own page. */
+  | { kind: "online-only"; hubUrl: string };
 
 export default function BrowserAppShell() {
   const [phase, setPhase] = useState<Phase>({ kind: "starting", replay: null });
@@ -90,12 +103,15 @@ export default function BrowserAppShell() {
       // worker until it is ready (worker.ts answers none before), so nothing reads or writes the notes earlier. Until then
       // nothing can be edited (lib/capabilities.ts): text typed then could be lost to a closed page or a failed start.
       // A first open (the welcome landing below), a temporary session and a file being taken in wait for the worker as before.
-      const early = !temporary && !bringState && verifiedAccountFor(getApiBase()) !== null;
+      // Not in a build that may be a device: what the page shows early is its own copy, which a device has none of, and which kind
+      // the page is (lib/hostCapabilities.ts) is known only once the worker says whether it joined.
+      const early = !LOCAL_NODE && !temporary && !bringState && verifiedAccountFor(getApiBase()) !== null;
       const client = startWorkerClient(workerUrl, (done, total) => { if (!cancelled) setPhase({ kind: "starting", replay: { done, total }, early }); });
       const bridge = () => {
         installFetchBridge(client);
-        // Before the app mounts: no accounts, members or membership gate here (lib/hostCapabilities.ts).
-        declareLocalOnlyHost();
+        // Before the app mounts: no accounts, members or membership gate here (lib/hostCapabilities.ts). A build that may be a
+        // device declares once the worker is ready (below).
+        if (!LOCAL_NODE || temporary) declareHost("localTrial");
         stopAnswering = answerMediaRequests(client);
       };
       if (!temporary) {
@@ -131,14 +147,27 @@ export default function BrowserAppShell() {
       if (media === "reloading") return; // one ordinary reload hands the page to the Service Worker
       // Ask the browser to keep this site's data under storage pressure (the answer is shown in the trial dialog).
       // Nothing is kept in a temporary session: no request to keep it, no reload for a newer build (it would lose the writing).
+      // A build that may be a device waits for the answer: without the promise a joined browser is no device (browserApp/hostKind.ts pageFor), and on a
+      // device a commit counts as kept only with it (lib/hostCapabilities.ts "keepsSavesHere"); both are known before the app mounts.
+      const persisted = temporary ? null : requestPersistentStorage();
       if (!temporary) {
-        void requestPersistentStorage();
         // Not while a file is being taken in: a reload for a newer build would cut it off.
         if (!bringState) stopWatching = watchNewBuild();
         // Save before the page goes away or is hidden (a phone may kill the page without a second chance).
         onPageHide(() => { void client.flush(); });
       }
-      const ready: Phase = { kind: "ready", client, recovered: info.recovered, upgraded: info.upgraded, media, notesLost };
+      // Before the app mounts (it mounts on "ready"): which kind of page this is, from the worker (browserApp/hostKind.ts).
+      let node = false;
+      if (LOCAL_NODE && !temporary) {
+        const kept = await persisted;
+        const page = pageFor(await browserHostKind(client), kept);
+        if (page.kind === "onlineOnly") { if (!cancelled) setPhase({ kind: "online-only", hubUrl: page.hubUrl }); return; }
+        declareStorageKept(kept);
+        declareHost(page.kind, page.hubUrl);
+        node = page.kind === "localNode";
+      }
+      const ready: Phase = { kind: "ready", client, recovered: info.recovered, upgraded: info.upgraded, media, notesLost, node };
+      if (!cancelled && node && deviceSignedOut()) { setPhase({ kind: "signed-out", signIn: () => { forgetDeviceSignedOut(); setPhase(ready); } }); return; }
       if (!cancelled) setPhase(bringState ? { kind: "bring", client, interrupted: bringState === "joining", leave: () => { stopWatching = watchNewBuild(); setPhase(ready); } } : ready);
     })();
     return () => { cancelled = true; stopWatching?.(); stopAnswering?.(); stopTelling?.(); };
@@ -154,12 +183,34 @@ export default function BrowserAppShell() {
       <Suspense fallback={null}>
         {isTemporarySession()
           ? <TemporaryNotice client={phase.client} media={phase.media} />
+          : phase.node ? <NodeNotice client={phase.client} />
           : <TrialNotice client={phase.client} recovered={phase.recovered} upgraded={phase.upgraded} media={phase.media} notesLost={phase.notesLost} />}
       </Suspense>
     )}
     {phase.kind === "choose" && <Suspense fallback={null}><StartChoice onUse={phase.use} onTemporary={phase.temporary} onBring={phase.bring} /></Suspense>}
     {phase.kind === "bring" && <Suspense fallback={null}><BringNotes client={phase.client} interrupted={phase.interrupted} onLeave={phase.leave} /></Suspense>}
     {phase.kind !== "choose" && phase.kind !== "bring" && phase.kind !== "ready" && (!appShown || covered) && <main className="browser-app-status">
+      {phase.kind === "online-only" && (
+        <>
+          <h1>這裡只能連線使用</h1>
+          <p>這個瀏覽器沒有答應保留 Onden 的資料，可能在空間不夠時清掉，所以這裡不當成你的裝置：只能連線使用，斷網時不能編輯。這個瀏覽器裡已有的資料沒有動。</p>
+          <p>怎麼改：把這個網頁安裝成 App（加到主畫面），或在瀏覽器的網站設定裡允許保留資料，然後重新整理。</p>
+          <div className="browser-app-status-actions">
+            <Link className={buttonClass("primary")} href={phase.hubUrl}>到伺服器的網頁繼續</Link>
+            <Button type="button" onClick={() => reloadPage()}>重新整理</Button>
+          </div>
+        </>
+      )}
+      {phase.kind === "signed-out" && (
+        <>
+          <h1>你已登出</h1>
+          <p>這台的筆記還留在這個瀏覽器裡，沒有刪掉；這一頁開著時也照常和你的伺服器同步。</p>
+          <p>登出不是上鎖：用這個瀏覽器的任何人按下面的按鈕，都能再打開這些筆記，不用密碼。在別人也會用的電腦上，目前還沒有辦法把筆記從這台拿掉。</p>
+          <div className="browser-app-status-actions">
+            <Button type="button" onClick={phase.signIn}>回到筆記</Button>
+          </div>
+        </>
+      )}
       {phase.kind === "starting" && <p>{startingText(phase.replay)}</p>}
       {phase.kind === "other-tab" && (
         <>

@@ -15,6 +15,8 @@ export const writeErrors = {
   get message() { return errors.writeFailureMessage; },
   /** A change that is only queued on this device, in plain words (the one queued-save sentence). */
   get queuedMessage() { return errors.queuedWriteMessage; },
+  /** A change this device took where the browser has not promised to keep it (the one not-kept sentence; writeQueue.savedFor). */
+  get notKeptMessage() { return errors.notKeptWriteMessage; },
   /** A failed read, run or other non-write request in plain words (see requestFailureMessage). */
   get requestMessage() { return errors.requestFailureMessage; },
   /** "retryable" | "rejected" | "storage" | …: what the caller may do next. */

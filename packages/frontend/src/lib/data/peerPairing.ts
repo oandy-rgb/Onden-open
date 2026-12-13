@@ -4,19 +4,22 @@
 //   on the server's page (the owner's phone, after scanning the QR code)
 //     const request = await peerPairing.readRequest(requestId)          // null: this server has no such thing (the feature is off)
 //     await peerPairing.confirm(requestId, typedDigits, ticket)         // ticket: ReconfirmDialog purpose "admit_node"
-//   on the desktop app (its join screen)
-//     const state = await peerPairing.hubState()                         // null: nothing to show here (not the desktop app, or the feature is off)
+//   on the desktop app or the browser version (its join screen; the browser version's backend is in this page's worker)
+//     const state = await peerPairing.hubState()                         // null: nothing to show here (not a device, or the feature is off)
 //     await peerPairing.startPairing(hubUrl, name); await peerPairing.collect(); await peerPairing.join()
 //     const report = await peerPairing.syncNow()                         // one exchange with the server (「現在同步」); the schedule runs the same by itself
 //   the ways back once syncing stopped, the notes that differ after joining again, and where the jobs run: lib/data/peerWaysBack.ts (out of the boot JS)
 //   on the server's page, Settings › My devices (the owner)
 //     const devices = await peerPairing.listDevices()                    // null: this server has no such list (the feature is off)
 //     await peerPairing.renameDevice(id, name); await peerPairing.removeDevice(id)
+//   on one of the owner's devices, Settings › My devices (the list is the server's; removing needs the owner's password of the server)
+//     const devices = await peerPairing.hubDevices(); await peerPairing.removeHubDevice(id, typedPassword)
 
 import { useEffect, useSyncExternalStore } from "react";
 import type { PeerDevice, PeerHubSync } from "@onden/markdown/contract";
 import { api, ApiError } from "../api";
 import { inDesktopShell } from "../desktopBridge";
+import { hostKind } from "../hostCapabilities";
 import { serverTruth } from "./serverTruthLoad";
 import { registerModuleState } from "../moduleState";
 
@@ -70,14 +73,20 @@ export const peerPairing = {
     (error: unknown) => { if (isAbsent(error)) { noteDevicesList(false); return null; } throw error; }),
   renameDevice: (id: string, name: string): Promise<{ name: string }> =>
     api(`/api/peer/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  /** On one of the owner's devices: the owner's devices as its server lists them (asked by this device's backend with its credential). */
+  hubDevices: (): Promise<MyDevice[]> => api<{ devices: MyDevice[] }>("/api/peer/hub/devices").then((answer) => answer.devices),
+  /** On one of the owner's devices: remove one of the owner's devices on their server. `password` is the owner's password of that server, which this device's
+   *  backend forwards once and keeps nowhere; a wrong one removes nothing (ApiError `fresh_proof_wrong_password`). */
+  removeHubDevice: (id: string, password: string): Promise<{ removed: true }> => post(`/api/peer/hub/devices/${encodeURIComponent(id)}/remove`, { password }),
   /** Remove a device: nothing it sends is taken any more; to sync again it joins again from the start. Removing one that is gone already answers the same. */
   removeDevice: (id: string): Promise<{ removed: true }> => api(`/api/peer/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
-// Whether the server under this page has a screen of the owner's devices: the desktop's join screen (backend routes/peer.ts mounts it only on a desktop's backend
-// with the switch on), or the server's list of devices (any server with the switch on). Unknown until the route answers once; unknown counts as "no", so with
-// the switch off nothing of it shows, in the settings search either. Only a page where the screen can be asks: the join screen in the desktop shell
-// (lib/desktopBridge.ts inDesktopShell), the list anywhere else (a desktop has no devices of its own to list).
+// Whether the server under this page has a screen of the owner's devices: a device's join screen (backend routes/peer.ts mounts it only on a desktop's backend
+// or the browser version's worker, with the switch on), or the server's list of devices (any server with the switch on). Unknown until the route answers once;
+// unknown counts as "no", so with the switch off nothing of it shows, in the settings search either. Only a page where the screen can be asks: the join screen
+// in the desktop shell (lib/desktopBridge.ts inDesktopShell) or the browser version (lib/hostCapabilities.ts: any kind but "server"), the list anywhere else (a device
+// has no devices of its own to list).
 type RouteProbe = { note(here: boolean): void; forget(): void; here(): boolean; use(asks: boolean): boolean };
 function routeProbe(ask: () => Promise<unknown>, asksHere: () => boolean): RouteProbe {
   let known: boolean | null = null;
@@ -95,8 +104,10 @@ function routeProbe(ask: () => Promise<unknown>, asksHere: () => boolean): Route
     },
   };
 }
-const joinScreen = routeProbe(() => peerPairing.hubState(), inDesktopShell);
-const devicesList = routeProbe(() => peerPairing.listDevices(), () => !inDesktopShell());
+/** Whether this page's backend is one of the owner's devices, never a server: the desktop app, or the browser version (its backend in this page's worker). */
+const onDevicePage = (): boolean => inDesktopShell() || hostKind() !== "server";
+const joinScreen = routeProbe(() => peerPairing.hubState(), onDevicePage);
+const devicesList = routeProbe(() => peerPairing.listDevices(), () => !onDevicePage());
 // what this page's server answered: it holds for the page (the server under it does not change); a test starts from nothing
 registerModuleState({ name: "peerPairing.routeProbes", scope: "page", clear: () => { joinScreen.forget(); devicesList.forget(); } });
 function noteJoinScreen(here: boolean): void { joinScreen.note(here); }

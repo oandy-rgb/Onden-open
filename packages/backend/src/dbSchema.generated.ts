@@ -370,8 +370,12 @@ export interface ContentNodes {
   tag_color: string | null;
   tag_schema: Json | null;
   title: string;
+  touched_at: Timestamp | null;
+  trashed_with: string | null;
   updated_at: Generated<Timestamp>;
   workspace_id: string;
+  written_parent_id: string | null;
+  written_reserved_key: string | null;
   written_slug: string | null;
   written_space_id: string | null;
 }
@@ -687,6 +691,7 @@ export interface NoteVersions {
   clock_counter: number | null;
   clock_wall: Int8 | null;
   content_hash: string | null;
+  gen: Generated<number>;
   kind: string;
   note_id: string;
   ordinal: number;
@@ -960,6 +965,14 @@ export interface SyncJoin {
   workspace_id: string;
 }
 
+export interface SyncLabels {
+  extra_rows: Generated<string[]>;
+  label: string;
+  peer_node: string;
+  realigned_at: Generated<Timestamp>;
+  workspace_id: string;
+}
+
 export interface SyncNode {
   created_at: Generated<Timestamp>;
   node_id: string;
@@ -991,6 +1004,7 @@ export interface SyncPeerRequests {
 }
 
 export interface SyncPeers {
+  centre_exchange: number | null;
   clone_suspected_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   credential: string | null;
@@ -1016,6 +1030,8 @@ export interface SyncPeers {
   revoked_at: Timestamp | null;
   scope: Generated<string>;
   served_cut: Int8 | null;
+  served_labels: string[] | null;
+  stuck_bundle: Json | null;
   turn: string | null;
   turn_pending: string | null;
   workspace_id: string;
@@ -1178,6 +1194,7 @@ export interface DB {
   sync_clock: SyncClock;
   sync_inbox: SyncInbox;
   sync_join: SyncJoin;
+  sync_labels: SyncLabels;
   sync_node: SyncNode;
   sync_origins: SyncOrigins;
   sync_peer_requests: SyncPeerRequests;

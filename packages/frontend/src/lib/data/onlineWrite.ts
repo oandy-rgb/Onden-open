@@ -7,6 +7,7 @@ import { inWriteOrder } from "./writeLifecycle";
 import { classifyWriteFailure, reportWriteFailure, WriteActionError } from "./writeErrors";
 import { getWriteEpoch, noteWriteStarted } from "./writeQueue";
 import type { DataCtx } from "./types";
+import { hostCan } from "../hostCapabilities";
 
 export type OnlineAcknowledgement<T> = T | { deduped: true };
 type OnlineMethod = "POST" | "PUT" | "PATCH" | "DELETE";
@@ -15,7 +16,11 @@ export type OnlineSubmit = <T>(path: string, body?: string, method?: OnlineMetho
 /** The one online write path: a decision the server must accept before this
  * device shows it (configuration, structure, history), never queued.
  *  • Preconditions, checked once here: online, and no queued writes waiting
- *    (they must land first, in order).
+ *    (they must land first, in order). On a page whose writes count on this
+ *    device (lib/hostCapabilities.ts "deviceSync") "the server" is the backend
+ *    in this browser: `ctx.online` says it answers (the browser's network is not
+ *    asked: lib/data/connectivity.ts), and there is no queue to wait for — so a
+ *    setting changes with no network, like any other write there.
  *  • A resource keeps at most one unfinished attempt: its submits (method,
  *    path, body) in order, each with one Idempotency-Key, so a retry after a
  *    lost response applies once (the server answers a replay {deduped:true}).
@@ -59,7 +64,7 @@ export function makeOnlineOperation(ctx: DataCtx) {
       let index = 0;
       try {
         if (!(online ?? ctx.online)) throw new WriteActionError(offlineMessage);
-        if ((await waitingWrites()).length) throw new WriteActionError(t("Sync pending changes before continuing."));
+        if (!hostCan("deviceSync") && (await waitingWrites()).length) throw new WriteActionError(t("Sync pending changes before continuing."));
         const result = await operation(async <Result>(path: string, body?: string, method: OnlineMethod = "POST") => {
           const fingerprint = `${method} ${path}:${body ?? ""}`;
           let step = attempt.steps[index];

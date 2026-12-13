@@ -5,7 +5,11 @@
 //
 // Scans product code (not tests) for setTimeout / setInterval / setImmediate / queueMicrotask / startTicker / afterCommit.
 // startPeriodicJob is covered once, by backgroundJobs.ts registering "periodic-jobs" (checked below).
-// A bare `void fn()` is not scanned (too many, and most are not writers); the runtime backstop is the pool itself:
+// Also for a statement `void name(` / `void a.b(`: work started and not waited for (a History read's statistics refresh, a route's outbox
+// drain, both found by a test that failed in some later file). Such a file registers too, or is listed in VOID_CALLS with what it starts.
+// An inventory, not proof: a file passes once it contains onBeforePoolEnd( (registering without truly waiting passes; the behaviour is the
+// tests of each registrant), and the exemption is per file (a new, unrelated `void` call in a file that registers passes too).
+// Not seen: a promise dropped without `void` (an expression statement), `void (async () => …)()`; the runtime backstop is the pool itself:
 // a query after pool.end() throws on Postgres, naming the stack of the caller.
 
 import { describe, expect, it } from "vitest";
@@ -14,6 +18,7 @@ import { join, relative, sep } from "node:path";
 
 const SRC = join(import.meta.dirname, "..", "..");
 const TIMER_OR_HOOK = /\b(setTimeout|setInterval|setImmediate|queueMicrotask|startTicker|afterCommit)\(/;
+const VOID_CALL = /(^|[;{])\s*void\s+[\w$.]+\(/m;
 
 // Files that use one of them and do not register. The reason says why it cannot write to the database after the pool ends.
 // Only shrinks (scripts/ratchetLib.mjs); a file that stops matching must be removed from here (checked below).
@@ -32,6 +37,26 @@ const EXCEPTIONS: Record<string, string> = {
   "ticker.ts": "the one owner of setInterval; callers are listed or register",
   "browser/saveLoop.ts": "browser host: saves a copy to IndexedDB; the host never ends its pool (a reset clears stored copies only)",
   "browser/worker.ts": "browser host: a short wait inside the worker; it never ends its pool",
+};
+
+// Files with a `void call(` that do not register: what the call starts, and who waits for it if anyone. "Not waited for" entries are the
+// known gaps (work closing does not wait for); the list only shrinks (scripts/ratchetLib.mjs), and an entry that stops matching must go.
+// ratchet:list voidCallsNotRegistered
+const VOID_CALLS: Record<string, string> = {
+  "services/bodySideEffects.ts": "queueDispatcher: the dispatcher's own queue, which registers",
+  "routes/inbox.ts": "drainOutbox: the outbox keeps every running drain and registers",
+  "services/backupArchive.ts": "removes a scratch directory from disk; no database access",
+  "modules/website/routes.ts": "archiver's finalize, awaited through its 'end' event in the same request; no database access",
+  "services/exportZip.ts": "not waited for by closing: an export archive's producer, ended by the stream it fills",
+  "services/backupRestoreJobs.ts": "not waited for by closing: a restore job (writes); an unfinished one is found at the next start",
+  "services/agentTokens.ts": "not waited for by closing: a token's last_used_at UPDATE",
+  "services/agentRuntime/api/run.ts": "not waited for by closing: an AI run of a user's API key (writes its session)",
+  "server.ts": "not waited for by closing: the boot's note-link index backfill (writes)",
+  "routes/aiRuntime.ts": "not waited for by closing: the stream's last message, which reads the session",
+  "modules/website/publishing/siteBundle.ts": "not waited for by closing: the published site's bundle build (reads, writes files)",
+  "browser/worker.ts": "browser host: it never ends its pool",
+  "browser/saveLoop.ts": "browser host: it never ends its pool",
+  "browser/queue.ts": "browser host: it never ends its pool",
 };
 
 function sourceFiles(dir: string): string[] {
@@ -59,6 +84,19 @@ describe("background writers register before the pool ends", () => {
       return !f || /\bonBeforePoolEnd\(/.test(f.text);
     });
     expect(stale, `${stale.join(", ")}: remove from EXCEPTIONS`).toEqual([]);
+  });
+
+  it("every file that starts work with `void call(` registers with onBeforePoolEnd or is listed with what it starts", () => {
+    const loose = files.filter((f) => VOID_CALL.test(f.text) && !/\bonBeforePoolEnd\(/.test(f.text) && !(f.rel in VOID_CALLS)).map((f) => f.rel);
+    expect(loose, `${loose.join(", ")}: keep what the call starts and register a wait with onBeforePoolEnd (dbClose.ts), or add it to VOID_CALLS`).toEqual([]);
+  });
+
+  it("the void-call list has no file that stopped starting work that way, or that registers after all", () => {
+    const stale = Object.keys(VOID_CALLS).filter((rel) => {
+      const f = files.find((u) => u.rel === rel);
+      return !f || !VOID_CALL.test(f.text) || /\bonBeforePoolEnd\(/.test(f.text);
+    });
+    expect(stale, `${stale.join(", ")}: remove from VOID_CALLS`).toEqual([]);
   });
 
   it("periodic jobs are stopped and waited for in one place", () => {

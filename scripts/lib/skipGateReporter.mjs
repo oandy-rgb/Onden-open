@@ -68,7 +68,7 @@ export class SkipGateReporter {
     const total = (key) => tally.gated[key] + tally.other[key];
     console.log(`\n[tests] mode: ${mode}. ran ${total("ran")}, skipped ${total("skipped")}; DB-gated files: ran ${tally.gated.ran}, skipped ${tally.gated.skipped}.`);
     if (this.leftBehind.size > 0) {
-      console.log(`[tests] ${this.leftBehind.size} test file(s) closed the database with background work still running (recorded only; each should await it, e.g. awaitAllDispatchers):`);
+      console.log(`[tests] ${this.leftBehind.size} test file(s) closed the database with background work still running (recorded only; each should await it with the registrant's own wait, e.g. awaitAllDispatchers, awaitOutboxDrains, awaitVersionStatistics):`);
       for (const [file, { jobs, byName }] of [...this.leftBehind].sort(([a], [b]) => a.localeCompare(b))) {
         console.log(`  ${file} -> ${[...byName].map(([name, n]) => `${name}: ${n}`).join(", ")} (${jobs} job${jobs === 1 ? "" : "s"})`);
       }

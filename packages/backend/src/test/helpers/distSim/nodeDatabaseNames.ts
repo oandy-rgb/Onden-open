@@ -17,6 +17,13 @@ export const runId = (): string => {
   return process.env[RUN_ENV]!;
 };
 
+/** This copy of the module's own part of a node's name. Vitest loads the helpers afresh for every test file, so a counter alone starts at 1 in
+ *  each file of a run: a database one file failed to drop made every later file's CREATE DATABASE of the same number fail with "already exists". */
+const loadTag = randomUUID().replaceAll("-", "").slice(0, 12);
+let counter = 0;
+/** A name for a new node database of this run (`onden_node_<run>_<load>_<n>_test`), never one another test file of the run has used. */
+export const nextNodeDatabaseName = (): string => `${NODE_DATABASE_PREFIX}${runId()}_${loadTag}_${++counter}${NODE_DATABASE_SUFFIX}`;
+
 export const baseUrl = process.env.DATABASE_URL ?? "";
 export const urlOfDatabase = (database: string): string => { const url = new URL(baseUrl); url.pathname = `/${database}`; return url.toString(); };
 export const quotedIdentifier = (name: string) => `"${name.replaceAll('"', '""')}"`;

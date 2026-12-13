@@ -11,7 +11,7 @@
 //   - what the backend keeps in memory is either keyed by a connection/transaction (WeakSets in db.ts) or a flag that can only go from false
 //     to true for what every node has (spine/stamps.ts `joinTableKnown`), or registered code (module registries): none of it names a node.
 //
-// Names: `onden_node_<run>_<n>_test` (a node), and `onden_node_<run>_tpl_test` (the template every node is cloned from). `<run>` is the
+// Names: `onden_node_<run>_<load>_<n>_test` (a node; nodeDatabaseNames.ts nextNodeDatabaseName), and `onden_node_<run>_tpl_test` (the template every node is cloned from). `<run>` is the
 // millisecond the run began plus a random tail. The suite's global setup drops everything of its own run when the run is over, and
 // everything of an older run that no session is connected to any more (a crashed run) when the next one starts.
 import pg from "pg";
@@ -19,7 +19,7 @@ import { migrate, pool } from "../../../db.js";
 import { describeOutstanding } from "./connectionLedger.js";
 import { isTestDatabase } from "../testDatabase.js";
 import { buildDatabase } from "../databaseBuild.js";
-import { NODE_DATABASE_PREFIX, NODE_DATABASE_SUFFIX, baseUrl, quotedIdentifier, runId, urlOfDatabase, withServer } from "./nodeDatabaseNames.js";
+import { NODE_DATABASE_PREFIX, NODE_DATABASE_SUFFIX, baseUrl, nextNodeDatabaseName, quotedIdentifier, runId, urlOfDatabase, withServer } from "./nodeDatabaseNames.js";
 
 // ── the handle ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -51,8 +51,6 @@ export async function leaveDatabase(database: string): Promise<void> {
 }
 
 // ── the databases ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-let counter = 0;
 
 /** One template per run: the schema and what migrate() makes of an empty database (the default workspace, the shell, the node id), with the
  *  AI module agreed to the way globalSetup does it for the shared database. Built the first time a node is wanted, by the process that
@@ -92,7 +90,7 @@ export async function createNodeDatabase(copyOf?: string): Promise<string> {
   if (!isTestDatabase()) throw new Error("node databases are made only on a local server whose DATABASE_URL names a *_test database");
   const template = copyOf ?? (await ensureTemplate());
   if (copyOf) await leaveDatabase(copyOf); // CREATE DATABASE … TEMPLATE refuses a template somebody is connected to
-  const name = `${NODE_DATABASE_PREFIX}${runId()}_${++counter}${NODE_DATABASE_SUFFIX}`;
+  const name = nextNodeDatabaseName();
   // STRATEGY = FILE_COPY, not the default WAL_LOG (Postgres 15+): WAL_LOG copies the relations the catalogue knows, block by block, and
   // leaves behind every file in the database's directory that is not one. PGroonga keeps its indexes in such files (its own Groonga
   // database beside the relations), so a WAL_LOG copy has pgroonga indexes that point at nothing and the first INSERT into content_nodes

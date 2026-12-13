@@ -15,6 +15,7 @@
 import { sql } from "kysely";
 import { log } from "../../logger.js";
 import { inTransaction } from "../../db.js";
+import { onBeforePoolEnd } from "../../dbClose.js";
 import { db } from "../../dbKysely.js";
 import { refreshSenderStatistics } from "../../spine/senderStatistics.js";
 import { AUTHOR_REF_SQL, STATE_VERSION_SQL } from "./bodyEvents.js";
@@ -23,6 +24,9 @@ const STATE = sql.raw(STATE_VERSION_SQL);
 
 const VERSION_TABLES = ["note_versions", "note_version_events", "note_version_positions"] as const;
 let statisticsCheckedAt = 0;
+/** The refreshes keepVersionStatisticsCurrent started that have not finished. Usually none or one; an older one can still be running when the
+ *  next ten minutes start one more (a slow ANALYZE on a large table), and both are waited for. */
+const statisticsRefreshes = new Set<Promise<void>>();
 /** The version tables' planner statistics, made current on a node without autovacuum (the browser's and the desktop's PGlite) by the same rule a bundle read
  *  uses (spine/senderStatistics.ts); on a server that rule does nothing. A History read only TRIGGERS it, and the refresh NEVER runs on anyone else's
  *  transaction or connection: not when the read is inside a transaction (a rewind reads "the notes at T" under the event lock: it does nothing then and the
@@ -35,8 +39,20 @@ export function keepVersionStatisticsCurrent(): void {
   if (now - statisticsCheckedAt < 600_000) return;
   statisticsCheckedAt = now;
   // Not inside a transaction (checked above), so q() runs each statement on the pool, a connection of its own: the promise carries no transaction of this or any other request.
-  void refreshSenderStatistics(VERSION_TABLES).catch((e) => { log.warn("history", "version statistics not refreshed", { reason: e instanceof Error ? e.name : "unknown" }); });
+  // Kept while it runs, so that closing the database and a test that leaves a node (helpers/distSim/realNode.ts) can wait for it; the request does not.
+  const refresh: Promise<void> = refreshSenderStatistics(VERSION_TABLES).then(
+    () => undefined,
+    (e: unknown) => { log.warn("history", "version statistics not refreshed", { reason: e instanceof Error ? e.name : "unknown" }); },
+  ).finally(() => { statisticsRefreshes.delete(refresh); });
+  statisticsRefreshes.add(refresh);
 }
+
+/** Returns once every version statistics refresh running now is over. It never rejects: a failed refresh is a log line. */
+export async function awaitVersionStatistics(): Promise<void> {
+  while (statisticsRefreshes.size > 0) await Promise.all(statisticsRefreshes);
+}
+
+onBeforePoolEnd("version-statistics", { pending: () => statisticsRefreshes.size, drain: awaitVersionStatistics });
 
 /** ORDER BY of a note's versions (`v` = note_versions), oldest first and newest first, as SQL text for the readers that are written in it. */
 export const VERSION_ORDER_ASC_SQL = "coalesce(v.clock_wall, floor(extract(epoch FROM v.at::timestamptz) * 1000)::bigint), coalesce(v.clock_counter, 0), v.ordinal, v.version_key";

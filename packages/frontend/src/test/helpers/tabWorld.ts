@@ -2,7 +2,8 @@
 // (localDb RPC client → localDbWorker with sql.js → snapshot adapter + journal,
 // writeQueue, writeRecovery, noteWriter, syncEngine, appStore), against ONE
 // shared disk (fakeIndexedDb), one shared localStorage and one fake server
-// (test/properties/multiTab.property.test.ts).
+// (test/properties/multiTab.property.test.ts). Each tab has its own
+// sessionStorage, as in a browser. A dead tab reaches none of them.
 //
 // A tab is a fresh module registry (vi.resetModules) plus an AsyncLocalStorage
 // context. Everything the real page reaches through a global (indexedDB,
@@ -70,6 +71,11 @@ export class Tab {
   shown: Record<NoteId, number[]> = { n0: [], n1: [] };
   /** What the first paint of a tab opened by "reload" showed. */
   coldPaint: Record<NoteId, number> | null = null;
+  /** The page's own sessionStorage, as a browser gives each tab one: a page opened again starts without a closed one's. */
+  readonly session = new MemoryArea();
+  /** What the page reaches as `sessionStorage` and `localStorage` (World.ownStorage); inert once the page is dead. */
+  sessionStorage!: Storage;
+  localStorage!: Storage;
   /** The floor a reload must not go below (set on the tab that replaces this one). */
   floorFromPredecessor: Record<NoteId, number> | null = null;
   /** The account scope this tab's storage is bound to. Tabs of one account share a disk and Web Locks;
@@ -246,6 +252,46 @@ export class Server {
   }
 }
 
+// ── Web Storage ──────────────────────────────────────────────────────────────
+
+type Area = Pick<Storage, "getItem" | "setItem" | "removeItem" | "clear" | "key" | "length">;
+
+class MemoryArea implements Area {
+  private items = new Map<string, string>();
+  get length(): number { return this.items.size; }
+  getItem(key: string): string | null { return this.items.get(String(key)) ?? null; }
+  setItem(key: string, value: string): void { this.items.set(String(key), String(value)); }
+  removeItem(key: string): void { this.items.delete(String(key)); }
+  clear(): void { this.items.clear(); }
+  key(index: number): string | null { return [...this.items.keys()][index] ?? null; }
+}
+
+/** One page's view of a storage area. A dead page runs nothing, yet code of its can still go on (a promise that
+ *  settles late); through this view it reads nothing and writes nowhere, so it cannot reach what live pages keep. */
+function storageView(area: Area, alive: () => boolean): Storage {
+  const keys = () => (alive() ? Array.from({ length: area.length }, (_, i) => area.key(i)!) : []);
+  const methods: Record<string, unknown> = {
+    getItem: (key: string) => (alive() ? area.getItem(key) : null),
+    setItem: (key: string, value: string) => { if (alive()) area.setItem(key, value); },
+    removeItem: (key: string) => { if (alive()) area.removeItem(key); },
+    clear: () => { if (alive()) area.clear(); },
+    key: (index: number) => (alive() ? area.key(index) : null),
+  };
+  return new Proxy({} as Storage, {
+    get: (_, prop) => {
+      if (typeof prop !== "string") return undefined;
+      if (prop in methods) return methods[prop];
+      if (prop === "length") return keys().length;
+      return alive() ? area.getItem(prop) ?? undefined : undefined;
+    },
+    ownKeys: () => keys(),
+    getOwnPropertyDescriptor: (_, prop) => {
+      const value = typeof prop === "string" && alive() ? area.getItem(prop) : null;
+      return value === null ? undefined : { value, enumerable: true, configurable: true, writable: true };
+    },
+  });
+}
+
 /** The default account keeps the plain name, so a test that looks at a lock by name still finds it. */
 const lockName = (tab: Tab, name: string): string => (tab.account === "u" ? name : `${tab.account}|${name}`);
 
@@ -262,6 +308,10 @@ export class World {
   private pick = 0;
   private realSetTimeout!: typeof setTimeout;
   private restore: Array<() => void> = [];
+  /** Undoes the timer filter `uninstall` leaves for the time between runs (see `ignoreDeadTabTimers`). */
+  private betweenRuns: (() => void) | null = null;
+  /** The browser's own localStorage, which every tab shares; set once `ownStorage` has taken over the globals. */
+  private sharedLocal: Storage | null = null;
   // `location` because vitest's URL shim resolves relative URLs against self.location.
   private sharedSelf: { onmessage: null | ((e: { data: unknown }) => void); postMessage(m: unknown): void; location: Location } = { onmessage: null, postMessage: () => {}, location: window.location };
 
@@ -272,6 +322,8 @@ export class World {
   }
 
   install(): void {
+    this.betweenRuns?.();
+    this.betweenRuns = null;
     this.idb = new FakeIdb();
     this.idb.currentTab = () => tabContext.getStore() ?? null;
     this.idb.isDead = (tab) => !!tab && (tab as Tab).dead;
@@ -279,14 +331,19 @@ export class World {
       if (tab && database === "onden-storage" && store === "sqlite" && typeof key === "string" && !key.endsWith(":generation")) (tab as Tab).snapshotReads++;
     };
     this.server.reset(); this.tabs = []; this.writes = []; this.lockHeld.clear(); this.lockQueue.clear(); this.lockGate = null; this.lockRefused = null; this.uuid = 0; this.pick = 0;
-    // Timers belong to the tab that set them; a closed tab's never fire.
+    // Timers belong to the tab that set them; a closed tab's never fire. Intervals too, and on the world's clock: a real
+    // one (localDb's liveness check) would wake a dead tab on the machine's time, mid-way through a later run, and
+    // that tab's code would act on the shared storage (take a save another tab was given).
     this.realSetTimeout = globalThis.setTimeout;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const fakeSet = globalThis.setTimeout;
-    vi.stubGlobal("setTimeout", ((cb: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
-      const tab = tabContext.getStore();
-      return fakeSet(tab ? () => { if (!tab.dead) tabContext.run(tab, cb, ...args); } : cb, ms);
-    }) as typeof setTimeout);
+    const fakeEvery = globalThis.setInterval;
+    const ownedBy = (tab: Tab | undefined, cb: (...a: unknown[]) => void, args: unknown[]) =>
+      (tab ? () => { if (!tab.dead) tabContext.run(tab, cb, ...args); } : () => cb(...args));
+    vi.stubGlobal("setTimeout", ((cb: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+      fakeSet(ownedBy(tabContext.getStore(), cb, args), ms)) as typeof setTimeout);
+    vi.stubGlobal("setInterval", ((cb: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+      fakeEvery(ownedBy(tabContext.getStore(), cb, args), ms)) as typeof setInterval);
     vi.stubGlobal("indexedDB", { open: (name: string, version?: number) => this.idb.open(name, version) });
     vi.stubGlobal("IDBKeyRange", FakeKeyRange);
     // Plain assignment, not vi.spyOn: vitest keeps every spy it ever made.
@@ -342,6 +399,7 @@ export class World {
       }) as typeof target.removeEventListener;
       this.restore.push(() => { target.addEventListener = add as never; target.removeEventListener = remove as never; });
     }
+    this.ownStorage();
     localStorage.clear();
     // Every refused or failed server answer makes the app log a warning; hundreds per run only hide a real one.
     const warn = console.warn;
@@ -359,6 +417,38 @@ export class World {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    this.ignoreDeadTabTimers();
+  }
+
+  /** A dead tab's code can still run after its run ended: a promise of its that settles later goes on (a worker call
+   *  its liveness check gives up on, a lock granted at last). The globals are the real ones again by then, so a timer it
+   *  set would fire on the machine's clock, in the middle of a later run, and its code would act on that run's
+   *  storage. Until the next install, a timer asked for by a dead tab is not set. */
+  /** `sessionStorage` and `localStorage` answer for the page that is running: its own sessionStorage, the shared
+   *  localStorage, both through a view that is inert once the page is dead. Outside any page (the test itself) they
+   *  are the environment's own. Set once and left in place, also between runs and after the last one: a dead page's
+   *  late code must find nothing there either, and outside a page nothing changes. */
+  private ownStorage(): void {
+    if (this.sharedLocal) return;
+    const own = (name: "sessionStorage" | "localStorage") => Object.getOwnPropertyDescriptor(globalThis, name)!.get!.bind(globalThis) as () => Storage;
+    const environmentSession = own("sessionStorage");
+    const environmentLocal = own("localStorage");
+    this.sharedLocal = environmentLocal();
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get: () => tabContext.getStore()?.sessionStorage ?? environmentSession() });
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => tabContext.getStore()?.localStorage ?? environmentLocal() });
+  }
+
+  /** Stays on globalThis after the last run: it acts only for a dead tab's context; anywhere else it is the real timer. */
+  private ignoreDeadTabTimers(): void {
+    if (this.betweenRuns) return;
+    const realTimeout = globalThis.setTimeout;
+    const realEvery = globalThis.setInterval;
+    const notSet = () => { const handle = realTimeout(() => {}, 0); handle.unref?.(); return handle; };
+    globalThis.setTimeout = ((cb: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+      (tabContext.getStore()?.dead ? notSet() : realTimeout(cb, ms, ...args))) as typeof setTimeout;
+    globalThis.setInterval = ((cb: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+      (tabContext.getStore()?.dead ? notSet() : realEvery(cb, ms, ...args))) as typeof setInterval;
+    this.betweenRuns = () => { globalThis.setTimeout = realTimeout; globalThis.setInterval = realEvery; };
   }
 
   // ── Web Locks ──
@@ -400,6 +490,8 @@ export class World {
   /** A new tab: fresh module registry, worker, listeners. It has not booted yet. */
   async createTab(name: string, account = "u"): Promise<Tab> {
     const tab = new Tab(name, account);
+    tab.sessionStorage = storageView(tab.session, () => !tab.dead);
+    tab.localStorage = storageView(this.sharedLocal!, () => !tab.dead);
     this.tabs.push(tab);
     vi.resetModules();
     // Imported outside the tab's context: a promise that carries the context is kept alive by the module it

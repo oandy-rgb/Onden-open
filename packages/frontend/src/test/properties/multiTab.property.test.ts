@@ -238,9 +238,7 @@ const Crash = cmd((s: Slot, steps: number, sd: number, commit: boolean) => `cras
   const tab = alive(run, s);
   if (!tab) return;
   await w.pump(steps, sd);
-  w.kill(tab, commit, false);
-  // A closed page's sessionStorage goes with it (the tabs of this world share jsdom's, so this is the worst case).
-  sessionStorage.clear();
+  w.kill(tab, commit, false); // its sessionStorage goes with it: each tab of this world has its own
   // An edit on the wire when the page died had been queued before it was sent: it must survive the crash.
   for (const rec of w.writes) {
     if (rec.owner !== tab || rec.status !== "started") continue;
@@ -503,8 +501,7 @@ describe("two tabs over one local database", () => {
       await w.pump(20, 1);
       await w.advance(3_000); // the local copy, with the new text, is saved
       await w.drainStorage();
-      w.kill(a, true, false); // a crash: no pagehide, no recovery copy
-      sessionStorage.clear();
+      w.kill(a, true, false); // a crash: no pagehide, no recovery copy (nor its sessionStorage)
       const reopened = await bare("A");
       expect(reopened.display("n0")).toBe(w.server.notes.get("n0")!.n);
     } finally { w.uninstall(); }

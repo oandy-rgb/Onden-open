@@ -15,8 +15,8 @@
 // with the in-flight storage transaction committed and rolled back. Each run is
 // the real client stack (tabWorld: noteWriter → writeQueue → localDb →
 // localDbWorker with sql.js, its journal and snapshot) with fresh module
-// instances per page, over one fake IndexedDB that outlives the page. A closed
-// page also loses its sessionStorage.
+// instances per page, over one fake IndexedDB that outlives the page. Each page
+// has its own sessionStorage, so a page opened again starts without the closed one's.
 
 import "./helpers/offlineNetwork";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -102,7 +102,6 @@ async function play(s: Scenario, killAt: number | null, commit: boolean): Promis
     }
     if (killAt !== null && steps === killAt) {
       w.kill(page, commit, false);
-      sessionStorage.clear(); // a closed page's session storage goes with it
       return { played: { steps, left, killed: true, sentUnrecorded }, page };
     }
     if (s.secondSaveAtMs !== undefined && !typedSecond && elapsed >= s.secondSaveAtMs) { typedSecond = true; typed.add(2); saves.push(type(page, "n0", 2)); steps++; continue; }
@@ -211,7 +210,6 @@ describe("two pages of one browser", () => {
       expect(w.server.violations).toEqual([]);
       // A dies with its request unanswered. B (still open) sends it the next time it drains.
       w.kill(a, true, false);
-      sessionStorage.clear();
       await w.drive(w.start(b, () => b.mods.writeQueue.flushPendingWrites()), "deliver");
       await w.drive(w.start(b, () => b.mods.syncEngine.sync()), "deliver");
       const fromB = w.server.requests.filter((r) => r.tab === b && r.method === "PATCH");
@@ -238,7 +236,6 @@ describe("editing the note again after the reopen", () => {
       await w.advance(3_000);
       await w.drainStorage();
       w.kill(a, true, false);
-      sessionStorage.clear();
       const r = await w.createTab("A2");
       r.online = false; // the person types before the page reaches the server again
       const booting = w.start(r, () => r.mods.syncEngine.boot());
@@ -524,7 +521,6 @@ describe("online, a save behind another page-held save is sent, not queued", () 
       void w.start(b, () => b.mods.writeQueue.submitWrite(patchOf(2, "left-by-b")), () => {});
       for (let i = 0; i < 100; i++) await w.pump(5, i); // storage steps only: the clock stands, A's request stays out
       w.kill(b, true, false);
-      sessionStorage.clear();
       expect(w.server.requests.filter((r) => r.tab === a && r.method === "PATCH" && r.abandoned)).toEqual([]);
       // A's save is refused. What waited behind it is next: A sends B's save now, not at its next sync or save.
       await w.drive(refused, (req) => (req.tab === a && req.method === "PATCH" && bodyText(req.body) === 1 ? "refuse" : null), 300);
@@ -568,13 +564,88 @@ describe("upgrading from the build that kept the save on the wire in sessionStor
       const tab = await w.createTab("A");
       const { accountStorageKey } = await import("../lib/accountStorage"); // this tab's module: bound to its account
       const slot = await w.drive(w.start(tab, async () => accountStorageKey("onden-write-in-flight")) as Promise<string>, null);
-      sessionStorage.setItem(slot, JSON.stringify({ method: "PATCH", path: "/api/nodes/n0", body: JSON.stringify({ markdown: "v1" }), idemKey: "old-build-key" }));
+      // The tab's own sessionStorage, which the reload into this build kept.
+      tab.sessionStorage.setItem(slot, JSON.stringify({ method: "PATCH", path: "/api/nodes/n0", body: JSON.stringify({ markdown: "v1" }), idemKey: "old-build-key" }));
       await w.drive(w.start(tab, () => tab.mods.syncEngine.boot()));
       await w.drive(w.start(tab, () => tab.mods.writeQueue.flushPendingWrites()), "deliver");
       const sent = w.server.requests.filter((r) => r.method === "PATCH");
       expect(sent.map((r) => [bodyText(r.body), r.key])).toEqual([[1, "old-build-key"]]);
       expect(w.server.appliedNs.has(1)).toBe(true);
-      expect(Object.keys(sessionStorage).filter((k) => k.startsWith("onden-write-in-flight"))).toEqual([]);
+      expect(Object.keys(tab.sessionStorage).filter((k) => k.startsWith("onden-write-in-flight"))).toEqual([]);
+    } finally { w.uninstall(); }
+  });
+});
+
+describe("the world's clock", () => {
+  // The test decides when time passes, and a dead page runs nothing. A timer of a page on the machine's clock fires
+  // whenever the machine is slow enough, in the middle of whatever runs then: a page killed in an earlier test, its
+  // storage call given up by localDb's liveness interval, went on and took the old build's save another page was given.
+  it("a page's interval runs as the world's time passes, and not after the page is dead", async () => {
+    w.install();
+    try {
+      const tab = await w.createTab("A");
+      let ticks = 0;
+      await w.start(tab, async () => { setInterval(() => { ticks++; }, 5_000); });
+      await w.advance(10_000);
+      expect(ticks).toBe(2);
+      w.kill(tab, true, false);
+      await w.advance(10_000);
+      expect(ticks).toBe(2);
+    } finally { w.uninstall(); }
+  });
+
+  it("a dead page whose work goes on after its run ended sets no timer that fires", async () => {
+    w.install();
+    let resume!: () => void;
+    let fired = 0;
+    try {
+      const tab = await w.createTab("A");
+      // A page's call that is answered only later (a worker call its liveness check gives up on); then it sets timers.
+      void w.start(tab, async () => {
+        await new Promise<void>((resolve) => { resume = resolve; });
+        setTimeout(() => { fired++; }, 0);
+        setInterval(() => { fired++; }, 1);
+      });
+      await w.quiet();
+      w.kill(tab, false, false);
+    } finally { w.uninstall(); }
+    resume();
+    await new Promise<void>((resolve) => { setTimeout(resolve, 30); });
+    expect(fired).toBe(0);
+  });
+});
+
+describe("the storage a page reaches", () => {
+  // A page's sessionStorage is its own; localStorage is the browser's, shared. A dead page reaches neither: the save
+  // the old build left in a reloaded tab's slot was taken by a page killed in an earlier test, whose work went on.
+  it("a dead page whose work goes on in a later run neither reads nor changes what the live pages keep", async () => {
+    w.install();
+    let resume!: () => void;
+    const seen: Array<string | null> = [];
+    try {
+      const dead = await w.createTab("A");
+      void w.start(dead, async () => {
+        await new Promise<void>((resolve) => { resume = resolve; });
+        seen.push(sessionStorage.getItem("slot"), localStorage.getItem("pref"));
+        sessionStorage.removeItem("slot");
+        localStorage.removeItem("pref");
+        sessionStorage.setItem("late", "1");
+        localStorage.setItem("late", "1");
+      });
+      await w.quiet();
+      w.kill(dead, false, false);
+    } finally { w.uninstall(); }
+    w.install();
+    try {
+      const live = await w.createTab("B");
+      const other = await w.createTab("C");
+      await w.start(live, async () => { sessionStorage.setItem("slot", "kept"); localStorage.setItem("pref", "kept"); });
+      resume();
+      await w.quiet();
+      expect(seen).toEqual([null, null]);
+      const read = (tab: Tab) => w.start(tab, async () => [sessionStorage.getItem("slot"), localStorage.getItem("pref"), sessionStorage.getItem("late"), localStorage.getItem("late")]);
+      expect(await read(live)).toEqual(["kept", "kept", null, null]);
+      expect(await read(other), "another page shares localStorage, not sessionStorage").toEqual([null, "kept", null, null]);
     } finally { w.uninstall(); }
   });
 });

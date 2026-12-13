@@ -5,11 +5,48 @@
 /* On a phone only the grid gives up height: the tabs, the switch, the day line keep theirs; 待辦 takes at most its share and scrolls. */
 .day-pane.is-phone > .cal-tabs, .cal-panel > .cal-spans, .cal-panel > .cal-nav { flex: none; }
 .day-pane.is-phone .cal-main { flex: 1 1 0; min-height: 180px; }
-.cal-wide { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--ac-space-6); }
-.cal-side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--ac-space-6); }
-.cal-center { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--ac-space-4); }
-.cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); }
-.cal-views { margin-left: auto; }
+/* A wide screen, laid out like Google Calendar: the bar across the top; the left column (新增任務, the month);
+   the calendar; 「待辦」 on the right while it is shown. Narrower than a laptop, 待辦 goes under the month. */
+.cal-wide { flex: 1 1 auto; min-height: 0; display: grid; column-gap: var(--ac-space-6); row-gap: var(--ac-space-2);
+  grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head head" "side main"; }
+.cal-wide.has-todo { grid-template-columns: 256px minmax(0, 1fr) 320px; grid-template-areas: "head head head" "side main todo"; }
+@container tasks-page (width < 1180px) {
+  /* The left column and the panel share its height, each scrolling inside (the column's ticks would push the panel off). */
+  .cal-wide.has-todo { grid-template-columns: 256px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "head head" "side main" "todo main"; }
+}
+.cal-wide > .cal-head { grid-area: head; }
+.cal-wide > .cal-side { grid-area: side; }
+.cal-wide > .cal-main { grid-area: main; }
+.cal-wide > .cal-aside { grid-area: todo; }
+.cal-side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: flex-start; gap: var(--ac-space-6); padding-top: var(--ac-space-2); }
+.cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); min-height: 56px; }
+.ui-btn.cal-today { border-radius: var(--ac-radius-full); padding-inline: var(--ac-space-6); }
+.cal-steps { display: flex; align-items: center; }
+.cal-title { margin: 0; min-width: 0; font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-regular); color: var(--ac-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cal-head-end { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ac-space-4); }
+.cal-head-end .tasks-reminder { margin-left: 0; }
+.ui-btn.cal-todo-toggle.is-on { background: var(--ac-accent-soft); color: var(--ac-accent); }
+/* 新增任務: Google's 「建立」, a raised pill above the month. */
+.cal-create { display: inline-flex; align-items: center; gap: var(--ac-space-4); min-height: 52px; padding: 0 var(--ac-space-8) 0 var(--ac-space-6);
+  border: 0; border-radius: var(--ac-radius-lg); background: var(--ac-surface); box-shadow: var(--ac-shadow-float); font: inherit; font-weight: var(--ac-fw-semibold); color: var(--ac-ink); cursor: pointer; }
+.cal-create > svg { color: var(--ac-accent); }
+.cal-create:hover { background: var(--ac-overlay-hover); }
+.cal-create:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
+/* The right panel (「待辦」｜「日記」): a quiet panel of its own; its page scrolls inside it. */
+.cal-aside { min-height: 0; display: flex; flex-direction: column; border-radius: var(--ac-radius-lg); background: var(--ac-overlay-subtle); overflow: hidden; }
+.cal-aside-head { flex: none; display: flex; align-items: flex-end; gap: var(--ac-space-2); padding: 0 var(--ac-space-2) 0 var(--ac-space-2); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
+.cal-aside-head .cal-aside-tabs { flex: 1 1 auto; min-width: 0; padding: var(--ac-space-2) 0 0; border-bottom: 0; }
+.cal-aside-head .cal-aside-tabs .tasks-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--ac-space-2); }
+.cal-aside-head > .ui-btn { align-self: center; }
+.cal-aside-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--ac-space-4); }
+.cal-aside-body > .cal-todo { min-height: auto; }
+/* The day's journal (DayJournal) in the panel, and in a phone's 日記 tab. */
+.cal-journal { display: flex; flex-direction: column; gap: var(--ac-space-6); }
+/* In the panel the journal is its own fixed-size scroller: what loads later (這天發生的, 去年今天) grows inside it, not the box. */
+.cal-aside-body:has(> .cal-journal) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.cal-aside-body > .cal-journal { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--ac-space-4); }
+.cal-journal-date { margin: 0; font-family: var(--ac-font-display); font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); }
+.cal-journal-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 var(--ac-space-2) var(--ac-space-6); }
 .cal-views .ui-segment, .cal-spans .ui-segment { white-space: nowrap; }
 .cal-spans { align-self: center; }
 .cal-nav { display: flex; align-items: center; gap: var(--ac-space-2); min-width: 0; }
@@ -56,8 +93,11 @@
 .tg-day-name:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 .tg-day-name:disabled { cursor: default; }
 .tg-day-weekday { font-size: var(--ac-fs-caption); }
-.tg-day-num { font-size: var(--ac-fs-lg); color: var(--ac-ink); font-variant-numeric: tabular-nums; }
-.tg-day.is-today .tg-day-weekday, .tg-day.is-today .tg-day-num { color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
+/* The day's number in a circle; today's is filled (Google Calendar's heading). */
+.tg-day-num { display: grid; place-items: center; min-width: 40px; height: 40px; border-radius: var(--ac-radius-full); font-size: var(--ac-fs-lg); color: var(--ac-ink); font-variant-numeric: tabular-nums; }
+.tg.is-narrow .tg-day-num { min-width: 30px; height: 30px; font-size: var(--ac-fs-ui); }
+.tg-day.is-today .tg-day-weekday { color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
+.tg-day.is-today .tg-day-num { background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); }
 .tg-counts { display: flex; flex-direction: column; align-items: center; min-height: 1.3em; font-size: var(--ac-fs-caption); line-height: var(--ac-lh-title); color: var(--ac-muted); text-align: center; overflow-wrap: anywhere; }
 .tg-todo-count { min-height: 32px; padding: var(--ac-space-1) var(--ac-space-2); border: var(--ac-border-thin) dashed var(--ac-line); border-radius: var(--ac-radius-md); background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-ink); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-todo-count[aria-expanded="true"] { border-style: solid; background: var(--ac-overlay-subtle); }
@@ -74,7 +114,8 @@
 .day-hour { position: absolute; top: var(--top); left: var(--tg-gutter); right: 0; height: 0; border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-muted) 22%, transparent); pointer-events: none; }
 .tg-col { position: relative; min-width: 0; border-left: var(--ac-border-thin) solid var(--ac-line); }
 .tg-col.is-today { background: color-mix(in srgb, var(--ac-accent) 4%, transparent); }
-.tg-col.is-over { box-shadow: var(--ac-inset-ring-thin); background: var(--ac-accent-soft); }
+/* A narrow grid has no hours to land on: the day a carried task is over lights up, softly. */
+.tg-col.is-over { background: color-mix(in srgb, var(--ac-accent) 10%, transparent); }
 /* Fixed weekly slots (a course): solid blocks under the tasks; only what is drawn takes the pointer. */
 .tg-underlay { position: absolute; inset: 0; pointer-events: none; }
 .tg-underlay > * { pointer-events: auto; }
@@ -116,6 +157,9 @@
 .tg-due-item:hover { background: var(--ac-overlay-hover); }
 .tg-due-item.is-done { color: var(--ac-muted); text-decoration: line-through; }
 .day-now { position: absolute; top: var(--top); left: -2px; right: -2px; height: 0; border-top: var(--ac-border-medium) solid var(--ac-danger); pointer-events: none; z-index: var(--z-local-3); }
+.day-now::before { content: ""; position: absolute; left: -5px; top: -7px; width: 12px; height: 12px; border-radius: var(--ac-radius-full); background: var(--ac-danger); }
+/* Now's time in the hours' gutter, level with the line. */
+.tg-now-label { position: absolute; top: calc(var(--top) - 8px); right: var(--ac-space-2); font-size: var(--onden-text-xs, 11px); font-weight: var(--ac-fw-semibold); color: var(--ac-danger); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 
 /* 去年今天 */
@@ -140,6 +184,8 @@
 .day-page-open { position: absolute; top: 0; right: 0; }
 .day-page-loading { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
 .day-section { display: flex; flex-direction: column; gap: var(--ac-space-2); }
+/* 「還有 N 篇」 under the list: clear of the last row, whose tap its finger-sized reach would otherwise take. */
+.day-section > .ui-btn--sm { align-self: flex-start; margin-top: var(--ac-space-4); }
 .day-section-title { margin: 0; font-family: var(--ac-font-ui); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-bold); color: var(--ac-muted); }
 /* 還有 N 件要做 / 排了 N 件: one framed row, the text on the left and the way to Tasks on the right (44px+ tall). */
 .ui-btn.day-todo-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--ac-radius-lg); font-size: var(--ac-fs-small); text-align: left; }
@@ -174,6 +220,10 @@
 .day-block-slot { position: absolute; top: var(--top); height: var(--h); left: 0; right: 0; overflow: hidden; white-space: nowrap; box-sizing: border-box; padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--onden-radius-md); pointer-events: none; z-index: var(--z-local-1); }
 .day-block-slot--draft { border: var(--ac-border-thin) dashed var(--ac-accent); background: var(--ac-accent-soft); }
 .day-block-slot--preview { border: var(--ac-border-thin) solid var(--ac-accent); background: var(--ac-accent-soft); opacity: var(--ac-opacity-dim); }
+/* A carried task where it would land: drawn as the block it becomes (title, then its time, on one line), lifted. */
+.day-block-slot--landing { display: flex; align-items: baseline; gap: var(--ac-space-2); border-radius: var(--ac-radius-md); padding: var(--ac-space-1) var(--ac-space-2); border: 0; background: var(--ac-accent); color: var(--ac-accent-ink); box-shadow: var(--ac-shadow-float); z-index: var(--z-local-3); font-size: var(--onden-text-sm2, 13px); line-height: var(--ac-lh-title); }
+.day-block-slot--landing .day-block-slot-title { flex: 0 0 auto; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--ac-fw-semibold); }
+.day-block-slot--landing .day-block-time { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--ac-accent-ink) 85%, transparent); }
 .day-plan { display: flex; flex-direction: column; gap: var(--ac-space-4); padding: var(--ac-space-5); }
 /* The width bounds are the desktop popover's; on a phone the form sits in a bottom sheet and spans it. */
 .day-plan-popover .day-plan { width: min(380px, 92vw); }
@@ -194,3 +244,33 @@
 .month-board-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ac-danger); }
 .month-board-more { color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .day-pane.is-phone .month-board .ui-month-day { min-height: var(--ac-tap); }
+
+/* A row of 「待辦」 in the side panel (wide screen): the title gets the panel's width; its 排到今天／某天 go on a
+   second line under it, so the chips and 「來自…」 are not squeezed into a sliver beside the buttons. */
+.cal-wide .cal-todo .tk-row { display: grid; grid-template-columns: 44px auto minmax(0, 1fr) auto; align-items: start; }
+.cal-wide .cal-todo .tk-box { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
+.cal-wide .cal-todo .tk-main { grid-column: 2 / 4; grid-row: 1; padding-bottom: var(--ac-space-2); }
+.cal-wide .cal-todo .tk-focus { grid-column: 4; grid-row: 1; }
+.cal-wide .cal-todo .tk-plan-today { grid-column: 2; grid-row: 2; margin: 0 0 var(--ac-space-4); }
+.cal-wide .cal-todo .tk-someday { grid-column: 3; grid-row: 2; justify-self: start; margin: 0 0 var(--ac-space-4); }
+.cal-wide .cal-todo .tk-chip { white-space: nowrap; }
+
+/* What is drawn, ticked on and off (CalendarSources): Google Calendar's 「我的日曆」 list. */
+.cal-sources { align-self: stretch; display: flex; flex-direction: column; gap: var(--ac-space-6); }
+.cal-sources-title { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: 0; padding: 0 var(--ac-space-2); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
+.cal-sources-list { list-style: none; margin: 0; padding: 0; }
+.cal-source { display: flex; align-items: center; gap: var(--ac-space-4); width: 100%; min-height: 36px; padding: 0 var(--ac-space-2); border: 0; border-radius: var(--ac-radius-md); background: transparent; font: inherit; font-size: var(--ac-fs-small); color: var(--ac-ink); text-align: left; cursor: pointer; }
+.cal-source:hover { background: var(--ac-overlay-hover); }
+.cal-source:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
+.cal-source-box { flex: none; position: relative; width: 18px; height: 18px; box-sizing: border-box; border: var(--ac-border-medium) solid var(--source-color, var(--ac-accent)); border-radius: var(--ac-radius-sm); }
+.cal-source[aria-checked="true"] .cal-source-box { background: var(--source-color, var(--ac-accent)); }
+.cal-source[aria-checked="true"] .cal-source-box::after { content: ""; position: absolute; left: 5px; top: 1px; width: 4px; height: 9px; border: solid var(--ac-accent-ink); border-width: 0 var(--ac-border-medium) var(--ac-border-medium) 0; transform: rotate(45deg); }
+.cal-source-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A class (CourseBlocks): a solid block in the note's colour, under the tasks; a tap opens the course note. */
+.tg-course { position: absolute; top: var(--top); height: var(--h); left: 2px; right: 2px; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; overflow: hidden;
+  padding: var(--ac-space-1) var(--ac-space-2); border: 0; border-left: var(--ac-border-thick) solid var(--course); border-radius: var(--ac-radius-md);
+  background: color-mix(in srgb, var(--course) 16%, var(--ac-bg)); font: inherit; font-size: var(--onden-text-sm2, 13px); line-height: var(--ac-lh-title); color: var(--ac-ink); text-align: left; cursor: pointer; }
+.tg-course:hover { background: color-mix(in srgb, var(--course) 24%, var(--ac-bg)); }
+.tg-course-time { font-size: var(--ac-fs-caption); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
+.tg-course-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

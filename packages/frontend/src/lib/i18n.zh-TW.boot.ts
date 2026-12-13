@@ -652,7 +652,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "The site design changed in another tab or on another device. The latest design is shown; your last change was not saved.": "網站設計已在別的分頁或裝置上改過。現在顯示的是最新的設計；你剛才的修改沒有存下來。",
   // Daily notes module (日記; modules/daily, day-notes shell feature)
   "Daily notes": "日記",
-  "A note for each day, on the Journal page with a month calendar. Quick captures and agenda tasks with no other place land on it.": "每天一篇筆記，集中在「日記」頁並附月曆。沒有指定位置的快速記錄和待辦也會放進當天的筆記。",
+  "A note for each day, in the Tasks page's Journal panel (its own Journal page while Tasks is off). Quick captures and agenda tasks with no other place land on it.": "每天一篇筆記，在「任務」頁右側的「日記」分頁（關掉任務時是自己的「日記」頁）。沒有指定位置的快速記錄和待辦也會放進當天的筆記。",
   "Journal": "日記",
   "Where new day notes go": "新日記放在哪裡",
   // RSS: where subscriptions live (modules/rss/RssSourceSpaceWidget)
@@ -697,7 +697,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Notes ready for search by meaning": "已準備好用意思搜尋的筆記",
   "Reads every note in the workspace to index it.": "讀工作區的每篇筆記來建立索引。",
   "Runs a model on the server, downloaded on first use; your notes are not sent to another service.": "在伺服器上跑模型，第一次使用時下載；筆記不會送到其他服務。",
-  "The Journal page: a note for each day, with a month calendar.": "「日記」頁：每天一篇筆記，附月曆。",
+  "The Journal panel on the Tasks page (a page of its own while Tasks is off): a note for each day.": "「任務」頁的「日記」分頁（關掉任務時是自己的一頁）：每天一篇筆記。",
   "Quick captures and agenda tasks with no other place land on the day's note.": "沒有指定位置的快速捕捉和任務會放進當天的筆記。",
   "Makes one note per day, when you open or write to that day.": "打開或寫入某一天時，建立那天的筆記。",
   "Spaces and members": "空間與成員",

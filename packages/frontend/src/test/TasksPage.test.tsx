@@ -1,4 +1,5 @@
 import { bindAccountStorage } from "../lib/accountStorage";
+import { PREFS, setPref } from "../lib/prefs";
 import { setPending } from "../lib/data/syncStatus";
 import { getAppState, setAppState } from "../lib/appStore";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
@@ -58,6 +59,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   bindAccountStorage("unit-test-account", "");
+  // About today and 「待辦」: one day's grid (a wide screen opens on the week unless this browser chose otherwise).
+  setPref(PREFS.tasksCalendarView, "day");
   setPending(0);
   setAppState({ toasts: [] });
   apiMock.mockReset();
@@ -68,7 +71,8 @@ afterEach(() => vi.useRealTimers());
 describe("the page is a calendar with 「待辦」", () => {
   it("has no tabs on a wide screen; 待辦 groups what could go on today, any time and someday", async () => {
     await setup();
-    expect(screen.queryByRole("tab")).toBeNull();
+    // The phone's 一天｜行事曆 tabs are not here; the right panel's are 待辦｜日記.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["To do3", "Journal"]);
     const todo = screen.getByRole("region", { name: "To do" });
     expect(within(todo).getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Can go on today · 1", "Anytime · 1", "Someday · 1"]);
     expect(within(screen.getByRole("region", { name: "Can go on today · 1" })).getByText("買電池")).toBeInTheDocument(); // 10/20: late

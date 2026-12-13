@@ -2228,6 +2228,9 @@ pre {
   overflow: auto;
   padding: var(--ac-space-5) var(--ac-space-8);
 }
+/* The calendar on a wide screen fills the window, like Google Calendar; its own bar is the page's header. */
+.tasks-mode:has(> .tasks-mode-body > .day-pane.is-wide) { max-width: none; }
+.tasks-mode-body:has(> .day-pane.is-wide) { padding: 0 var(--ac-space-6) var(--ac-space-4); }
 
 .tasks-list {
   list-style: none;

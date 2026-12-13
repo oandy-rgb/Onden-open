@@ -3,7 +3,7 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("../lib/localDb", () => ({
   storeRejectedWrite: async () => ({}), upsertTask: vi.fn(async () => {}), removeTask: vi.fn(async () => {}),
@@ -53,20 +53,20 @@ describe("task page space filter", () => {
     await loadSpaces([PERSONAL]);
     await setup();
     expect(screen.queryByRole("button", { name: /All spaces/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Spaces" })).toBeNull();
     expect(screen.getAllByText(/的事/)).toHaveLength(3);
   });
 
-  it("lists every task by default and narrows to one space on choice", async () => {
+  it("lists every task by default; a space unticked in the left column leaves its tasks out, and stays so", async () => {
     await loadSpaces([PERSONAL, SHARED]);
     await setup();
-    const filter = await screen.findByRole("button", { name: /All spaces/ });
+    const group = await screen.findByRole("region", { name: "Spaces" });
+    expect(within(group).getAllByRole("checkbox").map((box) => [box.textContent, box.getAttribute("aria-checked")])).toEqual([["Only me", "true"], ["Club", "true"]]);
     expect(screen.getAllByText(/的事/)).toHaveLength(3);
-    fireEvent.click(filter);
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Club" }));
+    fireEvent.click(within(group).getByRole("checkbox", { name: "Only me" }));
     await waitFor(() => expect(screen.getAllByText(/的事/)).toHaveLength(2));
     expect(screen.queryByText("我的事")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Club/ }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "All spaces" }));
+    fireEvent.click(within(group).getByRole("checkbox", { name: "Only me" }));
     await waitFor(() => expect(screen.getAllByText(/的事/)).toHaveLength(3));
   });
 });

@@ -25,7 +25,7 @@ type Props = {
   onOpen: (task: TaskItem) => void;
   /** Begin a focus on this task; absent: no focus button (a row that is not an open task). */
   onFocus?: (task: TaskItem) => void;
-  /** An open task with no time can be carried to the calendar (a day, or an hour of the time grid). */
+  /** An open task can be carried to the calendar (a day, or an hour of the time grid; one with a time keeps its length). */
   planDrag?: boolean;
   /** A visible 「排到今天」 button (day becomes today); absent: no button. */
   onPlanToday?: (task: TaskItem) => void;
@@ -43,7 +43,7 @@ export default function TaskRow({ task, today, showWhen, justDone = false, disab
   const late = !done && task.whenDate && isOverdue(task, today) ? leftOverLabel(leftOverAge(task.whenDate, today), t) : null;
 
   return (
-    <li className={classNames("tk-row", done && "tk-row--done")} {...(planDrag && !done && !task.time ? taskDragSource(task.id, displayTitle(task.title)) : {})}>
+    <li className={classNames("tk-row", done && "tk-row--done")} {...(planDrag && !done ? taskDragSource(task.id, displayTitle(task.title)) : {})}>
       <Pressable
         type="button"
         className={classNames("tk-box", task.someday && "tk-box--someday", done && "tk-box--checked")}

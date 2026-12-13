@@ -1,19 +1,21 @@
 // The task page: a calendar (業主 2026-12-08, issue #2513) — on a phone the tabs 「一天」 and 「行事曆」,
-// on a wide screen the month and 「待辦」 on the left and the time grid or month in the middle. The
+// on a wide screen laid out like Google Calendar (業主 2026-12-13): the calendar's own top bar carries this
+// page's buttons, 「新增任務」 tops the left column, 「待辦」 is on the right. The
 // calendar is the daily module's (TaskCalendar, modules/daily/day/DayPane); this page hands it
 // 「待辦」 (TodoList: what could go on today, any time, someday — rows with their own 排到今天／某天)
 // and owns the row, the task sheet and the header. The lists read the local task list, so a change
 // moves a task at once, online or not; the writer queues it for the server. The sorting rules are
 // lib/tasks/taskModel (pure, tested).
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo } from "react";
 import { Plus } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { useToday } from "../../hooks/useToday";
 import { useTasksEnabled } from "../../hooks/useShellFeature";
 import { Pressable } from "../../components/ui";
 import { SpaceFilterButton, SpaceFilterNote, usePhoneSpaceFilter } from "../../components/SpaceFilter";
-import { useSpaces } from "../../lib/spaces";
+import { spaceLabel, useSpaces } from "../../lib/spaces";
+import { showOnlySpace, useCalendarFilter } from "../../lib/tasks";
 import { bucketTasks, isOpen, todayCandidates, type TaskItem } from "../../lib/tasks";
 import type { NotifyPermission } from "../../hooks/useDueSoonNotifications";
 import { TaskCalendar } from "../index";
@@ -29,6 +31,8 @@ import { useTaskBoard } from "./useTaskBoard";
 import { openQuickAddTask } from "./openQuickAddTask";
 import "../../components/TagsPanel.css";
 import "./TasksMode.css";
+
+const NO_SPACES: readonly string[] = [];
 
 type Props = {
   online: boolean;
@@ -49,10 +53,13 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   // The board (useTaskBoard) owns the list and what a row's buttons do.
   const { spaces: allSpaces } = useSpaces(online);
   const spaces = useMemo(() => allSpaces.filter((sp) => sp.kind !== "system"), [allSpaces]);
-  const [spaceId, setSpaceId] = useState<string | null>(null);
-  const filterSpace = spaces.length >= 2 ? spaceId : null;
+  // Which spaces show: the calendar's left column ticks them (lib/tasks/calendarFilter); a phone picks one or all.
+  const filter = useCalendarFilter();
+  const hiddenSpaces = spaces.length >= 2 ? filter.spaces : NO_SPACES;
+  const shownSpaces = spaces.filter((sp) => !hiddenSpaces.includes(sp.id));
+  const onlySpace = shownSpaces.length === 1 && spaces.length >= 2 ? shownSpaces[0]!.id : null;
   const { items, justDone, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday } =
-    useTaskBoard({ online, onSelectNode, onRefresh, onError, spaceId: filterSpace });
+    useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenSpaces });
   const buckets = useMemo(() => bucketTasks(items, today, justDone), [items, today, justDone]);
 
   // A row of 待辦: carried to the calendar, or planned with its own buttons.
@@ -87,7 +94,7 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   // A phone has no title row: the bar above names the page and holds its buttons.
   const phone = useIsMobile();
   const bell = reminderAction(reminderPermission, onEnableReminders, t);
-  const spaceFilter = { spaces, value: filterSpace, onChange: setSpaceId, menuLabel: t("Show tasks from one space") };
+  const spaceFilter = { spaces, value: onlySpace, onChange: (id: string | null) => showOnlySpace(spaces.map((sp) => sp.id), id), menuLabel: t("Show tasks from one space") };
   const phoneSpace = usePhoneSpaceFilter(spaceFilter);
   usePhoneTopbarActions(phone ? [
     ...(phoneSpace.action ? [phoneSpace.action] : []),
@@ -98,10 +105,10 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   return (
     <section className="tasks-mode tasks-page">
       {/* A phone has no header row: the space button is in the top bar, and the note below shows only while narrowed.
-          A computer keeps it in the title row it already shares (no extra height). */}
+          A computer's calendar has its own top bar for these buttons; the plain list (module off) keeps the title row. */}
       {phone ? (
         <>{phoneSpace.menu}<SpaceFilterNote {...spaceFilter} /></>
-      ) : (
+      ) : tasksOn ? null : (
         <header className="tasks-mode-header">
           <h2 className="tasks-mode-title">{t("Tasks")}</h2>
           {spaces.length >= 2 && <SpaceFilterButton {...spaceFilter} />}
@@ -115,7 +122,9 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
       <div className="tasks-mode-body">
         {tasksOn ? (
           <Suspense fallback={null}>
-            <TaskCalendar onOpenNode={onSelectNode} todo={todo} todoCount={todoCount} />
+            <TaskCalendar onOpenNode={onSelectNode} todo={todo} todoCount={todoCount} onCreate={phone ? undefined : () => openQuickAddTask()}
+              spaces={spaces.length >= 2 ? spaces.map((sp) => ({ id: sp.id, name: spaceLabel(sp) })) : []}
+              actions={phone ? undefined : <ReminderToggle permission={reminderPermission} onEnable={onEnableReminders} />} />
           </Suspense>
         ) : (
           <>

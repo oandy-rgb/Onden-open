@@ -93,7 +93,7 @@ describe("MobileNav (wave-2 mobile shell)", () => {
     const groups = within(menu).getAllByRole("group");
     expect(groups.map(group => group.getAttribute("aria-label"))).toEqual(["Time", "Organize", "Features"]);
     expect(groups.map(group => within(group).getAllByRole("button").map(button => button.textContent)))
-      .toEqual([["Daily notes", "Workspace changes"], ["Graph"], ["Review", "Reading", "Website"]]);
+      .toEqual([["Workspace changes"], ["Graph"], ["Review", "Reading", "Website"]]);
     // Tasks is in the bar, not repeated here; Tags is Notes home's 標籤 tab on the phone.
     expect(within(menu).queryByRole("button", { name: "Tasks" })).toBeNull();
   });

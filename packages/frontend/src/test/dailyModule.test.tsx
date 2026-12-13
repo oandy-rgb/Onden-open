@@ -57,7 +57,9 @@ import { DailyNotesDisabledError, InvalidDayNoteDateError, PersonalSpaceUnknownE
 import type { DataCtx } from "../lib/data/types";
 import { useNodeCreation } from "../hooks/useNodeCreation";
 import { useDayNoteWrites } from "../hooks/useDayNoteWrites";
-import { MODULES, MODULE_SETTINGS, moduleFilterFor } from "../modules";
+import { MODULES, MODULE_SETTINGS, moduleEntry, moduleFilterFor, viewShownAs } from "../modules";
+import { parseLocation, type AppLocation } from "../hooks/useUrlLocation";
+import { PREFS, getPref } from "../lib/prefs";
 import DayNoteParentSetting from "../modules/daily/DayNoteParentSetting";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { dayNotes, dayNoteParentSetting, reads } from "../lib/data";
@@ -386,6 +388,21 @@ describe("callers with the module off", () => {
     expect(ids([])).not.toContain(DAILY_MODULE);
     expect(ids([DAILY_MODULE])).not.toContain("today");
     expect(ids([DAILY_MODULE])).toContain(DAILY_MODULE);
+    // With 任務 on, 日記 is the 任務 page's 日記 panel: no row of its own (業主 2026-12-13).
+    expect(ids([DAILY_MODULE, "tasks"])).not.toContain(DAILY_MODULE);
+  });
+
+  it("an address or a link to 日記 opens 任務 on its 日記 panel while 任務 is on; with 任務 off, the 日記 page", () => {
+    const home: AppLocation = { view: "notes", nodeId: null, lens: "editor" };
+    setModules([DAILY_MODULE, "tasks"]);
+    expect(parseLocation("?view=daily", home).view).toBe("tasks");
+    expect(getPref(PREFS.tasksPanelTab)).toBe("journal");
+    expect(getPref(PREFS.tasksTodoShown)).toBe("1");
+    expect(moduleEntry(DAILY_MODULE)).toEqual({ view: DAILY_MODULE });
+    expect(viewShownAs(DAILY_MODULE)).toBe("tasks");
+    setModules([DAILY_MODULE]);
+    expect(parseLocation("?view=daily", home).view).toBe(DAILY_MODULE);
+    expect(viewShownAs(DAILY_MODULE)).toBe(DAILY_MODULE);
   });
 });
 

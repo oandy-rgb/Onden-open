@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ready, openQuickCapture, saveQuickCapture, openNavDestination, pollBootstrap } from "./helpers";
+import { ready, openQuickCapture, saveQuickCapture, openJournalPanel, pollBootstrap } from "./helpers";
 
 // Today lens — the day's activity, drawn on the Journal page (one day at a
 // time since 2026-10-31, modules/daily/day/DayPage + DaySections): a note
@@ -25,9 +25,8 @@ test("today lens: a note captured today lists under Happened this day and naviga
   const captured = await pollBootstrap(page, (b) => b.nodes.find((n: { title: string }) => n.title === title));
   expect(captured, "the capture landed server-side").toBeTruthy();
 
-  // Open the Journal: it shows today.
-  await openNavDestination(page, "Daily notes");
-  const day = page.locator(".day-page");
+  // Open the Journal (the 任務 page's 日記 panel): it shows today.
+  const day = await openJournalPanel(page);
   await expect(day).toBeVisible();
   const dayTitle = await day.getAttribute("data-date");
   expect(dayTitle).toMatch(/^\d{4}-\d{2}-\d{2}$/);

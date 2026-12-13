@@ -93,7 +93,8 @@ const title = await page.waitForFunction(() => { const input = document.querySel
 await watchGate();
 check(title, "the new note opens in the editor after another reload, and the editor is not locked");
 await page.goto(`${site.base}?view=daily`);
-const journal = await page.locator(".journal-screen").first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+// With 任務 on, ?view=daily opens the 任務 page on its 日記 panel; the Journal page itself while 任務 is off.
+const journal = await page.locator(".journal-screen, .cal-journal").first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
 await watchGate();
 check(journal, "the journal opens");
 await page.waitForTimeout(6000);

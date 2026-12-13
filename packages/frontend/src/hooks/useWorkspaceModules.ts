@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getAppState, selectOverviewSelectedNode } from "../lib/appStore";
-import { dialogEntryOf, moduleEntry, noteCommandModule, type ModuleTarget, type NoteCommand } from "../modules";
+import { dialogEntryOf, moduleEntry, noteCommandModule, viewShownAs, type ModuleTarget, type NoteCommand } from "../modules";
 import { useStableCallback } from "./useStableCallback";
 import { onFeatureRequest } from "../lib/featureRequest";
 
@@ -25,7 +25,8 @@ export function useWorkspaceModules({ setMode, refresh, openNote }: Options) {
   const [moduleImmersive, setModuleImmersive] = useState(false);
   const openModule = useStableCallback((id: string, target?: ModuleTarget) => {
     setModuleTarget(target ?? null);
-    setMode(id);
+    // A page another page hosts (日記 in 任務) opens there.
+    setMode(viewShownAs(id));
   });
   /** Open a module's screen with no target (topbar, mobile nav, sidebar "+"). */
   const openModuleScreen = useStableCallback((id: string) => openModule(id));

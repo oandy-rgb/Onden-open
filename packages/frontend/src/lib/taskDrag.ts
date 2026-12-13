@@ -6,6 +6,8 @@
 // A place that takes tasks is a drop zone (`taskDropZone`): it says what the task would become
 // at a point (「12/10 14:00」 or 「12/10」), which rides beside the pointer (ui DragTag), and
 // takes the drop. Both ways of carrying reach the same zone, so they cannot disagree.
+// The card is the only thing that follows the pointer (the mouse's drag picture is blank: the browser's would be the
+// whole row, its buttons and all); a zone that draws the task where it would land (the time grid's block) hides it.
 
 import { setDragTag as setTag } from "./dragTag";
 import { registerModuleState } from "./moduleState";
@@ -23,12 +25,20 @@ const droppedTaskId = (event: React.DragEvent): string => event.dataTransfer.get
 
 const dragTagText = (title: string, where: string | null) => (where ? `${title} · ${where}` : title);
 
+/** The card at a point over `zone` (none: over no zone): hidden where the zone draws the landing itself. */
+const tagOver = (zone: TaskDropZone | null, id: string, title: string, x: number, y: number, at: Element | null) => {
+  const where = zone ? zone.over(x, y, at, id, title) : null;
+  setTag(zone?.drawsLanding && where ? null : { text: dragTagText(title, where), x, y });
+};
+
 // ── Drop zones ──────────────────────────────────────────────────────────────
 
 export type TaskDropZone = {
-  /** A task is over the zone at a viewport point (`at`: the element under it): where it would land, in
+  /** Task `id` is over the zone at a viewport point (`at`: the element under it): where it would land, in
    *  words, or null when it cannot land there. */
-  over: (x: number, y: number, at: Element | null) => string | null;
+  over: (x: number, y: number, at: Element | null, id: string, title: string) => string | null;
+  /** The zone draws the task where it would land itself: no card beside the pointer while it is over it. */
+  drawsLanding?: boolean;
   /** The task left the zone (or the drag ended). */
   leave: () => void;
   /** The task was let go at a viewport point. */
@@ -53,8 +63,23 @@ const zoneAt = (x: number, y: number): TaskDropZone | null => {
 };
 const elementAt = (x: number, y: number): Element | null => document.elementFromPoint?.(x, y) ?? null;
 
-// The title of the task the mouse is dragging (the drag data cannot be read until the drop).
+// The task the mouse is dragging (the drag data cannot be read until the drop).
+let mouseId = "";
 let mouseTitle = "";
+// The mouse's drag events a zone has answered: the page-wide listener (the card over no zone) leaves them.
+let answered: Event | null = null;
+let blank: HTMLElement | null = null;
+
+const followOutsideZones = (event: DragEvent) => {
+  if (event === answered || !mouseId) return;
+  setTag({ text: mouseTitle, x: event.clientX, y: event.clientY });
+};
+const stopFollowing = () => {
+  window.removeEventListener("dragover", followOutsideZones);
+  window.removeEventListener("dragend", stopFollowing);
+  mouseId = "";
+  setTag(null);
+};
 
 /** The mouse's drag over a zone: the same `over` / `drop` a finger reaches. */
 export function taskDropHandlers(zone: TaskDropZone) {
@@ -62,7 +87,8 @@ export function taskDropHandlers(zone: TaskDropZone) {
     onDragOver: (event: React.DragEvent) => {
       if (!dragCarriesTask(event)) return;
       event.preventDefault();
-      setTag({ text: dragTagText(mouseTitle, zone.over(event.clientX, event.clientY, event.target as Element)), x: event.clientX, y: event.clientY });
+      answered = event.nativeEvent;
+      tagOver(zone, mouseId, mouseTitle, event.clientX, event.clientY, event.target as Element);
     },
     onDragLeave: (event: React.DragEvent) => {
       if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
@@ -85,7 +111,7 @@ export function taskDropHandlers(zone: TaskDropZone) {
 let touching = false;
 
 // What a drag in progress leaves behind (the card, the title, the zones on screen): this page's screen state.
-registerModuleState({ name: "taskDrag", scope: "ui", clear: () => { mouseTitle = ""; touching = false; zones.clear(); } });
+registerModuleState({ name: "taskDrag", scope: "ui", clear: () => { stopFollowing(); mouseTitle = ""; answered = null; touching = false; zones.clear(); } });
 
 /** Props that make an element carry the task: the mouse drags it, a finger holds then drags it.
  *  `onLift` / `onSettle`: the hold lifted it / the carry ended (to draw it lifted meanwhile). */
@@ -104,7 +130,7 @@ export function taskDragSource(id: string, title = "", { onLift, onSettle }: { o
           const next = zoneAt(x, y);
           if (next !== zone) zone?.leave();
           zone = next;
-          setTag({ text: dragTagText(title, zone?.over(x, y, elementAt(x, y)) ?? null), x, y });
+          tagOver(zone, id, title, x, y, elementAt(x, y));
         },
         onEnd: (x, y, dragged) => {
           const target = dragged ? zoneAt(x, y) : null;
@@ -117,10 +143,20 @@ export function taskDragSource(id: string, title = "", { onLift, onSettle }: { o
     onDragStart: (event: React.DragEvent) => {
       // A finger's press already belongs to the hold gesture: the browser's drag would be a second one.
       if (touching) { event.preventDefault(); return; }
+      mouseId = id;
       mouseTitle = title;
       event.dataTransfer.setData(TASK_DRAG_TYPE, id);
       event.dataTransfer.effectAllowed = "move";
+      // A blank picture: the card is what follows the pointer, everywhere (the page-wide listener off the zones).
+      if (typeof event.dataTransfer.setDragImage === "function") {
+        if (!blank) { blank = document.createElement("div"); blank.style.cssText = "position:fixed;top:-10px;left:-10px;width:1px;height:1px"; }
+        document.body.appendChild(blank);
+        event.dataTransfer.setDragImage(blank, 0, 0);
+        setTimeout(() => blank?.remove(), 0);
+      }
+      window.addEventListener("dragover", followOutsideZones);
+      window.addEventListener("dragend", stopFollowing);
     },
-    onDragEnd: () => { setTag(null); },
+    onDragEnd: stopFollowing,
   };
 }

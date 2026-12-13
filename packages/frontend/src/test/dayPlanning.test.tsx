@@ -198,10 +198,12 @@ describe("drag an untimed task onto the timeline", () => {
     expect(getAppState().toasts.some((entry) => entry.action?.label === "Undo")).toBe(true);
   });
 
-  it("shows where it would land while it is over the grid, in the day and the hour, on 30-minute steps", () => {
+  it("draws the task where it would land while it is over the grid, on 30-minute steps, with no card beside the pointer", () => {
     mount([task("a")]);
     dragEvent("dragOver", at(9 * 60 + 20), "");
-    expect(screen.getByTestId("day-timeline").textContent).toContain(landingText(today, today, { time: "09:30" }));
+    const landing = document.querySelector(".day-block-slot--landing");
+    expect(landing?.textContent).toContain("09:30–10:00");
+    expect(screen.queryByTestId("drag-tag")).toBeNull();
   });
 
   it("a day other than the task's own gives the task that day too", async () => {
@@ -218,13 +220,13 @@ describe("drag an untimed task onto the timeline", () => {
     expect(sendOrQueue).not.toHaveBeenCalled();
   });
 
-  it("only open tasks with no time can be picked up from the Tasks page's list", () => {
+  it("only open tasks can be picked up from the Tasks page's list (one with a time too: it keeps its length)", () => {
     const rows = [task("open"), task("done-one", { status: "done" }), task("timed", { time: "09:00" })];
     render(<ul>{rows.map((row) => <TaskRow key={row.id} task={toTaskItem(row as never, () => undefined)} today={today} showWhen={false} onToggle={vi.fn()} onOpen={vi.fn()} planDrag />)}</ul>);
     const li = (title: string) => screen.getByText(title).closest("li")!;
     expect(li("open").getAttribute("draggable")).toBe("true");
     expect(li("done-one").getAttribute("draggable")).toBeNull();
-    expect(li("timed").getAttribute("draggable")).toBeNull();
+    expect(li("timed").getAttribute("draggable")).toBe("true");
   });
 });
 

@@ -104,11 +104,9 @@ export const SCREENS = [
     try { await h.page.locator(".device-notices--whats-new").first().waitFor({ state: "visible", timeout: 12_000 }); }
     catch { skip("這個建置不會對新帳號顯示卡片（要用 ONDEN_BUILT_AT_MS 建一個「未來」的建置）"); }
   } },
-  { id: "daily", name: "日記／今天", go: (h) => open(h, "?view=daily") },
-  { id: "daily-date-picker", name: "日期選擇器／月曆", async go(h) {
-    await open(h, "?view=daily");
-    await click(h.page.getByRole("button", { name: /\d{4}年\d{1,2}月\d{1,2}日/ }), "日記的日期按鈕"); await settle(h);
-  } },
+  // 日記 is the 任務 page's 日記 panel (a phone: its 日記 tab) while 任務 is on: ?view=daily opens it there. The month to
+  // pick a day is the 任務 page's left column (a phone: ‹ › above the journal), drawn in 「任務」 below.
+  { id: "daily", name: "任務：日記", go: (h) => open(h, "?view=daily") },
   { id: "tasks", tablet: true, name: "任務", go: (h) => open(h, "?view=tasks") },
   { id: "inbox", name: "收件匣", async go(h) {
     await open(h, note(IDS.long));

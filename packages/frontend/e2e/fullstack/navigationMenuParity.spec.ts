@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { openNavDestination, openQuickCaptureByHotkey, ready, reloadColdStart, renderSettled, BASE, sidebarSearch, closeSideBySide, H } from "./helpers";
+import { openJournalPanel, openNavDestination, openQuickCaptureByHotkey, ready, reloadColdStart, renderSettled, BASE, sidebarSearch, closeSideBySide, H } from "./helpers";
 
 const WRITE = H;
 // The nav follows the imported modules (hooks/shellNavigation): the
@@ -7,12 +7,13 @@ const WRITE = H;
 // of its own any more); each imported module with a page follows them on
 // desktop, folding into 「更多 ▾」 when the bar is narrow. The phone bar is
 // 筆記 ＋ 任務 更多; its More sheet lists every other page, grouped as the nav
-// editor does (groupDestinations): 時間 (日記, 歷史; the 今天 trial page was removed in #1872), 整理
+// editor does (groupDestinations): 時間 (歷史; the 今天 trial page was removed in #1872, 日記 is the 任務 page's panel), 整理
 // (the other core pages), then 功能 (the imported features) ending with
 // 「管理功能」. Search is not a page: on a phone it is the top bar's search
 // button (b4829e18), not a More row.
 const MOBILE_MORE_LEADING_GROUPS = [
-  { label: "時間", items: ["日記", "歷史"] },
+  // 日記 is the 任務 page's 日記 panel while 任務 is on (業主 2026-12-13): no row of its own.
+  { label: "時間", items: ["歷史"] },
   { label: "整理", items: ["關係圖"] },
 ];
 
@@ -139,12 +140,12 @@ test("desktop shows the core pages and the imported modules' pages; the phone Mo
     await renderSettled(page);
     await page.screenshot({ path: testInfo.outputPath("topbar-dark-desktop-1280.png") });
 
-    // 日記 is an imported module's page: in the bar, or under 「更多 ▾」 when
-    // the bar is narrow (the Tags page's feature cards went in 1a18dc00). 白板
-    // used to be checked here; it is a view of a note now (a note's 「白板」
-    // tab, #812 #823), with no destination or board list of its own.
-    await openNavDestination(page, "日記");
-    await expect(page).toHaveURL((url) => url.searchParams.get("view") === "daily");
+    // 日記 is the 任務 page's 日記 panel while 任務 is on: no entry in the bar or 「更多 ▾」, and an old
+    // ?view=daily link opens 任務 on it. 白板 used to be checked here; it is a view of a note now (a note's
+    // 「白板」 tab, #812 #823), with no destination or board list of its own.
+    await expect(primary.getByRole("button", { name: "日記", exact: true })).toHaveCount(0);
+    await openJournalPanel(page, "任務");
+    await expect(page).toHaveURL((url) => url.searchParams.get("view") === "tasks");
 
     await primary.getByRole("button", { name: "關係圖", exact: true }).click();
     await expect(page).toHaveURL((url) => url.searchParams.get("view") === "graph");
@@ -202,11 +203,11 @@ test("desktop shows the core pages and the imported modules' pages; the phone Mo
       await expect(page.locator(".palette-modal")).toBeHidden();
       await expect(page.locator(".obsidian-title-input")).toHaveValue(note.title);
 
-      // The same 日記 page as the desktop bar's.
-      await mobileNav.getByRole("button", { name: "更多", exact: true }).click();
-      await sheet.getByRole("button", { name: "日記", exact: true }).click();
-      await expect(sheet).toBeHidden();
-      await expect(page).toHaveURL((url) => url.searchParams.get("view") === "daily");
+      // The same 日記 as the desktop's: the 任務 page's 日記 tab.
+      await mobileNav.getByRole("button", { name: "任務", exact: true }).click();
+      await page.getByRole("tab", { name: "日記", exact: true }).click();
+      await expect(page.locator(".cal-journal")).toBeVisible();
+      await expect(page).toHaveURL((url) => url.searchParams.get("view") === "tasks");
     }
 
     await page.setViewportSize({ width: 1280, height: 900 });

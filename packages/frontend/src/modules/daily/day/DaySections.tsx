@@ -47,8 +47,10 @@ export default function DayBelow({ date, today, day, captures, nodes, tasksOn, o
 
   const taskRows = useWorkspaceTasksRead().value;
   const tasks = useMemo(() => (tasksOn ? items.filter((i) => i.kind === "task") : []), [items, tasksOn]);
-  // Today: what is not done yet. A later day: everything scheduled on it. A past day: no line.
-  const todoCount = date === today ? tasks.filter((i) => !i.done).length : date > today ? tasks.length : 0;
+  // Today: what is not done yet. A later day: everything scheduled on it. A past day: no line. No way to the Tasks
+  // page (on it already: its 日記 panel): no line, but the day is not one with nothing on it.
+  const leftToDo = date === today ? tasks.filter((i) => !i.done).length : date > today ? tasks.length : 0;
+  const todoCount = onOpenView ? leftToDo : 0;
   // The ones in the day note's own words are ticked in that text; listing them again was the repeat.
   const finished = useMemo(
     () => (tasksOn ? finishedTaskItems(taskRows, date).filter((i) => !day || dayItemNoteId(taskRows, i) !== day.id) : []),
@@ -71,13 +73,14 @@ export default function DayBelow({ date, today, day, captures, nodes, tasksOn, o
   );
 
   if (todoCount === 0 && finished.length === 0 && captures.length === 0 && made.length === 0 && mentions.length === 0) {
+    if (leftToDo > 0) return null;
     return <EmptyState size="inline" title={t("No tasks or records on this day, and no note mentions it yet.")} />;
   }
   return (
     <>
       {todoCount > 0 && (
         // One whole row you can press (not a small text link): what is left, and the way to the Tasks page.
-        <Button variant="secondary" className="day-todo-row" disabled={!onOpenView} onClick={() => onOpenView?.("tasks")}>
+        <Button variant="secondary" className="day-todo-row" onClick={() => onOpenView?.("tasks")}>
           <span className="day-todo-text">
             {date === today
               ? tn("{n} thing left to do", "{n} things left to do", todoCount)

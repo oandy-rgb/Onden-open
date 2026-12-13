@@ -6,7 +6,7 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { lazy } from "react";
 import { BookOpen } from "lucide-react";
 import AppTopbar from "../components/AppTopbar";
@@ -120,12 +120,12 @@ describe("Tasks page", () => {
     expect(reminderAction("denied", vi.fn(), t)?.id).toBe("reminders");
   });
 
-  it("desktop: the title row keeps the title, the reminder state and the ＋", () => {
+  it("desktop: the calendar's own top bar has the reminder state, and 新增任務 tops its left column (no title row)", async () => {
     const { container } = render(tasksPage("denied"));
-    expect(container.querySelector(".tasks-mode-header")).not.toBeNull();
-    expect(screen.getByRole("heading", { name: "Tasks" })).toBeTruthy();
-    expect(screen.getByText("Reminders blocked")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+    const bar = await waitFor(() => { const el = container.querySelector<HTMLElement>(".cal-head"); expect(el).not.toBeNull(); return el!; });
+    expect(container.querySelector(".tasks-mode-header")).toBeNull();
+    expect(within(bar).getByText("Reminders blocked")).toBeTruthy();
+    fireEvent.click(within(container.querySelector<HTMLElement>(".cal-side")!).getByRole("button", { name: "Add task" }));
     expect(openQuickAddTask).toHaveBeenCalledTimes(1);
   });
 });

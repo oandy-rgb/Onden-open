@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createAgent, ready, requireAdmin, openSidebarSearch, defaultSpaceId, addToDefaultSpace, createPublishingSpace, keepOffSite, BASE, H, FEED_ORIGIN, closeSideBySide, openNavDestination, publishRequest, searchPublishedSite } from "./helpers";
+import { createAgent, ready, requireAdmin, openSidebarSearch, defaultSpaceId, addToDefaultSpace, createPublishingSpace, keepOffSite, BASE, H, FEED_ORIGIN, closeSideBySide, openJournalPanel, publishRequest, searchPublishedSite } from "./helpers";
 import { makeReviewCard } from "./reviewFixtures";
 
 // COMPOSITION — braided end-to-end journeys. Single-feature specs walk one
@@ -185,8 +185,8 @@ test("braid 1 — learning chain: rss → highlight card → review grade → ho
   } // else: everything due was graded → the line correctly disappeared
 
   // 7. The quote card was CREATED today → the Journal's 「Happened this day」
-  //    lists it as Created (the day's page, modules/daily/day/DaySections).
-  await openNavDestination(page, "Daily notes");
+  //    lists it as Created (the 任務 page's 日記 panel, modules/daily/day/DaySections).
+  await openJournalPanel(page);
   const happened = page.getByRole("region", { name: "Happened this day" });
   const more = happened.getByRole("button", { name: /more notes$/ });
   const row = happened.locator(".day-happened-row").filter({ hasText: `${stamp}` }).first();

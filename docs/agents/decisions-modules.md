@@ -146,3 +146,10 @@
 - **已刪掉的怎麼辦**：`moduleTagRevive.reviveModuleTag`：擷取的下一次 `ensureInboxTag` 發現沒有活的模組標籤、垃圾桶裡有，就經 `nodeTrash.undeleteNode`（一般的 `NODE_UNDELETED` 事件）救回（挑裡面活筆記最多的、再挑最舊的），筆記的標籤關聯本來就在（`node_tags` 不隨刪除消失），所以舊擷取會回到收件匣；不鑄第二個。只救收件匣：函式庫模組（技能）關掉時刪掉標籤、再開啟，照舊鑄新的（`workspaceModules` 不能 import `nodeTrash`，會成環，`importCycles.test.ts`）。名稱被別的活標籤佔了、或該操作者無權還原標籤（能寫筆記的成員，不是擁有者）時，不救回、照舊鑄新的。沒有 migration。
 - **刪掉後又擷取過的（兩個收件匣並存）**：一次性修復 `services/strandedInboxRepair.ts`，由操作者手動跑 `packages/backend/scripts/repairStrandedInbox.ts`（預設只回報各工作區的數量；`--apply` 才執行），**不在開機時跑**。它把留在垃圾桶舊收件匣上的最上層擷取，用一般的 `TAG_APPLIED` 事件（擁有者身分、逐筆可復原）貼到現在的收件匣；放在筆記底下的擷取不動；舊標籤留在垃圾桶；跑第二次不會再動。執行前須由擁有者同意。
 
+
+## 一個模組的畫面可以住在另一個模組的頁裡（2026-12-13，業主「把日記拔掉」）
+
+- 任務模組開著時，日記不再是導覽列的一頁，是任務頁右邊面板的「日記」分頁。做法是畫面宣告 `ModuleScreen.hostedBy`（主頁的 id）與 `openInHost`（主頁打開前要先切到它的設定），
+  不是讓任務模組 import 日記：日記分頁的元件經註冊表交給任務頁，模組之間照舊不互相 import。
+- 只有一條規則決定「開某個畫面時實際開哪一頁」：`modules/index` 的 `viewShownAs`。導覽、網址解析、`openModule` 都經過它；主頁關著時回到畫面自己（日記頁照舊）。
+- 不寫 migration、不改資料：既有日記筆記、存著的導覽版型都不動，版型裡的 `daily` 在主頁開著時不顯示。

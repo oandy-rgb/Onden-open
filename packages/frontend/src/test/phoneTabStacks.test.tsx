@@ -76,12 +76,12 @@ describe("the phone's tabs are stacks", () => {
     expect(result.current.node).toBe("a");
   });
 
-  it("a day's note opened from the journal page: Back is the journal", async () => {
+  it("a day's note opened from the journal (the 任務 page's 日記 panel): Back is that page", async () => {
     const { result } = renderHook(() => useShell("notes", null));
     openTab(result, "daily");
     act(() => { result.current.setView("notes"); result.current.setNode("d"); });
     await back();
-    await waitFor(() => expect(result.current.view).toBe("daily"));
+    await waitFor(() => expect(result.current.view).toBe("tasks"));
   });
 
   it("tapping 筆記 while a note is open shows the list", async () => {

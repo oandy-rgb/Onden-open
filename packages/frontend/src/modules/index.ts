@@ -14,7 +14,7 @@ import type { SettingDef } from "../lib/settingsTypes";
 import { tagUsed, type ModuleUseData } from "../lib/moduleUse";
 import { registerShellFeature } from "../lib/shellFeatures";
 import { nodeHasTag, registerAppliedByAppModule, registerNoteSwitchModule } from "../lib/nodeTags";
-import { getAppState } from "../lib/appStore";
+import { getAppState, getWorkspaceModules } from "../lib/appStore";
 import { t } from "../lib/i18n";
 import { reviewModule } from "./review";
 import { rssModule, useRssSourceCount } from "./rss";
@@ -200,8 +200,24 @@ export function isModuleScreen(view: string): boolean {
   return MODULE_SCREENS.has(view) || isReadingSection(view);
 }
 
-/** Where opening a module lands: its screen or its first reading section.
- *  Null for a module with nothing of its own to open (the whiteboard is one:
+/** The page a module's screen is shown in while its host is on (ModuleScreen.hostedBy: 日記 → 任務), else null.
+ *  `modules`: the workspace's list (absent: every module counts as on, as moduleFilterFor). */
+function screenHost(id: string, modules: readonly string[] | null | undefined = getWorkspaceModules()): string | null {
+  const host = MODULE_SCREENS.get(id)?.hostedBy;
+  return host && moduleFilterFor(modules)(host) ? host : null;
+}
+
+/** The view `view` opens as: itself, or its host page (screenHost), after the host is told to show it. One rule for
+ *  every way a page is named (the address, a nav or settings entry, the side-by-side pane). */
+export function viewShownAs(view: string, modules: readonly string[] | null | undefined = getWorkspaceModules()): string {
+  const host = screenHost(view, modules);
+  if (!host) return view;
+  MODULE_SCREENS.get(view)?.openInHost?.();
+  return host;
+}
+
+/** Where opening a module lands: its screen or its first reading section (a hosted screen's `view` is its own id;
+ *  the opening goes through viewShownAs). Null for a module with nothing of its own to open (the whiteboard is one:
  *  boards are notes, found in the note list and made from the create sheet). */
 export function moduleEntry(id: string): { view: string } | null {
   const mod = [...MODULES, ...BUILT_IN_MODULES].find((m) => m.id === id);

@@ -110,7 +110,8 @@ export function surfacesOf(isImported: ModuleFilter): Surface[] {
 }
 
 const declares = (m: FrontendModule): string[] => [
-  ...(m.screen ? ["nav:pinned"] : []),
+  // A page another page hosts while that one is on (日記 in 任務: ModuleScreen.hostedBy) is no destination then.
+  ...(m.screen && !m.screen.hostedBy ? ["nav:pinned"] : []),
   ...(m.readingSections?.length ? ["reading-hub"] : []),
   ...(m.slashInserts?.length ? ["slash-menu"] : []),
   ...(m.noteCommands?.length || m.noteSwitch ? ["note-command"] : []),

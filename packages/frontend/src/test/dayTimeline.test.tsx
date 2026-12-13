@@ -41,6 +41,7 @@ import NextUpTag from "../components/NextUpTag";
 import { taskDayItems } from "../lib/tasks";
 import type { ContentNode, NodeTask } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
+import { PREFS, setPref } from "../lib/prefs";
 import { resetAppState, setData } from "../lib/appStore";
 import { addDays, todayId } from "../lib/localDate";
 import { clockInstant } from "../lib/dayWindow";
@@ -66,6 +67,8 @@ beforeEach(() => {
   bindAccountStorage("day-timeline-test", "");
   rememberPickedDay(today, today);
   localStorage.clear();
+  // These are about one day's grid; a wide screen opens on the week unless this browser chose otherwise.
+  setPref(PREFS.tasksCalendarView, "day");
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => { clearPhoneLayout(); vi.useRealTimers(); });
@@ -180,6 +183,8 @@ describe("the time grid (the Tasks page's calendar, DayPane; the Journal page ha
     const labels = [...container.querySelectorAll(".tg-hour-label")].map((el) => el.textContent);
     expect(labels).not.toContain("12:00");
     expect(labels).toContain("13:00");
+    // Now's time takes the hour's place in the gutter.
+    expect(container.querySelector(".tg-hours .tg-now-label")!.textContent).toBe("12:00");
   });
 
   it("never folds an empty stretch: every hour has its line, from 00:00 to 24:00", async () => {

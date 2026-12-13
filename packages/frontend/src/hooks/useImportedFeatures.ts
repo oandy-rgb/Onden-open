@@ -25,7 +25,9 @@ export type ImportedFeature = { mod: FeatureModule; opens: boolean; tag: Tag | n
  *  what exists). */
 export function importedFeatures(isImported: ModuleFilter, tags: readonly Tag[], use?: ModuleUseData): ImportedFeature[] {
   const features = MODULES.filter((mod) => isImported(mod.id)).flatMap((mod): ImportedFeature[] => {
-    const opens = moduleEntry(mod.id) !== null;
+    // A page another page hosts while that one is on (日記 in 任務) is not a destination of its own.
+    const hosted = !!mod.screen?.hostedBy && isImported(mod.screen.hostedBy);
+    const opens = !hosted && moduleEntry(mod.id) !== null;
     const tag = mod.library.moduleTag ? moduleTagOf(tags, mod.id) : null;
     return opens || tag ? [{ mod, opens, tag, inUse: !use || moduleInUse(mod.id, use), Indicator: mod.NavIndicator ?? null }] : [];
   });

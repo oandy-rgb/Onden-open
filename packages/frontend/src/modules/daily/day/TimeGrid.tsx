@@ -35,7 +35,7 @@ import { dayNumber, weekdayText } from "./DayStrip";
 import { AllDayStrip, ExternalBlocks } from "./external/ExternalDayParts";
 import type { ExternalEvent } from "../../../lib/externalCalendars";
 import { slotAt, slotDrawn, type PlacedSlot } from "./timelineSlots";
-import { itemSpan } from "./timelineDrag";
+import { itemSpan, moveSpan } from "./timelineDrag";
 import { HOUR_PX, MIN_BLOCK_MINUTES, MIN_BLOCK_PX, landingText, minutesAtOffset, px, stackOverlaps } from "./timeGridLayout";
 import { useBlockDrag } from "./useBlockDrag";
 import { useLongPressDraw, type DrawnRange } from "./useLongPressDraw";
@@ -52,6 +52,8 @@ type GridPlan = {
   onSlot: (date: string, slot: PlacedSlot) => void;
   /** A task was let go on a day: on an hour (`slot`), or on a narrow column (null: the day only). */
   onDropTask: (taskId: string, date: string, slot: PlacedSlot | null) => void | Promise<unknown>;
+  /** How long a carried task already lasts, in minutes (it keeps that length on the hour it lands on); null: no length. */
+  lengthOf?: (taskId: string) => number | null;
   /** A planned, open task the reader may write was moved or stretched; called once when the gesture is done. */
   onMoveBlock?: (taskId: string, date: string, slot: PlacedSlot) => Promise<unknown>;
 };
@@ -80,8 +82,8 @@ type Props = {
 
 /** Presses and taps on these are a thing's own, not an empty stretch's. */
 const BLOCK_SELECTOR = ".day-block, .day-block-focus, .day-block-check, .day-block-grip, .ext-block, .tg-stack, .tg-underlay > *";
-/** The hour label hides when "now" is this close to it (its time pill would cover it). */
-const HOUR_LABEL_CLEARANCE_MINUTES = 12;
+/** The hour label hides when "now" is this close to it (now's time, in the same gutter, would cover it). */
+const HOUR_LABEL_CLEARANCE_MINUTES = 20;
 const isOpenTask = (item: DayItem) => item.kind === "task" && item.done === false;
 
 export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, onToggle, onPickDay, onOpenExternal, plan, draft, draftRef, underlay, autoScroll = true }: Props) {
@@ -99,7 +101,8 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
   const minutesAt = (clientY: number) => minutesAtOffset(clientY - (body.current?.getBoundingClientRect().top ?? 0));
   const dayOfElement = (el: Element | null) => el?.closest<HTMLElement>("[data-grid-day]")?.dataset.gridDay ?? null;
   const [expanded, setExpanded] = useState(false);
-  const [preview, setPreview] = useState<GridDraft | null>(null);
+  // A stretch drawn by a held finger, or (with a title) a carried task where it would land.
+  const [preview, setPreview] = useState<(GridDraft & { title?: string }) | null>(null);
   const [overDay, setOverDay] = useState<string | null>(null);
   const [stackOpen, setStackOpen] = useState<readonly DayItem[] | null>(null);
   const [said, setSaid] = useState("");
@@ -126,6 +129,8 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
   const firstTop = columns.flatMap((c) => c.placed.map((p) => p.topMinutes)).sort((a, b) => a - b)[0];
   const showsToday = days.some((d) => d.date === today);
   const nowMinutes = (nowMs - windowOf(today).startMs) / 60_000;
+  // Now's time sits in the hours' gutter, level with the red line (Google Calendar's way), where it covers no block.
+  const nowInGutter = showsToday && (days.length === 1 || !narrow) && nowMinutes >= 0 && nowMinutes <= lengthMinutes;
   const dayKey = days.map((d) => d.date).join(",");
   useEffect(() => {
     const el = scroller.current;
@@ -143,23 +148,29 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
   }, [draftTop]);
 
   // A task carried in (lib/taskDrag: the mouse's drag and a finger's hold reach the same zone).
+  // One that already has a length keeps it; one without gets the default slot.
+  const landingSlot = (id: string, date: string, y: number): PlacedSlot => {
+    const length = id ? plan?.lengthOf?.(id) ?? null : null;
+    return (length && moveSpan(windowOf(date), { startMinutes: 0, endMinutes: length }, minutesAt(y), true)) || slotAt(windowOf(date), minutesAt(y));
+  };
   const zone: TaskDropZone = {
-    over: (_x, y, at) => {
+    over: (_x, y, at, id, title) => {
       const date = dayOfElement(at);
       if (!plan || !date) { setPreview(null); setOverDay(null); return null; }
-      setOverDay(date);
-      if (narrow) { setPreview(null); return landingText(date, today, null); }
-      const slot = slotAt(windowOf(date), minutesAt(y));
-      setPreview({ date, slot });
+      // Narrow: no hours to land on, the day lights up. Otherwise the task is drawn where it would land.
+      if (narrow) { setPreview(null); setOverDay(date); return landingText(date, today, null); }
+      const slot = landingSlot(id, date, y);
+      setPreview({ date, slot, title });
       return landingText(date, today, slot);
     },
+    drawsLanding: !narrow,
     leave: () => { setPreview(null); setOverDay(null); },
     drop: (id, _x, y, at) => {
       const date = dayOfElement(at);
       setPreview(null);
       setOverDay(null);
       if (!plan || !date) return;
-      void plan.onDropTask(id, date, narrow ? null : slotAt(windowOf(date), minutesAt(y)));
+      void plan.onDropTask(id, date, narrow ? null : landingSlot(id, date, y));
     },
   };
 
@@ -181,8 +192,9 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
     plan.onSlot(date, slotAt(windowOf(date), minutesAt(event.clientY)));
   };
 
-  const slotBlock = (slot: PlacedSlot, className: string, label: string, ref?: Ref<HTMLDivElement>) => (
+  const slotBlock = (slot: PlacedSlot, className: string, label: string, ref?: Ref<HTMLDivElement>, title?: string) => (
     <div ref={ref} className={classNames("day-block-slot", className)} style={{ "--top": `${px(slot.startMinutes)}px`, "--h": `${Math.max(px(slot.endMinutes - slot.startMinutes) - 2, MIN_BLOCK_PX)}px` } as CSSProperties} aria-hidden="true">
+      {title && <span className="day-block-slot-title">{title}</span>}
       <span className="day-block-time">{label}</span>
     </div>
   );
@@ -259,9 +271,10 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
         <div className="tg-gutter tg-hours" aria-hidden="true">
           {hours.map((h) => (
             <span key={h} className="tg-hour-label" style={{ "--top": `${px(h * 60)}px` } as CSSProperties}>
-              {!(showsToday && days.length === 1 && Math.abs(nowMinutes - h * 60) <= HOUR_LABEL_CLEARANCE_MINUTES) && (narrow ? Number(hourLabel(h).split(":")[0]) : hourLabel(h))}
+              {!(nowInGutter && Math.abs(nowMinutes - h * 60) <= HOUR_LABEL_CLEARANCE_MINUTES) && (narrow ? Number(hourLabel(h).split(":")[0]) : hourLabel(h))}
             </span>
           ))}
+          {nowInGutter && <span className="tg-now-label" style={{ "--top": `${px(nowMinutes)}px` } as CSSProperties}>{clockLabel(new Date(nowMs).toISOString())}</span>}
         </div>
         {hours.map((h) => <div key={h} className="day-hour" style={{ "--top": `${px(h * 60)}px` } as CSSProperties} />)}
         {columns.map((column) => {
@@ -317,11 +330,11 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
                   );
                 })()}
                 {draft?.date === date && slotBlock(draft.slot, "day-block-slot--draft", formatLineTime(draft.slot.time, draft.slot.until), draftRef)}
-                {preview?.date === date && slotBlock(preview.slot, "day-block-slot--preview", landingText(date, today, preview.slot))}
+                {preview?.date === date && (preview.title !== undefined
+                  ? slotBlock(preview.slot, "day-block-slot--landing", formatLineTime(preview.slot.time, preview.slot.until), undefined, preview.title)
+                  : slotBlock(preview.slot, "day-block-slot--preview", landingText(date, today, preview.slot)))}
                 {showNow && (
-                  <div className="day-now" role="separator" aria-label={t("Now")} style={{ "--top": `${px(colNow)}px` } as CSSProperties}>
-                    {(days.length === 1 || !narrow) && <span>{clockLabel(new Date(nowMs).toISOString())}</span>}
-                  </div>
+                  <div className="day-now" role="separator" aria-label={t("Now")} style={{ "--top": `${px(colNow)}px` } as CSSProperties} />
                 )}
               </div>
             </div>

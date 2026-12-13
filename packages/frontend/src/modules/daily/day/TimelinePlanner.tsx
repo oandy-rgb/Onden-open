@@ -18,6 +18,9 @@ import { scheduleTaskAt } from "./dayTaskWrites";
 import { putTaskOnDay } from "./moveTaskToDay";
 import type { PlacedSlot } from "./timelineSlots";
 
+/** "14:30" → 870. */
+const clockMinutes = (clock: string) => { const [h, m] = clock.split(":").map(Number); return (h ?? 0) * 60 + (m ?? 0); };
+
 type Props = Omit<ComponentProps<typeof TimeGrid>, "plan" | "draft" | "draftRef"> & {
   enabled: boolean;
   /** A phone layout: the slot's input is a bottom sheet instead of a popover. */
@@ -37,6 +40,12 @@ export default function TimelinePlanner({ enabled, phone, ...grid }: Props) {
     if (!task || task.status === "done") return;
     return slot ? scheduleTaskAt(id, date, slot) : putTaskOnDay(id, date);
   };
+  // A task with a start and an end (「22:00–23:00」) keeps its length when carried to another hour.
+  const lengthOf = (id: string) => {
+    const task = tasks.find((row) => row.id === id);
+    const length = task?.time && task.until ? clockMinutes(task.until) - clockMinutes(task.time) : 0;
+    return length > 0 ? length : null;
+  };
 
   // The slot's content is the tasks module's quick-add (one way to say a task, here and in the ＋ menu);
   // it is given the slot and the one write that is the grid's own: planning an existing task.
@@ -52,7 +61,7 @@ export default function TimelinePlanner({ enabled, phone, ...grid }: Props) {
   return (
     <>
       <TimeGrid {...grid} draft={draft} draftRef={popover.anchor}
-        plan={enabled ? { onSlot: (date, slot) => setDraft({ date, slot }), onDropTask: dropTask, onMoveBlock: (id, date, slot) => scheduleTaskAt(id, date, slot) } : undefined} />
+        plan={enabled ? { onSlot: (date, slot) => setDraft({ date, slot }), onDropTask: dropTask, lengthOf, onMoveBlock: (id, date, slot) => scheduleTaskAt(id, date, slot) } : undefined} />
       {draft && !phone && <Popover popover={popover} label={t("Plan a time")} className="day-plan-popover">{form}</Popover>}
       {draft && phone && <Sheet label={t("Plan a time")} onClose={close}>{form}</Sheet>}
     </>

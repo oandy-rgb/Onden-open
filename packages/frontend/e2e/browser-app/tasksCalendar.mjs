@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The Tasks page as a calendar, in the browser app (a real engine): the time grid, 待辦, the week and the month.
 //   node e2e/browser-app/tasksCalendar.mjs [desktop|tablet|phone] [--dir dist-browser] [--shots <dir>]
-// desktop: Chromium 1440×900 with a mouse — carry a 待辦 row onto tomorrow 14:00 of the week (the card beside
-//   the pointer says where), move a planned block to another day and hour, drop a row on a day of the month.
+// desktop: Chromium 1440×900 with a mouse — carry a 待辦 row onto tomorrow 14:00 of the week (the task is drawn
+//   where it would land, no card beside the pointer), move a planned block to another day and hour, drop a row on a day of the month.
 // tablet: Chromium emulating a Galaxy Tab S4 held sideways (touch) — hold a 待辦 row, then carry it onto an hour.
 // phone: Chromium emulating a Pixel 5 (touch) — 一天｜行事曆, the narrow week (counts, a drop plans the day only),
 //   turned sideways (wide week). Emulation, not a device: real fingers, inertia and Samsung Internet are not covered.
@@ -105,8 +105,9 @@ try {
     await page.mouse.move(r.x + 60, r.y + r.height / 2, { steps: 4 });
     await page.mouse.move(c.x + c.width / 2, y14, { steps: 10 });
     await page.waitForTimeout(150);
-    const tag = await page.getByTestId("drag-tag").innerText().catch(() => "");
-    check("while carried, the card beside the pointer says the day and the hour", /練習題 · \d+\/\d+ 14:00/.test(tag), tag);
+    const landing = await page.locator(".day-block-slot--landing").innerText().catch(() => "");
+    const tag = await page.getByTestId("drag-tag").count();
+    check("while carried over the grid, the task is drawn where it would land (title, 14:00–14:30), no card beside the pointer", /練習題/.test(landing) && /14:00–14:30/.test(landing) && tag === 0, landing.replace(/\s+/g, " "));
     await shot("1-carry");
     await page.mouse.up();
     const drill = await becomes(ids.drill, (t) => t.time === "14:00");
@@ -166,9 +167,9 @@ try {
       await row.scrollIntoViewIfNeeded();
       await grid.evaluate((el) => el.scrollTo({ top: 12 * 48 }));
       const c = await column(today).boundingBox();
-      let tag = "";
-      await holdCarry(row, c.x + c.width / 2, await yAt(today, 14) + 6, async () => { tag = await page.getByTestId("drag-tag").innerText().catch(() => ""); await shot("1-carry"); });
-      check("held and carried: the card says the day and the hour", /練習題 · \d+\/\d+ 14:00/.test(tag), tag);
+      let landing = "";
+      await holdCarry(row, c.x + c.width / 2, await yAt(today, 14) + 6, async () => { landing = await page.locator(".day-block-slot--landing").innerText().catch(() => ""); await shot("1-carry"); });
+      check("held and carried: the task is drawn at 14:00", /練習題/.test(landing) && /14:00–14:30/.test(landing), landing.replace(/\s+/g, " "));
       const drill = await becomes(ids.drill, (t) => t.time === "14:00");
       check("held and carried onto 14:00: planned today 14:00–14:30", drill.when_date?.slice(0, 10) === today && drill.time === "14:00", `${drill.when_date} ${drill.time}`);
       // A swipe over a row (moved before the hold) scrolls; it must not plan anything.
@@ -194,7 +195,7 @@ try {
       const c = await column(nextDay).boundingBox();
       const g = await grid.boundingBox();
       let tag = "";
-      await holdCarry(row, c.x + c.width / 2, g.y + g.height * 0.6, async () => { tag = await page.getByTestId("drag-tag").innerText().catch(() => ""); });
+      await holdCarry(row, c.x + c.width / 2, g.y + g.height * 0.6, async () => { tag = await page.getByTestId("drag-tag").innerText().catch(() => ""); await shot("1b-carry-upright"); });
       check("on a narrow column the card says the day only", /練習題 · \d+\/\d+$/.test(tag.trim()), tag);
       const drill = await becomes(ids.drill, (t) => !!t.when_date);
       check("let go on a narrow column: planned for that day, no time", drill.when_date?.slice(0, 10) === nextDay && !drill.time, `${drill.when_date} ${drill.time}`);

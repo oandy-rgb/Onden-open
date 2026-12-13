@@ -37,8 +37,9 @@ const labels = () => within(screen.getByRole("navigation", { name: "Primary" }))
 describe("desktop primary navigation", () => {
   it("shows the core pages in order, then the imported modules' pages", () => {
     renderNavigation();
-    // The whiteboard is in use too, and still has no entry: boards are notes.
-    expect(labels()).toEqual([...CORE, "Review", "Reading", "Website", "Daily notes"]);
+    // The whiteboard is in use too, and still has no entry: boards are notes. 日記 neither: with 任務 on it is the
+    // 任務 page's 日記 panel.
+    expect(labels()).toEqual([...CORE, "Review", "Reading", "Website"]);
     // Everything pinned fits (no layout in jsdom): 更多 ▾ holds only what is not pinned.
     expect(labels()).not.toContain("Workspace changes");
     fireEvent.click(screen.getByRole("button", { name: "More" }));
@@ -73,10 +74,14 @@ describe("desktop primary navigation", () => {
     expect(labels()).toEqual([...CORE]);
   });
 
-  it("日記 (daily notes) is a module entry: listed only while imported, opens the Journal page, lit there", () => {
+  it("日記 (daily notes) is a module entry only while 任務 is off: listed only while imported, opens the Journal page, lit there", () => {
     withModules(["daily"]);
     const { props, view } = renderNavigation();
-    expect(labels()).toEqual([...CORE, "Daily notes"]);
+    // With 任務 on it is the 任務 page's 日記 panel: no entry of its own.
+    expect(labels()).toEqual([...CORE]);
+    act(() => resetAppState({ data: { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, modules: ["daily"] }, ...usedFixture(IN_USE, { tags: [] }), actor_is_owner: false } }));
+    view.rerender(<AppNavigation {...props} />);
+    expect(labels()).toEqual(["Notes", "Graph", "Daily notes"]);
     // No Today button beside it: the journal page is the one entry.
     expect(screen.queryByRole("button", { name: /Today's note/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Daily notes" }));
@@ -175,9 +180,9 @@ describe("desktop overflow", () => {
     const menu = screen.getByRole("menu", { name: "More" });
     const folded = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
     // The folded entries in order, then the way to change what is pinned.
-    expect([...shown.filter((label) => label !== "More"), ...folded]).toEqual([...CORE, "Review", "Reading", "Website", "Daily notes", "Workspace changes", "Customize navigation bar…"]);
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Daily notes" }));
-    expect(props.onOpenFeature).toHaveBeenCalledWith("daily");
+    expect([...shown.filter((label) => label !== "More"), ...folded]).toEqual([...CORE, "Review", "Reading", "Website", "Workspace changes", "Customize navigation bar…"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Website" }));
+    expect(props.onOpenFeature).toHaveBeenCalledWith("website");
     expect(screen.queryByRole("menu")).toBeNull();
   });
 });

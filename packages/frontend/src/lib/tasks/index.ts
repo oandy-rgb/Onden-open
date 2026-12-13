@@ -7,3 +7,5 @@ export { CANDIDATES_SHOWN, todayCandidates } from "./todayCandidates";
 export type { LeftOverAge, PlannedChange } from "./leftOver";
 export { hostNoteLabel, taskDayItems } from "./dayItems";
 export type { TaskTimes } from "./dayItems";
+export { CALENDAR_KINDS, isShown, setShown, showOnlySpace, useCalendarFilter } from "./calendarFilter";
+export type { CalendarFilter, CalendarKind } from "./calendarFilter";

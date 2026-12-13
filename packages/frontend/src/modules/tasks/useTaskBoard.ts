@@ -26,11 +26,13 @@ export type TaskBoardOptions = {
   onRefresh: () => void;
   /** Surface a write failure (toast). */
   onError: (message: string) => void;
-  /** Only the tasks of this space (null: all). */
-  spaceId?: string | null;
+  /** The spaces left out (lib/tasks/calendarFilter): their tasks are not listed. A task in no space is always listed. */
+  hiddenSpaces?: readonly string[];
 };
 
-export function useTaskBoard({ online, onSelectNode, onRefresh, onError, spaceId = null }: TaskBoardOptions) {
+const NONE: readonly string[] = [];
+
+export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenSpaces = NONE }: TaskBoardOptions) {
   const t = useT();
   const today = useToday();
   const rows = useWorkspaceTasksRead().value as TaskRowData[];
@@ -50,8 +52,9 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, spaceId
   // Two sources, one list: standalone tasks and checkbox lines (both are task rows).
   const items = useMemo(() => {
     const all = rows.map((row) => toTaskItem(row, (id) => noteTitles.get(id)));
-    return spaceId ? all.filter((task) => spaceOfTask(task) === spaceId) : all;
-  }, [rows, noteTitles, spaceId, spaceOfTask]);
+    if (hiddenSpaces.length === 0) return all;
+    return all.filter((task) => { const space = spaceOfTask(task); return !space || !hiddenSpaces.includes(space); });
+  }, [rows, noteTitles, hiddenSpaces, spaceOfTask]);
   const sheetTask = sheetId ? items.find((task) => task.id === sheetId) ?? null : null;
   const notes = useMemo<NoteChoice[]>(
     () => nodes.filter((n) => isNote(n) && n.source_type !== "system").map((n) => ({ id: n.id, title: n.title })),

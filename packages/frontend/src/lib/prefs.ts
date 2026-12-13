@@ -94,6 +94,13 @@ export const PREFS = {
   infoSubNotesOpen: { key: "onden.info.subNotesOpen", scope: "device" },
   /** The desktop sidebar's 標籤 section is open (default open). */
   sidebarTagsOpen: { key: "onden.sidebar.tagsOpen", scope: "device" },
+  /** The Tasks calendar on a wide screen (modules/daily/day/DayPane): its right panel (待辦｜日記) shown, and 一天｜3 天｜週｜月. */
+  tasksTodoShown: { key: "onden.tasks.todoShown", scope: "device" },
+  /** Which page of that right panel is open: 「待辦」 or 「日記」. */
+  tasksPanelTab: { key: "onden.tasks.panelTab", scope: "device" },
+  tasksCalendarView: { key: "onden.tasks.calendarView", scope: "device" },
+  /** What the Tasks calendar's left column leaves out (lib/tasks/calendarFilter): kinds, spaces, subscribed calendars. */
+  tasksCalendarHidden: { key: "onden.tasks.calendarHidden", scope: "device" },
   /** The note's 子筆記 list under its text is folded (one setting for every note). */
   noteSubNotesFolded: { key: "onden.note.subNotesFolded", scope: "device" },
   // The month each calendar view shows (view id → YYYY-MM; absent = this month).

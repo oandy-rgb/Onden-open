@@ -71,7 +71,7 @@
 //
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { AppMode, CoreMode } from "./useUiMode";
-import { isModuleScreen, isReadingSection } from "../modules";
+import { isModuleScreen, isReadingSection, viewShownAs } from "../modules";
 import type { NodeLens } from "../lib/nodeLens";
 import { markHistoryStep } from "../lib/pageScrollRestore";
 import { markHistoryArrival, navigate, takeHistoryIntent, type HistoryIntent } from "../lib/historyIntent";
@@ -384,7 +384,8 @@ export function parseLocation(search: string, fallback: AppLocation): AppLocatio
     // "timeline" is no longer a lens-strip Place but remains a valid view, so
     // `?view=timeline` deep links keep resolving (the merged TimelineLens at
     // all-scope) rather than 404-ing back to the fallback.
-    view: view === "today" ? viewOfRetiredToday() : isView(view) ? view : fallback.view,
+    // A page another page hosts while that one is on (?view=daily: the 任務 page's 日記 panel) opens there.
+    view: view === "today" ? viewOfRetiredToday() : isView(view) ? viewShownAs(view) as AppView : fallback.view,
     nodeId: node && node.length > 0 ? node : null,
     // canvas is a live lens again (gated per-node, but always a valid deep
     // link). Only local-graph is aliased to editor — its this-note half moved

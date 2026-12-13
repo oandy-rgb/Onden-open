@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canMoveTagUnder, filterTagTree, isRemovedModuleTag, splitTagSections, tagTidyReport, tagTreeRows } from "./tagTree";
+import { canMoveTagUnder, filterTagTree, isRemovedModuleTag, splitTagSections, tagTreeRows } from "./tagTree";
 import { moduleFilterFor } from "../modules";
 
 const tag = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, name, parent_id: null as string | null, ...extra });
@@ -29,18 +29,6 @@ describe("filterTagTree", () => {
     const rows = tagTreeRows([tag("a", "Book"), tag("b", "Novel", { parent_id: "a" }), tag("c", "Meeting")]);
     expect(filterTagTree(rows, "#nov").map((r) => r.tag.name)).toEqual(["Book", "Novel"]);
     expect(filterTagTree(rows, " ").length).toBe(3);
-  });
-});
-
-describe("tagTidyReport", () => {
-  it("finds unused leaf tags and near-duplicate names", () => {
-    const rows = tagTreeRows([
-      tag("a", "Reading"), tag("b", "reading-list"), tag("c", "Readings"), tag("d", "ＡＩ"), tag("e", "ai"),
-      tag("f", "Parent"), tag("g", "Kid", { parent_id: "f" }), tag("h", "複習", { schema_module: "review" }),
-    ]);
-    const report = tagTidyReport(rows, new Map([["a", 1], ["b", 1], ["c", 1], ["d", 1], ["e", 1]]));
-    expect(report.unused.map((t) => t.name)).toEqual(["Kid"]);
-    expect(report.similar.map(([x, y]) => [x.name, y.name])).toEqual([["ai", "ＡＩ"], ["Reading", "Readings"]]);
   });
 });
 

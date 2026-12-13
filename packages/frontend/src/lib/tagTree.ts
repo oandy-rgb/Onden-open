@@ -141,50 +141,6 @@ export function filterTagTree<T extends TreeTag>(rows: ReadonlyArray<TagTreeRow<
   return rows.filter((row) => keep.has(row.tag.id));
 }
 
-/** A name folded for 「名稱相近」: width and case folded, spaces and
- *  separators dropped, a plural -s dropped. */
-function foldName(name: string): string {
-  const folded = name.normalize("NFKC").toLowerCase().replace(/[\s_\-./·・]+/g, "");
-  return folded.length > 3 ? folded.replace(/s$/, "") : folded;
-}
-
-/** Edit distance up to 1 (one character added, removed or changed). */
-function withinOneEdit(a: string, b: string): boolean {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let i = 0, j = 0, edits = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++edits > 1) return false;
-    if (a.length > b.length) i++;
-    else if (b.length > a.length) j++;
-    else { i++; j++; }
-  }
-  return edits + (a.length - i) + (b.length - j) <= 1;
-}
-
-/** 「整理」: what the owner may want to tidy, never acted on by itself.
- *  `unused` — listed tags no note carries directly and with no child tag
- *  (a module's own tag is the module's, so not counted); `similar` — pairs
- *  whose names differ only in case, width, separators or a plural, or by
- *  one character in a name of four or more. Two tags with the very same
- *  name under different parents (#draft, #proj/draft) are deliberate. */
-export function tagTidyReport<T extends TreeTag>(rows: ReadonlyArray<TagTreeRow<T>>, usage: ReadonlyMap<string, number>): {
-  unused: T[];
-  similar: Array<[T, T]>;
-} {
-  const unused = rows.filter((row) => (usage.get(row.tag.id) ?? 0) === 0 && row.childCount === 0 && !row.tag.schema_module).map((row) => row.tag);
-  const similar: Array<[T, T]> = [];
-  const folded = rows.map((row) => ({ tag: row.tag, key: foldName(row.tag.name) }));
-  for (let i = 0; i < folded.length; i++) {
-    for (let j = i + 1; j < folded.length; j++) {
-      const a = folded[i]!, b = folded[j]!;
-      if (a.tag.name === b.tag.name || !a.key || !b.key) continue;
-      if (a.key === b.key || (Math.min(a.key.length, b.key.length) >= 4 && withinOneEdit(a.key, b.key))) similar.push([a.tag, b.tag]);
-    }
-  }
-  return { unused, similar };
-}
-
 // ── 全部標籤's two sections ───────────────────────────────────────────────
 // A module ships its own tag (#複習, #論文): importing the
 // module creates it on the server with `schema_module` set to the module id

@@ -102,21 +102,6 @@ describe("desktop layout", () => {
   });
 });
 
-describe("the unused-tags line", () => {
-  it("sits below the scrolling tag list, so opening its list never moves the used tags out of the scroll box", async () => {
-    render(<OverviewSidebar {...sidebarGroups()} />);
-    const scroller = section().querySelector(".sb-tagtree-scroll")!;
-    // The used tags are in the scroll box; the line and its list are outside it.
-    expect(scroller.querySelector(".sb-tagtree-list")).not.toBeNull();
-    await screen.findByRole("region", { name: "Tidy up" }); // the tidy line loads on use
-    const line = section().querySelector(".tag-tidy")!;
-    expect(scroller.contains(line)).toBe(false);
-    fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Show the list" }));
-    expect(scroller.contains(section().querySelector(".tag-tidy-body"))).toBe(false);
-    expect(names()).toEqual(["proj", "big", "solo"]);
-  });
-});
-
 describe("the section header", () => {
   it("folds the list, and open or closed is remembered on this device", () => {
     const first = render(<OverviewSidebar {...sidebarGroups()} />);
@@ -210,10 +195,8 @@ describe("the row menu", () => {
     // Still a tag everywhere else: it is in the catalog and its page opens.
     expect(getAppState().data.tags?.some((row) => row.id === "t-solo" && !row.hidden)).toBe(true);
     const line = within(section()).getByRole("button", { name: "1 more hidden tag" });
-    // The collapsed 整理 line closes the section, below the scrolling list that ends with the hidden-tags line.
-    const tidy = await within(section()).findByRole("region", { name: "Tidy up" }); // loads on use
-    expect(line.parentElement!.nextElementSibling).toBe(tidy);
-    expect(section().lastElementChild).toBe(tidy);
+    // The hidden-tags line closes the scrolling list, the last thing in the section.
+    expect(section().querySelector(".sb-tagtree-scroll")).toBe(section().lastElementChild);
     fireEvent.click(line);
     expect(names()).toEqual(["proj", "big", "solo"]);
     expect(section().querySelector('[data-sidebar-hidden="true"]')?.textContent).toContain("solo");

@@ -1,11 +1,10 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useUiMode } from "../hooks/useUiMode";
 import { arrangeNavigation, getMoreNavigationGroups } from "../hooks/shellNavigation";
 import RemovedModuleTags from "../components/RemovedModuleTags";
-import TagTidy from "../components/TagTidy";
 import ModuleSettingsPage from "../settings/ModuleSettingsPage";
 import ModulesSetting from "../settings/ModulesSetting";
 import { noWorkspaceData, type Tag } from "../lib/api";
@@ -56,58 +55,22 @@ describe("標籤 is no navigation destination", () => {
   });
 });
 
-describe("整理: the unused tags and similar names close the tag list, not Settings › 模組", () => {
+describe("整理: no unused-tags line (業主 2026-12-13「這個刪掉」)", () => {
   const plain = (id: string, name: string): Tag => ({ id, name, color: "", schema_id: null });
-  const seed = (tags: Tag[], owner = true) => setAppState({
-    data: { ...noWorkspaceData, actor_is_owner: owner, workspace: { ...noWorkspaceData.workspace, modules: [] }, nodes: [], tags },
-  });
 
-  it("counts unused tags and similar names, and each opens its tag", () => {
-    seed([plain("a", "idea"), plain("b", "ideas"), plain("c", "other")]);
-    const open = vi.fn();
-    render(<TagTidy openTag={open} />);
-    const region = screen.getByRole("region", { name: "Tidy up" });
-    expect(region).toHaveTextContent("3 unused tags");
-    expect(region).toHaveTextContent("1 pair of similar names");
-    fireEvent.click(screen.getByRole("button", { name: "Show the list" }));
-    fireEvent.click(within(screen.getByRole("group", { name: "Unused tags" })).getByRole("button", { name: "#other" }));
-    expect(open).toHaveBeenCalledWith("c");
-  });
-
-  it("is the owner's, absent when there is nothing to tidy, and no longer on Settings › 模組", async () => {
-    seed([plain("a", "idea")], false);
-    const hidden = render(<TagTidy />);
-    expect(hidden.container).toBeEmptyDOMElement();
-    hidden.unmount();
-    seed([]);
-    const none = render(<TagTidy />);
-    expect(none.container).toBeEmptyDOMElement();
-    none.unmount();
-    seed([plain("a", "idea")]);
-    render(<ModulesSetting ctx={{ online: true, onClose: vi.fn(), onImportDone: vi.fn(), onConnect: vi.fn() }} />);
-    await screen.findByText("library");
-    expect(screen.queryByText(/unused tag/)).toBeNull();
-    expect(screen.queryByRole("region", { name: "Tidy up" })).toBeNull();
-    expect(screen.queryByText("Modules nothing uses")).toBeNull();
-  });
-
-  it("is collapsed at the foot of the owner's tag list and absent for others", async () => {
+  it("the tag list has no 「N 個沒在用的標籤」 line, and Settings › 模組 has none either", async () => {
+    setAppState({ data: { ...noWorkspaceData, actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules: [] }, nodes: [], tags: [plain("a", "idea"), plain("c", "other")] } });
     const { default: SidebarTagTree } = await import("../components/SidebarTagTree");
     const nav = { openTag: vi.fn() };
     const rename = { nodeId: null, draft: "", setNodeId: vi.fn(), setDraft: vi.fn() } as never;
-    seed([plain("a", "idea"), plain("c", "other")]);
-    const owner = render(<SidebarTagTree nav={nav} rename={rename} />);
-    const region = await screen.findByRole("region", { name: "Tidy up" }); // the tidy line loads on use
-    expect(region).toHaveTextContent("2 unused tags");
-    expect(screen.queryByRole("group", { name: "Unused tags" })).toBeNull();
-    fireEvent.click(within(region).getByRole("button", { name: "Show the list" }));
-    fireEvent.click(within(screen.getByRole("group", { name: "Unused tags" })).getByRole("button", { name: "#other" }));
-    expect(nav.openTag).toHaveBeenCalledWith("c");
-    owner.unmount();
-    seed([plain("a", "idea")], false);
-    render(<SidebarTagTree nav={nav} rename={rename} />);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); // let the lazy tidy line settle
+    const sidebar = render(<SidebarTagTree nav={nav} rename={rename} />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(screen.queryByRole("region", { name: "Tidy up" })).toBeNull();
+    expect(screen.queryByText(/unused tag/)).toBeNull();
+    sidebar.unmount();
+    render(<ModulesSetting ctx={{ online: true, onClose: vi.fn(), onImportDone: vi.fn(), onConnect: vi.fn() }} />);
+    await screen.findByText("library");
+    expect(screen.queryByText(/unused tag/)).toBeNull();
   });
 });
 

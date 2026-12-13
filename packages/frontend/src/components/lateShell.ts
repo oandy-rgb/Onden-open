@@ -8,8 +8,6 @@ export const loadMoveToSpaceConfirm = () => import("./MoveToSpaceConfirm");
 export const loadShortcutsCheatsheet = () => import("./ShortcutsCheatsheet");
 export const loadTimeZoneAsk = () => import("./TimeZoneAsk");
 // The 「移動…」 list under the note's breadcrumb and the phone's location bar: only after a tap.
-// The quiet 「n 個沒用的標籤」 line at the foot of the tag list: absent when nothing needs tidying.
-export const loadTagTidy = () => import("./TagTidy");
 // The confirm / alert box and the note colour choice open from plain handlers (ConfirmDialog, NoteColorDialog load them).
 export const loadConfirmDialog = () => import("./ConfirmDialogRoot");
 export const loadNoteColorDialog = () => import("./NoteColorDialogRoot");
@@ -22,7 +20,6 @@ const LATE_SHELL_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   loadShortcutsCheatsheet,
   loadTimeZoneAsk,
   loadParentPicker,
-  loadTagTidy,
   loadConfirmDialog,
   loadNoteColorDialog,
 ];

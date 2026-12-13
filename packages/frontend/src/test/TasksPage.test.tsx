@@ -69,18 +69,19 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("the page is a calendar with 「待辦」", () => {
-  it("has no tabs on a wide screen; 待辦 groups what could go on today, any time and someday", async () => {
+  it("has no tabs on a wide screen; 待辦 groups what could go on today, any time (a later day's untimed ones too) and someday", async () => {
     await setup();
     // The phone's 一天｜行事曆 tabs are not here; the right panel's are 待辦｜日記.
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["To do3", "Journal"]);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["To do5", "Journal"]);
     const todo = screen.getByRole("region", { name: "To do" });
-    expect(within(todo).getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Can go on today · 1", "Anytime · 1", "Someday · 1"]);
+    expect(within(todo).getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Can go on today · 1", "Anytime · 3", "Someday · 1"]);
     expect(within(screen.getByRole("region", { name: "Can go on today · 1" })).getByText("買電池")).toBeInTheDocument(); // 10/20: late
-    expect(within(screen.getByRole("region", { name: "Anytime · 1" })).getByText("整理書桌")).toBeInTheDocument();
+    // 隨時: no day first, then a later day's with no time, its day on the row (業主 2026-12-13「直接放到隨時」).
+    const anytime = screen.getByRole("region", { name: "Anytime · 3" });
+    expect([...anytime.querySelectorAll(".tk-title")].map((el) => el.textContent)).toEqual(["整理書桌", "澆花", "交報告"]);
     expect(within(screen.getByRole("region", { name: "Someday · 1" })).getByText("學吉他")).toBeInTheDocument();
-    // Planned for a day (today's, a later one): on the calendar, not in 待辦.
+    // Today's: on the calendar's 「這天要做」, not in 待辦.
     expect(within(todo).queryByText("寄信給教授")).toBeNull();
-    expect(within(todo).queryByText("澆花")).toBeNull();
   });
 
   it("today's tasks with no time are 「這天要做」 on the grid, listed when it is opened", async () => {
@@ -179,7 +180,7 @@ describe("settings sheet", () => {
     expect(onSelectNode).toHaveBeenCalledWith("f");
   });
 
-  it("changing 何時做 writes the three fields and the task leaves 待辦 at once (it has a day now)", async () => {
+  it("changing 何時做 writes the three fields; with a later day and no time it stays under 隨時, saying the day", async () => {
     await setup();
     open("整理書桌");
     fireEvent.click(within(screen.getByRole("group", { name: "When" })).getByRole("button", { name: "Tomorrow" }));
@@ -187,7 +188,7 @@ describe("settings sheet", () => {
       when_date: "2026-10-25", evening: false, someday: false,
     }]));
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Task title" }), { key: "Escape" });
-    await waitFor(() => expect(screen.queryByText("整理書桌", { selector: ".tk-title" })).toBeNull());
+    await waitFor(() => expect(screen.getByText("整理書桌", { selector: ".tk-title" }).closest("li")).toHaveTextContent("Tomorrow"));
   });
 
   it("someday moves a task to the 某天 group of 待辦", async () => {

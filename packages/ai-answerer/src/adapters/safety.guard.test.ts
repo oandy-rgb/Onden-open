@@ -391,21 +391,9 @@ describe("adapter source hygiene (all adapters)", () => {
       expect(source, file).not.toMatch(/\bexec\(|execSync|spawnSync/);
     }
   });
-  it("every adapter runs from its own empty working directory and strips ONDEN_*", () => {
+  // Working directory and ONDEN_* stripping are checked by running every adapter: runIsolation.guard.test.ts.
+  it("one copy of the process helpers: every adapter imports them from runtime.mjs", () => {
     const source = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
-    for (const file of ["./claudeCode.mjs", "./codex.mjs", "./gemini.mjs"]) {
-      expect(source(file), file).toMatch(/cwd:\s*work/);
-      expect(source(file), file).toMatch(/childEnvironment\(env/);
-    }
-    // the two ACP adapters answer only through answerOverAcp, which runs one-shot sessions in `work`
-    // and warm ones in the warm runner's own isolated directory
-    for (const file of ["./copilot.mjs", "./antigravity.mjs"]) {
-      expect(source(file), file).toMatch(/answerOverAcp\(warm, \{ exe, argsFor: [^,]+, env: childEnvironment\(env\)(, homeVar: "COPILOT_HOME")? \}, input\)/);
-    }
-    expect(source("./acp.mjs")).toMatch(/cwd:\s*work/);
-    expect(source("./acp.mjs")).toMatch(/cwd: dir\.work/);
-    expect(source("./runtime.mjs")).toMatch(/startsWith\("ONDEN_"\)/);
-    // one copy of the process helpers: every adapter imports them from runtime.mjs
     for (const file of ["./claudeCode.mjs", "./codex.mjs", "./gemini.mjs", "./copilot.mjs", "./antigravity.mjs"]) {
       expect(source(file), file).not.toMatch(/from "node:child_process"/);
       expect(source(file), file).not.toMatch(/function (childEnvironment|resolveExecutable|runToEnd)\b/);

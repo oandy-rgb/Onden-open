@@ -4,7 +4,8 @@
 // node's door). What it WROTE does travel: a note it made in a shared space is the person's note, with the stamps its writes made (author = the session's id).
 // Two nodes (helpers/distSim/realNode.ts, the stamped bundle world): the session is opened on A, writes a note in a shared space, and is ended (or runs out and
 // its membership is cleared by the next opening, the way the product does). A bundle for B is read and taken: B holds the note and its stamps, and holds NO actors
-// row, NO space_members row, NO stamp whose row key names the session, and nothing of participant_sessions.
+// row, NO space_members row, NO stamp whose row key names the session, and nothing of participant_sessions. "On the wire" is the check that every stamp read
+// asks spine/snapshotTables.ts stampMayLeaveSql: the tombstone of the ended membership is in neither the snapshot, the bundle nor the digest.
 //
 // Run on both engines (a node is a PGlite, or a database of the real server of DATABASE_URL).
 import { randomUUID } from "node:crypto";
@@ -102,6 +103,10 @@ describe.skipIf(!isTestDb)("nothing of a temporary session leaves the node it wa
     const { a, b } = await twoNodes();
     const made = await sessionWrites(a);
     await onNode(a.node, () => endTemporarySession(a.owner, a.ws, made.sessionId));
+    // control: A holds the tombstone of the session's membership (key "<space>/<session>"), so each read below has one to leave out
+    const heldAtA = await heldAbout(a, made);
+    expect(heldAtA.memberRows, "the membership row itself is gone: what A holds of it is a tombstone").toBe(0);
+    expect(heldAtA.stampsNamingIt).toBeGreaterThan(0);
     const bundle = await bundleFor(a, b);
     await take(b, bundle);
     // every place the session's id may be written in what leaves: a bundle and a snapshot, as JSON, with the `author` of a stamp taken out (that one names who wrote)

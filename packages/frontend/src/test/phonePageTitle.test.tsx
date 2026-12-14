@@ -5,7 +5,7 @@
 
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { lazy } from "react";
 import { BookOpen } from "lucide-react";
@@ -20,8 +20,10 @@ import { moduleFilterFor, type ModuleScreenProps } from "../modules";
 import { noWorkspaceData } from "../lib/api";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
+import { loadTaskCalendarChunk } from "./helpers/taskCalendarChunk";
 
 const { openQuickAddTask } = vi.hoisted(() => ({ openQuickAddTask: vi.fn() }));
+vi.mock("../modules/daily/day/DayPane", async (original) => (await import("./helpers/taskCalendarChunk")).slowTaskCalendarChunk(original));
 vi.mock("../modules/tasks/openQuickAddTask", () => ({ openQuickAddTask }));
 vi.mock("../lib/auth-client", () => ({
   authClient: { useSession: () => ({ data: { user: { id: "u1", name: "Andy", email: "a@example.com" } } }), signOut: vi.fn() },
@@ -39,6 +41,7 @@ const tasksPage = (permission: "default" | "denied" | "granted" | "unsupported" 
 );
 const screenProps = { online: true, target: null, onOpenNode: vi.fn(), onRefresh: vi.fn(), onImmersiveChange: vi.fn() };
 
+beforeAll(loadTaskCalendarChunk);
 beforeEach(() => { resetAppState({ data: { ...noWorkspaceData }, online: true }); openQuickAddTask.mockReset(); });
 afterEach(() => { cleanup(); clearPhoneLayout(); });
 

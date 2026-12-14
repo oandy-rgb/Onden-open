@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 const create = vi.fn(async (input: { id?: string }) => ({ node: { id: input.id ?? "new" } }));
 vi.mock("../lib/data", async (original) => {
@@ -9,12 +9,16 @@ import { useCanvasActions } from "../hooks/useCanvasActions";
 import { useNodeCreation } from "../hooks/useNodeCreation";
 import type { Bootstrap, Canvas, ContentNode } from "../lib/api";
 import { boardSpaceId } from "../lib/boardLayout";
+import { getAppState, resetAppState } from "../lib/appStore";
+import { setLocalePref } from "../lib/i18n";
 
 // A note made ON a board is made in the board's space, so everybody who sees the board sees its
 // card; only an existing note placed from elsewhere needs the reminder (boardCardAudience.test).
+// A note made in another space while a board is open is not put on it.
 
 const node = (id: string, space_id: string | null) => ({ id, title: id, parent_id: null, space_id, node_type: "content" }) as ContentNode;
 const NODES = [node("board", "sp-team"), node("tagboard", null)];
+beforeEach(() => { setLocalePref("en"); resetAppState(); });
 afterEach(() => vi.restoreAllMocks());
 
 describe("boardSpaceId", () => {
@@ -28,7 +32,7 @@ describe("boardSpaceId", () => {
 
 describe("the create sheet while a board is open", () => {
   const params = (activeCanvas: Canvas | null) => ({
-    data: { nodes: NODES } as never, createNodeRaw: vi.fn(async () => null), refresh: vi.fn(), draftTitle: "", setCreateOpen: vi.fn(),
+    data: { nodes: NODES } as never, createNodeRaw: vi.fn(async (..._args: unknown[]): Promise<ContentNode | null> => null), refresh: vi.fn(), draftTitle: "", setCreateOpen: vi.fn(),
     activeCanvas, addToActiveCanvas: vi.fn(), setSelectedId: vi.fn(), setMode: vi.fn(), openNote: vi.fn(), openNewTag: vi.fn(),
   });
   const board = { id: "board", title: "Board", created_at: "", updated_at: "", data: { nodes: [] } } as Canvas;
@@ -40,6 +44,41 @@ describe("the create sheet while a board is open", () => {
     const p = params(board);
     await useCreation(p).create("note");
     expect(p.createNodeRaw).toHaveBeenCalledWith(expect.any(String), "markdown", expect.any(Number), null, "sp-team");
+  });
+
+  // The board is in sp-team. A space's ＋ in the sidebar (or the create sheet's 放在) names the space.
+  const made = (p: ReturnType<typeof params>) => {
+    p.createNodeRaw.mockImplementation(async () => node("fresh", null));
+    return p;
+  };
+
+  it.each([["no space named", {}], ["the board's space named", { spaceId: "sp-team" }]])("puts a note made in the board's space on the board and stays there (%s)", async (_case, options) => {
+    const p = made(params(board));
+    await expect(useCreation(p).create("note", options)).resolves.toBe("fresh");
+    expect(p.addToActiveCanvas).toHaveBeenCalledExactlyOnceWith("fresh");
+    expect(p.setSelectedId).toHaveBeenCalledWith("fresh");
+    expect(p.openNote).not.toHaveBeenCalled();
+  });
+
+  it("does not put a note made in another space on the board: it stays on the board and the notice opens the note", async () => {
+    const p = made(params(board));
+    await expect(useCreation(p).create("note", { spaceId: "sp-me" })).resolves.toBe("fresh");
+    expect(p.createNodeRaw).toHaveBeenCalledWith(expect.any(String), "markdown", expect.any(Number), null, "sp-me");
+    expect(p.addToActiveCanvas).not.toHaveBeenCalled();
+    expect(p.openNote).not.toHaveBeenCalled();
+    expect(p.setMode).not.toHaveBeenCalled();
+    const [notice] = getAppState().toasts;
+    expect(getAppState().toasts).toHaveLength(1);
+    expect(notice!.message).toBe("This note is in another space than the board, so it was not put on the board.");
+    expect(notice!.action?.label).toBe("Open the new note");
+    notice!.action!.onClick();
+    expect(p.openNote).toHaveBeenCalledExactlyOnceWith("fresh");
+  });
+
+  it("a tag's board has no space: a note made in any space still joins it", async () => {
+    const p = made(params({ ...board, id: "tagboard" }));
+    await useCreation(p).create("note", { spaceId: "sp-me" });
+    expect(p.addToActiveCanvas).toHaveBeenCalledExactlyOnceWith("fresh");
   });
 
   it("an explicit choice of space wins, and no board means the usual default", async () => {

@@ -517,6 +517,38 @@ describe("放在: one row, one picker grouped by space", () => {
     await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-me" }));
   });
 
+  // A top-level note made in the open board's space joins the board (boardNewCardSpace.test): so the sheet starts there.
+  describe("with a board open", () => {
+    const boardNote = note("b1", "Plan", { space_id: "sp-shared" });
+    const tagBoard = note("tb", "Tag board", { space_id: null });
+    const open = (boardId: string | null) => resetAppState({
+      data: { ...noWorkspaceData, nodes: [boardNote, tagBoard, note("n2", "Sketch", { space_id: "sp-me" })], tags: [], actor_is_owner: true },
+      online: true,
+      activeCanvas: boardId ? { id: boardId, title: "Board", created_at: "", updated_at: "", data: { nodes: [] } } : null,
+    });
+
+    it("starts at the board's space instead of the remembered place, without changing what is remembered", async () => {
+      await loadSpaces([PERSONAL, SHARED]);
+      setPref(PREFS.quickCaptureTarget, "n2");
+      open("b1");
+      const props = sidebarGroups();
+      render(<OverviewSidebar {...props} />);
+      const sheet = await openSheet();
+      expect(placeButton(sheet)).toHaveTextContent("Everyone › Top level");
+      fireEvent.click(within(sheet).getByRole("button", { name: "Create" }));
+      await waitFor(() => expect(props.create).toHaveBeenCalledWith("note", { parentId: null, spaceId: "sp-shared" }));
+      expect(getPref(PREFS.quickCaptureTarget)).toBe("n2");
+    });
+
+    it.each([["no board is open", null], ["a tag's board (no space) is open", "tb"]])("starts at the remembered place when %s", async (_case, boardId) => {
+      await loadSpaces([PERSONAL, SHARED]);
+      setPref(PREFS.quickCaptureTarget, "n2");
+      open(boardId);
+      render(<OverviewSidebar {...sidebarGroups()} />);
+      expect(placeButton(await openSheet())).toHaveTextContent("Only me › Sketch");
+    });
+  });
+
   it("names no space with one writable space or before the list loads, and lists every note in one group", async () => {
     await loadSpaces([PERSONAL, READ_ONLY, SYSTEM]);
     withNotes();

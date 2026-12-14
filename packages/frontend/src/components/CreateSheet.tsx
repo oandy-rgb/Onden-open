@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Lock, Users } from "lucide-react";
-import { useOnline, useTagRows, useAllNodes } from "../lib/appStore";
+import { useActiveCanvasId, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
+import { boardSpaceId } from "../lib/boardLayout";
 import { useCapabilities, useIsOwner } from "../lib/capabilities";
 import { createKindsFor, type CreateKind } from "../lib/createKinds";
-import { getNewNoteTarget, setNewNoteTarget, spaceTarget, topLevelSpace, writableSpaces, type NewNoteTarget } from "../lib/newNoteTarget";
+import { initialNewNoteTarget, setNewNoteTarget, spaceTarget, topLevelSpace, writableSpaces, type NewNoteTarget } from "../lib/newNoteTarget";
 import { newNotePlaceGroups, tagPlaceGroup, type PlaceChoice } from "../lib/placeGroups";
 import { spaceLabel, useSpaces } from "../lib/spaces";
 import { splitTagSections } from "../lib/tagTree";
@@ -67,7 +68,9 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
   const [kindId, setKindId] = useState<string>(() => kinds[0]?.id ?? "note");
   const kind = kinds.find((k) => k.id === kindId) ?? kinds[0];
   const { spaces } = useSpaces(online);
-  const [noteTarget, setNoteTarget] = useState<NewNoteTarget | null>(() => (request.spaceId ? { kind: "space", spaceId: request.spaceId } : getNewNoteTarget()));
+  const openBoardId = useActiveCanvasId();
+  // ⋯ › 新筆記放在… is for changing the remembered place, so it starts there even with a board open.
+  const [noteTarget, setNoteTarget] = useState<NewNoteTarget | null>(() => initialNewNoteTarget(request.spaceId, request.pickPlace ? null : boardSpaceId(nodes, openBoardId)));
   const noteTargetId = noteTarget?.kind === "note" ? noteTarget.noteId : null;
   const [tagParentId, setTagParentId] = useState<string | null>(request.tagParentId ?? null);
   const [name, setName] = useState("");

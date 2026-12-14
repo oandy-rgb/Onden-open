@@ -241,10 +241,28 @@ describe("another account on this device", () => {
   });
 });
 
-it("boot takes the kept spaces before it paints", async () => {
-  // The boot's order matters: the first paint lands on today, so the personal space must be known by then.
-  const source = (await import("../lib/data/syncEngine.ts?raw")).default as string;
-  const boot = source.slice(source.indexOf("async function runBoot("));
-  expect(boot.indexOf("await restoreSpaces()")).toBeGreaterThan(-1);
-  expect(boot.indexOf("await restoreSpaces()")).toBeLessThan(boot.indexOf("loadBootstrapList()"));
+it("the real boot knows the kept personal space by the time it reads the copy to paint", async () => {
+  // The first paint lands on today, so the personal space must be known by then. The real syncEngine boot runs on a
+  // fresh page (its own module graph) with the faked database; its read of the copy never answers, so what the boot
+  // knew at that moment is all there is.
+  vi.resetModules();
+  const accounts = await import("../lib/accountStorage");
+  accounts.bindAccountStorage("me", "http://localhost");
+  await import("../lib/localCopyState").then((m) => m.setLocalCopy("ok"));
+  disk.spaces.set(accounts.getAccountStorageScope(), [space(PERSONAL, "personal")]);
+  const db = await import("../lib/localDb");
+  vi.mocked(db.loadSpaces).mockImplementation(async () => disk.spaces.get(accounts.getAccountStorageScope()) ?? null);
+  vi.mocked(db.getWatermark).mockImplementation(async () => ({ position: null, server: null }));
+  vi.mocked(db.getLastEventId).mockImplementation(async () => 0);
+  memoryQueue(vi.mocked(db));
+  const spaces = await import("../lib/spaces");
+  let knownWhenCopyRead: string | null | undefined;
+  vi.mocked(db.loadBootstrapList).mockImplementation(() => {
+    knownWhenCopyRead = spaces.personalSpaceId();
+    return new Promise(() => {});
+  });
+  const { boot } = await import("../lib/data/syncEngine");
+  void boot();
+  await vi.waitFor(() => expect(db.loadBootstrapList).toHaveBeenCalled());
+  expect(knownWhenCopyRead).toBe(PERSONAL);
 });

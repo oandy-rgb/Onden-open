@@ -124,6 +124,20 @@ pool.on("error", (err) => {
   log.error("db", "idle connection lost; the pool will reconnect", { err });
 });
 
+// The listener above covers IDLE clients only: pg-pool removes its own listener
+// from a client while it is checked out (a transaction, the leader lock,
+// migrate(), pruneEvents, the rate limiter) and adds it back on release. A
+// connection Postgres drops in that window (restart, pg_terminate_backend)
+// emits 'error' on the client with no listener, and the backend exits. Every
+// client the pool makes gets its own listener: the query in flight still
+// rejects, and on release the pool sees the client is no longer queryable and
+// discards it.
+pool.on("connect", (client) => {
+  client.on("error", (err) => {
+    log.warn("db", "a database connection was lost; its query fails and the pool will reconnect", { err });
+  });
+});
+
 // ── Transaction context ─────────────────────────────────────────────────────
 // `withTransaction` runs its callback inside a single PG client with BEGIN /
 // COMMIT around it. Helpers in the call chain use `q()` instead of pool.query
@@ -680,16 +694,22 @@ export async function withLeaderLock<T>(lock: { key: number } | { name: string }
   if (dbDriver === "pglite") return { held: true, value: await fn() };
   const [expr, param] = "key" in lock ? ["$1", lock.key] : ["hashtext($1)", lock.name];
   const lockClient = await pool.connect();
+  // An unlock that did not happen leaves the session lock on this connection: back in the pool it
+  // would keep the leadership forever. Release with the error so the pool closes it instead (also
+  // when the connection itself was lost, which already dropped the lock on the server).
+  let unlockFailed: Error | undefined;
   try {
     const got = await lockClient.query<{ locked: boolean }>(`SELECT pg_try_advisory_lock(${expr}) AS locked`, [param]);
     if (!got.rows[0]?.locked) return { held: false };
     try {
       return { held: true, value: await fn() };
     } finally {
-      await lockClient.query(`SELECT pg_advisory_unlock(${expr})`, [param]).catch(() => {});
+      await lockClient.query(`SELECT pg_advisory_unlock(${expr})`, [param]).catch((error: unknown) => {
+        unlockFailed = error instanceof Error ? error : new Error(String(error));
+      });
     }
   } finally {
-    lockClient.release();
+    lockClient.release(unlockFailed);
   }
 }
 

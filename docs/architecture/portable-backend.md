@@ -136,7 +136,7 @@ ONDEN_DB_DRIVER=pglite DATABASE_URL=postgres://onden:onden@localhost:5432/onden_
 | 標記 | 數量 | 意義 |
 | --- | ---: | --- |
 | `needsSecondConnection` | 41 處（含 `it.each` 展開更多案例） | 測試握著一個交易、另用第二條連線（鎖等待、「排隊的寫入者」、跨連線快照、別處持有 advisory lock）。涵蓋 `createNodeAuthority`、`tagMembershipAuthority`、`actorWriteAuthority`、`coreConsistency`、`syncSnapshot`、`readSnapshot`、`bootstrapSnapshot`、`eventTransaction`、`backupRestoreConcurrency`、`outbox`／`schedulerLeaderLock` 的跨實例鎖案例等。 |
-| `needsPostgresServer` | 4 處 | 測的是 Postgres 伺服器本身：自己的 `pg` 連線（遷移 127 的暫存資料庫、`migration.integration`）、`statement_timeout`、連線池計數、連線驅逐，以及灌兩萬筆的 `scale`（PGlite 跑超過一小時）。 |
+| `needsPostgresServer` | 11 處 | 測的是 Postgres 伺服器本身：自己的 `pg` 連線（遷移 127 的暫存資料庫、`migration.integration`）、`statement_timeout`、連線池計數、連線驅逐、伺服器斷掉借出中的連線（`pg_terminate_backend`：交易、領導鎖的連線斷了，行程不能跟著結束），以及灌兩萬筆的 `scale`（PGlite 跑超過一小時）。 |
 | `needsPgroonga` | 3 處 | `searchUnicode` 中釘住 pgroonga 分詞器／運算子的案例（可攜版的差異見 §4）。 |
 
 沒有默默放寬：其餘所有測試（含 `searchSnippets`、`searchNodesReadPolicy`、權限矩陣、復原、同步、匯入、備份還原）都在 PGlite 上通過。

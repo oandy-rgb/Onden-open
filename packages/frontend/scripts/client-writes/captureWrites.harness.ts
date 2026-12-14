@@ -288,7 +288,8 @@ scenario("relation.remove", [{ edge: ID.edge, fields: null }], async ({ ctx, loa
 
 scenario("task.create with due date", [{ task: uuid(0x10000), fields: { title: "Write report", due_date: "2026-11-01" } }], async ({ ctx, load }) => {
   const { makeTaskWriter } = await load("data/taskWriter");
-  return (makeTaskWriter as any)(ctx).create(ID.alpha, "Write report", { due: "2026-11-01" });
+  // The day was `due` until the when/deadline split (migration 135), `when` after; each release reads its own name.
+  return (makeTaskWriter as any)(ctx).create(ID.alpha, "Write report", { due: "2026-11-01", when: "2026-11-01" });
 });
 
 scenario("task.complete", [{ task: ID.task, fields: { status: "done" } }], async ({ ctx, load }) => {
@@ -438,6 +439,17 @@ function seededContext(online: boolean): Harness["ctx"] {
   } as Harness["ctx"];
 }
 
+/** The release's empty Bootstrap, as the owner of a workspace. Releases up to 2026-10-24 export it as
+ *  `fallbackData` (already owner, workspace "local"); later ones as `noWorkspaceData` (least privilege, no
+ *  workspace). The mocked module throws on a name it lacks, so each is tried on its own; the owner fields are
+ *  the old fallbackData's, so captures of the older releases do not change. */
+async function emptyWorkspace(): Promise<Record<string, unknown>> {
+  const api = await import("../lib/api") as Record<string, unknown>;
+  const exported = (name: string) => { try { return api[name] as Record<string, unknown> | undefined; } catch { return undefined; } };
+  const base = exported("fallbackData") ?? exported("noWorkspaceData") ?? {};
+  return { ...base, workspace: { id: "local", name: "Onden MVP", slug: "default", home_node_id: null }, actor_role: "admin", actor_is_owner: true, can_review: true };
+}
+
 describe("capture client writes", () => {
   beforeEach(() => {
     rec.requests.length = 0; rec.counter = 0; rec.offline = false;
@@ -448,8 +460,7 @@ describe("capture client writes", () => {
 
   for (const s of scenarios) {
     it(s.name, async () => {
-      const { fallbackData } = await import("../lib/api");
-      (globalThis as any).__fallbackData = fallbackData;
+      (globalThis as any).__fallbackData = await emptyWorkspace();
       const load = (module: string) => import(/* @vite-ignore */ `../lib/${module}`);
       const entry: Captured = { name: s.name, expect: s.expect, ...(s.serverFirst ? { serverFirst: s.serverFirst } : {}), ...(s.personPermission ? { personPermission: s.personPermission } : {}), online: [], queued: [] };
       try {

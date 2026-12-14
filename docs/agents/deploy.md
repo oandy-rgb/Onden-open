@@ -197,7 +197,7 @@
    不給 `--commit` 就用目前 checkout 的 migration；`--bootstrap` 另外以擁有者讀一次 `buildBootstrap`（`/api/bootstrap` 背後的函式，非 HTTP 請求；它自己會補建個人空間等資料，所以在比對之後才跑）。
 3. 沒有 Docker 才用：`--no-docker --database-url postgres://…@localhost/<名稱>_drill`（本機 PostgreSQL，版本須與產生備份的 `pg_dump` 相同，且要有 pgroonga、vector；舊備份裡的 age 項目會被略過）。
 
-怎麼讀結果：每步印 ✓ 或 ✗，最後一行「通過」且結束碼 0 才算過；結束碼 1＝有違反條件，2＝用法或環境問題。
+怎麼讀結果：每步印 ✓ 或 ✗，最後一行「通過」且結束碼 0 才算過；結束碼 1＝有違反條件，2＝用法或環境問題（`drillInvariants.ts` 沒寫出快照或比對結果也是 2，不會空跑還印「通過」）。
 
 - ✗ **數量**（筆記、垃圾桶、標籤、連結、標籤套用、屬性、任務、白板、空間、成員）migration 前後不同；事件紀錄只能增加。
 - ✗ **內文／標題雜湊改變**或**節點消失**：列出 id。migration 若真的要改寫，須在自己的 SQL 寫

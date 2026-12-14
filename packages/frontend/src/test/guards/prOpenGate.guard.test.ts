@@ -145,10 +145,14 @@ describe("a script started as a hook really runs", () => {
   // `import.meta.url === \`file://${process.argv[1]}\`` is false when the path has characters the URL percent-encodes
   // (the owner's checkout is under ~/桌面/), so the script's main block never ran there: the edit hook let everything
   // through on that laptop. Scripts compare paths instead (fileURLToPath(import.meta.url) === resolve(process.argv[1])).
+  // The list once passed "packages/*/scripts", a pathspec that names the directories but none of the files in them, so
+  // packages/backend/scripts/drillInvariants.ts kept the pattern and the restore drill ran empty (deploy-log 2026-12-14).
   it("no script decides it is the main module by comparing a file:// string", () => {
-    const listed = execFileSync("git", ["ls-files", "scripts", "packages/*/scripts"], { cwd: REPO, encoding: "utf8" }).split("\n");
-    const offenders = listed.filter((f) => /\.(m?js|ts)$/.test(f))
-      .filter((f) => /import\.meta\.url\s*===\s*`file:\/\/\$\{process\.argv\[1\]\}`/.test(readFileSync(join(REPO, f), "utf8")));
+    const listed = execFileSync("git", ["ls-files", "scripts", ":(glob)packages/*/scripts/**", ":(glob)packages/*/src/**"], { cwd: REPO, encoding: "utf8" }).split("\n");
+    const self = "packages/frontend/src/test/guards/prOpenGate.guard.test.ts";
+    expect(listed).toContain("packages/backend/scripts/drillInvariants.ts");
+    const offenders = listed.filter((f) => /\.(m?js|ts)$/.test(f) && f !== self)
+      .filter((f) => /`file:\/\/\$\{process\.argv\[1\]\}`/.test(readFileSync(join(REPO, f), "utf8")));
     expect(offenders).toEqual([]);
   });
   it("the gate stops a review request in a checkout whose path is not ASCII", () => {

@@ -4,6 +4,8 @@
 // container. Logic lives in services/adminAccounts.ts; this file only parses
 // arguments and prints.
 import { randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { pool } from "./db.js";
 import {
   AdminCommandError, listAccounts, resetPassword, revokeSessions,
@@ -83,7 +85,7 @@ export async function run(argv: string[], out: (line: string) => void = console.
 }
 
 // Only when run as the entry file, so tests can import run() without exiting.
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   let code = 1;
   try {
     code = await run(process.argv.slice(2));

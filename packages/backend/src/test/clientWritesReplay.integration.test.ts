@@ -123,6 +123,16 @@ const DESIGNED_REFUSALS: Record<string, string> = {
   "c93b93d4 token.re-scope a live token": "token_scope_removed",
 };
 
+/**
+ * Scenarios a release cannot send at all: its UI has no writer for them any more, so the capture
+ * recorded no request ("… is not a function"). Nothing to replay; the test checks the writer is
+ * still absent, so the entry goes red (and must be removed) if the release's capture ever holds it.
+ * Key: `<short commit> <scenario>` → what replaced it.
+ */
+const NOT_IN_RELEASE: Record<string, string> = {
+  "c06d3e5d tag.extends config": "a tag's extends list became tag functions (PUT /api/tags/:id/functions/:functionId)",
+};
+
 /** Codes whose text tells the person nothing about why: a refusal with one is not "clear". */
 const GENERIC_CODES = new Set(["bad_request"]);
 
@@ -303,6 +313,13 @@ describe.skipIf(!isTestDb)("old frontend writes against the current backend", ()
   for (const capture of captures) {
     describe(`release ${capture.short} — ${capture.subject}`, () => {
       for (const scenario of capture.scenarios) {
+        const absent = NOT_IN_RELEASE[`${capture.short} ${scenario.name}`];
+        if (absent) {
+          it(`${scenario.name} [not in this release: ${absent}]`, () => {
+            expect(scenario.skipped, "this release now sends it: remove it from NOT_IN_RELEASE").toMatch(/is not a function/);
+          });
+          continue;
+        }
         const known = KNOWN_INCOMPATIBLE[`${capture.short} ${scenario.name}`];
         const run = known ? it.fails : it;
         const shown = `${scenario.name}${scenario.source ? ` (transcribed from ${scenario.source})` : ""}`;

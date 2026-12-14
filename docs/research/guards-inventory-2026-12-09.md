@@ -128,7 +128,7 @@
 
 | 位置 | 問題 | 狀態 |
 |---|---|---|
-| `packages/backend/scripts/drillInvariants.ts:478` | `import.meta.url === \`file://${process.argv[1]}\`` 在 `~/桌面/…` 不跑（還原演練不會執行） | **未修，守門漏掃**（已查證） |
+| `packages/backend/scripts/drillInvariants.ts:478` | `import.meta.url === \`file://${process.argv[1]}\`` 在 `~/桌面/…` 不跑（還原演練不會執行） | 2026-12-14 已修（改用 `pathToFileURL`；守門的 pathspec 改成真的掃到 `packages/*/scripts`；`restore-drill.sh` 沒寫出快照就停下） |
 | `packages/frontend/e2e/browser-app/notePages.mjs:33` | `new URL(…).pathname` 當檔案路徑給 Playwright | 未修；守門不掃 e2e（子任務讀過） |
 | `scripts/wip.mjs:10`、`publishCheck.mjs:140`、`prCardLib.mjs:65` | 用 `endsWith(basename)` 判斷主程式 | 目前檔名是 ASCII，安全；同名別檔會被誤判為主程式（脆弱、不壞） |
 | `scripts/checkEditedFile.mjs`、`browserNoGzFetch.mjs`、`prOpenGate.mjs` | 原本的 `file://` 比對 | 已在 2026-12-07 改成比對路徑 |

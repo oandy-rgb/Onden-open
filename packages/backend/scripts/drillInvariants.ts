@@ -21,8 +21,9 @@
 
 import { assertDisposableDatabase } from "../../../scripts/lib/disposableDb.mjs";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 // Source, not the package: the drill must not need a built dist.
 import { mediaRefs } from "../../markdown/src/mediaRefs.js";
@@ -475,7 +476,10 @@ function need(name: string): string {
   return v;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare URLs built by pathToFileURL: a hand-built `file://${argv[1]}` is not percent-encoded, so in a checkout under
+// ~/桌面/ (or any path with a space) this block never ran and the drill printed nothing yet exited 0. realpath: Node
+// gives import.meta.url the resolved path, argv[1] as typed.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const cmd = process.argv[2];
   if (cmd === "snapshot") {
     const snap = await takeSnapshot(need("database-url"));

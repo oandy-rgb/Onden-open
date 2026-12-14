@@ -164,6 +164,8 @@ renew_step() { # <何時>
 # ── 5. migration 前的不變條件
 step "5. 記錄 migration 前的狀態"
 tsx scripts/drillInvariants.ts snapshot --database-url "$DATABASE_URL" --out "$work/before.json" || die "讀取還原後的資料庫失敗"
+# 腳本空跑（2026-12-14：路徑有非 ASCII 字元時認不出自己是入口）會不寫快照卻結束碼 0；沒有快照就不能說通過。
+[[ -s $work/before.json ]] || die "drillInvariants.ts 沒有寫出快照（腳本沒有真的執行）" 2
 
 # ── 5b. 換新節點編號：restore.sh 在載入後、任何寫入（包括開機的 migration）之前做這一步，演練在同一個位置做。
 step "5b. 換新節點編號（restore.sh 的同一步）"
@@ -181,6 +183,7 @@ say "✓ $(tail -n1 "$work/migrate.log")"
 # ── 7. migration 後
 step "7. 記錄 migration 後的狀態"
 tsx scripts/drillInvariants.ts snapshot --database-url "$DATABASE_URL" --out "$work/after.json" || die "讀取 migration 後的資料庫失敗"
+[[ -s $work/after.json ]] || die "drillInvariants.ts 沒有寫出快照（腳本沒有真的執行）" 2
 
 # 在「migration 後」快照之後才跑：以擁有者開啟 app 本身會寫入（例如補建個人空間、歡迎筆記），不屬於 migration。
 if [[ $bootstrap == 1 ]]; then
@@ -205,6 +208,7 @@ say "✓ 已解到暫存目錄（結束時刪除）"
 step "9. 比對"
 if tsx scripts/drillInvariants.ts compare --before "$work/before.json" --after "$work/after.json" ${renewed:+--node-renewed} \
      --migrations-dir "$src/packages/backend/db/migrations" --media-dir "$work/media" --report "$work/report.json"; then
+  [[ -s $work/report.json ]] || die "drillInvariants.ts 沒有寫出比對結果（腳本沒有真的執行）" 2
   printf '\n通過：還原演練沒有發現問題（備份 %s）\n' "$(basename "$backup")"
   status=0
 else

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { PREFS, getPref, setPref } from "../lib/prefs";
-import { initialNewNoteTarget, rememberedSpace, setNewNoteTarget, spaceTarget, topLevelSpace, writableSpaces } from "../lib/newNoteTarget";
+import { getNewNoteTarget, rememberedSpace, setNewNoteTarget, spaceTarget, topLevelSpace, writableSpaces } from "../lib/newNoteTarget";
 import type { Space } from "../lib/spaces";
 
 const space = (id: string, kind: Space["kind"], over: Partial<Space> = {}): Space => ({
@@ -9,24 +9,22 @@ const space = (id: string, kind: Space["kind"], over: Partial<Space> = {}): Spac
 });
 const ME = space("me", "personal", { can_manage: true });
 const WEB = space("web", "shared");
-// The remembered place is what the create sheet starts at with no space asked for and no board open.
-const remembered = () => initialNewNoteTarget(null, null);
 
 beforeEach(() => { localStorage.clear(); bindAccountStorage("unit-test-account", ""); });
 
 describe("the new-note target", () => {
   it("reads the old format (a bare note id) as a note", () => {
     setPref(PREFS.quickCaptureTarget, "3f2c-note");
-    expect(remembered()).toEqual({ kind: "note", noteId: "3f2c-note" });
+    expect(getNewNoteTarget()).toEqual({ kind: "note", noteId: "3f2c-note" });
   });
 
   it("round-trips a note, a space and none", () => {
     setNewNoteTarget({ kind: "space", spaceId: "web" });
-    expect(remembered()).toEqual({ kind: "space", spaceId: "web" });
+    expect(getNewNoteTarget()).toEqual({ kind: "space", spaceId: "web" });
     setNewNoteTarget({ kind: "note", noteId: "n1" });
     expect(getPref(PREFS.quickCaptureTarget)).toBe("n1");
     setNewNoteTarget(null);
-    expect(remembered()).toBeNull();
+    expect(getNewNoteTarget()).toBeNull();
   });
 
   it("lists writable spaces, personal first, never system or view-only", () => {

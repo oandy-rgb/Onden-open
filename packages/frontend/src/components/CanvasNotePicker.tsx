@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Lock, Users } from "lucide-react";
-import { addToast, useAppSelector, useAllNodes, useOnline } from "../lib/appStore";
-import { boardSpaceId } from "../lib/boardLayout";
-import { spaceLabel, useSpaces } from "../lib/spaces";
+import { addToast, useAppSelector, useAllNodes } from "../lib/appStore";
 import { writeErrors } from "../lib/data";
 import { t } from "../lib/i18n";
 import { Modal, Pressable, SearchField, SheetHeader } from "./ui";
@@ -13,10 +10,7 @@ import EmptyState from "./EmptyState";
 
 /** Lists membership of the whole board, independent of graph filters. The
  * writer owns acknowledgement/errors; this picker retains input until it
- * accepts the placement. Mount a new picker for each board/opening.
- * A note from another space than the board's says which space it is in, so the
- * person knows before picking; who may then see the card is the placement's
- * reminder (onAdd → useBoardWorkspace `placeExistingNote`), not decided here. */
+ * accepts the placement. Mount a new picker for each board/opening. */
 export default function CanvasNotePicker({ canvasId, onAdd, onAdded, onClose }: {
   canvasId: string;
   onAdd: (nodeId: string) => Promise<unknown>;
@@ -25,9 +19,6 @@ export default function CanvasNotePicker({ canvasId, onAdd, onAdded, onClose }: 
 }) {
   const nodes = useAllNodes();
   const canvas = useAppSelector((s) => s.activeCanvas);
-  const { spaces } = useSpaces(useOnline());
-  // A tag's board has no space: its cards come from every space, so none is marked.
-  const boardSpace = boardSpaceId(nodes, canvasId);
   const [query, setQuery] = useState("");
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
@@ -64,16 +55,8 @@ export default function CanvasNotePicker({ canvasId, onAdd, onAdded, onClose }: 
     {working && <div className="canvas-add-status" role="status">{t("Adding…")}</div>}
     <div className="canvas-add-results" aria-busy={working}>
       {matches.length === 0 && !working && <EmptyState size="inline" as="div" title={t("No notes match")} />}
-      {matches.map((n) => {
-        const elsewhere = !!boardSpace && !!n.space_id && n.space_id !== boardSpace;
-        const space = elsewhere ? spaces.find((s) => s.id === n.space_id) : undefined;
-        const Icon = space?.kind === "personal" ? Lock : Users;
-        return <Pressable type="button" key={n.id} className="canvas-add-item" disabled={working}
-          title={displayTitle(n.title)} onClick={() => void add(n.id)}>
-          <span className="canvas-add-title">{displayTitle(n.title)}</span>
-          {elsewhere && <span className="canvas-add-space"><Icon size={11} aria-hidden="true" />{space ? spaceLabel(space) : t("Shared space")}</span>}
-        </Pressable>;
-      })}
+      {matches.map((n) => <Pressable type="button" key={n.id} className="canvas-add-item" disabled={working}
+        title={displayTitle(n.title)} onClick={() => void add(n.id)}>{displayTitle(n.title)}</Pressable>)}
     </div>
     </div>
   </Modal>;

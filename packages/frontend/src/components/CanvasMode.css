@@ -165,9 +165,6 @@
 .canvas-add-results { display: flex; flex-direction: column; min-height: 0; max-height: 280px; overflow-y: auto; }
 .canvas-add-item {
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--ac-space-4);
   min-height: 34px;
   text-align: left;
   background: none;
@@ -181,8 +178,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.canvas-add-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.canvas-add-space { flex-shrink: 0; display: inline-flex; align-items: center; gap: var(--ac-space-2); color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .canvas-add-item:hover { background: var(--ac-overlay-hover); }
 .canvas-add-item:disabled { opacity: var(--ac-opacity-disabled); cursor: wait; }
 .canvas-add-popover button:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }

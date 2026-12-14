@@ -849,7 +849,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "A note title can't be longer than 500 characters.": "筆記標題不能超過 500 個字元。",
   "The text contains a character that can't be saved (U+0000). Remove it and try again.": "文字中有無法儲存的字元（U+0000），請移除後再試。",
   "Still waiting for the server. You can keep using Onden; this ends with a result on its own.": "伺服器還沒有回應。你可以繼續使用 Onden，等到有結果會在這裡告訴你。",
-  "This note is in another space than the board, so it was not put on the board.": "這篇筆記和白板在不同空間，所以沒有放上白板。",
-  "Open the new note": "打開",
   "In this browser, which has not promised to keep it, and not yet sent to your server and other devices.": "修改在這個瀏覽器裡，但瀏覽器沒答應保留（可能被清掉），還沒送到伺服器與其他裝置。",
 };

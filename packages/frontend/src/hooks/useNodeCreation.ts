@@ -42,8 +42,6 @@ type Params = {
 
   // canvas + selection (addToActiveCanvas moves to useCanvasActions in A2)
   activeCanvas: Canvas | null;
-  /** Puts a NEW note made in the open board's space on it (no audience reminder: everybody who
-   *  sees the board sees the note). Never called with a note from another space. */
   addToActiveCanvas: (nodeId: string) => Promise<void>;
   setSelectedId: (id: string | null) => void;
   setMode: (mode: AppMode) => void;
@@ -84,17 +82,11 @@ export function useNodeCreation({
   // comes here. Resolves the new note's id, or null when nothing was made
   // (cancelled picker/prompt, a refusal — already reported — or a module
   // dialog that opens its note itself). The new note is selected; a plain
-  // note also takes its title. A top-level note made in the open board's space joins the board.
+  // note also takes its title. A top-level note joins the open board.
   async function create(kind: string, { parentId = null, spaceId: requestedSpaceId = null, templateId, name }: CreateOptions = {}): Promise<string | null> {
     // A top-level note made while a board is open is made in the board's space, so everybody who sees
     // the board sees its card (a note placed on it from elsewhere is lib/boardCardAudience's reminder).
-    const boardSpace = boardSpaceId(data.nodes, activeCanvas?.id);
-    const spaceId = parentId || kind === "tag" ? null : requestedSpaceId ?? boardSpace;
-    // An entry that names another space (a space's ＋ in the sidebar, the create sheet's 放在) makes the
-    // note there, and it is not put on the board: a card is a pointer that the board's own people
-    // would get from a space they may not share. The person stays on the board; the notice opens the note.
-    // A tag's board has no space (its cards are the tag's members from any space): it takes every new note.
-    const joinsBoard = !parentId && !!activeCanvas && (boardSpace === null || spaceId === boardSpace);
+    const spaceId = parentId || kind === "tag" ? null : requestedSpaceId ?? boardSpaceId(data.nodes, activeCanvas?.id);
     // A board and a bookmark are made by endpoints that take a space, not a parent: under a parent they
     // are made in the parent's space and then filed (placeUnderParent), since a note and its parent share
     // a space. Made in the default space instead, the filing is refused whenever the parent is elsewhere.
@@ -136,14 +128,12 @@ export function useNodeCreation({
       }
       if (!id) return null;
       if (kind === "tag") { openNewTag(id); return id; }
-      if (joinsBoard) await addToActiveCanvas(id);
+      if (!parentId && activeCanvas) await addToActiveCanvas(id);
       if (kind === "note") requestNoteTitleFocus(id);
       // openNote also moves a phone or narrow tablet from the list into the
-      // note; a note that joined the open board stays on the board.
-      if (joinsBoard) { setSelectedId(id); setMode("notes"); }
-      else if (activeCanvas && !parentId) {
-        addToast(t("This note is in another space than the board, so it was not put on the board."), "info", { label: t("Open the new note"), onClick: () => openNote(id) });
-      } else openNote(id);
+      // note; a top-level note made while a board is open stays on the board.
+      if (parentId || !activeCanvas) openNote(id);
+      else { setSelectedId(id); setMode("notes"); }
       return id;
     } catch (error) {
       reportFailure(error);

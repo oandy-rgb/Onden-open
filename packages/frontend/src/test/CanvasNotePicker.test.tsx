@@ -4,9 +4,7 @@ import CanvasNotePicker from "../components/CanvasNotePicker";
 import { ApiError, noWorkspaceData, type Canvas, type ContentNode } from "../lib/api";
 import { addToast, getAppState, resetAppState } from "../lib/appStore";
 import { reportWriteFailure } from "../lib/data/writeErrors";
-import { reads } from "../lib/data";
 import { setLocalePref } from "../lib/i18n";
-import { refreshSpaces, resetSpacesForTest, type Space } from "../lib/spaces";
 
 const note = (id: string, extra = {}) => ({ id, title: id, node_type: "content", ...extra }) as ContentNode;
 const board: Canvas = { id: "board", title: "Board", created_at: "", updated_at: "",
@@ -98,35 +96,5 @@ describe("adding an existing canvas note", () => {
     fireEvent(screen.getByRole("dialog", { hidden: true }), new Event("cancel", { cancelable: true }));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("notes from another space than the board", () => {
-  const space = (id: string, name: string, over: Partial<Space> = {}): Space => ({
-    id, name, kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: false, ...over,
-  });
-  beforeEach(async () => {
-    resetSpacesForTest();
-    vi.spyOn(reads.people, "spaces").mockResolvedValue({ spaces: [space("sp-me", "me", { kind: "personal" }), space("sp-all", "All", { is_default: true })] } as never);
-    await refreshSpaces();
-  });
-  afterEach(() => { vi.restoreAllMocks(); resetSpacesForTest(); });
-  const seed = (boardSpace: string | null) => resetAppState({ activeCanvas: board, data: { ...noWorkspaceData, nodes: [
-    note("board", { node_type: "canvas", space_id: boardSpace }), note("here", { space_id: "sp-me" }),
-    note("shared", { space_id: "sp-all" }), note("unknown", { space_id: "sp-gone" }),
-  ] } });
-
-  it("say which space they are in; a note in the board's space says nothing", () => {
-    seed("sp-me");
-    render(<CanvasNotePicker canvasId="board" onAdd={vi.fn()} onAdded={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "here" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "shared Everyone" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "unknown Shared space" })).toBeTruthy();
-  });
-
-  it("a tag's board (no space) marks none: its cards come from every space", () => {
-    seed(null);
-    render(<CanvasNotePicker canvasId="board" onAdd={vi.fn()} onAdded={vi.fn()} onClose={vi.fn()} />);
-    for (const name of ["here", "shared", "unknown"]) expect(screen.getByRole("button", { name })).toBeTruthy();
   });
 });

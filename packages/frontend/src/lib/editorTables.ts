@@ -6,6 +6,7 @@ import { editorFocused, type EmbedContext } from "./editorEmbeds";
 import { redrawRegions, regionsToRedo } from "./editorRegions";
 import { mountNoteText } from "./embedDom";
 import { t } from "./i18n";
+import { isImeComposing } from "./keys";
 import "../styles/previewTable.css"; // the preview's table rules, which the drawn table borrows
 
 // GFM pipe tables in the editor: a table the caret is not in is drawn as a
@@ -126,7 +127,7 @@ class TableWidget extends WidgetType {
       view.focus();
     };
     edit.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openAt(cellOffset(this.source.split("\n")[0]!, 0), e.clientY); });
-    edit.addEventListener("keydown", (e) => { if (e.isComposing) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openAt(cellOffset(this.source.split("\n")[0]!, 0)); } });
+    edit.addEventListener("keydown", (e) => { if (isImeComposing(e)) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openAt(cellOffset(this.source.split("\n")[0]!, 0)); } });
     // Neither a press nor the focus it would bring moves the editor's caret; the press itself opens the text.
     el.addEventListener("mousedown", (e) => { if (!(e.target instanceof Element && e.target.closest("a"))) e.preventDefault(); });
     el.addEventListener("click", (e) => {

@@ -6,7 +6,7 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const api = vi.hoisted(() => ({
@@ -211,6 +211,19 @@ describe("time running out and 「做了什麼？」", () => {
     expect(api.end.mock.calls[0]![1]).toMatchObject({ note: "寫完第二段", toDiary: true, toTask: false });
     await waitFor(() => expect(getAppState().toasts.map((toast) => toast.message)).toContain("Focus ended. Your sentence is in today's journal."));
     expect(screen.queryByRole("region", { name: "Focus timer" })).toBeNull();
+  });
+
+  it("the Enter that picks an IME candidate does not finish; a plain Enter does", async () => {
+    api.end.mockResolvedValue({ status: "accepted", where: "server", value: { ...running(), ended_at: START, written: { diary: true, task: true } } });
+    const sheet = await runningUntilTimeIsUp();
+    const box = within(sheet).getByRole("textbox", { name: "What did you get done?", hidden: true });
+    fireEvent.change(box, { target: { value: "寫完第二段" } });
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 }); // Safari: the composition has already ended
+    expect(api.end).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 13 });
+    await waitFor(() => expect(api.end).toHaveBeenCalledTimes(1));
+    expect(api.end.mock.calls[0]![1]).toMatchObject({ note: "寫完第二段" });
   });
 
   it("the end is when time ran out, not when the person got to the sheet", async () => {

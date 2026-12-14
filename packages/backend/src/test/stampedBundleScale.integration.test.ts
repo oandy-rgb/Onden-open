@@ -107,6 +107,23 @@ async function forgetStatistics(): Promise<void> {
   await q(`UPDATE pg_class SET reltuples = -1, relpages = 0 WHERE relname = ANY($1::text[]) AND relnamespace = 'public'::regnamespace AND relkind = 'r'`, [BUNDLE_READ_TABLES]);
 }
 
+/** A sender for the tests that count what the read analyzes: a node whose tables the server's autovacuum leaves alone. On a real Postgres an autovacuum worker
+ *  visits a node's database on its own and, after a write past its line, vacuums and analyzes the table, holding its SHARE UPDATE EXCLUSIVE lock: the read's
+ *  `ANALYZE (SKIP_LOCKED)` then skips that table (lists it, analyzes nothing: spine/senderStatistics.ts), and the worker's analysis is counted in
+ *  `autoanalyze_count`, not `analyze_count`, or lands before the read and the table is no longer stale (measured on a real Postgres with autovacuum_naptime 1s:
+ *  "node_attributes: expected +0 to be 1" in 3 of 40 runs, each with an autovacuum and an autoanalyze of node_attributes between the two counts; a second
+ *  session holding that lock during the read gives the same failure every time). It is also the desktop's and the browser's case: PGlite has no autovacuum. */
+async function senderWithoutAutovacuum(): Promise<RealNode> {
+  const node = await openNode("a");
+  open.push(node);
+  await onNode(node, async () => {
+    for (const { t } of (await q<{ t: string }>(`SELECT quote_ident(relname) AS t FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace`)).rows) {
+      await q(`ALTER TABLE ${t} SET (autovacuum_enabled = false)`);
+    }
+  });
+  return node;
+}
+
 // The bound: four times the stamps read at most 4 × 1.15 times the rows (linear, with room for the fixed part of a run). Time is printed, never asserted: on a shared
 // machine the wall clock and even this thread's CPU time stretched under a parallel suite (the CPU ratio was 5.25 and 5.29 in two runs of five, alone 4.07), with the same work.
 const MAX_ROWS_RATIO = 4 * 1.15;
@@ -156,8 +173,7 @@ describe.skipIf(!isTestDb)("the cost of reading and taking a bundle grows in pro
 
   // Statistics a server keeps current (autovacuum's line not passed): the read analyzes nothing, so a server's read costs what it did before.
   it("a sender whose statistics are current analyzes nothing before it reads", async () => {
-    const na = await openNode("a");
-    open.push(na);
+    const na = await senderWithoutAutovacuum();
     await buildSourceWorld(na);
     // current = analyzed after every change was counted: a count a connection sends after the ANALYZE (seconds after its write: helpers/statisticsOfEveryConnection.ts) would read as a change since it (#1991)
     await onNode(na, () => awaitCountsOfEveryConnection());
@@ -168,8 +184,7 @@ describe.skipIf(!isTestDb)("the cost of reading and taking a bundle grows in pro
   // The other direction (review of PR #1996, point 2): statistics current, then far more than autovacuum's line written to some tables. Each of those, and
   // only those, is analyzed before the read, exactly once (the database's own count of analyses), and nothing is stale after.
   it("a sender whose statistics are stale analyzes each stale table exactly once before it reads, and no other", async () => {
-    const na = await openNode("a");
-    open.push(na);
+    const na = await senderWithoutAutovacuum();
     const world = await buildSourceWorld(na);
     await onNode(na, () => awaitCountsOfEveryConnection());
     await onNode(na, () => q(`ANALYZE`));
@@ -197,8 +212,7 @@ describe.skipIf(!isTestDb)("the cost of reading and taking a bundle grows in pro
   // 0 after, and the same after a killed process) and PostgreSQL after an unclean shutdown. Analyzed once while small, then grown, then the counts lost (pg_stat_reset: what
   // a reopen leaves): the table's size against the pages of its last analysis still says it changed, and the read analyzes it.
   it("a sender analyzed while small that grew, after its change counts were lost (a reopen): the tables that grew are analyzed before the read", async () => {
-    const na = await openNode("a");
-    open.push(na);
+    const na = await senderWithoutAutovacuum();
     const world = await buildSourceWorld(na);
     await onNode(na, () => q(`ANALYZE`));
     await onNode(na, () => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => {

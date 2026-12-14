@@ -19,6 +19,7 @@
     "test:real-pg": "node scripts/realPostgresTests.mjs",
     "test:isolated": "bash scripts/test-isolated.sh",
     "test:props": "vitest run src/test/properties",
+    "test:stepwise:long": "ONDEN_STEPWISE_LENGTH=4 vitest run src/test/stampedDbVsModelExhaustive.integration.test.ts",
     "test:props:long": "S=${PROPS_SEED:-$(date +%Y%m%d)}; echo \"PROPS_SEED=$S (replay: PROPS_SEED=$S PROPS_RUNS=5000)\"; PROPS_SEED=$S PROPS_RUNS=5000 vitest run src/test/properties",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",

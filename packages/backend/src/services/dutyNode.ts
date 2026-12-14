@@ -4,7 +4,8 @@
 //
 //   onlyOnDuty(run)    wrap a job's pass: it runs only while this node is on duty (modules/rss/fetch.ts, modules/external_calendars/refresh.ts,
 //                      modules/tasks/pushReminders.ts, modules/tasks/scheduler.ts). Asked at every pass, so a node that hands the duty over stops at its next pass.
-//   onDuty()           the rule (below), which onlyOnDuty asks
+//   onDuty()           the rule (below), which onlyOnDuty asks, and so does the outbox's drain for the effects that leave this node (services/outbox.ts
+//                      `onDutyOnly`: the GitHub backup push): pending while off duty, sent once on duty again
 //   dutyState(owner)   what the owner's screen says (@onden/markdown/contract PeerDuty)
 //   takeDuty(owner, here)   on a desktop: 「改在這台跑」 (true) or 「改回伺服器」 (false)
 //   takeDutyBack(owner, id) on the centre: 「改回這台伺服器跑」, for a device that holds the duty and will not say otherwise (below)
@@ -30,7 +31,7 @@ import { requireOwnerPerson } from "../spine/authority.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { CodedStatusError } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
-import { peerTransportOn } from "./peerAdmission.js";
+import { peerTransportOn } from "./peerTransportSwitch.js";
 import { getWorkspaceId } from "./workspaceId.js";
 
 
@@ -51,7 +52,7 @@ function holderOf(rows: DutyRow[]): { onDuty: boolean; device: DutyRow | null; h
 
 /** Whether this node runs the jobs with outside effects now (the rule at the top). One small read.
  *    if (!(await onDuty())) return; */
-async function onDuty(): Promise<boolean> {
+export async function onDuty(): Promise<boolean> {
   if (!peerTransportOn()) return true;
   return holderOf(await dutyRows()).onDuty;
 }

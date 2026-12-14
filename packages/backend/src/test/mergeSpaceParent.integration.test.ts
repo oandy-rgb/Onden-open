@@ -649,6 +649,36 @@ describe.skipIf(!isTestDb)("a note's space follows its tree (migration 218)", ()
     }, 300_000);
   }
 
+  // Issue #2287 on the database: the 4.9 view (dbRows.ts orphansOf) reads the tree the space follows, after the 4.10 cut. F and Y at the top of S1, C under F.
+  // A moves Y under C; B, not having seen it, moves C under Y (later) and deletes F for good (on B, C is no longer under F: only F goes). Each node takes
+  // the other's bundle: the merged parents are a loop (Y under C, C under Y), the cut puts C back under F, which went. So C, and Y under it, sit under a
+  // note deleted for good: the node that takes C names C, the node that takes Y names Y. Walking the merged parents (the loop), neither was named.
+  it("issue #2287: a note the cut of a loop puts back under a note deleted for good, and the note under it, are named by the 4.9 view on the node that takes them", async () => {
+    const { a, b, ids, world, nodes } = await pair(async (p) => {
+      const f = await note(p, "F");
+      return { f, c: await note(p, "C", { parent_id: f }), y: await note(p, "Y") };
+    });
+    try {
+      await onNode(a.node, () => reparent(a, "A: Y under C", ids.y!, ids.c!));
+      await new Promise((r) => setTimeout(r, 5));
+      await onNode(b.node, async () => {
+        await reparent(b, "B: C under Y", ids.c!, ids.y!);
+        await b.call("DELETE", `/api/nodes/${ids.f}`);
+        const preview = await b.call("GET", `/api/nodes/${ids.f}/purge-preview`);
+        expect(preview.ids ?? [ids.f], "on B, C is no longer under F").toEqual([ids.f]);
+        await b.call("POST", `/api/nodes/${ids.f}/purge`, { expected_ids: preview.ids ?? [ids.f] });
+      });
+      const atA = await take(a, await bundleFor(b, a));
+      expect(atA.orphaned, "A takes C's move and F's delete").toEqual([{ note: ids.c, trashedWith: ids.f }]);
+      const atB = await take(b, await bundleFor(a, b));
+      expect(atB.orphaned, "B takes Y's move").toEqual([{ note: ids.y, trashedWith: ids.f }]);
+      expect((await settle(a, b)).refusals).toEqual([]);
+      // parent_id keeps the loop as merged (the cut is a view); both are in the space F was shown in, the space of the tree after the cut
+      for (const p of [a, b]) expect(await shows(p, ids, world), p.name).toEqual({ f: "gone", c: "under y in S1", y: "under c in S1" });
+      await expectSame(a, b);
+    } finally { for (const n of nodes) await n.close().catch(() => undefined); }
+  }, 300_000);
+
   // Review of PR #1907, round 3, point 1 (the late child). F at the top of S1. A moves F to S2, trashes it and deletes it for good; B, offline, made K under F
   // (on B, F is still in S1). K's parent is gone on both nodes once they exchange: K is at the top, in the space F was shown in when it went (S2: K was under F,
   // and F was moved there), on both nodes, whichever bundle arrives first.

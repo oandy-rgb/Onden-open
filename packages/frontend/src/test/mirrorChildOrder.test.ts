@@ -7,6 +7,7 @@ import type { Bootstrap } from "../lib/api";
 
 const disk = vi.hoisted(() => ({ bytes: null as ArrayBuffer | null }));
 vi.mock("../lib/indexedDbStorage", () => ({
+  idbIsStale: async () => false,
   idbLoad: async () => disk.bytes,
   idbSave: async (bytes: ArrayBuffer) => { disk.bytes = bytes; },
 }));

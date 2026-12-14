@@ -43,6 +43,7 @@ import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import type { RestoreReport } from "@onden/contract";
+import { namingNotesFollow } from "../services/spaces.js";
 
 registerShippedModules();
 
@@ -140,7 +141,7 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     for (const [key, value] of [["_task_status", "done"], ["_task_deadline", "2026-11-05"]]) {
       await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1, $2, $3, $4, 'text', 'ui')`, [ws, ids.Child, key, value]);
     }
-    ids.Task = await createTaskNode({ workspaceId: ws, actor: solo, hostId: ids.Parent!, title: `Task ${stamp}`, when: "2026-11-01" });
+    ids.Task = await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId: ws, actor: solo, hostId: ids.Parent!, title: `Task ${stamp}`, when: "2026-11-01" });
     const zip = await backupOf(solo);
     return { stamp, solo, spaceA, ids, media, tagId, zip };
   }
@@ -205,6 +206,49 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     expect(undone).toEqual(expect.objectContaining({ restored: true }));
     expect((await notesIn(spaceB)).every((n) => n.deleted)).toBe(true);
     expect((await notesIn(spaceA)).filter((n) => !n.deleted).length).toBe(3);
+  });
+
+  // A4 (sync stage-1 inventory): since migration 265 a note's parent_id keeps the id its writer wrote, and a parent that is not here is read as
+  // none. Another device deleting the host note for good leaves this device's task naming it; a backup made then holds that task with a
+  // host that is nowhere. It must come back (as a task with no host, like one made in Tasks), not be skipped.
+  it("a task whose host note is no longer anywhere (deleted for good on another device) comes back as a task with no host, with its fields", async () => {
+    const fx = await buildFixture();
+    const goneHost = randomUUID();
+    await seedQ(`UPDATE content_nodes SET parent_id = $2 WHERE id = $1`, [fx.ids.Task, goneHost]);
+    const zip = await backupOf(fx.solo);
+    const space = await makeSpace(ws, `Hostless ${fx.stamp}`, [{ id: fx.solo.id, permission: "edit" }]);
+    const upload = await uploaded(fx.solo, zip);
+    const res = await apply(fx.solo, upload, space, "empty");
+    expect(res.status, await res.clone().text()).toBe(200);
+    const report = await res.json() as RestoreReport;
+    expect(report.skipped.tasks).toBe(0);
+    const restored = (await notesIn(space)).find((n) => n.title === `Task ${fx.stamp}`);
+    expect(restored).toBeDefined();
+    expect(restored!.parent_id).toBeNull();
+    expect(restored!.deleted).toBe(false);
+    expect((await q(`SELECT 1 FROM function_refs WHERE holder_node_id = $1 AND function_id = 'tasks'`, [restored!.id])).rowCount).toBe(1);
+    expect((await attributes(restored!.id))._task_when).toBe("2026-11-01");
+  });
+
+  it("negative control: a task whose host is not in the backup but is a note here still comes back under that host", async () => {
+    const fx = await buildFixture();
+    const space = await makeSpace(ws, `Host here ${fx.stamp}`, [{ id: fx.solo.id, permission: "edit" }]);
+    const hostHere = String((await createNote({ actor: fx.solo, workspaceId: ws, title: `Host here ${fx.stamp}`, markdown: "", spaceId: space, event: { uiContext: "test.restore" } })).node.id);
+    // The archive names the host here; it does not carry it (a backup another copy made of only this task's part).
+    const entries = zipEntries(fx.zip);
+    const taskPath = `.onden/notes/${fx.ids.Task}.json`;
+    const task = JSON.parse(entries.get(taskPath)!.toString("utf8")) as Record<string, unknown>;
+    // under an id this workspace does not hold, so the merge adds it rather than finding it unchanged
+    const copyId = randomUUID();
+    task.id = copyId;
+    task.parent_id = hostHere;
+    entries.delete(taskPath);
+    entries.set(`.onden/notes/${copyId}.json`, Buffer.from(JSON.stringify(task)));
+    const upload = await uploaded(fx.solo, rawZip([...entries].map(([name, data]) => ({ name, data }))));
+    const res = await apply(fx.solo, upload, space, "merge");
+    expect(res.status, await res.clone().text()).toBe(200);
+    const restored = (await notesIn(space)).filter((n) => n.title === `Task ${fx.stamp}` && !n.deleted);
+    expect(restored.map((n) => [n.id, n.parent_id])).toEqual([[copyId, hostHere]]);
   });
 
   it("an older backup whose tasks carry the tasks tag: the tag is not restored, the tasks come back as tasks", async () => {

@@ -7,7 +7,10 @@
 //      may see; title equal to / starting with the text first);
 //   2. when the network is down or the request fails for a retryable reason,
 //      this device's own index (localCopy.search, same title-first order), with
-//      #tag filtered from the store; key:value cannot be, which the outcome says;
+//      #tag filtered from the store; key:value cannot be, which the outcome says.
+//      A page whose backend is in this browser (lib/hostCapabilities.ts
+//      "deviceSync") asks it with no network (backendReachable), and has no
+//      index of its own: the loaded notes stand in for it (localRows);
 //   3. when that source found nothing, a typo-tolerant match over the loaded
 //      notes (Fuse.js);
 //   4. online with semantic search on and plain text in the query: a few notes
@@ -16,7 +19,9 @@
 // The query syntax is @onden/markdown parseSearchQuery, the parser the server
 // itself uses.
 
-import { isBrowserOnline } from "../browserNetwork";
+import { backendReachable } from "../browserNetwork";
+import { hostCan } from "../hostCapabilities";
+import { containsTitle } from "../noteSearch";
 import { loadFuse } from "../lazyFuse";
 import { parseSearchQuery, type Snippet } from "@onden/markdown";
 import { api, type ContentNode } from "../api";
@@ -50,9 +55,10 @@ const RESULT_LIMIT = 30;
 
 export async function searchNotes(query: string, { signal }: { signal?: AbortSignal } = {}): Promise<NoteSearchOutcome> {
   const parsed = parseSearchQuery(query);
-  const online = isBrowserOnline();
+  const online = backendReachable();
   // The server answers no text shorter than two characters (routes/nodes.ts);
-  // one Chinese character is a real search, so this device's index takes it.
+  // one Chinese character is a real search, so this device's index takes it
+  // (a page with none: the loaded notes, localRows).
   const tooShortForServer = query.trim().length < 2;
   if (tooShortForServer && parsed.text) {
     return { rows: await localRows(parsed), offline: false, fieldFilterSkipped: false };
@@ -128,11 +134,19 @@ async function localRows(parsed: Parsed): Promise<NoteSearchRow[]> {
   }
   // The mirror holds no task rows; a note hidden from the tree stays findable, as on the server.
   // A failing local index is a failed search (neither door has an answer), not "no results".
-  const hits = await localCopy.search(parsed.text);
+  // A page whose notes the backend in this browser keeps has no index here (no local copy): the loaded notes stand in
+  // for it, the text anywhere in the title first, then in the body (a body not loaded is not searched).
+  const hits = hostCan("deviceSync") ? loadedHits(parsed.text, candidates) : await localCopy.search(parsed.text);
   return hits.flatMap(({ id, snippet }) => {
     const node = byId.get(id);
     return node ? [toRow(node, snippet)] : [];
   }).slice(0, RESULT_LIMIT);
+}
+
+/** The loaded notes holding `text` (lib/noteSearch.ts containsTitle), in the title first, then in the body. */
+function loadedHits(text: string, candidates: readonly ContentNode[]): { id: string; snippet: null }[] {
+  const has = (value: string | null | undefined) => containsTitle(text, value ?? "") !== null;
+  return [...candidates.filter((node) => has(node.title)), ...candidates.filter((node) => !has(node.title) && has(node.markdown))].map((node) => ({ id: node.id, snippet: null }));
 }
 
 /** Typo-tolerant match (Fuse.js) over the loaded notes, for what the exact

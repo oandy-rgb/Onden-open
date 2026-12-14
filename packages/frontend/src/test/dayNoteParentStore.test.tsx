@@ -28,7 +28,7 @@ vi.mock("../lib/spacesState", async (original) => ({
 const created = vi.hoisted(() => vi.fn());
 vi.mock("../lib/data/noteWriter", async (original) => ({
   ...await original<typeof import("../lib/data/noteWriter")>(),
-  makeNoteWriter: () => ({ create: async (n: { id: string }) => { created(n); return { node: n, deduped: false, status: "synced" }; } }),
+  makeNoteWriter: () => ({ create: async (n: { id: string }) => { created(n); return { node: n, deduped: false, status: "accepted" }; } }),
 }));
 
 beforeEach(async () => {

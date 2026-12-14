@@ -23,6 +23,9 @@ export { TASKS_MODULE_ID };
 export const TASK_TAG_NAME = "task";
 /** The reserved `_task_*` attribute keys (@onden/markdown TASK_ATTR, shared with the app). */
 export const K = TASK_ATTR;
+/** On a task line's task that two devices each made for one paragraph (its twin): the task it is one with, written by the save that ended the anchors unit's
+ *  two heads (modules/tasks/blockTasks.ts). Replicated. services/tasksStore.ts reads a pair as one task. */
+export const TWIN_OF_KEY = "_twin_of";
 
 /** The function id a task node references (the module id, as the tag-level function has). */
 export const TASK_FUNCTION_ID = TASKS_MODULE_ID;

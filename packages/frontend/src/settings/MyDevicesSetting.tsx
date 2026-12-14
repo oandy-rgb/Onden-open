@@ -3,12 +3,14 @@
 // docs/architecture/proposals/own-node-transport-2026-11-22.md §3.5, §5.2). Shown only where the server answers the list (the feature switched on), to the owner.
 // When a computer holds the jobs with outside effects, 「改回這台伺服器跑」 takes them back here (services/dutyNode.ts takeDutyBack).
 // Removing waits for the server's answer before the row goes; a refusal keeps the row and says why in plain words (lib/serverErrors.ts through ApiError.message).
+// On one of the owner's devices the same list is the server's, asked through this device, and removing one there asks for the owner's password of the server.
 
 import { useEffect, useState } from "react";
 import { ApiError } from "../lib/api";
 import { loadPeerWaysBack, peerPairing, type Duty, type MyDevice } from "../lib/data";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { useT } from "../lib/i18n";
+import { hostCan } from "../lib/hostCapabilities";
 import { deviceSentence } from "../lib/peerStatus";
 import { confirmDialog } from "../components/ConfirmDialog";
 import EmptyState from "../components/EmptyState";
@@ -24,13 +26,19 @@ export function MyDevicesSetting() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // one of the owner's devices (lib/hostCapabilities.ts "deviceSync"): the list is the server's, asked through this device; removing one there needs the
+  // owner's password of the server (local-node-account-mode §10, question 2). Renaming and the jobs stay on the server's page.
+  const onDevice = hostCan("deviceSync");
+  const [removing, setRemoving] = useState<MyDevice | null>(null);
+  const [password, setPassword] = useState("");
   const kindLabel = (kind: MyDevice["kind"]) => (kind === "desktop" ? tr("Desktop app") : kind === "browser" ? tr("Browser version") : tr("Server"));
   const plain = (error: unknown) => (error instanceof ApiError ? error.message : tr("Your server could not be reached. Try again."));
 
   useEffect(() => {
     let live = true;
-    peerPairing.listDevices().then((list) => { if (live) setDevices(list); }, (error: unknown) => { if (live) { setDevices([]); setProblem(plain(error)); } });
-    loadPeerWaysBack().then((ways) => ways.duty()).then((d) => { if (live) setDuty(d); }, () => undefined);
+    (onDevice ? peerPairing.hubDevices() : peerPairing.listDevices())
+      .then((list) => { if (live) setDevices(list); }, (error: unknown) => { if (live) { setDevices([]); setProblem(plain(error)); } });
+    if (!onDevice) loadPeerWaysBack().then((ways) => ways.duty()).then((d) => { if (live) setDuty(d); }, () => undefined);
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once when the row opens; `plain` only words an error
   }, []);
@@ -65,11 +73,12 @@ export function MyDevicesSetting() {
 
   const remove = async (device: MyDevice) => {
     const sure = await confirmDialog(
-      tr("“{name}” stops syncing with your server, and nothing it sends is taken any more. What is on it stays there. To sync it again later, it joins again from the start.", { name: device.name }),
+      `${tr("“{name}” stops syncing with your server, and nothing it sends is taken any more. What is on it stays there. To sync it again later, it joins again from the start.", { name: device.name })}${onDevice ? ` ${tr("If it is this device, this device stops syncing too, and what is not sent from it yet stays only here.")}` : ""}`,
       { title: tr("Remove this device?"), confirmLabel: tr("Remove"), danger: true },
     );
     if (!sure) return;
     setProblem(null);
+    if (onDevice) { setPassword(""); setRemoving(device); return; }
     try {
       await peerPairing.removeDevice(device.id);
       setDevices((list) => list?.filter((d) => d.id !== device.id) ?? null);
@@ -78,11 +87,25 @@ export function MyDevicesSetting() {
     }
   };
 
+  // waits for the server's answer; a wrong password keeps the dialog open and says so, and the password is never kept
+  const removeOnServer = async () => {
+    if (!removing) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await peerPairing.removeHubDevice(removing.id, password);
+      setDevices((list) => list?.filter((d) => d.id !== removing.id) ?? null);
+      setRemoving(null);
+    } catch (error) {
+      setProblem(plain(error));
+    } finally { setPassword(""); setBusy(false); }
+  };
+
   return (
     <DataRow
       title={tr("My devices")}
-      hint={tr("This server holds all your notes. The computers you added sync with it.")}
-      note={tr("To add a computer, open “Join your devices” on it and scan the code it shows with this phone. This phone is not a full copy: it follows the server.")}
+      hint={onDevice ? tr("Your server holds all your notes. These are the devices that sync with it, as your server lists them.") : tr("This server holds all your notes. The computers you added sync with it.")}
+      note={onDevice ? tr("Removing a device here asks for your password of your server.") : tr("To add a computer, open “Join your devices” on it and scan the code it shows with this phone. This phone is not a full copy: it follows the server.")}
     >
       <ul className="my-devices" aria-label={tr("My devices")}>
         {devices.length === 0 && <EmptyState size="inline" as="li" title={tr("No computer is added yet.")} />}
@@ -93,7 +116,7 @@ export function MyDevicesSetting() {
               <p className="my-devices-status">{deviceSentence(device)}</p>
             </div>
             <div className="my-devices-actions">
-              <Button type="button" variant="secondary" onClick={() => { setRenaming(device); setName(device.name); setProblem(null); }}>{tr("Rename")}</Button>
+              {!onDevice && <Button type="button" variant="secondary" onClick={() => { setRenaming(device); setName(device.name); setProblem(null); }}>{tr("Rename")}</Button>}
               <Button type="button" variant="secondary" onClick={() => void remove(device)}>{tr("Remove this device…")}</Button>
             </div>
           </li>
@@ -107,7 +130,24 @@ export function MyDevicesSetting() {
           </div>
         </div>
       )}
-      {problem && !renaming && <FieldError>{problem}</FieldError>}
+      {problem && !renaming && !removing && <FieldError>{problem}</FieldError>}
+      {removing && (
+        <Modal label={tr("Remove this device?")} busy={busy} onClose={() => { setRemoving(null); setPassword(""); }}>
+          <div className="join-devices">
+            <h3 className="join-devices-title">{tr("Remove this device?")}</h3>
+            <p>{tr("Type your password of your server to remove “{name}” there.", { name: removing.name })}</p>
+            <label className="join-devices-field">
+              <span>{tr("Password")}</span>
+              <TextField type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+            </label>
+            {problem && <FieldError>{problem}</FieldError>}
+            <div className="join-devices-actions">
+              <Button type="button" variant="danger" onClick={() => void removeOnServer()} disabled={busy || password.length === 0}>{tr("Remove")}</Button>
+              <Button type="button" variant="secondary" onClick={() => { setRemoving(null); setPassword(""); }} disabled={busy}>{tr("Cancel")}</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {renaming && (
         <Modal label={tr("Rename this device")} busy={busy} onClose={() => setRenaming(null)}>
           <div className="join-devices">

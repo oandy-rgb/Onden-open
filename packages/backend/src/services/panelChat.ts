@@ -13,7 +13,9 @@
 //   clearPanelChat(ws, nodeId, { actor })    → 「清除這段對話」 (the sessions stay, for cost and history)
 import { BLOCK_ID, isUuid, splitWikilink, wikilinkBodies, wikilinkTarget } from "@onden/markdown";
 import { noteHoldsBlock } from "./blockRefLookup.js";
-import { q, withTransaction } from "../db.js";
+import { withTransaction } from "../db.js";
+import { db, numberedSql } from "../dbKysely.js";
+import { sql } from "kysely";
 import type { ActorCtx } from "../types.js";
 import { AgentSessionError } from "./agentSessionError.js";
 import { mentionablesFor, type AgentSession } from "./agentSessions.js";
@@ -56,9 +58,7 @@ async function checkedScope(workspaceId: string, actor: ActorCtx, note: { id: st
     if (!(await canReadNode(actor, id))) throw new AgentSessionError("not_found", "a note in the scope cannot be read", 404);
   }
   if (noteIds.length > 0) {
-    const same = await q<{ n: number }>(
-      `SELECT count(*)::int AS n FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND space_id = $3 AND ${liveNodeSql()}`,
-      [workspaceId, noteIds, note.space_id]);
+    const same = await sql<{ n: number }>`SELECT count(*)::int AS n FROM content_nodes WHERE workspace_id = ${workspaceId} AND id = ANY(${noteIds}::uuid[]) AND space_id = ${note.space_id} AND ${sql.raw(liveNodeSql())}`.execute(db);
     if (same.rows[0]!.n !== noteIds.length) throw new AgentSessionError("scope_other_space", "the AI works in one space at a time: add notes from this note's space", 422);
   }
   for (const id of tagIds) {
@@ -69,10 +69,11 @@ async function checkedScope(workspaceId: string, actor: ActorCtx, note: { id: st
 
 /** The last turn of this person's conversation about the note (the new turn follows it). */
 async function lastTurnId(workspaceId: string, nodeId: string, actorId: string): Promise<string | null> {
-  return (await q<{ id: string }>(
-    `SELECT id::text FROM agent_sessions
-      WHERE workspace_id = $1 AND node_id = $2 AND initiator_id = $3 AND kind = 'panel_chat' AND chat_cleared_at IS NULL
-      ORDER BY created_at DESC, id LIMIT 1`, [workspaceId, nodeId, actorId])).rows[0]?.id ?? null;
+  // `id::text`: the tie-break orders by the text, as the statement always has.
+  return (await db.selectFrom("agent_sessions").select(sql<string>`id::text`.as("id"))
+    .where("workspace_id", "=", workspaceId).where("node_id", "=", nodeId).where("initiator_id", "=", actorId)
+    .where("kind", "=", "panel_chat").where("chat_cleared_at", "is", null)
+    .orderBy("created_at", "desc").orderBy("id").limit(1).executeTakeFirst())?.id ?? null;
 }
 
 export async function startPanelChat(
@@ -113,15 +114,16 @@ export function answerLinks(reply: string): Map<string, string | null> {
 
 export async function panelChatThread(workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx }): Promise<{ turns: ChatTurn[] }> {
   if (actor.tokenScope || !(await canReadNode(actor, nodeId))) throw new AgentSessionError("not_found", "note not found", 404);
-  const rows = (await q<Pick<AgentSession, "id" | "prompt" | "status" | "fail_code" | "reply_markdown" | "runtime" | "created_at"> & { agent_name: string | null; answerer_seen_at: Date | null; scope_node_ids: string[]; scope_tag_ids: string[] }>(
-    `SELECT * FROM (
+  // The newest THREAD_TURNS turns, shown oldest first.
+  const rows = (await sql<Pick<AgentSession, "id" | "prompt" | "status" | "fail_code" | "reply_markdown" | "runtime" | "created_at"> & { agent_name: string | null; answerer_seen_at: Date | null; scope_node_ids: string[]; scope_tag_ids: string[] }>`
+    SELECT * FROM (
         SELECT s.id::text, s.prompt, s.status, s.fail_code, s.reply_markdown, s.runtime, s.created_at, a.name AS agent_name, ar.runner_seen_at AS answerer_seen_at,
                s.scope_node_ids::text[] AS scope_node_ids, s.scope_tag_ids::text[] AS scope_tag_ids
           FROM agent_sessions s LEFT JOIN actors a ON a.id = s.agent_actor_id
           LEFT JOIN agent_runners ar ON ar.actor_id = s.agent_actor_id
-         WHERE s.workspace_id = $1 AND s.node_id = $2 AND s.initiator_id = $3 AND s.kind = 'panel_chat' AND s.chat_cleared_at IS NULL
-         ORDER BY s.created_at DESC, s.id DESC LIMIT ${THREAD_TURNS}) t
-      ORDER BY created_at, id`, [workspaceId, nodeId, actor.id])).rows;
+         WHERE s.workspace_id = ${workspaceId} AND s.node_id = ${nodeId} AND s.initiator_id = ${actor.id} AND s.kind = 'panel_chat' AND s.chat_cleared_at IS NULL
+         ORDER BY s.created_at DESC, s.id DESC LIMIT ${sql.raw(String(THREAD_TURNS))}) t
+      ORDER BY created_at, id`.execute(db)).rows;
   if (rows.length === 0) return { turns: [] };
   const ids = rows.map((r) => r.id);
 
@@ -129,13 +131,13 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
   const addedNotes = [...new Set(rows.flatMap((r) => r.scope_node_ids))];
   const noteParams: unknown[] = [workspaceId, addedNotes];
   const noteScope = readableScopeSql(actor, "n", noteParams);
-  const noteTitles = new Map((await q<{ id: string; title: string }>(
-    `SELECT n.id::text, n.title FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${liveNodeSql("n")} AND ${noteScope}`, noteParams)).rows.map((r) => [r.id, r.title]));
+  const noteTitles = new Map((await numberedSql<{ id: string; title: string }>(
+    `SELECT n.id::text, n.title FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${liveNodeSql("n")} AND ${noteScope}`, noteParams).execute(db)).rows.map((r) => [r.id, r.title]));
   const addedTags = [...new Set(rows.flatMap((r) => r.scope_tag_ids))];
   const tagNames = new Map<string, string>();
   for (const id of addedTags) {
     if (!(await canSeeTag(actor, id))) continue;
-    const name = (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE id = $1 AND workspace_id = $2 AND ${liveNodeSql()}`, [id, workspaceId])).rows[0]?.title;
+    const name = (await sql<{ title: string }>`SELECT title FROM content_nodes WHERE id = ${id} AND workspace_id = ${workspaceId} AND ${sql.raw(liveNodeSql())}`.execute(db)).rows[0]?.title;
     if (name) tagNames.set(id, name);
   }
 
@@ -158,19 +160,20 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
   if (allRead.size > 0) {
     const params: unknown[] = [workspaceId, [...allRead]];
     const scope = readableScopeSql(actor, "n", params);
-    for (const r of (await q<{ id: string; markdown: string }>(
-      `SELECT n.id::text, ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${liveNodeSql("n")} AND ${scope}`, params)).rows) {
+    for (const r of (await numberedSql<{ id: string; markdown: string }>(
+      `SELECT n.id::text, ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${liveNodeSql("n")} AND ${scope}`, params).execute(db)).rows) {
       bodies.set(r.id, r.markdown);
     }
   }
 
-  const counts = await q<{ session_id: string; status: string; n: number }>(
-    `SELECT es.session_id::text, i.status, count(*)::int AS n
-       FROM ai_edit_suggestions es JOIN ai_edit_suggestion_items i ON i.suggestion_id = es.id
-      WHERE es.session_id = ANY($1::uuid[]) AND i.status IN ('accepted', 'rejected', 'pending') GROUP BY es.session_id, i.status`, [ids]);
-  const pendingItems = await q<{ session_id: string; suggestion_id: string; id: string }>(
-    `SELECT es.session_id::text, es.id::text AS suggestion_id, i.id::text FROM ai_edit_suggestions es JOIN ai_edit_suggestion_items i ON i.suggestion_id = es.id
-      WHERE es.session_id = ANY($1::uuid[]) AND i.status = 'pending' ORDER BY es.created_at, i.seq`, [ids]);
+  const ofTheseTurns = sql<boolean>`es.session_id = ANY(${ids}::uuid[])`;
+  const counts = await db.selectFrom("ai_edit_suggestions as es").innerJoin("ai_edit_suggestion_items as i", "i.suggestion_id", "es.id")
+    .select([sql<string>`es.session_id::text`.as("session_id"), "i.status", sql<number>`count(*)::int`.as("n")])
+    .where(ofTheseTurns).where("i.status", "in", ["accepted", "rejected", "pending"])
+    .groupBy(["es.session_id", "i.status"]).execute();
+  const pendingItems = await db.selectFrom("ai_edit_suggestions as es").innerJoin("ai_edit_suggestion_items as i", "i.suggestion_id", "es.id")
+    .select([sql<string>`es.session_id::text`.as("session_id"), sql<string>`es.id::text`.as("suggestion_id"), sql<string>`i.id::text`.as("id")])
+    .where(ofTheseTurns).where("i.status", "=", "pending").orderBy("es.created_at").orderBy("i.seq").execute();
 
   return {
     turns: await Promise.all(rows.map(async (r): Promise<ChatTurn> => {
@@ -181,7 +184,7 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
         return { node_id: s.node_id, title: s.title, block_id: real ? block : null };
       }));
       const c = { pending: 0, accepted: 0, rejected: 0 };
-      for (const row of counts.rows) if (row.session_id === r.id) c[row.status as keyof typeof c] = row.n;
+      for (const row of counts) if (row.session_id === r.id) c[row.status as keyof typeof c] = row.n;
       return {
         session_id: r.id, text: r.prompt, status: r.status, fail_code: r.fail_code, reply: r.reply_markdown, runtime: r.runtime,
         agent_name: r.agent_name, answerer_seen_at: r.answerer_seen_at ? new Date(r.answerer_seen_at).toISOString() : null, created_at: r.created_at,
@@ -190,7 +193,7 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
           tags: r.scope_tag_ids.flatMap((id) => (tagNames.has(id) ? [{ id, name: tagNames.get(id)! }] : [])),
         },
         sources, suggestions: c,
-        pending: pendingItems.rows.filter((p) => p.session_id === r.id).map((p) => ({ suggestion_id: p.suggestion_id, item_id: p.id })),
+        pending: pendingItems.filter((p) => p.session_id === r.id).map((p) => ({ suggestion_id: p.suggestion_id, item_id: p.id })),
       };
     })),
   };
@@ -204,15 +207,15 @@ export async function clearPanelChat(workspaceId: string, nodeId: string, { acto
   // The request's key is claimed with the clearing: a retry after a lost reply must not also clear what was asked since.
   return withIdempotencyClaim(workspaceId, (claim) => withTransaction(async () => {
     await claim();
-    const open = await q(
-      `SELECT 1 FROM agent_sessions WHERE workspace_id = $1 AND node_id = $2 AND initiator_id = $3 AND kind = 'panel_chat' AND chat_cleared_at IS NULL AND status = ANY($4::text[]) LIMIT 1`,
-      [workspaceId, nodeId, actor.id, OPEN]);
-    if (open.rows.length > 0) throw new AgentSessionError("chat_busy", "an answer is still being written: stop it first", 409);
-    const done = await q(
-      `UPDATE agent_sessions SET chat_cleared_at = now()
-        WHERE workspace_id = $1 AND node_id = $2 AND initiator_id = $3 AND kind = 'panel_chat' AND chat_cleared_at IS NULL`,
-      [workspaceId, nodeId, actor.id]);
-    return { cleared: done.rowCount ?? 0 };
+    const open = await db.selectFrom("agent_sessions").select(sql<number>`1`.as("one"))
+      .where("workspace_id", "=", workspaceId).where("node_id", "=", nodeId).where("initiator_id", "=", actor.id)
+      .where("kind", "=", "panel_chat").where("chat_cleared_at", "is", null).where(sql<boolean>`status = ANY(${OPEN}::text[])`)
+      .limit(1).execute();
+    if (open.length > 0) throw new AgentSessionError("chat_busy", "an answer is still being written: stop it first", 409);
+    const done = await db.updateTable("agent_sessions").set({ chat_cleared_at: sql`now()` })
+      .where("workspace_id", "=", workspaceId).where("node_id", "=", nodeId).where("initiator_id", "=", actor.id)
+      .where("kind", "=", "panel_chat").where("chat_cleared_at", "is", null).executeTakeFirst();
+    return { cleared: Number(done.numUpdatedRows) };
   }));
 }
 

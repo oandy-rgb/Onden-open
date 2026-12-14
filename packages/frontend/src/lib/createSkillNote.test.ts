@@ -13,8 +13,8 @@ vi.mock("./appStore", async (original) => {
   return { ...real, getAppState: vi.fn(real.getAppState), addToast: vi.fn() };
 });
 
-const created = (id = "n-1"): { status: "synced"; node: ContentNode } =>
-  ({ status: "synced", node: { id, title: "t", markdown: "", node_type: "content" } as ContentNode });
+const created = (id = "n-1"): { status: "accepted"; node: ContentNode } =>
+  ({ status: "accepted", node: { id, title: "t", markdown: "", node_type: "content" } as ContentNode });
 const state = (modules: string[] | undefined, tags: object[] = []) => vi.mocked(getAppState).mockReturnValue(
   { online: true, data: { workspace: modules ? { modules } : {}, tags } } as unknown as ReturnType<typeof getAppState>);
 

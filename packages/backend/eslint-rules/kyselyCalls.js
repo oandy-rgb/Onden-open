@@ -89,6 +89,8 @@ export function kyselyCalls(source, file = "file.ts") {
 
 /** Does the file read one of the tables that need a read policy through the typed builder? (the twin of require-read-gate.js readsNodes' text search) */
 export const kyselyReadsWatchedTable = (source) => kyselyCalls(source).some((c) => c.kind === "read" && WATCHED_READ_TABLES.has(c.table));
+/** Whether `source` reads `table` with the typed builder (selectFrom, a join, `from`). */
+export const kyselyReadsTable = (source, table) => kyselyCalls(source).some((c) => c.kind === "read" && c.table === table);
 
 /** Does the file write a table through the typed builder? (the twin of no-route-writes.js sqlWriteIn's text search) */
 export const kyselyWritesAny = (source) => kyselyCalls(source).some((c) => c.kind === "write");

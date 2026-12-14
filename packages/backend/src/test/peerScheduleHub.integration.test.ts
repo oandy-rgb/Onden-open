@@ -94,8 +94,8 @@ describe.skipIf(!isTestDatabase())("a scheduled exchange over HTTP: the server's
   it("a fault of this computer's own database (a SQLSTATE such as 57014) is thrown, not taken for a refusal: the schedule backs off (noteFault)", async () => {
     const ws = await getWorkspaceId();
     const fault = Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
-    const records = { read: async () => ({ hubNode: "c", ownNodeAtPairing: "d", turn: null, offered: null }), keepOffer: async () => {}, keepTurn: async () => {}, note: async () => {} };
-    const here = { nodeId: async () => "d", have: async () => ({}), read: async () => [], take: async () => { throw fault; }, now: () => Date.now() };
+    const records = { read: async () => ({ hubNode: "c", ownNodeAtPairing: "d", turn: null, offered: null }), keepOffer: async () => {}, keepTurn: async () => {}, note: async () => {}, keepCentreExchange: async () => {}, keepStuck: async () => {} };
+    const here = { nodeId: async () => "d", refuseIfIdKept: async () => {}, have: async () => ({}), read: async () => [], take: async () => { throw fault; }, now: () => Date.now() };
     const hub = { have: async () => { throw fault; }, pull: async () => [], push: async () => ({ stored: 0, advanced: {} }) };
     await expect(exchangeWithHub(ws, { hub, records, here })).rejects.toBe(fault);
   });

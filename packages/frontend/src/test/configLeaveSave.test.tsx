@@ -21,7 +21,7 @@ import { useSchemaDraft } from "../components/tagPage/structure/useSchemaDraft";
 import SiteBasicsSettings from "../modules/website/SiteBasicsSettings";
 import type { Tag } from "../lib/api";
 
-beforeEach(() => { vi.useFakeTimers(); spies.viewUpdate.mockResolvedValue({ status: "synced" }); spies.schemaUpdate.mockResolvedValue({ status: "synced" }); spies.saveSettings.mockResolvedValue({ status: "synced" }); });
+beforeEach(() => { vi.useFakeTimers(); spies.viewUpdate.mockResolvedValue({ status: "accepted" }); spies.schemaUpdate.mockResolvedValue({ status: "accepted" }); spies.saveSettings.mockResolvedValue({ status: "accepted" }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
 
 const hide = () => act(() => { window.dispatchEvent(new Event("pagehide")); });

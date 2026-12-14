@@ -2,7 +2,6 @@ import { ChevronDown, PanelLeft, PanelRight, PinOff, Search, Settings, SlidersHo
 import { Suspense, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAccountSession } from "../lib/accountSession";
 import SyncStatus, { useSyncTrouble, type SyncAction } from "./SyncStatus";
-import AccountPanel from "./AccountPanel";
 import ShellDialog from "./ShellDialog";
 import { useT } from "../lib/i18n";
 import type { AppMode as Mode } from "../hooks/useUiMode";
@@ -21,7 +20,10 @@ import { observeSize } from "../lib/observeSize";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { onWindow } from "../lib/globalEvents";
 import { requestSplitOpen, splitDrag } from "../lib/splitViewStore";
+import { loadAccountPanel } from "./lateShell";
 
+// The account sheet opens on a tap of the avatar: its panel (and its stylesheet) load then, and the sheet shows once they are here.
+const AccountPanel = lazyWithReload(loadAccountPanel);
 // 「接下來」 is a hint that may show a moment after the app: it and the day
 // timeline it reads load on use, outside the boot JS (check-boot-bundle).
 const NextUpTag = lazyWithReload(() => import("./NextUpTag"));
@@ -285,7 +287,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
         </span>
         <span className="user-name topbar-desktop-only">{session.user.name || session.user.email}</span>
       </Pressable>
-      {userMenuOpen && (
+      {userMenuOpen && <Suspense fallback={null}>
         <ShellDialog sheet className={classNames("account-dialog", phone && "account-rows")} label={t("Account")} busy={accountBusy} onClose={() => setUserMenuOpen(false)}>
           <SheetHeader title={t("Account")} closeDisabled={accountBusy} onClose={() => setUserMenuOpen(false)} />
           <AccountPanel onBusyChange={setAccountBusy} onOpenMembers={() => { setUserMenuOpen(false); onOpenMembers(); }}>
@@ -299,7 +301,7 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
             )}
           </AccountPanel>
         </ShellDialog>
-      )}
+      </Suspense>}
     </div>
   );
   return (

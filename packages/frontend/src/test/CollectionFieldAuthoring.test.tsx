@@ -21,7 +21,7 @@ vi.mock("../lib/data/writeQueue", async (original) => ({
   ...await original<typeof import("../lib/data/writeQueue")>(),
   submitWrite: async (r: { method: string; path: string; body: string | null }) => {
     submitted.calls.push({ method: r.method, path: r.path, body: JSON.parse(r.body ?? "{}") });
-    return { status: "synced", value: {} };
+    return { status: "accepted", where: "server", value: {} };
   },
 }));
 

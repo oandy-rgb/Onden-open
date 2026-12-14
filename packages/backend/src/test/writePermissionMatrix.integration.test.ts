@@ -236,6 +236,9 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/history/rewinds/:rewindId/undo": json((g) => ({ node_ids: [g.note] })),
   "POST /api/history/agent-runs/:runId/redo": json((g) => ({ node_ids: [g.note] })),
   "POST /api/history/agent-runs/:runId/undo": json((g) => ({ node_ids: [g.note] })),
+  // a rescue no one has (fillPath: ZERO_UUID): 404 rescue_not_found to everyone (noteRescueActions.integration.test.ts covers a real row and who may act on it)
+  "POST /api/history/rescues/:id/dismiss": none,
+  "POST /api/history/rescues/:id/save": json(() => ({ default_title: `wpm rescue ${STAMP}` })),
   "POST /api/inbox/:event_id/:decision{approve|reject}": none,
   "POST /api/inbox/approvals/:id/:decision{approve|reject}": none,
   "POST /api/inbox/batch": json((g) => ({ decision: "approve", event_ids: [g.event] })),
@@ -258,6 +261,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/nodes/:id/export-preview": json(() => ({ title: "wpm", markdown: "wpm" })),
   "POST /api/nodes/:id/promote": json(() => ({})),
   "POST /api/nodes/:id/purge": json((g) => ({ expected_ids: [g.trashed] })),
+  "POST /api/nodes/:id/put-back-into-day": json(() => ({ date: "2026-06-11", lines: "wpm" })),
   "POST /api/nodes/:id/suggested-links": json(() => ({})),
   "POST /api/nodes/:id/tasks": json(() => ({ title: "wpm" })),
   "POST /api/nodes/:id/undelete": none,
@@ -319,6 +323,10 @@ const BODY_FILL: Record<string, BodyFill> = {
   "DELETE /api/peer/devices/:id": none,
   // the jobs with outside effects back on this server (services/dutyNode.ts takeDutyBack): the owner's sign-in only, so every leg here is refused
   "POST /api/peer/devices/:id/duty-back": none,
+  // the owner's devices asked by one of them (services/peerAdmission.ts listMyDevicesForDevice, removeMyDeviceForDevice): a device credential only, so every
+  // leg here is refused; the device's own requests are in helpers/sweepWriteBodies.ts and peerPairing.integration.test.ts's route matrix
+  "POST /api/peer/owner-devices": json(() => ({})),
+  "POST /api/peer/owner-devices/:id/remove": json(() => ({ password: "not the password" })),
   "PUT /api/me/prefs/:key": json(() => ({ value: "x" })),
   "PUT /api/nodes/:id/attributes/:key": json(() => ({ value: "wpm", value_type: "text" })),
   "PUT /api/nodes/:id/position": json(() => ({ x: 1, y: 1 })),
@@ -483,6 +491,7 @@ const UNREACHED: Record<string, string> = {
   "POST /api/backup/restore/:id/apply": "needs the caller's own uploaded backup zip",
   "DELETE /api/backup/restore/:id": "needs the caller's own uploaded backup zip",
   "POST /api/events/:event_id/revert-conflict": "needs a recorded attribute conflict",
+  "POST /api/nodes/:id/put-back-into-day": "writes only the caller's OWN day note: `:id` is compared with the id the app derives for that day in the caller's personal space (dayNotes.ts putBackIntoDayNote), so another person's note answers 409 not_a_day_note before anything is read or written",
   "POST /api/mcp/sessions/:id/events": "agent-token endpoint on the agent's OWN session; a person gets 404 for any id",
   "POST /api/mcp/sessions/:id/finish": "agent-token endpoint on the agent's OWN session; a person gets 404 for any id",
   "POST /api/mcp/tools/:toolName": "the agent-token tool gateway; a person's session has no tools",

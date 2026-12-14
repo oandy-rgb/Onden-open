@@ -324,7 +324,7 @@ async function check(run: Run): Promise<string[]> {
 
   // 1 no acknowledged write is lost
   for (const rec of w.writes) {
-    const acknowledged = rec.status === "synced" || rec.status === "queued" || rec.status === "refused" || rec.status === "storage-error";
+    const acknowledged = rec.status === "accepted" || rec.status === "queued" || rec.status === "refused" || rec.status === "storage-error";
     const protectedAtExit = rec.keepalive || rec.leftUnanswered === true;
     if (!acknowledged && !protectedAtExit) continue;
     if (w.server.appliedNs.has(rec.n) || recovered.has(rec.n)) continue;

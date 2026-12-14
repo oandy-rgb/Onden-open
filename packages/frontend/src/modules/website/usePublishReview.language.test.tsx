@@ -20,7 +20,7 @@ const later: PublishPreview = { ...first, live: { snapshot_id: "s1", published_a
 const writerFor = (preview: PublishPreview) => ({
   previewPublish: vi.fn(async (_body: unknown) => preview),
   publish: vi.fn(async () => ({ url: "/site/" })),
-  saveSettings: vi.fn(async (_config: Record<string, unknown>) => ({ status: "synced" as const, value: { config: {}, chrome: null } })),
+  saveSettings: vi.fn(async (_config: Record<string, unknown>) => ({ status: "accepted" as const, where: "server" as const, value: { config: {}, chrome: null } })),
 });
 
 describe("the site's language on the first publish", () => {

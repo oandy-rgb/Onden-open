@@ -9,7 +9,7 @@ import { withTabLock } from "../webLock";
 import { isBrowserOnline } from "../browserNetwork";
 import { bumpPending, noteUnconfirmed, refreshPendingCount, settleUnconfirmed, STUCK_AFTER_ATTEMPTS, type SendFailureReason } from "./syncStatus";
 import { isSendingHere, sendingElsewhere, startSendingHere, stopSendingHere, whenSentElsewhere } from "./sendingHere";
-import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailureMessage, reportWriteFailure, isHandledNoteExists } from "./writeErrors";
+import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailureMessage, reportWriteFailure, isHandledNoteExists, notKeptWriteMessage } from "./writeErrors";
 import { onProtocolBlockChange } from "../protocolGate";
 import { refusedWriteOwed, refusedWriteStep, storageStep } from "./storageSteps";
 import { patchedBody, wholeBody, wholeFitsRequest, isPatchBaseUnknown } from "./patchedBody";
@@ -19,9 +19,36 @@ import { onAppResume } from "../appResume";
 import { serverTruth } from "./serverTruthLoad";
 import { accountStorageKey } from "../accountStorage";
 import { readSession, removeSession, SESSION_KEYS } from "../sessionPrefs";
+import { hostCan } from "../hostCapabilities";
 
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
-export type WriteResult<T> = { status: "synced"; value: T } | { status: "queued" };
+/** Who accepted a write: this device's backend (a page that is one of the owner's devices, lib/hostCapabilities.ts
+ *  "deviceSync"), or the server the page talks to. Whether it has reached the owner's server since is the device's one
+ *  state (browserApp/NodeNotice.tsx), never a write's; whether this device's commit counts as kept is hostCan("keepsSavesHere"). */
+type WriteAcceptedBy = "thisDevice" | "server";
+/** A write's acknowledgement, the only two there are (docs/agents/errors-and-saves.md 「保存確認」):
+ *  `accepted`: committed by `where`, `value` its answer; `queued`: the offline queue holds it durably and sends it later
+ *  (never on a page whose writes count on this device: it has no queue). Anything else is a thrown failure. */
+export type WriteResult<T> = { status: "accepted"; value: T; where: WriteAcceptedBy } | { status: "queued" };
+
+/** Whether a screen may tell this write as saved (created, renamed, 「已存成貼紙」…): the server accepted it, or this
+ *  device's backend did on a page whose storage the browser promised to keep (hostCan("keepsSavesHere"); owner 2026-12-13,
+ *  docs/agents/errors-and-saves.md 「保存確認」). A queued write is never "saved" (it has its own sentence). A writer's own
+ *  result shape that passes on only `status` (NoteResult, OpenedDayNote, an autosave state) has no `where`: on a page whose
+ *  writes count on this device every acceptance is this device's, elsewhere the server's.
+ *    savedFor(await submitWrite(request))   // true on a server page once accepted; on a localNode page only with the promise */
+export function savedFor(result: { status: string; where?: WriteAcceptedBy }): boolean {
+  if (result.status !== "accepted") return false;
+  const where = result.where ?? (hostCan("deviceSync") ? "thisDevice" : "server");
+  return where === "server" || hostCan("keepsSavesHere");
+}
+
+/** What a screen says about an acknowledged write: `saved` when it may be told as saved (savedFor), `queued` while the
+ *  offline queue holds it, otherwise the one sentence for a commit this browser did not promise to keep (notKeptWriteMessage). */
+export function writeAckMessage(result: { status: string; where?: WriteAcceptedBy }, saved: string, queued: string): string {
+  if (savedFor(result)) return saved;
+  return result.status === "queued" ? queued : notKeptWriteMessage();
+}
 export type WriteRequest = {
   method: WriteMethod;
   path: string;
@@ -46,7 +73,7 @@ export type OfflineQueueFailedDetail = Pick<WriteRequest, "method" | "path" | "b
  *  when the abandoned attempt did arrive. */
 export const WRITE_ATTEMPT_DEADLINE_MS = 25_000;
 
-async function sendWithDeadline<T>(path: string, init: RequestInit): Promise<T> {
+export async function sendWithDeadline<T>(path: string, init: RequestInit): Promise<T> {
   // A write that carries a value and the value it was made from goes out as a
   // patch (patchedBody.ts). If the server cannot give that base back it says
   // so, and the whole request follows once, under the same idempotency key.
@@ -147,9 +174,20 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
  *  put it on the wire from two tabs. The clock cannot tell which is which (pagehide of the old page runs after the new
  *  page's time origin), so each entry names the page load that made it and whether it was leaving. */
 async function adoptUnconfirmedWrites(): Promise<void> {
-  await adoptLegacyInFlight();
+  if (!hostCan("deviceSync")) await adoptLegacyInFlight();
   if (!prefsAvailable(PREFS.lostWrites)) return;
   const left = getRecoveryWrites().filter((write) => !write.rejection && !write.unpersisted && write.idemKey && adoptable(write));
+  // No queue on a page whose writes count on this device: what the last page left goes to this device's backend now, under
+  // its key (a second arrival is answered from the backend's record). A refusal turns the entry into a kept refusal
+  // (sendHere); any other failure leaves it, and what is after it, for the next page or the person's retry.
+  if (hostCan("deviceSync")) {
+    for (const write of left) {
+      try { await sendHere({ method: write.method, path: write.path, body: write.body }, write.idemKey!); }
+      catch (error) { if (classifyWriteFailure(error) === "rejected") continue; return; }
+      confirmRecoveredWrite(write.idemKey!);
+    }
+    return;
+  }
   const queued = left.length ? await getPendingWrites().catch(() => null) : [];
   if (!queued) return;
   for (const write of left) {
@@ -243,6 +281,8 @@ export function noteWriteStarted(): void { writeEpoch += 1; }
 export function recordWrite(request: WriteRequest & { idemKey: string }): Promise<boolean> {
   // From this call until the server answers, what the write acts on is not what the server holds (readStatus.ts).
   noteUnconfirmed(request);
+  // A page whose writes count on this device has no queue to record in: its backend's answer is the record (sendHere).
+  if (hostCan("deviceSync")) return Promise.resolve(false);
   const held = startSendingHere(request.idemKey);
   // Rows are written in the order recordWrite is CALLED (that is the queue's order, made_at): each waits for the one
   // before it. Waiting only for its own lock would not do: the spec orders the grants of one lock name, not of
@@ -282,6 +322,11 @@ export function submitWrite<T = unknown>(original: WriteRequest, options: { reco
   // if the page dies before acknowledgement, recovery offers the same key.
   if (original.init?.keepalive) rememberUnconfirmedWrite({ ...original, idemKey });
   const request = withoutOversizedKeepalive(original);
+  if (hostCan("deviceSync")) {
+    // A caller that recorded first (the write lifecycle) already marked it unconfirmed; recordWrite does only that here.
+    if (!options.recorded) void recordWrite({ ...request, idemKey });
+    return serialized(() => sendHere<T>(request, idemKey)).then((result) => { confirmRecoveredWrite(idemKey); return result; });
+  }
   const recorded = options.recorded ?? recordWrite({ ...request, idemKey });
   // This save's share of its write lock goes back exactly once: when its turn in the lane ends, or, should the lane
   // never run it (the lane's own lock refused), when it settles. A share left held would keep its row "this page's to
@@ -293,6 +338,24 @@ export function submitWrite<T = unknown>(original: WriteRequest, options: { reco
     finally { giveBack(); }
   }).finally(giveBack).then((result) => { confirmRecoveredWrite(idemKey); return result; });
 }
+
+/** A write on a page whose writes count on this device (lib/hostCapabilities.ts "deviceSync"): deviceWrite.ts sendHere, loaded
+ *  on the first write of such a page (no other page sends one, so it is not in the boot JS). Should its code not load, the write
+ *  was not saved on this device: kept in recovery under its key and a WriteStorageError, as when the backend gave no answer. */
+async function sendHere<T>(request: WriteRequest, idemKey: string): Promise<WriteResult<T>> {
+  let deviceWrite: typeof import("./deviceWrite");
+  try { deviceWrite = await import("./deviceWrite"); }
+  catch (error) {
+    rememberUnconfirmedWrite({ ...request, idemKey });
+    settleUnconfirmed(idemKey);
+    throw new WriteStorageError(error);
+  }
+  return deviceWrite.sendHere<T>(request, idemKey);
+}
+
+/** Fetches the code only a device page runs — its writes (deviceWrite.ts) and its local-copy answers (lib/localDbKeptByNode.ts) —
+ *  for lib/offlineWarmup, so a device page that goes offline before its first write still has them. */
+export const loadDeviceCode = () => Promise.all([import("./deviceWrite"), import("../localDbKeptByNode")]);
 
 /** Queued rows that are waiting for a drain: not those a live page is sending itself (this one: a save on its way,
  *  waiting for its turn in its lane; or another tab, by its write lock). Those are not work in the queue: their page
@@ -342,7 +405,7 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
       if (own) await clearPendingWrite(own.id, own.idem_key).catch(() => {});
       settleUnconfirmed(idemKey);
       await flushIfWaiting(idemKey);
-      return { status: "synced", value };
+      return { status: "accepted", value, where: "server" };
     } catch (error) {
       if (classifyWriteFailure(error) === "rejected") {
         if (!isHandledNoteExists(request, error)) {
@@ -404,7 +467,7 @@ export async function queueWrite(method: WriteMethod, path: string, body: string
  * result still means it is durable; failed persistence rejects the promise. */
 export async function sendOrQueue<T = unknown>(method: WriteMethod, path: string, body: string | null, init?: RequestInit, idemKey?: string | null): Promise<T | undefined> {
   const result = await submitWrite<T>({ method, path, body, init, idemKey });
-  return result.status === "synced" ? result.value : undefined;
+  return result.status === "accepted" ? result.value : undefined;
 }
 
 let drainInFlight: Promise<void> | null = null;

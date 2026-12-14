@@ -563,7 +563,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Other changes are being saved right now. Yours will be tried again automatically in a moment.": "現在有其他修改正在儲存，你的修改稍後會自動再試。",
   "This workspace is being filled from another device right now. Try again when that has finished.": "這個工作區正在從另一台裝置匯入資料，請等它完成後再試。",
   "Something went wrong on the server.": "伺服器發生錯誤。",
-  "A tag name can't contain “/”. To make a nested tag, create it first, then pick its parent tag in “Edit structure” on its tag page.": "標籤名稱不能包含「/」。要建立子標籤，請先建好標籤，再到它的標籤頁，在「編輯結構」選上層標籤。",
   "This version came from a backup or a workspace move and can't be undone as a change. Open the note's version list and restore that version instead.": "這個版本是從備份或搬家帶過來的，不能當成一次修改來復原。請到筆記的版本清單，直接還原那一版。",
   "This change was made on another of your devices and can't be undone here on its own. Open the note's version list and restore the version you want instead.": "這個修改是在你的另一台裝置上做的，不能在這裡單獨復原。請到筆記的版本清單，還原你要的那一版。",
   "The history needed to undo this is no longer available.": "復原所需的歷史紀錄已經不存在。",
@@ -700,7 +699,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "The Journal panel on the Tasks page (a page of its own while Tasks is off): a note for each day.": "「任務」頁的「日記」分頁（關掉任務時是自己的一頁）：每天一篇筆記。",
   "Quick captures and agenda tasks with no other place land on the day's note.": "沒有指定位置的快速捕捉和任務會放進當天的筆記。",
   "Makes one note per day, when you open or write to that day.": "打開或寫入某一天時，建立那天的筆記。",
-  "Spaces and members": "空間與成員",
   // ── 內建功能預設全開（2026-10-24）：開啟／關閉、第一次用先確認 ──
   "Turned on “{name}”": "已開啟「{name}」",
   "Turned off “{name}”; its data is kept": "已關閉「{name}」；資料都保留",
@@ -822,7 +820,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Draws as soon as it touches": "一碰就畫",
   "Follows the toolbar": "照工具列",
   "Only scrolls": "只捲動",
-  "Saving and signing out…": "正在儲存並登出…",
   "Checking connection…": "正在確認連線…",
   "Signing out…": "正在登出…",
   "Connected": "已連線",
@@ -852,4 +849,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "A note title can't be longer than 500 characters.": "筆記標題不能超過 500 個字元。",
   "The text contains a character that can't be saved (U+0000). Remove it and try again.": "文字中有無法儲存的字元（U+0000），請移除後再試。",
   "Still waiting for the server. You can keep using Onden; this ends with a result on its own.": "伺服器還沒有回應。你可以繼續使用 Onden，等到有結果會在這裡告訴你。",
+  "In this browser, which has not promised to keep it, and not yet sent to your server and other devices.": "修改在這個瀏覽器裡，但瀏覽器沒答應保留（可能被清掉），還沒送到伺服器與其他裝置。",
 };

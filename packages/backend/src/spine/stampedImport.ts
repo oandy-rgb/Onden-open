@@ -39,14 +39,14 @@ import { isSha256Hex, sha256Hex } from "../utils.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
 import { assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
-import { CARRIED_LABELS, UNIT_SOURCES, checkMergedRows, jsonSourceOf, localSlugsOf, mayKeepValue, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
-import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, type Have } from "./stampedBundle.js";
+import { CARRIED_LABELS, DISMISSED, UNIT_SOURCES, checkMergedRows, isDeleteHeld, jsonSourceOf, localSlugsOf, mayKeepValue, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
+import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, realignedLabels, type Have } from "./stampedBundle.js";
 import { assertInboxEmpty, clearInbox, firstInboxSegment, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
-import { carriedColumns, compareDigests, computeSnapshotDigest, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
+import { carriedColumns, columnsEmptyUntilAllIn, compareDigests, computeSnapshotDigest, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
 import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type SnapshotSpec } from "./snapshotTables.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 import { systemActorFor } from "./systemJobs.js";
-import { SYNC_DATA_SHAPE_VERSION } from "./syncDataShape.js";
+import { SYNC_DATA_SHAPE_VERSION, mergeRulesOfShapes } from "./syncDataShape.js";
 import { partsProblem, genProblem } from "./stampParts.js";
 import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem, shreddedKeyProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
@@ -264,15 +264,18 @@ const isText = (v: unknown) => v === null || typeof v === "string";
  *  text or null, or it says it has none (`valueless`, then no value); a stamp's `kept` is absent or null, `{ text }` with a text or null, or `{ none: true }`. */
 /** What a write knew beyond its `saw` (review of PR #1907, round 2, point 4): an object or nothing; the keys the merge reads have their form (`from`, the note a
  *  `parent` write moved it from, and `space`, the space a note that went for good was shown in (its tombstone, migration 218 section 8): an id as the database
- *  writes it, lower case, or null (the derivation casts it to uuid and matches it as text: round 3, point 4); `seen`, what a delete had seen: an object of
- *  whole numbers, as `saw`; `quiet`: true or false; `base`, the text a body write was made from (migration 250), recorded as its event's base_hash: a SHA-256 in
- *  lower-case hex, or null for none). `resent` is refused: no node sends a row again since generations (migration 262), and a shape-15 copy that did is no write
+ *  writes it, lower case, or null (the derivation casts it to uuid and matches it as text: round 3, point 4); `seen`, what a permanent delete had held: per unit
+ *  a `saw` (lifeMetaProblem checks a delete has this form), or on a creation over a row made afresh an object of whole numbers, as `saw`; `quiet`: true or false;
+ *  `base`, the text a body write was made from (migration 250), recorded as its event's base_hash: a SHA-256 in lower-case hex, or null for none; `on`, the notes a
+ *  creation of a hanging row hangs on, lifeMetaProblem checks; `parent_gen`, the generation of its parent a note's creation or `parent` write named (migration 297):
+ *  a whole number above 1). `resent` is refused: no node sends a row again since generations (migration 262), and a shape-15 copy that did is no write
  *  this node can hold. Any other key is kept as it came. */
 const isNoteIdText = (v: unknown): boolean => v === null || (typeof v === "string" && isUuid(v) && v === v.toLowerCase());
 const isMeta = (m: unknown): boolean => m === undefined || m === null || (isObject(m)
   && (!Object.hasOwn(m, "from") || isNoteIdText(m.from)) && (!Object.hasOwn(m, "space") || isNoteIdText(m.space))
-  && (!Object.hasOwn(m, "seen") || (m.seen !== undefined && isSaw(m.seen)))
+  && (!Object.hasOwn(m, "seen") || (m.seen !== undefined && (isSaw(m.seen) || isDeleteHeld(m.seen))))
   && (!Object.hasOwn(m, "quiet") || typeof m.quiet === "boolean")
+  && (!Object.hasOwn(m, "parent_gen") || (Number.isSafeInteger(m.parent_gen) && (m.parent_gen as number) > 1))
   && !Object.hasOwn(m, "resent")
   && (!Object.hasOwn(m, "base") || m.base === null || isSha256Hex(m.base)));
 const isWireHead = (h: unknown): boolean => isObject(h) && (h.value === undefined || isText(h.value))
@@ -309,6 +312,7 @@ async function storedPartsClash(workspaceId: string, stamps: Iterable<WireStamp>
  * RowSource.check).
  */
 function keptProblem(st: WireStamp): string | null {
+  if (st.field === DISMISSED) return setAsideProblem(st);
   const kept = st.kept;
   if (!kept || !("text" in kept)) return null;
   const src = UNIT_SOURCES.find((x) => x.label === st.label);
@@ -316,9 +320,45 @@ function keptProblem(st: WireStamp): string | null {
   return src.check?.row({ texts: { [st.field]: kept.text }, values: undefined, bodyLength: () => undefined }) ?? null;
 }
 
+/** What a row's life events say in their `meta`, at the door (a snapshot and a change bundle alike). A permanent delete (a tombstone of a row's `*`, the stamp or a
+ *  head) says what it held per unit (data shape 24: stampedMerge/life.ts `DeleteHeld`, migration 275), never one number per origin for the whole row (the form
+ *  before, which said more than was held); a creation over a row made afresh says what it was made over in that older form (rows.ts droppedBySeen), as before.
+ *  A creation of a row that hangs on notes may say which (`meta.on`, data shape 35, migration 296): one id or null per note it hangs on, in the slots of its
+ *  table's `hangsOn`, at least one id; on no other stamp. Null when it is in its form; otherwise what is wrong. */
+function lifeMetaProblem(st: WireStamp): string | null {
+  for (const w of [st, ...st.heads]) {
+    const m = w.meta as Record<string, unknown> | null | undefined;
+    if (!m || typeof m !== "object") continue;
+    if (st.field === "*" && w.deleted && Object.hasOwn(m, "seen") && !isDeleteHeld(m.seen)) return "what a permanent delete held is not said per unit";
+    if (Object.hasOwn(m, "on")) {
+      const src = UNIT_SOURCES.find((x) => x.label === st.label);
+      const on = m.on;
+      if (st.field !== "*" || w.deleted || !src?.hangsOn || src.goesWithNote) return "the notes a row hangs on are said by a creation of a row that hangs on notes only";
+      if (!Array.isArray(on) || on.length !== src.hangsOn.length || !on.every(isNoteIdText) || !on.some((n) => n !== null)) return "the notes a row hangs on are not one id per note it hangs on";
+    }
+  }
+  return null;
+}
+
+/** One set-aside's `meta` (stampedMerge/life.ts dismissMeta): `items`, at least one, each a generation (a whole number ≥ 1), a field of the row (not `*` nor
+ *  `*dismissed`) and what was set aside of it (a `saw`); `after`, the life events it came after, each `origin:seq`. */
+const isSetAsideMeta = (m: unknown): boolean => isObject(m) && Array.isArray(m.items) && m.items.length > 0
+  && m.items.every((d) => isObject(d) && Number.isSafeInteger(d.gen) && (d.gen as number) >= 1 && typeof d.field === "string" && d.field.length > 0
+    && d.field !== DISMISSED && d.field !== "*" && isObject(d.saw) && isSaw(d.saw))
+  && Array.isArray(m.after) && m.after.every((k) => typeof k === "string" && /^[^:]+:\d+$/.test(k));
+/** A row's `*dismissed` stamp (data shape 23): of a table's row (not a key of a JSON column), never a tombstone, no value, an empty `saw` (a set-aside covers no
+ *  other), and the same of each head. Null when it is one; otherwise what is wrong. */
+function setAsideProblem(st: WireStamp): string | null {
+  if (!UNIT_SOURCES.some((x) => x.label === st.label)) return "a set-aside of a unit that is not a row's";
+  const one = (c: { deleted: boolean; saw: unknown; meta: unknown }, value: unknown) =>
+    !c.deleted && (value === undefined || value === null) && isObject(c.saw) && Object.keys(c.saw).length === 0 && isSetAsideMeta(c.meta);
+  if (!one(st, st.kept ?? undefined) || !st.heads.every((h) => one(h, h.value) && h.valueless !== true)) return "a set-aside that is not in its form";
+  return null;
+}
+
 /** Everything about the page that can be checked without writing: shape, tables, columns, workspace, stamps. Returns the readings. */
 async function checkPage(page: StampedPage, join: JoinRow, local: string, spacesAlreadyIn: boolean): Promise<ClockReading[]> {
-  if (page.dataShape !== SYNC_DATA_SHAPE_VERSION) throw refuse("join_data_shape", `the page has data shape ${String(page.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION}: upgrade the older node first`, 409);
+  if (page.dataShape !== SYNC_DATA_SHAPE_VERSION) throw refuse("join_data_shape", `the page has data shape ${String(page.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION} (${mergeRulesOfShapes(page.dataShape)}): upgrade the older node first`, 409);
   if (page.layer !== "rows") throw refuse("join_layer_not_done", `the ${String(page.layer)} layer is not done yet`);
   // which sealed spaces the page holds (spine/spaceSealing.ts): every page of this data shape says it, and today it must be none
   const sealing = outerSealingProblem(page);
@@ -390,6 +430,8 @@ async function checkPage(page: StampedPage, join: JoinRow, local: string, spaces
       if (!isWireStamp(stamp)) throw refuse("join_stamp_shape", "a stamp that does not say its row, its unit, what it kept and its heads in the format");
       const kept = keptProblem(stamp);
       if (kept) throw refuse("join_stamp_shape", `a value a stamp kept is not one its table holds (${kept})`);
+      const seenWrong = lifeMetaProblem(stamp);
+      if (seenWrong) throw refuse("join_stamp_shape", `${seenWrong} (${stamp.label})`);
       for (const head of stamp.heads ?? []) {
         if (head.origin === local) throw refuse("join_stamp_from_this_node", "a stamp made on this node cannot come from a snapshot");
         if (!vouched.has(head.origin)) throw refuse("join_stamp_origin", "a stamp of an origin the snapshot does not vouch for");
@@ -415,10 +457,11 @@ const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 async function insertRows(spec: SnapshotSpec, rows: Record<string, unknown>[]): Promise<void> {
   const cols = await carriedColumns(spec);
-  const deferred = new Set(spec.deferred ?? []);
+  // written empty only where a foreign key would refuse a row that comes later (snapshotSql.ts columnsEmptyUntilAllIn); refs sets every deferred column after
+  const emptied = await columnsEmptyUntilAllIn(spec), deferred = new Set(spec.deferred ?? []);
   const placeholders = Object.entries(spec.placeholders ?? {});
   const targets = [...cols, ...placeholders.map(([c]) => c)];
-  const picks = [...cols.map((c) => (deferred.has(c) ? "NULL" : `r.${quote(c)}`)), ...placeholders.map(([, expr]) => expr)];
+  const picks = [...cols.map((c) => (emptied.has(c) ? "NULL" : `r.${quote(c)}`)), ...placeholders.map(([, expr]) => expr)];
   // a table with no primary key still has a unique index that says when a row is the same one: writing a row again is then a no-op
   const conflict = spec.pk.length === 0 ? "ON CONFLICT DO NOTHING" : `ON CONFLICT (${spec.pk.map(quote).join(", ")}) DO ` +
     (targets.every((c) => spec.pk.includes(c) || deferred.has(c)) ? "NOTHING" : `UPDATE SET ${targets.filter((c) => !spec.pk.includes(c) && !deferred.has(c)).map((c) => `${quote(c)} = EXCLUDED.${quote(c)}`).join(", ")}`);
@@ -687,12 +730,15 @@ const entriesOf = (have: Have): [string, string, number][] => Object.entries(hav
 
 function checkBundleShape(workspaceId: string, bundle: ChangeBundle): void {
   if (bundle.layer !== "changes" || bundle.scope !== BUNDLE_SCOPE) throw bundleRefused("bundle_scope", "this is not a change bundle of this node's stamped tables", 422);
-  if (bundle.dataShape !== SYNC_DATA_SHAPE_VERSION) throw bundleRefused("bundle_data_shape", `the bundle has data shape ${String(bundle.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION}: the older node has to be upgraded first`);
+  if (bundle.dataShape !== SYNC_DATA_SHAPE_VERSION) throw bundleRefused("bundle_data_shape", `the bundle has data shape ${String(bundle.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION} (${mergeRulesOfShapes(bundle.dataShape)}): the older node has to be upgraded first`);
   if (bundle.workspaceId !== workspaceId) throw bundleRefused("bundle_wrong_workspace", "the bundle is of another workspace", 422);
   // which sealed spaces the bundle holds (spine/spaceSealing.ts): every bundle of this data shape says it, and today it must be none
   const sealing = outerSealingProblem(bundle);
   if (sealing === "absent" || sealing === "malformed") throw bundleRefused("bundle_malformed", "a bundle says which sealed spaces it holds", 422);
   if (sealing === "sealed") throw bundleRefused("bundle_sealed_space", "the bundle holds a sealed space, which this node cannot take yet", 422);
+  // the labels it carries whole (a label realigned once, spine/stampedBundle.ts realignedLabels; data shape 37): always said, empty for an ordinary bundle
+  if (!Object.hasOwn(bundle, "realign")) throw bundleRefused("bundle_malformed", "a bundle says which labels it carries whole (none for an ordinary bundle)", 422);
+  realignedLabels(bundle.realign);
   // the header's numbers are per label and origin (data shape 6); the form before it, one number per origin, is refused with its own code, never read as labels
   normalizeHave(bundle.base);
   normalizeHave(bundle.upTo);
@@ -736,6 +782,7 @@ function checkBundleShape(workspaceId: string, bundle: ChangeBundle): void {
     const stamps = item.kind === "row" ? item.stamps : [item.stamp];
     if (stamps.some((s) => !CARRIED_LABELS.includes(s.label))) throw bundleRefused("bundle_scope", "a stamp of a table a bundle does not carry", 422);
     for (const st of stamps) { const why = keptProblem(st); if (why) throw bundleRefused("bundle_malformed", `a value a stamp kept is not one it may keep (${st.label}.${st.field}: ${why})`, 422); }
+    for (const st of stamps) { const why = lifeMetaProblem(st); if (why) throw bundleRefused("bundle_malformed", `${why} (${st.label})`, 422); }
     for (const s of stamps) for (const w of [s, ...s.heads]) {
       if (![w.seq, w.wall, w.counter].every((n) => Number.isSafeInteger(n) && n >= 0)) throw bundleRefused("bundle_malformed", "a stamp number that is not a whole number", 422);
       if (!isOrigin(w.origin)) throw bundleRefused("bundle_malformed", "a stamp of the bundle names an origin that is not a node id", 422);
@@ -898,6 +945,12 @@ type SegmentedReport = RowsReport & { sender: string; segments: number; advanced
 /** `limits`: the size of a segment (stampedInbox.ts SEGMENT_LIMITS). Test seams: `afterSegment` runs after segment `n` was committed, and with 0 once the plan is (a
  *  test throws there: the process died); `afterPlanStep` after each write of the plan; `inSegment` inside segment `n`'s transaction, before its rows are written. */
 type SegmentOptions = {
+  /** What must still hold of the SENDER when this node accepts the bundle (services/peerExchange.ts takePush: the device stands, and the first stage's assumptions
+   *  about the workspace hold). Runs inside the transaction that marks the bundle planned, under the workspace's event lock, the one commit after which the
+   *  bundle is this node's to take (it goes on from the inbox alone, even after a restart): a refusal there gives the inbox up and nothing of the bundle is taken.
+   *  The inbox's header says the bundle needs it (written with its first page), so a later runner, which has no such check (resumeChangeBundles: the timer, a
+   *  restart, after this call failed without a refusal), gives the bundle up unplanned (`inbox_sender_unchecked`, nothing taken) and the sender offers it again. */
+  admit?: () => Promise<void>;
   limits?: SegmentLimits; afterSegment?: (n: number) => Promise<void>; afterPlanStep?: (step: string) => Promise<void>; inSegment?: (n: number) => Promise<void>;
   /** for tests: in each rehearsal's transaction before its merge, and after one that did not pass (with whether the segment leans on an earlier one) */
   rehearsal?: { around?: (when: "start" | "end") => Promise<void>; before?: (n: number) => Promise<void>; refused?: (n: number, leans: boolean, error: unknown) => Promise<void> };
@@ -911,7 +964,7 @@ const MAX_INBOX_ATTEMPTS = 5;
 /** Who takes a bundle through the inbox: no person, a node sends it and a timer goes on with it (spine/systemJobs.ts). */
 const INBOX_ACTOR = systemActorFor("change-bundle-inbox");
 /** The codes of a bundle given up that was not refused: the same bundle can be taken when it comes again. */
-const COMES_AGAIN = new Set(["inbox_attempts_spent", "inbox_node_changed", "bundle_page_missing"]);
+const COMES_AGAIN = new Set(["inbox_attempts_spent", "inbox_node_changed", "bundle_page_missing", "inbox_sender_unchecked"]);
 
 /**
  * THE OTHER WAY to take a change bundle (proposal §2.10, batch 6): the same checks and the same merge as `applyChangeBundle`, in bounded transactions, through the inbox
@@ -952,13 +1005,13 @@ const PAGE_WAIT_MS = 10 * 60 * 1000;
 
 async function receiveHere(workspaceId: string, pages: readonly ChangeBundlePage[], options: SegmentOptions): Promise<SegmentedReport> {
   try {
-    for (const page of pages) await withEventTransaction(workspaceId, () => putInboxPage(workspaceId, page));
+    for (const page of pages) await withEventTransaction(workspaceId, () => putInboxPage(workspaceId, page, options.admit !== undefined));
   } catch (e) {
     // a refused page of this bundle gives its inbox up (one of another bundle, `peer_busy`, wrote nothing and leaves the other bundle alone)
     if (e instanceof CodedStatusError && e.code !== "peer_busy") await withTransaction(() => clearInbox(INBOX_ACTOR, workspaceId));
     throw e;
   }
-  await planInbox(workspaceId, options.limits, options.afterPlanStep, options.rehearsal);
+  await planInbox(workspaceId, options.limits, options.afterPlanStep, options.rehearsal, options.admit);
   await options.afterSegment?.(0);
   return takeInbox(workspaceId, options);
 }
@@ -1059,6 +1112,17 @@ async function rehearseSegments(workspaceId: string, segments: readonly BundleIt
   await rehearsal?.around?.("end");
 }
 
+/** `fn` in an event transaction that is then rolled back (what it wrote, and the commit hooks it queued, are gone); returns what it returned, or throws what it threw. */
+async function rolledBack<T>(workspaceId: string, fn: () => Promise<T>): Promise<T> {
+  let out: { value: T } | null = null;
+  try {
+    await withEventTransaction(workspaceId, async () => { out = { value: await fn() }; throw rehearsed(); });
+  } catch (e) {
+    if (!isRehearsed(e)) throw e;
+  }
+  return out!.value;
+}
+
 /** Another runner took over the plan of this inbox (its token is in the header): this one stops and leaves the inbox to it. Not a refusal: nothing is given up. */
 const PLAN_TAKEN_OVER = "planTakenOver";
 const planTakenOver = () => Object.assign(new Error("another runner is planning this inbox"), { [PLAN_TAKEN_OVER]: true });
@@ -1066,7 +1130,7 @@ const isPlanTakenOver = (e: unknown) => e instanceof Error && PLAN_TAKEN_OVER in
 
 /** Step 2 of receiveChangeBundle (nothing to do when the inbox is empty or already planned). A refusal gives the inbox up and is thrown. One runner plans at a time:
  *  the first transaction writes a token in the header, and every later write of the plan checks it under the header's lock (a second runner's token stops the first). */
-async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanStep?: (step: string) => Promise<void>, rehearsal?: SegmentOptions["rehearsal"]): Promise<void> {
+async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanStep?: (step: string) => Promise<void>, rehearsal?: SegmentOptions["rehearsal"], admit?: SegmentOptions["admit"]): Promise<void> {
   const token = randomUUID();
   const held = await withTransaction(async () => {
     const h = await lockInboxHeader(workspaceId);
@@ -1074,6 +1138,11 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
     return h;
   });
   if (!held || held.state === "planned") return;
+  // a bundle whose sender must be checked again as it is accepted, and no check here: given up before anything is planned (the catch below would count it as tried)
+  if (held.admit && !admit) {
+    await giveUp(workspaceId, "inbox_sender_unchecked");
+    throw bundleRefused("inbox_sender_unchecked", "the bundle's sender can be checked only while it sends: it is given up, and the sender offers it again", 409);
+  }
   // not a refusal of the bundle (it would give the inbox up): this process is missing a part of itself; the inbox waits for one that has it
   if (!receivedDerivation()) throw new Error(noDerivation().message);
   const mine = async <T>(fn: () => Promise<T>): Promise<T> => withTransaction(async () => {
@@ -1086,7 +1155,8 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
     for (const n of numbers) pages.push(await withTransaction(() => readInboxPage(workspaceId, held.bundle, n)));
     const bundle = bundleOf(pages);
     checkBundleShape(workspaceId, bundle);
-    const local = await withEventTransaction(workspaceId, async () => { await openMerge(workspaceId); return checkBundleAgainstNode(workspaceId, bundle); });
+    // read only, so rolled back: opening the merge counts in sync_clock.merge_batches, and a bundle refused later (its rows, a rehearsal) changed nothing
+    const local = await rolledBack(workspaceId, async () => { await openMerge(workspaceId); return checkBundleAgainstNode(workspaceId, bundle); });
     const notes = [...new Set(bundle.items.map(rowOfItem).filter((r) => r.table === "content_nodes" && isUuid(r.key)).map((r) => r.key))];
     const moving = new Set(bundle.items.filter((i) => movesNote(i, (label, origin) => haveAt(bundle.base, label, origin) ?? 0)).map((i) => rowOfItem(i).key));
     const slugs = new Map<string, NoteHere>();
@@ -1111,6 +1181,7 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
     await withEventTransaction(workspaceId, async () => {
       const h = await lockInboxHeader(workspaceId);
       if (h?.plan !== token) throw planTakenOver();
+      await admit?.();
       await advanceClockFor(workspaceId, highest ? [highest] : []);
       await writeInboxHeader(workspaceId, { ...h, state: "planned", segments: segments.length, highest, node: local });
     });

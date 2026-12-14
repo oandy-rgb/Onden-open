@@ -10,8 +10,9 @@ import { spaceFilterStore } from "../../lib/settingsRequest";
 import { writableSpaces } from "../../lib/newNoteTarget";
 import { refreshSpaces, spaceApi, spaceLabel, useSpaces, type Space } from "../../lib/spaces";
 import { canManageSpace, useIsOwner } from "../../lib/capabilities";
+import { hostCan, hostHubUrl } from "../../lib/hostCapabilities";
 import { confirmDialog } from "../../components/ConfirmDialog";
-import { Button } from "../../components/ui";
+import { Button, Link } from "../../components/ui";
 import type { SettingContext } from "../../lib/settingsTypes";
 import type { NewPerson } from "./AddMemberForm";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
@@ -161,13 +162,15 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
 
   const person = ordered.find((p) => p.id === personId) ?? null;
   const heirs = roster.people.filter((p) => p.type === "human" && !p.isOwner && p.signedIn && !p.invitePending);
-  const list: ListContext = { roster, editable: isOwner, online: ctx.online, busyCell, actions };
+  // On one of the owner's devices the people are the server's: inviting, removing and handing over happen on the server's page (hostCan "managePeople")
+  const peopleHere = hostCan("managePeople");
+  const list: ListContext = { roster, editable: isOwner, online: ctx.online, busyCell, actions, peopleHere };
   const defaultSpaceId = selectedSpace?.kind === "shared" ? selectedSpace.id : undefined;
   const pickSpace = (space: Space) => { setSpaceId(space.id); setPersonId(null); setPage(true); };
   const pickPerson = (who: RosterPerson) => { setPersonId(wide && who.id === personId ? null : who.id); setPage(true); };
   const back = () => { setPage(false); setPersonId(null); };
   const detail = (who: RosterPerson) => (
-    <PersonDetail person={who} roster={roster} spaces={spaces} editable={isOwner} online={ctx.online} actions={actions} onTransfer={() => setTransferring(true)} />
+    <PersonDetail person={who} roster={roster} spaces={spaces} editable={isOwner} peopleHere={peopleHere} online={ctx.online} actions={actions} onTransfer={() => setTransferring(true)} />
   );
   const switches = selectedSpace && canManageSpace(selectedSpace) ? <SpaceSwitches key={selectedSpace.id} space={selectedSpace} onChanged={() => void reload()} /> : null;
   // The next step after making a space: start its first note. Settings closes, then the workspace makes it.
@@ -236,6 +239,7 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
   return (
     <div className="spaces-and-members" ref={setLayoutNode} data-layout={wide ? "wide" : "narrow"}>
       <p className="setting-note">{t("The space a note is in decides who can see it.")}</p>
+      {isOwner && !peopleHere && <PeopleOnServer />}
       {wide && lead && <p className="sm-sentence" role="status">{lead}</p>}
       {body}
       {transferring && <TransferOwnershipDialog candidates={heirs} onClose={() => setTransferring(false)} />}
@@ -246,4 +250,17 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
 function BackButton({ onBack }: { onBack: () => void }) {
   const t = useT();
   return <Button variant="ghost" size="sm" className="sm-back" onClick={onBack}><ChevronLeft size={16} aria-hidden="true" /> {t("Back")}</Button>;
+}
+
+/** One of the owner's devices: where the people are changed (local-node-account-mode §10, question 1). The address is the one the owner typed when joining. */
+function PeopleOnServer() {
+  const t = useT();
+  const hub = hostHubUrl();
+  if (hub === null) return null;
+  return (
+    <p className="setting-note sm-people-on-server">
+      {t("The people here come from your server. To invite or remove someone, or hand the workspace over, use your server's page:")}{" "}
+      <Link href={hub} target="_blank">{hub}</Link>
+    </p>
+  );
 }

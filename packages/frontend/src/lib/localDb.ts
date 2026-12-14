@@ -96,6 +96,9 @@ export type LocalDbPing = { ping: number };
 export type LocalDbPong = { pong: number };
 
 function getWorker(): Worker {
+  // The one place sql.js comes from (localDbWorker.ts). A page whose notes the backend on this device keeps never starts it
+  // (localCopyState.ts "keptByNode"; guard: src/test/guards/localNodeNoSqlJs.guard.test.ts).
+  if (getLocalCopyState() === "keptByNode") throw new LocalDbError("local_copy_unavailable", "This page keeps no copy: the backend on this device does");
   if (!worker) {
     const fresh = new Worker(new URL("./localDbWorker.ts", import.meta.url), { type: "module" });
     worker = fresh;
@@ -127,8 +130,11 @@ function getWorker(): Worker {
   return worker;
 }
 
+// A page whose notes the backend on this device keeps has no copy (localCopyState.ts "keptByNode"): what each call answers there
+// (done, empty or refused) is lib/localDbKeptByNode.ts, loaded on the first call of such a page, so its table is not in the boot JS.
 function call<T>(op: string, args: unknown[] = [], timeoutMs = LOCAL_DB_CALL_TIMEOUT_MS): Promise<T> {
   const state = getLocalCopyState();
+  if (state === "keptByNode") return import("./localDbKeptByNode").then((m) => m.keptByNodeAnswer<T>(op));
   if (state === "unresponsive") return Promise.reject(new LocalDbError("local_copy_unresponsive", "The local copy is not responding"));
   if (state === "none") return Promise.reject(new LocalDbError("local_copy_unavailable", "This device has no local copy"));
   return callWorker<T>(op, args, timeoutMs);
@@ -169,6 +175,7 @@ function unanswered(error: unknown): boolean {
  *  reopenStalledLocalCopy (the workspace check, reconnect) tries again.
  *  Bounded: two opens, each ended by the liveness check or its time limit. */
 export async function openLocalCopy(): Promise<void> {
+  if (getLocalCopyState() === "keptByNode") return;
   for (let attempt = 0; ; attempt++) {
     try { await initLocalDb(); return; }
     catch (error) {

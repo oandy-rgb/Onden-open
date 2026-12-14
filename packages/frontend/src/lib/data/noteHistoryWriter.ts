@@ -96,7 +96,7 @@ export function makeNoteHistoryWriter(ctx: DataCtx) {
     const result = await commit(`node:${id}`, { method: "POST", path: `/api/nodes/${id}/undelete`, body: null });
     // Server restores descendants too. Only its refreshed projection can tell
     // us the complete result; a queued intent is not yet a restored subtree.
-    if (result.status === "synced") {
+    if (result.status === "accepted") {
       try { await ctx.refresh(); }
       catch { ctx.addToast(t("The change is saved. Refresh to load the latest details."), "info"); }
     } else ctx.addToast(queuedWriteMessage(), "info"); // nothing else changes on screen: say it is kept, so the person does not press again

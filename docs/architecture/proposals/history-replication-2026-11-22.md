@@ -1,6 +1,6 @@
 # 提案：版本歷史跟著同步走（一台壞掉，舊版本還在）
 
-> 狀態：提案（2026-11-22；第 10 節八題業主已於 2026-11-22 決定；第 1 批已做（#1938），第 5 批已做（見第 9 節），其餘還沒做）。**只寫文件，不含程式、測試、migration。** 沒有在正式伺服器量任何數字（第 2.4 節列出要量的唯讀查詢）。
+> 狀態：提案（2026-11-22；第 10 節八題業主已於 2026-11-22 決定；第 1 批已做（#1938），第 2 批已做（#1948），第 5、8 批已做（見第 9 節），其餘還沒做）。**只寫文件，不含程式、測試、migration。** 沒有在正式伺服器量任何數字（第 2.4 節列出要量的唯讀查詢）。
 > 完成後：歸檔
 > 上層文件：[節點同步](node-sync-channels-2026-11-14.md)（§5 歷史要跟著走、§8、§9 第 9 項）、[加入裝置的快照](add-device-snapshot-2026-11-15.md)（快照的分層、§10 第 6 題）、
 > [合併核心與修改包](../../../packages/backend/src/spine/stampedMerge/README.md)（同步引擎的規格；也讀了 PR #1907 的分支 `origin/fix/merge-space-follows-parent` 上的版本）、
@@ -559,7 +559,7 @@ ROLLBACK;
 | 批 | 內容 | 檔案 | migration | 升版 | 必須附的證明 | 什麼時候能開始 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 新表、本機寫入、遷移 | `services/history/versions.ts` 的 `recordVersion` 與提交時檢查的觸發器（第 4.1 節的丙）、`updateNode`／`createNote`／`setNodeAttribute` 與直接寫內文的三處（`tasksStore.ts`、`canvasNodes.ts`）、`db.ts` 的 `migrate()` 與空殼（`onden.no_versions`）、`spine/importedHistory.ts`、`services/attributeWrites.ts` 與 `services/nodeUpdate.ts` 的衝突紀錄（`set_aside`）、新的 `services/history/versions.ts`、`spine/syncClasses.json`（新表分類為 `separate`，附說明）、`maintenance/prune.ts`、`purgedContent.ts` | 一個：`note_versions`、`note_version_positions`、`note_version_events`（這台自己的）、提交時的檢查、算鍵的函式、第 8 節第 1–5 步 | 不升（還不傳） | **每一筆改到內文、標題或手寫值的本機寫入剛好一個版本**：守門從寫 `content_nodes.markdown`／`title` 與手寫屬性的地方數，帶內容建立任務、週期任務滾下一筆都要有測試；一筆交易裡同一則筆記寫兩次（連鎖還原）得到兩個不同的鍵；收包的路徑不呼叫 `updateNode`／`createNote`（守門）；遷移後的數目等於預覽；加入的節點遷移後沒有任何 `b:`；同一份資料庫的兩份拷貝各自遷移，身分欄位相同；清理不刪任何版本指到的內容；永久刪除會連同版本一起刪；**第 4.4 節十二點各自的測試**（含 SQL 對 JS 的鍵、同一交易的先後、空殼 0 個版本與 0 個 blob、`joining` 中的工作區、資料 migration 不鑄、遷移重跑不再取 s0）；每次存檔多出的時間與列數 | **已做（#1938，4c66a2eae，migration 220）** |
-| 2 | 讀者改讀新表 | 1.2 的讀者、前端歷史元件（`version_key`、「在另一台裝置上」）、`changes/` 一則 | 無 | 不升 | 舊的清單與新的清單在同一份資料上逐列相同（作者、時間、合併）；數字網址的還原在過渡期仍可用；手機與桌面截圖 | 現在 |
+| 2 | 讀者改讀新表 | 1.2 的讀者、前端歷史元件（`version_key`、「在另一台裝置上」）、`changes/` 一則 | 無 | 不升 | 舊的清單與新的清單在同一份資料上逐列相同（作者、時間、合併）；數字網址的還原在過渡期仍可用；手機與桌面截圖 | **已做（#1948；和本文不同的地方在表下）** |
 | 3 | 快照帶歷史層與內容層 | `services/stampedSnapshot.ts`、`stampedSnapshotStream.ts`、`spine/snapshotSql.ts`、`spine/stampedImport.ts`（同一個入口）、`sync_join` 的歷史狀態 | 一個（`sync_join` 加欄位） | 升 | 用快照加入的第三台，版本集合與來源相同；傳到一半中斷再續傳，結果相同而且不重寫；雜湊不符整頁拒收、資料庫不變；歷史沒收完就能用；歷史沒收完的那台不能當快照來源 | 現在（#1907 已合併） |
 | 4 | 修改包帶版本、歷史的數字、依雜湊取內容 | `spine/stampedBundle.ts`、`services/stampedBundle.ts`、`spine/stampedImport.ts`、`sync_origins` 的歷史標籤 | 視需要 | 升 | 兩台、兩種到達順序，版本集合相同；整份重送什麼都不存；第 3.3 節那個情形（C 歷史不完整時轉給 D）不會讓 D 漏版本；內容還沒到的版本不會讓數字越過它；第 2.5 節那個「兩個位置」的反例；已加入節點的歷史數字從 0 起；性質測試：任意順序與重送後，每台集合＝聯集；收件檢查每一項各一個拒收測試；切點的兩條連線測試 | 現在（#1907 已合併） |
 | 5 | 「一起刪除的」改用標記與舊分組 | `services/nodeTrash.ts`（#1907 也改了它）、`eventRestore/restore.ts` | 無（表在第 1 批建好） | 不升（不改單位）；分組的傳送在第 3、4 批已含 | 兩台：A 刪一棵樹、B 收到後「連同一起還原」結果和 A 相同；單獨刪的子孫不跟著回來；舊刪除走分組 | **已做（migration 230；和本文不同的地方在表下）** |
@@ -585,6 +585,13 @@ ROLLBACK;
 
 **第 1b 批（#1942）和本文不同的地方**：這批在第 1 批之後已合併進 main，不必再改程式。`restoreAttribute` 復原手寫事件時呼叫 `recordVersion`（`restored`；手寫被移除時 `removed`），`restored_from` 是被復原事件取代的那個版本；`noteVersions.integration.test.ts` 證明剛好多一個版本、`version_misses` 為 0，`attributeRestore.test.ts` 的模擬資料庫已認得這些查詢。
 - **成本修正已做（issue #2001）**：一筆交易建很多則筆記時，COMMIT 的延後檢查每一則都整表讀（第 4.4 節第 1 點「成本有上界」沒守住：2,000 → 5,000 則讀 4,042,000 → 25,105,000 列）。原因是連線上存起來的計畫（表還空的時候做的），不是缺索引；所以照任務文字預備的 migration 238 沒有做：沒有函式、觸發器或索引要改。大量寫入（匯入、還原、一筆交易鑄到第 100 個版本之後、合併、migration；`db.ts`）照表的現況規劃、並在倍數點分析寫過的表，一般存檔不變；從 COMMIT 起讀的列變成線性，手寫、儲存點、原始 SQL、匯入與還原的版本表、快照加入同樣是線性，由 `versionCommitCost.integration.test.ts` 斷言；同一次量到、不屬於版本機制的成長釘成 `it.fails`，清單在 `docs/agents/mistakes.md` 2026-11-23 那一筆。
+
+**第 2 批（#1948）和本文不同的地方**：比對測試是 `historyReadersMatchEvents.integration.test.ts`（舊讀法只留在測試的 `helpers/legacyHistoryReaders.ts`），逐列相同之外的差異都列在它的 `INTENDED`，其他差異讓測試失敗。主要幾條：
+- 沒有存檔事件指到的版本（白板、帶內文建立的任務、遷移的基準 `b:`）在清單裡多一列；內文已不在的存檔沒有版本，「那時的字」指向最後一個內文還在的版本；和前一筆相同的重複存檔不再自成一列。
+- 事件復原寫的存檔，「還原自」指向它放回的那一版（第 1 批的規則），不是它撤銷的那筆存檔。
+- 標籤說明與系統筆記當時還沒有版本，繼續讀事件（`hasVersionList` 決定）；標籤說明在第 8 批改讀新表。
+- 仍讀事件的（這台自己的帳）：AI 的工作與審閱、一天的修改次數與「誰改了」（`activity.ts`）、倒回的事件列、事件復原、內文衝突的標記。
+- 成本：每個讀者改讀前後的時間由 `historyReadersPaths.integration.test.ts` 印出；近期變動、日視角、時間點在工作區範圍掃全部內文版本，留給後續批次（第 8 節末的「後續批次記下的兩件事」）。
 
 **第 5 批和本文不同的地方**（以程式為準：`services/nodeTrash.ts` 的 `deletedTogether`，migration 230）：
 - **要 migration**（230）。表格寫「無（表在第 1 批建好）」，但 `trash_groups` 移到了這一批（上面第 1 批的第三點），所以由這批建表、寫舊分組。

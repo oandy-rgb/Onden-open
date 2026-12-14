@@ -16,7 +16,7 @@ import { useTagRows, useAllNodes } from "../../../lib/appStore";
 import { useT } from "../../../lib/i18n";
 import { copyUrl } from "../copyUrl";
 import SitePublishDialog from "../SitePublishDialog";
-import { SAVE_STATUS_TEXT } from "../studio/designAutosave";
+import { saveStatusKey } from "../studio/designAutosave";
 import { buildEditorMeta, referencedNoteIds } from "../studio/editorData";
 import { loadSavedViews } from "../studio/savedViews";
 import SiteImageField from "../studio/SiteImageField";
@@ -280,7 +280,7 @@ export default function PhoneHomeStudio({ site, onBack }: { site: HomeStudioStat
   const change = (move: (d: SiteDesignV2) => SiteDesignV2) => site.changeDesign((d) => validateDesignV2(move(d)).design);
   const changeHome = (move: (home: SiteDesignV2["home"]) => SiteDesignV2["home"]) => change((d) => ({ ...d, home: move(d.home) }));
 
-  const saveKey = SAVE_STATUS_TEXT[site.save.status];
+  const saveKey = saveStatusKey(site.save.status);
 
   return (
     <section className="ph-studio" aria-label="首頁工作室">

@@ -73,7 +73,7 @@ export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | n
   }, {
     mirror: () => upsertAttribute(nodeId, attr, mirrored, "text", false, "ui"),
     accepted: (result) => {
-      if (result.status === "synced" && typeof result.value?.value === "string") {
+      if (result.status === "accepted" && typeof result.value?.value === "string") {
         mirrored = result.value.value;
         options.onServerAnswer?.(mirrored, value);
         // The merge kept another device's version of something this save changed: say so once; the drawing on screen is

@@ -49,7 +49,7 @@ type Mods = {
   onlineWrite: typeof import("../../lib/data/onlineWrite");
 };
 
-export type WriteStatus = "started" | "synced" | "queued" | "refused" | "storage-error" | "failed";
+export type WriteStatus = "started" | "accepted" | "queued" | "refused" | "storage-error" | "failed";
 export type WriteRecord = { n: number; note: NoteId; tab: string; owner: Tab; status: WriteStatus; keepalive: boolean; leftUnanswered?: boolean; done?: Promise<unknown> };
 
 export class Tab {

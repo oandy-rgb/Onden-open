@@ -7,6 +7,7 @@ import { getRejectedWrites, rejectPendingWrite, storeRejectedWrite, dismissRejec
 import { WriteStorageError, markRecoveryEntryShown } from "./writeErrors";
 import { targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
 import { noteSizeProblem } from "@onden/markdown";
+import { hostCan } from "../hostCapabilities";
 
 const pendingExitProtection = new Set<OfflineQueueFailedDetail>();
 let offPageHide: (() => void) | null = null;
@@ -275,7 +276,10 @@ async function keepOnlyNewest(row: RejectedWrite): Promise<void> {
 
 /** A direct refusal has no queued row. Preserve it outside replay, including
  * while the worker commit is pending. Storage failure leaves a clearly marked
- * best-effort copy and must not change the original server refusal into success. */
+ * best-effort copy and must not change the original server refusal into success.
+ * A page with no copy of its own (lib/hostCapabilities.ts "deviceSync": the backend in this browser refused it) keeps it
+ * in this browser's storage only — the entry below IS the durable copy there, and it is unmarked once that storage took it.
+ * When that storage cannot take it, the entry stays marked and the failure is thrown, as for the copy elsewhere. */
 export async function preserveDirectRejection(request: OfflineQueueFailedDetail & { idemKey: string }, reason: string, refusal?: unknown): Promise<void> {
   // Nothing the user typed (duplicate, move, delete…): the caller's one error
   // message is the whole outcome, and nothing is left to recover.
@@ -287,9 +291,18 @@ export async function preserveDirectRejection(request: OfflineQueueFailedDetail 
     id: existing?.id ?? randomUUID(), text: previewOf(request.body), at: Date.now(),
     rejection: reason, unpersisted: true, ...noteTextField(request.body),
   };
-  persist(existing ? current.map(write => write.id === existing.id ? entry : write) : [...current, entry]);
+  const withEntry = (kept: LostWrite) => existing ? current.map(write => write.id === existing.id ? kept : write) : [...current, kept];
+  persist(withEntry(entry));
   // The entry is on screen from here on (even if durable storage then fails).
   markRecoveryEntryShown(refusal);
+  if (hostCan("deviceSync")) {
+    const { unpersisted: _marked, ...kept } = entry;
+    if (!persist(withEntry(kept))) {
+      persist(withEntry(entry));
+      throw new WriteStorageError(new Error("this browser's storage did not take the refused change"));
+    }
+    return;
+  }
   // The same text is already kept under this reason (the page was reloaded and the same save was refused again):
   // nothing to store. Under another reason, the new copy replaces it (keepOnlyNewest).
   if (rejectedRows.some((row) => row.method === request.method && row.path === request.path && row.body === request.body && row.rejection === reason)) {
@@ -303,13 +316,16 @@ export async function preserveDirectRejection(request: OfflineQueueFailedDetail 
   await keepOnlyNewest(row);
 }
 
-function persist(writes: LostWrite[]): void {
+/** Keeps `writes` in memory, and in browser storage when it takes them: true when it did. */
+function persist(writes: LostWrite[]): boolean {
   getUnconfirmedWrites();
   cached = writes;
   // Storage unavailable: keep the memory copy and the last observed value.
   const raw = writes.length ? JSON.stringify(writes) : null;
-  if (raw === null ? removePref(PREFS.lostWrites) : setPref(PREFS.lostWrites, raw)) cachedRaw = raw;
+  const stored = raw === null ? removePref(PREFS.lostWrites) : setPref(PREFS.lostWrites, raw);
+  if (stored) cachedRaw = raw;
   for (const listener of listeners) listener();
+  return stored;
 }
 
 export function subscribeRecovery(listener: () => void): () => void {

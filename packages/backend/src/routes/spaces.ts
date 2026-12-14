@@ -96,9 +96,11 @@ router.delete("/:id", async (c) => {
   const actor = requireActor(c.get("actor"));
   const id = uuidParam(c, "id");
   // "purge" carries the deleted rows the dialog showed
-  // (SpaceDeletePreview.deleted_ids): any difference since — a note deleted
-  // there, or one restored and another deleted — refuses (409 plan_changed)
-  // instead of going unseen.
+  // (SpaceDeletePreview.deleted_ids): a deleted note of the space that is not
+  // among them — deleted there since, or restored and deleted again under
+  // another id — refuses (409 plan_changed) instead of going unseen. One shown
+  // that is no longer there (an earlier batch of this delete, or deleted for
+  // good elsewhere) does not refuse, so the same delete sent again finishes it.
   const input = await parseBody(c, z.object({
     deleted_notes: z.enum(["purge", "move"]).optional(),
     expected_deleted_ids: z.array(z.string().uuid()).max(100_000).optional(),

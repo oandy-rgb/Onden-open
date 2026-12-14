@@ -2,13 +2,14 @@
 // one call as the manual 「現在同步」 (services/peerJoin.ts runHubExchange → services/peerExchange.ts exchangeWithHub, which runs one at a time per workspace); this
 // file only decides WHEN, and what the device's screen says of the last one.
 //
-//   startPeerSchedule()      server.ts, on a desktop's backend: one periodic job (backgroundJobs.ts) that looks every few seconds whether an exchange is due;
+//   startPeerSchedule()      server.ts on a desktop's backend, browser/peerNode.ts on the browser version: one periodic job (backgroundJobs.ts) that looks every few seconds whether an exchange is due;
 //                            and, as the database closes (Onden quits: packages/desktop/src/serverEntry.mjs ends the pool), one exchange, waited for at most
 //                            PUSH_BEFORE_CLOSING_MS (dbClose.ts onBeforePoolEnd). Those 3 seconds are inside dbClose's own 5-second limit for all closing work, not
 //                            added to it. Exchanges run one at a time: when a scheduled one is still running as Onden closes, the one before closing queues behind it
 //                            and may not start within its time (the running one is then the last push). Either way closing stays bounded and loses nothing.
 //   scheduleAfter(…)         what an exchange's outcome means for the next one (pure; the `hub` row keeps `next_try_at` and `failures`)
 //   hubSyncOf(row)           the screen's view of the `hub` row (services/peerJoin.ts joinScreenState)
+//   unsentOf(…)              how many things this device changed that the centre does not hold yet (the same screen; the browser version's save line)
 //
 // AN EXCHANGE IS DUE (§2.4), unless the last outcome stopped the schedule (below) or the backoff's time has not come:
 //   at start          the first look after the backend is up
@@ -20,7 +21,8 @@
 //
 // WHAT AN OUTCOME MEANS (§2.5; `kindOfOutcome`):
 //   done      the next on the clock; the failures count goes back to 0
-//   retry     no answer (no connection, time out, a fault): backoff 30 s, 1, 2, 4, 8, 16 minutes, at most 30 minutes, counted in `failures`
+//   retry     no answer (no connection, time out, a fault), or a bundle one end could not take because of a fault in its code (it goes through once that end is
+//             updated): backoff 30 s, 1, 2, 4, 8, 16 minutes, at most 30 minutes, counted in `failures`
 //   soon      the other end is busy taking a bundle or joining: again in a minute, not counted
 //   wait      something that may come right by itself (the clocks apart, another person in the workspace): asked again on the clock, so it goes on by itself once
 //             it holds again (§2.5 "假設恢復成立時自動接著交換")
@@ -33,6 +35,8 @@ import { db } from "../dbKysely.js";
 import { log } from "../logger.js";
 import type { PeerHubSync } from "@onden/markdown/contract";
 import type { ExchangeOutcome } from "./peerExchange.js";
+import { normalizeHave, unsentRowsOf, type Have } from "../spine/stampedBundle.js";
+import { localNodeId } from "../spine/stamps.js";
 
 /** §2.4: how long the device waits after a write for the next one, and the longest a waiting write is held while the owner keeps typing. */
 const WRITE_QUIET_MS = 5_000;
@@ -64,6 +68,15 @@ const SOON_CODES = new Set(["peer_busy", "merge_not_open", "bundle_sender_joinin
 const WAIT_CODES = new Set(["peer_clock_apart", "stamp_clock_ahead", "peer_assumption_members", "peer_assumption_scope", "peer_assumption_tables", "peer_transport_off"]);
 /** No answer: the network's, never the centre's word. */
 const RETRY_CODES = new Set(["peer_unreachable"]);
+/** A bundle one end could not take because of a fault in that end's code (spine/receivedDerivation.ts `deriving`; services/stuckBundle.ts keeps on which notes):
+ *  the same bundle fails until that end runs a version without the fault, so it is offered again with the backoff of no answer, never stopped for good. */
+const AFTER_A_FIX_CODES = new Set(["bundle_derivation_failed"]);
+/** The centre refused a word of the version it had said it reads (services/peerExchange.ts PEER_EXCHANGE_VERSION): the device forgot that version and the next
+ *  exchange leaves the word out. Counted with the backoff like no answer, so a centre that keeps saying a version it does not read is not asked again and again. */
+const CENTRE_OLDER_CODES = new Set(["peer_centre_older"]);
+/** This device could not keep its copy before offering a turn code (the browser version: its storage full, or failing for a moment; browser/peerNode.ts): nothing was
+ *  sent. Space may come free without the owner doing anything here, so it is asked again with the backoff of no answer, never stopped for good. */
+const COPY_NOT_KEPT_CODES = new Set(["peer_copy_not_kept"]);
 
 /** What an exchange's outcome means for the next (see the top). `null`: a fault that is no refusal (thrown), counted like no answer. Pure.
  *    kindOfOutcome({ done: false, step: "push", code: "peer_revoked" })   // "stop" */
@@ -71,7 +84,7 @@ function kindOfOutcome(outcome: Pick<ExchangeOutcome, "done"> & { code?: string 
   if (outcome === null) return "retry";
   if (outcome.done) return "done";
   const code = outcome.code ?? "";
-  if (RETRY_CODES.has(code)) return "retry";
+  if (RETRY_CODES.has(code) || AFTER_A_FIX_CODES.has(code) || CENTRE_OLDER_CODES.has(code) || COPY_NOT_KEPT_CODES.has(code)) return "retry";
   if (SOON_CODES.has(code)) return "soon";
   if (WAIT_CODES.has(code)) return "wait";
   return "stop";
@@ -97,7 +110,7 @@ export type HubScheduleRow = {
 
 /** The screen's view of the `hub` row (§5.1; @onden/markdown/contract PeerHubSync says each standing). Pure.
  *    hubSyncOf(row)   // { standing: "retrying", lastSyncAt: "2026-12-06T13:40:00.000Z", refusal: "peer_unreachable", nextTryAt: "…" } */
-export function hubSyncOf(row: HubScheduleRow): PeerHubSync {
+export function hubSyncOf(row: HubScheduleRow): Omit<PeerHubSync, "stuckOn" | "unsent"> {
   const lastSyncAt = row.last_success_at?.toISOString() ?? null;
   const nextTryAt = row.next_try_at?.toISOString() ?? null;
   const refusedLast = row.last_refusal_at !== null && row.last_refusal_code !== null && (row.last_success_at === null || row.last_refusal_at > row.last_success_at);
@@ -191,12 +204,14 @@ const PUSH_BEFORE_CLOSING_MS = 3_000;
 let schedule: { job: PeriodicJob; deps: ScheduleDeps } | null = null;
 let beforeClosing: "owed" | { running: Promise<void>; until: number } | "done" = "owed";
 
-/** Start the schedule (server.ts, on a desktop's backend). It costs one small read of the `hub` row every LOOK_EVERY_MS while the switch is on and the device joined,
+/** Start the schedule (server.ts on a desktop's backend, browser/peerNode.ts on the browser version). It costs one small read of the `hub` row every LOOK_EVERY_MS while the switch is on and the device joined,
  *  and nothing at all otherwise. Starting it again while it runs changes nothing (backgroundJobs.ts keeps one job per name).
  *    startPeerSchedule(hubScheduleDeps) */
 export function startPeerSchedule(deps: ScheduleDeps): void {
   const state = { started: false, looking: false, writes: { seq: null, seqAtLastExchange: null, firstWriteAt: null, lastWriteAt: null } as WriteWatch };
-  const job = startPeriodicJob({ name: "peer-exchange", everyMs: LOOK_EVERY_MS, runFirstAfterMs: 0 }, async () => { await lookOnce(deps, state); });
+  // `ownSteps`: the deps run each database step through the host themselves (services/peerJoin.ts hubScheduleDeps), so a pass waiting for the centre does not
+  // hold the browser worker's one queue
+  const job = startPeriodicJob({ name: "peer-exchange", everyMs: LOOK_EVERY_MS, runFirstAfterMs: 0, ownSteps: true }, async () => { await lookOnce(deps, state); });
   if (schedule?.job !== job) schedule = { job, deps };
   beforeClosing = "owed";
 }
@@ -234,6 +249,29 @@ onBeforePoolEnd("peer-exchange-before-closing", {
   },
   drain: exchangeBeforeClosing,
 });
+
+/** What the device keeps of how far its centre holds its own writes (the `hub` row's `last_peer_have`, written at each exchange that went through:
+ *  services/peerJoin.ts): a Have of this device's own origin only. Pure.
+ *    heldOfOwn({ content_nodes: 42, spaces: 7 }, own)   // { content_nodes: { [own]: 42 }, spaces: { [own]: 7 } } */
+export function heldOfOwn(centreHolds: Readonly<Record<string, number>>, own: string): Record<string, Record<string, number>> {
+  return Object.fromEntries(Object.entries(centreHolds).map(([label, n]) => [label, { [own]: n }]));
+}
+
+/**
+ * How many things this device changed that its centre does not hold yet (@onden/markdown/contract PeerHubSync `unsent`): the rows (a note, a tag on a note, a
+ * space, a setting…) with a write of this device's own origin past what the centre held of that label after the last exchange that went through (`heldHave`, the
+ * `hub` row's `last_peer_have`; null before the first: the centre is known to hold none). A row is counted once however often it changed. The same rule as the
+ * bundle's own "changed rows" (spine/stampedBundle.ts readBundlePages), for one origin, so what is counted here is what the next push sends.
+ *    await unsentOf(workspaceId, row.last_peer_have)   // 3
+ */
+export async function unsentOf(workspaceId: string, heldHave: unknown): Promise<number> {
+  const own = await localNodeId().catch(() => null);
+  if (own === null) return 0;
+  let held: Have = {};
+  try { held = heldHave === null || heldHave === undefined ? {} : normalizeHave(heldHave); }
+  catch { held = {}; } // a kept value this version cannot read counts as nothing held: every change made here is then said to be unsent, never fewer
+  return unsentRowsOf(workspaceId, own, held);
+}
 
 /** This database's write counter (sync_clock.next_seq of `workspaceId`), null before its first write. */
 export async function writeCounterOf(workspaceId: string): Promise<number | null> {

@@ -23,7 +23,7 @@
 //     one idempotency key for life and no two writes share one
 //   3 per client, the acknowledged writes reach the server in the order they
 //     were submitted (a new write never overtakes an older queued one)
-//   4 a write told "synced" had been applied by the server at that moment
+//   4 a write told "accepted" had been applied by the server at that moment
 //   5 the queues are empty, and with one client the server's registers equal a
 //     replay of the accepted writes in submission order
 //
@@ -40,7 +40,7 @@ type Req = {
   n: number; client: number; gen: number; c: number; seq: number; key: string; idem: string | null;
   state: "inflight" | "done"; resolve(v: unknown): void; reject(e: unknown): void;
 };
-type Logical = { client: number; seq: number; reg: string; ack: "none" | "synced" | "queued" | "threw"; appliedAtAck: boolean | null };
+type Logical = { client: number; seq: number; reg: string; ack: "none" | "accepted" | "queued" | "threw"; appliedAtAck: boolean | null };
 
 const REGS = ["r0", "r1", "r2"] as const;
 const CLIENTS = 3;
@@ -265,13 +265,13 @@ function check(clients: number): void {
     for (const l of mine) {
       const id = `${c}:${l.seq}`;
       const onServer = counts.has(id);
-      if (l.ack === "synced") expect(l.appliedAtAck, `write ${id} was told synced before the server had it`).toBe(true);
-      if (l.ack === "synced" || l.ack === "queued") {
+      if (l.ack === "accepted") expect(l.appliedAtAck, `write ${id} was told synced before the server had it`).toBe(true);
+      if (l.ack === "accepted" || l.ack === "queued") {
         expect(onServer || w.refused.has(id), `write ${id} (${l.ack}) never reached the server`).toBe(true);
       }
     }
     // 3: acknowledged writes arrive in submission order
-    const acked = new Set(mine.filter((l) => l.ack === "synced" || l.ack === "queued").map((l) => l.seq));
+    const acked = new Set(mine.filter((l) => l.ack === "accepted" || l.ack === "queued").map((l) => l.seq));
     const order = w.applied.filter((a) => a.client === c && acked.has(a.seq)).map((a) => a.seq);
     expect(order, `client ${c} writes arrived out of order`).toEqual([...order].sort((a, b) => a - b));
   }
@@ -289,7 +289,7 @@ function check(clients: number): void {
       expect(value.seq).toBe(lastApplied.seq);
     }
     for (const [reg, seq] of model) {
-      const acked = [...w.logical.values()].filter((l) => l.reg === reg && counts.has(`0:${l.seq}`) && (l.ack === "synced" || l.ack === "queued"));
+      const acked = [...w.logical.values()].filter((l) => l.reg === reg && counts.has(`0:${l.seq}`) && (l.ack === "accepted" || l.ack === "queued"));
       if (acked.length) expect(w.registers.get(reg)!.seq, `register ${reg} regressed (model says ${seq})`).toBeGreaterThanOrEqual(Math.max(...acked.map((l) => l.seq)));
     }
   }

@@ -20,7 +20,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { getWorkspaceId, q, withTransaction } from "../../db.js";
 import { purgeDeleted, restorePlan, trashNode, undeleteNode } from "../../services/nodeTrash.js";
-import { restoreEvent } from "../../services/eventRestore/restore.js";
+import { previewEventRestore, restoreEvent } from "../../services/eventRestore/restore.js";
 import { persistActor } from "../helpers/persistActor.js";
 import { makeSpace } from "../helpers/spaceFixtures.js";
 import { makeCaller } from "../helpers/stampedWorld.js";
@@ -28,7 +28,6 @@ import { inSeedOrder } from "../helpers/distSim/rng.js";
 import { chainedTogether } from "../helpers/trashChain.js";
 import { seedQ } from "../helpers/seedQ.js";
 import { rerunMigration } from "../helpers/rerunMigration.js";
-import { AuthorityError } from "../../spine/authority.js";
 import type { ActorCtx } from "../../types.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -100,12 +99,8 @@ async function run(w: World, c: Command): Promise<void> {
       [w.ws, c.type, w.ids])).rows;
     if (!events.length) return;
     const eventId = events[c.pick % events.length]!.id;
-    await restoreEvent(eventId, { actor: w.owner, workspaceId: w.ws, cascade: c.cascade }).catch(async (error: unknown) => {
-      // Found with seed 1571509623: the event of a note deleted for good throws AuthorityError instead of answering target_gone. Pinned by
-      // the `it.fails` below; only that case passes here.
-      if (error instanceof AuthorityError && await purgedTarget(w.ws, eventId, c.cascade)) return;
-      throw error;
-    });
+    // a refusal is an answer (the event of a note deleted for good answers that it is gone: seeds 1571509623 and 589374866); a throw is a failure
+    await restoreEvent(eventId, { actor: w.owner, workspaceId: w.ws, cascade: c.cascade });
   }
   if (c.kind === "severalInOneTransaction") {
     // each step: delete a live note, or bring a deleted one back (the undo toast's undeleteNode), all under one stamp
@@ -144,25 +139,56 @@ async function run(w: World, c: Command): Promise<void> {
   }
 }
 
-/** Whether the note the event is about no longer exists (deleted for good), or — only when the restore takes its cascade along — the note
- *  an event chained to it is about. Seed 589374866 found the cascade form of the same refusal. */
-const purgedTarget = async (workspaceId: string, eventId: string, cascade: boolean): Promise<boolean> => (await q(
-  `WITH RECURSIVE chain AS (SELECT e.id, e.target_id FROM domain_events e WHERE e.workspace_id = $1 AND e.id = $2::bigint
-     UNION SELECT c.id, c.target_id FROM domain_events c JOIN chain ON c.triggered_by_event_id = chain.id WHERE c.workspace_id = $1 AND $3::boolean)
-   SELECT 1 FROM chain WHERE NOT EXISTS (SELECT 1 FROM content_nodes n WHERE n.id::text = chain.target_id) LIMIT 1`,
-  [workspaceId, eventId, cascade])).rows.length > 0;
-
 describe.skipIf(!isTestDb)("deleted together: stamps and groups judge as the event chain did, on one node", () => {
-  // FINDING (seed 1571509623, 2026-11-23; not this batch's code: services/eventRestore/restore.ts checks authority on the retained note before it
-  // looks whether the note still exists): restoring the delete of a note deleted for good should answer target_gone (410), like every other
-  // event of a gone note; it throws AuthorityError (403). With `cascade`, a chained event about such a note does the same (seed 589374866).
-// Listed in spine/stampedMerge/README.md 「接上傳輸前必須完成」.
-  it.fails("restoring the delete of a note deleted for good answers target_gone, not a refusal of access", async () => {
+  // Seed 1571509623 (2026-11-23): restoring the delete of a note deleted for good threw AuthorityError (403), because the authority check asked
+  // about a note that has no row. History shows an event about a note only to its readers (services/eventVisibility.ts), and a note deleted for
+  // good has none: restore answers as its preview does, like a missing event (404), to everyone (services/eventRestore/restore.ts unseenEvent).
+  const deleteEventOf = async (w: World, id: string) =>
+    (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE workspace_id = $1 AND event_type = 'NODE_DELETED' AND target_id = $2`, [w.ws, id])).rows[0]!.id;
+  const eventCount = async (w: World) => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM domain_events WHERE workspace_id = $1`, [w.ws])).rows[0]!.n;
+
+  it("restoring the delete of a note deleted for good answers as its preview does (404, like a missing event), not a refusal of access, and writes nothing", async () => {
     const w = await build([null]);
     await w.call("DELETE", `/api/nodes/${w.ids[0]}`);
     await purgeDeleted(w.owner, w.ws, w.ids[0]!);
-    const deleted = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE workspace_id = $1 AND event_type = 'NODE_DELETED' AND target_id = $2`, [w.ws, w.ids[0]])).rows[0]!.id;
-    expect(await restoreEvent(deleted, { actor: w.owner, workspaceId: w.ws })).toMatchObject({ code: "target_gone", status: 410 });
+    const deleted = await deleteEventOf(w, w.ids[0]!);
+    const preview = await previewEventRestore(deleted, { actor: w.owner, workspaceId: w.ws });
+    const before = await eventCount(w);
+    expect(await restoreEvent(deleted, { actor: w.owner, workspaceId: w.ws })).toEqual(preview);
+    expect(preview).toMatchObject({ code: "not_found", status: 404 });
+    expect(await eventCount(w)).toBe(before);
+  });
+
+  // Seed 589374866: with `cascade`, one chained event about a note deleted for good. The whole restore is refused the same way and writes nothing.
+  it("restoring a delete with its cascade, one note of which was deleted for good since, is refused as not found and brings nothing back", async () => {
+    const w = await build([null, 0]);
+    await w.call("DELETE", `/api/nodes/${w.ids[0]}`);
+    await purgeDeleted(w.owner, w.ws, w.ids[1]!);
+    const before = await eventCount(w);
+    expect(await restoreEvent(await deleteEventOf(w, w.ids[0]!), { actor: w.owner, workspaceId: w.ws, cascade: true })).toMatchObject({ code: "not_found", status: 404 });
+    expect((await stateOf(w)).map((r) => r.deleted)).toEqual([true]);
+    expect(await eventCount(w)).toBe(before);
+  });
+
+  // The refusal: a member outside the space cannot tell a note deleted for good from one that still exists. Both answer as the preview does.
+  it("a member outside the space restoring the delete of a note deleted for good, and of one in the trash, gets the same answer as the preview for each and writes nothing", async () => {
+    const w = await build([null, null]);
+    const outsider = await persistActor(w.ws, { id: "", name: "Outsider", role: "member", type: "human" });
+    await w.call("DELETE", `/api/nodes/${w.ids[0]}`);
+    await w.call("DELETE", `/api/nodes/${w.ids[1]}`);
+    await purgeDeleted(w.owner, w.ws, w.ids[0]!);
+    const before = await eventCount(w);
+    const answers = [];
+    for (const id of w.ids) {
+      const ev = await deleteEventOf(w, id);
+      const answer = await restoreEvent(ev, { actor: outsider, workspaceId: w.ws });
+      expect(answer).toEqual(await previewEventRestore(ev, { actor: outsider, workspaceId: w.ws }));
+      answers.push({ ...answer, detail: undefined });
+    }
+    expect(answers[0]).toEqual(answers[1]);
+    expect(answers[0]).toMatchObject({ code: "not_found", status: 404 });
+    expect(await eventCount(w)).toBe(before);
+    expect((await stateOf(w)).map((r) => r.deleted)).toEqual([true]);
   });
 
   it(`random deletes and ways back (seed ${SEED})`, async () => {

@@ -15,7 +15,7 @@ const WRITE_QUIET_MS = 5 * S;
 const WRITE_AT_MOST_MS = 30 * S;
 const stops = (code: string) => scheduleAfter(refusal(code), 0, 0).nextTryAt === null;
 const refusal = (code: string): ExchangeOutcome => ({ done: false, step: "have", code });
-const DONE: ExchangeOutcome = { done: true, pulled: { stored: 0, advanced: {} }, pushed: { stored: 0, advanced: {} } };
+const DONE: ExchangeOutcome = { done: true, pulled: { stored: 0, advanced: {} }, pushed: { stored: 0, advanced: {} }, centreHolds: {} };
 
 describe("the backoff's timetable (§2.5)", () => {
   it("30 s, 1, 2, 4, 8, 16 minutes, then 30 minutes at most, however long it goes on", () => {
@@ -50,6 +50,26 @@ describe("the backoff's timetable (§2.5)", () => {
       expect(stops(code), code).toBe(true);
       expect(scheduleAfter(refusal(code), 2, t), code).toEqual({ nextTryAt: null, failures: 2 });
     }
+    // the new kinds this batch adds stop too (the device or the server kept its node id at a restore: join again, or restore the server again)
+    for (const code of ["peer_device_id_kept", "peer_hub_id_kept"]) expect(stops(code), code).toBe(true);
+  });
+
+  it("a bundle one end could not take because of a fault in its code (bundle_derivation_failed) is offered again with the backoff, never stopped for good: an update of that end lets the next offer through (A71)", () => {
+    for (const step of ["take", "push"] as const) {
+      const outcome: ExchangeOutcome = { done: false, step, code: "bundle_derivation_failed" };
+      expect(scheduleAfter(outcome, 0, 0), step).toEqual({ nextTryAt: new Date(30 * S), failures: 1 });
+      expect(scheduleAfter(outcome, 9, 0), step).toEqual({ nextTryAt: new Date(30 * MIN), failures: 10 });
+    }
+    const row: HubScheduleRow = { joined_from: "c", last_success_at: null, last_attempt_at: new Date(1), last_refusal_code: "bundle_derivation_failed", last_refusal_at: new Date(1), next_try_at: new Date(30 * S), failures: 1 };
+    expect(hubSyncOf(row).standing).toBe("retrying");
+  });
+
+  it("a browser that could not keep its copy (peer_copy_not_kept: its storage full for now) is asked again with the backoff, never stopped for good", () => {
+    const outcome: ExchangeOutcome = { done: false, step: "have", code: "peer_copy_not_kept" };
+    expect(stops("peer_copy_not_kept")).toBe(false);
+    expect(scheduleAfter(outcome, 0, 0)).toEqual({ nextTryAt: new Date(30 * S), failures: 1 });
+    const row: HubScheduleRow = { joined_from: "c", last_success_at: null, last_attempt_at: new Date(1), last_refusal_code: "peer_copy_not_kept", last_refusal_at: new Date(1), next_try_at: new Date(30 * S), failures: 1 };
+    expect(hubSyncOf(row).standing).toBe("retrying");
   });
 });
 

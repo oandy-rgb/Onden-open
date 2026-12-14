@@ -21,6 +21,7 @@ import { systemActorFor } from "../spine/systemJobs.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
+import { namingNotesFollow } from "../services/spaces.js";
 
 let WS = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => WS }));
@@ -59,7 +60,7 @@ describe.skipIf(!isTestDb)("system actor through mutate (DB)", () => {
        FROM domain_events WHERE workspace_id = $1 AND target_id = $2 ORDER BY domain_events.id`, [WS, targetId])).rows;
   const cursor = async () => Number((await q<{ m: string }>(
     `SELECT COALESCE(max(id), 0)::text AS m FROM domain_events WHERE workspace_id = $1`, [WS])).rows[0]!.m);
-  const standalone = (id: string, title: string) => insertTaskNodeTx({ workspaceId: WS, id, hostId: null, spaceId: aliceSpace, title });
+  const standalone = (id: string, title: string) => insertTaskNodeTx({ workspaceId: WS, id, maker: { actor: scheduler, follow: namingNotesFollow }, hostId: null, spaceId: aliceSpace, title });
 
   beforeAll(async () => {
     WS = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('System jobs', $1) RETURNING id`, [`system-jobs-${stamp}`])).rows[0]!.id;
@@ -149,7 +150,7 @@ describe.skipIf(!isTestDb)("system actor through mutate (DB)", () => {
       await expect(mutate({
         actor: scheduler, workspaceId: WS, authority: { kind: "system" },
         event: { type: "NODE_CREATED", targetType: "node", targetId: id },
-        apply: () => insertTaskNodeTx({ workspaceId: WS, id, hostId: null, spaceId: null, title: "Nowhere" }),
+        apply: () => insertTaskNodeTx({ workspaceId: WS, id, maker: { actor: scheduler, follow: namingNotesFollow }, hostId: null, spaceId: null, title: "Nowhere" }),
       })).rejects.toThrow(/no personal space/);
       expect(await eventsOf(id)).toHaveLength(0);
     });

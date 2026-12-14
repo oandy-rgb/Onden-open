@@ -17,6 +17,15 @@ export type DeletedNotesPage = { notes: DeletedNote[]; older_cursor: string | nu
 
 export type DeletedNoteBody = { id: string; title: string; markdown: string; deleted_at: string };
 
+/** One thing a row of the rescue list brings back, in the words the screen says it (backend services/noteRescues.ts). `title`: a new title (the slug the
+ *  same rename chose goes with it, never its own item); `body`: text, its first words; `other`: how many other changes. */
+export type RescueItem = { kind: "title"; title: string } | { kind: "body"; preview: string } | { kind: "other"; count: number };
+/** The rows that hung on the note and come with it: how many tags, values, places on a board, other. */
+export type RescueWith = { kind: "tag" | "value" | "card" | "other"; count: number };
+/** GET /api/history/rescues: a note deleted for good while another device was still writing it, and what those writes were. `id` is for the actions only
+ *  (POST /api/history/rescues/:id/save, /dismiss), never shown. `title`: the rescued title, null when none was rescued. */
+export type RescueRow = { id: string; title: string | null; deleted_at: string; items: RescueItem[]; with: RescueWith[] };
+
 export type NoteStatus = "same" | "changed" | "deleted_since" | "created_since";
 
 export type NoteAt = {

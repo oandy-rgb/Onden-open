@@ -581,3 +581,33 @@ describe("空間與成員 (a member)", () => {
     expect(calls.some((c) => c.path === "/api/spaces/overview" || c.path === "/api/actors")).toBe(false); // owner-only reads
   });
 });
+
+describe("空間與成員 on one of the owner's devices (lib/hostCapabilities.ts localNode)", () => {
+  it("lists the people as they came from the server, but invites, removes and hands over on the server's page", async () => {
+    const { declareHost } = await import("../lib/hostCapabilities");
+    declareHost("localNode", "https://onden.example.ts.net");
+    serve();
+    render(<SpacesAndMembers ctx={ctx} />);
+    await waitFor(() => space("lab"));
+    expect(person("Ming")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "https://onden.example.ts.net" })).toHaveAttribute("href", "https://onden.example.ts.net");
+    expect(screen.queryByText("Invite a person")).toBeNull();
+    expect(screen.queryByText("Invite a member or add an AI")).toBeNull();
+    // an AI role is still added here
+    expect(screen.getByText("Add an AI role")).toBeInTheDocument();
+    selectPerson("Ming");
+    await waitFor(() => expect(screen.getAllByText("Ming").length).toBeGreaterThan(0));
+    expect(screen.queryByRole("button", { name: "Remove Ming" })).toBeNull();
+    selectPerson("Andy");
+    expect(screen.queryByRole("button", { name: "Transfer ownership…" })).toBeNull();
+  });
+
+  it("control: on a page with a server the same screen invites and removes", async () => {
+    serve();
+    render(<SpacesAndMembers ctx={ctx} />);
+    await waitFor(() => space("lab"));
+    expect(screen.queryByRole("link", { name: "https://onden.example.ts.net" })).toBeNull();
+    selectPerson("Ming");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove Ming" })).toBeInTheDocument());
+  });
+});

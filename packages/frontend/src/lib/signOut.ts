@@ -6,7 +6,7 @@
 
 import { reloadPage } from "./api";
 import { authClient } from "./auth-client";
-import { forgetVerifiedAccount } from "./accountStorage";
+import { forgetVerifiedAccount, markDeviceSignedOut } from "./accountStorage";
 import { WriteActionError, drafts } from "./data";
 import { t } from "./i18n";
 import { forgetPushDevice } from "./webPush";
@@ -34,5 +34,7 @@ export async function signOutOfAccount({ afterRevocation = false }: {
     throw new WriteActionError(t("Could not confirm sign-out. Keep this page open and try again."), { cause });
   }
   forgetVerifiedAccount();
+  // one of the owner's devices: its notes stay in this browser; the page stays signed out until the person signs in again (lib/accountStorage.ts)
+  markDeviceSignedOut();
   pageLifecycle.reload();
 }

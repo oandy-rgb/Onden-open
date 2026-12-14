@@ -47,7 +47,9 @@ export const SYSTEM_JOBS = {
   "task-scheduler": {
     actorId: "system-task-scheduler",
     name: "任務排程器",
-    events: ["TASK_OCCURRENCE_MISSED", "NODE_CREATED"],
+    // NODE_SPACE_CHANGED: a next occurrence made again under its derived id takes back the notes another device made under it
+    // (services/spaces.ts namingNotesFollow), chained to its NODE_CREATED
+    events: ["TASK_OCCURRENCE_MISSED", "NODE_CREATED", "NODE_SPACE_CHANGED"],
     targets: ["node"],
     module: TASKS_MODULE_ID,
   },

@@ -20,7 +20,7 @@ export function makeWorkspaceWriter(ctx: DataCtx) {
       ctx.setData((state) => ({ ...state, workspace: reconcileFields(state.workspace, expected, replacement) }));
     };
     return submit<Workspace>(resource, { method: "PATCH", path: "/api/workspace", body: JSON.stringify({ home_node_id: id }) }, {
-      mirror, accepted: (result) => finish(true, result.status === "synced" ? result.value : {}),
+      mirror, accepted: (result) => finish(true, result.status === "accepted" ? result.value : {}),
       rejected: () => finish(false), unconfirmed: () => { settle(true); },
     });
   }
@@ -49,7 +49,7 @@ export function makeWorkspaceWriter(ctx: DataCtx) {
       method: "PATCH", path: "/api/workspace/config", init: options,
       body: JSON.stringify({ config: input.config, chrome: input.chrome, ...(input.chromeBase === undefined ? {} : { chrome_base: input.chromeBase }) }),
     }, {
-      mirror, accepted: (result) => finish(true, result.status === "synced" ? result.value : undefined),
+      mirror, accepted: (result) => finish(true, result.status === "accepted" ? result.value : undefined),
       rejected: () => finish(false), unconfirmed: () => { configSettle(true); chromeSettle(true); },
     });
   }

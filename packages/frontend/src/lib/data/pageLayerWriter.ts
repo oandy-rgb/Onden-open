@@ -34,7 +34,7 @@ export function savePageLayer(nodeId: string, key: string, value: string, base: 
   }, {
     mirror: () => upsertAttribute(nodeId, key, mirrored, "text", false, "ui"),
     accepted: (result) => {
-      if (result.status === "synced" && typeof result.value?.value === "string") mirrored = result.value.value;
+      if (result.status === "accepted" && typeof result.value?.value === "string") mirrored = result.value.value;
     },
   });
   runBackgroundWrite(write);

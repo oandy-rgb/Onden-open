@@ -34,48 +34,48 @@ function renderTopbar(opts: { online?: boolean; onSyncNow?: () => void } = {}) {
     />,
   );
 }
-const openAccount = () => {
+const openAccount = async () => {
   fireEvent.click(screen.getByRole("button", { name: /Andy/ }));
-  return screen.getByRole("dialog");
+  return screen.findByRole("dialog");
 };
 
 describe("AppTopbar — durable pending-sync indicator", () => {
   beforeEach(() => { setPending(0); setPhoneLayout(false); });
   afterEach(() => { cleanup(); clearPhoneLayout(); vi.restoreAllMocks(); setPending(0); });
 
-  it("nothing pending: no badge on the avatar and no standing dot or chip in the bar", () => {
+  it("nothing pending: no badge on the avatar and no standing dot or chip in the bar", async () => {
     const { container } = renderTopbar();
     expect(container.querySelector(".user-badge")).toBeNull();
     expect(container.querySelector(".status-dot")).toBeNull();
     expect(screen.queryByTitle("Connected")).toBeNull();
     expect(screen.queryByRole("button", { name: /waiting to sync|sync now/i })).toBeNull();
     // The account dialog holds the status: zero pending is not "all saved" either.
-    const dialog = openAccount();
+    const dialog = await openAccount();
     expect(within(dialog).getByText("Connected")).toBeInTheDocument();
     expect(within(dialog).queryByTitle(/all changes saved/i)).toBeNull();
   });
 
-  it("writes waiting: a badge on the avatar, and the dialog shows the count with 'Sync now'", () => {
+  it("writes waiting: a badge on the avatar, and the dialog shows the count with 'Sync now'", async () => {
     renderTopbar({ online: true, onSyncNow: vi.fn() });
     act(() => setPending(3));
     expect(screen.getByRole("img", { name: "3 changes waiting to sync" })).toHaveClass("user-badge--pending");
-    const btn = within(openAccount()).getByRole("button", { name: /3 changes waiting to sync/i });
+    const btn = within(await openAccount()).getByRole("button", { name: /3 changes waiting to sync/i });
     expect(btn).not.toBeDisabled();
   });
 
-  it("the dialog's button triggers a manual sync (flush via onSyncNow)", () => {
+  it("the dialog's button triggers a manual sync (flush via onSyncNow)", async () => {
     const onSyncNow = vi.fn();
     renderTopbar({ online: true, onSyncNow });
     act(() => setPending(2));
-    fireEvent.click(within(openAccount()).getByRole("button", { name: /waiting to sync/i }));
+    fireEvent.click(within(await openAccount()).getByRole("button", { name: /waiting to sync/i }));
     expect(onSyncNow).toHaveBeenCalledTimes(1);
   });
 
-  it("offline: shows the waiting count but the sync button is disabled (can't flush yet)", () => {
+  it("offline: shows the waiting count but the sync button is disabled (can't flush yet)", async () => {
     renderTopbar({ online: false, onSyncNow: vi.fn() });
     act(() => setPending(5));
     expect(screen.getByRole("img", { name: "Offline — 5 changes will sync on reconnect" })).toHaveClass("user-badge--offline");
-    const btn = within(openAccount()).getByRole("button", { name: /5 changes waiting to sync/i });
+    const btn = within(await openAccount()).getByRole("button", { name: /5 changes waiting to sync/i });
     expect(btn).toBeDisabled();
   });
 });

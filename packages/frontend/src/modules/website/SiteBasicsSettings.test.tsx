@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { saveSettings } = vi.hoisted(() => ({ saveSettings: vi.fn(async () => ({ status: "synced" })) }));
+const { saveSettings } = vi.hoisted(() => ({ saveSettings: vi.fn(async () => ({ status: "accepted" })) }));
 vi.mock("./websiteWriter", () => ({ makeWebsiteWriter: () => ({ saveSettings }) }));
 
 import { getAppState, setAppState } from "../../lib/appStore";

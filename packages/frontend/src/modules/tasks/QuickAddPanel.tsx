@@ -318,7 +318,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
             <li key={a.id}>
               <span className="quick-add-added-title">{a.title}</span>
               <span className="quick-add-added-place">
-                {a.saved === "saved" ? t("Added to {place}", { place: a.place }) : `${writeErrors.queuedMessage()} · ${a.place}`}
+                {a.saved === "saved" ? t("Added to {place}", { place: a.place }) : `${a.saved === "queued" ? writeErrors.queuedMessage() : writeErrors.notKeptMessage()} · ${a.place}`}
               </span>
             </li>
           ))}

@@ -1,4 +1,4 @@
-const create = vi.fn(async (_note: unknown) => ({ status: "synced" }));
+const create = vi.fn(async (_note: unknown) => ({ status: "accepted" }));
 vi.mock("../lib/data", () => ({
   noteWriter: { create: (note: unknown) => create(note) },
   writeErrors: { report: vi.fn() },

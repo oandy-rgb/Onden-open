@@ -22,7 +22,7 @@ const importersOf = (pattern: RegExp) => sourceFiles(SRC).filter((f) => pattern.
 // ratchet:list STAMPED_IMPORT_CALLERS
 const MAY_IMPORT_THE_ENTRY: Record<string, string> = {
   "services/stampedJoin.ts": "the service a route calls: starts a join, applies pages, compares digests, finishes or abandons",
-  "services/peerExchange.ts": "the exchange between the owner's own nodes: a pulled or pushed bundle is taken through applyChangeBundle (own-node-transport proposal, row 9)",
+  "services/peerExchange.ts": "the exchange between the owner's own nodes: a pulled or pushed bundle is taken in segments through receiveChangeBundle (own-node-transport proposal, row 9 and its finish)",
   "services/peerAdmission.ts": "pairing: the owner's confirmation admits the paired device as a sender (admitSyncNode)",
 };
 // ratchet:list STAND_ASIDE_CALLERS
@@ -33,7 +33,8 @@ const MAY_STAND_ASIDE: Record<string, string> = {
 // ratchet:list STAMPED_JOIN_SERVICE_CALLERS
 const MAY_CALL_THE_SERVICE: Record<string, string> = {
   "services/stampedSnapshotStream.ts": "the owner-only wire form: the snapshot stream out, and the upload into an empty workspace",
-  "server.ts": "the node's start-up and a five-minute timer go on with a change bundle left in the inbox (resumeReceivedChangeBundles): the operator is this node, going on with a bundle it already checked and planned, as the inbox's system job; it reaches no join",
+  "server.ts": "the node's start-up and a five-minute timer go on with a change bundle left in the inbox (startResumingReceivedChangeBundles): the operator is this node, going on with a bundle it already checked and planned, as the inbox's system job; it reaches no join",
+  "browser/peerNode.ts": "the browser version, while it is one of the owner's devices, starts the same job (startResumingReceivedChangeBundles): a tab closed while taking a bundle in segments leaves it in the inbox, and nothing else goes on with it (browserPeerInbox.guard.test.ts). Owner's decision 2026-12-13, https://github.com/oandy-rgb/Onden/pull/2631#issuecomment-7668952261; it reaches no join",
 };
 // ratchet:list STAMPED_SNAPSHOT_ROUTES
 const MAY_CALL_THE_STREAM: Record<string, string> = {

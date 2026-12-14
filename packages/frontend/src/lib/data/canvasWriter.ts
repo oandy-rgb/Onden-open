@@ -227,7 +227,7 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
         }
       },
       accepted: (saved) => {
-        if (saved.status !== "synced" || saved.value?.id !== id) return;
+        if (saved.status !== "accepted" || saved.value?.id !== id) return;
         const { title: savedTitle, created_at, updated_at } = saved.value;
         const replacement = { title: savedTitle, created_at, updated_at };
         ctx.setData((state) => {

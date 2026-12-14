@@ -16,7 +16,7 @@ import { isNote } from "@onden/markdown/contract";
 import { addToast, useAllNodes } from "../../lib/appStore";
 import { nodeIndexOf } from "../../lib/nodeIndex";
 import { nodeNeedsBody } from "../../lib/api";
-import { noteBodyEdits, writeErrors, type BodyEditResult } from "../../lib/data";
+import { noteBodyEdits, savedFor, writeAckMessage, writeErrors, type BodyEditResult } from "../../lib/data";
 import { t } from "../../lib/i18n";
 import { useBlockChildNote } from "../../hooks/useBlockChildNote";
 import { confirmDialog } from "../../components/ConfirmDialog";
@@ -48,7 +48,7 @@ async function revealContent(noteId: string): Promise<void> {
 
 /** Say where it went, with one undo step that takes exactly that text out again. */
 function told(result: BodyEditResult, saved: string, queued: string): void {
-  addToast(result.status === "queued" ? queued : saved, result.status === "queued" ? "info" : "success", {
+  addToast(writeAckMessage(result, saved, queued), savedFor(result) ? "success" : "info", {
     label: t("Undo"),
     onClick: () => void result.undo().then((done) => {
       if (!done) addToast(t("That text was edited since, so it was left in place."), "info");

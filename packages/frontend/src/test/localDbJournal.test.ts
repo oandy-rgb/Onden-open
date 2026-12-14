@@ -15,7 +15,7 @@ const journal = vi.hoisted(() => ({
   rows: new Map<string, unknown>(),
   append: vi.fn(), read: vi.fn(), drop: vi.fn(), clear: vi.fn(),
 }));
-vi.mock("../lib/indexedDbStorage", () => ({ idbLoad: async () => disk.bytes, idbSave: disk.save }));
+vi.mock("../lib/indexedDbStorage", () => ({ idbIsStale: async () => false, idbLoad: async () => disk.bytes, idbSave: disk.save }));
 vi.mock("../lib/localDbJournal", async original => {
   const real = await original<typeof import("../lib/localDbJournal")>();
   return {

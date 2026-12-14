@@ -50,6 +50,7 @@ import { assertAuthority, AuthorityError } from "../../spine/authority.js";
 import { canReadRetainedNode } from "../readPolicy.js";
 import type { ActorCtx } from "../../types.js";
 import { authorizeRestore } from "./policy.js";
+import { targetsNode } from "../eventTargets.js";
 import { restoreAttribute, previewAttributeRestore, type AttributeRestorePreview } from "./attributes.js";
 import { restoreTagUpdate, previewTagUpdate, type TagUpdatePreview } from "./tags.js";
 import { mutateRestore, runRestore } from "../../spine/mutate.js";
@@ -260,6 +261,31 @@ class RestoreRejected extends Error {
   }
 }
 
+/**
+ * The answer for an event about a note `actor` cannot read, or undefined when they can. History shows an event about a note only to whoever reads
+ * that note (services/eventVisibility.ts), so to anyone else it answers exactly like a missing event: no probe of what is behind an id. A note
+ * deleted for good is read by nobody (the check reads the retained row, and there is none), so its events answer this to everyone. Restore and
+ * its preview ask it first (seenEvent); restore then asks for the write its inverse makes (authorizeRestore), refused with 403 to a reader who may not.
+ */
+async function unseenEvent(actor: ActorCtx, row: EventRow, eventId: string): Promise<RestoreError | undefined> {
+  if (!targetsNode(row.target_type)) return undefined;
+  try {
+    await assertAuthority(actor, { kind: "retained_node", nodeId: row.target_id, op: "read" });
+    return undefined;
+  } catch (e) {
+    if (e instanceof AuthorityError) return { code: "not_found", status: 404, detail: `event ${eventId} not found` };
+    throw e;
+  }
+}
+
+/** The event `eventId` as restore and its preview start from: this workspace's, id rewrites followed, and 404 when it is missing or `actor` may not see it (unseenEvent). */
+async function seenEvent(eventId: string, opts: Pick<RestoreOptions, "actor" | "workspaceId">): Promise<EventRow | RestoreError> {
+  const loaded = await eventOfWorkspace(eventId, opts.workspaceId);
+  const row = loaded && asNodeEvent(await followIdRewrites(loaded));
+  if (!row) return { code: "not_found", status: 404, detail: `event ${eventId} not found` };
+  return (await unseenEvent(opts.actor, row, eventId)) ?? row;
+}
+
 /** The event `eventId` of this workspace, as restore and its preview read it (before any authority check: callers gate it). */
 async function eventOfWorkspace(eventId: string, workspaceId: string): Promise<EventRow | undefined> {
   return (await sql<EventRow>`
@@ -274,9 +300,8 @@ async function restoreWithinTransaction(
   eventId: string,
   opts: RestoreOptions,
 ): Promise<RestoreResult | RestoreError> {
-  const loaded = await eventOfWorkspace(eventId, opts.workspaceId);
-  const row = loaded && asNodeEvent(await followIdRewrites(loaded));
-  if (!row) return { code: "not_found", status: 404, detail: `event ${eventId} not found` };
+  const row = await seenEvent(eventId, opts);
+  if ("code" in row) return row;
 
   await authorizeRestore(opts.actor, row, opts.as_new_node ?? false);
 
@@ -456,20 +481,9 @@ export async function previewEventRestore(
   opts: Pick<RestoreOptions, "actor" | "workspaceId">,
 ): Promise<PreviewResult | RestoreError> {
   await loadRestoreHandlers();
-  const loaded = await eventOfWorkspace(eventId, opts.workspaceId);
-  const row = loaded && asNodeEvent(await followIdRewrites(loaded));
-  if (!row) return { code: "not_found", status: 404, detail: `event ${eventId} not found` };
-  // Preview surfaces the node's current + restored content, so it needs read
-  // authority on the target (mirrors the restore write-gate, read op).
-  // An unreadable target answers exactly like a missing event (no probe).
-  if (row.target_type === "node") {
-    try {
-      await assertAuthority(opts.actor, { kind: "retained_node", nodeId: row.target_id, op: "read" });
-    } catch (e) {
-      if (e instanceof AuthorityError) return { code: "not_found", status: 404, detail: `event ${eventId} not found` };
-      throw e;
-    }
-  }
+  // Preview surfaces the node's current + restored content, so it needs read authority on the target, as restore asks first.
+  const row = await seenEvent(eventId, opts);
+  if ("code" in row) return row;
   if (row.target_type === "tag") {
     // Schema history can contain policy. Use the same admin gate as the
     // corresponding write instead of introducing a historical read bypass.

@@ -18,7 +18,7 @@ function respond(status: number, body: unknown = {}) {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
 }
 
-beforeEach(() => { resetAppState(); submitWrite.mockReset().mockResolvedValue({ status: "synced", value: undefined }); });
+beforeEach(() => { resetAppState(); submitWrite.mockReset().mockResolvedValue({ status: "accepted", where: "server", value: undefined }); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("pointer writer", () => {

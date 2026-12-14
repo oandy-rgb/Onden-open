@@ -30,6 +30,8 @@ PGlite 只有一條連線，而後端假設「握著交易的 client 之外，�
 
 4. PGlite 是單人模式的 Postgres，沒有 checkpointer：WAL 不會因為量大自己回收。連線交還後，池子最多每秒看一次「上次 checkpoint 之後寫了多少 WAL」，超過 `max_wal_size` 就排一個 `CHECKPOINT`（`recycleWal`，和一般 client 一樣排隊拿連線，不會跑進別人的交易）。記憶體相關的啟動設定（`PGLITE_SETTINGS`：小的 `shared_buffers`、WAL、`maintenance_work_mem`）也在 `dbPglite.ts`，數字與理由見 [browser-app.md §4.1](browser-app.md#41-記憶體與-wal2026-12-08)。
 
+5. PGlite 沒有 autovacuum：表的統計不會自己更新，連線在表還小時快取的計畫（外鍵檢查、觸發器裡的查詢）也就不會重做，工作區一筆一筆長大後每次存檔會把整張表讀一遍（issue #2001）。所以每第 32 次寫入在自己的交易裡由 `spine/senderStatistics.ts` `refreshStatisticsOfGrowingTables` 用 autovacuum 的門檻檢查 `db.ts` `TABLES_A_NOTE_WRITE_FILLS`，過期的表就分析；伺服器上 autovacuum 已經做了，這個檢查什麼都不做。
+
 另外對齊 `pg` 的行為：`bigint`／`numeric` 回字串（事件游標、`parseBigintId` 依賴）；沒有參數的字串走簡單協定（可含多個語句，遷移檔需要；大量寫入（`db.ts` `withBulkWrites`）的交易開頭也靠它，把 `BEGIN` 與交易內的規劃設定放在同一趟）；對已中止的交易 `COMMIT` 回 `command: "ROLLBACK"`（`db.ts` 因此把它判為失敗，不是成功）。
 
 ### 1.2 Node 專屬清單與處理狀態

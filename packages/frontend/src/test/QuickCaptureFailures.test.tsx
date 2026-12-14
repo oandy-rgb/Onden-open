@@ -13,7 +13,7 @@ vi.mock("../lib/data/writeQueue", async (original) => ({
   ...await original<typeof import("../lib/data/writeQueue")>(),
   submitWrite: async (r: { method: string; path: string; body: string | null }) => {
     const value = await sendOrQueue(r.method, r.path, r.body);
-    return value === undefined ? { status: "queued" } : { status: "synced", value };
+    return value === undefined ? { status: "queued" } : { status: "accepted", where: "server", value };
   },
 }));
 const mirror = vi.hoisted(() => ({ upserted: [] as string[] }));

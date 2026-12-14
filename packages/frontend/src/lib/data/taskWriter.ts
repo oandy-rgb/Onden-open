@@ -109,7 +109,7 @@ export function makeTaskWriter(ctx: DataCtx) {
         else await removeTask(storedId);
       },
       accepted: async (saved) => {
-        if (saved.status !== "synced" || !saved.value?.id) return;
+        if (saved.status !== "accepted" || !saved.value?.id) return;
         const server = saved.value;
         ctx.setData((state) => ({ ...state, tasks: state.tasks.map((row) => row.id === id ? reconcileFields(row, task, server) : row) }));
         storedId = server.id;
@@ -152,7 +152,7 @@ export function makeTaskWriter(ctx: DataCtx) {
         const current = ctx.data.tasks.find((task) => task.id === id);
         if (current) await upsertTask(current);
       },
-      accepted: (saved) => finish(true, saved.status === "synced" && saved.value?.id === id ? saved.value : undefined),
+      accepted: (saved) => finish(true, saved.status === "accepted" && saved.value?.id === id ? saved.value : undefined),
       rejected: () => finish(false),
       unconfirmed: () => { settle(true); },
     });
@@ -214,7 +214,7 @@ export function makeTaskWriter(ctx: DataCtx) {
       rejected: () => ctx.setData((state) => ({ ...state, tasks: state.tasks.some((task) => task.id === id) ? state.tasks : [...state.tasks, previous] })),
     });
     // The note's new body arrives with the next sync; ask for it now so the line is not shown (or saved back over) meanwhile.
-    if (previous.node_id !== null && result.status === "synced") await refreshNote();
+    if (previous.node_id !== null && result.status === "accepted") await refreshNote();
     return result;
   }
 

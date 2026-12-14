@@ -49,6 +49,8 @@ const poolQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
     if (/^SELECT node_type FROM content_nodes WHERE workspace_id = \$1 AND id = \$2$/.test(sql)) return { rows: [{ node_type: "class_tag" }], rowCount: 1 };
     // createTag's parent-exists probe (the parent is a live node of this workspace): the previous segment.
     if (/^select "id" from "content_nodes" where "workspace_id" = \$1 and "id" = \$2 and "deleted_at" is null/.test(sql)) return { rows: [{ id: String(params[1]) }], rowCount: 1 };
+    // createTag's derived-id probe (services/derivedIds.ts newIdFor: is the tag's derived id taken?) — empty = free.
+    if (/^select "id" from "content_nodes" where "id" = \$1$/.test(sql)) return { rows: [], rowCount: 0 };
     // assertModuleTagEdge's probe: no segment's parent is a function.
     if (/AS is_module\s+FROM content_nodes WHERE workspace_id = \$1 AND id = \$2/.test(sql)) return { rows: [{ is_module: false }], rowCount: 1 };
   return resultQueue.shift() ?? { rows: [], rowCount: 0 };
@@ -73,6 +75,8 @@ vi.mock("../db.js", () => ({
   inTransaction: () => false,
   requireTransaction: () => {},
   bumpMembershipEpoch: vi.fn(async () => {}),
+  // mutate() asks it before its statistics check (spine/senderStatistics.ts): not inside a large write.
+  inBulkWrites: () => false,
 }));
 
 const ACTOR = { id: "actor-alice", name: "Alice", role: "admin", type: "human" } as const;

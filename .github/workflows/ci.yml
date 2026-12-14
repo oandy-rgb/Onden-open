@@ -887,6 +887,18 @@ jobs:
       - name: Diagram layout in a real browser
         if: matrix.part == 'pages' && (success() || failure())
         run: node packages/frontend/e2e/diagrams/check.mjs "$RUNNER_TEMP/diagrams.png"
+      # The browser version as one of the owner's devices (transport batch 11): its own build with the switch on, against a centre process
+      - name: Browser version as a device (pair, join, exchange, a tab killed midway)
+        if: matrix.part == 'features' && (success() || failure())
+        run: |
+          node scripts/build-browser.mjs --peer-test
+          node packages/frontend/e2e/browser-app/peerNode.mjs
+      # The same device with accounts and members and no copy of its own (lib/hostCapabilities.ts "localNode", build switch --local-node), on a phone's window
+      - name: Browser version as a device with accounts (phone window, no sql.js, save line, offline)
+        if: matrix.part == 'features' && (success() || failure())
+        run: |
+          node scripts/build-browser.mjs --peer-test --local-node
+          node packages/frontend/e2e/browser-app/localNodeAccount.mjs
 
   # The WebKit / iPhone / iPad scan (playwright.webkit-scan.config.ts, the specs in e2e/webkitScanSpecs.ts) on the same stack as
   # the full-stack E2E. "E2E" in the name: the report counts reds already in known-red-baseline.json instead of listing them.
@@ -967,6 +979,8 @@ jobs:
           - { name: "mutation (frontend)", runner: ubuntu-24.04, db: false, dir: packages/frontend, cmd: "npm run test:mutation" }
           - { name: "mutation (markdown)", runner: ubuntu-24.04, db: false, dir: packages/markdown, cmd: "npm run test:mutation" }
           - { name: "long property runs", runner: ubuntu-24.04, db: true, dir: ".", cmd: "npm run test:props:long --workspaces --if-present" }
+          # sync: the database against the model after every step of every history of one note on two nodes, up to 4 steps (every PR run does up to 2)
+          - { name: "sync database against the model (every history up to 4 steps)", runner: ubuntu-24.04, db: true, dir: packages/backend, cmd: "npm run test:stepwise:long" }
           - { name: "style census", runner: ubuntu-24.04, db: false, dir: ".", cmd: "npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
           - { name: "bench", runner: ubuntu-24.04, db: true, dir: ".", cmd: "npm run bench && npm run bench:check" }
     steps:

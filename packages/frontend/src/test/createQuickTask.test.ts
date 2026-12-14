@@ -20,7 +20,7 @@ const base: QuickTaskFields = {
 };
 
 beforeEach(() => {
-  createStandaloneTask.mockReset().mockResolvedValue({ status: "synced" });
+  createStandaloneTask.mockReset().mockResolvedValue({ status: "accepted" });
   openTaskHome.mockReset().mockResolvedValue({ node: { id: "day-note", title: "2026-10-24" }, created: false });
 });
 
@@ -46,7 +46,7 @@ describe("createQuickTask", () => {
     expect(createStandaloneTask.mock.calls[0]![1]).toMatchObject({ into: "n1" });
     expect(openTaskHome).not.toHaveBeenCalled();
 
-    openTaskHome.mockResolvedValue({ node: { id: "shared-tasks", title: "任務" }, created: true, status: "synced" });
+    openTaskHome.mockResolvedValue({ node: { id: "shared-tasks", title: "任務" }, created: true, status: "accepted" });
     expect(await createQuickTask({ ...base, spaceId: "sp-shared" })).toEqual({ saved: "saved", noteTitle: "任務" });
     expect(openTaskHome).toHaveBeenCalledWith("sp-shared");
     expect(createStandaloneTask.mock.calls[1]![1]).toMatchObject({ into: "shared-tasks" });

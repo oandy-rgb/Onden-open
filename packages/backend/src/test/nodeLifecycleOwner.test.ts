@@ -6,7 +6,7 @@
 // sub-tags having moved to the target first.
 //
 // Deleting for good has one owner too: nodeTrash.ts purgeDeleted (and, for a
-// space being deleted, purgeSpaceDeleted) is the only hard delete of a note
+// space being deleted, purgeSpaceDeletedBatch) is the only hard delete of a note
 // row, and services/purgedContent.ts, which it calls, the only code that
 // erases events (migration 118's opt-in). A second purge path would skip the
 // erasure — titles left in the log, blobs and files left on disk.

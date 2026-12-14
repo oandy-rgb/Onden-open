@@ -217,8 +217,10 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   不再為那一次往返遮住畫面（撤權一定使 digest 不同，會先升起再刪）。
 - **核對頁間只釘 epoch。** 事件位置（`event_cursor`）仍回傳，`done.eventCursor` 是第一次讀取時的位置，sync 從該處起讀事件。
   分頁期間的新增／刪除不再讓核對重啟；刪除由接著的事件 delta 套用。後端 `expected_event_cursor` 仍接受（舊前端）。
-- **本機副本四種狀態**（`lib/localCopyState.ts`）：`ok`、`restarting`（worker 沒回應或出錯，已終止，下一次呼叫重建並重播快照與 journal）、
-  `unresponsive`（開機打開副本時 worker 兩次都沒回應）、`none`（worker 回答打不開：只用伺服器資料，直送寫入，`getPendingWrites()` 為空，`sync()` 即完整 bootstrap）。
+- **本機副本五種狀態**（`lib/localCopyState.ts`）：`ok`、`restarting`（worker 沒回應或出錯，已終止，下一次呼叫重建並重播快照與 journal）、
+  `unresponsive`（開機打開副本時 worker 兩次都沒回應）、`none`（worker 回答打不開：只用伺服器資料，直送寫入，`getPendingWrites()` 為空，`sync()` 即完整 bootstrap）、
+  `keptByNode`（2026-12-13：這頁是「本機節點」，`lib/hostCapabilities.ts` 的 `localNode`；筆記由這台的後端保存，頁面不開副本、不載入 sql.js，整頁不變；
+  寫入照 `none` 直送給這台的後端，「讓副本跟上」的呼叫直接算做完、只有副本才有的清單是空的、讀筆記的呼叫拒絕；不顯示「這台沒有離線副本」。守門 `localNodeNoSqlJs.guard.test.ts`）。
   介面各一句白話，不阻擋儲存。`none` 時離線不會有佇列：直送失敗就失敗，輸入留在畫面（沿用 `WriteStorageError` 路徑）。重新載入頁面才會再試打開。
 - **worker 沒回應不是沒有副本**（#2361，2026-12-04）：等著呼叫時，頁面每 5 秒問 worker 一次執行緒還在不在（`LOCAL_DB_PING_MS`，worker 在佇列之外馬上回答），
   20 秒沒聽到任何回答（`LOCAL_DB_UNRESPONSIVE_MS`）就換掉它；執行緒空著卻一直不結束的呼叫仍由期限收（一般 60 秒、打開副本 45 秒）。
@@ -270,7 +272,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   合併後的內文留 incoming 整份，`BODY_CONFLICT` 帶 current 整份（`before`／`after` 為空），與其他衝突一樣把沒留下的一邊交還；復原遇到它照舊要 `force` 才覆蓋。
   一邊刪、另一邊搬同一個單位時不套用 ②（順序判斷會隨誰是 incoming 而不同，不屬於這條規則）。
   **合併規則版本**：`CURRENT_BODY_MERGE_RULE`（`bodyMerge.ts`；2026-12-04 前由已刪除的 `distributedSync/types.ts` 以 `BODY_MERGE_RULE_VERSION` 轉公布）當時 = 2（行級合併 = 1）。改變 `mergeBody` 回傳的內文就要加一，並依
-  [節點同步提案](../architecture/proposals/node-sync-channels-2026-11-14.md)第 12 項讓同步協定的版本閘門讀它；目前只有常數與測試，閘門本身還沒有（同步關著）。
+  [節點同步提案](../architecture/proposals/node-sync-channels-2026-11-14.md)第 12 項跟著同步協定的版本走。**2026-12-13 起（Eg-walker 第 0 批）**：新規則要升資料形狀，`spine/syncDataShape.ts` 的 `BODY_MERGE_RULE_SINCE_SHAPE` 記「每個規則從哪個資料形狀起每台都用它」（規則 4 → 17）；兩台資料形狀相同才交換，所以規則不同的兩台整包拒收（`bundle_data_shape`／`join_data_shape`），不會各自顯示不同的合併結果。守門 `test/guards/bodyMergeRuleGate.guard.test.ts`：固定語料上 `mergeBody` 的輸出雜湊按規則釘住（改了結果沒加規則就紅）、新規則不在表上或沒升資料形狀就紅。
   數字與限制：[量測報告](../research/body-merge-measurements-2026-11-15.md)。
 - **合併規則版本 3（2026-11-19）：合併出來的每一行都有人寫過，沒有一行出現兩次。** `CURRENT_BODY_MERGE_RULE` = 3（數字定在 `bodyMerge.ts`，同步只讀它）；`mergeBody(base, incoming, current, rule)` 的
   `rule` 預設是目前版本，傳 1 或 2 得到當時的結果（`threeWayMergeBody(…, rule)` 同樣只在 3 改變），歷史上的合併可以重算。三件事：

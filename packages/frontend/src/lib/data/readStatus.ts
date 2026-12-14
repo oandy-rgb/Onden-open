@@ -6,7 +6,7 @@ import type { TargetedWrite } from "../pendingWriteTargets";
 export type ReadStatus =
   | "loading"  // the first read has not come back: the value is empty, which does not mean there is nothing
   | "current"  // no unconfirmed write points at it, and the server can be reached
-  | "pending"  // a write that points at it is not confirmed yet (today: still in the write queue)
+  | "pending"  // a write that points at it is not confirmed yet (in the write queue; on one of the owner's devices, not sent to the server)
   | "offline"  // the same, and it cannot be sent now (the connection is down; a new deployment is not "offline")
   | "failed";  // the server refused a write that points at it; the input is kept for the person, nothing rolls back
 
@@ -29,15 +29,18 @@ type ReadFacts = {
   waiting: readonly TargetedWrite[];
   refused: readonly TargetedWrite[];
   affects: (write: TargetedWrite) => boolean;
+  /** Something not confirmed whose targets are not known (one of the owner's devices: changes kept here and not sent to the server yet,
+   *  waitingFacts.ts): it may touch any value, so no value is `current` while it holds. */
+  waitingEverywhere?: boolean;
 };
 
 /** The single place a read's status is decided. A refusal outranks waiting (it needs the person); waiting is
- *  "offline" when the connection is down, else "pending". Where the facts come from (the write queue today, the
- *  not-yet-exchanged changes when a phone holds its own database) is the caller's business, not the screen's. */
+ *  "offline" when the connection is down, else "pending". Where the facts come from (the write queue, or on one of the
+ *  owner's devices also the changes not sent to the server) is waitingFacts.ts's business, not the screen's. */
 export function readStatusOf(facts: ReadFacts): ReadStatus {
   if (!facts.loaded) return "loading";
   if (facts.refused.some(facts.affects)) return "failed";
-  if (facts.waiting.some(facts.affects)) return facts.online ? "pending" : "offline";
+  if (facts.waitingEverywhere || facts.waiting.some(facts.affects)) return facts.online ? "pending" : "offline";
   return "current";
 }
 

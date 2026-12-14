@@ -17,6 +17,21 @@
       "added": "2026-12-04",
       "until": "2026-12-18",
       "extended": "https://github.com/oandy-rgb/Onden/issues/2357#issuecomment-7452149924"
+    },
+    {
+      "test": "packages/backend/src/test/versionCommitCost.integration.test.ts > the version machinery's cost in one large write > one ordinary save reads no more rows after 2,000 more notes were made in the workspace (fails today: its read check reads every note of the space)",
+      "jobs": [
+        "Backend — real Postgres"
+      ],
+      "issue": "https://github.com/oandy-rgb/Onden/issues/2001",
+      "area": [
+        "packages/backend/src/spine/spaceScope.ts",
+        "packages/backend/src/test/versionCommitCost.integration.test.ts"
+      ],
+      "signature": "Expect test to fail",
+      "evidence": "`npm run test:real-pg -- src/test/versionCommitCost.integration.test.ts` on sync/next (2026-12-13, Postgres 16 in rootless podman): this it.fails passed unexpectedly (\"Error: Expect test to fail\"), planner-dependent: rows per save measured 1084→3189 and 1089→327 on reruns (https://github.com/oandy-rgb/Onden/issues/2001#issuecomment-7661416289); the same test is unchanged on main",
+      "added": "2026-12-14",
+      "until": "2026-12-21"
     }
   ]
 }

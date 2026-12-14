@@ -1,0 +1,42 @@
+{
+  "measuredAt": "2026-12-13T14:27:30.638Z",
+  "database": "local PostgreSQL, empty test database",
+  "results": [
+    {
+      "kb": 200,
+      "saves": 15,
+      "todayMs": 95.2,
+      "todayRowsWritten": 17,
+      "todayBytes": 451652,
+      "step1Ms": 1.93,
+      "step1RowsWritten": 1,
+      "opsBytesMedian": 69,
+      "step1RowBytes": 245,
+      "blobBytesPerSave": 108566
+    },
+    {
+      "kb": 5,
+      "saves": 15,
+      "todayMs": 37.9,
+      "todayRowsWritten": 17,
+      "todayBytes": 16930,
+      "step1Ms": 0.88,
+      "step1RowsWritten": 1,
+      "opsBytesMedian": 66,
+      "step1RowBytes": 243,
+      "blobBytesPerSave": 3360
+    },
+    {
+      "kb": 50,
+      "saves": 15,
+      "todayMs": 49.8,
+      "todayRowsWritten": 17,
+      "todayBytes": 116873,
+      "step1Ms": 1.03,
+      "step1RowsWritten": 1,
+      "opsBytesMedian": 68,
+      "step1RowBytes": 244,
+      "blobBytesPerSave": 27623
+    }
+  ]
+}

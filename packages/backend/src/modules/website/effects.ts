@@ -10,6 +10,9 @@ export const pagesPushEffect: OutboxEffect<{ workspaceId: string; snapshotId: st
   // A large site's push takes minutes; a shorter limit would time out
   // every attempt (outbox.ts holds a timed-out row until its attempt settles).
   timeoutMs: 10 * 60_000,
+  // Not `onDutyOnly` (services/outbox.ts): a person queues it by publishing on this node, and it deploys this node's own
+  // snapshot (publish_snapshots is each node's own). Held until the duty came here, it would put an older site back over
+  // a newer one another node deployed meanwhile; sent now, deploys follow the order people published in.
   parse: (p) => ({ workspaceId: requireString(p, "workspaceId"), snapshotId: requireString(p, "snapshotId") }),
   perform: async (p) => { await performPagesPush(p); },
 };

@@ -1,12 +1,13 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { requirePerson } from "../spine/authority.js";
 import { requireActor } from "../spine/mutate.js";
 import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
-import { centreNode, collectCredential, confirmPairing, listMyDevices, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, removeMyDevice, renameMyDevice, requestPairing, requirePeer } from "../services/peerAdmission.js";
-import { answerHave, answerPull, peerCentre, takePush } from "../services/peerExchange.js";
-import { cancelPairing, collectOnce, exchangeNow, isDesktopBackend, joinHub, joinScreenState, startPairing } from "../services/peerJoin.js";
+import { centreNode, collectCredential, confirmPairing, listMyDevices, listMyDevicesForDevice, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, removeMyDevice, removeMyDeviceForDevice, renameMyDevice, requestPairing, requirePeer } from "../services/peerAdmission.js";
+import { answerHave, answerPull, peerCentre, PEER_PUSH_MAX_BYTES, pushTooLarge, takePush } from "../services/peerExchange.js";
+import { cancelPairing, collectOnce, deviceKind, exchangeNow, hubDevices, joinHub, joinScreenState, removeHubDevice, requireDeviceOwner, startPairing } from "../services/peerJoin.js";
 import { offerJoinHere } from "../services/joinOffers.js";
 import { dutyState, takeDuty, takeDutyBack } from "../services/dutyNode.js";
 import { differenceOf, finishDifferences, leaveForRejoin, listDifferences, putBack } from "../services/peerRejoin.js";
@@ -30,10 +31,17 @@ import { parseBody, uuidParam } from "./params.js";
 //     POST /have, /pull, /push          a device credential, after it joined: one exchange (services/peerExchange.ts; each writes the device's turn code, so POST)
 //     GET /devices, PATCH /devices/:id, DELETE /devices/:id
 //                                       the owner's sign-in: the list of the owner's devices, a device's name, removing a device (services/peerAdmission.ts)
+//     POST /owner-devices, POST /owner-devices/:id/remove
+//                                       a device credential: the same list of the owner's devices; removing one also needs the owner's password of this server
+//                                       in the body, checked as a fresh confirmation (purpose remove_device: counted, locked after wrong ones)
 //     GET /duty                         the owner's sign-in: where the jobs with outside effects run (services/dutyNode.ts; on a device too)
 //     POST /devices/:id/duty-back       the owner's sign-in: run them on this server again, whatever that device last said (services/dutyNode.ts takeDutyBack)
-//   on the device (the desktop app's join screen; the owner of this database; not mounted on a server at all)
-//     GET /hub, POST /hub/pair, POST /hub/collect, POST /hub/join, POST /hub/cancel, POST /hub/exchange (one exchange with the centre, 「現在同步」)
+//   on the device (the join screen of the desktop app or the browser version; the owner of this database; not mounted on a server at all)
+//     GET /hub, POST /hub/pair, POST /hub/collect, POST /hub/join, POST /hub/cancel, POST /hub/exchange (one exchange with the centre, 「現在同步」; the browser
+//                                       version's worker answers this one itself, outside its one queue: browser/peerNode.ts)
+//     GET /hub/devices, POST /hub/devices/:id/remove
+//                                       the centre's list of the owner's devices, and removing one there: the owner's password of the centre is forwarded once
+//   on the desktop app only (they set the database aside on disk, or move jobs that need a server)
 //     POST /hub/pair with `rebuilt`     route A of §3.6: pair as joined with a server rebuilt from this computer's snapshot file (`understood`: the warning confirmed)
 //     POST /hub/leave                   route B of §3.6 and §3.5: keep this computer's notes, clear it at the next start, join again (services/peerRejoin.ts)
 //     GET /hub/differences, GET /hub/differences/:id, POST /hub/differences/:id/put-back, POST /hub/differences/done
@@ -116,10 +124,14 @@ router.post("/pull", async (c) => {
   return c.json(await answerPull(peer, peerCentre, await parseBody(c, pullBody)));
 });
 
-// the pages of the device's bundle; their header and items are checked by bundleOf and applyChangeBundle, the one way a bundle is taken
+// the pages of the device's bundle; their header and items are checked by bundleOf and receiveChangeBundle (the inbox), the one way a bundle is taken. The body
+// is bounded before it is read (PEER_PUSH_MAX_BYTES, the bound nginx holds /api/ to): larger is 413 `peer_push_too_large`, with nothing read, kept or noted
 const pageShape = z.object({ page: z.number().int(), items: z.array(z.unknown()) }).passthrough();
 const pushBody = z.object({ ...turnFields, pages: z.array(pageShape), layer: z.string().max(32).optional() }).strict();
-router.post("/push", async (c) => {
+router.post("/push", bodyLimit({
+  maxSize: PEER_PUSH_MAX_BYTES,
+  onError: () => { throw pushTooLarge(null); },
+}), async (c) => {
   const peer = requirePeer(c.get("peer"), c.get("actor"));
   const body = await parseBody(c, pushBody);
   return c.json(await takePush(peer, peerCentre, { ...body, pages: body.pages as unknown as ChangeBundlePage[] }));
@@ -134,11 +146,21 @@ router.patch("/devices/:id", async (c) => {
   return c.json(await renameMyDevice(requireActor(c.get("actor")), uuidParam(c, "id"), name));
 });
 router.delete("/devices/:id", async (c) => c.json(await removeMyDevice(requireActor(c.get("actor")), uuidParam(c, "id"))));
+// The same list asked by one of the owner's devices with its credential, and removing one with the owner's password of this server
+// (services/peerAdmission.ts listMyDevicesForDevice, removeMyDeviceForDevice): Settings › My devices on a device, where no sign-in of this server exists.
+router.post("/owner-devices", async (c) => c.json({ devices: await listMyDevicesForDevice(requirePeer(c.get("peer"), c.get("actor"))) }));
+const removeForDeviceBody = z.object({ password: z.string().min(1).max(1024) }).strict();
+router.post("/owner-devices/:id/remove", async (c) => {
+  const peer = requirePeer(c.get("peer"), c.get("actor"));
+  const { password } = await parseBody(c, removeForDeviceBody);
+  return c.json(await removeMyDeviceForDevice(peer, uuidParam(c, "id"), password));
+});
 router.get("/duty", async (c) => c.json(await dutyState(requireActor(c.get("actor")))));
 router.post("/devices/:id/duty-back", async (c) => c.json(await takeDutyBack(requireActor(c.get("actor")), uuidParam(c, "id"))));
 
-// the join screen's routes exist only on a device (the desktop app, decided when this file is loaded); a server is a centre and does not have them
-if (isDesktopBackend()) {
+// the join screen's routes exist only on a device (the desktop app or the browser version, decided when this file is loaded); a server is a centre and does not have them
+const device = deviceKind();
+if (device) {
   // the screen offers a join while the switch is on: an empty database then makes nothing on its own (services/stampedJoin.ts, the head of that file)
   offerJoinHere(peerTransportOn);
   router.get("/hub", async (c) => c.json(await joinScreenState(requireActor(c.get("actor")))));
@@ -149,10 +171,21 @@ if (isDesktopBackend()) {
   router.post("/hub/collect", async (c) => c.json(await collectOnce(requireActor(c.get("actor")))));
   router.post("/hub/join", async (c) => c.json(await joinHub(requireActor(c.get("actor")))));
   router.post("/hub/exchange", async (c) => c.json(await exchangeNow(requireActor(c.get("actor")))));
+  // Settings › My devices on a device: the centre's list, and removing one there with the owner's password of the centre (services/peerJoin.ts hubDevices)
+  router.get("/hub/devices", async (c) => c.json({ devices: await hubDevices(requireActor(c.get("actor"))) }));
+  router.post("/hub/devices/:id/remove", async (c) => {
+    // who is asking before what they sent
+    const actor = requireActor(c.get("actor"));
+    await requireDeviceOwner(actor);
+    const { password } = await parseBody(c, removeForDeviceBody);
+    return c.json(await removeHubDevice(actor, uuidParam(c, "id"), password));
+  });
   router.post("/hub/cancel", async (c) => {
     await cancelPairing(requireActor(c.get("actor")));
     return c.json({ cancelled: true });
   });
+}
+if (device === "desktop") {
   router.post("/hub/leave", async (c) => c.json(await leaveForRejoin(requireActor(c.get("actor")))));
   router.get("/hub/differences", async (c) => c.json({ differences: await listDifferences(requireActor(c.get("actor"))) }));
   router.post("/hub/differences/done", async (c) => c.json(await finishDifferences(requireActor(c.get("actor")))));

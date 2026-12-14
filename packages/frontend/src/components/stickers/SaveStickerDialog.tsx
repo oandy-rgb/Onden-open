@@ -4,7 +4,7 @@
 import { useState, type FormEvent } from "react";
 import { STICKER_LIMITS, stickerNameLength } from "@onden/markdown/ink";
 import { addToast } from "../../lib/appStore";
-import { stickerWriter, type StickerDraft } from "../../lib/data";
+import { savedFor, writeAckMessage, stickerWriter, type StickerDraft } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { untitledTitle } from "../../lib/noteLabel";
 import { Modal, TextField } from "../ui";
@@ -25,7 +25,7 @@ export default function SaveStickerDialog({ content, onClose }: Props) {
     setBusy(true);
     try {
       const result = await stickerWriter.save({ name, setName: setName_, content });
-      addToast(result.status === "synced" ? t("Saved as a sticker.") : t("It will be saved as a sticker once you are online."), result.status === "synced" ? "success" : "info");
+      addToast(writeAckMessage(result, t("Saved as a sticker."), t("It will be saved as a sticker once you are online.")), savedFor(result) ? "success" : "info");
       onClose();
     } catch {
       setBusy(false); // the data layer has said why; what was typed stays

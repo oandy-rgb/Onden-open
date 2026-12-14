@@ -26,6 +26,8 @@ vi.mock("../db.js", () => ({
   withTransaction: m.withTransaction,
   inTransaction: m.inTransaction,
   q: m.q,
+  // mutate() asks it before its statistics check (spine/senderStatistics.ts): not inside a large write.
+  inBulkWrites: () => false,
 }));
 
 import {

@@ -4,6 +4,11 @@
 // a test that re-ran an old migration and put an old function back (mistakes.md, 2026-11-16) leaves a different hash
 // whatever way it did it. A test that changes a definition on purpose has to undo it (`rerunMigration`, or a transaction
 // it rolls back); there is no list of exceptions.
+//
+// One more line is read with them: whether this database is a device that joined a centre (it holds a `sync_peers` row of role
+// `hub`). That is not a workspace's: the checks that ask it look at the whole database (services/dutyNode.ts takeDutyBack,
+// services/peerJoin.ts), so a file that leaves such a row turns every later file's server into a device. It is the same
+// kind of leftover as a changed function, and is caught the same way.
 
 /** One row per object: `kind name` and the md5 of its definition. Extension-owned functions (pgroonga…) are left out:
  *  they are not ours and a server's extension version may differ. */
@@ -20,6 +25,8 @@ export const DEFINITIONS_SQL = `
   SELECT 'view ' || viewname, md5(definition) FROM pg_views WHERE schemaname = 'public'
   UNION ALL
   SELECT 'materialized view ' || matviewname, md5(definition) FROM pg_matviews WHERE schemaname = 'public'
+  UNION ALL
+  SELECT 'node role: a device that joined a centre (a sync_peers hub row)', 'joined' WHERE EXISTS (SELECT 1 FROM sync_peers WHERE peer_role = 'hub')
   ORDER BY 1`;
 
 /** `object` → definition hash. */

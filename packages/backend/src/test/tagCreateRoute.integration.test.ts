@@ -17,6 +17,7 @@ import { persistActor } from "./helpers/persistActor.js";
 import { createTaskNode } from "../services/tasksStore.js";
 import type { ActorCtx } from "../types.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { namingNotesFollow } from "../services/spaces.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 let ws = "";
@@ -186,7 +187,7 @@ describe.skipIf(!isTestDb)("POST /api/tags: the writer's create is the hashtag's
     const host = (await seedQ<{ id: string }>(
       `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1,'manual','content','host',$2,'') RETURNING id::text`,
       [ws, `tag-route-host-${id}`])).rows[0]!.id;
-    const taskId = await createTaskNode({ workspaceId: ws, actor: owner, hostId: host, title: "first task" });
+    const taskId = await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId: ws, actor: owner, hostId: host, title: "first task" });
     expect((await q(`SELECT 1 FROM function_refs WHERE holder_node_id = $1 AND function_id = 'tasks'`, [taskId])).rowCount).toBe(1);
     expect((await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag'`, [ws])).rowCount).toBe(tagsBefore);
     expect((await q(`SELECT reserved_key FROM content_nodes WHERE id = $1`, [id])).rows[0]).toEqual({ reserved_key: null });

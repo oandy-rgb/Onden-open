@@ -93,6 +93,8 @@ vi.mock("../db.js", () => ({
   // so it routes through withTransaction (which runs the callback inline above).
   inTransaction: () => false,
   requireTransaction: () => {},
+  // mutate() asks it before its statistics check (spine/senderStatistics.ts): not inside a large write.
+  inBulkWrites: () => false,
 }));
 
 // Better-auth and git boot routines shouldn't run in tests — they touch FS /

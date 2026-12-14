@@ -36,6 +36,8 @@ vi.mock("../lib/localDb", () => ({
 import { type Bootstrap, type Canvas, noWorkspaceData, ApiError } from "../lib/api";
 import { addPendingWrite, upsertTask, upsertNode, removeNode, upsertCanvas, removeCanvas, loadCanvas, clearPendingWrite, getPendingWrites } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";
+import { nameBasedUUID } from "../lib/uuid";
+import { DERIVED_ID_NAMESPACE, derivedIdName } from "@onden/markdown";
 
 // What is left queued once a write settled (every save is recorded first; see helpers/memoryQueue).
 let queue: { rows: unknown[] };
@@ -182,6 +184,53 @@ describe("domain writer offline coverage", () => {
     expect(call![3]).toBe(r.id);
     expect(upsertNode).toHaveBeenCalled();
     expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  describe("the id a new tag is made under: its place, its name and its maker (issue #2553)", () => {
+    const WS = "11111111-1111-4111-8111-111111111111";
+    const ME = "22222222-0000-4000-8000-00000000000a";
+    const withWs = (nodes: Bootstrap["nodes"], actor: string | null = ME) => ({ ...bootstrapWith(nodes), workspace: { ...noWorkspaceData.workspace, id: WS }, actor_id: actor });
+    const derived = (name: string, parent: string | null = null, maker = ME) => nameBasedUUID(DERIVED_ID_NAMESPACE, derivedIdName.tag(WS, parent, name.normalize("NFC"), maker));
+    const writersOf = (store: ReturnType<typeof makeStore>, online: boolean) => writers({
+      get data() { return store.get(); }, setData: store.setData as never, online,
+      addToast: vi.fn(), scheduleUserFolderSync: () => {}, refresh: async () => {},
+    });
+
+    it("offline: one person's two copies that each make 「期中考」 under one parent mint the same id; a decomposed name gives the stored (NFC) name's id", async () => {
+      const one = writersOf(makeStore(withWs([{ ...baseNode }])), false);
+      const two = writersOf(makeStore(withWs([{ ...baseNode }])), false);
+      const a = await one.tags.create("期中考"), b = await two.tags.create("期中考");
+      expect(a.id).toBe(derived("期中考"));
+      expect(b.id).toBe(a.id);
+      expect((await one.tags.create("Cafe\u0301")).id).toBe(derived("Caf\u00e9"));
+      expect((await one.tags.create("期中考", { parentId: "n1" })).id, "another parent, another tag").toBe(derived("期中考", "n1"));
+    });
+
+    it("another person makes another id; with no actor id known, a random one", async () => {
+      const mine = await writersOf(makeStore(withWs([{ ...baseNode }])), false).tags.create("期中考");
+      const theirs = await writersOf(makeStore(withWs([{ ...baseNode }], "33333333-0000-4000-8000-00000000000b")), false).tags.create("期中考");
+      expect(theirs.id).toBe(derived("期中考", null, "33333333-0000-4000-8000-00000000000b"));
+      expect(theirs.id).not.toBe(mine.id);
+      const unknown = await writersOf(makeStore(withWs([{ ...baseNode }], null)), false).tags.create("期中考");
+      expect([mine.id, theirs.id]).not.toContain(unknown.id);
+    });
+
+    it("a row this copy holds under that id (a renamed tag): a random id, never that row's", async () => {
+      const store = makeStore(withWs([{ ...baseNode }, { ...tagNode, id: derived("期中考"), title: "renamed since" }]));
+      const r = await writersOf(store, false).tags.create("期中考");
+      expect(r.id).not.toBe(derived("期中考"));
+    });
+
+    it("online, the server gave it another id (a trashed tag there holds the derived one): the optimistic tag takes the server's id", async () => {
+      apiMock.mockResolvedValueOnce({ id: "22222222-2222-4222-8222-222222222222", name: "期中考", parent_id: null, color: "#888888" });
+      const store = makeStore(withWs([{ ...baseNode }]));
+      const r = await writersOf(store, true).tags.create("期中考");
+      expect(r).toEqual({ id: "22222222-2222-4222-8222-222222222222", queued: false });
+      expect(store.get().nodes.map((n) => n.id)).toContain(r.id);
+      expect(store.get().nodes.map((n) => n.id)).not.toContain(derived("期中考"));
+      expect((store.get().tags ?? []).map((x) => x.id)).toEqual([r.id]);
+      expect(removeNode).toHaveBeenCalledWith(derived("期中考"));
+    });
   });
 
   it("createTag online: sends POST /api/tags (not the owner-only pack import) and returns queued=false", async () => {

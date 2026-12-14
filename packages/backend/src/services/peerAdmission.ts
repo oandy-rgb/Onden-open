@@ -40,18 +40,20 @@ import { UnauthorizedError } from "../spine/actor.js";
 import { AuthorityError, requireOwnerPerson, requirePerson } from "../spine/authority.js";
 import { assertTablesCarried } from "../spine/carriedTables.js";
 import { snapshotRows } from "../spine/snapshotSql.js";
+import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { admitSyncNode, revokeSyncNode } from "../spine/stampedImport.js";
 import { isNodeId, localNodeId } from "../spine/stamps.js";
 import { CodedStatusError, type RefusalStatus } from "../statusError.js";
 import type { ActorCtx, PeerCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
-import { consumeFreshProof } from "./freshProof.js";
+import { consumeFreshProof, issueFreshProof } from "./freshProof.js";
 import { snapshotScopeFor } from "./readPolicy.js";
 import { ownerOf } from "./receivedDerivation.js";
 import { exportSnapshotStream } from "./stampedSnapshotStream.js";
 import { getWorkspaceId } from "./workspaceId.js";
 import { clientAddress } from "../authClientIp.js";
+import { stuckTitles, type StuckBundle } from "./stuckBundle.js";
 
 const CREDENTIAL_PREFIX = "ondp_";
 const REQUEST_TTL_SECONDS = 10 * 60;
@@ -66,21 +68,32 @@ type PeerKind = (typeof PEER_KINDS)[number];
 
 class PeerRefused extends CodedStatusError {}
 const refuse = (status: RefusalStatus, code: string, message: string) => new PeerRefused(status, code, message);
+
+/**
+ * Refused (409 `code`) while this database's node id is one a restore kept instead of renewing (migration 224 `sync_restore_kept_node_id`: a row <=> the current
+ * id was kept and the node has not joined again). The node id belongs to the whole database, and a restore writes the row only for the workspaces it held
+ * (scripts/lib/renewNodeId.sql), so a row of ANY workspace stands for every workspace, a workspace made after the restore included. Such a node may number
+ * writes that other nodes already hold under the same numbers with other content (spine/stampedMerge/README.md 「還原時保留了舊編號的節點不能交換」): it neither
+ * exchanges (services/peerExchange.ts, both ends) nor, as a centre, takes a pairing request or serves the snapshot a device joins from.
+ *   await assertIdRenewed("peer_hub_id_kept");
+ */
+export async function assertIdRenewed(code: "peer_hub_id_kept" | "peer_device_id_kept"): Promise<void> {
+  const kept = await db.selectFrom("sync_restore_kept_node_id").select("kept_at").limit(1).executeTakeFirst();
+  if (kept) throw refuse(409, code, "this node was restored from a backup and kept its old node id: it does not exchange until it is restored with a new one or joins again");
+}
 const unknownRequest = () => refuse(404, "peer_request_unknown", "no such pairing request");
 const voidedRequest = () => refuse(409, "peer_request_voided", "three wrong numbers: this request is no longer good");
 const expiredRequest = () => refuse(410, "peer_request_expired", "this request's 10 minutes ran out");
 const requireOwner = (actor: ActorCtx) => requireOwnerPerson(actor, "peer_owner_only", "only the owner of the workspace adds devices");
 
-/** Whether the own-node transport is switched on (ONDEN_PEER_TRANSPORT=1). Read at every request: while it is off no /api/peer route answers (routes/peer.ts),
- *  no device credential is resolved and no path is public (app.ts), so nothing of this file can be reached.
- *    if (!peerTransportOn()) return c.notFound(); */
-export function peerTransportOn(): boolean {
-  return config.is("ONDEN_PEER_TRANSPORT", "1");
-}
+// The switch (peerTransportOn) lives in peerTransportSwitch.ts, a leaf that services/dutyNode.ts reads without importing this file; re-exported here
+// for every other caller.
+export { peerTransportOn } from "./peerTransportSwitch.js";
 
 /** Whether batches 1–6 of the permanent-delete redesign (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §7) are all merged. Until then devices
  *  must not exchange: the merge does not yet do everything the redesign asks (batch 4 clears what a delete ended and wires the rescue list, batches 5–6 the rest),
- *  and the first device to join would exchange writes no later batch could take back. Batch 6's pull request, and nothing else, flips it to true. */
+ *  and the first device to join would exchange writes no later batch could take back. Batches 4, 5 and 6 are made at the same time and merge in no fixed order,
+ *  so none of them flips it: once all three are merged, a pull request of that one line does (the reviewer's, after the last merge), and nothing else. */
 export const PERMANENT_DELETE_BATCHES_1_TO_6_MERGED = false;
 /** The one way to start with the transport on before that mark: the two-process join test (peerJoinTwoProcess.integration.test.ts) sets it on its own throwaway
  *  databases (its device process runs with the desktop app's own production settings, so the variable's exact name and value are the gate). Never set it on a
@@ -155,7 +168,8 @@ async function assertRoomForRequest(workspaceId: string, fromAddress: string | n
 }
 
 /** Step 2 of §3.1, anonymous: a device asks to be admitted. Writes one request good for 10 minutes (by the database's clock) and answers its id, which the
- *  device puts in its QR code. Refused, with nothing written, when the input is not what a device sends (400), when the node is this centre itself (409
+ *  device puts in its QR code. Refused, with nothing written, when the input is not what a device sends (400), when this centre kept its node id at a restore (409
+ *  `peer_hub_id_kept`, assertIdRenewed), when the node is this centre itself (409
  *  `peer_node_is_self`), when this centre knows the node already (409 `peer_node_known`, `pairingKindOf`; the node this centre was built from passes), or when this centre holds 3 open requests or the request's address (authClientIp.ts clientAddress of `headers`) made 5 in the last 10 minutes (409 `peer_requests_full`). Those checks run
  *  once before the workspace's event lock is taken (a flood of requests does not queue behind it) and the limits again under it (two at once do not both pass).
  *    const { requestId, expiresInSeconds } = await requestPairing({ node, kind: "desktop", name: "辦公室的筆電", secretHash }, c.req.raw.headers) */
@@ -166,6 +180,7 @@ export async function requestPairing(input: PairingRequestInput, headers: Header
     throw refuse(400, "peer_request_malformed", `a pairing request names a node id, a kind, a name of 1 to ${DEVICE_NAME_MAX} characters and the SHA-256 of a secret`);
   }
   if (input.node === (await localNodeId().catch(() => null))) throw refuse(409, "peer_node_is_self", "this server is not paired with itself");
+  await assertIdRenewed("peer_hub_id_kept");
   const workspaceId = await getWorkspaceId();
   await pairingKindOf(workspaceId, input.node);
   await assertRoomForRequest(workspaceId, fromAddress);
@@ -235,6 +250,8 @@ export async function assertJoinable(): Promise<void> {
  *    await confirmPairing(owner, requestId, "482913", c.req.header(FRESH_PROOF_HEADER)) */
 export async function confirmPairing(actor: ActorCtx, requestId: string, code: string, freshProofTicket: string | null | undefined): Promise<{ name: string; kind: PeerKind }> {
   await requireOwner(actor);
+  // a request made before a restore that kept the id is in the restored database too
+  await assertIdRenewed("peer_hub_id_kept");
   const workspaceId = await getWorkspaceId();
   const outcome = await withEventTransaction(workspaceId, async (): Promise<{ admitted: RequestRow } | { wrong: PeerRefused }> => {
     const request = requireOpen(await requestRow(workspaceId, requestId, true));
@@ -253,8 +270,11 @@ export async function confirmPairing(actor: ActorCtx, requestId: string, code: s
     await consumeFreshProof(actor, "admit_node", freshProofTicket);
     const own = await localNodeId();
     // a device this centre was built from holds its notes already: no snapshot, joined at cut 0 (it lacks no write this centre made: A3 asks nothing of it),
-    // and its bundles are the join source's, taken without admitting it again
-    const joined = pairing === "rebuilt" ? { joined_cut: "0", joined_from: request.node } : { joined_cut: null, joined_from: null };
+    // and its bundles are the join source's, taken without admitting it again. It holds every label this centre carries now (the centre was made from it),
+    // so those are its served labels: a label a later version carries is realigned with it like with any device (services/labelRealign.ts), not taken as held
+    const joined = pairing === "rebuilt"
+      ? { joined_cut: "0", joined_from: request.node, served_labels: [...CARRIED_LABELS] }
+      : { joined_cut: null, joined_from: null, served_labels: null };
     if (pairing === "new") await admitSyncNode(workspaceId, request.node);
     // a hash nobody holds: the device's first collect replaces it with the hash of the credential it is handed
     const unheld = sha256Hex(randomBytes(32).toString("base64url"));
@@ -361,11 +381,12 @@ async function assertOwnerReadsEverySpace(workspaceId: string, owner: ActorCtx):
 }
 
 /** GET /api/peer/snapshot: the whole workspace for a device that has not joined yet, through the owner's own stream (services/stampedSnapshotStream.ts), read
- *  as the workspace's owner; only the gate differs. Refused before anything is read when A6 does not hold, when the owner does not read every space (A1,
+ *  as the workspace's owner; only the gate differs. Refused before anything is read when this centre kept its node id at a restore (`peer_hub_id_kept`), when A6 does not hold, when the owner does not read every space (A1,
  *  `PeerScopeRefused`: asked first, and again inside the read itself), or when the device may not join (`joinablePeer`). A device may read it again until it
  *  says it joined (a join cut midway starts again); each stream that reaches its end records its cut, which `recordJoined` then requires.
  *    return new Response(await peerSnapshot(requirePeer(c.get("peer"), c.get("actor")))) */
 export async function peerSnapshot(peer: PeerCtx): Promise<ReadableStream<Uint8Array>> {
+  await assertIdRenewed("peer_hub_id_kept");
   await assertJoinable();
   const owner = await ownerOf(peer.workspaceId);
   await assertOwnerReadsEverySpace(peer.workspaceId, owner);
@@ -376,7 +397,8 @@ export async function peerSnapshot(peer: PeerCtx): Promise<ReadableStream<Uint8A
     }),
     check: (reader) => assertOwnerReadsEverySpace(peer.workspaceId, reader),
     served: (cut) => withEventTransaction(peer.workspaceId, async () => {
-      await db.updateTable("sync_peers").set({ served_cut: String(cut) }).where("id", "=", peer.peerId).where("joined_cut", "is", null).execute();
+      // the labels this snapshot carried, kept with its cut (migration 299): once the device joins at this cut, A3 asks each of them (services/peerExchange.ts)
+      await db.updateTable("sync_peers").set({ served_cut: String(cut), served_labels: [...CARRIED_LABELS] }).where("id", "=", peer.peerId).where("joined_cut", "is", null).execute();
     }),
     reader: "an added device",
   });
@@ -439,7 +461,7 @@ function standingOf(row: DeviceRow, ownNode: string): DeviceStanding {
   return refusedLast ? "refused" : "synced";
 }
 
-const LIST_COLUMNS = ["id", "name", "kind", "joined_cut", "own_node_at_pairing", "clone_suspected_at", "last_success_at", "last_refusal_code", "last_refusal_at"] as const;
+const LIST_COLUMNS = ["id", "name", "kind", "joined_cut", "own_node_at_pairing", "clone_suspected_at", "last_success_at", "last_refusal_code", "last_refusal_at", "stuck_bundle"] as const;
 
 /** The devices the owner added and has not removed, oldest first. Changes nothing.
  *    const devices = await listMyDevices(owner)   // [{ id, name: "辦公室的筆電", kind: "desktop", standing: "synced", lastSyncAt: "2026-12-07T…", refusal: null }] */
@@ -451,13 +473,15 @@ export async function listMyDevices(actor: ActorCtx): Promise<PeerDevice[]> {
       .orderBy("created_at").orderBy("id").execute(),
     localNodeId(),
   ]);
-  return rows.map((row) => {
+  return Promise.all(rows.map(async (row) => {
     const standing = standingOf(row, ownNode);
     return {
       id: row.id, name: row.name, kind: row.kind as PeerDevice["kind"], standing, lastSyncAt: row.last_success_at?.toISOString() ?? null,
       refusal: standing === "refused" ? row.last_refusal_code : null,
+      // the notes only while the last refusal is the derivation's (a later refusal of another kind is what the list says then)
+      stuckOn: standing === "refused" && row.last_refusal_code === "bundle_derivation_failed" ? await stuckTitles(actor, workspaceId, row.stuck_bundle as StuckBundle | null) : null,
     };
-  });
+  }));
 }
 
 /** Give device `id` the name `name` (trimmed, 1 to DEVICE_NAME_MAX characters: 400 `peer_device_name` otherwise). A removed or unknown device is 404.
@@ -486,12 +510,65 @@ export async function removeMyDevice(actor: ActorCtx, id: string): Promise<{ rem
       .where("id", "=", id).where("workspace_id", "=", workspaceId).where("peer_role", "=", "device").forUpdate().executeTakeFirst();
     if (!row) throw unknownDevice();
     if (row.revoked_at !== null) return;
-    // a hash nobody holds: the credential the device has opens nothing, even to a check that forgot revoked_at
-    await db.updateTable("sync_peers").set({ revoked_at: new Date(), credential_hash: sha256Hex(randomBytes(32).toString("base64url")) }).where("id", "=", id).execute();
-    await revokeSyncNode(workspaceId, row.peer_node);
+    await revokeDevice(workspaceId, id, row.peer_node);
   });
   log.info("peer", "the owner removed a device", { workspaceId, actorId: actor.id });
   return { removed: true };
+}
+
+// ── The same list, asked by one of the owner's devices (docs/architecture/proposals/local-node-account-mode-2026-12-07.md §10, question 2) ──────────────
+// Once every client is a device there is no signed-in page of the server left to remove a lost phone from. A device asks for the owner with its credential:
+// the list (names and where each stands, never a credential) on the credential alone; removing one only with the owner's password of THIS server, checked
+// the way every fresh confirmation is (services/freshProof.ts: counted, locked after wrong ones), so a device credential taken off a lost phone cannot remove
+// the owner's other devices. The device's backend forwards the owner's typed password and keeps nothing (services/peerJoin.ts hubDevices).
+// Two things are new with it: the device credential alone reads the names and standings of all the owner's devices (before, only the owner's sign-in did);
+// and wrong passwords sent with it count against the owner's confirmations (services/freshProof.ts: counted per person, whatever the purpose), so whoever
+// holds a lost device's credential can lock the owner's fresh confirmations for a while — the owner removes that device on this server's page, signed in.
+
+/** The owner's devices, as one of them asks (its credential: `peer`).
+ *    const devices = await listMyDevicesForDevice(peer) */
+export async function listMyDevicesForDevice(peer: PeerCtx): Promise<PeerDevice[]> {
+  return listMyDevices(await ownerOf(peer.workspaceId));
+}
+
+/** Remove device `id` for the owner, as one of their devices asks: `password` is the owner's password on this server (a wrong one is 403
+ *  `fresh_proof_wrong_password`, several lock it: `fresh_proof_locked`; nothing is removed). Removing the asking device itself is allowed: the owner chose it.
+ *    await removeMyDeviceForDevice(peer, id, typedPassword)   // { removed: true } */
+export async function removeMyDeviceForDevice(peer: PeerCtx, id: string, password: string): Promise<{ removed: true }> {
+  const owner = await ownerOf(peer.workspaceId);
+  // an id that is no device of the owner's is refused before the password is checked: no attempt is counted for it (the list is the credential's to read anyway)
+  const known = await db.selectFrom("sync_peers").select("id").where("id", "=", id).where("workspace_id", "=", peer.workspaceId).where("peer_role", "=", "device").executeTakeFirst();
+  if (!known) throw unknownDevice();
+  const { ticket } = await issueFreshProof(owner, "remove_device", { kind: "password", password });
+  await consumeFreshProof(owner, "remove_device", ticket);
+  return removeMyDevice(owner, id);
+}
+
+/** Remove one device row (see the top): its credential opens nothing, and its node's bundles are refused. Under the workspace's event lock. */
+async function revokeDevice(workspaceId: string, id: string, peerNode: string): Promise<void> {
+  // a hash nobody holds: the credential the device has opens nothing, even to a check that forgot revoked_at
+  await db.updateTable("sync_peers").set({ revoked_at: new Date(), credential_hash: sha256Hex(randomBytes(32).toString("base64url")) }).where("id", "=", id).execute();
+  await revokeSyncNode(workspaceId, peerNode);
+}
+
+/**
+ * The workspace changed hands (services/ownerTransfer.ts): every device the previous owner added is removed, as removeMyDevice removes one. A workspace's
+ * devices are its owner's own (§3.5), and the owner is each node's own column (test/carriedColumns.integration.test.ts PER_NODE): a device that went on
+ * exchanging would hold the previous owner for ever. The new owner adds their own devices. Inside the transfer's transaction (the event lock held).
+ * Returns how many were removed.
+ *   await removeDevicesOfPreviousOwner(workspaceId)
+ */
+export async function removeDevicesOfPreviousOwner(workspaceId: string): Promise<number> {
+  const rows = await db.selectFrom("sync_peers").select(["id", "peer_node"])
+    .where("workspace_id", "=", workspaceId).where("peer_role", "=", "device").where("revoked_at", "is", null).forUpdate().execute();
+  for (const row of rows) await revokeDevice(workspaceId, row.id, row.peer_node);
+  return rows.length;
+}
+
+/** Whether this database is a device that joined a centre (it holds a `hub` row): the owner a device holds is the one it joined under, so the workspace is
+ *  handed over on the centre only (services/ownerTransfer.ts). */
+export async function joinedACentre(workspaceId: string): Promise<boolean> {
+  return !!(await db.selectFrom("sync_peers").select("id").where("workspace_id", "=", workspaceId).where("peer_role", "=", "hub").executeTakeFirst());
 }
 
 // ── Restored centres (batch 10, second part; §3.6) ───────────────────────────────────────────────────────────────────

@@ -17,6 +17,7 @@ import { t } from "../lib/i18n";
 import { forgetNotesMark } from "./browserAppDataMark";
 import { forgetVerifiedAccount } from "./accountStorage";
 import type { WorkerClient } from "./browserAppWorker";
+import { registerModuleState } from "./moduleState";
 
 const BRIDGED_PATH = /^\/(api\/|health$)/;
 
@@ -28,10 +29,27 @@ export function installFetchBridge(client: WorkerClient): void {
   const network = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
-    return isBridged(new URL(request.url)) ? client.request(request) : network(input, init);
+    const url = new URL(request.url);
+    if (!isBridged(url)) return network(input, init);
+    const answered = client.request(request);
+    if (isPageWrite(request.method, url.pathname)) void answered.then((response) => { if (response.ok) for (const listener of [...writeListeners]) listener(); }, () => {});
+    return answered;
   };
   window.EventSource = createEventSource(client) as unknown as typeof EventSource;
   document.addEventListener("click", downloadThroughBridge, true);
+}
+
+// A write this page asked its backend for and the backend took (an ok answer to anything but a read). The exchange with the owner's
+// server is not one (/api/peer/…): it writes its own bookkeeping, and counting that would make every exchange look like a new change.
+const writeListeners = new Set<() => void>();
+// the listeners live as long as the page (the save line's); a test starts with none
+registerModuleState({ name: "browserAppBridge.writeListeners", scope: "page", clear: () => { writeListeners.clear(); } });
+const isPageWrite = (method: string, path: string): boolean => method !== "GET" && method !== "HEAD" && !path.startsWith("/api/peer/");
+
+/** Hear each write this page's backend took (browserApp/NodeNotice.tsx: what is not sent to the owner's server yet). Returns the undo. */
+export function onPageWrite(listener: () => void): () => void {
+  writeListeners.add(listener);
+  return () => { writeListeners.delete(listener); };
 }
 
 /** While the app shows the page's own copy and nothing may be edited yet (browserApp/BrowserAppShell.tsx): a tap or click on a

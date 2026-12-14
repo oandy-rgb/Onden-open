@@ -56,10 +56,10 @@ describe("AppTopbar on a phone", () => {
     expect(screen.getByRole("img", { name: "2 changes waiting to sync" })).toHaveClass("user-badge--pending");
   });
 
-  it("the account panel is the shared ui/Sheet, not a card of its own", () => {
+  it("the account panel is the shared ui/Sheet, not a card of its own", async () => {
     renderTopbar();
     fireEvent.click(screen.getByRole("button", { name: /a@example\.com|A/ }));
-    const dialog = screen.getByRole("dialog", { name: "Account" });
+    const dialog = await screen.findByRole("dialog", { name: "Account" });
     expect(dialog.querySelector(".ui-sheet-handle")).not.toBeNull();
     expect(dialog.closest(".ui-sheet") ?? dialog.querySelector(".ui-sheet")).not.toBeNull();
   });

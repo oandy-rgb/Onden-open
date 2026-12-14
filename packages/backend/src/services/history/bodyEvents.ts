@@ -25,12 +25,23 @@ export function bodyEventSql(alias: string): string {
   return `${alias}.event_type IN (${BODY_EVENT_TYPES.map((t) => `'${t}'`).join(",")}) AND ${alias}.payload ? 'body_hash'`;
 }
 
+/** `alias` is a domain_events row of the kinds a save is that says the note's title or text: a save, or a title changed on another node, whose
+ *  received NODE_UPDATED says the title without a body_hash (services/receivedEvents.ts). What "the note at T" reads of a received change. */
+export function titleOrBodyEventSql(alias: string): string {
+  return `${alias}.event_type IN (${BODY_EVENT_TYPES.map((t) => `'${t}'`).join(",")}) AND (${alias}.payload ? 'title' OR ${alias}.payload ? 'body_hash')`;
+}
+
 /** When the change an event records was MADE: for a change taken from another node (spine/receivedEvents.ts), the wall clock of its write
  *  (`tx_meta.written_at`), not when it arrived here; for every other event, when it was recorded. A reader that shows or cuts by the time of a
  *  save reads this, so a received change sits in the place of the list it was written (own-node-transport §2.12.5). Over `e` = domain_events. Not the
  *  day page yet (saveOnDaySql): there a range of `created_at` is what an index serves, and this expression is not (review of PR #1997, round 1,
  *  point 7: 7.8 ms → 38 ms over 200,000 events); an index of received events by the time they were written comes first (spine/stampedMerge/README.md). */
 export const EVENT_WRITTEN_AT_SQL = "coalesce((e.tx_meta->>'written_at')::timestamptz, e.created_at)";
+
+/** EVENT_WRITTEN_AT_SQL through the database function of migration 294, which its indexes hold: for a CUT by the written time over many events (pointInTime.ts),
+ *  which those indexes serve. Not for a time that is only shown: where no index serves it, the function call costs more per row than the expression
+ *  (recentVersions 30 ms to 50 ms over 200,000 events). The two agree on every event (test/receivedEventReaders.integration.test.ts T.pointInTime). */
+export const EVENT_WRITTEN_AT_CUT_SQL = "event_written_at(e.tx_meta, e.created_at)";
 
 /** Who wrote a save, as the version list and a backup say it. A version carried in from another workspace is stored with
  *  actor_type 'user' (spine/importedHistory.ts): every reader that looks for AI work by actor_type (the review inbox,

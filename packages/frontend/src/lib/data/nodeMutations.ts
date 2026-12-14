@@ -16,6 +16,7 @@ import { reservedTagIds } from "../systemNodes";
 import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
 import { drafts } from "./drafts";
+import { writeAckMessage } from "./writeQueue";
 
 export function makeNodeMutations(ctx: DataCtx) {
   // online (and data) are read OFF ctx at call time, not destructured at
@@ -34,7 +35,7 @@ export function makeNodeMutations(ctx: DataCtx) {
     // The writer owns error reporting; creation callers use null to keep their UI open.
     const result = await writer.create({ title, ...(parentId ? { parent_id: parentId } : {}), ...(spaceId && !parentId ? { space_id: spaceId } : {}) }).catch(() => null);
     if (!result) return null;
-    addToast(t(result.status === "synced" ? '"{title}" created' : '"{title}" saved locally', { title }));
+    addToast(writeAckMessage(result, t('"{title}" created', { title }), t('"{title}" saved locally', { title })));
     return result.node;
   }
 
@@ -71,12 +72,12 @@ export function makeNodeMutations(ctx: DataCtx) {
    *  False when it was refused or only queued; the writer has already reported why. */
   async function undeleteNode(id: string): Promise<boolean> {
     const result = await history.undelete(id).catch(() => null);
-    return result?.status === "synced";
+    return result?.status === "accepted";
   }
 
   async function duplicateNode(node: ContentNode) {
     const result = await writer.duplicate(node).catch(() => null);
-    if (result) addToast(t(result.status === "synced" ? '"{title}" duplicated' : '"{title}" saved locally', { title: result.node.title }));
+    if (result) addToast(writeAckMessage(result, t('"{title}" duplicated', { title: result.node.title }), t('"{title}" saved locally', { title: result.node.title })));
   }
 
   /** True means the server or durable local queue accepted the rename.
@@ -88,13 +89,13 @@ export function makeNodeMutations(ctx: DataCtx) {
     // nothing is written, so the note gets no history point.
     if (nodeOf(ctx.data, id)?.title === title) return true;
     const result = await writer.patch(id, { title }).catch(() => null);
-    if (result) addToast(t(result.status === "synced" ? "Renamed" : '"{title}" saved locally', { title }));
+    if (result) addToast(writeAckMessage(result, t("Renamed"), t('"{title}" saved locally', { title })));
     return result !== null;
   }
 
   async function setHomeNode(id: string | null) {
     const result = await workspace.setHome(id);
-    addToast(result.status === "queued" ? t("Website changes saved locally") : id ? t("Home page set") : t("Home page cleared"));
+    addToast(writeAckMessage(result, id ? t("Home page set") : t("Home page cleared"), t("Website changes saved locally")));
   }
 
   async function assignToGroup(nodeId: string, parentId: string | null) {
@@ -124,7 +125,8 @@ export function makeNodeMutations(ctx: DataCtx) {
     if (!created) return null;
     try {
       const tagged = await tags.apply(created.node.id, classTagId);
-      addToast(t(created.status === "queued" || tagged.status === "queued" ? '"{trimmed}" extracted locally' : 'Extracted "{trimmed}"', { trimmed }));
+      // Either step only queued: the extraction as a whole is (its own sentence); otherwise as the note was taken.
+      addToast(writeAckMessage(tagged.status === "queued" ? tagged : created, t('Extracted "{trimmed}"', { trimmed }), t('"{trimmed}" extracted locally', { trimmed })));
     } catch {
       addToast(t("The note was created, but its tag could not be applied. Add the tag to this note after retrying sync."), "info");
     }

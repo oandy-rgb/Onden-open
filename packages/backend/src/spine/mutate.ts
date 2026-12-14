@@ -44,6 +44,7 @@ import { resolveCurrentActor } from "./currentActor.js";
 import { stampTransaction } from "./stamps.js";
 import { UnauthorizedError } from "./actor.js";
 import { assertSystemActorGenuine, assertSystemEvent, systemJobOf } from "./systemJobs.js";
+import { refreshStatisticsOfGrowingTables } from "./senderStatistics.js";
 export { requireActor, UnauthorizedError } from "./actor.js";
 
 export { IdempotentReplay, withIdempotencyKey, committedIdempotencyKey } from "./idempotency.js";
@@ -282,6 +283,10 @@ export async function mutate<T>(m: Mutation<T>): Promise<T> {
     // A policy may change while this writer waits. Check it using the same
     // transaction, after acquiring the lock shared by policy and content writes.
     await assertAuthority(actor, m.authority);
+    // A workspace that grows one write at a time keeps its tables' statistics, and so every connection's cached plans, current (issue #2001).
+    // After the authority check (a refused write does not pay for it), under the workspace's event lock: most writes hold it before mutate()
+    // (withEventTransaction), so no place in here is outside it; what the save that runs it costs is measured in senderStatistics.ts.
+    if (!parent) await refreshStatisticsOfGrowingTables();
     // An agent in suggest mode may only file suggestions (the actor was just re-read).
     // A personal write has no event to gate: authority is the actor's own data.
     if (m.event) {

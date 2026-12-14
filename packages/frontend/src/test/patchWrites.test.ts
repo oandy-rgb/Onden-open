@@ -117,7 +117,7 @@ describe("sending patches", () => {
     kept.clear();
     const next = withLine(10, "edited");
     const result = await submitWrite({ method: "PATCH", path: NOTE, body: save(next, BASE), idemKey: "key-1" });
-    expect(result.status).toBe("synced");
+    expect(result.status).toBe("accepted");
     expect(bodies).toHaveLength(2);
     expect(bodies[0]!.markdown_patch).toBeDefined();
     expect(bodies[1]).toMatchObject({ markdown: next, base_markdown: BASE });

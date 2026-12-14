@@ -233,6 +233,11 @@ async function oneSave(saves: number, more: number): Promise<{ small: number; la
       return cost.work;
     };
     let ms = 0;
+    // The statistics the measurement starts from are set here, not inherited: a node's database is a copy of the run's template, and what the template's
+    // statistics say of content_nodes (never analyzed, or analyzed by the server's autovacuum while the migrations ran, depending on timing) decides the
+    // plan of the read check once the table has grown. Analyzed once while small, then grown by hand with no analyze: the case of a desktop or a browser,
+    // which have no autovacuum (and of a server whose autovacuum has not come round yet).
+    await q(`ANALYZE`);
     const smallRows = await perSave("small");
     const small = sumRows(smallRows) / saves;
     // one ordinary transaction each, as a workspace grows by hand: no large write brings the statistics up to date
@@ -398,13 +403,15 @@ describe.skipIf(!isTestDb)("the version machinery's cost in one large write", ()
     expect(small).toBeLessThanOrEqual(MAX_ROWS_ONE_SAVE);
   }, 1_800_000);
 
-  // Pinned (statistics, not a cached plan, and not new): the read check of a save (spine/spaceScope.ts, `SELECT 1 FROM content_nodes n WHERE n.id = $1
-  // … n.space_id IN (writable spaces)`, three times a save) is planned on content_nodes_space_idx instead of the primary key when the statistics say
-  // the table holds a few rows: every save reads every note of the space. A server's autovacuum analyzes the table; the desktop and the browser
-  // (PGlite) have none. Postgres 16 without autovacuum, 20 saves of one note: 528 → 29,046 rows a save before every write transaction planned each
-  // statement for the tables as they are; 528–714 → 6,250–8,253 while every one did (content_nodes about 8,000 of them). Ordinary saves keep the
-  // cached plans again (a large write is declared, db.ts withBulkWrites), so the first numbers hold.
-  it.fails("one ordinary save reads no more rows after 2,000 more notes were made in the workspace (fails today: its read check reads every note of the space)", async () => {
+  // What grew (issue #2001, EXPLAIN ANALYZE of each statement on Postgres 18): the generic plans a pooled connection cached while the tables were
+  // small — the foreign-key checks on content_nodes, note_versions and domain_events, the version triggers' lookups on note_versions,
+  // note_version_positions, note_version_events and blobs — each a read of the whole table, kept while the workspace grew one ordinary write at a time,
+  // since PostgreSQL makes a cached plan again only when the table's statistics change. Which connection the pool gave a save decided the result:
+  // 1,089 → 8,007–11,351 rows a save on one that had cached them, 1,089 → 327 on a fresh one. Fixed by analyzing the tables a write fills when their
+  // statistics are stale, every 32nd root write (spine/senderStatistics.ts refreshStatisticsOfGrowingTables): 1,082–1,102 → 308–322 rows a save on
+  // Postgres 18 (five runs), 1,088–1,095 → 320–321 on PGlite (two runs).
+  // The measurement starts from statistics taken while the workspace is small (oneSave), not inherited from the template.
+  it("one ordinary save reads no more rows after 2,000 more notes were made in the workspace", async () => {
     const { small, large } = await measureSave();
     expect(large, `one save: ${small} rows in a small workspace, ${large} after 2,000 more notes`).toBeLessThanOrEqual(small * 1.15);
   }, 1_800_000);

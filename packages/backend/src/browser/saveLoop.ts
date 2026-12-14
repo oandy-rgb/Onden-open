@@ -69,6 +69,14 @@ export function copyIsStored(state: BridgeSaveState): boolean {
   return state.store !== "none" && !state.failed && !state.unsaved && state.lastSavedAt !== null;
 }
 
+/** The worker's runner for background jobs (backgroundJobs.ts useJobRunner): each job through the one queue, and its writes counted like a request's
+ *  (`afterJob`), so they are saved shortly after and a page closed meanwhile saves them on its way out. Without the count a job's write (the dispatcher, recurring
+ *  tasks, an exchange with the owner's server) waited for the next request to be noticed, and a page closed first found nothing unsaved.
+ *    useJobRunner(savingJobRunner(queue, saveLoop)); */
+export function savingJobRunner(queue: SerialQueue, loop: Pick<SaveLoop, "afterJob">): (job: () => Promise<void>) => Promise<void> {
+  return (job) => queue.run(async () => { try { await job(); } finally { await loop.afterJob(); } });
+}
+
 export function createSaveLoop(deps: SaveLoopDeps): SaveLoop {
   const state: BridgeSaveState = { store: deps.store.kind, lastSavedAt: null, lastCopyMs: null, lastCopyBytes: null, unsaved: false, changes: 0, failed: false, journal: false, journalSkipped: 0 };
   let lastMark: string | null = null;

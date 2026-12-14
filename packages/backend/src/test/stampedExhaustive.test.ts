@@ -30,13 +30,16 @@
 // The one-note half is judged by generations (docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md §6.2, batch 1): a write is ended only when its
 // generation is dead and that generation's delete held it, or a person set it aside (helpers/stampedSim/runner.ts endedByDelete, from the log); nothing fails,
 // at every size (the old judge's issue #2212 and its 186 interleavings are gone with the rule they came from). Whether the checks would see a broken core is
-// stampedExhaustivePlanted.test.ts: the proposal's negative controls, each planted and each turning this walk red. Nothing fails in the tree half at these
-// sizes but issue #2287 (see its describe). Pure memory; no database.
+// stampedExhaustivePlanted.test.ts: the proposal's negative controls, each planted and each turning this walk red. Nothing fails in the tree half either, at
+// every size: the 4.9 view reads the tree after the 4.10 cut, as the space does (see its describe). Pure memory; no database.
 import { beforeAll, describe, expect, it } from "vitest";
-import { CheckedWorld, type TreeKind, type TreeOp, applyTreeOp, resetTreeIds, seedSpaces, treeOps, treeView } from "./helpers/stampedSim/tree.js";
+import type { StampedWorld } from "./helpers/stampedSim/world.js";
+import { CheckedWorld, type TreeKind, type TreeOp, applyTreeOp, cutTree, isTrashed, parentOf, resetTreeIds, seedSpaces, shownTrashed, trashAcrossCut, treeForTrash, treeNotes, treeOps, treeView } from "./helpers/stampedSim/tree.js";
+import { trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
+import type { ShownParents } from "../spine/stampedMerge/rules/space.js";
 import { NOTE, resetUnique } from "./helpers/stampedSim/domain.js";
 import { checkAgainstOracle, checkCausality, checkConvergence, checkNoLoss } from "./helpers/stampedSim/runner.js";
-import { FIXED, type Alphabet, type NoteAct, describeActs, explore, noteHalf, replay, report } from "./helpers/stampedSim/exhaustive.js";
+import { FIXED, type Alphabet, type NoteAct, describeActs, explore, noteHalf, report } from "./helpers/stampedSim/exhaustive.js";
 import { createRow, parseAddress } from "../spine/stampedMerge/store.js";
 
 const NODES = Number(process.env.STAMPED_EXHAUSTIVE_NODES ?? 2), OPS = Number(process.env.STAMPED_EXHAUSTIVE_OPS ?? 5);
@@ -52,7 +55,7 @@ function shardOf(text: string | undefined): { index: number; count: number } | u
   return { index, count };
 }
 const shard = shardOf(process.env.STAMPED_EXHAUSTIVE_SHARD);
-/** No failure is a known issue's in the one-note half. */
+/** No failure is a known issue's, in either half. */
 const NONE_KNOWN = () => () => false;
 
 describe(`every interleaving of ${OPS} changes to one note on ${NODES} nodes (make, title, slug, card on and off, delete for good, make again, set aside; any delivery order)`, () => {
@@ -131,7 +134,6 @@ const TREE_HALF: Alphabet<TreeOp> = {
     return [
       ...(w as CheckedWorld).broken.map((b) => `(T) ${b.relation} on ${b.node}${b.what ? `: ${b.what}` : ""}`),
       ...w.nodes.filter((_, i) => views[i]!.shown !== views[0]!.shown).map((n) => `(T) the tree ${n.id} shows is not the tree n0 shows`),
-      ...w.nodes.flatMap((n, i) => views[i]!.acrossCut.map((x) => `(T) XT4b on ${n.id}, in the tree after the 4.10 cut: live ${x} in the trash`)),
       // no checkOrderFree: the walk itself delivers every message to every node in every order, and replaying them into a fresh node is what the one-note
       // half asks (it was a third of this half's time)
       ...checkConvergence(w), ...checkAgainstOracle(w), ...checkNoLoss(w), ...checkCausality(w),
@@ -147,16 +149,24 @@ const TREE_HALF: Alphabet<TreeOp> = {
 };
 /** How many settled runs of the tree half reached each view: a loop the 4.10 cut changed, a note the 4.9 view put in the trash, a restore. */
 const treeReached = { loops: 0, orphans: 0, restores: 0 };
-/**
- * Which failures of a settled tree run are issue #2287, each judged on its own: the 4.10 cut puts a note back under its former parent, which is in the
- * trash, while the 4.9 view (which walks the merged parents, the loop included) keeps the note live (XT4b). Only that message; every other failure of
- * the same run, a relation, another tree on another node or a store check, is a new class.
- */
-const issue2287Mark = () => (f: string) => /^\(T\) XT4b on n\d+, in the tree after the 4\.10 cut: /.test(f);
+/** The world after `steps` (each "n<node>:<name of the change>"), every message then delivered: a run written out by hand. */
+function treeRun(steps: readonly string[]): StampedWorld {
+  const w = TREE_HALF.start(), first = w.sent.length;
+  for (const step of steps) {
+    const [, node, name] = /^n(\d+):(.+)$/.exec(step)!;
+    const n = w.nodes[Number(node)]!, op = TREE_HALF.choices(n).find((o) => TREE_HALF.name(o) === name);
+    expect(op, `${step} is a change n${node} can make`).toBeDefined();
+    TREE_HALF.apply(w, n, op!);
+  }
+  TREE_HALF.settle(w, new Set([...Array(first).keys()]));
+  return w;
+}
+/** The smallest run of issue #2287: two moves that close a loop, and a trash of the note the 4.10 cut puts a note back under (c's former parent a). */
+const ISSUE_2287 = ["n0:b under c", "n1:c under b", "n1:trash a"] as const;
 
 describe(`every interleaving of ${TREE_OPS} moves and trash changes to a tree of three notes in two spaces on ${TREE_NODES} nodes (any delivery order)`, () => {
   let result: ReturnType<typeof explore<TreeOp>> | undefined;
-  beforeAll(() => { result = explore(TREE_HALF, issue2287Mark); }, 3_600_000);
+  beforeAll(() => { result = explore(TREE_HALF, NONE_KNOWN); }, 3_600_000);
   const run = () => result!;
 
   it("runs every interleaving and says how many", () => {
@@ -173,28 +183,38 @@ describe(`every interleaving of ${TREE_OPS} moves and trash changes to a tree of
     expect(treeReached.restores).toBeGreaterThan(0);
   });
 
-  it("every failure of every interleaving is of the class of issue #2287, judged failure by failure: no new class", () => {
-    const other = run().failing.filter((f) => f.newClass.length);
-    expect(other.map((f) => `${describeActs(TREE_HALF, f.acts)}: ${f.newClass.slice(0, 2).join("; ")}`)).toEqual([]);
+  // Issue #2287 was the only class that failed here (5 runs at this size, 93 at 3 nodes and 3 changes, 249 at 2 nodes and 4): the 4.9 view walked the merged
+  // parents while the shown tree is the one after the 4.10 cut. The three views now read one tree (rules/space.ts), so every size runs this.
+  it("no interleaving fails: every node shows the same tree, with no loop, every note in its parent's space, and no live note under a trashed one (XT1–XT4b)", () => {
+    expect(run().failing.map((f) => `${describeActs(TREE_HALF, f.acts)}: ${f.failures.slice(0, 2).join("; ")}`)).toEqual([]);
+  });
+});
+
+describe("the tree after the 4.10 cut is the one the 4.9 view reads (issue #2287)", () => {
+  it("the smallest run of #2287: the cut puts c back under a, which is in the trash, so c (and b under it) are shown in the trash with a, on both nodes", () => {
+    const w = treeRun(ISSUE_2287);
+    for (const n of w.nodes) {
+      expect(trashAcrossCut(n.store), n.id).toEqual([]);
+      expect(cutTree(n.store).get("c"), `${n.id}: the cut puts c back where it was`).toBe("a");
+      expect([...shownTrashed(n.store)].sort(), n.id).toEqual(["a", "b", "c"]);
+    }
+    expect(TREE_HALF.failures(w)).toEqual([]);
   });
 
-  // The control for the test above: a run that fails as #2287, settled, and then the trash write of the note the cut puts a note back under is taken out
-  // of n1's store. The run still fails as #2287 on n0, and n1 differing from n0 must be judged a new class.
-  if (TREE_NODES === 2 && TREE_OPS === 3) it("planted control: a lost write, in a run that holds #2287, is a new class", () => {
-    const f = run().failing.find((x) => x.failures.some(issue2287Mark()));
-    expect(f, "a run that fails as #2287").toBeDefined();
-    const w = replay(TREE_HALF, f!.acts);
-    TREE_HALF.settle(w, new Set());
+  // The controls: the check above is not empty by construction. A view that walks the merged parents (the one before #2287) is caught on the same run, and so
+  // is a write lost on one node.
+  it("control: a 4.9 view that walks the merged parents leaves c live under a in the shown tree, and the check says so", () => {
+    const s = treeRun(ISSUE_2287).nodes[0]!.store;
+    const merged = new Map(treeNotes(s).map((id) => [id, parentOf(s, id)] as const)) as unknown as ShownParents;
+    const fixed = new Set(trashOrphanedChildren(treeForTrash(s), merged).fixes.map((f) => f.note));
+    const trashed = new Set(treeNotes(s).filter((id) => isTrashed(s, id) || fixed.has(id)));
+    expect(trashAcrossCut(s, trashed)).toEqual(["b under a", "c under a"]);
+  });
+
+  it("control: a trash write lost on n1 is a failure", () => {
+    const w = treeRun(ISSUE_2287);
     const n1 = w.nodes[1]!, victim = [...n1.store.keys()].find((k) => { const a = parseAddress(k); return a.table === NOTE && a.field === "trashed" && n1.store.get(k)!.some((c) => c.deleted); })!;
     const next = new Map(n1.store); next.delete(victim); n1.store = next;
-    const failures = TREE_HALF.failures(w);
-    expect(failures.some(issue2287Mark()), "the run still fails as #2287").toBe(true);
-    expect(failures.filter((x) => !issue2287Mark()(x))).toContain("(1) n1 differs from n0");
-  });
-
-  // The signal that #2287 is settled lives at the default size, the smallest that fails today (3 changes: two moves that close a loop, and a trash
-  // of the former parent the cut puts a note back under). A larger size may fail in other ways, so there only the test above runs.
-  if (TREE_NODES === 2 && TREE_OPS === 3) it.fails("issue #2287: no interleaving fails (the 4.9 view walks the merged parents, the 4.10 cut puts a note back under a trashed one: XT4b)", () => {
-    expect(run().failing.length).toBe(0);
+    expect(TREE_HALF.failures(w)).toContain("(1) n1 differs from n0");
   });
 });

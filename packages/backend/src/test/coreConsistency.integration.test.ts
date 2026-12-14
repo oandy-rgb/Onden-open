@@ -391,9 +391,24 @@ describe.skipIf(!isTestDb)("core consistency under concurrent writes", () => {
     }));
     const epoch = async () => Number((await q("SELECT membership_epoch FROM workspaces WHERE id=$1", [ws])).rows[0].membership_epoch);
     const beforeEpoch = await epoch();
+    // The refusal must come from the owner-only gate, not an earlier one, or deleting that gate leaves this green. A tag definition is in
+    // no space, so writing it is the owner's already (reason "space"). A note neither may read answers like a missing event (restore asks
+    // what preview asks), so it is then put where all three may edit it: only the identity change is left to refuse (reason "owner"/"principal").
+    let refusedBy = ["space"];
+    if (currentType === "content") {
+      for (const actor of [editor, delegated]) {
+        assert.deepEqual(await restoreEvent(eventId, { workspaceId: ws, actor, force: true }),
+          { code: "not_found", status: 404, detail: `event ${eventId} not found` });
+      }
+      const space = await makeSpace(ws, `restore-identity-${randomUUID()}`,
+        [admin, editor, delegated].map(({ id }) => ({ id, permission: "edit" as const })));
+      await putInSpace(tag.tagId, space);
+      refusedBy = ["owner", "principal"];
+    }
     for (const actor of [editor, delegated]) {
       for (const force of [false, true]) {
-        await assert.rejects(() => restoreEvent(eventId, { workspaceId: ws, actor, force }), AuthorityError);
+        await assert.rejects(() => restoreEvent(eventId, { workspaceId: ws, actor, force }),
+          (e: unknown) => e instanceof AuthorityError && refusedBy.includes(e.reason));
       }
     }
     assert.equal(await epoch(), beforeEpoch);

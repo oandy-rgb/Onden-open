@@ -163,7 +163,7 @@ async function direct(method: string, path: string, json?: unknown): Promise<{ s
 // ── the run ──────────────────────────────────────────────────────────────────
 
 type Dev = "A" | "B";
-type Ack = "started" | "synced" | "queued" | "refused" | "failed";
+type Ack = "started" | "accepted" | "queued" | "refused" | "failed";
 type Typed = { line: string; note: string; dev: Dev; ack: Ack };
 type Run = {
   nonce: string; counter: number; uuid: number;
@@ -669,7 +669,7 @@ async function check(run: Run): Promise<string[]> {
   for (const id of new Set(run.typed.map((t) => t.note))) conflicts.set(id, await conflictLines(id));
   for (const t of run.typed) {
     const s = server.get(t.note);
-    if (!(t.ack === "synced" || t.ack === "queued" || t.ack === "refused")) continue;
+    if (!(t.ack === "accepted" || t.ack === "queued" || t.ack === "refused")) continue;
     if (run.removedLines.has(t.line) || recovery.has(t.line) || !s || s.deleted) continue;
     if (!lines(s.markdown).includes(t.line) && !conflicts.get(t.note)?.has(t.line)) {
       problems.push(`#2 ${label(t.note)}: line ${t.line} (device ${t.dev}, told "${t.ack}") is in neither the final body, a recorded conflict nor the device's recovery list`);
@@ -687,7 +687,7 @@ async function check(run: Run): Promise<string[]> {
   const kept = await recoveryBodies(w.live().filter((x) => x.account !== "fresh"));
   const handledTitles = w.backend.handled.filter((h) => h.status < 300 && h.body);
   for (const t of run.titled) {
-    if (!(t.ack === "synced" || t.ack === "queued")) continue;
+    if (!(t.ack === "accepted" || t.ack === "queued")) continue;
     const s = server.get(t.note);
     if (!s || s.deleted || run.everDeleted.includes(t.note)) continue;
     const reached = handledTitles.some((h) => h.body!.includes(JSON.stringify(t.title)));
@@ -696,7 +696,7 @@ async function check(run: Run): Promise<string[]> {
     }
   }
   for (const c of run.created) {
-    if (!(c.ack === "synced" || c.ack === "queued")) continue;
+    if (!(c.ack === "accepted" || c.ack === "queued")) continue;
     if (!server.get(c.note) && !kept.some((body) => body.includes(c.note))) problems.push(`#2 ${label(c.note)}: creation (device ${c.dev}, told "${c.ack}") is neither on the server nor in the device's recovery list`);
   }
 

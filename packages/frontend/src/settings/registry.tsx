@@ -601,7 +601,8 @@ export const SETTINGS: SettingDef[] = [
     section: "Backup and export",
     label: "",
     keywords: ["my devices", "devices", "remove device", "sync", "我的裝置", "裝置", "移除", "同步"],
-    show: () => devicesListHere(),
+    // the server's list, or on one of the owner's devices the same list asked through it (settings/MyDevicesSetting.tsx)
+    show: () => devicesListHere() || hostCan("deviceSync"),
     ownerOnly: true,
     type: "custom",
     component: lazyWithReload(() => import("./MyDevicesSetting").then((m) => ({ default: m.MyDevicesSetting }))),

@@ -28,7 +28,7 @@ beforeAll(() => { bindAccountStorage("owner-1", "https://onden.example/"); });
 beforeEach(() => {
   localStorage.clear();
   resetAppState();
-  create.mockReset().mockResolvedValue({ node: { id: "n" }, status: "synced" });
+  create.mockReset().mockResolvedValue({ node: { id: "n" }, status: "accepted" });
 });
 
 describe("useFirstRunSeeding", () => {

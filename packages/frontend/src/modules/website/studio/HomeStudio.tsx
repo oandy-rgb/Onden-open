@@ -20,7 +20,7 @@ import { lazyWithReload } from "../../../lib/lazyWithReload";
 import { useT } from "../../../lib/i18n";
 import { copyUrl } from "../copyUrl";
 import SitePublishDialog from "../SitePublishDialog";
-import { SAVE_STATUS_TEXT } from "./designAutosave";
+import { saveStatusKey } from "./designAutosave";
 import BlocksPanel, { type Prefill } from "./BlocksPanel";
 import Bridge from "./Bridge";
 import { findComponent } from "./designModel";
@@ -326,7 +326,7 @@ export default function HomeStudio({ site, onOpenNode, onBack }: { site: HomeStu
   const [tab, setTab] = useState<StudioTab>("props");
   const settings = site.settings.value;
 
-  const saveKey = SAVE_STATUS_TEXT[site.save.status];
+  const saveKey = saveStatusKey(site.save.status);
 
   return (
     <section className="hs-studio" aria-label="首頁工作室">

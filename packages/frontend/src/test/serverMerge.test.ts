@@ -22,7 +22,7 @@ vi.mock("../lib/data/writeQueue", async (original) => ({
   submitWrite: async (r: { method: string; path: string; body: string | null }) => {
     calls.push({ path: r.path, init: { method: r.method, body: r.body ?? undefined } });
     if (r.path === "/api/nodes" && JSON.parse(String(r.body)).id === "rejected") throw new Error("403");
-    return { status: "synced", value: JSON.parse(String(r.body)) };
+    return { status: "accepted", where: "server", value: JSON.parse(String(r.body)) };
   },
 }));
 vi.mock("../lib/localDb", () => ({ upsertNode: vi.fn(async () => {}), removeNode: vi.fn(async () => {}), upsertAttribute: vi.fn(async () => {}) }));

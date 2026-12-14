@@ -10,7 +10,7 @@ import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import { lockEventAppend } from "../../spine/eventTransaction.js";
 import { eventActorType, type ActorCtx } from "../../types.js";
-import { sha256Hex } from "../../utils.js";
+import { sha256Hex, wellFormed } from "../../utils.js";
 import { lineAlign, quoteAt, type Span } from "./similarity.js";
 import { moveAnchors, NO_POSITION, type AnchorState, type MovedHow } from "./mapping.js";
 import { verifiedEditorChanges, type EditorBodyChange } from "./changes.js";
@@ -275,10 +275,6 @@ async function insertAnchor(
   return (await insertAnchors(workspaceId, noteId, markdown, [span], cause, fixedId))[0]!;
 }
 
-/** A quote as the database stores it: a lone surrogate (a span cut between the two halves of a pair, as a backup's offsets may be) is U+FFFD. Sent as a text parameter
- *  it became that on the way (UTF-8 has no lone surrogate); inside a jsonb parameter it refuses the whole statement (22P02), so it is made so first (review of PR #1940,
- *  round 1, point 5: the result stays what it was before the anchors were written in one statement). */
-const wellFormed = (text: string): string => text.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
 
 /** Records a new anchor for each of `spans` of `markdown` (the note's committed body), in ONE statement: the note's anchors unit is
  *  written once and checked once at commit whatever their number (migration 215: once per statement; one statement per anchor made a

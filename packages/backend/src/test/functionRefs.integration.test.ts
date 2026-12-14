@@ -23,6 +23,7 @@ import { withIdempotencyKey } from "../spine/idempotency.js";
 import { readTagCatalog } from "../services/tagCatalog.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { createTaskNode } from "../services/tasksStore.js";
+import { namingNotesFollow } from "../services/spaces.js";
 
 registerShippedModules();
 registerStandInFunction();
@@ -195,7 +196,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("function refer
     const hostNote = async () => (await seedQ<{ id: string }>(
       `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1, 'manual', 'content', 'Host', $2, '') RETURNING id::text`,
       [ws, `fn-host-${randomUUID()}`])).rows[0]!.id;
-    const makeTask = async () => createTaskNode({ workspaceId: ws, actor: admin, hostId: await hostNote(), title: "A task" });
+    const makeTask = async () => createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId: ws, actor: admin, hostId: await hostNote(), title: "A task" });
 
     it("functionsOf lists the task node's tasks reference for a reader, with the note itself as the source", async () => {
       const task = await makeTask();

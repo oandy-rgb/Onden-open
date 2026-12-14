@@ -5,7 +5,7 @@
 // told once, membership is checked from the start. An answer merely late is only refused (#1794 review, rounds 3–4).
 // The copy here is a fake that keeps its watermark, cursor and owed rebuild and judges answers the way the worker does
 // (judgeAnswer); src/test/serverRolledBackRealCopy.test.tsx runs the same recovery over the real worker.
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { READ_HEAD_HEADER } from "@onden/markdown/contract";
 
 const copy = vi.hoisted(() => ({
@@ -104,7 +104,7 @@ import { __resetSyncEngineForTests, hydrateNode, refresh, refreshMeta } from "..
 import { getAppState, resetAppState } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { _resetLocalCopyForTests, setLocalCopy } from "../lib/localCopyState";
-import { declareLocalOnlyHost } from "../lib/localOnlyStatus";
+import { declareHost } from "../lib/hostCapabilities";
 import { forgetWatermark, pageWouldTake, startWatermarkFrom, syncPassEnded } from "../lib/data/writePositions";
 
 const SERVER = "s1";
@@ -497,7 +497,6 @@ describe("a healthy server is never taken for one that went back", () => {
 // (lib/hostCapabilities.ts): the same check that can never finish leaves it usable. Owner report 2026-11-23: after
 // 登出 there the workspace was locked behind 「正在確認工作區資料…」 for good. The server's gate above is unchanged.
 describe("a check that never finishes, with and without other members", () => {
-  afterEach(() => { declareLocalOnlyHost(false); });
   function checkNeverFinishes() {
     deviceKnows({ watermark: "100", cursor: 100 });
     vi.mocked(getAllMembershipIds).mockResolvedValue(["n9"]);
@@ -525,7 +524,7 @@ describe("a check that never finishes, with and without other members", () => {
   });
 
   it("in the local edition the gate never comes up, though the check still reports that it did not finish", async () => {
-    declareLocalOnlyHost();
+    declareHost("localTrial");
     checkNeverFinishes();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect((await dataSync.sync()).ok).toBe(false);

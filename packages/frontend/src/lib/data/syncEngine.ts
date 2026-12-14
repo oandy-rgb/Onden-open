@@ -41,7 +41,7 @@ import { projectBootstrapForPaint, reconcilePersistedBootstrap } from "./bootPai
 import { isReadTimeout, isServerUnreachable } from "./writeErrors";
 import { currentProtocolBlock } from "../protocolGate";
 import { bindDeviceStatus } from "./deviceStatus";
-import { isBrowserOnline, prefersSavedData } from "../browserNetwork";
+import { backendReachable, isBrowserOnline, prefersSavedData } from "../browserNetwork";
 import { runsWithoutLocalCopy } from "../localCopyState";
 import { BOOTSTRAP_HEADER_VALUE, decodeBootstrapWire } from "./bootstrapWire";
 import { assertBootstrapShape, assertSyncDeltaShape } from "./wireShape";
@@ -395,7 +395,7 @@ function mergeBootstrapMeta(prev: Bootstrap, meta: Bootstrap): { state: Bootstra
     ...(meta.tags !== undefined ? { tags: meta.tags } : {}),
   };
   return { state: {
-    ...prev, ...carried, suggestions: meta.suggestions, events: meta.events, actor_role: meta.actor_role, actor_is_owner: meta.actor_is_owner,
+    ...prev, ...carried, suggestions: meta.suggestions, events: meta.events, actor_role: meta.actor_role, actor_is_owner: meta.actor_is_owner, actor_id: meta.actor_id,
     can_review: meta.can_review, timezone: meta.timezone, canvas_memberships: meta.canvas_memberships, ...sharedRowsOver(prev, carried, held.rest),
   }, held };
 }
@@ -620,7 +620,7 @@ let drawingsComplete = false;
 let lastDrawingIndex: DrawingIndexRow[] | null = null;
 function backgroundFetchAllowed(force: boolean): boolean {
   if (!getAppState().online) return false;
-  if (!isBrowserOnline()) return false;
+  if (!backendReachable()) return false;
   if (force) return true;
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
   return !prefersSavedData();

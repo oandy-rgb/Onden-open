@@ -1,6 +1,6 @@
 import type { WriteResult } from "./writeQueue";
 
-export type AutosaveStatus = "idle" | "unsaved" | "saving" | "synced" | "queued" | "error";
+export type AutosaveStatus = "idle" | "unsaved" | "saving" | "accepted" | "queued" | "error";
 type Save = (options: { keepalive: boolean }) => Promise<{ status: WriteResult<unknown>["status"] }>;
 type Entry = { save: Save; timer?: ReturnType<typeof setTimeout>; running?: Promise<void>; failed?: boolean };
 

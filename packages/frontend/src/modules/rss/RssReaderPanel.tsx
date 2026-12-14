@@ -1,7 +1,7 @@
 import { randomUUID } from "../../lib/uuid";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ExternalLink, PenLine, Quote, Rss } from "lucide-react";
-import { dayNotes, latestOnly, noteBodyEdits, reads, rssWriter, sendOrQueue, writeErrors } from "../../lib/data";
+import { dayNotes, latestOnly, noteBodyEdits, reads, rssWriter, savedFor, writeAckMessage, sendOrQueue, writeErrors } from "../../lib/data";
 import { addToast, getNode, useTagRows, useAllNodes } from "../../lib/appStore";
 import { ReaderArticle } from "../../components/markdownSurfaces";
 import { markRssVisited, useRssUnread, type RssDestination, type RssSource } from "./useRssUnread";
@@ -487,9 +487,8 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
   function appended(r: AppendResult, targetId: string, onUndone?: () => void) {
     const title = noteTitle(targetId);
     // Queued names the note it will land in, and does not look like a success.
-    addToast(r.status === "queued"
-      ? t("Added to “{title}” on this device — it will sync when the server is reachable.", { title })
-      : t("Added to “{title}”.", { title }), r.status === "queued" ? "info" : "success", {
+    addToast(writeAckMessage(r, t("Added to “{title}”.", { title }),
+      t("Added to “{title}” on this device — it will sync when the server is reachable.", { title })), savedFor(r) ? "success" : "info", {
       label: t("Undo"),
       onClick: () => void r.undo().then((done) => {
         if (done) onUndone?.();

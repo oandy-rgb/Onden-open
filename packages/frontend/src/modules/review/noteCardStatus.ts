@@ -1,5 +1,5 @@
 import type { ContentNode } from "../../lib/api";
-import { isBrowserOnline } from "../../lib/browserNetwork";
+import { backendReachable } from "../../lib/browserNetwork";
 import { reads } from "../../lib/data";
 
 // What the note's own review command offers depends on whether the note is a card itself. The server knows
@@ -13,7 +13,7 @@ const asking = new Set<string>();
 /** Whether the server said this note is a card; `undefined` until it has answered (it is asked about in the background). */
 export function noteIsReviewCard(noteId: string): boolean | undefined {
   const answer = known.get(noteId);
-  if (answer === undefined && !asking.has(noteId) && isBrowserOnline()) void ask(noteId);
+  if (answer === undefined && !asking.has(noteId) && backendReachable()) void ask(noteId);
   return answer;
 }
 

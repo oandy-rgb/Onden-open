@@ -4,10 +4,19 @@
 
 import type { InstallEnv } from "./browserAppInstall";
 import { hasAnyCoarsePointer, runsStandalone } from "./mediaQuery";
+import { hostCan } from "./hostCapabilities";
 /** The browser's own network state: false only when it says offline. True where it cannot be asked
  *  (no `navigator`), so a missing answer never blocks a request. */
 export function isBrowserOnline(): boolean {
   return typeof navigator === "undefined" || navigator.onLine !== false;
+}
+
+/** Whether this page's backend can be asked now, as far as the page can tell without asking: always where that backend
+ *  is in this browser (lib/hostCapabilities.ts "deviceSync": it answers with no network), elsewhere the browser's own
+ *  network state. The one judgment for "is it worth sending a request to /api now"; fetching the app's own files (a
+ *  lazily loaded screen) is still the network's, isBrowserOnline. */
+export function backendReachable(): boolean {
+  return hostCan("deviceSync") || isBrowserOnline();
 }
 
 /** The browser's Data Saver switch (Network Information API; absent in most desktop browsers). */

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 
@@ -24,7 +24,7 @@ vi.mock("../lib/lazyWithReload", async () => {
   return { lazyWithReload: () => LoginForm };
 });
 import LoginGate from "../components/LoginGate";
-import { declareLocalOnlyHost } from "../lib/localOnlyStatus";
+import { declareHost } from "../lib/hostCapabilities";
 
 beforeEach(() => {
   localStorage.removeItem("onden_verified_account");
@@ -228,7 +228,6 @@ describe("a session check still waiting", () => {
     render(<LoginGate>private workspace</LoginGate>).unmount();
     auth.session = null;
   }
-  afterEach(() => declareLocalOnlyHost(false));
 
   it("on a server, shows the loading line even for a device that verified an account (cached content waits)", () => {
     verifyOnce();
@@ -240,7 +239,7 @@ describe("a session check still waiting", () => {
 
   it("in the local edition, opens the verified account at once, and the answer keeps the same workspace mounted", () => {
     verifyOnce();
-    declareLocalOnlyHost();
+    declareHost("localTrial");
     const unmounted = vi.fn();
     function Editor() {
       const [draft, setDraft] = useState("");
@@ -257,7 +256,7 @@ describe("a session check still waiting", () => {
   });
 
   it("in the local edition, a device that never verified an account waits on the loading line", () => {
-    declareLocalOnlyHost();
+    declareHost("localTrial");
     auth.isPending = true;
     render(<LoginGate>private workspace</LoginGate>);
     expect(screen.getByRole("status")).toHaveTextContent("Loading");

@@ -321,6 +321,9 @@ async function readBootstrap(actor: ActorCtx, workspaceId: string, slimBodies: b
     // workspace (spine/authority.ts isWorkspaceOwner); the UI offers those
     // controls only to them.
     actor_is_owner: actorIsOwner,
+    // Who is asking: the frontend makes a new tag under the id its place, name and maker give (derivedIdName.tag, issue #2553), so the same
+    // person's tag of one name made on two devices is one row.
+    actor_id: actor?.id ?? null,
     // May approve or reject agent changes in the inbox (spine/authority.ts
     // reviewAuthority); the inbox shows its decision buttons only then.
     can_review: canReview,

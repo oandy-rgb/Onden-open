@@ -32,6 +32,8 @@ vi.mock("../db.js", () => ({
   withSavepoint: (fn: () => Promise<unknown>) => fn(),
   inTransaction: () => false,
   bumpMembershipEpoch: (workspaceId: string) => bump(workspaceId),
+  // mutate() asks it before its statistics check (spine/senderStatistics.ts): not inside a large write.
+  inBulkWrites: () => false,
 }));
 
 const { mutate, mutateRestore, runRestore } = await import("../spine/mutate.js");

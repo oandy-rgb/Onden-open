@@ -3,10 +3,10 @@
 // under `keep`, every table's default, keep the loser as a conflict).
 import { describe, expect, it } from "vitest";
 import { type ConflictRules, type Store, STAR, createRow, deleteRow, effectiveUnit, mergeStore, parseAddress, rescue, rowOf, storeText, writeField } from "../spine/stampedMerge/store.js";
-import { type Cell, type ConflictRule, type Stamp, type Unit, conflictsOf, mergeUnit, settleHeads, writeUnit } from "../spine/stampedMerge/unit.js";
+import { type Cell, type ConflictRule, type Stamp, type Unit, conflictsOf, mergeUnit, ruleOfField, settleHeads, writeUnit } from "../spine/stampedMerge/unit.js";
 import { UNIT_SOURCES } from "../spine/stampedMerge/dbUnits.js";
-/** A table's rule as dbUnits.ts reads it for storeUnit/readUnit (its `conflictRuleOf`): the RowSource setting, else every head kept. */
-const conflictRuleOf = (label: string): ConflictRule => UNIT_SOURCES.find((u) => u.label === label)?.conflicts ?? "keep";
+/** A unit's rule as dbUnits.ts reads it (its `conflictRuleOf`): the table's setting, read per unit by unit.ts ruleOfField. */
+const conflictRuleOf = (label: string, field: string) => ruleOfField(UNIT_SOURCES.find((u) => u.label === label)?.conflicts, field);
 import { makeRng } from "./helpers/distSim/rng.js";
 
 const T0 = 1_700_000_000_000;
@@ -35,9 +35,20 @@ describe("settleHeads: one rule, read by the pure core and the database end", ()
     expect(settleHeads([b, a], "keep")).toEqual([b, a]);
     expect(settleHeads([b], "later-wins")).toEqual([b]);
   });
+  // a note made again under its id over a permanent delete (a day note put back, derivedIdsRemade.integration.test.ts): the node that took the new generation must
+  // hold the old generation's write of a later-wins unit (a note's `touched`) as the node that made it does, so later-wins settles within a generation only
+  it("later-wins keeps the winner of each generation, never a write of one generation against another's; control: within one generation the loser goes", () => {
+    const now2: Cell = { stamp: st("c", 1, T0 + 9), saw: {}, deleted: false, value: "z", gen: 2 };
+    const lost2: Cell = { stamp: st("d", 1, T0 + 5), saw: {}, deleted: false, value: "w", gen: 2 };
+    expect(settleHeads([now2, b, a], "later-wins")).toEqual([now2, b]);
+    expect(settleHeads([b, now2], "later-wins"), "the shown generation first, as dbUnits.ts shownGenerationFirst puts it").toEqual([b, now2]);
+    expect(settleHeads([now2, lost2, b, a], "later-wins")).toEqual([now2, b]);
+    expect(mergeUnit([b], [now2], undefined, "later-wins").unit).toEqual([now2, b]);
+    expect(mergeUnit([now2], [b], undefined, "later-wins").unit).toEqual([now2, b]);
+  });
   it("rss_seen is the one table the database end settles so (dbUnits.ts conflictRuleOf)", () => {
-    expect(conflictRuleOf("rss_seen")).toBe("later-wins");
-    expect(conflictRuleOf("rss_mutes")).toBe("keep");
+    expect(conflictRuleOf("rss_seen", "seen")).toBe("later-wins");
+    expect(conflictRuleOf("rss_mutes", "keyword")).toBe("keep");
   });
   it("mergeUnit: two writes that had not seen each other, either way round: the later is the unit, no conflict, no loser; a system write is not held back", () => {
     for (const [local, incoming] of [[[a], [b]], [[b], [a]]] as const) {

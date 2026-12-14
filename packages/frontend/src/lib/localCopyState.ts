@@ -1,4 +1,5 @@
 import { registerModuleState } from "./moduleState";
+import { hostCan } from "./hostCapabilities";
 // Is there a local (offline) copy on this device right now? Kept apart from
 // localDb.ts, which owns the worker: the state is read by the sync engine and
 // the notices, and changes when the worker is replaced or cannot be opened.
@@ -14,17 +15,23 @@ import { registerModuleState } from "./moduleState";
 //              Until it opens, the page runs as "none" does (server data, writes
 //              sent directly, nothing kept); reopenStalledLocalCopy tries again with
 //              a fresh worker, and the notice offers a reload.
-export type LocalCopyState = "ok" | "restarting" | "unresponsive" | "none";
+// "keptByNode" this page keeps no copy, and needs none: the backend on this device keeps the notes (lib/hostCapabilities.ts
+//              "localNode", the page asks it through /api). Fixed for the page: the worker is never started, so sql.js is never
+//              loaded; every call is refused at once, as in "none", and nothing is said (the copy is not missing, it is the node's).
+export type LocalCopyState = "ok" | "restarting" | "unresponsive" | "none" | "keptByNode";
 
-/** No usable copy right now: calls are refused at once and the page runs from server data ("none", "unresponsive"). */
+/** No usable copy right now: calls are refused at once and the page runs from what /api answers ("none", "unresponsive",
+ *  "keptByNode"). */
 export function runsWithoutLocalCopy(state: LocalCopyState = getLocalCopyState()): boolean {
-  return state === "none" || state === "unresponsive";
+  return state === "none" || state === "unresponsive" || state === "keptByNode";
 }
 
 let state: LocalCopyState = "ok";
 const listeners = new Set<(next: LocalCopyState) => void>();
 
-export function getLocalCopyState(): LocalCopyState { return state; }
+// The page's kind is declared before the app mounts and never changes (lib/hostCapabilities.ts), so this answer does not either:
+// nothing has to set it, and no failure or retry of the worker can move it.
+export function getLocalCopyState(): LocalCopyState { return hostCan("deviceSync") ? "keptByNode" : state; }
 
 export function subscribeLocalCopy(listener: (next: LocalCopyState) => void): () => void {
   listeners.add(listener);
@@ -32,7 +39,7 @@ export function subscribeLocalCopy(listener: (next: LocalCopyState) => void): ()
 }
 
 export function setLocalCopy(next: LocalCopyState): void {
-  if (state === next) return;
+  if (hostCan("deviceSync") || state === next) return;
   state = next;
   for (const listener of [...listeners]) listener(next);
 }

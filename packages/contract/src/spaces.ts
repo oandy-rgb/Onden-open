@@ -15,7 +15,7 @@ export type EffectiveReach = { ok: boolean; blocked_by: AccessBlock | null };
 export type SpaceKind = "personal" | "shared" | "system";
 
 /** What happens to a shared space's deleted notes when it is deleted:
- *  "purge" deletes them for good (nodeTrash.ts purgeSpaceDeleted), "move"
+ *  "purge" deletes them for good (nodeTrash.ts purgeSpaceDeletedBatch, in batches), "move"
  *  moves them, still deleted and restorable from History, to the deleter's
  *  personal space. */
 export type DeletedNotesChoice = "purge" | "move";

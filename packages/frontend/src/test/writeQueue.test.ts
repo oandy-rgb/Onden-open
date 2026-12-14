@@ -114,7 +114,7 @@ describe("durable write submission", () => {
     const headers = new Headers(mocks.api.mock.calls[0]![1].headers);
     expect(headers.get("Idempotency-Key")).toBe("chosen");
     expect(headers.get("Accept")).toBe("text/plain");
-    expect(result).toEqual({ status: "synced", value: "saved" });
+    expect(result).toEqual({ status: "accepted", where: "server", value: "saved" });
   });
 
   it("keeps a terminal copy during rejection persistence, never downgrades it on exit, and still returns the original refusal", async () => {

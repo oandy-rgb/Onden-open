@@ -19,7 +19,7 @@
 //              no browser `online` event, and every note save was accepted by the server
 //   safety     boot, refresh() or reconnect() (the steps that DECIDE online/offline) just ended
 //              while the server was unreachable  -> the app is not marked online
-//              a save made while the server is unreachable is in the queue, not lost, not "synced"
+//              a save made while the server is unreachable is in the queue, not lost, not "accepted"
 //              the browser is offline  -> the app is offline and the membership gate is down
 //   revoked    the account was removed  -> the app does not turn "offline", and it asks the
 //              server nothing more without a person's action (no retry timer)
@@ -440,7 +440,7 @@ async function finish(run: Run): Promise<string[]> {
   }
   // writes: made while the server was unreachable → queued; and everything made is accepted by the end
   for (const rec of run.writes) {
-    if (rec.duringOutage && rec.status === "synced") run.problems.push(`writes: save #${rec.n} was made while the server was unreachable and reported as synced`);
+    if (rec.duringOutage && rec.status === "accepted") run.problems.push(`writes: save #${rec.n} was made while the server was unreachable and reported as synced`);
     // A save whose page was reloaded while it was in flight is the reload's business (writeRecovery, tested elsewhere), not this property's.
     if (rec.status === "started" && rec.tab === run.tab.name && run.tab.online && net.mode === "up") run.problems.push(`writes: save #${rec.n} never finished after a quiet stretch with the server up`);
   }

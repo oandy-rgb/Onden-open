@@ -11,11 +11,11 @@ import { q, requireTransaction } from "../db.js";
 import { db } from "../dbKysely.js";
 import { linkIndexLookup, type LinkIndexRow } from "./linkIndexLookup.js";
 import { sql, type RawBuilder, type Selectable } from "kysely";
-import { extractWikilinks } from "../utils.js";
+import { extractWikilinks, wellFormed } from "../utils.js";
 import { NODE_REF_PREFIX, isUuid, linkSlug, normalizeText } from "@onden/markdown";
 import { NO_SPACE, liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import type { ContentNodes } from "../dbSchema.generated.js";
-import { SHOWN_MARKDOWN_OF_C, SHOWN_MARKDOWN_OF_N, SHOWN_MARKDOWN_OF_S } from "./shownBodySql.js";
+import { SHOWN_MARKDOWN_OF_C, SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N, SHOWN_MARKDOWN_OF_S } from "./shownBodySql.js";
 
 /** The one rule a `[[link]]` names a node by, as SQL over the candidate
  *  target `n` and the linking note `s` (both content_nodes rows). `linksLc`
@@ -56,8 +56,8 @@ function aliasNamedSql(a: string, linksLc: string): string {
 }
 
 /** The columns of a note the link look-ups read, and all notesWithIdsSql gives (never a row a client gets). */
-const NOTE_COLUMNS = "id, workspace_id, title, slug, markdown, space_id, node_type, deleted_at, hidden";
-type NoteColumns = Pick<Selectable<ContentNodes>, "id" | "workspace_id" | "title" | "slug" | "markdown" | "space_id" | "node_type" | "deleted_at" | "hidden">;
+const NOTE_COLUMNS = "id, workspace_id, title, slug, markdown, space_id, node_type, deleted_at, trashed_with, hidden";
+type NoteColumns = Pick<Selectable<ContentNodes>, "id" | "workspace_id" | "title" | "slug" | "markdown" | "space_id" | "node_type" | "deleted_at" | "trashed_with" | "hidden">;
 
 /** The notes whose id is in the SQL uuid[] expression `ids` (each once; NOTE_COLUMNS), as a FROM item read by the primary key, one look-up an id, whatever else
  *  the query says and whatever the planner thinks of the table's size. An id list next to other conditions (`workspace_id = … AND id = ANY(…)`) was planned as a
@@ -106,8 +106,8 @@ function linkCandidatesSql(ws: string, sourceSpace: string, linksLc: string, lin
 const nodeRefIds = (linksLc: readonly string[]): string[] =>
   [...new Set(linksLc.filter((l) => l.startsWith(NODE_REF_PREFIX)).map((l) => l.slice(NODE_REF_PREFIX.length)).filter(isUuid))];
 
-const UPSERT_WIKILINK_EDGE = `INSERT INTO node_edges (workspace_id, source_node_id, target_node_id, edge_type, status, origin)
-       VALUES ($1, $2, $3, 'knowledge_link', 'active', 'wikilink')
+const UPSERT_WIKILINK_EDGES = `INSERT INTO node_edges (workspace_id, source_node_id, target_node_id, edge_type, status, origin)
+       SELECT DISTINCT $1::uuid, k.source, k.target, 'knowledge_link', 'active', 'wikilink' FROM unnest($2::uuid[], $3::uuid[]) AS k(source, target)
        ON CONFLICT (workspace_id, source_node_id, target_node_id, edge_type, origin)
        DO UPDATE SET status = 'active'`;
 
@@ -115,16 +115,25 @@ const UPSERT_WIKILINK_EDGE = `INSERT INTO node_edges (workspace_id, source_node_
  *  so relinkTarget can find the notes linking to a name without reading every
  *  text. Written only while `markdown` is the text the note SHOWS (services/shownBody.ts: its stored body, or its heads merged as a view): every link rule
  *  reads that text (the edges out, the index, relinkTarget's look in a stale note's text and its candidates), so a link only one head has keeps its edge
- *  whatever changes the target and whenever. A row for any other text would hide a link from relinkTarget. */
-async function indexNoteLinks(workspaceId: string, noteId: string, markdown: string, links: string[]) {
+ *  whatever changes the target and whenever. A row for any other text would hide a link from relinkTarget. One statement for all of `notes`. */
+async function indexNoteLinks(workspaceId: string, notes: readonly LinkedText[]) {
   await q(
     `INSERT INTO note_link_index (note_id, workspace_id, link_lc, link_slug, stale)
-     SELECT n.id, n.workspace_id, $3::text[], $4::text[], false FROM content_nodes n
-      WHERE n.id = $2 AND n.workspace_id = $1 AND ${SHOWN_MARKDOWN_OF_N} = $5
+     SELECT n.id, n.workspace_id, v.lc, v.slugs, false FROM jsonb_to_recordset($2::jsonb) AS v(id uuid, lc text[], slugs text[], body text)
+       -- by the primary key, one look-up a note (notesWithIdsSql says why: a join here was planned as a read of every note)
+       CROSS JOIN LATERAL (SELECT id, workspace_id, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS shown FROM content_nodes WHERE id = v.id OFFSET 0) n
+      WHERE n.workspace_id = $1 AND n.shown = v.body
      ON CONFLICT (note_id) DO UPDATE SET link_lc = EXCLUDED.link_lc, link_slug = EXCLUDED.link_slug, stale = false`,
-    [workspaceId, noteId, links.map((link) => link.toLowerCase()), links.map((link) => linkSlug(link)), markdown],
+    [workspaceId, JSON.stringify(notes.map((n) => ({ id: n.id, lc: n.lc.map(wellFormed), slugs: n.slugs.map(wellFormed), body: wellFormed(n.markdown) })))],
   );
 }
+
+/** A note's text and the link targets it names, as the link rule reads them: `lc` lower-cased (extractWikilinks reads them in NFC), `slugs` their linkSlug. */
+type LinkedText = { id: string; markdown: string; lc: string[]; slugs: string[] };
+const linkedText = (id: string, markdown: string): LinkedText => {
+  const links = extractWikilinks(markdown);
+  return { id, markdown, lc: links.map((link) => link.toLowerCase()), slugs: links.map((link) => linkSlug(link)) };
+};
 
 /** Index the notes whose note_link_index row is stale (every note after
  *  migration 146). Until a note is indexed relinkTarget reads its text, so
@@ -151,46 +160,47 @@ export async function indexMissingNoteLinks({ workspaceId, batchSize = 200 }: { 
       [after, batchSize, workspaceId ?? null],
     );
     if (batch.rows.length === 0) return seen;
-    for (const note of batch.rows) await indexNoteLinks(note.workspace_id, note.id, note.markdown, extractWikilinks(note.markdown));
+    for (const note of batch.rows) await indexNoteLinks(note.workspace_id, [linkedText(note.id, note.markdown)]);
     seen += batch.rows.length;
     after = batch.rows[batch.rows.length - 1]!.id;
   }
 }
 
-export async function syncWikilinkEdges(workspaceId: string, sourceNodeId: string, markdown: string) {
+type LinkTarget = { id: string; title: string; slug: string };
+export async function syncWikilinkEdges(workspaceId: string, sourceNodeId: string, markdown: string): Promise<LinkTarget[]>;
+export async function syncWikilinkEdges(workspaceId: string, notes: readonly { id: string; markdown: string }[]): Promise<Map<string, LinkTarget[]>>;
+export async function syncWikilinkEdges(workspaceId: string, source: string | readonly { id: string; markdown: string }[], markdown = ""): Promise<LinkTarget[] | Map<string, LinkTarget[]>> {
   requireTransaction("syncWikilinkEdges");
-  const links = extractWikilinks(markdown);
-  await indexNoteLinks(workspaceId, sourceNodeId, markdown, links);
-  if (links.length === 0) {
-    await q(
-      "DELETE FROM node_edges WHERE workspace_id = $1 AND source_node_id = $2 AND origin = 'wikilink'",
-      [workspaceId, sourceNodeId],
+  const notes = typeof source === "string" ? [{ id: source, markdown }] : source;
+  const texts = [...new Map(notes.map((n) => [n.id, linkedText(n.id, n.markdown)] as const)).values()];
+  const out = new Map(texts.map((t) => [t.id, [] as LinkTarget[]] as const));
+  if (!texts.length) return out;
+  await indexNoteLinks(workspaceId, texts);
+  const linking = texts.filter((t) => t.lc.length);
+  // the targets of each note that links: the statement a save runs (each rule through its index: linkCandidatesSql), one a note with links. As one statement
+  // over all of them (a LATERAL per note) a real Postgres planned it as reads of the link tables whole for an ordinary save (issue #2021's rule)
+  const targets: { source: string; id: string; title: string; slug: string }[] = [];
+  for (const t of linking) {
+    const found = await q<{ id: string; title: string; slug: string }>(
+      `SELECT n.id, n.title, n.slug
+         FROM ${linkCandidatesSql("$1", "(SELECT space_id FROM content_nodes WHERE id = $2)", "$3::text[]", "$4::text[]", "$5::uuid[]")} n,
+              content_nodes s
+        WHERE s.id = $2 AND n.workspace_id = $1
+          AND ${linkMatchesNodeSql("n", "s", "$3::text[]", "$4::text[]")}`,
+      [workspaceId, t.id, t.lc, t.slugs, nodeRefIds(t.lc)],
     );
-    return [];
+    for (const r of found.rows) targets.push({ source: t.id, ...r });
   }
-
-  const linksLc = links.map((link) => link.toLowerCase());
-  const targets = await q<{ id: string; title: string; slug: string }>(
-    `SELECT n.id, n.title, n.slug
-       FROM ${linkCandidatesSql("$1", "(SELECT space_id FROM content_nodes WHERE id = $2)", "$3::text[]", "$4::text[]", "$5::uuid[]")} n,
-            content_nodes s
-      WHERE s.id = $2 AND n.workspace_id = $1
-        AND ${linkMatchesNodeSql("n", "s", "$3::text[]", "$4::text[]")}`,
-    [workspaceId, sourceNodeId, linksLc, links.map((link) => linkSlug(link)), nodeRefIds(linksLc)],
-  );
-
-  // Keep surviving links' rows (and ids): sync clients identify edges by id, so
-  // delete-all-then-reinsert churned every link on every save.
+  for (const t of targets) out.get(t.source)!.push({ id: t.id, title: t.title, slug: t.slug });
+  // Keep surviving links' rows (and ids): sync clients identify edges by id, so delete-all-then-reinsert churned every link on every save.
   await q(
-    `DELETE FROM node_edges
-      WHERE workspace_id = $1 AND source_node_id = $2 AND origin = 'wikilink'
-        AND target_node_id <> ALL($3::uuid[])`,
-    [workspaceId, sourceNodeId, targets.rows.map((target) => target.id)],
+    `DELETE FROM node_edges e
+      WHERE e.workspace_id = $1 AND e.source_node_id = ANY($2::uuid[]) AND e.origin = 'wikilink'
+        AND NOT EXISTS (SELECT 1 FROM unnest($3::uuid[], $4::uuid[]) AS k(source, target) WHERE k.source = e.source_node_id AND k.target = e.target_node_id)`,
+    [workspaceId, texts.map((t) => t.id), targets.map((t) => t.source), targets.map((t) => t.id)],
   );
-  for (const target of targets.rows) {
-    await q(UPSERT_WIKILINK_EDGE, [workspaceId, sourceNodeId, target.id]);
-  }
-  return targets.rows;
+  if (targets.length) await q(UPSERT_WIKILINK_EDGES, [workspaceId, targets.map((t) => t.source), targets.map((t) => t.id)]);
+  return typeof source === "string" ? out.get(source) ?? [] : out;
 }
 
 /** The live nodes each `[[target]]` in `targets` names when written in the
@@ -420,6 +430,6 @@ async function relinkBatch(workspaceId: string, targets: readonly RelinkTarget[]
   // A trashed source keeps the edges it still has and gains none; its own
   // syncWikilinkEdges runs when it comes back.
   for (const row of named.rows) {
-    if (row.live) await q(UPSERT_WIKILINK_EDGE, [workspaceId, row.source_id, row.target_id]);
+    if (row.live) await q(UPSERT_WIKILINK_EDGES, [workspaceId, [row.source_id], [row.target_id]]);
   }
 }

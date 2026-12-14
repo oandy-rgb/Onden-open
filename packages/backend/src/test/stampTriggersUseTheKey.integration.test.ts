@@ -6,6 +6,8 @@
 // transaction, as a save and a purge do) at 1,000, 10,000 and 100,000 other stamps, counting the rows Postgres reads from sync_stamps and
 // sync_stamp_heads (pg_stat_user_tables: sequential reads plus index fetches). With 226 the count stays within a constant factor; with 215's functions
 // it grows by about the stamps added (checked by hand when this file was written: the PR says how much). Both engines.
+// realPostgresAlso: on PGlite the planner serves migration 291's `sync_row_table(table_name) = p_table` without reading the whole stamp table, so only a real
+// Postgres showed that a note deleted read every stamp of its workspace (100,305 rows at 100,000 stamps; migration 303).
 // SAFETY: one node database (a PGlite, or a database of the test server on a real Postgres), dropped after the test.
 import { afterAll, describe, expect, it } from "vitest";
 import { q, withTransaction } from "../db.js";

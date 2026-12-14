@@ -30,7 +30,7 @@ function layoutIs(layout: "mobile" | "desktop") {
 
 // Both layouts open the account from the top-bar avatar; the phone also has
 // the bottom bar (whose More sheet is navigation only).
-function renderShell(layout: "mobile" | "desktop", sync = vi.fn(async () => ({ ok: true }))) {
+async function renderShell(layout: "mobile" | "desktop", sync = vi.fn(async () => ({ ok: true }))) {
   layoutIs(layout);
   const actors = vi.fn();
   const settings = vi.fn();
@@ -41,7 +41,7 @@ function renderShell(layout: "mobile" | "desktop", sync = vi.fn(async () => ({ o
     {layout === "mobile" && <MobileNav {...common} onCapture={vi.fn()} />}
   </>);
   fireEvent.click(screen.getByRole("button", { name: /Test Student/ }));
-  return { dialog: screen.getByRole("dialog"), sync, actors, settings };
+  return { dialog: await screen.findByRole("dialog"), sync, actors, settings };
 }
 beforeEach(() => {
   mocks.signOut.mockReset().mockResolvedValue({ data: { success: true }, error: null });
@@ -52,25 +52,25 @@ beforeEach(() => {
 afterEach(() => { setPending(0); vi.restoreAllMocks(); window.matchMedia = originalMatchMedia; });
 
 for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account operation`, () => {
-  it("shows the current account and does not offer admin actions to an editor", () => {
-    const { dialog } = renderShell(layout);
+  it("shows the current account and does not offer admin actions to an editor", async () => {
+    const { dialog } = await renderShell(layout);
     expect(within(dialog).getByText("student@example.test")).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Sign out" })).toBeEnabled();
     expect(within(dialog).queryByRole("button", { name: "Spaces and members" })).toBeNull();
   });
-  it("exposes the same user management operation to the workspace owner", () => {
+  it("exposes the same user management operation to the workspace owner", async () => {
     resetAppState({ data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true }, online: true });
-    const { dialog, actors } = renderShell(layout);
+    const { dialog, actors } = await renderShell(layout);
     fireEvent.click(within(dialog).getByRole("button", { name: "Spaces and members" }));
     expect(actors).toHaveBeenCalledOnce(); expect(screen.queryByRole("dialog")).toBeNull();
   });
-  it("does not offer user management to an admin who is not the owner", () => {
+  it("does not offer user management to an admin who is not the owner", async () => {
     resetAppState({ data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: false }, online: true });
-    const { dialog } = renderShell(layout);
+    const { dialog } = await renderShell(layout);
     expect(within(dialog).queryByRole("button", { name: "Spaces and members" })).toBeNull();
   });
-  it("cycles keyboard focus within account actions", () => {
-    const { dialog } = renderShell(layout);
+  it("cycles keyboard focus within account actions", async () => {
+    const { dialog } = await renderShell(layout);
     const buttons = within(dialog).getAllByRole("button");
     const first = buttons[0], last = buttons[buttons.length - 1];
     first.focus(); fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
@@ -81,7 +81,7 @@ for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account
   it("waits for draft preservation and prevents dismissal or repeated sign-out", async () => {
     let saved!: (ok: boolean) => void;
     mocks.prepare.mockImplementation(() => new Promise(resolve => { saved = resolve; }));
-    const { dialog } = renderShell(layout);
+    const { dialog } = await renderShell(layout);
     fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
     expect(mocks.signOut).not.toHaveBeenCalled();
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeDisabled();
@@ -93,7 +93,7 @@ for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account
   it("a confirmed sign-out forgets the account for offline starts (GAP-20)", async () => {
     mocks.prepare.mockResolvedValue(true);
     localStorage.setItem("onden_verified_account", JSON.stringify({ server: window.location.origin, userId: "u" }));
-    const { dialog } = renderShell(layout);
+    const { dialog } = await renderShell(layout);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" })));
     expect(localStorage.getItem("onden_verified_account")).toBeNull();
   });
@@ -101,14 +101,14 @@ for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account
     mocks.prepare.mockResolvedValue(true);
     mocks.signOut.mockResolvedValueOnce({ error: { status: 503 } });
     localStorage.setItem("onden_verified_account", JSON.stringify({ server: window.location.origin, userId: "u" }));
-    const { dialog } = renderShell(layout);
+    const { dialog } = await renderShell(layout);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" })));
     expect(localStorage.getItem("onden_verified_account")).not.toBeNull();
     localStorage.removeItem("onden_verified_account");
   });
   it("keeps the account and input when preparation refuses", async () => {
     mocks.prepare.mockResolvedValue(false);
-    const { dialog } = renderShell(layout);
+    const { dialog } = await renderShell(layout);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" })));
     expect(mocks.signOut).not.toHaveBeenCalled();
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Sign-out paused");
@@ -117,7 +117,7 @@ for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account
   it.each(["resolved", "rejected"])("retains an actionable error for a %s auth failure and permits retry", async kind => {
     if (kind === "resolved") mocks.signOut.mockResolvedValueOnce({ error: { status: 503 } });
     else mocks.signOut.mockRejectedValueOnce(new TypeError("network lost"));
-    const { dialog } = renderShell(layout);
+    const { dialog } = await renderShell(layout);
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" })));
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Could not confirm sign-out");
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeEnabled();
@@ -127,8 +127,8 @@ for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account
 });
 
 describe("one Settings entry", () => {
-  it("phone: Settings is only in the avatar's sheet, with the sync status (no gear, none in More)", () => {
-    const { dialog, settings } = renderShell("mobile");
+  it("phone: Settings is only in the avatar's sheet, with the sync status (no gear, none in More)", async () => {
+    const { dialog, settings } = await renderShell("mobile");
     expect(within(dialog).getByText("Connected")).toBeVisible();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull(); // no top-bar gear
@@ -141,19 +141,19 @@ describe("one Settings entry", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Settings" }));
     expect(settings).toHaveBeenCalledOnce(); expect(screen.queryByRole("dialog")).toBeNull();
   });
-  it("phone: the sheet lists identity, sync, Settings, then the account actions", () => {
+  it("phone: the sheet lists identity, sync, Settings, then the account actions", async () => {
     resetAppState({ data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true }, online: true });
-    const { dialog } = renderShell("mobile");
+    const { dialog } = await renderShell("mobile");
     expect(within(dialog).getAllByRole("button").map(button => button.textContent))
       .toEqual(["", "Settings", "Spaces and members", "Sign out"]);
   });
-  it("phone: offline, the sheet says so", () => {
+  it("phone: offline, the sheet says so", async () => {
     resetAppState({ data: noWorkspaceData, online: false });
-    const { dialog } = renderShell("mobile");
+    const { dialog } = await renderShell("mobile");
     expect(within(dialog).getByText("Offline — changes save locally")).toBeVisible();
   });
-  it("desktop: the dialog has the sync status; Settings is the gear in the bar, its only entry", () => {
-    const { dialog, settings } = renderShell("desktop");
+  it("desktop: the dialog has the sync status; Settings is the gear in the bar, its only entry", async () => {
+    const { dialog, settings } = await renderShell("desktop");
     expect(within(dialog).getByText("Connected")).toBeVisible();
     expect(within(dialog).queryByRole("button", { name: "Settings" })).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -163,9 +163,9 @@ describe("one Settings entry", () => {
 });
 
 describe("mobile sync visibility", () => {
-  it("shows pending work outside the account sheet, keeps offline work visible and disables manual sync", () => {
+  it("shows pending work outside the account sheet, keeps offline work visible and disables manual sync", async () => {
     setPending(2); resetAppState({ data: noWorkspaceData, online: false });
-    const { dialog, sync } = renderShell("mobile");
+    const { dialog, sync } = await renderShell("mobile");
     expect(within(dialog).getByRole("button", { name: "2 changes waiting to sync" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     const strip = document.querySelector<HTMLElement>(".mobile-sync-strip")!;
@@ -175,7 +175,7 @@ describe("mobile sync visibility", () => {
   it("waits for sync, reports an incomplete pass once, and keeps the real queue count", async () => {
     setPending(2); let complete!: (result: { ok: boolean }) => void;
     const sync = vi.fn(() => new Promise<{ ok: boolean }>(resolve => { complete = resolve; }));
-    const { dialog } = renderShell("mobile", sync);
+    const { dialog } = await renderShell("mobile", sync);
     const button = within(dialog).getByRole("button", { name: /2 changes waiting to sync/ });
     fireEvent.click(button); fireEvent.click(button);
     expect(sync).toHaveBeenCalledOnce(); expect(within(dialog).getByText("Syncing…")).toBeVisible();
@@ -188,7 +188,7 @@ describe("mobile sync visibility", () => {
 
 describe("one sign-out (lib/signOut.ts)", () => {
   it("the account menu saves, signs out, then reloads the page", async () => {
-    const { dialog } = renderShell("desktop");
+    const { dialog } = await renderShell("desktop");
     await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" })); });
     expect(mocks.prepare).toHaveBeenCalled();
     expect(mocks.signOut).toHaveBeenCalled();

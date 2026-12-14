@@ -1,7 +1,8 @@
-// The guard that fails a test file which leaves the database's functions, triggers or views different from after migration
-// (src/test/dbDefinitionsGuard.ts, helpers/dbDefinitions.ts; mistakes.md, 2026-11-16). The counter-example runs here, on every
-// driver CI uses: a test that re-runs an old migration without undoing it must be seen, and the two ways a test may change
-// a definition on purpose (`rerunMigration`, a transaction rolled back) must leave nothing behind.
+// The guard that fails a test file which leaves the database's functions, triggers or views different from after migration, or
+// leaves it a device that joined a centre (src/test/dbDefinitionsGuard.ts, helpers/dbDefinitions.ts; mistakes.md, 2026-11-16).
+// The counter-examples run here, on every driver CI uses: a test that re-runs an old migration without undoing it, or leaves a
+// `hub` row, must be seen, and the ways a test may change them on purpose (`rerunMigration`, a transaction rolled back, the row
+// removed again) must leave nothing behind.
 import { describe, expect, it } from "vitest";
 import { pool, q, withTransaction } from "../db.js";
 import { listMigrations } from "../dbMigrations.js";
@@ -41,6 +42,20 @@ describe.skipIf(!isTestDb)("a test that changes the database's code", () => {
   it("leaves nothing behind when it re-runs a migration through rerunMigration", async () => {
     const before = await readDefinitions(pool);
     await rerunMigration(MIGRATION);
+    expect(definitionChanges(before, await readDefinitions(pool))).toEqual([]);
+  });
+
+  it("is seen when it leaves this database a device that joined a centre (a hub row), and not once the row is removed", async () => {
+    const before = await readDefinitions(pool);
+    const ws = (await q<{ id: string }>(`SELECT id::text FROM workspaces ORDER BY created_at LIMIT 1`)).rows[0]!.id;
+    const hub = (await q<{ id: string }>(
+      `INSERT INTO sync_peers (workspace_id, peer_role, peer_node, own_node_at_pairing, name, kind, hub_url, credential, joined_cut, joined_from)
+       VALUES ($1, 'hub', 'guard-centre', 'guard-node', 'Server', 'server', 'https://centre.example.test', 'guard-credential', 1, 'guard-centre') RETURNING id::text`, [ws])).rows[0]!.id;
+    try {
+      expect(definitionChanges(before, await readDefinitions(pool))).toEqual(["node role: a device that joined a centre (a sync_peers hub row): was added"]);
+    } finally {
+      await q(`DELETE FROM sync_peers WHERE id = $1`, [hub]);
+    }
     expect(definitionChanges(before, await readDefinitions(pool))).toEqual([]);
   });
 

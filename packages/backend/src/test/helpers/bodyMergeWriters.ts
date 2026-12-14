@@ -81,38 +81,58 @@ export function write(doc: Paragraphs, edits: WriterEdit[], tag: string): Paragr
 export const tagsIn = (text: string, tag: string): string[] => text.match(new RegExp(`${tag}\\d+`, "g")) ?? [];
 
 const nonBlank = (text: string) => text.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.trim() !== "");
-const isSubsequence = (needle: string, hay: string) => {
-  let k = 0;
-  for (let i = 0; i < hay.length && k < needle.length; i++) if (hay[i] === needle[k]) k++;
-  return k === needle.length;
-};
 
 const NEW_LINE = "(?:寫的新段落|加的一行|改寫的一行)";
 
+/** Whether `m` is one piece of `x` and one piece of `y` merged: a run of consecutive characters of `x` and a run of `y`
+ *  (either may be empty) are both in `m` in order, and every character of `m` belongs to one of them or to both (a
+ *  character both writers kept, base text, is there once). Nothing else: a character neither run holds is invented.
+ *  The pieces can be anywhere in their lines: a writer who split a line twice leaves its middle on a line of its own,
+ *  and the other writer's line holds that middle with the other writer's addition in it. */
+export function mergedFromPieces(m: string, x: string, y: string): boolean {
+  // State (i, j): the piece of x continues at x[i] (i = -1: not started yet), likewise y at y[j]. A piece ends by
+  // never being matched again. Each character of m advances x's piece, y's piece, or both.
+  const W = y.length + 2;
+  const at = (i: number, j: number) => (i + 1) * W + (j + 1);
+  let now = new Uint8Array((x.length + 2) * W);
+  now[at(-1, -1)] = 1;
+  for (const ch of m) {
+    const next = new Uint8Array(now.length);
+    const xs = (i: number) => (i < 0 ? [...x].flatMap((c, s) => (c === ch ? [s + 1] : [])) : x[i] === ch ? [i + 1] : []);
+    const ys = (j: number) => (j < 0 ? [...y].flatMap((c, s) => (c === ch ? [s + 1] : [])) : y[j] === ch ? [j + 1] : []);
+    let any = false;
+    for (let i = -1; i <= x.length; i++) for (let j = -1; j <= y.length; j++) {
+      if (!now[at(i, j)]) continue;
+      const nx = xs(i), ny = ys(j);
+      for (const i2 of nx) { next[at(i2, j)] = 1; any = true; }
+      for (const j2 of ny) { next[at(i, j2)] = 1; any = true; }
+      for (const i2 of nx) for (const j2 of ny) next[at(i2, j2)] = 1;
+    }
+    if (!any) return false;
+    now = next;
+  }
+  return true;
+}
+
 /** Merged lines nobody wrote. A line of base or of a writer is fine, and so is one base line with both writers'
  *  additions to it (rule F03, decisions-core-sync.md: both only added characters, both kept), also when one writer split
- *  that line (Enter typed inside it) and the merge holds a piece of it. Not fine:
+ *  that line (Enter typed inside it, once or more) and the merge holds a piece of it. Not fine:
  *  - spliced: one writer's text inside a line the other writer newly wrote (rules 1–2: "新增（我）。");
- *  - invented: not a piece of any of the three texts, and not one line of each writer merged (each writer's line,
- *    or a piece of it, is in it in order). */
+ *  - invented: not a piece of any of the three texts, and not one piece of a line of each writer merged with nothing
+ *    added (mergedFromPieces). */
 export function unwrittenLines(base: string, a: string, b: string, merged: string): string[] {
   const B = nonBlank(base), A = nonBlank(a), C = nonBlank(b);
   const known = new Set([...B, ...A, ...C]);
   const docs = [base, a, b].map((t) => t.replace(/\s+/g, ""));
   const spliced = (m: string) => [["甲", "乙"], ["乙", "甲"]].some(([w, o]) => new RegExp(`${o}\\d+${NEW_LINE}`).test(m) && new RegExp(`${w}\\d+`).test(m));
-  // A writer's line, or the piece of it on the merged line: its characters that are base text or that writer's.
-  // (A line split by the other writer leaves a prefix of it on one merged line and the rest on the next.)
-  const pieceIn = (line: string, m: string) => {
-    if (isSubsequence(line, m)) return true;
-    for (let cut = 4; cut < line.length; cut++) if (isSubsequence(line.slice(0, cut), m) && !isSubsequence(line.slice(0, cut + 1), m)) return true;
-    for (let cut = line.length - 4; cut > 0; cut--) if (isSubsequence(line.slice(cut), m) && !isSubsequence(line.slice(cut - 1), m)) return true;
-    return false;
-  };
+  const letters = (s: string) => new Set(s);
   return nonBlank(merged).filter((m) => {
     if (known.has(m)) return false;
     if (spliced(m)) return true;
     if (docs.some((d) => d.includes(m.replace(/\s+/g, "")))) return false;
-    return !(A.some((x) => pieceIn(x, m)) && C.some((y) => pieceIn(y, m)));
+    const need = letters(m);
+    // Only pairs of lines that together hold every character of m can cover it (cheap filter before the search).
+    return !A.some((x) => C.some((y) => [...need].every((c) => x.includes(c) || y.includes(c)) && mergedFromPieces(m, x, y)));
   });
 }
 

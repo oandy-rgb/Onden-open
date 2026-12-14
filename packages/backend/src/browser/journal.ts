@@ -10,6 +10,12 @@
 //     again in order; entries up to it are never replayed, which is why replay is safe without relying on every
 //     request carrying an idempotency key (the ones that do carry it keep it, so a request is also deduplicated
 //     by the backend itself).
+//   • A replay runs the request again, so whatever the backend makes up while running it (a new row's id) is made up
+//     again. The page was already answered with the first run's id and keeps using it, so a create that lets the caller
+//     name the new row gets its id here, before it is logged and run (`withCallerId`): both runs make the same row.
+//     A create that cannot be told an id and makes a random one still gets a new one on replay. The app has such creates: a view
+//     (POST /api/nodes/:id/views, /api/tags/:id/views), a space (POST /api/spaces) and a paragraph made a child note
+//     (POST /api/nodes/:id/block-to-child); after a reload in that window the page holds an id the database does not have.
 //   • A request whose body is larger than MAX_BODY_BYTES is not logged (it is covered by the next copy only); the
 //     journal says so (`skippedLarge`), and the person is never told such a change is safer than it is.
 
@@ -52,8 +58,37 @@ export function isJournaled(method: string, path: string): boolean {
   // restore (its upload lives only in memory, so a replayed "apply" could not find it; the restore's result is a
   // change to the database like any other and is saved by the copy that follows it). Uploaded files: the file is on the
   // browser's storage before the upload is answered, and a replay would store it a second time under a new id.
-  // The sync pulls are POSTs that only read (routes/sync.ts).
-  return !bare.startsWith("/api/browser-app/") && bare !== "/api/sync" && !bare.startsWith("/api/sync/") && !bare.startsWith("/api/auth/") && !bare.startsWith("/api/backup/restore") && bare !== "/api/media";
+  // The sync pulls are POSTs that only read (routes/sync.ts). The join screen's steps (/api/peer/hub/*) are a conversation with the owner's server, not an
+  // edit: replayed at the next open they would ask the server for a new pairing, or join, behind the owner's back. What of them must outlive a closed tab is
+  // written out before the server is told (services/peerJoin.ts useDurableWrites, browser/peerNode.ts).
+  return !bare.startsWith("/api/browser-app/") && bare !== "/api/sync" && !bare.startsWith("/api/sync/") && !bare.startsWith("/api/auth/") && !bare.startsWith("/api/backup/restore") && bare !== "/api/media"
+    && !bare.startsWith("/api/peer/hub/");
+}
+
+/** The creates whose new row the caller may name with `id` in the JSON body and that otherwise get a random one: a note, a copy of one,
+ *  a link, a canvas (routes/nodes.ts, edges.ts, canvases.ts), a task standalone or under a note and a focus record (modules/tasks create.ts,
+ *  focus.ts). A tag is not here: with no id it gets the same id on every run (tagWrites.ts), and giving it a random one would change that. */
+const CREATES_NAMED_BY_CALLER = [
+  /^\/api\/nodes$/, /^\/api\/nodes\/[^/]+\/duplicate$/, /^\/api\/edges$/, /^\/api\/canvases$/,
+  /^\/api\/tasks$/, /^\/api\/nodes\/[^/]+\/tasks$/, /^\/api\/tasks\/focus$/,
+];
+
+/**
+ * `request` as it is logged and run: a create from CREATES_NAMED_BY_CALLER whose body names no `id` gets one, so its replay makes the row
+ * under the id the first run answered with. Any other request, and a body that is not a JSON object, is returned as it is.
+ *   withCallerId({ method: "POST", path: "/api/nodes", headers, body: '{"title":"a"}' })   // body '{"title":"a","id":"<new uuid>"}'
+ */
+export function withCallerId<R extends Omit<JournalEntry, "seq">>(request: R): R {
+  if (request.method.toUpperCase() !== "POST" || !CREATES_NAMED_BY_CALLER.some((route) => route.test(request.path.split("?")[0]))) return request;
+  let body: unknown = {};
+  if (request.body && request.body.byteLength > 0) {
+    try { body = JSON.parse(new TextDecoder().decode(request.body)); } catch { return request; }
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body) || "id" in body) return request;
+  const named = new TextEncoder().encode(JSON.stringify({ ...body, id: crypto.randomUUID() })).buffer as ArrayBuffer;
+  // the body was empty: it is JSON now (the length the page sent is not the length of this one)
+  const headers = request.headers.filter(([name]) => !/^content-(type|length)$/i.test(name));
+  return { ...request, headers: [...headers, ["content-type", "application/json"]], body: named };
 }
 
 /** `undefined` when this browser has no IndexedDB (then nothing but the copy protects a change). */

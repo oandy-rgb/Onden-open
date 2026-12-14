@@ -1,5 +1,6 @@
 // Vitest setupFile: when a test file ends, the database's functions, triggers and views must be what they were after
-// migration (helpers/dbDefinitions.ts). Behaviour guard, not a text scan: it does not matter how a test changed them.
+// migration, and the database must still be no device that joined a centre (helpers/dbDefinitions.ts). Behaviour guard,
+// not a text scan: it does not matter how a test changed them.
 // A file that leaves a difference fails here, named in the error with the objects that changed.
 //   PGlite:   every file has its own database cut from the migrated template, so each is compared with the template's.
 //   Postgres: one database is shared and files run one at a time, so each file is compared with the state the file before
@@ -60,5 +61,5 @@ function readLast(file: string): boolean {
 }
 
 function fail(changes: string[]): never {
-  throw new Error(`this test file left the database's code different from after migration (undo it with rerunMigration, or run it in a transaction you roll back):\n  ${changes.join("\n  ")}`);
+  throw new Error(`this test file left the database's code (or what kind of node it is) different from after migration (undo it with rerunMigration, remove the rows it added, or run it in a transaction you roll back):\n  ${changes.join("\n  ")}`);
 }

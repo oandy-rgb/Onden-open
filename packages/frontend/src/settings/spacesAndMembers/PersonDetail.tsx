@@ -10,11 +10,13 @@ import type { Roster, RosterPerson } from "./roster";
 /** What belongs to a person as a whole, not to one space: an invite that is
  *  still waiting, handing the workspace over, leaving it, or an AI role's
  *  running and keys. Only the owner changes any of it. */
-export default function PersonDetail({ person, roster, spaces, editable, online, actions, onTransfer }: {
+export default function PersonDetail({ person, roster, spaces, editable, peopleHere, online, actions, onTransfer }: {
   person: RosterPerson;
   roster: Roster;
   spaces: Space[];
   editable: boolean;
+  /** Inviting, removing and handing over happen on this page (lib/hostCapabilities.ts "managePeople"). */
+  peopleHere: boolean;
   online: boolean;
   actions: RowActions;
   onTransfer: () => void;
@@ -28,14 +30,15 @@ export default function PersonDetail({ person, roster, spaces, editable, online,
       </>
     );
   }
+  const manages = editable && peopleHere;
   return (
     <div className="person-detail">
       {person.isOwner && <p className="member-hint">{t("The owner manages every space and member and can't be removed.")}</p>}
-      {editable && person.invitePending && <InviteLine person={person} online={online} actions={actions} />}
-      {editable && person.isOwner && (
+      {manages && person.invitePending && <InviteLine person={person} online={online} actions={actions} />}
+      {manages && person.isOwner && (
         <Button variant="danger" size="sm" onClick={onTransfer}>{t("Transfer ownership…")}</Button>
       )}
-      {editable && !person.isOwner && <RemoveButton person={person} online={online} actions={actions} />}
+      {manages && !person.isOwner && <RemoveButton person={person} online={online} actions={actions} />}
     </div>
   );
 }

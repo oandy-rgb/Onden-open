@@ -53,7 +53,10 @@ type BundleHeader = Omit<ChangeBundle, "items">;
  *  `node`: this node's id when it was planned (a database restored under a new id gives the inbox up). `attempts`/`failure`: segments that failed without a refusal. */
 type InboxHeader = { bundle: BundleHeader; state: "receiving" | "planned"; segments: number; highest: ClockReading | null; bytes?: number; plan?: string; node?: string; attempts?: number; failure?: string;
   /** when the last page came in (ms since the epoch): a bundle still `receiving` that heard from its sender lately waits for its other pages (spine/stampedImport.ts resumeChangeBundles) */
-  pageAt?: number };
+  pageAt?: number;
+  /** the bundle is accepted only after its sender is checked again (SegmentOptions.admit, a device's push): a runner without that check (the timer, a restart)
+   *  gives the bundle up unplanned, and the sender offers it again */
+  admit?: boolean };
 
 /** The most bytes one page and one bundle may hold in the inbox (a page a sender reads is at most 4 MB: spine/stampedBundle.ts PAGE_BYTES). Larger is `bundle_too_large`,
  *  before anything of it is kept. The routes of the transport (batch 9) admit the sender and bound the request before a page reaches this. */
@@ -74,12 +77,12 @@ export async function lockInboxHeader(workspaceId: string): Promise<InboxHeader 
 }
 
 /**
- * One page into the inbox, in the caller's transaction. The first page of a bundle writes the header; a page of another bundle while one is here is `peer_busy`
+ * One page into the inbox, in the caller's transaction. The first page of a bundle writes the header (`admit`: the bundle may be planned only with its sender's check); a page of another bundle while one is here is `peer_busy`
  * (nothing written); the same page again with the same content is a no-op, with other content `bundle_pages_differ`.
  */
-export async function putInboxPage(workspaceId: string, page: ChangeBundlePage): Promise<void> {
+export async function putInboxPage(workspaceId: string, page: ChangeBundlePage, admit = false): Promise<void> {
   const header = headerOf(page);
-  const fresh: InboxHeader = { bundle: header, state: "receiving", segments: 0, highest: null };
+  const fresh: InboxHeader = { bundle: header, state: "receiving", segments: 0, highest: null, ...(admit ? { admit: true } : {}) };
   await snapshotRows(`INSERT INTO sync_inbox (workspace_id, kind, n, content) VALUES ($1, 'header', 0, $2::jsonb) ON CONFLICT DO NOTHING`, [workspaceId, JSON.stringify(fresh)]);
   // compared as jsonb (the column does not keep the order of an object's keys)
   const held = (await snapshotRows<{ same: boolean }>(

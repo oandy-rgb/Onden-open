@@ -309,9 +309,11 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
                         timestamptz '2026-03-01 09:00:00+00' + (k * interval '1 day') + ((abs(hashtext(n.id::text)) % 600) * interval '1 minute') AS at
                    FROM scale_notes n CROSS JOIN generate_series(1, 10) k`);
       await run(`INSERT INTO blobs (hash, content, size_bytes) SELECT DISTINCT encode(sha256(convert_to(txt, 'UTF8')), 'hex'), txt, octet_length(txt) FROM scale_saves ON CONFLICT (hash) DO NOTHING`);
-      await run(`INSERT INTO note_versions (workspace_id, note_id, unit, version_key, kind, title, content_hash, at, ordinal, recorded_by, author_kind, author_id)
+      // the triggers are off, so the generation note_version_gen_fill would give (migration 266) is written here
+      await run(`INSERT INTO note_versions (workspace_id, note_id, unit, version_key, kind, title, content_hash, at, ordinal, recorded_by, author_kind, author_id, gen)
                  SELECT $1::uuid, note, 'body', note_version_legacy_key(note, 'body', 'updated', encode(sha256(convert_to(txt, 'UTF8')), 'hex'), title, note_version_at(at)), 'updated', title,
-                        encode(sha256(convert_to(txt, 'UTF8')), 'hex'), note_version_at(at), k, (SELECT node_id FROM sync_node WHERE singleton), 'person', $2::uuid FROM scale_saves`, [p.ws, p.owner.id]);
+                        encode(sha256(convert_to(txt, 'UTF8')), 'hex'), note_version_at(at), k, (SELECT node_id FROM sync_node WHERE singleton), 'person', $2::uuid,
+                        sync_note_gen($1::uuid, note) FROM scale_saves`, [p.ws, p.owner.id]);
       await run(`INSERT INTO domain_events (workspace_id, actor_type, actor_id, event_type, target_type, target_id, payload, created_at)
                  SELECT $1::uuid, 'user', $2, 'NODE_UPDATED', 'node', note::text, jsonb_build_object('title', title, 'body_hash', encode(sha256(convert_to(txt, 'UTF8')), 'hex')), at FROM scale_saves ORDER BY at`, [p.ws, p.owner.id]);
       await run(`INSERT INTO note_version_events (event_id, note_id, unit, version_key)

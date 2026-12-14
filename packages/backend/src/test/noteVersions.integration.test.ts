@@ -23,6 +23,7 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { admit, exchange, peerOf } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
+import { namingNotesFollow } from "../services/spaces.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -298,7 +299,7 @@ describe.skipIf(!isTestDb)("two writes of one note in one transaction, restores 
     await onNode(n, async () => {
       await setModulesOn(world.ws, null);
       const yesterday = (await q<{ d: string }>(`SELECT (current_date - 3)::text AS d`)).rows[0]!.d;
-      const task = await createTaskNode({ workspaceId: world.ws, actor: world.owner, hostId: null, spaceId: world.spaceA, title: "Water plants",
+      const task = await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId: world.ws, actor: world.owner, hostId: null, spaceId: world.spaceA, title: "Water plants",
         markdown: "the ones by the window", finishBody: finishNewNote, recur: "1d", when: yesterday });
       expect((await versionsOf(task)).map((v) => [v.kind, v.title])).toEqual([["created", "Water plants"]]);
       expect((await q<{ content: string }>(`SELECT content FROM blobs WHERE hash = $1`, [(await versionsOf(task))[0]!.content_hash])).rows[0]!.content).toBe("the ones by the window");

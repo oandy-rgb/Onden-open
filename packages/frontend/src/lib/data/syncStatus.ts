@@ -36,7 +36,7 @@ export async function waitingWrites(): Promise<PendingWrite[]> {
  *  second kind out on purpose ("waiting" is work for a drain); a read's status must not: until the server answers, the
  *  value the screen shows is not yet what the server holds. Kept without bodies; `targets` were decided when the write
  *  was queued (pendingWriteTargets). Keyed by idempotency key, the identity a retry keeps. */
-type UnconfirmedWrite = TargetedWrite & { idemKey: string | null; since: number };
+export type UnconfirmedWrite = TargetedWrite & { idemKey: string | null; since: number };
 let unconfirmed: readonly UnconfirmedWrite[] = [];
 const unconfirmedNow = new Map<string, UnconfirmedWrite>();
 

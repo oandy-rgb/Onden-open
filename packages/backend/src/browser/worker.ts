@@ -7,6 +7,7 @@
 // env.ts and hostSetup.ts first: they set what db.ts, config.ts and requestContext.ts read at import time.
 import "./env.js";
 import { workerQueue as queue } from "./hostSetup.js";
+import { useJobRunner } from "../backgroundJobs.js";
 import type { BridgeRequest, FromWorker, ToWorker } from "@onden/markdown";
 import { DEVICE_FILE_EMPTY_PARAM, DEVICE_FILE_PATH } from "@onden/markdown/contract";
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, BROWSER_APP_TEMP_PARAM, BROWSER_APP_LANG_PARAM, TEMP_SESSION_MEDIA_LIMIT_BYTES } from "@onden/markdown";
@@ -24,9 +25,10 @@ import { createLocalSession } from "./localSession.js";
 import { unavailableInBrowserApp } from "./unavailable.js";
 import { openSnapshotStore, type SnapshotStore } from "./snapshotStore.js";
 import { copyForDownload, openDatabaseFiles } from "./databaseFiles.js";
-import { isJournaled, MAX_BODY_BYTES, openJournal, type Journal } from "./journal.js";
+import { isJournaled, MAX_BODY_BYTES, openJournal, withCallerId, type Journal } from "./journal.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
-import { copyIsStored, createSaveLoop, type SaveLoop } from "./saveLoop.js";
+import { copyIsStored, createSaveLoop, savingJobRunner, type SaveLoop } from "./saveLoop.js";
+import { createRestoreRelay, type RestoreRelay } from "./restoreKept.js";
 import { useMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
 import { useImageCodec } from "../services/imageCodec.js";
 import { joinOfferedHere, offerJoinHere } from "../services/joinOffers.js";
@@ -34,6 +36,7 @@ import { canvasImageCodec } from "./imageCodec.js";
 import { memoryMediaFiles, openMediaFiles } from "./mediaStorage.js";
 import { startTemporarySession } from "./temporarySession.js";
 import { ensureOwnNodeId, ownNodeFingerprint } from "./nodeIdentity.js";
+import { answerOutsideQueue, settlePeerSwitch, startPeerNode } from "./peerNode.js";
 import { clearSampleNotes, sampleNoteCount, sampleNotesState, seedSampleNotes, welcomeNoteId } from "./sampleNotes.js";
 
 const post = (message: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(message, transfer);
@@ -82,6 +85,8 @@ async function packagedSnapshot(): Promise<Blob> {
 }
 
 async function boot() {
+  // whether this worker is one of the owner's devices, before anything asks whether a join is offered here (the sample notes below)
+  settlePeerSwitch({ temporary });
   const t0 = performance.now();
   // `worker.js?store=indexeddb` (the page passes its own ?store=indexeddb on) is the test hook for the IndexedDB path.
   const store = await storeReady;
@@ -157,6 +162,8 @@ async function boot() {
     onDurable: (meta) => journal?.trimThrough(meta.journalSeq),
   });
   saveLoop.setJournal({ journal: journal !== undefined });
+  // a background job's writes are saved like a request's (saveLoop.ts savingJobRunner)
+  useJobRunner(savingJobRunner(queue, saveLoop));
 
   let seeded = await sampleNotesState();
   let welcome: string | null = null;
@@ -204,6 +211,8 @@ async function boot() {
   // The tasks module's own loop (recurring tasks roll forward); the RSS and reminder loops need a server and are not started.
   startModuleBackground(MODULES.filter((module) => module.id === "tasks"));
   void queue.run(() => indexMissingNoteLinks()).catch((err) => log.warn("wikilink", `note link index backfill failed: ${String(err)}`));
+  // One of the owner's devices, when the build switched the transport on (browser/peerNode.ts): its schedule, and what a closed tab left
+  startPeerNode({ saveLoop });
 
   // Learn the write mark; on a first open the sample notes are in no copy yet, so one is due.
   await queue.run(async () => { await saveLoop.afterJob(); });
@@ -235,19 +244,14 @@ ready.then(
   (error) => post({ t: "boot-failed", kind: bootFailureKind(error), message: error instanceof Error ? error.message : String(error) }),
 );
 
-const RESTORE_APPLY = /^\/api\/backup\/restore\/[^/]+\/apply$/;
 const RESTORE_WAIT_MS = 10 * 60_000;
 
-/** The job a "restore started" answer names. Read before the answer's bytes are handed to the page: a transferred
- *  buffer is empty here afterwards, and a restore nobody waits for is saved only by luck (2026-11-02). */
-function restoreJobOf(started: ArrayBuffer): string | undefined {
-  try {
-    return (JSON.parse(new TextDecoder().decode(started)) as { job?: { id?: string } }).job?.id;
-  } catch {
-    log.warn("browser", "a restore answer named no job; its end is not waited for");
-    return undefined;
-  }
-}
+let restoreRelay: RestoreRelay | undefined;
+const restoreRelayOf = (running: Running): RestoreRelay => (restoreRelay ??= createRestoreRelay({
+  saveLoop: running.saveLoop,
+  waitForRestore,
+  onNoJob: () => log.warn("browser", "a restore answer named no job; its end is not waited for"),
+}));
 
 async function waitForRestore(jobId: string): Promise<void> {
   const giveUpAt = Date.now() + RESTORE_WAIT_MS;
@@ -301,11 +305,23 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
   const refused = unavailableInBrowserApp(message.method, path);
   if (refused) return respond(id, 501, { error: "browser_app_unavailable", detail: `${refused.feature} is not in the browser app` });
 
+  // 「現在同步」 waits for the owner's server without holding the queue (browser/peerNode.ts)
+  const outside = await answerOutsideQueue(message.method, path, () => toRequest(message, running.session.origin));
+  if (outside) {
+    const data = await outside.arrayBuffer();
+    post({ t: "head", id, status: outside.status, statusText: outside.statusText, headers: [...outside.headers.entries()] });
+    if (data.byteLength) post({ t: "chunk", id, data }, [data]);
+    post({ t: "end", id });
+    return;
+  }
+
   let streaming: Response | null = null;
   await queue.run(async () => {
     // Write ahead: the change is in the journal before the backend runs it, and so before the page is told it is saved.
     let logged = 0;
     if (running.journal && isJournaled(message.method, path)) {
+      // a create the page named no id for gets one now, so a replay makes the row the page was answered with (journal.ts)
+      message = withCallerId(message);
       if (message.body && message.body.byteLength > MAX_BODY_BYTES) running.progress.skipped++;
       else logged = await running.journal.append({ method: message.method, path: message.path, headers: message.headers, body: message.body }).catch(() => { running.progress.skipped++; return 0; });
       running.saveLoop.setJournal({ journalSkipped: running.progress.skipped });
@@ -345,25 +361,20 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
       }
       return;
     }
-    const data = await response.arrayBuffer();
-    const status = response.status;
+    // A restore's "started" names its job; a poll of a restore the browser did not store says so instead of "done" (restoreKept.ts).
+    const answered = await restoreRelayOf(running).relay(message.method, path, response);
+    const { body: data, status, restoreJob } = answered;
     // Before the page hears the answer: once it has, "unsaved" must already be true, or a page that closes right
     // after its last edit would see "everything is saved" for a change that is only in memory.
     if (message.method.toUpperCase() !== "GET" && message.method.toUpperCase() !== "HEAD") await running.saveLoop.afterJob();
-    const restoreJob = RESTORE_APPLY.test(path) && message.method.toUpperCase() === "POST" && status === 202 ? restoreJobOf(data) : undefined;
-    post({ t: "head", id, status, statusText: response.statusText, headers });
+    post({ t: "head", id, status, statusText: response.statusText, headers: answered.headers });
     if (data.byteLength) post({ t: "chunk", id, data }, [data]);
     post({ t: "end", id });
       // A restore keeps working after it answered "started" (services/backupRestoreJobs.ts runs it on its own).
       // The browser app runs one thing at a time, so the queue is held until it is done: a request in the middle of
       // its batches would share its transaction. The page's progress polls wait behind it and are answered at the end.
-      if (restoreJob) {
-        await waitForRestore(restoreJob);
-        await running.saveLoop.afterJob();
-        // The restore's steps are not in the journal: until a copy holds the result, closing the page right now would lose
-        // it. The page's progress poll waits behind this job, so it hears "done" only when the browser has the notes.
-        await running.saveLoop.flushInJob();
-      }
+      // The page's progress poll waits behind this job, so it hears "done" only when the browser has the notes.
+      if (restoreJob) await restoreRelayOf(running).afterRestore(restoreJob);
     } finally {
       if (logged) running.progress.executed = logged;
     }

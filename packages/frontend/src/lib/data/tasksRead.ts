@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { useBootstrapped, useOnline, useTaskRows } from "../appStore";
+import { useBootstrapped, useTaskRows } from "../appStore";
 import type { NodeTask } from "../api";
 import { writeTargets, type TargetedWrite, type WriteTarget } from "../pendingWriteTargets";
 import { getRecoveryWrites, subscribeRecovery } from "./writeRecovery";
 import { readStatusOf, type Read } from "./readStatus";
-import { usePendingWriteList } from "./syncStatus";
+import { useWaitingFacts } from "./waitingFacts";
 import { subscribeTasksChanged, touchesAnyTask, touchesNote, type TasksChange } from "./taskChanges";
+
+/** The oldest of the unconfirmed writes' times and the time since when changes not sent at all have waited (ms); null with neither. */
+function oldest(sinces: readonly number[], everywhereSince: number | null): number | null {
+  const all = everywhereSince === null ? sinces : [...sinces, everywhereSince];
+  return all.length ? Math.min(...all) : null;
+}
 
 /** Whether a write can change the tasks of note `noteId`: a write on the note itself (its text carries the checkbox
  *  and `{task}` lines the server turns into tasks), one on its tasks (a task create written into it included, so a
@@ -55,8 +61,7 @@ function useRereadOnTaskChange(wanted: ((change: TasksChange) => boolean) | null
 export function useTasksRead({ noteId }: { noteId: string | null }): Read<readonly NodeTask[]> {
   const all = useTaskRows();
   const loaded = useBootstrapped();
-  const online = useOnline();
-  const waiting = usePendingWriteList();
+  const { online, waiting, waitingEverywhere, everywhereSince } = useWaitingFacts();
   const held = useSyncExternalStore(subscribeRecovery, getRecoveryWrites, getRecoveryWrites);
 
   const value = useMemo(() => (noteId && all ? all.filter((task) => task.node_id === noteId) : NO_TASKS), [all, noteId]);
@@ -64,10 +69,9 @@ export function useTasksRead({ noteId }: { noteId: string | null }): Read<readon
   return useMemo(() => {
     if (!noteId) return { value, status: "current" as const, unconfirmedSince: null };
     const affects = actsOnNoteTasks(noteId, new Set(value.map((task) => task.id)));
-    const status = readStatusOf({ loaded, online, waiting, refused: held.filter((write) => write.rejection), affects });
-    const sinces = waiting.filter(affects).map((write) => write.since);
-    return { value, status, unconfirmedSince: sinces.length ? Math.min(...sinces) : null };
-  }, [noteId, value, loaded, online, waiting, held]);
+    const status = readStatusOf({ loaded, online, waiting, waitingEverywhere, refused: held.filter((write) => write.rejection), affects });
+    return { value, status, unconfirmedSince: oldest(waiting.filter(affects).map((write) => write.since), everywhereSince) };
+  }, [noteId, value, loaded, online, waiting, waitingEverywhere, everywhereSince, held]);
 }
 
 /** Every task of the workspace, for the screens that list tasks across notes (the Tasks page, the day and week views, Next up), from the
@@ -82,14 +86,12 @@ export function useTasksRead({ noteId }: { noteId: string | null }): Read<readon
 export function useWorkspaceTasksRead(): Read<readonly NodeTask[]> {
   const all = useTaskRows();
   const loaded = useBootstrapped();
-  const online = useOnline();
-  const waiting = usePendingWriteList();
+  const { online, waiting, waitingEverywhere, everywhereSince } = useWaitingFacts();
   const held = useSyncExternalStore(subscribeRecovery, getRecoveryWrites, getRecoveryWrites);
   useRereadOnTaskChange((change) => touchesAnyTask(change, all ?? NO_TASKS));
   return useMemo(() => {
     const value = all ?? NO_TASKS;
-    const status = readStatusOf({ loaded, online, waiting, refused: held.filter((write) => write.rejection), affects: actsOnAnyTasks });
-    const sinces = waiting.filter(actsOnAnyTasks).map((write) => write.since);
-    return { value, status, unconfirmedSince: sinces.length ? Math.min(...sinces) : null };
-  }, [all, loaded, online, waiting, held]);
+    const status = readStatusOf({ loaded, online, waiting, waitingEverywhere, refused: held.filter((write) => write.rejection), affects: actsOnAnyTasks });
+    return { value, status, unconfirmedSince: oldest(waiting.filter(actsOnAnyTasks).map((write) => write.since), everywhereSince) };
+  }, [all, loaded, online, waiting, waitingEverywhere, everywhereSince, held]);
 }

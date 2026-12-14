@@ -16,14 +16,14 @@ const OWNED_ELSEWHERE: Readonly<Record<string, string>> = {
   node_attributes_pkey: "a surrogate id: the row is (note, key), its id is made once and travels with it; two rows clash on it only when they are one row",
   node_edges_pkey: "a surrogate id: the row is (source, target, type), its id travels with it; two rows clash on it only when they are one row",
   note_pointers_parent_id_target_id_key: "decided by the id: a pointer's id is derived from its parent and target, so two nodes that make the same pointer make one row (two heads of one unit)",
-  content_nodes_reserved_key_uq: "follows the tag's name: a reserved key goes only to the one live root tag titled with it (services/reservedTags.ts adoptReservedTag), so two rows that clash on it clash on content_nodes_class_tag_workspace_parent_title_uq first (below)",
+  content_nodes_reserved_key_uq: "settled: the index is on the role a tag HAS, which no bundle writes; the claim (the unit `reserved`, written_reserved_key) travels, and dbRows.ts settleReservedRoles gives each role to its live claimant with the smallest claim stamp after the write-back, on every node alike (migration 292)",
   content_nodes_space_slug_uq: "settled: spine/noteSlugs.ts settleSlugs gives the note that gives way another slug, in the same transaction, on every node alike",
   spaces_one_default_idx: "decided by the id: the default space's id is derived from the workspace (db.ts, derivedIdName.defaultSpace); no write makes a second one",
   spaces_one_personal_idx: "made once: the database makes a person's personal space when the person is made, on the node that made them; a node that joins takes the snapshot's (stampedImport.ts clearWhatInsertTriggersMade), and no write makes a second one",
   actors_workspace_id_external_id_key: "this node's own: a sign-in link is a column no bundle carries (dbUnits.ts actors ownColumns; a snapshot sends a person's as NULL), and a bundle that brings one is refused (spine/actorsInBundles.ts, bundle_actor_not_allowed), so only links this node set meet here",
   actors_pending_invite_email_uq: "this node's own: an invitation's columns are never carried (snapshotTables.json actors `exclude`), so two rows clash on it only by this node's own writes",
   actors_invite_token_hash_uq: "this node's own: the same, an invitation's token is never carried (snapshotTables.json actors `exclude`)",
-  content_nodes_class_tag_workspace_parent_title_uq: "NO OWNER YET: two nodes that each make a tag of one name under one parent clash (bundle_unique_clash), in one piece and in segments; spine/stampedMerge/README.md 「接上傳輸前必須完成」 (the owner decides the rule)",
+  content_nodes_class_tag_workspace_parent_title_uq: "decided by the id for one person: a tag's id is derived from its place, its name and its maker (derivedIdName.tag, the owner's rule of 2026-12-09, issue #2553), so one person's two nodes that each make a tag of one name under one parent make one row. Left (bundle_unique_clash): two PEOPLE's tags of one name (both to be kept and shown as \"name (2)\", pinned with it.fails), and a node whose derived id was taken (a random id); spine/stampedMerge/README.md 「接上傳輸前必須完成」",
 };
 
 type UniqueKey = { table: string; name: string; columns: string[] };

@@ -419,6 +419,11 @@ export function useSelectedId(): string | null {
   return useAppSelector((s) => s.selectedId);
 }
 
+/** The id of the board open now, or null with no board open. */
+export function useActiveCanvasId(): string | null {
+  return useAppSelector((s) => s.activeCanvas?.id ?? null);
+}
+
 /** The workspace is loaded and checked and has neither a note nor a tag with this id: it was deleted, or access to it was
  *  removed, and nothing is on its way. False while that cannot be told yet (a cold boot, a gated membership). */
 export function isNoteGone(id: string): boolean {

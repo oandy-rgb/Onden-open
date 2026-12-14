@@ -19,7 +19,7 @@ export type NewNoteTarget = { kind: "note"; noteId: string } | { kind: "space"; 
 
 const SPACE_PREFIX = "space:";
 
-export function getNewNoteTarget(): NewNoteTarget | null {
+function getNewNoteTarget(): NewNoteTarget | null {
   const stored = getPref(PREFS.quickCaptureTarget);
   if (!stored) return null;
   if (stored.startsWith(SPACE_PREFIX)) {
@@ -27,6 +27,15 @@ export function getNewNoteTarget(): NewNoteTarget | null {
     return spaceId ? { kind: "space", spaceId } : null;
   }
   return { kind: "note", noteId: stored };
+}
+
+/** Where the create sheet's 放在 starts, before the person picks (starting there is not remembered):
+ *  the space the sheet was opened for (a space's ＋ in the sidebar), else the open board's space — a
+ *  top-level note made there joins the board (hooks/useNodeCreation) — else the remembered place.
+ *  `boardSpaceId` is null with no board open and for a tag's board, which has no space. */
+export function initialNewNoteTarget(requestedSpaceId: string | null | undefined, boardSpaceId: string | null): NewNoteTarget | null {
+  const spaceId = requestedSpaceId || boardSpaceId;
+  return spaceId ? { kind: "space", spaceId } : getNewNoteTarget();
 }
 
 export function setNewNoteTarget(target: NewNoteTarget | null): void {

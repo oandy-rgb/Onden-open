@@ -2,7 +2,8 @@
 // the content is: one rule in ui/Modal, not a per-dialog `autoFocus` (which does nothing while the <dialog> is
 // still closed, so focus fell on the ✕ and typing went nowhere — owner, Galaxy Tab S9, 2026-11-17).
 // A failure says what to do: open a dialog through ui/Modal or ui/Sheet; do not call showModal() yourself.
-// The behaviour itself is tested in test/dialogInitialFocus.test.tsx; this keeps its three supports in place.
+// The behaviour itself is tested in test/dialogInitialFocus.test.tsx; this keeps every dialog on ui/Modal and checks that
+// the test setup's <dialog> focus emulation, which that test leans on, does what a browser does.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -26,16 +27,38 @@ describe("where focus starts in a dialog", () => {
     expect(callers).toEqual(["components/ui/Modal.tsx"]);
   });
 
-  it("ui/Modal applies the rule after it opens, and the ✕ is marked so it is never the start", () => {
-    expect(read("components/ui/Modal.tsx")).toMatch(/dialog\.showModal\(\);[\s\S]*focusInitial\(dialog\)/);
-    expect(read("components/ui/CloseButton.tsx")).toContain("DISMISS_PROPS");
+  it("the test setup behaves like a browser here (closed dialog takes no focus; showModal focuses the first control)", () => {
+    // Without it a test passes on a dialog whose field has no focus on a device (test/setup.ts emulates Chromium).
+    const dialog = document.createElement("dialog");
+    const close = document.createElement("button");
+    const field = document.createElement("input");
+    dialog.append(close, field);
+    document.body.append(dialog);
+    try {
+      field.focus();
+      expect(document.activeElement, "focus() inside a closed <dialog> must not take").not.toBe(field);
+      dialog.showModal();
+      expect(document.activeElement, "showModal() focuses the first control").toBe(close);
+    } finally {
+      dialog.close();
+      dialog.remove();
+    }
   });
 
-  it("the test setup behaves like a browser here (closed dialog takes no focus; showModal focuses the first control)", () => {
-    // Without it a test passes on a dialog whose field has no focus on a device.
-    const setup = read("test/setup.ts");
-    expect(setup).toContain("dialog focusing steps");
-    expect(setup).toMatch(/!dialog\.open\) return/);
+  it("the test setup's showModal() starts on an [autofocus] control before the first one, as a browser does", () => {
+    const dialog = document.createElement("dialog");
+    const close = document.createElement("button");
+    const field = document.createElement("input");
+    field.setAttribute("autofocus", "");
+    dialog.append(close, field);
+    document.body.append(dialog);
+    try {
+      dialog.showModal();
+      expect(document.activeElement, "showModal() focuses the [autofocus] control").toBe(field);
+    } finally {
+      dialog.close();
+      dialog.remove();
+    }
   });
 
   // A ✕ drawn by hand in a dialog is not CloseButton, so it would not be skipped as the starting point.

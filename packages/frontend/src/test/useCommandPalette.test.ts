@@ -248,3 +248,24 @@ it("lists each imported module's add dialog and opens it through openDialogEntry
   await act(async () => { await result.current.runPaletteItem(skill); });
   expect(openDialogEntry).toHaveBeenCalledExactlyOnceWith("skills");
 });
+
+describe("「打開 AI」 in the palette", () => {
+  it("is found by AI, 摘要 and 助手, and opens Settings › AI", async () => {
+    const heard = vi.fn();
+    window.addEventListener("onden:open-settings", heard);
+    try {
+      const { result } = renderHook(() => useCommandPalette(options(), usePaletteState()));
+      for (const query of [">AI", ">摘要", ">助手"]) {
+        act(() => { result.current.setPaletteOpen(true); result.current.setPaletteQuery(query); });
+        await act(async () => vi.advanceTimersByTime(201));
+        expect(result.current.paletteItems.map((x) => x.id), query).toContain("a-open-ai");
+      }
+      const item = result.current.paletteItems.find((x) => x.id === "a-open-ai")!;
+      await act(async () => { await result.current.runPaletteItem(item); });
+      expect(heard).toHaveBeenCalledTimes(1);
+      expect((heard.mock.calls[0]![0] as CustomEvent<string>).detail).toBe("ai");
+    } finally {
+      window.removeEventListener("onden:open-settings", heard);
+    }
+  });
+});

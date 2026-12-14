@@ -4,6 +4,7 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "Open AI": "打開 AI",
   "Those changes are no longer waiting here. They may have been handled on another device.": "那些修改已經不在這裡了，可能在另一台處理過了。",
   "Changes made after a delete": "刪除之後才到的修改",
   "These notes were deleted for good while another device was still changing them. Keep the changes as a new note, or let them go.": "這幾則筆記被永久刪除時，另一台裝置還在修改。可以把那些修改存成新筆記，或不要了。",
@@ -976,7 +977,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Done “{title}”. Next: {date}": "完成「{title}」。下一次：{date}",
   "Done “{title}”; the line in “{note}” is ticked too": "完成「{title}」，「{note}」裡那行也勾起來了",
   "Task title": "任務標題",
-  "Complete": "完成",
+  "Mark as done": "標為已完成",
   "No day": "不排日子",
   "Pick a day first to give it a time.": "先選日子，才能排時間。",
   "Crossed out, not deleted": "劃掉，不刪除",

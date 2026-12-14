@@ -232,11 +232,11 @@ describe("tap to light, tap again to open (the whole-workspace graph)", () => {
   const es = [{ source_node_id: "a", target_node_id: "b", edge_type: "knowledge_link", status: "active" }] as never[];
   const tap = (id: string) => act(() => (capture.props.onNodeClick as (n: unknown) => void)({ id }));
 
-  it("draws only linked notes, and the first tap opens nothing", () => {
+  it("draws unlinked notes too, and the first tap opens nothing", () => {
     const onNodeClick = vi.fn();
     render(<AllCardsGraph nodes={ns} edges={es} tags={tags} selectedNodeId={null} onNodeClick={onNodeClick} />);
     setSize(580, 450);
-    expect((capture.props.graphData as { nodes: { id: string }[] }).nodes.map((n) => n.id).sort()).toEqual(["a", "b"]);
+    expect((capture.props.graphData as { nodes: { id: string }[] }).nodes.map((n) => n.id).sort()).toEqual(["a", "b", "c"]);
     tap("a");
     expect(onNodeClick).not.toHaveBeenCalled();
     tap("a");

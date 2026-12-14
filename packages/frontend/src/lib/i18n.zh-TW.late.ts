@@ -4203,6 +4203,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "The service could not be reached. Check the address.": "連不上這個服務，請檢查網址。",
   "The AI service answered with an error. Try again later.": "AI 服務回了錯誤，請稍後再試。",
   "That doesn't look like a valid API key.": "這看起來不是 API 金鑰。",
+  "This view no longer exists, or you can't see it.": "這個檢視已經不存在，或你看不到。",
   "Only notes can have this view.": "只有筆記能用這種檢視。",
   "This view can't be turned into the Content tab.": "這個檢視不能改成「內容」分頁。",
   // ── The removed 「內容」 tab: adding it back, and the question before a jump into the text (lib/contentTab) ──

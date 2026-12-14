@@ -15,9 +15,14 @@
 //     disk except an attachment's, which is a media id (one safe segment);
 //   * no entry is encrypted or named twice;
 //   * sizes: at most MAX_ENTRIES entries, maxUncompressedBytes() in all, a
-//     sidecar at most MAX_JSON_BYTES, an attachment at most its type's cap,
-//     and no entry inflating more than MAX_RATIO times (a zip bomb). yauzl
-//     checks while reading that an entry really is the size it declares.
+//     sidecar at most MAX_JSON_BYTES, an attachment at most its type's cap.
+//     A zip bomb is bounded as a whole archive, not per entry (a highly
+//     compressible attachment the app itself wrote, such as a blank image,
+//     must restore): the entries' declared sizes may sum to at most
+//     max(BOMB_FLOOR_BYTES, MAX_ARCHIVE_RATIO x the file's size), and never
+//     more than maxUncompressedBytes(). A small file can thus inflate to
+//     the floor and no further. yauzl checks while reading that an entry
+//     really is the size it declares.
 // The manifest must name the backup format at a version this code reads.
 //
 // An upload belongs to the person who sent it: a different person asking for
@@ -68,9 +73,11 @@ export const MAX_HISTORY_BYTES = 1024 * MB;
  *  16 MB is far past any note a person writes (the browser app's own journal refuses a body above it). A longer line fails
  *  that note's history alone (entry_too_large) and is never held whole: the reader stops at the cap. */
 export const MAX_HISTORY_LINE_CHARS = 16 * MB;
-/** An entry larger than 1 MB may inflate at most this many times. (A history file is not held to it: the versions of one
- *  note are near copies of each other and compress far past it; its own cap and the total bound it.) */
-const MAX_RATIO = 200;
+/** Any archive may inflate to this much whatever its compression: harmless to write, and it lets a backup of
+ *  well-compressing files restore. */
+const BOMB_FLOOR_BYTES = 512 * MB;
+/** Past the floor, an archive may inflate at most this many times its own size. */
+const MAX_ARCHIVE_RATIO = 200;
 /** How long an upload waits for its restore. */
 const UPLOAD_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -287,6 +294,8 @@ export async function openBackup(path: string): Promise<BackupReader> {
     const entries = await allEntries(zip);
     const byName = new Map<string, Entry>();
     let total = 0;
+    const archiveBytes = (await stat(path)).size;
+    const budget = Math.min(maxUncompressedBytes(), Math.max(BOMB_FLOOR_BYTES, MAX_ARCHIVE_RATIO * archiveBytes));
     for (const entry of entries) {
       const name = entry.fileName;
       const kind = backupEntryKind(name);
@@ -298,11 +307,8 @@ export async function openBackup(path: string): Promise<BackupReader> {
       if (entry.isEncrypted()) throw new BackupFileError("encrypted_entry", name);
       const cap = kind === "attachment" ? capFor(/\.[^.]+$/.exec(name)![0].toLowerCase()) : kind === "history" ? MAX_HISTORY_BYTES : MAX_JSON_BYTES;
       if (entry.uncompressedSize > cap) throw new BackupFileError("entry_too_large", name);
-      if (kind !== "history" && entry.uncompressedSize > MB && entry.uncompressedSize > MAX_RATIO * Math.max(entry.compressedSize, 1)) {
-        throw new BackupFileError("entry_too_large", name);
-      }
       total += entry.uncompressedSize;
-      if (total > maxUncompressedBytes()) throw new BackupFileError("backup_too_large");
+      if (total > budget) throw new BackupFileError("backup_too_large");
       byName.set(name, entry);
     }
     const manifestEntry = byName.get(MANIFEST_PATH);

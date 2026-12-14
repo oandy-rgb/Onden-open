@@ -116,6 +116,8 @@ export const rmdirSync = (path) => remove(path);
 export const appendFileSync = (path, data) => { const had = files.get(normalize(path)); put(path, had ? Buffer.concat([Buffer.from(had.data), Buffer.from(bytesOf(data))]) : data); };
 export const lstatSync = (path) => stats(path);
 export const accessSync = (path) => { stats(path); };
+/** No links in this file system, so the real path is the normalized one; a missing path throws ENOENT, as node:fs does. */
+export const realpathSync = (path) => { stats(path); return normalize(path); };
 export const copyFileSync = notKept("copying a file");
 export const openSync = notKept("opening a file");
 export { createReadStream, createWriteStream };

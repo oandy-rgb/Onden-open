@@ -4,7 +4,7 @@ import { setPending } from "../lib/data/syncStatus";
 import { getAppState, setAppState } from "../lib/appStore";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { readFileSync } from "node:fs";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -21,10 +21,13 @@ vi.mock("../lib/localDb", () => ({
   upsertAttribute: vi.fn(async () => null),
 }));
 
+vi.mock("../modules/daily/day/DayPane", async (original) => (await import("./helpers/taskCalendarChunk")).slowTaskCalendarChunk(original));
+
 // The registry supplies the "tasks" shell feature the page asks about.
 import "../modules";
 import TasksMode from "../modules/tasks/TasksMode";
 import type { TaskRow } from "../lib/tasks/taskModel";
+import { loadTaskCalendarChunk } from "./helpers/taskCalendarChunk";
 
 // A Saturday; the workspace has no zone set, so the browser's zone stands in
 // and a noon instant is the same day everywhere.
@@ -47,15 +50,15 @@ async function setup(tasks: TaskRow[] = TASKS) {
   const onError = vi.fn();
   const onSelectNode = vi.fn();
   render(<TasksMode online onSelectNode={onSelectNode} onRefresh={() => {}} onError={onError} reminderPermission="unsupported" onEnableReminders={() => {}} />);
-  // The calendar is a lazy chunk; 「待辦」 is inside it. The first test of the file pays for loading it (about a second
-  // alone, more on a busy machine), past findBy's one-second default.
-  await screen.findByRole("region", { name: "Task calendar" }, { timeout: 4000 });
+  // 「待辦」 is inside the calendar, a lazy chunk loaded before the tests (helpers/taskCalendarChunk).
+  await screen.findByRole("region", { name: "Task calendar" });
   return { onError, onSelectNode };
 }
 
 const patches = () => apiMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")
   .map(([path, init]) => [path, JSON.parse((init as RequestInit).body as string)] as const);
 
+beforeAll(loadTaskCalendarChunk);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);

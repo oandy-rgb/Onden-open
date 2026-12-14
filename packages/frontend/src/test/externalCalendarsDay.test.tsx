@@ -5,7 +5,7 @@
 
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -27,6 +27,7 @@ vi.mock("../lib/data", async (original) => {
   return { ...real, reads: { ...real.reads, workspace: { ...real.reads.workspace, dayLens: async () => ({ items: [] }), externalCalendars: (path: string) => externalEvents(...(/from=([^&]+)&to=(.+)$/.exec(path) ?? []).slice(1)) } } };
 });
 
+vi.mock("../modules/daily/day/DayPane", async (original) => (await import("./helpers/taskCalendarChunk")).slowTaskCalendarChunk(original));
 import "../modules";
 import TasksMode from "../modules/tasks/TasksMode";
 import { bindAccountStorage } from "../lib/accountStorage";
@@ -35,6 +36,7 @@ import { clockInstant } from "../lib/dayWindow";
 import { eventNoteId, eventsOnDay, type ExternalEvent } from "../lib/externalCalendars";
 import { todayId } from "../lib/localDate";
 import { clearPhoneLayout } from "./phoneMedia";
+import { loadTaskCalendarChunk } from "./helpers/taskCalendarChunk";
 
 const today = todayId();
 const event = (over: Partial<ExternalEvent>): ExternalEvent => ({
@@ -45,6 +47,7 @@ const event = (over: Partial<ExternalEvent>): ExternalEvent => ({
 const seed = (modules: string[]) => setData((s) => ({ ...s, workspace: { ...s.workspace, modules }, nodes: [], tasks: [] }));
 const renderTasks = () => render(<TasksMode online onSelectNode={vi.fn()} onRefresh={() => {}} onError={vi.fn()} reminderPermission="unsupported" onEnableReminders={() => {}} />);
 
+beforeAll(loadTaskCalendarChunk);
 beforeEach(() => {
   resetAppState();
   localStorage.clear();

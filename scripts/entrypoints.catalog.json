@@ -3439,6 +3439,23 @@
       "useLang": "none"
     },
     {
+      "id": "set-state-in-effect",
+      "need": "effect 跑完想依 props、state 或外部的值改 state",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/eslint.config.js"
+        }
+      ],
+      "use": "",
+      "replaces": "在 useEffect／useLayoutEffect 本體裡直接呼叫 setState（畫面多畫一次、effect 一個接一個觸發）",
+      "rules": [
+        "fe-set-state-in-effect"
+      ],
+      "why": "能從 props 或 state 算出來的值在畫面計算時算（或 useMemo）；props 換了要重設就用 key；讀外部的資料用 useSyncExternalStore；只有事件、promise、訂閱的回呼裡才 setState。說明在 eslint.config.js 的 SET_STATE_IN_EFFECT_BASELINE 上方。",
+      "useLang": "none"
+    },
+    {
       "id": "be-logger",
       "need": "要寫日誌",
       "area": "後端",

@@ -22,6 +22,8 @@ export const RATCHET_RULES = new Set([
   // 寫在 TS／TSX 樣式物件裡的同一批種類（2026-12-06）：凍結今天的數量，只減不增；清到 0 就從這裡拿掉。其餘 fe-ts-* 今天就是 0，嚴格。
   "fe-ts-spacing", "fe-ts-line-height", "fe-ts-font-weight", "fe-ts-font-family", "fe-ts-border-width", "fe-ts-opacity",
   "fe-ts-duration", "fe-ts-easing", "fe-ts-focus-ring", "fe-ts-font-size", "fe-ts-radius", "fe-ts-shadow", "fe-ts-color",
+  // React 的 react-hooks/set-state-in-effect（業主 2026-12-14）：effect 本體裡同步呼叫 setState 的處數，逐檔只減不增；不限制一個元件有幾個 effect。
+  "fe-set-state-in-effect",
 ]);
 
 /** "off" 正常檢查；"lower" 重寫基準（只准往下）；"init" 另外允許建立還沒有基準的規則。 */

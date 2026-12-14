@@ -288,7 +288,7 @@ function EndSheet({ running, task, endedAt, run }: { running: RunningFocus; task
       </p>
       <TextField ref={field} value={note} maxLength={500} placeholder={t("One line is enough")} aria-label={t("What did you get done?")} disabled={busy}
         onChange={(event) => setNote(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing && note.trim()) void finish(true); }} />
+        onKeyDown={(event) => { if (isEnterKey(event) && note.trim()) void finish(true); }} />
       <label className="ui-checkbox"><Checkbox checked={toDiary} disabled={busy} onChange={(event) => setToDiary(event.target.checked)} /><span>{t("Write it in today's journal")}</span></label>
       {hasTask && <label className="ui-checkbox"><Checkbox checked={toTask} disabled={busy} onChange={(event) => setToTask(event.target.checked)} /><span>{t("Write it under the task")}</span></label>}
       {failure && <FieldError>{failure}</FieldError>}

@@ -259,7 +259,8 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 改編輯器或任何文字輸入元件（輸入框、標題、標籤輸入、重新命名、搜尋、⌘K、快速捕捉、補全選單、白板卡片、屬性欄位）的 PR，這三組**必跑**：
 
 - 靜態守門：`npm test -- src/test/guards/imeKeys.guard.test.ts`。在 Enter／Escape／Tab／方向鍵上做事的 keydown 處理，
-  必須經過 `lib/keys.ts`（`isEnterKey`／`isEscapeKey`／`isImeComposing`／`onEnter`）或讀 CodeMirror 的 `view.composing`；
+  必須經過 `lib/keys.ts`（`isEnterKey`／`isEscapeKey`／`isImeComposing`／`onEnter`）或讀 CodeMirror 的 `view.composing`，網站的 `.astro` 腳本也一樣；
+  自己讀事件的 `isComposing`／`keyCode` 不算（Safari 選字的 Enter 到的時候 `isComposing` 已經是 false，只剩 `keyCode` 229）；
   新的例外只准寫進該檔的 `NO_TEXT_FIELD` 並寫明為什麼那裡不可能有文字欄位。
 - 真瀏覽器 e2e（Chromium，用 CDP 的 `Input.imeSetComposition`／`Input.insertText` 模擬組字；
   helper 在 `e2e/fullstack/imeHelpers.ts`）：`imeEditor`（編輯器各位置）、`imeCompletion`（`/` `[[` `#` `@` 選單）、

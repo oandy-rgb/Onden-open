@@ -42,17 +42,17 @@ function open(id: "a" | "b") {
 }
 
 describe("editor save: findings that reproduced", () => {
-  // E1. scheduleAutosaveIfDirty (draftActions.ts) snapshots the node from the STORE's selection, not from the note
-  // the editor shows (editorNodeId). Between the store selecting B and the effect that calls resetDraftForNode, text
-  // typed for A (a late upload result via editNoteText, a composition ending) is saved as B's body.
-  // Fix direction: snapshot getNode(editorNodeId), and drop the input when it is not the selected note.
+  // E1. Between the store selecting B and the effect that calls resetDraftForNode, the editor still shows A. Text
+  // typed for A in that gap (a late upload result via editNoteText, a composition ending) belongs to A: it is saved
+  // there, neither written as B's body nor dropped. scheduleAutosaveIfDirty goes by editorNodeId, not by the selection.
   it("E1 typing tagged with the shown note, while the store already selects another, is saved to the shown note", async () => {
     open("a");
     // The store moved on (selectedId) but the effect that calls resetDraftForNode has not run yet.
     resetAppState({ data: { ...noWorkspaceData, nodes: [row("a", "base"), row("b", "other")] }, selectedId: "b", online: true });
     typeIntoDraft("a", { markdown: "base typed in A" });
     await flushPendingSave();
-    expect(sent.map((s) => s.path)).not.toContain("/api/nodes/b");
+    // Saved to A, not only kept away from B: dropping the input would lose it.
+    expect(sent.map((s) => [s.path, s.markdown])).toEqual([["/api/nodes/a", "base typed in A"]]);
   });
 
   // E2. The "typed back to the saved text" early return in flushPendingSave marks the note saved, but applyRemoteNode was

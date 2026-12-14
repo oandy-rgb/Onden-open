@@ -308,6 +308,15 @@ describe.skipIf(!isTestDb)("listChildren / listSpaces", () => {
     expect(p2.nodes).toHaveLength(1);
     expect(p2.next).toBeNull();
     expect((await call("listChildren", { id: root, limit: 3 }, w.agent, w.ws) as Kids).next).toBeNull();
+    // `next` sent back as `cursor` gives the second page, not the first one again
+    const viaCursor = await call("listChildren", { id: root, limit: 2, cursor: p1.next! }, w.agent, w.ws) as Kids;
+    expect(viaCursor.nodes.map((n) => n.id)).toEqual(p2.nodes.map((n) => n.id));
+    expect(viaCursor.nodes.map((n) => n.id)).not.toContain(p1.nodes[0]!.id);
+    expect(viaCursor.next).toBeNull();
+    // offset and cursor with different values are refused; the same value in both is fine
+    expect(await rejection(call("listChildren", { id: root, limit: 2, offset: 1, cursor: 2 }, w.agent, w.ws))).toBeTruthy();
+    const both = await call("listChildren", { id: root, limit: 2, offset: 2, cursor: 2 }, w.agent, w.ws) as Kids;
+    expect(both.nodes.map((n) => n.id)).toEqual(p2.nodes.map((n) => n.id));
   });
 
   /** `count` children of `parentId` in its space, inserted in one statement (a test fixture, not a product path). */

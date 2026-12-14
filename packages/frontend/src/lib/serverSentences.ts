@@ -27,6 +27,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   snapshot_failed: "The file could not be made. Nothing usable was saved.",
   task_line_not_found: "This task's line is no longer in its note, so nothing was deleted. Reopen the note and try again.",
   browser_app_unavailable: "The trial version doesn't have this feature.",
+  view_not_found: "This view no longer exists, or you can't see it.",
   view_layout_not_for_tags: "Only notes can have this view.",
   view_layout_not_changeable: "This view can't be turned into the Content tab.",
   view_module_tag: "This tag is a view. Add it as a tab on a tag's page, not to a note.",

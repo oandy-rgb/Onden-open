@@ -306,7 +306,7 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
     const record = ((await (await list(parent)).json()) as { views: Array<{ id: string }> }).views[0]!;
     const contentId = ((await (await post(parent, { name: "Content", layout: "content" })).json()) as { id: string }).id;
     expect(contentId).not.toBe(record.id);
-    await expect(queryView.handler({ viewId: contentId }, { actor: owner, workspaceId } as never)).rejects.toThrow(/view not found/);
+    await expect(queryView.handler({ viewId: contentId }, { actor: owner, workspaceId } as never)).rejects.toMatchObject({ status: 404, code: "view_not_found" });
   });
 
   it("a canvas tab is accepted whatever the stored module list says: the whiteboard is always on", async () => {

@@ -2,7 +2,9 @@
 // formatting bar and keyboard commands all write Markdown through these.
 // Each one dispatches a single change and leaves focus to the caller.
 
-import type { ChangeSpec, Text, TransactionSpec } from "@codemirror/state";
+import type { ChangeSpec, EditorState, Text, TransactionSpec } from "@codemirror/state";
+import { syntaxTree } from "@codemirror/language";
+import { historyKeymap, redo } from "@codemirror/commands";
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import { checklistLine } from "@onden/markdown";
 
@@ -37,6 +39,13 @@ export const FORMAT_KEYS = [
   { key: "Mod-i", label: "Italic" },
   { key: "Mod-u", label: "Underline" },
 ] as const;
+
+/** CodeMirror's historyKeymap, plus Ctrl/Cmd+Shift+Z as redo: its own map binds that only on macOS, so on
+ *  Windows and Linux the chord fell through to undo. Both editors spread this instead of historyKeymap. */
+export const historyKeys: readonly KeyBinding[] = [
+  { key: "Mod-Shift-z", run: redo, preventDefault: true },
+  ...historyKeymap,
+];
 
 /** FORMAT_KEYS as CodeMirror bindings: each toggles its mark on the main
  *  selection through `apply` (toggleWrap plus whatever the editor does after
@@ -116,6 +125,47 @@ export function toggleWrap(view: EditorView, from: number, to: number, before: s
     changes: { from, to, insert: before + sel + after },
     selection: { anchor: from + before.length, head: to + before.length },
   });
+}
+
+const CLOSING_MARKS = /^(?:\*+|~~|`|<\/u>|<\/mark>)+$/;
+/** The syntax nodes a closing format mark is (lang-markdown): `*`/`**`, `` ` ``, `~~`, and `</u>`/`</mark>` as inline HTML. */
+const CLOSING_MARK_NODES = new Set(["EmphasisMark", "CodeMark", "StrikethroughMark", "HTMLTag"]);
+/** Code blocks: a `*` or a backquote there is code, never a format mark, and Enter breaks the line where the caret is. */
+const CODE_BLOCK_NODES = new Set(["FencedCode", "CodeBlock"]);
+
+/** Whether [from, to) is nothing but closing format marks in the syntax tree, outside any code block. Text alone cannot
+ *  tell (`2**`, `a * b *`, a backquote inside a fenced block look the same as a closing mark). */
+function onlyFormatMarks(state: EditorState, from: number, to: number): boolean {
+  // resolve, not resolveInner: inline HTML and fenced code carry parses of their own (`</u>` as an HTML close tag,
+  // a block's code as its language), and the marks are nodes of the Markdown tree.
+  const tree = syntaxTree(state);
+  for (let node: ReturnType<typeof tree.resolve> | null = tree.resolve(from, -1); node; node = node.parent) {
+    if (CODE_BLOCK_NODES.has(node.name)) return false;
+  }
+  for (let at = from; at < to;) {
+    const node = tree.resolve(at, 1);
+    if (!CLOSING_MARK_NODES.has(node.name) || node.from > at || node.to <= at) return false;
+    at = node.to;
+  }
+  return true;
+}
+
+/** A format button pressed with nothing selected leaves the caret between the two marks (`**|**`). Enter there means
+ *  "done with this word", so the caret first steps over the closing marks to the line's end and the line break goes
+ *  after them, instead of carrying the closing marks to the next line. Only when the rest of the line is nothing
+ *  but closing marks, the same mark was opened earlier on the line, and the syntax tree reads them as format marks
+ *  (never inside a code block, never a lone `*` of plain text). */
+export function stepOutOfClosingMark(view: EditorView): boolean {
+  const sel = view.state.selection.main;
+  if (!sel.empty || view.composing || view.state.readOnly) return false;
+  const line = view.state.doc.lineAt(sel.head);
+  const rest = line.text.slice(sel.head - line.from);
+  const before = line.text.slice(0, sel.head - line.from);
+  if (!rest || !CLOSING_MARKS.test(rest) || before.length === 0) return false;
+  const opener = rest.startsWith("</") ? rest.replace("</", "<").replace(/>.*$/, ">") : rest[0]!;
+  if (!before.includes(opener) || !onlyFormatMarks(view.state, sel.head, line.to)) return false;
+  view.dispatch({ selection: { anchor: line.to } });
+  return true;
 }
 
 /** The formats a press would undo for the selection [from, to): the inline

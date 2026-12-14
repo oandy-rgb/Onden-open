@@ -4,6 +4,7 @@ import { syntaxTree } from "@codemirror/language";
 import { composingField, trackComposing } from "./editorComposing";
 import { editorFocused, type EmbedContext } from "./editorEmbeds";
 import { redrawRegions, regionsToRedo } from "./editorRegions";
+import { openParagraphAtEnd } from "./editorAfterBlock";
 import { mountNoteText } from "./embedDom";
 import { t } from "./i18n";
 import "../styles/previewTable.css"; // the preview's table rules, which the drawn table borrows
@@ -63,6 +64,62 @@ export function cellOffset(row: string, col: number): number {
   return at;
 }
 
+/** Unescaped pipe positions of a table row. */
+function pipesOf(row: string): number[] {
+  const at: number[] = [];
+  for (let i = 0; i < row.length; i++) {
+    if (row[i] === "\\") i++;
+    else if (row[i] === "|") at.push(i);
+  }
+  return at;
+}
+
+/** How many cells a row has (`| a | b |` and `a | b` both have two). */
+export function cellCount(row: string): number {
+  const text = row.trimEnd();
+  const pipes = pipesOf(text);
+  const leading = text.trimStart().startsWith("|");
+  const trailing = pipes.length > 0 && pipes[pipes.length - 1] === text.length - 1;
+  return Math.max(1, pipes.length + 1 - (leading ? 1 : 0) - (trailing ? 1 : 0));
+}
+
+/** Tab (`backward` false) or Shift+Tab inside a top-level table's text: the caret goes to the next (previous) cell,
+ *  over the rule row. Tab in the last cell adds an empty row below and goes into it; Shift+Tab in the first cell stays
+ *  put. Returns false when the caret is not in a table, so the key keeps its other meanings. */
+export function tabInTable(view: EditorView, backward: boolean): boolean {
+  const { state } = view;
+  if (view.composing || state.readOnly) return false;
+  const head = state.selection.main.head;
+  const table = tableRanges(state, head, head).find((tb) => head >= tb.from && head <= tb.to);
+  const field = tableStates.get(view);
+  if (!table || !field || state.field(field).open !== table.from) return false; // a drawn table's text is not edited blind
+  const first = state.doc.lineAt(table.from).number;
+  const last = state.doc.lineAt(table.to).number;
+  const line = state.doc.lineAt(head);
+  if (line.number === first + 1) return false; // the rule row is not a row of cells
+  const cells = cellCount(line.text);
+  const col = Math.min(cells - 1, Math.max(0, pipesOf(line.text).filter((p) => p < head - line.from).length - (line.text.trimStart().startsWith("|") ? 1 : 0)));
+  const rowAfter = (n: number) => (n + 1 === first + 1 ? n + 2 : n + 1);
+  const rowBefore = (n: number) => (n - 1 === first + 1 ? n - 2 : n - 1);
+  const go = (n: number, c: number) => {
+    const target = state.doc.line(n);
+    view.dispatch({ selection: { anchor: target.from + cellOffset(target.text, c) }, scrollIntoView: true, userEvent: "select" });
+  };
+  if (!backward) {
+    if (col + 1 < cells) go(line.number, col + 1);
+    else if (rowAfter(line.number) <= last) go(rowAfter(line.number), 0);
+    else {
+      const blank = `\n|${" |".repeat(cells)}`;
+      view.dispatch({ changes: { from: table.to, insert: blank }, selection: { anchor: table.to + 1 + cellOffset(blank.slice(1), 0) }, scrollIntoView: true, userEvent: "input" });
+    }
+  } else if (col > 0) go(line.number, col - 1);
+  else if (line.number > first) {
+    const n = rowBefore(line.number);
+    go(n, cellCount(state.doc.line(n).text) - 1);
+  }
+  return true;
+}
+
 /** The open table (the start of its text) and where on screen the press that opened it was. */
 const openTable = StateEffect.define<{ from: number; pressY?: number }>();
 
@@ -79,6 +136,8 @@ function heldAfter(tr: Transaction, held: { from: number; to: number } | null | 
 const insideStrictly = (state: EditorState, t: TableRange) => state.selection.ranges.some((r) => r.from > t.from && r.to < t.to);
 const touches = (state: EditorState, t: TableRange) => state.selection.ranges.some((r) => r.to >= t.from && r.from <= t.to);
 
+const drawnAt = (deco: DecorationSet, at: number) => { let found = false; deco.between(at, at, () => { found = true; return false; }); return found; };
+
 function openAfter(tr: Transaction, prev: TableState, tables: TableRange[]): number | null {
   const map = (n: number) => tr.changes.mapPos(n, 1);
   let open = prev.open === null ? null : map(prev.open);
@@ -88,6 +147,12 @@ function openAfter(tr: Transaction, prev: TableState, tables: TableRange[]): num
   // shows its text, so what is typed is never hidden inside a drawn table.
   const edited = tr.docChanged || tr.startState.field(composingField, false) === true;
   if (open === null && edited && editorFocused(tr.state)) open = tables.find((t) => touches(tr.state, t))?.from ?? null;
+  // The parse may reach the table later than the keystrokes that wrote it (a long note, a busy machine): it then
+  // shows up in a transaction with no edit, caret still on its edge. A table that was not drawn before and is
+  // being touched is one being written, so it stays text like the edit would have kept it.
+  if (open === null && editorFocused(tr.state) && !tr.docChanged && syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+    open = tables.find((t) => touches(tr.state, t) && !drawnAt(prev.deco, t.from))?.from ?? null;
+  }
   const table = tables.find((t) => t.from === open);
   // The text stays up while the caret is on it; the caret leaving draws the table again.
   return table && touches(tr.state, table) ? table.from : null;
@@ -268,6 +333,20 @@ export function editorTables(context: () => EmbedContext): Extension {
     view.dispatch({ effects: openTable.of({ from: table.from }), selection: { anchor: forward ? table.from : table.to } });
     return true;
   };
+  // A table that ends the note leaves no line below it to click into (and the caret on its edge only reopens it):
+  // a click in the blank under it starts a new paragraph there, as a tap does for a finger (lib/editorTouch).
+  const leaveAtEnd = EditorView.domEventHandlers({
+    mousedown(event, view) {
+      if (event.button !== 0 || event.detail > 1 || view.composing || view.state.readOnly || !view.state.facet(EditorView.editable)) return false;
+      if (event.target !== view.contentDOM && event.target !== view.scrollDOM && event.target !== view.dom) return false;
+      const end = view.state.doc.length;
+      if (event.clientY <= view.documentTop + view.lineBlockAt(end).bottom) return false;
+      if (!tableRanges(view.state, end, end).some((table) => table.to === end)) return false;
+      event.preventDefault();
+      openParagraphAtEnd(view);
+      return true;
+    },
+  });
   const register = ViewPlugin.fromClass(class { constructor(view: EditorView) { tableStates.set(view, field); } });
-  return [composingField, trackComposing, field, register, keepOnScreen, Prec.high(keymap.of([{ key: "Backspace", run: reveal(false) }, { key: "Delete", run: reveal(true) }])), theme];
+  return [composingField, trackComposing, field, register, keepOnScreen, leaveAtEnd, Prec.high(keymap.of([{ key: "Backspace", run: reveal(false) }, { key: "Delete", run: reveal(true) }])), theme];
 }

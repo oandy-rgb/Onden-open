@@ -526,7 +526,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（134）
+## 共用邏輯（135）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1181,6 +1181,13 @@ export const current = isCurrentAnswer("12", "11");`
 - 入口：`markdown/src/readingTime.ts`（`countWords`、`readingMinutes`）　項目 `reading-time`
 - 寫法：`import { readingMinutes } from "@onden/markdown";`
 - 為什麼：算字數和閱讀時間用它，資訊欄和發布網站顯示的數字才一樣（中文以字計）。
+
+### effect 跑完想依 props、state 或外部的值改 state
+
+- 入口：`frontend/eslint.config.js`　項目 `set-state-in-effect`
+- 取代：在 useEffect／useLayoutEffect 本體裡直接呼叫 setState（畫面多畫一次、effect 一個接一個觸發）
+- 守門：`fe-set-state-in-effect`
+- 為什麼：能從 props 或 state 算出來的值在畫面計算時算（或 useMemo）；props 換了要重設就用 key；讀外部的資料用 useSyncExternalStore；只有事件、promise、訂閱的回呼裡才 setState。說明在 eslint.config.js 的 SET_STATE_IN_EFFECT_BASELINE 上方。
 
 ### 要在時間軸或週看板顯示訂閱的外部行事曆行程
 

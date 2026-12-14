@@ -69,6 +69,20 @@ const SRC_SYNTAX_RULES = [
   },
 ];
 
+// react-hooks/set-state-in-effect (owner 2026-12-14): calling setState
+// synchronously in a useEffect/useLayoutEffect body renders twice and chains
+// effects. Instead: compute a value from props/state during render (or
+// useMemo); reset state on a prop change with `key`; read an outside store
+// with useSyncExternalStore; set state from the effect's callbacks (an event
+// listener, a promise, a subscription), which the rule does not flag.
+// Files that did it on 2026-12-14 are counted per file in
+// scripts/allowlist-baseline.json (rule fe-set-state-in-effect) and may only
+// shrink; lint skips them and allowlistSetStateInEffect.guard.test.ts holds
+// each to its count (an eslint-disable comment does not count there).
+const SET_STATE_IN_EFFECT_BASELINE = Object.keys(
+  JSON.parse(readFileSync(new URL("../../scripts/allowlist-baseline.json", import.meta.url), "utf8"))["fe-set-state-in-effect"] ?? {},
+).map((file) => `src/${file}`);
+
 const QUEUE_WRITE_IN_CATCH = {
   selector: "CatchClause CallExpression[callee.name='queueWrite']",
   message:
@@ -182,7 +196,12 @@ export default [
     rules: {
       ...typescriptPlugin.configs.recommended.rules,
       ...reactPlugin.configs.recommended.rules,
-      ...reactHooksPlugin.configs.recommended.rules,
+      // eslint-plugin-react-hooks 7's recommended preset also turns on the React
+      // Compiler rules; keep the two hook rules we had (5.x's recommended) and add
+      // set-state-in-effect below, not the whole preset.
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
+      "react-hooks/set-state-in-effect": "error",
 
       // Onden-specific style discipline: allow `style={{...}}` ONLY when
       // every property key starts with `--` (CSS custom properties — the
@@ -202,6 +221,11 @@ export default [
       "no-undef": "off",
     },
   },
+  ...(SET_STATE_IN_EFFECT_BASELINE.length > 0 ? [{
+    // Counted, not linted: see SET_STATE_IN_EFFECT_BASELINE.
+    files: SET_STATE_IN_EFFECT_BASELINE,
+    rules: { "react-hooks/set-state-in-effect": "off" },
+  }] : []),
   {
     // Cross-origin auth forcing function: a bare `fetch()` to a backend path
     // (the `${getApiBase()}/api/...` or `apiUrl(...)` shape) omits

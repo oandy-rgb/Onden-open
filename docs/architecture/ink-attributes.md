@@ -24,6 +24,17 @@
 `base_value` 三方合併（`mergeInk`）、`value_patch`（`patchedBody.ts`）、離線佇列與 ATTRIBUTE_SET 事件（內容定址：`attributeSnapshot.encodeSnapshot`）。
 懶 bootstrap 把兩者都留到打開才載（`BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`、本機資料庫 worker 的 `DRAWING_KEYS_SQL`），`/sync/drawings` 依鍵列出。
 
+## 存檔的 base：只有伺服器收下的才算
+
+`saveInk` 的結果分四種（`InkSaveResult`）：`synced`（伺服器收下，帶它存的內容）、`queued`（只有離線佇列握著；`later` 在這個分頁的佇列送出後
+回報 `synced` 或 `rejected`）、`rejected`、`storageFailed`。手寫畫面的存檔器（`lib/ink/surfaceSaver.ts` 的 `InkSaver`，手寫頁、「手寫」分頁、
+白板筆層共用）只在 `synced` 時把下一次存檔的 base 移到伺服器回答的內容；排隊中的存檔之後的存檔以它為 base（佇列依序送出），
+它之後被拒絕時：佇列送出排在後面的那一列前，把 base 換回被拒那一份自己的 base（`writeRecovery.withoutRefusedBase`，與筆記文字同一條規則），
+`InkSaver` 也從佇列得知結果（`writeQueue.replayWaiters`），伺服器的回答沒有畫面上的筆畫就以伺服器現值為 base 再送一次。
+另一個分頁送出的列不會回報給這個分頁：那時只靠佇列換 base。
+被拒的值後來又被伺服器收下時（例如被拒的 a+b，之後畫 c 再復原 c），它就是伺服器有的版本：以它為 base 的擦除不換 base
+（`writeRecovery.settleAcceptedSave`），否則擦掉的筆畫會被合併回來。
+
 ## 每一處 `ink_data` 是改還是不用改
 
 | 位置 | 判定 | 理由 |

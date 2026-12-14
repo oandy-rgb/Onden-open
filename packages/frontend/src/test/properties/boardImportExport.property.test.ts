@@ -247,11 +247,8 @@ function setUp(sc: Scenario, unreadable: ReadonlySet<string> = new Set()) {
   });
   return { board, nodes, boardDoc, ownDoc };
 }
-/** The file as it is written (JSON), without the picture layer node, so that cards are only the board's cards. */
-const written = (prepared: Awaited<ReturnType<typeof prepareCanvasExport>>) => {
-  const file = JSON.parse(JSON.stringify(prepared.canvas)) as ReturnType<typeof toJsonCanvas>;
-  return { ...file, nodes: file.nodes.filter((n) => n.id !== "ink-layer") };
-};
+/** The file as it is written (JSON), picture layer node included: an import leaves that node out, so the cards are only the board's cards. */
+const written = (prepared: Awaited<ReturnType<typeof prepareCanvasExport>>) => JSON.parse(JSON.stringify(prepared.canvas)) as ReturnType<typeof toJsonCanvas>;
 /** What the whole export holds: the .canvas, and the picture's svg. */
 const everything = (prepared: Awaited<ReturnType<typeof prepareCanvasExport>>) => JSON.stringify(prepared);
 
@@ -362,15 +359,18 @@ describe("regressions: the board's ink is board_ink (FINDING board-ink, fix in p
     expect(prepared.ink?.svg).not.toContain("#bb0000");
   });
 
-  // FINDING board-ink-reimport (owner decides): lib/jsonCanvas.ts:69 writes the picture as a "file" node "ink-layer" and
-  // lib/jsonCanvas.ts fromJsonCanvas reads every "file" node back as a note card ("Imported file reference: `Board-ink.svg`").
+  // board-ink-reimport: the picture is a "file" node marked as Onden's ink layer (lib/jsonCanvas.ts), and an import leaves it out
+  // instead of reading it back as a note card ("Imported file reference: `Board-ink.svg`").
   // Scenario: export a board with pen strokes (the zip carries the svg), import that same .canvas.
-  // Expected: the board comes back with its own cards only. Actual: one extra card (and note) for the picture.
-  it.fails("FINDING board-ink-reimport: importing the board's own export does not add a card for the picture", async () => {
+  // Expected: the board comes back with its own cards only, its groups and links unchanged.
+  it("board-ink-reimport: importing the board's own export does not add a card for the picture", async () => {
     const prepared = await exportWith({ board_ink: boardInk, ink_data: boardInk });
     expect(prepared.ink).not.toBeNull();
     const back = fromJsonCanvas(JSON.parse(JSON.stringify(prepared.canvas)));
     expect(back.cards.map((c) => c.key)).toEqual(["a"]);
+    expect(back.sections).toEqual([]);
+    expect(back.skippedGroupLinks).toBeUndefined();
+    expect(back.skippedInkLayers).toBe(1);
   });
 });
 

@@ -43,6 +43,7 @@ vi.mock("../components/InkNodeView", () => ({
     <>
       <button onClick={() => onPagesChange(notePages(doc("a", "b")))}>draw 1</button>
       <button onClick={() => onPagesChange(notePages(doc("a", "b", "c")))}>draw 2</button>
+      <button onClick={() => onPagesChange(notePages(doc("a", "b", "c", "d")))}>draw 3</button>
       <span>{noteDoc(initialPages)?.strokes.length} loaded</span>
     </>
   ),
@@ -91,7 +92,7 @@ const node: ContentNode = { id: "n1", title: "Page", slug: "page", markdown: "",
 const settle = () => new Promise((r) => setTimeout(r, 50));
 const B0 = JSON.stringify(doc("a"));
 
-type Host = { attr: string; mount: () => Promise<void>; draw: (n: 1 | 2) => Promise<void>; shown: () => string[] | null };
+type Host = { attr: string; mount: () => Promise<void>; draw: (n: 1 | 2 | 3) => Promise<void>; shown: () => string[] | null };
 
 async function loadAttrs(attr: string): Promise<void> {
   const { apiFetch } = await import("../lib/api");
@@ -163,9 +164,9 @@ const board: Host = {
 
 const HOSTS: Array<[string, Host]> = [["手寫頁（OverviewEditor）", overview], ["「手寫」分頁（HandwritingPane）", pane], ["白板筆層（CanvasInkLayer）", board]];
 /** Everything the person drew (the newest drawing a host sent, which includes the loaded stroke) is on the server. */
-const everythingIsKept = (extra: string[] = []) => {
+const everythingIsKept = (extra: string[] = [], drawn = 3) => {
   const onServer = idsOf(server.stored);
-  expect(server.shown.length).toBeGreaterThanOrEqual(3);
+  expect(server.shown.length).toBeGreaterThanOrEqual(drawn);
   for (const id of [...server.shown, ...extra]) expect(onServer, `stroke ${id} is missing on the server`).toContain(id);
 };
 
@@ -228,13 +229,10 @@ describe.each(HOSTS)("ink-1 走真的存檔路徑：%s", (_name, host) => {
     everythingIsKept();
   });
 
-  // 審查 2026-11-20（#1910）：只有離線佇列握著存檔時，InkSaver 把它當成已收下並把 base 移過去（surfaceSaver 的 `stored === null`）。
-  // 佇列送出時第一筆被拒絕，writeQueue 的 drain 處理下一列：第二筆帶著 base＝被拒絕的那一份，伺服器合出
-  // mergeInk(V1, 現存, V2)，V1 獨有的筆畫在伺服器上不見、畫面上還在，InkSaver 不會被告知。
-  // 已重現（三個宿主都是），還沒修：這是「離線佇列」這條路的 ink-1，連線存檔的 ink-1 已結案。
-  // 被拒絕的那一筆的內容進了「被拒絕」區（使用者會看到「已排隊的變更被拒絕」），所以不是無聲地丟，但伺服器上少了那一筆、
-  // 之後的存檔也不會補。修好後把 `.fails` 拿掉。修法要放在 InkSaver／writeQueue 的同一處，不要各入口補（見 PR #1910 說明）。
-  it.fails("離線佇列送出時第一筆被拒絕、第二筆被收下：畫面上的兩筆都在伺服器上", { timeout: 60_000 }, async () => {
+  // 離線佇列這條路：只有佇列握著的存檔不是伺服器的版本（saveInk 的結果是 queued，不是 synced），
+  // InkSaver 不把 base 移過去；佇列之後把它送出、被拒絕時，排在它後面、以它為 base 的那一筆由佇列改用它自己的 base 送出
+  // （writeRecovery.withoutRefusedBase），InkSaver 也從佇列得知結果（writeQueue.replayWaiters），伺服器沒拿到畫面上的筆畫就再送一次。
+  async function queueWithRefusals(): Promise<void> {
     const { addPendingWrite, getPendingWrites, clearPendingWrite } = await import("../lib/localDb");
     memoryQueue({ addPendingWrite, getPendingWrites, clearPendingWrite });
     // 被拒的那一列離開佇列、進「被拒絕」區（真的 localDb 在 worker 裡一起做）。
@@ -243,6 +241,10 @@ describe.each(HOSTS)("ink-1 走真的存檔路徑：%s", (_name, host) => {
       await local.clearPendingWrite(write.id, write.idem_key);
       return { ...write, rejection: reason } as unknown as Awaited<ReturnType<typeof local.rejectPendingWrite>>;
     });
+  }
+
+  it("離線佇列送出時第一筆被拒絕、第二筆被收下：畫面上的兩筆都在伺服器上", { timeout: 60_000 }, async () => {
+    await queueWithRefusals();
     wire(node.id, host.attr, B0);
     // 第一筆：連線失敗進佇列；佇列送出時被拒絕；第二筆（base＝第一筆）被收下。
     server.script = ["drop", "refuse", "ok", "ok", "ok"];
@@ -250,7 +252,39 @@ describe.each(HOSTS)("ink-1 走真的存檔路徑：%s", (_name, host) => {
     await host.draw(1);
     await host.draw(2);
     await waitFor(() => expect(server.puts).toBeGreaterThanOrEqual(3), { timeout: 20_000 });
-    await settle();
+    await settle(); await settle();
     everythingIsKept();
+    // 佇列送第二筆時已改用第一筆自己的 base，伺服器一次就合對了：InkSaver 看到伺服器已和畫面一致，不補送。
+    expect(server.puts).toBe(3);
+  });
+
+  it("離線佇列送出時兩筆都被收下：兩筆都在，而且不多送", { timeout: 60_000 }, async () => {
+    await queueWithRefusals();
+    wire(node.id, host.attr, B0);
+    server.script = ["drop", "ok", "ok", "ok", "ok"];
+    await host.mount();
+    await host.draw(1);
+    await host.draw(2);
+    await waitFor(() => expect(server.puts).toBeGreaterThanOrEqual(3), { timeout: 20_000 });
+    await settle(); await settle();
+    everythingIsKept();
+    // 第一次送出失敗、佇列送兩列：伺服器已經和畫面一樣，不再補送。
+    expect(server.puts).toBe(3);
+  });
+
+  it("離線佇列送出時第一筆被拒絕、第二筆被收下，之後再畫一筆：三筆都在伺服器上", { timeout: 60_000 }, async () => {
+    await queueWithRefusals();
+    wire(node.id, host.attr, B0);
+    server.script = ["drop", "refuse", "ok", "ok", "ok", "ok"];
+    await host.mount();
+    await host.draw(1);
+    await host.draw(2);
+    await waitFor(() => expect(server.puts).toBeGreaterThanOrEqual(3), { timeout: 20_000 });
+    await settle();
+    const before = server.puts;
+    await host.draw(3);
+    await waitFor(() => expect(server.puts).toBeGreaterThan(before), { timeout: 20_000 });
+    await settle();
+    everythingIsKept([], 4);
   });
 });

@@ -19,7 +19,9 @@
 //              no browser `online` event, and every note save was accepted by the server
 //   safety     boot, refresh() or reconnect() (the steps that DECIDE online/offline) just ended
 //              while the server was unreachable  -> the app is not marked online
-//              a save made while the server is unreachable is in the queue, not lost, not "accepted"
+//              a save that reports "accepted" (synced) is one the server holds at that moment; one the server
+//              never took is queued, not lost (a save started during an outage may still be accepted: the
+//              server can come back and take it before the save resolves)
 //              the browser is offline  -> the app is offline and the membership gate is down
 //   revoked    the account was removed  -> the app does not turn "offline", and it asks the
 //              server nothing more without a person's action (no retry timer)
@@ -209,7 +211,7 @@ function fakeWindow(tab: Tab): FakeWindow {
 
 // ── a run ────────────────────────────────────────────────────────────────────
 
-type WriteRec = { n: number; status: string; duringOutage: boolean; tab: string };
+type WriteRec = { n: number; status: string; tab: string };
 type Counts = { boot: number; reconnect: number; sync: number; wentOffline: number };
 type Run = {
   tab: Tab;
@@ -354,12 +356,17 @@ const ChangeMembership = cmd(() => "membership changes (note lost)", async (run)
 const Write = cmd(() => "save a note", async (run) => {
   const tab = run.tab;
   if (tab.display("n0" as never) < 0) return;
-  const rec: WriteRec = { n: run.writes.length + 1, status: "started", duringOutage: unreachable(net.mode) || !net.browserOnline, tab: tab.name };
+  const rec: WriteRec = { n: run.writes.length + 1, status: "started", tab: tab.name };
   run.writes.push(rec);
   run.disturbedAt = net.clock;
   run.ops.push(w.start(tab, async () => {
-    try { rec.status = (await tab.mods.noteWriter.makeNoteWriter(dataCtx(tab)).patch("n0", { markdown: `v${rec.n}` })).status; }
-    catch { rec.status = "failed"; }
+    try {
+      const result = await tab.mods.noteWriter.makeNoteWriter(dataCtx(tab)).patch("n0", { markdown: `v${rec.n}` });
+      rec.status = result.status;
+      // Synced means the server holds it now: checked at the moment the save resolves, whatever the server was doing when it started
+      // (this page is no device of the owner's, so an acceptance is the server's: writeQueue.ts savedFor).
+      if (result.status === "accepted" && !net.applied.has(rec.n)) run.problems.push(`writes: save #${rec.n} reported as synced but the server has not taken it`);
+    } catch { rec.status = "failed"; }
   }));
 });
 
@@ -438,9 +445,8 @@ async function finish(run: Run): Promise<string[]> {
     await advance(run, 61_000); await settleStorage();
     if (net.requests !== before) run.problems.push(`revoked: ${net.requests - before} request(s) reached the server in a quiet minute after the account was removed (a retry):\n${net.log.slice(-6).join("\n")}`);
   }
-  // writes: made while the server was unreachable → queued; and everything made is accepted by the end
+  // writes: everything made reaches the server by the end (a save reported synced was checked against the server as it resolved: Write)
   for (const rec of run.writes) {
-    if (rec.duringOutage && rec.status === "accepted") run.problems.push(`writes: save #${rec.n} was made while the server was unreachable and reported as synced`);
     // A save whose page was reloaded while it was in flight is the reload's business (writeRecovery, tested elsewhere), not this property's.
     if (rec.status === "started" && rec.tab === run.tab.name && run.tab.online && net.mode === "up") run.problems.push(`writes: save #${rec.n} never finished after a quiet stretch with the server up`);
   }
@@ -586,10 +592,10 @@ describe("what the property found (minimal cases, fixed)", () => {
     expect(await runCommands([BrowserOffline(), Advance(1_000), Write(), SetServer("slow", 3_000), BrowserOnline(), Sync(), Write()], true)).toEqual([]);
   });
 
-  // FINDING 2026-11-21 (nightly, PROPS_SEED=20261121 PROPS_RUNS=5000, found at run 300): `server(slow, 3000ms), save a note, server(down),
-  // save a note, server(up)` ends with "save #2 was made while the server was unreachable and reported as synced".
-  // Plain meaning: a note saved while the server could not be reached must read as waiting to sync, not synced. Flip to `it` when fixed.
-  it.fails("FINDING save made while the server was unreachable reported as synced (slow, save, down, save, up)", async () => {
+  // Nightly 2026-11-21 (PROPS_SEED=20261121 PROPS_RUNS=5000, run 300) reported this as "save #2 was made while the server was unreachable and
+  // reported as synced". Traced: the server came back and took save #2 before the save resolved, so "synced" was true. The contract is the one
+  // checked in Write: a save that reports synced is one the server holds at that moment, whatever the server was doing when it started.
+  it("a save started while the server is down and taken once it is back reports synced, and the server holds it (slow, save, down, save, up)", async () => {
     expect(await runCommands([SetServer("slow", 3_000), Write(), SetServer("down", 0), Write(), SetServer("up", 0)], true)).toEqual([]);
   });
 

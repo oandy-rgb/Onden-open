@@ -16,9 +16,15 @@
 //     and the server's merge keeps the dropped version with its conflict record.
 //   • A save made while an earlier one is still unanswered is made from that earlier drawing (a stroke drawn then undone
 //     before the answer must read as removed).
-//   • If that earlier save is then refused (or its local copy failed), the later one was made from a drawing the server
-//     never had: when it is accepted, the strokes only the refused one held read as deleted. The saver sends the
-//     surface's drawing once more, now made from what the server does hold, so they come back (they are still on screen).
+//   • A save only the offline queue holds (lib/data/inkWriter InkSaveResult `queued`) is not what the server holds: the
+//     base stays at the last text the server answered with until the queue reports what the server did with it. The
+//     saves after it are made from it like from an unanswered one (the queue sends them in order, after it).
+//   • If that earlier save is then refused — when it was sent, or when the queue sent it — or its local copy failed, the
+//     later one was made from a drawing the server never had: when it is accepted, the strokes only the refused one held
+//     would read as deleted. The queue sends such a later save with the refused one's own base instead (writeRecovery.ts
+//     withoutRefusedBase), and the saver checks what the server answered: unless that already holds the surface's
+//     drawing, it sends the drawing once more, now made from what the server does hold, so they come back (they are
+//     still on screen).
 //   • From the first refused save on, what each save changed (draw, erase, undo of an erase, removal) is kept as a change
 //     from the drawing it was made from to the drawing it held. A save made from what the server holds applies those
 //     changes again, in order, over the server's text, each against its own base: a change the server never saw reads as the
@@ -29,17 +35,11 @@
 
 import { useCallback, useRef } from "react";
 import { mergeInk, encodeInk } from "@onden/markdown/ink";
-import { mergeDropsSent, saveInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions } from "../data";
+import { mergeDropsSent, saveInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult } from "../data";
 
-/** How a save ended: accepted or not, what the server stored, and the text that was sent as the value (null: only the offline queue holds it). */
-type InkSaveOutcome = { saved: boolean; stored: string | null; sent: string | null };
-type InkSend = (nodeId: string, doc: InkSaveBase, base: InkSaveBase | null | undefined, options?: InkSaveOptions) => Promise<InkSaveOutcome>;
-
-const sendInk: InkSend = async (nodeId, doc, base, options) => {
-  let answer: { stored: string; sent: string } | null = null;
-  const saved = await saveInk(nodeId, doc, base, { ...options, onServerAnswer: (stored, sent) => { answer = { stored, sent }; } });
-  return { saved: saved === true, stored: (answer as { stored: string } | null)?.stored ?? null, sent: (answer as { sent: string } | null)?.sent ?? null };
-};
+type InkSend = (nodeId: string, doc: InkSaveBase, base: InkSaveBase | null | undefined, options?: InkSaveOptions) => Promise<InkSaveResult>;
+/** How a save ended, once the server (or the queue's later send) said so. */
+type InkSaveEnd = Exclude<InkSaveResult, { status: "queued" }>;
 
 type Sent = {
   doc: InkSaveDoc;
@@ -55,7 +55,8 @@ type Sent = {
  *  applied it again removes exactly what it applied. */
 type Change = { from: string; to: string; applied: boolean };
 type NodeState = {
-  /** What the server holds, as far as this saver knows: what the surface loaded, then the text of each accepted save's answer. */
+  /** What the server holds, as far as this saver knows: what the surface loaded, then the text of each synced save's
+   *  answer. A save only the offline queue holds never moves it. */
   server: InkSaveBase | null | undefined;
   /** The surface's own drawing at the last save the server accepted (or when it loaded). It differs from `server` when the
    *  server's answer holds strokes the surface does not show: another device's, or ones a refused save never delivered. */
@@ -65,11 +66,14 @@ type NodeState = {
    *  Dropped when a save that applied them again is accepted,
    *  or when the surface loads a drawing. */
   unsent: Change[];
-  /** Every save sent since the last quiet moment (none pending), by number. */
+  /** Every save sent since the last quiet moment (none pending or queued), by number. */
   sent: Map<number, Sent>;
   /** The newest of them: the drawing the surface shows. */
   latest: number;
+  /** Sent, no answer yet. */
   pending: Set<number>;
+  /** Only the offline queue holds them: the server has not answered yet (it does when this tab's queue sends them). */
+  queued: Set<number>;
   refused: Set<number>;
   /** An accepted save was made from a refused one: the server may lack strokes the surface shows. */
   damaged: boolean;
@@ -81,13 +85,13 @@ export class InkSaver {
 
   /** `attr` is the attribute the surface keeps its drawing in (default `ink_data`; `note_ink` for the 手寫 tab); `send` is
    *  injectable for tests. */
-  constructor(private readonly attr?: InkSaveOptions["attr"], private readonly send: InkSend = sendInk) {}
+  constructor(private readonly attr?: InkSaveOptions["attr"], private readonly send: InkSend = saveInk) {}
 
   private state(nodeId: string): NodeState {
     let state = this.nodes.get(nodeId);
     if (!state) {
       // Nothing loaded for this note: a save has no base, and the server stores it as sent.
-      state = { server: undefined, own: undefined, unsent: [], sent: new Map(), latest: 0, pending: new Set(), refused: new Set(), damaged: false };
+      state = { server: undefined, own: undefined, unsent: [], sent: new Map(), latest: 0, pending: new Set(), queued: new Set(), refused: new Set(), damaged: false };
       this.nodes.set(nodeId, state);
     }
     return state;
@@ -100,6 +104,7 @@ export class InkSaver {
     state.unsent = [];
     // Saves answered from now on were made before this: they say nothing about what the surface holds.
     state.sent.clear();
+    state.queued.clear();
     state.refused.clear();
     state.latest = 0;
     state.damaged = false;
@@ -107,8 +112,8 @@ export class InkSaver {
 
   save(nodeId: string, next: InkSaveDoc, options?: InkSaveOptions): void {
     const state = this.state(nodeId);
-    // Unanswered saves: this one is made from the newest of them, else from what the server holds.
-    const from = state.pending.size > 0 ? state.latest : 0;
+    // Unanswered saves (sent, or held by the queue): this one is made from the newest of them, else from what the server holds.
+    const from = state.pending.size > 0 || state.queued.size > 0 ? state.latest : 0;
     const seq = ++this.seq;
     state.pending.add(seq);
     const { value, base, merged, replayed } = from ? { value: next, base: state.sent.get(from)!.doc, merged: false, replayed: [] } : this.fromServer(state, next);
@@ -176,41 +181,60 @@ export class InkSaver {
     return false;
   }
 
-  private answered(nodeId: string, state: NodeState, seq: number, outcome: InkSaveOutcome): void {
-    const mine = state.sent.get(seq);
+  private answered(nodeId: string, state: NodeState, seq: number, result: InkSaveResult): void {
     state.pending.delete(seq);
-    if (!mine) return; // the surface was rebased meanwhile: what it loaded is the base now
-    if (outcome.saved) {
+    if (!state.sent.has(seq)) return; // the surface was rebased meanwhile: what it loaded is the base now
+    if (result.status !== "queued") return this.ended(nodeId, state, seq, result);
+    // Only the queue holds it: nothing moves until the queue says what the server did with it.
+    state.queued.add(seq);
+    void result.later.then((end) => { if (state.queued.delete(seq)) this.ended(nodeId, state, seq, end); });
+  }
+
+  private ended(nodeId: string, state: NodeState, seq: number, end: InkSaveEnd): void {
+    const mine = state.sent.get(seq);
+    if (!mine) return;
+    // The server answered this save, so the queue had nothing older of this tab's left to send: a queued save made
+    // before it whose answer never came here (another tab's queue sent it) waits for nothing any more.
+    if (end.status !== "storageFailed") for (const older of state.queued) if (older < seq) state.queued.delete(older);
+    if (end.status === "synced") {
       if (this.madeFromRefused(state, seq)) state.damaged = true;
       if (mine.replayed.length > 0) state.unsent = state.unsent.filter((change) => !mine.replayed.includes(change));
       else if (mine.madeFrom === 0) state.unsent = []; // sent whole (the server had no text to merge into yet): nothing is left to send again
       else if (state.unsent.length > 0) this.keepChange(state, mine, true);
-      if (outcome.stored === null) {
-        // Only the offline queue holds it: the next save is made from it as the surface's own drawing.
-        state.server = state.own = mine.doc;
-        state.unsent = [];
-      } else {
-        state.server = outcome.stored;
-        // The surface's drawing at this save — unless the server's answer lacks strokes the surface still shows
-        // (the save was made from a refused one): `own` stays where the server last agreed with it, and the save below
-        // merges the surface's drawing into the server's text.
-        if (!state.damaged) state.own = !mine.merged && outcome.sent === outcome.stored ? outcome.stored : mine.merged ? encodeInk(mine.doc) : outcome.sent ?? mine.doc;
-      }
+      state.server = end.stored;
+      // The surface's drawing at this save — unless the server's answer lacks strokes the surface still shows
+      // (the save was made from a refused one): `own` stays where the server last agreed with it, and the save below
+      // merges the surface's drawing into the server's text.
+      if (!state.damaged) state.own = !mine.merged && end.sent === end.stored ? end.stored : mine.merged ? encodeInk(mine.doc) : end.sent;
     } else {
+      // Refused, or not kept at all (`storageFailed`): the server never had it.
       state.refused.add(seq);
       this.keepChange(state, mine, false);
     }
-    if (state.pending.size > 0) return;
+    if (state.pending.size > 0 || state.queued.size > 0) return;
     const again = state.damaged ? state.sent.get(state.latest) : undefined;
     state.damaged = false;
     this.settle(state);
     // Made from what the server holds now (nothing is pending, so `server` is the base).
-    if (again) this.save(nodeId, again.doc);
+    if (again) this.sendAgain(nodeId, state, again.doc);
   }
 
-  /** Nothing is pending: the numbers of the saves so far no longer matter. A save still pending keeps its record. */
+  /** The surface's drawing once more after a save made from a refused one was accepted — unless the server's answer
+   *  already holds it (the queue sent that save with the refused one's own base): then there is nothing to send, and the
+   *  server and the surface agree again. */
+  private sendAgain(nodeId: string, state: NodeState, doc: InkSaveDoc): void {
+    const { value, merged } = this.fromServer(state, doc);
+    if (merged && typeof state.server === "string" && inkText(value) === state.server) {
+      state.unsent = [];
+      state.own = encodeInk(doc);
+      return;
+    }
+    this.save(nodeId, doc);
+  }
+
+  /** Nothing is pending or queued: the numbers of the saves so far no longer matter. A save still pending keeps its record. */
   private settle(state: NodeState): void {
-    if (state.pending.size > 0) return;
+    if (state.pending.size > 0 || state.queued.size > 0) return;
     state.sent.clear();
     state.refused.clear();
     state.latest = 0;

@@ -2,8 +2,10 @@
 // format (spec is openly licensed; no Obsidian code involved). Onden maps
 // its supported content and geometry to .canvas files; this is not a lossless
 // round-trip for every JSON Canvas property. Handwriting is not a node type of
-// the format: it leaves as one SVG picture (a "file" node, canvasArchive.ts) and
-// is not read back as strokes. Mapping:
+// the format: it leaves as one SVG picture (a "file" node, canvasArchive.ts)
+// marked as Onden's own ink layer (`onden: { role: "ink-layer" }`, an extra
+// property other apps ignore), and an import leaves that node out: it is not
+// read back as strokes, and never as a card. Mapping:
 //   card (note on board)  ↔ "text" node (title as a leading heading)
 //   section               ↔ "group" node
 //   knowledge edge        ↔ edge
@@ -26,6 +28,8 @@ export type JsonCanvasNode = {
   file?: string;
   url?: string;
   label?: string;
+  /** Onden's own mark on a node it wrote for itself (not a JSON Canvas property; other apps ignore it). */
+  onden?: { role: typeof INK_LAYER_ROLE };
 };
 export type JsonCanvasEdge = {
   id: string;
@@ -50,6 +54,20 @@ export type ExportEdge = { id: string; source: string; target: string };
  *  (board units): `file` is its path in the archive the .canvas travels in. */
 export type ExportInk = { file: string; x: number; y: number; width: number; height: number };
 
+/** The `onden.role` of the node that holds the board's handwriting picture. */
+const INK_LAYER_ROLE = "ink-layer" as const;
+/** The id that node has always had; a file exported before the mark is recognised by it and its picture's name (canvasExport.ts `<board>-ink.svg`). */
+const INK_LAYER_ID = "ink-layer";
+
+/** Whether a node of a .canvas file is the handwriting picture an Onden export wrote: marked as such, or (an export from before the mark) a "file"
+ *  node with the ink layer's id naming an `-ink.svg` picture. */
+function isOndenInkLayer(n: Record<string, unknown>): boolean {
+  if (n.type !== "file") return false;
+  const mark = n.onden;
+  if (mark && typeof mark === "object" && (mark as Record<string, unknown>).role === INK_LAYER_ROLE) return true;
+  return n.id === INK_LAYER_ID && typeof n.file === "string" && n.file.endsWith("-ink.svg");
+}
+
 /** `ink` becomes the LAST node: JSON Canvas stacks nodes in array order (later
  *  is on top), and strokes are drawn above the cards on an Onden board. */
 export function toJsonCanvas(cards: ExportCard[], sections: ExportSection[], edges: ExportEdge[], ink?: ExportInk): JsonCanvas {
@@ -66,7 +84,7 @@ export function toJsonCanvas(cards: ExportCard[], sections: ExportSection[], edg
       text: c.title ? `# ${c.title}\n\n${c.markdown}` : c.markdown,
       ...(c.color?.startsWith("#") ? { color: c.color } : {}),
     })),
-    ...(ink ? [{ id: "ink-layer", type: "file" as const, file: ink.file, x: ink.x, y: ink.y, width: ink.width, height: ink.height }] : []),
+    ...(ink ? [{ id: INK_LAYER_ID, type: "file" as const, file: ink.file, x: ink.x, y: ink.y, width: ink.width, height: ink.height, onden: { role: INK_LAYER_ROLE } }] : []),
   ];
   const ids = new Set(cards.map((c) => c.id));
   const jcEdges: JsonCanvasEdge[] = edges
@@ -93,8 +111,14 @@ export function normalizeJsonCanvasColor(color?: string): string | undefined {
 }
 export type ImportedLink = { fromKey: string; toKey: string };
 /** `skippedGroupLinks` is present only when the file had connections that end on a
- *  group (valid JSON Canvas, but a board connects cards): they are left out. */
-export type ImportedCanvas = { cards: ImportedCard[]; sections: ImportedSection[]; links: ImportedLink[]; skippedGroupLinks?: number };
+ *  group (valid JSON Canvas, but a board connects cards): they are left out.
+ *  `skippedInkLayers` is present only when the file holds Onden's own handwriting layer (a picture of the strokes, not the strokes): it is left out,
+ *  and the caller tells the person the handwriting did not come back. `skippedInkLinks`: connections that end on that layer, left out with it
+ *  (not group connections, so they are not counted in `skippedGroupLinks`). */
+export type ImportedCanvas = {
+  cards: ImportedCard[]; sections: ImportedSection[]; links: ImportedLink[];
+  skippedGroupLinks?: number; skippedInkLayers?: number; skippedInkLinks?: number;
+};
 
 /** Invalid input is refused before the caller creates a board or a note.
  * The path identifies the offending entry without echoing its text/content. */
@@ -151,6 +175,7 @@ export function fromJsonCanvas(input: unknown): ImportedCanvas {
   const cards: ImportedCard[] = [];
   const sections: ImportedSection[] = [];
   const ids = new Set<string>();
+  const inkIds = new Set<string>();
   for (const [index, value] of nodes.entries()) {
     const path = `nodes[${index}]`;
     const n = objectAt(value, path);
@@ -173,6 +198,10 @@ export function fromJsonCanvas(input: unknown): ImportedCanvas {
     } else if (n.type === "link") {
       const url = stringAt(n.url, `${path}.url`);
       cards.push({ key: id, ...base, title: cutToUnits(url, 80) || "Link", markdown: url, color });
+    } else if (isOndenInkLayer(n)) {
+      // The board's handwriting as a picture: the strokes are not in the file, and a card of the picture would add a note the board never had.
+      stringAt(n.file, `${path}.file`);
+      inkIds.add(id);
     } else if (n.type === "file") {
       const file = stringAt(n.file, `${path}.file`);
       const subpath = n.subpath === undefined ? "" : stringAt(n.subpath, `${path}.subpath`);
@@ -185,6 +214,7 @@ export function fromJsonCanvas(input: unknown): ImportedCanvas {
   const keys = new Set(cards.map((c) => c.key));
   const edgeIds = new Set<string>();
   let skippedGroupLinks = 0;
+  let skippedInkLinks = 0;
   const links: ImportedLink[] = [];
   edges.forEach((value, index) => {
     const path = `edges[${index}]`;
@@ -195,8 +225,12 @@ export function fromJsonCanvas(input: unknown): ImportedCanvas {
     const fromKey = stringAt(edge.fromNode, `${path}.fromNode`);
     const toKey = stringAt(edge.toNode, `${path}.toNode`);
     if (!ids.has(fromKey) || !ids.has(toKey)) throw new JsonCanvasFormatError(path, "an endpoint does not exist in nodes");
+    if (inkIds.has(fromKey) || inkIds.has(toKey)) { skippedInkLinks++; return; }
     if (!keys.has(fromKey) || !keys.has(toKey)) { skippedGroupLinks++; return; }
     links.push({ fromKey, toKey });
   });
-  return { cards, sections, links, ...(skippedGroupLinks ? { skippedGroupLinks } : {}) };
+  return {
+    cards, sections, links, ...(skippedGroupLinks ? { skippedGroupLinks } : {}),
+    ...(inkIds.size ? { skippedInkLayers: inkIds.size } : {}), ...(skippedInkLinks ? { skippedInkLinks } : {}),
+  };
 }

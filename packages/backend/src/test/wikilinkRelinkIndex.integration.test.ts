@@ -320,26 +320,50 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
     expect(await linksOut(linker)).toEqual([long]);
   });
 
-  // Found with the test above (review of PR #2023, round 2), not made by it: note_link_index (migration 146) keeps each link target of a note's text as an entry
-  // of its GIN index note_link_index_lc_idx, and GIN refuses an entry over 2,712 bytes ("index row size 2816 exceeds maximum 2712"), so the save of a note whose
-  // text links to such a title fails whole (and so would the derivation of a bundle that holds one). Recorded in docs/agents/mistakes.md (2026-11-23, issue #2001
-  // point 4 list, item 1).
-  it.fails("FINDING: a note whose text links to a title of 2,800 bytes by that title is saved and linked to it (fails today: the link index's GIN refuses an entry over 2,712 bytes)", async () => {
+  // note_link_index keeps each link target of a note's text, and its GIN indexes hold each target cut to 500 characters (migration 310 link_index_keys): a whole
+  // target of 2,800 bytes as an entry was over GIN's limit of 2,712 bytes ("index row size 2816 exceeds maximum 2712"), and the save of a note whose text
+  // linked to such a title failed whole. A relink of the long title finds the linking note by the cut key and compares its whole target after.
+  it("a note whose text links to a title of 2,800 bytes by that title is saved and linked to it, from its save and from a relink of the title", async () => {
     const s = stamp();
     const [long] = await rawNotes([{ title: `${LONG_TITLE}${s}`, slug: `long-link-${s}` }]);
-    try {
-      const linker = await note(`Long link ${s}`, `see [[${LONG_TITLE}${s}]]`);
-      expect(await linksOut(linker)).toEqual([long]);
-    } catch (e) {
-      // Only the pinned reason fails this test (so the it.fails passes); a failure for any other reason passes it, and the it.fails is red.
-      if (/exceeds maximum 2712/.test(e instanceof Error ? e.message : String(e))) throw e;
-    }
+    const linker = await note(`Long link ${s}`, `see [[${LONG_TITLE}${s}]]`);
+    expect(await linksOut(linker), "the linking note's save").toEqual([long]);
+    await seedQ(`DELETE FROM node_edges WHERE workspace_id = $1 AND source_node_id = $2`, [workspaceId, linker]);
+    await withTransaction(() => relinkTarget(workspaceId, [long!]));
+    expect(await linksOut(linker), "a relink of the title").toEqual([long]);
   });
 
-  // The `aliases` rule of linkCandidatesSql reads every `aliases` attribute of the workspace (node_attributes_key_idx answers `key = 'aliases'`, not the alias):
-  // what a note saved with a link reads grows with the notes that have aliases. An Obsidian folder whose pages mostly have `aliases` still imports in time that
-  // grows with the square of its pages. Review of PR #2023, round 2; recorded in docs/agents/mistakes.md (2026-11-23, issue #2001 point 4 list, item 1).
-  it.fails("FINDING: a note saved with a link, in a workspace where 300 more notes have aliases: it reads fewer than half a read of their aliases more (fails today: the alias rule reads every `aliases` attribute of the workspace)", async () => {
+  it("two link targets that share their first 500 characters: a relink of one finds only the note that links to that one by its whole name", async () => {
+    const s = stamp();
+    const head = `Cut head ${s} `.padEnd(500, "b");
+    const [one, two] = await rawNotes([{ title: `${head} one`, slug: `cut-one-${s}` }, { title: `${head} two`, slug: `cut-two-${s}` }]);
+    const toOne = await note(`To one ${s}`, `see [[${head} one]]`);
+    const toTwo = await note(`To two ${s}`, `see [[${head} two]]`);
+    await seedQ(`DELETE FROM node_edges WHERE workspace_id = $1 AND source_node_id = ANY($2::uuid[])`, [workspaceId, [toOne, toTwo]]);
+    await withTransaction(() => relinkTarget(workspaceId, [one!]));
+    expect(await linksOut(toOne)).toEqual([one]);
+    expect(await linksOut(toTwo), "the other note's link names the other title").toEqual([]);
+    await withTransaction(() => relinkTarget(workspaceId, [two!]));
+    expect(await linksOut(toTwo)).toEqual([two]);
+  });
+
+  // The alias index's key function never raises (migration 310 alias_index_keys), so the index itself refuses no row. What reads an alias whole still does:
+  // relinkTarget reads a target's aliases as JSON (nodeAliasesSql), so an `aliases` value that starts with `[` and is no JSON array fails a relink of its note,
+  // as before the index, and with it an attribute write (nodeCommits.ts nodeAttributeCommitted relinks on an `aliases` change). Pinned as it is.
+  it("an `aliases` value that starts with `[` and is no JSON array: the row is stored, a save with links goes on, and a relink of its note fails as before", async () => {
+    const s = stamp();
+    const [odd] = await rawNotes([{ title: `Odd alias ${s}`, slug: `odd-alias-${s}` }]);
+    await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1,$2,'aliases',$3,'text','ui')`,
+      [workspaceId, odd, `[draft ${s}`]);
+    const linker = await note(`Odd linker ${s}`, `see [[[draft ${s}]] and [[nothing ${s}]]`);
+    expect(await linksOut(linker), "the malformed value is no alias").toEqual([]);
+    await expect(withTransaction(() => relinkTarget(workspaceId, [odd!]))).rejects.toThrow(/json/i);
+  });
+
+  // The `aliases` rule of linkCandidatesSql finds its candidates through the alias index (migration 310 node_attributes_alias_key_idx), keyed by each alias
+  // as the rule compares it: what a note saved with a link reads does not grow with the notes that have aliases (it read every `aliases` attribute of the
+  // workspace, so an Obsidian folder whose pages mostly have `aliases` imported in time that grew with the square of its pages).
+  it("a note saved with a link, in a workspace where 300 more notes have aliases: it reads fewer than half a read of their aliases more", async () => {
     const s = stamp();
     const withAliases = async (from: number, count: number) => {
       const ids = await rawNotes(Array.from({ length: count }, (_, k) => ({ title: `Aliased ${from + k} ${s}`, slug: `aliased-${from + k}-${s}` })));
@@ -357,7 +381,7 @@ describe.skipIf(!isTestDb)("relinkTarget through the link index equals reading t
     const small = { rows: await save(), whole: await wholeReads(workspaceId, ["node_attributes"]) };
     await withAliases(100, 300);
     const m = { rows: await save(), whole: await wholeReads(workspaceId, ["node_attributes"]), units: 1, tables: ["node_attributes"], baseline: small };
-    if (!linkReadsCanTell("aliases", m)) return; // a measurement that counts nothing passes this test, so the it.fails is red
+    if (!linkReadsCanTell("aliases", m)) return;
     expectUnderHalfAWholeRead("a save with a link, 300 more notes with aliases", m);
   });
 });

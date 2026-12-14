@@ -321,6 +321,9 @@ export function useCanvasActions({
     if (parsed.skippedGroupLinks) {
       addToast(t("{n} connections to groups were not imported.", { n: parsed.skippedGroupLinks }), "info");
     }
+    if (parsed.skippedInkLayers) {
+      addToast(t("The board's handwriting was not brought back: a .canvas file holds only a picture of it, not the strokes."), "info");
+    }
     // Navigation is the CALLER's job (canvas-as-node: BuilderApp opens the
     // board via setSelectedId) — selectCanvas here raced the caller's view
     // switch and the selection fell back to the day note.

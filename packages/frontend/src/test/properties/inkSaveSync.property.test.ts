@@ -10,7 +10,7 @@ import fc from "fast-check";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 import { decodeInk, mergeInk, type InkDocument, type InkStroke, encodeInk } from "@onden/markdown/ink";
 import { InkSaver } from "../../lib/ink/surfaceSaver";
-import type { InkSaveBase, InkSaveDoc } from "../../lib/data";
+import type { InkSaveBase, InkSaveDoc, InkSaveResult } from "../../lib/data";
 import { emptyMultiPageDoc, type InkMultiPageDoc } from "../../lib/pdf/pdfAdapter";
 import { emptyPageDoc, pdfPageDoc, readPdfInk, setPdfPageDoc } from "../../lib/pdf/pageUnits";
 
@@ -37,7 +37,7 @@ class FakeServer {
       if (refused) this.refused++;
       this.lastRefused[device] = refused;
       // Arrival order is call order (the write lane); the answer comes later.
-      let outcome = { saved: false, stored: null as string | null, sent: null as string | null };
+      let outcome: InkSaveResult = { status: "rejected" };
       if (!refused) {
         let value = incoming;
         if (base !== undefined) {
@@ -48,7 +48,7 @@ class FakeServer {
         this.stored = value;
         this.known.add(value);
         this.history.push(value);
-        outcome = { saved: true, stored: value, sent: incoming };
+        outcome = { status: "synced", stored: value, sent: incoming };
       }
       return Promise.resolve().then(() => outcome);
     };

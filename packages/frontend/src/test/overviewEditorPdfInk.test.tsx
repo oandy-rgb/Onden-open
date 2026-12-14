@@ -7,7 +7,7 @@ import { apiFetch, type ContentNode } from "../lib/api";
 import { saveInk } from "../lib/data/inkWriter";
 import type { InkMultiPageDoc } from "../lib/pdf/pdfAdapter";
 import { readPdfInk } from "../lib/pdf/pageUnits";
-import { noteDoc, notePages, type InkDocument, type InkPages } from "@onden/markdown/ink";
+import { encodeInk, noteDoc, notePages, type InkDocument, type InkPages } from "@onden/markdown/ink";
 
 // A PDF's drawing state is one ink_data envelope: per-page strokes and every
 // highlight record together (W20). One edit is one save — never a second
@@ -16,7 +16,7 @@ import { noteDoc, notePages, type InkDocument, type InkPages } from "@onden/mark
 // folded in, never written again. Handwriting notes keep a single page.
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiFetch: vi.fn() }));
-vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn() }));
+vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn((await import("./helpers/inkSaveFake")).savedAsSent) }));
 const seen = vi.hoisted(() => ({ pdf: null as InkMultiPageDoc | null, page: undefined as unknown }));
 const RECORD = { id: "h1", position: {}, content: {} };
 vi.mock("../components/PdfNodeView", () => ({
@@ -61,7 +61,11 @@ describe("PDF drawing state", () => {
   });
 
   it("each save carries the envelope it was made from (D88: the server merges)", { timeout: 20_000 }, async () => {
-    vi.mocked(saveInk).mockResolvedValue(true);
+    // The server takes each save as sent.
+    vi.mocked(saveInk).mockImplementation(async (_node, doc) => {
+      const text = typeof doc === "string" ? doc : encodeInk(doc);
+      return { status: "synced", stored: text, sent: text };
+    });
     const loaded = { version: 1, pages: { 1: page }, annotations: [] };
     editor([{ key: "pdf_url", value: "https://example.com/a.pdf" }, { key: "ink_data", value: JSON.stringify(loaded) }]);
     fireEvent.click(await screen.findByRole("button", { name: "Highlight" }, { timeout: 10_000 }));
@@ -71,7 +75,7 @@ describe("PDF drawing state", () => {
     expect(saveInk).toHaveBeenCalledTimes(2);
     const [first, second] = vi.mocked(saveInk).mock.calls;
     expect(first![2]).toEqual(readPdfInk(JSON.stringify(loaded), null)); // as loaded, with its pages in page units
-    expect(second![2]).toBe(first![1]);
+    expect(second![2]).toBe(encodeInk(first![1] as InkMultiPageDoc));
   });
 
   it("a save made as the page goes away asks to outlive it (keepalive); an ordinary one does not", { timeout: 20_000 }, async () => {

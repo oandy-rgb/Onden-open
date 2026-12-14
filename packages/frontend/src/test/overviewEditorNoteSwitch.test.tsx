@@ -16,7 +16,7 @@ import { saveInk } from "../lib/data/inkWriter";
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiFetch: vi.fn() }));
 vi.mock("../lib/data/inkWriter", async (original) => ({
-  ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn(),
+  ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn((await import("./helpers/inkSaveFake")).savedAsSent),
 }));
 const LAST_STROKES = { pages: { 1: { version: 1, strokes: [{ id: "s" }], erased: {}, page: { width: 1 } } } };
 function MockPdfView({ onChange }: { onChange: (doc: unknown) => void }) {

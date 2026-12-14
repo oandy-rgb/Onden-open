@@ -13,7 +13,7 @@ import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailur
 import { onProtocolBlockChange } from "../protocolGate";
 import { refusedWriteOwed, refusedWriteStep, storageStep } from "./storageSteps";
 import { patchedBody, wholeBody, wholeFitsRequest, isPatchBaseUnknown } from "./patchedBody";
-import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, hasUserText, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase } from "./writeRecovery";
+import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, hasUserText, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase, settleAcceptedSave } from "./writeRecovery";
 import { PREFS, prefsAvailable } from "../prefs";
 import { onAppResume } from "../appResume";
 import { serverTruth } from "./serverTruthLoad";
@@ -401,6 +401,7 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
         ...request.init, method: request.method, body: sent.body ?? undefined, headers,
       });
       noteLocalWrite();
+      await settleAcceptedSave(request, value);
       // Sent: a row left behind (this removal failed) only sends the key again, and the server answers it again.
       if (own) await clearPendingWrite(own.id, own.idem_key).catch(() => {});
       settleUnconfirmed(idemKey);
@@ -468,6 +469,17 @@ export async function queueWrite(method: WriteMethod, path: string, body: string
 export async function sendOrQueue<T = unknown>(method: WriteMethod, path: string, body: string | null, init?: RequestInit, idemKey?: string | null): Promise<T | undefined> {
   const result = await submitWrite<T>({ method, path, body, init, idemKey });
   return result.status === "accepted" ? result.value : undefined;
+}
+
+/** Who waits, by idempotency key, for what this tab's drain does with a queued write: `{ value }` with the server's
+ *  answer once it is accepted, `null` once it is refused (its input is then in recovery). A row another tab sends, or one
+ *  moved to recovery as stuck, answers nothing here. The waiter registers before the write is made (a drain may send it
+ *  the moment it is queued) and removes itself when the write was not queued (lib/data/inkWriter.ts saveInk). */
+export const replayWaiters = new Map<string, (answer: { value: unknown } | null) => void>();
+
+function tellReplayAnswer(idemKey: string | null | undefined, answer: { value: unknown } | null): void {
+  replayWaiters.get(idemKey!)?.(answer);
+  replayWaiters.delete(idemKey!);
 }
 
 let drainInFlight: Promise<void> | null = null;
@@ -557,6 +569,8 @@ async function drain(): Promise<void> {
           headers: write.idem_key ? { "Idempotency-Key": write.idem_key } : undefined,
         });
         noteLocalWrite();
+        await settleAcceptedSave(write, answer);
+        tellReplayAnswer(write.idem_key, { value: answer });
         if (answeredElsewhere(write, answer)) for (const id of targetIds(write, "node")) settleAfter.add(id);
       } catch (error) {
         const kind = classifyWriteFailure(error);
@@ -575,6 +589,7 @@ async function drain(): Promise<void> {
             replayRejectionRevision++;
             addToast(writeFailureMessage(error), "error");
           }
+          tellReplayAnswer(write.idem_key, null);
           continue;
         }
         if (kind === "authentication") { failure = "signin"; addToast(writeFailureMessage(error), "error"); }

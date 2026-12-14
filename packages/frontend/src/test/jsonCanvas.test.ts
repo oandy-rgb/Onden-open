@@ -63,4 +63,35 @@ describe("jsonCanvas colour round-trip", () => {
     const back = fromJsonCanvas(jc);
     expect(back.cards[0]?.color).toBe("#a855f7");
   });
+
+  it("the board's handwriting picture is marked as Onden's ink layer and an import leaves it out, never as a card", () => {
+    const cards: ExportCard[] = [{ id: "n1", x: 0, y: 0, title: "Idea", markdown: "x" }];
+    const jc = toJsonCanvas(cards, [], [], { file: "Board-ink.svg", x: 10, y: 20, width: 300, height: 200 });
+    const ink = jc.nodes.at(-1)!;
+    // Still a plain JSON Canvas "file" node for other apps; the mark is an extra property.
+    expect(ink).toMatchObject({ type: "file", file: "Board-ink.svg", x: 10, y: 20, width: 300, height: 200, onden: { role: "ink-layer" } });
+    const back = fromJsonCanvas(JSON.parse(JSON.stringify(jc)));
+    expect(back.cards.map((c) => c.key)).toEqual(["n1"]);
+    expect(back.skippedInkLayers).toBe(1);
+    expect(fromJsonCanvas(toJsonCanvas(cards, [], [])).skippedInkLayers).toBeUndefined();
+  });
+
+  it("a connection that ends on the handwriting layer is left out with it, counted apart from connections to groups", () => {
+    const ink = { id: "ink-layer", type: "file", file: "Board-ink.svg", x: 0, y: 0, width: 10, height: 10, onden: { role: "ink-layer" } };
+    const card = { id: "n1", type: "text", text: "# Idea", x: 0, y: 0, width: 10, height: 10 };
+    const group = { id: "g", type: "group", x: 0, y: 0, width: 10, height: 10 };
+    const parsed = fromJsonCanvas({ nodes: [card, ink, group], edges: [{ id: "e1", fromNode: "n1", toNode: "ink-layer" }, { id: "e2", fromNode: "n1", toNode: "g" }] });
+    expect(parsed.links).toEqual([]);
+    expect(parsed.skippedInkLinks).toBe(1);
+    expect(parsed.skippedGroupLinks).toBe(1);
+  });
+
+  it("a file exported before the mark (id ink-layer, an -ink.svg picture) is recognised too; another app's file node is still a card", () => {
+    const legacy = { id: "ink-layer", type: "file", file: "Board-ink.svg", x: 0, y: 0, width: 10, height: 10 };
+    const other = { id: "f1", type: "file", file: "diagram.svg", x: 0, y: 0, width: 10, height: 10 };
+    const sameIdOtherFile = { id: "ink-layer", type: "file", file: "notes/ink-layer.md", x: 0, y: 0, width: 10, height: 10 };
+    expect(fromJsonCanvas({ nodes: [legacy] }).cards).toEqual([]);
+    expect(fromJsonCanvas({ nodes: [other] }).cards.map((c) => c.key)).toEqual(["f1"]);
+    expect(fromJsonCanvas({ nodes: [sameIdOtherFile] }).cards.map((c) => c.key)).toEqual(["ink-layer"]);
+  });
 });

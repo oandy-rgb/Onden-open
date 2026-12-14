@@ -91,7 +91,8 @@ const titleKeySql = (lowered: string): string => `left(${lowered}, ${TITLE_KEY_C
  *    a slug:   the unique slug index (its key `COALESCE(space_id, NO_SPACE)`), in the source's space or in none: the rule's "its space, or a tag" (a tag
  *              has no space: content_nodes_derive_space);
  *    an id:    the ids themselves (the exact rule below drops one that is no live node of the workspace);
- *    an alias: the `aliases` attributes of the workspace (node_attributes_key_idx): the nodes that have aliases, not all of them.
+ *    an alias: the alias index (migration 310 node_attributes_alias_key_idx), on its cut key, as a title; alone in its subquery (OFFSET 0 keeps the workspace
+ *              out of it): with the workspace beside it, a planner without statistics read every `aliases` attribute of the workspace by node_attributes_key_idx.
  *  A superset: the caller applies linkMatchesNodeSql to these (through notesWithIdsSql), which decides. */
 function linkCandidatesSql(ws: string, sourceSpace: string, linksLc: string, linkSlugs: string, refIds: string): string {
   return notesWithIdsSql(`ARRAY(SELECT c.id FROM content_nodes c WHERE c.workspace_id = ${ws} AND ${liveNodeSql("c")}
@@ -99,7 +100,8 @@ function linkCandidatesSql(ws: string, sourceSpace: string, linksLc: string, lin
     UNION SELECT c.id FROM content_nodes c WHERE c.workspace_id = ${ws} AND ${liveNodeSql("c")}
             AND COALESCE(c.space_id, '${NO_SPACE}'::uuid) = ANY(ARRAY[COALESCE(${sourceSpace}, '${NO_SPACE}'::uuid), '${NO_SPACE}'::uuid]) AND c.slug = ANY(${linkSlugs})
     UNION SELECT unnest(${refIds})
-    UNION SELECT a.node_id FROM node_attributes a WHERE a.workspace_id = ${ws} AND a.key = 'aliases' AND ${aliasNamedSql("a", linksLc)})`);
+    UNION SELECT a.node_id FROM (SELECT * FROM node_attributes WHERE key = 'aliases' AND alias_index_keys(value) && link_index_keys(${linksLc}) OFFSET 0) a
+           WHERE a.workspace_id = ${ws} AND ${aliasNamedSql("a", linksLc)})`);
 }
 
 /** The ids the `onden://node/<id>` links among `linksLc` (lower-cased link targets) spell: what linkMatchesNodeSql's id rule can accept. */
@@ -243,13 +245,18 @@ async function relinkTargets(workspaceId: string, nodeIds: readonly string[]): P
   )).rows;
 }
 
-/** The up-to-date link index rows that name one of `targets`: one look-up by the targets' keys as constants, so the GIN indexes on link_lc / link_slug can answer
- *  it (a join of the index with the keys was planned as a scan of every row of the index and of the notes, for every batch: PR #1941 CI, anchorSaveCost). */
+/** The up-to-date link index rows that name one of `targets`: one look-up by the targets' keys as constants, so the GIN indexes on the rows' cut keys can answer
+ *  it (a join of the index with the keys was planned as a scan of every row of the index and of the notes, for every batch: PR #1941 CI, anchorSaveCost). The
+ *  indexes hold each link target cut to its first characters (migration 310 link_index_keys: a whole one can be longer than an index entry may be, and would
+ *  refuse its note's save), so the rows they find are compared by their whole targets after. */
 async function indexRowsNaming(workspaceId: string, targets: readonly RelinkTarget[]): Promise<LinkIndexRow[]> {
   if (targets.length === 0) return [];
+  const lc = [...new Set(targets.flatMap((t) => t.lc))];
+  const slugs = [...new Set(targets.map((t) => t.slug))];
   // Sorted here, not by an ORDER BY: one was planned as a walk of the whole primary key, every row of the index, to save a sort (issue #2021).
   return (await db.selectFrom("note_link_index").select(["note_id", "link_lc", "link_slug"]).where("workspace_id", "=", workspaceId).where("stale", "=", false)
-    .where(sql<boolean>`(link_lc && ${[...new Set(targets.flatMap((t) => t.lc))]}::text[] OR link_slug && ${[...new Set(targets.map((t) => t.slug))]}::text[])`)
+    .where(sql<boolean>`(link_index_keys(link_lc) && link_index_keys(${lc}::text[]) OR link_index_keys(link_slug) && link_index_keys(${slugs}::text[]))`)
+    .where(sql<boolean>`(link_lc && ${lc}::text[] OR link_slug && ${slugs}::text[])`)
     .execute()).sort((x, y) => (x.note_id < y.note_id ? -1 : x.note_id > y.note_id ? 1 : 0));
 }
 

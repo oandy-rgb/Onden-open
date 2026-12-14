@@ -2,6 +2,7 @@
 // still waiting for the engine's debounce: they are saved at once, as a save that outlives the
 // page (keepalive) — the same leaving save the handwriting page and the PDF already have.
 import { idleBoardHistory } from "./helpers/boardHistory";
+import { savedAsSent } from "./helpers/inkSaveFake";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReactFlowProvider } from "@xyflow/react";
@@ -10,6 +11,7 @@ import { INK_SIZES } from "../lib/inkSizes";
 import { useInkPen } from "../hooks/useInkPen";
 
 const saveInk = vi.hoisted(() => vi.fn());
+saveInk.mockImplementation(savedAsSent);
 vi.mock("../lib/data", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/data")>()), saveInk }));
 vi.mock("../lib/ink/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/ink/store")>()),

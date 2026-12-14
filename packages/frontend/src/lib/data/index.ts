@@ -27,7 +27,7 @@ export { retryLocalCopySave } from "./deviceStatus";
 export { drafts } from "./drafts";
 export type { ReloadGate } from "./draftActions";
 export { mergeDropsSent } from "./inkMergeLoss";
-export { saveInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions } from "./inkWriter";
+export { saveInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult } from "./inkWriter";
 export { saveNotePages } from "./notePagesWriter";
 export { savePageImages, takePageImages } from "./pageImagesWriter";
 export { savePageText, takePageText } from "./pageTextWriter";

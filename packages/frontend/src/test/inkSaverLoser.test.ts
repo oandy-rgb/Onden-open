@@ -21,7 +21,7 @@ class ServerModel {
   refuse = 0;
   send(): Send {
     return (_node: string, doc: InkSaveBase, base: InkSaveBase | null | undefined) => {
-      if (this.refuse > 0) { this.refuse--; return Promise.resolve({ saved: false, stored: null, sent: null }); }
+      if (this.refuse > 0) { this.refuse--; return Promise.resolve({ status: "rejected" as const }); }
       const incoming = typeof doc === "string" ? doc : encodeInk(doc);
       const baseText = base === undefined || base === null ? "" : typeof base === "string" ? base : encodeInk(base);
       let value = incoming;
@@ -33,7 +33,7 @@ class ServerModel {
         }
       }
       this.stored = value;
-      return Promise.resolve({ saved: true, stored: value, sent: incoming });
+      return Promise.resolve({ status: "synced" as const, stored: value, sent: incoming });
     };
   }
   /** The existing restore path (services/attributeWrites.ts revertAttributeConflict) for one record. */

@@ -114,7 +114,10 @@ journal 寫不進去時 worker 退回存整個資料庫；那也失敗、正在�
 
 **做法**（每一條都只有一處）：
 - 送出的那一刻換 base：`writeRecovery.withoutRefusedBase`，`writeQueue` 直接送出（`sendRecorded`）與排空（`drain`）都經過它。
-  `base_markdown` 是這則筆記某個被拒存檔的文字時，換成那個存檔自己的 base（一路往回找）。被拒的存檔在復原區，重新整理後仍在，
+  `base_markdown` 是這則筆記某個被拒存檔的文字時，換成那個存檔自己的 base（一路往回找）；屬性的存檔（手寫、頁面圖層：PUT 的 `base_value`）
+  照同一條規則，比對同一個路徑上被拒的那一份（[手寫屬性：存檔的 base](ink-attributes.md#存檔的-base只有伺服器收下的才算)）。
+  伺服器回答過的值不換：被拒的值之後被伺服器收下（同一個值），以它為 base 的存檔照原樣送（`writeRecovery.settleAcceptedSave` 在
+  每次收下時記下伺服器回答的值；屬性的被拒副本與那個值相同就離開復原區，重新整理後也不會再被當成伺服器沒有的值）。被拒的存檔在復原區，重新整理後仍在，
   所以編輯器、重新整理後的投影、佇列裡的列、離頁存檔都走同一條路。換了 base 之後送出的文字仍包含被拒的那段（是使用者的草稿）：
   拒絕若跟內容有關，伺服器會再拒絕一次，兩段都在復原區。
 - 救回副本只依伺服器的回答丟：`draftActions` 只在 `synced` 且不是重複回答（deduped）時，用伺服器回的內文呼叫 `settleRefusedNoteText`；

@@ -3906,6 +3906,7 @@ INSERT INTO schema_migrations (version) VALUES ('299_sync_peers_served_labels') 
 INSERT INTO schema_migrations (version) VALUES ('300_trash_view_column') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('302_sync_labels') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('303_row_delete_finds_json_keys_by_label') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('310_link_index_bounded_keys') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -10939,3 +10940,25 @@ BEGIN
   PERFORM sync_stamp_put_over(p_ws, p_table, p_key, '*', true, sync_stamp_current(p_ws), NULL, false, v_seen);
 END;
 $$ LANGUAGE plpgsql;
+
+-- 310: the link look-up indexes hold a bounded key of each name, and a link's aliases are found by an index (db/migrations/310_link_index_bounded_keys.sql)
+CREATE OR REPLACE FUNCTION link_index_keys(p_keys text[]) RETURNS text[]
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT ARRAY(SELECT left(k, 500) FROM unnest(p_keys) k) $$;
+
+CREATE OR REPLACE FUNCTION alias_index_keys(p_value text) RETURNS text[]
+    LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
+BEGIN
+  IF p_value LIKE '[%' THEN
+    RETURN ARRAY(SELECT left(lower(normalize(a, NFC)), 500) FROM jsonb_array_elements_text(p_value::jsonb) a);
+  END IF;
+  RETURN ARRAY[left(lower(normalize(p_value, NFC)), 500)];
+EXCEPTION WHEN others THEN
+  RETURN '{}'::text[];
+END;
+$$;
+
+DROP INDEX IF EXISTS note_link_index_lc_idx;
+DROP INDEX IF EXISTS note_link_index_slug_idx;
+CREATE INDEX IF NOT EXISTS note_link_index_lc_key_idx ON note_link_index USING gin (link_index_keys(link_lc)) WITH (fastupdate = off);
+CREATE INDEX IF NOT EXISTS note_link_index_slug_key_idx ON note_link_index USING gin (link_index_keys(link_slug)) WITH (fastupdate = off);
+CREATE INDEX IF NOT EXISTS node_attributes_alias_key_idx ON node_attributes USING gin (alias_index_keys(value)) WITH (fastupdate = off) WHERE key = 'aliases';

@@ -5,9 +5,10 @@ import { onAppResume } from "../appResume";
 import { randomUUID } from "../uuid";
 import { getRejectedWrites, rejectPendingWrite, storeRejectedWrite, dismissRejectedWrite, type RejectedWrite, type PendingWrite } from "../localDb";
 import { WriteStorageError, markRecoveryEntryShown } from "./writeErrors";
-import { targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
+import { targetsEntity, type WriteTarget } from "../pendingWriteTargets";
 import { noteSizeProblem } from "@onden/markdown";
 import { hostCan } from "../hostCapabilities";
+import { parseFields } from "./patchedBody";
 
 const pendingExitProtection = new Set<OfflineQueueFailedDetail>();
 let offPageHide: (() => void) | null = null;
@@ -375,40 +376,62 @@ export async function settleRefusedNoteText(nodeId: string, saved: { markdown: s
   }
 }
 
-/** The merge base a note save is sent with. The rule (docs/architecture/note-writes.md "沒有被收下的文字不算數"):
- *  text the server did not accept is not text it holds, so it is never a save's three-way-merge base. A request
- *  whose `base_markdown` is the text of a refused save of the same note (held in recovery, which outlives a reload)
- *  goes with that save's own base instead, followed back as far as it leads. Without this the server reads the
- *  refused lines as "deleted by somebody else" and merges them away although nobody else wrote (saveTiming S4), and
- *  the save then looks like it kept that text.
+/** The merge base a save is sent with: a note's text (`base_markdown`) or an attribute's value — a drawing, a page
+ *  layer (`base_value`). The rule (docs/architecture/note-writes.md "沒有被收下的文字不算數"):
+ *  a value the server did not accept is not a value it holds, so it is never a save's three-way-merge base. A request
+ *  whose base is the value of a refused save of the same thing (held in recovery, which outlives a reload) goes with
+ *  that save's own base instead, followed back as far as it leads. Without this the server reads what only the refused
+ *  save held as "deleted by somebody else" and merges it away although nobody else wrote (saveTiming S4; a drawing: a
+ *  queued save refused, the one queued after it — made from it — accepted), and the save then looks like it kept it.
  *  The base comes from many places (the editor's last accepted save, a row the store shows with this device's queued
- *  text laid over it after a reload, an exit save built on the save before it); writeQueue applies this where every
- *  request leaves (sendRecorded and the drain), so all of them take one road. Any other request is returned as is.
- *  `body_change` is left alone: the server trusts it only when it turns the stored body into the new one. */
+ *  text laid over it after a reload, an exit save built on the save before it, a drawing saved while the one before it
+ *  was queued); writeQueue applies this where every request leaves (sendRecorded and the drain), so all of them take one
+ *  road. Any other request is returned as is. `body_change` is left alone: the server trusts it only when it turns the
+ *  stored body into the new one. */
 export function withoutRefusedBase<R extends { method: string; path: string; body: string | null }>(request: R): R {
-  if (request.method !== "PATCH" || !request.body) return request;
-  const nodeId = targetIds(request, "node").find((id) => targetsEntity(request, "node", id));
-  if (!nodeId) return request;
-  let fields: Record<string, unknown>;
-  try { fields = JSON.parse(request.body) as Record<string, unknown>; } catch { return request; }
-  if (!fields || typeof fields !== "object" || typeof fields.base_markdown !== "string") return request;
+  const merged = MERGED_SAVES[request.method];
+  const fields = merged ? parseFields(request.body) : null;
+  if (!merged || !fields || typeof fields[merged.base] !== "string") return request;
+  // A value the server answered with is one it holds (or held): a base made from it is right as it is, even when an
+  // earlier save of that same value was refused (refused, then accepted later; an erase made from it must stay an erase).
+  if (request.method === "PUT" && acceptedValues.get(request.path) === fields[merged.base]) return request;
+  // A refused save of the same thing: the same request path (one note, one attribute of one note).
   const refusedBase = new Map<string, string>();
   for (const write of [...rejectedRows, ...getUnconfirmedWrites().filter((entry) => entry.rejection !== undefined)]) {
-    if (write.method !== "PATCH" || !targetsEntity(write, "node", nodeId)) continue;
-    const refused = noteTextField(write.body).noteText?.markdown;
-    const base = baseOf(write.body);
-    if (refused !== undefined && base !== undefined && refused !== base && !refusedBase.has(refused)) refusedBase.set(refused, base);
+    if (write.method !== request.method || write.path !== request.path) continue;
+    const refused = parseFields(write.body);
+    const value = refused?.[merged.value], base = refused?.[merged.base];
+    if (typeof value === "string" && typeof base === "string" && value !== base && !refusedBase.has(value)) refusedBase.set(value, base);
   }
-  let base = fields.base_markdown;
+  let base = fields[merged.base] as string;
   for (const seen = new Set<string>(); refusedBase.has(base) && !seen.has(base);) { seen.add(base); base = refusedBase.get(base)!; }
-  return base === fields.base_markdown ? request : { ...request, body: JSON.stringify({ ...fields, base_markdown: base }) };
+  return base === fields[merged.base] ? request : { ...request, body: JSON.stringify({ ...fields, [merged.base]: base }) };
 }
 
-function baseOf(body: string | null): string | undefined {
-  try {
-    const base = (JSON.parse(body ?? "null") as { base_markdown?: unknown } | null)?.base_markdown;
-    return typeof base === "string" ? base : undefined;
-  } catch { return undefined; }
+/** The fields a save keeps its value and its merge base in, by method: a note save (PATCH of the note), an attribute's
+ *  (PUT: a drawing, a page layer, a property). */
+const MERGED_SAVES: Record<string, { value: string; base: string } | undefined> = {
+  PATCH: { value: "markdown", base: "base_markdown" },
+  PUT: { value: "value", base: "base_value" },
+};
+
+/** Per attribute (its PUT path: the node id is in it), the value in the server's last answer to a save of it this
+ *  page saw (writeQueue: a send, a drain). Only ever compared with a base for that same path. */
+const acceptedValues = new Map<string, string>();
+
+/** The server accepted a save (`answer`: what it answered). Its value is one the server holds, so withoutRefusedBase
+ *  never replaces a base equal to it; and an attribute's refused copy of exactly that value is resolved, not lost
+ *  (as a note's refused text is by settleRefusedNoteText): it leaves recovery, so after a reload it is not read as
+ *  "a value the server never had" either. A failed removal leaves the entry (a copy too many beats one too few).
+ *  Never throws: the save stays accepted whatever happens here. */
+export async function settleAcceptedSave(request: { method: string; path: string }, answer: unknown): Promise<void> {
+  // Attributes only: a note's refused text has its own rule (settleRefusedNoteText: the title counts too), and its
+  // answer is the whole note, whose text a later save may not be made from as it is.
+  const value = request.method === "PUT" ? (answer as { value?: unknown } | null)?.value : undefined;
+  if (typeof value !== "string") return;
+  acceptedValues.set(request.path, value);
+  // A copy storage could not remove stays in recovery (one too many beats one too few).
+  await import("./refusedValueSettle").then((m) => m.dropRefusedCopies(request.path, value)).catch(() => {});
 }
 
 export function confirmRecoveredWrite(idemKey: string): void {

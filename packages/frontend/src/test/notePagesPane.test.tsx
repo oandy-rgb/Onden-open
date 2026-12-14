@@ -15,7 +15,7 @@ import { fakePdf, settlePdf } from "./helpers/fakePdf";
 vi.mock("../lib/pdf/pdfjs", async () => (await import("./helpers/fakePdf")).fakePdfjsModule());
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiFetch: vi.fn() }));
 vi.mock("../lib/data/notePagesWriter", () => ({ saveNotePages: vi.fn() }));
-vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn() }));
+vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn((await import("./helpers/inkSaveFake")).savedAsSent) }));
 // 「刪除這一頁」 asks first; its other layers (page_text, page_images, pdf_text) have their own test (notePageLayers.test.ts).
 const asked = vi.hoisted(() => ({ answer: true, messages: [] as string[] }));
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(async (message: string) => { asked.messages.push(message); return asked.answer; }) }));

@@ -11,7 +11,7 @@ import { noteDoc, notePages, type InkDocument, type InkPages } from "@onden/mark
 // attribute `note_ink` (never `ink_data`, which would turn the note's content tab into a handwriting page).
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiFetch: vi.fn() }));
-vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn() }));
+vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn((await import("./helpers/inkSaveFake")).savedAsSent) }));
 const seen = vi.hoisted(() => ({ pages: undefined as unknown, readOnly: undefined as unknown, notice: undefined as unknown }));
 vi.mock("../components/InkNodeView", () => ({
   default: ({ initialPages, onPagesChange, readOnly, readOnlyNotice }: { initialPages: InkPages; onPagesChange: (pages: InkPages, options?: { keepalive?: boolean }) => void; readOnly?: boolean; readOnlyNotice?: string }) => {

@@ -5,7 +5,7 @@ import { noteLocalWrite } from "../liveInvalidation";
 import { addToast } from "../appStore";
 import { settleUnconfirmed } from "./syncStatus";
 import { classifyWriteFailure, WriteStorageError, writeFailureMessage, reportWriteFailure, isHandledNoteExists } from "./writeErrors";
-import { rememberUnconfirmedWrite, preserveDirectRejection, withoutRefusedBase } from "./writeRecovery";
+import { rememberUnconfirmedWrite, preserveDirectRejection, withoutRefusedBase, settleAcceptedSave } from "./writeRecovery";
 import { sendWithDeadline, type WriteRequest, type WriteResult } from "./writeQueue";
 
 /** Its backend is in this browser and answers with no network, so there is no queue row, no drain and no "queued" — the
@@ -23,6 +23,7 @@ export async function sendHere<T>(request: WriteRequest, idemKey: string): Promi
     const sent = withoutRefusedBase(request);
     const value = await sendWithDeadline<T>(request.path, { ...request.init, method: request.method, body: sent.body ?? undefined, headers });
     noteLocalWrite();
+    await settleAcceptedSave(request, value);
     return { status: "accepted", value, where: "thisDevice" };
   } catch (error) {
     const kind = classifyWriteFailure(error);

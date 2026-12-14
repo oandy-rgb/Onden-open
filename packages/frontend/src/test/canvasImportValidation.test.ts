@@ -19,6 +19,7 @@ vi.mock("../lib/localDb", () => ({
   upsertEdge: vi.fn(async () => {}), removeEdge: vi.fn(async () => {}), getPendingWrites: vi.fn(async () => []),
 }));
 import { api, ApiError, noWorkspaceData, type Canvas } from "../lib/api";
+import { getAppState, resetAppState } from "../lib/appStore";
 import { fromJsonCanvas, JsonCanvasFormatError } from "../lib/jsonCanvas";
 import { useCanvasActions } from "../hooks/useCanvasActions";
 
@@ -33,7 +34,7 @@ function useImporter() {
   });
   return { importCanvas: actions.importJsonCanvas, create, save };
 }
-beforeEach(() => { vi.clearAllMocks(); submitted.calls.length = 0; submitted.fail = null; });
+beforeEach(() => { vi.clearAllMocks(); submitted.calls.length = 0; submitted.fail = null; resetAppState(); });
 
 describe("JSON Canvas validates a whole file before creating anything", () => {
   it.each([
@@ -118,6 +119,22 @@ describe("JSON Canvas validates a whole file before creating anything", () => {
     expect(edge!.body).toMatchObject({ source_node_id: a!.body.id, target_node_id: b!.body.id, edge_type: "knowledge_link" });
     // The file's cards are the whole board: it does not follow its note's sub-notes.
     expect(treeWrites).toHaveBeenCalledExactlyOnceWith("board", { mode: "manual" });
+  });
+
+  it("Onden's own handwriting layer: no card, and the person is told the handwriting did not come back; a connection to it is not called a group connection", async () => {
+    const { importCanvas, save } = useImporter();
+    const ink = { id: "ink-layer", type: "file", file: "Board-ink.svg", x: 0, y: 0, width: 300, height: 200, onden: { role: "ink-layer" } };
+    await importCanvas("Imported", { nodes: [card(), ink], edges: [{ id: "e", fromNode: "a", toNode: "ink-layer" }] });
+    expect(save).toHaveBeenCalledWith("board", expect.objectContaining({ nodes: [expect.objectContaining({ x: -20, y: 30 })] }));
+    expect(submitted.calls.filter((c) => c.path === "/api/edges")).toEqual([]);
+    const messages = getAppState().toasts.map((toast) => toast.message);
+    expect(messages).toEqual([expect.stringMatching(/handwriting/)]);
+  });
+
+  it("a file without Onden's handwriting layer says nothing about handwriting", async () => {
+    const { importCanvas } = useImporter();
+    await importCanvas("Imported", { nodes: [card()] });
+    expect(getAppState().toasts).toEqual([]);
   });
 
   it("does not report success when a connection is refused", async () => {

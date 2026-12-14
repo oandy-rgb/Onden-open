@@ -55,6 +55,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Image": "圖片",
   "Go back to the board's own centre to change it.": "先回到白板原本的中心，才能修改。",
   "{n} connections to groups were not imported.": "有 {n} 條連到分組的連線沒有匯入。",
+  "The board's handwriting was not brought back: a .canvas file holds only a picture of it, not the strokes.": "白板上的手寫沒有一起匯入：.canvas 檔裡只有手寫的圖片，沒有筆畫。",
   "This section is no longer on the canvas.": "這個分組已不在白板上。",
   "New group": "新分組",
   "This card follows a sub-note. To take it off, turn off “Follow sub-notes” in Display.": "這張卡是跟著子筆記排出來的。要拿掉它，請到「顯示」關閉「跟著子筆記」。",

@@ -61,7 +61,7 @@ export default function AnswerCard({ turn, live, canEdit, online, onOpenSource, 
             <AiAnswer nodes={nodes} onNavigate={navigate}>{shown}</AiAnswer>
           </div>
         )}
-        {turn.status === "failed" && <p className="note-ai-failed" role="alert">{chatFailureText(turn.fail_code)}</p>}
+        {turn.status === "failed" && <p className="note-ai-failed" role="alert">{turn.fail_code === "image_unsupported" ? t("This answerer cannot read images. Update it or switch to a vision model.") : chatFailureText(turn.fail_code)}</p>}
         {turn.status === "cancelled" && <p className="note-ai-step">{t("Stopped.")}</p>}
       </div>
       {open && <div className="note-ai-actions"><Button size="sm" variant="ghost" onClick={onStop}>{turn.runtime === "api" ? <><Square size={12} aria-hidden="true" />{t("Stop")}</> : t("Cancel")}</Button></div>}

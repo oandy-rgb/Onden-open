@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addToast } from "../../lib/appStore";
+import { questionImage } from "./questionImage";
 import { getApiBase } from "../../lib/api";
 import { drafts, onlineOperation, reads } from "../../lib/data";
 import { t } from "../../lib/i18n";
@@ -31,8 +32,42 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
   const [loaded, setLoaded] = useState(false);
   const [pick, setPick] = useState<HandPick>({});
   const [chips, setChips] = useState<ScopeChip[]>([]);
-  const [text, setText] = useState("");
+  // Only the composer subscribes. Its two phone placements share a draft,
+  // without re-rendering every answer and link target for each keystroke.
+  const draft = useMemo(() => {
+    let value = "";
+    const listeners = new Set<() => void>();
+    return {
+      read: () => value,
+      write(next: string) {
+        value = next;
+        for (const notify of listeners) notify();
+      },
+      subscribe(notify: () => void) {
+        listeners.add(notify);
+        return () => { listeners.delete(notify); };
+      },
+    };
+  }, [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps -- each note owns a fresh draft
   const [sending, setSending] = useState(false);
+  const [picture, setPicture] = useState<{ node: string; jpeg: string; key: string } | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const imageRequest = useRef(0);
+  const image = picture?.node === nodeId ? picture : null;
+  const attach = async (file: File | null, command?: { original: string; remaining: string }) => {
+    const request = ++imageRequest.current;
+    if (!file) { setPicture(null); setPreparing(false); return; }
+    setPreparing(true);
+    try {
+      const jpeg = await questionImage(file);
+      if (request === imageRequest.current) {
+        setPicture({ node: nodeId, jpeg, key: randomUUID() });
+        if (command && draft.read() === command.original) draft.write(command.remaining);
+      }
+    } catch {
+      if (request === imageRequest.current) addToast(t("Choose a PNG, JPEG or WebP image up to 20 MB."), "error");
+    } finally { if (request === imageRequest.current) setPreparing(false); }
+  };
   const [live, setLive] = useState<LiveAnswer | null>(null);
   const nodeRef = useRef(nodeId);
   nodeRef.current = nodeId;
@@ -96,7 +131,8 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
   // A different note: nothing of the last one is kept.
   useEffect(() => {
     stopRef.current(); stopRef.current = () => {};
-    setOptions(null); setTurns([]); setLoaded(false); setPick({}); setChips([]); setText(""); setLive(null); setSending(false);
+    setOptions(null); setTurns([]); setLoaded(false); setPick({}); setChips([]); setLive(null); setSending(false);
+    imageRequest.current++; setPicture(null); setPreparing(false);
     requestRef.current = null;
     if (!online) return;
     let cancelled = false;
@@ -128,14 +164,16 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
   }, [waiting, reloadThread]);
 
   const entry = useMemo(() => chatEntry({ online, options, pick, reasonText }), [online, options, pick, reasonText]);
-  const busy = sending || live !== null || turns.some(turnIsOpen);
+  const busy = sending || preparing || live !== null || turns.some(turnIsOpen);
 
   const addScope = useCallback((chip: ScopeChip) => setChips((all) => addChip(all, chip, nodeRef.current)), []);
   const removeScope = useCallback((chip: ScopeChip) => setChips((all) => removeChip(all, chip)), []);
 
   /** Ask the question in the box, or — a starter — this one, leaving what is typed in the box alone. */
   const send = useCallback(async (override?: string): Promise<boolean> => {
-    const question = (override ?? text).trim();
+    const original = draft.read();
+    const attachment = override === undefined ? image : null;
+    const question = (override ?? original).trim() || (attachment ? t("Please explain this image.") : "");
     const target = entry.target;
     if (!question || !target || entry.blocked || busy) return false;
     const id = nodeRef.current;
@@ -147,15 +185,16 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
         return false;
       }
       const scope = chipsToScope(chips);
-      const key = JSON.stringify([id, question, scope, target.role.actor_id, target.runtime]);
+      const key = JSON.stringify([id, question, scope, target.role.actor_id, target.runtime, attachment?.key]);
       if (requestRef.current?.key !== key) requestRef.current = { key, id: randomUUID() };
       const requestId = requestRef.current.id;
       const result = await onlineOperation(`panel-chat:${id}:${requestId}`, t("Asking the AI needs a connection."), (submit) => submit<{ session_id: string }>(
         "/api/ai/panel-chat",
-        JSON.stringify({ agent_actor_id: target.role.actor_id, node_id: id, text: question, request_id: requestId, runtime: target.runtime, ...scope })));
+        JSON.stringify({ agent_actor_id: target.role.actor_id, node_id: id, text: question, request_id: requestId, runtime: target.runtime, image_jpeg: attachment?.jpeg, ...scope })));
       requestRef.current = null;
       if (nodeRef.current !== id) return true;
-      if (override === undefined) setText("");
+      if (override === undefined && draft.read() === original) draft.write("");
+      if (attachment) setPicture((p) => p === attachment ? null : p);
       if ("deduped" in result) { await reloadThread(); return true; }
       await reloadThread();
       follow(result.session_id, { eager: target.runtime === "api" });
@@ -165,7 +204,7 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
     } finally {
       setSending(false);
     }
-  }, [text, entry, busy, chips, reloadThread, follow]);
+  }, [draft, image, entry, busy, chips, reloadThread, follow]);
 
   const cancel = useCallback(async (sessionId: string) => {
     try {
@@ -246,6 +285,6 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
 
   return {
     entry, options, pick, setPick, roles: options?.roles ?? [], turns, loaded, live, busy, sending,
-    chips, addScope, removeScope, text, setText, send, cancel, clear, decide, putIntoNote, undoInsert, reloadThread,
+    chips, addScope, removeScope, draft, image, preparing, attach, send, cancel, clear, decide, putIntoNote, undoInsert, reloadThread,
   };
 }

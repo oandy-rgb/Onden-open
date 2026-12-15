@@ -11,14 +11,15 @@ import { EditorState, Annotation, Compartment, Transaction, Prec } from "@codemi
 // autosave marks the doc dirty and writes a redundant, identical version.
 const ExternalSync = Annotation.define<boolean>();
 import { clusterKeymap } from "../lib/editorCharKeys";
-import { history, defaultKeymap, historyKeymap, insertNewlineAndIndent } from "@codemirror/commands";
+import { swallowDuplicateListMarker } from "../lib/editorListInput";
+import { history, defaultKeymap, insertNewlineAndIndent } from "@codemirror/commands";
 import { syntaxHighlighting } from "@codemirror/language";
 import { CheckSquare, Square, Plus, ChevronDown } from "lucide-react";
 import type { ContentNode, NodeAttribute, SchemaField, Tag } from "../lib/api";
 import { editorLinks } from "../lib/editorLinks";
 import { publishCaret, registerEditorControls } from "../lib/editorCaretStore";
-import { composingEnded, composingField } from "../lib/editorComposing";
-import { blockTaskWords, editorBlocks, taskNotice } from "../lib/editorBlocks";
+import { composingEnded, composingField, imeEnterGuard } from "../lib/editorComposing";
+import { blockTaskWords, editorBlocks, endsWithTaskTag, taskNotice } from "../lib/editorBlocks";
 import { hasUntickedBoxOnLine, lineTasks } from "../lib/editorCheckboxes";
 import { lineTasksOf } from "../lib/taskLineBoxes";
 import { carriedInUpdate, editorAnchors, setEditorAnchors } from "../lib/editorAnchors";
@@ -71,6 +72,7 @@ import type { BlockFunction } from "../lib/tagFunctions";
 import { lazyWithReload } from "../lib/lazyWithReload";
 
 const HandToAiPreview = lazyWithReload(() => import("./HandToAiPreview"));
+import { tabInTable } from "../lib/editorTables";
 import { editorFind, openFind, revealFirstMatch, revealRange } from "../lib/editorFind";
 import { isCoarsePointer } from "../lib/mediaQuery";
 import { takePendingFind } from "../lib/findInNote";
@@ -89,7 +91,7 @@ import { paragraphFrame } from "../lib/editorParagraphFrame";
 import { useBlockHistory } from "./useBlockHistory";
 import { confirmDialog } from "./ConfirmDialog";
 import { useBlockChildNote } from "../hooks/useBlockChildNote";
-import { activeFormats, dispatchUserEdit, formatKeyBindings, insertLink, listIndentWidth, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
+import { activeFormats, dispatchUserEdit, formatKeyBindings, historyKeys, insertLink, stepOutOfClosingMark, listIndentWidth, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
 import { afterPause } from "../lib/afterPause";
 import { INSERT_MEDIA_ACCEPT, pastedMediaFiles, splitDroppedFiles } from "../lib/mediaInsert";
 import { PDF_NOTE_ACCEPT } from "../lib/fileIntake";
@@ -638,8 +640,10 @@ function MarkdownEditor({
   const wrapAtSel = useCallback((from: number, to: number, before: string, after: string) => {
     const view = viewRef.current;
     if (!view) return;
-    toggleWrap(view, from, to, before, after);
+    // Focus first: the edit then sets the caret (between the marks, when nothing was selected) on a focused editor,
+    // and focusing afterwards cannot put the browser's older selection back.
     view.focus();
+    toggleWrap(view, from, to, before, after);
     setToolbar(null);
   }, []);
 
@@ -919,6 +923,7 @@ function MarkdownEditor({
       applyItemRef.current(popupItemsRef.current[selIdxRef.current]);
       return true;
     }
+    stepOutOfClosingMark(view);
     const sel  = view.state.selection.main;
     // Several carets: each line's own continuation is lang-markdown's job.
     if (!sel.empty || view.state.selection.ranges.length > 1) return false;
@@ -961,7 +966,8 @@ function MarkdownEditor({
       return true;
     }
     const quoteNext = quoteMarks ? quoteMarks.trimEnd() + " " : "";
-    const listNext = isCheckbox ? listMark.replace(/\[[ xX]\]/, "[ ]")
+    // A box that came from a `{task}` stays with that line: the next one continues the bullet only.
+    const listNext = isCheckbox ? (endsWithTaskTag(view.state, rest) ? listMark.replace(/\[[ xX]\] $/, "") : listMark.replace(/\[[ xX]\]/, "[ ]"))
       : /^\s*\d+\. $/.test(listMark) ? listMark.replace(/\d+/, (n) => String(Number(n) + 1)) : listMark;
     const prefix = `\n${quoteNext}${listNext}`;
     dispatchUserEdit(view, { changes: { from: at, insert: prefix }, selection: { anchor: at + prefix.length } });
@@ -979,6 +985,7 @@ function MarkdownEditor({
 
   const handleTab = useCallback((view: EditorView): boolean => {
     if (view.composing) return false;
+    if (tabInTable(view, false)) return true;
     const pos  = view.state.selection.main.head;
     const line = view.state.doc.lineAt(pos);
     if (LIST_ITEM_START.test(line.text)) {
@@ -992,6 +999,7 @@ function MarkdownEditor({
 
   const handleShiftTab = useCallback((view: EditorView): boolean => {
     if (view.composing) return false;
+    if (tabInTable(view, true)) return true;
     const line = view.state.doc.lineAt(view.state.selection.main.head);
     if (line.text.startsWith("  ")) {
       dispatchUserEdit(view, { changes: { from: line.from, to: line.from + 2, insert: "" } }, "delete");
@@ -1052,6 +1060,8 @@ function MarkdownEditor({
           Prec.highest(EditorView.domEventHandlers({
             paste(e, view) { if (!view.state.readOnly) return false; e.preventDefault(); return true; },
           })),
+          imeEnterGuard,
+          swallowDuplicateListMarker,
           Prec.highest(keymap.of([
             { key: "Enter", run: (v) => handleBlockEnter(v) },
             // Shift+Enter: a line break inside the same paragraph, never a cut (a touch keyboard has no Shift: its Enter cuts).
@@ -1094,7 +1104,7 @@ function MarkdownEditor({
             { key: "Shift-Tab", run: handleShiftTab },
             ...clusterKeymap,
             ...defaultKeymap,
-            ...historyKeymap,
+            ...historyKeys,
           ]),
           EditorView.updateListener.of(update => {
             const wasComposing = update.startState.field(composingField, false) === true;

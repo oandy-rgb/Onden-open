@@ -78,7 +78,7 @@ async function lastTurnId(workspaceId: string, nodeId: string, actorId: string):
 
 export async function startPanelChat(
   workspaceId: string,
-  input: { actor: ActorCtx; agentActorId: string; nodeId: string; text: string; scope?: Partial<ChatScope>; requestId: string; runtime?: RuntimeKind },
+  input: { actor: ActorCtx; agentActorId: string; nodeId: string; text: string; scope?: Partial<ChatScope>; requestId: string; runtime?: RuntimeKind; questionJpeg?: string },
 ): Promise<{ sessionId: string; created: boolean }> {
   const { actor } = input;
   assertPersonMayStart(actor, input.requestId);
@@ -90,6 +90,7 @@ export async function startPanelChat(
     kind: "panel_chat", authorityOp: "read",
     prepare: (note) => checkedScope(workspaceId, actor, note, input.scope ?? {}),
     row: async (scope) => ({
+      questionJpeg: input.questionJpeg,
       prompt: text, parentSessionId: await lastTurnId(workspaceId, input.nodeId, actor.id), scopeNodeIds: scope.noteIds, scopeTagIds: scope.tagIds,
     }),
   });

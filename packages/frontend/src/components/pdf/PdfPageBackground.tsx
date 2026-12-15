@@ -21,6 +21,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { pictureCanvasSize, pixelRatio, type DrawTier } from "../../lib/ink";
 import { createElement } from "../../lib/documentAccess";
+import { t } from "../../lib/i18n";
 import { onAppResume } from "../../lib/appResume";
 import { onDocument, onWindow } from "../../lib/globalEvents";
 import { Link } from "../ui";
@@ -77,6 +78,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
   const page = loaded?.doc === pdf.doc ? loaded.page : null;
   /** Counts the pictures the browser took the pixels of: each asks the picture effect to draw again. */
   const [lostCount, setLostCount] = useState(0);
+  const [picture, setPicture] = useState<"cheap" | "sharp" | null>(null);
   const [links, setLinks] = useState<PdfLinkBox[]>([]);
   const root = useRef<HTMLDivElement | null>(null);
   const canvasHost = useRef<HTMLDivElement | null>(null);
@@ -99,12 +101,19 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
     canvas.width = 0;
     canvas.height = 0;
     shownCanvas.current = null;
+    setPicture(null);
     mark(root.current, "picture", "");
     setLostCount((n) => n + 1);
   };
   const { width: boxWidth, height: boxHeight } = box;
   /** What a picture is wanted at: sharp near the screen, cheap only ahead, none far away. */
-  const wanted = near || tier === "onScreen" || tier === "near" ? "sharp" : tier === "ahead" ? "cheap" : null;
+  const inReach = near || tier === "onScreen" || tier === "near";
+  // A flick can skip the entire look-ahead. Finish the small picture first, even
+  // if it began ahead of the screen; keep it visible during the sharp pass.
+  const sharpSize = inReach && pictureCanvasSize(box, pixelRatio(), "sharp");
+  const firstPass = sharpSize && sharpSize.width * sharpSize.height > 1_500_000 && !picture;
+  const preview = picture === "cheap";
+  const wanted = inReach && !firstPass ? "sharp" : inReach || tier === "ahead" ? "cheap" : null;
 
 
   // The page object, once the page is first near.
@@ -157,6 +166,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
           shownCanvas.current = canvas;
           if (old) { old.remove(); old.width = 0; old.height = 0; }
           mark(marked, "picture", wanted);
+          setPicture(wanted);
           mark(marked, "draw", "");
         }, () => {
           // Cancelled by the next zoom or by a more wanted page, or a page pdf.js cannot draw: the old picture stays.
@@ -166,14 +176,14 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
         });
         return { promise: task.promise, cancel: () => { mark(marked, "draw", "queued"); task.cancel(); } };
       });
-    }, shown ? REDRAW_DELAY_MS : 0);
+    }, shown && !preview ? REDRAW_DELAY_MS : 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
       withdraw();
       mark(marked, "draw", "");
     };
-  }, [wanted, page, base, boxWidth, boxHeight, pdf.draws, lostCount]);
+  }, [wanted, page, base, boxWidth, boxHeight, pdf.draws, lostCount, preview]);
   // Back in the app: a picture whose pixels went while it was away is no picture (an event may not have reached us in the
   // background), and what the queue holds is looked at again, the page on the screen first.
   useEffect(() => {
@@ -193,6 +203,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
     const shown = shownCanvas.current;
     if (shown) { shown.remove(); shown.width = 0; shown.height = 0; shownCanvas.current = null; }
     mark(root.current, "picture", "");
+    setPicture(null);
     page?.cleanup();
   }, [wanted, page]);
   // The picture is of the document it was drawn from: when the document goes (or the view does) it goes too.
@@ -204,7 +215,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
   // The text, selectable, drawn once while the page is near.
   useEffect(() => {
     const container = textHost.current;
-    if (!near || !page || !container) return;
+    if (!near || firstPass || !page || !container) return;
     let cancelled = false;
     let unbind = () => {};
     const layer = new pdf.core.TextLayer({
@@ -230,17 +241,17 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
       container.removeAttribute("data-main-rotation");
       container.classList.remove("selecting");
     };
-  }, [near, page, pdf.core]);
+  }, [near, firstPass, page, pdf.core]);
   useEffect(() => {
     const layer = textLayer.current;
     if (!layer || !page || !scale) return;
     const timer = setTimeout(() => layer.update({ viewport: page.getViewport({ scale }) }), TEXT_REMEASURE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [page, scale]);
+  }, [page, scale, firstPass]);
 
   // The links, in percent of the page.
   useEffect(() => {
-    if (!near || !page || !base) {
+    if (!near || firstPass || !page || !base) {
       if (!near) setLinks((cur) => (cur.length === 0 ? cur : []));
       return;
     }
@@ -255,7 +266,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
       ));
     }, () => {});
     return () => { off = true; };
-  }, [near, page, base, pdf.core]);
+  }, [near, firstPass, page, base, pdf.core]);
 
   const goTo = async (dest: unknown) => {
     try {
@@ -270,7 +281,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
 
   return (
     <div ref={root} className="pdf-page-bg" data-pdf-page={pageNumber} data-pdf-tier={tier} style={{ "--pdf-scale": String(scale || 1) } as CSSProperties}>
-      <div ref={canvasHost} className="pdf-page-canvas" />
+      <div ref={canvasHost} className="pdf-page-canvas" data-loading={`${pageNumber} · ${t("Loading…")}`} />
       <div ref={textHost} className="pdf-text-layer" />
       {links.length > 0 && (
         <div className="pdf-link-layer">

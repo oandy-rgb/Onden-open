@@ -2,7 +2,7 @@
 // once, offers Retry, keeps the notice off the writes, and drops it when a
 // save works again (components/DeviceNotices, lib/localCopyStatus).
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const retry = vi.fn<() => Promise<void>>();
@@ -14,6 +14,9 @@ import DeviceNotices from "../components/DeviceNotices";
 import { setLocalCopyUnavailable } from "../lib/localCopyStatus";
 import { resetAppState } from "../lib/appStore";
 import { _resetLocalCopyForTests } from "../lib/localCopyState";
+import { loadDeviceNoticesShown } from "./helpers/lazyShellParts";
+
+beforeAll(loadDeviceNoticesShown);
 
 const NOTICE = /儲存空間滿了/;
 

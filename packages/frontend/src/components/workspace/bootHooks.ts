@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { readWithDeadline } from "../../lib/api";
-import { scheduleOfflineWarmup } from "../../lib/offlineWarmup";
 
 /** Load the workspace's heavy lazy chunks up front, so the first mode switch
  *  is instant; true once they have loaded or failed (they retry on use). A
@@ -22,9 +21,11 @@ export function useWorkspaceChunks() {
 }
 
 /** Once the workspace is up and checked, fetch the other main screens' code on
- *  idle so the service worker can keep them for offline use (lib/offlineWarmup). */
+ *  idle so the service worker can keep them for offline use (lib/offlineWarmup).
+ *  The warm-up's own list of loaders is fetched then too, not at boot; when that
+ *  fetch fails (offline) nothing is warmed, as the warm-up itself would decide. */
 export function useOfflineWarmup(settled: boolean) {
   useEffect(() => {
-    if (settled) scheduleOfflineWarmup();
+    if (settled) void import("../../lib/offlineWarmup").then((m) => m.scheduleOfflineWarmup(), () => undefined);
   }, [settled]);
 }

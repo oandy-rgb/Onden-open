@@ -3,8 +3,8 @@
 import { Stop } from "./prepare.js";
 import type { Turn, TurnResult } from "./protocols/index.js";
 
-export function promptTurns(messages: Array<{ role: "user" | "assistant"; content: string }>): Turn[] {
-  return messages.map((m): Turn => (m.role === "user" ? { role: "user", text: m.content } : { role: "assistant", text: m.content, toolCalls: [] }));
+export function promptTurns(messages: Array<{ role: "user" | "assistant"; content: string; jpeg?: string }>): Turn[] {
+  return messages.map((m): Turn => (m.role === "user" ? { role: "user", text: m.content, ...(m.jpeg ? { jpeg: m.jpeg } : {}) } : { role: "assistant", text: m.content, toolCalls: [] }));
 }
 
 /** The answer of a turn that ended: the text, or the short reason there is none. */

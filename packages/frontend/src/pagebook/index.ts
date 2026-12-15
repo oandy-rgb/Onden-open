@@ -4,4 +4,3 @@
 export { PageBook, type PageBookApi, type PageBookPen, type PageBookProps, type PageContext } from "./PageBook";
 export { PageInkSurface, type PageInkSurfaceProps } from "./PageInkSurface";
 export { PageInkSvg } from "./PageInkSvg";
-export { useLivePages } from "./useLivePages";

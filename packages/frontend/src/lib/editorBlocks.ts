@@ -104,6 +104,14 @@ export function taskTagRefusal(state: EditorState, doc: string, pos: number, nam
   return edit && "refused" in edit ? edit.refused : null;
 }
 
+/** Whether a line of text ends with a `{…}` that holds a task tag. Its checkbox came from the tag, so Enter must not
+ *  hand the next line a box of its own (components/MarkdownEditor handleBlockEnter). */
+export function endsWithTaskTag(state: EditorState, lineText: string): boolean {
+  const taskWords = state.facet(blockTaskWords);
+  const braces = /\{([^{}]*)\}\s*$/.exec(lineText);
+  return !!braces && taskWords.length > 0 && braces[1]!.split(/[\s,]+/).some((tag) => tag !== "" && isTaskWord(tag, taskWords));
+}
+
 export function tellTask(state: EditorState, notice: TaskNotice): void {
   state.facet(taskNotice)?.(notice);
 }

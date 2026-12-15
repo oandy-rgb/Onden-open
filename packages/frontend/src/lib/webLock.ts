@@ -14,15 +14,26 @@ export function canHoldTabLock(): boolean {
   return typeof navigator !== "undefined" && typeof navigator.locks?.request === "function";
 }
 
-/** Take the named lock only if no other tab holds it, and keep it until this page closes. Resolves false when another tab
- *  has it (the browser app: two tabs would write one saved copy). Where the browser has no Web Locks it resolves true. */
-export function holdTabLock(name: string): Promise<boolean> {
-  if (typeof navigator === "undefined" || !navigator.locks?.request) return Promise.resolve(true);
-  return new Promise<boolean>((resolve) => {
-    void navigator.locks.request(name, { ifAvailable: true }, (lock) => {
-      resolve(lock !== null);
-      return lock ? new Promise<void>(() => {}) : undefined;
-    });
+/** Take the named lock and keep it until the returned release is called or the page dies (the browser app: two tabs
+ *  would write one saved copy). When another tab has it — or the page this tab just left, which lets go a moment
+ *  late — `whileWaiting` is called once and the promise resolves when that one lets go: closing the other tab opens
+ *  this one. Resolves null when `signal` aborts first (or the browser refuses the request). Where the browser has no
+ *  Web Locks it resolves at once. */
+export async function holdTabLock(name: string, { whileWaiting, signal }: { whileWaiting: () => void; signal: AbortSignal }): Promise<(() => void) | null> {
+  if (typeof navigator === "undefined" || !navigator.locks?.request) return () => {};
+  const now = await requestHold(name, { ifAvailable: true });
+  if (now || signal.aborted) return now;
+  whileWaiting();
+  return await requestHold(name, { signal });
+}
+
+/** One lock request whose hold lasts until the returned release; null when it was not granted (ifAvailable) or failed. */
+function requestHold(name: string, options: LockOptions): Promise<(() => void) | null> {
+  return new Promise((resolve) => {
+    void navigator.locks.request(name, options, (lock) => {
+      if (!lock) { resolve(null); return undefined; }
+      return new Promise<void>((release) => resolve(release));
+    }).catch(() => resolve(null));
   });
 }
 
@@ -46,12 +57,11 @@ export function keepScreenAwake(): () => void {
 }
 
 /** Take the named lock and keep it until the returned release is called (or the page dies, which releases every lock
- *  it held). Resolves once the lock is held. Where the browser has no Web Locks it resolves at once with a no-op. */
-export function holdLockUntilReleased(name: string): Promise<() => void> {
+ *  it held). Resolves once the lock is held, or with a no-op once `signal` calls off a request still waiting. Where the
+ *  browser has no Web Locks it resolves at once with a no-op. */
+export function holdLockUntilReleased(name: string, signal?: AbortSignal): Promise<() => void> {
   if (typeof navigator === "undefined" || !navigator.locks?.request) return Promise.resolve(() => {});
-  return new Promise<() => void>((resolve) => {
-    void navigator.locks.request(name, () => new Promise<void>((release) => resolve(release))).catch(() => resolve(() => {}));
-  });
+  return requestHold(name, signal ? { signal } : {}).then((release) => release ?? (() => {}));
 }
 
 /** The names of the locks some live page of this origin holds now, among those starting with `prefix`. Empty where the

@@ -195,6 +195,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     createCanvas: canvasWriter.create,
     setCanvasNavStack,
     display: tree.display,
+    foldedSubNotes: tree.folded,
   }));
 
   const explainTreeCards = () => addToast(t("This card follows a sub-note. To take it off, turn off “Follow sub-notes” in Display."), "info");

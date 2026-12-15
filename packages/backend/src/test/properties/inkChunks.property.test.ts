@@ -51,4 +51,15 @@ describe("chunkInk", () => {
       expect(changed.reduce((n, chunk) => n + chunk.length, 0)).toBeLessThan(sim.value().length / 3);
     }), Math.min(PROPS_RUNS, 25));
   });
+
+  // FINDING nightly 2026-12-08, PROPS_SEED=20261208 (the default seed of that day): seed 787787 with 256 strokes —
+  // one added stroke changes 9 chunks, the property allows 8 (the stroke lands in four places of the value, so
+  // each place may straddle a chunk cut). Either the bound is one too tight or a cut moves more than it should.
+  it.fails("FINDING nightly: a stroke added to a 256-stroke drawing changes at most 8 chunks", () => {
+    const sim = pdfInkSim({ seed: 787787 });
+    sim.drawStrokes(256);
+    const known = new Set(chunkInk(sim.value()));
+    const changed = chunkInk(sim.drawStroke()).filter((chunk) => !known.has(chunk));
+    expect(changed.length).toBeLessThanOrEqual(8);
+  });
 });

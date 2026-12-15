@@ -37,6 +37,8 @@ type Params = {
   setCanvasNavStack: Dispatch<SetStateAction<string[]>>;
   /** How the board draws its cards: a folded card is short, so a group framed around it is too. */
   display?: CardDisplaySettings;
+  /** Per parent, the sub-notes a tree board folds into a "+N" card (useBoardTree): tidy up counts them. */
+  foldedSubNotes?: ReadonlyMap<string, number>;
 };
 
 export function useCanvasActions({
@@ -51,6 +53,7 @@ export function useCanvasActions({
   createCanvas,
   setCanvasNavStack,
   display = NO_DISPLAY,
+  foldedSubNotes,
 }: Params) {
   async function saveNodePosition(nodeId: string, x: number, y: number) {
     const rx = Math.round(x); const ry = Math.round(y);
@@ -212,7 +215,7 @@ export function useCanvasActions({
   async function tidyActiveCanvas() {
     if (!activeCanvas) return;
     const { tidyPositions } = await import("../lib/boardTidy");
-    const placed = tidyPositions({ cards: activeCanvas.data.nodes, notes: data.nodes, pointers: data.pointers, display, sections: activeCanvas.data.sections });
+    const placed = tidyPositions({ cards: activeCanvas.data.nodes, notes: data.nodes, pointers: data.pointers, display, sections: activeCanvas.data.sections, folded: foldedSubNotes });
     const repositioned = activeCanvas.data.nodes.map((cn) => { const at = placed.get(cn.nodeId); return at ? { ...cn, ...at } : cn; });
     await saveCanvasData(activeCanvas.id, { ...activeCanvas.data, nodes: repositioned });
   }

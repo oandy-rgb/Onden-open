@@ -1,5 +1,5 @@
-// Loaded only when an accepted attribute save has a refused copy in recovery (writeRecovery.settleAcceptedSave): not in
-// the boot JS.
+// Loaded on the first accepted attribute save whose answer carries a string value (writeRecovery.settleAcceptedSave),
+// whether or not recovery holds a refused copy: not in the boot JS.
 import { getRecoveryWrites, removeRecoveryWrite } from "./writeRecovery";
 import { parseFields } from "./patchedBody";
 

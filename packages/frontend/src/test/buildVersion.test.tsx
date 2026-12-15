@@ -4,7 +4,7 @@
 
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 
 vi.mock("../lib/lazyWithReload", async (orig) => ({ ...(await orig<typeof import("../lib/lazyWithReload")>()), BUILD_ID: "build-a" }));
@@ -19,6 +19,9 @@ import { bindAccountStorage } from "../lib/accountStorage";
 import { resetProtocolGate } from "../lib/protocolGate";
 import DeviceNotices from "../components/DeviceNotices";
 import { setLocalCopy, _resetLocalCopyForTests } from "../lib/localCopyState";
+import { loadDeviceNoticesShown } from "./helpers/lazyShellParts";
+
+beforeAll(loadDeviceNoticesShown);
 
 describe("isNewerServerBuild", () => {
   it("a different server build is newer; the same, none, or a local build is not", () => {

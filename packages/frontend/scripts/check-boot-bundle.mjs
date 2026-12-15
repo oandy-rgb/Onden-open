@@ -86,10 +86,17 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // (it is not raised, and now has 9.6 KiB of room).
 // Raised 2026-12-10 by the owner's decision (+2 KiB, 310_204 → 312_252): main had 0.3 KiB of room (302.6 KiB, about
 // 309_862 B) and every change that touched the boot JS failed; the owner chose a higher budget over another slimming round now.
+//
+// Slimming round 2026-12-15: measured 307_692 B, 312_409 B before (-4.6 KiB; main was
+// 0.2 KiB over the budget). The open ⋯ of a note (components/NoteActionsMenu), the device notices' wording and buttons
+// (components/DeviceNoticesShown: DeviceNotices stays and loads them when one is due), the view tabs' layout chooser
+// (collections/LayoutChooser; the tab row reads collections/layoutChoices) and the offline warm-up's list of loaders
+// load on use, and the 34 zh-TW strings only they use went to the late half. measured + 5 KiB (312_812) would be higher
+// than today's budget, so it stays at 312_252 (4.5 KiB of room) instead of being raised.
 export const BOOT_BUDGET_GZIP = 312_252;
 // The boot JS of main when the budget was last set. Update it with the budget, or when
 // a merge moves the boot JS by more than 1 KiB, so the delta below stays meaningful.
-export const BOOT_MEASURED_GZIP = 309_862;
+export const BOOT_MEASURED_GZIP = 307_692;
 /** Growth over this much (bytes, gzip) needs a reason in the PR description. */
 export const BOOT_GROWTH_NOTE = 1_024;
 // Libraries only a screen needs, which must never be in the boot JS: a value

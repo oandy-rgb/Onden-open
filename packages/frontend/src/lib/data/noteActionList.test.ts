@@ -85,7 +85,8 @@ describe("note action surfaces", () => {
   });
 
   it("NoteActions shows what the list offers, not its own flags", () => {
-    const text = read("components/NoteActions.tsx");
+    // The open ⋯ (components/NoteActionsMenu, loaded on the first opening) decides its rows.
+    const text = read("components/NoteActionsMenu.tsx") + read("components/NoteActions.tsx");
     // It shows the header ones of the list (NOTE_HEADER_ACTIONS), each only if the list has it.
     expect(text).toMatch(/NOTE_HEADER_ACTIONS\.includes\(id\) && actions\.has\(id\)/);
     expect(text).toMatch(/offered\("delete"\)/);

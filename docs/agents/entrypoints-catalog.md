@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（65）
+## 介面零件（66）
 
 ### 要讓使用者從一串選項裡選一個換成它，並在原位看到結果再決定存不存（換版型、換區塊樣式）
 
@@ -517,6 +517,13 @@ export const Frame = PreviewBlock;`
 - 寫法：`import RegionErrorBoundary from "./components/RegionErrorBoundary";`
 - 取代：自己寫 componentDidCatch 的 class，或再多包一層 AppErrorBoundary
 - 為什麼：區域錯誤邊界：出錯的那一塊換成一句白話與「再試一次」，其他區塊與編輯中的內容不卸載；`resetKeys` 在使用者換筆記、頁面或分頁時清掉錯誤。錯誤與最外層 AppErrorBoundary 走同一個 reportRenderError。包在接縫上（模組畫面的共同入口 SecondaryLensOutlet、筆記頁三欄、OwnerViewPane），不要每個模組各包一次。
+
+### 開機外殼裡用到才載入、少了也能用的小部分（裝置提示、筆記「⋯」選單），檔案不在這台裝置時不要讓整個 App 變錯誤畫面
+
+- 入口：`frontend/src/components/OptionalPartBoundary.tsx`（`default`、`missingPartMessage`）　項目 `optional-part-boundary`
+- 寫法：`import OptionalPartBoundary, { missingPartMessage } from "./components/OptionalPartBoundary";`
+- 取代：在 lazy 部分外面自己寫 componentDidCatch，或讓載不到的檔案一路傳到 AppErrorBoundary
+- 為什麼：只接住「檔案沒載到」：這一小塊不畫，`onMissing` 讓呼叫者關掉選單並用 `missingPartMessage()` 說一句白話（離線：還沒存到這台；連線：頁面是舊版）。其他錯誤照樣往外交給 RegionErrorBoundary／AppErrorBoundary。整塊畫面或模組畫面用 RegionErrorBoundary，不用這個。
 
 ### 做之前要再確認是本人（再輸入一次密碼；瀏覽器版按一下確認），並拿到給後端的一次性憑證
 

@@ -178,6 +178,7 @@
   .ui-modal.ui-sheet-layer { padding: 0; }
   .ui-modal.ui-sheet-layer[open] { align-items: flex-end; justify-content: center; }
   .ui-modal.ui-sheet-layer > .ui-sheet {
+    --ui-sheet-transition: margin-bottom, max-height, padding-bottom;
     /* The bottom sits on the keyboard's top edge; the height is what is left above it. */
     --ui-sheet-room: min(var(--ui-sheet-max-height), calc(100dvh - var(--kb-inset, 0px) - var(--ui-sheet-gap-top)));
     box-sizing: border-box;
@@ -239,18 +240,27 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
 .ui-sheet-dock[data-height="bar"] > .ui-sheet-handle { height: 14px; }
 .ui-sheet-dock[data-height="bar"] > .ui-sheet-handle::before { top: 6px; }
 .ui-sheet-dock[data-height="half"] { height: min(50dvh, var(--ui-dock-room)); }
-.ui-sheet-dock[data-height="full"], .ui-sheet-dock[data-typing]:not([data-height="bar"]) { height: var(--ui-dock-room); }
+.ui-sheet-dock[data-height="full"] { height: var(--ui-dock-room); }
+/* Keep room for the note, with enough space for a multiline question on short screens. */
+.ui-sheet-dock[data-height="half"][data-typing] { height: min(var(--ui-dock-room), max(210px, calc(var(--ui-dock-room) * .45))); }
 .ui-sheet-dock__bar { display: flex; align-items: center; gap: var(--ac-space-2); min-height: 44px; padding: 0 var(--ac-space-2) 0 var(--ac-space-5); }
 .ui-sheet-dock__body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .ui-sheet-dock__body[hidden] { display: none; }
 /* It rises in like the other sheets when it first shows, and grows between heights; the bar's height is its content
    (auto), so the height change from the bar needs keyword interpolation to animate at all. */
 @media (prefers-reduced-motion: no-preference) {
+  .ui-sheet-dock, .ui-modal.ui-sheet-layer > .ui-sheet {
+    transition-property: var(--ui-sheet-transition, none);
+    transition-duration: var(--ac-duration-panel);
+    transition-timing-function: var(--onden-motion-ease);
+  }
   .ui-sheet-dock {
     interpolate-size: allow-keywords;
     animation: var(--ui-sheet-animation);
-    transition: height var(--ac-duration-panel) var(--onden-motion-ease), transform var(--ac-duration-panel) var(--onden-motion-ease);
+    transition-property: height, transform;
   }
+  /* Move both edges together when the keyboard opens. The collapsed bar tracks the editor directly. */
+  .ui-sheet-dock:not([data-height="bar"]), body:not(:has([data-keyboard-bar])) .ui-sheet-dock { transition-property: height, transform, bottom; }
 }
 
 /* After the phone block, which sets the animation at the same specificity. */
@@ -346,6 +356,15 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
   outline: none;
 }
 .pane-resizer--sidebar { right: 0; }
+.pane-resizer[data-preview] > .pane-resizer-preview {
+  position: fixed;
+  pointer-events: none;
+  left: var(--pane-preview-x);
+  inset-block: 48px 0;
+  width: 2px;
+  background: var(--ac-accent);
+  z-index: var(--z-floating-panel);
+}
 /* The line the handle shows touches the pane's border (measured: it sat 2px away from it in the sidebar and 4px in the info
    pane, so a second line appeared beside the divider while dragging). Both panes clip at the border's inner edge, so the line
    lies against it, not over it. */

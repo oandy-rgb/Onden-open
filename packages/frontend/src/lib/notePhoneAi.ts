@@ -28,6 +28,11 @@ export function toggleNoteAi(noteId: string): void {
   else set({ noteId, height: "bar", dismissed: false });
 }
 
+/** Only a local edit in this note yields the half panel; scrolling and full screen are deliberate. */
+export function yieldNoteAiToEdit(noteId: string): void {
+  if (state?.noteId === noteId && state.height === "half") setNoteAiHeight(noteId, "bar");
+}
+
 export function setNoteAiHeight(noteId: string, height: NoteAiHeight): void {
   set({ noteId, height, dismissed: false });
 }

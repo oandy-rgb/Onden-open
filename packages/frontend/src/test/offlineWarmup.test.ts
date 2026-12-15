@@ -85,7 +85,7 @@ describe("offline warm-up of the main screens", () => {
   it("covers every part the boot-loaded screens load on use (offline, a missing one took the whole app down)", () => {
     const text = OFFLINE_SCREENS.map((f) => f.toString()).join("\n");
     const boot = readFileSync(resolve(__dirname, "../components/workspace/bootHooks.ts"), "utf8");
-    const screens = [...boot.matchAll(/import\("\.\.\/([^"]+)"\)/g)].map((m) => m[1]!);
+    const screens = [...boot.matchAll(/import\("\.\.\/(?!\.\.\/)([^"]+)"\)/g)].map((m) => m[1]!);
     expect(screens).toEqual(expect.arrayContaining(["KnowledgeWorkspace", "NodeInspector"]));
     let parts = 0;
     for (const screen of screens) {

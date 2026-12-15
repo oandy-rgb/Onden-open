@@ -21,6 +21,21 @@ vi.mock("../lib/localDb", () => ({
   removeAttribute: vi.fn(async () => null),
 }));
 
+// Between the server's answer and the local copy, an accepted save loads and runs the refused-copy check
+// (writeRecovery.settleAcceptedSave): in the app a chunk fetch and a storage removal, in vitest a module load whose
+// time depends on the machine and on which test loaded it first. Made slow here on every save, so a test that counts
+// timer ticks instead of awaiting the save fails on every run and in every order, not on 4 in 5.
+vi.mock("../lib/data/refusedValueSettle", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/data/refusedValueSettle")>();
+  return {
+    ...real,
+    dropRefusedCopies: async (path: string, value: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return real.dropRefusedCopies(path, value);
+    },
+  };
+});
+
 import { ApiError } from "../lib/api";
 import { addPendingWrite, upsertAttribute as upsertAttributeLocal, clearPendingWrite, getPendingWrites } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";
@@ -179,9 +194,10 @@ describe("saveInk base", () => {
   it("the local copy takes what the server stored (the merge)", async () => {
     const merged = JSON.stringify({ ...drawn, strokes: [S1, { ...S1, id: "s2" }] });
     apiMock.mockResolvedValueOnce({ key: "ink_data", value: merged, value_type: "text" });
-    saveInk("node-1", drawn, PAGE);
-    await flush();
-    await flush();
+    // Awaited, not a count of ticks: the steps between the answer and the local copy (the refused-copy check above)
+    // are the save's own, and its result is given once the local copy holds the merge.
+    const result = await saveInk("node-1", drawn, PAGE);
+    expect(result).toMatchObject({ status: "synced", stored: merged });
     expect(vi.mocked(upsertAttributeLocal).mock.calls.map((call) => call[2])).toEqual([JSON.stringify(drawn), merged]);
   });
 

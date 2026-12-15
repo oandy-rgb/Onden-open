@@ -5560,6 +5560,24 @@
       "why": "區域錯誤邊界：出錯的那一塊換成一句白話與「再試一次」，其他區塊與編輯中的內容不卸載；`resetKeys` 在使用者換筆記、頁面或分頁時清掉錯誤。錯誤與最外層 AppErrorBoundary 走同一個 reportRenderError。包在接縫上（模組畫面的共同入口 SecondaryLensOutlet、筆記頁三欄、OwnerViewPane），不要每個模組各包一次。"
     },
     {
+      "id": "optional-part-boundary",
+      "need": "開機外殼裡用到才載入、少了也能用的小部分（裝置提示、筆記「⋯」選單），檔案不在這台裝置時不要讓整個 App 變錯誤畫面",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/components/OptionalPartBoundary.tsx",
+          "exports": [
+            "default",
+            "missingPartMessage"
+          ]
+        }
+      ],
+      "use": "import OptionalPartBoundary, { missingPartMessage } from \"./components/OptionalPartBoundary\";",
+      "replaces": "在 lazy 部分外面自己寫 componentDidCatch，或讓載不到的檔案一路傳到 AppErrorBoundary",
+      "rules": [],
+      "why": "只接住「檔案沒載到」：這一小塊不畫，`onMissing` 讓呼叫者關掉選單並用 `missingPartMessage()` 說一句白話（離線：還沒存到這台；連線：頁面是舊版）。其他錯誤照樣往外交給 RegionErrorBoundary／AppErrorBoundary。整塊畫面或模組畫面用 RegionErrorBoundary，不用這個。"
+    },
+    {
       "id": "latest-read-only",
       "need": "清單依篩選或來源重新讀取時，慢回來的舊回應不能蓋掉新回應",
       "area": "共用邏輯",

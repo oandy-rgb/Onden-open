@@ -26,7 +26,7 @@ const clean = { stray: [], stale: [] };
 // Lines per file that still say "(s)"; only shrinks. Migrate a file to tn, then lower or drop its line.
 // ratchet:list PLURAL_SUFFIX_BASELINE
 const PLURAL_SUFFIX_BASELINE: Record<string, number> = {
-  "components/DeviceNotices.tsx": 2,
+  "components/DeviceNotices.tsx": 1,
   "components/InboxReview.tsx": 2,
   "components/KnowledgeWorkspace.tsx": 2,
   "components/TagDeleteConfirm.tsx": 6,

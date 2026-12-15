@@ -6,12 +6,13 @@
 // 1280px: the AI is the right panel's tab, the composer at its bottom, the same conversation.
 // The AI service is a stand-in: the page's /api/ai/panel-chat* calls are answered here (the browser app has no AI role),
 // as an AI that connects by itself (no streaming): the question waits, then the test answers it. Nothing else is faked.
-// The window is a 400×800 phone-sized touch window, not a phone: the on-screen keyboard is not emulated.
+// 400×800 touch window, not a phone. Only the keyboard's visual viewport resize is simulated.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
+import { keyboard, measurePanelMotion } from "./helpers/panelMotion.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -31,7 +32,9 @@ const STAND_IN = () => {
   window.__ai = state;
   window.__answer = (reply) => { const last = state.turns[state.turns.length - 1]; last.status = "completed"; last.reply = reply; };
   const roles = { roles: [{ actor_id: "r1", handle: "ai", name: "小助手", default_runtime: "mcp", reason: null, model_name: null,
-    runtimes: [{ kind: "mcp", available: true, unavailable_reason: null }] }] };
+    runtimes: [{ kind: "mcp", available: true, unavailable_reason: null }] },
+    { actor_id: 'r2', handle: 'math', name: '數學助教', default_runtime: 'api', reason: null, model_name: 'vision-test',
+      runtimes: [{ kind: 'api', available: true, unavailable_reason: null }] }] };
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   let real = window.fetch;
   Object.defineProperty(window, "fetch", {
@@ -45,8 +48,10 @@ const STAND_IN = () => {
           if (url.pathname.endsWith("/roles")) return Promise.resolve(json(roles));
           if (method === "POST") {
             const body = JSON.parse(init.body);
+            state.lastImage = body.image_jpeg;
+            state.lastRole = body.agent_actor_id;
             state.turns.push({ session_id: `s${++state.n}`, text: body.text, status: "queued", fail_code: null, reply: null, runtime: "mcp", agent_name: "小助手",
-              created_at: new Date().toISOString(), scope: { notes: [], tags: [] }, sources: [], suggestions: { pending: 0, accepted: 0, rejected: 0 }, pending: [] });
+              created_at: new Date().toISOString(), answerer_seen_at: new Date().toISOString(), scope: { notes: [], tags: [] }, sources: [], suggestions: { pending: 0, accepted: 0, rejected: 0 }, pending: [] });
             return Promise.resolve(json({ session_id: `s${state.n}`, created: true }));
           }
           return Promise.resolve(json({ turns: state.turns }));
@@ -100,6 +105,15 @@ async function checkThreadArea(page, name, aboveSelector) {
 const dock = (page) => page.locator(".ui-sheet-dock");
 const height = (page) => dock(page).getAttribute("data-height").catch(() => null);
 
+// A correct final position can hide a round trip. Sample from before the tap through settling.
+function measureMotion(page, label, action, appears = false) {
+  return measurePanelMotion(page, check, label, {
+    note: { selector: '.md-editor-cm .cm-line', fixed: true },
+    panel: { selector: '.ui-sheet-dock', appears },
+    input: { selector: '.note-ai-input', appears },
+  }, action);
+}
+
 // ── 400px ─────────────────────────────────────────────────────────────────────
 try {
   const { page, context, errors, shot } = await open({ width: 400, height: 800 }, "phone", true);
@@ -107,8 +121,10 @@ try {
   check("the ✦ button is in the note's top bar, not in a menu", await aiButton.isVisible() && await page.locator(".note-actions").getByRole("button", { name: "問 AI 這則筆記" }).count() === 1);
   check("no panel yet: the bar exists only after it was opened", await dock(page).count() === 0);
   await shot("0-note");
-  await aiButton.tap();
-  await dock(page).waitFor({ timeout: 30_000 });
+  await measureMotion(page, 'tap AI', async () => {
+    await aiButton.tap();
+    await dock(page).waitFor({ timeout: 30_000 });
+  }, true);
   check("it opens at half height", (await height(page)) === "half");
   const box = await dock(page).boundingBox();
   const title = await page.locator(".obsidian-title-input").first().boundingBox();
@@ -146,10 +162,37 @@ try {
 
   await dock(page).locator(".phone-ai-bar-open").tap();
   await page.waitForTimeout(400);
-  await dock(page).getByRole("textbox", { name: "問 AI" }).fill("給我完整建議");
+  const composer = dock(page).getByRole("textbox", { name: "問 AI" });
+  await measureMotion(page, 'tap AI input', async () => {
+    await composer.tap();
+    await keyboard(page, true);
+  });
+  const raised = await dock(page).boundingBox();
+  const line = await page.locator('.md-editor-cm .cm-line').first().boundingBox();
+  check('the first note line stays visible above the composer', raised.y >= line.y + line.height && Math.abs(raised.y + raised.height - 500) <= 2, `panel ${raised.y}, line bottom ${line.y + line.height}`);
+  await shot('keyboard-up');
+  await measureMotion(page, 'hide keyboard', () => keyboard(page, false));
+  check('the half panel returns to its original position', Math.abs((await dock(page).boundingBox()).y - box.y) <= 2);
+  await composer.fill('草稿');
+  await editor.tap();
+  check('moving focus alone preserves the half panel', await height(page) === 'half');
+  await page.keyboard.insertText('續寫');
+  await page.waitForFunction(() => document.querySelector('.ui-sheet-dock')?.dataset.height === 'bar', null, { timeout: 3000 });
+  check('editing keeps the note focused and puts the draft in the bar', await editor.evaluate(el => el === document.activeElement) && await composer.inputValue() === '草稿');
+  await dock(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  await composer.tap();
+  await page.waitForFunction(() => !document.querySelector('[data-keyboard-bar]'));
+  await composer.fill('草稿續寫');
+  check('one tap edits the question in place', await height(page) === 'bar' && await composer.evaluate(el => el === document.activeElement));
+  await shot('bar-draft');
+  await dock(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  await dock(page).locator('.phone-ai-bar-open').tap();
+  check('editing yields to the note and reopening preserves the draft', await composer.inputValue() === '草稿續寫');
+  await composer.fill("給我完整建議");
   await dock(page).getByRole("button", { name: "送出問題" }).tap();
   await dock(page).getByText("等你的電腦來接這個問題…").waitFor({ timeout: 15_000 });
   await page.evaluate((reply) => window.__answer(reply), LONG);
+  check('a successful question releases the input', await composer.evaluate(el => el !== document.activeElement));
   await dock(page).getByText("成建議，讓你逐項審核").waitFor({ timeout: 15_000 });
   await page.waitForTimeout(300);
   await checkThreadArea(page, "phone half", ".ui-sheet-header");
@@ -170,14 +213,31 @@ try {
 
   // Drag the handle: up from the bar to half, to full, and back down.
   const drag = async (dy) => {
+    // Esc updates data-height before the handle reaches its new hit target.
+    await dock(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
     const handle = await dock(page).locator(".ui-sheet-handle").boundingBox();
     const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
     await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + dy, { steps: 6 }); await page.mouse.up();
-    await page.waitForTimeout(350); // the height settles (0.16s) before the next drag measures the handle
   };
   await drag(-80); check("dragging the handle up: bar → half", (await height(page)) === "half");
   await drag(-80); check("dragging up again: half → full", (await height(page)) === "full");
   await drag(80); await drag(80); check("dragging down twice: back to the bar", (await height(page)) === "bar");
+  await dock(page).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  await measureMotion(page, 'type in bar', async () => {
+    await composer.tap();
+    await keyboard(page, true);
+  });
+  await composer.fill('1/2 https://example.org');
+  check('fractions and links do not open commands', !await page.locator('.note-ai-commands').count());
+  await composer.fill('直接從底部提問 /角色');
+  await page.getByRole('option', { name: /數學助教/ }).waitFor({ timeout: 5000 });
+  await shot('bar-commands');
+  await page.getByRole('option', { name: /小助手/ }).tap();
+  check('phone command keeps the question', (await composer.inputValue()).trim() === '直接從底部提問');
+  await dock(page).getByRole('button', { name: '送出問題' }).tap();
+  await page.waitForFunction(() => window.__ai.turns.at(-1)?.text === '直接從底部提問', null, {timeout: 5000});
+  await keyboard(page, false);
+  check('the bar sends without expanding', await height(page) === 'bar' && await composer.inputValue() === '');
 
   // System Back (the browser's close request, which Playwright cannot send) is covered in src/test/phoneAiPanel.test.tsx.
 
@@ -204,10 +264,11 @@ try {
   await page.evaluate(() => window.__answer("沒有找到相關的筆記。"));
   await page.getByText("沒有找到相關的筆記。").waitFor({ timeout: 15_000 });
   await shot("1-answered");
-  await page.getByRole("textbox", { name: "問 AI" }).fill("給我完整建議");
+  await page.getByRole("textbox", { name: "問 AI" }).fill("為什麼這組方程有解，卻不唯一？");
   await page.keyboard.press("Enter");
   await page.getByText("等你的電腦來接這個問題…").waitFor({ timeout: 15_000 });
-  await page.evaluate((reply) => window.__answer(reply), LONG);
+  const lesson = `## 先看主元的位置\n\n矩陣有 **兩個主元**，所以 $\\operatorname{rank}(A)=2$。第三欄沒有主元，對應一個自由變數。\n\n$$\nA x = b, \\qquad x = (1,0,1)^T\n$$\n\n### 為什麼解不唯一？\n\n- **有解**：$b$ 在 $A$ 的行空間（column space）裡。\n- **不唯一**：三個未知數，只有兩個主元。\n\n`;
+  await page.evaluate((reply) => window.__answer(reply), lesson + LONG);
   await page.getByText("成建議，讓你逐項審核").waitFor({ timeout: 15_000 });
   await page.waitForTimeout(300);
   const width = (await page.locator(".info-panel").boundingBox()).width;
@@ -215,10 +276,49 @@ try {
   await checkThreadArea(page, "desktop side panel", ".info-panel-tabs");
   check("the answer is drawn as Markdown (heading, bold, list), not as typed", await page.locator(".note-ai-text h2").count() > 0 && await page.locator(".note-ai-text strong").count() > 0 && await page.locator(".note-ai-text li").count() >= 14 && !(await page.locator(".note-ai-text").last().innerText()).includes("**"));
   await shot("2-long-answer");
+  const field = page.getByRole("textbox", { name: "問 AI" });
+  const draft = '主元告訴你秩和自由變數，自由變數告訴你維度，座標只是用哪組基底描述。';
+  await field.fill(draft);
+  await shot('3-math-draft');
+  const png = await page.locator('.note-ai-text').last().locator('h2').first().screenshot();
+  const choosing = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '資料來源與指令' }).click();
+  await shot('sources');
+  await page.getByRole('option', { name: '加入圖片' }).click();
+  await (await choosing).setFiles({ name: 'question.png', mimeType: 'image/png', buffer: png });
+  const thumbnail = page.getByRole('img', { name: '已加入的圖片' });
+  await thumbnail.waitFor({ timeout: 5000 });
+  await shot('4-image');
+  await page.getByRole('button', { name: '移除圖片' }).click();
+  check('removing an attachment preserves the unsent question', await thumbnail.count() === 0 && await field.inputValue() === draft);
+  await field.focus();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
+  const before = await metrics();
+  for (let i = 0; i < 24; i++) await page.keyboard.press('Backspace');
+  const after = await metrics();
+  check('continuous deletion keeps the expected prefix and caret', await field.inputValue() === draft.slice(0, -24) &&
+    await field.evaluate(el => document.activeElement === el && el.selectionStart === el.value.length && el.selectionEnd === el.value.length));
+  const layouts = after.LayoutCount - before.LayoutCount;
+  check('deleting does not force a second layout per key', layouts < 48, `${layouts} layouts, ${Math.round((after.ScriptDuration - before.ScriptDuration) * 1000)}ms script for 24 deletions`);
   await page.getByRole("textbox", { name: "問 AI" }).fill("再問一個");
+  await field.evaluate(async (el, data) => {
+    const clipboardData = new DataTransfer();
+    const blob = new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], { type: 'image/png' });
+    clipboardData.items.add(new File([blob], 'pasted.png', { type: 'image/png' }));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, png.toString('base64'));
+  await thumbnail.waitFor({ timeout: 5000 });
+  await field.fill('再問一個 /model');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  check('switching the role keeps the draft and image without sending', (await field.inputValue()).trim() === '再問一個' && await thumbnail.count() === 1 && await page.evaluate(() => window.__ai.n === 2));
   await page.keyboard.press("Enter");
-  await page.getByText("再問一個").first().waitFor({ timeout: 15_000 });
+  await page.locator('.note-ai-question').filter({ hasText: '再問一個' }).waitFor({ timeout: 15_000 });
   check("Enter sends on a keyboard device", await page.getByText("再問一個").count() > 0);
+  check('question uses selected role', await page.evaluate(() => window.__ai.lastRole === 'r2'));
+  check('pasted screenshot reaches the question as JPEG and clears after sending', await page.evaluate(() => window.__ai.lastImage?.startsWith('/9j/')) && await thumbnail.count() === 0);
   check("no engine name is shown next to the hint (no MCP)", !(await page.locator(".info-panel").innerText()).includes("MCP"));
   check("no page errors (1280px)", errors.length === 0, errors.join(" | "));
   await context.close();

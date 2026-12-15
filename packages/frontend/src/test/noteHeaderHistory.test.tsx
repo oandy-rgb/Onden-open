@@ -9,6 +9,9 @@ import OverviewEditorHost from "../components/OverviewEditorHost";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
+import { loadNoteActionsMenu } from "./helpers/lazyShellParts";
+
+beforeAll(loadNoteActionsMenu);
 // History rows read the session; the real store keeps a 1 s unmount timer that can outlive the test environment.
 vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));
 

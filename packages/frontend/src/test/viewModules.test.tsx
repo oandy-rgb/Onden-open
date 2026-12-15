@@ -2,13 +2,13 @@
 // every built-in view, whatever the workspace has turned on; a view module
 // asks for its one field, which the new view stores. The calendar / cards use the
 // field chosen for them before guessing.
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { useState } from "react";
-import { fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Suspense, useState } from "react";
+import { cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { LayoutDashboard } from "lucide-react";
 import AddViewPanel from "../components/viewTabs/AddViewPanel";
 import { useAddView, type AddViewSource } from "../components/viewTabs/useAddView";
-import { layoutChoices, type LayoutChoice } from "../components/collections";
+import { layoutChoices, loadLayoutChooser, type LayoutChoice } from "../components/collections";
 import { usePopover } from "../components/ui";
 import { calendarDateField } from "../components/viewLayoutKit";
 import ModuleLibrary from "../components/ModuleLibrary";
@@ -44,6 +44,14 @@ function menu({ offerWhiteboard, ...props }: PanelProps = {}) {
   render(<Harness source={{ choices, fields, ownerKind: "tag", busy: false, add, ...props }} />);
   return { add, panel: screen.getByRole("dialog", { name: "Add a view" }) };
 }
+// The chooser in the panel loads on use (collections loadLayoutChooser): drawn once here, it draws at once below.
+// Its module is imported first (a cold load, slow on a busy machine), so findByRole waits for the drawing only.
+beforeAll(async () => {
+  await loadLayoutChooser();
+  render(<Suspense fallback={null}><Harness source={{ choices: layoutChoices(), fields, ownerKind: "tag", busy: false, add: async () => {} }} /></Suspense>);
+  await screen.findByRole("button", { name: "Table" });
+  cleanup();
+});
 
 describe("「＋」 in the tab row", () => {
   it("offers every built-in view, whatever the workspace has turned on", () => {

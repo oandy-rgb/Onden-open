@@ -1,6 +1,7 @@
 import { useT } from "../../lib/i18n";
 import { Popover, type PopoverState } from "../ui";
-import { LayoutChooser } from "../collections";
+import { loadLayoutChooser } from "../collections";
+import { lazyWithReload } from "../../lib/lazyWithReload";
 import type { AddViewSource } from "./useAddView";
 
 // The panel behind 「＋」 in the tab row: the ways of seeing the page —
@@ -10,6 +11,8 @@ import type { AddViewSource } from "./useAddView";
 // collections' LayoutChooser, the same step 「⚙」 shows when a view's layout
 // is changed. A view is added at once, placed by the field the chooser already has a default for (a date, a cover,
 // a select field); only a board with nothing to split by stops at its explanation, with a button that adds one.
+
+const LayoutChooser = lazyWithReload(loadLayoutChooser);
 
 type Props = {
   popover: PopoverState<HTMLElement>;

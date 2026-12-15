@@ -35,9 +35,16 @@ function markDbExists(): Promise<boolean> {
 }
 
 /** A saved copy of the notes exists in this browser now. Cheap to call again; a failure of either place is not an error. */
-export async function markNotesKept(): Promise<void> {
+async function markNotesKept(): Promise<void> {
   if (getPref(PREFS.trialHadNotes) !== "1") setPref(PREFS.trialHadNotes, "1");
   try { if (typeof indexedDB !== "undefined") await createMarkDb(); } catch { /* the other mark is still there */ }
+}
+
+/** Like `markNotesKept`, but only once the person has notes of their own in the copy: a copy holding nothing but the samples
+ *  loses nothing the person made, so its absence later must not be reported as lost notes. `ownNotes` reads the copy. */
+export async function markNotesKeptWhenPersonal(ownNotes: () => Promise<number>): Promise<void> {
+  if (getPref(PREFS.trialHadNotes) === "1") return;
+  try { if ((await ownNotes()) > 0) await markNotesKept(); } catch { /* asked again at the next save */ }
 }
 
 /** The worker started from the packaged database: was there a saved copy before (either mark says yes)? */

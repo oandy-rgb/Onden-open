@@ -449,9 +449,9 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     // A sidecar that says it inflates to 100 MB (a zip bomb, or just too big).
     expect(await refusal(rawZip([{ name: ".onden/manifest.json", data: manifest },
       { name: `.onden/notes/${randomUUID()}.json`, data: "{}", deflate: true, declaredSize: 100 * 1024 * 1024 }]))).toEqual([400, "entry_too_large"]);
-    // An attachment that inflates far past its compressed size.
+    // An attachment that says it inflates past its type's cap (a compressed blank image is fine: backupZipBudget.test.ts).
     expect(await refusal(rawZip([{ name: ".onden/manifest.json", data: manifest },
-      { name: "attachments/0123456789abcdef0123456789abcdef.png", data: Buffer.alloc(4 * 1024 * 1024), deflate: true }]))).toEqual([400, "entry_too_large"]);
+      { name: "attachments/0123456789abcdef0123456789abcdef.png", data: Buffer.alloc(1024), deflate: true, declaredSize: 4 * 1024 ** 3 - 1 }]))).toEqual([400, "entry_too_large"]);
     // Over the transport cap: by its declared length, and by what arrives.
     const big = await app(solo).request("/api/backup/restore/upload", { method: "POST", headers: { "content-length": String(17 * 1024 ** 3) }, body: "x" });
     expect(big.status).toBe(413);

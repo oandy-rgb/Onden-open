@@ -308,14 +308,44 @@ describe("when nobody can answer", () => {
     expect(screen.queryByRole("button", { name: "Send question" })).toBeNull();
   });
 
-  it("「打開 AI 設定」 opens the page of the space this note is in, not the list of all spaces", async () => {
+  it("「打開 AI 設定」 with no AI set up opens Settings › AI", async () => {
     roles = { roles: [] };
+    const opened: string[] = [];
+    const hear = (event: Event) => opened.push((event as CustomEvent<string>).detail);
+    window.addEventListener("onden:open-settings", hear);
+    try {
+      mount();
+      await screen.findByText(/No AI is set up yet/);
+      fireEvent.click(screen.getByRole("button", { name: "Open AI settings" }));
+      expect(opened).toEqual(["ai"]);
+    } finally {
+      window.removeEventListener("onden:open-settings", hear);
+    }
+  });
+
+  it("an AI that cannot write in this note's space opens the page of that space instead", async () => {
+    roles = { roles: [{ ...ROLES.roles[0]!, reason: "agent_cannot_write" }] };
     spaceFilterStore.clear();
+    const opened: string[] = [];
+    const hear = (event: Event) => opened.push((event as CustomEvent<string>).detail);
+    window.addEventListener("onden:open-settings", hear);
+    try {
+      mount();
+      await screen.findByText(/can't write in this note's space/);
+      fireEvent.click(screen.getByRole("button", { name: "Open AI settings" }));
+      expect(opened).toEqual(["spaces"]);
+      expect(spaceFilterStore.get()).toBe("sp");
+    } finally {
+      window.removeEventListener("onden:open-settings", hear);
+      spaceFilterStore.clear();
+    }
+  });
+
+  it("someone else's AI: says only its owner can hand it work, and offers no settings page that could not change that", async () => {
+    roles = { roles: [{ ...ROLES.roles[0]!, reason: "not_agents_owner" }] };
     mount();
-    await screen.findByText(/No AI is set up yet/);
-    fireEvent.click(screen.getByRole("button", { name: "Open AI settings" }));
-    expect(spaceFilterStore.get()).toBe("sp");
-    spaceFilterStore.clear();
+    expect(await screen.findByText(/Only the owner of this AI/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open AI settings" })).toBeNull();
   });
 
   it("a role whose only way is unavailable says why in the settings' words", async () => {

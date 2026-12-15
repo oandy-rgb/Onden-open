@@ -1,4 +1,5 @@
-// The settings sheet of one task: a circle that finishes it, its title, where it lives, 何時做 as
+// The settings sheet of one task: the shared header row (「任務」 and a ✕ that only closes), then a circle that
+// finishes it and its title, where it lives, 何時做 as
 // pills, then one row each for 時間 / 截止 / 重複 / 提醒. A row shows what is set (grey 「未設定」
 // when nothing is) and opens its choices on a tap, one row at a time. Every pill is one write through
 // `actions.change`; the page moves the task to its tab as the row updates.
@@ -6,7 +7,7 @@
 import { useDismiss } from "../../hooks/useEscapeKey";
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { DatePicker, Pressable, Select, Sheet, TextField, SearchField, TimeField } from "../../components/ui";
+import { DatePicker, Pressable, Select, Sheet, SheetHeader, TextField, SearchField, TimeField } from "../../components/ui";
 import { ChoiceRow as Row } from "./ChoiceRow";
 import { requestFocus } from "../../lib/focus";
 import { useT } from "../../lib/i18n";
@@ -129,8 +130,10 @@ export default function TaskSheet({ task, today, notes, actions, onClose }: Prop
 
   return (
     <Sheet label={t("Edit {title}", { title: task.title })} className="tk-sheet-layer" onClose={onClose} cardClassName="tk-sheet" initialFocus="dialog">
+      <SheetHeader title={t("Task")} onClose={onClose} />
       <div className="tk-sheet-top">
-        <Pressable type="button" className="tk-box" aria-label={t("Complete")} onClick={() => { actions.complete(task); onClose(); }}>
+        {/* The circle finishes the task; the header's ✕ only closes the sheet. Two different things, two different names. */}
+        <Pressable type="button" className="tk-box" aria-label={t("Mark as done")} title={t("Mark as done")} onClick={() => { actions.complete(task); onClose(); }}>
           <span className="tk-box-mark" aria-hidden />
         </Pressable>
         <TextField

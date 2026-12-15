@@ -13,6 +13,7 @@ export const INFO_AI_ZH_TW: Record<string, string> = {
   "Who answers": "由誰回答",
   "No AI can answer": "沒有可以回答的 AI",
   "Open AI settings": "打開 AI 設定",
+  "Check Settings › AI": "到設定 › AI 檢查",
   "A question to the AI": "問 AI 的問題",
   "Stopped.": "已停止。",
   "paragraph": "段落",

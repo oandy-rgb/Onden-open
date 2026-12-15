@@ -247,7 +247,7 @@ export function createCodexAdapter({ command = "codex", env = process.env } = {}
       const auth = await runToEnd(exe, ["login", "status"], { env });
       return auth.error === null && auth.code !== 0 && /not logged in|login|sign in|unauthenticated/i.test(`${auth.out}\n${auth.err}`);
     },
-    answer: (exe, { system, prompt, mcpUrl, sessionKey, deadline, signal, onOutput }) =>
+    answer: (exe, { system, prompt, jpeg, mcpUrl, sessionKey, deadline, signal, onOutput }) =>
       withIsolatedRunDir(({ work, configDir }) => withMcpAuthProxy(mcpUrl, sessionKey, async (proxyUrl) => {
         const codexHome = join(configDir, "codex-home");
         await mkdir(codexHome, { mode: 0o700 });
@@ -260,9 +260,15 @@ export function createCodexAdapter({ command = "codex", env = process.env } = {}
         await writeFile(configFile, codexConfigToml({ mcpUrl: proxyUrl, instructionsFile, serverName }), { mode: 0o600 });
         await chmod(configFile, 0o600);
 
+        const args = codexArgs();
+        if (jpeg) {
+          const picture = join(configDir, "question.jpg");
+          await writeFile(picture, Buffer.from(jpeg, "base64"), { mode: 0o600 });
+          args.splice(args.length - 1, 0, "--image", picture);
+        }
         const result = await spawnBounded({
           exe,
-          args: codexArgs(),
+          args,
           cwd: work,
           env: childEnvironment(env, { CODEX_HOME: codexHome }),
           stdin: prompt,

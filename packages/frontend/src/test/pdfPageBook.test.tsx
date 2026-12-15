@@ -195,9 +195,13 @@ describe("only the pages near the screen draw", () => {
     setNear(sheet(1), true);
     await settlePdf();
     await runTimers();
-    const sharp = fakePdf.renders.find((r) => r.page === 1)!.scale;
     const cheap = fakePdf.renders.find((r) => r.page === 2)!.scale;
     expect(fakePdf.renders.map((r) => r.page).sort()).toEqual([1, 2, 3, 4]);
+    expect(sheet(1).querySelector('[data-pdf-picture="cheap"]')).not.toBeNull();
+    await runTimers();
+    const sharp = 2;
+    expect(fakePdf.renders.filter((r) => r.page === 1).map((r) => r.scale)).toEqual([cheap, sharp]);
+    expect(sheet(1).querySelector('[data-pdf-picture="sharp"]')).not.toBeNull();
     expect(cheap).toBeCloseTo(sharp / 4, 5); // half a canvas pixel per CSS pixel instead of two
     expect(fakePdf.textLayers).toEqual([1]); // the text only where it is near
     expect(sheet(5).querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(0);

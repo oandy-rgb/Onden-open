@@ -9,7 +9,7 @@ import { dismissNoteAi, setNoteAiHeight, useNoteAiPanel } from "../../lib/notePh
 import { useDismiss } from "../../hooks/useEscapeKey";
 import { useNowMs } from "../../hooks/useNowMs";
 import { Button, DockedSheet, Pressable, SheetHeader, type SheetDockHeight } from "../ui";
-import { NoteAiConversation } from "./NoteAiConversation";
+import { NoteAiConversation, QuestionBox } from "./NoteAiConversation";
 import { useNoteAi } from "./useNoteAi";
 import "./NoteAiConversation.css";
 
@@ -66,10 +66,11 @@ export default function PhoneAiPanel({ node, onSelectNode }: { node: ContentNode
         height, onHeightChange: change,
         bar: (
           <div className="phone-ai-bar" data-pending={pending || undefined}>
-            <Pressable className="phone-ai-bar-open" onClick={() => change("half")}>
+            <Pressable className="phone-ai-bar-open" aria-label={t("Expand AI conversation")} onClick={() => change("half")}>
               <Sparkles size={16} className="phone-ai-bar-icon" aria-hidden="true" />
-              <span className={quiet ? "phone-ai-bar-text phone-ai-bar-text--quiet" : "phone-ai-bar-text"} role="status">{line}</span>
+              <span className={chat.entry.blocked ? "phone-ai-bar-text" : "phone-ai-bar-text u-sr-only"} role="status">{line}</span>
             </Pressable>
+            <QuestionBox node={node} chat={chat} placeholder={quiet ? t("Ask the AI") : `${t("Ask the AI")} · ${line}`} />
             {!pending && (
               <Button variant="icon" size="sm" aria-label={t("Hide the AI bar")} title={t("Hide the AI bar")} onClick={() => dismissNoteAi(node.id)}>
                 <X size={16} aria-hidden="true" />
@@ -80,7 +81,7 @@ export default function PhoneAiPanel({ node, onSelectNode }: { node: ContentNode
       }}>
       <SheetHeader title={aiLabel()} onClose={() => change("bar")} actions={sizeToggle} />
       <div className="phone-ai-body">
-        <NoteAiConversation node={node} ai={ai} onSelectNode={onSelectNode} onRevealNote={() => change("bar")} />
+        <NoteAiConversation node={node} ai={ai} collapsed={height === "bar"} onSelectNode={onSelectNode} onRevealNote={() => change("bar")} />
       </div>
     </DockedSheet>
   );

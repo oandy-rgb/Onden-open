@@ -36,6 +36,9 @@ export type WorkerClient = {
   joinFile(file: Blob, onProgress: (readBytes: number, totalBytes: number) => void): Promise<JoinFileResult>;
   onSaveState(listener: (state: BridgeSaveState) => void): () => void;
   lastSaveState(): BridgeSaveState | null;
+  /** Stop the worker now, as closing the page would: it lets go of the saved copy, and what it had not written there yet
+   *  is in its log, which the next start replays. */
+  end(): void;
 };
 
 type Pending = {
@@ -144,5 +147,6 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
     }),
     onSaveState(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     lastSaveState: () => saveState,
+    end: () => worker.terminate(),
   };
 }

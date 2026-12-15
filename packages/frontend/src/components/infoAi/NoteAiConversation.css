@@ -47,6 +47,7 @@
 .note-ai-scope-x { display: inline-flex; align-items: center; padding: var(--ac-space-1); border-radius: var(--ac-radius-lg); }
 .note-ai-compose { position: relative; display: flex; }
 .note-ai-input {
+  field-sizing: content; max-height: calc(6lh + 4px);
   width: 100%; box-sizing: border-box; resize: none; overflow-y: auto; min-height: var(--ac-control-md);
   padding: var(--ac-space-4) var(--ac-space-10) var(--ac-space-4) var(--ac-space-5); font: inherit; font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui);
 }
@@ -71,10 +72,19 @@
 .info-panel--ai > .info-panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: var(--ac-space-5); }
 /* The phone frame's panel: the conversation fills the sheet's body under its header. */
 .phone-ai-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--ac-space-6); }
+.phone-ai[data-typing][data-height="half"] .note-ai-head { display: none; }
+.phone-ai[data-typing][data-height="half"] .note-ai { gap: 0; }
+.phone-ai[data-typing] .note-ai-input { max-height: clamp(44px, calc(var(--ui-dock-room) * .15), 72px); }
+.phone-ai[data-typing] .note-ai-composer { padding-bottom: var(--ac-space-2); }
 .phone-ai-bar { display: flex; align-items: center; gap: var(--ac-space-4); flex: 1; min-width: 0; font-size: var(--ac-fs-small); }
-.phone-ai-bar-open { display: flex; align-items: center; gap: var(--ac-space-4); flex: 1; min-width: 0; min-height: 44px; text-align: left; color: var(--ac-ink); }
+.phone-ai-bar-open { display: flex; align-items: center; justify-content: center; gap: var(--ac-space-4); min-width: 44px; min-height: 44px; color: var(--ac-ink); }
+.phone-ai-bar > .note-ai-box { flex: 1; min-width: 0; }
+.phone-ai-bar .note-ai-input:not(:focus) { max-height: 44px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone-ai-bar .note-ai-input:focus { max-height: 96px; }
+.phone-ai-bar .note-ai-input::placeholder { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.phone-ai-bar .note-ai-scope-list { flex-wrap: nowrap; overflow-x: auto; }
+.phone-ai-bar .note-ai-scope-list > li { flex: none; }
 .phone-ai-bar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.phone-ai-bar-text--quiet { color: var(--ac-muted); }
 .phone-ai-bar-icon { flex: none; color: var(--ac-accent); }
 .phone-ai-bar[data-pending="true"] .phone-ai-bar-icon { animation: phone-ai-pulse 1.4s ease-in-out infinite; }
 @keyframes phone-ai-pulse { 50% { opacity: 0.35; } }

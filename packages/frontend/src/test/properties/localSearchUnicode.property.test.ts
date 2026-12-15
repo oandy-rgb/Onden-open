@@ -51,6 +51,7 @@ beforeAll(async () => {
   db.run("INSERT INTO nodes (id, source_type, node_type, title, slug, markdown) VALUES ('fixed-cafe', 'local', 'content', ?, 'fixed-cafe', ?)", ["Café 日記", "咖啡館的紀錄"]);
   db.run("INSERT INTO nodes (id, source_type, node_type, title, slug, markdown) VALUES ('fixed-tilde', 'local', 'content', ?, 'fixed-tilde', ?)", ["nightly", "\uff5dZ\u597d\u65bc\t\u0303\u5176"]);
   db.run("INSERT INTO nodes (id, source_type, node_type, title, slug, markdown) VALUES ('fixed-zwsp-mark', 'local', 'content', ?, 'fixed-zwsp-mark', ?)", ["nightly zwsp", "\u89bd\u6b0a\u200b\u0301o"]);
+  db.run("INSERT INTO nodes (id, source_type, node_type, title, slug, markdown) VALUES ('fixed-space-mark', 'local', 'content', ?, 'fixed-space-mark', ?)", ["nightly space", "\u300d\t\u80fd\u7ad9\uff1a\ud83d\udc4d\ud83c\udffd\u0301 \u0303\u300d\u3008\u3001\uff1b"]);
   disk.bytes = db.export().buffer as ArrayBuffer;
   db.close();
 });
@@ -146,6 +147,17 @@ describe("on-device search finds Chinese and Unicode text", () => {
   it.fails("FINDING nightly: a highlight of text ending in a zero-width space does not swallow the combining mark after it", async () => {
     const piece = "\u89bd\u6b0a\u200b";
     const hit = (await search(piece)).find((h) => h.id === "fixed-zwsp-mark");
+    expect(hit?.snippet).toBeTruthy();
+    for (const [s, e] of hit!.snippet!.ranges) expect(searchFold(hit!.snippet!.text.slice(s, e))).toBe(searchFold(piece));
+  });
+
+  // FINDING nightly 2026-12-08, PROPS_SEED=20261208 PROPS_RUNS=2000 (corpus note 47, from 17, length 3):
+  // typing a combining tilde + 」〈 finds the note, but the highlighted range starts one character early and
+  // also covers the space before the tilde, which was not typed. Same family as the zero-width-space finding
+  // above: the range is widened to a grapheme-cluster edge (markdown/src/snippet.ts clusterEdge) past text outside the match.
+  it.fails("FINDING nightly: a highlight of a piece starting with a combining mark does not swallow the space before it", async () => {
+    const piece = "\u0303\u300d\u3008";
+    const hit = (await search(piece)).find((h) => h.id === "fixed-space-mark");
     expect(hit?.snippet).toBeTruthy();
     for (const [s, e] of hit!.snippet!.ranges) expect(searchFold(hit!.snippet!.text.slice(s, e))).toBe(searchFold(piece));
   });

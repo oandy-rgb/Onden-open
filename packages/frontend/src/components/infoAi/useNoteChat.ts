@@ -31,7 +31,23 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
   const [loaded, setLoaded] = useState(false);
   const [pick, setPick] = useState<HandPick>({});
   const [chips, setChips] = useState<ScopeChip[]>([]);
-  const [text, setText] = useState("");
+  // Only the composer subscribes. Its two phone placements share a draft,
+  // without re-rendering every answer and link target for each keystroke.
+  const draft = useMemo(() => {
+    let value = "";
+    const listeners = new Set<() => void>();
+    return {
+      read: () => value,
+      write(next: string) {
+        value = next;
+        for (const notify of listeners) notify();
+      },
+      subscribe(notify: () => void) {
+        listeners.add(notify);
+        return () => { listeners.delete(notify); };
+      },
+    };
+  }, [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps -- each note owns a fresh draft
   const [sending, setSending] = useState(false);
   const [live, setLive] = useState<LiveAnswer | null>(null);
   const nodeRef = useRef(nodeId);
@@ -96,7 +112,7 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
   // A different note: nothing of the last one is kept.
   useEffect(() => {
     stopRef.current(); stopRef.current = () => {};
-    setOptions(null); setTurns([]); setLoaded(false); setPick({}); setChips([]); setText(""); setLive(null); setSending(false);
+    setOptions(null); setTurns([]); setLoaded(false); setPick({}); setChips([]); setLive(null); setSending(false);
     requestRef.current = null;
     if (!online) return;
     let cancelled = false;
@@ -135,7 +151,8 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
 
   /** Ask the question in the box, or — a starter — this one, leaving what is typed in the box alone. */
   const send = useCallback(async (override?: string): Promise<boolean> => {
-    const question = (override ?? text).trim();
+    const original = draft.read();
+    const question = (override ?? original).trim();
     const target = entry.target;
     if (!question || !target || entry.blocked || busy) return false;
     const id = nodeRef.current;
@@ -155,7 +172,7 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
         JSON.stringify({ agent_actor_id: target.role.actor_id, node_id: id, text: question, request_id: requestId, runtime: target.runtime, ...scope })));
       requestRef.current = null;
       if (nodeRef.current !== id) return true;
-      if (override === undefined) setText("");
+      if (override === undefined && draft.read() === original) draft.write("");
       if ("deduped" in result) { await reloadThread(); return true; }
       await reloadThread();
       follow(result.session_id, { eager: target.runtime === "api" });
@@ -165,7 +182,7 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
     } finally {
       setSending(false);
     }
-  }, [text, entry, busy, chips, reloadThread, follow]);
+  }, [draft, entry, busy, chips, reloadThread, follow]);
 
   const cancel = useCallback(async (sessionId: string) => {
     try {
@@ -246,6 +263,6 @@ export function useNoteChat({ nodeId, online, canEdit, reasonText }: {
 
   return {
     entry, options, pick, setPick, roles: options?.roles ?? [], turns, loaded, live, busy, sending,
-    chips, addScope, removeScope, text, setText, send, cancel, clear, decide, putIntoNote, undoInsert, reloadThread,
+    chips, addScope, removeScope, draft, send, cancel, clear, decide, putIntoNote, undoInsert, reloadThread,
   };
 }

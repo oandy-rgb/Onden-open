@@ -106,7 +106,8 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 ## 3. 一個佇列，一個分頁
 
 - 所有 `/api` 請求、週期工作（`useJobRunner`，`backgroundJobs.ts` 唯一的新增）、存檔都進同一個 `queue`；這是可攜後端 §3 說的「串行堆疊 context provider 夠用的前提」。
-- **同時只有一個分頁**：頁面以 Web Locks 搶 `onden-browser-app-owner`，搶不到的分頁顯示「已在另一個分頁開啟」（兩個 worker 寫同一份副本會互相蓋掉）。沒有 Web Locks 的舊瀏覽器（Safari 15.4、Firefox 96 以前）**不打開存的資料**，畫面說「這個瀏覽器太舊」並提供「暫時試用」（`?temp=1`，什麼都不存）：存檔改成映像＋變更紀錄之後，兩個 worker 各自記著自己的世代與序號，混寫會把一邊的紀錄套到另一邊的映像上，資料庫就打不開了，不再是「最後存的贏」（`BrowserAppShell.tsx`、`webLock.ts` 的 `canHoldTabLock`）。另外 IndexedDB 的紀錄用 `add`（同一序號已有紀錄就失敗、改寫映像），但這只是補強，不能代替單一分頁。
+- **同時只有一個分頁**：頁面以 Web Locks 搶 `onden-browser-app-owner`，搶不到的分頁顯示「已在另一個分頁開啟」（兩個 worker 寫同一份副本會互相蓋掉），並繼續排隊等鎖（`webLock.ts` 的 `holdTabLock`）：那個分頁關掉後，這一頁自己打開。沒有 Web Locks 的舊瀏覽器（Safari 15.4、Firefox 96 以前）**不打開存的資料**，畫面說「這個瀏覽器太舊」並提供「暫時試用」（`?temp=1`，什麼都不存）：存檔改成映像＋變更紀錄之後，兩個 worker 各自記著自己的世代與序號，混寫會把一邊的紀錄套到另一邊的映像上，資料庫就打不開了，不再是「最後存的贏」（`BrowserAppShell.tsx`、`webLock.ts` 的 `canHoldTabLock`）。另外 IndexedDB 的紀錄用 `add`（同一序號已有紀錄就失敗、改寫映像），但這只是補強，不能代替單一分頁。
+- **上一頁／下一頁快取（bfcache）**：頁面進快取時是凍結、不是關掉，鎖和 worker 都還握著，同一分頁再開同一個網址就被擋在外面（#2165，業主的 Chrome 142 平板）。所以一般模式把「進快取」當成關分頁：`lib/pageHide.ts` 的 `onPageCached` 在 `pagehide`（`persisted`）時結束 worker、放開分頁鎖，並用 `lib/data/sendingHere.ts` 的 `stopAllSendingHere` 放開送出中寫入的鎖（凍結的頁若還握著，新頁的排空會一直等它，Chromium 則會因 `weblocks-contention` 把它趕出快取）；從快取回來（`pageshow`，`persisted`）就重新載入，跟重新打開一樣。已經送進 worker 但還沒存進副本的修改在 worker 的日誌裡；同一個 `pagehide` 裡、排在這之後的存檔已經送不到 worker，靠的是頁面端的佇列列與「待確認」紀錄（`writeQueue.ts` 的 `recordWrite`、`submitWrite`），下次開機補送。這和真的關分頁不完全一樣（關分頁時 worker 還來得及收到最後一則），差在由哪一層補回，不差在會不會留下。裝置頁（§21 的 `localNode`）沒有頁面端佇列，對它來說進快取就和關分頁一樣。臨時模式不取鎖、資料只在 worker 記憶體，所以不受影響，快取照樣整頁保留。e2e：`e2e/browser-app/sameTabReopen.mjs`（Playwright 預設關掉 bfcache，腳本用完整 Chromium 把它打開）。
 - 啟動的週期工作只有：工作區時鐘、dispatcher catch-up、任務模組的排程（週期任務滾動）。**沒有**：outbox（git／GitHub 備份）、RSS 抓取、推播提醒、事件修剪。
 
 ## 4. 持久化：記憶體優先，只把改過的位元組存到 OPFS／IndexedDB

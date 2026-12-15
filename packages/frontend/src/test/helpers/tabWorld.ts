@@ -372,7 +372,8 @@ export class World {
     });
     Object.defineProperty(navigator, "onLine", { configurable: true, get: () => tabContext.getStore()?.online ?? true });
     Object.defineProperty(navigator, "locks", { configurable: true, value: {
-      request: (name: string, run: () => Promise<unknown>) => this.lockRequest(name, run),
+      request: (name: string, options: LockOptions | LockGrantedCallback<unknown>, callback?: LockGrantedCallback<unknown>) =>
+        typeof options === "function" ? this.lockRequest(name, {}, options) : this.lockRequest(name, options, callback!),
       // Locks belong to one browser: a tab sees the ones held by tabs of its own account (lockName).
       query: async () => {
         const tab = tabContext.getStore();
@@ -452,17 +453,30 @@ export class World {
   }
 
   // ── Web Locks ──
-  private lockRequest(unscoped: string, run: () => Promise<unknown>): Promise<unknown> {
+  private lockRequest(unscoped: string, { signal, ifAvailable }: LockOptions, callback: LockGrantedCallback<unknown>): Promise<unknown> {
     const tab = tabContext.getStore()!;
     // Locks belong to one browser: tabs of another device never wait for them.
     const name = lockName(tab, unscoped);
     return new Promise((resolve, reject) => {
       const queue = this.lockQueue.get(name) ?? [];
+      if (signal?.aborted) { reject(signal.reason); return; }
+      if (ifAvailable && (this.lockHeld.has(name) || queue.length)) { resolve(callback(null)); return; }
+      const run = () => {
+        signal?.removeEventListener("abort", abort);
+        return Promise.resolve(callback({ name: unscoped, mode: "exclusive" }));
+      };
+      const abort = () => {
+        const index = queue.findIndex((request) => request.run === run);
+        if (index < 0) return;
+        queue.splice(index, 1);
+        reject(signal?.reason);
+      };
       queue.push({ tab, run, resolve, reject });
       this.lockQueue.set(name, queue);
       // The spec orders the grants of ONE name; locks of different names may be granted in any order. A test holds a
       // grant back (lockGate) to see that nothing relies on the order other names were asked in.
       if (this.lockRefused?.(unscoped)) { queue.pop(); queueMicrotask(() => reject(new DOMException("lock request failed", "AbortError"))); return; }
+      signal?.addEventListener("abort", abort, { once: true });
       const gate = this.lockGate?.(unscoped);
       if (gate) void gate.then(() => this.grant(name)); else queueMicrotask(() => this.grant(name));
     });

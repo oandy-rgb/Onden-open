@@ -33,12 +33,15 @@ function byReadingOrder(a: CanvasNodeEntry, b: CanvasNodeEntry): number {
  * below the sections. Cards linked as parent and sub-note (own place or
  * shortcut, both cards movable) are laid out in layers; the others wait in the grid.
  */
-export function tidyPositions({ cards, notes, pointers = [], display, sections = [] }: {
+export function tidyPositions({ cards, notes, pointers = [], display, sections = [], folded }: {
   cards: readonly CanvasNodeEntry[];
   notes: readonly ContentNode[];
   pointers?: readonly NotePointer[];
   display: CardDisplaySettings;
   sections?: readonly CanvasSection[];
+  /** Per parent, how many sub-notes this board folds into a "+N" card (a tree board, `useBoardTree`).
+   *  They make the parent wide like drawn ones do; sub-notes that are simply not on the board do not. */
+  folded?: ReadonlyMap<string, number>;
 }): Map<string, { x: number; y: number }> {
   const inSection = new Set(sections.flatMap((section) => cardsInSection(section, [...cards], display).map((card) => card.nodeId)));
   const movable = cards.filter((card) => !inSection.has(card.nodeId)).sort(byReadingOrder);
@@ -62,7 +65,7 @@ export function tidyPositions({ cards, notes, pointers = [], display, sections =
   };
   const layered = layoutLayered({
     ids: movable.map((card) => card.nodeId).filter((id) => linked.has(id)),
-    children, sizeOf, colGap: TREE_COL_GAP, rowGap: TREE_ROW_GAP, groupGap: GROUP_GAP,
+    children, unseen: folded, sizeOf, colGap: TREE_COL_GAP, rowGap: TREE_ROW_GAP, groupGap: GROUP_GAP,
   });
 
   const sectionBottom = sections.reduce((low, section) => Math.max(low, section.y + section.height), -Infinity);

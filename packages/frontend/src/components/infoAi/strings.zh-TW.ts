@@ -23,6 +23,7 @@ export const INFO_AI_ZH_TW: Record<string, string> = {
   "Remove {name} from the AI's reach": "把「{name}」移出 AI 的範圍",
   "Ask about this note (@ adds notes)": "問問這則筆記（@ 可加入筆記）",
   "Ask the AI": "問 AI",
+  "Expand AI conversation": "展開 AI 對話",
   "Notes and tags to add": "可加入的筆記和標籤",
   "Suggested {n} changes": "提了 {n} 處修改",
   "{n} changes decided": "{n} 處修改已決定",

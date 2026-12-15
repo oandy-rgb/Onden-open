@@ -19,7 +19,15 @@ import "./NoteAiConversation.css";
 // conversation (useNoteAi) and decides where it lives; this draws it and never learns which frame it is in.
 // The conversation belongs to the note and stays on the server (services/panelChat.ts); 「清除這段對話」 starts it over.
 
-export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote }: {
+export function QuestionBox({ node, chat, placeholder }: { node: ContentNode; chat: NoteAi['chat']; placeholder?: string }) {
+  if (chat.entry.blocked) return null;
+  return <ScopeBox nodeId={node.id} noteTitle={node.title} chips={chat.chips} text={chat.text} sending={chat.sending}
+    placeholder={placeholder} disabled={!chat.entry.target} canSend={!!chat.text.trim() && !!chat.entry.target && !chat.busy}
+    onText={chat.setText} onAdd={chat.addScope} onRemove={chat.removeScope} onSend={() => chat.send()} />;
+}
+
+export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote, collapsed }: {
+  collapsed?: boolean;
   node: ContentNode;
   ai: NoteAi;
   /** Open a note from a source link. */
@@ -122,10 +130,8 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote }: {
       </div>
 
       {/* No AI can answer: the reason and the way to settings above say it all; a box to type in would only lead nowhere. */}
-      {!chat.entry.blocked && <div className="note-ai-composer">
-        <ScopeBox nodeId={node.id} noteTitle={node.title} chips={chat.chips} text={chat.text} sending={chat.sending}
-          disabled={!chat.entry.target} canSend={!!chat.text.trim() && !!chat.entry.target && !chat.busy}
-          onText={chat.setText} onAdd={chat.addScope} onRemove={chat.removeScope} onSend={() => void chat.send()} />
+      {!collapsed && !chat.entry.blocked && <div className="note-ai-composer">
+        <QuestionBox node={node} chat={chat} />
       </div>}
     </section>
   );

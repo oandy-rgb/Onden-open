@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useSelectedId } from "../lib/appStore";
-import { PREFS, usePersistedFlag } from "../lib/prefs";
-import { onPaneCollapseRequest } from "../lib/paneWidths";
+import { PREFS, usePersistedChoice, usePersistedFlag } from "../lib/prefs";
+import { onPaneCollapseRequest, PANE_LIMITS, usePaneWidthState, type PaneSide } from "../lib/paneWidths";
+import { SIDE_PANELS } from "../settings/sidePanels";
+import { useSettingValue } from "../settings/useOption";
 import { pageLayout } from "./shellNavigation";
 import { useStableCallback } from "./useStableCallback";
 import { isMobileLayout } from "./useIsMobile";
@@ -38,13 +40,13 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
   const setInspectorOpen = useStableCallback((open: boolean) => (ownPlace ? setOwnOpen(open) : setStoredOpen(open)));
   // The top bar's info button closes and opens it at every width; a wide
   // window only starts it open.
-  const inspectorOpen = ownPlace ? ownOpen ?? false : storedOpen;
+  const wantsInfo = ownPlace ? ownOpen ?? false : storedOpen;
   const inspectorCollapsed = storedCollapsed;
   // Focus / distraction-free writing mode — hides the left rail + inspector +
   // chrome and narrows the prose column to a serif "clean page". Persisted,
   // default OFF (the 3-pane layout is the norm).
   const [focusMode, setFocusMode] = usePersistedFlag(PREFS.focusMode, false);
-  const [sidebarCollapsed, setSidebarCollapsed] = usePersistedFlag(PREFS.sidebarCollapsed, false);
+  const [listClosed, setSidebarCollapsed] = usePersistedFlag(PREFS.sidebarCollapsed, false);
   const fullPage = pageLayout(mode) === "full";
 
   // Outside the notes home the inspector belongs to what was picked on THIS
@@ -53,30 +55,46 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
   const [selectedInMode, setSelectedInMode] = useState(mode);
   useEffect(() => { setSelectedInMode(mode); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps -- record the page a selection was made on
   const showsSelection = mode === "notes" || selectedInMode === mode;
+  const policy = useSettingValue(SIDE_PANELS);
+  const { stored, viewport, desktop } = usePaneWidthState();
+  // Budget the requested pair, never the fitted/visible pair: folding one side
+  // must not immediately create enough room to bring it back.
+  const center = viewport - (stored.sidebar ?? PANE_LIMITS.sidebar.fallback)
+    - (stored.inspector ?? PANE_LIMITS.inspector.fallback);
+  const single = desktop && (policy === "single" || (policy === "auto" && center < 720));
+  const [last, setLast] = usePersistedChoice<PaneSide>(PREFS.lastPane, ["sidebar", "inspector"], "inspector");
+  const competing = single && !listClosed && wantsInfo && !inspectorCollapsed && showsSelection && !fullPage;
+  const sidebarCollapsed = listClosed || (competing && last === "inspector");
+  const inspectorOpen = wantsInfo && !(competing && last === "sidebar");
   const inspectorVisible = inspectorOpen && !inspectorCollapsed && (mode !== "notes" || !focusMode);
   // A full page has no list beside it; focus mode folds the list only in the notes home.
   const sidebarVisible = !fullPage && !sidebarCollapsed && (mode !== "notes" || !focusMode);
 
+  const closeSide = useStableCallback((side: PaneSide) => {
+    // Explicitly closing the only visible side should leave both closed.
+    if (side === "sidebar" || competing) setSidebarCollapsed(true);
+    if (side === "inspector" || competing) setInspectorOpen(false);
+  });
   const toggleInspector = useStableCallback(() => {
-    if (inspectorVisible) { setInspectorOpen(false); return; }
+    if (inspectorVisible) { closeSide("inspector"); return; }
+    setLast("inspector");
     if (mode === "notes") setFocusMode(false);
     setInspectorCollapsed(false);
     setInspectorOpen(true);
   });
   const toggleSidebar = useStableCallback(() => {
-    if (sidebarVisible) { setSidebarCollapsed(true); return; }
+    if (sidebarVisible) { closeSide("sidebar"); return; }
+    setLast("sidebar");
     if (mode === "notes") setFocusMode(false);
     setSidebarCollapsed(false);
   });
   const toggleFocus = useStableCallback(() => setFocusMode((v) => !v));
   // A drag past a pane's minimum width folds it (components/ui/PaneResizer).
-  useEffect(() => onPaneCollapseRequest((side) => {
-    if (side === "sidebar") setSidebarCollapsed(true); else setInspectorOpen(false);
-  }), []); // eslint-disable-line react-hooks/exhaustive-deps -- the setters are stable
+  useEffect(() => onPaneCollapseRequest(closeSide), [closeSide]);
 
   /** The phone's Info tab IS the inspector: choosing it opens it, whatever the
    *  persisted desktop state says. */
-  const showInspector = useStableCallback(() => { setInspectorOpen(true); setInspectorCollapsed(false); });
+  const showInspector = useStableCallback(() => { setLast("inspector"); setInspectorOpen(true); setInspectorCollapsed(false); });
 
   return {
     inspectorOpen, inspectorCollapsed, inspectorVisible, focusMode, showsSelection,

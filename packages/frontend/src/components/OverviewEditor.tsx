@@ -66,6 +66,7 @@ import { ellipsize } from "@onden/markdown";
 import { Segmented, TextArea, Pressable, layerClass } from "./ui";
 import { isImeComposing } from "../lib/keys";
 import { isPlaceholderTitle } from "../lib/noteLabel";
+import { yieldNoteAiToEdit } from "../lib/notePhoneAi";
 import { queryElement } from "../lib/documentAccess";
 import { onWindow } from "../lib/globalEvents";
 import { randomUUID } from "../lib/uuid";
@@ -687,7 +688,10 @@ export default function OverviewEditor({
               rows={1}
               value={shownTitle}
               readOnly={!canEdit}
-              onChange={(e) => onTitleChange(e.target.value.replace(/[\r\n]+/g, " "))}
+              onChange={(e) => {
+                if (node) yieldNoteAiToEdit(node.id);
+                onTitleChange(e.target.value.replace(/[\r\n]+/g, " "));
+              }}
               onKeyDown={onTitleKeyDown}
               placeholder={t("Untitled")}
               aria-label={t("Note title")}
@@ -772,7 +776,10 @@ export default function OverviewEditor({
                 taskWords={taskWords}
                 ref={editorRef}
                 value={draft}
-                onChange={onDraftChange}
+                onChange={(value) => {
+                  if (node) yieldNoteAiToEdit(node.id);
+                  onDraftChange(value);
+                }}
                 onComposingChange={(on) => { if (node) drafts.composing(node.id, on); }}
                 nodes={nodes}
                 nodeKey={node?.id}

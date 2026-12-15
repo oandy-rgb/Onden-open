@@ -28,7 +28,7 @@
 ## 今天的樣子（和決定不符的地方）
 
 - 伺服器版：另一個分頁和另一台裝置一樣，存檔後經伺服器的同步通知才知道；寫入佇列靠 Web Lock 分給各分頁（`lib/data/sendingHere.ts`）。傳遞跟著存檔，晚約 1.5 秒（筆記內文的存檔停頓，`lib/persistScheduler.ts` `SAVE_DEBOUNCE_MS.overview`）。
-- 瀏覽器版：只准一個分頁（`browserApp/BrowserAppShell.tsx` 的 `holdTabLock(BROWSER_APP_LOCK)`，第二個分頁顯示「已在另一個分頁開啟」），因為分頁共用存下的副本與日誌。
+- 瀏覽器版：只准一個分頁（`browserApp/BrowserAppShell.tsx` 的 `holdTabLock(BROWSER_APP_LOCK)`，第二個分頁顯示「已在另一個分頁開啟」並等鎖，第一個關掉就自己打開；進上一頁快取的頁面當成關掉，見 [browser-app.md](../architecture/browser-app.md) §3），因為分頁共用存下的副本與日誌。
 
 ## 還要設計的
 

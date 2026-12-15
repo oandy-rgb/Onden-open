@@ -21,6 +21,9 @@ const NOT_NOTES: Record<string, string> = {
   "services/templateExpander.ts": "template children spawned inside a tag-apply cascade: cascade authority, no attribute dispatch",
 };
 
+/** An insert of a content row, in SQL text or through the typed builder (`db.insertInto("content_nodes")`). */
+const INSERTS_CONTENT_ROW = /INSERT INTO content_nodes\b|\binsertInto\(\s*"content_nodes"/;
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -32,7 +35,7 @@ function sourceFiles(dir: string): string[] {
 describe("where content rows are inserted", () => {
   it("only createNote inserts a user note; every other insert is a listed system row", () => {
     const inserting = sourceFiles(SRC)
-      .filter((path) => /INSERT INTO content_nodes\b/.test(readFileSync(path, "utf8")))
+      .filter((path) => INSERTS_CONTENT_ROW.test(readFileSync(path, "utf8")))
       .map((path) => relative(SRC, path).split("\\").join("/"))
       .sort();
     expect(inserting).toEqual(Object.keys(NOT_NOTES).sort());

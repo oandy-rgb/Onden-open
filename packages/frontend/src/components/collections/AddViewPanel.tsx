@@ -1,18 +1,15 @@
 import { useT } from "../../lib/i18n";
 import { Popover, type PopoverState } from "../ui";
-import { loadLayoutChooser } from "../collections";
-import { lazyWithReload } from "../../lib/lazyWithReload";
-import type { AddViewSource } from "./useAddView";
+import type { AddViewSource } from "../viewTabs";
+import LayoutChooser from "./LayoutChooser";
 
 // The panel behind 「＋」 in the tab row: the ways of seeing the page —
 // table, calendar, board, cards, and the whiteboard when that module is on.
-// What is listed and what choosing does is `AddViewSource` (useAddView), the
+// What is listed and what choosing does is `AddViewSource` (viewTabs/useAddView), the
 // same the note's ⋯ › 檢視 uses; the choice and the field it asks for are the
-// collections' LayoutChooser, the same step 「⚙」 shows when a view's layout
+// LayoutChooser, the same step 「⚙」 shows when a view's layout
 // is changed. A view is added at once, placed by the field the chooser already has a default for (a date, a cover,
 // a select field); only a board with nothing to split by stops at its explanation, with a button that adds one.
-
-const LayoutChooser = lazyWithReload(loadLayoutChooser);
 
 type Props = {
   popover: PopoverState<HTMLElement>;

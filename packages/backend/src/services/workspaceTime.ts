@@ -4,7 +4,7 @@
 // rewrites nothing — due dates, diary titles and events keep their text; only
 // the answer to "what day is it now" moves.
 
-import { q } from "../db.js";
+import { getWorkspaceId, q } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { log } from "../logger.js";
@@ -47,8 +47,17 @@ export async function loadWorkspaceClock(workspaceId: string): Promise<void> {
   }
 }
 
-export function startWorkspaceClockReload(workspaceId: string, intervalMs = 60_000): void {
-  startPeriodicJob({ name: "workspace-time", everyMs: intervalMs }, () => loadWorkspaceClock(workspaceId));
+/** The workspace is looked up at each reload, not once at boot: a device that joined another device's notes has the workspace of the snapshot, whose
+ *  setting is the one to follow, and while a join is running there is none (the reload waits, keeping the clock it has). */
+export function startWorkspaceClockReload(intervalMs = 60_000): void {
+  startPeriodicJob({ name: "workspace-time", everyMs: intervalMs }, async () => {
+    // while a join runs there is no workspace yet (409 workspace_joining): wait for the next reload; anything else is said
+    const workspaceId = await getWorkspaceId().catch((e: unknown) => {
+      if ((e as { code?: string }).code !== "workspace_joining") log.error("workspace-time", "could not find the workspace to load its clock", { err: e });
+      return null;
+    });
+    if (workspaceId) await loadWorkspaceClock(workspaceId);
+  });
 }
 
 /** Back to the unconfigured clock (tests). */

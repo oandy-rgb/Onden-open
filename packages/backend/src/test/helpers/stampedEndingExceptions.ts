@@ -19,9 +19,10 @@ const ANCHOR_HEADS_FLIP: PinnedFinding = {
   allows: (d, all) => d.kind === "row" && d.table === "block_anchors"
     && all.some((o) => o.kind === "row" && o.peer === d.peer && o.table === d.table && o.side !== d.side && o.row.anchor_id === d.row.anchor_id),
 };
+
 /** How far an origin is held, without the labels held up to 0. */
 const held = (have: unknown) => Object.fromEntries(Object.entries((have ?? {}) as Record<string, number>).filter(([, n]) => n !== 0));
-/** A row of sync_origins that one more round or the full resend wrote with labels held up to 0 (`{}` became `{"spaces": 0, …}`, or a row of nothing for an origin
+/** A row of sync_origins that one more round, the full resend or a round that only settled history numbers wrote with labels held up to 0 (`{}` became `{"spaces": 0, …}`, or a row of nothing for an origin
  *  the sender named): the same origin, writer and every other column, and the same holdings but for those zeros. In the nodeRenewal pins it is one more round: the
  *  node that joined the restored server learns B (admitted, nothing taken) in the first round and names it back in the next. */
 const ZEROS_WRITTEN_OUT: PinnedFinding = {
@@ -50,6 +51,8 @@ export const ENDING_FAILS: Record<string, PinnedFinding> = {
     ZEROS_WRITTEN_OUT,
   "nodeRenewal.integration.test.ts > what a snapshot names as the former ids of its source, and what a join takes from it > through the snapshot routes (the stream: hello and pages carry former), a restored and renewed server fills an empty database that then holds both of its ids":
     ZEROS_WRITTEN_OUT,
+  "snapshotHistory.integration.test.ts > a snapshot carries the earlier versions > the browser version over the drawings' threshold keeps the text history only; a server keeps all of it":
+    { ...ZEROS_WRITTEN_OUT, why: `${ZEROS_WRITTEN_OUT.why}; issue #2197: take this entry out when it is fixed and the test passes` },
 };
 
 // Tests meant to leave the nodes different (a bundle forged in a sender's name, a clock ahead, a node restored from a backup,
@@ -100,8 +103,6 @@ export const ENDING_SKIPPED: Record<string, string> = {
     "a bug planted on purpose in the receive side, and kept planted through the ending: the ending's exchanges meet it as the test's did (an exchange refused whole, or the nodes left different), whichever way a seed caught it",
   "stampedBundleTwoProcess.integration.test.ts > change bundles between three processes > A↔B and A↔C, twice: the same digest in all three; a bundle twice changes nothing; a sender nobody admitted is refused":
     "the exchanges happen in three worker processes, each with its own database (helpers/stampedBundleWorker.ts): this process cannot reach them to end them; the test itself compares the digests of all three after exchanging twice",
-  "stampedInbox.integration.test.ts > a tag of the same name made on both nodes > made here through the API while the bundle is taken: refused at its segment, the earlier segments stay, (i)–(iv) hold":
-    "the test keeps copies of B under B's node id (one takes the smaller bundle that (i) compares with, one the whole bundle in one piece) while B writes on: copies of one node that differ, as a backup restored without a new id would (bundle_sender_restored, bundle_stamp_clash); the test itself compares B with each copy, and the two nodes after the sender's next bundle. Two tags of one name under one parent under two ids are what the owner's rule of 2026-12-09 leaves (issue #2553: one person's tag made on two nodes is one row by its derived id; two people's tags, and a node whose derived id was taken, make two ids, spine/stampedMerge/README.md 「接上傳輸前必須完成」): once that is settled too, nothing is refused, the test asserts the bundle taken and needs no copy",
   "stampedInbox.integration.test.ts > what the rehearsal cannot see: refused once an earlier segment is in (pinned as it is) > a segment that leans on an earlier one and is refused for its own sake: the earlier segment stays, (i)–(iv) hold":
     "the test keeps copies of B under B's node id (one takes the smaller bundle that (i) compares with, one the whole bundle in one piece) while B writes on: copies of one node that differ, as a backup restored without a new id would (bundle_sender_restored, bundle_stamp_clash); the test itself compares B with each copy, and the two nodes after the sender's next bundle. Waits for an ending that leaves a test's comparison copies out (issue #2337); the refusal it pins is kind 2 of spine/stampedMerge/README.md, made only by a sender of another version",
   "stampedInbox.integration.test.ts > what the rehearsal cannot see: refused once an earlier segment is in (pinned as it is) > two rows of the bundle in two segments clash on a key no source declares: the first segment stays, (i)–(iv) hold":

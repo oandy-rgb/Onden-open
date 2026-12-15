@@ -36,7 +36,7 @@ import { exchangeFromOwnPage, hubScheduleDeps, useDurableWrites } from "../servi
 import { startPeerSchedule } from "../services/peerSchedule.js";
 import { startResumingReceivedChangeBundles } from "../services/stampedJoin.js";
 import { CodedStatusError } from "../statusError.js";
-import { copyIsStored, type SaveLoop } from "./saveLoop.js";
+import { memoryIsStored, type SaveLoop } from "./saveLoop.js";
 
 class CopyNotKept extends CodedStatusError {}
 
@@ -83,7 +83,7 @@ export function startPeerNode({ saveLoop }: { saveLoop: SaveLoop }): void {
   useDurableWrites(async () => {
     await saveLoop.afterJob();
     await saveLoop.flushInJob();
-    if (!copyIsStored(saveLoop.state())) throw new CopyNotKept(507, "peer_copy_not_kept", "this browser did not keep the copy, so nothing is sent to the server");
+    if (!memoryIsStored(saveLoop.state())) throw new CopyNotKept(507, "peer_copy_not_kept", "this browser did not keep the copy, so nothing is sent to the server");
   });
   // before the schedule, so a bundle a closed tab left half taken is gone on with before the first exchange asks (one queue: the pass runs first)
   startResumingReceivedChangeBundles();

@@ -1,0 +1,15 @@
+# The browser version for the peer test centre (docs/agents/peer-test-centre.md「瀏覽器版（手機當裝置）」): static files only,
+# compose project `onden-peertest-browser`, served on 127.0.0.1:5191 and from there by `tailscale serve --https=10000`
+# (tailnet only). Built on the laptop with the transport on as a local node (scripts/peer-test-centre.sh browser), never
+# the --peer-test build and never the public Worker. Used only by that script, from /srv/onden-peertest/browser:
+#   docker compose -p onden-peertest-browser -f browser.compose.yaml up -d
+# `current` is a relative link to releases/<sha>, so a new upload takes effect without restarting the container.
+services:
+  web:
+    image: nginx:1.31-alpine
+    restart: unless-stopped
+    mem_limit: 32m
+    ports: ["127.0.0.1:5191:80"]
+    volumes:
+      - ./:/srv/browser:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro

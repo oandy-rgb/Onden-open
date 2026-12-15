@@ -29,6 +29,7 @@
 // same file the zip holds for it, except that media links stay server paths:
 // the same index (vaultIndex "export"), file names (vaultBases) and rows.
 
+import { shownTagNames } from "./tagShownNames.js";
 import type archiver from "archiver";
 import { q } from "../db.js";
 import { log } from "../logger.js";
@@ -441,10 +442,12 @@ async function vaultTagIds(ids: string[]): Promise<Map<string, string[]>> {
 /** Tag ids → their hierarchical paths (e.g. projects/onden), memoised in `cache`. */
 async function tagPaths(workspaceId: string, tagIds: string[], cache: Map<string, string>): Promise<string[]> {
   const tags: string[] = [];
+  let shown: ReadonlyMap<string, string> | undefined;
   for (const tagId of tagIds) {
     let path = cache.get(tagId);
     if (path === undefined) {
-      path = await fullTagPath(workspaceId, tagId);
+      shown ??= await shownTagNames(workspaceId);
+      path = await fullTagPath(workspaceId, tagId, { shown });
       cache.set(tagId, path);
     }
     if (path) tags.push(path);

@@ -173,7 +173,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("tag name confl
     try {
       for (const error of [
         Object.assign(new Error("primary key failure"), { code: "23505", constraint: "content_nodes_pkey" }),
-        Object.assign(new Error("storage failure"), { code: "XX000", constraint: "content_nodes_class_tag_workspace_parent_title_uq" }),
+        Object.assign(new Error("storage failure"), { code: "XX000", constraint: "content_nodes_tag_name_free" }),
       ]) {
         const app = appFor();
         app.get("/failure", () => { throw error; });

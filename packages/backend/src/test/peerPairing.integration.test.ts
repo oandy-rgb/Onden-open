@@ -136,6 +136,9 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
     w = await standardWorld("peers");
     ownWorkspace = w.ws;
     await localNodeId(); // the world's writes gave this database its node id
+    // a centre whose node id was renewed at its last restore (or never restored): a kept-id mark of ANY workspace refuses every pairing here
+    // (assertIdRenewed reads the whole table), and another file of the same run may have left one in this shared database
+    await q(`DELETE FROM sync_restore_kept_node_id`);
   });
   beforeEach(async () => {
     setSwitch(true);
@@ -174,7 +177,7 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         "device credential": { bearer: device.credential }, "removed device": { bearer: revoked.credential }, "made-up bearer": { bearer: `ondp_${randomBytes(32).toString("base64url")}` },
       };
       // what gets past the door (anything but 401 and 403): the two public steps for anyone but an AI token (confined to /api/mcp) and a temporary session
-      // (a person's rule refuses it), the owner's page for the owner, a device's routes (the snapshot, joined, and the exchange's three) for a device
+      // (a person's rule refuses it), the owner's page for the owner, a device's routes (the snapshot, joined, and the exchange's five) for a device
       const allowed: Record<string, string[]> = {
         "POST /api/peer/pair/request": ["anonymous", "owner", "member", "device credential"],
         "POST /api/peer/pair/collect": ["anonymous", "owner", "member", "device credential"],
@@ -183,6 +186,8 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
         "GET /api/peer/snapshot": ["device credential"],
         "POST /api/peer/joined": ["device credential"],
         "POST /api/peer/have": ["device credential"], "POST /api/peer/pull": ["device credential"], "POST /api/peer/push": ["device credential"],
+        // history batch 4: the drawing chunks a device asks for after a pull, and gives after a push, are the exchange's too
+        "POST /api/peer/chunks": ["device credential"], "POST /api/peer/chunks/give": ["device credential"],
         "GET /api/peer/devices": ["owner"], "PATCH /api/peer/devices/:id": ["owner"], "DELETE /api/peer/devices/:id": ["owner"],
         "GET /api/peer/hub": ["owner"], "POST /api/peer/hub/pair": ["owner"], "POST /api/peer/hub/collect": ["owner"], "POST /api/peer/hub/join": ["owner"], "POST /api/peer/hub/cancel": ["owner"], "POST /api/peer/hub/exchange": ["owner"],
         // batch 10, second part: the centre's node id is public like the two pairing steps (§3.6: a device whose credential stopped working asks it); where the

@@ -152,6 +152,7 @@ const INTERNAL = {
   "services/nodeAttributes.ts": "attribute projection keyed by a node_id the caller already gated",
   "services/templateExpander.ts": "template-child resolution on the write path",
   "services/tagHierarchy.ts": "tag-tree ancestor/descendant traversal (vocabulary infra)",
+  "services/tagShownNames.ts": "tag names (global vocabulary, as services/tagHierarchy.ts): which live tag of a name two share is shown as \"name (2)\"; its callers serve a name only where they already serve the tag",
   "services/blockChildNote.ts": "write path: reads the note under the event lock after write_node, and the notes whose links it rewrites (each rewritten only after write_node on it; their text is spliced, never served); a note is named in a refusal only after canReadNode, the rest are counted",
   "services/blockNodes.ts": "save path: tag names in a note's {…} → class_tag ids; served block rows are only for notes the caller already read-filtered",
   "services/blockMarkerRepair.ts": "system job: reads hidden block nodes and their note body to put a split marker back; serves nothing to an actor",

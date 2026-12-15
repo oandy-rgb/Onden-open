@@ -1,6 +1,6 @@
 # 提案：版本歷史跟著同步走（一台壞掉，舊版本還在）
 
-> 狀態：提案（2026-11-22；第 10 節八題業主已於 2026-11-22 決定；第 1 批已做（#1938），第 2 批已做（#1948），第 5、8 批已做（見第 9 節），其餘還沒做）。**只寫文件，不含程式、測試、migration。** 沒有在正式伺服器量任何數字（第 2.4 節列出要量的唯讀查詢）。
+> 狀態：提案（2026-11-22；第 10 節八題業主已於 2026-11-22 決定；第 1 批已做（#1938），第 2 批已做（#1948），第 3、4、5、8 批已做（見第 9 節），其餘還沒做）。**只寫文件，不含程式、測試、migration。** 沒有在正式伺服器量任何數字（第 2.4 節列出要量的唯讀查詢）。
 > 完成後：歸檔
 > 上層文件：[節點同步](node-sync-channels-2026-11-14.md)（§5 歷史要跟著走、§8、§9 第 9 項）、[加入裝置的快照](add-device-snapshot-2026-11-15.md)（快照的分層、§10 第 6 題）、
 > [合併核心與修改包](../../../packages/backend/src/spine/stampedMerge/README.md)（同步引擎的規格；也讀了 PR #1907 的分支 `origin/fix/merge-space-follows-parent` 上的版本）、
@@ -135,7 +135,7 @@
 | `kind` | `created`／`updated`／`restored`／`merged`／`baseline`／`set_aside`；手寫多一個 `removed`（整份移除） | 和備份格式 3 同一組字，加上新的 |
 | `title` | 存檔當時的標題；手寫是 null | — |
 | `content_hash` | 內文：`blobs.hash`。手寫：整份值的 sha256，也就是今天的 `value_ref`；它存在 `blobs`，或存在 `ink_manifests`（`203_ink_chunks.sql:24-36`） | 刪除的版本是 null |
-| `at` | 寫的那台記下的時間，存成微秒文字 | 格式沿用 `importedHistory.ts:46` 的 `IMPORTED_AT` |
+| `at` | 寫的那台記下的時間，存成微秒文字 | 格式沿用 `spine/versionIdentity.ts` 的 `IMPORTED_AT`（原本在 `importedHistory.ts`，第 3 批搬出來） |
 | `clock_wall`、`clock_counter` | 那筆交易的邏輯時鐘；舊版本是 null | 排序用（第 5 節） |
 | `ordinal` | 同一個時間點裡的先後。`s:`：`<第幾次>`。`g:`：這則筆記、這個 unit 的事件依 `(created_at, id)` 排的名次（4.4 第 3 點） | 鑄的那台決定，別台照抄 |
 | `recorded_by` | 鑄造它的節點 id | 只拿來判斷「另一台」；**裝置 id（`device_id`）不離開那台**。這是這台的紀錄，不是身分（2.5） |
@@ -560,8 +560,8 @@ ROLLBACK;
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 新表、本機寫入、遷移 | `services/history/versions.ts` 的 `recordVersion` 與提交時檢查的觸發器（第 4.1 節的丙）、`updateNode`／`createNote`／`setNodeAttribute` 與直接寫內文的三處（`tasksStore.ts`、`canvasNodes.ts`）、`db.ts` 的 `migrate()` 與空殼（`onden.no_versions`）、`spine/importedHistory.ts`、`services/attributeWrites.ts` 與 `services/nodeUpdate.ts` 的衝突紀錄（`set_aside`）、新的 `services/history/versions.ts`、`spine/syncClasses.json`（新表分類為 `separate`，附說明）、`maintenance/prune.ts`、`purgedContent.ts` | 一個：`note_versions`、`note_version_positions`、`note_version_events`（這台自己的）、提交時的檢查、算鍵的函式、第 8 節第 1–5 步 | 不升（還不傳） | **每一筆改到內文、標題或手寫值的本機寫入剛好一個版本**：守門從寫 `content_nodes.markdown`／`title` 與手寫屬性的地方數，帶內容建立任務、週期任務滾下一筆都要有測試；一筆交易裡同一則筆記寫兩次（連鎖還原）得到兩個不同的鍵；收包的路徑不呼叫 `updateNode`／`createNote`（守門）；遷移後的數目等於預覽；加入的節點遷移後沒有任何 `b:`；同一份資料庫的兩份拷貝各自遷移，身分欄位相同；清理不刪任何版本指到的內容；永久刪除會連同版本一起刪；**第 4.4 節十二點各自的測試**（含 SQL 對 JS 的鍵、同一交易的先後、空殼 0 個版本與 0 個 blob、`joining` 中的工作區、資料 migration 不鑄、遷移重跑不再取 s0）；每次存檔多出的時間與列數 | **已做（#1938，4c66a2eae，migration 220）** |
 | 2 | 讀者改讀新表 | 1.2 的讀者、前端歷史元件（`version_key`、「在另一台裝置上」）、`changes/` 一則 | 無 | 不升 | 舊的清單與新的清單在同一份資料上逐列相同（作者、時間、合併）；數字網址的還原在過渡期仍可用；手機與桌面截圖 | **已做（#1948；和本文不同的地方在表下）** |
-| 3 | 快照帶歷史層與內容層 | `services/stampedSnapshot.ts`、`stampedSnapshotStream.ts`、`spine/snapshotSql.ts`、`spine/stampedImport.ts`（同一個入口）、`sync_join` 的歷史狀態 | 一個（`sync_join` 加欄位） | 升 | 用快照加入的第三台，版本集合與來源相同；傳到一半中斷再續傳，結果相同而且不重寫；雜湊不符整頁拒收、資料庫不變；歷史沒收完就能用；歷史沒收完的那台不能當快照來源 | 現在（#1907 已合併） |
-| 4 | 修改包帶版本、歷史的數字、依雜湊取內容 | `spine/stampedBundle.ts`、`services/stampedBundle.ts`、`spine/stampedImport.ts`、`sync_origins` 的歷史標籤 | 視需要 | 升 | 兩台、兩種到達順序，版本集合相同；整份重送什麼都不存；第 3.3 節那個情形（C 歷史不完整時轉給 D）不會讓 D 漏版本；內容還沒到的版本不會讓數字越過它；第 2.5 節那個「兩個位置」的反例；已加入節點的歷史數字從 0 起；性質測試：任意順序與重送後，每台集合＝聯集；收件檢查每一項各一個拒收測試；切點的兩條連線測試 | 現在（#1907 已合併） |
+| 3 | 快照帶歷史層與內容層 | `services/stampedSnapshot.ts`、`stampedSnapshotStream.ts`、`spine/snapshotSql.ts`、`spine/stampedImport.ts`（同一個入口）、`sync_join` 的歷史狀態 | 一個（`sync_join` 加欄位） | 升 | 用快照加入的第三台，版本集合與來源相同；傳到一半中斷再續傳，結果相同而且不重寫；雜湊不符整頁拒收、資料庫不變；歷史沒收完就能用；歷史沒收完的那台不能當快照來源 | **已做（issue #1971，migration 312，資料形狀 38）**，和本文不同的地方見下 |
+| 4 | 修改包帶版本、歷史的數字、依雜湊取內容 | `spine/stampedBundle.ts`、`services/stampedBundle.ts`、`spine/stampedImport.ts`、`sync_origins` 的歷史標籤 | 視需要 | 升 | 兩台、兩種到達順序，版本集合相同；整份重送什麼都不存；第 3.3 節那個情形（C 歷史不完整時轉給 D）不會讓 D 漏版本；內容還沒到的版本不會讓數字越過它；第 2.5 節那個「兩個位置」的反例；已加入節點的歷史數字從 0 起；性質測試：任意順序與重送後，每台集合＝聯集；收件檢查每一項各一個拒收測試；切點的兩條連線測試 | **已做（migration 313，資料形狀 39；和本文不同的地方見下）** |
 | 5 | 「一起刪除的」改用標記與舊分組 | `services/nodeTrash.ts`（#1907 也改了它）、`eventRestore/restore.ts` | 無（表在第 1 批建好） | 不升（不改單位）；分組的傳送在第 3、4 批已含 | 兩台：A 刪一棵樹、B 收到後「連同一起還原」結果和 A 相同；單獨刪的子孫不跟著回來；舊刪除走分組 | **已做（migration 230；和本文不同的地方在表下）** |
 | 6 | 合併結果的版本（`m:`，`merged` 與 `conflict` 兩種） | 跟 2b-2b 一起 | — | 跟 2b-2b | 兩台各自算出同一個 `m:`；兩台用不同基底或不同規則版本算出不同的字時，得到兩個不同的鍵，不拒收；只收到後來寫入的第三台也有它（性質測試） | 等 2b-2b |
 | 7 | 收尾 | `stampedBundle.integration.test.ts:603` 改成兩個一般測試（4.2）；「這台有別處沒有的舊版本」提醒；`syncClasses.json` 把 `blobs`、`ink_chunks`、`ink_manifests` 的「上線後再決定」改成已決定 | 無 | 不升 | 移除裝置前的提醒有測試 | 等第 4 批 |
@@ -592,6 +592,53 @@ ROLLBACK;
 - 標籤說明與系統筆記當時還沒有版本，繼續讀事件（`hasVersionList` 決定）；標籤說明在第 8 批改讀新表。
 - 仍讀事件的（這台自己的帳）：AI 的工作與審閱、一天的修改次數與「誰改了」（`activity.ts`）、倒回的事件列、事件復原、內文衝突的標記。
 - 成本：每個讀者改讀前後的時間由 `historyReadersPaths.integration.test.ts` 印出；近期變動、日視角、時間點在工作區範圍掃全部內文版本，留給後續批次（第 8 節末的「後續批次記下的兩件事」）。
+**第 3 批（issue #1971，PR #1988）和本文不同的地方**（以程式為準：`spine/historyLayer.ts`、`services/stampedSnapshot.ts` `readHistoryPages`、`spine/stampedImport.ts` `applyStampedPage`／`markHistoryDone`／`giveUpHistory`、`services/stampedSnapshotStream.ts`）：
+- **一個「歷史部分」，不是兩個各自續傳的層**：頁有 `blobs`（內容）與 `history`（版本）兩種，編號從 1 接著算；**內容在版本之前**（和[加入裝置的快照](add-device-snapshot-2026-11-15.md)排的 ②內容 → ③其餘版本歷史 同序）。所以版本到的時候內容已經在，migration 220 的提交時檢查照常成立，收的一端不必讓開。
+- **歷史部分在自己的唯讀快照裡讀**，在筆記列之後、用筆記列的切點，不是和筆記列同一個快照（3.1 寫的）。理由：檔案要先送「筆記到齊」那一行，新裝置才能先用；續傳也要能再讀一次。為什麼集合不會變：版本和它那筆寫入的標記同一筆交易、同一個序號，序號依序提交（`spine/stampedBundle.ts` 的 THE CUT），所以「這台自己的位置不超過切點、或是別的來源的位置」這個集合在之後的任何快照都相同；唯一的例外是中間有筆記被永久刪除（它的版本跟著走）。
+- **成本**：要送的集合只算一次（一個語句掃一遍版本），之後每一批都依鍵一筆一筆取（`CROSS JOIN LATERAL … LIMIT 1`：表小的時候規劃器會改成每批掃整張表，讀的量就比版本數長得快；`snapshotHistoryCost.integration.test.ts` 在 120 與 480 則筆記比讀的列數，修之前是 8.2 倍、修之後 3.7 倍）。收的一端的比對也一樣依鍵取。
+- **歷史部分的頁比筆記列的頁小**（約 1 MB，筆記列 4 MB；單一項目不拆）：歷史部分是在裝置已經在用的時候收的，每一頁寫入時握著工作區的事件鎖，一般的儲存要等它。合成資料（1,046 則筆記、3,636 個版本、其中 900 個手寫，來源資料庫約 800 MB）量到：一頁握鎖中位數 66 ms、最長約 1.2 秒（4 MB 頁時是 0.9 秒與 2.5 秒）。
+- **來源缺內容的版本不送，但數出來**（`leftOut`，兩邊都看得到，存在 `sync_join.history_left_out`、畫面上說）。「歷史收完」的意思是「來源送得出來的都到了」。
+- **`sync_join` 加七欄**：`history_hashes`、`history_through`、`history_state`（`arriving`／`done`／`given_up`／`missing`，取代本文的 `history_done`）、`history_scope`（`all`／`body`）、`history_left_out`、`history_skipped`、`history_from`（補收時那個較新的檔案的切點與擔保）。同一頁再來、內容相同＝不寫新東西（內容頁會補回這段期間被清掉的內容）；內容不同＝`join_page_changed`；不照順序＝`join_history_order`。
+- **續傳＝把同一個檔案再上傳一次**：筆記列的頁只和已收的雜湊比對、不再寫；已收的歷史頁不重寫；從斷掉的那頁接著收。別的檔（另一個切點）不能接著收（`join_history_other_file`）。
+- **從中心加入的裝置沒有「同一個檔」可以再拿**（2026-12-15，kill-chaos CHAOS_SEED=1315857100 找到）：中心下一次的快照是別的切點（筆記列會被拒），而且在裝置告訴中心「加入了」之前再讀一次，會把中心等著聽的切點換掉（`recordJoined` 只認最後給出的那個）。原本下一次按「加入」只告訴中心切點，歷史永遠停在 `arriving`：任何修改包的版本都不收（`historyTaken`），也不能做檔。現在 `joinHub` 在告訴中心之前把歷史交給交換（`stampedImport.ts handHistoryToBundles`）：已到的留著、狀態改成 `done`、不升任何歷史號碼，所以加入後第一次交換的拉取從 0 起帶來這台缺的每個版本（已有的不再存）。`done` 沒有說謊：這台沒有替中心的版本擔保任何號碼；從它加入的第三台也只升這台自己的號碼。一頁歷史都還沒到就交出去時，保留範圍還沒決定：瀏覽器版不知道手寫有多大，照超過門檻處理，只留內文歷史（`historyScopeKept`，和第一頁用同一個判斷）；伺服器與桌面版全留。串流是因為拒絕（摘要不符、頁被改）而停的，`joinHub` 用 warn 記下代碼。
+- **筆記到了以後，歷史部分的拒絕不是上傳的錯誤**：回應是 200，說筆記都在、舊版本為什麼沒到（`historyRefused`）。畫面上從不說「完成」，一定有兩條路：同一個檔再給一次、或不再等（`giveUpHistory`：已到的舊版本移除，筆記與這台自己的版本留著；之後這台算「沒有舊版本」〔`given_up`〕，**不能做檔**，要先補收，見下面 `missing` 那一點）。
+- **摘要不分順序**：每個版本自己的摘要（SQL `note_version_digest`，migration 312，兩邊同一個定義）排序後雜湊，加上內容、`leftOut`、`dangling`（`restored_from` 指到集合外的數目）。收的那台在歷史還在傳時永久刪除一則筆記，被連帶刪掉或之後略過的版本的摘要存在 `history_skipped`（刪除前的觸發器 `note_versions_keep_skipped`），所以照樣收得完。
+- **誠實的來源不會讓歷史卡住**：寫的人之後被移出工作區（`author_id` 沒有外鍵）——收件時只拒絕「是這台的別種操作者」的 id，這台已經沒有的人照收；兩頁之間清理把內容清掉——同一個檔再給一次就補回；沒有清單的孤兒塊——清理照 1 天的寬限清掉。
+- **收件檢查**（信任界線第一層，每一項有拒收測試）：欄位只准格式裡有的；`s:` 鍵的來源與序號必須是它的一個傳送位置、`<第幾次>`＝`ordinal`；`g:`、`b:` 鍵從版本本身重算（`spine/versionIdentity.ts`，和 migration 220 的 SQL 同一套編碼；備份帶進來的基準用它送來時的 `created` 算）；`b:` 只能是基準；`m:` 拒收（第 6 批）；版本只能掛在有版本清單的筆記上；位置的來源必須被快照擔保，而且不超過它握有的（來源：切點；舊編號：報的號碼；帶來的來源：它在任何標籤下報的最大號碼）；內容的大小上限（塊 64 KB；其他 64 MiB，也就是一行的上限；內文的舊版本與基底不另受一則筆記的上限，2026-12-15 拿掉：誠實的節點握得住更長的）；清單先加總大小再組合；版本的內容必須是同一次傳送帶來的，或這台本來就算在同一則筆記上（`historyLayer.ts` CONTENT CAME WITH IT：`blobs` 不分工作區，只看「這台有那段字」會讓知道雜湊的人把別處的字算成這則筆記的版本）。
+- **第 10 節第 4 題的門**：瀏覽器版、歷史部分裡手寫的量（塊＋清單＋只有手寫用到的 blob，`HistoryPage.inkBytes`）超過 50 MB 時，只收內文歷史（`history_scope = 'body'`），和來源的「只有內文」摘要比對，畫面說明。伺服器一律全收。**正式機沒有量**（沒有正式機的存取）；PR 裡有合成資料的量測。
+- **第 3.3 節的歷史標籤數字（`sync_origins.have` 的 `note_versions`）這批不寫**：那是修改包讀的，題目要求不動修改包。第 4 批從 `sync_join.history_state` 寫它。
+- **migration 312 之前就加入完成的節點**記成 `missing`（業主 2026-11-23 的決定：它們沒有收過歷史，不標成「歷史已完整」）。「不再等」之後的 `given_up` 也一樣。這兩種裝置：畫面明說「這台沒有舊版本」；不能當快照來源（`snapshot_source_history_missing`），理由用白話說；**補收**＝再拿一個從同一台來源做的檔案，只收它的歷史部分，筆記一列都不讀也不比（`spine/stampedImport.ts` `beginHistoryRefill`）。檔案可以比當初加入時新：歷史頁的標頭與位置的擔保改用那個檔的（`history_from`），這台沒有的筆記（來源後來才寫的）它們的版本算作略過，和「中途永久刪除」同一個機制，所以照樣收得完。別台做的檔（`join_history_other_source`）、比當初還舊的檔（`join_history_other_file`）不收。
+- **畫面說的＝資料庫裡實際的狀態**（第 2 輪審查第 1、3 點）：筆記到了以後（`rows-done` 之後，或這台本來就有筆記：`arriving`／`missing`／`given_up`），任何失敗——檔案在一行的中間斷掉（`join_history_file_cut`）、另一個版本的檔（`join_data_shape`）、來源中途停了（`join_history_source_failed`）——都回 200 加 `historyRefused`，不回錯誤，筆記不動。瀏覽器的畫面在後端拒絕之後再問資料庫一次（`GET /api/snapshot/readiness`，`browserApp/bringNotes.ts` `joinedDevicePhase`）再決定說什麼；只在 worker 說「記憶體裡的就是存著的」時才問（`kept`，每一個檔案之後都先存檔再判斷，`browser/saveLoop.ts` `memoryIsStored`；第 3、4 輪審查第 1 點：存不下、worker 沒有回答、後端在筆記進記憶體後回非 2xx 都是同一個判斷）；重新打開時，已完成的加入照資料庫說手寫的舊版本有沒有留、有幾個沒帶（readiness 的 `history`）。測試在每一行的中間各切一次。
+- **只留文字舊版本的裝置當來源**（第 2 輪審查第 2 點；選「檔案照實標示」而不是「不能當來源」，因為手機超過門檻是常態，不能當來源就等於手機永遠不能把筆記交出去）：它做的歷史頁與檔案最後一行都帶 `textOnly: true`（它自己的 `sync_join.history_scope = 'body'`；最後一行也帶，沒有任何歷史頁的檔也照樣標示），收的那台不論伺服器或瀏覽器都只記 `body`、和「只有內文」的摘要比對，畫面說手寫的舊版本沒帶。
+- **檔案的最後一行帶各部分的位元組數**（`bytes: { rows, history }`，第 2 輪審查第 4 點）：瀏覽器檢查空間時用「實際會留下的大小」＝筆記部分（這台已有筆記就不算，但加上現有副本的大小：存檔把整份副本寫進另一個槽）＋歷史部分－超過門檻時手寫的那一份（門檻 `BROWSER_INK_HISTORY_LIMIT_BYTES` 移到 `@onden/markdown`，前後端同一個數）；沒有這一行的檔（斷掉的、舊的）照整個檔案算。只給畫面估，收的一端不拿它比對任何東西。
+- **`restored_from` 指到集合外不拒收，只計數**（`dangling`）：來源自己的版本本來就可能這樣（被還原的那一版後來隨筆記永久刪除、或來源缺內容沒送：`leftOut`），拒收會讓誠實的來源永遠收不完；它進摘要，兩邊數字必須相同，所以偽造的數字也會被摘要擋下。
+- **`IMPORTED_AT`、`isImportedAt`、`legacyVersionKey`** 從 `spine/importedHistory.ts`／`spine/noteVersions.ts` 搬到 `spine/versionIdentity.ts`，並加上 `b:` 的 JS 版 `baselineVersionKey`：收的路徑要檢查時間與鍵，但不能碰到鑄版本的程式（`receiveMintsNoVersion` 守門）。
+- **沒做的**：第 3.5 節「還剩 N 個」的數字（畫面只說「舊版本還沒全部到」）；帶來的來源的位置只用它的最大號碼當上界，第 4 批換成歷史標籤的數字。
+
+**第 4 批和本文不同的地方**（以程式為準：`spine/historyLayer.ts` 的 `readBundleHistory`／`writeBundleHistory`／`readChunks`／`writeChunks`、`spine/stampedBundle.ts` 的 `historyHeldOf`、`spine/stampedImport.ts` 的 `applyChangeBundle`／`takeBundleHistory` 與分段收包、`spine/stampedInbox.ts`、`services/stampedBundle.ts` 的 `readHistoryChunks`／`historyChunksWanted`／`takeHistoryChunks`、`services/peerExchange.ts` 的塊兩步；測試 `bundleHistory.integration.test.ts`、`bundleHistoryCut.integration.test.ts`、`peerExchange.integration.test.ts`）：
+- **要 migration**（313，原 312、304、300、249；2026-12-15 改號兩次：sync/next 到 311〔#2752＝310、#2747＝311〕，#2681 用 304、#2688 用 307，第 3 批是 312）：`note_versions_waiting`（列到了、手寫的塊還沒到的版本；220 的提交時檢查不准 `note_versions` 有內容不在的版本）與觸發器 `note_versions_stop_waiting`（版本存進 `note_versions` 時，接過等待那一份的位置並刪掉它）；等待列的 `broken`；`sync_inbox` 多一種列 `history`；`sync_renew_node_id` 重定義（下面「還原之後」）。資料形狀 39（38 是 #1988）。
+- **版本不是包裡的另一種 `items`**：每一頁多一個 `history` 清單（內容在前、版本在後）。一個歷史項目會讓那一頁超過預算時先換頁，所以一頁最多是預算或單一項目。
+- **分段收包也帶版本**（PR #2327 退回第 1 點）：收件匣每一頁存 `{ items, history }`、頁首比對不含 `history`、位元組照兩者算；規劃時每頁的版本寫成一列 `history`，在所有列的段之後、每列一筆交易收；**數字只在最後一步（所有版本都寫完之後）才動**。
+- **手寫的塊依雜湊另外取**；包裡只有清單（manifest）。手寫的**目前**那一份本來就跟著列到，不會等。自己的裝置之間的交換（`services/peerExchange.ts`）多兩步：拉完之後裝置要它缺的塊（`POST /api/peer/chunks`），推完之後中心的回答列出它缺的塊、裝置給它（`POST /api/peer/chunks/give`）；每次有位元組上限，一次交換最多 32 輪，沒有進展就停（剩下的下一次交換再要，等待的版本照樣擋住數字）。
+- **歷史的數字「看內容」是在讀的時候算**：`sync_origins.have` 的 `note_versions` 存的是送的那台說的數字，讀的人（`readHave`、包頭的 `holds`、`bundle_gap` 檢查）一律經 `historyHeldOf`（同一個函式）壓到「等待中的版本」之前。等待的版本只擋**收到時比這台已說握有的還高**的位置（`holdsBack`），不讓已經說出去的數字往回掉。
+- **分代**（PR #2327 退回第 2 點，永久刪除重做 §2.9）：每個版本帶它那則筆記的第幾代（`gen`：送的那台讀 `note_versions.gen`，永久刪除第 6 批的 migration 266）。收的那台只存「筆記在這台也是那一代」的版本；別的代、或這台已永久刪除的（`sync_row_life` 偶數）都照「被永久刪除的筆記的版本」略過、記在回報。**第一版的「對收的那台是新筆記就送它全部版本」拿掉了**：那正是重做要禁止的「刪了又回來」。**交接點已接上**（2026-12-12，sync/next 整合時）：`storeVersions` 寫入時把 `gen` 也寫進去，266 的觸發器再擋一次；快照的歷史部分走同一個寫入，所以第 3 批留下的「收的途中筆記以同一個 id 重開」也跟著修好。
+- **還原之後**（退回第 4 點）：`self-restore` 列（這台以前的 id）的歷史數字由 `sync_renew_node_id` 寫成那個 id 的最後號碼（migration 313 也補上既有的列），不從它別的標籤推（那些會因為別台送回那個 id 的列而變大）。
+- **壞掉的清單不擋之後的包**（退回第 5 點）：等待中的版本塊都到了、拼起來卻不是清單說的值，就標成 `broken`，不再擋數字、不再要它的塊；之後有一包帶來它的清單，就再試一次。
+- **快照加入完成時，只有來源的數字寫成切點**（而且只在 `leftOut = 0`、`scope = all`、歷史部分至少帶了一個版本；補收時略過了任何版本〔這台還沒有那則筆記〕就不寫，否則那些筆記之後到了、它們的舊版本再也不會送來），來源帶來的其他來源、舊 id 都從 0 起：快照只說來源握有它們的「列」到哪裡，沒說握有它們的版本到哪裡。
+- **包也帶頭的基底**（2026-12-15，第 3 批的 THE BASES 接到包）：包送一則筆記的列時，一起送它的內文頭（`meta.base`）當作基底、送的那台握有的字（`historyLayer.ts` `readBundleHistory` 的 `bodyBasesOf`，`blob` 項目標 `base: true`，排在包的歷史清單最前面），不論歷史的數字說什麼：一段沒有版本指著的字（人在合起來的畫面上又改了一次的那段）歷史的數字從來不涵蓋。收的那台在寫列之前先存（`stampedImport.ts` `storeBases`：一次收在 `mergeBundleItems` 之前；分段收在規劃時、第一段列之前），所以從列推出的顯示的字（`services/shownBody.ts`）找得到它；歷史沒收完或放棄了的那台也存（它是筆記顯示的字，不是歷史）。和快照同一條來歷規則（`historyLayer.ts` TIED TO ITS NOTE）：只送和那則筆記有來歷的字；收的那台在列都寫進來之後（`takeBundleHistory`，一次收與分段收共用）把收到的基底記成「頭指著它的那幾則筆記的」，之後才會再送出去。已經有的字照 `putBlob` 更新 `created_at`，分段收時清理不會在「存」與「列寫進來」之間把它收走。收件檢查和快照相同，基底不受一則筆記的長度限制（包被拒是整包拒，會讓兩台的同步卡住）。測試：`bodyShownView.integration`「takes the note by bundle」一次收與分段收各一則；拿掉在列之前存的那一步就紅。另有「a head whose base names an unrelated text」：頭指著別的工作區或別則筆記的字時，包裡沒有那段字（拿掉來歷的條件就紅）。
+- **誰收版本**：工作區的根全收；用快照加入的，只有快照的歷史部分 `done` 之後才收（還在收、`given_up`、`missing` 的不收、也不動數字：否則和快照摘要比對會對不上）。只留文字歷史的（`history_scope = 'body'`）只收內文版本、**不動數字**，所以每一包都會重送全部版本（收到的什麼都不存）；這是已知的成本，留給之後。
+- **信任界線「`historyHolds[o]` 不高於 `holds[o]`」只檢查送的那台自己**（不高於切點）：別的來源的列數字可能因為 I5 合法地比版本數字低。每個版本的位置照舊不得超過包頭說的歷史數字。
+- **收件檢查的代碼**是 `bundle_history_*`（`shape`、`hash`、`unknown_note`、`clash`），和快照的 `join_history_*` 同一份檢查、同一個函式；畫面句子在 `lib/serverSentences.ts`。
+- **沒做**：`trash_groups` 仍然不跟著走（另開一批，stampedMerge README 已改）；「還剩 N 個」的畫面；升級後第一包會把每個來源的所有版本整包帶上（已加入的節點數字從 0 起），正式站的版本量沒量。
+- **併進永久刪除重做第 3 批之後**（2026-12-07，#2475、#2486 合併後）：
+  - （2026-12-07）資料形狀是 21（main 到 17，18–20 留給永久刪除第 4–6 批）；遷移由 229 改為 267（229 在全新資料庫會排在 230–262 之前，正式站在它們之後，兩邊順序不同）。
+  - **改在 sync/next 整合之後**（2026-12-12）：資料形狀 **38**（sync/next 到 37，#2643 的 `realign`），遷移 **301**（擁有者 2026-12-13 排定：#2631＝299、#2635＝300、本批＝301；sync/next 到 303，301 這個號留給本批，`migrate()` 依名稱集合套用，所以已套過 302、303 的資料庫照樣補上 301）。
+  - **2026-12-15 再併 sync/next**：遷移改為 **312**（同一天兩次：先 311，sync/next 又合進 #2752＝310、#2747＝311 之後改 312；開著的 PR 用了 304、307；放在已部署的每一個遷移之後，不靠 `migrate()` 補跑較小的號碼）；資料形狀維持 **38**（sync/next 仍是 37）。
+  - **帶上頭的基底**（2026-12-15）：一則筆記的內文有兩個頭時，畫面是照各頭的 `meta.base` 把它們合起來的字；在頭分岔之後才加入的裝置從沒握有那段基底，原本只顯示較新的頭。現在歷史部分的內容頁另外帶「現存的頭當作基底、來源握有的每一段字」（`spine/historyLayer.ts` THE BASES：讀者範圍內的筆記，和筆記列同一個唯讀快照讀出，所以是切點那時的集合；`blob` 項目標 `base: true`，連沒有版本指著的、合起來的那段字也帶）。收的那台照一般的 blob 存、記在 `sync_join.history_bases`（migration 312 多一欄），每收到這樣的一頁就重算那幾則筆記顯示的字（`services/stampedJoin.ts` `applyJoinPage`；收尾時再全部重算一次）。摘要把基底算進內容（`base:<雜湊>`），少一段就收不完。收件檢查：`base` 只能是 `true`、不和 `inkOnly` 並用；長度和任何一段內容同一個上限，不用一則筆記的上限（合起來的字、編輯器送的基底、上限之前的筆記都可能更長，誠實的節點握得住：`docs/decisions/sync-trust-line.md` 第一層）。**基底要和那則筆記有來歷才送**（`historyLayer.ts` TIED TO ITS NOTE）：頭的 `meta.base` 是寫的那台自己填的，`blobs` 又不分工作區，所以只看「頭指著它」會讓知道雜湊的人把別則筆記、別的工作區的字當基底帶出去。這台送 H 當筆記 N 的基底，只在 H 是 N 某個版本的內容、這台替 N 算出過的合起來的字、或這台以 N 的基底收到的字時；後兩種記在 `note_base_links`（migration 312），是這台自己的紀錄，不同步、不進摘要、不進備份，永久刪除跟著外鍵一起刪。加入演練（`scripts/join-dry-run.sh`）也照同一個切點讀出並套用歷史部分，逐一比對版本、印出歷史收尾的回答。壓實要留著這些字（永久刪除提案第 2.12 節「永遠不丟的（實作）」）。
+  - 「這則筆記被永久刪除了嗎」改問 `sync_row_life`（migration 262，SQL 讀一列生死的唯一一處；偶數且大於 0＝死了），不再自己讀 `*` 標記的 `deleted`。
+  - 收的途中筆記被永久刪除又以同一個 id 重開（新的一代）：第 3 批時收到的版本不帶代數，上一代的版本會被存進新的一代，以 `it.fails` 釘住。**第 4 批已修**：每個版本帶代數（`note_versions.gen`，永久刪除第 6 批的 migration 266），條件是「握有，而且同一代」，那則測試改成一般測試，README 那一條拿掉。只死不回來的那種照常略過。
+  - 每一張歷史頁和筆記頁一樣帶 `sealing`（`spaceSealing.ts` `sealedSpacesOf`，唯一的讀者），收件端在同一個標頭檢查（`checkPageHeader`）擋沒帶、格式錯、有加密空間的頁；版本的 `title` 是 `ENVELOPE_PLACES` 的一處，寫成信封回 `join_sealed_value`。內容和雜湊對不對得上收成一個函式（`versionIdentity.ts` `contentMatchesHash`），快照的歷史部分與備份帶的歷史共用。
+  - 來源的 `gate.served`（記下切點）改在 `rows-done` 之前：收的那台在那一行完成加入，所以切點要在那之前記好；記不下就以錯誤結束、筆記一列都不留。
 
 **第 5 批和本文不同的地方**（以程式為準：`services/nodeTrash.ts` 的 `deletedTogether`，migration 230）：
 - **要 migration**（230）。表格寫「無（表在第 1 批建好）」，但 `trash_groups` 移到了這一批（上面第 1 批的第三點），所以由這批建表、寫舊分組。

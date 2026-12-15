@@ -7,7 +7,7 @@ import { migrate, pool, q } from "../db.js";
 import { listMigrations, useMigrationSource } from "../dbMigrations.js";
 import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
-import { standAsideForImport } from "../spine/stamps.js";
+import { localNodeId, standAsideForImport } from "../spine/stamps.js";
 import { countVersionMisses, recordVersion } from "../spine/noteVersions.js";
 import { updateNode } from "../services/nodeUpdate.js";
 import { putBlob } from "../services/blobs.js";
@@ -342,24 +342,35 @@ describe.skipIf(!isTestDb)("nothing is minted where nothing is written by this n
     });
   }, 60_000);
 
-  it("a snapshot join mints none (the joined node holds no version it did not write); a received bundle mints none; minting inside an import is refused", async () => {
+  it("a snapshot join mints none (the joined node holds only the versions it received, batch 3); a received bundle mints none; minting inside an import is refused", async () => {
     const [na, nb] = [await node("source"), await node("joiner")];
     const world = await buildSourceWorld(na);
     const sourceVersions = await onNode(na, () => count(`SELECT count(*)::text AS n FROM note_versions WHERE workspace_id = $1`, [world.ws]));
     expect(sourceVersions).toBeGreaterThan(0);
     await fillFrom(nb, world, await capture(na, world));
     const a = peerOf("A", na, world), b = peerOf("B", nb, world);
-    expect(await onNode(nb, () => count(`SELECT count(*)::text AS n FROM note_versions`))).toBe(0);
+    // the versions of the joined node are the ones the snapshot's history part brought (snapshotHistory.integration.test.ts compares them field by field): none is its own
+    const minted = () => onNode(nb, async () => count(`SELECT count(*)::text AS n FROM note_version_positions WHERE origin = $1`, [await localNodeId()]));
+    const held = () => onNode(nb, () => count(`SELECT count(*)::text AS n FROM note_versions`));
+    const received = await held();
+    expect(received).toBeGreaterThan(0);
+    expect(await minted()).toBe(0);
     // the join wrote every note and drawing, and minted nothing: the check stood aside (note_version_exempt 'import'), it counted no miss
     expect(await onNode(nb, misses)).toBe(0);
     await admit(a, b);
-    await onNode(na, async () => {
+    const afterJoin = await onNode(na, async () => {
       const id = (await a.call("POST", "/api/nodes", { title: "After the join", markdown: "new on A", space_id: a.space })).id as string;
       await a.call("PATCH", `/api/nodes/${id}`, { markdown: "newer on A" });
+      return id;
     });
+    const keysOf = (n: RealNode) => onNode(n, async () => (await q<{ k: string }>(`SELECT version_key AS k FROM note_versions WHERE note_id = $1 ORDER BY 1`, [afterJoin])).rows.map((r) => r.k));
     const taken = await exchange(a, b);
     expect(taken.rejected).toEqual([]);
-    expect(await onNode(nb, () => count(`SELECT count(*)::text AS n FROM note_versions`))).toBe(0);
+    // since history batch 4 a bundle carries the versions of what it brings: B holds A's two (made, saved), none minted here
+    expect(await keysOf(nb)).toEqual(await keysOf(na));
+    expect((await keysOf(nb)).length).toBe(2);
+    expect(await held()).toBe(received + 2);
+    expect(await minted()).toBe(0);
     expect(await onNode(nb, () => count(`SELECT count(*)::text AS n FROM content_nodes WHERE title = 'After the join'`))).toBe(1);
     expect(await onNode(nb, misses)).toBe(0); // the received bundle wrote a note and two saves of it: no miss either
     // the joined node's own writes mint as any node's do

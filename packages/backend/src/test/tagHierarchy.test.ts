@@ -180,8 +180,12 @@ describe("L1 descendantsOf", () => {
 });
 
 describe("L1 fullTagPath", () => {
+  // its first statement reads the names tags are shown under (services/tagShownNames.ts): none here differs from its title
+  const noClash = () => resultQueue.push({ rows: [], rowCount: 0 });
+
   it("walks parent chain and joins with /", async () => {
     // tag-q3 → tag-onboarding → tag-projects → null
+    noClash();
     resultQueue.push({ rows: [{ name: "q3", parent_id: "tag-onboarding" }], rowCount: 1 });
     resultQueue.push({ rows: [{ name: "onboarding", parent_id: "tag-projects" }], rowCount: 1 });
     resultQueue.push({ rows: [{ name: "projects", parent_id: null }], rowCount: 1 });
@@ -189,22 +193,25 @@ describe("L1 fullTagPath", () => {
   });
 
   it("returns single-segment for a root tag", async () => {
+    noClash();
     resultQueue.push({ rows: [{ name: "root-only", parent_id: null }], rowCount: 1 });
     expect(await fullTagPath("ws-1", "tag-root")).toBe("root-only");
   });
 
   it("returns '' when target tag is missing", async () => {
+    noClash();
     resultQueue.push({ rows: [], rowCount: 0 });
     expect(await fullTagPath("ws-1", "tag-deleted")).toBe("");
   });
 
   it("caps at 16 levels to defend against cycles", async () => {
-    // Prime 20 levels of fake parents — only 16 SQL calls should fire.
+    // Prime 20 levels of fake parents — only 16 SQL calls of the walk should fire (after the one of the shown names).
+    noClash();
     for (let i = 0; i < 20; i++) {
       resultQueue.push({ rows: [{ name: `lvl${i}`, parent_id: `tag-${i + 1}` }], rowCount: 1 });
     }
     await fullTagPath("ws-1", "tag-0");
-    expect(queries.length).toBe(16);
+    expect(queries.length).toBe(17);
   });
 });
 

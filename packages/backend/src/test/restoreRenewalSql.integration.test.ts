@@ -86,7 +86,8 @@ describe.skipIf(!isTestDb)("scripts/lib/renewNodeId.sql: the step every restore 
     await exec(backup, `CREATE OR REPLACE FUNCTION sync_carried_labels() RETURNS text[] AS $$ SELECT ARRAY['marker']::text[]; $$ LANGUAGE sql IMMUTABLE;`);
     const r = await renewAfterRestore(backup, null);
     expect(r.outcome).toBe("renewed");
-    expect(Object.keys((await formerOf(backup))[0]!.have)).toEqual(["marker"]);
+    // its own list of labels (the marker), and the history label its own renewal adds (migration 313): the database's definitions, not the checkout's
+    expect(Object.keys((await formerOf(backup))[0]!.have).sort()).toEqual(["marker", "note_versions"]);
   }, 300_000);
 
   it("refused, nothing changed: a backup that numbered writes but has no sync_origins (migrations 190 to 205); one with no node id while the replaced database had one; a malformed id", async () => {

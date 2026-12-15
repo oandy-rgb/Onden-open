@@ -9,6 +9,7 @@
 # 預設用 docker/postgres/Dockerfile 建一個拋棄式容器（與正式站同一組 extension）。
 # --no-docker 只給沒有 Docker 的環境：用本機 PostgreSQL，且備份必須由同版 pg_dump 產生。
 # 結束碼：0 通過；1 有違反條件；2 用法或環境問題。說明：docs/agents/deploy.md「還原演練」。
+# ONDEN_DRILL_RUN_ARGS：加在拋棄式容器 docker run 上的參數（VPS 的每夜演練用它設記憶體與 CPU 上限）。
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -21,7 +22,7 @@ while [[ $# -gt 0 ]]; do
     --bootstrap) bootstrap=1; shift ;;
     --no-docker) use_docker=0; shift ;;
     --database-url) db_url_arg=${2:?--database-url 需要網址}; shift 2 ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) echo "未知參數：$1" >&2; exit 2 ;;
     *) [[ -z $backup ]] || { echo "只能指定一個備份目錄" >&2; exit 2; }; backup=$1; shift ;;
   esac
@@ -33,6 +34,8 @@ if [[ $use_docker == 1 && -n $db_url_arg ]]; then echo "--database-url 只能和
 if [[ $use_docker == 0 && -z $db_url_arg ]]; then echo "--no-docker 需要 --database-url" >&2; exit 2; fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/onden-drill.XXXXXX")
+# the short hashes drillInvariants.ts prints for media ids: one salt for this run
+export ONDEN_DRILL_HASH_SALT=${ONDEN_DRILL_HASH_SALT:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')}
 container="" worktree="" created_db="" admin_url="" status=1
 say() { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
@@ -42,7 +45,7 @@ die() { printf '✗ %s\n' "$*" >&2; status=${2:-1}; exit "$status"; }
 cleanup() {
   local rc=$?
   set +e
-  [[ -n $container ]] && docker rm -f "$container" >/dev/null 2>&1
+  [[ -n $container ]] && docker rm -f -v "$container" >/dev/null 2>&1   # -v: and its data directory's anonymous volume
   [[ -n $created_db ]] && psql "$admin_url" -qc "DROP DATABASE IF EXISTS \"$created_db\" WITH (FORCE)" >/dev/null 2>&1
   [[ -n $worktree ]] && git -C "$repo" worktree remove --force "$worktree" >/dev/null 2>&1
   rm -rf "${work:?}/media"
@@ -89,7 +92,8 @@ if [[ $use_docker == 1 ]]; then
   drill_name_ok "$dbname" || die "資料庫名稱不合規則" 2
   pw=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
   docker build -q -t onden-drill-postgres:local "$repo/docker/postgres" >/dev/null || die "建置 docker/postgres 失敗" 2
-  docker run -d --name "$container" -p 127.0.0.1::5432 \
+  read -ra run_args <<<"${ONDEN_DRILL_RUN_ARGS:-}"
+  docker run -d --name "$container" "${run_args[@]}" -p 127.0.0.1::5432 \
     -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB="$dbname" \
     onden-drill-postgres:local postgres -c "shared_preload_libraries=pg_stat_statements" >/dev/null \
     || die "啟動容器失敗" 2
@@ -100,7 +104,8 @@ if [[ $use_docker == 1 ]]; then
     sleep 1
   done
   [[ $ready == 1 ]] || die "資料庫 90 秒內沒有就緒" 2
-  port=$(docker port "$container" 5432/tcp | head -n1 | sed 's/.*://')
+  # nothing published on an internal network (ONDEN_DRILL_RUN_ARGS on the VPS): node joins the container's namespace, port 5432
+  port=$(docker port "$container" 5432/tcp 2>/dev/null | head -n1 | sed 's/.*://' || true); port=${port:-5432}
   export DATABASE_URL="postgres://postgres:$pw@127.0.0.1:$port/$dbname"
   say "✓ 容器 $container（127.0.0.1:$port，資料庫 $dbname）"
 else

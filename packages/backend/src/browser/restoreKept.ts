@@ -4,7 +4,7 @@
 // by itself. The worker holds its queue until the job ends, then saves the copy (afterRestore below); the page follows the job
 // by polling GET /api/backup/restore/jobs/:job, and that poll waits behind the save. The job's row says "done" as soon as the
 // restore committed in memory. If the browser then failed to store the copy (full or blocked: the save loop says `failed`, the
-// same judgement as taking a file from another device, saveLoop.ts copyIsStored), a reload starts from the stored copy, which
+// same judgement as taking a file from another device, saveLoop.ts memoryIsStored), a reload starts from the stored copy, which
 // does not have the restore: the poll's answer for that job says `restore_not_kept` instead of "done", until a later save does
 // store a copy.
 //
@@ -14,7 +14,7 @@
 // The answer is changed here and not written to the job's row: the row is in the same memory copy that was not stored, and the
 // job did restore; only the browser's storage failed.
 import type { BridgeSaveState } from "@onden/markdown";
-import { copyIsStored, type SaveLoop } from "./saveLoop.js";
+import { memoryIsStored, type SaveLoop } from "./saveLoop.js";
 
 const RESTORE_APPLY = /^\/api\/backup\/restore\/[^/]+\/apply$/;
 const RESTORE_JOB_POLL = /^\/api\/backup\/restore\/jobs\/([^/]+)$/;
@@ -35,7 +35,7 @@ export type RestoreRelay = {
 };
 
 /** A save that ended without the copy in the browser's storage — not a store that never keeps one (see the header). */
-const saveFailed = (state: BridgeSaveState): boolean => state.store !== "none" && !copyIsStored(state);
+const saveFailed = (state: BridgeSaveState): boolean => state.store !== "none" && !memoryIsStored(state);
 
 export function createRestoreRelay(deps: {
   saveLoop: Pick<SaveLoop, "state" | "afterJob" | "flushInJob">;

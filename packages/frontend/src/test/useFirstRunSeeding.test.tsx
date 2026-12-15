@@ -16,6 +16,11 @@ import { useFirstRunSeeding } from "../hooks/useFirstRunSeeding";
 import { noWorkspaceData } from "../lib/api";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
+import { reads } from "../lib/data";
+import { useFirstRunLanding } from "../lib/firstRunLanding";
+
+/** What the backend answers: whether the database waits for another device's notes (lib/data reads.workspace.waitingForJoin). */
+let waiting = false;
 
 function freshWorkspace(extra: Partial<typeof noWorkspaceData> = {}) {
   setAppState({
@@ -29,6 +34,8 @@ beforeEach(() => {
   localStorage.clear();
   resetAppState();
   create.mockReset().mockResolvedValue({ node: { id: "n" }, status: "accepted" });
+  waiting = false;
+  vi.spyOn(reads.workspace, "waitingForJoin").mockImplementation(async () => waiting);
 });
 
 describe("useFirstRunSeeding", () => {
@@ -52,6 +59,19 @@ describe("useFirstRunSeeding", () => {
     renderHook(() => useFirstRunSeeding({ refresh: async () => {} }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("seeds nothing while the database waits for another device's notes, and gives the claim back", async () => {
+    waiting = true;
+    freshWorkspace();
+    const refresh = vi.fn(async () => {});
+    renderHook(() => useFirstRunSeeding({ refresh }));
+    const landing = renderHook(() => useFirstRunLanding());
+    await waitFor(() => expect(landing.result.current).toEqual({ phase: "done", welcomeNoteId: null }));
+    expect(reads.workspace.waitingForJoin).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(localStorage.getItem("onden.exampleSeeded")).toBeNull();
   });
 
   it("does not seed a workspace that has notes", async () => {

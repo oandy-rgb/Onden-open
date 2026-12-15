@@ -10,6 +10,7 @@ import { trashSubtreeIds } from "./nodeTrash.js";
 import { canSeeTag, readableScopeSql } from "./readPolicy.js";
 import { liveTagNodeSql, notTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { tagBlocks } from "./blockNodes.js";
+import { shownTagNames } from "./tagShownNames.js";
 import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 /** Tag `id`'s definition (A1.4: a class_tag IS a node, so name, color, schema
@@ -30,7 +31,10 @@ export async function readTagDetail(actor: ActorCtx, workspaceId: string, id: st
        AND ${liveTagNodeSql("n")}`,
     [workspaceId, id],
   );
-  return result.rows[0] ?? null;
+  const row = result.rows[0];
+  if (!row) return null;
+  // the name it is shown under (tagShownNames.ts: 「name (2)」 where a merge left another live tag of its name under its parent that keeps it)
+  return { ...row, name: (await shownTagNames(workspaceId)).get(id) ?? row.name };
 }
 
 /** P2 safe-delete: what deleting tag `tagId` would AFFECT, in plain numbers —

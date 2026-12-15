@@ -57,7 +57,7 @@ chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" FAKE_GH="$work/gh"
 mkdir -p "$FAKE_GH"
 green() { for j in "Guard lane" "Pairing and relay — typecheck · unit" "Backend — lint · typecheck · unit" "Backend — real Postgres (1/4)" "Backend — real Postgres (2/4)" \
-  "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" "Repeat changed tests (5 runs, random seeds)"; do printf 'success\t%s\n' "$j"; done; }
+  "Backend — real Postgres (3/4)" "Backend — real Postgres (4/4)" "Frontend — lint · typecheck · unit · build" "Three-host parity" "Critical-path E2E" "Lean model (changed formal/ or merge core)" "Repeat changed tests (5 runs, random seeds)"; do printf 'success\t%s\n' "$j"; done; }
 reset() {
   echo tree1 > "$FAKE_GH/ptree"; green > "$FAKE_GH/jobs"; echo "$head" > "$FAKE_GH/head"; echo false > "$FAKE_GH/draft"; echo main > "$FAKE_GH/base"
   rm -f "$FAKE_GH/artifacts" "$FAKE_GH/artifact.zip"; jobsjson > "$FAKE_GH/jobsjson"

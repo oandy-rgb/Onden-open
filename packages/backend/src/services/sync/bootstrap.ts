@@ -33,6 +33,7 @@ import { INK_PAGE_ATTRS } from "@onden/markdown";
 import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 import { serverIdentityField } from "../../spine/stamps.js";
+import { joinOfferedHere } from "../joinOffers.js";
 
 // Scale plane: the cap conflates two distinct concerns that we now separate.
 //   • "don't ship all BODIES" — CORRECT. The full markdown of every node is what
@@ -85,6 +86,12 @@ export const BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS = [...INK_PAGE_ATTRS, "pdf_annota
  *  read set doesn't cover, or rows newer than the cursor says. */
 export async function buildBootstrap(authenticated: ActorCtx | null, workspaceId: string, { slimBodies, metaOnly = false, lean = false, compact = false }: { slimBodies: boolean; metaOnly?: boolean; lean?: boolean; compact?: boolean }) {
   const { payload, configFound } = await withActorReadSnapshot(authenticated, workspaceId, (actor) => readBootstrap(actor, workspaceId, slimBodies, metaOnly, lean, compact));
+  // A database waiting for another device's notes makes nothing on its own (services/stampedJoin.ts, the head of that file): where a host
+  // offers a join, an empty owner's workspace is not a first run yet, so the client plants no example notes. Offered is asked, not the whole
+  // `waiting` (offered AND a join would be accepted): the join service has its listed callers (test/guards/stampedImport.guard.test.ts), and
+  // with no node rows the two differ only once the person wrote a setting or a tag, after which no example notes are no loss. The client
+  // asks the exact answer before it writes (hooks/useFirstRunSeeding.ts, lib/data reads.workspace.waitingForJoin).
+  if (payload.example_seed_eligible === true && joinOfferedHere()) payload.example_seed_eligible = false;
   if (!configFound) {
     // No Site Config note yet (a new workspace, or a restored tag not yet
     // adopted): getSiteConfig adopts the tag — a write, so after the read-only

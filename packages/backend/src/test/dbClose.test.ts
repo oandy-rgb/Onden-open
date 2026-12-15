@@ -90,4 +90,22 @@ describe("telling the test run what closing waited for", () => {
     expect(warn).toHaveBeenCalledOnce();
     expect(String(warn.mock.calls[0]![1])).toMatch(/waited for 2 background job\(s\) in dbClose\.test\.ts/);
   });
+
+  it("work closing itself starts (startedByClosing) is drained but not named; work left running beside it still is", async () => {
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    const atClose = worker();
+    register("at-close", { ...atClose.drain, startedByClosing: true });
+    atClose.add();
+    await closeDatabase(async () => {});
+    expect(atClose.state.done).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+
+    const left = worker();
+    register("left", left.drain);
+    atClose.add(); left.add();
+    await closeDatabase(async () => {});
+    expect([atClose.state.done, left.state.done]).toEqual([2, 1]);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0]![1])).toMatch(/waited for 1 background job\(s\) in dbClose\.test\.ts \[left: 1\]/);
+  });
 });

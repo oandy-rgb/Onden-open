@@ -11,7 +11,7 @@ import {
 } from "../services/history/index.js";
 import { parseCount } from "../services/paging.js";
 import { purgeDeletedEach } from "../services/nodeTrash.js";
-import { dismissNoteRescue, listNoteRescues, saveNoteRescueAsNote } from "../services/noteRescues.js";
+import { dismissNoteRescue, listNoteRescues, putNoteRescueBackIntoDay, saveNoteRescueAsNote } from "../services/noteRescues.js";
 import { parseBody, parseQuery, uuidParam, uuidQuery } from "./params.js";
 import { StatusError } from "../statusError.js";
 
@@ -124,8 +124,10 @@ router.post("/deleted/purge", async (c) => {
 });
 
 // The rescue list (「最近刪除」's block above the deleted notes): what another device was still writing in a note deleted for good. Each row: 「存成新筆記」
-// (save) and 「不要了」 (dismiss), services/noteRescues.ts. 404 rescue_not_found for a row that is gone or set aside already.
+// (save) and 「不要了」 (dismiss), and on a row that is the person's own day note (`day`) 「放回 <那一天> 的日記」 (put-back-into-day: no body, the server reads
+// the row; 200 {day}; 409 not_a_day_note or no_day_note), services/noteRescues.ts. 404 rescue_not_found for a row that is gone or set aside already.
 router.get("/rescues", async (c) => c.json({ rows: await listNoteRescues(requireActor(c.get("actor")), await getWorkspaceId()) }));
+router.post("/rescues/:id/put-back-into-day", async (c) => c.json(await putNoteRescueBackIntoDay(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"))));
 router.post("/rescues/:id/dismiss", async (c) => c.json(await dismissNoteRescue(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"))));
 // `default_title`: the title for a rescue that kept none (the person's language is the screen's, so the screen says it; the backend has no wording).
 const rescueSaveBody = z.object({ default_title: z.string().trim().min(1).max(NODE_TITLE_MAX) });

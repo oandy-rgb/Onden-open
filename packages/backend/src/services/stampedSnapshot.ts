@@ -24,14 +24,19 @@
 // must be cut by the reader's scope (they name ids of rows the reader cannot read) and a row whose foreign key names a row the reader
 // cannot read must be left out or its key emptied (today the receiver cannot apply it and the whole join rolls back).
 //
-// What it refuses: a non-null `since` and the `history` / `blobs` layers (not done); an operator that is a delegated token; a source that cannot
+// THE HISTORY PART (history-replication proposal §3.1, batch 3): readHistoryPages, after the rows, in a read snapshot of its own at the rows' cut (spine/historyLayer.ts says
+// why that set does not move): the content of the versions by hash (layer `blobs`), then the versions (layer `history`), with a digest of its own.
+//
+// What it refuses: a non-null `since`, and the `history` / `blobs` layers here (they are readHistoryPages'); an operator that is a delegated token; a source that cannot
 // vouch for every stamp it holds (`snapshotSourceNode`). A node that holds other nodes' writes (it was filled from another, or took bundles) IS a source
 // (own-node-transport proposal §3.4, batch 2): the snapshot names those origins and how far it holds each, per label (`brought`), and the joining node holds
 // exactly that afterwards. It never reads structure_log or domain_events.
 
 import { CodedStatusError } from "../statusError.js";
+import { db } from "../dbKysely.js";
+import { log } from "../logger.js";
 import { requirePerson } from "../spine/authority.js";
-import { stampUnstampedRowsAsGenesis } from "../spine/stamps.js";
+import { STAMP_NUMBER_CLASH_SQL, stampUnstampedRowsAsGenesis } from "../spine/stamps.js";
 import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
 import { sealedSpacesOf } from "../spine/spaceSealing.js";
 import { MAX_BROUGHT_ORIGINS, broughtBound, formerIdsOf, heldOfFormer, originsOf, type Have } from "../spine/stampedBundle.js";
@@ -41,13 +46,19 @@ import { withActorReadSnapshot } from "./actorReadSnapshot.js";
 import { snapshotScopeFor } from "./readPolicy.js";
 import { SNAPSHOT_SPECS } from "../spine/snapshotTables.js";
 import { computeSnapshotDigest, snapshotRows, readRefsChunk, readRowChunk, readStampsOf, readTombstoneChunk, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "../spine/snapshotSql.js";
+import { liveBodyBases, planHistory, readHistoryItems, sentHistoryDigests, type HistoryDigests, type HistoryItem, type HistoryPage } from "../spine/historyLayer.js";
 import type { ActorCtx } from "../types.js";
 
 /** A page holds about this many bytes before it is closed (before compression; a single row is never split). */
 const SNAPSHOT_PAGE_BYTES = 4 * 1024 * 1024;
+/** A page of the history part is smaller: it is taken in while the device is already in use, and each page holds the workspace's event lock while it is
+ *  written, so ordinary saves wait that long (measured: about a second per 4 MB page of drawings' history; a single item is never split). */
+const HISTORY_PAGE_BYTES = 1024 * 1024;
 const CHUNK_ROWS = 200; // rows read per query: each query has a fixed cost (the reader's scope is worked out in it), so more rows per query is much faster; a chunk is in memory once
 
-type SnapshotSummary = { source: string; former: Record<string, number>; brought: Have; cut: number; pages: number; digest: TableDigest[] };
+/** `bases`: the texts the live body heads of the rows name as their base and this node holds (spine/historyLayer.ts THE BASES), read with the rows: what the
+ *  history part of the same cut carries of them (readHistoryPages). Hashes only; not a line of the file. */
+type SnapshotSummary = { source: string; former: Record<string, number>; brought: Have; cut: number; pages: number; digest: TableDigest[]; bases: string[] };
 
 type ReadStampedPagesOptions = {
   /** Null: the whole snapshot. Anything else is refused until changes-since is done. */
@@ -61,7 +72,7 @@ type ReadStampedPagesOptions = {
 class SnapshotNotDone extends CodedStatusError {}
 class SnapshotSourceRefused extends CodedStatusError {}
 
-const sizeOf = (item: SnapshotItem) => new TextEncoder().encode(JSON.stringify(item)).length;
+const sizeOf = (item: SnapshotItem | HistoryItem) => new TextEncoder().encode(JSON.stringify(item)).length;
 
 type OriginRow = { origin: string; vouched_by: string; have: Record<string, number> };
 
@@ -70,6 +81,11 @@ type OriginRow = { origin: string; vouched_by: string; have: Record<string, numb
  * one of them and afterwards hold exactly what this node holds (spine/stampedImport.ts checkPage refuses a stamp of an origin nobody vouched for, or past the
  * number given for it). Refused, 409, nothing read:
  *   snapshot_source_joining     the workspace is being filled from a snapshot itself (sync_join 'joining'): half a copy is no source
+ *   snapshot_source_history_incomplete   it was filled from a snapshot whose earlier versions are not all in yet (sync_join.history_state 'arriving', migration 312): a third
+ *                               device joining from it would never get them (history-replication proposal §10 question 5)
+ *   snapshot_source_history_missing      it was filled from a snapshot and has none of their earlier versions (history_state 'missing': joined before migration 312;
+ *                               'given_up': the person stopped waiting): no source of an incomplete history (the owner's decision of 2026-11-23), until a file
+ *                               of its source brings them in (spine/stampedImport.ts beginHistoryRefill)
  *   snapshot_foreign_origin     a stamp (or another head of a unit) of an origin this node has no sync_origins row for: it cannot say how far it holds it
  *   snapshot_source_unsettled   a stamp of an origin beyond what this node says it holds of it (per label; a former id: the least over the labels its row names): a merge whose
  *                               progress was not written with it, or a bundle that WITHHELD a write from this node's reader (spine/stampedBundle.ts, I5: a row of a space
@@ -78,6 +94,9 @@ type OriginRow = { origin: string; vouched_by: string; have: Record<string, numb
  *                               lasts until a later bundle brings the withheld write (stampedInbox.integration.test.ts, seed 1178496157). The own-node transport
  *                               never sends such a bundle in the first stage: it refuses a workspace with rows outside the owner's scope (services/peerExchange.ts, A1)
  *   snapshot_too_many_origins   more other origins than a snapshot may name (spine/stampedImport.ts MAX_BROUGHT_ORIGINS)
+ *   snapshot_stamp_conflict     one write (origin, seq) whose stamps or other heads say two different clock readings, authors or devices (spine/stamps.ts
+ *                               STAMP_NUMBER_CLASH_SQL): the joiner refuses it at the end (join_stamp_conflict), after the whole download; refused here instead, before
+ *                               the read, so the server's log names the write and the data is repaired there (migration 309 repairs the kind a root left)
  * The ids this node had before it was restored and renewed (migration 213: sync_origins rows vouched 'self-restore') travel as `former`; every other origin it
  * holds (a snapshot's source, a node it admitted, an origin a sender brought) as `brought`.
  *   peer_busy                   a bundle is in this workspace's inbox (spine/stampedInbox.ts assertInboxEmpty, asked first, as the bundle read asks it): a bundle
@@ -87,11 +106,13 @@ type OriginRow = { origin: string; vouched_by: string; have: Record<string, numb
  * A bundle taken in ONE piece is one transaction, and the snapshot is read in one REPEATABLE READ snapshot, so it sees all of that merge or none of it; the genesis
  * pass that runs before the read (a write) may WAIT for an open merge's transaction when the two touch the same stamp keys, so an export started mid-merge can wait
  * for the merge, up to the statement timeout (snapshotBrought.integration.test.ts on a real Postgres). The one definition: the read opens with it, and the route asks it before it spends a fresh-proof ticket.
- * COST (review round 1, B5): one pass over the workspace's stamps and other heads (no index by origin), twice per export (the route's, so a refusal does not use up the
- * password just typed; and the read's, inside the snapshot, which is the one that counts). Measured 2026-11-22 on this batch's machine, per call: real Postgres 16 ≈ 8 ms at
+ * COST (review round 1, B5): two passes over the workspace's stamps and other heads (no index by origin): the highest number held per origin and label, and the
+ * split writes (STAMP_NUMBER_CLASH_SQL: grouped by (origin, seq), a hash of each part's clock, author and device), each twice per export (the route's, so a refusal does
+ * not use up the password just typed; and the read's, inside the snapshot, which is the one that counts). The figures below are of the first pass alone; the
+ * second groups the same rows by one more column and hashes each, not measured on its own (expect the same order, up to about twice). Measured 2026-11-22 on this batch's machine, per call: real Postgres 16 ≈ 8 ms at
  * 10,000 stamps, ≈ 28 ms at 100,000, 100–140 ms at 1,000,000; PGlite ≈ 8 / 50 / 250 ms at 10,000 / 100,000 / 500,000 (the owner's server holds about 2,100 today). Not
- * merged into one: the ticket is spent by a write, which the read-only snapshot cannot do. Threshold: when one call passes 1 s (about 5 million stamps on Postgres,
- * 2 million on PGlite) keep the per-origin, per-label maximum in a table the stamp triggers maintain, or check once and spend the ticket after the read's first page.
+ * merged into one: the ticket is spent by a write, which the read-only snapshot cannot do. Threshold: when the two passes of one call take 1 s (the first alone did at about 5 million stamps on Postgres,
+ * 2 million on PGlite; the two together sooner) keep the per-origin, per-label maximum and the split writes in a table the stamp triggers maintain, or check once and spend the ticket after the read's first page.
  */
 export async function snapshotSourceNode(workspaceId: string): Promise<string> {
   await assertInboxEmpty(workspaceId);
@@ -99,6 +120,12 @@ export async function snapshotSourceNode(workspaceId: string): Promise<string> {
   if (!node) throw new Error("this database has no node id yet");
   if ((await snapshotRows(`SELECT 1 FROM sync_join WHERE workspace_id = $1 AND state = 'joining'`, [workspaceId])).rows.length > 0) {
     throw new SnapshotSourceRefused(409, "snapshot_source_joining", "this workspace is being filled from a snapshot; a snapshot of it cannot be made until that is done");
+  }
+  if ((await snapshotRows(`SELECT 1 FROM sync_join WHERE workspace_id = $1 AND state = 'done' AND history_state = 'arriving'`, [workspaceId])).rows.length > 0) {
+    throw new SnapshotSourceRefused(409, "snapshot_source_history_incomplete", "the earlier versions of this workspace are still being copied here; a snapshot of it cannot be made until that is done");
+  }
+  if ((await snapshotRows(`SELECT 1 FROM sync_join WHERE workspace_id = $1 AND state = 'done' AND history_state IN ('missing', 'given_up')`, [workspaceId])).rows.length > 0) {
+    throw new SnapshotSourceRefused(409, "snapshot_source_history_missing", "this workspace was copied here without its earlier versions; a snapshot of it cannot be made until they are brought in");
   }
   const origins = new Map((await originRows(workspaceId)).map((r) => [r.origin, r] as const));
   // per origin and label, the highest number of it this node holds (a stamp, or another head of a unit)
@@ -115,6 +142,12 @@ export async function snapshotSourceNode(workspaceId: string): Promise<string> {
   }
   if (originsOf(broughtOf([...origins.values()])).size > MAX_BROUGHT_ORIGINS) {
     throw new SnapshotSourceRefused(409, "snapshot_too_many_origins", `this database holds writes of more than ${MAX_BROUGHT_ORIGINS} other nodes; a snapshot names at most that many`);
+  }
+  const clashes = (await snapshotRows<{ origin: string; seq: string }>(STAMP_NUMBER_CLASH_SQL, [workspaceId, 5])).rows;
+  if (clashes.length > 0) {
+    const writes = clashes.map((c) => `${c.origin}:${c.seq}`).join(", ");
+    log.warn("snapshot", "a snapshot was refused: one write's stamps say two different things", { workspaceId, writes });
+    throw new SnapshotSourceRefused(409, "snapshot_stamp_conflict", `this database holds a write whose stamps say two different authors, devices or times (${writes})`);
   }
   return node;
 }
@@ -137,7 +170,7 @@ export async function readStampedPages(
   authenticated: ActorCtx, workspaceId: string, options: ReadStampedPagesOptions, emit: (page: StampedPage) => Promise<void>,
 ): Promise<SnapshotSummary> {
   if (options.since !== null) throw new SnapshotNotDone(422, "snapshot_since_not_done", "reading only what changed since a cut is not done yet");
-  if (options.layer !== "rows") throw new SnapshotNotDone(422, "snapshot_layer_not_done", `the ${options.layer} layer of a snapshot is not done yet`);
+  if (options.layer !== "rows") throw new SnapshotNotDone(422, "snapshot_layer_not_done", `the ${options.layer} layer of a snapshot is read with readHistoryPages`);
   requirePerson(authenticated, "export a snapshot");
   const budget = options.pageBytes ?? SNAPSHOT_PAGE_BYTES;
   // Before the read snapshot opens (it is read-only): a row nothing has stamped yet gets the genesis stamp, so the copy carries one for every row.
@@ -218,6 +251,57 @@ export async function readStampedPages(
     }
     await flush();
     const digest = await computeSnapshotDigest(workspaceId, scopeOf);
-    return { source: node, former, brought, cut, pages, digest };
+    return { source: node, former, brought, cut, pages, digest, bases: await liveBodyBases(workspaceId, scopeOf) };
+  });
+}
+
+/**
+ * The HISTORY PART of the snapshot whose rows were read at `cut` (spine/historyLayer.ts): the content the versions name (pages of layer `blobs`), then the versions
+ * (layer `history`), each page with the rows pages' header and numbered from 1, and the digest of what the pages hold, taken in the same read snapshot. The same cut
+ * gives the same pages whenever it is read (a note deleted for good in between takes its versions with it), so a receiver whose transfer was cut takes the pages again
+ * and finds the ones it holds unchanged. A cut beyond this node's own is refused (`snapshot_history_cut`): there is no such snapshot. The same operator rule and the same
+ * source check as the rows.
+ *
+ *   const rows = await readStampedPages(owner, ws, { since: null, layer: "rows" }, send);
+ *   const history = await readHistoryPages(owner, ws, { cut: rows.cut, bases: rows.bases }, send);   // → { pages, digests, inkBytes, textOnly }
+ */
+export async function readHistoryPages(
+  authenticated: ActorCtx, workspaceId: string, options: { cut: number; bases: readonly string[]; pageBytes?: number }, emit: (page: HistoryPage) => Promise<void>,
+): Promise<{ pages: number; digests: HistoryDigests; inkBytes: number; textOnly: boolean }> {
+  requirePerson(authenticated, "export a snapshot");
+  const budget = options.pageBytes ?? HISTORY_PAGE_BYTES;
+  return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
+    await snapshotRows(`SELECT set_config('TimeZone', 'UTC', true)`);
+    const node = await snapshotSourceNode(workspaceId);
+    const now = Number((await snapshotRows<{ next_seq: string }>(`SELECT next_seq FROM sync_clock WHERE workspace_id = $1`, [workspaceId])).rows[0]?.next_seq ?? 1) - 1;
+    if (!Number.isSafeInteger(options.cut) || options.cut < 0 || options.cut > now) throw new SnapshotNotDone(422, "snapshot_history_cut", "there is no snapshot of this node at that cut");
+    const former = await formerIdsOf(workspaceId);
+    const brought = broughtOf(await originRows(workspaceId));
+    // the sealed spaces of the package, from their one reader (spine/spaceSealing.ts), on every page of the history part as on the rows' pages
+    const sealing = await sealedSpacesOf(workspaceId);
+    const scopeOf = await snapshotScopeFor(actor);
+    // the set is worked out once; every page after it is read by key (spine/historyLayer.ts, COST)
+    const plan = await planHistory(workspaceId, scopeOf, { source: node, cut: options.cut, bases: options.bases });
+    // a device that kept only the text history of the notes it took cannot hand on the drawings' one: the file says so (HistoryPage.textOnly)
+    const textOnly = (await db.selectFrom("sync_join").select("history_scope").where("workspace_id", "=", workspaceId).executeTakeFirst())?.history_scope === "body";
+    let items: HistoryItem[] = [];
+    let layer: HistoryPage["layer"] = "blobs";
+    let bytes = 0;
+    let pages = 0;
+    const flush = async () => {
+      if (items.length === 0) return;
+      pages += 1;
+      const page: HistoryPage = { layer, dataShape: SYNC_DATA_SHAPE_VERSION, page: pages, cut: options.cut, source: node, former, brought, sealing, workspaceId, inkBytes: plan.inkBytes, textOnly, items };
+      items = []; bytes = 0;
+      await emit(page);
+    };
+    await readHistoryItems(plan, async (itemLayer, item) => {
+      if (itemLayer !== layer) { await flush(); layer = itemLayer; } // a page holds one layer
+      items.push(item);
+      bytes += sizeOf(item);
+      if (bytes >= budget) await flush();
+    });
+    await flush();
+    return { pages, digests: await sentHistoryDigests(plan), inkBytes: plan.inkBytes, textOnly };
   });
 }

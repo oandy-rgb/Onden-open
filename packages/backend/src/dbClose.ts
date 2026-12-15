@@ -13,10 +13,14 @@ import { isTest } from "./config.js";
 import { log } from "./logger.js";
 
 /** One thing that may still write. `pending` is how many jobs it has right now (0 = idle);
- *  `drain` returns once those are done, and may start more jobs of other registrants. */
+ *  `drain` returns once those are done, and may start more jobs of other registrants.
+ *  `startedByClosing`: its jobs are work closing itself starts (the device's exchange before closing, services/peerSchedule.ts), not
+ *  work that was running when closing began, so no test could await it first: the test run's note of work left behind (closeDatabase)
+ *  does not name it. Draining and the limit treat it like any other. */
 interface PoolEndDrain {
   pending(): number;
   drain(): Promise<void>;
+  startedByClosing?: true;
 }
 
 /** How long closing waits for background work. Past it the pool ends anyway: the intent rows of unfinished work stay,
@@ -70,6 +74,7 @@ export async function closeDatabase(endPool: () => Promise<void>): Promise<void>
     const limit = new Promise<"limit">((resolve) => { timer = setTimeout(() => resolve("limit"), DRAIN_LIMIT_MS); });
     const outcome = await Promise.race([draining, limit]);
     if (outcome !== "limit") {
+      for (const name of [...outcome.keys()]) if (registered.get(name)?.startedByClosing) outcome.delete(name);
       // The test run only: a test file that leaves work behind without awaiting it becomes visible (log only; the drain
       // made the run safe), so it can await its work with each registrant's own wait. The line's shape is read by
       // scripts/lib/skipGateReporter.mjs, which lists these per file at the end of the run: change both together.

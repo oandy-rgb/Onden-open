@@ -22,7 +22,8 @@
 //   4. every node's own state did not change through 2 and 3 (`fingerprint`: every table of the workspace, the stamps and heads too, before and after; not what the engine
 //      reports), and the stamps (saw, meta, kept values), the other heads (values) and every unit's value are the same on every node, in the owner's scope (`sameUnits`).
 //      Not whole rows across nodes: some columns are no unit and are each node's own or worked out later on purpose (README). Not the stamps of rows that never
-//      leave their node (spine/snapshotTables.ts stampMayLeaveSql: a temporary session's membership), which no other node can hold.
+//      leave their node (spine/snapshotTables.ts stampMayLeaveSql: a temporary session's membership), which no other node can hold;
+//   5. on every node, the stamps and heads of one write (origin, seq) say one clock reading, author and device (helpers/stampInvariant.ts).
 // A test is left out only by ENDING_SKIPPED (meant to stay different: say why) or pinned by ENDING_FAILS (a finding with a README line: its ending must still fail) in
 // stampedEndingExceptions.ts, two lists that each only shrink.
 //
@@ -41,10 +42,11 @@ import { snapshotScopeFor } from "../../services/readPolicy.js";
 import { withActorReadSnapshot } from "../../services/actorReadSnapshot.js";
 import type { ActorCtx } from "../../types.js";
 import { RealNode, currentNode, onNode } from "./distSim/realNode.js";
-import { SETTLE_ROUNDS, admit, allowedRounds, bundleFor, peerStateOf, resendAll, settleOver, take, type Peer } from "./stampedBundleWorld.js";
-import { formerIdsOf } from "../../spine/stampedBundle.js";
+import { SETTLE_ROUNDS, admit, allowedRounds, bundleFor, movedBy, peerStateOf, resendAll, settleOver, take, type Peer } from "./stampedBundleWorld.js";
+import { HISTORY_LABEL, formerIdsOf } from "../../spine/stampedBundle.js";
 import { makeCaller } from "./stampedWorld.js";
 import { ENDING_FAILS, ENDING_LONG_SETTLE, ENDING_SKIPPED } from "./stampedEndingExceptions.js";
+import { stampNumberClashes } from "./stampInvariant.js";
 import { exceptionEntryFor, fullName, type Difference, type Test } from "./stampedEndingNames.js";
 
 type Kind = "bundle" | "join" | "units";
@@ -133,7 +135,7 @@ export async function engineCall<T>(kind: Kind, ws: string, sender: string | nul
   rec.events.push(event);
   const result = await run();
   event.taken = true;
-  event.stored = Number((result as { stored?: number } | undefined)?.stored ?? 0);
+  event.stored = movedBy(result as Parameters<typeof movedBy>[0]);
   return result;
 }
 
@@ -353,15 +355,15 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
     /** The units a take stored, as differences of `step` (a report that says more than it names: the rest without a unit). */
     const storedBy = (step: StoredStep, y: Peer, report: TakeReport): Difference[] => {
       const units = (report.events ?? []).map((e) => ({ table: e.address.table, row: e.address.row, field: e.address.field }));
-      const extra = Math.max(0, report.stored - units.length);
-      return report.stored ? [...units.map((unit) => ({ kind: "stored" as const, step, peer: y.name, unit })), ...Array.from({ length: extra }, () => ({ kind: "stored" as const, step, peer: y.name, unit: null }))] : [];
+      const extra = Math.max(0, movedBy(report) - units.length);
+      return movedBy(report) ? [...units.map((unit) => ({ kind: "stored" as const, step, peer: y.name, unit })), ...Array.from({ length: extra }, () => ({ kind: "stored" as const, step, peer: y.name, unit: null }))] : [];
     };
     const step = async (what: string, send: (x: Peer, y: Peer) => Promise<TakeReport>, as: StoredStep | null): Promise<number> => {
       let stored = 0;
       for (const [x, y] of pairs) {
         let report: TakeReport;
         try { report = await send(x, y); } catch (e) { throw refusal(what, x, y, e); }
-        stored += report.stored;
+        stored += movedBy(report);
         if (as) differences.push(...storedBy(as, y, report));
       }
       return stored;
@@ -373,20 +375,41 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
     for (const [x, y] of pairs) first.push({ x, y, bundle: await bundleFor(x, y) });
     const stillClaimed = claimed !== null && first.every(({ x, y, bundle }) => claimed.get(direction(peers, x, y)) === holdsOf(bundle));
     let stored = 0;
+    // the units the round so far stored (not its history moves): the end of the first round that stored none is where the rows were quiet before the history
+    // numbers settled (unitsQuiet below)
+    let roundUnits = 0;
     for (const { x, y, bundle } of first) {
       let report: TakeReport;
       try { report = await take(y, bundle); } catch (e) { throw refusal("settling", x, y, e); }
-      stored += report.stored;
+      stored += movedBy(report);
+      roundUnits += report.stored;
       if (stillClaimed) differences.push(...storedBy("claimed quiet", y, report));
     }
+    const fingerprints = () => Promise.all(peers.map((p) => fingerprint(p)));
+    let unitsQuiet = roundUnits === 0 ? await fingerprints() : null;
     // the rounds until one stores nothing, that one included (a test that left the nodes quiet: 1); how many it may take is judged by the caller (ENDING_LONG_SETTLE)
     let settleRounds = 1;
     if (stored > 0) {
-      const settling = (x: Peer, y: Peer) => exchangeOnce(x, y).catch((e: unknown) => { throw refusal("settling", x, y, e); });
+      let calls = 0;
+      roundUnits = 0;
+      const settling = async (x: Peer, y: Peer) => {
+        if (calls > 0 && calls % pairs.length === 0) { if (unitsQuiet === null && roundUnits === 0) unitsQuiet = await fingerprints(); roundUnits = 0; }
+        calls++;
+        const report = await exchangeOnce(x, y).catch((e: unknown) => { throw refusal("settling", x, y, e); });
+        roundUnits += report.stored;
+        return report;
+      };
       const more = await settleOver(peers, pairs, { maxRounds: SETTLE_ROUNDS - 1, judgeRounds: false, send: settling });
       settleRounds += more.rounds;
     }
-    const before = await Promise.all(peers.map((p) => fingerprint(p)));
+    const before = await fingerprints();
+    // Rounds that stored no unit and only moved history numbers (a number moves one hop after the versions it covers arrived) settle the history, and nothing
+    // else may change in them: a sync_origins row that changed there in anything but the history label is a difference, as it would be in one more round
+    // (it is where the zeros of README 接上傳輸前必須完成 #2197 are written once the rows are quiet).
+    if (unitsQuiet) {
+      const quiet = unitsQuiet;
+      peers.forEach((p, i) => differences.push(...changedRows(p.name, originsWithoutHistory(quiet[i]!), originsWithoutHistory(before[i]!))));
+    }
     await step("one more round", exchangeOnce, "one more round");
     const middle = await Promise.all(peers.map((p) => fingerprint(p)));
     await step("full resend", resendAll, "full resend");
@@ -400,6 +423,11 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
       for (const d of changedRows(p.name, before[i]!, after[i]!)) if (!storedHere.some((u) => isRowOfUnit(d, u))) differences.push(d);
     });
     differences.push(...(await differencesBetween(peers)));
+    // 5. on every node, one write (origin, seq) says one thing in all its stamps and heads: a node that is joined from it would refuse it (join_stamp_conflict)
+    for (const p of peers) {
+      const writes = await onNode(p.node, () => stampNumberClashes(p.ws));
+      if (writes.length) differences.push({ kind: "clash", peer: p.name, writes });
+    }
     groupsEnded++;
     return { settleRounds, differences };
   } finally {
@@ -501,6 +529,7 @@ export function describeDifferences(differences: readonly Difference[]): string 
     const of = (side: "before" | "after") => rows.filter((d) => d.peer === peer && d.table === table && d.side === side).slice(0, 2).map((d) => JSON.stringify(d.row).slice(0, 500));
     lines.push(`one more round and a full resend reported nothing stored, but ${peer}'s ${table} (before only ${JSON.stringify(of("before"))}, after only ${JSON.stringify(of("after"))}) changed`);
   }
+  for (const d of differences) if (d.kind === "clash") lines.push(`after the ending ${d.peer} holds writes whose stamps say two different authors, devices or times ${few(d.writes)}`);
   for (const kind of ["stamp", "head", "value"] as const) {
     const ds = differences.filter((d) => d.kind === kind) as Extract<Difference, { kind: "stamp" | "head" | "value" }>[];
     for (const pair of new Set(ds.map((d) => [d.onlyOn, d.other].sort().join("\u0000")))) {
@@ -522,12 +551,19 @@ const FINGERPRINT_LEAVES_OUT: Record<string, Record<string, string>> = {
   },
 };
 
+/** Tables with the workspace's rows that are left out of the fingerprint, and why: what a take writes beside the texts it stores (blobs, which have no workspace
+ *  column and are not in it either). */
+const FINGERPRINT_LEAVES_OUT_TABLES: Record<string, string> = {
+  note_base_links: "which note a received base is tied to (spine/historyLayer.ts TIED TO ITS NOTE): written with the blob a resend may bring a node that lacked it (a base its file left out), as blobs are, and never sent",
+};
+
 /** Every table holding the workspace's rows on `p`, each as its rows (whole rows, every column, as text, sorted), the stamps and heads too: what a take wrote, whatever it reported. */
 async function fingerprint(p: Peer): Promise<Record<string, string[]>> {
   return onNode(p.node, async () => {
     const out: Record<string, string[]> = {};
     const withWs = (await q<{ t: string }>(`SELECT c.table_name AS t FROM information_schema.columns c JOIN information_schema.tables x ON x.table_schema = c.table_schema AND x.table_name = c.table_name
-      WHERE c.table_schema = 'public' AND c.column_name = 'workspace_id' AND x.table_type = 'BASE TABLE' ORDER BY 1`)).rows.map((r) => r.t);
+      WHERE c.table_schema = 'public' AND c.column_name = 'workspace_id' AND x.table_type = 'BASE TABLE' ORDER BY 1`)).rows.map((r) => r.t)
+      .filter((t) => !Object.hasOwn(FINGERPRINT_LEAVES_OUT_TABLES, t));
     const rows = async (table: string, where: string, params: unknown[]) => {
       const without = Object.keys(FINGERPRINT_LEAVES_OUT[table] ?? {}).map((c) => ` - '${c}'`).join("");
       return (await q<{ r: string }>(`SELECT (to_jsonb(t)${without})::text AS r FROM ${quote(table)} t WHERE ${where} ORDER BY 1`, params)).rows.map((x) => x.r);
@@ -537,6 +573,15 @@ async function fingerprint(p: Peer): Promise<Record<string, string[]>> {
     for (const spec of SNAPSHOT_SPECS) if (!(spec.table in out)) out[spec.table] = await rows(spec.table, spec.where(wholeWorkspace()), [p.ws]);
     return out;
   });
+}
+/** Of a fingerprint, the sync_origins rows only, each without its history label (spine/stampedBundle.ts HISTORY_LABEL): what a round that only settles the history
+ *  numbers must leave as it was. */
+function originsWithoutHistory(f: Record<string, string[]>): Record<string, string[]> {
+  return { sync_origins: (f.sync_origins ?? []).map((r) => {
+    const row = JSON.parse(r) as { have?: Record<string, unknown> };
+    if (row.have && typeof row.have === "object") { const { [HISTORY_LABEL]: _h, ...rest } = row.have; row.have = rest; }
+    return JSON.stringify(row);
+  }).sort() };
 }
 /** The rows of `peer` that one fingerprint has and the other not, table by table. */
 function changedRows(peer: string, before: Record<string, string[]>, after: Record<string, string[]>): Difference[] {

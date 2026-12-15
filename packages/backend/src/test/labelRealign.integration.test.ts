@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => { process.env.ONDEN_TEST_LATE_LABEL = "two-node-realign-test"; });
 
 import { getWorkspaceId, q, withTransaction } from "../db.js";
-import { answerHave, answerPull, exchangeWithHub, peerCentre, takePush, thisDevice, type Centre, type ExchangeOutcome, type HubRecord, type HubRecords, type HubTransport } from "../services/peerExchange.js";
+import { answerChunks, answerHave, answerPull, exchangeWithHub, peerCentre, takeGivenChunks, takePush, thisDevice, type Centre, type ExchangeOutcome, type HubRecord, type HubRecords, type HubTransport } from "../services/peerExchange.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { confirmPairing, pairingCode, requestPairing } from "../services/peerAdmission.js";
 import { ticketWithoutEvidence } from "./helpers/freshProofTicket.js";
@@ -103,12 +103,16 @@ async function world() {
     have: (ask) => onNode(nc, () => answerHave(ctx, deps, wire(ask))).then(wire),
     pull: (ask) => onNode(nc, () => answerPull(ctx, deps, wire(ask))).then(wire).then((pages) => { seen.pulled = pages; return pages; }),
     push: (ask) => { seen.pushed = wire(ask.pages); return onNode(nc, () => takePush(ctx, deps, wire(ask))).then(wire); },
+    chunks: (ask) => onNode(nc, () => answerChunks(ctx, deps, wire(ask))).then(wire),
+    giveChunks: (ask) => onNode(nc, () => takeGivenChunks(ctx, deps, wire(ask))).then(wire),
   };
   const own = thisDevice(made.ws);
   const here = {
     nodeId: () => onNode(nd, own.nodeId), refuseIfIdKept: () => onNode(nd, own.refuseIfIdKept), have: () => onNode(nd, own.have),
     read: (have: Parameters<typeof own.read>[0], realign?: readonly string[]) => onNode(nd, () => own.read(have, realign)),
     take: (pages: ChangeBundlePage[]) => onNode(nd, () => own.take(pages)), now: () => Date.now(),
+      chunksWanted: () => onNode(nd, own.chunksWanted), readChunks: (want: Parameters<typeof own.readChunks>[0]) => onNode(nd, () => own.readChunks(want)),
+      takeChunks: (items: Parameters<typeof own.takeChunks>[0]) => onNode(nd, () => own.takeChunks(items)),
   };
   const exchange = (): Promise<ExchangeOutcome> => exchangeWithHub(made.ws, { hub, records: hubRecords, here });
   return { centre, device, centreId, deviceId, rows, deps, ctx, seen, exchange, box };
@@ -286,12 +290,16 @@ describe.skipIf(!isTestDatabase())("a label carried after a device joined is rea
       have: (ask) => onNode(nc, () => answerHave(ctx, deps, wire(ask))).then(wire),
       pull: (ask) => onNode(nc, () => answerPull(ctx, deps, wire(ask))).then(wire),
       push: (ask) => onNode(nc, () => takePush(ctx, deps, wire(ask))).then(wire),
+      chunks: (ask) => onNode(nc, () => answerChunks(ctx, deps, wire(ask))).then(wire),
+      giveChunks: (ask) => onNode(nc, () => takeGivenChunks(ctx, deps, wire(ask))).then(wire),
     };
     const own = thisDevice(made.ws);
     const here = {
       nodeId: () => onNode(nd, own.nodeId), refuseIfIdKept: () => onNode(nd, own.refuseIfIdKept), have: () => onNode(nd, own.have),
       read: (have: Parameters<typeof own.read>[0], realign?: readonly string[]) => onNode(nd, () => own.read(have, realign)),
       take: (pages: ChangeBundlePage[]) => onNode(nd, () => own.take(pages)), now: () => Date.now(),
+      chunksWanted: () => onNode(nd, own.chunksWanted), readChunks: (want: Parameters<typeof own.readChunks>[0]) => onNode(nd, () => own.readChunks(want)),
+      takeChunks: (items: Parameters<typeof own.takeChunks>[0]) => onNode(nd, () => own.takeChunks(items)),
     };
     const outcome = await exchangeWithHub(made.ws, { hub, records: hubRecords, here });
     expect(outcome.done, outcome.done ? "" : `${outcome.step}:${outcome.code} ${outcome.detail}`).toBe(true);

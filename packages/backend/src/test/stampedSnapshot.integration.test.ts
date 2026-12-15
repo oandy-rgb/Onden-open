@@ -495,6 +495,9 @@ describe.skipIf(!isTestDb)("a stamped snapshot import refuses what is wrong and 
   it("a workspace that is being filled takes no other write: the write entry refuses it", async () => {
     const node = await receiver("no-writes");
     await join(node);
+    // before the first page there is no workspace at all (the empty one is gone): a request or a job is answered as a write into a joining workspace is, not
+    // as a server failure ("default workspace was not created", the 500s of the owner's 2026-12-14 join)
+    await onNode(node, async () => { await expect(getWorkspaceId()).rejects.toMatchObject({ code: "workspace_joining", status: 409 }); });
     await apply(node, cap.pages[0]!);
     await onNode(node, async () => {
       await expect(withEventTransaction(world.ws, () => stampTransaction(world.ws, world.owner.id))).rejects.toMatchObject({ code: "workspace_joining", status: 409 });
@@ -563,7 +566,9 @@ describe.skipIf(!isTestDb)("the snapshot routes", () => {
     const lines = text.trim().split("\n").map((l) => JSON.parse(l) as { kind: string });
     expect(lines[0]!.kind).toBe("hello");
     expect(lines.at(-1)!.kind).toBe("manifest");
-    expect(lines.slice(1, -1).every((l) => l.kind === "page")).toBe(true);
+    // the rows, `rows-done`, the history part (history-replication batch 3), the manifest
+    expect(lines.slice(1, -1).every((l) => l.kind === "page" || l.kind === "rows-done")).toBe(true);
+    expect(lines.filter((l) => l.kind === "rows-done")).toHaveLength(1);
     expect(lines[0]).toMatchObject({ workspaceId: world.ws, person: world.owner.id });
   });
 
@@ -584,7 +589,8 @@ describe.skipIf(!isTestDb)("the snapshot routes", () => {
       await seedQ(`UPDATE actors SET external_id = 'login-of-local-first' WHERE id = $1`, [actor.id]);
       return { ws, actor };
     });
-    const cutOff = text.slice(0, text.indexOf("\n", Math.floor(text.length / 2)) + 1); // no manifest
+    const rowsPart = text.slice(0, text.indexOf('{"kind":"rows-done"'));
+    const cutOff = rowsPart.slice(0, rowsPart.indexOf("\n", Math.floor(rowsPart.length / 2)) + 1); // half of the notes: no end of the notes, no manifest
     const half = await onNode(dst, async () => appFor(local.actor).request("/api/snapshot", { method: "POST", body: cutOff }));
     expect(half.status).toBe(422);
     expect(((await half.json()) as { error: string }).error).toBe("join_incomplete");

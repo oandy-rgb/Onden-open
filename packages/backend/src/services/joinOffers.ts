@@ -4,7 +4,7 @@
 //
 //   offerJoinHere(peerTransportOn)       // routes/peer.ts, where the desktop's join screen is mounted (offered while the switch is on)
 //   offerJoinHere(() => true)            // browser/worker.ts, a page opened to take a file from another device
-//   if (joinOfferedHere()) …             // asked at each readiness answer
+//   if (joinOfferedHere()) …             // asked at each readiness answer, and by bootstrap (no example notes where a join is offered)
 
 const offers: (() => boolean)[] = [];
 

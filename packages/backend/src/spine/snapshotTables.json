@@ -1,6 +1,6 @@
 {
  "$shellEmptyChecks": [
-  {"code": "person_writes", "sql": "SELECT 1 FROM sync_stamps WHERE workspace_id = $1 AND origin <> 'genesis' AND author IS NOT NULL AND author NOT IN (SELECT id::text FROM actors WHERE workspace_id = $1 AND external_id = {systemExternalId})"},
+  {"code": "person_writes", "sql": "SELECT 1 FROM sync_stamps s WHERE s.workspace_id = $1 AND s.origin <> 'genesis' AND s.author IS NOT NULL AND s.author NOT IN (SELECT id::text FROM actors WHERE workspace_id = $1 AND external_id = {systemExternalId}) AND NOT EXISTS (SELECT 1 FROM sync_stamps m WHERE m.workspace_id = $1 AND m.table_name = 'actors' AND m.field = '*' AND m.row_key = s.author AND m.origin = s.origin AND m.seq = s.seq)"},
   {"code": "person_events", "sql": "SELECT 1 FROM domain_events WHERE workspace_id = $1 AND actor_type <> 'system' AND event_type <> 'ACTOR_CREATED'"},
   {"code": "more_than_one_person", "sql": "SELECT 1 FROM actors WHERE workspace_id = $1 AND type = 'human' HAVING count(*) > 1"},
   {"code": "other_agent", "sql": "SELECT 1 FROM actors WHERE workspace_id = $1 AND type = 'agent' AND external_id IS DISTINCT FROM {systemExternalId}"},

@@ -45,6 +45,7 @@ import { anchorsOfVersion, bodyBaseHashOf, readUnit, resolveBodyAnchors, shownBo
 import { deriveChangeSet, listNoteAnchors, moveAnchorFacts } from "./blockAnchors/index.js";
 import { mergeBody } from "./eventLog/index.js";
 import { putBlob } from "./blobs.js";
+import { linkShownText } from "../spine/historyLayer.js";
 import { notesWithIds } from "./wikilinkEdges.js";
 
 type ShownBodyKind = "merged" | "conflict" | "needs-decision";
@@ -80,7 +81,8 @@ export async function shownBodiesOf(workspaceId: string, noteIds: readonly strin
  *  so reading it would make the projection depend on the last projection, not only on the unit. No gate on whose text it is: a merge's result is made of
  *  lines of the heads, never of the base's own lines (a line only the base has is one both sides dropped), so naming another note's text as a base shows
  *  nothing of it. Not scoped to a workspace either: a sender learns at most whether this node holds some text it names (whether the note merged), never the
- *  text (stampedMerge/README 「內文的頭合起來是檢視」). */
+ *  text (stampedMerge/README 「內文的頭合起來是檢視」). Nor does the text go anywhere because a head names it: a base is sent on (a snapshot, a change bundle)
+ *  only when this node ties it to the note (spine/historyLayer.ts TIED TO ITS NOTE). */
 async function baseTextOf(hash: string, held: readonly string[]): Promise<string | null> {
   for (const t of held) if (sha256Hex(t) === hash) return t;
   const stored = await db.selectFrom("blobs").select(["content"]).where("hash", "=", hash).executeTakeFirst();
@@ -110,8 +112,8 @@ export async function refreshShownBodies(workspaceId: string, noteIds?: readonly
     if (shown.row === null) continue;
     // the shown text is a text this node holds from now on: a person who edits it writes `meta.base` = its hash, and every node that merges that write with
     // another one made over the same view finds it here (baseTextOf). Every node works the same text out of the same heads, so each holds it; a blob is
-    // content-addressed and no unit, no stamp, never a write
-    await putBlob(shown.text);
+    // content-addressed and no unit, no stamp, never a write. Tied to the note here, so this node may send it as the base of those writes (spine/historyLayer.ts TIED TO ITS NOTE)
+    await linkShownText(workspaceId, id, await putBlob(shown.text));
     const values = { node_id: id, workspace_id: workspaceId, markdown: shown.text, kind: shown.row.kind, head_row: id,
       head_origin: shown.row.head.origin, head_seq: String(shown.row.head.seq), head_content_hash: shown.row.head.contentHash };
     await db.insertInto("note_shown_bodies").values(values).onConflict((oc) => oc.column("node_id").doUpdateSet({

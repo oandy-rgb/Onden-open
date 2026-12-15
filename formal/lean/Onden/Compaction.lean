@@ -106,7 +106,7 @@ theorem receive_uncompacted_view {σ : Sys} (h : Reachable σ) (F : Frontier) (n
 /-! ## 壓實 -/
 
 /-- 一次刪除或建立穩定了：自己的號碼與看過的號碼都 ≤ F。 -/
-def stableLife (F : Frontier) (e : LifeEvent) : Prop := below F e.dot ∧ ∀ d ∈ e.seen, below F d
+def stableLife (F : Frontier) (e : LifeEvent) : Prop := below F e.dot ∧ ∀ p ∈ e.seen, below F p.1
 instance (F : Frontier) (e : LifeEvent) : Decidable (stableLife F e) := by
   unfold stableLife; infer_instance
 
@@ -133,7 +133,7 @@ def CState.plain (S : State) : CState := ⟨S, 0, fun _ => 0⟩
 /-- 留下的代數在檢視裡的樣子：一個號碼沒有意義（`seq = 0`，真的寫入從 1 起）的紀錄。 -/
 def floorDot : Dot := ⟨"", 0⟩
 
-def withFloor (S : State) (l : Nat) : State := { S with lives := ⟨floorDot, l, []⟩ :: S.lives }
+def withFloor (S : State) (l : Nat) : State := { S with lives := ⟨floorDot, l, [], 0⟩ :: S.lives }
 
 /-- 給檢視用的狀態。 -/
 def CState.view (C : CState) : State := withFloor C.st C.keptLife
@@ -181,36 +181,6 @@ def GoodFrontier (σ : Sys) (K : List Node) (F : Frontier) : Prop :=
   (∀ k ∈ K, StableFor σ F k) ∧ ∀ o, F o < σ.next o
 
 /-! ## 證明 7b、7c 要用的系統事實 -/
-
-/-- 一次本機操作加入的東西，號碼都是 `d`。 -/
-def AllDot (N : State) (d : Dot) : Prop :=
-  (∀ e ∈ N.lives, e.dot = d) ∧ (∀ c ∈ N.cells, c.dot = d) ∧ (∀ x ∈ N.dismissals, x.dot = d)
-
-theorem createN_allDot (S : State) (d : Dot) (fields : List (UnitName × Val)) :
-    AllDot (createN S d fields) d := by
-  refine ⟨fun e h => ?_, fun c h => ?_, fun x h => ?_⟩
-  · simp only [createN, List.mem_singleton] at h; subst h; rfl
-  · simp only [createN, List.mem_map] at h; obtain ⟨f, _, rfl⟩ := h; rfl
-  · simp [createN] at h
-
-theorem writeN_allDot (S : State) (d : Dot) (u : UnitName) (v : Val) :
-    AllDot (writeN S d u v) d := by
-  refine ⟨fun e h => ?_, fun c h => ?_, fun x h => ?_⟩
-  · simp [writeN] at h
-  · simp only [writeN, List.mem_singleton] at h; subst h; rfl
-  · simp [writeN] at h
-
-theorem purgeN_allDot (S : State) (d : Dot) : AllDot (purgeN S d) d := by
-  refine ⟨fun e h => ?_, fun c h => ?_, fun x h => ?_⟩
-  · simp only [purgeN, List.mem_singleton] at h; subst h; rfl
-  · simp [purgeN] at h
-  · simp [purgeN] at h
-
-theorem dismissN_allDot (d : Dot) (D : List Cell) : AllDot (dismissN d D) d := by
-  refine ⟨fun e h => ?_, fun c h => ?_, fun x h => ?_⟩
-  · simp [dismissN] at h
-  · simp [dismissN] at h
-  · simp only [dismissN, List.mem_singleton] at h; subst h; rfl
 
 /-- σ' 的宇宙裡每一筆，要嘛 σ 時就有，要嘛號碼是 σ 之後才發的；序號只會往上數。 -/
 structure Older (σ σ' : Sys) : Prop where
@@ -458,8 +428,9 @@ theorem norm_equiv {U Y M : State} (hU : WF U) (hY : Sub Y U)
       obtain ⟨hdead, hwhy⟩ := heh
       refine ⟨by rw [← hg]; exact hdead, ?_⟩
       rcases hwhy with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
-      · exact Or.inl ⟨e, he, by rw [← hg]; exact hel,
-          hU.seenClosed e (hY.1 e he) h (hY.2.1 h hhY) hel hes _ hd⟩
+      · have := hU.seenClosed e (hY.1 e he) h (hY.2.1 h hhY) hel hes _ hd
+        rw [hu] at this
+        exact Or.inl ⟨e, he, by rw [← hg]; exact hel, this⟩
       · have := hU.dismissClosed x (hY.2.2 x hx) h (hY.2.1 h hhY) hxi _ hd
         rw [hu] at this
         exact Or.inr ⟨x, hx, this⟩
@@ -493,14 +464,14 @@ theorem creceive_kept : (creceive C T).keptLife = life (mu C T) := rfl
 theorem creceive_horizon : (creceive C T).horizon = hor C T := rfl
 
 theorem mu_lives_cases {e : LifeEvent} (h : e ∈ (mu C T).lives) :
-    e = ⟨floorDot, recvFloor C T, []⟩ ∨ e ∈ C.st.lives ∨ e ∈ T.st.lives := by
+    e = ⟨floorDot, recvFloor C T, [], 0⟩ ∨ e ∈ C.st.lives ∨ e ∈ T.st.lives := by
   simp only [mu, union_lives, withFloor, drop, List.mem_append, List.mem_cons, List.mem_filter] at h
   rcases h with (h | h) | ⟨h, _⟩
   · exact Or.inl h
   · exact Or.inr (Or.inl h)
   · exact Or.inr (Or.inr h)
 
-theorem floor_mem_mu : (⟨floorDot, recvFloor C T, []⟩ : LifeEvent) ∈ (mu C T).lives := by
+theorem floor_mem_mu : (⟨floorDot, recvFloor C T, [], 0⟩ : LifeEvent) ∈ (mu C T).lives := by
   simp [mu, union_lives, withFloor]
 
 theorem C_lives_mem_mu {e : LifeEvent} (h : e ∈ C.st.lives) : e ∈ (mu C T).lives := by

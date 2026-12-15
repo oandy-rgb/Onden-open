@@ -118,6 +118,29 @@ describe("§2.3 and §6.4: one node deletes for good, the other, offline, makes 
       expect(rescued(n.store)).toEqual([]);
     }
   });
+  // What the product's button sets aside (services/noteRescues.ts putNoteRescueBackIntoDay): only what it puts back, the text and the note's writes whose value
+  // the day note now holds again, never a rename it does not write or a row that hung on the note. Here the offline node renamed its day note and placed a
+  // card on it: the lines go back, the rename and the card stay on the list, on both nodes.
+  it("「放回那天的日記」 sets aside only what it puts back: the lines go back; a rename it does not write and a card that hung on the note stay on the list", () => {
+    const s = scene(2);
+    s.make(0); s.purge(0);
+    s.make(1); s.body(1, "n1 離線寫的\n"); s.title(1, "旅行第一天");
+    s.w.local(s.at(1), "note.card", (st, sp) => writeField(st, { ...A, field: CARD }, sp, { value: "白板上的位置" }));
+    s.send(0, 1); s.send(1, 0);
+    const list = rescue(s.at(0).store, A.table, A.row);
+    expect(list.map((x) => x.field)).toEqual(expect.arrayContaining([CARD, "title", "body"]));
+    const written: Record<string, string | null> = { title: "固定a", body: "n1 離線寫的\n", parent: null };
+    const putBack = list.filter((x) => x.field === "body" || (x.field in written && written[x.field] === x.cell.value));
+    s.w.putBackRescue(s.at(0), A, putBack, written);
+    s.w.settle();
+    expect([...checkConvergence(s.w), ...checkAgainstOracle(s.w), ...checkNoLoss(s.w), ...checkAcrossDeletes(s.w)]).toEqual([]);
+    for (const n of s.w.nodes) {
+      const row = rowOf(n.store, A.table, A.row);
+      expect([row.exists, row.life], `${n.id}: the day note is back as generation 2`).toEqual([true, 3]);
+      expect(rescue(n.store, A.table, A.row).map((x) => [x.field, x.cell.value]).sort(), `${n.id}: the rename and the card are left on the list`)
+        .toEqual([[CARD, "白板上的位置"], ["title", "旅行第一天"]].sort());
+    }
+  });
 });
 
 describe("§6.6: the rescue list is the same in every arrival order and grouping", () => {

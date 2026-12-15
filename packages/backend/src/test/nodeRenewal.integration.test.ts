@@ -14,7 +14,7 @@ import type { QueryResultRow } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import { migrate, q } from "../db.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
-import { bundleOf, haveOfAll } from "../spine/stampedBundle.js";
+import { HISTORY_LABEL, bundleOf, haveOfAll } from "../spine/stampedBundle.js";
 import { snapshotSourceNode } from "../services/stampedSnapshot.js";
 import { localNodeId, serverIdentityField } from "../spine/stamps.js";
 import { ensureOwnNodeId, forgetNodeId } from "../browser/nodeIdentity.js";
@@ -128,7 +128,7 @@ describe.skipIf(!isTestDb)("a database restored from a backup takes a new node i
       expect(notBefore([Number(c.hlc_wall), c.hlc_counter], [Number(was.hlc_wall), was.hlc_counter])).toBe(true);
     }
     // the old id is an origin this node holds, up to the last number it gave in each workspace; the other origins are as they were
-    const added = before.clocks.filter((c) => Number(c.next_seq) > 1).map((c) => ({ ws: c.ws, origin: oldId, vouched_by: "self-restore", have: haveOfAll(Number(c.next_seq) - 1) }));
+    const added = before.clocks.filter((c) => Number(c.next_seq) > 1).map((c) => ({ ws: c.ws, origin: oldId, vouched_by: "self-restore", have: { ...haveOfAll(Number(c.next_seq) - 1), [HISTORY_LABEL]: Number(c.next_seq) - 1 } }));
     expect(Number(renewal.origins_added)).toBe(added.length);
     expect(added.length).toBeGreaterThan(0);
     const key = (o: { ws: string; origin: string }) => `${o.ws} ${o.origin}`;
@@ -348,7 +348,8 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
     // the device's origins: the server's new id it was joined from (a sender), and the old one the server brought (not a sender), each held as far as the server held it
     const origins = await rows<{ origin: string; vouched_by: string; have: Record<string, number> }>(nc, `SELECT origin, vouched_by, have FROM sync_origins WHERE workspace_id = $1 ORDER BY origin`, [a.ws]);
     expect(origins.sort((x, y) => x.origin.localeCompare(y.origin))).toEqual([
-      { origin: newId, vouched_by: "snapshot", have: haveOfAll(cap.summary.cut) },
+      // the source also in the history label (its history part arrived whole: markHistoryDone); a former id starts it at 0 (absent)
+      { origin: newId, vouched_by: "snapshot", have: { ...haveOfAll(cap.summary.cut), [HISTORY_LABEL]: cap.summary.cut } },
       { origin: oldId!, vouched_by: newId, have: haveOfAll(heldOfOld) },
     ].sort((x, y) => x.origin.localeCompare(y.origin)));
     expect(cap.summary.cut).toBeGreaterThan(0);

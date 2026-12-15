@@ -38,7 +38,7 @@ describe("a panel's rules load with the panel", () => {
     const imported = [...chooser.matchAll(/import\s+"\.\/([^"]+\.css)"/g)].map((m) => read(`components/collections/${m[1]}`)).join("\n");
     const used = new Set([
       ...[...chooser.matchAll(/cv-add-view[\w-]*/g)].map((m) => m[0]),
-      ...[...read("components/viewTabs/AddViewPanel.tsx").matchAll(/cv-add-view[\w-]*/g)].map((m) => m[0]),
+      ...[...read("components/collections/AddViewPanel.tsx").matchAll(/cv-add-view[\w-]*/g)].map((m) => m[0]),
     ]);
     expect(used.size).toBeGreaterThan(0);
     const missing = [...used].filter((name) => !new RegExp(`\\.${name}\\b`).test(imported));

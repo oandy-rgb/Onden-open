@@ -20,6 +20,7 @@ import { registerStandInFunction } from "./helpers/registerStandInFunction.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { admit, exchange, expectSame, peerOf, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
 import { UNIT_SOURCES } from "../spine/stampedMerge/dbUnits.js";
+import { conflictedNotes } from "../spine/noteConflicts.js";
 
 const nodes: RealNode[] = [];
 afterEach(async () => { for (const n of nodes.splice(0)) await n.close().catch(() => undefined); });
@@ -41,7 +42,7 @@ const touchedOf = (p: Peer, note: string) => one<string | null>(p, `SELECT touch
 /** The note's own stamps on `p` other than `*`, by field. */
 const fieldsStamped = (p: Peer, note: string) => onNode(p.node, async () => (await q<{ f: string }>(
   `SELECT field AS f FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field <> '*' ORDER BY field`, [p.ws, note])).rows.map((r) => r.f));
-/** How many heads beside the winner `p` keeps of the note's touch (a conflict a person would be asked about). */
+/** How many heads beside the winner `p` keeps of the note's touch (a conflict a person would be asked about only under "keep every head"). */
 const touchHeads = (p: Peer, note: string) => one<string>(p,
   `SELECT count(*)::text AS v FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'touched'`, [p.ws, note]);
 /** The time a write's stamp gives the note (the stamp's clock), on `p`. */
@@ -137,7 +138,7 @@ describe.skipIf(!isTestDatabase())("a note's touch is a unit (migration 295, iss
   }, 300_000);
 
   for (const order of ["A's first", "B's first"] as const) {
-    it(`C: A and B each touch the note before they exchange (${order} arrives first): the later touch on both, no conflict kept`, async () => {
+    it(`C: A and B each touch the note before they exchange (${order} arrives first): the later touch on both, the earlier kept beside it as no conflict`, async () => {
       const [a, b] = await pair();
       const note = await noteOf(b, "Touched twice");
       await exchange(b, a);
@@ -150,7 +151,10 @@ describe.skipIf(!isTestDatabase())("a note's touch is a unit (migration 295, iss
       expect((await exchange(second[0], second[1])).rejected).toEqual([]);
       for (const p of [a, b]) {
         expect(await timeOf(p, note), `${p.name}'s time`).toBe(expected);
-        expect(await touchHeads(p, note), `${p.name} keeps no head beside the winner`).toBe("0");
+        // the earlier touch is kept beside the winner (unit.ts keptHeads: a permanent delete that did not hold it lists it as the note's rescue, issue #2633),
+        // never shown and no conflict
+        expect(await touchHeads(p, note), `${p.name} keeps the earlier touch beside the winner`).toBe("1");
+        expect(await onNode(p.node, () => conflictedNotes(p.ws, [note])), `${p.name}: no conflict a person is asked about`).toEqual(new Map());
       }
       // nothing waits on a conflict: the next touch on either is taken
       await later();
@@ -174,6 +178,7 @@ describe.skipIf(!isTestDatabase())("a note's touch is a unit (migration 295, iss
       await touch(a, note);
       await exchange(a, b); await exchange(b, a);
       expect([await touchHeads(a, note), await touchHeads(b, note)], "the loser is kept as a head on both").not.toEqual(["0", "0"]);
+      for (const p of [a, b]) expect((await onNode(p.node, () => conflictedNotes(p.ws, [note]))).has(note), `${p.name}: a conflict a person is asked about`).toBe(true);
       // the nodes close under the same setting (the ending of the exchange runs when the last of them closes)
       for (const n of nodes.splice(0)) await n.close();
     } finally {

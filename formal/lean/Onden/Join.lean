@@ -16,8 +16,8 @@ structure WF (U : State) : Prop where
   /-- 沒有一筆看過自己。 -/
   acyclic : ∀ x ∈ U.cells, x.dot ∉ x.saw
   /-- 永久刪除看過一筆，就看過那一筆看過的全部（`purge` 的 `seen` 收的是頭加上它們的 `saw`）。 -/
-  seenClosed : ∀ e ∈ U.lives, ∀ x ∈ U.cells, e.life = 2 * x.gen → x.dot ∈ e.seen →
-    ∀ d ∈ x.saw, d ∈ e.seen
+  seenClosed : ∀ e ∈ U.lives, ∀ x ∈ U.cells, e.life = 2 * x.gen → (x.dot, x.unit) ∈ e.seen →
+    ∀ d ∈ x.saw, (d, x.unit) ∈ e.seen
   /-- 按掉一格，就按掉那一格看過的同一欄位的格（已採用的修正）。 -/
   dismissClosed : ∀ e ∈ U.dismissals, ∀ x ∈ U.cells, (x.dot, x.unit) ∈ e.items →
     ∀ d ∈ x.saw, (d, x.unit) ∈ e.items
@@ -83,8 +83,9 @@ theorem absorb {U X Y : State} (hU : WF U) (hY : Sub Y U) :
         refine ⟨by rw [← hg']; exact dead_mono hlY hdead, ?_⟩
         rcases hwhy with ⟨e, he, hel, hes⟩ | ⟨e, he, hei⟩
         · left
-          exact ⟨e, hlY e he, by rw [← hg']; exact hel,
-            hU.seenClosed e (hY.1 e he) h (hYU h hhY) hel hes _ hdot'⟩
+          have := hU.seenClosed e (hY.1 e he) h (hYU h hhY) hel hes _ hdot'
+          rw [hu'] at this
+          exact ⟨e, hlY e he, by rw [← hg']; exact hel, this⟩
         · right
           have := hU.dismissClosed e (hY.2.2 e he) h (hYU h hhY) hei _ hdot'
           rw [hu'] at this

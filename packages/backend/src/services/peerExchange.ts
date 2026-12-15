@@ -15,6 +15,7 @@
 //   POST /api/peer/have  → answerHave(peer, peerCentre, { turn, next })
 //   POST /api/peer/pull  → answerPull(peer, peerCentre, { have, turn, next })
 //   POST /api/peer/push  → takePush(peer, peerCentre, { pages, turn, next })
+import { isUuid } from "@onden/markdown";
 import { sql } from "kysely";
 import { MAX_REQUEST_BYTES } from "@onden/markdown";
 import { log } from "../logger.js";
@@ -33,8 +34,9 @@ import { assertIdRenewed, assertJoinable, peerTransportOn } from "./peerAdmissio
 import { freshTurn, isTurnCode, judgeTurn } from "./peerTurn.js";
 import { bundleScopeFor } from "./readPolicy.js";
 import { ownerOf } from "./receivedDerivation.js";
-import { readChangeBundle } from "./stampedBundle.js";
+import { historyChunksWanted, readChangeBundle, readHistoryChunks, takeHistoryChunks } from "./stampedBundle.js";
 import { keepStuck, stuckNotesOf, type StuckNote } from "./stuckBundle.js";
+import { wantedChunks, type HistoryItem } from "../spine/historyLayer.js";
 import { labelsToRealign, takeRealigning } from "./labelRealign.js";
 
 class PeerRefused extends CodedStatusError {}
@@ -202,8 +204,22 @@ export type HubHave = { node: string; have: Have; dataShape: number; wall: numbe
 /** `layer`: which layer of the exchange (§2.9); only "changes" (the change bundle) is done, anything else is `peer_layer_not_done`. */
 type PullAsk = TurnAsk & { have: Have; layer?: string };
 type PushAsk = TurnAsk & { pages: ChangeBundlePage[]; layer?: string };
-/** What taking a bundle did, as one end tells the other: how many units it wrote and how far it now holds each origin it holds further than before. */
-export type Taken = { stored: number; advanced: Record<string, Record<string, number>> };
+/** What taking a bundle did, as one end tells the other: how many units it wrote and how far it now holds each origin it holds further than before. `want` (the
+ *  centre's answer to a push): the chunks of drawing versions it still lacks after taking it (history-replication §3.4: a bundle carries a drawing's manifest, its
+ *  chunks come by hash), which the device gives next (`giveChunks`). */
+export type Taken = { stored: number; advanced: Record<string, Record<string, number>>; want?: ChunkRef[] };
+/** A chunk of a drawing's earlier value, by its note and its hash (spine/historyLayer.ts wantedChunks). */
+type ChunkRef = { noteId: string; hash: string };
+/** `want`: the chunks the device lacks (its own wantedChunks), at most MAX_CHUNKS_ASKED; the centre answers those it holds, up to a fetch's bytes. */
+type ChunksAsk = TurnAsk & { want: ChunkRef[] };
+/** `items`: chunks the centre asked for (Taken.want, ChunksGiven.want), up to a fetch's bytes. */
+type GiveAsk = TurnAsk & { items: HistoryItem[] };
+/** What giving chunks did on the centre: chunks stored, versions they completed, versions found broken (spine/historyLayer.ts writeChunks), and what it still lacks. */
+export type ChunksGiven = { stored: number; promoted: number; broken: number; want: ChunkRef[] };
+/** The most chunks one request asks for (a list of a note id and a hash each); the rest in the next round. */
+const MAX_CHUNKS_ASKED = 2_000;
+/** The most rounds of chunks one exchange runs in each direction; what is left comes in the next exchange (the versions wait meanwhile, holding the number back). */
+const MAX_CHUNK_ROUNDS = 32;
 
 /** The device's way to its centre, one function per step (services/peerJoin.ts: HTTPS to the centre it paired with; tests: the functions below, on the centre's database). A refusal
  *  arrives as a thrown error with a `code` (the centre's code as it sent it; a connection that failed: `peer_unreachable`) and, for a body the centre refused for
@@ -213,6 +229,10 @@ export type HubTransport = {
   have(ask: HaveAsk): Promise<HubHave>;
   pull(ask: PullAsk): Promise<ChangeBundlePage[]>;
   push(ask: PushAsk): Promise<Taken>;
+  /** POST /api/peer/chunks: the chunks of `want` the centre holds (after a pull, for the drawing versions that wait on the device) */
+  chunks(ask: ChunksAsk): Promise<HistoryItem[]>;
+  /** POST /api/peer/chunks/give: chunks the centre asked for (after a push), taken there; answers what it still lacks */
+  giveChunks(ask: GiveAsk): Promise<ChunksGiven>;
   /** The centre's node id now, asked without the credential (GET /api/peer/node); null when it has none or did not answer. Asked only after the centre no
    *  longer knew the credential (`CREDENTIAL_REFUSED`), to tell "removed" from "restored from a backup older than the pairing". */
   node?(): Promise<string | null>;
@@ -233,10 +253,14 @@ type DeviceSteps = {
   read(have: Have, realign?: readonly string[]): Promise<ChangeBundlePage[]>;
   /** Takes the pages of the centre's bundle (a refusal, including `peer_busy` while this device's inbox holds a bundle, leaves nothing taken). */
   take(pages: ChangeBundlePage[]): Promise<Taken>;
+  /** the chunks the device lacks for its waiting drawing versions; the chunks of `want` it holds (bounded); take chunks it was given */
+  chunksWanted(): Promise<ChunkRef[]>;
+  readChunks(want: readonly ChunkRef[]): Promise<HistoryItem[]>;
+  takeChunks(items: readonly HistoryItem[]): Promise<{ stored: number; promoted: number }>;
   now(): number;
 };
 
-type HubStep = "have" | "pull" | "push";
+type HubStep = "have" | "pull" | "push" | "chunks" | "give";
 type ExchangeStep = "check" | HubStep | "take";
 /** How an exchange ended. Not done: the step it stopped at and the refusal's code; for the clock, both clocks (the screen shows the centre's time, §5.1); `detail`, for
  *  the log only, never shown (§2.5). Nothing after that step happened (a pull that was taken stays taken: the push is what did not happen). */
@@ -413,7 +437,51 @@ export async function takePush(peer: ExchangePeer, centre: Centre, ask: PushAsk)
       const report = await takeRealigning(peer.workspaceId, ask.pages, () => receiveChangeBundle(peer.workspaceId, ask.pages, { admit }));
       // the device's whole copy of each label is taken: from now on an ordinary label of this device
       if (bundle.realign.length) await centre.records.realigned(peer, bundle.realign);
-      return { stored: report.stored, advanced: report.advanced };
+      // the chunks the centre lacks now for the drawing versions the bundle brought (and earlier ones): the device gives them next
+      return { stored: report.stored, advanced: report.advanced, want: await wantedChunks(peer.workspaceId, MAX_CHUNKS_ASKED) };
+    });
+  });
+}
+
+/** `want` as the wire brings it, checked: a list of at most MAX_CHUNKS_ASKED pairs of a note id and a sha256. */
+function chunkRefsOf(want: unknown): ChunkRef[] {
+  const ok = Array.isArray(want) && want.length <= MAX_CHUNKS_ASKED && want.every((w) => typeof w === "object" && w !== null
+    && typeof (w as ChunkRef).noteId === "string" && isUuid((w as ChunkRef).noteId) && typeof (w as ChunkRef).hash === "string" && /^[0-9a-f]{64}$/.test((w as ChunkRef).hash));
+  if (!ok) throw peerRefused("peer_turn_malformed", "the chunks asked for are a list of a note id and a sha256 each", 422);
+  return (want as ChunkRef[]).map((w) => ({ noteId: w.noteId, hash: w.hash }));
+}
+
+/**
+ * POST /api/peer/chunks: the chunks of drawing versions the device asks for (`ask.want`: what waits on it after a pull), those the centre holds, read as the workspace
+ * owner in one read snapshot (services/stampedBundle.ts readHistoryChunks), up to a fetch's bytes: the device asks again for the rest. The same checks as a pull.
+ *   const items = await answerChunks(peer, centre, { want, turn, next });
+ */
+export async function answerChunks(peer: ExchangePeer, centre: Centre, ask: ChunksAsk): Promise<HistoryItem[]> {
+  return noted(peer, centre, "chunks", async () => {
+    await deviceRecordOf(peer, centre);
+    const want = chunkRefsOf(ask.want);
+    await takeTurn(peer, centre, ask);
+    const owner = await ownerOf(peer.workspaceId);
+    return readHistoryChunks(owner, peer.workspaceId, want, {
+      before: async (actor) => { await assertRecordAllows(peer, centre, null); await assertOwnNodeTransport(peer.workspaceId, actor, centre); },
+    });
+  });
+}
+
+/**
+ * POST /api/peer/chunks/give: chunks the centre asked for (Taken.want), taken in one transaction under the workspace's event lock (services/stampedBundle.ts
+ * takeHistoryChunks: each checked against its hash, only those a waiting version lists are kept); answers what the centre still lacks. The same checks as a push.
+ */
+export async function takeGivenChunks(peer: ExchangePeer, centre: Centre, ask: GiveAsk): Promise<ChunksGiven> {
+  return noted(peer, centre, "give", async () => {
+    await deviceRecordOf(peer, centre);
+    if (!Array.isArray(ask.items)) throw peerRefused("peer_turn_malformed", "the chunks given are a list", 422);
+    await takeTurn(peer, centre, ask);
+    return withEventTransaction(peer.workspaceId, async () => {
+      await assertRecordAllows(peer, centre, null);
+      await assertOwnNodeTransport(peer.workspaceId, await ownerOf(peer.workspaceId), centre);
+      const taken = await takeHistoryChunks(peer.workspaceId, ask.items);
+      return { stored: taken.stored, promoted: taken.promoted, broken: taken.broken, want: await wantedChunks(peer.workspaceId, MAX_CHUNKS_ASKED) };
     });
   });
 }
@@ -450,6 +518,9 @@ export function thisDevice(workspaceId: string): DeviceSteps {
     have: () => withReadSnapshot(() => readHave(workspaceId)),
     read: async (have, realign = []) => readChangeBundle(await ownerOf(workspaceId), workspaceId, have, { realign }),
     take: async (pages) => { const r = await takeRealigning(workspaceId, pages, () => receiveChangeBundle(workspaceId, pages)); return { stored: r.stored, advanced: r.advanced }; },
+    chunksWanted: () => historyChunksWanted(workspaceId, MAX_CHUNKS_ASKED),
+    readChunks: async (want) => readHistoryChunks(await ownerOf(workspaceId), workspaceId, want),
+    takeChunks: (items) => takeHistoryChunks(workspaceId, items),
     now: () => Date.now(),
   };
 }
@@ -546,6 +617,14 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
     return keepingStuck(bundle, (notes) => link.records.keepStuck(workspaceId, notes), () => here.take(pulled.value));
   });
   if ("refused" in took) return took.refused;
+  // the drawing versions the centre's bundle brought as manifests wait for their chunks: asked for by hash until none is missing (or a round brings nothing)
+  for (let round = 0; round < MAX_CHUNK_ROUNDS; round++) {
+    const want = await here.chunksWanted();
+    if (want.length === 0) break;
+    const got = await stepOf("chunks", async () => { const items = await ask((turn) => link.hub.chunks({ ...turn, want })); return items.length ? here.takeChunks(items) : null; });
+    if ("refused" in got) return got.refused;
+    if (!got.value || (got.value.stored === 0 && got.value.promoted === 0)) break;
+  }
 
   // read before the next code is kept (judgeTurn: a copy made after the offer was kept pushes only what this bundle holds)
   const pushed = await stepOf("push", async () => {
@@ -556,6 +635,16 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
     return ask((turn) => link.hub.push({ ...turn, pages }));
   });
   if ("refused" in pushed) return pushed.refused;
+  // and the chunks the centre lacks for the drawing versions this device's bundle brought it
+  let want = pushed.value.want ?? [];
+  for (let round = 0; round < MAX_CHUNK_ROUNDS && want.length > 0; round++) {
+    const items = await here.readChunks(want);
+    if (items.length === 0) break;
+    const given = await stepOf("give", () => ask((turn) => link.hub.giveChunks({ ...turn, items })));
+    if ("refused" in given) return given.refused;
+    if (given.value.stored === 0 && given.value.promoted === 0) break;
+    want = given.value.want;
+  }
   return { done: true, pulled: took.value, pushed: pushed.value, centreHolds: centreHoldsOf(answer.have, pushed.value, rec.ownNodeAtPairing) };
 }
 

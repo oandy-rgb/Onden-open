@@ -9,6 +9,6 @@ export { viewNameParts } from "./viewNames";
 // A saved view's rows load when such a view opens, not at boot (lib/offlineWarmup.ts fetches them ahead).
 export const loadCollectionView = () => import("./CollectionView");
 export const loadViewBuilder = () => import("./ViewBuilder");
-// The layout chooser itself loads with the panel behind the view tabs' 「＋」 (viewTabs/AddViewPanel);
-// what the tab row reads at boot is in ./layoutChoices.
-export const loadLayoutChooser = () => import("./LayoutChooser");
+// The panel behind the tab row's 「＋」 and its layout chooser load when it opens: boot code reads this index (viewTabs/useAddView), so nothing here
+// imports the chooser (LayoutChooser.tsx) statically; what the tab row reads at boot is in ./layoutChoices.
+export const loadAddViewPanel = () => import("./AddViewPanel");

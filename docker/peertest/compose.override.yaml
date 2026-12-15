@@ -1,0 +1,43 @@
+# The peer test centre on oandy-vps (docs/agents/peer-test-centre.md): a second copy of the stack, compose
+# project `onden-peertest`, beside production (`onden-vps`) on the same host, with a copy of production's data.
+# Used only with compose.yaml and scripts/peer-test-centre.sh:
+#   docker compose -p onden-peertest --env-file /srv/onden-peertest/.env \
+#     -f compose.yaml -f docker/peertest/compose.override.yaml …
+#
+# What this file adds to compose.yaml:
+#   • NO WAY OUT. postgres, backend and frontend sit only on `inside`, an internal network: no route off the host,
+#     so whatever the copied data asks for (an RSS fetch, a GitHub push, a Web Push, an AI call, an outside calendar)
+#     cannot reach anyone. Only nginx is also on `edge`, the one network a port can be published from; it publishes
+#     127.0.0.1:${APP_PORT} (5190) and tailscale serve takes it from there (tailnet only).
+#   • Memory caps, so a runaway here cannot push production out of the host's RAM (no swap): ≈1.7 GiB in all
+#     (the host keeps ~4.6 GiB available with both stacks running). postgres has 768m: every pooled connection
+#     (backend PG_POOL_MAX 20, plus LISTEN and the job runner) keeps ~20–35 MB once it has run real queries,
+#     and the touched shared_buffers (128MB) count against the same cap; 512m was killed once (2026-12-14,
+#     docs/agents/peer-test-centre.md 「記憶體」).
+#   • No `backup` service (its profile is never turned on): this copy is thrown away, and must not fill /srv/onden/backups.
+#   • The few switches compose.yaml does not pass: embeddings stub (no model download), AI sessions off,
+#     ONDEN_PEER_TRANSPORT from .env (empty = off; see the doc before turning it on).
+services:
+  postgres:
+    mem_limit: 768m
+    networks: [inside]
+  backend:
+    mem_limit: 640m
+    networks: [inside]
+    environment:
+      EMBEDDING_MODE: stub
+      ONDEN_AGENT_SESSIONS: "off"
+      ONDEN_PEER_TRANSPORT: ${ONDEN_PEER_TRANSPORT:-}
+  frontend:
+    mem_limit: 256m
+    networks: [inside]
+  nginx:
+    mem_limit: 64m
+    networks: [inside, edge]
+  backup:
+    profiles: ["never"]
+
+networks:
+  inside:
+    internal: true
+  edge: {}

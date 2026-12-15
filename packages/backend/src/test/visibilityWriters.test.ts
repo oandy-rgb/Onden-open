@@ -13,8 +13,9 @@ import { join, relative } from "node:path";
 const SRC = join(import.meta.dirname, "..");
 
 /** A literal `UPDATE content_nodes SET … hidden =` or `… space_id =`, or a
- *  tag membership write (a collection row joining or leaving it). */
-const WRITES = /UPDATE\s+content_nodes\s+SET[^`]*\b(hidden|space_id)\s*=|(INSERT INTO|DELETE FROM)\s+node_tags\b/;
+ *  tag membership write (a collection row joining or leaving it), in SQL text or
+ *  through the typed builder (`db.insertInto("node_tags")`). */
+const WRITES = /UPDATE\s+content_nodes\s+SET[^`]*\b(hidden|space_id)\s*=|(INSERT INTO|DELETE FROM)\s+node_tags\b|\b(insertInto|deleteFrom)\(\s*"node_tags"/;
 /** Membership writers that tell elsewhere, or write rows no site serves. */
 const QUIET: Record<string, string> = {
   "services/tagMembershipWrites.ts": "its TAG_APPLIED / TAG_REMOVED (services/tagMembershipWrites.ts) declare visibilityChanged",

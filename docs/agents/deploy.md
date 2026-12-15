@@ -1,7 +1,7 @@
 # 部署、回滾與備份（VPS）
 
 > 狀態：現行（最後確認 2026-11-01）
-> 涵蓋：scripts/deploy-vps.sh, scripts/backup-vps.sh, scripts/restore-vps.sh, scripts/restore-drill.sh, packages/frontend/e2e/probe/prod-probe.mjs, packages/frontend/e2e/probe/probeLib.mjs
+> 涵蓋：scripts/deploy-vps.sh, scripts/backup-vps.sh, scripts/restore-vps.sh, scripts/restore-drill.sh, scripts/join-dry-run.sh, packages/frontend/e2e/probe/prod-probe.mjs, packages/frontend/e2e/probe/probeLib.mjs
 
 何時讀：要部署到正式 VPS、回滾、做或還原備份，或正式站／localhost 連不上、登入出現 `INVALID_ORIGIN` 時。
 每次部署在 docs/deploy-log.md（未隨公開庫附上） 加一列。以下流程整理自 2026-09-28～10-22 的實際部署紀錄
@@ -19,7 +19,8 @@
   （migration 137），後端啟動時讀入、改設定時立即更新（`localDay.ts`、`services/workspaceTime.ts`）。環境變數 `ONDEN_TIMEZONE` 現在只是
   **工作區從沒設過時的預設**（再沒有就 UTC）；已經設過的工作區不再看它。Postgres 連線一律 `TimeZone=UTC`，日期運算在 SQL 裡明寫時區與起算小時，
   所以改設定不需要重啟、也不會有連線留著舊時區。部署時不必為時區設定動 `.env`；要確認線上用的是哪個，看設定頁或 bootstrap 的 `workspace.time_zone`／`timezone`。
-- **`ONDEN_PEER_TRANSPORT`（自己的裝置之間的同步）只在永久刪除重做第 1–6 批都合併之後才打開**（[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）。在那之前開著，後端一律不啟動（`services/peerAdmission.ts` `transportStartProblem`：常數 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 不由任何一批改：第 4、5、6 批同時做、合併順序不一定，三批都合併之後由審查者另開一張只改這一行的 PR 改成 true；啟動紀錄寫原因）；不要改那個常數、也不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）來讓它起來。瀏覽器版的開關在建置時決定（`ONDEN_PEER_TRANSPORT=1 npm run build:browser`；開著但還沒到時，瀏覽器版把它關掉並記一行錯誤，不停止）；`--peer-test` 那份建置帶測試專用變數，**不要發布**。打開之後，伺服器的 `CORS_ORIGIN` 要加上瀏覽器版的來源，瀏覽器版才讀得到伺服器的回答（[瀏覽器版](../architecture/browser-app.md)第 20 節）。
+- **`ONDEN_PEER_TRANSPORT`（自己的裝置之間的同步）正式站仍關著**。永久刪除重做第 1–6 批都合併的閘門已在 2026-12-14 打開（擁有者同意；「放回那天的日記」#2708、#2697 的回歸測試 #2710、#2633 的修正 #2712 進 `sync/next` 之後，只改一行的閘門 PR 把 `services/peerAdmission.ts` 的 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 改成 true；擁有者接受、不擋的後續見[提案](../architecture/proposals/permanent-delete-redesign-2026-12-03.md)第 7 節末）。這只表示開關打開時後端不再拒絕啟動（`transportStartProblem`），**不是**要打開它：正式站的部署設定不要設 `ONDEN_PEER_TRANSPORT`，要開由擁有者另外決定；先在[裝置同步測試中心](peer-test-centre.md)開。也不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`（只給兩行程的加入測試在它自己丟棄的資料庫上用）。瀏覽器版的開關在建置時決定（`ONDEN_PEER_TRANSPORT=1 npm run build:browser`；開著但還沒到時，瀏覽器版把它關掉並記一行錯誤，不停止）；`--peer-test` 那份建置帶測試專用變數，**不要發布**。打開之後，伺服器的 `CORS_ORIGIN` 要加上瀏覽器版的來源，瀏覽器版才讀得到伺服器的回答（[瀏覽器版](../architecture/browser-app.md)第 20 節）。
+- 同一台主機上另有**裝置同步測試中心**（compose project `onden-peertest`、`/srv/onden-peertest`、`127.0.0.1:5190`、tailnet `:8443`），見 [peer-test-centre.md](peer-test-centre.md)。兩邊的映像建置互相擋（主機沒有 swap）：`deploy-vps.sh build` 在測試中心建置中或跑每夜演練時（`/srv/onden-peertest/lock/owner` 以 `build` 或 `nightly` 開頭）拒絕，測試中心的建置也會等正式站的部署與建置；`deploy-vps.sh` 只動 `onden-vps-*`，不會動到它。
 - nginx 容器掛載某個舊 release 內的 `docker/nginx/nginx.conf`；只有 nginx 設定改變才重建 nginx（先在拋棄式 `nginx:1.31-alpine` 跑 `nginx -t`，再 `up -d --no-deps --force-recreate nginx`）。
 
 ## 部署指令：`scripts/deploy-vps.sh`
@@ -39,6 +40,15 @@
   兩個建置都吃記憶體（約 3 GB、十來分鐘），跟完整測試一樣一次只跑一個；需要筆電已 `npx wrangler login`。
 - `scripts/deploy-vps.sh deploy <commit>`：build 再 switch。
 - 預設只換前端；加 `--backend` 前後端都建、都換（migration 在 backend 開機時套用）。
+- **先印每夜演練的結果**（[peer-test-centre.md](peer-test-centre.md)「每夜演練」：每晚在 VPS 上用正式站最新的備份跑加入演練與還原演練）：
+  `build`、`switch`、`deploy` 一開始都印最後一次有結果的那晚（`/srv/onden-peertest/reports/LAST`）、比它新的嘗試（跳過、中止）、
+  它跑的程式落後 `origin/sync/next` 幾個 commit，超過一天就提醒。**`switch`／`deploy --backend` 在三個條件都成立時停下**（只換前端不擋）：
+  最後一晚是 FAIL（腳本在資料裡找到問題；演練本身壞掉是 ERROR，不寫進 `LAST`、不擋）、那晚在 3 天內（`NIGHTLY_GATE_DAYS`）、
+  要部署的 commit 含有那晚跑的程式（`merge-base --is-ancestor`）。那兩個演練跑的就是後端的 migration 與加入流程。
+  三者有一個不成立（太舊、程式不在這個 commit 裡、這份 checkout 沒有那個 commit）就大聲印出、照常部署。看報告：`scripts/peer-test-centre.sh report`。
+  確定要照樣部署（這次的 commit 正是修它的、或失敗的部分不在這次部署裡）：`ONDEN_IGNORE_NIGHTLY=1 scripts/deploy-vps.sh switch … --backend`，
+  並在 deploy-log 那一列寫原因。修好之後可以先跑 `scripts/peer-test-centre.sh nightly-code <commit>` 再 `scripts/peer-test-centre.sh nightly`，拿到一晚 PASS 再部署。
+- 每夜演練執行中（測試中心的鎖寫著 `nightly`）時 `deploy-vps.sh build` 拒絕（結束碼 3），和測試中心的建置一樣（演練約 4 分鐘）；鎖上記的行程已經不在（主機重開後留下的）就照常建。急著建：`ONDEN_STOP_NIGHTLY=1 scripts/deploy-vps.sh build …` 先停掉演練（它的 systemd 單元與行程，再跑 `nightly.sh cleanup`），等鎖放掉才建。演練自己看到正式站部署（`deploy.lock`）或建置也會停下。
 - `scripts/deploy-vps.sh rollback before-<sha> [--backend]`、`scripts/deploy-vps.sh status`（正式版本、鎖、磁碟、各 tag）。
 - 回滾映像由腳本自己清（同一條規則，數量不同）：**建置前**每個服務只留「和目前執行中不同」的最新 1 個（業主 2026-11-17：「只留最新一組」——建置最多要用掉 12% 的磁碟，原本每次部署都要先問他刪哪一組）；**switch 成功後**留最新 2 個（業主 2026-11-15；剛做出來的那一個加上建置前留下的那一個），其餘取消 tag；沒切換過的 `pre-*` 也一併清掉。所以平常主機上是兩組，建置當下是一組。
 - 開機檢查用 `packages/frontend/e2e` 的 playwright；沒裝時依序找 `PLAYWRIGHT_LIB`、`/opt/node-tools`、`git worktree list` 裡其他 worktree 裝好的那份，都沒有才停。
@@ -191,8 +201,13 @@
 結尾的本機資料庫，輸出只有數量、id 與雜湊，不印筆記內容。
 
 何時跑：**每次含新 migration 的部署之前**（用要部署的 commit），以及**每週一次**（用最新的 `manual-*` 備份）。
+每晚另有一次自動的（2026-12-14 起）：VPS 上的每夜演練用 `sync/next` 的程式、正式站最新的備份跑這支（加 `--bootstrap`）和 `scripts/join-dry-run.sh`，
+資料不離開 VPS（[peer-test-centre.md](peer-test-centre.md)「每夜演練」）；它的結果在部署前印出，FAIL 時在上面「部署指令」寫的條件下擋 `--backend` 的部署。
+它跑的是 `sync/next`，不是要部署的 commit：含新 migration 的部署之前，仍要用要部署的 commit 跑一次（`nightly-code <commit>` 再 `nightly`，或在筆電上跑）。
+`ONDEN_DRILL_RUN_ARGS` 是加在拋棄式容器 `docker run` 上的參數（每夜演練用它設記憶體與 CPU 上限，並把容器接到 internal 網路；那時沒有發佈的埠，腳本改用 5432）；兩支腳本結束時連容器的匿名磁碟區一起刪（`rm -v`）。
 
-1. 把備份目錄（`manual-<時間戳>/`，含 `database.dump`、`content.tar`、`SHA256SUMS`）複製到本機。
+1. 備份目錄是 `manual-<時間戳>/`（含 `database.dump`、`content.tar`、`SHA256SUMS`）。**正式站的備份不複製出 VPS**（擁有者 2026-12-14：正式資料不離開 VPS、不進公開 CI）：
+   對正式資料跑演練用 VPS 上的每夜演練（`scripts/peer-test-centre.sh nightly-code <commit>`、`scripts/peer-test-centre.sh nightly`）；在本機跑只用合成或測試資料的備份。
 2. 需要 Docker 與已 `npm ci`：`scripts/restore-drill.sh <備份目錄> [--commit <要部署的 ref>] [--bootstrap]`。
    不給 `--commit` 就用目前 checkout 的 migration；`--bootstrap` 另外以擁有者讀一次 `buildBootstrap`（`/api/bootstrap` 背後的函式，非 HTTP 請求；它自己會補建個人空間等資料，所以在比對之後才跑）。
 3. 沒有 Docker 才用：`--no-docker --database-url postgres://…@localhost/<名稱>_drill`（本機 PostgreSQL，版本須與產生備份的 `pg_dump` 相同，且要有 pgroonga、vector；舊備份裡的 age 項目會被略過）。
@@ -206,8 +221,11 @@
 - ✗ **結構**：父層不存在、筆記掛在標籤底下、標籤套用或連結指向不存在的列。訊息會註明是 migration 造成還是備份原本就有。
 - ✗ **媒體**：現行筆記引用的檔案不在 `content.tar`（備份不完整）。
 - ✗ **migration 失敗**：只印失敗的檔號、PostgreSQL 錯誤代碼與表／約束名稱。
-- ✗ **節點編號**（`node_id_renewed`）：還原後沒有換成新編號、舊編號名下的修改標記在還原後被寫入或改寫、舊編號沒有變成「握有到第 N 號」的來源、
-  或時鐘比備份裡的標記還早。成功時印「節點編號：已換新」。這一項不能用 `-- drill: allows` 聲明掉。
+- ✗ **節點編號**（`node_id_renewed`）：還原後沒有換成新編號、舊編號名下出現備份沒有的寫入（標記的「編號＋時鐘」不是備份裡舊編號的某一筆：
+  還原後用舊編號寫的，不管寫在哪一列）、舊編號沒有變成「握有到第 N 號」的來源、或時鐘比備份裡的標記還早。成功時印「節點編號：已換新」。
+  這一項不能用 `-- drill: allows` 聲明掉。唯一不算失敗的改動：備份裡舊編號的**同一筆寫入**（編號與時鐘都沒變）被這次的 migration 就地修補
+  （例如 309 補上一筆寫入的作者；每個節點對自己那份做同樣的修補），列成「△ … 由這次的 migration 就地修補」並寫出是哪幾筆寫入（工作區:編號）；
+  沒有套用任何 migration 時，這種改動也是 ✗。
   第 5b 步在 migration **之前**換號（`restore.sh` 的位置，213 之前的備份也是）；備份來自 migration 190–205 的版本時演練停下（`restore.sh` 不帶 `--keep-node-id` 會拒絕它）；
   備份沒有任何編號（190 之前）時印 △、不比對這一項。
 - 失敗時暫存目錄保留（路徑會印出；內含計數、id 與雜湊，不含內容）供查詢，通過時自動刪除；容器一律刪除。
@@ -301,3 +319,15 @@ AGE 從未被產品程式使用。拆兩步，**順序不可顛倒**：
    還在排隊、指到舊 id 的工作（例如某則被換 id 的筆記的 `embed`）會像刪掉的筆記一樣失敗並重試到放棄；下次編輯會重新排入。
 3. 部署前先做整庫備份並跑還原演練（`scripts/restore-drill.sh`；migration 已宣告 `-- drill: allows notes_gone`）。
 4. 部署後：開著的分頁與離線佇列裡指向舊 id 的寫入會落空（`membership_epoch` 已加一，裝置重讀可讀範圍）；請使用者重新整理。
+
+## 部署前後的檢查：一筆寫入的標記只說一件事（2026-12-14）
+
+一筆寫入（來源 `origin`、序號 `seq`）的每個標記與頭，都要說同一個時鐘讀數、同一個作者與裝置；說兩種的，別台從這台加入時整個工作區被拒（`join_stamp_conflict`），
+現在伺服器做快照前就先拒（`snapshot_stamp_conflict`，紀錄寫出是哪幾筆，最多 5 筆；全部要看用下面的加入演練）。2026-11-23 正式站留下一筆（刪除筆記裡的任務行時，部分寫入早於寫入入口，沒有作者），
+migration 309 修這一種（只有「有的標記沒寫作者與裝置、其餘都同一位」的）；規則與為什麼在 `packages/backend/db/migrations/309_one_write_one_author.sql` 檔頭。
+
+- **部署含 309 的版本前**：在唯讀連線跑 309 檔頭的預覽查詢，看哪幾筆會修（`repair`）、哪幾筆留著與原因（`left: …`）。有 `left` 的先停下來回報擁有者。
+- **讓裝置加入之前**：用部署前的備份跑加入演練 `scripts/join-dry-run.sh <backup-dir>`。它先跑 migration（309 修得了的就修掉），再列出每一筆仍說兩種內容的寫入；
+  只要還有一筆，快照在讀第一頁前就被拒，演練停在中心這半（「中心這半沒有讀出快照」），其他會讓加入失敗的問題要等這些修掉、再跑一次才看得到。
+  不另寫一份查詢。判斷的定義只有一份：`packages/backend/src/spine/stamps.ts` 的 `STAMP_NUMBER_CLASH_SQL`（加入的最後一步與快照來源都用它；
+  測試裡每個交換結束與路由寫入的隨機測試也檢查它）。309 之後應該一筆都沒有；有的話不要讓裝置加入，回報擁有者。

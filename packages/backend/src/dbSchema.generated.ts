@@ -629,6 +629,12 @@ export interface NoteAnchorPlaces {
   workspace_id: string;
 }
 
+export interface NoteBaseLinks {
+  hash: string;
+  note_id: string;
+  workspace_id: string;
+}
+
 export interface NoteBlockRefs {
   block_ref: string;
   note_id: string;
@@ -700,6 +706,17 @@ export interface NoteVersions {
   source_name: string | null;
   title: string | null;
   unit: string;
+  version_key: string;
+  workspace_id: string;
+}
+
+export interface NoteVersionsWaiting {
+  broken: Generated<boolean>;
+  chunks: Buffer;
+  content_hash: string;
+  note_id: string;
+  unit: string;
+  version: Json;
   version_key: string;
   workspace_id: string;
 }
@@ -952,6 +969,15 @@ export interface SyncJoin {
   applied_through: Generated<number>;
   cut_seq: Int8;
   finished_at: Timestamp | null;
+  history_bases: Generated<Json>;
+  history_brought: Generated<Json>;
+  history_from: Json | null;
+  history_hashes: Generated<Json>;
+  history_left_out: Generated<number>;
+  history_scope: Generated<string>;
+  history_skipped: Generated<Json>;
+  history_state: Generated<string>;
+  history_through: Generated<number>;
   import_batches: Generated<Int8>;
   page_hashes: Generated<Json>;
   person_actor_id: string | null;
@@ -1165,6 +1191,7 @@ export interface DB {
   node_tag_states: NodeTagStates;
   node_tags: NodeTags;
   note_anchor_places: NoteAnchorPlaces;
+  note_base_links: NoteBaseLinks;
   note_block_refs: NoteBlockRefs;
   note_link_index: NoteLinkIndex;
   note_pointers: NotePointers;
@@ -1172,6 +1199,7 @@ export interface DB {
   note_version_events: NoteVersionEvents;
   note_version_positions: NoteVersionPositions;
   note_versions: NoteVersions;
+  note_versions_waiting: NoteVersionsWaiting;
   outbox: Outbox;
   owner_member_migration_log: OwnerMemberMigrationLog;
   participant_sessions: ParticipantSessions;

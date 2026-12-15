@@ -27,7 +27,7 @@ import { isUuid } from "@onden/markdown";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "kysely";
-import { q, requireTransaction } from "../db.js";
+import { requireTransaction } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { JsonObject } from "../dbSchema.generated.js";
 import type { ActorCtx } from "../types.js";
@@ -94,11 +94,17 @@ export function jsonObject(value: unknown): Record<string, unknown> {
 type TagRow = { id: string; module: unknown; extends: unknown; behaviour: unknown };
 type RefRow = { id: string; function_id: string; instance: string; config: Record<string, unknown>; holder_node_id: string };
 
-const LIVE_TAGS_SQL = `SELECT id, tag_schema->>'module' AS module, tag_schema->'extends' AS extends, tag_schema->'behaviour' AS behaviour
-  FROM content_nodes WHERE workspace_id = $1 AND ${liveTagNodeSql()}`;
+/** The columns of a reference as RefRow carries them (from function_refs, unaliased). */
+const REF_COLUMNS = ["id", "function_id", "instance", "config", "holder_node_id"] as const;
+/** A reference's settings, or {} for a view (a view is a function without its filters). */
+const REF_CONFIG = sql<Record<string, unknown>>`CASE WHEN instance = '' THEN config ELSE '{}'::jsonb END`;
+const REF_CONFIG_OF_R = sql<Record<string, unknown>>`CASE WHEN r.instance = '' THEN r.config ELSE '{}'::jsonb END`;
+const LIVE_TAG = sql<boolean>`${sql.raw(liveTagNodeSql())}`;
 
 async function liveTags(workspaceId: string): Promise<TagRow[]> {
-  return (await q<TagRow>(LIVE_TAGS_SQL, [workspaceId])).rows;
+  return db.selectFrom("content_nodes")
+    .select(["id", sql<unknown>`tag_schema->>'module'`.as("module"), sql<unknown>`tag_schema->'extends'`.as("extends"), sql<unknown>`tag_schema->'behaviour'`.as("behaviour")])
+    .where("workspace_id", "=", workspaceId).where(LIVE_TAG).execute();
 }
 
 function sourceOf(row: RefRow): string {
@@ -146,15 +152,12 @@ export async function functionIndex(_actor: ActorCtx | null, workspaceId: string
   const tags = await liveTags(workspaceId);
   const live = new Set(tags.map((tag) => tag.id));
   // 檢視只在「版面是已登錄的檢視版面」時算功能，且不帶設定（一個標籤可有很多檢視，目錄不需要它們的篩選）。
-  const refs = (await q<RefRow>(
-    `SELECT r.id::text, r.function_id, r.instance,
-            CASE WHEN r.instance = '' THEN r.config ELSE '{}'::jsonb END AS config, r.holder_node_id::text
-       FROM function_refs r JOIN content_nodes n ON n.id = r.holder_node_id
-      WHERE r.workspace_id = $1 AND ${liveTagNodeSql("n")}
-        AND (r.instance = '' OR r.function_id = ANY($2::text[]))
-      ORDER BY r.created_at, r.function_id, r.id`,
-    [workspaceId, viewLayouts()],
-  )).rows;
+  const refs = await db.selectFrom("function_refs as r").innerJoin("content_nodes as n", "n.id", "r.holder_node_id")
+    .select(["r.id", "r.function_id", "r.instance", REF_CONFIG_OF_R.as("config"), "r.holder_node_id"])
+    .where("r.workspace_id", "=", workspaceId).where(sql<boolean>`${sql.raw(liveTagNodeSql("n"))}`)
+    .where(sql<boolean>`(r.instance = '' OR r.function_id = ANY(${viewLayouts()}::text[]))`)
+    .orderBy("r.created_at").orderBy("r.function_id").orderBy("r.id")
+    .execute() as RefRow[];
   const byTag = new Map<string, FunctionUse[]>();
   const push = (tagId: string, use: FunctionUse) => byTag.set(tagId, [...(byTag.get(tagId) ?? []), use]);
   for (const row of refs) {
@@ -170,9 +173,8 @@ export async function functionIndex(_actor: ActorCtx | null, workspaceId: string
 export async function functionsOf(actor: ActorCtx, holder: FunctionHolder): Promise<FunctionUse[] | null> {
   if (holder.kind === "space") return [];
   if (!isUuid(holder.id)) return null;
-  const node = (await q<{ node_type: string }>(
-    `SELECT node_type FROM content_nodes WHERE id = $1 AND ${liveNodeSql()}`, [holder.id],
-  )).rows[0];
+  const node = await db.selectFrom("content_nodes").select("node_type")
+    .where("id", "=", holder.id).where(sql<boolean>`${sql.raw(liveNodeSql())}`).executeTakeFirst();
   if (!node) return null;
   if (!isTag(node)) {
     if (!(await canReadNode(actor, holder.id))) return null;
@@ -181,25 +183,22 @@ export async function functionsOf(actor: ActorCtx, holder: FunctionHolder): Prom
     return rows.map((row) => ({ ...useOf(row as RefRow), sourceTagId: row.holder_node_id! }));
   }
   if (!(await canSeeTag(actor, holder.id))) return null;
-  const refs = (await q<RefRow>(
-    `SELECT id::text, function_id, instance, CASE WHEN instance = '' THEN config ELSE '{}'::jsonb END AS config, holder_node_id::text
-       FROM function_refs WHERE holder_node_id = $1 AND (instance = '' OR function_id = ANY($2::text[]))
-      ORDER BY created_at, function_id, id`, [holder.id, viewLayouts()],
-  )).rows;
+  const refs = await db.selectFrom("function_refs")
+    .select(["id", "function_id", "instance", REF_CONFIG.as("config"), "holder_node_id"])
+    .where("holder_node_id", "=", holder.id).where(sql<boolean>`(instance = '' OR function_id = ANY(${viewLayouts()}::text[]))`)
+    .orderBy("created_at").orderBy("function_id").orderBy("id")
+    .execute() as RefRow[];
   const sources = [...new Set(refs.map(sourceOf))];
-  const live = new Set((await q<{ id: string }>(
-    `SELECT id::text FROM content_nodes WHERE id = ANY($1::uuid[]) AND ${liveTagNodeSql()}`, [sources],
-  )).rows.map((row) => row.id));
+  const live = new Set((await db.selectFrom("content_nodes").select("id")
+    .where(sql<boolean>`id = ANY(${sources}::uuid[])`).where(LIVE_TAG).execute()).map((row) => row.id));
   return refs.filter((row) => live.has(sourceOf(row))).map(useOf);
 }
 
 /** 是否有任何 live 標籤提供這個功能（模組庫「使用中」的預設判斷）。 */
 export async function functionInUse(workspaceId: string, functionId: string): Promise<boolean> {
-  return (await q(
-    `SELECT 1 FROM function_refs r JOIN content_nodes n ON n.id = r.holder_node_id
-      WHERE r.workspace_id = $1 AND r.function_id = $2 AND r.instance = '' AND ${liveTagNodeSql("n")} LIMIT 1`,
-    [workspaceId, functionId],
-  )).rowCount! > 0;
+  return (await db.selectFrom("function_refs as r").innerJoin("content_nodes as n", "n.id", "r.holder_node_id").select(sql`1`.as("one"))
+    .where("r.workspace_id", "=", workspaceId).where("r.function_id", "=", functionId).where("r.instance", "=", "")
+    .where(sql<boolean>`${sql.raw(liveTagNodeSql("n"))}`).limit(1).executeTakeFirst()) !== undefined;
 }
 
 /** 自己提供這個功能的 live 標籤（不含只因延伸模組標籤而得到的）目前的名稱（小寫，不看讀取權限），以及工作區裡是否另有一個名叫 `word`、
@@ -252,10 +251,9 @@ export async function insertFunctionRefs(
   workspaceId: string, holderId: string, functions: Array<{ functionId: string; sourceTagId: string }>,
 ): Promise<void> {
   for (const { functionId, sourceTagId } of functions) {
-    await q(
-      `INSERT INTO function_refs (workspace_id, function_id, holder_node_id, config) VALUES ($1, $2, $3, $4::jsonb) ON CONFLICT DO NOTHING`,
-      [workspaceId, functionId, holderId, JSON.stringify(sourceTagId === holderId ? {} : { source_tag_id: sourceTagId })],
-    );
+    await db.insertInto("function_refs")
+      .values({ workspace_id: workspaceId, function_id: functionId, holder_node_id: holderId, config: JSON.stringify(sourceTagId === holderId ? {} : { source_tag_id: sourceTagId }) })
+      .onConflict((conflict) => conflict.doNothing()).execute();
   }
 }
 
@@ -334,11 +332,9 @@ export async function deleteOwnRef(holder: OwnRefHolder, functionId: string): Pr
 type LockedTag = { id: string; title: string; tag_schema: Record<string, unknown> | null };
 
 export async function lockTag(workspaceId: string, tagId: string): Promise<LockedTag | undefined> {
-  return (await q<LockedTag>(
-    `SELECT id::text, title, tag_schema FROM content_nodes
-      WHERE workspace_id = $1 AND id = $2 AND ${liveTagNodeSql()} FOR UPDATE`,
-    [workspaceId, tagId],
-  )).rows[0];
+  return await db.selectFrom("content_nodes").select(["id", "title", "tag_schema"])
+    .where("workspace_id", "=", workspaceId).where("id", "=", tagId).where(LIVE_TAG).forUpdate()
+    .executeTakeFirst() as LockedTag | undefined;
 }
 
 /** 標籤的功能寫入共用的開頭（須在事件交易內）：以目前身分重讀 actor、要求管理員、確認看得到並鎖住這個標籤。
@@ -356,12 +352,9 @@ export async function lockTagAsAdmin(
 
 /** 這個功能的模組標籤（live、標記 tag_schema.module＝功能 id、最早建立者）。 */
 async function moduleTagOf(workspaceId: string, functionId: string): Promise<string | null> {
-  return (await q<{ id: string }>(
-    `SELECT id::text FROM content_nodes
-      WHERE workspace_id = $1 AND ${liveTagNodeSql()} AND tag_schema->>'module' = $2
-      ORDER BY created_at, id LIMIT 1`,
-    [workspaceId, functionId],
-  )).rows[0]?.id ?? null;
+  return (await db.selectFrom("content_nodes").select("id")
+    .where("workspace_id", "=", workspaceId).where(LIVE_TAG).where(sql<boolean>`tag_schema->>'module' = ${functionId}`)
+    .orderBy("created_at").orderBy("id").limit(1).executeTakeFirst())?.id ?? null;
 }
 
 async function setExtendsLink(workspaceId: string, tagId: string, next: string[]): Promise<void> {
@@ -369,12 +362,12 @@ async function setExtendsLink(workspaceId: string, tagId: string, next: string[]
 }
 
 async function tagExtendsNow(tagId: string): Promise<string[]> {
-  return extendsIdsOf((await q<{ e: unknown }>(`SELECT tag_schema->'extends' AS e FROM content_nodes WHERE id = $1`, [tagId])).rows[0]?.e);
+  return extendsIdsOf((await db.selectFrom("content_nodes").select(sql<unknown>`tag_schema->'extends'`.as("e")).where("id", "=", tagId).executeTakeFirst())?.e);
 }
 
 async function touchTag(tagId: string): Promise<void> {
   // 同步的標籤目錄靠標籤列的更新時間與 target_type=tag 的事件帶出變化。
-  await q(`UPDATE content_nodes SET updated_at = now() WHERE id = $1`, [tagId]);
+  await db.updateTable("content_nodes").set({ updated_at: sql`now()` }).where("id", "=", tagId).execute();
 }
 
 function nodeHolder(holder: FunctionHolder): string {
@@ -409,9 +402,9 @@ export function addFunction(input: {
   if (Object.hasOwn(config, "source_tag_id")) return Promise.reject(new FunctionRefError(400, "source_tag_id is not a setting"));
   return withEventTransaction(workspaceId, async () => {
     const { actor, tag } = await lockTagAsAdmin(input.actor, workspaceId, tagId);
-    const existing = (await q<RefRow>(
-      `SELECT id::text, function_id, instance, config, holder_node_id::text FROM function_refs WHERE holder_node_id = $1 AND function_id = $2 AND instance = ''`, [tagId, functionId],
-    )).rows[0];
+    const existing = await db.selectFrom("function_refs").select(REF_COLUMNS)
+      .where("holder_node_id", "=", tagId).where("function_id", "=", functionId).where("instance", "=", "")
+      .executeTakeFirst() as RefRow | undefined;
     if (existing) {
       // A reference whose module tag was deleted offers nothing (functionsOf hides it) and would also turn this add into "already there".
       // It is taken off through the ordinary removal (event, extends link), and the function added again from the module tag that exists now.
@@ -432,10 +425,9 @@ export function addFunction(input: {
         txMeta: { inverse_op: "function_ref.removed", ui_context: "tag.function.add" },
       },
       apply: async () => {
-        await q(
-          `INSERT INTO function_refs (id, workspace_id, function_id, holder_node_id, config, created_by) VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
-          [refId, workspaceId, functionId, tagId, JSON.stringify(stored), carriedActorId(actor)],
-        );
+        await db.insertInto("function_refs").values({
+          id: refId, workspace_id: workspaceId, function_id: functionId, holder_node_id: tagId, config: JSON.stringify(stored), created_by: carriedActorId(actor),
+        }).execute();
         // A label tag that gets a function becomes a class tag with a private schema (never published as a
         // collection), as the module switch always did; a merge into a missing schema would write nothing.
         if (!tag.tag_schema) await writeTagSchema(workspaceId, tagId, { replace: buildTagSchema({ name: tag.title, slug: `module-${tagId}`, publishCollection: false }) });
@@ -447,6 +439,17 @@ export function addFunction(input: {
   });
 }
 
+/** A tag's own function reference (not a view), locked for the change about to be made; undefined when there is none. */
+async function lockOwnRef(workspaceId: string, refId: string): Promise<RefRow | undefined> {
+  return await db.selectFrom("function_refs").select(REF_COLUMNS)
+    .where("id", "=", refId).where("workspace_id", "=", workspaceId).where("holder_node_id", "is not", null).where("instance", "=", "")
+    .forUpdate().executeTakeFirst() as RefRow | undefined;
+}
+
+async function writeRefConfig(refId: string, config: Record<string, unknown>): Promise<void> {
+  await db.updateTable("function_refs").set({ config: sql`${JSON.stringify(config)}::jsonb`, updated_at: sql`now()` }).where("id", "=", refId).execute();
+}
+
 /** 拿掉一個引用（功能本身的資料——複習排程、任務屬性——不動）。
  *  模組標籤自己提供的功能不能拿掉（400）。 */
 export function removeFunction(input: { actor: ActorCtx; workspaceId: string; refId: string }): Promise<{ removed: boolean }> {
@@ -455,10 +458,7 @@ export function removeFunction(input: { actor: ActorCtx; workspaceId: string; re
   return withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(input.actor, workspaceId);
     await assertAuthority(actor, { kind: "principal_admin" });
-    const ref = (await q<RefRow>(
-      `SELECT r.id::text, r.function_id, r.instance, r.config, r.holder_node_id::text FROM function_refs r
-        WHERE r.id = $1 AND r.workspace_id = $2 AND r.holder_node_id IS NOT NULL AND r.instance = '' FOR UPDATE`, [refId, workspaceId],
-    )).rows[0];
+    const ref = await lockOwnRef(workspaceId, refId);
     if (!ref || !(await canSeeTag(actor, ref.holder_node_id))) throw new FunctionRefError(404, "function reference not found");
     const tag = await lockTag(workspaceId, ref.holder_node_id);
     if (!tag) throw new FunctionRefError(404, "function reference not found");
@@ -466,10 +466,9 @@ export function removeFunction(input: { actor: ActorCtx; workspaceId: string; re
     const source = typeof ref.config.source_tag_id === "string" ? ref.config.source_tag_id : null;
     const previousExtends = extendsIdsOf(tag.tag_schema?.extends);
     // 只有這個引用在用這條 extends 時才一起拿掉。
-    const stillUsed = source ? (await q(
-      `SELECT 1 FROM function_refs WHERE holder_node_id = $1 AND id <> $2 AND config->>'source_tag_id' = $3 LIMIT 1`,
-      [tag.id, refId, source],
-    )).rowCount! > 0 : true;
+    const stillUsed = source ? (await db.selectFrom("function_refs").select(sql`1`.as("one"))
+      .where("holder_node_id", "=", tag.id).where("id", "<>", refId).where(sql<boolean>`config->>'source_tag_id' = ${source}`)
+      .limit(1).executeTakeFirst()) !== undefined : true;
     const unlink = !!source && previousExtends.includes(source) && !stillUsed;
     await mutate({
       actor, workspaceId, authority: { kind: "principal_admin" },
@@ -479,7 +478,7 @@ export function removeFunction(input: { actor: ActorCtx; workspaceId: string; re
         txMeta: { inverse_op: "function_ref.added", ui_context: "tag.function.remove" },
       },
       apply: async () => {
-        await q(`DELETE FROM function_refs WHERE id = $1`, [refId]);
+        await db.deleteFrom("function_refs").where("id", "=", refId).execute();
         if (unlink) await setExtendsLink(workspaceId, tag.id, previousExtends.filter((id) => id !== source));
         await touchTag(tag.id);
       },
@@ -498,10 +497,7 @@ export function setFunctionConfig(input: {
   return withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(input.actor, workspaceId);
     await assertAuthority(actor, { kind: "principal_admin" });
-    const ref = (await q<RefRow>(
-      `SELECT id::text, function_id, instance, config, holder_node_id::text FROM function_refs
-        WHERE id = $1 AND workspace_id = $2 AND holder_node_id IS NOT NULL AND instance = '' FOR UPDATE`, [refId, workspaceId],
-    )).rows[0];
+    const ref = await lockOwnRef(workspaceId, refId);
     if (!ref || !(await canSeeTag(actor, ref.holder_node_id)) || !(await lockTag(workspaceId, ref.holder_node_id))) {
       throw new FunctionRefError(404, "function reference not found");
     }
@@ -515,7 +511,7 @@ export function setFunctionConfig(input: {
         txMeta: { inverse_op: "function_ref.config_changed", prev_field_values: { config: ref.config }, ui_context: "tag.function.config" },
       },
       apply: async () => {
-        await q(`UPDATE function_refs SET config = $2::jsonb, updated_at = now() WHERE id = $1`, [refId, JSON.stringify(next)]);
+        await writeRefConfig(refId, next);
         await touchTag(ref.holder_node_id);
       },
     });
@@ -692,18 +688,16 @@ async function inspect(row: EventRow, lock: boolean): Promise<Inspection> {
   }
   // The target is a tag, or a note that is a card itself (setNoteCard). A paragraph card's reference follows the paragraph's text and
   // writes no function event.
-  const tag = (await q<{ id: string; node_type: string }>(
-    `SELECT id::text, node_type FROM content_nodes WHERE id = $1 AND node_type IN ('class_tag', 'content') AND ${liveNodeSql()}`, [row.target_id],
-  )).rows[0];
+  const tag = await db.selectFrom("content_nodes").select(["id", "node_type"])
+    .where("id", "=", row.target_id).where("node_type", "in", ["class_tag", "content"]).where(sql<boolean>`${sql.raw(liveNodeSql())}`)
+    .executeTakeFirst();
   if (!tag) return { error: { code: "target_gone", status: 410, detail: "the tag or note is gone" } };
   const isNote = tag.node_type === "content";
-  const ref = (await q<RefRow>(
-    `SELECT id::text, function_id, instance, config, holder_node_id::text FROM function_refs WHERE id = $1 ${lock ? "FOR UPDATE" : ""}`, [refId],
-  )).rows[0];
-  const sameKey = ref ? undefined : (await q<{ id: string }>(
-    `SELECT id::text FROM function_refs WHERE holder_node_id = $1 AND function_id = $2 AND instance = $3`,
-    [row.target_id, p.function_id, typeof p.instance === "string" ? p.instance : ""],
-  )).rows[0];
+  const ref = await db.selectFrom("function_refs").select(REF_COLUMNS).where("id", "=", refId)
+    .$if(lock, (query) => query.forUpdate()).executeTakeFirst() as RefRow | undefined;
+  const sameKey = ref ? undefined : await db.selectFrom("function_refs").select("id")
+    .where("holder_node_id", "=", row.target_id).where("function_id", "=", p.function_id).where("instance", "=", typeof p.instance === "string" ? p.instance : "")
+    .executeTakeFirst();
   const base = { ref, payload: p };
   const alreadyIn = (detail: string): RestoreError => ({ code: "already_in_state", status: 409, detail });
   switch (row.event_type) {
@@ -716,9 +710,8 @@ async function inspect(row: EventRow, lock: boolean): Promise<Inspection> {
     case "FUNCTION_REF_REMOVED": {
       if (ref || sameKey) return { ...base, refusal: alreadyIn(isNote ? "this note is a review card again" : "this tag has the function again") };
       const source = jsonObject(p.config).source_tag_id;
-      if (typeof source === "string" && !(await q(
-        `SELECT 1 FROM content_nodes WHERE id = $1 AND ${liveTagNodeSql()}`, [source],
-      )).rowCount) return { ...base, refusal: conflict("the tag this function's settings come from is gone") };
+      if (typeof source === "string" && !(await db.selectFrom("content_nodes").select(sql`1`.as("one"))
+        .where("id", "=", source).where(LIVE_TAG).executeTakeFirst())) return { ...base, refusal: conflict("the tag this function's settings come from is gone") };
       return base;
     }
     default: { // FUNCTION_REF_CONFIG_CHANGED
@@ -743,7 +736,7 @@ async function restoreFunctionRef(row: EventRow, context: RestoreContext): Promi
   const refId = String(p.ref_id);
   if (row.event_type === "FUNCTION_REF_ADDED") {
     const link = typeof p.extends_linked === "string" ? p.extends_linked : null;
-    await q(`DELETE FROM function_refs WHERE id = $1`, [refId]);
+    await db.deleteFrom("function_refs").where("id", "=", refId).execute();
     if (link) {
       const current = await tagExtendsNow(tagId);
       if (current.includes(link)) await setExtendsLink(workspaceId, tagId, current.filter((id) => id !== link));
@@ -757,10 +750,10 @@ async function restoreFunctionRef(row: EventRow, context: RestoreContext): Promi
   }
   if (row.event_type === "FUNCTION_REF_REMOVED") {
     const unlinked = typeof p.extends_unlinked === "string" ? p.extends_unlinked : null;
-    await q(
-      `INSERT INTO function_refs (id, workspace_id, function_id, instance, holder_node_id, config) VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-      [refId, workspaceId, functionId, typeof p.instance === "string" ? p.instance : "", tagId, JSON.stringify(jsonObject(p.config))],
-    );
+    await db.insertInto("function_refs").values({
+      id: refId, workspace_id: workspaceId, function_id: functionId, instance: typeof p.instance === "string" ? p.instance : "",
+      holder_node_id: tagId, config: JSON.stringify(jsonObject(p.config)),
+    }).execute();
     if (unlinked) {
       const current = await tagExtendsNow(tagId);
       if (!current.includes(unlinked)) await setExtendsLink(workspaceId, tagId, [...current, unlinked]);
@@ -773,7 +766,7 @@ async function restoreFunctionRef(row: EventRow, context: RestoreContext): Promi
     });
   }
   const previous = jsonObject(jsonObject(row.tx_meta.prev_field_values).config);
-  await q(`UPDATE function_refs SET config = $2::jsonb, updated_at = now() WHERE id = $1`, [refId, JSON.stringify(previous)]);
+  await writeRefConfig(refId, previous);
   await touchTag(tagId);
   return context.record({
     eventType: "FUNCTION_REF_CONFIG_CHANGED",

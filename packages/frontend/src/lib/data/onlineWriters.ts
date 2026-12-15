@@ -17,7 +17,7 @@ const BLOCK_CHILD_WRITER_METHODS = ["moveToChild", "moveSelectionToChild", "expa
 /** Part links: only a note with a part link asks. */
 const BLOCK_LINK_WRITER_METHODS = ["bind", "confirm", "counts"] as const;
 /** The rescue list of 「最近刪除」 and its two actions: online only, never queued, read only when that screen is open. */
-const NOTE_RESCUES_METHODS = ["list", "save", "dismiss"] as const;
+const NOTE_RESCUES_METHODS = ["list", "save", "dismiss", "putBackIntoDay"] as const;
 
 /** Restoring a note's earlier version or bringing it back after a delete, an agent run's undo and redo, a rewind. */
 export const historyWriterFor = (ctx: DataCtx) =>

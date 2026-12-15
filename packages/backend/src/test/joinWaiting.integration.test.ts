@@ -8,12 +8,14 @@ import { afterAll, describe, expect, it } from "vitest";
 import meRouter from "../routes/me.js";
 import { actorForSession } from "../services/actors.js";
 import { offerJoinHere } from "../services/joinOffers.js";
-import { getWorkspaceId } from "../db.js";
+import { getWorkspaceId, withTransaction } from "../db.js";
+import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { apiOnError } from "../httpError.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { makeCaller, openNode, snapshotApp } from "./helpers/stampedWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { buildBootstrap } from "../services/sync/bootstrap.js";
 
 let offered = false;
 offerJoinHere(() => offered);
@@ -46,6 +48,22 @@ describe.skipIf(!isTestDatabase())("a database waiting for another device's note
       expect(await readiness(person)).toEqual({ ready: true, holds: NOTHING_HELD, waiting: false });
       offered = true;
       expect(await readiness(person)).toEqual({ ready: true, holds: NOTHING_HELD, waiting: true });
+    });
+  }, 120_000);
+
+  it("plants no example notes while it waits: bootstrap's example_seed_eligible is false there, true where nothing is offered", async () => {
+    const { node, person } = await freshDevice("examples");
+    await onNode(node, async () => {
+      // A fresh node holds the built-in tags its migrations seed, and those rows alone already make bootstrap answer "not empty". Taken
+      // out here (none is the person's: the database still waits) so the answer turns on the wait alone, as for a workspace with no rows.
+      await withTransaction(() => db.deleteFrom("content_nodes").execute());
+      const eligible = async () => (await buildBootstrap(person, await getWorkspaceId(), { slimBodies: true })).example_seed_eligible;
+      offered = false;
+      expect(await readiness(person)).toEqual({ ready: true, holds: NOTHING_HELD, waiting: false });
+      expect(await eligible()).toBe(true);
+      offered = true;
+      expect(await readiness(person)).toEqual({ ready: true, holds: NOTHING_HELD, waiting: true });
+      expect(await eligible()).toBe(false);
     });
   }, 120_000);
 

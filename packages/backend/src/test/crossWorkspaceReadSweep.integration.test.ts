@@ -158,6 +158,8 @@ type World = {
   restrictedNeedles: string[];
 };
 let W: World;
+/** The workspace whose kept-node-id mark this file seeded (beforeAll), removed again in afterAll even when beforeAll stopped after seeding it. */
+let keptMarkOf: string | null = null;
 
 async function collect(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -507,8 +509,11 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     }
     await replaceSettings(A.owner, reviewTag, { maximum_interval_days: 7 });
 
-    // a restore that kept this node's id instead of renewing it (migration 224; no route reads it)
+    // a restore that kept this node's id instead of renewing it (migration 224). No route reads its rows, but the peer routes read whether ANY row exists
+    // (services/peerAdmission.ts assertIdRenewed: the mark stands for the whole database), so afterAll removes it: left in the shared test database, every
+    // later file's pairing, snapshot and exchange would be refused `peer_hub_id_kept`
     await seedQ(`INSERT INTO sync_restore_kept_node_id (workspace_id, node_id, reason) VALUES ($1, NULL, 'no-node-table')`, [A.ws]);
+    keptMarkOf = A.ws;
 
     // which nodes this node takes change bundles from (migration 206; no route reads it)
     await seedQ(`INSERT INTO sync_origins (workspace_id, origin, vouched_by, have) VALUES ($1, 'sweep-probe-node', 'snapshot', '{}'::jsonb)`, [A.ws]);
@@ -537,6 +542,12 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     await withTransaction(() => refreshShownBodies(A.ws, [shownNote]));
     const shownRow = (await q<{ markdown: string }>(`SELECT markdown FROM note_shown_bodies WHERE node_id = $1`, [shownNote])).rows[0];
     if (!shownRow?.markdown.includes(canary("ShownBody")) || !shownRow.markdown.includes("first, here.")) throw new Error(`the shown-body probe did not merge: ${JSON.stringify(shownRow)}`);
+
+    // a drawing version received in a change bundle that waits for its chunks (migration 313; written by a bundle's receiver only, no route reads it): its
+    // version carries a canary in its source name, so a read of B that reached it would show it
+    await seedQ(`INSERT INTO note_versions_waiting (workspace_id, note_id, unit, version_key, content_hash, chunks, version)
+                 VALUES ($1, $2, 'ink_data', 'g:' || repeat('a', 64), repeat('b', 64), decode(repeat('cd', 32), 'hex'), jsonb_build_object('sourceName', $3::text))`,
+      [A.ws, shownNote, canary("WaitingVersion")]);
 
     // a day note for the day A's notes were made on (the day lens lists what happened that day)
     const madeAt = (await q<{ t: Date }>(`SELECT created_at AS t FROM content_nodes WHERE id = $1`, [open.note])).rows[0]!.t;
@@ -673,6 +684,7 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
   }, 120_000);
 
   afterAll(async () => {
+    if (keptMarkOf) await seedQ(`DELETE FROM sync_restore_kept_node_id WHERE workspace_id = $1`, [keptMarkOf]);
     workspaceSwitch.ws = ""; await renderer?.close();
     delete process.env.ONDEN_PEER_TRANSPORT;
   });

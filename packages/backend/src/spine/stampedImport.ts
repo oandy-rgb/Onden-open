@@ -34,15 +34,18 @@ import { assertActorsFromTheCentre } from "./actorsInBundles.js";
 import { discardUnfinishedJoins, ensureShellWorkspace, planThisTransactionForTablesAsTheyAre, restoreShellPerson, withTransaction, type ShellPerson } from "../db.js";
 import { nativeBypassEnabled } from "../nativeBypass.js";
 import { cutToUnits, isUuid } from "@onden/markdown";
+import { BROWSER_INK_HISTORY_LIMIT_BYTES } from "@onden/markdown/contract";
 import { CodedStatusError } from "../statusError.js";
+import type { ActorCtx } from "../types.js";
 import { isSha256Hex, sha256Hex } from "../utils.js";
+import { requirePerson } from "./authority.js";
 import { withEventTransaction } from "./eventTransaction.js";
 import { liveNodeSql, notTagNodeSql } from "./nodeSql.js";
-import { assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
-import { CARRIED_LABELS, DISMISSED, UNIT_SOURCES, checkMergedRows, isDeleteHeld, jsonSourceOf, localSlugsOf, mayKeepValue, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
-import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, normalizeHave, originsOf, realignedLabels, type Have } from "./stampedBundle.js";
-import { assertInboxEmpty, clearInbox, firstInboxSegment, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
-import { carriedColumns, columnsEmptyUntilAllIn, compareDigests, computeSnapshotDigest, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
+import { STAMP_NUMBER_CLASH_SQL, assertForeignClockWithinBound, advanceClockFor, isNodeId, localNodeId, standAsideForImport, type ClockReading } from "./stamps.js";
+import { CARRIED_LABELS, DISMISSED, UNIT_SOURCES, checkMergedRows, isDeleteHeld, jsonSourceOf, localSlugsOf, mayKeepValue, rowMatchOf, storeMergedRows, storeMergedUnits, type IncomingUnit, type RowsReport, type SkewGate, type UnitMergeReport } from "./stampedMerge/index.js";
+import { BUNDLE_SCOPE, MAX_BROUGHT_ORIGINS, broughtBound, bundleOf, bundleRefused, haveAt, haveOfAll, historyHeldOf, normalizeHave, originsOf, realignedLabels, type Have } from "./stampedBundle.js";
+import { assertInboxEmpty, clearInbox, firstInboxHistory, firstInboxSegment, writeInboxHistory, writeInboxOutcome, inboxRowNumbers, lockInboxHeader, changesWhatIsHere, movesNote, planWithLeans, putInboxPage, readInboxPage, rowOfItem, workspacesWithInbox, writeInboxHeader, writeInboxSegment, type NoteHere, type SegmentLimits } from "./stampedInbox.js";
+import { carriedColumns, columnsEmptyUntilAllIn, compareDigests, computeSnapshotDigest, readCarriedRows, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type DigestDifference, type SnapshotItem, type StampedPage, type TableDigest, type WireStamp } from "./snapshotSql.js";
 import { SHELL_EMPTY_CHECKS, SNAPSHOT_SPECS, snapshotSpec, wholeWorkspace, type SnapshotSpec } from "./snapshotTables.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 import { systemActorFor } from "./systemJobs.js";
@@ -50,6 +53,9 @@ import { SYNC_DATA_SHAPE_VERSION, mergeRulesOfShapes } from "./syncDataShape.js"
 import { partsProblem, genProblem } from "./stampParts.js";
 import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem, shreddedKeyProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
+import { HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, writeBundleHistory, writeHistoryItems,
+  type BundleHistoryReport, type HistoryDigests, type HistoryItem, type HistoryPage, type HistoryScope, type SkippedVersion } from "./historyLayer.js";
+import { config } from "../config.js";
 
 class JoinRefused extends CodedStatusError {}
 const refuse = (code: string, message: string, status: 400 | 409 | 413 | 422 = 422) => new JoinRefused(status, code, message);
@@ -64,7 +70,21 @@ export const joinRefused = refuse;
  *  `brought`: the other origins the source holds, per label and origin as far as it holds them (StampedPage.brought, a Have of spine/stampedBundle.ts). Absent or `{}`: none. */
 export type JoinInput = { workspaceId: string; sourceNode: string; cutSeq: number; personActorId: string; shellPersonId?: string | null; former?: Record<string, number>; brought?: Have };
 
-type JoinRow = { workspace_id: string; source_node: string; cut_seq: string; source_former: Record<string, number>; source_brought: Record<string, Record<string, number>>; state: "joining" | "done"; person_actor_id: string | null; page_hashes: Record<string, string>; applied_through: number };
+type JoinRow = {
+  workspace_id: string; source_node: string; cut_seq: string; source_former: Record<string, number>; source_brought: Record<string, Record<string, number>>; state: "joining" | "done"; person_actor_id: string | null;
+  page_hashes: Record<string, string>; applied_through: number;
+  /** The history part (migration 312): its pages' hashes, how far it is in, its state, what is kept of it, what the source left out, what this node skipped,
+   *  and the bases its pages brought (spine/historyLayer.ts THE BASES). */
+  history_hashes: Record<string, string>; history_through: number; history_state: HistoryState; history_scope: HistoryScope; history_left_out: number; history_skipped: SkippedVersion[];
+  history_bases: string[];
+  /** The file the history part comes from when it is not the join's own (a refill, beginHistoryRefill): its cut, former ids and other origins. */
+  history_from: HistoryFrom | null;
+};
+type HistoryFrom = { cut: number; former: Record<string, number>; brought: Record<string, Record<string, number>> };
+/** What the pages of the history part must say they are of, and what vouches for its positions: the join's own file, or the newer file of a refill. */
+const historyHeader = (join: JoinRow) => ({
+  source: join.source_node, cut: join.history_from?.cut ?? Number(join.cut_seq), former: join.history_from?.former ?? join.source_former, brought: join.history_from?.brought ?? join.source_brought,
+});
 
 /** How many former ids a snapshot may name. A server takes one more id each time it is restored from a backup (scripts/restore.sh), so the list is
  *  as long as the number of restores in its life; 32 restores is far past any server this is for, and the bound keeps a file from naming millions.
@@ -168,12 +188,16 @@ const REMOVAL_COUNTS: { key: keyof JoinRemoval; of: string; and?: () => string }
  *  A screen words it from the code; the code is never shown. The counts of JoinRemoval use the same codes (`trash` is the notes of `own_notes` in the trash). */
 type JoinDecision =
   | { ready: true; shellIds: string[] }
-  | { ready: false; code: "join_in_progress" | "join_already_done" | "join_from_self" | "join_not_empty"; kind: string | null; message: string };
+  | { ready: false; code: "join_in_progress" | "join_history_arriving" | "join_history_missing" | "join_already_done" | "join_from_self" | "join_not_empty"; kind: string | null; message: string };
 
 export async function decideJoin(incoming: { sourceNode: string } | null): Promise<JoinDecision> {
   const no = (code: Extract<JoinDecision, { ready: false }>["code"], message: string, kind: string | null = null): JoinDecision => ({ ready: false, code, kind, message });
   if ((await snapshotRows(`SELECT 1 FROM sync_join WHERE state = 'joining'`)).rows.length > 0) return no("join_in_progress", "a join is already running");
   // ANY finished join, not only this snapshot's workspace: a database that was joined holds a working workspace, never an empty shell.
+  // The notes of a join are in and its earlier versions are not: the same file again brings in the rest (services/stampedSnapshotStream.ts), or the person stops waiting (giveUpHistory).
+  if ((await snapshotRows(`SELECT 1 FROM sync_join WHERE history_state = 'arriving'`)).rows.length > 0) return no("join_history_arriving", "the notes are in, their earlier versions are not all in yet");
+  // joined before a snapshot carried any history, or the person stopped waiting for it: a file of the same source brings in only its history part (beginHistoryRefill)
+  if ((await snapshotRows(`SELECT 1 FROM sync_join WHERE state = 'done' AND history_state IN ('missing', 'given_up')`)).rows.length > 0) return no("join_history_missing", "this device has no earlier versions of its notes");
   if ((await snapshotRows(`SELECT 1 FROM sync_join`)).rows.length > 0) return no("join_already_done", "this database was already joined");
   if (incoming && incoming.sourceNode === (await localNodeId().catch(() => null))) return no("join_from_self", "a snapshot made on this node is not joined to this node");
   const shells = (await snapshotRows<{ id: string }>(`SELECT id::text FROM workspaces`)).rows;
@@ -356,19 +380,26 @@ function setAsideProblem(st: WireStamp): string | null {
   return null;
 }
 
-/** Everything about the page that can be checked without writing: shape, tables, columns, workspace, stamps. Returns the readings. */
-async function checkPage(page: StampedPage, join: JoinRow, local: string, spacesAlreadyIn: boolean): Promise<ClockReading[]> {
+/** The header of a page, of the rows or of the history part: the data shape this node speaks, and the same workspace, source, cut, former ids and other origins as the
+ *  snapshot's first line. */
+function checkPageHeader(page: StampedPage | HistoryPage, join: JoinRow, of = { source: join.source_node, cut: Number(join.cut_seq), former: join.source_former, brought: join.source_brought }): void {
   if (page.dataShape !== SYNC_DATA_SHAPE_VERSION) throw refuse("join_data_shape", `the page has data shape ${String(page.dataShape)}, this node has ${SYNC_DATA_SHAPE_VERSION} (${mergeRulesOfShapes(page.dataShape)}): upgrade the older node first`, 409);
-  if (page.layer !== "rows") throw refuse("join_layer_not_done", `the ${String(page.layer)} layer is not done yet`);
-  // which sealed spaces the page holds (spine/spaceSealing.ts): every page of this data shape says it, and today it must be none
+  // which sealed spaces the page holds (spine/spaceSealing.ts): every page of this data shape says it, rows and history alike, and today it must be none
   const sealing = outerSealingProblem(page);
   if (sealing === "absent" || sealing === "malformed") throw refuse("join_bad_page", "a page says which sealed spaces it holds");
   if (sealing === "sealed") throw refuse("join_sealed_space", "the page holds a sealed space, which this node cannot take yet");
   if (page.workspaceId !== join.workspace_id) throw refuse("join_wrong_workspace", "the page is of another workspace");
-  if (page.source !== join.source_node) throw refuse("join_wrong_source", "the page was made on another node");
-  if (page.cut !== Number(join.cut_seq)) throw refuse("join_wrong_cut", "the page belongs to another export of the source (a different cut)");
-  if (sortedJson(page.former ?? {}) !== sortedJson(join.source_former)) throw refuse("join_wrong_former", "the page names other former ids of the source than the snapshot's first line");
-  if (sortedJson(page.brought ?? {}) !== sortedJson(join.source_brought)) throw refuse("join_wrong_brought", "the page names other origins of the source than the snapshot's first line");
+  if (page.source !== of.source) throw refuse("join_wrong_source", "the page was made on another node");
+  if (page.cut !== of.cut) throw refuse("join_wrong_cut", "the page belongs to another export of the source (a different cut)");
+  if (sortedJson(page.former ?? {}) !== sortedJson(of.former)) throw refuse("join_wrong_former", "the page names other former ids of the source than the snapshot's first line");
+  if (sortedJson(page.brought ?? {}) !== sortedJson(of.brought)) throw refuse("join_wrong_brought", "the page names other origins of the source than the snapshot's first line");
+  if (!Number.isInteger(page.page) || page.page < 1) throw refuse("join_bad_page", "a page number is a whole number from 1");
+}
+
+/** Everything about the page that can be checked without writing: shape, tables, columns, workspace, stamps. Returns the readings. */
+async function checkPage(page: StampedPage, join: JoinRow, local: string, spacesAlreadyIn: boolean): Promise<ClockReading[]> {
+  if (page.layer !== "rows") throw refuse("join_layer_not_done", `the ${String(page.layer)} layer is not done yet`);
+  checkPageHeader(page, join);
   // the origins the snapshot vouches for: the source, the ids it had before it was restored, the other origins it holds, and the genesis stamp
   const brought = join.source_brought;
   const broughtOrigins = originsOf(brought);
@@ -382,7 +413,6 @@ async function checkPage(page: StampedPage, join: JoinRow, local: string, spaces
     if (broughtOrigins.has(w.origin) && w.seq > broughtBound(brought, label, w.origin)) return refuse("join_stamp_beyond_brought", "a stamp of another origin the source holds is beyond what the source says it holds of it");
     return null;
   };
-  if (!Number.isInteger(page.page) || page.page < 1) throw refuse("join_bad_page", "a page number is a whole number from 1");
   const seen = new Map<string, string>();
   const readings: ClockReading[] = [];
   // The order is part of the format: the rows of a table come after the rows of the tables before it in snapshotTables.json. It matters
@@ -510,14 +540,17 @@ async function clearWhatInsertTriggersMade(workspaceId: string): Promise<void> {
 
 async function lockJoin(workspaceId: string): Promise<JoinRow> {
   const row = (await snapshotRows<JoinRow>(
-    `SELECT workspace_id::text, source_node, cut_seq::text, source_former, source_brought, state, person_actor_id::text, page_hashes, applied_through FROM sync_join WHERE workspace_id = $1 FOR UPDATE`, [workspaceId])).rows[0];
+    `SELECT workspace_id::text, source_node, cut_seq::text, source_former, source_brought, state, person_actor_id::text, page_hashes, applied_through,
+            history_hashes, history_through, history_state, history_scope, history_left_out, history_skipped, history_from, history_bases
+       FROM sync_join WHERE workspace_id = $1 FOR UPDATE`, [workspaceId])).rows[0];
   if (!row) throw refuse("join_not_started", "no join was started for this workspace", 409);
   return row;
 }
 
 /** Write one page. Applying a page again with the same content changes nothing; with other content it is refused. Returns whether
- *  anything was written now. */
-export async function applyStampedPage(page: StampedPage): Promise<{ applied: boolean }> {
+ *  anything was written now. A page of the history part (layer `blobs` or `history`) goes to applyHistoryPage. */
+export async function applyStampedPage(page: StampedPage | HistoryPage): Promise<{ applied: boolean }> {
+  if (page.layer !== "rows") return applyHistoryPage(page);
   return withEventTransaction(page.workspaceId, async () => {
     const join = await lockJoin(page.workspaceId);
     if (join.state !== "joining") throw refuse("join_already_done", "this join is finished", 409);
@@ -564,11 +597,261 @@ export async function applyStampedPage(page: StampedPage): Promise<{ applied: bo
   });
 }
 
-/** The join record of a workspace, as the caller may show it (page numbers and counts only). */
-export async function readJoinProgress(workspaceId: string): Promise<{ state: "joining" | "done"; sourceNode: string; cutSeq: number; appliedThrough: number; pages: number[]; rowsApplied: number } | null> {
-  const row = (await snapshotRows<{ state: "joining" | "done"; source_node: string; cut_seq: string; applied_through: number; page_hashes: Record<string, string>; rows_applied: string }>(
-    `SELECT state, source_node, cut_seq::text, applied_through, page_hashes, rows_applied::text FROM sync_join WHERE workspace_id = $1`, [workspaceId])).rows[0];
-  return row ? { state: row.state, sourceNode: row.source_node, cutSeq: Number(row.cut_seq), appliedThrough: row.applied_through, pages: Object.keys(row.page_hashes).map(Number).sort((a, b) => a - b), rowsApplied: Number(row.rows_applied) } : null;
+/** Where a join's history part is (migration 312 sync_join.history_state). */
+type HistoryState = "arriving" | "done" | "given_up" | "missing";
+// BROWSER_INK_HISTORY_LIMIT_BYTES (@onden/markdown, shared with the screen's room estimate): the threshold of the proposal's §10 question 4, decided 2026-11-22
+// ("都按建議"): "在 50 MB 以內，瀏覽器版就全部存。超過的話，先只存內文歷史，並在畫面上說明。" Measured as the question says, by the drawings' chunks and manifests
+// (and the blobs only drawings name): HistoryPage.inkBytes.
+
+/** What this node keeps of a history part (`history_scope`), decided once, at its first page: the text history only (`body`) when the source holds no more
+ *  (`textOnly`), or on the browser version when the drawings' history is over BROWSER_INK_HISTORY_LIMIT_BYTES; all of it otherwise. `inkBytes: null`: not known
+ *  (no page of the history part arrived: handHistoryToBundles), which the browser version takes as over its threshold, since the bundles that bring the rest
+ *  would otherwise store every drawing's history in its memory whatever its size. Pure, but for the one setting it reads.
+ *    historyScopeKept({ textOnly: false, inkBytes: 80_000_000 })   // "body" on the browser version, "all" elsewhere */
+function historyScopeKept(page: { textOnly: boolean; inkBytes: number | null }): HistoryScope {
+  if (page.textOnly) return "body";
+  return config.is("ONDEN_BROWSER_APP", "1") && (page.inkBytes === null || page.inkBytes > BROWSER_INK_HISTORY_LIMIT_BYTES) ? "body" : "all";
+}
+
+/** The join record of a workspace, as the caller may show it (page numbers and counts only). `historyState`: where its history part is (`arriving`: the notes are in,
+ *  the history part is not; `done` (all in, or the rest handed to the bundles: handHistoryToBundles); `given_up`: the person stopped waiting for it; `missing`: joined before a snapshot carried any; given_up and missing: this device
+ *  has no earlier versions of the source, is no snapshot source, and a file of the same source brings them in); `historyCut`: the cut of the file the history part comes
+ *  from (the join's, or a refill's newer one); `historyThrough`: the
+ *  history part is in up to that page; `historyScope`: `body` when only the text history is kept (the browser version over the threshold); `historyLeftOut`: versions
+ *  the source holds without their content, so not sent. `historyDone`: the history part is no longer arriving. */
+export async function readJoinProgress(workspaceId: string): Promise<{
+  state: "joining" | "done"; sourceNode: string; cutSeq: number; appliedThrough: number; pages: number[]; rowsApplied: number;
+  historyState: HistoryState; historyCut: number; historyRefill: boolean; historyThrough: number; historyScope: HistoryScope; historyLeftOut: number; historyDone: boolean;
+} | null> {
+  const row = (await snapshotRows<{ state: "joining" | "done"; source_node: string; cut_seq: string; applied_through: number; page_hashes: Record<string, string>; rows_applied: string;
+    history_state: HistoryState; history_through: number; history_scope: HistoryScope; history_left_out: number; history_from: HistoryFrom | null }>(
+    `SELECT state, source_node, cut_seq::text, applied_through, page_hashes, rows_applied::text, history_state, history_through, history_scope, history_left_out, history_from
+       FROM sync_join WHERE workspace_id = $1`,
+    [workspaceId])).rows[0];
+  return row ? {
+    state: row.state, sourceNode: row.source_node, cutSeq: Number(row.cut_seq), appliedThrough: row.applied_through, pages: Object.keys(row.page_hashes).map(Number).sort((a, b) => a - b),
+    rowsApplied: Number(row.rows_applied), historyState: row.history_state, historyCut: row.history_from?.cut ?? Number(row.cut_seq), historyRefill: row.history_from !== null, historyThrough: row.history_through, historyScope: row.history_scope,
+    historyLeftOut: row.history_left_out, historyDone: row.history_state !== "arriving",
+  } : null;
+}
+
+/** Whether a rows page is the one this join applied under its number (a file sent again to bring in the rest of its history part: its rows are not written again). */
+export async function rowsPageAlreadyApplied(page: StampedPage): Promise<boolean> {
+  const row = (await snapshotRows<{ page_hashes: Record<string, string> }>(`SELECT page_hashes FROM sync_join WHERE workspace_id = $1`, [page.workspaceId])).rows[0];
+  return row?.page_hashes[String(page.page)] === sha256Hex(sortedJson(page));
+}
+
+/**
+ * Take one page of the HISTORY PART (spine/historyLayer.ts): after the notes are in (markJoinDone; the workspace is in use meanwhile), while it is arriving. Pages
+ * come in order, from 1 (`join_history_order` otherwise); a page again with the same content writes nothing new, with other content it is refused
+ * (`join_page_changed`), so a transfer cut at any page is resumed by sending the pages again (from the start or from the next one) and rewrites nothing. A content
+ * page again writes what of its content is not there any more (the cleanup may have taken it while its versions had not arrived), so
+ * sending the same file again is always a way on. The header is the rows pages' (the same source, cut, former and brought). The first page decides what is kept
+ * (`history_scope`): the text history only when the source holds no more (HistoryPage.textOnly), or on the browser version when the drawings' history is over
+ * BROWSER_INK_HISTORY_LIMIT_BYTES. A page is checked whole
+ * and written in one transaction: a refusal (`join_history_*`) leaves the database as it was.
+ */
+async function applyHistoryPage(page: HistoryPage): Promise<{ applied: boolean }> {
+  return withEventTransaction(page.workspaceId, async () => {
+    const join = await lockJoin(page.workspaceId);
+    if (join.state !== "done") throw refuse("join_history_order", "the earlier versions come after the notes, and the notes are not all in yet", 409);
+    const header = historyHeader(join);
+    checkPageHeader(page, join, header);
+    if (!Number.isSafeInteger(page.inkBytes) || page.inkBytes < 0) throw refuse("join_history_shape", "a page says what the drawings' history takes, as a whole number");
+    if (typeof page.textOnly !== "boolean") throw refuse("join_history_shape", "a page says whether its source holds the text history only");
+    if (page.page > 1 && page.textOnly && join.history_scope !== "body") throw refuse("join_history_shape", "a page says its source holds the text history only, and the first page did not");
+    const hash = sha256Hex(sortedJson(page));
+    const before = join.history_hashes[String(page.page)];
+    if (before !== undefined && before !== hash) throw refuse("join_page_changed", "this page number was already applied with other content", 409);
+    if (join.history_state !== "arriving") {
+      if (before !== undefined) return { applied: false };
+      throw refuse("join_page_extra", "the earlier versions are not arriving any more", 409);
+    }
+    const vouch = { ...header, local: await localNodeId() };
+    const refill = join.history_from !== null;
+    if (before !== undefined) {
+      // a content page again: what of its content the cleanup took since is written again (only what is missing: nothing is rewritten)
+      if (page.layer === "blobs") {
+        checkHistoryItems(page, vouch);
+        const { bases } = await writeHistoryItems(page.workspaceId, page.items, await notesHeldHere(page.workspaceId, notesNamedBy(page.items), refill), join.history_scope);
+        await tieReceivedBases(page.workspaceId, bases);
+        await snapshotRows(`UPDATE sync_join SET history_brought = history_brought || $2::jsonb WHERE workspace_id = $1`, [page.workspaceId, broughtJson(page.items)]);
+      }
+      return { applied: false };
+    }
+    if (page.page !== join.history_through + 1) throw refuse("join_history_order", "the parts of the earlier versions come in order", 409);
+    // the text history only: the source holds no more (textOnly), or this is the browser version and the drawings' history is over its threshold
+    const scope: HistoryScope = page.page === 1 ? historyScopeKept({ textOnly: page.textOnly, inkBytes: page.inkBytes }) : join.history_scope;
+    checkHistoryItems(page, vouch);
+    // a version is stored when its content came with the history part (any of its `blobs` pages, kept in sync_join.history_brought) or is the note's here
+    // (spine/historyLayer.ts CONTENT CAME WITH IT)
+    const named = [...new Set(page.items.flatMap((i) => (i.kind === "version" && i.version.contentHash ? [i.version.contentHash] : [])))];
+    const earlier = named.length === 0 ? [] : (await snapshotRows<{ hash: string }>(
+      `SELECT w.hash FROM unnest($2::text[]) AS w(hash) WHERE (SELECT history_brought FROM sync_join WHERE workspace_id = $1) ? w.hash`, [page.workspaceId, named])).rows.map((r) => r.hash);
+    const { skipped, bases } = await writeHistoryItems(page.workspaceId, page.items, await notesHeldHere(page.workspaceId, notesNamedBy(page.items), refill), scope, "join",
+      [...contentsBroughtBy(page.items), ...earlier]);
+    await tieReceivedBases(page.workspaceId, bases);
+    await snapshotRows(`UPDATE sync_join SET history_hashes = history_hashes || $2::jsonb, history_through = $3, history_scope = $4, history_skipped = history_skipped || $5::jsonb,
+                               history_bases = history_bases || $6::jsonb, history_brought = history_brought || $7::jsonb WHERE workspace_id = $1`,
+      [page.workspaceId, JSON.stringify({ [String(page.page)]: hash }), page.page, scope, JSON.stringify(skipped), JSON.stringify(bases), broughtJson(page.items)]);
+    return { applied: true };
+  });
+}
+
+/** The content items of a page, as sync_join.history_brought holds them ({ hash: true }). */
+const broughtJson = (items: readonly HistoryItem[]): string => JSON.stringify(Object.fromEntries(contentsBroughtBy(items).map((h) => [h, true])));
+
+/** Each base received (stored already) is tied to the notes this database holds whose live body heads name it (the rows they go with are in): this node may send
+ *  it on as theirs (spine/historyLayer.ts TIED TO ITS NOTE). A head of a note deleted for good here ties nothing. */
+async function tieReceivedBases(workspaceId: string, bases: readonly string[]): Promise<void> {
+  const named = await headsNamingBases(workspaceId, bases);
+  if (named.length === 0) return;
+  const here = await notesHeldHere(workspaceId, [...new Set(named.map((t) => t.note))]);
+  await tieBases(workspaceId, named.filter((t) => here.held.has(t.note) || here.withoutVersions.has(t.note)));
+}
+
+/** Of `ids`, the notes this database holds that have a version list (with the generation each is in here: sync_note_gen, migration 262), those it holds that have
+ *  none (a system note: note_version_in_scope), and those it deleted for good (the row's life is even: sync_row_life, migration 262, the one place SQL reads whether a
+ *  row is alive): what a page of the history part or a bundle's versions may name. In a refill (`notesMayBeNewer`: the file is newer than the
+ *  notes this device took) a note it never had is one the source wrote since: its versions are skipped like those of a note deleted here, never refused. */
+async function notesHeldHere(workspaceId: string, ids: string[], notesMayBeNewer = false) {
+  if (ids.length === 0) return { held: new Set<string>(), withoutVersions: new Set<string>(), goneForGood: new Set<string>(), gens: new Map<string, number>(), notMadeHere: new Set<string>() };
+  // by the table list (the copy names no core table in SQL text: guards/nodeStoreOwnership.guard.test.ts), the whole workspace: live or in the trash
+  const rows = await readCarriedRows("content_nodes", workspaceId, rowMatchOf(UNIT_SOURCES.find((src) => src.table === "content_nodes")!, ids), "'{}'::jsonb", () => wholeWorkspace());
+  const held = new Set<string>(), withoutVersions = new Set<string>();
+  // which of them have a version list: the database's one rule (note_version_in_scope, migrations 220 and 231), asked, not copied
+  const found = [...rows];
+  const inScope = new Set(found.length === 0 ? [] : (await snapshotRows<{ id: string }>(
+    `SELECT r.id FROM unnest($1::text[], $2::text[], $3::text[]) AS r(id, node_type, source_type) WHERE note_version_in_scope(r.node_type, r.source_type)`,
+    [found.map(([id]) => id), found.map(([, row]) => String(row.v.node_type)), found.map(([, row]) => (row.v.source_type === null || row.v.source_type === undefined ? null : String(row.v.source_type)))])).rows.map((r) => r.id));
+  for (const [id] of found) (inScope.has(id) ? held : withoutVersions).add(id);
+  const gens = new Map(held.size === 0 ? [] : (await snapshotRows<{ id: string; gen: number }>(
+    `SELECT id::text, sync_note_gen($1, id) AS gen FROM unnest($2::uuid[]) AS id`, [workspaceId, [...held]])).rows.map((r) => [r.id, r.gen] as const));
+  const missing = ids.filter((n) => !rows.has(n));
+  if (notesMayBeNewer) return { held, withoutVersions, goneForGood: new Set(missing), gens };
+  const lives = new Map(missing.length === 0 ? [] : (await snapshotRows<{ id: string; life: number }>(
+    `SELECT id, sync_row_life($1, 'content_nodes', id) AS life FROM unnest($2::text[]) AS id`, [workspaceId, missing])).rows.map((r) => [r.id, Number(r.life)] as const));
+  const goneForGood = new Set(missing.filter((id) => (lives.get(id) ?? 0) > 0 && lives.get(id)! % 2 === 0));
+  // alive by its stamps, and no row here: a note the merge did not make on this node (its parent is gone here: rule 4.9, dbRows.ts); its stamps are here all the same
+  const notMadeHere = new Set(missing.filter((id) => (lives.get(id) ?? 0) % 2 === 1));
+  return { held, withoutVersions, goneForGood, gens, notMadeHere };
+}
+
+/** Every page of the history part is in and the versions this node received (their identity, positions and content, with those it skipped because it deleted
+ *  their note for good meanwhile) equal what the source said it sent: the join's history part is done, and this node may be a snapshot source again
+ *  (services/stampedSnapshot.ts snapshotSourceNode). Compared with the source's digest of what this node keeps (all, or the text history only). ONE transaction under
+ *  the event lock. Not arriving any more: nothing to do. Refuses (nothing changes) otherwise: `join_page_missing`, `join_page_extra`, `join_history_digest_mismatch`. */
+/** `textOnly`: the source holds the text history only (the manifest says it as every page does: HistoryPage.textOnly). A file of such a source with no page at all
+ *  says it here only, so the join is recorded as text history only then too, never "all of it". */
+export async function markHistoryDone(workspaceId: string, expected: { pages: number; digests: HistoryDigests; textOnly?: boolean }): Promise<void> {
+  await withEventTransaction(workspaceId, async () => {
+    const join = await lockJoin(workspaceId);
+    if (join.state !== "done") throw refuse("join_history_order", "the earlier versions come after the notes, and the notes are not all in yet", 409);
+    if (join.history_state !== "arriving") return;
+    for (let p = 1; p <= expected.pages; p++) if (join.history_hashes[String(p)] === undefined) throw refuse("join_page_missing", `page ${p} of the earlier versions did not arrive`, 409);
+    if (Object.keys(join.history_hashes).length !== expected.pages) throw refuse("join_page_extra", "more pages of the earlier versions arrived than the snapshot has", 409);
+    // the pages decide what is kept (applyHistoryPage); a manifest that says text only after pages that did not is no file of one source
+    if (expected.textOnly === true && join.history_scope !== "body" && expected.pages > 0) throw refuse("join_history_shape", "the end of the earlier versions says text only, and their pages did not");
+    const scope: HistoryScope = expected.textOnly === true ? "body" : join.history_scope;
+    const want = expected.digests[scope];
+    if (!want) throw refuse("join_history_shape", "the end of the earlier versions does not say what they add up to");
+    const leftOut = { all: expected.digests.all.leftOut, body: expected.digests.body.leftOut };
+    const held = (await receivedHistoryDigests(workspaceId, await localNodeId(), join.history_skipped, leftOut, join.history_bases))[scope];
+    if (sortedJson(held) !== sortedJson(want)) {
+      throw refuse("join_history_digest_mismatch", `the earlier versions differ from the source's (versions ${held.versions - want.versions >= 0 ? "+" : ""}${held.versions - want.versions}, content ${held.contents - want.contents >= 0 ? "+" : ""}${held.contents - want.contents}, restored from ${held.dangling - want.dangling})`, 409);
+    }
+    await snapshotRows(`UPDATE sync_join SET history_state = 'done', history_left_out = $2, history_scope = $3, history_brought = '{}'::jsonb WHERE workspace_id = $1`, [workspaceId, want.leftOut, scope]);
+    // the history label (proposal §3.3): this node now holds the source's versions up to the file's cut, every one with its content. Only then, and only of the source:
+    // a part the source sent with versions left out (no content) or the text history only holds no number (its versions come again by bundle, and are stored once);
+    // the other origins the source brought start at 0 too (the file says how far the source held their ROWS, not their versions). A part that brought no version
+    // at all vouches for nothing either: the number stays 0 and the next bundle sends the source's versions again (storing only what is missing)
+    // A refill (history_from: a file newer than this device's notes) skips the versions of notes it does not hold YET (the source wrote them since); those notes come
+    // by bundle later, and their versions with them only if the number has not passed them: a refill that skipped any claims nothing
+    const skippedNewer = join.history_from !== null && join.history_skipped.length > 0;
+    if (scope === "all" && want.leftOut === 0 && want.versions > 0 && !skippedNewer) await raiseHistoryHeld(workspaceId, join.source_node, historyHeader(join).cut);
+  });
+}
+
+/** Raise this node's history number of `origin` to `n` (never lower): the one writer of the history label besides applyChangeBundle. */
+async function raiseHistoryHeld(workspaceId: string, origin: string, n: number): Promise<void> {
+  await snapshotRows(
+    `UPDATE sync_origins SET have = have || jsonb_build_object($3::text, GREATEST(COALESCE((have ->> $3)::bigint, 0), $4::bigint)) WHERE workspace_id = $1 AND origin = $2`,
+    [workspaceId, origin, HISTORY_LABEL, n]);
+}
+
+/** Which versions this node takes from a change bundle (the history label, proposal §3.3): every one (`all`), the texts only (`body`: the browser version that keeps the
+ *  text history only, §10 question 4), or none (`null`) while a snapshot's history part is arriving, or after it was given up or never came (`missing`): those
+ *  compare what they received with the snapshot's digest, and a version a bundle brought would make it differ. Only `all` moves the history numbers: a node that
+ *  leaves the drawings out never holds them, so it never says it does. */
+async function historyTaken(workspaceId: string): Promise<HistoryScope | null> {
+  const join = (await snapshotRows<{ state: string; history_state: string; history_scope: HistoryScope }>(`SELECT state, history_state, history_scope FROM sync_join WHERE workspace_id = $1`, [workspaceId])).rows[0];
+  if (!join) return "all"; // the root of the workspace's history: it was never joined
+  return join.state === "done" && join.history_state === "done" ? join.history_scope : null;
+}
+
+/** The person stops waiting for the earlier versions of a join: what had arrived of them is removed (the versions this node
+ *  received; their content goes with the next cleanup), and the join's history part is `given_up`: like a join before migration 312 (`missing`), this device has
+ *  no earlier versions of the source, so it is no snapshot source until a file of the source brings them in (beginHistoryRefill). Nothing of this node's own
+ *  versions is touched. Only while it is arriving (`join_history_not_arriving` otherwise). */
+export async function giveUpHistory(actor: ActorCtx, workspaceId: string): Promise<{ removed: number }> {
+  // a person, never a temporary session: what is removed comes back only with the file again (sessionDeletes.guard.test.ts)
+  requirePerson(actor, "stop waiting for the earlier versions of a snapshot");
+  return withEventTransaction(workspaceId, async () => {
+    const join = await lockJoin(workspaceId);
+    if (join.state !== "done" || join.history_state !== "arriving") throw refuse("join_history_not_arriving", "the earlier versions of this device are not arriving", 409);
+    const local = await localNodeId();
+    // the state first: the trigger note_version_keep_skipped (migration 312) keeps a removed version's digest only while the history part is `arriving`, so
+    // deleting before would append one entry per removed row to history_skipped (each append rewriting the whole list) only to clear it after
+    await snapshotRows(`UPDATE sync_join SET history_state = 'given_up', history_skipped = '[]'::jsonb, history_bases = '[]'::jsonb, history_brought = '{}'::jsonb WHERE workspace_id = $1`, [workspaceId]);
+    const removed = (await snapshotRows<{ n: number }>(
+      `WITH gone AS (DELETE FROM note_versions v WHERE v.workspace_id = $1
+          AND NOT EXISTS (SELECT 1 FROM note_version_positions p WHERE p.note_id = v.note_id AND p.unit = v.unit AND p.version_key = v.version_key AND p.origin = $2)
+        RETURNING 1) SELECT count(*)::int AS n FROM gone`, [workspaceId, local])).rows[0]!.n;
+    return { removed };
+  });
+}
+
+/** A join from the owner's centre (services/peerJoin.ts joinHub) whose history part stopped before its end (the device stopped after its notes were in, or the
+ *  stream broke or was refused in the history part): the rest of the earlier versions comes by change bundle instead, and the join's history part is `done` with
+ *  what had arrived kept. Such a device cannot take "the same file" again: the centre's next snapshot has another cut (its rows would be refused) and, read before
+ *  the device says it joined, would move the cut the centre waits to hear (peerAdmission.ts recordJoined). Left `arriving`, the device would take no version from
+ *  any bundle (historyTaken) and be no snapshot source, for good.
+ *  Why `done` says nothing untrue: what arrived is the source's, each version with its content (applyHistoryPage); no history number was raised for it
+ *  (markHistoryDone raises the source's only after the digests are equal), so this device holds every origin's history number at 0 and its next exchange's pull
+ *  brings every version it lacks (spine/historyLayer.ts readBundleHistory: from the number it asks with; what it holds already is not stored again). A third
+ *  device joining from this one is vouched for this device's own versions only (markHistoryDone raises the source's number only), so nothing it lacks is claimed.
+ *  `history_scope` stays what the first page decided; when no page came it is decided here without the drawings' size (historyScopeKept: the text
+ *  history only on the browser version, all of it elsewhere). Only while it is arriving; otherwise (no join here, a join still running, a history
+ *  part done, given up or missing) nothing changes (`handed: false`). */
+export async function handHistoryToBundles(workspaceId: string): Promise<{ handed: boolean; bases: string[] }> {
+  return withEventTransaction(workspaceId, async () => {
+    const join = (await snapshotRows<{ history_bases: string[]; history_through: number; history_scope: HistoryScope }>(
+      `SELECT history_bases, history_through, history_scope FROM sync_join WHERE workspace_id = $1 AND state = 'done' AND history_state = 'arriving' FOR UPDATE`, [workspaceId])).rows[0];
+    if (!join) return { handed: false, bases: [] };
+    // no page came, so nothing decided what is kept: decided now, the drawings' size not known (the browser version keeps the text history only)
+    const scope = join.history_through === 0 ? historyScopeKept({ textOnly: false, inkBytes: null }) : join.history_scope;
+    await snapshotRows(`UPDATE sync_join SET history_state = 'done', history_scope = $2, history_left_out = 0, history_brought = '{}'::jsonb WHERE workspace_id = $1`, [workspaceId, scope]);
+    return { handed: true, bases: join.history_bases };
+  });
+}
+
+/** A device without the earlier versions of its notes (`missing`: joined before migration 312; `given_up`) takes them from a file of the SAME source
+ *  (the owner's decision of 2026-11-23): only the file's history part, never its rows (the notes stay as they are). The file may be newer than the
+ *  notes this device took: its header (cut, former ids, other origins) is what its history pages must carry and what vouches for their positions
+ *  (`history_from`), and a version of a note this device never had is skipped, counted in the digest like one deleted here meanwhile (notesHeldHere). The
+ *  history part starts again from page 1 and is `arriving`. Refuses: `join_history_not_missing` (this device is not without its history), `join_history_other_source`
+ *  (a file of another device), `join_history_other_file` (a file older than the notes this device took). */
+export async function beginHistoryRefill(workspaceId: string, file: { source: string; cut: number; former?: Record<string, number>; brought?: Record<string, Record<string, number>> }): Promise<void> {
+  await withEventTransaction(workspaceId, async () => {
+    const join = await lockJoin(workspaceId);
+    if (join.state !== "done" || (join.history_state !== "missing" && join.history_state !== "given_up")) throw refuse("join_history_not_missing", "this device is not without its earlier versions", 409);
+    if (file.source !== join.source_node) throw refuse("join_history_other_source", "the file was made on another device than the one this device took its notes from", 409);
+    if (!Number.isSafeInteger(file.cut) || file.cut < Number(join.cut_seq)) throw refuse("join_history_other_file", "the file is older than the notes this device took", 409);
+    const from: HistoryFrom = { cut: file.cut, former: file.former ?? {}, brought: file.brought ?? {} };
+    await snapshotRows(
+      `UPDATE sync_join SET history_state = 'arriving', history_from = $2::jsonb, history_hashes = '{}'::jsonb, history_through = 0, history_scope = 'all', history_left_out = 0,
+              history_skipped = '[]'::jsonb, history_bases = '[]'::jsonb, history_brought = '{}'::jsonb WHERE workspace_id = $1`, [workspaceId, JSON.stringify(from)]);
+  });
 }
 
 /** The two databases hold different things: which tables, rows or stamps, and by how many (counts only, never content). */
@@ -596,10 +879,7 @@ export async function markJoinDone(workspaceId: string, expected: { pages: numbe
     if (Object.keys(join.page_hashes).length !== expected.pages) throw refuse("join_page_extra", "more pages arrived than the snapshot has", 409);
     const differences = compareDigests(expected.digest, await computeSnapshotDigest(workspaceId, wholeWorkspace));
     if (differences.length > 0) throw new JoinDigestMismatch(differences);
-    const clash = await snapshotRows(
-      `SELECT 1 FROM (SELECT origin, seq, hlc_wall, hlc_counter, author, device FROM sync_stamps WHERE workspace_id = $1
-                      UNION ALL SELECT origin, seq, hlc_wall, hlc_counter, author, device FROM sync_stamp_heads WHERE workspace_id = $1) x GROUP BY origin, seq
-        HAVING count(DISTINCT md5(concat_ws('/', hlc_wall, hlc_counter, COALESCE(author, '~'), COALESCE(device::text, '~')))) > 1 LIMIT 1`, [workspaceId]);
+    const clash = await snapshotRows(STAMP_NUMBER_CLASH_SQL, [workspaceId, 1]);
     if (clash.rows.length > 0) throw refuse("join_stamp_conflict", "one stamp number with two different contents", 409);
     if (join.person_actor_id) {
       const person = (await snapshotRows<{ type: string; owner: boolean }>(
@@ -682,6 +962,9 @@ type BundleReport = RowsReport & {
   sender: string;
   /** For each label and origin the receiver now holds further than before (or knew nothing of): the number it holds now (a Have). */
   advanced: Record<string, Record<string, number>>;
+  /** What the bundle's versions did here (spine/historyLayer.ts writeBundleHistory): what they wrote, what waits for a drawing's chunks, what was skipped (their note
+   *  is gone for good here, or in another generation), what was found broken. All 0 while a snapshot's history part is not done here (historyTaken). */
+  history: BundleHistoryReport;
 };
 
 /**
@@ -749,6 +1032,9 @@ function checkBundleShape(workspaceId: string, bundle: ChangeBundle): void {
   // the receiver holds after the bundle at most what the sender holds
   if (entriesOf(bundle.upTo).some(([label, o, n]) => n > heldOf(bundle.holds, label, o))) throw bundleRefused("bundle_malformed", "a bundle says its receiver will hold more than its sender holds", 422);
   if (!Array.isArray(bundle.items)) throw bundleRefused("bundle_malformed", "a bundle's items are a list", 422);
+  if (!Array.isArray(bundle.history)) throw bundleRefused("bundle_malformed", "a bundle's versions are a list (data shape 22)", 422);
+  // the versions of the sender's own origin it holds: no further than its cut (it mints each with its content, in its own transaction)
+  if ((haveAt(bundle.holds, HISTORY_LABEL, bundle.sender) ?? 0) > bundle.cut) throw bundleRefused("bundle_malformed", "a bundle says its sender holds versions of its own beyond its cut", 422);
   for (const item of bundle.items) {
     // the form of an item, before anything reads it (review of PR #1853, round 7, point 2: a wrong form was a TypeError, never a coded refusal): a row with its list of
     // stamps, or a tombstone with one stamp; each stamp an object with a list of heads; each head's value a text or null; `meta` in its form (isMeta)
@@ -823,6 +1109,8 @@ function foreignWall(bundle: ChangeBundle, local: string): number {
  *   bundle_bad_have, bundle_have_per_origin   its base, upTo or holds is not a Have (per label and origin); the second: it is the form before data shape 6
  *   stamp_clock_ahead        a clock further ahead than the bound (spine/stamps.ts): offer it again later
  *   merge_not_open           this workspace is being joined, or has no clock
+ *   bundle_history_shape, bundle_history_hash, bundle_history_unknown_note, bundle_history_clash   a version or its content is not what it says (spine/historyLayer.ts
+ *                            checkHistoryItems / writeBundleHistory: the same checks as a snapshot's history part, docs/decisions/sync-trust-line.md the first layer)
  * Taken a second time, a bundle changes nothing. The same stamp with the same content is skipped (re-delivery); knowledge only moves forward.
  *   bundle_no_derivation     nothing filled spine/receivedDerivation.ts (services/receivedDerivation.ts was not loaded): a bundle is never taken without what follows from it
  *   bundle_derivation_failed (422) a step of what follows from the rows failed in a way the same bundle would fail again (services/receivedDerivation.ts names the step and notes)
@@ -837,10 +1125,41 @@ export async function applyChangeBundle(workspaceId: string, bundle: ChangeBundl
     await assertInboxEmpty(workspaceId);
     await openMerge(workspaceId);
     const local = await checkBundleAgainstNode(workspaceId, bundle);
+    // the texts its notes' heads were written over, before the rows: what follows from them (the shown bodies) finds them (historyLayer.ts THE BASES)
+    await storeBases(bundle.history);
     const report = await mergeBundleItems(workspaceId, bundle.items);
-    const advanced = await advanceAfterBundle(workspaceId, bundle, local, highestForeignReading(bundle.items, local));
-    return { ...report, sender: bundle.sender, advanced };
+    // the versions after the rows (a version of a note this bundle makes finds it), before what this node holds moves: the numbers move only once they are written
+    const { heldBack, ...history } = await takeBundleHistory(workspaceId, bundle.history, contentsBroughtBy(bundle.history));
+    const advanced = await advanceAfterBundle(workspaceId, { ...bundle, upTo: capHistory(bundle.upTo, heldBack) }, local, highestForeignReading(bundle.items, local));
+    return { ...report, sender: bundle.sender, advanced, history };
   });
+}
+
+const NO_HISTORY: BundleHistoryReport = { versions: 0, positions: 0, waiting: 0, skipped: 0, broken: 0 };
+
+/** `upTo` with the history label held below every version this node did not store because the merge did not make its note here (`heldBack`: the lowest position of
+ *  each origin among them): the number never passes a version this node lacks for a reason that can end (the note may be made here later), so a later bundle sends
+ *  it again (as the rows' I5). */
+function capHistory(upTo: Have, heldBack: Readonly<Record<string, number>>): Record<string, Record<string, number>> {
+  const out = Object.fromEntries(Object.entries(upTo).map(([l, of]) => [l, { ...of }])) as Record<string, Record<string, number>>;
+  for (const [o, first] of Object.entries(heldBack)) {
+    const of = (out[HISTORY_LABEL] ??= {});
+    if (Object.hasOwn(of, o)) of[o] = Math.min(of[o]!, first - 1);
+  }
+  return out;
+}
+
+/** THE SEAM both ways of taking a bundle write its versions through (the whole bundle in one transaction; in segments, each history row of the inbox after every row
+ *  segment): what this node keeps of them (historyTaken), written after the rows, in the caller's transaction. A version still waiting holds back the history number
+ *  only at positions above what this node held before (the stored numbers, read here, before advanceAfterBundle moves them). */
+async function takeBundleHistory(workspaceId: string, history: readonly HistoryItem[], brought: readonly string[]): Promise<BundleHistoryReport & { heldBack: Record<string, number> }> {
+  // the bases it brought (stored before the rows: storeBases) are tied to the notes whose heads now name them, whether or not this node takes the versions
+  await tieReceivedBases(workspaceId, basesNamedBy(history));
+  const taken = await historyTaken(workspaceId);
+  if (taken === null || history.length === 0) return { ...NO_HISTORY, heldBack: {} };
+  const stored = Object.fromEntries((await snapshotRows<{ origin: string; n: string | null }>(
+    `SELECT origin, have ->> $2 AS n FROM sync_origins WHERE workspace_id = $1`, [workspaceId, HISTORY_LABEL])).rows.map((r) => [r.origin, Number(r.n ?? 0)] as const));
+  return writeBundleHistory(workspaceId, history, await notesHeldHere(workspaceId, notesNamedBy(history)), taken, stored, brought);
 }
 
 /** The refusals of a bundle against what this node holds of its sender and of the origins it names (inside the caller's transaction, before anything of it is written):
@@ -852,7 +1171,9 @@ async function checkBundleAgainstNode(workspaceId: string, bundle: ChangeBundle)
   const rows = (await snapshotRows<{ origin: string; vouched_by: string; have: Record<string, number> }>(`SELECT origin, vouched_by, have FROM sync_origins WHERE workspace_id = $1`, [workspaceId])).rows;
   // what this node holds of each origin, per label (a label it never took: 0); an origin without a row is one it knows nothing of
   const known = new Map(rows.map((r) => [r.origin, r.have] as const));
-  const heldHere = (label: string, origin: string): number => known.get(origin)?.[label] ?? 0;
+  // the history label: what this node holds as its own requests say (spine/stampedBundle.ts historyHeldOf, the one rule), never past a version still waiting
+  const historyHere = await historyHeldOf(workspaceId, rows, { node: local, cut: 0 });
+  const heldHere = (label: string, origin: string): number => (label === HISTORY_LABEL ? historyHere[origin] : known.get(origin)?.[label]) ?? 0;
   // a SENDER is a node this one was given by its snapshot or admitted; an origin another sender brought is accepted in stamps (it is vouched for) but is not a sender: star transport, a device exchanges with the centre only
   if (!rows.some((r) => r.origin === bundle.sender && (r.vouched_by === "snapshot" || r.vouched_by === "admitted"))) throw bundleRefused("bundle_unknown_sender", "this workspace does not take bundles from that node (it was not admitted)");
   const ownMax = Number((await snapshotRows<{ next_seq: string }>(`SELECT next_seq FROM sync_clock WHERE workspace_id = $1`, [workspaceId])).rows[0]?.next_seq ?? 1) - 1;
@@ -878,6 +1199,16 @@ async function checkBundleAgainstNode(workspaceId: string, bundle: ChangeBundle)
   // the count of parts of a write this node already holds (migration 260): the same number, or the bundle says one write two ways
   const held = await storedPartsClash(workspaceId, bundle.items.flatMap((item) => (item.kind === "row" ? item.stamps : [item.stamp])));
   if (held) throw bundleRefused("bundle_stamp_clash", held);
+  // the versions (proposal §3.2–§3.4), checked whole before anything is written, on both ways in: positions of the sender as far as it holds its own versions, of every
+  // other origin as far as it says it holds that origin's versions, of this node as far as this node made them (a copy it sent, relayed back with another position)
+  const historyHolds = bundle.holds[HISTORY_LABEL] ?? {};
+  const vouch = { source: bundle.sender, cut: historyHolds[bundle.sender] ?? 0, former: {}, brought: { [HISTORY_LABEL]: historyHolds }, local, localBound: ownMax };
+  if (bundle.history.some((i) => isObject(i) && i.kind === "ink_chunk")) throw bundleRefused("bundle_history_shape", "a bundle carries a drawing's manifest, its chunks are fetched by hash", 422);
+  checkHistoryItems({ layer: "blobs", items: bundle.history.filter((i) => isObject(i) && i.kind !== "version") }, vouch, "bundle");
+  checkHistoryItems({ layer: "history", items: bundle.history.filter((i) => !isObject(i) || i.kind === "version") }, vouch, "bundle");
+  // a version's content came with the bundle or is the note's here (spine/historyLayer.ts CONTENT CAME WITH IT): refused here, before any row is taken, in one piece
+  // and when planned in segments alike
+  await assertContentCameWithIt(bundle.history, "bundle");
   return local;
 }
 
@@ -920,12 +1251,17 @@ function highestForeignReading(items: readonly BundleItem[], local: string): Clo
  *  back), and this node's clock follows the highest foreign reading. Returns what moved. */
 async function advanceAfterBundle(workspaceId: string, bundle: Pick<ChangeBundle, "upTo" | "sender">, local: string, highest: ClockReading | null): Promise<Record<string, Record<string, number>>> {
   const known = new Map((await snapshotRows<{ origin: string; have: Record<string, number> }>(`SELECT origin, have FROM sync_origins WHERE workspace_id = $1`, [workspaceId])).rows.map((r) => [r.origin, r.have] as const));
-  // knowledge only moves forward, label by label: an origin this node knew nothing of is written with every label the bundle names (vouched by the sender)
+  // knowledge only moves forward, label by label: an origin this node knew nothing of is written with every label the bundle names (vouched by the sender). The
+  // history label only on a node that keeps every version (historyTaken `all`): what it says it holds is what it was sent and wrote (takeBundleHistory ran before;
+  // a version still waiting holds the number back where it is read: heldHistory)
+  const keepsHistory = (await historyTaken(workspaceId)) === "all";
   const advanced: Record<string, Record<string, number>> = {};
   const moved = new Map<string, Record<string, number>>();
   for (const [label, origin, upTo] of entriesOf(bundle.upTo)) {
-    if (origin === local) continue;
+    if (origin === local || (label === HISTORY_LABEL && !keepsHistory)) continue;
     const mine = known.get(origin)?.[label], next = Math.max(mine ?? 0, upTo);
+    // the history label of an origin this node knows, still at 0: an absent label reads as 0 already (nothing moved, nothing to write)
+    if (label === HISTORY_LABEL && known.has(origin) && next === (mine ?? 0)) continue;
     if (!known.has(origin) || mine === undefined || next > mine) {
       (advanced[label] ??= {})[origin] = next;
       moved.set(origin, { ...moved.get(origin), [label]: next });
@@ -941,7 +1277,9 @@ async function advanceAfterBundle(workspaceId: string, bundle: Pick<ChangeBundle
 }
 
 /** What taking a bundle in segments did in this process: the reports of the segments it took (a segment taken before a restart reports nothing here), and at the end what moved. */
-type SegmentedReport = RowsReport & { sender: string; segments: number; advanced: Record<string, Record<string, number>> };
+type SegmentedReport = RowsReport & { sender: string; segments: number; advanced: Record<string, Record<string, number>>;
+  /** what the bundle's versions did, over every history row this process took (a row taken before a restart reports nothing here) */
+  history: BundleHistoryReport };
 /** `limits`: the size of a segment (stampedInbox.ts SEGMENT_LIMITS). Test seams: `afterSegment` runs after segment `n` was committed, and with 0 once the plan is (a
  *  test throws there: the process died); `afterPlanStep` after each write of the plan; `inSegment` inside segment `n`'s transaction, before its rows are written. */
 type SegmentOptions = {
@@ -951,7 +1289,9 @@ type SegmentOptions = {
    *  The inbox's header says the bundle needs it (written with its first page), so a later runner, which has no such check (resumeChangeBundles: the timer, a
    *  restart, after this call failed without a refusal), gives the bundle up unplanned (`inbox_sender_unchecked`, nothing taken) and the sender offers it again. */
   admit?: () => Promise<void>;
-  limits?: SegmentLimits; afterSegment?: (n: number) => Promise<void>; afterPlanStep?: (step: string) => Promise<void>; inSegment?: (n: number) => Promise<void>;
+  limits?: SegmentLimits; afterSegment?: (n: number) => Promise<void>;
+  /** test seam: runs after the history row of page `n` was taken and committed (a test throws there: the process died between two of them) */
+  afterHistory?: (n: number) => Promise<void>; afterPlanStep?: (step: string) => Promise<void>; inSegment?: (n: number) => Promise<void>;
   /** for tests: in each rehearsal's transaction before its merge, and after one that did not pass (with whether the segment leans on an earlier one) */
   rehearsal?: { around?: (when: "start" | "end") => Promise<void>; before?: (n: number) => Promise<void>; refused?: (n: number, leans: boolean, error: unknown) => Promise<void> };
 };
@@ -1171,11 +1511,21 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
       if (rejected.length) throw refusalOf(rejected);
     }
     await rehearseSegments(workspaceId, segments, leans, rehearsal);
+    // the texts its notes' heads were written over, before any segment of rows: what follows from them (the shown bodies) finds them (historyLayer.ts THE BASES;
+    // content-addressed blobs: a bundle given up after this leaves only texts the cleanup takes)
+    await mine(() => storeBases(bundle.history));
     // a plan written before (a process that died while planning) goes first: its segments may be more than this one's
     await mine(() => clearInbox(INBOX_ACTOR, workspaceId, { kind: "segment" }));
     for (const [i, items] of segments.entries()) {
       await mine(() => writeInboxSegment(workspaceId, i + 1, items));
       await afterPlanStep?.(`segment ${i + 1}`);
+    }
+    // the versions, one row per page that had any: taken after every segment of rows (a version names a note a segment brings), before `have` moves
+    await mine(() => clearInbox(INBOX_ACTOR, workspaceId, { kind: "history" }));
+    for (const page of pages) {
+      if (page.history.length === 0) continue;
+      await mine(() => writeInboxHistory(workspaceId, page.page, page.history));
+      await afterPlanStep?.(`history ${page.page}`);
     }
     const highest = highestForeignReading(bundle.items, local);
     await withEventTransaction(workspaceId, async () => {
@@ -1183,7 +1533,7 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
       if (h?.plan !== token) throw planTakenOver();
       await admit?.();
       await advanceClockFor(workspaceId, highest ? [highest] : []);
-      await writeInboxHeader(workspaceId, { ...h, state: "planned", segments: segments.length, highest, node: local });
+      await writeInboxHeader(workspaceId, { ...h, state: "planned", segments: segments.length, highest, node: local, brought: contentsBroughtBy(bundle.history) });
     });
   } catch (e) {
     // refused before anything of it was written: given up with its outcome (a sender that is there is answered with the code as well); a failure that is no
@@ -1199,13 +1549,24 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
 /** Step 3 of receiveChangeBundle: every segment still in the inbox, then the finishing step. */
 async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Promise<SegmentedReport> {
   const total: SegmentedReport = { events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [],
-    created: 0, removed: 0, stored: 0, structureLines: 0, sender: "", segments: 0, advanced: {} };
+    created: 0, removed: 0, stored: 0, structureLines: 0, sender: "", segments: 0, advanced: {}, history: { ...NO_HISTORY } };
   if (!receivedDerivation()) throw new Error(noDerivation().message);
   for (;;) {
     const step = await withEventTransaction(workspaceId, async () => {
       const held = await lockInboxHeader(workspaceId);
       if (!held || held.state !== "planned") return { done: true as const, sender: held?.bundle.sender ?? "", advanced: {} };
       const segment = await firstInboxSegment(workspaceId);
+      // every segment of rows is in: the versions, one history row a transaction (the same checks and writes as a bundle in one piece: takeBundleHistory)
+      const versions = segment ? null : await firstInboxHistory(workspaceId);
+      if (versions) {
+        await openMerge(workspaceId);
+        // the content every page of the bundle brought (written down when it was planned): a version and its content may be in different pages
+        const { heldBack, ...history } = await takeBundleHistory(workspaceId, versions.history, [...contentsBroughtBy(versions.history), ...(held.brought ?? [])]);
+        // the finishing step moves what this node holds to the header's `upTo`: never past a version it lacks because its note is not made here
+        if (Object.keys(heldBack).length) await writeInboxHeader(workspaceId, { ...held, bundle: { ...held.bundle, upTo: capHistory(held.bundle.upTo, heldBack) } });
+        await clearInbox(INBOX_ACTOR, workspaceId, { kind: "history", n: versions.n });
+        return { done: false as const, n: versions.n, report: null, history };
+      }
       if (!segment) {
         // the finishing step: what this node holds moves, the inbox is empty (the checks of the header were made when it was planned: no other bundle can have moved
         // what this node holds since, `peer_busy`; the clock caught up then)
@@ -1217,10 +1578,10 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       await options.inSegment?.(segment.n);
       // the people and AI operators of this segment, checked again against this node as it is now (the plan checked the whole bundle; a row of `actors` here may have
       // changed since); a segment with none costs nothing
-      await assertActorsFromTheCentre(workspaceId, { ...held.bundle, items: segment.items });
+      await assertActorsFromTheCentre(workspaceId, { ...held.bundle, items: segment.items, history: [] });
       const report = await mergeBundleItems(workspaceId, segment.items);
       await clearInbox(INBOX_ACTOR, workspaceId, { kind: "segment", n: segment.n });
-      return { done: false as const, n: segment.n, report };
+      return { done: false as const, n: segment.n, report, history: null };
     }).catch(async (e: unknown) => {
       if (e instanceof CodedStatusError) {
         // segments before this one are in (the trust line's exception of 2026-11-24): the caller is not told "none were taken in"
@@ -1231,6 +1592,12 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       throw e;
     });
     if (step.done) return { ...total, sender: step.sender, advanced: step.advanced };
+    if (step.history) {
+      for (const k of ["versions", "positions", "waiting", "skipped", "broken"] as const) total.history[k] += step.history[k];
+      await options.afterHistory?.(step.n);
+      continue;
+    }
+    if (!step.report) continue;
     for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces"] as const) (total[k] as unknown[]).push(...step.report[k]);
     total.keptSpaces = step.report.keptSpaces.length ? step.report.keptSpaces : total.keptSpaces;
     for (const k of ["created", "removed", "stored", "structureLines"] as const) total[k] += step.report[k];

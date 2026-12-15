@@ -31,9 +31,8 @@
 //     publishing domain's.
 
 import { mediaRefs, mediaUrl } from "@onden/markdown";
-import { q } from "../db.js";
 import { sql } from "kysely";
-import { db } from "../dbKysely.js";
+import { db, numberedSql } from "../dbKysely.js";
 import { NODE_TARGET_TYPES } from "./eventTargets.js";
 import { removeMediaFiles } from "./media.js";
 import { presentationText } from "./mediaOwners.js";
@@ -76,48 +75,47 @@ export type PurgedContent = {
  *  erased. Also what the confirmation counts. */
 export async function purgedContent(workspaceId: string, ids: readonly string[]): Promise<PurgedContent> {
   if (ids.length === 0) return { hashes: [], versions: 0, mediaFiles: [] };
-  const refs = await q<{ hash: string }>(
+  const refs = await numberedSql<{ hash: string }>(
     `SELECT DISTINCT r.hash
        FROM domain_events e, unnest(${BLOB_REFS_SQL("e")}) AS r(hash)
       WHERE e.workspace_id = $1 AND ${aboutNotesSql("e")} AND r.hash IS NOT NULL`,
     [workspaceId, ids, NODE_TARGET_TYPES],
-  );
+  ).execute(db);
   // and the content of their versions (a baseline has no event): it goes with them unless something else still needs it
   const versionRefs = await sql<{ hash: string }>`
     SELECT DISTINCT content_hash AS hash FROM note_versions WHERE workspace_id = ${workspaceId}::uuid AND note_id = ANY(${[...ids]}::uuid[]) AND content_hash IS NOT NULL`.execute(db);
   const hashes = [...new Set([...refs.rows, ...versionRefs.rows].map((r) => r.hash))];
-  const versions = (await q<{ n: string }>(
-    `SELECT count(*)::text AS n FROM domain_events
-      WHERE workspace_id = $1 AND target_type = ANY($3::text[]) AND target_id = ANY($2::text[])
-        AND payload ? 'body_hash'`,
-    [workspaceId, ids, NODE_TARGET_TYPES],
-  )).rows[0]?.n ?? "0";
+  const versions = (await sql<{ n: string }>`
+    SELECT count(*)::text AS n FROM domain_events
+     WHERE workspace_id = ${workspaceId} AND target_type = ANY(${NODE_TARGET_TYPES}::text[]) AND target_id = ANY(${ids}::text[])
+       AND payload ? 'body_hash'`.execute(db)).rows[0]?.n ?? "0";
 
   const texts: string[] = [];
   // the stored body and the text the note shows (services/shownBody.ts: another head's paragraphs merged in), so what only that head names goes too
-  const rows = await q<{ title: string; markdown: string | null; shown: string | null; presentation: unknown }>(
-    `SELECT title, markdown, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS shown, presentation FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`,
-    [workspaceId, ids],
-  );
-  for (const row of rows.rows) texts.push(row.title, row.markdown ?? "", row.shown ?? "", presentationText(row.presentation));
-  const attrs = await q<{ value: string }>(
-    `SELECT value FROM node_attributes WHERE workspace_id = $1 AND node_id = ANY($2::uuid[]) AND value IS NOT NULL`,
-    [workspaceId, ids],
-  );
-  for (const row of attrs.rows) texts.push(row.value);
+  const rows = await db.selectFrom("content_nodes")
+    .select(["title", "markdown", sql<string | null>`${sql.raw(SHOWN_MARKDOWN_OF_CONTENT_NODES)}`.as("shown"), "presentation"])
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`id = ANY(${ids}::uuid[])`)
+    .execute();
+  for (const row of rows) texts.push(row.title, row.markdown ?? "", row.shown ?? "", presentationText(row.presentation));
+  const attrs = await db.selectFrom("node_attributes").select("value")
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`node_id = ANY(${ids}::uuid[])`).where("value", "is not", null)
+    .execute();
+  for (const row of attrs) texts.push(row.value);
   if (hashes.length > 0) {
     // Only versions that name an upload at all: drawings can be megabytes.
-    const blobs = await q<{ content: string }>(
-      `SELECT content FROM blobs WHERE hash = ANY($1::text[]) AND strpos(content, $2) > 0`, [hashes, mediaUrl("")]);
-    for (const row of blobs.rows) texts.push(row.content);
+    const blobs = await db.selectFrom("blobs").select("content")
+      .where(sql<boolean>`hash = ANY(${hashes}::text[])`).where(sql<boolean>`strpos(content, ${mediaUrl("")}) > 0`)
+      .execute();
+    for (const row of blobs) texts.push(row.content);
   }
   // Files the notes own without any text naming them: a published handwriting
   // page (modules/website/publishing/handwritingPages.ts) is named by the
   // snapshot, not by a body. The delete below sets node_id to NULL, so this
   // is the last moment they can be found.
-  const owned = await q<{ filename: string }>(
-    `SELECT filename FROM media_uploads WHERE workspace_id = $1 AND node_id = ANY($2::uuid[])`, [workspaceId, ids]);
-  const mediaFiles = [...new Set([...texts.flatMap((text) => mediaRefs(text)), ...owned.rows.map((r) => r.filename)])].sort();
+  const owned = await db.selectFrom("media_uploads").select("filename")
+    .where("workspace_id", "=", workspaceId).where(sql<boolean>`node_id = ANY(${ids}::uuid[])`)
+    .execute();
+  const mediaFiles = [...new Set([...texts.flatMap((text) => mediaRefs(text)), ...owned.map((r) => r.filename)])].sort();
   return { hashes, versions: Number(versions), mediaFiles };
 }
 
@@ -128,8 +126,8 @@ export async function mediaStillReferenced(
   workspaceId: string, files: readonly string[], ids: readonly string[], goingHashes: readonly string[],
 ): Promise<Set<string>> {
   if (files.length === 0) return new Set();
-  // $5 || file: the reference as notes write it (/api/media/<file>).
-  const r = await q<{ file: string }>(
+  // $5 || file: the reference as notes write it (/api/media/<file>). Numbered text because KEPT_VALUE_NAMES_FILE_SQL names $1 and $5.
+  const r = await numberedSql<{ file: string }>(
     `SELECT f.file FROM unnest($2::text[]) AS f(file)
       WHERE EXISTS (SELECT 1 FROM content_nodes n
                      WHERE n.workspace_id = $1 AND n.id <> ALL($3::uuid[])
@@ -149,7 +147,7 @@ export async function mediaStillReferenced(
                      WHERE b.hash <> ALL($4::text[])
                        AND strpos(b.content, f.file) > 0)`,
     [workspaceId, files, ids, goingHashes, mediaUrl("")],
-  );
+  ).execute(db);
   return new Set(r.rows.map((row) => row.file));
 }
 
@@ -161,14 +159,14 @@ export async function eraseEventsAbout(workspaceId: string, ids: readonly string
   if (ids.length === 0) return 0;
   // On for this statement only (an error aborts the transaction, which ends
   // the setting with it).
-  await q(`SELECT set_config('myapp.allow_event_redact', 'on', true)`);
-  const r = await q(
+  await sql`SELECT set_config('myapp.allow_event_redact', 'on', true)`.execute(db);
+  const r = await numberedSql(
     `UPDATE domain_events e SET payload = $4::jsonb, tx_meta = $4::jsonb
       WHERE e.workspace_id = $1 AND ${aboutNotesSql("e")} AND NOT (e.payload = $4::jsonb AND e.tx_meta = $4::jsonb)`,
     [workspaceId, ids, NODE_TARGET_TYPES, JSON.stringify(PURGED_MARKER)],
-  );
-  await q(`SELECT set_config('myapp.allow_event_redact', 'off', true)`);
-  return r.rowCount ?? 0;
+  ).execute(db);
+  await sql`SELECT set_config('myapp.allow_event_redact', 'off', true)`.execute(db);
+  return Number(r.numAffectedRows ?? 0);
 }
 
 /** Remove queued work about `ids`: outbox effects (a pending backup copy
@@ -178,13 +176,12 @@ export async function eraseEventsAbout(workspaceId: string, ids: readonly string
  *  fetch names a subscription, not a note: nothing in it is a note's content.) */
 export async function dropQueuedWorkAbout(workspaceId: string, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
-  await q(
-    `DELETE FROM outbox WHERE workspace_id = $1
-        AND (payload->>'node_id' = ANY($2::text[]) OR payload->>'nodeId' = ANY($2::text[]))`,
-    [workspaceId, ids]);
-  await q(`DELETE FROM dispatcher_pending WHERE workspace_id = $1 AND node_id = ANY($2::uuid[])`, [workspaceId, ids]);
-  await q(`DELETE FROM ai_suggestions WHERE workspace_id = $1 AND target_type = 'node' AND target_id = ANY($2::uuid[])`,
-    [workspaceId, ids]);
+  await db.deleteFrom("outbox").where("workspace_id", "=", workspaceId)
+    .where(sql<boolean>`(payload->>'node_id' = ANY(${ids}::text[]) OR payload->>'nodeId' = ANY(${ids}::text[]))`)
+    .execute();
+  await db.deleteFrom("dispatcher_pending").where("workspace_id", "=", workspaceId).where(sql<boolean>`node_id = ANY(${ids}::uuid[])`).execute();
+  await db.deleteFrom("ai_suggestions").where("workspace_id", "=", workspaceId).where("target_type", "=", "node")
+    .where(sql<boolean>`target_id = ANY(${ids}::uuid[])`).execute();
 }
 
 /** Delete the blobs of `hashes` that no remaining event references (any
@@ -198,17 +195,15 @@ export async function dropQueuedWorkAbout(workspaceId: string, ids: readonly str
  *  a missing blob; the other note's body itself is unaffected. */
 export async function deleteUnreferencedBlobs(hashes: readonly string[]): Promise<string[]> {
   if (hashes.length === 0) return [];
-  const referenced = await q<{ hash: string }>(
-    `SELECT DISTINCT r.hash FROM domain_events e, unnest(${BLOB_REFS_SQL("e")}) AS r(hash)
-      WHERE r.hash = ANY($1::text[])
-     UNION SELECT v.content_hash FROM note_versions v WHERE v.content_hash = ANY($1::text[])`,
-    [hashes],
-  );
+  const referenced = await sql<{ hash: string }>`
+    SELECT DISTINCT r.hash FROM domain_events e, unnest(${sql.raw(BLOB_REFS_SQL("e"))}) AS r(hash)
+     WHERE r.hash = ANY(${hashes}::text[])
+    UNION SELECT v.content_hash FROM note_versions v WHERE v.content_hash = ANY(${hashes}::text[])`.execute(db);
   const keep = new Set(referenced.rows.map((row) => row.hash));
   const going = hashes.filter((hash) => !keep.has(hash));
   if (going.length === 0) return [];
-  const r = await q<{ hash: string }>(`DELETE FROM blobs WHERE hash = ANY($1::text[]) RETURNING hash`, [going]);
-  return r.rows.map((row) => row.hash);
+  const deleted = await db.deleteFrom("blobs").where(sql<boolean>`hash = ANY(${going}::text[])`).returning("hash").execute();
+  return deleted.map((row) => row.hash);
 }
 
 /** Forget the uploaded files in `files` that nothing references any more
@@ -225,18 +220,17 @@ export async function forgetUnreferencedMedia(
   const kept = await mediaStillReferenced(workspaceId, files, ids, goneHashes);
   const going = files.filter((file) => !kept.has(file));
   for (const file of kept) {
-    await q(
-      `UPDATE media_uploads m SET node_id = (
-         SELECT n.id FROM content_nodes n
-          WHERE n.workspace_id = m.workspace_id
-            AND (strpos(lower(coalesce(n.markdown, '')), lower($3)) > 0
-                 OR strpos(lower(coalesce(${SHOWN_MARKDOWN_OF_N}, '')), lower($3)) > 0
-                 OR strpos(lower(coalesce(n.presentation::text, '')), lower($3)) > 0
-                 OR EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND strpos(lower(coalesce(a.value, '')), lower($3)) > 0))
-          ORDER BY n.created_at, n.id LIMIT 1)
-        WHERE m.workspace_id = $1 AND m.filename = $2 AND m.node_id IS NULL`,
-      [workspaceId, file, mediaUrl(file)],
-    );
+    const ref = mediaUrl(file);
+    await sql`
+      UPDATE media_uploads m SET node_id = (
+        SELECT n.id FROM content_nodes n
+         WHERE n.workspace_id = m.workspace_id
+           AND (strpos(lower(coalesce(n.markdown, '')), lower(${ref})) > 0
+                OR strpos(lower(coalesce(${sql.raw(SHOWN_MARKDOWN_OF_N)}, '')), lower(${ref})) > 0
+                OR strpos(lower(coalesce(n.presentation::text, '')), lower(${ref})) > 0
+                OR EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = n.id AND strpos(lower(coalesce(a.value, '')), lower(${ref})) > 0))
+         ORDER BY n.created_at, n.id LIMIT 1)
+       WHERE m.workspace_id = ${workspaceId} AND m.filename = ${file} AND m.node_id IS NULL`.execute(db);
   }
   if (going.length === 0) return 0;
   await removeMediaFiles(workspaceId, going);
@@ -256,23 +250,19 @@ export async function forgetUnreferencedMedia(
 export async function forgetNodesInSnapshots(workspaceId: string, nodeIds: readonly string[]): Promise<number> {
   if (nodeIds.length === 0) return 0;
   const gone = new Set(nodeIds);
-  const rows = await q<{ id: string; payload: Record<string, unknown> }>(
-    `SELECT id::text, payload FROM publish_snapshots
-      WHERE workspace_id = $1
-        AND EXISTS (SELECT 1 FROM unnest($2::text[]) AS gone(id) WHERE strpos(payload::text, gone.id) > 0)
-      FOR UPDATE`,
-    [workspaceId, [...gone]],
-  );
+  const rows = await sql<{ id: string; payload: Record<string, unknown> }>`
+    SELECT id::text, payload FROM publish_snapshots
+     WHERE workspace_id = ${workspaceId}
+       AND EXISTS (SELECT 1 FROM unnest(${[...gone]}::text[]) AS gone(id) WHERE strpos(payload::text, gone.id) > 0)
+     FOR UPDATE`.execute(db);
   for (const row of rows.rows) {
     const next = withoutNodes(row.payload, gone);
     await modulesSnapshotPurged({ workspaceId, payload: next });
-    await q(
-      `UPDATE publish_snapshots
-          SET payload = $2,
-              home_node_id = CASE WHEN home_node_id = ANY($3::uuid[]) THEN NULL ELSE home_node_id END
-        WHERE id = $1`,
-      [row.id, next, [...gone]],
-    );
+    await sql`
+      UPDATE publish_snapshots
+         SET payload = ${next},
+             home_node_id = CASE WHEN home_node_id = ANY(${[...gone]}::uuid[]) THEN NULL ELSE home_node_id END
+       WHERE id = ${row.id}`.execute(db);
     await recordSnapshotMedia(row.id, next);
   }
   return rows.rows.length;

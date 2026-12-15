@@ -136,6 +136,60 @@ jobs:
           git rev-parse --verify -q origin/main >/dev/null || { echo "origin/main is not available: cannot find the base"; exit 1; }
           bash scripts/repeat-changed-tests.sh 5
 
+  # Lean pilot on a change that touches it (owner, 2026-12-15): a branch that changes formal/ or the merge core
+  # (packages/backend/src/spine/stampedMerge/) or the comparison's test side builds the proofs (formal/lean/scripts/build.sh:
+  # compile, then the proved list) and runs the differential test (the model's executable against the merge core, every mode
+  # at its default size). Any other change ends after the path check with the job green (never skipped): it is a required job of
+  # the merge gate (scripts/ci/greenRunLib.sh), so an unrelated change must not be held by it. It runs wherever the full suites
+  # run (the public mirror's pushes, a manual run, scheduled runs too, like the other required jobs; scheduled-lean is the weekly
+  # long run). Budget: about 5 minutes when it builds (elan and .lake cached; npm ci; the build; the differential test).
+  lean-changed:
+    name: Lean model (changed formal/ or merge core)
+    runs-on: ubuntu-24.04
+    needs: receipt
+    if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Did this change touch the Lean model or the merge core?
+        id: touched
+        run: bash scripts/ci/leanTouched.sh
+      - name: Cache the Lean toolchain and the build
+        if: steps.touched.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            formal/lean/.lake
+          key: lean-${{ hashFiles('formal/lean/lean-toolchain', 'formal/lean/lake-manifest.json') }}-${{ hashFiles('formal/lean/**/*.lean') }}
+          restore-keys: lean-${{ hashFiles('formal/lean/lean-toolchain', 'formal/lean/lake-manifest.json') }}-
+      - name: Install Lean (elan, then the version formal/lean/lean-toolchain pins)
+        if: steps.touched.outputs.run == 'true'
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          bash "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the model and the proofs (fails on a compile error or a proved theorem that uses sorry)
+        if: steps.touched.outputs.run == 'true'
+        working-directory: formal/lean
+        run: bash scripts/build.sh
+      - uses: actions/setup-node@v4
+        if: steps.touched.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        if: steps.touched.outputs.run == 'true'
+        run: npm ci
+      - name: Differential test (the model's executable against the merge core and the reference model)
+        if: steps.touched.outputs.run == 'true'
+        working-directory: packages/backend
+        env:
+          ONDEN_REQUIRE_LEAN: "1"
+        run: npm run test:lean
+
   pairing-relay:
     name: Pairing and relay — typecheck · unit
     runs-on: ubuntu-24.04
@@ -529,7 +583,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -568,6 +622,7 @@ jobs:
 
       # install + pack + desktop:test + smoke on the packaged app (scripts/desktopCheck.mjs); leaves release/linux-unpacked.
       - name: Desktop app check (builds the packaged app)
+        id: desktop-check
         run: npm run desktop:check
 
       - name: Parity — all PGlite
@@ -595,6 +650,16 @@ jobs:
       - name: Parity — Node on real Postgres
         if: always()
         run: xvfb-run -a npm run parity -- --hosts node,desktop,browser --database-url postgres://onden:onden@localhost:5432/onden_test
+
+      # A new desktop app is looked around in first (every top view, every settings page), then joins another device
+      # (packages/desktop/test/firstOpenThenJoin.mjs): the database must still wait for the other device's notes after the
+      # looking, and the join must then bring them. The packaged app desktop:check built, against a centre run from the
+      # backend's source (tsx, in-memory PGlite). Headless through Chromium's own ozone backend (no xvfb), about two minutes.
+      # After both parity runs and whatever they found, so one run shows all three.
+      - name: Desktop first open, then join
+        if: always() && steps.desktop-check.outcome == 'success'
+        timeout-minutes: 10
+        run: npm run test:firstopen --prefix packages/desktop -- --app release/linux-unpacked/onden
 
       - name: Postgres logs (on failure)
         if: failure()
@@ -822,6 +887,12 @@ jobs:
         if: success() || failure()
         working-directory: packages/backend
         run: STAMPED_EXHAUSTIVE_TREE_OPS=4 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "tree of three notes"
+      # A device (or its centre) killed at a seeded point of joining or exchanging (peerKillChaos.integration.test.ts): many runs on PGlite, a new seed
+      # each night; a failure prints the command that replays it. A pull request's suites run its few default runs (PGlite, and a real Postgres centre).
+      - name: Joins and exchanges killed midway (seeded, many runs)
+        if: success() || failure()
+        working-directory: packages/backend
+        run: npm run test:kill-chaos
       - name: Astro page tests
         if: success() || failure()
         working-directory: packages/frontend
@@ -1019,8 +1090,9 @@ jobs:
           retention-days: 30
 
   # Lean pilot (issue #2332): the permanent-delete model and its proofs in formal/lean, and the differential test against the
-  # merge core. Weekly only (owner, 2026-12-04: Lean never runs on the laptop, and not on every push). A compile error is red;
-  # a theorem still proved with `sorry` is listed in the summary, not a failure (formal/lean/scripts/build.sh).
+  # merge core. The weekly long run (owner, 2026-12-04: Lean never runs on the laptop); a change that touches formal/ or the
+  # merge core runs the default size in lean-changed. A compile error is red; a theorem still proved with `sorry` is listed in
+  # the summary (formal/lean/scripts/build.sh), and fails only when proofs.txt does not list it.
   scheduled-lean:
     name: Scheduled weekly — Lean model and proofs
     runs-on: ubuntu-24.04
@@ -1042,11 +1114,11 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Differential test (the model's executable against the merge core, without permanent deletes)
+      - name: Differential test, long (the model's executable against the merge core and the reference model)
         working-directory: packages/backend
         env:
           ONDEN_REQUIRE_LEAN: "1"
-        run: npm run test:lean
+        run: npm run test:lean:long
 
   # One issue collects every scheduled red: a comment per run (job, test names, seed lines, run link; no log text, which
   # could carry a note's words). Full-stack E2E reds already listed in packages/frontend/e2e/known-red-baseline.json are
@@ -1054,7 +1126,7 @@ jobs:
   scheduled-report:
     name: Scheduled — report
     runs-on: ubuntu-24.04
-    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly, scheduled-lean]
+    needs: [receipt, guard, repeat-changed, pairing-relay, backend, backend-postgres, known-red-fresh, known-red-replay, restore-scripts, frontend, parity, e2e-critical, e2e-fullstack, e2e-fullstack-not-run, scheduled-unit, scheduled-browser, scheduled-webkit, scheduled-probe, scheduled-weekly, scheduled-lean, lean-changed]
     if: always() && github.event_name == 'workflow_dispatch' && inputs.extended != '' && github.repository_id == '1458528879'
     permissions:
       contents: read

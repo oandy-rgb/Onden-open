@@ -1,0 +1,130 @@
+# The nightly drill's report (docs/agents/peer-test-centre.md「每夜演練」): the ONLY line shapes that may leave the drill's output for the
+# report. One PCRE per line, matched against the whole line (docker/peertest/report-filter.sh); a line that matches none is left out.
+# Every template is a line the printing scripts themselves write (scripts/join-dry-run.sh, scripts/restore-drill.sh,
+# packages/backend/scripts/joinDryRun.ts, drillInvariants.ts, drillMigrate.ts, drillBootstrap.ts, docker/peertest/nightly.sh's stage),
+# with its variable parts narrowed to:
+#   {U} uuid   {H} #hash (salted per run)   {N} number   {I} a table, column or snapshot label name (schema.sql's CREATE TABLE
+#   blocks, snapshotTables.json)   {K} a digest key made of those   {IDS}/{HS} a list of uuids or numbers / of #hashes
+#   {LABEL} a count or structure label of drillInvariants.ts   {M} a migration's name   {C} a PostgreSQL or join code
+#   {CT} a constraint named after a table   {R} a refusal (code, table, constraint)   {P} a path in the nightly's scratch directory
+#   {DECL}/{NAME} a migration's declaration in drillInvariants' notes
+# Never add a template with free text in it: a value that reaches a line must be one of the slots above.
+# Literal characters PCRE treats specially are escaped (\. \( \) \* \?). {EMPTY} is the blank line.
+
+{EMPTY}
+
+# scripts/join-dry-run.sh
+== 拋棄式資料庫
+== pg_restore
+== 中心：migration、讀出快照
+== 新裝置（PGlite）：逐頁套用、比對
+✗ database\.dump 和 SHA256SUMS 對不上
+✗ 建置 docker/postgres 失敗
+✗ 啟動容器失敗
+✗ 資料庫 90 秒內沒有就緒
+✗ pg_restore 失敗
+✗ 中心這半沒有讀出快照
+
+# packages/backend/scripts/joinDryRun.ts
+export: write {U}:{N} has two contents: a snapshot is refused while it is there \(snapshot_stamp_conflict\)
+export: no snapshot \(snapshot_stamp_conflict, the {N} write\(s\) above\); the import half needs one, so the other problems a join would meet are listed only after these are fixed
+export: {N} note pointers hold an id other than the one a device derives for them: the copy will differ in note_pointers
+export: {N} pages, {N} rows, {N} stamps
+import: {N} pages applied in {N} ms
+import: the join would succeed
+import: {N} problems
+- page {N} refused: {R}
+- the finish refused: {R}
+- the finish accepted the copy although the checks above did not
+joinDryRun (?:export|import) failed: {R}
+- {I} (?:rows|stamps): centre {N}, device {N}, {N} entries differ
+export: {N} pages of earlier versions, {N} versions, {N} contents, {N} bases
+- history page {N} refused: {R}
+- earlier versions: centre {N}, device {N}, {N} entries differ
+    differs: {K}
+- the earlier versions' finish refused: {R}
+- the earlier versions' finish accepted them although the checks above did not
+    only on the (?:centre|device): {K}
+    differs: {K}: (?:{I}(?:, {I})*|\(not an object\))
+    … and {N} more
+refused: the export half reads a restored Postgres copy \(ONDEN_DB_DRIVER unset\)
+refused: the import half runs only on a fresh in-memory PGlite \(ONDEN_DB_DRIVER=pglite, ONDEN_PGLITE_DIR unset or memory://\)
+
+# scripts/restore-drill.sh
+== 1\. 驗證備份檔
+== 2\. 使用目前 checkout 的 migration
+== 3\. 建立拋棄式資料庫
+== 4\. pg_restore
+== 5\. 記錄 migration 前的狀態
+== 5b\. 換新節點編號（restore\.sh 的同一步）
+== 6\. 執行 migration
+== 7\. 記錄 migration 後的狀態
+== 7b\. 以擁有者讀取 bootstrap
+== 8\. 解開 content\.tar
+== 9\. 比對
+✓ SHA256SUMS 相符
+✓ (?:[0-9a-f]{8}|未知)
+✓ 容器 onden-drill-[0-9a-f]{12}（127\.0\.0\.1:{N}，資料庫 o[0-9a-f]{12}_drill）
+✓ 還原完成
+✓ 節點編號已換新（還原後、migration 前）：{U} → {U}
+△ 這份備份沒有節點編號（migration 190 之前的版本做的，從沒編過號）：restore\.sh 也不換號，資料庫第一次寫入時才取得編號；這一項不比對。
+✓ migration 完成
+✓ bootstrap 讀取成功：{N} 個欄位，{N} 個節點
+✓ 已解到暫存目錄（結束時刪除）
+通過：還原演練沒有發現問題（備份 backup）
+未通過：上面標 ✗ 的項目必須處理；涉及的 id 可用來查（只有 id，沒有內容）
+（紀錄與快照留在 {P}；內含計數、id 與雜湊，不含筆記內容；媒體檔已刪）
+✗ 備份缺少 (?:database\.dump|content\.tar|SHA256SUMS)
+✗ SHA256SUMS 驗證失敗（備份檔已損壞或被改動）
+✗ 資料庫名稱不合規則
+✗ 讀不了 database\.dump 的目錄
+✗ pg_restore 失敗（共 {N} 行錯誤，見 {P}）
+✗ restore\.sh 會拒絕這份備份：它有節點編號、卻沒有記下舊編號的表（migration 190–205 的版本做的；見 {P}）
+✗ 換新節點編號失敗（見 {P}）
+✗ 讀取還原後的資料庫失敗
+migrate 執行失敗（見 {P}）
+✗ migration 沒有跑完，備份在這個版本上不能直接升級
+✗ 讀取 migration 後的資料庫失敗
+✗ 建置 @onden/[a-z]+ 失敗（見 {P}）
+✗ 應用程式讀不了這份資料庫
+✗ content\.tar 解不開（見 {P}）
+
+# drillMigrate.ts, drillBootstrap.ts, drillInvariants.ts snapshot
+migration 失敗：(?:{M}|未知)（PostgreSQL 代碼 (?:{C}|無)，表 (?:{I}|無)，約束 (?:{CT}|無)）
+bootstrap 失敗：(?:{C}|工作區沒有擁有者|讀取錯誤)
+快照完成：{N} 個現行節點，{N} 項計數
+快照失敗（PostgreSQL 代碼 (?:{C}|無)，表 (?:{I}|無)）
+拒絕執行：資料庫必須在本機，且名稱以 _drill 結尾
+
+# drillInvariants.ts compare
+套用的 migration：(?:{M}(?:、{M})*|無（備份已是最新版）)
+✗ {LABEL}：資料表在 migration 後消失（{N} → 無）
+✗ {LABEL}數量 {N} → {N}（(?:應相同|不可減少)）
+△ {LABEL}數量 {N} → {N}（{DECL} 已聲明 {NAME}）
+✗ 事件紀錄最大編號 {N} → {N}（不可倒退）
+✗ {N} 個現行節點消失或被丟進垃圾桶：{IDS}
+△ {N} 個節點不再是現行狀態：{IDS}（{DECL} 已聲明 notes_gone）
+△ {N} 則轉換過的 PDF 筆記內文搬到 pdf_text（PDF 頁面轉換）
+✗ {N} 個節點的(?:內文|標題)雜湊改變：{IDS}（沒有 migration 聲明改寫）
+△ {N} 個節點的(?:內文|標題)雜湊改變：{IDS}（{DECL} 已聲明 {NAME}）
+✗ {LABEL}：{N} 筆（(?:其中 {N} 筆是 migration 造成：{IDS}(?:；{N} 筆原本就有)?|全部在 migration 前就存在)）
+△ {LABEL}：{N} 筆（(?:其中 {N} 筆是 migration 造成：{IDS}(?:；{N} 筆原本就有)?|全部在 migration 前就存在)）（{DECL} 已聲明 {NAME}）
+✗ {N} 個被現行筆記引用的媒體檔不在 content\.tar：{HS}（涉及筆記 {IDS}）
+媒體檔：{N} 個被引用的檔案都在 content\.tar
+✗ node_id_renewed：(?:沒有節點資料表（sync_node）|還原後的資料庫沒有節點編號|節點編號沒有換（仍是 {U}）|{N} 筆舊編號的寫入標記是還原後寫的（備份沒有這個編號與時鐘），寫入：{U}:{N}(?:, {U}:{N})*(?: …（共 {N}）)?|{N} 筆舊編號的寫入標記被就地改寫，但沒有套用任何 migration，寫入：{U}:{N}(?:, {U}:{N})*(?: …（共 {N}）)?|工作區 {U}：舊編號沒有變成「握有到第 {N} 號」的來源|工作區 {U}：時鐘比備份握有的寫入標記還早)
+節點編號：已換新（(?:{U}|備份沒有) → {U}），舊編號(?:的寫入標記一筆都沒變|沒有新的寫入)
+△ {N} 筆舊編號的寫入標記由這次的 migration 就地修補（同一筆寫入：編號與時鐘沒變），寫入：{U}:{N}(?:, {U}:{N})*(?: …（共 {N}）)?
+
+# docker/peertest/nightly.sh stage (the reason a backup could not be staged)
+no backup in /srv/onden/backups
+the scheduled backup [0-9TZ]+ has no content archive
+only {N} MB free on /, the drill needs {N} MB
+could not copy manual-[0-9]+
+the copy of manual-[0-9]+ does not match its SHA256SUMS
+building docker/postgres failed
+the conversion database did not start
+loading onden-[0-9TZ]+\.sql\.gz failed \(pipe [0-9 ]+; incomplete dump = 7\)
+pg_dump of the conversion failed
+onden-content-[0-9TZ]+\.tar\.gz does not unpack
+could not repack the content
+could not write SHA256SUMS

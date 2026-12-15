@@ -42,6 +42,11 @@ export const ENDING_NOT_RECEIVING: Record<string, string> = {
   applyStampedPage: "writes one page of a join's snapshot, which is not taken until markJoinDone (wrapped) finishes the join; a join cancelled before that leaves nothing taken",
   cancelJoin: "throws away a join that did not finish: nothing received stays",
   admitSyncNode: "records that a node may send (the pairing step): no data of the sender is written",
+  rowsPageAlreadyApplied: "reads whether a join applied a rows page under its number; writes nothing",
+  markHistoryDone: "records that a join's history part is complete (sync_join only): earlier versions are no units, and no stamp or head is written",
+  giveUpHistory: "removes the earlier versions a join had received and records it (note_versions and sync_join): no unit, stamp or head is written or removed",
+  handHistoryToBundles: "records that the rest of a join's history part comes by change bundle (sync_join only): no unit, stamp or head is written",
+  beginHistoryRefill: "records that a file of the same source brings a join's history part again (sync_join only): its rows are never read, no unit is written",
 };
 
 /** One thing the ending found (helpers/stampedEnding.ts). It runs every step on every node and reports each of these; a pinned finding (ENDING_FAILS) takes out
@@ -55,4 +60,6 @@ export type Difference =
   | { kind: "stored"; step: "claimed quiet" | "one more round" | "full resend"; peer: string; unit: { table: string; row: string; field: string } | null }
   | { kind: "row"; peer: string; table: string; side: "before" | "after"; row: Record<string, unknown> }
   | { kind: "stamp" | "head"; onlyOn: string; other: string; item: Record<string, unknown>; copyOfCreation: boolean }
-  | { kind: "value"; onlyOn: string; other: string; label: string; row: string; text: string };
+  | { kind: "value"; onlyOn: string; other: string; label: string; row: string; text: string }
+  /** `writes`: the (origin:seq) on `peer` whose stamps and heads say two different clock readings, authors or devices (helpers/stampInvariant.ts). */
+  | { kind: "clash"; peer: string; writes: string[] };

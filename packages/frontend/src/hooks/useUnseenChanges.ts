@@ -77,9 +77,16 @@ export function useUnseenChanges(given?: readonly Change[], builtAtMs: number | 
     if (startsFresh && waiting === false) save(newest.id);
   }, [startsFresh, waiting, newest, save]);
 
+  // Reading the list (設定 › 關於 Onden opens it, settings/WhatsNewSetting.tsx) or closing the card. An account that has a mark already moves it at once: a
+  // mark is only ever saved while the database does not wait, so saving another one changes nothing about a join. An account WITHOUT a mark saves its
+  // first one only when the database does not wait for another device's notes: written, it would be the person's first write and the join would be
+  // refused (`join_not_empty`, kind `person_writes`; owner report 2026-12-14: a new desktop opened 關於 Onden, then 加入我的裝置 was refused). While it
+  // waits there is nothing to keep: the account counts as new (nothing shown), and after a join its marks are the other device's.
   const markAllSeen = useCallback(() => {
     const current = changesSeenStore.get().value;
-    if (newest && (current === null || newest.id > current)) save(newest.id);
+    if (!newest || (current !== null && newest.id <= current)) return;
+    if (current !== null) { save(newest.id); return; }
+    void reads.workspace.waitingForJoin().then((waits) => { if (!waits) save(newest.id); });
   }, [newest, save]);
 
   const ready = known && newest !== null && (value !== null || (createdAtMs !== null && waiting === false && !startsFresh));

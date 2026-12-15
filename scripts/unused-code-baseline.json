@@ -2,7 +2,6 @@
   "說明": "unused:check 的基準，只准減少（ratchet:check）。intentional＝刻意保留，必須寫理由；leftover＝尚未清掉的死碼。新的死碼請直接刪，不要加進這裡。",
   "intentional": {
     "files": {
-      "packages/backend/src/spine/stampedMerge/rules/names.ts": "跨列規則（同層重名）；規則接到畫面那批才有呼叫者。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedMerge/rules/permission.ts": "跨列規則（權限）；同上。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/admin.ts": "自架管理指令（`node dist/admin.js`，docs 與 docker 說明都是這樣叫），沒有 import 它的程式是正常的",
       "packages/backend/src/browser/makeOldCopy.ts": "升級夾具：`tsx src/browser/makeOldCopy.ts` 由 e2e/browser-app/smoke.mjs 手動執行；不動",
@@ -20,6 +19,7 @@
     "exports": {
       "packages/backend/src/spine/stampedBundle.ts#readUnsendable": "這台有哪些寫入送不出去與原因（時鐘超前…）；畫面那批拿它顯示「請修正時鐘」，現在由測試使用。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
       "packages/backend/src/spine/stampedBundle.ts#Unsendable": "readUnsendable 的回傳型別，同上。到期 2027-01-15：傳輸接上之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意：分散式在傳輸接上之前的同步入口比照登記）。",
+      "packages/backend/src/spine/stampedMerge/rules/names.ts#*": "跨列規則（同層重名）。resolveTagNames 已有產品呼叫者（services/tagShownNames.ts，issue #2562）；其餘（同名檢視 4.8、網址代稱 4.3、共用的 resolveNameClashes 與型別）是模擬器與核心測試的對象，規則接到畫面那批才有呼叫者。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedMerge/store.ts#*": "列層的純函式儲存（模擬器與核心測試的對象）；資料庫端目前只接單位層。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
       "packages/backend/src/spine/stampedImport.ts#applyChangeBundle": "一次收完整包的收包入口；交換（傳輸第 9 批收尾）改走分段的 receiveChangeBundle 之後沒有產品呼叫者，只剩測試拿它當「一次收完」的正確答案（stampedInbox 逐位元比對分段與一次收完、stampedEnding 與 stampedBundleWorld 的對照）。到期：交換以外最後一個 applyChangeBundle 的用途接到 receiveChangeBundle 後刪除；現在已沒有產品用途，所以測試改成直接比對 receiveChangeBundle（或測試自己的一次收完工具）時就刪。擁有者 2026-12-13 同意登記：https://github.com/oandy-rgb/Onden/pull/2631#issuecomment-7668952261",
       "packages/backend/src/spine/stampedImport.ts#mergeUnitsIntoWorkspace": "把合併結果寫回工作區的唯一入口；刻意還沒有產品呼叫者（guards/stampedMergeCallers 釘住：接傳輸前要先擋系統寫入）。到期 2027-01-15：修改包（2b）與規則接線之後還沒有產品呼叫者的就刪（擁有者 2026-11-16 同意登記）。",
@@ -35,7 +35,7 @@
       "packages/backend/src/auth.ts": ["AuthSecretStore", "SignupMode", "assertSignupAllowed", "resolveAuthSecret", "resolveSignupMode"],
       "packages/backend/src/backgroundJobs.ts": ["PeriodicJobOptions", "stopAllPeriodicJobs"],
       "packages/backend/src/coreWriteSql.ts": ["CORE_WRITE_TABLES", "STAMPED_ENTRY_TABLES", "STAMPED_WRITE_TABLES"],
-      "packages/backend/src/db.ts": ["DbDriver", "dbDriver", "observeCoreWritesWithoutEventLock", "unknownMigrationVersions"],
+      "packages/backend/src/db.ts": ["DbDriver", "observeCoreWritesWithoutEventLock", "unknownMigrationVersions"],
       "packages/backend/src/dbKysely.ts": ["qDialect"],
       "packages/backend/src/dbMigrations.ts": ["MigrationFile"],
       "packages/backend/src/dbPglite.ts": ["openPglite"],
@@ -225,7 +225,6 @@
       "packages/backend/src/spine/attributeSource.ts": ["PERSON_AUTHORED_SOURCES", "SOURCE_PRIORITY"],
       "packages/backend/src/spine/authority.ts": ["Operation"],
       "packages/backend/src/spine/eventLock.ts": ["eventAppendLockKey"],
-      "packages/backend/src/spine/importedHistory.ts": ["IMPORTED_AT"],
       "packages/backend/src/spine/mutate.ts": ["Mutation"],
       "packages/backend/src/spine/nodeHooks.ts": ["NodeAttributeWrite", "NodeLifecycleCommit", "NodeSnapshotPurge", "NodeVisibilityCommit", "SpaceAudienceCommit"],
       "packages/backend/src/spine/reservedTagKeys.ts": ["ReservedTagLifecycle"],

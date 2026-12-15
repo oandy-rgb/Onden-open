@@ -130,6 +130,8 @@ vi.mock("../services/siteConfig.js", () => ({
   patchSiteConfig: vi.fn(async () => ({})),
   getChromeBlocks: vi.fn(async () => null),
   setChromeBlocks: vi.fn(async () => {}),
+  // httpError.ts matches every thrown error against it; without it a route's real error reads as a mock failure
+  ChromeStale: class ChromeStale extends Error {},
 }));
 
 // Now import the app. NODE_ENV is set to "test" by vitest by default, which
@@ -375,15 +377,35 @@ describe("GET /api/tags", () => {
       }],
       rowCount: 1,
     });
-    // The tag list is now read-gated as a node list: after the list query it
-    // calls visibleNodeIdsForActor (the space read rule) and keeps only visible
-    // tag ids. Script that visibility query to include t1.
-    scripted.push({ rows: [{ id: "t1" }], rowCount: 1 });
+    // The read scope is inside the list query (readTagCatalog). The one query
+    // after it is the shown-name view (tagShownNames.ts): the live tags under a
+    // parent that holds two of one name. None here, so t1 keeps its title.
+    scripted.push({ rows: [], rowCount: 0 });
     const res = await nativeReq("/api/tags");
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(Array.isArray(body)).toBe(true);
     expect(body[0]).toMatchObject({ name: "task", schema_id: "s1" });
+  });
+
+  it("lists a tag a merge left beside an earlier one of its name as 「name (2)」", async () => {
+    const tag = (id: string) => ({
+      id, name: "task", color: null, schema_id: null, parent_id: null,
+      schema_fields: null, schema_views: null, schema_behaviour: null, usage_count: 0,
+    });
+    scripted.push({ rows: [tag("t1"), tag("t2")], rowCount: 2 });
+    // the shown-name view's rows: t2 was created first, so it keeps the name
+    scripted.push({
+      rows: [
+        { id: "t1", parent_id: null, title: "task", wall: "200", counter: 0, origin: "b", seq: "1" },
+        { id: "t2", parent_id: null, title: "task", wall: "100", counter: 0, origin: "a", seq: "1" },
+      ],
+      rowCount: 2,
+    });
+    const res = await nativeReq("/api/tags");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<{ id: string; name: string }>;
+    expect(Object.fromEntries(body.map((t) => [t.id, t.name]))).toEqual({ t1: "task (2)", t2: "task" });
   });
 
   it("PATCH /api/tags/:id/schema requires admin (no session → 401)", async () => {

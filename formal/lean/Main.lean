@@ -7,19 +7,22 @@
   { "steps": [
       { "op": "create",  "at": "甲", "fields": [["title", "x"]] },
       { "op": "write",   "at": "甲", "unit": "title", "val": "a" },
+      { "op": "writes",  "at": "甲", "fields": [["title", "b"], ["slug", "s"]] },
       { "op": "purge",   "at": "甲" },
       { "op": "dismiss", "at": "乙", "cells": [{ "origin": "丙", "seq": 1, "unit": "title" }] },
       { "op": "deliver", "from": "甲", "to": "乙" },
       { "op": "deliverPart", "from": "甲", "to": "乙",
         "items": [{ "origin": "甲", "seq": 2, "unit": "title" }, { "origin": "甲", "seq": 1, "unit": "*" }] } ] }
+`writes` 是一筆交易寫好幾個欄位（同一個號碼好幾格，例如改名；`PStep.writes`、`writesN`），欄位不能重複。
 `dismiss` 的格必須在那一台的救回清單裡（`recover` 在這一列加的東西相同）。
 前提不成立（例如對已存在的列 `create`）時輸出 `{"error": ...}`、結束碼 1。
 
-只送一部分（`deliverPart`）：從來源**收到過的**元素（自己寫下的與收到的，含之後被正規化拿掉的；系統模型 `System.lean` 的 `R n`）
+只送一部分（`deliverPart`）：從來源**收到過的**元素（自己寫下的與收到的，含之後被正規化拿掉的；系統模型的 `R n`）
 裡挑 `items` 列的送給目的地，目的地照樣 `merge`。一個 item 是（號碼、欄位）：`unit` 是欄位時送那一格；`"*"` 送那個號碼的生命事件，
-連同同一個號碼建立時寫的格（實作把建立的欄位值放在同一個標記裡一起送）；`"*dismissed"` 送那個號碼的「按掉」。
-`deliver` 送整份狀態，同時把來源收到過的元素都算成目的地收到過（`merge` 是 join，送收到過的全部或正規化之後的狀態，結果相同）。
-`recv`、`pick`、`deliverPart` 這一層是差分測試用的系統模型，不在證明裡：`System.lean` 證的只有整份送達，這裡只是拿已證的 `merge` 來合。
+連同同一個號碼建立時寫的格（實作把建立的欄位值放在同一個標記裡一起送）；`"*dismissed"` 送那個號碼的「按掉」（`pickItems`）。
+`deliver` 送整份狀態，同時把來源收到過的元素都算成目的地收到過（`Sys.deliver`）。
+每一步都是 `Onden/Partial.lean` 已證的部分送達系統的一步（本機操作、`PStep.writes`、整份送達、`PStep.part`；`pick_is_part`），
+所以性質 1–6 的部分送達版（`partial_*`）對執行檔走過的每一個狀態都成立；之後只把動過的那一台去重（`dedup_same`）。
 
 一次跑很多組（差分測試用，省下每組開一次行程）：輸入 `{ "batch": [ { "steps": [...] }, ... ] }`，
 輸出 `{ "results": [ 每一組的輸出或 {"error": ...} ] }`，結束碼 0。
@@ -35,39 +38,22 @@ import Onden
 open Lean (Json)
 open Onden
 
+/-- 執行時的系統：`Sys`（`System.lean`、`Partial.lean` 的系統模型）加上出現過的裝置（輸出用）。
+每一步是 `Partial.lean` 已證的 `PStep` 的一步（`pick_is_part`），之後把動到的那一台去重（`dedup_same`）。 -/
 structure World where
-  st : List (Node × State) := []
-  next : List (Node × Nat) := []
-  /-- 每一台收到過的元素（未正規化）。`st` 永遠是它正規化之後的樣子。 -/
-  recv : List (Node × State) := []
+  sys : Sys := Sys.init
+  nodes : List Node := []
 
-def World.get (w : World) (n : Node) : State := (w.st.lookup n).getD State.empty
-def World.seq (w : World) (n : Node) : Nat := (w.next.lookup n).getD 1
-/-- 三個部分各自去掉重複。模型的 `union` 是串列相接、`norm` 不去重（集合意義上不影響，見 `Same`），兩台反覆互送時串列每次加倍；
-執行檔存的每一份都先去重，模型與定理不動。 -/
-def dedup (S : State) : State := ⟨S.lives.eraseDups, S.cells.eraseDups, S.dismissals.eraseDups⟩
+def World.get (w : World) (n : Node) : State := w.sys.st n
 
-def World.set (w : World) (n : Node) (S : State) : World :=
-  { w with st := (n, dedup S) :: w.st.filter (·.1 != n) }
-def World.bump (w : World) (n : Node) : World :=
-  { w with next := (n, w.seq n + 1) :: w.next.filter (·.1 != n) }
-def World.received (w : World) (n : Node) : State := (w.recv.lookup n).getD State.empty
+/-- 動過的那一台：記下名字，狀態與收到過的去重（元素相同，`dedup_same`）。 -/
+def World.touch (w : World) (σ : Sys) (n : Node) : World :=
+  { sys := { σ with st := upd σ.st n (dedup (σ.st n)), R := upd σ.R n (dedup (σ.R n)) },
+    nodes := if w.nodes.contains n then w.nodes else n :: w.nodes }
 
-/-- 第 n 台多收到 `N` 這些元素。 -/
-def World.addRecv (w : World) (n : Node) (N : State) : World :=
-  { w with recv := (n, dedup (union (w.received n) N)) :: w.recv.filter (·.1 != n) }
-
-/-- 一台做一個本機操作。 -/
+/-- 一台做一個本機操作（`Sys.localOp`，新的號碼是 `Sys.newDot`）。 -/
 def World.localOp (w : World) (n : Node) (mk : State → Dot → State) : World :=
-  let S := w.get n
-  let N := mk S ⟨n, w.seq n⟩
-  ((w.set n (apply S N)).addRecv n N).bump n
-
-/-- `deliverPart` 挑的元素（見檔頭）。 -/
-def pick (items : List (Dot × String)) (S : State) : State :=
-  ⟨S.lives.filter (fun e => items.contains (e.dot, "*")),
-   S.cells.filter (fun c => items.contains (c.dot, c.unit) || items.contains (c.dot, "*")),
-   S.dismissals.filter (fun e => items.contains (e.dot, "*dismissed"))⟩
+  w.touch (w.sys.localOp n (mk (w.sys.st n) (w.sys.newDot n))) n
 
 def str (j : Json) (k : String) : Except String String := j.getObjValAs? String k
 def nat (j : Json) (k : String) : Except String Nat := j.getObjValAs? Nat k
@@ -88,6 +74,13 @@ def step (w : World) (j : Json) : Except String World := do
     let v ← str j "val"
     if !alive (life (w.get n)) then throw s!"write：{n} 這一列不存在"
     pure (w.localOp n (fun S d => writeN S d u v))
+  | "writes" =>
+    let n ← str j "at"
+    let fs ← j.getObjValAs? (List (String × String)) "fields"
+    if !alive (life (w.get n)) then throw s!"writes：{n} 這一列不存在"
+    if fs.isEmpty then throw "writes：沒有欄位"
+    if !(fs.map Prod.fst).Nodup then throw "writes：欄位重複"
+    pure (w.localOp n (fun S d => writesN S d fs))
   | "purge" =>
     let n ← str j "at"
     if !alive (life (w.get n)) then throw s!"purge：{n} 這一列不存在"
@@ -107,15 +100,14 @@ def step (w : World) (j : Json) : Except String World := do
   | "deliver" =>
     let src ← str j "from"
     let dst ← str j "to"
-    pure ((w.set dst (merge (w.get dst) (w.get src))).addRecv dst (w.received src))
+    pure (w.touch (w.sys.deliver dst src) dst)
   | "deliverPart" =>
     let src ← str j "from"
     let dst ← str j "to"
     let refs ← j.getObjValAs? (List Json) "items"
     let items ← refs.mapM fun r => do
       pure ((⟨← str r "origin", ← nat r "seq"⟩ : Dot), ← str r "unit")
-    let N := pick items (w.received src)
-    pure ((w.set dst (merge (w.get dst) N)).addRecv dst N)
+    pure (w.touch (w.sys.deliverPart dst (pickItems items (w.sys.R src))) dst)
   | other => throw s!"不認得的操作：{other}"
 
 def cellLe (a b : Cell) : Bool :=
@@ -147,7 +139,7 @@ def viewJson (S : State) : Json :=
 def runOne (j : Json) : Except String Json := do
   let steps ← j.getObjValAs? (List Json) "steps"
   let w ← steps.foldlM step {}
-  let names := (w.st.map Prod.fst).eraseDups.mergeSort (· ≤ ·)
+  let names := w.nodes.mergeSort (· ≤ ·)
   pure (Json.mkObj [("devices", Json.mkObj (names.map fun n => (n, viewJson (w.get n))))])
 
 def run (input : String) : Except String Json := do

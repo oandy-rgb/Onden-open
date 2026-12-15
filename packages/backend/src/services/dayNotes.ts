@@ -9,10 +9,11 @@
 // next generation of it (migration 262); two devices that reopen the day both
 // start from the delete and make the same generation. Only a note in the trash
 // (or renamed) keeps the id taken, and the day starts under a new one.
-// The rescue list's 「放回 <那一天> 的日記」 (putBackIntoDayNote) writes through
-// the same path.
+// The rescue list's 「放回 <那一天> 的日記」 (services/noteRescues.ts
+// putNoteRescueBackIntoDay) writes through the same path, and asks
+// `dayOfOwnDayNote` which day a rescued note was.
 
-import { DAY_NOTE_NAMESPACE, appendedBody, dayNoteIdName, isCalendarDay } from "@onden/markdown";
+import { DAY_NOTE_NAMESPACE, addDays, appendedBody, dayNoteIdName, isCalendarDay } from "@onden/markdown";
 import { q, withSavepoint } from "../db.js";
 import { uuidV5 } from "../utils.js";
 import type { ActorCtx } from "../types.js";
@@ -25,7 +26,6 @@ import { updateNode } from "./nodeUpdate.js";
 import { workspaceHasModule } from "./workspaceModules.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
-import { withEventTransaction } from "../spine/eventTransaction.js";
 
 /** The note a day note this actor starts goes under: their 日記 setting
  *  (actor_prefs `dayNoteParent`, the same choice the app follows), when it is a
@@ -55,12 +55,46 @@ async function ownPersonalSpace(actor: ActorCtx, workspaceId: string): Promise<s
     [workspaceId, actor.id])).rows[0]?.id ?? null;
 }
 
+/** How far from its delete a day note's day is looked for, when nothing it kept names the day (dayOfOwnDayNote): 20 years each way. */
+const DAY_SEARCH_DAYS = 20 * 366;
+
+/** Which day a note with the id `noteId`, in the space `space`, is the day
+ *  note of, in the actor's personal space: the day whose derived id (DAY_NOTE_NAMESPACE, the id the app
+ *  and appendToDayNote start that day's note under) is `noteId`. The id names
+ *  its day only through a hash, so the day is looked for: first among `hints`
+ *  (what the note kept that may be its day: its title, its slug), then day by
+ *  day outward from `around` (the day it was deleted), DAY_SEARCH_DAYS each
+ *  way. null when none is (another space's note, a note that is no day's, no
+ *  personal space). Only a name-derived id (UUID version 5) of a note in the
+ *  personal space is looked for.
+ *  Reads the personal space once; the returned function reads nothing, for a
+ *  list of notes.
+ *  Example: (await dayOfOwnDayNote(actor, ws))(id, { space, hints: ["2026-12-03"], around: "2026-12-05" })  // "2026-12-03" */
+export async function dayOfOwnDayNote(actor: ActorCtx, workspaceId: string): Promise<(noteId: string, near: { space: string | null; hints: readonly (string | null)[]; around: string }) => string | null> {
+  const space = await ownPersonalSpace(actor, workspaceId);
+  return (noteId, { space: inSpace, hints, around }) => {
+    if (!space || inSpace !== space || noteId[14] !== "5") return null;
+    const is = (d: string) => uuidV5(DAY_NOTE_NAMESPACE, dayNoteIdName(space, d)) === noteId;
+    const hinted = hints.find((d): d is string => !!d && isCalendarDay(d) && is(d));
+    if (hinted) return hinted;
+    for (let k = 0; k <= DAY_SEARCH_DAYS; k++) for (const d of k ? [addDays(around, -k), addDays(around, k)] : [around]) if (is(d)) return d;
+    return null;
+  };
+}
+
+/** What a write into a day note says it was, by who wrote it (the events of updateNode). */
+const DAY_WRITES = {
+  "focus.diary": { cascadeLabel: "focus.diary.cascade", backupPrefix: "FOCUS_DIARY" },
+  "history.rescue.put_back": { cascadeLabel: "history.rescue.put_back.cascade", backupPrefix: "RESCUE_PUT_BACK" },
+} as const;
+
 /** Add `text` (one block) to the end of `date`'s note in the actor's personal
  *  space. Returns false when there is nowhere to write it: no personal space
  *  (an agent token), no day note and the 日記 module is off. Joins the caller's
  *  transaction; a refused write (the note became unwritable) throws as
- *  updateNode does. */
-export async function appendToDayNote(actor: ActorCtx, workspaceId: string, date: string, text: string): Promise<boolean> {
+ *  updateNode does. `uiContext`: what the write's event says the person did
+ *  (the focus record's 「寫進日記」 by default). */
+export async function appendToDayNote(actor: ActorCtx, workspaceId: string, date: string, text: string, uiContext: keyof typeof DAY_WRITES = "focus.diary"): Promise<boolean> {
   const space = await ownPersonalSpace(actor, workspaceId);
   if (!space) return false;
   // The same lookup as the app's findDayNode: a visible note whose title or slug is the date.
@@ -72,7 +106,7 @@ export async function appendToDayNote(actor: ActorCtx, workspaceId: string, date
   if (found) {
     await updateNode(workspaceId, found.id, { markdown: appendedBody(found.markdown, text) }, {
       actor, baseMarkdown: found.markdown,
-      event: { uiContext: "focus.diary", cascadeLabel: "focus.diary.cascade", backupPrefix: "FOCUS_DIARY" },
+      event: { uiContext, ...DAY_WRITES[uiContext] },
     });
     return true;
   }
@@ -80,30 +114,11 @@ export async function appendToDayNote(actor: ActorCtx, workspaceId: string, date
   const id = uuidV5(DAY_NOTE_NAMESPACE, dayNoteIdName(space, date));
   const parentId = await newDayNoteParent(actor, workspaceId, space);
   try {
-    await withSavepoint(() => createNote({ actor, workspaceId, id, title: date, markdown: `${text}\n`, spaceId: space, parentId, event: { uiContext: "focus.diary" } }));
+    await withSavepoint(() => createNote({ actor, workspaceId, id, title: date, markdown: `${text}\n`, spaceId: space, parentId, event: { uiContext } }));
   } catch (error) {
     // That id is a note already (trashed, renamed): start this day's note under a new one.
     if (!isNoteIdTaken(error)) throw error;
-    await createNote({ actor, workspaceId, title: date, markdown: `${text}\n`, spaceId: space, parentId, event: { uiContext: "focus.diary" } });
+    await createNote({ actor, workspaceId, title: date, markdown: `${text}\n`, spaceId: space, parentId, event: { uiContext } });
   }
   return true;
-}
-
-/** What 「放回 <那一天> 的日記」 did: `put_back` the lines are in the day's note; `not_a_day_note` `noteId` is not the day note of `date` in the actor's
- *  personal space (the action is only offered on such a row); `nowhere` there is no day note to write to and the 日記 module is off (appendToDayNote's false). */
-type PutBackResult = "put_back" | "not_a_day_note" | "nowhere";
-
-/** The rescue list's 「放回 <那一天> 的日記」 (proposal permanent-delete-redesign-2026-12-03.md §2.3, the owner's question 8 丙): one device deleted a day
- *  note for good while another, which had not heard of it, opened the same day and wrote in it. Those lines are on the rescue list of the dead generation
- *  (`noteId`, the derived id of that day); this puts `lines` (their text) back into the day's note: appended to the note of that day when it is open again, or
- *  starting it under the same derived id, which is the next generation of it (a person's local write, through createNote / updateNode and their checks). It does
- *  not set the rescued writes aside: the rescue list keeps them until its own set-aside (stored from batch 4 of the proposal) runs in the same transaction, as
- *  it does for 「存成新筆記」. One event transaction (joined when the caller has one).
- *  Example: await putBackIntoDayNote(actor, ws, { noteId, date: "2026-12-03", lines: "離線寫的一行\n" })  // "put_back" */
-export async function putBackIntoDayNote(actor: ActorCtx, workspaceId: string, rescued: { noteId: string; date: string; lines: string }): Promise<PutBackResult> {
-  return withEventTransaction(workspaceId, async () => {
-    const space = await ownPersonalSpace(actor, workspaceId);
-    if (!space || !isCalendarDay(rescued.date) || uuidV5(DAY_NOTE_NAMESPACE, dayNoteIdName(space, rescued.date)) !== rescued.noteId) return "not_a_day_note";
-    return (await appendToDayNote(actor, workspaceId, rescued.date, rescued.lines.replace(/\n+$/, ""))) ? "put_back" : "nowhere";
-  });
 }

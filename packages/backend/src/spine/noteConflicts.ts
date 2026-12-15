@@ -28,7 +28,7 @@ import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import { isUuid } from "@onden/markdown";
 import type { NoteConflictPart } from "@onden/contract";
-import { conflictsOf, readUnit, winnerOf } from "./stampedMerge/index.js";
+import { conflictsOf, readUnit, shownHeads, winnerOf } from "./stampedMerge/index.js";
 
 /** The tables whose units a note's conflict is read from, each keyed on the note's id. */
 const NOTE_TABLES = ["content_nodes", "content_nodes.tag_schema", "note_anchor_places"] as const;
@@ -66,7 +66,7 @@ async function conflictedUnits(workspaceId: string, notes?: readonly string[], {
   for (const a of await headAddresses(workspaceId, notes)) {
     if (mergedBodies?.has(a.row) && isBodyUnit(a)) continue;
     const unit = await readUnit(workspaceId, a);
-    if (!unit || conflictsOf(unit).length === 0) continue;
+    if (!unit || conflictsOf(shownHeads(a, unit)).length === 0) continue;
     out.set(a.row, [...(out.get(a.row) ?? []), a]);
   }
   return out;
@@ -98,7 +98,7 @@ export async function keepShownVersions(workspaceId: string, noteId: string, { m
  *  go. Nothing the unit stores changes. */
 async function writeWinnerAgain(workspaceId: string, a: Address): Promise<void> {
   const unit = await readUnit(workspaceId, a);
-  if (!unit || conflictsOf(unit).length === 0) return;
+  if (!unit || conflictsOf(shownHeads(a, unit)).length === 0) return;
   const win = winnerOf(unit);
   // the value as the stamps name it (a text, or nothing): what sync_stamp_put_over compares a genesis head and an old value against
   const shown = typeof win.value === "string" ? win.value : null;

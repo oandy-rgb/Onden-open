@@ -118,7 +118,15 @@
 // it carries whole, rows that only carry genesis stamps included (spine/stampedBundle.ts realignedLabels): a label a version adds after a device joined is held on
 // both nodes as genesis rows that no ordinary bundle sends. A node of the shape before ignores the key and would take such a bundle as an ordinary one: the rows
 // only the sender had would be made with nothing to say where they came from, and its centre would never mark the label realigned.
-export const SYNC_DATA_SHAPE_VERSION = 37;
+// 38 (a snapshot carries the earlier versions, history-replication batch 3, migration 312; the number note-b0 gave it, after 37): after the rows a snapshot stream has a `rows-done` line, then the
+// history part (pages of layer `blobs`, the content by hash, then `history`, the versions with their positions: spine/historyLayer.ts), and its manifest says what
+// the history part adds up to. A node of an earlier version would take the rows and refuse the first page of the history part (`join_layer_not_done`) with the join done,
+// and a source of an earlier version sends none: the joiner would never learn that versions are missing.
+// 39 (a change bundle carries the earlier versions, history-replication batch 4, migration 313; the number note-b0 gave it, after 38): every page of a bundle has a `history` list (the versions the
+// receiver lacks, with their content; a drawing's chunks are fetched by hash afterwards), and a Have names the history label `note_versions` beside the carried
+// labels, with numbers of its own (they follow the versions' content: spine/historyLayer.ts). A node of version 38 would refuse a request naming that label
+// (`bundle_bad_have`), and a sender of version 38 sends no versions: a receiver would take the rows and never learn that versions are missing.
+export const SYNC_DATA_SHAPE_VERSION = 39;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

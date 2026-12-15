@@ -1,0 +1,53 @@
+// A field whose heads are all of generations its row is not in (each an earlier generation's rescue) keeps the same stamp row on every node, whether the row
+// moved to its new generation here (a note made again on this node, which stores no field) or in a merge (which stores every field again). The digest
+// compares the stamp row (sync_stamps), so a node that ordered those heads by the generation it showed when it stored them, and one that ordered them under the
+// new generation, held the same heads under different stamp rows and never converged (found by stampedBundleTwoProcess on seeds 100-601). The order is
+// dbUnits.ts latestGenerationFirst. Real databases: a PGlite each, or a database of the test server on a real Postgres; dropped after each test.
+import { afterEach, describe, expect, it } from "vitest";
+import { q } from "../db.js";
+import { RealNode, onNode } from "./helpers/distSim/realNode.js";
+import { isTestDatabase } from "./helpers/testDatabase.js";
+import { exchange, expectSame, threePeers, withClockAhead, type Peer } from "./helpers/stampedBundleWorld.js";
+
+const open: RealNode[] = [];
+afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
+
+const purge = (p: Peer, id: string) => onNode(p.node, async () => {
+  const plan = (await p.call("GET", `/api/nodes/${id}/purge-preview`)) as { ids: string[] };
+  await p.call("POST", `/api/nodes/${id}/purge`, { expected_ids: plan.ids });
+});
+const make = (p: Peer, id: string, title: string) => onNode(p.node, () => p.call("POST", "/api/nodes", { id, title, markdown: title, space_id: p.space }));
+const trash = (p: Peer, id: string) => onNode(p.node, () => p.call("DELETE", `/api/nodes/${id}`));
+/** The generations of the heads of the note's `deleted` unit on a node, its stamp row first. */
+const deletedHeads = (p: Peer, id: string) => onNode(p.node, async () => {
+  const row = (await q<{ gen: number }>(`SELECT gen FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'deleted'`, [p.ws, id])).rows;
+  const others = (await q<{ gen: number }>(`SELECT gen FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'deleted' ORDER BY gen`, [p.ws, id])).rows;
+  const life = (await q<{ l: number }>(`SELECT sync_row_life($1::uuid, 'content_nodes', $2) AS l`, [p.ws, id])).rows[0]!.l;
+  return { life, stampRow: row.map((r) => r.gen), others: others.map((r) => r.gen) };
+});
+
+describe.skipIf(!isTestDatabase())("the heads of generations a row is not in", () => {
+  it("a note made again here and one made again by a merge keep the same stamp row for a field written only in earlier generations", async () => {
+    const [a, b, c] = await threePeers(open);
+    const id = crypto.randomUUID();
+    await make(a!, id, "first");
+    await trash(a!, id);
+    await exchange(a!, b!); await exchange(a!, c!);
+    // without exchanging: A ends generation 1 and makes and ends generation 2; B ends generation 1 and makes generation 2 (its creation gives `deleted` its own
+    // write, which A's end of generation 2 had not seen); C, its clock ahead, takes the note out of the trash in generation 1
+    await purge(a!, id); await make(a!, id, "A again"); await trash(a!, id); await purge(a!, id);
+    await purge(b!, id); await make(b!, id, "B again");
+    await withClockAhead(5 * 60_000, () => onNode(c!.node, () => c!.call("POST", `/api/nodes/${id}/undelete`)));
+    await exchange(b!, a!); await exchange(c!, a!);
+    const before = await deletedHeads(a!, id);
+    expect(before.life, "control: on A the note is in generation 2, ended").toBe(4);
+    expect([...before.stampRow, ...before.others].sort(), "control: on A `deleted` holds a head of generation 2 and one of generation 1").toEqual([1, 2]);
+    // A makes the note again (generation 3) on its own: no field of it is stored, so `deleted` keeps the heads it had, of generations 1 and 2 only
+    await make(a!, id, "A again, twice");
+    expect((await deletedHeads(a!, id)).life, "A made generation 3").toBe(5);
+    for (let round = 0; round < 2; round++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a]] as const) await exchange(x!, y!);
+    const after = await Promise.all([a, b, c].map((p) => deletedHeads(p!, id)));
+    expect(after.map((h) => h.stampRow), "the stamp row of `deleted` is the latest generation's head on every node").toEqual([[2], [2], [2]]);
+    await expectSame(a!, b!, "A and B"); await expectSame(a!, c!, "A and C");
+  }, 600_000);
+});

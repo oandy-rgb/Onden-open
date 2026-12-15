@@ -304,14 +304,12 @@ async function isLocalOnly(run: Executor, workspaceId: string, nodeId: string): 
  *  `<space-id>/<slug>.md` for any other, since a slug is unique only within
  *  its space. */
 export async function backupTarget(note: { nodeId?: string; slug?: string }): Promise<{ path: string } | null> {
-  const r = await q<{ slug: string; space_id: string; is_default: boolean; allowed: boolean }>(
-    `SELECT n.slug, n.space_id::text, s.is_default, (s.capabilities->>'backup') = 'true' AS allowed
-       FROM content_nodes n JOIN spaces s ON s.id = n.space_id
-      WHERE ${note.nodeId ? "n.id = $1::uuid" : `n.slug = $1 AND ${liveNodeSql("n")}`}
-      LIMIT 2`,
-    [note.nodeId ?? note.slug],
-  );
-  const row = r.rows.length === 1 ? r.rows[0]! : null;
+  const rows = await db.selectFrom("content_nodes as n").innerJoin("spaces as s", "s.id", "n.space_id")
+    .select(["n.slug", "n.space_id", "s.is_default", sql<boolean>`(s.capabilities->>'backup') = 'true'`.as("allowed")])
+    .$if(!!note.nodeId, (query) => query.where(sql<boolean>`n.id = ${note.nodeId}::uuid`))
+    .$if(!note.nodeId, (query) => query.where("n.slug", "=", note.slug ?? null).where(sql<boolean>`${sql.raw(liveNodeSql("n"))}`))
+    .limit(2).execute();
+  const row = rows.length === 1 ? rows[0]! : null;
   if (!row || !row.allowed) return null;
   return { path: row.is_default ? `${row.slug}.md` : `${row.space_id}/${row.slug}.md` };
 }
@@ -747,31 +745,30 @@ async function runDrain(
  *  as merged, instead of violating the one-pending-per-key index.
  *  Returns the row the drain should perform, or null when it is no longer held. */
 export async function approveHeldEffect(workspaceId: string, id: string): Promise<{ performId: string; mergedInto?: string } | null> {
-  const held = await q<{ dedup_key: string; payload: Record<string, unknown> }>(
-    `SELECT dedup_key, payload FROM outbox
-      WHERE id = $1::bigint AND workspace_id = $2 AND status = 'pending_approval' FOR UPDATE`,
-    [id, workspaceId],
-  );
-  const row = held.rows[0];
+  const row = await db.selectFrom("outbox").select(["dedup_key", "payload"])
+    .where("id", "=", id).where("workspace_id", "=", workspaceId).where("status", "=", "pending_approval")
+    .forUpdate().executeTakeFirst();
   if (!row) return null;
-  const merged = await q<{ id: string }>(
-    `UPDATE outbox SET payload = $3, attempts = 0, next_attempt_at = now(), last_error = NULL, updated_at = now()
-      WHERE workspace_id = $2 AND dedup_key = $1 AND status = 'pending'
-      RETURNING id::text`,
-    [row.dedup_key, workspaceId, row.payload],
-  );
-  const into = merged.rows[0]?.id;
+  const merged = await db.updateTable("outbox")
+    .set({ payload: row.payload, attempts: 0, next_attempt_at: NOW, last_error: null, updated_at: NOW })
+    .where("workspace_id", "=", workspaceId).where("dedup_key", "=", row.dedup_key).where("status", "=", "pending")
+    .returning("id").executeTakeFirst();
+  const into = merged?.id;
   if (into) {
-    await q(
-      `UPDATE outbox SET status = 'done', done_at = now(), last_error = $2, updated_at = now() WHERE id = $1::bigint`,
-      [id, `approved; merged into pending #${into}`],
-    );
+    await settleDone(id, `approved; merged into pending #${into}`);
     notifyEnqueued("pending");
     return { performId: into, mergedInto: into };
   }
-  await q(`UPDATE outbox SET status = 'pending', next_attempt_at = now(), updated_at = now() WHERE id = $1::bigint`, [id]);
+  await db.updateTable("outbox").set({ status: "pending", next_attempt_at: NOW, updated_at: NOW }).where("id", "=", id).execute();
   notifyEnqueued("pending");
   return { performId: id };
+}
+
+const NOW = sql<Date>`now()`;
+
+/** Settle row `id` as done with `note` (why it needs no delivery of its own: merged into, or superseded by, another row). */
+async function settleDone(id: string, note: string): Promise<void> {
+  await db.updateTable("outbox").set({ status: "done", done_at: NOW, last_error: note, updated_at: NOW }).where("id", "=", id).execute();
 }
 
 /** Why a reviewer's rejection is recorded on its dead row. Such a row is a
@@ -782,20 +779,18 @@ const REJECTED_BY_REVIEWER = "rejected_by_reviewer";
 const WITHDRAWN_REQUESTER_REMOVED = "withdrawn_requester_removed";
 /** The dead rows that record a decision rather than a failed delivery. */
 const DECIDED_NOT_FAILED = [REJECTED_BY_REVIEWER, WITHDRAWN_REQUESTER_REMOVED];
-/** SQL: `last_error` is not one of DECIDED_NOT_FAILED, bound as a text[] parameter. */
-const notDecided = (param: string) => `(last_error IS NULL OR last_error <> ALL(${param}::text[]))`;
+/** `last_error` is not one of DECIDED_NOT_FAILED (bound as one text[] parameter). */
+const NOT_DECIDED = sql<boolean>`(last_error IS NULL OR last_error <> ALL(${DECIDED_NOT_FAILED}::text[]))`;
 
 /** Reject a held intent: it is settled as dead with REJECTED_BY_REVIEWER.
  *  Status-guarded, so a concurrent decision wins; false when it was no
  *  longer held. */
 export async function rejectHeldEffect(workspaceId: string, id: string): Promise<boolean> {
-  const upd = await q<{ id: string }>(
-    `UPDATE outbox SET status='dead', last_error=$3, updated_at=now()
-      WHERE id=$1::bigint AND workspace_id=$2 AND status='pending_approval'
-      RETURNING id::text`,
-    [id, workspaceId, REJECTED_BY_REVIEWER],
-  );
-  return upd.rows.length > 0;
+  const row = await db.updateTable("outbox")
+    .set({ status: "dead", last_error: REJECTED_BY_REVIEWER, updated_at: NOW })
+    .where("id", "=", id).where("workspace_id", "=", workspaceId).where("status", "=", "pending_approval")
+    .returning("id").executeTakeFirst();
+  return row !== undefined;
 }
 
 // ── Withdrawn with their requester ─────────────────────────────────────────
@@ -876,36 +871,27 @@ export async function heldEffectRequesterRemoved(workspaceId: string, id: string
 /** A delivery that ran out of retries, as the owner's inbox lists it: what
  *  failed and why — never its payload (note text, possibly from spaces the
  *  viewer cannot read). */
-export type DeadEffect = { id: string; effect_kind: string; attempts: number; last_error: string | null; failed_at: string };
+export type DeadEffect = { id: string; effect_kind: string; attempts: number; last_error: string | null; failed_at: Date };
 
 export async function listDeadEffects(workspaceId: string, limit = 100): Promise<DeadEffect[]> {
-  const r = await pool.query<DeadEffect>(
-    `SELECT id::text, effect_kind, attempts, last_error, updated_at AS failed_at
-       FROM outbox
-      WHERE workspace_id = $1 AND status = 'dead' AND ${notDecided("$2")}
-      ORDER BY updated_at DESC
-      LIMIT $3`,
-    [workspaceId, DECIDED_NOT_FAILED, limit],
-  );
-  return r.rows;
+  return db.selectFrom("outbox").select(["id", "effect_kind", "attempts", "last_error", "updated_at as failed_at"])
+    .where("workspace_id", "=", workspaceId).where("status", "=", "dead").where(NOT_DECIDED)
+    .orderBy("updated_at", "desc").limit(limit).execute();
 }
 
 /** Failed deliveries of one kind, as Settings › System status groups them:
  *  how many, the newest error, and when the first and last one failed. */
-export type DeadEffectGroup = { effect_kind: string; count: number; last_error: string | null; oldest_at: string; newest_at: string };
+export type DeadEffectGroup = { effect_kind: string; count: number; last_error: string | null; oldest_at: Date; newest_at: Date };
 
 export async function listDeadEffectGroups(workspaceId: string): Promise<DeadEffectGroup[]> {
-  const r = await pool.query<DeadEffectGroup>(
-    `SELECT effect_kind, count(*)::int AS count,
-            (array_agg(last_error ORDER BY updated_at DESC, id DESC))[1] AS last_error,
-            min(updated_at) AS oldest_at, max(updated_at) AS newest_at
-       FROM outbox
-      WHERE workspace_id = $1 AND status = 'dead' AND ${notDecided("$2")}
-      GROUP BY effect_kind
-      ORDER BY max(updated_at) DESC`,
-    [workspaceId, DECIDED_NOT_FAILED],
-  );
-  return r.rows;
+  return db.selectFrom("outbox")
+    .select([
+      "effect_kind", sql<number>`count(*)::int`.as("count"),
+      sql<string | null>`(array_agg(last_error ORDER BY updated_at DESC, id DESC))[1]`.as("last_error"),
+      sql<Date>`min(updated_at)`.as("oldest_at"), sql<Date>`max(updated_at)`.as("newest_at"),
+    ])
+    .where("workspace_id", "=", workspaceId).where("status", "=", "dead").where(NOT_DECIDED)
+    .groupBy("effect_kind").orderBy(sql`max(updated_at)`, "desc").execute();
 }
 
 /** The owner's 「全部清除」: every failed delivery of `kind` is set aside as
@@ -914,14 +900,11 @@ export async function listDeadEffectGroups(workspaceId: string): Promise<DeadEff
  *  requeued. Only 'dead' rows change: pending, held and done work, and a
  *  reviewer's rejection, are left alone. Returns how many were dismissed. */
 export async function dismissDeadEffects(workspaceId: string, kind: string): Promise<number> {
-  const r = await q<{ id: string }>(
-    `UPDATE outbox SET status = 'dismissed', updated_at = now()
-      WHERE workspace_id = $1 AND effect_kind = $2 AND status = 'dead' AND ${notDecided("$3")}
-      RETURNING id::text`,
-    [workspaceId, kind, DECIDED_NOT_FAILED],
-  );
-  if (r.rows.length > 0) afterCommit(() => notifyEffects());
-  return r.rows.length;
+  const dismissed = await db.updateTable("outbox").set({ status: "dismissed", updated_at: NOW })
+    .where("workspace_id", "=", workspaceId).where("effect_kind", "=", kind).where("status", "=", "dead").where(NOT_DECIDED)
+    .returning("id").execute();
+  if (dismissed.length > 0) afterCommit(() => notifyEffects());
+  return dismissed.length;
 }
 
 /** The owner's 「全部重試」: requeueDeadEffect for every failed delivery of
@@ -930,14 +913,11 @@ export async function dismissDeadEffects(workspaceId: string, kind: string): Pro
 export async function requeueDeadEffectsOfKind(
   workspaceId: string, kind: string,
 ): Promise<{ requeued: number; merged: number; superseded: number; performIds: string[] }> {
-  const ids = await q<{ id: string }>(
-    `SELECT id::text FROM outbox
-      WHERE workspace_id = $1 AND effect_kind = $2 AND status = 'dead' AND ${notDecided("$3")}
-      ORDER BY outbox.id ASC`,
-    [workspaceId, kind, DECIDED_NOT_FAILED],
-  );
+  const ids = await db.selectFrom("outbox").select("id")
+    .where("workspace_id", "=", workspaceId).where("effect_kind", "=", kind).where("status", "=", "dead").where(NOT_DECIDED)
+    .orderBy("id", "asc").execute();
   const out = { requeued: 0, merged: 0, superseded: 0, performIds: [] as string[] };
-  for (const { id } of ids.rows) {
+  for (const { id } of ids) {
     const result = await requeueDeadEffect(workspaceId, id);
     if (!result) continue;
     out[result.status] += 1;
@@ -957,45 +937,28 @@ export async function requeueDeadEffectsOfKind(
  *  "superseded": settled, newer work exists. Null: no such dead delivery (or a
  *  reviewer's rejection). */
 export async function requeueDeadEffect(workspaceId: string, id: string): Promise<{ status: "requeued" | "merged" | "superseded"; performId: string } | null> {
-  const dead = await q<{ dedup_key: string; payload: Record<string, unknown> }>(
-    `SELECT dedup_key, payload FROM outbox
-      WHERE id = $1::bigint AND workspace_id = $2 AND status = 'dead' AND ${notDecided("$3")}
-      FOR UPDATE`,
-    [id, workspaceId, DECIDED_NOT_FAILED],
-  );
-  const row = dead.rows[0];
+  const row = await db.selectFrom("outbox").select(["dedup_key", "payload"])
+    .where("id", "=", id).where("workspace_id", "=", workspaceId).where("status", "=", "dead").where(NOT_DECIDED)
+    .forUpdate().executeTakeFirst();
   if (!row) return null;
-  const settle = (note: string) => q(
-    `UPDATE outbox SET status = 'done', done_at = now(), last_error = $2, updated_at = now() WHERE id = $1::bigint`,
-    [id, note],
-  );
-  const newer = await q<{ id: string }>(
-    `SELECT id::text FROM outbox WHERE workspace_id = $1 AND dedup_key = $2 AND id > $3::bigint ORDER BY outbox.id DESC LIMIT 1`,
-    [workspaceId, row.dedup_key, id],
-  );
-  if (newer.rows[0]) {
-    await settle(`superseded by #${newer.rows[0].id}`);
+  const newer = await db.selectFrom("outbox").select("id")
+    .where("workspace_id", "=", workspaceId).where("dedup_key", "=", row.dedup_key).where("id", ">", id)
+    .orderBy("id", "desc").limit(1).executeTakeFirst();
+  if (newer) {
+    await settleDone(id, `superseded by #${newer.id}`);
     afterCommit(() => notifyEffects());
-    return { status: "superseded", performId: newer.rows[0].id };
+    return { status: "superseded", performId: newer.id };
   }
-  const olderPending = await q<{ id: string }>(
-    `UPDATE outbox SET payload = $3, attempts = 0, max_attempts = GREATEST(max_attempts, $4::int),
-            next_attempt_at = now(), last_error = NULL, updated_at = now()
-      WHERE workspace_id = $1 AND dedup_key = $2 AND status = 'pending'
-      RETURNING id::text`,
-    [workspaceId, row.dedup_key, row.payload, RETRY_DAY_ATTEMPTS],
-  );
-  if (olderPending.rows[0]) {
-    await settle(`merged into pending #${olderPending.rows[0].id}`);
+  const retryBudget = { attempts: 0, max_attempts: sql<number>`GREATEST(max_attempts, ${RETRY_DAY_ATTEMPTS}::int)`, next_attempt_at: NOW, last_error: null, updated_at: NOW };
+  const olderPending = await db.updateTable("outbox").set({ payload: row.payload, ...retryBudget })
+    .where("workspace_id", "=", workspaceId).where("dedup_key", "=", row.dedup_key).where("status", "=", "pending")
+    .returning("id").executeTakeFirst();
+  if (olderPending) {
+    await settleDone(id, `merged into pending #${olderPending.id}`);
     notifyEnqueued("pending");
-    return { status: "merged", performId: olderPending.rows[0].id };
+    return { status: "merged", performId: olderPending.id };
   }
-  await q(
-    `UPDATE outbox SET status = 'pending', attempts = 0, max_attempts = GREATEST(max_attempts, $2::int),
-            next_attempt_at = now(), last_error = NULL, updated_at = now()
-      WHERE id = $1::bigint`,
-    [id, RETRY_DAY_ATTEMPTS],
-  );
+  await db.updateTable("outbox").set({ status: "pending", ...retryBudget }).where("id", "=", id).execute();
   notifyEnqueued("pending");
   return { status: "requeued", performId: id };
 }
@@ -1041,27 +1004,20 @@ export function startOutboxReconciler(intervalMs = 5000, reapIntervalMs = 6 * 60
 }
 
 /** An outbox effect held for a human's approval (status 'pending_approval'). */
-export type HeldEffect = { id: string; effect_kind: string; payload: Record<string, unknown>; created_at: string; updated_at: string };
+export type HeldEffect = { id: string; effect_kind: string; payload: Record<string, unknown>; created_at: Date; updated_at: Date };
 
 /** The effects awaiting approval, newest first (at most 100). */
 export async function listHeldEffects(workspaceId: string): Promise<HeldEffect[]> {
-  const { rows } = await pool.query<HeldEffect>(
-    `SELECT id::text, effect_kind, payload, created_at, updated_at
-       FROM outbox
-      WHERE workspace_id = $1 AND status = 'pending_approval'
-      ORDER BY created_at DESC
-      LIMIT 100`,
-    [workspaceId],
-  );
-  return rows;
+  const rows = await db.selectFrom("outbox").select(["id", "effect_kind", "payload", "created_at", "updated_at"])
+    .where("workspace_id", "=", workspaceId).where("status", "=", "pending_approval")
+    .orderBy("created_at", "desc").limit(100).execute();
+  return rows as HeldEffect[];
 }
 
 /** The kind of held effect `id` (a bigint in text form), or null when no such effect awaits approval. */
 export async function heldEffectKind(workspaceId: string, id: string): Promise<string | null> {
-  const row = await pool.query<{ effect_kind: string }>(
-    `SELECT effect_kind FROM outbox
-      WHERE id = $1::bigint AND workspace_id = $2 AND status = 'pending_approval'`,
-    [id, workspaceId],
-  );
-  return row.rows[0]?.effect_kind ?? null;
+  const row = await db.selectFrom("outbox").select("effect_kind")
+    .where("id", "=", id).where("workspace_id", "=", workspaceId).where("status", "=", "pending_approval")
+    .executeTakeFirst();
+  return row?.effect_kind ?? null;
 }

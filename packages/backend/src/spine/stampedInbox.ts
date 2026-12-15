@@ -36,6 +36,7 @@ import type { ActorCtx } from "../types.js";
 import { assertAuthority } from "./authority.js";
 import { bundleRefused } from "./bundleRefusal.js";
 import { snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage } from "./snapshotSql.js";
+import type { HistoryItem } from "./historyLayer.js";
 import { UNIT_SOURCES, jsonSourceOf } from "./stampedMerge/index.js";
 import type { ClockReading } from "./stamps.js";
 
@@ -46,8 +47,8 @@ export type SegmentLimits = { rows: number; bytes: number };
  *  stampedInboxScale.integration.test.ts. */
 const SEGMENT_LIMITS: SegmentLimits = { rows: 100, bytes: 1024 * 1024 };
 
-/** A bundle's header without its items: what every page says. */
-type BundleHeader = Omit<ChangeBundle, "items">;
+/** A bundle's header without its items and versions: what every page says. */
+type BundleHeader = Omit<ChangeBundle, "items" | "history">;
 /** The header row of the inbox. `receiving`: pages are coming in, nothing is taken. `planned`: the segments are written, each is taken and removed.
  *  `bytes`: of the pages so far. `plan`: the token of the runner that is planning (a second runner's writes are refused: spine/stampedImport.ts planInbox).
  *  `node`: this node's id when it was planned (a database restored under a new id gives the inbox up). `attempts`/`failure`: segments that failed without a refusal. */
@@ -56,13 +57,18 @@ type InboxHeader = { bundle: BundleHeader; state: "receiving" | "planned"; segme
   pageAt?: number;
   /** the bundle is accepted only after its sender is checked again (SegmentOptions.admit, a device's push): a runner without that check (the timer, a restart)
    *  gives the bundle up unplanned, and the sender offers it again */
-  admit?: boolean };
+  admit?: boolean;
+  /** the content items (blob hashes) every page of the bundle brings, written when it is planned: a version taken from one history row may have its content in another
+   *  (spine/historyLayer.ts CONTENT CAME WITH IT) */
+  brought?: string[] };
 
 /** The most bytes one page and one bundle may hold in the inbox (a page a sender reads is at most 4 MB: spine/stampedBundle.ts PAGE_BYTES). Larger is `bundle_too_large`,
  *  before anything of it is kept. The routes of the transport (batch 9) admit the sender and bound the request before a page reaches this. */
 const INBOX_LIMITS = { pageBytes: 8 * 1024 * 1024, bundleBytes: 512 * 1024 * 1024 } as const;
 
-const headerOf = (page: ChangeBundlePage): BundleHeader => { const { page: _p, items: _i, ...h } = page; return h; };
+const headerOf = (page: ChangeBundlePage): BundleHeader => { const { page: _p, items: _i, history: _h, ...h } = page; return h; };
+/** What a page row of the inbox holds: the page's items and its versions (history-replication batch 4: every page has both; the bytes of both count). */
+type PageContent = { items: BundleItem[]; history: HistoryItem[] };
 
 /** Refuses with `peer_busy` while a bundle is in this workspace's inbox (in any state): nothing is taken or read until it is taken whole (or given up). */
 export async function assertInboxEmpty(workspaceId: string): Promise<void> {
@@ -91,7 +97,8 @@ export async function putInboxPage(workspaceId: string, page: ChangeBundlePage, 
     throw bundleRefused("peer_busy", "this node is still taking another bundle; offer this one again once it is done", 409);
   }
   if (!Number.isInteger(page.page) || page.page < 1) throw bundleRefused("bundle_pages_differ", "a page number is missing or twice", 422);
-  const items = JSON.stringify(page.items);
+  if (!Array.isArray(page.items) || !Array.isArray(page.history)) throw bundleRefused("bundle_malformed", "a page carries its items and its versions, each a list", 422);
+  const items = JSON.stringify({ items: page.items, history: page.history } satisfies PageContent);
   const bytes = Buffer.byteLength(items, "utf8");
   if (bytes > INBOX_LIMITS.pageBytes) throw bundleRefused("bundle_too_large", "a page of the bundle is larger than this node takes", 422);
   const put = await snapshotRows(`INSERT INTO sync_inbox (workspace_id, kind, n, content) VALUES ($1, 'page', $2, $3::jsonb) ON CONFLICT DO NOTHING RETURNING 1`, [workspaceId, page.page, items]);
@@ -107,14 +114,26 @@ export async function putInboxPage(workspaceId: string, page: ChangeBundlePage, 
 }
 
 /** The numbers of the inbox's rows of one kind, in order. */
-export async function inboxRowNumbers(workspaceId: string, kind: "page" | "segment"): Promise<number[]> {
+export async function inboxRowNumbers(workspaceId: string, kind: "page" | "segment" | "history"): Promise<number[]> {
   return (await snapshotRows<{ n: number }>(`SELECT n FROM sync_inbox WHERE workspace_id = $1 AND kind = $2 ORDER BY n`, [workspaceId, kind])).rows.map((r) => r.n);
 }
 
 /** A page of the inbox as it arrived, with the header. */
 export async function readInboxPage(workspaceId: string, header: BundleHeader, n: number): Promise<ChangeBundlePage> {
-  const items = (await snapshotRows<{ content: BundleItem[] }>(`SELECT content FROM sync_inbox WHERE workspace_id = $1 AND kind = 'page' AND n = $2`, [workspaceId, n])).rows[0]!.content;
-  return { ...header, page: n, items };
+  const content = (await snapshotRows<{ content: PageContent }>(`SELECT content FROM sync_inbox WHERE workspace_id = $1 AND kind = 'page' AND n = $2`, [workspaceId, n])).rows[0]!.content;
+  return { ...header, page: n, items: content.items, history: content.history };
+}
+
+/** The versions of a planned bundle, one row per page that had any (kind `history`, migration 313): taken after every segment of rows, each in a transaction of its
+ *  own, before what this node holds moves (spine/stampedImport.ts takeInbox). */
+export async function writeInboxHistory(workspaceId: string, n: number, history: readonly HistoryItem[]): Promise<void> {
+  await snapshotRows(`INSERT INTO sync_inbox (workspace_id, kind, n, content) VALUES ($1, 'history', $2, $3::jsonb) ON CONFLICT (workspace_id, kind, n) DO UPDATE SET content = EXCLUDED.content`, [workspaceId, n, JSON.stringify(history)]);
+}
+
+/** The first history row still to take, or null. */
+export async function firstInboxHistory(workspaceId: string): Promise<{ n: number; history: HistoryItem[] } | null> {
+  const r = (await snapshotRows<{ n: number; content: HistoryItem[] }>(`SELECT n, content FROM sync_inbox WHERE workspace_id = $1 AND kind = 'history' ORDER BY n LIMIT 1`, [workspaceId])).rows[0];
+  return r ? { n: r.n, history: r.content } : null;
 }
 
 /** The first segment still to take, or null. */
@@ -134,7 +153,7 @@ export async function writeInboxHeader(workspaceId: string, header: InboxHeader)
 /** Rows of the inbox gone: one page or segment (`only` with `n`), every segment (`only` without: a plan written again), or every row of it (the inbox given up or
  *  done; an outcome of an earlier bundle too). Only the inbox's own system job (spine/systemJobs.ts `change-bundle-inbox`) may: a bundle comes from a node, not a
  *  request, and nothing brings these rows back, so a person's or a session's actor is refused. */
-export async function clearInbox(actor: ActorCtx, workspaceId: string, only?: { kind: "page" | "segment"; n?: number }): Promise<void> {
+export async function clearInbox(actor: ActorCtx, workspaceId: string, only?: { kind: "page" | "segment" | "history"; n?: number }): Promise<void> {
   await assertAuthority(actor, { kind: "system" });
   if (only?.n !== undefined) await snapshotRows(`DELETE FROM sync_inbox WHERE workspace_id = $1 AND kind = $2 AND n = $3`, [workspaceId, only.kind, only.n]);
   else if (only) await snapshotRows(`DELETE FROM sync_inbox WHERE workspace_id = $1 AND kind = $2`, [workspaceId, only.kind]);

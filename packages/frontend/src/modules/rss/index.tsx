@@ -12,10 +12,10 @@
 //     article goes when its feed has no default), under 「設定」 on the
 //     module's card (Settings › Modules › RSS).
 
+import { Suspense } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { Rss } from "lucide-react";
 import type { FrontendModule } from "../types";
-import RssHomeSection from "./RssHomeSection";
 import RssNavIndicator from "./RssNavIndicator";
 import { SHOW_COUNTS_SETTING } from "./rssCounts";
 
@@ -24,6 +24,8 @@ const RssOpmlWidget = lazyWithReload(() => import("./RssOpmlWidget"));
 const RssDefaultsWidget = lazyWithReload(() => import("./RssDefaultsWidget"));
 const RssSourceSpaceWidget = lazyWithReload(() => import("./RssSourceSpaceWidget"));
 const ReadingPreview = lazyWithReload(() => import("./ReadingPreview"));
+// The home line is drawn only on the home page, which loads on use itself; it says nothing until the counts arrive anyway.
+const RssHomeSection = lazyWithReload(() => import("./RssHomeSection"));
 
 // An excerpt with its source link, or a line, written into a note (rssQuote.ts); loaded on use.
 export const loadRssQuote = () => import("./rssQuote");
@@ -58,7 +60,7 @@ export const rssModule: FrontendModule = {
   ],
   NavIndicator: RssNavIndicator,
   openCommand: { id: "a-rss", label: "Go to Reading", keywords: ["rss", "feed", "subscriptions", "read", "news", "reader", "閱讀", "訂閱", "新聞", "文章"], group: "Navigate", hint: "place" },
-  HomeSection: ({ open }) => <RssHomeSection onOpenReader={() => open()} />,
+  HomeSection: ({ open }) => <Suspense fallback={null}><RssHomeSection onOpenReader={() => open()} /></Suspense>,
   SettingsPreview: ReadingPreview,
   settings: [SHOW_COUNTS_SETTING, {
     id: "modules.rss_save_default",

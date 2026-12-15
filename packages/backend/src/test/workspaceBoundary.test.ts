@@ -68,7 +68,7 @@ const SAFE_MARKERS = [
 // File-specific allowlist for SQL that is intentionally cross-workspace
 // (e.g. admin sweep, retention pruner). Format: { file, snippet, reason }.
 const ALLOWLIST: Array<{ file: string; snippet: string; reason: string }> = [
-  { file: "src/services/purgedContent.ts", snippet: "WHERE r.hash = ANY($1::text[])",
+  { file: "src/services/purgedContent.ts", snippet: "WHERE r.hash = ANY(${hashes}::text[])",
     reason: "blobs are shared by content across workspaces: a purge keeps a blob any workspace's event still references" },
 ];
 

@@ -80,10 +80,32 @@ build() {
   fi
   upload
   echo "== build $svcs at tree $tree"
-  { printf '%s\n' "$KEEP_ROLLBACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}"
+  { printf '%s\n' "$KEEP_ROLLBACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${ONDEN_STOP_NIGHTLY:-0}"
 {
 set -euo pipefail
 ROOT=/srv/onden; sha=$1; tree=$2; svcs=${3//,/ }
+# The peer test centre (docs/agents/peer-test-centre.md) builds on the same host, which has no swap: not both at once.
+# Its nightly drill (a restored copy, node, PGlite: up to ~3 GB) counts as a build here, unless its process is gone (a stale lock,
+# e.g. after a reboot) or ONDEN_STOP_NIGHTLY=1 stops it (its units, then its cleanup; waits for the lock to go).
+owner=$(cat /srv/onden-peertest/lock/owner 2>/dev/null || true)
+case "$owner" in
+  build*) echo "the peer test centre is building ($owner); try again after it (scripts/peer-test-centre.sh status)"; exit 3 ;;
+  nightly*)
+    pid=${owner##* pid }
+    if ! kill -0 "$pid" 2> /dev/null; then echo "the test centre's lock names a nightly drill whose process is gone ($owner): going on"
+    elif [ "$4" = 1 ]; then
+      echo "ONDEN_STOP_NIGHTLY=1: stopping the nightly drill ($owner)"
+      # A systemd stop ends the unit's whole cgroup (the run, its watchdog and steps); a run started otherwise gets a TERM, on which
+      # it stops its watchdog and its step's session, removes its containers and gives the lock back (nightly.sh stop_children).
+      systemctl --user stop 'onden-peertest-nightly*.service' 2> /dev/null || true
+      kill -TERM "$pid" 2> /dev/null || true
+      for _ in $(seq 60); do kill -0 "$pid" 2> /dev/null || [ -e /srv/onden-peertest/lock ] || break; sleep 1; done
+      bash /srv/onden-peertest/nightly/nightly.sh cleanup || true
+      [ ! -e /srv/onden-peertest/lock ] || { echo "the nightly drill's lock is still there ($(cat /srv/onden-peertest/lock/owner 2>/dev/null)); not building"; exit 3; }
+    else
+      echo "the peer test centre's nightly drill is running ($owner); try again after it (a few minutes), or stop it: ONDEN_STOP_NIGHTLY=1 scripts/deploy-vps.sh build …"; exit 3
+    fi ;;
+esac
 keep_rollback 1
 echo "rollback sets kept for this build: $(docker images 'onden-vps-backend' --format '{{.Tag}}' | grep '^before-' | tr '\n' ' ')"
 used=$(df --output=pcent / | tail -1 | tr -dc 0-9)
@@ -233,10 +255,44 @@ status() {
     docker images "onden-vps-*" --format "{{.Repository}}:{{.Tag}}  {{.CreatedSince}}" | grep -E ":(pre|before|broken)-" | sort'
 }
 
+# The peer test centre's nightly drill (docs/agents/peer-test-centre.md「每夜演練」) restores production's newest backup every
+# night and runs the join dry run and the restore drill on it with sync/next's code. Printed before every build and switch;
+# a --backend switch stops here when the last night FAILED (a script found problems in the data: exit 1; a broken drill is ERROR
+# and never reaches LAST), that result is at most NIGHTLY_GATE_DAYS (3) days old, AND the commit being deployed contains the code
+# that failed (the nightly code is its ancestor): the backend's migrations and join code are what those drills exercise. Any other
+# case (older, other code, a commit this checkout does not have) is printed loudly and goes on.
+# ONDEN_IGNORE_NIGHTLY=1 goes on anyway (the commit fixes what failed, or the failure is not in what ships; say so in the deploy log).
+nightly_gate() { # print | gate   (after resolve: $sha is the commit being deployed)
+  local out last attempt
+  out=$(vps 'cat /srv/onden-peertest/reports/LAST 2>/dev/null; echo "--"; cat /srv/onden-peertest/reports/LAST-ATTEMPT 2>/dev/null' || true)
+  last=$(sed -n '1{/^--$/!p}' <<< "$out"); attempt=$(sed -n '/^--$/,$p' <<< "$out" | sed 1d)
+  if [ -z "$last" ]; then echo "nightly drill: no result yet"; return 0; fi
+  echo "nightly drill: $last"
+  [ -z "$attempt" ] || [ "$attempt" = "$last" ] || echo "  newest attempt: $attempt"
+  local days code n max=${NIGHTLY_GATE_DAYS:-3}
+  days=$(( ( $(date +%s) - $(date -d "${last%% *}" +%s) ) / 86400 ))
+  [ "$days" -le 1 ] || echo "  !! the last result is $days days old (scripts/peer-test-centre.sh status)"
+  code=$(sed -n 's/.* code=\([0-9a-f]*\).*/\1/p' <<< "$last")
+  if n=$(git -C "$REPO" rev-list --count "$code..origin/sync/next" 2>/dev/null); then echo "  its code ${code:0:12} is $n commits behind origin/sync/next"; fi
+  case "$last" in *" result=FAIL "*) ;; *) return 0 ;; esac
+  [ "$1" = gate ] && [ "$svcs" != frontend ] || return 0
+  if [ "$days" -gt "$max" ]; then
+    echo "  !! the last night FAILED, but $days days ago (more than $max): not stopping this deploy. Run one: scripts/peer-test-centre.sh nightly"; return 0
+  fi
+  if ! git -C "$REPO" cat-file -e "$code^{commit}" 2> /dev/null; then
+    echo "  !! the last night FAILED with code ${code:0:12}, which this checkout does not have (git fetch?): cannot tell whether $sha contains it; not stopping"; return 0
+  fi
+  if ! git -C "$REPO" merge-base --is-ancestor "$code" "$sha"; then
+    echo "  !! the last night FAILED with code ${code:0:12}, which ${sha:0:12} does not contain: not stopping (read it: scripts/peer-test-centre.sh report)"; return 0
+  fi
+  [ "${ONDEN_IGNORE_NIGHTLY:-}" = 1 ] && { echo "  !! ONDEN_IGNORE_NIGHTLY=1: switching the backend after a failed nightly drill (write why in the deploy-log row)"; return 0; }
+  die "the last nightly drill FAILED on production's data with code ${code:0:12}, which ${sha:0:12} contains (scripts/peer-test-centre.sh report). A --backend switch waits for a passing night (scripts/peer-test-centre.sh nightly-code ${sha:0:12}, then nightly), or: ONDEN_IGNORE_NIGHTLY=1 with the reason in the deploy-log row"
+}
+
 case "$cmd" in
-  build) resolve; build ;;
-  switch) resolve; switch ;;
-  deploy) resolve; build; switch ;;
+  build) resolve; nightly_gate print; build ;;
+  switch) resolve; nightly_gate gate; switch ;;
+  deploy) resolve; nightly_gate gate; build; switch ;;
   rollback) rollback ;;
   status) status ;;
   *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;

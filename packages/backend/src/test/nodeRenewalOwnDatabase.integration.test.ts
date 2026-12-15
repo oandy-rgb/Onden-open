@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { allowUnstampedWrite, q, withTransaction } from "../db.js";
-import { haveOfAll } from "../spine/stampedBundle.js";
+import { HISTORY_LABEL, haveOfAll } from "../spine/stampedBundle.js";
 import { seedQ } from "./helpers/seedQ.js";
 
 const anyTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -40,7 +40,7 @@ describe.skipIf(!anyTestDb)("the renewal on this process's own database (real Po
       expect(r.new_node_id).not.toBe(idBefore);
       expect(await stampsOf()).toEqual(stamps);
       expect(await clockOf()).toEqual({ ...clock, next_seq: "1" });
-      expect((await q(`SELECT vouched_by, have FROM sync_origins WHERE workspace_id = $1 AND origin = $2`, [ws, idBefore])).rows).toEqual([{ vouched_by: "self-restore", have: haveOfAll(4) }]);
+      expect((await q(`SELECT vouched_by, have FROM sync_origins WHERE workspace_id = $1 AND origin = $2`, [ws, idBefore])).rows).toEqual([{ vouched_by: "self-restore", have: { ...haveOfAll(4), [HISTORY_LABEL]: 4 } }]);
       await q(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1, 'manual', 'content', 'after', 'renewal-after', '')`, [ws]);
       const next = (await q<{ origin: string; seq: string; hlc_wall: string; hlc_counter: number }>(`SELECT origin, seq::text, hlc_wall::text, hlc_counter FROM sync_stamps WHERE workspace_id = $1 AND origin <> $2 AND origin <> 'genesis'`, [ws, idBefore])).rows;
       expect(next.length).toBeGreaterThan(0);

@@ -23,8 +23,9 @@ export type RescueItem = { kind: "title"; title: string } | { kind: "body"; prev
 /** The rows that hung on the note and come with it: how many tags, values, places on a board, other. */
 export type RescueWith = { kind: "tag" | "value" | "card" | "other"; count: number };
 /** GET /api/history/rescues: a note deleted for good while another device was still writing it, and what those writes were. `id` is for the actions only
- *  (POST /api/history/rescues/:id/save, /dismiss), never shown. `title`: the rescued title, null when none was rescued. */
-export type RescueRow = { id: string; title: string | null; deleted_at: string; items: RescueItem[]; with: RescueWith[] };
+ *  (POST /api/history/rescues/:id/save, /dismiss, /put-back-into-day), never shown. `title`: the rescued title, null when none was rescued. `day`: the date
+ *  (YYYY-MM-DD) when the note is the reader's own day note of that day and has lines to put back (the row then offers 「放回 <那一天> 的日記」), else null. */
+export type RescueRow = { id: string; title: string | null; deleted_at: string; items: RescueItem[]; with: RescueWith[]; day: string | null };
 
 export type NoteStatus = "same" | "changed" | "deleted_since" | "created_since";
 

@@ -241,8 +241,10 @@ async function exchangeBeforeClosing(): Promise<void> {
   if (typeof beforeClosing === "object") log.info("peer", "the exchange before closing took longer than it may; the next start sends what is left", {});
 }
 
-// Closing the database (dbClose.ts): the exchange before closing, while a schedule runs in this process (a desktop's backend).
+// Closing the database (dbClose.ts): the exchange before closing, while a schedule runs in this process (a desktop's backend). Its one job is owed
+// until closing starts it: work closing starts, not work left running (`startedByClosing`).
 onBeforePoolEnd("peer-exchange-before-closing", {
+  startedByClosing: true,
   pending: () => {
     if (schedule === null || beforeClosing === "done") return 0;
     return beforeClosing === "owed" || beforeClosing.until > Date.now() ? 1 : 0;

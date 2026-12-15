@@ -32,7 +32,6 @@ import { PUBLISHED_KEY, isWritableAttributeKey } from "../services/systemAttribu
 import { dropParentSiteDefaultMark, siteAttributesOf } from "../services/siteDefault.js";
 import { publicSite } from "../services/publicSite.js";
 import { purgeDeleted, purgePreview, trashNodeWithTaskLine, undeleteNodeWithTaskLine } from "../services/nodeTrash.js";
-import { putBackIntoDayNote } from "../services/dayNotes.js";
 import { CodedStatusError } from "../statusError.js";
 import { promoteNode } from "../services/nodePromote.js";
 import { expandChildNote, moveBlockToChildNote, moveSelectionToChildNote, type BlockChildResult } from "../services/blockChildNote.js";
@@ -210,19 +209,6 @@ router.post("/:id/purge", async (c) => {
   const id = z.string().uuid().parse(c.req.param("id"));
   const result = await purgeDeleted(requireActor(c.get("actor")), await getWorkspaceId(), id, { expected: input.expected_ids });
   return c.json(result);
-});
-
-// The rescue list's 「放回 <那一天> 的日記」 (services/dayNotes.ts putBackIntoDayNote): `:id` is the day note a device deleted for good while another,
-// which had not heard of it, wrote in that day; {date, lines} are the day and the rescued lines. They go into that day's note (made again under the same id
-// when it is not open). 200 {result: "put_back"}; 409 not_a_day_note (`:id` is not that day's note in the person's own space) or no_day_note (no day note
-// and the 日記 module is off).
-router.post("/:id/put-back-into-day", async (c) => {
-  const id = uuidParam(c, "id");
-  const input = await parseBody(c, z.object({ date: z.string().max(10), lines: z.string().min(1).max(NODE_MARKDOWN_MAX) }));
-  const result = await putBackIntoDayNote(requireActor(c.get("actor")), await getWorkspaceId(), { noteId: id, date: input.date, lines: input.lines });
-  if (result === "not_a_day_note") throw new CodedStatusError(409, "not_a_day_note", "this is not the day note of that day in your own space");
-  if (result === "nowhere") throw new CodedStatusError(409, "no_day_note", "there is no day note to put the lines in, and day notes are off");
-  return c.json({ result });
 });
 
 // A block of a note into a child note, and back (services/blockChildNote.ts):

@@ -6,7 +6,8 @@
 //   3. a person's next save of the shown text: one head left, here and, after the exchange, there;
 //   4. the view is pure: worked out twice it writes the same rows and no unit; dropped and worked out again for the whole workspace, the same rows byte for byte;
 //   5. the sending side never reads it: a change bundle and a snapshot read the same pages whatever the projection holds; a node that joined by snapshot
-//      before the heads diverged works it out the same (it keeps the text a bundle replaced); one that joins after does not yet (pinned, it.fails);
+//      before the heads diverged works it out the same (it keeps the text a bundle replaced); so does one that joins after: the snapshot's history part
+//      carries the texts the live heads name as their base (spine/historyLayer.ts THE BASES), a merged view named by no version included;
 //   6. three nodes, three heads, relayed: the same text on all three;
 //   7. every reader reads the shown text: a link only the losing head has keeps its edge when its target is made afterwards (the link index and relinkTarget
 //      read the shown text); a task line only the losing head has is ticked when its task is completed; a second round of writes made over the merged view
@@ -28,6 +29,8 @@ import { exchange, peerStateOf, threePeers, type Peer } from "./helpers/stampedB
 import { anchorsForSaveOver, refreshShownBodies, shownBlocksOf } from "../services/shownBody.js";
 import { searchNodes } from "../services/nodeSearch.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
+import { readHave } from "../spine/stampedBundle.js";
+import { receiveChangeBundle } from "../spine/stampedImport.js";
 import { readStampedPages } from "../services/stampedSnapshot.js";
 import { sha256Hex } from "../utils.js";
 import { withTransaction } from "../db.js";
@@ -142,10 +145,10 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     void c;
   }, 600_000);
 
-  // A known limit, pinned (it.fails turns red the day it holds): a node that joins by snapshot AFTER the heads diverged never held the text they were made from
-  // (a snapshot carries the heads, not older versions; old versions travel with the history layer, not done). It shows the newer head unmerged and lists a
-  // conflict, while the nodes that held the base show the merge, until a person saves the note once (one head again everywhere).
-  it.fails("a node that joins by snapshot after the heads diverged shows the same merged text (it never held their base: not yet)", async () => {
+  // A node that joins by snapshot AFTER the heads diverged never held the text they were made from: the snapshot's history part carries it (every text a live
+  // body head names as its base, spine/historyLayer.ts THE BASES), and what the note shows is worked out again once it is in (services/stampedJoin.ts
+  // applyJoinPage). Twice: over BASE (a version's content too), then a second round over the merged view M, which no version names (M is held as a blob only).
+  it("a node that joins by snapshot after the heads diverged shows the same merged text (the snapshot carries their base)", async () => {
     const { peers, id } = await world();
     const [a, b] = peers as [Peer, Peer];
     await save(a, id, edit("First", "First, by A."), BASE);
@@ -154,7 +157,128 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     const d = await openNode("d");
     open.push(d);
     await fillFrom(d, a, await capture(a.node, a));
-    expect(await loaded({ ...a, name: "D", node: d }, id)).toBe(await loaded(a, id));
+    const dPeer: Peer = { ...a, name: "D", node: d };
+    expect(await loaded(dPeer, id)).toBe(await loaded(a, id));
+    expect((await projection(dPeer)).map((r) => [r.kind, r.markdown])).toEqual((await projection(a)).map((r) => [r.kind, r.markdown]));
+
+    // the second round: both write over the merged view M, and a node E joins after: its base M is a text no version names
+    await exchange(a, b);
+    const m = await loaded(a, id);
+    expect(await loaded(b, id)).toBe(m);
+    await save(a, id, m.replace("Second paragraph.", "Second, by A again."), m);
+    await save(b, id, m.replace("First, by A.", "First, by A, then B."), m);
+    await exchange(b, a);
+    const want = "# Plan\n\nFirst, by A, then B.\n\nSecond, by A again.\n\nThird, by B.\n";
+    expect(await loaded(a, id)).toBe(want);
+    expect(await on(a, async () => (await q(`SELECT 1 FROM note_versions WHERE note_id = $1 AND content_hash = $2`, [id, sha256Hex(m)])).rows.length)).toBe(0);
+    const e = await openNode("e");
+    open.push(e);
+    const cap = await capture(a.node, a);
+    const bases = cap.history!.pages.flatMap((p) => p.items.flatMap((i) => (i.kind === "blob" && i.base ? [i.hash] : [])));
+    expect(bases).toContain(sha256Hex(m));
+    await fillFrom(e, a, cap);
+    expect(await loaded({ ...a, name: "E", node: e }, id)).toBe(want);
+    // relayed: G joins from E. E never worked M out and no version of E names it; E holds M only as a base it received for this note (the tie
+    // spine/stampedImport.ts tieReceivedBases records), so E sends it on, and G shows the same merged text
+    const ePeer: Peer = { ...a, name: "E", node: e };
+    const g = await openNode("g");
+    open.push(g);
+    const fromE = await capture(e, a);
+    await fillFrom(g, a, fromE);
+    expect(await loaded({ ...a, name: "G", node: g }, id)).toBe(want);
+    expect(fromE.history!.pages.flatMap((p) => p.items.flatMap((i) => (i.kind === "blob" && i.base ? [i.hash] : [])))).toContain(sha256Hex(m));
+    expect(await on(ePeer, async () => (await q(`SELECT 1 FROM note_base_links WHERE note_id = $1 AND hash = $2`, [id, sha256Hex(m)])).rows.length)).toBe(1);
+    // the digest counts the bases: the same file with M's item taken out of its page does not complete (and E's twin F shows the newer head unmerged)
+    const f = await openNode("f");
+    open.push(f);
+    const without = { ...cap, history: { ...cap.history!, pages: cap.history!.pages.map((p) => ({ ...p, items: p.items.filter((i) => !(i.kind === "blob" && i.hash === sha256Hex(m))) })) } };
+    await expect(fillFrom(f, a, without)).rejects.toMatchObject({ code: "join_history_digest_mismatch" });
+    expect(await loaded({ ...a, name: "F", node: f }, id)).not.toBe(want);
+  }, 600_000);
+
+  // The same by change bundle: a node that takes the note for the first time after its heads diverged over a merged view M (a base no version names) is sent M
+  // with the heads (spine/stampedBundle.ts, the bases of the body heads it sends: spine/historyLayer.ts THE BASES), before the rows are worked out.
+  it.each(["in one piece", "in segments"] as const)("a node that takes the note by bundle (%s) only after its heads diverged over a merged view shows the same merged text (the bundle carries the base)", async (how) => {
+    const peers = await threePeers(open);
+    const [a, b, c] = peers as [Peer, Peer, Peer];
+    const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Plan", markdown: BASE, space_id: a.space })) as { id?: string; node?: { id: string } };
+    const id = made.id ?? made.node!.id;
+    await exchange(a, b);
+    await save(a, id, edit("First", "First, by A."), BASE);
+    await save(b, id, edit("Third", "Third, by B."), BASE);
+    await exchange(a, b);
+    await exchange(b, a);
+    const m = await loaded(a, id);
+    await save(a, id, m.replace("Second paragraph.", "Second, by A again."), m);
+    await save(b, id, m.replace("First, by A.", "First, by A, then B."), m);
+    await exchange(b, a);
+    const want = "# Plan\n\nFirst, by A, then B.\n\nSecond, by A again.\n\nThird, by B.\n";
+    expect(await loaded(a, id)).toBe(want);
+    // C never held the note: it comes with its two heads, both written over M
+    expect(await on(c, async () => (await q(`SELECT 1 FROM blobs WHERE hash = $1`, [sha256Hex(m)])).rows.length)).toBe(0);
+    if (how === "in one piece") await exchange(a, c);
+    else {
+      // through the inbox (spine/stampedImport.ts receiveChangeBundle), a few rows a segment: the base is stored when the bundle is planned, before any segment
+      const have = await on(c, () => readHave(c.ws));
+      const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000 })))) as Awaited<ReturnType<typeof readChangeBundle>>;
+      await on(c, () => receiveChangeBundle(c.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 } }));
+    }
+    expect(await loaded(c, id)).toBe(want);
+    expect((await projection(c)).map((r) => [r.kind, r.markdown])).toEqual((await projection(a)).map((r) => [r.kind, r.markdown]));
+  }, 600_000);
+
+  // A head's `meta.base` is the word of the device that wrote it, and blobs is one table for the whole server. A device that knows the hash of a text it
+  // cannot read names it as the base of its head: the hub merges over it (that shows nothing of it: shownBody.ts baseTextOf), and sends it on only when the
+  // hub ties the text to the note (spine/historyLayer.ts TIED TO ITS NOTE). So neither a text only another workspace holds nor another note's text goes as this note's
+  // base, in a snapshot or in a change bundle.
+  it("a head whose base names an unrelated text (another workspace's, another note's) does not get that text sent, by snapshot or by bundle", async () => {
+    const { peers, id } = await world();
+    const [a, b, c] = peers as [Peer, Peer, Peer];
+    const elsewhere = "# Salary review\n\nOnly another workspace holds this text.\n";
+    await on(a, () => q(`INSERT INTO blobs (hash, content, size_bytes) VALUES ($1, $2, $3) ON CONFLICT (hash) DO NOTHING`, [sha256Hex(elsewhere), elsewhere, Buffer.byteLength(elsewhere)]));
+    const other = "# Other\n\nAnother note's own text.\n";
+    const otherId = ((await on(a, () => a.call("POST", "/api/nodes", { title: "Other", markdown: other, space_id: a.space }))) as { id?: string; node?: { id: string } });
+    const second = ((await on(a, () => a.call("POST", "/api/nodes", { title: "Plan 2", markdown: BASE, space_id: a.space }))) as { id?: string; node?: { id: string } });
+    const id2 = second.id ?? second.node!.id;
+    expect(otherId.id ?? otherId.node?.id).toBeTruthy();
+    await exchange(a, b);
+    // both write, then B's device names the unrelated text as the base of its head (on the stamp, as the writer records it)
+    const naming = async (p: Peer, note: string, text: string, named: string) => {
+      await save(p, note, text, BASE);
+      await on(p, () => q(`UPDATE sync_stamps SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('base', $3::text)
+                            WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [p.ws, note, sha256Hex(named)]));
+    };
+    // B first, so on the hub B's are the heads that wait beside A's newer ones (sync_stamp_heads, where a snapshot finds the bases)
+    await naming(b, id, edit("Third", "Third, by B."), elsewhere);
+    await naming(b, id2, edit("Third", "Third, by B."), other);
+    await save(a, id, edit("First", "First, by A."), BASE);
+    await save(a, id2, edit("First", "First, by A."), BASE);
+    await exchange(b, a);
+    // the hub took both heads and their word: a live head of each note names the unrelated text, and it holds both texts
+    const named = await on(a, async () => (await q<{ base: string }>(
+      `SELECT DISTINCT meta->>'base' AS base FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = 'body' AND row_key = ANY($2::text[])`,
+      [a.ws, [id, id2]])).rows.map((r) => r.base));
+    expect(named).toEqual(expect.arrayContaining([sha256Hex(elsewhere), sha256Hex(other)]));
+    const cap = await capture(a.node, a);
+    const sent = JSON.stringify(cap);
+    expect(sent.includes("Only another workspace holds this text."), "the other workspace's text is in the file").toBe(false);
+    const bases = cap.history!.pages.flatMap((p) => p.items.flatMap((i) => (i.kind === "blob" && i.base ? [i.hash] : [])));
+    expect(bases).not.toContain(sha256Hex(elsewhere));
+    expect(bases).not.toContain(sha256Hex(other));
+    // and the file is whole: a node that joins from it completes, and shows what the hub shows
+    const e = await openNode("e");
+    open.push(e);
+    await fillFrom(e, a, cap);
+    expect(await loaded({ ...a, name: "E", node: e }, id)).toBe(await loaded(a, id));
+    // by change bundle (spine/historyLayer.ts bodyBasesOf): C, which took both notes before, is sent the new heads, neither text as a base; and takes it
+    const have = await on(c, () => readHave(c.ws));
+    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have)))) as Awaited<ReturnType<typeof readChangeBundle>>;
+    expect(JSON.stringify(pages).includes("Only another workspace holds this text."), "the other workspace's text is in the bundle").toBe(false);
+    const bundleBases = pages.flatMap((p) => p.history.flatMap((i) => (i.kind === "blob" && i.base ? [i.hash] : [])));
+    expect(bundleBases).not.toContain(sha256Hex(elsewhere));
+    expect(bundleBases).not.toContain(sha256Hex(other));
+    await on(c, () => receiveChangeBundle(c.ws, pages));
+    expect(await bodyHeads(c, id)).toBeGreaterThan(0);
   }, 600_000);
 
   it("2, 3: the same paragraph: a conflict shown by the rule on both; a person's next save of the shown text leaves one head, there too", async () => {

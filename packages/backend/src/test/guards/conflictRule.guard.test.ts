@@ -1,6 +1,7 @@
 // The tables whose units keep only the later of two writes that had not seen each other (spine/stampedMerge/dbUnits.ts RowSource `conflicts: "later-wins"`,
-// unit.ts settleHeads), and the single units that do so in a table whose other units keep every head (`conflicts: { <field>: "later-wins" }`). Such a unit drops the
-// losing write on every node: nobody can be shown it, and nothing is stored in sync_stamp_heads for it. A table or a unit goes on these lists only with the owner's
+// unit.ts settleHeads), and the single units that do so in a table whose other units keep every head (`conflicts: { <field>: "later-wins" }`). Such a table drops the
+// losing write on every node: nobody can be shown it, and nothing is stored in sync_stamp_heads for it; such a unit keeps it stored for its note's rescue but never
+// shows it (unit.ts keptHeads). A table or a unit goes on these lists only with the owner's
 // agreement (a link to it in the commit, as scripts/ratchetLib.mjs reads a `ratchet-override:`; for a new list, the decision it names), and only when no person has
 // to judge which of two contradicting writes is right. The lists only shrink.
 import { describe, expect, it } from "vitest";

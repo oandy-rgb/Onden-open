@@ -26,7 +26,7 @@ theorem dead_of_inSeen {S : State} {g d} (h : inSeen S g d) : dead S g := by
   unfold dead; rw [← hl]; exact le_life he
 
 /-- 定理 5a：刪的人看過的寫入，不在任何檢視裡。 -/
-theorem seen_is_gone (S : State) (c : Cell) (h : inSeen S c.gen c.dot) :
+theorem seen_is_gone (S : State) (c : Cell) (h : inSeen S c.gen (c.dot, c.unit)) :
     (∀ u, c ∉ heads S u) ∧ c ∉ rescue S ∧ c ∉ pending S := by
   have hgone : c ∉ (norm S).cells := fun hc =>
     (mem_norm_cells.mp hc).2.2 ⟨dead_of_inSeen h, Or.inl h⟩
@@ -35,7 +35,7 @@ theorem seen_is_gone (S : State) (c : Cell) (h : inSeen S c.gen c.dot) :
 
 /-- 定理 5b：刪的人沒看過、沒被同一欄位更新的寫入蓋掉、人也沒處理過這一格的寫入，一定在救回清單裡。 -/
 theorem unseen_is_rescued (S : State) (c : Cell) (hc : c ∈ S.cells) (hdead : dead S c.gen)
-    (hns : ¬ inSeen S c.gen c.dot) (hnd : ¬ dismissed S (c.dot, c.unit))
+    (hns : ¬ inSeen S c.gen (c.dot, c.unit)) (hnd : ¬ dismissed S (c.dot, c.unit))
     (hnsup : ¬ superseded S c) : c ∈ rescue S := by
   refine List.mem_filter.mpr ⟨mem_norm_cells.mpr ⟨hc, hnsup, ?_⟩, by simpa using hdead⟩
   rintro ⟨_, h | h⟩

@@ -11,7 +11,7 @@
 import { DEVICE_FILE_PATH } from "@onden/markdown/contract";
 import type { SnapshotReadiness } from "../deviceFile";
 import {
-  api, apiFetch, nodeNeedsBody, postRead, postReadResponse,
+  api, apiFetch, ApiError, nodeNeedsBody, postRead, postReadResponse,
   type Bootstrap, type ContentNode, type InboxEvent, type InboxFacets, type InboxGroup,
   type NodeAttribute, type PendingApproval,
 } from "../api";
@@ -178,9 +178,13 @@ const workspace = {
   snapshotReadiness: () => api<SnapshotReadiness>(`${DEVICE_FILE_PATH}/readiness`),
   /** Whether this database is waiting to take another device's notes (backend services/stampedJoin.ts databaseJoinReadiness, its `waiting`): a host here offers a join and
    *  nothing of the person's is in it yet. While it is, the app makes nothing on its own (no today's note on landing, no first-open marks), so the join
-   *  stays possible. Any failure (offline, not the owner) answers false: everything is made as before.
+   *  stays possible. While a join RUNS it waits too (readiness `join_in_progress`, or a request refused with `workspace_joining` before the snapshot's workspace is
+   *  in): a write made then lands in the empty database again if that join fails, and the next try is refused as not empty (the owner's 2026-12-14 join). Any other
+   *  failure (offline, not the owner) answers false: everything is made as before.
    *    if (!(await reads.workspace.waitingForJoin())) await openDailyNote({ announce: false }) */
-  waitingForJoin: (): Promise<boolean> => workspace.snapshotReadiness().then((r) => r.ready && r.waiting, () => false),
+  waitingForJoin: (): Promise<boolean> => workspace.snapshotReadiness().then(
+    (r) => (r.ready ? r.waiting : r.code === "join_in_progress"),
+    (error: unknown) => error instanceof ApiError && error.code === "workspace_joining"),
   /** The notes two devices changed without seeing each other (backend services/noteConflicts.ts): readable live notes only, by title. */
   noteConflicts: <T>() => api<{ notes: T[] }>("/api/sync/conflicts").then((r) => r.notes),
   /** A structured query block's rows; the raw response, so the caller can

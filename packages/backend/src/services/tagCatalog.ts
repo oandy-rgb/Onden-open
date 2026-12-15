@@ -8,6 +8,7 @@ import { isViewLayout } from "./viewLayouts.js";
 import { liveNodeSql, liveTagNodeSql } from "../spine/nodeSql.js";
 import { blockQuerySql } from "./blockNodes.js";
 import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
+import { withShownTagNames } from "./tagShownNames.js";
 
 type AbilityColumns = { id: string; parent_id?: string | null; schema_module?: unknown; schema_extends?: unknown; schema_behaviour?: unknown; schema_fields?: unknown };
 
@@ -126,7 +127,10 @@ export async function readTagCatalog(actor: ActorCtx | null, workspaceId: string
           GROUP BY bt.tag_id
        ) bc ON bc.tag_id = n.id
       WHERE n.workspace_id=$1 AND ${liveTagNodeSql("n")} AND ${tagScope}
-      ORDER BY n.title`, params,
+      ORDER BY n.title, n.id`, params,
   );
-  return withTagAbilities(result.rows as Array<AbilityColumns>, await functionIndex(actor, workspaceId));
+  // the name each tag is SHOWN under (tagShownNames.ts): where a merge left two live tags of one name under one parent, the later one is 「name (2)」;
+  // the client matches a written `#name` against these names offline (frontend lib/data/tagPaths.ts findTagIdByPath)
+  const named = await withShownTagNames(workspaceId, result.rows as Array<AbilityColumns & { id: string; name: string }>);
+  return withTagAbilities(named, await functionIndex(actor, workspaceId));
 }

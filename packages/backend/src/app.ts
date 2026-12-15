@@ -30,7 +30,7 @@ import edgesRouter from "./routes/edges.js";
 import syncRouter from "./routes/sync.js";
 import bootstrapRouter from "./routes/bootstrap.js";
 import workspaceRouter from "./routes/workspace.js";
-import stampedSnapshotRouter from "./routes/stampedSnapshot.js";
+import stampedSnapshotRouter, { readinessBeforeSession } from "./routes/stampedSnapshot.js";
 import freshProofRouter from "./routes/freshProof.js";
 import manifestsRouter from "./routes/manifests.js";
 import versionsRouter from "./routes/versions.js";
@@ -255,6 +255,10 @@ const PUBLIC_PATHS = new Set(["/health", "/api/site"]);
 // (services/peerAdmission.ts centreNode, §3.6): public only while the own-node transport is on.
 const PEER_PUBLIC_PATHS = new Set(["/api/peer/pair/request", "/api/peer/pair/collect", "/api/peer/node"]);
 const isPublicPath = (path: string) => PUBLIC_PATHS.has(path) || (PEER_PUBLIC_PATHS.has(path) && peerTransportOn());
+// While a join runs, the person a session signs in as is not in the database (the empty database's person went with its shell; the snapshot's is linked to
+// the sign-in only when the join is done), so resolving the session fails. The readiness answer is the one thing a page must still get then, and it is the
+// same for anyone (services/stampedSnapshotStream.ts snapshotReadiness): given here, before the session is looked at. Any other time the route answers.
+app.get("/api/snapshot/readiness", readinessBeforeSession);
 app.use("*", async (c, next) => {
   if (c.req.path.startsWith("/api/auth/")) return next();
   // An added device (the bearer middleware above confined it to /api/peer/): no actor, ever. routes/peer.ts reads `peer`.

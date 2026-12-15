@@ -1,0 +1,16 @@
+# The peer test centre's nightly drill (docs/agents/peer-test-centre.md「每夜演練」): a systemd USER unit of oandy on oandy-vps,
+# installed by scripts/peer-test-centre.sh nightly-install into ~/.config/systemd/user, started by onden-peertest-nightly.timer.
+# The limits here cover this script and the docker clients it starts; the containers themselves are capped by docker run
+# (nightly.sh, node-in-docker.sh): they live in dockerd's cgroup, not in this one.
+[Unit]
+Description=Onden peer test centre: nightly dry-run join and restore drill on the newest production backup
+
+[Service]
+Type=oneshot
+ExecStart=/run/current-system/sw/bin/bash /srv/onden-peertest/nightly/nightly.sh run
+ExecStopPost=/run/current-system/sw/bin/bash /srv/onden-peertest/nightly/nightly.sh cleanup
+Nice=10
+IOSchedulingClass=idle
+CPUWeight=20
+MemoryMax=1G
+TimeoutStartSec=4h

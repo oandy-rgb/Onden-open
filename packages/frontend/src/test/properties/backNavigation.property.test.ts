@@ -726,3 +726,17 @@ describe("removing and re-adding 「內容」, then Back (nightly 2026-11-22)", 
     expect(await runCommands(true, [OpenNote(0), FollowLink(2), RemoveContentTab(2), OpenNote(0), AddContentTabBack(2), OnScreenBack(), Escape()], true)).toEqual([]);
   });
 });
+
+// 隨機測試每晚新發現（2026-11-30，種子 144158410）：已由 #2122（fix/back-after-tab-readd）修好，現為一般測試，防止再壞。
+// 破壞的不變條件：Back／畫面上的返回要回到前一頁，且模型與實際回溯棧一致（問題清單應為空）。
+// 反例：移除某篇筆記的「內容」分頁後，再加回、前進或刪除該筆記，之後的回溯棧與模型錯位（與 2026-11-22 同一族，但繞過了預設的避開規則）。
+// 可能原因：移除／加回「內容」分頁改了網址歷史項目，之後的回溯棧與模型錯位。
+// 重現：PROPS_SEED=144158410 PROPS_RUNS=2000 npx vitest run src/test/properties/backNavigation.property.test.ts
+describe("what the nightly run found on 2026-11-30 (fixed by #2122)", () => {
+  it("nightly 2026-11-30 seed 144158410 (desktop): removing, re-adding the content tab and going Back leaves the stack out of step", async () => {
+    expect(await runCommands(false, [OpenSearchResult(3), OpenNote(0), Back(), RemoveContentTab(3), Forward(), AddContentTabBack(3), Back(), RemoveContentTab(0)])).toEqual([]);
+  });
+  it("nightly 2026-11-30 seed 144158410 (phone): removing the content tab, deleting the open note, Back, Forward, then a link leaves the stack out of step", async () => {
+    expect(await runCommands(true, [OpenNote(1), FollowLink(0), RemoveContentTab(0), DeleteOpen(), Back(), Forward(), FollowLink(0)])).toEqual([]);
+  });
+});

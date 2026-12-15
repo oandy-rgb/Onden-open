@@ -17,6 +17,8 @@ import { initialInfoTab, pickedInfoTab } from "../lib/infoPanel";
 import type { NodeEdge } from "../lib/api";
 import { activeHeadingIndex, extractHeadings } from "../lib/noteOutline";
 import { useWorkspacePanes } from "../hooks/useWorkspacePanes";
+import { SIDE_PANELS } from "../settings/sidePanels";
+import { writeValue } from "../settings/useOption";
 import { loadNoteFunctionModules } from "./helpers/noteFunctionModules";
 // The info panel asks for its modules' files with import() as it mounts; they are loaded first so that no test ends while one is still on its way.
 await loadNoteFunctionModules();
@@ -486,7 +488,34 @@ describe("the panel at each window width (notes page)", () => {
     renderTopbar({ pressed: result.current.inspectorVisible, onToggle: result.current.toggleInspector });
     expect(screen.getByRole("button", { name: "Info" })).toHaveAttribute("aria-pressed", "false");
   });
-  it("focus mode: the Info button leaves focus mode and opens the panel (sidebar returns too)", () => {
+  it("auto swaps sides, remembers the last choice, and restores both when space returns", () => {
+    const first = panes(1100);
+    act(() => first.result.current.toggleSidebar());
+    first.unmount();
+    const { result } = panes(1100);
+    const visible = () => [result.current.sidebarVisible, result.current.inspectorVisible];
+    expect(visible()).toEqual([true, false]);
+    act(() => { width(1500); window.dispatchEvent(new Event("resize")); });
+    expect(visible()).toEqual([true, true]);
+    act(() => { width(1100); window.dispatchEvent(new Event("resize")); });
+    expect(visible()).toEqual([true, false]);
+    act(() => result.current.toggleInspector());
+    expect(visible()).toEqual([false, true]);
+    act(() => result.current.toggleInspector());
+    expect(visible()).toEqual([false, false]);
+  });
+  it("applies the device setting immediately and after reopening", () => {
+    const first = panes(1100);
+    act(() => writeValue(SIDE_PANELS, "both"));
+    expect(first.result.current.sidebarVisible && first.result.current.inspectorVisible).toBe(true);
+    first.unmount();
+    const { result } = panes(1100);
+    expect(result.current.sidebarVisible && result.current.inspectorVisible).toBe(true);
+    act(() => { width(1600); window.dispatchEvent(new Event("resize")); });
+    act(() => writeValue(SIDE_PANELS, "single"));
+    expect([result.current.sidebarVisible, result.current.inspectorVisible]).toEqual([false, true]);
+  });
+  it("focus mode: the Info button leaves focus mode and opens the panel", () => {
     const { result } = panes(1100);
     act(() => result.current.setFocusMode(true));
     expect(result.current.inspectorVisible).toBe(false);

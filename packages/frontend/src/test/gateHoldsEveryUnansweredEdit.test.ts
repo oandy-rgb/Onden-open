@@ -30,6 +30,20 @@ vi.mock("../lib/fileSystemStorage", () => ({
   getStoragePref: vi.fn(() => "opfs"), getStoredDirHandle: vi.fn(async () => null), requestDirPermission: vi.fn(async () => false),
   readDbFromDir: vi.fn(async () => null), writeDbToDir: vi.fn(async () => {}),
 }));
+// Between the server's answer and the write's end, an accepted attribute save loads and runs the refused-copy check
+// (writeRecovery.settleAcceptedSave): in the app a chunk fetch and a storage removal, in vitest a module load whose
+// time depends on the machine and on which test loaded it first. Made slow here on every save, so a step that counts
+// timer ticks after an answer instead of awaiting the write fails on every run and in every order.
+vi.mock("../lib/data/refusedValueSettle", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/data/refusedValueSettle")>();
+  return {
+    ...real,
+    dropRefusedCopies: async (path: string, value: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return real.dropRefusedCopies(path, value);
+    },
+  };
+});
 
 import { ApiError, type Bootstrap } from "../lib/api";
 import type { AppliedSyncDelta } from "../lib/localDb";
@@ -49,9 +63,24 @@ world.onResponse = (path, init, response) => responses.listener?.(path, init, re
 world.makeApiError = (status) => new ApiError(status, JSON.stringify({ error: "x" }));
 bindAccountStorage("u", "");
 
-/** Let the writers' answer handling and the engine's awaits run (real timers: a pass has read deadlines). */
+/** Let a write reach the server, and the engine's awaits run (real timers: a pass has read deadlines). Not how a write's
+ *  answer is waited for: that is the write's own end (`answered`), whatever steps the answer takes. */
 async function settle(): Promise<void> {
   for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** The writes this test made that have not ended, oldest first. Every write here is on one lane (one row), so the one
+ *  out at the server is always the oldest. */
+let writes: Promise<unknown>[] = [];
+const quiet = (write: Promise<unknown>) => { writes.push(write.catch(() => {})); };
+
+/** The server answers (`respond`: deliver, refuse, or the function applyNow gave) the write that is out, and the test
+ *  waits for that write to end — the answer's steps (the refused-copy check, the store and local copy) are its own. */
+async function answered(respond: (request: (typeof world.inflight)[number] | undefined) => void): Promise<void> {
+  const write = writes.shift();
+  respond(world.inflight[0]);
+  await write;
+  await settle();
 }
 
 function open(): void {
@@ -68,6 +97,7 @@ function open(): void {
 }
 
 beforeEach(async () => {
+  writes = [];
   await __resetSyncEngineForTests();
   readAgain.clear();
   forgetWatermark();
@@ -79,11 +109,13 @@ afterEach(async () => {
   // Every answer held goes, every write still out ends (refused), until nothing is left: its journal entry and lane are
   // settled and no pass waits on it in the next test.
   world.holdAnswers = false;
-  for (let round = 0; round < 20 && (world.held.length || world.inflight.length || world.unanswered.length); round++) {
+  for (let round = 0; round < 20 && (world.held.length || world.inflight.length || world.unanswered.length || writes.length); round++) {
     while (world.answer()) await settle();
     for (const respond of world.unanswered) respond();
     for (const request of world.inflight) world.refuse(request);
     await settle();
+    // A write ended once its answer's steps are done; the next one on the lane is out only then.
+    if (writes.length && !world.inflight.length && !world.unanswered.length) await writes.shift();
   }
   stopWriteRetry();
   await __resetSyncEngineForTests();
@@ -91,7 +123,6 @@ afterEach(async () => {
 
 const data = () => getAppState().data;
 const note = (id = NOTE_ID) => data().nodes.find((n) => n.id === id)!;
-const quiet = (write: Promise<unknown>) => { write.catch(() => {}); };
 
 type Answer = "sync" | "meta" | "whole";
 type Kind = {
@@ -170,7 +201,7 @@ describe("a server copy keeps every field whose edit has no answer yet", { timeo
         const seen: string[] = [];
         const check = (step: string) => { const v = kind.shown(); if (v !== kind.secondValue) seen.push(`${step}: shows ${JSON.stringify(v)}`); };
         kind.first(); await settle();
-        world.deliver(world.inflight[0]); await settle();
+        await answered((request) => world.deliver(request));
         expect(kind.shown()).toEqual(kind.firstValue);
         world.holdAnswers = true;
         const pass = ask(door); await settle();
@@ -180,7 +211,7 @@ describe("a server copy keeps every field whose edit has no answer yet", { timeo
         world.holdAnswers = false;
         world.answer(); await settle();
         check("the answer read before it arrived");
-        world.deliver(world.inflight[0]); await settle();
+        await answered((request) => world.deliver(request));
         check("the second change answered");
         await pass; await settle();
         check("the pass ended");
@@ -195,7 +226,7 @@ describe("the hold is not forever: another device's newer value shows once this 
     const door = kind.answers[0]!;
     it(`${kind.name}, through ${door}`, async () => {
       kind.first(); await settle();
-      world.deliver(world.inflight[0]); await settle();
+      await answered((request) => world.deliver(request));
       world.holdAnswers = true;
       const pass = ask(door); await settle(); // a pass sends the queue first: asked before the second change
       kind.second(); await settle();
@@ -206,7 +237,7 @@ describe("the hold is not forever: another device's newer value shows once this 
       world.holdAnswers = false;
       world.answer(0, { readNow: true }); await settle();
       expect(kind.shown()).toEqual(kind.secondValue); // kept while unanswered
-      answerSecond(); await settle(); await pass; await settle(); await settle();
+      await answered(() => answerSecond()); await pass; await settle(); await settle();
       // Read again (GET /api/nodes/:id, or a bootstrap): the newer value, though no later answer carries that change.
       expect(kind.shown()).toEqual(newer);
     });
@@ -240,8 +271,7 @@ describe("random order: changes, answers, late and repeated sync answers, whole 
       fc.record({ op: fc.constant("answerAgain" as const), n: fc.nat(5) }),
     );
     await fc.assert(fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 24 }), async (steps) => {
-      for (const request of world.inflight) world.refuse(request);
-      await settle();
+      while (writes.length) await answered((request) => world.refuse(request));
       readAgain.clear(); forgetWatermark(); open();
       const answers: Captured[] = [];
       let last: string | undefined;
@@ -253,7 +283,7 @@ describe("random order: changes, answers, late and repeated sync answers, whole 
       };
       for (const { op, n } of steps) {
         if (op === "edit") { last = `v${++edits}`; quiet(propertyWriter.set(NOTE_ID, "status", last)); await settle(); }
-        else if (op === "deliver") { world.deliver(world.inflight[0]); await settle(); } // one lane per note: one write out at a time
+        else if (op === "deliver") { if (writes.length) await answered((request) => world.deliver(request)); } // one lane per note: one write out at a time
         else if (op === "ask") answers.push(n ? { head: world.head, whole: world.bootstrap(false) } : { head: world.head, delta: world.delta(0) });
         else if (answers.length) {
           const at = n % answers.length;
@@ -263,7 +293,7 @@ describe("random order: changes, answers, late and repeated sync answers, whole 
         }
         check(`${op} ${n}`);
       }
-      while (world.inflight.length) { world.deliver(world.inflight[0]); await settle(); }
+      while (writes.length) await answered((request) => world.deliver(request));
       await arrive({ head: world.head, delta: world.delta(0) });
       check("everything answered and a fresh answer");
       expect(problems).toEqual([]);
@@ -279,13 +309,13 @@ describe("a refusal puts back what was there before (journals added or reshaped 
     it(`${kind.name}: one refused, then two refused in a row`, async () => {
       const start = kind.shown();
       kind.first(); await settle();
-      world.refuse(world.inflight[0]); await settle();
+      await answered((request) => world.refuse(request));
       expect(kind.shown()).toEqual(start);
       kind.first(); await settle();
       kind.second(); await settle();
-      world.refuse(world.inflight[0]); await settle();
+      await answered((request) => world.refuse(request));
       expect(kind.shown()).toEqual(kind.secondValue); // the later change stays while the earlier one is refused
-      world.refuse(world.inflight[0]); await settle();
+      await answered((request) => world.refuse(request));
       expect(kind.shown()).toEqual(start);
     });
   }

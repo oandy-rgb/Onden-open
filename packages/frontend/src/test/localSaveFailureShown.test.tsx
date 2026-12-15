@@ -5,7 +5,7 @@
 // shows it. The worker runs in-process behind a stand-in `Worker`; a new one is a fresh module registry, as a real
 // worker restart is a fresh context.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { FakeIdb, FakeKeyRange } from "./helpers/fakeIndexedDb";
 
@@ -26,6 +26,9 @@ import { _resetLocalCopyForTests, getLocalCopyState } from "../lib/localCopyStat
 import { resetAppState } from "../lib/appStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { bindDeviceStatus, _resetDeviceStatusForTests } from "../lib/data/deviceStatus";
+import { loadDeviceNoticesShown } from "./helpers/lazyShellParts";
+
+beforeAll(loadDeviceNoticesShown);
 
 const NOTICE = /儲存空間滿了/;
 const noticeShown = () => screen.queryByText(NOTICE) !== null;

@@ -24,7 +24,7 @@ import { viewWriter, writeErrors, type ViewOwner } from "../../lib/data";
 import type { SavedView } from "./CollectionView";
 import { useT } from "../../lib/i18n";
 import EmptyState from "../EmptyState";
-import { placementChanges } from "./LayoutChooser";
+import { placementChanges } from "./layoutChoices";
 import { Checkbox, Pressable, Select, TextField } from "../ui";
 
 // The ops are @onden/markdown's FILTER_OP_NAMES, the list the server validates

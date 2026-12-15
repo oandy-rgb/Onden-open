@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { beforeAll, describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import NoteActions from "../components/NoteActions";
 import { NOTE_HEADER_ACTIONS, noteActionList, noteActionView, type NoteActionContext } from "../lib/data";
@@ -6,6 +6,9 @@ import type { NoteCommand } from "../modules/types";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 import { setAppState } from "../lib/appStore";
 import { noWorkspaceData } from "../lib/api";
+import { loadNoteActionsMenu } from "./helpers/lazyShellParts";
+
+beforeAll(loadNoteActionsMenu);
 
 // Globals are unstubbed after every test (test/setup.ts): stub per test.
 beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} }); });

@@ -1,6 +1,6 @@
 // One notice at a time: 「這次更新」 waits for toasts and dialogs, is not in the top layer, and is a
 // single line on a phone.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 
 const unseen = [{ id: "2026-11-02-a", date: "2026-11-02", zh: "新東西", en: "New thing" }];
@@ -11,6 +11,9 @@ vi.mock("../hooks/useIsMobile", async (importOriginal) => ({ ...await importOrig
 import DeviceNotices from "../components/DeviceNotices";
 import { Modal } from "../components/ui";
 import { addToast, resetAppState } from "../lib/appStore";
+import { loadDeviceNoticesShown } from "./helpers/lazyShellParts";
+
+beforeAll(loadDeviceNoticesShown);
 
 afterEach(() => { cleanup(); resetAppState(); phone = false; });
 

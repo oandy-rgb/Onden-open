@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { ArrowUp, X } from "lucide-react";
+import { ArrowUp, ImagePlus, X } from "lucide-react";
 import { useAppSelector, selectSearchableNodes, useTagRows } from "../../lib/appStore";
 import { useT } from "../../lib/i18n";
 import { displayTitle } from "../../lib/noteLabel";
@@ -8,7 +8,7 @@ import { listsAsNote } from "../../lib/nodeTags";
 import { mentionQuery, QUESTION_MAX, withoutMention, SCOPE_MAX, type ScopeChip } from "../../lib/noteChat";
 import { isImeComposing } from "../../lib/keys";
 import { useIsMobile } from "../../hooks/useIsMobile";
-import { Button, Chip, Pressable, TextArea } from "../ui";
+import { Button, Chip, FileInput, Img, keepFocus, Pressable, TextArea } from "../ui";
 
 // The question box of the AI conversation. The chips above it say what the AI will read: the open note
 // (fixed) and each note or tag the person added (removable). Typing `@` offers notes and tags to add (ranked
@@ -22,17 +22,24 @@ const MAX_COMPOSER_LINES = 6;
 type Row = { kind: ScopeChip["kind"]; id: string; title: string };
 const ROWS = 6;
 
-export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, canSend, sending, onText, onAdd, onRemove, onSend }: {
+export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, canSend, sending, onText, onAdd, onRemove, onSend, placeholder, jpeg, onAttach, preparing }: {
+  jpeg?: string; onAttach: (file: File | null) => Promise<void>; preparing: boolean;
+  placeholder?: string;
   nodeId: string; noteTitle: string; chips: readonly ScopeChip[]; text: string; disabled: boolean; canSend: boolean; sending: boolean;
-  onText: (text: string) => void; onAdd: (chip: ScopeChip) => void; onRemove: (chip: ScopeChip) => void; onSend: () => void;
+  onText: (text: string) => void; onAdd: (chip: ScopeChip) => void; onRemove: (chip: ScopeChip) => void; onSend: () => Promise<boolean>;
 }) {
   const t = useT();
   const phone = useIsMobile();
   const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const submit = async () => {
+    const field = input.current;
+    if (await onSend() && phone && field?.matches(":focus") && (!field.value || field.value === text)) field.blur();
+  };
   // Grow with the text up to MAX_LINES, then scroll (no resize handle).
   useLayoutEffect(() => {
     const el = input.current;
-    if (!el) return;
+    if (!el || globalThis.CSS?.supports?.("field-sizing", "content")) return;
     el.style.height = "auto";
     if (el.scrollHeight <= 0) return;
     const line = parseFloat(getComputedStyle(el).lineHeight) || 20;
@@ -83,23 +90,38 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
           </li>
         ))}
       </ul>}
+      {(jpeg || preparing) && <div className="note-ai-picture">
+        {jpeg && <Img src={`data:image/jpeg;base64,${jpeg}`} alt={t("Attached image")} />}
+        <span role="status">{preparing ? t("Preparing image…") : t("Attached to this question only")}</span>
+        <Button variant="icon" aria-label={t("Remove image")} disabled={sending} onClick={() => void onAttach(null)}><X size={16} aria-hidden="true" /></Button>
+      </div>}
       <div className="note-ai-compose">
+        <FileInput hidden ref={picker} accept="image/png,image/jpeg,image/webp" onChange={(e) => {
+          const file = e.target.files?.[0]; e.target.value = "";
+          if (file) void onAttach(file);
+        }} />
+        <Button variant="icon" className="note-ai-attach" aria-label={t("Attach image")} title={t("Attach image")} disabled={disabled || sending || preparing}
+          onClick={() => picker.current?.click()}><ImagePlus size={19} aria-hidden="true" /></Button>
         <TextArea
           ref={input} className="note-ai-input" rows={1} value={text} maxLength={QUESTION_MAX} disabled={disabled}
-          placeholder={t("Ask about this note (@ adds notes)")}
+          placeholder={placeholder ?? t("Ask about this note (@ adds notes)")}
           aria-label={t("Ask the AI")} aria-expanded={rows.length > 0} aria-haspopup="listbox"
           onChange={(event) => onText(event.target.value)}
+          onPaste={(event) => {
+            const file = Array.from(event.clipboardData.files).find((f) => f.type.startsWith("image/"));
+            if (file && !sending) { event.preventDefault(); void onAttach(file); }
+          }}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || isImeComposing(event)) return;
             if (rows.length > 0 && !event.shiftKey) { event.preventDefault(); choose(rows[0]!); return; }
             const sends = event.metaKey || event.ctrlKey || (!phone && !event.shiftKey);
             if (!sends) return;
             event.preventDefault();
-            if (canSend && !sending) onSend();
+            if (canSend && !sending) void submit();
           }}
         />
         <Button variant="icon" className="note-ai-send" aria-label={t("Send question")} title={t("Send question")}
-          disabled={!canSend} aria-busy={sending || undefined} onClick={onSend}>
+          disabled={!canSend} aria-busy={sending || undefined} onMouseDown={phone ? keepFocus : undefined} onClick={() => void submit()}>
           <ArrowUp size={20} aria-hidden="true" />
         </Button>
       </div>

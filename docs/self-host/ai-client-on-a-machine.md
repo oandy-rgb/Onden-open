@@ -79,6 +79,8 @@ Antigravity 1.5.16 不問就讀了密語檔，現在直接不用。Codex CLI 0.1
 
 ## 領工作的協定
 
+提問附圖需要支援圖片的回答程式和模型。新版回答程式使用 Codex 或 Claude Code 時會在領取網址加 `?image=jpeg`，從 `rendered.messages` 最後一則的 `jpeg` 取得 Base64 圖片。舊版或其他未宣告支援的程式領到附圖問題，會顯示無法讀圖；請更新回答程式或改用支援圖片的 API 模型。
+
 回答程式與自己寫的腳本都用這幾個 HTTP 呼叫。`pending`、`claim` 用角色的連線碼當 `Authorization: Bearer`，`events`、`finish` 與狀態查詢用 `claim` 發的 session 金鑰：
 
 | 呼叫 | 作用 |

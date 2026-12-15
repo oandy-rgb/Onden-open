@@ -42,6 +42,7 @@ export type SessionRow = {
   parentSessionId?: string | null;
   scopeNodeIds?: string[];
   scopeTagIds?: string[];
+  questionJpeg?: string;
 };
 
 export async function startAiSession<P = undefined>(
@@ -93,12 +94,12 @@ export async function startAiSession<P = undefined>(
         const inserted = (await q<AgentSession>(
           `INSERT INTO agent_sessions AS s
              (workspace_id, agent_actor_id, initiator_id, node_id, space_id, anchor_block_id, prompt, lead_in, skill_node_id, skill_ref, parent_session_id,
-              root_event_id, deadline_at, runtime, kind, model, write_mode, request_id, scope_node_ids, scope_tag_ids)
-           VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10, $11::bigint, now() + make_interval(secs => $12), $13, $14, $15, 'suggest', $16, $17, $18)
+              root_event_id, deadline_at, runtime, kind, model, write_mode, request_id, scope_node_ids, scope_tag_ids, question_jpeg)
+           VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10, $11::bigint, now() + make_interval(secs => $12), $13, $14, $15, 'suggest', $16, $17, $18, $19)
            ON CONFLICT (workspace_id, initiator_id, request_id) WHERE request_id IS NOT NULL DO NOTHING
            RETURNING s.id::text, s.workspace_id::text, s.root_event_id::text`,
           [workspaceId, role.actor_id, actor.id, input.nodeId, note.space_id, row.prompt, row.leadIn ?? "", row.skillNodeId ?? null, row.skillRef ?? null,
-            row.parentSessionId ?? null, eventId, role.timeout_seconds, runtime, input.kind, model, requestId, row.scopeNodeIds ?? [], row.scopeTagIds ?? []])).rows[0];
+            row.parentSessionId ?? null, eventId, role.timeout_seconds, runtime, input.kind, model, requestId, row.scopeNodeIds ?? [], row.scopeTagIds ?? [], row.questionJpeg ?? null])).rows[0];
         if (!inserted) throw new ExistingRequest((await existing())!.id);
         await runtimeFor(runtime).dispatch(inserted);
         return inserted;

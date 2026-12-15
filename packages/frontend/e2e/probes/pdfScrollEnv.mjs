@@ -154,7 +154,9 @@ export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine =
   await page.waitForSelector(".pagebook-scroll [data-pdf-page]", { timeout: 60_000 });
   if (wide) {
     // The side panel and the note list closed: a page then fills the window (about 1214 × 1720 CSS px at 1250 wide).
-    for (const name of ["資訊", "筆記列表"]) await page.getByRole("button", { name, exact: true }).first().click();
+    for (const [selector, name] of [[".workspace-grid.inspector-open", "資訊"], [".workspace-grid:not(.sidebar-collapsed)", "筆記列表"]]) {
+      if (await page.locator(selector).count()) await page.getByRole("button", { name, exact: true }).first().click();
+    }
     await page.waitForFunction(() => document.querySelector(".pagebook-scroll").clientWidth > 1100);
   }
   const cdp = await context.newCDPSession(page);

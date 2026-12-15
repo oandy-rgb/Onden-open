@@ -22,6 +22,7 @@ router.get("/:nodeId", async (c) =>
   c.json(await panelChatThread(await getWorkspaceId(), uuidParam(c, "nodeId"), { actor: requireActor(c.get("actor")) })));
 
 const StartBody = z.object({
+  image_jpeg: z.string().max(2_800_000).startsWith("/9j/").refine((s) => s.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(s) && atob(s).endsWith("\xff\xd9")).optional(),
   agent_actor_id: UUID, node_id: UUID, text: z.string().min(1).max(CHAT_TEXT_MAX), request_id: UUID,
   /** Notes and tags added to the open note as the AI's reach for this question. */
   scope_note_ids: z.array(UUID).max(16).optional(), scope_tag_ids: z.array(UUID).max(16).optional(),
@@ -32,7 +33,7 @@ router.post("/", async (c) => {
   const body = await parseBody(c, StartBody);
   const { sessionId, created } = await startPanelChat(await getWorkspaceId(), {
     actor: requireActor(c.get("actor")), agentActorId: body.agent_actor_id, nodeId: body.node_id, text: body.text, requestId: body.request_id,
-    scope: { noteIds: body.scope_note_ids, tagIds: body.scope_tag_ids }, runtime: body.runtime as RuntimeKind | undefined,
+    scope: { noteIds: body.scope_note_ids, tagIds: body.scope_tag_ids }, runtime: body.runtime as RuntimeKind | undefined, questionJpeg: body.image_jpeg,
   });
   return c.json({ session_id: sessionId, created }, created ? 201 : 200);
 });

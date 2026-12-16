@@ -17,6 +17,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getApiBase } from "../lib/api";
+import { hostCan } from "../lib/hostCapabilities";
 import { useTransientFlag } from "../hooks/useTransientFlag";
 import { announceDownloadPreparing, DOWNLOAD_PREPARING_MS } from "../lib/pressFeedback";
 import { useT } from "../lib/i18n";
@@ -74,6 +75,9 @@ export function FullBackupDownload({ ctx }: { ctx: SettingContext }) {
   // one), so the page cannot tell when it starts: say it is preparing, and do not start a second copy meanwhile.
   const [preparing, flashPreparing] = useTransientFlag(DOWNLOAD_PREPARING_MS);
   const startDownload = (event: React.MouseEvent) => {
+    // The local edition makes the file in this page and answers for the whole job itself (lib/browserAppBridge.ts, which
+    // takes the click): a "preparing" state here would never be ended by anyone.
+    if (!hostCan("browserDownloads")) return;
     if (preparing) { event.preventDefault(); return; }
     flashPreparing();
     announceDownloadPreparing(tr("Preparing your backup. Your browser starts the download when it is ready, which can take a minute; look in its downloads list."));

@@ -39,6 +39,7 @@ export const PREFS = {
   inspectorOpen: { key: "onden.inspectorOpen", scope: "device" },
   /** The notes list is folded away on its own (the top bar's left switch); focusMode folds both sides. */
   sidebarCollapsed: { key: "onden.sidebarCollapsed", scope: "device" },
+  lastPane: { key: "onden.lastPane", scope: "device" },
   inspectorCollapsed: { key: "onden.inspectorCollapsed", scope: "device" },
   /** The info panel's tab the person last picked by hand (tags | headings). */
   infoPanelTab: { key: "onden.infoPanelTab", scope: "device" },

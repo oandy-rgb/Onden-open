@@ -166,14 +166,15 @@ describe("saving a notebook", () => {
     const second = surfaces(container)[1]!;
     drawOn(second);
     expect(onPagesChange).not.toHaveBeenCalled(); // still in the pen-up pause
-    const mine = callbacks.find((c) => c.target === second)!;
-    act(() => mine.cb([{ isIntersecting: false, target: second }]));
+    const sheet = second.closest('[data-page-key="second"]')!;
+    const mine = callbacks.find((c) => c.target === sheet)!;
+    act(() => mine.cb([{ isIntersecting: false, target: sheet }]));
     // Dropped: its strokes were handed over at once, and the picture of them is there.
     expect(onPagesChange).toHaveBeenCalledTimes(1);
     expect((onPagesChange.mock.calls[0]![0] as InkPages).pages.second!.doc.strokes).toHaveLength(1);
     expect(container.querySelectorAll(".page-ink-canvas")).toHaveLength(2); // only the first page's engine is left
     expect(container.querySelector('[data-page-key="second"] .page-ink-svg')).not.toBeNull();
-    act(() => mine.cb([{ isIntersecting: true, target: second }]));
+    act(() => mine.cb([{ isIntersecting: true, target: sheet }]));
     expect(container.querySelectorAll(".page-ink-canvas")).toHaveLength(4);
     leave();
     expect(onPagesChange).toHaveBeenCalledTimes(1); // nothing new to save, nothing lost

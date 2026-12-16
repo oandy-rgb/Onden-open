@@ -159,3 +159,37 @@ describe.skipIf(!enabled)("a restore that failed part way, run again", () => {
     }, 900_000);
   }
 });
+
+describe.skipIf(!enabled)("a restore that failed part way, run again (named regressions)", () => {
+  // 2026-12-07, PROPS_SEED=398999, path "6" (the 7th world the merge property draws): the second write to a board throws,
+  // then the same backup is restored again into a personal space that already holds a note. Invariant broken: a rerun ends
+  // where a restore that went through at once ends. Seen: notes the first attempt made stay, and the rerun makes them again
+  // (two more notes than the oracle). Likely cause: the cleanup of a failed restore (#1460) does not cover a failure at the board write.
+  // `it.fails` passes while the defect is there; it turns red when it is fixed (then make it a plain `it`).
+  it.fails("merge: a failure at the first board write, then a rerun, leaves no extra copies of the notes (PROPS_SEED=398999 path 6)", async () => {
+    const mode = "merge" as const;
+    // Replay just the one recorded world; the randomized suite above still uses the nightly settings.
+    const worlds = fc.tuple(
+      worldSpec({ maxNotes: 5, trashed: true, exotic: "values", bigInk: true, canvas: true, tagFunctions: true, media: true, linksToTrashed: true, standaloneTasks: 2, rich: true }),
+      worldSpec({ maxNotes: 3 }),
+      fc.record({ target: fc.constantFrom(...TARGETS), nth: fc.integer({ min: 1, max: 8 }) }),
+    );
+    const [recorded] = fc.sample(worlds, { seed: 398999, path: "6", numRuns: 1 });
+    const [spec, other, injected] = recorded!;
+    const source = await freshWorkspace("rerun-source");
+    workspaceSwitch.ws = source.ws;
+    await buildWorld(spec, source);
+    const zip = await fullBackup(source.ws, source.actor);
+    const clean = await newTarget(mode, other);
+    expect((await restoreOnce(clean, zip, mode)).job.status).toBe("done");
+    const want = await snapshotWorkspace(clean.ws);
+    const target = await newTarget(mode, other);
+    fault.target = injected.target; fault.nth = injected.nth; fault.count = 0;
+    let first: Awaited<ReturnType<typeof restoreOnce>>;
+    try { first = await restoreOnce(target, zip, mode); } finally { fault.target = null; }
+    const second = first.job.status === "failed" ? await restoreOnce(target, zip, mode, first.job) : first;
+    expect(second.job.status, `rerun ${second.job.error ?? ""}`).toBe("done");
+    const got = await snapshotWorkspace(target.ws);
+    expect(got.notes.map((n) => [n.title, n.parent, n.deleted])).toEqual(want.notes.map((n) => [n.title, n.parent, n.deleted]));
+  }, 900_000);
+});

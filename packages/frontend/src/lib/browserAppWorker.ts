@@ -5,6 +5,8 @@ import type { BootFailureKind, BridgeSaveState, FromWorker, ToWorker } from "@on
 
 export type JoinFileResult = { ok: true; pages: number; rows: number } | { ok: false; status: number; error: string | null; detail: string | null };
 export type ReadyInfo = Extract<FromWorker, { t: "ready" }>;
+/** The step a start has entered (`browserBridge.ts` `BootPhase`), read off the message so the markdown root entry stays as it was. */
+export type BootPhase = Extract<FromWorker, { t: "boot-phase" }>["phase"];
 
 /** The worker ended while a file was being taken in (it crashed or the system took it): no answer will come. The screen goes through the same
  *  "it was cut off" path as a closed page (reload; the marker in browserApp/bringNotes.ts says the join was running). */
@@ -36,6 +38,9 @@ export type WorkerClient = {
   joinFile(file: Blob, onProgress: (readBytes: number, totalBytes: number) => void): Promise<JoinFileResult>;
   onSaveState(listener: (state: BridgeSaveState) => void): () => void;
   lastSaveState(): BridgeSaveState | null;
+  /** Stop the worker now, as closing the page would: it lets go of the saved copy, and what it had not written there yet
+   *  is in its log, which the next start replays. */
+  end(): void;
 };
 
 type Pending = {
@@ -46,8 +51,8 @@ type Pending = {
 
 const NO_BODY = new Set([101, 204, 205, 304]);
 
-/** `onReplayProgress`: the start is re-running changes a closed page left in the log (`done` of `total`). */
-export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: number, total: number) => void): WorkerClient {
+/** `onReplayProgress`: the start is re-running changes a closed page left in the log (`done` of `total`). `onBootPhase`: the start entered its next step. */
+export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: number, total: number) => void, onBootPhase?: (phase: BootPhase) => void): WorkerClient {
   const worker = new Worker(workerUrl, { type: "module" });
   let nextId = 1;
   const pending = new Map<number, Pending>();
@@ -66,6 +71,7 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
     const message = event.data;
     switch (message.t) {
       case "ready": resolveReady(message); return;
+      case "boot-phase": onBootPhase?.(message.phase); return;
       case "replay-progress": onReplayProgress?.(message.done, message.total); return;
       case "boot-failed": rejectReady(new WorkerStartFailure(message.kind, message.message)); return;
       case "copy": copies.get(message.id)?.(message.data, message.complete, message.unreadable); copies.delete(message.id); return;
@@ -144,5 +150,6 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
     }),
     onSaveState(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     lastSaveState: () => saveState,
+    end: () => worker.terminate(),
   };
 }

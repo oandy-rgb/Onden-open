@@ -22,7 +22,7 @@ import { nodeIndexOf } from "../lib/nodeIndex";
 import { FOLDED_CARD_H, isCardFolded, titleOnlyFarOn, titleOnlyMaxWidth, type CardDisplaySettings } from "../lib/cardDisplay";
 import { canDelete, drawsOnBoard, useEdgeKinds } from "../lib/edgeKinds";
 import { isRetiredBoardKind } from "../lib/whiteboardNote";
-import { hasTrunk, parentLineChannel, type CardRect, type EdgeSlot } from "../lib/parentEdgeGeometry";
+import { hasTrunk, parentLinePlan, type CardRect, type EdgeSlot } from "../lib/parentEdgeGeometry";
 import { boardLinks } from "../lib/boardLinks";
 
 /** A stored edge; its status and origin decide whether the board draws it
@@ -391,20 +391,25 @@ export function useGraphLayout({
       return users.length > 1 ? { index: users.findIndex((user) => user.key === key), count: users.length } : undefined;
     };
     const cardRects: Array<CardRect & { id: string }> = [...nodeBounds].map(([id, r]) => ({ id, ...r }));
+    // Each parent's sub-notes on the board whose line comes in from its right.
+    const kidsOf = new Map<string, string[]>();
+    for (const { link, trunk } of parentLines) if (trunk) kidsOf.set(link.parentId, [...(kidsOf.get(link.parentId) ?? []), link.childId]);
     const parentEdges: Edge[] = parentLines.map(({ link, handles, trunk }) => {
         const { parentId, childId } = link;
         const related = selectedId ? childId === selectedId || parentId === selectedId : true;
         const targetSlot = slotOf(childId, handles.targetHandle, `t-${link.id}`);
         let data: Record<string, unknown>;
         if (trunk) {
-          // A card in the trunk's way (a wrapped block's inner column, a skipped column): detour along a free row.
+          // The trunk sits in the gap before the child's column; a card in its way (a skipped column)
+          // is passed along a free row, and a wrapped block's columns hang from a comb (lib/parentEdgeGeometry).
           const parent = nodeBounds.get(parentId)!;
           const child = nodeBounds.get(childId)!;
-          const channel = parentLineChannel(
+          const { trunk: trunkAt, channel } = parentLinePlan(
             { x: parent.x + parent.width, y: parent.y + parent.height / 2 }, { x: child.x, y: child.y + child.height / 2 },
             cardRects.filter((r) => r.id !== parentId && r.id !== childId),
+            (kidsOf.get(parentId) ?? []).map((id) => nodeBounds.get(id)!),
           );
-          data = { ...(targetSlot ? { targetSlot } : {}), ...(channel ? { channel } : {}) };
+          data = { trunk: trunkAt, ...(targetSlot ? { targetSlot } : {}), ...(channel ? { channel } : {}) };
         } else {
           data = { sourceSlot: slotOf(parentId, handles.sourceHandle, `s-${link.id}`), targetSlot };
         }

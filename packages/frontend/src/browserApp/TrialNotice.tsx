@@ -14,7 +14,7 @@ import {
 } from "../lib/browserAppBackup";
 import { recordIssue } from "../lib/browserAppDiagnostics";
 import { downloadBlob } from "../lib/download";
-import { markNotesKept } from "../lib/browserAppDataMark";
+import { markNotesKeptWhenPersonal } from "../lib/browserAppDataMark";
 import { openSettings } from "../lib/settingsRequest";
 import { requestPersistentStorage, storageStatus, type StorageStatus } from "../lib/storagePersist";
 import type { WorkerClient } from "../lib/browserAppWorker";
@@ -79,14 +79,14 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
     noteFirstSeen(Date.now());
     refreshHabit();
     if (upgraded > 0) addToast(t("Your notes were brought up to date for this new version."), "success");
-    if (recovered > 0) addToast(t("{n} change(s) you made just before the page closed were recovered.", { n: recovered }), "success");
+    if (recovered > 0) addToast(t("Your last {n} change(s) from before you left were saved.", { n: recovered }), "success");
     void backupFolderName().then(setFolder).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A saved copy that held new changes counts toward the reminder; a failure goes to the report list.
   useEffect(() => client.onSaveState((state) => {
     setSave((previous) => {
-      if (state.lastSavedAt !== null && state.lastSavedAt !== previous?.lastSavedAt) { noteSave(); refreshHabit(); void markNotesKept(); }
+      if (state.lastSavedAt !== null && state.lastSavedAt !== previous?.lastSavedAt) { noteSave(); refreshHabit(); void markNotesKeptWhenPersonal(async () => (await readBrowserAppState()).ownNotes); }
       if (state.failed && !previous?.failed) recordIssue("存檔失敗（瀏覽器拒絕寫入）");
       return state;
     });

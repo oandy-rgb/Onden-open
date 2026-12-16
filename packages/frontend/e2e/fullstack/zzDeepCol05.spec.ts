@@ -60,6 +60,8 @@ async function setUp(page: Page) {
 test.describe("COL-05: saved-view board", () => {
   test.setTimeout(240_000);
 
+  // Four columns must fit at once for the native drag from todo to done.
+  test.use({ viewport: { width: 2160, height: 900 } });
   test("drag, keyboard move, no value, stale column, rejection, no group field, phone", async ({ page, browser }) => {
     const { stamp, tag, idA, idB, idN, idL, attrs, openBoard, colOf, board, card } = await setUp(page);
     const beforeNode = await (await page.request.get(`/api/nodes/${idA}`)).json();
@@ -67,7 +69,7 @@ test.describe("COL-05: saved-view board", () => {
     await openBoard(page);
 
     // The columns in the order groupRows.ts gives: the declared stages in their order, then a value the schema no longer has, then 「No value」;
-    // the cards of a column in the view's own order (title). (A stage no card is in gets no column today: see the FINDING tests below.)
+    // the cards of a column in the view's own order (title).
     await expect.poll(() => board(page)).toMatchObject({ todo: [`Alpha`], done: [`Beta`], legacy: [`Legacy`], "No value": [`Nobody`] });
     const headings = await page.locator(".cv-kanban-col-title").allTextContents();
     expect(headings.indexOf("todo")).toBeLessThan(headings.indexOf("done")); // declared order, however the rows arrive
@@ -94,6 +96,8 @@ test.describe("COL-05: saved-view board", () => {
     expect(puts).toBe(0);
 
     // Beta → 「No value」 by drag clears the field: PUT with an empty value, and the card joins that column (KanbanLayout.tsx: 「delete-shaped write of ""」).
+    // Align the last three columns before pointerdown so the board does not move under the drag.
+    await colOf(page, "No value").scrollIntoViewIfNeeded();
     const putNo = page.waitForResponse((r) => r.url().includes(`/api/nodes/${idB}/attributes/stage`));
     await card(page, "Beta").dragTo(colOf(page, "No value"));
     const r0 = await putNo;
@@ -115,6 +119,7 @@ test.describe("COL-05: saved-view board", () => {
     // Move Alpha INTO the stale 「legacy」 column (no longer a declared option): the server refuses (422), the reason is said, the card stays
     // where it was and the refused move is kept in a recovery card (COL-05: 「拖入時伺服器 422 並顯示『must be one of…』、卡片留原位」).
     const toLegacy = page.waitForResponse((r) => r.url().includes(`/api/nodes/${idA}/attributes/stage`));
+    await colOf(page, "legacy").scrollIntoViewIfNeeded();
     await card(page, "Alpha").dragTo(colOf(page, "legacy"));
     const r1 = await toLegacy;
     expect(r1.status()).toBe(422);
@@ -178,12 +183,8 @@ test.describe("COL-05: saved-view board", () => {
     await phone.close();
   });
 
-  // FINDING: full-feature-audit.md GAP-155 (「未修；`group_field_options` 存在時永遠渲染全部宣告欄（含空欄）」; also scan-2026-11-14/07 M3): the
-  // stages a field declares are all columns, empty or not, and a card can be moved into any of them. What the app does instead
-  // (groupRows.ts 「Declared options no row holds get no bucket」): only a stage some card is in gets a column, so 「doing」 and
-  // 「review」 are missing and a card cannot be moved into them, by drag or by the select.
-  test("FINDING: a declared stage without a card still has a column and the move select offers it", async ({ page }) => {
-    test.fail();
+  test("a declared stage without a card still has a column and the move select offers it", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
     const { stamp, openBoard, colOf, card } = await setUp(page);
     await openBoard(page);
     await expect(colOf(page, "doing")).toHaveCount(1);
@@ -192,16 +193,16 @@ test.describe("COL-05: saved-view board", () => {
     void stamp;
   });
 
-  // FINDING: same rule (GAP-155: 「todo 清空後即消失，拖曳與 select 都無法再移入」). What the app does instead: when the last card leaves a
-  // stage its column is gone, and the card cannot be moved back there (the probe's `todoReachable`: no drop target, no option).
-  test("FINDING: the stage a card just left stays a column the card can be moved back to", async ({ page }) => {
-    test.fail();
+  test("the stage a card just left stays a column the card can be moved back to", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
     const { idA, attrs, openBoard, colOf, card } = await setUp(page);
     await openBoard(page);
-    await card(page, "Alpha").dragTo(colOf(page, "done"));
-    await expect.poll(async () => (await attrs(idA)).stage, { timeout: 10_000 }).toBe("done");
+    await card(page, "Alpha").dragTo(colOf(page, "doing"));
+    await expect.poll(async () => (await attrs(idA)).stage, { timeout: 10_000 }).toBe("doing");
     await expect(colOf(page, "todo")).toHaveCount(1);
     expect(await card(page, "Alpha").locator("select option").allTextContents()).toContain("todo");
+    await card(page, "Alpha").dragTo(colOf(page, "todo"));
+    await expect.poll(async () => (await attrs(idA)).stage).toBe("todo");
   });
 
   // FINDING: GAP-126 in full-feature-audit.md (COL-05: 「503 時卡片不動、無錯誤、無同步提示」, 「同 GAP-126」; fix: keep what was done and mark it

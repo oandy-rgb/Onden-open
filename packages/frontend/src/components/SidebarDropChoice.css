@@ -1,0 +1,11 @@
+/* SidebarDropChoice: two large rows, each with a line saying what it does (or why it is off). */
+.sb-drop-choice .sb-drop-choice-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ac-space-1);
+  min-height: var(--onden-tap, 44px);
+  padding-block: var(--ac-space-4);
+  font-size: var(--ac-fs-base);
+}
+.sb-drop-choice .sb-drop-choice-item small { font-size: var(--ac-fs-caption); color: var(--ac-muted); white-space: normal; }

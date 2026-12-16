@@ -28,6 +28,7 @@ import {
   type AttributeValueType, type BaseEvalNode, type FrozenQueryBlock, type FrozenQueryRow, type ParsedQuery,
 } from "@onden/markdown";
 import { q } from "../../../db.js";
+import { dayClock } from "../../../localDay.js";
 import type { ActorCtx } from "../../../types.js";
 import { nodeQuerySchema, runNodeQuery } from "../../../services/nodeQuery.js";
 import { readableScopeSql } from "../../../services/readPolicy.js";
@@ -192,6 +193,7 @@ async function frozenBase(
     linkNamesNote(body, t) && (isTag(t) || t.space_id === from.space_id);
   const rows = applyView(data.nodes, spec, view, {
     thisTitle,
+    dayReading: dayClock(), // a bare date is a workspace day, as the views' SQL reads it
     tagMembers: (name) => members.get(name.toLowerCase()) ?? new Set(),
     linksTo: (node, name) => {
       const from = node as BaseNode;

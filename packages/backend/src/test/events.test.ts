@@ -120,10 +120,11 @@ describe("buildEventQuery — read policy folded into SQL (finding 4)", () => {
     const r = buildEventQuery(WS, {}, { readable: new Set(["n1"]), self: "a1", others: { actorId: "a1", spaceIds: ["s1"], unreadableNoteIds: new Set(["n9"]) } });
     expect(r.kind).toBe("ok");
     if (r.kind !== "ok") return;
-    expect(r.params).toEqual([WS, ["n1"], "a1", ["s1"], "a1", ["n9"], 100]);
+    // The unreadable notes ($3) are bound once: a pointer event's parent and the member's own events both read them.
+    expect(r.params).toEqual([WS, ["n1"], ["n9"], "a1", ["s1"], "a1", 100]);
     expect(r.sql).toContain("domain_events.target_type IN ('tag','collection_view')");
-    expect(r.sql).toContain("domain_events.target_type = 'space' AND domain_events.target_id = ANY($4::text[])");
-    expect(r.sql).toContain("domain_events.actor_id::text = $5");
+    expect(r.sql).toContain("domain_events.target_type = 'space' AND domain_events.target_id = ANY($5::text[])");
+    expect(r.sql).toContain("domain_events.actor_id::text = $6");
     expect(r.sql).not.toMatch(/OR domain_events\.target_type NOT IN \('node','task','canvas','sticker'\)\)/);
   });
 

@@ -1,6 +1,7 @@
 import { isSystemNode } from "../lib/systemNodes";
 import { setPendingFind } from "../lib/findInNote";
 import { FOLD_ALL_HEADINGS_EVENT, UNFOLD_ALL_HEADINGS_EVENT } from "../lib/foldInNote";
+import { openSettings as openSettingsTab } from "../lib/settingsRequest";
 import { requestWritingMode } from "../lib/writingModeRequest";
 import { isNoteSwitchTag, isTagShown, isShownNote } from "../lib/nodeTags";
 import { addToast, selectTagsById, useAppSelector, type OverviewPane, useOnline, useTagRows } from "../lib/appStore";
@@ -254,6 +255,8 @@ export function useCommandPalette({
     { kind: "action", id: "a-toggle-inspector", label: t("Toggle inspector"),       hint: "view", group: "Actions", shortcutId: "toggle-inspector", keywords: ["info", "inspector", "right", "hide", "show", "資訊", "檢視窗", "右側", "收起", "顯示"], run: () => cbRef.current.toggleInspector?.() },
     { kind: "action", id: "a-toggle-focus",     label: t("Toggle focus mode"),      hint: "view", group: "Actions", shortcutId: "focus-mode",       keywords: ["focus", "zen", "both", "sidebars", "專注", "兩側", "全部收起"], run: () => cbRef.current.toggleFocusMode?.() },
     { kind: "action", id: "a-settings",         label: t("Settings"),               hint: "action", group: "Actions", keywords: ["preferences", "options", "account", "設定", "偏好", "選項"], run: () => cbRef.current.openSettings?.() },
+    // The AI modules are off until switched on, so this is how someone looking for the AI finds where to start.
+    { kind: "action", id: "a-open-ai", label: t("Open AI"), hint: "action", group: "Actions", keywords: ["ai", "assistant", "summary", "summarize", "助手", "摘要", "總結", "人工智慧", "智慧助理", "AI 設定"], run: () => openSettingsTab("ai") },
     { kind: "action", id: "a-shortcuts-help", label: t("Keyboard shortcuts"), hint: "action", group: "Actions", shortcutId: "shortcuts-help", keywords: ["shortcut", "hotkey", "keys", "help", "快捷鍵", "快速鍵", "說明"], run: () => { window.dispatchEvent(new CustomEvent("onden-open-shortcuts-help")); } },
     { kind: "action", id: "a-refresh",   label: t("Refresh data"),             hint: "action", group: "Actions",  keywords: ["reload", "sync", "update", "refresh", "重新整理", "同步", "更新", "重新載入"], run: () => cbRef.current.refresh() },
     // Open a module's screen (Review due cards, RSS reader…).

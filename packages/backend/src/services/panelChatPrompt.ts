@@ -4,6 +4,7 @@
 //   [earlier question, earlier answer]* … then ONE user message: the notes as numbered data
 //   (the open note first, then the notes and tags the person added) and the question in <request>.
 import { q } from "../db.js";
+import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import type { AgentSession } from "./agentSessionStore.js";
 import { prompt as renderPrompt, tagMemberNoteIds } from "./harness/index.js";
@@ -50,7 +51,7 @@ export async function chatNoteIds(session: Pick<AgentSession, "id" | "workspace_
 export async function renderPanelChatPrompt(
   session: Pick<AgentSession, "id" | "workspace_id" | "node_id" | "initiator_id" | "created_at" | "prompt">,
   sessionActor: ActorCtx,
-): Promise<{ system: string; messages: Array<{ role: "user" | "assistant"; content: string }> }> {
+): Promise<{ system: string; messages: Array<{ role: "user" | "assistant"; content: string; jpeg?: string }> }> {
   const base = await renderPrompt({
     actor: sessionActor, workspaceId: session.workspace_id, skill: "panelChat",
     scope: { kind: "nodes", ids: await chatNoteIds(session) },
@@ -58,6 +59,8 @@ export async function renderPanelChatPrompt(
   const history = await earlierTurns(session);
   const previousRuns = await renderPreviousRuns(sessionActor, session.workspace_id, session.node_id);
   const notes = base.messages.map((m) => m.content).join("\n\n");
+  const image = await db.selectFrom("agent_sessions").select("question_jpeg").where("id", "=", session.id)
+    .where("workspace_id", "=", session.workspace_id).where("node_id", "=", session.node_id).where("initiator_id", "=", session.initiator_id).executeTakeFirst();
   const request = [notes, previousRuns, `<request>\n${session.prompt}\n</request>`].filter(Boolean).join("\n\n===\n\n");
   return {
     system: withNoteFunctions(base.system, await noteFunctionWords(session.workspace_id)),
@@ -66,7 +69,7 @@ export async function renderPanelChatPrompt(
         { role: "user" as const, content: `<request>\n${turn.question}\n</request>` },
         { role: "assistant" as const, content: turn.answer },
       ]),
-      { role: "user", content: request },
+      { role: "user", content: request, ...(image?.question_jpeg ? { jpeg: image.question_jpeg } : {}) },
     ],
   };
 }

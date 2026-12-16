@@ -5,7 +5,8 @@ import { systemLanguageTag } from "../lib/i18n";
 import { Button, Link, buttonClass } from "../components/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { documentBaseUrl } from "../lib/documentAccess";
-import { onPageHide } from "../lib/pageHide";
+import { onPageCached, onPageHide } from "../lib/pageHide";
+import { stopAllSendingHere } from "../lib/data";
 import { isTemporarySession } from "../lib/temporarySession";
 import { readUrlParams, reopenWithQuery } from "../lib/pageUrl";
 import { needsStartChoice } from "./startChoice";
@@ -19,12 +20,12 @@ import { setLocalHostOpening } from "../lib/localOnlyStatus";
 import { declareHost, declareStorageKept } from "../lib/hostCapabilities";
 import { browserHostKind, pageFor } from "./hostKind";
 import { answerMediaRequests, registerMediaServiceWorker, waitForMediaServing, type MediaServing } from "../lib/browserAppMedia";
-import { startWorkerClient, WorkerStartFailure, type WorkerClient } from "../lib/browserAppWorker";
+import { startWorkerClient, WorkerStartFailure, type BootPhase, type WorkerClient } from "../lib/browserAppWorker";
 import type { BootFailureKind } from "@onden/markdown";
 import { downloadBlob } from "../lib/download";
 import { notesWereLost } from "../lib/browserAppDataMark";
 import { requestPersistentStorage } from "../lib/storagePersist";
-import { openingReadOnlyText, startingText } from "./startingText";
+import { openingEarlyText, openingReadOnlyText, startingRetryLabel, startingStalledText, startingText, STARTING_STALL_MS } from "./startingText";
 import { watchNewBuild } from "./watchNewBuild";
 import "./BrowserAppShell.css";
 
@@ -49,7 +50,7 @@ const LOCAL_NODE = import.meta.env.VITE_BROWSER_LOCAL_NODE === "true";
 
 type Phase =
   /** `early`: the app is already mounted on the page's own copy of the notes; requests wait for the worker in the bridge. */
-  | { kind: "starting"; replay: { done: number; total: number } | null; early?: boolean }
+  | { kind: "starting"; replay: { done: number; total: number } | null; early?: boolean; step?: BootPhase }
   | { kind: "choose"; use: () => void; temporary: () => void; bring: () => void }
   /** An empty copy waiting for a file from another device; the app is not mounted (nothing writes) until the person leaves this. */
   | { kind: "bring"; client: WorkerClient; interrupted: boolean; leave: () => void }
@@ -73,9 +74,24 @@ export default function BrowserAppShell() {
     let cancelled = false;
     let stopWatching: (() => void) | undefined;
     let stopAnswering: (() => void) | undefined;
+    const temporary = isTemporarySession();
+    // The back/forward cache keeps a page frozen with its lock and its worker, so the next page of this tab (the same
+    // address again, a bookmark) found the lock taken. Going in there is closing the tab here — the worker ends, the lock
+    // goes, and so do the locks of writes it was sending — and coming back is opening it again; what was not saved is in
+    // the worker's log, as after a close (#2165). The saves of the same pagehide run after this (they were registered
+    // later) and no longer reach the worker: they live in the page's queue row and unconfirmed record (writeQueue.ts
+    // recordWrite, submitWrite), which the next start sends. A device's page (localNode) keeps no queue of its own: for it
+    // this is the same as closing the tab.
+    // A temporary session takes no lock and keeps its writing only in the worker, so the cache may keep it whole.
+    const leaving = new AbortController();
+    let releaseLock: (() => void) | null = null;
+    let liveClient: WorkerClient | null = null;
+    const stopCaching = temporary ? undefined : onPageCached({
+      leave: () => { leaving.abort(); stopAllSendingHere(); liveClient?.end(); releaseLock?.(); },
+      back: reloadPage,
+    });
     let stopTelling: (() => void) | undefined;
     void (async () => {
-      const temporary = isTemporarySession();
       if (needsStartChoice({ enabled: START_CHOICE, temporary, askedForApp: readUrlParams().get("app") === "1", hadNotes: START_CHOICE && !temporary && await notesWereLost() })) {
         await new Promise<void>((proceed) => {
           if (!cancelled) setPhase({ kind: "choose", use: proceed, temporary: () => reopenWithQuery(`?${BROWSER_APP_TEMP_PARAM}=1`), bring: () => { writeBringState("pending"); proceed(); } });
@@ -88,7 +104,12 @@ export default function BrowserAppShell() {
       // Without Web Locks a second tab could not be kept out, and two tabs writing the saved copy mix their changes into one
       // the database cannot open (snapshotStore.ts): the saved copy is not opened at all; a temporary session still works.
       if (!temporary && !canHoldTabLock()) { if (!cancelled) setPhase({ kind: "no-tab-lock" }); return; }
-      if (!temporary && !(await holdTabLock(BROWSER_APP_LOCK))) { if (!cancelled) setPhase({ kind: "other-tab" }); return; }
+      // Kept out while another tab has it; it opens here by itself once that tab is closed.
+      if (!temporary) {
+        releaseLock = await holdTabLock(BROWSER_APP_LOCK, { whileWaiting: () => { if (!cancelled) setPhase({ kind: "other-tab" }); }, signal: leaving.signal });
+        if (!releaseLock || cancelled || leaving.signal.aborted) { releaseLock?.(); return; }
+        setPhase({ kind: "starting", replay: null });
+      }
       // Waiting for (or half way through) a file from another device: this start is on an empty copy, without the samples.
       const bringState = temporary ? null : readBringState();
       const workerUrl = new URL("worker.js", documentBaseUrl());
@@ -106,7 +127,12 @@ export default function BrowserAppShell() {
       // Not in a build that may be a device: what the page shows early is its own copy, which a device has none of, and which kind
       // the page is (lib/hostCapabilities.ts) is known only once the worker says whether it joined.
       const early = !LOCAL_NODE && !temporary && !bringState && verifiedAccountFor(getApiBase()) !== null;
-      const client = startWorkerClient(workerUrl, (done, total) => { if (!cancelled) setPhase({ kind: "starting", replay: { done, total }, early }); });
+      const client = startWorkerClient(
+        workerUrl,
+        (done, total) => { if (!cancelled) setPhase({ kind: "starting", replay: { done, total }, early }); },
+        (step) => { if (!cancelled) setPhase((now) => (now.kind !== "starting" || now.replay ? now : { kind: "starting", replay: null, early, step })); },
+      );
+      liveClient = client;
       const bridge = () => {
         installFetchBridge(client);
         // Before the app mounts: no accounts, members or membership gate here (lib/hostCapabilities.ts). A build that may be a
@@ -121,7 +147,10 @@ export default function BrowserAppShell() {
         void loadApp().catch(() => {});
         if (early && !cancelled) {
           setLocalHostOpening(true);
-          stopTelling = onEditAttemptWhileOpening(toast(openingReadOnlyText));
+          const stopAttempts = onEditAttemptWhileOpening(toast(openingReadOnlyText));
+          // A standing line, so the read-only phase is visible before anyone tries to type; it ends with the opening.
+          const standing = import("../lib/appStore").then(({ startWorking }) => startWorking(openingEarlyText()), () => null);
+          stopTelling = () => { stopAttempts(); void standing.then((notice) => notice?.dismiss()); };
           setPhase({ kind: "starting", replay: null, early });
         }
       }
@@ -170,11 +199,22 @@ export default function BrowserAppShell() {
       if (!cancelled && node && deviceSignedOut()) { setPhase({ kind: "signed-out", signIn: () => { forgetDeviceSignedOut(); setPhase(ready); } }); return; }
       if (!cancelled) setPhase(bringState ? { kind: "bring", client, interrupted: bringState === "joining", leave: () => { stopWatching = watchNewBuild(); setPhase(ready); } } : ready);
     })();
-    return () => { cancelled = true; stopWatching?.(); stopAnswering?.(); stopTelling?.(); };
+    return () => { cancelled = true; stopWatching?.(); stopAnswering?.(); stopTelling?.(); stopCaching?.(); };
   }, []);
 
   // The app keeps one place in the tree from its early mount to ready (it is not mounted twice); while the worker
   // re-runs a backlog of changes the opening screen covers it.
+  // The opening that stops moving says so: a step that is not followed by the next one in time. Any new step (or replay
+  // progress) restarts the count; the worker itself is left running, so waiting on is still possible. The timer records
+  // which step it stalled on, so a later step reads as not stalled without resetting state from the effect.
+  const [stalledAt, setStalledAt] = useState<string | null>(null);
+  const startingStep = phase.kind === "starting" ? `${phase.step ?? ""}|${phase.replay?.done ?? ""}` : null;
+  const stalled = startingStep !== null && stalledAt === startingStep;
+  useEffect(() => {
+    if (startingStep === null) return;
+    const timer = setTimeout(() => setStalledAt(startingStep), STARTING_STALL_MS);
+    return () => clearTimeout(timer);
+  }, [startingStep]);
   const covered = phase.kind === "starting" && phase.replay !== null && phase.replay.total > 0;
   return (
     <>
@@ -211,11 +251,12 @@ export default function BrowserAppShell() {
           </div>
         </>
       )}
-      {phase.kind === "starting" && <p>{startingText(phase.replay)}</p>}
+      {phase.kind === "starting" && <p>{stalled ? startingStalledText() : startingText(phase.replay, undefined, phase.step ?? null)}</p>}
+      {phase.kind === "starting" && stalled && <div className="browser-app-status-actions"><Button type="button" onClick={reloadPage}>{startingRetryLabel()}</Button></div>}
       {phase.kind === "other-tab" && (
         <>
           <h1>已在另一個分頁開啟</h1>
-          <p>試用版的資料只存在這個瀏覽器，同一時間只能在一個分頁使用，否則兩邊的修改會互相蓋掉。請回到那個分頁，或關掉它再重新整理這一頁。</p>
+          <p>試用版的資料只存在這個瀏覽器，同一時間只能在一個分頁使用，否則兩邊的修改會互相蓋掉。請回到那個分頁；關掉它之後，這一頁會自己打開。</p>
         </>
       )}
       {phase.kind === "no-tab-lock" && (

@@ -251,4 +251,13 @@ describe("movedValue (a card moves between columns of a list field)", () => {
     expect(movedValue("ml", "ml", null)).toBe("");
     expect(movedValue(undefined, null, "db")).toBe("db");
   });
+
+  it("includeEmptyOptions lists every declared option, empty ones too; the default skips them", () => {
+    const rows = [row("a", { stage: "Won" })];
+    expect(labels(groupRows(rows, "stage", ["Lead", "Qualified", "Won"]))).toEqual(["Won"]);
+    const all = groupRows(rows, "stage", ["Lead", "Qualified", "Won"], { includeEmptyOptions: true });
+    expect(labels(all)).toEqual(["Lead", "Qualified", "Won"]);
+    expect(all[0].rows).toEqual([]);
+    expect(groupRows([], "stage", ["Lead"], { includeEmptyOptions: true }).map((g) => g.value)).toEqual(["Lead"]);
+  });
 });

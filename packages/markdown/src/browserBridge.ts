@@ -40,6 +40,10 @@ export type BridgeSaveState = {
  *  or Postgres does not start on it). The page offers its download and 「重新開始」. */
 export type BootFailureKind = "newer-copy" | "upgrade-failed" | "damaged-copy" | "other";
 
+/** Where the start is, for the opening screen: reading the saved copy, starting the database on it, bringing it up to date and
+ *  opening what was left in the log. Each is announced when it begins; a screen that hears none for long says it is stuck. */
+export type BootPhase = "reading-copy" | "starting-database" | "upgrading" | "finishing";
+
 /** What the start did to the saved copy, for one short line to the person. */
 export type BootReport = {
   /** Migrations applied to an older saved copy. */
@@ -68,6 +72,8 @@ export type FromWorker =
       temporary: boolean;
       /** The welcome sample note, only on the open that made the samples (the page lands on it once); else null. */
       welcomeNoteId: string | null } & BootReport)
+  /** The start entered a new step (`BootPhase`). */
+  | { t: "boot-phase"; phase: BootPhase }
   /** While the start runs the changes a closed page left in the log: how many are done of how many (the opening screen says so). */
   | { t: "replay-progress"; done: number; total: number }
   | { t: "boot-failed"; kind: BootFailureKind; message: string }
@@ -112,6 +118,8 @@ export type BrowserAppMedia = { files: number; bytes: number; store: BridgeSaveS
 /** Answer of BROWSER_APP_STATE_PATH: the save state, how many sample notes are still there, and the uploaded files. */
 export type BrowserAppState = BridgeSaveState & {
   sampleNotes: number;
+  /** Live notes with text that the person made (not samples). */
+  ownNotes: number;
   /** A one-way name (SHA-256) of this copy's own node id (never the id): two copies are different nodes when these differ. Only answered to `?node=1`; null otherwise. */
   ownNode: string | null;
   media: BrowserAppMedia;

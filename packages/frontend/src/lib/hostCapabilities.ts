@@ -45,15 +45,22 @@ type HostCapability =
   | "keepsSavesHere"
   /** Inviting, removing people and handing the workspace over are done on this page. A device's people are its server's: they are
    *  changed on the server's page, and the device shows them as they arrive (local-node-account-mode §6.2 point 6, §10 question 1). */
-  | "managePeople";
+  | "managePeople"
+  /** Putting notes on a public website: it needs a server that serves the pages to readers. The browser version's backend
+   *  (trial or device) serves no readers, and its build replaces the publishing libraries with stand-ins (browser-app.md §7). */
+  | "publishing"
+  /** A link to a file of the server is followed by the browser itself, which then also tells when it started. Where the
+   *  backend lives in this page (both browser-version kinds), the page makes the file and answers for the whole job
+   *  (lib/browserAppBridge.ts). */
+  | "browserDownloads";
 
 // `keepsSavesHere` here is what the kind allows; hostCan also asks the storage promise (declareStorageKept).
 const CAN: Record<HostKind, Record<HostCapability, boolean>> = {
-  server: { accounts: true, members: true, membershipCheck: true, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: true },
+  server: { accounts: true, members: true, membershipCheck: true, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: true, publishing: true, browserDownloads: true },
   // One person, one copy of the notes, no server to ask who else may read them.
-  localTrial: { accounts: false, members: false, membershipCheck: false, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: false },
+  localTrial: { accounts: false, members: false, membershipCheck: false, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: false, publishing: false, browserDownloads: false },
   // The people are the server's (they arrive with the notes); there is no page copy for the membership check to compare.
-  localNode: { accounts: true, members: true, membershipCheck: false, deviceSync: true, worksOffline: true, keepsSavesHere: true, managePeople: false },
+  localNode: { accounts: true, members: true, membershipCheck: false, deviceSync: true, worksOffline: true, keepsSavesHere: true, managePeople: false, publishing: false, browserDownloads: false },
 };
 
 let declared: HostKind | null = null;

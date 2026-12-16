@@ -72,6 +72,22 @@ async function run(sessionId: string): Promise<AgentSession> {
 }
 
 describe.skipIf(!isTestDb)("a question in the panel", () => {
+  it("sends the attachment only on this turn, then discards its bytes", async () => {
+    const w = await apiWorld("chat-picture");
+    const nodeId = await w.note("講義");
+    const questionJpeg = "/9j/4AAQSkZJRgD/2Q==";
+    const { sessionId } = await startPanelChat(w.ws, { actor: w.owner, agentActorId: w.agent.id, nodeId, text: "看圖", questionJpeg, requestId: randomUUID() });
+    fake.state.script.push(() => textMessage("圖片回答"));
+    expect((await run(sessionId)).status).toBe("completed");
+    expect(fake.requests[0]!.body.messages).toMatchObject([{ role: "user", content: [
+      { type: "image", source: { data: questionJpeg, media_type: "image/jpeg" } }, { type: "text", text: expect.stringContaining("看圖") },
+    ] }]);
+    const { db } = await import("../dbKysely.js");
+    expect((await db.selectFrom("agent_sessions").select("question_jpeg").where("id", "=", sessionId).executeTakeFirstOrThrow()).question_jpeg).toBeNull();
+    fake.state.script.push(() => textMessage("好"));
+    await run((await ask(w, nodeId, "下一題")).sessionId);
+    expect(JSON.stringify(fake.requests[1]!.body)).not.toContain(questionJpeg);
+  });
   it("answers on the session, never in the note; the thread keeps it, with sources checked against what the AI read", async () => {
     const w = await apiWorld("chat-answer");
     const nodeId = await w.note("今天的筆記");

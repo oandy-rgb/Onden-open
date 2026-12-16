@@ -2,7 +2,7 @@
 // and a mark that was never made, or that "Start over" took away, reports nothing.
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { forgetNotesMark, markNotesKept, notesWereLost } from "../lib/browserAppDataMark";
+import { forgetNotesMark, markNotesKeptWhenPersonal, notesWereLost } from "../lib/browserAppDataMark";
 
 const wipeIndexedDb = async () => { for (const db of (await indexedDB.databases?.()) ?? []) if (db.name) indexedDB.deleteDatabase(db.name); };
 
@@ -19,30 +19,39 @@ describe("the mark that this browser kept notes", () => {
   });
 
   it("is there once a copy was saved, in both places", async () => {
-    await markNotesKept();
+    await markNotesKeptWhenPersonal(async () => 1);
     expect(await notesWereLost()).toBe(true);
     expect((await indexedDB.databases()).map((db) => db.name)).toContain("onden-trial-mark");
     expect(Object.keys(localStorage).some((key) => key.includes("hadNotes"))).toBe(true);
   });
 
   it("survives losing either place alone (clearing the notes' own storage is not one of them)", async () => {
-    await markNotesKept();
+    await markNotesKeptWhenPersonal(async () => 1);
     localStorage.clear();
     expect(await notesWereLost()).toBe(true); // the database mark
-    await markNotesKept();
+    await markNotesKeptWhenPersonal(async () => 1);
     await wipeIndexedDb();
     expect(await notesWereLost()).toBe(true); // the localStorage mark
   });
 
   it("is gone with everything (clearing all site data is the case this cannot see)", async () => {
-    await markNotesKept();
+    await markNotesKeptWhenPersonal(async () => 1);
     localStorage.clear();
     await wipeIndexedDb();
     expect(await notesWereLost()).toBe(false);
   });
 
+  it("is made only once the copy holds notes the person made: a copy of nothing but the samples is no loss to report", async () => {
+    await markNotesKeptWhenPersonal(async () => 0);
+    expect(await notesWereLost()).toBe(false);
+    await markNotesKeptWhenPersonal(async () => { throw new Error("worker busy"); });
+    expect(await notesWereLost()).toBe(false);
+    await markNotesKeptWhenPersonal(async () => 2);
+    expect(await notesWereLost()).toBe(true);
+  });
+
   it("is taken away by Start over, so the person's own erase is not reported as a loss", async () => {
-    await markNotesKept();
+    await markNotesKeptWhenPersonal(async () => 1);
     await forgetNotesMark();
     await new Promise((resolve) => setTimeout(resolve, 20)); // deleteDatabase finishes on its own
     expect(await notesWereLost()).toBe(false);

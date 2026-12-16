@@ -2,7 +2,9 @@
 // every reader of the event log — the event feed, bootstrap, cascade previews:
 //
 //   * an event about a note (a task or a canvas is a note too): whoever can
-//     read that note;
+//     read that note — and, for a pointer's events (POINTER_PARENT_EVENTS),
+//     the note it is placed under too: a pointer may sit in another space than
+//     its note, and its event names that parent;
 //   * an event about a tag definition or one of its views: every member (tag
 //     definitions are global);
 //   * an event about a space: that space's members;
@@ -17,7 +19,8 @@
 //     tx_meta.args.ids of a tool call). A member removed from a space, or whose
 //     note was moved away, keeps no event that names that note; a note in the
 //     trash they could read still counts as readable;
-//   * a delegated token: only events about notes it can read.
+//   * a delegated token: only events about notes it can read (live ones; for a
+//     pointer's events the parent must be one of those too).
 //
 // Events carry no space of their own, so the rule reads the target: the note's
 // current readability, or the space id. A note moved out of a reader's spaces
@@ -63,6 +66,17 @@ export type EventAudience = {
  *  note (EDGE_CREATED, FOCUS_*, AGENT_SESSION_STARTED). */
 const NOTE_REF_PAYLOAD_KEYS: readonly string[] = ["source_node_id", "target_node_id", "task_id", "node_id"];
 
+/** Events about a note that also name the parent a pointer of it sits under
+ *  (payload.parent_id, services/pointers.ts). A pointer may sit in another
+ *  space than its note, so the parent can be a note this reader cannot read:
+ *  then the event is hidden, as the pointer row is (sync/rows.ts readablePointer).
+ *  The owner reads every note, so no parent is hidden from them — not one in the
+ *  trash or deleted for good either (`readable` holds live notes only). A member
+ *  loses only parents in their unreadable list. A token, whose rule is "notes it
+ *  can read" (live ones, as for the event's own note), needs the parent live and
+ *  readable to it. */
+const POINTER_PARENT_EVENTS: readonly string[] = ["POINTER_CREATED", "POINTER_DELETED"];
+
 const sqlList = (types: readonly string[]) => `(${types.map((t) => `'${t}'`).join(",")})`;
 
 /** The audience for `actor`; `readable` is the caller's readableNodeIdSet
@@ -85,19 +99,29 @@ export async function eventAudience(actor: ActorCtx | null, workspaceId: string,
  *  params), so it binds before any LIMIT. target_id is stored as text. */
 export function eventVisibleSql(alias: string, audience: EventAudience, params: unknown[]): string {
   const p = (value: unknown) => `$${params.push(value)}`;
-  const note = `(${alias}.target_type IN ${sqlList(NOTE_TARGETS)} AND ${alias}.target_id = ANY(${p([...audience.readable])}::text[]))`;
+  const readable = p([...audience.readable]);
+  // A member's unreadable notes: bound once, used by the pointer-parent rule and by their own events below.
+  const unreadable = typeof audience.others === "object" ? p([...audience.others.unreadableNoteIds]) : null;
+  // The pointer's parent (see POINTER_PARENT_EVENTS): any for the owner; for a member, none of their
+  // unreadable notes; for a token, none (the top level) or a readable one.
+  const parentKnown = audience.others === "all" ? null
+    : unreadable ? `NOT ${alias}.payload->>'parent_id' = ANY(${unreadable}::text[])`
+    : `${alias}.payload->>'parent_id' = ANY(${readable}::text[])`;
+  const pointerParent = parentKnown === null ? ""
+    : ` AND (NOT ${alias}.event_type = ANY(ARRAY[${POINTER_PARENT_EVENTS.map((t) => `'${t}'`).join(",")}]) OR ${alias}.payload->>'parent_id' IS NULL OR ${parentKnown})`;
+  const note = `(${alias}.target_type IN ${sqlList(NOTE_TARGETS)} AND ${alias}.target_id = ANY(${readable}::text[])${pointerParent})`;
   if (audience.others === "none") return note;
   const personal = `(${alias}.target_type IN ${sqlList(PERSONAL_TARGETS)} AND ${alias}.actor_id::text = ${p(audience.self)})`;
   const other = `${alias}.target_type NOT IN ${sqlList([...NOTE_TARGETS, ...PERSONAL_TARGETS])}`;
   if (audience.others === "all") return `(${note} OR ${personal} OR ${other})`;
-  const { actorId, spaceIds, unreadableNoteIds } = audience.others;
+  const { actorId, spaceIds } = audience.others;
   const hiddenTagIds = audience.others.hiddenTagIds ?? new Set<string>();
   return `(${note}
     OR ${personal}
     OR (${alias}.target_type IN ${sqlList(TAG_DEFINITION_TARGETS)}
         AND ${hiddenTagIds.size === 0 ? "true" : `${alias}.target_type = 'tag' AND NOT ${alias}.target_id = ANY(${p([...hiddenTagIds])}::text[])`})
     OR (${alias}.target_type = 'space' AND ${alias}.target_id = ANY(${p(spaceIds)}::text[]))
-    OR (${other} AND ${alias}.actor_id::text = ${p(actorId)} AND ${namesNoUnreadableNoteSql(alias, p([...unreadableNoteIds]))}))`;
+    OR (${other} AND ${alias}.actor_id::text = ${p(actorId)} AND ${namesNoUnreadableNoteSql(alias, unreadable!)}))`;
 }
 
 /** The event names no note in `unreadable` (a $n text[] param): neither in its
@@ -126,12 +150,20 @@ function namedIds(row: { payload?: Record<string, unknown> | null; tx_meta?: unk
   return ids;
 }
 
+/** A pointer event's parent is one the reader may know (see POINTER_PARENT_EVENTS); true for any other event. */
+function pointerParentKnown(row: { event_type: string; payload?: Record<string, unknown> | null }, audience: EventAudience): boolean {
+  if (!POINTER_PARENT_EVENTS.includes(row.event_type) || audience.others === "all") return true;
+  const parentId = row.payload?.parent_id;
+  if (typeof parentId !== "string") return true;
+  return typeof audience.others === "object" ? !audience.others.unreadableNoteIds.has(parentId) : audience.readable.has(parentId);
+}
+
 /** The same rule for one event row already loaded (select payload and tx_meta). */
 export function eventVisible(
-  row: { target_type: string; target_id: string; actor_id?: string | null; payload?: Record<string, unknown> | null; tx_meta?: unknown },
+  row: { target_type: string; target_id: string; event_type: string; actor_id?: string | null; payload?: Record<string, unknown> | null; tx_meta?: unknown },
   audience: EventAudience,
 ): boolean {
-  if (NOTE_TARGETS.includes(row.target_type)) return audience.readable.has(row.target_id);
+  if (NOTE_TARGETS.includes(row.target_type)) return audience.readable.has(row.target_id) && pointerParentKnown(row, audience);
   if (audience.others === "none") return false;
   if (PERSONAL_TARGETS.includes(row.target_type)) return audience.self !== null && row.actor_id === audience.self;
   if (audience.others === "all") return true;

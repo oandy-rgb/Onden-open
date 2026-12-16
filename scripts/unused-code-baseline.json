@@ -477,7 +477,7 @@
       "packages/frontend/src/lib/pointerDragSession.ts": ["PointerDragCallbacks"],
       "packages/frontend/src/lib/protocolGate.ts": ["PROTOCOL_PROBE_DELAYS_MS", "ProtocolBlock", "resetProtocolGate"],
       "packages/frontend/src/lib/recentBlocksStore.ts": ["PendingBlockId", "RECENT_BLOCKS_MAX", "parseRecentBlocks", "rememberBlock", "withRecentBlock"],
-      "packages/frontend/src/lib/settingsTypes.ts": ["ActionSettingDef", "CustomSettingDef", "EnumSettingDef", "NumberSettingDef", "SettingControl", "TextSettingDef"],
+      "packages/frontend/src/lib/settingsTypes.ts": ["ActionSettingDef", "CustomSettingDef", "NumberSettingDef", "SettingControl", "TextSettingDef"],
       "packages/frontend/src/lib/share/shareInbox.ts": ["resetShareInboxForTests"],
       "packages/frontend/src/lib/share/sharePayload.ts": ["asUploadableImage", "findUrl"],
       "packages/frontend/src/lib/share/shareSources.ts": ["INBOX_CACHE"],

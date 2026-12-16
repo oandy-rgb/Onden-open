@@ -145,6 +145,18 @@
   color: var(--ac-muted);
   vertical-align: -0.1em;
 }
+/* 「在 N 處」: the note also shows under other notes (shortcuts, lib/notePlaces). As quiet as the pin. */
+.sb-note-places {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ac-space-1);
+  margin-left: var(--ac-space-2);
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-caption);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  vertical-align: -0.05em;
+}
 .sb-bar-btn {
   appearance: none;
   box-sizing: border-box;

@@ -89,7 +89,7 @@ export async function endSession(
 ): Promise<AgentSession | null> {
   return withEventTransaction(workspaceId, async () => {
     const r = await q<AgentSession>(
-      `UPDATE agent_sessions s SET status = $2, fail_code = $3, reply_event_id = COALESCE($4::bigint, s.reply_event_id), finished_at = now()
+      `UPDATE agent_sessions s SET status = $2, fail_code = $3, reply_event_id = COALESCE($4::bigint, s.reply_event_id), finished_at = now(), question_jpeg = NULL
         WHERE s.id = $1 AND s.status = ANY($5::text[])
         RETURNING ${SESSION_COLS}`,
       [sessionId, to, to === "failed" || to === "cancelled" ? opts.failCode ?? null : null, opts.replyEventId ?? null, END_FROM[to]],

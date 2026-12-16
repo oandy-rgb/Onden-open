@@ -14,7 +14,7 @@ import type { ActorCtx } from "../types.js";
 import { mutate, type Authority } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { executeView, placementFields, type FilterClause, type SortClause } from "./collectionViewQuery.js";
-import { canSeeTag, readableNodeIdSet } from "./readPolicy.js";
+import { canSeeTag } from "./readPolicy.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { libraryModuleIds, ModuleNotImportedError, workspaceHasModule } from "./workspaceModules.js";
 import { effectiveFieldsOf } from "./tagFields.js";
@@ -327,7 +327,7 @@ export async function executeTagView(
    *  only): the actor's read set narrowed to them. */
   within?: readonly string[],
 ) {
-  // Rows below are already scoped to readableNodeIdSet; this additionally
+  // Rows below are bounded by what the actor reads (runWorkspaceQuery); this additionally
   // hides the view CONFIG (filters, fields, layout) of a hidden tag.
   if (!(await canSeeTag(actor, tagId))) return null;
   // The saved view by id — the tag's own, else one it inherits (rule 5), run on its own notes.
@@ -348,26 +348,27 @@ export async function executeTagView(
   );
   const view = viewRow.rows[0];
   if (!view) return null;
-  const narrowed = within ? new Set(within) : null;
 
   // Resolve the tag's schema field types so numeric/rating fields sort
   // numerically and the client can render type-aware cells (e.g. stars for
   // rating). Map keyed by field name; `max` carried for rating widgets.
   // The tag's effective fields — its own and those it inherits (tagFields.ts).
-  const fieldMeta: Record<string, { type: string; max?: number }> = {};
-  for (const f of await effectiveFieldsOf(workspaceId, tagId) as Array<{ name?: string; type?: string; max?: number }>) {
+  const fieldMeta: Record<string, { type: string; max?: number; options?: string[] }> = {};
+  for (const f of await effectiveFieldsOf(workspaceId, tagId) as Array<{ name?: string; type?: string; max?: number; options?: string[] }>) {
     if (!f?.name || !f.type) continue;
-    fieldMeta[f.name] = { type: f.type, ...(f.max ? { max: f.max } : {}) };
+    // A select field's declared options travel with it, so a board grouped by a field the view
+    // picked on its own (no group_by) still lists every option as a column.
+    fieldMeta[f.name] = { type: f.type, ...(f.max ? { max: f.max } : {}), ...(f.type === "select" && f.options?.length ? { options: f.options } : {}) };
   }
 
   const { rows, total, next } = await executeView({
-    workspaceId, tagId,
+    actor, workspaceId, tagId,
     filters: view.filters ?? [],
     sorts: view.sorts ?? [],
     visibleFields: view.visible_fields ?? [],
     placementFields: placementFields(view),
     limit: page.limit, offset: page.offset,
-    readableIds: [...await readableNodeIdSet(actor, workspaceId)].filter((id) => !narrowed || narrowed.has(id)),
+    within,
   });
 
   // Surface the group field's declared option order so layouts (Kanban)

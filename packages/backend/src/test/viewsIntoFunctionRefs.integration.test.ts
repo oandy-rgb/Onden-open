@@ -24,6 +24,7 @@ import { seedClassTag } from "./helpers/seedClassTag.js";
 import { MIGRATION_188, moveViewsIntoRefs } from "./helpers/migration188.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { nativeOwnerActor } from "./helpers/persistActor.js";
 
 registerShippedModules();
 
@@ -155,7 +156,7 @@ describe.skipIf(!isTestDatabase())("migration 188 — saved views into function_
       const run = await executeTagView(admin, WS, tag, original.id, { limit: 500, offset: 0 }).catch((e) => { throw new Error(`${original.name}: ${e}`); });
       const direct = await executeView({
         workspaceId: WS, tagId: tag, filters: original.filters as never, sorts: original.sorts as never,
-        visibleFields: original.visible_fields as string[], limit: 500, offset: 0, readableIds: readable,
+        visibleFields: original.visible_fields as string[], limit: 500, offset: 0, actor: await nativeOwnerActor(WS), within: readable,
       });
       expect(run, original.name as string).not.toBeNull();
       expect(run!.rows, original.name as string).toEqual(direct.rows);
@@ -165,7 +166,7 @@ describe.skipIf(!isTestDatabase())("migration 188 — saved views into function_
     const tableView = noteViews.find((v) => v.layout === "table")!;
     const runNote = await executeNoteView(admin, WS, note, tableView.id, { limit: 500, offset: 0 }).catch((e) => { throw new Error(`note view: ${e}`); });
     const directNote = await executeView({
-      workspaceId: WS, parentId: note, filters: tableView.filters as never, sorts: [], visibleFields: ["title"], limit: 500, offset: 0, readableIds: readable,
+      workspaceId: WS, parentId: note, filters: tableView.filters as never, sorts: [], visibleFields: ["title"], limit: 500, offset: 0, actor: await nativeOwnerActor(WS), within: readable,
     });
     expect(runNote!.rows).toEqual(directNote.rows);
     expect(runNote!.rows.map((r) => r.title).sort()).toEqual(["child a", "child b"]);

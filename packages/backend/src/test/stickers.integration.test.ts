@@ -144,8 +144,8 @@ describe.skipIf(!isTestDatabase())("a person's stickers (migration 259)", () => 
     expect(await stickerEvents(w.owner.ctx)).toEqual([`${mine} STICKER_SAVED`]);
     expect(await stickerEvents(w.member.ctx)).toEqual([`${theirs} STICKER_RENAMED`, `${theirs} STICKER_SAVED`].sort());
     // the rule for one loaded row (inbox, agent sessions, cascade previews) says the same
-    const rows = (await q<{ target_type: string; target_id: string; actor_id: string | null; payload: Record<string, unknown> }>(
-      `SELECT target_type, target_id, actor_id::text, payload FROM domain_events WHERE workspace_id = $1 AND target_type = 'sticker'`, [w.ws])).rows;
+    const rows = (await q<{ event_type: string; target_type: string; target_id: string; actor_id: string | null; payload: Record<string, unknown> }>(
+      `SELECT event_type, target_type, target_id, actor_id::text, payload FROM domain_events WHERE workspace_id = $1 AND target_type = 'sticker'`, [w.ws])).rows;
     const audienceOf = async (as: ActorCtx) => eventAudience(as, w.ws, await readableNodeIdSet(as, w.ws));
     const ownerSees = await audienceOf(w.owner.ctx);
     expect(rows.filter((r) => eventVisible(r, ownerSees)).map((r) => r.target_id)).toEqual([mine]);

@@ -2,7 +2,7 @@ import { replaceWikilinks, splitWikilink, wikilinkTarget } from "@onden/markdown
 import { t } from "./i18n";
 import type { ChatTurn } from "@onden/contract";
 import { answererConnected } from "./aiRuntimeText";
-import { chooseTarget, handFailureText, noRoleText, type HandOptions, type HandPick, type HandTarget } from "./handToAi";
+import { chooseTarget, handFailureText, noRoleFix, noRoleText, type HandOptions, type HandPick, type HandTarget } from "./handToAi";
 import { displayTitle } from "./noteLabel";
 
 // The info panel's 「AI」 tab, without React (backend services/panelChat.ts is the other half):
@@ -94,7 +94,8 @@ export function barLine(turns: readonly ChatTurn[], streamed: string, now: numbe
 /** Why a question did not get an answer, in one sentence. */
 export const chatFailureText = (code: string | null): string => handFailureText(code);
 
-export type ChatEntry = { target: HandTarget | null; blocked: string | null };
+/** `fix`: the Settings page that cures `blocked` (null when nothing there would: offline). */
+export type ChatEntry = { target: HandTarget | null; blocked: string | null; fix?: "ai" | "spaces" | null };
 /** Can the person ask here now, and which role and way would answer. `reasonText` words an unavailable way (settings' words). */
 export function chatEntry(input: { online: boolean; options: HandOptions | null; pick?: HandPick; reasonText: (code: string | null) => string }): ChatEntry {
   if (!input.online) return { target: null, blocked: t("Asking the AI needs a connection.") };
@@ -105,9 +106,9 @@ export function chatEntry(input: { online: boolean; options: HandOptions | null;
   if (first && first.reason === null) {
     // The role is fine; no way of running it works now: say why for its default way.
     const way = first.runtimes.find((r) => r.kind === first.default_runtime) ?? first.runtimes[0];
-    return { target: null, blocked: input.reasonText(way?.unavailable_reason ?? null) };
+    return { target: null, blocked: input.reasonText(way?.unavailable_reason ?? null), fix: "ai" };
   }
-  return { target: null, blocked: noRoleText(input.options) };
+  return { target: null, blocked: noRoleText(input.options), fix: noRoleFix(input.options) };
 }
 
 /** The answer as it goes in at the caret: set apart from what is there by a blank line. */

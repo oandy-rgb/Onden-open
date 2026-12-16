@@ -70,6 +70,8 @@ test("mobile: long-press a sidebar row, drop onto another note → reparents", a
   await firePointer(page, { type: "pointermove", x: bx, y: by });
   await page.waitForTimeout(120);
   await firePointer(page, { type: "pointerup", x: bx, y: by });
+  await expect(page.getByRole("menuitem", { name: /^Also place here/ })).toBeEnabled();
+  await page.getByRole("menuitem", { name: /^Move here/ }).click();
 
   // the child is now parented under the host
   await expect.poll(async () => {

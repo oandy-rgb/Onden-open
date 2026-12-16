@@ -18,7 +18,7 @@ export class ProtocolError extends Error {
 /** An address on the server: the base may carry a path (https://host/onden), so it is joined, not resolved. @param {string} baseUrl @param {string} path */
 export const endpoint = (baseUrl, path) => `${baseUrl.replace(/\/+$/, "")}${path}`;
 
-/** @typedef {{ system: string, messages: Array<{ role: string, content: string }> }} Rendered */
+/** @typedef {{ system: string, messages: Array<{ role: string, content: string, jpeg?: string }> }} Rendered */
 /** @typedef {{
  *   session: { id: string, deadline_at: string },
  *   note?: { id: string, space_id: string },
@@ -61,8 +61,8 @@ export function createClient({ baseUrl, connectionCode, fetch: doFetch = fetch, 
       const body = await call(`/api/mcp/sessions/pending?wait=${wait}`, connectionCode, { signal });
       return /** @type {string[]} */ ((body?.sessions ?? []).map((/** @type {{ id: string }} */ s) => s.id));
     },
-    /** Take one. 409 = someone else holds it or it is closed. @param {string} id @returns {Promise<Claim>} */
-    claim: (id) => call(`/api/mcp/sessions/${encodeURIComponent(id)}/claim`, connectionCode, { method: "POST", json: {} }),
+    /** Take one. 409 = someone else holds it or it is closed. @param {string} id @param {boolean} [image] @returns {Promise<Claim>} */
+    claim: (id, image) => call(`/api/mcp/sessions/${encodeURIComponent(id)}/claim${image ? "?image=jpeg" : ""}`, connectionCode, { method: "POST", json: {} }),
     /** @param {string} id @param {string} sessionKey @param {{ seq: number, kind: "ack" | "thought" | "action" | "message", text?: string, tool?: string }} event */
     event: (id, sessionKey, event) => call(`/api/mcp/sessions/${encodeURIComponent(id)}/events`, sessionKey, { json: event }),
     /** @param {string} id @param {string} sessionKey @param {AbortSignal} [signal] @returns {Promise<{ status: string }>} */

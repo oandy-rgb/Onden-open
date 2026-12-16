@@ -119,7 +119,7 @@ export function createClaudeCodeAdapter({ command = "claude", env = process.env 
       const auth = await runToEnd(exe, ["auth", "status"], { env });
       try { return JSON.parse(auth.out).loggedIn === false; } catch { return false; } // not JSON: the first question will show it
     },
-    answer: (exe, { system, prompt, mcpUrl, sessionKey, deadline, signal, onOutput }) =>
+    answer: (exe, { system, prompt, jpeg, mcpUrl, sessionKey, deadline, signal, onOutput }) =>
       withIsolatedRunDir(({ work, configDir }) => withMcpAuthProxy(mcpUrl, sessionKey, async (proxyUrl) => {
         const configFile = join(configDir, "mcp.json"); // outside the tool's (empty) working directory
         const serverName = newOndenServerName();
@@ -127,10 +127,12 @@ export function createClaudeCodeAdapter({ command = "claude", env = process.env 
         await chmod(configFile, 0o600);
         return spawnBounded({
           exe,
-          args: claudeArgs({ configFile, system, serverName }),
+          args: [...claudeArgs({ configFile, system, serverName }), ...(jpeg ? ["--input-format", "stream-json"] : [])],
           cwd: work,
           env: childEnvironment(env),
-          stdin: prompt,
+          stdin: jpeg ? JSON.stringify({ type: "user", message: { role: "user", content: [
+            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpeg } }, { type: "text", text: prompt },
+          ] } }) + "\n" : prompt,
           deadline,
           signal,
           onOutput,

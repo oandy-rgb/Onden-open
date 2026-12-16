@@ -39,7 +39,11 @@ async function englishOn(page: Page, noteTitles: string[]): Promise<string[]> {
     const skip = (el: Element | null) => puckChrome(el) || !!el?.closest(".cm-content, .cm-editor, .obsidian-title-input, .day-lens-row-title, .sb-item-title, .sidebar-node, [data-user-content], .react-flow__node, .card-node, script, style, code, pre, .tiptap, .markdown-body, .md-preview, .published-body, .published-page-list-item, .site-scope, .rss-week-from, .tl-title-btn, .note-edge-outline, .wh-note-sample");
     const consider = (raw: string, where: string) => {
       let text = raw.replace(/\s+/g, " ").trim();
-      for (const title of userTitles) if (text.includes(title)) text = text.split(title).join(" ").replace(/\s+/g, " ").trim();
+      // A note named Log must not turn Logseq into an apparent untranslated “seq”.
+      for (const title of userTitles) if (text.includes(title)) {
+        const literal = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        text = text.replace(new RegExp(`(?<![A-Za-z])${literal}(?![A-Za-z])`, "g"), " ").replace(/\s+/g, " ").trim();
+      }
       if (!/[A-Za-z]{3,}/.test(text)) return;
       if (/^[#@]/.test(text) || /^https?:/.test(text) || /@\w+\.\w+/.test(text)) return;
       // Tag names (#review) are the user's content wherever they appear.
@@ -96,6 +100,12 @@ test("zh-TW: no English left on the main screens", async ({ page }) => {
   // People and agents are named by the owner (other specs leave agents such as 「Drafting agent …」, whose runs a history row
   // names): their names are the user's words like titles.
   const actors = (await (await page.request.get("/api/actors", H)).json()) as Array<{ name?: string }>;
+  // Connection names are owner-provided too. Keep checking the surrounding revoke label.
+  const { roles } = await (await page.request.get("/api/ai/roles", H)).json() as { roles: { actor_id: string }[] };
+  const codes = await Promise.all(roles.map(async ({ actor_id }) => {
+    const response = await page.request.get(`/api/actors/${actor_id}/tokens`, H);
+    return response.ok() ? await response.json() as { name?: string }[] : [];
+  }));
   const nodes = (await (await page.request.get("/api/bootstrap")).json()).nodes as Array<{ title?: string; markdown?: string }>;
   // Task titles show in labels like 「Plan {title} for today」 and a note's headings in 「added N paragraphs under “…”」:
   // the user's words inside interface text. They are cut out like titles, so the sentence around them is still checked.
@@ -106,6 +116,7 @@ test("zh-TW: no English left on the main screens", async ({ page }) => {
   const noteTitles = [
     ...nodes.map((node) => node.title),
     ...spaces.map((space) => space.name),
+    ...codes.flat().map((code) => code.name),
     ...(Array.isArray(actors) ? actors : []).map((actor) => actor.name),
     ...taskTitles,
     ...headings,

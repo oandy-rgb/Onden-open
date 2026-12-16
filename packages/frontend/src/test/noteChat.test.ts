@@ -63,7 +63,7 @@ describe("who answers, and why nobody can", () => {
   });
   it("a role with no working way says why, in the settings' words", () => {
     const stuck = options({ runtimes: [{ kind: "api", available: false, unavailable_reason: "no_key" }] });
-    expect(chatEntry({ online: true, options: stuck, reasonText: why })).toEqual({ target: null, blocked: "why:no_key" });
+    expect(chatEntry({ online: true, options: stuck, reasonText: why })).toEqual({ target: null, blocked: "why:no_key", fix: "ai" });
   });
   it("no role, or a role that is off, says so", () => {
     expect(chatEntry({ online: true, options: { can_hand_off: true, roles: [] }, reasonText: why }).blocked).toMatch(/No AI is set up/);

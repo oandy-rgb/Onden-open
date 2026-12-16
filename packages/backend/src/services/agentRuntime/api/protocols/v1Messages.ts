@@ -13,7 +13,9 @@ const headers = (apiKey: string) => ({ "x-api-key": apiKey, "anthropic-version":
 
 function toMessages(turns: Turn[]): Array<{ role: "user" | "assistant"; content: unknown }> {
   return turns.map((turn) => {
-    if (turn.role === "user") return { role: "user" as const, content: turn.text };
+    if (turn.role === "user") return { role: "user" as const, content: turn.jpeg ? [
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: turn.jpeg } }, { type: "text", text: turn.text },
+    ] : turn.text };
     if (turn.role === "tool") {
       return { role: "user" as const, content: turn.results.map((r) => ({ type: "tool_result", tool_use_id: r.callId, content: r.text, ...(r.isError ? { is_error: true } : {}) })) };
     }

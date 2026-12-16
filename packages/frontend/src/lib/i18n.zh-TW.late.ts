@@ -499,6 +499,10 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Storage & backup": "儲存與備份",
   "Server": "伺服器",
   "Appearance": "外觀",
+  "Side panels": "左右側欄",
+  "On tablets and computers, Automatic shows one side at a time when the workspace is narrow.": "平板和電腦選用「自動」時，工作區太窄就只開一側。",
+  "One side at a time": "一次只開一側",
+  "Allow both sides": "允許同時開啟",
 
   // ── Settings: general ──
   "Language": "語言",
@@ -4532,6 +4536,10 @@ export const ZH_TW_LATE: Record<string, string> = {
   "A tag name can't contain “/”. To make a nested tag, create it first, then pick its parent tag in “Edit structure” on its tag page.": "標籤名稱不能包含「/」。要建立子標籤，請先建好標籤，再到它的標籤頁，在「編輯結構」選上層標籤。",
   "Spaces and members": "空間與成員",
   "Saving and signing out…": "正在儲存並登出…",
+  "Inline code": "行內程式碼",
+  "Quote": "引用",
+  "Strikethrough": "刪除線",
+  "Highlight": "醒目標示",
   "Display": "顯示",
   "Export": "匯出",
   "Local copy temporarily unavailable": "本機副本暫時不可用",

@@ -11,6 +11,22 @@ export function onPageHide(flush: () => void): () => void {
   };
 }
 
+/** The page goes into the browser's back/forward cache (`pagehide` with `persisted`) and later comes back from it
+ *  (`pageshow` with `persisted`). A page kept there is frozen but keeps what it took — its Web Locks, its workers —
+ *  so a page that must not be open twice treats `leave` as being closed and `back` as being opened again
+ *  (browserApp/BrowserAppShell.tsx, docs/architecture/browser-app.md §3). Saving on the way out stays `onPageHide`'s.
+ *  Returns the undo. */
+export function onPageCached({ leave, back }: { leave: () => void; back: () => void }): () => void {
+  const onHide = (event: PageTransitionEvent) => { if (event.persisted) leave(); };
+  const onShow = (event: PageTransitionEvent) => { if (event.persisted) back(); };
+  window.addEventListener("pagehide", onHide);
+  window.addEventListener("pageshow", onShow);
+  return () => {
+    window.removeEventListener("pagehide", onHide);
+    window.removeEventListener("pageshow", onShow);
+  };
+}
+
 /** The browser's own "leave this page?" question, asked only while `shouldWarn()` is true (the temporary session has
  *  writing that was not downloaded). The browser shows its fixed wording; a page cannot change it. Returns the undo. */
 export function warnBeforeLeaving(shouldWarn: () => boolean): () => void {

@@ -13,6 +13,7 @@ import { q, getWorkspaceId } from "../db.js";
 import { executeView, placementFields, type ExecOptions } from "../services/collectionViewQuery.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { nativeOwnerActor } from "./helpers/persistActor.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -41,8 +42,8 @@ describe.skipIf(!isTestDb)("collection view rows", () => {
     }
     return id;
   }
-  const run = (over: Partial<Omit<ExecOptions, "tagId" | "parentId">> = {}) =>
-    executeView({ workspaceId: WS, tagId, filters: [], sorts: [], visibleFields: ["title"], readableIds: ids, ...over });
+  const run = async (over: Partial<Omit<ExecOptions, "tagId" | "parentId">> = {}) =>
+    executeView({ workspaceId: WS, tagId, filters: [], sorts: [], visibleFields: ["title"], actor: await nativeOwnerActor(WS), within: ids, ...over });
 
   beforeAll(async () => {
     await q(`INSERT INTO workspaces (name, slug) VALUES ('Test','default') ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name`);

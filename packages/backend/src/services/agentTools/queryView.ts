@@ -2,6 +2,7 @@ import { z } from "zod";
 import { q } from "../../db.js";
 import { executeTagView } from "../tagViews.js";
 import { VIEW_PAGE } from "../collectionViewQuery.js";
+import { MAX_OFFSET } from "../paging.js";
 import type { AgentTool } from "./types.js";
 import { liveNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
 
@@ -13,6 +14,8 @@ import { liveNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
 const Args = z.object({
   viewId: z.string().uuid(),
   limit: z.number().int().min(1).max(200).optional(),
+  /** Row to start at (0-based): pass the previous answer's `next` for the following page. */
+  offset: z.number().int().min(0).max(MAX_OFFSET).optional(),
 });
 
 type QueryViewResult = {
@@ -30,15 +33,21 @@ type QueryViewResult = {
     updated_at: string;
     attributes: Record<string, string | null>;
   }>;
+  /** Rows on this page (kept for clients from before `total`; not the whole match). */
   count: number;
+  /** Every row the view matches, across all pages. */
+  total: number;
+  /** The offset of the next page, or null when this page is the last. */
+  next: number | null;
 };
 
 export const queryView: AgentTool<z.infer<typeof Args>, QueryViewResult> = {
   name: "queryView",
   access: "read",
   description:
-    "Execute a saved CollectionView by id. Returns the filtered + sorted rows " +
-    "you can read.",
+    "Execute a saved CollectionView by id. Returns one page of the filtered + sorted rows " +
+    "you can read: `total` is every matching row, `next` the offset of the following page " +
+    "(pass it as `offset`), or null on the last page.",
   inputSchema: Args,
   async handler(args, { actor, workspaceId }) {
     // A saved view is a function reference of its tag (functionRefs, B2). The agent passes only the view id, so
@@ -53,7 +62,7 @@ export const queryView: AgentTool<z.infer<typeof Args>, QueryViewResult> = {
     const tagId = holder.rows[0]?.tag_id;
     // A view that does not exist and one the view function withholds answer alike.
     const result = tagId
-      ? await executeTagView(actor, workspaceId, tagId, args.viewId, { limit: args.limit ?? VIEW_PAGE.default, offset: 0 })
+      ? await executeTagView(actor, workspaceId, tagId, args.viewId, { limit: args.limit ?? VIEW_PAGE.default, offset: args.offset ?? 0 })
       : null;
     if (!tagId || !result) throw new Error(`view not found: ${args.viewId}`);
     return {
@@ -66,6 +75,8 @@ export const queryView: AgentTool<z.infer<typeof Args>, QueryViewResult> = {
       },
       rows: result.rows,
       count: result.rows.length,
+      total: result.total,
+      next: result.next,
     };
   },
 };

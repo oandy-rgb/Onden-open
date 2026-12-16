@@ -36,9 +36,9 @@ type Props = {
   onSetNodeColor?: (nodeId: string, color: string | null) => void;
   /** 以此為中心: shown on a card of a board that follows its sub-notes. */
   onCenterBoard?: (nodeId: string) => void;
-  /** Symlink-style pointer clone. Right-clicking a note in the sidebar
-   *  surfaces "Pin under another note…" (a picker: a pin always has a parent
-   *  note); right-clicking a pointer row surfaces "Remove pin".  */
+  /** Shortcuts (note_pointers): a note's menu offers "Also place under…" (a
+   *  picker: a shortcut always has a parent note), right under "Move to…";
+   *  a shortcut row's menu offers "Open the original" and "Remove from here". */
   onCreatePointer?: (targetId: string, parentId: string) => void;
   onDeletePointer?: (pointerId: string) => void;
   /** 「在裡面新增」: make a `kindId` (lib/createKinds) under this note. */
@@ -61,8 +61,8 @@ export default function ContextMenu(props: Props) {
   return <MenuHost key={JSON.stringify(props.menu)} {...props} />;
 }
 
-// "Move to…" (a space and a place in it, the top level included) and "Pin
-// under another note…" replace the menu with a picker dialog (MoveToDialog)
+// "Move to…" (a space and a place in it, the top level included) and "Also
+// place under…" replace the menu with a picker dialog (MoveToDialog)
 // instead of listing every note in the menu. The picker
 // belongs to this opening: closing it closes the whole menu. Both offer only
 // the places lib/data placementCandidates allows (D101). 「在裡面新增」 swaps
@@ -246,6 +246,7 @@ function MenuContents({
         const node = nodeIndexOf(nodes).get(menu.nodeId);
         if (!node) return null;
         const actions = actionsOf(node);
+        const hideItem = tagHideItem(node, actions);
         return (
           <>
             {actions.has("rename") && <MenuItem onSelect={() => onStartRename(node.id, node.title)}>{t(actions.label("rename"))}</MenuItem>}
@@ -266,13 +267,15 @@ function MenuContents({
               </>
             )}
             <MenuSeparator />
-            {/* Moving writes the note (parent_id): editors only, like the Parent field. */}
+            {/* Moving writes the note (parent_id): editors only, like the Parent field. A shortcut
+                writes the place it is put under (the picker offers only parents this person can edit),
+                so it sits right below, in the same group: the two ways to put a note somewhere. */}
             {actions.has("move") && <MenuItem keepOpen onSelect={() => onMoveTo(node.id)}>{t(actions.label("move"))}</MenuItem>}
-            <MenuSeparator />
             {onCreatePointer && (
-              <MenuItem keepOpen onSelect={() => onPinUnder(node.id)}>{t("📎 Pin under another note…")}</MenuItem>
+              <MenuItem keepOpen onSelect={() => onPinUnder(node.id)}>{t("Also place under…")}</MenuItem>
             )}
-            {tagHideItem(node, actions)}
+            {/* One line between groups: none is left around a group that is empty here. */}
+            {hideItem && <><MenuSeparator />{hideItem}</>}
             <MenuSeparator />
             {actions.has("delete") && <MenuItem danger onSelect={() => void nodeActions.delete(node.id)}>{t(actions.label("delete"))}</MenuItem>}
           </>
@@ -283,10 +286,10 @@ function MenuContents({
         return (
           <>
             {target && (
-              <MenuItem onSelect={() => onSelectNode(target.id)}>{t("Open pinned note")}</MenuItem>
+              <MenuItem onSelect={() => onSelectNode(target.id)}>{t("Open the original")}</MenuItem>
             )}
             <MenuSeparator />
-            <MenuItem danger onSelect={() => onDeletePointer(menu.pointerId)}>{t("Remove pin")}</MenuItem>
+            <MenuItem danger onSelect={() => onDeletePointer(menu.pointerId)}>{t("Remove from here")}</MenuItem>
           </>
         );
       })()}

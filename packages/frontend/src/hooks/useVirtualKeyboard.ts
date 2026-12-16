@@ -49,6 +49,9 @@ export type VirtualKeyboard = {
   size: number;
 };
 
+/** Sheets wait for the viewport resize and pan to settle together. */
+export const SHEET_KEYBOARD_SETTLE_MS = 120;
+
 /**
  * Follows the on-screen keyboard through `window.visualViewport` while
  * `active`. `open` compares the visible height with the tallest one seen at

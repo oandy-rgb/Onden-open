@@ -1,4 +1,4 @@
-import { fieldKeyFrom, numberDefaultFrom, selectOptionsPatch, uniqueFieldKey } from "../lib/tagFields";
+import { fieldKeyFrom, numberDefaultFrom, parseOptionList, selectOptionsPatch, uniqueFieldKey } from "../lib/tagFields";
 import { ChevronUp, ChevronDown, Plus, Trash2 } from "lucide-react";
 import type { FieldDef } from "../lib/api";
 import { t as tr, useT } from "../lib/i18n";
@@ -9,6 +9,7 @@ import { Button, Checkbox, Pressable, Select, TextField } from "./ui";
 import { reads } from "../lib/data";
 import type { FieldUsage } from "../hooks/useFieldUsage";
 import { confirmFieldRemoval } from "./confirmFieldRemoval";
+import { useState } from "react";
 import { downloadBlob } from "../lib/download";
 import EmptyState from "./EmptyState";
 
@@ -81,6 +82,25 @@ const keyIsAuto = (f: FieldDef): boolean => {
  *  tag page (tagPage/FieldPopover) both edit a field through this; `fields` is
  *  the whole list (a new key must differ from the others) and `patchField`
  *  changes this one. */
+/** The select-options box. It keeps what is typed as text (a trailing comma is a separator still
+ *  waiting for the next option, not something to strip) and hands the parsed list up on each edit;
+ *  the text is tidied only when focus leaves, or when the options change from outside. */
+function SelectOptionsInput({ options, placeholder, onOptions }: {
+  options: readonly string[]; placeholder: string; onOptions: (options: string[]) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft !== null && parseOptionList(draft).join("\u0000") === options.join("\u0000") ? draft : options.join(", ");
+  return (
+    <TextField
+      className="actors-input schema-field-options"
+      placeholder={placeholder}
+      value={shown}
+      onChange={(e) => { setDraft(e.target.value); onOptions(parseOptionList(e.target.value)); }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
 export function FieldEditor({ f, idx, fields, patchField, clashes, takenNames = [], fieldUsage }: {
   f: FieldDef; idx: number; fields: FieldDef[];
   patchField: (idx: number, patch: Partial<FieldDef>) => void;
@@ -160,11 +180,10 @@ export function FieldEditor({ f, idx, fields, patchField, clashes, takenNames = 
 
       {/* Type-specific addenda */}
       {f.type === "select" && !isRollupField(f) && (
-        <TextField
-          className="actors-input schema-field-options"
+        <SelectOptionsInput
+          options={f.options ?? []}
           placeholder={t("options (comma-separated, e.g. todo,doing,done)")}
-          value={(f.options ?? []).join(", ")}
-          onChange={(e) => patchField(idx, selectOptionsPatch(f, e.target.value.split(",").map((s) => s.trim()).filter(Boolean)))}
+          onOptions={(options) => patchField(idx, selectOptionsPatch(f, options))}
         />
       )}
       {/* Rating — how many stars the scale tops out at (default 5). */}

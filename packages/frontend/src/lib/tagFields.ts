@@ -64,6 +64,11 @@ export function selectOptionsPatch(field: { default?: string }, options: string[
   return { options, default: field.default !== undefined && options.includes(field.default) ? field.default : undefined };
 }
 
+/** The options typed into a select field's box: separated by `,` `，` or `、`, trimmed, blanks dropped. */
+export function parseOptionList(raw: string): string[] {
+  return raw.split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
+}
+
 /** What a number field's default input becomes for typed text: a plain number or nothing
  *  (`1e3` is a number to the browser's number box but not to the server's rule). */
 export function numberDefaultFrom(raw: string): string | undefined {

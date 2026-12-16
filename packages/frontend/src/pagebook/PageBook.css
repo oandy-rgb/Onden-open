@@ -42,6 +42,9 @@
 .pagebook-pages.is-pinching { will-change: transform; }
 
 .pagebook-page {
+  /* Anchor restoration measures the new sheet in the same layout pass. Even a
+     reduced-motion transition can otherwise report the previous width. */
+  transition-property: none;
   position: relative;
   flex: none;
   box-sizing: border-box;

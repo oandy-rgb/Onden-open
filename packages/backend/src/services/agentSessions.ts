@@ -659,7 +659,7 @@ export type ClaimPayload = {
   skill: { id: string } | null;
   /** What the model is asked, ready to run: the skill's system prompt and the
    *  note as data followed by the request. */
-  rendered: { system: string; messages: Array<{ role: string; content: string }> };
+  rendered: { system: string; messages: Array<{ role: string; content: string; jpeg?: string }> };
   /** The session token, shown once: the only credential the run needs. */
   mcp: { path: string; token: string };
   callbacks: { events: string; finish: string };
@@ -675,7 +675,7 @@ export type ClaimPayload = {
  *  failed(space_unavailable) rather than leaving it to time out.
  *
  *  claimSession(id, { actor })  // actor: the agent's resident token */
-export async function claimSession(sessionId: string, { actor }: { actor: ActorCtx }): Promise<ClaimPayload> {
+export async function claimSession(sessionId: string, { actor, acceptsImage }: { actor: ActorCtx; acceptsImage?: boolean }): Promise<ClaimPayload> {
   assertSessionsEnabled();
   assertRunnerActor(actor);
   const session = await loadSession(sessionId);
@@ -723,6 +723,10 @@ export async function claimSession(sessionId: string, { actor }: { actor: ActorC
     // The note cannot be sent (unreadable, external AI off): say so now.
     await closeSession(workspaceId, sessionId, "failed", { failCode: "cannot_read_note" });
     throw new AgentSessionError("cannot_read_note", error instanceof Error ? error.message : "the note cannot be sent to the agent", 409);
+  }
+  if (!acceptsImage && rendered.messages.some((m) => m.jpeg)) {
+    await closeSession(workspaceId, sessionId, "failed", { failCode: "image_unsupported" });
+    throw new AgentSessionError("cannot_read_note", "this answerer does not accept images", 409);
   }
   return {
     session: { id: delivered.id, node_id: delivered.node_id, anchor_block_id: delivered.anchor_block_id, revision: delivered.revision, attempt: delivered.attempt, deadline_at: delivered.deadline_at },
@@ -864,8 +868,8 @@ export async function revertSession(sessionId: string, { actor }: { actor: Actor
 async function revertChainWrites(session: SessionView, actor: ActorCtx): Promise<RevertResult> {
   if (!session.root_event_id) return { reverted: 0, skipped: [] };
   const chain = (await eventChain(session.workspace_id, session.root_event_id)).map((e) => e.id);
-  const written = await sql<{ id: string; target_type: string; target_id: string; actor_id: string; payload: Record<string, unknown> | null; tx_meta: unknown }>`
-    SELECT id::text, target_type, target_id, actor_id, payload, tx_meta FROM domain_events
+  const written = await sql<{ id: string; event_type: string; target_type: string; target_id: string; actor_id: string; payload: Record<string, unknown> | null; tx_meta: unknown }>`
+    SELECT id::text, event_type, target_type, target_id, actor_id, payload, tx_meta FROM domain_events
       WHERE id = ANY(${chain}::bigint[]) AND actor_type = 'ai_agent' AND event_type <> ALL(${AUDIT_EVENT_TYPES}::text[]) ORDER BY domain_events.id`.execute(db);
   // The same visibility rule as the inbox: an event the person may not see is not theirs to undo.
   const audience = await eventAudience(actor, session.workspace_id, await readableNodeIdSet(actor, session.workspace_id));

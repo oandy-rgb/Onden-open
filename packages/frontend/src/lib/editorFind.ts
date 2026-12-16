@@ -102,6 +102,11 @@ export function revealRange(view: EditorView, range: { from: number; to: number 
 
 // ── The panel ───────────────────────────────────────────────────────────────
 
+/** Views whose panel was just opened by the person (Ctrl+F or a button). Only
+ *  that first mount selects the box's text; a panel rebuilt while they are
+ *  typing must not, or the next key replaces everything typed so far. */
+const freshlyOpened = new WeakSet<EditorView>();
+
 function createFindPanel(view: EditorView): Panel {
   const dom = document.createElement("div");
   dom.className = "note-find";
@@ -165,7 +170,11 @@ function createFindPanel(view: EditorView): Panel {
   return {
     dom,
     top: true,
-    mount() { input.value = getSearchQuery(view.state).search; input.select(); refresh(); },
+    mount() {
+      input.value = getSearchQuery(view.state).search;
+      if (freshlyOpened.delete(view)) input.select();
+      refresh();
+    },
     update() { refresh(); },
   };
 }
@@ -174,6 +183,9 @@ function createFindPanel(view: EditorView): Panel {
  *  there. */
 export function closeFind(view: EditorView): void {
   closeSearchPanel(view);
+  // The marks belong to the open panel: leave none behind. The words stay
+  // remembered (lib/findInNote) so the next Ctrl+F is pre-filled.
+  view.dispatch({ effects: [setSearchQuery.of(new SearchQuery({ search: "" })), setFlash.of(null)] });
   view.focus();
 }
 
@@ -190,6 +202,7 @@ export function openFind(view: EditorView, initial?: string): boolean {
     view.dom.querySelector<HTMLInputElement>(".note-find-input")?.select();
     view.dom.querySelector<HTMLInputElement>(".note-find-input")?.focus();
   } else {
+    freshlyOpened.add(view);
     openSearchPanel(view);
   }
   return true;

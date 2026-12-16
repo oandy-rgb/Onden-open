@@ -1,13 +1,17 @@
 # 邊界決定：介面（側欄與頂欄、指令面板、匯出、選位置、視角分頁、設定、編輯器）
 
-> 狀態：現行（最後確認 2026-11-23）
-> 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
+> 狀態：現行（最後確認 2026-12-05）
+> 涵蓋：packages/frontend/src/components/AppTopbar.tsx, packages/frontend/src/components/NoteLocations.tsx, packages/frontend/src/components/SidebarDropChoice.tsx, packages/frontend/src/lib/notePlaces.ts, packages/frontend/src/hooks/useWorkspacePanes.ts, packages/frontend/src/hooks/useUrlLocation.ts, packages/frontend/src/lib/pageScrollRestore.ts, packages/frontend/src/hooks/usePageScrollRestore.ts, packages/frontend/src/hooks/useCommandPalette.ts, packages/frontend/src/hooks/useNoteExport.ts, packages/frontend/src/components/SidebarTagTree.tsx, packages/frontend/src/components/CreateSheet.tsx, packages/frontend/src/components/PlacePicker.tsx, packages/frontend/src/components/viewTabs/**, packages/frontend/src/components/ui/Sheet.tsx, packages/frontend/src/lib/splitViewStore.ts, packages/frontend/src/hooks/useEscapeKey.ts, packages/frontend/src/lib/editorKeyboard.ts, packages/frontend/src/lib/cardDisplay.ts, packages/frontend/src/settings/registry.tsx, packages/frontend/src/modules/review/reviewPlace.ts, packages/frontend/src/components/ui/initialFocus.ts, packages/frontend/src/components/tagPage/FieldPopover.tsx
 
 何時讀：改側欄與頂欄、寫作模式、指令面板、筆記匯出與剪貼簿、移動到…／選位置、筆記與標籤頁的視角分頁、並排、設定頁、編輯器的輸入與鍵盤行為之前。
 這份只留今天成立的規則。當時的比較、理由、分批進度與已被取代的做法（原文一字未改）在 [decisions-ui-history.md](decisions-ui-history.md)；
 兩邊衝突時以這份與程式為準。節標題被程式註解當名字引用（「視角＋並排」「設定改版」「白板卡片顯示」…），改名前先 `grep`。
 
 ## 側欄、頂欄與寫作模式
+
+- 觸控與筆拖曳左右側欄時先移動分隔線，放開才套用寬度；選取欄內文字時不能誤拖。觸控 AI 欄只在可見握把調寬。講義重新適寬時維持視窗頂端的頁內位置。
+
+- **設定 → 外觀 → 左右側欄**：裝置記住自動、一次只開一側、允許同時開啟。自動以視窗扣除兩欄偏好寬度（預設 240、300）後不足 720 CSS px 時只顯示最後開的一側；變寬還原雙欄。再按已開的一側可全收。手機導覽另管。
 
 - **桌面（>900px）頂欄分三段，每頁相同**（`AppTopbar.tsx`、`AppTopbar.css`）：左「Onden」；中是導覽（筆記＋釘選的目的地，放不下的收進「更多」）與搜尋鈕；
   右是頭像、兩格開關、設定齒輪。三段只有自己內容那麼寬，**不跟下面的欄位對齊**，所以拖側欄或資訊欄的邊不會牽動頂欄。
@@ -68,6 +72,8 @@
   側欄隱藏只是不列出，標籤照常運作，與標籤自己的「隱藏標籤」（擁有者、全工作區）是兩件事，後者也算進「還有 N 個隱藏的標籤」。
 - **拖放**：筆記拖到標籤列＝加標籤（`useSidebarDrag` 的 `data-sb-tag-id`，走 `tagWriter.apply`，放開後附「復原」）；標籤拖到另一標籤＝移到它底下，先經 `TagMoveConfirm`，
   `canMoveTagUnder` 擋自己、後代與現有 parent，伺服器 `assertReparent` 是最後防線。手機長按是選單，不拖標籤。鍵盤：上下鍵跨筆記樹與標籤區（`NAV_ROWS`），左右鍵展開／收合。
+- **放到一則筆記上＝二選一**（業主 2026-12-05）：在側欄把筆記放到另一則筆記「上」（列的中間），跳出 `SidebarDropChoice` 兩個大按鈕「移到這裡」（一般搬移；跨空間照舊先確認）與「也放在這裡」（加一個捷徑，`pins.pin`）；
+  做不到的那一顆停用並寫出原因（`placementRefusal` 的伺服器用語、需要連線、已經在這裡）。放到「兩則之間」照舊直接排序；放到自己的上層不做事。手機上是放開那一點的同一份選單（跟長按選單一樣），按住再拖的規則不變；鍵盤用筆記選單的「移動到…」與「也放在…」。
 - **一個建立面板**：側欄 ＋ 開 `CreateSheet`（手機底部面板、桌面彈出），類型來自 `lib/createKinds`（`tag` 是 `named`：先命名才建立、同 parent 不可同名、只有擁有者看得到）。
   「新筆記放在」只有一個值（`lib/newNoteTarget.ts`，`PREFS.quickCaptureTarget`），只有 ＋ 用；快速捕捉有自己的落點設定。建立失敗時面板與輸入保留。
 - **整理標籤**：只剩已移除模組的標籤，在那個功能自己的設定頁（`RemovedModuleTags`）。「N 個沒在用的標籤」「名稱相近」那一行已拿掉（業主 2026-12-13「這個刪掉」）：不在側欄、也不在設定；沒在用的標籤從標籤頁刪除或合併。
@@ -81,6 +87,10 @@
 - **「移動到…」**（`MoveToDialog`）：只列原空間，加上「可移出且可移入」的其他空間（`canMoveOut`／`canMoveInto`）；離線時只有原空間。同空間 → 換上層寫入；
   跨空間 → 先進確認畫面（`spaceApi.previewMove` 的 `MovePreviewSummary`），按「移動」才 `spaceApi.move`，成功後再設上層；409 重新預覽，不自動重送。
   「從上層移出」＝選「最上層」，沒有 `unparent` 動作。
+- **捷徑（`note_pointers`）的說法**：筆記的 `parent_id` 是「主要」位置，捷徑是「也放在」另一則筆記底下；介面不用「釘選」說捷徑（釘選是排到最上面）。
+  筆記選單「也放在…」緊接在「移動到…」下面、同一組；捷徑那一列的選單是「打開本尊」「從這裡拿掉」。側欄主要那一列有捷徑時加小標記「在 N 處」（`lib/notePlaces.ts` 的 `shortcutCounts`）。
+  筆記有捷徑時，資訊欄「關係」分頁的「上層」換成「位置」（`NoteLocations`：主要＋每個捷徑，可點過去；捷徑有「從這裡拿掉」「改成主要」）。放在資訊欄而不是標題下一行：那一行已經有空間、修改時間與標籤，手機上更擠，而關係分頁本來就有「上層」那一格。
+  「改成主要」＝`pins.makePrimary`：一般搬移、原本的主要上層變成捷徑（原本在最上層就不留）、刪掉新位置的捷徑；搬移會被 `placementRefusal` 擋下（例如跨空間）或離線時停用並寫出原因。
 - 建立面板的「放在」是一行按鈕，點下去選擇器**取代**面板內容（桌面 popover 在外面按時會關閉，不能再疊 Modal）。
 
 ## 筆記與標籤頁的視角分頁

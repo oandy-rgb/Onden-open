@@ -10,7 +10,9 @@ const headers = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
 function toMessages(system: string, turns: Turn[]): unknown[] {
   const out: unknown[] = [{ role: "system", content: system }];
   for (const turn of turns) {
-    if (turn.role === "user") out.push({ role: "user", content: turn.text });
+    if (turn.role === "user") out.push({ role: "user", content: turn.jpeg ? [
+      { type: "text", text: turn.text }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${turn.jpeg}` } },
+    ] : turn.text });
     else if (turn.role === "tool") for (const r of turn.results) out.push({ role: "tool", tool_call_id: r.callId, content: r.isError ? `Error: ${r.text}` : r.text });
     else {
       out.push({

@@ -67,6 +67,45 @@ describe("PaneResizer", () => {
     expect(now(el)).toBe(start + 100);
   });
 
+  it("keeps the document width while adjusting a text selection in the adjacent pane", () => {
+    render(<aside><PaneResizer side="inspector" /><p>矩陣的特徵值</p></aside>);
+    const handle = inspector();
+    const start = now(handle);
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(screen.getByText("矩陣的特徵值"));
+    const drag = () => {
+      fireEvent.pointerDown(handle, { clientX: 900, pointerId: 1, button: 0 });
+      fireEvent.pointerMove(handle, { clientX: 840, pointerId: 1 });
+      fireEvent.pointerUp(handle, { pointerId: 1 });
+    };
+    drag();
+    expect(now(handle)).toBe(start);
+    expect(selection.toString()).toBe("矩陣的特徵值");
+    selection.removeAllRanges();
+    drag();
+    expect(now(handle)).toBe(start + 60);
+  });
+
+  it("previews touch resizing without reflow, cancels safely and applies only on release", () => {
+    render(<Page />);
+    const el = inspector();
+    const start = now(el);
+    const pointer = { pointerId: 5, pointerType: "touch", button: 0 };
+    const move = () => {
+      fireEvent.pointerDown(el, { ...pointer, clientX: 900 });
+      fireEvent.pointerMove(el, { ...pointer, clientX: 840 });
+      expect(now(el)).toBe(start);
+      expect(el.hasAttribute("data-preview")).toBe(true);
+    };
+    move();
+    fireEvent.pointerCancel(el, pointer);
+    expect(now(el)).toBe(start);
+    move();
+    fireEvent.pointerUp(el, pointer);
+    expect(now(el)).toBe(start + 60);
+    expect(el.hasAttribute("data-preview")).toBe(false);
+  });
+
   it("stops at each pane's own limits", () => {
     render(<Page />);
     const el = sidebar();

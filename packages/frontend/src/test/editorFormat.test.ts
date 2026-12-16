@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { activeFormats, FORMAT_KEYS, formatKeyBindings, insertLink, prefixLines, setHeading, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
+import { FORMAT_KEYS } from "../lib/formatKeys";
+import { activeFormats, formatKeyBindings, insertLink, prefixLines, setHeading, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
 import { reservedOwner } from "../lib/shortcuts";
 
 let view: EditorView | null = null;

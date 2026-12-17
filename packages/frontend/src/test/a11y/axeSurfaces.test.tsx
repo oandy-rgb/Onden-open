@@ -103,7 +103,7 @@ const surfaces: Surface[] = [
   { name: "sidebar", async show() {
     render(<WorkspaceSidebar
       drag={{
-        sbDragId: null, sbDropTarget: null, sbDropSpace: null, sbSpaceMove: null, cancelSpaceMove: () => {}, finishSpaceMove: async () => {}, nodeTitle: () => "", sbTagDropId: null, springHint: null, springOpened: new Set<string>(), springKept: new Set<string>(), sbDragOverlay: null, expandedGroups: new Set<string>(), setExpandedGroups: noop,
+        sbDragId: null, sbDropTarget: null, sbDropSpace: null, sbSpaceMove: null, cancelSpaceMove: () => {}, sbDropChoice: null, chooseDropMove: () => {}, chooseDropAlso: async () => {}, cancelDropChoice: () => {}, finishSpaceMove: async () => {}, nodeTitle: () => "", sbTagDropId: null, springHint: null, springOpened: new Set<string>(), springKept: new Set<string>(), sbDragOverlay: null, expandedGroups: new Set<string>(), setExpandedGroups: noop,
         onSbPointerDown: noop, consumeTouchContextMenu: () => false, onSbDragEnd: noop, performSidebarDrop: async () => {},
         toggleGroup: noop, expandAllGroups: noop, collapseAllGroups: noop,
       }}

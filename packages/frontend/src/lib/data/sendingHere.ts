@@ -14,16 +14,40 @@ const WRITE_LOCK = "onden-write:";
  *  share and lets go of its own, and the lock goes when the last share does. A second lock per save would wait for
  *  the first save's release, which comes only after the lane reaches that save; a later save already in the lane would
  *  wait on it for good. */
-const sendingHere = new Map<string, { held: Promise<() => void>; shares: number }>();
+const sendingHere = new Map<string, Sending>();
+/** `release` is there once the lock is held, so a page on its way out can let go without waiting a turn; `calledOff`
+ *  withdraws the request while it still waits. */
+type Sending = { held: Promise<() => void>; shares: number; release: (() => void) | null; calledOff: AbortController };
+/** Set by stopAllSendingHere: this page sends nothing more, so it takes no write lock again. */
+let sendsNoMore = false;
 
 /** Resolves once the write's lock is held, so no other tab can take its row from the moment the row exists.
  *  Every call takes one share, given back by one stopSendingHere. */
 export function startSendingHere(idemKey: string): Promise<void> {
+  if (sendsNoMore) return Promise.resolve();
   const entry = sendingHere.get(idemKey);
   if (entry) { entry.shares += 1; return entry.held.then(() => {}); }
-  const held = holdLockUntilReleased(WRITE_LOCK + idemKey);
-  sendingHere.set(idemKey, { held, shares: 1 });
+  const calledOff = new AbortController();
+  const held = holdLockUntilReleased(WRITE_LOCK + idemKey, calledOff.signal);
+  const sending: Sending = { held, shares: 1, release: null, calledOff };
+  // Granted only after the page let go of everything (the request already on its way): let go of this one too.
+  void held.then((release) => { if (sendsNoMore) release(); else sending.release = release; });
+  sendingHere.set(idemKey, sending);
   return held.then(() => {});
+}
+
+/** This page will send nothing more, though it is not closed: the browser app going into the back/forward cache, where
+ *  the page is frozen with what it held (lib/pageHide.ts onPageCached). Every write it was sending is let go at once —
+ *  its row stays in the queue, and the next page's drain sends it under its key — and saves after this (those of the
+ *  same pagehide) take no lock. A frozen page holding one would keep the next page's drain waiting on it
+ *  (whenSentElsewhere), or get it thrown out of the cache. */
+export function stopAllSendingHere(): void {
+  sendsNoMore = true;
+  for (const sending of sendingHere.values()) {
+    if (sending.release) sending.release();
+    else sending.calledOff.abort();
+  }
+  sendingHere.clear();
 }
 
 export function stopSendingHere(idemKey: string): void {

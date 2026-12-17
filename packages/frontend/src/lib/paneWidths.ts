@@ -9,7 +9,7 @@
 // An unset width publishes nothing: the stylesheet default applies.
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { PREFS, getPref, removePref, setPref, type Pref } from "./prefs";
+import { PREFS, getPref, removePref, setPref, settingPref, type Pref } from "./prefs";
 
 export type PaneSide = "sidebar" | "inspector";
 
@@ -81,13 +81,25 @@ function readStored(side: PaneSide): number | null {
   return Number.isFinite(n) && n > 0 ? clampPaneWidth(side, n) : null;
 }
 
-type Snapshot = { stored: StoredWidths; viewport: number; shown: ShownPanes };
+const panelPref = settingPref("appearance.side_panels");
+export function readPanelPolicy() {
+  const choice = getPref(panelPref);
+  return choice === "single" || choice === "both" ? choice : "auto";
+}
+
+export function setPanelPolicy(policy: string) {
+  setPref(panelPref, policy);
+  update({ policy });
+}
+
+type Snapshot = { stored: StoredWidths; viewport: number; shown: ShownPanes; policy: string };
 
 let snapshot: Snapshot | null = null;
 const listeners = new Set<() => void>();
 
 function current(): Snapshot {
   return snapshot ??= {
+    policy: readPanelPolicy(),
     stored: { sidebar: readStored("sidebar"), inspector: readStored("inspector") },
     viewport: typeof window === "undefined" ? SIDE_PANES_MIN_VIEWPORT : window.innerWidth,
     shown: { sidebar: true, inspector: false },
@@ -109,7 +121,11 @@ export function setPaneWidth(side: PaneSide, px: number | null) {
 
 function subscribe(listener: () => void) {
   const onResize = () => { if (window.innerWidth !== current().viewport) update({ viewport: window.innerWidth }); };
-  if (listeners.size === 0) window.addEventListener("resize", onResize);
+  if (listeners.size === 0) {
+    window.addEventListener("resize", onResize);
+    const policy = readPanelPolicy();
+    if (policy !== current().policy) update({ policy });
+  }
   listeners.add(listener);
   onResize(); // the window may have resized while nothing was listening
   return () => {
@@ -119,8 +135,8 @@ function subscribe(listener: () => void) {
 }
 
 export function usePaneWidthState() {
-  const { stored, viewport, shown } = useSyncExternalStore(subscribe, current, current);
-  return { stored, viewport, shown, fitted: fitPaneWidths(stored, viewport, shown), desktop: viewport >= SIDE_PANES_MIN_VIEWPORT };
+  const { stored, viewport, shown, policy } = useSyncExternalStore(subscribe, current, current);
+  return { stored, viewport, shown, policy, fitted: fitPaneWidths(stored, viewport, shown), desktop: viewport >= SIDE_PANES_MIN_VIEWPORT };
 }
 
 /** Publish the widths as CSS variables on the page. Mount once, where the grid is. */

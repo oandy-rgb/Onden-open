@@ -10,7 +10,7 @@
 以下是找責任的起點；文件可能落後於程式，涉及的行為須查實作與測試。唯一入口的清單另成 [entrypoints-catalog.md](entrypoints-catalog.md)（資料檔產生）。
 
 - 「這件事該用哪個元件、函式、模組接口」：查 [entrypoints-catalog.md](entrypoints-catalog.md)（依需求分類；由 `scripts/entrypoints.catalog.json` 產生，以資料檔為準，不在這裡重複列）。
-- 前端讀全域 store（`lib/appStore.ts`）：新程式用 appStore 匯出的**具名** hook／selector／動作（`useNode(id)`、`getNode(id)`、`addToast`、`setSelectedId`…）。
+- 前端讀全域 store（`lib/appStore.ts`）：新程式用 appStore 匯出的**具名** hook／selector／動作（`useNode(id)`、`getNode(id)`、捷徑的 `usePointers()`／`getPointers()`、`addToast`、`setSelectedId`…）。
   寬入口 `getAppState`、`useAppSelector`、`setAppState`、`setData`、`subscribeApp` 由規則 `fe-app-store-reach` 管：`lib/appStore.ts` 與 `lib/data/**`（資料寫入層，擁有 store 的寫入）以外，
   既有檔案記在 `scripts/allowlist-baseline.json`（逐檔計數，只准減不准增，與 `be-raw-sql` 同為 `RATCHET_RULES`；外觀的 14 條 CSS／圖示規則與寫在 TS 樣式物件裡的 `fe-ts-*` 也在其中，見 [appearance-rules.md](appearance-rules.md)；effect 本體裡同步呼叫 setState 的 `fe-set-state-in-effect`（2026-12-14）也是，見 [allowlist-strict.md](../decisions/allowlist-strict.md)），新檔案不能出現。
   需要的讀法沒有具名入口時，在 appStore 加一個**具名**窄 hook（如 `useSelectedId()`、`useHoldsNotes(id)`、`useNoteIdMarked(key, value)`），不要在新檔案寫 `useAppSelector((s) => …)`。

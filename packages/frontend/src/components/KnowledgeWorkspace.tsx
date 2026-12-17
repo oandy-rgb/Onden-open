@@ -144,10 +144,10 @@ export type KnowledgeWorkspaceProps = {
 
 /** A parent line: right-angled, with a trunk shared by a parent's sub-notes (lib/parentEdgePath). */
 function ParentEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, data }: EdgeProps) {
-  const slots = (data as { sourceSlot?: EdgeSlot; targetSlot?: EdgeSlot; channel?: LineChannel } | undefined) ?? {};
+  const slots = (data as { sourceSlot?: EdgeSlot; targetSlot?: EdgeSlot; channel?: LineChannel; trunk?: number } | undefined) ?? {};
   const path = parentEdgePath(
     { sourceX, sourceY, targetX, targetY, sourcePosition: sourcePosition as EdgeSide, targetPosition: targetPosition as EdgeSide },
-    { source: slots.sourceSlot, target: slots.targetSlot, channel: slots.channel },
+    { source: slots.sourceSlot, target: slots.targetSlot, channel: slots.channel, trunk: slots.trunk },
   );
   // eslint-disable-next-line onden/restrict-inline-style -- React Flow edge `style` prop pass-through
   return <BaseEdge id={id} path={path} style={style} />;

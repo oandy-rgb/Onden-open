@@ -52,6 +52,7 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 #### 代理可用的工具與讀附件
 
 工具以 `services/agentTools/registry.ts` 的 registry 為準（模組的工具由模組登記）。讀取類：`searchNodes`、`getNode`、`getAttachment`、`queryView`、`listChildren`、`listSpaces`、`listSuggestions`（建議每一處的結果）、`loadSkill`、`listMySessions`／`getSessionLog`（自己過去的工作階段）、`getSlides`（簡報模組）、`semanticSearch`／`suggestLinks`（語意模組）；寫入類：`updateNode`、`createNode`、`applyTag`、`removeTag`、`suggestEdit`、`commentOnNote`、`setSlideLayout`、`proposeTagPack`。
+`queryView` 一次回一頁：帶 `offset` 翻頁，回應的 `total` 是全部符合的列數、`next` 是下一頁的 offset（最後一頁是 `null`），`count` 只是這一頁的列數（[workspace-query.md](workspace-query.md)）。
 `read` 等級的 token 含所有讀取工具，包括 `getAttachment`；已發出的 token 帶的是當時展開的清單，不會自動增加，要讀附件須重發或編輯 token 的工具清單。
 
 `getAttachment({ nodeId, ref })` 讓代理看到筆記裡貼的圖（例如手機截圖的錯誤回報）。`getNode` 回傳的 `attachments` 列出正文引用的檔案（`ref`、種類、MIME、大小）。PDF 筆記另有一句 `pdf_note`：抽出的文字在哪、有幾個字元，或抽不出文字（掃描檔）。舊形狀（`pdf_url`）的文字在內文；頁面就是 PDF 的筆記（`note_pages`）文字在結果的 `pdf_text` 欄（每頁一行），內文是使用者自己寫的。代理沒有取得 PDF 檔本身的方式。規則：
@@ -111,6 +112,8 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 
 
 ## 要守住的規則
+
+- 面板提問的附圖只傳給當次工作。圖片不放進筆記內文、歷史文字或工具紀錄；工作結束時清掉暫存欄位。回答程式須在領取時宣告支援圖片，以免只收到文字就回答。
 
 1. **終端機和程式碼絕不在 Onden 伺服器上執行**，只在代理自己的環境。
 2. **代理的權限只透過 token 給**：唯讀或可寫，空間範圍跟著 agent 的空間成員資格；預設最小。不給一般 REST 存取（現有邊界：bearer token 只能用 `/api/mcp/*`）。

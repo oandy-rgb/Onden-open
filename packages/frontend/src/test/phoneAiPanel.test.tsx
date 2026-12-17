@@ -325,6 +325,15 @@ describe("waiting for an AI that connects by itself", () => {
     toggleNoteAi(note.id);
     phone();
     expect(await screen.findByText(/may not be on or online/)).toBeInTheDocument();
+    const opened: string[] = [];
+    const hear = (event: Event) => opened.push((event as CustomEvent<string>).detail);
+    window.addEventListener("onden:open-settings", hear);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Check Settings › AI" }));
+      expect(opened).toEqual(["ai"]);
+    } finally {
+      window.removeEventListener("onden:open-settings", hear);
+    }
   });
 
   it("with an answerer that polls, a long wait keeps the plain 'not picked up' words (not the 'not connected' ones)", async () => {

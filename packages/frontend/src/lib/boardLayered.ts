@@ -10,14 +10,16 @@
 //      overlapping (least squares under "keep order and gap", solved exactly by
 //      pool-adjacent-violators), ending with parents centred on their sub-notes.
 // A link that skips columns reserves a thin slot in each column it crosses, so its
-// line (lib/parentEdgeGeometry parentLineChannel) finds a free row to cross in.
+// line (lib/parentEdgeGeometry parentLinePlan) finds a free row to cross in.
 //
 // A parent with many sub-notes would make one very tall column. When at least
-// WRAP_MIN of a parent's sub-notes head plain subtrees (a single parent each,
+// WRAP_MIN of a parent's sub-notes head plain subtrees (sub-notes a tree board
+// folds into a "+N" card, `unseen`, count: that column is as tall as one that
+// draws them) (a single parent each,
 // all the way down), those subtrees are laid out as trees (lib/treeLayout) and
 // placed in a block of several columns read top to bottom, then left to right,
 // whose shape is as close to TARGET_RATIO as the counts allow. Lines reach the
-// block's inner columns through the rows' gaps (BLOCK_ROW_GAP is wide enough).
+// block's columns as a comb hung from a row above it (lib/parentEdgeGeometry).
 //
 // Pure and deterministic: the same input gives the same positions.
 
@@ -30,7 +32,7 @@ type Point = { x: number; y: number };
 const WRAP_MIN = 10;
 /** Height over width a wrapped block aims for (boards are viewed on landscape screens). */
 const TARGET_RATIO = 0.75;
-/** Rows of a wrapped block are this far apart: a line passes between them with room on both sides. */
+/** Rows of a wrapped block are this far apart (cards breathe; no line runs along the gap since the comb). */
 const BLOCK_ROW_GAP = 48;
 /** Height of the slot a column-skipping link reserves in each column it crosses. */
 const SKIP_SLOT_H = 24;
@@ -126,9 +128,11 @@ function wrapBlock(boxes: Array<{ cells: Map<string, Point>; width: number; heig
  * stack top to bottom in the order their first card appears in `ids`.
  * A link that would close a loop is ignored (first found from `ids` order).
  */
-export function layoutLayered({ ids, children, sizeOf, colGap, rowGap, groupGap }: {
+export function layoutLayered({ ids, children, unseen, sizeOf, colGap, rowGap, groupGap }: {
   ids: readonly string[];
   children: ReadonlyMap<string, readonly string[]>;
+  /** Per parent, how many of its sub-notes are folded into a "+N" card, not among `ids`: they count towards wrapping, they get no place. */
+  unseen?: ReadonlyMap<string, number>;
   sizeOf: (id: string) => Box;
   colGap: number;
   rowGap: number;
@@ -175,7 +179,7 @@ export function layoutLayered({ ids, children, sizeOf, colGap, rowGap, groupGap 
   let cursor = 0;
   let bottom = 0;
   for (const members of groups) {
-    const laid = layoutGroup(members, kids, parents, sizeOf, colGap, rowGap);
+    const laid = layoutGroup(members, kids, parents, unseen, sizeOf, colGap, rowGap);
     for (const [id, p] of laid.positions) positions.set(id, { x: p.x, y: p.y + cursor });
     bottom = cursor + laid.height;
     cursor = bottom + groupGap;
@@ -187,6 +191,7 @@ function layoutGroup(
   members: readonly string[],
   kids: ReadonlyMap<string, readonly string[]>,
   parents: ReadonlyMap<string, readonly string[]>,
+  unseen: ReadonlyMap<string, number> | undefined,
   sizeOf: (id: string) => Box,
   colGap: number,
   rowGap: number,
@@ -222,7 +227,7 @@ function layoutGroup(
   for (const id of topo) {
     if (absorbed.has(id)) continue;
     const heads = kids.get(id)!.filter(isPlain);
-    if (heads.length < WRAP_MIN) continue;
+    if (heads.length === 0 || heads.length + (unseen?.get(id) ?? 0) < WRAP_MIN) continue;
     const boxes = heads.map((head) => {
       const tree = layoutForest({ roots: [head], childIds: kids, sizeOf, colGap, rowGap });
       const cells = tree.positions;

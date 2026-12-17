@@ -3404,6 +3404,7 @@ ALTER TABLE agent_sessions
   ADD COLUMN IF NOT EXISTS scope_node_ids  uuid[] NOT NULL DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS scope_tag_ids   uuid[] NOT NULL DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS chat_cleared_at timestamptz;
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS question_jpeg text;
 CREATE INDEX IF NOT EXISTS agent_sessions_panel_chat_idx
   ON agent_sessions (workspace_id, node_id, initiator_id, created_at)
   WHERE kind = 'panel_chat';
@@ -3907,6 +3908,8 @@ INSERT INTO schema_migrations (version) VALUES ('300_trash_view_column') ON CONF
 INSERT INTO schema_migrations (version) VALUES ('302_sync_labels') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('303_row_delete_finds_json_keys_by_label') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('310_link_index_bounded_keys') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('315_panel_chat_image') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('316_alias_key_cost') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -
@@ -10962,3 +10965,4 @@ DROP INDEX IF EXISTS note_link_index_slug_idx;
 CREATE INDEX IF NOT EXISTS note_link_index_lc_key_idx ON note_link_index USING gin (link_index_keys(link_lc)) WITH (fastupdate = off);
 CREATE INDEX IF NOT EXISTS note_link_index_slug_key_idx ON note_link_index USING gin (link_index_keys(link_slug)) WITH (fastupdate = off);
 CREATE INDEX IF NOT EXISTS node_attributes_alias_key_idx ON node_attributes USING gin (alias_index_keys(value)) WITH (fastupdate = off) WHERE key = 'aliases';
+ALTER FUNCTION alias_index_keys(text) COST 1000;

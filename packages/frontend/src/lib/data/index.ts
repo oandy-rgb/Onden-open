@@ -87,6 +87,7 @@ export type { StickerDraft } from "./stickerWriter";
 export { WriteActionError } from "./writeErrors";
 export { noteStructure, pins, writeErrors } from "./groups";
 export { sendOrQueue, moveStuckWritesToRecovery, flushPendingWrites, savedFor, writeAckMessage, loadDeviceCode } from "./writeQueue";
+export { stopAllSendingHere } from "./sendingHere";
 export { dataSync, localCopy, recovery } from "./sync";
 export type { OfflineQueueFailedDetail } from "./writeQueue";
 export type { LostWrite } from "./writeRecovery";

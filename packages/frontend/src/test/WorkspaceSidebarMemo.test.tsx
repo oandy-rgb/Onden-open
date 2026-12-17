@@ -31,7 +31,7 @@ function Shell() {
   return (
     <WorkspaceSidebar
       drag={{
-        sbDragId: null, sbDropTarget: null, sbDropSpace: null, sbSpaceMove: null, cancelSpaceMove: () => {}, finishSpaceMove: async () => {}, nodeTitle: () => "", sbTagDropId: null, springHint: null, springOpened, springKept: springOpened, sbDragOverlay: null, expandedGroups, setExpandedGroups: () => {},
+        sbDragId: null, sbDropTarget: null, sbDropSpace: null, sbSpaceMove: null, cancelSpaceMove: () => {}, sbDropChoice: null, chooseDropMove: () => {}, chooseDropAlso: async () => {}, cancelDropChoice: () => {}, finishSpaceMove: async () => {}, nodeTitle: () => "", sbTagDropId: null, springHint: null, springOpened, springKept: springOpened, sbDragOverlay: null, expandedGroups, setExpandedGroups: () => {},
         onSbPointerDown: () => {}, consumeTouchContextMenu: () => false, onSbDragEnd: () => {}, performSidebarDrop: async () => {},
         toggleGroup: () => {}, expandAllGroups: () => {}, collapseAllGroups: () => {},
       }}

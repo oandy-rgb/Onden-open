@@ -186,3 +186,27 @@ describe("Kanban card badges", () => {
     expect(container.textContent).not.toContain("created_at");
   });
 });
+
+describe("KanbanLayout declared options", () => {
+  const titles = (c: HTMLElement) => Array.from(c.querySelectorAll(".cv-kanban-col-title")).map((el) => el.textContent);
+
+  it("lists every declared option as a column, empty ones too, and the move menu offers them", () => {
+    const exec = makeExec([makeRow("a", "A", { status: "doing" })], { group_by: "status", group_field_options: ["todo", "doing", "done"] });
+    const { container } = render(<KanbanLayout exec={exec} />);
+    expect(titles(container)).toEqual(["todo", "doing", "done"]);
+    const select = screen.getByRole("combobox") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.text)).toEqual(["todo", "doing", "done"]);
+  });
+
+  it("keeps the columns when no row matches", () => {
+    const exec = makeExec([], { group_by: "status", group_field_options: ["todo", "done"] });
+    const { container } = render(<KanbanLayout exec={exec} />);
+    expect(titles(container)).toEqual(["todo", "done"]);
+  });
+
+  it("a view with no group_by takes the options of the field it picked from field_meta", () => {
+    const exec = makeExec([makeRow("a", "A", { status: "done" })], { field_meta: { status: { type: "select", options: ["todo", "done"] } } });
+    const { container } = render(<KanbanLayout exec={exec} />);
+    expect(titles(container)).toEqual(["todo", "done"]);
+  });
+});

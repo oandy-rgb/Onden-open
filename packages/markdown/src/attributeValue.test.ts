@@ -101,6 +101,13 @@ describe("calendarDayOf", () => {
     expect(calendarDayOf("2026-10-13T20:00:00-05:00", "Asia/Taipei")).toBe("2026-10-14");
     expect(calendarDayOf("2026-10-14 03:00Z", "America/Los_Angeles")).toBe("2026-10-13");
   });
+  it("with a day start hour, a time before it on the wall clock is still the day before (the server's workspace day)", () => {
+    expect(calendarDayOf("2026-10-14T03:00", "UTC", 4)).toBe("2026-10-13");
+    expect(calendarDayOf("2026-10-14T04:00", "UTC", 4)).toBe("2026-10-14");
+    expect(calendarDayOf("2026-10-14", "UTC", 4)).toBe("2026-10-14"); // a bare date is its own day
+    expect(calendarDayOf("2026-10-13T18:30:00Z", "Asia/Taipei", 4)).toBe("2026-10-13"); // 02:30 in Taipei
+    expect(calendarDayOf("2026-10-13T20:30:00Z", "Asia/Taipei", 4)).toBe("2026-10-14"); // 04:30 in Taipei
+  });
 });
 
 describe("fieldViolation", () => {
@@ -239,6 +246,22 @@ describe("compareAttribute (D49)", () => {
     // A text rhs matches nothing (no lexicographic arm), nor does a missing value.
     expect(compareAttribute("b", "text", ">", "a")).toBe(false);
     expect(compareAttribute(null, undefined, "<", 5)).toBe(false);
+  });
+
+  it("a bare date rhs is a workspace day: a stored date compares by the day it falls on (the server's filter)", () => {
+    expect(compareAttribute("2026-10-01T10:00", "date", "<=", "2026-10-01")).toBe(true);
+    expect(compareAttribute("2026-10-01T10:00", "date", ">", "2026-10-01")).toBe(false);
+    expect(compareAttribute("2026-10-01T10:00", "date", "==", "2026-10-01")).toBe(true);
+    expect(compareAttribute("2026-10-01T10:00", "date", "!=", "2026-10-01")).toBe(false);
+    expect(compareAttribute("2026-10-02T00:30", "date", "<", "2026-10-02")).toBe(false);
+    // The workspace clock decides the day: before the day start it is the day before.
+    const clock = { timeZone: "Asia/Taipei", dayStartHour: 4 };
+    expect(compareAttribute("2026-10-02T00:30", "date", "<", "2026-10-02", clock)).toBe(true);
+    expect(compareAttribute("2026-10-02T00:30", "date", "==", "2026-10-01", clock)).toBe(true);
+    expect(compareAttribute("2026-10-01T17:00Z", "date", "==", "2026-10-01", clock)).toBe(true); // 01:00 on 10-02 in Taipei, before 04:00
+    // Only a stored date reads as a day; text never does.
+    expect(compareAttribute("2026-10-01T10:00", "text", "==", "2026-10-01")).toBe(false);
+    expect(compareAttribute("2026-10-01T10:00", "text", "<=", "2026-10-01")).toBe(false);
   });
 });
 

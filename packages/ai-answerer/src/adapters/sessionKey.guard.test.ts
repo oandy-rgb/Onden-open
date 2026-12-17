@@ -1,19 +1,23 @@
-// Guard: the session key Onden mints for one question reaches no AI tool. Not a file under the tool's run directory,
+// Guard: the session key Onden mints for one question reaches no AI tool (and, in external mode, nothing the external
+// agent is handed: the last describe below). Not a file under the tool's run directory,
 // not its arguments or environment, not the `session/new` an ACP tool receives (owner rule 2026-11-15: the tool reaches
 // Onden only through Onden's MCP server with a single-session key). One mechanism for every adapter: the tool is given
 // a per-run loopback proxy (mcpProxy.mjs) with no credentials, and the proxy adds the key in memory.
 // Checked from inside a stand-in tool that reads every file of its run directory, then calls the MCP address it was
 // given; the upstream server here records the Authorization header the proxy sent.
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClaudeCodeAdapter } from "./claudeCode.mjs";
 import { createCodexAdapter } from "./codex.mjs";
 import { createCopilotAdapter } from "./copilot.mjs";
 import { createGeminiAdapter } from "./gemini.mjs";
+import { CONNECTION_CODE, SESSION_KEY as EXTERNAL_SESSION_KEY, startFakeServer } from "../testing/fakeServer.mjs";
 
 const SESSION_KEY = "ondt_KEY_SCAN_5c1d";
 
@@ -145,6 +149,51 @@ describe("the session key reaches no AI tool", () => {
       const r = JSON.parse(await readFile(record, "utf8"));
       expect(r.mcpStatus, a.name).toBe(200);
       await expect(fetch(r.url, { method: "POST", body: "{}" }), a.name).rejects.toThrow();
+    }
+  });
+});
+
+// External mode (external.mjs): the agent runs the command line itself, so what it is handed is the program's output,
+// and what it hands over is the arguments and environment. The key is in none of them, on the happy path or on any
+// refusal; the server sees it only as the Authorization of the session's own calls; the state file is 0600.
+describe("external mode: the session key never reaches the external agent", () => {
+  const BIN = fileURLToPath(new URL("../../bin/onden-ai-answerer.mjs", import.meta.url));
+
+  it("not in stdout, stderr, argv or env of any command, nor in any request but as the session's bearer", async () => {
+    const work = await mkdtemp(join(dir, "external-"));
+    const keyFile = join(work, "ai.key");
+    await writeFile(keyFile, CONNECTION_CODE, { mode: 0o600 });
+    const fake = await startFakeServer();
+    const seen: string[] = [];
+    const ext = (args: string[], stdin = "") => new Promise<void>((resolve) => {
+      const argv = [BIN, "external", ...args, "--key-file", keyFile, "--wait", "0", "--name", "Muse"];
+      const env = { PATH: process.env.PATH ?? "", HOME: work, ONDEN_SERVER_URL: fake.url, ONDEN_AI_STATE_FILE: join(work, "state.json") };
+      seen.push(JSON.stringify(argv), JSON.stringify(env));
+      const child = execFile(process.execPath, argv, { env }, (_error, stdout, stderr) => { seen.push(stdout, stderr); resolve(); });
+      child.stdin?.end(stdin);
+    });
+    try {
+      await ext(["next"]);
+      expect(seen.join("\n")).toContain('"id":"s1"');
+      await ext(["tools"]);
+      await ext(["call", "searchNodes", '{"query":"x"}']);
+      await ext(["call", "noSuchTool", "{}"]);
+      await ext(["call", "searchNodes", "not json"]);
+      await ext(["finish"], "answer");
+      await ext(["finish"], "again"); // no question any more
+      fake.state.ids = ["s2"];
+      await ext(["next"]);
+      fake.state.status = "cancelled";
+      await ext(["tools"]); // question_over
+      expect(seen.join("\n")).not.toContain(EXTERNAL_SESSION_KEY);
+      for (const r of fake.requests) {
+        const sessionCall = !/pending|claim/.test(r.path);
+        expect(r.auth, r.path).toBe(`Bearer ${sessionCall ? EXTERNAL_SESSION_KEY : CONNECTION_CODE}`);
+        expect(r.path + JSON.stringify(r.body ?? null), "never in a URL or a body").not.toContain(EXTERNAL_SESSION_KEY);
+      }
+      expect((await stat(join(work, "state.json"))).mode & 0o077).toBe(0);
+    } finally {
+      await fake.close();
     }
   });
 });

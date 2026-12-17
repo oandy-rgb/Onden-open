@@ -1,14 +1,24 @@
 // The connection code is read from a file and from nowhere else: never an argument, never logged, never copied.
 import { chmod, readFile, rename, stat, writeFile } from "node:fs/promises";
 
-/** A key file other users can read is refused (POSIX). @param {string} path @returns {Promise<string>} */
-export async function readConnectionCode(path) {
+/** A file other users can read is refused (POSIX). Shared by the connection code and external mode's state file.
+ * @param {string} path @param {string} what how the message names the file @returns {Promise<boolean>} false when there is no file */
+export async function assertPrivateFile(path, what) {
   let info;
-  try { info = await stat(path); } catch { throw new Error(`讀不到連線碼檔案：${path}`); }
-  if (!info.isFile()) throw new Error(`連線碼檔案不是一般檔案：${path}`);
-  if (process.platform !== "win32" && (info.mode & 0o077) !== 0) {
-    throw new Error(`連線碼檔案的權限太寬（其他使用者讀得到）。請執行：chmod 600 ${path}`);
+  try { info = await stat(path); } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") return false;
+    throw new Error(`讀不到${what}：${path}`);
   }
+  if (!info.isFile()) throw new Error(`${what}不是一般檔案：${path}`);
+  if (process.platform !== "win32" && (info.mode & 0o077) !== 0) {
+    throw new Error(`${what}的權限太寬（其他使用者讀得到）。請執行：chmod 600 ${path}`);
+  }
+  return true;
+}
+
+/** @param {string} path @returns {Promise<string>} */
+export async function readConnectionCode(path) {
+  if (!(await assertPrivateFile(path, "連線碼檔案"))) throw new Error(`讀不到連線碼檔案：${path}`);
   const code = (await readFile(path, "utf8")).trim();
   if (!code) throw new Error(`連線碼檔案是空的：${path}`);
   return code;

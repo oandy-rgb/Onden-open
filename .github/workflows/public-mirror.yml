@@ -23,7 +23,7 @@ jobs:
     steps:
       # persist-credentials off: checkout otherwise rewrites git@github.com: to https with this run's token, and the
       # push to the public repo would go out with that token (no right to touch workflow files) instead of the key.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 

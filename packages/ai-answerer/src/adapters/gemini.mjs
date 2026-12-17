@@ -137,6 +137,7 @@ export function createGeminiAdapter({ command = "gemini", env = process.env } = 
   return defineAdapter({
     id: "gemini",
     label: "Gemini CLI",
+    provider: "Google",
     displayName: command,
     env,
     find: () => resolveExecutable(command, env),

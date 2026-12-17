@@ -17,12 +17,12 @@ import { createGeminiAdapter } from "./gemini.mjs";
  * `onOutput` sees the tool's raw output as it arrives (used by the self-check; nothing else needs it).
  * @typedef {{
  *   system: string, prompt: string, mcpUrl: string, sessionKey: string, deadline: number, signal?: AbortSignal,
- *   threadKey?: string, messages?: Array<{ role: string, content: string }>,
+ *   threadKey?: string, messages?: Array<{ role: string, content: string }>, jpeg?: string,
  *   onProgress?: (event: ProgressEvent) => void,
  *   onOutput?: (chunk: string) => void,
  * }} AnswerInput
  * @typedef {{
- *   id: string, label: string,
+ *   id: string, label: string, provider?: string,
  *   detect(): Promise<DetectResult>,
  *   run(input: AnswerInput): Promise<RunResult>,
  *   dispose?: () => Promise<void> | void,

@@ -36,7 +36,11 @@ export function importedBody(note: NoteSnapshot, zip: Zip): string {
   const titleOfFile = new Map(noteFiles(zip).map(([name, data]) => [posix.basename(name, ".md"), fileTitle(data.toString("utf8"))] as const));
   const byTitle = (text: string) => text.replace(/\[\[([^\]|#\n]+)((?:#[^\]|\n]*)?\|[^\]\n]*)\]\]/g, (m, file: string, rest: string) => {
     const title = titleOfFile.get(file);
-    return title && title !== file ? `[[${title}${rest}]]` : m;
+    if (!title || title === file) return m;
+    // The exporter gives a renamed file the original title as its display text.
+    // Only that exact label is implicit; keep anchors, custom labels and ink regions.
+    const pipe = rest.indexOf("|");
+    return `[[${title}${rest.slice(pipe + 1) === title ? rest.slice(0, pipe) : rest}]]`;
   });
   return byTitle(stripFrontmatter(note.body)).replace(/^(\r?\n)+/, "").replace(/\]\(((?:\.\.?\/)[^)\s]*?\.md)\)/g, (m, rel: string) => {
     const title = titleAt.get(posix.normalize(posix.join(dir, decodeURIComponent(rel))));

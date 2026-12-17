@@ -140,21 +140,23 @@ export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine =
   await page.getByText(READY_TEXT).first().waitFor({ state: "attached", timeout: 120_000 });
   const made = await page.evaluate(async ({ bytes }) => {
     const form = new FormData();
-    form.append("file", new File([new Uint8Array(bytes)], "scroll.pdf", { type: "application/pdf" }));
+    form.append("file", new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], "scroll.pdf", { type: "application/pdf" }));
     const upload = await fetch("/api/media", { method: "POST", body: form });
     const { url } = await upload.json();
     const id = crypto.randomUUID();
     const r = await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, title: "捲動測試", markdown: "" }) });
     const a = await fetch(`/api/nodes/${id}/attributes/pdf_url`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value: url, value_type: "text" }) });
     return { status: Math.max(r.status, a.status), id, upload: upload.status };
-  }, { bytes: [...pdf] });
+  }, { bytes: Buffer.from(pdf).toString('base64') });
   if (made.status >= 300 || made.upload >= 300) throw new Error(`could not make the PDF note: ${JSON.stringify(made)}`);
   await waitSaved(page);
   await page.goto(`${site.base}/?node=${made.id}`);
   await page.waitForSelector(".pagebook-scroll [data-pdf-page]", { timeout: 60_000 });
   if (wide) {
     // The side panel and the note list closed: a page then fills the window (about 1214 × 1720 CSS px at 1250 wide).
-    for (const name of ["資訊", "筆記列表"]) await page.getByRole("button", { name, exact: true }).first().click();
+    for (const [selector, name] of [[".workspace-grid.inspector-open", "資訊"], [".workspace-grid:not(.sidebar-collapsed)", "筆記列表"]]) {
+      if (await page.locator(selector).count()) await page.getByRole("button", { name, exact: true }).first().click();
+    }
     await page.waitForFunction(() => document.querySelector(".pagebook-scroll").clientWidth > 1100);
   }
   const cdp = await context.newCDPSession(page);

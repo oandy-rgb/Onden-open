@@ -11,6 +11,7 @@ import { q, getWorkspaceId } from "../db.js";
 import { executeView } from "../services/collectionViewQuery.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { nativeOwnerActor } from "./helpers/persistActor.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -41,7 +42,7 @@ describe.skipIf(!isTestDb)("view filter contains escapes LIKE wildcards", () => 
 
   const titlesFor = async (value: string | number) =>
     (await executeView({
-      workspaceId: WS, tagId, sorts: [], visibleFields: [], readableIds: Object.values(ids),
+      workspaceId: WS, tagId, sorts: [], visibleFields: [], actor: await nativeOwnerActor(WS), within: Object.values(ids),
       filters: [{ field: "title", op: "contains", value: value as string }],
     })).rows.map((r) => r.id);
 

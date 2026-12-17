@@ -1,0 +1,5 @@
+/* The info panel's 「位置」 (NoteLocations): a shortcut's row, its two actions under it, and why one is off. */
+.note-location + .note-location { margin-top: var(--ac-space-2); }
+.note-location-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); padding-left: var(--ac-space-8); }
+.note-location-why { margin: var(--ac-space-1) 0 0; padding-left: var(--ac-space-8); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
+.note-location-top { display: flex; align-items: center; gap: var(--ac-space-2); }

@@ -68,6 +68,7 @@ export function createAntigravityAdapter({ command, env = process.env } = {}) {
   return defineAdapter({
     id: "antigravity",
     label: "Antigravity",
+    provider: "Google",
     displayName: command ?? "agy",
     env,
     find: () => resolveFirstExecutable(candidates, env),

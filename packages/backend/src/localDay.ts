@@ -149,7 +149,14 @@ const startInterval = () => `interval '${clock.dayStartHour} hours'`;
 
 /** SQL `date` of the timestamptz expression `ts` on the workspace clock. */
 export function sqlLocalDate(ts: string): string {
-  return `((${ts} AT TIME ZONE ${zoneLiteral()}) - ${startInterval()})::date`;
+  return sqlWallDate(`(${ts} AT TIME ZONE ${zoneLiteral()})`);
+}
+
+/** SQL `date` of the zoneless `timestamp` expression `wall` — a wall-clock time
+ *  already in the workspace zone — on the workspace clock: before the start
+ *  hour it is still the day before. */
+export function sqlWallDate(wall: string): string {
+  return `((${wall}) - ${startInterval()})::date`;
 }
 
 /** SQL text 'YYYY-MM-DD' of `ts` on the workspace clock. */

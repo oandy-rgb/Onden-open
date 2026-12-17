@@ -9,8 +9,6 @@
 // roundTripWorld.ts snapshotWorkspace). Replay a failing world with
 // ROUNDTRIP_SEED=<seed> (printed by fast-check).
 //
-// A test marked `it.fails` would pin a loss that exists today and go red once
-// it is fixed, which is the cue to drop the `.fails`; none is left here.
 
 import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
@@ -81,6 +79,26 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
 
       expectNotesSurvive(before, after, zip);
     }), roundTripRuns());
+  }, 300_000);
+
+  // FINDING (nightly 2026-12-16, PROPS_SEED=519089): when a title holds a character no file name may hold (vaultPath.ts
+  // UNSAFE_NAME_CHARS, e.g. `"`, `:`, `?`), the file name differs from the title, so the export writes an unlabelled
+  // `[[t]]` or `![[t]]` as `[[file|t]]` / `![[file|t]]` (exportZip.ts wikilinksByFileName). The import keeps the `|t`
+  // label, so the body comes back as `![[file|t]]`; roundTripCompare.ts importedBody turns the file back into the title but
+  // treats the title the export added as implicit. Check the actual imported Markdown as well.
+  it("keeps the target and display title when a quote forces a different file name", async () => {
+    const spec: WorldSpec = {
+      tags: [],
+      notes: [
+        { title: 'a"b c', parent: null, blocks: [], tags: [], attrs: [], trashed: false, media: false },
+        { title: "embeds it", parent: null, blocks: [{ kind: "embed", target: 0 }], tags: [], attrs: [], trashed: false, media: false },
+      ],
+      canvas: null,
+    };
+    const { before, zip, report, after } = await trip(spec);
+    expect(after.notes.find((n) => n.title === "embeds it")?.body).toContain('![[a b c|a"b c]]');
+    expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
+    expectNotesSurvive(before, after, zip);
   }, 300_000);
 
   it("a second export equals the first, apart from the id and updated_at lines", async () => {

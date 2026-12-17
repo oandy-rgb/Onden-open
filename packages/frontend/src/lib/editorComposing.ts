@@ -1,6 +1,7 @@
-import { type Extension, StateEffect, StateField } from "@codemirror/state";
+import { type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
-import { type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { type DecorationSet, EditorView, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { isImeComposing } from "./keys";
 
 // Whether an IME is composing, as editor state. A transaction filter or a
 // decoration field has no view to ask, so the view tells the state. While it
@@ -51,3 +52,12 @@ export function composingSafeDecorations(
   }, { decorations: (p) => p.decorations, provide: provide ? (p) => provide(p) : undefined });
   return [composingField, trackComposing, plugin];
 }
+
+/** The Enter that picks an IME candidate belongs to the IME: some browsers deliver it as a keydown named "Enter"
+ *  (marked composing, or keyCode 229) before or after `compositionend`, when `view.composing` no longer tells.
+ *  This stands in front of every Enter binding of the editor and takes that press, so no list, quote or newline
+ *  command runs on it. Returning true makes CodeMirror call preventDefault on the keydown; the IME's own commit
+ *  does not come from that keydown, so the chosen candidate is still inserted. */
+export const imeEnterGuard: Extension = Prec.highest(keymap.of([
+  { any: (_view, event) => event.key === "Enter" && isImeComposing(event) },
+]));

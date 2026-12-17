@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { classNames } from "../../lib/utils";
-import { useVirtualKeyboard } from "../../hooks/useVirtualKeyboard";
+import { SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard } from "../../hooks/useVirtualKeyboard";
 import { Modal } from "./Modal";
 import { SheetHandle } from "./SheetHandle";
 
@@ -23,9 +23,6 @@ import { SheetHandle } from "./SheetHandle";
 // `cardClassName` is the card's own class (its desktop size, border, padding);
 // `className` is the full-screen layer's (test hooks, desktop placement).
 
-/** How long the viewport must be still before the sheet moves with the keyboard. */
-const KEYBOARD_SETTLE_MS = 120;
-
 type Props = {
   /** Accessible name. */
   label: string;
@@ -42,7 +39,7 @@ type Props = {
 
 export function Sheet({ label, className, cardClassName, busy, steady = false, desktop = "center", onClose, initialFocus, children }: Props) {
   // Settled: one move once the keyboard is up, not one per event against Chrome's pan.
-  const keyboard = useVirtualKeyboard(true, KEYBOARD_SETTLE_MS);
+  const keyboard = useVirtualKeyboard(true, SHEET_KEYBOARD_SETTLE_MS);
   // Only a keyboard that is up moves the sheet: a pinch-zoom also shrinks the visual viewport.
   const inset = keyboard.open ? keyboard.inset : 0;
   const card = useRef<HTMLDivElement>(null);

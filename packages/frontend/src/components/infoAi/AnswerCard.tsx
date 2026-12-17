@@ -8,6 +8,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import { chatFailureText, stepLine, suggestionLine, turnIsOpen, waitingLine } from "../../lib/noteChat";
 import type { ChatTurn } from "@onden/contract";
 import type { ContentNode } from "../../lib/api";
+import { openSettings } from "../../lib/settingsRequest";
 import { useNowMs } from "../../hooks/useNowMs";
 import { useAllNodes } from "../../lib/appStore";
 import { AiAnswer } from "../markdownSurfaces";
@@ -61,7 +62,7 @@ export default function AnswerCard({ turn, live, canEdit, online, onOpenSource, 
             <AiAnswer nodes={nodes} onNavigate={navigate}>{shown}</AiAnswer>
           </div>
         )}
-        {turn.status === "failed" && <p className="note-ai-failed" role="alert">{chatFailureText(turn.fail_code)}</p>}
+        {turn.status === "failed" && <p className="note-ai-failed" role="alert">{turn.fail_code === "image_unsupported" ? t("This answerer cannot read images. Update it or switch to a vision model.") : chatFailureText(turn.fail_code)}</p>}
         {turn.status === "cancelled" && <p className="note-ai-step">{t("Stopped.")}</p>}
       </div>
       {open && <div className="note-ai-actions"><Button size="sm" variant="ghost" onClick={onStop}>{turn.runtime === "api" ? <><Square size={12} aria-hidden="true" />{t("Stop")}</> : t("Cancel")}</Button></div>}
@@ -107,7 +108,15 @@ export default function AnswerCard({ turn, live, canEdit, online, onOpenSource, 
  *  picks up turns into a plain note about it), and that must not redraw a card whose answer is already there. */
 function WaitingLine({ turn }: { turn: ChatTurn }) {
   const waiting = waitingLine(turn, useNowMs(10_000));
-  return waiting ? <p className={classNames("note-ai-step", waiting.stuck && "note-ai-step--stuck")} role="status">{waiting.text}</p> : null;
+  if (!waiting) return null;
+  // The button sits outside the status line: a screen reader announcing the state should not read a button with it,
+  // and on a phone it needs a full-size tap target, not a link inside a caption.
+  return (
+    <>
+      <p className={classNames("note-ai-step", waiting.stuck && "note-ai-step--stuck")} role="status">{waiting.text}</p>
+      {waiting.stuck && <div className="note-ai-actions"><Button size="sm" variant="secondary" onClick={() => openSettings("ai")}>{t("Check Settings › AI")}</Button></div>}
+    </>
+  );
 }
 
 /** The notes a [[link]] in an answer can name, as the same array until one of them is added, removed, renamed or moved to another

@@ -440,3 +440,13 @@ export function withTaskBoxes(markdown: string, boxes: ReadonlyArray<{ at: numbe
   }
   return out;
 }
+
+// The workspace query spec (docs/architecture/workspace-query.md): what both ends read the same way. It is kept in its own
+// file and served from this entry, so the backend takes it through `@onden/markdown/contract` and the root entry stays
+// narrow. workspaceQuery.ts imports FILTER_OP_NAMES and isSystemAttr from here and uses them only inside its functions,
+// so the two files importing each other is safe at load time.
+export {
+  parseWorkspaceQuery, queryFromView, queryFromQueryBlock, QUERY_PAGE_MAX, QUERY_OFFSET_MAX, QUERY_BLOCK_PAGE,
+  type WorkspaceQuery, type QuerySource, type QueryFilter, type QuerySort, type QueryPage, type QueryProblem,
+  type ViewQueryConfig, type QueryBlockBody,
+} from "./workspaceQuery.js";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { tidyPositions } from "../lib/boardTidy";
+import { computeBoardTree, foldedSubNoteCounts } from "../lib/boardTree";
 import type { CanvasNodeEntry, ContentNode } from "../lib/api";
 import { arrangedSlot } from "../lib/cardGeometry";
 import { FOLDED_CARD_H } from "../lib/cardDisplay";
@@ -54,6 +55,43 @@ describe("tidy up", () => {
     expect(Math.min(at.get("p")!.y, at.get("q")!.y)).toBeGreaterThanOrEqual(400);
   });
 
+  describe("a parent with many sub-notes wraps into columns, drawn in full or folded into a \"+N\" card", () => {
+    const kids = (n: number) => Array.from({ length: n }, (_, i) => `w${String(i + 1).padStart(2, "0")}`);
+    const notes = (n: number) => [note("r"), ...kids(n).map((id, i) => note(id, "r", String(i).padStart(3, "0")))];
+    const columns = (at: Map<string, { x: number; y: number }>, ids: string[]) => new Set(ids.map((id) => at.get(id)!.x)).size;
+    // A tree board draws the first 8 sub-notes of 12 (lib/boardTree TREE_CHILD_PAGE); the rest hide behind "+4".
+    const tree = computeBoardTree({ nodes: notes(12), rootId: "r", depth: 2, choices: { open: [], closed: [] }, budget: 100 });
+    const treeFolded = foldedSubNoteCounts(tree);
+    const drawn = tree.flatMap((entry) => entry.kind === "note" && entry.parentId === "r" ? [entry.id] : []);
+    const folded = () => tidyPositions({ cards: [card("r", 0, 0), ...drawn.map((id, i) => card(id, 300, i * 140))], notes: notes(12), display: {}, folded: treeFolded });
+
+    it("12 sub-notes with 8 drawn on a tree board are wrapped, not left as one tall column", () => {
+      expect(treeFolded).toEqual(new Map([["r", 4]]));
+      expect(columns(folded(), drawn)).toBeGreaterThan(1);
+    });
+
+    it("all 12 drawn are wrapped too", () => {
+      const at = tidyPositions({ cards: [card("r", 0, 0), ...kids(12).map((id, i) => card(id, 300, i * 140))], notes: notes(12), display: {} });
+      expect(columns(at, kids(12))).toBeGreaterThan(1);
+    });
+
+    it("8 sub-notes in all stay one column", () => {
+      const at = tidyPositions({ cards: [card("r", 0, 0), ...kids(8).map((id, i) => card(id, 300, i * 140))], notes: notes(8), display: {} });
+      expect(columns(at, kids(8))).toBe(1);
+    });
+
+    it("a board that is not a tree, with 4 of the 12 sub-notes placed by hand, keeps them in one column", () => {
+      const at = tidyPositions({ cards: [card("r", 0, 0), ...kids(4).map((id, i) => card(id, 300, i * 140))], notes: notes(12), display: {} });
+      expect(columns(at, kids(4))).toBe(1);
+    });
+
+    it("tidying again gives the same places", () => {
+      const first = folded();
+      const again = tidyPositions({ cards: [...first].map(([nodeId, at]) => card(nodeId, at.x, at.y)), notes: notes(12), display: {}, folded: treeFolded });
+      expect(again).toEqual(first);
+    });
+  });
+
   it("every card gets a place, no two overlap (cards up to a grid cell), even with a parent loop (random boards)", () => {
     fc.assert(fc.property(
       fc.integer({ min: 1, max: 30 }).chain((n) => fc.tuple(...Array.from({ length: n }, () => fc.record({
@@ -81,10 +119,10 @@ import { useCanvasActions } from "../hooks/useCanvasActions";
 import type { Bootstrap, Canvas } from "../lib/api";
 
 describe("tidy up as an action", () => {
-  const useActions = (saveCanvasData: (id: string, data: unknown) => void, board: Canvas, notes: ContentNode[]) => useCanvasActions({
+  const useActions = (saveCanvasData: (id: string, data: unknown) => void, board: Canvas, notes: ContentNode[], foldedSubNotes?: ReadonlyMap<string, number>) => useCanvasActions({
     data: { nodes: notes } as unknown as Bootstrap, online: true, selectedId: null, activeCanvas: board,
     saveCanvasData, placeCanvasNode: async () => {}, placeExistingNote: async () => true,
-    selectCanvas: () => {}, createCanvas: async () => null, setCanvasNavStack: () => {}, display: {},
+    selectCanvas: () => {}, createCanvas: async () => null, setCanvasNavStack: () => {}, display: {}, foldedSubNotes,
   });
 
   it("saves the whole new arrangement once, keeping sizes and other fields", async () => {
@@ -96,5 +134,22 @@ describe("tidy up as an action", () => {
     expect(saved.nodes.map((n) => n.nodeId)).toEqual(["r", "k", "x"]);
     expect(saved.nodes[0]).toMatchObject({ width: 300, color: "red" });
     expect(saved.nodes[1]!.x).toBeGreaterThan(saved.nodes[0]!.x);
+  });
+
+  it("counts the sub-notes the tree folds into \"+N\" when it decides to wrap", async () => {
+    const kids = Array.from({ length: 8 }, (_, i) => `w${i}`);
+    const notes = [note("r"), ...Array.from({ length: 12 }, (_, i) => note(`w${i}`, "r", String(i).padStart(3, "0")))];
+    const board = { id: "b", title: "b", created_at: "", updated_at: "", data: { nodes: [card("r", 0, 0), ...kids.map((id, i) => card(id, 300, i * 140))] } } as Canvas;
+    const columnsAfter = async (save: ReturnType<typeof vi.fn>, tidy: () => Promise<void>) => {
+      await tidy();
+      const saved = save.mock.calls[0]![1] as { nodes: CanvasNodeEntry[] };
+      return new Set(saved.nodes.filter((n) => n.nodeId !== "r").map((n) => n.x)).size;
+    };
+    const plain = vi.fn();
+    const asTree = vi.fn();
+    const plainActions = useActions(plain, board, notes);
+    const treeActions = useActions(asTree, board, notes, new Map([["r", 4]]));
+    expect(await columnsAfter(plain, plainActions.tidyActiveCanvas)).toBe(1);
+    expect(await columnsAfter(asTree, treeActions.tidyActiveCanvas)).toBeGreaterThan(1);
   });
 });

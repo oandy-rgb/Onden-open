@@ -1,5 +1,5 @@
 import { getPrefJson, PREFS, prefKey, removePref, setPrefJson } from "./prefs";
-import { FORMAT_KEYS } from "./editorFormat";
+import { FORMAT_KEYS } from "./formatKeys";
 import { isImeComposing } from "./keys";
 
 // WU-1 — single source of truth for keyboard shortcuts.

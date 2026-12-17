@@ -109,6 +109,7 @@ export interface AgentSessions {
   picked_skill_reason: string | null;
   picked_skill_ref: string | null;
   prompt: string;
+  question_jpeg: string | null;
   reply_event_id: Int8 | null;
   reply_markdown: string | null;
   request_id: string | null;

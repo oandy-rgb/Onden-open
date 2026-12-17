@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { capturePointer } from "../../lib/pointerDrag";
 import { classNames } from "../../lib/utils";
 import { observeSize } from "../../lib/observeSize";
-import { useVirtualKeyboard, visibleContentBottom } from "../../hooks/useVirtualKeyboard";
+import { SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard, visibleContentBottom } from "../../hooks/useVirtualKeyboard";
 import "./ui.css";
 
 // DockedSheet (the docked half of the sheet owner, beside ui/Sheet): a bottom panel that is NOT modal.
@@ -12,8 +12,8 @@ import "./ui.css";
 //   half — about half the screen, the note above stays visible
 //   full — all the room, for a long answer
 // It sits on whatever is at the bottom: the bottom navigation, or the keyboard together with the editor's
-// formatting row. While the person types in the panel itself it takes all the room above the keyboard (the
-// page behind is not visible then). Back and Esc are the caller's (hooks/useEscapeKey useDismiss):
+// formatting row. During input, half leaves room for the note; full uses the remaining viewport.
+// Back and Esc are the caller's (hooks/useEscapeKey useDismiss):
 // the panel only draws and reports height changes. The page keeps its last lines reachable: the panel's
 // height is published as --ui-dock-clearance on the root while it shows.
 
@@ -28,7 +28,6 @@ const DOCK_ORDER: readonly SheetDockHeight[] = ["bar", "half", "full"];
 const DOCK_STEP_PX = 40;
 const DOCK_TAP_PX = 6;
 const DOCK_FOLLOW_PX = 48;
-const SETTLE = "transform 0.16s ease-out, height 0.16s ease-out";
 
 function SheetDockHandle({ height, onHeightChange }: { height: SheetDockHeight; onHeightChange: (height: SheetDockHeight) => void }) {
   const drag = useRef<{ startY: number; card: HTMLElement; dy: number } | null>(null);
@@ -49,7 +48,7 @@ function SheetDockHandle({ height, onHeightChange }: { height: SheetDockHeight; 
     const d = drag.current;
     if (!d) return;
     drag.current = null;
-    d.card.style.transition = SETTLE;
+    d.card.style.transition = ""; // Restore the dock's motion rules, including reduced motion.
     d.card.style.transform = "";
     if (event.type !== "pointerup") return;
     const at = DOCK_ORDER.indexOf(height);
@@ -71,13 +70,14 @@ export type SheetDock = {
 export function DockedSheet({ label, className, cardClassName, dock, children }: {
   label: string; className?: string; cardClassName?: string; dock: SheetDock; children: ReactNode;
 }) {
-  const keyboard = useVirtualKeyboard(true, 120);
+  const keyboard = useVirtualKeyboard(true, SHEET_KEYBOARD_SETTLE_MS);
   const card = useRef<HTMLElement>(null);
   const [lift, setLift] = useState(0);
   const [inside, setInside] = useState(false);
 
   // How far the panel sits above the window's bottom edge: the keyboard, and the editor's formatting row on it.
-  useEffect(() => {
+  // Commit lift and the keyboard-dependent height before the same paint.
+  useLayoutEffect(() => {
     const measure = () => setLift(Math.max(0, Math.round(window.innerHeight - visibleContentBottom())));
     // The editor's row appears a frame after the focus moves.
     const later = () => { requestAnimationFrame(measure); };

@@ -32,7 +32,7 @@ function points(path: string): Pt[] {
     if (cmd === "H") out.push({ x: Number(tokens[i++]), y: last!.y });
     else if (cmd === "V") out.push({ x: last!.x, y: Number(tokens[i++]) });
     else if (cmd === "M" || cmd === "L") out.push({ x: Number(tokens[i++]), y: Number(tokens[i++]) });
-    else throw new Error(`curve in ${path}`);
+    else if (cmd === "Q") { out.push({ x: Number(tokens[i++]), y: Number(tokens[i++]) }); i += 2; } // a rounded corner: the corner itself else throw new Error(`curve in ${path}`);
   }
   return out;
 }
@@ -58,9 +58,10 @@ function tidyAndDraw(notes: ContentNode[], cards: CanvasNodeEntry[], pointers: N
       h === "r" ? [r.x + r.w, r.y + r.h / 2, "right"] : h === "l" ? [r.x, r.y + r.h / 2, "left"] : h === "t" ? [r.x + r.w / 2, r.y, "top"] : [r.x + r.w / 2, r.y + r.h, "bottom"];
     const [sourceX, sourceY, sourcePosition] = side(e.sourceHandle, s);
     const [targetX, targetY, targetPosition] = side(e.targetHandle, t);
-    const data = (e.data ?? {}) as { sourceSlot?: EdgeSlot; targetSlot?: EdgeSlot; channel?: LineChannel };
-    const path = parentEdgePath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }, { source: data.sourceSlot, target: data.targetSlot, channel: data.channel });
-    return { edge: e, pts: points(path) };
+    const data = (e.data ?? {}) as { sourceSlot?: EdgeSlot; targetSlot?: EdgeSlot; channel?: LineChannel; trunk?: number };
+    const ends = { sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition };
+    const slots = { source: data.sourceSlot, target: data.targetSlot, channel: data.channel, trunk: data.trunk };
+    return { edge: e, pts: points(parentEdgePath(ends, slots)) };
   });
   return { at, rects, lines };
 }

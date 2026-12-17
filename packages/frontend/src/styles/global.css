@@ -17,8 +17,8 @@
 .u-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 /* tokens.css holds every value (A+C, palette A) and the size/radius/font names the
-   components read; theme-tokens.css keeps only the older names the published site's
-   shared stylesheets still read (the site resolves them from site-tokens.css). */
+   components read; theme-tokens.css keeps the non-colour names and the one older colour
+   name published-site.css still reads (the site resolves it from site-tokens.css). */
 @import "./tokens.css";
 @import "./theme-tokens.css";
 /* The published site's own frozen tokens (scoped to html.onden-site and

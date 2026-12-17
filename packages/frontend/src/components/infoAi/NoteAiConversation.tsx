@@ -1,13 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useT } from "../../lib/i18n";
 import { revealBlockInNote } from "../../lib/noteReveal";
 import { scrollToSuggestionBar } from "../../lib/noteChatDom";
 import { aiLabel } from "../../lib/actorLabel";
-import { targetLine } from "../../lib/handToAi";
+import { waysOf } from "../../lib/handToAi";
 import { confirmDialog } from "../ConfirmDialog";
-import { openSpacesAndMembers } from "../../lib/settingsRequest";
+import { openSettings, openSpacesAndMembers } from "../../lib/settingsRequest";
 import type { ContentNode } from "../../lib/api";
-import { Button, Select } from "../ui";
+import { Button } from "../ui";
 import AnswerCard from "./AnswerCard";
 import ScopeBox from "./ScopeBox";
 import type { NoteAi } from "./useNoteAi";
@@ -19,7 +19,19 @@ import "./NoteAiConversation.css";
 // conversation (useNoteAi) and decides where it lives; this draws it and never learns which frame it is in.
 // The conversation belongs to the note and stays on the server (services/panelChat.ts); 「清除這段對話」 starts it over.
 
-export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote }: {
+export function QuestionBox({ node, chat, placeholder }: { node: ContentNode; chat: NoteAi['chat']; placeholder?: string }) {
+  const text = useSyncExternalStore(chat.draft.subscribe, chat.draft.read, chat.draft.read);
+  if (chat.entry.blocked) return null;
+  return <ScopeBox nodeId={node.id} noteTitle={node.title} chips={chat.chips} text={text} sending={chat.sending}
+    targets={chat.roles.flatMap(role => role.reason === null ? waysOf(role).map(runtime => ({ role, runtime })) : [])}
+    target={chat.entry.target} onPick={chat.setPick}
+    jpeg={chat.image?.jpeg} onAttach={chat.attach} preparing={chat.preparing}
+    placeholder={placeholder} disabled={!chat.entry.target} canSend={(!!text.trim() || !!chat.image) && !!chat.entry.target && !chat.busy}
+    onText={chat.draft.write} onAdd={chat.addScope} onRemove={chat.removeScope} onSend={() => chat.send()} />;
+}
+
+export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote, collapsed }: {
+  collapsed?: boolean;
   node: ContentNode;
   ai: NoteAi;
   /** Open a note from a source link. */
@@ -62,10 +74,6 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote }: {
     if (yes) await chat.clear();
   };
 
-  const choices = chat.roles.flatMap((role) => role.reason === null
-    ? role.runtimes.filter((r) => r.available).map((r) => ({ value: `${role.actor_id}|${r.kind}`, label: targetLine({ role, runtime: r.kind }) }))
-    : []);
-  const chosen = chat.entry.target ? `${chat.entry.target.role.actor_id}|${chat.entry.target.runtime}` : "";
   const empty = chat.loaded && chat.turns.length === 0 && !chat.entry.blocked;
   const starters = [
     { label: t("Summarize this note"), question: t("Summarize this note.") },
@@ -73,16 +81,9 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote }: {
     { label: t("Suggest improvements"), question: t("Suggest improvements to this note.") },
   ];
 
-  // Who answers. A choice when there is one to make; the AI's name when it has one of its own. An AI simply called "AI", one way
-  // to reach it: the tab (or the panel's header) already says it, so the line is left out instead of repeating the word.
-  const who = chat.entry.target ? targetLine(chat.entry.target) : null;
+  // The composer owns switching, including in the phone's single row.
   const headLine = chat.entry.target
-    ? (choices.length > 1
-      ? <Select className="note-ai-who" value={chosen} aria-label={t("Who answers")}
-          onChange={(event) => { const [roleId, runtime] = event.target.value.split("|"); chat.setPick({ roleId, runtime }); }}>
-          {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </Select>
-      : who !== aiLabel() ? <span className="note-ai-line">{who}</span> : null)
+    ? null
     : <span className="note-ai-line">{chat.options ? t("No AI can answer") : t("Looking for an AI…")}</span>;
   const canClear = chat.turns.length > 0 && !chat.busy;
 
@@ -93,7 +94,12 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote }: {
       {chat.entry.blocked && (
         <div className="note-ai-blocked" role="note">
           <p>{chat.entry.blocked}</p>
-          {online && <Button size="sm" variant="secondary" onClick={() => openSpacesAndMembers(node.space_id ?? undefined)}>{t("Open AI settings")}</Button>}
+          {online && chat.entry.fix && (
+            <Button size="sm" variant="secondary"
+              onClick={() => (chat.entry.fix === "spaces" ? openSpacesAndMembers(node.space_id ?? undefined) : openSettings("ai"))}>
+              {t("Open AI settings")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -122,10 +128,8 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote }: {
       </div>
 
       {/* No AI can answer: the reason and the way to settings above say it all; a box to type in would only lead nowhere. */}
-      {!chat.entry.blocked && <div className="note-ai-composer">
-        <ScopeBox nodeId={node.id} noteTitle={node.title} chips={chat.chips} text={chat.text} sending={chat.sending}
-          disabled={!chat.entry.target} canSend={!!chat.text.trim() && !!chat.entry.target && !chat.busy}
-          onText={chat.setText} onAdd={chat.addScope} onRemove={chat.removeScope} onSend={() => void chat.send()} />
+      {!collapsed && !chat.entry.blocked && <div className="note-ai-composer">
+        <QuestionBox node={node} chat={chat} />
       </div>}
     </section>
   );

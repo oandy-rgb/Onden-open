@@ -143,6 +143,11 @@ export function computeBoardTree({ nodes, rootId, depth, choices, extraPages, bu
   return entries;
 }
 
+/** Per parent, how many sub-notes the tree folds into its "+N" card (what tidy up counts besides the drawn ones). */
+export function foldedSubNoteCounts(entries: readonly TreeEntry[]): Map<string, number> {
+  return new Map(entries.flatMap((entry): Array<[string, number]> => entry.kind === "more" ? [[entry.parentId, entry.remaining]] : []));
+}
+
 /** Vertical gap between the cards of a column (the tree grows to the right). */
 export const TREE_ROW_GAP = 28;
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { canPlaceUnder, noteStructure, runBackgroundWrite, tagWriter } from "../lib/data";
-import { addToast, getAppState, getNode } from "../lib/appStore";
+import { canPlaceUnder, noteStructure, placementRefusal, runBackgroundWrite, tagWriter, type PlacementRefusal } from "../lib/data";
+import { addToast, getAppState, getNode, getPointers } from "../lib/appStore";
 import { t } from "../lib/i18n";
 import type { ContentNode } from "../lib/api";
 import { useCapabilities } from "../lib/capabilities";
@@ -31,6 +31,16 @@ interface UseSidebarDragOptions {
  *  (components/MoveToSpaceConfirm). `parentId` is the note it will sit under there, null: the top level. */
 export type SidebarSpaceMove = { node: ContentNode; to: Space; parentId: string | null };
 
+/** Why one of the two drop choices cannot work: the placement rule's code (lib/data placementRefusal,
+ *  worded by lib/serverErrors), no connection, or the note is already there. Codes, not words: the
+ *  words are the choice screen's (loaded on first use), not the boot bundle's. */
+export type DropRefusal = PlacementRefusal | "offline" | "already_here";
+
+/** A note let go ON another note (not between two): the person picks 「移到這裡」 (the move,
+ *  confirmed first when it changes space) or 「也放在這裡」 (a shortcut there; the note stays home)
+ *  — components/SidebarDropChoice. Each refusal is why that button is off; null: it works. */
+export type SidebarDropChoice = { node: ContentNode; target: ContentNode; isGroup: boolean; x: number; y: number; moveRefusal: DropRefusal | null; alsoRefusal: DropRefusal | null };
+
 type DropPos = "above" | "below" | "into";
 
 export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodeParentId }: UseSidebarDragOptions) {
@@ -44,6 +54,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
   // A space's heading held over: dropping moves the note to that space's top level.
   const [sbDropSpace, setSbDropSpace] = useState<{ id: string; label: string } | null>(null);
   const [sbSpaceMove, setSbSpaceMove] = useState<SidebarSpaceMove | null>(null);
+  const [sbDropChoice, setSbDropChoice] = useState<SidebarDropChoice | null>(null);
   const [sbDragOverlay, setSbDragOverlay] = useState<{ title: string; isGroup: boolean; x: number; y: number; width: number; height: number } | null>(null);
   // Persisted (per account: the ids are this account's notes) so the sidebar's expand/collapse state
   // survives refresh and re-mount. Without persistence the same tree row
@@ -147,6 +158,28 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     return to && spaceMoveAllowed(dragged, to, parentId) ? { to, parentId } : null;
   }
 
+  /** Why dropping `dragId` into `targetId` cannot move it there, or null when it can:
+   *  the same answer as the drop highlight (dropAllowed, or a confirmed move to another space). */
+  function intoMoveRefusal(dragId: string, targetId: string): DropRefusal | null {
+    if (spaceDrop(dragId, targetId, "into") || dropAllowed(dragId, targetId, "into")) return null;
+    const index = nodeIndexOf(nodes);
+    return placementRefusal(index.get(targetId), index.get(dragId), { nodes, canEdit }) ?? "forbidden";
+  }
+
+  /** Why `dragId` cannot also be placed under `targetId` (a shortcut, lib/data pins), or null when it
+   *  can: online (a shortcut is not queued), not its home already, no shortcut there yet, and the
+   *  shortcut rule (placementRefusal with `pin`: another space and its own sub-notes are fine). */
+  function alsoPlaceRefusal(dragId: string, targetId: string): DropRefusal | null {
+    const dragged = nodeIndexOf(nodes).get(dragId);
+    const target = nodeIndexOf(nodes).get(targetId);
+    if (!dragged || !target) return "parent_not_found";
+    if (!online) return "offline";
+    const already = dragged.parent_id === targetId
+      || (getPointers() ?? []).some((p) => p.parent_id === targetId && p.target_id === dragId);
+    if (already) return "already_here";
+    return placementRefusal(target, dragged, { canEdit, pin: true });
+  }
+
   /** Whether `noteId` may take `tagId` by a drop: a note (not a tag) this
    *  person can edit that does not carry the tag yet. */
   function tagDropAllowed(noteId: string, tagId: string): boolean {
@@ -234,7 +267,9 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     // An invalid drop shows no target at all (no line, no highlight), rather
     // than a target the server then refuses and the move rolls back.
     const moving = spaceDrop(drag.id, id, pos);
-    if (!moving && !dropAllowed(drag.id, id, pos)) {
+    // On a row (not between rows) a shortcut is the other choice, so a row the note cannot move into
+    // still takes the drop when it can be placed there as well (SidebarDropChoice).
+    if (!moving && !dropAllowed(drag.id, id, pos) && !(pos === "into" && alsoPlaceRefusal(drag.id, id) === null)) {
       sbDropTargetRef.current = null;
       setSbDropTarget(null);
       return null;
@@ -343,7 +378,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
       onSbDragEnd();
       if (srcId && tagDrop) void dropOnTag(srcId, tagDrop, opened);
       else if (srcId && headingSpaceId) askToMoveToSpace(srcId, headingSpaceId, null);
-      else if (srcId && drop) void performSidebarDrop(srcId, drop.id, drop.isGroup, drop.pos);
+      else if (srcId && drop) dropOnRow(srcId, drop.id, drop.isGroup, drop.pos, x, y);
     };
     const tookPress = beginTouchHold(e, touchGuardRef.current, {
       onLift: () => { activate(); showOverlay(startX, startY); },
@@ -440,6 +475,41 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     await landUnder(parentId, move.node.id, () => noteStructure.appendChild(parentId, move.node.id));
   }
 
+  /** A drop on `targetId`: between rows it reorders (or moves) at once; on the row itself, unless the
+   *  note is already its child, the person picks moving it there or also placing it there. */
+  function dropOnRow(srcId: string, targetId: string, isGroup: boolean, pos: DropPos, x: number, y: number) {
+    const node = nodeIndexOf(nodes).get(srcId);
+    const target = nodeIndexOf(nodes).get(targetId);
+    if (pos !== "into" || !node || !target || node.parent_id === targetId) {
+      void performSidebarDrop(srcId, targetId, isGroup, pos);
+      return;
+    }
+    setSbDropChoice({ node, target, isGroup, x, y, moveRefusal: intoMoveRefusal(srcId, targetId), alsoRefusal: alsoPlaceRefusal(srcId, targetId) });
+  }
+
+  /** 「移到這裡」: the drop as it always was (a move to another space asks first). */
+  function chooseDropMove() {
+    const choice = sbDropChoice;
+    setSbDropChoice(null);
+    if (choice && !choice.moveRefusal) void performSidebarDrop(choice.node.id, choice.target.id, choice.isGroup, "into");
+  }
+
+  /** 「也放在這裡」: `place` (lib/data pins.pin, handed in by the choice screen so the writer is not
+   *  in the boot bundle) writes a shortcut under the target, then the target is shown open so the
+   *  person sees it land. A refusal is reported once by the writer. */
+  async function chooseDropAlso(place: (noteId: string, parentId: string) => Promise<unknown>) {
+    const choice = sbDropChoice;
+    setSbDropChoice(null);
+    if (!choice || choice.alsoRefusal) return;
+    const path = [...ancestorsOf(indexById(nodes), choice.target).map((n) => n.id), choice.target.id];
+    try {
+      await place(choice.node.id, choice.target.id);
+      setExpandedGroups((prev) => new Set([...prev, ...path]));
+    } catch {
+      // pins.pin reported it.
+    }
+  }
+
   async function performSidebarDrop(srcId: string, targetId: string, isGroup: boolean, pos: DropPos) {
     if (!srcId || srcId === targetId || !online) return;
     const srcNode = nodeIndexOf(nodes).get(srcId);
@@ -514,6 +584,10 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     sbDropSpace,
     sbSpaceMove,
     cancelSpaceMove: () => setSbSpaceMove(null),
+    sbDropChoice,
+    chooseDropMove,
+    chooseDropAlso,
+    cancelDropChoice: () => setSbDropChoice(null),
     nodeTitle: (id: string) => displayTitle(nodeIndexOf(nodes).get(id)?.title),
     finishSpaceMove,
     sbTagDropId,

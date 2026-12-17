@@ -13,6 +13,7 @@ import {
 } from "@onden/markdown";
 import { linkNameTargets, wikilinkNamesTitle, wikilinkReaches, type WikilinkNode } from "./wikilinks";
 import { isSystemNode, type tagsById } from "./systemNodes";
+import { workspaceDayStartHour, workspaceTimeZone } from "./localDate";
 
 export type EvalNode = BaseEvalNode;
 
@@ -52,6 +53,8 @@ function coreContext(ctx: EvalContext | undefined): BaseEvalContext {
     tagMembers: ctx?.tagMembers,
     linksTo: (node, name) => linksTo(node, name, ctx),
     isSystem: (node) => isSystemNode(node, ctx?.tags),
+    // A bare date in a filter is a workspace day, as the server's views read it.
+    dayReading: { timeZone: workspaceTimeZone(), dayStartHour: workspaceDayStartHour() },
   };
 }
 

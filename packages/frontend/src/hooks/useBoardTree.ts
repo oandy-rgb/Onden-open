@@ -2,7 +2,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { isTagBoard } from "../lib/nodeTags";
 import type { Edge, Node } from "@xyflow/react";
 import type { Canvas, CanvasData, CanvasNodeEntry, ContentNode, Tag } from "../lib/api";
-import { boardTreePositions, computeBoardTree, pathFromRoot, TREE_CARD_BUDGET, toggleBranch, type TreeDepth, type TreeNoteEntry } from "../lib/boardTree";
+import { boardTreePositions, computeBoardTree, foldedSubNoteCounts, TREE_ROW_GAP, pathFromRoot, TREE_CARD_BUDGET, toggleBranch, type TreeDepth, type TreeNoteEntry } from "../lib/boardTree";
+import { compareChildren } from "../lib/childOrder";
 import { cardLayoutHeight } from "../lib/cardDisplay";
 import { effectiveTree, treeModeOf, type TreeMode } from "../lib/boardTreeSettings";
 import { useMediaQuery, MOBILE_QUERY } from "./useIsMobile";
@@ -73,6 +74,7 @@ export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
     [boardId, rootId, mode, nodes, depth, settings.open, settings.closed, extraPages, phone],
   );
   const noteEntries = useMemo(() => new Map(entries.flatMap((entry): Array<[string, TreeNoteEntry]> => entry.kind === "note" ? [[entry.id, entry]] : [])), [entries]);
+  const folded = useMemo(() => foldedSubNoteCounts(entries), [entries]);
 
   // Rows are spaced by what each card is drawn at: folded, expanded, or the person's own height.
   const storedCards = activeCanvas?.data.nodes;
@@ -116,8 +118,21 @@ export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
       ? { ...edge, ...TREE_EDGE }
       : edge);
     for (const entry of entries) {
-      const at = positions.get(entry.id);
-      if (entry.kind !== "more" || !at) continue;
+      const treeAt = positions.get(entry.id);
+      if (entry.kind !== "more" || !treeAt) continue;
+      // Where the sub-notes were moved (tidy up wraps them into columns), "+N" is the next slot after
+      // the last one drawn; while they sit in the tree's own places it keeps the tree's.
+      const byId = nodeIndexOf(nodes);
+      const drawn = entries.flatMap((other) => {
+        if (other.kind !== "note" || other.parentId !== entry.parentId) return [];
+        const child = byId.get(other.id);
+        return child ? [child] : [];
+      });
+      const last = drawn.sort(compareChildren).at(-1);
+      const lastNode = last && nodesOut.find((node) => node.id === last.id);
+      const lastTreeAt = last && positions.get(last.id);
+      const moved = lastNode && lastTreeAt && (lastNode.position.x !== lastTreeAt.x || lastNode.position.y !== lastTreeAt.y);
+      const at = moved ? { x: lastNode.position.x, y: lastNode.position.y + heightOf(last.id) + TREE_ROW_GAP } : treeAt;
       nodesOut.push({
         // Centred on the row a note card would take, so its arrow runs level.
         id: entry.id, type: "treeMore", position: { x: at.x, y: at.y }, draggable: false, selectable: false, zIndex: 10,
@@ -130,7 +145,7 @@ export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
       });
     }
     return { nodes: nodesOut, edges: edgesOut };
-  }, [entries, positions, noteEntries, recentered]);
+  }, [entries, positions, noteEntries, recentered, heightOf, nodes]);
 
   const layout: CanvasData | undefined = canvas?.data;
 
@@ -138,6 +153,8 @@ export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
     /** How cards are drawn on this board (folded or expanded), and the way to change it. */
     display,
     setDisplay: saveDisplay,
+    /** Per parent, the sub-notes folded into its "+N" card; empty when the board is not a tree. */
+    folded,
     /** The board shows its tree. */
     auto: mode === "auto",
     /** Auto mode and the note has no sub-notes: only the root card shows. */

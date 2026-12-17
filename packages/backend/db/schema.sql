@@ -3404,6 +3404,7 @@ ALTER TABLE agent_sessions
   ADD COLUMN IF NOT EXISTS scope_node_ids  uuid[] NOT NULL DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS scope_tag_ids   uuid[] NOT NULL DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS chat_cleared_at timestamptz;
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS question_jpeg text;
 CREATE INDEX IF NOT EXISTS agent_sessions_panel_chat_idx
   ON agent_sessions (workspace_id, node_id, initiator_id, created_at)
   WHERE kind = 'panel_chat';
@@ -3907,6 +3908,7 @@ INSERT INTO schema_migrations (version) VALUES ('300_trash_view_column') ON CONF
 INSERT INTO schema_migrations (version) VALUES ('302_sync_labels') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('303_row_delete_finds_json_keys_by_label') ON CONFLICT (version) DO NOTHING;
 INSERT INTO schema_migrations (version) VALUES ('310_link_index_bounded_keys') ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_migrations (version) VALUES ('315_panel_chat_image') ON CONFLICT (version) DO NOTHING;
 
 --
 -- Name: block_anchors; Type: TABLE; Schema: public; Owner: -

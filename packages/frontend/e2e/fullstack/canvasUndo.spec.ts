@@ -28,16 +28,28 @@ test("canvas viewport (zoom/pan) survives switching away and back", async ({ pag
   const cv = await makeCanvas(page, `Viewport ${stamp}`, [{ nodeId: a.id, x: 60, y: 60 }]);
   await openCanvas(page, cv.id);
 
-  // Zoom OUT twice via the controls (zoom-in is disabled at fitView's max
-  // zoom for a single card; out is always available).
-  await page.getByRole("button", { name: "Zoom out", exact: true }).click();
-  await page.getByRole("button", { name: "Zoom out", exact: true }).click();
-  // wait for the viewport stash to be written on move-end
-  await expect.poll(() =>
-    page.evaluate((id) => window.sessionStorage.getItem(`onden.canvasViewport.${id}`), cv.id),
-  ).not.toBeNull();
-  const stashed = await page.evaluate((id) => window.sessionStorage.getItem(`onden.canvasViewport.${id}`), cv.id);
-  const zoomBefore = (JSON.parse(stashed!) as { zoom: number }).zoom;
+  // The opening fit can already have a stash. Wait for each move-end to
+  // persist a smaller zoom that matches the visible board before leaving.
+  const viewport = () => page.evaluate((id) => {
+    const raw = window.sessionStorage.getItem(`onden.canvasViewport.${id}`);
+    const el = document.querySelector<HTMLElement>(".react-flow__viewport");
+    return { saved: raw ? (JSON.parse(raw) as { zoom: number }).zoom : null,
+      visible: el ? new DOMMatrixReadOnly(getComputedStyle(el).transform).a : 0 };
+  }, cv.id);
+  const settledBelow = async (previous: number) => {
+    let zoom = 0;
+    await expect.poll(async () => {
+      const { saved, visible } = await viewport();
+      zoom = saved ?? 0;
+      return zoom > 0 && zoom < previous && Math.abs(zoom - visible) < 0.0001;
+    }).toBe(true);
+    return zoom;
+  };
+  let zoomBefore = await settledBelow(Infinity);
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole("button", { name: "Zoom out", exact: true }).click();
+    zoomBefore = await settledBelow(zoomBefore);
+  }
 
   // Switch to a plain note, then back to the canvas.
   await ready(page, `/?view=notes&node=${other.id}`);
@@ -45,11 +57,5 @@ test("canvas viewport (zoom/pan) survives switching away and back", async ({ pag
   await openCanvas(page, cv.id);
 
   // The restored viewport matches the stash (a re-fit would land elsewhere).
-  await expect.poll(async () =>
-    page.evaluate(() => {
-      const vp = document.querySelector(".react-flow__viewport") as HTMLElement | null;
-      const m = vp?.style.transform.match(/scale\(([\d.]+)\)/);
-      return m ? Number(m[1]) : 0;
-    }),
-  ).toBeCloseTo(zoomBefore, 1);
+  await expect.poll(async () => (await viewport()).visible).toBeCloseTo(zoomBefore, 3);
 });

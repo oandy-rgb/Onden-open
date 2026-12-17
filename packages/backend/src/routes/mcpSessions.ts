@@ -9,7 +9,7 @@ import {
   AgentSessionError, appendEvent, claimSession, finish, loadSession, pendingSessions,
 } from "../services/agentSessions.js";
 import { touchRunnerSeen } from "../services/aiRoles.js";
-import { parseBody } from "./params.js";
+import { parseBody, uuidParam } from "./params.js";
 import { parseCount } from "../services/paging.js";
 
 // The runner's side of an agent session (proposal §3.3; the runner always
@@ -62,7 +62,7 @@ router.post("/:id/claim", async (c) => {
   const actor = requireActor(c.get("actor"));
   await checkRateLimit(`agent:pull:${actor.id}`, PULL_PER_MINUTE);
   await touchRunnerSeen(actor.id);
-  return c.json(await claimSession(c.req.param("id"), { actor }));
+  return c.json(await claimSession(uuidParam(c, "id"), { actor, acceptsImage: c.req.query("image") === "jpeg" }));
 });
 
 /** The session of a session token's URL: its agent, its token. */

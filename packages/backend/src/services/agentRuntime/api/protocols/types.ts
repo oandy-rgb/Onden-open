@@ -32,7 +32,7 @@ export type ToolResult = { callId: string; text: string; isError: boolean };
  *  assistant turn, handed back untouched so a service that needs its own blocks
  *  (search results, say) gets them again. */
 export type Turn =
-  | { role: "user"; text: string }
+  | { role: "user"; text: string; jpeg?: string }
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; raw?: unknown }
   | { role: "tool"; results: ToolResult[] };
 

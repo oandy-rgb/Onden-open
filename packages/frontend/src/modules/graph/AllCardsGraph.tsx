@@ -13,13 +13,14 @@ import { t } from "../../lib/i18n";
 import "./AllCardsGraph.css";
 import { TAG_LINK_KIND, useEdgeKinds } from "../../lib/edgeKinds";
 import type { GraphRole } from "../../lib/noteNeighborhood";
-import { linkTuning, pinFocusNodes, roleForce, ROLE_DISTANCE } from "./graphRoleForce";
+import { gravityForce, linkTuning, pinFocusNodes, ringForce, roleForce, ROLE_DISTANCE } from "./graphRoleForce";
+import { fitView, FIT_MAX_ZOOM } from "./graphFit";
 import { displayTitle } from "../../lib/noteLabel";
 import { observeSize } from "../../lib/observeSize";
 import { observeRootAttributes } from "../../lib/documentAccess";
 import { onWindow } from "../../lib/globalEvents";
 import { GRAPH_SHOW_DEFAULT, graphLines, graphView, lineCounts, type GraphShow } from "./graphVisibility";
-import { createLabelPlacer, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
+import { claimPinnedNames, createLabelPlacer, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
 import { isTag } from "@onden/markdown/contract";
 import { nodeIndexOf } from "../../lib/nodeIndex";
 
@@ -47,6 +48,15 @@ function tracePoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: numb
 /** Whether the line has the point `id` at one end (react-force-graph swaps the ids for the node objects once running). */
 const touches = (link: GraphLink, id: string) =>
   [link.source, link.target].some((end) => (typeof end === "object" && end !== null ? (end as { id?: unknown }).id : end) === id);
+
+const nameOf = (node: GraphNode) => ellipsize(`${node.tag ? "#" : ""}${displayTitle(node.label ?? "")}`, 24);
+/** The name's rectangle (centre x, top y) in graph units at `scale`, with the canvas font set for drawing it. */
+const nameRect = (node: GraphNode, ctx: CanvasRenderingContext2D, scale: number, selected: boolean) => {
+  const px = 11 / scale;
+  ctx.font = `${px}px sans-serif`;
+  const text = nameOf(node);
+  return { text, px, rect: { x: node.x ?? 0, y: (node.y ?? 0) + pointRadius(node, selected) + 2 / scale, w: ctx.measureText(text).width + 4 / scale, h: px * 1.2 } };
+};
 
 type Props = {
   nodes: ContentNode[];
@@ -202,15 +212,34 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     const tuning = linkTuning(graphData.links, focus ? ROLE_DISTANCE * 0.8 : undefined);
     link?.distance?.(tuning.distance);
     link?.strength?.(tuning.strength);
-    if (!focus) return;
+    if (!focus) {
+      // Separate groups are kept near each other, and notes with no line go on a ring around them.
+      fg.d3Force("gravity", gravityForce() as never);
+      const linked = lineCounts(graphData.links);
+      const loose = (graphData.nodes as GraphNode[]).filter((n) => !n.tag && !n.group && !linked.get(String(n.id))).map((n) => String(n.id));
+      if (loose.length) fg.d3Force("ring", ringForce(loose) as never);
+      return () => { fg.d3Force("gravity", null as never); fg.d3Force("ring", null as never); };
+    }
     const withGroup = folded ? { ...focus.roles, [CHILD_GROUP_ID]: "child" as const } : focus.roles;
     fg.d3Force("role", roleForce(withGroup) as never);
     fg.d3ReheatSimulation();
     return () => { fg.d3Force("role", null as never); };
   }, [ready, focus, folded, graphData]);
 
-  // One frame's name placement (graphInteraction.ts): reset before each draw, filled as points are painted best-linked first.
+  // One frame's name placement (graphInteraction.ts): reset before each draw. The open note, the lit note and
+  // the folded point are named first (claimed in `onRenderFramePre`); the rest as they are painted, best-linked first.
   const placer = useMemo(() => createLabelPlacer(), []);
+  const pinnedNames = useRef(new Set<string>());
+  const claimNames = (ctx: CanvasRenderingContext2D, scale: number) => {
+    placer.reset();
+    const ids = [lit?.id, selectedNodeId, folded ? CHILD_GROUP_ID : null]
+      .filter((id): id is string => !!id && (!lit || lit.ids.has(id)));
+    const byId = new Map((graphData.nodes as GraphNode[]).map((n) => [n.id, n]));
+    pinnedNames.current = claimPinnedNames(placer, ids.flatMap((id) => {
+      const node = byId.get(id);
+      return node && node.label !== undefined ? [{ id, rect: nameRect(node, ctx, scale, id === selectedNodeId).rect }] : [];
+    }));
+  };
   const paintNode = useCallback((node: GraphNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
     const isSelected = node.id === selectedNodeId;
     const isLit = !!lit && lit.ids.has(String(node.id));
@@ -233,21 +262,21 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     if (isLit && lit?.id === node.id) { ctx.lineWidth = 2 / globalScale; ctx.strokeStyle = colors.accent; ctx.stroke(); }
     ctx.globalAlpha = dimmed ? 0.15 : 1;
 
-    if (node.label !== undefined && !dimmed && (node.group || showsLabel(node.rank ?? 0, globalScale, isSelected || isLit))) {
-      const text = ellipsize(`${node.tag ? "#" : ""}${displayTitle(node.label)}`, 24);
-      const px = 11 / globalScale;
-      ctx.font = `${px}px sans-serif`;
-      ctx.textAlign = "center";
-      const top = y + r + 2 / globalScale;
-      const free = placer.tryPlace({ x, y: top, w: ctx.measureText(text).width + 4 / globalScale, h: px * 1.2 });
-      if (free || node.group || isSelected || isLit) {
-        // Halo behind the label so it stays legible over edges/other nodes.
-        ctx.textBaseline = "top";
-        ctx.lineWidth = 3 / globalScale;
-        ctx.strokeStyle = colors.surface;
-        ctx.strokeText(text, x, top);
-        ctx.fillStyle = colors.ink;
-        ctx.fillText(text, x, top);
+    if (node.label !== undefined && !dimmed) {
+      const pinned = pinnedNames.current.has(String(node.id));
+      const mayWrite = pinned || (!node.group && !isSelected && !(lit?.id === node.id) && showsLabel(node.rank ?? 0, globalScale, isLit));
+      if (mayWrite) {
+        const { text, rect } = nameRect(node, ctx, globalScale, isSelected);
+        ctx.textAlign = "center";
+        if (pinned || placer.tryPlace(rect)) {
+          // Halo behind the label so it stays legible over edges/other nodes.
+          ctx.textBaseline = "top";
+          ctx.lineWidth = 3 / globalScale;
+          ctx.strokeStyle = colors.surface;
+          ctx.strokeText(text, x, rect.y);
+          ctx.fillStyle = colors.ink;
+          ctx.fillText(text, x, rect.y);
+        }
       }
     }
     ctx.globalAlpha = 1;
@@ -261,22 +290,20 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     ctx.fill();
   }, [selectedNodeId]);
 
-  const fitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Frame every point (graphFit.ts) once the layout starts, and again when it settles. Both run per graph
+  // rebuild (a rebuild restarts the layout), so a person's own zoom afterwards is left alone.
   const fitGraph = useCallback(() => {
     const fg = fgRef.current;
     if (!fg) return;
-    if (fitTimer.current) clearTimeout(fitTimer.current);
-    fg.zoomToFit(300, 40);
-    fitTimer.current = setTimeout(() => {
-      if (fg.zoom() > 2.5) fg.zoom(2.5, 150);
-    }, 350);
-  }, []);
-  // The early fit frames the layout while it is still spreading out; fit
-  // again once the simulation settles (once per data change, so a user's own
-  // zoom afterwards is left alone). Otherwise the graph ends up off-centre
-  // with labels running past the edge.
+    // The engine moves these very objects, so their x/y are the layout as it is now.
+    const placed = (graphData.nodes as GraphNode[]).filter((n) => n.x !== undefined && n.y !== undefined);
+    const view = fitView(placed.map((n) => ({ x: n.x!, y: n.y!, r: pointRadius(n, false) })), size);
+    if (!view) return;
+    fg.zoom(Math.min(view.zoom, FIT_MAX_ZOOM), 300);
+    fg.centerAt(view.centerX, view.centerY, 300);
+  }, [size, graphData]);
   const settledFit = useRef(false);
-  useEffect(() => { settledFit.current = false; }, [nodes.length, focus?.centerId, folded]);
+  useEffect(() => { settledFit.current = false; }, [graphData]);
   const fitWhenSettled = useCallback(() => {
     if (settledFit.current) return;
     settledFit.current = true;
@@ -285,11 +312,10 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
   useEffect(() => {
     if (!ready) return;
     const timer = setTimeout(fitGraph, 300);
-    return () => {
-      clearTimeout(timer);
-      if (fitTimer.current) clearTimeout(fitTimer.current);
-    };
-  }, [ready, nodes.length, focus?.centerId, folded, fitGraph]);
+    return () => clearTimeout(timer);
+    // Only a rebuilt graph re-frames; a new fitGraph (the pane's size changed) must not undo a person's zoom.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, graphData]);
 
   // Middle-mouse-button pan
   useEffect(() => {
@@ -436,7 +462,6 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
           return (link.type && varColors[link.type]) || edgeKinds.color(link.type ?? "");
         }}
         linkWidth={(link: GraphLink) => (link.type === TAG_LINK_KIND ? 0.8 : 1.2) * (lit && touches(link, lit.id) ? 1.6 : 1)}
-        linkLineDash={(link: GraphLink) => link.type === TAG_LINK_KIND ? [3, 3] : null}
         linkDirectionalArrowLength={arrows ? 4 : 0}
         linkDirectionalArrowRelPos={1}
         linkCurvature={(link: GraphLink) => link.type === "parent" ? 0.25 : 0}
@@ -451,7 +476,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
           }
         }}
         onBackgroundClick={() => setLitId(null)}
-        onRenderFramePre={() => placer.reset()}
+        onRenderFramePre={claimNames}
         onZoom={({ k }: { k: number }) => { zoomRef.current = k; }}
         cooldownTicks={120}
         // Hard wall-clock bound so the simulation always pauses when it settles

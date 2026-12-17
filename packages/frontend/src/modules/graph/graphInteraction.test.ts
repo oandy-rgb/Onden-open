@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLabelPlacer, labelBudget, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
+import { claimPinnedNames, createLabelPlacer, labelBudget, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
 
 describe("names by zoom level", () => {
   it("names more points the closer you are", () => {
@@ -38,5 +38,19 @@ describe("tap once to light, again to open", () => {
   it("lights the point and the other end of its lines, whether ends are ids or node objects", () => {
     const lines = [{ source: "a", target: "b" }, { source: { id: "c" }, target: { id: "a" } }, { source: "x", target: "y" }];
     expect([...neighbourhoodOf("a", lines)].sort()).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("names written whatever their rank", () => {
+  it("grants each a spot in priority order and refuses one that would cover a granted name", () => {
+    const placer = createLabelPlacer();
+    const granted = claimPinnedNames(placer, [
+      { id: "open", rect: { x: 0, y: 0, w: 40, h: 10 } },
+      { id: "lit", rect: { x: 10, y: 3, w: 40, h: 10 } },
+      { id: "far", rect: { x: 100, y: 0, w: 40, h: 10 } },
+    ]);
+    expect([...granted].sort()).toEqual(["far", "open"]);
+    // Names painted afterwards also keep clear of the granted ones.
+    expect(placer.tryPlace({ x: 5, y: 2, w: 20, h: 8 })).toBe(false);
   });
 });

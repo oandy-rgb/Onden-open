@@ -280,23 +280,23 @@ it("searching lists the notes flat, each with its parent's title in small text, 
   expect(found.every((o) => o.style.getPropertyValue("--depth") === "0")).toBe(true);
 });
 
-// D101: "Pin under another note…" was a window.prompt that matched any title
+// D101: "Also place under…" (once "Pin under another note…") was a window.prompt that matched any title
 // (tags too) and pinned at the root on a blank answer — a pointer the sidebar
 // never renders. It is the same picker now, with the placement rule.
-it("Pin under another note… opens the picker: notes only (no tags, not the note itself), no top level, and pins under the pick", async () => {
+it("Also place under… opens the picker: notes only (no tags, not the note itself), no top level, and pins under the pick", async () => {
   seedTree();
   const prompt = vi.spyOn(window, "prompt");
   const p = { ...props(), onCreatePointer: vi.fn() };
   render(<ContextMenu {...p} menu={noteMenu("a")} />);
-  await userEvent.click(screen.getByRole("menuitem", { name: "📎 Pin under another note…" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Also place under…" }));
   expect(prompt).not.toHaveBeenCalled();
-  const dialog = screen.getByRole("dialog", { name: "Pin “Alpha” under…" });
+  const dialog = screen.getByRole("dialog", { name: "Also place “Alpha” under…" });
   const labels = () => within(dialog).getAllByRole("option").map((o) => o.querySelector(".move-to-label")!.textContent);
   // Not the tag, not Alpha itself, and no "top level" row. A pin shows Alpha
   // in a second place (Alpha stays put), so its own sub-notes are places too.
   expect(labels()).toEqual(["Root", "Alpha kid", "Alpha grandkid", "Beta", "Gamma"]);
   expect(within(dialog).queryByRole("option", { current: "location" })).toBeNull();
-  await userEvent.type(within(dialog).getByRole("combobox", { name: "Search notes to pin under…" }), "tag");
+  await userEvent.type(within(dialog).getByRole("combobox", { name: "Search notes to also place it under…" }), "tag");
   expect(within(dialog).queryAllByRole("option")).toEqual([]);
   await userEvent.clear(within(dialog).getByRole("combobox"));
   await userEvent.click(within(dialog).getByRole("option", { name: /Beta/ }));

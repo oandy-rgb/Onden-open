@@ -44,7 +44,10 @@ function linkMatchesNodeSql(n: string, s: string, linksLc: string, linkSlugs: st
       -- often a shared title). Hidden nodes count; the reader's own
       -- read check applies where the edge is read, as for any link.
       OR '${NODE_REF_PREFIX}' || ${n}.id::text = ANY(${linksLc})
-      OR EXISTS (SELECT 1 FROM node_attributes a WHERE a.node_id = ${n}.id AND a.key = 'aliases' AND ${aliasNamedSql("a", linksLc)})
+      -- (node_id, key) is unique. Keep this a scalar lookup: a hashed EXISTS can
+      -- parse every other note's aliases, including an unrelated malformed row.
+      OR COALESCE((SELECT ${aliasNamedSql("a", linksLc)} FROM node_attributes a
+                    WHERE a.node_id = ${n}.id AND a.key = 'aliases'), false)
     ))`;
 }
 

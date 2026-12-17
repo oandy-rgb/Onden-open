@@ -2,11 +2,11 @@
 // them. The one place for it: the graph page and the 「完整關係」 view both go
 // through AllCardsGraph, which calls this, so they never keep two rules.
 //
-// Default: only what has a relationship. A note with no line, and a tag with no
-// note (and no tag under it), are left out — 300 unlinked notes are noise, not
-// a picture. System machinery and module tags (#task, #page, …) are never
-// drawn: they are the app's own, not the person's (decisions-modules.md).
-// 「顯示」 can bring the two leftovers back.
+// Default: every note, linked or not (the page says it shows all notes; the layout
+// puts the unlinked ones on a ring). A tag with no note (and no tag under it) is left
+// out. 「顯示」 can hide the unlinked notes or bring the empty tags back. System
+// machinery and module tags (#task, #page, …) are never drawn: they are the app's own,
+// not the person's (decisions-modules.md).
 
 import type { ContentNode, NodeEdge, Tag } from "../../lib/api";
 import { drawsInGraph, TAG_LINK_KIND } from "../../lib/edgeKinds";
@@ -16,7 +16,7 @@ import { isSystemNode, tagsById } from "../../lib/systemNodes";
 import { isTag } from "@onden/markdown/contract";
 
 export type GraphShow = { isolatedNotes: boolean; emptyTags: boolean };
-export const GRAPH_SHOW_DEFAULT: GraphShow = { isolatedNotes: false, emptyTags: false };
+export const GRAPH_SHOW_DEFAULT: GraphShow = { isolatedNotes: true, emptyTags: false };
 
 export type GraphLine = { source: string; target: string; type: string };
 
@@ -53,7 +53,7 @@ export function lineCounts(lines: readonly { source: unknown; target: unknown }[
 export type GraphView = {
   nodes: ContentNode[];
   lines: GraphLine[];
-  /** How many notes have no line, and tags no note: left out by default, what 「顯示」 adds back. */
+  /** How many notes have no line, and tags no note: the 「顯示」 menu's two switches (unlinked notes start shown, empty tags start hidden). */
   isolatedNotes: number;
   emptyTags: number;
 };
@@ -91,7 +91,9 @@ export function graphView(
   const lines = graphLines(withoutEmpty, edges, tags);
   const counts = lineCounts(lines);
   const isolated = new Set(withoutEmpty.filter((n) => !isTag(n) && !counts.get(n.id) && n.id !== options.keepId));
-  const shownNodes = show.isolatedNotes ? withoutEmpty : withoutEmpty.filter((n) => !isolated.has(n));
+  const linked = withoutEmpty.filter((n) => !isolated.has(n));
+  // Linked first: the node cap (graphCap) keeps the first ones in order, so past it the loose notes are what is cut.
+  const shownNodes = show.isolatedNotes ? [...linked, ...withoutEmpty.filter((n) => isolated.has(n))] : linked;
   return {
     nodes: shownNodes,
     lines,

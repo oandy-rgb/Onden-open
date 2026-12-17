@@ -47,19 +47,40 @@ let listeners: Record<string, (event: unknown) => void>;
 let caches: ReturnType<typeof makeCaches>;
 let network: "up" | "down" | "hang";
 let fetched: string[];
+/** The cache mode of each request the worker sent (a Request's own, or fetch's init). */
+let cacheModes: { path: string; cache: string }[];
+/** The build the server serves (null: the plain "body of <path>" the older tests read). */
+let deployed: string | null;
+/** What the server answers with (a broken deploy answers 500). */
+let serverStatus: number;
+/** The browser's HTTP cache: once the server answered a build, a request that lets the HTTP cache answer gets that
+ *  copy without the server being asked — what a history navigation does (e2e/fullstack/offlineShell.spec.ts). */
+let httpCache: Map<string, string>;
+const ASKS_THE_SERVER = new Set(["no-cache", "no-store", "reload"]);
 
-function boot() {
+/** Start this file's worker. `keepCaches`: a new worker (a deploy changed sw.js) over the old one's Cache Storage. */
+function boot({ keepCaches = false } = {}) {
   listeners = {};
-  caches = makeCaches();
+  if (!keepCaches) caches = makeCaches();
   network = "up";
   fetched = [];
-  const fetchImpl = vi.fn(async (r: Req | string) => {
+  cacheModes = [];
+  if (!keepCaches) { deployed = null; serverStatus = 200; httpCache = new Map(); }
+  const fetchImpl = vi.fn(async (r: Req | string, init?: RequestInit) => {
     const path = new URL(keyOf(r)).pathname;
     fetched.push(path);
+    const cache = init?.cache ?? (r as { askedCache?: string }).askedCache ?? "default";
+    cacheModes.push({ path, cache });
     if (network === "down") throw new TypeError("Failed to fetch");
     // A Wi-Fi with no route out: the request is neither answered nor failed until the connection times out.
     if (network === "hang") return new Promise<Response>(() => {});
-    return new Response(`body of ${path}`, { status: 200 });
+    if (deployed === null) return new Response(`body of ${path}`, { status: 200 });
+    const stale = httpCache.get(path);
+    if (stale !== undefined && !ASKS_THE_SERVER.has(cache)) return new Response(stale, { status: 200 });
+    if (serverStatus !== 200) return new Response("Bad Gateway", { status: serverStatus });
+    const body = `${path} of ${deployed}`;
+    httpCache.set(path, body);
+    return new Response(body, { status: 200 });
   });
   (globalThis as unknown as { swFetch: typeof fetchImpl }).swFetch = fetchImpl;
   const self = {
@@ -69,7 +90,12 @@ function boot() {
     clients: { claim: () => {}, matchAll: async () => [] },
     registration: { showNotification: async () => {} },
   };
-  new Function("self", "caches", "fetch", source)(self, caches.api, fetchImpl);
+  // Node's Request does not keep `cache`: the worker's copies remember what they were asked for.
+  class SwRequest extends Request {
+    askedCache?: string;
+    constructor(input: RequestInfo | URL, init?: RequestInit) { super(input, init); this.askedCache = init?.cache; }
+  }
+  new Function("self", "caches", "fetch", "Request", source)(self, caches.api, fetchImpl, SwRequest);
 }
 
 async function lifecycle(type: "install" | "activate") {
@@ -79,11 +105,15 @@ async function lifecycle(type: "install" | "activate") {
 }
 
 /** Dispatch a fetch; resolves with the response (or null when not intercepted). */
-async function request(path: string, init: { mode?: string; method?: string } = {}) {
+async function request(path: string, init: { mode?: string; method?: string; cache?: RequestCache } = {}) {
   const waits: Promise<unknown>[] = [];
   let answer: Promise<Response> | null = null;
+  // A real Request, so the worker can copy it (new Request(request, …)); the page's mode is set on it, since the
+  // constructor refuses "navigate".
+  const req = new Request(ORIGIN + path, { method: init.method ?? "GET", cache: init.cache });
+  Object.defineProperty(req, "mode", { value: init.mode ?? "cors" });
   listeners.fetch({
-    request: { url: ORIGIN + path, method: init.method ?? "GET", mode: init.mode ?? "cors" },
+    request: req,
     respondWith: (p: Promise<Response>) => { answer = p; },
     waitUntil: (p: Promise<unknown>) => waits.push(p),
   });
@@ -195,6 +225,35 @@ describe("service worker offline cache", () => {
     expect(await shell()).toBe("body of /");
   });
 
+  // A history navigation (back/forward, a phone restoring a closed PWA) would otherwise be answered from the HTTP
+  // cache's copy from before a deploy, and that copy would become the shell (e2e/fullstack/offlineShell.spec.ts).
+  it("asks the server for the page: the HTTP cache may answer only what the server confirmed", async () => {
+    cacheModes = [];
+    await request("/?view=notes", { mode: "navigate" });
+    expect(cacheModes).toEqual([{ path: "/", cache: "no-cache" }]);
+  });
+
+  it("a first install fetches the server's page as the shell; an updated worker keeps the shell it finds", async () => {
+    boot();
+    await lifecycle("install");
+    expect(cacheModes).toContainEqual({ path: "/", cache: "no-cache" });
+    cacheModes = [];
+    boot({ keepCaches: true }); // a changed sw.js installs over the same Cache Storage, which already holds a shell
+    await lifecycle("install");
+    await lifecycle("activate");
+    expect(cacheModes.filter((m) => m.path === "/")).toEqual([]);
+  });
+
+  it("a page cannot have the shell replaced: there is no message for it", async () => {
+    const waits: Promise<unknown>[] = [];
+    const answers: unknown[] = [];
+    fetched = [];
+    listeners.message({ data: { type: "refresh-shell" }, ports: [{ postMessage: (m: unknown) => answers.push(m) }], waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+    expect(answers).toEqual([]);
+    expect(fetched).toEqual([]);
+  });
+
   it("an update drops its own older caches and keeps everyone else's", async () => {
     await caches.api.open("onden-v4");
     await caches.api.open("onden-share-inbox");
@@ -229,5 +288,75 @@ describe("service worker offline cache", () => {
     network = "down";
     const res = await request("/_astro/NeverLoaded.js");
     expect(res!.type).toBe("error");
+  });
+});
+
+// How a broken or old worker gets out of the way (docs/agents/decisions-core-sync.md, 「壞掉的 service worker 怎麼自救」):
+// after a deploy the offline shell is that deploy's page from the first opening that reaches the server, and never a build
+// this device has not opened (its code files would not be cached: e2e/fullstack/offlineShell.spec.ts).
+describe("after a deploy the offline shell follows the first opening that reaches the server", () => {
+  const shell = () => caches.api.match("/").then((r) => r?.text());
+  /** A device that used build v1 for a while: its shell and its HTTP cache both hold v1's page. */
+  async function deviceOnV1() {
+    boot();
+    deployed = "v1";
+    await lifecycle("install");
+    await lifecycle("activate");
+    await request("/?view=notes", { mode: "navigate" });
+    expect(await shell()).toBe("/ of v1");
+    expect(httpCache.get("/")).toBe("/ of v1");
+  }
+
+  it("a deploy that changes sw.js: the new worker keeps the v1 shell (offline it opens), and the next opening online is v2", async () => {
+    await deviceOnV1();
+    deployed = "v2";
+    boot({ keepCaches: true }); // the browser found a changed /sw.js and runs the new one over the same Cache Storage
+    await lifecycle("install");
+    await lifecycle("activate");
+    expect(await shell()).toBe("/ of v1"); // v2's code files were never fetched here
+    network = "down";
+    expect(await (await request("/?view=notes", { mode: "navigate" }))!.text()).toBe("/ of v1");
+    network = "up";
+    expect(await (await request("/?view=notes", { mode: "navigate" }))!.text()).toBe("/ of v2");
+    expect(await shell()).toBe("/ of v2");
+  });
+
+  it("a deploy that leaves sw.js as it was: the first opening online, even one the HTTP cache would answer, stores the new page", async () => {
+    await deviceOnV1();
+    deployed = "v2";
+    // A back/forward navigation lets the HTTP cache answer; the worker asks the server anyway.
+    const opened = await request("/?view=notes&node=x", { mode: "navigate", cache: "force-cache" });
+    expect(await opened!.text()).toBe("/ of v2");
+    expect(await shell()).toBe("/ of v2");
+  });
+
+  it("a deploy while the device is offline: the old shell keeps working, and the next opening that reaches the server replaces it", async () => {
+    await deviceOnV1();
+    deployed = "v2";
+    network = "down";
+    expect(await (await request("/", { mode: "navigate" }))!.text()).toBe("/ of v1");
+    expect(await shell()).toBe("/ of v1");
+    network = "up";
+    expect(await (await request("/", { mode: "navigate" }))!.text()).toBe("/ of v2");
+    expect(await shell()).toBe("/ of v2");
+  });
+
+  it("a deploy that answers with an error never replaces a good shell", async () => {
+    await deviceOnV1();
+    httpCache.clear();
+    deployed = "v2";
+    serverStatus = 502;
+    await request("/", { mode: "navigate" });
+    boot({ keepCaches: true });
+    await lifecycle("install");
+    await lifecycle("activate");
+    expect(await shell()).toBe("/ of v1");
+  });
+
+  it("never keeps a copy of sw.js itself, so it cannot answer the browser's update check", async () => {
+    deployed = "v1";
+    await request("/sw.js");
+    const cached = [...caches.stores.values()].flatMap((m) => [...m.keys()].map((u) => new URL(u).pathname));
+    expect(cached).not.toContain("/sw.js");
   });
 });

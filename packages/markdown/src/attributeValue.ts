@@ -33,7 +33,7 @@
 //   * toCalendarDate(text)     — the YYYY-MM-DD a written date names
 //                                ("October 16, 2026", "10/16/2026", ISO), or
 //                                null: how an import reads another app's dates.
-//   * calendarDayOf(value, zone) — the calendar day a stored value falls on
+//   * calendarDayOf(value, zone, dayStartHour) — the calendar day a stored value falls on
 //                                (a date or wall-clock time names its own day;
 //                                a zoned instant lands on its day in `zone`),
 //                                or null: how a calendar view places a row.
@@ -65,6 +65,8 @@
 //     node_ref), whatever its field's type: typed sorts, range filters and
 //     rollups read numbers and dates only from rows of that type, and a list
 //     is neither.
+
+import { addDays } from "./calendar.js";
 
 /** node_attributes.value_type: the values node_attributes_value_type_check
  *  accepts (db/schema.sql). */
@@ -207,15 +209,17 @@ export function toCalendarDate(text: string): string | null {
 const ZONE_RE = /(?:Z|([+-])(\d{2}):?(\d{2}))$/;
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 
-/** The YYYY-MM-DD an instant (epoch ms) falls on in `timeZone`. */
-function dayInZone(ms: number, timeZone: string | undefined): string {
+/** The YYYY-MM-DD an instant (epoch ms) falls on in `timeZone`; before
+ *  `dayStartHour` on the wall clock it is still the day before. */
+function dayInZone(ms: number, timeZone: string | undefined, dayStartHour: number): string {
   let format = dayFormats.get(timeZone ?? "");
   if (!format) {
-    format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    format = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
     dayFormats.set(timeZone ?? "", format);
   }
   const p = Object.fromEntries(format.formatToParts(ms).map((part) => [part.type, part.value]));
-  return `${p.year}-${p.month}-${p.day}`;
+  const day = `${p.year}-${p.month}-${p.day}`;
+  return Number(p.hour) < dayStartHour ? addDays(day, -1) : day;
 }
 
 /** The calendar day (YYYY-MM-DD) a stored value falls on, or null when it
@@ -223,9 +227,12 @@ function dayInZone(ms: number, timeZone: string | undefined): string {
  *  wall-clock time and no zone ("2026-10-14T00:30"), names its own day, as
  *  does a written date toCalendarDate reads ("2026/10/14", "Oct 14, 2026").
  *  A timestamp with a zone ("…Z", "…+08:00") is an instant, placed on its day
- *  in `timeZone` (an IANA zone; undefined is the runtime's own). Anything
- *  else is null — "10" and "Draft 2" included, though Date.parse reads them. */
-export function calendarDayOf(value: string | null | undefined, timeZone?: string): string | null {
+ *  in `timeZone` (an IANA zone; undefined is the runtime's own). With a
+ *  `dayStartHour` (the workspace's 換日時間), a time before it on the wall
+ *  clock counts as the day before — the server's workspace day (backend
+ *  localDay.ts sqlWallDate / sqlLocalDate). Anything else is null — "10" and
+ *  "Draft 2" included, though Date.parse reads them. */
+export function calendarDayOf(value: string | null | undefined, timeZone?: string, dayStartHour = 0): string | null {
   if (value == null) return null;
   const t = value.trim();
   const m = DATE_RE.exec(t);
@@ -234,9 +241,10 @@ export function calendarDayOf(value: string | null | undefined, timeZone?: strin
     const [y, mo, d, h, min, s] = [m[1], m[2], m[3], m[4], m[5], m[6] ?? "0"].map(Number) as
       [number, number, number, number, number, number];
     const offsetMin = zone[1] === undefined ? 0 : (zone[1] === "-" ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3]));
-    return dayInZone(Date.UTC(y, mo - 1, d, h, min, s) - offsetMin * 60_000, timeZone);
+    return dayInZone(Date.UTC(y, mo - 1, d, h, min, s) - offsetMin * 60_000, timeZone, dayStartHour);
   }
-  return toCalendarDate(t);
+  const day = toCalendarDate(t);
+  return day && m?.[4] !== undefined && Number(m[4]) < dayStartHour ? addDays(day, -1) : day;
 }
 
 /** The elements of a stored list, or null when `raw` is not one: a JSON array
@@ -457,6 +465,12 @@ function dateInstant(s: string): number {
   return utc - offset;
 }
 
+/** The workspace's clock for reading a stored date as a day: its zone (an
+ *  IANA name; undefined is the runtime's own) and the hour its day starts
+ *  (backend localDay.ts DayClock). Without one, the runtime's zone and
+ *  midnight. */
+export type DayReading = { timeZone?: string; dayStartHour: number };
+
 /** Whether a stored attribute value (null/undefined = the note has none)
  *  passes `value <op> rhs`, typed as the server's filters read it (backend
  *  services/filter/sqlClauses.ts). `rhs` is a number (an unquoted literal)
@@ -469,13 +483,20 @@ function dateInstant(s: string): number {
  *     (NUMBER_PATTERN, quoted or not) compares stored numbers, a calendar date
  *     compares stored dates as instants; any other rhs, a value of another
  *     type or a missing value matches nothing ("10" and "9" never compare as
- *     text). */
+ *     text).
+ *   - a bare date rhs (YYYY-MM-DD) is a workspace day, as the server reads it
+ *     (docs/architecture/workspace-query.md 「日期」): a stored date compares
+ *     by the day it falls on (calendarDayOf on `day`), and == also matches a
+ *     date on that day — so "2026-10-01T10:00" is <= and == "2026-10-01". */
 export function compareAttribute(
   value: string | null | undefined, valueType: string | undefined, op: AttributeComparison, rhs: string | number,
+  day?: DayReading,
 ): boolean {
+  const onDay = typeof rhs === "string" && isCalendarDay(rhs) && value != null && isStoredDate(value, valueType)
+    ? calendarDayOf(value, day?.timeZone, day?.dayStartHour ?? 0) : null;
   if (op === "==" || op === "!=") {
     const text = String(rhs);
-    const eq = value != null && (value === text || (listItems(value)?.includes(text) ?? false));
+    const eq = value != null && (value === text || (listItems(value)?.includes(text) ?? false) || (onDay !== null && onDay === text));
     return op === "==" ? eq : !eq;
   }
   if (value == null) return false;
@@ -484,6 +505,9 @@ export function compareAttribute(
     const n = storedNumber(value, valueType);
     if (n === null) return false;
     sign = Math.sign(n - Number(rhs));
+  } else if (isCalendarDay(rhs)) {
+    if (onDay === null) return false;
+    sign = onDay < rhs ? -1 : onDay > rhs ? 1 : 0;
   } else if (isCalendarDate(rhs)) {
     if (!isStoredDate(value, valueType)) return false;
     sign = Math.sign(dateInstant(value) - dateInstant(rhs));

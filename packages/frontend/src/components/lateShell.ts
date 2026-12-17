@@ -5,6 +5,8 @@
 export const loadTagDeleteConfirm = () => import("./TagDeleteConfirm");
 export const loadTagMoveConfirm = () => import("./TagMoveConfirm");
 export const loadMoveToSpaceConfirm = () => import("./MoveToSpaceConfirm");
+// 「移到這裡／也放在這裡」 after a note is let go on another note in the sidebar.
+export const loadSidebarDropChoice = () => import("./SidebarDropChoice");
 export const loadShortcutsCheatsheet = () => import("./ShortcutsCheatsheet");
 export const loadTimeZoneAsk = () => import("./TimeZoneAsk");
 // The 「移動…」 list under the note's breadcrumb and the phone's location bar: only after a tap.
@@ -19,6 +21,7 @@ const LATE_SHELL_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   loadTagDeleteConfirm,
   loadTagMoveConfirm,
   loadMoveToSpaceConfirm,
+  loadSidebarDropChoice,
   loadShortcutsCheatsheet,
   loadTimeZoneAsk,
   loadParentPicker,

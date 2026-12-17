@@ -1,36 +1,24 @@
-// M3.2 — collection_views query executor.
+// The workspace query executor (runWorkspaceQuery) and saved views on it
+// (executeView). docs/architecture/workspace-query.md is the contract.
 //
-// Takes a view config (filters + sorts + visible_fields + group_by) and
-// returns rows. Each row carries the node identity + per-visible-field
-// attribute values pre-resolved (LEFT JOIN against node_attributes),
-// so the layout renderer doesn't have to do N+1 lookups.
+// runWorkspaceQuery runs one @onden/markdown WorkspaceQuery — a source (a tag's
+// members, a note's subtree, the whole workspace), AND-ed filters, sorts and an
+// offset page — as one SQL statement, bounded by what the actor may read
+// (readPolicy.readableScopeSql, pushed into the statement: LIMIT/OFFSET and
+// `total` count only rows the actor reads). Filters are the shared compiler's
+// (services/filter/sqlClauses.ts): eq ne contains empty nempty gt gte lt lte;
+// a bare date against a date is a workspace day (localDay.ts). Each row carries
+// its identity and the `columns` asked for, filled in one query (no N+1).
 //
-// Filter ops (9):
-//   eq        value = ?
-//   ne        value ≠ ?
-//   contains  value ILIKE %?%
-//   empty     row missing OR value IS NULL OR ''
-//   nempty    row present AND value ≠ ''
-//   gt/gte    value > / >= ?   (typed: numeric/date cast, else lexicographic)
-//   lt/lte    value < / <= ?   (typed: numeric/date cast, else lexicographic)
-//
-// Built-in fields (always available regardless of attribute presence):
-//   title, slug, updated_at, created_at, sort_order
-//
-// Per-attribute fields use the node_attributes(key, value) row for the
-// node — when missing, the field renders as null. Range ops on attributes
-// cast by the row's value_type (number→numeric, date→timestamptz),
-// regex-guarded so bad data is excluded rather than 500-ing the query
-// (mirrors the typed-sort path below).
-//
-// Reference: SiYuan av/filter.go is 1295 lines; Onden covers the ops that
-// handle ~90% of practical filters. Add more from the SiYuan list
-// (starts-with/between) when needed.
+// Built-in fields (BUILT_IN_FIELDS): title, slug, updated_at, created_at,
+// sort_order; any other field is a node_attributes row (missing renders null;
+// range ops and sorts read the row's value_type, regex-guarded so a stray
+// value is excluded or sorts last instead of failing the query).
 
 import { q } from "../db.js";
 import { sqlIdentifier } from "../sqlText.js";
 import { MANUAL_ORDER_N_ASC, MANUAL_ORDER_N_DESC, UNSORTED_ORDER_N } from "./orderKeys.js";
-import { memberTagIds } from "./tagHierarchy.js";
+import { memberTagIds, memberTagIdsNamed } from "./tagHierarchy.js";
 
 import { appendFilterClauses, type FilterClause } from "./filter/index.js";
 import { numericValueSql } from "./attributeNumber.js";
@@ -38,7 +26,10 @@ import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
 import { MAX_OFFSET, pageOf, pageSql, type PageInput } from "./paging.js";
 import type { ExecRow, Page } from "@onden/contract";
 import { BUILT_IN_FIELDS } from "@onden/markdown";
+import { QUERY_PAGE_MAX, queryFromView, type QuerySource, type WorkspaceQuery } from "@onden/markdown/contract";
 import { liveNodeSql } from "../spine/nodeSql.js";
+import { readableScopeSql } from "./readPolicy.js";
+import type { ActorCtx } from "../types.js";
 export type { FilterClause };
 
 export interface SortClause {
@@ -51,6 +42,8 @@ export interface SortClause {
 export type ExecSource = { tagId: string; parentId?: never } | { parentId: string; tagId?: never };
 
 export type ExecOptions = ExecSource & {
+  /** Who reads: every row is one this actor may read (readableScopeSql). */
+  actor: ActorCtx | null;
   workspaceId: string;
   filters: FilterClause[];
   sorts: SortClause[];
@@ -59,13 +52,10 @@ export type ExecOptions = ExecSource & {
    *  filled in `attributes` whether or not the view shows them as columns. */
   placementFields?: readonly string[];
   limit?: number;
-  /** Page offset (0-based). With limit, lets a caller page instead of silently
-   *  capping at the first `limit` rows. */
+  /** Page offset (0-based). */
   offset?: number;
-  /** Read-policy iron law: every node-returning surface is bounded by the
-   *  CALLER's read set. Required — passing the full workspace is a conscious
-   *  act at the callsite, not a default. */
-  readableIds: string[];
+  /** Only these notes may be rows (the publish freeze lists published notes only), within what `actor` reads. */
+  within?: readonly string[];
 };
 
 /** The fields a saved view's layout places its rows by: the grouping field
@@ -79,37 +69,58 @@ export function placementFields(view: { group_by?: string | null; layout_config?
 }
 
 /** A saved view's page size: 200 rows by default, at most 500. */
-export const VIEW_PAGE = { default: 200, max: 500 };
+export const VIEW_PAGE = { default: 200, max: QUERY_PAGE_MAX };
 
 // Every built-in field is a column a view can sort by (the one list: @onden/markdown sharedContract).
 const SORT_WHITELIST = new Set<string>(BUILT_IN_FIELDS);
 
-/**
- * Execute a saved view's query against the live data. Read-only.
- *
- * Predicates use parameterised SQL throughout; no value reaches the
- * query string unescaped. Per-attribute filter clauses correlate via
- * EXISTS subqueries so missing rows don't silently exclude nodes
- * (except `nempty` which requires presence — that's the desired
- * semantic).
- */
-export async function executeView(opts: ExecOptions): Promise<Page<ExecRow> & {
-  /** Rows on this page. */
-  count: number;
-  /** Every row the view matches, across all pages. */
-  total: number;
-}> {
-  // A tag's members: the tag, its child tags and the tags that extend it
-  // (tagHierarchy.memberTagIds, the one membership rule). A note's children:
-  // the rows whose parent it is.
-  const source = opts.parentId !== undefined
-    ? { value: opts.parentId, sql: `n.parent_id = $2::uuid` }
-    : {
-      value: await memberTagIds(opts.workspaceId, opts.tagId),
-      sql: `EXISTS (SELECT 1 FROM node_tags nt WHERE nt.node_id = n.id AND nt.tag_id = ANY($2::uuid[]))`,
-    };
+/** A page of rows: `total` counts every match across pages, `next` is the next page's offset or null. */
+export type QueryResult = Page<ExecRow> & { total: number; count: number };
 
-  const params: unknown[] = [opts.workspaceId, source.value, opts.readableIds];
+/** Run a saved view (its filters and sorts over its source) for `actor`: runWorkspaceQuery on the view's spec. */
+export async function executeView(opts: ExecOptions): Promise<QueryResult> {
+  const source = opts.parentId !== undefined ? { parentId: opts.parentId } : { tagId: opts.tagId };
+  const query = queryFromView(source, opts, { limit: opts.limit ?? VIEW_PAGE.default, offset: opts.offset ?? 0 });
+  return runWorkspaceQuery(opts.actor, opts.workspaceId, query, {
+    columns: [...opts.visibleFields, ...opts.placementFields ?? []],
+    within: opts.within,
+  });
+}
+
+/** The source as a predicate on `n` (appends its params). */
+async function sourceSql(workspaceId: string, source: QuerySource, params: unknown[]): Promise<string> {
+  const tagged = (tagIds: string[]) => {
+    params.push(tagIds);
+    return `EXISTS (SELECT 1 FROM node_tags nt WHERE nt.node_id = n.id AND nt.tag_id = ANY($${params.length}::uuid[]))`;
+  };
+  switch (source.kind) {
+    case "workspace": return "TRUE";
+    // A tag's members: the tag, its child tags and the tags that extend it (tagHierarchy.memberTagIds, the one membership rule).
+    case "tag": return tagged(await memberTagIds(workspaceId, source.tagId));
+    // Every tag with one of these names, case-insensitive (the onden-query block's rule; memberTagIdsNamed). An unknown name matches nothing.
+    case "tagNamed": return tagged(await memberTagIdsNamed(workspaceId, source.names));
+    case "subtree":
+      params.push(source.rootId);
+      return source.depth === "children"
+        ? `n.parent_id = $${params.length}::uuid`
+        : `n.id IN (WITH RECURSIVE below(id) AS (
+             SELECT c.id FROM content_nodes c WHERE c.workspace_id = $1 AND c.parent_id = $${params.length}::uuid
+             UNION SELECT c.id FROM content_nodes c JOIN below b ON c.parent_id = b.id)
+           SELECT id FROM below)`;
+  }
+}
+
+/**
+ * One page of the rows `query` selects that `actor` may read. Read-only;
+ * every value is a bound parameter. `columns`: fields whose values each row
+ * carries in `attributes`. `within`: only these notes may be rows (narrows,
+ * never widens: the read rule still applies).
+ */
+export async function runWorkspaceQuery(
+  actor: ActorCtx | null, workspaceId: string, query: WorkspaceQuery,
+  { columns = [], within }: { columns?: readonly string[]; within?: readonly string[] } = {},
+): Promise<QueryResult> {
+  const params: unknown[] = [workspaceId];
   const where: string[] = [
     `n.workspace_id = $1`,
     liveNodeSql("n"),
@@ -117,34 +128,27 @@ export async function executeView(opts: ExecOptions): Promise<Page<ExecRow> & {
     // Tag definitions and system machinery never list (the same rule as
     // /api/query; Bases drops system rows).
     LISTED_NODE_SQL("n"),
-    source.sql,
-    // read-policy bound (audit 2026-06-12 #1: saved views leaked
-    // read-restricted nodes' titles/slugs/attributes to low-role callers)
-    `n.id = ANY($3::uuid[])`,
+    await sourceSql(workspaceId, query.source, params),
+    // The read rule inside the statement (audit 2026-06-12 #1: saved views leaked
+    // read-restricted nodes' titles/slugs/attributes to low-role callers).
+    readableScopeSql(actor, "n", params),
   ];
+  if (within) {
+    params.push(within);
+    where.push(`n.id = ANY($${params.length}::uuid[])`);
+  }
 
   // Filters — shared SQL clause compiler (services/filter/sqlClauses.ts).
-  appendFilterClauses(opts.filters, where, params, "n");
+  appendFilterClauses(query.filters, where, params, "n");
 
-  // Sorts — built-in only via whitelist. Attribute sorting uses a
-  // correlated subquery for the LEFT JOIN's sake.
+  // Sorts — built-in columns by name (whitelist); any other field by its typed
+  // attribute value (attributeSortSql: number, then date, then text; missing last).
   const orderParts: string[] = [];
-  for (const s of opts.sorts) {
+  for (const s of query.sorts) {
     const dir = s.dir === "desc" ? "DESC" : "ASC";
     if (SORT_WHITELIST.has(s.field)) {
       orderParts.push(s.field === "sort_order" ? (dir === "DESC" ? MANUAL_ORDER_N_DESC : MANUAL_ORDER_N_ASC) : `n.${sqlIdentifier(s.field)} ${dir} NULLS LAST`);
     } else {
-      // Attribute sort: order by the attribute value, treating missing
-      // as last. Number/date fields must sort by their TYPED value, not
-      // lexicographically ("10" < "9" as text is wrong, and date ranges
-      // come out misordered). node_attributes carries a per-row value_type
-      // (set from the schema field type at write time — see
-      // services/attributeChange.ts), so the cast keys off it without
-      // loading the schema. Each cast is regex-guarded so a stray
-      // non-numeric / non-date value can't 500 the whole query — it just
-      // sorts as NULL (last). The three keys are layered: typed-number,
-      // then typed-date, then raw text as the final tie-breaker, so a
-      // pure-text field is unaffected (its first two keys are all NULL).
       orderParts.push(...attributeSortSql(s.field, dir, params, "n"));
     }
   }
@@ -158,8 +162,8 @@ export async function executeView(opts: ExecOptions): Promise<Page<ExecRow> & {
   // Route callers parse ?limit/&offset with services/paging.parsePage; this
   // clamp keeps internal callers (agent tools) in range too.
   const page: PageInput = {
-    limit: Math.min(Math.max(Math.floor(opts.limit ?? VIEW_PAGE.default), 1), VIEW_PAGE.max),
-    offset: Math.min(Math.max(Math.floor(opts.offset ?? 0), 0), MAX_OFFSET),
+    limit: Math.min(Math.max(Math.floor(query.page.limit), 1), QUERY_PAGE_MAX),
+    offset: Math.min(Math.max(Math.floor(query.page.offset), 0), MAX_OFFSET),
   };
 
   // One extra (probe) row says "there's more" (M1); `count(*) OVER ()` is the
@@ -190,43 +194,31 @@ export async function executeView(opts: ExecOptions): Promise<Page<ExecRow> & {
       `SELECT count(*) OVER () AS total FROM content_nodes n WHERE ${whereSql} ORDER BY ${orderParts.join(", ")} LIMIT 1`, countParams,
     )).rows[0]?.total ?? 0);
   const paged = pageOf(fetched.rows, page, total);
-  const baseRows = { rows: paged.rows };
 
-  // Per-row attribute hydration. One SELECT against node_attributes
-  // for the whole batch — avoids N+1.
-  const ids = baseRows.rows.map((r) => r.id);
-  let attrMap: Map<string, Record<string, string>> = new Map();
-  const shownFields = [...new Set([...opts.visibleFields, ...opts.placementFields ?? []])];
-  if (ids.length > 0 && shownFields.length > 0) {
-    const attrFields = shownFields.filter((f) => !BUILT_IN_FIELDS.has(f));
-    if (attrFields.length > 0) {
-      const attrResult = await q<{ node_id: string; key: string; value: string }>(
-        `SELECT node_id, key, value FROM node_attributes
-          WHERE node_id = ANY($1::uuid[]) AND key = ANY($2::text[])`,
-        [ids, attrFields],
-      );
-      attrMap = new Map();
-      for (const row of attrResult.rows) {
-        const m = attrMap.get(row.node_id) ?? {};
-        m[row.key] = row.value;
-        attrMap.set(row.node_id, m);
-      }
+  // The asked-for columns, for the whole page in one query.
+  const ids = paged.rows.map((r) => r.id);
+  const shownFields = [...new Set(columns)];
+  const attrMap = new Map<string, Record<string, string>>();
+  const attrFields = shownFields.filter((f) => !BUILT_IN_FIELDS.has(f));
+  if (ids.length > 0 && attrFields.length > 0) {
+    const attrResult = await q<{ node_id: string; key: string; value: string }>(
+      `SELECT node_id, key, value FROM node_attributes
+        WHERE node_id = ANY($1::uuid[]) AND key = ANY($2::text[])`,
+      [ids, attrFields],
+    );
+    for (const row of attrResult.rows) {
+      const m = attrMap.get(row.node_id) ?? {};
+      m[row.key] = row.value;
+      attrMap.set(row.node_id, m);
     }
   }
 
-  const rows: ExecRow[] = baseRows.rows.map((r) => {
+  const rows: ExecRow[] = paged.rows.map((r) => {
     const attrs: Record<string, string | null> = {};
     for (const f of shownFields) {
-      if (BUILT_IN_FIELDS.has(f)) {
-        attrs[f] = (r as unknown as Record<string, string>)[f] ?? null;
-      } else {
-        attrs[f] = attrMap.get(r.id)?.[f] ?? null;
-      }
+      attrs[f] = BUILT_IN_FIELDS.has(f) ? (r as unknown as Record<string, string>)[f] ?? null : attrMap.get(r.id)?.[f] ?? null;
     }
-    return {
-      id: r.id, title: r.title, slug: r.slug,
-      created_at: r.created_at, updated_at: r.updated_at, attributes: attrs,
-    };
+    return { id: r.id, title: r.title, slug: r.slug, created_at: r.created_at, updated_at: r.updated_at, attributes: attrs };
   });
 
   return { rows, count: rows.length, total, next: paged.next };

@@ -1,9 +1,22 @@
 // Onden service worker — keeps the app openable offline.
 //
 // What it caches, and why each rule is safe:
-//   - "/" (the app shell): network-first; every successful load refreshes the
-//     copy, so the offline shell is the build this device last ran (and whose
-//     chunks it therefore holds), not the one from the day the SW installed.
+//   - "/" (the app shell): the page this device last opened from the server, so
+//     its code files went through this worker and are cached: the offline shell
+//     always opens a build this device has run. The page request goes to the
+//     server first, sent with cache "no-cache": the browser's HTTP cache may
+//     answer only after the server confirmed it (304). A history navigation
+//     (back/forward, and a phone restoring a PWA it had closed) is otherwise
+//     answered from the HTTP cache's old copy without asking the server at all,
+//     and that old copy then replaced the offline shell: measured 2026-11-23
+//     (e2e/fullstack/offlineShell.spec.ts), the reason a phone kept opening
+//     builds from before a deploy for a day. The shell changes only there: never
+//     on install of an updated worker or at a page's request, since a build this
+//     device has not opened has code files it never fetched, and offline that
+//     shell could not start. After a deploy the
+//     next opening that reaches the server brings the new page (an open workspace
+//     only offers the reload, src/lib/buildVersion.ts; a loading screen reloads
+//     once by itself, src/components/BootWatchdog.tsx).
 //   - /_astro/* (hashed build files): cache-first, stored on first fetch. A
 //     hashed name never changes content, so a cached copy is never stale; a
 //     NEW build's chunk is simply a cache miss that goes to the network. (The
@@ -29,6 +42,12 @@
 //
 // Bump CACHE when these semantics change: activate drops the older
 // "onden-v*" caches only (other caches, such as a share inbox, are not ours).
+//
+// A broken worker is fixed by deploying a fixed sw.js: the browser compares /sw.js with the server on every opening,
+// past this file's fetch handler and the HTTP cache, so a deploy always replaces this worker (its shell follows the
+// next opening that reaches the server, see the top). Never
+// remove sw.js from the server (a 404 keeps the old worker). How, and what cannot be rescued:
+// docs/agents/decisions-core-sync.md 「壞掉的 service worker 怎麼自救」.
 
 const CACHE = "onden-v5";
 const OFFLINE_URL = "/";
@@ -37,7 +56,7 @@ const OFFLINE_URL = "/";
 // (src/lib/share/shareInbox.ts, INBOX_CACHE — keep the names in sync).
 const SHARE_INBOX = "onden-share-inbox";
 const SHARE_ACTION = "/share-target";
-const PRECACHE = [OFFLINE_URL, "/sql.js/sql-wasm-browser.wasm", "/manifest.webmanifest", "/favicon.svg"];
+const PRECACHE = ["/sql.js/sql-wasm-browser.wasm", "/manifest.webmanifest", "/favicon.svg"];
 // Hashed files from older builds pile up across deploys; past this many the
 // oldest are dropped (Cache Storage keeps insertion order). One session loads
 // well under 100 code files; the headroom is for font slices (/_astro/*.woff2).
@@ -63,6 +82,18 @@ async function store(request, response) {
     const cache = await caches.open(CACHE);
     await cache.put(request, response);
   } catch { /* quota or an uncacheable response: keep serving from the network */ }
+}
+
+// A first install has no shell yet: the page that registered this worker is the server's page now, and the page lists
+// its files right after (remember, below), so this build is the one the device runs. An installed worker that is being
+// replaced keeps the shell it has (see the top). "no-cache": the HTTP cache may only answer what the server confirmed.
+async function seedShell() {
+  try {
+    const cache = await caches.open(CACHE);
+    if (await cache.match(OFFLINE_URL)) return;
+    const response = await fetch(OFFLINE_URL, { cache: "no-cache", credentials: "same-origin" });
+    if (response.ok && !response.redirected) await store(OFFLINE_URL, response);
+  } catch { /* offline: the first navigation stores it */ }
 }
 
 async function trimHashed() {
@@ -96,9 +127,10 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("install", (event) => {
   // Each file on its own: one missing file must not leave the shell uncached.
-  event.waitUntil(
+  event.waitUntil(Promise.all([
+    seedShell(),
     caches.open(CACHE).then((cache) => Promise.all(PRECACHE.map((url) => cache.add(url).catch(() => {})))),
-  );
+  ]));
   self.skipWaiting();
 });
 
@@ -158,11 +190,12 @@ self.addEventListener("fetch", (event) => {
   // Never intercept API calls, non-GET, or other origins.
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
-  // Navigation: network-first with the offline shell as the fallback. Only
-  // the app's own page refreshes the shell copy (not /site/* pages).
+  // Navigation: the server first (never the HTTP cache's unconfirmed copy, see
+  // the top) with the offline shell as the fallback. Only the app's own page
+  // refreshes the shell copy (not /site/* pages).
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).then((response) => {
+      fetch(new Request(request, { cache: "no-cache" })).then((response) => {
         if (url.pathname === OFFLINE_URL && response.ok) {
           const copy = response.clone();
           event.waitUntil(store(OFFLINE_URL, copy));

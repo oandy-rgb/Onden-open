@@ -46,9 +46,9 @@ describe("appendFilterClauses — one operator set for the SQL query paths", () 
     // Round-1 casts the (text) param to the built-in column's type
     // (updated_at/created_at → timestamptz, sort_order is the order key, text) so the
     // comparison uses the column's native ordering, not lexicographic text.
-    const { where, params } = compile([{ field: "updated_at", op: "gte", value: "2020-01-01" }]);
+    const { where, params } = compile([{ field: "updated_at", op: "gte", value: "2020-01-01T00:00Z" }]);
     expect(where).toEqual(["n.updated_at >= $2::timestamptz"]);
-    expect(params).toEqual(["ws", "2020-01-01"]);
+    expect(params).toEqual(["ws", "2020-01-01T00:00Z"]);
     expect(compile([{ field: "created_at", op: "lt", value: "2025-06-01T10:00:00Z" }]).where[0]).toBe("n.created_at < $2::timestamptz");
   });
 
@@ -65,14 +65,30 @@ describe("appendFilterClauses — one operator set for the SQL query paths", () 
     expect(params).toEqual(["ws", "year", "2020"]);
   });
 
-  it("attribute range op picks the date arm for a date-shaped VALUE (::timestamptz)", () => {
-    const { where, params } = compile([{ field: "due", op: "lt", value: "2026-06-13" }]);
+  it("attribute range op picks the date arm for a date-time VALUE (::timestamptz)", () => {
+    const { where, params } = compile([{ field: "due", op: "lt", value: "2026-06-13T00:00Z" }]);
     // Date-shaped value → ONLY the timestamptz arm; no numeric arm (which would
     // constant-fold "2026-06-13"::numeric and 500).
     expect(where[0]).toContain("na.value_type = 'date'");
     expect(where[0]).toContain("END) < ($3::text)::timestamptz");
     expect(where[0]).not.toContain("::numeric");
+    expect(params).toEqual(["ws", "due", "2026-06-13T00:00Z"]);
+  });
+
+  it("a bare date is a workspace day: built-ins as a range on the column, properties by their day (docs/architecture/workspace-query.md)", () => {
+    // The default clock here is UTC with the day at midnight, so the bounds are the two midnights.
+    expect(compile([{ field: "updated_at", op: "eq", value: "2026-10-01" }])).toEqual({
+      where: ["(n.updated_at >= $2::timestamptz AND n.updated_at < $3::timestamptz)"],
+      params: ["ws", "2026-10-01T00:00:00.000Z", "2026-10-02T00:00:00.000Z"],
+    });
+    expect(compile([{ field: "created_at", op: "lte", value: "2026-10-01" }]).where).toEqual(["n.created_at < $2::timestamptz"]);
+    expect(compile([{ field: "created_at", op: "lte", value: "2026-10-01" }]).params[1]).toBe("2026-10-02T00:00:00.000Z");
+    const { where, params } = compile([{ field: "due", op: "lt", value: "2026-06-13" }]);
+    expect(where[0]).toContain("END END) < ($3::text)::date");
+    expect(where[0]).not.toContain("::numeric");
     expect(params).toEqual(["ws", "due", "2026-06-13"]);
+    // eq keeps the text match and adds the day.
+    expect(compile([{ field: "due", op: "eq", value: "2026-06-13" }]).where[0]).toMatch(/na\.value = \$3[\s\S]* OR \(CASE WHEN na\.value_type = 'date'[\s\S]*= \(\$3::text\)::date/);
   });
 
   it("attribute range op with a date-shaped value that is no date matches nothing (FALSE), as compareAttribute does", () => {
@@ -84,7 +100,7 @@ describe("appendFilterClauses — one operator set for the SQL query paths", () 
   });
 
   it("the stored date is read inside a CASE behind pg_input_is_valid, not guarded beside the cast", () => {
-    const { where } = compile([{ field: "due", op: "lt", value: "2026-06-13" }]);
+    const { where } = compile([{ field: "due", op: "lt", value: "2026-06-13T00:00Z" }]);
     expect(where[0]).toMatch(/CASE WHEN na\.value_type = 'date'[^)]*AND pg_input_is_valid\(na\.value, 'timestamptz'\) THEN na\.value::timestamptz END/);
     expect(where[0]).not.toMatch(/AND na\.value::timestamptz/);
   });
@@ -125,7 +141,7 @@ describe("appendFilterClauses — one operator set for the SQL query paths", () 
     // A real value still casts once; text columns and contains are untouched.
     // Manual order is the order key: text, compared by byte (the column is COLLATE "C"), whatever the value looks like.
     expect(compile([{ field: "sort_order", op: "gt", value: "a1" }]).where).toEqual(["n.order_key > $2"]);
-    expect(compile([{ field: "updated_at", op: "eq", value: "2026-10-01" }]).where).toEqual(["n.updated_at = $2::timestamptz"]);
+    expect(compile([{ field: "updated_at", op: "eq", value: "2026-10-01T08:00Z" }]).where).toEqual(["n.updated_at = $2::timestamptz"]);
     expect(compile([{ field: "updated_at", op: "contains", value: "2026-13" }]).where).toEqual(["n.updated_at::text ILIKE $2"]);
     expect(compile([{ field: "title", op: "gt", value: "2026-13-01" }]).where).toEqual(["n.title > $2"]);
   });

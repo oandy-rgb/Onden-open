@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { watchServerBuild } from "../lib/buildVersion";
+import { useReloadForNewBuild, watchServerBuild } from "../lib/buildVersion";
 import { useNewVersionAvailable } from "../lib/newVersion";
 import { useProtocolBlock } from "../lib/protocolGate";
-import { reloadForNewVersion, reloadOnceForNewVersion } from "../lib/lazyWithReload";
+import { reloadOnceForNewVersion } from "../lib/lazyWithReload";
 import { useT } from "../lib/i18n";
 import { Pressable } from "./ui";
 
@@ -27,7 +27,9 @@ export default function BootWatchdog({ children }: { children: ReactNode }) {
   const pageIsOld = protocolSaysOld || buildSaysOld;
   // undefined: not decided yet; true: reloading by itself; false: it already did once for this build (or could not).
   const [autoReload, setAutoReload] = useState<boolean | undefined>(undefined);
-  const [reloadRefused, setReloadRefused] = useState(false);
+  // The button remembers the server build it reloaded for (reloadForNewBuild, the same one as the workspace notice), so a
+  // reloaded page that still differs from that build is not stopped at this screen on every opening.
+  const [refusal, reload] = useReloadForNewBuild();
 
   useEffect(() => {
     const timer = setTimeout(() => setStalled(true), BOOT_STALL_MS);
@@ -43,13 +45,6 @@ export default function BootWatchdog({ children }: { children: ReactNode }) {
   const state: BootState = pageIsOld ? (autoReload === false ? "newVersion" : "updating") : stalled ? "stalled" : "moving";
   if (state === "moving") return <>{children}</>;
 
-  async function reload() {
-    setReloadRefused(false);
-    let safe = false;
-    try { safe = (await reloadForNewVersion()).kind === "safe"; } catch { /* the line below says it */ }
-    if (!safe) setReloadRefused(true);
-  }
-
   const title = state === "updating" ? t("A new version is out. Reloading…")
     : state === "newVersion" ? t("A new version is out")
     : t("This is taking longer than expected");
@@ -61,8 +56,8 @@ export default function BootWatchdog({ children }: { children: ReactNode }) {
       <section className="login-card login-connection" aria-label={title} role="status">
         <div className="login-logo">Onden</div>
         <h1 className="login-connection-title">{title}</h1>
-        <p className="login-connection-note">{reloadRefused ? t("Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.") : note}</p>
-        {state !== "updating" && <Pressable className="login-submit" type="button" onClick={() => void reload()}>{t("Reload page")}</Pressable>}
+        <p className="login-connection-note">{refusal ?? note}</p>
+        {state !== "updating" && <Pressable className="login-submit" type="button" onClick={reload}>{t("Reload page")}</Pressable>}
       </section>
     </div>
   );

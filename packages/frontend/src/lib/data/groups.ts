@@ -40,8 +40,10 @@ export const noteStructure = {
   get appendChild() { return structure.appendChild; },
 };
 
-/** Pointer clones of a note in the sidebar. */
+/** Shortcuts: a note also shown under another parent (note_pointers). */
 export const pins = {
   get pin() { return pointer.pinPointer; },
   get unpin() { return pointer.unpinPointer; },
+  /** 「改成主要」: move the note to a shortcut's parent; its old home becomes a shortcut. */
+  get makePrimary() { return pointer.makePointerPrimary; },
 };

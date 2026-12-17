@@ -26,7 +26,10 @@ const Args = z.object({
   depth: z.number().int().min(1).max(MAX_DEPTH).default(1),
   limit: z.number().int().min(1).max(100).default(50),
   offset: z.number().int().min(0).default(0),
-}).refine((v) => (v.id === undefined) !== (v.spaceId === undefined), { message: "send exactly one of id (a note) or spaceId (a space)" });
+  /** The `next` of the previous page: the same number as `offset`. Sending both with different values is refused. */
+  cursor: z.number().int().min(0).optional(),
+}).refine((v) => v.cursor === undefined || v.offset === 0 || v.offset === v.cursor, { message: "send offset or cursor, not two different values" })
+.refine((v) => (v.id === undefined) !== (v.spaceId === undefined), { message: "send exactly one of id (a note) or spaceId (a space)" });
 
 type ChildNode = {
   id: string;
@@ -92,7 +95,7 @@ export const listChildren: AgentTool<z.infer<typeof Args>, ListChildrenResult> =
     "List the notes under a note (id) or at the top level of a space (spaceId, from listSpaces), in the order the sidebar shows them. " +
     "Each entry has id, title, slug, node_type, hidden and hasChildren. depth 1 (default) lists direct children; depth 2-3 also nests " +
     "their children (at most 20 per note, `moreChildren` says there are more; call again with that note's id). Deleted notes, tasks and " +
-    "tag definitions are not listed. Returns null if the note or space is not found or you cannot read it. Page with limit/offset.",
+    "tag definitions are not listed. Returns null if the note or space is not found or you cannot read it. Page with limit and offset; `next` in the result is the offset (also accepted as `cursor`) of the following page.",
   inputSchema: Args,
   async handler(args, { actor, workspaceId }) {
     if (args.id !== undefined) {
@@ -101,9 +104,10 @@ export const listChildren: AgentTool<z.infer<typeof Args>, ListChildrenResult> =
       const access = await spaceAccess(actor, args.spaceId!);
       if (!access?.read) return null;
     }
+    const offset = args.cursor ?? args.offset;
     const first = args.id !== undefined
-      ? await childRowsOf(workspaceId, [args.id], args.limit + 1, args.offset)
-      : await childRows(workspaceId, { spaceId: args.spaceId! }, args.limit + 1, args.offset);
+      ? await childRowsOf(workspaceId, [args.id], args.limit + 1, offset)
+      : await childRows(workspaceId, { spaceId: args.spaceId! }, args.limit + 1, offset);
     const page = first.slice(0, args.limit);
     const all = new Map<string, ChildNode>();
     const toNode = (row: Row): ChildNode => ({ id: row.id, title: row.title, slug: row.slug, node_type: row.node_type, hidden: row.hidden, hasChildren: false });
@@ -142,7 +146,7 @@ export const listChildren: AgentTool<z.infer<typeof Args>, ListChildrenResult> =
     return {
       parent: args.id !== undefined ? { id: args.id } : { spaceId: args.spaceId! },
       nodes: prune(top),
-      next: first.length > args.limit ? args.offset + args.limit : null,
+      next: first.length > args.limit ? offset + args.limit : null,
     };
   },
 };

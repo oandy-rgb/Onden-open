@@ -82,14 +82,20 @@ export function groupLabel(group: { value: string | null }, translate: (s: strin
  * first, in declared order (a pipeline keeps Lead → Qualified → Won however
  * the view is sorted); then any other value — e.g. a stale one no longer in
  * the schema — in first-seen order (rows arrive pre-sorted by the executor);
- * the empty bucket last. A row with a list value is in one bucket per element. Declared options no row holds get no bucket.
+ * the empty bucket last. A row with a list value is in one bucket per element.
+ * Declared options no row holds get no bucket, unless `includeEmptyOptions` (a board: every
+ * option is a column, and a column stays when its last card leaves).
  */
 export function groupRows<R extends GroupableRow>(
   rows: R[],
   field: string,
   options?: readonly string[] | null,
+  { includeEmptyOptions = false }: { includeEmptyOptions?: boolean } = {},
 ): RowGroup<R>[] {
   const buckets = new Map<string, RowGroup<R>>();
+  if (includeEmptyOptions) {
+    for (const value of options ?? []) buckets.set(groupKey(value), { key: groupKey(value), value, rows: [] });
+  }
   for (const row of rows) {
     const values = fieldValues(row, field);
     for (const value of values.length ? values : [null]) {

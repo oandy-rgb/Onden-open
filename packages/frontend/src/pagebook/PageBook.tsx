@@ -47,7 +47,6 @@ import {
 import { Pressable } from "../components/ui";
 import { PageInkSurface } from "./PageInkSurface";
 import { PageInkSvg } from "./PageInkSvg";
-import { useLivePages } from "./useLivePages";
 import "./PageBook.css";
 
 /** Space around and between the sheets (CSS px). */
@@ -141,14 +140,20 @@ const boxOf = (record: InkPageRecord, fit: number, zoom: number) => {
 /** One sheet: its element, and whether it is near the screen (one observer per page, shared by the
  *  slots). The ink surface keeps its own observer on the same rule. */
 function Sheet({ pageKey, box, plan, children }: {
-  pageKey: string; box: { width: number; height: number }; plan: DrawPlanStore; children: (near: boolean, tier: DrawTier) => ReactNode;
+  pageKey: string; box: { width: number; height: number }; plan: DrawPlanStore;
+  children: (near: boolean, tier: DrawTier, live: boolean, host: HTMLElement | null,
+    onLiveChange: (key: string, live: boolean) => void, onHost: (host: HTMLElement | null) => void) => ReactNode;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const near = useNearScreen(ref, `.${SCROLLER_CLASS}`);
   const tier = useSyncExternalStore(plan.subscribe, () => plan.tierOf(pageKey));
+  // Starting or stopping ink while scrolling must not render the whole book.
+  const [live, setLive] = useState(false);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const onLiveChange = useCallback((_key: string, value: boolean) => setLive(value), []);
   return (
     <div ref={ref} className="pagebook-page" data-page-key={pageKey} style={{ "--pagebook-w": `${box.width}px`, "--pagebook-h": `${box.height}px` } as CSSProperties}>
-      {children(near, tier)}
+      {children(near, tier, live, host, onLiveChange, setHost)}
     </div>
   );
 }
@@ -163,9 +168,6 @@ export function PageBook({
   const [zoom, setZoomState] = useState(1);
   const zoomRef = useRef(1);
   const [viewWidth, setViewWidth] = useState(0);
-  const { live, onLiveChange } = useLivePages();
-  const [hosts, setHosts] = useState<Readonly<Record<string, HTMLElement | null>>>({});
-  const hostSetters = useRef(new Map<string, (el: HTMLElement | null) => void>());
   const pendingScroll = useRef<string | null>(null);
   /** Which pages are worth a picture before they arrive: worked out outside React, a sheet hears only of its own tier. */
   const plan = useMemo(() => new DrawPlanStore(), []);
@@ -182,21 +184,16 @@ export function PageBook({
   fitRef.current = fit;
 
 
-  const hostSetter = (key: string) => {
-    let set = hostSetters.current.get(key);
-    if (!set) {
-      set = (el) => setHosts((cur) => (cur[key] === el || (el === null && !(key in cur)) ? cur : { ...cur, [key]: el }));
-      hostSetters.current.set(key, set);
-    }
-    return set;
-  };
 
   // The view's width is the fit width; the vertical scrollbar's gutter is reserved, so the page
   // height never changes it.
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
-    const measure = () => { viewWidthRef.current = scroller.clientWidth; setViewWidth(scroller.clientWidth); };
+    const measure = () => {
+      // A hidden view has no usable fit width. Keep the last page geometry until it returns.
+      if (scroller.clientWidth > 0) setViewWidth(scroller.clientWidth);
+    };
     measure();
     return observeSize(scroller, measure);
   }, []);
@@ -257,7 +254,8 @@ export function PageBook({
   // DOM still has the old layout; the layout effect below puts it back. Read in render on purpose.
   const sizes = new Map(order.map((key) => [key, `${pages.pages[key]!.size.width}x${pages.pages[key]!.size.height}`] as const));
   const prevSizes = sizeSnapshot.current;
-  if (prevSizes.size > 0 && order.some((key) => prevSizes.has(key) && prevSizes.get(key) !== sizes.get(key))) {
+  const refitting = viewWidthRef.current > 0 && viewWidthRef.current !== viewWidth;
+  if (refitting || (prevSizes.size > 0 && order.some((key) => prevSizes.has(key) && prevSizes.get(key) !== sizes.get(key)))) {
     sizeAnchor.current = unitAnchorAtViewTop();
   }
   sizeSnapshot.current = sizes;
@@ -403,6 +401,7 @@ export function PageBook({
 
   // Pages changed size: the point that was at the top of the view goes back to the top of the view.
   useLayoutEffect(() => {
+    viewWidthRef.current = viewWidth;
     const anchor = sizeAnchor.current;
     sizeAnchor.current = null;
     if (anchor) restoreUnitAnchor(anchor);
@@ -474,13 +473,13 @@ export function PageBook({
             const box = boxOf(record, fit, zoom);
             return (
               <Sheet key={key} pageKey={key} box={box} plan={plan}>
-                {(near, tier) => {
+                {(near, tier, live, host, onLiveChange, onHost) => {
                   const context: PageContext = { box, near, tier };
                   return (
                     <>
                       {background?.(record, context)}
-                      {!live.has(key) && <PageInkSvg doc={record.doc} heightUnits={record.size.height} />}
-                      {layers?.(record, hosts[key] ?? null, context)}
+                      {!live && <PageInkSvg doc={record.doc} heightUnits={record.size.height} />}
+                      {layers?.(record, host, context)}
                       {tool !== null && (
                         <PageInkSurface
                           key={reloadKey}
@@ -488,7 +487,7 @@ export function PageBook({
                           box={box}
                           session={session}
                           getDoc={() => pagesDocRef.current.pages[key]?.doc ?? null}
-                          scrollerSelector={`.${SCROLLER_CLASS}`}
+                          near={near}
                           tool={tool}
                           color={pen.color}
                           size={pen.size}
@@ -502,7 +501,7 @@ export function PageBook({
                           onPenShortcut={onPenShortcut}
                           gestures={stableGestures}
                           onLiveChange={onLiveChange}
-                          onHost={hostSetter(key)}
+                          onHost={onHost}
                         />
                       )}
                     </>

@@ -4,6 +4,10 @@
 // way: events, history, search, links. Which rows are samples is remembered in a small table of the host
 // (not a migration: it is the browser app's own bookkeeping, and a server never has it).
 
+import { sql } from "kysely";
+import { NODE_TYPE } from "@onden/markdown/contract";
+import { db } from "../dbKysely.js";
+import { liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { readAppState, writeAppState } from "./appState.js";
 
 type Fetch = (request: Request) => Promise<Response>;
@@ -28,6 +32,15 @@ export async function sampleNoteCount(): Promise<number> {
   return (await readRows())?.notes.length ?? 0;
 }
 
+/** How many live notes with some text the person has that are not samples: what a loss of this copy would actually cost them.
+ *  No workspace condition: the browser app's database holds exactly one workspace. */
+export async function personalNoteCount(): Promise<number> {
+  const sampleIds = (await readRows())?.notes ?? [];
+  const { rows } = await sql<{ n: number }>`SELECT count(*)::int AS n FROM content_nodes
+    WHERE node_type = ${NODE_TYPE.content} AND ${sql.raw(liveNodeSql())} AND markdown ~ '\\S' AND NOT (id = ANY(${sampleIds}::uuid[]))`.execute(db);
+  return rows[0]?.n ?? 0;
+}
+
 async function call<T>(fetchLocal: Fetch, origin: string, method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetchLocal(new Request(new URL(path, origin).href, {
     method,
@@ -41,24 +54,57 @@ async function call<T>(fetchLocal: Fetch, origin: string, method: string, path: 
 const newId = () => crypto.randomUUID();
 
 /** The built-in tags every database starts with (migrations 012/015/020). A new trial has no use for them yet and an empty
- *  English tag list, in a Chinese-first first open, only confuses. They go to the trash (recoverable), so the lists and the
- *  graph start with the person's own tags; a template or a starter pack makes the tag again when it is first used.
- *  #admin-only can never be applied here (the trial has no administrator). Workspaces that already exist are not touched:
- *  this runs only on the very first open of the browser app. */
+ *  English tag list, in a Chinese-first first open, only confuses. They are hidden (a hidden tag is out of the lists and the
+ *  graph but is not a deleted note, so 「最近刪除」 never shows something the person did not delete); a template or a starter
+ *  pack that uses the tag still finds it. #admin-only can never be applied here (the trial has no administrator).
+ *  Workspaces that already exist are not touched, except by `hideRetiredSeedTags` below. */
 export const UNUSED_SEED_TAG_NAMES = ["admin-only", "archive", "book", "meeting", "person", "project"] as const;
+
+const isUnusedSeedTag = (name: string) => (UNUSED_SEED_TAG_NAMES as readonly string[]).includes(name);
 
 export async function retireUnusedSeedTags(fetchLocal: Fetch, origin: string): Promise<void> {
   const listed = await call<{ tags?: Array<{ id: string; name: string }> } | Array<{ id: string; name: string }>>(fetchLocal, origin, "GET", "/api/tags");
   const tags = Array.isArray(listed) ? listed : listed.tags ?? [];
   for (const tag of tags) {
-    if (!(UNUSED_SEED_TAG_NAMES as readonly string[]).includes(tag.name)) continue;
+    if (!isUnusedSeedTag(tag.name)) continue;
+    await call(fetchLocal, origin, "PATCH", `/api/nodes/${tag.id}`, { hidden: true }).catch(() => undefined);
+  }
+}
+
+const SEED_TAGS_HIDDEN_KEY = "seed-tags-hidden";
+
+/** Which of `ids` are deleted tag definitions (「最近刪除」 lists every kind of note and does not say which). */
+export async function deletedTagsAmong(ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const { rows } = await sql<{ id: string }>`SELECT id::text AS id FROM content_nodes
+    WHERE ${sql.raw(tagNodeSql())} AND deleted_at IS NOT NULL AND id = ANY(${ids}::uuid[])`.execute(db);
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Copies opened before the seed tags were hidden instead of deleted have them in 「最近刪除」. Once per copy: bring each such
+ *  tag back from the trash and hide it, so the trash holds only what the person deleted. Only tags: a plain note titled
+ *  「book」 or 「meeting」 stays in the trash. A tag the person deleted on purpose and that carries one of these six names is
+ *  brought back hidden too (hidden = out of every list, nothing lost), which is the harmless side of not being able to tell
+ *  the two apart. When one fails the copy is not marked done, so the next open tries again. */
+export async function hideRetiredSeedTags(fetchLocal: Fetch, origin: string, tagsAmong = deletedTagsAmong): Promise<number> {
+  if ((await readAppState<boolean>(SEED_TAGS_HIDDEN_KEY)) === true) return 0;
+  const page = await call<{ notes?: Array<{ id: string; title: string }> }>(fetchLocal, origin, "GET", "/api/history/deleted?days=365");
+  const named = (page.notes ?? []).filter((note) => isUnusedSeedTag(note.title));
+  const tags = await tagsAmong(named.map((note) => note.id));
+  let changed = 0;
+  let failed = false;
+  for (const note of named) {
+    if (!tags.has(note.id)) continue;
     try {
-      await call(fetchLocal, origin, "DELETE", `/api/nodes/${tag.id}`);
+      await call(fetchLocal, origin, "POST", `/api/nodes/${note.id}/undelete`);
+      await call(fetchLocal, origin, "PATCH", `/api/nodes/${note.id}`, { hidden: true });
+      changed++;
     } catch {
-      // Refused (a tag the server insists on keeping): hide it instead; the tag itself stays.
-      await call(fetchLocal, origin, "PATCH", `/api/nodes/${tag.id}`, { hidden: true }).catch(() => undefined);
+      failed = true;
     }
   }
+  if (!failed) await writeAppState(SEED_TAGS_HIDDEN_KEY, true);
+  return changed;
 }
 
 /** Zh-TW sample notes: a welcome, a how-to, tasks, a reading note with a tag, and links between them. */

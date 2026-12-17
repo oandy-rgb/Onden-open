@@ -5,6 +5,7 @@ import base from "../playwright.config";
 // Chromium project and serially. They are NOT part of the fullstack suite: see README.md in this folder.
 export default {
   ...base,
+  globalSetup: "../fullstack/global-setup.ts",
   testDir: ".",
   testMatch: /zz.*\.spec\.ts/,
   testIgnore: undefined,

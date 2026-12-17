@@ -42,6 +42,7 @@
 // parses the body with nodeQuerySchema and answers runNodeQuery's result.)
 
 import { FILTER_OP_NAMES, isSystemAttr } from "@onden/markdown";
+import { QUERY_BLOCK_PAGE, type QueryBlockBody } from "@onden/markdown/contract";
 import { z } from "zod";
 import { q } from "../db.js";
 import { sqlIdentifier } from "../sqlText.js";
@@ -76,10 +77,10 @@ export const nodeQuerySchema = z.object({
   tags: z.array(z.string()).optional(),
   where: z.record(z.string(), clauseSchema).optional(),
   sort: z.string().optional(),
-  limit: z.number().int().min(1).max(200).optional(),
+  limit: z.number().int().min(1).max(QUERY_BLOCK_PAGE.max).optional(),
   offset: z.number().int().min(0).max(100_000).optional(),
   include_blocks: z.boolean().optional(),
-}).strict();
+}).strict() satisfies z.ZodType<QueryBlockBody>; // the block's body as the shared contract writes it (queryFromQueryBlock)
 
 export type NodeQuery = z.infer<typeof nodeQuerySchema>;
 
@@ -142,7 +143,7 @@ export async function runNodeQuery(
       orderBy = attributeSortSql(field, dir, params, "cn").join(", ");
     }
   }
-  const page: PageInput = { limit: body.limit ?? 50, offset: body.offset ?? 0 };
+  const page: PageInput = { limit: body.limit ?? QUERY_BLOCK_PAGE.default, offset: body.offset ?? 0 };
 
   const whereClause = conditions.length > 0 ? "AND " + conditions.join(" AND ") : "";
   // Audit #1: hits are bounded by the COMBINED read set (role/tag-policy

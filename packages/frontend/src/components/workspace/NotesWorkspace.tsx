@@ -117,7 +117,8 @@ export default function NotesWorkspace({ sidebar, center, inspector, mobileTab, 
         <div className="board-note-sheet__tabs">
           <ViewTabs owner={viewOwner.owner} activeKey={activeKey}
             earnsWhiteboard={viewOwner.hasBoard} retiredBoard={viewOwner.retiredBoard} canManage={viewOwner.canManage}
-            fields={viewOwner.fields} onSelect={(key) => { close(); nav.selectTab(key); }} />
+            fields={viewOwner.fields} onSelect={(key) => { close(); nav.selectTab(key); }}
+            onEditFields={nav.pageTag && viewOwner.canManage ? () => { close(); requestTagFields(nav.pageTag!.id); } : undefined} />
         </div>
         {boardNote && (
           <div className="board-note-sheet__actions">

@@ -414,6 +414,16 @@ export function useTagRows(): Bootstrap["tags"] {
   return useAppSelector((s) => s.data.tags);
 }
 
+/** The shortcuts this device holds, read once (event handlers, non-React code); usePointers in a component. */
+export function getPointers(): Bootstrap["pointers"] {
+  return state.data.pointers;
+}
+
+/** The shortcuts (note_pointers) this device holds: a note also shown under another parent (lib/notePlaces). */
+export function usePointers(): Bootstrap["pointers"] {
+  return useAppSelector((s) => s.data.pointers);
+}
+
 /** The id of the focused note, or null. */
 export function useSelectedId(): string | null {
   return useAppSelector((s) => s.selectedId);

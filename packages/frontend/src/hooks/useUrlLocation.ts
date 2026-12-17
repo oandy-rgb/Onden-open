@@ -70,6 +70,7 @@
 //     from the tasks page, a day or the graph belongs to that page's stack: Back returns to it.
 //
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { provideHistoryEntries } from "./useEscapeKey";
 import type { AppMode, CoreMode } from "./useUiMode";
 import { isModuleScreen, isReadingSection, viewShownAs } from "../modules";
 import type { NodeLens } from "../lib/nodeLens";
@@ -167,21 +168,90 @@ function depthOf(state: unknown): number | null {
   return typeof d === "number" ? d : null;
 }
 
-/** The only pushState of the app: a new page on top of this one. */
-function pushEntry(url: string, extra: Record<string, unknown> = {}): void {
+// A surface that closed by itself takes its own entry off (leaveOverlayEntry), and history.back() lands a task or more
+// later: a page or surface opened meanwhile (a menu item that opens a panel or another page) would be the entry it takes off.
+// So the step back waits for the end of the task, and an entry pushed before then takes the closed surface's place instead;
+// a history write made while the step back is under way waits for its popstate, which is then nobody's Back (no listener
+// hears it: the page shown is the one just written).
+// Surfaces that close in the same task (the phone's settings list and its open section, both closed by one tap) are
+// collected: the step back takes every entry of theirs on top of the history at once, so none is left behind as a Back
+// that does nothing.
+const leavingMarkers = new Set<string>();
+let leaveScheduled = false;
+let stepBackUnderWay = false;
+const afterStepBack: (() => void)[] = [];
+
+/** How many entries on top of the history belong to surfaces closing in this task. The shown entry's overlay list names
+ *  one marker per entry of the run of overlay entries under it (newest last), so the leaving tail of that list is the
+ *  count; it starts only when the shown entry's own marker is leaving. */
+function leavingEntriesShown(): number {
   const state = window.history.state as Record<string, unknown> | null;
-  const trail = state?.[TRAIL_STATE];
-  const shown = shownTabOf(state);
-  hereDepth = (depthOf(state) ?? 0) + 1;
-  hereTab = TAB_STATE in extra;
-  window.history.pushState({
-    ...(typeof trail === "number" ? { [TRAIL_STATE]: trail } : {}),
-    // The same address in a new entry (an overlay, a link follow) shows the same tab until the next location write says otherwise.
-    ...(shown !== null ? { [SHOWN_TAB_STATE]: shown } : {}),
-    ...extra,
-    [DEPTH_STATE]: hereDepth,
-    [ENTRY_STATE]: newEntryId(),
-  }, "", url);
+  const open = overlaysOf(state);
+  const own = open[open.length - 1];
+  if (own === undefined || !(own in (state ?? {})) || !leavingMarkers.has(own)) return 0;
+  let count = 0;
+  for (let i = open.length - 1; i >= 0 && leavingMarkers.has(open[i]!); i--) count++;
+  return count;
+}
+
+function writeHistory(write: () => void): void {
+  if (stepBackUnderWay) afterStepBack.push(write);
+  else write();
+}
+
+if (typeof window !== "undefined") {
+  // Capture: it runs before useUrlSync's listener and the surfaces' (all on window, in the bubble phase).
+  window.addEventListener("popstate", (event) => {
+    if (!stepBackUnderWay) return;
+    stepBackUnderWay = false;
+    if (afterStepBack.length === 0) return;
+    event.stopImmediatePropagation();
+    for (const write of afterStepBack.splice(0)) write();
+  }, { capture: true });
+}
+
+/** Take the entry of a surface that closed by itself (not through Back) off the history, at the end of this task. Only while
+ *  it is on top of the page shown: a move made since is the page now, and Back must not undo it; a surface still open over
+ *  it keeps both entries. */
+function leaveOverlayEntry(marker: string): void {
+  if (!overlayEntryShown(marker)) return;
+  leavingMarkers.add(marker);
+  if (leaveScheduled) return;
+  leaveScheduled = true;
+  const href = window.location.href;
+  setTimeout(() => {
+    leaveScheduled = false;
+    const count = leavingEntriesShown(); // 0 when a new entry took their place
+    leavingMarkers.clear();
+    if (count === 0 || window.location.href !== href) return;
+    stepBackUnderWay = true;
+    window.history.go(-count);
+  }, 0);
+}
+
+/** The only pushState of the app: a new page on top of this one. */
+function pushEntry(url: string, extra: Record<string, unknown> | (() => Record<string, unknown>) = {}): void {
+  writeHistory(() => {
+    const state = window.history.state as Record<string, unknown> | null;
+    const fields = typeof extra === "function" ? extra() : extra;
+    // The entry of a surface that closed by itself in this task is still shown: the new page takes its place.
+    const replacing = leavingEntriesShown() > 0;
+    if (replacing) leavingMarkers.clear();
+    const trail = state?.[TRAIL_STATE];
+    const shown = shownTabOf(state);
+    hereDepth = (depthOf(state) ?? 0) + (replacing ? 0 : 1);
+    hereTab = TAB_STATE in fields;
+    const next = {
+      ...(typeof trail === "number" ? { [TRAIL_STATE]: trail } : {}),
+      // The same address in a new entry (an overlay, a link follow) shows the same tab until the next location write says otherwise.
+      ...(shown !== null ? { [SHOWN_TAB_STATE]: shown } : {}),
+      ...fields,
+      [DEPTH_STATE]: hereDepth,
+      [ENTRY_STATE]: newEntryId(),
+    };
+    if (replacing) window.history.replaceState(next, "", url);
+    else window.history.pushState(next, "", url);
+  });
 }
 
 /** A new page at the same address: what the page shows changes without its address changing (the note already open, shown
@@ -233,8 +303,11 @@ export const onHistoryPop = (listener: () => void): (() => void) => {
  *  Back gesture closes the overlay instead of leaving the page. Pair it with `popOverlayEntry`. */
 export function pushOverlayEntry(marker: string): void {
   // An overlay opened over another one (a sheet over the phone's Info screen) keeps that one: both are still open on its entry.
-  const open = overlaysOf(window.history.state).filter((m) => m !== marker);
-  pushEntry(window.location.href, { [marker]: 2, [OVERLAY_STATE]: true, [OVERLAYS_STATE]: [...open, marker] });
+  // Read when the entry is written (pushEntry may wait), without a surface that just closed.
+  pushEntry(window.location.href, () => {
+    const open = overlaysOf(window.history.state).filter((m) => m !== marker && !leavingMarkers.has(m));
+    return { [marker]: 2, [OVERLAY_STATE]: true, [OVERLAYS_STATE]: [...open, marker] };
+  });
 }
 
 /** The overlay made with `marker` belongs to the entry that is shown (alone, or under one opened over it). */
@@ -254,6 +327,9 @@ export function dropStaleOverlayMarker(marker: string): void {
 export function popOverlayEntry(): void {
   window.history.back();
 }
+
+// Back in a browser with no close request closes surfaces through these entries (hooks/useEscapeKey).
+provideHistoryEntries({ push: pushOverlayEntry, shown: overlayEntryShown, leave: leaveOverlayEntry, onPop: onHistoryPop });
 
 /** Open the history entry of a link follow; call before the location changes. */
 export function openTrailEntry(): void {
@@ -626,7 +702,7 @@ export function useUrlSync(
       return shownTab === null ? rest : { ...rest, [SHOWN_TAB_STATE]: shownTab };
     };
     if (search === window.location.search) {
-      if (shownTab !== shownTabOf(window.history.state)) window.history.replaceState(entry(), "", window.location.href);
+      if (shownTab !== shownTabOf(window.history.state)) writeHistory(() => window.history.replaceState(entry(), "", window.location.href));
       lastView.current = view;
       return;
     }
@@ -634,7 +710,7 @@ export function useUrlSync(
     if (kind === "push") {
       pushEntry(url, { ...(tabTap ? { [TAB_STATE]: true } : {}), ...(shownTab !== null ? { [SHOWN_TAB_STATE]: shownTab } : {}) });
     } else {
-      window.history.replaceState(entry(), "", url); // keeps a trail entry's mark
+      writeHistory(() => window.history.replaceState(entry(), "", url)); // keeps a trail entry's mark
     }
     trailAhead = false;
     lastView.current = view;

@@ -14,14 +14,14 @@ import "./MoveToDialog.css";
 import { displayTitle } from "../lib/noteLabel";
 import { nodeIndexOf } from "../lib/nodeIndex";
 
-// "Move to…" and "Pin under another note…" from the note menu.
+// "Move to…" and "Also place under…" (a shortcut) from the note menu.
 //   • Move to…: one picker (PlacePicker) for the whole move — a space and a
 //     note in it, or its top level. A pick in the note's own space is the
 //     ordinary change of parent (`onPick`). A pick in another space is a move
 //     between spaces: it is previewed first (who gains and loses sight of the
 //     note, MovePreviewSummary), and only the 「移動」 button moves it
 //     (moveToSpace); then the parent is set with the same `onPick`.
-//   • Pin under another note…: ParentCombobox "pin" (a pin is a second place
+//   • Also place under…: ParentCombobox "pin" (a pin is a second place
 //     to show the note, never a move).
 // On a phone the dialog is a ui/Sheet with a steady height: the list scrolls
 // inside it and the top edge stays put while the search narrows the list.
@@ -40,7 +40,7 @@ export default function MoveToDialog({ node, nodes, purpose = "move", onPick, on
   const t = useT();
   const name = displayTitle(node.title);
   if (purpose === "pin") {
-    const title = t("Pin “{title}” under…", { title: name });
+    const title = t("Also place “{title}” under…", { title: name });
     return (
       <Sheet label={title} className="move-to-layer" cardClassName="move-to-dialog" steady onClose={onClose}>
         <div className="move-to-heading">{title}</div>

@@ -195,9 +195,13 @@ describe("only the pages near the screen draw", () => {
     setNear(sheet(1), true);
     await settlePdf();
     await runTimers();
-    const sharp = fakePdf.renders.find((r) => r.page === 1)!.scale;
     const cheap = fakePdf.renders.find((r) => r.page === 2)!.scale;
     expect(fakePdf.renders.map((r) => r.page).sort()).toEqual([1, 2, 3, 4]);
+    expect(sheet(1).querySelector('[data-pdf-picture="cheap"]')).not.toBeNull();
+    await runTimers();
+    const sharp = 2;
+    expect(fakePdf.renders.filter((r) => r.page === 1).map((r) => r.scale)).toEqual([cheap, sharp]);
+    expect(sheet(1).querySelector('[data-pdf-picture="sharp"]')).not.toBeNull();
     expect(cheap).toBeCloseTo(sharp / 4, 5); // half a canvas pixel per CSS pixel instead of two
     expect(fakePdf.textLayers).toEqual([1]); // the text only where it is near
     expect(sheet(5).querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(0);
@@ -408,6 +412,25 @@ describe("a page measured late does not move what is on the screen", () => {
   });
 
   beforeEach(() => fakeLayout());
+
+  it("keeps the same line on page two when a side pane widens and narrows", () => {
+    const observers = new Set<() => void>();
+    const resize = () => observers.forEach(notify => notify());
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private notify: () => void) {}
+      observe(el: Element) { if (el.classList.contains("pagebook-scroll")) observers.add(this.notify); }
+      disconnect() { observers.delete(this.notify); }
+    });
+    render(<PageBook {...props(book([1000, 1000, 1000]))} />);
+    const view = scroller();
+    view.scrollTop = 924; // two gutters + one and a half pages
+    const width = vi.spyOn(view, "clientWidth", "get").mockReturnValue(424);
+    act(() => resize());
+    expect(view.scrollTop).toBeCloseTo(624);
+    width.mockReturnValue(624);
+    act(() => resize());
+    expect(view.scrollTop).toBeCloseTo(924);
+  });
 
   it("a page above the view growing keeps the page point at the top of the view where it was", () => {
     const view = render(<PageBook {...props(book([1000, 1000, 1000]))} />);

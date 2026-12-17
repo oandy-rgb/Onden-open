@@ -52,7 +52,7 @@ export function createAiAnsweringController({ store, answerer, ownBaseUrl, toolC
     const done = Promise.resolve(chosen ?? resolveAdapter()).then((adapter) => {
       if (abort.signal.aborted) return;
       return answerer.runLoop({
-        client: answerer.createClient({ baseUrl, connectionCode: code }), adapter, baseUrl, signal: abort.signal,
+        client: answerer.createClient({ baseUrl, connectionCode: code, report: answerer.managedReport(adapter) }), adapter, baseUrl, signal: abort.signal,
         onState: (state) => { if (!abort.signal.aborted) setPhase(key, state); },
         log: (line) => log(`${key}: ${line}`),
       });

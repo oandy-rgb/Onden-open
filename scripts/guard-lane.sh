@@ -45,6 +45,8 @@ step "before it is public" node scripts/publishCheck.mjs guard
 step "known-red list" node scripts/ci/knownRed.mjs check
 # The merge gate (scripts/ci/mergeGate.sh) against a fake gh: each refusal refuses, the good case passes.
 step "merge gate self-test" bash scripts/merge-gate-selftest.sh
+# The public CI's yield rule (scripts/public-mirror/ciPriority.sh) against a fake gh: look branches wait for distributed runs.
+step "public CI priority self-test" bash scripts/public-mirror/ciPriority-selftest.sh
 # Security advisories on the shipped packages only go down (scripts/audit.mjs; needs the npm registry).
 step "dependency advisories" npm run -s audit:check
 # docs:covered compares this branch with origin/main and reads the PR text and commit messages, so it only means something in

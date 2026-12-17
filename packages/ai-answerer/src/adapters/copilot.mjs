@@ -64,6 +64,7 @@ export function createCopilotAdapter({ command = "copilot", env = process.env } 
   return defineAdapter({
     id: "copilot",
     label: "GitHub Copilot CLI",
+    provider: "GitHub",
     displayName: command,
     env,
     find: () => resolveExecutable(command, env),

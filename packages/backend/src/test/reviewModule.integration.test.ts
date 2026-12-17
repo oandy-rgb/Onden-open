@@ -376,6 +376,8 @@ describe.skipIf(!isTestDb)("review module (DB)", () => {
       await makeCard(id);
       currentActor = admin;
       expect((await send(`/api/review/${id}/grade`, { rating: 3, now: T0 })).status).toBe(200);
+      // Not due any more: a grade that names no seen_reps is refused like one that names stale reps.
+      expect((await send(`/api/review/${id}/grade`, { rating: 3, now: T0 })).status).toBe(409);
       expect((await send(`/api/review/${id}/grade`, { rating: 3, now: new Date(Date.parse(T0) + 4 * DAY_MS).toISOString() })).status).toBe(200);
       expect(await repsOf(id)).toBe(2);
       expect((await send(`/api/review/${id}/undo-grade`, {})).status).toBe(200);

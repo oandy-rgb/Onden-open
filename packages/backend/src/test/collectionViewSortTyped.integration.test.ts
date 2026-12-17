@@ -13,6 +13,7 @@ import { q, getWorkspaceId } from "../db.js";
 import { executeView } from "../services/collectionViewQuery.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { nativeOwnerActor } from "./helpers/persistActor.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -59,7 +60,7 @@ describe.skipIf(!isTestDb)("collection view typed sort", () => {
       filters: [],
       sorts: [{ field: "amount", dir: "asc" }],
       visibleFields: ["amount"],
-      readableIds: [ids["9"], ids["10"], ids["100"]],
+      actor: await nativeOwnerActor(WS), within: [ids["9"], ids["10"], ids["100"]],
     });
     expect(rows.map((r) => r.id)).toEqual([ids["9"], ids["10"], ids["100"]]);
     expect(rows.map((r) => r.attributes.amount)).toEqual(["9", "10", "100"]);
@@ -71,7 +72,7 @@ describe.skipIf(!isTestDb)("collection view typed sort", () => {
       filters: [],
       sorts: [{ field: "amount", dir: "desc" }],
       visibleFields: ["amount"],
-      readableIds: [ids["9"], ids["10"], ids["100"]],
+      actor: await nativeOwnerActor(WS), within: [ids["9"], ids["10"], ids["100"]],
     });
     expect(rows.map((r) => r.id)).toEqual([ids["100"], ids["10"], ids["9"]]);
   });

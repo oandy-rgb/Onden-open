@@ -16,16 +16,17 @@ test("FIND-05: pin via UI, duplicates, lifecycle, unpin retry, scope", async ({ 
   const target = await mk(`PinTarget ${s}`), parent = await mk(`PinParent ${s}`), decoy = await mk(`PinParent ${s} decoy`);
   void decoy;
 
-  // Product entry: right-click the target in the sidebar → "Pin under another
-  // note…" → the pin picker (D101: it was a window.prompt that took any title,
+  // Product entry: right-click the target in the sidebar → "Also place
+  // under…" → the shortcut picker (D101: it was a window.prompt that took any title,
   // tags too, and pinned at the root on a blank answer).
   const pinViaPicker = async () => {
     await page.locator(".obsidian-page-button", { hasText: `PinTarget ${s}` }).first().click({ button: "right" });
-    await page.getByText("Pin under another note…").click();
+    await page.getByText("Also place under…").click();
     const picker = page.getByRole("dialog", { name: /PinTarget/ });
     await picker.getByRole("combobox").fill(`PinParent ${s}`);
     await picker.getByRole("option").filter({ has: page.locator(".move-to-label", { hasText: new RegExp(`^PinParent ${s}$`) }) }).click();
-    await page.waitForTimeout(1500);
+    await expect(picker).toBeHidden();
+    await expect.poll(async () => (await pointers(page, target)).map(p => p.parent_id)).toEqual([parent]);
   };
   await ready(page, `/?view=notes&node=${target}`);
   await pinViaPicker();
@@ -47,26 +48,31 @@ test("FIND-05: pin via UI, duplicates, lifecycle, unpin retry, scope", async ({ 
 
   // Unpin with the first DELETE failing 503 → queued, lands later.
   await ready(page, `/?view=notes&node=${parent}`);
-  let first = true;
-  await page.route("**/api/pointers/*", (r) => { if (r.request().method() === "DELETE" && first) { first = false; return r.fulfill({ status: 503, body: "{}" }); } return r.continue(); });
-  const pinnedRow = page.locator(".obsidian-page-button", { hasText: `PinTarget ${s}` });
-  out.pinnedRowsInSidebar = String(await pinnedRow.count());
-  const unpinVia = page.getByText(/Unpin|Remove pin|移除釘選/).first();
-  if (await pinnedRow.count() > 1) {
-    await pinnedRow.last().click({ button: "right" });
-    out.unpinMenu = String(await unpinVia.count());
-    if (await unpinVia.count()) await unpinVia.click();
-  } else if (ps[0]) {
-    out.unpinMenu = "api";
-    await page.evaluate(async (id) => { await fetch(`/api/pointers/${id}`, { method: "DELETE", headers: { origin: location.origin } }); }, ps[0].id);
-  }
-  await page.waitForTimeout(1500);
-  await page.unroute("**/api/pointers/*");
+  expect(ps).toHaveLength(1);
+  const group = page.locator(`[data-sb-id="${parent}"]`);
+  await expect(group).toBeVisible();
+  if (await group.getAttribute("data-sb-expanded") === "false") await group.locator(".obsidian-group-toggle").click();
+  const pinnedRow = page.locator(`[data-sb-id="ptr-${ps[0]!.id}"] .obsidian-page-button`);
+  await expect(pinnedRow).toBeVisible();
+  const endpoint = `**/api/pointers/${ps[0]!.id}`;
+  let attempts = 0;
+  await page.route(endpoint, r => {
+    if (r.request().method() === "DELETE" && ++attempts === 1) return r.fulfill({ status: 503, body: "{}" });
+    return r.continue();
+  });
+  await pinnedRow.click({ button: "right" });
+  await page.getByText("Remove from here", { exact: true }).click();
+  await expect.poll(() => attempts).toBeGreaterThan(0);
   out.afterUnpin503 = `pointers=${(await pointers(page, target)).length}`;
-  await page.waitForTimeout(8000);
+  await expect.poll(() => attempts, { timeout: 30000 }).toBeGreaterThan(1);
+  await expect.poll(() => pointers(page, target)).toHaveLength(0);
+  await expect(pinnedRow).toHaveCount(0);
+  await page.unroute(endpoint);
   out.afterRetryWindow = `pointers=${(await pointers(page, target)).length} syncBadge=${JSON.stringify((await page.locator(".sync-status, [class*=sync]").first().innerText().catch(() => "")).slice(0, 40))}`;
 
   // Scope: another human (editor) cannot pin an unreadable target or under an unreadable parent; does not see others' pins of unreadable notes.
+  await pinViaPicker();
+  ps = await pointers(page, target);
   const secret = await mk(`PinSecret ${s}`);
   await hideFromOthers(page.request, secret); // an owner-only space
   await page.request.post("/api/pointers", { ...H, data: { target_id: secret, parent_id: parent } });
@@ -78,6 +84,7 @@ test("FIND-05: pin via UI, duplicates, lifecycle, unpin retry, scope", async ({ 
   const pinUnder = await human.request.post("/api/pointers", { ...H, data: { target_id: target, parent_id: secret } });
   const boot = await (await human.request.get("/api/bootstrap?bodies=none", H)).text();
   out.editorScope = `pinSecret=${pinSecret.status()} pinUnderSecret=${pinUnder.status()} seesSecretPointer=${boot.includes(secret)}`;
+  expect([pinSecret.status(), pinUnder.status(), boot.includes(secret)]).toEqual([404, 404, false]);
   const delOther = ps[0] ? (await human.request.delete(`/api/pointers/${ps[0].id}`, H)).status() : -1;
   out.editorDeleteOwnersPin = String(delOther);
   await human.close();

@@ -17,7 +17,9 @@ import { getAppState, resetAppState } from "../lib/appStore";
 import { setNewVersionAvailable, useNewVersionAvailable } from "../lib/newVersion";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { resetProtocolGate } from "../lib/protocolGate";
+import { SERVER_PROTOCOL_HEADER, CLIENT_PROTOCOL } from "@onden/markdown";
 import DeviceNotices from "../components/DeviceNotices";
+import QuickNote from "../components/splitView/QuickNote";
 import { setLocalCopy, _resetLocalCopyForTests } from "../lib/localCopyState";
 import { loadDeviceNoticesShown } from "./helpers/lazyShellParts";
 
@@ -40,14 +42,20 @@ describe("isNewerServerBuild", () => {
 const newVersionShown = () => renderHook(() => useNewVersionAvailable()).result.current;
 
 describe("watching the server's build on API responses", () => {
+  let reload: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     setNewVersionAvailable(false);
     window.sessionStorage.clear();
     resetAppState();
+    resetChunkReloadForTests();
+    reload = vi.spyOn(chunkReloadPage, "reload").mockImplementation(() => {});
     bindAccountStorage("u", "");
     watchServerBuild();
   });
-  afterEach(() => { setServerBuildListener(null); setClientTooOldListener(null); resetProtocolGate(); vi.unstubAllGlobals(); });
+  afterEach(() => {
+    setServerBuildListener(null); setClientTooOldListener(null); resetProtocolGate();
+    reload.mockRestore(); resetChunkReloadForTests(); vi.unstubAllGlobals();
+  });
 
   const respondWith = (build: string | null) =>
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: build ? { "X-Onden-Build": build } : {} })));
@@ -70,6 +78,40 @@ describe("watching the server's build on API responses", () => {
     respondWith(null);
     await apiFetch("/api/health");
     expect(newVersionShown()).toBe(false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  // The workspace never reloads by itself (lib/buildVersion.ts): text typed into a box that is not a note draft (「記一下」,
+  // the AI chat, a rename) lives only in that component, and no draft check can see it. The loading screens do
+  // (bootFlowWatchdog.test.tsx): nothing is typed there yet.
+  it("text typed into 「記一下」 stays when the server says another build: no reload, only the notice", async () => {
+    render(<QuickNote noteId="n" />);
+    const box = screen.getByRole("textbox", { name: "Jot down" }) as HTMLInputElement;
+    box.focus();
+    fireEvent.change(box, { target: { value: "half a thought" } });
+    respondWith("build-b");
+    await act(async () => { await apiFetch("/api/health"); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(reload).not.toHaveBeenCalled();
+    expect(box.value).toBe("half a thought");
+    expect(document.activeElement).toBe(box);
+    expect(newVersionShown()).toBe(true);
+    cleanup();
+  });
+
+  const serverSpeaksNewerProtocol = () =>
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { [SERVER_PROTOCOL_HEADER]: String(CLIENT_PROTOCOL + 1) } })));
+
+  it("the server speaks a newer protocol, or refuses a write as too old (426): the notice, no reload", async () => {
+    serverSpeaksNewerProtocol();
+    await apiFetch("/api/spaces");
+    resetProtocolGate();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"error":"client_too_old"}', { status: 426 })));
+    await apiFetch("/api/nodes/n", { method: "PATCH", body: "{}" }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).not.toHaveBeenCalled();
+    expect(newVersionShown()).toBe(true);
   });
 });
 

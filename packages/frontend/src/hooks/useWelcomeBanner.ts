@@ -6,6 +6,7 @@ import { hasOwnNotes } from "../lib/dayNode";
 import { t } from "../lib/i18n";
 import type { AppMode, NotesView } from "./useUiMode";
 import { useModuleFilter } from "./useModuleFilter";
+import { hostCan } from "../lib/hostCapabilities";
 import { MODULES, SITE_MODULE, SITE_PUBLISHER } from "../modules";
 import { useStableCallback } from "./useStableCallback";
 import { PREFS } from "../lib/prefs";
@@ -67,6 +68,10 @@ export function useWelcomeBanner({ refresh, setMode, setNotesView }: {
   const [siteStarted, setSiteStarted] = useState(false);
   const buildIntroSite = useStableCallback(async (): Promise<string | null> => {
     if (!SITE_MODULE || !SITE_PUBLISHER) return null;
+    if (!hostCan("publishing")) {
+      addToast(t("Publishing a website is not available in this browser version."), "info");
+      return null;
+    }
     if (!isModuleImported(SITE_MODULE)) {
       addToast(t("Turn on “{name}” in Settings › Modules first.", { name: t(MODULES.find((m) => m.id === SITE_MODULE)?.library.title ?? SITE_MODULE) }), "info");
       openSettings("modules");

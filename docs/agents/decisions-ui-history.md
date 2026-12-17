@@ -763,7 +763,7 @@ safe-area 有的沒有），只有建立 sheet 處理了虛擬鍵盤。「直接
   1. 為每個浮層推一筆同網址的歷史紀錄（`useHistoryEntry` 的做法）：Chrome 的返回會先給最新的 `<dialog>`／close watcher、不先給歷史，所以 Modal 裡的選單永遠輪不到它；
      每筆還留在歷史裡（Forward、長按返回鍵的清單看得到）。
   2. **選這個**：瀏覽器的 `CloseWatcher`。與原生 `<dialog>`（`ui/Modal`，已經靠它運作）在同一個堆疊、依建立順序，所以「Modal 裡的選單」天然是選單先關；不留歷史。
-  沒有 `CloseWatcher` 的瀏覽器（Firefox）：Esc 照舊（window 的 keydown 聽最上層）；「返回」維持原樣＝離開頁面。桌面瀏覽器工具列的返回鍵是歷史、不是 close request，也維持原樣。
+  沒有 `CloseWatcher` 的瀏覽器（Firefox、jsdom）：Esc 照舊（window 的 keydown 聽最上層）；「返回」改走後備——每個開著的 `useDismiss` 浮層推一筆同網址的歷史紀錄（`pushOverlayEntry`），返回把它取下並關最新的那一層；浮層自己關掉時把那筆取回（`leaveOverlayEntry`：等這一輪結束才退，同一次點擊打開的面板或換頁直接取代那一筆；退的途中寫入的歷史等它退完再寫，免得 `history.back()` 晚到把新的那筆帶走，真瀏覽器檢查在 `backClosesSurfaces.mjs` 第 4 段）。桌面瀏覽器工具列的返回鍵是歷史，所以也先關浮層（測試 `backClosesMenus.test.tsx` 用 `history.back()`）。例外：`ui/Modal` 靠原生 `<dialog>`，沒有 CloseWatcher 的瀏覽器上返回仍離開頁面。
 - **歷史型保留**：手機資訊頁（`usePhoneInfoScreen`，#1611）與 RSS 文章、連結頁的 `useHistoryEntry` 留著。規則：整頁式的詳細畫面（不在 `<dialog>` 裡）用歷史紀錄，這樣返回到別篇筆記也能離開資訊；浮層、面板、模式用 `useDismiss`。資訊頁上若開著選單，先關選單，再退資訊。兩者不並存於同一個畫面。RSS 的兩處——它們不在 `<dialog>` 裡，歷史紀錄在所有瀏覽器都有效，改成 close watcher 反而讓 Firefox 退步。設定第二層在 `<dialog>` 裡，改用 `useDismiss`（原本 Back 會一次關掉整個設定，還留下一筆歷史）。
 - **已接上**：全部的 Menu／Popover（含編輯器旁的 inline popover）、設定第二層與「從哪個頁面進來」、「全部的事」、任務頁的日期月曆、側欄搜尋、寫作模式、放大的窗格、白板全螢幕、白板工具（筆／卡片／區塊）、PDF 工具、手寫區域框、日記月曆、集合檢視的設定面板、標籤頁的功能面板與「移到…」、RSS「寫點什麼」、更多頁的長按選單、取代為…面板。
   工具模式：Esc 怎麼離開，「返回」就怎麼離開（不分手機或桌面）。

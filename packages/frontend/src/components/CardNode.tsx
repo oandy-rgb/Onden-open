@@ -7,7 +7,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { clusterKeymap } from "../lib/editorCharKeys";
-import { history, defaultKeymap, historyKeymap } from "@codemirror/commands";
+import { history, defaultKeymap } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 import MarkdownRenderer from "./MarkdownRenderer";
@@ -23,7 +23,7 @@ import { isEnterKey } from "../lib/keys";
 import { matchShortcut } from "../lib/shortcuts";
 import { selectionBubblePosition } from "../lib/selectionBubble";
 import { Popover, keepFocus, useInlinePopover, type PopoverPoint, Pressable, Link, Img, TextField } from "./ui";
-import { formatKeyBindings, toggleWrap } from "../lib/editorFormat";
+import { formatKeyBindings, historyKeys, toggleWrap } from "../lib/editorFormat";
 import { cjkEmphasis } from "../lib/editorCjkEmphasis";
 import { activeElement } from "../lib/documentAccess";
 import { bodyOverflows, sectionHidesCards, showsTitleOnly, TITLE_MAX_LINES, titleOnlyCapPx } from "../lib/cardDisplay";
@@ -193,11 +193,11 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
               void flushDraft();
               return true;
             }},
-            // The main editor's formatting keys (lib/editorFormat FORMAT_KEYS).
+            // The main editor's formatting keys (lib/formatKeys FORMAT_KEYS).
             ...formatKeyBindings(wrapCmd),
             ...clusterKeymap,
             ...defaultKeymap,
-            ...historyKeymap,
+            ...historyKeys,
           ]),
           EditorView.updateListener.of(update => {
             if (update.docChanged) {

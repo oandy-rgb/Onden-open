@@ -4,6 +4,8 @@
 // 新字串加在哪一半，建置時由 scripts/bootReportPlugin.mjs 檢查：late 裡的字串若出現在開機 JS 就失敗。
 
 export const ZH_TW_BOOT: Record<string, string> = {
+  "Starting…": "啟動中…",
+  "Publishing a website is not available in this browser version.": "這個瀏覽器版沒有發布網站的功能。",
   "Today's diary is started once this device has connected to the internet.": "連上網路後才會建今天的日記。",
   "Tasks without a note can be saved once this device has connected to the internet.": "連上網路後才能存沒有指定筆記的任務。",
   "Connect to change modules.": "連線後才能變更功能。",
@@ -471,11 +473,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Cards": "卡片",
   "Bold": "粗體",
   "Italic": "斜體",
-  "Inline code": "行內程式碼",
-  "Quote": "引用",
-  "Strikethrough": "刪除線",
   "Underline": "底線",
-  "Highlight": "醒目標示",
   "Warning": "警告",
   "Insert": "插入",
   "Dark gray": "深灰",
@@ -545,7 +543,9 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "pointer already exists at this location": "這個位置已經有這篇筆記的捷徑",
   "slug": "網址代稱",
   "color": "顏色",
-  "📎 Pinned reference to \"{title}\"": "📎 釘選的參照：「{title}」",
+  "Shortcut to “{title}”": "捷徑：「{title}」",
+  "In {n} place": "在 {n} 處",
+  "In {n} places": "在 {n} 處",
   // Module library
   "Lay notes out as cards on a board: arrange and connect them, draw on it, and give a tag a board of its notes.": "把筆記排成卡片放在白板上：拖放、連線、手繪，也能把標籤的筆記攤成一塊白板。",
   "Semantic search": "語意搜尋",

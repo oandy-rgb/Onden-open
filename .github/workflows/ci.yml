@@ -59,7 +59,7 @@ jobs:
       reused: ${{ steps.look.outputs.reused }}
       from: ${{ steps.look.outputs.from }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
@@ -76,7 +76,7 @@ jobs:
     timeout-minutes: 20
     steps:
       # The ratchet and change-note checks compare against origin/main, so they need history.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -109,7 +109,7 @@ jobs:
     if: needs.receipt.outputs.reused != 'true' && github.ref != 'refs/heads/main' && ((github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -142,7 +142,7 @@ jobs:
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -170,7 +170,7 @@ jobs:
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
       - name: Keep the per-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-pairing-relay
           path: test-results/
@@ -183,7 +183,7 @@ jobs:
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -236,7 +236,7 @@ jobs:
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
       - name: Keep the per-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-backend
           path: test-results/
@@ -256,7 +256,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -344,7 +344,7 @@ jobs:
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
       - name: Keep the per-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-backend-postgres-${{ matrix.shard }}
           path: test-results/
@@ -360,7 +360,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -409,7 +409,7 @@ jobs:
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -452,7 +452,7 @@ jobs:
       # scripts/ci/known-red-on-main.json lists (docs/agents/testing.md). Uploaded red or green; a step that never ran writes none.
       - name: Keep the per-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-frontend
           path: test-results/
@@ -473,7 +473,7 @@ jobs:
       contents: read
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -486,7 +486,7 @@ jobs:
       # No match is not an error here (the suites may not have run).
       - name: This run's per-test results
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: test-results-*
           path: results/
@@ -502,7 +502,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily' && github.ref == 'refs/heads/main' && github.repository_id == '1458528879'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -531,7 +531,7 @@ jobs:
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -613,7 +613,7 @@ jobs:
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -660,7 +660,7 @@ jobs:
           - { name: "faults", slug: "faults", args: "--project faults" }
           - { name: "cross-engine", slug: "cross-engine", args: "--project firefox --project webkit --project mobile-chrome --project mobile-safari" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -721,7 +721,7 @@ jobs:
       # (/tmp/pw-auth.json) is outside this folder. Do not add traces here.
       - name: Keep the failure snapshots and screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-failures-${{ matrix.slug }}
           path: |
@@ -767,7 +767,7 @@ jobs:
     # side; the tree: 15 + 27; one note in pieces: 2 for 3 × 3, 44 for 2 × 5 in one process, as four shares; measured on a shared 4-core machine)
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -846,7 +846,7 @@ jobs:
           - { part: features, name: "feature scripts", timeout: 90 }
           - { part: pages, name: "slides · touch · layout audit · diagrams", timeout: 60 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -908,7 +908,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -922,7 +922,7 @@ jobs:
         run: npm run e2e:webkit-scan
       - name: Keep the failure snapshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: webkit-scan-failures
           path: /tmp/pw-host-out/**/error-context.md
@@ -939,7 +939,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -959,7 +959,7 @@ jobs:
       # Screenshots and page text of a failure only (the probe masks the probe account's secrets in what it keeps).
       - name: Keep the failure screenshots and page text
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: probe-failures
           path: ${{ runner.temp }}/probe-artifacts/
@@ -984,7 +984,7 @@ jobs:
           - { name: "style census", runner: ubuntu-24.04, db: false, dir: ".", cmd: "npm run build:browser && npm ci --prefix packages/frontend/e2e && (cd packages/frontend/e2e && npx playwright install --with-deps chromium) && npm run style:census -w packages/frontend" }
           - { name: "bench", runner: ubuntu-24.04, db: true, dir: ".", cmd: "npm run bench && npm run bench:check" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -1008,7 +1008,7 @@ jobs:
         run: ${{ matrix.cmd }}
       - name: Keep the reports
         if: success() || failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: weekly-${{ strategy.job-index }}
           path: |
@@ -1027,7 +1027,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'weekly'
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Lean (elan, then the version formal/lean/lean-toolchain pins)
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
@@ -1061,7 +1061,7 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -23,6 +23,7 @@ export interface ExecResponse {
     visible_fields: string[];
     layout_config: Record<string, unknown>;
     /** Per-field schema metadata for type-aware cells (e.g. rating → stars). */
-    field_meta?: Record<string, { type: string; max?: number }>;
+    /** `options`: a select field's declared options. */
+    field_meta?: Record<string, { type: string; max?: number; options?: string[] }>;
   };
 }

@@ -19,7 +19,7 @@ import { SearchField, keepFocus } from "./ui";
 //
 // Two places show it (the note menu's "Move to…" is PlacePicker now: it also
 // picks a space):
-//   • "pin" — the note menu's "Pin under another note…" (MoveToDialog): a
+//   • "pin" — the note menu's "Also place under…" (MoveToDialog): a
 //     dialog list, each row with its own parent's title, up to 50 rows, with
 //     the pin rule (placementCandidates `pin`: another
 //     space and the note's own sub-notes are fine, the note itself is not),
@@ -48,7 +48,7 @@ export type ParentComboboxVariant = "inline" | "pin";
 type Row = { id: string | null; label: string; hint?: string };
 
 const VARIANTS = {
-  pin: { limit: 50, cls: "move-to", topLevel: null, input: "Search notes to pin under…", list: "Notes", empty: "No notes match" },
+  pin: { limit: 50, cls: "move-to", topLevel: null, input: "Search notes to also place it under…", list: "Notes", empty: "No notes match" },
   inline: { limit: 30, cls: "parent-picker", topLevel: "No parent (top level)", input: "Search parent notes…", list: "Parent notes", empty: "No matches" },
 } as const;
 

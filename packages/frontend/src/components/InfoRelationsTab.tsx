@@ -8,6 +8,7 @@ import { PREFS, usePersistedFlag } from "../lib/prefs";
 import { Button } from "./ui";
 import { displayTitle } from "../lib/noteLabel";
 import "./InfoTagsTab.css";
+import NoteLocations, { useHasShortcuts } from "./NoteLocations";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 
 /** Sub-notes listed before 「顯示全部」. */
@@ -41,7 +42,8 @@ function RelationList({ relations, icon: Icon, className = "", onOpen }: {
 }
 
 // The info panel's 「關係」 tab: this note's connections as text, in three
-// parts — the parent above, the sub-notes, the links in and out. The picture
+// parts — the parent above (「位置」 instead when shortcuts also place the note
+// elsewhere: NoteLocations), the sub-notes, the links in and out. The picture
 // is the graph page's 「完整關係」.
 export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRelations }: Props) {
   const t = useT();
@@ -53,8 +55,9 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
   // A switch to another note starts with the short list again.
   const [stateFor, setStateFor] = useState(node.id);
   if (stateFor !== node.id) { setStateFor(node.id); setAllChildren(false); }
+  const hasShortcuts = useHasShortcuts(node.id);
 
-  if (relations.length === 0) return <p className="info-panel-quiet">{t("No connections yet.")}</p>;
+  if (relations.length === 0 && !hasShortcuts) return <p className="info-panel-quiet">{t("No connections yet.")}</p>;
 
   const parent = relations.find((r) => r.direction === "parent");
   // A tag's notes sit where a note's sub-notes do: the list below it.
@@ -67,6 +70,7 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
 
   return (
     <div className="info-relations">
+      {hasShortcuts ? <NoteLocations node={node} onOpen={onOpen} /> : (
       <section className="info-relations-section" aria-labelledby="info-relations-parent">
         <h3 id="info-relations-parent" className="info-relations-heading">{t("Parent")}</h3>
         {parent ? (
@@ -76,6 +80,7 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
           </Button>
         ) : <p className="info-panel-quiet">{t("Top level")}</p>}
       </section>
+      )}
 
       <section className="info-relations-section" aria-labelledby="info-relations-children">
         <h3 id="info-relations-children" className="info-relations-heading">

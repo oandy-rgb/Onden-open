@@ -24,10 +24,11 @@
 
 import { z } from "zod";
 import type { Page } from "@onden/contract";
+import { QUERY_OFFSET_MAX } from "@onden/markdown/contract";
 
 /** Deepest offset a page may start at. Deeper than any real list, small
  *  enough that a typo'd 20-digit offset is refused instead of scanned. */
-export const MAX_OFFSET = 1_000_000;
+export const MAX_OFFSET = QUERY_OFFSET_MAX;
 
 export type PageQuery = { limit?: string | null; offset?: string | null };
 export type PageOptions = { default: number; max: number };

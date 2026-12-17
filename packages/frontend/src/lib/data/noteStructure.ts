@@ -111,8 +111,16 @@ export async function reorderChildren(parentId: string | null, orderedIds: reado
   return writes.length;
 }
 
-/** Move a note under `parentId` as its last child. */
+/** Move a note under `parentId` as its last child. A failure is reported by
+ *  the note writer (and the note put back), then swallowed. */
 export async function appendChild(parentId: string, id: string): Promise<void> {
+  await moveUnderAsLast(parentId, id).catch(() => null);
+}
+
+/** appendChild for a caller with a next step: resolves with the writer's
+ *  result ("saved", or "queued" offline) and rejects on a refusal, which the
+ *  note writer has already reported. */
+export function moveUnderAsLast(parentId: string, id: string): ReturnType<typeof noteWriter.patch> {
   const last = childrenOf(parentId).filter((n) => n.id !== id).at(-1);
-  await noteWriter.patch(id, { parent_id: parentId, order_key: keyBetween(last?.order_key ?? null, null) }).catch(() => null);
+  return noteWriter.patch(id, { parent_id: parentId, order_key: keyBetween(last?.order_key ?? null, null) });
 }

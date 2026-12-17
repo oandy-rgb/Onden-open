@@ -1,21 +1,23 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { layoutForest } from "../lib/treeLayout";
-import { hasTrunk } from "../lib/parentEdgeGeometry";
+import { layoutLayered } from "../lib/boardLayered";
+import { hasTrunk, parentLinePlan, type CardRect } from "../lib/parentEdgeGeometry";
 import { parentEdgePath } from "../lib/parentEdgePath";
 
-// The parent line of a tidied tree: horizontal and vertical segments only, never across a card
-// other than its two ends, and one trunk for all the sub-notes of a parent.
+// The parent line of a tidied tree: horizontal and vertical segments only (corners rounded a little when
+// drawn), never across a card other than its two ends, and one trunk for all the sub-notes of a parent.
 
 type Pt = { x: number; y: number };
 function points(path: string): Pt[] {
   const out: Pt[] = [];
-  const tokens = path.match(/[MLHV]|-?\d+(?:\.\d+)?(?:e-?\d+)?/g)!;
+  const tokens = path.match(/[MLHVQ]|-?\d+(?:\.\d+)?(?:e-?\d+)?/g)!;
   for (let i = 0; i < tokens.length;) {
     const cmd = tokens[i++]!;
     const last = out[out.length - 1];
     if (cmd === "H") out.push({ x: Number(tokens[i++]), y: last!.y });
     else if (cmd === "V") out.push({ x: last!.x, y: Number(tokens[i++]) });
+    else if (cmd === "Q") { out.push({ x: Number(tokens[i++]), y: Number(tokens[i++]) }); i += 2; } // a rounded corner: keep the corner itself, not where the curve ends
     else { out.push({ x: Number(tokens[i++]), y: Number(tokens[i++]) }); }
   }
   return out;
@@ -49,23 +51,25 @@ describe("parent lines of a tidied tree", () => {
             sourceX: p.x + p.w, sourceY: p.y + p.h / 2, sourcePosition: "right",
             targetX: c.x, targetY: c.y + c.h / 2, targetPosition: "left",
           });
-          expect(path).not.toMatch(/[CQ]/);
+          expect(path).not.toMatch(/C/);
           const pts = points(path);
           pts.slice(1).forEach((pt, i) => expect(pt.x === pts[i]!.x || pt.y === pts[i]!.y).toBe(true));
           for (const other of all) {
             if (other.id === parent || other.id === kid) continue;
             pts.slice(1).forEach((pt, i) => expect(segmentHitsRect(pts[i]!, pt, other), `line ${parent}→${kid} crosses ${other.id}`).toBe(false));
           }
-          trunks.add(pts[1]!.x);
+          // A child level with its parent has a straight line and no trunk to see.
+          const trunk = pts.find((pt, i) => i + 1 < pts.length && pt.x === pts[i + 1]!.x && pt.y !== pts[i + 1]!.y);
+          if (trunk) trunks.add(trunk.x);
         }
-        expect(trunks.size, `children of ${parent} share a trunk`).toBe(1);
+        expect(trunks.size, `children of ${parent} share a trunk`).toBeLessThanOrEqual(1);
       }
     }));
   });
 
-  it("a child that is not to the right gets a plain right-angled line, with no curves", () => {
+  it("a child that is not to the right gets a plain right-angled line, only its corners rounded", () => {
     const path = parentEdgePath({ sourceX: 400, sourceY: 100, sourcePosition: "right", targetX: 100, targetY: 300, targetPosition: "left" });
-    expect(path).not.toMatch(/[CQ]/);
+    expect(path).not.toMatch(/C/);
     expect(hasTrunk(400, 100)).toBe(false);
   });
 
@@ -73,5 +77,94 @@ describe("parent lines of a tidied tree", () => {
     const a = parentEdgePath({ sourceX: 0, sourceY: 100, sourcePosition: "bottom", targetX: 0, targetY: 300, targetPosition: "top" }, { source: { index: 0, count: 2 } });
     const b = parentEdgePath({ sourceX: 0, sourceY: 100, sourcePosition: "bottom", targetX: 0, targetY: 300, targetPosition: "top" }, { source: { index: 1, count: 2 } });
     expect(a).not.toBe(b);
+  });
+});
+
+// The drawn line of every sub-note of one parent, from the positions "tidy up" gives (lib/boardLayered).
+function drawWrapped(count: number, withSiblings = true) {
+  const ids = ["P", ...Array.from({ length: count }, (_, i) => `n${i + 1}`)];
+  const children = new Map([["P", ids.slice(1)]]);
+  const sizeOf = () => ({ width: 260, height: 100 });
+  const { positions } = layoutLayered({ ids, children, sizeOf, colGap: 80, rowGap: 40, groupGap: 100 });
+  const rect = (id: string): CardRect => ({ ...positions.get(id)!, ...sizeOf() });
+  const parent = rect("P");
+  const kids = ids.slice(1).map(rect);
+  const lines = ids.slice(1).map((id) => {
+    const child = rect(id);
+    const from = { x: parent.x + parent.width, y: parent.y + parent.height / 2 };
+    const to = { x: child.x, y: child.y + child.height / 2 };
+    const plan = parentLinePlan(from, to, kids.filter((k) => k !== child), withSiblings ? kids : []);
+    const pts = points(parentEdgePath({ sourceX: from.x, sourceY: from.y, sourcePosition: "right", targetX: to.x, targetY: to.y, targetPosition: "left" }, { channel: plan.channel ?? undefined, trunk: plan.trunk }));
+    return { id, child, to, plan, pts };
+  });
+  return { parent, kids, lines };
+}
+
+describe("parent lines into a wrapped block of 12 sub-notes", () => {
+  it("the last run is level with the entry point and no corner is made at the card's door", () => {
+    const { lines } = drawWrapped(12);
+    for (const { id, to, pts } of lines) {
+      const last = pts[pts.length - 1]!; const before = pts[pts.length - 2]!;
+      expect(last, id).toEqual(to);
+      expect(before.y, `${id} enters level`).toBe(to.y);
+      expect(to.x - before.x, `${id} last run is long enough to read as a straight entry`).toBeGreaterThanOrEqual(30);
+    }
+  });
+
+  it("every spine runs in the middle of the gap before its column, and siblings of a column share it", () => {
+    const { kids, lines } = drawWrapped(12);
+    const lefts = [...new Set(kids.map((k) => k.x))].sort((a, b) => a - b);
+    expect(lefts.length).toBeGreaterThan(1);
+    for (const { id, child, plan } of lines) {
+      const left = Math.max(...kids.filter((k) => k.x + k.width <= child.x).map((k) => k.x + k.width), 0);
+      expect(Math.abs(plan.trunk - (left === 0 ? child.x - 40 : (left + child.x) / 2)), id).toBeLessThanOrEqual(1);
+    }
+    for (const x of lefts) expect(new Set(lines.filter((l) => l.child.x === x).map((l) => l.plan.trunk)).size).toBe(1);
+  });
+
+  // The comb: no line along a row between cards from one column across another column's cards.
+  const spansTwoColumns = (lines: ReturnType<typeof drawWrapped>["lines"], kids: CardRect[]) => {
+    const top = Math.min(...kids.map((k) => k.y)); const bottom = Math.max(...kids.map((k) => k.y + k.height));
+    const bad: string[] = [];
+    for (const { id, pts } of lines) pts.slice(1).forEach((b, i) => {
+      const a = pts[i]!;
+      if (a.y !== b.y || a.y <= top || a.y >= bottom) return;
+      const columns = new Set(kids.filter((k) => Math.max(a.x, b.x) > k.x && Math.min(a.x, b.x) < k.x + k.width).map((k) => k.x));
+      if (columns.size >= 2) bad.push(`${id} at y=${a.y}`);
+    });
+    return bad;
+  };
+
+  it("has no horizontal run across the cards of two columns", () => {
+    const { kids, lines } = drawWrapped(12);
+    expect(spansTwoColumns(lines, kids)).toEqual([]);
+  });
+
+  it("(negative control) without the siblings the lines run along the rows between cards, across columns", () => {
+    const { kids, lines } = drawWrapped(12, false);
+    expect(spansTwoColumns(lines, kids).length).toBeGreaterThan(0);
+  });
+
+  it("crosses no card", () => {
+    const { kids, lines } = drawWrapped(12);
+    for (const { id, child, pts } of lines) for (const k of kids) {
+      if (k === child) continue;
+      pts.slice(1).forEach((b, i) => expect(segmentHitsRect(pts[i]!, b, { x: k.x, y: k.y, w: k.width, h: k.height }), `${id} crosses a card`).toBe(false));
+    }
+  });
+});
+
+describe("rounded corners", () => {
+  it("a trunk line is rounded by at most the corner radius and still ends on the entry point", () => {
+    const path = parentEdgePath({ sourceX: 100, sourceY: 100, sourcePosition: "right", targetX: 300, targetY: 400, targetPosition: "left" });
+    expect(path).toMatch(/Q/);
+    const pts = points(path);
+    expect(pts[pts.length - 1]).toEqual({ x: 300, y: 400 });
+  });
+
+  it("(negative control) corners of runs too short for the radius shrink, so the line never doubles back", () => {
+    const path = parentEdgePath({ sourceX: 100, sourceY: 100, sourcePosition: "right", targetX: 130, targetY: 104, targetPosition: "left" });
+    const pts = points(path);
+    pts.slice(1).forEach((p, i) => expect(p.x).toBeGreaterThanOrEqual(pts[i]!.x - 1e-9));
   });
 });

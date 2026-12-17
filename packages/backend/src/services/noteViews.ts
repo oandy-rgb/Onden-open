@@ -263,8 +263,8 @@ export async function executeNoteView(
   if (!view) return null;
   const readable = [...await readableNodeIdSet(actor, workspaceId)];
   const fields = await childFields(workspaceId, nodeId, readable);
-  const fieldMeta: Record<string, { type: string; max?: number }> = {};
-  for (const f of fields) if (f.type) fieldMeta[f.name] = { type: f.type, ...(f.max ? { max: f.max } : {}) };
+  const fieldMeta: Record<string, { type: string; max?: number; options?: string[] }> = {};
+  for (const f of fields) if (f.type) fieldMeta[f.name] = { type: f.type, ...(f.max ? { max: f.max } : {}), ...(f.type === "select" && Array.isArray(f.options) && f.options.length ? { options: f.options } : {}) };
   const { rows, total, next } = await executeView({
     workspaceId, parentId: nodeId,
     filters: view.filters ?? [],

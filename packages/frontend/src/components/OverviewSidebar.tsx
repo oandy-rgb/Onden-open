@@ -439,10 +439,13 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
     const list = pageListRef.current;
     const stopSize = observeSize(list, () => tryRevealRef.current());
     // The person scrolling the list ends the reveal (a programmatic scroll fires no wheel, touch, pointer or key).
-    const personScrolls = () => { reveal.current = null; };
+    const personScrolls = (event: Event) => { if (list && event.composedPath().includes(list)) reveal.current = null; };
     const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-    for (const type of events) list?.addEventListener(type, personScrolls, { passive: true });
-    return () => { stopSize(); for (const type of events) list?.removeEventListener(type, personScrolls); };
+    // A popup can close and render the sidebar before the press reaches this list.
+    // Stop the automatic reveal before it can move the row under the pointer.
+    const host = list?.ownerDocument.defaultView;
+    for (const type of events) host?.addEventListener(type, personScrolls, { passive: true, capture: true });
+    return () => { stopSize(); for (const type of events) host?.removeEventListener(type, personScrolls, true); };
   }, []);
 
   const showToolbar = overviewPane === "nodes" && !overviewSearch.trim();

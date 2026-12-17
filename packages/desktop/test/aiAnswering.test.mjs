@@ -126,7 +126,7 @@ describe("開、關、還原（假的 AI 工具、假的伺服器）", () => {
         const send = (status, json) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(json)); };
         if (refuse) return send(401, { error: "unauthorized" });
         if (req.url.startsWith("/api/mcp/sessions/pending")) { state.polls++; return send(200, { sessions: state.queue.map((id) => ({ id })) }); }
-        if (req.url.endsWith("/claim")) { state.claims++; state.queue = []; return send(200, { session: { id: "s1", deadline_at: new Date(Date.now() + 60_000).toISOString() }, rendered: { system: "S", messages: [{ role: "user", content: "問題" }] }, mcp: { path: "/api/mcp/protocol", token: "ondt_session" } }); }
+        if (new URL(req.url, "http://localhost").pathname.endsWith("/claim")) { state.claims++; state.queue = []; return send(200, { session: { id: "s1", deadline_at: new Date(Date.now() + 60_000).toISOString() }, rendered: { system: "S", messages: [{ role: "user", content: "問題" }] }, mcp: { path: "/api/mcp/protocol", token: "ondt_session" } }); }
         if (req.url.endsWith("/events")) return send(200, { status: "running" });
         if (req.url.endsWith("/finish")) { state.finished = JSON.parse(body); return send(200, { status: "completed" }); }
         return send(200, { id: "s1", status: "running" });

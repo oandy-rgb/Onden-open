@@ -6,6 +6,7 @@
 // On one of the owner's devices the same list is the server's, asked through this device, and removing one there asks for the owner's password of the server.
 
 import { useEffect, useState } from "react";
+import { Ellipsis, Globe, Laptop, Plus, Server } from "lucide-react";
 import { ApiError } from "../lib/api";
 import { loadPeerWaysBack, peerPairing, type Duty, type MyDevice } from "../lib/data";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
@@ -14,12 +15,22 @@ import { hostCan } from "../lib/hostCapabilities";
 import { deviceSentence } from "../lib/peerStatus";
 import { confirmDialog } from "../components/ConfirmDialog";
 import EmptyState from "../components/EmptyState";
-import { Button, FieldError, Modal, TextField } from "../components/ui";
+import { Button, FieldError, Modal, Pressable, TextField } from "../components/ui";
 import { DataRow } from "./DataRow";
 import "./JoinDevicesSetting.css";
 
 export function MyDevicesSetting() {
+  return <DeviceList inline={false} />;
+}
+
+export function MemberDevices() {
+  return <DeviceList inline />;
+}
+
+function DeviceList({ inline }: { inline: boolean }) {
   const tr = useT();
+  const [selected, select] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
   const [devices, setDevices] = useState<MyDevice[] | null>(null);
   const [duty, setDuty] = useState<Duty | null>(null);
   const [renaming, setRenaming] = useState<MyDevice | null>(null);
@@ -101,27 +112,40 @@ export function MyDevicesSetting() {
     } finally { setPassword(""); setBusy(false); }
   };
 
-  return (
-    <DataRow
-      title={tr("My devices")}
-      hint={onDevice ? tr("Your server holds all your notes. These are the devices that sync with it, as your server lists them.") : tr("This server holds all your notes. The computers you added sync with it.")}
-      note={onDevice ? tr("Removing a device here asks for your password of your server.") : tr("To add a computer, open “Join your devices” on it and scan the code it shows with this phone. This phone is not a full copy: it follows the server.")}
-    >
+  const note = onDevice ? tr("Removing a device here asks for your password of your server.") : tr("To add a computer, open “Join your devices” on it and scan the code it shows with this phone. This phone is not a full copy: it follows the server.");
+  const content = (
+    <>
       <ul className="my-devices" aria-label={tr("My devices")}>
-        {devices.length === 0 && <EmptyState size="inline" as="li" title={tr("No computer is added yet.")} />}
-        {devices.map((device) => (
+        {!problem && devices.length === 0 && <EmptyState size="inline" as="li" title={tr("No computer is added yet.")} />}
+        {devices.map((device) => {
+          const Icon = device.kind === "desktop" ? Laptop : device.kind === "browser" ? Globe : Server;
+          const open = selected === device.id;
+          return (
           <li key={device.id} className="my-devices-item">
-            <div className="my-devices-text">
+            {inline ? <Pressable className="sm-device-main" aria-expanded={open} onClick={() => select(open ? null : device.id)}>
+              <Icon size={16} aria-hidden="true" />
+              <span className="sm-row-text"><span className="sm-row-name">{device.name}</span>
+                <span className="sm-row-sub">{deviceSentence(device)}</span></span>
+              <Ellipsis size={16} aria-hidden="true" />
+            </Pressable> : <div className="my-devices-text">
               <p className="my-devices-name">{device.name}<span className="my-devices-kind">{kindLabel(device.kind)}</span></p>
               <p className="my-devices-status">{deviceSentence(device)}</p>
-            </div>
+            </div>}
+            {(!inline || open) && <>
+            {inline && <p className="member-hint">{kindLabel(device.kind)} · {tr("Sync status is for the whole device. Progress by space is unavailable.")} {onDevice && note}</p>}
             <div className="my-devices-actions">
               {!onDevice && <Button type="button" variant="secondary" onClick={() => { setRenaming(device); setName(device.name); setProblem(null); }}>{tr("Rename")}</Button>}
               <Button type="button" variant="secondary" onClick={() => void remove(device)}>{tr("Remove this device…")}</Button>
             </div>
+            </>}
           </li>
-        ))}
+          );
+        })}
       </ul>
+      {inline && !onDevice && <>
+        <Pressable className="sm-add-device" aria-expanded={help} onClick={() => setHelp(!help)}><Plus size={16} />{tr("Add a device")}</Pressable>
+        {help && <p className="member-hint">{note}</p>}
+      </>}
       {duty?.node === "server" && duty.where === "device" && (
         <div className="my-devices-item">
           <p className="my-devices-status">{tr("Repeating tasks, reminders and calendar updates run on “{name}” now, not on this server. If that computer was cleared and added again, or is gone, run them here again. If it is still in use, press “Run them on the server again” on it instead: otherwise it takes them back at its next sync.", { name: duty.deviceName ?? tr("Untitled") })}</p>
@@ -164,6 +188,11 @@ export function MyDevicesSetting() {
           </div>
         </Modal>
       )}
-    </DataRow>
+    </>
   );
+  if (inline) return content;
+  return <DataRow title={tr("My devices")} note={note}
+    hint={onDevice ? tr("Your server holds all your notes. These are the devices that sync with it, as your server lists them.") : tr("This server holds all your notes. The computers you added sync with it.")}>
+    {content}
+  </DataRow>;
 }

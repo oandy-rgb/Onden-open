@@ -299,7 +299,10 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     sidebar: panes.sidebarVisible,
     inspector: panes.inspectorVisible && pageLayout(mode) !== "full" && (mode === "notes" || panes.showsSelection),
   });
-  if (!bootstrapped || !chunksReady) return <BootScreen />;
+  // Pane chunks have their own Suspense boundaries. They must not delay the
+  // selected note: opening its attributes is independent of the board and
+  // inspector downloads warmed by useWorkspaceChunks.
+  if (!bootstrapped) return <BootScreen />;
 
   // The single node inspector (doc 09: one lens-stable pane). Same element used
   // in notes mode (inside the obsidian inner grid) and in every other lens (as a

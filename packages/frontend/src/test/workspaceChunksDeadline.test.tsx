@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// The workspace's heavy chunks are preloaded behind the boot screen; a download that never ends counts as a failure
-// after the read deadline (readWithDeadline, 15 s) (they retry on use), so the boot screen does not wait on it forever.
+// The workspace preloads heavy chunks for later use and offline warm-up; a
+// download that never ends counts as a failure after the read deadline. The
+// workspace itself has pane Suspense boundaries and does not wait for them.
 import { describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 

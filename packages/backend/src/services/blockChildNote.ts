@@ -61,6 +61,7 @@ export type BlockChildCode =
   | "selection_changed" | "selection_empty"
   | "block_has_task_line" | "references_unwritable"
   | "embed_not_found" | "embed_ambiguous" | "child_not_child" | "child_has_children" | "child_has_properties" | "child_kept_off" | "child_is_task"
+  | "note_changed" | "nothing_to_split" | "split_blocked"
   | BlockExpandRefusal;
 
 /** The operation is refused, with nothing written. `detail` carries what the
@@ -103,13 +104,13 @@ async function loadNote(workspaceId: string, id: string): Promise<NoteRow | null
   )).rows[0] ?? null;
 }
 
-const asNames = (note: NoteRow) => ({ id: note.id, title: note.title, slug: note.slug, aliases: note.aliases });
+export const asNames = (note: NoteRow) => ({ id: note.id, title: note.title, slug: note.slug, aliases: note.aliases });
 
 /** Live notes of `space` other than `exclude` whose text may hold one of
  *  `needles` (a cheap filter; the exact rule is the rewrite's). A plain substring test,
  *  not LIKE: the text index (pgroonga) answers LIKE patterns with `(` or CJK
  *  punctuation wrongly. */
-async function candidateNotes(workspaceId: string, spaceId: string | null, exclude: string[], needles: string[]) {
+export async function candidateNotes(workspaceId: string, spaceId: string | null, exclude: string[], needles: string[]) {
   return (await q<{ id: string; title: string; markdown: string }>(
     `SELECT id::text, title, shown AS markdown FROM (SELECT id, title, ${SHOWN_MARKDOWN_OF_CONTENT_NODES} AS shown FROM content_nodes
       WHERE workspace_id = $1 AND ${liveNodeSql()} AND node_type = 'content'
@@ -124,7 +125,7 @@ type Rewrite = { id: string; title: string; before: string; after: string };
 
 /** The acting person as they are now, and the note under the event lock, which
  *  they may write. */
-async function writableNote(authenticated: ActorCtx, workspaceId: string, noteId: string) {
+export async function writableNote(authenticated: ActorCtx, workspaceId: string, noteId: string) {
   const actor = await resolveCurrentActor(authenticated, workspaceId);
   const note = await loadNote(workspaceId, noteId);
   if (!note || !isNote(note)) throw new BlockChildError("note_not_found", 404);
@@ -156,7 +157,7 @@ async function splitWritable(actor: ActorCtx, rewrites: Rewrite[]) {
   return { writable, blocked };
 }
 
-async function unwritableDetail(actor: ActorCtx, blocked: Rewrite[]) {
+export async function unwritableDetail(actor: ActorCtx, blocked: ReadonlyArray<{ id: string; title: string }>) {
   const readable: Array<{ id: string; title: string }> = [];
   for (const note of blocked) if (await canReadNode(actor, note.id)) readable.push({ id: note.id, title: note.title });
   return { notes: readable, hidden_count: blocked.length - readable.length };
@@ -173,7 +174,7 @@ async function saveRewrite(workspaceId: string, actor: ActorCtx, rewrite: Rewrit
 
 /** A title `[[title]]` names only the child: not any note the source note can
  *  already link to under that name. */
-async function freeTitle(workspaceId: string, source: NoteRow, base: string): Promise<string> {
+export async function freeTitle(workspaceId: string, source: NoteRow, base: string): Promise<string> {
   for (let n = 1; ; n++) {
     const title = n === 1 ? base : `${base} (${n})`;
     if (!(await wikilinkTargets(workspaceId, source.id, [title])).size) return title;
@@ -328,6 +329,15 @@ function carriedAnchors(
     const d = there[skip + i]!;
     return a ? [{ anchorId: a.id, text: body.slice(d.start, d.end), at: d.start, kind: "carry" as const }] : [];
   });
+}
+
+/** How many paragraphs of the note stand as block nodes of it (their own `{tags}`, task line or review card):
+ *  rows that hang on the note, not on its text, so a whole-note split (noteSplit.ts) must not move their text away. */
+export async function standingBlockCount(workspaceId: string, noteId: string): Promise<number> {
+  const row = await db.selectFrom("block_nodes").select((eb) => eb.fn.countAll<string>().as("n"))
+    .where("workspace_id", "=", workspaceId).where("note_id", "=", noteId).where("hidden_at", "is", null)
+    .where("detached_note_id", "is", null).executeTakeFirstOrThrow();
+  return Number(row.n);
 }
 
 /** The block's row now stands for `childId`: its text is the child's, its anchor is the child's first block.

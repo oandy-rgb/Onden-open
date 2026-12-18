@@ -8,6 +8,8 @@
 //      兩份獨立寫法要一致。
 //   3. 實作 ＝ Lean：任何送達。
 //   4. 收到同一組元素的兩台，實作存的這一列一字不差（每個欄位的頭與順序）：Lean 的收斂定理在存法上，不只在檢視上。
+// 操作除了寫入、永久刪除、按掉、存成新筆記、重建、整份與部分送達，還有清空一個欄位（墓碑，一筆普通寫入）與
+// 送沒有值的副本（實作 `unit.ts` 的 `valueless`；Lean 的 `Sys.deliverKept`，`norm` 在有值的那份也在時去掉它）。
 // 舊寫法（`seen` 只記號碼）在部分送達下的反例由固定情境釘住（下面「反例對照」），和 Lean 的 `dot_seen_loses_unseen` 同一個形狀。
 //
 // 失敗時印出 fast-check 縮小後的意圖、解成的步驟與第一個不同的地方，和重放用的 `PROPS_SEED`、`LEAN_DIFF_RUNS`。
@@ -20,7 +22,8 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Mode, type Outcome, type Step, OLD_SEEN, firstViewDifference, intentsArb, runImpl, runLeanBatch, runRef, stepsOf, storedFormDifference } from "./helpers/leanDifferential.js";
+import { mergeStore } from "../spine/stampedMerge/store.js";
+import { type Mode, type Outcome, type Step, KEPT_TEXT, OLD_SEEN, firstViewDifference, implView, intentsArb, runImpl, runLeanBatch, runRef, stepsOf, storedFormDifference } from "./helpers/leanDifferential.js";
 import { SPEC } from "./helpers/permanentDeleteRef/model.js";
 import { PROPS_SEED } from "./helpers/propsConfig.js";
 
@@ -150,6 +153,29 @@ const FIXED: { name: string; steps: Step[] }[] = [
       { op: "deliver", from: "b", to: "a" },
     ],
   },
+  {
+    name: "清空的格照原樣送（墓碑說了它寫的是什麼），不做成沒有值的副本",
+    // 隨機對拍找到的建模差（2026-12-13）：Lean 原本把要送的清空格丟掉，實作與參考模型照原樣送，b 有兩個頭
+    steps: [
+      { op: "create", at: "a", fields: [["title", "v1"]] },
+      { op: "clear", at: "a", unit: "title" },
+      { op: "create", at: "b", fields: [["title", "v2"]] },
+      { op: "deliverKept", from: "a", to: "b", items: [{ origin: "a", seq: 2, unit: "title" }] },
+    ],
+  },
+  {
+    name: "有值勝過無值：沒有值的副本先到、有值的後到，留有值的；反過來也一樣",
+    steps: [
+      { op: "create", at: "a", fields: [["title", "v1"]] },
+      { op: "deliver", from: "a", to: "b" },
+      { op: "deliver", from: "a", to: "c" },
+      { op: "write", at: "a", unit: "title", val: "v2" },
+      { op: "deliverKept", from: "a", to: "b", items: [{ origin: "a", seq: 2, unit: "title" }] },
+      { op: "deliverPart", from: "a", to: "b", items: [{ origin: "a", seq: 2, unit: "title" }] },
+      { op: "deliverPart", from: "a", to: "c", items: [{ origin: "a", seq: 2, unit: "title" }] },
+      { op: "deliverKept", from: "a", to: "c", items: [{ origin: "a", seq: 2, unit: "title" }] },
+    ],
+  },
 ];
 
 describe.skipIf(!HAVE_BINARY && !REQUIRED)(
@@ -178,6 +204,30 @@ describe.skipIf(!HAVE_BINARY && !REQUIRED)(
       expect(firstViewDifference(lean!, old)).not.toBeNull();
     });
 
+    it(`有值勝過無值（Lean 的 \`valued_wins\`）：${FIXED[4]!.name}`, () => {
+      const steps = FIXED[4]!.steps;
+      const [lean] = runLeanBatch(BINARY, [steps], NODES);
+      // 兩種到達順序，b、c 都只有有值的那一份
+      for (const n of ["b", "c"]) expect("views" in lean! && lean.views[n]!.heads.title).toEqual(["a:2=v2"]);
+      // 只收到沒有值的副本時，頭印成 `?`（不知道值；和清空的 `null` 分開）
+      const [mid] = runLeanBatch(BINARY, [steps.slice(0, 5)], NODES);
+      expect("views" in mid! && mid.views.b!.heads.title).toEqual([`a:2=${KEPT_TEXT}`]);
+    });
+
+    it(`負向對照：${FIXED[3]!.name}——把清空的格做成沒有值的副本，就和 Lean 不同`, () => {
+      const steps = FIXED[3]!.steps;
+      const [lean] = runLeanBatch(BINARY, [steps], NODES);
+      expect("views" in lean! && lean.views.b!.heads.title).toContain("a:2=null");
+      // 實作照做到送達之前，再把 a 的墓碑當成沒有值的副本送給 b（故意做錯的那一方）
+      const w = runImpl(steps.slice(0, -1), NODES).world;
+      const wrong = new Map([...w.get("a")].map(([key, unit]) => [key, unit.filter((c) => c.stamp.origin === "a" && c.stamp.seq === 2).map((c) => (c.deleted ? { ...c, deleted: false, value: null, valueless: true as const } : c))] as const).filter(([, unit]) => unit.length));
+      const r = mergeStore(w.get("b"), wrong);
+      expect(r.rejected).toEqual([]);
+      const views = { ...runImpl(steps, NODES).views, b: implView(r.store) };
+      expect(views.b.heads.title).toContain(`a:2=${KEPT_TEXT}`);
+      expect(firstViewDifference(lean!, { views })).toMatch(/^b 的 heads/);
+    });
+
     it("建立一次之後兩台來回整份送 30 次，5 秒內跑完（執行檔存的狀態不能越送越長）", () => {
       const steps: Step[] = [{ op: "create", at: "a", fields: [["title", "t0"], ["slug", "s0"]] }];
       for (let i = 0; i < 30; i++) steps.push({ op: "deliver", from: "a", to: "b" }, { op: "deliver", from: "b", to: "a" });
@@ -204,6 +254,8 @@ describe.skipIf(!HAVE_BINARY && !REQUIRED)(
         expect(per("dismiss") + per("recover"), "按掉與存成新筆記太少").toBeGreaterThan(50);
         expect(per("組：結尾有救回"), "結尾有救回清單的組太少").toBeGreaterThan(50);
         if (c.mode.partial) expect(per("組：結尾有待顯示"), "結尾有待顯示的組太少").toBeGreaterThan(1);
+        expect(per("clear"), "清空太少").toBeGreaterThan(100);
+        if (c.mode.partial) expect(per("deliverKept"), "送沒有值的副本太少").toBeGreaterThan(50);
       }, 600_000);
     });
   },

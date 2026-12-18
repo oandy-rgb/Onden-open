@@ -17,6 +17,7 @@ import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite,
 import { PREFS, prefsAvailable } from "../prefs";
 import { onAppResume } from "../appResume";
 import { serverTruth } from "./serverTruthLoad";
+import { splitEditedSinceQueued } from "./queuedSplit";
 import { accountStorageKey } from "../accountStorage";
 import { readSession, removeSession, SESSION_KEYS } from "../sessionPrefs";
 import { hostCan } from "../hostCapabilities";
@@ -388,6 +389,9 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
   let retryOnOwn = false;
   if (request.online !== false && !ahead) {
     try {
+      // A split with an edit of its note queued behind it is not sent (queuedSplit.ts): refused here, as by the server.
+      const refusal = splitEditedSinceQueued(request, own && queue ? queue.slice(queue.indexOf(own) + 1) : []);
+      if (refusal) throw refusal;
       const suppliedHeaders = new Headers(request.init?.headers);
       suppliedHeaders.delete("Idempotency-Key");
       const headers = { ...Object.fromEntries(suppliedHeaders.entries()), "Idempotency-Key": idemKey };
@@ -563,6 +567,8 @@ async function drain(): Promise<void> {
       if (refusedHere(write)) { await storageStep(refusedWriteStep(write.idem_key!), () => clearPendingWrite(write.id, write.idem_key)); continue; }
       if (write.idem_key && elsewhere.has(write.idem_key)) { drainWhenSentElsewhere(write.idem_key); continue; }
       try {
+        const refusal = splitEditedSinceQueued(write, writes.slice(writes.indexOf(write) + 1));
+        if (refusal) throw refusal;
         noteLocalWrite();
         const answer = await sendWithDeadline(write.path, {
           method: write.method, body: withoutRefusedBase(write).body ?? undefined,

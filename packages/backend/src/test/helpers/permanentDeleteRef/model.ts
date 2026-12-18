@@ -256,10 +256,22 @@ export function ended(S: State, c: Cell, v: Variant = SPEC): boolean {
   }
   return ds.has(itemKey(c.dot, c.unit));
 }
+/**
+ * 沒有值的副本（實作 `unit.ts` 的 `valueless`：一台留著標記、沒留值）。提案第 2.11 節沒有這一項；Lean 的 `Cell.valueless` 與
+ * `shadowed` 有：同一筆寫入（號碼、欄位、代、`saw` 相同）有值的那份在時，去掉沒有值的那份（實作 `maximalHeads` 留有值的）。
+ * 只有隨機對拍（leanDifferential.ts 的 `deliverKept`）做得出這種格；窮舉與性質測試不會碰到。
+ */
+export const VALUELESS = "\u0000valueless";
+const writeKey = (c: Cell): string => JSON.stringify([dotKey(c.dot), c.unit, c.gen, sorted(c.saw)]);
+
 /** `norm S = { S with cells := { c ∈ S.cells | ¬ superseded S c ∧ ¬ ended S c } }`。`lives` 與 `dismissals` 不正規化。 */
 export function norm(S: State, v: Variant = SPEC): State {
+  const valued = new Set([...S.cells.values()].filter((c) => c.val !== VALUELESS).map(writeKey));
   const cells = new Map<string, Cell>();
-  for (const [k, c] of S.cells) if (!superseded(S, c) && !ended(S, c, v)) cells.set(k, c);
+  for (const [k, c] of S.cells) {
+    if (c.val === VALUELESS && valued.has(writeKey(c))) continue;
+    if (!superseded(S, c) && !ended(S, c, v)) cells.set(k, c);
+  }
   return { ...S, cells };
 }
 

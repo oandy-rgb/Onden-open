@@ -1,4 +1,4 @@
-// The offline drawing download (syncEngine downloadDrawingsForOffline): a lean
+// The offline drawing download (dataSync.downloadDrawings): a lean
 // bootstrap leaves drawing values out, so when idle, online, visible and not
 // on Save-Data the device fetches the ones it has no copy of, in small
 // batches, and stops when it goes offline or hidden.
@@ -16,7 +16,7 @@ const apiMock = vi.fn();
 vi.mock("../lib/api", async (orig) => ({ ...await orig<typeof import("../lib/api")>(), api: (...a: unknown[]) => apiMock(...a) }));
 
 // Fresh module state per test (the download remembers a finished pass).
-let downloadDrawingsForOffline: typeof import("../lib/data/syncEngine").downloadDrawingsForOffline;
+let downloadDrawingsForOffline: typeof import("../lib/data").dataSync.downloadDrawings;
 let setOnline: typeof import("../lib/appStore").setOnline;
 
 const drawingsOf = (ids: string[]) => ids.map((id) => ({ node_id: id, key: "ink_data", value: `strokes of ${id}`, value_type: "text", is_inheritable: false, source: "explicit" }));
@@ -26,7 +26,7 @@ let visibility: DocumentVisibilityState;
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ downloadDrawingsForOffline } = await import("../lib/data/syncEngine"));
+  downloadDrawingsForOffline = (await import("../lib/data")).dataSync.downloadDrawings;
   const store = await import("../lib/appStore");
   setOnline = store.setOnline;
   store.resetAppState(); setOnline(true);

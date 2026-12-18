@@ -108,6 +108,24 @@ describe("local first, then the server", () => {
 });
 
 describe("background download for offline use", () => {
+  it("shares a stalled batch without making the selected note wait for it", async () => {
+    local.missing = [["00000000-0000-4000-8000-00000000000b"]];
+    let release!: () => void;
+    const batch = new Promise<void>((resolve) => { release = resolve; });
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === "/api/sync/bodies") { await batch; return { bodies: [] }; }
+      return { ...slim, markdown: "selected" };
+    });
+    const filling = downloadBodiesForOffline();
+    try {
+      await vi.waitFor(() => expect(apiMock.mock.calls[0]?.[0]).toBe("/api/sync/bodies"));
+      expect(downloadBodiesForOffline()).toBe(filling);
+      await hydrateNode("a");
+      expect(row().markdown).toBe("selected");
+      expect(local.saved).toHaveLength(0);
+    } finally { release(); await filling; }
+  });
+
   it("fetches missing bodies in batches and stores them locally", async () => {
     const [A, B, C] = ["a", "b", "c"].map((c) => `00000000-0000-4000-8000-00000000000${c}`);
     local.missing = [[A, B], [C]];

@@ -184,7 +184,8 @@
   一次儲存是一筆 `ATTRIBUTE_SET`，不開新事件類型或路由。輸入法組字中不存、不動作。
 - 圖片的 `src` 只認 `/api/media/<id>`，其他位址讀取時丟掉；圖片本體在墨水下面（`part="art"`），控制在墨水上面（`part="controls"`）且只在手形工具時出現。
 - **復原目標只有一處**（`lib/pageImages/undoTarget.ts`，按鈕與 ⌘Z 共用）：選著圖片且圖片層有步驟→圖片層；文字工具→文字框；手形→文字框有步驟給文字框，否則圖片層有步驟給圖片層，否則筆跡；其他工具一律筆跡。
-- 手寫分頁（`HandwritingPane`）目前沒有文字框與圖片層（`page_text`／`page_images` 的頁 key 會與手寫筆記的 `page` 互撞），所以沒有文字層時 `InkNodeView` 不顯示「文字」工具。
+- 手寫分頁（`HandwritingPane`，含 `NotePagesBook` 的 PDF 頁）也有文字框與圖片層：跟筆跡一起讀 `page_text`／`page_images`，用 `hooks/usePageLayerSources.ts` 做成與「內容」分頁同樣的來源交給 `InkNodeView`（一套接線，不另寫）；疊放一樣是 PDF 背景之上、筆跡之下。
+  拖進或貼上的圖片走同一個「插入」（`NotePagesSurface.insertImages`；檔案種類照 `lib/fileIntake` 的 into-pages）。例外：**沒有頁面清單**、而且「內容」是手寫頁（`ink_data` 是一頁）的筆記，分頁不顯示這兩層——兩邊的第一頁都是 `page`，會共用同一批文字框與圖片；這時 `InkNodeView` 沒有文字層，不顯示「文字」與「插入」。
 
 ## 手寫頁的引用一塊區域
 

@@ -1,7 +1,8 @@
 // Three groups for everything outside the data layer (A2, D6):
 //   dataSync  — keeping the on-device copy in step with the server: the sync
 //               engine (syncEngine.ts: boot, refresh, sync, lazy bodies,
-//               reconnect) and the write queue it drains;
+//               reconnect) and offline cache fills (offlineCacheSync.ts),
+//               plus the write queue it drains;
 //   localCopy — reads of the on-device copy itself (localDb): a local
 //               attribute, local search, the database file for backup;
 //   recovery  — writes that were not confirmed and wait for the person
@@ -15,6 +16,7 @@ import * as status from "./syncStatus";
 import * as store from "./storeOps";
 import * as membership from "./membershipReconcile";
 import * as engine from "./syncEngine";
+import * as cache from "./offlineCacheSync";
 import * as connectivity from "./connectivity";
 import * as local from "../localDb";
 
@@ -27,7 +29,7 @@ export const dataSync = {
   /** First load: cached paint, bootstrap, first sync. */
   get boot() { return engine.boot; },
   /** Fetch the drawings this device has no copy of (offline, folder export). */
-  get downloadDrawings() { return engine.downloadDrawingsForOffline; },
+  get downloadDrawings() { return cache.downloadDrawingsForOffline; },
   /** Browser back online; false = still unreachable, retry later. */
   get reconnect() { return engine.reconnect; },
   get wentOffline() { return engine.wentOffline; },
@@ -47,7 +49,7 @@ export const dataSync = {
   /** Max full bodies kept in memory during a slim session. */
   get HYDRATED_BODY_CAP() { return engine.HYDRATED_BODY_CAP; },
   /** Fill the on-device copy with bodies never opened (big workspaces). */
-  get downloadBodiesForOffline() { return engine.downloadBodiesForOffline; },
+  get downloadBodiesForOffline() { return cache.downloadBodiesForOffline; },
   /** SSE membership tick: gate now, reconcile once the burst settles. */
   get membershipChanged() { return engine.membershipChanged; },
   /** The live stream reopened: catch up (locks only if permissions changed). */

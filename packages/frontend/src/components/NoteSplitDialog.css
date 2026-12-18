@@ -1,0 +1,25 @@
+/* NoteSplitDialog: the preview of 「拆分…」. The card is ConfirmDialog's, a little wider for the list of parts. */
+.note-split-dialog { width: min(560px, 100%); display: flex; flex-direction: column; gap: var(--ac-space-4); max-height: 100%; }
+.note-split-dialog .confirm-dialog-title { margin: 0; }
+.note-split-dialog .confirm-dialog-actions { margin-top: var(--ac-space-2); flex-wrap: wrap; }
+.note-split-summary { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-ink); }
+.note-split-parts {
+  margin: 0;
+  padding: 0 0 0 var(--ac-space-8);
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  font-size: var(--ac-fs-small);
+  color: var(--ac-ink);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
+  border-bottom: var(--ac-border-thin) solid var(--ac-line);
+}
+.note-split-part { padding: var(--ac-space-2) var(--ac-space-2) var(--ac-space-2) 0; }
+.note-split-part-row { display: flex; align-items: baseline; gap: var(--ac-space-4); }
+.note-split-part-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-split-part-lines { flex: none; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
+.note-split-part-kept .note-split-part-title { color: var(--ac-muted); }
+.note-split-check { margin: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); line-height: var(--ac-lh-ui); }
+.note-split-check p { margin: 0; }
+.note-split-check ul { margin: var(--ac-space-2) 0 0; padding-left: var(--ac-space-8); }
+.note-split-check-warn { color: var(--ac-ink); }

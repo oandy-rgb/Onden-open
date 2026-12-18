@@ -67,6 +67,18 @@ export const EYES = `(() => {
   const now = () => performance.now();
   const eyes = { sheets: {}, canvases: new Set(), drawn: [], shownLog: [], released: 0, peakPixels: 0 };
   window.__eyes = eyes;
+  window.__pdfTiming = { start: 0, events: [] }; // performance.now() counts from navigation, including the document request.
+  const timingEvent = (name) => { if (!window.__pdfTiming.events.some((e) => e.name === name)) window.__pdfTiming.events.push({ name, t: Math.round(performance.now() - window.__pdfTiming.start) }); };
+  const firstPage = new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => {
+    if (n.nodeType !== 1) return;
+    if (n.matches('.pagebook-scroll') || n.querySelector('.pagebook-scroll')) timingEvent("pagebook-mounted");
+    if (n.matches?.('[data-pdf-page="1"]') || n.querySelector?.('[data-pdf-page="1"]')) timingEvent("page-sheet");
+    if (n.tagName === "CANVAS" && r.target.classList?.contains("pdf-page-canvas") && r.target.closest('[data-pdf-page="1"]')) {
+      timingEvent("page-picture");
+      firstPage.disconnect();
+    }
+  })));
+  firstPage.observe(document, { childList: true, subtree: true });
   const born = new WeakMap();
   const create = Document.prototype.createElement;
   Document.prototype.createElement = function (tag, ...rest) {
@@ -119,11 +131,10 @@ export const EYES = `(() => {
 })();`;
 
 /** Open the browser app on a tablet window (`s9`: the owner's tablet as measured on it, 1204 × 714 at 2.125; `engine` "mobile-chrome": Pixel 5's window, touch and pixel ratio instead; `wide`: the note list and the side panel closed, so a page is as wide as the window) with a fresh database, a PDF note of `pdf` in it, and the eyes. */
-export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine = "chromium", wide = false, s9 = false }) {
+export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine = "chromium", wide = false, s9 = false, measureBoot = false }) {
   const browser = await playwright.chromium.launch({ args: ["--enable-precise-memory-info"] });
-  // The browser build (vite.browser.config.ts FROM_PUBLIC) does not carry public/pdf.worker.min.mjs, so a PDF cannot open there as built;
-  // the static server hands the worker in from public/ instead (reported in the PR, not changed here).
-  const site = await serve(resolve(here, "../..", dir), {
+  // Historical scroll builds lacked the worker. Boot measurements must use the actual build.
+  const site = await serve(resolve(here, "../..", dir), measureBoot ? {} : {
     handle: async (request, response, path) => {
       if (path !== "/pdf.worker.min.mjs") return false;
       response.writeHead(200, { "content-type": "text/javascript" });
@@ -150,6 +161,31 @@ export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine =
   }, { bytes: Buffer.from(pdf).toString('base64') });
   if (made.status >= 300 || made.upload >= 300) throw new Error(`could not make the PDF note: ${JSON.stringify(made)}`);
   await waitSaved(page);
+  if (measureBoot) await page.addInitScript((id) => {
+    // The browser build sends both SQL.js RPCs and API requests to workers.
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (msg, ...args) {
+      const path = msg?.t === "request" ? msg.path.split("?")[0] : undefined;
+      const surface = path === `/api/nodes/${id}/attributes` && new URLSearchParams(msg.path.split("?")[1]).get("keys")?.split(",").includes("pdf_url");
+      const name = msg?.op ?? (surface ? "selected-attributes" : path);
+      if (["initLocalDb", "loadBootstrapList", "getPendingWrites", "loadBootstrapRelations", "/api/bootstrap", "selected-attributes"].includes(name)) {
+        const events = window.__pdfTiming.events;
+        events.push({ name: name + ":start", t: Math.round(performance.now()) });
+        const requestId = msg.id;
+        const receive = ({ data }) => {
+          if (data?.id !== requestId || (path && data.t !== "end" && data.t !== "failed")) return;
+          this.removeEventListener("message", receive);
+          events.push({ name: name + (data.t === "failed" || data.ok === false ? ":failed" : ":end"), t: Math.round(performance.now()) });
+        };
+        this.addEventListener("message", receive);
+      }
+      return post.call(this, msg, ...args);
+    };
+  }, made.id);
+  // The scroll-only probes keep their original unthrottled setup.
+  const cdp = await context.newCDPSession(page);
+  const throttle = () => cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
+  if (measureBoot) await throttle();
   await page.goto(`${site.base}/?node=${made.id}`);
   await page.waitForSelector(".pagebook-scroll [data-pdf-page]", { timeout: 60_000 });
   if (wide) {
@@ -159,8 +195,7 @@ export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine =
     }
     await page.waitForFunction(() => document.querySelector(".pagebook-scroll").clientWidth > 1100);
   }
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
+  if (!measureBoot) await throttle();
   await page.evaluate(() => window.__eyes.watch());
   return { browser, site, context, page, cdp, errors, close: async () => { await browser.close(); site.close(); } };
 }

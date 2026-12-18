@@ -179,7 +179,14 @@ async function startClient(who: Who, world: World): Promise<Client> {
   // The page's account: it scopes the local copy and rides on every request (X-Onden-Expected-User).
   const account = await import(/* @vite-ignore */ frontend("lib/accountStorage.ts")) as { bindAccountStorage: (userId: string, serverUrl: string) => boolean };
   account.bindAccountStorage(h.actor, "");
-  const engine = await import(/* @vite-ignore */ frontend("lib/data/syncEngine.ts")) as Engine;
+  const syncEngine = await import(/* @vite-ignore */ frontend("lib/data/syncEngine.ts")) as Omit<Engine, "downloadDrawingsForOffline">;
+  const offlineCache = await import(/* @vite-ignore */ frontend("lib/data/offlineCacheSync.ts")) as Pick<Engine, "downloadDrawingsForOffline">;
+  const engine: Engine = {
+    boot: syncEngine.boot,
+    refresh: syncEngine.refresh,
+    sync: syncEngine.sync,
+    downloadDrawingsForOffline: offlineCache.downloadDrawingsForOffline,
+  };
   const store = await import(/* @vite-ignore */ frontend("lib/appStore.ts")) as { getAppState: () => AppState };
   const localDb = await import(/* @vite-ignore */ frontend("lib/localDb.ts")) as { exportDatabase: () => Promise<Blob>; getLastEventId: () => Promise<number>; removeNode: (id: string) => Promise<void> };
   return { engine, state: store.getAppState, exportMirror: localDb.exportDatabase, cursor: localDb.getLastEventId, localDb };

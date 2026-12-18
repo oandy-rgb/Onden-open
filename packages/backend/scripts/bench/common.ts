@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { portableMigrationSql } from "../../src/dbMigrations.js";
 import { assertDisposableDatabase } from "../../../../scripts/lib/disposableDb.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,24 +28,30 @@ export type SchemaSkips = { extensions: string[]; objects: string[] };
 
 /** What the stripped schema leaves out, listed in the PR body and bench-results.json. */
 export const SCHEMA_SKIPS: SchemaSkips = {
-  extensions: ["pgroonga", "vector"],
+  extensions: ["pgroonga", "vector", "pg_stat_statements"],
   objects: [
-    "index content_nodes_pgroonga_idx",
+    "every pgroonga index (content_nodes_pgroonga_idx, node_attributes_pdf_text_pgroonga_idx, …)",
     "index node_embeddings_hnsw",
     "node_embeddings.embedding stored as real[] instead of vector(384)",
     "SET transaction_timeout (Postgres 17 setting)",
   ],
 };
 
-/** db/schema.sql without what a plain Postgres 16 cannot load. */
-export async function strippedSchemaSql(): Promise<string> {
-  const text = await readFile(SCHEMA_PATH, "utf-8");
-  return text.split("\n").filter((line) => !line.startsWith("\\") && !line.includes("transaction_timeout")).join("\n")
-    .replace(/CREATE EXTENSION IF NOT EXISTS (pgroonga|vector) [^;]*;/g, "")
-    .replace(/COMMENT ON EXTENSION (pgroonga|vector) [^;]*;/g, "")
-    .replace(/CREATE INDEX content_nodes_pgroonga_idx[^;]*;/, "")
+/** db/schema.sql without what a plain Postgres 16 cannot load. pgroonga (the extension and every index on it) goes
+ *  through the same portableMigrationSql the PGlite migrations and the test databases use, so an index a new migration
+ *  adds is dropped here too; what is left below is only what that function keeps on purpose (vector, which PGlite has)
+ *  and what a dump carries that migrations do not (psql meta-commands, a Postgres 17 setting). */
+export function stripSchemaSql(text: string): string {
+  return portableMigrationSql(text)
+    .split("\n").filter((line) => !line.startsWith("\\") && !line.includes("transaction_timeout")).join("\n")
+    .replace(/CREATE EXTENSION IF NOT EXISTS vector [^;]*;/g, "")
+    .replace(/COMMENT ON EXTENSION (age|pgroonga|pg_stat_statements|vector) [^;]*;/g, "")
     .replace(/CREATE INDEX node_embeddings_hnsw[^;]*;/, "")
     .replace(/public\.vector\(384\)/g, "real[]");
+}
+
+export async function strippedSchemaSql(): Promise<string> {
+  return stripSchemaSql(await readFile(SCHEMA_PATH, "utf-8"));
 }
 
 function withDatabase(url: string, name: string): string {

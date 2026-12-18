@@ -4,7 +4,7 @@
 //
 //   belongs to the note   `_import_*` (where an Obsidian import found it: without
 //                         it a second import adds the note again), `_pinned`,
-//                         `_color`, `_captured`, `_tpl_origin`, and an article's
+//                         `_color`, `_captured`, `_split_hint_off`, `_tpl_origin`, and an article's
 //                         own `_rss_guid` / `_rss_url` / `_rss_published_at`.
 //                         Every restore writes them back.
 //   published             `_published`. 「不發布」 ('false') is what keeps a note off the
@@ -31,13 +31,14 @@
 //                         by a module that writes them again.
 
 import { isCalendarDay, isClockTime, isSystemAttr, parseRecur, TASK_STATUSES } from "@onden/markdown";
+import { SPLIT_HINT_OFF_ATTR } from "@onden/markdown/note-split";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { recordAttributeChange } from "./attributeChange.js";
 import { PUBLISHED_KEY, isKeptOffSite, keptOffFromSource, isValidSystemAttributeValue, isWritableAttributeKey } from "./systemAttributes.js";
 import { setNodeAttribute } from "./attributeWrites.js";
 
-const NOTE_OWN_KEYS = new Set(["_pinned", "_color", "_captured", "_tpl_origin", "_rss_guid", "_rss_url", "_rss_published_at"]);
+const NOTE_OWN_KEYS = new Set(["_pinned", "_color", "_captured", SPLIT_HINT_OFF_ATTR, "_tpl_origin", "_rss_guid", "_rss_url", "_rss_published_at"]);
 const PERSON_KEYS = new Set(["_review_state", "_rss_source", "_rss_kind"]);
 
 export type SystemAttrClass = "note" | "published" | "person" | "task" | "never";

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { decodeNotePages, insertBlankPage, notePagesFiles, encodeNotePages, mergeNotePages, removeNotePage, type NotePages } from "@onden/markdown/note-pages";
 import { noteDoc, type InkPages } from "@onden/markdown/ink";
 import InkNodeView, { type NotePagesSurface, type PageBookApi } from "../../components/InkNodeView";
+import type { PageImagesSource } from "../../lib/pageImages";
+import type { PageTextSource } from "../../lib/pageText";
 import { MARK_TOOL, PdfMarkLayer, PdfPageBackground, usePdfDocument, usePdfPageShapes, type LoadedPdf } from "../../components/pdf";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { saveNotePages, writeErrors, type InkSaveOptions } from "../../lib/data";
@@ -28,6 +30,12 @@ type Props = {
   /** 「＋ 新增一頁」: the host opens its sheet. `after`: the page the new ones go after ("end": the last), `number` that page's
    *  number as the person sees it; `blank` adds a blank page there; `list`/`listValue` the list as this book has it now. */
   onAddPages: (place: { after: string | "end"; number: number | null; blank: () => void; list: NotePages; listValue: string }) => void;
+  /** The note's text boxes and pictures, as the host read them (hooks/usePageLayerSources): drawn over the PDF page, under the strokes,
+   *  as on every page surface. */
+  pageText?: PageTextSource;
+  pageImages?: PageImagesSource;
+  /** The surface, for the host too (a picture dropped or pasted on the tab). */
+  onSurfaceReady?: (surface: NotePagesSurface) => void;
 };
 
 type Opened = { state: FileState; pdf: LoadedPdf | null };
@@ -43,7 +51,7 @@ function PdfFile({ file, onOpened }: { file: string; onOpened: (file: string, op
   return null;
 }
 
-export default function NotePagesBook({ nodeId, list: initialList, listValue, stored, readOnly, readOnlyNotice, save, online, onAddPages }: Props) {
+export default function NotePagesBook({ nodeId, list: initialList, listValue, stored, readOnly, readOnlyNotice, save, online, onAddPages, pageText, pageImages, onSurfaceReady: hostSurfaceReady }: Props) {
   const t = useT();
   const [list, setList] = useState(initialList);
   const listValueRef = useRef(listValue);
@@ -64,7 +72,7 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
     if (doc && !readOnly) save(doc, options);
   };
   const surface = useRef<NotePagesSurface | null>(null);
-  const onSurfaceReady = useCallback((ready: NotePagesSurface) => { surface.current = ready; }, []);
+  const onSurfaceReady = useCallback((ready: NotePagesSurface) => { surface.current = ready; hostSurfaceReady?.(ready); }, [hostSurfaceReady]);
   const listRef = useRef(list);
   listRef.current = list;
   /** Every change of the list: written first (from the base this book has, so the server merges another device's change in), then
@@ -171,6 +179,8 @@ export default function NotePagesBook({ nodeId, list: initialList, listValue, st
           readOnly={readOnly}
           readOnlyNotice={readOnlyNotice}
           nodeId={nodeId}
+          pageText={pageText}
+          pageImages={pageImages}
           pageSizes={book.sizes}
           pageActions={pageActions}
           onSurfaceReady={onSurfaceReady}

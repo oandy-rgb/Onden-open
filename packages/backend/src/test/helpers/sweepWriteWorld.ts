@@ -357,7 +357,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   }
   if (need.has("block")) {
     const tagName = "review"; // the review module's own word: the paragraph is a card (its own reference)
-    const blockNote = (await createNote({ ...common, title: c("BlockNote"), markdown: `${c("BlockPara")} a paragraph on its own {${tagName}}\n\nsecond ${c("BlockPara2")}` })).node.id as string;
+    const blockNote = (await createNote({ ...common, title: c("BlockNote"), markdown: `${c("BlockPara")} a paragraph on its own {${tagName}}\n\nsecond ${c("BlockPara2")}\n\n## Part A\n\nalpha\n\n## Part B\n\nbeta` })).node.id as string;
     o.block = (await q<{ id: string }>(`SELECT id::text FROM block_nodes WHERE workspace_id = $1 AND note_id = $2 ORDER BY created_at LIMIT 1`, [ws, blockNote])).rows[0]?.id ?? "";
     if (!o.block) throw new Error("sweep: the tagged paragraph made no block node");
     const saved = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [blockNote])).rows[0]!.markdown;

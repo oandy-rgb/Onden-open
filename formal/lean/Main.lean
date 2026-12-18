@@ -7,11 +7,15 @@
   { "steps": [
       { "op": "create",  "at": "甲", "fields": [["title", "x"]] },
       { "op": "write",   "at": "甲", "unit": "title", "val": "a" },
+      { "op": "clear",   "at": "甲", "unit": "title" },
       { "op": "purge",   "at": "甲" },
       { "op": "dismiss", "at": "乙", "cells": [{ "origin": "丙", "seq": 1, "unit": "title" }] },
       { "op": "deliver", "from": "甲", "to": "乙" },
       { "op": "deliverPart", "from": "甲", "to": "乙",
-        "items": [{ "origin": "甲", "seq": 2, "unit": "title" }, { "origin": "甲", "seq": 1, "unit": "*" }] } ] }
+        "items": [{ "origin": "甲", "seq": 2, "unit": "title" }, { "origin": "甲", "seq": 1, "unit": "*" }] },
+      { "op": "deliverKept", "from": "甲", "to": "乙", "items": [{ "origin": "甲", "seq": 2, "unit": "title" }] } ] }
+`clear` 清空一個欄位（一筆普通寫入，`deleted`）。`deliverKept` 送挑出的格的**沒有值的副本**（`Sys.deliverKept`，`PStep.kept`）。
+清空與沒有值的副本，值都印成 `null`。
 `dismiss` 的格必須在那一台的救回清單裡（`recover` 在這一列加的東西相同）。
 前提不成立（例如對已存在的列 `create`）時輸出 `{"error": ...}`、結束碼 1。
 
@@ -71,7 +75,12 @@ def step (w : World) (j : Json) : Except String World := do
     let u ← str j "unit"
     let v ← str j "val"
     if !alive (life (w.get n)) then throw s!"write：{n} 這一列不存在"
-    pure (w.localOp n (fun S d => writeN S d u v))
+    pure (w.localOp n (fun S d => writeN S d u ⟨v, false⟩ false))
+  | "clear" =>
+    let n ← str j "at"
+    let u ← str j "unit"
+    if !alive (life (w.get n)) then throw s!"clear：{n} 這一列不存在"
+    pure (w.localOp n (fun S d => writeN S d u ⟨"", true⟩ false))
   | "purge" =>
     let n ← str j "at"
     if !alive (life (w.get n)) then throw s!"purge：{n} 這一列不存在"
@@ -99,6 +108,13 @@ def step (w : World) (j : Json) : Except String World := do
     let items ← refs.mapM fun r => do
       pure ((⟨← str r "origin", ← nat r "seq"⟩ : Dot), ← str r "unit")
     pure (w.touch (w.sys.deliverPart dst (pickItems items (w.sys.R src))) dst)
+  | "deliverKept" =>
+    let src ← str j "from"
+    let dst ← str j "to"
+    let refs ← j.getObjValAs? (List Json) "items"
+    let items ← refs.mapM fun r => do
+      pure ((⟨← str r "origin", ← nat r "seq"⟩ : Dot), ← str r "unit")
+    pure (w.touch (w.sys.deliverKept dst (pickItems items (w.sys.R src))) dst)
   | other => throw s!"不認得的操作：{other}"
 
 def cellLe (a b : Cell) : Bool :=
@@ -107,12 +123,16 @@ def cellLe (a b : Cell) : Bool :=
 
 def tidy (cs : List Cell) : List Cell := (cs.eraseDups).mergeSort cellLe
 
+/-- 印出的值：清空（墓碑）印 `null`，沒有值的副本印 `?`。兩者分開印，對拍才分得出「把清空的格做成沒有值的副本」
+（實作與參考模型用同樣的兩個字）。 -/
+def valOut (c : Cell) : String := if c.deleted then "null" else if c.valueless then "?" else c.val
+
 def cellJson (c : Cell) : Json :=
   Json.mkObj [("origin", c.dot.origin), ("seq", c.dot.seq), ("unit", c.unit), ("gen", c.gen),
-    ("val", c.val)]
+    ("val", valOut c)]
 
 def headJson (c : Cell) : Json :=
-  Json.mkObj [("origin", c.dot.origin), ("seq", c.dot.seq), ("val", c.val)]
+  Json.mkObj [("origin", c.dot.origin), ("seq", c.dot.seq), ("val", valOut c)]
 
 def viewJson (S : State) : Json :=
   let units := ((norm S).cells.map (·.unit)).eraseDups.mergeSort (· ≤ ·)

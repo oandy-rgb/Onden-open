@@ -455,3 +455,14 @@ export {
   type WorkspaceQuery, type QuerySource, type QueryFilter, type QuerySort, type QueryPage, type QueryProblem,
   type ViewQueryConfig, type QueryBlockBody,
 } from "./workspaceQuery.js";
+
+// 「拆成幾則」 (noteSplit.ts): the app shows the hint and the server keeps the mark.
+/** The size (characters, as String#length counts) from which a note is offered 「拆成幾則」. Typing in the editor
+ *  stays smooth well past BLOCK_PARSE_MAX (32k, blocks.ts) since the editor only draws what is on screen, but every save
+ *  carries and diffs the whole text and the outline, backlinks and search re-read it; at about 200k characters
+ *  (roughly a 300-page book's chapter, ~4,000 lines of notes) a save on a phone starts to be felt. Ten times
+ *  smaller than the hard cap (NODE_MARKDOWN_MAX, 2M), which is never a reason to stop writing. */
+export const NOTE_SPLIT_SUGGEST_CHARS = 200_000;
+
+/** The note attribute that turns the hint off for that note (on every device: it rides with the note). */
+export const SPLIT_HINT_OFF_ATTR = "_split_hint_off";

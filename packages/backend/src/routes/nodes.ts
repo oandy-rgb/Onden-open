@@ -35,6 +35,7 @@ import { purgeDeleted, purgePreview, trashNodeWithTaskLine, undeleteNodeWithTask
 import { CodedStatusError } from "../statusError.js";
 import { promoteNode } from "../services/nodePromote.js";
 import { expandChildNote, moveBlockToChildNote, moveSelectionToChildNote, type BlockChildResult } from "../services/blockChildNote.js";
+import { previewSplit, splitNote } from "../services/noteSplit.js";
 import { recordAttributeChange } from "../services/attributeChange.js";
 import { createNote, isNoteIdTaken, NoteCreateError } from "../services/noteCreate.js";
 import { exportedSingleNoteFile } from "../services/exportZip.js";
@@ -252,6 +253,31 @@ router.post("/:id/expand-child", async (c) => {
     noteId: z.string().uuid().parse(c.req.param("id")), childId: input.child_id,
   });
   return c.json(childOperationBody(result));
+});
+
+// 「拆成幾則」 (services/noteSplit.ts): the note cut into child notes as one restorable event. `dry_run` answers
+// what the cut makes and what is in the way, writing nothing; the same body without it does the split, or is
+// refused with the same blockers (409 `split_blocked`). `body_hash` is the SHA-256 of the text previewed.
+const splitBody = z.object({
+  by: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("heading"), level: z.union([z.literal(1), z.literal(2)]) }).strict(),
+    z.object({ kind: z.literal("lines"), size: z.number().int().min(100).max(20_000) }).strict(),
+  ]),
+  keep: z.enum(["toc", "first"]),
+  body_hash: z.string().regex(/^[0-9a-f]{64}$/),
+  numbered_title: z.string().max(100).optional(),
+  dry_run: z.boolean().optional(),
+}).strict();
+
+router.post("/:id/split", async (c) => {
+  const input = splitBody.parse(await readJsonBody(c));
+  const split = {
+    workspaceId: await getWorkspaceId(), actor: requireActor(c.get("actor")), noteId: uuidParam(c, "id"),
+    by: input.by, keep: input.keep, bodyHash: input.body_hash, numberedTitle: input.numbered_title,
+  };
+  if (input.dry_run) return c.json(await previewSplit(split));
+  const result = await splitNote(split);
+  return c.json({ note: result.note, child_ids: result.childIds, event_id: result.eventId });
 });
 
 router.post("/:id/promote", async (c) => {

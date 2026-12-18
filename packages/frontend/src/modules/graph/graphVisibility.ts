@@ -2,10 +2,11 @@
 // them. The one place for it: the graph page and the 「完整關係」 view both go
 // through AllCardsGraph, which calls this, so they never keep two rules.
 //
-// Default: every note is drawn, linked or not (an unlinked note is still a note
-// the person made); a tag with no note (and no tag under it) is left out.
-// 「顯示」 can hide the unlinked notes, or bring the empty tags back. System machinery
-// and module tags (#task, #page, …) are never drawn: they are the app's own, not the person's (decisions-modules.md).
+// Default: every note, linked or not (the page says it shows all notes; the layout
+// puts the unlinked ones on a ring). A tag with no note (and no tag under it) is left
+// out. 「顯示」 can hide the unlinked notes or bring the empty tags back. System
+// machinery and module tags (#task, #page, …) are never drawn: they are the app's own,
+// not the person's (decisions-modules.md).
 
 import type { ContentNode, NodeEdge, Tag } from "../../lib/api";
 import { drawsInGraph, TAG_LINK_KIND } from "../../lib/edgeKinds";
@@ -90,7 +91,9 @@ export function graphView(
   const lines = graphLines(withoutEmpty, edges, tags);
   const counts = lineCounts(lines);
   const isolated = new Set(withoutEmpty.filter((n) => !isTag(n) && !counts.get(n.id) && n.id !== options.keepId));
-  const shownNodes = show.isolatedNotes ? withoutEmpty : withoutEmpty.filter((n) => !isolated.has(n));
+  const linked = withoutEmpty.filter((n) => !isolated.has(n));
+  // Linked first: the node cap (graphCap) keeps the first ones in order, so past it the loose notes are what is cut.
+  const shownNodes = show.isolatedNotes ? [...linked, ...withoutEmpty.filter((n) => isolated.has(n))] : linked;
   return {
     nodes: shownNodes,
     lines,

@@ -35,6 +35,7 @@ import "./TagsPanel.css";
 import { noteDoc, notePages, type InkPages, decodeInk } from "@onden/markdown/ink";
 import { useInkSurfaceSaver } from "../lib/ink";
 import { useDrawingRestoreSerial } from "../hooks/useDrawingRestoreSerial";
+import { PAGE_LAYER_ATTRS, usePageLayerSources } from "../hooks/usePageLayerSources";
 import { readPdfInk, type InkMultiPageDoc } from "../lib/pdf";
 import { makeNoteFromFile, embedMarkdown, goesIntoNote, newNoteResult } from "../lib/fileIntake";
 import { useAiEnabled, useModuleFilter, useModuleStatus } from "../hooks/useModuleFilter";
@@ -63,6 +64,7 @@ import { CONTENT_TAB } from "../lib/viewTabs";
 import { addToast, getAppState, useLineWords, useTagRows } from "../lib/appStore";
 
 import { ellipsize } from "@onden/markdown";
+import { NOTE_SPLIT_SUGGEST_CHARS } from "@onden/markdown/contract";
 import { Segmented, TextArea, Pressable, layerClass } from "./ui";
 import { isImeComposing } from "../lib/keys";
 import { isPlaceholderTitle } from "../lib/noteLabel";
@@ -73,6 +75,8 @@ import { randomUUID } from "../lib/uuid";
 import { nodeIndexOf } from "../lib/nodeIndex";
 const OverviewPreview = lazyWithReload(() => import("./OverviewPreview"));
 const BlockCitationsMenu = lazyWithReload(() => import("./BlockCitationsMenu"));
+// Only a very large note shows it (NOTE_SPLIT_SUGGEST_CHARS): its code waits until one does.
+const NoteSplitHint = lazyWithReload(() => import("./NoteSplitHint"));
 const PdfNodeView = lazyWithReload(() => import("./PdfNodeView"));
 const InkNodeView = lazyWithReload(() => import("./InkNodeView"));
 const NoteEdgeOutline = lazyWithReload(() => import("./NoteEdgeOutline"));
@@ -420,14 +424,7 @@ export default function OverviewEditor({
   const inkPages = surface?.ink?.pages ?? null;
   const inkReadOnly = !!surface?.inkReadOnly;
   const viewOnlyInkNotice = t("You can read this note but not change it, so this opens read-only.");
-  const pageText = useMemo(
-    () => (surface ? { nodeId: surface.nodeId, initial: surface.pageText } : undefined),
-    [surface?.nodeId, surface?.pageText], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-  const pageImages = useMemo(
-    () => (surface ? { nodeId: surface.nodeId, initial: surface.pageImages } : undefined),
-    [surface?.nodeId, surface?.pageImages], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const { pageText, pageImages } = usePageLayerSources(surface);
   const updateSurface = useCallback((nodeId: string, change: Partial<LoadedSurface>) => {
     setLoaded((current) => current?.nodeId === nodeId ? { ...current, ...change } : current);
   }, []);
@@ -447,7 +444,7 @@ export default function OverviewEditor({
       // copy over strokes drawn offline) or when the network is unavailable.
       // pdf_annotations is read only for PDFs saved before their highlights
       // moved into the ink_data envelope (decodePdfInk folds it in).
-      const values = await loadInkAttributes(nodeId, ["pdf_url", "pdf_annotations", "ink_data", "page_text", "page_images"] as const);
+      const values = await loadInkAttributes(nodeId, ["pdf_url", "pdf_annotations", "ink_data", ...PAGE_LAYER_ATTRS] as const);
       try {
         if (cancelled) return;
         const next: LoadedSurface = { nodeId, pdfUrl: values.pdf_url, pdfInk: null, ink: null, inkReadOnly: false, pageText: values.page_text, pageImages: values.page_images };
@@ -704,6 +701,7 @@ export default function OverviewEditor({
           </div>
 
           <NoteDecisions nodeId={node.id} onOpenNode={onSelectNode} />
+          {showsText && canEdit && draft.length >= NOTE_SPLIT_SUGGEST_CHARS && <Suspense fallback={null}><NoteSplitHint node={node} size={draft.length} /></Suspense>}
           {showsText && <Suspense fallback={null}><NoteEdgeOutline nodeId={node.id} markdown={settledDraft} /></Suspense>}
 
           {/* doc 09 #4 — the applied class-tag schema fields pinned as compact

@@ -360,7 +360,7 @@
       "packages/frontend/src/lib/data/patchedBody.ts": ["MIN_PATCH_UNITS"],
       "packages/frontend/src/lib/data/pointerWriter.ts": ["PinOutcome"],
       "packages/frontend/src/lib/data/propertyWriter.ts": ["PropertyOptions"],
-      "packages/frontend/src/lib/data/syncEngine.ts": ["DrawingDownloadResult", "FULL_REFRESH_MAX_AGE_MS", "SyncResult", "__idleSyncEngineForTests", "__resetSyncEngineForTests", "bootstrapMembershipStale", "refreshMeta"],
+      "packages/frontend/src/lib/data/syncEngine.ts": ["FULL_REFRESH_MAX_AGE_MS", "SyncResult", "__idleSyncEngineForTests", "__resetSyncEngineForTests", "bootstrapMembershipStale", "refreshMeta"],
       "packages/frontend/src/lib/data/syncStatus.ts": ["getPendingStuck"],
       "packages/frontend/src/lib/data/tagConfigWriter.ts": ["TagConfigSaveResult"],
       "packages/frontend/src/lib/data/tagPaths.ts": ["ResolvedTagPaths"],

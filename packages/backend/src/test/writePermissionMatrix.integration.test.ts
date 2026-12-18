@@ -258,6 +258,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/nodes/:id/block-links": json(() => ({ source_note_id: "00000000-0000-4000-8000-000000000000", at: 0, seen_text: "wpm" })),
   "POST /api/nodes/:id/block-anchors/:anchorId/confirm": json(() => ({})),
   "POST /api/nodes/:id/expand-child": json(() => ({ child_id: "00000000-0000-4000-8000-000000000000" })),
+  "POST /api/nodes/:id/split": json(() => ({ by: { kind: "heading", level: 2 }, keep: "toc", body_hash: "0".repeat(64) })),
   "POST /api/nodes/:id/paragraphs/:blockId/reassign": json(() => ({ at: 0, body_hash: "0".repeat(64) })),
   "POST /api/nodes/:id/duplicate": none,
   "POST /api/nodes/:id/export-preview": json(() => ({ title: "wpm", markdown: "wpm" })),

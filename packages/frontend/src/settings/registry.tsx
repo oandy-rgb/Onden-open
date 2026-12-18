@@ -11,7 +11,8 @@ import { chooseLocalBackupFolder, switchToBrowserStorage } from "../lib/localBac
 import { getLaunchPreference } from "../lib/launchPreference";
 import { PREFS, setPref } from "../lib/prefs";
 import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
-import { devicesListHere, joinScreenHere, useStorageStepOwed, writeErrors } from "../lib/data";
+import { useStorageStepOwed, writeErrors } from "../lib/data";
+import { devicesRow, joinRow } from "./deviceRows";
 import { installTagPack } from "../lib/moduleLibrary";
 import { BUILT_IN_SETTINGS } from "../modules";
 import { getLocalePref, setLocalePref, t, useT, type LocalePref } from "../lib/i18n";
@@ -590,10 +591,9 @@ export const SETTINGS: SettingDef[] = [
     section: "Backup and export",
     label: "",
     keywords: ["join your devices", "devices", "server", "sync", "加入我的裝置", "我的裝置", "伺服器", "同步"],
-    show: () => joinScreenHere(),
+    ...joinRow,
     ownerOnly: true,
     type: "custom",
-    component: lazyWithReload(() => import("./JoinDevicesSetting").then((m) => ({ default: m.JoinDevicesSetting }))),
   },
   {
     // The owner's list of devices on the server's page. Not listed where the server has no such list (the feature switched off) or in the desktop app (its
@@ -604,10 +604,9 @@ export const SETTINGS: SettingDef[] = [
     label: "",
     keywords: ["my devices", "devices", "remove device", "sync", "我的裝置", "裝置", "移除", "同步"],
     // the server's list, or on one of the owner's devices the same list asked through it (settings/MyDevicesSetting.tsx)
-    show: () => devicesListHere() || hostCan("deviceSync"),
+    ...devicesRow,
     ownerOnly: true,
     type: "custom",
-    component: lazyWithReload(() => import("./MyDevicesSetting").then((m) => ({ default: m.MyDevicesSetting }))),
   },
   {
     id: "data.export",

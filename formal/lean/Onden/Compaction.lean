@@ -48,13 +48,15 @@ def SameView (S T : State) : Prop :=
 /-- 狀態相同（元素相同），檢視就相同。 -/
 theorem sameView_of_same {S T : State} (h : S ≈ₛ T) : SameView S T := by
   have hl := life_congr h
+  have hl2 := life2_congr h
   have hn := norm_congr h
   have hdead : ∀ g, dead S g ↔ dead T g := fun g => by unfold dead; rw [hl]
+  have hdead2 : ∀ g, dead2 S g ↔ dead2 T g := fun g => by unfold dead2; rw [hl2]
   refine ⟨by unfold existsNow; rw [hl], by unfold currentGen; rw [hl], fun u c => ?_, fun c => ?_,
     fun c => ?_⟩
-  · simp only [heads, currentGen, List.mem_filter, hl, hn.2.1 c]
-  · simp only [rescue, List.mem_filter, hn.2.1 c, decide_eq_true_eq, hdead]
-  · simp only [pending, currentGen, List.mem_filter, hl, hn.2.1 c]
+  · simp only [heads, currentGen, currentGen2, List.mem_filter, hl, hl2, hn.2.1 c]
+  · simp only [rescue, List.mem_filter, hn.2.1 c, decide_eq_true_eq, hdead, hdead2]
+  · simp only [pending, currentGen, currentGen2, List.mem_filter, hl, hl2, hn.2.1 c]
 
 /-! ## 性質 7a -/
 
@@ -105,8 +107,10 @@ theorem receive_uncompacted_view {σ : Sys} (h : Reachable σ) (F : Frontier) (n
 
 /-! ## 壓實 -/
 
-/-- 一次刪除或建立穩定了：自己的號碼與看過的號碼都 ≤ F。 -/
-def stableLife (F : Frontier) (e : LifeEvent) : Prop := below F e.dot ∧ ∀ p ∈ e.seen, below F p.1
+/-- 一次刪除或建立穩定了：自己的號碼與看過的號碼都 ≤ F。只對**這一列自己的**生命事件（`life2 = 0`）：
+第二則筆記的生命事件在第二則筆記自己那一列壓實，這一列的狀態不丟它們（模型裡沒有第二則筆記那一列的壓實）。 -/
+def stableLife (F : Frontier) (e : LifeEvent) : Prop :=
+  e.life2 = 0 ∧ below F e.dot ∧ ∀ p ∈ e.seen, below F p.1
 instance (F : Frontier) (e : LifeEvent) : Decidable (stableLife F e) := by
   unfold stableLife; infer_instance
 
@@ -133,7 +137,7 @@ def CState.plain (S : State) : CState := ⟨S, 0, fun _ => 0⟩
 /-- 留下的代數在檢視裡的樣子：一個號碼沒有意義（`seq = 0`，真的寫入從 1 起）的紀錄。 -/
 def floorDot : Dot := ⟨"", 0⟩
 
-def withFloor (S : State) (l : Nat) : State := { S with lives := ⟨floorDot, l, [], 0⟩ :: S.lives }
+def withFloor (S : State) (l : Nat) : State := { S with lives := ⟨floorDot, l, 0, [], 0⟩ :: S.lives }
 
 /-- 給檢視用的狀態。 -/
 def CState.view (C : CState) : State := withFloor C.st C.keptLife
@@ -163,10 +167,15 @@ inductive KStep (K : List Node) : Sys → Sys → Prop
   | create (σ : Sys) (n : Node) (fields : List (UnitName × Val)) : n ∈ K →
       ¬ alive (life (σ.st n)) → (fields.map Prod.fst).Nodup →
       KStep K σ (σ.localOp n (createN (σ.st n) (σ.newDot n) fields))
-  | write (σ : Sys) (n : Node) (u : UnitName) (v : Val) : n ∈ K →
-      alive (life (σ.st n)) → KStep K σ (σ.localOp n (writeN (σ.st n) (σ.newDot n) u v))
+  | write (σ : Sys) (n : Node) (u : UnitName) (p : Payload) (two : Bool) : n ∈ K →
+      alive (life (σ.st n)) → (two = true → alive (life2 (σ.st n))) →
+      KStep K σ (σ.localOp n (writeN (σ.st n) (σ.newDot n) u p two))
   | purge (σ : Sys) (n : Node) : n ∈ K →
       alive (life (σ.st n)) → KStep K σ (σ.localOp n (purgeN (σ.st n) (σ.newDot n)))
+  | create2 (σ : Sys) (n : Node) : n ∈ K →
+      ¬ alive (life2 (σ.st n)) → KStep K σ (σ.localOp n (create2N (σ.st n) (σ.newDot n)))
+  | purge2 (σ : Sys) (n : Node) : n ∈ K →
+      alive (life2 (σ.st n)) → KStep K σ (σ.localOp n (purge2N (σ.st n) (σ.newDot n)))
   | dismiss (σ : Sys) (n : Node) (D : List Cell) : n ∈ K →
       (∀ c ∈ D, c ∈ rescue (σ.st n)) → KStep K σ (σ.localOp n (dismissN (σ.newDot n) D))
   | deliver (σ : Sys) (m n : Node) : m ∈ K → n ∈ K → KStep K σ (σ.deliver m n)
@@ -224,8 +233,10 @@ theorem localOp_older (σ : Sys) (n : Node) (N : State) (hN : AllDot N (σ.newDo
 theorem step_older {σ σ' : Sys} (h : Step σ σ') : Older σ σ' := by
   cases h with
   | create n fields _ _ => exact localOp_older _ _ _ (createN_allDot _ _ _)
-  | write n u v _ => exact localOp_older _ _ _ (writeN_allDot _ _ _ _)
+  | write n u p two _ _ => exact localOp_older _ _ _ (writeN_allDot _ _ _ _ _)
   | purge n _ => exact localOp_older _ _ _ (purgeN_allDot _ _)
+  | create2 n _ => exact localOp_older _ _ _ (create2N_allDot _ _)
+  | purge2 n _ => exact localOp_older _ _ _ (purge2N_allDot _ _)
   | dismiss n D _ => exact localOp_older _ _ _ (dismissN_allDot _ _)
   | deliver m n =>
     exact ⟨fun _ => Nat.le_refl _, fun _ h => Or.inl h, fun _ h => Or.inl h, fun _ h => Or.inl h⟩
@@ -243,8 +254,10 @@ theorem Future.U_grows {σ σ' : Sys} (hf : Future σ σ') : Sub σ.U σ'.U := b
 theorem KStep.step {K : List Node} {σ σ' : Sys} (h : KStep K σ σ') : Step σ σ' := by
   cases h with
   | create n fields _ h1 h2 => exact Step.create _ n fields h1 h2
-  | write n u v _ h1 => exact Step.write _ n u v h1
+  | write n u p two _ h1 h2 => exact Step.write _ n u p two h1 h2
   | purge n _ h1 => exact Step.purge _ n h1
+  | create2 n _ h1 => exact Step.create2 _ n h1
+  | purge2 n _ h1 => exact Step.purge2 _ n h1
   | dismiss n D _ h1 => exact Step.dismiss _ n D h1
   | deliver m n _ _ => exact Step.deliver _ m n
 
@@ -256,19 +269,19 @@ theorem KFuture.future {K : List Node} {σ σ' : Sys} (h : KFuture K σ σ') : F
 /-- 握有一次按掉，就握有讓按掉的那幾格那一代死掉的刪除。整份送達下這是不變條件
 （`dismissDead_reachable`）；只送一部分時要靠提案第 2.12 節的 `after ≤ F` 保證（README「下一步」第 2 點）。 -/
 def DismissDead (U R : State) : Prop :=
-  ∀ x ∈ R.dismissals, ∀ z ∈ U.cells, (z.dot, z.unit) ∈ x.items → dead R z.gen
+  ∀ x ∈ R.dismissals, ∀ z ∈ U.cells, (z.dot, z.unit) ∈ x.items → dead R z.gen ∨ dead2 R z.genOther
 
 theorem DismissDead.union {U R R' : State} (h : DismissDead U R) (h' : DismissDead U R') :
     DismissDead U (union R R') := by
   intro x hx z hz hi
   rcases List.mem_append.mp hx with hx | hx
-  · exact dead_mono (fun e he => List.mem_append_left _ he) (h x hx z hz hi)
-  · exact dead_mono (fun e he => List.mem_append_right _ he) (h' x hx z hz hi)
+  · exact deadE_mono (fun e he => List.mem_append_left _ he) (h x hx z hz hi)
+  · exact deadE_mono (fun e he => List.mem_append_right _ he) (h' x hx z hz hi)
 
 theorem localOp_dismissDead {σ : Sys} (hI : Inv σ) (hDD : ∀ k, DismissDead σ.U (σ.R k))
     (n : Node) (N : State) (hN : AllDot N (σ.newDot n))
     (hnew : ∀ x ∈ N.dismissals, ∀ z ∈ (union σ.U N).cells, (z.dot, z.unit) ∈ x.items →
-      dead (σ.R n) z.gen) :
+      dead (σ.R n) z.gen ∨ dead2 (σ.R n) z.genOther) :
     ∀ k, DismissDead (σ.localOp n N).U ((σ.localOp n N).R k) := by
   intro k x hx z hz hi
   have hsubR : ∀ e ∈ (σ.R k).lives, e ∈ ((σ.localOp n N).R k).lives := by
@@ -291,8 +304,8 @@ theorem localOp_dismissDead {σ : Sys} (hI : Inv σ) (hDD : ∀ k, DismissDead �
         apply hI.newDot_fresh n
         rw [← hN.2.1 z hz']
         exact dots_item ((hI.sub k).2.2 x hx') hi
-    exact dead_mono hsubR (hDD k x hx' z hzU hi)
-  · exact dead_mono hsubR (hnew x hxN z hz' hi)
+    exact deadE_mono hsubR (hDD k x hx' z hzU hi)
+  · exact deadE_mono hsubR (hnew x hxN z hz' hi)
 
 /-- 整份送達下：握有一次按掉，就握有讓那幾格那一代死掉的刪除。 -/
 theorem dismissDead_reachable {σ : Sys} (h : Reachable σ) : ∀ k, DismissDead σ.U (σ.R k) := by
@@ -303,10 +316,14 @@ theorem dismissDead_reachable {σ : Sys} (h : Reachable σ) : ∀ k, DismissDead
     cases hs with
     | create n fields _ _ =>
       exact localOp_dismissDead hI ih n _ (createN_allDot _ _ _) (by intro x hx; simp [createN] at hx)
-    | write n u v _ =>
-      exact localOp_dismissDead hI ih n _ (writeN_allDot _ _ _ _) (by intro x hx; simp [writeN] at hx)
+    | write n u p two _ _ =>
+      exact localOp_dismissDead hI ih n _ (writeN_allDot _ _ _ _ _) (by intro x hx; simp [writeN] at hx)
     | purge n _ =>
       exact localOp_dismissDead hI ih n _ (purgeN_allDot _ _) (by intro x hx; simp [purgeN] at hx)
+    | create2 n _ =>
+      exact localOp_dismissDead hI ih n _ (create2N_allDot _ _) (by intro x hx; simp [create2N] at hx)
+    | purge2 n _ =>
+      exact localOp_dismissDead hI ih n _ (purge2N_allDot _ _) (by intro x hx; simp [purge2N] at hx)
     | dismiss n D hD =>
       refine localOp_dismissDead hI ih n _ (dismissN_allDot _ _) ?_
       intro x hx z hz hi
@@ -315,18 +332,20 @@ theorem dismissDead_reachable {σ : Sys} (h : Reachable σ) : ∀ k, DismissDead
       obtain ⟨c, hc, hci⟩ := mem_dismissItems.mp hi
       have hcr := hD c hc
       have hcst : c ∈ (σ.st n).cells := (mem_norm_cells.mp (rescue_sub hcr)).1
-      have hdead : dead (σ.st n) c.gen := by simpa using (List.mem_filter.mp hcr).2
-      have hdeadR : dead (σ.R n) c.gen := by
-        unfold dead at hdead ⊢; rw [← hI.life_st n]; exact hdead
+      have hdead : dead (σ.st n) c.gen ∨ dead2 (σ.st n) c.genOther := by
+        simpa using (List.mem_filter.mp hcr).2
+      have hdeadR : dead (σ.R n) c.gen ∨ dead2 (σ.R n) c.genOther :=
+        deadE_mono (fun e he => ((hI.st n).1 e).mp he) hdead
       have hcU := hI.st_U hcst
       rcases hci with hci | ⟨d', hd', hci⟩
       · simp only [Prod.mk.injEq] at hci
-        rw [hI.unique z hz c hcU hci.1 hci.2]; exact hdeadR
+        obtain ⟨-, -, hg, ho, -⟩ := bare_keys (hI.unique z hz c hcU hci.1 hci.2)
+        rw [hg, ho]; exact hdeadR
       · simp only [Prod.mk.injEq] at hci
-        obtain ⟨w, hw, hwd, hwu, hwg⟩ := hI.closed n c (hI.st_R hcst) d' hd'
-        have : w = z := hI.unique w ((hI.sub n).2.1 w hw) z hz (hwd.trans hci.1.symm)
-          (hwu.trans hci.2.symm)
-        subst this; rw [hwg]; exact hdeadR
+        obtain ⟨w, hw, hwd, hwu, hwg, hwo⟩ := hI.sawHeld c hcU d' hd'
+        obtain ⟨-, -, hg, ho, -⟩ := bare_keys (hI.unique z hz w hw (hci.1.trans hwd.symm)
+          (hci.2.trans hwu.symm))
+        rw [hg, ho, hwg, hwo]; exact hdeadR
     | deliver m n =>
       intro k x hx z hz hi
       simp only [Sys.deliver] at hz hx ⊢
@@ -334,8 +353,8 @@ theorem dismissDead_reachable {σ : Sys} (h : Reachable σ) : ∀ k, DismissDead
       · subst hk
         simp only [upd_same, union_dismissals, List.mem_append] at hx ⊢
         rcases hx with hx | hx
-        · exact dead_mono (fun e he => List.mem_append_left _ he) (ih k x hx z hz hi)
-        · exact dead_mono (fun e he => List.mem_append_right _ he) (ih n x hx z hz hi)
+        · exact deadE_mono (fun e he => List.mem_append_left _ he) (ih k x hx z hz hi)
+        · exact deadE_mono (fun e he => List.mem_append_right _ he) (ih n x hx z hz hi)
       · simp only [upd_other _ _ hk] at hx ⊢; exact ih k x hx z hz hi
 
 /-! ## 穩定視界：收件一方的前提，與「壓實過的狀態代表哪些收到過的」 -/
@@ -374,7 +393,7 @@ theorem Holds.mono {F G : Frontier} {U R : State} (h : Holds F U R) (hle : ∀ o
 
 theorem stableLife_mono {F G : Frontier} (h : ∀ o, F o ≤ G o) {e : LifeEvent} :
     stableLife F e → stableLife G e :=
-  fun ⟨h1, h2⟩ => ⟨below_mono h h1, fun d hd => below_mono h (h2 d hd)⟩
+  fun ⟨h0, h1, h2⟩ => ⟨h0, below_mono h h1, fun d hd => below_mono h (h2 d hd)⟩
 
 theorem stableDismiss_mono {F G : Frontier} (h : ∀ o, F o ≤ G o) {x : DismissEvent} :
     stableDismiss F x → stableDismiss G x :=
@@ -419,27 +438,26 @@ theorem norm_equiv {U Y M : State} (hU : WF U) (hY : Sub Y U)
   intro c
   constructor
   · intro hc
-    obtain ⟨hcM, hns, hne⟩ := mem_norm_cells.mp hc
+    obtain ⟨hcM, hns, hne, hsh⟩ := mem_norm_cells.mp hc
     have hneY : ¬ ended Y c := fun h => hne ((hend c hcM).mpr h)
-    refine mem_norm_cells.mpr ⟨hsub c hcM, fun hs => ?_, hneY⟩
-    obtain ⟨h, hhY, hu, hg, hd, hnsh⟩ := descent hU hY.2.1 hs
-    by_cases heh : ended Y h
-    · apply hneY
-      obtain ⟨hdead, hwhy⟩ := heh
-      refine ⟨by rw [← hg]; exact hdead, ?_⟩
-      rcases hwhy with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
-      · have := hU.seenClosed e (hY.1 e he) h (hY.2.1 h hhY) hel hes _ hd
-        rw [hu] at this
-        exact Or.inl ⟨e, he, by rw [← hg]; exact hel, this⟩
-      · have := hU.dismissClosed x (hY.2.2 x hx) h (hY.2.1 h hhY) hxi _ hd
-        rw [hu] at this
-        exact Or.inr ⟨x, hx, this⟩
-    · exact hns ⟨h, ha h (mem_norm_cells.mpr ⟨hhY, hnsh, heh⟩), hu, hg, hd⟩
+    have hnsY : ¬ superseded Y c := by
+      intro hs
+      obtain ⟨h, hhY, hu, hg, ho, hd, hnsh, hshh⟩ := descent hU hY.2.1 hs
+      by_cases heh : ended Y h
+      · exact hneY (ended_down hU hY hhY hu hg ho hd heh)
+      · exact hns ⟨h, ha h (mem_norm_cells.mpr ⟨hhY, hnsh, heh, hshh⟩), hu, hg, ho, hd⟩
+    refine mem_norm_cells.mpr ⟨hsub c hcM, hnsY, hneY, ?_⟩
+    rintro ⟨hv, c', hc', hcv, hb⟩
+    -- 有值的那份在 `Y`：它被正規化留下（那它也在 `M`），或被取代／結束（那 `c` 也一樣）
+    refine hsh ⟨hv, c', ha c' (mem_norm_cells.mpr ⟨hc', fun hs => ?_, fun he => ?_, fun hs => ?_⟩), hcv, hb⟩
+    · exact hnsY ((superseded_bare hb).mp hs)
+    · exact hneY ((ended_bare hb).mp he)
+    · rw [hs.1] at hcv; exact Bool.noConfusion hcv
   · intro hc
     have hcM := ha c hc
-    obtain ⟨_, hns, hne⟩ := mem_norm_cells.mp hc
+    obtain ⟨_, hns, hne, hsh⟩ := mem_norm_cells.mp hc
     exact mem_norm_cells.mpr ⟨hcM, fun hs => hns (superseded_mono hsub hs),
-      fun he => hne ((hend c hcM).mp he)⟩
+      fun he => hne ((hend c hcM).mp he), fun hs => hsh (shadowed_mono hsub hs)⟩
 
 /-! ### `creceive` 裡合起來的那一份 -/
 
@@ -464,14 +482,14 @@ theorem creceive_kept : (creceive C T).keptLife = life (mu C T) := rfl
 theorem creceive_horizon : (creceive C T).horizon = hor C T := rfl
 
 theorem mu_lives_cases {e : LifeEvent} (h : e ∈ (mu C T).lives) :
-    e = ⟨floorDot, recvFloor C T, [], 0⟩ ∨ e ∈ C.st.lives ∨ e ∈ T.st.lives := by
+    e = ⟨floorDot, recvFloor C T, 0, [], 0⟩ ∨ e ∈ C.st.lives ∨ e ∈ T.st.lives := by
   simp only [mu, union_lives, withFloor, drop, List.mem_append, List.mem_cons, List.mem_filter] at h
   rcases h with (h | h) | ⟨h, _⟩
   · exact Or.inl h
   · exact Or.inr (Or.inl h)
   · exact Or.inr (Or.inr h)
 
-theorem floor_mem_mu : (⟨floorDot, recvFloor C T, [], 0⟩ : LifeEvent) ∈ (mu C T).lives := by
+theorem floor_mem_mu : (⟨floorDot, recvFloor C T, 0, [], 0⟩ : LifeEvent) ∈ (mu C T).lives := by
   simp [mu, union_lives, withFloor]
 
 theorem C_lives_mem_mu {e : LifeEvent} (h : e ∈ C.st.lives) : e ∈ (mu C T).lives := by
@@ -602,53 +620,88 @@ theorem creceive_represents {U R₁ R₂ : State} {C₁ C₂ : CState}
     · exact Nat.max_le.mpr ⟨hR₁, hR₂⟩
   have hdead : ∀ g, dead (mu C₁ C₂) g ↔ dead (union R₁ R₂) g := fun g => by
     unfold dead; rw [hlife]
-  -- 被結束：mu 裡的見證都在 R₁ ∪ R₂ 裡（留下的代數那一筆沒有 `seen`）
-  have endY : ∀ c, ended (mu C₁ C₂) c → ended (union R₁ R₂) c := by
-    rintro c ⟨hd, hw⟩
-    refine ⟨(hdead _).mp hd, ?_⟩
-    rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
-    · left
+  -- 第二則筆記的代數：它的生命事件從不穩定（不在這一列壓實），所以一筆都沒丟
+  have hlife2 : life2 (mu C₁ C₂) = life2 (union R₁ R₂) := by
+    apply Nat.le_antisymm
+    · refine maxLife2_le (fun e he => ?_)
       rcases mu_lives_cases he with rfl | h | h
-      · simp at hes
-      · exact ⟨e, List.mem_append_left _ (h₁.livesSub e h), hel, hes⟩
-      · exact ⟨e, List.mem_append_right _ (h₂.livesSub e h), hel, hes⟩
-    · exact Or.inr ⟨x, disY x hx, hxi⟩
+      · exact Nat.zero_le _
+      · exact le_maxLife2 (List.mem_append_left _ (h₁.livesSub e h))
+      · exact le_maxLife2 (List.mem_append_right _ (h₂.livesSub e h))
+    · refine maxLife2_le (fun e he => ?_)
+      by_cases h0 : e.life2 = 0
+      · rw [h0]; exact Nat.zero_le _
+      · exact le_maxLife2 (liveIn e he (fun hs => h0 hs.1))
+  have hdead2 : ∀ g, dead2 (mu C₁ C₂) g ↔ dead2 (union R₁ R₂) g := fun g => by
+    unfold dead2; rw [hlife2]
+  -- 被結束：mu 裡的見證都在 R₁ ∪ R₂ 裡（留下的代數那一筆沒有 `seen`）
+  have seenY : ∀ e ∈ (mu C₁ C₂).lives, ∀ p ∈ e.seen, e ∈ (union R₁ R₂).lives := by
+    intro e he p hes
+    rcases mu_lives_cases he with rfl | h | h
+    · simp at hes
+    · exact List.mem_append_left _ (h₁.livesSub e h)
+    · exact List.mem_append_right _ (h₂.livesSub e h)
+  have endY : ∀ c, ended (mu C₁ C₂) c → ended (union R₁ R₂) c := by
+    rintro c (⟨hd, hw⟩ | ⟨hd, hw⟩)
+    · refine Or.inl ⟨(hdead _).mp hd, ?_⟩
+      rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
+      · exact Or.inl ⟨e, seenY e he _ hes, hel, hes⟩
+      · exact Or.inr ⟨x, disY x hx, hxi⟩
+    · refine Or.inr ⟨(hdead2 _).mp hd, ?_⟩
+      rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
+      · exact Or.inl ⟨e, seenY e he _ hes, hel, hes⟩
+      · exact Or.inr ⟨x, disY x hx, hxi⟩
   -- 反方向：被壓實丟掉的見證，照 G 是穩定的，只可能結束 G 之下的格；
   -- 那種格收件的一方早就結束了，不會在 mu 裡
   have endMu : ∀ c ∈ (mu C₁ C₂).cells, ended (union R₁ R₂) c → ended (mu C₁ C₂) c := by
-    rintro c hc ⟨hd, hw⟩
-    refine ⟨(hdead _).mpr hd, ?_⟩
+    intro c hc hen
     have notEnded : below (hor C₁ C₂) c.dot → ¬ ended R₁ c := fun hb hen =>
-      (mem_norm_cells.mp ((h₁.cells c).mp (cellBelow c hc hb))).2.2 hen
-    rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
-    · by_cases hs : stableLife (hor C₁ C₂) e
-      · exfalso
-        have hb : below (hor C₁ C₂) c.dot := hs.2 _ hes
-        have heR₁ : e ∈ R₁.lives := hH.1 e (hYU.1 e he) hs.1
-        have hdR : dead R₁ c.gen := by
-          unfold dead; have := le_life heR₁; omega
-        exact notEnded hb ⟨hdR, Or.inl ⟨e, heR₁, hel, hes⟩⟩
-      · exact Or.inl ⟨e, liveIn e he hs, hel, hes⟩
-    · by_cases hs : stableDismiss (hor C₁ C₂) x
+      (mem_norm_cells.mp ((h₁.cells c).mp (cellBelow c hc hb))).2.2.1 hen
+    -- 被按掉：穩定的按掉只可能按掉 G 之下的格，那一格在收件的一方已經結束
+    have disMu : dismissed (union R₁ R₂) (c.dot, c.unit) → dismissed (mu C₁ C₂) (c.dot, c.unit) := by
+      rintro ⟨x, hx, hxi⟩
+      by_cases hs : stableDismiss (hor C₁ C₂) x
       · exfalso
         have hb : below (hor C₁ C₂) c.dot := hs.2 _ hxi
         have hxR₁ := hH.2.2 x (hYU.2.2 x hx) hs.1
-        exact notEnded hb ⟨hD x hxR₁ c (hYU.2.1 c (cellY c hc)) hxi, Or.inr ⟨x, hxR₁, hxi⟩⟩
-      · exact Or.inr ⟨x, disIn x hx hs, hxi⟩
+        rcases hD x hxR₁ c (hYU.2.1 c (cellY c hc)) hxi with hdR | hdR
+        · exact notEnded hb (Or.inl ⟨hdR, Or.inr ⟨x, hxR₁, hxi⟩⟩)
+        · exact notEnded hb (Or.inr ⟨hdR, Or.inr ⟨x, hxR₁, hxi⟩⟩)
+      · exact ⟨x, disIn x hx hs, hxi⟩
+    rcases hen with ⟨hd, hw⟩ | ⟨hd, hw⟩
+    · refine Or.inl ⟨(hdead _).mpr hd, ?_⟩
+      rcases hw with ⟨e, he, hel, hes⟩ | hdis
+      · by_cases hs : stableLife (hor C₁ C₂) e
+        · exfalso
+          have hb : below (hor C₁ C₂) c.dot := hs.2.2 _ hes
+          have heR₁ : e ∈ R₁.lives := hH.1 e (hYU.1 e he) hs.2.1
+          have hdR : dead R₁ c.gen := by
+            unfold dead; have := le_life heR₁; omega
+          exact notEnded hb (Or.inl ⟨hdR, Or.inl ⟨e, heR₁, hel, hes⟩⟩)
+        · exact Or.inl ⟨e, liveIn e he hs, hel, hes⟩
+      · exact Or.inr (disMu hdis)
+    · refine Or.inr ⟨(hdead2 _).mpr hd, ?_⟩
+      rcases hw with ⟨e, he, hel, hes⟩ | hdis
+      · -- 第二則筆記的刪除從不穩定，一定還在
+        have h0 : e.life2 ≠ 0 := by have := hd.1; omega
+        exact Or.inl ⟨e, liveIn e he (fun hs => h0 hs.1), hel, hes⟩
+      · exact Or.inr (disMu hdis)
   -- R₁ ∪ R₂ 的頭都在 mu 裡
   have toMu : ∀ c ∈ (norm (union R₁ R₂)).cells, c ∈ (mu C₁ C₂).cells := by
     intro c hc
-    obtain ⟨hcY, hns, hne⟩ := mem_norm_cells.mp hc
+    obtain ⟨hcY, hns, hne, hsh⟩ := mem_norm_cells.mp hc
     have inC₁ : c ∈ R₁.cells → c ∈ C₁.st.cells := fun h => (h₁.cells c).mpr (mem_norm_cells.mpr
       ⟨h, fun hs => hns (superseded_mono (fun x hx => List.mem_append_left _ hx) hs),
        fun he => hne (ended_mono (fun e he => List.mem_append_left _ he)
-         (fun x hx => List.mem_append_left _ hx) he)⟩)
+         (fun x hx => List.mem_append_left _ hx) he),
+       fun hs => hsh (shadowed_mono (fun x hx => List.mem_append_left _ hx) hs)⟩)
     rcases List.mem_append.mp hcY with h | h
     · exact C_cells_mem_mu (inC₁ h)
     · have hc₂ : c ∈ C₂.st.cells := (h₂.cells c).mpr (mem_norm_cells.mpr
         ⟨h, fun hs => hns (superseded_mono (fun x hx => List.mem_append_right _ hx) hs),
          fun he => hne (ended_mono (fun e he => List.mem_append_right _ he)
-           (fun x hx => List.mem_append_right _ hx) he)⟩)
+           (fun x hx => List.mem_append_right _ hx) he),
+         fun hs => hsh (shadowed_mono (fun x hx => List.mem_append_right _ hx) hs)⟩)
       exact T_cells_mem_mu hc₂ (fun hb => inC₁ (hH.2.1 c (h₂U.2.1 c h) hb))
   have hcells := norm_equiv hU hYU cellY (fun c hc => ⟨endY c, endMu c hc⟩) toMu
   refine ⟨?_, fun c => ?_, fun e he => ?_, fun e he hns => ?_, fun x hx => ?_,
@@ -718,18 +771,33 @@ theorem csame_of {R R' : State} {C D : CState} (hRR : R ≈ₛ R') (hH : ∀ o, 
   · exact hC.disSup x ((hRR.2.2 x).mpr (hD.disSub x hx)) (hHe ▸ eD.dis x hx)
   · rw [eC.kept, eD.kept]; exact life_congr hRR
 
-/-- 檢視只看代數與正規化後的格子。 -/
-theorem sameView_of {S T : State} (hl : life S = life T)
+/-- 檢視只看兩則筆記的代數與正規化後的格子。 -/
+theorem sameView_of {S T : State} (hl : life S = life T) (hl2 : life2 S = life2 T)
     (hc : ∀ c, c ∈ (norm S).cells ↔ c ∈ (norm T).cells) : SameView S T := by
   have hdead : ∀ g, dead S g ↔ dead T g := fun g => by unfold dead; rw [hl]
+  have hdead2 : ∀ g, dead2 S g ↔ dead2 T g := fun g => by unfold dead2; rw [hl2]
   refine ⟨by unfold existsNow; rw [hl], by unfold currentGen; rw [hl], fun u c => ?_, fun c => ?_,
     fun c => ?_⟩
-  · simp only [heads, currentGen, List.mem_filter, hl, hc c]
-  · simp only [rescue, List.mem_filter, hc c, decide_eq_true_eq, hdead]
-  · simp only [pending, currentGen, List.mem_filter, hl, hc c]
+  · simp only [heads, currentGen, currentGen2, List.mem_filter, hl, hl2, hc c]
+  · simp only [rescue, List.mem_filter, hc c, decide_eq_true_eq, hdead, hdead2]
+  · simp only [pending, currentGen, currentGen2, List.mem_filter, hl, hl2, hc c]
 
 theorem life_view {R : State} {C : CState} (hR : Represents R C) : life C.view = life R := by
   unfold CState.view; rw [life_withFloor]; exact hR.lifeEq
+
+/-- 第二則筆記的代數，壓實前後相同：它的生命事件從不穩定，一筆都沒丟。 -/
+theorem life2_view {R : State} {C : CState} (hR : Represents R C) : life2 C.view = life2 R := by
+  apply Nat.le_antisymm
+  · refine maxLife2_le (fun e he => ?_)
+    simp only [CState.view, withFloor, List.mem_cons] at he
+    rcases he with rfl | he
+    · exact Nat.zero_le _
+    · exact le_maxLife2 (hR.livesSub e he)
+  · refine maxLife2_le (fun e he => ?_)
+    by_cases h0 : e.life2 = 0
+    · rw [h0]; exact Nat.zero_le _
+    · exact le_maxLife2 (show e ∈ C.view.lives from
+        List.mem_cons_of_mem _ (hR.livesSup e he (fun hs => h0 hs.1)))
 
 theorem view_cells {R : State} {C : CState} (hR : Represents R C) :
     ∀ c, c ∈ (norm C.view).cells ↔ c ∈ (norm R).cells := by
@@ -738,20 +806,30 @@ theorem view_cells {R : State} {C : CState} (hR : Represents R C) :
   constructor
   · rintro ⟨hc, -, -⟩; exact (hR.cells c).mp hc
   · intro hc
-    obtain ⟨_, hns, hne⟩ := mem_norm_cells.mp hc
+    obtain ⟨_, hns, hne, hsh⟩ := mem_norm_cells.mp hc
     have hsub : ∀ x ∈ C.view.cells, x ∈ R.cells := fun x hx =>
       (mem_norm_cells.mp ((hR.cells x).mp hx)).1
-    refine ⟨(hR.cells c).mpr hc, fun hs => hns (superseded_mono hsub hs), ?_⟩
-    rintro ⟨hd, hw⟩
-    apply hne
-    have hdR : dead R c.gen := by unfold dead at hd ⊢; rw [← life_view hR]; exact hd
-    refine ⟨hdR, ?_⟩
-    rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
-    · simp only [CState.view, withFloor, List.mem_cons] at he
+    have seenR : ∀ e ∈ C.view.lives, ∀ p ∈ e.seen, e ∈ R.lives := by
+      intro e he p hes
+      simp only [CState.view, withFloor, List.mem_cons] at he
       rcases he with rfl | he
       · simp at hes
-      · exact Or.inl ⟨e, hR.livesSub e he, hel, hes⟩
-    · exact Or.inr ⟨x, hR.disSub x hx, hxi⟩
+      · exact hR.livesSub e he
+    refine ⟨(hR.cells c).mpr hc, fun hs => hns (superseded_mono hsub hs), ?_,
+      fun hs => hsh (shadowed_mono hsub hs)⟩
+    rintro (⟨hd, hw⟩ | ⟨hd, hw⟩)
+    · apply hne
+      have hdR : dead R c.gen := by unfold dead at hd ⊢; rw [← life_view hR]; exact hd
+      refine Or.inl ⟨hdR, ?_⟩
+      rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
+      · exact Or.inl ⟨e, seenR e he _ hes, hel, hes⟩
+      · exact Or.inr ⟨x, hR.disSub x hx, hxi⟩
+    · apply hne
+      have hdR : dead2 R c.genOther := by unfold dead2 at hd ⊢; rw [← life2_view hR]; exact hd
+      refine Or.inr ⟨hdR, ?_⟩
+      rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
+      · exact Or.inl ⟨e, seenR e he _ hes, hel, hes⟩
+      · exact Or.inr ⟨x, hR.disSub x hx, hxi⟩
 
 /-! ### 系統裡的狀態都符合前提 -/
 
@@ -845,6 +923,7 @@ theorem compact_then_receive {σ σ' : Sys} (h : Reachable σ) (K : List Node) (
       ((absorb_left hI'.wf hA).trans (absorb hI'.wf hB))
   apply sameView_of
   · exact (life_view hR).trans (life_congr hm).symm
+  · exact (life2_view hR).trans (life2_congr hm).symm
   · intro c
     exact (view_cells hR c).trans (((norm_congr hm).trans (norm_norm hI'.wf hYU)).2.1 c).symm
 
@@ -924,7 +1003,7 @@ theorem creceive_idem {σ : Sys} (h : Reachable σ) (F : Frontier) (k : Node) :
   generalize hC : compact F (σ.st k) = C
   generalize hS : σ.st k = S at hC
   have hSU : Sub S σ.U := hS ▸ hI.st_sub k
-  have hnorm : ∀ c ∈ S.cells, ¬ superseded S c ∧ ¬ ended S c :=
+  have hnorm : ∀ c ∈ S.cells, ¬ superseded S c ∧ ¬ ended S c ∧ ¬ shadowed S c :=
     fun c hc => hS ▸ hI.st_normal k (hS ▸ hc)
   have hfl : ∀ e ∈ S.lives, e.dot ≠ floorDot := fun e he => floorFree hI e (hSU.1 e he)
   subst hC
@@ -967,21 +1046,39 @@ theorem creceive_idem {σ : Sys} (h : Reachable σ) (F : Frontier) (k : Node) :
       rcases mu_cells_cases hc with h1 | ⟨h1, _⟩ <;> exact h1
     · intro hc
       have hcS : c ∈ S.cells := hc
-      obtain ⟨hns, hne⟩ := hnorm c hcS
+      obtain ⟨hns, hne, hsh⟩ := hnorm c hcS
       have hsub : ∀ y ∈ (mu (compact F S) (compact F S)).cells, y ∈ S.cells := fun y hy => by
         rcases mu_cells_cases hy with h1 | ⟨h1, _⟩ <;> exact h1
-      refine ⟨C_cells_mem_mu hc, fun hs => hns (superseded_mono hsub hs), ?_⟩
-      rintro ⟨hd, hw⟩
-      apply hne
-      refine ⟨by unfold dead at hd ⊢; rw [← hlife]; exact hd, ?_⟩
-      rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
-      · rcases mu_lives_cases he with rfl | h1 | h1
+      have seenS : ∀ e ∈ (mu (compact F S) (compact F S)).lives, ∀ p ∈ e.seen, e ∈ S.lives := by
+        intro e he p hes
+        rcases mu_lives_cases he with rfl | h1 | h1
         · simp at hes
-        · exact Or.inl ⟨e, (cl e h1).1, hel, hes⟩
-        · exact Or.inl ⟨e, (cl e h1).1, hel, hes⟩
-      · rcases mu_dis_cases hx with h1 | h1
-        · exact Or.inr ⟨x, (cd x h1).1, hxi⟩
-        · exact Or.inr ⟨x, (cd x h1).1, hxi⟩
+        · exact (cl e h1).1
+        · exact (cl e h1).1
+      have disS : ∀ x ∈ (mu (compact F S) (compact F S)).dismissals, x ∈ S.dismissals := by
+        intro x hx
+        rcases mu_dis_cases hx with h1 | h1
+        · exact (cd x h1).1
+        · exact (cd x h1).1
+      have hl2 : life2 (mu (compact F S) (compact F S)) ≤ life2 S := by
+        refine maxLife2_le (fun e he => ?_)
+        rcases mu_lives_cases he with rfl | h1 | h1
+        · exact Nat.zero_le _
+        · exact le_maxLife2 (cl e h1).1
+        · exact le_maxLife2 (cl e h1).1
+      refine ⟨C_cells_mem_mu hc, fun hs => hns (superseded_mono hsub hs), ?_,
+        fun hs => hsh (shadowed_mono hsub hs)⟩
+      rintro (⟨hd, hw⟩ | ⟨hd, hw⟩)
+      · apply hne
+        refine Or.inl ⟨by unfold dead at hd ⊢; rw [← hlife]; exact hd, ?_⟩
+        rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
+        · exact Or.inl ⟨e, seenS e he _ hes, hel, hes⟩
+        · exact Or.inr ⟨x, disS x hx, hxi⟩
+      · apply hne
+        refine Or.inr ⟨⟨hd.1, Nat.le_trans hd.2 hl2⟩, ?_⟩
+        rcases hw with ⟨e, he, hel, hes⟩ | ⟨x, hx, hxi⟩
+        · exact Or.inl ⟨e, seenS e he _ hes, hel, hes⟩
+        · exact Or.inr ⟨x, disS x hx, hxi⟩
   · rw [creceive_st_dis, List.mem_filter, decide_eq_true_eq, hstabD]
     constructor
     · rintro ⟨hx, hns⟩

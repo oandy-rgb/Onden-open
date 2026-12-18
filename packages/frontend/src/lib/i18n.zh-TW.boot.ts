@@ -801,4 +801,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "This note is in another space than the board, so it was not put on the board.": "這篇筆記和白板在不同空間，所以沒有放上白板。",
   "Open the new note": "打開",
   "In this browser, which has not promised to keep it, and not yet sent to your server and other devices.": "修改在這個瀏覽器裡，但瀏覽器沒答應保留（可能被清掉），還沒送到伺服器與其他裝置。",
+  "Not split: the note was edited before the split could be sent. Split it again if you still want to.": "沒有拆分：送出之前這則筆記又改過了。還想拆的話請再拆一次。",
 };

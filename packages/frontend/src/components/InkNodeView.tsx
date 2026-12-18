@@ -52,6 +52,9 @@ export type NotePagesSurface = {
   removePage(key: string): InkPageRecord | null;
   /** The page `record` back after the page `after` (null: at the start). */
   restorePage(record: InkPageRecord, after: string | null): void;
+  /** Picture files dropped or pasted on the host: placed as 「插入」 places them (uploaded, in the middle of the page on screen).
+   *  Nothing happens, not even an upload, without a picture layer (`pageImages`) or while read-only. */
+  insertImages(files: File[]): void;
 };
 
 /** `pages` with `record` put after the page `after` (null: first). */
@@ -301,6 +304,27 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
   const stackHistory = stack ? { canUndo: stack.canUndo, canRedo: stack.canRedo } : history;
   const toolbarHistory = { canUndo: stackHistory.canUndo || clip.canUndoPaste(), canRedo: stackHistory.canRedo || clip.canRedoPaste() };
 
+  // 「插入」: upload what was chosen (the same path `/` insert and drops take) and lay each picture
+  // in the middle of what is on screen, on the page most of the view is over. The Hand tool comes
+  // on with the last one selected, so it can be moved and sized at once.
+  const insertImages = useStableCallback(async (files: File[]) => {
+    if (!pics) return; // no picture layer: nothing would show them, so nothing is uploaded
+    const uploaded = await upload(files);
+    const main = bookRef.current?.mainVisiblePage();
+    if (!main || uploaded.length === 0) return;
+    const record = pagesRef.current.pages[main.key];
+    if (!record) return;
+    const { width: pageUnits, height: pageHeight } = record.size;
+    const band = visiblePageBand(main.view, main.page, pageUnits);
+    uploaded.forEach((picture, i) => {
+      const size = insertedSize(picture.natural, pageUnits, Math.max(120, band.height * 0.8));
+      const at = centeredIn(band, size, pageUnits, pageHeight);
+      const shift = i * 30; // several at once fan out instead of stacking exactly
+      pics.addImage(main.key, { ...size, x: Math.min(at.x + shift, Math.max(0, pageUnits - size.w)), y: Math.min(at.y + shift, Math.max(0, pageHeight - size.h)), src: picture.src, alt: picture.alt });
+    });
+    setTool("hand");
+  });
+
   const currentPage = () => bookRef.current?.mainVisiblePage()?.key ?? null;
   const addPage = () => {
     if (pageActions) { pageActions.add(currentPage()); return; }
@@ -337,28 +361,9 @@ export default function InkNodeView({ initialPages, onPagesChange, readOnly = fa
         commit((current) => withPageAfter(current, record, after));
         bookRef.current?.scrollToPage(record.key);
       },
+      insertImages: (files) => { if (!readOnly) void insertImages(files); },
     });
-  }, [onSurfaceReady, commit, commitDrawSession]);
-
-  // 「插入」: upload what was chosen (the same path `/` insert and drops take) and lay each picture
-  // in the middle of what is on screen, on the page most of the view is over. The Hand tool comes
-  // on with the last one selected, so it can be moved and sized at once.
-  const insertImages = async (files: File[]) => {
-    const uploaded = await upload(files);
-    const main = bookRef.current?.mainVisiblePage();
-    if (!pics || !main || uploaded.length === 0) return;
-    const record = pagesRef.current.pages[main.key];
-    if (!record) return;
-    const { width: pageUnits, height: pageHeight } = record.size;
-    const band = visiblePageBand(main.view, main.page, pageUnits);
-    uploaded.forEach((picture, i) => {
-      const size = insertedSize(picture.natural, pageUnits, Math.max(120, band.height * 0.8));
-      const at = centeredIn(band, size, pageUnits, pageHeight);
-      const shift = i * 30; // several at once fan out instead of stacking exactly
-      pics.addImage(main.key, { ...size, x: Math.min(at.x + shift, Math.max(0, pageUnits - size.w)), y: Math.min(at.y + shift, Math.max(0, pageHeight - size.h)), src: picture.src, alt: picture.alt });
-    });
-    setTool("hand");
-  };
+  }, [onSurfaceReady, commit, commitDrawSession, insertImages, readOnly]);
 
   // ⌘Z / ⌘⇧Z while the handwriting surface is focused — in-session,
   // engine-stack undo (cross-session undo stays the app's event restore).

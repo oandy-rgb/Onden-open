@@ -6262,6 +6262,24 @@
       "replaces": "在各個讀者裡各自只放內文、各自讀 pdf_text 與判斷 PDF 形狀、或默默截斷",
       "rules": [],
       "why": "新形狀的 PDF 筆記把抽出的文字放在 pdf_text、內文是本人寫的字，只放內文的讀者會讓模型以為筆記是空的（issue #2489）。getNode 與 harness 都經這裡讀 PDF（pdfText.ts、pdfNoteSummary），舊形狀 pdf_url 不重複；截斷時寫明還有多少並指向 getNode。"
+    },
+    {
+      "id": "page-layer-sources",
+      "need": "頁面畫面（手寫、PDF、「手寫」分頁）要顯示並編輯文字框和圖片",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/hooks/usePageLayerSources.ts",
+          "exports": [
+            "usePageLayerSources",
+            "PAGE_LAYER_ATTRS"
+          ]
+        }
+      ],
+      "use": "import { PAGE_LAYER_ATTRS, usePageLayerSources } from \"./hooks/usePageLayerSources\";",
+      "replaces": "在每個頁面畫面各自組 `{ nodeId, initial }` 給 InkNodeView／PdfNodeView 的 pageText、pageImages",
+      "rules": [],
+      "why": "「內容」分頁和「手寫」分頁的文字框與圖片接同一套：跟筆跡一起讀這兩個屬性、做成同樣的來源，寫入照舊走各自的 writer（合併、衝突、離線）。少接一邊，同一則筆記換個分頁就看不到圖。"
     }
   ]
 }

@@ -183,6 +183,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   unknown_template: "That token template doesn't exist.",
   not_referenced: "That file isn't in this note, or you can't see it.",
   unsupported_image: "That image format can't be shown to the AI.",
+  image_unsupported: "This answerer cannot read images. Update it or switch to a vision model.",
   // Owner / member (services/actors.ts, services/ownerTransfer.ts) and @ai mentions (services/agentSessions.ts).
   role_removed: "Workspace roles are gone: a person is the owner or a member, and each space sets what they can do.",
   token_scope_removed: "A key reaches the spaces its AI helper is a member of. Add or remove the helper in Spaces and members.",

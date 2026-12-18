@@ -37,6 +37,7 @@ import WhatsNewSetting from "./WhatsNewSetting";
 import type { ListSectionId, SettingContext, SettingDef, TabSpec } from "../lib/settingsTypes";
 import { Button, FieldError, FileInput, Link, buttonClass } from "../components/ui";
 import { APPEARANCE_SETTINGS } from "./appearance";
+import { SIDE_PANELS } from "./sidePanels";
 
 // ─── Tabs ────────────────────────────────────────────────────────────────────
 
@@ -372,6 +373,7 @@ export const SETTINGS: SettingDef[] = [
   { id: "appearance.preview", tab: "appearance", label: "", keywords: ["preview", "預覽"], type: "custom", component: AppearancePreview },
   { id: "notes.preview", tab: "notes", label: "", keywords: ["preview", "預覽"], type: "custom", component: NotePreview },
   ...APPEARANCE_SETTINGS,
+  SIDE_PANELS,
   {
     // 外觀's last row: the note font and a way to the 筆記 page, which holds it.
     id: "appearance.note_font",

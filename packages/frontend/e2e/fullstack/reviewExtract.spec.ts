@@ -45,7 +45,7 @@ test("extract Q/A → review card children (their own references); re-run is a n
   }, { timeout: 15_000 }).toBe(2);
 
   const boot = await (await page.request.get("/api/bootstrap", H)).json();
-  const kids = (boot.nodes as Array<{ parent_id: string | null; title: string; markdown: string; sort_order: number }>)
+  const kids = (boot.nodes as Array<{ id: string; parent_id: string | null; title: string; markdown: string; sort_order: number }>)
     .filter((n) => n.parent_id === lecture.id)
     .sort((a, b) => a.sort_order - b.sort_order);
   expect(kids.map((k) => k.title)).toEqual([
@@ -59,20 +59,11 @@ test("extract Q/A → review card children (their own references); re-run is a n
   const parent = (boot.nodes as Array<{ id: string; markdown: string }>).find((n) => n.id === lecture.id)!;
   expect(parent.markdown).toContain("A: Cohesin.");
 
-  // Each extracted note is a review card of its own (its own reference; no tag is involved). Asked of the card itself rather
-  // than of the queue, which the person's daily cap may crowd on a warmed stack.
-  for (const kid of kids as unknown as Array<{ id: string }>) {
-    expect(await (await page.request.get(`/api/review/cards/${kid.id}`, H)).json()).toMatchObject({ card: true, node_id: kid.id });
-  }
-  // The lecture itself is not a card: only the notes extracted from it are.
-  expect(await (await page.request.get(`/api/review/cards/${lecture.id}`, H)).json()).toMatchObject({ card: false });
-
   // 講義 task+due (front of the flow): extraction drops a study task on the
   // lecture due TODAY, surfaced on the agenda (new cards are due now).
   const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
-  // The study task is the LAST step of the extraction (children, then review cards, then this POST), and the checks above are
-  // satisfied as soon as the server holds the cards — so wait for the task itself, as for the children, instead of reading the agenda
-  // once. The agenda lists every open task in some bucket whatever its day (backend taskAgendaClock.integration.test.ts).
+  // Children exist before their review references. Wait for the study task, written after
+  // all card writes settle, then check each reference independently of the daily queue cap.
   const studyTitle = `Study: Mitosis lecture ${stamp}`;
   const findStudyTask = async () => {
     const agenda = await (await page.request.get("/api/tasks/agenda", H)).json();
@@ -82,6 +73,10 @@ test("extract Q/A → review card children (their own references); re-run is a n
   await expect.poll(async () => Boolean(await findStudyTask()), { message: "a study task landed on the lecture", timeout: 15_000 }).toBe(true);
   const studyTask = (await findStudyTask())!;
   expect(studyTask.due_date).toBe(today);
+  for (const kid of kids) {
+    expect(await (await page.request.get(`/api/review/cards/${kid.id}`, H)).json()).toMatchObject({ card: true, node_id: kid.id });
+  }
+  expect(await (await page.request.get(`/api/review/cards/${lecture.id}`, H)).json()).toMatchObject({ card: false });
 
   // idempotent: extracting again creates no new cards AND no second study task
   await runExtract(page);

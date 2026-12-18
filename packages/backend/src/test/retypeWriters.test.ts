@@ -14,8 +14,9 @@ import { join, relative } from "node:path";
 const SRC = join(import.meta.dirname, "..");
 
 /** A tag membership write, or a literal `UPDATE content_nodes … SET` of a
- *  tag's schema, parent or trash state. */
-const WRITES = /(INSERT INTO|DELETE FROM)\s+node_tags\b|UPDATE\s+content_nodes\b[^`]*\bSET\b[^`]*\b(tag_schema|parent_id|deleted_at)\s*=/;
+ *  tag's schema, parent or trash state; a membership write through the typed builder
+ *  (`db.insertInto("node_tags")`) counts too. */
+const WRITES = /(INSERT INTO|DELETE FROM)\s+node_tags\b|\b(insertInto|deleteFrom)\(\s*"node_tags"|UPDATE\s+content_nodes\b[^`]*\bSET\b[^`]*\b(tag_schema|parent_id|deleted_at)\s*=/;
 /** Writers that build the column list at run time (set("parent_id", …), the
  *  undo's scalar fields): checked by name. */
 const DYNAMIC_WRITERS = ["services/nodeUpdate.ts"];

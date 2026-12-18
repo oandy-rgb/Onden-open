@@ -20,6 +20,10 @@
 
 使用者自己設定的內容（MCP token 名稱與工具清單、輸入的網址、一次性顯示的 token 明文）。
 
+加入裝置時的配對連結（業主 2026-12-14）：QR 碼裡那條 `…/?pair=<要求的 id>` 也以文字顯示，附「複製連結」與「在瀏覽器開啟」，
+讓手邊沒有手機時能在任何已登入伺服器的瀏覽器打開。它和一次性 token 一樣是要帶到另一台裝置的東西，不是給人讀的技術細節；畫面上其餘文字照樣不含 id
+（`settings/PairingCode.tsx`；`test/peerPairingScreens.test.tsx` 把連結以外的文字套同一個檢查）。
+
 ## 相關檔案與狀態備註
 
 - `lib/serverErrors.ts`、`writeErrors.message`、`eventTypeLabel`、`effectKindLabel`

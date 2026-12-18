@@ -74,7 +74,7 @@ $$ LANGUAGE plpgsql;$onden_def$;
   SELECT ARRAY['workspaces', 'actors', 'spaces', 'space_members', 'content_nodes', 'node_attributes', 'node_tags', 'node_edges', 'note_pointers', 'node_positions', 'note_anchor_places', 'block_anchors', 'block_nodes', 'block_node_tags', 'function_refs', 'rss_subscriptions', 'rss_mutes', 'rss_seen', 'external_calendars', 'actor_module_settings', 'ai_edit_suggestions', 'ai_edit_suggestion_items', 'actor_prefs', 'review_states', 'focus_sessions', 'block_link_bindings', 'stickers', 'content_nodes.tag_schema', 'spaces.capabilities', 'function_refs.config', 'workspaces.modules_off', 'workspaces.modules_confirmed']::text[];
 $$ LANGUAGE sql IMMUTABLE;$onden_def$;
     END IF;
-    -- 215_block_anchors_replicated.sql
+    -- 313_note_versions_waiting.sql
       EXECUTE $onden_def$CREATE OR REPLACE FUNCTION sync_renew_node_id() RETURNS TABLE (old_node_id text, new_node_id text, workspaces bigint, origins_added bigint) AS $$
 DECLARE v_ws uuid; v_old text; v_new text; v_clocks bigint; v_origins bigint;
 BEGIN
@@ -86,9 +86,10 @@ BEGIN
   -- the old id's own writes, as an origin held up to the last number it gave (before the clock is renumbered below)
   IF v_old IS NOT NULL THEN
     -- held up to that number for every label a change bundle carries: the same shape as spine/stampedBundle.ts haveOfAll, from the one list
-    -- spine/stampedMerge/dbUnits.ts CARRIED_LABELS, as sync_carried_labels() names them (restoreRenewsNodeId.guard.test.ts keeps the two equal)
+    -- spine/stampedMerge/dbUnits.ts CARRIED_LABELS, as sync_carried_labels() names them (restoreRenewsNodeId.guard.test.ts keeps the two equal); and in the
+    -- history label (spine/historyLayer.ts HISTORY_LABEL, migration 313): every version this id minted is here, with its content
     INSERT INTO sync_origins (workspace_id, origin, vouched_by, have)
-    SELECT c.workspace_id, v_old, 'self-restore', (SELECT jsonb_object_agg(l, c.next_seq - 1) FROM unnest(sync_carried_labels()) AS l)
+    SELECT c.workspace_id, v_old, 'self-restore', (SELECT jsonb_object_agg(l, c.next_seq - 1) FROM unnest(sync_carried_labels()) AS l) || jsonb_build_object('note_versions', c.next_seq - 1)
       FROM sync_clock c WHERE c.next_seq > 1;
     GET DIAGNOSTICS v_origins = ROW_COUNT;
   ELSE

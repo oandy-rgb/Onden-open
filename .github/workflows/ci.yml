@@ -529,7 +529,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: receipt
     if: needs.receipt.outputs.reused != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository_id == '1458528879'))
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -568,6 +568,7 @@ jobs:
 
       # install + pack + desktop:test + smoke on the packaged app (scripts/desktopCheck.mjs); leaves release/linux-unpacked.
       - name: Desktop app check (builds the packaged app)
+        id: desktop-check
         run: npm run desktop:check
 
       - name: Parity — all PGlite
@@ -595,6 +596,16 @@ jobs:
       - name: Parity — Node on real Postgres
         if: always()
         run: xvfb-run -a npm run parity -- --hosts node,desktop,browser --database-url postgres://onden:onden@localhost:5432/onden_test
+
+      # A new desktop app is looked around in first (every top view, every settings page), then joins another device
+      # (packages/desktop/test/firstOpenThenJoin.mjs): the database must still wait for the other device's notes after the
+      # looking, and the join must then bring them. The packaged app desktop:check built, against a centre run from the
+      # backend's source (tsx, in-memory PGlite). Headless through Chromium's own ozone backend (no xvfb), about two minutes.
+      # After both parity runs and whatever they found, so one run shows all three.
+      - name: Desktop first open, then join
+        if: always() && steps.desktop-check.outcome == 'success'
+        timeout-minutes: 10
+        run: npm run test:firstopen --prefix packages/desktop -- --app release/linux-unpacked/onden
 
       - name: Postgres logs (on failure)
         if: failure()
@@ -822,6 +833,12 @@ jobs:
         if: success() || failure()
         working-directory: packages/backend
         run: STAMPED_EXHAUSTIVE_TREE_OPS=4 ONDEN_TESTS_WITHOUT_DATABASE=1 npx vitest run src/test/stampedExhaustive.test.ts -t "tree of three notes"
+      # A device (or its centre) killed at a seeded point of joining or exchanging (peerKillChaos.integration.test.ts): many runs on PGlite, a new seed
+      # each night; a failure prints the command that replays it. A pull request's suites run its few default runs (PGlite, and a real Postgres centre).
+      - name: Joins and exchanges killed midway (seeded, many runs)
+        if: success() || failure()
+        working-directory: packages/backend
+        run: npm run test:kill-chaos
       - name: Astro page tests
         if: success() || failure()
         working-directory: packages/frontend

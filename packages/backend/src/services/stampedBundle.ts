@@ -6,6 +6,8 @@
 import { CodedStatusError } from "../statusError.js";
 import { isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { readBundlePages, type Have } from "../spine/stampedBundle.js";
+import { readChunks, wantedChunks, writeChunks, type HistoryItem } from "../spine/historyLayer.js";
+import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import type { ActorCtx } from "../types.js";
 import { withActorReadSnapshot } from "./actorReadSnapshot.js";
@@ -29,4 +31,32 @@ export async function readChangeBundle(authenticated: ActorCtx, workspaceId: str
     const realign = typeof options.realign === "function" ? await options.realign(actor) : options.realign;
     return readBundlePages(workspaceId, have, await bundleScopeFor(actor), { ...options, realign });
   });
+}
+
+/** The chunks of drawing versions a receiver asks for by (note, hash) (historyChunksWanted there; the own-node exchange's chunk steps, services/peerExchange.ts; history-replication proposal §3.4: a drawing's
+ *  earlier value travels in a bundle as its manifest, its chunks afterwards), those this node holds of notes `authenticated` may read, in one read snapshot. The same
+ *  operator rule as a bundle: a person, the owner of the workspace. */
+export async function readHistoryChunks(authenticated: ActorCtx, workspaceId: string, wanted: readonly { noteId: string; hash: string }[], options: { before?: (actor: ActorCtx) => Promise<void> } = {}): Promise<HistoryItem[]> {
+  requirePerson(authenticated, "read the chunks of earlier drawings");
+  return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
+    if (!(await isWorkspaceOwner(actor))) throw new BundleOwnerOnly();
+    await options.before?.(actor);
+    return readChunks(workspaceId, await bundleScopeFor(actor), wanted);
+  });
+}
+
+/** The chunks this node lacks for the drawing versions it received in bundles (spine/historyLayer.ts wantedChunks): what it asks a sender for by hash
+ *  (readHistoryChunks there). Asked again after a cut-off fetch, only what is still missing. */
+export async function historyChunksWanted(workspaceId: string, limit: number | null = null): Promise<{ noteId: string; hash: string }[]> {
+  return withEventTransaction(workspaceId, () => wantedChunks(workspaceId, limit));
+}
+
+/**
+ * Take fetched chunks of drawing versions (history-replication proposal §3.4): each checked against its hash and size, only those a waiting version lists are stored,
+ * and every version whose content is complete now moves into the version list and stops holding the history number back. ONE transaction under the workspace's
+ * event lock; a bad chunk refuses the whole call (`bundle_history_hash`, `bundle_history_shape`) and nothing is written. Who may send is the transport's to decide,
+ * as for spine/stampedImport.ts applyChangeBundle: what arrives is checked against what this node is waiting for, never trusted.
+ */
+export async function takeHistoryChunks(workspaceId: string, items: readonly HistoryItem[]): Promise<{ stored: number; unwanted: number; promoted: number; broken: number }> {
+  return withEventTransaction(workspaceId, () => writeChunks(workspaceId, items));
 }

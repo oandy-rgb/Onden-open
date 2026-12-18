@@ -38,7 +38,7 @@ const MAY_CALL_THE_SERVICE: Record<string, string> = {
 };
 // ratchet:list STAMPED_SNAPSHOT_ROUTES
 const MAY_CALL_THE_STREAM: Record<string, string> = {
-  "routes/stampedSnapshot.ts": "the two owner-only routes: a thin call each",
+  "routes/stampedSnapshot.ts": "the two owner-only routes: a thin call each; and the readiness answer while a join runs, which app.ts mounts before the session is resolved (readinessBeforeSession)",
   "services/peerAdmission.ts": "the centre hands a paired device that has not joined yet the owner's snapshot, through the same stream with its own gate (the device's join, not a ticket)",
   "services/peerJoin.ts": "the desktop app takes its centre's snapshot into its own empty database (the same import as a snapshot file) and asks whether it can (snapshotReadiness)",
 };

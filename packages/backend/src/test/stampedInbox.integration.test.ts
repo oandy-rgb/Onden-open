@@ -766,7 +766,7 @@ describe.runIf(isTestDb)("what a rehearsal does and does not do", () => {
  * bundles it sends, go on: nothing waits for the refused bundle.
  */
 async function expectLeftAsASmallerBundle(b: Peer, a: Peer, pages: ChangeBundlePage[], run: (options: Parameters<typeof receiveChangeBundle>[2]) => Promise<string>, one: string,
-  how: { fix: () => Promise<void>; inWindow?: (p: Peer) => Promise<void>; localRow?: string }): Promise<void> {
+  how: { fix: () => Promise<void> }): Promise<void> {
   const small = await copyOf(b, "b-small");
   const before = await nodeLocalOf(b);
   let plan: Array<{ n: number; content: ChangeBundle["items"] }> = [];
@@ -775,16 +775,13 @@ async function expectLeftAsASmallerBundle(b: Peer, a: Peer, pages: ChangeBundleP
     limits: { rows: 1, bytes: 4 * 1024 * 1024 },
     afterSegment: async (n) => { if (n === 0) plan = (await q<{ n: number; content: ChangeBundle["items"] }>(`SELECT n, content FROM sync_inbox WHERE workspace_id = $1 AND kind = 'segment' ORDER BY n`, [b.ws])).rows; },
     inSegment: async (n) => { refusedAt = n; },
-    // a save of this node after the rehearsals, before the segments (the same save on the copy, before the smaller bundle)
-    rehearsal: { around: async (when) => { if (when === "end") await how.inWindow?.(b); } },
   });
   expect(code, "part was taken: the caller is told so, not \"none were taken in\"").toBe("bundle_refused_in_part");
   const kept = plan.filter((s) => s.n < refusedAt);
   expect(kept.length, "segments were taken before the refusing one").toBeGreaterThan(0);
   // (i) the state of a legal smaller bundle taken in one piece
-  if (how.inWindow) await onNode(small.node, () => how.inWindow!(small));
   await onNode(small.node, () => applyChangeBundle(small.ws, smallerBundle(pages, kept.flatMap((s) => s.content))));
-  await expectSameAsSmaller(b, small, "(i) what a bundle of the segments kept leaves", how.localRow);
+  await expectSameAsSmaller(b, small, "(i) what a bundle of the segments kept leaves");
   // (iii) what the person is told: the outcome kept for the screen says part was taken (the screen that words it comes with the transport; the code `bundle_refused_in_part` has its sentence in the frontend, in both languages)
   expect(await outcomeOf(b)).toMatchObject({ code: one, part: true, again: false });
   // (ii) `have` did not move; offered again, refused again, nothing more taken
@@ -793,7 +790,7 @@ async function expectLeftAsASmallerBundle(b: Peer, a: Peer, pages: ChangeBundleP
   expect(left.inbox, "the inbox is empty").toEqual([]);
   // refused again (at its rehearsal, or once the segments before it are taken again: they change nothing)
   expect([one, "bundle_refused_in_part"], "(ii) offered again").toContain(await run({ limits: { rows: 1, bytes: 4 * 1024 * 1024 } }));
-  await expectSameAsSmaller(b, small, "(ii) nothing more after the second try", how.localRow);
+  await expectSameAsSmaller(b, small, "(ii) nothing more after the second try");
   expect((await nodeLocalOf(b)).origins, "(ii) have, after the second try").toEqual(before.origins);
   // (iv) the sender drops what was refused; a save on this node, the bundle it sends, and the sender's next bundle all go on: the two nodes end the same
   await how.fix();
@@ -814,33 +811,18 @@ const smallerBundle = (pages: ChangeBundlePage[], items: ChangeBundle["items"]):
   const whole = bundleOf(pages);
   const upTo = Object.fromEntries(Object.entries(whole.upTo).map(([label, of]) =>
     [label, Object.fromEntries(Object.entries(of).map(([origin, n]) => [origin, Math.min(n, whole.base[label]?.[origin] ?? 0)]))]));
-  return { ...whole, upTo, items };
+  // the versions of a bundle taken in segments come after every segment of rows (spine/stampedImport.ts takeInbox): a bundle refused part way took none of them
+  return { ...whole, upTo, items, history: [] };
 };
 
 /** (i): the node that kept some segments of a refused bundle, against a copy that took only those segments in one piece. Rows, stamps and heads (expectSame), and what
  *  is node-local (nodeLocalOf: derived data, structure log, inbox, `have`) are the same, but for one thing that differs by construction and does no harm,
  *  the clock: the node caught up with the highest reading of the whole bundle when it planned it, the refused segment's included; a clock only goes forward, and that
  *    reading passed assertForeignClockWithinBound, so it is what taking any bundle with that reading leaves. */
-async function expectSameAsSmaller(b: Peer, small: Peer, label: string, localRow?: string): Promise<void> {
-  if (!localRow) {
-    await expectSame(b, small, label);
-    const [got, want] = [await nodeLocalOf(b), await nodeLocalOf(small)];
-    expect({ ...got, clock: undefined }, label).toEqual({ ...want, clock: undefined });
-    return;
-  }
-  // a save this node made in the window (`localRow`) is made on the copy too, but later by the clock and the copy's own: its row and stamps differ by when they were
-  // made, nothing else. Every other row and stamp of every carried table is compared.
-  const carried = ["actor_module_settings", "block_anchors", "block_node_tags", "block_nodes", "content_nodes", "external_calendars", "function_refs", "node_attributes", "node_edges",
-    "node_positions", "node_tags", "note_anchor_places", "note_pointers", "rss_mutes", "rss_subscriptions", "space_members", "spaces"];
-  const dump = (p: Peer) => onNode(p.node, async () => {
-    const out: Record<string, string[]> = {};
-    for (const t of [...carried, "sync_stamps", "sync_stamp_heads"]) {
-      out[t] = (await q<{ r: string }>(`SELECT to_jsonb(x)::text AS r FROM "${t}" x WHERE (to_jsonb(x)::text NOT LIKE '%' || $1 || '%') ORDER BY 1`, [localRow])).rows.map((r) => r.r);
-    }
-    return out;
-  });
-  expect(await dump(b), label).toEqual(await dump(small));
-  expect(await onNode(b.node, async () => (await q(`SELECT 1 FROM content_nodes WHERE id = $1`, [localRow])).rows.length), `${label}: the save made here is kept`).toBe(1);
+async function expectSameAsSmaller(b: Peer, small: Peer, label: string): Promise<void> {
+  await expectSame(b, small, label);
+  const [got, want] = [await nodeLocalOf(b), await nodeLocalOf(small)];
+  expect({ ...got, clock: undefined }, label).toEqual({ ...want, clock: undefined });
 }
 
 describe.runIf(isTestDb)("what the rehearsal cannot see: refused once an earlier segment is in (pinned as it is)", () => {
@@ -1087,23 +1069,58 @@ describe.runIf(isTestDb)("a failure without a refusal while planning, and other 
 });
 
 describe.runIf(isTestDb)("a tag of the same name made on both nodes", () => {
-  /** A live tag may not share its name with another under the same parent (content_nodes_class_tag_workspace_parent_title_uq). A tag's id is its place, name and
-   *  maker (derivedIdName.tag, issue #2553), so one person's tag made on both nodes is one row (the next test); what is left are two such tags under two ids
-   *  (two people's, or a node whose derived id was taken made one under a random id, as the ids given here stand for). The receiver makes the tag through the API after the rehearsal, before
-   *  the segment that brings the sender's: that segment is refused, the segments before it stay. Pinned as it is, with (i)–(iv). */
-  it("made here through the API while the bundle is taken: refused at its segment, the earlier segments stay, (i)–(iv) hold", async () => {
+  /** Two live tags of one name under one parent under two ids (two people's, or a node whose derived id was taken made one under a random id, as the ids
+   *  given here stand for): the join keeps both (issue #2562, migration 311: the unique index that refused the segment is gone; which is called 「期中考 (2)」 is a
+   *  view, services/tagShownNames.ts). The receiver makes its tag through the API before the bundle; one piece and segments take it alike. */
+  it("made here under another id before the bundle: taken, in one piece and in segments, both tags kept", async () => {
     const { a, b } = await twoPeers();
     await onNode(a.node, async () => {
       for (let i = 0; i < 3; i++) await a.call("POST", "/api/nodes", { id: `e000000${i}-0000-4000-8000-0000000000a7`, title: `before the tag ${i}`, markdown: "", space_id: a.space });
       await a.call("POST", "/api/tags", { name: "期中考", id: "f0000000-0000-4000-8000-0000000000a7" });
     });
+    await onNode(b.node, () => b.call("POST", "/api/tags", { name: "期中考", id: "f0000001-0000-4000-8000-0000000000a7" }));
     const pages = await pagesFor(a, b);
-    const run = (options: Parameters<typeof receiveChangeBundle>[2]) => onNode(b.node, () => receiveChangeBundle(b.ws, pages, options)).then(() => "taken", (e: unknown) => (e as { code?: string }).code ?? String(e));
-    await expectLeftAsASmallerBundle(b, a, pages, run, "bundle_unique_clash", {
-      inWindow: (p) => p.call("POST", "/api/tags", { name: "期中考", id: "f0000001-0000-4000-8000-0000000000a7" }).then(() => undefined),
-      localRow: "f0000001-0000-4000-8000-0000000000a7",
-      fix: () => onNode(a.node, async () => { await a.call("PATCH", "/api/nodes/f0000000-0000-4000-8000-0000000000a7", { title: "期中考 A" }); }),
+    const inSegments = await copyOf(b, "b-segments");
+    const now = Date.now();
+    await withNowAt(now, () => onNode(b.node, () => applyChangeBundle(b.ws, bundleOf(pages))));
+    await withNowAt(now, () => onNode(inSegments.node, () => receiveChangeBundle(inSegments.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 } })));
+    for (const p of [b, inSegments]) {
+      const tags = await onNode(p.node, async () => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = '期中考' AND deleted_at IS NULL ORDER BY id`, [p.ws])).rows.map((r) => r.id));
+      expect(tags, p.name).toEqual(["f0000000-0000-4000-8000-0000000000a7", "f0000001-0000-4000-8000-0000000000a7"]);
+    }
+    await expectBitIdentical(inSegments, b, "segments and one piece");
+  }, 300_000);
+
+  /** The same, but the receiver's tag is made through the API while the bundle is taken in segments: after the rehearsal, before the segment that brings the
+   *  sender's 「期中考」 (the window a large bundle leaves open, README 「接上傳輸前必須完成」). That segment used to be refused at the unique index (the segments
+   *  before it kept); now it is taken, both tags are kept, and the two nodes end the same after the next exchange. */
+  it("made here through the API while the bundle is taken in segments: every segment taken, both tags kept, the two nodes the same", async () => {
+    const { a, b } = await twoPeers();
+    await onNode(a.node, async () => {
+      for (let i = 0; i < 3; i++) await a.call("POST", "/api/nodes", { id: `e100000${i}-0000-4000-8000-0000000000a7`, title: `before the tag ${i}`, markdown: "", space_id: a.space });
+      await a.call("POST", "/api/tags", { name: "期中考", id: "f1000000-0000-4000-8000-0000000000a7" });
     });
+    const pages = await pagesFor(a, b);
+    let madeInWindow = false;
+    await onNode(b.node, () => receiveChangeBundle(b.ws, pages, {
+      limits: { rows: 1, bytes: 4 * 1024 * 1024 },
+      rehearsal: { around: async (when) => {
+        if (when !== "end" || madeInWindow) return;
+        madeInWindow = true;
+        await b.call("POST", "/api/tags", { name: "期中考", id: "f1000001-0000-4000-8000-0000000000a7" });
+      } },
+    }));
+    expect(madeInWindow, "the tag was made between the rehearsal and the segments").toBe(true);
+    const live = (p: Peer) => onNode(p.node, async () => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = '期中考' AND deleted_at IS NULL ORDER BY id`, [p.ws])).rows.map((r) => r.id));
+    expect(await live(b), "B: both").toEqual(["f1000000-0000-4000-8000-0000000000a7", "f1000001-0000-4000-8000-0000000000a7"]);
+    expect(((await outcomeOf(b)) as { part?: boolean } | null)?.part ?? false, "nothing refused").toBe(false);
+    await admit(a, b);
+    const back = await pagesFor(b, a);
+    await onNode(a.node, () => applyChangeBundle(a.ws, bundleOf(back)));
+    const next = await pagesFor(a, b);
+    await onNode(b.node, () => receiveChangeBundle(b.ws, next, { limits: { rows: 1, bytes: 4 * 1024 * 1024 } }));
+    expect(await live(a), "A: both").toEqual(await live(b));
+    await expectSame(b, a, "after the next exchange");
   }, 300_000);
 
   /** The same two tags made apart by one person, before any exchange (issue #2553, the owner's rule of 2026-12-09): a tag's id is its place, name and

@@ -22,11 +22,13 @@ structure Dot where
   seq : Nat
 deriving DecidableEq, Repr, Inhabited
 
-/-- 建立（`life` 奇數，`seen = []`）或永久刪除（`life` 偶數，`seen` ＝刪的人握有的那一代的寫入）。 -/
+/-- 建立（`life` 奇數，`seen = []`）或永久刪除（`life` 偶數，`seen` ＝刪的人握有的那一代的格，**號碼＋欄位**）。
+`parts`：同一個號碼一共寫了幾個元素（提案第 2.11 節；只給「收齊才算」用，`merge`、`norm`、檢視都不讀）。 -/
 structure LifeEvent where
   dot : Dot
   life : Nat
-  seen : List Dot
+  seen : List (Dot × UnitName)
+  parts : Nat
 deriving DecidableEq, Repr
 
 /-- 一筆欄位寫入：寫在第幾代、寫的時候看過同一欄位同一代的哪些寫入。 -/
@@ -36,12 +38,14 @@ structure Cell where
   gen : Nat
   saw : List Dot
   val : Val
+  parts : Nat
 deriving DecidableEq, Repr
 
 /-- 在「救回」裡按一次「不要了」或「存成新筆記」。有自己的 `Dot`；`items` 是按掉的格（號碼＋欄位）。 -/
 structure DismissEvent where
   dot : Dot
   items : List (Dot × UnitName)
+  parts : Nat
 deriving DecidableEq, Repr
 
 /-- 一列的狀態：三個集合。 -/
@@ -69,9 +73,10 @@ def genOf (l : Nat) : Nat := (l + 1) / 2
 def alive (l : Nat) : Prop := l % 2 = 1
 instance (l : Nat) : Decidable (alive l) := inferInstanceAs (Decidable (l % 2 = 1))
 
-/-- `d ∈ seen S g`：第 g 代某一次永久刪除看過 `d`。 -/
-def inSeen (S : State) (g : Nat) (d : Dot) : Prop := ∃ e ∈ S.lives, e.life = 2 * g ∧ d ∈ e.seen
-instance (S : State) (g : Nat) (d : Dot) : Decidable (inSeen S g d) := by unfold inSeen; infer_instance
+/-- `p ∈ seen S g`：第 g 代某一次永久刪除看過 `p` 這一格（號碼＋欄位）。 -/
+def inSeen (S : State) (g : Nat) (p : Dot × UnitName) : Prop := ∃ e ∈ S.lives, e.life = 2 * g ∧ p ∈ e.seen
+instance (S : State) (g : Nat) (p : Dot × UnitName) : Decidable (inSeen S g p) := by
+  unfold inSeen; infer_instance
 
 /-- `dead S g = (life S ≥ 2g)` -/
 def dead (S : State) (g : Nat) : Prop := 2 * g ≤ life S
@@ -86,9 +91,10 @@ instance (S : State) (c : Cell) : Decidable (superseded S c) := by unfold supers
 def dismissed (S : State) (p : Dot × UnitName) : Prop := ∃ e ∈ S.dismissals, p ∈ e.items
 instance (S : State) (p : Dot × UnitName) : Decidable (dismissed S p) := by unfold dismissed; infer_instance
 
-/-- 被它那一代的刪除結束（只問號碼），或人已處理過這一格（問號碼＋欄位）。 -/
+/-- 被它那一代的刪除結束，或人已處理過這一格。兩邊都問**這一格**（號碼＋欄位）：只問號碼，
+會連帶結束同一筆寫入沒被看過的其他欄位（提案第 6.6 節第四則；`Counterexample.lean` 的 `dot_seen_loses_unseen`）。 -/
 def ended (S : State) (c : Cell) : Prop :=
-  dead S c.gen ∧ (inSeen S c.gen c.dot ∨ dismissed S (c.dot, c.unit))
+  dead S c.gen ∧ (inSeen S c.gen (c.dot, c.unit) ∨ dismissed S (c.dot, c.unit))
 instance (S : State) (c : Cell) : Decidable (ended S c) := by unfold ended; infer_instance
 
 /-- 正規化之後還留著。 -/
@@ -115,28 +121,34 @@ def apply (S N : State) : State := norm (union S N)
 def sawFor (S : State) (u : UnitName) (g : Nat) : List Dot :=
   (S.cells.filter (fun h => decide (h.unit = u ∧ h.gen = g))).flatMap (fun h => h.dot :: h.saw)
 
-/-- 永久刪除看過的：這一代每一格，加上它們看過的。 -/
-def purgeSeen (S : State) (g : Nat) : List Dot :=
-  (S.cells.filter (fun c => decide (c.gen = g))).flatMap (fun c => c.dot :: c.saw)
-
 /-- 按掉的格，連同它們看過的、同一欄位的格。 -/
 def dismissItems (D : List Cell) : List (Dot × UnitName) :=
   D.flatMap (fun c => (c.dot, c.unit) :: c.saw.map (fun d => (d, c.unit)))
 
-/-- `create`（前提 `¬ alive (life S)`）：建立時給的每個欄位各一格。 -/
+/-- 永久刪除看過的：這一代每一格，加上它們看過的、**同一欄位**的格（和 `dismissItems` 同一個收法）。 -/
+def purgeSeen (S : State) (g : Nat) : List (Dot × UnitName) :=
+  dismissItems (S.cells.filter (fun c => decide (c.gen = g)))
+
+/-- `create`（前提 `¬ alive (life S)`）：建立時給的每個欄位各一格。`parts` 是 1 ＋欄位數。 -/
 def createN (S : State) (d : Dot) (fields : List (UnitName × Val)) : State :=
-  ⟨[⟨d, life S + 1, []⟩], fields.map (fun f => ⟨d, f.1, genOf (life S + 1), [], f.2⟩), []⟩
+  ⟨[⟨d, life S + 1, [], fields.length + 1⟩],
+   fields.map (fun f => ⟨d, f.1, genOf (life S + 1), [], f.2, fields.length + 1⟩), []⟩
 
 /-- `write u v`（前提 `alive (life S)`）。 -/
 def writeN (S : State) (d : Dot) (u : UnitName) (v : Val) : State :=
-  ⟨[], [⟨d, u, genOf (life S), sawFor S u (genOf (life S)), v⟩], []⟩
+  ⟨[], [⟨d, u, genOf (life S), sawFor S u (genOf (life S)), v, 1⟩], []⟩
+
+/-- 一筆交易寫好幾個欄位（例如改名：標題與網址代稱同一個號碼；前提 `alive (life S)`、欄位不重複）。
+每一格各自看過同一欄位的頭；`parts` 是欄位數。`writeN` 是只寫一格的特例。只在部分送達的系統（`Partial.lean`）裡用。 -/
+def writesN (S : State) (d : Dot) (fields : List (UnitName × Val)) : State :=
+  ⟨[], fields.map (fun f => ⟨d, f.1, genOf (life S), sawFor S f.1 (genOf (life S)), f.2, fields.length⟩), []⟩
 
 /-- `purge`（前提 `alive (life S)`）。 -/
 def purgeN (S : State) (d : Dot) : State :=
-  ⟨[⟨d, life S + 1, purgeSeen S (genOf (life S))⟩], [], []⟩
+  ⟨[⟨d, life S + 1, purgeSeen S (genOf (life S)), 1⟩], [], []⟩
 
 /-- `dismiss D` 與 `recover D` 在這一列加的東西相同（前提 `D ⊆ rescue S`）。 -/
-def dismissN (d : Dot) (D : List Cell) : State := ⟨[], [], [⟨d, dismissItems D⟩]⟩
+def dismissN (d : Dot) (D : List Cell) : State := ⟨[], [], [⟨d, dismissItems D, 1⟩]⟩
 
 /-! ## 檢視（畫面讀這些；合併時不寫回） -/
 

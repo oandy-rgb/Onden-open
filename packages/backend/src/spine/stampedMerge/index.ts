@@ -3,10 +3,10 @@
 // the rest of unit.ts) has no product caller yet and is registered in scripts/unused-code-baseline.json `intentional`, with a reason and an expiry:
 // do NOT add a name here to make unused:check pass; add the caller.
 export type { IncomingUnit, UnitMergeReport } from "./dbUnits.js";
-export { storeMergedUnits, KEPT_VALUE_NAMES_FILE_SQL, UNIT_SOURCES, CARRIED_LABELS, jsonColumns, jsonSourceOf, notesHungOn, labelsOf, mayKeepValue, readUnit, rowMatchOf, unitTextsSql, quote } from "./dbUnits.js";
+export { storeMergedUnits, KEPT_VALUE_NAMES_FILE_SQL, UNIT_SOURCES, CARRIED_LABELS, jsonColumns, jsonSourceOf, notesHungOn, labelsOf, mayKeepValue, readUnit, rowMatchOf, shownHeads, unitTextsSql, quote } from "./dbUnits.js";
 export type { RowsReport } from "./dbRows.js";
 export type { HangingOnOwnPurge } from "./dbRows.js";
-export { checkMergedRows, holdWhatHangsOnOwnPurge, keepWhatHangsOnOwnPurge, localSlugsOf, notesMovedWith, notesTrashedWith, readWhatHangsOnOwnPurge, showTrashViewUnder, storeMergedRows } from "./dbRows.js";
+export { noteUnitTexts, checkMergedRows, holdWhatHangsOnOwnPurge, keepWhatHangsOnOwnPurge, localSlugsOf, notesMovedWith, notesTrashedWith, readWhatHangsOnOwnPurge, showTrashViewUnder, storeMergedRows } from "./dbRows.js";
 // the unit of a row that holds what a person set aside of its rescue (the door checks its form: spine/stampedImport.ts)
 export { DISMISSED } from "./store.js";
 // the form of what a permanent delete held, per unit (the door checks it: spine/stampedImport.ts)
@@ -23,6 +23,7 @@ export { anchorsOfVersion, bodyBaseHashOf, resolveBodyAnchors, shownBodyOf, show
 // two focus records one person began on two devices (4.4): modules/tasks/focus.ts reads and ends them by this view
 export type { FocusSession, FocusFix } from "./rules/focus.js";
 export { resolveRunningFocus } from "./rules/focus.js";
+export { resolveTagNames } from "./rules/names.js";
 // two task lines devices made for one paragraph apart (A43), read as one task: services/bodySideEffects.ts reads the anchors unit's heads before a save settles
 // them; services/tasksStore.ts gathers the candidates (notesWithAnchorHeads, readUnit, concurrentTwinAnchors) and picks the pairs (pairsOf)
 export { concurrentTwinAnchors } from "./anchorUnit.js";

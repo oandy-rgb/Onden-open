@@ -5,12 +5,12 @@
 // rescue itself between two such nodes; this only gives the sweep its row.
 //
 // The steps are the product's: the node joins (startJoin … finishJoin, as helpers/stampedWorld.ts fillFrom drives them), this database admits it as a sender
-// (admitSyncNode), it renames the note (updateNode), this database deletes the note for good without having seen that (trashNode, purgeDeleted), then takes
-// the node's bundle (applyChangeBundle, what POST /api/peer/push calls): the rename arrives after the purge and is kept as the note's rescue
+// (admitSyncNode), it renames the note or writes its text (updateNode), this database deletes the note for good without having seen that (trashNode, purgeDeleted),
+// then takes the node's bundle (applyChangeBundle, what POST /api/peer/push calls): the change arrives after the purge and is kept as the note's rescue
 // (spine/stampedMerge/dbDismiss.ts). Every step on this database runs in onNode(null, …), so on PGlite too it runs here and not on the node last entered.
 // The ending is run right after (endExchange) and the node is closed: it takes part in nothing more.
 //
-//   await rescueFromNode(owner, ws, { note, title: "renamed on the other node" });   // rescuesOfDeadNotes(ws, [note]) lists it
+//   await rescueFromNode(owner, ws, { note, change: { title: "renamed on the other node" } });   // rescuesOfDeadNotes(ws, [note]) lists it
 import { readChangeBundle } from "../../services/stampedBundle.js";
 import { updateNode } from "../../services/nodeUpdate.js";
 import { purgeDeleted, purgePreview, trashNode } from "../../services/nodeTrash.js";
@@ -24,9 +24,9 @@ import { admit, peerOf } from "./stampedBundleWorld.js";
 import { endExchange, endedWith } from "./stampedEnding.js";
 import { capture, fillFrom, openNode } from "./stampedWorld.js";
 
-/** `note` (live, the owner's, on this database) renamed to `title` on another node and deleted for good here before that rename arrives: afterwards the note is
- *  gone here and its rescue holds the rename. Throws when no rescue came of it. */
-export async function rescueFromNode(owner: ActorCtx, workspaceId: string, { note, title }: { note: string; title: string }): Promise<void> {
+/** `note` (live, the owner's, on this database) changed on another node (`change`: a new title, or a new text) and deleted for good here before that change
+ *  arrives: afterwards the note is gone here and its rescue holds the change. Throws when no rescue came of it. */
+export async function rescueFromNode(owner: ActorCtx, workspaceId: string, { note, change }: { note: string; change: { title: string } | { markdown: string } }): Promise<void> {
   const world = { ws: workspaceId, owner };
   const here = <T>(fn: () => Promise<T>) => onNode(null, fn);
   const other = await openNode("rescue sender");
@@ -34,7 +34,7 @@ export async function rescueFromNode(owner: ActorCtx, workspaceId: string, { not
     await fillFrom(other, world, await capture(null, world));
     const otherId = await onNode(other, () => localNodeId());
     await here(() => admitSyncNode(workspaceId, otherId));
-    await onNode(other, () => updateNode(workspaceId, note, { title }, { actor: owner }));
+    await onNode(other, () => updateNode(workspaceId, note, change, { actor: owner }));
     const have = await here(async () => {
       await trashNode(owner, workspaceId, note);
       await purgeDeleted(owner, workspaceId, note, { expected: (await purgePreview(owner, workspaceId, note)).ids });

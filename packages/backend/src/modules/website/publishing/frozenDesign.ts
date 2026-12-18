@@ -8,6 +8,7 @@
 // (the owner chose it for the site) narrowed to the published ids, so a view
 // can never name a note the site does not serve.
 
+import { shownTagNames } from "../../../services/tagShownNames.js";
 import { defaultDesign, usesLegacyHome, validateDesign, walkHome, type FrozenDesign, type PuckComponentData, type SiteDesign, type SiteRow, type SiteTagPage, type ViewKind } from "@onden/site";
 import { compareText, compareTitles } from "@onden/markdown";
 import { q } from "../../../db.js";
@@ -66,6 +67,8 @@ export async function freezeDesign(input: FreezeInput): Promise<{ design: Frozen
     `SELECT t.id::text AS id, t.title FROM content_nodes t WHERE t.workspace_id = $1 AND ${siteShowsTagSql("t")}
       ORDER BY t.title ASC, t.id ASC`, [workspaceId],
   )).rows.map((t) => [t.id, t.title]));
+  // each under the name every list shows it by (services/tagShownNames.ts: 「旅行 (2)」 where a sync left another 「旅行」 under its parent that keeps it)
+  for (const [id, name] of await shownTagNames(workspaceId)) if (shown.has(id)) shown.set(id, name);
 
   const asRow = (id: string, fields: Record<string, string | null> = {}): SiteRow | null => {
     const note = byId.get(id);

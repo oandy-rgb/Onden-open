@@ -39,11 +39,12 @@ import { sha256Hex } from "../utils.js";
 import { runOnHost } from "../backgroundJobs.js";
 import { callHub, centreCodeOf, hubAddress, unknownWordsOf } from "./hubCall.js";
 import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
-import { exchangeWithHub, thisDevice, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken } from "./peerExchange.js";
+import { exchangeWithHub, thisDevice, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken, type ChunksGiven } from "./peerExchange.js";
 import { heldOfOwn, hubSyncOf, scheduleAfter, unsentOf, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
 import type { PeerHubSync } from "@onden/markdown/contract";
+import type { HistoryItem } from "../spine/historyLayer.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
-import { importSnapshotStream, joinedCut, snapshotReadiness } from "./stampedSnapshotStream.js";
+import { importSnapshotStream, joinedCut, joinedHistoryByBundles, snapshotReadiness } from "./stampedSnapshotStream.js";
 import { getWorkspaceId } from "./workspaceId.js";
 import { keepStuck, stuckTitles, type StuckBundle } from "./stuckBundle.js";
 
@@ -133,6 +134,10 @@ export async function joinScreenState(actor: ActorCtx): Promise<JoinScreenState>
 
 /** The refusals after which this computer's server is another node than the one it paired with (§3.6): it was restored from a backup (or replaced). */
 const HUB_RESTORED_CODES = new Set(["peer_hub_changed", "peer_hub_restored"]);
+
+/** The codes with which a snapshot's history part stops without anything being refused (services/stampedSnapshotStream.ts): the stream was cut short, or the
+ *  centre gave up half way. Any other `historyRefused` is a refusal of what the centre sent. */
+const HISTORY_STREAM_STOPPED = new Set(["join_history_file_cut", "join_history_source_failed"]);
 
 /** This database's node id; a database that never wrote has none yet and takes one the way every first write does (migration 190 sync_lock_clock). */
 async function ownNodeId(): Promise<string> {
@@ -243,7 +248,8 @@ export async function collectOnce(actor: ActorCtx): Promise<JoinScreenState> {
 /** Take the centre's whole workspace into this empty database (GET /api/peer/snapshot into importSnapshotStream, the same join as a snapshot file) and tell
  *  the centre the cut it joined at (POST /api/peer/joined). A join cut midway leaves the empty database as it was (the import abandons it): call again. A
  *  join that finished here while the centre's answer was lost, or before this computer stopped, is not taken again: the cut is read back from the join's
- *  record and only told again. After it the workspace is the centre's, and the page reloads.
+ *  record and only told again. The earlier versions of the notes come after them in the same stream; when they did not all arrive (the stream stopped there, or
+ *  this computer stopped), the rest comes by the exchanges after the join (stampedJoin.ts historyByBundles). After it the workspace is the centre's, and the page reloads.
  *    const { pages } = await joinHub(owner) */
 export async function joinHub(actor: ActorCtx): Promise<{ pages: number; rows: number }> {
   await requireOwnerPerson(actor, "peer_owner_only", OWNER_ONLY);
@@ -251,16 +257,29 @@ export async function joinHub(actor: ActorCtx): Promise<{ pages: number; rows: n
   if (!link) throw refuse(409, "peer_not_added", "this computer has not been added on the phone yet");
   if (link.joined) throw refuse(409, "peer_already_joined", "this computer has joined already");
   let result = { pages: 0, rows: 0 };
+  let historyRefused: string | null = null;
   let cut = await joinedCut(link.workspaceId);
   if (cut === null) {
     const response = await callHub(link.hubUrl, "/api/peer/snapshot", { method: "GET", credential: link.credential, timeoutMs: SNAPSHOT_TIMEOUT_MS });
     if (!response.ok || !response.body) await answerOf(response);
     // a stream that stopped half way (the connection dropped, the time ran out) is the network's, not a refusal: said so, and the import already abandoned the join
-    result = await importSnapshotStream(actor, response.body).catch((error: unknown) => {
+    const taken = await importSnapshotStream(actor, response.body).catch((error: unknown) => {
       throw error instanceof CodedStatusError ? error : refuse(503, "peer_unreachable", "the server's notes stopped arriving");
     });
+    result = { pages: taken.pages, rows: taken.rows };
+    historyRefused = taken.historyRefused ?? null;
     cut = await joinedCut(link.workspaceId);
     if (cut === null) throw refuse(503, "peer_unreachable", "the server's notes stopped arriving");
+  }
+  // the notes are in and their earlier versions are not all (the stream stopped or was refused in its history part, now or before this device stopped): the
+  // rest comes by the exchanges after the join, never by another snapshot (stampedJoin.ts historyByBundles). Before the centre is told: told first and stopped
+  // after, this press would not come again (peer_already_joined) and the device would take no version from any bundle
+  if (await joinedHistoryByBundles(link.workspaceId)) {
+    // a stream that stopped (cut short, the centre gave up) is the network's; any other code is a refusal of what the centre sent (a digest that differs, a
+    // page changed), which the exchanges do not hide: said where the owner's log reads it
+    const network = historyRefused === null || HISTORY_STREAM_STOPPED.has(historyRefused);
+    log[network ? "info" : "warn"]("peer", `the earlier versions of the centre's notes come by the next exchanges${network ? "" : `; the centre's history part was refused (${historyRefused})`}`,
+      { workspaceId: link.workspaceId, historyRefused });
   }
   // kept before the centre hears of it, whether the snapshot came in now or at an earlier press whose keeping failed (its cut is then in memory only): told first and
   // lost after, this device would come back empty to a centre that sends it no snapshot again
@@ -320,7 +339,7 @@ const BUNDLE_TIMEOUT_MS = SNAPSHOT_TIMEOUT_MS;
 /** The device's way to its centre: each step one call of callHub with the device's credential. A refusal arrives as the centre's code (`code`); no answer is
  *  `peer_unreachable` (callHub). */
 function hubTransportOf(link: HubLink): HubTransport {
-  const post = async <T>(step: "have" | "pull" | "push", json: unknown, timeoutMs?: number): Promise<T> => {
+  const post = async <T>(step: "have" | "pull" | "push" | "chunks" | "chunks/give", json: unknown, timeoutMs?: number): Promise<T> => {
     const res = await callHub(link.hubUrl, `/api/peer/${step}`, { method: "POST", credential: link.credential, json, timeoutMs });
     const body = await res.json().catch(() => null) as { error?: unknown } | null;
     // the exchange reads only the code (it becomes the outcome, exchangeWithHub). A 5xx other than busy, whatever its body says, is the server failing for now,
@@ -335,6 +354,8 @@ function hubTransportOf(link: HubLink): HubTransport {
     have: (ask) => post<HubHave>("have", ask),
     pull: (ask) => post<ChangeBundlePage[]>("pull", ask, BUNDLE_TIMEOUT_MS),
     push: (ask) => post<Taken>("push", ask, BUNDLE_TIMEOUT_MS),
+    chunks: (ask) => post<HistoryItem[]>("chunks", ask, BUNDLE_TIMEOUT_MS),
+    giveChunks: (ask) => post<ChunksGiven>("chunks/give", ask, BUNDLE_TIMEOUT_MS),
     // without the credential: the centre no longer knows it (a public path, services/peerAdmission.ts centreNode)
     node: async () => {
       const res = await callHub(link.hubUrl, "/api/peer/node", { method: "GET" });
@@ -452,6 +473,9 @@ function deviceThrough(workspaceId: string, run: StepRunner): ReturnType<typeof 
     have: () => run(() => d.have()),
     read: (have) => run(() => d.read(have)),
     take: (bundle) => run(() => d.take(bundle)),
+    chunksWanted: () => run(() => d.chunksWanted()),
+    readChunks: (want) => run(() => d.readChunks(want)),
+    takeChunks: (items) => run(() => d.takeChunks(items)),
     now: d.now,
   };
 }

@@ -76,10 +76,11 @@ const entriesOf = (of: unknown): [string, unknown][] => (isObject(of) ? Object.e
 type AtPlace = readonly [where: string, value: unknown];
 
 /**
- * THE ONE DECLARATION of where a value may be a sealed envelope (proposal §1.3, its list of places); sealedTextProblem and sealedValuesProblem look there and nowhere else.
+ * THE ONE DECLARATION of where a value may be a sealed envelope (proposal §1.3, its list of places); sealedTextProblem, sealedValuesProblem and sealedVersionProblem look there and nowhere else.
  *   - `texts`: a bundle row's text of each unit;
  *   - `heads`: the value of each other head of a stamp;
  *   - `kept`: the text a stamp kept;
+ *   - `versionTitle`: a version's title in a snapshot's history part (spine/historyLayer.ts): a text or null on every honest node.
  *   - `values`: a row's value (bundle and snapshot rows) of a column that is NOT jsonb. A snapshot row has no texts, and jsonb_populate_recordset takes an object written
  *     into a text column as the text of its JSON: a sealed title would be taken as a plain one.
  * The first three hold a text or null on every honest node, so an object there is never a value someone wrote. NOT a place: the value of a jsonb column. Its top-level
@@ -90,6 +91,7 @@ const ENVELOPE_PLACES = {
   texts: (item: LooseItem): AtPlace[] => entriesOf(item.texts).map(([unit, v]) => [`the text of ${String(item.table)}.${unit}`, v]),
   heads: (item: LooseItem): AtPlace[] => stampsOf(item).flatMap((s) => headsOf(s).map((h): AtPlace => [`a head of ${String(item.table)}.${String(s.field)}`, h.value])),
   kept: (item: LooseItem): AtPlace[] => stampsOf(item).map((s): AtPlace => [`the value a stamp of ${String(item.table)}.${String(s.field)} kept`, keptText(s)]),
+  versionTitle: (version: { title?: unknown }): AtPlace[] => [["the title of a version", version.title]],
   values: (item: LooseItem, jsonb: ReadonlySet<string>): AtPlace[] =>
     entriesOf(item.values).filter(([column]) => !jsonb.has(column)).map(([column, v]) => [`the value of ${String(item.table)}.${column} (not a JSON column)`, v]),
 } as const;
@@ -103,6 +105,12 @@ const firstEnvelope = (found: readonly AtPlace[]): string | null => {
  *  bundle's form check asks it before it would call an envelope a malformed text. */
 export function sealedTextProblem(item: LooseItem): string | null {
   return firstEnvelope([...ENVELOPE_PLACES.texts(item), ...ENVELOPE_PLACES.heads(item), ...ENVELOPE_PLACES.kept(item)]);
+}
+
+/** Where a version of a snapshot's history part carries a sealed envelope (`versionTitle` of ENVELOPE_PLACES), or null: no database read. Its content travels by
+ *  hash as a text and is checked against it (versionIdentity.ts contentMatchesHash), so an envelope there is refused as content that does not match. */
+export function sealedVersionProblem(version: { title?: unknown }): string | null {
+  return firstEnvelope(ENVELOPE_PLACES.versionTitle(version));
 }
 
 /** Where an item carries a sealed envelope in its `values` (the `values` of ENVELOPE_PLACES: the columns of `table`, the table the item writes, that are not jsonb),

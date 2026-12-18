@@ -64,7 +64,7 @@ class Node {
   stop() { this.proc.stdin.end(); setTimeout(() => this.proc.kill("SIGKILL"), 3000).unref(); } // the worker leaves when its input ends; the kill is for one that does not
 }
 
-type State = { digest: TableDigest[]; stamps: string; heads: string; conflicts: number };
+type State = { digest: TableDigest[]; stamps: string; heads: string; stored: string; conflicts: number };
 
 describe.skipIf(!isTestDatabase())("change bundles between three processes", () => {
   const nodes: Node[] = [];
@@ -102,6 +102,8 @@ describe.skipIf(!isTestDatabase())("change bundles between three processes", () 
       expect(diff, `${x.label} and ${y.label}: digest`).toEqual([]);
       expect(sx.stamps, `${x.label} and ${y.label}: stamps`).toBe(sy.stamps);
       expect(sx.heads, `${x.label} and ${y.label}: other heads`).toBe(sy.heads);
+      // every column the unit store writes, kept values and generations too (helpers/canonicalStore.ts): the same state is the same stored form (#2767)
+      expect(sx.stored, `${x.label} and ${y.label}: the stored form`).toBe(sy.stored);
     };
 
     // batch 2b-2a: every stamped table travels. Tags every node can apply first, then each round writes notes AND attributes, tags, pointers and the keys of a tag's schema
@@ -118,6 +120,8 @@ describe.skipIf(!isTestDatabase())("change bundles between three processes", () 
     await give(b, a); await give(c, a);
     await give(a, b); await give(a, c);
     await sameState(a, b); await sameState(a, c);
+    // on each node, storing every unit again as it reads changes nothing (helpers/canonicalStore.ts): the bug of #2766 showed here first, as digests that never met
+    for (const n of [a, b, c]) await n.call("canonical");
 
     // the same bundle twice: nothing changes
     const bundle = await b.call("bundle", { have: await a.call("have") });

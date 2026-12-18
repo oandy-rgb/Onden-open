@@ -15,8 +15,8 @@ import { loadPeerWaysBack, peerPairing, type Difference, type Duty, type HubStat
 import { desktopRelaunch } from "../lib/desktopBridge";
 import { useT } from "../lib/i18n";
 import { confirmDialog } from "../components/ConfirmDialog";
-import { QrCode } from "../components/QrCode";
 import { Button, Checkbox, FieldError, Modal } from "../components/ui";
+import { PairingCode } from "./PairingCode";
 import { ServerAddressFields } from "./ServerAddressFields";
 
 /** After this many whole days without reaching the server, the desktop offers to run the jobs with outside effects itself (§2.13, §5.1 值班暫停). */
@@ -134,7 +134,7 @@ function RebuildServer({ hubUrl, onClose, onState }: { hubUrl: string; onClose: 
                   <li>{tr("On your server, set up afresh, open that file.")}</li>
                   <li>{tr("Then type the server's address here, and scan the code with your phone.")}</li>
                 </ol>
-                <ServerAddressFields address={address} onAddress={setAddress} name={name} onName={setName} />
+                <ServerAddressFields address={address} onAddress={setAddress} name={name} onName={setName} computer />
               </>
             )}
             {problem && <FieldError>{problem}</FieldError>}
@@ -146,15 +146,7 @@ function RebuildServer({ hubUrl, onClose, onState }: { hubUrl: string; onClose: 
         )}
         {pairing && (
           <>
-            <div className="join-devices-pair">
-              <QrCode text={pairing.qr} label={tr("QR code to scan with your phone")} />
-              <div className="join-devices-pair-text">
-                <p>{tr("Scan this code with your phone, signed in to your server.")}</p>
-                <p>{tr("Type this number on your phone:")}</p>
-                <p className="join-devices-code">{pairing.code.replace(/^(\d{3})(\d{3})$/, "$1 $2")}</p>
-                <p className="join-devices-fine">{tr("Good for 10 minutes. This computer keeps its notes: it does not take them again.")}</p>
-              </div>
-            </div>
+            <PairingCode qr={pairing.qr} code={pairing.code} fine={tr("Good for 10 minutes. This computer keeps its notes: it does not take them again.")} />
             {problem && <FieldError>{problem}</FieldError>}
             <div className="join-devices-actions"><Button type="button" variant="secondary" onClick={() => void cancel()}>{tr("Cancel")}</Button></div>
           </>

@@ -1,6 +1,6 @@
 // Issue #2028: in the browser version a restore is said to be done only once the browser stored the copy that holds it
 // (browser/restoreKept.ts, the worker's relay for restore requests; the same judgement as taking a file from another device,
-// saveLoop.ts copyIsStored). A store that never keeps a copy (a temporary session, no usable storage) is not a failed save.
+// saveLoop.ts memoryIsStored). A store that never keeps a copy (a temporary session, no usable storage) is not a failed save.
 // Driven as the worker drives it: the backend's answers as real Responses, a save loop whose last save stores or fails.
 import { describe, expect, it } from "vitest";
 import type { BridgeSaveState } from "@onden/markdown";

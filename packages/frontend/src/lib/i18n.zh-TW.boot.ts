@@ -129,10 +129,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Show unread numbers": "顯示未讀數字",
   "Show how many articles are new beside Reading and each feed. Off: Reading shows a small dot when something new arrives. Saved with your account, on every device.": "在「閱讀」和每個訂閱旁顯示有幾篇新文章。關閉時，有新文章只會在「閱讀」旁亮一個小點。存在你的帳號，每台裝置都一樣。",
   "New articles": "有新文章",
-  "New articles to skim": "有新文章可以看看",
   "Loading…": "載入中…",
-  "1 new article to skim": "1 篇新文章可翻閱",
-  "{n} new articles to skim": "{n} 篇新文章可翻閱",
   "Open note": "開啟筆記",
 
   // ── Sync status (P0-4) ──
@@ -170,12 +167,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Added {label} — find it in the tag panel": "已加入 {label} — 可在標籤面板找到",
   "Added {label}. Refresh to see it in the tag panel.": "已加入 {label}，重新整理後會出現在標籤面板",
   // ── Review (spaced repetition) ──
-  "1 note ready to review": "1 篇筆記可複習",
-  "{n} notes ready to review": "{n} 篇筆記可複習",
-  "{n} new": "{n} 張新卡",
-  "Study {title}": "學習 {title}",
-  "Review status": "複習狀況",
-  "{n} due": "{n} 張到期",
 
   "Review": "複習",
   "Space": "空白鍵",

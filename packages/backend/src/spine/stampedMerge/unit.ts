@@ -223,6 +223,18 @@ export function ruleOfField(conflicts: TableConflicts | undefined, field: string
   if (byField) return Object.hasOwn(byField, field) ? byField[field]! : "keep";
   return (conflicts as ConflictRule | undefined) ?? "keep";
 }
+/** The heads a unit STORES under its table's setting `conflicts` (what `settleHeads` shows is the view of them). A unit named later-wins on its own (a note's
+ *  `touched`) keeps every head, as the core's store does (store.ts header: the rule is a view), its loser no conflict and never shown: its row is a note, and when a
+ *  permanent delete ends the winner without having held the loser, the loser is that note's rescue (issue #2633: a node that had dropped it passed nothing on).
+ *  A table that is later-wins whole keeps only the winner. */
+export function keptHeads(unit: Unit, conflicts: TableConflicts | undefined, field: string): Unit {
+  return keepsEveryHead(conflicts, field) ? unit : settleHeads(unit, ruleOfField(conflicts, field));
+}
+/** Whether `field` of a table whose setting is `conflicts` stores every head while its rule settles only what it shows (`keptHeads`). */
+export function keepsEveryHead(conflicts: TableConflicts | undefined, field: string): boolean {
+  const byField = conflictsByField(conflicts);
+  return !!byField && Object.hasOwn(byField, field);
+}
 /** The heads a unit keeps under `rule` (largest first, as `maximalHeads` gives them; under `furthest` the furthest first). */
 export function settleHeads(unit: Unit, rule: ConflictRule = "keep"): Unit {
   if (unit.length < 2 || rule === "keep") return unit;
@@ -248,9 +260,9 @@ const unitText = (u: Unit | undefined): string => (u ? u.map(cellText).join("\n"
  *             the other is returned in `losers` and stays in `unit` until a write that saw it replaces both;
  *   rejected  same (origin, seq) with different content, a malformed write, or a clock too far ahead: nothing changes.
  * Commutative and associative as a function of `unit` (but `outcome` describes this merge, from this side). `rule`: the table's (`settleHeads`); under
- * `later-wins` a loser is dropped, never `conflict`.
+ * `later-wins` a loser is dropped, never `conflict`; with `keepEvery` (a unit that stores every head, `keptHeads`) it stays in `unit`, still never `conflict`.
  */
-export function mergeUnit(local: Unit | undefined, incoming: Unit, gate?: SkewGate, rule: ConflictRule = "keep"): MergeResult {
+export function mergeUnit(local: Unit | undefined, incoming: Unit, gate?: SkewGate, rule: ConflictRule = "keep", keepEvery = false): MergeResult {
   const keep = (reason: Rejection): MergeResult => ({ unit: local ?? incoming, outcome: "rejected", write: false, losers: [], reason, deferred: [] });
   for (const c of incoming) { const r = rejectReason(c); if (r) return keep(r); }
   const here = new Map((local ?? []).map((c) => [cellKey(c), c]));
@@ -259,8 +271,11 @@ export function mergeUnit(local: Unit | undefined, incoming: Unit, gate?: SkewGa
   const deferred = incoming.filter((c) => deferReason(c, gate) !== null);
   const now = incoming.filter((c) => !deferred.includes(c));
   if (!now.length) return { unit: local ?? incoming, outcome: "deferred", write: false, losers: [], deferred };
-  if (!local) return { unit: settleHeads(maximalHeads(now), rule), outcome: "took", write: true, losers: [], deferred };
-  return { ...describeUnitChange(local, settleHeads(maximalHeads([...local, ...now]), rule), now), deferred };
+  if (!local) return { unit: keepEvery ? maximalHeads(now) : settleHeads(maximalHeads(now), rule), outcome: "took", write: true, losers: [], deferred };
+  const all = maximalHeads([...local, ...now]);
+  if (!keepEvery) return { ...describeUnitChange(local, settleHeads(all, rule), now), deferred };
+  // every head is stored (`keptHeads`): what changed is told from what the unit shows
+  return { ...describeUnitChange(settleHeads(local, rule), settleHeads(all, rule), now), unit: all, deferred };
 }
 
 /**

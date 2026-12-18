@@ -566,15 +566,43 @@ export async function keepWhatHangsOnOwnPurge(workspaceId: string, before: Hangi
   }
 }
 
-/** The notes this node holds as deleted for good (a permanent delete is the winner of their `*` and their row is not here), or only `only`; the latest delete
- *  first. `space`: what the delete says the note was in; `wall`: the delete's wall clock, ms. Reads only. */
+/** What the note's row holds now, unit by unit, in the form a rescued cell's value has (empty when the row is not here): which rescued writes a person's write
+ *  says again (services/noteRescues.ts, 「放回那天的日記」). Reads only. */
+export async function noteUnitTexts(workspaceId: string, note: string): Promise<Map<string, string | null>> {
+  const texts = (await snapshotRows<{ texts: Record<string, string | null> }>(
+    `SELECT ${unitTextsSql(sourceOf(NOTES), "t")} AS texts FROM content_nodes t WHERE t.workspace_id = $1 AND t.id = $2::uuid`, [workspaceId, note])).rows[0]?.texts;
+  return new Map(Object.entries(texts ?? {}));
+}
+
+/**
+ * A person's set-aside of the rescue of `note` made on this node while the note is alive here (made again under its id), for the rows that hang on it: judged
+ * by the same merge a node that takes the set-aside runs (storeMergedRows: keepWhatHangsOn with the note `alive`, so only the cells of earlier generations can
+ * change, and a row of the generation it is in, the same tag applied again included, keeps that generation's), so every node stores the same.
+ * PRECONDITION: in the set-aside's transaction, after storeOwnSetAside wrote it.
+ */
+export async function keepWhatHangsOnRemadeNote(workspaceId: string, note: string): Promise<void> {
+  const tree: TreeWork = { seeds: [], made: new Set(), slugs: new Set(), names: new Set() };
+  for (const src of UNIT_SOURCES) {
+    if (!src.hangsOn || src.goesWithNote || !src.rows) continue;
+    const rows = await rowsHangingOn(workspaceId, src, [note], new Set());
+    if (!rows.size) continue;
+    const merged = await keepWhatHangsOn(workspaceId, src, rows, new Map(), [], new Map(), new Map(), new Set([note]));
+    if (merged.length) await storeTable(workspaceId, src, merged, tree);
+  }
+}
+
+/** The notes of which this node holds a generation deleted for good (a permanent delete among their `*` stamps, the winner or a head beside it: a creation of
+ *  the same generation that the delete had not seen is a head too, and so is a delete under a note made again), or only `only`; the latest delete first. A note made
+ *  again (its row is here) is among them: its earlier generation is dead, and that generation's rescue is still a rescue. `space`: what the latest delete says
+ *  the note was in; `wall`: that delete's wall clock, ms. Reads only. */
 export async function deadNotesHere(workspaceId: string, only?: readonly string[]): Promise<{ id: string; space: string | null; wall: number }[]> {
   return (await snapshotRows<{ id: string; space: string | null; wall: string }>(
-    `SELECT s.row_key AS id, s.meta ->> 'space' AS space, s.hlc_wall::text AS wall FROM sync_stamps s
-      WHERE s.workspace_id = $1 AND s.table_name = 'content_nodes' AND s.field = '*' AND s.deleted
-        AND ($2::text[] IS NULL OR s.row_key = ANY($2::text[]))
-        AND NOT EXISTS (SELECT 1 FROM content_nodes c WHERE c.workspace_id = $1 AND c.id::text = s.row_key)
-      ORDER BY s.hlc_wall DESC, s.row_key`, [workspaceId, only ? [...only] : null])).rows.map((r) => ({ id: r.id, space: r.space, wall: Number(r.wall) }));
+    `SELECT d.row_key AS id, (array_agg(d.meta ->> 'space' ORDER BY d.hlc_wall DESC))[1] AS space, max(d.hlc_wall)::text AS wall
+       FROM (SELECT row_key, meta, hlc_wall FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = '*' AND deleted
+             UNION ALL SELECT row_key, meta, hlc_wall FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = '*' AND deleted) d
+      WHERE $2::text[] IS NULL OR d.row_key = ANY($2::text[])
+      GROUP BY d.row_key
+      ORDER BY max(d.hlc_wall) DESC, d.row_key`, [workspaceId, only ? [...only] : null])).rows.map((r) => ({ id: r.id, space: r.space, wall: Number(r.wall) }));
 }
 
 /** A person's set-aside of the rescue of `note` (a note deleted for good: dbDismiss.ts), stored as a node that takes it stores it: the note merged with itself and

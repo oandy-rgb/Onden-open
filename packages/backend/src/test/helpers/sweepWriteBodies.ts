@@ -12,7 +12,7 @@
 // that matches no mounted route.
 
 import { randomUUID } from "node:crypto";
-import { SWEEP_API_KEY, SWEEP_DAY, type SweepObjects } from "./sweepWriteWorld.js";
+import { SWEEP_API_KEY, type SweepObjects } from "./sweepWriteWorld.js";
 
 export type SweepRequest = {
   params?: Record<string, string>;
@@ -48,7 +48,6 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/nodes/:id/duplicate": (o) => ({ params: { id: o.note }, json: {} }),
   "POST /api/nodes/:id/undelete": (o) => ({ params: { id: o.trashed } }),
   "POST /api/nodes/:id/purge": (o, r) => ({ params: { id: o.trashed }, json: { expected_ids: [r.trashed] } }),
-  "POST /api/nodes/:id/put-back-into-day": (o) => ({ params: { id: o.dayNote }, json: { date: SWEEP_DAY, lines: "sweep line put back" } }),
   "POST /api/nodes/:id/promote": (o) => ({ params: { id: o.child } }),
   "POST /api/nodes/:id/block-to-child": (o) => ({ params: { id: o.note }, json: { selection: { from: 0, to: o.canary.length + 4, text: `${o.canary}Body` } } }),
   "POST /api/nodes/:id/expand-child": (o, r) => ({ params: { id: o.note }, json: { child_id: r.child } }),
@@ -216,6 +215,9 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
 
   // ── backup and restore ───────────────────────────────────────────────────
   "POST /api/fresh-proof": () => ({ json: { purpose: "snapshot_export", evidence: { kind: "acknowledgement" } } }),
+  // the caller's own workspace with earlier versions still arriving (sweepWriteWorld.ts historyArriving); a session or a token is refused first (403: requirePerson)
+  // (reading the field is what makes the world build it: helpers/sweepWriteWorld.ts fieldsUsed)
+  "POST /api/snapshot/history/stop": (own) => (own.historyArriving ? { json: {} } : { json: {} }),
   "POST /api/snapshot": () => ({ raw: { bytes: Buffer.from('{"kind":"hello","dataShape":1,"workspaceId":"00000000-0000-4000-8000-000000000001","source":"sweep-source","cut":0,"person":"00000000-0000-4000-8000-000000000002"}\n'), contentType: "application/x-ndjson" } }),
   "POST /api/backup/restore/upload": (o) => ({ raw: { bytes: Buffer.from(o.backupZipBase64, "base64"), contentType: "application/zip" } }),
   "POST /api/backup/restore/:id/apply": (o, r) => ({ params: { id: o.upload }, json: { space_id: r.space, mode: "empty" } }),
@@ -235,6 +237,8 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   // the rescue list of 「最近刪除」: each world has a row of its own (sweepWriteWorld.ts `rescue`), which either action sets aside
   "POST /api/history/rescues/:id/dismiss": (o) => ({ params: { id: o.rescue } }),
   "POST /api/history/rescues/:id/save": (o) => ({ params: { id: o.rescue }, json: { default_title: "Sweep rescued note" } }),
+  // and a row that is the owner's day note (sweepWriteWorld.ts `dayRescue`), which 「放回那天的日記」 puts back into that day
+  "POST /api/history/rescues/:id/put-back-into-day": (o) => ({ params: { id: o.dayRescue } }),
   "POST /api/nodes/:id/ink-versions/:eventId/restore": (o) => ({ params: { id: o.note, eventId: o.inkEvent }, json: {} }),
   "POST /api/nodes/:id/block-anchors/:anchorId/confirm": (o) => ({ params: { id: o.note, anchorId: "k3q9" }, json: {} }),
 
@@ -277,6 +281,8 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/peer/have": (o) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN } }),
   "POST /api/peer/pull": (o, r) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, have: jsonOf(r.peerHave) } }),
   "POST /api/peer/push": (o, r) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, pages: jsonOf(r.peerPages) } }),
+  "POST /api/peer/chunks": (o) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, want: [] } }),
+  "POST /api/peer/chunks/give": (o) => ({ headers: { authorization: `Bearer ${o.peerJoined}` }, json: { turn: null, next: SWEEP_TURN, items: [] } }),
   // the owner's list of devices: a device the owner added, renamed and removed by the owner signed in
   "PATCH /api/peer/devices/:id": (o) => ({ params: { id: o.peerDevice }, json: { name: "Sweep laptop" } }),
   "DELETE /api/peer/devices/:id": (o) => ({ params: { id: o.peerDevice } }),

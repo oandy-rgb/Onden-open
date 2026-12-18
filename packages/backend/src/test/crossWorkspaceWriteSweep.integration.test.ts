@@ -174,7 +174,7 @@ const ANSWERS_2XX: Record<string, string> = Object.fromEntries(OK_2XX.map((e) =>
  *  assertOwnNodeTransport): the positive pass sends them as E, a workspace no other request of the sweep writes a person into. D gathers members and invitations
  *  from the requests before them. */
 // ratchet:list sweepWriteOnePerson
-const ONE_PERSON: string[] = ["POST /api/peer/pull", "POST /api/peer/push"];
+const ONE_PERSON: string[] = ["POST /api/peer/pull", "POST /api/peer/push", "POST /api/peer/chunks", "POST /api/peer/chunks/give"];
 const asList = <T,>(x: T | T[]): T[] => (Array.isArray(x) ? x : [x]);
 const isId = (s: string) => /^[0-9a-f-]{36}$/.test(s);
 

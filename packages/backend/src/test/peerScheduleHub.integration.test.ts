@@ -95,8 +95,8 @@ describe.skipIf(!isTestDatabase())("a scheduled exchange over HTTP: the server's
     const ws = await getWorkspaceId();
     const fault = Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
     const records = { read: async () => ({ hubNode: "c", ownNodeAtPairing: "d", turn: null, offered: null }), keepOffer: async () => {}, keepTurn: async () => {}, note: async () => {}, keepCentreExchange: async () => {}, keepStuck: async () => {} };
-    const here = { nodeId: async () => "d", refuseIfIdKept: async () => {}, have: async () => ({}), read: async () => [], take: async () => { throw fault; }, now: () => Date.now() };
-    const hub = { have: async () => { throw fault; }, pull: async () => [], push: async () => ({ stored: 0, advanced: {} }) };
+    const here = { nodeId: async () => "d", refuseIfIdKept: async () => {}, have: async () => ({}), read: async () => [], take: async () => { throw fault; }, chunksWanted: async () => [], readChunks: async () => [], takeChunks: async () => ({ stored: 0, promoted: 0 }), now: () => Date.now() };
+    const hub = { have: async () => { throw fault; }, pull: async () => [], push: async () => ({ stored: 0, advanced: {} }), chunks: async () => [], giveChunks: async () => ({ stored: 0, promoted: 0, broken: 0, want: [] }) };
     await expect(exchangeWithHub(ws, { hub, records, here })).rejects.toBe(fault);
   });
 

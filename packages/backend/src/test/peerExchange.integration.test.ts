@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWorkspaceId, q } from "../db.js";
 import {
-  answerHave, answerPull, exchangeWithHub, PEER_PUSH_MAX_BYTES, takePush, thisDevice, type Centre, type ExchangeOutcome, type HubRecord, type HubRecords, type HubTransport,
+  answerChunks, answerHave, answerPull, exchangeWithHub, PEER_PUSH_MAX_BYTES, takeGivenChunks, takePush, thisDevice, type Centre, type ExchangeOutcome, type HubRecord, type HubRecords, type HubTransport,
 } from "../services/peerExchange.js";
 import { judgeTurn } from "../services/peerTurn.js";
 import { startResumingReceivedChangeBundles } from "../services/stampedJoin.js";
@@ -115,12 +115,12 @@ const lost = () => Object.assign(new Error("the answer did not arrive"), { code:
 
 /** What the transport does to a step on the way (the faults of §6 that need no HTTP). `pulled`/`pushed`: the pages as they arrive; `lose`: the centre answered, the
  *  device never heard it; `centreClockMs`: how far the centre's clock is off while it answers. */
-type Faults = { pulled?: (pages: ChangeBundlePage[]) => ChangeBundlePage[]; pushed?: (pages: ChangeBundlePage[]) => ChangeBundlePage[]; lose?: Set<"have" | "pull" | "push">; centreClockMs?: number };
+type Faults = { pulled?: (pages: ChangeBundlePage[]) => ChangeBundlePage[]; pushed?: (pages: ChangeBundlePage[]) => ChangeBundlePage[]; lose?: Set<"have" | "pull" | "push" | "chunks" | "give">; centreClockMs?: number };
 
 /** The device's way to the centre in this process: each step is the centre's own function on the centre's database, through JSON as on the wire. */
 function transportTo(centre: Peer, deps: Centre, peer: ExchangePeer, faults: Faults = {}): HubTransport & { calls: Record<string, number> } {
-  const calls: Record<string, number> = { have: 0, pull: 0, push: 0 };
-  const at = <T,>(step: "have" | "pull" | "push", run: () => Promise<T>): Promise<T> => {
+  const calls: Record<string, number> = { have: 0, pull: 0, push: 0, chunks: 0, give: 0 };
+  const at = <T,>(step: "have" | "pull" | "push" | "chunks" | "give", run: () => Promise<T>): Promise<T> => {
     calls[step]!++;
     return withClockAhead(faults.centreClockMs ?? 0, () => onNode(centre.node, run)).then((answer) => {
       if (faults.lose?.has(step)) { faults.lose.delete(step); throw lost(); }
@@ -132,6 +132,8 @@ function transportTo(centre: Peer, deps: Centre, peer: ExchangePeer, faults: Fau
     have: (ask) => at("have", () => answerHave(peer, deps, wire(ask))),
     pull: (ask) => at("pull", () => answerPull(peer, deps, wire(ask))).then((pages) => (faults.pulled ? faults.pulled(pages) : pages)),
     push: (ask) => at("push", () => takePush(peer, deps, wire({ ...ask, pages: faults.pushed ? faults.pushed(ask.pages) : ask.pages }))),
+    chunks: (ask) => at("chunks", () => answerChunks(peer, deps, wire(ask))),
+    giveChunks: (ask) => at("give", () => takeGivenChunks(peer, deps, wire(ask))),
   };
 }
 
@@ -145,6 +147,9 @@ function stepsOf(device: Peer, options: { clockMs?: number; pageBytes?: number; 
     have: () => at(own.have).then((h) => (options.have ? options.have(h) : h)),
     read: (have, realign) => (options.pageBytes ? at(() => readChangeBundle(device.owner, device.ws, have, { pageBytes: options.pageBytes, realign })) : at(() => own.read(have, realign))),
     take: (bundle) => at(() => own.take(bundle)),
+    chunksWanted: () => at(own.chunksWanted),
+    readChunks: (want) => at(() => own.readChunks(want)),
+    takeChunks: (items) => at(() => own.takeChunks(items)),
     now: () => Date.now() + (options.clockMs ?? 0),
   };
 }
@@ -242,6 +247,34 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     expect(quiet).toMatchObject({ done: true, pulled: { stored: 0 }, pushed: { stored: 0 } });
     await expectSame(w.centre, d!.peer, "after the exchanges");
     expect(d!.box.outcomes.every((o) => o.done)).toBe(true);
+  }, SLOW);
+
+  it("a drawing's earlier value crosses both ways: its manifest with the bundle, its chunks asked for (pull) and given (push) in the same exchange; none is left waiting", async () => {
+    const w = await world();
+    const [d] = w.devices;
+    const big = (n: number) => JSON.stringify({ v: 1, strokes: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, points: [[i, i], [i + 1, i + 2]] })) });
+    /** a note with a drawing of ~10,000 strokes drawn over with a small one: the big value is an EARLIER version, stored as chunks (the current one travels with the row) */
+    const drawn = (p: Peer) => onNode(p.node, async () => {
+      const id = randomUUID();
+      await p.call("POST", "/api/nodes", { id, title: `Sketch ${p.name}`, markdown: "", space_id: w.space });
+      await p.call("PUT", `/api/nodes/${id}/attributes/ink_data`, { value: big(10_000) });
+      await p.call("PUT", `/api/nodes/${id}/attributes/ink_data`, { value: big(1) });
+      return id;
+    });
+    const onCentre = await drawn(w.centre), onDevice = await drawn(d!.peer);
+    const inkVersions = (p: Peer, note: string) => onNode(p.node, async () => (await q<{ k: string }>(`SELECT version_key AS k FROM note_versions WHERE note_id = $1 AND unit = 'ink_data' ORDER BY 1`, [note])).rows.map((r) => r.k));
+    const waiting = (p: Peer) => onNode(p.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM note_versions_waiting WHERE workspace_id = $1`, [p.ws])).rows[0]!.n));
+    const hub = transportTo(w.centre, w.deps, d!.ctx);
+    expectDone(await exchangeWithHub(d!.peer.ws, { hub, records: d!.records, here: stepsOf(d!.peer) }));
+    expect(hub.calls.chunks).toBeGreaterThan(0);
+    expect(hub.calls.give).toBeGreaterThan(0);
+    expect(await inkVersions(d!.peer, onCentre)).toEqual(await inkVersions(w.centre, onCentre));
+    expect(await inkVersions(w.centre, onDevice)).toEqual(await inkVersions(d!.peer, onDevice));
+    expect([await waiting(w.centre), await waiting(d!.peer)]).toEqual([0, 0]);
+    // the next exchange asks for no chunk
+    const quiet = transportTo(w.centre, w.deps, d!.ctx);
+    expectDone(await exchangeWithHub(d!.peer.ws, { hub: quiet, records: d!.records, here: stepsOf(d!.peer) }));
+    expect([quiet.calls.chunks, quiet.calls.give]).toEqual([0, 0]);
   }, SLOW);
 
   it("what the device has not sent (services/peerSchedule.ts unsentOf): every change made here before the first exchange, none once it went through, and a note changed twice counts once", async () => {
@@ -890,6 +923,8 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
         have: async (ask) => { asked.push(ask); strict(ask); const { exchange: _e, ...answer } = await now.have(ask); return answer; },
         pull: async (ask) => { strict(ask); return now.pull(ask); },
         push: async (ask) => { strict(ask); return now.push(ask); },
+        chunks: (ask) => now.chunks(ask),
+        giveChunks: (ask) => now.giveChunks(ask),
       };
     };
 
@@ -1006,7 +1041,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       await onNode(d!.peer.node, () => seedQ(`INSERT INTO sync_restore_kept_node_id (workspace_id, node_id, reason) VALUES ($1, $2, 'no-origins-table')`, [d!.peer.ws, d!.id]));
       const hub = transportTo(w.centre, w.deps, d!.ctx);
       await refusedUnchanged(w, d!, "check:peer_device_id_kept", () => exchangeWithHub(d!.peer.ws, { hub, records: d!.records, here: stepsOf(d!.peer) }));
-      expect(hub.calls).toEqual({ have: 0, pull: 0, push: 0 });
+      expect(hub.calls).toEqual({ have: 0, pull: 0, push: 0, chunks: 0, give: 0 });
       // negative control: the same device without the row (it joined again or was restored with a new id) exchanges
       await onNode(d!.peer.node, () => seedQ(`DELETE FROM sync_restore_kept_node_id WHERE workspace_id = $1`, [d!.peer.ws]));
       expectDone(await exchangeOf(w, d!));
@@ -1063,7 +1098,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
         if (res.status !== 200) throw Object.assign(new Error(json.detail ?? json.error ?? String(res.status)), { code: json.error, status: res.status });
         return json as never;
       });
-      return { have: (a) => post("have", a), pull: (a) => post("pull", a), push: (a) => post("push", a) };
+      return { have: (a) => post("have", a), pull: (a) => post("pull", a), push: (a) => post("push", a), chunks: (a) => post("chunks", a), giveChunks: (a) => post("chunks/give", a) };
     };
     const rowOf = (w: World, d: Device) => onNode(w.centre.node, async () => (await q<{ turn: string | null; clone: boolean; success: boolean; refusal: string | null }>(
       `SELECT turn, clone_suspected_at IS NOT NULL AS clone, last_success_at IS NOT NULL AS success, last_refusal_code AS refusal FROM sync_peers WHERE peer_node = $1`, [d.id])).rows[0]!);

@@ -8,7 +8,8 @@
 //   - stampTransaction: a root write of this node (mutate, runCascade, runRestore) makes it;
 //   - adoptForeignStamp: a write that carries another node's stamp (copying between nodes, later) sets that one;
 //   - neither: the trigger makes one itself with no author and counts it (countWritesWithoutStamp), the number S4
-//     will bring to zero.
+//     will bring to zero. A root later in the same transaction keeps that number and names its author on every stamp of it
+//     (one number is one write: stampTransaction).
 // Lock order, everywhere: the workspace's event-append lock first, then the workspace's sync_clock row
 // (sync_lock_clock takes both in that order), so a transaction that wrote before entering mutate() cannot deadlock
 // with one that did not. Sequence numbers and clocks are per workspace: stamps only compare inside one workspace.
@@ -100,12 +101,14 @@ export async function stampTransaction(workspaceId: string, authorId: string, op
     throw new CodedStatusError(409, "workspace_joining", "this workspace is being filled from a snapshot; it takes no other writes until that is done");
   }
   if (node.stamp) {
-    // A write earlier in this transaction bypassed the roots and got a stamp with no author: keep that stamp (the rows
-    // already written stay as they were) and let the writes from here on name their author. A stamp from another node
-    // is never changed.
+    // A write earlier in this transaction bypassed the roots and got a stamp with no author: keep that stamp's number and clock, and
+    // from here on name this root's author. A stamp from another node is never changed.
     // The stamp a write outside the roots got says `system` (migration 221: nobody who looked at the heads wrote it); from here on it is this root's, which says itself.
     const { system: _bypassSystem, ...kept } = JSON.parse(node.stamp) as StampSetting;
-    if (kept.bypass) await setStamp(workspaceId, { ...kept, author: authorId, device, ...(options.system || options.notAPerson ? { system: true as const } : {}) });
+    if (kept.bypass) {
+      await setStamp(workspaceId, { ...kept, author: authorId, device, ...(options.system || options.notAPerson ? { system: true as const } : {}) });
+      await nameAuthorOfEarlierParts(workspaceId, kept, authorId, device);
+    }
     return;
   }
   const clock = tick({ wall: Number(node.hlc_wall), counter: node.hlc_counter }, Date.now());
@@ -113,6 +116,30 @@ export async function stampTransaction(workspaceId: string, authorId: string, op
   await sql`UPDATE sync_clock SET next_seq = ${seq + 1}, hlc_wall = ${clock.wall}, hlc_counter = ${clock.counter} WHERE workspace_id = ${workspaceId}::uuid`.execute(db);
   await setStamp(workspaceId, { origin: node.node_id, seq, wall: clock.wall, counter: clock.counter, author: authorId, device, ...(options.system || options.notAPerson ? { system: true as const } : {}) });
 }
+
+/** One (origin, seq) is one write with one author and device: every node that takes it compares its stamps and heads and refuses the write when
+ *  two of them say different things (spine/stampedImport.ts `join_stamp_conflict`, `bundle_stamp_clash`; the invariant is `STAMP_NUMBER_CLASH_SQL`).
+ *  So the rows this transaction stamped before its root (with the trigger's stamp, author and device empty) are given the root's author and device
+ *  too. Only rows of this very stamp that name neither: the setting holds it, so nothing outside this transaction has the same number.
+ *  A person's first sign-in is such a write (services/actors.ts actorForSession inserts the actor row, then its mutate): it is the person's, and the join's
+ *  `person_writes` check (snapshotTables.json) leaves out the write that made the person's own actor row, as `person_events` leaves out ACTOR_CREATED. */
+async function nameAuthorOfEarlierParts(workspaceId: string, stamp: StampSetting, authorId: string, device: string | null): Promise<void> {
+  for (const table of [sql`sync_stamps`, sql`sync_stamp_heads`]) {
+    await sql`UPDATE ${table} SET author = ${authorId}, device = ${device}::uuid
+               WHERE workspace_id = ${workspaceId}::uuid AND origin = ${stamp.origin} AND seq = ${stamp.seq} AND author IS NULL AND device IS NULL`.execute(db);
+  }
+}
+
+/** The (origin, seq) of `$1`'s stamps and other heads that say two different things (clock reading, author or device) of one write; one row each, with
+ *  the labels (tables) its parts are in, at most `$2` rows. Empty when the invariant holds. The one definition: the join's last check (spine/stampedImport.ts markJoinDone), the snapshot's
+ *  source (services/stampedSnapshot.ts snapshotSourceNode), the join dry run (scripts/joinDryRun.ts) and the tests' check of every seq (test/helpers/stampInvariant.ts) all run this text;
+ *  migration 309's preview is the same rule over every workspace (docs/agents/deploy.md). */
+export const STAMP_NUMBER_CLASH_SQL = `
+  SELECT origin, seq::text AS seq, string_agg(DISTINCT table_name, ', ') AS labels FROM (
+           SELECT table_name, origin, seq, hlc_wall, hlc_counter, author, device FROM sync_stamps WHERE workspace_id = $1
+ UNION ALL SELECT table_name, origin, seq, hlc_wall, hlc_counter, author, device FROM sync_stamp_heads WHERE workspace_id = $1) x GROUP BY origin, seq
+    HAVING count(DISTINCT md5(concat_ws('/', hlc_wall, hlc_counter, COALESCE(author, '~'), COALESCE(device::text, '~')))) > 1
+   ORDER BY origin, seq LIMIT $2`;
 
 /**
  * The writes `fn` makes are housekeeping, not an edit: the stamps they write carry `meta.quiet`, which `updated_at` (migration 206 sync_touch_updated_at) does not count. Only the writer knows
@@ -180,7 +207,7 @@ export async function advanceClockFor(workspaceId: string, readings: ClockReadin
 export const FOREIGN_CLOCK_BOUND_MS = MAX_FOREIGN_CLOCK_AHEAD_MS;
 
 /** A node id as sync_take_node_id (migration 213) and db.ts make it: gen_random_uuid() as text. The one check for an id another node names: a
- *  snapshot's or a change bundle's source or sender, its former ids, the origins it holds (spine/stampedImport.ts), and a device's pairing request
+ *  snapshot's or a change bundle's source or sender, its former ids, the origins it holds, the node that recorded a version it carries (spine/stampedImport.ts, spine/historyLayer.ts), and a device's pairing request
  *  (services/peerAdmission.ts). `sync_origins.vouched_by` also holds the words 'snapshot', 'admitted' and 'self-restore', and a node named like one of
  *  them would make a row mean something else (applyChangeBundle: who may send; snapshotSourceNode: an id of this very node). Genesis is not a node id;
  *  it is dropped or allowed by name where it may appear. LOWER CASE only, as the database writes them: every comparison of ids is of text, so `A…` and

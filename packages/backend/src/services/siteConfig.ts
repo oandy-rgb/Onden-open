@@ -7,7 +7,8 @@
 // writes — audit and permission semantics apply uniformly.
 
 import { randomUUID } from "node:crypto";
-import { q, requireTransaction } from "../db.js";
+import { requireTransaction } from "../db.js";
+import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -26,7 +27,7 @@ import { liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 
 // ── Locate / create the config node ─────────────────────────────────────────
 
-// Every query goes through q(): called inside a mutate()/event transaction the
+// Every query goes through db (which runs on q()): called inside a mutate()/event transaction the
 // reads and writes join it, so a config change commits or rolls back with its
 // event; called on its own, the writes run in their own transaction.
 
@@ -37,18 +38,17 @@ export async function findConfigNodeId(workspaceId: string): Promise<string | nu
   // migration 100 — the title is free to change). A member can tag any note
   // #workspace-config, so the Site Config note ('_workspace_config') wins and
   // the order is fixed: the same note every call.
-  const found = await q<{ id: string }>(
-    `SELECT n.id
-     FROM content_nodes n
-     JOIN node_tags nt ON nt.node_id = n.id
-     JOIN content_nodes t ON t.id = nt.tag_id AND ${reservedTagPredicate("t", RESERVED_TAGS.config, { lifecycle: "live" })}
-     WHERE n.workspace_id = $1
-       AND ${liveNodeSql("n")}
-     ORDER BY (n.slug = '_workspace_config') DESC, n.created_at, n.id
-     LIMIT 1`,
-    [workspaceId],
-  );
-  return found.rows[0]?.id ?? null;
+  const found = await db.selectFrom("content_nodes as n")
+    .innerJoin("node_tags as nt", "nt.node_id", "n.id")
+    .innerJoin("content_nodes as t", (join) => join.onRef("t.id", "=", "nt.tag_id")
+      .on(sql<boolean>`${sql.raw(reservedTagPredicate("t", RESERVED_TAGS.config, { lifecycle: "live" }))}`))
+    .select("n.id")
+    .where("n.workspace_id", "=", workspaceId)
+    .where(sql<boolean>`${sql.raw(liveNodeSql("n"))}`)
+    .orderBy(sql`(n.slug = '_workspace_config')`, "desc").orderBy("n.created_at").orderBy("n.id")
+    .limit(1)
+    .executeTakeFirst();
+  return found?.id ?? null;
 }
 
 /** The config node id for a READ: adopts a restored root config tag (a role
@@ -84,12 +84,10 @@ export async function ensureConfigNodeId(workspaceId: string, actor: ActorCtx): 
     // is not found by reservedTagId: its role is put back, not duplicated.
     let tagId = await reservedTagId(workspaceId, RESERVED_TAGS.config);
     if (!tagId) {
-      const flipped = await q<{ id: string }>(
-        `UPDATE content_nodes SET ${tagNodeSql()}
-          WHERE workspace_id = $1 AND reserved_key = $2 AND ${liveNodeSql()}
-          RETURNING id`,
-        [workspaceId, CONFIG_TAG_NAME],
-      );
+      const flipped = await sql<{ id: string }>`
+        UPDATE content_nodes SET ${sql.raw(tagNodeSql())}
+         WHERE workspace_id = ${workspaceId} AND reserved_key = ${CONFIG_TAG_NAME} AND ${sql.raw(liveNodeSql())}
+         RETURNING id`.execute(db);
       tagId = flipped.rows[0]?.id ?? null;
     }
     if (!tagId) {
@@ -117,24 +115,21 @@ export async function ensureConfigNodeId(workspaceId: string, actor: ActorCtx): 
     // every call, so the healed tag's live Site Config note is THE config
     // node. Only that note: a stray note someone tagged #workspace-config is
     // not adopted as the settings.
-    const tagged = await q<{ id: string }>(
-      `SELECT n.id FROM content_nodes n JOIN node_tags nt ON nt.node_id = n.id
-        WHERE nt.tag_id = $2 AND n.workspace_id = $1 AND ${liveNodeSql("n")}
-          AND n.slug = '_workspace_config'
-        ORDER BY n.created_at, n.id LIMIT 1`,
-      [workspaceId, tagId],
-    );
-    if (tagged.rows[0]) return tagged.rows[0].id;
+    const tagged = await db.selectFrom("content_nodes as n").innerJoin("node_tags as nt", "nt.node_id", "n.id").select("n.id")
+      .where("nt.tag_id", "=", tagId).where("n.workspace_id", "=", workspaceId).where(sql<boolean>`${sql.raw(liveNodeSql("n"))}`)
+      .where("n.slug", "=", "_workspace_config")
+      .orderBy("n.created_at").orderBy("n.id").limit(1)
+      .executeTakeFirst();
+    if (tagged) return tagged.id;
 
     // In the workspace's system space (migration 096): no members, so no note
     // surface serves the settings or their secrets.
-    await q(
-      `INSERT INTO spaces (id, workspace_id, name, kind, capabilities)
-       SELECT $2, $1, 'system', 'system', '{"publish": false, "external_ai": false, "backup": false, "shared_seen": false}'::jsonb
-        WHERE NOT EXISTS (SELECT 1 FROM spaces WHERE workspace_id = $1 AND kind = 'system' AND deleted_at IS NULL)
-       ON CONFLICT (id) DO NOTHING`,
-      [workspaceId, await newIdFor("spaces", derivedIdName.systemSpace(workspaceId))],
-    );
+    const systemSpaceId = await newIdFor("spaces", derivedIdName.systemSpace(workspaceId));
+    await sql`
+      INSERT INTO spaces (id, workspace_id, name, kind, capabilities)
+      SELECT ${systemSpaceId}, ${workspaceId}, 'system', 'system', '{"publish": false, "external_ai": false, "backup": false, "shared_seen": false}'::jsonb
+       WHERE NOT EXISTS (SELECT 1 FROM spaces WHERE workspace_id = ${workspaceId} AND kind = 'system' AND deleted_at IS NULL)
+      ON CONFLICT (id) DO NOTHING`.execute(db);
     const { id: spaceId } = await db.selectFrom("spaces").select("id")
       .where("workspace_id", "=", workspaceId).where("kind", "=", "system").where("deleted_at", "is", null)
       .limit(1).executeTakeFirstOrThrow();
@@ -147,13 +142,11 @@ export async function ensureConfigNodeId(workspaceId: string, actor: ActorCtx): 
         txMeta: { ui_context: "site-config.ensure" },
       },
       apply: async () => {
-        await q(
-          `INSERT INTO content_nodes
-             (id, workspace_id, source_type, node_type, title, slug, markdown, hidden, space_id)
-           VALUES ($1, $2, 'system', 'content', 'Site Config', '_workspace_config', '', true, $3)`,
-          [nodeId, workspaceId, spaceId],
-        );
-        await q(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`, [nodeId, tagId]);
+        await db.insertInto("content_nodes").values({
+          id: nodeId, workspace_id: workspaceId, source_type: "system", node_type: "content", title: "Site Config",
+          slug: "_workspace_config", markdown: "", hidden: true, space_id: spaceId,
+        }).execute();
+        await db.insertInto("node_tags").values({ node_id: nodeId, tag_id: tagId }).execute();
       },
     });
     return nodeId;
@@ -172,12 +165,9 @@ export async function getSiteConfig(workspaceId: string): Promise<SiteConfig> {
  *  Reads only, so it runs inside a read-only snapshot; readConfigNodeId may
  *  write (adopt the tag) and must run before one. */
 export async function siteConfigAt(nodeId: string): Promise<SiteConfig> {
-  const attrs = await q<{ key: string; value: string; value_type: string }>(
-    `SELECT key, value, value_type FROM node_attributes WHERE node_id = $1`,
-    [nodeId],
-  );
+  const attrs = await db.selectFrom("node_attributes").select(["key", "value", "value_type"]).where("node_id", "=", nodeId).execute();
   const cfg: SiteConfig = {};
-  for (const row of attrs.rows) {
+  for (const row of attrs) {
     cfg[row.key] = parseValue(row.value, row.value_type);
   }
   return cfg;
@@ -194,17 +184,15 @@ export async function patchSiteConfig(
   const nodeId = await ensureConfigNodeId(workspaceId, actor);
   for (const [key, value] of Object.entries(patch)) {
     if (value == null || value === "") {
-      await q(`DELETE FROM node_attributes WHERE node_id = $1 AND key = $2`, [nodeId, key]);
+      await db.deleteFrom("node_attributes").where("node_id", "=", nodeId).where("key", "=", key).execute();
       continue;
     }
-    await q(
-      `INSERT INTO node_attributes
-         (workspace_id, node_id, key, value, value_type, source)
-       VALUES ($1, $2, $3, $4, $5, 'ui')
-       ON CONFLICT (node_id, key) DO UPDATE
-         SET value = EXCLUDED.value, value_type = EXCLUDED.value_type, source = EXCLUDED.source`,
-      [workspaceId, nodeId, key, serializeValue(value), inferFromValue(value)],
-    );
+    await db.insertInto("node_attributes")
+      .values({ workspace_id: workspaceId, node_id: nodeId, key, value: serializeValue(value), value_type: inferFromValue(value), source: "ui" })
+      .onConflict((oc) => oc.columns(["node_id", "key"]).doUpdateSet((eb) => ({
+        value: eb.ref("excluded.value"), value_type: eb.ref("excluded.value_type"), source: eb.ref("excluded.source"),
+      })))
+      .execute();
     // An uploaded logo or favicon belongs to the config note
     // (services/mediaOwners.ts), not to a note that pastes its URL later.
     await claimUploadedMedia(workspaceId, nodeId, serializeValue(value));
@@ -222,11 +210,9 @@ export async function getChromeBlocks(workspaceId: string): Promise<unknown> {
 
 /** The chrome blocks on config node `nodeId`; reads only (see siteConfigAt). */
 export async function chromeBlocksAt(nodeId: string): Promise<unknown> {
-  const res = await q<{ presentation: unknown }>(
-    `SELECT presentation FROM content_nodes WHERE id = $1 AND ${liveNodeSql()}`,
-    [nodeId],
-  );
-  return res.rows[0]?.presentation ?? null;
+  const row = await db.selectFrom("content_nodes").select("presentation")
+    .where("id", "=", nodeId).where(sql<boolean>`${sql.raw(liveNodeSql())}`).executeTakeFirst();
+  return row?.presentation ?? null;
 }
 
 /** A chrome save started from a revision that is no longer the stored one:
@@ -266,20 +252,16 @@ export async function setChromeBlocks(
 ): Promise<void> {
   requireTransaction("setChromeBlocks");
   const nodeId = await ensureConfigNodeId(workspaceId, actor);
-  const locked = await q<{ presentation: unknown }>(
-    `SELECT presentation FROM content_nodes WHERE id = $1 FOR UPDATE`,
-    [nodeId],
-  );
-  const current = chromeRevision(locked.rows[0]?.presentation);
+  const locked = await db.selectFrom("content_nodes").select("presentation").where("id", "=", nodeId).forUpdate().executeTakeFirst();
+  const current = chromeRevision(locked?.presentation);
   const sent = chromeRevision(presentation);
   if (base !== undefined && base !== current && (sent === null || sent !== current)) throw new ChromeStale();
   const cleaned = cleanedChrome(presentation);
   const stored = cleaned && typeof cleaned === "object" && !Array.isArray(cleaned)
     ? { ...cleaned as Record<string, unknown>, rev: sent !== null && (sent !== current || base !== undefined) ? sent : randomUUID() }
     : presentation;
-  await q(
-    `UPDATE content_nodes SET presentation = $1::jsonb, updated_at = now() WHERE id = $2`,
-    [stored == null ? null : JSON.stringify(stored), nodeId],
-  );
+  await db.updateTable("content_nodes")
+    .set({ presentation: sql`${stored == null ? null : JSON.stringify(stored)}::jsonb`, updated_at: sql<Date>`now()` })
+    .where("id", "=", nodeId).execute();
   await claimUploadedMedia(workspaceId, nodeId, presentationText(stored));
 }

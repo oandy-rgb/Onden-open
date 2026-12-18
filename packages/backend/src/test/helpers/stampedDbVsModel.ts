@@ -24,7 +24,7 @@
 
 import { canonical } from "../../spine/stampedMerge/unit.js";
 import { type Cell, type Json, type Stamp, type Unit, cellGeneration, ruleOfField, stampKey } from "../../spine/stampedMerge/unit.js";
-import { type Store, DISMISSED, STAR, addressKey, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, pending, rescue, rowKeys, rowLife, rowOf, writeField } from "../../spine/stampedMerge/store.js";
+import { type Store, DISMISSED, STAR, addressKey, parseAddress, createRow, deleteRow, effectiveUnit, fieldsOf, mergeStore, pending, rescue, rowKeys, rowLife, rowOf, writeField } from "../../spine/stampedMerge/store.js";
 import { generationOf, isAlive, lifeOfRow } from "../../spine/stampedMerge/life.js";
 import { loadLocal } from "../../spine/stampedMerge/dbRows.js";
 import { unendedOfRow } from "../../spine/stampedMerge/dbRescue.js";
@@ -33,6 +33,7 @@ import { q } from "../../db.js";
 import { onNode } from "./distSim/realNode.js";
 import { exchange, nodeIdOf, type Peer } from "./stampedBundleWorld.js";
 import { outOfScopeIds } from "./stampedWorld.js";
+import { storedFormDifferences, storedFormOf } from "./canonicalStore.js";
 
 const NOTES = "content_nodes";
 const SEP = "\u0001";
@@ -248,8 +249,55 @@ export function viewOf(store: Store, table: string, row: string, scope: Scope): 
 
 /** The first difference between what a node's database shows and what its model shows, row by row, named; null when they agree. */
 /** What the comparisons of a history covered, summed over its checks: printed at its end, so a green run shows what it compared. */
-export type Coverage = { checks: number; rows: number; madeAgain: number; dead: number; rescue: number; pending: number; hanging: number };
-export const noCoverage = (): Coverage => ({ checks: 0, rows: 0, madeAgain: 0, dead: 0, rescue: 0, pending: 0, hanging: 0 });
+export type Coverage = { checks: number; rows: number; madeAgain: number; dead: number; rescue: number; pending: number; hanging: number;
+  /** Rows two nodes' models held alike whose stored rows were compared (`sameStoredFormWhereModelsAgree`). */
+  sameRows: number };
+export const noCoverage = (): Coverage => ({ checks: 0, rows: 0, madeAgain: 0, dead: 0, rescue: 0, pending: 0, hanging: 0, sameRows: 0 });
+
+/** The rows of a model store, each with every unit filed under it (a note's own and those of the rows hanging on it: `child:<label>:<key>:<unit>`), as one text. */
+function modelRows(store: Store): Map<string, { table: string; row: string; text: string; children: Set<string> }> {
+  const units = new Map<string, { table: string; row: string; entries: [string, string][]; children: Set<string> }>();
+  for (const [key, unit] of store) {
+    const a = parseAddress(key);
+    const k = `${a.table}${SEP}${a.row}`;
+    const r = units.get(k) ?? units.set(k, { table: a.table, row: a.row, entries: [], children: new Set() }).get(k)!;
+    r.entries.push([a.field, canonical(unit)]);
+    // a child field names its row: `child:<label>:<key>:<unit>` (a label and a key hold no ':')
+    const m = /^child:([^:]+):([^:]+):/.exec(a.field);
+    if (m) r.children.add(`${m[1]}${SEP}${m[2]}`);
+  }
+  return new Map([...units].map(([k, r]) => [k, { table: r.table, row: r.row, text: canonical(r.entries.sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))), children: r.children }]));
+}
+
+/**
+ * Lean's convergence (formal/lean `Onden.convergence`, `Onden.partial_convergence`: the same deliveries give the same state) at the storage layer: every row
+ * two nodes' models hold alike — the same units, each with the same cells in the same order, and the second note of each row hanging on it alike too — is
+ * stored in the same rows on both databases (its stamp rows
+ * and heads under every label of it, and those of the rows hanging on it, with every column the unit store writes: helpers/canonicalStore.ts storedFormOf).
+ * Throws nothing; says what differs.
+ */
+export async function sameStoredFormWhereModelsAgree(x: Peer, y: Peer, mx: Store, my: Store, scope: Scope): Promise<{ rows: number; problem: string | null }> {
+  const [rx, ry] = [modelRows(mx), modelRows(my)];
+  const rows = new Set<string>();
+  let n = 0;
+  for (const [k, r] of rx) {
+    if (ry.get(k)?.text !== r.text) continue;
+    // a row that hangs on two notes is filed under the first; the model holds nothing of the second note on it (the header), so whether the row is here (or
+    // only its stamps, its second note deleted for good) is told by the second note's own row: it must be alike too
+    const seconds = [...r.children].map((c) => { const [label, key] = c.split(SEP) as [string, string]; return scope.second.get(childField(label, key, STAR)); });
+    if (seconds.some((note) => note !== undefined && rx.get(`${NOTES}${SEP}${note}`)?.text !== ry.get(`${NOTES}${SEP}${note}`)?.text)) continue;
+    n++;
+    for (const label of labelsOf(sourceOf(r.table))) rows.add(`${label}\u0000${r.row}`);
+    for (const c of r.children) {
+      const [label, key] = c.split(SEP) as [string, string];
+      for (const l of labelsOf(sourceOf(label))) rows.add(`${l}\u0000${key}`);
+    }
+  }
+  if (!n) return { rows: 0, problem: null };
+  const [fx, fy] = [await storedFormOf(x, scope.out, rows), await storedFormOf(y, scope.out, rows)];
+  const diff = storedFormDifferences(fx, fy);
+  return { rows: n, problem: diff.length ? `${x.name} and ${y.name} hold ${n} rows alike in their models, but not in the same stored rows (the stored form is no function of the state):\n    ${diff.join("\n    ")}` : null };
+}
 
 export function firstDifference(db: Store, model: Store, scope: Scope, seen: Coverage = noCoverage()): string | null {
   const rows = new Map<string, { table: string; row: string }>();
@@ -297,11 +345,17 @@ export class Lockstep {
     return l;
   }
 
-  /** Compare `p`'s database with its model; throws naming the step, the node, what the step did and the first differing unit. */
+  /** Compare `p`'s database with its model; throws naming the step, the node, what the step did and the first differing unit. Then the stored form: every row
+   *  `p`'s model holds exactly as another node's model does is stored in the same rows on both (`sameStoredFormWhereModelsAgree`). */
   async check(p: Peer, what: string): Promise<void> {
     const db = await databaseStore(p, this.scope);
     const diff = firstDifference(db.store, this.models.get(p)!, this.scope, this.coverage);
     if (diff) throw new Error(`step ${this.steps}, node ${p.name}, after ${what}:\n${diff}\n\nthe steps so far:\n  ${this.log.join("\n  ")}`);
+    for (const other of this.peers) if (other !== p) {
+      const stored = await sameStoredFormWhereModelsAgree(p, other, this.models.get(p)!, this.models.get(other)!, this.scope);
+      this.coverage.sameRows += stored.rows;
+      if (stored.problem) throw new Error(`step ${this.steps}, nodes ${p.name} and ${other.name}, after ${what}:\n${stored.problem}\n\nthe steps so far:\n  ${this.log.join("\n  ")}`);
+    }
   }
 
   /** One local step on `p`: `write` makes it on the database (the generator), and says what it did (a trace line) or null when it did nothing. */

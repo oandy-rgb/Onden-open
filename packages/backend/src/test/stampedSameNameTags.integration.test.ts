@@ -1,15 +1,18 @@
 // One person's two devices that each make a tag of one name under one parent before they exchange end with ONE tag (issue #2553, the owner's rule of
-// 2026-12-09: the same person → one tag; two people → both kept, the later shown as "name (2)", not done yet and pinned here with `it.fails`).
+// 2026-12-09: the same person → one tag; two people → both kept, the later shown as "name (2)": issue #2562, migration 311).
 // The rule: a tag's id is its place, its name and its maker (`derivedIdName.tag`; services/tagHierarchy.ts createTag, frontend tagWriter.create), so both made the same
 // row, and the merge core joins what each wrote on it unit by unit — the later write shown, the other kept as a conflict head (unit.ts mergeUnit, the same
 // rule as the owner's (a) of 2026-11-22 for two anchors / two tasks). Nothing is "merged away": there is one row, so every reference (a note tagged with it,
 // a function on it, a tag under it) names it on every node. The person is told once, in plain words (rules/tagMadeTwice.ts tagsMadeTwice).
 // Here: two nodes in both orders of arrival, three nodes, tags given different colours, schema keys and functions, notes tagged on both sides, a tag that
-// another tag sits under; the negative controls (another name, another parent: two tags), and what is left (a node whose derived id was taken: refused).
+// another tag sits under; the negative controls (another name, another parent: two tags), and two ids of one name (a node whose derived id was taken, two
+// people): both kept, the later shown as 「期中考 (2)」 on every node (services/tagShownNames.ts).
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { derivedIdName } from "@onden/markdown";
 import { derivedId } from "../services/derivedIds.js";
+import { readTagCatalog } from "../services/tagCatalog.js";
+import { tagIdForWrittenName } from "../services/tagHierarchy.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { makeCaller } from "./helpers/stampedWorld.js";
 import type { ActorCtx } from "../types.js";
@@ -42,6 +45,12 @@ const schemaKey = (p: Peer, tag: string, key: string, type: string) => onNode(p.
 /** A live note every node holds (the snapshot gave it to all): what both sides tag. */
 const sharedNote = (p: Peer) => onNode(p.node, async () => (await q<{ id: string }>(
   `SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND space_id = $2 AND node_type = 'content' AND deleted_at IS NULL ORDER BY id LIMIT 1`, [p.ws, p.space])).rows[0]!.id);
+
+/** The live tags of NAME and the name the catalog shows each under (services/tagCatalog.ts readTagCatalog, through tagShownNames.ts). */
+const shownNames = (p: Peer) => onNode(p.node, async () => new Map((await readTagCatalog(p.owner, p.ws) as Array<{ id: string; name: string }>)
+  .filter((t) => t.name === NAME || t.name.startsWith(`${NAME} (`)).map((t) => [t.id, t.name] as const)));
+/** The tag a name written in a note means there (tagHierarchy.ts tagIdForWrittenName). */
+const writtenAs = (p: Peer, name: string) => onNode(p.node, async () => (await tagIdForWrittenName(p.ws, name, { create: false })).id);
 
 /** What each of two devices does with its 「期中考」 before they exchange: a colour, a schema key, the review function with a config of its own, a note of its
  *  own and the shared note tagged. B writes after A (its writes are the later ones). */
@@ -157,33 +166,50 @@ describe.skipIf(!isTestDb)("a tag of one name made on two devices before they ex
     await onNode(b!.node, () => b!.call("PATCH", `/api/tags/${derivedId(derivedIdName.tag(b!.ws, parent, NAME, b!.owner.id))}`, { name: "期中考（課程）" }));
   }, 600_000);
 
-  /** What the rule leaves (README 「接上傳輸前必須完成」): on B the derived id was taken (a 「期中考」 B made, put in the trash, and then made again), so B's second
-   *  one has a random id; A, which never held B's first, made 「期中考」 under the derived id. Two live tags of one name under two ids: refused, as before. */
-  it("what is left: a node whose derived id was taken makes the tag under a random id, and that one still clashes (bundle_unique_clash)", async () => {
-    const [a, b] = await threePeers(open);
-    const first = await makeTag(b!);
-    await onNode(b!.node, () => b!.call("DELETE", `/api/nodes/${first}`));
-    const second = await makeTag(b!);
-    expect(second, "the derived id is taken by the trashed one").not.toBe(first);
-    expect(await makeTag(a!)).toBe(first);
-    const refused = await take(a!, await bundleFor(b!, a!)).then(() => null, (e: { code?: string }) => e.code);
-    expect(refused).toBe("bundle_unique_clash");
-    // renaming one of them is what lets the two exchange again (and what the test's ending needs)
-    await onNode(b!.node, () => b!.call("PATCH", `/api/tags/${second}`, { name: "期中考 B" }));
-    await exchange(b!, a!); await exchange(a!, b!);
-    await expectSame(a!, b!, "after the rename");
-  }, 600_000);
+  /** On B the derived id was taken (a 「期中考」 B made, put in the trash, and then made again), so B's second one has a random id; A, which never held B's first,
+   *  made 「期中考」 under the derived id. Two live tags of one name under two ids: both kept (issue #2562; was bundle_unique_clash for every bundle after), the
+   *  earlier-made keeps the name and the other is shown as 「期中考 (2)」, the same on both nodes whichever bundle came first; `#期中考` names the one that keeps it.
+   *  "Earlier-made" is a row's FIRST creation (services/tagShownNames.ts): the derived-id row was first made by B, before B's random one, and A's later creation
+   *  of it does not make it later. */
+  for (const order of ["B's bundle first", "A's bundle first"] as const) {
+    it(`a node whose derived id was taken makes the tag under a random id, ${order}: both kept, the later shown as 期中考 (2) on both`, async () => {
+      const [a, b] = await threePeers(open);
+      const first = await makeTag(b!);
+      await onNode(b!.node, () => b!.call("DELETE", `/api/nodes/${first}`));
+      const second = await makeTag(b!);
+      expect(second, "the derived id is taken by the trashed one").not.toBe(first);
+      expect(await makeTag(a!)).toBe(first);
+      const noteA = await newNote(a!, "A's note"), noteB = await newNote(b!, "B's note");
+      await tagNote(a!, noteA, first); await tagNote(b!, noteB, second);
+      const ab = await bundleFor(a!, b!), ba = await bundleFor(b!, a!);
+      if (order === "B's bundle first") { await take(a!, ba); await take(b!, ab); } else { await take(b!, ab); await take(a!, ba); }
+      await exchange(a!, b!); await exchange(b!, a!);
+      await expectSame(a!, b!, "after the exchange");
+      // the derived-id row was first made by B before B's second: it keeps the name, though A's creation of it (the row's winning `*`) is the latest of all
+      for (const p of [a!, b!]) {
+        expect(await liveTags(p), `${p.name}: both kept`).toEqual([first, second].sort());
+        expect(await tagged(p, first), `${p.name}: A's note on A's tag`).toEqual([noteA]);
+        expect(await tagged(p, second), `${p.name}: B's note on B's tag`).toEqual([noteB]);
+        expect(await shownNames(p), `${p.name}: the names shown`).toEqual(new Map([[first, NAME], [second, `${NAME} (2)`]]));
+        expect(await writtenAs(p, NAME), `${p.name}: #期中考`).toBe(first);
+        expect(await writtenAs(p, `${NAME} (2)`), `${p.name}: {期中考 (2)}`).toBe(second);
+      }
+    }, 600_000);
+  }
 
-  /** Two PEOPLE (the owner on A, the friend on B, both able to write) each make 「期中考」: two tags, both kept, the later one shown as 「期中考 (2)」 and both
-   *  told (rules/names.ts resolveTagNames; the owner's rule of 2026-12-09). Not done: their ids differ (the maker is in the derivation), and the unique index on
-   *  live tag names refuses the bundle (bundle_unique_clash). The first stage has one person; README 「接上傳輸前必須完成」 says how that index is to be relaxed. */
-  it.fails("two people each make it: both kept (fails today: bundle_unique_clash)", async () => {
+  /** Two PEOPLE (the owner on A, the friend on B, both able to write) each make 「期中考」: two tags (the maker is in the derivation), both kept, the later one
+   *  shown as 「期中考 (2)」 (rules/names.ts resolveTagNames; the owner's rule of 2026-12-09). Was `it.fails` (bundle_unique_clash) until migration 311. */
+  it("two people each make it: both kept, the later shown as 期中考 (2) on both nodes", async () => {
     const [a, b] = await threePeers(open);
     const friend = await onNode(b!.node, async () => (await q<ActorCtx>(`SELECT id::text, name, 'editor' AS role, type FROM actors WHERE workspace_id = $1 AND name = 'Friend'`, [b!.ws])).rows[0]!);
     const byOwner = await makeTag(a!);
     const byFriend = await onNode(b!.node, async () => ((await makeCaller(friend)("POST", "/api/tags", { name: NAME })) as { id: string }).id);
     expect(byFriend, "two people, two ids").not.toBe(byOwner);
-    await exchange(b!, a!);
-    expect(await liveTags(a!)).toEqual([byOwner, byFriend].sort());
+    await exchange(b!, a!); await exchange(a!, b!);
+    await expectSame(a!, b!, "after the exchange");
+    for (const p of [a!, b!]) {
+      expect(await liveTags(p), p.name).toEqual([byOwner, byFriend].sort());
+      expect(await shownNames(p), `${p.name}: the owner's, made first, keeps the name`).toEqual(new Map([[byOwner, NAME], [byFriend, `${NAME} (2)`]]));
+    }
   }, 600_000);
 });

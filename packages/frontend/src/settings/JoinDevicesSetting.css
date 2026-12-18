@@ -44,3 +44,12 @@
 .hub-way-back-steps { display: flex; flex-direction: column; gap: var(--ac-space-2); margin: 0; padding-inline-start: var(--ac-space-8); line-height: var(--ac-lh-ui); }
 .hub-differences-pair h4 { margin: 0 0 var(--ac-space-2); font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .hub-differences-text { margin: 0; max-height: 14rem; overflow: auto; padding: var(--ac-space-4); border-radius: var(--ac-radius-md); background: var(--ac-bg); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+/* the pairing link as text (settings/PairingCode.tsx): one tap selects all of it, for copying by hand where the copy button is refused */
+.join-devices-link { display: flex; flex-direction: column; gap: var(--ac-space-4); }
+.join-devices-link-text {
+  overflow-wrap: anywhere;
+  font-family: var(--ac-font-mono);
+  font-size: var(--ac-fs-small);
+  -webkit-user-select: all;
+  user-select: all;
+}

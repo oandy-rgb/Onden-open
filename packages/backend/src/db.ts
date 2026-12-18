@@ -13,6 +13,7 @@ import { notifyChanged, notifyMembershipChanged } from "./services/realtime.js";
 import { nativeBypassEnabled } from "./nativeBypass.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./spine/systemActor.js";
 import { config } from "./config.js";
+import { CodedStatusError } from "./statusError.js";
 import { DERIVED_ID_NAMESPACE, derivedIdName, isUuid } from "@onden/markdown";
 import { atDoubling, uuidV5 } from "./utils.js";
 import { coreTableWritten, refusedOutsideTransaction, stampedTableWritten } from "./coreWriteSql.js";
@@ -780,6 +781,10 @@ export async function getWorkspaceId() {
     "SELECT id FROM workspaces WHERE slug = 'default' LIMIT 1",
   );
   if (!result.rows[0]) {
+    // between the start of a join (the empty workspace is deleted) and its first page (the snapshot's workspace row), there is none: a request or a job then
+    // is answered as any write into a joining workspace is (spine/stamps.ts stampTransaction), not as a failure of this server
+    const joining = await q<{ joining: boolean }>(`SELECT EXISTS (SELECT 1 FROM sync_join WHERE state = 'joining') AS joining`).catch(() => null);
+    if (joining?.rows[0]?.joining) throw new CodedStatusError(409, "workspace_joining", "this database is being filled from a snapshot; it takes nothing else until that is done");
     throw new Error("default workspace was not created");
   }
   return result.rows[0].id;

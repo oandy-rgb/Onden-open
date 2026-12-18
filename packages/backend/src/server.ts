@@ -67,7 +67,7 @@ if (!isTest()) {
   {
     const workspaceId = await getWorkspaceId();
     await loadWorkspaceClock(workspaceId);
-    startWorkspaceClockReload(workspaceId);
+    startWorkspaceClockReload();
   }
   await (await auth.$context).runMigrations();
   // First library run: pre-library workspaces import what they already use.

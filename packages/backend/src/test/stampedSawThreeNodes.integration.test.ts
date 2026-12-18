@@ -9,9 +9,13 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
+import { liveNodeSql } from "../spine/nodeSql.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { inSeedOrder } from "./helpers/distSim/rng.js";
 import { ALL_TABLES, bundleFor, nodeIdOf, take, exchange, makeRng, peerStateOf, resendAll, resetRowTurns, threePeers, writeAsOwner, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { readTagCatalog } from "../services/tagCatalog.js";
+import { tagIdForWrittenName } from "../services/tagHierarchy.js";
+import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -50,9 +54,11 @@ const purgeableOn = (x: Peer, id: string) => onNode(x.node, async () => (await q
 /** A note the generator made that both `x` and `y` hold alive: `y` makes a child under it and `x` deletes it for good (the product's way), before they exchange. When the
  *  delete reaches `y`, the foreign key empties the child's parent (its id kept on the stamp); later moves of the child write over that emptied column. */
 async function orphanOne(x: Peer, y: Peer, rng: ReturnType<typeof makeRng>): Promise<boolean> {
-  // in the order of their titles (helpers/distSim/rng.ts inSeedOrder), the names the generator gave them
+  // in the order of their titles (helpers/distSim/rng.ts inSeedOrder), the names the generator gave them. Live as the product reads it (liveNodeSql): a note in
+  // the trash with a note above it (the 4.9 view, migration 300: `trashed_with`) takes no child and no delete, as a deleted one (seeds 525421 and 987595 picked
+  // one whose parent another node had trashed: `y`'s create under it was refused, 404 parent not found)
   const liveOn = (p: Peer) => onNode(p.node, async () => inSeedOrder((await q<{ id: string; title: string }>(
-    `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND deleted_at IS NULL AND node_type = 'content' AND title ~ '^[ABC] (title )?[0-9]+$'`, [p.ws])).rows, (r) => r.title).map((r) => r.id));
+    `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND ${liveNodeSql()} AND node_type = 'content' AND title ~ '^[ABC] (title )?[0-9]+$'`, [p.ws])).rows, (r) => r.title).map((r) => r.id));
   const onY = new Set(await liveOn(y));
   const both: string[] = [];
   for (const id of await liveOn(x)) if (onY.has(id) && await purgeableOn(x, id)) both.push(id);
@@ -139,15 +145,82 @@ describe.skipIf(!isTestDb)("a delete holds what the heads it held had seen", () 
   }, 600_000);
 });
 
+// Seed 496223 of base 496221 (issue #2697), written out. B points at T from under N (a pointer hangs on both). C deletes T for good without having seen the pointer;
+// B to C: C keeps the pointer's `*`, `prefix` and `sort` as T's rescue (permanent-delete redesign §2.4: T's delete had not held them); C to A: A keeps them too.
+// C then deletes N for good, holding the pointer's units as stamps: N's delete held them (§2.6: what a delete held is every unit of the row and of the rows that
+// hang on it), so they are ended on every node, the pointer's creation included. C to B brings B both deletes in one bundle (as the seed did), or T's first and
+// then N's. The property is the random test's: all three hold the same stamps, and one more round and a full resend store nothing. A node that holds the
+// pointer only as stamps finds the notes it hangs on by its creation (`meta.on`, migration 296); before that, B (holding the row) ended the creation while A
+// and C (holding stamps keyed by the pointer's own id) never judged it and kept it, below every node's `have`, so nothing sent it again.
+describe.skipIf(!isTestDb)("a pointer on two notes another node deletes for good, one after the other, without having seen it", () => {
+  const pointerStamps = (p: Peer, pointer: string) => onNode(p.node, async () => (await q<{ field: string }>(
+    `SELECT field FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'note_pointers' AND row_key = $2
+     UNION SELECT field FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'note_pointers' AND row_key = $2 ORDER BY 1`, [p.ws, pointer])).rows.map((r) => r.field));
+  const purge = (p: Peer, note: string) => onNode(p.node, async () => {
+    await p.call("DELETE", `/api/nodes/${note}`);
+    const plan = (await p.call("GET", `/api/nodes/${note}/purge-preview`)) as { ids: string[] };
+    await p.call("POST", `/api/nodes/${note}/purge`, { expected_ids: plan.ids });
+  });
+  for (const oneBundle of [true, false]) {
+    it(`B points at T under N; C deletes T for good, B to C, C to A; C deletes N for good, C to B${oneBundle ? " (both deletes in one bundle)" : " (T's delete first)"}: N's delete held the pointer, so no node keeps it; the three settle alike`, async () => {
+      const peers = await threePeers(open);
+      const [a, b, c] = peers;
+      const made = async (title: string) => String((await onNode(b!.node, () => b!.call("POST", "/api/nodes", { title, markdown: "a note", space_id: b!.space }))).id);
+      const note = await made("N"), target = await made("T");
+      await exchange(b!, c!);
+      await exchange(b!, a!);
+      const pointer = String((await onNode(b!.node, () => b!.call("POST", "/api/pointers", { target_id: target, parent_id: note, display_prefix: "B pointer" }))).id);
+      await purge(c!, target);
+      if (!oneBundle) { await exchange(c!, b!); expect(await pointerStamps(b!, pointer), "T's delete alone: B keeps its pointer's creation").toContain("*"); }
+      await exchange(b!, c!);
+      await exchange(c!, a!);
+      expect(await pointerStamps(c!, pointer), "C keeps B's pointer as T's rescue").toEqual(["*", "prefix", "sort"]);
+      expect(await pointerStamps(a!, pointer), "A keeps it as C does").toEqual(["*", "prefix", "sort"]);
+      await purge(c!, note);
+      const seen = await onNode(c!.node, async () => (await q<{ seen: Record<string, unknown> }>(
+        `SELECT meta -> 'seen' AS seen FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = '*' AND deleted`, [c!.ws, note])).rows[0]?.seen ?? {});
+      expect(Object.keys(seen).filter((k) => k.startsWith(`child:note_pointers:${pointer}:`)).sort(), "N's delete held the pointer's units C held").toEqual(["*", "prefix", "sort"].map((u) => `child:note_pointers:${pointer}:${u}`));
+      expect(await pointerStamps(c!, pointer), "C: ended by its own delete of N").toEqual([]);
+      await exchange(c!, b!);
+      expect(await onNode(b!.node, async () => (await q(`SELECT 1 FROM note_pointers WHERE id = $1`, [pointer])).rows.length), "B's pointer went with its notes").toBe(0);
+      expect(await pointerStamps(b!, pointer), "B: its own creation, held by N's delete, is ended as on C").toEqual([]);
+      await exchange(c!, a!);
+      expect(await pointerStamps(a!, pointer), "A: ended as on B and C").toEqual([]);
+      for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+      const saws = await Promise.all(peers.map(sawsOf));
+      expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+      expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+      for (const x of peers) for (const y of peers) if (x !== y) {
+        const again = await exchange(x, y);
+        expect({ stored: again.stored, created: again.created, removed: again.removed }, `${x.name} to ${y.name}, one more round`).toEqual({ stored: 0, created: 0, removed: 0 });
+        const all = await resendAll(x, y);
+        expect({ stored: all.stored, created: all.created, removed: all.removed }, `${x.name} to ${y.name}, everything again`).toEqual({ stored: 0, created: 0, removed: 0 });
+      }
+    }, 600_000);
+  }
+});
+
+/** The generator's tags as a node shows them (services/tagCatalog.ts: the name each is shown under) and the tag each name the generator writes means there. */
+const tagNamesOf = (p: Peer) => onNode(p.node, async () => {
+  const shown = (await readTagCatalog(p.owner, p.ws) as Array<{ id: string; name: string; parent_id: string | null }>)
+    .filter((t) => t.name.includes("-tag-")).map((t) => ({ id: t.id, name: t.name, parent: t.parent_id })).sort((x, y) => (x.id < y.id ? -1 : 1));
+  const written: Record<string, string | null> = {};
+  for (const name of ["shared-tag-0", "shared-tag-1", "apart-tag-0", "apart-tag-1", "apart-tag-0 (2)", "apart-tag-1 (2)"]) written[name] = (await tagIdForWrittenName(p.ws, name, { create: false })).id;
+  return { shown, written };
+});
+
 describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied columns included", () => {
-  // three fresh seeds, and 902 of base 900: the first that found a relayed write past a withheld one refused for ever (bundle_stamp_beyond_cut, fixed in this batch)
-  for (const seed of [BASE, BASE + 1, BASE + 2, 902]) {
+  // three fresh seeds, and 902 of base 900: the first that found a relayed write past a withheld one refused for ever (bundle_stamp_beyond_cut, fixed in this batch);
+  // 496223 of base 496221: the pointer on two notes deleted for good one after the other (written out above; the generator has changed since, so this seed now
+  // draws other writes, and stays as one more fixed history)
+  for (const seed of new Set([BASE, BASE + 1, BASE + 2, 902, 496223])) {
     it(`seed ${seed} (replay: ONDEN_SAW_SEED=${BASE}): the same stamps and heads with the same saw on all three; one more round and a full resend store nothing`, async () => {
       const peers = await threePeers(open);
       const rng = makeRng(seed);
       // purges and children made under notes another node deletes for good are what empty a column; moves after that write on the emptied column. `tagShared`
-      // often enough that most seeds make one tag on two nodes apart (issue #2553: one row with two creations; printed below)
-      const weights = { ...ALL_TABLES, create: 18, move: 16, purge: 10, recreate: 4, trash: 6, undelete: 3, tagShared: 20 };
+      // often enough that most seeds make one tag on two nodes apart (issue #2553: one row with two creations; printed below); `tagApart` often enough that most
+      // make two live tags of one name under two ids (issue #2562: both kept, one shown as "name (2)"; printed below)
+      const weights = { ...ALL_TABLES, create: 18, move: 16, purge: 10, recreate: 4, trash: 6, undelete: 3, tagShared: 20, tagApart: 12 };
       for (let round = 0; round < 5; round++) {
         for (const p of peers) await writeFor(p, rng, 6, { weights });
         { const x = rng.pick(peers); await orphanOne(x, rng.pick(peers.filter((p) => p !== x)), rng); }
@@ -158,6 +231,8 @@ describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied col
       }
       // settle: every pair, both ways, until nothing moves
       for (let r = 0; r < 3; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+      // on each node, storing every unit again as it reads changes nothing: the stored form is a function of what is held (helpers/canonicalStore.ts, #2767)
+      await assertCanonicalStores(peers, { label: `seed ${seed}` });
       // how many units hold an id a foreign key emptied (kept on the stamp), and how many local writes were made over such a unit: printed, so a run shows it tried
       const kept = await Promise.all(peers.map((p) => onNode(p.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM sync_stamps WHERE workspace_id = $1 AND kept_value ? 'text'`, [p.ws])).rows[0]!.n))));
       console.log(`[saw] seed ${seed}: units keeping an emptied id on A, B, C: ${kept.join(", ")}`);
@@ -166,6 +241,11 @@ describe.skipIf(!isTestDb)("saw on three nodes that write at random, emptied col
         `SELECT count(DISTINCT h.row_key)::text AS n FROM sync_stamp_heads h JOIN content_nodes c ON c.id::text = h.row_key
           WHERE h.workspace_id = $1 AND h.table_name = 'content_nodes' AND h.field = '*' AND c.title LIKE 'shared-tag-%'`, [peers[0]!.ws])).rows[0]!.n));
       console.log(`[saw] seed ${seed}: tags of one name made apart on more than one node: ${madeTwice}`);
+      // the names the tags are shown under and the tag each written name means: the same on all three (issue #2562)
+      const names = await Promise.all(peers.map(tagNamesOf));
+      console.log(`[saw] seed ${seed}: tags shown under a clash name: ${names[0]!.shown.filter((t) => / \(\d+\)$/.test(t.name)).length}`);
+      expect(names[1], `seed ${seed}: the tag names on B against A`).toEqual(names[0]);
+      expect(names[2], `seed ${seed}: the tag names on C against A`).toEqual(names[0]);
       const saws = await Promise.all(peers.map(sawsOf));
       expect(saws[1], `seed ${seed}: B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
       expect(saws[2], `seed ${seed}: C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);

@@ -59,6 +59,28 @@ const VOID_CALLS: Record<string, string> = {
   "browser/queue.ts": "browser host: it never ends its pool",
 };
 
+// The registrations that mark their work as started by closing itself (dbClose.ts `startedByClosing`): drained, but left out of the
+// "closed the database with background work still running" warning. A job marked so hides real leftover work from that warning, so each one
+// is named here with why closing is what starts it. Only shrinks (scripts/ratchetLib.mjs); an entry no registration marks must go.
+// ratchet:list startedByClosingJobs
+const STARTED_BY_CLOSING: Record<string, string> = {
+  "peer-exchange-before-closing": "services/peerSchedule.ts: the device's exchange before closing, which closing's drain itself starts",
+};
+
+/** The names of the onBeforePoolEnd registrations in `text` (comment-free code) that set `startedByClosing: true`; a flag set outside such a
+ *  registration (in an object built elsewhere and passed in) is reported as "(not in a named registration)". */
+function startedByClosingNames(text: string): string[] {
+  const names: string[] = [];
+  for (const flag of text.matchAll(/\bstartedByClosing\s*:\s*true\b/g)) {
+    const before = text.slice(0, flag.index);
+    const last = [...before.matchAll(/\bonBeforePoolEnd\(\s*(?:"([^"]+)"|'([^']+)')?/g)].at(-1);
+    const name = last?.[1] ?? last?.[2];
+    const inside = last !== undefined && !before.slice(last.index).includes("});");
+    names.push(name !== undefined && inside ? name : "(not in a named registration)");
+  }
+  return names;
+}
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -97,6 +119,23 @@ describe("background writers register before the pool ends", () => {
       return !f || !VOID_CALL.test(f.text) || /\bonBeforePoolEnd\(/.test(f.text);
     });
     expect(stale, `${stale.join(", ")}: remove from VOID_CALLS`).toEqual([]);
+  });
+
+  it("only the jobs listed in STARTED_BY_CLOSING mark their work as started by closing, and every listed one still does", () => {
+    const marked = files.flatMap((f) => startedByClosingNames(f.text).map((name) => ({ rel: f.rel, name })));
+    const unlisted = marked.filter((m) => !(m.name in STARTED_BY_CLOSING)).map((m) => `${m.rel}: ${m.name}`);
+    expect(unlisted, `${unlisted.join(", ")}: startedByClosing hides the job from the warning about work left running; only work closing itself starts may set it (add it to STARTED_BY_CLOSING with why)`).toEqual([]);
+    const stale = Object.keys(STARTED_BY_CLOSING).filter((name) => !marked.some((m) => m.name === name));
+    expect(stale, `${stale.join(", ")}: remove from STARTED_BY_CLOSING`).toEqual([]);
+  });
+
+  it("negative control: a registration under another name that sets startedByClosing, or a flag outside a named registration, is caught", () => {
+    const other = `onBeforePoolEnd("outbox-drain", {\n  startedByClosing: true,\n  pending: () => 0,\n  drain: async () => {},\n});`;
+    expect(startedByClosingNames(other).filter((name) => !(name in STARTED_BY_CLOSING))).toEqual(["outbox-drain"]);
+    const outside = `onBeforePoolEnd("peer-exchange-before-closing", { pending: () => 0, drain: async () => {} });\nconst spec = { startedByClosing: true };`;
+    expect(startedByClosingNames(outside)).toEqual(["(not in a named registration)"]);
+    const listed = `onBeforePoolEnd("peer-exchange-before-closing", {\n  startedByClosing: true,\n  pending: () => 0,\n});`;
+    expect(startedByClosingNames(listed)).toEqual(["peer-exchange-before-closing"]);
   });
 
   it("periodic jobs are stopped and waited for in one place", () => {

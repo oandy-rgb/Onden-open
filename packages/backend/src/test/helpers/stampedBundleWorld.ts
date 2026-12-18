@@ -7,12 +7,13 @@ import { liveNodeSql } from "../../spine/nodeSql.js";
 import { keyBetween } from "@onden/markdown/contract";
 import { q, withTransaction } from "../../db.js";
 import { readChangeBundle } from "../../services/stampedBundle.js";
-import { readHave, bundleOf, type Have } from "../../spine/stampedBundle.js";
+import { HISTORY_LABEL, readHave, bundleOf, type Have } from "../../spine/stampedBundle.js";
 import { admitSyncNode, applyChangeBundle } from "../../spine/stampedImport.js";
 import { compareDigests, type ChangeBundle, type TableDigest } from "../../spine/snapshotSql.js";
 import type { ActorCtx } from "../../types.js";
 import { onNode, type RealNode } from "./distSim/realNode.js";
 import { inSeedOrder, makeRng, type Rng } from "./distSim/rng.js";
+import { expectSameStoredForm } from "./canonicalStore.js";
 import { buildSourceWorld, capture, fillFrom, replicatedDigestAs, headsOfWorkspace, makeCaller, openNode, outOfScopeIds, stampsOfWorkspace } from "./stampedWorld.js";
 import { DERIVED_PER_NODE_COLUMNS, comparedSql, type DerivedColumns } from "../../spine/snapshotTables.js";
 import { setModulesOn } from "./setModulesOn.js";
@@ -54,14 +55,21 @@ const uuidFrom = (rng: Rng): string => { const hex = (n: number) => Array.from({
  *  those in the peer's space; the workspace also holds the friend's note, which the owner may not write (writeEachOp, where a refusal is not part of the run). */
 export type WriteOptions = { weights?: Partial<Record<Op, number>>; ids?: () => string; trace?: string[]; ownSpace?: boolean };
 export type Op = "create" | "title" | "body" | "move" | "reorder" | "trash" | "undelete" | "purge" | "recreate"
-  | "attr" | "unattr" | "tagMake" | "tagShared" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row" | "touch";
+  | "attr" | "unattr" | "tagMake" | "tagShared" | "tagApart" | "tag" | "untag" | "point" | "unpoint" | "schemaKey" | "row" | "touch";
 /** The writes of the other tables (batch 2b-2a) are off by default, so a seed of an earlier test draws the same writes as before; `ALL_TABLES` turns them on. */
 const DEFAULT_WEIGHTS: Record<Op, number> = { create: 18, title: 16, body: 16, move: 14, reorder: 10, trash: 8, undelete: 3, purge: 6, recreate: 5,
-  attr: 0, unattr: 0, tagMake: 0, tagShared: 0, tag: 0, untag: 0, point: 0, unpoint: 0, schemaKey: 0, row: 0, touch: 0 };
+  attr: 0, unattr: 0, tagMake: 0, tagShared: 0, tagApart: 0, tag: 0, untag: 0, point: 0, unpoint: 0, schemaKey: 0, row: 0, touch: 0 };
 /** Weights that also write attributes (set, unset), tags (made, applied, removed, a key of a tag's schema set or removed: a JSON key unit), pointers (made, removed),
  *  and a note's touch (its `updated_at` moved with no other unit: what a canvas save with no title, a board's card move or a function reference's change does).
- *  `tagShared` (issue #2553): a tag of a name any peer may pick, so two nodes make one tag apart; it changed what an older seed draws from these weights. */
-export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tagShared: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16, touch: 6 };
+ *  `tagShared` (issue #2553): a tag of a name any peer may pick, so two nodes make one tag apart; `tagApart` (issue #2562): the same under an id the node mints,
+ *  at the top or under another tag, so two nodes make two live tags of one name. Each changed what an older seed draws from these weights. */
+export const ALL_TABLES: Partial<Record<Op, number>> = { attr: 12, unattr: 5, tagMake: 3, tagShared: 3, tagApart: 3, tag: 10, untag: 5, point: 8, unpoint: 4, schemaKey: 8, row: 16, touch: 6 };
+/** The key a seeded pick orders tags by (inSeedOrder). A title alone no longer tells two live tags apart: `tagApart` makes `apart-tag-0`/`-1` on each node,
+ *  so after an exchange a node holds two of one name (PROPS_SEED=493080108 drew two and the `moduleSettings` row pick threw). Their ids then decide, and
+ *  those the seed decides too: `tagApart` hands the route an id `newId` drew from the rng (uuidFrom), and the route keeps it (routes/tags.ts createTag).
+ *  Every other tag has a title of its own (the world's `world-tag`, `<peer>-tag-<n>`, `shared-tag-<n>`, one per name: derivedIdName), so the server's id
+ *  behind it never decides. Titles sort as before (the "\n" sorts below every character of a name), so a seed that had no two of one name draws the same. */
+const tagKey = (t: { id: string; title: string }): string => `${t.title}\n${t.id}`;
 const ATTR_KEYS = ["status", "rating", "colour"];
 /** The notes this peer purged, with the title each had: a recreate picks among them by title. */
 const purgedIds = new WeakMap<Peer, Array<{ id: string; title: string }>>();
@@ -183,9 +191,20 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
           line = `tagShared "${name}"`;
           await peer.call("POST", "/api/tags", { name });
           done.tagShared++;
+        } else if (op === "tagApart") {
+          // a name every peer may pick, under an id this node mints (a device without its actor id, or whose derived id is taken: issue #2562), at the top or
+          // under a tag the generator made: two nodes that each make one hold two live tags of one name, both kept, the later shown as "name (2)"
+          // (services/tagShownNames.ts). Where this node holds a live one of the name there the route refuses (409), which is part of the run
+          const parents = inSeedOrder((await q<{ id: string; title: string }>(
+            `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title ~ '-tag-' AND deleted_at IS NULL`, [peer.ws])).rows, tagKey);
+          const parent = parents.length && rng.chance(0.3) ? rng.pick(parents) : null;
+          const name = `apart-tag-${rng.int(2)}`;
+          line = `tagApart "${name}" under ${parent ? `"${parent.title}"` : "the top"}`;
+          await peer.call("POST", "/api/tags", { id: newId(), name, ...(parent ? { parent_id: parent.id } : {}) });
+          done.tagApart++;
         } else if ((op === "tag" || op === "untag" || op === "schemaKey") && mine.length) {
           const tags = inSeedOrder((await q<{ id: string; title: string }>(
-            `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title ~ '-tag-' AND deleted_at IS NULL`, [peer.ws])).rows, (t) => t.title);
+            `SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title ~ '-tag-' AND deleted_at IS NULL`, [peer.ws])).rows, tagKey);
           if (tags.length) {
             const tag = rng.pick(tags);
             if (op === "tag") {
@@ -426,7 +445,7 @@ async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof 
         [peer.ws, owner, name]);
     }
     case "moduleSettings": {
-      const tag = inSeedOrder((await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND deleted_at IS NULL`, [peer.ws])).rows, (t) => t.title)[0];
+      const tag = inSeedOrder((await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND deleted_at IS NULL`, [peer.ws])).rows, tagKey)[0];
       if (!tag) return null;
       const size = rng.int(5);
       return one(`moduleSettings "${tag.title}" ${size}`, `INSERT INTO actor_module_settings (actor_id, tag_id, settings) VALUES ($1, $2, $3::jsonb) ON CONFLICT (actor_id, tag_id) DO UPDATE SET settings = EXCLUDED.settings`,
@@ -590,7 +609,7 @@ export async function settleOver(peers: readonly Peer[], pairs: readonly (readon
   for (let stored = 1; stored > 0; rounds++) {
     if (rounds >= maxRounds) throw new Error(`still storing after ${maxRounds} rounds`);
     stored = 0;
-    for (const [x, y] of pairs) { const report = await send(x, y); stored += report.stored; }
+    for (const [x, y] of pairs) { const report = await send(x, y); stored += movedBy(report); }
   }
   const allowed = allowedRounds([...peers], pairs);
   if (judgeRounds && rounds > allowed) throw new Error(`${rounds} exchange rounds to settle, more than the ${allowed} these ${peers.length} nodes need (one pair a round, then a round that stores nothing)`);
@@ -629,8 +648,8 @@ export async function skeletonsInProductTables(p: Peer): Promise<string[]> {
   return out;
 }
 
-/** Two peers hold the same replicated data: rows (the columns derived on each node compared as `derived` says), stamps and other heads; and neither holds a row of
- *  a dead generation in its product tables (XS11, `skeletonsInProductTables`). */
+/** Two peers hold the same replicated data: rows (the columns derived on each node compared as `derived` says), stamps and other heads (with every column the
+ *  unit store writes: canonicalStore.ts expectSameStoredForm); and neither holds a row of a dead generation in its product tables (XS11, `skeletonsInProductTables`). */
 export async function expectSame(a: Peer, b: Peer, label = "", derived: DerivedColumns = DERIVED_PER_NODE_COLUMNS): Promise<{ a: Awaited<ReturnType<typeof peerStateOf>>; b: Awaited<ReturnType<typeof peerStateOf>> }> {
   const [sa, sb] = [await peerStateOf(a, derived), await peerStateOf(b, derived)];
   const diff = compareDigests(sa.digest, sb.digest);
@@ -653,6 +672,8 @@ export async function expectSame(a: Peer, b: Peer, label = "", derived: DerivedC
   if (JSON.stringify(sa.stamps) !== JSON.stringify(sb.stamps)) throw new Error(`${label} ${a.name} and ${b.name} hold different stamps: ${JSON.stringify(firstDiff(sa.stamps as unknown[], sb.stamps as unknown[]))}`);
   if (JSON.stringify(sa.heads) !== JSON.stringify(sb.heads)) throw new Error(`${label} ${a.name} and ${b.name} hold different other heads: ${JSON.stringify(firstDiff(sa.heads as unknown[], sb.heads as unknown[]))}`);
   for (const p of [a, b]) { const s = await skeletonsInProductTables(p); if (s.length) throw new Error(`${label} ${p.name} holds rows deleted for good in its product tables (XS11): ${JSON.stringify(s.slice(0, 5))}`); }
+  // and every column the unit store writes (kept values, `valueless`, `parts`, generations): the same state is the same stored form (canonicalStore.ts, #2767)
+  await expectSameStoredForm(a, b, label);
   return { a: sa, b: sb };
 }
 
@@ -673,3 +694,12 @@ export function heldAt(have: Have, origin: string): number | undefined {
 export const leastAt = (have: Have, origin: string): number => Math.min(...CARRIED_LABELS.map((l) => (have[l] && Object.hasOwn(have[l]!, origin) ? have[l]![origin]! : 0)));
 
 export { makeRng };
+
+/** What taking a bundle changed, for "did this round store anything": the units it stored, the versions and positions it wrote or put to wait (history batch 4), and
+ *  the origins whose history number moved. A history number can move one hop after the versions it covers arrived (a node relays the number once it holds it), with
+ *  no unit and no version stored: a round that moved one is no quiet round. */
+export function movedBy(report: { stored?: number; history?: { versions: number; positions: number; waiting: number }; advanced?: Record<string, Record<string, number>> } | undefined): number {
+  if (!report) return 0;
+  const h = report.history;
+  return (report.stored ?? 0) + (h ? h.versions + h.positions + h.waiting : 0) + Object.keys(report.advanced?.[HISTORY_LABEL] ?? {}).length;
+}

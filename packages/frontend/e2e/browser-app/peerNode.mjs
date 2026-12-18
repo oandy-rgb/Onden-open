@@ -7,7 +7,9 @@
 // What is proved, in this order (each a PASS/FAIL line):
 //   the first open makes nothing on its own (it waits for the server's notes); pairing through the owner's phone (the centre's routes, as the phone calls
 //   them): a lost collect answer is collected again, the centre sees a device of kind "browser"; a join cut midway leaves the empty copy; a TAB KILLED after
-//   the snapshot was taken in and before the centre heard of it finishes the join at the next open without a second snapshot; the device holds the
+//   the snapshot was taken in and before the centre heard of it finishes the join at the next open without a second snapshot; a TAB KILLED at a seeded
+//   moment while the snapshot streams in (CHAOS_SEED, printed; part of the snapshot arrived, the tab is killed some milliseconds later) opens again as the
+//   empty copy that waits for the join (nothing of the centre's, nothing held) and joins on the next press; the device holds the
 //   centre's notes, still after a reload; one 「現在同步」 brings what each side wrote to the other, and the page's other requests are answered while the
 //   exchange waits for the centre; a TAB KILLED after the centre took a step and before the device heard the answer exchanges again at the next open (no
 //   "two copies of this device"); a pull answer cut midway, a push sent twice, a bundle whose pages come in reverse order, and the centre's clock 11 minutes
@@ -41,6 +43,10 @@ const check = (name, ok, detail = "") => {
   return ok;
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// the seed of the one seeded step (a tab killed while the snapshot streams in); a failure is replayed with the same CHAOS_SEED
+const SEED = Number(process.env.CHAOS_SEED ?? Math.floor(Math.random() * 2 ** 31));
+const seeded = (() => { let a = SEED >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+console.log(`CHAOS_SEED=${SEED} (replay: CHAOS_SEED=${SEED} node e2e/browser-app/peerNode.mjs)`);
 const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn().catch(() => false)) return true; await sleep(250); } return false; };
 
 // ── the centre ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -106,6 +112,7 @@ await phone.call("/api/bootstrap");
 //   delay      the request reaches the centre `ms` later
 //   twice      the request reaches the centre twice; the browser hears the second answer
 //   rewrite    the centre's JSON answer is changed by `edit` before the browser hears it
+//   cutKill    the first `fraction` of the answer reaches the browser, then `waitMs` later `then` runs (the script kills the tab there)
 const faults = new Map();
 /** The connections of held requests, closed when their hold is released. */
 const held = [];
@@ -152,6 +159,7 @@ const proxy = createServer((req, res) => {
       }
       res.writeHead(answer.status, headers);
       // the bytes before the cut reach the browser first: a connection closed before any byte of an answer is retried by Chromium on its own
+      if (fault?.kind === "cutKill") { fired.push(`cutKill ${path}`); res.write(out.subarray(0, Math.floor(fault.fraction * out.length))); await sleep(fault.waitMs); await fault.then(); req.socket.destroy(); return; }
       if (fault?.kind === "cut") { fired.push(`cut ${path}`); res.write(out.subarray(0, fault.after), () => setTimeout(() => req.socket.destroy(), 50)); return; }
       res.end(out);
     } catch { req.socket.destroy(); }
@@ -235,6 +243,18 @@ try {
   check("a lost collect answer is a failure, still pairing", lost.status >= 400 && fired.at(-1) === "lose /api/peer/pair/collect" && (await device("/api/peer/hub")).json?.state === "pairing", lost.text);
   const collected = await device("/api/peer/hub/collect", { method: "POST" });
   check("asking again collects the credential", collected.json?.state === "added", collected.text);
+
+  // the tab killed at a seeded moment while the snapshot streams in: never past its last line, so the join cannot have finished (the cut and the kill below
+  // cover the rest); the copy opens again empty and waiting, holding none of the centre's notes
+  const fraction = Math.round(seeded() * 980) / 1000, waitMs = Math.floor(seeded() * 1500);
+  faults.set("/api/peer/snapshot", { kind: "cutKill", fraction, waitMs, then: killTab });
+  await device("/api/peer/hub/join", { method: "POST" }).catch(() => undefined);
+  await until(async () => fired.at(-1) === "cutKill /api/peer/snapshot", 120_000);
+  check(`the tab opens again after it was killed while the snapshot streamed in (${Math.round(fraction * 100)}% of it, ${waitMs} ms later)`, await openTab());
+  const killedMidway = { hub: (await device("/api/peer/hub")).json?.state, readiness: (await device("/api/snapshot/readiness")).json, held: await Promise.all(made.map(onDevice)) };
+  check("…it is still added, and waits for the join with nothing held and none of the centre's notes",
+    killedMidway.hub === "added" && killedMidway.readiness?.ready === true && killedMidway.readiness?.waiting === true
+      && Object.values(killedMidway.readiness?.holds ?? { x: 1 }).every((n) => n === 0) && killedMidway.held.every((x) => !x), JSON.stringify(killedMidway));
 
   faults.set("/api/peer/snapshot", { kind: "cut", after: 200 });
   const cut = await device("/api/peer/hub/join", { method: "POST" });

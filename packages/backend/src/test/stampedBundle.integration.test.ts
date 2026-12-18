@@ -13,6 +13,7 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
 import { inSeedOrder } from "./helpers/distSim/rng.js";
 import { ALL_TABLES, admit, bundleFor, expectSame, exchange, heldAt, settleOver, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 import { withTransaction } from "../db.js";
 import { addFunction } from "../services/functionRefs.js";
 import { registerStandInFunction } from "./helpers/registerStandInFunction.js";
@@ -72,6 +73,8 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
     // the exchange is not vacuous: there were conflicts to keep and rows to make and remove
     const heads = (await peerStateOf(a)).heads as unknown[];
     expect(heads.length).toBeGreaterThanOrEqual(0);
+    // storing every unit again as it reads changes nothing on either node (helpers/canonicalStore.ts, #2767)
+    await assertCanonicalStores([a, b]);
   }, 300_000);
 
   it("delivering B to A before A to B gives the same end state (bundles read before either is taken; the second node is a copy of the first, so both orders start from the same data)", async () => {
@@ -103,6 +106,7 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
     // until a round stores nothing: a re-send written in a round reaches the node it came from only in the next (helpers/stampedBundleWorld.ts settleOver)
     await settleOver([a, b, c], star);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
+    await assertCanonicalStores([a, b, c]);
     expect(heldAt(await onNode(c.node, () => readHave(c.ws)), await nodeIdOf(b))).toBeGreaterThan(0); // C came to know B's origin through A, which vouches for it
   }, 400_000);
 

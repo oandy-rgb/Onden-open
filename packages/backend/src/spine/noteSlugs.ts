@@ -6,7 +6,8 @@
 // THE SLUG IS A UNIT since batch 5: the slug the write chose is `written_slug` (the unit `slug`), stamped and carried; on the node that writes it is the slug
 // (the BEFORE trigger content_nodes_written_slug). A node that TAKES a bundle gives the slug from replicated state only (`settleReceivedSlugs`, the SQL function
 // content_nodes_settle_slugs): among the live notes of a space that want one name, the one with the earliest claim has it, every other one has
-// `<name>-<first eight of its id>`. A claim is the latest stamp of the note's OWN creation, slug, deletion and written space (`SLUG_CLAIM_FIELDS`); not its
+// `<name>-<first eight of its id>`. A claim is the latest stamp of the note's OWN creation, slug, deletion and written space (`SLUG_CLAIM_FIELDS`), every head of them of the
+// generation the note is in (migration 314: not a write of an earlier generation kept as its rescue); not its
 // place (the owner, 2026-11-23: a move in the tree within the space keeps a published address), nor its title (a title edit that keeps the slug is no rename).
 // A move's `~<id>` is no written slug (the BEFORE trigger skips it), so a note under a moved one that keeps its slug writes nothing of it.
 // A local write that changes one of those for a live note settles its old group again when a note of it gave way (content_nodes_slug_group_left: none on a
@@ -73,7 +74,9 @@ const NO_CLAIM: Claim = { hlc: { wall: 0, counter: 0 }, origin: "", seq: 0, name
 
 /**
  * Each note's claim to the name it has where it is (see the header): the latest of the stamps of its creation (`*`), title and deletion, the `parent` of it and of
- * every note above it, and the `space` of the note at the top (migration 218 content_nodes_at_top: a note under another note is in its space). One recursive
+ * every note above it, and the `space` of the note at the top (migration 218 content_nodes_at_top: a note under another note is in its space). Every head of
+ * those units counts (sync_stamps and sync_stamp_heads), and only those of the generation each note is in (sync_note_gen): a write of an earlier generation kept
+ * as its rescue, or of a later one waiting for its creation, is no claim of the note as it is (migration 314, as content_nodes_settle_slugs). One recursive
  * query for any number of notes.
  */
 async function claimOf(workspaceId: string, ids: readonly string[]): Promise<Map<string, Claim>> {
@@ -85,7 +88,9 @@ async function claimOf(workspaceId: string, ids: readonly string[]): Promise<Map
         WHERE NOT content_nodes_at_top(u.parent) AND u.depth < 10000
      )
      SELECT u.start::text AS id, s.origin, s.seq::text AS seq, s.hlc_wall::text AS wall, s.hlc_counter AS counter, (u.depth = 0 AND s.field IN ('*', 'title')) AS named
-       FROM up u JOIN sync_stamps s ON s.workspace_id = $1 AND s.table_name = 'content_nodes' AND s.row_key = u.id::text
+       FROM up u JOIN (SELECT workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, gen FROM sync_stamps
+                       UNION ALL SELECT workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, gen FROM sync_stamp_heads) s
+         ON s.workspace_id = $1 AND s.table_name = 'content_nodes' AND s.row_key = u.id::text AND s.gen = sync_note_gen($1, u.id)
       WHERE s.field = 'parent' OR (s.field = 'space' AND content_nodes_at_top(u.parent)) OR (u.depth = 0 AND s.field IN ('*', 'title', 'deleted'))`,
     [workspaceId, ids])).rows;
   const out = new Map<string, Claim>(ids.map((id) => [id, NO_CLAIM]));

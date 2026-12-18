@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, it } from "vitest";
 import { RealNode } from "./helpers/distSim/realNode.js";
 import { ALL_TABLES, makeRng, resetRowTurns, threePeers, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { Lockstep } from "./helpers/stampedDbVsModel.js";
+import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -31,15 +32,21 @@ async function runHistory(seed: number, steps = STEPS): Promise<void> {
     else await l.exchange(x, rng.pick(peers.filter((p) => p !== x)));
   }
   for (let r = 0; r < 3; r++) for (const x of peers) for (const y of peers) if (x !== y) await l.exchange(x, y);
+  // on each node, storing every unit again as it reads changes nothing (helpers/canonicalStore.ts, #2767); every step above already compared the stored rows of
+  // the rows two nodes' models held alike (Lockstep.check)
+  await assertCanonicalStores(peers, { label: `seed ${seed}` });
   const c = l.coverage, kinds = l.log.map((line) => /^\d+\. [ABC]: (\w+)/.exec(line)?.[1] ?? "exchange");
   const count = (k: string) => kinds.filter((x) => x === k).length;
   console.log(`[stepwise] seed ${seed}: ${l.steps} steps (${count("exchange")} exchanges, ${count("purge")} purges, ${count("recreate")} made again, ${count("move")} moves, ${count("trash")} trashed, ${count("undelete")} untrashed); `
-    + `${c.checks} checks over ${c.rows} rows: ${c.dead} dead, ${c.madeAgain} made again, ${c.rescue} rescue entries, ${c.pending} waiting, ${c.hanging} units of hanging rows`);
+    + `${c.checks} checks over ${c.rows} rows: ${c.dead} dead, ${c.madeAgain} made again, ${c.rescue} rescue entries, ${c.pending} waiting, ${c.hanging} units of hanging rows; `
+    + `${c.sameRows} rows held alike by two nodes' models compared in their stored rows`);
 }
 
 describe.skipIf(!isTestDb)("the database shows what the model shows, after every step of a random three-node history", () => {
-  for (let k = 0; k < HISTORIES; k++) {
-    const seed = BASE + k;
+  // the fresh seeds, and fixed ones that found something: 560500, a note made under one id on two nodes (its `parent` follows the creations, no stamp of its
+  // own) with two heads of `sort`; the stored-form check read it without the parent and took the later head for the winner (helpers/canonicalStoreCore.ts)
+  const fixed = process.env.ONDEN_STEPWISE_SEED ? [] : [560500];
+  for (const seed of new Set([...Array.from({ length: HISTORIES }, (_, k) => BASE + k), ...fixed])) {
     it(`seed ${seed} (replay: ONDEN_STEPWISE_SEED=${seed} ONDEN_STEPWISE_RUNS=1 npx vitest run src/test/stampedDbVsModel.integration.test.ts)`, async () => {
       try { await runHistory(seed); } catch (e) { (e as Error).message = `seed ${seed} (replay: ONDEN_STEPWISE_SEED=${seed} ONDEN_STEPWISE_RUNS=1 npx vitest run src/test/stampedDbVsModel.integration.test.ts)\n${(e as Error).message}`; throw e; }
     }, 900_000);

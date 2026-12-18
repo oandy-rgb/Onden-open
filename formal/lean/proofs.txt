@@ -43,3 +43,22 @@ proved Onden.creceive_comm
 proved Onden.creceive_assoc
 # 初稿的反例
 proved Onden.Counterexample.original_dismiss_not_assoc
+# 部分送達（Onden/Partial.lean）：共同的前提、定理 1–6 的部分送達版、待顯示、收齊才算、執行檔的一步
+proved Onden.partial_inv_reachable
+proved Onden.reachable_preachable
+proved Onden.partial_merge_assoc
+proved Onden.partial_merge_idem
+proved Onden.partial_step_inflates
+proved Onden.partial_convergence
+proved Onden.partial_seen_stays_gone
+proved Onden.partial_received_unseen_is_rescued
+proved Onden.partial_no_resurrection
+proved Onden.no_resurrection_here_fails
+proved Onden.partial_received_newer_is_pending
+proved Onden.pending_reachable
+proved Onden.complete_iff
+proved Onden.complete_example
+proved Onden.pick_is_part
+proved Onden.dedup_same
+# 舊寫法（seen 只記號碼）在部分送達下的反例
+proved Onden.Counterexample.DotSeen.dot_seen_loses_unseen

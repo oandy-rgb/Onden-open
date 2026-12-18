@@ -41,6 +41,7 @@ import { CodedStatusError } from "../statusError.js";
 import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
 import { isTag, isTagNameShape } from "@onden/markdown/contract";
+import { shownSiblings, shownTagNames, withShownTagNames } from "./tagShownNames.js";
 
 export class TagNameConflictError extends Error {
   constructor() {
@@ -49,13 +50,13 @@ export class TagNameConflictError extends Error {
   }
 }
 
-/** Also recognize the database backstop, after the failed transaction rolls
+/** Also recognize the database backstop (the local-write trigger content_nodes_tag_name_free, migration 311), after the failed transaction rolls
  * back. Other unique violations retain their own semantics (slug, id, etc.). */
 export function isTagNameConflict(error: unknown): boolean {
   if (error instanceof TagNameConflictError) return true;
   if (!error || typeof error !== "object") return false;
   const pgError = error as { code?: string; constraint?: string };
-  return pgError.code === "23505" && pgError.constraint === "content_nodes_class_tag_workspace_parent_title_uq";
+  return pgError.code === "23505" && pgError.constraint === "content_nodes_tag_name_free";
 }
 
 // ── The tag-name rule ───────────────────────────────────────────────────────
@@ -63,10 +64,13 @@ export function isTagNameConflict(error: unknown): boolean {
 // same parent (NULL = root), has exactly this title: no case folding, no
 // trimming, no slug normalization — only the Unicode form is not compared
 // (NFC, D58: names are written in NFC, and a tag stored decomposed before
-// that is still the tag `#name` means). This is the database invariant
-// (content_nodes_class_tag_workspace_parent_title_uq, for the NFC names
-// written since), so every "is this name free here?" question in the backend
-// asks it through tagNameTaken / assertTagNameAvailable / liveTagIdByName.
+// that is still the tag `#name` means). It holds for LOCAL writes only (the
+// trigger content_nodes_tag_name_free, migration 311, the backstop of the
+// check under the event lock): a merge may bring a second live tag of a name
+// (two people's, or one made under a random id on another device), and both
+// are kept; which one is shown as 「name (2)」 is the view of tagShownNames.ts.
+// Every "is this name free here?" question in the backend asks it through
+// tagNameTaken / assertTagNameAvailable / liveTagIdByName.
 // Which tag a name WRITTEN in a note means is another question, with case
 // folding: tagIdForWrittenName below.
 // Callers that need trimming (path segments) trim before asking. A content
@@ -76,18 +80,22 @@ export function isTagNameConflict(error: unknown): boolean {
 
 /** The id of the live tag named `name` (in either Unicode form) under `parentId` (null = root),
  *  ignoring `exceptId`, or null. Uses q(), so it sees the caller's transaction.
- *  The answer is a preview, not a reservation: the unique index still decides
- *  races, including writers that do not take the event lock. */
+ *  The answer is a preview, not a reservation: the trigger still decides
+ *  races, including writers that do not take the event lock. Where a merge left
+ *  two live tags of the name, it is the one that keeps the name (tagShownNames.ts),
+ *  on every node alike. */
 export async function liveTagIdByName(
   workspaceId: string, parentId: string | null, name: string, { exceptId = null }: { exceptId?: string | null } = {},
 ): Promise<string | null> {
-  const r = await q<{ id: string }>(`SELECT id FROM content_nodes
+  const r = await q<{ id: string }>(`SELECT id::text FROM content_nodes
     WHERE workspace_id=$1 AND ${liveTagNodeSql()}
       AND normalize(title, NFC)=$3 AND COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'::uuid)
         = COALESCE($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
-      AND ($4::uuid IS NULL OR id<>$4::uuid)
-    LIMIT 1`, [workspaceId, parentId, normalizeText(name), exceptId]);
-  return r.rows[0]?.id ?? null;
+      AND ($4::uuid IS NULL OR id<>$4::uuid)`, [workspaceId, parentId, normalizeText(name), exceptId]);
+  if (r.rows.length <= 1) return r.rows[0]?.id ?? null;
+  const ids = new Set(r.rows.map((row) => row.id));
+  const siblings = (await shownSiblings(workspaceId, parentId)).filter((t) => ids.has(t.id));
+  return (siblings.find((t) => t.shown === t.title) ?? siblings[0])?.id ?? null;
 }
 
 /** Whether `name` is taken under `parentId` by a tag other than `exceptId`.
@@ -110,7 +118,15 @@ export async function assertTagNameAvailable(
   workspaceId: string, tagId: string | null, { title, parentId }: { title: string; parentId: string | null },
 ): Promise<void> {
   if (await tagNameTaken(workspaceId, parentId, title, { exceptId: tagId })) throw new TagNameConflictError();
+  // a name a sibling is SHOWN under (「旅行 (2)」 while a merge left two 「旅行」 there, tagShownNames.ts) is taken too: a person who names a tag so would
+  // have two tags shown alike until the view renumbers. Only a name of that shape can be one; the database trigger compares titles only.
+  if (CLASH_SHAPED.test(title)) {
+    const name = normalizeText(title);
+    if ((await shownSiblings(workspaceId, parentId)).some((t) => t.id !== tagId && t.shown !== t.title && normalizeText(t.shown) === name)) throw new TagNameConflictError();
+  }
 }
+/** A name of the shape the shown-name view numbers with (rules/names.ts, @onden/markdown tagClashName). */
+const CLASH_SHAPED = / \(\d+\)$/;
 
 // ── The tag-name shape ──────────────────────────────────────────────────────
 // The rule is @onden/markdown's isTagNameShape (sharedContract.ts): the same one decides which `{…}` in a note's text are tags,
@@ -269,9 +285,13 @@ export interface TagRow {
 //   * a path `a/b/c` is walked from the ROOT, one segment per level (split on
 //     `/`, trimmed, empty segments dropped). A bare name is a one-segment
 //     path: the ROOT tag of that name — `book` never means `課程/book`;
-//   * a segment is the sibling titled exactly so (in either Unicode form:
+//   * a sibling is matched by the name it is SHOWN under (tagShownNames.ts:
+//     its title, or 「name (2)」 when a merge left two live tags of its name
+//     there and it is not the one that keeps it), so `#期中考` names the same
+//     tag on every node and `{期中考 (2)}` the other;
+//   * a segment is the sibling named exactly so (in either Unicode form:
 //     both sides are compared in NFC, D58); failing that, the ONE
-//     sibling whose title matches case-insensitively (block-nodes.md: tag
+//     sibling whose name matches case-insensitively (block-nodes.md: tag
 //     names match case-insensitively, as #118's queries do). Two or more such
 //     siblings and none exact (`Book` and `BOOK`, `book` written) is no
 //     match: exact-case siblings may coexist (the tag-name rule above);
@@ -290,16 +310,25 @@ function writtenTagSegments(name: string): string[] {
 /** The child of `parentId` (null = root) that the written `segment` names, by
  *  the rule above, or null. Uses q(), so it sees the caller's transaction. */
 async function writtenSegmentTagId(workspaceId: string, parentId: string | null, segment: string): Promise<string | null> {
+  // the siblings whose title is the segment, or what the segment is a clash name of (「期中考」 for `期中考 (2)`)
   const { rows } = await q<{ id: string; title: string }>(`SELECT id::text, title FROM content_nodes
     WHERE workspace_id=$1 AND ${liveTagNodeSql()}
       AND COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'::uuid)
         = COALESCE($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
-      AND lower(normalize(title, NFC)) = lower($3)`, [workspaceId, parentId, segment]);
+      AND (lower(normalize(title, NFC)) = lower($3) OR left(lower($3), length(normalize(title, NFC)) + 2) = lower(normalize(title, NFC)) || ' (')`,
+  [workspaceId, parentId, segment]);
+  const titles = rows.map((row) => normalizeText(row.title));
+  // a merge left two live tags of one title here: match by the names they are shown under, read over every sibling (the numbers skip names siblings hold)
+  const named = new Set(titles).size < titles.length
+    ? (await shownSiblings(workspaceId, parentId)).map((t) => ({ id: t.id, name: normalizeText(t.shown) }))
+    : rows.map((row, i) => ({ id: row.id, name: titles[i]! }));
   // `segment` is NFC (writtenTagSegments); a title stored decomposed before
   // D58 is compared in NFC too.
-  const exact = rows.find((row) => normalizeText(row.title) === segment);
+  const folded = segment.toLowerCase();
+  const candidates = named.filter((t) => t.name.toLowerCase() === folded);
+  const exact = candidates.find((t) => t.name === segment);
   if (exact) return exact.id;
-  return rows.length === 1 ? rows[0]!.id : null;
+  return candidates.length === 1 ? candidates[0]!.id : null;
 }
 
 /**
@@ -411,7 +440,11 @@ export async function descendantsOf(
 export async function fullTagPath(
   workspaceId: string,
   tagId: string,
+  { shown: given }: { shown?: ReadonlyMap<string, string> } = {},
 ): Promise<string> {
+  // each segment is the name its tag is shown under (tagShownNames.ts), so the path names this tag again when it is read back in this workspace (and a
+  // fresh workspace that imports it makes a tag named 「旅行 (2)」, keeping the two apart). `shown`: the names read once by a caller that walks many tags
+  const shown = given ?? await shownTagNames(workspaceId);
   const segments: string[] = [];
   let current: string | null = tagId;
   for (let i = 0; i < 16 && current !== null; i++) {
@@ -425,7 +458,7 @@ export async function fullTagPath(
       [current, workspaceId, current !== tagId],
     );
     if (!row.rows[0]) break;
-    segments.unshift(row.rows[0].name);
+    segments.unshift(shown.get(current) ?? row.rows[0].name);
     current = row.rows[0].parent_id;
   }
   return segments.join("/");
@@ -443,10 +476,10 @@ export async function listTagTree(actor: ActorCtx | null, workspaceId: string): 
        FROM content_nodes n
       WHERE n.workspace_id = $1
         AND ${liveTagNodeSql("n")} AND ${spaceScopeSql(actor, "n", params)}
-      ORDER BY n.parent_id NULLS FIRST, n.title ASC`,
+      ORDER BY n.parent_id NULLS FIRST, n.title ASC, n.id`,
     params,
   );
-  return result.rows;
+  return withShownTagNames(workspaceId, result.rows);
 }
 
 /**

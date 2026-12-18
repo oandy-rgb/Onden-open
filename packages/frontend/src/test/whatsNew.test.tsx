@@ -23,6 +23,8 @@ vi.mock("../lib/auth-client", () => ({
 import { authClient } from "../lib/auth-client";
 import { useUnseenChanges } from "../hooks/useUnseenChanges";
 import WhatsNewCard from "../components/WhatsNewCard";
+import WhatsNewSetting from "../settings/WhatsNewSetting";
+import { reads } from "../lib/data/reads";
 import { changesSeenStore, parseChangesSeen } from "../lib/changesSeenStore";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { onSettingsRequest } from "../lib/settingsRequest";
@@ -204,6 +206,39 @@ describe("useUnseenChanges", () => {
     sendWrite.mockClear();
     act(() => result.current.markAllSeen());
     expect(sendWrite).not.toHaveBeenCalled();
+  });
+});
+
+// 設定 › 關於 Onden shows the whole list, and opening it counts as having read it (settings/WhatsNewSetting.tsx). On a new desktop offering 「加入我的裝置」
+// that mark was the person's first write, so the join was refused (owner report 2026-12-14: join_not_empty, kind person_writes, after opening 關於 Onden).
+describe("WhatsNewSetting (設定 › 關於 Onden)", () => {
+  it("opened while the database waits for another device's notes: the list is shown and nothing is saved", async () => {
+    waitingForJoin = true;
+    createdAt = new Date().toISOString();
+    sendWrite.mockClear();
+    render(<WhatsNewSetting />);
+    expect(screen.getAllByRole("listitem").length).toBe(CHANGES.length);
+    await waitFor(() => expect(reads.workspace.waitingForJoin).toHaveBeenCalled());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(sendWrite).not.toHaveBeenCalled();
+    expect(serverPrefs.changesSeen ?? null).toBeNull();
+  });
+
+  it("opened on a database that does not wait: the newest change is marked read", async () => {
+    createdAt = "2026-09-01T08:00:00.000Z";
+    render(<WhatsNewSetting />);
+    await waitFor(() => expect(serverPrefs.changesSeen).toBe(CHANGES[0]!.id));
+  });
+
+  it("a mark the account has already moves at once, without asking whether the database waits", async () => {
+    serverPrefs.changesSeen = "2026-10-27-b";
+    await act(async () => { await changesSeenStore.sync(); });
+    const { result } = renderHook(() => useUnseenChanges(LIST));
+    await waitFor(() => expect(result.current.unseen).toHaveLength(2));
+    vi.mocked(reads.workspace.waitingForJoin).mockClear();
+    act(() => result.current.markAllSeen());
+    expect(result.current.unseen).toEqual([]);
+    expect(reads.workspace.waitingForJoin).not.toHaveBeenCalled();
   });
 });
 

@@ -846,7 +846,8 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     await write(a, "PATCH", `/api/nodes/${tag}`, { markdown: "what this tag is for" });
     const writtenAt = await onNode(a.node, async () => new Date((await q<{ at: Date }>(`SELECT created_at AS at FROM domain_events WHERE target_id = $1 AND payload ? 'body_hash' ORDER BY id DESC LIMIT 1`, [tag])).rows[0]!.at).getTime());
     await new Promise((r) => setTimeout(r, 1500)); // taken later than it was written
-    const versionsBefore = await onNode(b.node, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM note_versions WHERE workspace_id = $1`, [b.ws])).rows[0]!.n);
+    // the versions B minted itself (recorded_by is B): a received save mints none here; the writer's version arrives with the bundle (history batch 4)
+    const versionsBefore = await onNode(b.node, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM note_versions WHERE workspace_id = $1 AND recorded_by = (SELECT node_id FROM sync_node WHERE singleton)`, [b.ws])).rows[0]!.n);
     await exchange(a, b);
     return { a, b, tag, writtenAt, versionsBefore };
   };
@@ -857,7 +858,9 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
 
   it("a received save is marked as received (the time it was written, the writer's base), mints no version here, and undoing it alone is refused; the text stays", async () => {
     const { a, b, tag, versionsBefore } = await receivedDescription(42);
-    expect(await onNode(b.node, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM note_versions WHERE workspace_id = $1`, [b.ws])).rows[0]!.n), "nothing is minted").toBe(versionsBefore);
+    expect(await onNode(b.node, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM note_versions WHERE workspace_id = $1 AND recorded_by = (SELECT node_id FROM sync_node WHERE singleton)`, [b.ws])).rows[0]!.n), "nothing is minted here").toBe(versionsBefore);
+    // the save's version is the writer's, carried by the bundle: recorded by A
+    expect(await onNode(b.node, async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM note_versions WHERE workspace_id = $1 AND note_id = $2 AND recorded_by <> (SELECT node_id FROM sync_node WHERE singleton)`, [b.ws, tag])).rows[0]!.n)).not.toBe("0");
     const received = await lastBodyEvent(b, tag);
     expect(received.meta).toMatchObject({ received: true });
     expect(received.meta.base_unknown, "the body's stamp carried the writer's base (migration 250)").toBeUndefined();
@@ -901,9 +904,9 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     expect(received.base, "not this node's previous text").toBeNull();
   }, 600_000);
 
-  // Since history batch 8 (migration 231) a tag's description has versions, and its list reads them; a bundle mints none (the versions are the writer's and
-  // travel with history batch 4), so the received save is not in B's list yet. README 「接上傳輸前必須完成」.
-  it.fails("History on the node that took it lists a received save, at the time it was written and by who wrote it (waits for versions to travel: history batch 4)", async () => {
+  // Since history batch 8 (migration 231) a tag's description has versions, and its list reads them; a bundle mints none: the version is the writer's, and the bundle
+  // carries it (spine/historyLayer.ts readBundleHistory / writeBundleHistory), so the received save is in B's list as A wrote it.
+  it("History on the node that took it lists a received save, at the time it was written and by who wrote it (the bundle carries the writer's version)", async () => {
     const { b, tag, writtenAt } = await receivedDescription(53);
     const first = (await onNode(b.node, () => listNoteVersions(b.ws, b.owner, tag, { raw: true })))![0]!;
     expect(first.markdown).toBe("what this tag is for");

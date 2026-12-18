@@ -2,7 +2,8 @@
 // edges, pointers, board cards). After every operation (causal-stamps proposal §8, "written ⇒ stamp, deleted ⇒ tombstone"):
 //   1 a unit that is there has a live stamp that names its author; one that was there and is gone has a tombstone;
 //   2 no write skipped the write entry (sync_clock.writes_without_mutate did not move): a stamp the trigger had to make
-//     itself carries no author.
+//     itself carries no author;
+//   3 every stamp and head of one write (origin, seq) says the same clock reading, author and device (helpers/stampInvariant.ts).
 // SAFETY: only runs against a *_test database; skips otherwise.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -24,6 +25,7 @@ import { makeSpace } from "../helpers/spaceFixtures.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
 import { checkAsync } from "../helpers/propsConfig.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
+import { expectOneContentPerStampNumber } from "../helpers/stampInvariant.js";
 
 const N = [0, 1, 2] as const;
 const KEYS = ["mood", "stage"] as const;
@@ -135,6 +137,7 @@ describe.skipIf(!isTestDatabase())("stamps: random route writes (DB)", { timeout
         if (stamp) expect(stamp.author, `${where}: ${u.table} ${u.key} stamp has no author`).toBe(owner.id);
       }
       expect(await countWritesWithoutStamp(ws), `${where}: a write skipped the write entry`).toBe(withoutAuthorBefore);
+      await expectOneContentPerStampNumber(ws, where);
     }
   }
 

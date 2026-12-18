@@ -9,6 +9,7 @@ import { afterEach, describe, it } from "vitest";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { Lockstep } from "./helpers/stampedDbVsModel.js";
+import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -71,6 +72,8 @@ describe.skipIf(!isTestDb)(`the database shows what the model shows after every 
       await l.exchange(a, b);
       await l.exchange(b, a);
     }
+    // on each node, storing every unit again as it reads changes nothing (helpers/canonicalStore.ts, #2767)
+    await assertCanonicalStores(peers);
     console.log(`[stepwise exhaustive] ${all.length} histories of up to ${LENGTH} steps, ${l.steps} steps checked, in ${Math.round((Date.now() - started) / 1000)} s`);
   }, 14_400_000);
 });

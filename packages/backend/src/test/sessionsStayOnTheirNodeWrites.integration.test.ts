@@ -160,7 +160,6 @@ const NEITHER: Record<string, string> = {
   "POST /api/agent-sessions/:id/revert": "404: as insert-reply (sessionView); a session starts no AI conversation",
   "POST /api/nodes/:id/block-links": "409 'the part changed': the world's one-line notes give no paragraph at that offset (NO_POSITIVE); a link in a note it may edit, undoable",
   "POST /api/nodes/:id/expand-child": "409 embed_not_found: the world has no note that is one embed line (NO_POSITIVE); an undoable edit of a note it may edit",
-  "POST /api/nodes/:id/put-back-into-day": "409 not_a_day_note: a session has no personal space, so no day note is its own (dayNotes.ts putBackIntoDayNote compares the id with the one derived for the caller's personal space); nothing is written",
 };
 
 /** Fields a write may replace without an inverse because they are a name or an arrangement the person can set back by hand (round 4: allowed). */
@@ -196,7 +195,8 @@ const RELYING_ON_ROOT: Record<string, string> = {
 
 /** The routes of the class "cannot be undone" a session can reach (§2d of the proposal): each refuses a session, and only a session. */
 const IRREVERSIBLE_ROUTES = ["POST /api/history/deleted/purge", "POST /api/nodes/:id/purge", "DELETE /api/nodes/:id/views/:viewId", "DELETE /api/edges/:id",
-  "DELETE /api/pointers/:id", "DELETE /api/ai/panel-chat/:nodeId", "POST /api/history/rescues/:id/dismiss", "POST /api/history/rescues/:id/save"];
+  "DELETE /api/pointers/:id", "DELETE /api/ai/panel-chat/:nodeId", "POST /api/history/rescues/:id/dismiss", "POST /api/history/rescues/:id/save",
+  "POST /api/history/rescues/:id/put-back-into-day"];
 
 /** Where the sweep's request (helpers/sweepWriteBodies.ts, written for the owner) is refused to the session only because of how the world is set up,
  *  not by a session rule, the session gets a request it is allowed to make (round 5, point 2): a new canvas or task without `space_id` is refused
@@ -503,6 +503,9 @@ describe.skipIf(!isTestDatabase())("a temporary session's writes carry its id no
       ownerStatus = ownerSave.status;
       await ownerSave.arrayBuffer();
     } finally { signedIn.as = ""; }
+    // the stand-in join the world wrote for POST /api/snapshot/history/stop (helpers/sweepWriteWorld.ts historyArriving) is no join of this workspace: taken away,
+    // so the snapshot read below is of the workspace as the session's writes left it (a workspace whose earlier versions are arriving makes no snapshot)
+    await q(`DELETE FROM sync_join WHERE workspace_id = $1`, [D.ws]);
   }, 900_000);
 
   afterAll(async () => {

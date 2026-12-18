@@ -1,6 +1,7 @@
 // Settings › Your data › Join your devices: the desktop app's (or the browser version's) half of adding this computer to the owner's server (backend services/peerJoin.ts;
 // docs/architecture/proposals/own-node-transport-2026-11-22.md §5.3). The owner types the server's address, this computer shows a QR code and six digits,
-// the owner scans it with the phone (signed in to the server) and confirms there with the password; then this computer takes the server's notes.
+// the owner scans it with the phone's camera (signed in to the server), or opens the same link in any signed-in browser (PairingCode.tsx), and confirms
+// there with the password; then this computer takes the server's notes. The browser version may be a phone or a tablet: its sentences say "this device".
 // It shows nothing at all unless the server under this page answers the join screen's routes (the desktop app or the browser version with the feature switched
 // on). The browser version has no ways back that set its copy aside, and runs no jobs with outside effects (backend routes/peer.ts mounts those on the desktop
 // only): its joined row shows the sync line and 「現在同步」 alone.
@@ -12,9 +13,9 @@ import { hubSyncSentence, hubTrouble } from "../lib/peerStatus";
 import { useT } from "../lib/i18n";
 import { warnBeforeLeaving } from "../lib/pageHide";
 import { hostCan, hostKind } from "../lib/hostCapabilities";
-import { QrCode } from "../components/QrCode";
 import { Button, FieldError, Modal } from "../components/ui";
 import { DataRow } from "./DataRow";
+import { PairingCode } from "./PairingCode";
 import { ServerAddressFields } from "./ServerAddressFields";
 import { DutyLine, HubWayBack, RejoinDifferences } from "./HubWayBack";
 import "./JoinDevicesSetting.css";
@@ -23,10 +24,13 @@ const ASK_EVERY_MS = 2000;
 
 export function JoinDevicesSetting() {
   const tr = useT();
+  // the desktop app is a computer; the browser version may be a phone or a tablet as well, so its sentences say "this device"
+  const computer = hostKind() === "server";
+  const defaultName = () => (computer ? tr("This computer") : tr("My browser"));
   const [state, setState] = useState<HubState | null>(null);
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("https://");
-  const [name, setName] = useState(() => tr("This computer"));
+  const [name, setName] = useState(defaultName);
   const [busy, setBusy] = useState<"pairing" | "joining" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
@@ -72,7 +76,7 @@ export function JoinDevicesSetting() {
       return null;
     } finally { setBusy(null); }
   }
-  const start = async () => { const next = await run("pairing", () => peerPairing.startPairing(address, name.trim() || tr("This computer"))); if (next) setState(next); };
+  const start = async () => { const next = await run("pairing", () => peerPairing.startPairing(address, name.trim() || defaultName())); if (next) setState(next); };
   const join = async () => { if (await run("joining", () => peerPairing.join())) setJoined(true); };
   const cancel = async () => { await peerPairing.cancel().catch(() => undefined); setState({ state: "none" }); setOpen(false); setProblem(null); };
 
@@ -86,8 +90,12 @@ export function JoinDevicesSetting() {
   return (
     <DataRow
       title={title}
-      hint={tr("Makes this computer one of your devices: it takes a copy of all the notes of your server.")}
-      note={tr("This computer must have no notes of its own: after joining, what is on it is your server's notes. Version history, pictures and files do not go along yet.")}
+      hint={computer
+        ? tr("Makes this computer one of your devices: it takes a copy of all the notes of your server.")
+        : tr("Makes this device one of your devices: it takes a copy of all the notes of your server.")}
+      note={computer
+        ? tr("This computer must have no notes of its own: after joining, what is on it is your server's notes. Version history, pictures and files do not go along yet.")
+        : tr("This device must have no notes of its own here: after joining, what is on it is your server's notes. Version history, pictures and files do not go along yet.")}
       action={<Button type="button" variant="secondary" onClick={() => setOpen(true)}>{tr("Join your devices…")}</Button>}
     >
       {open && (
@@ -96,7 +104,7 @@ export function JoinDevicesSetting() {
             <h3 className="join-devices-title">{title}</h3>
             {state.state === "none" && (
               <>
-                <ServerAddressFields address={address} onAddress={setAddress} name={name} onName={setName} />
+                <ServerAddressFields address={address} onAddress={setAddress} name={name} onName={setName} computer={computer} />
                 {problem && <FieldError>{problem}</FieldError>}
                 <div className="join-devices-actions">
                   <Button type="button" onClick={() => void start()} disabled={busy !== null || address.trim().length < 9}>{tr("Next")}</Button>
@@ -106,15 +114,7 @@ export function JoinDevicesSetting() {
             )}
             {state.state === "pairing" && (
               <>
-                <div className="join-devices-pair">
-                  <QrCode text={state.qr} label={tr("QR code to scan with your phone")} />
-                  <div className="join-devices-pair-text">
-                    <p>{tr("Scan this code with your phone, signed in to your server.")}</p>
-                    <p>{tr("Type this number on your phone:")}</p>
-                    <p className="join-devices-code">{state.code.replace(/^(\d{3})(\d{3})$/, "$1 $2")}</p>
-                    <p className="join-devices-fine">{tr("Good for 10 minutes.")}</p>
-                  </div>
-                </div>
+                <PairingCode qr={state.qr} code={state.code} fine={tr("Good for 10 minutes.")} />
                 {problem && <FieldError>{problem}</FieldError>}
                 <div className="join-devices-actions">
                   <Button type="button" variant="secondary" onClick={() => void cancel()}>{tr("Cancel")}</Button>
@@ -124,8 +124,8 @@ export function JoinDevicesSetting() {
             {state.state === "added" && !joined && (
               <>
                 <p role="status">{busy === "joining"
-                  ? tr("Taking your server's notes into this computer… Keep Onden open until it is done.")
-                  : tr("Your phone confirmed. Now this computer takes all the notes of your server.")}</p>
+                  ? computer ? tr("Taking your server's notes into this computer… Keep Onden open until it is done.") : tr("Taking your server's notes into this device… Keep Onden open until it is done.")
+                  : computer ? tr("Your phone confirmed. Now this computer takes all the notes of your server.") : tr("Confirmed. Now this device takes all the notes of your server.")}</p>
                 {problem && <FieldError>{problem}</FieldError>}
                 <div className="join-devices-actions">
                   <Button type="button" onClick={() => void join()} disabled={busy !== null}>{problem ? tr("Try again") : tr("Take the notes")}</Button>
@@ -134,7 +134,7 @@ export function JoinDevicesSetting() {
             )}
             {joined && (
               <>
-                <p role="status">{tr("Done: this computer has your server's notes. Onden opens again to show them.")}</p>
+                <p role="status">{computer ? tr("Done: this computer has your server's notes. Onden opens again to show them.") : tr("Done: this device has your server's notes. Onden opens again to show them.")}</p>
                 <div className="join-devices-actions"><Button type="button" onClick={reloadPage}>{tr("Open again")}</Button></div>
               </>
             )}

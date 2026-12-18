@@ -97,7 +97,7 @@
   `effect_kind`、毫秒／耗時、堆疊與伺服器原文錯誤；收合的「技術細節」也不行。改用一句白話：誰做了什麼；失敗給簡短原因。
 - 錯誤文字只走 `lib/serverErrors.ts`（未知代碼＝通用訊息，不回傳原文）、`writeErrors.message`／`writeErrors.requestMessage`；
   不直接顯示 `error.message`。事件名走 `eventTypeLabel`，背景工作名走 `effectKindLabel`。找不到名稱時顯示「未命名」等，不退回 id。
-- 例外只限使用者自己設定的內容（MCP token 的名稱與工具清單、輸入的網址、一次性顯示的 token 明文）。
+- 例外只限使用者自己設定的內容（MCP token 的名稱與工具清單、輸入的網址、一次性顯示的 token 明文、配對畫面上的配對連結；完整清單見 [ui-no-technical-details](docs/decisions/ui-no-technical-details.md)）。
 - ESLint 擋 JSX 子節點裡的 `JSON.stringify`；經 helper 回傳的字串仍靠審查。
 
 ## 已定案的共用入口（動這些之前先讀對應的 decisions 檔；理由與例外都在那裡）
@@ -207,6 +207,7 @@
 | [docs-freshness.md](docs/agents/docs-freshness.md) | 寫或改任何 `.md`、文件檢查器（`scripts/check-md-links.mjs`）擋下你、要宣告「這份文件涵蓋哪些程式」時 |
 | [migrations.md](docs/agents/migrations.md) | 新增／改 migration、改 `migrate()` 或升級／回退腳本、準備發布版本前 |
 | [deploy.md](docs/agents/deploy.md) | 部署、回滾、備份、排查連不上或 `INVALID_ORIGIN` 時 |
+| [peer-test-centre.md](docs/agents/peer-test-centre.md) | VPS 上的裝置同步測試中心（正式資料的複本，`:8443`）：建、重置、打開傳輸、拆掉時 |
 | [release.md](docs/agents/release.md) | 切發布版本、推映像到 GHCR、改 `compose.yaml` 的 `image:` 或自架者的升級說明時 |
 | [references.md](docs/agents/references.md) | 想知道設計準則的論文與教材依據時 |
 

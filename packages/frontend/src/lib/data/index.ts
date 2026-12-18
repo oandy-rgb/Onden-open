@@ -7,6 +7,7 @@ export { backgroundWrite, runBackgroundWrite } from "./backgroundWrite";
 export { backupRestore } from "./backupRestore";
 export { backupLimits, sizeLabel } from "./backupLimits";
 export { freshProof } from "./freshProof";
+export { deviceFileHistory } from "./deviceFileHistory";
 export { devicesListHere, joinScreenHere, peerPairing, useDevicesListHere, useJoinScreenHere } from "./peerPairing";
 export type { HubState, HubSync, MyDevice, PairingRequest } from "./peerPairing";
 export type { Difference, Duty } from "./peerWaysBack";

@@ -1,9 +1,9 @@
 import { randomUUID } from "../lib/uuid";
 import { useEffect, useRef } from "react";
 import { useAppSelector, useOnline } from "../lib/appStore";
-import { noteWriter } from "../lib/data";
+import { noteWriter, reads } from "../lib/data";
 import { beginFirstRunLanding, finishFirstRunLanding } from "../lib/firstRunLanding";
-import { PREFS, getPref, prefsAvailable, setPref } from "../lib/prefs";
+import { PREFS, getPref, prefsAvailable, removePref, setPref } from "../lib/prefs";
 
 /** A brand-new workspace's first run: a truly empty workspace gets a few
  *  example notes that teach Onden. Features are imported in Settings ›
@@ -28,6 +28,13 @@ export function useFirstRunSeeding({ refresh }: { refresh: () => Promise<void> }
   //      begin, so deleting the examples (or a reload) never re-seeds.
   //   3. A Settings-independent opt-out: `onden.exampleSeed=off` disables it
   //      entirely (power users / automated setups can pre-set this).
+  //   4. Not while the database WAITS for another device's notes (backend
+  //      services/stampedJoin.ts, the head of that file; lib/data
+  //      reads.workspace.waitingForJoin): an example note is a write of the
+  //      person's and would refuse the join. Bootstrap already answers
+  //      example_seed_eligible: false there; this asks again, so a server that
+  //      predates that answer (or a cached payload) seeds nothing either. The
+  //      claim is given back, so a later first run (no join taken) still seeds.
   const seededRef = useRef(false);
   useEffect(() => {
     if (seededRef.current) return;
@@ -42,6 +49,11 @@ export function useFirstRunSeeding({ refresh }: { refresh: () => Promise<void> }
     setPref(PREFS.exampleSeeded, "1"); // best-effort
     beginFirstRunLanding();
     void (async () => {
+      if (await reads.workspace.waitingForJoin()) {
+        removePref(PREFS.exampleSeeded);
+        finishFirstRunLanding(null);
+        return;
+      }
       let welcomeNoteId: string | null = null;
       const { getExampleNotes } = await import("../data/exampleNotes"); // the teaching notes load only for a first run
       for (const ex of getExampleNotes()) {

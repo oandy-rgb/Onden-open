@@ -10,9 +10,18 @@ import { q } from "../db.js";
 import { taskHostLiveSql } from "../spine/taskIdentity.js";
 import { publishableSpaceNodeIds, spaceCanRead, spaceReadableNodeIds, spaceScopeSql } from "../spine/spaceScope.js";
 import { readableSpaceIdsSql } from "../spine/spaceAccess.js";
-import { liveNodeSql } from "../spine/nodeSql.js";
+import { liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
+import { db, numberedSql } from "../dbKysely.js";
 import { isWorkspaceOwner } from "../spine/authority.js";
 import type { Scope } from "../spine/snapshotTables.js";
+
+/** Of `ids`, the live tags `actor` may read under the same scope as any node. */
+export async function liveReadableTags(actor: ActorCtx, workspaceId: string, ids: readonly string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const params: unknown[] = [workspaceId, [...ids]];
+  const text = `SELECT n.id::text AS id FROM content_nodes n WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[]) AND ${tagNodeSql("n")} AND ${readableScopeSql(actor, "n", params)}`;
+  return (await numberedSql<{ id: string }>(text, params).execute(db)).rows.map((x) => x.id);
+}
 
 /** Live node ids the PUBLIC site may serve: notes in spaces whose `publish`
  *  switch is on (a note kept off by its own `_published` 'false' is left out by

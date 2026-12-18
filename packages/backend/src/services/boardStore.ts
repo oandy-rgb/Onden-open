@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { pool, q, requireTransaction } from "../db.js";
+import { pool, requireTransaction } from "../db.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
 import { insertView } from "./functionRefs.js";
 import { WHITEBOARD_LAYOUT } from "./viewLayouts.js";
 import { sql } from "kysely";
-import { db } from "../dbKysely.js";
+import { db, numberedSql } from "../dbKysely.js";
 import type { BoardCardPatch } from "@onden/contract";
 import type { ActorCtx } from "../types.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
@@ -34,6 +34,8 @@ export type Position = {
 
 export type SurfacePosition = Position & { nodeId: string };
 
+const POSITION_COLUMNS = ["np.node_id", "np.x", "np.y", "np.width", "np.height", "np.color", "np.folded", "np.sub_canvas_id"] as const;
+
 /** Upsert one node's position on a surface. */
 export async function setNodePosition(
   workspaceId: string,
@@ -41,17 +43,18 @@ export async function setNodePosition(
   surface: string,
   pos: Position,
 ): Promise<void> {
-  await q(
-    `INSERT INTO node_positions
-       (node_id, surface, x, y, width, height, color, folded, sub_canvas_id, workspace_id, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
-     ON CONFLICT (node_id, surface) DO UPDATE
-       SET x = EXCLUDED.x, y = EXCLUDED.y, width = EXCLUDED.width, height = EXCLUDED.height,
-           color = EXCLUDED.color, folded = EXCLUDED.folded, sub_canvas_id = EXCLUDED.sub_canvas_id,
-           updated_at = now()`,
-    [nodeId, surface, pos.x, pos.y, pos.width ?? null, pos.height ?? null,
-     pos.color ?? null, pos.folded ?? false, pos.subCanvasId ?? null, workspaceId],
-  );
+  await db.insertInto("node_positions")
+    .values({
+      node_id: nodeId, surface, x: pos.x, y: pos.y, width: pos.width ?? null, height: pos.height ?? null,
+      color: pos.color ?? null, folded: pos.folded ?? false, sub_canvas_id: pos.subCanvasId ?? null,
+      workspace_id: workspaceId, updated_at: sql<Date>`now()`,
+    })
+    .onConflict((oc) => oc.columns(["node_id", "surface"]).doUpdateSet((eb) => ({
+      x: eb.ref("excluded.x"), y: eb.ref("excluded.y"), width: eb.ref("excluded.width"), height: eb.ref("excluded.height"),
+      color: eb.ref("excluded.color"), folded: eb.ref("excluded.folded"), sub_canvas_id: eb.ref("excluded.sub_canvas_id"),
+      updated_at: sql<Date>`now()`,
+    })))
+    .execute();
 }
 
 /** Apply a card's changed fields on a board: absent fields stay as stored, `null` clears. A card
@@ -88,26 +91,23 @@ export async function patchNodePosition(
 /** A surface's placements the actor may read (the global graph on bootstrap,
  *  a board's cards through readCards). */
 export async function readPositionsForSurface(actor: ActorCtx | null, workspaceId: string, surface: string): Promise<SurfacePosition[]> {
-  const params: unknown[] = [workspaceId, surface];
-  const scope = readableScopeSql(actor, "n", params);
-  const r = await q<{ node_id: string; x: number; y: number; width: number | null; height: number | null; color: string | null; folded: boolean; sub_canvas_id: string | null }>(
-    `SELECT np.node_id, np.x, np.y, np.width, np.height, np.color, np.folded, np.sub_canvas_id
-       FROM node_positions np
-       JOIN content_nodes n ON n.id = np.node_id
-      WHERE np.workspace_id = $1 AND np.surface = $2 AND ${scope}`,
-    params,
-  );
-  return r.rows.map((row) => ({
+  const params: unknown[] = [];
+  const rows = await db.selectFrom("node_positions as np").innerJoin("content_nodes as n", "n.id", "np.node_id")
+    .select(POSITION_COLUMNS)
+    .where("np.workspace_id", "=", workspaceId).where("np.surface", "=", surface)
+    .where(numberedSql<boolean>(readableScopeSql(actor, "n", params), params))
+    .execute();
+  return rows.map((row) => ({
     nodeId: row.node_id, x: row.x, y: row.y, width: row.width, height: row.height,
     color: row.color, folded: row.folded, subCanvasId: row.sub_canvas_id,
   }));
 }
 
-/** Drop all placements on a surface (e.g. when a canvas is deleted). Uses q()
- *  so it joins an open transaction (the canvas-delete mutate) when present. */
+/** Drop all placements on a surface (e.g. when a canvas is deleted). Uses db
+ *  (which runs on q()), so it joins an open transaction (the canvas-delete mutate) when present. */
 export async function clearSurface(workspaceId: string, surface: string): Promise<void> {
   requireTransaction("clearSurface");
-  await q(`DELETE FROM node_positions WHERE workspace_id = $1 AND surface = $2`, [workspaceId, surface]);
+  await db.deleteFrom("node_positions").where("workspace_id", "=", workspaceId).where("surface", "=", surface).execute();
 }
 
 export type BoardCard = {
@@ -182,7 +182,7 @@ export const hasWhiteboardTab = (views: unknown): boolean =>
  *  "canvas" (services/noteViews.ts). `opens_first` makes it the tab the note
  *  opens on until the person chooses another. For a note being created (or
  *  restored) in the caller's transaction: the tab is part of the creation, so
- *  it is not an event of its own. Uses q() to join that transaction. */
+ *  it is not an event of its own. Uses db (on q()) to join that transaction. */
 export async function addWhiteboardTab(
   nodeId: string,
   { name = "Canvas", opensFirst = true, layoutConfig }: { name?: string; opensFirst?: boolean; layoutConfig?: Record<string, unknown> } = {},
@@ -196,7 +196,7 @@ export async function addWhiteboardTab(
 export async function addNoteLayoutTab(nodeId: string, layout: string, { name, layoutConfig, pinOrder = 0 }: { name: string; layoutConfig?: Record<string, unknown>; pinOrder?: number }): Promise<void> {
   requireTransaction("addNoteLayoutTab");
   const at = new Date().toISOString();
-  const owner = (await q<{ workspace_id: string }>(`SELECT workspace_id FROM content_nodes WHERE id = $1`, [nodeId])).rows[0];
+  const owner = await db.selectFrom("content_nodes").select("workspace_id").where("id", "=", nodeId).executeTakeFirst();
   if (!owner) return;
   await insertView({
     workspaceId: owner.workspace_id, holderId: nodeId, viewId: randomUUID(), layout,
@@ -205,13 +205,10 @@ export async function addNoteLayoutTab(nodeId: string, layout: string, { name, l
 }
 
 export async function readSections(boardId: string): Promise<BoardSection[]> {
-  const r = await q<{ value: string }>(
-    `SELECT value FROM node_attributes WHERE node_id = $1 AND key = '_canvas_sections'`,
-    [boardId],
-  );
-  if (!r.rows[0]) return [];
+  const row = await db.selectFrom("node_attributes").select("value").where("node_id", "=", boardId).where("key", "=", "_canvas_sections").executeTakeFirst();
+  if (!row) return [];
   try {
-    const parsed: unknown = JSON.parse(r.rows[0].value);
+    const parsed: unknown = JSON.parse(row.value);
     return Array.isArray(parsed) ? (parsed as BoardSection[]) : [];
   } catch {
     return [];
@@ -219,21 +216,16 @@ export async function readSections(boardId: string): Promise<BoardSection[]> {
 }
 
 export async function readCards(actor: ActorCtx, workspaceId: string, boardId: string): Promise<BoardCard[]> {
-  const params: unknown[] = [workspaceId, boardId];
-  const scope = readableScopeSql(actor, "n", params);
-  const r = await q<{
-    node_id: string; x: number; y: number; width: number | null; height: number | null;
-    color: string | null; folded: boolean; sub_canvas_id: string | null;
-  }>(
-    `SELECT np.node_id, np.x, np.y, np.width, np.height, np.color, np.folded, np.sub_canvas_id
-       FROM node_positions np
-       JOIN content_nodes n ON n.id = np.node_id AND ${liveNodeSql("n")}
-      WHERE np.workspace_id = $1 AND np.surface = $2 AND ${scope}`,
-    params,
-  );
+  const params: unknown[] = [];
+  const rows = await db.selectFrom("node_positions as np")
+    .innerJoin("content_nodes as n", (join) => join.onRef("n.id", "=", "np.node_id").on(sql<boolean>`${sql.raw(liveNodeSql("n"))}`))
+    .select(POSITION_COLUMNS)
+    .where("np.workspace_id", "=", workspaceId).where("np.surface", "=", boardId)
+    .where(numberedSql<boolean>(readableScopeSql(actor, "n", params), params))
+    .execute();
   // Same wire shape GET /api/canvases/:id has always returned: optional
   // fields are omitted when unset.
-  return r.rows.map((p) => ({
+  return rows.map((p) => ({
     nodeId: p.node_id, x: p.x, y: p.y,
     ...(p.width != null ? { width: p.width } : {}),
     ...(p.height != null ? { height: p.height } : {}),
@@ -249,16 +241,14 @@ export async function readCards(actor: ActorCtx, workspaceId: string, boardId: s
  *  or placement made meanwhile is still there once the note is restored. */
 export async function boardCardNotesAmong(actor: ActorCtx, workspaceId: string, ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const params: unknown[] = [workspaceId, ids];
+  const params: unknown[] = [];
   const live = readableScopeSql(actor, "n", params);
   const trashed = spaceScopeSql(actor, "n", params);
-  const r = await q<{ id: string }>(
-    `SELECT n.id FROM content_nodes n
-      WHERE n.workspace_id = $1 AND n.id = ANY($2::uuid[])
-        AND ((${liveNodeSql("n")} AND ${live}) OR (n.deleted_at IS NOT NULL AND ${trashed}))`,
-    params,
-  );
-  return new Set(r.rows.map((row) => row.id));
+  const rows = await db.selectFrom("content_nodes as n").select("n.id")
+    .where("n.workspace_id", "=", workspaceId).where(sql<boolean>`n.id = ANY(${ids}::uuid[])`)
+    .where(numberedSql<boolean>(`((${liveNodeSql("n")} AND ${live}) OR (n.deleted_at IS NOT NULL AND ${trashed}))`, params))
+    .execute();
+  return new Set(rows.map((row) => row.id));
 }
 
 /** Of `nodeIds`, the notes not on board `boardId` yet, each with the space it is in (and that space's kind), and
@@ -287,13 +277,11 @@ export async function newCardSpaces(workspaceId: string, boardId: string, nodeId
 export async function writeSections(workspaceId: string, boardId: string, sections: readonly unknown[]): Promise<void> {
   requireTransaction("writeSections");
   if (sections.length === 0) {
-    await q(`DELETE FROM node_attributes WHERE node_id = $1 AND key = '_canvas_sections'`, [boardId]);
+    await db.deleteFrom("node_attributes").where("node_id", "=", boardId).where("key", "=", "_canvas_sections").execute();
     return;
   }
-  await q(
-    `INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source)
-     VALUES ($1, $2, '_canvas_sections', $3, 'text', 'ui')
-     ON CONFLICT (node_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [workspaceId, boardId, JSON.stringify(sections)],
-  );
+  await db.insertInto("node_attributes")
+    .values({ workspace_id: workspaceId, node_id: boardId, key: "_canvas_sections", value: JSON.stringify(sections), value_type: "text", source: "ui" })
+    .onConflict((oc) => oc.columns(["node_id", "key"]).doUpdateSet((eb) => ({ value: eb.ref("excluded.value"), updated_at: sql<Date>`now()` })))
+    .execute();
 }

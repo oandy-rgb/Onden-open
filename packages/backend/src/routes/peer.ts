@@ -6,7 +6,8 @@ import { requirePerson } from "../spine/authority.js";
 import { requireActor } from "../spine/mutate.js";
 import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
 import { centreNode, collectCredential, confirmPairing, listMyDevices, listMyDevicesForDevice, peerSnapshot, peerTransportOn, PEER_KINDS, readPairingRequest, recordJoined, removeMyDevice, removeMyDeviceForDevice, renameMyDevice, requestPairing, requirePeer } from "../services/peerAdmission.js";
-import { answerHave, answerPull, peerCentre, PEER_PUSH_MAX_BYTES, pushTooLarge, takePush } from "../services/peerExchange.js";
+import { answerChunks, answerHave, answerPull, peerCentre, PEER_PUSH_MAX_BYTES, pushTooLarge, takeGivenChunks, takePush } from "../services/peerExchange.js";
+import type { HistoryItem } from "../spine/historyLayer.js";
 import { cancelPairing, collectOnce, deviceKind, exchangeNow, hubDevices, joinHub, joinScreenState, removeHubDevice, requireDeviceOwner, startPairing } from "../services/peerJoin.js";
 import { offerJoinHere } from "../services/joinOffers.js";
 import { dutyState, takeDuty, takeDutyBack } from "../services/dutyNode.js";
@@ -137,6 +138,19 @@ router.post("/push", bodyLimit({
   return c.json(await takePush(peer, peerCentre, { ...body, pages: body.pages as unknown as ChangeBundlePage[] }));
 });
 
+// the chunks of drawing versions (history-replication §3.4: a bundle carries a drawing's manifest, its chunks come by hash): the device asks for those it lacks after a
+// pull, and gives those the centre lacks after a push; answerChunks / takeGivenChunks check the request further, takeHistoryChunks checks every chunk against its hash
+const chunksBody = z.object({ ...turnFields, want: z.array(z.object({ noteId: z.string().max(64), hash: z.string().max(64) }).strict()).max(2_000) }).strict();
+router.post("/chunks", async (c) => {
+  const peer = requirePeer(c.get("peer"), c.get("actor"));
+  return c.json(await answerChunks(peer, peerCentre, await parseBody(c, chunksBody)));
+});
+const giveBody = z.object({ ...turnFields, items: z.array(z.unknown()).max(2_000) }).strict();
+router.post("/chunks/give", async (c) => {
+  const peer = requirePeer(c.get("peer"), c.get("actor"));
+  const body = await parseBody(c, giveBody);
+  return c.json(await takeGivenChunks(peer, peerCentre, { ...body, items: body.items as unknown as HistoryItem[] }));
+});
 // Settings › My devices on the server's page (services/peerAdmission.ts): the owner's sign-in only (the services ask requireOwnerPerson).
 router.get("/devices", async (c) => c.json({ devices: await listMyDevices(requireActor(c.get("actor"))) }));
 // the name is trimmed before it is held to DEVICE_NAME_MAX (renameMyDevice), so the body may carry the spaces around it

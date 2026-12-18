@@ -32,7 +32,9 @@ type TagRow = Pick<Tag, "id" | "name" | "parent_id">;
  *  trimmed, empty ones dropped, walked from the root (a bare name is a root
  *  tag); under the previous segment, the tag titled exactly so (in either
  *  Unicode form), else the ONE whose title matches case-insensitively.
- *  fixtures/writtenTagNameParity.json holds both ends to it. */
+ *  `name` is the name the catalog SHOWS a tag under (backend services/tagShownNames.ts: where a sync left two live
+ *  tags of one name under one parent, the later is 「name (2)」), which the server matches too, so `#name` means
+ *  the same tag here as there. fixtures/writtenTagNameParity.json holds both ends to it. */
 export function findTagIdByPath(tags: readonly TagRow[] | undefined, path: string): string | null {
   const segments = normalizeText(path).split("/").map((s) => s.trim()).filter(Boolean);
   if (!segments.length || !tags?.length) return null;

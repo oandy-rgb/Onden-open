@@ -19,7 +19,7 @@
 
 import { deferredColumnsOf, snapshotRows, type RowMatch } from "../snapshotSql.js";
 import { DERIVED_HOWS, DERIVED_PER_NODE_COLUMNS, RETIRED_STAMP_LABELS, type DerivedColumns } from "../snapshotTables.js";
-import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type TableConflicts, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, conflictsByField, genesisName, inWinnerOrder, isGenesis, maximalHeads, mergeUnit, ruleOfField, sameGeneration, settleHeads } from "./unit.js";
+import { type Cell, type ConflictRule, type Json, type MergeResult, type SkewGate, type Stamp, type TableConflicts, type Unit, DEFAULT_MAX_SKEW_MS, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, conflictsByField, genesisName, inWinnerOrder, isGenesis, keepsEveryHead, keptHeads, maximalHeads, mergeUnit, ruleOfField, sameGeneration, settleHeads } from "./unit.js";
 import { type StoreMerge, type UnitAddress, DISMISSED, STAR } from "./store.js";
 import { heldOnlyByCreation } from "./rows.js";
 import { generationOf } from "./life.js";
@@ -86,8 +86,9 @@ export type RowSource = {
    * stored in sync_stamp_heads for the table, so no system write waits. The price: the losing write is gone, nobody can be shown it. Only for a table whose state no
    * person has to judge (README 「矛盾時較晚的贏」); the tables that may use it are a list that only shrinks (guards/conflictRule.guard.test.ts).
    * `{ furthest }`: every head stays as when unset, and the one shown is the furthest forward (unit.ts `FurthestShown`): a value that only moves forward.
-   * `{ <field>: "later-wins" }`: the same as `"later-wins"` for the named units only, every other unit (and `*`) keeps every head (unit.ts ruleOfField; a note's
-   * `touched`).
+   * `{ <field>: "later-wins" }`: the named units show only the winner, never a conflict, and no system write waits on them; every other unit (and `*`) keeps every
+   * head (unit.ts ruleOfField; a note's `touched`). Unlike a whole table, such a unit still STORES the loser beside the winner (unit.ts keptHeads), as the core's
+   * store does: its row is a note deleted for good with a rescue list, which a loser the delete had not held belongs on.
    */
   conflicts?: TableConflicts;
   /** Carried columns of a row that are this node's own: when the same row was made twice and the other creation wins, its carried values replace the row's creation
@@ -524,7 +525,10 @@ export const jsonSourceOf = (label: string): JsonSource | undefined => JSON_SOUR
 export const notesHungOn = (label: string): number => UNIT_SOURCES.find((u) => u.label === (jsonSourceOf(label)?.of ?? label))?.hangsOn?.length ?? 0;
 /** The conflict rule of a unit, by its label and field (a JSON column's keys keep every head): what the pure core is given as its `rules` (store.ts ConflictRules)
  *  and what storeUnit keeps by. */
-const conflictRuleOf = (label: string, field: string): ConflictRule => ruleOfField(UNIT_SOURCES.find((u) => u.label === label)?.conflicts, field);
+const conflictsOfLabel = (label: string): TableConflicts | undefined => UNIT_SOURCES.find((u) => u.label === label)?.conflicts;
+const conflictRuleOf = (label: string, field: string): ConflictRule => ruleOfField(conflictsOfLabel(label), field);
+/** What a unit as stored (`readUnit`) shows: its rule settles its heads (a unit that stores every head, unit.ts keptHeads, shows only the winner, no conflict). */
+export const shownHeads = (a: UnitAddress, unit: Unit): Unit => settleHeads(unit, conflictRuleOf(a.table, a.field));
 /** Every label a bundle carries: the scopes of `sync_origins.have`. */
 export const CARRIED_LABELS: readonly string[] = [...UNIT_SOURCES.map((s) => s.label), ...JSON_SOURCES.map((j) => j.label)];
 // a retired label (made before 2026-11, no longer made: snapshotTables.ts) is never carried, as no snapshot lists it either
@@ -672,6 +676,8 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
     const value = (await snapshotRows<{ v: string | null }>(
       `SELECT ${pick} AS v FROM ${quote(src.table)} t WHERE ${rowWhere(src, "t", a.row, params)} AND ${workspaceWhere(src, "t", "$2")}`, params)).rows[0];
     if (own) cells.push({ stamp: stampOf(own), saw: own.saw, deleted: own.deleted, value: own.deleted ? null : (value?.v ?? null), ...cellMetaOf(own) });
+    // its other heads with the values they keep, as the row merge reads them (dbRows.ts loadLocal): left out, storing the unit again dropped them (#2767)
+    for (const h of heads) cells.push({ stamp: stampOf(h), saw: h.saw, deleted: h.deleted, ...headValue(h), ...cellMetaOf(h) });
   } else {
     const src = sourceOf(a.table);
     const column = src.fields[a.field];
@@ -697,7 +703,7 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
     }
     for (const h of heads) cells.push({ stamp: stampOf(h), saw: h.saw, deleted: h.deleted, ...headValue(h), ...cellMetaOf(h) });
   }
-  return cells.length ? settleHeads(await shownGenerationFirst(workspaceId, a, maximalHeads(cells)), conflictRuleOf(a.table, a.field)) : undefined;
+  return cells.length ? keptHeads(await shownGenerationFirst(workspaceId, a, maximalHeads(cells)), conflictsOfLabel(a.table), a.field) : undefined;
 }
 
 /**
@@ -716,13 +722,26 @@ async function shownGenerationFirst(workspaceId: string, a: UnitAddress, unit: r
       [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0];
     if (star) {
       const shownPair = (c: Cell) => cellGeneration(c) === (star.g ?? 1) && (c.genOther ?? null) === star.o;
-      return [...inWinnerOrder(unit.filter(shownPair)), ...inWinnerOrder(unit.filter((c) => !shownPair(c)))];
+      return [...inWinnerOrder(unit.filter(shownPair)), ...latestGenerationFirst(unit.filter((c) => !shownPair(c)))];
     }
   }
   if (new Set(unit.map(cellGeneration)).size < 2) return [...unit];
   const life = (await snapshotRows<{ l: number }>(`SELECT sync_row_life($1::uuid, $2, $3) AS l`, [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0]!.l;
   const shown = Math.max(1, generationOf(life));
-  return [...inWinnerOrder(unit.filter((c) => cellGeneration(c) === shown)), ...inWinnerOrder(unit.filter((c) => cellGeneration(c) !== shown))];
+  return [...inWinnerOrder(unit.filter((c) => cellGeneration(c) === shown)), ...latestGenerationFirst(unit.filter((c) => cellGeneration(c) !== shown))];
+}
+
+/**
+ * The heads of generations that are not shown, in an order that does not depend on which generation is shown: the latest generation first, then the second
+ * note's generation (a row on two notes), each generation in winner order. The first head of a unit is its stamp row (sync_stamps, which a digest compares);
+ * with no head of the shown generation it is one of these. A unit is ordered only when it is stored. A merge that moves a row to a new generation stores
+ * every field again (dbRows.ts `starChanged`), but a note made again on this node does not (its fields follow the creation), so the field keeps the order
+ * it got under the generation shown before. With winner order over the rest, that node's stamp row was the earlier generation's head and every node that
+ * took the new generation by a merge had the later-stamped head of an older generation: the same heads, different stamp rows, never converging. A new
+ * generation is newer than every head the field held, so latest-first gives it the order it had (stampedOtherGenerationsOrder.integration).
+ */
+function latestGenerationFirst(cells: readonly Cell[]): Cell[] {
+  return inWinnerOrder(cells).sort((x, y) => cellGeneration(y) - cellGeneration(x) || (y.genOther ?? 0) - (x.genOther ?? 0));
 }
 
 /** The hash a genesis head is stored under (sync_stamp_heads.content_hash): the part of unit.ts `genesisName` after `genesis:`, which migration 205's `sync_genesis_hash` makes in SQL. */
@@ -806,7 +825,7 @@ async function writeJsonKey(workspaceId: string, j: JsonSource, a: UnitAddress, 
 export async function storeUnit(workspaceId: string, a: UnitAddress, given: Unit, creation?: ReadonlySet<string>, fresh = false, kept = false): Promise<void> {
   // the callers merged under the same rule (rows.ts mergeRow, mergeUnit): this keeps a unit that reached here another way from storing what the table does not keep
   // the set-asides of a row's rescue are a set of events, none a value of a field: every one is kept, whatever the table's conflict rule (store.ts DISMISSED)
-  const unit = a.field === DISMISSED ? inWinnerOrder(given) : settleHeads(await shownGenerationFirst(workspaceId, a, given), conflictRuleOf(a.table, a.field));
+  const unit = a.field === DISMISSED ? inWinnerOrder(given) : keptHeads(await shownGenerationFirst(workspaceId, a, given), conflictsOfLabel(a.table), a.field);
   const win = unit[0]!;
   const others = unit.slice(1);
   // the writes of other generations than the shown one (a row of its own keeps them: its rescue, the writes waiting for their creation), after it in the unit
@@ -897,7 +916,7 @@ export async function storeMergedUnits(workspaceId: string, incoming: readonly I
   const report: UnitMergeReport = { events: [], rejected: [], deferred: [], stored: 0 };
   for (const { address, unit } of incoming) {
     const local = await readUnit(workspaceId, address);
-    const r: MergeResult = mergeUnit(local, unit, gate, conflictRuleOf(address.table, address.field));
+    const r: MergeResult = mergeUnit(local, unit, gate, conflictRuleOf(address.table, address.field), keepsEveryHead(conflictsOfLabel(address.table), address.field));
     if (r.outcome === "rejected") { report.rejected.push({ address, reason: r.reason! }); continue; }
     if (r.deferred.length) report.deferred.push({ address, cells: r.deferred });
     if (r.outcome === "deferred") continue;

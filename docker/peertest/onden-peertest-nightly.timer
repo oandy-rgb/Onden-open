@@ -1,0 +1,12 @@
+# 03:30 Taipei: six and a half hours after production's backup container writes its daily dump (13:01 UTC, 21:01 Taipei), when
+# nobody deploys. Persistent=false: a night missed (host down) is not made up at boot, next to production starting.
+[Unit]
+Description=Onden peer test centre: nightly drill at 03:30 Asia/Taipei
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Taipei
+RandomizedDelaySec=10min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

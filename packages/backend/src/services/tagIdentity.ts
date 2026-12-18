@@ -11,6 +11,7 @@ import { sqlInt } from "../sqlText.js";
 import { relinkTarget, slugForTitle } from "./nodes.js";
 import { nodeContentCommitted } from "./nodeCommits.js";
 import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
+import { shownTagNames } from "./tagShownNames.js";
 import type { ActorCtx } from "../types.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
@@ -32,8 +33,11 @@ export async function updateTagIdentity(
   const actor = requireActor(authenticated);
   await assertAuthority(actor, { kind: "principal_admin" });
   const body = await readBody();
-  return withEventTransaction(ws, async () =>
-    (await writeTagIdentity(actor, ws, id, body, { authority: { kind: "principal_admin" }, uiContext: "tag.patch" }))?.tag ?? null);
+  return withEventTransaction(ws, async () => {
+    const tag = (await writeTagIdentity(actor, ws, id, body, { authority: { kind: "principal_admin" }, uiContext: "tag.patch" }))?.tag ?? null;
+    // the answer names the tag as every list does (tagShownNames.ts: 「name (2)」 where a merge left another of its name that keeps it)
+    return tag && { ...tag, name: (await shownTagNames(ws)).get(id) ?? tag.name };
+  });
 }
 
 /** The one write of a tag's name (and the `tag-` slug that follows it) and
@@ -65,7 +69,9 @@ export async function writeTagIdentity(
   // rename (a name stored decomposed before D58 stays as it is).
   if (body.name !== undefined) {
     const name = normalizeText(body.name);
-    body = { ...body, name: name === normalizeText(before.name) ? before.name : name };
+    // the name the tag is SHOWN under (「旅行 (2)」, tagShownNames.ts) is what a form shows it as: sent back unchanged it is no rename either
+    const shown = (await shownTagNames(ws)).get(id);
+    body = { ...body, name: name === normalizeText(before.name) || (shown !== undefined && name === normalizeText(shown)) ? before.name : name };
   }
   const renamed = body.name !== undefined && body.name !== before.name;
   if (renamed) {

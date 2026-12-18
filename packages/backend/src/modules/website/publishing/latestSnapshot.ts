@@ -23,15 +23,25 @@ export function latestSnapshotPayload(workspaceId: string): RawBuilder<unknown> 
  *  edges the note is an end of, cut down in the database (the payload of a
  *  large site is tens of MB). Null: the latest snapshot does not carry the
  *  note, or it was taken down since (takenDown.ts). What a note's address
- *  (servedSite.publishedUrlFor) and its site status (noteSiteState) both read. */
+ *  (servedSite.publishedUrlFor) and its site status (noteSiteState) both read.
+ *
+ *  The payload is one large TOASTed value, and every operator applied to the
+ *  column fetches and decompresses all of it again. So the inner query takes
+ *  `nodes`, `edges` and the takedown test out of it once (OFFSET 0 keeps the
+ *  planner from folding them back into each use), and the outer one walks the
+ *  two arrays with jsonpath instead of expanding them into rows. A connection
+ *  keeps what a query made it allocate, so this is also what each pooled
+ *  connection holds afterwards (docs/agents/peer-test-centre.md, 記憶體). */
 export async function storedNote(workspaceId: string, nodeId: string) {
   const row = (await sql<{ node: PayloadNode | null; ids: string[]; edges: PayloadEdge[] }>`
-    WITH latest AS (SELECT ${latestSnapshotPayload(workspaceId)} AS payload)
-    SELECT (SELECT n FROM jsonb_array_elements(coalesce(l.payload->'nodes', '[]'::jsonb)) n
-             WHERE n->>'id' = ${nodeId} AND NOT (coalesce(l.payload->'taken_down', '[]'::jsonb) @> to_jsonb(${nodeId}::text)) LIMIT 1) AS node,
-           ARRAY(SELECT n->>'id' FROM jsonb_array_elements(coalesce(l.payload->'nodes', '[]'::jsonb)) n) AS ids,
-           ARRAY(SELECT e FROM jsonb_array_elements(coalesce(l.payload->'edges', '[]'::jsonb)) e
-                  WHERE e->>'source_node_id' = ${nodeId} OR e->>'target_node_id' = ${nodeId}) AS edges
-      FROM latest l`.execute(db)).rows[0];
+    SELECT CASE WHEN s.taken_down THEN NULL ELSE jsonb_path_query_first(s.nodes, '$[*] ? (@.id == $id)', s.vars) END AS node,
+           jsonb_path_query_array(s.nodes, '$[*].id') AS ids,
+           jsonb_path_query_array(s.edges, '$[*] ? (@.source_node_id == $id || @.target_node_id == $id)', s.vars) AS edges
+      FROM (SELECT coalesce(l.payload->'nodes', '[]'::jsonb) AS nodes,
+                   coalesce(l.payload->'edges', '[]'::jsonb) AS edges,
+                   coalesce(l.payload->'taken_down', '[]'::jsonb) @> to_jsonb(${nodeId}::text) AS taken_down,
+                   jsonb_build_object('id', ${nodeId}::text) AS vars
+              FROM ${latestSnapshotRow(workspaceId)} l
+            OFFSET 0) s`.execute(db)).rows[0];
   return row?.node ? { node: row.node, ids: new Set(row.ids), edges: row.edges } : null;
 }

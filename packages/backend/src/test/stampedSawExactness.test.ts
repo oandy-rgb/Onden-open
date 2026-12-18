@@ -14,7 +14,7 @@
 // 第 2、3 點若不成立，就是最大序號和點集合不等價的實際例子（產品 bug）；檔尾另有一則手做的缺號，說明這個表示法本身做不到的事。
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Mode, type Step, ImplWorld, RefWorld, ROW, TABLE, firstViewDifference, implView, intentsArb, refViewOf, stepsOf } from "./helpers/leanDifferential.js";
+import { type Mode, type Step, ImplWorld, RefWorld, ROW, TABLE, firstViewDifference, implView, intentsArb, refViewOf, stepsOf, storedFormDifference } from "./helpers/leanDifferential.js";
 import { type State as RefState, SPEC, dotKey } from "./helpers/permanentDeleteRef/model.js";
 import { PROPS_SEED } from "./helpers/propsConfig.js";
 import { type Cell, type Saw, covers, sawOf } from "../spine/stampedMerge/unit.js";
@@ -92,6 +92,9 @@ function walk(steps: readonly Step[]): string | null {
       const e = exactness(impl.get(n), ref.get(n), U);
       if (e) return `第 ${i + 1} 步之後 ${n}：${e}`;
     }
+    // 收到同一組元素的兩台，實作存的這一列一字不差（helpers/leanDifferential.ts storedFormDifference）
+    const f = storedFormDifference(impl, ref, MODE.nodes);
+    if (f) return `第 ${i + 1} 步之後：${f}`;
   }
   return null;
 }

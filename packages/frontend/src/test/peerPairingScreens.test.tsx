@@ -32,6 +32,7 @@ import { ApiError } from "../lib/api";
 import { declareHost } from "../lib/hostCapabilities";
 
 const refusedWith = (status: number, code: string) => new ApiError(status, JSON.stringify({ error: code }));
+const PAIR_LINK = "https://onden.example.ts.net/?pair=2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f";
 const NO_TECH = /uuid|json|node|credential|token|ondp_|request id|[0-9a-f]{8}-[0-9a-f]{4}/i;
 
 beforeEach(() => {
@@ -125,7 +126,7 @@ describe("the desktop app's join screen", () => {
 
   it("asks for the address, shows a QR code and the six digits, asks the server every 2 seconds, and takes the notes once the phone confirmed", async () => {
     mocks.hubState.mockResolvedValue({ state: "none" });
-    mocks.startPairing.mockResolvedValue({ state: "pairing", hubUrl: "https://onden.example.ts.net", qr: "https://onden.example.ts.net/?pair=2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f", code: "482913", expiresInSeconds: 600 });
+    mocks.startPairing.mockResolvedValue({ state: "pairing", hubUrl: "https://onden.example.ts.net", qr: PAIR_LINK, code: "482913", expiresInSeconds: 600 });
     mocks.collect.mockResolvedValueOnce({ state: "pairing", hubUrl: "https://onden.example.ts.net", qr: "https://onden.example.ts.net/?pair=x", code: "482913", expiresInSeconds: 598 })
       .mockResolvedValueOnce({ state: "added", hubUrl: "https://onden.example.ts.net" });
     mocks.join.mockResolvedValue({ pages: 3, rows: 120 });
@@ -139,12 +140,44 @@ describe("the desktop app's join screen", () => {
     expect(await screen.findByRole("img", { name: "QR code to scan with your phone" })).toBeTruthy();
     expect(screen.getByText("482 913")).toBeTruthy();
     expect(mocks.startPairing).toHaveBeenCalledWith("https://onden.example.ts.net", "This computer");
-    expect(screen.getByRole("dialog").textContent).not.toMatch(NO_TECH);
+    // the scan is the phone's own camera; and with no phone at hand, the same link can be copied or opened in any browser signed in to the server
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toMatch(/phone's camera/);
+    expect(dialog.textContent).toMatch(/any browser signed in to your server/);
+    expect(dialog.textContent).toContain(PAIR_LINK);
+    const open = screen.getByRole("link", { name: "Open in browser" });
+    expect(open.getAttribute("href")).toBe(PAIR_LINK);
+    expect(open.getAttribute("target")).toBe("_blank"); // the desktop app hands a new window to another site to the system browser
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await user.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(writeText).toHaveBeenCalledWith(PAIR_LINK);
+    // the link is the one thing carried to another device (docs/decisions/ui-no-technical-details.md); nothing else technical is shown
+    expect(dialog.textContent!.replaceAll(PAIR_LINK, "")).not.toMatch(NO_TECH);
     await waitFor(() => expect(mocks.collect).toHaveBeenCalledTimes(2), { timeout: 6000 });
     await user.click(await screen.findByRole("button", { name: "Take the notes" }));
     expect(await screen.findByText(/this computer has your server's notes/)).toBeTruthy();
     expect(mocks.join).toHaveBeenCalledTimes(1);
   }, 15_000);
+
+  it("on the browser version, which may be a phone, it says this device, never this computer", async () => {
+    declareHost("localTrial");
+    mocks.hubState.mockResolvedValue({ state: "none" });
+    mocks.startPairing.mockResolvedValue({ state: "pairing", hubUrl: "https://onden.example.ts.net", qr: PAIR_LINK, code: "482913", expiresInSeconds: 600 });
+    mocks.collect.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    const { container } = render(<JoinDevicesSetting />);
+    await user.click(await screen.findByRole("button", { name: "Join your devices…" }));
+    expect(container.ownerDocument.body.textContent).toMatch(/Makes this device one of your devices/);
+    expect(screen.getByLabelText("A name for this device, as your phone will show it")).toBeTruthy();
+    expect(container.ownerDocument.body.textContent).not.toMatch(/this computer/i);
+    const address = screen.getByLabelText("Your server's address");
+    await user.clear(address);
+    await user.type(address, "https://onden.example.ts.net");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("link", { name: "Open in browser" })).toBeTruthy();
+    expect(mocks.startPairing).toHaveBeenCalledWith("https://onden.example.ts.net", "My browser");
+  });
 
   it("a join that was cut is said in plain words and can be tried again", async () => {
     mocks.hubState.mockResolvedValue({ state: "added", hubUrl: "https://onden.example.ts.net" });

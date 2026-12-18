@@ -14,7 +14,6 @@ import { Suspense } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { GraduationCap, Sparkles, Layers } from "lucide-react";
 import type { FrontendModule, NoteHeaderActionProps } from "../types";
-import ReviewHomeSection from "./ReviewHomeSection";
 import { extractReviewCards } from "./reviewExtract";
 import { noteHasReviewCards, noteIsReviewCard } from "./noteCardStatus";
 import { t } from "../../lib/i18n";
@@ -22,6 +21,8 @@ import { noteStructure } from "../../lib/data";
 
 export { useReviewStats, type ReviewStats } from "./useReviewStats";
 
+// The home line is drawn only on the home page, which loads on use itself; it says nothing until the counts arrive anyway.
+const ReviewHomeSection = lazyWithReload(() => import("./ReviewHomeSection"));
 const NoteCardPrefetch = lazyWithReload(() => import("./NoteCardPrefetch"));
 const NoteCardPrefetchAction = (props: NoteHeaderActionProps) => <Suspense fallback={null}><NoteCardPrefetch {...props} /></Suspense>;
 
@@ -47,8 +48,8 @@ export const reviewModule: FrontendModule = {
   screen: { label: "Review", Icon: Sparkles, Component: lazyWithReload(() => import("./ReviewScreen")) },
   openCommand: { id: "a-review", label: "Go to Review", keywords: ["study", "flashcards", "spaced", "srs", "due", "複習", "到期", "卡片", "閃卡", "記憶"], group: "Navigate", hint: "place" },
   HomeSection: ({ open }) => (
-    <ReviewHomeSection // The line counts every card, so it opens on all of them, not on the scope the person last chose.
-    onOpenReview={() => open({ page: "all" })} onStudyDeck={(rootId, rootTitle) => open({ rootId, rootTitle })} onOpenStatus={() => open({ page: "status" })} />
+    <Suspense fallback={null}><ReviewHomeSection // The line counts every card, so it opens on all of them, not on the scope the person last chose.
+    onOpenReview={() => open({ page: "all" })} onStudyDeck={(rootId, rootTitle) => open({ rootId, rootTitle })} onOpenStatus={() => open({ page: "status" })} /></Suspense>
   ),
   noteHeaderAction: NoteCardPrefetchAction,
   noteCommands: [

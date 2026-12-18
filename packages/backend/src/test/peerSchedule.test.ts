@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stopAllPeriodicJobs } from "../backgroundJobs.js";
 import { closeDatabase } from "../dbClose.js";
+import { log } from "../logger.js";
 import { hubSyncOf, scheduleAfter, startPeerSchedule, type HubScheduleRow, type ScheduleDeps } from "../services/peerSchedule.js";
 import type { ExchangeOutcome } from "../services/peerExchange.js";
 
@@ -245,6 +246,7 @@ describe("one exchange as Onden closes (§2.4 關掉之前)", () => {
     // the exchange before closing answers only when the test says (after its 3 seconds)
     d.deps.exchange = () => { started += 1; return new Promise((resolve) => { finish = () => void exchange().then(resolve); }); };
     let ended = false;
+    const warn = vi.spyOn(log, "warn");
     const closing = closeDatabase(async () => { ended = true; });
     await vi.advanceTimersByTimeAsync(2 * S);
     expect(started).toBe(1);
@@ -252,6 +254,9 @@ describe("one exchange as Onden closes (§2.4 關掉之前)", () => {
     await vi.advanceTimersByTimeAsync(1_500);
     await closing;
     expect(ended).toBe(true); // past its time: left, and the pool ended
+    // the exchange is one closing starts, not work this file left running: the test run's note of work left behind does not name it
+    expect(warn.mock.calls.filter(([, line]) => /waited for \d+ background job/.test(String(line)))).toEqual([]);
+    warn.mockRestore();
     finish();
     // the schedule is stopped: no look runs any more
     await d.run(10 * MIN);

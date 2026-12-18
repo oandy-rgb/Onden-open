@@ -5,7 +5,8 @@
 //        [--migrations-dir <dir>] [--media-dir <dir>] [--report <file.json>] [--node-renewed]
 //
 // --node-renewed: the drill gave the restored database a new node id between the two snapshots (scripts/lib/renewNodeId.sh);
-// `node_id_renewed` then checks it (nodeRenewalFailures). No migration can declare it away.
+// `node_id_renewed` then checks it (nodeRenewalCheck). No migration can declare it away: a write under the old id always fails; a migration's
+// in-place repair of a write the backup held (same number, same clock reading) is listed, not failed.
 //
 // `snapshot` reads a database (read-only) and writes counts, per-note hashes,
 // structural violations and media references. `compare` judges BEFORE vs AFTER
@@ -20,7 +21,7 @@
 // Declared changes are listed, not failed; undeclared ones fail.
 
 import { assertDisposableDatabase } from "../../../scripts/lib/disposableDb.mjs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -208,6 +209,8 @@ export interface NodeState {
   top: Record<string, { wall: number; counter: number }>;
   /** every stamp and other head of an origin other than genesis: `kind|workspace|table|row|field[|seq:content hash] origin` → sha256 of the whole row. */
   stamps: Record<string, string>;
+  /** the same keys → the write the row belongs to: `seq@wall.counter` (its number and its clock reading; absent in a snapshot made before 2026-12-15). */
+  writes?: Record<string, string>;
   /** `${workspace} ${origin}` → the sync_origins row (migration 206 onward). */
   origins: Record<string, { vouched: string; have: number }>;
 }
@@ -306,31 +309,52 @@ async function nodeState(c: Queryable): Promise<NodeState | null> {
     top[r.ws] = { wall: Number(r.w), counter: Number(r.k) };
   }
   const stamps: NodeState["stamps"] = {};
-  for (const r of (await c.query(`SELECT 's|' || workspace_id || '|' || table_name || '|' || row_key || '|' || field || ' ' || origin AS key, to_jsonb(s)::text AS v FROM sync_stamps s WHERE origin <> 'genesis'`)).rows) stamps[r.key] = sha(r.v);
-  if (heads) for (const r of (await c.query(`SELECT 'h|' || workspace_id || '|' || table_name || '|' || row_key || '|' || field || '|' || seq || ':' || content_hash || ' ' || origin AS key, to_jsonb(h)::text AS v FROM sync_stamp_heads h WHERE origin <> 'genesis'`)).rows) stamps[r.key] = sha(r.v);
+  const writes: NonNullable<NodeState["writes"]> = {};
+  const write = `seq || '@' || hlc_wall || '.' || hlc_counter AS w`;
+  for (const r of (await c.query(`SELECT 's|' || workspace_id || '|' || table_name || '|' || row_key || '|' || field || ' ' || origin AS key, to_jsonb(s)::text AS v, ${write} FROM sync_stamps s WHERE origin <> 'genesis'`)).rows) {
+    stamps[r.key] = sha(r.v);
+    writes[r.key] = r.w;
+  }
+  if (heads) for (const r of (await c.query(`SELECT 'h|' || workspace_id || '|' || table_name || '|' || row_key || '|' || field || '|' || seq || ':' || content_hash || ' ' || origin AS key, to_jsonb(h)::text AS v, ${write} FROM sync_stamp_heads h WHERE origin <> 'genesis'`)).rows) {
+    stamps[r.key] = sha(r.v);
+    writes[r.key] = r.w;
+  }
   const origins: NodeState["origins"] = {};
   if (await exists(c, "sync_origins")) {
     for (const r of (await c.query(`SELECT workspace_id::text AS ws, origin, vouched_by, COALESCE((have->>'content_nodes')::bigint, 0)::text AS have FROM sync_origins`)).rows) {
       origins[`${r.ws} ${r.origin}`] = { vouched: r.vouched_by, have: Number(r.have) };
     }
   }
-  return { id, clocks, top, stamps, origins };
+  return { id, clocks, top, stamps, writes, origins };
 }
 
-/** `node_id_renewed` (the drill ran scripts/lib/renewNodeId.sh between the two snapshots): the database is a new node; the old id's stamps are
- *  kept as they were (none written or rewritten under it); the old id's numbering became an origin this node holds, up to at least its last
- *  number; every clock reads at least the largest reading the backup held. Returns the failures (empty when it holds). Ids and counts only. */
-export function nodeRenewalFailures(before: NodeState | null | undefined, after: NodeState | null | undefined): string[] {
-  if (!after) return ["沒有節點資料表（sync_node）"];
+/** `node_id_renewed` (the drill ran scripts/lib/renewNodeId.sh between the two snapshots): the database is a new node; nothing is written under
+ *  the old id: no stamp or head of the old id names a write (`seq` at a clock reading) the backup did not hold, which is what a write numbered
+ *  under the old id after the restore leaves, whatever row it lands on; the old id's numbering became an origin this node holds, up to at least
+ *  its last number; every clock reads at least the largest reading the backup held.
+ *  A stamp of the old id that is the SAME write as in the backup (same workspace, number and clock reading) but says something else is a write
+ *  of the backup repaired in place. Only a migration may do that (every node runs it on its own copy of the write, to the same values: 309
+ *  naming a write's one author), so it fails when no migration ran between the two snapshots and is returned in `repaired` when one did.
+ *  Ids and counts only. */
+export function nodeRenewalCheck(before: NodeState | null | undefined, after: NodeState | null | undefined, migrated = false): { failures: string[]; repaired: string[] } {
   const out: string[] = [];
+  const repaired: string[] = [];
+  if (!after) return { failures: ["沒有節點資料表（sync_node）"], repaired };
   if (!after.id) out.push("還原後的資料庫沒有節點編號");
   // a backup older than migration 190 had no node id: the one the database has now was made after the restore
-  if (!before?.id) return out;
+  if (!before?.id) return { failures: out, repaired };
   const old = before.id;
   if (after.id === old) out.push(`節點編號沒有換（仍是 ${old}）`);
-  const underOld = Object.entries(after.stamps).filter(([key]) => key.endsWith(` ${old}`));
-  const rewritten = underOld.filter(([key, h]) => before.stamps[key] !== h).map(([key]) => key);
-  if (rewritten.length) out.push(`${rewritten.length} 筆舊編號的寫入標記是還原後寫的或被改寫：${first(rewritten)}`);
+  const underOld = (s: NodeState) => Object.keys(s.stamps).filter((key) => key.endsWith(` ${old}`));
+  const changed = underOld(after).filter((key) => before.stamps[key] !== after.stamps[key]);
+  // the old id's writes the backup held, `workspace seq@wall.counter` (a snapshot without them: every change counts as a new write)
+  const held = new Set(before.writes ? underOld(before).map((key) => `${workspaceOf(key)} ${before.writes![key]}`) : []);
+  const sameWrite = (key: string) => after.writes?.[key] !== undefined && held.has(`${workspaceOf(key)} ${after.writes[key]}`);
+  const fresh = changed.filter((key) => !sameWrite(key));
+  const inPlace = changed.filter(sameWrite);
+  if (fresh.length) out.push(`${fresh.length} 筆舊編號的寫入標記是還原後寫的（備份沒有這個編號與時鐘），寫入：${first(writesOfKeys(fresh, after))}`);
+  if (inPlace.length && !migrated) out.push(`${inPlace.length} 筆舊編號的寫入標記被就地改寫，但沒有套用任何 migration，寫入：${first(writesOfKeys(inPlace, after))}`);
+  if (inPlace.length && migrated) repaired.push(...inPlace);
   for (const [ws, clock] of Object.entries(before.clocks)) {
     const row = after.origins[`${ws} ${old}`];
     if (clock.next > 1 && (!row || row.vouched !== "self-restore" || row.have < clock.next - 1)) {
@@ -339,7 +363,13 @@ export function nodeRenewalFailures(before: NodeState | null | undefined, after:
     const top = before.top[ws], now = after.clocks[ws];
     if (top && now && (now.wall < top.wall || (now.wall === top.wall && now.counter < top.counter))) out.push(`工作區 ${ws}：時鐘比備份握有的寫入標記還早`);
   }
-  return out;
+  return { failures: out, repaired };
+}
+
+const workspaceOf = (key: string) => key.split("|")[1]!;
+/** The writes (`workspace:seq`) the stamp keys belong to, for a line: ids and numbers only. */
+function writesOfKeys(keys: string[], state: NodeState): string[] {
+  return [...new Set(keys.map((key) => `${workspaceOf(key)}:${(state.writes?.[key] ?? "?").split("@")[0]}`))].sort();
 }
 
 /** Names declared by the migrations that ran between the two snapshots. */
@@ -449,20 +479,29 @@ export function compare(before: Snapshot, after: Snapshot, opts: { migrationsDir
       if (lost.length) noteIds.push(noteId);
     }
     missingTotal = missing.size;
-    if (missing.size) fail(`${missing.size} 個被現行筆記引用的媒體檔不在 content.tar：${first([...missing])}（涉及筆記 ${first(noteIds, 5)}）`);
+    // a media id can be `<time>-<the uploaded file's name>`: shown as a short salted hash (ONDEN_DRILL_HASH_SALT, else this process's own:
+    // a guessed file name cannot be checked against it outside the run), the notes by their ids
+    const salt = process.env.ONDEN_DRILL_HASH_SALT || randomBytes(16).toString("hex");
+    if (missing.size) fail(`${missing.size} 個被現行筆記引用的媒體檔不在 content.tar：${first([...missing].map((id) => `#${sha(`${salt}\u0000${id}`).slice(0, 10)}`))}（涉及筆記 ${first(noteIds, 5)}）`);
     else lines.push(`媒體檔：${new Set(Object.values(after.mediaRefs).flat()).size} 個被引用的檔案都在 content.tar`);
   }
 
   let nodeRenewal: string[] | null = null;
+  let repairedUnderOld = 0;
   if (opts.nodeRenewed) {
-    nodeRenewal = nodeRenewalFailures(before.node, after.node);
+    const check = nodeRenewalCheck(before.node, after.node, applied.length > 0);
+    nodeRenewal = check.failures;
+    repairedUnderOld = check.repaired.length;
     for (const f of nodeRenewal) fail(`node_id_renewed：${f}`);
-    if (!nodeRenewal.length) lines.push(`節點編號：已換新（${before.node?.id ?? "備份沒有"} → ${after.node?.id}），舊編號的寫入標記一筆都沒變`);
+    const renewed = `節點編號：已換新（${before.node?.id ?? "備份沒有"} → ${after.node?.id}）`;
+    if (!nodeRenewal.length) lines.push(repairedUnderOld ? `${renewed}，舊編號沒有新的寫入` : `${renewed}，舊編號的寫入標記一筆都沒變`);
+    // listed, as a declared change is: the reviewer reads which writes the migrations repaired
+    if (repairedUnderOld) notes.push(`△ ${repairedUnderOld} 筆舊編號的寫入標記由這次的 migration 就地修補（同一筆寫入：編號與時鐘沒變），寫入：${first(writesOfKeys(check.repaired, after.node!))}`);
   }
 
   lines.push(...notes);
   const report = { applied, failures, bodyChanged: bodyChanged.length, titleChanged: titleChanged.length, gone: gone.length, missingMedia: missingTotal,
-    nodeIdRenewed: nodeRenewal === null ? null : nodeRenewal.length === 0 };
+    nodeIdRenewed: nodeRenewal === null ? null : nodeRenewal.length === 0, oldIdStampsRepaired: repairedUnderOld };
   return { lines, failures, report };
 }
 
@@ -482,7 +521,12 @@ function need(name: string): string {
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const cmd = process.argv[2];
   if (cmd === "snapshot") {
-    const snap = await takeSnapshot(need("database-url"));
+    const snap = await takeSnapshot(need("database-url")).catch((e: { code?: unknown; table?: unknown }) => {
+      // the error object (detail, where, the query) can quote a row: only the code and the table, as drillMigrate.ts does
+      const name = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9_]+$/.test(v) ? v : "無");
+      console.error(`快照失敗（PostgreSQL 代碼 ${name(e?.code)}，表 ${name(e?.table)}）`);
+      process.exit(1);
+    });
     writeFileSync(need("out"), JSON.stringify(snap));
     const n = Object.keys(snap.notes).length;
     console.log(`快照完成：${n} 個現行節點，${Object.values(snap.counts).filter((v) => v !== null).length} 項計數`);

@@ -3,8 +3,9 @@
 //   實作      spine/stampedMerge/store.ts 的純函式（createRow、writeField、deleteRow、dismiss、recover、mergeStore；檢視 rowOf、rescue、pending）。
 //             `saw`、刪除的 `seen`、按掉的 `items` 都是「每個來源一個最大序號」（unit.ts `Saw`）。
 //   參考模型  test/helpers/permanentDeleteRef/model.ts：提案第 2.11 節逐字翻成 TypeScript，`saw` 等是精確的點集合。
-//             `SPEC`＝提案現行版（`seen` 記號碼＋欄位）；`OLD_SEEN`＝2026-12-04 以前的版本（`seen` 只記號碼），也就是 Lean 證的那一版。
-//   Lean      formal/lean 的執行檔 `onden-model`（Model.lean 是 2026-12-04 以前的版本，見 formal/lean/README.md）。
+//             `SPEC`＝提案現行版（`seen` 記號碼＋欄位）；`OLD_SEEN`＝2026-12-04 以前的版本（`seen` 只記號碼），只當反例對照。
+//   Lean      formal/lean 的執行檔 `onden-model`：照提案現行版（`seen` 記號碼＋欄位），每一步是已證的部分送達系統
+//             （Onden/Partial.lean）的一步，見 formal/lean/README.md。
 //
 // 三方的對應（提案第 2.11 節最後那張「模型與實作不同的地方」表）：
 //   - 建立的欄位值在實作裡放在 `*` 那一格裡一起送；模型裡是和生命事件同號碼的幾格。所以「送 `*` 的某一筆」＝模型送那個生命事件與同號碼的格。
@@ -37,7 +38,7 @@ import {
   writeCell as refWrite,
 } from "./permanentDeleteRef/model.js";
 import { ROW } from "./permanentDeleteRef/explore.js";
-import { type Stamp, type Unit as ImplUnit } from "../../spine/stampedMerge/unit.js";
+import { type Stamp, type Unit as ImplUnit, canonical as canonicalOf } from "../../spine/stampedMerge/unit.js";
 import {
   type FieldCell,
   type Store,
@@ -178,7 +179,8 @@ export function runImpl(steps: readonly Step[], nodes: readonly string[]): { vie
 // ---------------------------------------------------------------------------------------------------------------------
 // 參考模型（精確的點集合）
 
-/** 2026-12-04 以前的提案（`seen` 只記號碼）：Lean 的 Model.lean 證的那一版。 */
+/** 2026-12-04 以前的提案（`seen` 只記號碼）。只當反例對照：部分送達下它會讓刪的人沒收到的格默默不見
+ * （提案第 6.6 節第四則；Lean 的 `dot_seen_loses_unseen`）。 */
 export const OLD_SEEN: Variant = { ...SPEC, seenBy: "dot" };
 
 const union = (a: RefState, b: RefState): RefState => rowStateOf([...a.lives.values(), ...b.lives.values()], [...a.cells.values(), ...b.cells.values()], [...a.dismissals.values(), ...b.dismissals.values()]);
@@ -336,6 +338,27 @@ export function stepsOf(intents: readonly Intent[], mode: Mode): Step[] {
     }
   }
   return steps;
+}
+
+/** 一台收到過的元素（參考模型的 `received`），寫成排好的名字：兩台收到的集合相同，這個字串就相同。 */
+const receivedText = (S: RefState): string => JSON.stringify([[...S.lives.keys()].sort(), [...S.cells.keys()].sort(), [...S.dismissals.keys()].sort()]);
+/** 實作這一台存的這一列，照存的樣子（每個欄位的頭與順序：第一個頭是資料庫的 sync_stamps 那一列）寫成一串字。 */
+const storedRowText = (store: Store): string =>
+  canonicalOf([...store].filter(([k]) => { const a = parseAddress(k); return a.table === TABLE && a.row === ROW; }).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+
+/**
+ * Lean 的收斂（`Onden.convergence`、`Onden.partial_convergence`：收到同一組元素的兩台狀態相同）在實作存的樣子上：收到過同一組元素的兩台，
+ * 實作的純函式存的這一列（每個欄位的頭與它們的順序）一字不差。檢視相同還不夠：頭的順序決定資料庫存哪一列（dbUnits.ts storeUnit），
+ * 順序不同的兩台在資料庫裡就是兩種存法。資料庫那一層的同一件事：helpers/stampedDbVsModel.ts sameStoredFormWhereModelsAgree、
+ * helpers/canonicalStore.ts。回傳第一對不一樣的兩台（都一樣時是 null）。
+ */
+export function storedFormDifference(impl: ImplWorld, ref: RefWorld, nodes: readonly string[]): string | null {
+  for (const [i, x] of nodes.entries()) for (const y of nodes.slice(i + 1)) {
+    if (receivedText(ref.received.get(x) ?? EMPTY) !== receivedText(ref.received.get(y) ?? EMPTY)) continue;
+    const [sx, sy] = [storedRowText(impl.get(x)), storedRowText(impl.get(y))];
+    if (sx !== sy) return `${x} 與 ${y} 收到同一組元素，實作存的這一列卻不同：${sx} ≠ ${sy}`;
+  }
+  return null;
 }
 
 /** 兩份結果第一個不同的地方（相同時是 null）。 */

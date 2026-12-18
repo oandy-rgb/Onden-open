@@ -17,8 +17,8 @@
 //
 // The stored form is canonical: a field that only follows a creation is not stored, so two nodes holding the same writes hold the same map. A table's conflict
 // rule (`later-wins`: unit.ts settleHeads) is a VIEW here: the store keeps every head and a field shows the later one. Settling in the store would drop a loser
-// whose winner a permanent delete later ends, with nothing left to say it lost, and the result would depend on what arrived first (the database still settles
-// when it stores, dbUnits.ts storeUnit; batch 3 of the proposal takes that up with the database's generations).
+// whose winner a permanent delete later ends, with nothing left to say it lost, and the result would depend on what arrived first (the database stores every head
+// of a unit named later-wins on its own, unit.ts keptHeads; a table that is later-wins whole it still settles when it stores, dbUnits.ts storeUnit).
 // The database path does not keep generations yet (rows.ts, dbRows.ts; batch 3 of the proposal): on rows made again over a delete the two part ways until then.
 
 import { placedSort } from "./rules/place.js";

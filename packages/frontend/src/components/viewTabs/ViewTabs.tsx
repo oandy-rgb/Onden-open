@@ -10,6 +10,7 @@ import { Menu, MenuItem, MenuSeparator, Pressable, Tab, TabList, usePopover } fr
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { useViewTabActions } from "./useViewTabActions";
 import { useAddView, useOwnerTabs } from "./useAddView";
+import { loadAddViewPanel } from "../collections";
 import "./ViewTabs.css";
 import { isEnterKey, isEscapeKey } from "../../lib/keys";
 import { requestViewSettings } from "../../lib/viewSettingsRequest";
@@ -21,7 +22,7 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import { requestSplitOpen, splitDrag } from "../../lib/splitViewStore";
 
 // The 「＋」 panel and its layout chooser load when it is first opened, not with the tab row (scripts/check-boot-bundle.mjs).
-const AddViewPanel = lazyWithReload(() => import("./AddViewPanel"));
+const AddViewPanel = lazyWithReload(loadAddViewPanel);
 
 // The row of tabs at the left of a page's title strip (ViewStrip): 「內容」 first, then the
 // ways of seeing it that this page uses — whiteboard, table, calendar, board,

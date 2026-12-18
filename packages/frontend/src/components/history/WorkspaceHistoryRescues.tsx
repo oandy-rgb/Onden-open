@@ -1,5 +1,5 @@
 // The block above 「最近刪除」's list: notes deleted for good while another device was still changing them, each with what those changes were, in words, and
-// what can be done with them (lib/history/rescueActions.ts: 「存成新筆記」, 「不要了」, and what other parts add). Nothing shows when there is nothing to rescue; a list that fails to load shows an error with a retry instead.
+// what can be done with them (lib/history/rescueActions.ts: 「存成新筆記」, 「不要了」, and on a day's journal note 「放回 <那一天> 的日記」). Nothing shows when there is nothing to rescue; a list that fails to load shows an error with a retry instead.
 import { useState } from "react";
 import { Button, LoadError } from "../ui";
 import { noteRescues, writeErrors } from "../../lib/data";
@@ -56,7 +56,7 @@ export default function WorkspaceHistoryRescues({ online, onNotice, onChanged }:
               {rescueActionsFor(row).map((action) => (
                 <Button key={action.id} variant={action.quiet ? "ghost" : "secondary"} size="sm" className={"wh-touch" + (action.quiet ? " wh-purge" : "")}
                   disabled={!online || busy !== null} onClick={() => void act(row, action)}>
-                  {action.label(t)}
+                  {action.label(t, row)}
                 </Button>
               ))}
             </span>

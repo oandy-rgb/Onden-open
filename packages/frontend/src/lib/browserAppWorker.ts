@@ -3,7 +3,9 @@
 
 import type { BootFailureKind, BridgeSaveState, FromWorker, ToWorker } from "@onden/markdown";
 
-export type JoinFileResult = { ok: true; pages: number; rows: number } | { ok: false; status: number; error: string | null; detail: string | null };
+export type JoinFileResult =
+  | { ok: true; pages: number; rows: number; history: "done" | "arriving" | "missing"; historyScope: "all" | "body"; historyLeftOut: number; historyRefused: string | null }
+  | { ok: false; status: number; error: string | null; detail: string | null; kept: boolean };
 export type ReadyInfo = Extract<FromWorker, { t: "ready" }>;
 /** The step a start has entered (`browserBridge.ts` `BootPhase`), read off the message so the markdown root entry stays as it was. */
 export type BootPhase = Extract<FromWorker, { t: "boot-phase" }>["phase"];

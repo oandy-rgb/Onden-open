@@ -17,7 +17,7 @@ import { droppedBySeen } from "./remadeOverDelete.js";
 import { DISMISSED } from "./store.js";
 import { placedSort } from "./rules/place.js";
 import { dismissItemsIn, generationOf, heldIn, isAlive, lifeOfRow } from "./life.js";
-import { type Cell, type TableConflicts, type Json, type Rejection, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, describeUnitChange, inWinnerOrder, mergeUnit, maximalHeads, ruleOfField, sameGeneration, sawHolds, settleHeads, stampKey, rejectReason } from "./unit.js";
+import { type Cell, type TableConflicts, type Json, type Rejection, type Unit, type MergeResult, GENESIS_STAMP_ORIGIN, canonical, cellGeneration, describeUnitChange, inWinnerOrder, keptHeads, mergeUnit, maximalHeads, ruleOfField, sameGeneration, sawHolds, settleHeads, stampKey, rejectReason } from "./unit.js";
 
 /** A cell that can only be a creation's value for a field: no `saw` and no `meta` (a real write over a row always says what it saw, migration 205), not genesis. Which
  *  creation it follows is its stamp; whether that creation is still a head of `*` is the caller's question. Never true of a key of a JSON column (its first write has an
@@ -172,7 +172,7 @@ function fieldsOf(star: Unit | undefined, own: ReadonlyMap<string, Unit>, values
     const derived: Cell[] = [];
     for (const h of alive) for (const v of valuesOf(h, field)) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) });
     const cells = [...derived, ...droppedBySeen(star, (own.get(field) ?? []).filter((c) => now.current(c) && !staleCreation(c, field)))];
-    if (cells.length) out.set(field, settleHeads(maximalHeads(cells), ruleOfField(rule, field)));
+    if (cells.length) out.set(field, keptHeads(maximalHeads(cells), rule, field));
   }
   // a row's parent and order key are one place (rules/place.ts): the key shown is one the parent's write set or had seen
   if (out.has("parent") && out.has("sort")) out.set("sort", placedSort(out.get("parent"), out.get("sort")!));
@@ -245,7 +245,7 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
     // a table's rule (later-wins) settles the heads of one generation, never a write of one generation against another's: the earlier ones are set apart, all of them
     const cells = [...(incoming.own.get(f) ?? []), ...(local?.own.get(f) ?? [])].filter((c) => !now.ended(f, c));
     const kept = cells.filter((c) => !now.older(c)), earlier = cells.filter((c) => now.older(c));
-    if (kept.length) mergedOwn.set(f, settleHeads(maximalHeads(kept), ruleOfField(rule, f)));
+    if (kept.length) mergedOwn.set(f, keptHeads(maximalHeads(kept), rule, f));
     if (earlier.length) olderOwn.set(f, earlier);
   }
   // the writes of earlier generations nothing ended: each field's rescue. An earlier creation that nothing ended gave its fields their values (the creation's
@@ -283,7 +283,9 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
     // a winner without a value changes nothing anyone sees (round 8, point 3): no event says it was taken
     if (unit[0]!.valueless) continue;
     // what the bundle brought of the generation shown (a write of another generation it carries, a rescue kept beside, changes nothing anyone sees)
-    const r = describeUnitChange(before.get(f), unit, (incoming.own.get(f) ?? []).filter((c) => now.current(c)));
+    // told from what the field shows (a unit that stores every head, unit.ts keptHeads, shows the rule's winner)
+    const shown = (u: Unit | undefined) => u && settleHeads(u, ruleOfField(rule, f));
+    const r = describeUnitChange(shown(before.get(f)), shown(unit)!, (incoming.own.get(f) ?? []).filter((c) => now.current(c)));
     if (r.outcome !== "same" || r.write || r.losers.length) events.push({ field: f, result: r });
   }
   const existedBefore = !!nowBefore?.exists;
@@ -299,7 +301,7 @@ export function mergeRow(local: RowState | undefined, incoming: RowState, rule: 
     for (const f of [...names].sort(SORT)) {
       const derived: Cell[] = [];
       for (const h of dying) { const v = creationValueOf(h, f); if (v !== undefined && !(hung && now.ended(f, h))) derived.push({ stamp: h.stamp, saw: {}, deleted: false, value: v, ...gensOf(h) }); }
-      const cells = derived.length ? settleHeads(maximalHeads([...derived, ...(mergedOwn.get(f) ?? [])]), ruleOfField(rule, f)) : mergedOwn.get(f);
+      const cells = derived.length ? keptHeads(maximalHeads([...derived, ...(mergedOwn.get(f) ?? [])]), rule, f) : mergedOwn.get(f);
       if (cells?.length) leftOver.push({ field: f, cells: [...cells] });
     }
   }

@@ -2,6 +2,7 @@
 // Read by services/stampedSnapshot.ts (export), spine/stampedImport.ts (import) and the digest below, so a column or a rule is
 // named once. Every function that queries runs inside the caller's transaction (kysely `db` shares it).
 
+import type { HistoryItem } from "./historyLayer.js";
 import type { OuterSealing } from "./spaceSealing.js";
 import { sql } from "kysely";
 import { inTransaction } from "../db.js";
@@ -38,8 +39,8 @@ const emptiedCache = new Map<string, Set<string>>();
 /**
  * The `deferred` columns of `spec.table` a row is written WITHOUT, until every row is in: only those a foreign key checks, which would refuse an id whose row comes
  * later. A deferred column with no foreign key (content_nodes.parent_id since migration 265: it keeps the id as written, whether or not that row is here) is
- * written as carried: its empty value is a real one (a parent's: the top), and a row standing there for a moment meets the unique keys of the rows that are
- * there (two tags of one name under different parents met under none: content_nodes_class_tag_workspace_parent_title_uq). Its `refs` item or its
+ * written as carried: its empty value is a real one (a parent's: the top), and a row standing there for a moment would meet the unique keys and the
+ * views of the rows that are there (two tags of one name under different parents would stand at the top together). Its `refs` item or its
  * unit still writes it once every row is in, as before: what a deferred column ends with does not change, nor what travels.
  */
 export async function columnsEmptyUntilAllIn(spec: SnapshotSpec): Promise<Set<string>> {
@@ -246,8 +247,8 @@ export type SnapshotItem =
   | { kind: "refs"; table: string; key: Record<string, unknown>; values: Record<string, unknown> };
 
 export type StampedPage = {
-  /** `rows` is done; `history` and `blobs` are in the format so a later stage needs no new page shape, and are refused until then. */
-  layer: "rows" | "history" | "blobs";
+  /** The rows. The history part of a snapshot (layers `blobs` and `history`) has pages of its own: spine/historyLayer.ts HistoryPage. */
+  layer: "rows";
   /** SYNC_DATA_SHAPE_VERSION of the node that made the page (spine/syncDataShape.ts): another version is refused. */
   dataShape: number;
   page: number;
@@ -304,9 +305,11 @@ type ChangeBundleHeader = {
   /** How many pages the bundle has. */
   pages: number;
 };
-export type ChangeBundlePage = ChangeBundleHeader & { page: number; items: BundleItem[] };
+/** `history`: the versions the receiver lacks by the history label's numbers, with their content (spine/historyLayer.ts readBundleHistory): texts whole, a drawing's
+ *  earlier value whole or as its manifest (its chunks are fetched by hash). Every page has the list, empty or not (data shape 12). */
+export type ChangeBundlePage = ChangeBundleHeader & { page: number; items: BundleItem[]; history: HistoryItem[] };
 /** The pages of one bundle, put together (spine/stampedBundle.ts `bundleOf`). */
-export type ChangeBundle = ChangeBundleHeader & { items: BundleItem[] };
+export type ChangeBundle = ChangeBundleHeader & { items: BundleItem[]; history: HistoryItem[] };
 
 // `kept` of a `*` stamp is this node's own and not sent (a row's values say its units)
 const STAMP_COLUMNS = `s.table_name AS label, s.row_key AS "rowKey", s.field, s.origin, s.seq::float8 AS seq, s.hlc_wall::float8 AS wall,
@@ -389,42 +392,71 @@ export async function computeSnapshotDigest(workspaceId: string, scopeOf: ScopeF
   if (!inTransaction()) throw new Error("computeSnapshotDigest must run inside a transaction");
   await snapshotRows(`SELECT set_config('TimeZone', 'UTC', true)`);
   const out: TableDigest[] = [];
+  const hashed = (q: DigestQuery) => snapshotRows<{ n: number; agg: string }>(
+    `SELECT count(*)::int AS n, COALESCE(string_agg(encode(sha256(convert_to(r.x, 'UTF8')), 'hex'), ',' ORDER BY r.k COLLATE "C"), '') AS agg FROM (${q.text}) r`, q.params);
   for (const spec of SNAPSHOT_SPECS) {
-    const params: unknown[] = [workspaceId];
-    const scope = scopeOf(params);
-    const cols = await carriedColumns(spec);
-    const rows = (await snapshotRows<{ n: number; agg: string }>(
-      `SELECT count(*)::int AS n, COALESCE(string_agg(r.h, ',' ORDER BY r.k COLLATE "C"), '') AS agg FROM (
-         SELECT concat_ws(chr(31), ${spec.order.join(", ")}) AS k, encode(sha256(convert_to((${valueSql(spec, cols, scope, derived[spec.table])})::text, 'UTF8')), 'hex') AS h
-           FROM ${quote(spec.table)} t WHERE ${spec.where(scope)}) r`, params)).rows[0]!;
+    const parts = await digestQueries(spec, workspaceId, scopeOf, derived);
+    const rows = (await hashed(parts.rows)).rows[0]!;
     let stamps = 0;
     let stampAgg = "";
-    for (const def of spec.stamps ?? []) {
-      const sp: unknown[] = [workspaceId];
-      const sscope = scopeOf(sp);
-      const label = `$${sp.push(def.label)}`;
-      const when = def.when ? `(${def.when})` : "true";
-      // The row keys of this kind are worked out once (a hash to look each stamp up in), not once per stamp.
-      const r = (await snapshotRows<{ n: number; agg: string }>(
-        `WITH inscope AS MATERIALIZED (SELECT ${def.rowKey} AS k FROM ${quote(spec.table)} t WHERE (${spec.where(sscope)}) AND ${when}),
-              every AS MATERIALIZED (SELECT ${def.rowKey} AS k FROM ${quote(spec.table)} t WHERE ${when})
-         SELECT count(*)::int AS n, COALESCE(string_agg(r.h, ',' ORDER BY r.k COLLATE "C"), '') AS agg FROM (
-           SELECT concat_ws(chr(31), s.table_name, s.row_key, s.field) AS k,
-                  encode(sha256(convert_to(concat_ws(chr(31), s.table_name, s.row_key, s.field, s.origin, s.seq, s.hlc_wall, s.hlc_counter,
-                    COALESCE(s.author, '~'), COALESCE(s.device::text, '~'), s.deleted, s.saw::text, COALESCE(s.meta::text, '~'), COALESCE(s.parts::text, '~'), s.gen, COALESCE(s.gen_other::text, '~'),
-                    COALESCE((SELECT string_agg(concat_ws(chr(30), h.origin, h.seq, h.content_hash, h.hlc_wall, h.hlc_counter, COALESCE(h.author, '~'), COALESCE(h.device::text, '~'), h.deleted,
-                                                      h.saw::text, COALESCE(h.meta::text, '~'), COALESCE(h.value, '~'), COALESCE(h.parts::text, '~'), h.gen, COALESCE(h.gen_other::text, '~')), chr(29) ORDER BY h.origin COLLATE "C", h.seq, h.content_hash)
-                                FROM sync_stamp_heads h WHERE h.workspace_id = s.workspace_id AND h.table_name = s.table_name AND h.row_key = s.row_key AND h.field = s.field), '~')), 'UTF8')), 'hex') AS h
-             FROM sync_stamps s
-            WHERE s.workspace_id = $1 AND s.table_name = ${label} AND ${stampMayLeaveSql()}
-              AND (EXISTS (SELECT 1 FROM inscope i WHERE i.k = s.row_key)
-                   OR (NOT EXISTS (SELECT 1 FROM every e WHERE e.k = s.row_key) AND NOT ${goneOutOfScopeSql(def.label, "s.row_key", sscope)}))) r`, sp)).rows[0]!;
+    for (const kind of parts.stamps) {
+      const r = (await hashed(kind.query)).rows[0]!;
       stamps += r.n;
-      stampAgg += `${def.label}=${r.agg};`;
+      stampAgg += `${kind.label}=${r.agg};`;
     }
     out.push({ table: spec.table, rows: rows.n, rowsHash: hashOf(rows.agg), stamps, stampsHash: hashOf(stampAgg) });
   }
   return out;
+}
+
+/** What the digest hashes, entry by entry: per table, each row's key and the text hashed for it, and each stamp's (label, row key, field) and its text. For a
+ *  check that has to say WHICH rows differ (scripts/join-dry-run.sh, packages/backend/scripts/joinDryRun.ts), never for the wire: the texts are the rows' content. Same rules as computeSnapshotDigest. */
+export async function snapshotDigestEntries(workspaceId: string, scopeOf: ScopeFactory, derived: DerivedColumns = {}): Promise<{ table: string; rows: Map<string, string>; stamps: Map<string, string> }[]> {
+  if (!inTransaction()) throw new Error("snapshotDigestEntries must run inside a transaction");
+  await snapshotRows(`SELECT set_config('TimeZone', 'UTC', true)`);
+  const entries = async (q: DigestQuery) => new Map((await snapshotRows<{ k: string; x: string }>(`SELECT r.k, r.x FROM (${q.text}) r`, q.params)).rows.map((r) => [r.k, r.x] as const));
+  const out: { table: string; rows: Map<string, string>; stamps: Map<string, string> }[] = [];
+  for (const spec of SNAPSHOT_SPECS) {
+    const parts = await digestQueries(spec, workspaceId, scopeOf, derived);
+    const stamps = new Map<string, string>();
+    for (const kind of parts.stamps) for (const [k, x] of await entries(kind.query)) stamps.set(k, x);
+    out.push({ table: spec.table, rows: await entries(parts.rows), stamps });
+  }
+  return out;
+}
+
+type DigestQuery = { text: string; params: unknown[] };
+
+/** The digest's queries of one table: each gives `k` (the entry's key, compared bytewise) and `x` (the text that is hashed), one per row in scope and one per stamp
+ *  kind. Timestamps come out as text in the transaction's time zone (the callers set UTC). */
+async function digestQueries(spec: SnapshotSpec, workspaceId: string, scopeOf: ScopeFactory, derived: DerivedColumns): Promise<{ rows: DigestQuery; stamps: { label: string; query: DigestQuery }[] }> {
+  const params: unknown[] = [workspaceId];
+  const scope = scopeOf(params);
+  const cols = await carriedColumns(spec);
+  const rows = {
+    text: `SELECT concat_ws(chr(31), ${spec.order.join(", ")}) AS k, (${valueSql(spec, cols, scope, derived[spec.table])})::text AS x
+             FROM ${quote(spec.table)} t WHERE ${spec.where(scope)}`, params };
+  const stamps = (spec.stamps ?? []).map((def) => {
+    const sp: unknown[] = [workspaceId];
+    const sscope = scopeOf(sp);
+    const label = `$${sp.push(def.label)}`;
+    const when = def.when ? `(${def.when})` : "true";
+    // The row keys of this kind are worked out once (a hash to look each stamp up in), not once per stamp.
+    const text = `WITH inscope AS MATERIALIZED (SELECT ${def.rowKey} AS k FROM ${quote(spec.table)} t WHERE (${spec.where(sscope)}) AND ${when}),
+              every AS MATERIALIZED (SELECT ${def.rowKey} AS k FROM ${quote(spec.table)} t WHERE ${when})
+           SELECT concat_ws(chr(31), s.table_name, s.row_key, s.field) AS k,
+                  concat_ws(chr(31), s.table_name, s.row_key, s.field, s.origin, s.seq, s.hlc_wall, s.hlc_counter,
+                    COALESCE(s.author, '~'), COALESCE(s.device::text, '~'), s.deleted, s.saw::text, COALESCE(s.meta::text, '~'), COALESCE(s.parts::text, '~'), s.gen, COALESCE(s.gen_other::text, '~'),
+                    COALESCE((SELECT string_agg(concat_ws(chr(30), h.origin, h.seq, h.content_hash, h.hlc_wall, h.hlc_counter, COALESCE(h.author, '~'), COALESCE(h.device::text, '~'), h.deleted,
+                                                      h.saw::text, COALESCE(h.meta::text, '~'), COALESCE(h.value, '~'), COALESCE(h.parts::text, '~'), h.gen, COALESCE(h.gen_other::text, '~')), chr(29) ORDER BY h.origin COLLATE "C", h.seq, h.content_hash)
+                                FROM sync_stamp_heads h WHERE h.workspace_id = s.workspace_id AND h.table_name = s.table_name AND h.row_key = s.row_key AND h.field = s.field), '~')) AS x
+             FROM sync_stamps s
+            WHERE s.workspace_id = $1 AND s.table_name = ${label} AND ${stampMayLeaveSql()}
+              AND (EXISTS (SELECT 1 FROM inscope i WHERE i.k = s.row_key)
+                   OR (NOT EXISTS (SELECT 1 FROM every e WHERE e.k = s.row_key) AND NOT ${goneOutOfScopeSql(def.label, "s.row_key", sscope)}))`;
+    return { label: def.label, query: { text, params: sp } };
+  });
+  return { rows, stamps };
 }
 
 export type DigestDifference = { table: string; what: "rows" | "stamps"; sourceCount: number; receiverCount: number; countDifference: number; sameCount: boolean };

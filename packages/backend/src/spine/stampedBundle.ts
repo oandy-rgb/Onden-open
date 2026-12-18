@@ -21,6 +21,12 @@
 // (the caller's withActorReadSnapshot, services/stampedBundle.ts). Reading the cut in another statement than the stamps would break this, in the dangerous order: stamps first, then a cut that a later commit moved.
 // The read takes no lock of its own (a read must not make writers wait); the guard is the single snapshot, and the test fails when it is taken away.
 //
+// THE VERSIONS (history-replication proposal §3.2–§3.4, data shape 12). After the rows, in the same snapshot, every page's `history` carries the versions the receiver
+// lacks by the HISTORY LABEL (`note_versions` of a Have: one number per origin, never moved with the others, spine/historyLayer.ts): a version is sent when one of its
+// positions is above what the receiver holds of that origin and at most what the sender holds, with its content (a drawing's earlier value as its manifest; its chunks
+// are fetched by hash afterwards). A note whose row is new to the receiver brings every version of it. The sender's history number of another origin never passes a
+// version it is still waiting for the content of.
+//
 // WHO MAY ASK. services/stampedBundle.ts: a person who owns the workspace, and the rows are those the owner's snapshot carries. That the asker is a node this workspace admitted
 // (sync_origins) is for the transport, a later batch. stampedMergeCallers.guard.test.ts lists the callers: none in the product yet.
 // The structure log never leaves a device and is not read here (stampedBundle.guard.test.ts).
@@ -31,6 +37,7 @@ import { SYNC_DATA_SHAPE_VERSION } from "./syncDataShape.js";
 import { carriedKeys, readCarriedRows, readStampsOf, snapshotRows, type BundleItem, type ChangeBundle, type ChangeBundlePage, type ScopeFactory } from "./snapshotSql.js";
 import { goneOutOfScopeSql, wholeWorkspace } from "./snapshotTables.js";
 import { CARRIED_LABELS, GENESIS_STAMP_ORIGIN, UNIT_SOURCES, labelsOf, quote, rowMatchOf, unitTextsSql } from "./stampedMerge/index.js";
+import { HISTORY_LABEL, heldHistory, readBundleHistory, waitingFloor, type HistoryItem } from "./historyLayer.js";
 
 /** What a bundle speaks about: every label in CARRIED_LABELS, read at one cut. */
 export const BUNDLE_SCOPE = "stamped" as const;
@@ -59,7 +66,12 @@ export { bundleRefused };
 export type Have = Readonly<Record<string, Readonly<Record<string, number>>>>;
 type MutableHave = Record<string, Record<string, number>>;
 
-/** `have` as a Have, checked: an object of carried labels, each an object of origins and whole numbers ≥ 0. The form before data shape 6 (one number per origin) is refused
+/** The labels a Have may name: every carried label, and the history label (spine/historyLayer.ts HISTORY_LABEL: a note's versions, data shape 12), whose numbers move
+ *  on their own rule (they follow the versions' content, history-replication proposal §3.3) and are never written with the others (haveOfAll leaves it out). */
+const HAVE_LABELS: readonly string[] = [...CARRIED_LABELS, HISTORY_LABEL];
+export { HISTORY_LABEL };
+
+/** `have` as a Have, checked: an object of labels (HAVE_LABELS), each an object of origins and whole numbers ≥ 0. The form before data shape 6 (one number per origin) is refused
  *  with its own code, never read as labels (`bundle_have_per_origin`); anything else is `bundle_bad_have`. */
 export function normalizeHave(have: unknown): MutableHave {
   const bad = (why: string) => bundleRefused("bundle_bad_have", `what the receiver holds is an object of carried labels, each an object of origins and whole numbers (${why})`, 400);
@@ -67,7 +79,7 @@ export function normalizeHave(have: unknown): MutableHave {
   const out: MutableHave = {};
   for (const [label, of] of Object.entries(have)) {
     if (typeof of === "number") throw bundleRefused("bundle_have_per_origin", "what the receiver holds is per label since data shape 6, not one number per origin: the older node has to be upgraded first", 400);
-    if (!CARRIED_LABELS.includes(label)) throw bad("a label a bundle does not carry");
+    if (!HAVE_LABELS.includes(label)) throw bad("a label a bundle does not carry");
     if (of === null || typeof of !== "object" || Array.isArray(of)) throw bad("a label that is not an object");
     const per: Record<string, number> = {};
     for (const [origin, n] of Object.entries(of)) {
@@ -102,7 +114,21 @@ export async function readHave(workspaceId: string): Promise<MutableHave> {
     `SELECT n.node_id, c.next_seq::text FROM sync_node n LEFT JOIN sync_clock c ON c.workspace_id = $1 WHERE n.singleton`, [workspaceId])).rows[0];
   if (!own) throw new Error("this database has no node id yet");
   const rows = (await snapshotRows<{ origin: string; have: Record<string, number> }>(`SELECT origin, have FROM sync_origins WHERE workspace_id = $1`, [workspaceId])).rows;
-  return haveOfRows(rows, { node: own.node_id, cut: Number(own.next_seq ?? 1) - 1 });
+  const cut = Number(own.next_seq ?? 1) - 1;
+  return { ...haveOfRows(rows, { node: own.node_id, cut }), [HISTORY_LABEL]: await historyHeldOf(workspaceId, rows, { node: own.node_id, cut }) };
+}
+
+/**
+ * What this node holds of each origin's versions (the history label, proposal §3.3): THE ONE RULE for what a request says (readHave), what a bundle says its sender
+ * holds (readBundlePages) and what a receiver checks a bundle against (spine/stampedImport.ts checkBundleAgainstNode). Its own origin up to its last number (a version of
+ * its own is minted with its content, migration 220's commit check); every other origin as far as it wrote (sync_origins.have's history label; absent: 0, also on a
+ * node that joined before data shape 22, so its first bundle asks for every version again). A former id of this node (a `self-restore` row) is one of those rows:
+ * its history label is written when it is made (sync_renew_node_id, migration 313) and never read from its other labels, which grow when others send back rows of that
+ * id (heldOfFormer is about rows). Never past a version that is still waiting for its content (historyLayer.ts heldHistory).
+ */
+export async function historyHeldOf(workspaceId: string, rows: readonly { origin: string; have: Readonly<Record<string, number>> }[], own: { node: string; cut: number }): Promise<Record<string, number>> {
+  const stored = Object.fromEntries(rows.map((r) => [r.origin, r.have[HISTORY_LABEL] ?? 0]));
+  return { ...heldHistory(stored, await waitingFloor(workspaceId)), [own.node]: own.cut };
 }
 
 /**
@@ -123,7 +149,7 @@ export async function formerIdsOf(workspaceId: string): Promise<Record<string, n
     `SELECT origin, have FROM sync_origins WHERE workspace_id = $1 AND vouched_by = 'self-restore' ORDER BY origin`, [workspaceId])).rows;
   return Object.fromEntries(rows.map((r) => [r.origin, heldOfFormer(r.have)]));
 }
-/** The `sync_origins.have` of an origin held up to `n` for every label a bundle carries. */
+/** The `sync_origins.have` of an origin held up to `n` for every label a bundle carries (the stamped ones: never the history label, whose number follows the versions). */
 export const haveOfAll = (n: number): Record<string, number> => Object.fromEntries(CARRIED_LABELS.map((l) => [l, n]));
 
 /** How many other origins a snapshot may name besides its source and its former ids (StampedPage.brought): one per device that sent the source writes, and one more
@@ -163,7 +189,7 @@ async function rowsPresent(src: (typeof UNIT_SOURCES)[number], workspaceId: stri
   return new Set((await snapshotRows<{ id: string }>(`SELECT ${m.idSql("t")} AS id FROM "${src.table}" t WHERE ${m.match("t", params)} AND ${m.workspace("t", "$1")}`, params)).rows.map((r) => r.id));
 }
 
-const sizeOf = (item: BundleItem) => new TextEncoder().encode(JSON.stringify(item)).length;
+const sizeOf = (item: BundleItem | HistoryItem) => new TextEncoder().encode(JSON.stringify(item)).length;
 
 /**
  * Every stamp of `workspaceId`'s content_nodes units that the receiver (holding `have`) does not have, as pages of one bundle. At least one page, even when nothing is new: it says what
@@ -196,16 +222,17 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
     const origins = (await snapshotRows<{ origin: string; have: Record<string, number> }>(`SELECT origin, have FROM sync_origins WHERE workspace_id = $1`, [workspaceId])).rows;
     // the receiver holds more of THIS node than it ever made: this node was restored from an older copy and has written the same numbers again with other content. Nothing it sends can be told from news; it must not send (the way out is a new node id, a later batch)
     if (Object.keys(base).some((label) => (haveAt(base, label, node) ?? 0) > cut)) throw bundleRefused("bundle_sender_restored", "the receiver holds writes of this node that this node never made: it was restored from an older copy");
-    const holds = haveOfRows(origins, { node, cut });
+    const holds: MutableHave = { ...haveOfRows(origins, { node, cut }), [HISTORY_LABEL]: await historyHeldOf(workspaceId, origins, { node, cut }) };
     /** per label and origin, the first write of it this bundle withholds (its row is outside the reader's scope) */
     const withheld: MutableHave = {};
     await options.afterCut?.();
 
     const pages: ChangeBundlePage[] = [];
     let items: BundleItem[] = [];
+    let history: HistoryItem[] = [];
     let bytes = 0;
     const header = { layer: "changes" as const, dataShape: SYNC_DATA_SHAPE_VERSION, workspaceId, scope: BUNDLE_SCOPE, sender: node, cut, base, upTo: holds, holds, sealing: await sealedSpacesOf(workspaceId), realign };
-    const flush = () => { if (items.length) { pages.push({ ...header, pages: 0, page: pages.length + 1, items }); items = []; bytes = 0; } };
+    const flush = () => { if (items.length || history.length) { pages.push({ ...header, pages: 0, page: pages.length + 1, items, history }); items = []; history = []; bytes = 0; } };
     /** per label and origin, the largest number among the stamps and heads the bundle sends: a node can hold writes of an origin past its `have` of it (a bundle it took stopped
      *  its `upTo` below a write it withheld, I5, and still carried the later ones), and it sends what it holds, so `holds` covers them (or the next node refuses its
      *  bundle for ever: bundle_stamp_beyond_cut; found by stampedSawThreeNodes.integration.test.ts, three nodes relaying). `upTo` stays what is held without a gap. */
@@ -219,6 +246,8 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
       items.push(item); bytes += sizeOf(item); if (bytes >= budget) flush();
     };
 
+    /** the notes whose row this bundle sends: the bases their body heads name go with them (spine/historyLayer.ts THE BASES) */
+    const notesSent: string[] = [];
     for (const src of UNIT_SOURCES) {
       const labels = labelsOf(src);
       // the rows of this table that have at least one stamp (of the row or of a key of its JSON columns) the receiver does not hold: found in ONE pass over the
@@ -250,7 +279,10 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
         for (const key of keys) {
           const own = byRow.get(key) ?? [];
           const row = rows.get(key);
-          if (row) add({ kind: "row", table: src.label, values: row.v, stamps: own, texts: row.texts });
+          if (row) {
+            add({ kind: "row", table: src.label, values: row.v, stamps: own, texts: row.texts });
+            if (src.table === "content_nodes") notesSent.push(key);
+          }
           else if (present.has(key)) {
             if (carriable.has(key)) withhold(own);
           } else if (goneOut.has(key)) {
@@ -266,8 +298,17 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
         }
       }
     }
+    // the versions the receiver lacks by the history label, after the rows (spine/historyLayer.ts): in this same snapshot, so with this same cut
+    // A history item that would take its page past the budget starts the next page (a text of a note may be millions of characters): a page is at most the budget, or
+    // one item alone, so the receiver's inbox limit per page (stampedInbox.ts INBOX_LIMITS, twice the budget) holds for any text a note may have
+    const versions = await readBundleHistory(workspaceId, scopeOf, { base: base[HISTORY_LABEL] ?? {}, holds: holds[HISTORY_LABEL]! }, (item) => {
+      const size = sizeOf(item);
+      if (bytes + size > budget) flush();
+      history.push(item); bytes += size;
+    }, notesSent);
+    if (Object.keys(versions.withheld).length) withheld[HISTORY_LABEL] = versions.withheld;
     flush();
-    if (pages.length === 0) pages.push({ ...header, pages: 0, page: 1, items: [] });
+    if (pages.length === 0) pages.push({ ...header, pages: 0, page: 1, items: [], history: [] });
     // what the receiver holds after the bundle: never past a write it withheld (I5), label by label (a write withheld in one table does not hold the others back)
     const receiverHolds = Object.fromEntries(Object.entries(holds).map(([label, of]) => [label,
       Object.fromEntries(Object.entries(of).map(([o, n]) => { const w = haveAt(withheld, label, o); return [o, w === undefined ? n : Math.min(n, w - 1)]; }))]));
@@ -337,17 +378,19 @@ export async function realignExtrasMade(workspaceId: string, extras: Readonly<Re
 export function bundleOf(pages: readonly ChangeBundlePage[]): ChangeBundle {
   const first = pages[0];
   if (!first) throw bundleRefused("bundle_no_pages", "a bundle has at least one page", 422);
-  const { page: _page, items: _items, ...header } = first;
+  const { page: _page, items: _items, history: _history, ...header } = first;
   const seen = new Set<number>();
   const text = JSON.stringify(header);
   for (const p of pages) {
-    const { page, items: _i, ...h } = p;
+    const { page, items: _i, history, ...h } = p;
+    if (!Array.isArray(history)) throw bundleRefused("bundle_malformed", "every page of a bundle has its list of versions (data shape 12)", 422);
     if (JSON.stringify(h) !== text) throw bundleRefused("bundle_pages_differ", "the pages are not of one bundle", 422);
     if (!Number.isInteger(page) || page < 1 || page > header.pages || seen.has(page)) throw bundleRefused("bundle_pages_differ", "a page number is missing or twice", 422);
     seen.add(page);
   }
   if (seen.size !== header.pages) throw bundleRefused("bundle_page_missing", "a page of the bundle did not arrive", 409);
-  return { ...header, items: [...pages].sort((a, b) => a.page - b.page).flatMap((p) => p.items) };
+  const ordered = [...pages].sort((a, b) => a.page - b.page);
+  return { ...header, items: ordered.flatMap((p) => p.items), history: ordered.flatMap((p) => p.history) };
 }
 
 /**

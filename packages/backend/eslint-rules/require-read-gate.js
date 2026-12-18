@@ -37,7 +37,6 @@ import { kyselyReadsTable, kyselyReadsWatchedTable } from "./kyselyCalls.js";
 
 // relative path → primitive regex the file MUST reference (serving reads)
 const GATED = {
-  "services/noteRescues.ts": /readableSpaceScopeSql/, // the rescue list of notes deleted for good: a row is served only when its space is one the reader may read (SQL scope); the tag lookup of 「存成新筆記」 is scoped by readableScopeSql
   "services/peerRejoin.ts": /readableScopeSql/, // the list of notes kept before a computer joins again, and the differences shown after: the owner's notes with their text, read through the reader's scope in SQL (readableScopeSql)
   "services/agentTools/readableNote.ts": /readableAmong/,   // the lookup by id or slug: read access decides before a row is picked
   "services/agentTools/listChildren.ts": /readableAmong/,   // children of a readable note/space, ids re-checked before they leave
@@ -153,6 +152,7 @@ const INTERNAL = {
   "services/nodeAttributes.ts": "attribute projection keyed by a node_id the caller already gated",
   "services/templateExpander.ts": "template-child resolution on the write path",
   "services/tagHierarchy.ts": "tag-tree ancestor/descendant traversal (vocabulary infra)",
+  "services/tagShownNames.ts": "tag names (global vocabulary, as services/tagHierarchy.ts): which live tag of a name two share is shown as \"name (2)\"; its callers serve a name only where they already serve the tag",
   "services/blockChildNote.ts": "write path: reads the note under the event lock after write_node, and the notes whose links it rewrites (each rewritten only after write_node on it; their text is spliced, never served); a note is named in a refusal only after canReadNode, the rest are counted",
   "services/blockNodes.ts": "save path: tag names in a note's {…} → class_tag ids; served block rows are only for notes the caller already read-filtered",
   "services/blockMarkerRepair.ts": "system job: reads hidden block nodes and their note body to put a split marker back; serves nothing to an actor",

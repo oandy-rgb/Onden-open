@@ -109,7 +109,7 @@ function firstRootId(pages: StampedPage[]): string {
   throw new Error("no Root note");
 }
 
-type Case = { name: string; direct?: boolean; pages: StampedPage[]; summary: { source: string; former: Record<string, number>; brought: Record<string, Record<string, number>>; cut: number; pages: number; digest: TableDigest[] } };
+type Case = { name: string; direct?: boolean; pages: StampedPage[]; summary: { source: string; former: Record<string, number>; brought: Record<string, Record<string, number>>; cut: number; pages: number; digest: TableDigest[]; bases: string[] } };
 
 async function refuseHalf(from: string, out: string): Promise<void> {
   await start();

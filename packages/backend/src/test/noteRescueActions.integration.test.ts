@@ -7,9 +7,9 @@
 //     nodes and they hold the same stamps (the set-aside travels as N's `*dismissed`, data shape 23);
 //   - 「不要了」 on A: the list is empty on both, and the rescued text is kept on neither (the local clean-up stores only what nothing ended);
 //   - the door refuses a set-aside that is not in its form (bundle_malformed), before anything is written;
-//   - who may act: a person who cannot read N's space does not see the row and gets 404 on both actions; one who may edit the space but not manage it sees
-//     the row and is refused both (setting writes aside cannot be undone, so it needs what the delete needed); a temporary session is refused; none of them
-//     writes anything;
+//   - who may act: a person who cannot read N's space does not see the row and gets 404 on every action (「放回那天的日記」 too); one who may edit the space
+//     but not manage it sees the row and is refused every action (setting writes aside cannot be undone, so it needs what the delete needed); a temporary
+//     session is refused; none of them writes anything;
 //   - two 「存成新筆記」 (or 「不要了」) at once: the second reads the row under the event lock, finds it gone and answers 404; one note, one set-aside event.
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 import { randomUUID } from "node:crypto";
@@ -140,17 +140,21 @@ describe.skipIf(!isTestDatabase())("the rescue list's actions on the database", 
       const asWho = async (who: ActorCtx) => {
         const call = makeCaller(who);
         const rows = await call("GET", "/api/history/rescues").then((r: { rows: Row[] }) => r.rows.length, (e: Error) => statusOf(e.message));
-        return { rows, save: statusOf(await outcome(call("POST", `/api/history/rescues/${N}/save`, SAVE_BODY))), dismiss: statusOf(await outcome(call("POST", `/api/history/rescues/${N}/dismiss`))) };
+        return {
+          rows, save: statusOf(await outcome(call("POST", `/api/history/rescues/${N}/save`, SAVE_BODY))), dismiss: statusOf(await outcome(call("POST", `/api/history/rescues/${N}/dismiss`))),
+          putBack: statusOf(await outcome(call("POST", `/api/history/rescues/${N}/put-back-into-day`))),
+        };
       };
       const outsider = await asWho(await person("Outsider", null));
       const editor = await asWho(await person("Editor", "edit"));
       const session = await asWho({ id: sessionActor, name: "session", type: "session" });
       throw new Seen({ outsider, editor, session, written: await written(a.ws) });
     }).then(() => { throw new Error("rolled back"); }, (e: unknown) => { if (e instanceof Seen) return e.value; throw e; }));
-    expect(seen.outsider, "cannot read the space: no row, 404 on both").toEqual({ rows: 0, save: "404", dismiss: "404" });
-    expect(seen.editor, "may edit, not manage: sees the row, refused both").toEqual({ rows: 1, save: "403", dismiss: "403" });
+    expect(seen.outsider, "cannot read the space: no row, 404 on every action").toEqual({ rows: 0, save: "404", dismiss: "404", putBack: "404" });
+    expect(seen.editor, "may edit, not manage: sees the row, refused every action (「放回那天的日記」 before it asks which day)").toEqual({ rows: 1, save: "403", dismiss: "403", putBack: "403" });
     expect((seen.session as { save: string }).save, "a temporary session: save refused").toBe("403");
     expect((seen.session as { dismiss: string }).dismiss, "a temporary session: dismiss refused").toBe("403");
+    expect((seen.session as { putBack: string }).putBack, "a temporary session: put-back refused").toBe("403");
     expect(seen.written, "nothing of any of them was written").toEqual(before);
     expect((await listOn(a)).length, "the row is still there for the owner").toBe(1);
   }, 600_000);

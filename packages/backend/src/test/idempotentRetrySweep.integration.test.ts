@@ -75,7 +75,7 @@ const SKIP = (path: string) => path.startsWith("/api/auth") || path === APP_CSP_
 const keyOf = (r: MountedRoute) => `${r.method} ${r.path}`;
 const asList = <T,>(x: T | T[]): T[] => (Array.isArray(x) ? x : [x]);
 /** As the write sweep: these are accepted only where the owner is the only person (crossWorkspaceWriteSweep ONE_PERSON). */
-const ONE_PERSON = ["POST /api/peer/pull", "POST /api/peer/push"];
+const ONE_PERSON = ["POST /api/peer/pull", "POST /api/peer/push", "POST /api/peer/chunks", "POST /api/peer/chunks/give"];
 
 async function sideOf(label: string): Promise<SweepSide> {
   const w = await freshWorkspace(label);

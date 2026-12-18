@@ -9,12 +9,14 @@
 //   have                        what this node holds (the `have` of a request)
 //   bundle {have}               the bundle for a receiver that holds `have`
 //   apply {bundle, aheadMs?}    take a bundle; → {report} or {refused: code}
-//   state                       digest, stamps and heads of the node, as JSON text hashes and the digest
+//   state                       digest, stamps and heads of the node, as JSON text hashes and the digest; `stored`: a hash of the stored form (canonicalStore.ts storedFormOf)
+//   canonical                   storing every unit again as it reads changes nothing (canonicalStore.ts assertCanonicalStore); → {rows, units} or an error
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { getWorkspaceId, migrate } from "../../db.js";
 import { ensureOwnNodeId } from "../../browser/nodeIdentity.js";
-import { capture, buildSourceWorld, fillFrom } from "./stampedWorld.js";
+import { capture, buildSourceWorld, fillFrom, outOfScopeIds } from "./stampedWorld.js";
+import { assertCanonicalStore, storedFormOf } from "./canonicalStore.js";
 import { markIfOtherProcess } from "./stampedEnding.js";
 import { admit, bundleFor, makeRng, markWorld, peerOf, peerStateOf, take, withClockAhead, writeFor, type Peer } from "./stampedBundleWorld.js";
 import { readHave } from "../../spine/stampedBundle.js";
@@ -81,7 +83,11 @@ const commands: Record<string, (args: any) => Promise<unknown>> = {
   },
   async state() {
     const s = await peerStateOf(me!);
-    return { digest: s.digest, stamps: hash(s.stamps), heads: hash(s.heads), conflicts: s.conflicts.length, ws: await getWorkspaceId() };
+    const stored = await storedFormOf(me!, new Set(await outOfScopeIds(null, me!)));
+    return { digest: s.digest, stamps: hash(s.stamps), heads: hash(s.heads), stored: hash(stored), conflicts: s.conflicts.length, ws: await getWorkspaceId() };
+  },
+  async canonical() {
+    return assertCanonicalStore(me!);
   },
 };
 void admit; void bundleFor; void take;

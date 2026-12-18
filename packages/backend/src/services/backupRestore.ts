@@ -91,8 +91,8 @@ import { randomUUID } from "node:crypto";
 import { sha256Hex } from "../utils.js";
 import { attributeValues, encodeValues, isCalendarDay, TASK_STATUSES, isListValue, isMediaId, mediaUrl, isUuid, isSystemAttr, UUID_SOURCE, HANDWRITING_LAYOUT, hasLegacyIds, stripLegacyIds, legacyIdShift } from "@onden/markdown";
 import { isValidOrderKey } from "@onden/markdown/contract";
-import { db } from "../dbKysely.js";
-import { q, withSavepoint } from "../db.js";
+import { db, numberedSql } from "../dbKysely.js";
+import { withSavepoint } from "../db.js";
 import { sql } from "kysely";
 import type { ActorCtx } from "../types.js";
 import { mutate, runCascade, withIdempotencyKey } from "../spine/mutate.js";
@@ -299,14 +299,16 @@ function parentsFirst(items: Item[]): Item[] {
   return out;
 }
 
+const LIVE = sql<boolean>`${sql.raw(liveNodeSql())}`;
+
 async function targetSpace(actor: ActorCtx, workspaceId: string, spaceId: string) {
   // Managing the space is the gate: the owner for a shared space, the person for their own.
   await assertAuthority(actor, { kind: "space", spaceId, need: "manage" });
-  const space = (await q<{ id: string; name: string; kind: string; notes: number }>(
-    `SELECT s.id::text, s.name, s.kind,
-            (SELECT count(*)::int FROM content_nodes n WHERE n.space_id = s.id AND ${liveNodeSql("n")} AND ${notTagNodeSql("n")}) AS notes
-       FROM spaces s WHERE s.id = $1 AND s.workspace_id = $2 AND s.deleted_at IS NULL`, [spaceId, workspaceId],
-  )).rows[0];
+  const space = await db.selectFrom("spaces as s")
+    .select(["s.id", "s.name", "s.kind",
+      sql<number>`(SELECT count(*)::int FROM content_nodes n WHERE n.space_id = s.id AND ${sql.raw(liveNodeSql("n"))} AND ${sql.raw(notTagNodeSql("n"))})`.as("notes")])
+    .where("s.id", "=", spaceId).where("s.workspace_id", "=", workspaceId).where("s.deleted_at", "is", null)
+    .executeTakeFirst();
   if (!space) throw new BackupRestoreRefusal("space_not_found", 404);
   return space;
 }
@@ -372,20 +374,20 @@ async function planRestore(actor: ActorCtx, workspaceId: string, items: Item[], 
   // Which ids are taken, and which of those the restorer may read.
   const taken = new Map<string, { readable: boolean; deleted: boolean; parent_id: string | null; space_id: string | null; title: string; markdown: string; node_type: string }>();
   for (let at = 0; at < items.length; at += BATCH) {
-    const params: unknown[] = [items.slice(at, at + BATCH).map((i) => i.id), workspaceId];
-    const scope = spaceScopeSql(actor, "cn", params);
-    for (const row of (await q<{ id: string; readable: boolean; deleted: boolean; parent_id: string | null; space_id: string | null; title: string; markdown: string; node_type: string }>(
-      `SELECT cn.id::text, (cn.workspace_id = $2 AND ${scope}) AS readable, cn.deleted_at IS NOT NULL AS deleted,
-              cn.parent_id::text, cn.space_id::text, cn.title, cn.markdown, cn.node_type
-         FROM content_nodes cn WHERE cn.id = ANY($1::uuid[])`, params)).rows) {
-      taken.set(row.id, row);
-    }
+    const params: unknown[] = [];
+    const scope = numberedSql<boolean>(spaceScopeSql(actor, "cn", params), params);
+    const rows = await db.selectFrom("content_nodes as cn")
+      .select(["cn.id", sql<boolean>`(cn.workspace_id = ${workspaceId} AND ${scope})`.as("readable"), sql<boolean>`cn.deleted_at IS NOT NULL`.as("deleted"),
+        "cn.parent_id", "cn.space_id", "cn.title", "cn.markdown", "cn.node_type"])
+      .where(sql<boolean>`cn.id = ANY(${items.slice(at, at + BATCH).map((i) => i.id)}::uuid[])`)
+      .execute();
+    for (const row of rows) taken.set(row.id, row as typeof row & { markdown: string });
   }
   const attributesOf = new Map<string, Array<{ key: string; value: string; source: string }>>();
   const liveReadable = [...taken].filter(([, t]) => t.readable && !t.deleted).map(([id]) => id);
   for (let at = 0; at < liveReadable.length; at += BATCH) {
-    for (const row of (await q<{ node_id: string; key: string; value: string; source: string }>(
-      `SELECT node_id::text, key, value, source FROM node_attributes WHERE node_id = ANY($1::uuid[])`, [liveReadable.slice(at, at + BATCH)])).rows) {
+    for (const row of await db.selectFrom("node_attributes").select(["node_id", "key", "value", "source"])
+      .where(sql<boolean>`node_id = ANY(${liveReadable.slice(at, at + BATCH)}::uuid[])`).execute()) {
       attributesOf.set(row.node_id, [...(attributesOf.get(row.node_id) ?? []), row]);
     }
   }
@@ -452,13 +454,16 @@ async function planRestore(actor: ActorCtx, workspaceId: string, items: Item[], 
   const titleClashes: Array<{ id: string; title: string }> = [];
   const keyed = clashCandidates.map((i) => [i, parentKey(i)] as const).filter(([, key]) => key !== null);
   if (keyed.length) {
-    const params: unknown[] = [workspaceId, keyed.map(([i]) => i.title), spaceId, keyed.flatMap(([, key]) => (key === "root" ? [] : [key]))];
+    const params: unknown[] = [];
     const scope = spaceScopeSql(actor, "cn", params);
-    const existing = new Set((await q<{ key: string; title: string }>(
-      `SELECT COALESCE(cn.parent_id::text, 'root') AS key, cn.title FROM content_nodes cn
-        WHERE cn.workspace_id = $1 AND ${liveNodeSql("cn")} AND ${notTagNodeSql("cn")} AND cn.title = ANY($2::text[])
-          AND ((cn.parent_id IS NULL AND cn.space_id = $3::uuid) OR cn.parent_id = ANY($4::uuid[])) AND ${scope}`, params,
-    )).rows.map((r) => `${r.key}\n${r.title}`));
+    const parentIds = keyed.flatMap(([, key]) => (key === "root" ? [] : [key]));
+    const existing = new Set((await db.selectFrom("content_nodes as cn")
+      .select([sql<string>`COALESCE(cn.parent_id::text, 'root')`.as("key"), "cn.title"])
+      .where("cn.workspace_id", "=", workspaceId).where(sql<boolean>`${sql.raw(liveNodeSql("cn"))} AND ${sql.raw(notTagNodeSql("cn"))}`)
+      .where(sql<boolean>`cn.title = ANY(${keyed.map(([i]) => i.title)}::text[])`)
+      .where(sql<boolean>`((cn.parent_id IS NULL AND cn.space_id = ${spaceId}::uuid) OR cn.parent_id = ANY(${parentIds}::uuid[]))`)
+      .where(numberedSql<boolean>(scope, params))
+      .execute()).map((r) => `${r.key}\n${r.title}`));
     for (const [i, key] of keyed) if (existing.has(`${key}\n${i.title}`)) titleClashes.push({ id: i.id, title: i.title });
   }
   // Tags that extended the review tag (at any depth) made their notes cards too.
@@ -801,8 +806,8 @@ async function beginRestore(
       // The job names its event in the transaction that commits it, so a crash
       // right after cannot leave a failed job with no event to undo (a retry
       // would only answer already_restored). No job row: a direct caller.
-      await q(`UPDATE backup_restore_jobs SET event_id = $1::bigint, updated_at = now()
-                WHERE upload_id = $2 AND status = 'running' AND event_id IS NULL`, [eventId, uploadId]);
+      await db.updateTable("backup_restore_jobs").set({ event_id: eventId, updated_at: sql<Date>`now()` })
+        .where("upload_id", "=", uploadId).where("status", "=", "running").where("event_id", "is", null).execute();
       const actor = await resolveCurrentActor(authenticated, workspaceId);
       const space = await targetSpace(actor, workspaceId, spaceId);
       if (mode === "empty" && space.notes > 0) throw new BackupRestoreRefusal("target_not_empty", 409);
@@ -831,8 +836,8 @@ async function beginRestore(
       // Files this restore put on disk are the restorer's uploads until the
       // notes that name them are saved (they claim them: mediaOwners.ts).
       for (const filename of written) {
-        await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, $3) ON CONFLICT (filename) DO NOTHING`,
-          [filename, workspaceId, actor.id]);
+        await db.insertInto("media_uploads").values({ filename, workspace_id: workspaceId, uploader_actor_id: actor.id })
+          .onConflict((oc) => oc.column("filename").doNothing()).execute();
       }
       const ownerless = await ownerlessReferences(workspaceId, items.filter((i) => {
         const kind = plan.notes.get(i.id)?.kind;
@@ -914,8 +919,8 @@ async function restoreTagDefinition(actor: ActorCtx, workspaceId: string, reader
   }
   if (full.tag?.schema && typeof full.tag.schema === "object") {
     const ok = await tryWrite(async () => {
-      const locked = (await q<{ id: string; title: string; tag_schema: Record<string, unknown> | null }>(
-        `SELECT id::text, title, tag_schema FROM content_nodes WHERE id = $1 FOR UPDATE`, [tagId])).rows[0]!;
+      const locked = (await db.selectFrom("content_nodes").select(["id", "title", "tag_schema"]).where("id", "=", tagId).forUpdate()
+        .executeTakeFirst())! as { id: string; title: string; tag_schema: Record<string, unknown> | null };
       // The backed-up schema comes back as it was, field names included
       // (tagWrites FieldNameRule "import").
       const schema = full.tag!.schema as Record<string, unknown>;
@@ -964,24 +969,22 @@ async function restoreTagDefinition(actor: ActorCtx, workspaceId: string, reader
 async function ownerlessReferences(workspaceId: string, mediaIds: string[]): Promise<Map<string, string>> {
   const names = [...new Set(mediaIds)];
   if (!names.length) return new Map();
-  const r = await q<{ name: string; latest: string }>(
-    `WITH files AS (
-       SELECT f.name, lower(f.url) AS url FROM unnest($2::text[], $3::text[]) AS f(name, url)
-        WHERE NOT EXISTS (SELECT 1 FROM media_uploads u WHERE u.workspace_id = $1 AND u.filename = f.name)
-     ), refs AS (
-       SELECT f.name, n.created_at FROM files f
-         JOIN content_nodes n ON n.workspace_id = $1 AND n.markdown IS NOT NULL AND strpos(lower(n.markdown), f.url) > 0
-       UNION ALL
-       SELECT f.name, n.created_at FROM files f
-         JOIN node_attributes na ON na.workspace_id = $1 AND strpos(lower(na.value), f.url) > 0
-         JOIN content_nodes n ON n.id = na.node_id
-       UNION ALL
-       SELECT f.name, n.created_at FROM files f
-         JOIN content_nodes n ON n.workspace_id = $1 AND n.presentation IS NOT NULL AND strpos(lower(n.presentation::text), f.url) > 0
-     )
-     SELECT name, max(created_at)::text AS latest FROM refs GROUP BY name`,
-    [workspaceId, names, names.map(mediaUrl)],
-  );
+  const r = await sql<{ name: string; latest: string }>`
+    WITH files AS (
+      SELECT f.name, lower(f.url) AS url FROM unnest(${names}::text[], ${names.map(mediaUrl)}::text[]) AS f(name, url)
+       WHERE NOT EXISTS (SELECT 1 FROM media_uploads u WHERE u.workspace_id = ${workspaceId} AND u.filename = f.name)
+    ), refs AS (
+      SELECT f.name, n.created_at FROM files f
+        JOIN content_nodes n ON n.workspace_id = ${workspaceId} AND n.markdown IS NOT NULL AND strpos(lower(n.markdown), f.url) > 0
+      UNION ALL
+      SELECT f.name, n.created_at FROM files f
+        JOIN node_attributes na ON na.workspace_id = ${workspaceId} AND strpos(lower(na.value), f.url) > 0
+        JOIN content_nodes n ON n.id = na.node_id
+      UNION ALL
+      SELECT f.name, n.created_at FROM files f
+        JOIN content_nodes n ON n.workspace_id = ${workspaceId} AND n.presentation IS NOT NULL AND strpos(lower(n.presentation::text), f.url) > 0
+    )
+    SELECT name, max(created_at)::text AS latest FROM refs GROUP BY name`.execute(db);
   return new Map(r.rows.map((row) => [row.name, row.latest]));
 }
 
@@ -1071,7 +1074,7 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
         if (!full.anchors?.length) continue;
         // The text as it was restored (links to media may have been rewritten), not the backup's.
         const id = run.createdIds.get(item.id)!;
-        const body = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]?.markdown;
+        const body = (await db.selectFrom("content_nodes").select("markdown").where("id", "=", id).executeTakeFirst())?.markdown;
         if (typeof body === "string") await restoreBackupAnchors(run.workspaceId, id, body, full.anchors);
       }
     });
@@ -1113,7 +1116,8 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
     sectionsLeft.delete(surface);
     await progress("positions", index, boards.length);
     await batch(run, async (actor) => {
-      const kind = (await q<{ node_type: "content" | "canvas" | "class_tag" }>(`SELECT node_type FROM content_nodes WHERE id = $1 AND ${liveNodeSql()} AND node_type IN ('content', 'canvas', 'class_tag')`, [surface])).rows[0]?.node_type;
+      const kind = (await db.selectFrom("content_nodes").select("node_type").where("id", "=", surface).where(LIVE)
+        .where("node_type", "in", ["content", "canvas", "class_tag"]).executeTakeFirst())?.node_type as "content" | "canvas" | "class_tag" | undefined;
       if (!kind) { run.report.skipped.positions += cards.length + sections.length; return; }
       const board = { id: surface, node_type: kind };
       // A card the board does not take where its note is now (a note in 「只有我」 on a board in another space,
@@ -1158,8 +1162,8 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
     await batch(run, async (actor) => {
       for (const item of deleted.slice(at, at + RESTORE_BATCH)) {
         const id = run.createdIds.get(item.id)!;
-        const live = await q(`SELECT 1 FROM content_nodes WHERE id = $1 AND ${liveNodeSql()}`, [id]);
-        if (!live.rows.length) continue;
+        const live = await db.selectFrom("content_nodes").select("id").where("id", "=", id).where(LIVE).executeTakeFirst();
+        if (!live) continue;
         await trashNode(actor, run.workspaceId, id, { uiContext: "backup.restore" });
         run.report.deleted_again++;
       }
@@ -1239,8 +1243,8 @@ async function placeUnderParentNote(run: RestoreRun, actor: ActorCtx, wantParent
  *  restored child or copy: everything lands in the space the person chose. */
 async function placeable(run: RestoreRun, actor: ActorCtx, parentId: string | null): Promise<string | null> {
   if (!parentId) return null;
-  const row = (await q<{ node_type: string; space_id: string | null }>(
-    `SELECT node_type, space_id::text FROM content_nodes WHERE id = $1 AND workspace_id = $2 AND ${liveNodeSql()}`, [parentId, run.workspaceId])).rows[0];
+  const row = await db.selectFrom("content_nodes").select(["node_type", "space_id"])
+    .where("id", "=", parentId).where("workspace_id", "=", run.workspaceId).where(LIVE).executeTakeFirst();
   if (!row || isTag(row) || !run.landing.has(row.space_id ?? "")) return null;
   try {
     return (await canPlaceUnder(actor, run.workspaceId, parentId)) ? parentId : null;
@@ -1289,8 +1293,9 @@ async function restoreNote(run: RestoreRun, actor: ActorCtx, item: Item): Promis
     // field, so a status, a time or a finish the line does not carry comes back too).
     const hostId = createdIds.get(item.parent_id!);
     const full = await reader.readNote(item.id);
-    const derived = hostId && full.task?.line_ref ? (await q<{ task_id: string }>(
-      `SELECT task_id::text FROM block_nodes WHERE note_id = $1 AND block_ref = $2 AND task_id IS NOT NULL`, [hostId, run.anchorRemap.get(`${hostId}:${full.task.line_ref}`) ?? full.task.line_ref])).rows[0]?.task_id : undefined;
+    const derived = hostId && full.task?.line_ref ? (await db.selectFrom("block_nodes").select("task_id")
+      .where("note_id", "=", hostId).where("block_ref", "=", run.anchorRemap.get(`${hostId}:${full.task.line_ref}`) ?? full.task.line_ref).where("task_id", "is not", null)
+      .executeTakeFirst())?.task_id ?? undefined : undefined;
     if (derived) {
       ids.set(item.id, derived);
       report.skipped.attributes += await reconcileTaskFields(actor, workspaceId, derived, full.attributes, tryWrite);
@@ -1416,8 +1421,9 @@ async function restoreOwnContent(run: RestoreRun, actor: ActorCtx, item: Item, a
     const mapped = run.tagIds.get(backupTagId);
     if (mapped) return mapped;
     if (run.itemIds.has(backupTagId)) return null;
-    const live = await q(`SELECT 1 FROM content_nodes WHERE id = $1 AND workspace_id = $2 AND ${liveTagNodeSql()}`, [backupTagId, workspaceId]);
-    return live.rows.length ? backupTagId : null;
+    const live = await db.selectFrom("content_nodes").select("id")
+      .where("id", "=", backupTagId).where("workspace_id", "=", workspaceId).where(sql<boolean>`${sql.raw(liveTagNodeSql())}`).executeTakeFirst();
+    return live ? backupTagId : null;
   };
   for (const backupTagId of full.tags) {
     const tagKind = plan.tags.get(backupTagId)?.kind;
@@ -1453,9 +1459,9 @@ async function restoreOwnContent(run: RestoreRun, actor: ActorCtx, item: Item, a
 /** Keep when it was written, not when it was restored — but never older
  *  than a note that already references an ownerless file it names (D1). */
 async function stampTimes(run: RestoreRun, item: Item, full: BackupNote, id: string): Promise<void> {
-  await q(
-    `UPDATE content_nodes SET created_at = GREATEST($2::timestamptz, $4::timestamptz + interval '1 millisecond'),
-                              updated_at = GREATEST($3::timestamptz, $2::timestamptz, $4::timestamptz + interval '1 millisecond')
-      WHERE id = $1`,
-    [id, full.created_at, full.updated_at, newestOwnerlessReference(run, item)]);
+  const ownerless = newestOwnerlessReference(run, item);
+  await db.updateTable("content_nodes").set({
+    created_at: sql<Date>`GREATEST(${full.created_at}::timestamptz, ${ownerless}::timestamptz + interval '1 millisecond')`,
+    updated_at: sql<Date>`GREATEST(${full.updated_at}::timestamptz, ${full.created_at}::timestamptz, ${ownerless}::timestamptz + interval '1 millisecond')`,
+  }).where("id", "=", id).execute();
 }

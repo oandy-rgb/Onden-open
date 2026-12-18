@@ -352,6 +352,9 @@
 .cv-kanban {
   display: flex;
   gap: var(--ac-space-5);
+  /* Holds the absolutely placed hidden labels (.cv-kanban-move-label): without it, a label in a column scrolled out of
+     view is placed against the page and widens it, past this scroller's own clipping. */
+  position: relative;
   overflow-x: auto;
   padding-bottom: var(--ac-space-4);
   align-items: flex-start;

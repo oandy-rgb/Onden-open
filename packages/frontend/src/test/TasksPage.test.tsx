@@ -245,10 +245,28 @@ describe("settings sheet", () => {
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { title: "整理房間" }]));
   });
 
-  it("the Complete button finishes the task and closes the sheet", async () => {
+  it("the ✕ only closes the sheet: the task is not finished", async () => {
     await setup();
     open("整理書桌");
-    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+    const before = patches().length;
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(patches()).toHaveLength(before);
+  });
+
+  it("the ✕ keeps a title typed but not yet left: it is saved as the sheet closes", async () => {
+    await setup();
+    open("整理書桌");
+    fireEvent.change(screen.getByRole("textbox", { name: "Task title" }), { target: { value: "整理房間" } });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { title: "整理房間" }]));
+  });
+
+  it("the 「Mark as done」 circle finishes the task and closes the sheet", async () => {
+    await setup();
+    open("整理書桌");
+    fireEvent.click(screen.getByRole("button", { name: "Mark as done" }));
     await waitFor(() => expect(patches()).toContainEqual(["/api/tasks/f", { status: "done" }]));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

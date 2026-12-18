@@ -93,6 +93,15 @@ export function noRoleText(options: HandOptions): string {
   }
 }
 
+/** Which Settings page fixes what `noRoleText` says: the space's page when the AI cannot write in this note's space,
+ *  none when only the AI's owner could (someone else's settings page changes nothing), otherwise Settings › AI
+ *  (nothing set up, switched off, no way to run it). */
+export function noRoleFix(options: HandOptions): "ai" | "spaces" | null {
+  const reason = options.roles[0]?.reason;
+  if (reason === "not_agents_owner") return null;
+  return reason === "agent_cannot_write" ? "spaces" : "ai";
+}
+
 /** What happened to a request that did not finish, in one plain sentence. */
 export function handFailureText(code: string | null): string {
   switch (code) {

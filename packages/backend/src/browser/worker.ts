@@ -37,7 +37,7 @@ import { memoryMediaFiles, openMediaFiles } from "./mediaStorage.js";
 import { startTemporarySession } from "./temporarySession.js";
 import { ensureOwnNodeId, ownNodeFingerprint } from "./nodeIdentity.js";
 import { answerOutsideQueue, settlePeerSwitch, startPeerNode } from "./peerNode.js";
-import { clearSampleNotes, sampleNoteCount, sampleNotesState, seedSampleNotes, welcomeNoteId } from "./sampleNotes.js";
+import { clearSampleNotes, hideRetiredSeedTags, personalNoteCount, sampleNoteCount, sampleNotesState, seedSampleNotes, welcomeNoteId } from "./sampleNotes.js";
 
 const post = (message: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(message, transfer);
 
@@ -74,12 +74,15 @@ const mediaReady = temporary
 let journalReady: Promise<Journal | undefined> | undefined;
 const journalOnce = () => (journalReady ??= temporary ? Promise.resolve(undefined) : openJournal().catch(() => undefined));
 
+const PACKAGED_SNAPSHOT_TIMEOUT_MS = 90_000;
+
 /** The packaged, already-migrated database (scripts/build-browser.mjs): a first open starts from it
  *  instead of running every migration in the browser. The file is a gzip tar named "snapshot.bin", not "*.gz": Android's
  *  asset packager unpacks ".gz" assets and drops the suffix. PGlite decides "compressed" from the blob's type, which a
  *  host gives by file name, so the type is set here and does not depend on the host. */
 async function packagedSnapshot(): Promise<Blob> {
-  const response = await fetch(new URL("./snapshot.bin", import.meta.url));
+  // A fetch that never answers would hold the opening screen forever; the page's own timer only says it is stuck.
+  const response = await fetch(new URL("./snapshot.bin", import.meta.url), { signal: AbortSignal.timeout(PACKAGED_SNAPSHOT_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`the packaged database could not be loaded (${response.status})`);
   return new Blob([await response.arrayBuffer()], { type: "application/x-gzip" });
 }
@@ -88,6 +91,7 @@ async function boot() {
   // whether this worker is one of the owner's devices, before anything asks whether a join is offered here (the sample notes below)
   settlePeerSwitch({ temporary });
   const t0 = performance.now();
+  post({ t: "boot-phase", phase: "reading-copy" });
   // `worker.js?store=indexeddb` (the page passes its own ?store=indexeddb on) is the test hook for the IndexedDB path.
   const store = await storeReady;
   // A copy that cannot be read is never replaced by the packaged one behind the person's back: boot fails as
@@ -98,6 +102,7 @@ async function boot() {
   };
   const saved = await store.read().catch((error: unknown) => { throw damaged(error); });
   const firstOpen = saved === undefined;
+  post({ t: "boot-phase", phase: "starting-database" });
   // PGlite starts on files that already hold the saved database (its image and the changes after it); a first open has
   // none and loads the packaged database instead.
   const files = await openDatabaseFiles(saved, { track: store.kind !== "none" }).catch((error: unknown) => { throw damaged(error); });
@@ -110,6 +115,7 @@ async function boot() {
   // The first query starts Postgres: on files rebuilt from a saved copy, a failure here is that copy's.
   const applied = await appliedMigrations().catch((error: unknown) => { throw saved ? damaged(error) : error; });
   const verdict = judgeSchema(applied, bundled);
+  post({ t: "boot-phase", phase: "upgrading" });
   if (verdict.kind === "newer") throw bootFailure("newer-copy", "the saved copy was made by a newer version of the app");
   try {
     await migrate({ seedNativeActor: false });
@@ -131,6 +137,7 @@ async function boot() {
   useImageCodec(canvasImageCodec);
   await media.files.sweepIncomplete();
 
+  post({ t: "boot-phase", phase: "finishing" });
   const session = createLocalSession(app, auth.api as never);
   await session.signIn();
 
@@ -176,6 +183,12 @@ async function boot() {
     welcome = await welcomeNoteId();
   }
 
+  let hiddenSeedTags = 0;
+  if (!temporary) {
+    hiddenSeedTags = await queue.run(() => hideRetiredSeedTags((request) => session.fetchAsLocalUser(request), session.origin))
+      .catch((error) => { log.warn("browser", `hiding the retired seed tags failed: ${String(error)}`); return 0; });
+  }
+
   // Writes the last page logged but never got into a copy (it was closed or reloaded right after an edit).
   const report = { upgraded, recovered: 0, recoveryFailed: 0 };
   const logged = journal ? await journal.after(startSeq) : [];
@@ -217,7 +230,7 @@ async function boot() {
   // Learn the write mark; on a first open the sample notes are in no copy yet, so one is due.
   await queue.run(async () => { await saveLoop.afterJob(); });
   // A first open, an upgrade and a recovery each leave something that is in no copy yet: save it before the page starts.
-  if (firstOpen || ownNodeIdMade || upgraded > 0 || report.recovered + report.recoveryFailed > 0) {
+  if (firstOpen || ownNodeIdMade || hiddenSeedTags > 0 || upgraded > 0 || report.recovered + report.recoveryFailed > 0) {
     saveLoop.markUnsaved();
     if (upgraded > 0 || report.recovered > 0 || startEmpty) await saveLoop.flush();
   }
@@ -291,7 +304,7 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
     // `?node=1`: also say a one-way name of this copy's node id (hashed on each ask, so only the tests that compare two copies ask).
     const withNode = new URL(message.path, "http://localhost").searchParams.get("node") === "1";
     const usage = await running.media.files.usage().catch(() => ({ files: 0, bytes: 0 }));
-    return respond(id, 200, { ...running.saveLoop.state(), sampleNotes: await queue.run(() => sampleNoteCount()), ownNode: withNode ? await queue.run(() => ownNodeFingerprint()) : null, media: { ...usage, store: running.media.kind }, temporary: running.temporary });
+    return respond(id, 200, { ...running.saveLoop.state(), sampleNotes: await queue.run(() => sampleNoteCount()), ownNotes: await queue.run(() => personalNoteCount()), ownNode: withNode ? await queue.run(() => ownNodeFingerprint()) : null, media: { ...usage, store: running.media.kind }, temporary: running.temporary });
   }
   if (path === BROWSER_APP_CLEAR_SAMPLES_PATH) {
     const cleared = await queue.run(async () => {

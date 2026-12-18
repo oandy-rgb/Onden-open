@@ -10,7 +10,7 @@
 //      overlapping (least squares under "keep order and gap", solved exactly by
 //      pool-adjacent-violators), ending with parents centred on their sub-notes.
 // A link that skips columns reserves a thin slot in each column it crosses, so its
-// line (lib/parentEdgeGeometry parentLineChannel) finds a free row to cross in.
+// line (lib/parentEdgeGeometry parentLinePlan) finds a free row to cross in.
 //
 // A parent with many sub-notes would make one very tall column. When at least
 // WRAP_MIN of a parent's sub-notes head plain subtrees (sub-notes a tree board
@@ -19,7 +19,7 @@
 // all the way down), those subtrees are laid out as trees (lib/treeLayout) and
 // placed in a block of several columns read top to bottom, then left to right,
 // whose shape is as close to TARGET_RATIO as the counts allow. Lines reach the
-// block's inner columns through the rows' gaps (BLOCK_ROW_GAP is wide enough).
+// block's columns as a comb hung from a row above it (lib/parentEdgeGeometry).
 //
 // Pure and deterministic: the same input gives the same positions.
 
@@ -32,7 +32,7 @@ type Point = { x: number; y: number };
 const WRAP_MIN = 10;
 /** Height over width a wrapped block aims for (boards are viewed on landscape screens). */
 const TARGET_RATIO = 0.75;
-/** Rows of a wrapped block are this far apart: a line passes between them with room on both sides. */
+/** Rows of a wrapped block are this far apart (cards breathe; no line runs along the gap since the comb). */
 const BLOCK_ROW_GAP = 48;
 /** Height of the slot a column-skipping link reserves in each column it crosses. */
 const SKIP_SLOT_H = 24;

@@ -3,7 +3,7 @@
 // Groups the executed query rows into vertical columns by a single
 // "group field". The group field is the view's `group_by` when set,
 // otherwise the first non-built-in visible field (the typical
-// single-select / status attribute). Rows whose group value is empty
+// single-select / status attribute). Every declared option is a column, empty or not. Rows whose group value is empty
 // land in a trailing "No value" column so nothing is dropped silently.
 // Bucketing and column order come from the shared ../groupRows, so a board
 // shows the same groups in the same order as the Table / List sections.
@@ -75,16 +75,19 @@ export default function KanbanLayout({ exec, onSelectNode, onMutated }: Props) {
     );
   }
 
-  if (exec.rows.length === 0) {
+  // Columns are the same groups, in the same order, as the Table / List
+  // sections (one groupRows), except that a board lists EVERY declared option:
+  // an empty column is still a place to drop a card, and a column does not
+  // vanish when its last card leaves. A fallback grouping field's options come
+  // with its field_meta.
+  const groupOptions = exec.view.group_field_options && groupField === exec.view.group_by
+    ? exec.view.group_field_options
+    : exec.view.field_meta?.[groupField]?.options ?? null;
+  const columns = groupRows(exec.rows, groupField, groupOptions, { includeEmptyOptions: true });
+
+  if (exec.rows.length === 0 && columns.length === 0) {
     return <EmptyState size="inline" title={t("No rows match the current filters.")} />;
   }
-
-  // Columns are the same groups, in the same order, as the Table / List
-  // sections (one groupRows). The declared options belong to group_by, so a
-  // fallback grouping field has no declared order and stays first-seen.
-  const groupOptions =
-    groupField === exec.view.group_by ? exec.view.group_field_options ?? null : null;
-  const columns = groupRows(exec.rows, groupField, groupOptions);
   const colLabel = (c: RowGroup<ExecRow>) => groupLabel(c, t);
 
   // Secondary fields shown as small badges on each card (excludes the

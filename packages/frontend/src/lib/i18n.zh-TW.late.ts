@@ -4,6 +4,7 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "Open AI": "打開 AI",
   "Those changes are no longer waiting here. They may have been handled on another device.": "那些修改已經不在這裡了，可能在另一台處理過了。",
   "Changes made after a delete": "刪除之後才到的修改",
   "These notes were deleted for good while another device was still changing them. Keep the changes as a new note, or let them go.": "這幾則筆記被永久刪除時，另一台裝置還在修改。可以把那些修改存成新筆記，或不要了。",
@@ -229,7 +230,6 @@ export const ZH_TW_LATE: Record<string, string> = {
   "{n} of these notes are in “Only me”: move them to this board's space to put them on the board": "其中 {n} 篇在「只有我」：要先移到白板所在的空間，才能放上白板",
   "A note in “Only me” goes on a board in another space only once it is moved there.": "「只有我」的筆記要先移到白板所在的空間，才能放上白板。",
   "Move to this space": "移到這個空間",
-  "Starting…": "啟動中…",
   "This browser gave no place to keep your notes. Nothing is saved once you close the page: download a backup.": "這個瀏覽器沒有提供儲存筆記的地方。關掉頁面後什麼都不會留下，請下載備份。",
   "Your latest changes could not be saved in this browser (it may be full). Download a backup now.": "最新的修改沒辦法儲存在這個瀏覽器（可能空間已滿）。請現在下載備份。",
   "Saving your latest changes in this browser…": "正在把最新的修改儲存到這個瀏覽器…",
@@ -279,7 +279,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "This trial keeps your notes only in this browser. Your avatar at the top has backup and help.": "這個試用版的筆記只存在這個瀏覽器。備份和說明在上方的頭像裡。",
   "Trial version": "試用版",
   "Your notes were brought up to date for this new version.": "你的筆記已經升級，可以配合這個新版本使用。",
-  "{n} change(s) you made just before the page closed were recovered.": "找回了頁面關閉前最後的 {n} 項修改。",
+  "Your last {n} change(s) from before you left were saved.": "上次離開前最後的 {n} 項修改已經存好了。",
   "You haven't downloaded a backup yet. Your avatar at the top has the backup.": "你還沒有下載過備份。點上方的頭像就能下載。",
   "It has been {n} days since your last backup. Your avatar at the top has the backup.": "距離上次備份已經 {n} 天了。點上方的頭像就能再備份一次。",
   "Backup saved in the folder.": "備份已存到資料夾。",
@@ -980,7 +980,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Done “{title}”. Next: {date}": "完成「{title}」。下一次：{date}",
   "Done “{title}”; the line in “{note}” is ticked too": "完成「{title}」，「{note}」裡那行也勾起來了",
   "Task title": "任務標題",
-  "Complete": "完成",
+  "Mark as done": "標為已完成",
   "No day": "不排日子",
   "Pick a day first to give it a time.": "先選日子，才能排時間。",
   "Crossed out, not deleted": "劃掉，不刪除",
@@ -4266,6 +4266,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Show the list": "檢視",
   "Hide the list": "收起列表",
   "Preparing your backup. Your browser starts the download when it is ready, which can take a minute; look in its downloads list.": "正在準備備份。準備好之後瀏覽器會開始下載，可能要一分鐘左右；請看瀏覽器的下載清單。",
+  "Making your file. Your browser saves it when it is ready.": "正在製作檔案，好了之後瀏覽器會自動存下來。",
   "The download could not be made. Try again.": "沒能下載，請再試一次。",
   "Downloaded \"{name}\". Keep the file somewhere safe.": "已下載「{name}」。請把檔案放在安全的地方。",
   "Open the site": "開啟網站",

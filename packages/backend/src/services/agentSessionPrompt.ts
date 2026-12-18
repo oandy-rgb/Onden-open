@@ -64,7 +64,7 @@ export async function renderSessionPrompt(
       scope: { kind: "text", text: session.prompt }, input: session.lead_in || undefined,
     });
   }
-  const base = await renderPrompt({ actor: sessionActor, workspaceId: session.workspace_id, skill: session.skill_node_id ?? "mention", scope: { kind: "nodes", ids: [session.node_id] } });
+  const base = await renderPrompt({ actor: sessionActor, workspaceId: session.workspace_id, skill: session.skill_node_id ?? "mention", scope: { kind: "nodes", ids: [session.node_id], focus: session.node_id } });
   const previousRuns = await renderPreviousRuns(sessionActor, session.workspace_id, session.node_id);
   const request = [
     previousRuns,

@@ -19,8 +19,8 @@
 //
 //   GATED    — serves node data; routes through a read-policy primitive
 //              (canReadNode for single nodes; readableScopeSql / readableNodeIdSet
-//              / visibleNodeIdsForActor for lists; restrictRowsToScope; a mandatory
-//              `readableIds` scope param; or a scoped `listItems(..., actor)` call).
+//              / visibleNodeIdsForActor for lists; restrictRowsToScope; or a scoped
+//              `listItems(..., actor)` call).
 //              The value is the primitive the file MUST reference — asserted, so a
 //              file can't be listed then quietly drop it.
 //   INTERNAL — the read is NOT served to an actor: a write-path existence/id
@@ -67,8 +67,8 @@ const GATED = {
   "services/backupArchive.ts": /vaultIndex/, // full backup: rows from exportZip vaultIndex (read scope pushed down); tag paths read global tag definitions
   "services/nodeQuery.ts": /readableScopeSql/,            // /api/query results pushed down
   "services/tagReads.ts": /canSeeTag/,                   // one tag's definition and delete preview: canSeeTag first, member lists and counts bounded by the read scope
-  "services/tagViews.ts": /readableNodeIdSet|canSeeTag/, // saved views: rows bounded by the readable set; view config via canSeeTag
-  "services/noteViews.ts": /readableNodeIdSet|canReadNode/, // a note's saved views: rows bounded by the readable set; the note via canReadNode
+  "services/tagViews.ts": /executeView\(|canSeeTag/, // saved views: rows from executeView (read scope in its SQL); view config via canSeeTag
+  "services/noteViews.ts": /readableScopeSql|canReadNode/, // a note's saved views: rows from executeView, child fields cut by the read scope in SQL; the note via canReadNode
   "services/tagMerge.ts": /readableScopeSql|canSeeTag/,  // merge preview counts readable members; both tags via canSeeTag
   "services/tagPacks.ts": /canSeeTag/,                   // pack export of a tag the caller can see (install reads are write-path)
   "services/tagCatalog.ts": /spaceScopeSql\(/,           // tag definitions are global; member counts follow the space read rule
@@ -94,10 +94,10 @@ const GATED = {
   "services/nodeSearch.ts": /readableScopeSql/,           // search results pushed down
   "services/agentSessionMemory.ts": /readableScopeSql/,    // titles of a session's note and targets only when readable
   "services/tasksStore.ts": /visibleNodeIds/, // a store, not an entry point: the served read (taskRowsForBootstrap) takes the caller's already-scoped visibleNodeIds as a mandatory parameter and filters in SQL; the id lookups serve nothing. (Was /readableNodeIdSet|visibleNodeIdsForActor/, which only a comment satisfied.)
-  "services/collectionViewQuery.ts": /readableIds/,       // mandatory readable-id scope param (n.id = ANY)
+  "services/collectionViewQuery.ts": /readableScopeSql\(/, // runWorkspaceQuery: the actor's read scope in the statement (LIMIT/OFFSET/total count only readable rows)
   "services/agentTools/getNode.ts": /readableNote/,   // agent single-node read: through the one gated lookup below (its tag join only follows a note already read)
   "services/agentTools/getAttachment.ts": /readableScopeSql/, // agent attachment read: note scope in the query, then the media owner rule
-  "services/agentTools/queryView.ts": /executeTagView\(/, // agent view query: finds the holder tag id only, then the app's own view function (rows bounded by the readable set there)
+  "services/agentTools/queryView.ts": /executeTagView\(/, // agent view query: finds the holder tag id only, then the app's own view function (rows bounded by the read scope there)
 };
 
 // relative path → documented reason the FROM/JOIN content_nodes is NOT a served,

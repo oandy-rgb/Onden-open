@@ -11,7 +11,7 @@ import queryRouter from "../routes/query.js";
 import { executeView } from "../services/collectionViewQuery.js";
 import { memberTagIds } from "../services/tagHierarchy.js";
 import type { ActorCtx } from "../types.js";
-import { persistActor } from "./helpers/persistActor.js";
+import { nativeOwnerActor, persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -61,7 +61,7 @@ describe.skipIf(!isTestDb)("tag membership is one rule (DB)", () => {
 
   it("a saved view and /api/query list the same members", async () => {
     const readableIds = Object.values(notes);
-    const view = await executeView({ workspaceId: WS, tagId: base, filters: [], sorts: [], visibleFields: [], readableIds } as Parameters<typeof executeView>[0]);
+    const view = await executeView({ workspaceId: WS, tagId: base, filters: [], sorts: [], visibleFields: [], actor: await nativeOwnerActor(WS), within: readableIds } as Parameters<typeof executeView>[0]);
     const viaView = new Set(view.rows.map((r) => r.id));
     const res = await app.request("/api/query", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tags: [`課程${stamp}`], sort: "amount" }) });
     expect(res.status).toBe(200);

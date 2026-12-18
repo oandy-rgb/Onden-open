@@ -43,7 +43,7 @@
 import { ATTRIBUTE_KEY } from "./attributeKey.js";
 import {
   compareAttribute, compareAttributeOrder, inferFromValue, serializeValue,
-  type AttributeComparison, type AttributeValueType,
+  type AttributeComparison, type AttributeValueType, type DayReading,
 } from "./attributeValue.js";
 import { wikilinkBodies } from "./text.js";
 import type { BaseSpec, FilterNode, ViewDef } from "./basesParser.js";
@@ -93,6 +93,10 @@ export type BaseEvalContext = {
   linksTo?: (node: BaseEvalNode, name: string) => boolean;
   /** System machinery, never a result row. Default: source_type "system". */
   isSystem?: (node: BaseEvalNode) => boolean;
+  /** The workspace's zone and day start, for a comparison against a bare
+   *  date (compareAttribute): which day a stored date falls on. Without it,
+   *  the runtime's zone and midnight. */
+  dayReading?: DayReading;
 };
 
 function substituteThis(expr: string, thisTitle: string | undefined): string {
@@ -168,7 +172,7 @@ function matchesLeaf(node: BaseEvalNode, expr: string, ctx?: BaseEvalContext): b
     const rhsRaw = cmpMatch[3]!;
     const rhs = rhsRaw.startsWith('"') || rhsRaw.startsWith("'") ? rhsRaw.slice(1, -1) : Number(rhsRaw);
     const { value, valueType } = attributeOf(node, cmpMatch[1]!);
-    return compareAttribute(value, valueType, cmpMatch[2] as AttributeComparison, rhs);
+    return compareAttribute(value, valueType, cmpMatch[2] as AttributeComparison, rhs, ctx?.dayReading);
   }
 
   // Unknown leaf → treat as false so unsupported expressions don't

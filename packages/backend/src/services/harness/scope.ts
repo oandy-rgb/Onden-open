@@ -18,6 +18,7 @@ import type { ActorCtx } from "../../types.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_C } from "../shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 import { taskLinesShown } from "../taskLineDisplay.js";
+import { FOCUS_NOTE_BLOCK_UNITS, NOTE_BLOCK_UNITS, notePdfsForAi, noteTextForAi } from "../noteTextForAi.js";
 
 /** A numbered source ([n] in a rendered prompt). */
 export type Source = {
@@ -33,7 +34,8 @@ export type Source = {
 export type Scope =
   | { kind: "search"; query: string; limit?: number }
   | { kind: "text"; text: string }
-  | { kind: "nodes"; ids: string[] }
+  /** `focus`: the note the person is looking at (one of `ids`), whose block holds more (noteTextForAi.ts FOCUS_NOTE_BLOCK_UNITS). */
+  | { kind: "nodes"; ids: string[]; focus?: string }
   | { kind: "tag"; tagId: string }
   | { kind: "board"; boardId: string };
 
@@ -151,6 +153,7 @@ export async function gatherSearch(
       )
     : { rows: [] as Array<{ id: string; title: string; slug: string; markdown: string }> };
   const bodyById = new Map(bodies.rows.map((r) => [r.id, r]));
+  const pdfs = await notePdfsForAi(workspaceId, bodies.rows);
 
   // Any URL the user put in the question is explicit context.
   const urls = [...new Set(question.match(URL_RE) ?? [])].slice(0, 2);
@@ -164,8 +167,8 @@ export async function gatherSearch(
     if (!body) continue;
     const n = sources.length + 1;
     sources.push({ n, kind: "node", id: h.id, slug: h.slug, title: h.title });
-    // A task line shows its task's status, as every reader does (services/taskLineDisplay.ts).
-    blocks.push(`[${n}] "${body.title}" (note)\n${cutToUnits(await taskLinesShown(workspaceId, h.id, body.markdown), 4_000)}`);
+    // A task line shows its task's status, as every reader does (services/taskLineDisplay.ts); a PDF note adds its PDF's text.
+    blocks.push(`[${n}] "${body.title}" (note)\n${noteTextForAi(await taskLinesShown(workspaceId, h.id, body.markdown), pdfs.get(h.id) ?? null, NOTE_BLOCK_UNITS)}`);
   }
   for (const w of pages) {
     const n = sources.length + 1;
@@ -176,8 +179,10 @@ export async function gatherSearch(
 }
 
 /** The notes the actor may read AND send out (external_ai), as numbered
- *  sources in the given order. */
-async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: string[]): Promise<Gathered> {
+ *  sources in the given order. A PDF note's block carries its PDF's text
+ *  (noteTextForAi.ts) — read only for these allowed notes, so the external-AI
+ *  switch holds for it as for the body. `focus` gets the larger block. */
+async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: string[], focus?: string): Promise<Gathered> {
   const { readable: readableAll, allowed: readable } = await aiReadable(workspaceId, actor);
   const allowed = ids.filter((id) => readable.has(id)).slice(0, SCOPE_NOTE_LIMIT);
   const blockedSpaceIds = await spacesOf(workspaceId, ids.filter((id) => readableAll.has(id) && !readable.has(id)));
@@ -189,6 +194,7 @@ async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: s
       )).rows
     : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const pdfs = await notePdfsForAi(workspaceId, rows);
   const sources: Source[] = [];
   const blocks: string[] = [];
   for (const id of allowed) {
@@ -196,7 +202,9 @@ async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: s
     if (!row) continue;
     const n = sources.length + 1;
     sources.push({ n, kind: "node", id: row.id, slug: row.slug, title: row.title });
-    blocks.push(`[${n}] "${row.title}" (note)\n${cutToUnits(await taskLinesShown(workspaceId, row.id, row.markdown), 4_000)}`); // a task line shows its task (taskLineDisplay.ts)
+    const limit = row.id === focus ? FOCUS_NOTE_BLOCK_UNITS : NOTE_BLOCK_UNITS;
+    // A task line shows its task (taskLineDisplay.ts).
+    blocks.push(`[${n}] "${row.title}" (note)\n${noteTextForAi(await taskLinesShown(workspaceId, row.id, row.markdown), pdfs.get(row.id) ?? null, limit)}`);
   }
   return { sources, blocks, ...(blockedSpaceIds.length ? { blockedSpaceIds } : {}) };
 }
@@ -211,8 +219,8 @@ function nothingToSend(gathered: Gathered, plain: string): ScopeUnavailable {
 
 /** Nodes scope: exactly these notes (unreadable or local-only ones are left
  *  out; none left is ScopeUnavailable). */
-export async function gatherNodes(workspaceId: string, actor: ActorCtx | null, scope: { ids: string[] }): Promise<Gathered> {
-  const gathered = await numberedNotes(workspaceId, actor, [...new Set(scope.ids)]);
+export async function gatherNodes(workspaceId: string, actor: ActorCtx | null, scope: { ids: string[]; focus?: string }): Promise<Gathered> {
+  const gathered = await numberedNotes(workspaceId, actor, [...new Set(scope.ids)], scope.focus);
   if (!gathered.sources.length) throw nothingToSend(gathered, "None of these notes can be read.");
   return gathered;
 }

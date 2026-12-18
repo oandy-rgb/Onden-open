@@ -48,6 +48,8 @@ const rowOf = (page: Page, id: string) => page.locator(`[data-sb-id="${id}"]`);
 const header = (page: Page, id: string) => rowOf(page, id).locator(".obsidian-group-header").first();
 
 async function expectDropResult(page: Page, ids: { src: { id: string }; host: { id: string }; kid: { id: string }; passing: { id: string } }) {
+  await expect(page.getByRole("menuitem", { name: /^Also place here/ })).toBeEnabled();
+  await page.getByRole("menuitem", { name: /^Move here/ }).click();
   await expect.poll(async () => (await (await page.request.get(`/api/nodes/${ids.src.id}`, H)).json()).parent_id ?? null, { timeout: 10_000 }).toBe(ids.kid.id);
   // The API sees the commit before the browser receives the reply and saves the open path.
   await expect.poll(() => page.evaluate((id) => Object.keys(localStorage).some((key) =>

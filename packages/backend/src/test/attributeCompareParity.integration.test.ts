@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { q } from "../db.js";
 import { executeView, type FilterClause } from "../services/collectionViewQuery.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { nativeOwnerActor } from "./helpers/persistActor.js";
 
 type Fixture = {
   notes: Array<{ key: string; attrs: Record<string, [string, string]> }>;
@@ -29,8 +30,8 @@ describe.skipIf(!isTestDb)("attribute comparisons match the frontend's Bases (DB
   let workspaceId = "";
   let tagId = "";
   const keyOf = new Map<string, string>();
-  const view = (filters: FilterClause[], sorts: Array<{ field: string; dir: "asc" | "desc" }>) =>
-    executeView({ workspaceId, tagId, filters, sorts, visibleFields: [], limit: 200, readableIds: [...keyOf.keys()] });
+  const view = async (filters: FilterClause[], sorts: Array<{ field: string; dir: "asc" | "desc" }>) =>
+    executeView({ workspaceId, tagId, filters, sorts, visibleFields: [], limit: 200, actor: await nativeOwnerActor(workspaceId), within: [...keyOf.keys()] });
 
   beforeAll(async () => {
     workspaceId = (await q<{ id: string }>(`INSERT INTO workspaces(name,slug) VALUES('Compare',$1) RETURNING id`, [randomUUID()])).rows[0]!.id;

@@ -2,10 +2,36 @@
 // (lib/share/sharePayload.ts) — a link, text, images, several at once.
 import { describe, expect, it } from "vitest";
 import {
-  asUploadableImage, draftWithTitle, fileFromNative, findUrl, mergeShares, parseSharePayload, rawShareFromForm,
+  asUploadableImage, bareHttpUrl, draftWithTitle, fileFromNative, findUrl, mergeShares, parseSharePayload, rawShareFromForm,
 } from "../lib/share/sharePayload";
 
 const image = (name: string, type: string) => new File([new Uint8Array([1, 2, 3])], name, { type });
+
+describe("bareHttpUrl (one web address and nothing else: a bookmark)", () => {
+  it("answers the address when the text is only that, space around it aside", () => {
+    expect(bareHttpUrl(" https://a.b ")).toBe("https://a.b");
+    expect(bareHttpUrl("\nhttp://example.com/path?q=1#frag\n")).toBe("http://example.com/path?q=1#frag");
+  });
+
+  it("is null for words, a second address, other schemes and nothing", () => {
+    for (const text of [
+      "看 https://a.b", // a word before it
+      "https://a.b 看", // a word after it
+      "https://a.b\n看", // a line after it
+      "https://a.b https://c.d", // two addresses
+      "https://a.b\nhttps://c.d",
+      "javascript:alert(1)", // other schemes
+      "mailto:a@b.c",
+      "ftp://a.b",
+      "https:a.b", // no //
+      "https://", // no host
+      "a.b", // no scheme
+      "", "   ", // nothing
+    ]) {
+      expect(bareHttpUrl(text), JSON.stringify(text)).toBeNull();
+    }
+  });
+});
 
 describe("findUrl", () => {
   it("finds the first http(s) URL and drops sentence punctuation after it", () => {
@@ -21,27 +47,29 @@ describe("findUrl", () => {
 describe("parseSharePayload", () => {
   it("a shared link: its title on the first line, then the URL", () => {
     expect(parseSharePayload({ title: "A page", url: "https://example.com/p" }))
-      .toEqual({ url: "https://example.com/p", draft: "A page\nhttps://example.com/p", images: [], skipped: [] });
+      .toEqual({ url: "https://example.com/p", draft: "A page\nhttps://example.com/p", bookmarkUrl: "https://example.com/p", images: [], skipped: [] });
   });
 
   it("a link with no title is the URL alone", () => {
-    expect(parseSharePayload({ url: "https://example.com/p" }).draft).toBe("https://example.com/p");
+    expect(parseSharePayload({ url: "https://example.com/p" })).toMatchObject({ draft: "https://example.com/p", bookmarkUrl: "https://example.com/p" });
   });
 
   it("Android: the link inside EXTRA_TEXT is found, and said once", () => {
     const share = parseSharePayload({ title: "Article", text: "Article https://example.com/p" });
     expect(share.url).toBe("https://example.com/p");
     expect(share.draft).toBe("Article\nhttps://example.com/p");
+    expect(share.bookmarkUrl).toBe("https://example.com/p"); // the title is not other words
   });
 
   it("keeps other shared words after the link", () => {
     const share = parseSharePayload({ text: "Look at this: https://example.com/p so good", url: "https://example.com/p" });
     expect(share.draft).toBe("https://example.com/p\n\nLook at this: so good");
+    expect(share.bookmarkUrl).toBeNull(); // words came with it: an ordinary capture
   });
 
   it("plain text is the text itself, line breaks normalised", () => {
     expect(parseSharePayload({ text: "  line one\r\nline two  " }))
-      .toEqual({ url: null, draft: "line one\nline two", images: [], skipped: [] });
+      .toEqual({ url: null, draft: "line one\nline two", bookmarkUrl: null, images: [], skipped: [] });
   });
 
   it("a subject with text and no link: the subject above the text", () => {
@@ -77,7 +105,7 @@ describe("mergeShares", () => {
   it("joins several shares into one capture", () => {
     const a = parseSharePayload({ url: "https://a.example/" });
     const b = parseSharePayload({ text: "second", files: [image("p.png", "image/png")] });
-    expect(mergeShares([a, b])).toEqual({ url: "https://a.example/", draft: "https://a.example/\n\nsecond", images: b.images, skipped: [] });
+    expect(mergeShares([a, b])).toEqual({ url: "https://a.example/", draft: "https://a.example/\n\nsecond", bookmarkUrl: null, images: b.images, skipped: [] });
     expect(mergeShares([])).toBeNull();
     expect(mergeShares([a])).toBe(a);
   });

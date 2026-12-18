@@ -9,8 +9,8 @@
 // roundTripWorld.ts snapshotWorkspace). Replay a failing world with
 // ROUNDTRIP_SEED=<seed> (printed by fast-check).
 //
-// A test marked `it.fails` would pin a loss that exists today and go red once
-// it is fixed, which is the cue to drop the `.fails`; none is left here.
+// A test marked `it.fails` pins a loss that exists today and goes red once it
+// is fixed, which is the cue to drop the `.fails`.
 
 import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
@@ -81,6 +81,26 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
 
       expectNotesSurvive(before, after, zip);
     }), roundTripRuns());
+  }, 300_000);
+
+  // FINDING (nightly 2026-12-16, PROPS_SEED=519089): when a title holds a character no file name may hold (vaultPath.ts
+  // UNSAFE_NAME_CHARS, e.g. `"`, `:`, `?`), the file name differs from the title, so the export writes an unlabelled
+  // `[[t]]` or `![[t]]` as `[[file|t]]` / `![[file|t]]` (exportZip.ts wikilinksByFileName). The import keeps the `|t`
+  // label, so the body comes back as `![[file|t]]`; roundTripCompare.ts importedBody turns the file back into the title but
+  // keeps the label, and reads `![[t|t]]` where `![[t]]` was. The quote is only one such character. Open choice: the
+  // import drops a label that equals the linked note's title, or the comparison accepts the label the export adds.
+  it.fails("FINDING nightly-20261216: an unlabelled link or embed to a note whose title has a character no file name may hold comes back without an added label", async () => {
+    const spec: WorldSpec = {
+      tags: [],
+      notes: [
+        { title: 'a"b c', parent: null, blocks: [], tags: [], attrs: [], trashed: false, media: false },
+        { title: "embeds it", parent: null, blocks: [{ kind: "embed", target: 0 }], tags: [], attrs: [], trashed: false, media: false },
+      ],
+      canvas: null,
+    };
+    const { before, zip, report, after } = await trip(spec);
+    expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
+    expectNotesSurvive(before, after, zip);
   }, 300_000);
 
   it("a second export equals the first, apart from the id and updated_at lines", async () => {

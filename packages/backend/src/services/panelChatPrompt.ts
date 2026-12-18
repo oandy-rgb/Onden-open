@@ -54,7 +54,7 @@ export async function renderPanelChatPrompt(
 ): Promise<{ system: string; messages: Array<{ role: "user" | "assistant"; content: string; jpeg?: string }> }> {
   const base = await renderPrompt({
     actor: sessionActor, workspaceId: session.workspace_id, skill: "panelChat",
-    scope: { kind: "nodes", ids: await chatNoteIds(session) },
+    scope: { kind: "nodes", ids: await chatNoteIds(session), focus: session.node_id },
   });
   const history = await earlierTurns(session);
   const previousRuns = await renderPreviousRuns(sessionActor, session.workspace_id, session.node_id);

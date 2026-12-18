@@ -3,4 +3,4 @@
 // PWA service worker's stash, the Android plugin), shareInbox.ts hands it to
 // QuickCapture. What the page was opened with (`?capture=1`) is lib/captureArrival.ts.
 export { useIncomingShare, type IncomingShare } from "./shareInbox";
-export type { RawShare, SharedCapture } from "./sharePayload";
+export { bareHttpUrl, type RawShare, type SharedCapture } from "./sharePayload";

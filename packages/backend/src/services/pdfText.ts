@@ -2,7 +2,7 @@
 // (frontend lib/pdf/pdfNote.ts). What reads it in code — the semantic index, getNode for an agent, a search result's snippet — goes
 // through here, and so do the SQL pieces the server's text search uses (services/textSearch.ts, nodeSearch.ts).
 
-import { PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { db } from "../dbKysely.js";
 
 function pageTexts(value: string | null | undefined): string[] {
@@ -43,4 +43,20 @@ export async function pdfTextOf(workspaceId: string, nodeId: string): Promise<st
   const row = await db.selectFrom("node_attributes").select("value")
     .where("workspace_id", "=", workspaceId).where("node_id", "=", nodeId).where("key", "=", PDF_TEXT_ATTR).executeTakeFirst();
   return pdfTextPlain(row?.value);
+}
+
+/** The attributes that say whether these notes are PDFs and where their text is (`pdf_url`, `note_pages`, `pdf_text`), by note id,
+ *  read inside the caller's transaction when there is one. Reads no policy: only ids the caller may already read belong here.
+ *  services/noteTextForAi.ts reads them for a model. */
+export async function pdfAttributesOf(workspaceId: string, nodeIds: readonly string[]): Promise<Map<string, Array<{ key: string; value: string }>>> {
+  const byNote = new Map<string, Array<{ key: string; value: string }>>();
+  if (!nodeIds.length) return byNote;
+  const rows = await db.selectFrom("node_attributes").select(["node_id", "key", "value"])
+    .where("workspace_id", "=", workspaceId).where("node_id", "in", [...nodeIds])
+    .where("key", "in", ["pdf_url", NOTE_PAGES_ATTR, PDF_TEXT_ATTR]).execute();
+  for (const row of rows) {
+    const id = String(row.node_id);
+    byNote.set(id, [...(byNote.get(id) ?? []), { key: row.key, value: row.value }]);
+  }
+  return byNote;
 }

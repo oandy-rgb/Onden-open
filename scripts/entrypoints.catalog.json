@@ -1319,6 +1319,23 @@
       "why": "讀寫網址（現在在哪個畫面、哪則筆記）用它。自己 pushState 會讓返回鍵和重新整理回到錯的地方。"
     },
     {
+      "id": "bare-web-address",
+      "need": "要判斷一段輸入是不是「只有一個網址」（前後空白不算），例如快速記錄或分享進來的內容要不要變成書籤",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/share/index.ts",
+          "exports": [
+            "bareHttpUrl"
+          ]
+        }
+      ],
+      "use": "import { bareHttpUrl } from \"./lib/share\";\nexport const link = bareHttpUrl(\"  https://example.com  \"); // \"https://example.com\"；\"看 https://example.com\" 是 null",
+      "replaces": "在元件裡自己用正規式比對 http(s)、自己判斷前後有沒有別的字或第二個網址",
+      "rules": [],
+      "why": "快速記錄送出、分享進來的內容都用同一條規則決定「只有網址→書籤」，兩邊不會一邊算是、一邊算不是；只收 http(s)，`javascript:`、`mailto:` 與夾了文字的內容都不算。"
+    },
+    {
       "id": "api-base",
       "need": "要知道伺服器位址或呼叫伺服器 API",
       "area": "共用邏輯",
@@ -6226,6 +6243,25 @@
       "replaces": "呼叫 ensureSyntaxTree 後再讀 syntaxTree(state)（讀到的是 state 建立時那棵沒解析完的樹）",
       "rules": [],
       "why": "ensureSyntaxTree 只回傳較長的樹，不會更新 state；讀樹一律經過這兩個函式，守門擋其他地方直接呼叫。"
+    },
+    {
+      "id": "be-note-text-for-ai",
+      "need": "後端要把一則筆記交給語言模型看（AI 面板、@提及、技能、agent 工具），PDF 筆記要帶上抽出的文字",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/noteTextForAi.ts",
+          "exports": [
+            "noteTextForAi",
+            "notePdfForAi",
+            "notePdfsForAi"
+          ]
+        }
+      ],
+      "use": "import { NOTE_BLOCK_UNITS, notePdfsForAi, noteTextForAi } from \"./services/noteTextForAi.js\";\n// 只放已過 aiReadable 的筆記：這裡不查權限\nconst note = { id: \"00000000-0000-0000-0000-000000000001\", markdown: \"我寫的字\" };\nconst pdfs = await notePdfsForAi(\"<workspace id>\", [note]);\nconst text = noteTextForAi(note.markdown, pdfs.get(note.id) ?? null, NOTE_BLOCK_UNITS);\nconsole.log(text);",
+      "replaces": "在各個讀者裡各自只放內文、各自讀 pdf_text 與判斷 PDF 形狀、或默默截斷",
+      "rules": [],
+      "why": "新形狀的 PDF 筆記把抽出的文字放在 pdf_text、內文是本人寫的字，只放內文的讀者會讓模型以為筆記是空的（issue #2489）。getNode 與 harness 都經這裡讀 PDF（pdfText.ts、pdfNoteSummary），舊形狀 pdf_url 不重複；截斷時寫明還有多少並指向 getNode。"
     }
   ]
 }

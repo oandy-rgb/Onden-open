@@ -95,15 +95,21 @@ export function swallowNextClick(ms = 500) {
   if (swallowArmed) return;
   swallowArmed = true;
   window.addEventListener("click", swallowClick, true);
+  // A drag may produce no trailing click. A new press starts a separate gesture.
+  window.addEventListener("pointerdown", disarmSwallow, true);
 }
 // One shared listener and a moment on the clock, no timer: a timer would fire after the element (or the test's
 // window) is gone. The listener removes itself on the next click, swallowed or not.
 let swallowUntilMs = 0;
 let swallowSince = 0;
 let swallowArmed = false;
-function swallowClick(ev: Event) {
+function disarmSwallow() {
   window.removeEventListener("click", swallowClick, true);
+  window.removeEventListener("pointerdown", disarmSwallow, true);
   swallowArmed = false;
+}
+function swallowClick(ev: Event) {
+  disarmSwallow();
   if (!within(swallowSince, swallowUntilMs)) return;
   ev.preventDefault();
   ev.stopPropagation();

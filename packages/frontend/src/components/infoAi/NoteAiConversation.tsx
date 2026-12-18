@@ -5,7 +5,7 @@ import { scrollToSuggestionBar } from "../../lib/noteChatDom";
 import { aiLabel } from "../../lib/actorLabel";
 import { waysOf } from "../../lib/handToAi";
 import { confirmDialog } from "../ConfirmDialog";
-import { openSpacesAndMembers } from "../../lib/settingsRequest";
+import { openSettings, openSpacesAndMembers } from "../../lib/settingsRequest";
 import type { ContentNode } from "../../lib/api";
 import { Button } from "../ui";
 import AnswerCard from "./AnswerCard";
@@ -94,7 +94,12 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote, colla
       {chat.entry.blocked && (
         <div className="note-ai-blocked" role="note">
           <p>{chat.entry.blocked}</p>
-          {online && <Button size="sm" variant="secondary" onClick={() => openSpacesAndMembers(node.space_id ?? undefined)}>{t("Open AI settings")}</Button>}
+          {online && chat.entry.fix && (
+            <Button size="sm" variant="secondary"
+              onClick={() => (chat.entry.fix === "spaces" ? openSpacesAndMembers(node.space_id ?? undefined) : openSettings("ai"))}>
+              {t("Open AI settings")}
+            </Button>
+          )}
         </div>
       )}
 

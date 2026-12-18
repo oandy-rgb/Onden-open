@@ -106,6 +106,8 @@ describe.each(["mouse", "touch"] as const)("a note dropped on another space (%s)
     await setup([ME, TEAM]);
     const appendChild = vi.spyOn(noteStructure, "appendChild").mockResolvedValue(undefined as never);
     await drag(select("a"), select("t1"), pointerType); // y=120 is the middle of the row at top 100: "into"
+    // On the row: 「移到這裡」 or 「也放在這裡」 first (SidebarDropChoice); the move then asks as before.
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole("menuitem", { name: /Move here/ }));
     await screen.findByRole("dialog");
     await waitFor(() => expect(screen.getByRole("button", { name: "Move" })).toBeEnabled());
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Move" }));
@@ -128,6 +130,8 @@ describe("within one space", () => {
     await setup([ME, TEAM]);
     const appendChild = vi.spyOn(noteStructure, "appendChild").mockResolvedValue(undefined as never);
     await drag(select("a"), select("a2"), "mouse");
+    expect(appendChild).not.toHaveBeenCalled();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole("menuitem", { name: /Move here/ }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(appendChild).toHaveBeenCalledExactlyOnceWith("a2", "a");
   });

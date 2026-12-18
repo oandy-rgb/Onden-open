@@ -1,6 +1,7 @@
 # 同步的信任界線：收到的一律檢查；不被信任的電腦只當工作階段；不防「已接納的節點說謊」
 
 > 狀態：現行（最後確認 2026-12-12）
+> 主題：共編（以 [coediting-phase-2.md](coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/spine/stampedImport.ts, packages/backend/src/services/stampedSnapshot.ts
 
 | 項目 | 內容 |
@@ -9,6 +10,8 @@
 | 實作狀態 | **部分實作**（第一層逐個入口在補，見備註；第二層的後端核心已合併；第三層是明確不做） |
 
 ## 決定
+
+> （2026-12-08 起以 [coediting-phase-2.md](coediting-phase-2.md) 為準：第 3 題：手機連不到時，訪客把修改包丟進擁有者的雲端硬碟信箱，由手機之後收、合併。下面第 2、3 層的「不被信任的電腦拿不到快照與修改包」「交換修改包的都是自己的裝置」沒有涵蓋這條入口。）
 
 節點之間的同步分三層看，各層做法不同：
 

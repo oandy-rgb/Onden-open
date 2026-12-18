@@ -5,8 +5,9 @@ import { aiRoleWriter, workspaceAccessWriter, writeErrors } from "../../lib/data
 import { t as translate, useT } from "../../lib/i18n";
 import { refreshSpaces, spaceApi, spaceLabel } from "../../lib/spaces";
 import { Button, Radio, TextField } from "../../components/ui";
-import { ApiSettingsFields, apiSettingsBody, apiSettingsReady, EMPTY_API_SETTINGS, FreshKey, PermissionControl, useApiKeys, useStandingLabel, type ApiSettings, type Standing } from "../ai";
+import { ApiSettingsFields, apiSettingsBody, apiSettingsReady, EMPTY_API_SETTINGS, FreshKey, useApiKeys, useStandingLabel, type ApiSettings, type Standing } from "../ai";
 import type { RosterSpace } from "./roster";
+import { SpaceStandingList } from "./SpaceStandingList";
 
 // 「新增 AI 角色」, one question at a time: name → how it runs → that way's
 // settings → which spaces → done. There are two ways to run an AI (RUN_MODES): the
@@ -163,20 +164,7 @@ export default function AddAiRoleWizard({ spaces, online, defaultSpaceId, onCrea
       )}
 
       {step === 3 && (
-        <fieldset className="member-add-spaces">
-          <legend>{t("Spaces it can enter (choose at least one)")}</legend>
-          {spaces.length === 0 ? <p className="member-hint">{t("There are no shared spaces yet. Create one with “New space” first.")}</p> : (
-            <ul className="member-spaces">
-              {spaces.map((space) => (
-                <li key={space.id}>
-                  <span className="member-space-name">{spaceLabel(space)}</span>
-                  <PermissionControl label={t("{name} in {space}", { name: name.trim(), space: spaceLabel(space) })}
-                    name={name.trim()} leave="skip" value={standing[space.id] ?? "none"} busy={busy} onChange={(next) => setStanding({ ...standing, [space.id]: next })} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </fieldset>
+        <SpaceStandingList legend={t("Spaces it can enter (choose at least one)")} name={name.trim()} spaces={spaces} standing={standing} busy={busy} onChange={setStanding} />
       )}
 
       {step === 4 && (

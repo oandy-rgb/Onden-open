@@ -546,18 +546,16 @@ export class InkEngine {
       if (this.input.tracks(e.pointerId)) e.preventDefault();
       this.apply(this.input.move(sample(e, false)), e, el);
     };
-    const up = (e: PointerEvent) => {
+    // A pointer ending: lifted (`up`) or taken away by the system (`cancel`).
+    const end = (e: PointerEvent, cancelled: boolean) => {
       pensDown.delete(e.pointerId);
       hover.pointerEnd(pointerKind(e.pointerType), e.pointerId);
-      this.penShortcut.pointerEnd(pointerKind(e.pointerType), e.pointerId, stamp(e));
-      this.apply(this.input.up(sample(e, false)), e, el);
+      this.penShortcut.pointerEnd(pointerKind(e.pointerType), e.pointerId, stamp(e), cancelled);
+      const s = sample(e, false);
+      this.apply(cancelled ? this.input.cancel(s) : this.input.up(s), e, el);
     };
-    const cancel = (e: PointerEvent) => {
-      pensDown.delete(e.pointerId);
-      hover.pointerEnd(pointerKind(e.pointerType), e.pointerId);
-      this.penShortcut.pointerEnd(pointerKind(e.pointerType), e.pointerId, stamp(e), true);
-      this.apply(this.input.cancel(sample(e, false)), e, el);
-    };
+    const up = (e: PointerEvent) => end(e, false);
+    const cancel = (e: PointerEvent) => end(e, true);
     // Side button held while the pen touches: only a contextmenu reaches us.
     const contextMenu = (e: MouseEvent) => {
       if (this.readOnly || !this.opts.onPenShortcut) return;

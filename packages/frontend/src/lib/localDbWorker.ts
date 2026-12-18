@@ -1051,7 +1051,7 @@ async function fillAttributeRows(rows: Array<{ node_id: string; key: string; val
  *  that value (the offline drawing download's to-do list). */
 /** SHA-256 hex of a UTF-8 string, or null where Web Crypto is missing (the
  *  download then fetches only missing copies, never replaces one). */
-async function sha256Hex(text: string): Promise<string | null> {
+async function sha256HexOrNull(text: string): Promise<string | null> {
   return (await webCryptoSha256()?.(text)) ?? null;
 }
 
@@ -1077,7 +1077,7 @@ async function planDrawings(index: DrawingIndexEntry[]): Promise<ReturnType<type
   const local = new Map<string, LocalDrawingCopy>();
   for (const row of qry<{ node_id: string; key: string; value: string; updated_at: string | null }>(
     "SELECT node_id, key, value, updated_at FROM node_attributes WHERE node_id IN (SELECT value FROM json_each(?)) AND key IN (SELECT value FROM json_each(?))", [ids, keys],
-  )) local.set(drawingCopyKey(row.node_id, row.key), { hash: await sha256Hex(row.value), updated_at: row.updated_at });
+  )) local.set(drawingCopyKey(row.node_id, row.key), { hash: await sha256HexOrNull(row.value), updated_at: row.updated_at });
   return planDrawingDownload(index, held, local, await notesWithQueuedAttributes(), Date.now());
 }
 
@@ -1085,7 +1085,7 @@ async function planDrawings(index: DrawingIndexEntry[]): Promise<ReturnType<type
  *  it still has the hash it was planned with and no attribute write of its
  *  note is queued (the person drew meanwhile: their copy wins). */
 async function replaceStaleAttributeRows(rows: Array<{ node_id: string; key: string; value: string; value_type?: string; is_inheritable?: boolean; source?: string; expected_hash: string }>): Promise<number> {
-  const replaced = await replaceStaleCopiesInto(getDb(), rows, await notesWithQueuedAttributes(), sha256Hex);
+  const replaced = await replaceStaleCopiesInto(getDb(), rows, await notesWithQueuedAttributes(), sha256HexOrNull);
   if (replaced) scheduleSave();
   return replaced;
 }
@@ -1097,19 +1097,24 @@ async function getLastFullRefresh(): Promise<number> {
   return Number.isFinite(at) ? at : 0;
 }
 
-/** The caller's spaces as the server last listed them (lib/spaces.ts), so an offline start knows the personal space.
- *  Kept with the copy's sync state: it goes with the snapshot, a wipe drops it, and a new MIRROR_SCHEMA_VERSION drops it
- *  too (localDbSchema stampMirrorSchema) — the server has renumbered spaces before (its migration 201). Null: none kept. */
-async function loadSpaces(): Promise<unknown[] | null> {
-  const raw = qry<{ value: string }>("SELECT value FROM sync_state WHERE key = 'spaces'")[0]?.value;
+/** A list the server last answered, kept with the copy's sync state under `key` ("spaces", "views:<kind>:<id>" for
+ *  lib/ownerViews.ts): it goes with the snapshot and a wipe drops it. Null: none kept, or what is kept is not a list. */
+async function loadKeptList(key: string): Promise<unknown[] | null> {
+  const raw = qry<{ value: string }>("SELECT value FROM sync_state WHERE key = ?", [key])[0]?.value;
   if (!raw) return null;
   try { const list: unknown = JSON.parse(raw); return Array.isArray(list) ? list : null; } catch { return null; }
 }
 
-async function storeSpaces(spaces: unknown[]): Promise<void> {
-  run("INSERT INTO sync_state (key, value) VALUES ('spaces', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [JSON.stringify(spaces)]);
+async function storeKeptList(key: string, list: unknown[]): Promise<void> {
+  run("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key, JSON.stringify(list)]);
   scheduleSave();
 }
+
+/** The caller's spaces as the server last listed them (lib/spaces.ts), so an offline start knows the personal space.
+ *  A new MIRROR_SCHEMA_VERSION drops them (localDbSchema stampMirrorSchema): the server has renumbered spaces before
+ *  (its migration 201). */
+async function loadSpaces(): Promise<unknown[] | null> { return loadKeptList("spaces"); }
+async function storeSpaces(spaces: unknown[]): Promise<void> { return storeKeptList("spaces", spaces); }
 
 async function getMembershipEpoch(): Promise<number> {
   const rows = qry<{ value: string }>("SELECT value FROM sync_state WHERE key = 'membership_epoch'");
@@ -1677,6 +1682,8 @@ const ops = {
   getMembershipEpoch,
   loadSpaces,
   storeSpaces,
+  loadKeptList,
+  storeKeptList,
   getLastFullRefresh,
   fillNodeAttributes,
   fillAttributeRows,

@@ -165,6 +165,69 @@ describe("service worker offline cache", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  // A Wi-Fi with no route out but a VPN still up: the app's own page waited 129 s for the connection to time out before
+  // the worker fell back to the cached shell.
+  it("opening the app on a network that never answers gets the cached shell after a few seconds", async () => {
+    await request("/", { mode: "navigate" });
+    vi.useFakeTimers();
+    try {
+      network = "hang";
+      let answer: Promise<Response> | null = null;
+      listeners.fetch({
+        request: { url: `${ORIGIN}/?view=notes&node=x`, method: "GET", mode: "navigate" },
+        respondWith: (p: Promise<Response>) => { answer = p; },
+        waitUntil: () => {},
+      });
+      let settled: Response | null = null;
+      void answer!.then((res) => { settled = res; });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(settled).toBeNull(); // a slow but working network still gets its chance
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(await settled!.text()).toBe("body of /");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a site page on a network that never answers keeps waiting: the app shell is not its content", async () => {
+    await request("/", { mode: "navigate" });
+    vi.useFakeTimers();
+    try {
+      network = "hang";
+      let answer: Promise<Response> | null = null;
+      listeners.fetch({
+        request: { url: `${ORIGIN}/site/about`, method: "GET", mode: "navigate" },
+        respondWith: (p: Promise<Response>) => { answer = p; },
+        waitUntil: () => {},
+      });
+      let settled: Response | null = null;
+      void answer!.then((res) => { settled = res; });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("an app shell answer that arrives after the wait still refreshes the cached shell", async () => {
+    await request("/", { mode: "navigate" });
+    vi.useFakeTimers();
+    try {
+      let release!: (res: Response) => void;
+      (globalThis as unknown as { swFetch: { mockImplementationOnce: (fn: () => Promise<Response>) => void } }).swFetch
+        .mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+      const waits: Promise<unknown>[] = [];
+      let answer: Promise<Response> | null = null;
+      listeners.fetch({
+        request: { url: `${ORIGIN}/`, method: "GET", mode: "navigate" },
+        respondWith: (p: Promise<Response>) => { answer = p; },
+        waitUntil: (p: Promise<unknown>) => waits.push(p),
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await (await answer!).text()).toBe("body of /");
+      release(new Response("newer shell", { status: 200 }));
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all(waits);
+      expect(await caches.api.match("/").then((r) => r!.text())).toBe("newer shell");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("without a cached copy a slow static file is still waited for", async () => {
     vi.useFakeTimers();
     try {

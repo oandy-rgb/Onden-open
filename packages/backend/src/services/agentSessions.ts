@@ -868,8 +868,8 @@ export async function revertSession(sessionId: string, { actor }: { actor: Actor
 async function revertChainWrites(session: SessionView, actor: ActorCtx): Promise<RevertResult> {
   if (!session.root_event_id) return { reverted: 0, skipped: [] };
   const chain = (await eventChain(session.workspace_id, session.root_event_id)).map((e) => e.id);
-  const written = await sql<{ id: string; target_type: string; target_id: string; actor_id: string; payload: Record<string, unknown> | null; tx_meta: unknown }>`
-    SELECT id::text, target_type, target_id, actor_id, payload, tx_meta FROM domain_events
+  const written = await sql<{ id: string; event_type: string; target_type: string; target_id: string; actor_id: string; payload: Record<string, unknown> | null; tx_meta: unknown }>`
+    SELECT id::text, event_type, target_type, target_id, actor_id, payload, tx_meta FROM domain_events
       WHERE id = ANY(${chain}::bigint[]) AND actor_type = 'ai_agent' AND event_type <> ALL(${AUDIT_EVENT_TYPES}::text[]) ORDER BY domain_events.id`.execute(db);
   // The same visibility rule as the inbox: an event the person may not see is not theirs to undo.
   const audience = await eventAudience(actor, session.workspace_id, await readableNodeIdSet(actor, session.workspace_id));

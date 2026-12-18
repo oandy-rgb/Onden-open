@@ -421,19 +421,66 @@ describe("membership display gate (Step D fail-closed)", () => {
     expect(getAppState().membershipGated).toBe(false);   // handleOffline lowered it
   });
 
-  it("browser online RAISES the gate before reconnect sync resolves", async () => {
+  it("browser online RAISES the gate once the server answers, before reconnect sync resolves", async () => {
     // Offline mode intentionally lowers the gate so cached work can continue.
-    // The moment the browser reports online again, the cached membership may be
-    // stale, so the reconnect path must latch the gate before any async drain /
-    // sync round-trip has a chance to reconcile it.
+    // Once the server is there again, the cached membership may be stale, so the
+    // reconnect path must latch the gate before any drain / sync round-trip has
+    // a chance to reconcile it.
     bootQuiet();
     renderHook(() => useAppData());
     await act(async () => { await Promise.resolve(); }); // let init settle offline
     act(() => { setMembershipGated(false); });
     expect(getAppState().membershipGated).toBe(false);
 
-    act(() => { window.dispatchEvent(new Event("online")); });
-    expect(getAppState().membershipGated).toBe(true);
+    let gatedWhenSyncAsked: boolean | null = null;
+    apiMock.mockImplementation(async (path: string) => {
+      const p = String(path);
+      if (p === "/api/me") return { id: "u" };
+      if (p.startsWith("/api/canvases")) return [];
+      if (p === "/api/sync") { gatedWhenSyncAsked ??= getAppState().membershipGated; throw new Error("server unreachable"); }
+      throw new Error("unexpected " + p);
+    });
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await vi.waitFor(() => expect(gatedWhenSyncAsked).toBe(true));
+    await act(async () => { await __idleSyncEngineForTests(); });
+  });
+
+  // Wi-Fi off with a VPN still up: the browser says online, and every request waits for the connection to time out
+  // instead of failing. Each reconnect attempt raised the gate, waited out the read deadline (15 s) and lowered it, and
+  // the retry came 5 s later: 「正在確認工作區資料…」 over the usable copy about every 20 s (2026-12-06, on a tablet).
+  it("a network that never answers keeps the workspace offline and never raises the gate", async () => {
+    vi.useFakeTimers();
+    try {
+      bootQuiet();
+      renderHook(() => useAppData());
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); }); // boots offline
+      act(() => { setMembershipGated(false); });
+      apiMock.mockImplementation(() => new Promise(() => {})); // asked, never answered, never failed
+      let everGated = false;
+      const stop = subscribeApp(() => { if (getAppState().membershipGated) everGated = true; });
+      try {
+        await act(async () => { window.dispatchEvent(new Event("online")); });
+        // Three attempts: each waits out the deadline, then the retry comes RECONNECT_RETRY_MS later.
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+        expect(everGated).toBe(false);
+        expect(getAppState().membershipGated).toBe(false);
+        expect(getAppState().online).toBe(false);
+        expect(apiMock.mock.calls.filter(([p]) => p === "/api/me").length).toBeGreaterThanOrEqual(3);
+      } finally { stop(); }
+      // The server is back: the next attempt raises the gate while it checks, and lowers it once confirmed.
+      apiMock.mockImplementation(async (path: string) => {
+        const p = String(path);
+        if (p === "/api/me") return { id: "u" };
+        if (p.startsWith("/api/canvases")) return [];
+        if (p.startsWith("/api/sync")) return EMPTY(1);
+        if (p.startsWith("/api/bootstrap")) return { nodes: [], edges: [], tasks: [], suggestions: [], events: [], tags: [], actor_role: "admin", workspace: { id: "w", name: "W", slug: "w", home_node_id: null } };
+        throw new Error("unexpected " + p);
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(getAppState().online).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a live-stream reconnect re-syncs without locking unless permissions changed meanwhile", async () => {

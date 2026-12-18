@@ -11,7 +11,7 @@
 import { DEVICE_FILE_PATH } from "@onden/markdown/contract";
 import type { SnapshotReadiness } from "../deviceFile";
 import {
-  api, apiFetch, ApiError, nodeNeedsBody, postRead, postReadResponse,
+  api, apiFetch, ApiError, nodeNeedsBody, postRead, postReadResponse, readWithDeadline,
   type Bootstrap, type ContentNode, type InboxEvent, type InboxFacets, type InboxGroup,
   type NodeAttribute, type PendingApproval,
 } from "../api";
@@ -33,6 +33,12 @@ export type NoteVersion = { id: string; title: string; markdown: string; changed
 export type InkVersion = { id: string; ink_data: string };
 export type { InkKind } from "@onden/markdown/ink";
 const enc = encodeURIComponent;
+
+/** A read an open screen waits on (the note, its tabs, versions, paragraphs, the spaces), under the one read deadline
+ *  (lib/api readWithDeadline): a network that never answers (Wi-Fi off with a VPN still up) fails it like a network
+ *  that is gone, so the caller's offline path runs (its local copy, or its failure message) instead of a screen that
+ *  waits until the connection times out. */
+const timely = <T>(path: string) => readWithDeadline((signal) => api<T>(path, { signal }));
 
 /** The workspace history screen (lib/history/workspaceHistoryApi.ts owns the shapes). */
 const history = {
@@ -56,10 +62,10 @@ const notes = {
   /** 「本篇的段落」: the note's paragraphs that are block nodes, with where each one is (here, standing alone as a
    *  note, lost). Null when the server cannot answer (offline): the panel then reads the note's own text. */
   async paragraphs(id: string): Promise<NoteParagraph[] | null> {
-    try { return (await api<{ paragraphs: NoteParagraph[] }>(`/api/nodes/${enc(id)}/paragraphs`)).paragraphs; } catch { return null; }
+    try { return (await timely<{ paragraphs: NoteParagraph[] }>(`/api/nodes/${enc(id)}/paragraphs`)).paragraphs; } catch { return null; }
   },
   /** One note with its body (a slim row has none). */
-  full: (id: string) => api<ContentNode>(`/api/nodes/${enc(id)}`),
+  full: (id: string) => timely<ContentNode>(`/api/nodes/${enc(id)}`),
   /** The text of a note for reading only (the link-target list): the open
    *  row's body, else this device's stored copy (so it works offline), else
    *  the server's. Null when none of them can answer. Not a snapshot to
@@ -68,21 +74,21 @@ const notes = {
     if (!nodeNeedsBody(node)) return node.markdown ?? "";
     const stored = await localCopy.body(node.id).catch(() => null);
     if (stored !== null) return stored;
-    try { return (await api<ContentNode>(`/api/nodes/${enc(node.id)}`)).markdown ?? ""; } catch { return null; }
+    try { return (await timely<ContentNode>(`/api/nodes/${enc(node.id)}`)).markdown ?? ""; } catch { return null; }
   },
   /** The other note the caller reads that holds block `^ref` when note `id`
    *  no longer does (`[[Note#^ref]]` fallback; the server picks, @onden/markdown
    *  chooseBlockHome). Null: none, several, or the server cannot answer
    *  (offline) — the link then opens the note it names, as before. */
   async blockHome(id: string, ref: string): Promise<BlockHome | null> {
-    try { return (await api<{ home: BlockHome | null }>(`/api/nodes/${enc(id)}/block-home/${enc(ref)}`)).home; } catch { return null; }
+    try { return (await timely<{ home: BlockHome | null }>(`/api/nodes/${enc(id)}/block-home/${enc(ref)}`)).home; } catch { return null; }
   },
   /** Who cites the paragraphs of note `id` (`[[Note#^ref]]`, `![[Note#^ref]]`): only
    *  notes the caller can read are listed or counted (the server cuts them in the query).
    *  Empty when none cite it, or the server cannot answer (offline) — the number beside a
    *  paragraph is then simply not shown. */
   async blockCitations(id: string): Promise<BlockCitationRow[]> {
-    try { return (await api<{ citations: BlockCitationRow[] }>(`/api/nodes/${enc(id)}/block-citations`)).citations; } catch { return []; }
+    try { return (await timely<{ citations: BlockCitationRow[] }>(`/api/nodes/${enc(id)}/block-citations`)).citations; } catch { return []; }
   },
   /** A stored media file's bytes (Word export embeds pictures); null when the server does not have it or cannot answer. */
   async mediaBytes(id: string): Promise<Uint8Array | null> {
@@ -91,9 +97,9 @@ const notes = {
       return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
     } catch { return null; }
   },
-  versions: (id: string) => api<NoteVersion[]>(`/api/nodes/${id}/versions`),
+  versions: (id: string) => timely<NoteVersion[]>(`/api/nodes/${id}/versions`),
   /** One row per save, newest first, at most 50 (the grouped feed above merges saves into sessions). */
-  rawVersions: (id: string) => api<NoteVersion[]>(`/api/nodes/${enc(id)}/versions?raw=1`),
+  rawVersions: (id: string) => timely<NoteVersion[]>(`/api/nodes/${enc(id)}/versions?raw=1`),
   /** Recent versions across the workspace, newest first. */
   recentVersions: <T>() => api<Page<T>>("/api/versions/recent?limit=100"),
   inkVersions: (id: string, kind: InkKind = "handwriting") => api<InkVersion[]>(`/api/nodes/${id}/ink-versions?kind=${kind}`),
@@ -113,17 +119,20 @@ const notes = {
   async attributePanel<I, R>(id: string): Promise<{ own: NodeAttribute[]; inherited: I[]; rollups: R[] }> {
     // Separate endpoints: inheritance walks a recursive CTE on the server, and
     // most consumers only need local values.
-    const [ownRes, inhRes, rollupRes] = await Promise.all([
-      apiFetch(`/api/nodes/${id}/attributes`),
-      apiFetch(`/api/nodes/${id}/inherited-attributes`),
-      apiFetch(`/api/nodes/${id}/rollup-attributes`),
-    ]);
-    if (!ownRes.ok) throw new Error(await ownRes.text());
-    return {
-      own: await ownRes.json() as NodeAttribute[],
-      inherited: inhRes.ok ? await inhRes.json() as I[] : [],
-      rollups: rollupRes.ok ? await rollupRes.json() as R[] : [],
-    };
+    // Under the read deadline (timely above), the bodies included.
+    return readWithDeadline(async (signal) => {
+      const [ownRes, inhRes, rollupRes] = await Promise.all([
+        apiFetch(`/api/nodes/${id}/attributes`, { signal }),
+        apiFetch(`/api/nodes/${id}/inherited-attributes`, { signal }),
+        apiFetch(`/api/nodes/${id}/rollup-attributes`, { signal }),
+      ]);
+      if (!ownRes.ok) throw new Error(await ownRes.text());
+      return {
+        own: await ownRes.json() as NodeAttribute[],
+        inherited: inhRes.ok ? await inhRes.json() as I[] : [],
+        rollups: rollupRes.ok ? await rollupRes.json() as R[] : [],
+      };
+    });
   },
   /** One attribute row of one note as this device last saw it (type and "shares to children" flag included). */
   attributeRecord: (id: string, key: string) => localCopy.attributeRecord(id, key),
@@ -137,9 +146,12 @@ const notes = {
       .some((target) => target.kind === "node" && target.id === id && target.part?.split("/")[0] === "attributes");
     if (await hasPendingWrite(queuedAttribute).catch(() => false)) return fromMirror();
     try {
-      const res = await apiFetch(`/api/nodes/${id}/attributes?keys=${keys.map(enc).join(",")}`);
-      if (!res.ok) return fromMirror();
-      const attrs = await res.json() as Array<{ key: string; value: string; value_type?: string; is_inheritable?: boolean; source?: string }>;
+      // Under the read deadline (timely above), the body included: a network that never answers reads the copy too.
+      const attrs = await readWithDeadline(async (signal) => {
+        const res = await apiFetch(`/api/nodes/${id}/attributes?keys=${keys.map(enc).join(",")}`, { signal });
+        return res.ok ? await res.json() as Array<{ key: string; value: string; value_type?: string; is_inheritable?: boolean; source?: string }> : null;
+      });
+      if (!attrs) return fromMirror();
       // Drawings are not in the bootstrap: keep a copy of what was read, so
       // this note opens offline too. Never replaces a value already here.
       if (attrs.length) void localCopy.fillAttributes(id, attrs).catch(() => null);
@@ -213,13 +225,13 @@ const events = {
 /** Saved views of a tag or a note, and one page of a view's rows (a Page
  *  plus the view config); `offset` is the previous page's `next`. */
 const views = {
-  list: <T>(owner: ViewOwner) => api<{ views: T[]; content_tab_removable?: boolean }>(`${viewOwnerPath(owner)}/views`),
+  list: <T>(owner: ViewOwner) => timely<{ views: T[]; content_tab_removable?: boolean }>(`${viewOwnerPath(owner)}/views`),
   run: <T>(owner: ViewOwner, viewId: string, page: { offset?: number; limit?: number } = {}) => {
     const qs = new URLSearchParams();
     if (page.offset) qs.set("offset", String(page.offset));
     if (page.limit) qs.set("limit", String(page.limit));
     const query = qs.toString();
-    return api<T>(`${viewOwnerPath(owner)}/views/${enc(viewId)}/exec${query ? `?${query}` : ""}`);
+    return timely<T>(`${viewOwnerPath(owner)}/views/${enc(viewId)}/exec${query ? `?${query}` : ""}`);
   },
 };
 
@@ -240,7 +252,7 @@ const people = {
   myPref: <T>(key: string) => api<{ value: T | null }>(`/api/me/prefs/${enc(key)}`),
   actorStats: <T>(actorId: string) => api<T>(`/api/actors/${actorId}/stats`),
   actorTokens: <T>(actorId: string) => api<T[]>(`/api/actors/${actorId}/tokens`),
-  spaces: <T>() => api<{ spaces: T[] }>("/api/spaces"),
+  spaces: <T>() => timely<{ spaces: T[] }>("/api/spaces"),
   spaceOverview: <T>() => api<T>("/api/spaces/overview"),
   spaceMembers: <T>(spaceId: string) => api<{ members: T[] }>(`/api/spaces/${spaceId}/members`),
   /** What deleting a shared space meets: live notes and deleted ones. */

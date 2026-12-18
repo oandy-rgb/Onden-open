@@ -31,7 +31,7 @@
 // (isPageImagesReadOnly).
 
 import { cutToGraphemes } from "./graphemes.js";
-import { isJsonRecord as isRecord, encodePagedItems, mergePagedItems, parseJsonRecord, revertPagedConflicts } from "./jsonMerge.js";
+import { isJsonRecord as isRecord, encodePagedItems, mergePagedItems, parseJsonRecord, revertPagedValue } from "./jsonMerge.js";
 import { MEDIA_URL_PREFIX, isMediaId } from "./mediaRefs.js";
 
 export const PAGE_IMAGES_VERSION = 1;
@@ -139,8 +139,5 @@ export function mergePageImages(base: string | null | undefined, stored: string 
  *  that side had none, or re-added when only it had it. Merging the result over
  *  the pictures as they are now (base = `merged`) re-applies just those. */
 export function revertPageImagesConflicts(merged: string, overridden: string, conflicts: readonly PageImagesConflict[]): string {
-  const doc = decodePageImages(merged);
-  const theirs = decodePageImages(overridden);
-  const pages = revertPagedConflicts(doc, theirs, conflicts, "images");
-  return encodePageImages({ ...doc, pages });
+  return revertPagedValue(merged, overridden, conflicts, { decode: decodePageImages, encode: encodePageImages, listKey: "images" });
 }

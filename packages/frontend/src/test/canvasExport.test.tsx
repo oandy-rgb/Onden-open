@@ -69,8 +69,8 @@ it("reads slim/missing notes before returning the file, preserving local titles 
   vi.mocked(api).mockResolvedValueOnce(note("a", { title: "Old title", markdown: "full body" })).mockResolvedValueOnce(note("b"));
   const before = getAppState();
   const result = await prepareCanvasExport(board, [local], []);
-  expect(api).toHaveBeenNthCalledWith(1, "/api/nodes/a");
-  expect(api).toHaveBeenNthCalledWith(2, "/api/nodes/b");
+  expect(api).toHaveBeenNthCalledWith(1, "/api/nodes/a", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  expect(api).toHaveBeenNthCalledWith(2, "/api/nodes/b", expect.objectContaining({ signal: expect.any(AbortSignal) }));
   expect(result.canvas.nodes.find(n => n.id === "a")?.text).toBe("# Queued rename\n\nfull body");
   expect(local.markdown).toBe("");
   expect(getAppState()).toBe(before);

@@ -1,6 +1,7 @@
 # 提案：AI 協作（一個角色、多種跑法、待審建議）
 
 > 狀態：提案（最後確認 2026-11-01）（批 0＋1＋2 已動工，決定見 [decisions-ai-collaboration.md](../../agents/decisions-ai-collaboration.md)；其餘批次未做）
+> 主題：共編（以 [coediting-phase-2.md](../../decisions/coediting-phase-2.md) 為準）
 
 > 2026-10-27。**設計提案**；只寫文件，不含程式。實作前由使用者決定第 9 節的問題。
 > **2026-10-30 起：批 0＋1＋2（待審建議）已動工**，決定與和本文不同之處見 [decisions-ai-collaboration.md](../../agents/decisions-ai-collaboration.md)；其餘批次（角色與跑法層、API 跑法等）仍是提案。
@@ -101,6 +102,8 @@ CREATE TABLE ai_credentials (
 - 審核規則的不變條件：**`runtime = 'api'` 的工作階段一律當 `suggest`**，不看角色欄位（§4.3、§7.2）。
 
 ### 3.2 待審建議的存法
+
+> （2026-12-08 起以 [coediting-phase-2.md](../../decisions/coediting-phase-2.md) 為準：第 1 題：人的建議沿用這套建議、接受、拒絕機制，不另做一套；下面草稿只寫 AI 的欄位（提議的角色、AI 讀到的內文）。）
 
 比較三種存法：
 

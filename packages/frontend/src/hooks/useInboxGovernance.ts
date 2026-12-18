@@ -162,30 +162,26 @@ export function useInboxGovernance(opts: {
     }
   }, [refresh, selection, scope]);
 
-  // Single applied event — POST /api/inbox/:id/(approve|reject).
-  const reviewEvent = useCallback(async (id: string, action: Decision) => {
-    await runDecision(id, {
+  // A decision that shows no success toast and, for a reject, pulls the node
+  // tree (its inverse-undo may have changed notes): one event, or a whole chain.
+  const decideQuietly = useCallback((busyKey: string, decision: Decision, send: () => Promise<unknown>, errorFallback: string) =>
+    runDecision(busyKey, {
       perform: async () => {
-        await inboxWriter.decide(id, action);
-        return null;
-      },
-      refreshAfter: action === "reject",
-      errorFallback: t("Review failed"),
-    });
-  }, [runDecision]);
-
-  // Batch review: decide a whole triggered_by chain (e.g. one feed fetch's
-  // articles) in a single call — POST /api/inbox/groups/:root/(approve|reject).
-  const decideGroup = useCallback(async (rootEventId: string, decision: Decision) => {
-    await runDecision(rootEventId, {
-      perform: async () => {
-        await inboxWriter.decideGroup(rootEventId, decision);
+        await send();
         return null;
       },
       refreshAfter: decision === "reject",
-      errorFallback: t("Batch review failed"),
-    });
-  }, [runDecision]);
+      errorFallback,
+    }), [runDecision]);
+
+  // Single applied event — POST /api/inbox/:id/(approve|reject).
+  const reviewEvent = useCallback((id: string, action: Decision) =>
+    decideQuietly(id, action, () => inboxWriter.decide(id, action), t("Review failed")), [decideQuietly]);
+
+  // Batch review: decide a whole triggered_by chain (e.g. one feed fetch's
+  // articles) in a single call — POST /api/inbox/groups/:root/(approve|reject).
+  const decideGroup = useCallback((rootEventId: string, decision: Decision) =>
+    decideQuietly(rootEventId, decision, () => inboxWriter.decideGroup(rootEventId, decision), t("Batch review failed")), [decideQuietly]);
 
   // Bulk review: decide MANY independent (filtered) events at once —
   // POST /api/inbox/batch. The ids are exactly what the user's filters showed.

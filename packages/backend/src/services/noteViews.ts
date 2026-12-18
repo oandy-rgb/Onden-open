@@ -20,7 +20,7 @@ import type { ActorCtx } from "../types.js";
 import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { executeView, placementFields, type FilterClause, type SortClause } from "./collectionViewQuery.js";
-import { canReadNode, readableNodeIdSet } from "./readPolicy.js";
+import { canReadNode, readableScopeSql } from "./readPolicy.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { effectiveTagFields, loadTagFieldRows } from "./tagFields.js";
 import { assertLayoutImported, byPinThenName, TagViewNameConflictError, viewCreateSchema, type ViewCreate, type ViewPatch } from "./tagViews.js";
@@ -221,14 +221,16 @@ export async function deleteNoteView(actor: ActorCtx, workspaceId: string, nodeI
 /** The fields of the tags the readable children carry (each tag's effective
  *  fields; the first tag giving a name wins): what types the columns and
  *  orders a board's columns. */
-async function childFields(workspaceId: string, nodeId: string, readable: string[]) {
+async function childFields(actor: ActorCtx, workspaceId: string, nodeId: string) {
+  const params: unknown[] = [workspaceId, nodeId];
+  const readable = readableScopeSql(actor, "c", params);
   const tags = (await pool.query<{ tag_id: string }>(
     `SELECT nt.tag_id::text AS tag_id, count(*) AS n
        FROM node_tags nt JOIN content_nodes c ON c.id = nt.node_id
       WHERE c.workspace_id = $1 AND c.parent_id = $2 AND ${liveNodeSql("c")} AND c.hidden = false
-        AND c.id = ANY($3::uuid[])
+        AND ${readable}
       GROUP BY nt.tag_id ORDER BY n DESC, nt.tag_id`,
-    [workspaceId, nodeId, readable],
+    params,
   )).rows.map((r) => r.tag_id);
   if (tags.length === 0) return [];
   const effective = effectiveTagFields(await loadTagFieldRows(workspaceId));
@@ -261,18 +263,16 @@ export async function executeNoteView(
   );
   const view = viewRow.rows[0];
   if (!view) return null;
-  const readable = [...await readableNodeIdSet(actor, workspaceId)];
-  const fields = await childFields(workspaceId, nodeId, readable);
+  const fields = await childFields(actor, workspaceId, nodeId);
   const fieldMeta: Record<string, { type: string; max?: number; options?: string[] }> = {};
   for (const f of fields) if (f.type) fieldMeta[f.name] = { type: f.type, ...(f.max ? { max: f.max } : {}), ...(f.type === "select" && Array.isArray(f.options) && f.options.length ? { options: f.options } : {}) };
   const { rows, total, next } = await executeView({
-    workspaceId, parentId: nodeId,
+    actor, workspaceId, parentId: nodeId,
     filters: view.filters ?? [],
     sorts: view.sorts ?? [],
     visibleFields: view.visible_fields ?? [],
     placementFields: placementFields(view),
     limit: page.limit, offset: page.offset,
-    readableIds: readable,
   });
   const group = view.group_by ? fields.find((f) => f.name === view.group_by) : undefined;
   const groupFieldOptions = group?.type === "select" && Array.isArray(group.options) && group.options.length > 0 ? group.options : null;

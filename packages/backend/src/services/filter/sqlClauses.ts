@@ -16,8 +16,9 @@
 // is not a trust boundary. This module covers the flat, AND-composed SQL
 // filters that ARE trust boundaries.)
 
-import { BUILT_IN_FIELDS, isCalendarDate, NUMBER_PATTERN, type FilterOpName } from "@onden/markdown";
+import { BUILT_IN_FIELDS, isCalendarDate, isCalendarDay, NUMBER_PATTERN, type FilterOpName } from "@onden/markdown";
 import { containsPattern } from "../../utils.js";
+import { addDays, dayStartInstant, sqlLocalDate, sqlWallDate } from "../../localDay.js";
 import { numericValueSql } from "../attributeNumber.js";
 import { sqlIdentifier } from "../../sqlText.js";
 
@@ -80,6 +81,42 @@ const equalsValueSql = (param: string) =>
       THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(na.value::jsonb) AS el(v) WHERE el.v = ${param})
       ELSE FALSE END))`;
 
+// A bare date (YYYY-MM-DD) compared with a date is a workspace day, not the
+// instant of its UTC midnight (docs/architecture/workspace-query.md 「日期」):
+// the day runs from its start (the workspace zone and day-start hour,
+// localDay.ts) to the next day's start. Before this, `updated_at eq
+// 2026-11-14` asked for the one instant 2026-11-14T00:00Z and was always
+// empty, while History and the agenda already cut days on the workspace clock.
+const DAY_OPS = new Set<FilterOp>(["eq", "ne", "gt", "gte", "lt", "lte"]);
+const isDayComparison = (f: FilterClause) => DAY_OPS.has(f.op) && isCalendarDay(f.value ?? "");
+
+/** A built-in timestamptz column against the workspace day `day`, as a range on
+ *  the column itself (so an index on it still serves). The two bounds are bound
+ *  parameters, found by localDay.dayStartInstant (DST-safe). */
+function builtInDaySql(column: string, op: FilterOp, day: string, params: unknown[]): string {
+  const at = (d: string) => { params.push(dayStartInstant(d).toISOString()); return `$${params.length}::timestamptz`; };
+  switch (op) {
+    case "eq": return `(${column} >= ${at(day)} AND ${column} < ${at(addDays(day, 1))})`;
+    case "ne": return `(${column} < ${at(day)} OR ${column} >= ${at(addDays(day, 1))})`;
+    case "lt": return `${column} < ${at(day)}`;
+    case "lte": return `${column} < ${at(addDays(day, 1))}`;
+    case "gt": return `${column} >= ${at(addDays(day, 1))}`;
+    default: return `${column} >= ${at(day)}`; // gte
+  }
+}
+
+// The workspace day of a date attribute row `alias`, as SQL `date` (NULL when it
+// is no date, as dateValueSql): a bare date is its own day; a wall-clock time
+// with no zone ("2026-11-14T03:00") is read in the workspace zone, so before
+// the start hour it is the day before; a time with a zone is an instant.
+const ZONED_RE = "(Z|[+-][0-9]{2}:?[0-9]{2})$";
+const dayValueSql = (alias: string) =>
+  `(CASE WHEN ${alias}.value_type = 'date' AND ${alias}.value ~ '${DATE_GUARD}'
+      AND pg_input_is_valid(${alias}.value, 'timestamptz') THEN
+      CASE WHEN ${alias}.value ~ '${DATE_GUARD}$' THEN ${alias}.value::date
+           WHEN ${alias}.value ~ '${ZONED_RE}' THEN ${sqlLocalDate(`${alias}.value::timestamptz`)}
+           ELSE ${sqlWallDate(`${alias}.value::timestamp`)} END END)`;
+
 /**
  * Append parameterised WHERE conditions for `filters` onto `where`/`params`,
  * against content_nodes aliased as `alias`. Mutates both arrays.
@@ -101,6 +138,10 @@ export function appendFilterClauses(
         // or ordered against nothing, so ne keeps every row and the rest keep
         // none — never a failed cast.
         where.push(f.op === "ne" ? "TRUE" : "FALSE");
+        continue;
+      }
+      if (typed && isDayComparison(f)) {
+        where.push(builtInDaySql(`${alias}.${sqlIdentifier(key)}`, f.op, f.value!, params));
         continue;
       }
       switch (f.op) {
@@ -142,12 +183,14 @@ export function appendFilterClauses(
     // Attribute filter via correlated EXISTS.
     params.push(key);
     const keyIdx = params.length;
+    // eq/ne against a bare date: the value as written, or a date on that workspace day.
+    const sameDay = (p: string) => isDayComparison(f) ? ` OR ${dayValueSql("na")} = (${p}::text)::date` : "";
     switch (f.op) {
       case "eq":
         params.push(f.value ?? "");
         where.push(`EXISTS (SELECT 1 FROM node_attributes na
           WHERE na.node_id = ${alias}.id AND na.key = $${keyIdx}
-            AND ${equalsValueSql(`$${params.length}`)})`);
+            AND (${equalsValueSql(`$${params.length}`)}${sameDay(`$${params.length}`)}))`);
         break;
       case "ne":
         // ne = no row OR a row with a different value (missing ≠ the value);
@@ -155,7 +198,7 @@ export function appendFilterClauses(
         params.push(f.value ?? "");
         where.push(`NOT EXISTS (SELECT 1 FROM node_attributes na
           WHERE na.node_id = ${alias}.id AND na.key = $${keyIdx}
-            AND ${equalsValueSql(`$${params.length}`)})`);
+            AND (${equalsValueSql(`$${params.length}`)}${sameDay(`$${params.length}`)}))`);
         break;
       case "contains":
         params.push(containsPattern(f.value ?? ""));
@@ -196,6 +239,12 @@ export function appendFilterClauses(
           where.push(`EXISTS (SELECT 1 FROM node_attributes na
             WHERE na.node_id = ${alias}.id AND na.key = $${keyIdx}
               AND ${numericValueSql("na")} ${cmp} ($${valIdx}::text)::numeric)`);
+        } else if (isDayComparison(f)) {
+          // A bare date: compared as workspace days (2026-11-14T10:00 is lte 2026-11-14).
+          params.push(rangeVal);
+          where.push(`EXISTS (SELECT 1 FROM node_attributes na
+            WHERE na.node_id = ${alias}.id AND na.key = $${keyIdx}
+              AND ${dayValueSql("na")} ${cmp} ($${params.length}::text)::date)`);
         } else if (isCalendarDate(rangeVal)) {
           params.push(rangeVal);
           const valIdx = params.length;

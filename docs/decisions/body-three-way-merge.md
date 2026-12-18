@@ -1,6 +1,7 @@
 # 內文合併是以行為單位的三方合併
 
 > 狀態：現行（最後確認 2026-12-13）
+> 主題：共編（以 [coediting-phase-2.md](coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/services/eventLog/bodyMerge.ts
 
 | 項目 | 內容 |
@@ -9,6 +10,8 @@
 | 實作狀態 | **已實作** |
 
 ## 決定
+
+> （2026-12-08 起以 [coediting-phase-2.md](coediting-phase-2.md) 為準：第 2 題：即時與非同步用同一個引擎（Eg-walker）；彼此即時看得到的修改直接合併，各自離線改的才顯示成衝突。換引擎之前，程式的行為仍是下面的逐行 diff3。）
 
 兩邊同時改同一篇內文時，用逐行 diff3；同一行兩邊改得不同才是衝突，不做模糊比對。
 

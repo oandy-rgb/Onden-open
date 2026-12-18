@@ -51,6 +51,18 @@ describe("mirror schema version", () => {
     db.close();
   });
 
+  // Saved views name the space's notes and tags (lib/ownerViews.ts): they go with a schema change like the spaces list.
+  it("a schema change drops the kept saved views too", async () => {
+    const SQL = await initSqlJs();
+    const db = new SQL.Database();
+    prepareLocalDatabase(db);
+    db.run("INSERT INTO sync_state (key, value) VALUES ('views:node:n1', '[]')");
+    db.run("UPDATE sync_state SET value = ? WHERE key = 'mirror_schema_version'", [String(MIRROR_SCHEMA_VERSION - 1)]);
+    prepareLocalDatabase(db);
+    expect(state(db, "views:node:n1")).toBeNull();
+    db.close();
+  });
+
   // The server's migration 194 replaced every sidebar pointer's id. A device that already holds the old ids must read
   // them again (a whole bootstrap) rather than keep a pin the server can no longer find.
   it("a copy from before the pointer ids were rewritten (version 1) holds its old pointer until the whole bootstrap it now asks for", async () => {

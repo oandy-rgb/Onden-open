@@ -18,7 +18,13 @@
 // draft kept across closing and reloading (cleared by a send); a failed send
 // keeps it and the client ids, so a retry cannot make a second note.
 //
-// Other kinds (handwriting, a file or photo, a bookmark) are the small icons
+// A capture that is nothing but one web address (bareHttpUrl; a link shared
+// alone, its page title above it, counts too) becomes a bookmark while online:
+// the server fetches the page's title, summary and picture (POST /api/bookmark),
+// then the note gets the capture's place. Offline, or when the server does not
+// make it, the text is saved as an ordinary capture instead, link and all.
+//
+// Other kinds (handwriting, a file or photo) are the small icons
 // beside the box: they create through the shared create entry
 // (hooks/useNodeCreation), then give the new note the same place. 「更多…」 opens
 // the full create sheet.
@@ -33,8 +39,8 @@ import { ImageOff, Mic, MicOff, X } from "lucide-react";
 import { getLocale, systemLanguageTag } from "../../lib/i18n";
 import { getApiBase, type ContentNode, type Tag } from "../../lib/api";
 import { addToast } from "../../lib/appStore";
-import { canPlaceUnder, dayNotes, findTagIdByPath, noteWriter, propertyWriter, tagWriter, uploadMedia, usePendingWrites, writeErrors } from "../../lib/data";
-import type { IncomingShare } from "../../lib/share";
+import { canPlaceUnder, captureWriter, dayNotes, findTagIdByPath, noteWriter, propertyWriter, tagWriter, uploadMedia, usePendingWrites, writeErrors } from "../../lib/data";
+import { bareHttpUrl, type IncomingShare } from "../../lib/share";
 import { useT } from "../../lib/i18n";
 import { useCapabilities } from "../../lib/capabilities";
 import { formatChord } from "../../lib/shortcuts";
@@ -163,6 +169,14 @@ function deriveTitle(text: string): string {
   return ellipsize(first, 60);
 }
 
+/** The address a capture is made a bookmark of: the text is one web address
+ *  alone, or it is still exactly how a link shared alone was put in the box. */
+function bookmarkUrlOf(text: string, sharedLink: { url: string; drafts: readonly string[] } | null): string | null {
+  const typed = bareHttpUrl(text);
+  if (typed) return typed;
+  return sharedLink && sharedLink.drafts.some((draft) => draft.trim() === text.trim()) ? sharedLink.url : null;
+}
+
 /** The other kinds, from the shared create list (lib/createKinds). */
 const KIND_IDS = ["ink", "upload", "bookmark"] as const;
 
@@ -201,12 +215,16 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
   const uploadedRef = useRef(new Map<File, string>());
   // The share last put in the box, and whether its fetched title was used.
   const appliedShareRef = useRef<{ id: number; titled: boolean } | null>(null);
+  // A link shared alone, with the texts it was put in the box as: saved
+  // unchanged, the box makes that bookmark (bookmarkUrlOf).
+  const sharedLinkRef = useRef<{ url: string; drafts: string[] } | null>(null);
   useEffect(() => {
     if (!share) return;
     const applied = appliedShareRef.current;
     if (applied?.id !== share.id) {
       appliedShareRef.current = { id: share.id, titled: share.titledDraft != null };
       const draft = share.titledDraft ?? share.draft;
+      sharedLinkRef.current = share.bookmarkUrl ? { url: share.bookmarkUrl, drafts: [share.draft, ...(share.titledDraft ? [share.titledDraft] : [])] } : null;
       // Like the GET hand-off: a share never replaces what is in the box.
       if (draft) setText((current) => current.trim() ? `${current}\n\n${draft}` : draft);
       if (share.images.length) setImages((current) => [...current, ...share.images]);
@@ -219,6 +237,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
     const { draft, titledDraft } = share;
     if (!applied.titled && titledDraft && draft) {
       applied.titled = true;
+      sharedLinkRef.current?.drafts.push(titledDraft);
       setText((current) => current.includes(draft) ? current.replace(draft, titledDraft) : current);
     }
   }, [share]);
@@ -341,7 +360,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
   // The one thing offline cannot do: the first capture to the inbox needs the tag the server makes. Save refuses (text kept),
   // and the hint under the box must say so instead of promising "saved locally".
   const inboxNeedsConnection = destination.kind === "inbox" && !online && !inboxTagId(tags) && !reading.link;
-  const send = useCallback(async () => {
+  const send = async () => {
     if ((!text.trim() && images.length === 0) || busy) return;
     if (images.length > 0 && !online) {
       addToast(t("Images need a connection to upload. Connect, then save — or remove the images."), "error");
@@ -359,7 +378,14 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
     let savedPlace = placeName;
     let madeTask = false;
     let madeInboxTag = false;
+    const linkOnly = online && images.length === 0 ? bookmarkUrlOf(text, sharedLinkRef.current) : null;
     try {
+      const bookmarked = linkOnly ? await saveBookmark(linkOnly) : null;
+      if (bookmarked) {
+        // Placed where the box said, or (its place refused, already reported) saved where the server put it.
+        finishSend(bookmarked === "placed" ? t("Saved to {place}", { place: savedPlace }) : t("Saved"), false);
+        return;
+      }
       // Shared images upload first and go under the text as image embeds.
       const embeds: string[] = [];
       for (const file of images) {
@@ -371,7 +397,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
         embeds.push(imageMarkdown(file, url));
       }
 
-      if (reading.task && embeds.length === 0) {
+      if (reading.task && embeds.length === 0 && !linkOnly) {
         // "tomorrow 3pm hand in the report": a task, as the Tasks quick-add makes it.
         await createQuickTask(quickTaskFromReading(reading.task));
         madeTask = true;
@@ -417,17 +443,51 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
       setBusy(false);
       return;
     }
+    finishSend(madeTask ? t("Saved as a task") : t("Saved to {place}", { place: savedPlace }), madeInboxTag);
+  };
+
+  /** The box after an accepted (or durably queued) capture: emptied for the next one. */
+  function finishSend(saved: string, refresh: boolean) {
     attemptRef.current = null;
+    sharedLinkRef.current = null;
     setText("");
     setImages([]);
     setSkipped([]);
     uploadedRef.current.clear();
     setPicked(null);
-    setSavedTo(madeTask ? t("Saved as a task") : t("Saved to {place}", { place: savedPlace }));
+    setSavedTo(saved);
     setBusy(false);
     textareaRef.current?.focus();
-    if (madeInboxTag) await onRefresh();
-  }, [busy, destination, images, inboxNeedsConnection, landingFor, listening, noteCanHold, onRefresh, online, placeName, reading, stopListening, t, tags, text]);
+    if (refresh) void onRefresh();
+  }
+
+  /** A web address alone, made a bookmark by the server and given the capture's
+   *  place. Null when the server did not make it (offline after all, the
+   *  request failed): nothing exists yet, and the caller saves the text as an
+   *  ordinary capture so the link is kept. Once the server has made it, it is
+   *  saved: a place that then cannot be given is reported by its writer
+   *  ("unplaced"), and the bookmark is not made a second time. */
+  async function saveBookmark(url: string): Promise<"placed" | "unplaced" | null> {
+    const landing = await landingFor(destination);
+    let id: string;
+    try {
+      id = await captureWriter.bookmark(url);
+    } catch {
+      return null;
+    }
+    // The server put it at the top level: the store learns of it first (a move
+    // needs the note), then it goes where the capture goes, tagged like one.
+    // A failed reload is not a failed save: the move below then says so.
+    await Promise.resolve(onRefresh()).catch(() => {});
+    const placed = await Promise.allSettled([
+      landing.parentId ? noteWriter.patch(id, { parent_id: landing.parentId }) : null,
+      landing.tagId ? tagWriter.apply(id, landing.tagId) : null,
+      propertyWriter.set(id, CAPTURED_ATTRIBUTE, "true"),
+    ]);
+    const refused = placed.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    for (const result of refused) writeErrors.report(result.reason, addToast);
+    return refused.length ? "unplaced" : "placed";
+  }
 
   // Handwriting, a file or photo, a bookmark: the shared create entry makes the
   // note; in the inbox it then gets the tag and the flag like a typed capture.

@@ -9,7 +9,7 @@
 // its name before it exists, goes under a tag, and is the owner's; only the
 // create sheet (components/CreateSheet) lists it.
 import { makeNoteFromFile, NEW_NOTE_ACCEPT } from "./fileIntake";
-import { Bookmark, FileText, LayoutDashboard, Hash, ListChecks, Pencil, Upload, type LucideIcon } from "lucide-react";
+import { FileText, LayoutDashboard, Hash, ListChecks, Pencil, Upload, type LucideIcon } from "lucide-react";
 import type { ContentNode } from "./api";
 import type { CreateNote } from "./data";
 import { t } from "./i18n";
@@ -31,9 +31,6 @@ export type CreateEnv = {
   notify: (message: string) => void;
   /** For a note the server made on its own: file it under `parentId`. */
   placeUnderParent: (id: string) => Promise<void>;
-  /** Bookmark URL prompt; null when cancelled. */
-  askBookmarkUrl: () => string | null;
-  postBookmark: (url: string) => Promise<string>;
   /** A tag named by the caller, under `parentId` (a tag); null when refused (reported). */
   createTag: () => Promise<string | null>;
   /** A new untitled board (a note of its own), made on this device first; its id. */
@@ -97,17 +94,6 @@ export const BUILTIN_CREATE_KINDS: readonly CreateKind[] = [
     run: (env) => env.pickAndUpload(NEW_NOTE_ACCEPT, (file, upload) =>
       // lib/fileIntake: what each kind of file becomes is defined there, for every entry.
       makeNoteFromFile(file, { upload, create: env.createNote, notify: env.notify })),
-  },
-  {
-    // The server fetches the page for its title / description / image.
-    id: "bookmark", label: "Bookmark", Icon: Bookmark, needsServer: true, placeable: true,
-    run: async (env) => {
-      const url = env.askBookmarkUrl();
-      if (!url) return null;
-      const id = await env.postBookmark(url);
-      await env.placeUnderParent(id);
-      return id;
-    },
   },
   {
     // A board is a note; the writer queues it offline like a plain note.

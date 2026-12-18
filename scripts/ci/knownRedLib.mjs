@@ -8,9 +8,10 @@
 //   sameRun                a report counts only when it was written by this run and this commit (onden.runId / onden.sha)
 //   testArea       what an entry covers: the test file's import closure plus what every such test depends on
 //   ciResultsProblems   ci.yml writes and uploads the per-test results of every required vitest job
-//   judgeRedRun    the merge gate: may a red run be merged on the list? (scripts/ci/knownRedGate.mjs, scripts/ci/mergeGate.sh check 1)
+//   judgeRedRun    the merge gate: may a red run be merged on the list, or as must-fix reds? (scripts/ci/knownRedGate.mjs, scripts/ci/mergeGate.sh check 1)
 // Tests: packages/markdown/src/test/guards/knownRedOnMain.guard.test.ts.
 import { OWNER_CONSENT_LINK } from "../ratchetLib.mjs";
+import { ciStepCheck, mergeFindings, testDetail, tierOf } from "./mustFixLib.mjs";
 
 export const KNOWN_RED_FILE = "scripts/ci/known-red-on-main.json";
 export const MAX_ENTRIES = 5;
@@ -348,13 +349,18 @@ const explainedSuites = (failed) => new Set(failed.flatMap((t) => {
  *  - every failed test is on the list for that job, and its failure message matches the entry's signature;
  *  - the train's changes (`changed`: origin/main to the tested commit) touch the area of none of those entries;
  *  - no entry has expired (that one holds for a green run too: expiredEntries).
+ * A failure that is a must-fix check (scripts/ci/guardTiers.json via mustFixLib.mjs: a must-fix step of the job, or a failed test in a
+ * must-fix test file) is no refusal either: it comes back in `mustFix` for the gate's ledger. Without `tiers` every check is block.
  * `jobs`: the run's required jobs, `{ name, conclusion, steps: [{ name, conclusion }] }`. `results(artifact, file)`: the parsed
- * report or null. `tree`: the tested commit (testArea). Returns `{ refusals, released: [{ test, job, issue }] }`.
+ * report or null. `tree`: the tested commit (testArea). Returns `{ refusals, released: [{ test, job, issue }], mustFix: [{ check, detail }] }`.
  */
-export function judgeRedRun({ entries, jobs, results, changed, tree, today }) {
+export function judgeRedRun({ entries, jobs, results, changed, tree, today, tiers = null }) {
   const refusals = [...expiredEntries(entries, today)];
   const released = [];
   const used = new Map();
+  const mustFixTests = new Map();
+  const mustFix = [];
+  const isMustFixTest = (file) => !!tiers && tierOf(tiers, { test: file }) === "must-fix";
   // Called because the run is not green: a jobs answer with no red job contradicts that, and nothing can be let through on it.
   if (!jobs.some((j) => j.conclusion !== "success")) refusals.push("這次 run 不算全綠，工作清單裡卻沒有紅的必跑工作：前後讀到的不一致，不能放行");
   for (const job of jobs) {
@@ -362,10 +368,13 @@ export function judgeRedRun({ entries, jobs, results, changed, tree, today }) {
     const at = `「${job.name}」`;
     if (job.conclusion !== "failure") { refusals.push(`${at}的結論是 ${job.conclusion}（逾時、取消或沒跑），沒有逐則結果，不能靠清單放行`); continue; }
     const kind = RESULT_JOBS.find((r) => r.job === job.name);
-    if (!kind) { refusals.push(`${at}紅了，它沒有逐則測試結果（建置、型別檢查、lint、guard lane 或只跑這班車改到的測試），不能靠清單放行`); continue; }
     const failedSteps = (job.steps ?? []).filter((s) => s.conclusion === "failure");
+    const mustFixSteps = failedSteps.filter((s) => tiers && tierOf(tiers, { job: job.name, step: s.name }) === "must-fix");
+    for (const s of mustFixSteps) mustFix.push({ check: ciStepCheck(job.name, s.name), detail: `${job.name} 的「${s.name}」紅了（看那次 run 的紀錄）` });
+    if (!kind && !(failedSteps.length > 0 && mustFixSteps.length === failedSteps.length)) { refusals.push(`${at}紅了，它沒有逐則測試結果（建置、型別檢查、lint、guard lane 或只跑這班車改到的測試），不能靠清單放行`); continue; }
     if (failedSteps.length === 0) { refusals.push(`${at}紅了，卻沒有哪一步是紅的：看不出原因，不能靠清單放行`); continue; }
     for (const step of failedSteps) {
+      if (mustFixSteps.includes(step)) continue;
       const file = kind.steps[step.name];
       if (!file) { refusals.push(`${at}的「${step.name}」紅了，那不是測試步驟（安裝、建置、型別檢查、lint…），不能靠清單放行`); continue; }
       const report = results(kind.artifact, file);
@@ -381,6 +390,7 @@ export function judgeRedRun({ entries, jobs, results, changed, tree, today }) {
       if ((report.numFailedTestSuites ?? 0) > explainedSuites(failed).size) refusals.push(`${at}的「${step.name}」有測試以外的失敗（beforeAll／afterAll 之類），不能靠清單放行`);
       for (const t of failed) {
         const entry = entries.find((e) => sameTest(e.test, t.id) && (e.jobs ?? []).some((j) => jobMatches(j, job.name)));
+        if (!entry && isMustFixTest(testFileOf(t.id))) { const f = testFileOf(t.id); mustFixTests.set(f, [...(mustFixTests.get(f) ?? []), t]); continue; }
         if (!entry) { refusals.push(`${at}：${t.id} 紅了，不在 main 已知紅清單上（或清單沒列這個工作）`); continue; }
         let signature;
         try { signature = new RegExp(entry.signature); } catch { refusals.push(`${at}：${t.id} 那一筆的 signature 不是有效的正規表示式`); continue; }
@@ -394,5 +404,6 @@ export function judgeRedRun({ entries, jobs, results, changed, tree, today }) {
     const hit = touched(entryArea(entry, tree), changed);
     if (hit.length) refusals.push(`這班車改到 ${entry.test} 的範圍（${hit.slice(0, 5).join("、")}${hit.length > 5 ? ` 等 ${hit.length} 個` : ""}）：那則紅可能就是這班車造成的，要查清楚`);
   }
-  return { refusals, released: refusals.length ? [] : released };
+  for (const [file, tests] of mustFixTests) mustFix.push({ check: file, detail: testDetail(tests) });
+  return { refusals, released: refusals.length ? [] : released, mustFix: refusals.length ? [] : mergeFindings(mustFix) };
 }

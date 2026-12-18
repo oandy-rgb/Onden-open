@@ -1,7 +1,7 @@
 import { randomUUID } from "../lib/uuid";
 import { boardSpaceId } from "../lib/boardLayout";
 import { markdownExportUrl, nodeNeedsBody, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
-import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, captureWriter, writeErrors, pins, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
+import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, writeErrors, pins, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
 import type { CreateNote, DayNoteSeed } from "../lib/data";
 import { addToast, getAppState, getNode } from "../lib/appStore";
 import { t } from "../lib/i18n";
@@ -110,8 +110,6 @@ export function useNodeCreation({
         await refresh();
         await nodeActions.assignToGroup(id, parentId);
       },
-      askBookmarkUrl: () => (typeof window === "undefined" ? null : window.prompt(t("Bookmark URL:"))?.trim() || null),
-      postBookmark: async (url) => captureWriter.bookmark(url, placedSpaceId),
       createTag: async () => {
         const tagName = name?.trim();
         if (!tagName) return null;

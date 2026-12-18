@@ -1,6 +1,7 @@
 # 交給 AI 代理：終端機、寫程式、看檔案
 
 > 狀態：現行
+> 主題：共編（以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/services/agentTools/**, packages/backend/src/services/agentRuntime/**, packages/backend/src/spine/toolScope.ts
 
 方向文件，不是排程中的工作：做法 1（外接代理）與 API 跑法已是現況，做法 2（長時間代理任務）尚未做，實作前再和使用者確認。
@@ -39,6 +40,8 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 
 例如 命令列或桌面的 MCP 用戶端：本身有終端機和檔案存取，透過 Onden 的 MCP 接進來。
 
+> （2026-12-08 起以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準：第 1 題：AI 只能建議。下面「既有角色維持 `apply`，寫入立即生效」描述今天的程式。）
+
 - 使用者在 Onden 寫技能筆記：「讀這個專案的程式碼，產生架構說明，存成筆記」。
 - 代理從 MCP 的 prompts 拿到技能（[harness](harness.md)），在使用者自己的電腦上讀程式碼、跑指令，結果用 MCP 的 createNode／updateNode 寫回。
 - Onden 這邊看到的是「某個 token 新增了一則筆記」。**結果怎麼生效看該角色的審核規則**（`actors.write_mode`，見 [AI 協作決定](../agents/decisions-ai-collaboration.md)）：
@@ -52,9 +55,10 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 #### 代理可用的工具與讀附件
 
 工具以 `services/agentTools/registry.ts` 的 registry 為準（模組的工具由模組登記）。讀取類：`searchNodes`、`getNode`、`getAttachment`、`queryView`、`listChildren`、`listSpaces`、`listSuggestions`（建議每一處的結果）、`loadSkill`、`listMySessions`／`getSessionLog`（自己過去的工作階段）、`getSlides`（簡報模組）、`semanticSearch`／`suggestLinks`（語意模組）；寫入類：`updateNode`、`createNode`、`applyTag`、`removeTag`、`suggestEdit`、`commentOnNote`、`setSlideLayout`、`proposeTagPack`。
+`queryView` 一次回一頁：帶 `offset` 翻頁，回應的 `total` 是全部符合的列數、`next` 是下一頁的 offset（最後一頁是 `null`），`count` 只是這一頁的列數（[workspace-query.md](workspace-query.md)）。
 `read` 等級的 token 含所有讀取工具，包括 `getAttachment`；已發出的 token 帶的是當時展開的清單，不會自動增加，要讀附件須重發或編輯 token 的工具清單。
 
-`getAttachment({ nodeId, ref })` 讓代理看到筆記裡貼的圖（例如手機截圖的錯誤回報）。`getNode` 回傳的 `attachments` 列出正文引用的檔案（`ref`、種類、MIME、大小）。PDF 筆記另有一句 `pdf_note`：抽出的文字在哪、有幾個字元，或抽不出文字（掃描檔）。舊形狀（`pdf_url`）的文字在內文；頁面就是 PDF 的筆記（`note_pages`）文字在結果的 `pdf_text` 欄（每頁一行），內文是使用者自己寫的。代理沒有取得 PDF 檔本身的方式。規則：
+`getAttachment({ nodeId, ref })` 讓代理看到筆記裡貼的圖（例如手機截圖的錯誤回報）。`getNode` 回傳的 `attachments` 列出正文引用的檔案（`ref`、種類、MIME、大小）。PDF 筆記另有一句 `pdf_note`：抽出的文字在哪、有幾個字元，或抽不出文字（掃描檔）。舊形狀（`pdf_url`）的文字在內文；頁面就是 PDF 的筆記（`note_pages`）文字在結果的 `pdf_text` 欄（每頁一行），內文是使用者自己寫的。AI 面板與 @提及 交給模型的筆記區塊也帶上同一份 PDF 文字（`services/noteTextForAi.ts`，`getNode` 讀 PDF 也經它；見 [harness.md](harness.md)），截斷時指向 `getNode` 拿全文。代理沒有取得 PDF 檔本身的方式。規則：
 
 - 代理須能讀該筆記（和 `getNode` 同一套空間／token 範圍；讀不到回 `null`，與不存在無法區分）。
 - 檔案須被**這則筆記的正文**引用（`/api/media/<id>`、`![[<id>]]` 或裸 id），且媒體擁有者規則（`canReadMedia`）也允許；不能憑媒體 id 任意取檔，也不能把別處私有圖的網址貼進可讀筆記來取得。

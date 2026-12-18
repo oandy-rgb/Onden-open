@@ -1,6 +1,7 @@
 # 跨分頁與跨裝置走同一套同步機制；修改的傳遞與存檔分開
 
 > 狀態：現行（最後確認 2026-12-01）
+> 主題：共編（以 [coediting-phase-2.md](coediting-phase-2.md) 為準）
 > 涵蓋：packages/frontend/src/browserApp/BrowserAppShell.tsx, packages/frontend/src/lib/data/sendingHere.ts
 
 | 項目 | 內容 |
@@ -9,6 +10,8 @@
 | 實作狀態 | **尚未實作**（設計併進自己的裝置之間的交換；實作排在分散式之後，和即時協作一起） |
 
 ## 決定
+
+> （2026-12-08 起以 [coediting-phase-2.md](coediting-phase-2.md) 為準：第 2 題：衝突的規則換成 Eg-walker，下面第 1 條連到的內文三方合併是換引擎前的規則；「同一套機制」不變。）
 
 1. **同一套機制。** 同一台裝置的另一個分頁、另一台裝置，以及之後的即時協作，收發修改都走同一套：送出修改、收到修改、檢查、合併、確認對方收到，衝突用同一個規則（[內文三方合併](body-three-way-merge.md)）。不同的只有**傳輸**這一層，可以替換：
    - 同一台裝置的分頁：瀏覽器內部傳；

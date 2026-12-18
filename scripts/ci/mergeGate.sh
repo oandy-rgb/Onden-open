@@ -18,7 +18,14 @@
 #     the generated files (entrypoints catalog, notices; the guard lane checks those are fresh);
 #  4. each PR's newest comment with a 「審查結論：」 line says 可合併, and its 「已知缺口：」 line says 無 or names the owner's
 #     approval (「擁有者放行：」 with a link to where the owner said so).
-# After --merge, main's generated files are made the tested ones (check 5): one more PR, opened and merged by the gate.
+# Two tiers (owner 2026-12-10; scripts/ci/guardTiers.json, rules in scripts/ci/mustFixLib.mjs): a red that is a must-fix check (the
+# guard lane's must-fix reds, read from its guard-lane-tiers artifact; a must-fix test file or step red in a CI job) does not stop
+# check 1, it is collected. Check 1b: when an entry of the MUST-FIX ledger (scripts/ci/must-fix-on-main.json on origin/main) is past
+# due, only a single PR whose run shows an overdue check passing, with no new must-fix red, may merge.
+# After --merge, main's generated files are made the tested ones (check 5): one more PR, opened and merged by the gate; then the
+# ledger (check 6): checks that passed leave it, new must-fix reds come in with an issue each and a due date 3 days on, as one more
+# PR the gate opens and merges. The ledger grows only this way (the guard lane refuses an entry a branch adds). If check 6 fails
+# after the merge, the next train's run still shows the red and records it then.
 # The full-stack e2e is not a required job (it has a known-red baseline): read it before merging a train.
 # A local Claude Code hook refuses a bare `gh pr merge`, so this script is the way PRs get merged.
 # When GitHub refuses a merge that git can do (it happens with mistakes.md insertions), --merge merges origin/main into the
@@ -37,6 +44,18 @@ work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
 git fetch -q origin main || fail "拿不到 origin/main"
 
+# The guard lane's tiers verdict of run $1 (ci.yml uploads it as guard-lane-tiers): $work/lane/guard-lane.json.
+lane_verdict() {
+  local id
+  id=$(gh api "repos/$PUBLIC/actions/runs/$1/artifacts?per_page=100&name=guard-lane-tiers" --jq '.artifacts[0].id // empty' 2>/dev/null | head -1)
+  [ -n "$id" ] || fail "run $1 的 Guard lane 沒有上傳分級結果（guard-lane-tiers）：看不出有沒有 MUST-FIX 的紅，不能合併"
+  mkdir -p "$work/lane"
+  { gh api "repos/$PUBLIC/actions/artifacts/$id/zip" > "$work/lane.zip" 2>/dev/null && unzip -q -o "$work/lane.zip" -d "$work/lane"; } \
+    || fail "下載不到 run $1 的 Guard lane 分級結果"
+  [ -f "$work/lane/guard-lane.json" ] || fail "run $1 的 Guard lane 分級結果裡沒有 guard-lane.json"
+}
+mustfix=$work/must-fix.json
+
 # 1. The public run.
 line="同步：私人庫 ${tested:0:9}"
 ptree=$(gh api "repos/$PUBLIC/actions/workflows/ci.yml/runs?per_page=60" \
@@ -45,7 +64,10 @@ ptree=$(gh api "repos/$PUBLIC/actions/workflows/ci.yml/runs?per_page=60" \
 run=$(green_run_for_tree "$PUBLIC" "$ptree")
 if [ -n "$run" ]; then
   echo "ok 1  公開 CI 綠：run $run（同一棵樹）"
+  lane_verdict "$run"
+  green=true
 else
+  green=false
   # Not all green: only the known-red list may let it through (docs/agents/testing.md). The newest finished run of this tree,
   # its jobs with their steps, and the per-test results its vitest jobs uploaded (test-results-*) go to the judgement.
   run=$(gh api "repos/$PUBLIC/actions/workflows/ci.yml/runs?per_page=100" \
@@ -60,15 +82,27 @@ else
     { gh api "repos/$PUBLIC/actions/artifacts/$aid/zip" > "$work/$aname.zip" 2>/dev/null && unzip -q -o "$work/$aname.zip" -d "$work/results/$aname"; } \
       || fail "下載不到 run $run 的逐則結果 $aname"
   done <<< "$arts"
-  judged=$(GREEN_RUN_REQUIRED=$GREEN_RUN_REQUIRED GREEN_RUN_WANT=$GREEN_RUN_WANT node scripts/ci/knownRedGate.mjs "$tested" "$work/jobs.json" "$work/results" 2>&1) \
-    || fail "${tested:0:9} 在公開 CI 的 run $run 不是必要工作全綠，main 已知紅清單也不能放行：
+  lane_verdict "$run"
+  judged=$(GREEN_RUN_REQUIRED=$GREEN_RUN_REQUIRED GREEN_RUN_WANT=$GREEN_RUN_WANT MUST_FIX_LANE=$work/lane/guard-lane.json MUST_FIX_OUT=$mustfix \
+    node scripts/ci/knownRedGate.mjs "$tested" "$work/jobs.json" "$work/results" 2>&1) \
+    || fail "${tested:0:9} 在公開 CI 的 run $run 不是必要工作全綠，main 已知紅清單與 MUST-FIX 分級也不能放行：
 $judged"
-  echo "ok 1  公開 CI：run $run（同一棵樹）不是全綠，每一則紅都靠 main 已知紅清單放行："
+  echo "ok 1  公開 CI：run $run（同一棵樹）不是全綠，每一則紅都靠 main 已知紅清單或 MUST-FIX 分級放行："
   printf '%s\n' "$judged" | sed 's/^/      /'
 fi
-# An expired entry stops every train, green or red, until it is fixed or the owner extends it once.
-expired=$(node scripts/ci/knownRedGate.mjs "$tested" 2>&1) || fail "main 已知紅清單有到期的條目：
+# An expired entry stops every train, green or red, until it is fixed or the owner extends it once. On a green run this call also
+# writes the guard lane's must-fix reds (the run's only possible ones) to $mustfix.
+if $green; then expired=$(MUST_FIX_LANE=$work/lane/guard-lane.json MUST_FIX_OUT=$mustfix node scripts/ci/knownRedGate.mjs "$tested" 2>&1)
+else expired=$(node scripts/ci/knownRedGate.mjs "$tested" 2>&1); fi || fail "main 已知紅清單有到期的條目：
 $expired"
+[ -f "$mustfix" ] || fail "沒有算出這次 run 的 MUST-FIX 紅（$mustfix）"
+reds=$(node -e 'for (const f of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) console.log(`${f.check}`)' "$mustfix") || fail "讀不到 $mustfix"
+[ -z "$reds" ] || { echo "    MUST-FIX 的紅（不擋合併；合併後記進 scripts/ci/must-fix-on-main.json，3 天內要修）："; printf '%s\n' "$reds" | sed 's/^/      /'; }
+# 1b. The MUST-FIX ledger's freeze: an overdue entry stops every PR but one that fixes it.
+frozen=$(node scripts/ci/knownRedGate.mjs freeze "$mustfix" "${prs[@]}" 2>&1) || fail "MUST-FIX 帳本凍結中：
+$frozen"
+echo "ok 1b $(printf '%s\n' "$frozen" | tail -1)"
+printf '%s\n' "$frozen" | sed '$d' | sed 's/^/      /'
 
 # 2. Each PR head is still what was tested.
 heads=()
@@ -148,7 +182,7 @@ for n in "${prs[@]}"; do
 done
 echo "ok 4  審查結論都是可合併，沒有未放行的已知缺口"
 
-$merge || { echo "可以合併（加 --merge 才會真的合）"; exit 0; }
+$merge || { echo "可以合併（加 --merge 才會真的合${reds:+；合併後 MUST-FIX 帳本會記上面那些紅}）"; exit 0; }
 for i in "${!prs[@]}"; do
   n=${prs[$i]} h=${heads[$i]}
   if gh pr merge "$n" -R "$PRIVATE" --merge --match-head-commit "$h" >/dev/null 2>&1; then echo "merged #$n"; continue; fi
@@ -191,3 +225,23 @@ fi
 left=$(git diff --name-only origin/main "$tested" | grep -E "$GENERATED" || true)
 [ -z "$left" ] || fail "合完之後 main 的生成檔和測過的不一樣：$(echo $left)"
 echo "ok 5  main 的生成檔 = 測過的那一份"
+
+# 6. The MUST-FIX ledger: checks that passed on the tested tree leave it, must-fix reds come in (an issue each, due in 3 days). As one
+# more PR the gate opens and merges, like check 5. A failure here is loud; the next train's run still shows the red and records it.
+LEDGER=scripts/ci/must-fix-on-main.json
+GATE_REPO=$PRIVATE node scripts/ci/knownRedGate.mjs ledger "$mustfix" "$work/ledger.json" "${prs[@]}" \
+  || fail "已經合併了，但 MUST-FIX 帳本沒寫成：下一班車會再記一次；現在先手動看 $mustfix"
+if [ "$(git show "origin/main:$LEDGER" 2>/dev/null)" != "$(cat "$work/ledger.json")" ]; then
+  idx=$work/ledger-index
+  GIT_INDEX_FILE=$idx git read-tree origin/main
+  GIT_INDEX_FILE=$idx git update-index --add --cacheinfo "100644,$(git hash-object -w "$work/ledger.json"),$LEDGER"
+  m=$(git commit-tree "$(GIT_INDEX_FILE=$idx git write-tree)" -p origin/main -m "合併閘門：MUST-FIX 帳本（#$(echo "${prs[@]}" | sed 's/ /、#/g') 合併後）")
+  b="gate/must-fix-${tested:0:9}"
+  git push -q origin "$m:refs/heads/$b" || fail "帳本的分支推不上去（已經合併了）"
+  url=$(gh pr create -R "$PRIVATE" --base main --head "$b" --title "MUST-FIX 帳本（${tested:0:9} 合併後）" \
+    --body "合併閘門開的：依測過的 ${tested:0:9} 那一次 run 更新 $LEDGER（通過的刪掉、新的 MUST-FIX 紅加上，期限 3 天）。不需要更新說明") || fail "帳本的 PR 開不起來（已經合併了）"
+  gh pr merge "${url##*/}" -R "$PRIVATE" --merge --delete-branch --match-head-commit "$m" >/dev/null || fail "帳本的 PR 合不進去：$url"
+  git fetch -q origin main
+  echo "merged ${url##*/}（MUST-FIX 帳本）"
+fi
+echo "ok 6  MUST-FIX 帳本跟上這次合併"

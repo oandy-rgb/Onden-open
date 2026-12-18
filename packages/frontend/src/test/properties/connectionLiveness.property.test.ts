@@ -723,10 +723,12 @@ describe("an unreachable server is offline, not locked", () => {
   });
 
   // Boot (a page reload over the same copy) and reconnect (the browser's `online` event) meet the same server: the same outcome.
+  // Compared once the read deadline (15 s) has passed: while a slow server is still awaited, a boot over its copy is behind the
+  // gate (it raises it before the first paint) and a reconnect is not (it raises it only once the server answers).
   it.each<Mode>(["down", "bad-gateway", "slow", "forbidden", "revoked"])("boot and reconnect end the same way against a server that is %s", async (mode) => {
     const outcome = async (commands: Cmd[]): Promise<Outcome> => {
       let seen: Outcome | null = null;
-      await runCommands(commands, true, undefined, async (run) => { await pass(run, 6_000); seen = outcomeOf(run); });
+      await runCommands(commands, true, undefined, async (run) => { await pass(run, 16_000); seen = outcomeOf(run); });
       return seen!;
     };
     const viaBoot = await outcome([SetServer(mode, 20_000), Reload()]);

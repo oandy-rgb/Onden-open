@@ -203,7 +203,7 @@ describe("sidebar drag spring-open", () => {
     expect(result.current.springHint).toBeNull();
   });
 
-  it("a note held over its own descendant never opens it", () => {
+  it("a note held over its own descendant: the row takes only a shortcut (no move there), so it is a drop target", async () => {
     const ns = [makeNode("top"), makeNode("mid", { parent_id: "top" }), makeNode("deep", { parent_id: "mid" }), makeNode("under", { parent_id: "deep" })];
     const { result } = setup(ns);
     const top = makeRow("top", "group", 0, true);
@@ -211,10 +211,11 @@ describe("sidebar drag spring-open", () => {
     layout([[top, 0], [deep, 100]]);
     startMouseDrag(result, ns[0], top);
     act(() => pointer("pointermove", 10, mid(100)));
-    expect(result.current.sbDropTarget).toBeNull();
-    expect(result.current.springHint).toBeNull();
-    act(() => { vi.advanceTimersByTime(3000); });
-    expect(result.current.expandedGroups.has("deep")).toBe(false);
+    // A shortcut may sit under the note's own sub-note (the note stays where it is); a move there may not.
+    expect(result.current.sbDropTarget).toMatchObject({ id: "deep", pos: "into" });
+    await act(async () => { pointer("pointerup", 10, mid(100)); await vi.runOnlyPendingTimersAsync(); });
+    expect(result.current.sbDropChoice).toMatchObject({ moveRefusal: "parent_cycle", alsoRefusal: null });
+    expect(apiMock.mock.calls.filter(([p]) => p !== "/api/spaces")).toEqual([]);
   });
 
   it("Esc ends the drag and folds back everything opened on the way, several levels deep", () => {
@@ -259,6 +260,8 @@ describe("sidebar drag spring-open", () => {
       pointer("pointerup", 10, mid(100));
       await vi.runOnlyPendingTimersAsync();
     });
+    // On the row: the person picks 「移到這裡」 (SidebarDropChoice).
+    await act(async () => { result.current.chooseDropMove(); await vi.runOnlyPendingTimersAsync(); });
     expect(apiMock).toHaveBeenCalledWith("/api/nodes/src", expect.objectContaining({ method: "PATCH" }));
     expect([...result.current.expandedGroups]).toEqual(["a"]);
     expect(getPrefJson(PREFS.expandedGroups)).toEqual(["a"]);
@@ -296,7 +299,7 @@ describe("sidebar drag spring-open", () => {
     expect(result.current.expandedGroups.has("host")).toBe(true);
   });
 
-  it("unmounting mid-wait leaves no timer behind", () => {
+  it("unmounting mid-wait leaves no timer behind", async () => {
     const { result, unmount } = setup(nodes());
     const src = makeRow("src", "node", 0);
     const host = makeRow("host", "group", 100);
@@ -305,7 +308,8 @@ describe("sidebar drag spring-open", () => {
     act(() => pointer("pointermove", 10, mid(100)));
     expect(result.current.springHint).not.toBeNull();
     unmount();
-    act(() => { vi.advanceTimersByTime(5000); });
+    // Async so answered reads settle too: each read's deadline timer (lib/api readWithDeadline) ends with its answer.
+    await act(async () => { vi.advanceTimersByTime(5000); });
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -412,6 +416,7 @@ describe("sidebar drag spring-open", () => {
     layout([[a, 0], [t1, 100], [t2, 200]]);
     act(() => pointer("pointermove", 10, mid(200)));
     await act(async () => { pointer("pointerup", 10, mid(200)); await vi.runOnlyPendingTimersAsync(); });
+    await act(async () => { result.current.chooseDropMove(); await vi.runOnlyPendingTimersAsync(); });
     expect(result.current.sbSpaceMove).toMatchObject({ parentId: "t2", to: { id: "sp-team" } });
     expect(result.current.expandedGroups.has("t1")).toBe(false);
     expect(getPrefJson(PREFS.expandedGroups)).toEqual([]);

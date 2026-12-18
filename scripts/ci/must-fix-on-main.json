@@ -1,0 +1,4 @@
+{
+  "說明": "MUST-FIX 帳本（只有合併閘門 scripts/ci/mergeGate.sh 會加）。每筆：check（守門通道步驟「guard lane › <步驟>」、測試檔路徑，或「<CI 工作> › <步驟>」）、prs（帶著它合進來的 PR）、detail、issue、added、due（added 加 3 天）。任何一筆過了 due，閘門停掉所有合併，只收在它的 run 裡讓那個檢查通過的 PR。檢查在 main 通過時由閘門刪掉；修的 PR 也可以自己刪（守門通道會確認那個檢查在這棵樹上真的過了）。分級：scripts/ci/guardTiers.json。",
+  "entries": []
+}

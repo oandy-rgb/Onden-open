@@ -87,6 +87,9 @@ export const localCopy = {
   /** The caller's spaces as last heard from the server, kept with this account's copy (lib/spaces.ts). */
   get spaces() { return local.loadSpaces; },
   get keepSpaces() { return local.storeSpaces; },
+  /** Another list as last heard from the server, by key ("views:<kind>:<id>": lib/ownerViews.ts). */
+  get keptList() { return local.loadKeptList; },
+  get keepList() { return local.storeKeptList; },
 };
 
 export const recovery = {

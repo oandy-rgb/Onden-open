@@ -97,6 +97,7 @@ describe("opening a day note the server already started", () => {
     const keys: string[] = [];
     let committed = false;
     mocks.api.mockImplementation(async (_path: string, init: RequestInit) => {
+      if (init?.method !== "POST") throw new TypeError("Failed to fetch"); // only the creates are answered here
       keys.push(new Headers(init.headers).get("Idempotency-Key")!);
       const sent = JSON.parse(init.body as string) as ContentNode;
       if (committed) return { deduped: true };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pdfNoteSummary } from "../services/agentTools/pdfNoteSummary.js";
+import { pdfNoteSummary } from "../services/pdfNoteSummary.js";
 
 describe("getNode's pdf_note", () => {
   it("is absent for a note that is not a PDF", () => {

@@ -1,10 +1,10 @@
 {
-  "comment": "One attribute-comparison fixture (D49), evaluated by both ends: the onden-base block's filters and sorts (frontend lib/basesEval.ts, src/test/basesCompareParity.test.ts) and the server's filter clauses and attribute sort (backend services/filter/sqlClauses.ts and collectionViewQuery.ts attributeSortSql, packages/backend/src/test/attributeCompareParity.integration.test.ts). Each attribute is [value, value_type]. A filter has the Bases expression and the server clause it stands for; both must list `expect`. Values are typed by value_type: a text-typed \"5\" is no number to a range (it still equals the text \"5\"), a range on a non-number non-date value matches nothing, and a missing attribute fails every comparison but != (the server's NOT EXISTS). A list value (a JSON array, D117) equals the text of any of its elements; \"[draft\" only looks like one. Sorts: numbers by value (9 before 10), then dates, then text, a note without the attribute last in both directions.",
+  "comment": "One attribute-comparison fixture (D49), evaluated by both ends: the onden-base block's filters and sorts (frontend lib/basesEval.ts, src/test/basesCompareParity.test.ts) and the server's filter clauses and attribute sort (backend services/filter/sqlClauses.ts and collectionViewQuery.ts attributeSortSql, packages/backend/src/test/attributeCompareParity.integration.test.ts). Each attribute is [value, value_type]. A filter has the Bases expression and the server clause it stands for; both must list `expect`. Values are typed by value_type: a text-typed \"5\" is no number to a range (it still equals the text \"5\"), a range on a non-number non-date value matches nothing, and a missing attribute fails every comparison but != (the server's NOT EXISTS). A range or eq/ne against a bare date (YYYY-MM-DD) compares the workspace day a stored date falls on, so \"2026-10-01T10:00\" is on and before 2026-10-01 (`when`; tests run on day start 0). A list value (a JSON array, D117) equals the text of any of its elements; \"[draft\" only looks like one. Sorts: numbers by value (9 before 10), then dates, then text, a note without the attribute last in both directions.",
   "notes": [
-    { "key": "a", "attrs": { "rating": ["5", "number"], "due": ["2026-10-05", "date"], "authors": ["[\"Alice\",\"Bob\"]", "text"] } },
-    { "key": "b", "attrs": { "rating": ["10", "number"], "due": ["2026-09-20", "date"], "authors": ["Alice", "text"] } },
-    { "key": "c", "attrs": { "rating": ["9", "number"], "due": ["2026-10-01", "date"], "authors": ["[draft", "text"] } },
-    { "key": "d", "attrs": { "rating": ["5", "text"], "authors": ["[\"Bob\"]", "text"] } },
+    { "key": "a", "attrs": { "rating": ["5", "number"], "due": ["2026-10-05", "date"], "authors": ["[\"Alice\",\"Bob\"]", "text"], "when": ["2026-10-01T10:00", "date"] } },
+    { "key": "b", "attrs": { "rating": ["10", "number"], "due": ["2026-09-20", "date"], "authors": ["Alice", "text"], "when": ["2026-10-01", "date"] } },
+    { "key": "c", "attrs": { "rating": ["9", "number"], "due": ["2026-10-01", "date"], "authors": ["[draft", "text"], "when": ["2026-10-02T12:00", "date"] } },
+    { "key": "d", "attrs": { "rating": ["5", "text"], "authors": ["[\"Bob\"]", "text"], "when": ["2026-10-01T12:00Z", "date"] } },
     { "key": "e", "attrs": { "due": ["soon", "text"] } }
   ],
   "filters": [
@@ -21,7 +21,11 @@
     { "expr": "authors == \"Alice\"", "clause": { "field": "authors", "op": "eq", "value": "Alice" }, "expect": ["a", "b"] },
     { "expr": "authors != \"Alice\"", "clause": { "field": "authors", "op": "ne", "value": "Alice" }, "expect": ["c", "d", "e"] },
     { "expr": "authors == \"Bob\"", "clause": { "field": "authors", "op": "eq", "value": "Bob" }, "expect": ["a", "d"] },
-    { "expr": "authors == \"[draft\"", "clause": { "field": "authors", "op": "eq", "value": "[draft" }, "expect": ["c"] }
+    { "expr": "authors == \"[draft\"", "clause": { "field": "authors", "op": "eq", "value": "[draft" }, "expect": ["c"] },
+    { "expr": "when <= \"2026-10-01\"", "clause": { "field": "when", "op": "lte", "value": "2026-10-01" }, "expect": ["a", "b", "d"] },
+    { "expr": "when == \"2026-10-01\"", "clause": { "field": "when", "op": "eq", "value": "2026-10-01" }, "expect": ["a", "b", "d"] },
+    { "expr": "when != \"2026-10-01\"", "clause": { "field": "when", "op": "ne", "value": "2026-10-01" }, "expect": ["c", "e"] },
+    { "expr": "when > \"2026-10-01\"", "clause": { "field": "when", "op": "gt", "value": "2026-10-01" }, "expect": ["c"] }
   ],
   "sorts": [
     { "key": "rating", "dir": "asc", "expect": ["a", "c", "b", "d", "e"] },

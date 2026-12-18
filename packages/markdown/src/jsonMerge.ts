@@ -191,7 +191,7 @@ export function mergePagedItems<T extends { id: string }, K extends string>(
 
 /** `doc`'s pages with only the conflicting items taken back from `theirs`:
  *  swapped, removed when that side had none, or re-added when only it had it. */
-export function revertPagedConflicts<T extends { id: string }, K extends string>(
+function revertPagedConflicts<T extends { id: string }, K extends string>(
   doc: PagedDoc<T, K>, theirs: PagedDoc<T, K>, conflicts: readonly { pageKey: string; id: string }[], listKey: K,
 ): Record<string, { [P in K]: T[] }> {
   const pages = { ...doc.pages };
@@ -205,4 +205,16 @@ export function revertPagedConflicts<T extends { id: string }, K extends string>
     pages[pageKey] = { ...pages[pageKey], [listKey]: items } as { [P in K]: T[] };
   }
   return pages;
+}
+
+/** The stored-value form of revertPagedConflicts: what a merge conflict reverts
+ *  to, as `merged` with only the conflicting items taken back from `overridden`.
+ *  `format` says how an attribute reads and writes its own value. */
+export function revertPagedValue<T extends { id: string }, K extends string, D extends PagedDoc<T, K>>(
+  merged: string, overridden: string, conflicts: readonly { pageKey: string; id: string }[],
+  format: { decode: (raw: string) => D; encode: (doc: D) => string; listKey: K },
+): string {
+  const doc = format.decode(merged);
+  const pages = revertPagedConflicts(doc, format.decode(overridden), conflicts, format.listKey);
+  return format.encode({ ...doc, pages });
 }

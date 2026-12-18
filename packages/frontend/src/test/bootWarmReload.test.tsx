@@ -251,7 +251,7 @@ describe("warm reload", () => {
     const { result } = renderHook(() => useAppData());
     await waitFor(() => expect(getAppState().membershipGated).toBe(false));
     for (const cb of idleQueue.splice(0)) cb();
-    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/bootstrap?nodes=none"));
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/bootstrap?nodes=none", expect.objectContaining({ signal: expect.any(AbortSignal) })));
     await new Promise((r) => setTimeout(r, 20));
     expect(persistBootstrap).not.toHaveBeenCalled();
     expect(result.current.data.nodes).toHaveLength(1);

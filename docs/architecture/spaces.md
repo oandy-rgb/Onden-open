@@ -1,6 +1,7 @@
 # 空間：用「放在哪裡」決定誰看得到（設計草案 v3）
 
 > 狀態：現行（最後確認 2026-11-22）
+> 主題：共編（以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/services/spaces.ts, packages/backend/src/spine/spaceAccess.ts, packages/frontend/src/lib/spaces.ts
 
 狀態：**全部階段已實作**（2026-10-13，分支 `feat/spaces`，PR #10）。空間一律生效，沒有開關；
@@ -268,6 +269,8 @@ readableSpaceIds(actor) = actor 為成員的空間
 | 反向連結、圖譜、搜尋、`[[` 自動完成、查詢、任務頁、標籤頁、複習佇列 | 依可讀空間過濾；計數也只算看得到的 |
 
 ### 寫入規則
+
+> （2026-12-08 起以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準：第 4 題：一份授權＝誰＋能讀的空間＋一個編輯等級（看／建議／編輯）＋存活時間；建議者只能建議。下表與檔頭的「檢視」或「編輯」是今天的程式。）
 
 | 動作 | 需要 |
 |---|---|

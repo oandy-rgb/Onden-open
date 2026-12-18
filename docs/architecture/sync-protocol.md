@@ -1,6 +1,7 @@
 # Sync protocol (offline-first, event-sourced)
 
 > 狀態：現行（最後確認 2026-12-03）
+> 主題：共編（以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/routes/sync.ts, packages/backend/src/services/sync/**
 
 Status: **draft / target** — spec first, incremental migration. Authored 2026-06-14.
@@ -125,6 +126,8 @@ The current code already has the inbound half. Evolve outbound in steps, each sh
    UpToDate/Conflict` machine.
 
 ## 8. Deferred / out of scope (explicit)
+
+> （2026-12-08 起以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準：第 2 題：即時與非同步用同一個引擎（Eg-walker），不是 Yjs；第 3 題：即時工作階段由手機主持，VPS 之後經一般節點同步拿到結果。）
 
 - **Real-time multi-user CRDT (Yjs)** stays deferred — no real-time user yet
   ([[collab-merge-model]], [[offline-sync-decision]]). This spec is single-human +

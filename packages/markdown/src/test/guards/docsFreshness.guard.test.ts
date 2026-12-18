@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { isRemovedPath, linkPattern, loadRemovedRules } from "../../../../../scripts/public-mirror/removedPaths.mjs";
 import {
   baselineValue, checkCodeRefs, checkCovers, checkDocs, checkNumbers, checkStatus, coveredCheck, docsSkipReasons, docsSkipRequested, globToRegExp,
-  implementedProposals, lastTouched, listFiles, loadSuperseded, matchesAny, oldProposals, parseHead, summary, uncoveredChanges, wantsCodeRefs,
+  implementedProposals, lastTouched, listFiles, loadSuperseded, matchesAny, oldProposals, parseHead, parseTopic, summary, uncoveredChanges, wantsCodeRefs,
 } from "../../../../../scripts/check-md-links.mjs";
 
 const dirs: string[] = [];
@@ -138,6 +138,55 @@ describe("2 status line everywhere it matters", () => {
   it("accepts 歷史紀錄 and 提案 as they are", () => {
     expect(check("docs/x.md", "> 狀態：歷史紀錄\n")).toEqual([]);
     expect(check("docs/x.md", "> 狀態：提案，業主已回答第 9 節\n")).toEqual([]);
+  });
+});
+
+describe("2a 已被取代 must lead to a current document", () => {
+  const statusOf = (files: Record<string, string>) => checkDocs(fixture(files)).problems.status.map((p) => `${p.f}: ${p.message}`);
+  const NEW = "# N\n\n> 狀態：現行\n> 涵蓋：無（測試）\n";
+  it("red: a superseded document whose status line links nothing (only a code name) fails", () => {
+    expect(statusOf({ "docs/old.md": "> 狀態：已被取代（2026-12-08）\n" })).toHaveLength(1);
+    expect(statusOf({ "docs/old.md": "> 狀態：已被取代（第一版的 `ds_ops`）\n" })[0]).toMatch(/行內的程式名稱不算/);
+  });
+  it("red: linking a proposal, another superseded document or a missing file fails", () => {
+    expect(statusOf({ "docs/old.md": "> 狀態：已被取代（見 [p](p.md)）\n", "docs/p.md": "> 狀態：提案\n" })[0]).toMatch(/docs\/p\.md（狀態：提案）/);
+    expect(statusOf({ "docs/old.md": "> 狀態：已被取代（見 [o](o2.md)）\n", "docs/o2.md": "> 狀態：已被取代（見 [old](old.md)）\n" })).toHaveLength(2);
+    expect(statusOf({ "docs/old.md": "> 狀態：已被取代（見 `docs/gone.md`）\n" })[0]).toMatch(/docs\/gone\.md（不存在）/);
+  });
+  it("green: a link or `path` to a current document, or to a package README (always current)", () => {
+    expect(statusOf({ "docs/a/old.md": "> 狀態：已被取代（見 [n](../new.md)）\n", "docs/new.md": NEW })).toEqual([]);
+    expect(statusOf({ "docs/old.md": "> 狀態：已被取代（見 `docs/new.md`）\n", "docs/new.md": NEW })).toEqual([]);
+    expect(statusOf({ "docs/old.md": "> 狀態：已被取代（見 [p](p.md) 與 [n](new.md)）\n", "docs/p.md": "> 狀態：提案\n", "docs/new.md": NEW })).toEqual([]);
+    expect(statusOf({ "docs/old.md": "> 狀態：已被取代（見 [r](../packages/x/README.md)）\n", "packages/x/README.md": "# X\n" })).toEqual([]);
+  });
+});
+
+describe("2b 主題: one current document per topic", () => {
+  const statusOf = (files: Record<string, string>) => checkDocs(fixture(files)).problems.status.map((p) => `${p.f}: ${p.message}`);
+  const cur = (topic: string) => `# T\n\n> 狀態：現行\n> 主題：${topic}\n> 涵蓋：無（測試）\n`;
+  it("parses the owner form and the deferring form", () => {
+    expect(parseTopic("共編")).toEqual({ name: "共編", deferTo: null });
+    expect(parseTopic("共編（以 [新的](new.md) 為準）")).toEqual({ name: "共編", deferTo: "[新的](new.md)" });
+    expect(parseTopic(null)).toBeNull();
+  });
+  it("red: two current documents claiming the same topic both fail", () => {
+    const r = statusOf({ "docs/a.md": cur("共編"), "docs/b.md": cur("共編") });
+    expect(r).toHaveLength(2);
+    expect(r[0]).toMatch(/主題「共編」有 2 份現行文件/);
+  });
+  it("red: a deferring document must link to the owner of the same topic", () => {
+    expect(statusOf({ "docs/a.md": cur("共編"), "docs/b.md": "> 狀態：現行\n> 主題：共編（以 [x](x.md) 為準）\n> 涵蓋：無（測試）\n" })).toHaveLength(1);
+    expect(statusOf({ "docs/a.md": cur("同步"), "docs/b.md": "> 狀態：提案\n> 主題：共編（以 [a](a.md) 為準）\n" })).toHaveLength(1);
+    expect(statusOf({ "docs/b.md": "> 狀態：提案\n> 主題：共編（以 [a](a.md) 為準）\n", "docs/a.md": "> 狀態：提案\n> 主題：共編\n" })).toHaveLength(1);
+  });
+  it("green: one owner; partly outdated current documents, proposals and superseded documents defer to it", () => {
+    expect(statusOf({
+      "docs/new.md": cur("共編"),
+      "docs/part.md": "> 狀態：現行\n> 主題：共編（以 [新的](new.md) 為準）\n> 涵蓋：無（測試）\n",
+      "docs/p/prop.md": "> 狀態：提案\n> 主題：共編（以 `docs/new.md` 為準）\n",
+      "docs/old.md": "> 狀態：已被取代（見 [新的](new.md)）\n> 主題：共編（以 [新的](new.md) 為準）\n",
+      "docs/other.md": cur("同步"),
+    })).toEqual([]);
   });
 });
 

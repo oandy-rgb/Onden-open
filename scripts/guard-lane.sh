@@ -9,14 +9,27 @@
 # A PR that ran only its own package's suite can still break these: on 2026-11-10 main carried a stale generated
 # types file, five red markdown guards and a red site test, each merged by a PR whose own suite was green.
 # Not a replacement for the full suites: it checks that nobody's rules were broken, not that the change works.
+# Two tiers (owner 2026-12-10; scripts/ci/guardTiers.json, rules in scripts/ci/mustFixLib.mjs): at the end, scripts/ci/guardTiers.mjs lane
+# sorts the failed steps. A must-fix red (a must-fix step, or a vitest step whose only reds are must-fix test files) prints as a
+# warning and the lane passes; the merge gate writes it into scripts/ci/must-fix-on-main.json. A block red fails the lane. Each
+# step's output and, for a vitest step, its per-test results (ONDEN_TEST_RESULTS) go to GUARD_LANE_RESULTS (a temporary folder when
+# unset; ci.yml uploads it as the guard-lane-tiers artifact the merge gate reads).
 set -uo pipefail
 cd "$(dirname "$0")/.."
+out=${GUARD_LANE_RESULTS:-$(mktemp -d)}
+mkdir -p "$out" && out=$(cd "$out" && pwd) && rm -f "$out"/*.json "$out"/*.log "$out"/*.rc && : > "$out/steps.tsv" || exit 2
 failed=()
+n=0
 step() {
   local name=$1; shift
+  n=$((n + 1)); local id; id=$(printf 'step%02d' "$n")
   echo "== $name"
-  local started=$SECONDS
-  if "$@"; then echo "-- $name: passed ($((SECONDS - started))s)"; else echo "-- $name: FAILED ($((SECONDS - started))s)"; failed+=("$name"); fi
+  local started=$SECONDS status=passed
+  # The braces run in a subshell (a pipeline), so the export stays inside this step.
+  { export ONDEN_TEST_RESULTS="$out/$id.json"; "$@"; echo $? > "$out/$id.rc"; } 2>&1 | tee "$out/$id.log"
+  [ "$(cat "$out/$id.rc" 2>/dev/null)" = 0 ] || status=failed
+  printf '%s\t%s\t%s\n' "$name" "$status" "$id" >> "$out/steps.tsv"
+  if [ $status = passed ]; then echo "-- $name: passed ($((SECONDS - started))s)"; else echo "-- $name: FAILED ($((SECONDS - started))s)"; failed+=("$name"); fi
 }
 in_package() { local dir=$1; shift; (cd "packages/$dir" && "$@"); }
 step "markdown tests + cross-package guards" in_package markdown npx vitest run
@@ -43,10 +56,14 @@ step "before it is public" node scripts/publishCheck.mjs guard
 # and evidence, ends at most 7 days after it was added (one extension, with the owner's link), at most 5; ci.yml uploads the
 # per-test results the merge gate reads. Compared with origin/main's copy, like the ratchet.
 step "known-red list" node scripts/ci/knownRed.mjs check
+# Every lane step, CI job and guard test has a tier, and the MUST-FIX ledger only lost entries on this branch (only the merge gate adds).
+step "guard tiers and must-fix ledger" node scripts/ci/guardTiers.mjs check
 # The merge gate (scripts/ci/mergeGate.sh) against a fake gh: each refusal refuses, the good case passes.
 step "merge gate self-test" bash scripts/merge-gate-selftest.sh
-# Security advisories on the shipped packages only go down (scripts/audit.mjs; needs the npm registry).
-step "dependency advisories" npm run -s audit:check
+# Security advisories on the shipped packages only go down (scripts/audit.mjs; needs the npm registry). Critical and high block;
+# moderate, low and a stale baseline entry are must-fix.
+step "dependency advisories (critical/high)" npm run -s audit:check -- --severity critical,high
+step "dependency advisories (moderate/low)" npm run -s audit:check -- --severity moderate,low,info --stale
 # docs:covered compares this branch with origin/main and reads the PR text and commit messages, so it only means something in
 # the private repo (CI there fetches full history). Where it cannot find a base (exit 2: the public repo's branches are one commit on
 # public main, with no PR text), it says so and counts as skipped: neither a failure nor a silent pass.
@@ -57,6 +74,10 @@ docs_covered() {
 }
 step "docs covered by changes" docs_covered
 if [ ${#failed[@]} -gt 0 ]; then
+  if node scripts/ci/guardTiers.mjs lane "$out"; then
+    echo "guard lane passed with MUST-FIX warnings: ${failed[*]}（${out}/guard-lane.json）"; exit 0
+  fi
   echo "guard lane FAILED: ${failed[*]}"; exit 1
 fi
+node scripts/ci/guardTiers.mjs lane "$out" || { echo "guard lane FAILED: guard tiers and must-fix ledger"; exit 1; }
 echo "guard lane passed"

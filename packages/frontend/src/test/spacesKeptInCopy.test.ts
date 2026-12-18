@@ -42,3 +42,19 @@ describe("the kept spaces list", () => {
     expect(await rpc("loadSpaces")).toBeNull();
   });
 });
+
+// A note's or tag's saved views (lib/ownerViews.ts), kept the same way under their own key: an offline start shows the tabs.
+describe("a kept list of saved views", () => {
+  const views = [{ id: "canvas-1", layout: "canvas", name: "Whiteboard" }];
+  it("survives a reload under its own key, apart from the spaces, and goes with the wipe", async () => {
+    expect(await rpc("loadKeptList", "views:node:n1")).toBeNull();
+    await rpc("storeKeptList", "views:node:n1", views);
+    await rpc("storeSpaces", spaces);
+    await reopen();
+    expect(await rpc("loadKeptList", "views:node:n1")).toEqual(views);
+    expect(await rpc("loadKeptList", "views:node:n2")).toBeNull();
+    expect(await rpc("loadSpaces")).toEqual(spaces);
+    await rpc("wipeWorkspaceMirror");
+    expect(await rpc("loadKeptList", "views:node:n1")).toBeNull();
+  });
+});

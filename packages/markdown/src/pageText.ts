@@ -30,7 +30,7 @@
 // PAGE_TEXT_VERSION is opened read-only instead: isPageTextReadOnly).
 
 import { cutToUnits } from "./graphemes.js";
-import { isJsonRecord as isRecord, encodePagedItems, mergePagedItems, parseJsonRecord, revertPagedConflicts } from "./jsonMerge.js";
+import { isJsonRecord as isRecord, encodePagedItems, mergePagedItems, parseJsonRecord, revertPagedValue } from "./jsonMerge.js";
 
 export const PAGE_TEXT_VERSION = 1;
 export const PAGE_TEXT_ATTRIBUTE = "page_text";
@@ -171,8 +171,5 @@ export function mergePageText(base: string | null | undefined, stored: string | 
  *  that side had none, or re-added when only it had it. Merging the result over
  *  the text as it is now (base = `merged`) re-applies just those boxes. */
 export function revertPageTextConflicts(merged: string, overridden: string, conflicts: readonly PageTextConflict[]): string {
-  const doc = decodePageText(merged);
-  const theirs = decodePageText(overridden);
-  const pages = revertPagedConflicts(doc, theirs, conflicts, "boxes");
-  return encodePageText({ ...doc, pages });
+  return revertPagedValue(merged, overridden, conflicts, { decode: decodePageText, encode: encodePageText, listKey: "boxes" });
 }

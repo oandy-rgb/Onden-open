@@ -395,6 +395,16 @@ export async function storeSpaces(spaces: unknown[]): Promise<void> {
   await call<void>("storeSpaces", [spaces]);
 }
 
+/** A list the server last answered, kept in this account's copy under `key` ("views:<kind>:<id>": an owner's saved views,
+ *  lib/ownerViews.ts); null when none is kept. Rejects when there is no copy. */
+export async function loadKeptList(key: string): Promise<unknown[] | null> {
+  return call<unknown[] | null>("loadKeptList", [key]);
+}
+
+export async function storeKeptList(key: string, list: unknown[]): Promise<void> {
+  await call<void>("storeKeptList", [key, list]);
+}
+
 /** Keep a copy of server attribute values of a note this device holds but
  *  lacks those values of (a drawing read on open); existing copies win. */
 export async function fillNodeAttributes(nodeId: string, rows: Array<{ key: string; value: string; value_type?: string; is_inheritable?: boolean; source?: string }>): Promise<void> {

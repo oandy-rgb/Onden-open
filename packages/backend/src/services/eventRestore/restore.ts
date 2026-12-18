@@ -590,33 +590,74 @@ export async function previewEventRestore(
 // Per-event-type handlers
 // ─────────────────────────────────────────────────────────────────────────
 
-async function restoreNodeDeleted(row: EventRow, actorContext: ActorCtx): Promise<RestoreResult | RestoreError> {
-  // Idempotency: refuse if the node is already live.
+/** The two directions of flipping a node's deleted state, each with the
+ *  state it requires, the restore event it writes and what it does to the
+ *  subtree. Both go through flipNodeDeletion. */
+type DeletionFlip = {
+  /** The state the node must be in now (else `already_in_state`). */
+  requiresDeleted: boolean;
+  alreadyDetail: string;
+  eventType: "NODE_UNDELETED" | "NODE_DELETED";
+  inverseOp: string;
+  apply: (actorContext: ActorCtx, row: EventRow, eventId: string) => Promise<unknown>;
+};
+
+const UNDELETE_NODE: DeletionFlip = {
+  requiresDeleted: true,
+  alreadyDetail: "node is already not deleted",
+  eventType: "NODE_UNDELETED",
+  inverseOp: "node.deleted",
+  // The note comes back whole (D111): with what was deleted together with
+  // it and with any deleted note above it, never as an orphan. Re-slugs when
+  // another note took the slug meanwhile (scan P2 #31).
+  apply: (actorContext, row, eventId) =>
+    restoreLive(actorContext, row.workspace_id, row.target_id, { causeEventId: eventId, uiContext: "event.restore" }),
+};
+
+const DELETE_NODE: DeletionFlip = {
+  requiresDeleted: false,
+  alreadyDetail: "node is already deleted",
+  eventType: "NODE_DELETED",
+  inverseOp: "node.undeleted",
+  // Like any delete, the live subtree goes with it (D111): undoing "created
+  // P" also deletes a child written under P since, chained to this event, so
+  // restoring this restore brings both back.
+  apply: (actorContext, row, eventId) =>
+    trashLive(actorContext, row.workspace_id, row.target_id, { causeEventId: eventId, uiContext: "event.restore" }),
+};
+
+/** Inverse of NODE_DELETED (and TAG_MERGED): bring the node back. */
+const restoreNodeDeleted = (row: EventRow, actorContext: ActorCtx) => flipNodeDeletion(row, actorContext, UNDELETE_NODE);
+
+/** Inverse of "node is live": soft delete. Used for NODE_UNDELETED AND
+ *  NODE_CREATED (the create's inverse is to remove from view). */
+const restoreNodeUndeleted = (row: EventRow, actorContext: ActorCtx) => flipNodeDeletion(row, actorContext, DELETE_NODE);
+
+async function flipNodeDeletion(row: EventRow, actorContext: ActorCtx, flip: DeletionFlip): Promise<RestoreResult | RestoreError> {
+  // Idempotency: refuse if the node is already in the target state.
   const node = await db.selectFrom("content_nodes").select(["deleted_at", "title"])
     .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).executeTakeFirst();
   if (!node) {
     return { code: "target_gone", status: 410, detail: "node row no longer exists (possibly purged)" };
   }
-  if (node.deleted_at === null) {
-    return { code: "already_in_state", status: 409, detail: "node is already not deleted" };
+  if ((node.deleted_at !== null) !== flip.requiresDeleted) {
+    return { code: "already_in_state", status: 409, detail: flip.alreadyDetail };
   }
 
   // Event + mutation in one transaction: the restore event and the state it
   // claims must commit together, else a failed UPDATE leaves "log says undone,
-  // node still deleted". q() inside picks up the tx client (see db.ts).
+  // node still deleted". q() inside picks up the tx client (see db.ts); a
+  // soft delete also stamps deleted_by_event_id with the restore event's own id.
   const restoreEventId = await mutateRestore({
     actor: actorContext,
     original: row,
     event: {
-      type: "NODE_UNDELETED", targetType: "node", targetId: row.target_id,
+      type: flip.eventType, targetType: "node", targetId: row.target_id,
       payload: { title: node.title },
-      txMeta: { inverse_op: "node.deleted" },
+      txMeta: { inverse_op: flip.inverseOp },
     },
     apply: async ({ eventId }) => {
-      // The note comes back whole (D111): with what was deleted together with
-      // it and with any deleted note above it, never as an orphan. Re-slugs when
-      // another note took the slug meanwhile (scan P2 #31).
-      await restoreLive(actorContext, row.workspace_id, row.target_id, { causeEventId: eventId, uiContext: "event.restore" });
+      await flip.apply(actorContext, row, eventId);
       return eventId;
     },
   });
@@ -625,45 +666,7 @@ async function restoreNodeDeleted(row: EventRow, actorContext: ActorCtx): Promis
     original_event_id: row.id,
     original_event_type: row.event_type,
     restore_event_id: restoreEventId,
-    restore_event_type: "NODE_UNDELETED",
-  };
-}
-
-async function restoreNodeUndeleted(row: EventRow, actorContext: ActorCtx): Promise<RestoreResult | RestoreError> {
-  // Inverse of "node is live" is soft delete. Used for NODE_UNDELETED AND
-  // NODE_CREATED (the create's inverse is to remove from view).
-  const node = await db.selectFrom("content_nodes").select(["deleted_at", "title"])
-    .where("workspace_id", "=", row.workspace_id).where("id", "=", row.target_id).executeTakeFirst();
-  if (!node) {
-    return { code: "target_gone", status: 410, detail: "node row no longer exists (possibly purged)" };
-  }
-  if (node.deleted_at !== null) {
-    return { code: "already_in_state", status: 409, detail: "node is already deleted" };
-  }
-  // Atomic event + soft-delete: the UPDATE also stamps deleted_by_event_id
-  // with the restore event's own id, so both must land in the same tx.
-  const restoreEventId = await mutateRestore({
-    actor: actorContext,
-    original: row,
-    event: {
-      type: "NODE_DELETED", targetType: "node", targetId: row.target_id,
-      payload: { title: node.title },
-      txMeta: { inverse_op: "node.undeleted" },
-    },
-    apply: async ({ eventId }) => {
-      // Like any delete, the live subtree goes with it (D111): undoing "created
-      // P" also deletes a child written under P since, chained to this event, so
-      // restoring this restore brings both back.
-      await trashLive(actorContext, row.workspace_id, row.target_id, { causeEventId: eventId, uiContext: "event.restore" });
-      return eventId;
-    },
-  });
-  return {
-    restored: true,
-    original_event_id: row.id,
-    original_event_type: row.event_type,
-    restore_event_id: restoreEventId,
-    restore_event_type: "NODE_DELETED",
+    restore_event_type: flip.eventType,
   };
 }
 

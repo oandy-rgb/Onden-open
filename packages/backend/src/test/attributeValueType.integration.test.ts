@@ -84,12 +84,12 @@ describe.skipIf(!isTestDb)("attribute value_type follows the schema field (DB)",
 
     const readableIds = [early, late];
     const after = await executeView({
-      workspaceId, tagId, sorts: [], visibleFields: ["due"], readableIds,
+      workspaceId, tagId, sorts: [], visibleFields: ["due"], actor, within: readableIds,
       filters: [{ field: "due", op: "gte", value: "2026-06-01" }],
     });
     expect(after.rows.map((r) => r.id)).toEqual([late]);
     const sorted = await executeView({
-      workspaceId, tagId, filters: [], visibleFields: ["due"], readableIds,
+      workspaceId, tagId, filters: [], visibleFields: ["due"], actor, within: readableIds,
       sorts: [{ field: "due", dir: "desc" }],
     });
     expect(sorted.rows.map((r) => r.id)).toEqual([late, early]);
@@ -101,7 +101,7 @@ describe.skipIf(!isTestDb)("attribute value_type follows the schema field (DB)",
     expect((await send(`/nodes/${id}/attributes/stars`, "PUT", { value: "4", value_type: "text" })).status).toBe(200);
     expect(await stored(id, "stars")).toEqual({ value: "4", value_type: "number" });
     const { rows } = await executeView({
-      workspaceId, tagId, sorts: [], visibleFields: ["stars"], readableIds: [id],
+      workspaceId, tagId, sorts: [], visibleFields: ["stars"], actor, within: [id],
       filters: [{ field: "stars", op: "gte", value: "3" }],
     });
     expect(rows.map((r) => r.id)).toEqual([id]);
@@ -153,7 +153,7 @@ describe.skipIf(!isTestDb)("attribute value_type follows the schema field (DB)",
     expect((await send(`/nodes/${free}/attributes/at`, "PUT", { value: "2026-10-16T10:00+9999", value_type: "date" })).status).toBe(200);
     expect(await stored(free, "at")).toMatchObject({ value_type: "text" });
     const { rows } = await executeView({
-      workspaceId, tagId, sorts: [], visibleFields: ["at"], readableIds: [id, free],
+      workspaceId, tagId, sorts: [], visibleFields: ["at"], actor, within: [id, free],
       filters: [{ field: "at", op: "gte", value: "2026-01-01" }],
     });
     expect(rows).toEqual([]);

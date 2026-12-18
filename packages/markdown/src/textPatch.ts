@@ -7,6 +7,8 @@
 // and then runs the merge it always ran. Positions count UTF-16 code units, the
 // same as JavaScript string indexes, so no byte/character conversion happens.
 
+import { longestIncreasing } from "./longestIncreasing.js";
+
 /** Replace `del` units of the base at `at` with `ins`. */
 export type TextHunk = { at: number; del: number; ins: string };
 /** `base_hash`: hashText of the text the hunks apply to (the writer's merge base). */
@@ -167,18 +169,9 @@ function lineAnchors(
   });
   if (pairs.length === 0) return [];
   // Longest increasing subsequence of bi (pairs are already ordered by ai).
-  const tails: number[] = [];
-  const previous: number[] = new Array(pairs.length).fill(-1);
-  pairs.forEach((pair, i) => {
-    let lo = 0, hi = tails.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (pairs[tails[mid]].bi < pair.bi) lo = mid + 1; else hi = mid; }
-    if (lo > 0) previous[i] = tails[lo - 1];
-    tails[lo] = i;
-  });
-  const chosen: number[] = [];
-  for (let i = tails[tails.length - 1]; i !== undefined && i !== -1; i = previous[i]) chosen.push(i);
-  chosen.reverse();
-  return chosen.map((i) => ({ base: a[pairs[i].ai].start, next: b[pairs[i].bi].start, length: a[pairs[i].ai].text.length }));
+  const keep = longestIncreasing(pairs.map((pair) => pair.bi));
+  const chosen = pairs.filter((_, i) => keep.has(i));
+  return chosen.map((pair) => ({ base: a[pair.ai].start, next: b[pair.bi].start, length: a[pair.ai].text.length }));
 }
 
 /** The change from `base` to `next` as hunks, ordered by position. Equal

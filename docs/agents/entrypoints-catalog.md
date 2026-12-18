@@ -533,7 +533,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（135）
+## 共用邏輯（136）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -623,6 +623,14 @@ import { isBrowserOnline } from "./lib/browserNetwork";`
 - 取代：history.pushState、popstate、window.location、window.history.replaceState；這次導向留不留歷史（navigate）、詳細畫面讓返回鍵回到列表（useHistoryEntry）、手機 ‹ 與返回鍵一致（goBackInApp）
 - 守門：`fe-platform-global:history`、`fe-platform-global:location`、`guard:dup-b2-interaction-a`、`guard:nav-ui`
 - 為什麼：讀寫網址（現在在哪個畫面、哪則筆記）用它。自己 pushState 會讓返回鍵和重新整理回到錯的地方。
+
+### 要判斷一段輸入是不是「只有一個網址」（前後空白不算），例如快速記錄或分享進來的內容要不要變成書籤
+
+- 入口：`frontend/src/lib/share/index.ts`（`bareHttpUrl`）　項目 `bare-web-address`
+- 寫法：`import { bareHttpUrl } from "./lib/share";
+export const link = bareHttpUrl("  https://example.com  "); // "https://example.com"；"看 https://example.com" 是 null`
+- 取代：在元件裡自己用正規式比對 http(s)、自己判斷前後有沒有別的字或第二個網址
+- 為什麼：快速記錄送出、分享進來的內容都用同一條規則決定「只有網址→書籤」，兩邊不會一邊算是、一邊算不是；只收 http(s)，`javascript:`、`mailto:` 與夾了文字的內容都不算。
 
 ### 要知道伺服器位址或呼叫伺服器 API
 
@@ -1840,7 +1848,7 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 守門：`fe-import-boundaries`
 - 為什麼：殼層只透過這裡讀模組貢獻的東西，不 import 任何模組目錄；這樣模組才能被關掉或刪掉而殼層不壞。
 
-## 後端（63）
+## 後端（64）
 
 ### 要寫日誌
 
@@ -2395,3 +2403,15 @@ const unsubscribe = subscribeRealtime((tick) => {
 unsubscribe();`
 - 取代：在各個寫入服務、收包或快照程式裡各自發通知或另開一條通道
 - 為什麼：通知由資料表觸發器（migration 257）在每個陳述句發一次，交易提交才送、回滾不送；所有寫入路徑都經過同一組觸發器，所以只有一個機制。送到瀏覽器的 SSE 只帶這個人讀得到的 id（routes/events.ts）。
+
+### 後端要把一則筆記交給語言模型看（AI 面板、@提及、技能、agent 工具），PDF 筆記要帶上抽出的文字
+
+- 入口：`backend/src/services/noteTextForAi.ts`（`noteTextForAi`、`notePdfForAi`、`notePdfsForAi`）　項目 `be-note-text-for-ai`
+- 寫法：`import { NOTE_BLOCK_UNITS, notePdfsForAi, noteTextForAi } from "./services/noteTextForAi.js";
+// 只放已過 aiReadable 的筆記：這裡不查權限
+const note = { id: "00000000-0000-0000-0000-000000000001", markdown: "我寫的字" };
+const pdfs = await notePdfsForAi("<workspace id>", [note]);
+const text = noteTextForAi(note.markdown, pdfs.get(note.id) ?? null, NOTE_BLOCK_UNITS);
+console.log(text);`
+- 取代：在各個讀者裡各自只放內文、各自讀 pdf_text 與判斷 PDF 形狀、或默默截斷
+- 為什麼：新形狀的 PDF 筆記把抽出的文字放在 pdf_text、內文是本人寫的字，只放內文的讀者會讓模型以為筆記是空的（issue #2489）。getNode 與 harness 都經這裡讀 PDF（pdfText.ts、pdfNoteSummary），舊形狀 pdf_url 不重複；截斷時寫明還有多少並指向 getNode。

@@ -25,6 +25,7 @@ import { searchNodes } from "../services/nodeSearch.js";
 import { gatherTag } from "../services/harness/scope.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { nativeOwnerActor } from "./helpers/persistActor.js";
 
 // View layouts come from the view modules, which the real app registers on start.
 registerShippedModules();
@@ -150,7 +151,7 @@ describe.skipIf(!isTestDb)("tag membership matches the frontend's Bases file.has
       }
       const view = await executeView({
         workspaceId, tagId: ids.get("course")!, filters: [], sorts: [], visibleFields: [], limit: 200,
-        readableIds: [defId, ...keyOf.keys()],
+        actor: await nativeOwnerActor(workspaceId), within: [defId, ...keyOf.keys()],
       });
       expect(view.rows.map((r) => r.id)).not.toContain(defId);
       expect(view.rows.map((r) => keyOf.get(r.id)).sort()).toEqual([...fixture.members.course].sort());

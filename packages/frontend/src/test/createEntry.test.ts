@@ -135,27 +135,18 @@ describe("create under a parent", () => {
     } finally { click.mockRestore(); }
   });
 
-  it("a bookmark is filed under the parent after the server makes it", async () => {
-    respond((req) => req.url.endsWith("/api/bookmark") ? new Response(JSON.stringify({ id: "bm" }), { status: 200 }) : undefined);
-    const prompt = vi.spyOn(window, "prompt").mockReturnValue(" https://example.com ");
-    const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();
-    try {
-      expect(await useNodeCreation(params()).create("bookmark", { parentId: "parent-1" })).toBe("bm");
-      expect(assign).toHaveBeenCalledExactlyOnceWith("bm", "parent-1");
-    } finally { prompt.mockRestore(); assign.mockRestore(); }
-  });
-
-  it("a bookmark prompt that is cancelled creates nothing", async () => {
+  it("a bookmark is no longer a kind of its own: it is a capture of one web address (QuickCaptureBookmark.test)", async () => {
     respond(() => undefined);
-    const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
+    const prompt = vi.spyOn(window, "prompt");
     try {
       expect(await useNodeCreation(params()).create("bookmark", { parentId: "parent-1" })).toBeNull();
+      expect(prompt).not.toHaveBeenCalled();
       expect(requests).toHaveLength(0);
     } finally { prompt.mockRestore(); }
   });
 
   it("every placeable built-in kind is covered above", () => {
-    expect(BUILTIN_CREATE_KINDS.filter((k) => k.placeable).map((k) => k.id)).toEqual(["note", "ink", "upload", "bookmark", "canvas"]);
+    expect(BUILTIN_CREATE_KINDS.filter((k) => k.placeable).map((k) => k.id)).toEqual(["note", "ink", "upload", "canvas"]);
   });
 
   it("a board is made by the canvas writer, filed under the parent and opened", async () => {
@@ -170,7 +161,7 @@ describe("create under a parent", () => {
     } finally { create.mockRestore(); assign.mockRestore(); }
   });
 
-  it("a top-level note, handwriting, bookmark and board go to the chosen space", async () => {
+  it("a top-level note, handwriting and board go to the chosen space", async () => {
     const p = params();
     await useNodeCreation(p).create("note", { spaceId: "sp-web" });
     expect(p.createNodeRaw).toHaveBeenCalledWith("Untitled", "markdown", 0, null, "sp-web");
@@ -209,17 +200,6 @@ describe("create under a parent", () => {
     } finally { create.mockRestore(); assign.mockRestore(); }
   });
 
-  it("a bookmark made inside a note of a shared space is made in that note's space", async () => {
-    resetAppState({ data: { ...ownerData, nodes: [{ id: "parent-1", title: "Course", space_id: "sp-shared" } as never] }, online: true });
-    const prompt = vi.spyOn(window, "prompt").mockReturnValue("https://example.com");
-    respond(() => new Response(JSON.stringify({ id: "bm" }), { status: 200 }));
-    const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();
-    try {
-      await useNodeCreation(params()).create("bookmark", { parentId: "parent-1" });
-      expect(requests.find((r) => r.url.endsWith("/api/bookmark"))!.body).toMatchObject({ url: "https://example.com", space_id: "sp-shared" });
-    } finally { prompt.mockRestore(); assign.mockRestore(); }
-  });
-
   it("a top-level board is not filed anywhere", async () => {
     const create = vi.spyOn(canvasWriter, "create").mockResolvedValue({ id: "cv", title: "Untitled canvas", created_at: "", updated_at: "", data: { nodes: [] } });
     const assign = vi.spyOn(nodeActions, "assignToGroup").mockResolvedValue();
@@ -236,7 +216,7 @@ describe("create under a parent", () => {
   });
 
   it("only built-in kinds are listed: no module adds one, and the file kinds are one upload", () => {
-    expect(createKindsFor(ALL_MODULES).map((k) => k.id)).toEqual(["note", "tag", "task", "ink", "upload", "bookmark", "canvas"]);
+    expect(createKindsFor(ALL_MODULES).map((k) => k.id)).toEqual(["note", "tag", "task", "ink", "upload", "canvas"]);
     expect(createKindsFor(ALL_MODULES).find((k) => k.id === "note")).toMatchObject({ needsServer: false });
     expect(createKindsFor(ALL_MODULES).find((k) => k.id === "upload")).toMatchObject({ needsServer: true, placeable: true });
   });

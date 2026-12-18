@@ -3,11 +3,16 @@ export const BASELINE_FILE: string;
 export const SKIP_DOCS_PHRASE: string;
 export const SUPERSEDED_FILE: string;
 export interface SupersededEntry { paths: string[]; replacedBy: string; pr: string }
-export interface DocHead { status: string | null; statusLine: string | null; generated: boolean; confirmed: string | null; after: string | null; covers: string[]; headText: string }
+export interface DocHead { status: string | null; statusLine: string | null; generated: boolean; confirmed: string | null; after: string | null; covers: string[]; topic: DocTopic | null; headText: string }
+export interface DocTopic { name: string; deferTo: string | null }
 export interface Problem { f?: string; line: number; message: string }
 export interface DiffEntry { status: string; path: string }
 export function needsStatusLine(f: string): boolean;
 export function parseHead(text: string): DocHead;
+export function parseTopic(value: string | null): DocTopic | null;
+export function docTargets(f: string, line: string): string[];
+export function checkReplacements(root: string, heads: Map<string, DocHead>): Problem[];
+export function checkTopics(root: string, heads: Map<string, DocHead>): Problem[];
 export function listFiles(root: string): string[];
 export function checkLinks(root: string, f: string, text: string): Problem[];
 export function checkStatus(root: string, f: string, head: DocHead, files: Set<string>): Problem[];

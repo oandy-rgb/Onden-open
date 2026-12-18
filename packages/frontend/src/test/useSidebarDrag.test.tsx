@@ -26,7 +26,7 @@ vi.mock("../lib/api", async (orig) => {
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
-import { noteStructure } from "../lib/data";
+import { noteStructure, pins } from "../lib/data";
 import { onSplitDrop, splitDrag } from "../lib/splitViewStore";
 
 const makeNode = (id: string, over: Partial<ContentNode> = {}): ContentNode => ({
@@ -116,6 +116,14 @@ describe("useSidebarDrag long-press reparent", () => {
     // release at the host's into-band center (y=117 → 50% of the 100..134 row)
     await act(async () => {
       pointer("pointerup", 10, 117);
+      await vi.runOnlyPendingTimersAsync();
+    });
+
+    // Let go ON the host row: the person picks 移到這裡 or 也放在這裡; nothing is written yet.
+    expect(result.current.sbDropChoice).toMatchObject({ node: { id: "child" }, target: { id: "host" }, moveRefusal: null });
+    expect(writes()).toEqual([]);
+    await act(async () => {
+      result.current.chooseDropMove();
       await vi.runOnlyPendingTimersAsync();
     });
 
@@ -291,13 +299,37 @@ describe("useSidebarDrag drop target follows the placement rule (D101)", () => {
     return result;
   }
 
-  it("a note of another space shows no drop target, and releasing there writes nothing", async () => {
+  it("a note of another space cannot move onto the row, but may also be placed there: the choice says why the move is off, and nothing is written", async () => {
     const result = dragOver([makeNode("child", { space_id: "s1" }), makeNode("host", { space_id: "s2" })], "child", "host");
-    expect(result.current.sbDropTarget).toBeNull();
+    expect(result.current.sbDropTarget).toEqual({ id: "host", pos: "into" });
     await act(async () => {
       pointer("pointerup", 10, 117);
       await vi.runOnlyPendingTimersAsync();
     });
+    expect(result.current.sbDropChoice?.moveRefusal).toBe("parent_in_other_space");
+    expect(result.current.sbDropChoice?.alsoRefusal).toBeNull();
+    // 「移到這裡」 is off: choosing it anyway writes nothing.
+    await act(async () => { result.current.chooseDropMove(); await vi.runOnlyPendingTimersAsync(); });
+    expect(writes()).toEqual([]);
+  });
+
+  it("「也放在這裡」 writes a shortcut under the row (the note stays home) and opens the row to show it", async () => {
+    const result = dragOver([makeNode("child", { space_id: "s1" }), makeNode("host", { space_id: "s2" })], "child", "host");
+    await act(async () => { pointer("pointerup", 10, 117); await vi.runOnlyPendingTimersAsync(); });
+    apiMock.mockImplementation(async (path: unknown) => (path === "/api/pointers" ? { id: "ptr-1" } : {}));
+    await act(async () => { await result.current.chooseDropAlso(pins.pin); });
+    const posted = writes().find(([path]) => path === "/api/pointers");
+    expect(JSON.parse(String((posted![1] as RequestInit).body))).toMatchObject({ target_id: "child", parent_id: "host" });
+    expect(writes().some(([path]) => path === "/api/nodes/child")).toBe(false);
+    expect(result.current.sbDropChoice).toBeNull();
+    expect(result.current.expandedGroups.has("host")).toBe(true);
+    apiMock.mockImplementation(() => Promise.resolve({}));
+  });
+
+  it("a drop on the note's own parent row is no choice and no write; a drop between rows still reorders at once", async () => {
+    const result = dragOver([makeNode("child", { parent_id: "host" }), makeNode("host")], "child", "host");
+    await act(async () => { pointer("pointerup", 10, 117); await vi.runOnlyPendingTimersAsync(); });
+    expect(result.current.sbDropChoice).toBeNull();
     expect(writes()).toEqual([]);
   });
 
@@ -306,12 +338,16 @@ describe("useSidebarDrag drop target follows the placement rule (D101)", () => {
     expect(result.current.sbDropTarget).toEqual({ id: "host", pos: "into" });
   });
 
-  it("a tag or the note's own descendant shows no drop target", () => {
+  it("a tag shows no drop target; the note's own descendant takes only a shortcut (the move is off: a cycle)", async () => {
     let result = dragOver([makeNode("child"), makeNode("tag", { node_type: "class_tag" })], "child", "tag");
     expect(result.current.sbDropTarget).toBeNull();
     document.body.innerHTML = "";
     result = dragOver([makeNode("child"), makeNode("grandkid", { parent_id: "child" })], "child", "grandkid");
-    expect(result.current.sbDropTarget).toBeNull();
+    expect(result.current.sbDropTarget).toEqual({ id: "grandkid", pos: "into" });
+    await act(async () => { pointer("pointerup", 10, 117); await vi.runOnlyPendingTimersAsync(); });
+    expect(result.current.sbDropChoice?.moveRefusal).toBe("parent_cycle");
+    expect(result.current.sbDropChoice?.alsoRefusal).toBeNull();
+    expect(writes()).toEqual([]);
   });
 
   it("beside another space's top-level row shows no drop line (the note would stay in its own space)", () => {

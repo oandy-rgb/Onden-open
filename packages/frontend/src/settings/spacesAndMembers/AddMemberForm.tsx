@@ -1,10 +1,10 @@
 import { useId, useState } from "react";
 
 import { useT } from "../../lib/i18n";
-import { spaceLabel } from "../../lib/spaces";
 import { Button, TextField } from "../../components/ui";
-import { PermissionControl, type Standing } from "../ai";
+import type { Standing } from "../ai";
 import type { RosterSpace } from "./roster";
+import { SpaceStandingList } from "./SpaceStandingList";
 
 export type NewPerson = {
   name: string;
@@ -49,20 +49,7 @@ export default function AddMemberForm({ spaces, online, defaultSpaceId, onAdd, o
       <label htmlFor={emailId}>{t("Email")}</label>
       <TextField id={emailId} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
       <p className="member-hint">{t("You get a one-time link to send them. When they sign in through it with this email, they get the spaces you choose here.")}</p>
-      <fieldset className="member-add-spaces">
-        <legend>{t("Spaces they join")}</legend>
-        {spaces.length === 0 ? <p className="member-hint">{t("There are no shared spaces yet. Create one with “New space” first.")}</p> : (
-          <ul className="member-spaces">
-            {spaces.map((space) => (
-              <li key={space.id}>
-                <span className="member-space-name">{spaceLabel(space)}</span>
-                <PermissionControl label={t("{name} in {space}", { name: name.trim() || t("New member"), space: spaceLabel(space) })}
-                  name={name.trim() || t("New member")} leave="skip" value={standing[space.id] ?? "none"} busy={busy} onChange={(next) => setStanding({ ...standing, [space.id]: next })} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </fieldset>
+      <SpaceStandingList legend={t("Spaces they join")} name={name.trim() || t("New member")} spaces={spaces} standing={standing} busy={busy} onChange={setStanding} />
       <div className="member-add-actions">
         <Button variant="ghost" disabled={busy} onClick={onCancel}>{t("Cancel")}</Button>
         <Button type="submit" variant="primary" disabled={!online || busy || !ready}>{t("Invite")}</Button>

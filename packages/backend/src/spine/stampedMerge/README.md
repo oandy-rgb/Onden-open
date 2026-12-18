@@ -1,6 +1,7 @@
 # stampedMerge：帶標記的資料怎麼合成同一個結果
 
 > 狀態：現行（最後確認 2026-12-15）。核心與證明。**純函式**：沒有資料庫、沒有通道、沒有畫面、不碰既有寫入路徑。
+> 主題：共編（以 [coediting-phase-2.md](../../../../../docs/decisions/coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/spine/stampedMerge/**
 規則來源：[分散式準備 §4](../../../../../docs/architecture/proposals/distributed-ready-2026-11-12.md)、
 [來源標記](../../../../../docs/architecture/proposals/causal-stamps-2026-11-12.md)、
@@ -669,6 +670,8 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 - 投影表沒有文字索引，pgroonga 對合併過的筆記逐列比對 `&@~`，比法接近子字串搜尋，和走索引的分詞不完全一樣：只影響少數合併過的筆記、只在用一個字的一部分搜尋時（`shownTextMatchSql` 的註解）。
 
 ## 看見的限制
+
+> （2026-12-08 起以 [coediting-phase-2.md](../../../../../docs/decisions/coediting-phase-2.md) 為準：第 4 題：過期或撤權後才到的修改，照 11-19「晚到的撤權」處理：已套用的改成建議（[共用空間的主場](../../../../../docs/decisions/shared-space-home.md)）。）
 
 見 PR 說明的「需要決定」。要點：晚到的撤權（4.1）在只留頭的狀態下無法讓已套用的寫入「事後作廢」，模擬找到會依到達順序而不同的結果，已用預期失敗的測試固定。
 

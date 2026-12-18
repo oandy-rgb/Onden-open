@@ -1,6 +1,6 @@
 # 分散式同步（beta）：節點、操作集合、權限
 
-> 狀態：已被取代（2026-11-16）。這份文件描述的是第一版引擎（操作集合 `ds_ops`、`materialize.ts` 的整份記憶體狀態、`bridge/` 的擷取與投影）。2026-11-12 起方向改成「每個欄位的來源標記＋合併核心」，並決定刪掉這一版的第二本帳與它自己的權限判斷：
+> 狀態：已被取代（2026-11-16；現行的合併規則見 [同步的合併只能是 join](../decisions/sync-merge-is-join.md)）。這份文件描述的是第一版引擎（操作集合 `ds_ops`、`materialize.ts` 的整份記憶體狀態、`bridge/` 的擷取與投影）。2026-11-12 起方向改成「每個欄位的來源標記＋合併核心」，並決定刪掉這一版的第二本帳與它自己的權限判斷：
 > - 方向與要刪的東西：[分散式就緒](proposals/distributed-ready-2026-11-12.md)（第 4 節的表）、[來源標記](proposals/causal-stamps-2026-11-12.md)
 > - 現在的實作：`packages/backend/src/spine/stampedMerge/README.md`（合併核心）、`spine/stampedImport.ts`（快照與修改包的入口）
 > - 設計對照論文與其他軟體：[調查紀錄](../research/sync-design-vs-literature-2026-11-16.md)；角色、空間、工作階段與傳輸的決定在提案「角色、空間、工作階段」（PR #1714，還沒合併）第 10 節

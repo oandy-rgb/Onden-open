@@ -36,6 +36,11 @@ describe("one owner per small job", () => {
     expect(outside(/createHash\("sha256"\)[^;]*\.digest\("hex"\)/s, ["utils.ts"])).toEqual([]);
   });
 
+  it("bytes become hex through Buffer's toString(\"hex\"), not a hand-written padStart loop", () => {
+    // Includes browser/env.ts, which once looped by hand to make its session secret.
+    expect(outside(/toString\(16\)\.padStart\(2/, [])).toEqual([]);
+  });
+
   it("the per-workspace event-append lock key is defined in spine/eventLock.ts only", () => {
     expect(outside(/event-append:/, ["spine/eventLock.ts"])).toEqual([]);
   });

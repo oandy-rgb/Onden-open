@@ -163,6 +163,10 @@
       "tier": "block",
       "reason": "排程：每週長測試（不在合併必跑清單）"
     },
+    ".github/workflows/ci.yml#scheduled-bench": {
+      "tier": "block",
+      "reason": "排程：每週效能量測與預算檢查（不在合併必跑清單）"
+    },
     ".github/workflows/ci.yml#scheduled-lean": {
       "tier": "block",
       "reason": "排程：Lean 模型與證明（不在合併必跑清單）"
@@ -842,6 +846,10 @@
     "packages/markdown/src/test/guards/audit.guard.test.ts": {
       "tier": "block",
       "reason": "相依公告檢查本身的邏輯（嚴重度分級靠它）"
+    },
+    "packages/markdown/src/test/guards/benchBudgets.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "效能預算收緊日期（tightenAfter）與欄位完整檢查：效能門檻規則，不保護資料或權限"
     },
     "packages/markdown/src/test/guards/ciReach.guard.test.ts": {
       "tier": "block",

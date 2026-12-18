@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { ApiError, reloadPage } from "../lib/api";
 import { peerPairing, type HubState } from "../lib/data";
 import { hubSyncSentence, hubTrouble } from "../lib/peerStatus";
-import { useT } from "../lib/i18n";
+import { tn, useT } from "../lib/i18n";
 import { warnBeforeLeaving } from "../lib/pageHide";
 import { hostCan, hostKind } from "../lib/hostCapabilities";
 import { Button, FieldError, Modal } from "../components/ui";
@@ -174,8 +174,11 @@ function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extrac
   };
   return (
     <DataRow
-      title={tr("My devices")}
-      hint={<><span role="status">{busy ? tr("Syncing…") : hubSyncSentence(sync)}</span><br />{tr("Your server: {address}", { address: hubUrl })}</>}
+      title={tr("This device")}
+      hint={<><span role="status">{busy ? tr("Syncing…") : <>
+        {sync.unsent > 0 && tn("1 change has not reached your server yet.", "{n} changes have not reached your server yet.", sync.unsent)}
+        {!(sync.unsent > 0 && sync.standing === "synced") && <> {hubSyncSentence(sync)}</>}
+      </>}</span><br />{tr("Your server: {address}", { address: hubUrl })}</>}
       note={desktop
         ? tr("Onden syncs once more before it closes; while it is closed, it does not sync. To remove a device, use My devices on your phone or on the server's page. Version history, pictures and files do not go along yet.")
         // one of the owner's devices lists the server's devices right below this row, and removes one there (settings/MyDevicesSetting.tsx)

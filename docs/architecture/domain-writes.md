@@ -11,6 +11,8 @@
 `canvasWriter`、`taskWriter`、`relationWriter`、`propertyWriter`、`tagWriter`；
 舊的 `graphMutations`、`canvasActions`、`offline.ts` 相容入口已移除（W6）。
 畫面不用再組合 API、SQLite、離線佇列與 HTTP 錯誤判斷。
+很少用到的 writer 在第一次呼叫時才載入程式碼（`loadedOnFirstUse`），例如「拆成幾則」的 `noteSplitWriter`
+（[split-large-note-2026-12-05.md](proposals/split-large-note-2026-12-05.md)：它可以離線排隊，`lib/offlineWarmup` 先抓好它的程式碼）。
 
 ## 公開介面與隱藏的責任
 

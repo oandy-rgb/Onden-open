@@ -42,6 +42,36 @@ theorem life_mono {S T : State} (hl : ∀ e ∈ S.lives, e ∈ T.lives) : life S
 
 theorem le_life {S : State} {e : LifeEvent} (h : e ∈ S.lives) : e.life ≤ life S := le_maxLife h
 
+theorem le_maxLife2 {e : LifeEvent} {l : List LifeEvent} (h : e ∈ l) : e.life2 ≤ maxLife2 l := by
+  induction l with
+  | nil => simp at h
+  | cons x xs ih =>
+    simp only [maxLife2]
+    rcases List.mem_cons.mp h with rfl | h
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_trans (ih h) (Nat.le_max_right _ _)
+
+theorem maxLife2_le {l : List LifeEvent} {n : Nat} (h : ∀ e ∈ l, e.life2 ≤ n) : maxLife2 l ≤ n := by
+  induction l with
+  | nil => simp [maxLife2]
+  | cons x xs ih =>
+    simp only [maxLife2]
+    exact Nat.max_le.mpr ⟨h x (List.mem_cons_self ..), ih (fun e he => h e (List.mem_cons_of_mem _ he))⟩
+
+theorem life2_mono {S T : State} (hl : ∀ e ∈ S.lives, e ∈ T.lives) : life2 S ≤ life2 T :=
+  maxLife2_le (fun _ he => le_maxLife2 (hl _ he))
+
+theorem bare_bare (c : Cell) : c.bare.bare = c.bare := rfl
+
+/-- 同一筆寫入的兩份副本（`bare` 相同）：除了值與「有沒有值」，每一欄都相同。 -/
+theorem bare_keys {c c' : Cell} (h : c'.bare = c.bare) :
+    c'.dot = c.dot ∧ c'.unit = c.unit ∧ c'.gen = c.gen ∧ c'.genOther = c.genOther ∧ c'.saw = c.saw ∧
+      c'.deleted = c.deleted ∧ c'.parts = c.parts := by
+  have h1 := congrArg Cell.dot h; have h2 := congrArg Cell.unit h; have h3 := congrArg Cell.gen h
+  have h4 := congrArg Cell.genOther h; have h5 := congrArg Cell.saw h; have h6 := congrArg Cell.deleted h
+  have h7 := congrArg Cell.parts h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
+
 /-! ## 判斷的單調性 -/
 
 theorem inSeen_mono {S T : State} (hl : ∀ e ∈ S.lives, e ∈ T.lives) {g d} :
@@ -53,12 +83,37 @@ theorem dead_mono {S T : State} (hl : ∀ e ∈ S.lives, e ∈ T.lives) {g} : de
 theorem dismissed_mono {S T : State} (hd : ∀ x ∈ S.dismissals, x ∈ T.dismissals) {p} :
     dismissed S p → dismissed T p := fun ⟨e, he, h⟩ => ⟨e, hd e he, h⟩
 
+theorem inSeen2_mono {S T : State} (hl : ∀ e ∈ S.lives, e ∈ T.lives) {g d} :
+    inSeen2 S g d → inSeen2 T g d := fun ⟨e, he, h1, h2⟩ => ⟨e, hl e he, h1, h2⟩
+
+theorem dead2_mono {S T : State} (hl : ∀ e ∈ S.lives, e ∈ T.lives) {g} : dead2 S g → dead2 T g :=
+  fun h => ⟨h.1, Nat.le_trans h.2 (life2_mono hl)⟩
+
+theorem deadE_mono {S T : State} (hl : ∀ e ∈ S.lives, e ∈ T.lives) {g o} :
+    dead S g ∨ dead2 S o → dead T g ∨ dead2 T o :=
+  Or.imp (dead_mono hl) (dead2_mono hl)
+
 theorem ended_mono {S T : State} (hl : ∀ e ∈ S.lives, e ∈ T.lives)
-    (hd : ∀ x ∈ S.dismissals, x ∈ T.dismissals) {c} : ended S c → ended T c :=
-  fun ⟨h1, h2⟩ => ⟨dead_mono hl h1, h2.imp (inSeen_mono hl) (dismissed_mono hd)⟩
+    (hd : ∀ x ∈ S.dismissals, x ∈ T.dismissals) {c} : ended S c → ended T c := by
+  rintro (⟨h1, h2⟩ | ⟨h1, h2⟩)
+  · exact Or.inl ⟨dead_mono hl h1, h2.imp (inSeen_mono hl) (dismissed_mono hd)⟩
+  · exact Or.inr ⟨dead2_mono hl h1, h2.imp (inSeen2_mono hl) (dismissed_mono hd)⟩
 
 theorem superseded_mono {S T : State} (hc : ∀ c ∈ S.cells, c ∈ T.cells) {c} :
     superseded S c → superseded T c := fun ⟨c', hc', h⟩ => ⟨c', hc c' hc', h⟩
+
+theorem shadowed_mono {S T : State} (hc : ∀ c ∈ S.cells, c ∈ T.cells) {c} :
+    shadowed S c → shadowed T c := fun ⟨hv, c', hc', h⟩ => ⟨hv, c', hc c' hc', h⟩
+
+/-- `superseded`、`ended` 只看號碼、欄位、代（`gen`、`genOther`）：同一筆寫入的兩份副本一樣。 -/
+theorem superseded_bare {S : State} {c c' : Cell} (h : c'.bare = c.bare) :
+    superseded S c' ↔ superseded S c := by
+  obtain ⟨hd, hu, hg, ho, -⟩ := bare_keys h
+  simp only [superseded, hd, hu, hg, ho]
+
+theorem ended_bare {S : State} {c c' : Cell} (h : c'.bare = c.bare) : ended S c' ↔ ended S c := by
+  obtain ⟨hd, hu, hg, ho, -⟩ := bare_keys h
+  simp only [ended, hd, hu, hg, ho]
 
 /-! ## `Same` -/
 
@@ -69,6 +124,16 @@ theorem Same.trans {S T V : State} (h : S ≈ₛ T) (h' : T ≈ₛ V) : S ≈ₛ
   ⟨fun e => (h.1 e).trans (h'.1 e), fun c => (h.2.1 c).trans (h'.2.1 c),
    fun x => (h.2.2 x).trans (h'.2.2 x)⟩
 
+/-- 「元素相同」的可執行檢查（具體情境用 `decide` 算）。 -/
+def sameCheck (S T : State) : Bool :=
+  S.lives.all (· ∈ T.lives) && T.lives.all (· ∈ S.lives) && S.cells.all (· ∈ T.cells) &&
+    T.cells.all (· ∈ S.cells) && S.dismissals.all (· ∈ T.dismissals) && T.dismissals.all (· ∈ S.dismissals)
+
+theorem same_of_check {S T : State} (h : sameCheck S T = true) : S ≈ₛ T := by
+  simp only [sameCheck, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
+  exact ⟨fun e => ⟨h1 e, h2 e⟩, fun c => ⟨h3 c, h4 c⟩, fun x => ⟨h5 x, h6 x⟩⟩
+
 theorem Sub.refl (S : State) : Sub S S := ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩
 theorem Sub.trans {S T V : State} (h : Sub S T) (h' : Sub T V) : Sub S V :=
   ⟨fun e he => h'.1 e (h.1 e he), fun c hc => h'.2.1 c (h.2.1 c hc),
@@ -78,6 +143,9 @@ theorem Same.sub {S T : State} (h : S ≈ₛ T) : Sub S T :=
 
 theorem life_congr {S T : State} (h : S ≈ₛ T) : life S = life T :=
   Nat.le_antisymm (life_mono (fun e he => (h.1 e).mp he)) (life_mono (fun e he => (h.1 e).mpr he))
+
+theorem life2_congr {S T : State} (h : S ≈ₛ T) : life2 S = life2 T :=
+  Nat.le_antisymm (life2_mono (fun e he => (h.1 e).mp he)) (life2_mono (fun e he => (h.1 e).mpr he))
 
 theorem superseded_congr {S T : State} (h : ∀ c, c ∈ S.cells ↔ c ∈ T.cells) {c} :
     superseded S c ↔ superseded T c :=
@@ -92,8 +160,8 @@ theorem ended_congr {S T : State} (hl : ∀ e, e ∈ S.lives ↔ e ∈ T.lives)
 /-! ## `norm` 與 `union` -/
 
 theorem mem_norm_cells {S : State} {c : Cell} :
-    c ∈ (norm S).cells ↔ c ∈ S.cells ∧ ¬ superseded S c ∧ ¬ ended S c := by
-  simp [norm, keep, List.mem_filter]
+    c ∈ (norm S).cells ↔ c ∈ S.cells ∧ ¬ superseded S c ∧ ¬ ended S c ∧ ¬ shadowed S c := by
+  simp only [norm, keep, List.mem_filter, decide_eq_true_eq]
 
 @[simp] theorem norm_lives (S : State) : (norm S).lives = S.lives := rfl
 @[simp] theorem norm_dismissals (S : State) : (norm S).dismissals = S.dismissals := rfl
@@ -103,13 +171,19 @@ theorem mem_norm_cells {S : State} {c : Cell} :
     (union S T).dismissals = S.dismissals ++ T.dismissals := rfl
 
 theorem life_norm (S : State) : life (norm S) = life S := rfl
+theorem life2_norm (S : State) : life2 (norm S) = life2 S := rfl
 
 theorem norm_sub (S : State) : Sub (norm S) S :=
   ⟨fun _ h => h, fun _ h => (mem_norm_cells.mp h).1, fun _ h => h⟩
 
+theorem shadowed_congr {S T : State} (h : ∀ c, c ∈ S.cells ↔ c ∈ T.cells) {c} :
+    shadowed S c ↔ shadowed T c :=
+  ⟨shadowed_mono (fun c hc => (h c).mp hc), shadowed_mono (fun c hc => (h c).mpr hc)⟩
+
 theorem norm_congr {S T : State} (h : S ≈ₛ T) : norm S ≈ₛ norm T := by
   refine ⟨h.1, fun c => ?_, h.2.2⟩
-  rw [mem_norm_cells, mem_norm_cells, h.2.1 c, superseded_congr h.2.1, ended_congr h.1 h.2.2]
+  rw [mem_norm_cells, mem_norm_cells, h.2.1 c, superseded_congr h.2.1, ended_congr h.1 h.2.2,
+    shadowed_congr h.2.1]
 
 theorem union_congr {S S' T T' : State} (h : S ≈ₛ S') (h' : T ≈ₛ T') : union S T ≈ₛ union S' T' := by
   refine ⟨fun e => ?_, fun c => ?_, fun x => ?_⟩ <;>

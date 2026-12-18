@@ -130,6 +130,7 @@ const SESSION_ROUTES: Record<string, { why: string; effect: Effect }> = {
   "POST /api/nodes/:id/block-to-child": { why: "a paragraph into a child note (one undoable edit)", effect: "event" },
   "POST /api/nodes/:id/duplicate": { why: "a copy of a note it may read, in a space it may write", effect: "event" },
   "POST /api/nodes/:id/export-preview": { why: "one note as Markdown or HTML: it may read the note (owner decision, round 3)", effect: "answer" },
+  "POST /api/nodes/:id/split": { why: "splitting a large note into child notes (one restorable event; dry_run previews)", effect: "answer" },
   "POST /api/nodes/:id/ink-versions/:eventId/restore": { why: "a drawing back to an earlier version (undoable)", effect: "event" },
   "POST /api/nodes/:id/suggested-links": { why: "suggestions for a note it may read (a read)", effect: "answer" },
   "POST /api/nodes/:id/tasks": { why: "a task inside a note it may edit", effect: "event" },

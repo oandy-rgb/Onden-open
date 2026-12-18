@@ -103,7 +103,7 @@
 
 | 功能 | 狀態 | 伺服器不在時使用者遇到什麼 | 依據 |
 | --- | --- | --- | --- |
-| 讀筆記內文 | ✅（需先同步過） | 開機後會在背景把所有筆記內文下載到本機；離線開啟讀本機。**剛新增、還沒下載完的筆記讀不到。** | 確認：`syncEngine.ts` `downloadBodiesForOffline` |
+| 讀筆記內文 | ✅（需先同步過） | 開機後會在背景把所有筆記內文下載到本機；離線開啟讀本機。**剛新增、還沒下載完的筆記讀不到。** | 確認：`offlineCacheSync.ts` `downloadBodiesForOffline` |
 | 改筆記內文 | ✅ | 存進本機佇列，標題列顯示「離線—N 筆修改回來後同步」。 | 確認：`writeQueue.ts`、`SyncStatus.tsx` |
 | 新增筆記 | ✅ | 同上，進佇列，ID 在本機產生。 | 確認：`offlineCommuteCapture.spec.ts` 等 e2e 有覆蓋 |
 | 任務、時間軸、日記 | ✅ | 任務勾選、日記新增走同一條佇列；「今天」由裝置時間算。**時間軸（歷史）要伺服器**，離線看不到。 | 確認（佇列）／推測（歷史頁沒有離線資料） |
@@ -364,7 +364,7 @@
 | 逾時規則 | 同上 `WRITE_ATTEMPT_DEADLINE_MS = 25_000`、`STUCK_AFTER_ATTEMPTS = 8`（`syncStatus.ts`） | 連續失敗 8 次視為「卡住」 |
 | 連線生命週期 | `lib/data/connectivity.ts` | `RECONNECT_RETRY_MS = 5000`；固定 5 秒、無退避（批 ① 要考慮退避與耗電） |
 | 本機副本 | `lib/localDb*.ts`（sql.js 快照＋日誌，存在 IndexedDB）、`localDbWorker.ts` | 儲存失敗有通知（`localCopyStatus.ts`） |
-| 內文／手寫離線下載 | `syncEngine.ts` `downloadBodiesForOffline`、`downloadDrawingsForOffline` | 開機與重新連線時背景進行，Save-Data 或分頁隱藏時暫停 |
+| 內文／手寫離線下載 | `offlineCacheSync.ts` `downloadBodiesForOffline`、`downloadDrawingsForOffline` | 開機與重新連線時背景進行，Save-Data 或分頁隱藏時暫停 |
 | 完整重整頻率 | `FULL_REFRESH_MAX_AGE_MS`（24 小時） | 重新連線後最多一天做一次完整 bootstrap，其餘用事件增量 |
 | Service worker | `packages/frontend/public/sw.js` | 快取 App 外殼、`/_astro/*`、sql.js wasm、字型；**不碰 `/api/*`**（所以圖片、PDF 不在其中） |
 | 搜尋退回 | `lib/data/noteSearch.ts` | 伺服器→本機索引→Fuse.js 容錯 |

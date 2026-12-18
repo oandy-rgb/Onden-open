@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { copyText } from "../../lib/clipboard";
-import { ChevronLeft, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 
 import { addToast } from "../../lib/appStore";
 import { aiRoleWriter, workspaceAccessWriter, writeErrors } from "../../lib/data";
@@ -12,7 +12,7 @@ import { refreshSpaces, spaceApi, spaceLabel, useSpaces, type Space } from "../.
 import { canManageSpace, useIsOwner } from "../../lib/capabilities";
 import { hostCan, hostHubUrl } from "../../lib/hostCapabilities";
 import { confirmDialog } from "../../components/ConfirmDialog";
-import { Button, Link } from "../../components/ui";
+import { Button, Link, Pressable } from "../../components/ui";
 import type { SettingContext } from "../../lib/settingsTypes";
 import type { NewPerson } from "./AddMemberForm";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
@@ -29,7 +29,7 @@ import { useElementSize } from "../../hooks/useElementSize";
 import "./SpacesAndMembers.css";
 
 /** Wide enough for two columns, in px of the content area (not the window). */
-const TWO_COLUMNS_MIN = 760;
+const TWO_COLUMNS_MIN = 680;
 
 // Settings › 空間與成員 (docs/agents/decisions-ui.md「空間與成員」).
 // Two lists that follow each other: spaces and people (AI roles are people
@@ -63,6 +63,7 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [personId, setPersonId] = useState<string | null>(null);
   const [page, setPage] = useState(false);
+  const [spacesOpen, setSpacesOpen] = useState(false);
   // The invite links made on this page, by person: the server shows one once.
   const [links, setLinks] = useState<Record<string, string>>({});
   const myId = spaces.find((s) => s.kind === "personal")?.owner_actor_id ?? null;
@@ -230,7 +231,13 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
   } else {
     body = (
       <>
-        <section className="sm-section" aria-label={t("Spaces")}><h3>{t("Spaces")}</h3>{spaceList(null)}</section>
+        <section className="sm-section" aria-label={t("Spaces")}>
+          <h3><Pressable className="sm-space-picker" aria-expanded={spacesOpen} onClick={() => setSpacesOpen(!spacesOpen)}>
+            {t("Spaces")} <span className="member-badge">{spaces.length}</span>
+            {spacesOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </Pressable></h3>
+          <div hidden={!spacesOpen}>{spaceList(null)}</div>
+        </section>
         <section className="sm-section" aria-label={t("Members")}><h3>{t("Members")}</h3>{memberList(null, false)}</section>
       </>
     );

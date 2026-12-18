@@ -1,20 +1,38 @@
 {
-  "about": "Budgets for `npm run bench:check`. `median` is the limit; `mainMedian` is the larger of two full runs on main (this machine, see docs/performance-budgets.md). Time budgets are mainMedian x 1.3 rounded up; bundle sizes are deterministic, so x 1.1. To tighten one after an improvement, rerun `npm run bench` twice and set `median` to the larger new median x 1.3 (x 1.1 for bundles); update `mainMedian` to match.",
-  "tightenAfter": {
-    "perf/d-measured-cuts": {
-      "backend.bootstrap_slim": "review #1: the per-node event metadata aggregate no longer scans every event",
-      "backend.bootstrap_lean": "review #1/#8: same aggregate, and the LIMIT no longer turns the plan into a nested loop",
-      "backend.served_site_load": "review #4: loadServedSite stops parsing and cloning the whole snapshot",
-      "backend.media_visibility_check": "review #5: the check stops scanning the snapshot jsonb",
-      "backend.tag_catalog": "review #9: usage_count becomes one aggregate",
-      "frontend.persist_bootstrap_into": "review #2: statements prepared once per table",
-      "frontend.apply_sync_delta_500_upserts": "review #3: one Map pass instead of O(N x U) copies",
-      "frontend.tag_member_counts_after_body_patch": "review #14: only if tagMemberCounts itself got cheaper; a memo in appStore is not measured here"
-    }
-  },
+  "about": "Budgets for `npm run bench:check` (docs/performance-budgets.md). `median` is the limit. backend.* (Postgres, in `budgets`) and backend.pglite.* (PGlite, in `pgliteBudgets`): `mainMedian` is the larger median of two full `extended=bench` runs on main on the public CI runner (GitHub ubuntu-24.04), limit = the larger of mainMedian x 1.3 and mainMedian + 10 ms, rounded up, written by `node scripts/bench/calibrate.mjs <first> <second>`; numbers from any other machine are for reference only. Exception: backend.commit_5000_notes is the server's statement timeout. frontend.* and bundle.* were measured on the machine that wrote them (x 1.3; bundle sizes are deterministic, x 1.1). `notTightened` lists budgets known to be loose and where that is tracked; `uncalibrated` lists budgets waiting for the CI runner's numbers; `tightenAfter` lists branches whose metrics must be tightened once merged, each with a `due` date (bench:check and the guard fail after it).",
+  "tightenAfter": {},
   "pending": {
     "backend.search_common_word": "needs pgroonga; run `npm run bench` on a Postgres that has it, then add a budget of median x 1.3",
     "backend.search_rare_word": "same"
+  },
+  "notTightened": {
+    "frontend.persist_bootstrap_into": "前端預算這次不收（擁有者 2026-12-04 確認：https://github.com/oandy-rgb/Onden/pull/2341#issuecomment-7398017710），之後用同一套 CI 量測收緊，見 issue #2329",
+    "frontend.apply_sync_delta_500_upserts": "前端預算這次不收（擁有者 2026-12-04 確認：https://github.com/oandy-rgb/Onden/pull/2341#issuecomment-7398017710），之後用同一套 CI 量測收緊，見 issue #2329",
+    "frontend.tag_member_counts_after_body_patch": "前端預算這次不收（擁有者 2026-12-04 確認：https://github.com/oandy-rgb/Onden/pull/2341#issuecomment-7398017710），之後用同一套 CI 量測收緊，見 issue #2329"
+  },
+  "uncalibrated": {
+    "backend.bootstrap_lean": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.bootstrap_slim": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.sync_delta_empty": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.sync_delta_500_events": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.node_query_sort_attribute": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.tag_catalog": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.served_site_load": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.media_visibility_check": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.event_list_page": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.commit_5000_notes": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫入；現在的數字不是在那台機器量的",
+    "backend.pglite.bootstrap_lean": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.bootstrap_slim": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.sync_delta_empty": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.sync_delta_500_events": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.node_query_sort_attribute": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.tag_catalog": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.served_site_load": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.media_visibility_check": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.event_list_page": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.commit_5000_notes": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.search_common_word": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets",
+    "backend.pglite.search_rare_word": "待填：公開 CI（ubuntu-24.04）extended=bench 兩次後由 scripts/bench/calibrate.mjs 寫進 pgliteBudgets"
   },
   "budgets": {
     "backend.bootstrap_lean": {

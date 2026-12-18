@@ -51,6 +51,7 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/nodes/:id/promote": (o) => ({ params: { id: o.child } }),
   "POST /api/nodes/:id/block-to-child": (o) => ({ params: { id: o.note }, json: { selection: { from: 0, to: o.canary.length + 4, text: `${o.canary}Body` } } }),
   "POST /api/nodes/:id/expand-child": (o, r) => ({ params: { id: o.note }, json: { child_id: r.child } }),
+  "POST /api/nodes/:id/split": (o) => ({ params: { id: o.blockNote }, json: { by: { kind: "heading", level: 2 }, keep: "toc", body_hash: o.blockNoteHash, dry_run: true } }),
   "POST /api/nodes/:id/export-preview": (o) => ({ params: { id: o.note }, json: { title: "t", markdown: "m" } }),
   "POST /api/nodes/:id/views": (o) => ({ params: { id: o.note }, json: { name: "sweep view" } }),
   "PATCH /api/nodes/:id/views/:viewId": (o) => ({ params: { id: o.note, viewId: o.noteView }, json: { name: "renamed view" } }),

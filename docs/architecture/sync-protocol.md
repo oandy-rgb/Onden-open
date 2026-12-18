@@ -330,7 +330,7 @@ A client that sends no header gets the old shape.
 
 **Drawings offline.** So that a drawing never opened here still opens offline,
 the client downloads the missing ones in the background
-(`syncEngine.downloadDrawingsForOffline`): when idle, online, the tab visible
+(`offlineCacheSync.downloadDrawingsForOffline`): when idle, online, the tab visible
 and Save-Data off, after the boot gate is down and after a reconnect.
 `GET /api/sync/drawings` lists the readable notes holding any deferred key (`BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`:
 `ink_data` / `board_ink` / `note_ink` / `pdf_annotations` / `pdf_text`), each value's size and the SHA-256 of its UTF-8 bytes. The

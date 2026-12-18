@@ -6,6 +6,8 @@
 //   npm run bench -- --runs=15     more repetitions per metric (default 9)
 //   npm run bench -- --reuse-build skip the production build, measure packages/frontend/dist
 //   npm run bench -- --only=backend | frontend | bundle
+//   npm run bench -- --driver=postgres | pglite   the backend part on one database driver only (default: both;
+//                                                 the frontend part always needs the Postgres one)
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -23,6 +25,11 @@ const runs = Number(option("runs") ?? 9);
 const only = option("only");
 const reuseBuild = args.includes("--reuse-build");
 const wants = (part) => !only || only === part;
+const driverOption = option("driver");
+if (driverOption && !["postgres", "pglite"].includes(driverOption)) { console.error(`--driver=${driverOption}: expected postgres or pglite`); process.exit(2); }
+if (driverOption === "pglite" && wants("frontend")) { console.error("The frontend part decodes the Postgres bootstrap: add --only=backend to --driver=pglite."); process.exit(2); }
+// The frontend part only needs the bootstrap the Postgres run writes; the backend part measures both drivers.
+const drivers = wants("backend") ? (driverOption ? [driverOption] : ["postgres", "pglite"]) : wants("frontend") ? ["postgres"] : [];
 
 function run(label, command, commandArgs, cwd, env = {}) {
   console.log(`\n== ${label}`);
@@ -37,10 +44,10 @@ function run(label, command, commandArgs, cwd, env = {}) {
 mkdirSync(benchDir, { recursive: true });
 const parts = {};
 
-if (wants("backend") || wants("frontend")) {
-  // The frontend part decodes the bootstrap the backend part writes, so the backend part always runs first.
-  run("backend: service functions on the 20k-note database", "npx", ["tsx", "scripts/bench/run.ts", `--runs=${runs}`], resolve(root, "packages/backend"));
-  parts.backend = JSON.parse(readFileSync(resolve(benchDir, "backend.json"), "utf8"));
+// The frontend part decodes the bootstrap the backend part writes, so the backend part always runs first.
+for (const driver of drivers) {
+  run(`backend (${driver}): service functions on the 20k-note database`, "npx", ["tsx", "scripts/bench/run.ts", `--driver=${driver}`, `--runs=${runs}`], resolve(root, "packages/backend"));
+  parts[`backend:${driver}`] = JSON.parse(readFileSync(resolve(benchDir, driver === "pglite" ? "backend-pglite.json" : "backend.json"), "utf8"));
 }
 if (wants("frontend")) {
   run("frontend: real app code in Node", "npx", ["vitest", "run", "--config", "vitest.perf.config.ts"], resolve(root, "packages/frontend"), { BENCH_RUNS: String(runs) });
@@ -59,14 +66,19 @@ if (wants("bundle")) {
 
 const git = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8" }).stdout.trim();
 const metrics = Object.assign({}, ...Object.values(parts).map((p) => p.metrics));
-const skipped = Object.assign({}, parts.backend?.skipped);
+const skipped = Object.assign({}, parts["backend:postgres"]?.skipped, parts["backend:pglite"]?.skipped);
+const backend = parts["backend:postgres"] ?? parts["backend:pglite"];
 const results = {
   meta: {
     date: new Date().toISOString(), commit: git("rev-parse", "--short", "HEAD"), branch: git("rev-parse", "--abbrev-ref", "HEAD"),
     node: process.version, platform: `${os.platform()} ${os.arch()}`, cpus: os.cpus().length, cpuModel: os.cpus()[0]?.model,
+    // GitHub's hosted runners set ImageOS (ubuntu24 on ubuntu-24.04); calibrate.mjs only takes those runs.
+    imageOS: process.env.ImageOS ?? null,
     runs, only: only ?? "all",
-    dataset: parts.backend?.shape, hasPgroonga: parts.backend?.hasPgroonga,
-    schemaSkips: parts.backend?.skippedSchema, payload: parts.backend?.extra,
+    // What this run measured (bench:check only checks these): backend:postgres, backend:pglite, frontend, bundle.
+    parts: Object.keys(parts),
+    dataset: backend?.shape, hasPgroonga: parts["backend:postgres"]?.hasPgroonga,
+    schemaSkips: parts["backend:postgres"]?.skippedSchema, payload: parts["backend:postgres"]?.extra,
   },
   metrics, skipped, bundle: parts.bundle?.detail,
 };

@@ -5,6 +5,7 @@ vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("..
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(async () => true) }));
 
 import { api } from "../lib/api";
+import { devicesRow } from "../settings/deviceRows";
 import { getAppState, resetAppState, setAppState } from "../lib/appStore";
 import { resetSpacesForTest } from "../lib/spaces";
 import { openSpacesAndMembers, spaceFilterStore } from "../lib/settingsRequest";
@@ -54,6 +55,7 @@ function serve(spaces: unknown[] = [LAB, CLUB, MINE], members: Record<string, un
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method, path, body });
+    if (method === "GET" && (path === "/api/peer/devices" || path === "/api/peer/hub/devices")) return { devices: [{ id: "desk", kind: "desktop", name: "Lab laptop", standing: "synced", lastSyncAt: null }] };
     if (method === "GET" && path === "/api/spaces") return { spaces, is_owner: true };
     if (method === "GET" && path === "/api/spaces/overview") return ov;
     if (method === "GET" && path === "/api/actors") return ACTORS;
@@ -121,6 +123,32 @@ beforeEach(() => {
 afterEach(() => { cleanup(); window.matchMedia = realMatchMedia; HTMLElement.prototype.getBoundingClientRect = realRect; });
 
 describe("空間與成員 (owner, two columns)", () => {
+  it.each([390, 730, 1024])("shows spaces and devices under their owner before selecting anyone at %i px", async width => {
+    setContentWidth(width);
+    serve();
+    const available = vi.spyOn(devicesRow, "show").mockReturnValue(true);
+    try {
+      render(<SpacesAndMembers ctx={ctx} />);
+      await waitFor(() => space("lab"));
+      if (width === 390) {
+        expect(space("club")).not.toBeVisible();
+        fireEvent.click(screen.getByRole("button", { name: /Spaces/ }));
+      }
+      expect(space("club")).toBeVisible();
+      const list = await within(person("Andy")).findByRole("list", { name: "My devices" });
+      expect(within(list).getByText("Lab laptop")).toBeVisible();
+      expect(within(person("Ming")).queryByRole("list", { name: "My devices" })).toBeNull();
+      expect(within(list).getByText("Not synced yet.")).toBeVisible();
+      const toggle = within(person("Andy")).getByRole("button", { name: "My devices" });
+      fireEvent.click(toggle);
+      expect(list).not.toBeVisible();
+      fireEvent.click(toggle);
+      fireEvent.click(within(list).getByRole("button", { name: /Lab laptop/ }));
+      expect(within(list).getByText(/Progress by space is unavailable/)).toBeVisible();
+      fireEvent.click(within(list).getByRole("button", { name: "Rename" }));
+      expect(await screen.findByDisplayValue("Lab laptop")).toBeVisible();
+    } finally { available.mockRestore(); }
+  });
   it("opens on a space, says who sees it, and lists the people in it with a menu each", async () => {
     botIn("lab", "view");
     serve();
@@ -501,7 +529,7 @@ describe("空間與成員 (owner, two columns)", () => {
 describe("空間與成員 (owner, narrow: two layers)", () => {
   beforeEach(() => setContentWidth(390));
 
-  it("the first layer is both lists; a space opens its own page and Back returns", async () => {
+  it("the space picker opens a space and Back returns to both lists", async () => {
     serve();
     render(<SpacesAndMembers ctx={ctx} />);
     await waitFor(() => space("lab"));
@@ -509,6 +537,7 @@ describe("空間與成員 (owner, narrow: two layers)", () => {
     expect(screen.queryByRole("button", { name: "Ming in Lab: View only" })).toBeNull(); // no menus on the first layer
     expect(screen.queryByRole("switch")).toBeNull();
     expect(document.querySelector('[aria-current="true"]')).toBeNull(); // nothing is selected until one is opened
+    fireEvent.click(screen.getByRole("button", { name: /Spaces/ }));
     selectSpace("lab");
     expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
     expect(screen.getByText("You and Ming can see the notes here.")).toBeInTheDocument();

@@ -27,6 +27,7 @@ import {
   EMPTY,
   PreconditionError,
   SPEC,
+  VALUELESS,
   create as refCreate,
   dotKey,
   merge as refMerge,
@@ -71,10 +72,14 @@ export type CellRef = { origin: string; seq: number; unit: string };
 export type Step =
   | { op: "create"; at: string; fields: [string, string][] }
   | { op: "write"; at: string; unit: string; val: string }
+  /** 清空一個欄位（墓碑）：一筆普通寫入。 */
+  | { op: "clear"; at: string; unit: string }
   | { op: "purge"; at: string }
   | { op: "dismiss" | "recover"; at: string; cells: CellRef[] }
   | { op: "deliver"; from: string; to: string }
-  | { op: "deliverPart"; from: string; to: string; items: Item[] };
+  | { op: "deliverPart"; from: string; to: string; items: Item[] }
+  /** 送挑出的欄位格的**沒有值的副本**（實作 `unit.ts` `valueless`；Lean 的 `Sys.deliverKept`）。只挑欄位，不挑 `*`、`*dismissed`。 */
+  | { op: "deliverKept"; from: string; to: string; items: Item[] };
 
 /** 每一台的檢視，三方都換成這個形狀再比。格子寫成 `欄位|來源:序號|代=值`，頭寫成 `來源:序號=值`，都排序。 */
 export type View = { life: number; exists: boolean; currentGen: number; heads: Record<string, string[]>; rescue: string[]; pending: string[] };
@@ -128,11 +133,26 @@ function pickImpl(store: Store, items: readonly Item[]): Store {
   return out;
 }
 
+/** 沒有值的副本（墓碑本來就說了它寫的是什麼，照實作的閘門不做成無值副本：`unit.ts` `rejectReason`）。 */
+function withoutValues(store: Store): Store {
+  const out = new Map<string, ImplUnit>();
+  for (const [key, unit] of store) {
+    const a = parseAddress(key);
+    if (a.field === STAR || a.field === DISMISSED) { out.set(key, unit); continue; }
+    out.set(key, unit.map((c) => (c.deleted ? c : { ...c, value: null, valueless: true as const })));
+  }
+  return out;
+}
+
+/** 檢視裡沒有值的副本印 `KEPT_TEXT`、清空印 `null`：兩者分開，三方才不會把「清空的格做成沒有值的副本」看成一樣。 */
+export const KEPT_TEXT = "?";
+const implVal = (c: { value: unknown; valueless?: true }): string => (c.valueless ? KEPT_TEXT : String(c.value));
+
 export function implView(store: Store): View {
   const life = rowLife(store, TABLE, ROW);
   const heads: Record<string, string[]> = {};
-  for (const [u, cells] of rowOf(store, TABLE, ROW).fields) heads[u] = cells.map((c) => `${c.stamp.origin}:${c.stamp.seq}=${String(c.value)}`);
-  const list = (xs: FieldCell[]) => xs.map(({ field, cell }) => cellText(field, cell.stamp.origin, cell.stamp.seq, cell.gen ?? 1, cell.value)).sort();
+  for (const [u, cells] of rowOf(store, TABLE, ROW).fields) heads[u] = cells.map((c) => `${c.stamp.origin}:${c.stamp.seq}=${implVal(c)}`);
+  const list = (xs: FieldCell[]) => xs.map(({ field, cell }) => cellText(field, cell.stamp.origin, cell.stamp.seq, cell.gen ?? 1, implVal(cell))).sort();
   return { life, exists: isAlive(life), currentGen: generationOf(life), heads: sortHeads(heads), rescue: list(implRescue(store, TABLE, ROW)), pending: list(implPending(store, TABLE, ROW)) };
 }
 
@@ -149,6 +169,7 @@ export class ImplWorld {
     switch (s.op) {
       case "create": this.stores.set(s.at, createRow(this.get(s.at), a, this.clock.stamp(s.at), Object.fromEntries(s.fields))); break;
       case "write": this.stores.set(s.at, writeField(this.get(s.at), { ...a, field: s.unit }, this.clock.stamp(s.at), { value: s.val })); break;
+      case "clear": this.stores.set(s.at, writeField(this.get(s.at), { ...a, field: s.unit }, this.clock.stamp(s.at), { deleted: true })); break;
       case "purge": this.stores.set(s.at, deleteRow(this.get(s.at), a, this.clock.stamp(s.at))); break;
       case "dismiss":
       case "recover": {
@@ -159,8 +180,9 @@ export class ImplWorld {
         break;
       }
       case "deliver":
-      case "deliverPart": {
-        const incoming = s.op === "deliver" ? this.get(s.from) : pickImpl(this.get(s.from), s.items);
+      case "deliverPart":
+      case "deliverKept": {
+        const incoming = s.op === "deliver" ? this.get(s.from) : s.op === "deliverPart" ? pickImpl(this.get(s.from), s.items) : withoutValues(pickImpl(this.get(s.from), s.items));
         const r = mergeStore(this.get(s.to), incoming);
         if (r.rejected.length || r.deferred.length) throw new Error(`實作拒收或延後了送達：${JSON.stringify(r.rejected)}`);
         this.stores.set(s.to, r.store);
@@ -194,12 +216,20 @@ function pickRef(S: RefState, items: readonly Item[]): RefState {
   );
 }
 
+/** 清空在參考模型裡的值（印成 `null`，和實作的墓碑一樣）。 */
+const CLEARED = "null";
+/** 參考模型的「沒有值的副本」：欄位格的值換成 `VALUELESS`（清空的格不做，和實作一樣）。 */
+function keptRef(S: RefState): RefState {
+  return rowStateOf([], [...S.cells.values()].map((c) => (c.val === CLEARED ? c : { ...c, val: VALUELESS })), []);
+}
+const shownVal = (val: unknown): string => (val === VALUELESS ? KEPT_TEXT : String(val));
+
 export function refViewOf(S: RefState, v: Variant): View {
   const r = refView(S, v);
   const at = (dot: string) => dot.replace("#", ":");
   const heads: Record<string, string[]> = {};
-  for (const [u, hs] of Object.entries(r.heads)) heads[u] = hs.map((h) => `${at(h.dot)}=${String(h.val)}`);
-  const list = (xs: readonly { dot: string; unit: string; gen: number; val: unknown }[]) => xs.map((c) => `${c.unit}|${at(c.dot)}|${c.gen}=${String(c.val)}`).sort();
+  for (const [u, hs] of Object.entries(r.heads)) heads[u] = hs.map((h) => `${at(h.dot)}=${shownVal(h.val)}`);
+  const list = (xs: readonly { dot: string; unit: string; gen: number; val: unknown }[]) => xs.map((c) => `${c.unit}|${at(c.dot)}|${c.gen}=${shownVal(c.val)}`).sort();
   return { life: r.life, exists: r.exists, currentGen: r.currentGen, heads: sortHeads(heads), rescue: list(r.rescue), pending: list(r.pending) };
 }
 
@@ -222,6 +252,8 @@ export class RefWorld {
     switch (s.op) {
       case "create": return this.local(s.at, (S, d) => refCreate(S, d, s.fields, v));
       case "write": return this.local(s.at, (S, d) => refWrite(S, d, s.unit, s.val, v));
+      // 清空在參考模型裡是寫一個值：三方都把墓碑印成 `null`，產生器的值是 `v1`、`v2`…，撞不到
+      case "clear": return this.local(s.at, (S, d) => refWrite(S, d, s.unit, CLEARED, v));
       case "purge": return this.local(s.at, (S, d) => refPurge(S, d, v));
       case "dismiss":
       case "recover":
@@ -235,8 +267,9 @@ export class RefWorld {
           return refDismiss(S, d, D, v);
         });
       case "deliver":
-      case "deliverPart": {
-        const incoming = s.op === "deliver" ? this.got(s.from) : pickRef(this.got(s.from), s.items);
+      case "deliverPart":
+      case "deliverKept": {
+        const incoming = s.op === "deliver" ? this.got(s.from) : s.op === "deliverPart" ? pickRef(this.got(s.from), s.items) : keptRef(pickRef(this.got(s.from), s.items));
         this.states.set(s.to, refMerge(this.get(s.to), incoming, v));
         this.received.set(s.to, union(this.got(s.to), incoming));
         return;
@@ -317,7 +350,10 @@ export function stepsOf(intents: readonly Intent[], mode: Mode): Step[] {
       continue;
     }
     if (k < 50) {
-      take(k < 40 ? { op: "write", at, unit: mode.units[it.x % mode.units.length]!, val: `v${++vals}` } : { op: "purge", at });
+      const unit = mode.units[it.x % mode.units.length]!;
+      // 32–39 清空（那一欄現在只有一個頭而且已經是空的，實作不寫，改成寫一個值）
+      const clear = k >= 32 && k < 40 && !alreadyCleared(w.get(at), unit);
+      take(k < 40 ? (clear ? { op: "clear", at, unit } : { op: "write", at, unit, val: `v${++vals}` }) : { op: "purge", at });
       continue;
     }
     // 50–79 在救回清單裡按掉或存成新筆記（清單是空的就改成送達）；80–99 送達
@@ -329,7 +365,13 @@ export function stepsOf(intents: readonly Intent[], mode: Mode): Step[] {
       continue;
     }
     const items = mode.partial && it.x % 2 === 0 ? implItems(w.get(at)) : [];
-    if (items.length) {
+    // 只送一部分的送達裡，約三分之一改送欄位格的沒有值的副本
+    const kept = it.x % 3 === 1 ? items.filter((i) => i.unit !== STAR && i.unit !== DISMISSED) : [];
+    if (kept.length) {
+      let chosen = kept.filter((_, i) => (it.mask >> i) & 1);
+      if (!chosen.length) chosen = [kept[it.x % kept.length]!];
+      take({ op: "deliverKept", from: at, to, items: chosen });
+    } else if (items.length) {
       let chosen = items.filter((_, i) => (it.mask >> i) & 1);
       if (!chosen.length) chosen = [items[it.x % items.length]!];
       take({ op: "deliverPart", from: at, to, items: chosen });
@@ -338,6 +380,12 @@ export function stepsOf(intents: readonly Intent[], mode: Mode): Step[] {
     }
   }
   return steps;
+}
+
+/** 這一欄在這一台只有一個頭、而且是空的（再清空一次實作不寫）。 */
+function alreadyCleared(store: Store, unit: string): boolean {
+  const heads = rowOf(store, TABLE, ROW).fields.get(unit);
+  return !!heads && heads.length === 1 && heads[0]!.deleted;
 }
 
 /** 一台收到過的元素（參考模型的 `received`），寫成排好的名字：兩台收到的集合相同，這個字串就相同。 */

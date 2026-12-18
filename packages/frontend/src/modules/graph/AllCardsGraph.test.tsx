@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, cleanup } from "@testing-library/react";
-const capture = vi.hoisted(() => ({ props: {} as Record<string, unknown>, ref: { current: null as unknown } }));
+const capture = vi.hoisted(() => ({ props: {} as Record<string, unknown>, ref: { current: null as unknown }, view: { calls: [] as unknown[][] } }));
 vi.mock("react-force-graph-2d", async () => {
   const { forwardRef, useImperativeHandle } = await import("react");
   return {
@@ -10,6 +10,8 @@ vi.mock("react-force-graph-2d", async () => {
       useImperativeHandle(ref, () => ({
         d3Force: (...args: unknown[]) => (capture.ref.current as { d3Force?: (...a: unknown[]) => unknown } | null)?.d3Force?.(...args),
         d3ReheatSimulation: () => (capture.ref.current as { d3ReheatSimulation?: () => void } | null)?.d3ReheatSimulation?.(),
+        zoom: (...args: unknown[]) => capture.view.calls.push(["zoom", ...args]),
+        centerAt: (...args: unknown[]) => capture.view.calls.push(["centerAt", ...args]),
       }));
       return <canvas />;
     }),
@@ -28,7 +30,7 @@ beforeEach(() => {
     disconnect() {}
   });
 });
-afterEach(() => { capture.ref.current = null; cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { capture.ref.current = null; capture.view.calls = []; cleanup(); vi.unstubAllGlobals(); });
 const nodes = [{ id: "one", title: "One" }, { id: "two", title: "Two" }] as ContentNode[];
 const edges: [] = [];
 const tags: [] = [];
@@ -184,12 +186,12 @@ describe("tag lines (a note and each tag it carries)", () => {
     expect(draw([note("n", { class_tag_ids: ["t"], hidden: true }), tagNode("t")], [tag("t")])).toEqual([]);
   });
 
-  it("styles them apart: dashed, thinner, listed in the legend as 「tag」, and counted for the screen-reader list", () => {
+  it("styles them apart: a solid, thinner line, listed in the legend as 「tag」, and counted for the screen-reader list", () => {
     const { container } = render(<AllCardsGraph nodes={[note("n", { class_tag_ids: ["t"] }), tagNode("t")]} edges={[]} tags={[tag("t")]} selectedNodeId={null} onNodeClick={() => {}} />);
     setSize(580, 450);
     const link = { type: "tag" } as never;
-    expect((capture.props.linkLineDash as (l: never) => unknown)(link)).toEqual([3, 3]);
-    expect((capture.props.linkLineDash as (l: never) => unknown)({ type: "parent" } as never)).toBeNull();
+    // A dashed line costs a tablet's GPU several times a solid one; the kind is told apart by colour and width.
+    expect(capture.props.linkLineDash).toBeUndefined();
     expect((capture.props.linkWidth as (l: never) => number)(link)).toBeLessThan(1.2);
     expect(container.querySelector(".all-cards-graph-legend")?.textContent).toContain("tag");
     expect(container.querySelector(".u-sr-only")?.textContent).toContain("n, 1 links");
@@ -232,7 +234,7 @@ describe("tap to light, tap again to open (the whole-workspace graph)", () => {
   const es = [{ source_node_id: "a", target_node_id: "b", edge_type: "knowledge_link", status: "active" }] as never[];
   const tap = (id: string) => act(() => (capture.props.onNodeClick as (n: unknown) => void)({ id }));
 
-  it("draws unlinked notes too, and the first tap opens nothing", () => {
+  it("draws the unlinked note too, and the first tap opens nothing", () => {
     const onNodeClick = vi.fn();
     render(<AllCardsGraph nodes={ns} edges={es} tags={tags} selectedNodeId={null} onNodeClick={onNodeClick} />);
     setSize(580, 450);
@@ -284,5 +286,76 @@ describe("the open note and the tap area", () => {
     (capture.props.nodePointerAreaPaint as (...a: unknown[]) => void)({ id: "t", x: 0, y: 0, tag: true, lines: 40 }, "#123", ctx, 1);
     expect(ctx.moveTo.mock.calls[0]![1]).toBeLessThanOrEqual(-16);
     expect(ctx.fill).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("every note is on the picture, framed, and named without overlap", () => {
+  const seed = Math.floor(Math.random() * 2 ** 31) || 1;
+  const rng = (() => { let x = seed; return () => (x = (x * 48271) % 2147483647) / 2147483647; })();
+  type Fg = { nodes: { id: string; label: string; x?: number; y?: number; lines?: number; rank?: number }[] };
+  const randomWorkspace = () => {
+    const count = 20 + Math.floor(rng() * 60);
+    const ns = Array.from({ length: count }, (_, i) => ({ id: `n${i}`, title: `筆記 ${i} ${"長".repeat(Math.floor(rng() * 12))}` })) as ContentNode[];
+    const es = Array.from({ length: Math.floor(count * 0.6) }, () => ({
+      source_node_id: `n${Math.floor(rng() * count / 2)}`, target_node_id: `n${Math.floor(rng() * count / 2)}`, edge_type: "knowledge_link", status: "active",
+    })).filter((e) => e.source_node_id !== e.target_node_id) as never[];
+    return { ns, es };
+  };
+  const canvas = () => {
+    const writes: { text: string; x: number; y: number }[] = [];
+    const ctx = {
+      font: "", textAlign: "", textBaseline: "", fillStyle: "", strokeStyle: "", lineWidth: 0, globalAlpha: 1,
+      beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {}, fill() {}, stroke() {}, strokeText() {},
+      measureText: (text: string) => ({ width: text.length * 11 }),
+      fillText: (text: string, x: number, y: number) => writes.push({ text, x, y }),
+    };
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, writes };
+  };
+
+  it(`draws unlinked notes (seed ${seed}), frames every point inside the pane, and writes no two names over each other`, () => {
+    const { ns, es } = randomWorkspace();
+    const linkedIds = new Set(es.flatMap((e: { source_node_id: string; target_node_id: string }) => [e.source_node_id, e.target_node_id]));
+    const loose = ns.filter((n) => !linkedIds.has(n.id));
+    expect(loose.length).toBeGreaterThan(0);
+    render(<AllCardsGraph nodes={ns} edges={es} tags={tags} selectedNodeId={ns[0]!.id} onNodeClick={() => {}} />);
+    setSize(390, 640);
+    const graph = capture.props.graphData as Fg;
+    expect(loose.every((n) => graph.nodes.some((g) => g.id === n.id))).toBe(true);
+
+    // Stand in for the engine: scatter the points, then let the settled fit run.
+    for (const n of graph.nodes) { n.x = (rng() - 0.5) * 900; n.y = (rng() - 0.5) * 500; }
+    act(() => (capture.props.onEngineStop as () => void)());
+    const zoom = capture.view.calls.find((c) => c[0] === "zoom")![1] as number;
+    const [cx, cy] = capture.view.calls.find((c) => c[0] === "centerAt")!.slice(1) as number[];
+    for (const n of graph.nodes) {
+      const sx = (n.x! - cx!) * zoom + 195, sy = (n.y! - cy!) * zoom + 320;
+      expect(sx - 4 * zoom).toBeGreaterThanOrEqual(0); expect(sx + 4 * zoom).toBeLessThanOrEqual(390);
+      expect(sy - 4 * zoom).toBeGreaterThanOrEqual(0); expect(sy + 4 * zoom).toBeLessThanOrEqual(640);
+    }
+
+    // Paint one frame close enough to name every point: names written must not intersect.
+    const { ctx, writes } = canvas();
+    const scale = 2;
+    (capture.props.onRenderFramePre as (c: unknown, k: number) => void)(ctx, scale);
+    for (const n of graph.nodes) (capture.props.nodeCanvasObject as (...a: unknown[]) => void)(n, ctx, scale);
+    expect(writes.length).toBeGreaterThan(0);
+    const boxes = writes.map((w) => ({ l: w.x - w.text.length * 11 / scale / 2, r: w.x + w.text.length * 11 / scale / 2, t: w.y, b: w.y + 11 / scale }));
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!, b = boxes[j]!;
+      expect(a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t, `names ${i} and ${j} overlap`).toBe(false);
+    }
+  });
+
+  it("writes the open note's name and hides a neighbour's that would cover it, not both on top of each other", () => {
+    const ns = [{ id: "a", title: "同樣的名字" }, { id: "b", title: "同樣的名字" }] as ContentNode[];
+    const es = [{ source_node_id: "a", target_node_id: "b", edge_type: "knowledge_link", status: "active" }] as never[];
+    render(<AllCardsGraph nodes={ns} edges={es} tags={tags} selectedNodeId="b" onNodeClick={() => {}} />);
+    setSize(580, 450);
+    const graph = capture.props.graphData as Fg;
+    graph.nodes[0]!.x = 0; graph.nodes[0]!.y = 0; graph.nodes[1]!.x = 1; graph.nodes[1]!.y = 0;
+    const { ctx, writes } = canvas();
+    (capture.props.onRenderFramePre as (c: unknown, k: number) => void)(ctx, 2);
+    for (const n of graph.nodes) (capture.props.nodeCanvasObject as (...a: unknown[]) => void)(n, ctx, 2);
+    expect(writes).toHaveLength(1);
   });
 });

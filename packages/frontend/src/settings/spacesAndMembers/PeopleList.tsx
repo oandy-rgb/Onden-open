@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Bot, Plus, UserPlus } from "lucide-react";
+import { Suspense, useState, type ReactNode } from "react";
+import { Bot, ChevronDown, ChevronRight, Plus, UserPlus } from "lucide-react";
 import { cutToGraphemes } from "@onden/markdown";
 
 import { useT } from "../../lib/i18n";
@@ -11,6 +11,7 @@ import { PermissionControl } from "../ai";
 import { presenceIn, type RosterPerson } from "./roster";
 import type { ListContext } from "./model";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
+import { devicesRow, joinRow } from "../deviceRows";
 
 /** The people and AI roles, one row each. With `space` the right side is each
  *  one's standing there, and those who are not in it sit under a small divider
@@ -54,6 +55,8 @@ function MemberRow({ person, space, selected, detail, onSelect, roster, editable
   const t = useT();
   const presence = space ? presenceIn(roster, person, space) : null;
   const ai = person.type === "agent";
+  const [expanded, setExpanded] = useState(true);
+  const myDevices = editable && !ai && person.isOwner && person.id === roster.meId && (joinRow.show() || devicesRow.show());
   return (
     <li className={presence === "none" ? "sm-row is-away" : "sm-row"} data-person-type={person.type}>
       <Pressable className="sm-row-main" aria-current={selected ? "true" : undefined} onClick={() => onSelect(person)}>
@@ -75,6 +78,19 @@ function MemberRow({ person, space, selected, detail, onSelect, roster, editable
           onClick={() => void actions.changeStanding(person, space, ai ? "view" : "edit")}>
           {t("Add")}
         </Button>
+      )}
+      {myDevices && (
+        <div className="sm-row-devices">
+          <Pressable className="sm-device-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}{t("My devices")}
+          </Pressable>
+          <div hidden={!expanded}>
+            <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+              {joinRow.show() && <joinRow.component />}
+              {devicesRow.show() && <devicesRow.inline />}
+            </Suspense>
+          </div>
+        </div>
       )}
       {selected && detail && <div className="sm-row-detail">{detail(person)}</div>}
     </li>

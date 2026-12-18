@@ -533,7 +533,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（136）
+## 共用邏輯（137）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -1661,6 +1661,13 @@ export const tree = parsedTree(state, state.doc.length, 50);
 export const ready = parsedState(state, state.doc.length, 50);`
 - 取代：呼叫 ensureSyntaxTree 後再讀 syntaxTree(state)（讀到的是 state 建立時那棵沒解析完的樹）
 - 為什麼：ensureSyntaxTree 只回傳較長的樹，不會更新 state；讀樹一律經過這兩個函式，守門擋其他地方直接呼叫。
+
+### 頁面畫面（手寫、PDF、「手寫」分頁）要顯示並編輯文字框和圖片
+
+- 入口：`frontend/src/hooks/usePageLayerSources.ts`（`usePageLayerSources`、`PAGE_LAYER_ATTRS`）　項目 `page-layer-sources`
+- 寫法：`import { PAGE_LAYER_ATTRS, usePageLayerSources } from "./hooks/usePageLayerSources";`
+- 取代：在每個頁面畫面各自組 `{ nodeId, initial }` 給 InkNodeView／PdfNodeView 的 pageText、pageImages
+- 為什麼：「內容」分頁和「手寫」分頁的文字框與圖片接同一套：跟筆跡一起讀這兩個屬性、做成同樣的來源，寫入照舊走各自的 writer（合併、衝突、離線）。少接一邊，同一則筆記換個分頁就看不到圖。
 
 ## 功能模組接口（26）
 

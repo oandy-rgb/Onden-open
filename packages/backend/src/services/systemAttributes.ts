@@ -3,8 +3,9 @@
 // one list both PUT and DELETE /api/nodes/:id/attributes/:key check.
 
 import { isHexColor, isSystemAttr, PUBLISHED_ATTR_KEY } from "@onden/markdown";
+import { SPLIT_HINT_OFF_ATTR } from "@onden/markdown/note-split";
 import { SCHEDULE_ATTR, isClassNoteKey, isNoteScheduleValue } from "@onden/markdown/note-schedule";
-import { NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { EDITOR_STORAGE_ATTR_KEYS, NOTE_PAGES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { decodeNotePages } from "@onden/markdown/note-pages";
 import { db } from "../dbKysely.js";
 
@@ -24,6 +25,13 @@ export const keptOffFromSource = (sourceAttributes: ReadonlyArray<{ key: string;
 export async function keptOffFromNote(noteId: string): Promise<typeof KEPT_OFF_SITE | null> {
   const rows = await db.selectFrom("node_attributes").select(["key", "value"]).where("node_id", "=", noteId).where("key", "=", PUBLISHED_KEY).execute();
   return keptOffFromSource(rows);
+}
+/** The note keeps an editor's own storage beside its text (pages, a drawing, a PDF, slides: EDITOR_STORAGE_ATTR_KEYS),
+ *  whose places are written against this note's text. */
+export async function keepsEditorStorage(noteId: string): Promise<boolean> {
+  const row = await db.selectFrom("node_attributes").select("key")
+    .where("node_id", "=", noteId).where("key", "in", [...EDITOR_STORAGE_ATTR_KEYS]).where("value", "<>", "").limit(1).executeTakeFirst();
+  return row !== undefined;
 }
 /** The note is pinned: listed first among its siblings in the sidebar. */
 const PINNED_KEY = "_pinned";
@@ -59,6 +67,8 @@ const VALUE_RULES: Record<string, (value: string) => boolean> = {
   [PINNED_KEY]: isFlag,
   [COLOR_KEY]: isHexColor,
   [CAPTURED_KEY]: isFlag,
+  // 「不再提醒這則」 on the hint to split a very large note (@onden/markdown noteSplit.ts): on the note, so every device stops asking.
+  [SPLIT_HINT_OFF_ATTR]: isFlag,
   // A note's weekly time slots and the mark on the day's class note (@onden/markdown noteSchedule.ts; the note's own info line writes both).
   [SCHEDULE_ATTR.schedule]: isNoteScheduleValue,
   [SCHEDULE_ATTR.classNote]: isClassNoteKey,

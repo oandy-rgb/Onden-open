@@ -18,7 +18,7 @@
 // modules, which costs a phone noticeable main-thread time).
 
 import { serviceWorkerContainer } from "./storagePersist";
-import { isBrowserOnline, loadDeviceCode, loadNoteBodyEdits, loadOnlineWriters, loadTagCreate, prefersSavedData } from "./data";
+import { isBrowserOnline, loadDeviceCode, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, prefersSavedData } from "./data";
 import { BUILD_ID, takeUnwarmedScreens } from "./lazyWithReload";
 import { PREFS, getPref, setPref } from "./prefs";
 
@@ -66,6 +66,9 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => import("../components/InkNodeView"),
   // A note's sub-notes with their view tabs (NoteRelations).
   () => import("../components/SubNotesList"),
+  // 「拆成幾則」: its dialog and writer, so a split can be queued offline.
+  () => import("../components/NoteSplitDialog"),
+  loadNoteSplitWriter,
   // What modules load on use and works offline: the capture box, the quick-add
   // task sheet and the view layouts.
   () => import("../modules").then((m) => m.loadOfflineModuleScreens()),

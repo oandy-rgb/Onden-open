@@ -331,6 +331,9 @@ Obsidian 不支援連到引用、提示框、表格的**局部**，所以引用�
 - **一個操作、一個可復原單位**：`services/blockChildNote.ts`。原筆記的存檔（`NODE_UPDATED`）是根事件，
   子筆記的建立、標籤、其他筆記的改寫、子筆記進垃圾桶都在它的交易與 cascade 內；
   `restoreEvent(根事件, { cascade: true })` 一次復原全部（網頁的「復原」鈕就是呼叫它）。複習進度在核心經 `reviewSeam` 交給複習模組複製。
+- **整則拆成幾則**（2026-12-05）：大筆記一次拆成多則子筆記，沿用這裡的 `writableNote`、`freeTitle`、`candidateNotes`，
+  同樣是「原筆記存檔為根事件、子筆記在 cascade 內」；有段落帶著自己的 `{標籤}`、任務或複習卡（`standingBlockCount`）就先不拆。
+  見 [split-large-note-2026-12-05.md](proposals/split-large-note-2026-12-05.md)。
 - **不處理的**：不同空間的筆記裡的引用（`[[標題]]` 本來就只在自己的空間內解析）；任務行與搬到別篇；`{標籤}` 以外的段落屬性。
 - 純文字規則在 `@onden/markdown` 的 `blockChild.ts`（`planBlockMove`、`planBlockExpand`、`rewriteLinks`…，性質測試：搬出再展開還原原文、
   搬出的內文＝區塊嵌入顯示的內文、改寫後不剩指向該段的連結），權限與資料在後端 `blockChildNote.integration.test.ts`。

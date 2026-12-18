@@ -142,6 +142,9 @@ const FEATURES = [
   // A 70-card board panned, zoomed to titles only and back, a card selected and cleared. It prints frame times and
   // judges none of them, but it fails when the board cannot be built or driven, so it runs here to keep it working.
   ["bigBoardPerf.mjs"],
+  // Text boxes and pictures on a 「手寫」 tab with PDF pages: put in, moved, sized, kept across a reload, gone with a deleted page and
+  // back with its undo (desktop and the tablet size; emulation, not the device).
+  ["handwritingLayers.mjs", "chromium"], ["handwritingLayers.mjs", "tablet"],
 ];
 const dirArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
 for (const [script, ...args] of chromiumRan ? FEATURES : []) {

@@ -21,15 +21,30 @@ namespace Onden
 def Sys.deliverPart (σ : Sys) (m : Node) (P : State) : Sys :=
   { σ with R := upd σ.R m (union (σ.R m) P), st := upd σ.st m (merge (σ.st m) P) }
 
+/-- `P` 的格子去掉值的副本。清空的格子是墓碑，本來就說了它寫的是什麼，照原樣送（實作不把墓碑做成沒有值的副本：`unit.ts` `rejectReason`）。 -/
+def keptCopy (c : Cell) : Cell := if c.deleted then c else c.bare
+def bareOf (P : State) : State := ⟨[], P.cells.map keptCopy, []⟩
+
+theorem keptCopy_bare (c : Cell) : (keptCopy c).bare = c.bare := by
+  unfold keptCopy; split <;> rfl
+
+/-- 第 m 台收到 `P` 那幾格**沒有值的副本**（一台留著標記、沒留值，再把它送出去：實作的 `kept` 沒有值）。
+副本只為了證明記進宇宙（它和原本是同一筆寫入）。 -/
+def Sys.deliverKept (σ : Sys) (m : Node) (P : State) : Sys :=
+  { σ with U := union σ.U (bareOf P), R := upd σ.R m (union (σ.R m) (bareOf P)),
+           st := upd σ.st m (merge (σ.st m) (bareOf P)) }
+
 inductive PStep : Sys → Sys → Prop
   /-- 整份送達系統的每一步（本機操作與整份送達）。 -/
   | step {σ σ' : Sys} : Step σ σ' → PStep σ σ'
   /-- 一筆交易寫好幾個欄位。 -/
-  | writes (σ : Sys) (n : Node) (fields : List (UnitName × Val)) :
+  | writes (σ : Sys) (n : Node) (fields : List (UnitName × Payload)) :
       alive (life (σ.st n)) → (fields.map Prod.fst).Nodup →
       PStep σ (σ.localOp n (writesN (σ.st n) (σ.newDot n) fields))
   /-- 第 m 台收到第 n 台收到過的任意一部分。 -/
   | part (σ : Sys) (m n : Node) (P : State) : Sub P (σ.R n) → PStep σ (σ.deliverPart m P)
+  /-- 第 m 台收到第 n 台收到過的某些格的沒有值的副本。 -/
+  | kept (σ : Sys) (m n : Node) (P : State) : Sub P (σ.R n) → PStep σ (σ.deliverKept m P)
 
 inductive PReachable : Sys → Prop
   | init : PReachable Sys.init
@@ -48,80 +63,10 @@ theorem reachable_preachable {σ : Sys} (h : Reachable σ) : PReachable σ := by
 
 /-! ## 不變條件 -/
 
-theorem writes_core {σ : Sys} (hI : Core σ) (n : Node) (fields : List (UnitName × Val))
+theorem writes_core {σ : Sys} (hI : Core σ) (n : Node) (fields : List (UnitName × Payload))
     (hnd : (fields.map Prod.fst).Nodup) :
     LocalCore σ n (writesN (σ.st n) (σ.newDot n) fields) := by
-  let g := genOf (life (σ.st n))
-  have hy : ∀ c ∈ (writesN (σ.st n) (σ.newDot n) fields).cells,
-      c.dot = σ.newDot n ∧ c.gen = g ∧ c.saw = sawFor (σ.st n) c.unit g := by
-    intro c hc; simp only [writesN, List.mem_map] at hc; obtain ⟨f, _, rfl⟩ := hc
-    exact ⟨rfl, rfl, rfl⟩
-  have hfresh := hI.newDot_fresh n
-  have sawOld : ∀ u, ∀ d ∈ sawFor (σ.st n) u g, dotsOf σ.U d := by
-    intro u d hd
-    obtain ⟨h, hh, _, hd⟩ := mem_sawFor.mp hd
-    rcases hd with rfl | hd
-    · exact dots_cell (hI.st_U hh)
-    · exact dots_saw (hI.st_U hh) hd
-  have hlives : (writesN (σ.st n) (σ.newDot n) fields).lives = [] := rfl
-  have hdis : (writesN (σ.st n) (σ.newDot n) fields).dismissals = [] := rfl
-  refine ⟨?_, ?_, writesN_allDot _ _ _, ?_, ?_, by simp [hlives]⟩
-  · apply wf_union_of hI.wf
-    · intro x hx y hy' hu hg hd hn
-      rcases hn with hn | hn
-      · -- x 是新的一格：有人看過它，不可能（號碼是新的）
-        rw [(hy x hn).1] at hd
-        rcases List.mem_append.mp hy' with hy' | hy'
-        · exact absurd (dots_saw hy' hd) hfresh
-        · rw [(hy y hy').2.2] at hd; exact absurd (sawOld _ _ hd) hfresh
-      · obtain ⟨_, hyg, hys⟩ := hy y hn
-        rw [hys] at hd ⊢
-        rcases List.mem_append.mp hx with hx | hx
-        · obtain ⟨h, hh, ⟨hhu, hhg⟩, hd'⟩ := mem_sawFor.mp hd
-          intro d hdx
-          apply mem_sawFor.mpr
-          rcases hd' with hd' | hd'
-          · have : x = h := hI.unique x hx h (hI.st_U hh) hd' (hu.trans hhu.symm)
-            subst this; exact ⟨x, hh, ⟨hhu, hhg⟩, Or.inr hdx⟩
-          · exact ⟨h, hh, ⟨hhu, hhg⟩, Or.inr (hI.wf.sawTrans x hx h (hI.st_U hh)
-              (hu.trans hhu.symm) (hg.trans (hyg.trans hhg.symm)) hd' d hdx)⟩
-        · rw [(hy x hx).1] at hd; exact absurd (sawOld _ _ hd) hfresh
-    · intro x hx hd
-      rw [(hy x hx).1, (hy x hx).2.2] at hd; exact hfresh (sawOld _ _ hd)
-    · intro e he x _ _ hs hn
-      rcases hn with hn | hn
-      · simp [hlives] at hn
-      · rcases List.mem_append.mp he with he | he
-        · have h1 : dotsOf σ.U x.dot := dots_seen he hs
-          rw [(hy x hn).1] at h1; exact (hfresh h1).elim
-        · simp [hlives] at he
-    · intro e he x _ hi hn
-      rcases hn with hn | hn
-      · simp [hdis] at hn
-      · rcases List.mem_append.mp he with he | he
-        · have h1 : dotsOf σ.U x.dot := dots_item he hi
-          rw [(hy x hn).1] at h1; exact (hfresh h1).elim
-        · simp [hdis] at he
-  · intro d hd
-    rcases hd with ⟨e, he, _⟩ | ⟨c, hc, hd⟩ | ⟨x, hx, _⟩
-    · simp [hlives] at he
-    · rcases hd with hd | hd
-      · exact Or.inl (hd.symm.trans (hy c hc).1)
-      · rw [(hy c hc).2.2] at hd; exact Or.inr (sawOld _ _ hd)
-    · simp [hdis] at hx
-  · intro c hc d hd
-    obtain ⟨_, hcg, hcs⟩ := hy c hc
-    rw [hcs] at hd
-    obtain ⟨h, hh, ⟨hhu, hhg⟩, hd⟩ := mem_sawFor.mp hd
-    rcases hd with rfl | hd
-    · exact ⟨h, hI.st_U hh, rfl, hhu, hhg.trans hcg.symm⟩
-    · obtain ⟨z, hz, h1, h2, h3⟩ := hI.sawHeld h (hI.st_U hh) d hd
-      exact ⟨z, hz, h1, h2.trans hhu, h3.trans (hhg.trans hcg.symm)⟩
-  · intro x hx y hy' hu
-    simp only [writesN, List.mem_map] at hx hy'
-    obtain ⟨f, hf, rfl⟩ := hx
-    obtain ⟨f', hf', rfl⟩ := hy'
-    rw [nodup_fst hnd hf hf' hu]
+  rw [writesN_eq]; exact cellsN_core hI n false _ fields hnd
 
 theorem deliverPart_R_grows (σ : Sys) (m : Node) (P : State) (k : Node) :
     Sub (σ.R k) ((σ.deliverPart m P).R k) := by
@@ -154,11 +99,120 @@ theorem deliverPart_core {σ : Sys} (hI : Core σ) (m : Node) (P : State) (hP : 
   · exact hI.pos
   · exact hI.nextPos
 
+/-- 宇宙多了一些副本（每一份都有同一筆寫入的另一份在宇宙裡），`WF` 照舊。 -/
+theorem wf_union_twins {U B : State} (hU : WF U) (hBl : B.lives = []) (hBd : B.dismissals = [])
+    (hB : ∀ b ∈ B.cells, ∃ c ∈ U.cells, c.bare = b.bare) : WF (union U B) := by
+  have twin : ∀ x ∈ (union U B).cells, ∃ x0 ∈ U.cells, x0.bare = x.bare := by
+    intro x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · exact ⟨x, hx, rfl⟩
+    · exact hB x hx
+  have lv : ∀ e ∈ (union U B).lives, e ∈ U.lives := by
+    intro e he; rcases List.mem_append.mp he with he | he; exact he; simp [hBl] at he
+  have dv : ∀ e ∈ (union U B).dismissals, e ∈ U.dismissals := by
+    intro e he; rcases List.mem_append.mp he with he | he; exact he; simp [hBd] at he
+  constructor
+  · intro x hx y hy hu hg ho hd
+    obtain ⟨x0, hx0, hbx⟩ := twin x hx
+    obtain ⟨y0, hy0, hby⟩ := twin y hy
+    obtain ⟨hxd, hxu, hxg, hxo, hxs, -⟩ := bare_keys hbx
+    obtain ⟨-, hyu, hyg, hyo, hys, -⟩ := bare_keys hby
+    intro d hdx
+    rw [← hys]
+    exact hU.sawTrans x0 hx0 y0 hy0 (by rw [hxu, hyu]; exact hu) (by rw [hxg, hyg]; exact hg)
+      (by rw [hxo, hyo]; exact ho) (by rw [hxd, hys]; exact hd) d (by rw [hxs]; exact hdx)
+  · intro x hx
+    obtain ⟨x0, hx0, hbx⟩ := twin x hx
+    obtain ⟨hxd, -, -, -, hxs, -⟩ := bare_keys hbx
+    rw [← hxd, ← hxs]; exact hU.acyclic x0 hx0
+  · intro e he x hx hs
+    obtain ⟨x0, hx0, hbx⟩ := twin x hx
+    obtain ⟨hxd, hxu, -, -, hxs, -⟩ := bare_keys hbx
+    intro d hdx
+    rw [← hxu]
+    exact hU.seenClosed e (lv e he) x0 hx0 (by rw [hxd, hxu]; exact hs) d (by rw [hxs]; exact hdx)
+  · intro e he x hx hi
+    obtain ⟨x0, hx0, hbx⟩ := twin x hx
+    obtain ⟨hxd, hxu, -, -, hxs, -⟩ := bare_keys hbx
+    intro d hdx
+    rw [← hxu]
+    exact hU.dismissClosed e (dv e he) x0 hx0 (by rw [hxd, hxu]; exact hi) d (by rw [hxs]; exact hdx)
+
+theorem deliverKept_R_grows (σ : Sys) (m : Node) (P : State) (k : Node) :
+    Sub (σ.R k) ((σ.deliverKept m P).R k) := by
+  by_cases hk : k = m
+  · subst hk; simp only [Sys.deliverKept, upd_same]; exact sub_union_left _ _
+  · simp only [Sys.deliverKept, upd_other _ _ hk]; exact Sub.refl _
+
+/-- 收到沒有值的副本，`Core` 保持：副本和原本只差在值，`norm` 在兩份都在時留有值的那份。 -/
+theorem deliverKept_core {σ : Sys} (hI : Core σ) (m : Node) (P : State) (hP : Sub P σ.U) :
+    Core (σ.deliverKept m P) := by
+  have hB : ∀ b ∈ (bareOf P).cells, ∃ c ∈ σ.U.cells, c.bare = b.bare := by
+    intro b hb
+    simp only [bareOf, List.mem_map] at hb
+    obtain ⟨c, hc, rfl⟩ := hb
+    exact ⟨c, hP.2.1 c hc, (keptCopy_bare c).symm⟩
+  have twin : ∀ x ∈ (union σ.U (bareOf P)).cells, ∃ x0 ∈ σ.U.cells, x0.bare = x.bare := by
+    intro x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · exact ⟨x, hx, rfl⟩
+    · exact hB x hx
+  have hwf : WF (union σ.U (bareOf P)) := wf_union_twins hI.wf rfl rfl hB
+  have hUU : Sub σ.U (union σ.U (bareOf P)) := sub_union_left _ _
+  have dotsOld : ∀ d, dotsOf (union σ.U (bareOf P)) d → dotsOf σ.U d := by
+    intro d hd
+    rcases dotsOf_union hd with hd | hd
+    · exact hd
+    · rcases hd with ⟨e, he, _⟩ | ⟨c, hc, hd⟩ | ⟨x, hx, _⟩
+      · simp [bareOf] at he
+      · obtain ⟨c0, hc0, hb⟩ := hB c hc
+        obtain ⟨hd0, -, -, -, hs0, -⟩ := bare_keys hb
+        rcases hd with hd | hd
+        · rw [← hd, ← hd0]; exact dots_cell hc0
+        · rw [← hs0] at hd; exact dots_saw hc0 hd
+      · simp [bareOf] at hx
+  constructor
+  · exact hwf
+  · intro k
+    by_cases hk : k = m
+    · subst hk; simp only [Sys.deliverKept, upd_same]
+      exact union_sub ((hI.sub k).trans hUU) (sub_union_right _ _)
+    · simp only [Sys.deliverKept, upd_other _ _ hk]; exact (hI.sub k).trans hUU
+  · intro k
+    by_cases hk : k = m
+    · subst hk
+      simp only [Sys.deliverKept, upd_same, merge]
+      exact (norm_congr (union_congr (hI.st k) (Same.refl _))).trans
+        (absorb_left hwf ((hI.sub k).trans hUU))
+    · simp only [Sys.deliverKept, upd_other _ _ hk]; exact hI.st k
+  · intro d hd; exact hI.fresh d (dotsOld d hd)
+  · intro x hx y hy hd hu
+    obtain ⟨x0, hx0, hbx⟩ := twin x hx
+    obtain ⟨y0, hy0, hby⟩ := twin y hy
+    obtain ⟨hxd, hxu, -⟩ := bare_keys hbx
+    obtain ⟨hyd, hyu, -⟩ := bare_keys hby
+    rw [← hbx, ← hby]
+    exact hI.unique x0 hx0 y0 hy0 (by rw [hxd, hyd]; exact hd) (by rw [hxu, hyu]; exact hu)
+  · intro c hc d hd
+    obtain ⟨c0, hc0, hb⟩ := twin c hc
+    obtain ⟨-, hu, hg, ho, hs, -⟩ := bare_keys hb
+    obtain ⟨z, hz, h1, h2, h3, h4⟩ := hI.sawHeld c0 hc0 d (by rw [hs]; exact hd)
+    exact ⟨z, hUU.2.1 z hz, h1, h2.trans hu, h3.trans hg, h4.trans ho⟩
+  · intro e he hodd hne
+    have he' : e ∈ σ.U.lives := by
+      rcases List.mem_append.mp he with he | he; exact he; simp [bareOf] at he
+    obtain ⟨e', he', h1⟩ := hI.recreateAt e he' hodd hne
+    exact ⟨e', (deliverKept_R_grows σ m P _).1 e' he', h1⟩
+  · intro d hd; exact hI.pos d (dotsOld d hd)
+  · exact hI.nextPos
+
 theorem step_core {σ σ' : Sys} (hI : Core σ) (h : Step σ σ') : Core σ' := by
   cases h with
   | create n fields _ hnd => exact localOp_core hI (create_core hI n fields hnd)
-  | write n u v _ => exact localOp_core hI (write_core hI n u v)
+  | write n u p two _ _ => exact localOp_core hI (write_core hI n u p two)
   | purge n hal => exact localOp_core hI (purge_core hI n hal)
+  | create2 n _ => exact localOp_core hI (create2_core hI n)
+  | purge2 n _ => exact localOp_core hI (purge2_core hI n)
   | dismiss n D hD => exact localOp_core hI (dismiss_core hI n D hD)
   | deliver m n => exact deliver_core hI m n
 
@@ -167,6 +221,7 @@ theorem pstep_core {σ σ' : Sys} (hI : Core σ) (h : PStep σ σ') : Core σ' :
   | step hs => exact step_core hI hs
   | writes n fields _ hnd => exact localOp_core hI (writes_core hI n fields hnd)
   | part m n P hP => exact deliverPart_core hI m P (hP.trans (hI.sub n))
+  | kept m n P hP => exact deliverKept_core hI m P (hP.trans (hI.sub n))
 
 /-- 共同的前提（部分送達版）：走得到的每一個系統都滿足 `Core`（所以 `WF` 成立）。 -/
 theorem partial_inv_reachable {σ : Sys} (h : PReachable σ) : Core σ := by
@@ -180,6 +235,7 @@ theorem pstep_grows {σ σ' : Sys} (h : PStep σ σ') : Sub σ.U σ'.U ∧ ∀ m
   | step hs => exact step_grows hs
   | writes n fields _ _ => exact ⟨sub_union_left _ _, localOp_R_grows _ _ _⟩
   | part m n P _ => exact ⟨Sub.refl _, deliverPart_R_grows _ _ _⟩
+  | kept m n P _ => exact ⟨sub_union_left _ _, deliverKept_R_grows _ _ _⟩
 
 theorem PFuture.reachable {σ σ' : Sys} (h : PReachable σ) (hf : PFuture σ σ') : PReachable σ' := by
   induction hf with
@@ -235,11 +291,13 @@ theorem partial_seen_stays_gone {σ σ' : Sys} (h : PReachable σ) (hf : PFuture
 不需要「收齊」：只收到一筆交易的一格也成立。舊寫法（`seen` 只記號碼）在這裡不成立：
 `Counterexample.lean` 的 `dot_seen_loses_unseen`。 -/
 theorem partial_received_unseen_is_rescued {σ : Sys} (h : PReachable σ) (n : Node) (c : Cell)
-    (hc : c ∈ (σ.R n).cells) (hdead : dead (σ.st n) c.gen)
-    (hns : ¬ inSeen (σ.st n) c.gen (c.dot, c.unit)) (hnd : ¬ dismissed (σ.st n) (c.dot, c.unit)) :
-    c ∈ rescue (σ.st n) ∨
-      ∃ h ∈ rescue (σ.st n), h.unit = c.unit ∧ h.gen = c.gen ∧ c.dot ∈ h.saw :=
-  (partial_inv_reachable h).received_unseen_is_rescued n c hc hdead hns hnd
+    (hc : c ∈ (σ.R n).cells) (hdead : dead (σ.st n) c.gen ∨ dead2 (σ.st n) c.genOther)
+    (hns : ¬ inSeen (σ.st n) c.gen (c.dot, c.unit))
+    (hns2 : ¬ inSeen2 (σ.st n) c.genOther (c.dot, c.unit))
+    (hnd : ¬ dismissed (σ.st n) (c.dot, c.unit)) :
+    (∃ c' ∈ rescue (σ.st n), c'.bare = c.bare) ∨
+      ∃ h ∈ rescue (σ.st n), h.unit = c.unit ∧ h.gen = c.gen ∧ h.genOther = c.genOther ∧ c.dot ∈ h.saw :=
+  (partial_inv_reachable h).received_unseen_is_rescued n c hc hdead hns hns2 hnd
 
 /-- 定理 6（部分送達）：第 g 代死了、這一台現在又看到它存在，就有一次代數大於 2g 的建立，
 而且**建立它的那一台**握有代數 ≥ 2g 的紀錄（它是在已經知道第 g 代被刪之後重建的）。
@@ -286,21 +344,29 @@ theorem no_resurrection_here_fails :
 
 /-! ## 待顯示（`pending`） -/
 
-/-- 待顯示是什麼：這一台收到過、沒被取代、代數比這一台目前的代新的格，一定在待顯示裡（不會被丟掉）。 -/
+/-- 待顯示是什麼：這一台收到過、沒被取代、不是被有值的副本蓋住、兩則筆記那一代都還沒死、而代數比這一台目前的代新
+（這一列的，或第二則筆記的）的格，一定在待顯示裡（不會被丟掉）。 -/
 theorem Core.received_newer_is_pending {σ : Sys} (hI : Core σ) (n : Node) (c : Cell)
-    (hc : c ∈ (σ.R n).cells) (hns : ¬ superseded (σ.R n) c) (hg : currentGen (σ.st n) < c.gen) :
+    (hc : c ∈ (σ.R n).cells) (hns : ¬ superseded (σ.R n) c) (hsh : ¬ shadowed (σ.R n) c)
+    (hnd : ¬ dead (σ.st n) c.gen) (hnd2 : ¬ dead2 (σ.st n) c.genOther)
+    (hg : currentGen (σ.st n) < c.gen ∨ currentGen2 (σ.st n) < c.genOther) :
     c ∈ pending (σ.st n) := by
-  have hnd : ¬ dead (σ.R n) c.gen := by
-    unfold currentGen genOf at hg; unfold dead; rw [← hI.life_st]; omega
+  have hl : ∀ e ∈ (σ.R n).lives, e ∈ (σ.st n).lives := fun e he => ((hI.st n).1 e).mpr he
+  have hne : ¬ ended (σ.R n) c := by
+    rintro (⟨hd, -⟩ | ⟨hd, -⟩)
+    · exact hnd (dead_mono hl hd)
+    · exact hnd2 (dead2_mono hl hd)
   have hst : c ∈ (σ.st n).cells :=
-    ((hI.st n).2.1 c).mpr (mem_norm_cells.mpr ⟨hc, hns, fun he => hnd he.1⟩)
+    ((hI.st n).2.1 c).mpr (mem_norm_cells.mpr ⟨hc, hns, hne, hsh⟩)
   have hnorm := hI.st_normal n hst
-  exact List.mem_filter.mpr ⟨mem_norm_cells.mpr ⟨hst, hnorm.1, hnorm.2⟩, by simpa using hg⟩
+  exact List.mem_filter.mpr ⟨mem_norm_cells.mpr ⟨hst, hnorm.1, hnorm.2.1, hnorm.2.2⟩, by simpa using hg⟩
 
 theorem partial_received_newer_is_pending {σ : Sys} (h : PReachable σ) (n : Node) (c : Cell)
-    (hc : c ∈ (σ.R n).cells) (hns : ¬ superseded (σ.R n) c) (hg : currentGen (σ.st n) < c.gen) :
+    (hc : c ∈ (σ.R n).cells) (hns : ¬ superseded (σ.R n) c) (hsh : ¬ shadowed (σ.R n) c)
+    (hnd : ¬ dead (σ.st n) c.gen) (hnd2 : ¬ dead2 (σ.st n) c.genOther)
+    (hg : currentGen (σ.st n) < c.gen ∨ currentGen2 (σ.st n) < c.genOther) :
     c ∈ pending (σ.st n) :=
-  (partial_inv_reachable h).received_newer_is_pending n c hc hns hg
+  (partial_inv_reachable h).received_newer_is_pending n c hc hns hsh hnd hnd2 hg
 
 /-! ## 收齊才算（`parts`）
 
@@ -309,33 +375,34 @@ theorem partial_received_newer_is_pending {σ : Sys} (h : PReachable σ) (n : No
 這裡證明這個只用收件端資料的判斷，恰好等於「那個號碼在任何地方寫過的每一個元素，這一台都收到了」（`complete_iff`）。
 它是壓實的 `acked`／`F` 的基礎；性質 7 在部分送達下還沒證（README「下一步」）。 -/
 
-/-- 一個元素。 -/
+/-- 一個元素。一格以它去掉值的樣子（`bare`）為準：同一筆寫入有值與沒有值的副本是同一個元素
+（實作照（表、列、欄位）去重計數，副本只多一個「沒有值」的記號）。 -/
 inductive Elem
   | life (e : LifeEvent)
-  | cell (c : Cell)
+  | cell (b : Cell)
   | dis (x : DismissEvent)
 deriving DecidableEq
 
 def Elem.dot : Elem → Dot
   | .life e => e.dot
-  | .cell c => c.dot
+  | .cell b => b.dot
   | .dis x => x.dot
 
-/-- 元素在 `S` 裡。 -/
+/-- 元素在 `S` 裡（一格：它的某一份副本在 `S` 裡）。 -/
 def Elem.In (S : State) : Elem → Prop
   | .life e => e ∈ S.lives
-  | .cell c => c ∈ S.cells
+  | .cell b => ∃ c ∈ S.cells, c.bare = b
   | .dis x => x ∈ S.dismissals
 
 def Elem.parts : Elem → Nat
   | .life e => e.parts
-  | .cell c => c.parts
+  | .cell b => b.parts
   | .dis x => x.parts
 
 /-- `S` 裡號碼是 `d` 的元素。 -/
 def elemsAt (S : State) (d : Dot) : List Elem :=
   (S.lives.filter (fun e => decide (e.dot = d))).map .life ++
-  (S.cells.filter (fun c => decide (c.dot = d))).map .cell ++
+  (S.cells.filter (fun c => decide (c.dot = d))).map (fun c => .cell c.bare) ++
   (S.dismissals.filter (fun x => decide (x.dot = d))).map .dis
 
 /-- 去掉重複（收件端數「收到幾個不同的元素」；執行檔也用它把狀態去重）。 -/
@@ -367,16 +434,30 @@ theorem nodup_uniq {α} [DecidableEq α] (l : List α) : (uniq l).Nodup := by
 def complete (S : State) (d : Dot) : Prop := ∃ x ∈ elemsAt S d, x.parts ≤ (uniq (elemsAt S d)).length
 instance (S : State) (d : Dot) : Decidable (complete S d) := by unfold complete; infer_instance
 
+
 theorem mem_elemsAt {S : State} {d : Dot} {y : Elem} :
     y ∈ elemsAt S d ↔ y.dot = d ∧ y.In S := by
-  cases y <;> simp [elemsAt, List.mem_filter, Elem.dot, Elem.In, and_comm]
+  cases y with
+  | life e => simp [elemsAt, List.mem_filter, Elem.dot, Elem.In, and_comm]
+  | dis x => simp [elemsAt, List.mem_filter, Elem.dot, Elem.In, and_comm]
+  | cell b =>
+    constructor
+    · intro h
+      simp only [elemsAt, List.mem_append, List.mem_map, List.mem_filter, decide_eq_true_eq] at h
+      rcases h with (⟨a, _, h⟩ | ⟨a, ⟨ha, hd⟩, h⟩) | ⟨a, _, h⟩
+      · cases h
+      · cases h; exact ⟨hd, a, ha, rfl⟩
+      · cases h
+    · rintro ⟨hd, c, hc, rfl⟩
+      simp only [elemsAt, List.mem_append, List.mem_map, List.mem_filter, decide_eq_true_eq]
+      exact Or.inl (Or.inr ⟨c, ⟨hc, hd⟩, rfl⟩)
 
 theorem elemsAt_mono {S T : State} (h : Sub S T) {d : Dot} {y : Elem} :
     y ∈ elemsAt S d → y ∈ elemsAt T d := by
   rw [mem_elemsAt, mem_elemsAt]
   cases y with
   | life e => exact fun ⟨h1, h2⟩ => ⟨h1, h.1 e h2⟩
-  | cell c => exact fun ⟨h1, h2⟩ => ⟨h1, h.2.1 c h2⟩
+  | cell b => exact fun ⟨h1, c, hc, hb⟩ => ⟨h1, c, h.2.1 c hc, hb⟩
   | dis x => exact fun ⟨h1, h2⟩ => ⟨h1, h.2.2 x h2⟩
 
 /-- 不重複的串列放進另一個串列，長度不會變長。 -/
@@ -394,7 +475,7 @@ theorem length_le_of_nodup_subset {l₁ l₂ : List Elem} (h₁ : l₁.Nodup) (h
     have : 0 < l₂.length := List.length_pos_of_mem ha
     simp only [List.length_cons]; omega
 
-/-- 不重複的 `A` 放在不重複的 `L` 裡，而且一樣長：`L` 的每一個都在 `A` 裡。 -/
+/-- 不重複的 `A` 放在 `L` 裡，而且 `L` 不比 `A` 長：`L` 的每一個都在 `A` 裡。 -/
 theorem subset_of_length_le {A L : List Elem} (hA : A.Nodup) (hs : ∀ a ∈ A, a ∈ L)
     (hlen : L.length ≤ A.length) : ∀ y ∈ L, y ∈ A := by
   intro y hy
@@ -414,8 +495,7 @@ def PartsInv (U : State) : Prop :=
 
 /-- 一次本機操作加入的元素：不重複地列出來，每一個的 `parts` 都是個數。 -/
 def PartsOK (N : State) : Prop :=
-  ∃ L : List Elem, L.Nodup ∧ (∀ y, y.In N ↔ y ∈ L) ∧
-    ∀ y ∈ L, y.parts = L.length
+  ∃ L : List Elem, L.Nodup ∧ (∀ y, y.In N ↔ y ∈ L) ∧ ∀ y ∈ L, y.parts = L.length
 
 theorem nodup_map_fst {α β γ} {l : List (α × β)} (h : (l.map Prod.fst).Nodup) (F : α × β → γ)
     (hF : ∀ a b, F a = F b → a.1 = b.1) : (l.map F).Nodup := by
@@ -427,43 +507,83 @@ theorem nodup_map_fst {α β γ} {l : List (α × β)} (h : (l.map Prod.fst).Nod
     rintro ⟨b, hb, hab⟩
     exact h.1 ⟨b, hb, hF _ _ hab⟩
 
+/-- 只有格子的一次操作（寫入、改名、清空、建立的欄位以外）：每一格各一個元素，欄位不重複所以不重複。 -/
+theorem cellsOnly_parts {N : State} (hl : N.lives = []) (hd : N.dismissals = [])
+    (hu : (N.cells.map Cell.unit).Nodup) (hp : ∀ c ∈ N.cells, c.parts = N.cells.length) : PartsOK N := by
+  refine ⟨N.cells.map (fun c => .cell c.bare), ?_, fun y => ?_, fun y hy => ?_⟩
+  · have : ∀ l : List Cell, (l.map Cell.unit).Nodup → (l.map (fun c => Elem.cell c.bare)).Nodup := by
+      intro l hl'
+      induction l with
+      | nil => simp
+      | cons a l ih =>
+        simp only [List.map_cons, List.nodup_cons, List.mem_map] at hl' ⊢
+        refine ⟨?_, ih hl'.2⟩
+        rintro ⟨b, hb, hab⟩
+        simp only [Elem.cell.injEq] at hab
+        have hu := congrArg Cell.unit hab
+        exact hl'.1 ⟨b, hb, hu⟩
+    exact this _ hu
+  · cases y with
+    | life e => simp [Elem.In, hl]
+    | dis x => simp [Elem.In, hd]
+    | cell b => simp [Elem.In, List.mem_map]
+  · simp only [List.mem_map] at hy
+    obtain ⟨c, hc, rfl⟩ := hy
+    simp only [Elem.parts, List.length_map]; exact hp c hc
+
 theorem createN_parts (S : State) (d : Dot) (fields : List (UnitName × Val))
     (hnd : (fields.map Prod.fst).Nodup) : PartsOK (createN S d fields) := by
-  let F : UnitName × Val → Elem := fun f => .cell ⟨d, f.1, genOf (life S + 1), [], f.2, fields.length + 1⟩
-  refine ⟨.life ⟨d, life S + 1, [], fields.length + 1⟩ :: fields.map F, ?_, ?_, ?_⟩
+  let F : UnitName × Val → Elem := fun f => .cell (Cell.bare
+    { dot := d, unit := f.1, gen := genOf (life S + 1), genOther := 0, saw := [], val := f.2
+      deleted := false, valueless := false, parts := fields.length + 1 })
+  refine ⟨.life ⟨d, life S + 1, 0, [], fields.length + 1⟩ :: fields.map F, ?_, ?_, ?_⟩
   · refine List.nodup_cons.mpr ⟨?_, nodup_map_fst hnd F (fun a b h => by
-      simp only [F, Elem.cell.injEq, Cell.mk.injEq] at h; exact h.2.1)⟩
+      simp only [F, Elem.cell.injEq] at h; exact congrArg Cell.unit h)⟩
     simp [F]
   · intro y
-    cases y <;> simp [Elem.In, createN, F, eq_comm]
+    cases y with
+    | life e => simp [Elem.In, createN, F, eq_comm]
+    | dis x => simp [Elem.In, createN, F]
+    | cell b =>
+      simp only [Elem.In, createN, List.mem_map, List.mem_cons, reduceCtorEq, false_or, F,
+        Elem.cell.injEq]
+      constructor
+      · rintro ⟨c, ⟨f, hf, rfl⟩, rfl⟩; exact ⟨f, hf, rfl⟩
+      · rintro ⟨f, hf, rfl⟩; exact ⟨_, ⟨f, hf, rfl⟩, rfl⟩
   · intro y hy
     simp only [List.mem_cons, List.mem_map] at hy
-    rcases hy with rfl | ⟨f, _, rfl⟩ <;> simp [Elem.parts, F]
+    rcases hy with rfl | ⟨f, _, rfl⟩ <;> simp [Elem.parts, F, Cell.bare]
 
-theorem writesN_parts (S : State) (d : Dot) (fields : List (UnitName × Val))
-    (hnd : (fields.map Prod.fst).Nodup) : PartsOK (writesN S d fields) := by
-  let F : UnitName × Val → Elem :=
-    fun f => .cell ⟨d, f.1, genOf (life S), sawFor S f.1 (genOf (life S)), f.2, fields.length⟩
-  refine ⟨fields.map F, nodup_map_fst hnd F (fun a b h => by
-      simp only [F, Elem.cell.injEq, Cell.mk.injEq] at h; exact h.2.1), ?_, ?_⟩
-  · intro y
-    cases y <;> simp [Elem.In, writesN, F, eq_comm]
-  · intro y hy
-    simp only [List.mem_map] at hy
-    obtain ⟨f, _, rfl⟩ := hy; simp [Elem.parts, F]
+theorem cellsN_parts (S : State) (d : Dot) (two : Bool) (fs : List (UnitName × Payload))
+    (hnd : (fs.map Prod.fst).Nodup) : PartsOK (cellsN S d two fs.length fs) := by
+  apply cellsOnly_parts rfl rfl
+  · simp only [cellsN, List.map_map]
+    have : (Cell.unit ∘ cellOf S d two fs.length) = Prod.fst := by funext f; rfl
+    rw [this]; exact hnd
+  · intro c hc
+    simp only [cellsN, List.mem_map] at hc
+    obtain ⟨f, _, rfl⟩ := hc
+    simp [cellsN, cellOf]
+
+theorem writeN_parts (S : State) (d : Dot) (u : UnitName) (p : Payload) (two : Bool) :
+    PartsOK (writeN S d u p two) := by
+  rw [writeN_eq]; exact cellsN_parts S d two [(u, p)] (by simp)
+
+theorem writesN_parts (S : State) (d : Dot) (fs : List (UnitName × Payload))
+    (hnd : (fs.map Prod.fst).Nodup) : PartsOK (writesN S d fs) := by
+  rw [writesN_eq]; exact cellsN_parts S d false fs hnd
 
 theorem single_parts {N : State} {y : Elem} (hy : y.parts = 1)
     (hmem : ∀ z, z.In N ↔ z = y) :
     PartsOK N :=
   ⟨[y], by simp, fun z => by rw [hmem z]; simp, fun z hz => by simp at hz; subst hz; simpa using hy⟩
 
-theorem writeN_parts (S : State) (d : Dot) (u : UnitName) (v : Val) : PartsOK (writeN S d u v) :=
-  single_parts (y := .cell ⟨d, u, genOf (life S), sawFor S u (genOf (life S)), v, 1⟩) rfl
-    (fun z => by cases z <;> simp [Elem.In, writeN, eq_comm])
+theorem lifeOnly_parts {e : LifeEvent} (hp : e.parts = 1) : PartsOK ⟨[e], [], []⟩ :=
+  single_parts (y := .life e) hp (fun z => by cases z <;> simp [Elem.In])
 
-theorem purgeN_parts (S : State) (d : Dot) : PartsOK (purgeN S d) :=
-  single_parts (y := .life ⟨d, life S + 1, purgeSeen S (genOf (life S)), 1⟩) rfl
-    (fun z => by cases z <;> simp [Elem.In, purgeN, eq_comm])
+theorem purgeN_parts (S : State) (d : Dot) : PartsOK (purgeN S d) := lifeOnly_parts rfl
+theorem create2N_parts (S : State) (d : Dot) : PartsOK (create2N S d) := lifeOnly_parts rfl
+theorem purge2N_parts (S : State) (d : Dot) : PartsOK (purge2N S d) := lifeOnly_parts rfl
 
 theorem dismissN_parts (d : Dot) (D : List Cell) : PartsOK (dismissN d D) :=
   single_parts (y := .dis ⟨d, dismissItems D, 1⟩) rfl
@@ -484,19 +604,30 @@ theorem localOp_parts {σ : Sys} {n : Node} {N : State} (hI : Core σ) (hP : Par
     rw [← he]
     cases y with
     | life e => exact Or.inl ⟨e, hy.2, Or.inl rfl⟩
-    | cell c => exact dots_cell hy.2
+    | cell b => obtain ⟨c, hc, rfl⟩ := hy.2; have := dots_cell hc; exact this
     | dis x => exact Or.inr (Or.inr ⟨x, hy.2, Or.inl rfl⟩)
   have newIs : ∀ y : Elem, y.In N → y.dot = σ.newDot n := by
     intro y hy
     cases y with
     | life e => exact hN.1 e hy
-    | cell c => exact hN.2.1 c hy
+    | cell b => obtain ⟨c, hc, rfl⟩ := hy; exact hN.2.1 c hc
     | dis x => exact hN.2.2 x hy
   have split : ∀ y : Elem, y ∈ elemsAt (σ.localOp n N).U d ↔
       y ∈ elemsAt σ.U d ∨ (y.dot = d ∧ y.In N) := by
     intro y
     simp only [mem_elemsAt, Sys.localOp]
-    cases y <;> simp [Elem.In, union_lives, union_cells, union_dismissals, List.mem_append, and_or_left]
+    cases y with
+    | life e => simp [Elem.In, union_lives, List.mem_append, and_or_left]
+    | dis x => simp [Elem.In, union_dismissals, List.mem_append, and_or_left]
+    | cell b =>
+      simp only [Elem.In, union_cells, List.mem_append]
+      constructor
+      · rintro ⟨h1, c, hc | hc, hb⟩
+        · exact Or.inl ⟨h1, c, hc, hb⟩
+        · exact Or.inr ⟨h1, c, hc, hb⟩
+      · rintro (⟨h1, c, hc, hb⟩ | ⟨h1, c, hc, hb⟩)
+        · exact ⟨h1, c, Or.inl hc, hb⟩
+        · exact ⟨h1, c, Or.inr hc, hb⟩
   by_cases hd : d = σ.newDot n
   · subst hd
     obtain ⟨L, hL, hmem, hparts⟩ := hok
@@ -516,6 +647,26 @@ theorem localOp_parts {σ : Sys} {n : Node} {N : State} (hI : Core σ) (hP : Par
       · exact absurd (h1.symm.trans (newIs y h2)) hd
     · exact Or.inl
 
+/-- 收到沒有值的副本，宇宙裡的元素不變（副本和原本是同一個元素）。 -/
+theorem kept_parts {U : State} (hP : PartsInv U) (P : State) (hPU : Sub P U) :
+    PartsInv (union U (bareOf P)) := by
+  intro d
+  obtain ⟨L, hL, hmem, hparts⟩ := hP d
+  refine ⟨L, hL, fun y => ?_, hparts⟩
+  rw [← hmem, mem_elemsAt, mem_elemsAt]
+  cases y with
+  | life e => simp [Elem.In, union_lives, bareOf]
+  | dis x => simp [Elem.In, union_dismissals, bareOf]
+  | cell b =>
+    simp only [Elem.In, union_cells, List.mem_append]
+    constructor
+    · rintro ⟨h1, c, hc | hc, hb⟩
+      · exact ⟨h1, c, hc, hb⟩
+      · simp only [bareOf, List.mem_map] at hc
+        obtain ⟨c0, hc0, rfl⟩ := hc
+        exact ⟨h1, c0, hPU.2.1 c0 hc0, by rw [← hb, keptCopy_bare]⟩
+    · rintro ⟨h1, c, hc, hb⟩; exact ⟨h1, c, Or.inl hc, hb⟩
+
 theorem pstep_parts {σ σ' : Sys} (hI : Core σ) (hP : PartsInv σ.U) (h : PStep σ σ') :
     PartsInv σ'.U := by
   cases h with
@@ -523,13 +674,17 @@ theorem pstep_parts {σ σ' : Sys} (hI : Core σ) (hP : PartsInv σ.U) (h : PSte
     cases hs with
     | create n fields _ hnd =>
       exact localOp_parts hI hP (createN_allDot _ _ _) (createN_parts _ _ _ hnd)
-    | write n u v _ => exact localOp_parts hI hP (writeN_allDot _ _ _ _) (writeN_parts _ _ _ _)
+    | write n u p two _ _ =>
+      exact localOp_parts hI hP (writeN_allDot _ _ _ _ _) (writeN_parts _ _ _ _ _)
     | purge n _ => exact localOp_parts hI hP (purgeN_allDot _ _) (purgeN_parts _ _)
+    | create2 n _ => exact localOp_parts hI hP (create2N_allDot _ _) (create2N_parts _ _)
+    | purge2 n _ => exact localOp_parts hI hP (purge2N_allDot _ _) (purge2N_parts _ _)
     | dismiss n D _ => exact localOp_parts hI hP (dismissN_allDot _ _) (dismissN_parts _ _)
     | deliver m n => exact hP
   | writes n fields _ hnd =>
     exact localOp_parts hI hP (writesN_allDot _ _ _) (writesN_parts _ _ _ hnd)
   | part m n P _ => exact hP
+  | kept m n P hP' => exact kept_parts hP P (hP'.trans (hI.sub n))
 
 theorem partsInv_reachable {σ : Sys} (h : PReachable σ) : PartsInv σ.U := by
   induction h with
@@ -564,7 +719,7 @@ def onlyCells : State := ⟨[], (σ1.R "a").cells, []⟩
 def onlyLife : State := ⟨(σ1.R "a").lives, [], []⟩
 def σ2 : Sys := σ1.deliverPart "b" onlyCells
 def σ3 : Sys := σ2.deliverPart "b" onlyLife
-def theCell : Cell := ⟨⟨"a", 1⟩, "title", 1, [], "t", 2⟩
+def theCell : Cell := ⟨⟨"a", 1⟩, "title", 1, 0, [], "t", false, false, 2⟩
 
 theorem reach1 : PReachable σ1 :=
   PReachable.step PReachable.init (PStep.step (Step.create _ _ _ (by decide) (by decide)))
@@ -621,5 +776,10 @@ theorem pickItems_sub (items : List (Dot × String)) (S : State) : Sub (pickItem
 theorem pick_is_part (σ : Sys) (dst src : Node) (items : List (Dot × String)) :
     PStep σ (σ.deliverPart dst (pickItems items (σ.R src))) :=
   PStep.part σ dst src _ (pickItems_sub items _)
+
+/-- 執行檔的「送沒有值的副本」：一步 `PStep.kept`。 -/
+theorem kept_is_step (σ : Sys) (dst src : Node) (items : List (Dot × String)) :
+    PStep σ (σ.deliverKept dst (pickItems items (σ.R src))) :=
+  PStep.kept σ dst src _ (pickItems_sub items _)
 
 end Onden

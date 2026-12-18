@@ -62,3 +62,11 @@ proved Onden.pick_is_part
 proved Onden.dedup_same
 # 舊寫法（seen 只記號碼）在部分送達下的反例
 proved Onden.Counterexample.DotSeen.dot_seen_loses_unseen
+# 欄位清空、沒有值的副本、掛在第二則筆記上的格（genOther）
+proved Onden.seen2_is_gone
+proved Onden.valued_wins
+proved Onden.cleared_is_ordinary
+proved Onden.kept_is_step
+# #2357 的形狀：修正後三台一致；舊做法（收到時把外鍵清空）三台永遠不同
+proved Onden.Counterexample.Parent2357.parent_gen_converges
+proved Onden.Counterexample.Parent2357.fk_empty_diverges

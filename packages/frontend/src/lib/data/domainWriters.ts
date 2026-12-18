@@ -11,6 +11,7 @@ import { makeTagWriter } from "./tagWriter";
 import { makeRelationWriter } from "./relationWriter";
 import { makeWorkspaceWriter } from "./workspaceWriter";
 import { blockChildWriterFor, blockLinkWriterFor, historyWriterFor } from "./onlineWriters";
+import { loadedOnFirstUse } from "./loadedOnFirstUse";
 import { makeViewWriter } from "./viewWriter";
 import { makeTagSchemaWriter } from "./tagSchemaWriter";
 import { makeTagConfigWriter } from "./tagConfigWriter";
@@ -72,6 +73,12 @@ export const onlineOperation = makeOnlineOperation(context);
 export const historyWriter = historyWriterFor(context);
 /** A block of a note into a child note and back (hooks/useBlockChildNote.ts). */
 export const blockChildWriter = blockChildWriterFor(context);
+/** 「拆成幾則」: only a very large note offers it, so its code waits for the first use (lib/offlineWarmup fetches it
+ *  ahead, so a split can be queued offline). */
+export const noteSplitWriter = loadedOnFirstUse<ReturnType<typeof import("./noteSplitWriter").makeNoteSplitWriter>>(
+  () => loadNoteSplitWriter().then((m) => m.makeNoteSplitWriter(context)), ["preview", "split"]);
+/** Fetches the split writer's code (lib/offlineWarmup). */
+export const loadNoteSplitWriter = () => import("./noteSplitWriter");
 /** Part links `[[筆記/段落]]`: bind a link to its paragraph, confirm a doubtful one, count the links to a paragraph.
  *  The writer itself is loaded the first time one of them is asked (only a note with a part link asks). */
 export const blockLinkWriter = blockLinkWriterFor(context);

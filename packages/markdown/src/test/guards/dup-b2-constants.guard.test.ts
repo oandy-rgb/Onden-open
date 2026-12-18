@@ -38,9 +38,6 @@ const RULES: Record<string, Rule> = {
     what: "a retyped list of ink_data / page_text / pdf_* keys (@onden/markdown EDITOR_STORAGE_ATTR_KEYS)",
     pattern: /["']ink_data["'],\s*["']page_text["']/,
     owners: ["markdown/src/sharedContract.ts"],
-    exceptions: {
-      "frontend/src/components/OverviewEditor.tsx": "the keys to load for a drawing or PDF note (a fetch list, not the hidden-property list)",
-    },
     sample: 'new Set(["ink_data", "page_text"])',
   },
   "the custom-domain host rule is written once": {

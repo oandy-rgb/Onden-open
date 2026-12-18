@@ -8,7 +8,8 @@ import type { CreateNote } from "./data";
 //   new-note    a file becomes a NEW note (a PDF: its pages and text; a picture, sound or video: a note showing it;
 //               a document: a note linking to it)
 //   into-note   a file goes INTO the text of the open note (what is drawn inline: picture, sound, video)
-//   into-pages  a file becomes pages of the open note's 「手寫」 tab, after its last page (a PDF)
+//   into-pages  a file goes into the open note's 「手寫」 tab: a PDF becomes pages after its last page; a picture is put on
+//               the page on screen, as its 「插入」 puts one
 // The same intent gives the same result from every entry; the two intents may differ.
 // Sizes and the kinds themselves are @onden/markdown mediaTypes.ts's table. Guard: test/guards/fileIntake.guard.test.ts.
 
@@ -17,7 +18,7 @@ const NEW_NOTE: Readonly<Record<MediaFileKind, NewNoteResult>> = {
   pdf: "pdf-note", image: "embed-note", audio: "embed-note", video: "embed-note", document: "link-note",
 };
 const INTO_NOTE: Readonly<Partial<Record<MediaFileKind, "embed">>> = { image: "embed", audio: "embed", video: "embed" };
-const INTO_PAGES: Readonly<Partial<Record<MediaFileKind, "pdf-pages">>> = { pdf: "pdf-pages" };
+const INTO_PAGES: Readonly<Partial<Record<MediaFileKind, "pdf-pages" | "page-picture">>> = { pdf: "pdf-pages", image: "page-picture" };
 
 const kindsOf = (table: Readonly<Partial<Record<MediaFileKind, unknown>>>) => Object.keys(table) as MediaFileKind[];
 
@@ -48,7 +49,13 @@ export function goesIntoNote(file: { name: string; type?: string }): boolean {
 /** Whether the open note's 「手寫」 tab takes `file` as pages. */
 export function goesIntoPages(file: { name: string; type?: string }): boolean {
   const kind = fileKind(file);
-  return kind !== null && INTO_PAGES[kind] !== undefined;
+  return kind !== null && INTO_PAGES[kind] === "pdf-pages";
+}
+
+/** Whether the open note's 「手寫」 tab puts `file` on the page on screen as a picture. */
+export function goesOntoPage(file: { name: string; type?: string }): boolean {
+  const kind = fileKind(file);
+  return kind !== null && INTO_PAGES[kind] === "page-picture";
 }
 
 /** The text that shows a file inline in a note (`src` is the address it was stored at). */

@@ -1,0 +1,29 @@
+/* NoteSplitHint: one quiet line above a very large note's text. */
+.note-split-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ac-space-2) var(--ac-space-4);
+  margin: 0 0 var(--ac-space-4);
+  padding: var(--ac-space-2) var(--ac-space-4);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  background: var(--ac-surface);
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-caption);
+  line-height: var(--ac-lh-ui);
+}
+.note-split-hint-text { flex: 1 1 16em; min-width: 0; }
+.note-split-hint-actions { display: inline-flex; flex-wrap: wrap; gap: var(--ac-space-2); }
+.note-split-hint-action {
+  min-height: 28px;
+  padding: var(--ac-space-1) var(--ac-space-4);
+  border: 0;
+  border-radius: var(--ac-radius-md);
+  background: transparent;
+  color: var(--ac-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.note-split-hint-action:hover { background: var(--ac-overlay-hover); }
+.note-split-hint-quiet { color: var(--ac-muted); }

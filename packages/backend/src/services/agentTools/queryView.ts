@@ -2,6 +2,7 @@ import { z } from "zod";
 import { q } from "../../db.js";
 import { executeTagView } from "../tagViews.js";
 import { VIEW_PAGE } from "../collectionViewQuery.js";
+import { CodedStatusError } from "../../statusError.js";
 import { MAX_OFFSET } from "../paging.js";
 import type { AgentTool } from "./types.js";
 import { liveNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
@@ -64,7 +65,7 @@ export const queryView: AgentTool<z.infer<typeof Args>, QueryViewResult> = {
     const result = tagId
       ? await executeTagView(actor, workspaceId, tagId, args.viewId, { limit: args.limit ?? VIEW_PAGE.default, offset: args.offset ?? 0 })
       : null;
-    if (!tagId || !result) throw new Error(`view not found: ${args.viewId}`);
+    if (!tagId || !result) throw new CodedStatusError(404, "view_not_found", `view not found: ${args.viewId}`);
     return {
       view: {
         id: args.viewId,

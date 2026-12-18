@@ -63,6 +63,41 @@ git fetch -q origin main
 # The branch's PR (a ref given as origin/<branch> names the same PR).
 pr_json=$(gh pr view "${ref#origin/}" --repo oandy-rgb/Onden --json body,createdAt 2>/dev/null || true)
 pr_body=$(printf '%s' "$pr_json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).body||"")}catch{}})')
+# A train (main and several PRs merged, a branch with no PR of its own) states an exemption only when every PR it carries states it:
+# the guard lane sees one diff for the whole train, so one PR's 「不需要更新說明」 or 「文件不需要更新：」 must not cover another PR's
+# missing note or document. A PR is carried when its head is in <ref> and not yet in main.
+# `ratchet-override:` never comes along from a PR description in a train: the ratchet check widens the whole range for it, and the
+# owner's agreement is given to one PR, not to the others it was merged with. In a train it rides only in commit messages.
+# Each carried PR is one line `<head> b:<base64 body>`: the prefix keeps an empty body from being an empty field, which would leave
+# that PR out of the "every one states it" check and the count.
+# A PR that pushed again after the train was built has a head outside <ref>, so it is not carried, yet its older commits are still
+# in the train's diff. Exemptions therefore come along only when every non-merge commit between main and <ref> sits under a
+# carried head; any commit no open carried PR accounts for (a PR that moved on, a closed one) keeps them out.
+# `grep -c` reads the whole body: `grep -q` would stop early and, under pipefail, a SIGPIPE on a long body would read as "not stated".
+if [ -z "$pr_json" ]; then
+  carried=$(gh pr list --repo oandy-rgb/Onden --state open --limit 300 --json number,headRefOid,body 2>/dev/null | node -e '
+    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const p of JSON.parse(s||"[]"))process.stdout.write(`${p.headRefOid} b:${Buffer.from(p.body||"").toString("base64")}\n`)})' |
+    while read -r head body; do
+      git merge-base --is-ancestor "$head" "$sha" 2>/dev/null && ! git merge-base --is-ancestor "$head" origin/main 2>/dev/null && printf '%s %s\n' "$head" "$body"
+    done || true)
+  if [ -n "$carried" ]; then
+    pr_body=""
+    docs_line='^[[:space:]]*文件不需要更新：[[:space:]]*[^[:space:]]'
+    # every_states <pattern>: each carried body has a match.
+    every_states() { printf '%s\n' "$carried" | while read -r _ body; do printf '%s' "${body#b:}" | base64 -d | sed 's/\r$//' | grep -cE "$1" >/dev/null || exit 1; done; }
+    unclaimed=$(git rev-list --no-merges "$sha" ^origin/main $(printf '%s\n' "$carried" | while read -r head _; do printf '^%s ' "$head"; done) | wc -l)
+    if [ "$unclaimed" -ne 0 ]; then
+      echo "a train: exemptions not carried — $unclaimed commit(s) belong to no open PR whose head is in this branch (one pushed again or closed after the train was built)"
+    else
+      every_states '不需要更新說明' && pr_body="不需要更新說明"
+      if every_states "$docs_line"; then
+        pr_body="$pr_body
+$(printf '%s\n' "$carried" | while read -r _ body; do printf '%s' "${body#b:}" | base64 -d | sed 's/\r$//' | grep -E "$docs_line" || true; done)"
+      fi
+    fi
+    echo "a train: $(printf '%s\n' "$carried" | wc -l) open PR(s) carried; 「不需要更新說明」 and 「文件不需要更新：」 come along only when every one states it and they account for every commit; ratchet-override: only from commit messages"
+  fi
+fi
 # Every PR is pushed here to be checked, so this is where its 驗收卡 (the five lines the owner reads, scripts/prCardLib.mjs) is
 # required: a PR opened from 2026-11-21 on without a complete card is not pushed (PUBLIC_PUSH_ALLOW=1 overrides, as above).
 if [ -n "$pr_json" ] && ! PR_JSON="$pr_json" node "$tools/scripts/prCardLib.mjs" $(git diff --name-only "$(git merge-base origin/main "$sha")" "$sha") \

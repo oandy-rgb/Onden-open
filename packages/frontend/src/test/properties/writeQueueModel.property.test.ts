@@ -354,3 +354,24 @@ describe("write queue model: nightly findings (fixed)", () => {
     ]);
   });
 });
+
+// Nightly 2026-12-17, seed 7530572 (PROPS_RUNS=2000): invariant 3 (acknowledged writes reach the server in
+// submission order) broken again, with a second deadline in the sequence. Likely cause (not verified): after the
+// first attempt is given up at a deadline and refused, the retry of write 0 is sent after write 1 has been
+// delivered (writeQueue.ts, settleAbandonedAttempts).
+describe("write queue model: nightly findings (open)", () => {
+  it.fails("nightly 2026-12-17 seed 7530572: two deadlines and a refused answer let the second write arrive before the first", async () => {
+    w.reset();
+    for (let i = 0; i < CLIENTS; i++) await w.load(i);
+    await run([
+      { t: "submit", client: 0, reg: 0, offline: false },
+      { t: "submit", client: 0, reg: 0, offline: false },
+      { t: "flush", client: 0 },
+      { t: "deadline" },
+      { t: "deadline" },
+      { t: "answer", pick: 1073907897, outcome: "refuse" },
+      { t: "answer", pick: 125796531, outcome: "deliver" },
+    ], 1);
+    check(1);
+  });
+});

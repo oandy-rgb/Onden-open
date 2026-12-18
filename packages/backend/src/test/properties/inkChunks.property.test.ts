@@ -63,4 +63,14 @@ describe("chunkInk", () => {
     const changed = chunkInk(sim.drawStroke()).filter((chunk) => !known.has(chunk));
     expect(changed.length).toBeLessThanOrEqual(8);
   });
+
+  // Nightly 2026-12-16, PROPS_SEED=20261216 (counterexample [999993,241]). `it.fails`: goes red when the fix lands;
+  // then delete `.fails`. One stroke on a 241-stroke drawing rewrites 9 chunks; the property above allows 8.
+  it.fails("FINDING ink-chunks-nine-changed: one stroke on a 241-stroke drawing changes 9 chunks, not at most 8", () => {
+    const sim = pdfInkSim({ seed: 999993 });
+    sim.drawStrokes(241);
+    const known = new Set(chunkInk(sim.value()));
+    const changed = chunkInk(sim.drawStroke()).filter((chunk) => !known.has(chunk));
+    expect(changed.length).toBeLessThanOrEqual(8);
+  });
 });

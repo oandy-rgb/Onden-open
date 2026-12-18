@@ -51,7 +51,7 @@ async function availableSkillsBlock(session: Pick<AgentSession, "workspace_id" |
 export async function renderSessionPrompt(
   session: Pick<AgentSession, "id" | "workspace_id" | "node_id" | "initiator_id" | "created_at" | "skill_node_id" | "skill_ref" | "lead_in" | "prompt" | "kind">,
   sessionActor: ActorCtx,
-): Promise<{ system: string; messages: Array<{ role: "user" | "assistant"; content: string }> }> {
+): Promise<{ system: string; messages: Array<{ role: "user" | "assistant"; content: string; jpeg?: string }> }> {
   // A question in the info panel: the open note plus what the person added, and the conversation so far.
   if (session.kind === "panel_chat") return renderPanelChatPrompt(session, sessionActor);
   // A selection action: the selected text (session.prompt) is the data, the skill does the work,

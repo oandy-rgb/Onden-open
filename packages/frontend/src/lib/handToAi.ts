@@ -104,6 +104,7 @@ export function handFailureText(code: string | null): string {
     case "credential_rejected": return t("The AI's API key was rejected. Check it in Settings › AI.");
     case "cap_reached": return t("This AI has reached its monthly limit.");
     case "api_unreachable": return t("Couldn't reach the AI service. Try again later.");
+    case "image_unsupported": return t("This answerer cannot read images. Update it or switch to a vision model.");
     case "stopped": return t("Cancelled.");
     default: return failureText(code);
   }

@@ -120,7 +120,8 @@ test("project manager: tasks partition into overdue, today, and unscheduled buck
   await expect(row(candidates, `Ship release ${stamp}`)).toBeVisible({ timeout: 15_000 });
   await expect(row(candidates, `Ship release ${stamp}`)).toContainText(/Left over from/);
   await expect(row(todo, `Standup ${stamp}`)).toHaveCount(0);
-  await page.getByTestId("day-timeline").getByRole("button", { name: /^To do this day/ }).click();
+  // Three days ago can be in the same week, with its own untimed-task button.
+  await page.getByTestId("day-timeline").locator(".tg-day.is-today").getByRole("button", { name: /^To do this day/ }).click();
   await expect(page.getByTestId("day-timeline").getByText(`Standup ${stamp}`)).toBeVisible();
   for (const more of await anytime.locator(".tk-group-all[aria-expanded=false]").all()) await more.click();
   await expect(row(anytime, `Backlog grooming ${stamp}`)).toBeVisible();

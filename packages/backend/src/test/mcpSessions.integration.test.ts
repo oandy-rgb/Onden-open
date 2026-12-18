@@ -6,6 +6,8 @@
 
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { pool, q } from "../db.js";
+import { randomUUID } from "node:crypto";
+import { startPanelChat } from "../services/panelChat.js";
 import { createToken } from "../services/agentTokens.js";
 import { eventChain } from "../services/eventChain.js";
 import { reviewEvents } from "../services/eventReview.js";
@@ -54,6 +56,26 @@ async function claim(w: World, resident: string, session: AgentSession) {
 }
 
 describe.skipIf(!isTestDb)("pull: /pending and /claim", () => {
+  it("rejects and clears an unsupported image, then delivers a new JPEG to a capable runner", async () => {
+    const w = await agentWorld("picture");
+    const bearer = await residentToken(w);
+    const nodeId = await w.note("講義");
+    const questionJpeg = "/9j/4AAQSkZJRgD/2Q==";
+    const ask = () => startPanelChat(w.ws, { actor: w.owner, agentActorId: w.agent.id, nodeId,
+      text: "看圖", questionJpeg, runtime: "mcp", requestId: randomUUID() });
+    const { sessionId } = await ask();
+    const denied = await req(`/api/mcp/sessions/${sessionId}/claim`, { bearer, json: {} });
+    expect(denied.status).toBe(409);
+    expect((await body(denied)).error).toBe("image_unsupported");
+    expect(await loadSession(sessionId)).toMatchObject({ status: "failed", fail_code: "image_unsupported" });
+    const { db } = await import("../dbKysely.js");
+    expect(await db.selectFrom("agent_sessions").select("question_jpeg").where("id", "=", sessionId).executeTakeFirstOrThrow()).toEqual({ question_jpeg: null });
+    const next = await ask();
+    const accepted = await req(`/api/mcp/sessions/${next.sessionId}/claim?image=jpeg`, { bearer, json: {} });
+    expect(accepted.status).toBe(200);
+    expect((await body(accepted)).rendered.messages.at(-1)).toMatchObject({ role: "user", jpeg: questionJpeg });
+  });
+
   it("lists only this agent's open sessions and hands one out once", async () => {
     const w = await agentWorld("pull");
     const resident = await residentToken(w);

@@ -168,6 +168,11 @@ export interface TouchHoldHandlers {
   onAbort: () => void;
 }
 
+/** Finger or pen on the screen, including controls mounted before the workspace loads. */
+export function pressedOnScreen(e: { pointerType: string }): boolean {
+  return isHoldPointer(e.pointerType);
+}
+
 /** Finger and S Pen share the hold route: both are scrolled by the browser in a scrollable list,
  *  so neither can start a drag by moving (only the mouse can). */
 export function isHoldPointer(pointerType: string): boolean {

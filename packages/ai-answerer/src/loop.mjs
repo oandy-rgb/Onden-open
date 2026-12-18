@@ -50,9 +50,10 @@ export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal
   async function answer(id) {
     let claim;
     try {
-      claim = await client.claim(id);
+      claim = await client.claim(id, ["codex", "claude-code"].includes(adapter.id));
     } catch (error) {
       if (error instanceof ProtocolError && error.status === 429) { log("同時進行的問題已達上限，稍後再領"); await sleep(10_000, signal); }
+      else if (error instanceof ProtocolError && error.code === "image_unsupported") log("這個回答程式不支援圖片，請更新程式或改用能讀圖的模型");
       else if (error instanceof ProtocolError && (error.status === 409 || error.status === 404)) log("這個問題已被別人領走或已結束，略過");
       else log(`領取失敗（${error instanceof ProtocolError ? error.code : "未知"}）`);
       return;
@@ -141,6 +142,7 @@ export async function runLoop({ client, adapter, baseUrl, log = () => {}, signal
           signal: cancel.signal,
           threadKey: threadKeyFor(claim, system),
           messages: claim.rendered.messages,
+          jpeg: claim.rendered.messages.at(-1)?.jpeg,
           onProgress,
         });
       } finally {

@@ -248,6 +248,16 @@ describe("the ＋ create sheet", () => {
   });
 });
 
+it.each(["More", "Sort", "Create"])("%s closes when a draggable note handles the outside press", async (name) => {
+  phone(name === "More");
+  const groups = sidebarGroups({ tree: { onPointerDown: (event) => event.stopPropagation() } });
+  const { container } = render(<OverviewSidebar {...groups} />);
+  fireEvent.click(screen.getByRole("button", { name }));
+  const panel = name === "Create" ? await findSheet() : screen.getByRole("menu", { name });
+  fireEvent.pointerDown(container.querySelector(".obsidian-page-button")!, { pointerType: name === "More" ? "touch" : "mouse" });
+  await waitFor(() => expect(panel).not.toBeInTheDocument());
+});
+
 describe("the desktop ＋", () => {
   it("opens the same sheet as a popover and keeps the text buttons", async () => {
     phone(false);

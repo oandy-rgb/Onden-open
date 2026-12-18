@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { keepFocus as keepFocusOnPress } from "./keepFocus";
 import { isEscapeKey } from "../../lib/keys";
 import { useDismiss } from "../../hooks/useEscapeKey";
@@ -53,7 +53,7 @@ export type PopoverState<A extends HTMLElement = HTMLElement> = {
   position: { left: number; top: number; room?: string };
   onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
   /** On the surface: a press in a popover opened from this one bubbles here through React, so it is not "outside". */
-  onPointerDown: () => void;
+  onPointerDown: (event: ReactPointerEvent) => void;
   /** On the surface: with `keepFocus`, a press anywhere on it (not on a text field) does not move focus off the text being typed in. */
   onMouseDown: (event: ReactMouseEvent<HTMLElement>) => void;
   close: () => void;
@@ -142,14 +142,27 @@ export function usePopover<A extends HTMLElement = HTMLDivElement>({ open, onClo
     const trigger = anchor.current;
     // A field inside that took focus on mount (autoFocus) keeps it.
     if (!keepFocus && !element?.contains(document.activeElement)) element?.focus({ preventScroll: true });
+    // A draggable note stops propagation. Handle ordinary outside presses before
+    // that, but let React identify portalled descendants for presses in another popup.
+    let pending: PointerEvent | null = null;
     const onPointer = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (pressedInside.current) { pressedInside.current = false; return; }
-      if (!anchor.current?.contains(target) && !popup.current?.contains(target)) close.current();
+      pending = null;
+      const target = event.target;
+      if (!(target instanceof Node) || anchor.current?.contains(target) || popup.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(".ui-popover")) {
+        pending = event;
+        return;
+      }
+      close.current();
     };
-    document.addEventListener("pointerdown", onPointer);
+    const onBubble = (event: PointerEvent) => {
+      if (pending === event && pressedInside.current !== event) close.current();
+    };
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("pointerdown", onBubble);
     return () => {
-      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("pointerdown", onBubble);
       if (keepFocus || (document.activeElement !== document.body && !element?.contains(document.activeElement))) return;
       // An opener inside the surface is gone with it; fall back to the trigger.
       const before = opener.current;
@@ -162,9 +175,8 @@ export function usePopover<A extends HTMLElement = HTMLDivElement>({ open, onClo
   // Back (and Esc when focus is not on the surface) closes the newest surface only: a menu inside a modal first.
   useDismiss(() => { close.current(); }, open);
 
-  // React runs before this document listener, so a nested surface's press has set it by then.
-  const pressedInside = useRef(false);
-  const onPointerDown = () => { pressedInside.current = true; };
+  const pressedInside = useRef<PointerEvent | null>(null);
+  const onPointerDown = (event: ReactPointerEvent) => { pressedInside.current = event.nativeEvent; };
 
   // The surface is tabIndex=-1, so a tap on its padding would focus it and close the keyboard under the editor
   // (measured on Android, 2026-11-09). Preventing the mousedown default keeps focus for the whole surface, rows

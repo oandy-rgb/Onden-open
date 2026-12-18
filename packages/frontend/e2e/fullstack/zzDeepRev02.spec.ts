@@ -83,9 +83,10 @@ test("REV-02: phone viewport grade failure keeps the card", async ({ browser, pa
   const ctx = await browser.newContext({ storageState: await base.context().storageState(), viewport: { width: 390, height: 844 }, baseURL: BASE });
   const page = await ctx.newPage();
   const { deck: d, ids } = await deck(page, `R02ph-${s}`, 2);
-  await openDeck(page, d);
   let first = true;
   await page.route("**/api/review/*/grade", (r) => { if (first) { first = false; return r.fulfill({ status: 503, body: "{\"error\":\"unavailable\"}" }); } return r.continue(); });
+  // Install interception before navigation, not while the deck's first queue read is in flight.
+  await openDeck(page, d);
   const title = await page.locator(".review-card-title").innerText();
   await page.locator(".review-reveal").click();
   const btn = page.locator(".review-grade--3");

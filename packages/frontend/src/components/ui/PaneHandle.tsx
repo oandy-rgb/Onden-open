@@ -1,6 +1,10 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { COLLAPSE_DRAG_OVERSHOOT, usePaneWidthState } from "../../lib/paneWidths";
-import { capturePointer } from "../../lib/pointerDrag";
+import { capturePointer, DRAG_SLOP_PX } from "../../lib/pointerDrag";
+import { currentSelection } from "../../lib/documentAccess";
+import { pressedOnScreen } from "../../lib/touchHold";
+import { observeSize } from "../../lib/observeSize";
+import { layerClass } from "./layer";
 
 const KEY_STEP = 16;
 const DRAGGING_CLASS = "onden-pane-dragging";
@@ -37,7 +41,7 @@ type Props = {
  */
 export default function PaneHandle({ className, label, width, min, max, fallback, grows, keepBeside, onResize, onReset, onDragStart, onFold }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ startX: number; startWidth: number; collapse: boolean } | null>(null);
+  const drag = useRef<{ id: number; startX: number; startWidth: number; collapse: boolean; preview: boolean; pending?: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [collapsing, setCollapsing] = useState(false);
   const [measured, setMeasured] = useState<number | null>(null);
@@ -52,33 +56,60 @@ export default function PaneHandle({ className, label, width, min, max, fallback
     setOuter(pane?.parentElement?.clientWidth ?? 0);
   }, [width, viewport]);
   useLayoutEffect(() => () => document.body.classList.remove(DRAGGING_CLASS), []);
+  useLayoutEffect(() => {
+    const handle = ref.current;
+    const pane = handle?.parentElement;
+    if (!handle || !pane || !onFold || grows !== -1) return;
+    const measure = () => handle.style.setProperty("--pane-height", `${pane.clientHeight}px`);
+    measure();
+    return observeSize(pane, measure);
+  }, [grows, onFold]);
 
   const now = width ?? measured ?? fallback;
   const widest = keepBeside !== undefined && outer > 0 ? Math.max(min, Math.min(max, outer - keepBeside)) : max;
   const commit = (px: number) => onResize(Math.max(min, Math.min(px, widest)));
 
+  const selectingInPane = () => {
+    const selection = currentSelection();
+    const pane = ref.current?.parentElement;
+    return selection && !selection.isCollapsed && pane &&
+      (pane.contains(selection.anchorNode) || pane.contains(selection.focusNode));
+  };
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || drag.current) return;
     e.preventDefault();
+    if (selectingInPane()) return;
     capturePointer(e.currentTarget, e.pointerId);
-    drag.current = { startX: e.clientX, startWidth: now, collapse: false };
+    drag.current = { id: e.pointerId, startX: e.clientX, startWidth: now, collapse: false,
+      preview: !!onFold && pressedOnScreen(e) };
     onDragStart?.();
     document.body.classList.add(DRAGGING_CLASS);
     setDragging(true);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
-    if (!current) return;
+    if (!current || current.id !== e.pointerId) return;
     const wanted = current.startWidth + (e.clientX - current.startX) * grows;
     current.collapse = !!onFold && wanted < min - COLLAPSE_DRAG_OVERSHOOT;
     setCollapsing(current.collapse);
-    commit(wanted);
+    if (!current.preview) return commit(wanted);
+    // Move just the divider until release. A live fit would relayout every PDF sheet per move.
+    current.pending = Math.abs(e.clientX - current.startX) < DRAG_SLOP_PX ? undefined : Math.max(min, Math.min(widest, wanted));
+    const line = current.startX + ((current.pending ?? current.startWidth) - current.startWidth) * grows;
+    e.currentTarget.style.setProperty("--pane-preview-x", `${line}px`);
+    e.currentTarget.toggleAttribute("data-preview", current.pending !== undefined);
   };
-  const endDrag = (fold = false) => {
-    const folds = fold && drag.current?.collapse;
+  const endDrag = (e: PointerEvent<HTMLDivElement>) => {
+    const current = drag.current;
+    if (!current || current.id !== e.pointerId) return;
+    e.currentTarget.removeAttribute("data-preview");
+    e.currentTarget.style.removeProperty("--pane-preview-x");
     drag.current = null;
     setCollapsing(false);
-    if (folds) onFold?.();
+    if (e.type === "pointerup") {
+      if (current.collapse) onFold?.();
+      else if (current.pending !== undefined) commit(current.pending);
+    }
     document.body.classList.remove(DRAGGING_CLASS);
     setDragging(false);
   };
@@ -100,9 +131,9 @@ export default function PaneHandle({ className, label, width, min, max, fallback
       aria-valuenow={now} aria-valuemin={min} aria-valuemax={widest}
       data-dragging={dragging || undefined} data-collapsing={collapsing || undefined} data-customized={width !== null || undefined}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-      onPointerUp={() => endDrag(true)} onPointerCancel={() => endDrag()} onLostPointerCapture={() => endDrag()}
-      onDoubleClick={onReset}
+      onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}
+      onDoubleClick={() => { if (!selectingInPane()) onReset(); }}
       onKeyDown={onKeyDown}
-    />
+    >{dragging && <span aria-hidden="true" className={`${layerClass.fixed} pane-resizer-preview`} />}</div>
   );
 }

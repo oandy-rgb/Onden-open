@@ -18,10 +18,10 @@
 // page that scrolls away hands its edits to the session (detach) and drops its canvases;
 // meanwhile its drawing shows as PageInkSvg (`onLiveChange`).
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { INK_PAGE_UNITS, type InkDocument } from "@onden/markdown/ink";
 import {
-  InkEngine, cappedPixelRatio, onPointerEnd, pixelRatio, useNearScreen,
+  InkEngine, cappedPixelRatio, onPointerEnd, pixelRatio,
   type InkActiveTool, type InkGestureHost, type InkShapeFill, type InkShapeKind, type PageSurfaceSession,
 } from "../lib/ink";
 import "./PageInk.css";
@@ -36,8 +36,8 @@ export interface PageInkSurfaceProps {
   session: PageSurfaceSession;
   /** The page's drawing as it is now (read once, at mount). */
   getDoc: () => InkDocument | null;
-  /** Selector of the scroller the page is in: near-screen is measured against it. */
-  scrollerSelector: string;
+  /** The sheet already knows this before the user switches to the pen. */
+  near: boolean;
   tool: InkActiveTool;
   color: string;
   /** The pen's size: px on screen when `penSize` is "screen" (a PDF page: the toolbar's sizes mean px
@@ -80,7 +80,7 @@ function sizeCanvases(host: HTMLElement, canvases: HTMLCanvasElement[], ratioRef
 }
 
 export function PageInkSurface({
-  pageKey, box, session, getDoc, scrollerSelector, tool, color, size, penSize, shapeKind, shapeFill, autoShape,
+  pageKey, box, session, getDoc, near, tool, color, size, penSize, shapeKind, shapeFill, autoShape,
   stylusOnly, penDraws, onPenSeen, onPenShortcut, gestures, onLiveChange, onHost,
 }: PageInkSurfaceProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -105,10 +105,10 @@ export function PageInkSurface({
     hostRef.current = el;
     onHostRef.current?.(el);
   }, []);
-  const near = useNearScreen(hostRef, scrollerSelector);
   const engineSize = (px: number) => (live.current.penSize === "screen" ? px / scaleRef.current : px);
 
-  useEffect(() => {
+  // Attach before paint so a visible pen surface accepts the very first pointerdown.
+  useLayoutEffect(() => {
     const host = hostRef.current;
     const committed = committedRef.current;
     const wet = wetRef.current;

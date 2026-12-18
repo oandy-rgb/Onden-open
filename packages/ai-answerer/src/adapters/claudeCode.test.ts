@@ -58,6 +58,21 @@ describe("claude code adapter", () => {
     expect(existsSync(r.cwd)).toBe(false);
   });
 
+  it("sends an image before the text as one stream-json user message", async () => {
+    const jpeg = "/9j/4AAQSkZJRg==";
+    const result = await createClaudeCodeAdapter({ command: tool, env: env() }).run(input({ jpeg }));
+    expect(result).toEqual({ ok: true, text: "answer:" });
+    const r = await recorded();
+    expect(r.args).toContain("--input-format");
+    expect(r.args[r.args.indexOf("--input-format") + 1]).toBe("stream-json");
+    const message = JSON.parse(r.stdin);
+    expect(message).toMatchObject({ type: "user", message: { role: "user", content: [
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpeg } },
+      { type: "text", text: "the question" },
+    ] } });
+    expect(r.stdin.endsWith("\n")).toBe(true);
+  });
+
   it("stops a tool that reports having a built-in tool (stream-json start event), and does not trust it again", async () => {
     const own = await writeFakeTool(await mkdtemp(join(dir, "bash-"))); // its own path: an unsafe run marks that path
     expect(await createClaudeCodeAdapter({ command: own, env: env() }).detect()).toEqual({ ok: true, command: own });

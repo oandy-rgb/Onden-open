@@ -9,7 +9,7 @@ export class AgentSessionError extends Error {
       | "agent_disabled" | "agent_cannot_write" | "not_agents_owner" | "prompt_too_long" | "empty_prompt"
       | "skill_not_found" | "skill_ambiguous" | "session_open" | "agent_rate_limited" | "too_many_running" | "session_ended" | "not_claimable"
       | "forbidden" | "invalid_log" | "invalid_runner" | "handle_taken" | "reply_too_long" | "bad_status"
-      | "session_write_limit" | "cannot_read_note" | "space_unavailable"
+      | "session_write_limit" | "cannot_read_note" | "image_unsupported" | "space_unavailable"
       | "secret_key_missing" | "invalid_credential" | "invalid_base_url" | "invalid_price" | "credential_rejected" | "service_unreachable" | "protocol_undetected" | "credential_unreadable" | "credential_revoked"
       | "runtime_unavailable" | "runtime_not_allowed" | "invalid_api_settings" | "model_unavailable" | "selection_changed" | "selection_not_found" | "selection_not_unique"
       | "scope_too_big" | "scope_other_space" | "chat_busy",

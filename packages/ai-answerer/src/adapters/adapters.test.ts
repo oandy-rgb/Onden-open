@@ -127,6 +127,14 @@ describe("codex adapter", () => {
     const garbageCodex = await writeScript("codex-garbage", (await readFile(fakeCodex, "utf8")).replace(/^#!.*\n/, ""));
     expect(await createCodexAdapter({ command: garbageCodex, env: env({ FAKE_MODE: "garbage" }) }).run(baseInput())).toEqual({ ok: false, reason: "unsafe" });
 
+    const withImage = await createCodexAdapter({ command: fakeCodex, env: env() }).run(baseInput({ jpeg: "/9j/4AAQSkZJRg==" }));
+    expect(withImage).toMatchObject({ ok: true });
+    const imageRun = JSON.parse(await readFile(record, "utf8"));
+    expect(imageRun.args.at(-1)).toBe("-");
+    expect(imageRun.args.filter((arg: string) => arg.startsWith("--image=")).length).toBe(1);
+    expect(imageRun.args.filter((arg: string) => arg === "--image")).toHaveLength(0);
+    expect(imageRun.stdin).toBe("What is in this note?");
+
   });
 
   describe("a login Codex renewed in the throw-away copy", () => {

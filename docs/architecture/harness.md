@@ -1,6 +1,6 @@
 # 技能 harness：技能只組 prompt；模型呼叫只在 API 跑法
 
-> 狀態：現行（最後確認 2026-11-01）
+> 狀態：現行（最後確認 2026-12-07）
 > 涵蓋：packages/backend/src/services/harness/**, packages/backend/src/services/agentTools/loadSkill.ts, packages/backend/src/spine/toolScope.ts, packages/backend/src/routes/skills.ts, packages/backend/src/routes/mcpProtocol.ts
 
 > 2026-10-23 改寫：內建的全域 API AI（伺服器拿全域 key、有預設模型、直接寫入）已整個移除，那一套 H1–H5（模型閘道、`POST /api/ai/run`、
@@ -35,7 +35,7 @@ prompt({ actor, workspaceId, skill, scope, input? }): Promise<RenderedPrompt>;  
 type Scope =
   | { kind: "search"; query: string }      // 混合檢索
   | { kind: "text"; text: string }         // 一段文字
-  | { kind: "nodes"; ids: string[] }       // 指定筆記
+  | { kind: "nodes"; ids: string[]; focus?: string } // 指定筆記；focus＝正在看的那則（區塊較大）
   | { kind: "tag"; tagId: string }         // 某個標籤底下的筆記
   | { kind: "board"; boardId: string };    // 一塊白板（卡片順序 = 內容順序）
 ```
@@ -44,6 +44,11 @@ type Scope =
   與 `routes/skills.ts`（`GET /api/skills` 技能目錄、`GET /api/skills/:id/skill.md` 匯出 SKILL.md）。
 - **取材仍受權限管**：`scope.ts` 用讀取權限 ∩ 空間的「外部 AI」開關（`aiReadable`）；技能筆記本身也要過
   （只收自己寫的、讀得到、所在空間外部 AI 開關打開的筆記）。範圍外的筆記讀起來跟不存在一樣。
+- **每則筆記的區塊**（`scope.ts` 的 `numberedNotes` 與搜尋範圍）的文字由 `services/noteTextForAi.ts` 的 `noteTextForAi` 組：
+  內文在前；PDF 筆記（`note_pages` 有 PDF 段）接著標明「PDF 抽出的文字」再放 `pdf_text`，抽不出文字的放 `pdfNoteSummary` 那句；
+  舊形狀（`pdf_url`，文字在內文）只放內文。一般筆記截在 `NOTE_BLOCK_UNITS`（4,000），`focus`（AI 面板開著的那則、@提及所在的那則）
+  截在 `FOCUS_NOTE_BLOCK_UNITS`（24,000）；截掉時尾端寫還有多少字、用 `getNode` 拿全文。`getNode` 讀 PDF 也走同一個 `notePdfForAi`。
+  PDF 文字只對已通過 `aiReadable` 的筆記讀取。搜尋（內文 ILIKE）還不搜 `pdf_text`，手寫頁的文字框（`page_text`）也還沒帶。
 - **harness 不寫入任何東西**；筆記內容一律當資料，只有技能正文是指示。
 - 內建技能（`builtinSkills.ts`）：`ask`、`outline`、`expand`、`summarize`、`fix`——現在都只是 MCP prompt 的範本。
 - `backend/src/test/harnessBoundary.test.ts` 守住：後端只有 `services/agentRuntime/api/protocols/` 可以 import 模型 SDK，避免伺服器端 API AI 悄悄回來。

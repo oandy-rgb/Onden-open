@@ -256,11 +256,11 @@ export const MIRROR_SCHEMA_VERSION = 5;
 
 /** Record the schema version this mirror was prepared with; a different one
  *  forgets when the last whole bootstrap was stored, so the next open does one,
- *  and the kept spaces list, so the personal space is read from the server again. */
+ *  and the kept spaces list (and saved views, which name spaces' notes), so they are read from the server again. */
 function stampMirrorSchema(database: Database): void {
   const [row] = database.exec("SELECT value FROM sync_state WHERE key = 'mirror_schema_version'");
   if (Number(row?.values?.[0]?.[0] ?? 0) === MIRROR_SCHEMA_VERSION) return;
-  database.run("DELETE FROM sync_state WHERE key IN ('full_refresh_at', 'spaces')");
+  database.run("DELETE FROM sync_state WHERE key IN ('full_refresh_at', 'spaces') OR key LIKE 'views:%'");
   database.run(
     "INSERT INTO sync_state (key, value) VALUES ('mirror_schema_version', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
     [String(MIRROR_SCHEMA_VERSION)],

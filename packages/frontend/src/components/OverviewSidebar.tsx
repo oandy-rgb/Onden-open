@@ -1,14 +1,14 @@
 import { SnippetText } from "./SnippetText";
 import { useDismiss } from "../hooks/useEscapeKey";
 import React, { Suspense, memo, useState, useMemo, useRef, useEffect, useId, useCallback } from "react";
-import { MoreHorizontal, Pin, Plus, Search, Trash2 } from "lucide-react";
+import { Layers, MoreHorizontal, Pin, Plus, Search, Trash2 } from "lucide-react";
 import { holdSurface } from "../lib/touchHold";
 import "./OverviewSidebar.css";
 import "../styles/sidebar.css";
 import type { ContentNode, NotePointer } from "../lib/api";
 import { flattenSidebarTree, groupRootsBySpace, sidebarWindow, type FlatRow } from "../lib/sidebarFlatten";
 import { tidySidebarRoots, withoutTasksNote } from "../lib/sidebarTidy";
-import { noteLabel, untitledTitle } from "../lib/noteLabel";
+import { displayTitle, noteLabel, untitledTitle } from "../lib/noteLabel";
 import { spaceLabel, useSpaces } from "../lib/spaces";
 import SpaceHeading from "./SpaceHeading";
 import SpaceEmptyRow from "./SpaceEmptyRow";
@@ -25,6 +25,7 @@ import { useModuleFilter } from "../hooks/useModuleFilter";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { useKbdHint } from "../hooks/useKbdHint";
 import { isPinned, noteColor } from "../lib/noteMarks";
+import { shortcutCounts } from "../lib/notePlaces";
 import RenameInput from "./RenameInput";
 import { SearchOfflineNotice } from "./SearchOfflineNotice";
 import { usePopover, Menu, MenuItem, MenuLabel, MenuSeparator, PaneResizer, SearchField, Pressable, layerClass } from "./ui";
@@ -162,6 +163,8 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
     }
     return map;
   }, [pointers]);
+  // 「在 N 處」 on a note's own row: its shortcuts whose parent is a note held here (lib/notePlaces).
+  const shortcutsOf = useMemo(() => shortcutCounts(pointers, allNodes), [pointers, allNodes]);
 
   // ④ virtualization: past this row count the tree renders through a scroll
   // window (top/bottom spacers + slice) instead of materializing every row.
@@ -277,7 +280,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
           className={classNames("obsidian-page-button", overviewSelectedNode?.id === target.id && "active")}
           onClick={() => openNote(target.id)}
           onContextMenu={(e) => actions.openContextMenu(e, "sidebar-pointer", p.id, p.target_id)}
-          title={t("📎 Pinned reference to \"{title}\"", { title: target.title })}
+          title={t("Shortcut to “{title}”", { title: displayTitle(target.title) })}
         >
           <span className="obsidian-pointer-icon" aria-hidden>📎</span>
           {p.display_prefix ? `${p.display_prefix} ` : ""}{target.title}
@@ -339,7 +342,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
               {rename.nodeId === item.id
                 ? <RenameInput value={rename.draft} onChange={rename.setDraft}
                     onCommit={() => actions.renameNode(item.id, rename.draft)} onCancel={() => rename.setNodeId(null)} />
-                : <NoteTitle item={item} isTagNode={isTagNode} />}
+                : <NoteTitle item={item} isTagNode={isTagNode} shortcuts={shortcutsOf.get(item.id) ?? 0} />}
             </Pressable>
             {canDeleteRow(item) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(item.id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
           </div>
@@ -378,7 +381,7 @@ function OverviewSidebar({ nav, actions, rename, tree, create, onCreateTag }: Pr
           {rename.nodeId === item.id
             ? <RenameInput value={rename.draft} onChange={rename.setDraft}
                 onCommit={() => actions.renameNode(item.id, rename.draft)} onCancel={() => rename.setNodeId(null)} />
-            : <NoteTitle item={item} isTagNode={isTagNode} />}
+            : <NoteTitle item={item} isTagNode={isTagNode} shortcuts={shortcutsOf.get(item.id) ?? 0} />}
         </Pressable>
         {canDeleteRow(item) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(item.id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
       </div>
@@ -708,8 +711,9 @@ export default memo(OverviewSidebar);
 
 const noop = () => {};
 
-/** A tree row's title: the note's colour dot, its title, a pin when pinned. */
-function NoteTitle({ item, isTagNode }: { item: ContentNode; isTagNode: boolean }) {
+/** A tree row's title: the note's colour dot, its title, a pin when pinned,
+ *  and 「在 N 處」 when shortcuts also place it under other notes. */
+function NoteTitle({ item, isTagNode, shortcuts = 0 }: { item: ContentNode; isTagNode: boolean; shortcuts?: number }) {
   const t = useT();
   const color = noteColor(item);
   const label = noteLabel(item);
@@ -719,6 +723,10 @@ function NoteTitle({ item, isTagNode }: { item: ContentNode; isTagNode: boolean 
       {isTagNode && <span className="sb-tag-hash" aria-hidden>#</span>}
       {label === untitledTitle() ? <span className="sb-untitled">{label}</span> : label}
       {isPinned(item) && <Pin size={12} className="sb-note-pin" aria-label={t("Pinned")} />}
+      {shortcuts > 0 && (() => {
+        const places = tn("In {n} place", "In {n} places", shortcuts + 1);
+        return <span className="sb-note-places" title={places} aria-label={places}><Layers size={12} aria-hidden="true" />{shortcuts + 1}</span>;
+      })()}
     </span>
   );
 }

@@ -10,7 +10,7 @@
 // PURE on purpose (no fetch, no React): parsing is the part with the edge
 // cases, so it is the part under unit test (test/sharePayload.test.ts).
 
-import { MEDIA_TYPES, mediaTypeOf } from "@onden/markdown";
+import { MEDIA_TYPES, isHttpUrl, mediaTypeOf } from "@onden/markdown";
 
 /** A share as it arrived, before any interpretation. */
 export type RawShare = {
@@ -26,6 +26,10 @@ export type SharedCapture = {
   url: string | null;
   /** The text the capture box opens with. */
   draft: string;
+  /** The link when it is all that was shared (a title on the line above it,
+   *  like a browser sharing a page, does not count): saved as it arrived,
+   *  the capture becomes a bookmark. Null when other words came with it. */
+  bookmarkUrl: string | null;
   /** Images the server accepts, each named with an extension it knows. */
   images: File[];
   /** Names of shared files that cannot be attached (not an image the server
@@ -46,6 +50,21 @@ export function findUrl(text: string | null | undefined): string | null {
   try {
     const parsed = new URL(url);
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The web address when `text` is nothing but one `http(s)://` address (space
+ *  around it does not count), else null: the one rule for "this capture is a
+ *  link alone", which quick capture saves as a bookmark (a typed capture and a
+ *  share alike). A word, a second address or another scheme (`javascript:`,
+ *  `mailto:`) keeps it an ordinary note. */
+export function bareHttpUrl(text: string): string | null {
+  const trimmed = text.trim();
+  if (!isHttpUrl(trimmed) || /\s/.test(trimmed)) return null;
+  try {
+    return new URL(trimmed).hostname ? trimmed : null;
   } catch {
     return null;
   }
@@ -94,10 +113,13 @@ export function parseSharePayload(raw: RawShare): SharedCapture {
   if (heading && text === heading) text = "";
 
   const lines: string[] = [];
+  let bookmarkUrl: string | null = null;
   if (url) {
     if (heading) lines.push(heading);
-    lines.push(url);
-    if (text) lines.push("", text);
+    const linkLines = [url, ...(text ? ["", text] : [])];
+    lines.push(...linkLines);
+    // The same rule as a typed capture (bareHttpUrl), on what was shared below the title.
+    bookmarkUrl = bareHttpUrl(linkLines.join("\n"));
   } else {
     if (heading) lines.push(heading);
     if (text) lines.push(text);
@@ -111,7 +133,7 @@ export function parseSharePayload(raw: RawShare): SharedCapture {
     else skipped.push(file.name || `#${index + 1}`);
   });
 
-  return { url, draft: lines.join("\n"), images, skipped };
+  return { url, draft: lines.join("\n"), bookmarkUrl: images.length || skipped.length ? null : bookmarkUrl, images, skipped };
 }
 
 /** Several shares at once (two arrived while the app was closed) as one capture. */
@@ -121,6 +143,8 @@ export function mergeShares(shares: SharedCapture[]): SharedCapture | null {
   return {
     url: shares.find((s) => s.url)?.url ?? null,
     draft: shares.map((s) => s.draft).filter(Boolean).join("\n\n"),
+    // Two shares are two things, not one link.
+    bookmarkUrl: null,
     images: shares.flatMap((s) => s.images),
     skipped: shares.flatMap((s) => s.skipped),
   };

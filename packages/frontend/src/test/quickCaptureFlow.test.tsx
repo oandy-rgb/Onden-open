@@ -181,11 +181,12 @@ describe("what the words say", () => {
 });
 
 describe("other kinds and 「更多…」", () => {
-  it("handwriting, a file and a bookmark are small icons that create through the shared entry, then file like a capture", async () => {
+  it("handwriting and a file are small icons that create through the shared entry, then file like a capture", async () => {
     const create = vi.fn(async () => "made-1");
     renderClosed({ create, kinds: createKindsFor(() => true) });
     const kindButtons = within(await screen.findByRole("dialog")).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(kindButtons).toEqual(expect.arrayContaining(["Handwriting", "Upload a file", "Bookmark"]));
+    expect(kindButtons).toEqual(expect.arrayContaining(["Handwriting", "Upload a file"]));
+    expect(kindButtons).not.toContain("Bookmark");
     expect(kindButtons).not.toContain("Note");
     await userEvent.click(screen.getByRole("button", { name: "Handwriting" }));
     await waitFor(() => expect(create).toHaveBeenCalledWith("ink", { parentId: null }));
@@ -196,8 +197,8 @@ describe("other kinds and 「更多…」", () => {
     captureDestinationPref.store.save("n-reading");
     const create = vi.fn(async () => "made-2");
     renderClosed({ create, kinds: createKindsFor(() => true) });
-    await userEvent.click(await screen.findByRole("button", { name: "Bookmark" }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith("bookmark", { parentId: "n-reading" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Upload a file" }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith("upload", { parentId: "n-reading" }));
     expect(sendOrQueue.mock.calls.some(([, p]) => String(p).includes("/tags/"))).toBe(false);
   });
 

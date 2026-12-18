@@ -1,6 +1,7 @@
 # 不做點對點同步；支援「伺服器常常不在」；拿掉 Apache AGE
 
 > 狀態：現行（最後確認 2026-11-17）
+> 主題：共編（以 [coediting-phase-2.md](coediting-phase-2.md) 為準）
 > 涵蓋：docker/postgres/Dockerfile, packages/backend/db/migrations/158_drop_age.sql, docs/design/intermittent-server.md
 
 | 項目 | 內容 |
@@ -9,6 +10,8 @@
 | 實作狀態 | **已實作**（離線優先與拿掉 AGE；「伺服器常常不在」的其餘項目見備註） |
 
 ## 決定
+
+> （2026-12-08 起以 [coediting-phase-2.md](coediting-phase-2.md) 為準：第 3 題：手機主持即時工作階段，手機是完整節點，VPS 之後經一般節點同步拿到結果。「伺服器常常不在」與拿掉 Apache AGE 仍然有效。）
 
 不做裝置之間的點對點同步。「伺服器常常不在」是支援的自架等級：前端離線可用，連上再同步。拿掉未使用的 Apache AGE。
 

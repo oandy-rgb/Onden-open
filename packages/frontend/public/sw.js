@@ -4,6 +4,12 @@
 //   - "/" (the app shell): network-first; every successful load refreshes the
 //     copy, so the offline shell is the build this device last ran (and whose
 //     chunks it therefore holds), not the one from the day the SW installed.
+//     Opening the app waits NETWORK_WAIT_MS for the network like a static file
+//     (below), then opens the cached shell: on a network that never answers
+//     (Wi-Fi off with a VPN still up) the page itself waited 129 s for the
+//     connection to time out (2026-12-06, on a tablet). The shell's chunks are
+//     cached, and a newer build is noticed after start (lib/buildVersion.ts).
+//     Other pages (/site/*) still wait: the shell is not their content.
 //   - /_astro/* (hashed build files): cache-first, stored on first fetch. A
 //     hashed name never changes content, so a cached copy is never stale; a
 //     NEW build's chunk is simply a cache miss that goes to the network. (The
@@ -14,7 +20,7 @@
 //     hashed, so serving a cached copy while online could pair an old wasm with
 //     a new worker; offline, the last good copy is the only way the local
 //     database (and so the note list) can start at all. A network that does not
-//     answer within STATIC_NETWORK_WAIT_MS counts as offline when a cached copy
+//     answer within NETWORK_WAIT_MS counts as offline when a cached copy
 //     exists: on a Wi-Fi with no route out, a request waits for the connection
 //     to time out (many seconds to minutes), and the local copy's worker waited
 //     that long for its wasm before it could open (2026-12-04, on a tablet).
@@ -42,9 +48,9 @@ const PRECACHE = [OFFLINE_URL, "/sql.js/sql-wasm-browser.wasm", "/manifest.webma
 // oldest are dropped (Cache Storage keeps insertion order). One session loads
 // well under 100 code files; the headroom is for font slices (/_astro/*.woff2).
 const MAX_HASHED_ENTRIES = 1000;
-// How long a static file waits for the network before the cached copy is used (see above). A response that arrives
-// later still refreshes the cache.
-const STATIC_NETWORK_WAIT_MS = 4000;
+// How long the app shell or a static file waits for the network before the cached copy is used (see above). A response
+// that arrives later still refreshes the cache.
+const NETWORK_WAIT_MS = 4000;
 
 function isHashedAsset(url) {
   return url.pathname.startsWith("/_astro/");
@@ -129,18 +135,18 @@ async function receiveShare(request) {
   return Response.redirect(new URL("/?capture=1", self.location.origin).href, 303);
 }
 
-// The network's answer, or the cached copy once the network failed or kept it waiting STATIC_NETWORK_WAIT_MS. Without
-// a cached copy the network is waited for as long as it takes.
-async function staticResponse(request, network) {
+// The network's answer, or the cached copy (`cacheKey`) once the network failed or kept it waiting NETWORK_WAIT_MS.
+// Without a cached copy the network is waited for as long as it takes.
+async function networkOrCached(cacheKey, network) {
   let timer;
-  const slow = new Promise((resolve) => { timer = setTimeout(() => resolve("slow"), STATIC_NETWORK_WAIT_MS); });
+  const slow = new Promise((resolve) => { timer = setTimeout(() => resolve("slow"), NETWORK_WAIT_MS); });
   try {
     const first = await Promise.race([network, slow]);
     if (first !== "slow") return first;
-    const cached = await caches.match(request);
+    const cached = await caches.match(cacheKey);
     return cached ?? await network;
   } catch {
-    return (await caches.match(request)) ?? Response.error();
+    return (await caches.match(cacheKey)) ?? Response.error();
   } finally {
     clearTimeout(timer);
   }
@@ -161,17 +167,20 @@ self.addEventListener("fetch", (event) => {
   // Navigation: network-first with the offline shell as the fallback. Only
   // the app's own page refreshes the shell copy (not /site/* pages).
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request).then((response) => {
-        if (url.pathname === OFFLINE_URL && response.ok) {
-          const copy = response.clone();
-          event.waitUntil(store(OFFLINE_URL, copy));
-        }
-        return response;
-      }).catch(() =>
-        caches.match(OFFLINE_URL).then((r) => r ?? Response.error()),
-      ),
-    );
+    const isApp = url.pathname === OFFLINE_URL;
+    const network = fetch(request).then((response) => {
+      if (isApp && response.ok) {
+        const copy = response.clone();
+        event.waitUntil(store(OFFLINE_URL, copy));
+      }
+      return response;
+    });
+    if (isApp) {
+      event.waitUntil(network.catch(() => {}));
+      event.respondWith(networkOrCached(OFFLINE_URL, network));
+    } else {
+      event.respondWith(network.catch(() => caches.match(OFFLINE_URL).then((r) => r ?? Response.error())));
+    }
     return;
   }
 
@@ -197,7 +206,7 @@ self.addEventListener("fetch", (event) => {
       return response;
     });
     event.waitUntil(network.catch(() => {}));
-    event.respondWith(staticResponse(request, network));
+    event.respondWith(networkOrCached(request, network));
     return;
   }
 

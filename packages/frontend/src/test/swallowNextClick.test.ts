@@ -7,6 +7,14 @@ import { beginTouchHold, createTouchPressGuard, HOLD_MS, swallowNextClick } from
 describe("swallowNextClick", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+  it("keeps the first deliberate tap on a drop choice when the drag produces no trailing click", () => {
+    swallowNextClick();
+    window.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" }));
+    const click = new MouseEvent("click", { cancelable: true });
+    window.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+  });
+
   it("swallows the next click, once", () => {
     swallowNextClick();
     const first = new MouseEvent("click", { cancelable: true });

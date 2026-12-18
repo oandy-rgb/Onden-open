@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { reads, type ViewOwner } from "./data";
+import { localCopy, reads, type ViewOwner } from "./data";
 import { useLiveRefetch } from "./liveInvalidation";
 import { registerModuleState } from "./moduleState";
 
@@ -8,6 +8,10 @@ import { registerModuleState } from "./moduleState";
 // shows the open tab are different components, and both must see the same
 // list after a rename, a reorder or a delete. A change is written through
 // lib/data's viewWriter and then re-read here (reloadOwnerViews).
+// Every list the server answers is kept with this device's local copy, and the
+// first read of an owner on a page shows that kept list at once: the tabs and
+// the whiteboard tab do not wait for the network, and an offline start (or a
+// network that never answers, cut by the read deadline) still shows them.
 
 /** A view module's id (modules/index VIEW_MODULES) or "canvas", the whiteboard tab. */
 export type StoredViewLayout = string;
@@ -50,20 +54,32 @@ function put(key: string, next: OwnerViewsState) {
 
 /** Read the owner's views again. One read at a time per owner; a request made
  *  while one is running waits for that one (its answer is at least as new as
- *  the request). A failed read keeps the views already shown. */
+ *  the request). A failed read keeps the views already shown. Nothing shown
+ *  yet: the list kept with the local copy is shown while the server is asked. */
 export function reloadOwnerViews(owner: ViewOwner): Promise<void> {
   const key = keyOf(owner);
   const running = inFlight.get(key);
   if (running) return running;
+  let answered = false;
+  if (!states.get(key)?.views.length) {
+    void localCopy.keptList(`views:${key}`).then((kept) => {
+      // Kept by this file from a server answer (below), so its rows are SavedView.
+      if (answered || states.get(key)?.views.length || !kept?.length) return;
+      put(key, { views: kept as SavedView[], status: states.get(key)?.status ?? "ready", contentRemovable: false });
+    }, () => { /* no copy on this device: the server's answer is the only one */ });
+  }
   const read = (async () => {
     try {
       // A reply without a list must not take the page down.
       const reply = await reads.views.list<SavedView>(owner);
+      answered = true;
       // The list layout was removed (migration 111 made stored ones tables);
       // one restored from an older event still shows as a table.
       const views = (Array.isArray(reply?.views) ? reply.views : [])
         .map((view) => (view.layout as string) === "list" ? { ...view, layout: "table" as const } : view);
       put(key, { views, status: "ready", contentRemovable: reply?.content_tab_removable === true });
+      // No local copy (memory-only device) or a failed save: the next start asks the server again.
+      void localCopy.keepList(`views:${key}`, views).catch(() => {});
     } catch {
       put(key, { ...(states.get(key) ?? LOADING), status: "failed" });
     } finally {

@@ -39,7 +39,7 @@ describe("loadInkAttributes", () => {
 
   it("asks the server for only the keys it reads, not the note's every attribute", async () => {
     expect(await loadInkAttributes("n1", ["ink_data", "pdf_url"] as const)).toEqual({ ink_data: serverDoc, pdf_url: null });
-    expect(fetchMock).toHaveBeenCalledWith("/api/nodes/n1/attributes?keys=ink_data,pdf_url");
+    expect(fetchMock).toHaveBeenCalledWith("/api/nodes/n1/attributes?keys=ink_data,pdf_url", expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   // Drawings are not in the bootstrap (lean): what was read is kept on the

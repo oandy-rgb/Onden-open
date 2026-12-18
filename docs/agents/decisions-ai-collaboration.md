@@ -1,6 +1,7 @@
 # AI 協作的決定：AI 的修改先是「待審建議」
 
 > 狀態：現行
+> 主題：共編（以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/services/aiSuggestions.ts, packages/backend/src/test/guards/aiDirectWriteDoors.ts, packages/backend/src/services/aiSuggestionBlocks.ts, packages/backend/src/services/agentRuntime/**, packages/backend/src/services/agentSessionMemory.ts, packages/backend/src/services/aiRoles.ts, packages/backend/src/services/aiSetup.ts, packages/backend/src/services/selectionDelivery.ts, packages/backend/src/services/panelChat.ts, packages/backend/src/spine/toolScope.ts, packages/frontend/src/settings/ai/**, packages/frontend/src/components/infoAi/**
 
 分批的範圍、被取代的做法與當時的進度在 [decisions-ai-collaboration-history.md](decisions-ai-collaboration-history.md)；本文只寫現在成立的規則。
@@ -14,6 +15,8 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 伺服器呼叫模型只在 API 跑法，用使用者自己的金鑰，永遠只能提建議（根目錄 `AGENTS.md` 的規則）。
 
 ## 已定的規則
+
+> （2026-12-08 起以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準：第 1 題：AI 只能建議；`mutate` 的只能建議之後擴大到所有成員，人的建議沿用這裡的建議、接受、拒絕機制。下面「既有角色維持 `apply`」與「AI 角色設定補完」的「直接改」描述今天的程式。）
 
 - **預設審核規則**：新建立的角色（`createActor` 建的 agent）預設 `suggest`；已存在的角色與其 MCP token 維持直接寫入（`apply`），不自動遷移。`actors.write_mode` 欄位預設值是 `apply`，只有 `createActor` 對 agent 明確寫 `suggest`。
 - **誰能提建議**：對該筆記有 `write_node` 才能提；新增筆記與標籤變更在 `suggest` 下被 `mutate` 拒絕（`suggest_only`），訊息指引改用留言。

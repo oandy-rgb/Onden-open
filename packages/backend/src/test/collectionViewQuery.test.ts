@@ -45,7 +45,7 @@ describe("M3.2 executeView — base query", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [],
     });
     const sql = mainQuery().sql;
@@ -53,15 +53,16 @@ describe("M3.2 executeView — base query", () => {
     expect(sql).toMatch(/n\.deleted_at IS NULL/);
     expect(sql).toMatch(/n\.hidden = false/);
     expect(sql).toMatch(/EXISTS .*node_tags nt.*nt\.tag_id = ANY/s);
-    // read-policy iron law: the caller's read set bounds every row
-    expect(sql).toMatch(/n\.id = ANY\(\$3::uuid\[\]\)/);
+    // read-policy iron law: the read rule is inside the statement (readableScopeSql), and `within` narrows it
+    expect(sql).toMatch(/n\.space_id IN \(SELECT x\.space_id/);
+    expect(sql).toMatch(/n\.id = ANY\(\$4::uuid\[\]\)/);
   });
 
   it("default order is title, then id (not the manual order)", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [],
     });
     expect(mainQuery().sql).toMatch(/ORDER BY n\.title ASC, n\.id\b/);
@@ -74,7 +75,7 @@ describe("executeView — the order is total", () => {
       queries.length = 0;
       primeDescendants();
       resultQueue.push({ rows: [], rowCount: 0 });
-      await executeView({ workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"], filters: [], sorts, visibleFields: [] });
+      await executeView({ workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"], filters: [], sorts, visibleFields: [] });
       expect(mainQuery().sql).toMatch(/ORDER BY[\s\S]*, n\.id ASC\s+LIMIT/);
     }
   });
@@ -85,11 +86,11 @@ describe("M3.2 filter ops — built-in fields", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "title", op: "eq", value: "hello" }],
       sorts: [], visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/n\.title = \$4/);
+    expect(mainQuery().sql).toMatch(/n\.title = \$5/);
     expect(mainQuery().params).toContain("hello");
   });
 
@@ -97,11 +98,11 @@ describe("M3.2 filter ops — built-in fields", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "title", op: "contains", value: "foo" }],
       sorts: [], visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/n\.title::text ILIKE \$4/);
+    expect(mainQuery().sql).toMatch(/n\.title::text ILIKE \$5/);
     expect(mainQuery().params).toContain("%foo%");
   });
 
@@ -109,7 +110,7 @@ describe("M3.2 filter ops — built-in fields", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "title", op: "empty" }],
       sorts: [], visibleFields: [],
     });
@@ -122,22 +123,22 @@ describe("M3.2 filter ops — attribute fields", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "priority", op: "eq", value: "high" }],
       sorts: [], visibleFields: [],
     });
     const sql = mainQuery().sql;
     expect(sql).toMatch(/EXISTS .*node_attributes na/s);
-    expect(sql).toMatch(/na\.key = \$4[\s\S]*na\.value = \$5/);
+    expect(sql).toMatch(/na\.key = \$5[\s\S]*na\.value = \$6/);
     // L1: tag-id slot now holds the {tagId + descendants} array.
-    expect(mainQuery().params).toEqual(["ws-1", ["tag-1"], ["allow-1"], "priority", "high", 201, 0]);
+    expect(mainQuery().params).toEqual(["ws-1", ["tag-1"], "", ["allow-1"], "priority", "high", 201, 0]);
   });
 
   it("ne → NOT EXISTS subquery (missing attribute counts as ne)", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "status", op: "ne", value: "doing" }],
       sorts: [], visibleFields: [],
     });
@@ -148,7 +149,7 @@ describe("M3.2 filter ops — attribute fields", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "due", op: "nempty" }],
       sorts: [], visibleFields: [],
     });
@@ -164,7 +165,7 @@ describe("M3.2 filter ops — attribute fields", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "rating", op: "gte", value: "5" }],
       sorts: [], visibleFields: [],
     });
@@ -172,21 +173,21 @@ describe("M3.2 filter ops — attribute fields", () => {
     expect(sql).toMatch(/EXISTS .*node_attributes na/s);
     // The bound param is cast text→numeric (($5::text)::numeric) so a value
     // arriving as any pg type normalises before the numeric compare.
-    expect(sql).toMatch(/value_type = 'number'[\s\S]*?na\.value::numeric END\) >= \(\$5::text\)::numeric/);
+    expect(sql).toMatch(/value_type = 'number'[\s\S]*?na\.value::numeric END\) >= \(\$6::text\)::numeric/);
     expect(sql).not.toMatch(/value_type = 'date'/); // no OR'd date arm
-    expect(mainQuery().params).toEqual(["ws-1", ["tag-1"], ["allow-1"], "rating", "5", 201, 0]);
+    expect(mainQuery().params).toEqual(["ws-1", ["tag-1"], "", ["allow-1"], "rating", "5", 201, 0]);
   });
 
-  it("gte with a date value → date arm ONLY (single typed cast)", async () => {
+  it("gte with a date-time value → date arm ONLY (single typed cast)", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
-      filters: [{ field: "due", op: "gte", value: "2020-01-01" }],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
+      filters: [{ field: "due", op: "gte", value: "2020-01-01T00:00Z" }],
       sorts: [], visibleFields: [],
     });
     const sql = mainQuery().sql;
-    expect(sql).toMatch(/value_type = 'date'[\s\S]*?THEN na\.value::timestamptz END\) >= \(\$5::text\)::timestamptz/);
+    expect(sql).toMatch(/value_type = 'date'[\s\S]*?THEN na\.value::timestamptz END\) >= \(\$6::text\)::timestamptz/);
     expect(sql).not.toMatch(/value_type = 'number'/); // no OR'd number arm
   });
 
@@ -194,47 +195,72 @@ describe("M3.2 filter ops — attribute fields", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "rating", op: "lt", value: "3" }],
       sorts: [], visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/na\.value::numeric END\) < \(\$5::text\)::numeric/);
+    expect(mainQuery().sql).toMatch(/na\.value::numeric END\) < \(\$6::text\)::numeric/);
   });
 });
 
 describe("M3.2 range ops — built-in fields", () => {
-  it("gt on date column casts the param to timestamptz", async () => {
+  it("gt on date column with a date-time casts the param to timestamptz", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
-      filters: [{ field: "created_at", op: "gt", value: "2026-01-01" }],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
+      filters: [{ field: "created_at", op: "gt", value: "2026-01-01T08:00Z" }],
       sorts: [], visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/n\.created_at > \$4::timestamptz/);
-    expect(mainQuery().params).toContain("2026-01-01");
+    expect(mainQuery().sql).toMatch(/n\.created_at > \$5::timestamptz/);
+    expect(mainQuery().params).toContain("2026-01-01T08:00Z");
+  });
+
+  it("a bare date is a workspace day: eq is [its start, the next day's start) on the column itself", async () => {
+    primeDescendants();
+    resultQueue.push({ rows: [], rowCount: 0 });
+    await executeView({
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
+      filters: [{ field: "updated_at", op: "eq", value: "2026-11-14" }],
+      sorts: [], visibleFields: [],
+    });
+    // The workspace clock in this file is the default (UTC, day starts at 0): the bounds are the two midnights.
+    expect(mainQuery().sql).toMatch(/\(n\.updated_at >= \$5::timestamptz AND n\.updated_at < \$6::timestamptz\)/);
+    expect(mainQuery().params.slice(4, 6)).toEqual(["2026-11-14T00:00:00.000Z", "2026-11-15T00:00:00.000Z"]);
+  });
+
+  it("a bare date against a date property compares workspace days, not instants", async () => {
+    primeDescendants();
+    resultQueue.push({ rows: [], rowCount: 0 });
+    await executeView({
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
+      filters: [{ field: "due", op: "lte", value: "2026-11-14" }],
+      sorts: [], visibleFields: [],
+    });
+    expect(mainQuery().sql).toMatch(/END END\) <= \(\$6::text\)::date/);
+    expect(mainQuery().sql).not.toMatch(/::timestamptz END\) <=/);
   });
 
   it("lte on sort_order (Manual order) compares the order key as text, by byte", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "sort_order", op: "lte", value: "10" }],
       sorts: [], visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/n\.order_key <= \$4(?!::)/);
+    expect(mainQuery().sql).toMatch(/n\.order_key <= \$5(?!::)/);
   });
 
   it("gte on text column (title) compares lexicographically, no cast", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "title", op: "gte", value: "m" }],
       sorts: [], visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/n\.title >= \$4(?!::)/);
+    expect(mainQuery().sql).toMatch(/n\.title >= \$5(?!::)/);
   });
 });
 
@@ -243,7 +269,7 @@ describe("M3.2 sorts", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [],
       sorts: [{ field: "updated_at", dir: "desc" }],
       visibleFields: [],
@@ -255,12 +281,12 @@ describe("M3.2 sorts", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [],
       sorts: [{ field: "rating", dir: "asc" }],
       visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/SELECT value FROM node_attributes na[\s\S]*?\.key = \$4[\s\S]*?ASC NULLS LAST/);
+    expect(mainQuery().sql).toMatch(/SELECT value FROM node_attributes na[\s\S]*?\.key = \$5[\s\S]*?ASC NULLS LAST/);
   });
 
   it("attribute sort casts number/date fields by value_type, not as text", async () => {
@@ -271,7 +297,7 @@ describe("M3.2 sorts", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [],
       sorts: [{ field: "rating", dir: "asc" }],
       visibleFields: [],
@@ -302,7 +328,7 @@ describe("M3.2 visible_fields hydration", () => {
     });
     // Attribute hydration: skipped because no attr fields requested.
     const result = await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [],
       visibleFields: ["title", "updated_at"],
     });
@@ -330,7 +356,7 @@ describe("M3.2 visible_fields hydration", () => {
       rowCount: 3,
     });
     const result = await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [],
       visibleFields: ["title", "status", "priority"],
     });
@@ -354,7 +380,7 @@ describe("M3.2 visible_fields hydration", () => {
     });
     resultQueue.push({ rows: [], rowCount: 0 });
     const result = await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [],
       visibleFields: ["nonexistent"],
     });
@@ -371,10 +397,10 @@ describe("M3.2 limit", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/LIMIT \$4 OFFSET \$5/);
+    expect(mainQuery().sql).toMatch(/LIMIT \$5 OFFSET \$6/);
     expect(tail()).toEqual([201, 0]);
   });
 
@@ -382,7 +408,7 @@ describe("M3.2 limit", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [],
       limit: 9999,
     });
@@ -393,7 +419,7 @@ describe("M3.2 limit", () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
     await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [], limit: -5, offset: -2.5,
     });
     expect(tail()).toEqual([2, 0]);
@@ -404,7 +430,7 @@ describe("M3.2 limit", () => {
     // 3 base rows for a limit of 2 → one is the probe.
     resultQueue.push({ rows: [{ id: "a", total: "7" }, { id: "b", total: "7" }, { id: "c", total: "7" }], rowCount: 3 });
     const r = await executeView({
-      workspaceId: "ws-1", tagId: "tag-1", readableIds: ["allow-1"],
+      workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [], limit: 2, offset: 4,
     });
     expect(r.next).toBe(6);

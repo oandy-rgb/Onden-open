@@ -136,6 +136,9 @@ const FEATURES = [
   // the month, the narrow week held upright and sideways; and a planned block dragged, stretched and keyed on the grid.
   ["tasksCalendar.mjs", "desktop"], ["tasksCalendar.mjs", "tablet"], ["tasksCalendar.mjs", "phone"],
   ["timelineDrag.mjs"], ["timelineDrag.mjs", "mobile-chrome"],
+  // 記一筆 with nothing but a link (desktop and a tablet window): the worker refuses a bookmark, so one ordinary note keeps the link;
+  // the 建立 menu has no 書籤.
+  ["captureLinkBookmark.mjs"],
   // A 70-card board panned, zoomed to titles only and back, a card selected and cleared. It prints frame times and
   // judges none of them, but it fails when the board cannot be built or driven, so it runs here to keep it working.
   ["bigBoardPerf.mjs"],

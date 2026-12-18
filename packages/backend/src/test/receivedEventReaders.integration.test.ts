@@ -71,7 +71,7 @@ import { localDayId } from "../localDay.js";
 import { sha256Hex } from "../utils.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, exchange, peerOf, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, nodeIdOf, peerOf, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
@@ -88,7 +88,7 @@ const T = {
   runs: "an AI's save taken by bundle is no agent run here and is not undone here",
   head: "a received event moves the workspace's event head as a local one does",
   edits: "History's day lists, the day lens, a note's last edit and an AI's statistics count a received save as an edit by who wrote it",
-  versions: "a received save of a note with versions is not in its version list here; it is in the note's event list",
+  versions: "a received save of a note with versions mints no version here: the version its origin minted is in the list once, as its origin recorded it; the save is in the note's event list",
   pointInTime: "the workspace at a moment counts a change made on another device at the time it was written, and going back to that moment leaves it",
   blobs: "a received save's text stays while its event names it",
   base: "a save made here after a received one records the received text as its base",
@@ -451,13 +451,26 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
     }, 120_000);
 
     it(T.versions, async () => {
+      const aiVersionSql = `SELECT version_key AS k, recorded_by AS by FROM note_versions WHERE note_id = $1 AND unit = 'body' AND content_hash = $2`;
+      const onA = await onNode(a.node, async () => (await q<{ k: string; by: string }>(aiVersionSql, [edited, sha256Hex("after the AI\n")])).rows);
+      const aId = await nodeIdOf(a);
       await onNode(b.node, async () => {
+        // History batch 4 carries a note's versions in the change bundle: the AI's save minted its version on A, and B holds THAT version, once, as A
+        // recorded it (its key, made on another device, by the AI). Taking the save made no version of B's own (the bundle stands the version triggers aside), so the
+        // text is in the list exactly once, and the received EVENT is still no version (its id is no version's key).
         const versions = await listNoteVersions(b.ws, b.owner, edited, { raw: true });
-        expect(versions?.map((v) => v.markdown), "the received save is no version here (history batch 4)").not.toContain("after the AI\n");
+        const aiVersions = versions?.filter((v) => v.markdown === "after the AI\n") ?? [];
+        // by an AI, named by its kind only: the version carries no AI's id (bodyEvents.ts AUTHOR_REF_SQL, proposal §2.3), and B holds no event it was recorded with
+        expect(aiVersions.map((v) => [v.on_another_device, v.actor_type, v.actor_name]), "the AI's version, once, from A").toEqual([[true, "ai_agent", null]]);
+        const onB = (await q<{ k: string; by: string }>(aiVersionSql, [edited, sha256Hex("after the AI\n")])).rows;
+        expect(onA.map((v) => v.by), "minted on A").toEqual([aId]);
+        expect(onB, "B holds A's version as A recorded it, and none of its own").toEqual(onA);
+        expect(aiVersions.map((v) => v.id)).toEqual(onA.map((v) => v.k));
         const recent = (await recentVersions(b.owner, b.ws, { limit: 50, offset: 0 })).rows as Array<{ node_id: string; id: unknown }>;
         expect(recent.filter((r) => r.node_id === edited).map((r) => String(r.id)), "a version, not the received save").not.toContain(aiSave.id);
-        const rows = await listBodyHistoryRows(b.owner, b.ws, edited);
-        expect(JSON.stringify(rows)).not.toContain("after the AI");
+        const rows = (await listBodyHistoryRows(b.owner, b.ws, edited)) as Array<{ id: unknown }>;
+        expect(rows.map((r) => String(r.id)), "the version heads list A's version, not the received save").not.toContain(aiSave.id);
+        expect(rows.filter((r) => String(r.id) === onA[0]!.k), "A's version among the heads, once").toHaveLength(1);
         // a note without versions: the received save is listed, at the time it was written
         const near = (at: unknown) => Math.abs(new Date(at as string).getTime() - systemWritten) < 1000;
         const saves = await listNoteVersions(b.ws, b.owner, system, { raw: true });

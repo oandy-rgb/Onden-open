@@ -233,6 +233,13 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   （降下閘門、顯示本機副本，重連再同步），chunk 是「失敗也算 ready、用到時再重試」。slim 是**逾時**失敗時不再改下載更大的完整版
   （慢但正常的連線只會再等一個期限）；其他失敗（連不上）且沒有本機副本才退到完整版。slim 畫好後背景補的完整版沒有期限（沒人在等它）。
   取捨：大型本機副本但沒游標、或沒副本而網路很慢的開機，15 秒後變成離線開機，重連才補齊。
+  開機之後打開的畫面在等的讀取也用同一個期限（`lib/data/reads.ts` 的 `timely`）：筆記本身、視角清單與視角的列、空間、版本、段落、屬性與手寫，
+  以及 `refreshMeta`（`?nodes=none`）。逾時＝連不到，各自原本的離線路徑接手。視角清單（分頁與白板分頁）每次伺服器回答就存進本機副本
+  （`sync_state` 的 `views:<kind>:<id>`，經 `loadKeptList`／`storeKeptList`，空間清單在 Worker 裡也走這兩個），頁面第一次讀某個擁有者的視角時先畫存著的，同時照常問伺服器。
+  取捨：存著的清單在伺服器回答前沿用上次的狀態，別台已刪掉的分頁，離線打開時會先看到，伺服器回答後才消失。
+  另一個取捨：卡片、表格的列（`views.exec`）與版本列表（`versions`）也套這個期限，伺服器只是慢（很大的表格視角、很長的歷史）、
+  超過 15 秒才回答時，現在會先顯示查詢失敗，不再一直等；伺服器每次都要超過 15 秒的視角或歷史，重新打開或重試也一樣會逾時，在伺服器變快之前打不開。
+  Service Worker 對 App 的頁面（`/`）也有等待期限（`public/sw.js` 的 `NETWORK_WAIT_MS`，4 秒，和靜態檔同一個），網路沒回答就用快取的外殼。
   所有開機畫面由 `BootWatchdog` 包住：12 秒沒換畫面就出現「重新載入」卡，發現頁面太舊（協定或 `X-Onden-Build`）會自動重新載入一次
   （`reloadOnceForNewVersion`，和 stale chunk 共用每個版本一次的標記，但伺服器的回應本身就是新版證據，不做檔案探測）。
 - **伺服器時間與頭位置。** bootstrap 帶 `server_time`（讀取交易的開始時間），白板鏡像修剪只用它；沒有就不修剪。
@@ -372,7 +379,13 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **單一判斷**：`writeErrors.isServerUnreachable` → `sync()` 的 `SyncResult.unreachable` → `syncEngine.serverNotReached`。開機（`runBoot`）與恢復連線（`reconnect`）都問這一個；離線的動作（`stayOffline`：標離線＋降遮罩）也是同一個。不另寫第二份。
 - **不放鬆**：沒有本機副本（`runsWithoutLocalCopy()`：`none` 或 `unresponsive`）的裝置連不到時仍停在遮罩後；`accessRevoked` 先判斷、不當離線；伺服器有回答時的檢查一字未動。
 - **現況**：重新核對的路徑——`reconnect()`（瀏覽器 `online`、伺服器更新後的 `protocolGate`、連不到後的重試）改用這條規則。SSE 成員資格通知（`membershipChanged`／`sync()` 的 `syncDirty` 重跑）是伺服器剛說過成員資格變了，連不到時維持遮罩（明確訊號，不是「連不到」）。
-- 測試：`src/test/properties/connectionLiveness.property.test.ts`（隨機序列含「恢復網路但伺服器不通」、開機與恢復連線參數化對照）、`src/test/serverUnreachable.test.ts`。
+- **恢復連線先確認伺服器在，才升遮罩（2026-12-06，平板實測）**：Wi-Fi 關掉但 VPN 還連著時，瀏覽器說在線，請求卻一直掛著；
+  `reconnect()` 以前一開始就升遮罩，等滿讀取期限（15 秒）才降，5 秒後重試又升，「正在確認工作區資料…」每約 20 秒擋住整個 App。
+  現在 `reconnect()` 先用同一個期限（`readWithDeadline`）問一次 `/api/me`：沒回答（連不到、只有閘道、逾時）就和
+  「這一輪連不到」同一個結局（`stayedOffline`），不升遮罩；有任何回答（含拒絕）才升遮罩、送佇列、同步，之後照舊。
+  取捨：回答之前畫面上仍是上次確認過的副本（和離線時一樣），伺服器一回答就升遮罩。開機仍在第一次畫之前升遮罩（快取的內容不在核對前露出），
+  連不到時最多等一個讀取期限才降。測試：`src/test/useAppDataSync.test.tsx`「a network that never answers…」。
+- 測試：`src/test/properties/connectionLiveness.property.test.ts`（隨機序列含「恢復網路但伺服器不通」、開機與恢復連線參數化對照，對照時間在讀取期限之後）、`src/test/serverUnreachable.test.ts`。
 - **協定閘門擋下的同步也算「沒問到」（2026-11-24 正式站）**：頁面和伺服器的同步協定不同時（`lib/protocolGate.ts`），同步請求根本不離開頁面，伺服器沒有回答任何事。`sync()` 在閘門關著時失敗，結果帶 `heldForUpdate`，`serverNotReached` 把它和連不到一樣看待：開機直接用本機副本、降遮罩、寫入進佇列，畫面上的「有新版，重新載入」是出口。`connectivity.ts` 在閘門關著時不排 5 秒重試（每次重試都會把狀態短暫切成連線、再升一次遮罩，畫面上列空間的元件又各問一次 `/api/spaces`）；閘門自己的變化（伺服器更新後 `onProtocolBlockChange(null)`）才開始下一次。頁面太舊時只等重新載入。測試：`src/test/firstOpenAfterUpdate.test.tsx`、`e2e/fullstack/firstOpenOfDay.spec.ts`。
 
 ## 晚到的回應不蓋掉已確認的保存：事件位置與水位（2026-11-16，取代 #1753 的 `updated_at` 規則；#1794 審查後定案）

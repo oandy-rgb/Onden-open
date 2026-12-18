@@ -14,6 +14,8 @@
 //   2 狀態行：docs/ 底下（archive、pr-assets、screenshots、agents/mistakes 除外：一筆一檔，日期在標題）每份 .md 檔頭有
 //     `> 狀態：現行`／提案／已被取代／歷史紀錄；已被取代要指向取代它的文件。現行文件要嘛宣告「涵蓋」，
 //     要嘛登記在 baseline 的 noCoverage（只准減少：新的現行文件一律要宣告涵蓋）。
+//   2a 已被取代：狀態行至少一個連結指向存在、狀態是現行的文件（checkReplacements）。
+//   2b 主題：`> 主題：<名稱>` 同一名稱只能一份現行文件；`> 主題：<名稱>（以 [x](路徑) 為準）` 要連到那一份（checkTopics）。
 //   3 提案：`> 完成後：<文件路徑或「歸檔」>` 指向的文件須存在；`--report` 列出「最後一次被 commit 改動」超過 60 天的提案
 //     （沒有 git 歷史才退回檔頭／檔名日期）。只有提案會過期；現行文件沒有日曆期限，由「涵蓋」在程式變動時觸發。
 //   4 程式碼引用（只查狀態為現行的文件、各 AGENTS.md、packages 裡的 README）：行內程式碼裡長得像 repo 路徑的
@@ -65,7 +67,18 @@ export function parseHead(text) {
   const covers = none ? [] : coverLine.split(/[,，、]/).map((s) => s.trim().replace(/^`|`$/g, "")).filter(Boolean);
   // 由資料檔產生的文件（`<!-- 由 npm run … 產生 -->`）按定義與資料一致，不需要人來「最後確認」。
   const generated = /^<!-- 由 .*產生/m.test(headText);
-  return { status, statusLine, generated, confirmed: statusLine?.match(CONFIRMED)?.[1] ?? null, after: field("完成後"), covers, coversNothing, headText };
+  return { status, statusLine, generated, confirmed: statusLine?.match(CONFIRMED)?.[1] ?? null, after: field("完成後"), covers, coversNothing, topic: parseTopic(field("主題")), headText };
+}
+
+/**
+ * 「> 主題：<名稱>」：這份是那個主題的現行文件（同一主題只能有一份現行）。
+ * 「> 主題：<名稱>（以 [現行文件](路徑) 為準）」：部分過時、被取代或還是提案，主題由連到的那份負責。
+ */
+export function parseTopic(value) {
+  if (value === null) return null;
+  const m = value.match(/^(.+?)\s*[（(]\s*以\s*(.+?)\s*為準\s*[）)]\s*$/);
+  const name = (m ? m[1] : value).trim();
+  return { name, deferTo: m ? m[2] : null };
 }
 
 // ---- 檔案清單 ----
@@ -123,6 +136,64 @@ export function checkStatus(root, f, head, files) {
       const target = head.after.replace(/^`|`$/g, "").replace(/^\[[^\]]*\]\(([^)]*)\)$/, "$1");
       if (!files.has(target) && !existsSync(join(root, target))) problem(`完成後 指向不存在的文件 -> ${target}`);
     }
+  }
+  return out;
+}
+
+/** 一行裡的文件指向：Markdown 連結（相對這份文件）與行內 `….md`（docs/、packages/ 開頭的相對 repo 根目錄，其他相對這份文件）。 */
+export function docTargets(f, line) {
+  const out = [];
+  for (const m of line.matchAll(/\]\(\s*<?([^)\s>#]+)[^)]*\)/g)) if (!/^(https?:|mailto:)/.test(m[1])) out.push(join(dirname(f), m[1]));
+  for (const m of line.matchAll(/`([^`\s]+\.md)`/g)) out.push(/^(docs|packages)\//.test(m[1]) ? m[1] : join(dirname(f), m[1]));
+  return out.map((p) => p.replace(/\\/g, "/"));
+}
+
+/** 不需要狀態行、永遠算現行的文件（各層 AGENTS.md、packages 裡的 README）。 */
+const alwaysCurrent = (f) => !needsStatusLine(f) && !f.startsWith("docs/") && (/(^|\/)AGENTS\.md$/.test(f) || /^packages\/.*README\.md$/.test(f));
+const isCurrent = (heads, f) => heads.get(f)?.status === "現行" || (heads.has(f) && alwaysCurrent(f));
+
+/**
+ * (a) 已被取代的文件：狀態行至少有一個指向存在、而且是現行的文件。
+ * 只連到另一份提案或另一份被取代的文件，讀者會一路被帶到一份沒人照著做的文件。
+ */
+export function checkReplacements(root, heads) {
+  const out = [];
+  for (const [f, head] of heads) {
+    if (!needsStatusLine(f) || head.status !== "已被取代") continue;
+    const targets = docTargets(f, head.statusLine ?? "");
+    if (!targets.length) {
+      // 完全沒有連結或 `路徑`：checkStatus 已經報了；有行內程式碼卻沒有一份 .md（`ds_ops`）不算指向文件。
+      if (/\]\(|`[^`]+`/.test(head.statusLine ?? "")) out.push({ f, line: 1, message: "已被取代 的狀態行要連到取代它的現行文件（.md 的連結或 `路徑`）；行內的程式名稱不算" });
+      continue;
+    }
+    if (targets.some((t) => isCurrent(heads, t))) continue;
+    const shown = targets.map((t) => `${t}（${heads.has(t) ? `狀態：${heads.get(t).status ?? "無"}` : "不存在"}）`).join("、");
+    out.push({ f, line: 1, message: `已被取代 要連到取代它的現行文件；狀態行指向的都不是 -> ${shown}` });
+  }
+  return out;
+}
+
+/**
+ * (b) 主題：同一個主題只能有一份現行文件宣告「> 主題：<名稱>」；
+ * 「（以 … 為準）」的文件要連到那個主題的那份現行文件。
+ */
+export function checkTopics(root, heads) {
+  const out = [];
+  const owners = new Map();
+  for (const [f, head] of heads) {
+    if (!head.topic || head.topic.deferTo || head.status !== "現行") continue;
+    owners.set(head.topic.name, [...(owners.get(head.topic.name) ?? []), f]);
+  }
+  for (const [name, fs] of owners) {
+    if (fs.length > 1) for (const f of fs) out.push({ f, line: 1, message: `主題「${name}」有 ${fs.length} 份現行文件（${fs.join("、")}）；只留一份，其他改成「> 主題：${name}（以 [現行文件](路徑) 為準）」或改狀態` });
+  }
+  for (const [f, head] of heads) {
+    if (!head.topic) continue;
+    if (!head.topic.name) { out.push({ f, line: 1, message: "「> 主題：」後面要寫主題名稱" }); continue; }
+    if (!head.topic.deferTo) continue;
+    const targets = docTargets(f, head.topic.deferTo);
+    const ok = targets.some((t) => heads.get(t)?.status === "現行" && heads.get(t)?.topic?.name === head.topic.name && !heads.get(t)?.topic?.deferTo);
+    if (!ok) out.push({ f, line: 1, message: `「以 … 為準」要連到主題「${head.topic.name}」的那份現行文件（它自己宣告 "> 主題：${head.topic.name}"）-> ${targets.join("、") || "沒有連結"}` });
   }
   return out;
 }
@@ -450,11 +521,13 @@ export function checkDocs(root, { files = listFiles(root), baseline = {}, now = 
   const coversNothing = [];
   const add = (kind, f, list) => list.forEach((p) => problems[kind].push({ f, ...p }));
   const counts = { documents: mdFiles.length, codeRefDocuments: 0, byStatus: {} };
+  const heads = new Map();
 
   for (const f of mdFiles) {
     if (FROZEN.has(f)) continue;
     const text = readFileSync(join(root, f), "utf8");
     const head = parseHead(text);
+    heads.set(f, head);
     docs.push({ f, head, touched: head.status === "提案" ? lastTouched(root, f) : null });
     add("links", f, checkLinks(root, f, text));
     if (needsStatusLine(f)) { add("status", f, checkStatus(root, f, head, fileSet)); const k = head.status ?? "(無)"; counts.byStatus[k] = (counts.byStatus[k] ?? 0) + 1; }
@@ -473,6 +546,8 @@ export function checkDocs(root, { files = listFiles(root), baseline = {}, now = 
       } else add("codeRefs", f, found);
     }
   }
+  for (const p of checkReplacements(root, heads)) problems.status.push(p);
+  for (const p of checkTopics(root, heads)) problems.status.push(p);
   // 鏡像拿掉的文件（掃描報告、部署紀錄）在鏡像裡不存在是正常的，清單照舊留著（私人庫裡它們存在，照常檢查）。
   for (const f of Object.keys(exceptions)) if (!mdFiles.includes(f) && !isRemovedPath(removed, f)) problems.exceptions.push({ f, line: 1, message: `例外清單裡的文件不存在 -> 從 ${BASELINE_FILE} 刪掉` });
   for (const f of noCoverage) if (!mdFiles.includes(f) && !isRemovedPath(removed, f)) problems.exceptions.push({ f, line: 1, message: `noCoverage 裡的文件不存在 -> 從 ${BASELINE_FILE} 刪掉` });

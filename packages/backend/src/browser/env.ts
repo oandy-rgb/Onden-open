@@ -1,10 +1,10 @@
 // First import of the worker: the environment config.ts and db.ts read at import time.
 // ES modules evaluate in import order, so this must come before anything that imports db.ts.
 // (`process` is the build's stand-in object: packages/backend/browser-shims/globals.mjs.)
+import { randomBytes } from "node:crypto";
 import { setEnvironment } from "../config.js";
 
-const bytes = crypto.getRandomValues(new Uint8Array(32));
-const secret = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const secret = randomBytes(32).toString("hex"); // the browser build's node:crypto shim (browser-shims/crypto.mjs)
 
 setEnvironment({
   // Real sessions (the native-origin bypass is forced off in production). Nothing here is reachable from

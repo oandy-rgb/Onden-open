@@ -403,10 +403,10 @@ function mergeBootstrapMeta(prev: Bootstrap, meta: Bootstrap): { state: Bootstra
 /** Refresh what the sync delta does not carry (?nodes=none). An older server
  *  answers with the whole bootstrap instead (no nodes_omitted): left unused,
  *  as its capped full payload would replace a large mirror. Throws when the
- *  server cannot be reached, or with RefusedAnswer when it was read before a write this device knows. */
+ *  server cannot be reached or does not answer within the read deadline, or with RefusedAnswer when it was read before a write this device knows. */
 export async function refreshMeta(): Promise<void> {
   const mark = await canvasListMark();
-  const meta = await api<Bootstrap>("/api/bootstrap?nodes=none");
+  const meta = await readWithDeadline((signal) => api<Bootstrap>("/api/bootstrap?nodes=none", { signal }));
   assertBootstrapShape(meta);
   if (meta.nodes_omitted !== true) return;
   applyServerFeatures(meta.features);
@@ -1543,6 +1543,14 @@ export async function __resetSyncEngineForTests(): Promise<void> {
  *  attempt (the browser will not fire 'online' again when only the server
  *  was down). */
 export async function reconnect(): Promise<boolean> {
+  // Whether the server is there at all, before anything locks: on a network that never answers (Wi-Fi off with a VPN
+  // still up, so the browser says online) each attempt raised the gate, waited out the read deadline and lowered it
+  // again, and connectivity.ts tried again 5 s later — 「正在確認工作區資料…」 over the usable copy every ~20 s
+  // (2026-12-06, on a tablet). One light read under the read deadline first; not answered: still offline, the same
+  // outcome as a pass that could not reach it.
+  // Any answer, a refusal included, counts; no network, only a gateway (isServerUnreachable) or no answer in time does not.
+  const answers = await readWithDeadline((signal) => api("/api/me", { signal })).then(() => true, (error: unknown) => !isServerUnreachable(error));
+  if (!answers) return stayedOffline({ ok: false, unreachable: true });
   // We just left offline mode, where the gate is deliberately lowered so
   // cached work remains usable. Until reconnect sync proves membership is
   // current, that cache may contain rows revoked while we were away.
@@ -1582,12 +1590,16 @@ export async function reconnect(): Promise<boolean> {
   // Removed from the workspace while this ran (lib/accessRevoked.ts): the server answered and refused on purpose, which is
   // not "offline"; forgetWorkspace already lowered the gate and the notice replaces the app. connectivity.ts asks no more.
   if (getAppState().accessRevoked) return false;
-  // The server could not be reached (boot's rule, serverNotReached): offline, the cached copy readable and writable (writes
-  // queue), the gate down; connectivity.ts asks again after its back-off. Only with a copy on this device: without one there is
-  // nothing to show, and a device that never verified this account stays behind the gate.
-  // The server DID answer but the check did not confirm (a refusal, a membership that kept changing): fail-closed, the gate
-  // stays up while the browser is online. When the browser itself went offline during this sync, wentOffline() already lowered
-  // it (cached work stays usable; membership re-checks on the next reconnect).
+  return stayedOffline(res);
+}
+
+/** A reconnect that did not confirm. The server could not be reached (boot's rule, serverNotReached): offline, the cached
+ *  copy readable and writable (writes queue), the gate down; connectivity.ts asks again after its back-off. Only with a copy
+ *  on this device: without one there is nothing to show, and a device that never verified this account stays behind the gate.
+ *  The server DID answer but the check did not confirm (a refusal, a membership that kept changing): fail-closed, the gate
+ *  stays up while the browser is online. When the browser itself went offline during this sync, wentOffline() already lowered
+ *  it (cached work stays usable; membership re-checks on the next reconnect). */
+function stayedOffline(res: SyncResult): false {
   if (serverNotReached(res) && !runsWithoutLocalCopy()) stayOffline();
   else { setMembershipGated(isBrowserOnline()); setOnline(false); }
   return false;

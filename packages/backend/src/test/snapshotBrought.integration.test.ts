@@ -26,7 +26,7 @@ import { readChangeBundle } from "../services/stampedBundle.js";
 import { snapshotSourceNode } from "../services/stampedSnapshot.js";
 import { withActorReadSnapshot } from "../services/actorReadSnapshot.js";
 import { abandonJoin, applyJoinPage, finishJoin, startJoin } from "../services/stampedJoin.js";
-import { bundleOf, haveOfAll, readHave } from "../spine/stampedBundle.js";
+import { HISTORY_LABEL, bundleOf, haveOfAll, readHave } from "../spine/stampedBundle.js";
 import { admitSyncNode, applyChangeBundle } from "../spine/stampedImport.js";
 import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 import type { StampedPage } from "../spine/snapshotSql.js";
@@ -78,6 +78,9 @@ async function haveWithout(p: Peer, origin: string): Promise<Record<string, Reco
   const have = await onNode(p.node, () => readHave(p.ws));
   return Object.fromEntries(Object.entries(have).map(([label, of]) => [label, Object.fromEntries(Object.entries(of).filter(([o]) => o !== origin))]));
 }
+/** A Have without the history label (a per-label view), and one origin's `have` without it: what a snapshot's `brought` may name. */
+const withoutHistory = (have: Record<string, Record<string, number>>) => Object.fromEntries(Object.entries(have).filter(([label]) => label !== HISTORY_LABEL));
+const withoutHistoryLabel = (have: Record<string, number>) => Object.fromEntries(Object.entries(have).filter(([label]) => label !== HISTORY_LABEL));
 /** The units (label, row, field) whose stamp or heads differ between two dumps. */
 function changedUnits(before: { stamps: string[]; heads: string[] }, after: { stamps: string[]; heads: string[] }): Set<string> {
   const unit = (r: string) => { const x = JSON.parse(r) as { table_name: string; row_key: string; field: string }; return `${x.table_name}|${x.row_key}|${x.field}`; };
@@ -201,10 +204,17 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     expect(await everyStamp(c)).toEqual(await everyStamp(a));
     await expectSame(a, c, "A and C after the join");
     // what C knows of every origin but itself is what A knew at the cut: A up to the cut in every label, B per label exactly as A held it (vouched by A, not a sender)
-    expect(await haveWithout(c, await nodeIdOf(c))).toEqual(await haveWithout(a, "-"));
+    // The history label (history batch 4, spine/stampedImport.ts markHistoryDone) is no row label: a snapshot's `brought` says how far its source held the ROWS of
+    // the other origins, never their versions, so C starts B's versions at 0 (the next bundle sends them again, storing only what is missing) and A's at the cut
+    const cHave = await haveWithout(c, await nodeIdOf(c)), aHave = await haveWithout(a, "-");
+    expect(withoutHistory(cHave)).toEqual(withoutHistory(aHave));
+    expect(cHave[HISTORY_LABEL]?.[bId] ?? 0, "B's versions: the snapshot vouches for none").toBe(0);
+    expect(Object.keys(cap.summary.brought), "brought names no history label").not.toContain(HISTORY_LABEL);
     expect((await originsOfNode(c)).map((o) => [o.origin, o.vouched_by])).toEqual([[aId, "snapshot"], [bId, aId]].sort(([x], [y]) => (x! < y! ? -1 : 1)));
-    expect((await originsOfNode(c)).find((o) => o.origin === aId)!.have).toEqual(haveOfAll(cap.summary.cut));
-    expect((await originsOfNode(c)).find((o) => o.origin === bId)!.have).toEqual((await originsOfNode(a)).find((o) => o.origin === bId)!.have);
+    const fromA = (await originsOfNode(c)).find((o) => o.origin === aId)!.have;
+    expect(withoutHistoryLabel(fromA)).toEqual(haveOfAll(cap.summary.cut));
+    expect(fromA[HISTORY_LABEL], "A's versions: held up to the cut once the history part is in").toBe(cap.summary.cut);
+    expect(withoutHistoryLabel((await originsOfNode(c)).find((o) => o.origin === bId)!.have)).toEqual(withoutHistoryLabel((await originsOfNode(a)).find((o) => o.origin === bId)!.have));
     // and a bundle from A to C right after the join carries nothing: C holds everything A holds; sending it all again stores nothing either
     const bundle = await bundleFor(a, c);
     expect(bundle.items).toEqual([]);
@@ -415,7 +425,8 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     await writeFor(b, makeRng(SEED + 46), 10, { weights: MIXED });
     const bundle = await bundleFor(b, a);
     const bId = await nodeIdOf(b);
-    const heldBefore = (await originsOfNode(a)).find((o) => o.origin === bId)!.have;
+    // what A holds of B's rows: the history label is left out, a snapshot's `brought` never names it (history batch 4, spine/stampedImport.ts markHistoryDone)
+    const heldBefore = withoutHistoryLabel((await originsOfNode(a)).find((o) => o.origin === bId)!.have);
     const concurrent = !needsSecondConnection; // a real Postgres: the reads run on other connections while the merge's transaction is open
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -435,9 +446,9 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
       const reading = capture(a.node, world, 12_000);
       setTimeout(() => release(), 1_000);
       const [read] = await Promise.all([reading, merge]);
-      return { cap: read, during: seen };
+      return { cap: read, during: withoutHistoryLabel(seen) };
     });
-    const heldNow = (await originsOfNode(a)).find((o) => o.origin === bId)!.have;
+    const heldNow = withoutHistoryLabel((await originsOfNode(a)).find((o) => o.origin === bId)!.have);
     expect(heldNow).not.toEqual(heldBefore);
     if (during) expect(during).toEqual(heldBefore);
     // all or nothing: what the snapshot says A holds of B is what A held before the merge, or after it, never a mix of the two

@@ -72,11 +72,11 @@ describe.skipIf(!isTestDb)("stored value types follow the governing field (D94, 
     }
     const readableIds = Object.values(ids);
     const over100 = async () => (await executeView({
-      workspaceId, tagId: book, sorts: [], visibleFields: ["pages"], readableIds,
+      workspaceId, tagId: book, sorts: [], visibleFields: ["pages"], actor, within: readableIds,
       filters: [{ field: "pages", op: "gt", value: "100" }],
     })).rows.map((r) => r.id).sort();
     const sorted = async () => (await executeView({
-      workspaceId, tagId: book, filters: [], visibleFields: ["pages"], readableIds,
+      workspaceId, tagId: book, filters: [], visibleFields: ["pages"], actor, within: readableIds,
       sorts: [{ field: "pages", dir: "asc" }],
     })).rows.map((r) => r.id);
     expect(await over100()).toEqual([]);
@@ -107,7 +107,7 @@ describe.skipIf(!isTestDb)("stored value types follow the governing field (D94, 
     await send(`/nodes/${id}/tags/${event}`, "PUT");
     expect(await typeOf(id, "when")).toBe("date");
     const { rows } = await executeView({
-      workspaceId, tagId: event, sorts: [], visibleFields: ["when"], readableIds: [id],
+      workspaceId, tagId: event, sorts: [], visibleFields: ["when"], actor, within: [id],
       filters: [{ field: "when", op: "gte", value: "2026-10-01" }],
     });
     expect(rows.map((r) => r.id)).toEqual([id]);
@@ -147,7 +147,7 @@ describe.skipIf(!isTestDb)("stored value types follow the governing field (D94, 
     expect(await typeOf(member, "pages")).toBe("number");
     expect(await typeOf(subMember, "pages")).toBe("number");
     const { rows } = await executeView({
-      workspaceId, tagId: target, sorts: [], visibleFields: ["pages"], readableIds: [member, subMember],
+      workspaceId, tagId: target, sorts: [], visibleFields: ["pages"], actor, within: [member, subMember],
       filters: [{ field: "pages", op: "gt", value: "100" }],
     });
     expect(rows.map((r) => r.id).sort()).toEqual([member, subMember].sort());

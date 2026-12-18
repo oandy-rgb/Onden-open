@@ -216,6 +216,8 @@ export async function taskRowsByIds(workspaceId: string, ids: string[]): Promise
   const r = await q<TaskRow>(
     `${TASK_ROW_SELECT}
       ${TASK_HOST_JOIN_SQL}
+      -- IN (SELECT unnest) hashes the id set once; = ANY($2) filtered per row
+      -- and was quadratic in the readable notes (1.9 s at 5.8k, 10 ms this way).
       WHERE t.workspace_id = $1 AND ${liveNodeSql("t")} AND t.id IN (SELECT unnest($2::uuid[]))
         AND ${TASK_HOST_LIVE_WHERE}
       ORDER BY t.created_at ASC`,
@@ -237,22 +239,8 @@ export function taskRowReadable(readable: ReadonlySet<string>, row: Pick<TaskRow
  *  that's the migration's payoff) and its host note when it has one (parity
  *  with the old `node_id = ANY(visible)` filter). */
 export async function taskRowsForBootstrap(workspaceId: string, visibleNodeIds: string[]): Promise<TaskRow[]> {
-  if (visibleNodeIds.length === 0) return [];
-  const r = await q<TaskRow>(
-    `${TASK_ROW_SELECT}
-      ${TASK_HOST_JOIN_SQL}
-      WHERE t.workspace_id = $1 AND ${liveNodeSql("t")}
-        AND ${TASK_HOST_LIVE_WHERE}
-        -- IN (SELECT unnest) hashes the id set once. As = ANY($2) it was a
-        -- per-row filter scanning the whole array: quadratic in the
-        -- workspace's readable notes (1.9 s at 5.8k, 10 ms this way). The
-        -- same holds for taskRowsByIds and taskNodeIdsAmong below/above.
-        AND t.id IN (SELECT unnest($2::uuid[]))
-        AND (${presentNoteIdSql("t.parent_id")} IS NULL OR t.parent_id IN (SELECT unnest($2::uuid[])))
-      ORDER BY t.created_at ASC`,
-    [workspaceId, visibleNodeIds],
-  );
-  return r.rows;
+  const visible = new Set(visibleNodeIds);
+  return (await taskRowsByIds(workspaceId, visibleNodeIds)).filter((row) => taskRowReadable(visible, row));
 }
 
 /** Which of `ids` are task nodes? Includes soft-deleted nodes on purpose —

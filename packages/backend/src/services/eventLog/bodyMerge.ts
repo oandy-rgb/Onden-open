@@ -34,6 +34,7 @@
 //     not a conflict; the insertion goes before or after them.
 
 import { fenceScanner } from "@onden/markdown";
+import { longestIncreasing } from "@onden/markdown/contract";
 import { diffRuns } from "./bodyPatch.js";
 
 export type BodyConflict = {
@@ -79,16 +80,8 @@ function anchoredRuns(a: string, b: string): Array<[-1 | 0 | 1, string]> {
     const j = inA.get(a[i]!) === 1 ? posInB.get(a[i]!) : undefined;
     if (j !== undefined) pairs.push([i, j]);
   }
-  const tails: number[] = []; // index into pairs of the smallest tail per length
-  const prev: number[] = new Array(pairs.length).fill(-1);
-  pairs.forEach(([, j], k) => {
-    let lo = 0, hi = tails.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (pairs[tails[mid]!]![1] < j) lo = mid + 1; else hi = mid; }
-    if (lo > 0) prev[k] = tails[lo - 1]!;
-    tails[lo] = k;
-  });
-  const anchors: Array<[number, number]> = [];
-  for (let k = tails.length ? tails[tails.length - 1]! : -1; k >= 0; k = prev[k]!) anchors.unshift(pairs[k]!);
+  const keep = longestIncreasing(pairs.map(([, j]) => j));
+  const anchors = pairs.filter((_, k) => keep.has(k));
   if (anchors.length === 0) return diffRuns(a, b);
   const runs: Array<[-1 | 0 | 1, string]> = [];
   let i = 0, j = 0;

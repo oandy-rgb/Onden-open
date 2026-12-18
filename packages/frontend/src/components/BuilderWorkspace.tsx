@@ -1,7 +1,6 @@
 import { confirmDialog } from "./ConfirmDialog";
 import { Suspense, useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { nodeOf } from "../lib/nodeIndex";
-import { openNoteColorDialog } from "./NoteColorDialog";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { useCardAudienceReview } from "../lib/cardAudienceGate";
 import { fontsPref } from "../lib/fontPrefs";
@@ -50,7 +49,6 @@ import { applyUrlRight, useKeepSplitPaneSynced } from "../lib/splitViewStore";
 import { SPLIT_RATIO_DEFAULT } from "../lib/splitView";
 import { QuoteToOther, SplitDivider, SplitDropHint, SplitPane } from "./splitView";
 import { useWorkspacePanes } from "../hooks/useWorkspacePanes";
-import AccessRevokedNotice from "./AccessRevokedNotice";
 import AppTopbar from "./AppTopbar";
 import GateTypingBuffer from "./GateTypingBuffer";
 import MembershipGate from "./MembershipGate";
@@ -68,6 +66,8 @@ import { isNote } from "@onden/markdown/contract";
 
 const BoardCardAudienceConfirm = lazyWithReload(() => import("./BoardCardAudienceConfirm"));
 const KnowledgeWorkspace = lazyWithReload(() => import("./KnowledgeWorkspace"));
+// Only after the server said this account was removed: the server is there, so the screen loads on use.
+const AccessRevokedNotice = lazyWithReload(() => import("./AccessRevokedNotice"));
 // The board's hooks (hooks/boardController): loaded right after the first paint, not in the boot JS.
 const BoardController = lazyWithReload(() => import("./BoardController"));
 const WorkspaceContextMenu = lazyWithReload(() => loadWorkspaceContextMenu());
@@ -273,7 +273,8 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     canvasAvailable: canvasImported && (lenses.hasChildren || lenses.hasBoard),
     refresh,
     openSettings: settings.openSettings,
-    openNoteColor: openNoteColorDialog,
+    // Only from the ⌘K palette's 「設定顏色」: the dialog loads on use.
+    openNoteColor: (nodeId: string) => { void import("./NoteColorDialog").then((m) => m.openNoteColorDialog(nodeId)); },
   });
 
   const dayWrites = useDayNoteWrites({ addTaskRaw: taskWriter.create, openDailyNote });
@@ -406,7 +407,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       {/* Until the launch has moved to where it lands, the screen stays the boot splash: nothing is drawn that
           the landing would cover a moment later (the membership gate, when up, is drawn over it). */}
       {!landed && <BootCover />}
-      {accessRevoked ? <AccessRevokedNotice /> : membershipGated && <MembershipGate onRetry={recheckWorkspace} />}
+      {accessRevoked ? <Suspense fallback={null}><AccessRevokedNotice /></Suspense> : membershipGated && <MembershipGate onRetry={recheckWorkspace} />}
       {!accessRevoked && <GateTypingBuffer active={membershipGated} />}
       <DeviceNotices />
       <FocusTopMark />

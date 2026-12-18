@@ -100,8 +100,12 @@
   `[[筆記名`（到 `]]` 或行尾）用 `reads.notes.search` 找到後放到那篇底下；一行含日期詞（`parseTaskInput`）且任務模組開著，建立獨立任務
   （`quickTaskFromReading`／`createQuickTask`，與任務的快速新增同一個對應）。找不到、解析失敗就照樣存成文字。
 - **不另寫第二套**：位置選擇＝`PlacePicker`（新增 `topLabel`，頂列叫「收件匣」）；移動＝`MoveToDialog`＋`nodeActions.assignToGroup`；
-  加標籤＝`TitleTagRow`；手寫／檔案／書籤＝`useNodeCreation.create` 的既有種類（照片與檔案同一個 `upload`）；「更多…」＝`CreateSheet`。
+  加標籤＝`TitleTagRow`；手寫／檔案＝`useNodeCreation.create` 的既有種類（照片與檔案同一個 `upload`）；「更多…」＝`CreateSheet`。
   建立之後在收件匣的捕捉再補上標籤與 `_captured`。
+- **只有一個網址＝書籤**（2026-12-06，issue #2476）：送出的內容只有一個 `http(s)` 網址（前後空白不算；判斷只有一份：`lib/share` 的 `bareHttpUrl`），
+  或是「分享 → Onden」只分享了網址（上面一行網頁標題不算，`SharedCapture.bookmarkUrl`）而且框裡沒改，在線時改用 `captureWriter.bookmark`（`POST /api/bookmark`），
+  再照同一個位置放好：收件匣標籤＋`_captured`，或 `noteWriter.patch` 移到選定的筆記／今天的日記底下。離線、請求失敗：照上面一般捕捉的路存，網址保留。
+  書籤已建好但放不到位置：不再建第二份，錯誤由 writer 回報，提示只寫「已儲存」。書籤不再是建立選單的一種。
 - **改名**：筆記頁上方原本叫「收件匣」的分頁其實是 AI 修改的待審清單，改叫「待審」（英文 Review queue），相關句子同步；「收件匣」只屬於捕捉。
 - **不搬舊資料**：以前記在日記底下的捕捉維持原樣，沒有 migration。
 

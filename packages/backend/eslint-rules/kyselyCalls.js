@@ -12,6 +12,10 @@ export const WRITE_CALLS = new Set(["insertInto", "updateTable", "deleteFrom", "
 export const READ_CALLS = new Set(["selectFrom", "innerJoin", "leftJoin", "rightJoin", "fullJoin", "crossJoin", "from"]);
 /** The tables whose reads need a read policy (require-read-gate.js: a subscription is a row of a space, a staged article is read through its source). */
 export const WATCHED_READ_TABLES = new Set(["content_nodes", "rss_staging", "rss_subscriptions"]);
+/** The tables that hold what a note says (its attributes, the stored texts of its versions, its arrows). A file that reads one is classified as a whole
+ *  (require-read-gate.js STORES / NOTE_DATA_COVERED, or a bucket of its own); a statement is not judged here: these rows are read by the id of a note the
+ *  caller already scoped, so no statement carries a scope of its own, and WATCHED_READ_TABLES (the per-statement check) stays what it was. */
+export const NOTE_DATA_TABLES = new Set(["node_attributes", "blobs", "note_versions", "node_edges"]);
 /** Calls that open or are the spine's own transaction: a write lexically inside one is atomic with its event. */
 export const SPINE_CALLS = new Set(["mutate", "mutatePersonal", "withEventTransaction", "createNote", "runCascade"]);
 /** Builders of a read scope in SQL (services/readPolicy.ts, spine/spaceAccess.ts, services/history/readableNotes.ts). */
@@ -89,6 +93,8 @@ export function kyselyCalls(source, file = "file.ts") {
 
 /** Does the file read one of the tables that need a read policy through the typed builder? (the twin of require-read-gate.js readsNodes' text search) */
 export const kyselyReadsWatchedTable = (source) => kyselyCalls(source).some((c) => c.kind === "read" && WATCHED_READ_TABLES.has(c.table));
+/** Does the file read one of the NOTE_DATA_TABLES through the typed builder? */
+export const kyselyReadsNoteData = (source) => kyselyCalls(source).some((c) => c.kind === "read" && NOTE_DATA_TABLES.has(c.table));
 /** Whether `source` reads `table` with the typed builder (selectFrom, a join, `from`). */
 export const kyselyReadsTable = (source, table) => kyselyCalls(source).some((c) => c.kind === "read" && c.table === table);
 

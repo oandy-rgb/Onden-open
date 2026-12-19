@@ -305,7 +305,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     const w = await world();
     const [d] = w.devices;
     await write(d!.peer, "Not sent", w.space);
-    delete process.env.ONDEN_PEER_TRANSPORT;
+    process.env.ONDEN_PEER_TRANSPORT = "0"; // explicitly off: unset now means on
     await refusedUnchanged(w, d!, "check:peer_transport_off", () => exchangeOf(w, d!));
     const codes = await onNode(w.centre.node, async () => Promise.all([
       codeOf(answerHave(d!.ctx, w.deps, { turn: null, next: newCode() })),

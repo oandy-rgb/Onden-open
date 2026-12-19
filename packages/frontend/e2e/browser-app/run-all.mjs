@@ -114,7 +114,7 @@ for (const script of chromiumRan ? ["handwritingTab.mjs"] : []) {
 const FEATURES = [
   ["boardMotion.mjs"], ["boardCardUrl.mjs"], ["boardPhoneFull.mjs"], ["caretClearOfBar.mjs"], ["deleteLineTask.mjs"], ["multilineTask.mjs"], ["multilineTask.mjs", "mobile-chrome"], ["caretClearOfBar.mjs", "tablet"], ["caretKeyboardMatrix.mjs"], ["caretClearOfBar.mjs", "ios"], ["caretClearOfBar.mjs", "tablet-desktop-site"], ["typeAtTheEnd.mjs"], ["tapBelowLastLine.mjs"], ["tapBelowLastBlock.mjs"], ["shortTypingLayout.mjs", "tablet"], ["shortTypingLayout.mjs", "mobile-chrome"], ["endRoomNoJump.mjs"], ["imageTap.mjs"], ["imageTap.mjs", "mobile-chrome"], ["expandedPaneFillsWindow.mjs"], ["expandedPaneFillsWindow.mjs", "mobile-chrome"],
   ["handwritingFillsHeight.mjs"], ["inkToolbarInView.mjs"], ["keyboardScrollNoJitter.mjs"], ["pageClipboard.mjs"], ["pageFrameMove.mjs"], ["saveSticker.mjs"], ["stickerPanel.mjs"],
-  ["listBackNoJump.mjs", "mobile-chrome"], ["partLinks.mjs"], ["pdfNoteText.mjs"], ["phoneBackList.mjs"], ["scrollJitter.mjs"],
+  ["listBackNoJump.mjs", "mobile-chrome"], ["partLinks.mjs"], ["linkHoverPreview.mjs"], ["pdfNoteText.mjs"], ["phoneBackList.mjs"], ["scrollJitter.mjs"],
   ["sidebarSpringOpen.mjs"], ["textStylePopover.mjs"], ["touchFocusCaret.mjs"], ["journalWrite.mjs", "tablet"], ["journalWrite.mjs", "phone"], ["touchSelection.mjs"],
   // Two fingers never zoom the whole window and interface labels are not selectable (the old root rule put back must zoom).
   ["noPageZoom.mjs"], ["noPageZoom.mjs", "mobile-chrome"],

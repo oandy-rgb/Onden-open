@@ -42,7 +42,7 @@ export default function FunctionsRow({ tag, online, canManage, fns, tree, openPa
           const source = fn.settings ? abilitySource(tree.tagsWithSelf, tag.id, id) : null;
           return (
             <span key={id} className="tag-fn-entry" data-function={id} title={t(description)}>
-              <Icon size={13} aria-hidden="true" />{t(title)}
+              <Icon size={16} aria-hidden="true" />{t(title)}
               {panel && (
                 <Pressable type="button" className="tag-function-quick" disabled={!online} onClick={() => onTogglePanel(id)}>
                   {t(openPanel === id ? panel.closeLabel : panel.openLabel)}
@@ -58,7 +58,7 @@ export default function FunctionsRow({ tag, online, canManage, fns, tree, openPa
         })}
         {dormant.map(({ id, title, Icon }) => (
           <span key={id} className="tag-fn-entry is-dormant" data-function={id}>
-            <Icon size={13} aria-hidden="true" />{t(title)}<span className="tag-fn-entry-note">{t("Not on yet")}</span>
+            <Icon size={16} aria-hidden="true" />{t(title)}<span className="tag-fn-entry-note">{t("Not on yet")}</span>
             {canManage && isOwner && (
               <Pressable type="button" className="tag-function-quick" disabled={!online || busy} onClick={() => onTurnOn(id)}>{t("Turn on")}</Pressable>
             )}

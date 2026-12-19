@@ -661,7 +661,7 @@ describe("what the property found (expected to fail until fixed)", () => {
   });
 
   // FINDING (fresh seed 17960149485551, shrunk): a reload in the middle of a link trail, then Back, Back, Forward shows another note than the stack names.
-  it.fails("FINDING trail-after-reload: Forward after a reload inside a link trail shows another note than the stack names", async () => {
+  it("trail-after-reload: Forward follows the entry after reloading inside a link trail", async () => {
     expect(await runCommands(false, [OpenSearchResult(0), FollowLink(1), Reload(), FollowLink(0), Back(), Back(), Forward()], true)).toEqual([]);
   });
 
@@ -671,8 +671,17 @@ describe("what the property found (expected to fail until fixed)", () => {
   });
 
   // FINDING (fresh seed, shrunk): a note removed by a sync while the trail holds it: Back, Forward shows the note, the stack names the list.
-  it.fails("FINDING note-removed-by-sync-in-trail: Forward after a sync removed a trail note shows another page than the stack names", async () => {
+  it("note-removed-by-sync-in-trail: Forward shows the list for a removed note", async () => {
     expect(await runCommands(false, [OpenNote(0), FollowLink(1), OpenNote(0), RemovedBySync(1), Back(), Forward(), OpenNote(0)], true)).toEqual([]);
+  });
+
+  it("Forward to a deleted note's Info entry keeps the next result in the editor", async () => {
+    expect(await runCommands(true, [OpenNote(0), OpenInfo(), OnScreenBack(), DeleteOpen(), Forward(), OpenSearchResult(0), OpenSheet(), Back()], true)).toEqual([]);
+  });
+
+  // Nightly seed 20261217: a removed search result leaves its list entry in browser history.
+  it.each([false, true])("delete-then-back-back-forward: Forward returns to the list after deleting the open note (phone: %s)", async (phone) => {
+    expect(await runCommands(phone, [OpenSearchResult(1), FollowLink(0), OpenSearchResult(1), OpenSearchResult(0), DeleteOpen(), Back(), Back(), Forward()], true)).toEqual([]);
   });
 
   // A link to the note that is already open is nothing: no entry for a page that shows the same address.

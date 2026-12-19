@@ -178,6 +178,14 @@ describe("css", () => {
     expect(rules(`@media (max-width: 700px) { a { color: var(--fg); } }`)).toEqual(["css-media-width"]);
     expect(rules(`@media (max-width: 600px) { a { color: var(--fg); } }`)).toEqual([]);
   });
+  it("reads @container width conditions the same way, under their own rule", () => {
+    expect(rules(`@container pane (max-width: 719px) { a { color: var(--fg); } }`)).toEqual(["css-container-width"]);
+    expect(rules(`@container (min-width: 480px) and (max-width: 560px) { a { color: var(--fg); } }`)).toEqual(["css-container-width", "css-container-width"]);
+    expect(rules(`@container pane (width > 1000px) { a { color: var(--fg); } }`)).toEqual(["css-container-width"]);
+    expect(rules(`@container pane (max-width: 900px) { a { color: var(--fg); } }`)).toEqual([]);
+    expect(rules(`.a { @container (max-width: 440px) { color: var(--fg); } }`)).toEqual(["css-container-width"]);
+    expect(rules(`@container style(--x: 1) { a { color: var(--fg); } }`)).toEqual([]);
+  });
 });
 
 // The look kinds (docs/agents/appearance-rules.md): each rule gets a sample that must fail and one that must pass, run through
@@ -251,6 +259,27 @@ describe("look kinds: spacing, type, border, opacity, motion, control height, wi
     expect(tsx(import_ + `const a = <Plus size="14" strokeWidth={2} />;`)).toEqual(["fe-icon-size", "fe-icon-stroke"]);
     expect(tsx(import_ + `const a = <Plus size={16} strokeWidth={1.5} />; const b = <Plus size={n} strokeWidth={w} />;`)).toEqual([]);
     expect(tsx(`const a = <Widget size={18} strokeWidth={2} />;`)).toEqual([]); // not an icon from lucide-react
+  });
+  it("icons that are not named from lucide-react: a component called ...Icon, a member .Icon, an alias of an icon, a LucideIcon-typed name; and every number of a ternary", () => {
+    const lucide = `import { Plus, ChevronUp, ChevronDown, type LucideIcon } from "lucide-react";\n`;
+    // a dynamic icon component is an icon by its name (Icon, ToolIcon, k.Icon, nav.notes.Icon), as the two files that pick it at run time have no import to read
+    expect(tsx(`const a = <Icon size={14} />;`)).toEqual(["fe-icon-size"]);
+    expect(tsx(`const a = <k.Icon size={13} />;`)).toEqual(["fe-icon-size"]);
+    expect(tsx(`const a = <nav.notes.Icon size={18} />;`)).toEqual(["fe-icon-size"]);
+    expect(tsx(`const a = <InkShapeIcon kind={k} size={15} />;`)).toEqual(["fe-icon-size"]);
+    expect(tsx(`const a = <Icon size={14} strokeWidth={2} />;`)).toEqual(["fe-icon-size", "fe-icon-stroke"]);
+    expect(tsx(`const a = <Icon size={16} />; const b = <k.Icon size={20} strokeWidth={1.5} />;`)).toEqual([]);
+    // a local name bound to icons: a ternary of them, and a destructured pair whose type says LucideIcon
+    expect(tsx(lucide + `const Chevron = open ? ChevronUp : ChevronDown; const a = <Chevron size={18} />;`)).toEqual(["fe-icon-size"]);
+    expect(tsx(lucide + `function S({ ends }: { ends: readonly [LucideIcon, LucideIcon] }) { const [Low, High] = ends; return <Low size={14} />; }`)).toEqual(["fe-icon-size"]);
+    expect(tsx(lucide + `const Chevron = open ? ChevronUp : ChevronDown; const a = <Chevron size={16} />;`)).toEqual([]);
+    // a number inside an expression counts; each branch is judged alone
+    expect(tsx(`const a = <Icon size={x ? 18 : 15} />;`)).toEqual(["fe-icon-size", "fe-icon-size"]);
+    expect(tsx(lucide + `const a = <Plus size={x ? 16 : 18} />;`)).toEqual(["fe-icon-size"]);
+    expect(tsx(`const a = <Icon size={x ? 16 : 20} />;`)).toEqual([]);
+    expect(tsx(`const a = <Icon size={x ? 16 : y} />; const b = <Icon size={n} />;`)).toEqual([]); // a variable is for the census
+    // not an icon: a name that is not an icon, whatever its size
+    expect(tsx(`const a = <Background size={1} />; const b = <Widget size={18} />; const c = <Avatar size={x ? 18 : 15} />;`)).toEqual([]);
   });
   it("every rule of the shared detector is a rule of the guard, has a baseline slot, and a catalog entry that says what to use", () => {
     for (const rule of SHARED_LOOK_CSS_RULES) expect(CSS_RULES as readonly string[]).toContain(rule);

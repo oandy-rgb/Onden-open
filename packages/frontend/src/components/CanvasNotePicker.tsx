@@ -71,7 +71,7 @@ export default function CanvasNotePicker({ canvasId, onAdd, onAdded, onClose }: 
         return <Pressable type="button" key={n.id} className="canvas-add-item" disabled={working}
           title={displayTitle(n.title)} onClick={() => void add(n.id)}>
           <span className="canvas-add-title">{displayTitle(n.title)}</span>
-          {elsewhere && <span className="canvas-add-space"><Icon size={11} aria-hidden="true" />{space ? spaceLabel(space) : t("Shared space")}</span>}
+          {elsewhere && <span className="canvas-add-space"><Icon size={12} aria-hidden="true" />{space ? spaceLabel(space) : t("Shared space")}</span>}
         </Pressable>;
       })}
     </div>

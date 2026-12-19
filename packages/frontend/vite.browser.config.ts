@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { appHeadPlugin } from "./src/appShell/vitePlugin";
@@ -29,14 +29,41 @@ const takeFromPublic = {
   },
 };
 
+// The first screen's code is asked for while the worker starts, not after it. BrowserAppShell mounts AppRoot only
+// once the worker answers (a second or more on a saved copy), so without this the page's files download one level at
+// a time behind that wait: AppRoot, then the workspace, then the editor. modulepreload fetches without running the
+// code (importing AppRoot early runs the sign-in client's first request before /api is bridged to the worker).
+const FIRST_SCREEN = /\/src\/(AppRoot|components\/(BuilderWorkspace|OverviewEditorHost|NodeInspector))\.tsx$/;
+const preloadFirstScreen: Plugin = {
+  name: "preload-first-screen",
+  transformIndexHtml: {
+    order: "post",
+    handler(html, context) {
+      const bundle = context.bundle;
+      if (!bundle) return html;
+      const files = new Set<string>();
+      const add = (fileName: string) => {
+        const chunk = bundle[fileName];
+        if (files.has(fileName) || chunk?.type !== "chunk") return;
+        files.add(fileName);
+        for (const dep of chunk.imports) add(dep);
+      };
+      for (const chunk of Object.values(bundle)) if (chunk.type === "chunk" && chunk.facadeModuleId && FIRST_SCREEN.test(chunk.facadeModuleId)) add(chunk.fileName);
+      // Not the entry's own files: the page's script tag already asks for them.
+      const links = [...files].filter((f) => !html.includes(f)).map((f) => `<link rel="modulepreload" crossorigin href="./${f}">`).join("");
+      return html.replace("</head>", `${links}</head>`);
+    },
+  },
+};
+
 export default defineConfig({
-  plugins: [appHeadPlugin("browser"), react(), tailwindcss(), takeFromPublic],
+  plugins: [appHeadPlugin("browser"), react(), tailwindcss(), takeFromPublic, preloadFirstScreen],
   publicDir: false,
   // Relative addresses: the folder can be served from any path (a preview address per pull request).
   base: "./",
   // The same aliases as astro.config.mjs: the packages are read from source. Subpath entries first (matched by prefix).
   resolve: { alias: [
-    ...["slug", "ink", "page-text", "page-images", "note-schedule", "note-pages", "note-split", "cite", "snippet", "media-enhance", "steps-enhance", "block-id", "task-parse", "contract"].map((sub) => ({
+    ...["slug", "ink", "page-text", "page-images", "note-schedule", "note-pages", "place", "note-split", "cite", "snippet", "media-enhance", "steps-enhance", "block-id", "task-parse", "contract"].map((sub) => ({
       find: `@onden/markdown/${sub}`,
       replacement: fileURLToPath(new URL(`../markdown/src/${{ "page-text": "pageText", "page-images": "pageImages", "note-schedule": "noteSchedule", "note-pages": "notePages", "note-split": "noteSplit", "media-enhance": "mediaEnhance", "steps-enhance": "stepsEnhance", "block-id": "blockId", "task-parse": "taskParse", contract: "sharedContract" }[sub] ?? sub}.ts`, import.meta.url)),
     })),

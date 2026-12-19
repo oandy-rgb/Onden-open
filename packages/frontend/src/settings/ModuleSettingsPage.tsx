@@ -92,7 +92,7 @@ export default function ModuleSettingsPage({ id, ctx }: { id: string; ctx: Setti
   return (
     <section className="settings-section settings-module-page" data-module={id}>
       <div className="module-page-head">
-        <Icon size={32} aria-hidden="true" className="module-page-icon" />
+        <Icon size={24} aria-hidden="true" className="module-page-icon" />
         <h4 className="settings-module-title">{name}</h4>
         <FeatureSwitch id={id} name={name} state={state} />
       </div>

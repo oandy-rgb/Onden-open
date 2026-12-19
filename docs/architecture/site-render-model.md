@@ -15,6 +15,7 @@ W38 開工前的「現況」（兩套渲染器、快照與即時資料混用）�
   先做 redaction（未發布的 wikilink 變成網站語言的佔位字：中文網站「（未公開）」、英文 "(private)"，`siteWords` 的 `privateText`；未發布的父層拿掉）。快照另帶 `redirects`。
   筆記嵌入的手寫圖跟著筆記凍結進快照（見〈嵌入的圖跟著筆記走〉）。
 - 即時資料只能**撤下**，不能新增或修改內容：服務出去的是「最近快照 − 下架」（`servedSite.ts loadServedSite`；下架判斷見下面的「拿下來的內容不會自己回來」）。
+- 文章的「最近發布紀錄」只列這篇連續在站期間的網站發布時間（含本次，最多二十次，不代表每次都有改字）。`carryReleaseDates(workspaceId, nodes)` 在發布交易裡從上一份快照延續日期，排除已下架的文章；比起每次讀取再翻查整站舊快照，這樣不會取回舊內文或私人編輯歷史。舊格式從最近一次起算。重新上架從新發布起算。這份日期清單不提供舊版全文或刪版操作。
   快照之後新發布的筆記、改過的正文與設定，等下一次發布才生效；沒有快照時網站是空的。
 - 同一份「快照 − 下架」是所有出口的來源：自架的 `/site/...`（`packages/frontend/src/pages/site/`，Astro SSR，讀 `GET /api/site`）、zip 匯出（`GET /api/export-static`）、外部靜態主機（`pagesPush.ts`，用 `loadServedSite`）、
   單篇匯出（`singleNoteHtml.ts`）。zip 與靜態主機存的是同一份已渲染的 HTML（`siteBundle.ts`）。

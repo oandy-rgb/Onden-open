@@ -9,7 +9,7 @@ import "./WhatsNewSetting.css";
 export default function WhatsNewSetting() {
   const t = useT();
   const locale = getLocale();
-  const { markAllSeen } = useUnseenChanges();
+  const { markAllSeen } = useUnseenChanges(CHANGES);
   useEffect(() => { markAllSeen(); }, [markAllSeen]);
   if (CHANGES.length === 0) return <p className="settings-hint">{t("Nothing to show yet.")}</p>;
   const days = [...new Set(CHANGES.map((change) => change.date))];

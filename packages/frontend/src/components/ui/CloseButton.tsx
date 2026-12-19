@@ -16,7 +16,7 @@ export function CloseButton({ label, size = "md", ...rest }: Props) {
   const t = useT();
   return (
     <Button variant="icon" size={size} aria-label={label ?? t("Close")} {...DISMISS_PROPS} {...rest}>
-      <X size={size === "sm" ? 16 : 18} aria-hidden="true" />
+      <X size={size === "sm" ? 16 : 20} aria-hidden="true" />
     </Button>
   );
 }

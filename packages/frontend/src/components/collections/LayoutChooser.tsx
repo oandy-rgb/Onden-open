@@ -62,7 +62,7 @@ export default function LayoutChooser({ choices, fields, ownerKind, busy, submit
         {choices.map((option) => (
           <li key={option.layout}>
             <Pressable type="button" className="cv-add-view-option" disabled={busy} onClick={() => pick(option)}>
-              <option.Icon size={15} aria-hidden="true" />{t(option.title)}
+              <option.Icon size={16} aria-hidden="true" />{t(option.title)}
               {option.present && <span className="cv-add-view-have">{t("Already here")}</span>}
             </Pressable>
           </li>

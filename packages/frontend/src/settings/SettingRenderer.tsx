@@ -55,7 +55,7 @@ function SliderRow({ label, ends, min, max, step, value, onChange, valueLabel }:
         {valueLabel && <span className="settings-slider-value">{valueLabel}</span>}
       </div>
       <div className="settings-row settings-row--slider">
-        <Low size={14} aria-hidden="true" className="settings-slider-end" />
+        <Low size={16} aria-hidden="true" className="settings-slider-end" />
         <RangeInput className="settings-slider" aria-label={label} min={min} max={max} step={step} value={value}
           onChange={(e) => onChange(Number(e.target.value))} />
         <High size={20} aria-hidden="true" className="settings-slider-end" />
@@ -165,7 +165,7 @@ function EnumRow({ def }: { def: Extract<SettingDef, { type: "enum" }> }) {
       <ChoiceCards label={t(def.label)} value={value}
         options={def.options.map((o) => {
           const Icon = control.cards[o.value];
-          return { value: o.value, label: t(o.label), sample: Icon && <Icon size={22} /> };
+          return { value: o.value, label: t(o.label), sample: Icon && <Icon size={20} /> };
         })}
         onChange={setValue} />
     );

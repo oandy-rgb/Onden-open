@@ -3,7 +3,7 @@
 // area, never be cut off, keep a short Chinese cell on one line — in the slides tab's big picture, its thumbnail
 // and the full-screen player, in all three themes.
 //   node e2e/browser-app/slideTables.mjs [chromium|mobile-chrome] [--shots <dir>]
-// mobile-chrome is a Pixel 5 size emulation, not a phone. Needs `npm run build:browser` first.
+// mobile-chrome is a Pixel 5 size emulation, not a phone. Needs `ONDEN_PEER_TRANSPORT=0 npm run build:browser` first.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

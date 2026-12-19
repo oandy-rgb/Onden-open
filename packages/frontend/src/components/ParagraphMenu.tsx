@@ -389,7 +389,7 @@ export function TagPicker({ popover, tags, functions, onPick, onImportModuleTag 
           {shownFunctions.length > 0 && <div className="paragraph-panel-heading">{t("Try a function")}</div>}
           {shownFunctions.map((row) => (
             <MenuItem key={row.fn.id} className="paragraph-fn-row" keepOpen onSelect={() => (row.off ? setPreview(row) : apply(row, row.tagName))}>
-              <row.Icon size={18} aria-hidden="true" />
+              <row.Icon size={16} aria-hidden="true" />
               <span className="paragraph-fn-text">
                 <span>{row.title}{row.off && <span className="paragraph-fn-off">{t("Not on yet")}</span>}</span>
                 <span className="paragraph-fn-desc">{row.description}</span>

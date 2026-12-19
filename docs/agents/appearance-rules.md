@@ -60,7 +60,7 @@
 | 陰影 `shadow` | 無、float、modal、sheet ＋ 狀態標記 | `fe-css-shadow`（只擋寫死，基準 0） | 33 個陰影／光圈／邊條 token |
 | 控制項高度 `control-height`（畫出來的） | 桌面 28、32；觸控 44 | `fe-css-control-height`：**11 條／10 檔**（2026-11-30 第十八批從 157 降下來；只看「選擇器像控制項」的 height／min-height，見 §五。剩下的是核取方塊與開關的圖形本身（14–22px，小於任何控制項高度）、色票與子白板按鈕的小方塊（18px）、手機底部列的項目（56px，刻意比觸控 44 高，等手機導覽列另外決定），以及與已發布網站共用的 `StepsFigure.css`） | 24、26、28、30、32、34、36、40、44、48… 都有 |
 | 觸控目標 `tap-target`（實際可點的大小） | 觸控螢幕（`pointer: coarse`）：可點的範圍寬與高**都** ≥ 44 | `scripts/tap-target-baseline.json`：只減不增（`npm run style:census -- --check-taps`，手動，需要瀏覽器） | 真機（業主的平板）：每個畫面 60–90% 的控制項不到 44 |
-| 圖示尺寸 `icon-size` | 12、16、20、24 | `fe-icon-size`：**0 處**（2026-11-30 第二十批從 336 降到 0，已轉嚴格模式；lucide 圖示的 `size={n}` 字面值不是這四個數字就失敗，沒有保留的例外；`size={n}` 是變數或運算式、沒寫 `size` 的預設 24 只能由普查看到，見 §五） | `size={n}` 15 種（13、14、15、16 就占約 380 處） |
+| 圖示尺寸 `icon-size` | 12、16、20、24 | `fe-icon-size`：**0 處**（2026-11-30 第二十批從 336 降到 0，已轉嚴格模式；圖示元素的 `size={n}` 字面值（含 `x ? 18 : 15` 每個分支）不是這四個數字就失敗，沒有保留的例外；圖示元素＝lucide 匯入的名字、名字以 `Icon` 結尾的元件（`<Icon>`、`<k.Icon>`、`<ToolIcon>`）、指到圖示的區域名字（`const Chevron = a ? B : C`、型別 `LucideIcon`）；`size={n}` 是變數、沒寫 `size` 的預設 24 只能由普查看到，見 §五。2026-11-30 補漏洞：舊偵測器只看 lucide 匯入的字面值，漏掉動態圖示與運算式，實際還有 35 處不在四個尺寸上，已全部歸位） | `size={n}` 15 種（13、14、15、16 就占約 380 處） |
 | 圖示線寬 `icon-stroke` | 1.5 | `fe-icon-stroke`：**0 處**（2026-11-30 第十七批清到 0，已轉嚴格模式；lucide 圖示的 `strokeWidth={n}` 不是 1.5 就失敗）；沒寫 `strokeWidth` 的預設 2 只能由普查看到 | 預設 2＋少數 1.5、3 |
 | 層級 `z-index` | 15 個命名層（§4.13） | `fe-css-z-index`（只擋寫死，基準 0） | 28 個 `--z-*` 名字（含 `--z-local-1..7`；2026-11-19 對過 main） |
 | 最大寬度 `max-width` | 320、400、560、640、720 | `fe-css-max-width`：**63 條／41 檔**（2026-11-30 第十七批從 82 降下來；所有 `max-width`，分不出是不是文字欄，見 §五。剩下的不是那五種：視窗邊距的 `calc(100vw - n)`、`calc(100% - n)`、`min(…ch, …vw)` 護欄；頭像名稱、麵包屑、標籤膠囊、縮圖、選單說明、空狀態文字等小元件的截斷寬度；`ch`／`em` 限制一行字數的說明；寬於 720 的外框〔860、56rem、48rem、1200、1320〕） | 53 種 |
@@ -68,6 +68,7 @@
 | 動畫時間 `transition-ms` | 120、200（0 即無動畫）；一種緩動 | `fe-css-duration`：**10 條／7 檔**；緩動 `fe-css-easing`：**11 條／8 檔**（2026-11-30 第十三批從 66、29 降下來；剩下的是刻意拉長的提示：找到的字閃一下 1.8 秒、手寫範圍標記 2.4 秒、新加的行亮 1 秒、畫布樹淡出前停 4.6 秒、登入遮罩延遲 1.5 秒出現、側欄彈開的進度線用等速，以及與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css`） | 原本 21 種時間；現在互動一律 `--onden-motion-fast`，面板與展開 `--ac-duration-panel`，緩動 `--onden-motion-ease` |
 | 焦點框 `focus-ring` | `--ac-focus-outline`：2px 實線，外距 2（會被裁切的列用內距 -2） | `fe-css-focus-ring`：**8 條／4 檔**（2026-11-29 第十批從 44 降下來；剩下的是選取與滑過的框，以及提示訊息上跟著文字顏色的焦點框，因為提示的底色會變）（outline 的字面值，以及 `:focus` 規則裡不是焦點 token 的 box-shadow） | 8 處寫死的 outline／outline-offset（選取、滑過的框，提示訊息的焦點框） |
 | 斷點 `breakpoint` | 600、900、1280 | `fe-css-media-width`（只擋**寬度**條件） | 3 個；`height`、`orientation` 等沒人管 |
+| 容器寬度 `container-width`（`@container` 的寬度條件） | 暫沿用 600、900、1280；**容器刻度待擁有者決定** | `fe-css-container-width`：**5 條／5 檔**（凍住現況，只准減；偵測與 `@media` 是同一個函式，只是規則 id 分開，因為 `@media` 那條是嚴格模式，而容器量的是面板、卡片、對話框，不是視窗；目前 13 處 `@container`，8 處已在三個刻度上，5 處不在：1180、719、480、560、440） | 寬度條件 8 種（440、480、560、600、719、900、1180、1280） |
 | 固定位置 `position-fixed` | 只准 `components/ui` | `fe-css-position-fixed` | — |
 
 **寫在程式裡的樣式（2026-12-06，外觀守門一）**：同一批種類也管 `.ts`／`.tsx` 裡的樣式物件，規則 id 是 `fe-ts-*`（把 `fe-css-*` 的 `css` 換成 `ts`：`fe-ts-spacing`、`fe-ts-color`…，含顏色、圓角、陰影、字級、層級、`position: fixed`）。**今天凍結 109 處／24 檔**（間距 21、圓角 13、字重 12、透明度 12、邊框粗細 10、行高 10、字體 6、字級 4、陰影 4、焦點框 2、動畫時間 1、緩動 1、顏色字面值 13），逐檔計數、只准減；其中 `fe-ts-control-height`、`fe-ts-letter-spacing`、`fe-ts-max-width`、`fe-ts-z-index`、`fe-ts-position-fixed` 今天是 0，維持嚴格模式（任何一處就失敗）。下一批「搬到統一數值」的清單就是 `scripts/allowlist-baseline.json` 裡的 `fe-ts-*`。
@@ -257,7 +258,9 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 線寬一律 1.5。大於 32 的是插圖，不算圖示。
 
-**只能由普查看到**：沒有寫 `size` 的圖示（lucide 預設 24）、沒有寫 `strokeWidth` 的預設線寬（2）、`size={n}` 的 n 是變數或運算式、CSS 設的 `width`／`height`、不是 lucide 的 SVG、`currentColor` 以外的繪製細節。**暫時的契約**：圖示常數（`lib/iconSize.ts`）會跟第一批搬圖示的改動一起建立，在那之前規則只擋不在 12／16／20／24（線寬 1.5）上的字面值，常數出現後改成「任何字面值」並重算基準。
+**共用常數（`lib/iconSize.ts`）這批還不建**：規則的契約是「字面值落在四個數字」，常數要等「搬圖示」的一批把數百處 `size={16}` 一起改成常數、規則才能改成「任何字面值」；這批只補偵測漏洞並把剩下 35 處歸位，建了常數也不會有呼叫者用。
+
+**只能由普查看到**：沒有寫 `size` 的圖示（lucide 預設 24）、沒有寫 `strokeWidth` 的預設線寬（2）、`size={n}` 的 n 是變數（運算式裡的數字字面值檢查看得到）、CSS 設的 `width`／`height`、不是 lucide 的 SVG、`currentColor` 以外的繪製細節。**暫時的契約**：圖示常數（`lib/iconSize.ts`）會跟第一批搬圖示的改動一起建立，在那之前規則只擋不在 12／16／20／24（線寬 1.5）上的字面值，常數出現後改成「任何字面值」並重算基準。
 
 ### 4.13 層級 `z-index`
 
@@ -302,7 +305,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 ### 4.18 斷點 `breakpoint`
 
-600（手機）、900（以下用手機版面）、1280（桌面）；不新增。觸控大小跟著 `(pointer: coarse)`，不跟寬度。`fe-css-media-width` 只管 `width` 條件；`height`、`orientation`、`hover`、`pointer`、`prefers-*` 目前沒有規則（原始碼裡 `pointer: coarse` 40 處、`hover: none` 11 處、`prefers-reduced-motion` 22 處）。
+600（手機）、900（以下用手機版面）、1280（桌面）；不新增。觸控大小跟著 `(pointer: coarse)`，不跟寬度。`fe-css-media-width` 只管 `@media` 的 `width` 條件；`@container` 的寬度條件由 `fe-css-container-width` 用同一個函式讀（刻度未決，見 §三；建議：容器沿用 600／900／1280，但允許把 440、480、560 這類「窄面板」併成 600，719 併成 600 或 900，1180 併成 900 或 1280，由擁有者決定每個容器的併法）；`height`、`orientation`、`hover`、`pointer`、`prefers-*` 目前沒有規則（原始碼裡 `pointer: coarse` 40 處、`hover: none` 11 處、`prefers-reduced-motion` 22 處）。
 
 ## 五、守門怎麼做
 
@@ -327,8 +330,8 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | `fe-css-control-height` | **選擇器像控制項**的 `height`／`min-height`／`block-size` 的 px／rem 字面值（定義與看不到的見 §4.11） | `var()`、`auto`、`%`、`em`、0 | `--ac-control-sm`／`md`（28／32）、`--ac-tap`（44） |
 | `fe-css-max-width` | `max-width`／`max-inline-size` 的 px／rem／em／ch 字面值（分不出是不是文字欄） | `%`、`vw`、`none`、`var()` | `--ac-prose-max`（640）、`--ac-list-max`（720）、`--ac-width-sm`／`md`／`lg`（320／400／560） |
 | `fe-css-focus-ring` | `outline`、`outline-offset`、`outline-width`、`outline-style` 的長度或線型字面值；`:focus`／`:focus-visible`／`:focus-within` 規則裡沒有引用「名字含 focus 的 token」的 `box-shadow` | `none`、0、`var()`；`box-shadow: none` | `outline: var(--ac-focus-outline)` 加 `--ac-focus-offset`／`--ac-focus-inset` |
-| `fe-icon-size` | `lucide-react` 圖示的 `size={n}`（或 `size="n"`）字面值，**不是 12、16、20、24** | 變數與運算式；非 lucide 的元件 | 12／16／20／24（常數 `lib/iconSize.ts` 之後建立） |
-| `fe-icon-stroke` | `lucide-react` 圖示的 `strokeWidth` 字面值，**不是 1.5** | 變數與運算式 | 1.5 |
+| `fe-icon-size` | 圖示元素（lucide 匯入、`...Icon` 元件、指到圖示的區域名字）的 `size={n}`（或 `size="n"`、`x ? 18 : 15` 的每個數字）字面值，**不是 12、16、20、24** | 變數；不是圖示的元件（`<Background size={1}>`） | 12／16／20／24（常數 `lib/iconSize.ts` 之後建立） |
+| `fe-icon-stroke` | 同上的圖示元素的 `strokeWidth` 字面值，**不是 1.5** | 變數 | 1.5 |
 
 **誤判時的例外（只有這一種寫法）**：規則猜錯（例如名字像控制項的容器）時，在那一條宣告正上方寫 `/* appearance-ok <規則 id>: <理由> */`（理由至少 6 個字，沒有理由不算數；只放過那一條規則、那一條宣告）。它留在 diff 裡讓審查看得到；其他放行方式（owners 表、改基準）不適用於這 12 條 CSS 規則。
 
@@ -346,7 +349,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 **普查的比對模式**（擋守門看不到的）：`node e2e/style-census/run.mjs --compare <舊的 report.json>` 在量完之後比對每一種的「不在刻度上」次數，任何一種變多就結束碼 1；
 加 `--against <新的 report.json>` 只比兩份檔案、不開瀏覽器。報告裡的 `summary` 是機器可讀的摘要（量測範圍與每種的 `total`／`off`／`offDistinct`）。
-**不接 CI**：要先 `npm run build:browser`，完整跑約 19 分鐘、需要瀏覽器；範圍（寬度×主題）不同的兩份報告不能比，只比兩邊都量到的畫面。建議在每一批搬刻度的改動前後各跑一次。
+**不接 CI**：要先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`（和 CI 一樣），完整跑約 19 分鐘、需要瀏覽器；範圍（寬度×主題）不同的兩份報告不能比，只比兩邊都量到的畫面。建議在每一批搬刻度的改動前後各跑一次。
 
 ## 六、還要業主決定的
 
@@ -366,7 +369,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 <!-- appearance-tokens:begin（由 npm run appearance:tokens 從 scripts/appearance-token-baseline.json 產生，不要手改） -->
 
 - `border-width`（3）：`--ac-border-medium`、`--ac-border-thick`、`--ac-border-thin`
-- `colour`（98）：`--ac-accent`、`--ac-accent-border`、`--ac-accent-hover`、`--ac-accent-ink`、`--ac-accent-muted`、`--ac-accent-soft`、`--ac-accent-tint-24`、`--ac-accent-tint-3`、`--ac-accent-tint-38`、`--ac-accent-tint-54`、`--ac-accent-tint-7`、`--ac-accent-tint-70`、`--ac-accent-tint-85`、`--ac-accent-wash`、`--ac-bg`、`--ac-callout-example`、`--ac-callout-quote`、`--ac-code-bg`、`--ac-danger`、`--ac-danger-soft`、`--ac-elevated`、`--ac-faint`、`--ac-field-line`、`--ac-focus`、`--ac-hint-color`、`--ac-hl-blue`、`--ac-hl-green`、`--ac-hl-orange`、`--ac-hl-purple`、`--ac-hl-red`、`--ac-hl-yellow`、`--ac-hover`、`--ac-hue-red`、`--ac-hue-spectrum`、`--ac-info`、`--ac-info-soft`、`--ac-ink`、`--ac-ink-2`、`--ac-line`、`--ac-link`、`--ac-link-deep`、`--ac-muted`、`--ac-overlay-hover`、`--ac-overlay-press`、`--ac-overlay-selected`、`--ac-overlay-subtle`、`--ac-pdf-area-edge`、`--ac-pdf-area-fill`、`--ac-pdf-highlight`、`--ac-pdf-highlight-solid`、`--ac-pure-black`、`--ac-pure-white`、`--ac-purple`、`--ac-raised`、`--ac-scrim`、`--ac-selected`、`--ac-selection`、`--ac-success`、`--ac-success-soft`、`--ac-success-wash`、`--ac-surface`、`--ac-warning`、`--ac-warning-soft`、`--accent`、`--accent-muted`、`--accent-strong`、`--bg`、`--border`、`--danger`、`--line`、`--muted`、`--onden-accent-2`、`--onden-accent-9`、`--onden-accent-bg`、`--onden-accent-bg-hover`、`--onden-bg-base`、`--onden-bg-subtle`、`--onden-bg-surface`、`--onden-bg-surface-2`、`--onden-border-default`、`--onden-ink-12`、`--onden-overlay-hover`、`--onden-overlay-selected`、`--onden-state-error-bg`、`--onden-state-error-text`、`--onden-state-info-text`、`--onden-state-success-text`、`--onden-state-warning-text`、`--onden-text-faint`、`--onden-text-muted`、`--onden-text-normal`、`--onden-text-on-accent`、`--onden-text-strong`、`--surface`、`--surface-2`、`--surface-strong`、`--text`、`--text-muted`
+- `colour`（64）：`--ac-accent`、`--ac-accent-border`、`--ac-accent-hover`、`--ac-accent-ink`、`--ac-accent-muted`、`--ac-accent-soft`、`--ac-accent-tint-24`、`--ac-accent-tint-3`、`--ac-accent-tint-38`、`--ac-accent-tint-54`、`--ac-accent-tint-7`、`--ac-accent-tint-70`、`--ac-accent-tint-85`、`--ac-accent-wash`、`--ac-bg`、`--ac-callout-example`、`--ac-callout-quote`、`--ac-code-bg`、`--ac-danger`、`--ac-danger-soft`、`--ac-elevated`、`--ac-faint`、`--ac-field-line`、`--ac-focus`、`--ac-hint-color`、`--ac-hl-blue`、`--ac-hl-green`、`--ac-hl-orange`、`--ac-hl-purple`、`--ac-hl-red`、`--ac-hl-yellow`、`--ac-hover`、`--ac-hue-red`、`--ac-hue-spectrum`、`--ac-info`、`--ac-info-soft`、`--ac-ink`、`--ac-ink-2`、`--ac-line`、`--ac-link`、`--ac-link-deep`、`--ac-muted`、`--ac-overlay-hover`、`--ac-overlay-press`、`--ac-overlay-selected`、`--ac-overlay-subtle`、`--ac-pdf-area-edge`、`--ac-pdf-area-fill`、`--ac-pdf-highlight`、`--ac-pdf-highlight-solid`、`--ac-pure-black`、`--ac-pure-white`、`--ac-purple`、`--ac-raised`、`--ac-scrim`、`--ac-selected`、`--ac-selection`、`--ac-success`、`--ac-success-soft`、`--ac-success-wash`、`--ac-surface`、`--ac-warning`、`--ac-warning-soft`、`--accent`
 - `control-height`（7）：`--ac-control-md`、`--ac-control-sm`、`--ac-row`、`--ac-row-compact`、`--ac-row-touch`、`--ac-tap`、`--onden-tap`
 - `easing`（2）：`--onden-ease-leave`、`--onden-motion-ease`
 - `focus-ring`（3）：`--ac-focus-inset`、`--ac-focus-offset`、`--ac-focus-outline`

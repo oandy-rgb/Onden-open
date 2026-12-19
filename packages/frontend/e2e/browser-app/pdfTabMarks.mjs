@@ -8,7 +8,7 @@
 //   3. a tap on the mark, 「→ 卡片」 → a child note holds the excerpt, the note an embed of it, and the page still shows the mark;
 //   4. the 「引用」 tool, a frame over the page, 「加到內容」 → the note's text ends with `![[…|ink=r1:1@…]]`, which 「內容」 shows as a picture;
 //   5. a PDF note made before (pdf_url) still opens in the older view.
-//   npm run build:browser (repo root), then: node e2e/browser-app/pdfTabMarks.mjs [chromium|mobile-chrome] [--dir dist-browser]
+//   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/pdfTabMarks.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // The pointer is a mouse (Playwright's mouse events), on the phone size too: a finger or a pen is not tested here.
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
 

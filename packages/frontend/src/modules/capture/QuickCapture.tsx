@@ -580,7 +580,7 @@ export default function QuickCapture({ online, nodes, tags, create, kinds: allKi
                     title={!online && kind.needsServer ? t("Needs a connection") : t(kind.label)}
                     aria-label={t(kind.label)}
                     onClick={() => void createKind(kind.id)}>
-                    <kind.Icon size={17} aria-hidden="true" />
+                    <kind.Icon size={16} aria-hidden="true" />
                   </Pressable>
                 ))}
                 {speechAvailable && (

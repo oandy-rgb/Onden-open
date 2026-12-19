@@ -605,6 +605,25 @@ function fieldTextSql(src: RowSource, field: string, alias = "t"): string {
   return `sync_logged_value(${alias}, '${field}', '${src.fields[field]}')`;
 }
 
+// The winner (including a lone writer) and the other heads can reach a
+// third device separately. All of them still need their base. A rescue kept
+// after permanent deletion or a future generation is not the current
+// body. Only the live generation has life 2 * gen - 1 (migration 262).
+// This only names dependencies. Sending text also requires the reader's
+// scope and the note's own tie to it (historyLayer.ts, TIED TO ITS NOTE).
+export const BODY_BASES_SQL = `(
+  SELECT h.workspace_id, h.row_key, h.meta->>'base' AS hash
+    FROM (
+      SELECT workspace_id, row_key, gen, meta FROM sync_stamps
+       WHERE table_name = 'content_nodes' AND field = 'body' AND kept_value IS NULL
+      UNION ALL
+      SELECT workspace_id, row_key, gen, meta FROM sync_stamp_heads
+       WHERE table_name = 'content_nodes' AND field = 'body' AND NOT valueless
+    ) h
+   WHERE h.meta->>'base' ~ '^[0-9a-f]{64}$'
+     AND sync_row_life(h.workspace_id, 'content_nodes', h.row_key) = 2 * h.gen - 1
+)`;
+
 /**
  * SQL that is true when a value a stamp keeps names the uploaded file `f.file` as a note writes it (`$5 || f.file`, $5 the media URL prefix), in workspace $1: a
  * value kept on a stamp row (`kept_value`: a write a permanent delete had not held, its rescue, or an emptied id) or the value of any other head (a rescue's, and

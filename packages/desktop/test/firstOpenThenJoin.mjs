@@ -18,6 +18,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Verify both default builds without inheriting an explicit switch from the shell.
+delete process.env.ONDEN_PEER_TRANSPORT;
 const here = dirname(fileURLToPath(import.meta.url));
 const main = join(here, "..", "src", "main.mjs");
 const backendDir = resolve(here, "../../backend");
@@ -67,7 +69,7 @@ async function startCentre() {
       ...process.env, VITEST: "", VITEST_WORKER_ID: "", NODE_DISABLE_COMPILE_CACHE: "1", LOG_LEVEL: "warn",
       NODE_ENV: "development", PORT: String(port), ONDEN_LISTEN_HOST: "127.0.0.1", ONDEN_DB_DRIVER: "pglite", ONDEN_PGLITE_DIR: "memory://",
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), ONDEN_SECRET_KEY: randomBytes(32).toString("hex"),
-      BETTER_AUTH_URL: base, CORS_ORIGIN: base, ONDEN_SIGNUP: "first-only", ONDEN_PEER_TRANSPORT: "1",
+      BETTER_AUTH_URL: base, CORS_ORIGIN: base, ONDEN_SIGNUP: "first-only",
     },
   });
   proc.stdout.on("data", (d) => log.push(String(d)));
@@ -99,7 +101,7 @@ try {
   // ── 這台：新裝的桌面版，用 App 自己的建立帳號畫面 ──
   const args = [...(packagedExecutable ? [] : [main]), `--user-data-dir=${userData}`, "--lang=zh-TW", ...(headed ? [] : ["--ozone-platform=headless"])];
   if (process.getuid?.() === 0) args.push("--no-sandbox");
-  app = await electron.launch({ ...(packagedExecutable ? { executablePath: packagedExecutable } : {}), args, env: { ...process.env, LANG: "zh_TW.UTF-8", ONDEN_PEER_TRANSPORT: "1", ELECTRON_ENABLE_LOGGING: "0" }, timeout: 120_000 });
+  app = await electron.launch({ ...(packagedExecutable ? { executablePath: packagedExecutable } : {}), args, env: { ...process.env, LANG: "zh_TW.UTF-8", ELECTRON_ENABLE_LOGGING: "0" }, timeout: 120_000 });
   const page = await app.firstWindow();
   // headless 的視窗很小（手機版面）；桌機的視窗是桌面版面
   if (!headed) await page.setViewportSize({ width: 1280, height: 800 });

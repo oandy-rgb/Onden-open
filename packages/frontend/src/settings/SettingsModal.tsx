@@ -143,7 +143,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   // listed under its page (right after the Features row).
   const targets: Array<{ key: SettingsTab; icon: ReactNode; label: string }> = sections.flatMap((section) => section.rows).flatMap((row) => [
     { key: row.id, icon: row.icon, label: row.label },
-    ...(row.id === "modules" ? settingsModules.map(({ id, title, Icon }) => ({ key: `module:${id}` as const, icon: <Icon size={14} aria-hidden="true" />, label: title })) : []),
+    ...(row.id === "modules" ? settingsModules.map(({ id, title, Icon }) => ({ key: `module:${id}` as const, icon: <Icon size={16} aria-hidden="true" />, label: title })) : []),
   ]);
   const results = searching
     ? targets.map(({ key, icon, label }) => {

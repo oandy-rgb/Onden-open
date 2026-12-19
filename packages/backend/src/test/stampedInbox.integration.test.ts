@@ -398,7 +398,7 @@ describe.runIf(isTestDb)("what a received change derives (batch 4a), taken in se
     expect((await nodeLocalOf(whole)).derived.edges).toContainEqual({ source_node_id: source, target_node_id: target, status: expect.anything() });
     const real = receivedDerivation()!;
     const pairs: Array<[unknown, unknown]> = [];
-    setReceivedDerivation({ before: real.before, after: async (prepared, bundle) => { const was = await unitsAndStamps(bundle.workspaceId); await real.after(prepared, bundle); pairs.push([was, await unitsAndStamps(bundle.workspaceId)]); } });
+    setReceivedDerivation({ ...real, after: async (prepared, bundle) => { const was = await unitsAndStamps(bundle.workspaceId); await real.after(prepared, bundle); pairs.push([was, await unitsAndStamps(bundle.workspaceId)]); } });
     try {
       await withNowAt(now, () => takeKilled(b, pages, 2, 1)); // killed after the first segment, the rest taken at the next start
     } finally { setReceivedDerivation(real); }
@@ -537,7 +537,7 @@ describe.runIf(isTestDb)("an inbox that does not get through, and what it takes"
     // a failure of the database that may pass (a serialization failure: SQLSTATE 40001), every time a segment after the first is taken (not rehearsed): the first
     // segment is in when the inbox is given up (what the rehearsal cannot see: README of spine/stampedMerge)
     let segment = 0, rehearsing = false;
-    setReceivedDerivation({ before: async (ws, items) => { if (!rehearsing) segment++; if (segment >= 2) throw Object.assign(new Error("could not serialize access"), { code: "40001" }); return real.before(ws, items); }, after: real.after });
+    setReceivedDerivation({ ...real, before: async (ws, items) => { if (!rehearsing) segment++; if (segment >= 2) throw Object.assign(new Error("could not serialize access"), { code: "40001" }); return real.before(ws, items); } });
     const notes = async () => Number((await onNode(b.node, () => q<{ n: string }>(`SELECT count(*)::text AS n FROM content_nodes WHERE workspace_id = $1`, [b.ws]))).rows[0]!.n);
     const notesBefore = await notes();
     const small = await copyOf(b, "b-small");
@@ -627,7 +627,7 @@ describe.runIf(isTestDb)("each segment rehearsed before the first one writes", (
     });
     const pages = await pagesFor(a, b);
     const real = receivedDerivation()!;
-    setReceivedDerivation({ before: real.before, after: async (prepared, bundle) => {
+    setReceivedDerivation({ ...real, after: async (prepared, bundle) => {
       if (bundle.units.some((u) => u.address.row === failing)) throw new Error("this note's links cannot be worked out");
       return real.after(prepared, bundle);
     } });
@@ -739,7 +739,7 @@ describe.runIf(isTestDb)("what a rehearsal does and does not do", () => {
     await withNowAt(now, () => onNode(whole.node, () => applyChangeBundle(whole.ws, bundleOf(pages))));
     const refusedRehearsals: Array<{ n: number; leans: boolean; code?: string }> = [];
     const real = receivedDerivation()!;
-    setReceivedDerivation({ before: real.before, after: async (prepared, bundle) => {
+    setReceivedDerivation({ ...real, after: async (prepared, bundle) => {
       for (const u of bundle.units) {
         if (u.address.table !== "content_nodes" || !u.address.row.startsWith("9000000")) continue;
         const has = (await q(`SELECT 1 FROM content_nodes WHERE id = $1`, [parent])).rows.length;

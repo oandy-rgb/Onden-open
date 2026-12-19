@@ -127,7 +127,7 @@ function PresetRow({ preset, current, editing, onEdit, onApply, onRename, onRemo
       >
         <span className="ink-preset-swatch" style={{ "--ink-swatch-color": preset.color } as CSSProperties} />
         <span className="ink-preset-label">{shown}</span>
-        <ToolIcon size={14} aria-hidden="true" />
+        <ToolIcon size={16} aria-hidden="true" />
         <span className={`ink-size-dot ink-size-dot--${preset.sizeId}`} aria-hidden="true" />
       </Pressable>
       <Pressable type="button" className="ink-tool-btn" onClick={() => onEdit(true)} aria-label={t("Rename or delete preset")} title={t("Rename or delete preset")}><Ellipsis size={16} /></Pressable>

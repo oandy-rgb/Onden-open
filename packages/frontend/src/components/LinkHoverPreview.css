@@ -1,0 +1,11 @@
+/* The hover preview window of a [[link]] (components/LinkHoverPreview). It is a ui-popover (position, border,
+   background, shadow, scrolling); only its size and its content's margins are decided here. */
+.link-preview {
+  /* .ui-popover already keeps it inside the window (max-width, --popover-room). */
+  width: var(--ac-width-md);
+  max-height: min(var(--ac-width-md), var(--popover-room, var(--ac-width-md)));
+  padding: var(--ac-space-4) var(--ac-space-5);
+  /* A pen or mouse wheel scrolling the window must not scroll the note under it. */
+  overscroll-behavior: contain;
+}
+.link-preview-body { font-size: var(--ac-fs-small); }

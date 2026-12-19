@@ -21,6 +21,7 @@ import { writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { localCopy } from "./sync";
 import type { InkKind } from "@onden/markdown/ink";
 import type { PartLinkExportMode } from "@onden/markdown";
+import type { PlaceLinkResult } from "@onden/markdown/place";
 import type { Agenda } from "./taskAgenda";
 import { viewOwnerPath, type ViewOwner } from "./viewOwner";
 import { moduleReads } from "./moduleReads";
@@ -207,6 +208,10 @@ const workspace = {
    *  none or cannot be reached. */
   linkTitle: (url: string, signal?: AbortSignal) =>
     postRead<{ title: string | null }>("/api/bookmark/preview", { url }, { signal }).then((r) => r.title ?? null),
+  /** The place a pasted Google Maps share link (maps.app.goo.gl/…) leads to, followed by the server
+   *  (routes/places.ts; the app cannot follow it). A full link needs no request: `readPlaceLink` reads it here. */
+  placeLink: (text: string) =>
+    postRead<PlaceLinkResult | { ok: false; reason: "unreachable" }>("/api/places/resolve", { text }),
 };
 
 /** Events: the log, the inbox and restore previews. */

@@ -1,7 +1,7 @@
 # Membership & membership-epoch (the read-membership reconciliation boundary)
 
 > 狀態：現行（最後確認 2026-11-01）
-> 涵蓋：packages/backend/src/services/readPolicy.ts, packages/frontend/src/lib/data/membershipDigest.ts
+> 涵蓋：packages/backend/src/services/readPolicy.ts, packages/frontend/src/lib/data/membershipDigest.ts, packages/markdown/src/syncProtocol.ts
 
 Status: **spec / in progress.** Companion to [`sync-protocol.md`](./sync-protocol.md).
 The membership *diff* (positive grants + negative revocations + fail-closed
@@ -170,8 +170,10 @@ answers, in one read snapshot, `{ epoch, event_cursor, count, digest, buckets, t
 - `buckets`: for each two-character ID prefix, the first 16 hex digits of the
   same hash over that bucket's IDs.
 
-The client hashes its held set the same way (`lib/data/membershipDigest.ts`,
-Web Crypto). Equal digest and count: the set is current as of that snapshot, so
+The rule is written once, `membershipDigestOf` in `@onden/markdown`
+(`packages/markdown/src/syncProtocol.ts`); the server passes its synchronous
+SHA-256 and the client hashes its held set with Web Crypto
+(`lib/data/membershipDigest.ts` `webCryptoSha256`). Equal digest and count: the set is current as of that snapshot, so
 it applies the tag catalog, saves the epoch and returns the digest's event
 position, with no pages. Unequal: it pages only the unequal buckets
 (`GET /sync/membership?prefixes=ab,cd`; at most 64 buckets, otherwise all of

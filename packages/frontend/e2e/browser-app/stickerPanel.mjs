@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/stickerPanel.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/stickerPanel.mjs [--shots <dir>]
 // 貼紙面板：手寫頁工具列的「貼紙」按鈕 → 面板打開 → 點一下放三個（面板不關、放下的保持選取）→ 桌面把貼紙拖到頁面 → 右鍵改名 → 刪掉再放回。
 // 放下＝複製的證明：放下之後把那張貼紙永久刪除，這則筆記的內容（整份回應）逐字不變。真實 Chromium，桌面與手機尺寸（手機只是 viewport 模擬，不是真機；
 // 手機的長按用右鍵代替）。Exit code 1 when a check fails.

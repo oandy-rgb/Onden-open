@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/saveSticker.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/saveSticker.mjs [--shots <dir>]
 // 「存成貼紙」：手寫頁畫一筆 → 選取框 → 框下的「存成貼紙」→ 取名、填貼紙集 → 存好；重新整理後還在；桌面在設定 › 手寫 › 我的貼紙看得到它，
 // 改名、刪掉（進最近刪除）、放回都對。真實 Chromium，桌面與手機尺寸（手機只是 viewport 模擬，不是真機）。Exit code 1 when a check fails.
 import { mkdirSync } from "node:fs";

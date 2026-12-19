@@ -18,6 +18,7 @@ import { attributeColumnsSql } from "../syncProjection.js";
 import { edgeRowsTouching, pointerRowsTouching, readablePointer } from "./rows.js";
 import { MAX_KNOWN_IDS } from "./delta.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
+import { MEMBERSHIP_BUCKET_CHARS, membershipBucketOf, membershipDigestOf } from "@onden/markdown/contract";
 
 /** A request names more ids than the endpoint serves (413 at the route). */
 export class SyncRequestTooLarge extends Error {
@@ -44,36 +45,14 @@ export const MEMBERSHIP_PAGE_MAX = 5000;
 //
 // A reopen used to page the whole readable set to find out that nothing
 // changed: 20 sequential pages at 20k notes, ~14 s on a phone on 4G. The
-// digest lets the client compare first. The rule, which the client repeats
-// (frontend lib/data/membershipDigest.ts):
-//   • the set's ids, sorted by UTF-16 code unit (JavaScript's default sort),
-//     joined with "\n", UTF-8, SHA-256, lower-case hex → `digest`;
-//   • a bucket is the ids sharing their first MEMBERSHIP_BUCKET_CHARS
-//     characters; each bucket's digest is the same hash over its own ids,
-//     cut to its first 16 hex digits → `buckets[prefix]`.
+// digest lets the client compare first. The rule (sorting, buckets, hashing)
+// is @onden/markdown syncProtocol.ts's membershipDigestOf, which the client
+// runs too; the server passes its synchronous sha256Hex.
 // Equal digests mean equal sets; unequal buckets name where to look, so a
 // handful of changed notes costs one small scoped page rather than all of
 // them. The digest only ever lets the client SKIP work when the sets match;
 // any difference still goes through the paged diff, which removes what is no
 // longer readable.
-export const MEMBERSHIP_BUCKET_CHARS = 2;
-const BUCKET_DIGEST_HEX = 16;
-
-const idsDigest = (ids: readonly string[]) => sha256Hex(ids.join("\n"));
-
-/** Digest + per-bucket digests of an id set (see the rule above). */
-export function membershipDigestOf(ids: Iterable<string>): { count: number; digest: string; buckets: Record<string, string> } {
-  const sorted = [...ids].sort();
-  const groups = new Map<string, string[]>();
-  for (const id of sorted) {
-    const key = id.slice(0, MEMBERSHIP_BUCKET_CHARS);
-    const group = groups.get(key);
-    if (group) group.push(id); else groups.set(key, [id]);
-  }
-  const buckets: Record<string, string> = {};
-  for (const [key, group] of groups) buckets[key] = idsDigest(group).slice(0, BUCKET_DIGEST_HEX);
-  return { count: sorted.length, digest: idsDigest(sorted), buckets };
-}
 
 /** `prefixes` query value → the bucket prefixes it names (lower-case hex of
  *  MEMBERSHIP_BUCKET_CHARS each), or null for none/invalid (= every bucket). */
@@ -99,7 +78,7 @@ function versionChanged(version: { epoch: number; event_cursor: string }, epoch:
     || (eventCursor != null && version.event_cursor !== eventCursor);
 }
 
-/** The actor's readable set as a digest (see the rule above), read in one
+/** The actor's readable set as a digest (membershipDigestOf), read in one
  *  snapshot with the membership version and the tag catalog — what the first
  *  page carries, so a client whose set matches needs nothing else. A version
  *  that moved since the expectation answers retry_required with no digest. */
@@ -114,7 +93,7 @@ export async function membershipDigest(
       return { ...version, retry_required: true as const };
     }
     const readable = await readableNodeIdSet(actor, workspaceId);
-    return { ...version, ...membershipDigestOf(readable), tags: await readTagCatalog(actor, workspaceId) };
+    return { ...version, ...membershipDigestOf(readable, sha256Hex), tags: await readTagCatalog(actor, workspaceId) };
   });
 }
 
@@ -147,7 +126,7 @@ export async function membershipPage(
 
     // Keyset page over the sorted id set — a stable, terminating scan (no OFFSET
     // skip/dup) while the version holds.
-    const scoped = prefixes ? [...readable].filter((id) => prefixes.has(id.slice(0, MEMBERSHIP_BUCKET_CHARS))) : [...readable];
+    const scoped = prefixes ? [...readable].filter((id) => prefixes.has(membershipBucketOf(id))) : [...readable];
     const sorted = scoped.sort();
     const startIdx = cursor ? sorted.findIndex((id) => id > cursor) : 0;
     const slice = startIdx < 0 ? [] : sorted.slice(startIdx, startIdx + pageSize);

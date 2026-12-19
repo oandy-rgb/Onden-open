@@ -67,7 +67,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
         <Pressable key={o.value} role="radio" aria-checked={value === o.value} tabIndex={value === o.value ? 0 : -1}
           className={classNames("ui-segment", o.Icon && "ui-segment--icon")} data-value={o.value} onClick={() => onChange(o.value)}
           {...(o.Icon ? { "aria-label": o.label, title: o.label } : {})}>
-          {o.Icon ? <o.Icon size={18} aria-hidden="true" /> : o.label}
+          {o.Icon ? <o.Icon size={20} aria-hidden="true" /> : o.label}
         </Pressable>
       ))}
     </div>

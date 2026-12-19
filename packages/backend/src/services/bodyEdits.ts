@@ -6,7 +6,7 @@
 // starts there) and what was received (minted elsewhere):
 //   ops          [[pos, del, ins], …]: at `pos` (UTF-16, in the PARENT's text) remove `del` code units and insert `ins`; front to back, not overlapping.
 //   parent_keys  the version it was based on. parent_by: `hash` (the version holding the text the writer started from, found by its hash),
-//                `latest` (that text is no version: the note's latest version, and the ops from its text), `editor` (the writer named it: batch 2).
+//                `latest` (that text is no version: the note's latest version, and the ops from its text), `editor` (the writer named the version: the editor's PATCH `based_on_version`, a collaboration room).
 //   source       `typed` (the editor's ChangeSet, verified), `derived` (worked out from the two texts), `system` (a system job's write, worked out).
 //   lands        `exact` (the parent's text with the ops is this version's text) or `merged` (the writer's edit, which the server merged with newer text).
 //
@@ -57,20 +57,20 @@ type Row = { version_key: string; parent_keys: string[]; parent_by: "editor" | "
  * unchanged). A transaction that minted no such version (a received bundle, a system note) records nothing. Throws only what ends the transaction anyway (the header).
  */
 export async function recordBodyEdits(facts: BodyEditFacts): Promise<void> {
-  let candidates: ReturnType<typeof usualCandidates> | null = null;
+  let candidates: ReturnType<typeof usualCandidates>;
   try {
-    candidates = facts.basedOn !== undefined ? null : usualCandidates(facts);
+    candidates = usualCandidates(facts);
   } catch (error) {
     log.warn("body-edits", "the edit of a version was not worked out (counted in body_edit_misses)", { noteId: facts.noteId, err: error });
     return;
   }
   // The usual save (one version, its text the one stored, based on a text that is a version) in one statement: the edit worked out above for each
-  // text it may be based on, and the SQL function picks the first that is a version and writes the row (migration 307 note_body_edits_record; its own
-  // EXCEPTION block is the savepoint, and its plans are kept on the connection). Not caught here: what that block cannot catch (the statement
-  // cancelled by its timeout, the connection lost) has already ended the transaction, and the save fails with that error, not a later "aborted".
-  const fast = candidates === null ? null : await sql<{ r: string }>`SELECT note_body_edits_record(${facts.workspaceId}::uuid, ${facts.noteId}::uuid, ${sha256Hex(facts.stored)},
+  // text it may be based on, and the SQL function picks the first that is a version and writes the row (migration 307 note_body_edits_record, 316 for the
+  // version a writer names; its own EXCEPTION block is the savepoint, and its plans are kept on the connection). Not caught here: what that block cannot
+  // catch (the statement cancelled by its timeout, the connection lost) has already ended the transaction, and the save fails with that error, not a later "aborted".
+  const fast = await sql<{ r: string }>`SELECT note_body_edits_record(${facts.workspaceId}::uuid, ${facts.noteId}::uuid, ${sha256Hex(facts.stored)},
     ${JSON.stringify(candidates)}::jsonb) AS r`.execute(db);
-  if (fast !== null && fast.rows[0]?.r !== "general") return;
+  if (fast.rows[0]?.r !== "general") return;
   // Anything else: the general path, in a savepoint whose failure is rolled back and counted.
   try {
     await withSavepoint(() => writeBodyEdits(facts));
@@ -96,11 +96,11 @@ function editOf(f: BodyEditFacts, parentText: string, target: string, writersOwn
 }
 
 /** The texts the version may be based on, in order (what the writer said it started from, then what the note held), each with its hash and the edit
- *  from it to the text stored. */
-function usualCandidates(f: BodyEditFacts): Array<{ hash: string } & Edit> {
+ *  from it to the text stored. The text the writer started from also carries the version it named (`basedOn`), for the SQL function to try first. */
+function usualCandidates(f: BodyEditFacts): Array<{ hash: string; version?: string } & Edit> {
   return [...new Set([f.base, f.previous].filter((t): t is string => t !== undefined && t !== null))].flatMap((text) => {
     const edit = editOf(f, text, f.stored, f.base === undefined || text === f.base);
-    return edit ? [{ hash: sha256Hex(text), ...edit }] : [];
+    return edit ? [{ hash: sha256Hex(text), ...(f.basedOn !== undefined && text === f.base ? { version: f.basedOn } : {}), ...edit }] : [];
   });
 }
 
@@ -178,6 +178,12 @@ async function latestVersion(noteId: string, gen: number, exclude: string[]): Pr
      WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.gen = ${gen} AND v.kind <> 'set_aside' AND v.version_key <> ALL(${exclude}::text[])
      ORDER BY COALESCE(v.clock_wall, 0) DESC, v.clock_counter DESC NULLS LAST, v.at DESC, v.ordinal DESC LIMIT 1`.execute(db)).rows[0];
   return row ? { key: row.version_key, text: row.content, by: "latest" } : null;
+}
+
+/** The request's `based_on_version` (PATCH /api/nodes/:id), or undefined when absent or not shaped like a version key (`s:`, `g:`, `b:`, `m:` and the rest of
+ *  the key, as spine/noteVersions.ts resolveVersionKey reads one): a writer that sends something else is saved as one that sent nothing, never refused. */
+export function readBasedOnVersion(raw: unknown): string | undefined {
+  return typeof raw === "string" && raw.length <= 300 && /^[sgbm]:\S+$/.test(raw) ? raw : undefined;
 }
 
 /** Versions of a note's text that this node minted (not `created`) and recorded no edit for (migration 307's commit check counts them in

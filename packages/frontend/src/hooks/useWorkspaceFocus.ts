@@ -22,7 +22,7 @@ import { useStableCallback } from "./useStableCallback";
 import type { useUiMode } from "./useUiMode";
 import { markHistoryStep } from "../lib/pageScrollRestore";
 import { markHistoryArrival, takeHistoryArrival } from "../lib/historyIntent";
-import { navigate, openTrailEntry, pushPageEntry, stepTrailInHistory, type TrailPopStep } from "./useUrlLocation";
+import { navigate, openTrailEntry, pushPageEntry, stepTrailInHistory, type AppLocation, type TrailPopStep } from "./useUrlLocation";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 
 type CanvasWriter = typeof canvasWriter;
@@ -371,10 +371,9 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   // same step through the browser history when the trail has its entry there
   // (hooks/useUrlLocation), so the browser's own Back / Forward / mouse side
   // buttons and these end in the same place.
-  const isPlaceGone = (place: Place) => place.id !== null && isNoteGone(place.id);
   /** One step along the trail: the place on top of `from` becomes the page, the page just left goes on `to`. Back and
-   *  Forward are the same move. `restore` false: the step is only taken in the stacks (its place is gone; the address
-   *  shows the page). No history entry of its own to go to: the scroll comes back from the latest page of that name left. */
+   *  Forward are the same move. `restore` false: the step is only taken in the stacks (its place is not the page the
+   *  browser arrived at — removed, or the trail outlived a reload; the address shows the page). No history entry of its own to go to: the scroll comes back from the latest page of that name left. */
   const stepAlongTrail = (direction: "back" | "forward", restore: boolean) => {
     const back = direction === "back";
     const [from, setFrom, setTo] = back ? [navStack, setNavStack, setForwardStack] : [forwardStack, setForwardStack, setNavStack];
@@ -396,21 +395,15 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   /** The browser crossed a trail entry (hooks/useUrlLocation): take the trail's
    *  step the same way (true), or leave the popstate to the URL when the trail
    *  has nothing in that direction. "left": the history jumped off the trail; drop its steps. */
-  const followBrowserStep = useStableCallback((step: TrailPopStep): boolean => {
+  const followBrowserStep = useStableCallback((step: TrailPopStep, destination: AppLocation): boolean => {
     if (step === "left") { setNavStack([]); setForwardStack([]); return false; }
-    // A step to a note that is gone is taken without restoring it: the history passed that entry (useUrlLocation onPop)
-    // and shows the page behind it, which is the address.
-    if (step === "back" && navStack.length > 0) {
-      const gone = isPlaceGone(navStack[navStack.length - 1]!);
-      stepBack(!gone);
-      return !gone;
-    }
-    if (step === "forward" && forwardStack.length > 0) {
-      const gone = isPlaceGone(forwardStack[forwardStack.length - 1]!);
-      stepForward(!gone);
-      return !gone;
-    }
-    return false;
+    // A reload can shorten the trail, and Back can skip a removed note. Only restore
+    // the remembered tab when its page matches the entry the browser reached.
+    const place = (step === "back" ? navStack : forwardStack).at(-1);
+    if (!place) return false;
+    const matches = place.view === destination.view && (place.view !== "notes" || place.id === destination.nodeId);
+    stepAlongTrail(step, matches);
+    return matches;
   });
 
   /** Switch the focused node to a tab of its tab row ("content", "canvas" or a

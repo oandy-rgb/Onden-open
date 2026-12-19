@@ -10,11 +10,18 @@ vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));
 // info panel beside it (hooks/shellNavigation pageLayout).
 vi.mock("../modules/tasks/TasksMode", () => ({ default: () => <section className="tasks-mode">tasks page</section> }));
 
+const bootWorkspace = { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "w" }, nodes: [] };
+
 beforeEach(() => {
   localStorage.clear();
   window.history.replaceState(null, "", "/?view=tasks");
-  global.fetch = vi.fn(async () => { throw new TypeError("offline"); }) as unknown as typeof fetch;
-  resetAppState({ data: { ...noWorkspaceData, nodes: [] }, online: true });
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes("/api/bootstrap")) {
+      return new Response(JSON.stringify(bootWorkspace), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    throw new TypeError("offline");
+  }) as unknown as typeof fetch;
+  resetAppState({ data: bootWorkspace, online: true });
 });
 afterEach(() => { vi.restoreAllMocks(); resetAppState(); window.history.replaceState(null, "", "/"); });
 

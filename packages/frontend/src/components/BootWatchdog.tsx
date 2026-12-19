@@ -9,7 +9,7 @@ import { Pressable } from "./ui";
 /** How long a loading screen may go without moving on before it says so. */
 const BOOT_STALL_MS = 12_000;
 
-type BootState = "moving" | "updating" | "stalled" | "newVersion";
+type BootState = "moving" | "updating" | "stalled" | "newVersion" | "failed";
 
 /** Every screen between opening the app and the workspace (session check, code download, first sync) is wrapped in
  *  this, so none of them can spin forever: it shows `children` while things move, then
@@ -17,7 +17,7 @@ type BootState = "moving" | "updating" | "stalled" | "newVersion";
  *    happened for this build, asks with a button;
  *  - nothing moved for BOOT_STALL_MS: says it takes longer than expected, with a reload button.
  *  Each screen that replaces another mounts its own watchdog, so the 12 seconds count from the last change of screen. */
-export default function BootWatchdog({ children }: { children: ReactNode }) {
+export default function BootWatchdog({ children, failed = false }: { children: ReactNode; failed?: boolean }) {
   const t = useT();
   const [stalled, setStalled] = useState(false);
   // The page only hears the server's build once a request went out; the workspace starts listening later (deviceStatus).
@@ -40,7 +40,7 @@ export default function BootWatchdog({ children }: { children: ReactNode }) {
     return () => { live = false; };
   }, [pageIsOld]);
 
-  const state: BootState = pageIsOld ? (autoReload === false ? "newVersion" : "updating") : stalled ? "stalled" : "moving";
+  const state: BootState = pageIsOld ? (autoReload === false ? "newVersion" : "updating") : failed ? "failed" : stalled ? "stalled" : "moving";
   if (state === "moving") return <>{children}</>;
 
   async function reload() {
@@ -52,6 +52,7 @@ export default function BootWatchdog({ children }: { children: ReactNode }) {
 
   const title = state === "updating" ? t("A new version is out. Reloading…")
     : state === "newVersion" ? t("A new version is out")
+    : state === "failed" ? t("Couldn't load your notes")
     : t("This is taking longer than expected");
   const note = state === "updating" ? t("Your notes stay as they are.")
     : state === "newVersion" ? t("Reload to continue with the new version.")

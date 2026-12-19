@@ -10,6 +10,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import { CANVAS_TAB, CONTENT_TAB, defaultTabKey } from "../../lib/viewTabs";
 import { isModClick, type PaneTarget } from "../../lib/splitView";
 import { splitDrag } from "../../lib/splitViewStore";
+import { PanePageContext } from "../../lib/moduleAddress";
 import { viewLabel } from "../../hooks/shellNavigation";
 import { usePaneSize } from "../../hooks/usePaneSize";
 import { Button, Menu, MenuItem, usePopover } from "../ui";
@@ -77,10 +78,15 @@ export default function SplitPane({ target, outlet, onOpenNoteLeft, onChangeTarg
   const name = target.kind === "page" ? t(viewLabel(target.mode)) : info?.owner.name ?? displayTitle(node?.title);
   const tabName = tabs.find((tab) => tab.key === activeKey)?.name ?? t("Content");
 
+  // One value per destination: the page's effects depend on it, so a new object each render would rerun them.
+  const pageContext = useMemo(() => target.kind === "page" ? { page: target, change: onChangeTarget } : null, [target, onChangeTarget]);
+
   let body: ReactNode;
   if (target.kind === "page") {
-    body = <SecondaryLensOutlet {...outlet} mode={target.mode} moduleTarget={null} onImmersiveChange={() => {}}
-      onOpenNote={onOpenNoteLeft} onOpenNoteFromAgenda={onOpenNoteLeft} />;
+    body = <PanePageContext.Provider value={pageContext ?? { page: target, change: onChangeTarget }}>
+      <SecondaryLensOutlet {...outlet} mode={target.mode} moduleTarget={null} onImmersiveChange={() => {}}
+        onOpenNote={onOpenNoteLeft} onOpenNoteFromAgenda={onOpenNoteLeft} />
+    </PanePageContext.Provider>;
   } else if (!node && !tag) {
     body = <EmptyState variant="notFound" size="inline" title={t("This note is no longer available.")} />;
   } else if (target.tab === CANVAS_TAB) {

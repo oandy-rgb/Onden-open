@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/refusedSaveKeepsText.mjs [chromium|mobile-chrome] [--dir dist-browser]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/refusedSaveKeepsText.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // A title pasted over the 500-character cap makes every save of the note refused by the app itself (nothing is sent).
 // The body typed beside it must still be in the recovery panel after the page was closed and the app opened again on
 // another note; discarding the entry removes it for good, and the note on the server never received the text.

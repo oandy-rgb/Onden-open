@@ -19,7 +19,7 @@ import { createTaskNode } from "../services/tasksStore.js";
 import { finishNewNote } from "../services/newNoteDerived.js";
 import { namingNotesFollow } from "../services/spaces.js";
 import { importMarkdownNote } from "../modules/importers/markdown/note.js";
-import { applyBodyEditOps, type BodyEditOp } from "../services/bodyEditOps.js";
+import { applyBodyEditOps, type BodyEditOp } from "../spine/bodyEditOps.js";
 import { countBodyEditMisses } from "../services/bodyEdits.js";
 import { putBlob } from "../services/blobs.js";
 import { repairBlockMarkers } from "../services/blockMarkerRepair.js";

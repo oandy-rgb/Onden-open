@@ -32,7 +32,6 @@ const MAY_NAME_THE_TABLE: Record<string, string> = {
   "services/shownBody.ts": "the one writer, and shownBodiesOf",
   "services/shownBodySql.ts": "shownMarkdownSql: the one column expression every reader that selects notes uses",
   "services/textSearch.ts": "search: the stored body and the projection tested apart, so the stored body keeps its text index (shownTextMatchSql)",
-  "services/maintenance/prune.ts": "a blob a note shows now is kept: the next write over it names it as its base",
   "dbSchema.generated.ts": "the generated types of every table",
 };
 /** The files that read or write what travels: a change bundle (services/stampedBundle.ts) and a snapshot (services/stampedSnapshot*.ts), all of spine/, and

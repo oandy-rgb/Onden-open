@@ -533,7 +533,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（137）
+## 共用邏輯（140）
 
 ### 要畫一頁簡報（視角的大圖、縮圖、播放）
 
@@ -584,6 +584,14 @@ import { isBrowserOnline } from "./lib/browserNetwork";`
 - 守門：`fe-platform-global:navigator`、`guard:dup-b2-interaction-a`
 - 為什麼：連線狀態只由這裡維護；畫面要知道在不在線，讀 app 狀態的 online（useAppSelector((s) => s.online)）。自己讀瀏覽器狀態會跟同步狀態不一致：畫面說在線，存檔卻排進離線佇列。
 
+### 要計算並排兩側的內容寬度與可拖曳範圍
+
+- 入口：`frontend/src/lib/paneWidths.ts`（`fitSplit`）　項目 `split-width`
+- 寫法：`import { fitSplit } from "./lib/paneWidths";
+export const fit = fitSplit(1280, 0.5, 240, 0);`
+- 取代：在畫面、滑鼠與方向鍵各自限制比例
+- 為什麼：扣掉輔助欄和分隔線後，各側都要容得下 360px；放不下時回傳 null。
+
 ### 要把筆記、視角或功能頁開在右邊（並排），或關掉右邊
 
 - 入口：`frontend/src/lib/splitViewStore.ts`（`requestSplitOpen`、`requestSplitClose`）　項目 `split-open`
@@ -618,7 +626,7 @@ import { isBrowserOnline } from "./lib/browserNetwork";`
 
 ### 要讀或改網址列（目前在哪個畫面、哪則筆記；外部帶進來的一次性參數）
 
-- 入口：`frontend/src/hooks/useUrlLocation.ts`（`readLocation`、`parseLocation`、`locationToSearch`、`useUrlSync`、`navigate`、`goBackInApp`、`canGoBackInApp`）；`frontend/src/hooks/useHistoryEntry.ts`（`useHistoryEntry`）；`frontend/src/lib/pageUrl.ts`（`readUrlParams`、`stripUrlParams`、`pageOrigin`）　項目 `url-location`
+- 入口：`frontend/src/hooks/useUrlLocation.ts`（`readLocation`、`readRightFromUrl`、`parseLocation`、`locationToSearch`、`useUrlSync`、`navigate`、`goBackInApp`、`canGoBackInApp`）；`frontend/src/hooks/useHistoryEntry.ts`（`useHistoryEntry`）；`frontend/src/lib/pageUrl.ts`（`readUrlParams`、`stripUrlParams`、`pageOrigin`）　項目 `url-location`
 - 寫法：`import { readLocation } from "./hooks/useUrlLocation";`
 - 取代：history.pushState、popstate、window.location、window.history.replaceState；這次導向留不留歷史（navigate）、詳細畫面讓返回鍵回到列表（useHistoryEntry）、手機 ‹ 與返回鍵一致（goBackInApp）
 - 守門：`fe-platform-global:history`、`fe-platform-global:location`、`guard:dup-b2-interaction-a`、`guard:nav-ui`
@@ -1167,13 +1175,25 @@ export const current = isCurrentAnswer("12", "11");`
 - 守門：`guard:crossPackage`
 - 為什麼：產生或辨認區塊 id（^id）用它，前後端對區塊 id 的格式才一致，連結不會斷。
 
-### 要用前後端必須一致的常數（任務模組 id、發布邊類型、密碼長度、名稱長度上限）
+### 要用前後端必須一致的常數（任務模組 id、發布邊類型、密碼長度、名稱長度上限、排序欄位、彙總運算、筆的粗細）
 
-- 入口：`markdown/src/sharedContract.ts`（`TASKS_MODULE_ID`、`TASK_ATTR`、`PUBLISHED_EDGE_TYPES`、`PASSWORD_MIN_LENGTH`、`TAG_NAME_MAX`、`BUILT_IN_FIELDS`、`FILTER_OP_NAMES`）　項目 `shared-contract`
+- 入口：`markdown/src/sharedContract.ts`（`TASKS_MODULE_ID`、`TASK_ATTR`、`PUBLISHED_EDGE_TYPES`、`PASSWORD_MIN_LENGTH`、`TAG_NAME_MAX`、`BUILT_IN_FIELDS`、`FILTER_OP_NAMES`、`BUILT_IN_SORT_FIELDS`、`ROLLUP_OPS`、`INK_PRESET_SIZE_IDS`）　項目 `shared-contract`
 - 寫法：`import { PASSWORD_MIN_LENGTH } from "@onden/markdown";`
 - 取代：兩邊各寫一份的常數
-- 守門：`guard:crossPackage`
+- 守門：`guard:crossPackage`、`guard:sharedStringLists`
 - 為什麼：前後端必須一樣的常數（模組 id、欄位名、長度上限）只放這裡；兩邊各寫一份，改一邊就壞。
+
+### 要編碼或解碼開機資料的壓縮格式（lean2），或算可讀集合的分桶雜湊（成員核對）
+
+- 入口：`markdown/src/syncProtocol.ts`（`BOOTSTRAP_HEADER_VALUE`、`BOOTSTRAP_WIRE_VERSION`、`WIRE_NODE_NULLABLE`、`WIRE_NODE_DEFAULTS`、`WIRE_DICT_SCALARS`、`WIRE_DICT_LISTS`、`MEMBERSHIP_BUCKET_CHARS`、`membershipBucketOf`、`membershipDigestOf`）　項目 `sync-protocol`
+- 寫法：`import { membershipDigestOf, WIRE_NODE_NULLABLE } from "@onden/markdown/contract";
+import { webCryptoSha256 } from "./lib/data/membershipDigest";
+// 前端傳瀏覽器的非同步雜湊（回 Promise）；後端傳 utils.ts 的 sha256Hex（同步）
+export const digestOf = (heldIds: string[]) => membershipDigestOf(heldIds, webCryptoSha256()!);
+export const restoredAsNull: readonly string[] = WIRE_NODE_NULLABLE;`
+- 取代：在後端編碼器與前端解碼器各寫一份可省略欄位、預設值、字典欄位與版本號；或在兩邊各寫一份分桶、切片、組雜湊的規則
+- 守門：`guard:crossPackage`、`guard:sharedStringLists`
+- 為什麼：這兩個格式是新舊版本之間的線上約定（service worker 裡快取的舊前端仍在解）；只寫一份，編碼器與解碼器、伺服器與 app 就不會各自漂移。改動會讓送出的位元組或雜湊變的，要換新版本號並保留舊的，不是原地改。
 
 ### 要知道文字裡有哪些標題與它們的錨點
 
@@ -1357,13 +1377,13 @@ const zip: Blob | null = due ? await makeBackupBlob() : null; // 就是設定裡
 
 - 入口：`frontend/e2e/layout-audit/run.mjs`；`frontend/e2e/layout-audit/baseline.json`　項目 `layout-audit`
 - 取代：在各個 e2e 測試裡各寫一段量位置的程式，或只在 1280×800 看「按了會不會動」；改 UI 的 PR 以截圖肉眼檢查版面
-- 為什麼：跑法：根目錄 `npm run build:browser`，再在 packages/frontend 跑 `npm run layout:audit`（約 10 分鐘）。用程式量元素位置（不存基準截圖），在多個寬度與深色模式檢查通用規則。基準 baseline.json 只准變少：新違規失敗、修好的要從基準刪掉。規則定義與誤報處理見 e2e/layout-audit/README.md。改 UI 的 PR 要跑。
+- 為什麼：跑法：根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`（和 CI 一樣，第一次打開才有範例筆記），再在 packages/frontend 跑 `npm run layout:audit`（約 10 分鐘）。用程式量元素位置（不存基準截圖），在多個寬度與深色模式檢查通用規則。基準 baseline.json 只准變少：新違規失敗、修好的要從基準刪掉。規則定義與誤報處理見 e2e/layout-audit/README.md。改 UI 的 PR 要跑。
 
 ### 要知道整個 app 實際算出來的外觀有幾種值、哪些不在規則的刻度上（字級、間距、圓角、邊框、陰影、控制項高度、圖示、顏色…），或要產生各畫面×寬度×主題的截圖聯絡表
 
 - 入口：`frontend/e2e/style-census/run.mjs`；`frontend/e2e/style-census/scale.mjs`；`docs/agents/appearance-rules.md`　項目 `style-census`
 - 取代：自己在各個測試或腳本裡 getComputedStyle 量某一種值，或各自維護一份畫面清單（畫面清單只有 e2e/layout-audit/screens.mjs 一份，普查專用的畫面標 census: true）
-- 為什麼：跑法：根目錄 `npm run build:browser`，再在 packages/frontend 跑 `npm run style:census`（手動，不在測試或 CI；全部約 20 分鐘）。刻度（scale.mjs）與規則文件（appearance-rules.md）是同一份，selftest 檢查兩邊每一種都有。只讀，不改產品程式。
+- 為什麼：跑法：根目錄 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`，再在 packages/frontend 跑 `npm run style:census`（手動，不在測試或 CI；全部約 20 分鐘）。刻度（scale.mjs）與規則文件（appearance-rules.md）是同一份，selftest 檢查兩邊每一種都有。只讀，不改產品程式。
 
 ### 要寫一段「一個人用 App 一整段」的端到端走查（某一天、另一種使用者），在真 Chromium 裡連續操作、每步斷言人眼會看的東西
 
@@ -1538,7 +1558,7 @@ export const key = keyBetween("a0", "a1"); // strictly between the two; null = n
 
 ### 模組的整頁要把「頁裡的位置」放進網址（複習頁的哪一組），讓重新載入與返回都留在那裡
 
-- 入口：`frontend/src/lib/moduleAddress.ts`（`setModuleAddress`、`useModuleAddress`、`getModuleAddress`）　項目 `module-page-address`
+- 入口：`frontend/src/lib/moduleAddress.ts`（`setModuleAddress`、`useModuleAddress`、`PanePageContext`、`getModuleAddress`）　項目 `module-page-address`
 - 寫法：`import { setModuleAddress } from "./lib/moduleAddress";
 import { navigate } from "./lib/historyIntent";
 navigate(() => setModuleAddress("tag.<id>"), { history: "push" });`
@@ -1617,13 +1637,13 @@ export function useCounts(noteId: string) {
 
 ### 要把整個工作區的筆記畫成一棵樹（誰在最上層、誰在誰底下、照哪種順序）
 
-- 入口：`frontend/src/lib/data/noteTreeRead.ts`（`useNoteTreeRead`）；`frontend/src/lib/noteTree.ts`（`noteTreeOf`、`NOTE_ORDERS`）　項目 `note-tree-read`
+- 入口：`frontend/src/lib/data/noteTreeRead.ts`（`useNoteTreeRead`）；`frontend/src/lib/noteTree.ts`（`noteTreeOf`、`orderedNoteTree`、`NOTE_ORDERS`）　項目 `note-tree-read`
 - 寫法：`import { useNoteTreeRead } from "./lib/data";
 export function useTopNotes() {
   return useNoteTreeRead({ order: "natural" }).roots;
 }`
 - 取代：在元件裡自己讀所有筆記、排序、沿 parent_id 分組，再各自處理上層被隱藏或是標籤的筆記
-- 為什麼：上層沒有自己的列（隱藏、標籤、這台裝置沒有）時筆記要回到最上層，這條規則只寫一次。noteTreeOf 是純函式，不問 store。
+- 為什麼：工作區由 noteTreeOf 決定哪些上層可列、如何釘選。網站用 orderedNoteTree(snapshot.nodes)，只依公開快照排樹。兩者共用上層缺席時回到最上層的規則。
 
 ### 我的檔案在模組頂層留著狀態（store、Map、最近一次請求），要怎麼清
 
@@ -1668,6 +1688,14 @@ export const ready = parsedState(state, state.doc.length, 50);`
 - 寫法：`import { PAGE_LAYER_ATTRS, usePageLayerSources } from "./hooks/usePageLayerSources";`
 - 取代：在每個頁面畫面各自組 `{ nodeId, initial }` 給 InkNodeView／PdfNodeView 的 pageText、pageImages
 - 為什麼：「內容」分頁和「手寫」分頁的文字框與圖片接同一套：跟筆跡一起讀這兩個屬性、做成同樣的來源，寫入照舊走各自的 writer（合併、衝突、離線）。少接一邊，同一則筆記換個分頁就看不到圖。
+
+### 要讓滑鼠或觸控筆停在 [[連結]] 上時，懸浮預覽那則筆記（只能看）
+
+- 入口：`frontend/src/components/LinkHoverPreview.tsx`（`useLinkHover`、`useDomLinkHover`）；`frontend/src/lib/linkHoverPreview.ts`（`createHoverController`）　項目 `link-hover-preview`
+- 寫法：`import { useDomLinkHover, useLinkHover } from "./components/LinkHoverPreview";
+export const wire = { useDomLinkHover, useLinkHover };`
+- 取代：在各畫面自己寫停留計時、移進預覽窗不收、筆懸停收起與預覽窗的位置和內容
+- 為什麼：編輯器（lib/editorLinkHover）和閱讀畫面共用同一份「何時開、何時關」的規則和同一個預覽窗；目標沿用 editorLinkFollow 的解析，手指永遠不觸發。
 
 ## 功能模組接口（26）
 

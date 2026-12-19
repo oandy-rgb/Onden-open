@@ -23,6 +23,8 @@ export function useAppData() {
     data,
     online,
     bootstrapped,
+    // Boot also ends when neither a local copy nor a server answer was available.
+    firstRead: !bootstrapped ? "loading" as const : data.workspace.id ? "current" as const : "failed" as const,
     hydrateNode: dataSync.hydrateNode,
     flushPendingWrites: dataSync.flushQueue,
     refresh: dataSync.refresh,

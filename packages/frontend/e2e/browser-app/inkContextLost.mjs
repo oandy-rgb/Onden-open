@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/inkContextLost.mjs [--dir dist-browser]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/inkContextLost.mjs [--dir dist-browser]
 // A handwriting note's strokes when the browser takes the pixels of every canvas away (the app in the background, the graphics
 // process restarting; Chromium does it on demand with CDP Browser.crashGpuProcess): the drawing is intact but the canvas comes back
 // blank, so the strokes would look lost. They must be painted again, with no scroll and no edit. Pixels are read from the

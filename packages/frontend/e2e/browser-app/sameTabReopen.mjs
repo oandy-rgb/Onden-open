@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/sameTabReopen.mjs [chromium|mobile-chrome] [--dir dist-browser]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/sameTabReopen.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // Issue #2165: the browser app opened again in the SAME tab (the address bar's Enter on the same address, a bookmark,
 // a shared link) or brought back with back/forward stayed on 「已在另一個分頁開啟」 — the page it replaced still held the
 // one-tab lock (BROWSER_APP_LOCK, lib/webLock.ts). Here:

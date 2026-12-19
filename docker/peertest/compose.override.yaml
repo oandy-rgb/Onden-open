@@ -15,8 +15,9 @@
 #     and the touched shared_buffers (128MB) count against the same cap; 512m was killed once (2026-12-14,
 #     docs/agents/peer-test-centre.md 「記憶體」).
 #   • No `backup` service (its profile is never turned on): this copy is thrown away, and must not fill /srv/onden/backups.
-#   • The few switches compose.yaml does not pass: embeddings stub (no model download), AI sessions off,
-#     ONDEN_PEER_TRANSPORT from .env (empty = off; see the doc before turning it on).
+#   • The few switches compose.yaml does not set: embeddings stub (no model download), AI sessions off.
+#     ONDEN_PEER_TRANSPORT now comes from compose.yaml itself (.env; empty or unset = ON since the owner's decision of 2026-12-19,
+#     "0" = off; `scripts/peer-test-centre.sh transport on|off` writes it, docs/agents/peer-test-centre.md).
 services:
   postgres:
     mem_limit: 768m
@@ -27,7 +28,6 @@ services:
     environment:
       EMBEDDING_MODE: stub
       ONDEN_AGENT_SESSIONS: "off"
-      ONDEN_PEER_TRANSPORT: ${ONDEN_PEER_TRANSPORT:-}
   frontend:
     mem_limit: 256m
     networks: [inside]

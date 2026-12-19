@@ -346,7 +346,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 **普查的比對模式**（擋守門看不到的）：`node e2e/style-census/run.mjs --compare <舊的 report.json>` 在量完之後比對每一種的「不在刻度上」次數，任何一種變多就結束碼 1；
 加 `--against <新的 report.json>` 只比兩份檔案、不開瀏覽器。報告裡的 `summary` 是機器可讀的摘要（量測範圍與每種的 `total`／`off`／`offDistinct`）。
-**不接 CI**：要先 `npm run build:browser`，完整跑約 19 分鐘、需要瀏覽器；範圍（寬度×主題）不同的兩份報告不能比，只比兩邊都量到的畫面。建議在每一批搬刻度的改動前後各跑一次。
+**不接 CI**：要先 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`（和 CI 一樣），完整跑約 19 分鐘、需要瀏覽器；範圍（寬度×主題）不同的兩份報告不能比，只比兩邊都量到的畫面。建議在每一批搬刻度的改動前後各跑一次。
 
 ## 六、還要業主決定的
 

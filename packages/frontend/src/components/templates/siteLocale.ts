@@ -11,7 +11,7 @@ type SiteStringKey =
   | "topics" | "recentlyUpdated" | "allArticles" | "latestArticle" | "featured" | "subscribe" | "subscribeLead" | "tagFeed" | "theme"
   | "handwritingPage" | "notesCount" | "maturity1" | "maturity2" | "maturity3" | "footnotes" | "footnoteBack" | "sideNotes" | "articlesInTag"
   | "stepPrev" | "stepNext" | "stepsAll" | "stepsOne" | "stepCount" | "siteUnavailable" | "siteUnavailableLead"
-  | "searchOpen" | "searchClose" | "searchBuilding" | "searchMore" | "breadcrumb" | "childNotes" | "noText" | "showAllNotes";
+  | "searchOpen" | "searchClose" | "searchBuilding" | "searchMore" | "breadcrumb" | "childNotes" | "noText" | "showAllNotes" | "releases";
 
 const EN: Record<SiteStringKey, string> = {
   search: "Search…",
@@ -63,6 +63,7 @@ const EN: Record<SiteStringKey, string> = {
   searchMore: "Try two or more characters.",
   breadcrumb: "Where this page is",
   childNotes: "In this note",
+  releases: "Recent publication dates",
   noText: "This page has no text.",
   showAllNotes: "Show all {n} notes",
 };
@@ -119,6 +120,7 @@ const STRINGS: Record<SiteLocale, Record<SiteStringKey, string>> = {
     searchMore: "再多打一個字試試。",
     breadcrumb: "這一頁的位置",
     childNotes: "這篇底下的筆記",
+    releases: "最近發布紀錄",
     noText: "這一頁沒有文字內容。",
     showAllNotes: "顯示全部 {n} 篇",
   },
@@ -172,6 +174,7 @@ const STRINGS: Record<SiteLocale, Record<SiteStringKey, string>> = {
     searchMore: "2 文字以上で試してください。",
     breadcrumb: "このページの場所",
     childNotes: "このノートの下",
+    releases: "最近の公開履歴",
     noText: "このページには本文がありません。",
     showAllNotes: "{n} 件すべてを表示",
   },

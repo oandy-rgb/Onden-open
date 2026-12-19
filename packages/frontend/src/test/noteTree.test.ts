@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ContentNode } from "../lib/api";
 import { noteTreeOf, type NoteOrder } from "../lib/noteTree";
+import { noteTree } from "../components/siteFrame/siteModel";
 
 const note = (id: string, more: Partial<ContentNode> = {}): ContentNode =>
   ({ id, title: id, slug: id, markdown: "", node_type: "content", source_type: "manual", ...more });
@@ -9,11 +10,30 @@ const tree = (listed: ContentNode[], more: { held?: ContentNode[]; tags?: { id: 
   noteTreeOf({ listed, held: more.held ?? listed, tags: more.tags ?? [], order: more.order ?? "title" });
 
 describe("noteTreeOf", () => {
+  it("keeps the workspace parent and pins private when only its children are published", () => {
+    const listed = [
+      note("later", { parent_id: "private", order_key: "a1", attrs: { _pinned: "true" } }),
+      note("first", { parent_id: "private", order_key: "a0" }),
+    ];
+    const workspace = tree(listed, { held: [...listed, note("private")], order: "natural" });
+    expect(workspace.roots).toEqual([]);
+    expect(ids(workspace.childrenByParent.get("private"))).toEqual(["later", "first"]);
+    const snapshot = listed.map(({ id, title, slug, markdown, parent_id, order_key }) =>
+      ({ id, title, slug, markdown, parent_id, order_key, node_type: "content" as const }));
+    expect(noteTree(snapshot).map(({ node }) => node.id)).toEqual(["first", "later"]);
+  });
+
   it("puts a note under its parent, and one with no parent at the top", () => {
     const { roots, childrenByParent } = tree([note("b", { parent_id: "a" }), note("a"), note("c", { parent_id: "b" })]);
     expect(ids(roots)).toEqual(["a"]);
     expect(ids(childrenByParent.get("a"))).toEqual(["b"]);
     expect(ids(childrenByParent.get("b"))).toEqual(["c"]);
+  });
+
+  it("keeps a note whose parent is itself at the top instead of hiding it under itself", () => {
+    const { roots, childrenByParent } = tree([note("self", { parent_id: "self" }), note("a")]);
+    expect(ids(roots)).toEqual(["a", "self"]);
+    expect(childrenByParent.size).toBe(0);
   });
 
   it("never loses a note whose parent has no row: not held here, hidden, or a tag (a hidden tag is known only from the catalog)", () => {

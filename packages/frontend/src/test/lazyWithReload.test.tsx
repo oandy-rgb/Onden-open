@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Suspense } from "react";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, renderHook, screen, waitFor, act } from "@testing-library/react";
+import { setNewVersionAvailable, useNewVersionAvailable } from "../lib/newVersion";
 import AppErrorBoundary from "../components/AppErrorBoundary";
 import {
   BUILD_ID, RELOAD_WINDOW_MS, canAutoReload, chunkReloadPage, installChunkReloadHandler,
@@ -24,6 +25,7 @@ let reload: ReturnType<typeof vi.fn<() => void>>;
 beforeEach(() => {
   sessionStorage.clear();
   resetChunkReloadForTests();
+  setNewVersionAvailable(false);
   reload = vi.fn<() => void>();
   vi.spyOn(chunkReloadPage, "reload").mockImplementation(reload);
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -139,11 +141,22 @@ describe("lazyWithReload", () => {
   });
 
   it("text only in memory blocks the automatic reload", async () => {
+    const notice = renderHook(useNewVersionAvailable);
     setBeforeChunkReload(async () => ({ kind: "memory-only", notes: [{ title: "A", text: "x" }] }));
     mount(lazyWithReload(() => Promise.reject(chunkError())));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(notice.result.current).toBe(true);
+  });
+
+  it("a server error without a file name is not evidence of a deploy", async () => {
+    const notice = renderHook(useNewVersionAvailable);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+    mount(lazyWithReload(() => Promise.reject(new TypeError("Importing a module script failed"))));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(reload).not.toHaveBeenCalled();
+    expect(notice.result.current).toBe(false);
   });
 
   it("a draft flush that hangs still reloads after the timeout", async () => {

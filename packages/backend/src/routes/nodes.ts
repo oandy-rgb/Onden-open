@@ -11,6 +11,7 @@ import { DraftNode, DuplicateNoteRequest, noNul } from "@onden/contract";
 import { newNoteExtrasSchema } from "../utils.js";
 import { updateNode, restoreNodeVersion } from "../services/nodeUpdate.js";
 import { readEditorBodyChange } from "../services/blockAnchors/index.js";
+import { readBasedOnVersion } from "../services/bodyEdits.js";
 import { searchNodes } from "../services/nodeSearch.js";
 import { applyTagToNode, removeTagFromNode } from "../services/tagMembershipWrites.js";
 import { setNodeAttribute } from "../services/attributeWrites.js";
@@ -167,15 +168,17 @@ router.patch("/:id", async (c) => {
     Object.entries(parsed).filter(([k]) =>
       Object.prototype.hasOwnProperty.call(rawBody ?? {}, k)),
   ) as typeof parsed;
-  const { node, noop } = await updateNode(workspaceId, id, input, {
+  const { node, noop, bodyVersion } = await updateNode(workspaceId, id, input, {
     actor: requireActor(c.get("actor")),
     cursorState,
     baseMarkdown: typeof rawBody?.base_markdown === "string" ? rawBody.base_markdown : undefined,
+    basedOnVersion: readBasedOnVersion(rawBody?.based_on_version),
     markdownPatch: rawBody?.markdown_patch,
     bodyChange: readEditorBodyChange(rawBody?.body_change),
   });
   // noop: every field sent was already stored, nothing was written (no history point).
-  return c.json(noop ? { ...node, noop: true } : node);
+  // body_version: which version of the note's text `markdown` is (what the next save names as its base: `based_on_version`).
+  return c.json({ ...node, ...(noop ? { noop: true } : {}), ...(bodyVersion !== undefined ? { body_version: bodyVersion } : {}) });
 });
 
 // ER5.5 soft delete and its counterpart. Trashing takes the live subtree, and

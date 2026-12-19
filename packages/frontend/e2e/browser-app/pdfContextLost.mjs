@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/pdfContextLost.mjs [chromium|mobile-chrome] [--dir dist-browser]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/pdfContextLost.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // The browser takes the pixels of a canvas away while the app is in the background or the graphics process restarts
 // (the phone report: switch to another app and back, every PDF page white, the sheets and the zoom still there; zooming
 // brought the pictures back). Chromium can do the same on demand: CDP Browser.crashGpuProcess fires `contextlost`, then

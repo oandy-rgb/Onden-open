@@ -14,6 +14,26 @@ import { PREFS, getPref, removePref, setPref, settingPref, type Pref } from "./p
 export type PaneSide = "sidebar" | "inspector";
 
 export const MIN_CENTER_WIDTH = 360;
+const DIVIDER = 6;
+
+/** fitSplit(rootWidth, preferredRatio, sidebarPx, inspectorPx). The supporting columns
+ * live inside the left grid but aren't part of the person's chosen content ratio.
+ * Fold the inspector first; null means even two bare pages won't fit. */
+export function fitSplit(width: number, preferred: number, sidebar: number, inspector: number) {
+  const spare = width - DIVIDER - 2 * MIN_CENTER_WIDTH;
+  if (spare < 0) return null;
+  if (sidebar + inspector > spare) inspector = 0;
+  if (sidebar > spare) sidebar = 0;
+  const inset = sidebar + inspector;
+  const room = width - DIVIDER - inset;
+  const min = MIN_CENTER_WIDTH / room;
+  const max = 1 - min;
+  const clamp = (ratio: number) => Math.max(min, Math.min(max, ratio));
+  const ratio = clamp(preferred);
+  return { sidebar, inspector, spare, min, max, ratio, clamp, divider: DIVIDER, left: inset + room * ratio,
+    at: (x: number) => clamp((x - inset - DIVIDER / 2) / room) };
+}
+export type SplitFit = NonNullable<ReturnType<typeof fitSplit>>;
 /** The grids only have side columns above this width (global.css's 900px query). */
 export const SIDE_PANES_MIN_VIEWPORT = 901;
 

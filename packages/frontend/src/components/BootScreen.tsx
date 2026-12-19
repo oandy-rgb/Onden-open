@@ -13,9 +13,9 @@ function BootSplash({ className = "" }: { className?: string }) {
 
 /** Shown until the workspace has its data (BuilderWorkspace), and
  *  while its code downloads after sign-in (BuilderApp). */
-export default function BootScreen() {
+export default function BootScreen({ failed = false }: { failed?: boolean }) {
   return (
-    <BootWatchdog>
+    <BootWatchdog failed={failed}>
       <main className="app-shell">
         <BootSplash />
       </main>

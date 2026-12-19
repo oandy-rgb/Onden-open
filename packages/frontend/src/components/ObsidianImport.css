@@ -110,7 +110,7 @@
   flex-direction: column;
   gap: var(--ac-space-5);
   padding: var(--ac-space-6) var(--ac-space-5);
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--ac-topbar-height));
   min-height: 0;
   /* Was hardcoded rgba(255,255,255,.78) — never flipped in dark mode, so the
      sidebar stayed near-white while text went light = invisible. Use the
@@ -364,7 +364,7 @@
      the fixed-height sidebar (calc(100dvh-48px)) stopped short — leaving an
      empty block below the sidebar (the "左下空一塊"). Capping here keeps the
      row at viewport height so every pane fills it. */
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--ac-topbar-height));
   overflow-y: auto;
   overflow-x: hidden;
   /* The scrollbar's room is kept even when nothing scrolls: otherwise a note

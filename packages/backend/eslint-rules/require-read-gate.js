@@ -33,7 +33,7 @@
 // Keys are paths RELATIVE TO src/ (basenames collide).
 
 import { usesGate } from "./gateEvidence.js";
-import { kyselyReadsTable, kyselyReadsWatchedTable } from "./kyselyCalls.js";
+import { NOTE_DATA_TABLES, kyselyReadsNoteData, kyselyReadsTable, kyselyReadsWatchedTable } from "./kyselyCalls.js";
 
 // relative path → primitive regex the file MUST reference (serving reads)
 const GATED = {
@@ -96,6 +96,8 @@ const GATED = {
   "services/collectionViewQuery.ts": /readableScopeSql\(/, // runWorkspaceQuery: the actor's read scope in the statement (LIMIT/OFFSET/total count only readable rows)
   "services/agentTools/getNode.ts": /readableNote/,   // agent single-node read: through the one gated lookup below (its tag join only follows a note already read)
   "services/agentTools/getAttachment.ts": /readableScopeSql/, // agent attachment read: note scope in the query, then the media owner rule
+  "services/history/noteVersions.ts": /canReadNode/, // one note's versions: canReadNode before any query (unreadable = null); reads note_versions and the stored texts (blobs) of that note
+  "modules/slides/deckTools.ts": /readableNote/, // both agent tools take the note through readableNote before slidesDataOf reads its `slides_data` attribute
   "services/agentTools/queryView.ts": /executeTagView\(/, // agent view query: finds the holder tag id only, then the app's own view function (rows bounded by the read scope there)
 };
 
@@ -104,7 +106,7 @@ const GATED = {
 const INTERNAL = {
   "spine/noteSlugs.ts": "write path of a slug (a move, a restore, a change bundle): looks up which live note of a space holds a slug, to give the writing note a free one; serves nothing",
   "services/history/bodyEvents.ts": "saveOnDaySql joins content_nodes only to tell a tag's or system note's saves (events) from a note's (versions: spine/noteVersions.ts hasVersionList's rule); the day lens that uses it scopes the notes itself (readableScopeSql); serves nothing",
-  "spine/noteVersions.ts": "write path: recordVersion reads the note's node kind (whether it has a version list) inside the write that changes it; serves nothing",
+  "spine/noteVersions.ts": "write path: recordVersion reads the note's node kind (whether it has a version list) inside the write that changes it; its content_nodes read serves nothing (the version lookups are a STORES entry)",
   "spine/stampedMerge/dbRows.ts": "write path of a change bundle (the one taking entry in spine/stampedImport.ts, under the event lock with the stamp triggers standing aside): reads the notes of the bundle's rows to give them their slug; serves nothing",
   "spine/snapshotTables.ts": "the SQL fragments of a stamped snapshot's table list; the reader's scope comes from services/readPolicy.ts snapshotScope (the export gates through it), and the one fragment named here, wholeWorkspace, is a check of a database that is the receiver's own",
   "services/selectionDelivery.ts": "write path: reads the note body only to splice the model's text into the proposal it hands to createSuggestions, which asserts write_node for the agent under the event lock; nothing is served",
@@ -171,6 +173,20 @@ const INTERNAL = {
   "services/outbox.ts": "asset-reference lookup for effect reconciliation, not served",
   "services/reservedTags.ts": "reserved-tag id lookup/adoption by role key (task, subscription, workspace-config, page); returns ids only, serves no node content",
   "services/siteConfig.ts": "site-config node lookup (publish settings), not node content",
+  // Files that read only the note data tables (node_attributes, blobs, note_versions, node_edges), see NOTE_DATA_TABLES below.
+  "modules/importers/markdown/note.ts": "import write path: reads the drawing attributes and the `_published` flag of the note being imported or updated, to decide what to write; serves nothing",
+  "services/attributeWrites.ts": "write path: the attribute is read FOR UPDATE under the event lock to decide the write; the conflict revert runs only for a note the actor can read (EVENT_READS: canReadNode); serves nothing",
+  "services/backupSystemAttrs.ts": "backup restore write path: reads a restored task's `_task_*` fields to write the difference; serves nothing",
+  "services/blobs.ts": "putBlob only inserts; the one `FROM blobs` the scan finds is a comment about the old copy-on-write table",
+  "services/bodyEdits.ts": "write path (Eg-walker step 1 edit log): reads note_versions/blobs for this transaction's body versions to record note_body_edits rows inside the root write; serves nothing",
+  "services/childAttributes.ts": "write path of a new child note: copies the parent's `child:*` attributes inside the child's creation, whose cascade authorizes the copies; serves nothing",
+  "services/edgeWrites.ts": "write path of an arrow: deleteEdge reads the edge it removes (source for the authority, FOR UPDATE under the lock) and mutate() judges write_node on that source before anything is answered but 404 or 409 derived_edge",
+  "services/fieldDefaults.ts": "write path of a tag application: which of the tag's field keys the note already holds, so a default never overwrites; serves nothing",
+  "services/maintenance/prune.ts": "orphan-blob and ink-chunk GC job: deletes the blobs no version or event names; serves nothing",
+  "services/receivedEvents.ts": "receiving side of a peer change bundle: reads the arrows the bundle names before and after it is merged, to write the events a local write would have; serves nothing",
+  "services/shownBody.ts": "projection write path: baseTextOf finds the text a head was written over by hash; by decision it needs no gate (a merge's result is made of the heads' own lines, so naming another note's text as a base shows nothing of it; the comment on baseTextOf)",
+  "services/systemAttributes.ts": "predicates over one note's own system flags (`_published` kept-off mark, editor storage) on write paths (copy, split, block child); return a mark or a boolean, never the value",
+  "spine/stampedImport.ts": "receiving side of a snapshot or change bundle: giveUpHistory removes versions this node was waiting for; serves nothing",
 };
 
 // relative path → documented reason it reads content_nodes for the PUBLIC site,
@@ -181,7 +197,145 @@ const DEFERRED = {
   "modules/website/publishing/frozenDesign.ts": "freezes the home page and tag pages for the snapshot: every row is a published note (ANY of the published ids), the saved view runs as the publisher narrowed to them; tag names are shown tags only",
   "modules/website/publishing/publishedSet.ts": "the published node set (opt-in ∩ publicly readable) and the marked-but-left-out list; bounded by the read policy",
   "modules/website/publishing/redaction.ts": "redacts an already-publish-scoped payload; not a fresh read",
+  "modules/website/publishing/drawingEmbeds.ts": "publish step: the `ink_data` and `page_text` of a drawing a published note embeds; the drawing is itself published or a source readablePictureSources lets the publisher read (publishedSet.pictureSourceIds, the publisher's read access); the picture of the embedded area leaves, never the note",
   "modules/website/publishing/siteHome.ts": "picks the site home among ids already in the published set; returns ids only",
+};
+
+// ── The note data tables ──────────────────────────────────────────────────────────────────────────────
+// What a note says also lives in node_attributes (its attributes, the drawing, the PDF text), blobs and note_versions (the stored texts of its
+// versions) and node_edges (its arrows). A file that reads one of them is classified as a whole, as the content_nodes readers above are, with a
+// reason each. The four tables are read by the id of a note, so no statement of theirs carries a scope of its own: the question is who judged the
+// note. Statement by statement enforcement of these tables is NOT done (kyselyCalls.js WATCHED_READ_TABLES and REVIEWED_UNSCOPED_READS stay on
+// content_nodes, rss_staging and rss_subscriptions): a new typed read of node_attributes in an already classified file passes lint.
+//
+// A file that reads one of them is in one of:
+//   * GATED / INTERNAL / DEFERRED above, when it reads NO content_nodes (the bucket then says what the file does with these tables);
+//   * STORES, below: it reads by ids the caller has already scoped. `callers` names the files that use it (readGuard.test.ts checks each exists
+//     and imports the store), `why` says how each of them has judged the note;
+//   * NOTE_DATA_COVERED, below: it also reads content_nodes and has its GATED / INTERNAL / DEFERRED entry for that; the entry here says why the
+//     same bucket is true of its reads of these tables, decided file by file. A weaker classification must not cover a stronger need: a file whose
+//     reads of these tables are served on a caller's say-so is a STORES entry, not a covered one.
+// (the tables: kyselyCalls.js NOTE_DATA_TABLES)
+
+// relative path → { callers: files (relative to src/) that use the store and judge the note before they do, why }
+const STORES = {
+  "services/backupHistory.ts": {
+    callers: ["services/backupArchive.ts", "services/backupRestore.ts"],
+    why: "versions of the notes a backup holds: backupArchive passes ids from vaultIndex (the actor's read scope pushed into SQL, inside withActorReadSnapshot); backupRestore writes history into the notes this restore made, as the owner",
+  },
+  "services/backupLinks.ts": {
+    callers: ["services/backupRestore.ts"],
+    why: "restore write path: re-settles the wikilink arrows of the notes this restore wrote, after the owner-only restore authority",
+  },
+  "services/boardStore.ts": {
+    callers: ["routes/canvases.ts", "routes/boards.ts", "services/boardWrites.ts"],
+    why: "readSections(boardId): the board's `_canvas_sections` attribute by id. Both routes judge the board first (readCanvas, canReadNode) and boardWrites reads it inside the board's own write; the cards are scoped in this file (readableScopeSql)",
+  },
+  "services/eventRestore/attributes.ts": {
+    callers: ["services/eventRestore/restore.ts"],
+    why: "an attribute's current and earlier value for a restore or its preview. restore.ts reads the event first through seenEvent (read authority on the target) and judges the restore authority before it writes",
+  },
+  "services/filter/sqlClauses.ts": {
+    callers: ["services/filter/index.ts"],
+    why: "WHERE fragments (EXISTS over node_attributes) for a note filter; the only users, nodeQuery and collectionViewQuery (through filter/index), put them in a statement that carries readableScopeSql",
+  },
+  "services/history/bodyEvents.ts": {
+    callers: ["services/history/activity.ts", "services/history/agentRunUndo.ts", "services/history/pointInTime.ts", "services/history/rewind.ts"],
+    why: "bodiesByHash(hashes): a text by its hash alone, whatever note it belongs to (blobs is one table for the whole server). Each caller takes the hashes from events or versions of notes it has scoped first (readableScopeSql, or the run's own notes after the undo's authority); the SQL fragments beside it are ANDed into those scoped queries",
+  },
+  "services/history/inkChanges.ts": {
+    callers: ["services/history/index.ts", "services/history/activity.ts"],
+    why: "a note's drawing versions. listInkEdits, inkChangeValues and restoreInkVersion run canReadNode themselves (re-exported by index for routes/nodes.ts); dayInkChanges takes (note, day) pairs that activity.ts already cut to the notes the actor reads (readableNotesSql)",
+  },
+  "services/history/storedVersions.ts": {
+    callers: ["services/history/noteVersions.ts", "services/history/rewind.ts", "services/history/inkChanges.ts", "services/history/pointInTime.ts", "services/history/recentVersions.ts", "services/history/index.ts"],
+    why: "a note's versions and their stored texts, by (workspace, note). Every caller has judged the note first: noteVersions (canReadNode), rewind (readableNotesSql), pointInTime and recentVersions (readableNotesSql in the same statement), inkChanges (canReadNode); index re-exports listBodyVersionHeads for nodeReads.listBodyHistoryRows (canReadNode)",
+  },
+  "services/inkChunks.ts": {
+    callers: ["services/nodeReads.ts", "services/attributeWrites.ts", "services/history/inkChanges.ts", "services/eventRestore/attributes.ts", "services/patchedValue.ts", "services/maintenance/prune.ts", "services/eventLog/attributeSnapshot.ts"],
+    why: "a drawing value by hash: a `blobs` row, or the note's chunks. The `blobs` side is keyed by hash alone, not by note, so every reader must pass hashes it took from that note's own versions or events after judging the note: nodeReads (canReadNode), inkChanges (canReadNode), attributeWrites and eventRestore/attributes (the event of a note the restore authority or read check passed), patchedValue (node's own history); prune and attributeSnapshot are write and GC paths",
+  },
+  "services/nodeAttributes.ts": {
+    callers: ["routes/nodes.ts"],
+    why: "computeInheritedAttributes(workspaceId, nodeId): the ancestors' attributes of a node by id; GET /nodes/:id/inherited-attributes judges the node first (canReadNode). The rollups in the same file scope themselves (readableScopeSql)",
+  },
+  "services/patchedValue.ts": {
+    callers: ["services/nodeUpdate.ts", "services/sync/drawings.ts", "services/attributeWrites.ts"],
+    why: "keptText: a text a note's own history names, looked up by hash only among that note's events, so a hash seen elsewhere reads nothing of another note. Callers: the write paths (nodeUpdate, attributeWrites) and sync/drawings (a held copy of a note the actor reads: readableNodeIdSet)",
+  },
+  "services/pdfText.ts": {
+    callers: ["services/textSearch.ts", "services/noteTextForAi.ts", "modules/semantic/indexing.ts", "services/nodeSearch.ts", "services/agentTools/getNode.ts"],
+    why: "a note's `pdf_text` attribute by note id, or as a SQL fragment over a note alias. The fragments sit in nodeSearch's statement, which carries readableScopeSql (textSearch only builds pieces for it); noteTextForAi's ids come from harness/scope.ts (canReadNode, readableNodeIdSet); semantic/indexing is a system job; getNode counts pages after readableNote",
+  },
+  "services/receivedDerivation.ts": {
+    callers: ["services/peerAdmission.ts", "services/peerExchange.ts"],
+    why: "receiving side of a peer change bundle: reads the attributes of the notes the bundle names, to work out what follows and write events; serves nothing; the bundle was admitted by peerAdmission",
+  },
+  "services/siteDefault.ts": {
+    callers: ["routes/nodes.ts", "modules/website/routes.ts", "services/noteCreate.ts", "services/noteDuplicate.ts", "services/attributeWrites.ts", "services/templateExpander.ts"],
+    why: "the site flags (`_published`, its inherited mark) of a parent or a note just made: apply/drop/keepSubtreeOffSite are write paths under the note's own authority, and siteAttributesOf answers the create reply for the note that request made",
+  },
+  "spine/historyLayer.ts": {
+    callers: ["services/stampedSnapshot.ts", "spine/stampedBundle.ts", "spine/stampedImport.ts"],
+    why: "the history part of a snapshot or change bundle: every read takes the reader's scope as a ScopeFactory (services/readPolicy.ts snapshotScope) and applies scope.node to the note of each version; content is read by hashes the plan took from those versions. The receiving half is a write path",
+  },
+  "spine/noteVersions.ts": {
+    callers: ["services/nodeUpdate.ts", "services/history/inkChanges.ts"],
+    why: "resolveVersionKey and loadBodyVersion(noteId, versionId): one version of a note by id, and its full text. nodeUpdate loads it inside the restore's own write (write_node judged by mutate); inkChanges after canReadNode. recordVersion beside them is the write path",
+  },
+};
+
+// relative path → why its existing GATED / INTERNAL / DEFERRED entry is also true of its reads of the note data tables
+const NOTE_DATA_COVERED = {
+  "modules/importers/shared/identity.ts": "import write path: the hash of the note being imported (its attributes and `_import_*` stamps), read in the import's transaction; serves nothing",
+  "modules/review/service.ts": "the drawing join sits in the review list's statement, over notes the same statement scopes",
+  "modules/rss/destination.ts": "the workspace config note's two default keys (tag and parent ids) place a new saved article; ids for a write, never served as data",
+  "modules/rss/save.ts": "write path of a saved article: reads the guid and source of the note an id names, to refuse re-linking any other note; serves nothing",
+  "modules/rss/sourceSpace.ts": "the workspace config note's source-space id; the caller then checks that the actor can write there",
+  "modules/tasks/scheduler.ts": "system job: re-reads a task's status under its row lock before minting the next occurrence; serves nothing",
+  "modules/website/index.ts": "answers whether any note is marked for publishing (a boolean), and which notes a lifecycle change touches (ids)",
+  "modules/website/publishing/publishedSet.ts": "flags that decide the published set (`_published`, kept-off marks, drawing attributes), as SQL over the set's candidate rows",
+  "modules/website/publishing/queryBlocks.ts": "attribute maps are correlated subqueries on the rows of the block query, which runs as the publisher over the published set",
+  "modules/website/publishing/snapshot.ts": "arrows between notes of the published set (the snapshot's own set), read for the build",
+  "services/agentTools/getNode.ts": "the note's own attributes, read after readableNote returned it",
+  "services/agentTools/listChildren.ts": "the pinned flag is a correlated EXISTS on rows the statement already limits to readable children",
+  "services/attributeChange.ts": "write path of an attribute change: reads the stored value FOR UPDATE and the rows a re-stamp covers; storedAttributesForJob is a system-job read for pdfPageConversion and restoreInkVersion (after canReadNode)",
+  "services/backupArchive.ts": "sidecar rows (arrows, attributes) are read by the ids of vaultIndex, the actor's read scope pushed into SQL",
+  "services/backupRestore.ts": "attributes only of notes the restore found readable and live (`readable` in planRestore); the media-reference lookup returns the newest creation time of a file, nothing else",
+  "services/blockChildNote.ts": "write path of a block's child note: counts the attributes a child holds before it is folded back; serves a number",
+  "services/blockCitations.ts": "arrows are joined to the source note inside the statement's read scope",
+  "services/blockNodes.ts": "write path of block nodes: after a write, finds which dropped tag notes carry only a marker attribute and no members, to remove them; serves nothing",
+  "services/collectionViewQuery.ts": "attribute values for the ids of the page the scoped statement returned, and the sort subqueries correlated to its rows",
+  "services/embeddings.ts": "arrows appear only as an exclusion inside the related-notes statement, whose candidate ids are the read set applied before LIMIT, and in the suggestion cleanup; no arrow is served",
+  "services/eventRestore/restore.ts": "restore reads the blob of the event it inverts, after the restore authority check",
+  "services/exportZip.ts": "aliases and attributes by the ids of the export's own scoped note query (`vaultIndex`); the empty-day-note test is a correlated EXISTS in the same statement",
+  "services/harness/noteSkills.ts": "description and output are correlated subqueries on skill rows the statement scopes",
+  "services/history/activity.ts": "a correlated EXISTS in the day lens statement, which carries readableNotesSql",
+  "services/history/pointInTime.ts": "versions and blobs are read for the candidate notes of a statement that carries readableNotesSql",
+  "services/history/recentVersions.ts": "versions are joined to their blobs in a statement that carries readableNotesSql before LIMIT",
+  "services/mediaOwners.ts": "the reference lookup returns note ids; every caller decides with canReadNode or the published set",
+  "services/nodeReads.ts": "ink versions, history rows and attributes are read only after canReadNode on that note; notesWithAttribute and noteTextForJob are system-job reads that return ids",
+  "services/nodeRowProjection.ts": "an attribute subquery on a row the caller already gated",
+  "services/nodeSearch.ts": "the attribute filter is an EXISTS correlated to rows of a statement that carries readableScopeSql",
+  "services/nodeTrash.ts": "counts the attribute rows of the notes a trash action removes; serves a number",
+  "services/nodeUpdate.ts": "version restore reads the blob of an event of that note after the note's write authority",
+  "services/noteDuplicate.ts": "write path of a copy: the source's attributes, read in the copy's transaction after the caller checked the source",
+  "services/outbox.ts": "isLocalOnly: one note's `local_only` flag, a boolean for the enqueue path",
+  "services/purgedContent.ts": "erase job: finds the attributes, versions and blobs that name a purged note's content, and deletes them; serves nothing",
+  "services/siteConfig.ts": "the site config node's own attributes (publish settings), shipped to members with the workspace's site settings, not note content",
+  "services/spaces.ts": "deletes the arrows of a space's notes when it is dissolved; serves nothing",
+  "services/standaloneTasks.ts": "task attributes of the ids the scoped task query returned",
+  "services/sync/bootstrap.ts": "arrows and attributes are read for returnedNodeIds, the ids of the actor's visible set (both arrow ends must be visible)",
+  "services/sync/delta.ts": "arrows and attributes are joined to live notes, and every row is cut by readableNodeIdSet before it leaves",
+  "services/sync/drawings.ts": "drawing attributes are cut by restrictRowsToScope(readableNodeIdSet) before they leave",
+  "services/sync/membership.ts": "attributes of the asked ids are cut by restrictRowsToScope(readableNodeIdSet) before they leave",
+  "services/sync/rows.ts": "arrow rows for the sync channels; delta.ts and membership.ts cut every row by readableNodeIdSet",
+  "services/tagReads.ts": "value counts only over visibleMemberIds, the members the actor reads",
+  "services/tagWrites.ts": "write path of tags: which schema keys already exist, and whether an approved pack installed a tag; serves nothing",
+  "services/tasksStore.ts": "task attributes of rows its served read takes from the caller's visibleNodeIds; the empty-text blob probe and the twin-pair lookup serve nothing",
+  "services/templateExpander.ts": "write path: the template note's attributes, read while its children are copied",
+  "services/wikilinkEdges.ts": "derives and removes the wikilink arrows of a note's body on its write path; aliases are read to resolve a link; serves nothing",
+  "spine/taskIdentity.ts": "SQL fragment (an EXISTS on the task status) composed into the statements of its callers; runs no query of its own",
 };
 
 // A READ is FROM/JOIN content_nodes — or rss_staging / rss_subscriptions: a
@@ -197,6 +351,24 @@ function readsNodesText(src) {
 // so they are found by table name and call (kyselyCalls.js). A file that moved its SQL onto `db` is still a reader.
 function readsNodes(src) {
   return readsNodesText(src) || kyselyReadsWatchedTable(src);
+}
+
+// A read of one of the note data tables: FROM/JOIN text, or the typed builder (`db.selectFrom("node_attributes")`, `.leftJoin("blobs as b", …)`).
+function readsNoteDataText(src) {
+  return new RegExp(`\\b(from|join)\\s+(public\\.)?(${[...NOTE_DATA_TABLES].join("|")})\\b`, "i").test(src);
+}
+function readsNoteData(src) {
+  return readsNoteDataText(src) || kyselyReadsNoteData(src);
+}
+
+// How a file that reads the note data tables is classified: "STORES", "COVERED" (its content_nodes bucket also covers them), a bucket's name when the
+// file reads no content_nodes, or null. A file is in one: a STORES entry that is also a covered one is refused by readGuard.test.ts.
+function noteDataClass(rel, src) {
+  if (STORES[rel]) return "STORES";
+  const bucket = GATED[rel] ? "GATED" : INTERNAL[rel] ? "INTERNAL" : DEFERRED[rel] ? "DEFERRED" : null;
+  if (bucket === null) return null;
+  if (!readsNodes(src)) return bucket;
+  return NOTE_DATA_COVERED[rel] ? "COVERED" : null;
 }
 
 // ── domain_events ─────────────────────────────────────────────────────────
@@ -256,7 +428,7 @@ function readsEvents(src) {
 
 // Shared with readGuard.test.ts (the vitest backstop) so the lint and the test
 // classify from ONE source of truth and can't drift apart.
-export const READ_GATE = { GATED, INTERNAL, DEFERRED, readsNodes, readsNodesText, EVENT_READS, readsEvents, usesGate };
+export const READ_GATE = { GATED, INTERNAL, DEFERRED, readsNodes, readsNodesText, EVENT_READS, readsEvents, usesGate, STORES, NOTE_DATA_COVERED, NOTE_DATA_TABLES, readsNoteData, noteDataClass };
 
 export default {
   meta: {
@@ -291,28 +463,38 @@ export default {
             context.report({ node, message: `${rel} is listed in EVENT_READS but no longer uses ${rule} (a call or a use; an import or a comment is not enough).` });
           }
         }
-        if (!readsNodes(src)) return;
+        const readsNoteTables = readsNoteData(src);
+        if (!readsNodes(src) && !readsNoteTables) return;
         const gated = GATED[rel];
-        if (gated) {
-          if (!usesGate(src, gated)) {
-            context.report({
-              node,
-              message: `${rel} is listed GATED but no longer uses ${gated} — the read gate is claimed but missing (an import or a comment is not enough: call it).`,
-            });
-          }
+        if (gated && !usesGate(src, gated)) {
+          context.report({
+            node,
+            message: `${rel} is listed GATED but no longer uses ${gated} — the read gate is claimed but missing (an import or a comment is not enough: call it).`,
+          });
           return;
         }
-        if (INTERNAL[rel] || DEFERRED[rel]) return;
-        // A reader that only uses the typed builder is classified in test/readGuard.test.ts, which also knows the files not classified yet.
-        if (!readsNodesText(src)) return;
-        context.report({
-          node,
-          message:
-            `${rel} reads content_nodes (FROM/JOIN) but is unclassified. If it SERVES node data, gate it ` +
-            `(canReadNode / readableScopeSql / readableNodeIdSet) and add it to GATED; if the read is a ` +
-            `write-path/internal lookup, add it to INTERNAL with a reason; public-site reads go in DEFERRED. ` +
-            `See eslint-rules/require-read-gate.js.`,
-        });
+        // A reader of content_nodes that only uses the typed builder is classified in test/readGuard.test.ts, which also knows the files not classified yet.
+        if (!gated && !INTERNAL[rel] && !DEFERRED[rel] && readsNodesText(src)) {
+          context.report({
+            node,
+            message:
+              `${rel} reads content_nodes (FROM/JOIN) but is unclassified. If it SERVES node data, gate it ` +
+              `(canReadNode / readableScopeSql / readableNodeIdSet) and add it to GATED; if the read is a ` +
+              `write-path/internal lookup, add it to INTERNAL with a reason; public-site reads go in DEFERRED. ` +
+              `See eslint-rules/require-read-gate.js.`,
+          });
+        }
+        // The note data tables are judged for SQL text and the typed builder alike, with no list of files not classified yet.
+        if (readsNoteTables && noteDataClass(rel, src) === null) {
+          context.report({
+            node,
+            message:
+              `${rel} reads node_attributes / blobs / note_versions / node_edges but is unclassified for them. If it reads by ids a caller already ` +
+              `scoped, add it to STORES with its callers; if it also reads content_nodes and its bucket covers these tables too, add it to ` +
+              `NOTE_DATA_COVERED with the reason; a file that reads none of content_nodes goes in GATED / INTERNAL / DEFERRED. ` +
+              `See eslint-rules/require-read-gate.js.`,
+          });
+        }
       },
     };
   },

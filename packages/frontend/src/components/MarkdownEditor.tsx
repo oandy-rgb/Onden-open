@@ -133,7 +133,7 @@ type Props = {
   onChange: (v: string) => void;
   /** An IME composition opened (true) or closed (false). The host keeps outside text away meanwhile
    *  (draftActions.setEditorComposing); a `value` that changes anyway waits here for the end (see the sync below). */
-  onComposingChange?: (composing: boolean) => void;
+  onComposingChange?: (composing: boolean, owner: symbol) => void;
   nodes: ContentNode[];
   // G5 cursor state preservation. When set, the editor writes the live caret
   // position to sessionStorage("onden.cursor.<nodeKey>") on every selection
@@ -1018,6 +1018,7 @@ function MarkdownEditor({
     if (!containerRef.current) return;
 
     if (nodeKeyRef.current) resetEditorChanges(nodeKeyRef.current);
+    const compositionOwner = Symbol();
     const view = new EditorView({
       state: EditorState.create({
         doc: value,
@@ -1108,7 +1109,7 @@ function MarkdownEditor({
           ]),
           EditorView.updateListener.of(update => {
             const wasComposing = update.startState.field(composingField, false) === true;
-            if (wasComposing !== (update.state.field(composingField, false) === true)) onComposingChangeRef.current?.(!wasComposing);
+            if (wasComposing !== (update.state.field(composingField, false) === true)) onComposingChangeRef.current?.(!wasComposing, compositionOwner);
             if (composingEnded(update) && outsideWaiting.current) setCompositionEnds((n) => n + 1);
             // Skip onChange for programmatic value syncs — they aren't user edits.
             const external = update.transactions.some(tr => tr.annotation(ExternalSync));
@@ -1291,7 +1292,7 @@ function MarkdownEditor({
 
     return () => {
       // A composition the editor goes away in never sends its end: the host must not keep waiting for it.
-      if (view.state.field(composingField, false)) onComposingChangeRef.current?.(false);
+      if (view.state.field(composingField, false)) onComposingChangeRef.current?.(false, compositionOwner);
       view.destroy(); viewRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

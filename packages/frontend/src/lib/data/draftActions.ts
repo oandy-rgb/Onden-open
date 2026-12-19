@@ -65,8 +65,8 @@ const lastAcceptedBody = new Map<string, string>();
 export function ownAcceptedBody(nodeId: string): string | undefined {
   return lastAcceptedBody.get(nodeId);
 }
-// The note whose editor has an IME composition open (setEditorComposing). Outside text waits for its end.
-let composingIn: string | null = null;
+// Every view of the current draft releases only its own IME hold, including on teardown.
+const composingEditors = new Set<symbol>();
 // The unsent snapshot whose save was refused. Autosave, a node switch and
 // pagehide do not send it again (each retry was a new idempotency key and a new
 // error); the refused input stays in recovery. Typing makes a new snapshot,
@@ -171,8 +171,11 @@ export function readOverviewDraft(nodeId: string): { title: string; markdown: st
  *  used to be dropped on the floor with the timer), then load the new node's
  *  content into the drafts. */
 export function resetDraftForNode(node: ContentNode | null): void {
+  // A second view joins the existing draft. Only switching notes may flush
+  // the timer or replace the merge base; row updates go through applyRemoteNode.
+  if (node && editorNodeId === node.id) return;
+  composingEditors.clear();
   editorNodeId = node?.id ?? null;
-  if (composingIn !== editorNodeId) composingIn = null;
   void flushPendingSave();
   if (rejectedSave && rejectedSave === pendingSave && rejectedSave.node.id !== node?.id) {
     // The refused input lives in recovery; it must not keep the next note "dirty".
@@ -353,7 +356,7 @@ export function flushPendingSave(opts: { keepalive?: boolean; retryRejected?: bo
     // changes — reflect it so the editor doesn't silently diverge. Only if
     // the user is still on this node and hasn't typed again since.
     if (!keepalive && stillVisible() && !isDirty && draftRevision === revision &&
-      saved && typeof saved.markdown === "string" && saved.markdown !== pending.draft && composingIn === nodeId) {
+      saved && typeof saved.markdown === "string" && saved.markdown !== pending.draft && editorNodeId === nodeId && composingEditors.size > 0) {
       // An IME composition is open: the merged text waits for its end like any outside text (setEditorComposing);
       // the store row already holds it (the writer settled the field with the answer).
       remoteSkipped.add(nodeId);
@@ -689,10 +692,10 @@ function applyRestoredDraft(markdown: string, title: string): void {
  *  reaches the draft (applyRemoteNode, a merged answer): replacing text under a composition cuts it, and the
  *  composing keystrokes would then write the draft over the outside text. A text that had to wait is offered again
  *  the moment the composition ends, the way a row skipped during a save is offered once the save settles. */
-export function setEditorComposing(nodeId: string, composing: boolean): void {
-  if (composing) { if (nodeId === editorNodeId) composingIn = nodeId; return; }
-  if (composingIn !== nodeId) return;
-  composingIn = null;
+export function setEditorComposing(nodeId: string, composing: boolean, owner: symbol): void {
+  if (nodeId !== editorNodeId) return;
+  if (composing) { composingEditors.add(owner); return; }
+  if (!composingEditors.delete(owner) || composingEditors.size) return;
   if (remoteSkipped.has(nodeId) && !isDirty && !activeSaves.has(nodeId)) applyRemoteNode(getNode(nodeId) ?? null);
 }
 
@@ -714,7 +717,7 @@ export function applyRemoteNode(node: ContentNode | null): void {
   if (!node || node.id !== editorNodeId || !base) return;
   const markdown = node.markdown ?? "";
   const title = node.title ?? "";
-  if (isDirty || composingIn === node.id || activeSaves.has(node.id) || nodeNeedsBody(node)) {
+  if (isDirty || composingEditors.size || activeSaves.has(node.id) || nodeNeedsBody(node)) {
     if (!nodeNeedsBody(node) && (markdown !== base.markdown || title !== base.title)) remoteSkipped.add(node.id);
     else remoteSkipped.delete(node.id);
     return;
@@ -746,7 +749,7 @@ export function __resetDraftStateForTests(): void {
   bases.clear();
   sentText.clear();
   lastAcceptedBody.clear();
-  composingIn = null;
+  composingEditors.clear();
   refusedText.clear();
   failedTexts.clear();
   waitingSaves.clear();

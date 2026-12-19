@@ -44,7 +44,7 @@
 /* Side by side on a computer the fixed top bar (48px, global.css .app-topbar)
    spans the whole window, so the right side starts under it; otherwise the bar
    covers the side's name and buttons. */
-.split-root--on > .split-pane { top: 48px; margin-top: var(--ac-space-10); height: calc(100dvh - 48px); }
+.split-root--on > .split-pane { top: 48px; margin-top: var(--ac-space-10); height: calc(100dvh - var(--ac-topbar-height)); }
 /* A sticky pane is its own stacking context, so an enlarged pane inside it (ExpandPaneButton.css, z-index
    --z-pane-expand) only competed with its neighbours and stayed under the fixed top bar. While one is enlarged the
    whole side takes the enlarged pane's level instead; the left side has no such context and needs nothing. */

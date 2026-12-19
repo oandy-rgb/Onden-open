@@ -6,7 +6,7 @@
   flex-direction: column;
   grid-column: 1 / -1;
   /* Sits inside .workspace-grid (padding-top: 48px). */
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--ac-topbar-height));
   overflow: hidden;
   background: var(--ac-bg);
   color: var(--ac-ink);
@@ -64,7 +64,7 @@
 .ss-picker__actions { position: sticky; inset-block-end: 0; padding-block: var(--ac-space-4); background: var(--ac-elevated); }
 
 @media (max-width: 600px) {
-  .ss { height: calc(100dvh - 48px - 56px - env(safe-area-inset-bottom)); }
+  .ss { height: calc(100dvh - var(--ac-topbar-height) - var(--ac-mobile-dock-base)); }
   .ss-bar { padding: var(--ac-space-4) var(--ac-space-5); }
   .ss-scroll { padding: var(--ac-space-4); }
   .ss-picker { inline-size: auto; max-block-size: 70dvh; }

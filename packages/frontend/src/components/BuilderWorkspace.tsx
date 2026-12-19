@@ -121,7 +121,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const { createOpen, setCreateOpen, eventsOpen, setEventsOpen, draftTitle, taskTitle, setTaskTitle } = useCreateDialog();
 
   const {
-    data, online, bootstrapped, refresh, sync, recheckWorkspace, hydrateNode,
+    data, online, bootstrapped, firstRead, refresh, sync, recheckWorkspace, hydrateNode,
     activeCanvas,
     createNode: _createNode,
   } = useAppData();
@@ -216,8 +216,8 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
 
   useFirstRunSeeding({ refresh });
 
-  const chunksReady = useWorkspaceChunks();
-  useOfflineWarmup(bootstrapped && chunksReady && online && !membershipGated);
+  const { settled: chunksSettled } = useWorkspaceChunks(notesView === "canvas" || !!focus.openBoardId);
+  useOfflineWarmup(bootstrapped && chunksSettled && online && !membershipGated);
 
   // 並排: the note's text open on the left and, rendered, on the right.
   const sideBySide = !splitView.phone && mode === "notes" && notesView === "editor" && !viewTab && !focus.openBoardId
@@ -302,7 +302,8 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // Pane chunks have their own Suspense boundaries. They must not delay the
   // selected note: opening its attributes is independent of the board and
   // inspector downloads warmed by useWorkspaceChunks.
-  if (!bootstrapped) return <BootScreen />;
+  if (firstRead === "loading") return <BootScreen />;
+  if (firstRead === "failed" && !accessRevoked && !membershipGated) return <BootScreen failed />;
 
   // The single node inspector (doc 09: one lens-stable pane). Same element used
   // in notes mode (inside the obsidian inner grid) and in every other lens (as a

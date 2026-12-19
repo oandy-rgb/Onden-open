@@ -1,7 +1,7 @@
 # 驗證與完成條件
 
 > 狀態：現行（最後確認 2026-11-14）
-> 涵蓋：scripts/ci/guardTiers.json, scripts/ci/mustFixLib.mjs, scripts/ci/guardTiers.mjs, packages/frontend/e2e/webkitScanSpecs.ts, packages/frontend/e2e/playwright.webkit-scan.config.ts, scripts/guard-lane.sh, scripts/fast-lane.sh, scripts/repeat-changed-tests.sh, scripts/repeat-changed-selftest.sh, scripts/ci/sameTreeReceipt.sh, scripts/lib/skipGateReporter.mjs, scripts/desktopCheck.mjs, scripts/parity-known-differences-baseline.json, packages/backend/src/test/helpers/pgliteSkipList.ts, packages/backend/src/test/helpers/pgliteSkips.ts, packages/backend/scripts/realPostgresTests.mjs, packages/frontend/e2e/parity/run.mjs, packages/frontend/e2e/fullstack/cloud-stack.mjs, packages/frontend/e2e/browser-app/run-all.mjs, packages/frontend/scripts/client-writes/capture.mjs, packages/frontend/src/lib/keys.ts, packages/markdown/src/graphemes.ts, packages/markdown/src/test/helpers/unicodeText.ts
+> 涵蓋：scripts/ci/guardTiers.json, scripts/ci/mustFixLib.mjs, scripts/ci/guardTiers.mjs, packages/frontend/e2e/webkitScanSpecs.ts, packages/frontend/e2e/playwright.webkit-scan.config.ts, scripts/guard-lane.sh, scripts/fast-lane.sh, scripts/repeat-changed-tests.sh, scripts/repeat-changed-selftest.sh, scripts/ci/sameTreeReceipt.sh, scripts/lib/skipGateReporter.mjs, scripts/desktopCheck.mjs, scripts/parity-known-differences-baseline.json, packages/backend/src/test/helpers/pgliteSkipList.ts, packages/backend/src/test/helpers/pgliteSkips.ts, packages/backend/scripts/realPostgresTests.mjs, packages/frontend/e2e/parity/run.mjs, packages/frontend/e2e/fullstack/cloud-stack.mjs, packages/frontend/e2e/browser-app/run-all.mjs, packages/frontend/scripts/client-writes/capture.mjs, packages/frontend/src/lib/keys.ts, packages/markdown/src/graphemes.ts, packages/markdown/src/test/helpers/unicodeText.ts, scripts/mutationGate.mjs, scripts/mutationGateLib.mjs, scripts/mutation-hot-files.json
 
 何時讀：決定驗證範圍、寫測試、回報完成時。精簡版在 [AGENTS.md](../../AGENTS.md)。部署相關的兩條在 [deploy.md](deploy.md)。
 原文自 2026-10-22 之前的 AGENTS.md 逐字搬入，只調整相對連結與標題層級。
@@ -88,7 +88,7 @@
 | --- | --- | --- |
 | 每個 PR | 雲端 | 相關測試、`npx tsc --noEmit`、`npm run lint`、守門（前端完整 vitest 內的 `*.guard.test.ts`、`npm run dup:check`、`npm run changes:check`）；後端 PGlite 完整套；瀏覽器版（`dist-browser`）冒煙 `e2e/browser-app/smoke.mjs`（`run-all.mjs` 跑完各引擎後接著跑 `addDeviceFile.mjs`（帶到另一台裝置：兩個全新瀏覽器副本、2,000 則筆記的檔案、帶入中途被關掉，Chromium 與 390×844 手機視窗；會印檔案大小、時間與分頁記憶體）與 `handwritingTab.mjs`：筆記的「手寫」分頁——新增、畫、新增一頁、切回內容打字、重新整理、拿掉分頁再加回，筆畫都在；桌面淺色／深色與手機；功能腳本含 `localEditionNoGate.mjs`：本機版沒有登出、成員確認做不完也不鎖畫面，卡住之前的筆記還在；`sameTabReopen.mjs`：同一分頁再開同一網址、上一頁／下一頁回來都開得起來，兩個分頁同時開仍擋，用打開上一頁快取的完整 Chromium）；改 UI 時 `layout:audit`（`test/layout-audit` 合併後）；改到下表「桌面版與三宿主對照」所列路徑的 PR 加 `npm run desktop:check` 與 `npm run parity`（每個 PR 的 CI 只跑守門；這兩個在本機跑，或手動觸發 CI 的 `parity` 工作） |
 | 合併前（一批 PR 一次） | 筆電 | 只跑後端需要真 Postgres 的部分、`npm run build`、B 類全端 e2e（下表）、WebKit 冒煙 |
-| 每天、每週 | 公開庫的 GitHub CI（`.github/workflows/scheduled.yml` 啟動 `ci.yml`，`extended=daily`／`weekly`；擁有者 2026-11-22：只排每天與每週，不跟推送跑） | 每天：完整全端 e2e、模糊測試（`test:fuzz`，種子每次不同）、`test:astro`、`parity:test`、瀏覽器版 `run-all.mjs`（含全部功能腳本）、`e2e:slides`、`e2e:touch-hold`、`layout:audit` 與兩個工具的自我測試、圖表檢查、WebKit／iPhone／iPad 掃描（`e2e:webkit-scan`）；每週：三個套件的變異測試、`test:props:long`、`style:census`、`bench` + `bench:check`（另有手動的 `extended=bench`：只跑後端 bench（Postgres 與 PGlite）與 `bench:check`，給校準後端預算用，見 [performance-budgets.md](../performance-budgets.md)）。結果在公開庫標籤 `scheduled-checks` 的同一個 issue 留言（工作、測試名稱、種子、執行連結，不貼紀錄原文）；全端 e2e 只列 `packages/frontend/e2e/known-red-baseline.json` 以外的新紅，那份清單只准減少 |
+| 每天、每週 | 公開庫的 GitHub CI（`.github/workflows/scheduled.yml` 啟動 `ci.yml`，`extended=daily`／`weekly`；擁有者 2026-11-22：只排每天與每週，不跟推送跑） | 每天：完整全端 e2e、模糊測試（`test:fuzz`，種子每次不同）、`test:astro`、`parity:test`、瀏覽器版 `run-all.mjs`（含全部功能腳本）、`e2e:slides`、`e2e:touch-hold`、`layout:audit` 與兩個工具的自我測試、圖表檢查、WebKit／iPhone／iPad 掃描（`e2e:webkit-scan`）；每週：三個套件的變異測試（後端分三份，`ONDEN_MUTATION_SHARD`）、`test:props:long`（一個套件一個工作，後端用 `vitest --shard` 分六份）、`style:census`、`bench` + `bench:check`（另有手動的 `extended=bench`：只跑後端 bench（Postgres 與 PGlite）與 `bench:check`，給校準後端預算用，見 [performance-budgets.md](../performance-budgets.md)）；每個工作有自己的 `timeout`（都在兩小時內），卡住時是帶紀錄的紅燈，不是沒有紀錄的取消。結果在公開庫標籤 `scheduled-checks` 的同一個 issue 留言（工作、測試名稱、種子、執行連結，不貼紀錄原文）；全端 e2e 只列 `packages/frontend/e2e/known-red-baseline.json` 以外的新紅，那份清單只准減少 |
 
 **每個測試都要有 CI 在跑**（擁有者 2026-11-22）：`packages/markdown/src/test/guards/ciReach.guard.test.ts`（在守門通道）用 `scripts/ciReachLib.mjs` 從會自己啟動的 workflow（push、pull_request、schedule）一路追 `npm run`、`cd`、`vitest`、`node`、`bash` 與它們啟動的腳本，找出沒有任何工作會跑的測試檔（vitest 由 `vitest list` 判斷歸屬）與檢查指令（`test`、`check`、`lint`、`e2e`… 開頭或 `:check` 結尾）。新加的測試或指令沒進 CI 就失敗：把它放進 `ci.yml` 的工作或 `scripts/guard-lane.sh`，或在 `scripts/ci-reach-baseline.json` 寫明刻意不跑的理由（只准減少）。`covered` 一欄是「同一個檢查在另一個測試裡跑」，守門會查那個測試真的有人跑、而且用到同一個模組。已知看不到的（note-91 審查 #1947）：工作的 `if:` 不看（`ci.yml` 裡的工作都算有在跑，刪掉 `scheduled.yml` 或寫 `if: false` 守門仍綠）；環境變數前綴不看（`test:pglite`、`test:fuzz:long` 和一般跑法算同一個）；Playwright 的 `--grep`、`--project` 與測試裡的 skip 不看，檔案歸屬從設定檔文字讀（守門環境沒裝 Playwright；`testMatch` 是算出來的設定不認領任何檔案，`run.sh --config <檔>` 算那份設定）。`vitest run <路徑>` 只算那個資料夾，用執行時才算出的清單（`$files`）的那一行什麼都不算。
 
@@ -322,7 +322,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   常用字有權重，怪字元每片段機率低、但幾個片段內幾乎一定出現。常用入口：`unicodeText`、`unicodeMultiline`、`markdownText`、`titleText`、
   `hostileTitle`（檔名與網址的惡意標題，含全形括號、Windows 禁用字元、超過 255 位元組）、`proseBody`、`searchCorpus`／`pieceOf`（前後端搜尋共用同一批筆記與查詢）。
 - **放在哪、誰會跑**：各套件的 `src/test/properties/*.property.test.ts`（需要資料庫的叫 `*.integration.property.test.ts`，沒有 `_test` 資料庫就跳過）。
-  `npm -w packages/<套件> run test:props:long`（`PROPS_RUNS=5000`，種子預設為當天日期 `YYYYMMDD` 並印在輸出開頭，可用 `PROPS_SEED` 覆寫重現）會跑到它們；根目錄的 `npm run test:props` 只跑後端。
+  `npm -w packages/<套件> run test:props:long`（`PROPS_RUNS=5000`，每則測試的時限放寬到 10 分鐘（`--testTimeout=600000`，三個套件同一條，預設 5 秒跑不完五千次），種子預設為當天日期 `YYYYMMDD` 並印在輸出開頭，可用 `PROPS_SEED` 覆寫重現）會跑到它們；根目錄的 `npm run test:props` 只跑後端。
   靜態守門在 `packages/markdown/src/test/guards/textCut.guard.test.ts`。
 - **多裝置同步的故障模擬**：`packages/frontend/src/test/properties/syncFaultSimulation.integration.property.test.ts`（`npm run test:sync-sim`）。
   每台「裝置」跑前端真正的寫入佇列、本機副本與同步引擎，`fetch` 接到後端真正的 `app`（真 Postgres），中間的網路可丟請求、丟回應、
@@ -380,5 +380,32 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 - 後端要有測試資料庫（`DATABASE_URL` 指向 `_test` 結尾的資料庫）。整合測試共用同一個資料庫，所以只開一個 worker；
   跑之前先重建資料庫，殘留資料多了會讓 `spaceOverview` 等測試逾時。測試清單在 `vitest.mutation.config.ts`，
   新增核心檔案的測試時加進去。
+- 每週的 CI 把後端的核心檔案分給三個工作：`ONDEN_MUTATION_SHARD=2/3 npm run test:mutation` 只跑清單中輪流分到的那一份（沒設就全跑）。
+  markdown 的 `vitest.mutation.config.ts` 只列碰到三個被改動檔案的測試：整套測試裡有檢查生成檔內容的測試，Stryker 就地改檔時會紅，在改動任何程式之前就停在第一次試跑。
 - 沒有 AGE／pgroonga／pgvector 的環境，用 `ONDEN_MUTATION_SKIP_TESTS` 列出跑不起來的測試檔（逗號分隔）。
 - 結果與解讀見 [docs/archive/research/mutation-2026-10-24.md](../archive/research/mutation-2026-10-24.md)。
+
+### 變異測試：改到的行（CI 閘門）
+
+上面的整套變異測試是報告，沒有門檻，也不在 CI。閘門只看一件事：**這個分支改到的行上，有沒有活下來的變異**。
+不算整體分數、不做分數棘輪（分數隨重構跳動）；單位是「你改的那一行上、沒有測試殺掉、又沒有被解釋的變異」。
+
+- 受保護的檔案只在 [scripts/mutation-hot-files.json](../../scripts/mutation-hot-files.json)：「改錯了會靜默弄壞資料」的檔
+  （合併核心 `spine/stampedMerge` 的純函式部分、三方內文合併 `eventLog/body*.ts`、`aiSuggestionBlocks.ts`、markdown 的 `orderKey.ts`／`childOrder.ts`／`jsonMerge.ts`），
+  每個條目寫理由。`excluded` 是範圍內但不做變異測試的檔（理由：殺它的測試要資料庫，這個 job 不啟動 Postgres）。
+  範圍內新增的檔既不在 `entries` 也不在 `excluded` 就失敗，清單裡的路徑找不到檔也失敗（改名不會讓清單悄悄變成「沒東西要測」）。
+- 執行：`npm run mutation:gate`（對 `git merge-base HEAD origin/main`；找不到 origin/main 就失敗）。`-- --plan` 只印會 mutate 哪些行；
+  `-- --full` 對受保護檔的每一行跑（第一次盤點用，很久：實測約每個變異 2.4 秒，要分檔跑）。
+  Stryker 設定在各套件的 `stryker.changedLines.config.mjs`，殺變異的測試清單在同套件的 `vitest.mutation.changedLines.config.ts`
+  （只列純測試、不碰資料庫；`coverageAnalysis: perTest`，一個變異只重跑碰到它的測試）。新增殺它的測試要列進去。
+- 沒有改到清單內的檔：幾秒內略過並在 job 摘要寫明。改到了：失敗訊息列出每個存活變異的檔、行、變異內容，
+  以及可直接貼進例外清單的鍵。「沒有測試涵蓋」也算存活。
+- 處理存活變異：先寫一個變異版會失敗的測試。真的是等價變異（改了不改變任何行為）才進
+  [scripts/mutation-exceptions-baseline.json](../../scripts/mutation-exceptions-baseline.json)：鍵是 `檔 | 變異器 | 原程式 => 變異後`（不含行號），值寫為什麼等價。
+  這份清單走 `npm run ratchet:check`，只准減少；加條目要擁有者在 PR 說明寫明並用 `ratchet-override`。不為了過閘門而加。
+- CI：`mutation-gate` job（`.github/workflows/ci.yml`）和其他重型 job 一樣，推到公開庫的分支（不含 main）與手動啟動都會跑；沒改到清單內的檔幾秒就略過。15 分鐘上限。
+  它**不在**綠燈判定的必要工作裡（`greenRunLib`）：15 分鐘上限與每個變異約 2.4 秒的耗時還沒在 GitHub runner 上實測過，要不要擋合併由擁有者決定。
+  超過上限時縮小「一個變異重跑哪些測試」（改那份 vitest 設定），不要縮小檔案清單。
+- 閘門自己的負向對照：`npm run mutation:gate:selftest`（`scripts/mutationGate.selftest.mjs`，用 `scripts/mutationGateFixture` 的小套件跑真的 Stryker）：
+  改了條件沒有測試 → 失敗；同一改動加殺它的測試 → 通過；清單外的改動 → 略過；例外清單只放行那一個變異；範圍內新檔未登記 → 失敗；清單路徑改名 → 失敗。
+  改閘門、清單或這兩份設定的分支，CI 會先跑它。

@@ -27,7 +27,7 @@ import { READ_GATE } from "../../eslint-rules/require-read-gate.js";
 import { kyselyCalls, WATCHED_READ_TABLES } from "../../eslint-rules/kyselyCalls.js";
 import { READERS_NOT_YET_CLASSIFIED, READ_SITES_NOT_YET_REVIEWED, REVIEWED_UNSCOPED_READS } from "./helpers/kyselySites.js";
 
-const { GATED, INTERNAL, DEFERRED, readsNodes, EVENT_READS, readsEvents, usesGate } = READ_GATE;
+const { GATED, INTERNAL, DEFERRED, readsNodes, EVENT_READS, readsEvents, usesGate, STORES, NOTE_DATA_COVERED, readsNoteData, noteDataClass } = READ_GATE;
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -78,10 +78,83 @@ describe("read guard — files that read content_nodes are classified", () => {
   });
 
   it("every GATED/INTERNAL/DEFERRED entry still corresponds to a real reader file", () => {
-    const live = new Set(readers.map((r) => r.rel));
+    // A bucket entry is for a reader of content_nodes, or of the note data tables alone (the next describe).
+    const live = new Set(allSrcFiles(srcDir).filter((full) => { const src = readFileSync(full, "utf8"); return readsNodes(src) || readsNoteData(src); }).map((full) => relative(srcDir, full).split(sep).join("/")));
     for (const f of [...Object.keys(GATED), ...Object.keys(INTERNAL), ...Object.keys(DEFERRED)]) {
-      expect(live.has(f), `${f} is listed but no longer reads content_nodes (FROM/JOIN) — drop it`).toBe(true);
+      expect(live.has(f), `${f} is listed but no longer reads content_nodes or the note data tables (FROM/JOIN) — drop it`).toBe(true);
     }
+  });
+});
+
+// ── The note data tables: node_attributes, blobs, note_versions, node_edges ──────────────────────────────────────────────────────────────────
+// What a note says also lives in these four. They are read by the id of a note, so there is no scope in a statement to look for; the file is classified
+// instead (eslint-rules/require-read-gate.js): in STORES (reads by ids a caller has scoped: its callers are named and checked here), in
+// NOTE_DATA_COVERED (it also reads content_nodes, and its bucket for those is true of these tables too), or, when it reads no content_nodes, in
+// GATED / INTERNAL / DEFERRED. A new typed read of one of these tables inside an already classified file is NOT caught: only a new file is.
+describe("read guard — files that read the note data tables are classified", () => {
+  const files = allSrcFiles(srcDir).map((full) => ({ full, rel: relative(srcDir, full).split(sep).join("/"), src: readFileSync(full, "utf8") }));
+  const readers = files.filter(({ src }) => readsNoteData(src));
+
+  for (const { rel, src } of readers) {
+    it(`${rel}: is classified for the note data tables`, () => {
+      const kind = noteDataClass(rel, src);
+      expect(kind, `${rel} reads node_attributes / blobs / note_versions / node_edges but is unclassified for them (STORES, NOTE_DATA_COVERED, or a bucket when it reads no content_nodes: eslint-rules/require-read-gate.js)`).not.toBeNull();
+      // A claimed read gate must be used by the file, whichever tables it was claimed for.
+      if (GATED[rel]) expect(usesGate(src, GATED[rel]), `${rel} is GATED but doesn't use ${GATED[rel]}`).toBe(true);
+    });
+  }
+
+  it("classifies a non-trivial number of readers (catches a broken walk)", () => {
+    expect(readers.length).toBeGreaterThan(50);
+  });
+
+  it("a store is not also a covered file, and each carries a reason", () => {
+    expect(Object.keys(STORES).filter((rel) => rel in NOTE_DATA_COVERED)).toEqual([]);
+    for (const [rel, { why, callers }] of Object.entries(STORES)) {
+      expect(why.length, rel).toBeGreaterThan(40);
+      expect(callers.length, `${rel} names no caller`).toBeGreaterThan(0);
+    }
+    for (const [rel, why] of Object.entries(NOTE_DATA_COVERED)) expect(why.length, rel).toBeGreaterThan(20);
+  });
+
+  it("a covered file has the bucket it is covered by, and reads content_nodes too", () => {
+    for (const rel of Object.keys(NOTE_DATA_COVERED)) {
+      const file = files.find((f) => f.rel === rel);
+      expect(file, `${rel} is covered but does not exist`).toBeDefined();
+      expect(GATED[rel] || INTERNAL[rel] || DEFERRED[rel], `${rel} is covered but is in no bucket for content_nodes`).toBeTruthy();
+      expect(readsNodes(file!.src), `${rel} no longer reads content_nodes: it is a bucket entry on its own now, drop it from NOTE_DATA_COVERED`).toBe(true);
+    }
+  });
+
+  it("every STORES and NOTE_DATA_COVERED entry still reads the note data tables (drop a stale line)", () => {
+    const live = new Set(readers.map((r) => r.rel));
+    for (const rel of [...Object.keys(STORES), ...Object.keys(NOTE_DATA_COVERED)]) expect(live.has(rel), `${rel} no longer reads the note data tables`).toBe(true);
+  });
+
+  it("every caller a store names exists and imports the store", () => {
+    const importsOf = (src: string, from: string): string[] =>
+      [...src.matchAll(/\b(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)].map((m) => join(dirname(from), m[1]!.replace(/\.js$/, ".ts")));
+    for (const [store, { callers }] of Object.entries(STORES)) {
+      for (const caller of callers) {
+        const file = files.find((f) => f.rel === caller);
+        expect(file, `${store}: caller ${caller} does not exist`).toBeDefined();
+        expect(importsOf(file!.src, file!.full), `${store}: ${caller} does not import it`).toContain(join(srcDir, store));
+      }
+    }
+  });
+
+  it("a read is found whether it is SQL text or the typed builder; a write or another table is not a read of them", () => {
+    expect(readsNoteData("q(`SELECT key FROM node_attributes WHERE node_id = $1`)")).toBe(true);
+    expect(readsNoteData("q(`SELECT 1 FROM content_nodes n JOIN public.note_versions v ON v.note_id = n.id`)")).toBe(true);
+    expect(readsNoteData(`export async function f() { return db.selectFrom("blobs").select("content").execute(); }`)).toBe(true);
+    expect(readsNoteData(`export async function f() { return db.selectFrom("content_nodes as n").leftJoin("node_edges as e", "e.source_node_id", "n.id").execute(); }`)).toBe(true);
+    expect(readsNoteData(`export async function f() { return db.insertInto("blobs").values({}).execute(); }`)).toBe(false);
+    expect(readsNoteData(`export async function f() { return db.selectFrom("node_attributes_archive").select("id").execute(); }`)).toBe(false);
+  });
+
+  it("an unclassified file, and a covered one whose bucket is gone, come out null", () => {
+    expect(noteDataClass("services/notAFile.ts", "q(`SELECT key FROM node_attributes`)")).toBeNull();
+    expect(noteDataClass("services/boardStore.ts", "")).toBe("STORES");
   });
 });
 

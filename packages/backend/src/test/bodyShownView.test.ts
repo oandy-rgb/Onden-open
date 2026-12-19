@@ -69,6 +69,29 @@ describe("the shown body is a function of the heads", () => {
     expect(shownBodyOf(mergeUnit(a, write([baseCell], "b", 1, T0 + 2, edit("Third", "Third, by B."))).unit, null, merge).kind).toBe("needs-decision");
   });
 
+  // KNOWN LIMIT, pinned on purpose (docs/architecture/proposals/eg-walker-step1-2026-12-13.md §5「已知限制」): a body write names the text it was made from, and that
+  // base moves with every save. A device that saved twice offline names the text of its own first save, the other device names the original: two different bases, so the
+  // heads are never merged even though the original is an ancestor of both and the edits touch different paragraphs. Nothing is lost: the newer text shows and the other
+  // head is offered whole. When the merge rule learns to merge from a common ancestor (a new body merge rule + data shape: bodyMergeRuleGate.guard.test.ts), this test is
+  // the one to change on purpose: the expected answer becomes `merged` with both paragraphs.
+  it("one side saved twice offline, the other once: the bases differ, so the heads are not merged; the newer text shows and the other head is offered whole", () => {
+    const a = write([baseCell], "a", 1, T0 + 1, edit("First", "First, by A."));
+    const v2 = edit("Third", "Third, by B.");
+    const v3 = v2.replace("Second paragraph.", "Second, by B.");
+    const b1 = write([baseCell], "b", 1, T0 + 2, v2);
+    const b2 = write(b1, "b", 2, T0 + 3, v3, v2); // its second save is made over its first: meta.base = hash(v2)
+    const heads = shownHeadsOf(mergeUnit(a, b2).unit);
+    expect(heads.map((h) => (h.meta as { base?: string }).base).sort()).toEqual([sha256Hex(BASE), sha256Hex(v2)].sort());
+    expect(bodyBaseHashOf(heads)).toBeNull();
+    // even a node that holds both candidate bases does not merge: no one base is named by every head
+    const r = shown(mergeUnit(a, b2).unit);
+    expect(r).toMatchObject({ kind: "needs-decision", reason: "no-base", text: v3 });
+    // nothing is lost: both heads' texts are held whole by the answer
+    expect("offered" in r && r.offered.map((c) => c.value)).toEqual([edit("First", "First, by A.")]);
+    // the same from either side's point of view, and in either order
+    expect(shown(mergeUnit(b2, a).unit)).toEqual(r);
+  });
+
   it("a head with the winner's text is no second text: one text, nothing to store", () => {
     const a = write([baseCell], "a", 1, T0 + 1, edit("First", "Same."));
     const b = write([baseCell], "b", 1, T0 + 2, edit("First", "Same."));

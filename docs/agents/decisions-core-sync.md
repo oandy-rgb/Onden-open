@@ -166,7 +166,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   再讀一次（`syncEngine.readAgainWhenAnswered`，與排在佇列後面的筆記同一條 `releaseHeldNotes`），所以別人的較新文字仍會到。
   編輯器的邊界（`draftActions.applyRemoteNode`）：已被接受的存檔，它的回應標頭一到，頁面就不再收在它之前讀的回應（位置，不是伺服器時間），
   所以比它舊的列到不了草稿（`typedTextNeverReplacedByOlder` 的「編輯器自己的防線」那一則經頁面的入口送進來）；
-  輸入法正在組字時，外來文字不進草稿，組字結束（`setEditorComposing`）時再交給同一條路。`MarkdownEditor` 的外來文字同步在組字中不動文件，
+  同篇筆記只要有編輯器還在組字，外來文字就不進草稿。每個編輯器實例用自己的識別傳 `drafts.composing(node.id, on, owner)`，結束或卸載時只解除自己。用識別集合而非計數，重複結束不會提早放行。最後一個結束時再交給同一條路。`MarkdownEditor` 的外來文字同步在組字中不動文件，
   組字結束（compositionend）時用同一個區段替換套用，不用計時器。測試：`test/typedTextNeverReplacedByOlder.test.tsx`（真編輯器、隨機順序）、
   `saveTiming.property.test.ts` 的 2026-11-19 案例、`offlineBodyHydrate.test.ts`。
   時間規則已刪，伺服器時鐘倒退不再影響（`saveTiming` 的時鐘案例照舊通過）。

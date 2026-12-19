@@ -152,6 +152,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
 
   // ── Overview empty state ──
   "No notes yet": "還沒有筆記",
+  "Couldn't load your notes": "暫時無法載入筆記",
   // ── Canvas card colours ──
   "Red": "紅",
   "Orange": "橘",

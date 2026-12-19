@@ -11,7 +11,7 @@ import { CONTENT_TAB } from "./viewTabs";
 /** What a pane shows. `tab` is the note's view key: "content", "canvas" or a saved view's id. */
 export type PaneTarget =
   | { kind: "note"; id: string; tab: string }
-  | { kind: "page"; mode: string };
+  | { kind: "page"; mode: string; focusId?: string; moduleAddress?: string; nodeId?: string };
 
 export type Side = "left" | "right";
 
@@ -36,7 +36,8 @@ export function decodePane(text: string | null | undefined): PaneTarget | null {
 }
 
 export const samePane = (a: PaneTarget | null, b: PaneTarget | null): boolean =>
-  !!a && !!b && encodePane(a) === encodePane(b);
+  !!a && !!b && encodePane(a) === encodePane(b) && (a.kind !== "page" || b.kind !== "page" ||
+    (a.focusId === b.focusId && a.moduleAddress === b.moduleAddress && a.nodeId === b.nodeId));
 
 /** One page twice, or one saved view twice, shows the same thing twice: neither
  *  pair may share the screen. The same note in two DIFFERENT views (text |

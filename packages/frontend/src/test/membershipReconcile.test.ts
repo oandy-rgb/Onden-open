@@ -5,7 +5,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { reconcileMembership, type MembershipDigest, type MembershipPage, type MembershipProjection, type ReconcileDeps } from "../lib/data/membershipReconcile";
 import { createHash } from "node:crypto";
-import { membershipDigestOf, webCryptoSha256 } from "../lib/data/membershipDigest";
+import { membershipDigestOf } from "@onden/markdown/contract";
+import { webCryptoSha256 } from "../lib/data/membershipDigest";
 
 // Build a fake server: a sequence of "epoch states", each a sorted id list.
 // fetchPage serves keyset pages of the CURRENT state and stamps the current

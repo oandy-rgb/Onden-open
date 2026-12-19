@@ -67,7 +67,15 @@ const run = async (browser, site, vp, right = `note:${B}:content`) => {
     }
     if (shots) await page.screenshot({ path: join(shots, `${label}-${what}.png`) });
   };
-  const setRatio = (ratio) => page.evaluate((r) => document.querySelector(".split-root").style.setProperty("--split-ratio", String(r)), ratio);
+  const leftWidth = () => page.locator(".split-left").evaluate((el) => el.getBoundingClientRect().width);
+  /** Drags the divider so the left side is `px` wide (the divider's middle sits 3px past the left side's edge). */
+  const dragLeftTo = async (px) => {
+    const box = await page.locator(".split-divider").boundingBox();
+    const root = await page.locator(".split-root").boundingBox();
+    await page.mouse.move(box.x + 3, box.y + 100); await page.mouse.down();
+    await page.mouse.move(root.x + px + 3, box.y + 100, { steps: 6 }); await page.mouse.up();
+    await page.waitForTimeout(300);
+  };
   const drag = async (fraction) => {
     const box = await page.locator(".split-divider").boundingBox();
     const root = await page.locator(".split-root").boundingBox();
@@ -88,15 +96,21 @@ const run = async (browser, site, vp, right = `note:${B}:content`) => {
   await sides("左右對調後的最小");
 
   // Random widths × 「寬度」 × 「內文大小」: the same pane counts as before, the sequence is fixed.
+  // The widths are picked between the narrowest and widest the divider allows here (both sides keep their minimum),
+  // and each round checks the left side really became that wide, so a round never measures the previous width again.
+  await drag(0); const narrowest = await leftWidth();
+  await drag(1); const widest = await leftWidth();
+  check(widest - narrowest >= 40, `${label} 分隔線拖得動`, `左側 ${Math.round(narrowest)}–${Math.round(widest)}`);
   const rnd = seeded(20261116);
   for (let i = 0; i < 12; i++) {
-    const ratio = 0.25 + rnd() * 0.5;
+    const want = Math.round(narrowest + rnd() * (widest - narrowest));
     const measure = Object.keys(MEASURES)[Math.floor(rnd() * 4)];
     const scale = TEXT_SCALES[Math.floor(rnd() * TEXT_SCALES.length)];
     await page.evaluate(({ m, s }) => { const r = document.documentElement.style; r.setProperty("--onden-note-measure", m); r.setProperty("--onden-note-text-scale", String(s)); }, { m: MEASURES[measure], s: scale });
-    await setRatio(ratio);
-    await page.waitForTimeout(200);
-    await sides(`隨機 ${i}（左占 ${ratio.toFixed(2)}、${measure}、${Math.round(scale * 100)}%）`);
+    await dragLeftTo(want);
+    const got = await leftWidth();
+    check(Math.abs(got - want) <= 4, `${label} 隨機 ${i}：左側寬度換成 ${want}px`, `量到 ${Math.round(got)}px`);
+    await sides(`隨機 ${i}（左 ${want}px、${measure}、${Math.round(scale * 100)}%）`);
   }
   await context.close();
 };

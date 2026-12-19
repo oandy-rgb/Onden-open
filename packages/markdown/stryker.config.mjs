@@ -2,6 +2,7 @@
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
   testRunner: "vitest",
+  vitest: { configFile: "vitest.mutation.config.ts" },
   plugins: ["@stryker-mutator/vitest-runner"],
   mutate: ["src/sanitizeSchema.ts", "src/mediaEmbed.ts", "src/mediaSanitize.ts"],
   coverageAnalysis: "perTest",

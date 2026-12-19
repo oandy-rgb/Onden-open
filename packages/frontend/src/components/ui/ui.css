@@ -215,7 +215,7 @@
 /* ui/Sheet with `dock` (ui/SheetDock): a bottom panel that is not modal, three heights. It sits on the bottom
    navigation, or on the keyboard (+ the editor's formatting row) where --ui-dock-lift says so. */
 .ui-sheet-dock {
-  --ui-dock-nav: var(--mobile-dock-base, calc(56px + env(safe-area-inset-bottom, 0px)));
+  --ui-dock-nav: var(--ac-mobile-dock-base);
   position: fixed;
   left: 0;
   right: 0;
@@ -407,10 +407,10 @@ body:has([data-keyboard-bar]) .ui-sheet-dock, .ui-sheet-dock[data-typing] { --ui
   top: 0;
   left: 0;
   width: 6px;
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--ac-topbar-height));
 }
 /* The handle starts 2px inside the pane's padding edge (margin above): the line goes back against the border. */
-.pane-resizer--inspector::after { height: calc(100dvh - 48px); bottom: auto; left: -2px; transform: none; }
+.pane-resizer--inspector::after { height: calc(100dvh - var(--ac-topbar-height)); bottom: auto; left: -2px; transform: none; }
 /* A finger is not a pointer: the line stays 2px, the strip a finger can catch it in is --ac-space-8 (24px) wide.
  * It lies inside the pane (the panes clip at their border), over the pane's own padding first. */
 @media (pointer: coarse) {

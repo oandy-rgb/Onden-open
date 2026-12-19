@@ -1,4 +1,11 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
+import type { PaneTarget } from "./splitView";
+
+/** A page inside a second pane owns its deep links. Outside a pane, use the window address. */
+export const PanePageContext = createContext<{
+  page: Extract<PaneTarget, { kind: "page" }>;
+  change: (page: PaneTarget) => void;
+} | null>(null);
 
 // The part of a module page's address after `view` (`?view=review&m=tag.<id>`): where inside the page the
 // person is, so a reload and Back keep it. The page (a lazy chunk) owns what the text means and sets it
@@ -20,5 +27,7 @@ export function setModuleAddress(next: string | null): void {
 }
 
 export function useModuleAddress(): string | null {
-  return useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, getModuleAddress, () => null);
+  const pane = useContext(PanePageContext);
+  const main = useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, getModuleAddress, () => null);
+  return pane ? pane.page.moduleAddress ?? null : main;
 }

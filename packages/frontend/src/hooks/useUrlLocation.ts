@@ -361,6 +361,8 @@ function isLens(v: string | null): v is NodeLens {
 
 export interface AppLocation {
   view: AppView;
+  focusId?: string;
+  moduleAddress?: string;
   nodeId: string | null;
   lens: NodeLens;
   /** The open saved-view tab (a view id), in the editor lens; null/absent = 「內容」. */
@@ -387,6 +389,8 @@ export function parseLocation(search: string, fallback: AppLocation): AppLocatio
     // A page another page hosts while that one is on (?view=daily: the 任務 page's 日記 panel) opens there.
     view: view === "today" ? viewOfRetiredToday() : isView(view) ? viewShownAs(view) as AppView : fallback.view,
     nodeId: node && node.length > 0 ? node : null,
+    ...(view === "graph" && p.get("focus") ? { focusId: p.get("focus")! } : {}),
+    ...(view && isModuleScreen(view) && p.get("m") ? { moduleAddress: p.get("m")! } : {}),
     // canvas is a live lens again (gated per-node, but always a valid deep
     // link). Only local-graph is aliased to editor — its this-note half moved
     // to the inspector and the everything-graph is a Place. Old links land on
@@ -400,7 +404,7 @@ export function parseLocation(search: string, fallback: AppLocation): AppLocatio
 
 /** Serialize a location to a canonical `?view=…[&node=…][&lens=…]` search string.
  *  lens is only carried in the node home ("notes") — places have no per-node lens. */
-export function locationToSearch(loc: AppLocation, focusId: string | null = null, moduleAddress: string | null = null): string {
+export function locationToSearch(loc: AppLocation, focusId: string | null = loc.focusId ?? null, moduleAddress: string | null = loc.moduleAddress ?? null): string {
   const p = new URLSearchParams();
   p.set("view", loc.view);
   if (loc.nodeId) p.set("node", loc.nodeId);
@@ -413,9 +417,22 @@ export function locationToSearch(loc: AppLocation, focusId: string | null = null
   return `?${p.toString()}`;
 }
 
-/** The `right=` value of the address (the side-by-side pane, lib/splitViewStore), or null. */
-export function readRightFromUrl(): string | null {
-  return typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("right");
+/** Deep places use the same address as the main page. Preferences keep only the short destination. */
+export function readRightFromUrl(): PaneTarget | string | null {
+  const value = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("right");
+  if (!value?.startsWith("view=")) return value;
+  const params = new URLSearchParams(value);
+  if (!isView(params.get("view")) || params.has("right")) return null;
+  const loc = parseLocation(value, { view: "notes", nodeId: null, lens: "editor" });
+  if (loc.view === "notes") return loc.nodeId ? { kind: "note", id: loc.nodeId, tab: activeTabKey({ lens: loc.lens, viewTab: loc.viewTab ?? null }) } : null;
+  return { kind: "page", mode: loc.view, ...(loc.nodeId && { nodeId: loc.nodeId }),
+    ...(loc.focusId && { focusId: loc.focusId }), ...(loc.moduleAddress && { moduleAddress: loc.moduleAddress }) };
+}
+
+function paneSearch(right: PaneTarget | null): string {
+  if (right?.kind !== "page" || !(right.focusId || right.moduleAddress || right.nodeId) || !isView(right.mode)) return rightSearch(right);
+  const inner = locationToSearch({ view: right.mode, nodeId: right.nodeId ?? null, lens: "editor", focusId: right.focusId, moduleAddress: right.moduleAddress });
+  return `&right=${encodeURIComponent(inner.slice(1))}`;
 }
 
 /** The full address of a note, for a link that leaves the app (an excerpt's source). */
@@ -434,8 +451,7 @@ export function readLocation(fallback: AppLocation): AppLocation {
 
 // ── The graph page's focus ───────────────────────────────────────────────
 // The note the graph page (`?view=graph&focus=<noteId>`) is centred on, or null
-// for the whole workspace. It is not part of AppLocation because only the graph
-// page reads it, but its URL is written here and read back on Back/forward by
+// for the whole workspace. The main page's focus is written here and read back on Back/forward by
 // useUrlSync's one popstate listener: this file is the only owner of the history.
 
 const focusListeners = new Set<() => void>();
@@ -495,7 +511,7 @@ export function useUrlSync(
   /** Back / forward crossed a trail entry: true when the link trail took the
    *  step (it restores the note itself, so the state is not set from the URL).
    *  "left" = the history jumped to the default screen past the trail's entries; the answer is ignored. */
-  onTrailPop: (step: TrailPopStep) => boolean = () => false,
+  onTrailPop: (step: TrailPopStep, destination: AppLocation) => boolean = () => false,
   /** The side-by-side pane (`right=`, lib/splitViewStore): written after the location, read back on Back/forward. */
   right: PaneTarget | null = null,
   /** A phone: with no in-app page behind the first one, put the default screen (the notes list) under it. */
@@ -560,8 +576,8 @@ export function useUrlSync(
       const step = trailDirection(window.history.state);
       trailHere = serialOf(window.history.state);
       trailFresh = false;
-      if (landedOnDefault) trailPop.current("left");
-      if (!landedOnDefault && step && trailPop.current(step)) {
+      if (landedOnDefault) trailPop.current("left", arrived);
+      if (!landedOnDefault && step && trailPop.current(step, arrived)) {
         trailAhead = true; // the entry just left, or the one beyond, is the trail's
         // The trail restores the note and its tab; the side-by-side pane is the entry's own, so it is read from the address
         // here (else the state → URL write below finds the old pane and pushes it as a new page).
@@ -601,7 +617,7 @@ export function useUrlSync(
     if (view !== "graph") setGraphFocus(null);
     if (!isModuleScreen(view)) setModuleAddress(null);
     const base = locationToSearch({ view, nodeId, lens, viewTab }, getGraphFocus(), isModuleScreen(view) ? getModuleAddress() : null);
-    const search = base + rightSearch(right);
+    const search = base + paneSearch(right);
     // D5 "where I left off": every location is also the last location. A
     // per-account mirror of the canonical search string — the resume
     // landing parses it with the same parseLocation as a deep link.

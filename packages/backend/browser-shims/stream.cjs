@@ -1,13 +1,22 @@
 // stream: the small part of Node's streams the browser app's backend uses.
-//   • A zip built by archiver.mjs carries its web stream; Readable.toWeb hands it over (exports, the full backup).
+//   • A zip (services/zip.ts) is written into a Readable made with `read()`: push() says false once a few chunks wait, and
+//     read() is called again as the reader takes them, so the zip is written as fast as it is read. Readable.toWeb hands
+//     it to the response (exports, the full backup).
 //   • Reading a backup upload (routes/backup.ts → services/backupFile.ts): Readable.fromWeb(request body) → pipeline →
-//     a Transform that counts the size → a write stream into vfs.mjs; and reading the zip's entries back through
-//     PassThrough (yauzl.mjs). Async iteration, pipe(), on("error"|"finish"|"end"|"data") and destroy() are what is used.
-// Not a general implementation: no back-pressure (everything is in memory anyway), objectMode, cork or highWaterMark.
+//     a Transform that counts the size → a write stream into vfs.mjs; the zip's entries are read back as Readable.from
+//     of an async generator (services/zip.ts). Async iteration, pipe(), on("error"|"finish"|"end"|"close"|"data") and
+//     destroy() are what is used.
+// Not a general implementation: no objectMode, cork or highWaterMark option.
 const { EventEmitter } = require("events");
 
+/** Chunks waiting in a Readable before push() asks its writer to wait for read(). */
+const WAITING = 16;
+
 class Readable extends EventEmitter {
-  constructor() { super(); this._chunks = []; this._ended = false; this._error = null; this._waiters = []; }
+  constructor(options) {
+    super(); this._chunks = []; this._ended = false; this._error = null; this._waiters = []; this._closed = false;
+    this._read = options && options.read ? options.read.bind(this) : null;
+  }
   static from(iterable) {
     const r = new Readable();
     (async () => { try { for await (const c of iterable) r.push(c); r.push(null); } catch (e) { r.destroy(e); } })();
@@ -22,26 +31,47 @@ class Readable extends EventEmitter {
     })();
     return r;
   }
-  static toWeb(x) { return x && x.stream instanceof ReadableStream ? x.stream : x; }
+  /** A web ReadableStream that reads `readable` as the response takes it; cancelling it destroys `readable`. */
+  static toWeb(readable) {
+    if (!(readable instanceof Readable)) return readable;
+    const chunks = readable[Symbol.asyncIterator]();
+    return new ReadableStream({
+      async pull(controller) {
+        try {
+          const { value, done } = await chunks.next();
+          if (done) controller.close(); else controller.enqueue(value);
+        } catch (error) { controller.error(error); }
+      },
+      cancel() { readable.destroy(); },
+    });
+  }
   push(chunk) {
     if (chunk === null) this._ended = true; else this._chunks.push(chunk);
     for (const wake of this._waiters.splice(0)) wake();
-    if (chunk !== null) this.emit("data", chunk); else this.emit("end");
-    return true;
+    if (chunk !== null) this.emit("data", chunk); else { this.emit("end"); this._close(); }
+    return this._chunks.length < WAITING;
   }
   destroy(error) {
     this._error = error ?? null; this._ended = true;
     for (const wake of this._waiters.splice(0)) wake();
     if (error && this.listenerCount("error") > 0) this.emit("error", error);
+    this._close();
     return this;
   }
+  _close() { if (!this._closed) { this._closed = true; queueMicrotask(() => this.emit("close")); } }
   pipe(dest) {
     (async () => { try { for await (const c of this) dest.write(c); dest.end(); } catch (e) { dest.destroy ? dest.destroy(e) : dest.emit("error", e); } })();
     return dest;
   }
   async *[Symbol.asyncIterator]() {
     for (;;) {
-      if (this._chunks.length) { yield this._chunks.shift(); continue; }
+      if (this._chunks.length) {
+        const chunk = this._chunks.shift();
+        if (this._read && this._chunks.length < WAITING) this._read();
+        yield chunk;
+        continue;
+      }
+      if (this._read && !this._ended) this._read();
       if (this._error) throw this._error;
       if (this._ended) return;
       await new Promise((resolve) => this._waiters.push(resolve));

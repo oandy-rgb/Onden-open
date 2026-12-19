@@ -31,7 +31,7 @@ import { ready, seedNodes, openSidebarSearch, H } from "./helpers";
 const FILLER = 5200;
 
 // Hand-rolled zip central-directory reader — the frontend workspace has NO
-// unzip dependency (only the backend has `archiver`, write-only). The Central
+// unzip dependency (the backend reads zips with services/zip.ts). The Central
 // Directory File Header signature is PK\x01\x02 (0x02014b50, little-endian);
 // for each record the filename length is a u16 at offset+28 and the filename
 // bytes follow the fixed 46-byte header. Scanning these gives us every entry

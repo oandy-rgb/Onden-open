@@ -1,6 +1,6 @@
 # Lean 試點：永久刪除新設計的核心
 
-> 狀態：提案（2026-12-04，issue #2332 第二步；2026-12-13 加了部分送達）。永久刪除新設計本身還是提案（[permanent-delete-redesign-2026-12-03.md](../../docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md)，已合併進 main、還沒實作）；這裡的 Lean 專案已寫好、編得過，證的是那份提案的**模型**。
+> 狀態：提案（2026-12-04，issue #2332 第二步；2026-12-13 加了部分送達，在 sync/next 上由 #2694 合併；2026-12-15 加了實作端的對照表與改動時跑的 CI）。永久刪除新設計本身還是提案（[permanent-delete-redesign-2026-12-03.md](../../docs/architecture/proposals/permanent-delete-redesign-2026-12-03.md)，已合併進 main、還沒實作）；這裡的 Lean 專案已寫好、編得過，證的是那份提案的**模型**。
 
 ## 一句話結論
 
@@ -15,6 +15,10 @@
 定理 1–7 全部在這個模型上重證；#2357（三台發散）的最小形狀寫成兩條定理：修正後三台一致（`parent_gen_converges`），舊做法三台永遠不同（`fk_empty_diverges`）。
 第 7 條（壓實之後收件）五小條全部證完（2026-12-13），**但只在整份送達下**：7b、7c 的交換與結合是在**穩定視界**的前提下證的——收件的一方握有 `F` 之下的全部、`F` 只涵蓋已發出的號碼、交換的狀態取自同一段執行（前提與為什麼見「定理 7b、7c：前提與證法」）。
 部分送達下的性質 7（按掉的 `after`、`F` 照收齊才算推出）還沒做，見「下一步」。
+
+**實作那一邊**：每條定理在實作上由哪個測試檢查、合併核心的每個隨機或窮舉測試對應哪條定理，列在 [TRACEABILITY.md](TRACEABILITY.md)（守門核對兩個方向都沒漏）。
+50 條定理裡 32 條在實作上有測試；沒有的 18 條是壓實（10 條）、證明用的不變條件與模型關係（2 條）、Lean 執行檔本身的性質（2 條）、模型步驟的合法性（1 條）及跨列代數與外鍵反例（3 條）。
+部分送達版的定理 1–6 由 `packages/backend/src/test/stampedPartialTheorems.test.ts` 直接在實作的純函式上檢查（不需要 Lean，一般的 vitest 就跑）。
 
 ## 這是什麼，證到哪裡為止
 
@@ -39,8 +43,9 @@
 | 「已證」的守門 | `scripts/check-proofs.sh`：清單 `proofs.txt`，sorry 只准減少、已證的不准依賴 `sorryAx`（`build.sh` 與每週 CI 都跑） |
 | 定理 7（壓實之後收件） | **全部已證**（7b、7c 的交換與結合在穩定視界的前提下，2026-12-13） |
 | 找到的反例 | 寫成 Lean 定理並已證：初稿的按掉（`original_dismiss_not_assoc`）、`seen` 只記號碼（`dot_seen_loses_unseen`） |
-| 差分測試 | 執行檔 `onden-model`（讀 JSON、輸出每一台的檢視；可只送一部分、可一次跑很多組）；`packages/backend/src/test/leanModel.lean.test.ts` 隨機對拍 Lean、TypeScript 參考模型與實作，含永久刪除、按掉、救回、亂序與只送一部分（2026-12-13，見「差分測試」） |
-| 每週 CI | `.github/workflows/ci.yml` 的 `scheduled-lean`（只在每週排程跑） |
+| 差分測試 | 執行檔 `onden-model`（讀 JSON、輸出每一台的檢視；可只送一部分、可一次寫好幾格、可一次跑很多組）；`packages/backend/src/test/leanModel.lean.test.ts` 隨機對拍 Lean、TypeScript 參考模型與實作，含永久刪除、按掉、救回、亂序與只送一部分、改名（2026-12-15，見「差分測試」） |
+| 實作端的對照 | [TRACEABILITY.md](TRACEABILITY.md)：定理 → 實作的測試、合併核心的性質測試 → 定理；守門 `packages/backend/src/test/guards/leanTraceability.guard.test.ts` |
+| CI | 改到 `formal/`、合併核心（`packages/backend/src/spine/stampedMerge/`）或對拍的測試端：`.github/workflows/ci.yml` 的 `lean-changed`（編譯、已證檢查、差分測試預設大小）；每週排程 `scheduled-lean` 跑長的一輪（見「怎麼跑」） |
 
 ## 定理清單
 
@@ -195,7 +200,7 @@
 - `GoodFrontier` 改成從每一台收到過的元素推出：`acked n o`＝第 n 台對來源 `o`「連續收齊到第幾號」（`complete`），`F o ≤ acked n o`。不能從號碼推（收到任一份就算），也不能從全體 `σ.U` 推（先知）。
   `complete_iff` 是這一步的地基：收齊（只用收件端的資料）＝真的都收到了，所以 `F ≤ acked` 推得出前提 1（`Holds`）。
 - 要加的反例定理：穩定條件不看 `after` 時，壓實前後檢視不同；`acked` 收到一個號碼的任一份就算時，`receive` 和 `merge` 的結果不同（提案第 6.6 節第五、六則）。
-- 差分測試：執行檔還沒有改名（一次寫好幾格）的輸入；TypeScript 參考模型與實作的對拍也還沒有這個操作。
+- 差分測試的改名（一次寫好幾格）：2026-12-15 加了（執行檔的 `writes`、對拍的改名模式）。
 
 ## 發現：照提案初稿的模型，合併**不滿足**結合律（已採用修正，擁有者 2026-12-03）
 
@@ -255,16 +260,18 @@
 
 ## 差分測試
 
-- 執行檔：`lake build` 之後在 `.lake/build/bin/onden-model`。讀一份 JSON（`steps`：`create`、`write`、`purge`、`dismiss`／`recover`、`deliver`、`deliverPart`），
+- 執行檔：`lake build` 之後在 `.lake/build/bin/onden-model`。讀一份 JSON（`steps`：`create`、`write`、`writes`、`purge`、`dismiss`／`recover`、`deliver`、`deliverPart`），
   照模型一步一步做，輸出每一台的代數、存在與否、第幾代、每個欄位的頭、救回清單、待顯示。格式寫在 `Main.lean` 檔頭。前提不成立（例如對已存在的列建立）時輸出錯誤、結束碼 1。
   `deliverPart` 從來源**收到過的**元素裡挑幾個（號碼＋欄位；`*` 是生命事件連同建立時的格）送過去：亂序與只送一部分。`{"batch": [...]}` 一次跑很多組。
-  執行檔的每一步就是已證的部分送達系統的一步（`Sys.localOp`、`Sys.deliver`、`Sys.deliverPart`；挑出來的是來源收到過的子集合，`pick_is_part`），
+  `writes` 是一筆交易寫好幾個欄位（`PStep.writes`，改名）；它的幾格可以由 `deliverPart` 分開送。
+  執行檔的每一步就是已證的部分送達系統的一步（`Sys.localOp`、`PStep.writes`、`Sys.deliver`、`Sys.deliverPart`；挑出來的是來源收到過的子集合，`pick_is_part`），
   所以定理 1–6 的部分送達版對它走過的每一個狀態都成立。
 - 隨機對拍：`packages/backend/src/test/leanModel.lean.test.ts`（框架在 `src/test/helpers/leanDifferential.ts`）。fast-check 產生三台、一列的操作序列
-  （寫入、永久刪除、按掉、存成新筆記、重建、整份送達、亂序與只送一部分），同一串交給三方：Lean 執行檔、TypeScript 參考模型
+  （寫入、改名、永久刪除、按掉、存成新筆記、重建、整份送達、亂序與只送一部分），同一串交給三方：Lean 執行檔、TypeScript 參考模型
   （`src/test/helpers/permanentDeleteRef`，精確的點集合）、實作（`spine/stampedMerge/store.ts` 的純函式，`saw` 是每個來源的最大序號），比每一台的檢視。
   三條斷言，任何送達都檢查：實作＝參考模型（現行提案）；Lean＝參考模型（現行提案，`seen` 記號碼＋欄位，這裡證的那一版）；實作＝Lean。
-  預設三種模式各 3000 組（每組 4–24 步，約 3 萬 2 千步）加一種長序列模式 1000 組（每組 30–50 步，約 4 萬步），十幾秒；`LEAN_DIFF_RUNS`、`LEAN_DIFF_MAX_STEPS` 可調大。
+  預設四種模式各 3000 組（每組 4–24 步；其中一種有改名：一個號碼寫兩格，可以分開到）加一種長序列模式 1000 組（每組 30–50 步），十幾秒到半分鐘；`LEAN_DIFF_RUNS`、`LEAN_DIFF_MAX_STEPS` 可調大
+  （`npm run test:lean:long`：每種模式 1 萬組、每組最多 40 步，每週排程跑）。
   每種模式另外斷言永久刪除、按掉與存成新筆記、結尾有救回清單、待顯示各至少出現多少次，產生器改壞時不會悄悄只剩寫入。
   失敗時 fast-check 縮小反例，印出解成的步驟、第一個不同的地方與重放指令（`PROPS_SEED`、`LEAN_DIFF_RUNS`、`LEAN_DIFF_MAX_STEPS`）。
 - 執行檔把動過的那一台的狀態與收到過的去重（`dedup`，`dedup_same` 證了元素相同）：模型的 `union` 是串列相接、`norm` 不去重，兩台反覆整份互送時串列每次加倍（來回 9 次就要 17 秒）。
@@ -276,11 +283,14 @@
   第一次跑就找到一個**建模差**（不是設計的反例）：Lean 原本把要送的清空格丟掉，實作照原樣送（墓碑不做成沒有值的副本）；Lean 改成照原樣送，固定情境釘住。三方的檢視把清空印成 `null`、沒有值的副本印成 `?`，所以「把清空的格做成沒有值的副本」也比得出來（`leanModel.lean.test.ts` 的負向對照故意這樣做錯，必須和 Lean 不同）。之後預設種子與另一顆種子（每種模式 1 萬組）三方沒有不同。
   第二則筆記（`genOther`）不在對拍裡：TypeScript 參考模型與實作的純函式都只有一列；#2357 的形狀由 Lean 的定理與實作的整合測試（`anchorsReplicated`「#2547」、`stampedSawThreeNodes`）各自守著。
 - 和 Lean 刻意不比的：顯示哪一個頭（模型沒有時鐘，只比頭的集合）；「存成新筆記」新建的那一列（Lean 的 `recover` 只做這一列的按掉）；壓實（執行檔與實作的純函式都還沒有）；
-  一個號碼寫好幾格的改名（模型有了，執行檔的輸入與 TypeScript 兩方還沒有）。
+  資料庫（對拍只到實作的純函式；資料庫和純函式逐步相同由 `stampedDbVsModel.integration.test.ts` 與它的窮舉版守著，見 [TRACEABILITY.md](TRACEABILITY.md)）。
+- 不需要 Lean 的另一半：`packages/backend/src/test/stampedPartialTheorems.test.ts` 用同一個產生器，把部分送達版定理 1–6 的**結論**直接在實作上檢查
+  （每一步：膨脹、冪等、舊一代不是頭、看過的不回來、沒看過的進救回、比目前新的在待顯示、不復活；每組結尾：收到過的元素換一種先後重新合起來等於狀態、三份的結合律）。
+  前提裡模型才有的量（這一代死了沒、刪的人看過哪一格）照參考模型算。附一個負向對照（把合併換成「刪除結束那一代的每一格」就紅）。
 - 「每個來源一個最大序號」和點集合的等價，不需要 Lean 的那一半在一般的 vitest 裡：`packages/backend/src/test/stampedSawExactness.test.ts`
   （亂序與只送一部分下逐步核對每一筆寫入的 `saw`、每一筆刪除的 `seen`、每一筆按掉的 `items`；結論寫在提案第 2.11 節最後那張表）。
 - 這個測試檔**不在一般的 vitest 設定裡**（`packages/backend/vitest.config.ts` 排除 `*.lean.test.ts`），只由 `npm run test:lean`（`packages/backend/vitest.lean.config.ts`）跑：
-  沒有 Lean 的機器上整組略過，標題寫明原因；不會增加 PGlite／Postgres 那幾輪的略過數。CI 的每週工作設 `ONDEN_REQUIRE_LEAN=1`，沒有執行檔就失敗。
+  沒有 Lean 的機器上整組略過，標題寫明原因；不會增加 PGlite／Postgres 那幾輪的略過數。CI 的兩個 Lean 工作都設 `ONDEN_REQUIRE_LEAN=1`，沒有執行檔就失敗。
 
 ## 怎麼跑
 
@@ -298,9 +308,21 @@ cd ../../packages/backend && npm run test:lean      # 差分測試
 
 下載工具鏈要連 `release.lean-lang.org`（版本清單）與 `releases.lean-lang.org`（檔案本體），雲端環境兩個都已開放。
 
-**CI**：`.github/workflows/ci.yml` 的 `scheduled-lean`，只在每週排程（`extended=weekly`）跑：裝 Lean、`bash scripts/build.sh`（編譯失敗就紅；`sorry` 列在 summary；sorry 和 `proofs.txt` 不同、或已證的定理依賴 `sorryAx`，也紅）、差分測試。
+**CI**（`.github/workflows/ci.yml`，兩個工作做同樣三件事：裝 Lean、`bash scripts/build.sh`〔編譯失敗就紅；`sorry` 列在 summary；sorry 和 `proofs.txt` 不同、或已證的定理依賴 `sorryAx`，也紅〕、差分測試）：
+
+- `lean-changed`：完整測試會跑的地方（公開庫每次推送、手動執行）都有這個工作；`scripts/ci/leanTouched.sh` 先看這次改了什麼
+  （和 `origin/main`、`origin/sync/next` 裡較近的那一個分岔點比；在 main 或 sync/next 上看最後一次合併），改到 `formal/`、
+  `packages/backend/src/spine/stampedMerge/`、對拍的框架、參考模型或 `*.lean.test.ts` 才往下做，其他改動在這一步就結束（綠，不是「略過」）。
+  它是合併閘門的必要工作（`scripts/ci/greenRunLib.sh`，擁有者 2026-12-15 同意）：紅了合併列車就停；沒改到這些路徑的 PR 也拿到一個綠，不會被它擋住。
+  差分測試跑預設大小（`npm run test:lean`）。時間預算 8 分鐘以內：估計裝 Lean 與下載工具鏈約 1 分鐘（之後由快取省掉）、
+  編譯與已證檢查幾分鐘（3400 行、不用 Mathlib；`.lake` 也快取，沒改的檔不重編）、`npm ci` 約 40 秒、差分測試半分鐘以內；工作上限 15 分鐘。
+  第一次在公開庫跑完之後把實際時間記在這裡。
+- `scheduled-lean`：每週排程（`extended=weekly`），差分測試跑長的一輪（`npm run test:lean:long`）。
 
 ## 不在這次證明範圍的
+
+模型裡沒有、所以合併核心的那些測試對不到定理的（每個測試在 [TRACEABILITY.md](TRACEABILITY.md) 第二張表寫了缺什麼）：跨欄位與跨列的關係（同名標籤、父子與空間、迴圈、垃圾桶）、
+資料庫落地（標記表、觸發器、migration、列的存法）、傳輸（修改包、快照、分段收件、當機恢復、缺號與拒收）與它的存活、時鐘與顯示規則（後寫贏、最遠的頭）、內文與錨點的文字合併、權限與成員。
 
 - **TypeScript 實作**：只證模型。實作與模型的對應靠窮舉測試（提案第 6.2 節）與差分測試。
 - **看過的集合怎麼存**：模型用一般的集合；實作用「每個來源、每個欄位一個最大序號」。兩者表示同一個集合靠一個不變式（同一台在同一欄位、同一代寫第二次時看過自己的第一次），由 `stampedSawExactness.test.ts` 在亂序與只送一部分下核對（見上面「差分測試」）。

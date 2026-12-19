@@ -38,6 +38,8 @@ import {
 } from "./staticSite.js";
 import { log } from "../../../logger.js";
 import { config } from "../../../config.js";
+import type { Readable } from "node:stream";
+import { pacedArchive, produceArchive } from "../../../services/archiveStream.js";
 
 /** Bump when the files a copy holds change shape, so copies made by older code are rebuilt. */
 const BUNDLE_FORMAT = 2;
@@ -186,6 +188,16 @@ async function bundleEntries(bundle: StoredBundle): Promise<Array<{ path: string
   };
   await walk(bundle.tree, "");
   return entries.sort((a, b) => compareText(a.path, b.path));
+}
+
+/** A stored copy as a zip, every file at its path in the copy, streamed as the reader takes it (the 「下載靜態網站」 zip). */
+export async function bundleZip(bundle: StoredBundle): Promise<Readable> {
+  const files = await bundleEntries(bundle);
+  const out = pacedArchive();
+  produceArchive(out, "static site zip", async () => {
+    for (const { path, abs } of files) await out.addFile(path, abs);
+  });
+  return out.archive;
 }
 
 /** The path and size of every file of a stored copy (nothing is read). */

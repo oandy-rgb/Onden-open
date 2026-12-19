@@ -1,6 +1,7 @@
 // 隨機對拍的共用框架：同一串「一列、幾台」的操作，交給三方各算一次，比每一台的檢視。
 //
 //   實作      spine/stampedMerge/store.ts 的純函式（createRow、writeField、deleteRow、dismiss、recover、mergeStore；檢視 rowOf、rescue、pending）。
+//             改名（`writes`）是同一個標記對每個欄位各 writeField 一次（stampedSim 的改名同一個寫法）。
 //             `saw`、刪除的 `seen`、按掉的 `items` 都是「每個來源一個最大序號」（unit.ts `Saw`）。
 //   參考模型  test/helpers/permanentDeleteRef/model.ts：提案第 2.11 節逐字翻成 TypeScript，`saw` 等是精確的點集合。
 //             `SPEC`＝提案現行版（`seen` 記號碼＋欄位）；`OLD_SEEN`＝2026-12-04 以前的版本（`seen` 只記號碼），只當反例對照。
@@ -37,6 +38,7 @@ import {
   rowStateOf,
   view as refView,
   writeCell as refWrite,
+  writeUnits as refWriteUnits,
 } from "./permanentDeleteRef/model.js";
 import { ROW } from "./permanentDeleteRef/explore.js";
 import { type Stamp, type Unit as ImplUnit, canonical as canonicalOf } from "../../spine/stampedMerge/unit.js";
@@ -72,6 +74,8 @@ export type CellRef = { origin: string; seq: number; unit: string };
 export type Step =
   | { op: "create"; at: string; fields: [string, string][] }
   | { op: "write"; at: string; unit: string; val: string }
+  /** 一筆交易寫好幾個欄位（同一個號碼好幾格，例如改名；Lean 的 `writesN`、`PStep.writes`）。 */
+  | { op: "writes"; at: string; fields: [string, string][] }
   /** 清空一個欄位（墓碑）：一筆普通寫入。 */
   | { op: "clear"; at: string; unit: string }
   | { op: "purge"; at: string }
@@ -121,7 +125,7 @@ export function implItems(store: Store): Item[] {
 const itemName = (i: Item): string => `${i.origin}:${i.seq}|${i.unit}`;
 
 /** 只留 `items` 列的元素（實作的格式：每個欄位一個 Unit）。 */
-function pickImpl(store: Store, items: readonly Item[]): Store {
+export function pickImpl(store: Store, items: readonly Item[]): Store {
   const want = new Set(items.map(itemName));
   const out = new Map<string, ImplUnit>();
   for (const [key, unit] of store) {
@@ -134,6 +138,12 @@ function pickImpl(store: Store, items: readonly Item[]): Store {
 }
 
 /** 沒有值的副本（墓碑本來就說了它寫的是什麼，照實作的閘門不做成無值副本：`unit.ts` `rejectReason`）。 */
+export function deliveryPiece(store: Store, step: Extract<Step, { from: string }>): Store {
+  if (step.op === "deliver") return store;
+  const picked = pickImpl(store, step.items);
+  return step.op === "deliverKept" ? withoutValues(picked) : picked;
+}
+
 function withoutValues(store: Store): Store {
   const out = new Map<string, ImplUnit>();
   for (const [key, unit] of store) {
@@ -169,6 +179,12 @@ export class ImplWorld {
     switch (s.op) {
       case "create": this.stores.set(s.at, createRow(this.get(s.at), a, this.clock.stamp(s.at), Object.fromEntries(s.fields))); break;
       case "write": this.stores.set(s.at, writeField(this.get(s.at), { ...a, field: s.unit }, this.clock.stamp(s.at), { value: s.val })); break;
+      case "writes": {
+        // 同一個標記寫每一格（stampedSim 的改名同一個寫法）：每一格的 `saw` 只看自己那個欄位，所以先寫哪一格都一樣
+        const st = this.clock.stamp(s.at);
+        this.stores.set(s.at, s.fields.reduce((store, [u, v]) => writeField(store, { ...a, field: u }, st, { value: v }), this.get(s.at)));
+        break;
+      }
       case "clear": this.stores.set(s.at, writeField(this.get(s.at), { ...a, field: s.unit }, this.clock.stamp(s.at), { deleted: true })); break;
       case "purge": this.stores.set(s.at, deleteRow(this.get(s.at), a, this.clock.stamp(s.at))); break;
       case "dismiss":
@@ -182,7 +198,7 @@ export class ImplWorld {
       case "deliver":
       case "deliverPart":
       case "deliverKept": {
-        const incoming = s.op === "deliver" ? this.get(s.from) : s.op === "deliverPart" ? pickImpl(this.get(s.from), s.items) : withoutValues(pickImpl(this.get(s.from), s.items));
+        const incoming = deliveryPiece(this.get(s.from), s);
         const r = mergeStore(this.get(s.to), incoming);
         if (r.rejected.length || r.deferred.length) throw new Error(`實作拒收或延後了送達：${JSON.stringify(r.rejected)}`);
         this.stores.set(s.to, r.store);
@@ -252,6 +268,7 @@ export class RefWorld {
     switch (s.op) {
       case "create": return this.local(s.at, (S, d) => refCreate(S, d, s.fields, v));
       case "write": return this.local(s.at, (S, d) => refWrite(S, d, s.unit, s.val, v));
+      case "writes": return this.local(s.at, (S, d) => refWriteUnits(S, d, s.fields, v));
       // 清空在參考模型裡是寫一個值：三方都把墓碑印成 `null`，產生器的值是 `v1`、`v2`…，撞不到
       case "clear": return this.local(s.at, (S, d) => refWrite(S, d, s.unit, CLEARED, v));
       case "purge": return this.local(s.at, (S, d) => refPurge(S, d, v));
@@ -326,6 +343,8 @@ export type Mode = {
   units: readonly string[];
   /** 會不會只送一部分（元素的任意子集合、任意先後）。 */
   partial: boolean;
+  /** 會不會有一筆交易寫每一個欄位（`writes`，改名）；要兩個以上的欄位。 */
+  writes?: boolean;
   nodes: readonly string[];
 };
 type Intent = { kind: number; a: number; b: number; x: number; mask: number };
@@ -353,7 +372,8 @@ export function stepsOf(intents: readonly Intent[], mode: Mode): Step[] {
       const unit = mode.units[it.x % mode.units.length]!;
       // 32–39 清空（那一欄現在只有一個頭而且已經是空的，實作不寫，改成寫一個值）
       const clear = k >= 32 && k < 40 && !alreadyCleared(w.get(at), unit);
-      take(k < 40 ? (clear ? { op: "clear", at, unit } : { op: "write", at, unit, val: `v${++vals}` }) : { op: "purge", at });
+      if (k < 32 && mode.writes && mode.units.length > 1 && it.x % 4 === 1) take({ op: "writes", at, fields: mode.units.map((u) => [u, `v${++vals}`]) });
+      else take(k < 40 ? (clear ? { op: "clear", at, unit } : { op: "write", at, unit, val: `v${++vals}` }) : { op: "purge", at });
       continue;
     }
     // 50–79 在救回清單裡按掉或存成新筆記（清單是空的就改成送達）；80–99 送達

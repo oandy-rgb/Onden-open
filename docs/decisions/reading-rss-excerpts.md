@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-17）
 > 涵蓋：packages/markdown/src/excerpt.ts, packages/frontend/src/modules/rss/rssQuote.ts, packages/frontend/src/components/pdf/PdfHighlights.tsx
+> 驗證：packages/frontend/src/modules/rss/rssQuote.test.tsx#is an excerpt after the note's last text, with one blank line between；packages/frontend/src/modules/rss/rssQuote.test.tsx#is appended through the note writer with the body it was read from (never an overwrite)
 
 | 項目 | 內容 |
 | --- | --- |

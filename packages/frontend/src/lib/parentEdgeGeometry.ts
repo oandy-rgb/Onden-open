@@ -106,6 +106,16 @@ export function parentLinePlan(from: Point, to: Point, others: readonly CardRect
   const comb = combChannel(from, to, trunk, others, siblings);
   if (comb) return { trunk, channel: comb };
   const inRun = others.filter((r) => r.x < to.x && r.x + r.width > from.x);
+  // Keep hand-dragged first-column siblings on the parent's leftmost trunk whenever no card sits
+  // completely to this child's left (still in the first column, not behind another column) and the
+  // arm from the shared trunk clears every other card.
+  if (kids.length > 1 && !inRun.some((r) => r.x + r.width <= to.x)) {
+    const firstLeft = Math.min(...kids.map((r) => r.x));
+    const sharedTrunk = gapMiddle(firstLeft, from.x, inRows(others, span));
+    if (!crosses([from, { x: sharedTrunk, y: from.y }, { x: sharedTrunk, y: to.y }, to], inRun)) {
+      return { trunk: sharedTrunk, channel: null };
+    }
+  }
   if (!crosses([from, { x: trunk, y: from.y }, { x: trunk, y: to.y }, to], inRun)) return { trunk, channel: null };
   const byX = [...inRun].sort((a, b) => a.x - b.x);
   const rows = new Set([from.y, to.y]);

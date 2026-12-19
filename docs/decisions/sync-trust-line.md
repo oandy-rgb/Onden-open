@@ -3,6 +3,7 @@
 > 狀態：現行（最後確認 2026-12-12）
 > 主題：共編（以 [coediting-phase-2.md](coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/spine/stampedImport.ts, packages/backend/src/services/stampedSnapshot.ts
+> 驗證：packages/backend/src/test/bundleReceivedChecks.integration.test.ts#a paragraph row's key that is not a uuid, a two-column key in one part, a field's write that is a tombstone: bundle_malformed, nothing written；packages/backend/src/test/participantSessions.integration.test.ts#take the workspace away: the export, the backup, the snapshot, a fresh-confirmation ticket
 
 | 項目 | 內容 |
 | --- | --- |

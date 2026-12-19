@@ -65,7 +65,7 @@ export default function DayPage({ date, today, written: writtenDays, planned, on
       <div className="day-page-note">
         <DayNoteBody day={day} nodes={nodes} onOpenNode={onOpenNode} empty={(
           <Button variant="ghost" className="journal-placeholder" disabled={starting}
-            onClick={() => (day ? onOpenNode(day.id) : onWrite(date))}>{t("Write something…")}</Button>
+            onClick={() => onWrite(date)}>{t("Write something…")}</Button>
         )} />
       </div>
 

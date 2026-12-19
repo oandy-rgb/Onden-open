@@ -2,7 +2,14 @@
 // ES modules evaluate in import order, so this must come before anything that imports db.ts.
 // (`process` is the build's stand-in object: packages/backend/browser-shims/globals.mjs.)
 import { randomBytes } from "node:crypto";
+import { installUuidPolyfill } from "@onden/markdown/contract";
 import { setEnvironment } from "../config.js";
+
+// The browser version also runs from a page that is not a secure context (plain http on a LAN address: nothing refuses
+// to start there, the saved copy falls back to IndexedDB), and there `crypto.randomUUID` does not exist in this worker.
+// The backend calls it directly and through node:crypto's stand-in (browser-shims/crypto.mjs), so it is put in place
+// here, before any module that could call it runs.
+installUuidPolyfill();
 
 const secret = randomBytes(32).toString("hex"); // the browser build's node:crypto shim (browser-shims/crypto.mjs)
 

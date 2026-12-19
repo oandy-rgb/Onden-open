@@ -3,7 +3,7 @@ export const BASELINE_FILE: string;
 export const SKIP_DOCS_PHRASE: string;
 export const SUPERSEDED_FILE: string;
 export interface SupersededEntry { paths: string[]; replacedBy: string; pr: string }
-export interface DocHead { status: string | null; statusLine: string | null; generated: boolean; confirmed: string | null; after: string | null; covers: string[]; topic: DocTopic | null; headText: string }
+export interface DocHead { status: string | null; statusLine: string | null; generated: boolean; confirmed: string | null; after: string | null; covers: string[]; topic: DocTopic | null; verifies: string[]; verifiesNothing: { reason: string } | null; hasVerifyLine: boolean; headText: string }
 export interface DocTopic { name: string; deferTo: string | null }
 export interface Problem { f?: string; line: number; message: string }
 export interface DiffEntry { status: string; path: string }
@@ -25,6 +25,9 @@ export function removedByMirror(root: string, rules: RemovedRules, path: string)
 export function wantsCodeRefs(f: string, head: DocHead): boolean;
 export function globToRegExp(glob: string): RegExp;
 export function matchesAny(globs: string[], path: string): boolean;
+export function isDecisionDoc(f: string): boolean;
+export function checkTestEntry(root: string, entry: string, files: Set<string>): string | null;
+export function checkDecisionTests(root: string, f: string, head: DocHead, files: Set<string>, noDecisionTest: Set<string>): { problems: Problem[]; listedButTested: boolean };
 export function checkCovers(head: DocHead, files: string[], superseded?: SupersededEntry[]): Problem[];
 export function uncoveredChanges(docs: { f: string; head: { covers: string[] } }[], entries: DiffEntry[]): { doc: string; globs: string[]; files: string[] }[];
 export function docsSkipReasons(env: Record<string, string | undefined>, messages?: string[]): string[];
@@ -33,16 +36,17 @@ export function docsSkipRequested(argv: string[], env: Record<string, string | u
 export function baselineValue(root: string, ref: string): number | undefined;
 export function checkNumbers(root: string, text: string): Problem[];
 export interface CheckResult {
-  problems: Record<"links" | "status" | "codeRefs" | "covers" | "numbers" | "exceptions", Problem[]>;
+  problems: Record<"links" | "status" | "codeRefs" | "covers" | "numbers" | "exceptions" | "verifies", Problem[]>;
   docs: { f: string; head: DocHead }[];
   counts: { documents: number; codeRefDocuments: number; byStatus: Record<string, number> };
   total: number;
   oldProposals: ReturnType<typeof oldProposals>;
   exceptions: Record<string, string>;
   noCoverage: string[];
+  noDecisionTest: string[];
   coversNothing: Array<{ f: string; reason: string }>;
   superseded: SupersededEntry[];
 }
-export function checkDocs(root: string, opts?: { files?: string[]; baseline?: { codeReferences?: Record<string, string>; noCoverage?: string[] }; now?: Date; superseded?: SupersededEntry[]; removed?: RemovedRules }): CheckResult;
+export function checkDocs(root: string, opts?: { files?: string[]; baseline?: { codeReferences?: Record<string, string>; noCoverage?: string[]; noDecisionTest?: string[] }; now?: Date; superseded?: SupersededEntry[]; removed?: RemovedRules }): CheckResult;
 export function summary(r: CheckResult): string;
 export function coveredCheck(root: string, opts?: { base?: string; argv?: string[]; env?: Record<string, string | undefined> }): { code: number; lines: string[] };

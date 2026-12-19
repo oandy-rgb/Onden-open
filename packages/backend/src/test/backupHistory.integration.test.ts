@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
-import { fromBuffer as openZip } from "yauzl";
 import { q } from "../db.js";
 
 let current = "";
@@ -39,6 +38,7 @@ import { publishDefaultSpace } from "./helpers/spaceFixtures.js";
 import { createSharedSpace } from "../services/spaces.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { rawZip } from "./helpers/rawZip.js";
+import { zipEntries } from "./helpers/zipEntries.js";
 
 registerShippedModules();
 const enabled = isTestDatabase();
@@ -86,25 +86,7 @@ async function move(actor: ActorCtx, personal: string, zip: Buffer): Promise<{ s
 }
 
 /** Every entry of a zip, by name. */
-function entriesOf(zip: Buffer): Promise<Map<string, Buffer>> {
-  return new Promise((resolve, reject) => {
-    openZip(zip, { lazyEntries: true }, (err, z) => {
-      if (err) return reject(err);
-      const out = new Map<string, Buffer>();
-      z.on("entry", (entry) => {
-        if (entry.fileName.endsWith("/")) { z.readEntry(); return; }
-        z.openReadStream(entry, (e, stream) => {
-          if (e) return reject(e);
-          const chunks: Buffer[] = [];
-          stream.on("data", (c: Buffer) => chunks.push(c));
-          stream.on("end", () => { out.set(entry.fileName, Buffer.concat(chunks)); z.readEntry(); });
-        });
-      });
-      z.on("end", () => resolve(out));
-      z.readEntry();
-    });
-  });
-}
+const entriesOf = async (zip: Buffer): Promise<Map<string, Buffer>> => new Map([...zipEntries(zip)].filter(([name]) => !name.endsWith("/")));
 const zipOf = (entries: Map<string, Buffer>): Buffer => rawZip([...entries].map(([name, data]) => ({ name, data, deflate: true })));
 
 /** A note's saves as the database holds them, oldest first: what the History page is built from. */

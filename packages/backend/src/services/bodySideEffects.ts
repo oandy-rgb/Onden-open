@@ -22,6 +22,7 @@ import { assertNoteSize } from "./noteSize.js";
 import { moveAnchorsForBodyChange, linkBlockNodeAnchors, adoptAnchorsInto, anchorExcerpts, type AdoptAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
 import type { AnchorFact } from "../spine/stampedMerge/index.js";
 import { shownBlocksOf } from "./shownBody.js";
+import { recordBodyEdits } from "./bodyEdits.js";
 
 export type BodyChange = {
   workspaceId: string;
@@ -35,9 +36,16 @@ export type BodyChange = {
   previousMarkdown: string | null;
   /** The anchors as they stand on previousMarkdown, when their rows were measured on another text (moveAnchorsForBodyChange placedOnBefore). */
   anchorsOnPrevious?: readonly AnchorFact[];
-  /** The editor's own CodeMirror ChangeSet (toJSON) for this save and its device, if it sent one. Unverified:
-   *  the ChangeSet is used only if it turns `previousMarkdown` into `markdown` exactly. */
+  /** The editor's own CodeMirror ChangeSet (toJSON) for this save and its device, if it sent one. Unverified: the anchors use it only if it
+   *  turns `previousMarkdown` into `markdown` exactly, the edit log only if it turns `baseMarkdown` into `intendedMarkdown` (services/bodyEdits.ts). */
   bodyChange?: EditorBodyChange;
+  /** The text the writer started from, when it said so (an editor save's `base_markdown`): what the edit log names as the version it is based on. */
+  baseMarkdown?: string;
+  /** The version the writer started from, when it knows it (a collaboration room): the edit log names it as the parent (services/bodyEdits.ts). */
+  basedOnVersion?: string;
+  /** The text the writer sent, when the server merged it with newer text and stored `markdown` (services/nodeUpdate.ts): the edit log keeps the
+   *  writer's edit as it was made. */
+  intendedMarkdown?: string;
   /** Anchors that move INTO this note with this change (a child note taken back as a paragraph): each goes on the
    *  one place `text` stands in `markdown` (`at`, or its only occurrence), see adoptAnchorsInto. Runs after the note's own anchors moved. */
   adoptAnchors?: AdoptAnchor[];
@@ -69,6 +77,11 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // No path stores a note REST would refuse (services/noteSize.ts); thrown
   // inside the write transaction, so the UPDATE rolls back with it.
   assertNoteSize({ title, markdown });
+  // How the text of this write's version came to be (services/bodyEdits.ts): never fails the save.
+  await recordBodyEdits({
+    workspaceId, noteId: nodeId, stored: markdown, previous: change.previousMarkdown, base: change.baseMarkdown, basedOn: change.basedOnVersion, intended: change.intendedMarkdown,
+    bodyChange: change.bodyChange, system: systemJobOf(actor) !== null,
+  });
   if (change.renamed) await relinkTarget(workspaceId, [nodeId]);
   // What the note shows now, through the one answer (services/shownBody.ts). A write of the body ends every other head of it, so after one the note shows
   // `markdown`. A write that left the body alone (its title, the undo of a title) leaves a merged view standing, and the stored body the caller holds

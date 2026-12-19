@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/modules/website/publishing/queryBlocks.ts, packages/backend/src/modules/website/publishing/snapshot.ts
+> 驗證：packages/backend/src/test/publishQueryBlocks.integration.test.ts#the payload carries each block's result, listing published notes only
 
 | 項目 | 內容 |
 | --- | --- |

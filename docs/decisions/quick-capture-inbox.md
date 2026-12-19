@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/frontend/src/modules/capture/index.tsx, packages/frontend/src/modules/capture/DecideSection.tsx, packages/backend/src/modules/capture/index.ts
+> 驗證：packages/frontend/src/test/captureModule.test.tsx#is a built-in module with a backend twin, not a library module；packages/frontend/src/test/notesHomeInbox.test.tsx#the inbox tab shows the inbox page itself, 「等你決定」 section and the captures
 
 | 項目 | 內容 |
 | --- | --- |

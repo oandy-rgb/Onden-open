@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/modules/skills/index.ts, packages/frontend/src/modules/skills/index.tsx
+> 驗證：packages/backend/src/test/harnessSkills.integration.test.ts#lists no note skills while the workspace hasn't imported the skills module；packages/frontend/src/test/AppTopbarNavigation.test.tsx#features with only a tag (Skills) have no entry
 
 | 項目 | 內容 |
 | --- | --- |

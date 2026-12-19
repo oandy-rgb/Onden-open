@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/auth.ts, packages/backend/src/authClientIp.ts
+> 驗證：packages/backend/src/test/authClientIp.test.ts#gives two client IPs separate buckets；packages/backend/src/test/authClientIp.test.ts#ignores a client-supplied X-Forwarded-For
 
 | 項目 | 內容 |
 | --- | --- |

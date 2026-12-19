@@ -16,6 +16,7 @@ vi.mock("../services/workspaceId.js", async (original) => {
   return { ...await original<typeof import("../services/workspaceId.js")>(), getWorkspaceId: async () => workspaceSwitch.ws };
 });
 import { countVersionMisses } from "../spine/noteVersions.js";
+import { countBodyEditMisses } from "../services/bodyEdits.js";
 import { importNotionDatabases } from "../modules/importers/notion/database.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { fullBackup } from "./helpers/roundTripApi.js";
@@ -48,6 +49,7 @@ describe.skipIf(!isTestDatabase())("the other write paths mint their versions an
     expect(versions[0]!.version_key).toMatch(/^s:/);
     expect(versions[0]!.version_key).not.toBe((await versionsOf(id))[0]!.version_key);
     expect(await countVersionMisses(here.ws)).toBe(0);
+    expect(await countBodyEditMisses(here.ws)).toBe(0);
   });
 
   it("a template's children are each one version, created, naming their text", async () => {
@@ -63,6 +65,7 @@ describe.skipIf(!isTestDatabase())("the other write paths mint their versions an
     expect((await versionsOf(children[0]!.id)).map((v) => [v.kind, v.title, v.content])).toEqual([["created", "Notes", ""]]);
     expect((await versionsOf(children[1]!.id)).map((v) => [v.kind, v.title, v.content])).toEqual([["created", "Summary", "the summary's text"]]);
     expect(await countVersionMisses(here.ws)).toBe(0);
+    expect(await countBodyEditMisses(here.ws)).toBe(0);
   });
 
   it("a Notion database's row is a version when made and another when its page body is saved into it", async () => {
@@ -78,6 +81,7 @@ describe.skipIf(!isTestDatabase())("the other write paths mint their versions an
     expect(one[1]!.content).toContain("the row's own page");
     expect((await versionsOf(await idOf(here.ws, "Row two"))).map((v) => v.kind)).toEqual(["created"]);
     expect(await countVersionMisses(here.ws)).toBe(0);
+    expect(await countBodyEditMisses(here.ws)).toBe(0);
   });
 
   it("a backup moved in with its history: each carried save is the `g:` version migration 220's rule names; the move's own save mints its own", async () => {

@@ -36,17 +36,17 @@ import { bindingBackupRowsByNote, type BindingBackupRow } from "./blockLinks.js"
 import { shownBlocksOf, shownBodiesOf } from "./shownBody.js";
 import { INK_PAGE_ATTRS, TASK_ATTR, isInkPageAttr } from "@onden/markdown";
 import { NOTE_PAGES_ATTR } from "@onden/markdown/contract";
-import type archiver from "archiver";
+import type { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { q } from "../db.js";
 import { STORE } from "../git.js";
 import type { ActorCtx } from "../types.js";
-import { pacedArchive, type ArchiveSink } from "./archiveStream.js";
+import { pacedArchive, produceArchive, type ArchiveSink } from "./archiveStream.js";
 import { mediaFiles } from "./mediaFiles.js";
 import { withActorReadSnapshot } from "./actorReadSnapshot.js";
-import { produceArchive, vaultIndex, writeVault, type VaultNoteData } from "./exportZip.js";
+import { vaultIndex, writeVault, type VaultNoteData } from "./exportZip.js";
 import { localDayId } from "../localDay.js";
 import { hasWhiteboardTab } from "./boardStore.js";
 import { db } from "../dbKysely.js";
@@ -308,7 +308,7 @@ async function readSidecarRows(workspaceId: string, ids: string[]) {
  *  reading, one entry at a time while writing), which a VPS with little RAM
  *  needs (backupDownload.integration.test.ts). Media bytes are never copied:
  *  only their names are kept. */
-export async function buildFullBackup(actor: ActorCtx, workspaceId: string, selection?: BackupSelection, options: BackupOptions = {}): Promise<archiver.Archiver> {
+export async function buildFullBackup(actor: ActorCtx, workspaceId: string, selection?: BackupSelection, options: BackupOptions = {}): Promise<Readable> {
   await mkdir(SCRATCH_DIR, { recursive: true });
   await sweepScratch(false);
   const scratch = join(SCRATCH_DIR, randomUUID());
@@ -321,23 +321,13 @@ export async function buildFullBackup(actor: ActorCtx, workspaceId: string, sele
     throw error;
   }
   const out = pacedArchive();
-  // A history file is streamed from the scratch folder as the zip takes it, which can be after the last entry was queued:
-  // the folder goes when the archive is done being read (or failed), not when the last entry is queued.
-  // `on`, not `once`: the browser app's archiver (browser-shims/archiver.mjs) has only `on`.
-  let dropped = false;
-  const dropScratch = () => { if (!dropped) { dropped = true; void rm(scratch, { recursive: true, force: true }); } };
-  out.archive.on("close", dropScratch);
-  out.archive.on("error", dropScratch);
+  // The scratch folder goes once the zip is done with: finished, failed, or abandoned by its reader.
+  void out.closed.then(() => rm(scratch, { recursive: true, force: true })).catch(() => {});
   produceArchive(out, "full backup", async () => {
-    try {
-      for (const file of files) {
-        if (file.kind === "history") await out.addFile(file.name, file.path);
-        else if (file.kind === "text") await out.addText(file.name, await readFile(file.path, "utf8"));
-        else await out.addMedia(file.mediaName, file.name);
-      }
-    } catch (error) {
-      dropScratch();
-      throw error;
+    for (const file of files) {
+      if (file.kind === "history") await out.addFile(file.name, file.path);
+      else if (file.kind === "text") await out.addText(file.name, await readFile(file.path, "utf8"));
+      else await out.addMedia(file.mediaName, file.name);
     }
   });
   return out.archive;

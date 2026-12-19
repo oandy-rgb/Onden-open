@@ -3,6 +3,7 @@
 > 狀態：現行（最後確認 2026-12-13）
 > 主題：共編（以 [coediting-phase-2.md](coediting-phase-2.md) 為準）
 > 涵蓋：packages/backend/src/services/eventLog/bodyMerge.ts
+> 驗證：packages/backend/src/test/bodyMerge.test.ts#edits on different lines both land；packages/backend/src/test/bodyMerge.test.ts#two different changes to one sentence conflict
 
 | 項目 | 內容 |
 | --- | --- |

@@ -750,7 +750,7 @@ export default function OverviewEditor({
             ) : inkActive ? (
               // Handwriting mode — lib/ink engine. Same swap pattern as PDF:
               // parent owns persistence, the view is the surface.
-              <div className="obsidian-tiptap-wrap obsidian-tiptap-wrap--media">
+              <div className="obsidian-tiptap-wrap obsidian-tiptap-wrap--media obsidian-tiptap-wrap--ink">
                 <Suspense fallback={<div className="obsidian-preview obsidian-preview--md" />}>
                   <InkNodeView
                     key={surfaceNodeId ?? "empty"}

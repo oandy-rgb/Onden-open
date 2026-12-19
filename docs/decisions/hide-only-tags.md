@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-17）
 > 涵蓋：packages/backend/src/routes/nodes.ts, packages/backend/src/services/nodeUpdate.ts, packages/frontend/src/lib/sidebarTidy.ts
+> 驗證：packages/backend/src/test/hiddenTags.integration.test.ts#refuses to hide a note (400 only_tags_can_be_hidden) and changes nothing；packages/frontend/src/test/nodeActions.test.ts#has no hide: only tags can be hidden (D104)
 
 | 項目 | 內容 |
 | --- | --- |

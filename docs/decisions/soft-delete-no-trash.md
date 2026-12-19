@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/services/eventRestore/restore.ts, packages/frontend/src/lib/childOrder.ts
+> 驗證：packages/backend/src/test/softDelete.test.ts#DELETE → UPDATE deleted_at, NOT DELETE FROM；packages/backend/src/test/historyRestoreTree.integration.test.ts#restoring a deleted parent brings back its children, without ticking cascade
 
 | 項目 | 內容 |
 | --- | --- |

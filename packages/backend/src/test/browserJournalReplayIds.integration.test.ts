@@ -15,7 +15,10 @@ import { withCallerId } from "../browser/journal.js";
 import nodeRouter from "../routes/nodes.js";
 import edgeRouter from "../routes/edges.js";
 import canvasRouter from "../routes/canvases.js";
+import tagRouter from "../routes/tags.js";
 import { tasksModule } from "../modules/tasks/index.js";
+import { rssModule } from "../modules/rss/index.js";
+import { externalCalendarsModule } from "../modules/external_calendars/index.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
@@ -29,15 +32,16 @@ afterEach(async () => { for (const n of open.splice(0).reverse()) await n.close(
 const bytes = (body: unknown) => new TextEncoder().encode(JSON.stringify(body)).buffer as ArrayBuffer;
 const bodyOf = (body: ArrayBuffer | null): unknown => (body && body.byteLength ? JSON.parse(new TextDecoder().decode(body)) : undefined);
 
-/** The routes of every create withCallerId names, as `actor` calls them (the tasks module's own, under its prefix and under a note). */
+/** The routes of every create withCallerId names, as `actor` calls them (the modules' own under their prefixes, a task also under a note). */
 function callerOf(actor: ActorCtx): (method: string, path: string, body?: unknown) => Promise<{ status: number; json: any }> {
   const server = new Hono<{ Variables: { actor: ActorCtx | null } }>();
   server.onError(apiOnError);
   server.use("*", async (c, next) => { c.set("actor", actor); await next(); });
-  tasksModule.registerRoutes!(server as never);
+  for (const module of [tasksModule, rssModule, externalCalendarsModule]) module.registerRoutes!(server as never);
   server.route("/api/nodes", nodeRouter);
   server.route("/api/edges", edgeRouter);
   server.route("/api/canvases", canvasRouter);
+  server.route("/api/tags", tagRouter);
   return async (method, path, body) => {
     const res = await server.request(path, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const text = await res.text();
@@ -73,6 +77,7 @@ describe.skipIf(!isTestDb)("a logged create replayed after a reload (browser/jou
     ["a task", () => "/api/tasks", () => ({ title: "replayed task" })],
     ["a task under a note", (n) => `/api/nodes/${n[0]}/tasks`, () => ({ title: "replayed task under a note" })],
     ["a focus record", () => "/api/tasks/focus", () => ({})],
+    ["a pack's tag", () => "/api/tags/import", () => ({ name: "replayed pack" })],
   ])("%s made with no id: the replay makes it under the id the page was answered with", async (_what, pathOf, bodyFor) => {
     const { live, saved, call, notes } = await liveAndSaved();
     const path = pathOf(notes);
@@ -82,6 +87,29 @@ describe.skipIf(!isTestDb)("a logged create replayed after a reload (browser/jou
     const replayed = await onNode(saved, () => call("POST", path, bodyOf(logged.body)));
     expect([answered.status, replayed.status], JSON.stringify([answered.json, replayed.json]).slice(0, 300)).toEqual([201, 201]);
     expect(replayed.json.id).toBe(answered.json.id);
+  }, 120_000);
+
+  // withCallerId leaves a body alone when the key is there at all (`idKey in body`), whatever its value. That is right only because every
+  // create on its list refuses a key that is there but is no id: neither the first run nor the replay makes a row.
+  it.each<[string, (n: Notes) => string, (n: Notes) => Record<string, unknown>, string]>([
+    ["a note", () => "/api/nodes", () => ({ title: "t" }), "id"],
+    ["a copy of a note", (n) => `/api/nodes/${n[0]}/duplicate`, () => ({}), "id"],
+    ["a link", () => "/api/edges", (n) => ({ source_node_id: n[0], target_node_id: n[1], edge_type: "related" }), "id"],
+    ["a canvas", () => "/api/canvases", () => ({}), "id"],
+    ["a task", () => "/api/tasks", () => ({ title: "t" }), "id"],
+    ["a task under a note", (n) => `/api/nodes/${n[0]}/tasks`, () => ({ title: "t" }), "id"],
+    ["a focus record", () => "/api/tasks/focus", () => ({}), "id"],
+    ["an article saved as a note", () => `/api/rss/items/${randomUUID()}/save`, () => ({}), "node_id"],
+    ["an outside calendar", () => "/api/external-calendars", () => ({ name: "c", color: "#112233", url: "https://example.invalid/c.ics" }), "id"],
+    ["a pack's tag", () => "/api/tags/import", () => ({ name: "pack" }), "id"],
+  ])("%s with its id key there but no id (null, \"\") is refused 400 and makes nothing", async (_what, pathOf, bodyFor, idKey) => {
+    const { live, call, notes } = await liveAndSaved();
+    for (const bad of [null, ""]) {
+      const logged = withCallerId({ method: "POST", path: pathOf(notes), headers: [], body: bytes({ ...bodyFor(notes), [idKey]: bad }) });
+      expect((bodyOf(logged.body) as Record<string, unknown>)[idKey]).toBe(bad);
+      const answered = await onNode(live, () => call("POST", pathOf(notes), bodyOf(logged.body)));
+      expect(answered.status, JSON.stringify(answered.json).slice(0, 300)).toBe(400);
+    }
   }, 120_000);
 
   it("a request that names its id, one that is no create, a tag, and a body that is not a JSON object go as they came", () => {

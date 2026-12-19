@@ -23,7 +23,9 @@ type Op = { from: number; to: number; insert: string };
 /** Beyond this many characters in a changed block the block is replaced as a whole. */
 const CHAR_DIFF_BUDGET = 4e6;
 
-function charOps(oldText: string, newText: string): Op[] {
+/** `joinNear`: a short equal stretch between two edits is joined into one edit (anchors: one typed edit). The edit log
+ *  (services/bodyEdits.ts) keeps them apart: a joined stretch would give characters that did not change a new identity. */
+function charOps(oldText: string, newText: string, joinNear: boolean): Op[] {
   const parts = diffChars(oldText, newText);
   const ops: Op[] = [];
   let o = 0;
@@ -33,7 +35,7 @@ function charOps(oldText: string, newText: string): Op[] {
     const len = p.value.length;
     if (!p.added && !p.removed) {
       // A short equal stretch between two edits is one typed edit, not two.
-      if (cur && len < 4 && i + 1 < parts.length) { cur.insert += p.value; cur.to = o + len; } else cur = null;
+      if (joinNear && cur && len < 4 && i + 1 < parts.length) { cur.insert += p.value; cur.to = o + len; } else cur = null;
       o += len;
       continue;
     }
@@ -43,8 +45,10 @@ function charOps(oldText: string, newText: string): Op[] {
   return ops;
 }
 
-/** A ChangeSet turning `before` into `after` (not necessarily the minimal one). */
-export function deriveChangeSet(before: string, after: string): ChangeSet {
+/** A ChangeSet turning `before` into `after` (not necessarily the minimal one). A pure function of the two texts: no clock, no
+ *  randomness, the size budget only (the edit log relies on it, services/bodyEdits.ts). `joinNear: false` keeps edits a few
+ *  characters apart as separate edits. */
+export function deriveChangeSet(before: string, after: string, { joinNear = true }: { joinNear?: boolean } = {}): ChangeSet {
   if (before === after) return ChangeSet.empty(before.length);
   const split = (t: string) => t.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const parts = diffArrays(split(before), split(after));
@@ -54,7 +58,7 @@ export function deriveChangeSet(before: string, after: string): ChangeSet {
     if (ha < 0) return;
     const oldH = before.slice(ha, ao), newH = after.slice(hb, bo);
     if (oldH.length * newH.length > CHAR_DIFF_BUDGET) ops.push({ from: ha, to: ao, insert: newH });
-    else for (const c of charOps(oldH, newH)) ops.push({ from: c.from + ha, to: c.to + ha, insert: c.insert });
+    else for (const c of charOps(oldH, newH, joinNear)) ops.push({ from: c.from + ha, to: c.to + ha, insert: c.insert });
     ha = -1;
   };
   for (const p of parts) {

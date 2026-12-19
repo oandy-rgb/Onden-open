@@ -1,6 +1,7 @@
 # 週課表存成筆記屬性：不開新資料表，也不是任務
 
 > 狀態：現行
+> 驗證：packages/markdown/src/noteSchedule.test.ts#each adds a slot: both stay, no conflict
 > 涵蓋：packages/markdown/src/noteSchedule.ts, packages/backend/src/services/attributeWrites.ts, packages/backend/src/services/systemAttributes.ts, packages/frontend/src/components/CourseSlotLine.tsx, packages/frontend/src/components/CourseSlotEditor.tsx, packages/frontend/src/lib/courseSlots.ts
 
 | 項目 | 內容 |

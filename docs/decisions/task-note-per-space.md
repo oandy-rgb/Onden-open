@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-22）
 > 涵蓋：packages/frontend/src/lib/sidebarTidy.ts, packages/frontend/src/lib/data/dayNotes.ts
+> 驗證：packages/frontend/src/test/dailyModule.test.tsx#starts a shared space's 任務 note only when asked, at that space's top level, and finds it again；packages/frontend/src/test/dailyModule.test.tsx#does not take another space's 任務 note for the shared one
 
 | 項目 | 內容 |
 | --- | --- |

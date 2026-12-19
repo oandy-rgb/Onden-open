@@ -1855,7 +1855,7 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 守門：`fe-import-boundaries`
 - 為什麼：殼層只透過這裡讀模組貢獻的東西，不 import 任何模組目錄；這樣模組才能被關掉或刪掉而殼層不壞。
 
-## 後端（64）
+## 後端（66）
 
 ### 要寫日誌
 
@@ -2307,6 +2307,20 @@ export const orderBy = SIBLING_ORDER_N; // n.order_key COLLATE "C", n.order_stam
 - 守門：`guard:orderKeyWriters`
 - 為什麼：寫入排序鍵的地方只有清單上的幾個檔案，鍵都從這裡來；讀取的 ORDER BY 用同一個片段，資料庫與前端的順序才一致。
 
+### 要寫出一個 zip（匯出、備份、網站下載）或讀進一個別人給的 zip（還原備份）
+
+- 入口：`backend/src/services/zip.ts`（`writeZip`、`openZip`、`ZipReadError`、`isZipClosed`）；`backend/src/services/archiveStream.ts`（`pacedArchive`、`produceArchive`）　項目 `be-zip`
+- 寫法：`import { openZip, writeZip } from "./services/zip.js";
+const out = writeZip(); // out.stream 交給回應（Readable.toWeb），一次寫一個檔
+await out.add("筆記.md", "# 內容");
+await out.finish();
+const zip = await openZip("/path/upload.zip", { maxEntries: 200_000 }); // 整個目錄先檢查完；不安全的名稱、壞掉的格式丟 ZipReadError
+for (const entry of zip.entries) for await (const chunk of await zip.openEntry(entry)) void chunk;
+zip.close();`
+- 取代：各自 import archiver／yauzl／fflate、瀏覽器版另寫一份替身（拒絕規則分岔）、用 unzipSync 把整包讀進記憶體
+- 守門：`be-zip`
+- 為什麼：伺服器與瀏覽器版共用同一份 zip 程式（fflate 壓縮、解壓）：寫的時候一個檔一個檔串流、讀者跟不上就等，超過 4 GiB 或 65,535 個檔自動寫 ZIP64；讀的時候先檢查整個中央目錄（絕對路徑、..、反斜線、壞掉的標頭、ZIP64 欄位），再一塊一塊解壓並核對宣告的大小。備份格式本身的規則（哪些檔名、大小上限、壓縮比、符號連結、重複）在 backupFile.ts。
+
 ### 要把筆記的版本歷史寫進備份、算出它有多大，或把備份裡的版本歷史帶進新工作區
 
 - 入口：`backend/src/services/backupHistory.ts`（`measureHistory`、`writeHistoryFile`、`importNoteHistory`）；`backend/src/spine/importedHistory.ts`（`appendImportedVersions`）　項目 `be-backup-history`
@@ -2340,6 +2354,16 @@ const contentHash = await putBlob(markdown);
 await recordVersion({ workspaceId, noteId, unit: "body", contentHash, kind: "updated", title });`
 - 取代：在新的寫入路徑直接 UPDATE content_nodes 的 markdown／title 而不鑄版本（提交時會數進 sync_clock.version_misses）
 - 為什麼：版本的身分每台相同、只由寫的那台鑄一次（migration 220，歷史同步提案第 1 批）；提交時資料庫拒收內容不在的版本、數出沒鑄的寫入。清理（maintenance/prune.ts、永久刪除）保留任何版本指到的內容。
+
+### 新的寫入路徑鑄了內文版本（recordVersion，unit body），卻沒有經過 applyBodyChange（例如只改名）：要記下這個版本是從哪個版本、經過哪些修改得到的
+
+- 入口：`backend/src/services/bodyEdits.ts`（`recordBodyEdits`）　項目 `note-body-edit-record`
+- 寫法：`import { recordBodyEdits } from "./services/bodyEdits.js";
+declare const workspaceId: string, noteId: string, markdown: string;
+// 在同一個 mutate 的 apply 裡，recordVersion 之後；文字沒變（只改名）時 stored 與 previous 相同：
+await recordBodyEdits({ workspaceId, noteId, stored: markdown, previous: markdown, system: false });`
+- 取代：在新的寫入路徑只鑄版本、不記修改（提交時會數進 sync_clock.body_edit_misses），或自己比對兩份文字另寫一份修改
+- 為什麼：Eg-walker 第 1 步：每個內文版本記下根據的版本與修改，換算只在鑄版本的那台做一次（migration 307，docs/architecture/proposals/eg-walker-step1-2026-12-13.md）。在 savepoint 裡寫、失敗不讓存檔失敗；經過 applyBodyChange 的路徑已自動記，不要再呼叫一次。
 
 ### 要替系統自己建立的東西（收件匣／技能標籤、網站設定的標籤與筆記、系統空間、下一次的重複任務、RSS 文章）取 id
 

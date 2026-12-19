@@ -46,7 +46,7 @@ import {
 } from "./restoreContract.js";
 import { liveNodeSql, liveTagNodeSql } from "../spine/nodeSql.js";
 import { withoutBookkeeping } from "./nodeRowProjection.js";
-import { CONTENT_LAYOUT, TAG_NODE_TYPE, isTag } from "@onden/markdown/contract";
+import { CONTENT_LAYOUT, TAG_NODE_TYPE, isTag, tagIdsExtending } from "@onden/markdown/contract";
 
 // ── 型別 ────────────────────────────────────────────────────────────────────
 
@@ -226,17 +226,7 @@ export async function loadExtendsGraph(workspaceId: string): Promise<ExtendsRow[
 }
 
 function extendersIn(rows: ExtendsRow[], tagId: string): string[] {
-  const children = new Map<string, string[]>();
-  for (const row of rows) {
-    for (const parent of extendsIdsOf(row.extends)) children.set(parent, [...(children.get(parent) ?? []), row.id]);
-  }
-  const found = new Set<string>();
-  for (const queue = [tagId]; queue.length;) {
-    for (const child of children.get(queue.shift()!) ?? []) {
-      if (child !== tagId && !found.has(child)) { found.add(child); queue.push(child); }
-    }
-  }
-  return [...found];
+  return tagIdsExtending(rows.map((row) => ({ id: row.id, extendsIds: extendsIdsOf(row.extends) })), tagId);
 }
 
 /** 給這個標籤這些 extends，會造成標籤（直接或間接）互相延伸嗎？ */

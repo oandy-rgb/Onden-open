@@ -35,7 +35,7 @@
 | `backend/src/browser/sampleNotes.ts` | 範例筆記與「清掉」（筆記永久刪除；標籤放進垃圾桶：App 從不永久刪除標籤定義） |
 | `backend/src/browser/unavailable.ts` | 試用版沒有的功能（§7） |
 | `backend/src/browser/prepareSnapshot.ts` | 建置時在 Node 上先套完遷移，輸出 `snapshot.bin` |
-| `backend/browser-shims/` | 打包時的 Node 替身（`node:crypto`、`archiver`→fflate、`buffer`…），不屬於 `src/` |
+| `backend/browser-shims/` | 打包時的 Node 替身（`node:crypto`、`node:fs`、`buffer`…），不屬於 `src/` |
 | `markdown/src/browserBridge.ts` | 頁面與 worker 的訊息型別（兩邊共用，型別而已） |
 | `frontend/src/browserApp/`、`frontend/src/lib/browserAppWorker.ts`、`lib/browserAppBridge.ts` | 頁面這一端：`browserAppWorker`（訊息→`Response`）、`browserAppBridge`（fetch／EventSource／下載連結；放在 `lib/` 是因為 `window`／`document` 的主人是 `lib/`）、`BrowserAppShell`、`TrialNotice` |
 | `frontend/vite.browser.config.ts`、`browser.html` | 獨立的頁面建置（與 Astro 的正式版、Capacitor 的 `vite.capacitor.config.ts` 都分開） |
@@ -269,7 +269,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | AI（`ai` 模組）、RSS、語意搜尋 | **預設關閉**（需擁有者一次同意的 `confirmOnce` 模組，試用版從不問） | 新工作區本來就關著（遷移 159：只有已用 AI 的工作區才開）；發布另需 `pagefind`／`simple-git`／`@octokit`，打包時換成「被用到才說沒有」的替身；AI 與 MCP 的路由由 AI 模組自己的閘門擋（409 `module_not_imported`）；API 金鑰的 AES 加密（`createCipheriv`）不提供 |
 | 推播提醒 | **沒有** | `/api/push` 回 `browser_app_unavailable`；提醒迴圈沒有啟動 |
 | 上傳檔案、圖片、音檔、PDF | **可用**（第 4 批） | 貼上、拖放、「上傳檔案」、手機拍照／選圖、白板上的圖；存在瀏覽器的檔案空間（§14） |
-| 匯出 | **可用** | 下載完整備份（`/api/backup/full.zip`）、單篇匯出；zip 由 `archiver` 的 fflate 替身在 worker 裡做（`browser-shims/archiver.mjs`） |
+| 匯出 | **可用** | 下載完整備份（`/api/backup/full.zip`）、單篇匯出；zip 由後端同一份 `services/zip.ts`（fflate）在 worker 裡做，與伺服器是同一份程式 |
 | 還原備份 | **可用**（第 3 批；設定 › 資料與備份） | 後端原本的上傳→預覽→套用流程，上傳暫存換成記憶體檔案系統（§12.3）。含圖片或檔案的備份**一併還原檔案**（第 4 批；第 3 批時會被拒絕） |
 | 多人、邀請、帳號設定 | **沒有意義**（一個人） | 登出被擋下；沒有登入畫面 |
 
@@ -411,7 +411,7 @@ npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # �
 - **加到主畫面的提醒**（`lib/browserAppInstall.ts`，純函式 `shouldUrgeHomeScreen` 有單元測試）：在 iPad 或 iPhone 上、而且不是從主畫面開啟時，每次開啟提示一次「七天沒打開，Safari 可能清掉這些筆記；加到主畫面可以保住」，試用版按鈕維持注意色，對話框裡寫出步驟（分享 → 加入主畫面 → 從主畫面打開）。從主畫面開啟後不再提示。沒有在實機上驗過 Safari 何時真的清除；規則只依裝置與開啟方式判斷。
 - **自動備份到資料夾**：有 File System Access（Chromium 桌機與 Android）時，「備份到資料夾…」讓使用者選一次資料夾（把資料夾控制代碼存在 IndexedDB，與離線副本的資料夾分開存），之後「立刻備份到「資料夾名」」會寫入 `onden-backup-日期時間.zip`，只留最近 5 份（只刪自己命名規則的檔）。瀏覽器重開後需要使用者再按一次授權，所以不假裝是背景自動執行：按鈕改成「允許並備份到…」。沒有這個 API 的瀏覽器（Safari）不顯示這個按鈕。
 - **備份**沿用既有的完整匯出 `GET /api/backup/full.zip`，不另做格式。
-- **從備份還原**（第 2 批時不可用，現在打開）：設定 › 資料與備份的原有流程（上傳 → 預覽 → 套用）完全沿用後端路由與服務，**後端服務碼沒有改**。瀏覽器版替換了兩個底層：`browser-shims/vfs.mjs`（記憶體檔案系統，`node:fs`／`fs/promises` 的替身，上傳的 zip 暫存在這裡）與 `browser-shims/yauzl.mjs`（用 fflate 讀 zip 的 `yauzl` 子集；同樣拒絕絕對路徑、`..`、反斜線、zip64），再補上 `stream` 替身需要的 `Readable.fromWeb`、`Transform`、`pipeline`。
+- **從備份還原**（第 2 批時不可用，現在打開）：設定 › 資料與備份的原有流程（上傳 → 預覽 → 套用）完全沿用後端路由與服務，**後端服務碼沒有改**。瀏覽器版只替換底層：`browser-shims/vfs.mjs`（記憶體檔案系統，`node:fs`／`fs/promises` 的替身，上傳的 zip 暫存在這裡，`open()` 只供讀），再補上 `stream` 替身需要的 `Readable.fromWeb`、`Transform`、`pipeline`。讀 zip 的是後端同一份 `services/zip.ts`（fflate），拒絕規則只有一份。
   - 套用是背景工作，後端自己在請求之外繼續跑；瀏覽器版是單一佇列＋單一共用 context，所以 worker 在套用後**持有佇列直到工作結束**（直接讀 `backup_restore_jobs` 那一列，不經 app，以免在交易中途疊上別的請求 context）。代價：還原進行中，頁面的其他請求（含進度查詢）排在後面，結束後才一起回；朋友規模的備份是數秒。
   - 含圖片或檔案的備份：第 3 批會被拒絕（`restoreGate.ts`）；第 4 批已移除那道關卡，檔案經儲存接口寫回瀏覽器的檔案空間（§14）。
   - 還原的各步驟不進日誌（§4 的表）。
@@ -455,7 +455,7 @@ npm run scan:browser        # 只掃描建置結果，不複製
   | `worker.meta.json` 裡的 `/home/user/Onden/…` | esbuild 的建置副產品，**真的**含這台機器的路徑 | 不發布（`notPublished`）；掃描也不看它 |
   新增的排除要改 `browserReleaseScan.mjs` 並附理由；沒有「全部放行」的開關。守門測試 `browserRelease.guard.test.ts`（10 個）涵蓋掃描與發布腳本的各個拒絕與成功情況。
 - **子路徑修正（這一批找到的真問題）**：PGlite 的 contrib 擴充（`pgcrypto`、`pg_trgm`）在打包後的 `worker.js` 裡以 `new URL("../pgcrypto.tar.gz", import.meta.url)` 取檔（2026-11-30 起建置時連檔名一起改成 `pgcrypto.bin`、`pg_trgm.bin`、`vector.bin`，並在建置最後檢查沒有會被 fetch 的 `.gz`：`scripts/browserNoGzFetch.mjs`），`../` 在 `/onden/worker.js` 會跳出子路徑，第 2 批只在根目錄測過所以沒發現。建置時把這三處（`pgcrypto`、`pg_trgm`、`vector`）改成 `./`（`build-browser.mjs`，只准剛好三處，數量變了就讓建置失敗而不是讓頁面壞掉）。冒煙 e2e 現在固定在 `/onden-trial/` 子路徑跑一遍。
-- 發布位置要 HTTPS（OPFS、Web Locks 需要安全來源；`localhost` 也算）。純靜態：不需要伺服器程式，只有 `.wasm` 要 `application/wasm`（GitHub Pages 預設就是）。
+- 發布位置要 HTTPS（OPFS、Web Locks 需要安全來源；`localhost` 也算）。不是硬性擋下：從區網位址用 http 開也會啟動（存檔退回 IndexedDB、少了跨分頁鎖），但那裡的 worker 沒有 `crypto.randomUUID`，所以 worker 的第一個 import（`browser/env.ts`）先裝上 `@onden/markdown` 的 `installUuidPolyfill`，和頁面（`bootApp.ts`）一樣，否則每一筆寫入都會丟錯。純靜態：不需要伺服器程式，只有 `.wasm` 要 `application/wasm`（GitHub Pages 預設就是）。
 - 快取規則（2026-12-11）：建置最後寫出 `_headers`（`scripts/browserCacheHeaders.mjs`；Cloudflare Pages 讀它，其他靜態主機忽略）：`assets/` 底下檔名帶內容雜湊的檔案快取一年；頁面、`worker.js`、`snapshot.bin`、wasm 等檔名不變的檔案逐一列出、每次都要問。逐檔列而不用萬用規則，因為主機會把所有符合的規則合起來。守門：`browserCacheHeaders.guard.test.ts`。
 
 ## 14. 圖片與檔案（第 4 批）
@@ -517,7 +517,7 @@ interface MediaFiles {
 
 ### 14.5 備份、還原、重新開始
 
-- **備份**：`archiveStream.addMedia` 把檔案用串流加進 zip 的 `attachments/`（伺服器照舊串流，不整個讀進記憶體；瀏覽器版的 `archiver` 替身把串流讀完再加進 fflate，與整份備份本來就在記憶體裡一致）。
+- **備份**：`archiveStream.addMedia` 把檔案用串流加進 zip 的 `attachments/`（伺服器與瀏覽器版是同一份 `services/zip.ts`：一個檔一個檔串流，讀者跟不上就等）。
 - **還原**：`restoreMediaFile` 經 `mediaFiles().write()` 串流寫入，過程中檢查大小上限與檔頭簽章，被拒絕或空間不夠時不留半個檔；整個還原失敗會把這次寫的檔案刪掉。**第 3 批的 `restoreGate.ts`（含圖片的備份被拒絕）已刪除。**
 - **重新開始**：worker 的 `reset` 訊息除了刪副本與日誌，也呼叫 `mediaFiles().clear()`。
 
@@ -536,7 +536,7 @@ interface MediaFiles {
 | 誰攔 `<img src="/api/media/…">` | 瀏覽器直接問伺服器 | `browser-sw/media-sw.js`，頁面啟動時註冊 | 沒有伺服器 |
 | 日誌 | —（沒有日誌） | `POST /api/media` 不進日誌（`journal.ts`） | 重放會重複存檔；檔案已落盤 |
 | 補 `Content-Length` | 真的 Request 本來就有 | worker 的 `fetchAsLocalUser` 補長度 | Proxy 的 Request 無此標頭，`bodyLimit` 需要 |
-| zip 的 `append(串流)` | archiver 原生 | `browser-shims/archiver.mjs` 讀完串流再加 | 替身只有記憶體 zip |
+| zip 的寫入與讀取 | `services/zip.ts`（fflate） | 同一份 `services/zip.ts`；`stream.cjs` 的 `push()` 在排了 16 塊後要寫入端等 `read()` | 讀上傳的 zip 時，檔案在 `vfs.mjs`（記憶體）裡 |
 | 重新開始 | —（沒有這個動作） | 一併 `clear()` 檔案 | 資料全在瀏覽器 |
 | 試用版面板 | —（沒有） | Service Worker 沒接管時說明；診斷資訊列出檔案數與用量 | 圖片可能顯示不出來要看得出原因 |
 

@@ -43,6 +43,7 @@
 // clients. Migration 062 reused the old node_tasks.id as the task node id, so
 // frontend ids stay valid across the migration.
 
+import { recordBodyEdits } from "./bodyEdits.js";
 import { putBlob } from "./blobs.js";
 import { recordVersion } from "../spine/noteVersions.js";
 import { randomUUID } from "node:crypto";
@@ -395,6 +396,8 @@ export async function setTaskTitleTx(id: string, title: string): Promise<void> {
   await q(`UPDATE content_nodes SET title = $2, updated_at = now() WHERE id = $1`, [id, title]);
   if (before && before.title !== title) {
     await recordVersion({ workspaceId: before.workspace_id, noteId: id, unit: "body", contentHash: await storedTaskBody(before.markdown), kind: "updated", title });
+    // its edit: the text is what it was (services/bodyEdits.ts)
+    await recordBodyEdits({ workspaceId: before.workspace_id, noteId: id, stored: before.markdown, previous: before.markdown, system: false });
   }
 }
 

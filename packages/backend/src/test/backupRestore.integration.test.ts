@@ -208,6 +208,18 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     expect((await notesIn(spaceA)).filter((n) => !n.deleted).length).toBe(3);
   });
 
+  it("restores a backup written before the zip writer changed (archiver, format 3 with history)", async () => {
+    const owner = await soloActor("Archiver", true);
+    const space = await makeSpace(ws, `Archiver ${outerStamp}`, [{ id: owner.id, permission: "edit" }]);
+    const upload = await uploaded(owner, readFileSync(join(import.meta.dirname, "fixtures", "backup", "archiver-v3-history.zip")));
+    const res = await apply(owner, upload, space, "empty");
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual(expect.objectContaining({ created: 3, deleted_again: 1, attachments_written: expect.any(Number) }));
+    const rows = await notesIn(space);
+    expect(rows.map((n) => [n.title, n.deleted])).toEqual([["Child note", false], ["Gone", true], ["舊備份 父筆記", false]]);
+    expect(rows.find((n) => n.title === "Child note")!.parent_id).toBe(rows.find((n) => n.title === "舊備份 父筆記")!.id);
+  });
+
   // A4 (sync stage-1 inventory): since migration 265 a note's parent_id keeps the id its writer wrote, and a parent that is not here is read as
   // none. Another device deleting the host note for good leaves this device's task naming it; a backup made then holds that task with a
   // host that is nowhere. It must come back (as a task with no host, like one made in Tasks), not be skipped.
@@ -451,7 +463,7 @@ describe.skipIf(!enabled)("restore from a backup", () => {
       { name: `.onden/notes/${randomUUID()}.json`, data: "{}", deflate: true, declaredSize: 100 * 1024 * 1024 }]))).toEqual([400, "entry_too_large"]);
     // An attachment that says it inflates past its type's cap (a compressed blank image is fine: backupZipBudget.test.ts).
     expect(await refusal(rawZip([{ name: ".onden/manifest.json", data: manifest },
-      { name: "attachments/0123456789abcdef0123456789abcdef.png", data: Buffer.alloc(1024), deflate: true, declaredSize: 4 * 1024 ** 3 - 1 }]))).toEqual([400, "entry_too_large"]);
+      { name: "attachments/0123456789abcdef0123456789abcdef.png", data: Buffer.alloc(1024), deflate: true, declaredSize: 3 * 1024 ** 3 }]))).toEqual([400, "entry_too_large"]);
     // Over the transport cap: by its declared length, and by what arrives.
     const big = await app(solo).request("/api/backup/restore/upload", { method: "POST", headers: { "content-length": String(17 * 1024 ** 3) }, body: "x" });
     expect(big.status).toBe(413);

@@ -282,7 +282,7 @@ export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
 const PLAN_FOR_TABLES_AS_THEY_ARE = "SET LOCAL plan_cache_mode = force_custom_plan";
 /** The tables a note write fills: their statistics are brought up to date by a large write (here) and, as a workspace grows one write at a time, by
  *  spine/senderStatistics.ts refreshStatisticsOfGrowingTables. */
-export const TABLES_A_NOTE_WRITE_FILLS = ["content_nodes", "node_attributes", "note_link_index", "node_edges", "domain_events", "note_versions", "note_version_positions", "note_version_events", "sync_stamps", "blobs"] as const;
+export const TABLES_A_NOTE_WRITE_FILLS = ["content_nodes", "node_attributes", "note_link_index", "node_edges", "domain_events", "note_versions", "note_version_positions", "note_version_events", "note_body_edits", "sync_stamps", "blobs"] as const;
 const ANALYZE_TABLES_OF_LARGE_WRITE = `ANALYZE (SKIP_LOCKED) ${TABLES_A_NOTE_WRITE_FILLS.join(", ")}`;
 const bulkWrites = createContextSlot<{ transactions: number }>();
 

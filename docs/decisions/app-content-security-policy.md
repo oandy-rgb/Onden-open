@@ -1,6 +1,7 @@
 # App 頁面的內容安全政策（CSP）：先只回報，之後再擋
 
 > 狀態：現行
+> 驗證：packages/backend/src/test/cspReport.test.ts#takes a report with no session and logs the rule, the blocked origin and the file and line
 > 涵蓋：packages/markdown/src/appCsp.ts, packages/backend/src/routes/cspReport.ts, packages/backend/src/services/cspReports.ts, packages/frontend/scripts/check-app-csp.mjs
 
 | 項目 | 內容 |

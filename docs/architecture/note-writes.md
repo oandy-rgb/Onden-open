@@ -228,6 +228,15 @@ agent `updateNode` 改正文時必須帶 `base_markdown`（getNode 讀到的原�
 提交時資料庫拒收內容不在的版本；改了值卻沒鑄版本的寫入記在 `sync_clock.version_misses`。伺服器開機時把總數寫進紀錄（`countVersionMisses`，大於 0 時是 warn），正式路徑上應該永遠是 0。
 第 2 批（2026-11-22）之後，版本清單、還原一版、回到某一天、手寫歷史與備份的歷史讀這張表（見 [history-api.md](history-api.md)）；還原一版收版本的 key，這台事件的編號再收一個版本。標籤說明與標籤頁白板自歷史第 8 批（migration 231）起也有版本、走同一條路；只有系統筆記仍沒有版本、仍讀事件。
 
+### 每個內文版本記下它怎麼來的（2026-12-13）
+
+Eg-walker 第 1 步第 1 批（[開工計畫](proposals/eg-walker-step1-2026-12-13.md)第 2 節、第 4 節；migration 307 的 `note_body_edits`）：
+`applyBodyChange` 一開始呼叫 `services/bodyEdits.ts` 的 `recordBodyEdits`，替這筆交易剛鑄的每個內文版本（`created` 除外）寫一列「從哪個版本、經過哪些修改」。
+`saveNodeChange` 把編輯器的 `base_markdown`（`baseMarkdown`）與伺服器合併前寫的人送來的文字（`intendedMarkdown`）帶進去：
+編輯器的 ChangeSet 把它說的根據文字變成送來的文字才記成 `typed`，否則從兩份文字換算（`derived`，系統工作是 `system`）；伺服器合併了較新的文字時記寫的人那段（`lands = 'merged'`）。
+只改名、不經 `applyBodyChange` 的白板與任務改名直接呼叫它（修改是空的）。寫修改紀錄在 savepoint 裡、失敗不讓存檔失敗（語句逾時或連線斷掉除外：交易本來就結束了，存檔以那個錯誤失敗）；沒記到的版本記在 `sync_clock.body_edit_misses`（開機寫進紀錄，正式路徑上是 0）。
+還沒有人讀、也還沒帶給別台；合併照舊。
+
 ## 離線重送遭拒絕（2026-09-13）
 
 `queued` 只確認本機持久化，不能預先保證伺服器之後接受。重送遇到永久拒絕時，

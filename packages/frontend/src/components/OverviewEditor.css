@@ -234,9 +234,14 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
 
 /* PDF and handwriting embeds use the full viewport minus toolbar+title chrome. */
 .obsidian-tiptap-wrap.obsidian-tiptap-wrap--media {
-  height: calc(100dvh - 238px);
+  /* On a phone the fixed bottom navigation takes its clearance off too (the variable only exists there). */
+  height: calc(100dvh - 238px - var(--mobile-bottom-clearance, 0px) - env(safe-area-inset-bottom));
   min-height: 600px;
 }
+
+/* A handwriting note opens with its pen toolbar (docked under the sheets) on screen: the book may shrink to the least a sheet
+   can be drawn on (the 600px floor above put the toolbar below a 714px-high tablet screen). */
+.obsidian-tiptap-wrap.obsidian-tiptap-wrap--ink { min-height: 380px; }
 
 /* Inspector pane collapse (added 2026-06-05 with ER7 follow-up). The
  * grid-template-columns switch sits in global.css next to the

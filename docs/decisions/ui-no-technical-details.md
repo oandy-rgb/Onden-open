@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/frontend/src/lib/serverErrors.ts, packages/frontend/src/lib/data/writeErrors.ts, packages/frontend/src/lib/eventKinds.ts, packages/frontend/src/lib/effectKinds.ts
+> 驗證：packages/frontend/src/test/serverErrors.test.ts#never shows a raw body, an unmapped code or a proxy page；packages/frontend/src/lib/eventKinds.test.ts#in Traditional Chinese every event the server can write has a verb and a sentence that is not its code in words；packages/frontend/src/lib/effectKinds.test.ts#never shows a kind it has no name for
 
 | 項目 | 內容 |
 | --- | --- |

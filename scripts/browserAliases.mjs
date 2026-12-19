@@ -57,12 +57,10 @@ export function browserAliases({ root, backend, shims }) {
   inShims(["node:util", "util"], "util.mjs");
   inShims(["node:url", "url"], "url.mjs");
   inShims(["node:stream", "stream"], "stream.cjs");
-  inShims(["archiver"], "archiver.mjs");
-  // An in-memory file system (the staged backup upload lives there) and the zip reader over it: restoring a backup.
+  // An in-memory file system: the staged backup upload lives there, and services/zip.ts reads it back to restore it.
   inShims(["node:fs", "fs"], "fs.mjs");
   inShims(["node:fs/promises", "fs/promises"], "fsPromises.mjs");
   inShims(["node:stream/promises", "stream/promises"], "streamPromises.mjs");
-  inShims(["yauzl"], "yauzl.mjs");
 
   const backendUser = { dir: backend };
   fromPackage(["node:path", "path"], "path-browserify", "index.js", backendUser);

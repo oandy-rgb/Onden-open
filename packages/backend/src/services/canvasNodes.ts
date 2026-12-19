@@ -2,6 +2,7 @@
 // or just its updated_at so the canvas list re-sorts. Moved verbatim from
 // routes/canvases.ts; the route checks the canvas exists first.
 
+import { recordBodyEdits } from "./bodyEdits.js";
 import { q } from "../db.js";
 import { db } from "../dbKysely.js";
 import { putBlob } from "./blobs.js";
@@ -35,6 +36,8 @@ export async function updateCanvas(
         // saved meanwhile is the one named.
         if (before && before.title !== title) {
           await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: await putBlob(before.markdown), kind: "updated", title });
+          // its edit: the text is what it was (services/bodyEdits.ts), so the next save based on this version follows on from it
+          await recordBodyEdits({ workspaceId, noteId: id, stored: before.markdown, previous: before.markdown, system: false });
         }
         // Notes that [[name]] the canvas by its old or new title.
         await relinkTarget(workspaceId, [id]);

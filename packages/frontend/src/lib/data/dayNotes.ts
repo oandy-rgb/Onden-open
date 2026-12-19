@@ -47,7 +47,7 @@
 // personal space is ignored (a day note in another space would not be found).
 
 import { TASKS_NOTE_TITLE, dayNoteDate, isCalendarDay } from "@onden/markdown";
-import { ApiError, type ContentNode } from "../api";
+import { ApiError, nodeNeedsBody, type ContentNode } from "../api";
 import { dailyNotesEnabledIn, dayNoteId, findDayNode, tasksNoteId } from "../dayNode";
 import { settledWithin } from "../syncedPrefStore";
 import { dayNoteParentStore } from "./dayNoteParentStore";
@@ -57,12 +57,13 @@ import { t } from "../i18n";
 import { WriteActionError } from "./writeErrors";
 import { randomUUID } from "../uuid";
 import { domainContext } from "./domainWriters";
+import { drafts } from "./drafts";
 import { makeNoteWriter, type CreateNote } from "./noteWriter";
 import type { DataCtx } from "./types";
 import { todayId } from "../localDate";
 import { isNote } from "@onden/markdown/contract";
 import { isShownNote } from "../nodeTags";
-import { nodeIndexOf } from "../nodeIndex";
+import { nodeIndexOf, nodeOf } from "../nodeIndex";
 
 /** What a day note that does not exist yet starts with (the template's
  *  scaffold). Applied only when this call creates the note. */
@@ -292,7 +293,29 @@ export function makeDayNotes(ctx: DataCtx, {
     return openDay(todayId(), options);
   }
 
-  return { openToday, openDay, openTasksNote, openTaskHome, enabled };
+  /** Take back a day note `openDay` just started when it is still untouched: no text (saved or in the editor's draft),
+   *  title still its date, nothing under it, no task or link on it. The one place that decides "untouched" — the
+   *  Journal's 「寫點什麼…」 starts a note before the first word exists, and leaving without typing must not leave
+   *  an empty page on the server. It goes to the trash like any delete (a restore is still possible). Resolves
+   *  true when it was deleted. */
+  async function discardIfUntouched(id: string): Promise<boolean> {
+    const node = nodeOf(ctx.data, id);
+    if (!node || node.deleted_at || nodeNeedsBody(node)) return false;
+    const date = dayNoteDate(node);
+    if (!date || node.title !== date || node.markdown?.trim()) return false;
+    if (drafts.read(id)?.markdown.trim()) return false;
+    const used = ctx.data.nodes.some((n) => n.parent_id === id)
+      || ctx.data.tasks.some((task) => task.node_id === id)
+      || ctx.data.edges.some((edge) => edge.source_node_id === id || edge.target_node_id === id);
+    if (used) return false;
+    // The day's id is the same on every device: offline, the delete would only wait in the queue, and by the time it
+    // is sent another device may have written that day — this copy being empty proves nothing then. An empty note left
+    // behind costs less than someone's writing moved to the trash.
+    if (!ctx.online) return false;
+    try { return (await writer.remove(id)) !== null; } catch { return false; }
+  }
+
+  return { openToday, openDay, openTasksNote, openTaskHome, discardIfUntouched, enabled };
 }
 
 /** Today's note over the live store — the instance every surface uses. */

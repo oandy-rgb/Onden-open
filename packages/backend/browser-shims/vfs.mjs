@@ -1,6 +1,6 @@
 // A small in-memory file system standing in for node:fs / node:fs/promises in the browser app's worker.
 // What it is for: the backup a person restores is uploaded to a file first (services/backupFile.ts stages it under
-// <store>/backup-uploads), then opened and read entry by entry. Nothing here is kept: the files live as long as the
+// <store>/backup-uploads), then opened and read entry by entry (services/zip.ts, through a read-only open()). Nothing here is kept: the files live as long as the
 // worker, and an upload is dropped after its restore or after 30 minutes by the service itself.
 // What it is not for: uploaded media, which are kept by browser/mediaStorage.ts (OPFS / IndexedDB) behind services/mediaFiles.ts.
 import { Buffer } from "buffer";
@@ -140,6 +140,20 @@ export const promises = {
   rmdir: async (path) => remove(path),
   mkdtemp: async (prefix) => { const dir = `${prefix}${Math.random().toString(36).slice(2, 8)}`; mkdirp(dir); return dir; },
   realpath: async (path) => normalize(path),
-  open: notKept("opening a file"),
+  // Read-only, for services/zip.ts: positional reads of a staged upload.
+  open: async (path, flags = "r") => {
+    if (flags !== "r") return notKept("opening a file for writing")();
+    const file = files.get(normalize(path));
+    if (!file) throw failure("ENOENT", path, "no such file or directory");
+    return {
+      read: async (buffer, offset, length, position) => {
+        const bytes = file.data.subarray(position, position + length);
+        buffer.set(bytes, offset);
+        return { bytesRead: bytes.length, buffer };
+      },
+      stat: async () => stats(path),
+      close: async () => {},
+    };
+  },
   copyFile: notKept("copying a file"),
 };

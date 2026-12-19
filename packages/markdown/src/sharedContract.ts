@@ -374,6 +374,11 @@ export function isCanvas(node: { readonly node_type?: unknown } | null | undefin
   return node?.node_type === NODE_TYPE.canvas;
 }
 
+// A new v4 id where `crypto.randomUUID` is missing (a page over plain http on a LAN address is no secure context): the app's
+// page and local-DB worker (frontend lib/uuid.ts) and the browser version's backend worker (backend browser/env.ts) install
+// the same fallback. Offered here, not from the root entry, which only gets narrower.
+export { randomUUID, installUuidPolyfill } from "./uuid.js";
+
 // A rule both sides apply to the same change: where a task's reminder goes when its day or time moves (the server on the
 // write, the client on its optimistic copy). Offered here, not from the root entry, which only gets narrower.
 export { reminderAfterMove, type ReminderPlacement } from "./taskReminder.js";
@@ -444,6 +449,21 @@ export function withTaskBoxes(markdown: string, boxes: ReadonlyArray<{ at: numbe
     out = out.slice(0, at) + (checked ? "x" : " ") + out.slice(at + 1);
   }
   return out;
+}
+
+/** 直接或間接延伸 `tagId` 的標籤 id（不含自己）。前後端的標籤環檢查與「誰會繼承它」共用這一份。 */
+export function tagIdsExtending(tags: readonly { id: string; extendsIds: readonly string[] }[], tagId: string): string[] {
+  const children = new Map<string, string[]>();
+  for (const tag of tags) {
+    for (const parent of tag.extendsIds) children.set(parent, [...(children.get(parent) ?? []), tag.id]);
+  }
+  const found = new Set<string>();
+  for (const queue = [tagId]; queue.length;) {
+    for (const child of children.get(queue.shift()!) ?? []) {
+      if (child !== tagId && !found.has(child)) { found.add(child); queue.push(child); }
+    }
+  }
+  return [...found];
 }
 
 // The workspace query spec (docs/architecture/workspace-query.md): what both ends read the same way. It is kept in its own

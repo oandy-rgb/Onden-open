@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-12-14）
 > 涵蓋：scripts/allowlist-baseline.json, scripts/allowlistLib.mjs, scripts/allowlist.mjs, scripts/checkEditedFile.mjs
+> 驗證：packages/frontend/src/test/guards/allowlistRules.guard.test.ts#lists no file for any rule
 
 | 項目 | 內容 |
 | --- | --- |

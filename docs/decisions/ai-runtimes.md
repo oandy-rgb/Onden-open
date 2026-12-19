@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/backend/src/services/agentRuntime/api/**
+> 驗證：packages/backend/src/test/harnessBoundary.test.ts#the server reaches a model service only from the api runtime directory；packages/backend/src/test/aiRuntimeKinds.integration.test.ts#are api and mcp, and nothing else is accepted
 
 | 項目 | 內容 |
 | --- | --- |

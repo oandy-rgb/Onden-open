@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { allowUnstampedWrite, dbDriver, migrate, q, withTransaction } from "../db.js";
 import { countVersionMisses } from "../spine/noteVersions.js";
+import { countBodyEditMisses } from "../services/bodyEdits.js";
 import { putBlob } from "../services/blobs.js";
 import { INK_CHUNK_THRESHOLD } from "../services/inkChunks.js";
 import { listNoteVersions } from "../services/history/noteVersions.js";
@@ -131,6 +132,7 @@ describe.skipIf(!isTestDatabase())("a tag's description mints its version", () =
       expect((await versionsOf(note)).length).toBe(before.length + 1);
       expect(await count(`SELECT count(*)::text AS n FROM note_versions v JOIN content_nodes c ON c.id = v.note_id WHERE c.source_type = 'system'`)).toBe(0);
       expect(await countVersionMisses()).toBe(0);
+      expect(await countBodyEditMisses()).toBe(0);
     });
   }, 120_000);
 });
@@ -258,6 +260,7 @@ describe.skipIf(!isTestDatabase())("the tag description list equals the event li
       await c.call("PATCH", `/api/nodes/${bare}`, { markdown: "the bare tag, edited" });
       await proof(c, [...tags, ...after], "server, upgraded + new saves");
       expect(await countVersionMisses()).toBe(0);
+      expect(await countBodyEditMisses()).toBe(0);
     });
   }, 600_000);
 });
@@ -307,6 +310,7 @@ if (dbDriver === "pglite") describe.skipIf(!isTestDatabase())("migration 231 on 
       await c.call("PATCH", `/api/nodes/${tags[0]}`, { markdown: "an edit after the upgrade" });
       await proof(c, [...tags, ...made], "copy tags + new saves");
       expect(await countVersionMisses()).toBe(0);
+      expect(await countBodyEditMisses()).toBe(0);
       return [await tagIdentities(), c] as const;
     });
     expect(ctx.ws).toBeTruthy();

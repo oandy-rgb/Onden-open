@@ -113,7 +113,6 @@ const R10_BASELINE: Record<string, { count: number; reason: string }> = Object.f
   "services/agentSessions.ts": 1,
   "services/agentRuntime/api/prepare.ts": 1,
   "services/agentTools/rateLimit.ts": 1,
-  "services/archiveStream.ts": 1,
   "services/attributeChange.ts": 1,
   "services/backupFile.ts": 3,
   "services/backupRestore.ts": 1,

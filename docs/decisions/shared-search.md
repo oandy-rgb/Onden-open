@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-01）
 > 涵蓋：packages/frontend/src/lib/data/noteSearch.ts
+> 驗證：packages/frontend/src/test/guards/noteSearch.guard.test.ts#only noteSearch.ts asks the server's search or the local index for notes；packages/frontend/src/test/noteSearch.test.tsx#asks the server first
 
 | 項目 | 內容 |
 | --- | --- |

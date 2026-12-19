@@ -14,6 +14,8 @@
 //
 // 失敗時印出 fast-check 縮小後的意圖、解成的步驟與第一個不同的地方，和重放用的 `PROPS_SEED`、`LEAN_DIFF_RUNS`。
 //
+// 模式：整份送達、亂序與只送一部分（一個或兩個欄位）、改名（一個號碼寫兩格，可以分開到）、長序列。每一步都是 Partial.lean 的 `PStep`。
+//
 // 執行檔要先在 formal/lean 裡 `lake build`（需要 Lean，見 formal/lean/README.md）。沒有它的機器上整組略過並在標題寫明原因；
 // 這個檔不在一般的 vitest 設定裡（vitest.config.ts 排除 *.lean.test.ts），只由 vitest.lean.config.ts 跑（`npm run test:lean`），
 // 所以不會增加 PGlite／Postgres 那幾輪的略過數。CI 的每週工作設 ONDEN_REQUIRE_LEAN=1：沒有執行檔就失敗，不略過。
@@ -42,6 +44,7 @@ const MODES: ModeCase[] = [
   { name: "兩個欄位、整份送達（照因果順序）", mode: { units: ["title", "slug"], partial: false, nodes: NODES }, runs: RUNS, minSteps: 4, maxSteps: MAX_STEPS },
   { name: "一個欄位、亂序與只送一部分", mode: { units: ["title"], partial: true, nodes: NODES }, runs: RUNS, minSteps: 4, maxSteps: MAX_STEPS },
   { name: "兩個欄位、亂序與只送一部分", mode: { units: ["title", "slug"], partial: true, nodes: NODES }, runs: RUNS, minSteps: 4, maxSteps: MAX_STEPS },
+  { name: "改名（一個號碼寫兩格，PStep.writes）、亂序與只送一部分", mode: { units: ["title", "slug"], partial: true, writes: true, nodes: NODES }, runs: RUNS, minSteps: 4, maxSteps: MAX_STEPS },
   { name: "兩個欄位、亂序與只送一部分、長序列（30–50 步）", mode: { units: ["title", "slug"], partial: true, nodes: NODES }, runs: Math.max(1, Math.round(RUNS / 3)), minSteps: 30, maxSteps: Math.max(50, MAX_STEPS) },
 ];
 
@@ -254,6 +257,7 @@ describe.skipIf(!HAVE_BINARY && !REQUIRED)(
         expect(per("dismiss") + per("recover"), "按掉與存成新筆記太少").toBeGreaterThan(50);
         expect(per("組：結尾有救回"), "結尾有救回清單的組太少").toBeGreaterThan(50);
         if (c.mode.partial) expect(per("組：結尾有待顯示"), "結尾有待顯示的組太少").toBeGreaterThan(1);
+        if (c.mode.writes) expect(per("writes"), "改名（一個號碼寫兩格）太少").toBeGreaterThan(100);
         expect(per("clear"), "清空太少").toBeGreaterThan(100);
         if (c.mode.partial) expect(per("deliverKept"), "送沒有值的副本太少").toBeGreaterThan(50);
       }, 600_000);

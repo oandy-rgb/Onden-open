@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-17）
 > 涵蓋：packages/backend/src/modules/external_calendars/**, packages/frontend/src/modules/external_calendars/**, packages/frontend/src/modules/daily/day/external/**
+> 驗證：packages/frontend/src/test/dayTimeline.test.tsx#edits the server sends are not on the timeline (History shows them), but a focus session is
 
 | 項目 | 內容 |
 | --- | --- |

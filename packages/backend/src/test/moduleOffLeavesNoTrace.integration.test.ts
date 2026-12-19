@@ -120,7 +120,16 @@ describe.skipIf(!isTestDatabase())("a module switched off leaves no trace", () =
         const res = await call("PATCH", `/api/tasks/${task}`, { when_date: "2020-01-06", recur: "1w" });
         expect(res.status, await res.clone().text()).toBe(200);
       },
-      run: async () => (await drainDueTasks()).rolled,
+      // What the scheduler did to THIS workspace's tasks (their rows and their dates): its own count is of every workspace in the database, and
+      // the files of a shard share one (a repeating task another file left due is rolled, rightly, by the same call).
+      run: async () => {
+        const tasksNow = async () => (await q<{ s: string }>(
+          `SELECT COALESCE(string_agg(n.id::text || '=' || COALESCE(a.key, '') || ':' || COALESCE(a.value, ''), ',' ORDER BY n.id, a.key), '') AS s
+             FROM content_nodes n LEFT JOIN node_attributes a ON a.node_id = n.id WHERE n.workspace_id = $1 AND n.hidden`, [WS])).rows[0]!.s;
+        const before = await tasksNow();
+        await drainDueTasks();
+        return (await tasksNow()) === before ? 0 : 1;
+      },
     },
     semantic: {
       plant: () => enqueueEffect({ workspaceId: WS, kind: "embed", dedupKey: `embed:${note}:${randomUUID()}`, payload: { workspaceId: WS, nodeId: note, text: "text" } }),

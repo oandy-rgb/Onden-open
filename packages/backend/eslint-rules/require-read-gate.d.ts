@@ -14,6 +14,16 @@ export declare const READ_GATE: {
   readsEvents: (src: string) => boolean;
   /** The file USES the primitive (a call or a read of it), not just names it in an import or a comment. */
   usesGate: (src: string, claimed: RegExp) => boolean;
+  /** The tables that hold what a note says (node_attributes, blobs, note_versions, node_edges), classified file by file. */
+  NOTE_DATA_TABLES: ReadonlySet<string>;
+  /** Files that read those tables by ids a caller has already scoped: the callers (relative to src/, each must import the store) and why. */
+  STORES: Record<string, { callers: string[]; why: string }>;
+  /** Files that also read content_nodes: why their GATED / INTERNAL / DEFERRED entry is true of those tables too. */
+  NOTE_DATA_COVERED: Record<string, string>;
+  /** The file reads one of NOTE_DATA_TABLES: FROM/JOIN text, or the typed builder's calls over them. */
+  readsNoteData: (src: string) => boolean;
+  /** "STORES", "COVERED", the name of the bucket (a file that reads no content_nodes), or null when the file is not classified for those tables. */
+  noteDataClass: (rel: string, src: string) => "STORES" | "COVERED" | "GATED" | "INTERNAL" | "DEFERRED" | null;
 };
 declare const rule: unknown;
 export default rule;

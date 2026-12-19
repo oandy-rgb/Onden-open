@@ -27,6 +27,8 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { exchange, peerStateOf, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { anchorsForSaveOver, refreshShownBodies, shownBlocksOf } from "../services/shownBody.js";
+import { deleteUnreferencedBlobs } from "../services/purgedContent.js";
+import { collectOrphanBlobs } from "../services/maintenance/prune.js";
 import { searchNodes } from "../services/nodeSearch.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { readHave } from "../spine/stampedBundle.js";
@@ -226,6 +228,38 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     expect(await loaded(c, id)).toBe(want);
     expect((await projection(c)).map((r) => [r.kind, r.markdown])).toEqual((await projection(a)).map((r) => [r.kind, r.markdown]));
   }, 600_000);
+
+  it("a lone head keeps its merged base through cleanup and a relay, until a later save replaces it", async () => {
+    const { peers, id } = await world();
+    const [a, b, c] = peers as [Peer, Peer, Peer];
+    await save(a, id, edit("First", "First, by A."), BASE);
+    await save(b, id, edit("Third", "Third, by B."), BASE);
+    await exchange(b, a);
+    const merged = await loaded(a, id);
+    const hash = sha256Hex(merged);
+    // A permanent delete of another note with identical text also tries to reclaim this blob.
+    const purgeShared = () => on(a, () => withEventTransaction(a.ws, () => deleteUnreferencedBlobs([hash])));
+    expect(await purgeShared()).toEqual([]);
+    const patch = (p: Peer, base: string, markdown: string) => on(p, () => p.call("PATCH", `/api/nodes/${id}`, { markdown, base_markdown: base }));
+    const fresh = merged.replace("Second paragraph.", "Second, by A.");
+    await patch(a, merged, fresh);
+    expect(await bodyHeads(a, id)).toBe(0);
+    expect(await on(a, async () => (await q<{ base: string }>(
+      `SELECT meta->>'base' AS base FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [a.ws, id])).rows[0]?.base)).toBe(hash);
+    const sweep = (p: Peer) => on(p, async () => {
+      await q("UPDATE blobs SET created_at = now() - interval '1 year' WHERE hash = $1", [hash]);
+      await collectOrphanBlobs();
+      return (await q("SELECT 1 FROM blobs WHERE hash = $1", [hash])).rows.length;
+    });
+    expect(await purgeShared()).toEqual([]);
+    expect(await sweep(a)).toBe(1);
+    await exchange(a, c);
+    expect(await sweep(c)).toBe(1);
+    const cap = await capture(c.node, c);
+    expect(cap.history!.pages.flatMap(page => page.items).filter(item => item.kind === "blob" && item.base && item.hash === hash)).toHaveLength(1);
+    await patch(c, fresh, fresh + "Later.\n");
+    expect(await sweep(c)).toBe(0);
+  }, 180_000);
 
   // A head's `meta.base` is the word of the device that wrote it, and blobs is one table for the whole server. A device that knows the hash of a text it
   // cannot read names it as the base of its head: the hub merges over it (that shows nothing of it: shownBody.ts baseTextOf), and sends it on only when the

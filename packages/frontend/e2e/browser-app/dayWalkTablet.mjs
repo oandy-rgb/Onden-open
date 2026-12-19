@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/dayWalkTablet.mjs [--dir dist-browser] [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/dayWalkTablet.mjs [--dir dist-browser] [--shots <dir>]
 // A student with a NEW SPACE on a tablet held sideways (the owner's Galaxy Tab S9, measured 2026-11-17: 1204×714, touch, both side panes
 // open so the note column is about 435 px wide — layout-audit/env.mjs TABLET_PROFILES[0]). The same kit as dayWalk.mjs (walk/kit.mjs); the
 // steps are walk/tabletSteps.mjs. Each step ends by asking whether the control the next step presses can be seen and pressed.

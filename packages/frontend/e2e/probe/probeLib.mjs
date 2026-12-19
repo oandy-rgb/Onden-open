@@ -97,3 +97,12 @@ export function collectConsoleErrors(page) {
   page.on("console", (m) => { if (m.type() === "error") names.push(consoleErrorName(m.text(), m.location().url)); });
   return names;
 }
+
+/** A fresh device has no welcome note or editor until it creates or joins one.
+ * Check the usable create action before asking the worker, never a generic empty shell. */
+export async function localScreenReady(page) {
+  if (await page.getByText("歡迎來到 Onden 試用版").count() || await page.locator(".cm-content").count()) return true;
+  const empty = page.locator(".obsidian-empty");
+  const create = empty.locator(".onden-empty-state-cta");
+  return await empty.getByText(/^(還沒有筆記|沒有開啟的筆記)$/).isVisible() && await create.isVisible() && await create.isEnabled();
+}

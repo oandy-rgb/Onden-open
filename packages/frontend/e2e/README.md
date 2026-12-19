@@ -165,7 +165,7 @@ A spec in `fullstack/` must be able to fail: `src/test/guards/e2eSelectors.guard
 
 ## 3. 白板的觸控手感 — `browser-app/boardMotion.mjs`
 
-不需要 Docker／Postgres：用 `npm run build:browser`（根目錄）的瀏覽器版，在手機視窗（Pixel 5，觸控）用真的觸控事件量白板——
+不需要 Docker／Postgres：用 `ONDEN_PEER_TRANSPORT=0 npm run build:browser`（根目錄）的瀏覽器版，在手機視窗（Pixel 5，觸控）用真的觸控事件量白板——
 卡片跟手（縮放 0.5／1／2 倍，每步量「手指 − 卡片左上角」）、拿起與放下、點卡片不會新增卡片、拖畫面時整頁不捲動與底部導覽不動、
 放開後滑行與被打斷、「減少動態」、小地圖不被工具列蓋住。有檢查失敗時結束碼為 1；`--shots <資料夾>` 另存截圖。
 

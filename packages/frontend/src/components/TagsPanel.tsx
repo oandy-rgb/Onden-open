@@ -12,6 +12,7 @@ import { confirmFieldRemoval } from "./confirmFieldRemoval";
 import { useState } from "react";
 import { downloadBlob } from "../lib/download";
 import EmptyState from "./EmptyState";
+import { ROLLUP_OPS } from "@onden/markdown/contract";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -28,8 +29,8 @@ export const FIELD_TYPES: FieldType[] = ["text", "textarea", "richtext", "number
 // Rollup is a SchemaField extension (not a base wire `type`), but in the editor
 // it reads as just another field "kind" — pick "rollup" and you get the op/attr
 // config instead of a value editor. We expose it as a pseudo-type in the select
-// and translate to/from the real `rollup` object on the field.
-const ROLLUP_OPS = ["count", "sum", "max", "min"] as const;
+// and translate to/from the real `rollup` object on the field. The ops are
+// ROLLUP_OPS, the list the server validates against.
 const isRollupField = (f: FieldDef): boolean => !!(f as { rollup?: unknown }).rollup;
 
 // Download a tag as TagPack JSON. Triggers a browser-native file save through

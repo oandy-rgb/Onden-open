@@ -18,6 +18,7 @@ import { INK_KIND_ATTR, type InkKind } from "@onden/markdown/ink";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { readInkValues } from "./inkChunks.js";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
+import { BODY_VERSION_OF_ROW_R } from "./bodyVersionSql.js";
 
 /** Saved versions of one of a note's drawings (newest 50): the versions of its drawing unit, one row per version (a save that only repeated the drawing has none). */
 export async function listInkVersionRows(actor: ActorCtx, workspaceId: string, nodeId: string, kind: InkKind) {
@@ -65,14 +66,19 @@ export async function getNoteForExport(actor: ActorCtx, workspaceId: string, nod
   return row.rows[0] ?? null;
 }
 
-/** The store-shaped row of a live note (nodeRowProjection), or null when absent, trashed or unreadable. */
+/** The store-shaped row of a live note (nodeRowProjection), or null when absent, trashed or unreadable. It also says which version of the note's text its
+ *  `markdown` is (`body_version`: what the editor names as the version its next save is based on, services/bodyEdits.ts), looked up from the text this very row
+ *  holds. Only this read and a save's answer say it: the reads of many notes (bootstrap, sync delta, /api/sync/nodes) do not, since hashing every text there
+ *  would cost every one of them what only the note being opened needs (a client takes a row without it as "no version known", lib/data/bodyVersions.ts). */
 export async function getLiveNodeRow(actor: ActorCtx, workspaceId: string, nodeId: string) {
   if (!(await canReadNode(actor, nodeId))) return null;
   const result = await pool.query<ServerNode>(
-    `SELECT ${nodeRowColumnsSql("n")}
-     FROM content_nodes n
-     ${nodeEventMetaJoinSql("n")}
-     WHERE n.workspace_id = $1 AND n.id = $2 AND ${liveNodeSql("n")}`,
+    `SELECT r.*, ${BODY_VERSION_OF_ROW_R} AS body_version FROM (
+       SELECT ${nodeRowColumnsSql("n")}
+       FROM content_nodes n
+       ${nodeEventMetaJoinSql("n")}
+       WHERE n.workspace_id = $1 AND n.id = $2 AND ${liveNodeSql("n")}
+     ) r`,
     [workspaceId, nodeId],
   );
   return result.rows[0] ?? null;

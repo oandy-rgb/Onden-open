@@ -3,7 +3,7 @@
 .ph-studio {
   grid-column: 1 / -1;
   /* Sits inside .workspace-grid (padding-top: 48px), above the bottom bar. */
-  height: calc(100dvh - 48px - 56px - env(safe-area-inset-bottom));
+  height: calc(100dvh - var(--ac-topbar-height) - var(--ac-mobile-dock-base));
   overflow-y: auto;
   box-sizing: border-box;
   padding: 0 var(--ac-space-6) var(--ac-space-8);

@@ -19,6 +19,8 @@
 // purgedContent.ts asks the same). An unreferenced blob younger than BLOB_GC_GRACE stays: putBlob runs
 // before the event that references it commits (services/blobs.ts).
 
+import { BODY_BASES_SQL } from "../../spine/stampedMerge/index.js";
+import { SHOWN_BODY_HASHES_SQL } from "../shownBodySql.js";
 import { BLOB_GC_GRACE } from "../blobs.js";
 import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
@@ -45,10 +47,10 @@ export async function collectOrphanBlobs(): Promise<{ blobs: number; blobBytesFr
        )
          -- and no version names it: a version received from another node, or a root's baseline, has no event here (migration 220)
          AND NOT EXISTS (SELECT 1 FROM note_versions v WHERE v.content_hash = b.hash)
-         -- and no body head names it as the text it was made from: what a note shows while it holds two heads is merged from that text (services/shownBody.ts)
-         AND NOT EXISTS (SELECT 1 FROM sync_stamp_heads h WHERE h.table_name = 'content_nodes' AND h.field = 'body' AND h.meta->>'base' = b.hash)
+         -- and no body head names it as the text it was made from: another head may arrive separately
+         AND NOT EXISTS (SELECT 1 FROM ${BODY_BASES_SQL} h WHERE h.hash = b.hash)
          -- and no note shows it now: a person's next write over the shown text names it as its base (services/shownBody.ts refreshShownBodies stores it)
-         AND NOT EXISTS (SELECT 1 FROM note_shown_bodies sb WHERE encode(sha256(convert_to(sb.markdown, 'UTF8')), 'hex') = b.hash)
+         AND NOT EXISTS (SELECT 1 FROM ${SHOWN_BODY_HASHES_SQL} sb WHERE sb.hash = b.hash)
        RETURNING size_bytes
      )
      SELECT COUNT(*)::text AS count, COALESCE(SUM(size_bytes), 0)::text AS freed_bytes

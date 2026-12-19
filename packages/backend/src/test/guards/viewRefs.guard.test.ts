@@ -23,7 +23,6 @@ const read = (file: string) => code(files.find((f) => f.file === file)!.text);
 // ratchet:list VIEWS_COLUMN_NAMED
 const NAMES_THE_COLUMN: Record<string, { count: number; reason: string }> = {
   "services/nodeRowProjection.ts": { count: 3, reason: "the wire column list, and the composed array that takes its place" },
-  "services/sync/bootstrapWire.ts": { count: 1, reason: "the wire column list of the bootstrap" },
   "services/exportZip.ts": { count: 2, reason: "the composed array under the name the vault export reads" },
   "services/backupArchive.ts": { count: 5, reason: "reads the composed array off the export row" },
   "services/exportInk.ts": { count: 2, reason: "reads the composed array off the export row" },

@@ -104,8 +104,6 @@ const captures: Capture[] = existsSync(FIXTURE_DIR)
  * is deleted with the release), the test goes red and the entry must be removed.
  */
 const KNOWN_INCOMPATIBLE: Record<string, string> = {
-  "9dae1521 space.set member permission (edit)": "PUT /api/spaces/:id/members/:actorId {role} → 400 bad_request (unrecognized key) — the generic text, not a designed refusal",
-  "9dae1521 space.set member permission (view)": "PUT /api/spaces/:id/members/:actorId {role} → 400 bad_request (unrecognized key) — the generic text, not a designed refusal",
 };
 
 /**
@@ -115,12 +113,6 @@ const KNOWN_INCOMPATIBLE: Record<string, string> = {
  * a problem, and a code that changes shows here.
  */
 const DESIGNED_REFUSALS: Record<string, string> = {
-  "9dae1521 actor.invite a person with a role and email": "role_removed",
-  "9dae1521 actor.add an AI helper with a role": "role_removed",
-  "9dae1521 actor.change a member's role": "role_removed",
-  "9dae1521 token.mint with a template and space scope": "token_scope_removed",
-  "9dae1521 token.re-scope a live token": "token_scope_removed",
-  "c93b93d4 token.re-scope a live token": "token_scope_removed",
 };
 
 /**
@@ -211,6 +203,10 @@ async function judge(run: Run, scenario: Scenario): Promise<string[]> {
       const row = await node(wanted.tagSchemaFields.tag);
       const names = ((row?.tag_schema as { fields?: Array<{ name: string }> } | null)?.fields ?? []).map((f) => f.name);
       same("tag schema fields", names, wanted.tagSchemaFields.names);
+    } else if ("tagFunction" in wanted) {
+      const refs = await q(`SELECT function_id FROM function_refs WHERE workspace_id = $1 AND holder_node_id = $2 AND function_id = $3 AND instance = ''`,
+        [WS, wanted.tagFunction.tag, wanted.tagFunction.functionId]);
+      same("tag function", refs.rows.map((r) => r.function_id), [wanted.tagFunction.functionId]);
     } else if ("extendsTags" in wanted) {
       const tag = (await run.call("GET", `/api/tags/${wanted.extendsTags.tag}`)).json as { extends?: string[] };
       same("tag extends", tag.extends ?? [], wanted.extendsTags.targets);

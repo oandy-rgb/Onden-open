@@ -9,7 +9,7 @@ const mode = process.argv[2];
 const current = scanDuplicateNames();
 
 if (mode === '--write-baseline') {
-  writeNamesBaseline(current);
+  try { writeNamesBaseline(current); } catch (error) { console.error(error.message); process.exit(1); }
   console.log(`baseline 已更新：${Object.keys(current.names).length} 個同名匯出；前後端同名型別只減不增`);
   process.exit(0);
 }

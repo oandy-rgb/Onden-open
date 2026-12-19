@@ -8,9 +8,10 @@
 //
 // What is left out, none of it information:
 //   • nodes[].workspace_id (the workspace row carries it once);
-//   • null fields, `false` hidden, an empty order_stamp, source_type "manual",
-//     node_type "content" and empty tag / actor lists — the decoder puts the
-//     same defaults back (WIRE_NODE_NULLABLE below is the list it restores);
+//   • null fields, the default values in WIRE_NODE_DEFAULTS (`false` hidden,
+//     an empty order_stamp, source_type "manual", node_type "content") and
+//     empty tag / actor lists — the decoder puts them back (the null columns
+//     it restores are WIRE_NODE_NULLABLE);
 //   • repeated strings: space ids, tag ids, actor ids, attribute keys, types
 //     and sources are stored once in `dict` and referenced by index;
 //   • one `attributes` row per attribute: `attribute_groups` is
@@ -18,18 +19,12 @@
 //     source], …]], …] with the node as its position in `nodes` and key,
 //     value_type and source as `dict` indexes.
 // Rows whose node is not in `nodes` stay plain in `attributes`.
+// The lists and the version are @onden/markdown syncProtocol.ts, which the
+// decoder reads too.
 
-export const BOOTSTRAP_WIRE_VERSION = 2;
-
-/** Node columns the decoder restores as null when absent. */
-export const WIRE_NODE_NULLABLE = [
-  "parent_id", "presentation", "deleted_at", "deleted_by_event_id", "tag_color", "tag_schema",
-  "collection_views", "reserved_key", "space_id", "last_actor", "last_modified_at",
-] as const;
-
-/** Node columns holding one dictionary-indexed string / a list of them. */
-const DICT_SCALARS = ["space_id", "last_actor"] as const;
-const DICT_LISTS = ["class_tag_ids", "label_tag_ids", "recent_actors"] as const;
+import {
+  BOOTSTRAP_WIRE_VERSION, WIRE_DICT_LISTS, WIRE_DICT_SCALARS, WIRE_NODE_DEFAULTS,
+} from "@onden/markdown/contract";
 
 type Row = Record<string, unknown>;
 
@@ -81,12 +76,9 @@ function encodeNode(workspaceId: string, row: Row, dict: Dict): Row {
   for (const [key, value] of Object.entries(row)) {
     if (value === null || value === undefined) continue;
     if (key === "workspace_id" && value === workspaceId) continue;
-    if (key === "hidden" && value === false) continue;
-    if (key === "order_stamp" && value === "") continue;
-    if (key === "source_type" && value === "manual") continue;
-    if (key === "node_type" && value === "content") continue;
-    if ((DICT_SCALARS as readonly string[]).includes(key)) { out[key] = dict.ref(String(value)); continue; }
-    if ((DICT_LISTS as readonly string[]).includes(key)) {
+    if (Object.hasOwn(WIRE_NODE_DEFAULTS, key) && WIRE_NODE_DEFAULTS[key as keyof typeof WIRE_NODE_DEFAULTS] === value) continue;
+    if ((WIRE_DICT_SCALARS as readonly string[]).includes(key)) { out[key] = dict.ref(String(value)); continue; }
+    if ((WIRE_DICT_LISTS as readonly string[]).includes(key)) {
       const list = value as unknown[];
       if (list.length > 0) out[key] = list.map((v) => dict.ref(String(v)));
       continue;

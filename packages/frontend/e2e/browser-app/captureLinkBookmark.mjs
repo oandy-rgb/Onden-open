@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/captureLinkBookmark.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/captureLinkBookmark.mjs [--shots <dir>]
 // Quick capture with nothing but one web address, in real Chromium on a desktop window (1280×800) and a tablet window
 // (820×1180, touch): open 記一筆 → paste a link → 儲存 → exactly one note holds the link and the box says where it went;
 // the sidebar's 建立 menu has no 書籤. The browser app's server (a worker in the page) refuses POST /api/bookmark (a

@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/pageFrameMove.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/pageFrameMove.mjs [--shots <dir>]
 // 手寫頁的「選取」框帶著筆跡走：圈一個範圍 → 拖動框（筆跡位置變）→ 拖角（大小變、等比例）→ 復原一次退回一次。
 // 真實 Chromium，桌面與手機尺寸（手機只是 viewport 模擬，不是真機）。Exit code 1 when a check fails.
 import { mkdirSync } from "node:fs";

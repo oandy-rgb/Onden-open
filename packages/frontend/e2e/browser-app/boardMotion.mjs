@@ -1,4 +1,4 @@
-// npm run build:browser (repo root), then: node e2e/browser-app/boardMotion.mjs [--shots <dir>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/boardMotion.mjs [--shots <dir>]
 // The whiteboard's touch behaviour on a phone viewport (Pixel 5: touch, 393×727), measured in real Chromium with
 // real touch events (CDP Input.dispatchTouchEvent):
 //   follow   a dragged card stays under the finger (finger − card top-left, every step) at zoom 0.5, 1 and 2

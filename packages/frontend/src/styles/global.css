@@ -17,10 +17,11 @@
 .u-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 /* tokens.css holds every value (A+C, palette A) and the size/radius/font names the
-   components read; theme-tokens.css keeps only the older names the published site's
-   shared stylesheets still read (the site resolves them from site-tokens.css). */
+   components read; theme-tokens.css keeps the non-colour names and the one older colour
+   name published-site.css still reads (the site resolves it from site-tokens.css). */
 @import "./tokens.css";
 @import "./theme-tokens.css";
+@import "./chrome-heights.css";
 /* The published site's own frozen tokens (scoped to html.onden-site and
    .site-root), so re-theming the app never restyles a published site. */
 @import "./site-tokens.css";
@@ -464,7 +465,7 @@ h3 {
   /* Sits inside .workspace-grid which has padding-top: 48px for the fixed
    * topbar. Using 100dvh here would force the page total to (48 + 100dvh)
    * and let the user scroll down into 48px of dead space. */
-  min-height: calc(100dvh - 48px);
+  min-height: calc(100dvh - var(--ac-topbar-height));
   background: var(--ac-bg);
 }
 
@@ -476,7 +477,7 @@ h3 {
   gap: 0;
   /* Cap height to the viewport (minus topbar) so inner sections scroll
    * instead of pushing the page taller than the screen. */
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--ac-topbar-height));
   overflow-y: auto;
   /* Hard-cap horizontal too — prevent Properties / Parent rows from
    * blowing past the column edge on narrow screens. */
@@ -539,7 +540,7 @@ h3 {
    * the editor a whole viewport below the strip creates dead space under both
    * sidebars and makes the entire desktop page scroll. */
   .overview-workspace {
-    height: calc(100dvh - 48px);
+    height: calc(100dvh - var(--ac-topbar-height));
     min-height: 0;
   }
   .overview-workspace .obsidian-sidebar,
@@ -1287,7 +1288,7 @@ button.wikilink-token {
   border-width: 0 var(--ac-border-thin);
   border-radius: 0;
   /* Sits inside .workspace-grid (padding-top: 48px). */
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--ac-topbar-height));
   display: flex;
   flex-direction: column;
 }
@@ -1833,7 +1834,7 @@ pre {
   }
   /* Graph panel full height on mobile */
   .graph-panel {
-    height: calc(100dvh - 56px - env(safe-area-inset-bottom) - 90px);
+    height: calc(100dvh - var(--ac-mobile-dock-base) - 90px);
   }
 
 }
@@ -1887,7 +1888,7 @@ pre {
   flex-direction: column;
   gap: var(--ac-space-4);
   width: min(480px, calc(100vw - 32px));
-  max-height: min(50dvh, calc(100dvh - 48px));
+  max-height: min(50dvh, calc(100dvh - var(--ac-topbar-height)));
   overflow-y: auto;
   overscroll-behavior: contain;
   pointer-events: none;
@@ -2193,7 +2194,7 @@ pre {
   flex-direction: column;
   flex: 1;
   /* Sits inside .workspace-grid (padding-top: 48px). */
-  min-height: calc(100dvh - 48px);
+  min-height: calc(100dvh - var(--ac-topbar-height));
   background: var(--ac-bg);
 }
 .tasks-mode-header {

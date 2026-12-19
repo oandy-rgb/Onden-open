@@ -113,3 +113,23 @@ test("sort_order is a snapshot: two backups taken at different times are ranked 
   const b = normalizeLog([entry("first", backup(3, 4)), entry("second", backup(0, 1))], new Map());
   assert.deepEqual(a, b);
 });
+
+test("內文版本按來源比較整份紀錄的序號先後，保留相同版本、來源與序位", () => {
+  const versions = (seqs, ordinal = 1) => normalizeLog(seqs.map((seq, i) => entry(String(i), {
+    body_version: `s:${U1}:${seq}:${ordinal}`,
+    other: { body_version: `s:${U2}:10:1` },
+  })), new Map([[U1, "A"], [U2, "B"]]));
+  const log = versions([9, 10, 9]);
+  assert.deepEqual(log, versions(["9007199254740992", "9007199254740993", "9007199254740992"]));
+  assert.notDeepEqual(log, versions([10, 9, 10]));
+  assert.notDeepEqual(log, versions([9, 10, 11]));
+  assert.notDeepEqual(log, versions([9, 10, 9], 2));
+  assert.match(log[0].body.body_version, /^s:\{A\}:/);
+  assert.match(log[0].body.other.body_version, /^s:\{B\}:/);
+});
+
+test("空值、缺欄、非標準版本與一般文字仍可區分", () => {
+  const rows = [{}, { body_version: null }, { body_version: "s:bad:12:1" }, { text: `s:${U1}:12:1` }];
+  assert.deepEqual(normalizeLog([entry("a", rows)], new Map())[0].body,
+    [{}, { body_version: null }, { body_version: "s:bad:12:1" }, { text: "s:{uuid}:12:1" }]);
+});

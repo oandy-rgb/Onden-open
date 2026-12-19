@@ -13,7 +13,8 @@ import { getAppState, resetAppState, subscribeApp } from "../lib/appStore";
 import { getAllMembershipIds, getLastEventId, clearPendingWrite, getPendingWrites, loadBootstrapList, missingBodyIds, persistBootstrap } from "../lib/localDb";
 import { SLIM_MODE_NODE_THRESHOLD } from "../lib/slimMode";
 import { projectBootstrapForPaint } from "../lib/data/bootPaint";
-import { membershipDigestOf, webCryptoSha256 } from "../lib/data/membershipDigest";
+import { membershipDigestOf } from "@onden/markdown/contract";
+import { webCryptoSha256 } from "../lib/data/membershipDigest";
 
 const note = (id: string, markdown: string) => ({
   id, title: id, slug: id, markdown, body_len: markdown.length, node_type: "content", source_type: "manual", parent_id: null, hidden: false, order_key: "a0",

@@ -11,7 +11,9 @@ import fc from "fast-check";
 import { ATTRIBUTE_KEY, normalizeText } from "@onden/markdown";
 import { parseSearchQuery } from "@onden/markdown";
 import { MAX_OFFSET, parsePage, safeParsePage } from "../services/paging.js";
-import { membershipDigestOf, parseBucketPrefixes, MEMBERSHIP_BUCKET_CHARS } from "../services/sync/membership.js";
+import { parseBucketPrefixes } from "../services/sync/membership.js";
+import { membershipDigestOf, MEMBERSHIP_BUCKET_CHARS } from "@onden/markdown/contract";
+import { sha256Hex } from "../utils.js";
 import { anyString, expectLinearGrowth, expectWithinBudget, fuzzParams, hostileInput, loadCorpus } from "./fuzzSupport.js";
 
 const corpus = loadCorpus("search");
@@ -84,8 +86,8 @@ describe("paging and sync query fuzz", () => {
     fc.assert(fc.property(fc.array(anyString, { maxLength: 40 }), fc.integer(), (ids, seed) => {
       const unique = [...new Set(ids)];
       const shuffled = [...unique].sort((a, b) => ((a.length * 31 + seed) % 7) - ((b.length * 31 + seed) % 7));
-      const a = membershipDigestOf(unique);
-      const b = membershipDigestOf(shuffled);
+      const a = membershipDigestOf(unique, sha256Hex);
+      const b = membershipDigestOf(shuffled, sha256Hex);
       expect(b).toEqual(a);
       expect(a.count).toBe(unique.length);
       expect(a.digest).toMatch(/^[0-9a-f]{64}$/);

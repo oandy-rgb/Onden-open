@@ -11,3 +11,7 @@ export const SHOWN_MARKDOWN_OF_CN = shownMarkdownSql("cn");
 export const SHOWN_MARKDOWN_OF_N = shownMarkdownSql("n");
 export const SHOWN_MARKDOWN_OF_S = shownMarkdownSql("s");
 export const SHOWN_MARKDOWN_OF_C = shownMarkdownSql("c");
+
+/** A person's next save over a merged view names this text as its base.
+ * Both the orphan sweep and a permanent delete must keep it until then. */
+export const SHOWN_BODY_HASHES_SQL = `(SELECT encode(sha256(convert_to(sb.markdown, 'UTF8')), 'hex') AS hash FROM note_shown_bodies sb)`;

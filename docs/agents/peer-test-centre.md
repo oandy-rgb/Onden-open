@@ -3,7 +3,7 @@
 > 狀態：現行
 > 涵蓋：scripts/peer-test-centre.sh, docker/peertest/compose.override.yaml, docker/peertest/browser.compose.yaml, docker/peertest/browser.nginx.conf, docker/peertest/nightly.sh, docker/peertest/node-in-docker.sh, docker/peertest/onden-peertest-nightly.service, docker/peertest/onden-peertest-nightly.timer, docker/peertest/report-filter.sh, docker/peertest/report-templates.txt
 
-何時讀：要拿真的裝置（桌面版、瀏覽器版、手機）對一份正式資料的複本測自己的裝置之間的同步、要重建或重置測試中心、要在測試中心打開 `ONDEN_PEER_TRANSPORT`，或要拆掉它時。
+何時讀：要拿真的裝置（桌面版、瀏覽器版、手機）對一份正式資料的複本測自己的裝置之間的同步、要重建或重置測試中心、要在測試中心打開或關掉 `ONDEN_PEER_TRANSPORT`（2026-12-19 起預設就是開，見[deploy.md](deploy.md)「環境」），或要拆掉它時。
 擁有者 2026-12-14 同意在正式 VPS 上架這一套：**正式站一個位元都不碰**，資料是正式備份的複本，只在 tailnet 內看得到。
 
 ## 是什麼、在哪裡
@@ -134,18 +134,19 @@
 `note_anchor_places`，`join_stamp_conflict`，第 7 頁被拒），第 8 頁 `ai_edit_suggestion_items` 的外鍵不成立（`ai_edit_suggestions` 一列都沒進來，看來是跟著第 7 頁被拒），其餘的差異大多是這兩頁沒寫進去的列
 （另有 `workspaces.owner_actor_id` 一列不同）。這是加入時會擋住的問題，要另外修；修好之前每晚都會是 FAIL。哪一個編號、哪些列，看 VPS 上的報告（`scripts/peer-test-centre.sh report`），不寫進 repo。
 
-## 打開自己的裝置之間的同步（之後的一步）
+## 自己的裝置之間的同步：開與關
 
-閘門已開（2026-12-14）：永久刪除重做第 1–6 批合併，閘門 PR 把 `PERMANENT_DELETE_BATCHES_1_TO_6_MERGED` 改成 true，`ONDEN_PEER_TRANSPORT` 在這裡可以開（正式站仍關著）
-（[deploy.md](deploy.md)「環境」；不要改那個常數、不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`）。那張 PR 進 `sync/next` 之後：
+**業主 2026-12-19 決定：傳輸預設開，伺服器（含正式站）、桌面版、瀏覽器版都是**（「全都開 然後默認打開」，推翻原本「正式站仍關著」；[deploy.md](deploy.md)「環境」）。
+一個值一種意思，定義在 `services/peerTransportSwitch.ts`：沒設、空值、`1` 都是開，**只有 `0` 或 `off` 是關**——空值不再是關。
+測試中心不再是「唯一開著的地方」，但它仍是先試新版的地方（資料是正式備份的複本，只在 tailnet 內）。永久刪除重做的閘門早已打開（2026-12-14；不要改那個常數、不要設 `ONDEN_PEER_TRANSPORT_UNFINISHED_TEST`）。流程：
 
 1. `scripts/peer-test-centre.sh build origin/sync/next`，再 `scripts/peer-test-centre.sh up`。
-2. `scripts/peer-test-centre.sh transport on`：把 `.env` 的 `ONDEN_PEER_TRANSPORT` 設成 1（`.env` 沒有這一行就補上並說一聲），重建 backend 與 frontend（剛 `build` 還沒 `up` 時兩邊才會是同一版；沒變的容器不動）。起不來時腳本印出啟動紀錄裡的原因（多半是閘門還沒開：`transportStartProblem`）。
+2. `scripts/peer-test-centre.sh transport on`：把 `.env` 的 `ONDEN_PEER_TRANSPORT` 設成 1（`.env` 沒有這一行就補上並說一聲；新建的測試中心 `.env` 一開始就寫 1），重建 backend 與 frontend（剛 `build` 還沒 `up` 時兩邊才會是同一版；沒變的容器不動）。起不來時腳本印出啟動紀錄裡的原因（多半是閘門還沒開：`transportStartProblem`）。
 3. 瀏覽器版要連它時，在 `/srv/onden-peertest/.env` 的 `CORS_ORIGIN` 加上那份瀏覽器版的來源（逗號分隔，原本的測試中心網址留著），再 `up`
-   （[瀏覽器版](../architecture/browser-app.md)第 20 節）。瀏覽器版的開關在建置時決定（`ONDEN_PEER_TRANSPORT=1 npm run build:browser`）；
-   公開的 https://onden.o-andy.com 那份是關的，`--peer-test` 那份不要發布。
-4. 裝置那一邊也要開著傳輸的建置。**測試用的桌面版用另一個資料夾**，不要拿日常使用的那份去加入測試中心（下面「測試用的裝置」）。
-5. 關掉：`scripts/peer-test-centre.sh transport off`。
+   （[瀏覽器版](../architecture/browser-app.md)第 20 節）。瀏覽器版的開關在建置時決定（不設就是開；`ONDEN_PEER_TRANSPORT=0 npm run build:browser` 建出關著的）；
+   公開的 https://onden.o-andy.com 那份從 2026-12-19 的決定起也是開的（下一次發布起），`--peer-test` 那份不要發布。
+4. 裝置那一邊也要是開著傳輸的建置（現在預設就是；桌面版環境裡不要有 `ONDEN_PEER_TRANSPORT=0`）。**測試用的桌面版用另一個資料夾**，不要拿日常使用的那份去加入測試中心（下面「測試用的裝置」）。
+5. 關掉：`scripts/peer-test-centre.sh transport off`：寫 `ONDEN_PEER_TRANSPORT=0`（**不是**空值：空值現在是開）。`status` 顯示 `transport on` 或 `off`。
 
 順序和正式站一樣是「伺服器先、裝置後」（[deploy.md](deploy.md)「自己的裝置之間的同步：先升伺服器，再升裝置」）。
 
@@ -164,9 +165,9 @@ cp packages/desktop/release/Onden-0.1.0-x86_64.AppImage ~/Applications/.Onden-pe
 echo "$sha" > ~/Applications/Onden-peertest.build
 ```
 
-用 `~/Applications/onden-peertest.sh` 開（不要直接雙擊 AppImage：那樣傳輸是關的、資料是日常那份）。它做三件事：
+用 `~/Applications/onden-peertest.sh` 開（不要直接雙擊 AppImage：那樣資料是日常那份）。它做三件事：
 
-- `ONDEN_PEER_TRANSPORT=1`（`packages/desktop/src/backendProcess.mjs` 只在這個變數是 `1` 時傳給後端）；
+- `ONDEN_PEER_TRANSPORT=1`（傳輸現在預設就開，這一行只是寫明；`packages/desktop/src/backendProcess.mjs` 只在這個變數是關閉值 `0`／`off` 時才傳給後端）；
 - `--user-data-dir=~/.local/share/onden-peertest`：另一個資料夾（帳號、PGlite、金鑰、Chromium 的 cookie 與本機資料全在裡面）。
   **資料夾由這個參數決定**：`ONDEN_DESKTOP_DATA_DIR` 是外殼依 `<userData>` 設給後端子程序的，在外面設它沒有作用。單一實例鎖也跟著資料夾，所以可以和日常的 Onden 同時開；
 - 第一次開時寫 `desktop.json` 的埠 47831：日常那份偏好 47821，測試版先開而佔走它的話，日常那份要換埠、本機副本要重來（[桌面版](../desktop/README.md)「埠盡量固定」）。
